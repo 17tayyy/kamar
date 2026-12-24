@@ -225,6 +225,12 @@ test("a row says its last times, how the last one went and when the next is", as
   expect(rowOf("watch:g3")!.querySelector("[data-start]")?.textContent).toBe("Only tells");
 });
 
+test("one of a repository with no project says the repository, and not that it is of all", async () => {
+  answers["/auto"] = { ...auto(), schedules: [{ ...weekly(), project: undefined, repo: "acme/tools" }, hourly()] };
+  await open();
+  expect(rowOf("schedule:s1")!.textContent).toContain("Schedule s1tools");
+});
+
 test("on a phone a row has its switch, its name and when, and the mark is on More and in it", async () => {
   phone = true;
   await open();

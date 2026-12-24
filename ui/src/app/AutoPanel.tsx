@@ -1,6 +1,6 @@
 import { ArrowUpRight, ChevronRight, FileQuestion, Play, RotateCw } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { anyMachine, placeName } from "~/components/work/MachinePicker";
+import { placeName } from "~/components/work/MachinePicker";
 import { autoAddress, idOf, type Auto, type AutoGuard, type AutoItem, type AutoRun, type AutoSchedule } from "~/data/auto";
 import { t, tn } from "~/i18n";
 import { useShortcuts } from "~/lib/keyboard";
@@ -180,7 +180,7 @@ function Long({ text }: { text: string }) {
   );
 }
 
-const whereSays = (machine?: string) => (machine ? placeName(machine === anyMachine ? anyMachine : machine) : t("auto.where.settings"));
+const whereSays = (machine?: string) => (machine ? placeName(machine) : t("auto.where.settings"));
 
 function ScheduleSays({ s }: { s: AutoSchedule }) {
   return (

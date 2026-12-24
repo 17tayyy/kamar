@@ -111,7 +111,7 @@ function Row({ item, today, frame }: { item: AutoItem; today: string; frame: Fra
           <a className={cn("min-w-0 font-medium wrap-anywhere phone:text-app-touch", focus)} data-title="" {...link(to)}>
             {of.name}
           </a>
-          {!phone && <Projects frame={frame} names={is === "schedule" ? (of.project ? [of.project] : []) : of.projects} />}
+          {!phone && <Projects frame={frame} names={is === "watch" ? of.projects : of.project ? [of.project] : []} repos={is === "watch" ? of.repos : [of.repo]} />}
           {!phone && <StartChip start={of.start} />}
         </div>
         <p className={cn("mt-0.5 text-app-sm wrap-anywhere phone:text-app", stopped ? "font-medium text-app-red" : unable ? "text-app-amber" : "text-app-mut")} data-when="">

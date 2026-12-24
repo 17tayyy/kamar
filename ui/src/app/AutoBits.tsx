@@ -3,6 +3,7 @@ import type { AutoGuard, AutoRun } from "~/data/auto";
 import type { FrameData } from "~/data/frame";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
+import { shortRepo } from "~/work/format";
 import { focus } from "./look";
 import { ProjectMark } from "./ProjectMark";
 
@@ -49,8 +50,9 @@ export function Bars({ runs }: { runs: AutoRun[] }) {
   );
 }
 
-export function Projects({ names, frame }: { names: string[]; frame: FrameData }) {
-  if (!names.length) return <span className="shrink-0 text-app-mut text-app-sm">{t("auto.all")}</span>;
+// Projects are those one works on. One of a repository with no project has the repository in their place.
+export function Projects({ names, repos, frame }: { names: string[]; repos: string[]; frame: FrameData }) {
+  if (!names.length) return <span className="min-w-0 truncate text-app-mut text-app-sm">{repos.length ? repos.map(shortRepo).join(", ") : t("auto.all")}</span>;
   return (
     <span className="flex shrink-0 gap-0.75">
       {names.map((name) => (
