@@ -366,3 +366,50 @@ test("a phone has the filter in its top", async () => {
   expect($("header [data-filter-button]")).toBeTruthy();
   expect(inGroup("yours")).toHaveLength(3);
 });
+
+const menuOfPanel = async () => {
+  await click(panel()!.querySelector('header [aria-haspopup="menu"]'));
+  return [...document.querySelectorAll<HTMLElement>("[data-does]")].map((b) => b.dataset.does);
+};
+
+test("the menu of a work closes its pull request, which comes back when kamar cannot", async () => {
+  await open("/pulls?work=acme/shop/4");
+  expect(await menuOfPanel()).toEqual(["github", "link", "close"]);
+  reply = () => Response.json({ error: "GitHub is down" }, { status: 502 });
+  await click($('[data-does="close"]'));
+  await settle(20);
+  expect(sent.at(-1)?.body).toEqual({ action: "close" });
+  expect(inGroup("others")).toContain("acme/shop/4");
+  expect(alerts()).toContain("GitHub is down");
+  reply = () => Response.json({});
+  delete answers["/prs"];
+  delete answers["/frame"];
+  await menuOfPanel();
+  await click($('[data-does="close"]'));
+  await settle(20);
+  expect(inGroup("others")).not.toContain("acme/shop/4");
+  expect(pullsInBar()).toBe("2");
+});
+
+test("one closed can be opened again, and one that went in on its own can be undone", async () => {
+  await open("/pulls?work=acme/old/70");
+  expect(await menuOfPanel()).toEqual(["reopen"]);
+  await click($('[data-does="reopen"]'));
+  expect(sent.at(-1)).toEqual({ path: "/pulls/acme/old/70/act", body: { action: "reopen" } });
+  const alone = answers["/work/acme/shop/10"] as { pull: object };
+  answers["/work/acme/shop/10"] = { ...alone, pull: { ...alone.pull, merged_alone: true } };
+  await act(async () => (await import("~/router")).navigate("/pulls?work=acme/shop/10"));
+  await settle(20);
+  expect(await menuOfPanel()).toContain("revert");
+  await click($('[data-does="revert"]'));
+  expect(sent.at(-1)?.path).toBe("/pulls/acme/shop/10/revert");
+});
+
+test("another pull request with the same files opens in this page", async () => {
+  const four = answers["/work/acme/shop/4"] as { pull: object };
+  answers["/work/acme/shop/4"] = { ...four, pull: { ...four.pull, overlaps_with: [5] } };
+  await open("/pulls?work=acme/shop/4");
+  await click([...panel()!.querySelectorAll("a")].find((a) => a.getAttribute("href")?.includes("acme/shop/5")));
+  expect(location.pathname + location.search).toBe("/pulls?work=acme/shop/5");
+  expect($('[data-pr="acme/shop/5"]')?.getAttribute("aria-current")).toBe("true");
+});
