@@ -558,6 +558,12 @@ func (b *prReads) row(p store.Pull) (prRow, *store.Task) {
 			break
 		}
 		lacks := watch.Lacks(rp, p, *task, read, watch.BaseState(p, b.stale[key], b.moved[key]))
+		if watch.OnlyWaits(lacks) {
+			// The gates kamar has yet to run on its base hide what its checks on GitHub lack, which may never come.
+			if without := watch.Lacks(rp, p, *task, read, ""); !watch.OnlyWaits(without) {
+				lacks = without
+			}
+		}
 		if b.byKamar[key] != watch.Declined && watch.OnlyWaits(lacks) {
 			r.Auto, r.Stayed = autoKamar, ""
 		} else if len(lacks) > 0 {
