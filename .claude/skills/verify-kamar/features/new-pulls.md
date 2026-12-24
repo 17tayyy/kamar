@@ -61,7 +61,11 @@ $V mcp add-draft add_task '{"repo":"demo","task":"Say good night","pr":true,"sta
 - **A conflict while it waits.** Open two with `path=greet.sh`, leave the first waiting for its check, merge the second and
   have the check pass: within ten seconds the first is back in its group, and its row and its foot say `It did not go in: it
   had conflicts with its base`. That merge also leaves the seed's #17 to be checked on its base: it stays where it was, with
-  `it has no check on GitHub`. A review, its base or anything else that keeps one out is in
+  `it has no check on GitHub`. A draft so stays a draft. The two need different
+  `words`, or there is no conflict.
+- **A review while it waits.** Approve the one with `needs_review`, leave it waiting, then `$V github review <n>
+  REQUEST_CHANGES "why"` and have its check pass: `It did not go in: GitHub asked for a review that approves it`. Approved
+  again, «Merge» merges it. Its base or anything else that keeps one out is in
   `TestWhatCannotGoInAsTheUserAskedStaysOutWithWhy`.
 - **Before GitHub is read again.** `$V api POST /pulls/$R/101/act '{"action":"close"}' && kill -STOP $GITHUB_PID` keeps kamar
   from reading it: `/pulls/$R/101` still says open, and `/prs?closed=1`, `/work/$R/101`, `/board` and `/frame` have it closed.
@@ -83,10 +87,11 @@ $V mcp add-draft add_task '{"repo":"demo","task":"Say good night","pr":true,"sta
 
 ## Gotchas
 
-- `kamar` holds a merge, a close or a reopening for ten minutes until it reads GitHub again: `GET /api/prs`, `GET /api/work`
+- `kamar` holds a merge, one of its own too, a close or a reopening for ten minutes until it reads GitHub again: `GET /api/prs`, `GET /api/work`
   and the board say it before `GET /api/pulls` does. The local GitHub answers at once, so it is only seen here with it
   stopped, as above; `TestWhatTheUserDidStandsBeforeGitHubIsReadAgain` has it too.
-- A menu closes as the page scrolls: on the board, `"scroll=[data-card*=…]" sleep=500` goes before its `rclick`.
+- A menu closes as the page scrolls: `"scroll=[data-card*=…]" sleep=500` goes before its `rclick`, and before a `longpress`.
+- A task started by the walk before opens its pull request some seconds later, and the number of the bar goes up with it.
 - The changes and the conversation of a pull request of the seed answer 404: only those of `$V github pull` and of a task
   run there are on the local GitHub.
 - The brief of a pull request needs an agent that writes it: it is in `ui/src/app/Prs.test.tsx`, with the high risk that
