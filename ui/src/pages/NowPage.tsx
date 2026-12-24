@@ -67,7 +67,7 @@ import { locale, t, tn, type Key } from "~/i18n";
 import { waitsOf, type Waiting } from "~/data/waits";
 import { applied, runSays } from "~/work/librarian";
 import { scoped, useProject } from "~/work/project";
-import { link, navigate, path, useAddress } from "~/router";
+import { link, navigate, path, useAddress, useQuery } from "~/router";
 import { pullPath, reviewPath } from "~/work/review";
 import { taskPath, type TaskTab } from "~/work/tasktab";
 import { Button, buttonVariants } from "~/components/ui/button";
@@ -634,6 +634,15 @@ export function NowPage() {
   const unreadKeys = (i?: Item) => (!i ? [] : "notice" in i ? (i.notice.stays ? [] : [i.notice.key]) : "bundle" in i ? i.bundle.map((n) => n.key) : []).filter((k) => !read.has(k));
 
   const phone = () => window.matchMedia("(max-width: 820px)").matches;
+
+  // The row a notification is about, which its address names, opens as if picked.
+  const about = useQuery("open");
+  const listsAbout = !!about && items.some((i) => i.key === about);
+  useEffect(() => {
+    if (!listsAbout) return;
+    setPicked(about);
+    if (phone()) setSheet("open");
+  }, [about, listsAbout]);
 
   // What shows after the user takes one off is not read until they move to it.
   const shownAfter = useRef<string>(undefined);

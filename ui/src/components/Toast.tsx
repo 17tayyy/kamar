@@ -71,7 +71,7 @@ function Item({ item }: { item: Toast }) {
       {item.kind === "ok" && <Check className="size-4 shrink-0 text-success-foreground" />}
       <div className="min-w-0 flex-1 wrap-anywhere">
         {item.text}
-        {item.sub && <div className="line-clamp-2 text-muted-foreground text-xs">{item.sub}</div>}
+        {item.sub && <div className="line-clamp-6 whitespace-pre-line text-muted-foreground text-xs">{item.sub}</div>}
       </div>
       {item.open && (
         <Button

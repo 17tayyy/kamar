@@ -34,6 +34,7 @@ func summaryKit(t *testing.T) (*kit, *pushService) {
 	}
 	k.s.Config.Update(func(c *config.Config) error {
 		c.Strange.Zone = "Europe/Madrid"
+		c.Notify.Summary = "09:00"
 		return nil
 	})
 	return k, ps
@@ -73,7 +74,7 @@ func TestDailySummary(t *testing.T) {
 	}
 	got := ps.take()
 	if len(got) != 1 || got[0].Title != "Entraron solos 2 cambios" || got[0].URL != "/?view=alone" ||
-		got[0].Body != "api#7 · Fix the login\napi#8 · Add a cache\nTe espera 1 cosa en la Bandeja" {
+		got[0].Body != "api#7 · Fix the login\napi#8 · Add a cache\nTe espera 1 cosa" {
 		t.Fatalf("the summary reached the phone as %+v", got)
 	}
 	t.Logf("the phone got: %+v", got[0])
@@ -139,10 +140,10 @@ func TestSummaryNotice(t *testing.T) {
 	}
 	en := h.notice("en-GB")
 	if en.Title != "10 changes merged on their own" || en.Kind != "" ||
-		en.Body != "api#1\napi#2\napi#3\napi#4\napi#5\napi#6\napi#7\nand 3 more\n3 things wait for you in the Inbox" {
+		en.Body != "api#1\napi#2\napi#3\napi#4\napi#5\napi#6\napi#7\nand 3 more\n3 things wait for you" {
 		t.Errorf("in English: %+v", en)
 	}
-	if es := (happening{Kind: hSummary, Waits: 2}).notice("es"); es.Title != "Te esperan 2 cosas en la Bandeja" || es.Body != "" {
+	if es := (happening{Kind: hSummary, Waits: 2}).notice("es"); es.Title != "Te esperan 2 cosas" || es.Body != "" {
 		t.Errorf("with only things waiting: %+v", es)
 	}
 }

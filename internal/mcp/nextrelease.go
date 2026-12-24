@@ -80,10 +80,16 @@ func init() {
 
 type userKey struct{}
 type machineKey struct{}
+type kamarKey struct{}
 
 // AsUser marks a request as the user's own, from kamar's app, on the device named, rather than a session's.
 func AsUser(ctx context.Context, device string) context.Context {
 	return context.WithValue(WithMachine(ctx, device), userKey{}, true)
+}
+
+// AsKamar marks a request as kamar's own, with nobody asking for it: a task it has go on is not one the user did.
+func AsKamar(ctx context.Context) context.Context {
+	return context.WithValue(ctx, kamarKey{}, true)
 }
 
 // WithMachine names the computer a request comes from.
