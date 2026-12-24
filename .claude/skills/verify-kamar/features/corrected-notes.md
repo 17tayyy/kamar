@@ -11,7 +11,8 @@ by that name or another, until the user recovers it. The app has no button for a
 
 - Correcting: `POST /api/wong/notes/correct` with `path` and `text`; the words in the note at once.
 - The rewriting: an agent with the model of `fix_notes`, once the plan lets agents start; it retries when it fails, and
-  after the fifth failure the words stay in front and `POST /api/wong/notes/rewrite` asks for it again.
+  after the fifth failure the words stay in front. `POST /api/wong/notes/rewrite` asks for it again, after the fifth or
+  without waiting for the next try. A note changed while the agent writes it counts as a failure: its next try reads it anew.
 - `POST /api/wong/notes/undo-correction`: the note as it was, rewritten or not; refused if it changed after.
 - Forgetting and recovering: `POST /api/wong/notes/forget` and `/recover`.
 - What the user said of a note: `GET /api/wong/words?path=<path>`, or every note's without `path`: the words, when, and

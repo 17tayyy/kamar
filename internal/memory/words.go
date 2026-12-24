@@ -185,16 +185,17 @@ func changed(conflicts []string, err error) error {
 	return err
 }
 
-// RewriteAgain has an agent try again to write what the user said into a note it could not rewrite.
+// RewriteAgain has an agent try again to write what the user said into a note it could not rewrite, without waiting for
+// its next try when it has one.
 func (b Brain) RewriteAgain(ref string) error {
 	w, err := b.saidOf(ref, store.Corrected)
 	if err != nil {
 		return err
 	}
-	if w.State != store.WordsFailed {
+	if w.State != store.WordsFailed && (w.State != store.WordsWaiting || w.Next.IsZero()) {
 		return nil
 	}
-	return b.Store.SetRewriting(w.ID, store.WordsWaiting, "", 0, w.Next)
+	return b.Store.SetRewriting(w.ID, store.WordsWaiting, "", 0, time.Time{})
 }
 
 // SaidOf is what the user said of a note that holds now, by its path or its name, one they had forgotten too; nil when

@@ -140,6 +140,26 @@ func TestARewritingThatFailsIsTriedAgainAndLeftAtTheFifth(t *testing.T) {
 	}
 }
 
+func TestARewritingAskedForAgainDoesNotWaitForItsNextTry(t *testing.T) {
+	s, state := saidFixture(t)
+	at := s.clock()
+	s.now = func() time.Time { return at }
+	os.Remove(filepath.Join(state, "answer-rewrite"))
+	correct(t, s, said)
+	rewriteNow(t, s)
+	if w := wordsOn(t, s, portPath); w.State != store.WordsWaiting || !w.Next.After(at) {
+		t.Fatalf("after a failure = %+v", w)
+	}
+	say(t, state, "rewrite", map[string]any{"verdict": "rewritten", "description": "La api escucha en el 8080", "body": "Escucha en el 8080.", "kind": "decision"})
+	if err := s.RewriteAgain(portPath); err != nil {
+		t.Fatal(err)
+	}
+	rewriteNow(t, s)
+	if w := wordsOn(t, s, portPath); w.State != store.WordsDone {
+		t.Errorf("asked for again = %+v", w)
+	}
+}
+
 func TestWhatAnAgentMayNotWriteIntoACorrectedNote(t *testing.T) {
 	token := "ghp_" + strings.Repeat("aB3dE5fG7h", 4)[:36]
 	for what, body := range map[string]string{"a secret": "Use " + token, "a link to no note": "See [[nowhere]].", "no text": " "} {
