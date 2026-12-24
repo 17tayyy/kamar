@@ -88,5 +88,7 @@ labeled bullets pairing each action with its exact command and what proves it) a
   started, on its own or by hand, until its pull request gets in; their one order, dropping them, and Linear's beside.
 - [A work beside the board](./new-work.md): a task with its pull request, or someone else's, with its tabs, what can be
   done with it by its state, and going through what waits one at a time.
+- [The pull requests of the new app](./new-pulls.md): each in one group by what it waits for, the merged ones by day,
+  one button to merge, the conversation, and the filter over all kamar keeps.
 - [The Claude account of the chats](./chat-account.md): a computer whose conversations and Remote Control run with
   another Claude account than its tasks, connected with a button in Settings, and the plan of each at the sidebar's foot.

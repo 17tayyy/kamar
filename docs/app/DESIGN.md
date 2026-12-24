@@ -147,12 +147,15 @@ again.
 
 ## A work
 
-- A task and its pull request are one work, which opens at the right of the board, `app-aside` wide, at `/?work=` with
-  its id, or with `owner/name/number` for someone else's pull request. `F` gives it the whole page; a phone always does.
+- A task and its pull request are one work, which opens at the right of the page the user is at, `app-aside` wide, with
+  `?work=` and its id, or `owner/name/number` for someone else's pull request. The page gives it its list, its name and
+  its address: the board that of its column, and the pull requests all of theirs. `F` gives it the whole page; a phone always does.
   Its card is outlined in `app-fg` and its column comes into sight.
 - It is drawn whole from one answer. Its code and its session are asked for behind it, and so are the works beside it in
   its column, so that passing to them shows no wait.
-- Its tabs are Summary, Proofs, Rounds, Changes and Session, and only those with something come out.
+- Its tabs are Summary, Proofs, Rounds, Changes, Conversation and Session, and only those with something come out.
+- The Conversation is that of the pull request on GitHub: read it, comment, approve and ask for changes. One's own takes
+  neither of the last two, and in one of kamar "Request changes" goes to its agent. What is written is kept until sent.
 - What can be done with it is at its foot, by its state, the main one first and in `app-primary`. What cannot be done is
   not there, not even turned off.
 - A question says what the work is, what has happened and what each option does, the recommended one first. So does each
@@ -160,9 +163,24 @@ again.
   leaves a comment to check, and is settled once the user publishes it or drops it.
 - A key is written in its field and goes to the secrets. The app neither keeps it nor shows it again. The agent can also go
   on without it.
-- Merging asks first only when the risk is high or a check is red, and says which.
+- One button merges, "Merge", on the foot and in the menus. A draft is marked ready and merged with that press. One whose
+  checks still run goes in once they pass: its foot and its row say so, and it can be taken off.
+- Merging asks first only when the risk is high or a check is red, and says which. When it cannot be, for its conflicts or
+  a review GitHub asks for, it says why and leaves nothing half done.
 - "Go through them", over what waits, opens it one at a time on the whole page; what is decided gives way to the next.
 - A line of code wraps. A long change is drawn in blocks as they come near.
+
+## The pull requests
+
+- Each one is in one group, in this order, and a group with nothing is not there: those that wait for the user's OK, other
+  people's, those kamar goes on with and the merged ones. The drafts of other people go last, and the robots' in one line.
+- A row says one thing: what it lacks to go in on its own, or else the first sentence of its brief, or else who opened it.
+  On a phone it takes one line and is cut.
+- The merged ones of today and yesterday go together, with how many they are. The days before come on going down, under
+  the name of the day. It never says that the user merged one, only that a person did.
+- The filter is a button at the right of the header, on a phone too. It looks in all that kamar keeps, lives in the
+  address, shows a dot while it is on and is taken off with one press.
+- "Go through them" passes only by the first group, and `J` and `K` by the whole list as it is seen.
 
 ## The plan
 
@@ -193,5 +211,5 @@ again.
 
 `/` searches, `C` notes an idea and `Esc` closes what is open. `Ctrl K` also searches and `Ctrl ,` opens the settings.
 
-With a work open, `J` and `K` pass to the next and the previous of its column, `F` gives it the whole page and back, and
+With a work open, `J` and `K` pass to the next and the previous of its column, or of the list of the pull requests, `F` gives it the whole page and back, and
 `1` to `4` pick an option of what its Summary asks. In a field, the first `Esc` leaves it.
