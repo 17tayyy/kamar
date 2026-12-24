@@ -679,6 +679,75 @@ test("what cannot be empty has again what it had, and nothing is sent", async ()
   expect(sent).toEqual([]);
 });
 
+test("a number that is not a whole one from 1 is as it was, with why, and nothing is sent", async () => {
+  const goes = (when: AutoSchedule["when"]) => ({ ...auto(), schedules: [{ ...weekly(), when }, hourly(), off()] });
+  const fields = [
+    ["/guards?open=g1", "At most", "3", "It makes from 1 to 20 tasks a day in each repository", auto()],
+    ["/guards?open=g3", "Waits", "3", "It waits from 1 to 90 days", auto()],
+    ["/schedules?open=s1", "Day of the month", "4", "The day of the month goes from 1 to 31", goes({ kind: "month", day: 4, at: "09:00" })],
+    ["/schedules?open=s1", "Every", "6", "It takes a whole number of hours or days, from 1", goes({ kind: "every", every: "6h" })],
+  ] as const;
+  for (const [address, label, had, why, page] of fields)
+    for (const bad of ["0", "2.5", "-3"]) {
+      answers["/auto"] = page;
+      await open(address);
+      expect(document.body.textContent).not.toContain(why);
+      await says(label, bad);
+      expect([label, bad, field(label).value]).toEqual([label, bad, had]);
+      expect(document.body.textContent).toContain(why);
+      expect($("[data-unsaved]")).toBeNull();
+    }
+  expect(sent).toEqual([]);
+});
+
+test("a new one is made with the numbers it shows, and never with one that is not good", async () => {
+  await open("/guards?open=new");
+  for (const bad of ["0", "2.5", "-3", "21"]) {
+    await says("At most", bad);
+    expect([bad, field("At most").value]).toEqual([bad, "1"]);
+  }
+  expect(document.body.textContent).toContain("It makes from 1 to 20 tasks a day in each repository");
+  // What it goes back to is what it had, and not what a part of what was written says.
+  await says("At most", "4");
+  await write(field("At most"), "2");
+  await says("At most", "2.5");
+  expect(field("At most").value).toBe("4");
+  posts["/guards"] = { id: "n1" };
+  silent();
+  await click($("[data-deed=make]"));
+  expect(sent.pop()).toMatchObject({ path: "/guards", body: { kind: "ci", cap: 4 } });
+
+  await open("/guards?open=new");
+  await click(set("stale_pulls"));
+  for (const bad of ["0", "2.5", "-3", "91"]) {
+    await says("Waits", bad);
+    expect([bad, field("Waits").value]).toEqual([bad, "3"]);
+  }
+  expect(document.body.textContent).toContain("It waits from 1 to 90 days");
+  posts["/guards"] = { id: "n2" };
+  await click($("[data-deed=make]"));
+  expect(sent.pop()).toMatchObject({ path: "/guards", body: { kind: "stale_pulls", days: 3 } });
+
+  await open("/schedules?open=new");
+  await write(field("What it does"), "Check the links");
+  await click(set("month"));
+  for (const bad of ["0", "2.5", "-3", "32"]) {
+    await says("Day of the month", bad);
+    expect([bad, field("Day of the month").value]).toEqual([bad, "1"]);
+  }
+  expect(document.body.textContent).toContain("The day of the month goes from 1 to 31");
+  await click(set("every"));
+  await says("Every", "6");
+  for (const bad of ["0", "2.5", "-3"]) {
+    await says("Every", bad);
+    expect([bad, field("Every").value]).toEqual([bad, "6"]);
+  }
+  expect(document.body.textContent).toContain("It takes a whole number of hours or days, from 1");
+  posts["/schedules"] = { id: "n3" };
+  await click($("[data-deed=make]"));
+  expect(sent.pop()).toMatchObject({ path: "/schedules", body: { when: "every", every: "6d" } });
+});
+
 test("each thing a guard says is changed where it is read, but its kind", async () => {
   await open("/guards?open=g1");
   silent();

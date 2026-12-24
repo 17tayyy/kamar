@@ -1,4 +1,4 @@
-import { useState, type ComponentProps, type ReactNode } from "react";
+import { useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { toast } from "~/components/Toast";
 import { anyMachine, placeName } from "~/components/work/MachinePicker";
 import type { AutoOptions } from "~/data/auto";
@@ -56,28 +56,42 @@ interface SmallProps {
   type: "time" | "number";
   value: string;
   max?: number;
+  // no is why what is written there is not taken.
+  no: string;
   draft?: string;
   set: (said: string) => Promise<Went>;
 }
 
-// Small is an hour or a number, kept as its field is left. Empty, it has again what it had, and so it does when kamar does
-// not accept what it says; when kamar could not be told, what was written stays there to save it.
-function Small({ name, type, value, max, draft = "", set }: SmallProps) {
+// Small is an hour or a number, kept as its field is left. Empty, it has again what it had, and so it does, saying why, when
+// what it says is not a whole number from 1 or kamar does not accept it; when kamar could not be told, what was written
+// stays there to save it.
+function Small({ name, type, value, max, no, draft = "", set }: SmallProps) {
   const written = useWritten(draft, (w) => w === value);
   const [text, setText] = useState<string>();
   const [focused, setFocused] = useState(false);
+  // had is what a new one had before this was written, as there each good value is kept while it is written.
+  const had = useRef(value);
   const number = type === "number";
+  // kamar says when it is too much, but for a new one, which it does not know yet.
+  const isGood = (said: string) => !number || (Number.isSafeInteger(Number(said)) && Number(said) >= 1 && (!!draft || !max || Number(said) <= max));
+  const plain = (said: string) => (number ? String(Number(said)) : said);
   const forget = () => {
     setText(undefined);
     if (draft) setDraft(draft, "");
   };
-  const save = async () => {
+  // unread says that there is something written which the browser cannot read, and gives as empty.
+  const save = async (unread = false) => {
     const all = text ?? written;
-    const said = number ? all.replace(/\D.*$/, "") : all;
     forget();
-    if (!said || said === value) return;
-    const settle = draft ? send(draft, said) : undefined;
-    settle?.((await set(said)) !== "lost");
+    const bad = all ? !isGood(all) : unread;
+    if (bad) toast(no, { kind: "error" });
+    if (!draft) {
+      if ((bad || !all) && text !== undefined) void set(had.current);
+      return;
+    }
+    if (bad || !all || plain(all) === value) return;
+    const settle = send(draft, plain(all));
+    settle((await set(plain(all))) !== "lost");
   };
   return (
     <>
@@ -87,14 +101,16 @@ function Small({ name, type, value, max, draft = "", set }: SmallProps) {
         data-small={type}
         max={max}
         min={number ? 1 : undefined}
-        onBlur={() => {
+        onBlur={(e) => {
           setFocused(false);
-          void save();
+          void save(e.currentTarget.validity.badInput);
         }}
         onChange={(e) => {
-          setText(e.target.value);
-          if (draft) setDraft(draft, e.target.value);
-          else if (e.target.value) void set(e.target.value);
+          const said = e.target.value;
+          if (text === undefined) had.current = value;
+          setText(said);
+          if (draft) setDraft(draft, said);
+          else if (said && isGood(said)) void set(plain(said));
         }}
         onFocus={() => setFocused(true)}
         onKeyDown={(e) => {
@@ -160,7 +176,17 @@ function WhenField({ edit }: { edit: Edit<ScheduleForm> }) {
   const { kind } = when;
   const set = (w: Omit<When, "kind">) => edit.set({ when: { kind, ...w } });
   const [n, unit] = [String(parseInt(when.every || "", 10) || 1), when.every?.endsWith("h") ? "h" : "d"] as const;
-  const at = <Small draft={edit.draft?.("at")} key="at" name={t("auto.when.at")} set={(said) => set({ at: said })} type="time" value={(when.at || "").padStart(5, "0")} />;
+  const at = (
+    <Small
+      draft={edit.draft?.("at")}
+      key="at"
+      name={t("auto.when.at")}
+      no={t("auto.no.at")}
+      set={(said) => set({ at: said })}
+      type="time"
+      value={(when.at || "").padStart(5, "0")}
+    />
+  );
   return (
     <>
       <Segs
@@ -182,14 +208,22 @@ function WhenField({ edit }: { edit: Edit<ScheduleForm> }) {
       {kind === "month" && (
         <Row>
           {t("auto.when.onDay")}
-          <Small draft={edit.draft?.("day")} max={31} name={t("auto.when.day")} set={(said) => set({ day: Number(said) })} type="number" value={String(when.day || 1)} />
+          <Small
+            draft={edit.draft?.("day")}
+            max={31}
+            name={t("auto.when.day")}
+            no={t("auto.no.day")}
+            set={(said) => set({ day: Number(said) })}
+            type="number"
+            value={String(when.day || 1)}
+          />
           {t("auto.when.atHour")}
           {at}
         </Row>
       )}
       {kind === "every" && (
         <Row>
-          <Small draft={edit.draft?.("every")} name={t("auto.when.n")} set={(said) => set({ every: Number(said) + unit })} type="number" value={n} />
+          <Small draft={edit.draft?.("every")} name={t("auto.when.n")} no={t("auto.no.every")} set={(said) => set({ every: Number(said) + unit })} type="number" value={n} />
           <Segs
             label={t("auto.when.n")}
             now={unit}
@@ -374,7 +408,15 @@ export function GuardFields({ edit, options, named }: { edit: Edit<GuardForm>; o
       {f.kind === "stale_pulls" && (
         <Says label={t("auto.f.days")}>
           <Row>
-            <Small draft={edit.draft?.("days")} max={90} name={t("auto.f.days")} set={(said) => edit.set({ days: Number(said) })} type="number" value={String(f.days || 3)} />
+            <Small
+              draft={edit.draft?.("days")}
+              max={90}
+              name={t("auto.f.days")}
+              no={t("auto.no.idle", { n: 90 })}
+              set={(said) => edit.set({ days: Number(said) })}
+              type="number"
+              value={String(f.days || 3)}
+            />
             {tn("auto.daysUnit", f.days || 3)}
           </Row>
         </Says>
@@ -398,7 +440,15 @@ export function GuardFields({ edit, options, named }: { edit: Edit<GuardForm>; o
       {!tells && (
         <Says label={t("auto.f.cap")}>
           <Row>
-            <Small draft={edit.draft?.("cap")} max={20} name={t("auto.f.cap")} set={(said) => edit.set({ cap: Number(said) })} type="number" value={String(f.cap || 1)} />
+            <Small
+              draft={edit.draft?.("cap")}
+              max={20}
+              name={t("auto.f.cap")}
+              no={t("auto.no.cap", { n: 20 })}
+              set={(said) => edit.set({ cap: Number(said) })}
+              type="number"
+              value={String(f.cap || 1)}
+            />
             {tn("auto.capUnit", f.cap || 1)}
           </Row>
         </Says>

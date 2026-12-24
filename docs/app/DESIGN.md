@@ -281,7 +281,8 @@ again.
 - A guard is changed the same way, but for its kind. "All of them" is chosen apart: neither the last repository nor the last
   day of a week can be taken out, and pressing it says so. A stopped guard is tried again when its error tracker or its
   repositories change, and not when its name does.
-- What kamar does not accept is as it was, and a notice says why in the user's words. A text it did not take, or anything
+- What kamar does not accept is as it was, and a notice says why in the user's words. So is a number that is not a whole one
+  from 1, which is not sent, and in a new one also a number past the most there can be. A text it did not take, or anything
   written while kamar did not answer, stays in its field marked "Not saved yet". What cannot be empty has again what it had.
 - "New" opens in the same place, at `work=new`. It asks first when it has to act, at its time or when something happens, and
   then has the same fields under it with what is usual already there, at `work=schedule:new` and `work=watch:new`: Mondays

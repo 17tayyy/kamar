@@ -67,6 +67,7 @@ whose answer has its id. `$V api GET /auto` has the ids of all.
   `"click=[data-set=month]" "click=[data-set=every]"` changes the sort whole, and `[data-stands]` says the next time.
 - **Change a guard.** `"click=[data-set=ask]" 'fill=[aria-label="At most"]::5' press=Enter`, and pressing its only
   `[data-repo]` leaves it and says why. `'fill=[aria-label="At most"]::50' press=Enter`: kamar refuses it, and it has what it had.
+  The same with `0`, `2.5` and `-3`, which are not sent, and all four in a new one, where nothing is.
 - **A new one, left halfway.** `"click=[data-new-auto]" "click=[data-sort=schedule]" "fill=[data-new-text]::List the files. Say how
   many." press=Escape press=Escape "gone=[data-new]" "click=[data-new-auto]" "wait=[data-half]" "click=[data-sort=schedule]"
   "expect=[data-new-text]::List the files" "click=[data-deed=make]" "expect=[data-panel=work] h2::List the files"`. The same
