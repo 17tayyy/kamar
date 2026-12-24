@@ -1,0 +1,210 @@
+package settings
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/config"
+)
+
+// noSection are the settings the new app leaves out: one does nothing any more, and the other says again what
+// pull_decisions.mode does.
+var noSection = []string{"strange.effort", "pull_decisions.on"}
+
+// noLimits are the lists that end nowhere: kamar checks each error tracker, and not how many there are.
+var noLimits = []string{"error_trackers"}
+
+func TestEverySettingHasItsSectionItsTypeAndItsLimits(t *testing.T) {
+	sections := []string{SectionGeneral, SectionNotices, SectionAgents, SectionAuto, SectionAccounts, SectionComputers, SectionConnections}
+	kinds := []Kind{KindYesNo, KindNumber, KindText, KindTime, KindDuration, KindList, KindOne}
+	defaults, err := Defaults()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range Options {
+		if left := slices.Contains(noSection, o.Key); left != (o.Section == "") || !left && !slices.Contains(sections, o.Section) {
+			t.Errorf("%s is on the section %q", o.Key, o.Section)
+		}
+		if strings.HasPrefix(o.Key, "notify.") != (o.Section == SectionNotices) {
+			t.Errorf("%s is on the section %q: the notices, and only they, start with notify.", o.Key, o.Section)
+		}
+		k := o.Takes
+		if !slices.Contains(kinds, k.Kind) {
+			t.Errorf("%s has no type: %q", o.Key, k.Kind)
+		}
+		fits := false
+		switch def := defaults[o.Key]; k.Kind {
+		case KindYesNo:
+			_, fits = def.(bool)
+		case KindNumber:
+			n, ok := def.(float64)
+			least, hasLeast := k.Min.(float64)
+			most, hasMost := k.Max.(float64)
+			if !hasLeast || !hasMost || least >= most {
+				t.Errorf("%s says no least and most: %v to %v", o.Key, k.Min, k.Max)
+			}
+			fits = ok && n >= least && n <= most
+		case KindDuration:
+			s, ok := def.(string)
+			if _, err := time.ParseDuration(fmt.Sprint(k.Min)); err != nil {
+				t.Errorf("%s says no least time: %v", o.Key, k.Min)
+			}
+			_, err := time.ParseDuration(s)
+			fits = ok && (s == "" || err == nil)
+		case KindTime, KindText:
+			_, text := def.(string)
+			fits = text || k.Form == FormSecret
+		case KindOne:
+			s, ok := def.(string)
+			fits = ok && slices.Contains(k.Options, s)
+		case KindList:
+			_, fits = def.([]any)
+			if len(k.Options) == 0 && k.Max == nil && !slices.Contains(noLimits, o.Key) {
+				t.Errorf("%s says neither what it may have nor how much", o.Key)
+			}
+		}
+		if !fits {
+			t.Errorf("%s comes as %v, which is not the %s it says it takes: %+v", o.Key, defaults[o.Key], k.Kind, k)
+		}
+	}
+}
+
+func open(t *testing.T) *config.Live {
+	t.Helper()
+	live, err := config.Open(filepath.Join(t.TempDir(), "kamar.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return live
+}
+
+func noComputers(name string) (string, error) {
+	if name == "" || name == "server" {
+		return "", nil
+	}
+	return "", errors.New("no computer named " + name)
+}
+
+func TestTheLimitsASettingSaysAreThoseKamarKeeps(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	// The apps never let these go past, while kamar.yaml may.
+	open999 := []string{"notify.release.pulls", "notify.release.days"}
+	for _, o := range Options {
+		var in, out []any
+		switch o.Takes.Kind {
+		case KindNumber:
+			least, most := o.Takes.Min.(float64), o.Takes.Max.(float64)
+			in, out = []any{least, most}, []any{least - 1, most + 1}
+		case KindDuration:
+			in, out = []any{o.Takes.Min}, []any{"-1s"}
+			if o.Takes.Max != nil {
+				in, out = append(in, o.Takes.Max), append(out, "9999h")
+			}
+			if d, _ := time.ParseDuration(o.Takes.Min.(string)); d > 0 {
+				out = append(out, (d - time.Millisecond).String())
+			}
+		case KindOne:
+			for _, option := range o.Takes.Options {
+				if option != "any" {
+					in = append(in, option)
+				}
+			}
+			out = []any{"nothing-like-it"}
+		default:
+			continue
+		}
+		for _, v := range in {
+			raw, _ := json.Marshal(v)
+			if _, after, err := Set(open(t), o.Key, raw, noComputers); err != nil {
+				t.Errorf("%s says it takes %s, and kamar refuses it: %v", o.Key, raw, err)
+			} else if o.Takes.Kind == KindNumber && after != v {
+				t.Errorf("%s given %s is %v", o.Key, raw, after)
+			}
+		}
+		for _, v := range out {
+			raw, _ := json.Marshal(v)
+			_, after, err := Set(open(t), o.Key, raw, noComputers)
+			var refused *Refusal
+			if err != nil {
+				if !errors.As(err, &refused) || refused.Code != RefusedLimits && refused.Code != RefusedOptions && refused.Code != RefusedComputer {
+					t.Errorf("%s given %s: %v (%+v)", o.Key, raw, err, refused)
+				}
+				continue
+			}
+			// Some take 0 for how kamar comes, or keep the most there is: what is kept is within the limits all the same.
+			n, ok := after.(float64)
+			if !slices.Contains(open999, o.Key) && (!ok || n < o.Takes.Min.(float64) || n > o.Takes.Max.(float64)) {
+				t.Errorf("%s says it takes %v to %v, and kamar keeps %s as %v", o.Key, o.Takes.Min, o.Takes.Max, raw, after)
+			}
+		}
+	}
+}
+
+func TestWhatKamarRefusesSaysWhyWithACode(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	tracker := `{"name":"production","url":"https://errors.example.com","token":"ERRORS_TOKEN"}`
+	long, _ := json.Marshal(slices.Repeat([]string{"**/gen/**"}, maxGenerated+1))
+	for _, c := range []struct{ key, value, code, data string }{
+		{"no_such", `1`, RefusedUnknown, `null`},
+		{"learn", ``, RefusedMissing, `null`},
+		{"learn", `null`, RefusedMissing, `null`},
+		{"learn", `"yes"`, RefusedType, `{"type":"yes_no"}`},
+		{"rounds", `"three"`, RefusedType, `{"type":"number"}`},
+		{"rounds", `2.5`, RefusedType, `{"type":"number"}`},
+		{"librarian.at", `"25:00"`, RefusedType, `{"type":"time"}`},
+		{"notify.summary", `"noon"`, RefusedType, `{"options":["off"],"type":"time"}`},
+		{"chat.idle", `"a while"`, RefusedType, `{"type":"duration"}`},
+		{"rounds", `11`, RefusedLimits, `{"max":10,"min":1}`},
+		{"prompt_notes.best_share", `0.05`, RefusedLimits, `{"max":1,"min":0.1}`},
+		{"update.max_hold", `"25h"`, RefusedLimits, `{"max":"24h","min":"0s"}`},
+		{"linear.every", `"5s"`, RefusedLimits, `{"min":"30s"}`},
+		{"memory", `"100M"`, RefusedLimits, `{"min":"512M"}`},
+		{"agents.task.model", `"` + strings.Repeat("x", config.MaxModel+1) + `"`, RefusedLimits, `{"max":80}`},
+		{"generated", string(long), RefusedLimits, `{"max":200}`},
+		{"chat.permission", `"anything"`, RefusedOptions, `{"options":["auto","manual","acceptEdits","plan","dontAsk","bypassPermissions"]}`},
+		{"pull_decisions.mode", `"maybe"`, RefusedOptions, `{"options":["recommended","ask","off"]}`},
+		{"agents.task.effort", `"huge"`, RefusedOptions, `{"options":["low","medium","high","xhigh","max"]}`},
+		{"pull_decisions.kinds", `["product","legal"]`, RefusedOptions, `{"options":["product","design","technical"],"value":"legal"}`},
+		{"pull_decisions.kinds", `[]`, RefusedEmpty, `null`},
+		{"strange.zone", `"Mars/Olympus"`, RefusedForm, `{"form":"zone"}`},
+		{"github.web", `"github"`, RefusedForm, `{"form":"address"}`},
+		{"notify.contact", `"me"`, RefusedForm, `{"form":"address"}`},
+		{"claude_config", `"work"`, RefusedForm, `{"form":"folder"}`},
+		{"memory", `"a lot"`, RefusedForm, `{"form":"size"}`},
+		{"agents.task.model", `"two words"`, RefusedForm, `{"form":"model"}`},
+		{"machine", `"nowhere"`, RefusedComputer, `null`},
+		{"autostart.fallback", `"nowhere"`, RefusedComputer, `null`},
+		{"error_trackers", `[` + tracker + `,{"name":"other","url":"errors.example.com","token":"OTHER"}]`, RefusedTracker, `{"field":"url","number":2}`},
+		{"error_trackers", `[` + tracker + `,` + tracker + `]`, RefusedOther, `null`},
+	} {
+		live := open(t)
+		was := live.Get()
+		_, _, err := Set(live, c.key, json.RawMessage(c.value), noComputers)
+		var refused *Refusal
+		if !errors.As(err, &refused) {
+			t.Errorf("%s given %s: %v is no refusal", c.key, c.value, err)
+			continue
+		}
+		if data, _ := json.Marshal(refused.Data); refused.Code != c.code || string(data) != c.data || refused.Error() == "" {
+			t.Errorf("%s given %.60s is refused with %s %s, not %s %s: %v", c.key, c.value, refused.Code, data, c.code, c.data, err)
+		}
+		if before, _ := Every(was); fmt.Sprint(before) != fmt.Sprint(mustEvery(t, live)) {
+			t.Errorf("%s refused changed the settings", c.key)
+		}
+	}
+}
+
+func mustEvery(t *testing.T, live *config.Live) map[string]any {
+	t.Helper()
+	v, err := Every(live.Get())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}

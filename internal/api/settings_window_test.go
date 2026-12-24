@@ -1,0 +1,396 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/settings"
+	"github.com/17tayyy/kamar/internal/vault"
+)
+
+// one saves a setting as the new app does, and byTool as an agent does with set_setting.
+func (k *kit) one(key, value string) (int, string) {
+	return k.do("POST", "/api/settings/one", `{"key":"`+key+`","value":`+value+`}`)
+}
+
+func (k *kit) byTool(key, value string) (int, string) {
+	code, body := k.do("POST", "/api/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"set_setting","arguments":{"key":"`+key+`","value":`+value+`}}}`)
+	if strings.Contains(body, `"isError":true`) {
+		code = http.StatusBadRequest
+	}
+	return code, body
+}
+
+func (k *kit) window() (v windowView, body string) {
+	k.t.Helper()
+	code, body := k.do("GET", "/api/settings/window", "")
+	if err := json.Unmarshal([]byte(body), &v); code != http.StatusOK || err != nil {
+		k.t.Fatalf("the settings of the new app: %d %v %s", code, err, body)
+	}
+	return v, body
+}
+
+func (v sectionView) of(key string) settingNow {
+	for _, s := range v.Settings {
+		if s.Key == key {
+			return s
+		}
+	}
+	return settingNow{}
+}
+
+func TestASettingOfEachTypeIsSavedAloneOverWhatWasWrittenByHand(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	path := k.s.Config.Path()
+	byHand := "# what I wrote\nrepos:\n  - source: /code/api\nprompt_notes:\n  max: 3 # few\n  min_score: 8.5\nstrange:\n  language: español\n"
+	if err := os.WriteFile(path, []byte(byHand), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ key, value, now, yaml string }{
+		{"learn", `false`, `false`, "learn: false"},
+		{"prompt_notes.max", `4`, `4`, "max: 4"},
+		{"strange.zone", `"Europe/Madrid"`, `"Europe/Madrid"`, "zone: Europe/Madrid"},
+		{"librarian.at", `"03:15"`, `"03:15"`, `at: "03:15"`},
+		{"chat.idle", `"45m"`, `"45m"`, "idle: 45m"},
+		{"pull_decisions.kinds", `["technical"]`, `["technical"]`, "- technical"},
+		{"agents.task.effort", `"high"`, `"high"`, "effort: high"},
+	} {
+		code, body := k.one(c.key, c.value)
+		var now settingNow
+		json.Unmarshal([]byte(body), &now)
+		if code != http.StatusOK || now.Key != c.key || mustJSON(t, now.Value) != c.now || !now.Changed {
+			t.Errorf("saving %s: %d %s", c.key, code, body)
+		}
+		if yaml, _ := os.ReadFile(path); !strings.Contains(string(yaml), c.yaml) {
+			t.Errorf("kamar.yaml has no %q:\n%s", c.yaml, yaml)
+		}
+	}
+	// What was there by hand stays, and nothing that nobody set comes in.
+	yaml, _ := os.ReadFile(path)
+	for _, want := range []string{"# what I wrote", "min_score: 8.5", "language: español", "source: /code/api"} {
+		if !strings.Contains(string(yaml), want) {
+			t.Errorf("kamar.yaml lost %q:\n%s", want, yaml)
+		}
+	}
+	for _, not := range []string{"best_share", "idle_weeks", "server_slots", "attach_mb", "reviewer", "mode:"} {
+		if strings.Contains(string(yaml), not) {
+			t.Errorf("kamar.yaml has %q, which nobody set:\n%s", not, yaml)
+		}
+	}
+	// And so does what someone writes by hand after kamar last read the file.
+	if err := os.WriteFile(path, []byte(strings.Replace(string(yaml), "min_score: 8.5", "min_score: 9.5", 1)+"rounds: 4\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := k.one("prompt_notes.max", `2`); code != http.StatusOK {
+		t.Fatalf("saving after a change by hand: %d %s", code, body)
+	}
+	if c := k.s.Config.Get(); c.PromptNotes.MinScore != 9.5 || c.PromptNotes.Max != 2 || c.Rounds != 4 {
+		t.Errorf("the change by hand is gone: %+v, %d rounds", c.PromptNotes, c.Rounds)
+	}
+	// Back to how kamar comes, it leaves the file.
+	code, body := k.one("learn", `true`)
+	if yaml, _ := os.ReadFile(path); code != http.StatusOK || strings.Contains(body, `"changed":true`) || strings.Contains(string(yaml), "learn:") {
+		t.Errorf("back to its default: %d %s\n%s", code, body, yaml)
+	}
+}
+
+func TestTwoSettingsSavedAtOnceAreBothKept(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	ways := map[string]func(key, value string) (int, string){"the app": k.one, "set_setting": k.byTool}
+	for first, one := range ways {
+		for second, other := range ways {
+			for n := 1; n <= 10; n++ {
+				// Two of one block, which is saved whole, and each time to another value.
+				var wg sync.WaitGroup
+				var a, b string
+				wg.Add(2)
+				go func() { defer wg.Done(); _, a = one("prompt_notes.max", strconv.Itoa(n)) }()
+				go func() { defer wg.Done(); _, b = other("prompt_notes.min_score", strconv.Itoa(n+10)) }()
+				wg.Wait()
+				if p := k.s.Config.Get().PromptNotes; p.Most() != n || p.Score() != float64(n+10) {
+					t.Fatalf("%s and %s at once, for %d and %d, left %+v:\n%s\n%s", first, second, n, n+10, p, a, b)
+				}
+			}
+		}
+	}
+	// The same one twice: the last wins.
+	k.one("rounds", "3")
+	k.byTool("rounds", "5")
+	if n := k.s.Config.Get().ReviewRounds(); n != 5 {
+		t.Errorf("the last of two left %d rounds", n)
+	}
+}
+
+func TestSavingASettingHasTheSameEffectsFromTheAppAndFromAnAgent(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	var decided atomic.Int32
+	k.s.Tools.DecideAllAlone = func(context.Context) { decided.Add(1) }
+	b := memory.Brain{Store: k.s.Store}
+	if _, err := b.Create("me", []byte("---\nname: use-uv\ndescription: Run Python with uv\nkind: preference\nscope: global\n---\nBody.\n"), "app"); err != nil {
+		t.Fatal(err)
+	}
+	index := func() string {
+		f, _ := k.s.Store.BrainFile("me/MEMORY.md")
+		return string(f.Content)
+	}
+	kb := 2
+	for way, save := range map[string]func(key, value string) (int, string){"the app": k.one, "set_setting": k.byTool} {
+		events, stop := k.s.Hub.Subscribe()
+		decided.Store(0)
+		save("pull_decisions.mode", `"ask"`)
+		if n := decided.Load(); n != 0 {
+			t.Errorf("%s: asking decided alone %d times", way, n)
+		}
+		select {
+		case e := <-events:
+			if e.Type != "changed" {
+				t.Errorf("%s: event = %+v", way, e)
+			}
+		case <-time.After(10 * time.Second):
+			t.Errorf("%s: the open apps are not told", way)
+		}
+		stop()
+		save("pull_decisions.mode", `"recommended"`)
+		save("pull_decisions.mode", `"recommended"`)
+		if n := decided.Load(); n != 1 {
+			t.Errorf("%s: turned to recommended, kamar decided alone %d times", way, n)
+		}
+		kb++
+		save("brain.index_kb", strconv.Itoa(kb))
+		if want := "up to " + strconv.Itoa(kb<<10) + " bytes"; !strings.Contains(index(), want) {
+			t.Errorf("%s: the index is not %s:\n%s", way, want, index())
+		}
+	}
+}
+
+func TestARefusedSettingAnswersItsCode(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	for _, c := range []struct{ key, value, want string }{
+		{"rounds", `11`, `"code":"limits","data":{"max":10,"min":1}`},
+		{"learn", `"yes"`, `"code":"type","data":{"type":"yes_no"}`},
+		{"no_such", `1`, `"code":"unknown"`},
+		{"machine", `"nowhere"`, `"code":"computer"`},
+		{"error_trackers", `[{"name":"production","url":"https://errors.example.com","secret_name":"not a name"}]`, `"code":"tracker","data":{"field":"secret_name","number":1}`},
+	} {
+		code, body := k.one(c.key, c.value)
+		if code != http.StatusBadRequest || !strings.Contains(body, c.want) {
+			t.Errorf("%s given %s: %d %s", c.key, c.value, code, body)
+		}
+		// The agents read the same words.
+		var refused struct{ Error string }
+		json.Unmarshal([]byte(body), &refused)
+		if c.key == "error_trackers" {
+			continue
+		}
+		if code, body := k.byTool(c.key, c.value); code != http.StatusBadRequest || !strings.Contains(body, strings.Trim(mustJSON(t, refused.Error), `"`)) {
+			t.Errorf("set_setting %s: %s, and the app says %q", c.key, body, refused.Error)
+		}
+	}
+
+	t.Setenv("HOME", t.TempDir())
+	token := filepath.Join(os.Getenv("HOME"), ".config", "kamar", "github-token")
+	os.MkdirAll(filepath.Dir(token), 0o700)
+	os.WriteFile(token, []byte("ghp_mine\n"), 0o600)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	if code, body := k.one("github.web", `"https://github.example.com"`); code != http.StatusBadRequest || !strings.Contains(body, `"code":"connected","data":{"address":"https://github.com"}`) {
+		t.Errorf("another GitHub while connected: %d %s", code, body)
+	}
+
+	good, _ := os.ReadFile(k.s.Config.Path())
+	os.WriteFile(k.s.Config.Path(), []byte("rounds: [\n"), 0o600)
+	if code, body := k.one("rounds", `3`); code != http.StatusBadRequest || !strings.Contains(body, `"code":"file","data":{"problem":"kamar.yaml has to be fixed`) {
+		t.Errorf("over a kamar.yaml that cannot be read: %d %s", code, body)
+	}
+	if v, _ := k.window(); v.Problem == "" || len(v.General.Settings) == 0 {
+		t.Errorf("the settings do not say kamar.yaml is wrong: %+v", v)
+	}
+	if broken, _ := os.ReadFile(k.s.Config.Path()); string(broken) != "rounds: [\n" {
+		t.Errorf("kamar wrote over a kamar.yaml it cannot read:\n%s", broken)
+	}
+	os.WriteFile(k.s.Config.Path(), good, 0o600)
+	if v, _ := k.window(); v.Problem != "" {
+		t.Errorf("once fixed it still says %q", v.Problem)
+	}
+}
+
+func TestTheWindowOfTheSettingsHasItsSectionsWhole(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	v, _ := k.window()
+	for name, got := range map[string]sectionView{settings.SectionGeneral: v.General, settings.SectionAgents: v.Agents.sectionView, settings.SectionAuto: v.Auto.sectionView} {
+		var want, keys []string
+		for _, o := range settings.Options {
+			if o.Section == name {
+				want = append(want, o.Key)
+			}
+		}
+		for _, s := range got.Settings {
+			keys = append(keys, s.Key)
+			if s.Kind == "" || s.En.Label == "" || s.Es.Desc == "" || s.Changed {
+				t.Errorf("%s says little of itself, or that it is not as kamar comes: %+v", s.Key, s)
+			}
+		}
+		if !slices.Equal(keys, want) || got.FoldedChanged != 0 {
+			t.Errorf("%s has %v, with %d folded changed; want %v", name, keys, got.FoldedChanged, want)
+		}
+	}
+	if s := v.Agents.of("rounds"); s.Folded || s.Kind != settings.KindNumber || s.Min != 1.0 || s.Max != float64(config.MaxRounds) || s.Value != float64(config.DefaultRounds) {
+		t.Errorf("rounds = %+v", s)
+	}
+	if s := v.Auto.of("brief_wait"); !s.Folded {
+		t.Errorf("brief_wait is not folded: %+v", s)
+	}
+	k.one("chat.idle", `"45m"`)
+	k.one("learn_notes", `7`)
+	k.one("notify.contact", `"mailto:me@example.com"`)
+	k.one("rounds", `4`)
+	if v, _ = k.window(); v.General.FoldedChanged != 1 || v.Agents.FoldedChanged != 1 || v.Auto.FoldedChanged != 0 || v.FoldedChanged != 3 {
+		t.Errorf("the folded ones changed: general %d, agents %d, auto %d, all %d", v.General.FoldedChanged, v.Agents.FoldedChanged, v.Auto.FoldedChanged, v.FoldedChanged)
+	}
+
+	// What the app of before reads says nothing new.
+	_, body := k.do("GET", "/api/settings/options", "")
+	var options []map[string]any
+	json.Unmarshal([]byte(body), &options)
+	for _, o := range options {
+		for field := range o {
+			if !slices.Contains([]string{"key", "page", "advanced", "percent", "en", "es", "default"}, field) {
+				t.Fatalf("/api/settings/options has %s now: %v", field, o)
+			}
+		}
+	}
+}
+
+// secretField is what ui/src/data/kept.ts leaves out of the copy of an answer it keeps.
+var secretField = regexp.MustCompile(`(?i)(^|_)(token|password|passphrase|private_?key|api_?key|access_?key|client_?secret|secret_?value|authorization|cookie)s?$`)
+
+func TestTheSettingsNeverSayWhatAKeyIs(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.s.Vault = &vault.Vault{DB: k.s.Store.DB(), KeyFile: filepath.Join(t.TempDir(), "vault.key")}
+	if err := k.s.Vault.Set("/code/api", "DEPLOY_KEY", "value-of-the-key"); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "linear-token")
+	os.WriteFile(file, []byte("value-of-linear\n"), 0o600)
+	k.s.Keys = map[string]Key{"linear": {File: func() (string, error) { return file, nil }, Who: func(context.Context, string) (string, error) { return "Ada", nil }}}
+	if err := k.s.Config.Update(func(c *config.Config) error {
+		c.Repos[0].MCP = []config.MCPServer{
+			{Name: "docs", Type: config.MCPHTTP, URL: "https://mcp.example.com/mcp", Headers: map[string]string{"X-Docs": "value-of-the-header"}},
+			{Name: "local", Type: config.MCPStdio, Command: "docs-mcp", Env: map[string]string{"DOCS_REGION": "value-of-the-variable"}}}
+		c.Notify.Webhook = config.Webhook{URL: "https://hooks.example.com", Secret: "value-of-the-webhook"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, saved := k.one("error_trackers", `[{"name":"production","url":"https://errors.example.com","secret_name":"ERRORS_TOKEN"}]`)
+	if e := k.s.Config.Get().Errors; len(e) != 1 || e[0].Token != "ERRORS_TOKEN" || !strings.Contains(saved, `"secret_name":"ERRORS_TOKEN"`) {
+		t.Errorf("the error tracker: %+v %s", e, saved)
+	}
+	_, signed := k.one("notify.webhook.secret", `"value-of-another"`)
+	v, body := k.window()
+	k.s.Settle()
+	_, later := k.window()
+	for what, answer := range map[string]string{"the window": body, "the window, later": later, "saving an error tracker": saved, "saving the webhook's secret": signed} {
+		if i := strings.Index(answer, "value-of-"); i >= 0 {
+			t.Errorf("%s says %s", what, answer[i:min(len(answer), i+40)])
+		}
+		var tree any
+		json.Unmarshal([]byte(answer), &tree)
+		var walk func(any)
+		walk = func(v any) {
+			switch v := v.(type) {
+			case map[string]any:
+				for name, sub := range v {
+					if secretField.MatchString(name) {
+						t.Errorf("%s has a field %s, which the app does not keep", what, name)
+					}
+					walk(sub)
+				}
+			case []any:
+				for _, sub := range v {
+					walk(sub)
+				}
+			}
+		}
+		walk(tree)
+	}
+	if len(v.Projects.Projects) != 1 || len(v.Projects.Projects[0].Repos) != 1 || v.Projects.Projects[0].Repos[0].Name != "api" ||
+		!slices.Equal(v.Projects.Projects[0].Repos[0].Keys, []string{"DEPLOY_KEY"}) {
+		t.Errorf("the names to search: %+v", v.Projects)
+	}
+}
+
+func TestTheSettingsDoNotWaitForGitHubNorLinear(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", "")
+	k := setup(t)
+	k.pair()
+	var silent atomic.Bool
+	k.s.Keys = map[string]Key{}
+	for name, who := range map[string]string{"github": "octocat", "linear": "Ada"} {
+		file := filepath.Join(t.TempDir(), name)
+		os.WriteFile(file, []byte("key\n"), 0o600)
+		k.s.Keys[name] = Key{File: func() (string, error) { return file, nil }, Who: func(ctx context.Context, _ string) (string, error) {
+			if silent.Load() {
+				<-ctx.Done()
+				return "", errors.New("no answer")
+			}
+			return who, nil
+		}}
+	}
+	quick := func(when string) sourcesView {
+		t.Helper()
+		start := time.Now()
+		v, _ := k.window()
+		if took := time.Since(start); took > 500*time.Millisecond {
+			t.Errorf("%s the settings took %s", when, took)
+		}
+		if v.Agents.Sources != v.Auto.Sources && mustJSON(t, v.Agents.Sources) != mustJSON(t, v.Auto.Sources) {
+			t.Errorf("%s two sections say otherwise: %+v %+v", when, v.Agents.Sources, v.Auto.Sources)
+		}
+		return v.Agents.Sources
+	}
+
+	// Never heard from, it says so.
+	if v := quick("the first time"); v.GitHub.State != sourceUnknown || v.Linear.State != sourceUnknown || v.GitHub.At != nil {
+		t.Errorf("before GitHub and Linear ever answered: %+v", v)
+	}
+	k.s.Settle()
+	heard := quick("once they answered")
+	if heard.GitHub.State != "saved" || heard.GitHub.Who != "octocat" || heard.Linear.Who != "Ada" || heard.GitHub.At == nil || time.Since(*heard.GitHub.At) > time.Minute {
+		t.Fatalf("once GitHub and Linear answered: %+v", heard)
+	}
+
+	// Silent later, it says what they last said and when, and asks again behind.
+	silent.Store(true)
+	for name, key := range k.s.Keys {
+		_, stamp, _ := readKeyFile(key)
+		k.s.stale("whose:" + name + ":" + stamp)
+	}
+	for range 3 {
+		if v := quick("with GitHub and Linear silent"); mustJSON(t, v) != mustJSON(t, heard) {
+			t.Errorf("with GitHub and Linear silent: %+v, not %+v", v, heard)
+		}
+	}
+	k.stop()
+	k.s.Settle()
+}
