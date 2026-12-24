@@ -271,10 +271,26 @@ func TestThePageGoesByTheChosenWeekProjectAndRepository(t *testing.T) {
 	if v := k.performance("?project=api&repo=acme/web&week=2026-09-07"); v.Repo != "" || v.By != "" || len(v.Rows) != 0 {
 		t.Errorf("a repository of another project filters by %q, with %+v", v.Repo, v.Rows)
 	}
+	if v := k.performance("?repo=acme/web&week=2026-09-07"); v.Repo != "" || *v.Cost.USD != 7 || v.Weeks[7].Untouched.Of != 3 || v.Cost.Reads != 1 {
+		t.Errorf("with no project chosen, a repository filters by %q, with %+v and cost %+v", v.Repo, v.Weeks[7], v.Cost)
+	}
 	for _, bad := range []string{"?project=nope", "?week=soon"} {
 		if code, body := k.do("GET", "/api/performance"+bad, ""); code != http.StatusBadRequest {
 			t.Errorf("%s = %d %s", bad, code, body)
 		}
+	}
+}
+
+func TestAProjectWithOnlyWhatNeverStartedHasNoRow(t *testing.T) {
+	k := setupPerformance(t)
+	at := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	k.endedWork("00000001", store.Cancelled, at, "", nil)
+	if v := k.performance(""); len(v.Rows) != 0 || v.Weeks[7].Untouched.Of != 0 {
+		t.Errorf("what was given up on before it started has %+v", v.Rows)
+	}
+	k.endedWork("00000002", store.Cancelled, at, goodRound(2), nil)
+	if v := k.performance(""); len(v.Rows) != 1 || v.Rows[0].Untouched.Of != 0 || *v.Rows[0].Cost != 2 {
+		t.Errorf("what was given up on after it cost something has %+v", v.Rows)
 	}
 }
 

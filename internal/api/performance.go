@@ -59,7 +59,7 @@ type performanceView struct {
 	// Now is the week of today, and First the one the first thing kamar knows of ended in.
 	Now   string `json:"now"`
 	First string `json:"first"`
-	// Repo is the repository the page is of, when one of the project was asked for.
+	// Repo is the repository the page is of, when one of the chosen project was asked for.
 	Repo   string            `json:"repo,omitempty"`
 	Weeks  []performanceWeek `json:"weeks"`
 	Before performanceWeek   `json:"before"`
@@ -215,12 +215,12 @@ func (s *Server) performanceOf(r *http.Request, a performanceAsk) (performanceVi
 	}
 	v.Week, v.Now, v.First = week.Format(time.DateOnly), now.Format(time.DateOnly), mondayOf(dateOf(first, h.loc)).Format(time.DateOnly)
 
-	// A repository that is not of the project, as after another was chosen, filters nothing.
+	// A repository only filters within its project: not after another is chosen, nor with none.
 	repos := map[string]bool{}
 	for _, rp := range h.cfg.Repos {
 		if name := s.Tools.RepoOf(r.Context(), rp.Source); h.here(rp.InProject()) {
 			repos[strings.ToLower(name)] = rp.MergesSafe()
-			if strings.EqualFold(name, a.Repo) {
+			if a.Project != "" && strings.EqualFold(name, a.Repo) {
 				v.Repo = name
 			}
 		}
@@ -261,7 +261,7 @@ func (s *Server) performanceOf(r *http.Request, a performanceAsk) (performanceVi
 		v.Rows = h.performanceRows(v.By, at, all, repos)
 	}
 	v.Cost, v.Top = costOfWeek(at, seen)
-	if a.Project == "" && v.Repo == "" {
+	if a.Project == "" {
 		from, to := startOf(week, h.loc), startOf(week.AddDate(0, 0, 7), h.loc)
 		reads, err := s.Store.UsageReads(from)
 		if err != nil {
@@ -424,7 +424,7 @@ func (w *performanceWork) count(m store.Measure, spoken bool) {
 		w.parts[costTry] += rd.TrialUSD
 		w.parts[costReview] += rd.ReviewUSD
 		// Before kamar kept who had a task go on, only its rounds say so.
-		spoken = spoken || rd.Why == store.WhyUser
+		spoken = spoken || rd.Why == store.WhyUser || rd.Said != ""
 	}
 	for _, usd := range w.parts {
 		w.usd += usd
@@ -538,7 +538,8 @@ func (h *historyReads) performanceRows(by string, at int, works []performanceWor
 	rows := []performanceRow{}
 	index := map[string]int{}
 	for _, w := range works {
-		if w.week != at {
+		// One given up on before it started neither counts nor cost: there is nothing to say of it.
+		if w.week != at || !w.counts() && w.usd == 0 {
 			continue
 		}
 		name := w.row.Project
