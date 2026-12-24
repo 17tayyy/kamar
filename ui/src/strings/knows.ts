@@ -124,6 +124,7 @@ export const en = {
   "knows.work.learned": "What it has learned",
   "knows.work.changed": "It changed it",
   "knows.work.waits": "Waits for you",
+  "knows.work.decide": "Tell kamar in a conversation whether to keep it",
   "knows.work.notKept": "{n} it has not kept",
   "knows.work.notKept.one": "1 it has not kept",
 };
@@ -252,6 +253,7 @@ export const es: typeof en = {
   "knows.work.learned": "Lo que ha aprendido",
   "knows.work.changed": "La cambió",
   "knows.work.waits": "Te espera",
+  "knows.work.decide": "Dile a kamar en una conversación si la guarda",
   "knows.work.notKept": "{n} que no ha guardado",
   "knows.work.notKept.one": "1 que no ha guardado",
 };

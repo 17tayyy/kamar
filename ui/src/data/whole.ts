@@ -44,7 +44,6 @@ export interface WroteNote extends Omit<WorkNote, "said"> {
   reason?: string;
   changed?: boolean;
   for_user?: boolean;
-  proposal?: string;
 }
 
 // The board opens beside it what is no work yet by an id of its own: idea:<id>, issue:<source>:<reference>, or wait:<key>

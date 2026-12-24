@@ -533,13 +533,11 @@ interface SummaryProps {
 // NoteLine is a note of the brain in a work, which opens over it. One that is no longer there leads nowhere.
 function NoteLine({
   note: n,
-  to,
   says,
   tag,
   ...data
 }: {
   note: Pick<WorkNote, "path" | "title" | "kind">;
-  to?: string;
   says?: string;
   tag?: ReactNode;
   "data-knew"?: string;
@@ -547,7 +545,7 @@ function NoteLine({
 }) {
   const address = useAddress();
   const { icon: Icon, color } = n.kind ? kindLook[kindOf(n.kind)] : { icon: Brain, color: "text-app-mut" };
-  const opens = to ?? (n.path && openOver(noteWork(n.path), address));
+  const opens = n.path && openOver(noteWork(n.path), address);
   const inside = (
     <>
       <span className="shrink-0" title={n.kind && t(`knows.${kindOf(n.kind)}`)}>
@@ -600,8 +598,8 @@ function Learned({ notes }: { notes: WroteNote[] }) {
       {kept.length > 0 && (
         <div className={box}>
           {kept.map((n, i) => (
-            // One that waits for the user is still decided in the page of before.
-            <NoteLine data-learned={n.path ?? ""} key={i} note={n} tag={tagOf(n)} to={n.for_user && n.proposal ? "/inbox?open=proposal:" + n.proposal : undefined} />
+            // No page decides one that waits for the user: they say it in a conversation.
+            <NoteLine data-learned={n.path ?? ""} key={i} note={n} says={n.for_user ? t("knows.work.decide") : undefined} tag={tagOf(n)} />
           ))}
         </div>
       )}

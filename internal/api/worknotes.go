@@ -40,8 +40,6 @@ type learnedNote struct {
 	// Changed says that it changed a note the brain had, and ForUser that it waits for the user.
 	Changed bool `json:"changed,omitempty"`
 	ForUser bool `json:"for_user,omitempty"`
-	// Proposal is where one that waits is decided.
-	Proposal string `json:"proposal,omitempty"`
 }
 
 // notesOf are the notes of a task; nil for one with none. learned are what get_task says it learned.
@@ -68,7 +66,6 @@ func (s *Server) notesOf(t store.Task, learned json.RawMessage) (*workNotes, err
 		Reason      string `json:"reason"`
 		Why         string `json:"why"`
 		Path        string `json:"path"`
-		Proposal    string `json:"proposal"`
 	}
 	if len(learned) > 0 {
 		if err := json.Unmarshal(learned, &wrote); err != nil {
@@ -115,7 +112,7 @@ func (s *Server) notesOf(t store.Task, learned json.RawMessage) (*workNotes, err
 		return nil, err
 	}
 	for _, w := range wrote {
-		n := learnedNote{Outcome: w.Outcome, Reason: w.Reason, Proposal: w.Proposal}
+		n := learnedNote{Outcome: w.Outcome, Reason: w.Reason}
 		if i := slices.IndexFunc(settled, func(l store.LearnedNote) bool { return l.Name == w.Name && l.Path == w.Path }); i >= 0 && inBrain(w.Outcome) {
 			life := now.lifeAt(w.Path, settled[i].At)
 			n.workNote = now.noteOf(life)

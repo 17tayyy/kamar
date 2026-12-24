@@ -181,8 +181,8 @@ again.
 - Once it ends, a report too, "What it has learned" goes before them: the notes it wrote, with "It changed it" on one the
   brain had, and folded, "2 it has not kept", each with why in words, or as kamar sent it when the app does not know the
   reason. Then, of those it knew, the ones that helped go first, and after them the ones that confused it, with why.
-- One that waits for the user says "Waits for you" and leads to the inbox, where it is decided. A note that is gone has its
-  title and leads nowhere. With no notes there is no title, and nothing says that it knew or learned nothing: kamar may not
+- One that waits for the user says "Waits for you" and that kamar is told in a conversation whether to keep it: no page
+  decides it. It leads nowhere, and neither does a note that is gone, which has its title. With no notes there is no title, and nothing says that it knew or learned nothing: kamar may not
   have kept it.
 - What can be done with it is at its foot, by its state, the main one first and in `app-primary`. What cannot be done is
   not there, not even turned off.

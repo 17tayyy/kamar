@@ -622,7 +622,7 @@ test("a work that ended, a report too, says what it learned, what it did not kee
     learned: [
       { path: monday.path, title: "Monday", kind: "other", outcome: "kept" },
       { path: short.path, title: "Short", kind: "preference", outcome: "accepted", changed: true },
-      { title: "Blue is better", outcome: "waiting", reason: "preference", for_user: true, proposal: "p1" },
+      { title: "Blue is better", outcome: "waiting", reason: "preference", for_user: true },
       { title: "Everyone sees it", outcome: "dropped", reason: "trivial", why: "in English" },
       { title: "Of another version", outcome: "dropped", reason: "from-the-future", why: "What kamar said" },
       { title: "Said with no words", outcome: "dropped", reason: "from-the-future" },
@@ -639,9 +639,13 @@ test("a work that ended, a report too, says what it learned, what it did not kee
     answers["/work/t1"] = { ...work, notes };
     await open("/?work=t1");
     expect($("[data-learned-all] h3")!.textContent).toBe("What it has learned");
-    expect(lines("[data-learned]")).toEqual(["How it worksMonday", "How you like itShortIt changed it", "Blue is betterWaits for you"]);
-    // One that waits for the user is decided in the page of before.
-    expect(all("[data-learned]").map((n) => n.getAttribute("href"))).toEqual([`/?work=note:${monday.path}&of=t1`, `/?work=note:${short.path}&of=t1`, "/inbox?open=proposal:p1"]);
+    expect(lines("[data-learned]")).toEqual([
+      "How it worksMonday",
+      "How you like itShortIt changed it",
+      "Blue is betterTell kamar in a conversation whether to keep itWaits for you",
+    ]);
+    // No page decides one that waits for the user.
+    expect(all("[data-learned]").map((n) => n.getAttribute("href"))).toEqual([`/?work=note:${monday.path}&of=t1`, `/?work=note:${short.path}&of=t1`, null]);
     const fold = $("[data-not-kept]")!;
     expect([fold.textContent, fold.getAttribute("aria-expanded")]).toEqual(["5 it has not kept", "false"]);
     await click(fold);

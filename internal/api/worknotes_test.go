@@ -124,7 +124,7 @@ func TestAWorkSaysWhatItLearned(t *testing.T) {
 		{Name: "people", Description: "Who else to ask", Outcome: store.NoteAccepted, Path: "projects/frontend/people.md", At: at},
 		{Name: "seen", Description: "Seen already", Outcome: store.NoteDropped, Reason: "trivial", Why: "anyone sees it", At: at},
 		{Name: "odd", Outcome: store.NoteDropped, Reason: "from-the-future", Why: "A reason of another version", At: at},
-		{Name: "taste", Description: "Blue is better", Outcome: store.NoteWaiting, Reason: "preference", Proposal: "p1", At: at},
+		{Name: "taste", Description: "Blue is better", Outcome: store.NoteWaiting, Reason: "preference", At: at},
 	}
 	for _, id := range []string{"dddd0001", "dddd0002"} {
 		k.addRaw(id, map[string]store.State{"dddd0001": store.Done, "dddd0002": store.Failed}[id], `{"Rounds":[]}`, historyNow.Add(-time.Hour), nil)
@@ -134,14 +134,14 @@ func TestAWorkSaysWhatItLearned(t *testing.T) {
 		n, _ := k.workNotes(id)
 		var got []string
 		for _, l := range n.Learned {
-			got = append(got, fmt.Sprintf("%s|%s|%s|%s|%s|%v|%v|%s", l.Path, l.Title, l.Kind, l.Outcome, l.Reason, l.Changed, l.ForUser, l.Proposal))
+			got = append(got, fmt.Sprintf("%s|%s|%s|%s|%s|%v|%v", l.Path, l.Title, l.Kind, l.Outcome, l.Reason, l.Changed, l.ForUser))
 		}
 		want := strings.Join([]string{
-			"projects/backend/limit.md|About limit|pitfall|kept||false|false|",
-			"projects/frontend/people.md|About people|other|accepted||true|false|",
-			"|Seen already||dropped|trivial|false|false|",
-			"|odd||dropped|from-the-future|false|false|",
-			"|Blue is better||waiting|preference|false|false|p1",
+			"projects/backend/limit.md|About limit|pitfall|kept||false|false",
+			"projects/frontend/people.md|About people|other|accepted||true|false",
+			"|Seen already||dropped|trivial|false|false",
+			"|odd||dropped|from-the-future|false|false",
+			"|Blue is better||waiting|preference|false|false",
 		}, "\n")
 		if strings.Join(got, "\n") != want || len(n.Knew) != 0 || n.Learned[3].Why != "A reason of another version" {
 			t.Errorf("%s learned\n%s\nwant\n%s", id, strings.Join(got, "\n"), want)
