@@ -284,7 +284,7 @@ func TestEachThingIsOnTheDayItMergedOrElseEnded(t *testing.T) {
 		t.Errorf("the days are\n%v\nnot\n%v", got, want)
 	}
 	bars := k.history("").Bars
-	if first, last := bars[historyBars-4], bars[historyBars-2]; first.Works != 0 || last.Works != 6 || last.Failed != 6 || k.board("").EndedYesterday != 6 {
+	if first, last := bars[historyBars-4], bars[historyBars-2]; first.Works != 0 || last.Works != 6 || last.Failed != 4 || k.board("").EndedYesterday != 6 {
 		t.Errorf("the first of their two days has %+v, the last %+v, and the board says %d ended", first, last, k.board("").EndedYesterday)
 	}
 	// Once it goes on it has not ended.
@@ -387,6 +387,55 @@ func TestADayStartsAtItsFirstMoment(t *testing.T) {
 				t.Errorf("in %s, %s starts at %s", zone, d.Format(time.DateOnly), at)
 			}
 		}
+	}
+}
+
+func TestATaskThatFailedAndWasMergedAfterWentIn(t *testing.T) {
+	k := setupHistory(t)
+	yesterday := historyNow.AddDate(0, 0, -1)
+	k.closed("acme/api", 1, "", "ann", "main", yesterday.AddDate(0, 0, -9))
+	k.release("acme/api", "v1", yesterday.AddDate(0, 0, -9), 1)
+	for number, state := range map[int]store.State{2: store.Failed, 3: store.NotDone, 4: store.NeedsHuman} {
+		id := fmt.Sprintf("%08d", number)
+		more := pr("acme/api", number)
+		more["error"] = "it broke"
+		k.ended(id, state, yesterday.AddDate(0, 0, -3), more)
+		k.closed("acme/api", number, id, "kamar", "main", yesterday.Add(-time.Duration(number)*time.Minute))
+	}
+	// This one went on after it merged, and failed.
+	k.ended("00000005", store.Failed, yesterday, pr("acme/api", 5))
+	k.closed("acme/api", 5, "00000005", "kamar", "main", yesterday.AddDate(0, 0, -2))
+	says := func(kind string) {
+		t.Helper()
+		v := k.history("")
+		want := fmt.Sprintf("task:00000005=failed task:00000002=%s task:00000003=%[1]s task:00000004=%[1]s", kind)
+		if got := keysOf(v.Days[len(v.Days)-2 : len(v.Days)-1]); got != want {
+			t.Errorf("yesterday has %s, not %s", got, want)
+		}
+		if b := v.Bars[historyBars-2]; b.Works != 4 || b.Failed != 1 || v.Counts.Failed != 1 || k.board("").EndedYesterday != 4 {
+			t.Errorf("yesterday is %+v, with %d failed in all", b, v.Counts.Failed)
+		}
+		for _, d := range v.Days {
+			for _, r := range d.Rows {
+				if r.Kind == kind && (r.Why != "" || r.WhyCode != "") {
+					t.Errorf("%s went in, and says %q", r.Key, r.Why)
+				}
+			}
+		}
+	}
+	says("to_release")
+	var got []string
+	list := k.toRelease("")
+	for _, r := range list.Repos[0].Rows {
+		got = append(got, r.Key)
+	}
+	if got, want := strings.Join(got, " "), "task:00000002 task:00000003 task:00000004 pull:acme/api#5"; got != want || list.Count != 4 || k.history("").Counts.ToRelease != 4 {
+		t.Errorf("%d wait for a release: %s, not %s", list.Count, got, want)
+	}
+	k.release("acme/api", "v2", historyNow, 2, 3, 4, 5)
+	says("production")
+	if n := k.history("").Counts.Production; n != 4 {
+		t.Errorf("%d are in production, not 4", n)
 	}
 }
 

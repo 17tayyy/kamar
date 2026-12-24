@@ -632,11 +632,13 @@ func (h *historyReads) work(t store.Task, p store.Pull, followed bool) (historyR
 	byKamar := t.Stopped != nil && t.Stopped.By == store.StopByKamar
 	switch t.State {
 	case store.Failed, store.NotDone, store.NeedsHuman:
-		r.Kind, r.Alone = historyFailed, false
-		// One that went on after its pull request merged is told by that last end; one merged after it failed, by the merge.
-		if t.Finished.After(r.At) {
-			r.At = t.Finished
+		if merged && !t.Finished.After(r.At) {
+			// Its pull request merged after it failed: it went in all the same.
+			r.Kind = h.shipping.Of(p)
+			return r, true
 		}
+		// One that went on after its pull request merged is told by that last end.
+		r.Kind, r.At, r.Alone = historyFailed, t.Finished, false
 	case store.Cancelled:
 		switch {
 		case merged:
