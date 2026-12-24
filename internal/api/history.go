@@ -64,8 +64,9 @@ type historyView struct {
 	Days   []historyDay   `json:"days"`
 	// Next is the day to ask for the ones before, when there are any.
 	Next string `json:"next,omitempty"`
-	// Releases take the place of the days when what waits for a release is asked for by repository.
-	Releases []historyRelease `json:"releases,omitempty"`
+	// Releases take the place of the days when what waits for a release is asked for by repository: none, and not missing,
+	// when nothing waits.
+	Releases []historyRelease `json:"releases,omitzero"`
 }
 
 // historyCounts are how many rows each filter has in the last two weeks, and how many pull requests wait for a release,

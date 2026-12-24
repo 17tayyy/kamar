@@ -810,6 +810,17 @@ func TestWhatWaitsForAReleaseComesWithTheBarsAndIsCheckedByItsItem(t *testing.T)
 	}
 }
 
+func TestNothingThatWaitsForAReleaseIsAnEmptyList(t *testing.T) {
+	k := setupHistory(t)
+	k.release("acme/api", "v1", historyNow)
+	if _, body := k.do("GET", "/api/history?filter=to_release&by=repo", ""); !strings.Contains(body, `"releases":[]`) {
+		t.Errorf("with nothing that waits, it answers %s", body)
+	}
+	if _, body := k.do("GET", "/api/history", ""); strings.Contains(body, `"releases"`) {
+		t.Errorf("the history by days answers %s", body)
+	}
+}
+
 func TestTheHistoryTellsWhatHappenedThatIsNoWork(t *testing.T) {
 	k := setupHistory(t)
 	at := historyNow.Add(-time.Hour)
