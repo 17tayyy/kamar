@@ -108,17 +108,23 @@ export function Editable({ name, draft, value, onSave, onRemove, onLeave, line, 
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
   }, [editing]);
-  // empty has a field the user cleared stay so: a draft of nothing is none.
+  // empty has a field the user cleared stay so: a draft of nothing is none. Another of its list may come back to it then,
+  // which kamar did not take: it is shown, for nothing else has it.
   const [empty, setEmpty] = useState(false);
-  const text = empty ? "" : written || value;
-  const close = () => {
+  const text = empty && !(more && written) ? "" : written || value;
+  const leave = () => {
     setEditing(false);
     setEmpty(false);
-    if (written) setDraft(draft, "");
     onLeave?.();
+  };
+  const close = () => {
+    if (written) setDraft(draft, "");
+    leave();
   };
   const save = async () => {
     const said = text.trim();
+    // Cleared, one that is never empty stays as it was, and so does what came back to it meanwhile.
+    if (!text && needed) return leave();
     if (said === value.trim() || (!said && needed)) return close();
     const settle = send(draft, said, more ? "more" : "version");
     close();

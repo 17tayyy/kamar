@@ -331,8 +331,9 @@ function named<T>(list: T[]) {
   const says = list.map((x) => JSON.stringify(x));
   return list.map((x, i) => ({ x, i, name: says[i] + (says.slice(0, i).filter((s) => s === says[i]).length || "") }));
 }
-// had is whether a draft says what is in a list already.
-const had = (list: unknown[]) => (written: string) => list.some((x) => written === (typeof x === "string" ? x : "what" in (x as object) ? (x as Decided).what : JSON.stringify(x)));
+// had is whether a draft says what is in a list already. What the agent decided is not said by the user until they do.
+const had = (list: (string | Point | Decided)[]) => (written: string) =>
+  list.some((x) => (typeof x === "string" ? x === written : "what" in x ? x.by === "person" && x.what === written : JSON.stringify(x) === written));
 // saidAs is the name, as named gives it, of what a draft of each list says once it is there.
 const saidAs = {
   what: (written: string) => JSON.stringify(written),
@@ -371,7 +372,7 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
     return drafts.filter((k) => k.startsWith(draft(part + ":")) && !mine.has(k));
   };
   // strays are the drafts of what is not there any more, as when an agent wrote it anew: they are kept to be added.
-  const strays = (part: string, list: unknown[]) => (isOpen ? loose(part, list).filter((k) => k === at || !had(list)(draftOf(k))) : []);
+  const strays = (part: string, list: (string | Point | Decided)[]) => (isOpen ? loose(part, list).filter((k) => k === at || !had(list)(draftOf(k))) : []);
   // Those kamar has already go, and not only out of sight: once that is taken out, they would be offered again. While
   // something is on its way they only wait out of sight, for it may be what says them.
   const answered = useContext(Answered);

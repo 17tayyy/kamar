@@ -1491,6 +1491,92 @@ test("a point added again while it is on its way is sent once, and comes back wh
   expect(waits()).toEqual(["It says so in the cart."]);
 });
 
+for (const [name, add] of [
+  ["What changes", "What changes"],
+  ["Left out", "Left out"],
+  ["What you said", "Decided"],
+])
+  for (const then of ["leaves it", "writes on"])
+    test(`a point of "${name}" that fails is not lost when who emptied the field of another that did ${then}`, async () => {
+      await open("/?work=issue:kamar:SHO-4");
+      const { waiting, next } = held();
+      for (const words of ["In the cart.", "By mail."]) {
+        await click(button("Add: " + add, panel()!));
+        await write(document.activeElement, words);
+      }
+      // The one sent last says the first too, which is only offered once that one failed.
+      await next("fail", 1);
+      expect(waits()).toEqual(["By mail."]);
+      const field = panel()!.querySelector("textarea")!;
+      await act(async () => field.focus());
+      await type(field, "");
+      await next("fail");
+      expect([document.activeElement === field, field.value]).toEqual([true, "In the cart."]);
+      if (then === "writes on") await type(field, field.value + " And by mail.");
+      await act(async () => field.blur());
+      expect(waiting).toHaveLength(1);
+      await next("fail");
+      expect(waits()).toEqual([then === "writes on" ? "In the cart. And by mail." : "In the cart."]);
+    });
+
+test("a third point that fails is not lost either when the field emptied is one of those beside", async () => {
+  await open("/?work=issue:kamar:SHO-4");
+  const { next } = held();
+  for (const words of ["In the cart.", "By mail.", "On paper."]) {
+    await click(button("Add: What changes", panel()!));
+    await write(document.activeElement, words);
+  }
+  await next("fail", 2);
+  await next("fail", 1);
+  expect(waits().sort()).toEqual(["By mail.", "On paper."]);
+  const field = [...panel()!.querySelectorAll("textarea")].find((f) => f.value === "By mail.")!;
+  await act(async () => field.focus());
+  await type(field, "");
+  await next("fail");
+  expect([...panel()!.querySelectorAll("textarea")].map((f) => f.value).sort()).toEqual(["In the cart.", "On paper."]);
+  await act(async () => field.blur());
+  await next("fail");
+  expect(waits().sort()).toEqual(["In the cart.", "On paper."]);
+});
+
+test("a title that fails is not lost when its field was emptied meanwhile and is left so", async () => {
+  await open("/?work=issue:kamar:SHO-4");
+  const { waiting, next } = held();
+  await click(button("Edit: Title", panel()!));
+  await write(document.activeElement, "Coupons end");
+  await click(button("Edit: Title", panel()!));
+  await type(document.activeElement, "");
+  await next("fail");
+  await act(async () => (document.activeElement as HTMLElement).blur());
+  expect([waiting.length, waits()]).toEqual([0, ["Coupons end"]]);
+});
+
+test("what the agent decided is said by the user too when they write the same", async () => {
+  const same = "The day is kept in UTC.";
+  await open("/?work=issue:kamar:SHO-4");
+  await click(button("Add: Decided", panel()!));
+  await write(document.activeElement, same);
+  await settle(30);
+  const decided = [...issue.own!.definition.decided!, { what: same, by: "person" }];
+  expect(sent).toEqual([{ path: "/issues/SHO-4", body: { definition: { ...issue.own!.definition, decided } } }]);
+  const says = (by: string) => panel()!.querySelector(`[data-decided="${by}"]`)!.textContent!.includes(same);
+  expect([says("person"), says("agent")]).toEqual([true, true]);
+  // Not taken, it is offered again, and saying it a third time adds nothing.
+  await close();
+  sent = [];
+  localStorage.setItem("kamar.draft:issue:SHO-4:decided:new2", same);
+  await open("/?work=issue:kamar:SHO-4");
+  await settle(30);
+  expect(waits()).toEqual([same]);
+  await close();
+  answers["/issues/one?ref=SHO-4&kind=kamar"] = { ...issue, own: { ...issue.own!, definition: { ...issue.own!.definition, decided } } };
+  await open("/?work=issue:kamar:SHO-4");
+  await settle(30);
+  await click(button("Add: Decided", panel()!));
+  await write(document.activeElement, same);
+  expect([waits(), sent]).toEqual([[], []]);
+});
+
 const both = [
   ["the older first", [0, 0]],
   ["the newer first", [1, 0]],
