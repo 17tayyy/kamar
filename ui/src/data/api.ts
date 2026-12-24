@@ -62,6 +62,9 @@ export function peek(path: string): Loaded {
   return live.get(path);
 }
 
+// loaded is what the paths that start so have answered, the last one asked for first.
+export const loaded = <T>(page: string) => live.loaded(page) as T[];
+
 // load is what a path answers, asked for once unless the app has it already.
 export function load(path: string): Promise<Loaded> {
   const now = live.get(path);

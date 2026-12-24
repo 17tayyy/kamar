@@ -198,6 +198,7 @@ $V github check 101 tests pending                  # a check on the head of #101
 $V github check 101 tests failure "what failed"    # with a summary, also as an annotation
 $V github review 101 APPROVE "Good."               # a review by somebody else: APPROVE, REQUEST_CHANGES or COMMENT
 $V github run main ci failure "the log"            # a run of Actions on a branch
+$V github pull ana "Say good evening" draft=1      # a pull request by somebody else, also with needs_review=1
 $V github pulls                                    # the pull requests it has, and how each one stands
 $V github requests                                 # every request it got, with its answer
 $V automerge                                       # a task's pull request, from its opening until kamar merges it alone
@@ -304,7 +305,7 @@ The guard compares, from before launch to cleanup, the names, sizes and modifica
 - `verify-kamar linear issue <ID> <title> <description>` puts an issue labeled `kamar` in the local Linear,
   `verify-kamar linear comment <ID> <body>` comments on it, and `verify-kamar linear comments` prints what kamar wrote
   on its issues.
-- `verify-kamar github check|run|review|pulls|requests` does on the local GitHub what a CI or a person would, and says how it
+- `verify-kamar github check|run|review|pull|pulls|requests` does on the local GitHub what a CI or a person would, and says how it
   stands; `verify-kamar automerge` follows a task's pull request there until kamar merges it by itself.
 - `verify-kamar mcp-server` starts a local MCP server over HTTP, `mcp-server.py`, whose token is in `$RUN/mcp/token`
   and whose log of requests, without it, goes to the evidence; `verify-kamar mcp-server check` says where the token

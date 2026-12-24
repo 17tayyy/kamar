@@ -1,4 +1,5 @@
 import type { Column, Placed } from "./board";
+import type { Stayed } from "./prs";
 import type { Part, PullQuestions, PullView, TaskView } from "./work";
 
 // Work is a piece of work as GET /work answers it whole: a task with its pull request, or someone else's pull request.
@@ -9,6 +10,14 @@ export interface Work {
   decisions?: PullQuestions;
   doing?: Part;
   lines?: { additions: number; deletions: number };
+  // own says the pull request is of kamar or the user's, and auto who had it go in once its checks pass.
+  own?: boolean;
+  auto?: "user" | "kamar";
+  // stayed and marked are those of its line in the page of the pull requests, and counts says that the bar has it while it
+  // is open and does not only wait for its checks.
+  stayed?: Stayed;
+  marked?: boolean;
+  counts?: boolean;
 }
 
 export const pullWork = (pull: string) => pull.replace("#", "/");
@@ -27,7 +36,7 @@ export const workAddress = (id: string, column?: Column, review?: boolean) => `/
 
 // pageOf is the page of before that has what an address of the new app opens.
 export function pageOf(address: string): string | undefined {
-  const id = /^\/\?/.test(address) && new URLSearchParams(address.slice(2)).get("work");
+  const id = /^\/(pulls)?\?/.test(address) && new URLSearchParams(address.slice(address.indexOf("?"))).get("work");
   if (!id) return undefined;
   return id.includes("/") ? "/pulls/" + id : "/tasks/" + id;
 }

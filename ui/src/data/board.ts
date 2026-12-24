@@ -80,8 +80,15 @@ export interface BoardPull {
   state: string;
   additions: number;
   deletions: number;
+  head_sha?: string;
   rounds?: number;
   risk?: "high" | "medium" | "low";
+  // counts says the number beside the page of the pull requests has it, unless it goes in on its own; auto, pending and red
+  // are those of its line there.
+  counts?: boolean;
+  auto?: "user" | "kamar";
+  pending?: boolean;
+  red?: boolean;
   image?: { round: number; name: string; url: string };
 }
 
@@ -103,6 +110,13 @@ export type Placed =
   { column: "issues"; card: BoardIssue } | { column: "working"; card: BoardWork } | { column: "waiting"; card: BoardWait } | { column: "ended"; card: BoardEnded };
 
 export type Column = Placed["column"];
+
+// goesIn says whether what waits is a pull request that goes in on its own, which waits for nobody: it is under the others.
+export const goesIn = (w: BoardWait) => !!w.pull?.auto;
+export const waitsFor = (board: Board) => board.waiting.filter((w) => !goesIn(w));
+// cardsOf are the cards of a column in the order they are seen.
+export const cardsOf = (board: Board, column: Column) =>
+  (column === "waiting" ? [...waitsFor(board), ...board.waiting.filter(goesIn)] : board[column]).map((card) => ({ column, card }) as Placed);
 
 // ofTask says whether a card is where its task stands: a pull request that waits only names the task that opened it.
 const ofTask = (p: Placed) => p.column !== "waiting" || p.card.kind === "question" || p.card.kind === "secret" || p.card.kind === "scheduled";

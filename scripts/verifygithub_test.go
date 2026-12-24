@@ -177,6 +177,22 @@ func TestTheLocalGitHubTakesAPullRequestToItsMerge(t *testing.T) {
 	if err := c.Ready(ctx, r, pr.Number); err != nil {
 		t.Fatal(err)
 	}
+	st, err := c.PullState(ctx, r, pr.Number)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if needs, err := c.ReviewDecision(ctx, st.NodeID); err != nil || needs != "" {
+		t.Errorf("ReviewDecision = %q, %v", needs, err)
+	}
+	if err := c.Draft(ctx, r, pr.Number, st.NodeID); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := c.PullState(ctx, r, pr.Number); err != nil || !st.Draft {
+		t.Errorf("made a draft again = %+v, %v", st, err)
+	}
+	if err := c.Ready(ctx, r, pr.Number); err != nil {
+		t.Fatal(err)
+	}
 	if err := c.Merge(ctx, r, pr.Number, "squash", first); err == nil {
 		t.Error("merged at a commit that is no longer its head")
 	}

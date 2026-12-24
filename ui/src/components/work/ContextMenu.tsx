@@ -33,6 +33,9 @@ export function openMenu(button: HTMLElement, render: Render) {
 let press: { x: number; y: number; timer: number } | null = null;
 let swallow = false;
 
+// near says a finger is still where it pressed, give or take what it trembles.
+const near = (at: { clientX: number; clientY: number }, from: { x: number; y: number }) => Math.hypot(at.clientX - from.x, at.clientY - from.y) <= 10;
+
 const stopPress = () => {
   if (press) window.clearTimeout(press.timer);
   press = null;
@@ -76,7 +79,7 @@ export function contextMenu(render: Render | null | undefined, { touch = true }:
     },
     onTouchMove: (e: React.TouchEvent) => {
       const t = e.touches[0];
-      if (press && t && Math.hypot(t.clientX - press.x, t.clientY - press.y) > 10) stopPress();
+      if (press && t && !near(t, press)) stopPress();
     },
     onTouchEnd: stopPress,
     onTouchCancel: stopPress,
@@ -104,8 +107,9 @@ export function ContextMenuHost() {
   useEffect(() => {
     if (!open) return;
     const away = (e: Event) => {
-      // The mouse events some browsers send when a long press ends land on what was pressed: they do not close it.
-      if (e.type === "mousedown" && swallow && open.el?.contains(e.target as Node)) return;
+      // The mouse events some browsers send when a long press ends land on what was pressed, or on what is there by
+      // then if the page moved under the finger: they do not close it.
+      if (swallow && e instanceof MouseEvent && e.type === "mousedown" && (open.el?.contains(e.target as Node) || near(e, open))) return;
       if (!ref.current?.contains(e.target as Node)) closeMenu();
     };
     const esc = (e: KeyboardEvent) => {
