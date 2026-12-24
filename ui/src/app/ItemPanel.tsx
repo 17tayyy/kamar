@@ -622,7 +622,11 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
 function Stray({ box, write, children }: { box: string; write: (box?: string) => void; children: ReactNode }) {
   const isField = (el: EventTarget | null) => el instanceof HTMLElement && el.matches("input, textarea");
   return (
-    <div className="contents" onBlur={(e) => !(isField(e.relatedTarget) && e.currentTarget.contains(e.relatedTarget)) && write()} onFocus={(e) => isField(e.target) && write(box)}>
+    <div
+      className="contents [&>[data-editing]]:mb-1.5"
+      onBlur={(e) => !(isField(e.relatedTarget) && e.currentTarget.contains(e.relatedTarget)) && write()}
+      onFocus={(e) => isField(e.target) && write(box)}
+    >
       {children}
     </div>
   );
