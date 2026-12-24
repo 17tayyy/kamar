@@ -42,7 +42,8 @@ start `kamar serve` again, which keeps the measure of those that have none.
 - **The addresses of before.** `"goto=/settings/performance?tab=weeks" "wait=[data-performance]"`, and
   `"goto=/settings/performance?tab=notes" "wait=[role=tab][aria-selected=true]"`.
 - **On a phone.** `VK_SIZE=390x844 VK_TOUCH=1`, with `'click=[aria-label="Open the sidebar"]'` before the switch and
-  `"click=[data-pop-opens=more]" "click=[data-pop] [data-page=performance]"` to get there.
+  `"click=[data-pop-opens=more]" "click=[data-pop] [data-page=performance]"` to get there. A project is left from the menu its
+  name opens: `"click=[data-phone-project]" "click=[data-pop] button:has-text(\"All\")"`.
 - **Beside the mockup.** `VK_LOCALE=es-ES`, at `1440x900` and `390x844`, in `VK_SCHEME=light` and `dark`. The empty page and
   others the seed has not come with `answer=/performance::<file>`.
 

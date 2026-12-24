@@ -31,7 +31,7 @@ export function usePerformanceBeside(data: Performance | undefined, { id, addres
     title: r.title,
     project: r.project,
     standing: r.kind && standingOfKind(r.kind),
-    where: t("perf.top"),
+    where: t("perf.where"),
     // Deleting one is for the history, which has it whatever it cost.
     actions: () => actionsOfRow(r).filter((a) => a.does !== "delete"),
     row: r,

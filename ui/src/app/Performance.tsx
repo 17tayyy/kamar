@@ -51,6 +51,8 @@ export function hours(n: number) {
 
 const shareText = (s: Share) => (!s.of ? "–" : s.of < few ? t("perf.few", { n: s.n, of: s.of }) : `${percent(s)} %`);
 const said = (m: Measure, f: Figure) => (f.value === undefined ? "–" : m === "lead" ? hours(f.value) : shareText(f));
+// whole keeps a value in one line where a phone breaks what it is in.
+const whole = (value: string) => value.replaceAll(" ", "\u00a0");
 const goalText = (m: Measure) => t("perf.goal", { goal: m === "lead" ? t("perf.hours", { n: goals.lead }) : `${goals[m]} %` });
 
 const high = 52;
@@ -156,11 +158,11 @@ function Tile({ data, now, m }: { data: Performance; now: Week; m: Measure }) {
       </p>
       {m === "lead" && stretch && (
         <p className="text-app-mut text-app-xs tabular-nums" data-stretch={stretch}>
-          {t(`perf.stretch.${stretch}`, { time: hours(most / 3600) })}
+          {t(`perf.stretch.${stretch}`, { time: whole(hours(most / 3600)) })}
         </p>
       )}
       <p className="text-app-mut text-app-xs tabular-nums" data-before="">
-        {was.value === undefined ? t("perf.beforeNone") : t("perf.before", { value: said(m, was) })}
+        {was.value === undefined ? t("perf.beforeNone") : t("perf.before", { value: whole(said(m, was)) })}
       </p>
       <span className="flex-1" />
       <Line data={data} m={m} />
@@ -177,7 +179,7 @@ function TableRow({ row: r, by, chosen, frame }: { row: ShareRow; by: "project" 
   const shown = (
     <>
       {by === "project" && !r.gone && <ProjectMark at={Math.max(0, at)} name={name} />}
-      <span className="min-w-0 truncate">{name}</span>
+      <span className={cn("min-w-0", !r.gone && "truncate")}>{name}</span>
     </>
   );
   return (
@@ -224,7 +226,14 @@ function Table({ data, frame }: { data: Performance; frame: FrameData }) {
           <thead>
             <tr>
               {head.map((h, i) => (
-                <th className={cn("border-app-line border-b px-3.5 py-2 font-medium text-app-mut text-app-sm phone:px-3", i ? "text-end" : "text-start")} key={h} scope="col">
+                <th
+                  className={cn(
+                    "border-app-line border-b px-3.5 py-2 font-medium text-app-mut text-app-sm phone:px-3 @min-[700px]:whitespace-nowrap",
+                    i ? "text-end" : "text-start",
+                  )}
+                  key={h}
+                  scope="col"
+                >
                   {h}
                 </th>
               ))}

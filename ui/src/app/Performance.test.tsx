@@ -173,13 +173,13 @@ test("the page comes whole with one request: the four figures, the projects and 
   expect(say(tile("untouched"), "value")).toBe("90 %");
   expect(tile("untouched").querySelector("[data-met]")!.textContent).toBe("On target");
   expect(say(tile("untouched"), "of")).toBe("18 of 20 pieces of work");
-  expect(say(tile("untouched"), "before")).toBe("The week before: 80 %");
+  expect(say(tile("untouched"), "before")).toBe("The week before: 80\u00a0%");
   expect(tile("alone").querySelector("[data-met]")!.textContent).toBe("Goal: 80 %");
   expect(say(tile("alone"), "value")).toBe("63 %");
   expect(say(tile("lead"), "value")).toBe("14 h");
   expect(tile("lead").querySelector("[data-met]")!.textContent).toBe("On target");
-  expect(say(tile("lead"), "stretch")).toBe("Longest: until it is released, 5 h");
-  expect(say(tile("lead"), "before")).toBe("The week before: 30 h");
+  expect(say(tile("lead"), "stretch")).toBe("Longest: until it is released, 5\u00a0h");
+  expect(say(tile("lead"), "before")).toBe("The week before: 30\u00a0h");
   expect(all("[data-of-row]").map((r) => [...r.children].map((c) => c.textContent))).toEqual([
     ["Sshop", "10", "90 %", "70 %", "Off", "$30.00"],
     ["Bblog", "4", "3 of 4", "1 of 4", "–", "$9.50"],
