@@ -1,8 +1,8 @@
-import { CalendarClock, Check, CircleX, Ellipsis, Eye, LoaderCircle, Minus, Plus, type LucideIcon } from "lucide-react";
+import { Check, CircleX, Ellipsis, LoaderCircle, Minus, Plus, type LucideIcon } from "lucide-react";
 import { useEffect } from "react";
 import { closeMenu, contextMenu, openMenu } from "~/components/work/ContextMenu";
 import { again } from "~/data/api";
-import { autoAddress, editAddress, idOf, ofProject, type Auto, type AutoDay, type AutoDue, type AutoItem, type AutoSchedule, type Bar } from "~/data/auto";
+import { autoAddress, idOf, ofProject, type Auto, type AutoDay, type AutoDue, type AutoItem, type AutoSchedule, type Bar } from "~/data/auto";
 import type { FrameData } from "~/data/frame";
 import { locale, t } from "~/i18n";
 import { projectKey, useStored } from "~/lib/stored";
@@ -105,8 +105,8 @@ function Row({ item, today, frame }: { item: AutoItem; today: string; frame: Fra
           <a className={cn("min-w-0 font-medium wrap-anywhere phone:text-app-touch", focus)} data-title="" {...link(to)}>
             {of.name}
           </a>
-          {!phone && <Projects frame={frame} names={is === "watch" ? of.projects : of.project ? [of.project] : []} repos={is === "watch" ? of.repos : [of.repo]} />}
-          {!phone && <StartChip start={of.start} />}
+          <Projects frame={frame} names={is === "watch" ? of.projects : of.project ? [of.project] : []} repos={is === "watch" ? of.repos : [of.repo]} />
+          <StartChip start={of.start} />
         </div>
         <p className={cn("mt-0.5 text-app-sm wrap-anywhere phone:text-app", stopped ? "font-medium text-app-red" : unable ? "text-app-amber" : "text-app-mut")} data-when="">
           {stopped ? t("auto.stopped.row") : unable ? t("auto.problem.row") : whenSays(item)}
@@ -205,39 +205,16 @@ export function AutoPage({ data: all, frame }: { data: Auto; frame: FrameData })
   );
 }
 
-const kinds = [
-  ["schedule", CalendarClock],
-  ["watch", Eye],
-] as const;
-
 // AutoTop makes a new one, of either sort.
 export function AutoTop() {
-  const menu = () =>
-    kinds.map(([is, Icon]) => (
-      <button
-        className="whitespace-nowrap phone:h-app-touch"
-        data-new={is}
-        key={is}
-        onClick={() => {
-          closeMenu();
-          navigate(editAddress(is));
-        }}
-        role="menuitem"
-        type="button"
-      >
-        <Icon size={14} /> {t(`auto.new.${is}`)}
-      </button>
-    ));
   return (
-    <button
-      aria-haspopup="menu"
+    <a
       className={cn(mainButton, "relative ms-auto h-7 shrink-0 px-2.5 text-app after:absolute after:-inset-1 phone:h-9! phone:px-2.5", focus)}
       data-new-auto=""
-      onClick={(e) => openMenu(e.currentTarget, menu)}
-      type="button"
+      {...link(autoAddress({ work: "new" }))}
     >
       <Plus />
       {t("auto.new")}
-    </button>
+    </a>
   );
 }

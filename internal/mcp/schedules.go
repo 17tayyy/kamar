@@ -351,6 +351,11 @@ func editSchedule(ctx context.Context, s *Server, args json.RawMessage) (any, er
 	if err != nil {
 		return nil, err
 	}
+	// What it says is looked up before, as a repository's name may take a while and nothing else is written meanwhile.
+	seen := sc
+	if _, err := s.apply(ctx, &seen, a); err != nil {
+		return nil, err
+	}
 	sc, err = s.Store.ChangeSchedule(sc.ID, func(sc *store.Schedule) error {
 		was := sc.On
 		timing, err := s.apply(ctx, sc, a)

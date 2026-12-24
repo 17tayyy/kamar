@@ -275,10 +275,25 @@ again.
 - One opens at the right of the page, where a work does: its name, its switch and its next time, then what it says, and its
   last thirty times. Each opens its work in the same place, and closing that goes back. A long text comes cut, with "See it
   whole".
+- All it says is changed there, with no button to save: a button or a day as it is pressed, and a text, an hour or a number
+  as its field is left. Each change is sent alone, so two at once are kept both, and those of one field go in their order.
+  The next time is seen as soon as when it goes changes.
+- A guard is changed the same way, but for its kind. "All of them" is chosen apart: neither the last repository nor the last
+  day of a week can be taken out, and pressing it says so. A stopped guard is tried again when its error tracker or its
+  repositories change, and not when its name does.
+- What kamar does not accept is as it was, and a notice says why in the user's words. A text it did not take, or anything
+  written while kamar did not answer, stays in its field marked "Not saved yet". What cannot be empty has again what it had.
+- "New" opens in the same place, at `work=new`. It asks first when it has to act, at its time or when something happens, and
+  then has the same fields under it with what is usual already there, at `work=schedule:new` and `work=watch:new`: Mondays
+  at 9:00, on its own, a pull request and the computer of the settings, or what kamar gives each kind of guard. Its hint for
+  the name is the one it gets when nobody says: the first sentence of what it does, or its kind.
+- It is not there until "Create it" is pressed, and then it is what is open. What was written of each sort stays on the
+  device until then, also with the panel or the app closed, and "New" says which was left half written.
 - "Do it now" says what came of it. While its task has not ended, how that is takes the place of the button and leads to it.
 - Deleting one is undone for some seconds, so it does not ask first.
 - With little room, as with one open, the names leave the week and how the last time went is left to the panel. A phone has the
-  switch, the name and when, and the week goes sideways. In its header, the chosen project is only its mark.
+  switch, the name, its projects, "Asks you" or "Only tells" and when, and the week goes sideways. In the panel, each name
+  goes over its field. In its header, the chosen project is only its mark.
 
 ## The plan
 

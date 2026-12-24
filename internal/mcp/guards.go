@@ -390,6 +390,11 @@ func editGuard(ctx context.Context, s *Server, args json.RawMessage) (any, error
 	if err != nil {
 		return nil, err
 	}
+	// As in editSchedule, looked up before.
+	seen := g
+	if err := s.applyGuard(ctx, &seen, a); err != nil {
+		return nil, err
+	}
 	again := false
 	g, err = s.Store.ChangeGuard(g.ID, func(g *store.Guard) error {
 		was := *g
