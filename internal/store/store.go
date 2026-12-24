@@ -241,6 +241,10 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	if err := keepMissingCosts(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("%s: keeping what the tasks cost: %w", path, err)
+	}
 	read, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)&_pragma=query_only(1)")
 	if err != nil {
 		db.Close()
@@ -418,6 +422,9 @@ func (s *Store) Lapse(after time.Duration) (int, error) {
 			return n, err
 		}
 		n += int(k)
+		if err := keepCost(s.db, l.id); err != nil {
+			return n, err
+		}
 	}
 	return n, nil
 }
@@ -531,6 +538,9 @@ func (s *Store) Finish(id string, state State, report json.RawMessage, failure s
 		}
 	}
 	if err := leasePublish(tx, id, state, why); err != nil {
+		return err
+	}
+	if err := keepCost(tx, id); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -694,7 +704,10 @@ func (s *Store) Settle(id string, from State, report json.RawMessage) (bool, err
 	res, err := s.db.Exec(`UPDATE tasks SET state = ?, report = ?, error = '', stopped = '', finished_at = ? WHERE id = ? AND state = ?`,
 		Done, string(report), stamp(time.Now()), id, from)
 	n, err := rows(res, err)
-	return n > 0, err
+	if err != nil || n == 0 {
+		return false, err
+	}
+	return true, keepCost(s.db, id)
 }
 
 // Leave has a task that ended in state from without being done need a person for why, with report, as when the pull
@@ -705,7 +718,10 @@ func (s *Store) Leave(id string, from State, report json.RawMessage, why string)
 	res, err := s.db.Exec(`UPDATE tasks SET state = ?, report = ?, error = ?, finished_at = ?, stopped = `+kamarStop+` WHERE id = ? AND state = ?`,
 		NeedsHuman, string(report), why, now, PartPull, now, why, id, from)
 	n, err := rows(res, err)
-	return n > 0, err
+	if err != nil || n == 0 {
+		return false, err
+	}
+	return true, keepCost(s.db, id)
 }
 
 // Queued returns the tasks in the queue, oldest first.
@@ -827,6 +843,9 @@ func (s *Store) Abandon(why string, alive func(pid int) bool) (int, error) {
 		now := stamp(time.Now())
 		if _, err := s.db.Exec(`UPDATE tasks SET state = ?, error = ?, finished_at = ?, stopped = `+kamarStop+`, `+worked+`, `+keepsWorktree+` WHERE id = ? AND state = ?`,
 			Failed, why, now, PartRestart, now, why, now, id, Running); err != nil {
+			return 0, err
+		}
+		if err := keepCost(s.db, id); err != nil {
 			return 0, err
 		}
 	}
@@ -1279,8 +1298,10 @@ func (s *Store) Delete(id string) error {
 	if err := affected(res, err, fmt.Errorf("%w: stop it before removing it", ErrBusy)); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`DELETE FROM live_changes WHERE task = ?`, id); err != nil {
-		return err
+	for _, table := range []string{"live_changes", "task_costs"} {
+		if _, err := tx.Exec(`DELETE FROM `+table+` WHERE task = ?`, id); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.Exec(`DELETE FROM follows WHERE kind IN (?, ?) AND target = ?`, FollowTask, FollowSkip, id); err != nil {
 		return err
