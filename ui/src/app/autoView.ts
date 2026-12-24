@@ -3,7 +3,6 @@ import { act, undoable } from "~/data/act";
 import { api } from "~/data/api";
 import {
   autoAddress,
-  editAddress,
   idOf,
   isAuto,
   itemsOf,
@@ -44,7 +43,7 @@ export function dayText(m: Moment, today: string): string {
 }
 
 // whenSays is when a scheduled task comes due, or what sets a guard off.
-export function whenSays(item: AutoItem): string {
+export function whenSays(item: { is: "schedule"; of: Pick<AutoSchedule, "when"> } | { is: "watch"; of: Pick<AutoGuard, "kind" | "source" | "days"> }): string {
   if (item.is === "schedule") {
     const { when } = item.of;
     return whenText({ ...when, at: when.at && hourOf({ hour: when.at }) });
@@ -54,7 +53,7 @@ export function whenSays(item: AutoItem): string {
   return kind === "stale_pulls" ? tn("auto.when.stale_pulls", days || 3) : t("auto.when.ci");
 }
 
-export function doesSays(g: AutoGuard): string {
+export function doesSays(g: Pick<AutoGuard, "kind" | "start">): string {
   if (g.kind === "stale_pulls") return t("auto.does.stale_pulls");
   return t(`auto.does.${g.kind}${g.start === "notify" ? ".notify" : ""}` as const);
 }
@@ -115,7 +114,7 @@ export function opens(r: AutoRun): { work: string } | { url: string } | undefine
   return r.url ? { url: r.url } : undefined;
 }
 
-const pathOf = (item: AutoItem) => `/${item.is === "schedule" ? "schedules" : "guards"}/${item.of.id}`;
+export const pathOf = (item: AutoItem) => `/${item.is === "schedule" ? "schedules" : "guards"}/${item.of.id}`;
 
 export function switchOn(item: AutoItem, on: boolean) {
   return act(() => api(pathOf(item) + "/switch", { on }), {
@@ -152,8 +151,6 @@ function remove(item: AutoItem) {
   if (query("work") === id || query("of") === id) navigate(autoAddress(), true);
   undoable(t("auto.deleted", { name: item.of.name }), () => api(pathOf(item) + "/delete", {}), { change: onAuto(item, () => undefined) });
 }
-
-export const change = (item: AutoItem) => navigate(editAddress(item.is, item.of.id));
 
 // actionsOfAuto are what the menu of one has: only what can be done.
 export function actionsOfAuto(item: AutoItem): Action[] {

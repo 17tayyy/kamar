@@ -131,8 +131,8 @@ const Meta = ({ children }: { children: ReactNode }) => (
   <div className="mb-3 flex flex-wrap items-center gap-x-3.25 gap-y-1.5 text-app-mut text-app-sm [&_svg]:size-3.25">{children}</div>
 );
 
-// Pick is a value of the rail that a press changes for one of a few.
-function Pick({ name, now, choices, pick, children }: { name: string; now?: string; choices: Choice[]; pick?: (value: string) => void; children: ReactNode }) {
+// Pick is a value that a press changes for one of a few.
+export function Pick({ name, now, choices, pick, children }: { name: string; now?: string; choices: Choice[]; pick?: (value: string) => void; children: ReactNode }) {
   if (!pick || !choices.length) return <>{children}</>;
   const menu = () =>
     choices.map((c) => (

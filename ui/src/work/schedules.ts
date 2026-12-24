@@ -6,8 +6,8 @@ import { locale, t, tn } from "~/i18n";
 export const week = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const dayIndex: Record<string, number> = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
 
-// dayName is a day of the week in the reader's language, long or short.
-export function dayName(day: string, style: "long" | "short"): string {
+// dayName is a day of the week in the reader's language, long, short or in a letter.
+export function dayName(day: string, style: "long" | "short" | "narrow"): string {
   return new Date(2024, 0, 7 + dayIndex[day]).toLocaleDateString(locale, { weekday: style });
 }
 
