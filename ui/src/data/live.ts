@@ -128,7 +128,12 @@ export class Live {
   changed(now = false) {
     for (const [path, list] of this.lists) {
       list.stale = true;
-      if (now) list.asked = -Infinity;
+      if (now) {
+        list.asked = -Infinity;
+        // One that already waits for its pace would go on waiting.
+        clearTimeout(list.timer);
+        list.timer = undefined;
+      }
       this.plan(path, list);
     }
   }
