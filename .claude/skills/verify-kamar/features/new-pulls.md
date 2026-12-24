@@ -1,7 +1,8 @@
 # The pull requests of the new app
 
 The page at `/pulls` of the new app: every pull request in one group, by what it waits for, and the merged ones by day.
-It is drawn from one answer, `GET /api/prs`; the days before come from `GET /api/prs/merged?before=…` on going down.
+It is drawn from one answer, `GET /api/prs`; the days before come from `GET /api/prs/merged?before=…` on going down, or on
+pressing `[data-older]` while the closed ones are shown under them.
 
 ## Sub-features
 

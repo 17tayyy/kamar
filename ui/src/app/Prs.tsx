@@ -275,7 +275,7 @@ export function PrsPage({ data: all, frame }: { data: Prs; frame: FrameData }) {
               {rows("merged", d.rows)}
             </div>
           ))}
-          {data.before && <Older bringing={data.bringing} load={() => void loadOlder(all, address, project)} n={data.merged.length} />}
+          {data.before && <Older asks={!!data.closed?.length} bringing={data.bringing} load={() => void loadOlder(all, address, project)} n={data.merged.length} />}
         </section>
       )}
       {!!data.closed?.length && (
@@ -288,20 +288,21 @@ export function PrsPage({ data: all, frame }: { data: Prs; frame: FrameData }) {
   );
 }
 
-// Older brings the days before as it comes into sight.
-function Older({ bringing, load, n }: { bringing: string; load: () => void; n: number }) {
+// Older brings the days before as it comes into sight, or only when asked: with the closed ones under it, they would never
+// be reached.
+function Older({ asks, bringing, load, n }: { asks: boolean; bringing: string; load: () => void; n: number }) {
   const at = useRef<HTMLButtonElement>(null);
   const run = useRef(load);
   run.current = load;
   useEffect(() => {
-    if (bringing || !at.current || typeof IntersectionObserver === "undefined") return;
+    if (asks || bringing || !at.current || typeof IntersectionObserver === "undefined") return;
     const seen = new IntersectionObserver((all) => all.some((x) => x.isIntersecting) && run.current(), { rootMargin: "400px" });
     seen.observe(at.current);
     return () => seen.disconnect();
-  }, [bringing, n]);
+  }, [asks, bringing, n]);
   return (
     <button className={cn("min-h-11 w-full cursor-pointer px-4 text-center text-app-mut text-app-sm hover:text-app-fg", focus)} data-older="" onClick={load} ref={at} type="button">
-      {t(bringing === "failed" ? "prs.retry" : "prs.loading")}
+      {t(bringing === "failed" ? "prs.retry" : asks && !bringing ? "prs.older" : "prs.loading")}
     </button>
   );
 }

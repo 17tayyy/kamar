@@ -372,6 +372,34 @@ test("the filter asks for what kamar keeps, is seen and is taken off with one pr
   expect(inGroup("yours")).toHaveLength(3);
 });
 
+test.each([
+  ["as they come into sight", "/pulls", true],
+  ["only when asked with the closed ones under them", "/pulls?closed=1", false],
+])("the days before come %s", async (_, address, alone) => {
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(private seen: (all: { isIntersecting: boolean }[]) => void) {}
+      observe() {
+        this.seen([{ isIntersecting: true }]);
+      }
+      disconnect() {}
+    },
+  );
+  answers["/prs?closed=1"] = { ...page(), closed: [pr(50, { state: "closed" })] };
+  answers["/prs/merged"] = answers["/prs/merged?before=acme%2Fshop%2311"];
+  await open(address);
+  const older = () => asked.filter((path) => path.startsWith("/prs/merged")).length;
+  expect(older()).toBe(alone ? 1 : 0);
+  if (alone) return;
+  expect($("[data-older]")?.textContent).toBe("Show the ones before");
+  await click($("[data-older]"));
+  await settle(20);
+  expect(older()).toBe(1);
+  expect(inGroup("merged")).toContain("acme/shop/12");
+  expect(inGroup("closed")).toEqual(["acme/shop/50"]);
+});
+
 test("a phone has the filter in its top", async () => {
   phone = true;
   await open();
