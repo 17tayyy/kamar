@@ -9,6 +9,8 @@ import (
 	wongmemory "github.com/17tayyy/wong/memory"
 	"github.com/17tayyy/wong/memory/note"
 	"go.yaml.in/yaml/v3"
+
+	"github.com/17tayyy/kamar/internal/store"
 )
 
 // What the brain tells kamar's agents: before a task, what the user prefers and what the project's notes say; after
@@ -315,7 +317,7 @@ type NoteVerdict struct {
 // DropReasons are why the reviewer of a task's notes drops one: it no longer holds once the change merges, the code
 // says otherwise, the brain, the repository's docs or another note of the task or waiting for the user already says
 // it, it is not worth keeping, or it tells how work stands.
-var DropReasons = []string{"obsoleta", "falsa", "ya-en-cerebro", "ya-en-docs", "trivial", "repetida", Stated}
+var DropReasons = []string{"obsoleta", "falsa", "ya-en-cerebro", "ya-en-docs", "trivial", "repetida", Stated, store.UserCorrected}
 
 // Stated is why a note that tells how work stands is dropped: that lives in the issue tracker, git and kamar.
 const Stated = "estado"

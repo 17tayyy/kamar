@@ -141,7 +141,19 @@ func status(fs []wongFinding, verified time.Time) string {
 }
 
 var opActions = map[string]string{"create": "created", "edit": "edited", "rename": "renamed", "move": "moved", "delete": "deleted",
-	"undo": "undone", "archive": "archived", "unarchive": "unarchived", "verify": "verified", "restore": "restored"}
+	"undo": "undone", "archive": "archived", "unarchive": "unarchived", "verify": "verified", "restore": "restored",
+	memory.OpCorrect: "corrected", memory.OpRewrite: "rewritten", memory.OpForget: "forgotten", memory.OpRecover: "recovered"}
+
+// opAction is what an operation did to the file of one of its versions, which c describes: a note forgotten or recovered
+// changes the notes that link to it too, which are only edited.
+func opAction(op string, c changeView) string {
+	kind, _, _ := strings.Cut(op, ":")
+	a, ok := opActions[kind]
+	if !ok || a == "deleted" && !c.Deleted || kind == memory.OpForget && !c.Deleted || kind == memory.OpRecover && c.Action != "created" {
+		return c.Action
+	}
+	return a
+}
 
 // shownChange says whether a version is news on its own: not a shelf's index, nor the map of repositories.
 func shownChange(p string) bool {
@@ -196,8 +208,15 @@ func (s *Server) describeOp(vs []store.BrainChange, names map[string]string) cha
 	if i := slices.IndexFunc(vs, func(v store.BrainChange) bool { return memory.IsNote(v.Path) && v.Sha != "" }); i >= 0 {
 		main = vs[i]
 	}
-	c := s.describe(main, names)
 	kind, _, _ := strings.Cut(main.Op, ":")
+	if i := slices.IndexFunc(vs, func(v store.BrainChange) bool { return memory.IsNote(v.Path) && v.Sha == "" }); i >= 0 && kind == memory.OpForget {
+		main = vs[i]
+	}
+	if kind == memory.OpRecover {
+		// The note itself is the first its operation writes.
+		main = slices.MinFunc(vs, func(a, b store.BrainChange) int { return int(a.Seq - b.Seq) })
+	}
+	c := s.describe(main, names)
 	if a, ok := opActions[kind]; ok {
 		c.Action = a
 	}
@@ -288,10 +307,7 @@ func (s *Server) recent(names map[string]string) map[string]*changeView {
 		}
 		c := s.describe(v, names)
 		if grouped(v.Op) {
-			kind, _, _ := strings.Cut(v.Op, ":")
-			if a, ok := opActions[kind]; ok {
-				c.Action = a
-			}
+			c.Action = opAction(v.Op, c)
 		}
 		c.Count, c.Machines = 1, []string{v.Machine}
 		out[v.Path] = &c
@@ -475,10 +491,7 @@ func (s *Server) wongNote(w http.ResponseWriter, r *http.Request) {
 	for _, v := range versions {
 		c := s.describe(v, names)
 		if grouped(v.Op) {
-			kind, _, _ := strings.Cut(v.Op, ":")
-			if a, ok := opActions[kind]; ok && (a != "deleted" || v.Sha == "") {
-				c.Action = a
-			}
+			c.Action = opAction(v.Op, c)
 			if vs, err := s.Store.BrainOp(v.Op); err == nil {
 				c.Latest = s.brain().Latest(vs)
 			}
@@ -708,6 +721,16 @@ func (s *Server) noteOp(w http.ResponseWriter, r *http.Request) {
 		out["path"], out["op"], err = b.ArchiveNote(who, in.Path, in.Back)
 	case "delete":
 		out["op"], err = b.DeleteNote(who, in.Path)
+	case "correct":
+		out["path"], out["op"], err = s.Strange.CorrectNote(who, in.Path, in.Text)
+	case "undo-correction":
+		out["op"], err = b.UndoCorrection(who, in.Path)
+	case "rewrite":
+		err = s.Strange.RewriteAgain(in.Path)
+	case "forget":
+		out["path"], out["op"], err = s.Strange.ForgetNote(who, in.Path)
+	case "recover":
+		out["path"], out["op"], err = b.Recover(who, in.Path)
 	case "new":
 		kind, kerr := note.ParseKind(in.Kind)
 		if kerr != nil {
@@ -733,6 +756,49 @@ func (s *Server) noteOp(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Hub.Publish(Event{Type: "changed"})
 	reply(w, http.StatusOK, out)
+}
+
+// wordsView is what the user said of a note: that they corrected it, in which words, or had it forgotten, when, and for a
+// correction how writing it into the note goes: waiting for the plan or its next try, rewriting, done or failed.
+type wordsView struct {
+	Path  string    `json:"path"`
+	Kind  string    `json:"kind"`
+	Said  string    `json:"said,omitempty"`
+	At    time.Time `json:"at"`
+	State string    `json:"state,omitempty"`
+	// Held is why the plan keeps a rewriting that waits from starting, Why how its last try failed, and Next when it tries
+	// again.
+	Held  string    `json:"held,omitempty"`
+	Why   string    `json:"why,omitempty"`
+	Tries int       `json:"tries,omitempty"`
+	Next  time.Time `json:"next,omitzero"`
+}
+
+// noteWords says what the user said of the note path names, or of every note without it.
+func (s *Server) noteWords(w http.ResponseWriter, r *http.Request) {
+	var said []store.Words
+	var err error
+	if ref := r.URL.Query().Get("path"); ref != "" {
+		var one *store.Words
+		if one, err = s.brain().SaidOf(ref); one != nil {
+			said = append(said, *one)
+		}
+	} else {
+		said, err = s.Store.NoteWords()
+	}
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	out := []wordsView{}
+	for _, x := range said {
+		v := wordsView{Path: x.Path, Kind: x.Kind, Said: x.Said, At: x.At, State: x.State, Why: x.Why, Tries: x.Tries, Next: x.Next}
+		if x.State == store.WordsWaiting && s.Strange.Held != nil {
+			v.Held = s.Strange.Held()
+		}
+		out = append(out, v)
+	}
+	reply(w, http.StatusOK, map[string]any{"words": out})
 }
 
 func normalTags(tags []string) ([]string, error) {

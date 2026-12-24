@@ -594,6 +594,7 @@ func (w *Worker) exec(ctx context.Context, ct ClaimedTask) queue.Exec {
 	}
 	exec.BrainFor = func(context.Context, store.Task) map[string]string { return ct.Brain }
 	exec.PreferencesFor = func(context.Context, store.Task) map[string]string { return ct.Preferences }
+	exec.NoteWordsFor = func(context.Context, store.Task) map[string]string { return ct.NoteWords }
 	exec.ShelvesFor = func(context.Context, store.Task) []string { return ct.Shelves }
 	exec.DecisionsFor = func(context.Context, store.Task) map[string]string { return ct.Decisions }
 	exec.ShelfNotesFor = func(context.Context, store.Task) map[string]memory.NoteCopy { return ct.ShelfNotes }

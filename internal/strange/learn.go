@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -49,6 +51,10 @@ func upstream(ctx context.Context, source string) (github.Repo, bool) {
 // repository's files by. A note one of whose sources changed in kamar's clone since it was last confirmed is marked
 // to review.
 func (s *Strange) NotesFor(ctx context.Context, t store.Task) memory.Work {
+	// Before it reads any note: what the user says of one from here on, the task may not know.
+	if err := s.Store.GiveBrain(t.ID); err != nil {
+		log.Printf("keeping when task %s was given the brain: %v", t.ID, err)
+	}
 	b := memory.Brain{Store: s.Store}
 	name := s.notesRepo(ctx, t.Source)
 	if s.Config != nil {
@@ -161,6 +167,8 @@ func (s *Strange) linkShelf(ctx context.Context, source, shelf string) {
 // takes the name of one the brain has, and what nobody reviewed.
 // A task has one proposal waiting at most: a new one takes the place of the one before, with the notes of both, the
 // newer text of those named the same. What came of each note is kept, for the task's page.
+// What the user said holds over all of it: a note they corrected is not rewritten by a task given the brain before, nor
+// superseded, and what they had forgotten is not kept again.
 func (s *Strange) Learned(ctx context.Context, id string) {
 	t, err := s.Store.Get(id)
 	if err != nil || len(t.Report) == 0 {
@@ -190,10 +198,27 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 	}
 	now := s.clock().UTC()
 	b := memory.Brain{Store: s.Store}
+	corrected := s.corrections()
+	unaware := func(p string) bool { w, ok := corrected[p]; return ok && s.unaware(t, w) }
+	supersedes := func(name string) bool {
+		return slices.ContainsFunc(slices.Collect(maps.Keys(corrected)), func(p string) bool {
+			f, err := s.Store.BrainFile(p)
+			if err != nil {
+				return false
+			}
+			n, err := note.Parse(f.Content)
+			return strings.TrimSuffix(path.Base(p), ".md") == name || err == nil && n.Name == name
+		})
+	}
 	var items []store.Item
 	var outcomes []store.LearnedNote
 	wrote := false
 	for _, l := range r.Learned {
+		gone := ""
+		if w, err := s.Store.WordsOn(l.Target); err == nil && w != nil && w.Kind == store.Forgotten && l.Rewrites() {
+			gone = w.Path
+		}
+		l.Supersedes = slices.DeleteFunc(slices.Clone(l.Supersedes), supersedes)
 		if l.Rewrites() && !s.rewritable(l.Target, l.Everywhere) {
 			l.Action, l.Target, l.Supersedes = memory.Add, "", nil
 		}
@@ -216,13 +241,27 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 		n, _ := note.Parse(content)
 		says := note.State(n)
 		change := false
+		if gone == "" && l.Action != memory.None {
+			folder, _ := wongmemory.Folder(shelf)
+			at := folder + "/" + stem + ".md"
+			if l.Rewrites() {
+				at = l.Target
+			}
+			if b.MayWrite(at, content) != nil {
+				gone = b.Forgotten(at, n)
+			}
+		}
 		switch {
+		case gone != "":
+			ln.Outcome, ln.Reason, ln.Why = store.NoteDropped, store.UserForgot, forgotWhy(gone)
 		case l.Action == memory.None:
 			ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, "ya-en-cerebro", l.Why, l.Target
 		case says != "":
 			ln.Outcome, ln.Reason, ln.Why = store.NoteDropped, memory.Stated, "it reads as how work stands: "+says
 		case judged && !v.Keep:
 			ln.Outcome, ln.Reason, ln.Why = store.NoteDropped, v.Reason, v.Why
+		case l.Rewrites() && unaware(l.Target):
+			ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, store.UserCorrected, correctedWhy, l.Target
 		case l.Rewrites():
 			ln.Reason, ln.Why = store.WaitsChange, cmp.Or(v.Why, l.Why)
 			if l.Action == memory.Merge {
@@ -238,9 +277,15 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 					continue
 				}
 				folder, _ := wongmemory.Folder(shelf)
+				if at := folder + "/" + stem + ".md"; unaware(at) {
+					ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, store.UserCorrected, correctedWhy, at
+					break
+				}
 				ln.Reason, ln.Why = store.WaitsChange, v.Why
 				s.rewrite(&it, &ln, folder+"/"+stem+".md", content)
 				items = append(items, it)
+			case errors.Is(err, memory.ErrSimilar) && len(similar) > 0 && unaware(similar[0]):
+				ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, store.UserCorrected, correctedWhy, similar[0]
 			case errors.Is(err, memory.ErrSimilar) && len(similar) > 0:
 				f, ferr := s.Store.BrainFile(similar[0])
 				folded, merr := memory.Fold(f.Content, content)
@@ -300,7 +345,7 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 // of it.
 func (s *Strange) keepLearned(it store.Item, ln *store.LearnedNote, why string) {
 	if _, _, err := s.keepChange([]store.Item{it}); err != nil {
-		ln.Outcome, ln.Reason, ln.Why = store.NoteDropped, store.FailsChecks, err.Error()
+		ln.Outcome, ln.Reason, ln.Why = store.NoteDropped, refusal(err), err.Error()
 		return
 	}
 	ln.Outcome, ln.Reason, ln.Why = store.NoteKept, "", cmp.Or(why, ln.Why)

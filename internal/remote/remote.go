@@ -201,6 +201,8 @@ type BrainChange struct {
 	Path    string `json:"path"`
 	Sha     string `json:"sha"`
 	Content []byte `json:"content"`
+	// Said is the change with which the user corrected the note or had it forgotten, 0 when they did not.
+	Said int64 `json:"said"`
 }
 
 // BrainUpload is a file of the brain this computer changed, over the version it last had of it.

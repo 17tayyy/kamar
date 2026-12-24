@@ -197,6 +197,20 @@ type brainChangeView struct {
 	Path    string `json:"path"`
 	Sha     string `json:"sha"`
 	Content []byte `json:"content,omitempty"`
+	// Said is the change with which the user corrected the note or had it forgotten, if they did: a computer that did not
+	// have it yet takes kamar's version over its own.
+	Said int64 `json:"said,omitempty"`
+}
+
+// saidAt is, by path, the change with which the user corrected each note or had it forgotten, where it was and where it is.
+func (s *Server) saidAt() (map[string]int64, error) {
+	all, err := s.Store.NoteWords()
+	out := map[string]int64{}
+	for _, w := range all {
+		out[w.Origin] = max(out[w.Origin], w.SaidSeq)
+		out[w.Path] = max(out[w.Path], w.SaidSeq)
+	}
+	return out, err
 }
 
 // brainChanges gives a computer the latest version of each file changed after since, a page at a time.
@@ -208,10 +222,15 @@ func (s *Server) brainChanges(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
+	said, err := s.saidAt()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
 	out := []brainChangeView{}
 	cursor := since
 	for _, c := range changes {
-		out = append(out, brainChangeView{Seq: c.Seq, Path: c.Path, Sha: c.Sha, Content: c.Content})
+		out = append(out, brainChangeView{Seq: c.Seq, Path: c.Path, Sha: c.Sha, Content: c.Content, Said: said[c.Path]})
 		cursor = c.Seq
 	}
 	if len(changes) < page {
@@ -291,8 +310,34 @@ func (s *Server) brainPush(w http.ResponseWriter, r *http.Request) {
 		}
 		results = append(results, res)
 	}
+	if err := s.followPushed(in.Uploads, results); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
 	if changed {
 		s.Hub.Publish(Event{Type: "changed"})
 	}
 	reply(w, http.StatusOK, map[string]any{"results": results})
+}
+
+// followPushed has what the user said of a note follow it when a computer moved it: a file it removed and one it made with
+// the same name, or the same text.
+func (s *Server) followPushed(uploads []brainUpload, results []brainResult) error {
+	took := func(i int) bool { return results[i].Error == "" && !results[i].Conflict }
+	for i, gone := range uploads {
+		if !gone.Removed || !took(i) || !memory.IsNote(gone.Path) {
+			continue
+		}
+		for j, made := range uploads {
+			if made.Removed || made.Base != "" || !took(j) || !memory.IsNote(made.Path) ||
+				pathpkg.Base(made.Path) != pathpkg.Base(gone.Path) && results[j].Sha != gone.Base {
+				continue
+			}
+			if err := s.Store.MoveWords(gone.Path, made.Path); err != nil {
+				return err
+			}
+			break
+		}
+	}
+	return nil
 }
