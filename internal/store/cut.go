@@ -200,7 +200,10 @@ func cutRun(tx execer, id string, report json.RawMessage, why, still string, arg
 		report = ?, `+keepsWorktree+` WHERE id = ? AND state = ?`,
 		NeedsHuman, why, now, PartWorker, now, why, now, waitsForPerson(report, why, machine, c, unheard), id, Running)
 	n, err := rows(res, err)
-	return n > 0, err
+	if err != nil || n == 0 {
+		return false, err
+	}
+	return true, keepCost(tx, id)
 }
 
 // StillRuns has a task kamar queued to start anew, as the computer running it stopped answering, run there again as it

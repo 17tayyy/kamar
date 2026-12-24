@@ -241,6 +241,10 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	if err := keepMissingCosts(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("%s: keeping what the tasks cost: %w", path, err)
+	}
 	read, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)&_pragma=query_only(1)")
 	if err != nil {
 		db.Close()
@@ -418,6 +422,9 @@ func (s *Store) Lapse(after time.Duration) (int, error) {
 			return n, err
 		}
 		n += int(k)
+		if err := keepCost(s.db, l.id); err != nil {
+			return n, err
+		}
 	}
 	return n, nil
 }
@@ -531,6 +538,9 @@ func (s *Store) Finish(id string, state State, report json.RawMessage, failure s
 		}
 	}
 	if err := leasePublish(tx, id, state, why); err != nil {
+		return err
+	}
+	if err := keepCost(tx, id); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -694,7 +704,10 @@ func (s *Store) Settle(id string, from State, report json.RawMessage) (bool, err
 	res, err := s.db.Exec(`UPDATE tasks SET state = ?, report = ?, error = '', stopped = '', finished_at = ? WHERE id = ? AND state = ?`,
 		Done, string(report), stamp(time.Now()), id, from)
 	n, err := rows(res, err)
-	return n > 0, err
+	if err != nil || n == 0 {
+		return false, err
+	}
+	return true, keepCost(s.db, id)
 }
 
 // Leave has a task that ended in state from without being done need a person for why, with report, as when the pull
@@ -705,7 +718,10 @@ func (s *Store) Leave(id string, from State, report json.RawMessage, why string)
 	res, err := s.db.Exec(`UPDATE tasks SET state = ?, report = ?, error = ?, finished_at = ?, stopped = `+kamarStop+` WHERE id = ? AND state = ?`,
 		NeedsHuman, string(report), why, now, PartPull, now, why, id, from)
 	n, err := rows(res, err)
-	return n > 0, err
+	if err != nil || n == 0 {
+		return false, err
+	}
+	return true, keepCost(s.db, id)
 }
 
 // Queued returns the tasks in the queue, oldest first.
@@ -742,15 +758,19 @@ func (s *Store) Cancel(id string, by Stop) (stopping bool, err error) {
 	at := time.Now()
 	now, stop := stamp(at), by.json(at)
 	res, err := s.db.Exec(`UPDATE tasks SET state = ?, finished_at = ?, stopped = ?, `+keepsWorktree+` WHERE id = ? AND state IN (?, ?)`, Cancelled, now, stop, id, Queued, Backlog)
-	if n, err := rows(res, err); err != nil || n > 0 {
+	if n, err := rows(res, err); err != nil {
 		return false, err
+	} else if n > 0 {
+		return false, keepCost(s.db, id)
 	}
 	res, err = s.db.Exec(`UPDATE tasks SET stop_asked = ?, stopped = ?, moving = 0 WHERE id = ? AND state = ?`, now, stop, id, Running)
 	if n, err := rows(res, err); err != nil || n > 0 {
 		return n > 0, err
 	}
-	if n, err := rows(s.drop(id, now, stop)); err != nil || n > 0 {
+	if n, err := rows(s.drop(id, now, stop)); err != nil {
 		return false, err
+	} else if n > 0 {
+		return false, keepCost(s.db, id)
 	}
 	res, err = s.db.Exec(`UPDATE tasks SET state = ?, finished_at = ?, stopped = ? WHERE id = ? AND state IN (?, ?) AND EXISTS (SELECT 1 FROM own_issues WHERE task = tasks.id)`,
 		Cancelled, now, stop, id, Failed, NotDone)
@@ -780,7 +800,10 @@ func rows(res sql.Result, err error) (int64, error) {
 func (s *Store) Drop(id string, by Stop) error {
 	at := time.Now()
 	res, err := s.drop(id, stamp(at), by.json(at))
-	return affected(res, err, fmt.Errorf("task %s does not wait for a person", id))
+	if err := affected(res, err, fmt.Errorf("task %s does not wait for a person", id)); err != nil {
+		return err
+	}
+	return keepCost(s.db, id)
 }
 
 func (s *Store) drop(id, now, stop string) (sql.Result, error) {
@@ -827,6 +850,9 @@ func (s *Store) Abandon(why string, alive func(pid int) bool) (int, error) {
 		now := stamp(time.Now())
 		if _, err := s.db.Exec(`UPDATE tasks SET state = ?, error = ?, finished_at = ?, stopped = `+kamarStop+`, `+worked+`, `+keepsWorktree+` WHERE id = ? AND state = ?`,
 			Failed, why, now, PartRestart, now, why, now, id, Running); err != nil {
+			return 0, err
+		}
+		if err := keepCost(s.db, id); err != nil {
 			return 0, err
 		}
 	}
@@ -1291,8 +1317,10 @@ func (s *Store) Delete(id string) error {
 	if err := affected(res, err, fmt.Errorf("%w: stop it before removing it", ErrBusy)); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`DELETE FROM live_changes WHERE task = ?`, id); err != nil {
-		return err
+	for _, table := range []string{"live_changes", "task_costs"} {
+		if _, err := tx.Exec(`DELETE FROM `+table+` WHERE task = ?`, id); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.Exec(`DELETE FROM follows WHERE kind IN (?, ?) AND target = ?`, FollowTask, FollowSkip, id); err != nil {
 		return err

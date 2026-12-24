@@ -189,6 +189,9 @@ func (s *Server) getPrs(w http.ResponseWriter, r *http.Request) {
 func (s *Server) getMergedPrs(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	b, err := s.prReads(r.Context(), q.Get("project"), filterOf(q))
+	if err == nil {
+		b.shipping, err = s.Tools.Shipping(r.Context())
+	}
 	if err != nil {
 		replyPrs(w, nil, err)
 		return
@@ -246,14 +249,14 @@ type prReads struct {
 	justDone     []store.Pull
 	undo, undone map[string]string
 	overlaps     map[string][]int
-	out          func(store.Pull) bool
-	releases     map[string]bool
+	// shipping says how far the merged ones got; nil where no line of theirs is drawn.
+	shipping *mcp.Shipping
 	// counting says only how many go in each group is asked for, so their lines say no more than that takes.
 	counting bool
 }
 
 func (s *Server) prReads(ctx context.Context, project string, f prFilter) (*prReads, error) {
-	b := &prReads{filter: f, repos: map[string]config.Repo{}, alone: map[string]bool{}, releases: map[string]bool{},
+	b := &prReads{filter: f, repos: map[string]config.Repo{}, alone: map[string]bool{},
 		boardReads: boardReads{Server: s, ctx: ctx, project: project, cfg: s.Config.Get(), now: s.now(), projects: map[string]string{}, byID: map[string]store.Task{}}}
 	if project != "" && !slices.Contains(b.cfg.ProjectNames(), project) {
 		return nil, fmt.Errorf("%w: %q", errNoProject, project)
@@ -277,20 +280,11 @@ func (s *Server) prReads(ctx context.Context, project string, f prFilter) (*prRe
 	for _, pull := range alone {
 		b.alone[pull] = true
 	}
-	releases, err := s.Store.Releases("", 1000)
-	if err != nil {
-		return nil, err
-	}
-	for _, r := range releases {
-		b.releases[strings.ToLower(r.Repo)] = true
-	}
+	var err error
 	if b.me, err = s.userLogin(); err != nil {
 		return nil, err
 	}
-	if b.justDone, err = s.justDone(); err != nil {
-		return nil, err
-	}
-	b.out, err = b.shipped(time.Time{})
+	b.justDone, err = s.justDone()
 	return b, err
 }
 
@@ -298,6 +292,9 @@ func (s *Server) prs(ctx context.Context, project string, f prFilter) (prsView, 
 	v := prsView{Merged: []prRow{}}
 	b, err := s.prReads(ctx, project, f)
 	if err != nil {
+		return v, err
+	}
+	if b.shipping, err = s.Tools.Shipping(ctx); err != nil {
 		return v, err
 	}
 	if v.Repos, v.Authors, err = s.Store.PullNames(); err != nil {
@@ -513,10 +510,8 @@ func (b *prReads) row(p store.Pull) (prRow, *store.Task) {
 	switch {
 	case p.Pull.Merged != nil:
 		r.State, r.At, r.Alone = "merged", moment(*p.Pull.Merged), b.alone[key]
-		if b.out(p) {
-			r.Ships = shipsProduction
-		} else if b.releases[strings.ToLower(p.Repo)] {
-			r.Ships = shipsPending
+		if b.shipping != nil {
+			r.Ships = map[string]string{mcp.ShippedProduction: shipsProduction, mcp.ShippedToRelease: shipsPending}[b.shipping.Of(p)]
 		}
 		return r, task
 	case !p.Pull.Open():

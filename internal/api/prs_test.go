@@ -512,10 +512,13 @@ func TestWhatTheUserDidStandsBeforeGitHubIsReadAgain(t *testing.T) {
 func TestWhatKamarMergedDoesNotWaitForTheUserAgain(t *testing.T) {
 	isolatedHome(t)
 	k := setupLists(t)
-	k.addRaw("00000001", store.Done, "", time.Now(), nil)
+	k.addRaw("00000001", store.Done, "", time.Now(), map[string]any{"pr_number": 1, "pr_url": "https://github.com/acme/api/pull/1"})
 	k.onGitHub(1, "me", "00000001", nil)
 	k.onGitHub(2, "ana", "", nil)
 	k.flag(watch.MergedAlone+"00000001", "acme/api#1")
+	if err := k.s.Store.SaveRelease(store.Release{Repo: "acme/api", Name: "v1", At: time.Now().Add(-time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
 	for _, n := range []int{1, 2} {
 		k.s.PullMerged("acme/api", n)
 	}
@@ -527,9 +530,15 @@ func TestWhatKamarMergedDoesNotWaitForTheUserAgain(t *testing.T) {
 		if r.Alone != (r.Number == 1) {
 			t.Errorf("#%d went in on its own: %t", r.Number, r.Alone)
 		}
+		// No release was made since.
+		if r.Ships != shipsPending {
+			t.Errorf("#%d ships as %q", r.Number, r.Ships)
+		}
 	}
 	if f, b := k.frame(), k.board(""); f.Pulls != 0 || slices.ContainsFunc(b.Waiting, func(c boardWait) bool { return c.Pull != nil }) {
 		t.Errorf("the bar counts %d, and the board has %+v", f.Pulls, b.Waiting)
+	} else if len(b.Ended) != 2 || slices.ContainsFunc(b.Ended, func(c boardEnded) bool { return c.Kind != endedMerged }) {
+		t.Errorf("the board has them ended as %+v", b.Ended)
 	}
 }
 

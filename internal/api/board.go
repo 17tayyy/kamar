@@ -32,7 +32,7 @@ type boardView struct {
 	Working []boardWork  `json:"working"`
 	Waiting []boardWait  `json:"waiting"`
 	Ended   []boardEnded `json:"ended"`
-	// EndedYesterday counts what ended the day before and is not in Ended.
+	// EndedYesterday are the works of the day before, as the history counts them.
 	EndedYesterday int `json:"ended_yesterday"`
 	// YesterdayBy is EndedYesterday by project, for an app that filters the board itself.
 	YesterdayBy map[string]int `json:"yesterday_by,omitempty"`
@@ -297,18 +297,44 @@ func (s *Server) board(ctx context.Context, project string) (boardView, error) {
 	if v.Working, err = b.working(look, all); err != nil {
 		return v, err
 	}
-	v.Ended, v.YesterdayBy, err = b.ended(today, yesterday)
+	shipping, err := s.Tools.Shipping(ctx)
+	if err != nil {
+		return v, err
+	}
+	if v.Ended, err = b.ended(today, shipping); err != nil {
+		return v, err
+	}
+	v.YesterdayBy, err = b.worksBy(yesterday, today, shipping)
 	for _, n := range v.YesterdayBy {
 		v.EndedYesterday += n
 	}
 	return v, err
 }
 
+// worksBy are how many works of the history are of the days from from until to, by project.
+func (b boardReads) worksBy(from, to time.Time, shipping *mcp.Shipping) (map[string]int, error) {
+	h, err := b.historyReads(b.ctx, b.project, shipping)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := h.ended(from, to)
+	if err != nil {
+		return nil, err
+	}
+	by := map[string]int{}
+	for _, r := range rows {
+		if r.isWork() {
+			by[r.Project]++
+		}
+	}
+	return by, nil
+}
+
 // days are when today and yesterday start where the user is.
 func (b boardReads) days() (today, yesterday time.Time) {
 	loc := zoneOf(b.cfg)
-	y, m, d := b.now.In(loc).Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, loc), time.Date(y, m, d-1, 0, 0, 0, 0, loc)
+	date := dateOf(b.now, loc)
+	return startOf(date, loc), startOf(date.AddDate(0, 0, -1), loc)
 }
 
 // here says whether what is of the repository called name is on the board: all of it without a project.
@@ -688,37 +714,29 @@ func (b boardReads) image(id string, rounds int) *boardImage {
 	return nil
 }
 
-// ended is what ended today, the latest first, with the tasks that did not make it, and how many things ended yesterday
-// in each project.
+// ended is what ended today, the latest first, with the tasks that did not make it.
 // What went in with a pull request ended when that merged.
-func (b boardReads) ended(today, yesterday time.Time) ([]boardEnded, map[string]int, error) {
+func (b boardReads) ended(today time.Time, shipping *mcp.Shipping) ([]boardEnded, error) {
 	tasks := slices.Clone(b.tasks)
 	for _, p := range b.pulls {
-		if p.Pull.Merged == nil || p.Pull.Merged.Before(yesterday) || p.TaskID == "" {
+		if p.Pull.Merged == nil || p.Pull.Merged.Before(today) || p.TaskID == "" {
 			continue
 		}
 		if _, ok := b.byID[p.TaskID]; ok || !b.here(p.Repo) {
 			continue
 		}
-		// It was done before yesterday, and its pull request merged since.
+		// It was done before, and its pull request merged since.
 		if t, err := b.Store.Glance(p.TaskID); err == nil {
 			tasks = append(tasks, t)
 		} else if !errors.Is(err, store.ErrNotFound) {
-			return nil, nil, err
+			return nil, err
 		}
 	}
-	shipped, err := b.shipped(yesterday)
-	if err != nil {
-		return nil, nil, err
-	}
-	out, before := []boardEnded{}, map[string]int{}
+	shipped := func(p store.Pull) bool { return shipping.Of(p) == mcp.ShippedProduction }
+	out := []boardEnded{}
 	add := func(c boardEnded, at time.Time) {
-		c.Ended = moment(at)
-		switch {
-		case c.Kind == endedFailed || !at.Before(today):
+		if c.Ended = moment(at); c.Kind == endedFailed || !at.Before(today) {
 			out = append(out, c)
-		case !at.Before(yesterday):
-			before[c.Project]++
 		}
 	}
 	for _, t := range tasks {
@@ -735,21 +753,25 @@ func (b boardReads) ended(today, yesterday time.Time) ([]boardEnded, map[string]
 		var p store.Pull
 		if name, ok := github.ParseRemote(strings.SplitN(t.PRURL, "/pull/", 2)[0]); ok && t.PRNumber != 0 {
 			c.Pull, c.URL = pullKeyOf(name.String(), t.PRNumber), t.PRURL
-			if p, ok = b.byKey[c.Pull]; !ok && t.State == store.Done {
+			if p, ok = b.byKey[c.Pull]; !ok {
+				var err error
 				if p, err = b.Store.GetPull(name.String(), t.PRNumber); err != nil && !errors.Is(err, store.ErrNotFound) {
-					return nil, nil, err
+					return nil, err
 				}
 			}
 		}
 		switch {
 		case t.State != store.Done && !b.has(card.Repo), t.State == store.Done && b.waits[t.ID]:
 			continue
-		case t.State != store.Done:
+		case t.State != store.Done && !wentIn(t, p):
 			c.Kind, c.CanGoOn = endedFailed, mcp.GoesOn(t)
 		case p.Pull.Merged != nil:
 			c.Kind, at = endedMerged, *p.Pull.Merged
 			if shipped(p) {
 				c.Kind = endedProduction
+			}
+			if t.State != store.Done {
+				c.Why, c.WhyCode = "", ""
 			}
 		case p.Pull.State == "closed":
 			c.Kind = endedClosed
@@ -770,28 +792,7 @@ func (b boardReads) ended(today, yesterday time.Time) ([]boardEnded, map[string]
 		add(c, *p.Pull.Merged)
 	}
 	slices.SortStableFunc(out, func(x, y boardEnded) int { return moments(y.Ended).Compare(moments(x.Ended)) })
-	return out, before, nil
-}
-
-// shipped says whether a pull request merged from since on is in production: a release carries it, or each merge of its
-// repository gets there.
-func (b boardReads) shipped(since time.Time) (func(store.Pull) bool, error) {
-	releases, err := b.Store.ReleasesSince(since, 1000)
-	if err != nil {
-		return nil, err
-	}
-	in := map[string]bool{}
-	for _, r := range releases {
-		for _, n := range r.Pulls {
-			in[pullKeyOf(r.Repo, n)] = true
-		}
-	}
-	for _, rp := range b.cfg.Repos {
-		if name := b.Tools.RepoOf(b.ctx, rp.Source); b.cfg.ShipsOnMerge(rp, name) {
-			in[strings.ToLower(name)] = true
-		}
-	}
-	return func(p store.Pull) bool { return in[pullKeyOf(p.Repo, p.Pull.Number)] || in[strings.ToLower(p.Repo)] }, nil
+	return out, nil
 }
 
 func pullKeyOf(repo string, number int) string { return fmt.Sprintf("%s#%d", repo, number) }

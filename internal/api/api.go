@@ -281,6 +281,8 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/board", s.getBoard)
 	paired("GET /api/prs", s.getPrs)
 	paired("GET /api/prs/merged", s.getMergedPrs)
+	paired("GET /api/history", s.getHistory)
+	paired("GET /api/history/to-release", s.getHistoryToRelease)
 	paired("GET /api/work/{id}", s.getWork)
 	paired("GET /api/work/{owner}/{name}/{number}", s.getPullWork)
 	paired("GET /api/happened", s.tool("what_happened", query("since", "repo", "project", "whole")))
