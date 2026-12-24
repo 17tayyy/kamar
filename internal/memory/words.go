@@ -338,10 +338,15 @@ func (b Brain) RewriteCorrected(machine string, w store.Words, base string, r Re
 	if _, err := Valid(data); err != nil {
 		return refuse(ErrInvalid, "%v", err)
 	}
-	if sha := store.Sha(data); sha == w.BeforeSha || len(data) > wongmemory.MaxFileSize {
+	sha := store.Sha(data)
+	if sha == w.BeforeSha || len(data) > wongmemory.MaxFileSize {
 		return refuse(ErrInvalid, "The note was left as it was before the correction, or too large.")
 	}
-	return changed(b.Store.Rewritten(w.ID, store.Sha(data), sn.reindexed([]store.BrainWrite{{Path: w.Path, Base: base, Content: data}}),
+	if !b.asCorrected(w, f) {
+		// Somebody changed it before the agent got to it: undoing the correction would lose that without a word.
+		sha = ""
+	}
+	return changed(b.Store.Rewritten(w.ID, sha, sn.reindexed([]store.BrainWrite{{Path: w.Path, Base: base, Content: data}}),
 		machine, store.NewOp(OpRewrite)))
 }
 
@@ -450,25 +455,21 @@ func (b Brain) saidBy(op string) *store.Words {
 	return nil
 }
 
-// Forgotten is the path of the note the user had forgotten that n, to be written at p, would bring back: one of its name
-// or on its subject, on its shelf or between a project's and the user's own; empty when there is none.
+// Forgotten is the path of the note the user had forgotten that n, to be written at p, would bring back: one it takes the
+// place of, one of its name or one on its subject, on its shelf or between a project's and the user's own; empty when
+// there is none.
 func (b Brain) Forgotten(p string, n *note.Note) string {
-	all, err := b.Store.NoteWords()
-	if err != nil {
-		return ""
-	}
 	shelf, _ := ShelfOf(p)
+	if gone := b.TakesIn(shelf, n.Supersedes); gone != "" {
+		return gone
+	}
 	folder, err := wongmemory.Folder(shelf)
 	if err != nil {
 		return ""
 	}
 	bare := *n
 	bare.Supersedes = nil
-	for _, w := range all {
-		on, _ := ShelfOf(w.Path)
-		if w.Kind != store.Forgotten || on != shelf && on != "me" && shelf != "me" {
-			continue
-		}
+	for _, w := range b.forgottenFor(shelf) {
 		if path.Base(w.Path) == path.Base(p) {
 			return w.Path
 		}
@@ -484,8 +485,34 @@ func (b Brain) Forgotten(p string, n *note.Note) string {
 	return ""
 }
 
-// MayWrite refuses a note an agent would write at p when it brings back one the user had forgotten: a new note, or one
-// written again that was not on that subject before.
+// forgottenFor are the notes the user had forgotten that no note of a shelf may bring back.
+func (b Brain) forgottenFor(shelf string) []store.Words {
+	all, err := b.Store.NoteWords()
+	if err != nil {
+		return nil
+	}
+	return slices.DeleteFunc(all, func(w store.Words) bool {
+		on, _ := ShelfOf(w.Path)
+		return w.Kind != store.Forgotten || on != shelf && on != "me" && shelf != "me"
+	})
+}
+
+// TakesIn is the path of the note the user had forgotten that one on shelf superseding the notes with these names would
+// bring back inside it, as a merge does; empty when there is none.
+func (b Brain) TakesIn(shelf string, supersedes []string) string {
+	if len(supersedes) == 0 {
+		return ""
+	}
+	for _, w := range b.forgottenFor(shelf) {
+		if slices.Contains(supersedes, nameOf(w)) || slices.Contains(supersedes, strings.TrimSuffix(path.Base(w.Path), ".md")) {
+			return w.Path
+		}
+	}
+	return ""
+}
+
+// MayWrite refuses a note an agent would write at p when it brings back one the user had forgotten: a new note, one
+// written again that was not on that subject before, or one that takes the forgotten one in.
 func (b Brain) MayWrite(p string, content []byte) error {
 	n, err := note.Parse(content)
 	if err != nil {
@@ -495,7 +522,8 @@ func (b Brain) MayWrite(p string, content []byte) error {
 	if gone == "" {
 		return nil
 	}
-	if f, err := b.Store.BrainFile(p); err == nil {
+	shelf, _ := ShelfOf(p)
+	if f, err := b.Store.BrainFile(p); err == nil && b.TakesIn(shelf, n.Supersedes) == "" {
 		if was, err := note.Parse(f.Content); err == nil && b.Forgotten(p, was) != "" {
 			return nil
 		}

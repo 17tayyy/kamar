@@ -284,6 +284,45 @@ func TestUndoingACorrectionBringsTheNoteBackWhateverItsRewriting(t *testing.T) {
 	}
 }
 
+func TestACorrectionIsNotUndoneOverWhatChangedBeforeItsRewriting(t *testing.T) {
+	for name, change := range map[string]func(*Strange, string) (string, error){
+		"an edit": func(s *Strange, sha string) (string, error) {
+			return portPath, func() error { _, err := s.brain().SetDescription("PC", portPath, sha, "Lo escribí yo"); return err }()
+		},
+		"another name": func(s *Strange, _ string) (string, error) {
+			to, _, err := s.brain().RenameNote("PC", portPath, "api-socket")
+			return to, err
+		},
+		"a link that went": func(s *Strange, _ string) (string, error) {
+			_, _, err := s.ForgetNote("PC", proxyPath)
+			return portPath, err
+		},
+	} {
+		s, state := saidFixture(t)
+		say(t, state, "rewrite", map[string]any{"verdict": "rewritten", "description": "La api escucha en el 8080", "body": "Escucha en el 8080.",
+			"kind": "decision", "tags": []string{"network"}})
+		w := correct(t, s, said)
+		at, err := change(s, w.Sha)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		rewriteNow(t, s)
+		if w := wordsOn(t, s, at); w.State != store.WordsDone {
+			t.Errorf("%s: the rewriting = %+v", name, w)
+		}
+		now := content(t, s, at)
+		if _, err := s.brain().UndoCorrection("phone", at); !errors.Is(err, memory.ErrNotLatest) {
+			t.Errorf("%s: undoing the correction: %v", name, err)
+		}
+		if vs, _ := s.Store.BrainOp(w.Op); s.brain().Latest(vs) {
+			t.Errorf("%s: the history offers to undo it", name)
+		}
+		if got := content(t, s, at); got != now {
+			t.Errorf("%s: the note is now\n%s", name, got)
+		}
+	}
+}
+
 func TestAnotherCorrectionTakesThePlaceOfTheOneBefore(t *testing.T) {
 	s, _ := saidFixture(t)
 	correct(t, s, said)
@@ -390,6 +429,33 @@ func TestATaskThatGoesOnAfterACorrectionKnowsOnlyWhatItsAgentWasGiven(t *testing
 				t.Errorf("what came of the lesson = %+v", notes)
 			}
 		})
+	}
+}
+
+func TestATaskThatReadTheCorrectionIsNotToldItDidNot(t *testing.T) {
+	for name, c := range map[string]struct{ body, outcome, reason string }{
+		"what it learned waits for a reviewer that reads the note as it is": {"It listens on 8080 since May.", store.NoteWaiting, store.WaitsChange},
+		"a version with the words still in front":                           {`Corregido por el usuario:\n\n> No es así: escucha en el 8080.\n> El 80 es de Caddy.\n\nAntes decía:\n\nIt listens on port 80.`, store.NoteDropped, store.UserCorrected},
+	} {
+		s, _ := saidFixture(t)
+		s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: apiSource, Project: "acme"}}, Strange: config.Strange{Language: "es"}})
+		correct(t, s, said)
+		learned := learning(t, s)
+		rewriteNow(t, s)
+		now := content(t, s, portPath)
+		n := learned(strings.Replace(portLesson, "Ports 80 and 81.", c.body, 1), keepPort)
+		if n.Outcome != c.outcome || n.Reason != c.reason || strings.Contains(n.Why, "as it was before") {
+			t.Errorf("%s = %+v", name, n)
+		}
+		if got := content(t, s, portPath); got != now {
+			t.Errorf("%s: the note is now\n%s", name, got)
+		}
+		if n.Outcome != store.NoteWaiting {
+			continue
+		}
+		if p, err := s.Store.GetProposal(n.Proposal); err != nil || p.Items[0].Sha != store.Sha([]byte(now)) {
+			t.Errorf("%s: it is not proposed over the note as it is: %+v, %v", name, p, err)
+		}
 	}
 }
 
@@ -549,6 +615,75 @@ func TestAForgottenNoteGoesIsNotLearnedAgainAndComesBack(t *testing.T) {
 	}
 }
 
+func TestAForgottenNoteDoesNotComeBackInsideAnother(t *testing.T) {
+	const twinPath = "projects/api/api-port-of-old.md"
+	twin := strings.Replace(portNote, "name: api-port", "name: api-port-of-old", 1)
+	merged := strings.Replace(twin, "kind: pitfall", "kind: pitfall\nsupersedes: [api-port]", 1)
+	fixture := func(t *testing.T) *Strange {
+		s, _ := saidFixture(t)
+		s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: apiSource, Project: "acme"}}})
+		putNote(t, s.Store, twinPath, twin)
+		return s
+	}
+	merge := []store.Item{{Kind: store.ItemNote, Path: twinPath, Note: merged},
+		{Kind: store.ItemNote, Path: portPath, Note: portNote, Archive: true, After: twinPath}}
+	other := store.Item{Kind: store.ItemNote, Path: proxyPath, Note: proxyNote}
+	forget := func(s *Strange) {
+		t.Helper()
+		if _, _, err := s.ForgetNote("phone", portPath); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lesson := `{"name":"api-port-of-old","description":"The api listens on port 80","kind":"pitfall","body":"It listens on port 80, behind Caddy.","sources":["file:api/serve.go"],"action":"merge","target":"` +
+		twinPath + `","supersedes":["api-port"]}`
+
+	t.Run("a merge that waits", func(t *testing.T) {
+		s := fixture(t)
+		waits, err := s.Store.Propose(store.Proposal{Why: "w", Items: append(slices.Clone(merge), other)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		forget(s)
+		if p, _ := s.Store.GetProposal(waits.ID); len(p.Items) != 1 || p.Items[0].Path != proxyPath {
+			t.Errorf("what is left of the proposal = %+v", p.Items)
+		}
+	})
+	t.Run("a task's merge that waits", func(t *testing.T) {
+		s := fixture(t)
+		if n := learning(t, s)(lesson, ""); n.Outcome != store.NoteWaiting || n.Path != twinPath {
+			t.Fatalf("the merge = %+v", n)
+		}
+		forget(s)
+		ps, _ := s.Store.Proposals("", true, 10)
+		if len(ps) > 0 {
+			t.Errorf("it still waits: %+v", ps)
+		}
+	})
+	t.Run("a merge approved after", func(t *testing.T) {
+		s := fixture(t)
+		forget(s)
+		if _, _, err := s.keepChange(merge); !errors.Is(err, memory.ErrForgotten) {
+			t.Errorf("keeping it: %v", err)
+		}
+		if got := content(t, s, twinPath); got != twin {
+			t.Errorf("the other note is now\n%s", got)
+		}
+	})
+	t.Run("a task at work", func(t *testing.T) {
+		s := fixture(t)
+		learned := learning(t, s)
+		forget(s)
+		if n := learned(lesson, `{"name":"api-port-of-old","keep":true,"why":"True."}`); n.Outcome != store.NoteDropped || n.Reason != store.UserForgot || !strings.Contains(n.Why, portPath) {
+			t.Errorf("its merge = %+v", n)
+		}
+		// What changes the other note alone may still be kept.
+		alone := strings.Replace(strings.Replace(lesson, `"merge"`, `"update"`, 1), `,"supersedes":["api-port"]`, "", 1)
+		if n := learning(t, s)(alone, `{"name":"api-port-of-old","keep":true,"why":"True."}`); n.Outcome != store.NoteKept {
+			t.Errorf("a change to the other note = %+v", n)
+		}
+	})
+}
+
 func TestForgettingACorrectedNoteAndRecoveringItKeepsTheCorrection(t *testing.T) {
 	s, _ := saidFixture(t)
 	correct(t, s, said)
@@ -582,6 +717,19 @@ func TestALongNoteIsShownWholeToBeCorrectedAndNotWrittenAgainAtNight(t *testing.
 	rewriteNow(t, s)
 	if prompt, _ := promptOf(t, state, "rewrite"); !strings.Contains(prompt, "THE END") {
 		t.Error("the agent does not get all of the note it corrects")
+	}
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: apiSource, Project: "acme"}}})
+	if _, err := s.brain().UndoCorrection("phone", portPath); err != nil {
+		t.Fatal(err)
+	}
+	asNew := strings.Replace(portLesson, `,"action":"update","target":"projects/api/api-port.md"`, "", 1)
+	for what, l := range map[string][2]string{"of its name": {asNew, keepPort}, "of its name, that nobody reviewed": {asNew, ""}, "that changes it": {portLesson, keepPort}} {
+		if n := learning(t, s)(l[0], l[1]); n.Outcome != store.NoteDropped || n.Reason != store.NoteTooLong || n.Path != portPath || !strings.Contains(n.Why, "12000 bytes") {
+			t.Errorf("a lesson %s = %+v", what, n)
+		}
+	}
+	if content(t, s, portPath) != long {
+		t.Error("the long note was written again")
 	}
 	whole := func(size int) librarianNote {
 		n := parsed(t, s.Store, proxyPath)

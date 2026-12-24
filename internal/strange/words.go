@@ -57,24 +57,40 @@ func (s *Strange) ForgetNote(machine, ref string) (string, string, error) {
 	if err != nil {
 		return p, op, err
 	}
-	about := map[string]bool{}
+	about := map[string][]string{}
 	if _, err := s.Store.Prune(func(o store.Proposal, i int) (string, bool) {
-		gone := notePath(o.Items[i]) == p
+		at := notePath(o.Items[i])
+		gone := at == p || s.takesIn(o, i, p)
 		if gone && o.Task != "" {
-			about[o.Task] = true
+			about[o.Task] = append(about[o.Task], at)
 		}
 		return "", gone
 	}); err != nil {
 		log.Printf("dropping what was proposed for the forgotten note %s: %v", p, err)
 	}
-	for task := range about {
-		s.forgotLearned(task, p)
+	for task, dropped := range about {
+		s.forgotLearned(task, p, dropped)
 	}
 	return p, op, nil
 }
 
-// forgotLearned keeps that what a task learned for the note at p, which waited, is not kept as the user had it forgotten.
-func (s *Strange) forgotLearned(task, p string) {
+// takesIn says whether an item of a proposal writes a note with what the one at p said, as merging the two does.
+func (s *Strange) takesIn(o store.Proposal, i int, p string) bool {
+	it := o.Items[i]
+	if it.Kind != store.ItemNote || it.Archive {
+		return false
+	}
+	if it.Path != "" && slices.ContainsFunc(o.Items, func(x store.Item) bool { return x.Archive && x.Path == p && x.After == it.Path }) {
+		return true
+	}
+	n, err := note.Parse([]byte(it.Note))
+	shelf, _ := memory.ShelfOf(notePath(it))
+	return err == nil && s.brain().TakesIn(shelf, n.Supersedes) == p
+}
+
+// forgotLearned keeps that what a task learned for the note at p, or for those dropped with it, which waited, is not
+// kept as the user had it forgotten.
+func (s *Strange) forgotLearned(task, p string, dropped []string) {
 	notes, err := s.Store.LearnedOf(task)
 	if err != nil {
 		return
@@ -82,7 +98,7 @@ func (s *Strange) forgotLearned(task, p string) {
 	shelf, _ := memory.ShelfOf(p)
 	changed := false
 	for i, n := range notes {
-		if n.Outcome == store.NoteWaiting && (n.Path == p || n.Path == "" && n.Shelf == shelf && n.Name+".md" == path.Base(p)) {
+		if n.Outcome == store.NoteWaiting && (n.Path == p || n.Path != "" && slices.Contains(dropped, n.Path) || n.Path == "" && n.Shelf == shelf && n.Name+".md" == path.Base(p)) {
 			notes[i].Outcome, notes[i].Reason, notes[i].Why, notes[i].Proposal, changed = store.NoteDropped, store.UserForgot, forgotWhy(p), "", true
 		}
 	}
@@ -95,7 +111,10 @@ func (s *Strange) forgotLearned(task, p string) {
 
 func forgotWhy(p string) string { return "the user had the note " + p + " forgotten" }
 
-const correctedWhy = "the user corrected this note, and the task worked from it as it was before"
+const (
+	correctedWhy = "the user corrected this note, and the task worked from it as it was before"
+	leadWhy      = "kamar wrote what the user said into this note while the task worked, and this still has it in front of what the note said before"
+)
 
 // corrections are what the user said of the notes they corrected, by path.
 func (s *Strange) corrections() map[string]store.Words {
@@ -128,13 +147,20 @@ func (s *Strange) NoteWordsFor(ctx context.Context, t store.Task) map[string]str
 	return out
 }
 
-// unaware says whether a task was given the brain before kamar last wrote what the user said of a note.
+// unaware says whether a task was given the brain before the user said what they did of a note.
 func (s *Strange) unaware(t store.Task, w store.Words) bool {
 	seq, kept, err := s.Store.BrainGiven(t.ID)
 	if err != nil || !kept {
 		return !t.Started.After(w.At)
 	}
-	return seq < w.Seq
+	return seq < w.SaidSeq
+}
+
+// outran says whether a task was given a note with what the user said in front of it, and an agent wrote the note again
+// from it since: the task knows what they said, and not how the note reads now.
+func (s *Strange) outran(t store.Task, w store.Words) bool {
+	seq, kept, err := s.Store.BrainGiven(t.ID)
+	return err == nil && kept && seq >= w.SaidSeq && seq < w.Seq
 }
 
 // refusal is the reason of what the brain refused to keep.

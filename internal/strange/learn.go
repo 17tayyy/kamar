@@ -222,6 +222,10 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 		if w, err := s.Store.WordsOn(l.Target); err == nil && w != nil && w.Kind == store.Forgotten && l.Rewrites() {
 			gone = w.Path
 		}
+		if l.Rewrites() && gone == "" {
+			on, _ := memory.ShelfOf(l.Target)
+			gone = b.TakesIn(on, l.Supersedes)
+		}
 		l.Supersedes = slices.DeleteFunc(slices.Clone(l.Supersedes), supersedes)
 		if l.Rewrites() && !s.rewritable(l.Target, l.Everywhere) {
 			l.Action, l.Target, l.Supersedes = memory.Add, "", nil
@@ -266,7 +270,17 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 			ln.Outcome, ln.Reason, ln.Why = store.NoteDropped, v.Reason, v.Why
 		case l.Rewrites() && unaware(l.Target):
 			ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, store.UserCorrected, correctedWhy, l.Target
+		case l.Rewrites() && s.tooLong(l.Target):
+			ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, store.NoteTooLong, tooLongWhy(l.Target), l.Target
 		case l.Rewrites():
+			if w, ok := corrected[l.Target]; ok && s.outran(t, w) {
+				if _, still := memory.WithoutSaid(n, w.Said); still {
+					ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, store.UserCorrected, leadWhy, l.Target
+					break
+				}
+				// Its reviewer read the note as the task did: the change waits for one that reads it as it is now.
+				judged = false
+			}
 			ln.Reason, ln.Why = store.WaitsChange, cmp.Or(v.Why, l.Why)
 			if l.Action == memory.Merge {
 				ln.Reason = store.WaitsMerge
@@ -277,16 +291,21 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 			_, similar, err := b.Vet(shelf, content)
 			switch {
 			case errors.Is(err, memory.ErrTaken):
+				folder, _ := wongmemory.Folder(shelf)
+				at := folder + "/" + stem + ".md"
+				if s.tooLong(at) {
+					ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, store.NoteTooLong, tooLongWhy(at), at
+					break
+				}
 				if !judged {
 					continue
 				}
-				folder, _ := wongmemory.Folder(shelf)
-				if at := folder + "/" + stem + ".md"; unaware(at) {
+				if unaware(at) {
 					ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, store.UserCorrected, correctedWhy, at
 					break
 				}
 				ln.Reason, ln.Why = store.WaitsChange, v.Why
-				s.rewrite(&it, &ln, folder+"/"+stem+".md", content)
+				s.rewrite(&it, &ln, at, content)
 				items = append(items, it)
 			case errors.Is(err, memory.ErrSimilar) && len(similar) > 0 && unaware(similar[0]):
 				ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, store.UserCorrected, correctedWhy, similar[0]
@@ -364,6 +383,16 @@ func (s *Strange) rewritable(p string, everywhere bool) bool {
 	}
 	_, err := s.Store.BrainFile(p)
 	return err == nil
+}
+
+// tooLong says whether the note at p is one the agents that learn are not shown whole, so that none writes it again.
+func (s *Strange) tooLong(p string) bool {
+	f, err := s.Store.BrainFile(p)
+	return err == nil && len(f.Content) > memory.WholeNote
+}
+
+func tooLongWhy(p string) string {
+	return fmt.Sprintf("%s has over %d bytes, more than an agent is shown of a note, so none writes it again", p, memory.WholeNote)
 }
 
 // rewrite makes an item, and what came of its lesson, a change to the note of the brain at p, to read as content,

@@ -913,6 +913,11 @@ func (s *Strange) mergeShelf(ctx context.Context, ls *librarianState, notes []li
 			log.Printf("the librarian, merging %s: %v", which, err)
 			continue
 		}
+		// The user may have had one of them forgotten while the agent merged them.
+		if err := s.brain().MayWrite(a.Keep, []byte(items[0].Note)); err != nil {
+			log.Printf("the librarian, merging %s: %v", which, err)
+			continue
+		}
 		out = append(out, items)
 	}
 	return out

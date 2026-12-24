@@ -118,10 +118,12 @@ func (s *Store) SayOfNote(writes []BrainWrite, machine, op string, w Words) ([]s
 var ErrUnsaid = errors.New("what the user said no longer holds")
 
 // Rewritten writes files as one operation, as ApplyBrain does, once the agent at the words with this id rewrote their
-// note, now at version sha; it writes nothing and returns ErrUnsaid when they hold no more.
+// note, now at version sha, or none when it had changed since kamar last wrote it: the words then keep the version they
+// had, which is not the note's, so that they are not undone over that change. It writes nothing and returns ErrUnsaid
+// when they hold no more.
 func (s *Store) Rewritten(id int64, sha string, writes []BrainWrite, machine, op string) ([]string, error) {
 	return s.applyBrain(writes, machine, op, func(tx *sql.Tx) error {
-		res, err := tx.Exec(`UPDATE note_words SET state = ?, sha = ?, why = '', next_at = '', rev = rev + 1,
+		res, err := tx.Exec(`UPDATE note_words SET state = ?, sha = COALESCE(NULLIF(?, ''), sha), why = '', next_at = '', rev = rev + 1,
 			seq = (SELECT MAX(seq) FROM brain_history WHERE path = note_words.path) WHERE id = ? AND ended = '' AND state = ?`,
 			WordsDone, sha, id, WordsRewriting)
 		return affected(res, err, ErrUnsaid)
