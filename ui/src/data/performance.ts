@@ -108,6 +108,14 @@ export function performanceLeft(address: string) {
   return repo && performanceAddress(view, queryOf(address).get("work") || undefined);
 }
 
+// mondayOf is the Monday of the week of a day, or none for one that no month has.
+export function mondayOf(date: string) {
+  const day = new Date(date + "T00:00:00Z");
+  if (Number.isNaN(day.getTime())) return undefined;
+  day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7));
+  return day.toISOString().slice(0, 10);
+}
+
 // weekFrom is the Monday so many weeks after another.
 export function weekFrom(week: string, weeks: number) {
   const day = new Date(week + "T00:00:00Z");

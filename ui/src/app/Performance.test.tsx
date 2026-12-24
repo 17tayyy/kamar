@@ -240,6 +240,27 @@ test("another week is asked for in the address, and what there is stays until it
   expect(at()).toBe(page);
 });
 
+test("any day of a week in the address is that week, for the arrows too", async () => {
+  answers["/performance?week=2026-12-16"] = performance({ week: "2026-12-14" });
+  await open(page + "?week=2026-12-16");
+  expect($("[data-shown]")!.textContent).toBe("week of December 14");
+  await click($("[data-newer]"));
+  expect(at()).toBe(page);
+
+  answers["/performance?week=2026-12-07"] = performance({ week: "2026-12-07" });
+  await open(page + "?week=2026-12-16");
+  await click($("[data-older]"));
+  expect(at()).toBe(page + "?week=2026-12-07");
+
+  // One of this week, or still to come, is this week, with none after it to go to.
+  for (const day of ["2026-12-23", "2026-12-27", "2027-02-01"]) {
+    answers["/performance?week=" + day] = performance();
+    await open(page + "?week=" + day);
+    expect($button("[data-newer]").disabled).toBe(true);
+    expect($("[data-this-week]")).toBeNull();
+  }
+});
+
 test("there is no week before the first one", async () => {
   answers["/performance"] = performance({ first: "2026-12-21" });
   await open();

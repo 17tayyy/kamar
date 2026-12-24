@@ -1,5 +1,5 @@
 import { aliasOf, idOf } from "~/data/history";
-import { performanceAddress, viewOf, weekFrom, type Performance } from "~/data/performance";
+import { mondayOf, performanceAddress, viewOf, weekFrom, type Performance } from "~/data/performance";
 import { t } from "~/i18n";
 import { navigate, query } from "~/router";
 import type { Around, Beside, Place } from "./beside";
@@ -17,7 +17,11 @@ export function step(data: Performance, weeks: number) {
   if (next <= data.now) goTo(data, next);
 }
 
-export const askedWeek = (data: Performance, address: string) => viewOf(address).week || data.now;
+// askedWeek is the Monday of the week of the address, which may have any of its days, and today's for one still to come.
+export function askedWeek(data: Performance, address: string) {
+  const monday = mondayOf(viewOf(address).week ?? data.now);
+  return monday && monday < data.now ? monday : data.now;
+}
 
 export function pickRepo(repo?: string) {
   navigate(performanceAddress({ ...viewOf(location.search), repo }, query("work")));
