@@ -3,7 +3,7 @@ import { createElement, type ReactNode } from "react";
 import { seldom } from "~/data/api";
 import type { FrameData } from "~/data/frame";
 import { brainPath } from "~/work/notes";
-import { autoMoved, isEdit } from "~/data/auto";
+import { autoMoved } from "~/data/auto";
 import { historyAddress, historyPath } from "~/data/history";
 import { isNotes, performanceLeft, performanceMoved, performancePath } from "~/data/performance";
 import { prsPath } from "~/data/prs";
@@ -122,7 +122,6 @@ export const appPages: AppPage[] = [
       top: () => createElement(AutoTop),
       phoneTop: "words",
       moved: autoMoved,
-      before: isEdit,
       useBeside: useAutoBeside,
     },
   },

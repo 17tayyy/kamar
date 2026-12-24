@@ -102,7 +102,7 @@ func FixOf(err error) string {
 var errNotYet = errors.New("not yet")
 
 // Pass looks at each guard that is on, at now. A guard that fails again and again, as Streak says, raises an alert and
-// is not looked at again until the user clears it, edits the guard or turns it off and on.
+// is not looked at again until the user clears it, changes its tracker or repositories, or turns it off and on.
 func (r *Runner) Pass(ctx context.Context, now time.Time) error {
 	guards, err := r.Store.Guards()
 	if err != nil {

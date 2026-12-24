@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -319,7 +320,10 @@ func (s *Server) applyGuard(ctx context.Context, g *store.Guard, a guardArgs) er
 		g.Start = start
 	}
 	if a.Cap != nil {
-		g.Cap = *a.Cap
+		// Said as 0 it is no cap, and not the usual one, as one that is not said.
+		if g.Cap = *a.Cap; g.Cap == 0 && g.Kind != store.GuardStale {
+			g.Cap = -1
+		}
 	}
 	if a.Machine != nil {
 		m := strings.TrimSpace(*a.Machine)
@@ -348,7 +352,9 @@ func (s *Server) applyGuard(ctx context.Context, g *store.Guard, a guardArgs) er
 		}
 	}
 	if a.Days != nil {
-		g.Days = *a.Days
+		if g.Days = *a.Days; g.Days == 0 && g.Kind == store.GuardStale {
+			g.Days = -1
+		}
 	}
 	if a.On != nil {
 		g.On = *a.On
@@ -384,17 +390,36 @@ func editGuard(ctx context.Context, s *Server, args json.RawMessage) (any, error
 	if err != nil {
 		return nil, err
 	}
-	if err := s.applyGuard(ctx, &g, a); err != nil {
+	// As in editSchedule, looked up before.
+	seen := g
+	if err := s.applyGuard(ctx, &seen, a); err != nil {
 		return nil, err
 	}
-	if err := s.Store.UpdateGuard(g); err != nil {
+	again := false
+	g, err = s.Store.ChangeGuard(g.ID, func(g *store.Guard) error {
+		was := *g
+		if err := s.applyGuard(ctx, g, a); err != nil {
+			return err
+		}
+		again = g.Source != was.Source || g.On != was.On || !sameRepos(g.Repos, was.Repos)
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
-	// A change may be what the guard needed: it looks again.
-	if _, err := s.Store.ClearAlert(guard.AlertKey(g.ID)); err != nil {
-		return nil, err
+	// Another tracker or other repositories may be what it needed, and one turned on is asked to look: only then it does.
+	if again {
+		if _, err := s.Store.ClearAlert(guard.AlertKey(g.ID)); err != nil {
+			return nil, err
+		}
 	}
 	return s.guardView(ctx, g, 1)
+}
+
+// sameRepos says whether a guard looks at the same repositories, in whatever order they are said.
+func sameRepos(a, b []string) bool {
+	return !slices.ContainsFunc(a, func(r string) bool { return !slices.Contains(b, r) }) &&
+		!slices.ContainsFunc(b, func(r string) bool { return !slices.Contains(a, r) })
 }
 
 func switchGuard(ctx context.Context, s *Server, args json.RawMessage) (any, error) {

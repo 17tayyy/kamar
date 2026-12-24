@@ -82,6 +82,27 @@ type autoView struct {
 	Week      []autoDay      `json:"week"`
 	Schedules []autoSchedule `json:"schedules"`
 	Guards    []autoGuard    `json:"guards"`
+	Options   autoOptions    `json:"options"`
+}
+
+// autoOptions is what a scheduled task or a guard can be changed to, and what a new guard of each kind is at first.
+type autoOptions struct {
+	Repos    []autoRepo `json:"repos"`
+	Machines []string   `json:"machines"`
+	Trackers []string   `json:"trackers"`
+	Kinds    []autoKind `json:"kinds"`
+}
+
+type autoRepo struct {
+	Repo    string `json:"repo"`
+	Project string `json:"project,omitempty"`
+}
+
+type autoKind struct {
+	Kind  string `json:"kind"`
+	Start string `json:"start"`
+	Cap   int    `json:"cap,omitempty"`
+	Days  int    `json:"days,omitempty"`
 }
 
 type autoDay struct {
@@ -136,11 +157,12 @@ type autoGuard struct {
 	Repos    []string `json:"repos"`
 	Projects []string `json:"projects"`
 	Start    string   `json:"start"`
-	Cap      int      `json:"cap,omitempty"`
-	Machine  string   `json:"machine,omitempty"`
-	On       bool     `json:"on"`
-	Source   string   `json:"source,omitempty"`
-	Days     int      `json:"days,omitempty"`
+	// Cap is also of one that only tells, for when it does more.
+	Cap     int    `json:"cap,omitempty"`
+	Machine string `json:"machine,omitempty"`
+	On      bool   `json:"on"`
+	Source  string `json:"source,omitempty"`
+	Days    int    `json:"days,omitempty"`
 	// Stopped is why kamar no longer tries it, and Problem the error that kept it from looking this time.
 	Stopped *autoStopped `json:"stopped,omitempty"`
 	Problem string       `json:"problem,omitempty"`
@@ -242,7 +264,29 @@ func (s *Server) auto(ctx context.Context) (autoView, error) {
 		v.Guards = append(v.Guards, view)
 	}
 	v.Week = a.week(schedules, today)
-	return v, nil
+	v.Options, err = s.autoOptions(ctx, cfg)
+	return v, err
+}
+
+func (s *Server) autoOptions(ctx context.Context, cfg config.Config) (autoOptions, error) {
+	v := autoOptions{Repos: []autoRepo{}, Machines: []string{}, Trackers: []string{}}
+	for _, rp := range cfg.Repos {
+		v.Repos = append(v.Repos, autoRepo{Repo: s.Tools.RepoOf(ctx, rp.Source), Project: rp.InProject()})
+	}
+	for _, t := range cfg.Errors {
+		v.Trackers = append(v.Trackers, t.Name)
+	}
+	for _, kind := range store.GuardKinds {
+		g := store.NewGuard(kind)
+		v.Kinds = append(v.Kinds, autoKind{Kind: kind, Start: string(g.Start), Cap: g.Cap, Days: g.Days})
+	}
+	machines, err := s.Store.Machines()
+	for _, m := range machines {
+		if m.Worker() {
+			v.Machines = append(v.Machines, m.Name)
+		}
+	}
+	return v, err
 }
 
 // read brings the last times of each and, at once, the tasks they made with their pull requests.
@@ -476,10 +520,7 @@ func (a *autoReads) wentBy(t autoTask) (how, says, why string) {
 
 func (a *autoReads) guard(g store.Guard) (autoGuard, error) {
 	v := autoGuard{ID: g.ID, Name: g.Name, Kind: g.Kind, Repos: []string{}, Projects: []string{}, Start: string(g.Start), Machine: g.Machine, On: g.On, Source: g.Source,
-		Days: g.Days, Runs: []autoRun{}}
-	if g.Start != store.Notify {
-		v.Cap = g.Cap
-	}
+		Cap: g.Cap, Days: g.Days, Runs: []autoRun{}}
 	for _, source := range g.Repos {
 		v.Repos = append(v.Repos, a.Tools.RepoOf(a.ctx, source))
 		if p := a.projects[source]; p != "" && !slices.Contains(v.Projects, p) {
@@ -651,8 +692,9 @@ var (
 	sentenceMarks = regexp.MustCompile("\\*\\*|__|`|~~|<[^>]+>")
 	sentenceStars = regexp.MustCompile(`(^|[\s(«"])[*_]([^*_]+)[*_]`)
 	lineLead      = regexp.MustCompile(`^(?:>\s*|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)+`)
-	boldLine      = regexp.MustCompile(`^(?:\*\*|__)[^*_]+(?:\*\*|__):?$`)
-	ruleLine      = regexp.MustCompile(`^(?:[-*_=]\s*){3,}$`)
+	// One in bold is a title, but for a whole sentence, which ends in a full stop.
+	boldLine = regexp.MustCompile(`^(?:\*\*|__)[^*_]*[^*_.](?:\*\*|__):?$`)
+	ruleLine = regexp.MustCompile(`^(?:[-*_=]\s*){3,}$`)
 )
 
 // firstSentence is the first sentence an agent wrote in a report, without the titles before it nor its Markdown.
