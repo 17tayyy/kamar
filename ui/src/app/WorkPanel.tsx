@@ -542,6 +542,8 @@ function Foot({ work, deeds, full, reviewing, done }: { work: Work; deeds: Deed[
       () => done(true),
     );
   const row = cn("flex items-center gap-2 [&>button]:flex-1", full && "justify-end [&>button]:min-w-30 [&>button]:flex-none");
+  // Buttons whose words do not fit in equal parts of a phone's width take what each needs, in two lines if they must.
+  const uneven = !full && "flex-wrap [&>button]:flex-[1_0_auto]";
   const write = (hint: string, send: () => void) => ({
     "aria-label": hint,
     onChange: (e: { target: { value: string } }) => setDraft(key, e.target.value),
@@ -567,7 +569,7 @@ function Foot({ work, deeds, full, reviewing, done }: { work: Work; deeds: Deed[
     shown = (
       <div data-confirm="" role="alert">
         <p className="mb-2 wrap-anywhere">{surely(sure)}</p>
-        <div className={row}>
+        <div className={cn(row, uneven)}>
           <button className={cn(main, focus)} data-deed="sure" disabled={busy} onClick={() => void doMerge(true)} type="button">
             <GitMerge />
             {t("detail.mergeAnyway")}
@@ -696,7 +698,7 @@ function Foot({ work, deeds, full, reviewing, done }: { work: Work; deeds: Deed[
     if (!drawn.length) return null;
     // Three of them do not fit side by side on a phone.
     shown = (
-      <div className={cn(row, drawn.length > 2 && !full && "flex-wrap [&>button]:flex-[1_0_auto]")}>
+      <div className={cn(row, drawn.length > 2 && uneven)}>
         {drawn.map(([d, b]) => (
           <Fragment key={d}>{b}</Fragment>
         ))}

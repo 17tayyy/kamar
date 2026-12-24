@@ -29,7 +29,7 @@ function Window({ now: { on, why } }: { now: NonNullable<ReturnType<typeof askin
       >
         <p className="font-semibold wrap-anywhere">{on.title}</p>
         <p className="mt-1.5 mb-4 wrap-anywhere text-app-fg2">{surely(why)}</p>
-        <div className="flex gap-2 [&>button]:flex-1">
+        <div className="flex flex-wrap gap-2 [&>button]:flex-[1_0_auto]">
           <button
             autoFocus
             className={cn(mainButton, focus)}
