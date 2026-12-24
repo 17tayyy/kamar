@@ -65,6 +65,11 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
 - **A note.** `$V api GET "/brain/note?ref=greeting-comments-say-hola"`: `tasks` has the seeded ones it was given to, with what each said,
   one with `repeated`; `reads` has `file` and `prompt`; `given` has `verify-kamar-seed/demo` in `repos`, now with `start`, and `greet.sh` among its files.
   `$V api GET "/brain/note?ref=dark-screens"` is given to `nobody`, with `sessions`. The origin of `plain-words` is a computer.
+- **Who gets a note, with more repositories.** Clone `$RUN/src/demo` to `$RUN/src/web` and `$RUN/src/tools`, each with its origin at
+  `https://github.com/verify-kamar-seed/<name>.git`, and add both to the run's `kamar.yaml`, with their `github`, `web` with `project: demo`.
+  Push a note on a shelf `web`, tied in `remotes.yaml`, and one on `tools`, tied to nothing. `given.repos` of the first is `web` alone, with `start`,
+  and not `demo`, of the same project; of the second, `tools` without `start`. A task with `[ask]` on each has in its prompt just those that
+  say so, and `$RUN/server/data/task-brain/<id>` has the one of `tools`.
 - **A path of before.** After the archiving, `$V api GET "/brain/note?ref=projects/demo/quotes-in-names.md"` gives it in the archive, with
   `archived` and `created` in its `changes`.
 - **One that is gone.** `$V api POST /wong/notes/delete '{"path":"projects/demo/exit-codes.md"}'` and
