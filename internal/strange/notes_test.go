@@ -264,6 +264,23 @@ func TestWhatTheUserDecidesOfTheNotesThatWaitedIsKept(t *testing.T) {
 	}
 }
 
+func TestAnUpdateOfAnotherNoteTheUserApprovedWaitsNoMore(t *testing.T) {
+	s, _ := setup(t)
+	task := reviewed(t, s, almost, "", false)
+	ps, _ := s.Store.PendingOf(task.ID)
+	if len(ps) != 1 || len(ps[0].Items) != 1 {
+		t.Fatalf("what waits: %+v", ps)
+	}
+	if _, err := s.Decide(context.Background(), ps[0].ID, []int{1}, false); err != nil {
+		t.Fatal(err)
+	}
+	for name, n := range learnedOf(t, s, task.ID) {
+		if n.Outcome != store.NoteAccepted || n.Path != ps[0].Items[0].Path {
+			t.Errorf("%s, which updates %s, = %+v", name, ps[0].Items[0].Path, n)
+		}
+	}
+}
+
 func TestANoteThatWaitedAndKamarKeptLaterLeavesTheProposal(t *testing.T) {
 	s, _ := setup(t)
 	ctx := context.Background()
@@ -356,7 +373,7 @@ func TestAChangeToANoteTheReviewerApprovesIsKeptAndTheHistoryUndoesIt(t *testing
 
 func TestAChangeToANoteNobodyJudgedWaitsAsAChangeToIt(t *testing.T) {
 	s, _ := setup(t)
-	task := reviewed(t, s, updated, "", false)
+	task := reviewed(t, s, almost, "", false)
 	ps, _ := s.Store.PendingOf(task.ID)
 	if len(ps) != 1 || len(ps[0].Items) != 1 {
 		t.Fatalf("what waits for the user: %+v", ps)
