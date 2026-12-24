@@ -78,6 +78,17 @@ function Waits({ n, className }: { n: number; className?: string }) {
   );
 }
 
+// Stopped marks the icon of what is automatic while kamar has a guard stopped.
+function Stopped({ n = 0, className }: { n?: number; className: string }) {
+  if (!n) return null;
+  return (
+    <span className={cn("absolute", className)} data-stopped="" title={tn("auto.stopped.mark", n)}>
+      <i aria-hidden="true" className="block size-1.75 rounded-full bg-app-chart-red ring-2 ring-app-side" />
+      <span className="sr-only">{tn("auto.stopped.mark", n)}</span>
+    </span>
+  );
+}
+
 function Running({ n }: { n: number }) {
   if (!n) return null;
   return (
@@ -130,10 +141,11 @@ function Bar({ frame, pages, path, project, pop, setPop, onSearch, onIdea, notin
         </button>
         <div className="h-3 shrink-0" />
         {pages.map((p) => (
-          <a aria-current={p.has(path) ? "page" : undefined} className={cn(row, focus)} data-page={p.name} key={p.name} {...link(p.to)}>
+          <a aria-current={p.has(path) ? "page" : undefined} className={cn(row, "relative", focus)} data-page={p.name} key={p.name} {...link(p.to)}>
             <p.icon />
             <span className="min-w-0 flex-1 truncate">{t(`frame.${p.name}`)}</span>
             {p.name === "board" && <Waits n={frame.waiting} />}
+            {p.name === "auto" && <Stopped className="start-5 top-1.25" n={frame.stopped} />}
             {p.name === "pulls" && frame.pulls > 0 && (
               <span className="shrink-0 font-medium text-app-mut text-app-xs tabular-nums" title={tn("frame.pullsWaiting", frame.pulls)}>
                 {frame.pulls}
@@ -216,7 +228,7 @@ function PageTop({ frame, project, title, children }: Pick<Parts, "frame" | "pro
   );
 }
 
-function PhoneTop({ frame, project, pop, setPop, onSearch, onIdea, title, children }: Parts & { children?: ReactNode }) {
+function PhoneTop({ frame, project, pop, setPop, onSearch, onIdea, title, tight, children }: Parts & { tight?: boolean; children?: ReactNode }) {
   const at = frame.projects.findIndex((p) => p.name === project);
   return (
     <header className="flex h-app-top-phone shrink-0 items-center ps-4 pe-1">
@@ -227,13 +239,13 @@ function PhoneTop({ frame, project, pop, setPop, onSearch, onIdea, title, childr
           {project && (
             <button
               aria-label={`${t("frame.projects")}: ${project}`}
-              className={cn("ms-1 flex h-app-touch min-w-7 cursor-pointer items-center gap-1.25 px-1 font-medium text-app-fg2 text-app-sm", focus)}
+              className={cn("ms-1 flex h-app-touch cursor-pointer", tight ? "shrink-0" : "min-w-7", "items-center gap-1.25 px-1 font-medium text-app-fg2 text-app-sm", focus)}
               data-phone-project=""
               type="button"
               {...toggles(pop, "projects", setPop)}
             >
               <ProjectMark at={at} name={project} />
-              <span className="min-w-0 truncate">{project}</span>
+              {!tight && <span className="min-w-0 truncate">{project}</span>}
             </button>
           )}
         </>
@@ -287,22 +299,24 @@ function Tabs({ frame, pages, path, pop, setPop }: Parts) {
         <button aria-current={under.some((p) => p.has(path)) ? "page" : undefined} className={cn(tab, focus)} type="button" {...toggles(pop, "more", setPop)}>
           <Ellipsis />
           {t("frame.more")}
+          <Stopped className="start-[calc(50%+8px)] top-2" n={frame.stopped} />
         </button>
       </div>
     </nav>
   );
 }
 
-function More({ pages, path, setPop }: Pick<Parts, "pages" | "path" | "setPop">) {
+function More({ frame, pages, path, setPop }: Pick<Parts, "frame" | "pages" | "path" | "setPop">) {
   const shut = () => setPop("");
   return (
     <div className="p-1" onClick={(e) => (e.target as Element).closest("a") && shut()}>
       {pages
         .filter((p) => !tabs.includes(p.name))
         .map((p) => (
-          <a aria-current={p.has(path) ? "page" : undefined} className={cn(popRow, focus)} data-page={p.name} key={p.name} {...link(p.to)}>
+          <a aria-current={p.has(path) ? "page" : undefined} className={cn(popRow, "relative", focus)} data-page={p.name} key={p.name} {...link(p.to)}>
             <p.icon />
             {t(`frame.${p.name}`)}
+            {p.name === "auto" && <Stopped className="start-5.5 top-2.5" n={frame.stopped} />}
           </a>
         ))}
       <hr className="my-1 border-app-line" />
@@ -371,28 +385,6 @@ function Popped({ label, phone, wide, children }: { label: string; phone: boolea
   );
 }
 
-// The pages of before that one page of the new app takes the place of, each a press away.
-function BeforeTabs({ page, path }: { page?: AppPage; path: string }) {
-  if (!page?.before || page.whole || !page.before.some((b) => b.to === path)) return null;
-  return (
-    <div className="flex h-app-top shrink-0 items-center gap-0.5 border-app-line border-b px-3 phone:h-app-top-phone">
-      {page.before.map((b) => (
-        <a
-          aria-current={b.to === path ? "page" : undefined}
-          className={cn(
-            "flex h-6.75 shrink-0 items-center rounded-app-badge px-2.25 font-medium text-app-mut hover:bg-app-hov hover:text-app-fg aria-[current=page]:bg-app-sel aria-[current=page]:text-app-fg phone:h-app-touch phone:px-3",
-            focus,
-          )}
-          key={b.to}
-          {...link(b.to)}
-        >
-          {t(b.label)}
-        </a>
-      ))}
-    </div>
-  );
-}
-
 // NewShell is the frame of the new app: the bar, or on a phone the top and the tabs, around one page. All it draws
 // comes in one answer, and it stays while the pages change. away says kamar did not answer as the app opened.
 export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?: boolean }) {
@@ -408,7 +400,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   const [noting, setNoting] = useState<Noting | "">("");
   const page = pages.find((p) => p.has(path));
   const moved = page?.whole?.moved?.(address);
-  const whole = page?.to === path && !moved ? page.whole : undefined;
+  const whole = page?.to === path && !moved && !page.whole?.before?.(address) ? page.whole : undefined;
   // A work opens beside the page, by the address.
   const work = whole?.useBeside ? query("work") : "";
   const reviewing = !!work && query("review") === "1";
@@ -492,7 +484,13 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   };
   return (
     <div className={cn("flex h-full overflow-hidden text-app text-app-fg", phone ? "flex-col bg-app-bg" : "bg-app-side")} data-frame="new">
-      {phone ? <PhoneTop {...parts}>{whole?.phoneTop && top}</PhoneTop> : <Bar {...parts} />}
+      {phone ? (
+        <PhoneTop {...parts} tight={whole?.phoneTop === "words"}>
+          {whole?.phoneTop && top}
+        </PhoneTop>
+      ) : (
+        <Bar {...parts} />
+      )}
       <main
         className={cn("app-main flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-app-bg text-sm", !phone && "my-2 me-2 rounded-app-main border border-app-line shadow-app")}
       >
@@ -506,7 +504,6 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
           </p>
         )}
         {!phone && !full && parts.title && <PageTop {...parts}>{top}</PageTop>}
-        <BeforeTabs page={page} path={path} />
         <div className="relative flex min-h-0 flex-1">
           <div className={cn("flex min-w-0 flex-1 flex-col overflow-y-auto", full && "hidden")}>
             <PageBoundary at={path}>

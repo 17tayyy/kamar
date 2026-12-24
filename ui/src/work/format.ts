@@ -72,6 +72,17 @@ export function whyText(why?: string): string {
     .join("; ");
 }
 
+// What follows these is the names of the checks, and not the error of a program.
+const named = ["gates", "gatesUnchanged"];
+
+// whyWords is whyText with only what kamar says in the apps' language: neither a reason it did not write nor the error
+// that follows one of its own, which come as they were. Empty when nothing is left.
+export function whyWords(why?: string): string {
+  return reasonsOf(why)
+    .flatMap(({ code, args: { what, ...args } }) => (code ? say(code, named.includes(code) && what ? { ...args, what } : args) : []))
+    .join("; ");
+}
+
 // whysText is the reason many tasks share, by the code the metrics count it by; why is its text when it has none.
 export function whysText(code: string, why: string): string {
   const args = commonArgs(code);

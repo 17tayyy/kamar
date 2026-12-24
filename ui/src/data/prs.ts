@@ -1,5 +1,6 @@
 import type { Activity } from "~/components/work/PullActivity";
 import { loaded, peek } from "./api";
+import { workFrom } from "./auto";
 import { goesIn, type Board, type BoardWait } from "./board";
 import type { FrameData } from "./frame";
 import { filterOf as historyFilter, historyAddress } from "./history";
@@ -115,6 +116,7 @@ export const moreClosed = (filter: Filter, work?: string) => prsAddress({ ...fil
 // workHere opens a work beside the page the user is at.
 export function workHere(id: string) {
   if (location.pathname === "/tasks") return historyAddress(historyFilter(location.search), { work: id });
+  if (location.pathname === "/schedules") return workFrom(id, location.search);
   return location.pathname === "/pulls" ? prsAddress(filterOf(location.search), { work: id }) : workAddress(id);
 }
 
