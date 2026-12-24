@@ -665,6 +665,42 @@ func TestWhatTheUserAskedToMergeIsTheCommitTheySaw(t *testing.T) {
 
 // What the user asked to merge and GitHub does not let in once its checks pass comes off, with why, and nothing of it is
 // left half done.
+// One GitHub blocks for checks it has yet to list goes on waiting, as those it has are of before it was ready.
+func TestOneMarkedReadyWaitsForTheChecksGitHubHasYetToList(t *testing.T) {
+	w := newWorld(t)
+	drafts := 0
+	w.extra = func(rw http.ResponseWriter, r *http.Request) bool {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/check-runs"):
+			fmt.Fprint(rw, `{"check_runs":[{"id":1,"name":"lint","status":"completed","conclusion":"success","completed_at":"2026-01-01T00:00:00Z"}]}`)
+		case strings.HasSuffix(r.URL.Path, "/status"):
+			fmt.Fprint(rw, `{"statuses":[]}`)
+		case r.URL.Path == "/repos/acme/api/pulls/8" && r.Method == http.MethodGet:
+			fmt.Fprintf(rw, `{"node_id":"N","state":"open","draft":false,"mergeable":true,"mergeable_state":"blocked","head":{"sha":%q}}`, w.head8)
+		case r.URL.Path == "/graphql":
+			if body, _ := io.ReadAll(r.Body); strings.Contains(string(body), "convertPullRequestToDraft") {
+				drafts++
+			}
+			fmt.Fprint(rw, `{"data":{}}`)
+		default:
+			return false
+		}
+		return true
+	}
+	if err := w.watcher.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	w.store.SetFlag(AutoMerge("acme/api", 8), "squash")
+	w.store.SetFlag(AskedAt("acme/api", 8), w.head8)
+	w.store.SetFlag(Readied("acme/api", 8), ReadiedAwaits)
+	if err := w.watcher.Follow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if method, _, _ := w.store.Flag(AutoMerge("acme/api", 8)); method != "squash" || drafts != 0 {
+		t.Errorf("it is left as %q, and made a draft %d times", method, drafts)
+	}
+}
+
 func TestWhatCannotGoInAsTheUserAskedStaysOutWithWhy(t *testing.T) {
 	long, now := "2026-01-01T00:00:00Z", time.Now().UTC().Format(time.RFC3339)
 	for name, c := range map[string]struct {

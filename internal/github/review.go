@@ -423,6 +423,11 @@ func (c Client) Comment(ctx context.Context, r Repo, number int, text string) er
 
 // message is what GitHub says in an error's body, short.
 func message(body string) string {
+	// The name of a check comes between quotes of its own.
+	var said struct{ Message string }
+	if json.Unmarshal([]byte(body), &said) == nil && said.Message != "" {
+		return said.Message
+	}
 	if i := strings.Index(body, `"message":"`); i >= 0 {
 		rest := body[i+len(`"message":"`):]
 		if j := strings.Index(rest, `"`); j >= 0 {

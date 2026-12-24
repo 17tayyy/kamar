@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -88,10 +89,18 @@ func (s *Server) land(ctx context.Context, c github.Client, repo github.Repo, nu
 		if !st.Draft {
 			return "", err
 		}
-		// Being ready may have started other checks.
+		// Being ready may have started other checks, which GitHub waits for some seconds before it lists them.
 		if checks, cerr := c.Checks(ctx, repo, st.HeadSHA); cerr == nil {
-			if now := watch.CheckedOf(st.HeadSHA, checks); now.Pending > 0 && now.Failed == 0 {
-				return landWaits, errors.Join(s.whenReady(repo, number, in.method, st.HeadSHA), s.Store.SetFlag(watch.Readied(repo.String(), number), "yes"))
+			readied := ""
+			switch now := watch.CheckedOf(st.HeadSHA, checks); {
+			case now.Failed > 0:
+			case now.Pending > 0:
+				readied = "yes"
+			case awaitsChecks(err):
+				readied = watch.ReadiedAwaits
+			}
+			if readied != "" {
+				return landWaits, errors.Join(s.whenReady(repo, number, in.method, st.HeadSHA), s.Store.SetFlag(watch.Readied(repo.String(), number), readied))
 			}
 		}
 		if back := c.Draft(ctx, repo, number, st.NodeID); back != nil {
@@ -100,6 +109,15 @@ func (s *Server) land(ctx context.Context, c github.Client, repo github.Repo, nu
 		return "", err
 	}
 	return landMerged, errors.Join(watch.Unasked(s.Store, repo.String(), number), s.Store.SetFlag(watch.ByKamar(repo.String(), number), ""))
+}
+
+// awaited is how GitHub refuses a merge while it waits for a check it requires: «Required status check "ci" is expected»,
+// «2 of 2 required status checks are pending».
+var awaited = regexp.MustCompile(`(?i)required status checks?\b.*\b(expected|pending|queued|in progress)\b`)
+
+// awaitsChecks says GitHub refuses a merge only until checks it requires pass, and none of them failed.
+func awaitsChecks(err error) bool {
+	return awaited.MatchString(err.Error()) && !strings.Contains(strings.ToLower(err.Error()), "fail")
 }
 
 // sureOf says why to ask before merging, when there is a reason: its brief found a high risk, or some checks are red,

@@ -69,6 +69,9 @@ func Readied(name string, number int) string {
 	return fmt.Sprintf("automerge-readied:%s#%d", name, number)
 }
 
+// ReadiedAwaits is the value of Readied when GitHub waits for checks that this starts and has yet to list them.
+const ReadiedAwaits = "awaits"
+
 // Unasked takes off what the user asked of a pull request with AutoMerge.
 func Unasked(s *store.Store, name string, number int) error {
 	return errors.Join(s.SetFlag(AutoMerge(name, number), ""), s.SetFlag(AskedAt(name, number), ""), s.SetFlag(Stayed(name, number), ""),
@@ -693,7 +696,8 @@ const blockedFor = 2 * time.Minute
 
 // keptOut is why a pull request to merge when ready cannot go in now that its checks passed, with what to say of it;
 // nothing when it can, or GitHub has yet to say.
-func (w *Watcher) keptOut(ctx context.Context, client github.Client, st github.State, base string, checks []github.Check) (why, detail string) {
+// awaits says GitHub has yet to list the checks it waits for.
+func (w *Watcher) keptOut(ctx context.Context, client github.Client, st github.State, base string, checks []github.Check, awaits bool) (why, detail string) {
 	if st.Mergeable != nil && !*st.Mergeable || st.MergeableState == "dirty" {
 		return StayedConflicts, "it conflicts with its base"
 	}
@@ -707,7 +711,7 @@ func (w *Watcher) keptOut(ctx context.Context, client github.Client, st github.S
 	case st.Draft:
 	case st.MergeableState == "behind":
 		return StayedBehind, "it is behind its base"
-	case st.MergeableState == "blocked" && !slices.ContainsFunc(checks, func(c github.Check) bool { return time.Since(c.At) < blockedFor }):
+	case st.MergeableState == "blocked" && !awaits && !slices.ContainsFunc(checks, func(c github.Check) bool { return time.Since(c.At) < blockedFor }):
 		return StayedBlocked, "GitHub says it is blocked"
 	}
 	return "", ""
@@ -728,7 +732,8 @@ func (w *Watcher) mergeWhenReady(ctx context.Context, client github.Client, gr g
 		return w.moved(ctx, client, gr, p.Pull.Number)
 	}
 	base := baseState(w.Store, store.Pull{Repo: gr.String(), Pull: github.Pull{Number: p.Pull.Number, HeadSHA: st.HeadSHA}})
-	why, detail := w.keptOut(ctx, client, st, base, checks)
+	readied, at, _ := w.Store.Flag(Readied(gr.String(), p.Pull.Number))
+	why, detail := w.keptOut(ctx, client, st, base, checks, readied == ReadiedAwaits && time.Since(at) < blockedFor)
 	if asked != "" && why != "" {
 		return w.stays(ctx, client, gr, p.Pull.Number, st.HeadSHA, why, detail)
 	}
