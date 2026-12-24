@@ -68,6 +68,15 @@ were given and what they said of them, but few of each type and no `remotes.yaml
   `archived` and `created` in its `changes`.
 - **One that is gone.** `$V api POST /wong/notes/delete '{"path":"projects/demo/exit-codes.md"}'` and
   `$V api GET "/brain/note?ref=exit-codes"`: `gone`, with its title. A name nobody ever had answers 404.
+- **A task from its start to its end.** With learning on, `$V api POST /settings '{"learn":true}'`, and the two notes of
+  note-utility.md, queue a task that says `[ask] [learn] [notes-used] [repeat-note]`. While it waits, `$RUN/agent/prompt-1` has
+  just the notes of `me` and `demo` whose `given` has `start`, and each has the task in `tasks`, `running`. Once answered and `done`, each has
+  what it said of it, and `$V api GET "/brain/note?ref=greet-says-hello-twice"` comes from the task. After
+  `$V api POST /tasks/<id>/delete '{}'` that origin is `gone`, and what the task said stays.
+- **One of a pull request.** With learning on, `$V api POST /wong/notes/delete '{"path":"projects/demo/greetings-stay-lowercase.md"}'`, or the
+  decision goes in that note, and answer the one of #8 on uppercase with `$V mcp decide answer_pull_decision`, `option` 1. In a couple of
+  minutes `$V api GET "/brain/note?ref=the-greeting-is-written-in-uppercase"` comes from the pull request, `by` the `user`, and `says` what
+  was turned down with its label.
 - **As before.** `$V api GET /wong/library` and `$V api GET "/wong/note?path=one-binary"` still answer.
 
 ## Gotchas
