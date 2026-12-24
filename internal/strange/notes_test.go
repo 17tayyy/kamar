@@ -373,7 +373,7 @@ func TestAChangeToANoteTheReviewerApprovesIsKeptAndTheHistoryUndoesIt(t *testing
 
 func TestAChangeToANoteNobodyJudgedWaitsAsAChangeToIt(t *testing.T) {
 	s, _ := setup(t)
-	task := reviewed(t, s, almost, "", false)
+	task := reviewed(t, s, updated, "", false)
 	ps, _ := s.Store.PendingOf(task.ID)
 	if len(ps) != 1 || len(ps[0].Items) != 1 {
 		t.Fatalf("what waits for the user: %+v", ps)
