@@ -30,6 +30,7 @@ var unversioned = map[string]string{
 	"ideas":         "id text files project origin session created_at",
 	"own_issues":    "ref title text files project source priority labels idea definition after_items machine placed pr_url pr_number done_at created_at",
 	"pages":         "id title chat task version created_at",
+	"note_words":    "id path origin kind said at state tries next_at why before before_sha lead_sha sha op said_seq seq links replaces ended",
 }
 
 // apart are the tables Version does not look at, written down as they were: whether everything that changes each one
@@ -37,7 +38,7 @@ var unversioned = map[string]string{
 const apart = "schema_migrations sqlite_sequence synced devices pairings subscriptions brain_files brain_history task_messages session_turns " +
 	"session_messages cached follows release_holds release_checks usage_reads inbox_marks chats chat_events chat_commands live_changes " +
 	"note_reads note_marks machine_settings merge_checks guard_counts chat_queue chat_changes machine_places task_leftovers chat_accounts " +
-	"page_files page_comments machine_accounts account_usage task_outlines issue_projects task_costs"
+	"page_files page_comments machine_accounts account_usage task_outlines issue_projects task_costs brain_given"
 
 func TestEveryTableAndColumnIsInTheVersionOrLeftOutOfIt(t *testing.T) {
 	s, _ := open(t)

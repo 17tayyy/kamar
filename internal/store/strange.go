@@ -120,8 +120,11 @@ type Item struct {
 	// After, on a note it archives, is the note an item before it in the same proposal rewrites to take its place: it
 	// is archived only once that one is written, in the same approval.
 	After string `json:"after,omitempty"`
-	// Mine, on a note, says it keeps what the user decided themselves, in their own words.
-	Mine bool `json:"mine,omitempty"`
+	// Mine, on a note, says it keeps what the user decided themselves, in their own words; Alone, that kamar decided it
+	// for them, and Overturns, that it is the user's and goes against the note it rewrites.
+	Mine      bool `json:"mine,omitempty"`
+	Alone     bool `json:"alone,omitempty"`
+	Overturns bool `json:"overturns,omitempty"`
 	// Title, Body, Team and Labels are an issue's: its title, its text in Markdown, the key of its Linear team and the
 	// names of its labels. URL is the issue kamar created, once approved.
 	Title  string   `json:"title,omitempty"`
@@ -690,6 +693,7 @@ var versioned = []struct {
 	{table: "ideas", latest: []string{"edited"}, each: []string{"state", "position"}},
 	{table: "own_issues", latest: []string{"edited"}, lengths: []string{"demoted", "dropped_at"}, each: []string{"start_mode", "position", "task"}},
 	{table: "pages", latest: []string{"updated_at"}},
+	{table: "note_words", sums: []string{"rev"}},
 }
 
 var versionQuery = func() string {
@@ -715,8 +719,8 @@ var versionQuery = func() string {
 }()
 
 // Version changes whenever anything a client shows changes: tasks, conversations, proposals, pull requests,
-// releases, the plan's usage, the scheduled tasks, the guards, who had a task go on, the ideas, the issues of kamar's own and
-// the pages published, whoever wrote them.
+// releases, the plan's usage, the scheduled tasks, the guards, who had a task go on, the ideas, the issues of kamar's own,
+// the pages published and what the user said of the notes, whoever wrote them.
 func (s *Store) Version() (string, error) {
 	var v string
 	err := s.read.QueryRow(versionQuery).Scan(&v)

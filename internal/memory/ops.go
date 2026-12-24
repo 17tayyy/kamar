@@ -757,7 +757,14 @@ func (b Brain) Changes(seq int64) ([]store.BrainChange, error) {
 
 // Latest says whether every version a change wrote is still its file's latest, so that it can be undone. The index of a
 // shelf, which every change of its notes writes again, may be behind when the change wrote notes: it is made from them.
+// A correction can be once an agent wrote the note again, and a note's being forgotten though those that linked to it changed.
 func (b Brain) Latest(vs []store.BrainChange) bool {
+	if len(vs) > 0 {
+		if w := b.saidBy(vs[0].Op); w != nil {
+			f, err := b.Store.BrainFile(w.Path)
+			return w.Kind == store.Forgotten || err == nil && f.Sha == w.Sha
+		}
+	}
 	notes := slices.ContainsFunc(vs, func(v store.BrainChange) bool { return IsNote(v.Path) })
 	for _, v := range vs {
 		if notes && path.Base(v.Path) == Index {
@@ -772,11 +779,18 @@ func (b Brain) Latest(vs []store.BrainChange) bool {
 
 // Undo reverts a change, its whole operation when it was one, as a new operation: each file goes back to the
 // version before it, or away when the change made it. A later change to any of them stops it, but for a shelf's index,
-// which is made again from the notes as they are left.
+// which is made again from the notes as they are left. A correction of the user's goes back with its rewriting, and a note
+// they had forgotten comes back as Recover does.
 func (b Brain) Undo(seq int64, machine string) (string, error) {
 	vs, err := b.Changes(seq)
 	if err != nil {
 		return "", err
+	}
+	if w := b.saidBy(vs[0].Op); w != nil {
+		if w.Kind == store.Forgotten {
+			return b.recover(machine, *w)
+		}
+		return b.undoCorrection(machine, *w)
 	}
 	if !b.Latest(vs) {
 		return "", refuse(ErrNotLatest, "A later change replaced part of this, so it was not undone. Restore the versions you want from the history.")

@@ -31,6 +31,13 @@ const (
 // agent writes, which Why says.
 const FailsChecks = "checks"
 
+// Why kamar does not keep what a task learned for what the user said: the note it changes is one they corrected since the
+// task was given the brain, or it says again what they had forgotten.
+const (
+	UserCorrected = "corregida"
+	UserForgot    = "olvidada"
+)
+
 // LearnedNote is what came of a note a task learned: kept in the brain at Path, dropped for Reason, or waiting for
 // the user on Proposal, Reason saying why; Why is the reviewer's line on it. Stale is when kamar's check of the brain
 // first found a note it kept on its own out of date.

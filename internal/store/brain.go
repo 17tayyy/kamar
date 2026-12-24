@@ -83,6 +83,9 @@ func (s *Store) PutBrain(path string, content []byte, base, machine, op string) 
 	if conflict {
 		return sha, ErrConflict
 	}
+	if err := followNotes(tx, []BrainWrite{{Path: path, Base: base, Content: content}}); err != nil {
+		return "", err
+	}
 	return sha, tx.Commit()
 }
 
@@ -104,6 +107,12 @@ func NewOp(kind string) string {
 // ApplyBrain writes files as one operation, all of them or none: when any changed since its base, it writes
 // nothing and returns the paths that did.
 func (s *Store) ApplyBrain(writes []BrainWrite, machine, op string) ([]string, error) {
+	return s.applyBrain(writes, machine, op, nil)
+}
+
+// applyBrain is ApplyBrain with then, when set, in the same transaction once the files are written: its error writes
+// nothing.
+func (s *Store) applyBrain(writes []BrainWrite, machine, op string, then func(*sql.Tx) error) ([]string, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, err
@@ -122,6 +131,14 @@ func (s *Store) ApplyBrain(writes []BrainWrite, machine, op string) ([]string, e
 	}
 	if len(conflicts) > 0 {
 		return conflicts, nil
+	}
+	if err := followNotes(tx, writes); err != nil {
+		return nil, err
+	}
+	if then != nil {
+		if err := then(tx); err != nil {
+			return nil, err
+		}
 	}
 	return nil, tx.Commit()
 }

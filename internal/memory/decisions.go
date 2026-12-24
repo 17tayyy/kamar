@@ -54,6 +54,11 @@ var pullWordsRE = regexp.MustCompile(`(?m)^(?:(?:Decided|Confirmed) on reviewing
 
 // decided is a decision note with only what was decided in its body, and any other note as it is.
 func decided(n graph.Note) graph.Note {
+	if leadRE.MatchString(n.Description + "\n" + n.Body) {
+		bare := *n.Note
+		bare.Description, bare.Body = leadRE.ReplaceAllString(n.Description, ""), leadRE.ReplaceAllString(n.Body, "")
+		n = graph.Note{Path: n.Path, Note: &bare}
+	}
 	if n.Kind != note.Decision {
 		return n
 	}
