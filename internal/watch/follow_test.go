@@ -587,19 +587,25 @@ func TestWhatTheUserAskedToMergeIsTheCommitTheySaw(t *testing.T) {
 		method           string
 		moved            bool
 		says             string
+		// readied says kamar marked it ready to merge it: it is a draft again if it does not go in.
+		readied bool
 	}{
 		"at the commit they saw":                  {checks: passed, merges: 1, says: "as asked, now that it was ready"},
 		"while its checks run":                    {checks: runs, method: "squash"},
 		"with another commit since":               {saw: "older", checks: passed, moved: true, says: "another commit came since"},
 		"with another while its checks run":       {saw: "older", checks: runs, moved: true, says: "another commit came since"},
 		"with another kamar has not read yet":     {now: "newer", checks: passed, moved: true, says: "another commit came since"},
+		"with another, one kamar marked ready":    {saw: "older", checks: passed, moved: true, says: "another commit came since", readied: true},
+		"with another it has yet to read, so too": {now: "newer", checks: passed, moved: true, says: "another commit came since", readied: true},
+		"with a check that fails, so too":         {checks: failed, says: "test failed", readied: true},
+		"while its checks run, so too":            {checks: runs, method: "squash", readied: true},
 		"at one kamar has not read yet":           {saw: "newer", now: "newer", checks: passed, method: "squash"},
 		"with a check that fails":                 {checks: failed, says: "test failed"},
 		"with one that fails while another works": {checks: failed + "," + `{"id":2,"name":"lint","status":"in_progress"}`, says: "test failed"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
-			merges := 0
+			merges, drafted := 0, 0
 			saw, now := cmp.Or(c.saw, w.head8), cmp.Or(c.now, w.head8)
 			w.extra = func(rw http.ResponseWriter, r *http.Request) bool {
 				switch {
@@ -608,7 +614,12 @@ func TestWhatTheUserAskedToMergeIsTheCommitTheySaw(t *testing.T) {
 				case strings.HasSuffix(r.URL.Path, "/status"):
 					fmt.Fprint(rw, `{"statuses":[]}`)
 				case r.URL.Path == "/repos/acme/api/pulls/8" && r.Method == http.MethodGet:
-					fmt.Fprintf(rw, `{"state":"open","mergeable":true,"mergeable_state":"clean","head":{"sha":%q}}`, now)
+					fmt.Fprintf(rw, `{"node_id":"N","state":"open","mergeable":true,"mergeable_state":"clean","head":{"sha":%q}}`, now)
+				case r.URL.Path == "/graphql":
+					if body, _ := io.ReadAll(r.Body); strings.Contains(string(body), "convertPullRequestToDraft") {
+						drafted++
+					}
+					fmt.Fprint(rw, `{"data":{}}`)
 				case r.URL.Path == "/repos/acme/api/pulls/8/merge":
 					merges++
 					fmt.Fprint(rw, `{"merged":true}`)
@@ -624,6 +635,9 @@ func TestWhatTheUserAskedToMergeIsTheCommitTheySaw(t *testing.T) {
 			w.watcher.Say = func(s string) { said = append(said, s) }
 			w.store.SetFlag(AutoMerge("acme/api", 8), "squash")
 			w.store.SetFlag(AskedAt("acme/api", 8), saw)
+			if c.readied {
+				w.store.SetFlag(Readied("acme/api", 8), "yes")
+			}
 			// Who hears of the merge does while the mark is still on, so that it is never seen as one that waits.
 			var heard []string
 			w.watcher.Merged = func(repo string, number int) {
@@ -632,6 +646,10 @@ func TestWhatTheUserAskedToMergeIsTheCommitTheySaw(t *testing.T) {
 			}
 			if err := w.watcher.Follow(context.Background()); err != nil {
 				t.Fatal(err)
+			}
+			readied, _, _ := w.store.Flag(Readied("acme/api", 8))
+			if back := c.readied && c.method == ""; (drafted == 1) != back || drafted > 1 || (readied != "") != (c.readied && !back) {
+				t.Errorf("made a draft %d times, and left as marked ready: %q", drafted, readied)
 			}
 			if len(heard) != c.merges || c.merges > 0 && heard[0] != "acme/api#8 squash" {
 				t.Errorf("merged %d times, and it heard %q", c.merges, heard)

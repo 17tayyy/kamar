@@ -647,32 +647,45 @@ func (w *Watcher) stillAsked(ctx context.Context, client github.Client, gr githu
 	if err != nil || at == st.HeadSHA {
 		return "", err
 	}
-	return "", w.moved(gr.String(), p.Pull.Number)
+	return "", w.moved(ctx, client, gr, p.Pull.Number)
 }
 
 // moved takes off the mark of a pull request that got another commit since the user asked to merge it.
-func (w *Watcher) moved(name string, number int) error {
-	w.say("%s#%d is not merged as asked: another commit came since", name, number)
-	return w.Store.SetFlag(AutoMerge(name, number), "")
+func (w *Watcher) moved(ctx context.Context, client github.Client, gr github.Repo, number int) error {
+	if err := DraftAgain(ctx, w.Store, client, gr, number); err != nil {
+		return err
+	}
+	w.say("%s#%d is not merged as asked: another commit came since", gr, number)
+	return w.Store.SetFlag(AutoMerge(gr.String(), number), "")
 }
 
-// stays takes off the mark of a pull request that cannot go in as the user asked, and keeps why. One kamar marked ready to
-// merge it is a draft again.
+// stays takes off the mark of a pull request that cannot go in as the user asked, and keeps why.
 func (w *Watcher) stays(ctx context.Context, client github.Client, gr github.Repo, number int, sha, why, detail string) error {
-	name := gr.String()
-	readied, _, _ := w.Store.Flag(Readied(name, number))
-	if err := errors.Join(Unasked(w.Store, name, number), w.Store.SetFlag(Stayed(name, number), sha+" "+why)); err != nil {
+	if err := DraftAgain(ctx, w.Store, client, gr, number); err != nil {
 		return err
 	}
+	name := gr.String()
 	w.say("%s#%d is not merged as asked: %s", name, number, detail)
-	if readied == "" {
-		return nil
+	return errors.Join(Unasked(w.Store, name, number), w.Store.SetFlag(Stayed(name, number), sha+" "+why))
+}
+
+// DraftAgain makes a draft again of a pull request that kamar marked ready to merge it, now that it is not to be merged
+// so. It goes before its mark comes off: when GitHub does not answer nothing changes, and it can be done again.
+func DraftAgain(ctx context.Context, s *store.Store, client github.Client, gr github.Repo, number int) error {
+	readied, _, err := s.Flag(Readied(gr.String(), number))
+	if err != nil || readied == "" {
+		return err
 	}
 	st, err := client.PullState(ctx, gr, number)
-	if err != nil || st.Draft {
+	if err != nil {
 		return err
 	}
-	return client.Draft(ctx, gr, number, st.NodeID)
+	if st.State == "open" && !st.Merged && !st.Draft {
+		if err := client.Draft(ctx, gr, number, st.NodeID); err != nil {
+			return err
+		}
+	}
+	return s.SetFlag(Readied(gr.String(), number), "")
 }
 
 // blockedFor is how long GitHub may say a pull request is blocked after its checks end, until it counts them.
@@ -712,7 +725,7 @@ func (w *Watcher) mergeWhenReady(ctx context.Context, client github.Client, gr g
 	}
 	asked, _, _ := w.Store.Flag(AskedAt(gr.String(), p.Pull.Number))
 	if asked != "" && asked != st.HeadSHA {
-		return w.moved(gr.String(), p.Pull.Number)
+		return w.moved(ctx, client, gr, p.Pull.Number)
 	}
 	base := baseState(w.Store, store.Pull{Repo: gr.String(), Pull: github.Pull{Number: p.Pull.Number, HeadSHA: st.HeadSHA}})
 	why, detail := w.keptOut(ctx, client, st, base, checks)

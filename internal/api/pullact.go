@@ -112,7 +112,7 @@ func (s *Server) actOnPull(w http.ResponseWriter, r *http.Request) {
 		}
 		did, err = s.land(ctx, c, repo, number, landing{method: method, sha: in.SHA, sure: in.Sure})
 	case "hold":
-		err = s.hold(repo, number)
+		err = s.hold(ctx, c, repo, number)
 	case "merge":
 		method := in.Method
 		if method != "merge" && method != "rebase" {
@@ -128,6 +128,9 @@ func (s *Server) actOnPull(w http.ResponseWriter, r *http.Request) {
 		}
 		if in.Action == "automerge_off" {
 			method = ""
+			if err = watch.DraftAgain(ctx, s.Store, c, repo, number); err != nil {
+				break
+			}
 		}
 		// A mark the user puts is theirs, and one of kamar's the user takes off stays off.
 		mark, _, _ := s.Store.Flag(watch.ByKamar(repo.String(), number))
@@ -141,6 +144,9 @@ func (s *Server) actOnPull(w http.ResponseWriter, r *http.Request) {
 			s.Store.SetFlag(watch.AutoMerge(repo.String(), number), method))
 	case "close":
 		// Opened again, it waits for the user: what they asked before they closed it is over.
+		if err = watch.DraftAgain(ctx, s.Store, c, repo, number); err != nil {
+			break
+		}
 		if err = c.SetPullState(ctx, repo, number, "closed"); err == nil {
 			err = watch.Unasked(s.Store, repo.String(), number)
 		}

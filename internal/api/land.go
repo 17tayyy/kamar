@@ -134,18 +134,23 @@ func (s *Server) sureOf(repo github.Repo, number int, checks []github.Check) *re
 	return why
 }
 
-// whenReady leaves a pull request to be merged once its checks pass, as the user asked, at the commit they saw.
+// whenReady leaves a pull request to be merged once its checks pass, as the user asked, at the commit they saw. One kamar
+// marked ready the time before is still to be a draft again if it does not go in.
 func (s *Server) whenReady(repo github.Repo, number int, method, sha string) error {
-	return errors.Join(watch.Unasked(s.Store, repo.String(), number), s.Store.SetFlag(watch.ByKamar(repo.String(), number), ""),
+	return errors.Join(s.Store.SetFlag(watch.Stayed(repo.String(), number), ""), s.Store.SetFlag(watch.ByKamar(repo.String(), number), ""),
 		s.Store.SetFlag(watch.AskedAt(repo.String(), number), sha), s.Store.SetFlag(watch.AutoMerge(repo.String(), number), method))
 }
 
-// hold takes a pull request off what is merged on its own. One of a task stays off, as kamar would put it there again.
-func (s *Server) hold(repo github.Repo, number int) error {
+// hold takes a pull request off what is merged on its own. One of a task stays off, as kamar would put it there again, and
+// one kamar marked ready for it is a draft again.
+func (s *Server) hold(ctx context.Context, c github.Client, repo github.Repo, number int) error {
 	mark := ""
 	if p, err := s.Store.GetPull(repo.String(), number); err == nil && p.TaskID != "" {
 		mark = watch.Declined
 	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	if err := watch.DraftAgain(ctx, s.Store, c, repo, number); err != nil {
 		return err
 	}
 	return errors.Join(watch.Unasked(s.Store, repo.String(), number), s.Store.SetFlag(watch.ByKamar(repo.String(), number), mark))

@@ -345,7 +345,10 @@ type oneOnGitHub struct {
 	review    string
 	checks    string
 	refuses   string
-	did       []string
+	// starts are the checks that being ready starts, and stuck says GitHub does not make it a draft again.
+	starts string
+	stuck  bool
+	did    []string
 }
 
 // onGitHubOnly has kamar talk to that double, and gives how it does what the user asks of acme/api#4.
@@ -374,8 +377,12 @@ func (h *oneOnGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"statuses":[]}`)
 	case r.URL.Path == "/graphql" && strings.Contains(string(body), "reviewDecision"):
 		fmt.Fprintf(w, `{"data":{"node":{"reviewDecision":%q}}}`, h.review)
+	case r.URL.Path == "/graphql" && h.stuck && strings.Contains(string(body), "convertPullRequestToDraft"):
+		w.WriteHeader(http.StatusBadGateway)
 	case r.URL.Path == "/graphql":
-		h.draft = strings.Contains(string(body), "convertPullRequestToDraft")
+		if h.draft = strings.Contains(string(body), "convertPullRequestToDraft"); !h.draft && h.starts != "" {
+			h.checks = h.starts
+		}
 		h.did = append(h.did, map[bool]string{true: "draft", false: "ready"}[h.draft])
 		fmt.Fprint(w, `{"data":{}}`)
 	case r.Method == http.MethodPut && r.URL.Path == pull+"/merge":
@@ -546,6 +553,54 @@ func TestTheOneButtonToMerge(t *testing.T) {
 			}
 			if code, body := act(`{"action":"hold"}`); code != http.StatusOK || len(k.prs("").Others) != 1 {
 				t.Errorf("held back = %d %s", code, body)
+			}
+		})
+	}
+}
+
+// One kamar marked ready to merge it, and that waits for the checks this started, is a draft again once the user does not
+// want it merged so.
+func TestOneMarkedReadyToMergeIsADraftAgainOnceItIsTakenOff(t *testing.T) {
+	const passed, runs = `{"name":"ci","status":"completed","conclusion":"success"}`, `{"name":"ci","status":"in_progress"}`
+	for action, did := range map[string][]string{
+		"hold":          {"ready", "merge", "draft"},
+		"automerge_off": {"ready", "merge", "draft"},
+		"close":         {"ready", "merge", "draft", `{"state":"closed"}`},
+	} {
+		t.Run(action, func(t *testing.T) {
+			home := isolatedHome(t)
+			k := setupLists(t)
+			h := oneOnGitHub{state: "open", mergeable: "clean", checks: passed, draft: true, refuses: "Required status check \"ci\" is expected", starts: runs}
+			act := k.onGitHubOnly(home, &h)
+			k.onGitHub(4, "ana", "", asDraft)
+			flags := func() (method, readied string) {
+				method, _, _ = k.s.Store.Flag(watch.AutoMerge("acme/api", 4))
+				readied, _, _ = k.s.Store.Flag(watch.Readied("acme/api", 4))
+				return method, readied
+			}
+			// Asked twice, it is still one that was a draft.
+			for range 2 {
+				if code, body := act(`{"action":"land"}`); code != http.StatusOK || !strings.Contains(body, `"done":"waits"`) {
+					t.Fatalf("asked to merge = %d %s", code, body)
+				}
+			}
+			if method, readied := flags(); method != "squash" || readied != "yes" || h.draft {
+				t.Fatalf("it waits as %q, marked ready %q, a draft %t", method, readied, h.draft)
+			}
+			// When GitHub does not make it a draft, nothing changes and it can be taken off again.
+			h.stuck = true
+			if code, body := act(`{"action":"` + action + `"}`); code != http.StatusBadGateway {
+				t.Errorf("with GitHub down = %d %s", code, body)
+			}
+			if method, readied := flags(); method != "squash" || readied != "yes" {
+				t.Errorf("with GitHub down it waits as %q, marked ready %q", method, readied)
+			}
+			h.stuck, h.refuses = false, ""
+			if code, body := act(`{"action":"` + action + `"}`); code != http.StatusOK {
+				t.Fatalf("taking it off = %d %s", code, body)
+			}
+			if method, readied := flags(); method != "" || readied != "" || !h.draft || !slices.Equal(h.did, did) {
+				t.Errorf("it waits as %q, marked ready %q, a draft %t, and GitHub was asked to %q", method, readied, h.draft, h.did)
 			}
 		})
 	}
