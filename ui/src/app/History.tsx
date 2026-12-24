@@ -381,7 +381,8 @@ function checkTodo(repo: string, { item, what }: HistoryRelease["todo"][number])
   }).then((took) => took && toast(t("history.todoSaid"), { sub: what, ms: 5000, undo: () => void act(() => check(false)) }));
 }
 
-function sinceWhen(at: string) {
+// hourOf is the hour of something of today, with its day when it is of another.
+export function hourOf(at: string) {
   const d = new Date(at);
   return (d.toDateString() === new Date().toDateString() ? hour : dayAndHour).format(d);
 }
@@ -394,7 +395,7 @@ function Release({ release: r, frame }: { release: HistoryRelease; frame: FrameD
         <Mark frame={frame} name={r.project} />
         {shortRepo(r.repo)}
         <span className="font-normal text-app-mut">
-          {[t("history.latest", { name: r.after, when: ago(r.after_at) }), r.since && t("history.waitsSince", { when: sinceWhen(r.since) })].filter(Boolean).join(" · ")}
+          {[t("history.latest", { name: r.after, when: ago(r.after_at) }), r.since && t("history.waitsSince", { when: hourOf(r.since) })].filter(Boolean).join(" · ")}
         </span>
       </h2>
       <div className={box}>
@@ -480,7 +481,7 @@ export function HistoryPage({ data, frame }: { data: History; frame: FrameData }
       ref={page}
     >
       {(filtering || filter.q || filter.repo) && (
-        <FilterRow go={(q) => go({ ...filter, q })} on={!!filter.q || !!filter.repo} q={filter.q}>
+        <FilterRow go={(q) => go({ ...filter, q })} label={t("history.words")} on={!!filter.q || !!filter.repo} q={filter.q}>
           <Pick all={t("prs.allRepos")} go={(repo) => go({ ...filter, repo })} label={t("prs.repo")} of={repos} value={filter.repo} />
         </FilterRow>
       )}

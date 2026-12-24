@@ -466,6 +466,7 @@ test("the filter of the header takes words and a repository, on a phone too, and
   answers["/history?filter=failed&repo=acme%2Fblog"] = { bars: bars(), counts, days: [] };
   await open("/tasks?filter=failed");
   await click($("[data-filter-button]"));
+  expect($("[data-filter] input")?.getAttribute("placeholder")).toBe("Search the history");
   const select = $("[data-filter] select") as HTMLSelectElement;
   expect([...select.options].map((o) => o.value)).toEqual(["", "acme/shop", "acme/blog"]);
   await act(async () => {

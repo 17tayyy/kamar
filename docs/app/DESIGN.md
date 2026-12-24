@@ -199,7 +199,7 @@ again.
 - It is drawn from one answer: the last two weeks in bars, the filters with their numbers and the days with their rows.
   More days come on going down.
 - The bars are of the chosen project, when there is one. A day pressed is gone to, with the filter as it is, bringing the
-  days until it; one with nothing says so in its place.
+  days until it; one with nothing says so in its place. With little room, every other day has its date under its bar.
 - A filter is there only with something in it, or while it is on. The heading of a day counts all its work, whatever the
   filter.
 - A row is what ended: a piece of work, a pull request with no task, or a page. What only happened, a release, a check that

@@ -13,7 +13,7 @@ import { ago, at as whenIs, shortRepo } from "~/work/format";
 import { shelfSays } from "~/work/librarian";
 import { librarianWords } from "~/work/notices";
 import { isPlace, type Beside } from "./beside";
-import { eventOf } from "./History";
+import { eventOf, hourOf } from "./History";
 import { Loading } from "./Loading";
 import { focus, mainButton, plainButton } from "./look";
 import { leaveField, PanelTop, useFocusBack } from "./PanelTop";
@@ -234,7 +234,7 @@ function Happened({ row: r }: { row: HistoryRow }) {
       <Title>{title}</Title>
       <Under>
         <Icon className={cn("size-3.5", color)} />
-        <time dateTime={r.at}>{whenIs(r.at)}</time>
+        <time dateTime={r.at}>{hourOf(r.at)}</time>
         <span>{sub}</span>
       </Under>
       {r.type === "flaky" ? (

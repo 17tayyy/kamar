@@ -290,7 +290,7 @@ const go = (filter: Filter) => navigate(prsAddress(filter, { work: new URLSearch
 
 function PrsFilter({ data, filter }: { data: Prs; filter: Filter }) {
   return (
-    <FilterRow go={(q) => go({ ...filter, q })} on={filterKeys.some((k) => filter[k])} q={filter.q}>
+    <FilterRow go={(q) => go({ ...filter, q })} label={t("prs.words")} on={filterKeys.some((k) => filter[k])} q={filter.q}>
       <Pick all={t("prs.allRepos")} go={(repo) => go({ ...filter, repo })} label={t("prs.repo")} of={data.repos} value={filter.repo} />
       <Pick all={t("prs.allAuthors")} go={(author) => go({ ...filter, author })} label={t("prs.author")} of={data.authors} value={filter.author} />
       <label className="flex cursor-pointer items-center gap-1.75 text-app-fg2 phone:min-h-app-touch phone:w-full">

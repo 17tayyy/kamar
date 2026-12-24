@@ -28,8 +28,10 @@ of the bars is pressed. «To release» asks with `filter=to_release&by=repo` and
 
 Preconditions: `$V launch` and the new app on, as in [the board](./new-board.md);
 `ON=("goto=/" "click=[role=switch]" "wait=[data-board]")` and `R=verify-kamar-seed/demo`. The seed has the release `v0.2.0`
-with its notes, #9 and #10 waiting for the next one with four things left to do, and the tasks `done`, `failed` and
-`needs_human`; it has no page: publish one with `$V mcp`, as a session, with `publish_page`.
+with its notes, #9 and #10 waiting for the next one with four things left to do, a check that passed when run again, and the
+tasks `first_pass` and `minors`, of yesterday, and `failed` and `needs_human`, of today. `done` is not here: its pull request is
+open, so it is on the board. There is no page: publish one as a task, with
+`$V mcp page publish_page '{"title":"…","task":"<minors>","files":[{"path":"index.html","text":"…"}]}'`, whose answer has its id.
 
 - The handles: `[data-history]`; `[data-bar=<day>]`, a day as `2026-01-31`; `[data-history-filter=all|production|to_release|failed|report|cancelled]`;
   `[data-day=<day>]`, with `[data-none]` when it has nothing; `[data-row="task:<id>"]`, `[data-row="pull:<owner>/<name>#<n>"]`,
@@ -39,8 +41,9 @@ with its notes, #9 and #10 waiting for the next one with four things left to do,
   `[data-unfilter]`; `[data-does=github|link|duplicate|delete]` in a menu, and `[data-confirm]` with `[data-deed=sure]`.
 - **One request.** `$V browse history "${ON[@]}" "click=[data-page=history]" "wait=[data-history] [data-row]"`: of the page,
   the server is only asked for `/api/history`.
-- **A day, a work and the next.** `"click=[data-bar=\"<yesterday>\"]" "click=[data-row=\"task:<done>\"]"
-  "wait=[data-work=\"<done>\"]" press=j "gone=[data-work=\"<done>\"]" press=k press=Escape "gone=[data-panel=work]"`.
+- **A day, a work and the next.** `"click=[data-bar=\"<yesterday>\"]" "click=[data-row=\"task:<first_pass>\"]"
+  "wait=[data-work=\"<first_pass>\"]" press=k "wait=[data-work=\"<minors>\"]" press=j press=Escape "gone=[data-panel=work]"`.
+  The header of the page, with its filter, stays in sight after a day is pressed.
 - **A release and one of its pull requests.** `"click=[data-row=\"release:$R@v0.2.0\"]" "expect=[data-notes]::A test script"
   "click=[data-release-pull=\"6\"]" "wait=[data-work=\"$R/6\"]" press=Escape "wait=[data-notes]"`: closing it goes back to the
   release.
@@ -52,7 +55,7 @@ with its notes, #9 and #10 waiting for the next one with four things left to do,
   "wait=[data-panel=work] iframe"`, and `press=f` opens it whole at `/pages/<id>`.
 - **Delete.** `"rclick=[data-row=\"task:<failed>\"]" "click=[data-does=delete]" "wait=[data-confirm]" "click=[data-deed=sure]"
   "gone=[data-row=\"task:<failed>\"]"`; `$V api GET /tasks/<failed>` answers 404.
-- **The addresses of before.** `"goto=/tasks/<done>"`, `"goto=/tasks/<asks>"`, which goes to the board,
+- **The addresses of before.** `"goto=/tasks/<first_pass>"`, `"goto=/tasks/<asks>"`, which goes to the board,
   `"goto=/releases/$R/v0.2.0"` and `"goto=/releases/next/$R"`.
 - **On a phone.** `VK_SIZE=390x844 VK_TOUCH=1`, with `'click=[aria-label="Open the sidebar"]'` before the switch,
   `"longpress=[data-row=…]"` for the menu, `[data-phone-project]` for the chosen project and `[aria-label="Back"]` to go back.
@@ -65,5 +68,6 @@ with its notes, #9 and #10 waiting for the next one with four things left to do,
 - The days are those of the user's zone in kamar's settings, not the browser's.
 - The heading of a day counts its works whatever the filter, and neither the pages nor what only happened.
 - `$V api` and the page say a task is gone at once, but a deleted one whose pull request merged leaves that in its place.
-- A guard's row needs a check that failed and passed, which the seed does not have: `ui/src/app/History.test.tsx` has it, with
-  the brain's, and what the server answers is in `internal/api/history_test.go`.
+- The seed has a guard's row but none of the brain's: `ui/src/app/History.test.tsx` has it, and what the server answers is in
+  `internal/api/history_test.go`.
+- Take the dark screenshots one journey at a time: several at once came out light.

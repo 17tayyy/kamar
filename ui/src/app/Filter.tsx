@@ -12,7 +12,7 @@ const box = cn(
   focus,
 );
 
-export function FilterRow({ q = "", go, on, children }: { q?: string; go: (q: string) => void; on: boolean; children: ReactNode }) {
+export function FilterRow({ q = "", go, on, label, children }: { q?: string; go: (q: string) => void; on: boolean; label: string; children: ReactNode }) {
   const [words, setWords] = useState(q);
   const now = useRef({ q, go });
   now.current = { q, go };
@@ -28,11 +28,11 @@ export function FilterRow({ q = "", go, on, children }: { q?: string; go: (q: st
   return (
     <div className="flex flex-wrap items-center gap-2 border-app-line border-b px-4.5 py-2 phone:px-4" data-filter="" role="search">
       <input
-        aria-label={t("prs.words")}
+        aria-label={label}
         autoFocus={!on}
         className={cn(box, "w-60 phone:w-full")}
         onChange={(e) => setWords(e.target.value)}
-        placeholder={t("prs.words")}
+        placeholder={label}
         type="search"
         value={words}
       />
