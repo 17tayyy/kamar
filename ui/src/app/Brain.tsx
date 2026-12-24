@@ -120,7 +120,7 @@ function Card({ card: c, on, press, frame }: { card: BrainCard; on: boolean; pre
         <span className="min-w-0 flex-1 truncate">{placeName(c)}</span>
         <span className="font-normal text-app-mut text-app-sm tabular-nums">{c.notes}</span>
       </span>
-      <span className="line-clamp-2 w-full flex-1 text-app-mut text-app-xs">{c.about?.join(", ")}</span>
+      <span className="line-clamp-3 w-full flex-1 text-app-mut text-app-xs">{c.about?.join(", ")}</span>
       <span className="flex h-1 w-full gap-0.5 overflow-hidden rounded-full" data-kinds="" title={kindsSay(c.kinds)}>
         {kinds.map((k) => countOf(c.kinds, k) > 0 && <i className={cn("opacity-75", kindLook[k].bar)} key={k} style={{ flex: countOf(c.kinds, k) }} />)}
       </span>
