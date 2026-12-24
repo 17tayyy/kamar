@@ -233,7 +233,7 @@ export function AutoTop() {
   return (
     <button
       aria-haspopup="menu"
-      className={cn(mainButton, "relative ms-auto h-7 shrink-0 px-2.5 text-app after:absolute after:-inset-1 phone:h-9 phone:px-2.5", focus)}
+      className={cn(mainButton, "relative ms-auto h-7 shrink-0 px-2.5 text-app after:absolute after:-inset-1 phone:h-9! phone:px-2.5", focus)}
       data-new-auto=""
       onClick={(e) => openMenu(e.currentTarget, menu)}
       type="button"
