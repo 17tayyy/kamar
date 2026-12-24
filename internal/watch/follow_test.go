@@ -663,8 +663,6 @@ func TestWhatTheUserAskedToMergeIsTheCommitTheySaw(t *testing.T) {
 	}
 }
 
-// What the user asked to merge and GitHub does not let in once its checks pass comes off, with why, and nothing of it is
-// left half done.
 // One GitHub blocks for checks it has yet to list goes on waiting, as those it has are of before it was ready.
 func TestOneMarkedReadyWaitsForTheChecksGitHubHasYetToList(t *testing.T) {
 	w := newWorld(t)
@@ -701,6 +699,8 @@ func TestOneMarkedReadyWaitsForTheChecksGitHubHasYetToList(t *testing.T) {
 	}
 }
 
+// What the user asked to merge and GitHub does not let in once its checks pass comes off, with why, and nothing of it is
+// left half done.
 func TestWhatCannotGoInAsTheUserAskedStaysOutWithWhy(t *testing.T) {
 	long, now := "2026-01-01T00:00:00Z", time.Now().UTC().Format(time.RFC3339)
 	for name, c := range map[string]struct {
