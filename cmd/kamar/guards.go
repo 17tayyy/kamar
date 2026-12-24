@@ -94,7 +94,7 @@ func describeGuard(out io.Writer, g guardLine) {
 		fmt.Fprintf(out, "  cannot look: %s\n", g.Problem)
 	}
 	if g.Stopped != nil {
-		fmt.Fprintf(out, "  stopped: it failed %d times in a row since %s; once you fix it, edit it or turn it off and on to try again\n",
+		fmt.Fprintf(out, "  stopped: it failed %d times in a row since %s; once you fix it, turn it off and on to try again\n",
 			g.Stopped.Times, g.Stopped.Since.Local().Format("Jan 2 15:04"))
 	}
 	if g.Last != nil && len(g.Runs) == 0 {

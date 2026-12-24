@@ -53,7 +53,7 @@ func leadsIn(es bool) leadLabels {
 	return leadLabels{"Corrected by the user:", "It said before:"}
 }
 
-var leadRE = regexp.MustCompile(`(?m)Corregido por el usuario:|Corrected by the user:|^Antes decía:$|^It said before:$`)
+var saidRE = regexp.MustCompile(`(?m)Corregido por el usuario:|Corrected by the user:|^Antes decía:$|^It said before:$`)
 
 var fences = strings.NewReplacer("```", "", "~~~", "")
 

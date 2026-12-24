@@ -138,6 +138,7 @@ type Server struct {
 	// said are the first sentences of the reports read, by their task and when it ended.
 	said         map[string]string
 	whos         whoCache
+	brainKept    brainKept
 	news         news
 	github       flows
 	rereading    map[string]bool
@@ -231,6 +232,7 @@ func (s *Server) watch(ctx context.Context, every time.Duration) {
 	board := ""
 	var lapsed, summed, released time.Time
 	s.lookForNews(ctx)
+	looked := time.Now()
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
@@ -256,6 +258,11 @@ func (s *Server) watch(ctx context.Context, every time.Duration) {
 		if v, err := s.Store.Version(); err == nil && v != last {
 			last = v
 			s.Hub.Publish(Event{Type: "changed"})
+			s.lookForNews(ctx)
+			looked = time.Now()
+		} else if time.Since(looked) > time.Minute {
+			// Neither a setting nor the hour move the version, and either may make something news.
+			looked = time.Now()
 			s.lookForNews(ctx)
 		}
 		board = s.hearBoard(board)
@@ -458,6 +465,8 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/wong/skills", s.wongSkills)
 	paired("GET /api/wong/skill", s.wongSkill)
 	paired("GET /api/wong/export", s.wongExport)
+	paired("GET /api/brain", s.getBrain)
+	paired("GET /api/brain/note", s.getBrainNote)
 	paired("GET /api/brain/changes", s.brainChanges)
 	paired("GET /api/brain/upkeep", s.brainUpkeep)
 	paired("POST /api/brain/check", s.checkBrain)

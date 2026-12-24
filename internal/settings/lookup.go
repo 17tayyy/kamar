@@ -74,6 +74,9 @@ func Set(live *config.Live, key string, value json.RawMessage, machine Machines)
 			delete(at, "mode")
 		case "pull_decisions.mode":
 			at["on"] = strings.Trim(string(value), `" `) != config.DecideOff
+		case "notify.off":
+			// Its types follow it.
+			delete(at, "on")
 		}
 		if key == "notify.webhook.secret" && strings.TrimSpace(strings.Trim(string(value), `"`)) == "" {
 			// Set on its own, an empty secret is taken away rather than kept.

@@ -138,6 +138,8 @@ repos:
       on_merge: true              # optional: each merge ships once its CI passes; no next release
       notify: false               # optional: no notices of its next release
 notify:
+  off: [report]                   # the types of notice that are off; none by default
+  summary: "09:00"                # when the daily summary comes; none by default
   release:                        # notices of what main has not deployed; these are the defaults
     day: mon                      # each week on this day, or off
     at: "09:00"                   # at this time, in strange.zone
@@ -212,7 +214,7 @@ notify:
 
   A guard that fails three times in a row over an hour, such as one whose tracker does not take
   its token, stops trying: the Inbox tells what failed and what to do, and it looks again once
-  you try it again there, edit it, or turn it off and on.
+  you try it again there, change its tracker or its repositories, or turn it off and on.
   So does other work kamar does on its own: the setup of the worktree a computer keeps ready,
   after three failures in a row whatever its base brings, until you try it again or change the
   setup or its secrets; and reading the plan's usage, once kamar cannot make sense of Claude
@@ -587,8 +589,27 @@ such as those of pull requests to a task's evidence, still open their page. Open
 Every device pairs once: it shows a code, and `kamar pair <code>` at a terminal of yours
 approves it. `kamar devices` lists them and `kamar devices rm <id>` unpairs one.
 
-Kamar notifies you when a task finishes or asks you something, or kamar proposes something:
-turn it on per device in Settings, Notifications, and choose what about. A phone or a
+Kamar notifies you when something needs you: turn it on per device in Settings,
+Notifications. Each type of notice has a switch of its own, `notify.on.<type>`, all on by default:
+
+- `serious`: a new error in production, one that came back or one that shot up, and a secret kamar
+  cut because it was going where it should not.
+- `question`: a task asks you or leaves you a decision. `secret`: it waits for a secret only you have.
+- `pull`: a pull request of a task waits for your OK, with the open decisions of its brief. It tells
+  once kamar has nothing left to do on it (its brief, its checks, a red CI or a clash it fixes on its
+  own), or after an hour, and again only if you have its task go on.
+- `failed`: a task failed, was left undone, stopped halfway or went back to manual, and why.
+- `report`: the report of a scheduled task or a guard is ready.
+- `start`, `proposals`, `chats`, `other_guards` and `releases`: a task that waits for your OK to
+  start, what kamar proposes, a conversation that asks you, the other guards and the next releases.
+
+What ends well tells nothing: a pull request that goes in on its own, a task with no pull request nor
+report, or a CI that passes when run again. Each thing tells once, also after a restart. Settings
+switches them by kind for now: tasks is `question`, `secret`, `pull`, `failed`, `report` and `start`,
+and guards is `serious` and `other_guards`. The webhook gets the kind as `kind` and `group`, and the
+type as `type`. The daily summary is off until you give it an hour in `notify.summary`.
+
+A phone or a
 browser gets them even with kamar closed, through its push service (Apple's, Google's or
 Mozilla's), encrypted for that one device so the service cannot read them; the desktop app
 shows them while it runs. While you look at kamar on one device, the others keep quiet. On an
@@ -700,7 +721,7 @@ with `?subagents=1`, and the tasks of kamar a conversation makes are listed at
 A conversation runs on one of your computers when one has a free slot, where it takes that slot,
 or else on the server, in up to `chat.server_slots` at once (2 by default). It starts in the permission mode `chat.permission` says (`auto` by default), asks
 you each permission Claude Code would ask, and its questions (AskUserQuestion) as a choice of
-options, in the chat and in the Inbox, with a notification unless `notify.off` lists `chats`; kamar
+options, in the chat and in the Inbox, with a notification unless `notify.on.chats` is off; kamar
 never answers one for you. It stops its Claude Code after `chat.idle` (30m)
 waiting for you, to go on in the same session with your next message. You choose its `model` and
 `effort` when it starts, and change them later (`POST /api/chats/{id}/model`), from Claude's next

@@ -275,10 +275,26 @@ again.
 - One opens at the right of the page, where a work does: its name, its switch and its next time, then what it says, and its
   last thirty times. Each opens its work in the same place, and closing that goes back. A long text comes cut, with "See it
   whole".
+- All it says is changed there, with no button to save: a button or a day as it is pressed, and a text, an hour or a number
+  as its field is left. Each change is sent alone, so two at once are kept both, and those of one field go in their order.
+  The next time is seen as soon as when it goes changes.
+- A guard is changed the same way, but for its kind. "All of them" is chosen apart: neither the last repository nor the last
+  day of a week can be taken out, and pressing it says so. A stopped guard is tried again when its error tracker or its
+  repositories change, and not when its name does.
+- What kamar does not accept is as it was, and a notice says why in the user's words. So is a number that is not a whole one
+  from 1, which is not sent, and in a new one also a number past the most there can be. A text it did not take, or anything
+  written while kamar did not answer, stays in its field marked "Not saved yet". What cannot be empty has again what it had.
+- "New" opens in the same place, at `work=new`. It asks first when it has to act, at its time or when something happens, and
+  then has the same fields under it with what is usual already there, at `work=schedule:new` and `work=watch:new`: Mondays
+  at 9:00, on its own, a pull request and the computer of the settings, or what kamar gives each kind of guard. Its hint for
+  the name is the one it gets when nobody says: the first sentence of what it does, or its kind.
+- It is not there until "Create it" is pressed, and then it is what is open. What was written of each sort stays on the
+  device until then, also with the panel or the app closed, and "New" says which was left half written.
 - "Do it now" says what came of it. While its task has not ended, how that is takes the place of the button and leads to it.
 - Deleting one is undone for some seconds, so it does not ask first.
 - With little room, as with one open, the names leave the week and how the last time went is left to the panel. A phone has the
-  switch, the name and when, and the week goes sideways. In its header, the chosen project is only its mark.
+  switch, the name, its projects, "Asks you" or "Only tells" and when, and the week goes sideways. In the panel, each name
+  goes over its field. In its header, the chosen project is only its mark.
 
 ## The plan
 
@@ -304,6 +320,18 @@ again.
 - Numbers carry their noun when they stand alone: "3 things wait for you".
 - Sentence case, no full stop in labels and buttons, no exclamation marks, no emoji.
 - Every text is in English and Spanish, in `ui/src/strings/`.
+
+## The notices
+
+- One tells only what needs the user, once: what ends well is on the board, and says nothing.
+- It is understood without opening kamar. The title says what happened and in which project, "No ha salido · web"; the
+  body, what it is about, why, and what is recommended, "Recomendada: Dejarlo así", each on its own line.
+- Why a task stopped is said in kamar's own words. The error of a program is not sent: "Falló con un error: está en su
+  página".
+- It names the thing and never where it is listed: neither the Inbox nor the board.
+- Pressing it opens that same thing: the task, the pull request, the proposal, the conversation or the guard.
+- A pull request tells when it waits for the user and kamar has nothing left to do on it, or after an hour, and then it says
+  what it lacks.
 
 ## Keys
 

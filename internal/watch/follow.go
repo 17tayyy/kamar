@@ -182,6 +182,18 @@ func (w *Watcher) Follow(ctx context.Context) error {
 	return nil
 }
 
+// ciFixFlag keeps how many times a task went on with its failed CI and the head it last did for, and ciNotRunFlag the
+// head and the checks of a CI that could not start.
+func ciFixFlag(id string) string    { return "cifix:" + id }
+func ciNotRunFlag(id string) string { return "cinotrun:" + id }
+
+// ciTries reads the flag of ciFixFlag: how many times the task went on, and whether it may again for the CI at head.
+func ciTries(flag, head string) (int, bool) {
+	tries, sha, _ := strings.Cut(flag, " ")
+	n, _ := strconv.Atoi(tries)
+	return n, sha != head && n < CIFixes
+}
+
 // fixCI has a done task's agent go on with what failed in its pull request's CI, once for each head and CIFixes times
 // at most.
 func (w *Watcher) fixCI(ctx context.Context, client github.Client, gr github.Repo, p store.Pull, failed []github.Check) error {
@@ -193,11 +205,10 @@ func (w *Watcher) fixCI(ctx context.Context, client github.Client, gr github.Rep
 	if json.Unmarshal(t.Report, &rep) != nil || rep.Worktree.Dir == "" {
 		return nil
 	}
-	key := "cifix:" + t.ID
+	key := ciFixFlag(t.ID)
 	last, _, _ := w.Store.Flag(key)
-	tries, sha, _ := strings.Cut(last, " ")
-	n, _ := strconv.Atoi(tries)
-	if sha == p.Pull.HeadSHA || n >= CIFixes {
+	n, left := ciTries(last, p.Pull.HeadSHA)
+	if !left {
 		return nil
 	}
 	// A rerun gives its checks new ids: the same failed checks on the same head were classified already.
@@ -205,7 +216,7 @@ func (w *Watcher) fixCI(ctx context.Context, client github.Client, gr github.Rep
 	for _, c := range failed {
 		ids = append(ids, strconv.FormatInt(c.ID, 10))
 	}
-	told := "cinotrun:" + t.ID
+	told := ciNotRunFlag(t.ID)
 	seen := strings.Join(ids, " ")
 	if was, _, _ := w.Store.Flag(told); was == seen {
 		return nil

@@ -16,10 +16,12 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 )
 
-// hookNotice is a notice as the webhook gets it: enough to understand it without opening kamar.
+// hookNotice is a notice as the webhook gets it: enough to understand it without opening kamar. Type is the one its
+// switch in the settings goes by.
 type hookNotice struct {
 	Kind     string `json:"kind"`
 	Group    string `json:"group"`
+	Type     string `json:"type,omitempty"`
 	Key      string `json:"key"`
 	Repo     string `json:"repo,omitempty"`
 	Title    string `json:"title"`
@@ -40,7 +42,7 @@ func (s *Server) hookOf(h happening) hookNotice {
 		lang = s.Config.Get().Strange.Language
 	}
 	n := h.notice(lang)
-	out := hookNotice{Kind: h.Kind, Group: h.group(), Key: h.Key, Repo: h.Repo, Title: n.Title, Body: n.Body, Task: h.Task, Pull: h.Pull,
+	out := hookNotice{Kind: h.Kind, Group: h.group(), Type: h.typ(), Key: h.Key, Repo: h.Repo, Title: n.Title, Body: n.Body, Task: h.Task, Pull: h.Pull,
 		Urgent: h.urgent()}
 	if h.Kind == hWaiting || h.Kind == hChatAsk {
 		out.Question = h.Subject
