@@ -36,25 +36,39 @@ note at `rewriting`.
 - Pick a note: `$V api GET /memory/notes` lists them; `<path>` below is one of the project `demo`, whose text you keep
   from `$V api GET '/memory/note?path=<path>'`.
 - Correct it with the rewriting held: `touch $RUN/agent/hold`, then `$V api POST /wong/notes/correct
-  '{"path":"<path>","text":"greet.sh says bye, not hello"}'`. The note says at once "Corregido por el usuario:" and
-  "Antes decía:", and `$V api GET '/wong/words?path=<path>'` has the words, `at` and `waiting` or `rewriting`.
+  '{"path":"<path>","text":"greet.sh says bye, not hello"}'`. The note says at once "Corrected by the user:" and
+  "It said before:" ("Corregido por el usuario:" and "Antes decía:" when the brain's language is Spanish), and `$V api GET '/wong/words?path=<path>'` has the words, `at` and `waiting` or `rewriting`.
 - Let it go: `rm $RUN/agent/hold`; in seconds the words are `done` and the note is the double's, with its name and
   sources as they were and nothing in `$V api GET /proposals`.
+- Tasks get the shelf's notes once learning is on, `$V api POST /settings '{"learn":true}'`, and a task that says
+  `[learn]` has tied the demo to its shelf, as in learned-notes.md. That one also learns `greet-says-hello-twice`.
 - A new task gets it: `$V mcp add-task add_task '{"repo":"verify-kamar-seed/demo","task":"Add a line to double.txt
   about what greet.sh says","start":true}'`; the implementer's prompt, the newest `$RUN/agent/prompt-<n>` with the task's
-  text (the worker's own `agent/` when it ran there), has the corrected note and none of what it said before.
+  text, has the corrected note and none of what it said before. The tasks of the worker keep theirs in `$RUN/agent/` too.
+- A task from before does not write over it: queue one that says `[ask] [learn]`, on the worker with
+  `"machine":"verify-worker"`; once it is `waiting`, correct `projects/demo/greet-says-hello-twice.md` and answer it with
+  `$V mcp answer answer_task '{"id":"<id>","answer":"yes"}'`. `get_task` has that note `dropped` with the reason
+  `corregida`, and the note stays as the user corrected it.
 - Undo and correct again: `$V api POST /wong/notes/undo-correction '{"path":"<path>"}'` leaves the first text, byte for
   byte, and no words.
 - Forget: `$V api POST /wong/notes/forget '{"path":"<path>"}'`. `GET /memory/note` answers 404, the notes that linked
-  to it have its name as plain text, and `/wong/words` has it `forgotten`.
+  to it have its name as plain text, and `/wong/words` has it `forgotten`. Forget `greet-says-hello-twice` too, and
+  another task that says `[learn]` has it `dropped` with the reason `olvidada`.
 - Recover: `$V api POST /wong/notes/recover '{"path":"<path>"}'` brings it back, with its links, and no words are left.
 - The clash with a computer: `$V cli --worker sync -- kamar brain sync`, change the note's file in the worker's brain
   folder, correct the note through the API and sync again. The worker's file is kamar's, and the sync says that it
-  kept the computer's copy aside, which is in the conflicts folder of the worker's data. Changing it again once synced, the computer knows of the correction and its change goes up.
+  kept the computer's copy aside, in `$RUN/worker/home/.local/state/kamar/brain-conflicts`. Changing it again once
+  synced, the computer knows of the correction and its change goes up. Forgetting a note the computer had changed goes
+  the same way: its file leaves the computer, and its copy is kept aside.
+- The librarian: with the example shelf of librarian.md, correct `old-test-runner`, which it would archive, and set its
+  `updated_at` in `brain_files` and its `at` in `brain_history` ten weeks back, as correcting makes it recent. After
+  `$V api POST /brain/librarian '{}'` it is still on the shelf; with the correction undone and aged again, it is archived.
 
 ## Gotchas
 
-- The rewriting waits while the plan is over its limits, as every agent of the brain: `held` says why.
+- The rewriting waits while the plan is over its limits, as every agent of the brain: `held` says why. Once the plan is
+  under them, what waited goes within a minute.
+- `$V api` hides why kamar refuses something: call the API with `curl` and the token of `$V seed` to read it.
 - Correcting a note again before it is rewritten puts the new words in place of the first ones.
 - Undoing refuses with 409 once somebody changed the note after the correction, and leaves it as it is.
 - The double writes whatever the words say: it proves kamar's path, not that a real agent keeps the rest of the note.
