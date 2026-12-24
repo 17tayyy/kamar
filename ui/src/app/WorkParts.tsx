@@ -23,7 +23,8 @@ import { PullDecide } from "~/components/work/PullDecision";
 import { Viewer } from "~/components/work/Viewer";
 import type { BoardIssue, BoardPull, BoardWork } from "~/data/board";
 import { setDraft, useDraft } from "~/data/drafts";
-import { workAddress, type Work } from "~/data/whole";
+import { workHere } from "~/data/prs";
+import type { Work } from "~/data/whole";
 import { type EvidenceFile, type PullQuestion, type PullQuestions, type Risk as BriefRisk, type Round, type TaskView } from "~/data/work";
 import { t, tn, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -36,11 +37,11 @@ import { focus } from "./look";
 import { SourceMark } from "./SourceMark";
 import { chosen, choicesOf, drafting, inWords, nextOf, optionsOf, pending, unsettled, whyKey } from "./workActions";
 
-export type Tab = "summary" | "proofs" | "rounds" | "changes" | "session";
+export type Tab = "summary" | "proofs" | "rounds" | "changes" | "talk" | "session";
 
-const box = "overflow-hidden rounded-app-card border border-app-line bg-app-card shadow-app";
-const item = "flex min-h-9.5 w-full items-center gap-2.25 border-app-line border-t px-3 py-1.75 first:border-t-0 phone:min-h-app-touch";
-const prose = "wrap-anywhere text-app-fg2 leading-[1.55] [&_p]:my-0 [&_p+p]:mt-2";
+export const box = "overflow-hidden rounded-app-card border border-app-line bg-app-card shadow-app";
+export const item = "flex min-h-9.5 w-full items-center gap-2.25 border-app-line border-t px-3 py-1.75 first:border-t-0 phone:min-h-app-touch";
+export const prose = "wrap-anywhere text-app-fg2 leading-[1.55] [&_p]:my-0 [&_p+p]:mt-2";
 export const field =
   "block w-full resize-none rounded-lg border border-app-line bg-app-card px-2.75 py-2 leading-normal outline-none placeholder:text-app-mut focus:border-app-mut phone:text-base";
 
@@ -53,7 +54,7 @@ export function H3({ children, more }: { children: ReactNode; more?: ReactNode }
   );
 }
 
-function Point({ icon: Icon, color, children, after }: { icon: LucideIcon; color?: string; children: ReactNode; after?: ReactNode }) {
+export function Point({ icon: Icon, color, children, after }: { icon: LucideIcon; color?: string; children: ReactNode; after?: ReactNode }) {
   return (
     <div className="flex items-start gap-2.25 py-1.25 leading-normal">
       <Icon className={cn("mt-0.75 size-3.5 shrink-0", color || "text-app-mut")} />
@@ -80,6 +81,7 @@ export function tabsOf({ task, pull, lines }: Work): { tab: Tab; n?: number }[] 
     { tab: "proofs", n: gates + left, has: gates + left },
     { tab: "rounds", n: rounds, has: rounds },
     { tab: "changes", n: files || undefined, has: files || task?.changes || task?.commits?.length || lines },
+    { tab: "talk", has: pull },
     { tab: "session", has: task?.started && task.state !== "backlog" },
   ];
   return all.filter((x) => x.has).map(({ tab, n }) => ({ tab, n }));
@@ -499,7 +501,7 @@ function Before({ pull }: { pull: NonNullable<Work["pull"]> }) {
         ))}
       {overlaps.map((n) => (
         <Point color="text-app-amber" icon={Layers} key={n}>
-          <a className={cn("underline decoration-app-line2 underline-offset-3", focus)} {...link(workAddress(`${repo}/${n}`))}>
+          <a className={cn("underline decoration-app-line2 underline-offset-3", focus)} {...link(workHere(`${repo}/${n}`))}>
             {t("detail.overlaps", { n })}
           </a>
         </Point>
@@ -554,7 +556,7 @@ export function Summary({ work, card, behind, go, choose, settled }: SummaryProp
         <>
           <H3>{t("detail.after")}</H3>
           {behind.map((a) => (
-            <a className={cn("block py-1 underline decoration-app-line2 underline-offset-3 wrap-anywhere", focus)} key={a.task} {...link(workAddress(a.task))}>
+            <a className={cn("block py-1 underline decoration-app-line2 underline-offset-3 wrap-anywhere", focus)} key={a.task} {...link(workHere(a.task))}>
               {a.title || a.task}
             </a>
           ))}

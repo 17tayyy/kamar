@@ -2,7 +2,7 @@ import { closesError, needsAgent } from "~/components/work/Decision";
 import { effectOf, labelOf } from "~/components/work/PullDecision";
 import { toast } from "~/components/Toast";
 import { act, answered, begin, onTasks, undoable } from "~/data/act";
-import { api, apply } from "~/data/api";
+import { api, apply, peek } from "~/data/api";
 import { both, oneLess, type Board, type BoardWait } from "~/data/board";
 import { draftOf, giveBack, setDraft } from "~/data/drafts";
 import type { Change } from "~/data/live";
@@ -10,16 +10,19 @@ import { pullWork, type Work } from "~/data/whole";
 import { drafted, type Decision, type PullQuestion, type PullQuestions, type TaskView } from "~/data/work";
 import { t } from "~/i18n";
 import { checkState, type Activity } from "~/components/work/PullActivity";
+import type { Action } from "./boardActions";
+import { close, reopen, revert, type Sure, type Target } from "./land";
 
-export type Deed = "start" | "tell" | "stop" | "answer" | "secret" | "without" | "merge" | "ready" | "changes" | "resume";
+export type Deed = "start" | "tell" | "stop" | "answer" | "secret" | "without" | "merge" | "hold" | "changes" | "resume";
 
 // asksOf is the question a task waits on: its agent's, or that of one of kamar's own stops.
 export const asksOf = (task?: TaskView): Decision | undefined => (task && (task.state === "waiting" || task.state === "needs_human") ? task.decision : undefined);
 
 // deedsOf are what can be done with a work as it stands, the main one first. One behind another does not start.
-export function deedsOf({ task, pull }: Work, behind = false): Deed[] {
-  const merge: Deed[] = pull?.state === "open" ? ["merge"] : pull?.state === "draft" ? ["ready"] : [];
-  if (!task) return merge.length ? [...merge, "changes"] : [];
+export function deedsOf({ task, pull, auto, own }: Work, behind = false): Deed[] {
+  const merge: Deed[] = pull?.state !== "open" && pull?.state !== "draft" ? [] : auto ? ["hold"] : ["merge"];
+  // GitHub takes no review of one's own pull request.
+  if (!task) return merge.length && !own ? [...merge, "changes"] : merge;
   switch (task.state) {
     case "backlog":
       return behind ? [] : ["start"];
@@ -138,19 +141,6 @@ export function askChanges(work: Work) {
   });
 }
 
-const pulled = (pull: string, state: "open" | "merged"): Change => {
-  return (path, data) => {
-    if (path.startsWith("/work/")) {
-      const work = data as Work;
-      return work.pull?.pull === pull ? { ...work, pull: { ...work.pull, state } } : data;
-    }
-    if (path.split("?")[0] !== "/board") return data;
-    const board = data as Board;
-    const waiting = board.waiting.flatMap((w) => (w.pull?.pull !== pull ? [w] : state === "merged" ? [] : [{ ...w, pull: { ...w.pull, state } }]));
-    return { ...board, waiting };
-  };
-};
-
 // whyKey is where the reason of a decision waits until the user takes it.
 export const whyKey = (pq: PullQuestions, q: PullQuestion) => `why:${pq.pull}:${q.id}`;
 
@@ -186,46 +176,32 @@ export function decide(pq: PullQuestions, q: PullQuestion, o: ReturnType<typeof 
   return left.every((x) => x.answer?.choice === "talk");
 }
 
-// Sure is why a merge asks first: its brief found a high risk, or some checks are red.
-export interface Sure {
-  high: boolean;
-  red: string[];
-}
-
 // sureOf says why to ask before merging, if there is a reason: nothing else asks.
-export function sureOf({ task, pull }: Work, activity: Pick<Activity, "checks">): Sure | undefined {
+export function sureOf({ task, pull }: Work, activity?: Pick<Activity, "checks">): Sure | undefined {
   const gates = task?.rounds?.findLast((r) => r.gates?.length)?.gates || [];
-  const red = [...gates.filter((g) => !g.passed && !g.skipped).map((g) => g.name), ...activity.checks.filter((c) => checkState(c) === "fail").map((c) => c.name)];
+  const failed = (activity?.checks ?? []).filter((c) => checkState(c) === "fail");
+  const red = [...gates.filter((g) => !g.passed && !g.skipped).map((g) => g.name), ...failed.map((c) => c.name)];
   const high = !!pull?.brief?.risks?.some((r) => r.level === "high");
   return high || red.length ? { high, red: [...new Set(red)] } : undefined;
 }
 
-// checked reads the checks of a pull request from GitHub as they are now, and says why to ask before merging. A merge
-// whose checks cannot be read does not go on.
-export async function checked(work: Work): Promise<Sure | undefined | false> {
-  try {
-    return sureOf(work, await api<Activity>(`/pulls/${pullWork(work.pull!.pull)}/activity`));
-  } catch (e) {
-    toast((e as Error).message, { kind: "error", sub: work.pull!.title });
-    return false;
-  }
+// targetOf is the pull request of a work for its merge, with what the app knows of its checks: kamar reads them again
+// from GitHub before it merges, and the commit the user saw is the one that goes in.
+export function targetOf(work: Work): Target {
+  const pull = work.pull!;
+  const activity = peek(`/pulls/${pullWork(pull.pull)}/activity`).data as Activity | undefined;
+  const sure = sureOf(work, activity);
+  return { pull: pull.pull, title: pull.title, sha: pull.head_sha, high: sure?.high, red: sure?.red, pending: activity?.checks?.some((c) => checkState(c) === "running") };
 }
 
-function method() {
-  try {
-    return localStorage.getItem("kamar:merge-method") || "squash";
-  } catch {
-    return "squash";
-  }
+// pullActions are what the menu of a work has for its pull request, besides what can be done from its foot.
+export function pullActions({ pull, task }: Work): Action[] {
+  if (!pull) return [];
+  const on = { pull: pull.pull, title: pull.title };
+  const out: Action[] = [];
+  const busy = task && ["running", "stopping", "queued"].includes(task.state);
+  if ((pull.state === "open" || pull.state === "draft") && !busy) out.push({ does: "close", label: "prs.closeIt", run: () => close(on) });
+  if (pull.state === "closed") out.push({ does: "reopen", label: "prs.reopen", run: () => reopen(on) });
+  if (pull.state === "merged" && pull.merged_alone && !pull.reverted_by) out.push({ does: "revert", label: "prs.revert", run: () => revert(on) });
+  return out;
 }
-
-// merge merges the commit the user saw: GitHub refuses it when another came since.
-export const merge = ({ pull }: Work) =>
-  act(() => api(`/pulls/${pullWork(pull!.pull)}/act`, { action: "merge", method: method(), sha: pull!.head_sha }), {
-    change: both(pulled(pull!.pull, "merged"), oneLess),
-    says: t("detail.merged"),
-    sub: pull!.title,
-  });
-
-export const ready = ({ pull }: Work) =>
-  act(() => api(`/pulls/${pullWork(pull!.pull)}/act`, { action: "ready" }), { change: pulled(pull!.pull, "open"), says: t("detail.readied"), sub: pull!.title });

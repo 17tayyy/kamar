@@ -48,14 +48,14 @@ export type Kept<T> = Loaded<T> & { fresh: boolean };
 
 // useKept is what a path answers, kept up to date, and what this device kept of it until kamar answers. fresh says
 // kamar answered since the app opened, and an error beside the data that the data may be old. A null path is of a page
-// that asks for nothing.
-export function useKept<T>(path: string | null, pace: number): Kept<T> {
+// that asks for nothing, and what is asked for with keeps off is not kept, as what a filter finds.
+export function useKept<T>(path: string | null, pace: number, keeps = true): Kept<T> {
   const live = useData<T>(path, pace);
   const before = useMemo(() => (path ? kept<T>(path) : undefined), [path]);
   const fresh = live.data !== undefined;
   useEffect(() => {
-    if (path && live.data !== undefined) keep(path, live.data);
-  }, [path, live.data]);
+    if (path && keeps && live.data !== undefined) keep(path, live.data);
+  }, [path, live.data, keeps]);
   useEffect(() => {
     if (live.status === 401) forgetKept();
   }, [live.status]);

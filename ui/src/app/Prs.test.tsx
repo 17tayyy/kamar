@@ -1,0 +1,351 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { PrRow, Prs } from "~/data/prs";
+
+type Root = import("react-dom/client").Root;
+
+const frame = { projects: [{ name: "shop", repos: ["acme/shop"], running: 1 }], waiting: 2, pulls: 3, computers: [], accounts: [] };
+const pr = (number: number, more: Partial<PrRow> = {}): PrRow => ({
+  pull: "acme/shop#" + number,
+  number,
+  title: "Pull " + number,
+  repo: "acme/shop",
+  project: "shop",
+  author: "ana",
+  url: "https://github.com/acme/shop/pull/" + number,
+  state: "open",
+  head_sha: "abc",
+  additions: 3,
+  deletions: 1,
+  at: new Date(Date.now() - 60_000).toISOString(),
+  ...more,
+});
+const daysAgo = (n: number) => new Date(new Date().setHours(12, 0, 0, 0) - n * 86_400_000).toISOString();
+const page = (): Prs => ({
+  yours: [pr(1, { task: "t1", state: "draft", summary: "It keeps the cart." }), pr(2, { task: "t2", risk: "high" }), pr(3, { task: "t3", stopped: "cancelled" })],
+  others: [pr(4), pr(5, { state: "draft" })],
+  bots: [pr(6, { author: "dependabot[bot]", robot: true }), pr(7, { author: "renovate[bot]", robot: true })],
+  working: [pr(8, { task: "t8", task_state: "running", phase: "review", round: 2 }), pr(9, { task: "t9", auto: "kamar" })],
+  merged: [pr(10, { state: "merged", alone: true, ships: "pending", at: daysAgo(0) }), pr(11, { state: "merged", at: daysAgo(1) })],
+  recent: 2,
+  more: true,
+  repos: ["acme/shop", "acme/blog"],
+  authors: ["ana", "luis"],
+});
+const pullView = (r: PrRow) => ({ ...r, created: r.at, files: 1, brief_status: "fresh", body: "", head: "b", base: "main", files_touched: [] });
+const task = (id: string, state = "done") => ({ id, state, task: "Job " + id, asked: "", repo: "acme/shop", source: "", created: "", wants_pr: true, can_go_on: true });
+
+let sent: { path: string; body: Record<string, unknown> }[] = [];
+let asked: string[] = [];
+let answers: Record<string, unknown> = {};
+let reply: () => Response = () => Response.json({ done: "merged" });
+let held: Promise<void> | undefined;
+let phone = false;
+let root: Root | undefined;
+let box: HTMLElement;
+let act: typeof import("react").act;
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  localStorage.clear();
+  [sent, asked, held, phone] = [[], [], undefined, false];
+  reply = () => Response.json({ done: "merged" });
+  const all = page();
+  const works = Object.fromEntries(
+    [...all.yours, ...all.others, ...all.bots, ...all.working, ...all.merged].flatMap((r) => {
+      const work = { ...(r.task && { task: task(r.task, r.task_state ?? (r.stopped || "done")) }), pull: pullView(r), own: !!r.task, auto: r.auto };
+      return [["/work/acme/shop/" + r.number, work], ...(r.task ? [["/work/" + r.task, work]] : [])];
+    }),
+  );
+  const activity = {
+    state: { state: "open", mergeable_state: "dirty" },
+    checks: [{ name: "build", status: "completed", conclusion: "success" }],
+    reviews: [],
+    comments: [{ author: "luis", body: "Looks fine", at: daysAgo(1) }],
+    line_comments: [],
+  };
+  answers = {
+    "/me": {},
+    "/frame": frame,
+    "/prs": all,
+    "/machines": [],
+    "/prs/merged?before=acme%2Fshop%2311": { merged: [pr(12, { state: "merged", at: daysAgo(4) })] },
+    "/pulls/acme/shop/4/activity": activity,
+    "/pulls/acme/shop/1/activity": { ...activity, state: {} },
+    "/work/acme/old/70": { pull: { ...pullView(pr(70)), pull: "acme/old#70", title: "An old one", state: "closed" } },
+    ...works,
+  };
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: phone && query.includes("820"), addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal(
+    "EventSource",
+    class {
+      close() {}
+    },
+  );
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    const path = url.replace("/api", "");
+    if (init?.method === "POST") {
+      if (path === "/presence") return Response.json({});
+      sent.push({ path, body: JSON.parse(String(init.body)) });
+      await held;
+      return reply();
+    }
+    asked.push(path);
+    const answer = answers[path] ?? answers[path.split("?")[0]];
+    return answer ? Response.json(answer) : new Promise(() => {});
+  });
+});
+
+afterEach(async () => {
+  if (root) await act(async () => root!.unmount());
+  root = undefined;
+  box?.remove();
+  vi.unstubAllGlobals();
+});
+
+const settle = (ms = 0) => act(() => new Promise<void>((done) => setTimeout(done, ms)));
+
+async function open(address = "/pulls") {
+  history.replaceState(null, "", address);
+  vi.resetModules();
+  act = (await import("react")).act;
+  const { createRoot } = await import("react-dom/client");
+  const { NewShell } = await import("./NewShell");
+  const { TooltipProvider } = await import("~/components/ui/tooltip");
+  box = document.body.appendChild(document.createElement("div"));
+  root = createRoot(box);
+  await act(async () =>
+    root!.render(
+      <TooltipProvider>
+        <NewShell />
+      </TooltipProvider>,
+    ),
+  );
+  await settle(20);
+}
+
+const $ = (selector: string) => document.querySelector<HTMLElement>(selector);
+const panel = () => $('[data-panel="work"]');
+const click = async (el: Element | null | undefined) => {
+  await act(async () => (el as HTMLElement).click());
+  await settle();
+};
+const key = async (k: string) => {
+  await act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })));
+  await settle();
+};
+const type = async (el: HTMLElement | null, text: string) => {
+  await act(async () => {
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, text);
+    el!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
+const inGroup = (group: string) => [...document.querySelectorAll<HTMLElement>(`[data-group="${group}"] [data-pr]`)].map((r) => r.dataset.pr);
+const line = (id: string) => $(`[data-pr="${id}"] [data-line]`)?.textContent;
+const deed = (name: string) => $(`[data-deed="${name}"]`);
+const alerts = () => document.body.textContent;
+const menuOf = async (id: string) => {
+  await act(async () => void $(`[data-pr="${id}"]`)!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 5 })));
+  await settle();
+  return [...document.querySelectorAll<HTMLElement>("[data-does]")].map((b) => b.dataset.does);
+};
+const pullsInBar = () => $('[data-page="pulls"] [title]')?.textContent;
+
+test("the page comes whole with one request, each group with what it has", async () => {
+  await open();
+  expect(asked.filter((p) => p.startsWith("/prs") || p.startsWith("/pulls") || p.startsWith("/work"))).toEqual(["/prs"]);
+  expect([...document.querySelectorAll<HTMLElement>("[data-group]")].map((g) => g.dataset.group)).toEqual(["yours", "others", "working", "merged"]);
+  expect(inGroup("yours")).toEqual(["t1", "t2", "t3"]);
+  expect(inGroup("others")).toEqual(["acme/shop/4", "acme/shop/5"]);
+  await click($("[data-bots]"));
+  expect(inGroup("others")).toEqual(["acme/shop/4", "acme/shop/5", "acme/shop/6", "acme/shop/7"]);
+  expect(line("t1")).toBe("1 · It keeps the cart.");
+  expect(line("t3")).toBe("3 · You cancelled its work");
+  expect(line("acme/shop/4")).toBe("4 · Opened by ana");
+  expect(line("t8")).toContain("round 2");
+  expect(line("t9")).toBe("9 · Goes in on its own once its checks end");
+  expect(line("acme/shop/10")).toBe("10 · Went in on its own · To be released");
+  expect(line("acme/shop/11")).toBe("11 · A person merged it");
+});
+
+test("what a row says when kamar would merge it and something is missing, or it did not work out", async () => {
+  const { lineOf } = await import("./Prs");
+  expect(lineOf(pr(1, { task: "a", misses: { code: "checks", detail: "failed" }, summary: "Never this" }))).toMatch(/^Not merged on its own: \S/);
+  expect(lineOf(pr(1, { task: "a", misses: { code: "size", detail: "500/300" } }))).toContain("500");
+  expect(lineOf(pr(1, { task: "a", stopped: "failed", why: "It ran out of rounds" }))).toBe("Did not work out: it ran out of rounds");
+  expect(lineOf(pr(1, { task: "a", task_state: "queued" }))).toBe("In the queue, to go on");
+  expect(lineOf(pr(1, { reverts: 9 }))).toBe("Undoes PR 9");
+});
+
+test("J and K go through the whole list as it is seen, and closing goes back to the page", async () => {
+  await open();
+  await click($('[data-pr="t3"]'));
+  expect(location.search).toBe("?work=t3");
+  expect($('[data-pr="t3"]')?.getAttribute("aria-current")).toBe("true");
+  await key("j");
+  expect(panel()?.dataset.work).toBe("acme/shop/4");
+  await key("k");
+  await key("k");
+  expect(panel()?.dataset.work).toBe("t2");
+  await key("Escape");
+  expect(panel()).toBeNull();
+  expect(location.pathname + location.search).toBe("/pulls");
+});
+
+test("the links of before open their pull request here, also one that is not in the page", async () => {
+  await open("/pulls/acme/shop/1?tab=changes");
+  expect(location.pathname + location.search).toBe("/pulls?work=acme/shop/1&tab=changes");
+  expect($('[data-pr="t1"]')?.getAttribute("aria-current")).toBe("true");
+  await act(async () => (await import("~/router")).navigate("/pulls/acme/old/70"));
+  await settle(20);
+  expect(panel()?.textContent).toContain("An old one");
+  expect(inGroup("yours")).toHaveLength(3);
+});
+
+test("a draft is merged with one press, which shows at once, in the page and in the bar", async () => {
+  let go = () => {};
+  held = new Promise((done) => (go = done));
+  await open("/pulls?work=t1");
+  await click(deed("merge"));
+  expect(sent).toEqual([{ path: "/pulls/acme/shop/1/act", body: { action: "land", method: "squash", sha: "abc" } }]);
+  expect(inGroup("yours")).toEqual(["t2", "t3"]);
+  expect(inGroup("merged")[0]).toBe("t1");
+  expect(pullsInBar()).toBe("2");
+  await act(async () => go());
+  await settle(20);
+  expect(panel()).toBeNull();
+});
+
+test("one whose checks run is left to go in on its own", async () => {
+  reply = () => Response.json({ done: "waits" });
+  answers["/work/t1"] = { ...(answers["/work/t1"] as object) };
+  await open("/pulls?work=t1");
+  asked = [];
+  delete answers["/prs"];
+  delete answers["/work/t1"];
+  await click(deed("merge"));
+  await settle(20);
+  expect(inGroup("working")).toContain("t1");
+  expect(line("t1")).toBe("1 · Goes in on its own once its checks end");
+  expect(panel()?.dataset.work).toBe("t1");
+  expect(deed("hold")).toBeTruthy();
+  reply = () => Response.json({});
+  await click(deed("hold"));
+  await settle(20);
+  expect(sent.at(-1)?.body).toEqual({ action: "hold" });
+  expect(inGroup("yours")).toContain("t1");
+});
+
+test("a merge kamar cannot do goes back with the reason", async () => {
+  reply = () => Response.json({ error: "conflicts", code: "conflicts" }, { status: 409 });
+  await open("/pulls?work=t1");
+  await click(deed("merge"));
+  await settle(20);
+  expect(inGroup("yours")).toEqual(["t1", "t2", "t3"]);
+  expect(pullsInBar()).toBe("3");
+  expect(alerts()).toContain("It has conflicts with its base");
+});
+
+test("the menu has only what can be done, and asks before a merge with a high risk", async () => {
+  await open();
+  expect(await menuOf("t8")).toEqual(["github", "link"]);
+  expect(await menuOf("t9")).toEqual(["github", "link"]);
+  expect(await menuOf("acme/shop/10")).toEqual(["github", "link"]);
+  expect(await menuOf("t2")).toEqual(["merge", "github", "link"]);
+  await click($('[data-does="merge"]'));
+  expect(sent).toEqual([]);
+  expect($("[data-confirm]")).toBeTruthy();
+  await click(deed("sure"));
+  await settle(20);
+  expect(sent[0].body).toEqual({ action: "land", method: "squash", sha: "abc", sure: true });
+  expect($("[data-confirm]")).toBeNull();
+  expect(inGroup("yours")).not.toContain("t2");
+});
+
+test("a check in red only GitHub knows of is asked about too, and nothing changes", async () => {
+  reply = () => Response.json({ error: "sure", code: "sure", red: ["e2e"], high: false }, { status: 409 });
+  await open();
+  await menuOf("acme/shop/4");
+  await click($('[data-does="merge"]'));
+  await settle(20);
+  expect($("[data-confirm]")?.textContent).toContain("e2e");
+  expect(inGroup("others")).toContain("acme/shop/4");
+});
+
+test("going through them only passes by those that wait for the user", async () => {
+  await open();
+  await click($("[data-review]"));
+  expect(panel()?.dataset.work).toBe("t1");
+  await click(deed("merge"));
+  await settle(20);
+  expect(panel()?.dataset.work).toBe("t2");
+});
+
+test("the conversation of someone else's is read, commented and approved, and what is written is not lost", async () => {
+  await open("/pulls?work=acme/shop/4");
+  await settle(20);
+  expect($("[data-github]")?.textContent).toContain("build");
+  expect($("[data-github]")?.textContent).toContain("conflicts");
+  await click($('[data-work-tab="talk"]'));
+  expect($("[data-talk]")?.textContent).toContain("Looks fine");
+  await type($("[data-talk] textarea"), "One thing");
+  await key("Escape");
+  await click(panel()?.querySelector('[aria-label="Close"]') ?? $('[data-pr="acme/shop/5"]'));
+  await click($('[data-pr="acme/shop/4"]'));
+  await click($('[data-work-tab="talk"]'));
+  expect(($("[data-talk] textarea") as HTMLTextAreaElement).value).toBe("One thing");
+  reply = () => Response.json({ error: "GitHub is down" }, { status: 502 });
+  await click($('[data-talk-does="comment"]'));
+  await settle(20);
+  expect(($("[data-talk] textarea") as HTMLTextAreaElement).value).toBe("One thing");
+  reply = () => Response.json({});
+  await click($('[data-talk-does="comment"]'));
+  await settle(20);
+  expect(sent.at(-1)).toEqual({ path: "/pulls/acme/shop/4/act", body: { action: "comment", body: "One thing" } });
+  await click($('[data-talk-does="approve"]'));
+  expect(sent.at(-1)?.body.action).toBe("approve");
+});
+
+test("one of kamar takes no approval, and its changes go to its agent", async () => {
+  await open("/pulls?work=t1");
+  await settle(20);
+  await click($('[data-work-tab="talk"]'));
+  expect($('[data-talk-does="comment"]')).toBeTruthy();
+  expect($('[data-talk-does="approve"]')).toBeNull();
+  expect($('[data-talk-does="changes"]')).toBeNull();
+  expect(deed("changes")).toBeTruthy();
+});
+
+test("the days before come by their name", async () => {
+  await open();
+  await click($("[data-older]"));
+  await settle(20);
+  expect(inGroup("merged")).toEqual(["acme/shop/10", "acme/shop/11", "acme/shop/12"]);
+  const days = [...document.querySelectorAll<HTMLElement>("[data-day]")].map((d) => d.dataset.day);
+  expect(days[0]).toBe("");
+  expect(days[1]).toMatch(/\d/);
+  expect($("[data-older]")).toBeNull();
+});
+
+test("the filter asks for what kamar keeps, is seen and is taken off with one press", async () => {
+  answers["/prs?closed=1"] = { ...page(), yours: [], others: [], bots: [], working: [], merged: [], recent: 0, more: false, closed: [pr(50, { state: "closed" })] };
+  await open();
+  await click($("[data-filter-button]"));
+  await click($('[data-filter] input[type="checkbox"]'));
+  await settle(20);
+  expect(asked).toContain("/prs?closed=1");
+  expect(location.search).toBe("?closed=1");
+  expect(inGroup("closed")).toEqual(["acme/shop/50"]);
+  await click($("[data-unfilter]"));
+  await settle(20);
+  expect(location.search).toBe("");
+  expect($("[data-unfilter]")).toBeNull();
+  expect(inGroup("yours")).toHaveLength(3);
+});
+
+test("a phone has the filter in its top", async () => {
+  phone = true;
+  await open();
+  expect($("header [data-filter-button]")).toBeTruthy();
+  expect(inGroup("yours")).toHaveLength(3);
+});

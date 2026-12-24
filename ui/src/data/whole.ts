@@ -9,6 +9,9 @@ export interface Work {
   decisions?: PullQuestions;
   doing?: Part;
   lines?: { additions: number; deletions: number };
+  // own says the pull request is of kamar or the user's, and auto who had it go in once its checks pass.
+  own?: boolean;
+  auto?: "user" | "kamar";
 }
 
 export const pullWork = (pull: string) => pull.replace("#", "/");
@@ -27,7 +30,7 @@ export const workAddress = (id: string, column?: Column, review?: boolean) => `/
 
 // pageOf is the page of before that has what an address of the new app opens.
 export function pageOf(address: string): string | undefined {
-  const id = /^\/\?/.test(address) && new URLSearchParams(address.slice(2)).get("work");
+  const id = /^\/(pulls)?\?/.test(address) && new URLSearchParams(address.slice(address.indexOf("?"))).get("work");
   if (!id) return undefined;
   return id.includes("/") ? "/pulls/" + id : "/tasks/" + id;
 }

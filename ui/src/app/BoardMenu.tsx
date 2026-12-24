@@ -1,9 +1,37 @@
-import { ArrowUpToLine, ExternalLink, Link2, Monitor, Play, RotateCcw, Square, type LucideIcon } from "lucide-react";
+import {
+  ArrowUpToLine,
+  CircleSlash,
+  ExternalLink,
+  GitMerge,
+  GitPullRequest,
+  GitPullRequestClosed,
+  Link2,
+  Monitor,
+  Play,
+  RotateCcw,
+  Square,
+  Undo2,
+  type LucideIcon,
+} from "lucide-react";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import type { Action, Does } from "./boardActions";
 
-const icons: Record<Does, LucideIcon> = { open: ExternalLink, start: Play, first: ArrowUpToLine, again: RotateCcw, move: Monitor, link: Link2, stop: Square };
+const icons: Record<Does, LucideIcon> = {
+  open: ExternalLink,
+  start: Play,
+  first: ArrowUpToLine,
+  again: RotateCcw,
+  move: Monitor,
+  merge: GitMerge,
+  hold: CircleSlash,
+  github: ExternalLink,
+  link: Link2,
+  close: GitPullRequestClosed,
+  reopen: GitPullRequest,
+  revert: Undo2,
+  stop: Square,
+};
 
 // BoardMenu is what can be done with a card or a row, and nothing else.
 export function BoardMenu({ actions, close }: { actions: Action[]; close: () => void }) {

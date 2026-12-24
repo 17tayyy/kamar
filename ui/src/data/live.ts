@@ -125,10 +125,10 @@ export class Live {
     }
   }
 
-  // boardMoved marks as old only the board and what is open of it, which move every few seconds while something runs.
+  // boardMoved marks as old only the board, the pull requests and what is open of them, which move every few seconds while something runs.
   private boardMoved() {
     for (const [path, list] of this.lists) {
-      if (path.split("?")[0] !== "/board" && !path.startsWith("/work/")) continue;
+      if (!["/board", "/prs"].includes(path.split("?")[0]) && !path.startsWith("/work/")) continue;
       list.stale = true;
       this.plan(path, list);
     }

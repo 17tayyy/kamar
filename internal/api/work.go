@@ -126,20 +126,12 @@ func (s *Server) addPull(ctx context.Context, v *workView, p store.Pull) error {
 	if len(pq.Questions) > 0 {
 		v.Decisions = &pq
 	}
-	me, err := s.userLogin()
-	if err != nil {
-		return err
-	}
-	v.Own = p.TaskID != "" || me != "" && strings.EqualFold(me, p.Pull.Author)
-	if !p.Pull.Open() {
-		return nil
-	}
 	b, err := s.prReads(ctx, "", prFilter{})
 	if err != nil {
 		return err
 	}
 	row, _ := b.row(p)
-	v.Auto = row.Auto
+	v.Own, v.Auto = p.TaskID != "" || row.Mine, row.Auto
 	return nil
 }
 

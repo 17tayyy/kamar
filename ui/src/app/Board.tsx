@@ -13,7 +13,7 @@ import { BoardRow } from "./BoardRow";
 import { startIssue } from "./boardActions";
 import { focus } from "./look";
 import { StateIcon, type Standing } from "./StateIcon";
-import { firstWait } from "./WorkPanel";
+import { firstWait } from "./beside";
 
 const columns: Column[] = ["issues", "working", "waiting", "ended"];
 const headed: Record<Column, Standing> = {

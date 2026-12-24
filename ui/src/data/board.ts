@@ -80,6 +80,7 @@ export interface BoardPull {
   state: string;
   additions: number;
   deletions: number;
+  head_sha?: string;
   rounds?: number;
   risk?: "high" | "medium" | "low";
   image?: { round: number; name: string; url: string };

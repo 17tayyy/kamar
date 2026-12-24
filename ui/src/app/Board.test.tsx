@@ -413,7 +413,7 @@ test("the menu has only what can be done with each card", async () => {
   expect(await menuOf("i2")).toEqual(["open", "first", "move", "link"]);
   expect(await menuOf("acme/blog#57")).toEqual(["open", "start", "link"]);
   expect(await menuOf("r1")).toEqual(["open", "move", "link", "stop"]);
-  expect(await menuOf("p1")).toEqual(["open", "link"]);
+  expect(await menuOf("p1")).toEqual(["open", "merge", "link"]);
   expect(await menuOf("e1")).toEqual(["open", "link"]);
   expect(await menuOf("e2")).toEqual(["open", "again", "move", "link"]);
   await choose("e1", "link");

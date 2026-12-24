@@ -67,6 +67,9 @@ type prRow struct {
 	Pending bool      `json:"pending,omitempty"`
 	// Auto says it is merged once its checks pass, asked by the user or by kamar.
 	Auto string `json:"auto,omitempty"`
+	// Mine says the user opened it, and Robot that a robot did.
+	Mine  bool `json:"mine,omitempty"`
+	Robot bool `json:"robot,omitempty"`
 	// Stopped is failed or cancelled, for one whose task did not make it, with why.
 	Stopped string      `json:"stopped,omitempty"`
 	Why     string      `json:"why,omitempty"`
@@ -117,17 +120,16 @@ const (
 	closedMost = 200
 )
 
-// groupOf is the group of an open pull request: r is what its line says already, t its task when kamar has it, and me
-// the user on GitHub, empty when kamar does not know.
-func groupOf(r prRow, t *store.Task, me string) prGroup {
+// groupOf is the group of an open pull request: r is what its line says already, and t its task when kamar has it.
+func groupOf(r prRow, t *store.Task) prGroup {
 	switch {
 	case t != nil && goesOn(t.State):
 		return groupWorking
 	case r.Auto != "" && !r.Red:
 		return groupWorking
-	case r.Task != "" || r.Reverts != 0 || me != "" && strings.EqualFold(r.Author, me):
+	case r.Task != "" || r.Reverts != 0 || r.Mine:
 		return groupYours
-	case isRobot(r.Author):
+	case r.Robot:
 		return groupBots
 	}
 	return groupOthers
@@ -222,6 +224,8 @@ func replyPrs(w http.ResponseWriter, v any, err error) {
 type prReads struct {
 	boardReads
 	filter prFilter
+	// me is the user on GitHub, empty when kamar does not know.
+	me string
 	// repos are kamar's, by their names in lower case.
 	repos map[string]config.Repo
 	// checked, auto and byKamar are flags of the pull requests, by pullKeyOf, and alone the ones kamar merged by itself.
@@ -267,6 +271,9 @@ func (s *Server) prReads(ctx context.Context, project string, f prFilter) (*prRe
 	}
 	for _, r := range releases {
 		b.releases[strings.ToLower(r.Repo)] = true
+	}
+	if b.me, err = s.userLogin(); err != nil {
+		return nil, err
 	}
 	b.out, err = b.shipped(time.Time{})
 	return b, err
@@ -351,10 +358,6 @@ func (b *prReads) open(v *prsView) ([]prRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	me, err := b.userLogin()
-	if err != nil {
-		return nil, err
-	}
 	has := map[string]bool{}
 	var stopped, drafts, waiting []prRow
 	for _, p := range pulls {
@@ -364,7 +367,7 @@ func (b *prReads) open(v *prsView) ([]prRow, error) {
 			continue
 		}
 		row, t := b.row(p)
-		switch groupOf(row, t, me) {
+		switch groupOf(row, t) {
 		case groupWorking:
 			if t != nil && goesOn(t.State) {
 				b.goingOn(&row, *t, live)
@@ -443,7 +446,7 @@ func (b *prReads) row(p store.Pull) (prRow, *store.Task) {
 	key := pullKeyOf(p.Repo, p.Pull.Number)
 	r := prRow{Pull: key, Number: p.Pull.Number, Task: p.TaskID, Title: p.Pull.Title, Repo: p.Repo, Project: b.projects[strings.ToLower(p.Repo)],
 		Author: p.Pull.Author, URL: p.Pull.URL, State: p.Pull.State, HeadSHA: p.Pull.HeadSHA, Overlaps: b.overlaps[key],
-		At: moment(p.Pull.Created)}
+		Mine: b.me != "" && strings.EqualFold(p.Pull.Author, b.me), Robot: isRobot(p.Pull.Author), At: moment(p.Pull.Created)}
 	if !b.counting {
 		r.Risk, r.Summary = briefed(p)
 	}
