@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -199,6 +200,108 @@ func TestWhatKamarRefusesSaysWhyWithACode(t *testing.T) {
 		if before, _ := Every(was); fmt.Sprint(before) != fmt.Sprint(mustEvery(t, live)) {
 			t.Errorf("%s refused changed the settings", c.key)
 		}
+	}
+}
+
+func TestASettingSavedWritesNothingElse(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaults, err := Defaults()
+	if err != nil {
+		t.Fatal(err)
+	}
+	texts := map[string]string{"memory": "4G", "claude_config": "~/.claude-work", "chat.claude_config": "~/.claude-work", "github.web": "https://github.example.com",
+		"github.api": "https://github.example.com/api/v3", "notify.webhook.url": "https://hooks.example.com", "notify.contact": "mailto:me@example.com",
+		"strange.zone": "Europe/Madrid"}
+	// Saying these two as kamar comes with them has always written it.
+	said := map[string]string{"chat.permission": "chat:\n  permission: auto\n", "chat.idle": "chat:\n  idle: 30m\n"}
+	for _, o := range Options {
+		other := "learn: false\n"
+		if o.Takes.Form == FormSecret {
+			// A webhook with no address keeps no secret.
+			other += "notify:\n  webhook:\n    url: https://hooks.example.com\n"
+		}
+		var v any
+		switch o.Takes.Kind {
+		case KindYesNo:
+			v = defaults[o.Key] != true
+		case KindNumber:
+			if v = o.Takes.Max; v == defaults[o.Key] {
+				v = o.Takes.Min
+			}
+		case KindText:
+			if v = "other"; texts[o.Key] != "" {
+				v = texts[o.Key]
+			}
+		case KindTime:
+			v = "05:45"
+		case KindDuration:
+			v = "7m"
+		case KindOne:
+			for _, option := range o.Takes.Options {
+				if option != defaults[o.Key] && option != "any" {
+					v = option
+				}
+			}
+		case KindList:
+			if v = []string{"other"}; o.Takes.Form == FormTrackers {
+				v = []config.ErrorTracker{{Name: "production", URL: "https://errors.example.com", Token: "ERRORS_TOKEN"}}
+			} else if len(o.Takes.Options) > 0 {
+				v = o.Takes.Options[2:3]
+			}
+		}
+		if v == nil || o.Key == "learn" || o.Key == "machine" {
+			continue
+		}
+		path := filepath.Join(t.TempDir(), "kamar.yaml")
+		if err := os.WriteFile(path, []byte(other), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		live, err := config.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		to, _ := json.Marshal(v)
+		if _, _, err := Set(live, o.Key, to, noComputers); err != nil {
+			t.Errorf("%s to %s: %v", o.Key, to, err)
+			continue
+		}
+		changed, _ := os.ReadFile(path)
+		if string(changed) == other && o.Key != "pull_decisions.on" {
+			t.Errorf("%s to %s wrote nothing", o.Key, to)
+		}
+		back, _ := json.Marshal(defaults[o.Key])
+		if o.Takes.Form == FormSecret {
+			back = []byte(`""`)
+		}
+		// Back to how kamar comes, it leaves the file, and whatever it wrote besides itself is still there.
+		if _, _, err := Set(live, o.Key, back, noComputers); err != nil {
+			t.Errorf("%s back to %s: %v", o.Key, back, err)
+			continue
+		}
+		if yaml, _ := os.ReadFile(path); string(yaml) != other+said[o.Key] {
+			t.Errorf("%s to %s and back leaves in kamar.yaml:\n%s\nit had, once changed:\n%s", o.Key, to, yaml, changed)
+		}
+	}
+}
+
+func TestWhatIsWrittenByHandStaysThoughItIsHowKamarComes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "kamar.yaml")
+	byHand := "prompt_notes:\n  max: 5 # as it comes, on purpose\n  min_score: 8\nchat:\n  permission: auto # so it stays\n  idle: 30m\n"
+	if err := os.WriteFile(path, []byte(byHand), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	live, err := config.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range map[string]string{"prompt_notes.min_score": `9`, "chat.idle": `"45m"`} {
+		if _, _, err := Set(live, key, json.RawMessage(value), noComputers); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := strings.NewReplacer("min_score: 8", "min_score: 9", "idle: 30m", "idle: 45m").Replace(byHand)
+	if yaml, _ := os.ReadFile(path); string(yaml) != want {
+		t.Errorf("kamar.yaml is\n%s\nnot\n%s", yaml, want)
 	}
 }
 

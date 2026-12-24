@@ -73,9 +73,9 @@ func factory() config.Config { return config.Fixed(config.Config{}).Get() }
 // errMoved is why a change made over what kamar.yaml had is made again: it has something else now.
 var errMoved = errors.New("the settings changed meanwhile")
 
-// Set changes the setting of a key to value, given as JSON, as Settings does: the block it is in is saved as it is at
-// that moment with that one value changed, so it passes the same checks and what others save meanwhile stays. It says
-// what the setting was and is, and answers a Refusal when kamar does not take the value.
+// Set changes the setting of a key to value, given as JSON, as Settings does: the block it is in passes the same checks
+// with that one value changed, over what kamar.yaml has at that moment, and only what that value changes is written. It
+// says what the setting was and is, and answers a Refusal when kamar does not take the value.
 func Set(live *config.Live, key string, value json.RawMessage, machine Machines) (before, after any, err error) {
 	o, ok := Find(key)
 	if !ok {
@@ -96,13 +96,23 @@ func Set(live *config.Live, key string, value json.RawMessage, machine Machines)
 		if err := in.check(was, machine); err != nil {
 			return nil, nil, refusal(o, value, err)
 		}
+		// The same block with nothing changed, to tell what the value changes from what a block writes of itself, such as
+		// a default nobody set. What is wrong with it is not for this change to say.
+		same, err := changeOf(was, key, nil)
+		if err != nil {
+			return nil, nil, err
+		}
+		_ = same.check(was, machine)
 		// The computers are looked up in the store, so the change is checked before Update holds kamar.yaml, and
 		// made again when it is no longer over what kamar.yaml has.
 		err = live.Update(func(c *config.Config) error {
 			if !reflect.DeepEqual(Of(*c), Of(was)) {
 				return errMoved
 			}
-			in.apply(c)
+			without, with := *c, *c
+			same.apply(&without)
+			in.apply(&with)
+			keepChanged(reflect.ValueOf(c).Elem(), reflect.ValueOf(without), reflect.ValueOf(with))
 			return nil
 		})
 		if errors.Is(err, errMoved) {
@@ -116,34 +126,56 @@ func Set(live *config.Live, key string, value json.RawMessage, machine Machines)
 	}
 }
 
+// keepChanged writes in to what differs between without and with, and leaves the rest of it alone.
+func keepChanged(to, without, with reflect.Value) {
+	if to.Kind() != reflect.Struct {
+		if !reflect.DeepEqual(without.Interface(), with.Interface()) {
+			to.Set(with)
+		}
+		return
+	}
+	for i := range to.NumField() {
+		if to.Field(i).CanSet() {
+			keepChanged(to.Field(i), without.Field(i), with.Field(i))
+		}
+	}
+}
+
 // changeOf is the change that gives the setting of a key its new value: the block it is in as was has it, with that one
-// value changed.
+// value changed, or none when value is nil.
 func changeOf(was config.Config, key string, value json.RawMessage) (Change, error) {
 	var in Change
 	parts := strings.Split(key, ".")
 	body := map[string]any{}
 	if parts[0] == "update" {
-		body["update"] = map[string]any{parts[1]: value}
+		hold := map[string]any{}
+		if value != nil {
+			hold[parts[1]] = value
+		}
+		body["update"] = hold
 	} else {
 		tree, err := treeOf(was)
 		if err != nil {
 			return in, err
 		}
-		at := tree
-		for _, part := range parts[:len(parts)-1] {
-			at = at[part].(map[string]any)
-		}
-		at[parts[len(parts)-1]] = value
-		switch key {
-		case "pull_decisions.on":
-			// Turned on or off on its own, it is the mode that follows.
-			delete(at, "mode")
-		case "pull_decisions.mode":
-			at["on"] = strings.Trim(string(value), `" `) != config.DecideOff
-		}
-		if key == "notify.webhook.secret" && strings.TrimSpace(strings.Trim(string(value), `"`)) == "" {
-			// Set on its own, an empty secret is taken away rather than kept.
-			at["remove_secret"] = true
+		if value != nil {
+			at := tree
+			for _, part := range parts[:len(parts)-1] {
+				at = at[part].(map[string]any)
+			}
+			at[parts[len(parts)-1]] = value
+			switch key {
+			case "pull_decisions.on":
+				// Turned on or off on its own, it is the mode that follows.
+				delete(at, "mode")
+			case "pull_decisions.mode":
+				at["on"] = strings.Trim(string(value), `" `) != config.DecideOff
+			case "notify.webhook.secret":
+				// Set on its own, an empty secret is taken away rather than kept.
+				if strings.TrimSpace(strings.Trim(string(value), `"`)) == "" {
+					at["remove_secret"] = true
+				}
+			}
 		}
 		body[parts[0]] = tree[parts[0]]
 	}
