@@ -1,0 +1,413 @@
+import { ChevronRight, File, FileQuestion, GitPullRequest, LaptopMinimal, PlugZap } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Markdown } from "~/components/work/Markdown";
+import { again, load, useData } from "~/data/api";
+import { brainAddress, isNote, kindOf, noteAsks, noteRef, noteWork, openOver, renamed, type NoteChange, type NoteGone, type NoteTask, type NoteWhole } from "~/data/brainPage";
+import type { FrameData } from "~/data/frame";
+import { pullWork } from "~/data/whole";
+import { t, tn } from "~/i18n";
+import { useShortcuts } from "~/lib/keyboard";
+import { cn } from "~/lib/utils";
+import { link, navigate } from "~/router";
+import { ago, at as whenIs, shortRepo } from "~/work/format";
+import { changePath, day, findingText, linked } from "~/work/notes";
+import { isPlace, type Beside } from "./beside";
+import { placeName, Whose } from "./Brain";
+import { kindLook, noteActions, noteHere } from "./brainView";
+import { Loading } from "./Loading";
+import { focus, plainButton } from "./look";
+import { leaveField, PanelTop, useFocusBack } from "./PanelTop";
+import { StateIcon, taskStanding } from "./StateIcon";
+import { box, H3, item, Point } from "./WorkParts";
+
+interface Props {
+  id: string;
+  beside: Beside;
+  address: string;
+  frame: FrameData;
+  phone: boolean;
+  wide: boolean;
+  setWide: (wide: boolean) => void;
+}
+
+// NotePanel is a note of the brain, open beside any page: drawn whole from one answer.
+export function NotePanel({ id, beside: { page, known, at: place, list, total, address: to, closed, seen }, address, frame, phone, wide, setWide }: Props) {
+  // A note asked for by its name or by a path it had is the same one once the address has the path it has now.
+  const [moved, setMoved] = useState({ to: "", ref: "" });
+  const ref = moved.to === id ? moved.ref : noteRef(id);
+  const { data, error, status } = useData<NoteWhole | NoteGone>(noteAsks(ref));
+  const path = data && !data.gone ? data.path : undefined;
+  useEffect(() => {
+    if (!path || noteWork(path) === id) return;
+    setMoved({ to: noteWork(path), ref });
+    navigate(renamed(address, path), true);
+  }, [path, id, ref, address]);
+
+  const at = list.findIndex((p) => isPlace(p, id));
+  const step = (by: number) => {
+    const next = at < 0 ? undefined : list[at + by];
+    if (next) navigate(to(next, false), true);
+  };
+  const close = () => navigate(closed);
+  const full = wide && !phone;
+  useShortcuts([
+    { keys: "j", run: () => step(1) },
+    { keys: "k", run: () => step(-1) },
+    { keys: "f", run: () => !phone && setWide(!wide) },
+    { keys: "escape", run: close },
+  ]);
+  useEffect(() => {
+    if (!full && !phone && known) document.querySelector(seen)?.scrollIntoView?.({ block: "nearest" });
+  }, [id, full, phone, known, seen]);
+  useFocusBack();
+  // Those beside it come behind it, so that passing to them shows no wait.
+  const near = [list[at - 1], list[at + 1]].map((p) => (p && at >= 0 && isNote(p.id) ? noteAsks(noteRef(p.id)) : "")).join(" ");
+  const drawn = !!data;
+  useEffect(() => {
+    if (drawn) for (const path of near.split(" ").filter(Boolean)) void load(path);
+  }, [drawn, near]);
+  return (
+    <aside
+      aria-label={data?.title ?? place?.title ?? t("knows.note")}
+      className={cn(
+        "flex min-w-0 flex-col bg-app-bg text-app text-app-fg",
+        phone ? "fixed inset-0 z-40 text-[15px]" : full ? "flex-1" : "w-app-aside shrink-0 border-app-line border-s",
+      )}
+      data-panel="work"
+      data-wide={full || undefined}
+      data-work={id}
+      onKeyDown={leaveField}
+    >
+      <PanelTop
+        actions={path ? noteActions(path) : []}
+        at={at}
+        close={close}
+        n={total ?? list.length}
+        page={page}
+        phone={phone}
+        setWide={setWide}
+        step={step}
+        where={t("knows.note")}
+        wide={wide}
+      />
+      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-color:var(--app-track)_transparent] [scrollbar-width:thin]" key={id}>
+        <div className={cn("relative flex min-h-full min-w-0 flex-col px-5 pt-1.5 pb-7 phone:px-4", full && "mx-auto w-full max-w-198 px-9 pt-7.5")}>
+          {data?.gone ? (
+            <Gone note={data} />
+          ) : data ? (
+            <Note address={address} frame={frame} note={data} />
+          ) : error ? (
+            <Missing name={noteRef(id)} never={status === 404} path={noteAsks(ref)} why={error} />
+          ) : (
+            <Loading />
+          )}
+        </div>
+      </div>
+      {/* The foot, always in sight, is where a note is corrected and forgotten, once it can be. */}
+    </aside>
+  );
+}
+
+function Missing({ never, name, path, why }: { never: boolean; name: string; path: string; why: string }) {
+  const Icon = never ? FileQuestion : PlugZap;
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-app-mut" role="alert">
+      <Icon className="size-5" />
+      <p className="wrap-anywhere">{never ? t("knows.never") : why}</p>
+      {never ? (
+        <a className={cn(plainButton, focus)} data-find="" {...link(brainAddress({ q: name.replace(/^.*\/|\.md$/g, "").replaceAll("-", " ") }))}>
+          {t("knows.neverFind")}
+        </a>
+      ) : (
+        <button className={cn(plainButton, focus)} onClick={() => again(path)} type="button">
+          {t("gate.retry")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+const Title = ({ children }: { children: string }) => <h2 className="mb-2.5 text-pretty font-semibold text-lg leading-[1.32] tracking-[-.016em] wrap-anywhere">{children}</h2>;
+
+function Gone({ note: n }: { note: NoteGone }) {
+  return (
+    <div data-gone="">
+      <Title>{n.title}</Title>
+      <p>{t("knows.gone")}</p>
+      <p className="mt-1 text-app-mut text-app-sm">{[t("knows.goneWhen", { when: ago(n.at) }), n.by].filter(Boolean).join(" · ")}</p>
+      <Changes changes={n.changes} />
+    </div>
+  );
+}
+
+function Note({ note: n, address, frame }: { note: NoteWhole; address: string; frame: FrameData }) {
+  const kind = kindOf(n.kind);
+  const { icon: Icon, color } = kindLook[kind];
+  const reads = Object.values(n.reads).reduce((sum, x) => sum + x, 0);
+  return (
+    <>
+      <p className="mb-2 flex flex-wrap items-center gap-x-3.25 gap-y-1 text-app-mut text-app-sm">
+        <span className="flex items-center gap-1.5" data-whose="">
+          <Whose frame={frame} named of={n} />
+          {placeName(n)}
+        </span>
+        <span className="flex items-center gap-1.5" data-note-kind={kind}>
+          <Icon aria-hidden="true" className={cn("size-3.5", color)} />
+          {t(`knows.${kind}`)}
+        </span>
+        {n.archived && <span>{t("knows.isArchived")}</span>}
+      </p>
+      <Title>{n.title}</Title>
+      <div data-body="">
+        <Markdown className="text-[length:inherit] text-app-fg2 [&_strong]:text-app-fg" text={linked(n.body, (name) => noteHere(name, address))} />
+      </div>
+      {!!n.given.files?.length && (
+        <div data-files="">
+          <H3>{t("knows.files")}</H3>
+          <ul className="flex flex-wrap gap-1.5">
+            {n.given.files.map((f) => (
+              <li className="flex min-w-0 items-center gap-1.25 rounded-app-badge bg-app-soft px-1.75 py-0.75 font-mono text-app-xs" key={f}>
+                <File aria-hidden="true" className="size-3 shrink-0 text-app-mut" />
+                <span className="min-w-0 wrap-anywhere">{f}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <Origin address={address} note={n} />
+      <Tasks address={address} note={n} />
+      {reads > 0 && (
+        <p className="mt-2.5 text-app-mut text-app-sm" data-reads="">
+          {tn("knows.reads", reads)}
+        </p>
+      )}
+      <Changes changes={n.changes} />
+      <More address={address} note={n} />
+    </>
+  );
+}
+
+const pressed = cn(item, "hover:bg-app-hov", focus, "focus-visible:-outline-offset-2");
+
+function Origin({ note: { origin: o }, address }: { note: NoteWhole; address: string }) {
+  const number = o?.pull?.split("#")[1] ?? "";
+  const says = !o
+    ? t("knows.from.none")
+    : o.from === "task"
+      ? t(o.gone ? "knows.from.taskGone" : "knows.from.task")
+      : o.from === "pull"
+        ? t(o.by ? `knows.from.pull.${o.by}` : "knows.from.pull", { n: number })
+        : t("knows.from.computer", { machine: o.machine ?? "" });
+  const opens = o?.from === "task" && !o.gone ? o.task : o?.from === "pull" ? pullWork(o.pull!) : undefined;
+  const when = o?.day && day(o.day + "T12:00:00");
+  const icon =
+    o?.from === "pull" ? (
+      <GitPullRequest aria-hidden="true" className="size-3.5 shrink-0 text-app-mut" />
+    ) : o?.from === "computer" ? (
+      <LaptopMinimal aria-hidden="true" className="size-3.5 shrink-0 text-app-mut" />
+    ) : (
+      o?.state && <StateIcon standing={taskStanding({ state: o.state })} />
+    );
+  const inside = (
+    <>
+      {icon}
+      <span className="min-w-0 flex-1">
+        <span className="block wrap-anywhere">{o?.title ? says : <span className={cn(!o && "text-app-mut")}>{says}</span>}</span>
+        {o?.title && <span className="block truncate text-app-mut text-app-sm">{o.title}</span>}
+      </span>
+      {when && <span className="shrink-0 text-app-mut text-app-sm">{when}</span>}
+      {opens && <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-app-mut" />}
+    </>
+  );
+  return (
+    <div data-origin={o?.from ?? "none"}>
+      <H3>{t("knows.from")}</H3>
+      <div className={box}>
+        {opens ? (
+          <a className={pressed} {...link(openOver(opens, address))}>
+            {inside}
+          </a>
+        ) : (
+          <div className={item}>{inside}</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const firstTasks = 5;
+
+// taskSays is what a piece of work said of the note, and what its reviewer had to say again.
+function taskSays(x: NoteTask): string {
+  const why = (said: string, because?: string) => (because ? t("knows.said.why", { said, why: because }) : said);
+  return [x.running && t("knows.task.running"), x.said && why(t(`knows.said.${x.said}`), x.why), x.repeated && why(t("knows.said.repeated"), x.repeated_why)]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function Tasks({ note: n, address }: { note: NoteWhole; address: string }) {
+  const [all, setAll] = useState(false);
+  return (
+    <div data-tasks="">
+      <H3 more={n.used || undefined}>{t("knows.tasks")}</H3>
+      {!n.tasks.length && <p className="text-app-mut">{t("knows.tasks.none")}</p>}
+      {n.tasks.length > 0 && (
+        <div className={box}>
+          {(all ? n.tasks : n.tasks.slice(0, firstTasks)).map((x) => {
+            const says = taskSays(x);
+            const inside = (
+              <>
+                {x.state && <StateIcon standing={taskStanding({ state: x.state })} />}
+                <span className="min-w-0 flex-1">
+                  <span className={cn("block wrap-anywhere", x.gone && "text-app-mut")}>{x.title || t("knows.task.gone")}</span>
+                  {says && <span className="block wrap-anywhere text-app-mut text-app-sm">{says}</span>}
+                </span>
+                {x.at && !x.running && <span className="shrink-0 text-app-mut text-app-sm">{ago(x.at)}</span>}
+              </>
+            );
+            return x.gone ? (
+              <div className={item} data-note-task={x.task} key={x.task}>
+                {inside}
+              </div>
+            ) : (
+              <a className={pressed} data-note-task={x.task} key={x.task} {...link(openOver(x.task, address))}>
+                {inside}
+              </a>
+            );
+          })}
+        </div>
+      )}
+      {!all && n.tasks.length > firstTasks && (
+        <button
+          className={cn("mt-2 cursor-pointer text-app-mut text-app-sm hover:text-app-fg phone:min-h-app-touch", focus)}
+          data-tasks-more=""
+          onClick={() => setAll(true)}
+          type="button"
+        >
+          {t("knows.tasks.more")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+// Changes are the versions of a note. Each opens in the page of before, where it is seen line by line and undone.
+function Changes({ changes }: { changes: NoteChange[] }) {
+  if (!changes.length) return null;
+  return (
+    <div data-changes="">
+      <H3>{t("knows.history")}</H3>
+      <div className={box}>
+        {changes.map((c) => (
+          <a className={pressed} data-change={c.seq} key={c.seq} {...link(changePath(c.seq))}>
+            <span className="min-w-0 flex-1">
+              {t(`knows.did.${c.what}`)}
+              {c.by && <span className="text-app-mut"> · {c.by_kamar ? "kamar" : c.by}</span>}
+            </span>
+            <time className="shrink-0 text-app-mut text-app-sm" dateTime={c.at} title={whenIs(c.at)}>
+              {day(c.at)}
+            </time>
+          </a>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <>
+      <dt className="text-app-mut">{label}</dt>
+      <dd className="min-w-0 wrap-anywhere">{children}</dd>
+    </>
+  );
+}
+
+function givenTo({ given: g }: NoteWhole): string {
+  if (g.sessions) return t("knows.given.sessions");
+  if (g.to !== "repos") return t(g.to === "all" ? "knows.given.all" : "knows.given.nobody");
+  return (g.repos ?? []).map((r) => t(r.start ? "knows.given.start" : "knows.given.files", { repo: shortRepo(r.repo) })).join(" · ");
+}
+
+// How a note reached the user's sessions that read it.
+const readVias = ["prompt", "file", "search", "index", "other"] as const;
+
+function More({ note: n, address }: { note: NoteWhole; address: string }) {
+  const [open, setOpen] = useState(false);
+  const [raw, setRaw] = useState(false);
+  const said = (["helped", "unused", "confused", "repeated"] as const)
+    .filter((k) => n.said[k])
+    .map((k) => `${t(`knows.said.${k}`)}: ${n.said[k]}`)
+    .join(" · ");
+  const reads = readVias
+    .filter((v) => n.reads[v])
+    .map((v) => `${t(`metrics.notes.via.${v}`)}: ${n.reads[v]}`)
+    .join(" · ");
+  return (
+    <div className="mt-5.5" data-more="">
+      <button
+        aria-expanded={open}
+        className={cn("flex cursor-pointer items-center gap-1.5 font-semibold text-app-sm phone:min-h-app-touch phone:text-sm", focus)}
+        onClick={() => setOpen(!open)}
+        type="button"
+      >
+        <ChevronRight aria-hidden="true" className={cn("size-3.5 text-app-mut", open && "rotate-90")} />
+        {t("knows.more")}
+      </button>
+      {open && (
+        <>
+          <dl className="mt-2 grid grid-cols-[max-content_1fr] gap-x-5 gap-y-1.5 text-app-sm">
+            <Fact label={t("knows.f.file")}>{n.path}</Fact>
+            <Fact label={t("knows.f.name")}>{n.name}</Fact>
+            {n.type && <Fact label={t("knows.f.type")}>{n.type}</Fact>}
+            {n.description && <Fact label={t("knows.f.description")}>{n.description}</Fact>}
+            {!!n.tags?.length && <Fact label={t("knows.f.tags")}>{n.tags.join(", ")}</Fact>}
+            {!!n.sources?.length && <Fact label={t("knows.f.sources")}>{n.sources.join(", ")}</Fact>}
+            <Fact label={t("knows.f.given")}>{givenTo(n)}</Fact>
+            {said && <Fact label={t("knows.f.said")}>{said}</Fact>}
+            {reads && <Fact label={t("knows.f.reads")}>{reads}</Fact>}
+            {n.verified && <Fact label={t("knows.f.verified")}>{day(n.verified)}</Fact>}
+            {n.checked && <Fact label={t("knows.f.checked")}>{ago(n.checked)}</Fact>}
+            {n.error && <Fact label={t("knows.f.error")}>{n.error}</Fact>}
+          </dl>
+          {!!n.findings?.length && (
+            <>
+              <H3>{t("knows.f.findings")}</H3>
+              {n.findings.map((f) => (
+                <Point icon={FileQuestion} key={f.ref + f.message}>
+                  {[f.ref, findingText(f.message)].filter(Boolean).join(": ")}
+                </Point>
+              ))}
+            </>
+          )}
+          {n.around.length > 0 && (
+            <>
+              <H3>{t("knows.f.around")}</H3>
+              <div className={box}>
+                {n.around.map((x) => {
+                  const { icon: Icon, color } = kindLook[kindOf(x.kind)];
+                  return (
+                    <a className={pressed} data-around={x.path} key={x.path} {...link(noteHere(x.path, address))}>
+                      <Icon aria-hidden="true" className={cn("size-3.5 shrink-0", color)} />
+                      <span className="min-w-0 flex-1">
+                        <span className={cn("block wrap-anywhere", x.archived && "text-app-mut")}>{x.title}</span>
+                        <span className="block text-app-mut text-app-sm">
+                          {t(`knows.around.${x.how}`)}
+                          {x.archived && ` · ${t("knows.isArchived")}`}
+                        </span>
+                      </span>
+                    </a>
+                  );
+                })}
+              </div>
+            </>
+          )}
+          <button aria-pressed={raw} className={cn(plainButton, "mt-4", focus)} data-markdown="" onClick={() => setRaw(!raw)} type="button">
+            {t(raw ? "knows.text" : "knows.markdown")}
+          </button>
+          {raw && <pre className="mt-3 rounded-app-card bg-app-soft p-3 font-mono text-app-xs leading-5 wrap-anywhere whitespace-pre-wrap">{n.content}</pre>}
+        </>
+      )}
+    </div>
+  );
+}
