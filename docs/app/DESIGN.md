@@ -305,6 +305,18 @@ again.
 - Sentence case, no full stop in labels and buttons, no exclamation marks, no emoji.
 - Every text is in English and Spanish, in `ui/src/strings/`.
 
+## The notices
+
+- One tells only what needs the user, once: what ends well is on the board, and says nothing.
+- It is understood without opening kamar. The title says what happened and in which project, "No ha salido · web"; the
+  body, what it is about, why, and what is recommended, "Recomendada: Dejarlo así", each on its own line.
+- Why a task stopped is said in kamar's own words. The error of a program is not sent: "Falló con un error: está en su
+  página".
+- It names the thing and never where it is listed: neither the Inbox nor the board.
+- Pressing it opens that same thing: the task, the pull request, the proposal, the conversation or the guard.
+- A pull request tells when it waits for the user and kamar has nothing left to do on it, or after an hour, and then it says
+  what it lacks.
+
 ## Keys
 
 `/` searches, `C` notes an idea and `Esc` closes what is open. `Ctrl K` also searches and `Ctrl ,` opens the settings.

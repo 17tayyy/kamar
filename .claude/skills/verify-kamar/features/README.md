@@ -47,6 +47,8 @@ labeled bullets pairing each action with its exact command and what proves it) a
   evidence, in the web, the terminal and the MCP tools.
 - [The inbox](./inbox.md): the home page, with what waits for the user, the notices and what merged by itself, and
   the quick view of the one picked: merging a pull request and answering a question from there.
+- [The notices](./notices.md): what kamar tells the user on their devices and on a webhook, once each thing, with a switch
+  for each type.
 - [The review of the inbox](./inbox-review.md): an agent's decisions on what waits, one at a time, with batches and
   what does not need the user, from the inbox's Review.
 - [Answer or go on](./answer-and-go-on.md): answering a task's question, or telling a stopped task how to go on, from
