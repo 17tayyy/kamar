@@ -234,7 +234,7 @@ func (s *Store) EndWords(path string) error {
 	return err
 }
 
-// GiveBrain keeps that a task is given the brain as it is now.
+// GiveBrain keeps that a task's agent is given the brain as it is now.
 func (s *Store) GiveBrain(task string) error {
 	_, err := s.db.Exec(`INSERT INTO brain_given (task, seq) SELECT ?, COALESCE(MAX(seq), 0) FROM brain_history WHERE true
 		ON CONFLICT(task) DO UPDATE SET seq = excluded.seq`, task)

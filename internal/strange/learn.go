@@ -17,6 +17,7 @@ import (
 	wongmemory "github.com/17tayyy/wong/memory"
 	"github.com/17tayyy/wong/memory/note"
 
+	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/repo"
@@ -51,9 +52,12 @@ func upstream(ctx context.Context, source string) (github.Repo, bool) {
 // repository's files by. A note one of whose sources changed in kamar's clone since it was last confirmed is marked
 // to review.
 func (s *Strange) NotesFor(ctx context.Context, t store.Task) memory.Work {
-	// Before it reads any note: what the user says of one from here on, the task may not know.
-	if err := s.Store.GiveBrain(t.ID); err != nil {
-		log.Printf("keeping when task %s was given the brain: %v", t.ID, err)
+	// Before it reads any note: what the user says of one from here on, the task may not know. An agent that goes on
+	// where it was reads no note again: it knows what it was given at first.
+	if !factory.GoesOn(t) {
+		if err := s.Store.GiveBrain(t.ID); err != nil {
+			log.Printf("keeping when task %s was given the brain: %v", t.ID, err)
+		}
 	}
 	b := memory.Brain{Store: s.Store}
 	name := s.notesRepo(ctx, t.Source)

@@ -339,6 +339,42 @@ func TestATaskGivenTheBrainBeforeACorrectionDoesNotWriteOverIt(t *testing.T) {
 	}
 }
 
+func TestATaskThatGoesOnAfterACorrectionKnowsOnlyWhatItsAgentWasGiven(t *testing.T) {
+	asked := `{"Question":"Which port?","Rounds":[{"Number":1,"Agent":{"SessionID":"s1"}}]}`
+	for name, c := range map[string]struct {
+		report string
+		moved  bool
+		kept   bool
+	}{
+		"answered, in the session it had":      {report: asked},
+		"answered on another computer":         {report: asked, moved: true, kept: true},
+		"its agent never started":              {report: "null", kept: true},
+		"its worktree is gone, with a new one": {report: strings.Replace(asked, "{", `{"Lost":"gone",`, 1), kept: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := saidFixture(t)
+			s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: apiSource, Project: "acme"}}})
+			task, err := s.Store.Add(store.Task{Source: apiSource, Text: "Change the port"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.NotesFor(context.Background(), task)
+			correct(t, s, said)
+			task.Report, task.Reply = json.RawMessage(c.report), "80"
+			if c.moved {
+				task.RanOn = "another"
+			}
+			s.NotesFor(context.Background(), task)
+			s.Store.Finish(task.ID, store.Done, json.RawMessage(`{"Learned":[`+portLesson+`],"NoteVerdicts":[`+keepPort+`]}`), "")
+			s.Learned(context.Background(), task.ID)
+			notes, _ := s.Store.LearnedOf(task.ID)
+			if len(notes) != 1 || (notes[0].Outcome == store.NoteKept) != c.kept || !c.kept && notes[0].Reason != store.UserCorrected {
+				t.Errorf("what came of the lesson = %+v", notes)
+			}
+		})
+	}
+}
+
 func TestWhatKamarDecidesAloneDoesNotGoOverACorrection(t *testing.T) {
 	s, _ := saidFixture(t)
 	correct(t, s, said)
