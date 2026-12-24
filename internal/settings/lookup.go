@@ -2,7 +2,9 @@ package settings
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 
 	"github.com/17tayyy/kamar/internal/config"
@@ -13,6 +15,29 @@ func Value(c config.Config, key string) (any, error) {
 	if _, ok := Find(key); !ok {
 		return nil, unknown(key)
 	}
+	tree, err := treeOf(c)
+	if err != nil {
+		return nil, err
+	}
+	return valueIn(c, tree, key)
+}
+
+// Every is what each setting is in c, by its key, as Value gives it.
+func Every(c config.Config) (map[string]any, error) {
+	tree, err := treeOf(c)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]any, len(Options))
+	for _, o := range Options {
+		if out[o.Key], err = valueIn(c, tree, o.Key); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func valueIn(c config.Config, tree map[string]any, key string) (any, error) {
 	switch key {
 	case "update.max_hold":
 		return short(c.Update.Hold().String()), nil
@@ -21,10 +46,6 @@ func Value(c config.Config, key string) (any, error) {
 	case "notify.webhook.secret":
 		// Whether there is one, never the secret, and nothing set_setting could save back as one.
 		return c.Notify.Webhook.Secret != "", nil
-	}
-	tree, err := treeOf(c)
-	if err != nil {
-		return nil, err
 	}
 	var at any = tree
 	for _, part := range strings.Split(key, ".") {
@@ -41,19 +62,64 @@ func Value(c config.Config, key string) (any, error) {
 
 // Default is what the setting of a key is when kamar.yaml says nothing of it.
 func Default(key string) (any, error) {
-	return Value(config.Fixed(config.Config{}).Get(), key)
+	return Value(factory(), key)
 }
 
-// Set changes the setting of a key to value, given as JSON, as Settings does: the block it is in goes through Save
-// as it is now with that one value changed, so it passes the same checks. It says what the setting was and is.
+// Defaults is what every setting is when kamar.yaml says nothing of it, by its key.
+func Defaults() (map[string]any, error) { return Every(factory()) }
+
+func factory() config.Config { return config.Fixed(config.Config{}).Get() }
+
+// errMoved is why a change made over what kamar.yaml had is made again: it has something else now.
+var errMoved = errors.New("the settings changed meanwhile")
+
+// Set changes the setting of a key to value, given as JSON, as Settings does: the block it is in is saved as it is at
+// that moment with that one value changed, so it passes the same checks and what others save meanwhile stays. It says
+// what the setting was and is, and answers a Refusal when kamar does not take the value.
 func Set(live *config.Live, key string, value json.RawMessage, machine Machines) (before, after any, err error) {
-	if _, ok := Find(key); !ok {
-		return nil, nil, unknown(key)
+	o, ok := Find(key)
+	if !ok {
+		return nil, nil, &Refusal{Code: RefusedUnknown, err: unknown(key)}
 	}
-	was := live.Get()
-	if before, err = Value(was, key); err != nil {
-		return nil, nil, err
+	if v := strings.TrimSpace(string(value)); v == "" || v == "null" {
+		return nil, nil, &Refusal{Code: RefusedMissing, err: errors.New("say the setting's new value")}
 	}
+	for {
+		was := live.Get()
+		if before, err = Value(was, key); err != nil {
+			return nil, nil, err
+		}
+		in, err := changeOf(was, key, value)
+		if err != nil {
+			return nil, nil, refusal(o, value, err)
+		}
+		if err := in.check(was, machine); err != nil {
+			return nil, nil, refusal(o, value, err)
+		}
+		// The computers are looked up in the store, so the change is checked before Update holds kamar.yaml, and
+		// made again when it is no longer over what kamar.yaml has.
+		err = live.Update(func(c *config.Config) error {
+			if !reflect.DeepEqual(Of(*c), Of(was)) {
+				return errMoved
+			}
+			in.apply(c)
+			return nil
+		})
+		if errors.Is(err, errMoved) {
+			continue
+		}
+		if err != nil {
+			return nil, nil, refusal(o, value, err)
+		}
+		after, err = Value(live.Get(), key)
+		return before, after, err
+	}
+}
+
+// changeOf is the change that gives the setting of a key its new value: the block it is in as was has it, with that one
+// value changed.
+func changeOf(was config.Config, key string, value json.RawMessage) (Change, error) {
+	var in Change
 	parts := strings.Split(key, ".")
 	body := map[string]any{}
 	if parts[0] == "update" {
@@ -61,7 +127,7 @@ func Set(live *config.Live, key string, value json.RawMessage, machine Machines)
 	} else {
 		tree, err := treeOf(was)
 		if err != nil {
-			return nil, nil, err
+			return in, err
 		}
 		at := tree
 		for _, part := range parts[:len(parts)-1] {
@@ -83,17 +149,12 @@ func Set(live *config.Live, key string, value json.RawMessage, machine Machines)
 	}
 	raw, err := json.Marshal(body)
 	if err != nil {
-		return nil, nil, err
+		return in, &Refusal{Code: RefusedType, err: err}
 	}
-	var in Change
 	if err := json.Unmarshal(raw, &in); err != nil {
-		return nil, nil, fmt.Errorf("%s: %v", key, err)
+		return in, &Refusal{Code: RefusedType, err: fmt.Errorf("%s: %v", key, err)}
 	}
-	if err := Save(live, in, machine); err != nil {
-		return nil, nil, err
-	}
-	after, err = Value(live.Get(), key)
-	return before, after, err
+	return in, nil
 }
 
 func treeOf(c config.Config) (map[string]any, error) {

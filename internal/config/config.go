@@ -166,23 +166,35 @@ func (e ErrorTracker) Search() string {
 
 var secretNameRE = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 
-func (e ErrorTracker) check() error {
+// TrackerError is what is wrong with an error tracker: which, counting from 1, and which of its fields.
+type TrackerError struct {
+	Number int
+	Field  string
+	err    error
+}
+
+func (e *TrackerError) Error() string { return fmt.Sprintf("error_trackers %d: %v", e.Number, e.err) }
+
+func (e *TrackerError) Unwrap() error { return e.err }
+
+// check says which field of the tracker is wrong, and why.
+func (e ErrorTracker) check() (field string, err error) {
 	switch {
 	case strings.TrimSpace(e.Name) == "":
-		return errors.New("give it a name")
+		return "name", errors.New("give it a name")
 	case e.Kind != "" && !slices.Contains(TrackerKinds, e.Kind):
-		return fmt.Errorf("kind %q: kamar reads %s", e.Kind, strings.Join(TrackerKinds, ", "))
+		return "kind", fmt.Errorf("kind %q: kamar reads %s", e.Kind, strings.Join(TrackerKinds, ", "))
 	case !strings.HasPrefix(e.URL, "https://") && !strings.HasPrefix(e.URL, "http://"):
-		return fmt.Errorf("url %q: give its address, starting with https://", e.URL)
+		return "url", fmt.Errorf("url %q: give its address, starting with https://", e.URL)
 	case !secretNameRE.MatchString(e.Token):
-		return fmt.Errorf("token %q: give the name of the secret that holds it, such as ERRORS_TOKEN", e.Token)
+		return "token", fmt.Errorf("token %q: give the name of the secret that holds it, such as ERRORS_TOKEN", e.Token)
 	}
 	if e.Every != "" {
 		if d, err := time.ParseDuration(e.Every); err != nil || d < MinTrackerEvery {
-			return fmt.Errorf("every %q: give a duration of at least 1m, such as 5m", e.Every)
+			return "every", fmt.Errorf("every %q: give a duration of at least 1m, such as 5m", e.Every)
 		}
 	}
-	return nil
+	return "", nil
 }
 
 // Tracker is the error tracker called name, and whether there is one.
@@ -619,6 +631,8 @@ const (
 	DefaultChatAttachMB   = 20
 	// MaxChatAttachMB is the most a message may carry, as a computer takes the files of a message with the message.
 	MaxChatAttachMB = 40
+	// MaxChatSlots is the most conversations kamar's server runs at once.
+	MaxChatSlots = 32
 )
 
 // PermissionModes are the permission modes of Claude Code a conversation may run in.
@@ -632,7 +646,7 @@ func (c Chat) Slots() int {
 	case c.ServerSlots == 0:
 		return DefaultChatSlots
 	}
-	return min(c.ServerSlots, 32)
+	return min(c.ServerSlots, MaxChatSlots)
 }
 
 // Mode is the permission mode a new conversation starts in.
@@ -1691,8 +1705,8 @@ func (c *Config) check() error {
 	}
 	trackers := map[string]bool{}
 	for i, e := range c.Errors {
-		if err := e.check(); err != nil {
-			return fmt.Errorf("error_trackers %d: %w", i+1, err)
+		if field, err := e.check(); err != nil {
+			return &TrackerError{Number: i + 1, Field: field, err: err}
 		}
 		if trackers[e.Name] {
 			return fmt.Errorf("two error trackers are named %q", e.Name)
