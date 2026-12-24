@@ -450,12 +450,13 @@ func (s *Server) answerPull(ctx context.Context, repo string, number int, id str
 			// The task already had a round to change it.
 			a.Task = prior.Task
 		} else if p.TaskID != "" {
-			say := "On reviewing the pull request, the user wants a decision it made changed.\nIt decided: " + d.What + "\nChange it to: " + d.Instead
+			what := "\n" + store.ItDecided + d.What + "\n" + store.ChangeItTo + d.Instead
+			say := store.WantsChanged + what
 			if byKamar {
-				say = reason.DecisionsAgainst.Text() + "a decision it made goes against a decision of the project, and wants it changed.\nIt decided: " + d.What + "\nChange it to: " + d.Instead
+				say = reason.DecisionsAgainst.Text() + "a decision it made goes against a decision of the project, and wants it changed." + what
 			}
 			if note != "" {
-				say += "\nWhy: " + note
+				say += "\n" + store.Because + note
 			}
 			if len(d.Files) > 0 {
 				say += "\nIt lives in: " + strings.Join(d.Files, ", ")
@@ -474,10 +475,9 @@ func (s *Server) answerPull(ctx context.Context, repo string, number int, id str
 		}
 	}
 	if kamarChanged && a.Choice == store.AnswerKeep {
-		say := "On reviewing the pull request, kamar asked you to change a decision it made, and the user wants it left as it was.\nIt decided: " +
-			d.What + "\nkamar asked to change it to: " + d.Instead
+		say := store.WantsKept + "\n" + store.ItDecided + d.What + "\nkamar asked to change it to: " + d.Instead
 		if note != "" {
-			say += "\nWhy: " + note
+			say += "\n" + store.Because + note
 		}
 		say += "\nLeave it, or put it back, as it was before kamar asked, and leave the rest of the change as it is."
 		args, _ := json.Marshal(map[string]string{"id": prior.Task, "answer": say})

@@ -204,7 +204,7 @@ func whyTold(told string) (why, said string) {
 			return k.why, ""
 		}
 	}
-	line, _, _ := strings.Cut(told, "\n")
+	line, _, _ := strings.Cut(asked(told), "\n")
 	if text := []rune(strings.TrimSpace(line)); len(text) > saidMost {
 		return WhyUser, string(text[:saidMost-1]) + "…"
 	} else {

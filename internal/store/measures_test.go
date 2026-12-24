@@ -4,7 +4,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -72,6 +74,53 @@ func TestWhatTheUserSaysAsATaskStartsAgainIsKeptWithItsFirstRound(t *testing.T) 
 		if rd := m.Rounds[0]; rd.Why != WhyTask || rd.Said != want {
 			t.Errorf("a first round told %q is for %q, with %q said and not %q", told, rd.Why, rd.Said, want)
 		}
+	}
+}
+
+func TestWhatKamarPutsInWordsIsKeptByWhatTheUserAsked(t *testing.T) {
+	const (
+		change = WantsChanged + "\nIt decided: The greeting is in uppercase.\nChange it to: lowercase"
+		keep   = WantsKept + "\nIt decided: The greeting is in uppercase.\nkamar asked to change it to: lowercase"
+		last   = "\nLeave the rest of the change as it is."
+		page   = PageCommentOpens + `"p1" version="2"`
+	)
+	alone := reason.DecisionsAgainst.Text() + "decisions it made.\n\nIt decided: a"
+	for told, want := range map[string]string{
+		change + last: "Change it to: lowercase",
+		change + "\nWhy: We never shout.\nNot even here.\nIt lives in: greet.sh" + last: "We never shout.",
+		change + last + userAlso + change + "\nWhy: Of the other one." + last:           "Change it to: lowercase",
+		keep + last: "It decided: The greeting is in uppercase.",
+		keep + "\nWhy: Shouting is fine here." + last: "Shouting is fine here.",
+		page + ">\nThe user commented on version 2 of the page \"Plan: a\", on all of it:\nRound it\nand up" + PageCommentCloses + "\nPublish its next version.": "Round it",
+		page + " spot=\"#total\">\nThe user commented on version 2 of the page \"Plan\", at #total:\nToo small" + PageCommentCloses + "\nPublish it.":            "Too small",
+		"Comments on the changes:\n\n- greet.sh:3\n  > echo HELLO\n  Say it lower\n  please\n\n- a.sh:1\n  > b\n  c":                                             "Say it lower",
+		"Comentarios sobre los cambios:\n\nMejor sin mayúsculas":                                                                                                 "Mejor sin mayúsculas",
+		"From what the reviewer found, fix these:\n- greet.sh:3: It shouts\n- a.sh:1: b":                                                                         "greet.sh:3: It shouts",
+		"Fix these:\n- the button":                                     "Fix these:",
+		ComputerBack + toldBefore + keep + "\nWhy: It is fine." + last: "It is fine.",
+	} {
+		m, _ := measureOf(`{"Rounds":[{},{"Told":` + quoted(told) + `},{"Told":` + quoted(alone+userAlso+told) + `}]}`)
+		if got := m.Rounds[1].Said; got != want {
+			t.Errorf("of %q it keeps %q, not %q", told, got, want)
+		}
+		if rd := m.Rounds[2]; rd.Why != WhyDecisions || rd.Said != want {
+			t.Errorf("of %q, after what kamar decided alone, it keeps %q for %q, not %q", told, rd.Said, rd.Why, want)
+		}
+	}
+}
+
+// The app writes these before what the user says.
+func TestTheIntrosAreThoseOfTheApp(t *testing.T) {
+	texts, err := os.ReadFile("../../ui/src/strings/work.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var app []string
+	for _, m := range regexp.MustCompile(`"(?:review|findings)\.intro": "(.+)",`).FindAllSubmatch(texts, -1) {
+		app = append(app, string(m[1]))
+	}
+	if slices.Sort(app); len(app) == 0 || !slices.Equal(app, slices.Sorted(slices.Values(intros))) {
+		t.Errorf("the app writes %q and not %q", app, intros)
 	}
 }
 

@@ -790,6 +790,71 @@ func TestWhatKamarChangesAloneIsNotTheUserSteppingIn(t *testing.T) {
 	spoken(true)
 }
 
+// saidOnGoingOn is what is kept that the user asked of a queued task once it went on with it.
+func saidOnGoingOn(t *testing.T, k *kit, id string) string {
+	t.Helper()
+	task, err := k.s.Store.Get(id)
+	if err != nil || task.State != store.Queued {
+		t.Fatalf("the task is %s, %v: it does not go on", task.State, err)
+	}
+	k.s.Store.Start(id)
+	told, _ := json.Marshal(task.Reply)
+	k.s.Store.Finish(id, store.Done, json.RawMessage(`{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"Rounds":[{"Number":1},{"Number":2,"Agent":{"SessionID":"s1"},"Told":`+string(told)+`}]}`), "")
+	all, err := k.s.Store.Measures([]string{id})
+	if err != nil || len(all[id].Rounds) != 2 || all[id].Rounds[1].Why != store.WhyUser {
+		t.Fatalf("it measures %+v, %v", all[id], err)
+	}
+	return all[id].Rounds[1].Said
+}
+
+func TestWhatTheUserAnswersToADecisionIsKeptAsWhatTheyAsked(t *testing.T) {
+	for note, want := range map[string]string{`"We never shout.\nNot here."`: "We never shout.", `""`: "Change it to: lowercase"} {
+		k, _ := decisionsKit(t)
+		task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Shout the greeting"})
+		k.s.Store.Start(task.ID)
+		k.s.Store.Finish(task.ID, store.Done, json.RawMessage(`{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"}}]}`), "")
+		p, _ := k.s.Store.GetPull("acme/web", 4)
+		p.TaskID = task.ID
+		k.s.Store.SavePull(p)
+		id := questionsAt(t, k, "/api/pulls/acme/web/4/decisions").Questions[0].ID
+		if code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+id, `{"option":2,"note":`+note+`}`); code != http.StatusOK {
+			t.Fatalf("changing it = %d %s", code, body)
+		}
+		if got := saidOnGoingOn(t, k, task.ID); got != want {
+			t.Errorf("changing it with the note %s keeps %q, not %q", note, got, want)
+		}
+	}
+	for note, want := range map[string]string{`"Shouting is fine here."`: "Shouting is fine here.", `""`: "It decided: The greeting is written in uppercase."} {
+		k, task, id := kamarChangedATask(t)
+		if code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+id, `{"option":1,"note":`+note+`}`); code != http.StatusOK {
+			t.Fatalf("leaving it = %d %s", code, body)
+		}
+		if got := saidOnGoingOn(t, k, task.ID); got != want {
+			t.Errorf("leaving it with the note %s keeps %q, not %q", note, got, want)
+		}
+	}
+}
+
+func TestACommentOnThePageOfATaskIsKeptAsWhatTheUserAsked(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	for _, spot := range []string{"", "#total"} {
+		task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Draw the plan"})
+		k.s.Store.Start(task.ID)
+		page, err := k.s.Store.PublishPage("", "The plan: a draft", "", task.ID, map[string][]byte{"index.html": []byte("x")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		k.s.Store.Finish(task.ID, store.Done, json.RawMessage(`{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"}}]}`), "")
+		if code, body := k.do("POST", "/api/pages/"+page.ID+"/comments", `{"spot":"`+spot+`","text":"Round it\nand up"}`); code != http.StatusCreated || !strings.Contains(body, `"not_told":""`) {
+			t.Fatalf("the comment = %d %s", code, body)
+		}
+		if got := saidOnGoingOn(t, k, task.ID); got != "Round it" {
+			t.Errorf("a comment at %q is kept as %q", spot, got)
+		}
+	}
+}
+
 func TestKamarTellsItsChangesToATaskThatRunsAsItsOwn(t *testing.T) {
 	k, _ := decisionsKit(t)
 	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Shout the greeting"})
