@@ -3,6 +3,7 @@ package mcp
 import (
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -110,5 +111,45 @@ func TestAScheduledTaskOfReportMakesTasksThatEndWithTheirReport(t *testing.T) {
 	callOK(t, s, "edit_schedule", fmt.Sprintf(`{"id":%q,"report":false}`, made.ID), &edited)
 	if edited.Report {
 		t.Fatalf("edit_schedule = %+v", edited)
+	}
+}
+
+func TestTwoEditsAtOnceOfDifferentThingsAreBothKept(t *testing.T) {
+	s, _ := world(t)
+	var sc scheduleView
+	var g guardView
+	callOK(t, s, "add_schedule", `{"name":"Weekly review","repo":"api","task":"Review production","when":"week","days":["mon"],"at":"09:00"}`, &sc)
+	callOK(t, s, "add_guard", `{"name":"Red main","kind":"ci"}`, &g)
+	for i := range 20 {
+		edits := map[string]string{
+			fmt.Sprintf(`{"id":%q,"name":"Name %d"}`, sc.ID, i):                     "edit_schedule",
+			fmt.Sprintf(`{"id":%q,"task":"Task %d"}`, sc.ID, i):                     "edit_schedule",
+			fmt.Sprintf(`{"id":%q,"when":"week","at":"10:%02d"}`, sc.ID, i):         "edit_schedule",
+			fmt.Sprintf(`{"id":%q,"name":"Name %d"}`, g.ID, i):                      "edit_guard",
+			fmt.Sprintf(`{"id":%q,"cap":%d}`, g.ID, i%store.MaxGuardCap+1):          "edit_guard",
+			fmt.Sprintf(`{"id":%q,"start":%q}`, g.ID, []string{"ask", "auto"}[i%2]): "edit_guard",
+		}
+		var all sync.WaitGroup
+		for args, tool := range edits {
+			all.Go(func() {
+				if text, failed := call(t, s, tool, args); failed {
+					t.Errorf("%s %s: %s", tool, args, text)
+				}
+			})
+		}
+		all.Wait()
+		now, _ := s.Store.GetSchedule(sc.ID)
+		if now.Name != fmt.Sprintf("Name %d", i) || now.Text != fmt.Sprintf("Task %d", i) || now.When.At != fmt.Sprintf("10:%02d", i) {
+			t.Fatalf("round %d left the scheduled task as %+v", i, now)
+		}
+		is, _ := s.Store.GetGuard(g.ID)
+		if is.Name != fmt.Sprintf("Name %d", i) || is.Cap != i%store.MaxGuardCap+1 || string(is.Start) != []string{"ask", "auto"}[i%2] {
+			t.Fatalf("round %d left the guard as %+v", i, is)
+		}
+	}
+	for _, args := range []string{`{"id":"` + g.ID + `","cap":0}`, `{"id":"` + g.ID + `","cap":21}`} {
+		if text, failed := call(t, s, "edit_guard", args); !failed || !strings.Contains(text, "1 to 20 tasks") {
+			t.Errorf("edit_guard %s: %q", args, text)
+		}
 	}
 }
