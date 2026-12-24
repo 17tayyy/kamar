@@ -332,6 +332,10 @@ function givenTo({ given: g }: NoteWhole): string {
 function More({ note: n, address }: { note: NoteWhole; address: string }) {
   const [open, setOpen] = useState(false);
   const [raw, setRaw] = useState(false);
+  const said = (["helped", "unused", "confused", "repeated"] as const)
+    .filter((k) => n.said[k])
+    .map((k) => `${t(`knows.said.${k}`)}: ${n.said[k]}`)
+    .join(" · ");
   return (
     <div className="mt-5.5" data-more="">
       <button
@@ -353,6 +357,7 @@ function More({ note: n, address }: { note: NoteWhole; address: string }) {
             {!!n.tags?.length && <Fact label={t("knows.f.tags")}>{n.tags.join(", ")}</Fact>}
             {!!n.sources?.length && <Fact label={t("knows.f.sources")}>{n.sources.join(", ")}</Fact>}
             <Fact label={t("knows.f.given")}>{givenTo(n)}</Fact>
+            {said && <Fact label={t("knows.f.said")}>{said}</Fact>}
             {n.verified && <Fact label={t("knows.f.verified")}>{day(n.verified)}</Fact>}
             {n.checked && <Fact label={t("knows.f.checked")}>{ago(n.checked)}</Fact>}
             {n.error && <Fact label={t("knows.f.error")}>{n.error}</Fact>}

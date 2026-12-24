@@ -75,3 +75,24 @@ test("the address of a work of the new app opens its page in the app of before",
   act(() => root.unmount());
   box.remove();
 });
+
+test("the address of the brain of the new app opens the one of the app of before", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.startsWith("/api/status")) return Response.json({ running: [], waiting_for_user: [], ended_last_day: [], repos: [] });
+    return url === "/api/me" || url === "/api/inbox/marks" ? Response.json({}) : new Promise(() => {});
+  });
+  for (const [from, to] of [
+    ["/brain", "/settings/brain"],
+    ["/brain?work=note:me/a.md", "/settings/brain?view=notes&note=me%2Fa.md"],
+  ]) {
+    // As typed in the browser, which goes by no link of the app.
+    history.replaceState(null, "", from);
+    const box = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(box);
+    await act(async () => root.render(<App />));
+    expect(location.pathname + location.search).toBe(to);
+    act(() => root.unmount());
+    box.remove();
+  }
+});
