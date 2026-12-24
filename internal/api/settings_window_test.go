@@ -187,6 +187,7 @@ func TestARefusedSettingAnswersItsCode(t *testing.T) {
 	for _, c := range []struct{ key, value, want string }{
 		{"rounds", `11`, `"code":"limits","data":{"max":10,"min":1}`},
 		{"learn", `"yes"`, `"code":"type","data":{"type":"yes_no"}`},
+		{"rounds", `2.5`, `"code":"type","data":{"type":"number","whole":true}`},
 		{"no_such", `1`, `"code":"unknown"`},
 		{"machine", `"nowhere"`, `"code":"computer"`},
 		{"error_trackers", `[{"name":"production","url":"https://errors.example.com","secret_name":"not a name"}]`, `"code":"tracker","data":{"field":"secret_name","number":1}`},
@@ -258,8 +259,11 @@ func TestTheWindowOfTheSettingsHasItsSectionsWhole(t *testing.T) {
 			t.Errorf("%s has %v, with %d folded changed; want %v", name, keys, got.FoldedChanged, want)
 		}
 	}
-	if s := v.Agents.of("rounds"); s.Folded || s.Kind != settings.KindNumber || s.Min != 1.0 || s.Max != float64(config.MaxRounds) || s.Value != float64(config.DefaultRounds) {
+	if s := v.Agents.of("rounds"); s.Folded || s.Kind != settings.KindNumber || !s.Whole || s.Min != 1.0 || s.Max != float64(config.MaxRounds) || s.Value != float64(config.DefaultRounds) {
 		t.Errorf("rounds = %+v", s)
+	}
+	if s := v.Agents.of("prompt_notes.min_score"); s.Kind != settings.KindNumber || s.Whole {
+		t.Errorf("prompt_notes.min_score = %+v", s)
 	}
 	if s := v.Auto.of("brief_wait"); !s.Folded {
 		t.Errorf("brief_wait is not folded: %+v", s)

@@ -47,6 +47,8 @@ const (
 // Takes is what the value of a setting may be.
 type Takes struct {
 	Kind Kind `json:"type"`
+	// Whole says a number has no decimals.
+	Whole bool `json:"whole,omitempty"`
 	// Min and Max are the least and the most it may be: a number, a duration such as 30s or an amount of memory such as
 	// 512M; the most letters of a text, and the most things of a list. None goes without saying.
 	Min any `json:"min,omitempty"`
@@ -61,7 +63,12 @@ type Takes struct {
 
 func yesNo() Takes { return Takes{Kind: KindYesNo} }
 
+// number is one that may have decimals, and whole one that may not.
 func number(least, most float64) Takes { return Takes{Kind: KindNumber, Min: least, Max: most} }
+
+func whole(least, most float64) Takes {
+	return Takes{Kind: KindNumber, Whole: true, Min: least, Max: most}
+}
 
 // lasts is a duration of least at least, and most at most when there is one.
 func lasts(least, most string) Takes {
@@ -85,7 +92,8 @@ const (
 	// RefusedUnknown is a key no setting has, and RefusedMissing a change without its new value.
 	RefusedUnknown = "unknown"
 	RefusedMissing = "missing"
-	// RefusedType is a value of another type: Data has the "type" it takes.
+	// RefusedType is a value of another type: Data has the "type" it takes, with "whole" when it is a number with no
+	// decimals and the "options" a time may be besides.
 	RefusedType = "type"
 	// RefusedLimits is one past its limits: Data has its "min" and its "max", those there are.
 	RefusedLimits = "limits"
@@ -135,7 +143,7 @@ func refusal(o Option, value json.RawMessage, err error) error {
 		return err
 	case errors.As(err, &known):
 		if known.Code == RefusedType {
-			known.Data = map[string]any{"type": o.Takes.Kind}
+			known.Data = o.Takes.itsType()
 		}
 		return known
 	case errors.As(err, &tracker):
@@ -149,6 +157,18 @@ func refusal(o Option, value json.RawMessage, err error) error {
 	return &Refusal{Code: code, Data: data, err: err}
 }
 
+// itsType is the data of a value of another type.
+func (t Takes) itsType() map[string]any {
+	data := map[string]any{"type": t.Kind}
+	if t.Whole {
+		data["whole"] = true
+	}
+	if t.Kind == KindTime && len(t.Options) > 0 {
+		data["options"] = t.Options
+	}
+	return data
+}
+
 // refuses says why a value kamar refused, of the right type, is not what the setting takes.
 func (t Takes) refuses(value json.RawMessage) (string, map[string]any) {
 	limits := map[string]any{}
@@ -158,20 +178,16 @@ func (t Takes) refuses(value json.RawMessage) (string, map[string]any) {
 	if t.Max != nil {
 		limits["max"] = t.Max
 	}
-	wrong := map[string]any{"type": t.Kind}
 	switch t.Kind {
 	case KindNumber:
 		return RefusedLimits, limits
 	case KindDuration:
 		if _, err := time.ParseDuration(textOf(value)); err != nil {
-			return RefusedType, wrong
+			return RefusedType, t.itsType()
 		}
 		return RefusedLimits, limits
 	case KindTime:
-		if len(t.Options) > 0 {
-			wrong["options"] = t.Options
-		}
-		return RefusedType, wrong
+		return RefusedType, t.itsType()
 	case KindOne:
 		return RefusedOptions, map[string]any{"options": t.Options}
 	case KindList:

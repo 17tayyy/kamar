@@ -126,6 +126,14 @@ func TestTheLimitsASettingSaysAreThoseKamarKeeps(t *testing.T) {
 		case KindNumber:
 			least, most := o.Takes.Min.(float64), o.Takes.Max.(float64)
 			in, out = []any{least, most}, []any{least - 1, most + 1}
+			// It says it is whole when kamar takes no decimals, and only then.
+			raw, _ := json.Marshal(least + 0.25)
+			_, after, err := Set(open(t), o.Key, raw, noComputers)
+			var refused *Refusal
+			if errors.As(err, &refused); o.Takes.Whole && (refused == nil || refused.Code != RefusedType || refused.Data["whole"] != true) ||
+				!o.Takes.Whole && (err != nil || after != least+0.25) {
+				t.Errorf("%s says it takes %+v, and given %s it is %v: %v", o.Key, o.Takes, raw, after, err)
+			}
 		case KindDuration:
 			in, out = []any{o.Takes.Min}, []any{"-1s"}
 			if o.Takes.Max != nil {
@@ -203,10 +211,12 @@ func TestWhatKamarRefusesSaysWhyWithACode(t *testing.T) {
 		{"learn", ``, RefusedMissing, `null`},
 		{"learn", `null`, RefusedMissing, `null`},
 		{"learn", `"yes"`, RefusedType, `{"type":"yes_no"}`},
-		{"rounds", `"three"`, RefusedType, `{"type":"number"}`},
-		{"rounds", `2.5`, RefusedType, `{"type":"number"}`},
+		{"rounds", `"three"`, RefusedType, `{"type":"number","whole":true}`},
+		{"rounds", `2.5`, RefusedType, `{"type":"number","whole":true}`},
+		{"prompt_notes.min_score", `"high"`, RefusedType, `{"type":"number"}`},
 		{"librarian.at", `"25:00"`, RefusedType, `{"type":"time"}`},
 		{"notify.summary", `"noon"`, RefusedType, `{"options":["off"],"type":"time"}`},
+		{"notify.summary", `9`, RefusedType, `{"options":["off"],"type":"time"}`},
 		{"chat.idle", `"a while"`, RefusedType, `{"type":"duration"}`},
 		{"rounds", `11`, RefusedLimits, `{"max":10,"min":1}`},
 		{"prompt_notes.best_share", `0.05`, RefusedLimits, `{"max":1,"min":0.1}`},
