@@ -613,15 +613,18 @@ func (h *historyReads) work(t store.Task, p store.Pull, followed bool) (historyR
 	if followed {
 		r.Pull, r.URL = pullKeyOf(p.Repo, p.Pull.Number), p.Pull.URL
 	}
-	// One that went on after its pull request merged and did not make it is told by that last end.
-	merged := followed && p.Pull.Merged != nil && (t.State == store.Done || t.State == store.Cancelled)
+	merged := followed && p.Pull.Merged != nil
 	if merged {
 		r.At, r.Alone = *p.Pull.Merged, h.alone[t.ID] != ""
 	}
 	byKamar := t.Stopped != nil && t.Stopped.By == store.StopByKamar
 	switch t.State {
 	case store.Failed, store.NotDone, store.NeedsHuman:
-		r.Kind = historyFailed
+		r.Kind, r.Alone = historyFailed, false
+		// One that went on after its pull request merged is told by that last end; one merged after it failed, by the merge.
+		if t.Finished.After(r.At) {
+			r.At = t.Finished
+		}
 	case store.Cancelled:
 		switch {
 		case merged:

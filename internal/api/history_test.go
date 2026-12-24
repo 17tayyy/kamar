@@ -259,6 +259,12 @@ func TestEachThingIsOnTheDayItMergedOrElseEnded(t *testing.T) {
 		k.ended(id, state, day(1), pr("acme/api", number))
 		k.closed("acme/api", number, id, "kamar", "main", day(3))
 	}
+	// And these did not make it, and their pull request merged days after: the day it merged.
+	for number, state := range map[int]store.State{8: store.Failed, 9: store.NotDone} {
+		id := fmt.Sprintf("%08d", number)
+		k.ended(id, state, day(3), pr("acme/api", number))
+		k.closed("acme/api", number, id, "kamar", "main", day(1))
+	}
 	k.page("page0001", "", "", 2, day(3))
 	got := map[string]string{}
 	for _, query := range []string{"", "?filter=cancelled"} {
@@ -272,13 +278,14 @@ func TestEachThingIsOnTheDayItMergedOrElseEnded(t *testing.T) {
 		}
 	}
 	want := map[string]string{"task:00000001": "2026-12-20", "release:acme/api@v1": "2026-12-22", "task:00000002": "2026-12-18", "pull:acme/api#3": "2026-12-17",
-		"task:00000004": "2026-12-21", "task:00000005": "2026-12-21", "task:00000006": "2026-12-21", "task:00000007": "2026-12-21", "page:page0001": "2026-12-19"}
+		"task:00000004": "2026-12-21", "task:00000005": "2026-12-21", "task:00000006": "2026-12-21", "task:00000007": "2026-12-21",
+		"task:00000008": "2026-12-21", "task:00000009": "2026-12-21", "page:page0001": "2026-12-19"}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("the days are\n%v\nnot\n%v", got, want)
 	}
 	bars := k.history("").Bars
-	if merge, last := bars[historyBars-4], bars[historyBars-2]; merge.Works != 0 || last.Works != 4 || last.Failed != 4 || k.board("").EndedYesterday != 4 {
-		t.Errorf("the day they merged has %+v, the one they failed %+v, and the board says %d ended", merge, last, k.board("").EndedYesterday)
+	if first, last := bars[historyBars-4], bars[historyBars-2]; first.Works != 0 || last.Works != 6 || last.Failed != 6 || k.board("").EndedYesterday != 6 {
+		t.Errorf("the first of their two days has %+v, the last %+v, and the board says %d ended", first, last, k.board("").EndedYesterday)
 	}
 	// Once it goes on it has not ended.
 	if err := k.s.Store.Answer("00000004", "try again"); err != nil {
