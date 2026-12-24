@@ -490,7 +490,6 @@ func (b *prReads) row(p store.Pull) (prRow, *store.Task) {
 		r.Deletions += f.Deletions
 	}
 	_, _ = fmt.Sscan(b.undo[key], &r.Reverts)
-	_, _ = fmt.Sscan(b.undone[key], &r.RevertedBy)
 	var task *store.Task
 	if p.TaskID != "" {
 		t, ok := b.byID[p.TaskID]
@@ -510,6 +509,14 @@ func (b *prReads) row(p store.Pull) (prRow, *store.Task) {
 	switch {
 	case p.Pull.Merged != nil:
 		r.State, r.At, r.Alone = "merged", moment(*p.Pull.Merged), b.alone[key]
+		if n, err := strconv.Atoi(b.undone[key]); err == nil && !b.counting {
+			// One closed without merging no longer undoes it, as in watch.UndoneBy, also before GitHub is read again.
+			if by, err := b.Store.GetPull(p.Repo, n); err == nil {
+				if by = b.settled(by); by.Pull.Open() || by.Pull.Merged != nil {
+					r.RevertedBy = n
+				}
+			}
+		}
 		if b.shipping != nil {
 			r.Ships = map[string]string{mcp.ShippedProduction: shipsProduction, mcp.ShippedToRelease: shipsPending}[b.shipping.Of(p)]
 		}

@@ -445,6 +445,14 @@ test("one closed can be opened again, and one that went in on its own can be und
   expect(sent.at(-1)?.path).toBe("/pulls/acme/shop/10/revert");
 });
 
+test("one that another undoes says which, whether that one went in or not", async () => {
+  const all = page();
+  all.merged[0].reverted_by = 12;
+  answers["/prs"] = all;
+  await open("/pulls");
+  expect(line("acme/shop/10")).toBe("10 · Went in on its own · To be released · PR 12 undoes it");
+});
+
 const refused = () => Response.json({ error: "GitHub is down" }, { status: 502 });
 // still leaves the page with what kamar answered already, so that what is seen is what the user did.
 const still = () => {

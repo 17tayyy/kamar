@@ -356,6 +356,33 @@ func TestTheMergedOnesComeByDays(t *testing.T) {
 	}
 }
 
+func TestOneIsUndoneOnlyWhileWhatUndoesItStands(t *testing.T) {
+	isolatedHome(t)
+	k := setupLists(t)
+	merged := func(p *store.Pull) { p.Pull.State, p.Pull.Merged = "closed", new(time.Now()) }
+	k.onGitHub(1, "me", "", merged)
+	k.flag(watch.RevertedBy("acme/api", 1), "2")
+	by := func(what string, want int) {
+		t.Helper()
+		v := k.prs("")
+		i := slices.IndexFunc(v.Merged, func(r prRow) bool { return r.Number == 1 })
+		if i < 0 || v.Merged[i].RevertedBy != want {
+			t.Errorf("%s: undone by %+v, want %d", what, v.Merged, want)
+		}
+	}
+	by("not known", 0)
+	k.onGitHub(2, "me", "", nil)
+	by("open", 2)
+	k.s.settle("acme/api#2", "merged")
+	by("just merged", 2)
+	k.s.settle("acme/api#2", "closed")
+	by("just closed", 0)
+	k.onGitHub(2, "me", "", func(p *store.Pull) { p.Pull.State = "closed" })
+	by("closed", 0)
+	k.onGitHub(2, "me", "", merged)
+	by("merged", 2)
+}
+
 func TestTheFilterLooksInAllKamarKeeps(t *testing.T) {
 	isolatedHome(t)
 	k := setupLists(t)
