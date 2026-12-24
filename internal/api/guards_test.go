@@ -94,7 +94,7 @@ func TestAGuardOfErrorsNeedsATrackerOfKamarYAML(t *testing.T) {
 	}
 	k.s.lookForNews(context.Background())
 	got := ps.take()
-	if len(got) != 1 || got[0].Title != "Error nuevo · prod" || got[0].Body != "KeyError: 'id' · Su tarea espera tu OK en la Bandeja" || got[0].URL != "/tasks/"+made.Task {
+	if len(got) != 1 || got[0].Title != "Error nuevo en producción · api" || got[0].Body != "KeyError: 'id' · prod · Su tarea espera tu OK" || got[0].URL != "/tasks/"+made.Task {
 		t.Fatalf("the phone got %+v", got)
 	}
 }
@@ -279,8 +279,8 @@ func TestAGuardOfErrorsShowsItsIncidentsAndWhatWaitsForTheCap(t *testing.T) {
 	for _, n := range ps.take() {
 		titles[n.Title] = n.Body
 	}
-	if titles["Ha vuelto un error · prod"] != "ValueError: totals · Espera al tope: kamar lo investiga cuando el tope lo permita" ||
-		titles["Error nuevo · prod"] == "" {
+	if titles["Ha vuelto un error · api"] != "ValueError: totals · prod · Espera al tope: kamar lo investiga cuando el tope lo permita" ||
+		!strings.HasPrefix(titles["Error nuevo en producción · api"], "RateLimitError: embeddings") {
 		t.Fatalf("the phone got %v", titles)
 	}
 }

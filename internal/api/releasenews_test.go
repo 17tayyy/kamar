@@ -107,8 +107,14 @@ func TestTheNextReleaseTellsOnceAtEachThreshold(t *testing.T) {
 	}
 	t.Logf("past the pull requests, the phone got: %+v", got[0])
 	merge(t, k, 5, inMadrid(23, 9, 0), "", nil)
+	const before = "2026-01-02T10:00:00Z"
+	k.exec(`UPDATE flags SET updated_at = ? WHERE name LIKE 'notify-release:%'`, before)
 	if k.s.releaseNews(ctx, inMadrid(23, 10, 0)) != 0 || k.s.releaseNews(ctx, inMadrid(24, 10, 0)) != 0 || len(ps.take()) != 0 {
 		t.Fatal("told twice past the pull requests")
+	}
+	var written int
+	if err := k.s.Store.DB().QueryRow(`SELECT COUNT(*) FROM flags WHERE name LIKE 'notify-release:%' AND updated_at != ?`, before).Scan(&written); err != nil || written != 0 {
+		t.Errorf("looking with nothing new wrote %d flags, %v: the open apps would read again", written, err)
 	}
 	if k.s.releaseNews(ctx, inMadrid(28, 10, 0)) != 1 {
 		t.Fatal("not told past the days")

@@ -34,6 +34,15 @@ export function defaultOf(o: SettingOption, lang: Lang, w: Words): string {
   return textOf(o, lang).default || shown(o, o.default, lang, w);
 }
 
+// switchOf is the key of the row that changes a setting: its own, but for a type of notice, which this app switches with
+// all of its kind.
+export function switchOf(key: string): string {
+  const type = key.startsWith("notify.on.") ? key.slice("notify.on.".length) : "";
+  if (!type) return key;
+  if (type === "serious" || type === "other_guards") return "notify.off.guards";
+  return "notify.off." + (["proposals", "chats", "releases"].includes(type) ? type : "tasks");
+}
+
 // plain is a text for searching: lowercase, without accents.
 export function plain(s: string): string {
   return s

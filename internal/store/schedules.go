@@ -273,6 +273,16 @@ func (s *Store) ScheduleRuns(id string, limit int) ([]ScheduleRun, error) {
 	return many(s.read, `SELECT `+scheduleRunColumns+` FROM schedule_runs WHERE schedule = ? ORDER BY seq DESC LIMIT ?`, scanScheduleRun, id, limit)
 }
 
+// ScheduledBy says who had a scheduled task make this one, ByHand when the user did; empty when none made it.
+func (s *Store) ScheduledBy(task string) (string, error) {
+	var by string
+	err := s.read.QueryRow(`SELECT by FROM schedule_runs WHERE task = ? ORDER BY seq LIMIT 1`, task).Scan(&by)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return by, err
+}
+
 // Asking returns the tasks of the backlog that wait for the user's OK to start, the oldest first.
 func (s *Store) Asking() ([]Task, error) {
 	return many(s.read, `SELECT `+lineColumns+` FROM tasks WHERE state = ? AND start_mode = ? ORDER BY created_at, rowid`, scanLine, Backlog, Ask)

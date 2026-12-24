@@ -1028,9 +1028,11 @@ export interface Found {
 }
 
 export interface NotifySettings {
+  // off are the kinds with every type of notice off, and on whether each type is, with a switch of its own.
   off: string[];
+  on?: Record<string, boolean>;
   contact: string;
-  // summary is the time of day, such as 09:00, of the daily summary; off when the user turned it off, empty for 09:00.
+  // summary is the time of day, such as 09:00, of the daily summary, and off when there is none, as by default.
   summary: string;
   // release is when kamar tells about each repository's next release: each week on day (off for never) at at, and
   // once past pulls pull requests or days days without deploying, never when 0.

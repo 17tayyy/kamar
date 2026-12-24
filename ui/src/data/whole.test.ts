@@ -32,5 +32,5 @@ test("an idea, an issue of each source and what is decided in the inbox have an 
     null,
     "/work/a1",
   ]);
-  expect([pageOf("/?work=idea:d1"), pageOf("/?work=wait:setup:x")]).toEqual(["/tasks", "/inbox"]);
+  expect([pageOf("/?work=idea:d1"), pageOf("/?work=wait:setup:x"), pageOf("/?work=wait:proposal:p1")]).toEqual(["/tasks", "/inbox?open=setup:x", "/inbox?open=proposal:p1"]);
 });

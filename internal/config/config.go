@@ -932,9 +932,9 @@ type Voice struct {
 }
 
 // Notify is what kamar tells the user about with a notification, on the devices that take them: everything but
-// the kinds in Off. Contact is who the push services may write to about kamar's notifications; they ask every server
+// what is in Off, which has the types of NoticeTypes and, for all the types of one, the kinds of NotifyKinds. Contact is who the push services may write to about kamar's notifications; they ask every server
 // for one. Summary is the time of day, such as 09:00 where the user is, of the summary of what merged by itself and
-// what waits for the user; SummaryOff with "off", and at DefaultSummary when empty. Release is when kamar tells
+// what waits for the user; none when empty or SummaryOff. Release is when kamar tells
 // about each repository's next release.
 type Notify struct {
 	Off     []string      `yaml:"off,omitempty" json:"off"`
@@ -1027,18 +1027,15 @@ func (r ReleaseNotify) check() error {
 	return nil
 }
 
+// DefaultSummary is the time the apps give the daily summary as the user turns it on, and SummaryOff says it is off.
 const (
 	DefaultSummary = "09:00"
 	SummaryOff     = "off"
 )
 
-// SummaryAt is the hour and minute of the daily summary, and false when the user turned it off.
+// SummaryAt is the hour and minute of the daily summary, and false unless the user gave it a time.
 func (n Notify) SummaryAt() (hour, minute int, on bool) {
-	at := n.Summary
-	if at == "" {
-		at = DefaultSummary
-	}
-	t, err := time.Parse("15:04", at)
+	t, err := time.Parse("15:04", n.Summary)
 	if err != nil {
 		return 0, 0, false
 	}
@@ -1061,8 +1058,98 @@ const (
 // kinds too, before kamar's chat moved to Claude Code: a kamar.yaml that turns them off still loads.
 var NotifyKinds = []string{NotifyTasks, NotifyProposals, NotifyChats, NotifyReleases, NotifyGuards}
 
-// Wants says whether the user wants notifications of a kind.
-func (n Notify) Wants(kind string) bool { return !slices.Contains(n.Off, kind) }
+// The types of notice, each with a switch of its own. Those of proposals, conversations and releases are the kinds of
+// before under the same name.
+const (
+	NoticeSerious  = "serious"      // an error in production, or a secret kamar cut on its way elsewhere
+	NoticeQuestion = "question"     // a task asks, or leaves a decision
+	NoticeSecret   = "secret"       // a task waits for a secret only the user has
+	NoticePull     = "pull"         // a pull request waits for the user's OK
+	NoticeFailed   = "failed"       // a task did not work out
+	NoticeReport   = "report"       // the report of a scheduled task or a guard is ready
+	NoticeStart    = "start"        // a task waits for the user's OK to start
+	NoticeGuards   = "other_guards" // the guards that are not of errors
+)
+
+// NoticeTypes are the types of notice, in the order the apps show them.
+var NoticeTypes = []string{NoticeSerious, NoticeQuestion, NoticeSecret, NoticePull, NoticeFailed, NoticeReport, NoticeStart,
+	NotifyProposals, NotifyChats, NoticeGuards, NotifyReleases}
+
+// NoticeKind is the kind of notification of before a type of notice goes with.
+func NoticeKind(typ string) string {
+	switch typ {
+	case NoticeSerious, NoticeGuards:
+		return NotifyGuards
+	case NoticeQuestion, NoticeSecret, NoticePull, NoticeFailed, NoticeReport, NoticeStart:
+		return NotifyTasks
+	}
+	return typ
+}
+
+// Wants says whether the user wants notices of a type.
+func (n Notify) Wants(typ string) bool {
+	return !slices.Contains(n.Off, typ) && !slices.Contains(n.Off, NoticeKind(typ))
+}
+
+// Types says of each type of notice whether it is on.
+func (n Notify) Types() map[string]bool {
+	out := map[string]bool{}
+	for _, t := range NoticeTypes {
+		out[t] = n.Wants(t)
+	}
+	return out
+}
+
+// OffKinds are the kinds of notification with every type off.
+func (n Notify) OffKinds() []string {
+	return slices.DeleteFunc(slices.Clone(NotifyKinds), func(kind string) bool {
+		return slices.ContainsFunc(NoticeTypes, func(t string) bool { return NoticeKind(t) == kind && n.Wants(t) })
+	})
+}
+
+// Switched is n.Off once the user leaves off as the kinds that are off, unless it is nil, and turns each type of on on or
+// off. A kind that is off already stays so and one that is not changes only by coming in off, so that an app that knows
+// the kinds alone, and sends them all each time, turns on no type the user turned off on its own.
+func (n Notify) Switched(off []string, on map[string]bool) ([]string, error) {
+	types := n.Types()
+	if off != nil {
+		for _, k := range off {
+			if !slices.Contains(NotifyKinds, k) && k != NotifyDigests && k != NotifyReplies {
+				return nil, fmt.Errorf("notify.off: %q is not a kind of notification; they are %s", k, strings.Join(NotifyKinds, ", "))
+			}
+		}
+		was := n.OffKinds()
+		for t := range types {
+			switch kind := NoticeKind(t); {
+			case slices.Contains(off, kind):
+				types[t] = false
+			case slices.Contains(was, kind):
+				types[t] = true
+			}
+		}
+	}
+	for t, wants := range on {
+		if !slices.Contains(NoticeTypes, t) {
+			return nil, fmt.Errorf("notify.on: %q is not a type of notice; they are %s", t, strings.Join(NoticeTypes, ", "))
+		}
+		types[t] = wants
+	}
+	var out []string
+	for _, k := range NotifyKinds {
+		its := slices.DeleteFunc(slices.Clone(NoticeTypes), func(t string) bool { return NoticeKind(t) != k })
+		quiet := slices.DeleteFunc(slices.Clone(its), func(t string) bool { return types[t] })
+		if len(quiet) == len(its) {
+			quiet = []string{k}
+		}
+		out = append(out, quiet...)
+	}
+	for _, k := range n.Off {
+		if k == NotifyDigests || k == NotifyReplies {
+			out = append(out, k)
+		}
+	}
+	return out, nil
+}
 
 // Strange is how the orchestrator runs: its model and effort, Claude Code's when empty, the language it answers in
 // when the user has not written in one, as with a digest nobody asked for in words, and the user's time zone, such
@@ -1677,8 +1764,8 @@ func (c *Config) check() error {
 		return fmt.Errorf("voice.url %q: give the address of a transcription endpoint, starting with http:// or https://", u)
 	}
 	for _, k := range c.Notify.Off {
-		if !slices.Contains(NotifyKinds, k) && k != NotifyDigests && k != NotifyReplies {
-			return fmt.Errorf("notify.off: %q is not a kind of notification; they are %s", k, strings.Join(NotifyKinds, ", "))
+		if !slices.Contains(NotifyKinds, k) && !slices.Contains(NoticeTypes, k) && k != NotifyDigests && k != NotifyReplies {
+			return fmt.Errorf("notify.off: %q is not a kind of notification; they are %s", k, strings.Join(slices.Concat(NotifyKinds, NoticeTypes), ", "))
 		}
 	}
 	if ct := c.Notify.Contact; ct != "" && !strings.HasPrefix(ct, "mailto:") && !strings.HasPrefix(ct, "https://") {

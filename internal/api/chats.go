@@ -432,7 +432,9 @@ func (s *Server) tellAsked(id string, e chat.Event) {
 	if err != nil || e.Permission == nil {
 		return
 	}
-	go s.tell(context.Background(), askedNews(c, *e.Permission))
+	h := askedNews(c, *e.Permission)
+	h.Project = s.projectOf(c.Repo)
+	go s.tell(context.Background(), h)
 }
 
 func askedNews(c store.ClaudeChat, p agent.PermissionAsked) happening {
