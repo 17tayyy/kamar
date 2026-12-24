@@ -386,12 +386,13 @@ func taskNews(t store.Task, now time.Time) (happening, bool) {
 
 // stopKey names one stop of a task, for each to be told once. A task that ends short is told as it stops, and ends again
 // later when publishing what it left fails: it is the same stop, of the same run. One kamar held for its pull request had
-// no run of its own.
+// no run of its own, and one it took back from a computer that went quiet is not how that run ended: the computer may
+// still say it.
 func stopKey(t store.Task) string {
 	key := "task:" + t.ID + "@"
 	short := t.State == store.NeedsHuman || t.State == store.Failed || t.State == store.NotDone || unpublished(t)
-	held := t.Stopped != nil && t.Stopped.Name == store.PartPull
-	if !short || held || t.Started.IsZero() {
+	byKamar := t.Stopped != nil && (t.Stopped.Name == store.PartPull || t.Stopped.Name == store.PartWorker)
+	if !short || byKamar || t.Started.IsZero() {
 		return key + t.Finished.UTC().Format(time.RFC3339)
 	}
 	return key + t.Started.UTC().Format(time.RFC3339) + ":short"

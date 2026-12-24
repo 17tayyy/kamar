@@ -262,6 +262,69 @@ func TestATaskWhoseWorkCannotBePublishedTellsOncePerStop(t *testing.T) {
 	}
 }
 
+func TestHowATaskTakenBackFromItsComputerReallyEndedIsTold(t *testing.T) {
+	k, ps, now := newsKit(t)
+	c := k.slow(k.chats())
+	if err := k.s.Store.SetChatSession(c.ID, "sess-follows", ""); err != nil {
+		t.Fatal(err)
+	}
+	task, err := k.s.Store.Add(store.Task{Source: listSource, Text: "Add one", Machine: "desk"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := k.s.Store.Follow("sess-follows", store.FollowTask, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, body := k.do("POST", "/api/machines/connect", `{"name":"desk"}`)
+	var desk struct{ Token string }
+	json.Unmarshal([]byte(body), &desk)
+	person := k.token
+	asDesk := func(path, body string) {
+		t.Helper()
+		k.token = desk.Token
+		defer func() { k.token = person }()
+		if code, got := k.do("POST", path, body); code != 200 {
+			t.Fatalf("%s = %d %s", path, code, got)
+		}
+	}
+	ended := func(at time.Time) {
+		t.Helper()
+		k.exec(`UPDATE tasks SET started_at = ?, finished_at = ? WHERE id = ?`, now.UTC().Format(time.RFC3339), at.UTC().Format(time.RFC3339), task.ID)
+	}
+	// Its computer goes quiet twice before its agent starts: the first time it starts anew, the second it waits for a person.
+	for range 2 {
+		asDesk("/api/worker/claim", `{"machine":"desk","slots":1}`)
+		asDesk("/api/worker/claim", `{"machine":"desk","slots":1,"running":["`+task.ID+`"]}`)
+		if n, err := k.s.Store.Lapse(-time.Second); err != nil || n != 1 {
+			t.Fatalf("taking the task back = %d, %v", n, err)
+		}
+	}
+	ended(now.Add(time.Minute))
+	got := k.look(ps, now.Add(61*time.Second))
+	if len(got) != 1 || got[0].Title != "Paró a medias · api" || !strings.Contains(got[0].Body, "Desk no responde desde") {
+		t.Fatalf("taken back from its computer, it told %+v", got)
+	}
+
+	// The run went on there, and the computer says how it ended once it answers again.
+	report := `{"NeedsHuman":true,"Why":"the reviewer still finds problems after 2 rounds","Worktree":{"Dir":"/w/1"},"Commits":["feat: one"],"Rounds":[{"Agent":{"SessionID":"s1"}}]}`
+	asDesk("/api/worker/tasks/"+task.ID+"/finish", `{"state":"needs_human","report":`+report+`}`)
+	ended(now.Add(10 * time.Minute))
+	only(t, k.look(ps, now.Add(10*time.Minute+time.Second)), config.NoticeFailed, "Paró a medias · api",
+		"Add one\nEl revisor sigue viendo problemas tras 2 rondas", "/tasks/"+task.ID)
+	if heard := k.viewOf(c.ID).queued(); strings.Count(heard, noticeTag) != 2 {
+		t.Errorf("the conversation that follows it heard %q, want both", heard)
+	}
+
+	// That is the stop of the run now: publishing what it left fails and tells nothing more.
+	if err := k.s.Store.Finish(task.ID, store.NeedsHuman, json.RawMessage(report), reason.Publishing.With("exit status 1")); err != nil {
+		t.Fatal(err)
+	}
+	ended(now.Add(11 * time.Minute))
+	if got := k.look(ps, now.Add(11*time.Minute+time.Second)); len(got) != 0 {
+		t.Errorf("its failed publishing told the same stop again: %+v", got)
+	}
+}
+
 func TestWhatEndsWellTellsNothing(t *testing.T) {
 	k, ps, now := newsKit(t)
 	started := now.Add(-110 * time.Second)
