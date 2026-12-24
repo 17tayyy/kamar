@@ -1,10 +1,12 @@
 import { Brain, Gauge, GitPullRequest, History, Repeat, SquareKanban, type LucideIcon } from "lucide-react";
 import { createElement, type ReactNode } from "react";
 import type { FrameData } from "~/data/frame";
-import type { Key } from "~/i18n";
 import { brainPath } from "~/work/notes";
+import { autoMoved, isEdit } from "~/data/auto";
 import { historyAddress, historyPath } from "~/data/history";
 import { prsPath } from "~/data/prs";
+import { AutoPage, AutoTop } from "./Auto";
+import { useAutoBeside } from "./autoView";
 import { boardBeside, type Around, type Beside } from "./beside";
 import { BoardPage, BoardTop } from "./Board";
 import { HistoryPage, HistoryTop } from "./History";
@@ -22,8 +24,6 @@ export interface AppPage {
   // has says which other addresses are of the page.
   has: (path: string) => boolean;
   whole?: Whole;
-  // before are the pages of before that this one takes the place of, when they are more than one.
-  before?: { to: string; label: Key }[];
 }
 
 export interface Whole {
@@ -35,6 +35,8 @@ export interface Whole {
   phoneTop?: boolean;
   // moved is where an address opens that the page of before had with what follows its path.
   moved?: (address: string) => string | undefined;
+  // before says that an address of the page still opens the one of before, inside the frame.
+  before?: (address: string) => boolean;
   // own is what the page draws itself at an address under its own, where the page of before is drawn if it draws nothing.
   own?: (path: string) => ReactNode;
   // useBeside is what a work open beside the page takes from it; without it, none opens there.
@@ -105,10 +107,15 @@ export const appPages: AppPage[] = [
     to: "/schedules",
     icon: Repeat,
     has: (path) => path === "/schedules" || path === "/guards",
-    before: [
-      { to: "/schedules", label: "nav.schedules" },
-      { to: "/guards", label: "nav.guards" },
-    ],
+    whole: {
+      path: "/auto",
+      show: (data, frame) => createElement(AutoPage, { data, frame }),
+      top: () => createElement(AutoTop),
+      phoneTop: true,
+      moved: autoMoved,
+      before: isEdit,
+      useBeside: useAutoBeside,
+    },
   },
   { name: "brain", to: brainPath, icon: Brain, has: under(brainPath) },
   { name: "performance", to: "/settings/performance", icon: Gauge, has: under("/settings/performance") },

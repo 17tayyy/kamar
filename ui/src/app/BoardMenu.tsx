@@ -10,6 +10,8 @@ import {
   Link2,
   Monitor,
   Play,
+  Power,
+  PowerOff,
   RotateCcw,
   Square,
   Trash2,
@@ -38,6 +40,8 @@ const icons: Record<Does, LucideIcon> = {
   duplicate: Copy,
   delete: Trash2,
   drop: Trash2,
+  on: Power,
+  off: PowerOff,
 };
 
 // BoardMenu is what can be done with a card or a row, and nothing else.

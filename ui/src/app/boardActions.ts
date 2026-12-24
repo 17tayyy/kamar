@@ -113,7 +113,25 @@ export function copyAddress(to: string) {
 }
 
 export type Does =
-  "open" | "issue" | "start" | "first" | "again" | "move" | "merge" | "hold" | "github" | "link" | "close" | "reopen" | "revert" | "stop" | "drop" | "duplicate" | "delete";
+  | "open"
+  | "issue"
+  | "start"
+  | "first"
+  | "again"
+  | "move"
+  | "merge"
+  | "hold"
+  | "github"
+  | "link"
+  | "close"
+  | "reopen"
+  | "revert"
+  | "stop"
+  | "drop"
+  | "duplicate"
+  | "delete"
+  | "on"
+  | "off";
 
 export interface Action {
   does: Does;

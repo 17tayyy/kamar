@@ -3,6 +3,7 @@ import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, 
 import { stopTask } from "~/components/work/StopTask";
 import { toast } from "~/components/Toast";
 import { again, answers, load, peek, useData } from "~/data/api";
+import { isAuto, type Auto } from "~/data/auto";
 import { goesIn, type Board, type BoardIssue, type BoardWait, type BoardWork, type Placed } from "~/data/board";
 import { setDraft, useDraft } from "~/data/drafts";
 import { projectOf, type FrameData } from "~/data/frame";
@@ -16,6 +17,7 @@ import { useShortcuts } from "~/lib/keyboard";
 import { cn } from "~/lib/utils";
 import { navigate } from "~/router";
 import { ago } from "~/work/format";
+import { AutoPanel } from "./AutoPanel";
 import { isPlace, onBoard, type Around, type Beside, type Place } from "./beside";
 import { Clock, Lines, MachineOf, Ref } from "./BoardBits";
 import { answerText, answerWith, tryAgain, type Action } from "./boardActions";
@@ -76,6 +78,7 @@ export function OpenWork({ data, use, around, ...rest }: Omit<Props, "beside" | 
   const useBeside = use;
   const beside = useBeside(data as never, around);
   if (isThing(around.id)) return <ThingPanel address={around.address} beside={beside} id={around.id} key={around.id} phone={rest.phone} setWide={rest.setWide} wide={rest.wide} />;
+  if (isAuto(around.id)) return <AutoPanel beside={beside} data={data as Auto | undefined} id={around.id} phone={rest.phone} setWide={rest.setWide} wide={rest.wide} />;
   return <WorkPanel {...rest} beside={beside} frame={around.frame} id={around.id} />;
 }
 
