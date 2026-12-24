@@ -97,8 +97,15 @@ export function performanceAddress(view: View = {}, work?: string) {
 }
 
 export function performancePath(address: string, project: string) {
-  const all = new URLSearchParams({ ...viewOf(address), ...(project && { project }) }).toString();
+  const { repo, ...view } = viewOf(address);
+  const all = new URLSearchParams({ ...view, ...(project && repo && { repo }), ...(project && { project }) }).toString();
   return "/performance" + (all && "?" + all);
+}
+
+// performanceLeft is where the page goes as another project is chosen: a repository only filters within its own.
+export function performanceLeft(address: string) {
+  const { repo, ...view } = viewOf(address);
+  return repo && performanceAddress(view, queryOf(address).get("work") || undefined);
 }
 
 // weekFrom is the Monday so many weeks after another.

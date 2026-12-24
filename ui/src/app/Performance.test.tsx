@@ -269,6 +269,53 @@ test("a project pressed is chosen in the bar, and a repository of it stays in th
   expect($("[data-repo]")).toBeNull();
 });
 
+test("a repository goes from the address as another project, or none, is chosen, and does not come back", async () => {
+  const of = (repo?: string) => performance({ by: "repo", rows: performance().rows.map((r) => ({ ...r, name: r.name && "acme/" + r.name })), repo });
+  answers["/performance?week=2026-12-14"] = performance({ week: "2026-12-14" });
+  answers["/performance?week=2026-12-14&project=shop"] = of();
+  answers["/performance?week=2026-12-14&project=blog"] = performance({ by: undefined, rows: [] });
+  answers["/performance?week=2026-12-14&repo=acme%2Fshop&project=shop"] = of("acme/shop");
+  const choose = async (project: string) => {
+    localStorage.setItem("kamar.project", project);
+    await open(page + "?week=2026-12-14&repo=acme/shop");
+    expect($("[data-repo]")).not.toBeNull();
+    asked = [];
+  };
+
+  const everything = () => $('[data-project="shop"]')!.previousElementSibling;
+  // All of them, by the bar and by the cross of the project in the header, and then back to it.
+  for (const leave of [everything, () => $('header button[aria-label^="shop"]')]) {
+    await choose("shop");
+    await click(leave());
+    await settle(20);
+    expect(at()).toBe(page + "?week=2026-12-14");
+    expect($("[data-repo]")).toBeNull();
+    expect(requests()).toEqual(["/performance?week=2026-12-14"]);
+    await click($('[data-project="shop"]'));
+    await settle(20);
+    expect(at()).toBe(page + "?week=2026-12-14");
+    expect($("[data-repo]")).toBeNull();
+  }
+
+  // By another project, and from it to all of them.
+  await choose("shop");
+  await click($('[data-project="blog"]'));
+  await settle(20);
+  expect(at()).toBe(page + "?week=2026-12-14");
+  expect(requests()).toEqual(["/performance?week=2026-12-14&project=blog"]);
+  await click(everything());
+  await settle(20);
+  expect(localStorage.getItem("kamar.project")).toBeNull();
+  expect(at()).toBe(page + "?week=2026-12-14");
+  expect($("[data-repo]")).toBeNull();
+});
+
+test("a repository in the address filters nothing with no project chosen", async () => {
+  await open(page + "?repo=acme/shop");
+  expect(requests()).toEqual(["/performance"]);
+  expect($("[data-repo]")).toBeNull();
+});
+
 test("a work opens beside the page, J and K go through the costliest, F widens it and Escape closes it", async () => {
   answers["/performance?week=2026-12-14"] = performance({ week: "2026-12-14" });
   await open(page + "?week=2026-12-14");

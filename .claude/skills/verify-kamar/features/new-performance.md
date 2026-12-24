@@ -9,7 +9,8 @@ and by repository, and what it cost. It is drawn from one answer, `GET /api/perf
   week pressed in a chart is chosen; on a phone, only in that of the cost.
 - `perf-figures`: four figures with of how many they come, the week before, «On target» or their goal, and their line of
   eight weeks. With fewer than five, «3 of 4» and a hollow point; with nothing, a gap.
-- `perf-table`: by project, or by repository with one chosen, which stays in the address and is taken off with a press.
+- `perf-table`: by project, or by repository with one chosen, which stays in the address and is taken off with a press, or as
+  another project, or none, is chosen.
 - `perf-cost`: the bars, the total, the median, where it goes and the five that cost the most.
 - `perf-open`: one of those opens at the right, with `J`, `K`, `F` and `Esc` as in the history.
 - `perf-moved`: `/metrics` and `?tab=summary|weeks|tasks` open here. `?tab=notes` still opens the page of before inside the
@@ -36,7 +37,8 @@ start `kamar serve` again, which keeps the measure of those that have none.
 - **Another week and back.** `"click=[data-older]" "wait=[data-this-week]" "click=[data-this-week]" "gone=[data-this-week]"`,
   and `"click=[data-bar] >> nth=6"` for one of the chart.
 - **A project and out.** `"click=[data-of-row=demo] button" "wait=header button[aria-label^=demo]"
-  "click=header button[aria-label^=demo]" "wait=[data-table=project]"`.
+  "click=header button[aria-label^=demo]" "wait=[data-table=project]"`. With a project of two repositories, leave it also with
+  one of them on: `"wait=button[data-repo]"`, the same press, and `"gone=button[data-repo]" "url=/settings/performance"`.
 - **Its works.** `"click=[data-top] [data-row] >> nth=0" "wait=[data-panel=work]" press=j press=k press=f press=f press=Escape
   "gone=[data-panel=work]"`.
 - **The addresses of before.** `"goto=/settings/performance?tab=weeks" "wait=[data-performance]"`, and

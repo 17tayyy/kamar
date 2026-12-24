@@ -295,8 +295,8 @@ again.
 - With fewer than five it says "3 of 4" and no goal, and its point is hollow. A week with nothing is a gap, never a 0.
 - "PRs that go in alone" says "Off" only when no repository in sight has it on and none went in alone.
 - "By project" chooses a project in the bar when one is pressed. With one chosen it goes by repository, and is not there when
-  it has only one. A repository pressed stays in the address, marked beside the week with a cross that takes it off. Those
-  kamar no longer has are together, last.
+  it has only one. A repository pressed stays in the address, marked beside the week with a cross that takes it off, and goes
+  as another project, or none, is chosen. Those kamar no longer has are together, last.
 - The estimated cost has the eight weeks in bars, the total and the median of the chosen one, where it goes in eight parts at
   most, and the five that cost the most, which open at the right as in the history. Reading how the plan is used is apart, in
   a line, with no project chosen.

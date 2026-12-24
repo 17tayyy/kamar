@@ -5,7 +5,7 @@ import type { FrameData } from "~/data/frame";
 import { brainPath } from "~/work/notes";
 import { autoMoved, isEdit } from "~/data/auto";
 import { historyAddress, historyPath } from "~/data/history";
-import { isNotes, performanceMoved, performancePath } from "~/data/performance";
+import { isNotes, performanceLeft, performanceMoved, performancePath } from "~/data/performance";
 import { prsPath } from "~/data/prs";
 import { AutoPage, AutoTop } from "./Auto";
 import { useAutoBeside } from "./autoView";
@@ -42,6 +42,8 @@ export interface Whole {
   phoneTop?: boolean | "words";
   // moved is where an address opens that the page of before had with what follows its path.
   moved?: (address: string) => string | undefined;
+  // left is its address without what only goes with the project of the bar, once another is chosen.
+  left?: (address: string) => string | undefined;
   // before says that an address of the page still opens the one of before, inside the frame.
   before?: (address: string) => boolean;
   // own is what the page draws itself at an address under its own, where the page of before is drawn if it draws nothing.
@@ -135,6 +137,7 @@ export const appPages: AppPage[] = [
       pace: seldom,
       show: (data, frame) => createElement(PerformancePage, { data, frame }),
       moved: performanceMoved,
+      left: performanceLeft,
       before: isNotes,
       useBeside: usePerformanceBeside,
     },
