@@ -47,8 +47,25 @@ export function notesMoved(to: string): string {
   if (page !== brainHome || isNew()) return to;
   const work = new URLSearchParams(search).get("work") || "";
   if (isNote(work)) return work.endsWith(".md") ? notePath(noteRef(work)) : findPath(noteRef(work));
-  const { q } = askOf(to);
+  const { q, by } = askOf(to);
+  if (by) return performancePath + "?tab=notes";
   return q ? findPath(q) : brainPath;
+}
+
+// How the notes serve is a tab of the performance in the app of before, and lists of the brain's page in the new one.
+export const performancePath = "/settings/performance";
+
+export function performanceMoved(to: string): string {
+  const [page, search = ""] = to.split("#")[0].split("?");
+  return page === performancePath && isNew() && new URLSearchParams(search).get("tab") === "notes" ? brainAddress({ by: "useful" }) : to;
+}
+
+// reasonName is why a note a task learned was not kept or waits, in words. One this version does not know is said as
+// kamar sent it.
+export function reasonName(reason: string, why = ""): string {
+  const key = ("learned.reason." + reason) as Key;
+  const name = t(key);
+  return name === key ? why || reason : name;
 }
 
 export function shelfName(id: string) {

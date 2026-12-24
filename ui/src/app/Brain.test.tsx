@@ -113,7 +113,7 @@ beforeEach(() => {
     "/work/acme/shop/209": {
       pull: { pull: "acme/shop#209", number: 209, title: "Coupons add up", author: "ana", state: "merged", created: "", files: 1, additions: 1, deletions: 0, files_touched: [] },
     },
-    "/board": { ideas: [], issues: [], working: [], waiting: [], ended: [] },
+    "/board": { ideas: [], issues: [], working: [], waiting: [], ended: [], github: { state: "ok" }, linear: { state: "none" } },
   };
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: phone && query.includes("820"), addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal(
@@ -398,12 +398,12 @@ test("its work and its pull request open in the same place, and closing them goe
 
 test("a note opened from a work goes back to it, on any page, and from there to what was under it", async () => {
   const learned = [
-    { name: "limit", description: "The limit of the store", outcome: "kept", path: limit.path },
-    { name: "trivial", outcome: "dropped" },
+    { title: "The limit of the store", kind: "pitfall", outcome: "kept", path: limit.path },
+    { title: "trivial", outcome: "dropped", reason: "trivial" },
   ];
-  answers["/work/t1"] = { task: { ...task("t1").task, notes: learned } };
+  answers["/work/t1"] = { ...task("t1"), notes: { learned } };
   await open("/?work=t1");
-  expect(all("[data-learned]").map((n) => n.textContent)).toEqual(["The limit of the store"]);
+  expect(all("[data-learned]").map((n) => n.textContent)).toEqual(["Watch outThe limit of the store"]);
   await click($("[data-learned]"));
   const { openOver } = await import("~/data/brainPage");
   expect(at()).toBe(`/?work=note:${limit.path}&of=t1`);
@@ -421,7 +421,7 @@ test("a note opened from a work goes back to it, on any page, and from there to 
 });
 
 test("a note opened from the work that learned it goes to that work and back to the note", async () => {
-  answers["/work/t1"] = { task: { ...task("t1").task, notes: [{ name: "limit", description: "The limit", outcome: "kept", path: limit.path }] } };
+  answers["/work/t1"] = { ...task("t1"), notes: { learned: [{ title: "The limit", outcome: "kept", path: limit.path }] } };
   answers[noteAt(limit.path)] = note(limit, { origin: { from: "task", task: "t1", title: "Job t1", state: "done" } });
   await open("/?work=t1");
   await click($("[data-learned]"));
@@ -451,7 +451,7 @@ test("a note opened while reviewing leaves the review as it was once it closes",
     at: "",
   }));
   answers["/board"] = { ideas: [], issues: [], working: [], waiting: waits, ended: [] };
-  answers["/work/t1"] = { task: { ...task("t1").task, notes: [{ name: "limit", description: "The limit", outcome: "kept", path: limit.path }] } };
+  answers["/work/t1"] = { ...task("t1"), notes: { learned: [{ title: "The limit", outcome: "kept", path: limit.path }] } };
   await open("/?work=t1&in=waiting&review=1");
   expect(panel()!.hasAttribute("data-wide")).toBe(true);
   await click($("[data-learned]"));
@@ -591,4 +591,185 @@ test("what comes in while reading does not move the row being read", async () =>
   expect(rows()[0]).toBe("fresh");
   expect(el.scrollTop).toBe(140);
   rect.mockRestore();
+});
+
+const knew = (n: number) => Array.from({ length: n }, (_, i) => ({ path: `projects/shop/k${i}.md`, title: "Known " + i, kind: "decision" }));
+const state = (id: string, of: string, more: object = {}) => ({ task: { ...task(id).task, state: of, pr_state: undefined, ...more } });
+const lines = (selector: string) => all(selector).map((n) => n.textContent);
+
+test("a work that goes on or waits says what it already knew, so far, five at first", async () => {
+  for (const [of, more] of [["running"], ["waiting", { question: "Which?" }], ["waiting", { question: "API_KEY", secret: "API_KEY" }]] as [string, object?][]) {
+    answers["/work/t1"] = { ...state("t1", of, more), notes: { knew: [...knew(6), { path: limit.path, title: "The limit", kind: "pitfall" }], so_far: true } };
+    await open("/?work=t1");
+    expect($("[data-knew-all] h3")!.textContent).toBe("What it already knewso far");
+    expect(lines("[data-knew]")).toEqual([0, 1, 2, 3, 4].map((i) => "DecisionsKnown " + i));
+    expect($("[data-learned-all]")).toBeNull();
+    await click($("[data-knew-more]"));
+    expect(lines("[data-knew]")).toHaveLength(7);
+    expect($("[data-knew-more]")).toBeNull();
+    expect(asked.filter((p) => p.startsWith("/work/t1"))).toEqual(["/work/t1"]);
+    asked = [];
+  }
+});
+
+test("a work that ended, a report too, says what it learned, what it did not keep and what it knew", async () => {
+  const notes = {
+    knew: [
+      { path: coupons.path, title: "Coupons add up", kind: "decision", said: "helped", why: "It held" },
+      { path: limit.path, title: "The limit", kind: "pitfall", said: "confused", why: "It is 200 now" },
+      { title: "One that was deleted" },
+    ],
+    learned: [
+      { path: monday.path, title: "Monday", kind: "other", outcome: "kept" },
+      { path: short.path, title: "Short", kind: "preference", outcome: "accepted", changed: true },
+      { title: "Blue is better", outcome: "waiting", reason: "preference", for_user: true, proposal: "p1" },
+      { title: "Everyone sees it", outcome: "dropped", reason: "trivial", why: "in English" },
+      { title: "Of another version", outcome: "dropped", reason: "from-the-future", why: "What kamar said" },
+      { title: "Said with no words", outcome: "dropped", reason: "from-the-future" },
+      { title: "No", outcome: "rejected", reason: "preference" },
+      { title: "Bare", outcome: "dropped" },
+    ],
+  };
+  for (const work of [
+    state("t1", "done"),
+    state("t1", "failed", { why: "It broke" }),
+    state("t1", "done", { report_only: true, report: "What was found." }),
+    state("t1", "needs_human", { report: "What was found.", decision: { question: "Close it?", options: [{ label: "Yes", effect: "It ends", option: 1 }] } }),
+  ]) {
+    answers["/work/t1"] = { ...work, notes };
+    await open("/?work=t1");
+    expect($("[data-learned-all] h3")!.textContent).toBe("What it has learned");
+    expect(lines("[data-learned]")).toEqual(["How it worksMonday", "How you like itShortIt changed it", "Blue is betterWaits for you"]);
+    // One that waits for the user is decided in the page of before.
+    expect(all("[data-learned]").map((n) => n.getAttribute("href"))).toEqual([`/?work=note:${monday.path}&of=t1`, `/?work=note:${short.path}&of=t1`, "/inbox?open=proposal:p1"]);
+    const fold = $("[data-not-kept]")!;
+    expect([fold.textContent, fold.getAttribute("aria-expanded")]).toEqual(["5 it has not kept", "false"]);
+    await click(fold);
+    expect(lines("[data-learned]").slice(3)).toEqual([
+      "Everyone sees itWhy: trivial",
+      "Of another versionWhy: What kamar said",
+      "Said with no wordsWhy: from-the-future",
+      "NoRejected by you",
+      "BareDropped",
+    ]);
+    expect($("[data-knew-all] h3")!.textContent).toBe("What it already knew");
+    expect(lines("[data-knew]")).toEqual(["DecisionsCoupons add upIt helped", "Watch outThe limitIt is 200 nowIt confused it", "One that was deleted"]);
+    // What it learned goes first, and one that is gone leads nowhere.
+    expect($("[data-learned-all]")!.compareDocumentPosition($("[data-knew-all]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(all("[data-knew]").map((n) => n.tagName)).toEqual(["A", "A", "DIV"]);
+  }
+});
+
+test("a work of before kamar kept what it was given, or a pull request of no work, says nothing of notes", async () => {
+  answers["/work/t1"] = state("t1", "done");
+  for (const id of ["t1", "acme/shop/209"]) {
+    await open("/?work=" + id);
+    expect(panel()!.textContent).toContain(id === "t1" ? "Job t1" : "Coupons add up");
+    expect($("[data-learned-all], [data-knew-all]")).toBeNull();
+    expect(panel()!.textContent).not.toMatch(/knew|learned/);
+  }
+});
+
+test("a note opened from a work goes back to the same tab, with Escape and with Back", async () => {
+  const round = { number: 1, turns: 1, review: { approved: true, summary: "Good.", findings: [] } };
+  answers["/work/t1"] = { ...state("t1", "done", { rounds: [round] }), notes: { knew: [{ path: limit.path, title: "The limit", kind: "pitfall" }] } };
+  await open("/?work=t1&tab=rounds");
+  const tab = () => $('[data-work-tab][aria-selected="true"]')!.dataset.workTab;
+  expect(tab()).toBe("rounds");
+  await click($('[data-work-tab="summary"]'));
+  expect(at()).toBe("/?work=t1");
+  for (const back of [() => key("Escape"), () => act(async () => history.back())]) {
+    await click($("[data-knew]"));
+    expect(panel()!.dataset.work).toBe("note:" + limit.path);
+    await back();
+    await settle(50);
+    expect([at(), panel()!.dataset.work, tab()]).toEqual(["/?work=t1", "t1", "summary"]);
+  }
+});
+
+const listOf = (by: "useful" | "unused" | "failing", rows: BrainRow[], more: Partial<BrainPage> = {}) => page([], { by, days: undefined, rows, notes: rows.length, ...more });
+const pickList = async (by: string) => {
+  await click($("[data-brain-by]"));
+  await click($(`[data-by-choice="${by}"]`));
+};
+
+test("a button chooses what the notes are looked at by, which the address says along with the rest", async () => {
+  answers["/brain?by=useful"] = listOf("useful", [
+    { ...limit, helped: 12 },
+    { ...coupons, helped: 1 },
+  ]);
+  answers["/brain?kind=decision&by=useful"] = listOf("useful", [{ ...coupons, helped: 1 }]);
+  answers["/brain?kind=decision&card=shop&by=useful"] = listOf("useful", []);
+  await open();
+  expect($("[data-brain-by]")!.textContent).toBe("Latest first");
+  await click($("[data-brain-by]"));
+  expect(all("[data-by-choice]").map((c) => [c.textContent!.trim(), c.getAttribute("aria-checked")])).toEqual([
+    ["Latest first", "true"],
+    ["The most useful", "false"],
+    ["Not used", "false"],
+    ["Failing", "false"],
+  ]);
+  await click($('[data-by-choice="useful"]'));
+  expect(at()).toBe("/brain?by=useful");
+  expect($("[data-list] h2")!.textContent).toBe("The most useful2");
+  expect($("[data-counted]")!.textContent).toBe("By how many pieces of work each one helped. Counted since December 3, 2026.");
+  expect(lines("[data-helped]")).toEqual(["12 pieces of work", "1 piece of work"]);
+  expect(groups()).toEqual([]);
+  expect(asked.filter((p) => p.startsWith("/brain"))).toEqual(["/brain", "/brain?by=useful"]);
+  await click($('[data-brain-kind="decision"]'));
+  expect(at()).toBe("/brain?kind=decision&by=useful");
+  expect(rows()).toEqual(["coupons"]);
+  await click(rowOf(coupons));
+  expect(at()).toBe(`/brain?kind=decision&by=useful&work=note:${coupons.path}`);
+  await key("Escape");
+  await click($('[data-card="shop"]'));
+  expect(at()).toBe("/brain?kind=decision&about=shop&by=useful");
+  expect($("[data-empty]")!.textContent).toBe("None has helped a piece of work yet");
+  await pickList("recent");
+  expect(at()).toBe("/brain?kind=decision&about=shop");
+});
+
+test("those not used say which of the two happens to them and how many times sessions read them", async () => {
+  const some = [
+    { ...limit, unused: "ignored" as const, used: 5 },
+    { ...coupons, unused: "not_given" as const, read: 2 },
+  ];
+  answers["/brain?by=unused"] = listOf("unused", some, { weeks: 2 });
+  await open("/brain?by=unused");
+  expect(lines("[data-unused]")).toEqual(["5 pieces of work had it and lately it helps none", "No work has had it in 2 weeks · Your sessions read it 2 times"]);
+  // What is counted since later than those weeks is not said of all of them.
+  answers["/brain?by=unused"] = listOf("unused", some, { weeks: 4 });
+  await open("/brain?by=unused");
+  expect(lines("[data-unused]")[1]).toBe("No work has had it since it is counted · Your sessions read it 2 times");
+});
+
+test("those that fail say why and open the work, which goes back to the list", async () => {
+  answers["/brain?by=failing"] = listOf("failing", [
+    { ...limit, fails: { how: "confused", why: "It is 200 now", task: "t1", title: "Job t1", at: "" } },
+    { ...coupons, fails: { how: "repeated", why: "Mind the coupons", task: "t9", gone: true, at: "" } },
+  ]);
+  await open("/brain?by=failing");
+  expect(lines("[data-fails]")).toEqual(["It confused it: It is 200 nowJob t1", "Its reviewer had to say it again: Mind the couponsA piece of work that was deleted"]);
+  expect(all("[data-fail-task]")).toHaveLength(1);
+  await click($("[data-fail-task]"));
+  expect(at()).toBe("/brain?by=failing&work=t1");
+  expect(panel()!.dataset.work).toBe("t1");
+  await key("Escape");
+  expect(at()).toBe("/brain?by=failing");
+});
+
+test("a list goes on as the user goes down it", async () => {
+  answers["/brain?by=useful"] = listOf("useful", [{ ...limit, helped: 3 }], { notes: 2, next: "a.1" });
+  answers["/brain?by=useful&after=a.1"] = listOf("useful", [{ ...coupons, helped: 1 }], { notes: 2 });
+  await open("/brain?by=useful");
+  await click($("[data-older]"));
+  expect(rows()).toEqual(["limit", "coupons"]);
+  expect($("[data-older]")).toBeNull();
+});
+
+test("the tab of the notes in the performance opens the most useful ones", async () => {
+  answers["/brain?by=useful"] = listOf("useful", [{ ...limit, helped: 3 }]);
+  await open("/settings/performance?tab=notes");
+  expect(at()).toBe("/brain?by=useful");
+  expect(rows()).toEqual(["limit"]);
 });

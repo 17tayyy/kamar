@@ -64,6 +64,8 @@ type brainView struct {
 	// words, the best first, or those of a list, in its order.
 	Days []brainDay `json:"days,omitzero"`
 	Rows []brainRow `json:"rows,omitzero"`
+	// By is the list the rows are of, when one was asked for.
+	By string `json:"by,omitempty"`
 	// Weeks are how many without a task that was given it leave a note among those not used, only with these.
 	Weeks int `json:"weeks,omitempty"`
 	// Next is what to ask the following rows with, as after, when there are any.
@@ -540,7 +542,7 @@ func (s *Server) brainOf(ctx context.Context, a brainAsk) (brainView, error) {
 		v.Used += r.used(k)
 	}
 	r.cards(&v, a.Project, r.pick(brainAsk{Project: a.Project}, r.live.notes))
-	if a.By != "" {
+	if v.By = a.By; a.By != "" {
 		if a.By == byUnused {
 			v.Weeks = s.Config.Get().NoteUse.Weeks()
 		}

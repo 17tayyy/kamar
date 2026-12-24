@@ -399,7 +399,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   const [searching, setSearching] = useState(false);
   const [noting, setNoting] = useState<Noting | "">("");
   const page = pages.find((p) => p.has(path));
-  const moved = page?.whole?.moved?.(address);
+  const moved = (page?.whole ?? page)?.moved?.(address);
   const whole = page?.to === path && !moved ? page.whole : undefined;
   // A work opens beside the page, by the address.
   const work = whole?.useBeside ? query("work") : "";

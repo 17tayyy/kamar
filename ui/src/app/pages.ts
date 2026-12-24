@@ -27,6 +27,8 @@ export interface AppPage {
   icon: LucideIcon;
   // has says which other addresses are of the page.
   has: (path: string) => boolean;
+  // moved is where an address of the page of before opens, while the page is not made.
+  moved?: (address: string) => string | undefined;
   whole?: Whole;
 }
 
@@ -45,6 +47,12 @@ export interface Whole {
   // useBeside is what a work open beside the page takes from it; without it, none opens there.
   useBeside?: (data: never, around: Around) => Beside;
 }
+
+// elsewhere is where an address of a page opens by now, when that is another.
+const elsewhere = (address: string) => {
+  const to = moved(address);
+  return to === address ? undefined : to;
+};
 
 const under = (to: string) => (path: string) => path === to || path.startsWith(to + "/");
 
@@ -128,14 +136,11 @@ export const appPages: AppPage[] = [
     whole: {
       path: brainAsks,
       show: (data, frame) => createElement(BrainPage, { data, frame }),
-      moved: (address) => {
-        const to = moved(address);
-        return to === address ? undefined : to;
-      },
+      moved: elsewhere,
       useBeside: useBrainBeside,
     },
   },
-  { name: "performance", to: "/settings/performance", icon: Gauge, has: under("/settings/performance") },
+  { name: "performance", to: "/settings/performance", icon: Gauge, has: under("/settings/performance"), moved: elsewhere },
 ];
 
 // On a phone these have a tab at the foot, and the others are under More.
