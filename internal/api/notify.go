@@ -351,7 +351,7 @@ func (h happening) why(lang string) string {
 // taskNews is what a conversation that follows a task hears as it finishes, if anything: not a task the user stopped, nor
 // one whose pull request is about to open. A task that asks the user something is told with its question.
 func taskNews(t store.Task, now time.Time) (happening, bool) {
-	h := happening{Key: "task:" + t.ID + "@" + t.Finished.UTC().Format(time.RFC3339), URL: "/tasks/" + t.ID, Repo: repo.Name(t.Source),
+	h := happening{Key: stopKey(t), URL: "/tasks/" + t.ID, Repo: repo.Name(t.Source),
 		Subject: firstLine(t.Text, 120), Task: t.ID, Pull: t.PRURL}
 	switch t.State {
 	case store.Waiting:
@@ -382,6 +382,24 @@ func taskNews(t store.Task, now time.Time) (happening, bool) {
 		return h, false
 	}
 	return h, true
+}
+
+// stopKey names one stop of a task, for each to be told once. A task that ends short is told as it stops, and ends again
+// later when publishing what it left fails: it is the same stop, of the same run. One kamar held for its pull request had
+// no run of its own.
+func stopKey(t store.Task) string {
+	key := "task:" + t.ID + "@"
+	short := t.State == store.NeedsHuman || t.State == store.Failed || t.State == store.NotDone || unpublished(t)
+	held := t.Stopped != nil && t.Stopped.Name == store.PartPull
+	if !short || held || t.Started.IsZero() {
+		return key + t.Finished.UTC().Format(time.RFC3339)
+	}
+	return key + t.Started.UTC().Format(time.RFC3339) + ":short"
+}
+
+// unpublished says whether kamar could not open or update the pull request of a task that is done.
+func unpublished(t store.Task) bool {
+	return t.State == store.Done && (reason.Is(t.Error, reason.Publishing) || reason.Is(t.Error, reason.UpdatingPull))
 }
 
 // pullPath is where the app shows a pull request on GitHub, empty when url is not one.

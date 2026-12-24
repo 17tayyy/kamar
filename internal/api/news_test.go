@@ -192,6 +192,76 @@ func TestATaskThatDidNotMakeItSaysWhy(t *testing.T) {
 	}
 }
 
+func TestATaskWhoseWorkCannotBePublishedTellsOncePerStop(t *testing.T) {
+	k, ps, now := newsKit(t)
+	report := json.RawMessage(`{"NeedsHuman":true,"Why":"the reviewer still finds problems after 2 rounds","Worktree":{"Dir":"/w/1"},
+		"Commits":["feat: one"],"Rounds":[{"Agent":{"SessionID":"s1"}}]}`)
+	task, err := k.s.Store.Add(store.Task{Source: listSource, Text: "Add one", WantsPR: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// It ends at at, and again half a minute later, as publishing what it left failed.
+	ends := func(state store.State, why string, at time.Time) {
+		t.Helper()
+		if err := k.s.Store.Finish(task.ID, state, report, why); err != nil {
+			t.Fatal(err)
+		}
+		k.exec(`UPDATE tasks SET finished_at = ? WHERE id = ?`, at.UTC().Format(time.RFC3339), task.ID)
+	}
+	starts := func(at time.Time) {
+		t.Helper()
+		if err := k.s.Store.Start(task.ID); err != nil {
+			t.Fatal(err)
+		}
+		k.exec(`UPDATE tasks SET started_at = ? WHERE id = ?`, at.UTC().Format(time.RFC3339), task.ID)
+	}
+	failed := reason.Publishing.With("exit status 1: remote rejected")
+	starts(now)
+	ends(store.NeedsHuman, "", now.Add(time.Minute))
+	only(t, k.look(ps, now.Add(61*time.Second)), config.NoticeFailed, "Paró a medias · api",
+		"Add one\nEl revisor sigue viendo problemas tras 2 rondas", "/tasks/"+task.ID)
+	ends(store.NeedsHuman, failed, now.Add(90*time.Second))
+	for _, at := range []time.Duration{91 * time.Second, 5 * time.Minute} {
+		if got := k.look(ps, now.Add(at)); len(got) != 0 {
+			t.Errorf("%s in, its failed publishing told the same stop again: %+v", at, got)
+		}
+	}
+	// It goes on and stops short again: another stop.
+	if err := k.s.Store.Answer(task.ID, "Go on"); err != nil {
+		t.Fatal(err)
+	}
+	starts(now.Add(10 * time.Minute))
+	ends(store.NeedsHuman, "", now.Add(11*time.Minute))
+	if got := k.look(ps, now.Add(11*time.Minute+time.Second)); len(got) != 1 || got[0].Title != "Paró a medias · api" {
+		t.Errorf("stopping again told %+v", got)
+	}
+	// Done, with nothing to tell until its pull request cannot be updated, and then once.
+	if err := k.s.Store.Answer(task.ID, "Go on"); err != nil {
+		t.Fatal(err)
+	}
+	report = json.RawMessage(`{"Worktree":{"Dir":"/w/1"},"Commits":["feat: one"],"Rounds":[{"Agent":{"SessionID":"s1"}}]}`)
+	starts(now.Add(20 * time.Minute))
+	ends(store.Done, "", now.Add(21*time.Minute))
+	if got := k.look(ps, now.Add(24*time.Minute)); len(got) != 0 {
+		t.Errorf("done, it told %+v", got)
+	}
+	for i, at := range []time.Duration{25 * time.Minute, 30 * time.Minute} {
+		ends(store.Done, failed, now.Add(at))
+		if got := k.look(ps, now.Add(at+time.Second)); len(got) != 1-i {
+			t.Errorf("the failure %d to publish it told %+v", i+1, got)
+		}
+	}
+	// Kamar holds a done task for its pull request, with no run of its own: that is a stop too.
+	ends(store.Done, "", now.Add(40*time.Minute))
+	if err := k.s.Store.Hold(task.ID, reason.Conflicts.Text("n", 7, "base", "main", "times", 2)); err != nil {
+		t.Fatal(err)
+	}
+	k.exec(`UPDATE tasks SET finished_at = ? WHERE id = ?`, now.Add(41*time.Minute).UTC().Format(time.RFC3339), task.ID)
+	if got := k.look(ps, now.Add(41*time.Minute+time.Second)); len(got) != 1 || !strings.Contains(got[0].Body, "#7") {
+		t.Errorf("held for its pull request, it told %+v", got)
+	}
+}
+
 func TestWhatEndsWellTellsNothing(t *testing.T) {
 	k, ps, now := newsKit(t)
 	started := now.Add(-110 * time.Second)
@@ -292,6 +362,107 @@ func TestAPullRequestTellsOnceKamarHasNothingLeftToDo(t *testing.T) {
 	k.briefed(35, onePage)
 	k.flag(watch.RevertOf("acme/api", 35), "31")
 	tell("one that undoes another", 35, 4*time.Hour+time.Minute, "#35 Number 35")
+}
+
+func TestAPullRequestToldAlreadySaysNothingOfADecisionKamarChangesAlone(t *testing.T) {
+	k, ps, now := newsKit(t)
+	note := strings.ReplaceAll(lowercaseNote, "project:web", "project:api")
+	if _, err := k.s.Store.PutBrain("projects/api/greetings-in-lowercase.md", []byte(note), "", "test", "push"); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.s.Store.SetVisibility("acme/api", false); err != nil {
+		t.Fatal(err)
+	}
+	k.pullOf("000000e2", 42, now, "")
+	report := `{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1","Text":"Done."}}]}`
+	k.exec(`UPDATE tasks SET report = ? WHERE id = '000000e2'`, report)
+	k.green(42)
+	again := func() {
+		t.Helper()
+		if err := k.s.Store.Start("000000e2"); err != nil {
+			t.Fatal(err)
+		}
+		if err := k.s.Store.Finish("000000e2", store.Done, json.RawMessage(report), ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const url = "/pulls/acme/api/42"
+	if got := k.look(ps, now.Add(30*time.Second)); len(got) != 0 {
+		t.Errorf("with no brief it told %+v", got)
+	}
+	only(t, k.look(ps, now.Add(61*time.Minute)), config.NoticePull, "Un PR espera tu visto bueno · api", "#42 Number 42\nKamar aún no tiene su resumen", url)
+
+	// Its brief comes, and kamar changes a decision of it with nobody asking.
+	k.briefed(42, `{"summary":"Greets in uppercase.","decisions":[{"what":"The greeting is in uppercase.","instead":"lowercase","kind":"product","files":["greet.sh"],"against":"greetings-in-lowercase"}]}`)
+	k.s.DecideAlone(t.Context(), "acme/api", 42)
+	if replies, _ := k.s.Store.RepliesOf("000000e2"); len(replies) != 1 || replies[0].By != store.ByKamar {
+		t.Fatalf("the task went on %+v, want once, by kamar", replies)
+	}
+	again()
+	for _, at := range []time.Duration{65 * time.Minute, 3 * time.Hour} {
+		if got := k.look(ps, now.Add(at)); len(got) != 0 {
+			t.Errorf("after a round of kamar's own it told %+v", got)
+		}
+	}
+	if err := k.s.Store.Answer("000000e2", "Greet in Basque too"); err != nil {
+		t.Fatal(err)
+	}
+	again()
+	only(t, k.look(ps, now.Add(4*time.Hour)), config.NoticePull, "Un PR espera tu visto bueno · api", "#42 Number 42", url)
+}
+
+func TestAnErrorItsInvestigationNeverReadTellsOnceItHasItsOwn(t *testing.T) {
+	for _, limit := range []int{5, 1} {
+		t.Run(fmt.Sprintf("with a cap of %d", limit), func(t *testing.T) {
+			k, ps, now := newsKit(t)
+			st, day := k.s.Store, now.Add(-24*time.Hour)
+			g := k.guarding(store.Guard{Name: "Errors", Kind: store.GuardErrors, Source: "prod", Repos: []string{listSource}, Start: store.Auto, Cap: limit, On: true})
+			looks := store.Task{Source: listSource, Text: "Look into it", ReportOnly: true}
+			run := func(n int, at time.Time) store.GuardRun {
+				return store.GuardRun{At: at, Repo: "api", Key: fmt.Sprintf("error:prod:%d", n), Issue: fmt.Sprintf("prod:%d", n), Cause: store.CauseNew, Seen: at, Subject: fmt.Sprintf("Error %d", n)}
+			}
+			head, _, err := st.OpenIncident(g, run(1, now.Add(time.Minute)), &looks, day)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := k.look(ps, now.Add(2*time.Minute)); len(got) != 1 || got[0].Type != config.NoticeSerious {
+				t.Fatalf("the first told %+v", got)
+			}
+			joined, _, err := st.JoinIncident(g, run(2, now.Add(3*time.Minute)), head)
+			if err != nil || joined.Outcome != store.GuardAdded {
+				t.Fatalf("the second is %+v, %v", joined, err)
+			}
+			for _, at := range []time.Duration{4 * time.Minute, 38 * time.Minute} {
+				if got := k.look(ps, now.Add(at)); len(got) != 0 {
+					t.Errorf("one that joined the investigation told %+v", got)
+				}
+			}
+			own, err := st.ReopenIncident(g, joined, looks, now.Add(40*time.Minute), day, "{}")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, address := store.GuardTask, "/tasks/"+own.Task
+			if limit == 1 {
+				want, address = store.GuardWaiting, "/guards?open="+g.ID
+			}
+			if own.Outcome != want {
+				t.Fatalf("its own incident is %+v, want %s", own, want)
+			}
+			got := k.look(ps, now.Add(41*time.Minute))
+			if len(got) != 1 || got[0].Type != config.NoticeSerious || got[0].Title != "Error nuevo en producción · api" || !strings.HasPrefix(got[0].Body, "Error 2 · ") || got[0].URL != address {
+				t.Errorf("with an incident of its own it told %+v", got)
+			}
+			if limit == 1 {
+				if _, made, err := st.StartIncident(g, own, looks, now.Add(42*time.Minute), now.Add(30*time.Minute)); err != nil || !made {
+					t.Fatalf("starting it: %v, %v", made, err)
+				}
+			}
+			k.restart()
+			if got := k.look(ps, now.Add(43*time.Minute)); len(got) != 0 {
+				t.Errorf("told twice: %+v", got)
+			}
+		})
+	}
 }
 
 func TestAPullRequestSaysItsOpenDecisions(t *testing.T) {

@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
-	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/watch"
@@ -240,7 +239,7 @@ func (s *Server) stopNews(t store.Task, h happening) (happening, bool) {
 			h.Recommended, h.Do = o.Label, o.Do
 		}
 	case store.Done:
-		if reason.Is(t.Error, reason.Publishing) || reason.Is(t.Error, reason.UpdatingPull) {
+		if unpublished(t) {
 			h.Kind, h.URL = hFailed, "/tasks/"+t.ID
 			return h, true
 		}
@@ -308,7 +307,7 @@ func (n *newsPass) backlog(since time.Time) {
 }
 
 func (n *newsPass) guards(since time.Time) {
-	fired, err := n.Store.GuardRunsSince(since)
+	fired, err := n.Store.GuardNewsSince(since)
 	if err != nil {
 		log.Printf("notifications: %v", err)
 	}
