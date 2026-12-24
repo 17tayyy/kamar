@@ -28,7 +28,9 @@ import type { Action } from "./boardActions";
 
 // A day comes as a date alone, which is the same one wherever it is read.
 export const dateOf = (day: string) => new Date(day + "T00:00:00Z");
-const near = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", timeZone: "UTC" });
+const weekday = new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" });
+// shortDay is a day of these weeks, "Mon 28" in every language.
+export const shortDay = (day: string) => `${weekday.format(dateOf(day))} ${Number(day.slice(8))}`;
 const far = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone: "UTC" });
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
@@ -37,7 +39,8 @@ export const hourOf = (m: Pick<Moment, "hour">) => m.hour.replace(/^0(?=\d)/, ""
 // dayText is a moment by its day, by which one is today for kamar, and its hour.
 export function dayText(m: Moment, today: string): string {
   const days = Math.round((dateOf(m.day).getTime() - dateOf(today).getTime()) / 86_400_000);
-  const day = days === 0 ? t("auto.today") : days === 1 ? t("auto.tomorrow") : days === -1 ? t("auto.yesterday") : (Math.abs(days) < 14 ? near : far).format(dateOf(m.day));
+  const day =
+    days === 0 ? t("auto.today") : days === 1 ? t("auto.tomorrow") : days === -1 ? t("auto.yesterday") : Math.abs(days) < 14 ? shortDay(m.day) : far.format(dateOf(m.day));
   return `${day}, ${hourOf(m)}`;
 }
 

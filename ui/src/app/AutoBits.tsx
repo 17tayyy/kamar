@@ -1,3 +1,4 @@
+import { Bell, Hand } from "lucide-react";
 import { barColor, barsSay, shownBars } from "./autoView";
 import type { AutoGuard, AutoRun } from "~/data/auto";
 import type { FrameData } from "~/data/frame";
@@ -74,14 +75,16 @@ export function Projects({ names, repos, frame }: { names: string[]; repos: stri
 // StartChip says of one that does not start on its own what it does instead.
 export function StartChip({ start }: { start: AutoGuard["start"] }) {
   if (start === "auto") return null;
+  const Icon = start === "ask" ? Hand : Bell;
   return (
     <span
       className={cn(
-        "inline-flex h-5 shrink-0 items-center rounded-[5px] px-1.5 font-medium text-app-xs",
+        "inline-flex h-5 shrink-0 items-center gap-1 rounded-[5px] px-1.5 font-medium text-app-xs",
         start === "ask" ? "bg-app-amber-soft text-app-amber" : "bg-app-blue-soft text-app-blue",
       )}
       data-start={start}
     >
+      <Icon aria-hidden="true" className="size-3" />
       {t(start === "ask" ? "auto.asks" : "auto.tells")}
     </span>
   );

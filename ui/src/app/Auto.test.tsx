@@ -209,12 +209,7 @@ test("a row says its last times, how the last one went and when the next is", as
   const s1 = rowOf("schedule:s1")!;
   expect([...s1.querySelectorAll<HTMLElement>("[data-bars] [data-bar]")].map((b) => b.dataset.bar)).toEqual(["bad", "nothing", "good", "good"]);
   expect(s1.querySelector("[data-bars]")?.getAttribute("title")).toBe("Last 4 times\n2 went well\n1 with nothing to do\n1 did not work out");
-  expect(s1.querySelector("[data-last]")?.textContent).toBe(
-    "Prices went uptoday, 9:00 · next, Mon 28, 9:00".replace(
-      "Mon 28",
-      new Intl.DateTimeFormat("en", { weekday: "short", day: "numeric", timeZone: "UTC" }).format(new Date("2026-12-28")),
-    ),
-  );
+  expect(s1.querySelector("[data-last]")?.textContent).toBe("Prices went uptoday, 9:00 · next, Mon 28, 9:00");
   expect(s1.querySelector("[data-start]")).toBeNull();
   expect(rowOf("schedule:s2")!.querySelector("[data-start]")?.textContent).toBe("Asks you");
   expect(rowOf("schedule:s2")!.querySelector("[data-last]")?.textContent).toContain("It has not run yet");

@@ -12,7 +12,7 @@ import { usePhone } from "~/work/phone";
 import { Bars, Dot, Projects, StartChip, Switch } from "./AutoBits";
 import { actionsOfAuto, dateOf, dayText, hourOf, runSays, switchOn, whenSays } from "./autoView";
 import { BoardMenu } from "./BoardMenu";
-import { focus, iconButton, plainButton } from "./look";
+import { focus, iconButton, mainButton } from "./look";
 
 const box = "overflow-hidden rounded-app-card border border-app-line bg-app-card shadow-app";
 const weekday = new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" });
@@ -57,11 +57,7 @@ function Week({ week, data }: { week: AutoDay[]; data: Auto }) {
     return kind === "week" ? days?.length === 7 : kind === "every" && (every === "1d" || every!.endsWith("h"));
   };
   return (
-    <section
-      aria-label={t("auto.week")}
-      className={cn(box, "grid grid-cols-7 phone:-mx-4 phone:flex phone:overflow-x-auto phone:rounded-none phone:border-x-0 [scrollbar-width:none]")}
-      data-week=""
-    >
+    <section aria-label={t("auto.week")} className={cn(box, "grid grid-cols-7 phone:flex phone:overflow-x-auto [scrollbar-width:none]")} data-week="">
       {week.map((d, i) => (
         <div
           className={cn(
@@ -98,7 +94,7 @@ function Row({ item, today, frame }: { item: AutoItem; today: string; frame: Fra
   return (
     <div
       aria-current={work === id || from === id || undefined}
-      className="relative grid w-full cursor-pointer grid-cols-[34px_minmax(0,1.5fr)_84px_minmax(0,1fr)_28px] items-center gap-3 border-app-line border-b py-2.75 ps-3.5 pe-2.5 last:border-b-0 hover:bg-app-hov aria-[current=true]:bg-app-sel @max-[760px]:grid-cols-[34px_minmax(0,1fr)_84px_28px] phone:grid-cols-[38px_minmax(0,1fr)_44px]! phone:gap-2.75 phone:py-2 phone:ps-3.25 phone:pe-1"
+      className="relative grid w-full cursor-pointer grid-cols-[34px_minmax(0,1.5fr)_84px_minmax(0,1fr)_28px] items-center gap-3 border-app-line border-b py-2.75 ps-3.5 pe-2.5 last:border-b-0 hover:bg-app-hov aria-[current=true]:bg-app-sel @max-[520px]:grid-cols-[34px_minmax(0,1fr)_84px_28px] phone:grid-cols-[38px_minmax(0,1fr)_44px]! phone:gap-2.75 phone:py-2 phone:ps-3.25 phone:pe-1"
       data-row={id}
       {...contextMenu(menu)}
       onClick={(e) => {
@@ -123,7 +119,7 @@ function Row({ item, today, frame }: { item: AutoItem; today: string; frame: Fra
           <span className={cn("flex justify-end", dim)}>
             <Bars runs={of.runs} />
           </span>
-          <div className={cn("min-w-0 text-app-sm @max-[760px]:hidden", dim)} data-last="">
+          <div className={cn("min-w-0 text-app-sm @max-[520px]:hidden", dim)} data-last="">
             {last ? (
               <p className="flex min-w-0 items-center gap-1.5">
                 <Dot run={last} />
@@ -134,7 +130,7 @@ function Row({ item, today, frame }: { item: AutoItem; today: string; frame: Fra
             ) : (
               <p className="ps-3 text-app-mut">{t(`auto.never.${is}`)}</p>
             )}
-            {(last || next) && <p className="truncate ps-3 text-app-mut tabular-nums">{[last && dayText(last, today), next].filter(Boolean).join(" · ")}</p>}
+            {(last || next) && <p className="text-pretty ps-3 text-app-mut tabular-nums">{[last && dayText(last, today), next].filter(Boolean).join(" · ")}</p>}
           </div>
         </>
       )}
@@ -237,7 +233,7 @@ export function AutoTop() {
   return (
     <button
       aria-haspopup="menu"
-      className={cn(plainButton, "ms-auto h-7 shrink-0 px-2.5 phone:px-2.5", focus)}
+      className={cn(mainButton, "relative ms-auto h-7 shrink-0 px-2.5 text-app after:absolute after:-inset-1 phone:h-9 phone:px-2.5", focus)}
       data-new-auto=""
       onClick={(e) => openMenu(e.currentTarget, menu)}
       type="button"
