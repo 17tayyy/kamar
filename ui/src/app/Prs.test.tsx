@@ -185,6 +185,7 @@ test("what a row says when kamar would merge it and something is missing, or it 
   expect(lineOf(pr(1, { task: "a", auto: "user", task_state: "running", phase: "review", round: 2 }))).toContain("round 2");
   expect(lineOf(pr(1, { stayed: "moved", summary: "Never this" }))).toBe("Another commit came since you asked to merge it");
   expect(lineOf(pr(1, { stayed: "conflicts", misses: { code: "review" } }))).toBe("It did not go in: it had conflicts with its base");
+  expect(lineOf(pr(1, { stayed: "behind", marked: true, misses: { code: "review" } }))).toBe("Goes in on its own once it is up to date with its base");
 });
 
 test("J and K go through the whole list as it is seen, and closing goes back to the page", async () => {
@@ -443,6 +444,41 @@ test.each([
   expect(sent.at(-1)?.body).toEqual({ action: "land", method: "squash", sha: "abc" });
   expect(line("acme/shop/4")).toBe("4 · Goes in on its own once its checks end");
   expect($("[data-foot]")?.textContent).not.toContain(says);
+});
+
+test("one GitHub keeps out that kamar still merges on its own says so, and can be taken off", async () => {
+  const says = "Goes in on its own once a review approves it, as GitHub asks";
+  const kept = { stayed: "review", marked: true } as const;
+  const all = page();
+  Object.assign(all.yours[0], kept);
+  answers["/prs"] = all;
+  answers["/work/t1"] = { ...(answers["/work/t1"] as object), ...kept };
+  await open("/pulls?work=t1");
+  still();
+  expect(inGroup("yours")).toContain("t1");
+  expect(line("t1")).toBe("1 · " + says);
+  expect($("[data-foot]")?.textContent).toContain(says);
+  expect(deed("merge")).toBeTruthy();
+  expect(await menuOf("t1")).toContain("merge");
+  await key("Escape");
+  const before = pullsInBar();
+
+  reply = refused;
+  await click(deed("hold"));
+  await settle(20);
+  expect($("[data-foot]")?.textContent).toContain(says);
+  expect(line("t1")).toBe("1 · " + says);
+
+  reply = () => Response.json({});
+  await click(deed("hold"));
+  await settle(20);
+  expect(sent.at(-1)?.body).toEqual({ action: "hold" });
+  expect(deed("hold")).toBeFalsy();
+  expect(deed("merge")).toBeTruthy();
+  expect($("[data-foot]")?.textContent).not.toContain("on its own");
+  expect(line("t1")).not.toContain("on its own");
+  expect(inGroup("yours")).toContain("t1");
+  expect(pullsInBar()).toBe(before);
 });
 
 test("what kamar refuses to undo, open again, hold back or approve goes back with the reason", async () => {

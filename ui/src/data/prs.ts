@@ -43,8 +43,9 @@ export interface PrRow {
   red?: boolean;
   pending?: boolean;
   auto?: "user" | "kamar";
-  // stayed is why one the user asked to merge did not go in.
+  // stayed is why one to merge once its checks passed did not go in, and marked says it still does on its own once it can.
   stayed?: Stayed;
+  marked?: boolean;
   // draft says a closed one was a draft, as it is again once it is reopened.
   draft?: boolean;
   mine?: boolean;
@@ -157,6 +158,9 @@ function countOf(pull: string): { now: boolean; back: boolean } {
   return { now: !!card?.pull?.counts, back: !!card?.pull?.counts };
 }
 
+// unasked is what one nobody is to merge on its own has of it.
+const unasked = { auto: undefined, stayed: undefined, marked: undefined };
+
 // did changes a pull request wherever it is seen: its page, the board, what is open of it and the numbers of the bar.
 export function did(pull: string, what: Did): Change {
   const is = (r: PrRow) => r.pull === pull;
@@ -169,17 +173,17 @@ export function did(pull: string, what: Did): Change {
     const page = path.split("?")[0];
     if (page === "/prs")
       return moved(data as Prs, is, (r) => {
-        if (what === "merged") return { group: "merged", row: { ...r, state, auto: undefined, stayed: undefined, at: new Date().toISOString(), alone: false } };
-        if (what === "closed") return { group: "closed", row: { ...r, state, auto: undefined, stayed: undefined, draft: r.state === "draft" } };
-        if (what === "waits") return { group: "working", row: { ...r, auto: "user", stayed: undefined }, last: true };
-        const row: PrRow = { ...r, auto: undefined, draft: undefined, state: what !== "reopened" ? r.state : r.draft ? "draft" : "open" };
+        if (what === "merged") return { group: "merged", row: { ...r, state, ...unasked, at: new Date().toISOString(), alone: false } };
+        if (what === "closed") return { group: "closed", row: { ...r, state, ...unasked, draft: r.state === "draft" } };
+        if (what === "waits") return { group: "working", row: { ...r, ...unasked, auto: "user" }, last: true };
+        const row: PrRow = { ...r, ...unasked, draft: undefined, state: what !== "reopened" ? r.state : r.draft ? "draft" : "open" };
         return { group: homeOf(row), row };
       });
     if (page.startsWith("/work/")) {
       const work = data as Work;
       if (work.pull?.pull !== pull) return data;
-      if (what === "waits" || what === "held") return { ...work, auto: what === "waits" ? "user" : undefined, stayed: undefined };
-      return { ...work, auto: undefined, stayed: undefined, pull: { ...work.pull, state } };
+      if (what === "waits" || what === "held") return { ...work, ...unasked, auto: what === "waits" ? "user" : undefined };
+      return { ...work, ...unasked, pull: { ...work.pull, state } };
     }
     if (page === "/board" && (what === "merged" || what === "closed")) {
       const b = data as Board;

@@ -8,7 +8,7 @@ import { draftOf, giveBack, setDraft } from "~/data/drafts";
 import type { Change } from "~/data/live";
 import { pullWork, type Work } from "~/data/whole";
 import { drafted, type Decision, type PullQuestion, type PullQuestions, type TaskView } from "~/data/work";
-import { t } from "~/i18n";
+import { t, type Key } from "~/i18n";
 import { checkState, type Activity } from "~/components/work/PullActivity";
 import type { Action } from "./boardActions";
 import { close, reopen, revert, type Sure, type Target } from "./land";
@@ -19,8 +19,8 @@ export type Deed = "start" | "tell" | "stop" | "answer" | "secret" | "without" |
 export const asksOf = (task?: TaskView): Decision | undefined => (task && (task.state === "waiting" || task.state === "needs_human") ? task.decision : undefined);
 
 // deedsOf are what can be done with a work as it stands, the main one first. One behind another does not start.
-export function deedsOf({ task, pull, auto, own }: Work, behind = false): Deed[] {
-  const merge: Deed[] = pull?.state !== "open" && pull?.state !== "draft" ? [] : auto ? ["hold"] : ["merge"];
+export function deedsOf({ task, pull, auto, marked, own }: Work, behind = false): Deed[] {
+  const merge: Deed[] = pull?.state !== "open" && pull?.state !== "draft" ? [] : auto ? ["hold"] : marked ? ["merge", "hold"] : ["merge"];
   // GitHub takes no review of one's own pull request.
   if (!task) return merge.length && !own ? [...merge, "changes"] : merge;
   switch (task.state) {
@@ -45,6 +45,12 @@ export function deedsOf({ task, pull, auto, own }: Work, behind = false): Deed[]
     default:
       return [];
   }
+}
+
+// goesInOf says whether a pull request goes in on its own, and when, or why it did not; nothing when neither is so.
+export function goesInOf({ auto, stayed, marked }: Pick<Work, "auto" | "stayed" | "marked">): string {
+  if (auto) return t("prs.waits");
+  return stayed ? t(`prs.${marked ? "marked" : "stayed"}.${stayed}` as Key) : "";
 }
 
 // optionsOf are the options of a question, the recommended one first, which is the order their numbers follow.

@@ -27,6 +27,7 @@ import { BoardMenu } from "./BoardMenu";
 import { focus, iconButton, plainButton, touchButton } from "./look";
 import { ProjectMark } from "./ProjectMark";
 import { actionsOfRow, loadOlder, showBots, showFilter, useShown, useView } from "./prsView";
+import { goesInOf } from "./workActions";
 
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
@@ -45,8 +46,8 @@ export function lineOf(r: PrRow): string {
   if (r.task_state === "waiting") return t("prs.asks");
   if (r.task_state === "stopping") return t("prs.stopping");
   if (r.task_state) return [t(`board.doing.${r.phase || "setup"}`), r.round && t("prs.round", { n: r.round })].filter(Boolean).join(" · ");
-  if (r.auto) return t("prs.waits");
-  if (r.stayed) return t(`prs.stayed.${r.stayed}`);
+  const goesIn = goesInOf(r);
+  if (goesIn) return goesIn;
   if (r.stopped === "cancelled") return t("prs.cancelled");
   if (r.stopped) {
     const why = whyText(r.why);

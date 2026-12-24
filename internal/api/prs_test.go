@@ -178,7 +178,10 @@ func TestEachPullRequestIsInOneGroupOfThePage(t *testing.T) {
 // One that only waits for kamar to run its gates on its base goes in on its own; one whose checks on GitHub do not pass
 // either waits for the user, with what they lack.
 func TestOneWhoseBaseMovedGoesInOnItsOwnOnlyIfItsChecksDo(t *testing.T) {
-	for name, c := range map[string]struct{ read, lacks, stayed string }{
+	for name, c := range map[string]struct {
+		read, lacks, stayed string
+		unmarked            bool
+	}{
 		"with checks that pass": {read: `{"sha":"abc","total":1,"passed":1}`},
 		"while they run":        {read: `{"sha":"abc","total":2,"passed":1,"pending":1}`},
 		"with none on GitHub":   {read: `{"sha":"abc"}`, lacks: "none"},
@@ -187,13 +190,16 @@ func TestOneWhoseBaseMovedGoesInOnItsOwnOnlyIfItsChecksDo(t *testing.T) {
 		"not read yet":          {lacks: "unread"},
 		// Kamar's mark is still on, and GitHub asks for a review.
 		"kept out by GitHub": {read: `{"sha":"abc","total":1,"passed":1}`, stayed: watch.StayedReview},
+		// The user asked, it stayed out and their mark came off: kamar puts its own the next time.
+		"kept out as the user asked": {read: `{"sha":"abc","total":1,"passed":1}`, stayed: watch.StayedReview, unmarked: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			isolatedHome(t)
 			k := setupLists(t)
 			k.addRaw("00000001", store.Done, reportJSON(t, factory.Report{Log: []repo.Made{{SHA: "abc"}}, Rounds: []factory.Round{{Number: 1,
 				Gates: []gates.Outcome{{Gate: gates.Gate{Name: "test"}, OK: true}}, Review: &factory.Review{Summary: "Fine."},
-				Proofs: []factory.Proof{{Point: "it works", Files: []string{"test.txt"}}}}}}), time.Now(), nil)
+				Proofs: []factory.Proof{{Point: "it works", Files: []string{"test.txt"}}}}}}), time.Now(),
+				map[string]any{"pr_number": 1, "pr_url": "https://github.com/acme/api/pull/1"})
 			k.onGitHub(1, "me", "00000001", nil)
 			brief, _ := json.Marshal(factory.Brief{SHA: "abc", Summary: "It works."})
 			if err := k.s.Store.SetBrief("acme/api", 1, "abc", brief); err != nil {
@@ -202,8 +208,10 @@ func TestOneWhoseBaseMovedGoesInOnItsOwnOnlyIfItsChecksDo(t *testing.T) {
 			k.flag(watch.ChecksRead("acme/api", 1), c.read)
 			k.flag(watch.BasePending("acme/api", 1), "base")
 			if c.stayed != "" {
-				k.flag(watch.AutoMerge("acme/api", 1), "squash")
-				k.flag(watch.ByKamar("acme/api", 1), "abc")
+				if !c.unmarked {
+					k.flag(watch.AutoMerge("acme/api", 1), "squash")
+					k.flag(watch.ByKamar("acme/api", 1), "abc")
+				}
 				k.flag(watch.Stayed("acme/api", 1), "abc "+c.stayed)
 			}
 			v, counted := k.prs(""), k.frame().Pulls
@@ -217,8 +225,22 @@ func TestOneWhoseBaseMovedGoesInOnItsOwnOnlyIfItsChecksDo(t *testing.T) {
 				t.Fatalf("it is left to go in, counted %d: %+v", counted, v.Working)
 			}
 			if c.stayed != "" {
-				if r := v.Yours[0]; r.Auto != "" || r.Stayed != c.stayed {
+				// It says why it waits, and that it goes in on its own once it can, until the user takes it off.
+				says := `"stayed":"` + c.stayed + `","marked":true`
+				if r := v.Yours[0]; r.Auto != "" || r.Stayed != c.stayed || !r.Marked {
 					t.Errorf("its line = %+v", r)
+				}
+				if _, body := k.do("GET", "/api/work/00000001", ""); !strings.Contains(body, says) {
+					t.Errorf("its work = %s", body)
+				}
+				if code, body := k.do("POST", "/api/pulls/acme/api/1/act", `{"action":"hold"}`); code != http.StatusOK {
+					t.Fatalf("taking it off = %d %s", code, body)
+				}
+				if v := k.prs(""); len(v.Yours) != 1 || v.Yours[0].Marked || v.Yours[0].Stayed != "" || v.Yours[0].Auto != "" {
+					t.Errorf("once taken off = %+v, and it goes in alone: %+v", v.Yours, v.Working)
+				}
+				if _, body := k.do("GET", "/api/work/00000001", ""); strings.Contains(body, `"marked"`) || strings.Contains(body, `"stayed"`) {
+					t.Errorf("its work, once taken off = %s", body)
 				}
 				return
 			}

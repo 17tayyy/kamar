@@ -71,6 +71,8 @@ type prRow struct {
 	// its code in watch.
 	Auto   string `json:"auto,omitempty"`
 	Stayed string `json:"stayed,omitempty"`
+	// Marked says that, for all that Stayed says, it is still merged on its own once GitHub lets it in.
+	Marked bool `json:"marked,omitempty"`
 	// Draft says one that is closed was a draft, as it is again once it is reopened.
 	Draft bool `json:"draft,omitempty"`
 	// Mine says the user opened it, and Robot that a robot did.
@@ -535,8 +537,14 @@ func (b *prReads) row(p store.Pull) (prRow, *store.Task) {
 	} else if sha == p.Pull.HeadSHA {
 		r.Stayed = why
 	}
-	if b.auto[key] != "" && !r.Red && r.Stayed == "" {
-		if r.Auto = autoUser; b.byKamar[key] != "" && b.byKamar[key] != watch.Declined {
+	// Kamar's own mark stays on whatever GitHub says, and one a check left out goes in once that check passes.
+	kept := !moved && r.Stayed != "" && r.Stayed != watch.StayedChecks
+	switch {
+	case b.auto[key] == "" || moved:
+	case kept:
+		r.Marked = true
+	case !r.Red:
+		if r.Auto, r.Stayed = autoUser, ""; b.byKamar[key] != "" && b.byKamar[key] != watch.Declined {
 			r.Auto = autoKamar
 		}
 	}
@@ -564,9 +572,12 @@ func (b *prReads) row(p store.Pull) (prRow, *store.Task) {
 				lacks = without
 			}
 		}
-		if b.byKamar[key] != watch.Declined && watch.OnlyWaits(lacks) && (moved || r.Stayed == "") {
+		switch {
+		case b.byKamar[key] != watch.Declined && watch.OnlyWaits(lacks) && kept:
+			r.Marked = true
+		case b.byKamar[key] != watch.Declined && watch.OnlyWaits(lacks):
 			r.Auto, r.Stayed = autoKamar, ""
-		} else if len(lacks) > 0 {
+		case len(lacks) > 0:
 			r.Misses = &lacks[0]
 		}
 	}

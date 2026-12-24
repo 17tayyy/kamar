@@ -167,8 +167,8 @@ again.
   checks still run goes in once they pass: its foot and its row say so, and it can be taken off.
 - Only the commit the user saw goes in. If another comes while it waits, a check fails, or GitHub does not let it in once
   they pass, for its conflicts, a review or its base, it goes back to its group with "Merge" again and says why it did not
-  go in. A draft kamar marked ready for it is a draft again. One kamar was to merge on its own says it too, and goes in once
-  GitHub lets it.
+  go in. A draft kamar marked ready for it is a draft again, also when the user takes it off. One kamar is to merge on its
+  own still goes in once GitHub lets it: its row and its foot say when, and it can be merged now or taken off.
 - Merging asks first only when the risk is high or a check is red, and says which. When it cannot be, for its conflicts or
   a review GitHub asks for, it says why and leaves nothing half done.
 - "Go through them", over what waits, opens it one at a time on the whole page; what is decided gives way to the next.

@@ -47,6 +47,7 @@ const cases: [string, Work, Deed[]][] = [
   ["someone else's merged has nothing to do", { pull: pull("merged") }, []],
   ["one of the user without a task takes no review", { pull: pull("open"), own: true }, ["merge"]],
   ["one that goes in once its checks pass can be held", { task: task("done"), pull: pull("open"), auto: "user" }, ["hold", "changes"]],
+  ["one that still goes in on its own is merged now, or held", { task: task("done"), pull: pull("open"), stayed: "review", marked: true }, ["merge", "hold", "changes"]],
   ["someone else's closed has nothing to do", { pull: pull("closed") }, []],
 ];
 

@@ -29,9 +29,10 @@ type workView struct {
 	// is merged once its checks pass, asked by the user or by kamar.
 	Own  bool   `json:"own,omitempty"`
 	Auto string `json:"auto,omitempty"`
-	// Stayed is that of its line in the page of the pull requests, and Counts says the number of that page has it while it
-	// is open and nothing merges it on its own.
+	// Stayed and Marked are those of its line in the page of the pull requests, and Counts says the number of that page has
+	// it while it is open and it does not only wait for its checks.
 	Stayed string `json:"stayed,omitempty"`
+	Marked bool   `json:"marked,omitempty"`
 	Counts bool   `json:"counts,omitempty"`
 }
 
@@ -141,7 +142,7 @@ func (s *Server) addPull(ctx context.Context, v *workView, p store.Pull) error {
 			return err
 		}
 	}
-	v.Own, v.Auto, v.Stayed = p.TaskID != "" || row.Mine, row.Auto, row.Stayed
+	v.Own, v.Auto, v.Stayed, v.Marked = p.TaskID != "" || row.Mine, row.Auto, row.Stayed, row.Marked
 	row.Auto = ""
 	home := groupOf(row, nil)
 	v.Counts = home == groupYours || home == groupOthers && !p.Pull.Draft
