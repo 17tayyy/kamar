@@ -18,7 +18,7 @@ export const en = {
   "prs.by": "Opened by {who}",
   "prs.notAlone": "Not merged on its own: {why}",
   "prs.waits": "Goes in on its own once its checks end",
-  "prs.hold": "Do not merge it on its own",
+  "prs.hold": "Do not merge it yet",
   "prs.held": "It no longer goes in on its own",
   "prs.failed": "Did not work out: {why}",
   "prs.failedOnly": "Did not work out",
