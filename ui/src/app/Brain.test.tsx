@@ -240,6 +240,8 @@ test("a thousand notes come fifty at a time, each once, and J brings the next on
   await open("/brain?work=note:" + many[47].path);
   expect(rows()).toHaveLength(50);
   expect(groups()).toEqual(["Today500"]);
+  // Of all there are, not of those brought so far.
+  expect($("[data-panel=work]")!.textContent).toContain("48 of 1000");
   await key("j");
   await settle(30);
   expect(rows()).toHaveLength(100);

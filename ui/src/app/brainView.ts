@@ -200,6 +200,7 @@ export function useBrainBeside(data: BrainPage | undefined, { id, project, addre
     known: !!data,
     at: list[at],
     list,
+    total: data && data.notes + (archived?.unfolded ? archived.notes : 0),
     review: [],
     address: (p) => brainAddress(askOf(address), { work: p.id }),
     closed: brainAddress(askOf(address)),

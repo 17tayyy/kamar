@@ -31,7 +31,7 @@ interface Props {
 }
 
 // NotePanel is a note of the brain, open beside any page: drawn whole from one answer.
-export function NotePanel({ id, beside: { page, known, at: place, list, address: to, closed, seen }, address, frame, phone, wide, setWide }: Props) {
+export function NotePanel({ id, beside: { page, known, at: place, list, total, address: to, closed, seen }, address, frame, phone, wide, setWide }: Props) {
   // A note asked for by its name or by a path it had is the same one once the address has the path it has now.
   const [moved, setMoved] = useState({ to: "", ref: "" });
   const ref = moved.to === id ? moved.ref : noteRef(id);
@@ -82,7 +82,7 @@ export function NotePanel({ id, beside: { page, known, at: place, list, address:
         actions={path ? noteActions(path) : []}
         at={at}
         close={close}
-        n={list.length}
+        n={total ?? list.length}
         page={page}
         phone={phone}
         setWide={setWide}

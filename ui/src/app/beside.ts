@@ -36,6 +36,8 @@ export interface Beside {
   at?: Place;
   // list is what J and K go through, and review what waits for the user, one after another.
   list: Place[];
+  // total is how many there are when list has only those brought so far.
+  total?: number;
   review: Place[];
   address: (p: Place, reviewing: boolean) => string;
   closed: string;
