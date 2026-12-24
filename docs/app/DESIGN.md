@@ -304,7 +304,8 @@ again.
   since when that is counted under the pointer. A phone has the search alone.
 - The cards are "About you", the projects and "Other": how many notes, what they are about and a bar with how many of each
   type. One pressed leaves only its notes, and again, all. With a project in the bar there are none, only its mark and what
-  it is about. The cards and the filter always have their own numbers, whichever is chosen.
+  it is about, and neither when nothing says what that is. The cards and the filter always have their own numbers, whichever is
+  chosen.
 - The types are the same everywhere, each with its icon and its color:
 
 | Type | Icon | Color | English | Spanish |

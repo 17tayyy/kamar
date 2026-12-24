@@ -64,7 +64,7 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
 
   No result has an `error`.
 - The handles: `[data-brain]`; `[data-brain-search]`, a field, and `[data-brain-count]`; `[data-card=me|<project>|other]`, or
-  `[data-own]` with a project in the bar; `[data-brain-kind=all|pitfall|decision|preference|how]`, `[data-brain-changes]` and
+  `[data-own]` with a project in the bar that a map says the subjects of, which the seed lacks; `[data-brain-kind=all|pitfall|decision|preference|how]`, `[data-brain-changes]` and
   `[data-brain-health]`; `[data-group=today|yesterday|week|last|<month as 2026-01>|before]`, or `[data-found]` in a search and
   `[data-archived]` with its button; `[data-row="<path>"]`; `[data-empty]`; `[data-panel=work][data-work="note:<path>"]`, with
   `[data-body]`, `[data-files]`, `[data-origin=task|pull|computer|none]`, `[data-note-task=<id>]`, `[data-tasks-more]`,
@@ -82,6 +82,7 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
 - **On a phone.** `VK_SIZE=390x844 VK_TOUCH=1`, with `[aria-label="Back"]` to close a note.
 - **A thousand notes.** Push them as above, in several uploads of the shelf `demo`: they come fifty at a time on going down, and
   `"glide=[data-brain]::100"` says how it scrolls. All of one minute go under «Before».
+  Each needs words of its own in its name and its description: those that look alike are turned down as the same subject.
 - **Beside the mockup.** `VK_LOCALE=es-ES`, at `1440x900` and `390x844`, in `VK_SCHEME=light` and `dark`: the page, with a project,
   searching, `"fill=[data-brain-search]::zzz"` with nothing found, and a note open. With no notes, `"answer=/brain::<file>"`
   before the first `goto`, with the JSON of an empty page: `{"today":"2026-01-31","learns":true,"notes":0,"used":0,"cards":[],"kinds":{"pitfall":0,"decision":0,"preference":0,"other":0},"days":[]}`.
