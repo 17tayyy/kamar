@@ -1229,18 +1229,50 @@ test("a point changed twice comes back once when the app closed with both on the
   expect(kept()).toHaveLength(2);
 });
 
-test("a change of a point that failed is not offered once kamar takes a later one", async () => {
-  const now = remembers();
-  await open("/?work=issue:kamar:SHO-4");
-  const { next } = held();
-  await edit("What changes", "Two and a half.");
-  await edit("What changes", "Almost three.");
-  await next("fail");
-  await next("take");
-  await settle(300);
-  expect(now().what).toEqual(["One.", "Two.", "Almost three."]);
-  expect([waits(), kept()]).toEqual([[], []]);
-});
+for (const [name, ends] of [
+  [
+    "it failed before",
+    [
+      ["fail", 0],
+      ["take", 0],
+    ],
+  ],
+  [
+    "it fails after",
+    [
+      ["take", 1],
+      ["fail", 0],
+    ],
+  ],
+] as const)
+  test(`what a point said is not offered once kamar takes what was done to it since, when ${name}`, async () => {
+    const now = remembers();
+    await open("/?work=issue:kamar:SHO-4");
+    const { next } = held();
+    const both = async () => {
+      for (const [how, which] of ends) await next(how, which);
+      await settle(300);
+      expect([waits(), kept()]).toEqual([[], []]);
+    };
+    await edit("What changes", "Two and a half.");
+    await edit("What changes", "Almost three.");
+    await both();
+    expect(now().what).toEqual(["One.", "Two.", "Almost three."]);
+    await edit("What changes", "Three.");
+    await click(button("Take out: What changes", panel()!));
+    await both();
+    expect(now().what).toEqual(["One.", "Two."]);
+    await click(button("Add: What changes", panel()!));
+    await write(document.activeElement, "Four.");
+    await edit("What changes", "Five.");
+    await both();
+    expect(now().what).toEqual(["One.", "Two.", "Five."]);
+    // What is written again is another thing, and it is there when it fails.
+    await click(button("Add: What changes", panel()!));
+    await write(document.activeElement, "Four.");
+    await next("fail");
+    expect(waits()).toEqual(["Four."]);
+  });
 
 test("a field that was empty has what was written once, also when it is written the same while it is on its way", async () => {
   remembers({ why: "" });

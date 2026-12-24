@@ -199,8 +199,8 @@ export function editIssue(ref: string, edit: IssueEdit, projects: FrameProject[]
 }
 
 // takeOut takes one out of what an issue says, at once. A press puts back only that one, in what the issue says by then:
-// more may have been written since.
-export async function takeOut(issue: IssueView, key: "what" | "done_when" | "out" | "decided", i: number) {
+// more may have been written since. It says whether kamar took it.
+export async function takeOut(issue: IssueView, key: "what" | "done_when" | "out" | "decided", i: number): Promise<boolean> {
   const { ref, title, own } = issue;
   const list: unknown[] = own!.definition[key] ?? [];
   const id = toast(t("own.removed"), {
@@ -214,7 +214,9 @@ export async function takeOut(issue: IssueView, key: "what" | "done_when" | "out
     },
   });
   // Not taken, it is there again and there is nothing to undo.
-  if (!(await editIssue(ref, { definition: { ...own!.definition, [key]: list.toSpliced(i, 1) } }))) dismiss(id);
+  const took = await editIssue(ref, { definition: { ...own!.definition, [key]: list.toSpliced(i, 1) } });
+  if (!took) dismiss(id);
+  return took;
 }
 
 export const putOwnFirst = (issue: BoardIssue) =>
