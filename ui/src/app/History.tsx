@@ -439,15 +439,17 @@ export function HistoryPage({ data, frame }: { data: History; frame: FrameData }
   const work = useQuery("work");
   const narrowed = !!filter.filter || !!filter.q || !!filter.repo;
 
-  // It goes to a day once it is here, and only once: what comes later moves nothing.
-  const there = useRef("");
-  const to = day && `${day} ${went}`;
+  // It goes to a day once it is here, and only once: neither what comes later nor what opens beside it moves the page.
+  const there = useRef({ day: "", went });
   useLayoutEffect(() => {
-    if (!to || there.current === to) return;
-    if (!work && !reached) return;
-    there.current = to;
-    if (!work || went) page.current?.querySelector(`[data-day="${day}"]`)?.scrollIntoView?.({ block: "start" });
-  }, [to, reached, work, days]);
+    const pressed = went !== there.current.went;
+    if (!pressed && day === there.current.day) return;
+    if (day && (pressed || !work)) {
+      if (!reached) return;
+      page.current?.querySelector(`[data-day="${day}"]`)?.scrollIntoView?.({ block: "start" });
+    }
+    there.current = { day, went };
+  }, [day, went, reached, work, days]);
 
   const head = bars.find((b) => b.day === day) ?? { day, works: 0, alone: 0, failed: 0 };
   // The day gone to says that it has nothing, in its place.

@@ -295,6 +295,11 @@ test("a day pressed is gone to, bringing the days there are until it", async () 
   expect(went).toEqual([dayAgo(10)]);
   await click($(`[data-bar="${dayAgo(10)}"]`));
   expect(went).toEqual([dayAgo(10), dayAgo(10)]);
+  // What opens beside it does not move it.
+  await click(rowOf("guard:7"));
+  await key("Escape");
+  expect(at()).toBe("/tasks?day=" + dayAgo(1));
+  expect(went).toHaveLength(2);
 });
 
 test("a day with nothing says so in its place, and the filter stays", async () => {
