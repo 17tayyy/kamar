@@ -171,11 +171,20 @@ interface AddProps {
   children: (now: { adding: boolean; onLeave: () => void }) => ReactNode;
 }
 
-// Add opens a field to write one more of something, and has it open while there is something not saved in it.
+// isField says whether what has the focus is written in, and not one of the buttons beside it.
+export const isField = (el: EventTarget | null) => el instanceof HTMLElement && el.matches("input, textarea");
+
+// Add opens a field to write one more of something, and has it open while there is something not saved in it, or while it
+// is written in: without its field, what the user writes next would go nowhere.
 export function Add({ name, draft, had, children }: AddProps) {
   const [open, setOpen] = useState(false);
   const written = useWritten(draft, (w) => !open && !!had?.(w));
-  if (open || written) return children({ adding: open, onLeave: () => setOpen(false) });
+  if (open || written)
+    return (
+      <div className="contents" onFocus={(e) => isField(e.target) && setOpen(true)}>
+        {children({ adding: open, onLeave: () => setOpen(false) })}
+      </div>
+    );
   return (
     <button
       aria-label={t("own.addTo", { name })}

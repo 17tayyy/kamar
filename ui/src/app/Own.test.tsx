@@ -800,10 +800,12 @@ test("the field of a label not taken stays while it is written in, though it is 
 });
 
 for (const [name, box, says] of [
+  ["What changes", "what:new", "Something else."],
   ["What changes", "what:new2", "Something else."],
+  ["What you said", "decided:new", "Something else."],
   ["What you said", "decided:new2", "Something else."],
 ])
-  test(`what waits for "${name}" stays in its field while it is written over, also where it says what is there`, async () => {
+  test(`what waits for "${name}" (${box}) stays in its field while it is written over, also where it says what is there`, async () => {
     localStorage.setItem("kamar.draft:issue:SHO-4:" + box, says);
     await open("/?work=issue:kamar:SHO-4");
     await settle();
@@ -819,6 +821,33 @@ for (const [name, box, says] of [
     expect(panel()!.querySelector("textarea")).toBeNull();
     expect(sent).toEqual([]);
   });
+
+const inCart = "It says so in the cart.";
+for (const [name, list, one, said] of [
+  ["What changes", "what", inCart, inCart],
+  ["Stays out", "out", inCart, inCart],
+  ["What you said", "decided", { what: inCart, by: "person" }, inCart],
+  ["Done when", "done", { point: inCart, proof: "a test" }, JSON.stringify({ point: inCart, proof: "a test" })],
+] as [string, "what" | "out" | "decided" | "done", object | string, string][])
+  for (const next of ["new", "new2"])
+    test(`what waits for "${name}" (${next}) is not added again when kamar turns out to have it while its field is written in`, async () => {
+      const at = "/issues/one?ref=SHO-4&kind=kamar";
+      localStorage.setItem(`kamar.draft:issue:SHO-4:${list}:${next}`, said);
+      await open("/?work=issue:kamar:SHO-4");
+      const field = panel()!.querySelector("textarea")!;
+      expect(field.value).toBe(inCart);
+      await act(async () => field.focus());
+      const def = issue.own!.definition;
+      const key = list === "done" ? "done_when" : list;
+      answers[at] = { ...issue, own: { ...issue.own!, definition: { ...def, [key]: [...def[key]!, one] } } };
+      await act(async () => (await import("~/data/api")).again(at));
+      await settle(30);
+      const shown = () => [...panel()!.querySelectorAll("[data-shown]")].filter((e) => e.textContent!.includes(inCart)).length;
+      expect([document.activeElement === field, shown()]).toEqual([true, 1]);
+      await act(async () => field.blur());
+      await settle(30);
+      expect([sent, kept(), panel()!.querySelector("textarea"), shown()]).toEqual([[], [], null, 1]);
+    });
 
 test("a label taken out while it was on its way is not offered again", async () => {
   await open("/?work=issue:kamar:SHO-4");
@@ -1448,6 +1477,18 @@ test("another point is added beside one that failed and is still in sight", asyn
   await next("fail");
   await next("fail");
   expect(waits().sort()).toEqual(["It says so by mail.", "It says so in the cart.", "Old coupons cost money."]);
+});
+
+test("a point added again while it is on its way is sent once, and comes back when kamar does not take it", async () => {
+  await open("/?work=issue:kamar:SHO-4");
+  const { waiting, next } = held();
+  for (let i = 0; i < 2; i++) {
+    await click(button("Add: What changes", panel()!));
+    await write(document.activeElement, "It says so in the cart.");
+  }
+  expect([waiting.length, waits()]).toEqual([1, []]);
+  await next("fail");
+  expect(waits()).toEqual(["It says so in the cart."]);
 });
 
 const both = [

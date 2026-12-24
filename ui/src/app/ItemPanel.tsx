@@ -8,7 +8,7 @@ import type { After, Board, BoardIssue, Placed } from "~/data/board";
 import { draftOf, draftsUnder, lasting, send, setDraft, useDraftsUnder } from "~/data/drafts";
 import { isFromBefore, removeFiles, sendFiles, useKeptFiles } from "~/data/fileDrafts";
 import type { FrameData } from "~/data/frame";
-import { firstLine, isDefined, taskOf, type Capture, type Decided, type Definition, type IdeaView, type IssueView } from "~/data/own";
+import { firstLine, isDefined, taskOf, type Capture, type Decided, type Definition, type IdeaView, type IssueView, type Point } from "~/data/own";
 import { ideaWork, issueWork, workAddress, type Item } from "~/data/whole";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -18,7 +18,7 @@ import { Label, Priority, Ref } from "./BoardBits";
 import { behind, startIssue } from "./boardActions";
 import { Captures, take, useFiles } from "./Captures";
 import type { Choice } from "./Choose";
-import { Add, Answered, Editable, EditablePoint, Unsaved, useWritten } from "./Editable";
+import { Add, Answered, Editable, EditablePoint, isField, Unsaved, useWritten } from "./Editable";
 import { focus } from "./look";
 import {
   dropCapture,
@@ -414,6 +414,10 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
     const turn = ++turns;
     return (await ("labels" in edit ? save(edit) : define(edit))) || (replaced.get(later(part, written)) ?? 0) > turn;
   };
+  // more adds one to a list, unless it is there: kamar may have had it all along, and have said so while its field was
+  // written in.
+  const more = async (key: keyof typeof lists, written: string, x: string | Point | Decided) =>
+    had(lists[key])(written) || put(key === "done_when" ? "done" : key, written, { [key]: [...lists[key], x] });
   const labels = issue.labels ?? [];
   const labelBoxes = [...new Set([draft("label:new"), ...drafts.filter((k) => k.startsWith(draft("label:")))])];
 
@@ -437,12 +441,12 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
         ))}
         {strays(key, list).map((k) => (
           <Stray box={k} key={k} write={setAt}>
-            <Editable draft={k} more name={name} onSave={(said) => put(key, said, { [key]: [...list, said] })} value="" />
+            <Editable draft={k} more name={name} onSave={(said) => more(key, said, said)} value="" />
           </Stray>
         ))}
         {isOpen && (
           <Add draft={draft(key + ":new")} had={had(list)} name={name}>
-            {(now) => <Editable draft={draft(key + ":new")} more name={name} onSave={(said) => put(key, said, { [key]: [...list, said] })} value="" {...now} />}
+            {(now) => <Editable draft={draft(key + ":new")} more name={name} onSave={(said) => more(key, said, said)} value="" {...now} />}
           </Add>
         )}
       </Part>
@@ -476,21 +480,12 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
         {by === "person" &&
           strays("decided", all).map((k) => (
             <Stray box={k} key={k} write={setAt}>
-              <Editable draft={k} more name={name} onSave={(what) => put("decided", what, { decided: [...all, { what, by }] })} value="" />
+              <Editable draft={k} more name={name} onSave={(what) => more("decided", what, { what, by })} value="" />
             </Stray>
           ))}
         {by === "person" && isOpen && (
           <Add draft={draft("decided:new")} had={had(all)} name={t("own.decided")}>
-            {(now) => (
-              <Editable
-                draft={draft("decided:new")}
-                more
-                name={t("own.decided")}
-                onSave={(what) => put("decided", what, { decided: [...all, { what, by: "person" }] })}
-                value=""
-                {...now}
-              />
-            )}
+            {(now) => <Editable draft={draft("decided:new")} more name={t("own.decided")} onSave={(what) => more("decided", what, { what, by })} value="" {...now} />}
           </Add>
         )}
       </div>
@@ -587,20 +582,12 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
           ))}
           {strays("done", lists.done_when).map((k) => (
             <Stray box={k} key={k} write={setAt}>
-              <EditablePoint draft={k} more onSave={(p) => put("done", JSON.stringify(p), { done_when: [...lists.done_when, p] })} value={{ point: "", proof: "" }} />
+              <EditablePoint draft={k} more onSave={(p) => more("done_when", JSON.stringify(p), p)} value={{ point: "", proof: "" }} />
             </Stray>
           ))}
           {isOpen && (
             <Add draft={draft("done:new")} had={had(lists.done_when)} name={t("own.doneWhen")}>
-              {(now) => (
-                <EditablePoint
-                  draft={draft("done:new")}
-                  more
-                  onSave={(p) => put("done", JSON.stringify(p), { done_when: [...lists.done_when, p] })}
-                  value={{ point: "", proof: "" }}
-                  {...now}
-                />
-              )}
+              {(now) => <EditablePoint draft={draft("done:new")} more onSave={(p) => more("done_when", JSON.stringify(p), p)} value={{ point: "", proof: "" }} {...now} />}
             </Add>
           )}
         </Part>
@@ -620,7 +607,6 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
 
 // Stray is the field of a draft that is there only for what it says, and tells which one is written in: its buttons are not.
 function Stray({ box, write, children }: { box: string; write: (box?: string) => void; children: ReactNode }) {
-  const isField = (el: EventTarget | null) => el instanceof HTMLElement && el.matches("input, textarea");
   return (
     <div
       className="contents [&>[data-editing]]:mb-1.5"
