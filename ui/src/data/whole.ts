@@ -12,6 +12,10 @@ export interface Work {
   // own says the pull request is of kamar or the user's, and auto who had it go in once its checks pass.
   own?: boolean;
   auto?: "user" | "kamar";
+  // moved says it was to go in so, until it got a commit the user had not seen, and counts that the bar has it while it is
+  // open and nothing merges it on its own.
+  moved?: boolean;
+  counts?: boolean;
 }
 
 export const pullWork = (pull: string) => pull.replace("#", "/");

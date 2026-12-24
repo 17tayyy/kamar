@@ -41,11 +41,12 @@ export function missOf({ code, detail = "" }: { code: string; detail?: string })
 export function lineOf(r: PrRow): string {
   if (r.state === "merged")
     return [t(r.alone ? "prs.alone" : "prs.person"), r.ships && t(`prs.${r.ships}`), r.reverted_by && t("prs.undone", { n: r.reverted_by })].filter(Boolean).join(" · ");
-  if (r.auto) return t("prs.waits");
   if (r.task_state === "queued") return t("prs.queued");
   if (r.task_state === "waiting") return t("prs.asks");
   if (r.task_state === "stopping") return t("prs.stopping");
   if (r.task_state) return [t(`board.doing.${r.phase || "setup"}`), r.round && t("prs.round", { n: r.round })].filter(Boolean).join(" · ");
+  if (r.auto) return t("prs.waits");
+  if (r.moved) return t("prs.moved");
   if (r.stopped === "cancelled") return t("prs.cancelled");
   if (r.stopped) {
     const why = whyText(r.why);

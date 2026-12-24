@@ -61,6 +61,14 @@ export class Live {
     return this.lists.get(path)?.state ?? none;
   }
 
+  // loaded is what the paths of a page have answered, whatever their parameters, the last one asked for first.
+  loaded(page: string): unknown[] {
+    return [...this.lists]
+      .filter(([path, list]) => path.split("?")[0].startsWith(page) && list.state.data !== undefined)
+      .sort(([, a], [, b]) => b.seen - a.seen)
+      .map(([, list]) => list.state.data);
+  }
+
   // watch keeps a path loaded, asking for it again at most once per pace, until the function it returns is called.
   watch(path: string, pace: number, changed: () => void): () => void {
     let list = this.lists.get(path);

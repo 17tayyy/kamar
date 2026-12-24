@@ -52,7 +52,13 @@ beforeEach(() => {
   const all = page();
   const works = Object.fromEntries(
     [...all.yours, ...all.others, ...all.bots, ...all.working, ...all.merged].flatMap((r) => {
-      const work = { ...(r.task && { task: task(r.task, r.task_state ?? (r.stopped || "done")) }), pull: pullView(r), own: !!r.task, auto: r.auto };
+      const work = {
+        ...(r.task && { task: task(r.task, r.task_state ?? (r.stopped || "done")) }),
+        pull: pullView(r),
+        own: !!r.task,
+        auto: r.auto,
+        counts: !!r.task || (!r.robot && r.state !== "draft"),
+      };
       return [["/work/acme/shop/" + r.number, work], ...(r.task ? [["/work/" + r.task, work]] : [])];
     }),
   );
@@ -175,6 +181,9 @@ test("what a row says when kamar would merge it and something is missing, or it 
   expect(lineOf(pr(1, { task: "a", stopped: "failed", why: "It ran out of rounds" }))).toBe("Did not work out: it ran out of rounds");
   expect(lineOf(pr(1, { task: "a", task_state: "queued" }))).toBe("In the queue, to go on");
   expect(lineOf(pr(1, { reverts: 9 }))).toBe("Undoes PR 9");
+  // One at work again says so, though it was left to go in on its own.
+  expect(lineOf(pr(1, { task: "a", auto: "user", task_state: "running", phase: "review", round: 2 }))).toContain("round 2");
+  expect(lineOf(pr(1, { moved: true, summary: "Never this" }))).toBe("Another commit came since you asked to merge it");
 });
 
 test("J and K go through the whole list as it is seen, and closing goes back to the page", async () => {
@@ -404,6 +413,161 @@ test("one closed can be opened again, and one that went in on its own can be und
   expect(await menuOfPanel()).toContain("revert");
   await click($('[data-does="revert"]'));
   expect(sent.at(-1)?.path).toBe("/pulls/acme/shop/10/revert");
+});
+
+const refused = () => Response.json({ error: "GitHub is down" }, { status: 502 });
+// still leaves the page with what kamar answered already, so that what is seen is what the user did.
+const still = () => {
+  for (const path of Object.keys(answers)) if (/^\/(prs|frame|work)/.test(path)) delete answers[path];
+};
+
+test("one that got another commit says so, and is merged with the one there is now", async () => {
+  const all = page();
+  all.others[0].moved = true;
+  answers["/prs"] = all;
+  answers["/work/acme/shop/4"] = { ...(answers["/work/acme/shop/4"] as object), moved: true };
+  await open("/pulls?work=acme/shop/4");
+  expect(line("acme/shop/4")).toContain("Another commit came");
+  expect($("[data-foot]")?.textContent).toContain("Another commit came");
+  still();
+  reply = () => Response.json({ done: "waits" });
+  await click(deed("merge"));
+  await settle(20);
+  expect(sent.at(-1)?.body).toEqual({ action: "land", method: "squash", sha: "abc" });
+  expect(line("acme/shop/4")).toBe("4 · Goes in on its own once its checks end");
+  expect($("[data-foot]")?.textContent).not.toContain("Another commit came");
+});
+
+test("what kamar refuses to undo, open again, hold back or approve goes back with the reason", async () => {
+  reply = refused;
+  await open("/pulls?work=t9");
+  await click(deed("hold"));
+  await settle(20);
+  expect(sent.at(-1)?.body).toEqual({ action: "hold" });
+  expect(inGroup("working")).toContain("t9");
+  expect(deed("hold")).toBeTruthy();
+  expect(pullsInBar()).toBe("3");
+
+  const go = async (work: string) => {
+    await act(async () => (await import("~/router")).navigate("/pulls?work=" + work));
+    await settle(20);
+  };
+  await go("acme/old/70");
+  await menuOfPanel();
+  await click($('[data-does="reopen"]'));
+  await settle(20);
+  expect(sent.at(-1)?.body).toEqual({ action: "reopen" });
+  expect(await menuOfPanel()).toContain("reopen");
+  expect(pullsInBar()).toBe("3");
+  await key("Escape");
+
+  const alone = answers["/work/acme/shop/10"] as { pull: object };
+  answers["/work/acme/shop/10"] = { ...alone, pull: { ...alone.pull, merged_alone: true } };
+  await go("acme/shop/10");
+  await menuOfPanel();
+  await click($('[data-does="revert"]'));
+  await settle(20);
+  expect(sent.at(-1)?.path).toBe("/pulls/acme/shop/10/revert");
+  expect(await menuOfPanel()).toContain("revert");
+  await key("Escape");
+
+  await go("acme/shop/4");
+  await click($('[data-work-tab="talk"]'));
+  await type($("[data-talk] textarea"), "Good");
+  await click($('[data-talk-does="approve"]'));
+  await settle(20);
+  expect(sent.at(-1)?.body).toEqual({ action: "approve", body: "Good" });
+  expect($("[data-talk]")?.textContent).not.toContain("Approved it");
+  expect(($("[data-talk] textarea") as HTMLTextAreaElement).value).toBe("Good");
+  expect(alerts()).toContain("GitHub is down");
+});
+
+test.each([
+  ["a filter", "", "/prs?closed=1"],
+  ["a filter and a project", "shop", "/prs?closed=1&project=shop"],
+])("the number of the bar has only those that wait, with %s", async (_, project, path) => {
+  localStorage.setItem("kamar.project", project);
+  const closed = [pr(50, { state: "closed" }), pr(51, { state: "closed", draft: true })];
+  answers[path] = { ...page(), closed };
+  delete answers["/prs"];
+  for (const r of closed) answers["/work/acme/shop/" + r.number] = { pull: pullView(r), counts: !r.draft };
+  await open("/pulls?closed=1");
+  still();
+  const pressed = async (id: string, does: string) => {
+    await menuOf(id);
+    await click($(`[data-does="${does}"]`));
+    await settle(20);
+    return pullsInBar();
+  };
+  expect(await pressed("acme/shop/5", "merge")).toBe("3");
+  await click($("[data-bots]"));
+  expect(await pressed("acme/shop/6", "merge")).toBe("3");
+  expect(await pressed("acme/shop/4", "merge")).toBe("2");
+  const { hold, reopen } = await import("./land");
+  const on = (n: number) => ({ pull: "acme/shop#" + n, title: "" });
+  await act(async () => void (await hold(on(9))));
+  expect(pullsInBar()).toBe("3");
+  expect(inGroup("yours")).toContain("t9");
+  await act(async () => void (await reopen(on(50))));
+  expect(pullsInBar()).toBe("4");
+  await act(async () => void (await reopen(on(51))));
+  expect(pullsInBar()).toBe("4");
+  expect(inGroup("others")).toEqual(expect.arrayContaining(["acme/shop/50", "acme/shop/51"]));
+});
+
+test("a pull request open outside its page is counted by what its work says", async () => {
+  const old = answers["/work/acme/old/70"] as object;
+  answers["/work/acme/old/70"] = { ...old, counts: true };
+  await open("/pulls?work=acme/old/70");
+  still();
+  reply = () => Response.json({});
+  await menuOfPanel();
+  await click($('[data-does="reopen"]'));
+  await settle(20);
+  expect(pullsInBar()).toBe("4");
+  await menuOfPanel();
+  await click($('[data-does="close"]'));
+  await settle(20);
+  expect(pullsInBar()).toBe("3");
+});
+
+test("where kamar briefs none on its own, or could not, it is asked to", async () => {
+  const asks = (status: string, more = {}) => {
+    const four = answers["/work/acme/shop/4"] as { pull: object };
+    answers["/work/acme/shop/4"] = { ...four, pull: { ...four.pull, brief_status: status, ...more } };
+  };
+  const brief = () => $("[data-brief]");
+  asks("ask");
+  await open("/pulls?work=acme/shop/4");
+  expect(panel()?.textContent).toContain("does not brief the pull requests of this repository on its own");
+  reply = refused;
+  await click(brief());
+  await settle(20);
+  expect(sent.at(-1)?.path).toBe("/pulls/acme/shop/4/brief");
+  expect(alerts()).toContain("GitHub is down");
+  expect(brief()).toBeTruthy();
+
+  let go = () => {};
+  held = new Promise((done) => (go = done));
+  reply = () => Response.json({});
+  await click(brief());
+  expect(brief()).toBeNull();
+  expect(panel()?.textContent).toContain("kamar is briefing it");
+  asks("ask", { brief_asked: true });
+  await act(async () => go());
+  await settle(20);
+  expect(panel()?.textContent).toContain("kamar is briefing it");
+});
+
+test("a brief that failed can be asked for again, and one there is cannot", async () => {
+  const four = answers["/work/acme/shop/4"] as { pull: object };
+  answers["/work/acme/shop/4"] = { ...four, pull: { ...four.pull, brief_status: "failed" } };
+  await open("/pulls?work=acme/shop/4");
+  expect($("[data-brief]")).toBeTruthy();
+  expect(panel()?.textContent).not.toContain("on its own.");
+  await click($('[data-pr="t1"]'));
+  await settle(20);
+  expect($("[data-brief]")).toBeNull();
 });
 
 test("another pull request with the same files opens in this page", async () => {

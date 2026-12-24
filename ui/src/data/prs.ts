@@ -1,5 +1,5 @@
 import type { Activity } from "~/components/work/PullActivity";
-import { peek } from "./api";
+import { loaded, peek } from "./api";
 import type { Board } from "./board";
 import type { FrameData } from "./frame";
 import type { Change } from "./live";
@@ -41,6 +41,9 @@ export interface PrRow {
   red?: boolean;
   pending?: boolean;
   auto?: "user" | "kamar";
+  moved?: boolean;
+  // draft says a closed one was a draft, as it is again once it is reopened.
+  draft?: boolean;
   mine?: boolean;
   robot?: boolean;
   stopped?: "failed" | "cancelled";
@@ -107,6 +110,7 @@ export function ofProject(data: Prs, project: string): Prs {
 
 // homeOf is the group of an open pull request that nobody merges on its own.
 function homeOf(r: PrRow): PrGroup {
+  if (r.task_state) return "working";
   if (r.task || r.reverts || r.mine) return "yours";
   return r.robot ? "bots" : "others";
 }
@@ -130,43 +134,59 @@ function moved(data: Prs, is: (r: PrRow) => boolean, to: (r: PrRow) => { group?:
 // What the user does to a pull request, as it is seen before GitHub has it.
 export type Did = "merged" | "waits" | "held" | "closed" | "reopened";
 
-// counts says whether a pull request is one of those the bar counts.
-function counts(data: Prs | undefined, pull: string) {
+const inBar = (r: PrRow, group?: PrGroup) => group === "yours" || (group === "others" && r.state !== "draft" && !r.draft);
+
+// countOf says whether the bar counts a pull request now, and whether it would once it is open and nobody merges it on its
+// own, by whatever the app has of it: its line, itself open or its card.
+function countOf(pull: string): { now: boolean; back: boolean } {
   const is = (r: PrRow) => r.pull === pull;
-  return !data || data.yours.some(is) || data.others.some((r) => is(r) && r.state !== "draft");
+  for (const data of loaded<Prs>("/prs")) {
+    const group = groups.find((g) => data[g]?.some(is));
+    const row = group && data[group]!.find(is)!;
+    if (row) return { now: inBar(row, group), back: inBar(row, homeOf(row)) };
+  }
+  const work = loaded<Work>("/work/").find((w) => w.pull?.pull === pull);
+  if (work) {
+    const goesOn = !!work.task && ["running", "stopping", "queued", "waiting"].includes(work.task.state);
+    return { now: !!work.counts && !work.auto && !goesOn && (work.pull!.state === "open" || work.pull!.state === "draft"), back: !!work.counts && !goesOn };
+  }
+  const card = loaded<Board>("/board").flatMap((b) => b.waiting.filter((w) => w.kind === "pull" && w.pull?.pull === pull))[0];
+  const waits = !!card && (!!card.task || card.pull!.state !== "draft");
+  return { now: waits, back: waits };
 }
 
 // did changes a pull request wherever it is seen: its page, the board, what is open of it and the numbers of the bar.
 export function did(pull: string, what: Did): Change {
   const is = (r: PrRow) => r.pull === pull;
+  const { now, back } = countOf(pull);
+  const counted = Number((what === "held" || what === "reopened") && back) - Number(now);
   const board = peek("/board").data as Board | undefined;
-  const onBoard = !board || board.waiting.some((w) => w.pull?.pull === pull);
-  const counted = counts(peek("/prs").data as Prs | undefined, pull);
+  const onBoard = board ? board.waiting.some((w) => w.pull?.pull === pull) : now;
   const state = what === "merged" ? "merged" : what === "closed" ? "closed" : "open";
   return (path, data) => {
     const page = path.split("?")[0];
     if (page === "/prs")
       return moved(data as Prs, is, (r) => {
-        if (what === "merged") return { group: "merged", row: { ...r, state, auto: undefined, at: new Date().toISOString(), alone: false } };
-        if (what === "closed") return { group: "closed", row: { ...r, state, auto: undefined } };
-        if (what === "waits") return { group: "working", row: { ...r, auto: "user" }, last: true };
-        const row: PrRow = { ...r, auto: undefined, state: what === "reopened" ? "open" : r.state };
+        if (what === "merged") return { group: "merged", row: { ...r, state, auto: undefined, moved: undefined, at: new Date().toISOString(), alone: false } };
+        if (what === "closed") return { group: "closed", row: { ...r, state, auto: undefined, moved: undefined, draft: r.state === "draft" } };
+        if (what === "waits") return { group: "working", row: { ...r, auto: "user", moved: undefined }, last: true };
+        const row: PrRow = { ...r, auto: undefined, draft: undefined, state: what !== "reopened" ? r.state : r.draft ? "draft" : "open" };
         return { group: homeOf(row), row };
       });
     if (page.startsWith("/work/")) {
       const work = data as Work;
       if (work.pull?.pull !== pull) return data;
-      if (what === "waits" || what === "held") return { ...work, auto: what === "waits" ? "user" : undefined };
-      return { ...work, auto: undefined, pull: { ...work.pull, state } };
+      if (what === "waits" || what === "held") return { ...work, auto: what === "waits" ? "user" : undefined, moved: undefined };
+      return { ...work, auto: undefined, moved: undefined, pull: { ...work.pull, state } };
     }
     if (page === "/board" && (what === "merged" || what === "closed")) {
       const b = data as Board;
       return { ...b, waiting: b.waiting.filter((w) => w.pull?.pull !== pull) };
     }
-    if (page === "/frame" && (what === "merged" || what === "closed" || what === "waits")) {
+    if (page === "/frame") {
       const frame = data as FrameData;
-      const left = what !== "waits" && onBoard ? 1 : 0;
-      return { ...frame, waiting: Math.max(0, frame.waiting - left), pulls: Math.max(0, frame.pulls - (counted ? 1 : 0)) };
+      const left = (what === "merged" || what === "closed") && onBoard ? 1 : 0;
+      return { ...frame, waiting: Math.max(0, frame.waiting - left), pulls: Math.max(0, frame.pulls + counted) };
     }
     if (page.endsWith("/activity") && page === `/pulls/${pullWork(pull)}/activity`) {
       const a = data as Activity;

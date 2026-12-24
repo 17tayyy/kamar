@@ -73,6 +73,7 @@ const board: Board = {
         state: "open",
         additions: 240,
         deletions: 20,
+        head_sha: "abc",
         rounds: 2,
         risk: "medium",
         image: { round: 2, name: "cart.png", url: "/api/tasks/p1/evidence/2/cart.png" },
@@ -421,6 +422,41 @@ test("the menu has only what can be done with each card", async () => {
   expect(copied).toBe(location.origin + "/?work=e1&in=ended");
   await click(card("p1").querySelector("a"));
   expect(location.pathname + location.search).toBe("/?work=p1&in=waiting");
+});
+
+const inBar = () => $('[data-page="pulls"] [title]')?.textContent;
+
+test("a pull request is merged from its card's menu, and comes back with the reason when it cannot be", async () => {
+  await open();
+  const answer = hold();
+  refuse = "GitHub is down";
+  await choose("p1", "merge");
+  expect(sent).toEqual([{ path: "/pulls/acme/shop/214/act", body: { action: "land", method: "squash", sha: "abc" } }]);
+  expect(cards("waiting")).not.toContain("p1");
+  expect(inBar()).toBeFalsy();
+  await answer();
+  await settle();
+  expect(cards("waiting")).toContain("p1");
+  expect(inBar()).toBe("1");
+  expect(alerts()).toContain("GitHub is down");
+
+  refuse = "";
+  delete answers["/board"];
+  await choose("p1", "merge");
+  await settle();
+  expect(cards("waiting")).not.toContain("p1");
+});
+
+test("one with a high risk is asked about before it is merged from its card's menu", async () => {
+  const card = board.waiting.at(-1)!;
+  answers["/board"] = { ...board, waiting: [{ ...card, pull: { ...card.pull!, risk: "high" } }] };
+  await open();
+  await choose("p1", "merge");
+  expect(sent).toEqual([]);
+  expect($("[data-confirm]")).toBeTruthy();
+  await click($('[data-deed="sure"]'));
+  await settle();
+  expect(sent).toEqual([{ path: "/pulls/acme/shop/214/act", body: { action: "land", method: "squash", sha: "abc", sure: true } }]);
 });
 
 test("one whose agent cannot go on is not tried again, and its question takes only what does not reach the agent", async () => {
