@@ -78,6 +78,14 @@ func (k ShelfKept) Did() bool {
 	return len(k.Keys)+len(k.Described)+len(k.Archived)+k.Topics+k.Core+k.Read+len(k.Reviewed)+len(k.Dropped)+k.Merges+k.Fixes+k.States+len(k.Failed) > 0
 }
 
+// Changed are the notes of the shelf the librarian changed, by path, and whether it changed anything there, those or the
+// shelf's map or index: what it only proposed, dropped or could not do is no change.
+func (k ShelfKept) Changed() (notes []string, any bool) {
+	notes = slices.Concat(k.Keys, k.Described, k.Archived, k.Reviewed)
+	slices.Sort(notes)
+	return slices.Compact(notes), len(notes)+len(k.Ops)+k.Topics+k.Core+k.Read > 0
+}
+
 // librarianState is what the librarian keeps from one run to the next: the day it last ran on its own, the version of
 // each note it gave keys to, when it last rewrote each description, what it already asked an agent about as it was, by
 // a key of the notes, the version of each shelf it drew the map of, and its runs of the last two weeks.

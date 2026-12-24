@@ -53,6 +53,11 @@ func (s *Server) ReleaseDigests(ctx context.Context, repoRef string) ([]ReleaseD
 		if (repoRef != "" && !refers(repoRef, r.Source, name)) || c.ShipsOnMerge(r, name) {
 			continue
 		}
+		if latest, err := s.Store.LatestRelease(name); err != nil {
+			return nil, err
+		} else if latest == "" {
+			continue
+		}
 		v, err := s.nextRelease(ctx, r.Source)
 		if err != nil {
 			log.Printf("next release of %s: %v", name, err)
