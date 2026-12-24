@@ -272,6 +272,23 @@ test("a check in red only GitHub knows of is asked about too, and nothing change
   expect(inGroup("others")).toContain("acme/shop/4");
 });
 
+test("a row in red shows nothing until kamar says which, and asks", async () => {
+  const all = page();
+  all.others[0].red = true;
+  answers["/prs"] = all;
+  let go = () => {};
+  held = new Promise((done) => (go = done));
+  reply = () => Response.json({ error: "sure", code: "sure", red: ["e2e"], high: true }, { status: 409 });
+  await open();
+  expect($('[data-pr="acme/shop/4"] [data-checks]')?.dataset.checks).toBe("red");
+  await menuOf("acme/shop/4");
+  await click($('[data-does="merge"]'));
+  expect(inGroup("others")).toContain("acme/shop/4");
+  await act(async () => go());
+  await settle(20);
+  expect($("[data-confirm]")?.textContent).toContain("e2e");
+});
+
 test("going through them only passes by those that wait for the user", async () => {
   await open();
   await click($("[data-review]"));

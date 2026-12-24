@@ -317,6 +317,9 @@ func (s *Server) prs(ctx context.Context, project string, f prFilter) (prsView, 
 	}
 	if f.closed {
 		closed, err := s.Store.ClosedPulls()
+		if err == nil {
+			err = b.know(closed)
+		}
 		if err != nil {
 			return v, err
 		}
@@ -353,6 +356,9 @@ func (b *prReads) open(v *prsView) ([]prRow, error) {
 	}
 	for _, t := range tasks {
 		b.byID[t.ID] = t
+	}
+	if err := b.know(append(slices.Clone(pulls), landed...)); err != nil {
+		return nil, err
 	}
 	live, err := b.Store.LiveLines()
 	if err != nil {
@@ -439,6 +445,21 @@ func (b *prReads) goingOn(row *prRow, t store.Task, live map[string]store.Lines)
 	if n := changedBy(live, t, r); n.Additions+n.Deletions > 0 {
 		row.Additions, row.Deletions = n.Additions, n.Deletions
 	}
+}
+
+// know reads at once the tasks of these pull requests, which their rows then have.
+func (b *prReads) know(pulls []store.Pull) error {
+	var ids []string
+	for _, p := range pulls {
+		if _, ok := b.byID[p.TaskID]; !ok && p.TaskID != "" {
+			ids = append(ids, p.TaskID)
+		}
+	}
+	tasks, err := b.Store.Glances(ids)
+	for _, t := range tasks {
+		b.byID[t.ID] = t
+	}
+	return err
 }
 
 // row is what a pull request says in its line, with its task when kamar has it.
@@ -570,6 +591,9 @@ func (b *prReads) merged(before store.MergedAt, since time.Time) ([]prRow, bool,
 	const batch = 200
 	for {
 		pulls, err := b.Store.MergedPulls(before, batch)
+		if err == nil {
+			err = b.know(pulls)
+		}
 		if err != nil {
 			return nil, false, err
 		}

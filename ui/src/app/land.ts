@@ -16,6 +16,8 @@ export interface Target {
   // red are the names of its checks in red, as far as they are known, and pending says some still run.
   red?: string[];
   pending?: boolean;
+  // unsure says some check is red and not which: kamar is asked before anything is shown.
+  unsure?: boolean;
 }
 
 // Sure is why a merge asks first: its risk is high, or some checks are red.
@@ -45,25 +47,26 @@ const whyNot = (e: Error) => {
 // land merges a pull request, draft or not, or leaves it to be merged once its checks pass. It shows at once, and goes
 // back with the reason when it cannot be. With a high risk or a check in red it changes nothing and says so.
 export async function land(on: Target, sure = false): Promise<Landed> {
-  if (!sure && (on.high || on.red?.length)) return { high: !!on.high, red: on.red ?? [] };
+  const quiet = !sure && !!on.unsure;
+  if (!sure && !quiet && (on.high || on.red?.length)) return { high: !!on.high, red: on.red ?? [] };
   const guess = on.pending ? "waits" : "merged";
-  const pending = apply(did(on.pull, guess));
+  const pending = quiet ? undefined : apply(did(on.pull, guess));
   const says = (what: "merged" | "waits") => t(what === "waits" ? "prs.waits" : "detail.merged");
-  const said = toast(says(guess), { sub: on.title });
+  const said = quiet ? undefined : toast(says(guess), { sub: on.title });
   try {
     const { done } = await api<{ done?: string }>(actPath(on.pull), { action: "land", method: method(), sha: on.sha, ...(sure && { sure }) });
     const what = done === "waits" ? "waits" : "merged";
-    if (what === guess) pending.done();
+    if (pending && what === guess) pending.done();
     else {
-      pending.undo();
+      pending?.undo();
       apply(did(on.pull, what)).done();
-      dismiss(said);
+      if (said !== undefined) dismiss(said);
       toast(says(what), { sub: on.title });
     }
     return what;
   } catch (e) {
-    pending.undo();
-    dismiss(said);
+    pending?.undo();
+    if (said !== undefined) dismiss(said);
     if (e instanceof ApiError && e.data.code === "sure") return { high: !!e.data.high, red: (e.data.red as string[] | null) ?? [] };
     toast(whyNot(e as Error), { kind: "error", sub: on.title });
     return "refused";

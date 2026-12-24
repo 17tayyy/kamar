@@ -95,7 +95,8 @@ export function actionsOfRow(r: PrRow): Action[] {
     out.push({
       does: "merge",
       label: "detail.merge",
-      run: () => landFrom({ pull: r.pull!, title: r.title, sha: r.head_sha, high: r.risk === "high", red: r.red ? [t("prs.checks")] : undefined, pending: r.pending }),
+      run: () =>
+        landFrom({ pull: r.pull!, title: r.title, sha: r.head_sha, high: r.risk === "high", unsure: r.red || (!!r.checks && r.checks.passed < r.checks.of), pending: r.pending }),
     });
   if (r.url) out.push({ does: "github", label: "prs.github", run: () => window.open(r.url, "_blank", "noopener") });
   out.push({ does: "link", label: "board.menu.link", run: () => copyAddress(prsAddress({}, { work: idOf(r) })) });
