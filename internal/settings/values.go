@@ -150,12 +150,13 @@ type BrainView struct {
 }
 
 // NotifyView is what kamar notifies of, with the kinds there are and the contact the push services get by default;
-// Ready says whether this kamar has the keys to push.
+// Ready says whether this kamar has the keys to push. On has each type of notice, and Off the kinds with all of theirs off.
 type NotifyView struct {
 	config.Notify
-	Kinds          []string `json:"kinds"`
-	DefaultContact string   `json:"default_contact"`
-	Ready          bool     `json:"ready"`
+	On             map[string]bool `json:"on"`
+	Kinds          []string        `json:"kinds"`
+	DefaultContact string          `json:"default_contact"`
+	Ready          bool            `json:"ready"`
 	// Release is when kamar tells about the next releases.
 	Release ReleaseNotifyView `json:"release"`
 	// Webhook is the webhook without its secret, of which it only says whether there is one.
@@ -199,7 +200,7 @@ func Of(c config.Config) Values {
 		GitHub: GitHubView{GitHub: config.GitHub{Web: c.GitHub.Filled().Web, API: c.GitHub.API},
 			LinearView: LinearView{Label: c.GitHub.Label, Every: c.GitHub.Every, Plan: c.GitHub.Plans()}},
 		ReadyEvery: int(c.ReadyInterval() / time.Minute),
-		Notify: NotifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact,
+		Notify: NotifyView{Notify: c.Notify, On: c.Notify.Types(), Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact,
 			Release: releaseNotifyOf(c.Notify.Release), Webhook: WebhookView{URL: c.Notify.Webhook.URL, Signed: c.Notify.Webhook.Secret != ""}},
 		Chat: ChatView{ServerSlots: c.Chat.Slots(), Permission: c.Chat.Mode(), Idle: short(c.Chat.Quiet().String()), AttachMB: c.Chat.AttachLimit() >> 20,
 			Dictation: new(c.Chat.Dictates()), ClaudeConfig: new(c.Chat.ClaudeConfig), Modes: config.PermissionModes},
@@ -214,8 +215,9 @@ func Of(c config.Config) Values {
 		PullDecisions: PullDecisionsView{Mode: c.PullDecisions.Decide(), On: c.PullDecisions.Decide() != config.DecideOff,
 			Kinds: config.PullDecisions{Kinds: c.PullDecisions.Kinds}.Asked(), All: config.DecisionKinds, Modes: config.DecideModes},
 		Agents: c.AgentRuns()}
-	if v.Notify.Off == nil {
-		v.Notify.Off = []string{}
+	v.Notify.Off = c.Notify.OffKinds()
+	if v.Notify.Summary == "" {
+		v.Notify.Summary = config.SummaryOff
 	}
 	if v.ErrorTrackers == nil {
 		v.ErrorTrackers = []config.ErrorTracker{}

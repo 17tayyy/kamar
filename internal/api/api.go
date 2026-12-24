@@ -230,6 +230,7 @@ func (s *Server) watch(ctx context.Context, every time.Duration) {
 	board := ""
 	var lapsed, summed, released time.Time
 	s.lookForNews(ctx)
+	looked := time.Now()
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
@@ -255,6 +256,11 @@ func (s *Server) watch(ctx context.Context, every time.Duration) {
 		if v, err := s.Store.Version(); err == nil && v != last {
 			last = v
 			s.Hub.Publish(Event{Type: "changed"})
+			s.lookForNews(ctx)
+			looked = time.Now()
+		} else if time.Since(looked) > time.Minute {
+			// Neither a setting nor the hour move the version, and either may make something news.
+			looked = time.Now()
 			s.lookForNews(ctx)
 		}
 		// What this kamar saves of its settings, whoever saved it tells.

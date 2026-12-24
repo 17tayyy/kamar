@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -219,6 +220,9 @@ func TestWhatKamarRefusesSaysWhyWithACode(t *testing.T) {
 		{"agents.task.effort", `"huge"`, RefusedOptions, `{"options":["low","medium","high","xhigh","max"]}`},
 		{"pull_decisions.kinds", `["product","legal"]`, RefusedOptions, `{"options":["product","design","technical"],"value":"legal"}`},
 		{"pull_decisions.kinds", `[]`, RefusedEmpty, `null`},
+		{"notify.off", `["tasks","mail"]`, RefusedOptions, `{"options":["tasks","proposals","chats","releases","guards"],"value":"mail"}`},
+		{"notify.on.pull", `"yes"`, RefusedType, `{"type":"yes_no"}`},
+		{"notify.on.mail", `false`, RefusedUnknown, `null`},
 		{"strange.zone", `"Mars/Olympus"`, RefusedForm, `{"form":"zone"}`},
 		{"github.web", `"github"`, RefusedForm, `{"form":"site"}`},
 		{"github.web", `"https://github.example.com/acme"`, RefusedForm, `{"form":"site"}`},
@@ -299,8 +303,9 @@ func TestASettingSavedWritesNothingElse(t *testing.T) {
 	texts := map[string]string{"memory": "4G", "claude_config": "~/.claude-work", "chat.claude_config": "~/.claude-work", "github.web": "https://github.example.com",
 		"github.api": "https://github.example.com/api/v3", "notify.webhook.url": "https://hooks.example.com", "notify.contact": "mailto:me@example.com",
 		"strange.zone": "Europe/Madrid"}
-	// Saying these two as kamar comes with them has always written it.
+	// Saying these as kamar comes with them has always written it, and so does turning off a summary that had its time.
 	said := map[string]string{"chat.permission": "chat:\n  permission: auto\n", "chat.idle": "chat:\n  idle: 30m\n"}
+	saidFirst := map[string]string{"notify.summary": "notify:\n  summary: \"off\"\n"}
 	for _, o := range Options {
 		other := "learn: false\n"
 		if o.Takes.Form == FormSecret {
@@ -365,7 +370,7 @@ func TestASettingSavedWritesNothingElse(t *testing.T) {
 			t.Errorf("%s back to %s: %v", o.Key, back, err)
 			continue
 		}
-		if yaml, _ := os.ReadFile(path); string(yaml) != other+said[o.Key] {
+		if yaml, _ := os.ReadFile(path); string(yaml) != saidFirst[o.Key]+other+said[o.Key] {
 			t.Errorf("%s to %s and back leaves in kamar.yaml:\n%s\nit had, once changed:\n%s", o.Key, to, yaml, changed)
 		}
 	}
@@ -428,6 +433,65 @@ func TestTheModeOfTheDecisionsIsTheOneAskedForHoweverItWasWritten(t *testing.T) 
 		if yaml, _ := os.ReadFile(path); string(yaml) != want {
 			t.Errorf("over\n%s%s to %s leaves\n%s\nnot\n%s", c.byHand, c.key, c.value, yaml, want)
 		}
+	}
+}
+
+func TestATypeOfNoticeIsSwitchedAloneOverItsKind(t *testing.T) {
+	for _, c := range []struct{ byHand, key, value, yaml string }{
+		{"", "notify.on.pull", `false`, "[pull]"},
+		{"[tasks] # all of them", "notify.on.pull", `true`, "[question, secret, failed, report, start]"},
+		{"[serious]", "notify.on.other_guards", `false`, "[guards]"},
+		{"[pull] # on purpose", "notify.on.pull", `false`, "[pull] # on purpose"},
+		{"[pull, digests]", "notify.off", `["guards"]`, "[pull, guards, digests]"},
+		{"[tasks, pull]", "notify.off", `[]`, ""},
+		{"[pull] # on purpose", "notify.contact", `"mailto:me@example.com"`, "[pull] # on purpose"},
+	} {
+		yaml := "learn: false\n"
+		if c.byHand != "" {
+			yaml += "notify:\n  off: " + c.byHand + "\n"
+		}
+		live, path := over(t, yaml)
+		if _, _, err := Set(live, c.key, json.RawMessage(c.value), noComputers); err != nil {
+			t.Errorf("%s to %s over %q: %v", c.key, c.value, c.byHand, err)
+			continue
+		}
+		again, want := over(t, "notify:\n  off: "+cmp.Or(c.yaml, "[]")+"\n")
+		got, _ := os.ReadFile(path)
+		if !slices.Equal(live.Get().Notify.Off, again.Get().Notify.Off) || strings.Contains(c.yaml, "#") && !strings.Contains(string(got), c.yaml) {
+			t.Errorf("%s to %s over %q leaves in kamar.yaml:\n%s\nnot %s, as in %s", c.key, c.value, c.byHand, got, c.yaml, want)
+		}
+	}
+
+	// Two types at once, as each writes the same line.
+	live, path := over(t, "learn: false\n")
+	other, err := config.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for key, l := range map[string]*config.Live{"notify.on.pull": live, "notify.on.failed": other, "notify.on.serious": live} {
+		wg.Go(func() {
+			if _, _, err := Set(l, key, json.RawMessage(`false`), noComputers); err != nil {
+				t.Errorf("%s: %v", key, err)
+			}
+		})
+	}
+	wg.Wait()
+	if off := live.Get().Notify.Off; !slices.Equal(off, []string{"pull", "failed", "serious"}) {
+		t.Errorf("three types turned off at once leave off %v", off)
+	}
+
+	// The whole block, as today's page sends it, is refused with a type there is not, and nothing is written.
+	var in Change
+	if err := json.Unmarshal([]byte(`{"notify":{"on":{"mail":false}}}`), &in); err != nil {
+		t.Fatal(err)
+	}
+	was, _ := os.ReadFile(path)
+	if err := Save(live, in, noComputers); err == nil || !strings.Contains(err.Error(), `"mail" is not a type of notice`) {
+		t.Errorf("a type there is not: %v", err)
+	}
+	if yaml, _ := os.ReadFile(path); string(yaml) != string(was) {
+		t.Errorf("refused, kamar.yaml is\n%s", yaml)
 	}
 }
 

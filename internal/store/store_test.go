@@ -324,6 +324,28 @@ func TestWhatTheUserAddsGoesInTheAnswerATaskHasNotStartedOn(t *testing.T) {
 	}
 }
 
+func TestWhatTheUserAddsToARoundKamarDecidedAloneMakesItTheirs(t *testing.T) {
+	s, _ := open(t)
+	task, _ := s.Add(Task{Source: "a", Text: "x"})
+	s.Start(task.ID)
+	s.Finish(task.ID, Done, []byte(`{}`), "")
+	if err := s.GoOnForKamar(task.ID, DecidedAlone+"\n\nChange it to: lowercase"); err != nil {
+		t.Fatal(err)
+	}
+	if gone, err := s.WentOnByUser(); err != nil || gone[task.ID] != 0 {
+		t.Fatalf("the user had it go on %d times, %v; want none", gone[task.ID], err)
+	}
+	if added, err := s.AddToAnswer(task.ID, "and C"); err != nil || !added {
+		t.Fatalf("adding to it = %v, %v", added, err)
+	}
+	if got, _ := s.Get(task.ID); !strings.HasPrefix(got.Reply, DecidedAlone) || !strings.HasSuffix(got.Reply, "The user also says:\nand C") {
+		t.Errorf("it was told %q", got.Reply)
+	}
+	if gone, _ := s.WentOnByUser(); gone[task.ID] != 1 {
+		t.Errorf("with what the user added, they had it go on %d times, want 1", gone[task.ID])
+	}
+}
+
 func TestAnAnswerQueuesATaskAgainWhereItRan(t *testing.T) {
 	s, _ := open(t)
 	task, _ := s.Add(Task{Source: "a", Text: "x", Machine: "workstation"})

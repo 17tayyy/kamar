@@ -208,6 +208,9 @@ func changeOf(was config.Config, key string, value json.RawMessage) (Change, err
 				delete(at, "mode")
 			case "pull_decisions.mode":
 				at["on"] = strings.Trim(string(value), `" `) != config.DecideOff
+			case "notify.off":
+				// Its types follow it.
+				delete(at, "on")
 			case "notify.webhook.secret":
 				// Set on its own, an empty secret is taken away rather than kept.
 				if strings.TrimSpace(strings.Trim(string(value), `"`)) == "" {

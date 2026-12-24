@@ -76,7 +76,7 @@ func TestAQuestionOfClaudesIsAskedAndAnsweredThroughKamar(t *testing.T) {
 			}
 
 			n := waitingNotice(t, ps)
-			if n.Title != "Which way?" || n.Body != "Recomendada: Left" || n.URL != "/chat/"+c.ID || n.Kind != "chats" {
+			if n.Title != "Which way?" || n.Body != "QUESTION about the way\nRecomendada: Left" || n.URL != "/chat/"+c.ID || n.Kind != "chats" {
 				t.Errorf("the notification = %+v", n)
 			}
 			item := k.listed(c.ID)

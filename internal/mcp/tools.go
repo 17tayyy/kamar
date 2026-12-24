@@ -2184,12 +2184,16 @@ func (s *Server) sayTo(t store.Task, say string) (any, error) {
 		"note": "its agent reads it as it works, and goes on with it in mind"}, nil
 }
 
-// goOn has the agent of a task go on with what the user says.
+// goOn has the agent of a task go on with what the user says, or kamar itself when AsKamar says so.
 func (s *Server) goOn(ctx context.Context, t store.Task, r factory.Report, say string) (any, error) {
 	if err := canGoOn(t, r, s.prState(t)); err != nil {
 		return nil, err
 	}
-	if err := s.Store.Answer(t.ID, say); err != nil {
+	answer := s.Store.Answer
+	if alone, _ := ctx.Value(kamarKey{}).(bool); alone {
+		answer = s.Store.GoOnForKamar
+	}
+	if err := answer(t.ID, say); err != nil {
 		return nil, err
 	}
 	t, err := s.Store.Get(t.ID)

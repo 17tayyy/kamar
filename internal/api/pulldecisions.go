@@ -14,6 +14,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
@@ -276,6 +277,7 @@ func (s *Server) DecideAlone(ctx context.Context, repo string, number int) {
 	if s.Config == nil || s.Config.Get().PullDecisions.Decide() != config.DecideRecommended {
 		return
 	}
+	ctx = mcp.AsKamar(ctx)
 	p, err := s.Store.GetPull(repo, number)
 	if err != nil || !p.Pull.Open() {
 		return
@@ -314,7 +316,7 @@ func (s *Server) DecideAlone(ctx context.Context, repo string, number int) {
 		return
 	}
 	// The decisions of one brief to change go to the task's agent together, in one round.
-	say := "On reviewing the pull request, kamar found decisions it made that go against decisions of the project, and wants them changed."
+	say := store.DecidedAlone
 	for _, q := range changes {
 		d := q.Decision
 		say += "\n\nIt decided: " + d.What + "\nChange it to: " + d.Instead
