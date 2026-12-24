@@ -143,6 +143,11 @@ func TestTheHistoryTellsHowEachThingEndedAndInWhichFilterItIs(t *testing.T) {
 	merged("00000008", "acme/shop", 8, "main", store.Done)
 	merged("00000009", "acme/api", 9, "", store.Done)
 	merged("00000010", "acme/web", 10, "main", store.Cancelled)
+	// These did not make it, and somebody merged them after.
+	merged("00000024", "acme/web", 24, "main", store.Failed)
+	merged("00000025", "acme/api", 25, "main", store.NotDone)
+	merged("00000026", "acme/docs", 26, "main", store.Failed)
+	k.exec(`UPDATE tasks SET error = 'it broke' WHERE id IN ('00000024', '00000025', '00000026')`)
 	k.ended("00000011", store.Failed, next(), map[string]any{"error": "it broke"})
 	k.ended("00000012", store.NotDone, next(), nil)
 	k.ended("00000013", store.NeedsHuman, next(), nil)
@@ -171,13 +176,13 @@ func TestTheHistoryTellsHowEachThingEndedAndInWhichFilterItIs(t *testing.T) {
 	k.release("acme/shop", "#7", historyNow.Add(-time.Duration(n)*time.Minute), 7)
 
 	want := map[string]string{
-		"production": "task:00000004 task:00000010 pull:acme/web#31 task:00000001 task:00000007",
-		"to_release": "task:00000002 task:00000008 pull:acme/api#30",
+		"production": "task:00000004 task:00000010 task:00000024 pull:acme/web#31 task:00000001 task:00000007",
+		"to_release": "task:00000002 task:00000008 task:00000025 pull:acme/api#30",
 		"failed":     "task:00000011 task:00000012 task:00000013 task:00000018",
 		"report":     "task:00000014 page:page0001",
 		"cancelled":  "task:00000016 task:00000017 pull:acme/api#33 task:00000009",
 		// Only in the whole history.
-		"merged": "task:00000003 task:00000005 task:00000006 pull:acme/docs#32",
+		"merged": "task:00000003 task:00000005 task:00000006 task:00000026 pull:acme/docs#32",
 		"done":   "task:00000015",
 	}
 	kinds := map[string]string{}
@@ -227,14 +232,21 @@ func TestTheHistoryTellsHowEachThingEndedAndInWhichFilterItIs(t *testing.T) {
 	if r := by["task:00000017"]; r.By != nil || r.Why != "" {
 		t.Errorf("what nobody knows who cancelled says %+v by %+v", r, r.By)
 	}
-	// The board calls in production the same.
+	// The board says the same of what went in, and of what did not make it.
+	cards := map[string]boardEnded{}
 	for _, c := range k.board("").Ended {
+		cards[c.Task] = c
 		kind := kinds["task:"+c.Task]
 		if c.Task == "" {
 			kind = kinds["pull:"+c.Pull]
 		}
-		if (c.Kind == endedProduction) != (kind == historyProduction) {
+		if (c.Kind == endedProduction) != (kind == historyProduction) || (c.Kind == endedFailed) != (kind == historyFailed) || c.Kind == endedMerged && kind != historyToRelease && kind != historyMerged {
 			t.Errorf("the board says %s%s is %s, and the history %s", c.Task, c.Pull, c.Kind, kind)
+		}
+	}
+	for id, kind := range map[string]string{"00000024": endedProduction, "00000025": endedMerged, "00000026": endedMerged} {
+		if c := cards[id]; c.Kind != kind || c.Why != "" || c.WhyCode != "" || c.CanGoOn || c.Ended == nil {
+			t.Errorf("the card of %s, merged after it failed, is %+v, not %s", id, c, kind)
 		}
 	}
 }
@@ -436,6 +448,16 @@ func TestATaskThatFailedAndWasMergedAfterWentIn(t *testing.T) {
 	says("production")
 	if n := k.history("").Counts.Production; n != 4 {
 		t.Errorf("%d are in production, not 4", n)
+	}
+	// Nor has the board those merged before today, however long ago: only the one that failed after.
+	k.ended("00000006", store.Failed, historyNow.AddDate(0, 0, -30), pr("acme/api", 6))
+	k.closed("acme/api", 6, "00000006", "kamar", "main", historyNow.AddDate(0, 0, -20))
+	var cards []string
+	for _, c := range k.board("").Ended {
+		cards = append(cards, c.Task+"="+c.Kind)
+	}
+	if got, want := strings.Join(cards, " "), "00000005=failed"; got != want {
+		t.Errorf("the board has %s, not %s", got, want)
 	}
 }
 

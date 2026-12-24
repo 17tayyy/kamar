@@ -742,7 +742,7 @@ func (b boardReads) ended(today time.Time, shipping *mcp.Shipping) ([]boardEnded
 		var p store.Pull
 		if name, ok := github.ParseRemote(strings.SplitN(t.PRURL, "/pull/", 2)[0]); ok && t.PRNumber != 0 {
 			c.Pull, c.URL = pullKeyOf(name.String(), t.PRNumber), t.PRURL
-			if p, ok = b.byKey[c.Pull]; !ok && t.State == store.Done {
+			if p, ok = b.byKey[c.Pull]; !ok {
 				var err error
 				if p, err = b.Store.GetPull(name.String(), t.PRNumber); err != nil && !errors.Is(err, store.ErrNotFound) {
 					return nil, err
@@ -752,12 +752,15 @@ func (b boardReads) ended(today time.Time, shipping *mcp.Shipping) ([]boardEnded
 		switch {
 		case t.State != store.Done && !b.has(card.Repo), t.State == store.Done && b.waits[t.ID]:
 			continue
-		case t.State != store.Done:
+		case t.State != store.Done && !wentIn(t, p):
 			c.Kind, c.CanGoOn = endedFailed, mcp.GoesOn(t)
 		case p.Pull.Merged != nil:
 			c.Kind, at = endedMerged, *p.Pull.Merged
 			if shipped(p) {
 				c.Kind = endedProduction
+			}
+			if t.State != store.Done {
+				c.Why, c.WhyCode = "", ""
 			}
 		case p.Pull.State == "closed":
 			c.Kind = endedClosed

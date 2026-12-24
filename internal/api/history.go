@@ -632,8 +632,7 @@ func (h *historyReads) work(t store.Task, p store.Pull, followed bool) (historyR
 	byKamar := t.Stopped != nil && t.Stopped.By == store.StopByKamar
 	switch t.State {
 	case store.Failed, store.NotDone, store.NeedsHuman:
-		if merged && !t.Finished.After(r.At) {
-			// Its pull request merged after it failed: it went in all the same.
+		if wentIn(t, p) {
 			r.Kind = h.shipping.Of(p)
 			return r, true
 		}
@@ -674,6 +673,12 @@ func (h *historyReads) work(t store.Task, p store.Pull, followed bool) (historyR
 	}
 	r.WhyCode = reason.CodeOf(r.Why)
 	return r, true
+}
+
+// wentIn says whether a task that ended went in with p, its pull request, also when it did not make it and that merged
+// after: one that went on after the merge and did not make it is told by that last end.
+func wentIn(t store.Task, p store.Pull) bool {
+	return p.Pull.Merged != nil && (t.State == store.Done || t.State == store.Cancelled || !t.Finished.After(*p.Pull.Merged))
 }
 
 // machineOf is the computer a task ran on, or the one it was for when it never ran.
