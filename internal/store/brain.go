@@ -132,13 +132,13 @@ func (s *Store) applyBrain(writes []BrainWrite, machine, op string, then func(*s
 	if len(conflicts) > 0 {
 		return conflicts, nil
 	}
-	if err := followNotes(tx, writes); err != nil {
-		return nil, err
-	}
 	if then != nil {
 		if err := then(tx); err != nil {
 			return nil, err
 		}
+	}
+	if err := followNotes(tx, writes); err != nil {
+		return nil, err
 	}
 	return nil, tx.Commit()
 }

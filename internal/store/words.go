@@ -7,6 +7,8 @@ import (
 	"path"
 	"strings"
 	"time"
+
+	"github.com/17tayyy/kamar/internal/memory/lead"
 )
 
 // The kinds of what the user says of a note.
@@ -157,8 +159,15 @@ func (s *Store) MoveWords(from, to string) error {
 
 // followNotes keeps what the user said in step with the files an operation wrote. Their words go where their note goes.
 // They no longer hold once the note is again as it was before them, nor a note's being forgotten once it is written
-// again; and a note back at the words in front of its text is one still to rewrite.
+// again, and hold again once the note is back at what they left it. A note back at the words in front of its text is one
+// still to rewrite, and so is one written with them still in front, as by a computer that had it so while an agent wrote
+// it again.
 func followNotes(tx *sql.Tx, writes []BrainWrite) error {
+	for _, w := range writes {
+		if err := holdAgain(tx, w); err != nil {
+			return err
+		}
+	}
 	live, err := liveWords(tx)
 	if err != nil || len(live) == 0 {
 		return err
@@ -187,6 +196,11 @@ func followNotes(tx *sql.Tx, writes []BrainWrite) error {
 				WordsFailed, w.ID); err != nil {
 				return err
 			}
+		case w.State == WordsDone && lead.Leads(content, w.Said):
+			if _, err := tx.Exec(`UPDATE note_words SET state = ?, why = '', tries = 0, next_at = '', rev = rev + 1 WHERE id = ?`,
+				WordsWaiting, w.ID); err != nil {
+				return err
+			}
 		}
 	}
 	for _, w := range live {
@@ -201,6 +215,39 @@ func followNotes(tx *sql.Tx, writes []BrainWrite) error {
 		}
 	}
 	return nil
+}
+
+// holdAgain has a correction that was undone hold again when a write brings its note back to a version it had while it
+// held, as undoing the undoing does. It holds from this version on: who read the note in between did not know of it. One
+// the user gives now stays, though it leaves the note as one they undid did.
+func holdAgain(tx *sql.Tx, w BrainWrite) error {
+	if w.Content == nil {
+		return nil
+	}
+	sha := Sha(w.Content)
+	var live, id int64
+	err := tx.QueryRow(`SELECT id FROM note_words WHERE path = ? AND ended = ''`, w.Path).Scan(&live)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	err = tx.QueryRow(`SELECT id FROM note_words w WHERE path = ?1 AND kind = ?2 AND ended != '' AND before_sha != ?3 AND (?4 = 0 OR replaces = ?4)
+		AND EXISTS (SELECT 1 FROM brain_history b WHERE b.path = ?1 AND b.sha = w.before_sha AND b.seq > w.said_seq)
+		AND (lead_sha = ?3 OR sha = ?3 OR EXISTS (SELECT 1 FROM brain_history h WHERE h.path = ?1 AND h.sha = ?3 AND h.seq >= w.said_seq
+			AND h.seq < (SELECT MIN(seq) FROM brain_history b WHERE b.path = ?1 AND b.sha = w.before_sha AND b.seq > w.said_seq)))
+		ORDER BY id DESC LIMIT 1`, w.Path, Corrected, sha, live).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE note_words SET ended = ?, rev = rev + 1 WHERE id = ?`, stamp(time.Now()), live); err != nil {
+		return err
+	}
+	_, err = tx.Exec(`UPDATE note_words SET ended = '', state = CASE state WHEN ?1 THEN ?2 ELSE state END, rev = rev + 1,
+		said_seq = (SELECT MAX(seq) FROM brain_history WHERE path = ?3),
+		seq = CASE sha WHEN ?4 THEN (SELECT MAX(seq) FROM brain_history WHERE path = ?3) ELSE seq END WHERE id = ?5`,
+		WordsRewriting, WordsWaiting, w.Path, sha, id)
+	return err
 }
 
 // wentTo is which of the files an operation made is the note it took from a path: the one of its name, as when it is

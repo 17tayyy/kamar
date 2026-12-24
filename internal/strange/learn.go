@@ -20,6 +20,7 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/memory/lead"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -279,7 +280,7 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 			ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, store.NoteTooLong, tooLongWhy(l.Target), l.Target
 		case l.Rewrites():
 			if w, ok := corrected[l.Target]; ok && s.outran(t, w) {
-				if _, still := memory.WithoutSaid(n, w.Said); still {
+				if _, still := lead.Without(n, w.Said); still {
 					ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, store.UserCorrected, leadWhy, l.Target
 					break
 				}

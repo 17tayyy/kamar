@@ -17,6 +17,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/memory/lead"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -259,7 +260,7 @@ func (s *Strange) rewriteCorrected(ctx context.Context, w store.Words) error {
 	if err != nil {
 		return err
 	}
-	bare, inFront := memory.WithoutSaid(n, w.Said)
+	bare, inFront := lead.Without(n, w.Said)
 	if !inFront {
 		// Someone who had the correction wrote the note again since: theirs is the last word.
 		return s.Store.SetRewriting(w.ID, store.WordsDone, "", w.Tries, time.Time{})

@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -842,7 +843,7 @@ func (b Brain) Latest(vs []store.BrainChange) bool {
 // Undo reverts a change, its whole operation when it was one, as a new operation: each file goes back to the
 // version before it, or away when the change made it. A later change to any of them stops it, but for a shelf's index,
 // which is made again from the notes as they are left. A correction of the user's goes back with its rewriting, and a note
-// they had forgotten comes back as Recover does.
+// they had forgotten comes back as Recover does; undoing that has the correction hold again, and the note forgotten.
 func (b Brain) Undo(seq int64, machine string) (string, error) {
 	vs, err := b.Changes(seq)
 	if err != nil {
@@ -856,6 +857,11 @@ func (b Brain) Undo(seq int64, machine string) (string, error) {
 	}
 	if !b.Latest(vs) {
 		return "", refuse(ErrNotLatest, "A later change replaced part of this, so it was not undone. Restore the versions you want from the history.")
+	}
+	if kind, _, _ := strings.Cut(vs[0].Op, ":"); kind == OpRecover {
+		// The note itself is the first its operation writes.
+		_, op, err := b.Forget(machine, slices.MinFunc(vs, func(x, y store.BrainChange) int { return cmp.Compare(x.Seq, y.Seq) }).Path)
+		return op, err
 	}
 	var ws []store.BrainWrite
 	var behind []string

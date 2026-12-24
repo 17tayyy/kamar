@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -16,6 +15,7 @@ import (
 	"github.com/17tayyy/wong/memory/note"
 	"github.com/17tayyy/wong/memory/secrets"
 
+	"github.com/17tayyy/kamar/internal/memory/lead"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -39,82 +39,11 @@ var (
 // WholeNote is the largest note, in bytes, an agent is shown whole besides others: it does not rewrite a larger one.
 const WholeNote = 12000
 
-const (
-	saidInDescription = 150
-	maxSaid           = 8000
-)
-
-type leadLabels struct{ said, before string }
-
-func leadsIn(es bool) leadLabels {
-	if es {
-		return leadLabels{"Corregido por el usuario:", "Antes decía:"}
-	}
-	return leadLabels{"Corrected by the user:", "It said before:"}
-}
-
-var saidRE = regexp.MustCompile(`(?m)Corregido por el usuario:|Corrected by the user:|^Antes decía:$|^It said before:$`)
-
-var fences = strings.NewReplacer("```", "", "~~~", "")
-
-// inDescription is what goes in front of a note's description: as much of what the user said as fits in a line, without
-// the fences of code that would make the rest of it code.
-func (l leadLabels) inDescription(said string) string {
-	line := strings.Join(strings.Fields(fences.Replace(said)), " ")
-	if r := []rune(line); len(r) > saidInDescription {
-		line = strings.TrimSpace(string(r[:saidInDescription-1])) + "…"
-	} else if !strings.HasSuffix(line, ".") && !strings.HasSuffix(line, "!") && !strings.HasSuffix(line, "?") {
-		line += "."
-	}
-	return l.said + " " + line + " " + l.before + " "
-}
-
-// inBody is what goes in front of a note's text: all the user said, quoted line by line, with any block of code they left
-// open closed, so that it takes none of the note's text in.
-func (l leadLabels) inBody(said string) string {
-	var b strings.Builder
-	b.WriteString("\n" + l.said + "\n\n")
-	quote := Quote(said)
-	for range 4 {
-		left := note.WithoutCode(quote)
-		i, j := strings.Index(left, "```"), strings.Index(left, "~~~")
-		switch {
-		case i >= 0 && (j < 0 || i < j):
-			quote += "> ```\n"
-		case j >= 0:
-			quote += "> ~~~\n"
-		}
-	}
-	b.WriteString(quote + "\n" + l.before + "\n")
-	return b.String()
-}
-
-// Quote is a text as a quote in Markdown, line by line.
-func Quote(text string) string {
-	var b strings.Builder
-	for _, line := range strings.Split(strings.TrimSpace(text), "\n") {
-		b.WriteString(strings.TrimRight("> "+strings.TrimRight(line, " \t\r"), " ") + "\n")
-	}
-	return b.String()
-}
-
-// WithoutSaid takes what the user said out of the front of a note's description and text, and says whether it was there.
-func WithoutSaid(n *note.Note, said string) (*note.Note, bool) {
-	out, had := *n, false
-	for _, es := range []bool{true, false} {
-		l := leadsIn(es)
-		if rest, ok := strings.CutPrefix(out.Description, l.inDescription(said)); ok && rest != "" {
-			out.Description, had = rest, true
-		}
-		if rest, ok := strings.CutPrefix(out.Body, l.inBody(said)); ok {
-			out.Body, had = rest, true
-		}
-	}
-	return &out, had
-}
+const maxSaid = 8000
 
 // Correct puts what the user says in front of a note's description and text, and keeps it for an agent to write the note
-// again from it. What they had said of the note before gives way. It returns the note's path and the operation.
+// again from it. What they had said of the note before gives way; said again once the note was written from it, it is a new
+// correction, as something in the note is still not so. It returns the note's path and the operation.
 func (b Brain) Correct(machine, ref, said string, es bool) (string, string, error) {
 	said = strings.TrimSpace(strings.ReplaceAll(said, "\r\n", "\n"))
 	switch {
@@ -139,17 +68,17 @@ func (b Brain) Correct(machine, ref, said string, es bool) (string, string, erro
 		return "", "", err
 	}
 	if was != nil && was.Kind == store.Corrected {
-		if was.Said == said && was.Sha == f.Sha {
+		if was.Said == said && was.Sha == f.Sha && was.State != store.WordsDone {
 			return f.Path, was.Op, b.RewriteAgain(f.Path)
 		}
-		n, _ = WithoutSaid(n, was.Said)
+		n, _ = lead.Without(n, was.Said)
 	}
-	l := leadsIn(es)
-	n.Description = l.inDescription(said) + n.Description
+	l := lead.In(es)
+	n.Description = l.InDescription(said) + n.Description
 	if !strings.HasPrefix(n.Body, "\n") {
 		n.Body = "\n" + n.Body
 	}
-	n.Body = l.inBody(said) + n.Body
+	n.Body = l.InBody(said) + n.Body
 	data, err := n.Marshal()
 	if err != nil {
 		return "", "", err
@@ -311,13 +240,13 @@ func (b Brain) RewriteCorrected(machine string, w store.Words, base string, r Re
 	case f.Sha != base:
 		return refuse(ErrChanged, "%s changed while it was written again.", w.Path)
 	}
-	before, _ := WithoutSaid(n, w.Said)
+	before, _ := lead.Without(n, w.Said)
 	n.Description = strings.Join(strings.Fields(r.Description), " ")
 	if n.Description == "" || strings.TrimSpace(r.Body) == "" {
 		return refuse(ErrInvalid, "The note was left without a description or a text.")
 	}
 	n.Body = "\n" + strings.TrimSpace(r.Body) + "\n"
-	if _, still := WithoutSaid(n, w.Said); still {
+	if _, still := lead.Without(n, w.Said); still {
 		return refuse(ErrInvalid, "The note still has what the user said in front of its text.")
 	}
 	if n.Kind, err = note.ParseKind(strings.TrimSpace(r.Kind)); err != nil {
@@ -535,5 +464,5 @@ func (b Brain) MayWrite(p string, content []byte) error {
 // SaidText is what the user said of a note as an agent reads it beside the note.
 func SaidText(w store.Words) string {
 	return fmt.Sprintf("The user corrected this note on %s, in these words, which hold over anything the note or anyone else says:\n%s",
-		w.At.Format("2006-01-02"), Quote(w.Said))
+		w.At.Format("2006-01-02"), lead.Quote(w.Said))
 }

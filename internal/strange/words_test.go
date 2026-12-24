@@ -762,3 +762,170 @@ func TestALongNoteIsShownWholeToBeCorrectedAndNotWrittenAgainAtNight(t *testing.
 		t.Error("the librarian takes a larger note as whole")
 	}
 }
+
+func TestTheReviewerKnowsAChangeKamarDecidedAloneIsNotTheUsersWord(t *testing.T) {
+	s, _ := saidFixture(t)
+	it := store.Item{Kind: store.ItemNote, Shelf: "api", Note: strings.Replace(portNote, "name: api-port", "name: port-80", 1), Mine: true}
+	const theirs = "It keeps the user's own words."
+	if text := s.changeText(1, []store.Item{it}); !strings.Contains(text, theirs) {
+		t.Errorf("what the user decided =\n%s", text)
+	}
+	it.Alone = true
+	if text := s.changeText(1, []store.Item{it}); strings.Contains(text, theirs) || !strings.Contains(text, "Kamar decided it alone") {
+		t.Errorf("what kamar decided alone =\n%s", text)
+	}
+}
+
+func TestAMergeThatWaitedDoesNotPutAsideANoteCorrectedMeanwhile(t *testing.T) {
+	merged := strings.Replace(proxyNote, "sources:", "supersedes: [api-port]\nsources:", 1)
+	for name, archives := range map[string]bool{"of the librarian": true, "a task learned": false} {
+		s, _ := saidFixture(t)
+		p, _ := s.Store.BrainFile(portPath)
+		x, _ := s.Store.BrainFile(proxyPath)
+		merge := []store.Item{{Kind: store.ItemNote, Path: proxyPath, Note: merged, Sha: x.Sha}}
+		if archives {
+			merge = append(merge, store.Item{Kind: store.ItemNote, Path: portPath, Sha: p.Sha, Archive: true, After: proxyPath})
+		}
+		correct(t, s, said)
+		now := content(t, s, portPath)
+		if _, ops, err := s.keepChange(merge); !errors.Is(err, memory.ErrCorrected) || len(ops) != 0 {
+			t.Errorf("a merge %s = %v, %v", name, ops, err)
+		}
+		if content(t, s, portPath) != now || content(t, s, proxyPath) != proxyNote {
+			t.Errorf("a merge %s left\n%s\n%s", name, content(t, s, portPath), content(t, s, proxyPath))
+		}
+
+		// The one corrected may be the one that stays, and a note that took its place before may be written again.
+		if _, err := s.brain().UndoCorrection("phone", portPath); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := s.CorrectNote("phone", proxyPath, "It is nginx."); err != nil {
+			t.Fatal(err)
+		}
+		merge[0].Sha = ""
+		if _, _, err := s.keepChange(merge); err != nil {
+			t.Errorf("a merge %s into the corrected note: %v", name, err)
+		}
+	}
+	s, _ := saidFixture(t)
+	if _, err := s.Store.PutBrain(proxyPath, []byte(merged), store.Sha([]byte(proxyNote)), "PC", "edit"); err != nil {
+		t.Fatal(err)
+	}
+	correct(t, s, said)
+	again := strings.Replace(merged, "Certificates renew", "All certificates renew", 1)
+	if _, _, err := s.keepChange([]store.Item{{Kind: store.ItemNote, Path: proxyPath, Note: again}}); err != nil {
+		t.Errorf("a note that already superseded it, written again: %v", err)
+	}
+}
+
+func TestANoteThatGetsTheUsersWordsBackInFrontIsWrittenAgain(t *testing.T) {
+	s, _ := saidFixture(t)
+	correct(t, s, said)
+	front := content(t, s, portPath)
+	rewriteNow(t, s)
+	w := wordsOn(t, s, portPath)
+	// A computer had the note with the words in front, changed it meanwhile, and its copy wins.
+	theirs := strings.Replace(front, "It listens on port 80", "It listens on port 80 for now", 1)
+	if _, err := s.Store.PutBrain(portPath, []byte(theirs), w.Sha, "PC", ""); err != nil {
+		t.Fatal(err)
+	}
+	if w := wordsOn(t, s, portPath); w.State != store.WordsWaiting {
+		t.Fatalf("with the words in front again = %+v", w)
+	}
+	rewriteNow(t, s)
+	if got := content(t, s, portPath); strings.Contains(got, "Antes decía") || wordsOn(t, s, portPath).State != store.WordsDone {
+		t.Errorf("written again =\n%s", got)
+	}
+}
+
+func TestSayingTheSameOfANoteAlreadyWrittenAgainCorrectsItAgain(t *testing.T) {
+	s, _ := saidFixture(t)
+	first := correct(t, s, said)
+	if again := correct(t, s, said); again.Op != first.Op {
+		t.Errorf("said twice before its rewriting = %+v", again)
+	}
+	rewriteNow(t, s)
+	rewritten := content(t, s, portPath)
+	w := correct(t, s, said)
+	if w.Op == first.Op || w.State != store.WordsWaiting || !strings.Contains(content(t, s, portPath), "Antes decía") {
+		t.Errorf("said again once rewritten = %+v\n%s", w, content(t, s, portPath))
+	}
+	if _, err := s.brain().UndoCorrection("phone", portPath); err != nil {
+		t.Fatal(err)
+	}
+	if w := wordsOn(t, s, portPath); w.Op != first.Op || w.State != store.WordsDone || content(t, s, portPath) != rewritten {
+		t.Errorf("undoing the second = %+v\n%s", w, content(t, s, portPath))
+	}
+}
+
+func TestUndoingAnUndoHasTheCorrectionHoldAgain(t *testing.T) {
+	for when, state := range map[string]string{"before": store.WordsWaiting, "after": store.WordsDone} {
+		s, _ := saidFixture(t)
+		first := correct(t, s, said)
+		if when == "after" {
+			rewriteNow(t, s)
+		}
+		held := content(t, s, portPath)
+		for range 2 {
+			op, err := s.brain().UndoCorrection("phone", portPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if w, _ := s.Store.WordsOn(portPath); w != nil || content(t, s, portPath) != portNote {
+				t.Fatalf("%s the rewriting, undone = %+v", when, w)
+			}
+			vs, _ := s.Store.BrainOp(op)
+			if _, err := s.brain().Undo(vs[0].Seq, "phone"); err != nil {
+				t.Fatal(err)
+			}
+			if w := wordsOn(t, s, portPath); w.Op != first.Op || w.State != state || content(t, s, portPath) != held {
+				t.Errorf("%s the rewriting, undoing its undoing = %+v\n%s", when, w, content(t, s, portPath))
+			}
+		}
+		if _, _, err := s.keepChange([]store.Item{{Kind: store.ItemNote, Path: portPath, Note: portNote, Mine: true, Alone: true}}); !errors.Is(err, memory.ErrCorrected) {
+			t.Errorf("%s the rewriting, what kamar decides alone goes over it: %v", when, err)
+		}
+	}
+
+	// What the user says now is not what they undid.
+	s, _ := saidFixture(t)
+	first := correct(t, s, said)
+	if _, err := s.brain().UndoCorrection("phone", portPath); err != nil {
+		t.Fatal(err)
+	}
+	if w := correct(t, s, said); w.Op == first.Op || w.Replaces != 0 {
+		t.Errorf("corrected again after undoing it = %+v", w)
+	}
+	if all, _ := s.Store.NoteWords(); len(all) != 1 {
+		t.Errorf("what holds = %+v", all)
+	}
+}
+
+func TestUndoingARecoveryHasTheNoteForgottenAgain(t *testing.T) {
+	s, _ := saidFixture(t)
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: apiSource, Project: "acme"}}})
+	linked := content(t, s, proxyPath)
+	if _, _, err := s.ForgetNote("phone", portPath); err != nil {
+		t.Fatal(err)
+	}
+	_, op, err := s.brain().Recover("phone", portPath)
+	if err != nil || content(t, s, portPath) != portNote || content(t, s, proxyPath) != linked {
+		t.Fatalf("recovered: %v\n%s", err, content(t, s, proxyPath))
+	}
+	vs, _ := s.Store.BrainOp(op)
+	if _, err := s.brain().Undo(vs[0].Seq, "phone"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Store.BrainFile(portPath); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("the note is still there: %v", err)
+	}
+	if w := wordsOn(t, s, portPath); w.Kind != store.Forgotten {
+		t.Errorf("what the user said = %+v", w)
+	}
+	if n := learning(t, s)(portLesson, keepPort); n.Outcome != store.NoteDropped || n.Reason != store.UserForgot {
+		t.Errorf("a lesson on it = %+v", n)
+	}
+	if _, _, err := s.brain().Recover("phone", portPath); err != nil || content(t, s, portPath) != portNote {
+		t.Errorf("recovered again: %v", err)
+	}
+}
