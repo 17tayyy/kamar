@@ -255,8 +255,8 @@ function Listed({ by, data, rows, frame }: { by: By; data: BrainData; rows: Brai
   );
 }
 
-// LookedAt is the button that chooses what the notes are looked at by. On a phone it is its icon alone, in sight however
-// far the filter goes.
+// LookedAt is the button that chooses what the notes are looked at by. Where the page is narrow, as on a phone or beside a
+// panel, it is its icon alone, in sight however far the filter goes.
 function LookedAt({ by, pick }: { by?: By; pick: (by?: By) => void }) {
   const name = (x?: By) => t(x ? `knows.by.${x}` : "knows.by.recent");
   const choices = () =>
@@ -280,14 +280,14 @@ function LookedAt({ by, pick }: { by?: By; pick: (by?: By) => void }) {
     <button
       aria-haspopup="menu"
       aria-label={t("knows.by", { by: name(by) })}
-      className={cn(pill, by && "text-app-fg", "phone:sticky phone:right-0 phone:z-1 phone:bg-app-bg")}
+      className={cn(pill, by && "text-app-fg", "@max-[840px]:sticky @max-[840px]:right-0 @max-[840px]:z-1 @max-[840px]:bg-app-bg")}
       data-brain-by={by ?? "recent"}
       onClick={(e) => openMenu(e.currentTarget, choices)}
       type="button"
     >
       <ArrowDownWideNarrow aria-hidden="true" className="size-3.5 phone:size-4.5" />
-      <span className="phone:hidden">{name(by)}</span>
-      <ChevronDown aria-hidden="true" className="size-3.5 phone:hidden" />
+      <span className="@max-[840px]:hidden">{name(by)}</span>
+      <ChevronDown aria-hidden="true" className="size-3.5 @max-[840px]:hidden" />
     </button>
   );
 }
