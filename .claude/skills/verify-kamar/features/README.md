@@ -93,7 +93,8 @@ labeled bullets pairing each action with its exact command and what proves it) a
 - [The history of the new app](./new-history.md): what ended by day under the bars of two weeks, its filters, what each
   row opens, what waits for a release with what is left to do, and the old addresses that lead there.
 - [What is automatic, in the new app](./new-auto.md): the week ahead, the scheduled tasks and the guards with how their
-  last times went, one done now and its work opened, a stopped guard tried again, and the old addresses that lead there.
+  last times went, one done now and its work opened, each changed where it is read, a new one of each made or left
+  halfway, a stopped guard tried again, and the old addresses that lead there.
 - [The settings of the new app, in the server](./new-settings.md): all its window will show in one answer, one setting
   saved at a time, also two at once from the app and an agent, and the code of why kamar does not take one.
 - [The Claude account of the chats](./chat-account.md): a computer whose conversations and Remote Control run with

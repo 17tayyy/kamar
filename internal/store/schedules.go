@@ -116,18 +116,48 @@ func (s *Store) AddSchedule(sc Schedule) (Schedule, error) {
 	return sc, err
 }
 
-// UpdateSchedule changes all a scheduled task says but its id and when it was made.
-func (s *Store) UpdateSchedule(sc Schedule) error {
-	if err := sc.check(); err != nil {
+// ChangeSchedule has change put on a scheduled task, as it is now, what changes of it, and keeps it: all but its id and
+// when it was made. Two at once are kept both, as neither reads it while the other changes it. change may read the store
+// and not write in it.
+func (s *Store) ChangeSchedule(id string, change func(*Schedule) error) (Schedule, error) {
+	var sc Schedule
+	err := s.changing(`UPDATE schedules SET id = id WHERE id = ?`, id, ErrNoSchedule, func(tx *sql.Tx) (err error) {
+		if sc, err = scanSchedule(tx.QueryRow(`SELECT `+scheduleColumns+` FROM schedules WHERE id = ?`, id)); err != nil {
+			return err
+		}
+		if err := change(&sc); err != nil {
+			return err
+		}
+		if err := sc.check(); err != nil {
+			return err
+		}
+		timing, err := json.Marshal(sc.When)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(`UPDATE schedules SET name = ?, source = ?, text = ?, timing = ?, start_mode = ?, machine = ?, report = ?, enabled = ?, next_at = ?, updated_at = ?
+			WHERE id = ?`, sc.Name, sc.Source, sc.Text, string(timing), sc.Start, sc.Machine, sc.Report, sc.On, stampOrNone(sc.Next), stamp(time.Now()), id)
 		return err
-	}
-	timing, err := json.Marshal(sc.When)
+	})
+	return sc, err
+}
+
+// changing runs change in a transaction that holds the row lock names from its start, for what it reads of the row to be
+// what it writes over, whoever else writes, in another process too.
+func (s *Store) changing(lock, id string, none error, change func(*sql.Tx) error) error {
+	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
-	res, err := s.db.Exec(`UPDATE schedules SET name = ?, source = ?, text = ?, timing = ?, start_mode = ?, machine = ?, report = ?, enabled = ?, next_at = ?, updated_at = ?
-		WHERE id = ?`, sc.Name, sc.Source, sc.Text, string(timing), sc.Start, sc.Machine, sc.Report, sc.On, stampOrNone(sc.Next), stamp(time.Now()), sc.ID)
-	return affected(res, err, fmt.Errorf("%w: %s", ErrNoSchedule, sc.ID))
+	defer tx.Rollback()
+	res, err := tx.Exec(lock, id)
+	if err := affected(res, err, fmt.Errorf("%w: %s", none, id)); err != nil {
+		return err
+	}
+	if err := change(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // SetScheduleNext keeps when a scheduled task comes due next.

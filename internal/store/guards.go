@@ -237,15 +237,26 @@ func (s *Store) AddGuard(g Guard) (Guard, error) {
 	return g, err
 }
 
-// UpdateGuard changes all a guard says but its id, its kind and when it was made.
-func (s *Store) UpdateGuard(g Guard) error {
-	if err := g.check(); err != nil {
+// ChangeGuard has change put on a guard, as it is now, what changes of it, and keeps it: all but its id, its kind and
+// when it was made. Two at once are kept both, as those of ChangeSchedule.
+func (s *Store) ChangeGuard(id string, change func(*Guard) error) (Guard, error) {
+	var g Guard
+	err := s.changing(`UPDATE guards SET id = id WHERE id = ?`, id, ErrNoGuard, func(tx *sql.Tx) (err error) {
+		if g, err = scanGuard(tx.QueryRow(`SELECT `+guardColumns+` FROM guards WHERE id = ?`, id)); err != nil {
+			return err
+		}
+		if err := change(&g); err != nil {
+			return err
+		}
+		if err := g.check(); err != nil {
+			return err
+		}
+		repos, options := g.columns()
+		_, err = tx.Exec(`UPDATE guards SET name = ?, repos = ?, start_mode = ?, cap = ?, machine = ?, enabled = ?, options = ?, updated_at = ?
+			WHERE id = ?`, g.Name, repos, g.Start, g.Cap, g.Machine, g.On, options, stamp(time.Now()), id)
 		return err
-	}
-	repos, options := g.columns()
-	res, err := s.db.Exec(`UPDATE guards SET name = ?, repos = ?, start_mode = ?, cap = ?, machine = ?, enabled = ?, options = ?, updated_at = ?
-		WHERE id = ?`, g.Name, repos, g.Start, g.Cap, g.Machine, g.On, options, stamp(time.Now()), g.ID)
-	return affected(res, err, fmt.Errorf("%w: %s", ErrNoGuard, g.ID))
+	})
+	return g, err
 }
 
 // GetGuard finds a guard by its id, the start of it, or its name.

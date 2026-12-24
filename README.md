@@ -215,7 +215,7 @@ notify:
 
   A guard that fails three times in a row over an hour, such as one whose tracker does not take
   its token, stops trying: the Inbox tells what failed and what to do, and it looks again once
-  you try it again there, edit it, or turn it off and on.
+  you try it again there, change its tracker or its repositories, or turn it off and on.
   So does other work kamar does on its own: the setup of the worktree a computer keeps ready,
   after three failures in a row whatever its base brings, until you try it again or change the
   setup or its secrets; and reading the plan's usage, once kamar cannot make sense of Claude
