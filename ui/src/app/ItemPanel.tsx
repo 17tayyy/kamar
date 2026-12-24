@@ -825,14 +825,22 @@ function LabelsEdited({ labels, known, boxes, add, remove }: LabelsEditedProps) 
         </Label>
       ))}
       {boxes.map((k) => (
-        <LabelField add={add} draft={k} has={has} key={k} known={known} />
+        <LabelField add={add} apart={k !== boxes[0]} draft={k} has={has} key={k} known={known} />
       ))}
     </div>
   );
 }
 
-// LabelField is where a label is written. Leaving it adds the label, and what kamar does not take comes back to it.
-function LabelField({ draft, known, has, add }: { draft: string; known: string[]; has: (label: string) => boolean; add: (label: string) => Promise<boolean> }) {
+interface LabelFieldProps extends Pick<LabelsEditedProps, "known" | "add"> {
+  draft: string;
+  has: (label: string) => boolean;
+  // apart gives it a line of its own, as each one that was not taken has under the next one's.
+  apart: boolean;
+}
+
+// LabelField is where a label is written, seen whole. Leaving it adds the label, and what kamar does not take comes back
+// to it.
+function LabelField({ draft, known, has, add, apart }: LabelFieldProps) {
   const [writing, setWriting] = useState(false);
   const text = useWritten(draft, (w) => !writing && has(w));
   // Leaving the field sends what was typed, and not again what kamar did not take as it was.
@@ -849,7 +857,10 @@ function LabelField({ draft, known, has, add }: { draft: string; known: string[]
     <>
       <input
         aria-label={t("own.label")}
-        className="h-6.5 w-28 min-w-0 rounded-app-badge bg-transparent px-1.5 font-normal outline-none placeholder:text-app-mut hover:bg-app-hov focus:bg-app-hov phone:h-app-touch phone:text-base"
+        className={cn(
+          "h-6.5 rounded-app-badge bg-transparent px-1.5 font-normal outline-none placeholder:text-app-mut hover:bg-app-hov focus:bg-app-hov phone:h-app-touch phone:text-base",
+          apart ? "w-full" : "field-sizing-content min-w-28 max-w-full",
+        )}
         onBlur={() => {
           setWriting(false);
           if (typed.current) void put(text);
