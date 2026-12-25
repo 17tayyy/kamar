@@ -43,14 +43,25 @@ type pullQuestions struct {
 func (s *Server) questionsOf(ctx context.Context, p store.Pull, answers map[string]store.PullAnswer, public bool) pullQuestions {
 	notes := s.decisionNotes(ctx, p.Repo)
 	for i, d := range notes {
-		if !infront.RE.MatchString(d.Description) {
-			continue
-		}
-		if n, err := note.Parse([]byte(d.Content)); err == nil {
-			notes[i].Description = infront.Bare(n).Description
+		if was, corrected := beforeCorrected(d); corrected {
+			notes[i].Description = was
 		}
 	}
 	return s.questionsCiting(notes, p, answers, public)
+}
+
+// beforeCorrected is the description a decision had before the user corrected it, when no agent wrote it again yet: what
+// they said is still in front of its note.
+func beforeCorrected(d memory.DecisionNote) (string, bool) {
+	if !infront.RE.MatchString(d.Content) {
+		return "", false
+	}
+	n, err := note.Parse([]byte(d.Content))
+	if err != nil {
+		return "", false
+	}
+	was := infront.Bare(n).Description
+	return was, was != n.Description
 }
 
 // questionsCiting are those of questionsOf with these notes as the decisions of the brain.
@@ -490,7 +501,14 @@ func (s *Server) answerPull(ctx context.Context, repo string, number int, id str
 			}
 			a.Task = p.TaskID
 		} else {
-			a.Draft = watch.DraftComment(d, note, q.Cites, public, s.Strange != nil && s.Strange.SpeaksSpanish())
+			why := q.Cites
+			if why != nil {
+				if _, corrected := beforeCorrected(*why); corrected {
+					// The user said that it is not so: it is no reason to give the author.
+					why = nil
+				}
+			}
+			a.Draft = watch.DraftComment(d, note, why, public, s.Strange != nil && s.Strange.SpeaksSpanish())
 		}
 	}
 	if kamarChanged && a.Choice == store.AnswerKeep {

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/wong/memory/note"
 
@@ -470,10 +471,30 @@ func TestACorrectedDecisionIsCitedToTheUserAsItWasUntilItIsWrittenAgain(t *testi
 			t.Errorf("in %s it is cited as %+v, with %q", where, q.Cites, q.Ask.Context)
 		}
 	}
-	code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+pull[0].ID, `{"option":2}`)
-	var a store.PullAnswer
-	if code != http.StatusOK || json.Unmarshal([]byte(body), &a) != nil || !strings.HasSuffix(a.Draft, "Why: "+was) {
-		t.Errorf("the comment for its author = %d %q", code, a.Draft)
+	comment := func(number int, note string) string {
+		t.Helper()
+		id := questionsAt(t, k, fmt.Sprintf("/api/pulls/acme/web/%d/decisions", number)).Questions[0].ID
+		code, body := k.do("POST", fmt.Sprintf("/api/pulls/acme/web/%d/decisions/%s", number, id), fmt.Sprintf(`{"option":2,"note":%q}`, note))
+		var a store.PullAnswer
+		if code != http.StatusOK || json.Unmarshal([]byte(body), &a) != nil || a.Draft == "" {
+			t.Fatalf("changing it on #%d = %d %s", number, code, body)
+		}
+		return a.Draft
+	}
+	again := func(number int, task string) {
+		p, _ := k.s.Store.GetPull("acme/web", 4)
+		p.Pull.Number, p.TaskID = number, task
+		k.s.Store.SavePull(p)
+		k.s.Store.SetBrief("acme/web", number, "abc123", p.Brief)
+	}
+	for _, number := range []int{5, 6, 7} {
+		again(number, "")
+	}
+	if got := comment(4, ""); !strings.HasSuffix(got, "I'd rather change it to: lowercase.") {
+		t.Errorf("the comment for its author gives as the reason what the user said is not so: %q", got)
+	}
+	if got := comment(5, "It reads as shouting."); !strings.HasSuffix(got, "Why: It reads as shouting.") {
+		t.Errorf("the comment for its author, with the user's reason = %q", got)
 	}
 
 	// The agents read the user's words too.
@@ -483,13 +504,29 @@ func TestACorrectedDecisionIsCitedToTheUserAsItWasUntilItIsWrittenAgain(t *testi
 	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Shout the greeting"})
 	k.s.Store.Start(task.ID)
 	k.s.Store.Finish(task.ID, store.Done, json.RawMessage(`{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1","Text":"Done."}}]}`), "")
-	p, _ := k.s.Store.GetPull("acme/web", 4)
-	p.Pull.Number, p.TaskID = 5, task.ID
-	k.s.Store.SavePull(p)
-	k.s.Store.SetBrief("acme/web", 5, "abc123", p.Brief)
-	k.s.DecideAlone(context.Background(), "acme/web", 5)
+	again(8, task.ID)
+	k.s.DecideAlone(context.Background(), "acme/web", 8)
 	if got, _ := k.s.Store.Get(task.ID); !strings.Contains(got.Reply, "It goes against: greetings-in-lowercase: ") || !strings.Contains(got.Reply, says) {
 		t.Errorf("the task's agent is told %q", got.Reply)
+	}
+
+	// Written again, the note is the reason as it is now; and as it was, with the correction undone.
+	b := memory.Brain{Store: k.s.Store}
+	w, _ := k.s.Store.WordsOn("projects/web/greetings-in-lowercase.md")
+	k.s.Store.SetRewriting(w.ID, store.WordsRewriting, "", 0, time.Time{})
+	w, _ = k.s.Store.WordsOn(w.Path)
+	f, _ := k.s.Store.BrainFile(w.Path)
+	if err := b.RewriteCorrected("kamar", *w, f.Sha, memory.Rewritten{Description: "Emails greet in lowercase", Body: "Only the emails do.", Kind: "decision"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := comment(6, ""); !strings.HasSuffix(got, "Why: Emails greet in lowercase") {
+		t.Errorf("the comment for its author, once written again = %q", got)
+	}
+	if _, err := b.UndoCorrection("phone", w.Path); err != nil {
+		t.Fatal(err)
+	}
+	if got := comment(7, ""); !strings.HasSuffix(got, "Why: "+was) {
+		t.Errorf("the comment for its author, with the correction undone = %q", got)
 	}
 }
 
