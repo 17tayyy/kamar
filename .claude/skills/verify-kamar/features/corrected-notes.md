@@ -82,7 +82,8 @@ note at `rewriting`.
   `echo '{"session_id":"s1","cwd":"/tmp"}' | $V cli --worker end -- kamar hook session-end`. Nothing of it reaches kamar, the
   file stays there, and the next `kamar brain sync` keeps it aside. So it is with a corrected note, and with one that an
   agent wrote again meanwhile: when the computer knew of the correction, the next sync takes the note where it moved it,
-  with its words.
+  with its words. While the note waits, so do the `MEMORY.md` of its shelf and of the one it went to, and a note where the
+  session wrote a link to its new name: kamar's keeps the old link, and the computer says at each sync why its own stays.
 - The librarian: with the example shelf of librarian.md, correct `old-test-runner`, which it would archive, and set its
   `updated_at` in `brain_files` and its `at` in `brain_history` ten weeks back, as correcting makes it recent. After
   `$V api POST /brain/librarian '{}'` it is still on the shelf; with the correction undone and aged again, it is archived.
