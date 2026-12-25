@@ -25,6 +25,8 @@ type connectionsView struct {
 
 // gitHubView is whether the user connected GitHub, as whom and on which accounts, and the tokens kamar keeps besides.
 type gitHubView struct {
+	// Web is where the user opens GitHub.
+	Web       string `json:"web"`
 	Connected bool   `json:"connected"`
 	Login     string `json:"login,omitempty"`
 	// Accounts are none until kamar first hears of them.
@@ -67,7 +69,7 @@ func (s *Server) connectionsSection(seen settingsSeen) (connectionsView, error) 
 }
 
 func (s *Server) gitHubNow() gitHubView {
-	v := gitHubView{Keys: []ownerKeyView{}, Held: github.Connected()}
+	v := gitHubView{Web: config.GitHubNow().Web, Keys: []ownerKeyView{}, Held: github.Connected()}
 	keys := s.allKeys()
 	for _, name := range append([]string{"github"}, ownerKeyNames(keys)...) {
 		if now := s.sourceNow(name, keys); now.State != "missing" {

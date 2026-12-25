@@ -291,7 +291,7 @@ function Top({ data, section, inside }: { data: SettingsData; section: Here; ins
   if (section === "devices") return <Devices devices={data.devices} />;
   if (section !== "connections") return null;
   const now = data.connections;
-  if (inside === "github") return <GitHub now={now} web={String(valueOf(now.settings, "github.web") || "https://github.com")} />;
+  if (inside === "github") return <GitHub now={now} />;
   if (inside === "linear") return <Linear now={now} />;
   return inside ? <Trackers now={now} /> : <Connections now={now} />;
 }

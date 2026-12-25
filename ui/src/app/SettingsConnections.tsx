@@ -172,11 +172,11 @@ function AddKey({ href, none }: { href: string; none: boolean }) {
 }
 
 // GitHub connects without a key: kamar registers an app of the user's own there, which they install where they choose.
-export function GitHub({ now, web }: { now: Now; web: string }) {
+export function GitHub({ now }: { now: Now }) {
   const [busy, setBusy] = useState(false);
   const g = now.github;
   const { tone, mark } = gitHubHow(g);
-  const newKey = web + "/settings/personal-access-tokens/new";
+  const newKey = g.web + "/settings/personal-access-tokens/new";
   async function connect() {
     setBusy(true);
     try {

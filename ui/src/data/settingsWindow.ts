@@ -25,6 +25,8 @@ export interface Push {
 }
 
 export interface GitHubNow {
+  // web is where the user opens GitHub.
+  web: string;
   connected: boolean;
   login?: string;
   // accounts are none until kamar hears of them.

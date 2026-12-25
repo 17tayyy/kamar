@@ -100,7 +100,8 @@ func TestTheWindowSaysTheServerOfTheWebhookAndNoKey(t *testing.T) {
 	}
 	// Whose a key is was asked as it was saved: the window says it the first time.
 	g := v.Connections.GitHub
-	if len(g.Keys) != 2 || g.Keys[0].Name != "github" || g.Keys[1].Owner != "acme" || g.Keys[1].Who != "octocat" || !g.Held || g.Connected || g.Accounts != nil {
+	if len(g.Keys) != 2 || g.Keys[0].Name != "github" || g.Keys[1].Owner != "acme" || g.Keys[1].Who != "octocat" || !g.Held || g.Connected || g.Accounts != nil ||
+		g.Web != config.GitHubNow().Web {
 		t.Errorf("GitHub = %+v", g)
 	}
 	if l := v.Connections.Linear; l.State != "saved" || l.Who != "octocat" || l.At == nil {

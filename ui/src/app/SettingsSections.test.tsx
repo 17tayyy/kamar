@@ -8,6 +8,7 @@ type Root = import("react-dom/client").Root;
 
 const frame = { projects: [], waiting: 0, pulls: 0, computers: [], accounts: [] };
 const board = { ideas: [], issues: [], working: [], waiting: [], ended: [], projects: [] };
+const web = "https://git.example.com";
 
 let asked: string[] = [];
 let sent: [string, Record<string, unknown>][] = [];
@@ -277,7 +278,7 @@ test("what is removed goes once there is no undoing it, and comes back when kama
 
 test("with nothing but this device and nothing connected, each says so", async () => {
   now.devices = { devices: [now.devices.devices[0]], computers: [] };
-  now.connections.github = { connected: false, accounts: null, keys: [], held: false };
+  now.connections.github = { web, connected: false, accounts: null, keys: [], held: false };
   now.connections.trackers = [];
   await open("/?settings=devices");
   expect($("[data-says=alone]")).not.toBeNull();
@@ -336,7 +337,7 @@ test("GitHub says how it is, whose each key is and why its address is held", asy
     "github-web",
     "github-api",
   ]);
-  now.connections.github = { connected: true, login: "octocat", accounts: null, keys: [{ name: "github", state: "unknown" }], held: true };
+  now.connections.github = { web, connected: true, login: "octocat", accounts: null, keys: [{ name: "github", state: "unknown" }], held: true };
   await open("/?settings=connections/github");
   expect($(row("github"))!.textContent).toContain("not known yet on which accounts");
   expect($(row("key-github"))!.textContent).toContain("asking whose it is");
@@ -351,7 +352,7 @@ test("connecting GitHub leaves with the address of the window, and says how it w
   await click(row("github") + " [data-do=connect]");
   expect(said("/github/connect")).toEqual([{ origin: location.origin, back: "/tasks?filter=report&settings=connections/github" }]);
 
-  now.connections.github = { connected: true, login: "octocat", accounts: ["octocat", "acme"], keys: [], held: true };
+  now.connections.github = { web, connected: true, login: "octocat", accounts: ["octocat", "acme"], keys: [], held: true };
   await open("/tasks?filter=report&settings=connections/github&github=connected");
   await settle(20);
   expect(at()).toBe("/tasks?filter=report&settings=connections/github");
@@ -361,7 +362,7 @@ test("connecting GitHub leaves with the address of the window, and says how it w
   await settle(30);
   expect(at()).toBe("/tasks?filter=report");
 
-  now.connections.github = { connected: false, accounts: null, keys: [], held: false };
+  now.connections.github = { web, connected: false, accounts: null, keys: [], held: false };
   for (const address of ["/tasks?settings=connections/github&github=failed", "/settings/github?github=connected"]) {
     await open(address);
     await settle(20);
@@ -374,6 +375,7 @@ test("a key is saved for its owner, and one that does not work stays in its fiel
   await open("/?settings=connections/github");
   await click(row("key-new") + " [data-do=add-key]");
   await type('[aria-label^="Organization"]', "Globex");
+  expect($(row("key-new") + " a")!.getAttribute("href")).toBe(web + "/settings/personal-access-tokens/new");
   await type('[aria-label="Key of GitHub"]', "hush-key");
   refuses["/settings/keys"] = { status: 400, body: { error: "the key did not work: 401" } };
   await click(row("key-new") + " [data-save]");
