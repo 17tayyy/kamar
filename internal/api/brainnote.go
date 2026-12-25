@@ -15,7 +15,6 @@ import (
 
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
-	infront "github.com/17tayyy/kamar/internal/memory/lead"
 	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -88,8 +87,9 @@ const (
 	wordsDone      = "done"
 )
 
-// brainGone is what is said of a note that is no longer in the brain.
+// brainGone is what is said of a note that is no longer in the brain, with the place it had.
 type brainGone struct {
+	brainPlace
 	Gone    bool          `json:"gone"`
 	Path    string        `json:"path"`
 	Title   string        `json:"title"`
@@ -222,7 +222,8 @@ func (s *Server) getBrainNote(w http.ResponseWriter, req *http.Request) {
 		reply(w, http.StatusOK, v)
 	case gone != nil:
 		last := gone.Versions[len(gone.Versions)-1]
-		reply(w, http.StatusOK, brainGone{Gone: true, Path: gone.Path, Title: s.goneTitle(gone), At: last.At, Day: r.day(last.At), By: last.Machine, Changes: r.changes(gone)})
+		shelf, _ := memory.ShelfOf(gone.Path)
+		reply(w, http.StatusOK, brainGone{Gone: true, brainPlace: r.placeOf(shelf, ""), Path: gone.Path, Title: gone.Title, At: last.At, Day: r.day(last.At), By: last.Machine, Changes: r.changes(gone)})
 	default:
 		fail(w, http.StatusNotFound, fmt.Errorf("the brain has had no note %q", ref))
 	}
@@ -256,22 +257,6 @@ func (r *brainReads) takenInto(gone *memory.Life) *keptNote {
 		}
 	}
 	return nil
-}
-
-// goneTitle is what a note no longer in the brain was called, without what the user had said of it in front.
-func (s *Server) goneTitle(gone *memory.Life) string {
-	w, err := s.Store.WordsOn(gone.Path)
-	if err != nil || w == nil || w.Kind != store.Forgotten {
-		return gone.Title
-	}
-	n, err := note.Parse(w.Before)
-	if err != nil {
-		return gone.Title
-	}
-	if was, err := s.Store.WordsBefore(*w); err == nil && was != nil {
-		n, _ = infront.Without(n, was.Said)
-	}
-	return memory.TitleOf(n)
 }
 
 // words are what the user said of a note that holds, or nil.

@@ -30,3 +30,20 @@ func TestTheUsersWordsLeaveTheCodeOfTheNoteAsItWas(t *testing.T) {
 		}
 	}
 }
+
+func TestANoteIsBareOfTheUsersWordsWhateverTheyWere(t *testing.T) {
+	was := note.Note{Description: "How it goes. In short.", Body: "\n> A quote of its own.\n\nThe text.\n"}
+	long := "First.\n\n> quoted\n\n" + strings.Repeat("and more ", 40) + "\n```sh\necho hi"
+	for _, es := range []bool{true, false} {
+		for _, said := range []string{"No.", "By hand", long} {
+			l := In(es)
+			got := Bare(&note.Note{Description: l.InDescription(said) + was.Description, Body: l.InBody(said) + was.Body})
+			if got.Description != was.Description || got.Body != was.Body {
+				t.Errorf("without %q it is %q\n%s", said, got.Description, got.Body)
+			}
+		}
+	}
+	if got := Bare(&was); got.Description != was.Description || got.Body != was.Body {
+		t.Errorf("a note nobody corrected = %+v", got)
+	}
+}

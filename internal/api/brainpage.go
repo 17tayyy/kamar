@@ -248,15 +248,16 @@ func (s *Server) brainAfter(last *brainNow, cursor int64) (*brainNow, error) {
 	}
 	now.versions = slices.Concat(last.versions, more)
 	now.lives = memory.LivesOf(now.versions)
-	words, err := s.Store.NoteWords()
+	for _, life := range now.lives.All {
+		if life.Gone {
+			if life.Title, err = s.titleOfGone(life); err != nil {
+				return nil, err
+			}
+		}
+	}
+	inFront, err := s.saidInFront()
 	if err != nil {
 		return nil, err
-	}
-	inFront := map[string]string{}
-	for _, w := range words {
-		if w.Kind == store.Corrected && !w.Taught() {
-			inFront[w.Path] = w.Said
-		}
 	}
 	for _, e := range now.sn.Library() {
 		if e.Local {
@@ -293,6 +294,28 @@ func (s *Server) brainAfter(last *brainNow, cursor int64) (*brainNow, error) {
 		in.index = search.New(docs)
 	}
 	return now, nil
+}
+
+// titleOfGone is what a note no longer in the brain was called, without what the user had said of it in front.
+func (s *Server) titleOfGone(life *memory.Life) (string, error) {
+	if !infront.RE.MatchString(life.Title) {
+		return life.Title, nil
+	}
+	for _, v := range slices.Backward(life.Versions) {
+		if v.Sha == "" {
+			continue
+		}
+		last, ok, err := s.Store.BrainPrevious(store.BrainChange{Path: v.Path, Seq: v.Seq + 1})
+		if err != nil || !ok {
+			return life.Title, err
+		}
+		n, err := note.Parse(last.Content)
+		if err != nil {
+			return life.Title, nil
+		}
+		return memory.TitleOf(infront.Bare(n)), nil
+	}
+	return life.Title, nil
 }
 
 // brainKind is the type of a note, of the four the page tells apart.

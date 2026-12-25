@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -415,5 +416,42 @@ func TestTeachingAndCorrectingANoteAsTheAppShowsIt(t *testing.T) {
 	}
 	if n := open(into); n["path"] != taught || !strings.Contains(n["words"].(map[string]any)["said"].(string), "The total") {
 		t.Errorf("the note they taught opens %v", n)
+	}
+}
+
+func TestTheTitleOfACorrectedNoteIsNeverWhatIsForTheAgents(t *testing.T) {
+	k := setupBrain(t)
+	k.fill()
+	k.addRaw("dddd0001", store.Done, `{`+givenNotes+`}`, historyNow.Add(-time.Hour), nil)
+	do := func(op, body string) {
+		t.Helper()
+		if code, said := k.do("POST", "/api/wong/notes/"+op, body); code != http.StatusOK {
+			t.Fatalf("%s = %d %s", op, code, said)
+		}
+	}
+	do("correct", `{"path":"projects/backend/limit.md","text":"It is 200 rows. Since May."}`)
+	var found []struct{ Path, Title, Description string }
+	_, body := k.do("GET", "/api/memory/notes?q=limit", "")
+	if err := json.Unmarshal([]byte(body), &found); err != nil || len(found) != 1 || found[0].Title != "About limit" || !strings.HasPrefix(found[0].Description, "Corrected by the user: It is 200 rows.") {
+		t.Errorf("the search finds %s", body)
+	}
+
+	// Deleted by another, and forgotten by the user.
+	do("delete", `{"path":"projects/backend/limit.md"}`)
+	do("correct", `{"path":"me/short.md","text":"Long is fine."}`)
+	do("forget", `{"path":"me/short.md"}`)
+	for path, want := range map[string]brainGone{
+		"projects/backend/limit.md": {Title: "About limit", brainPlace: brainPlace{Place: "project", Project: "Shop"}},
+		"me/short.md":               {Title: "About short", brainPlace: brainPlace{Place: "me"}},
+	} {
+		var got brainGone
+		_, body := k.do("GET", "/api/brain/note?ref="+url.QueryEscape(path), "")
+		if err := json.Unmarshal([]byte(body), &got); err != nil || !got.Gone || got.Title != want.Title || got.brainPlace != want.brainPlace {
+			t.Errorf("%s opens as %s", path, body)
+		}
+	}
+	n, _ := k.workNotes("dddd0001")
+	if want := "|About short||\n|About limit||\nprojects/backend/cents.md|About cents|decision|"; n.says() != want {
+		t.Errorf("the work knew\n%s\nwant\n%s", n.says(), want)
 	}
 }
