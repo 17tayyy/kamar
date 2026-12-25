@@ -557,45 +557,26 @@ func (h *historyReads) ended(from, to time.Time) ([]historyRow, error) {
 // works are the rows of tasks, and those of the pull requests of pulls that are of none of them. Which pull request a
 // task goes by never depends on the days asked for.
 func (h *historyReads) works(tasks []store.Task, pulls []store.Pull) (works, other []historyRow, err error) {
+	paired, err := h.pairs(tasks)
+	if err != nil {
+		return nil, nil, err
+	}
 	var ids []string
-	var refs []store.PullRef
-	own := map[string]string{}
+	// taken are the pull requests a task goes by, and known the tasks there are.
+	taken, known := map[string]bool{}, map[string]bool{}
 	for _, t := range tasks {
-		ids = append(ids, t.ID)
-		if name, ok := github.ParseRemote(strings.SplitN(t.PRURL, "/pull/", 2)[0]); ok && t.PRNumber != 0 {
-			refs = append(refs, store.PullRef{Repo: name.String(), Number: t.PRNumber})
-			own[t.ID] = pullKeyOf(name.String(), t.PRNumber)
-		}
-	}
-	named, err := h.Store.PullsNamed(refs)
-	if err != nil {
-		return nil, nil, err
-	}
-	came, err := h.Store.PullsOfTasks(ids)
-	if err != nil {
-		return nil, nil, err
+		ids, known[t.ID] = append(ids, t.ID), true
 	}
 	costs, err := h.Store.Costs(ids)
 	if err != nil {
 		return nil, nil, err
 	}
-	byKey, byTask := map[string]store.Pull{}, map[string][]store.Pull{}
-	for _, p := range named {
-		byKey[pullKeyOf(p.Repo, p.Pull.Number)] = p
-	}
-	for _, p := range came {
-		byTask[p.TaskID] = append(byTask[p.TaskID], p)
-	}
-	// taken are the pull requests a task goes by, and known the tasks there are.
-	taken, known := map[string]bool{}, map[string]bool{}
-	for _, t := range tasks {
-		known[t.ID] = true
-		p, ok := pullOfTask(byKey, own[t.ID], byTask[t.ID])
-		if ok {
-			taken[pullKeyOf(p.Repo, p.Pull.Number)] = true
+	for _, p := range paired {
+		if p.followed {
+			taken[pullKeyOf(p.pull.Repo, p.pull.Pull.Number)] = true
 		}
-		if r, ends := h.work(t, p, ok); ends {
-			if usd, ok := costs[t.ID]; ok {
+		if r, ends := h.work(p.task, p.pull, p.followed); ends {
+			if usd, ok := costs[p.task.ID]; ok {
 				r.Cost = &usd
 			}
 			works = append(works, r)
@@ -611,6 +592,47 @@ func (h *historyReads) works(tasks []store.Task, pulls []store.Pull) (works, oth
 		}
 	}
 	return works, other, nil
+}
+
+// paired is a task with the pull request it goes by, when kamar follows it.
+type paired struct {
+	task     store.Task
+	pull     store.Pull
+	followed bool
+}
+
+func (h *historyReads) pairs(tasks []store.Task) ([]paired, error) {
+	var ids []string
+	var refs []store.PullRef
+	own := map[string]string{}
+	for _, t := range tasks {
+		ids = append(ids, t.ID)
+		if name, ok := github.ParseRemote(strings.SplitN(t.PRURL, "/pull/", 2)[0]); ok && t.PRNumber != 0 {
+			refs = append(refs, store.PullRef{Repo: name.String(), Number: t.PRNumber})
+			own[t.ID] = pullKeyOf(name.String(), t.PRNumber)
+		}
+	}
+	named, err := h.Store.PullsNamed(refs)
+	if err != nil {
+		return nil, err
+	}
+	came, err := h.Store.PullsOfTasks(ids)
+	if err != nil {
+		return nil, err
+	}
+	byKey, byTask := map[string]store.Pull{}, map[string][]store.Pull{}
+	for _, p := range named {
+		byKey[pullKeyOf(p.Repo, p.Pull.Number)] = p
+	}
+	for _, p := range came {
+		byTask[p.TaskID] = append(byTask[p.TaskID], p)
+	}
+	out := make([]paired, len(tasks))
+	for i, t := range tasks {
+		p, ok := pullOfTask(byKey, own[t.ID], byTask[t.ID])
+		out[i] = paired{task: t, pull: p, followed: ok}
+	}
+	return out, nil
 }
 
 // pullOfTask is the pull request a task goes by: its own, unless that closed and another of the task's went in.

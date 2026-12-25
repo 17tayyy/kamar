@@ -31,20 +31,26 @@ var errReading = errors.New("kamar reads it for the first time")
 // last is keep for who cannot wait: it answers errReading when kamar never read key, and reads it in the background. When
 // that fails it answers why, and tries again once that is older than fresh.
 func (s *Server) last(_ context.Context, key string, fresh time.Duration, read func(context.Context) ([]byte, error)) ([]byte, error) {
-	c, ok, err := s.Store.Cached(key)
-	if err != nil {
-		return nil, err
-	}
-	if !ok || time.Since(c.At) > fresh {
-		s.rereadLater(key, read)
-	}
+	c, ok, err := s.lastKept(key, fresh, read)
 	switch {
+	case err != nil:
+		return nil, err
 	case !ok:
 		return nil, errReading
 	case c.Error != "" && len(c.Value) == 0:
 		return nil, errors.New(c.Error)
 	}
 	return c.Value, nil
+}
+
+// lastKept is what is kept under key, if anything is, with what went wrong the last time; it is read again in the
+// background when it is older than fresh.
+func (s *Server) lastKept(key string, fresh time.Duration, read func(context.Context) ([]byte, error)) (store.Cached, bool, error) {
+	c, ok, err := s.Store.Cached(key)
+	if err == nil && (!ok || time.Since(c.At) > fresh) {
+		s.rereadLater(key, read)
+	}
+	return c, ok, err
 }
 
 // reader is keep or last.

@@ -128,6 +128,12 @@ func (w *Watcher) sync(ctx context.Context, r config.Repo) error {
 		if err := w.Store.SavePull(store.Pull{Repo: name, Pull: p, Files: files, TaskID: task}); err != nil {
 			return err
 		}
+		// What merged before kamar last looked is not measured by the limits of now.
+		if task != "" && p.Merged != nil && !last.IsZero() && p.Merged.After(since) {
+			if err := w.keepMiss(r, name, p.Number); err != nil {
+				return err
+			}
+		}
 		if w.Closed != nil && task != "" && !p.Open() && (berr != nil || before.Pull.Open()) {
 			w.Closed(ctx, task)
 		}

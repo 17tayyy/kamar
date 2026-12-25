@@ -599,4 +599,12 @@ func TestWhatACutTaskNeverHeardIsInTheDecisionOfASecondCut(t *testing.T) {
 		!strings.Contains(dc.Context, "It had not heard what it was told last: The second one.") {
 		t.Errorf("the decision of the task cut twice: %+v", dc)
 	}
+	// Told again as the person has it go on there, it is what they asked in the round that hears it.
+	must(t, s.Answer(task.ID, UserChose+dc.Options[0].Label+"\n\n"+dc.Options[0].Say))
+	claims(t, s, "laptop", d["laptop"])
+	got, _ = s.Get(task.ID)
+	must(t, s.Finish(task.ID, Done, json.RawMessage(`{"Rounds":[{"Number":1,"Asked":"Which?"},{"Number":2,"Told":`+quoted(got.Reply)+`}]}`), ""))
+	if m, err := s.Measures([]string{task.ID}); err != nil || len(m[task.ID].Rounds) != 2 || m[task.ID].Rounds[1].Said != "The second one." {
+		t.Errorf("of a round told %q it keeps %+v, %v", got.Reply, m[task.ID], err)
+	}
 }

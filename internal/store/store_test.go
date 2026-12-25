@@ -13,6 +13,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/reason"
 )
 
 func open(t *testing.T) (*Store, string) {
@@ -321,6 +322,16 @@ func TestWhatTheUserAddsGoesInTheAnswerATaskHasNotStartedOn(t *testing.T) {
 	add("when the user had it go on", true)
 	if got, _ := s.Get(task.ID); got.State != Queued || !strings.HasPrefix(got.Reply, "B\n") || !strings.HasSuffix(got.Reply, "and C") {
 		t.Errorf("the task = %s, told %q", got.State, got.Reply)
+	}
+
+	s.Start(task.ID)
+	s.Finish(task.ID, Done, []byte(`{}`), "")
+	if err := s.GoOnForKamar(task.ID, reason.DecisionsAgainst.Text()+"decisions it made"); err != nil {
+		t.Fatal(err)
+	}
+	add("when kamar wants its decisions changed", true)
+	if all, _ := s.RepliesOf(task.ID); len(all) != 3 || all[0].By != ByKamar || all[2].By != ByUser {
+		t.Errorf("once the user added to what kamar told it, its replies are %+v", all)
 	}
 }
 

@@ -6,6 +6,7 @@ import { again, answers, load, peek, useData } from "~/data/api";
 import { isAuto, type Auto } from "~/data/auto";
 import { goesIn, type Board, type BoardIssue, type BoardWait, type BoardWork, type Placed } from "~/data/board";
 import { setDraft, useDraft } from "~/data/drafts";
+import { backFrom, isNote } from "~/data/brainPage";
 import { projectOf, type FrameData } from "~/data/frame";
 import { isThing } from "~/data/history";
 import { taskOf, type IdeaView, type IssueView } from "~/data/own";
@@ -27,6 +28,7 @@ import { ItemPanel } from "./ItemPanel";
 import { Loading } from "./Loading";
 import { ask, hold, land, surely, type Sure } from "./land";
 import { focus, mainButton as main, plainButton as plain } from "./look";
+import { NotePanel } from "./NotePanel";
 import type { Whole } from "./pages";
 import { leaveField, PanelTop, useFocusBack } from "./PanelTop";
 import { ThingPanel } from "./ThingPanel";
@@ -76,7 +78,12 @@ interface Props {
 // OpenWork is the panel with what its page gives it, by the project of the bar and what the address says.
 export function OpenWork({ data, use, around, ...rest }: Omit<Props, "beside" | "id" | "frame"> & { data: unknown; use: NonNullable<Whole["useBeside"]>; around: Around }) {
   const useBeside = use;
-  const beside = useBeside(data as never, around);
+  const own = useBeside(data as never, around);
+  // From a note to its work and from a work to a note, closing goes back to the other, on every page.
+  const back = backFrom(around.address);
+  const beside = back ? { ...own, closed: back } : own;
+  if (isNote(around.id))
+    return <NotePanel address={around.address} beside={beside} frame={around.frame} id={around.id} phone={rest.phone} setWide={rest.setWide} wide={rest.wide} />;
   if (isThing(around.id)) return <ThingPanel address={around.address} beside={beside} id={around.id} key={around.id} phone={rest.phone} setWide={rest.setWide} wide={rest.wide} />;
   if (isAuto(around.id)) return <AutoPanel beside={beside} data={data as Auto | undefined} id={around.id} phone={rest.phone} setWide={rest.setWide} wide={rest.wide} />;
   return <WorkPanel {...rest} beside={beside} frame={around.frame} id={around.id} />;
@@ -158,7 +165,7 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
     card?.closest("[data-board-column]")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     card?.scrollIntoView?.({ block: "nearest" });
   }, [id, wide, phone, known, seen]);
-  const near = [list[at - 1], list[at + 1]].map((p) => (p && at >= 0 && !isThing(p.id) && workPath(p.id)) || "").join(" ");
+  const near = [list[at - 1], list[at + 1]].map((p) => (p && at >= 0 && !isThing(p.id) && !isNote(p.id) && workPath(p.id)) || "").join(" ");
   const code = work && tabsOf(work).some((x) => x.tab === "changes") ? codePath(work) : undefined;
   const log = work?.task?.started ? logPath(work.task.id) : undefined;
   const drawn = !!data || path === null;

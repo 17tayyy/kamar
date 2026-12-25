@@ -400,7 +400,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   const [noting, setNoting] = useState<Noting | "">("");
   const page = pages.find((p) => p.has(path));
   const moved = page?.whole?.moved?.(address);
-  const whole = page?.to === path && !moved ? page.whole : undefined;
+  const whole = page?.to === path && !moved && !page.whole?.before?.(address) ? page.whole : undefined;
   // A work opens beside the page, by the address.
   const work = whole?.useBeside ? query("work") : "";
   const reviewing = !!work && query("review") === "1";
@@ -413,11 +413,18 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   useLayoutEffect(() => {
     if (moved) navigate(moved, true);
   }, [moved]);
+  // The page is already asked for without what went with the project of before, and its address follows.
+  const chosen = useRef(project);
+  const left = chosen.current === project ? undefined : whole?.left?.(address);
+  useLayoutEffect(() => {
+    chosen.current = project;
+    if (left) navigate(left, true);
+  }, [project, left]);
 
   // The page is asked for with the frame and not after it, though it shows once both can.
   const pathOf = (w: Whole, at: string) => (typeof w.path === "string" ? w.path : w.path(at, project));
-  const asks = whole ? pathOf(whole, address) : null;
-  const answer = useKept<unknown>(asks, often, !whole || asks === pathOf(whole, ""));
+  const asks = whole ? pathOf(whole, left || address) : null;
+  const answer = useKept<unknown>(asks, whole?.pace ?? often, !whole || asks === pathOf(whole, ""));
   // While what a filter finds comes, the page keeps what it had.
   const had = useRef<{ page?: string; data?: unknown }>({});
   if (answer.data !== undefined) had.current = { page: page?.name, data: answer.data };

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -18,6 +17,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/repos"
 	"github.com/17tayyy/kamar/internal/settings"
@@ -249,25 +249,32 @@ func describe(ctx context.Context, r config.Repo, data string) repoSetting {
 // shown writes a path in the home folder from ~/.
 func shown(path string) string { return repos.Shown(path) }
 
-func (s *Server) keyNow(ctx context.Context, name string, k Key) keyView {
+// readKeyFile reads a key from its file, with a stamp that changes when the file does; a view says why it could not.
+func readKeyFile(k Key) (key, stamp string, not *keyView) {
 	path, err := k.File()
 	if err != nil {
-		return keyView{State: "broken", Problem: err.Error()}
+		return "", "", &keyView{State: "broken", Problem: err.Error()}
 	}
 	info, err := os.Stat(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return keyView{State: "missing"}
+		return "", "", &keyView{State: "missing"}
 	case err != nil:
-		return keyView{State: "broken", Problem: err.Error()}
+		return "", "", &keyView{State: "broken", Problem: err.Error()}
 	case info.Mode().Perm()&0o077 != 0:
-		return keyView{State: "open", Problem: fmt.Sprintf("%s can be read by others: chmod 600 %s", shown(path), shown(path))}
+		return "", "", &keyView{State: "open", Problem: fmt.Sprintf("%s can be read by others: chmod 600 %s", shown(path), shown(path))}
 	}
-	key, err := config.ReadSecret(path, "")
-	if err != nil {
-		return keyView{State: "broken", Problem: err.Error()}
+	if key, err = config.ReadSecret(path, ""); err != nil {
+		return "", "", &keyView{State: "broken", Problem: err.Error()}
 	}
-	stamp := info.ModTime().String() + fmt.Sprint(info.Size())
+	return key, info.ModTime().String() + fmt.Sprint(info.Size()), nil
+}
+
+func (s *Server) keyNow(ctx context.Context, name string, k Key) keyView {
+	key, stamp, not := readKeyFile(k)
+	if not != nil {
+		return *not
+	}
 	s.whos.mu.Lock()
 	seen, ok := s.whos.seen[name]
 	s.whos.mu.Unlock()
@@ -311,22 +318,17 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	indexWas, decidedWas := s.Config.Get().Brain.IndexBytes(), s.Config.Get().PullDecisions.Decide()
-	if err := settings.Save(s.Config, in, s.Tools.Machine); err != nil {
+	if err := s.keeper(r).Save(in); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
 	s.Hub.Publish(Event{Type: "changed"})
-	if decidedWas != config.DecideRecommended {
-		// The decisions that waited for the user are kamar's to answer from now on.
-		s.DecideAllAlone(context.WithoutCancel(r.Context()))
-	}
-	if size := s.Config.Get().Brain.IndexBytes(); size != indexWas {
-		if _, err := s.brain().Reindex(writer(r), size); err != nil {
-			log.Printf("writing the shelves' indexes again: %v", err)
-		}
-	}
 	reply(w, http.StatusOK, s.settingsNow(r.Context()))
+}
+
+// keeper saves kamar's own settings as set_setting does, for the device that asks.
+func (s *Server) keeper(r *http.Request) settings.Keeper {
+	return s.Tools.Settings(mcp.WithMachine(r.Context(), writer(r)))
 }
 
 // settingOptions are kamar's own settings, what each changes in each language of the apps, and its default.
