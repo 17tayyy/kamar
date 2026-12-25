@@ -474,7 +474,7 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
   `app-red-soft`.
 - To take a repository out says before what goes with it: which keys are forgotten, which stay, and its project when it is
   the only one. It asks nothing, as the notice undoes it. A project left without repositories, by this or by moving the
-  last one, takes who signs in it along: the next one of that name starts with nobody.
+  last one, takes who signs in it along: the next one of that name starts with nobody. Both rows name them before.
 - A check, a key and an MCP server have two buttons in sight, to change them and to take them out, 44 px each on a phone.
   To change them unfolds their fields under their row. A new one, the value of a key and the headers or variables of a
   server have a button to save, as an error tracker has; half written, they go with the window.

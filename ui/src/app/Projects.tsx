@@ -199,7 +199,7 @@ function Project({ data, project, r, seek }: { data: SettingsData; project: Proj
           />
         </SetLine>
       </Part>
-      <Rest open={open} project={project.name} projects={projects} r={r} setOpen={setOpen} usualDeps={deps} />
+      <Rest open={open} project={project} projects={projects} r={r} setOpen={setOpen} usualDeps={deps} />
       <Remove project={project} r={r} />
     </div>
   );

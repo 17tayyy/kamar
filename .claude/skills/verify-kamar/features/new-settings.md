@@ -132,7 +132,8 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
   'click=a:has-text("Open"):visible' 'wait=[data-settings] [data-project-open=<project>]'`.
 - **Who signs goes with the project.** In the project of `<folder>`, `'fill=[aria-label="Who signs the commits"]::Ada
   <ada@example.com>' press=Enter`, take the repository out, wait for the time to undo it and add it again: the field is empty and
-  `kamar.yaml` has no `ada@example.com`. The same when its only repository is moved with "Project" in the fold.
+  `kamar.yaml` has no `ada@example.com`. The same when its only repository is moved with "Project it belongs
+  to" in the fold. Before, that row and `[data-says=remove]` name Ada; with nobody signing, or two repositories, neither does.
 - **A name that is taken.** `'fill=[aria-label="Name of the project"]::<another>' press=Enter 'expect=[aria-live=polite]::already'`:
   the field has again the name it had.
 - **Several folders, and a key without addresses.** `'fill=[aria-label="Add a folder"]::pay/**, prices/**' press=Enter

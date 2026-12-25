@@ -839,6 +839,23 @@ test("a repository is taken out saying what goes with it, and it can be undone",
   expect(all("[data-open-project]")[1].textContent).toContain("acme/blog · 1 check");
 }, 12_000);
 
+test("who signs in a project is said to go before its only repository is moved or taken out", async () => {
+  const says = () => [row("project").textContent, $('[data-says="remove"]')!.textContent];
+  now.projects.projects[0].author = "Bo <bo@example.com>";
+  await open(inShop + "#opt-project");
+  expect(says()).toEqual([
+    expect.stringContaining("It is the only one of shop: who signs there, Bo <bo@example.com>, does not go with it and is forgotten"),
+    expect.stringContaining("It is the only one of shop, which goes too with who signs there, Bo <bo@example.com>."),
+  ]);
+  // With nobody signing, or with another repository in its project, nobody is forgotten.
+  now.projects.projects[0].author = "";
+  await open(inShop + "#opt-project");
+  expect(says().join()).not.toContain("who signs");
+  expect(says()[1]).toContain("It is the only one of shop, which goes too.");
+  await open("/pulls?settings=projects&settings-project=blog&settings-repo=acme%2Ftheme#opt-project");
+  expect(says().join()).not.toMatch(/who signs|the only one/);
+});
+
 test("the search finds what is folded by its name and that of the project, and unfolds it", async () => {
   await open("/pulls?settings=general");
   await type(named("Find a setting"), "each merge ships shop");

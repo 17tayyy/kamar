@@ -60,6 +60,9 @@ function Propose({ r, inside }: { r: RepoNow; inside: Inside }) {
   );
 }
 
+// leaving is who signs in a project that this repository, its only one, would leave empty: kamar forgets them with it.
+const leaving = (project: ProjectNow) => (project.repos.length < 2 ? project.author : "");
+
 // Rest is what hardly anyone touches of a repository, in its fold.
 export function Rest({
   r,
@@ -70,7 +73,7 @@ export function Rest({
   setOpen,
 }: {
   r: RepoNow;
-  project: string;
+  project: ProjectNow;
   projects: ProjectNow[];
   usualDeps: string[];
   open: boolean;
@@ -121,16 +124,20 @@ export function Rest({
   return (
     <Fold changed={restChanged(r, usualDeps)} n={restRows(r).length} open={open} setOpen={setOpen}>
       <Group title={t("set.p.g.repository")}>
-        <SetLine id="project" label={t("set.p.project")} says={<Says>{t("set.p.projectSays")}</Says>}>
+        <SetLine
+          id="project"
+          label={t("set.p.project")}
+          says={<Says>{leaving(project) ? t("set.p.projectSigned", { project: project.name, author: leaving(project) }) : t("set.p.projectSays")}</Says>}
+        >
           <Written
             className="w-52"
             label={t("set.p.project")}
             list="set-projects"
             save={(v) => {
               if (!v.trim()) return refused(t("set.p.no.project_empty"), t("set.p.project"));
-              if (v.trim() !== project) save({ project: v.trim() }, "project");
+              if (v.trim() !== project.name) save({ project: v.trim() }, "project");
             }}
-            value={project}
+            value={project.name}
           />
           <datalist id="set-projects">
             {projects.map((p) => (
@@ -174,7 +181,7 @@ export function Rest({
             value={r.verify}
           />
         </SetLine>
-        <Propose inside={{ project, repo: repoRef(projects, r) }} r={r} />
+        <Propose inside={{ project: project.name, repo: repoRef(projects, r) }} r={r} />
       </Group>
       <Group title={t("set.p.g.mcp")}>
         <McpServers r={r} />
@@ -204,7 +211,9 @@ export function Remove({ r, project }: { r: RepoNow; project: ProjectNow }) {
     t("set.p.removeSays"),
     names(true) && t("set.p.removeKeys", { names: names(true) }),
     names(false) && t("set.p.removeKept", { names: names(false) }),
-    project.repos.length < 2 && t("set.p.removeProject", { project: project.name }),
+    leaving(project)
+      ? t("set.p.removeSigned", { project: project.name, author: leaving(project) })
+      : project.repos.length < 2 && t("set.p.removeProject", { project: project.name }),
   ].filter(Boolean);
   return (
     <div className="mt-5 border-app-line border-t">
