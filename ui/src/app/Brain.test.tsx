@@ -740,7 +740,7 @@ test("those not used say which of the two happens to them and how many times ses
   ];
   answers["/brain?by=unused"] = listOf("unused", some, { weeks: 2 });
   await open("/brain?by=unused");
-  expect(lines("[data-unused]")).toEqual(["5 pieces of work had it and lately it helps none", "No work has had it in 2 weeks · Your sessions read it 2 times"]);
+  expect(lines("[data-unused]")).toEqual(["5 pieces of work had it and it helped none", "No work has had it in 2 weeks · Your sessions read it 2 times"]);
   // What is counted since later than those weeks is not said of all of them.
   answers["/brain?by=unused"] = listOf("unused", some, { weeks: 4 });
   await open("/brain?by=unused");

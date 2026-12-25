@@ -89,12 +89,13 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
   "wait=[data-knew]" "click=[data-knew] >> nth=0" "wait=[data-work^=\"note:\"]" press=Escape "wait=[data-knew]"`. For one that goes on and one that learned
   something, the task of «A task from its start to its end» below, while it waits and once it is `done`; `[data-not-kept]` is there when the
   reviewer of the notes turned one down. With `$V api POST /settings '{"review_notes":false}'`, a second task that says `[learn]` has one that waits
-  for the user, which leads nowhere: `$V mcp decide decide_proposal '{"id":"<its proposal>","decision":"approve"}'` settles it. An answer
+  for the user, which leads nowhere, and folds the other, whose name the first task took, as already in the brain: `$V mcp decide decide_proposal '{"id":"<its proposal>","decision":"approve"}'` settles it. An answer
   given on the web goes 5 s later, for it can be undone: `sleep=5500` before the journey ends. A flag `learned:<id>` written with `sqlite3`, with the server stopped, gives any task the ones it needs.
 - **The lists.** `"click=[data-page=brain]" "click=[data-brain-by]" "click=[data-by-choice=useful]" "wait=[data-list=useful] [data-helped]"
   "click=[data-brain-by]" "click=[data-by-choice=failing]" "click=[data-fail-task] >> nth=0" "wait=[data-work-body]" press=Escape
   "click=[data-brain-by]" "click=[data-by-choice=unused]" "wait=[data-list=unused]"`. «Not used» has the two of the seed of two months ago, `releases-go-by-tags` and `old-greeting-was-bash`,
-  which sessions did read, and none of those pushed today; a task after `remotes.yaml` is pushed is given both, and they leave it. Empty,
+  which sessions did read, and none of those pushed today, however many tasks had them; a task after `remotes.yaml` is pushed is given both, and
+  they leave it until three have had them and used neither: then they are back as `ignored`, with their reads. Empty,
   `"answer=/brain::<file>"` and then `"goto=/brain?by=useful"`, each list with its own, with the JSON of an empty list: `{"today":"2026-01-31","by":"useful","notes":0,"used":0,"cards":[{"place":"me","notes":1,"kinds":{"pitfall":0,"decision":0,"preference":1,"other":0}}],"kinds":{"pitfall":0,"decision":0,"preference":0,"other":0},"rows":[]}`.
 - **From the performance.** `"goto=/settings/performance?tab=notes" "wait=[data-list=useful]"` in the new app; with the switch off, the tab itself.
 - **The addresses.** `"goto=/settings/brain?view=notes&find=plain-words" "wait=[data-work=\"note:me/plain-words.md\"]"`; and with the

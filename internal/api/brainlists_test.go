@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -115,6 +116,40 @@ func TestTheListsOfTheBrainGoOnToTheirEnd(t *testing.T) {
 	rest := k.brain("?by=useful&limit=2&after=" + first.Next)
 	if first.whys() != "limit:2 cents:1" || first.Notes != 3 || rest.whys() != "short:1" || rest.Next != "" {
 		t.Errorf("%s (%d, %q), then %s (%q)", first.whys(), first.Notes, first.Next, rest.whys(), rest.Next)
+	}
+}
+
+func TestTheIgnoredNotesAreThoseTheTasksDidNotUse(t *testing.T) {
+	k := setupBrain(t)
+	k.note("me/talk.md", "preference", "Talk plainly.", "audience: sessions\n", 60)
+	k.note("projects/backend/read.md", "decision", "The sessions read it.", "", 60)
+	k.note("projects/backend/before.md", "decision", "It had another name.", "", 60)
+	k.note("projects/backend/helped.md", "decision", "It helped one long ago.", "", 90)
+	k.note("projects/backend/today.md", "pitfall", "Written today.", "", 0)
+	var tasks []string
+	for i := range 3 {
+		tasks = append(tasks, fmt.Sprintf("cccc000%d", i+1))
+		k.addRaw(tasks[i], store.Done, "", historyNow.AddDate(0, 0, i-24), nil)
+	}
+	k.brain("")
+	for i, task := range tasks {
+		var marks []store.NoteMark
+		for _, p := range []string{"me/talk.md", "projects/backend/read.md", "projects/backend/before.md", "projects/backend/helped.md", "projects/backend/today.md"} {
+			marks = append(marks, store.NoteMark{Path: p, Kind: "shown"}, store.NoteMark{Path: p, Kind: "unused"})
+		}
+		k.shown(task, historyNow.AddDate(0, 0, i-24), marks...)
+	}
+	k.shown("cccc0009", historyNow.AddDate(0, 0, -80), store.NoteMark{Path: "projects/backend/helped.md", Kind: "shown"}, store.NoteMark{Path: "projects/backend/helped.md", Kind: "helped"})
+	if err := k.s.Store.AddNoteReads([]store.NoteRead{{At: historyNow.AddDate(0, 0, -2), Path: "projects/backend/read.md", Via: "file"}, {At: historyNow.AddDate(0, 0, -1), Path: "projects/backend/read.md", Via: "index"}}); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := k.do("POST", "/api/wong/notes/rename", `{"path":"projects/backend/before.md","name":"after"}`); code != http.StatusOK {
+		t.Fatalf("renaming = %d %s", code, body)
+	}
+	got := strings.Fields(k.brain("?by=unused").whys())
+	slices.Sort(got)
+	if want := "after:ignored/3/0 read:ignored/3/2"; strings.Join(got, " ") != want {
+		t.Errorf("given to three tasks and of use to none: %s\nwant %s", got, want)
 	}
 }
 

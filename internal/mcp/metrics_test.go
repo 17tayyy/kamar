@@ -3,6 +3,7 @@ package mcp
 import (
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/metrics"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -161,6 +163,68 @@ func TestMetricsSayHowTheNotesOfTheBrainServed(t *testing.T) {
 	}
 	if len(rep.Tasks) != 1 || len(rep.Tasks[0].Received) != 1 {
 		t.Errorf("the task's notes = %+v", rep.Tasks)
+	}
+}
+
+func TestMetricsSayWhichNotesTheTasksIgnore(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	put := func(p, more string) {
+		name := strings.TrimSuffix(filepath.Base(p), ".md")
+		text := "---\nname: " + name + "\ndescription: about " + name + "\nkind: preference\n" + more + "---\n\nBody.\n"
+		if _, err := st.PutBrain(p, []byte(text), "", "test", "push"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("projects/shop/leida.md", "")
+	put("projects/shop/antes.md", "")
+	put("projects/shop/sirvio.md", "")
+	put("me/charla.md", "audience: sessions\n")
+	if _, err := st.DB().Exec(`UPDATE brain_history SET at = ?`, time.Now().AddDate(0, 0, -60).UTC().Format(time.RFC3339)); err != nil {
+		t.Fatal(err)
+	}
+	put("projects/shop/nueva.md", "")
+	for i, id := range []string{"t1", "t2", "t3"} {
+		at := time.Now().AddDate(0, 0, i-24)
+		var marks []store.NoteMark
+		for _, p := range []string{"projects/shop/leida.md", "projects/shop/antes.md", "projects/shop/sirvio.md", "projects/shop/nueva.md", "me/charla.md"} {
+			marks = append(marks, store.NoteMark{Task: id, At: at, Path: p, Kind: "shown"})
+		}
+		if i == 0 {
+			marks = append(marks, store.NoteMark{Task: id, At: at, Path: "projects/shop/sirvio.md", Kind: "helped"})
+		}
+		if err := st.SetNoteMarks(id, marks); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.AddNoteReads([]store.NoteRead{{At: time.Now(), Path: "projects/shop/leida.md", Via: "index"}, {At: time.Now(), Path: "projects/shop/leida.md", Via: "file"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := (memory.Brain{Store: st}).RenameNote("test", "projects/shop/antes.md", "despues"); err != nil {
+		t.Fatal(err)
+	}
+
+	s := &Server{Store: st, Config: config.Fixed(config.Config{})}
+	var rep metrics.Report
+	callOK(t, s, "get_metrics", `{"weeks":1,"brain":true}`, &rep)
+	names := func(of []metrics.NoteUtility) string {
+		var out []string
+		for _, n := range of {
+			out = append(out, strings.TrimSuffix(filepath.Base(n.Path), ".md"))
+		}
+		slices.Sort(out)
+		return strings.Join(out, " ")
+	}
+	if len(rep.Brain) != 2 || names(rep.Brain[0].Ignored) != "despues leida" || names(rep.Brain[0].Serving) != "sirvio" || len(rep.Brain[1].Ignored) != 0 {
+		t.Fatalf("brain = %+v", rep.Brain)
+	}
+	for _, n := range rep.Brain[0].Ignored {
+		if n.Shown < 2 || (n.Read > 1) != strings.Contains(n.Path, "leida") {
+			t.Errorf("%s = %+v", n.Path, n.Utility)
+		}
 	}
 }
 

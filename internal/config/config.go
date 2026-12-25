@@ -250,7 +250,7 @@ func (p PromptNotes) Share() float64 {
 // task received when it scores RepeatScore for the finding's file and words, 100 unless set. A note's utility counts what
 // tasks and sessions did with it, each mark weighing half every HalfLifeWeeks weeks, 8 unless set; the search moves a
 // note's score by its utility, at most SearchWeight of it, 0.2 unless set, or not at all when SearchOff. A note given
-// to IgnoredAfter tasks or more, 3 unless set, that none of them nor any session used counts as ignored.
+// to IgnoredAfter tasks or more, 3 unless set, that none of them used counts as ignored, though a session read it.
 type NoteUse struct {
 	UnusedWeeks   int     `yaml:"unused_weeks,omitempty" json:"unused_weeks,omitempty"`
 	RepeatScore   float64 `yaml:"repeat_score,omitempty" json:"repeat_score,omitempty"`

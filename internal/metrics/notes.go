@@ -96,12 +96,13 @@ type BrainIn struct {
 	UnusedWeeks int
 	RepeatScore float64
 	// Lives are the notes of the brain through their versions, and Lately those Lately says: without them, a note counts as
-	// unused however new it is.
+	// unused or ignored however new it is.
 	Lives  *memory.Lives
 	Lately map[*memory.Life]bool
-	// Utility is each note's utility, by path, and IgnoredAfter how many tasks a note is given to, nobody using it, to
-	// count as ignored.
+	// Utility is each note's utility and Marks what the tasks left on it, both by the path where it is now, and
+	// IgnoredAfter how many tasks a note is given to, none using it, to count as ignored.
 	Utility      map[string]*noteuse.Utility
+	Marks        map[string][]store.NoteMark
 	IgnoredAfter int
 }
 
@@ -134,16 +135,36 @@ func Lately(st *store.Store, lives *memory.Lives, since, now time.Time) (map[*me
 // UnusedSince is the moment from which no task was given a note for it to count as unused, that many weeks before now.
 func UnusedSince(now time.Time, weeks int) time.Time { return now.AddDate(0, 0, -7*max(weeks, 1)) }
 
-// Unused says whether a note counts as unused: no task was given it lately, though it was there and a task could be. One
-// newer than since, and one only for the user's sessions, no task can have been given.
-func Unused(p string, n *note.Note, life *memory.Life, lately map[*memory.Life]bool, since time.Time) bool {
+// Givable says whether the tasks can have been given a note for long enough to tell if it serves them: it is not only
+// for the user's sessions, and it was there before since.
+func Givable(p string, n *note.Note, life *memory.Life, since time.Time) bool {
 	if n != nil && memory.SessionsOnly(p, n) {
 		return false
 	}
 	if shelf, _ := memory.ShelfOf(p); shelf == "me" && (n == nil || n.Kind != note.Preference) {
 		return false
 	}
-	return life == nil || !lately[life] && life.Born.At.Before(since)
+	return life == nil || life.Born.At.Before(since)
+}
+
+// Unused says whether a note counts as unused: no task was given it lately, though it is Givable.
+func Unused(p string, n *note.Note, life *memory.Life, lately map[*memory.Life]bool, since time.Time) bool {
+	return Givable(p, n, life, since) && !lately[life]
+}
+
+// Ignored says whether a Givable note counts as ignored, by the marks the tasks left on it wherever it was: after of them
+// or more were given it and it served none, nor failed any. That the user's sessions read it does not change that.
+func Ignored(marks []store.NoteMark, after int) bool {
+	given := map[string]bool{}
+	for _, m := range marks {
+		switch m.Kind {
+		case noteuse.Shown:
+			given[m.Task] = true
+		case noteuse.Helped, noteuse.Confused, noteuse.Repeated:
+			return false
+		}
+	}
+	return len(given) >= max(after, 1)
 }
 
 type brainNote struct {
@@ -245,13 +266,15 @@ func BrainUse(ins []Input, b BrainIn) []ShelfUse {
 		s.Received = append(s.Received, *u)
 		s.ReceivedNotes++
 	}
+	lifeOf := func(bn *brainNote) *memory.Life {
+		if b.Lives == nil {
+			return nil
+		}
+		return b.Lives.Now(bn.ref.Path)
+	}
 	for s, ns := range byShelf {
 		for _, bn := range ns {
-			var life *memory.Life
-			if b.Lives != nil {
-				life = b.Lives.Now(bn.ref.Path)
-			}
-			if !lately[bn.ref.Path] && Unused(bn.ref.Path, bn.n, life, b.Lately, unusedSince) {
+			if !lately[bn.ref.Path] && Unused(bn.ref.Path, bn.n, lifeOf(bn), b.Lately, unusedSince) {
 				use[s].Unused = append(use[s].Unused, bn.ref)
 			}
 		}
@@ -265,7 +288,7 @@ func BrainUse(ins []Input, b BrainIn) []ShelfUse {
 		switch {
 		case u.Confuses():
 			s.Confusing = append(s.Confusing, nu)
-		case u.Ignored(b.IgnoredAfter):
+		case Givable(p, bn.n, lifeOf(bn), unusedSince) && Ignored(b.Marks[p], b.IgnoredAfter):
 			s.Ignored = append(s.Ignored, nu)
 		case u.Score > 0:
 			s.Serving = append(s.Serving, nu)

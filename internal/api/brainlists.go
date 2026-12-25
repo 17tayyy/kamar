@@ -98,10 +98,6 @@ func (r *brainReads) unused(notes []*keptNote) error {
 	if err != nil {
 		return err
 	}
-	utility, err := noteuse.Load(r.Store, use, now)
-	if err != nil {
-		return err
-	}
 	reads, err := r.Store.NoteReads(time.Time{})
 	if err != nil {
 		return err
@@ -111,9 +107,12 @@ func (r *brainReads) unused(notes []*keptNote) error {
 		read[r.lives.At(rd.Path, rd.At)]++
 	}
 	for _, k := range notes {
+		if !metrics.Givable(k.path, k.note, k.life, since) {
+			continue
+		}
 		why := brainWhy{Read: read[k.life]}
-		switch u := utility[k.path]; {
-		case u != nil && u.Ignored(use.Ignored()):
+		switch {
+		case metrics.Ignored(r.uses.marks[k.life], use.Ignored()):
 			why.Unused = unusedIgnored
 		case metrics.Unused(k.path, k.note, k.life, lately, since):
 			why.Unused = unusedNotGiven
