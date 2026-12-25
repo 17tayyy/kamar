@@ -9,7 +9,7 @@ const { api, live, said } = vi.hoisted(() => ({
 }));
 vi.mock("./api", () => ({ api, apply: (c: import("./live").Change) => live.now.apply(c), changed: () => live.now.changed(true) }));
 vi.mock("~/components/Toast", () => ({ toast: (text: string, o: { kind?: string; undo?: () => void } = {}) => said.push({ text, ...o }), dismiss: () => {} }));
-const { act, below, deleteTasks, duplicateTask, moved, onTasks, sayOverlaps, startTask } = await import("./act");
+const { act, below, deleteTasks, duplicateTask, moved, onTasks, sayOverlaps, startTask, undoable } = await import("./act");
 
 const task = (id: string, state: string, more = {}) => ({ id, state, ...more }) as TaskLine;
 let server: TaskLine[];
@@ -112,6 +112,38 @@ test("what is deleted goes at once, and comes back when the user undoes it", asy
   await vi.advanceTimersByTimeAsync(8_000);
   expect(api).toHaveBeenCalledWith("/tasks/a/delete", {});
   expect(states()).toEqual(["b:running"]);
+});
+
+test("what is held waits as it shows, and then starts its time again, is dropped or stays undone", async () => {
+  const run = vi.fn(async () => {});
+  const start = () => undoable("a goes", run, { change: onTasks(["a"], () => undefined) });
+  const undo = () => (said.at(-1) as { undo?: () => void }).undo!();
+  let hold = start();
+  await vi.advanceTimersByTimeAsync(4_000);
+  const held = hold()!;
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect([states(), run.mock.calls.length]).toEqual([["b:running"], 0]);
+  held.again();
+  expect(said.map((s) => s.text)).toEqual(["a goes", "a goes"]);
+  await vi.advanceTimersByTimeAsync(4_000);
+  expect(run).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(hold()).toBeUndefined();
+
+  // Dropped, it is not done, and what kamar says next is what shows.
+  hold = start();
+  hold()!.drop();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect([states(), run.mock.calls.length]).toEqual([["a:backlog", "b:running"], 1]);
+
+  // Undone while it was held, it does not start again.
+  hold = start();
+  const late = hold()!;
+  undo();
+  late.again();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect([states(), run.mock.calls.length]).toEqual([["a:backlog", "b:running"], 1]);
 });
 
 test("a task of the backlog moves to where the user leaves it", () => {

@@ -88,11 +88,17 @@ export function undoable(
   return () => {
     if (over) return undefined;
     stop();
-    const drop = () => {
-      over = true;
-      pending?.done();
+    // Its notice takes a moment to leave, and may still be undone in it.
+    const unless = (then: () => void) => () => {
+      if (!over) then();
     };
-    return { again: start, drop };
+    return {
+      again: unless(start),
+      drop: unless(() => {
+        over = true;
+        pending?.done();
+      }),
+    };
   };
 }
 
