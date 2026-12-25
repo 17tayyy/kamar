@@ -29,8 +29,9 @@ export function brainMoved(page: string, search: string): string {
   if (find) return findPath(find);
   const change = /^\/memory\/changes\/(\d+)$/.exec(page)?.[1];
   if (change) return changePath(Number(change));
-  if (page.split("/")[2] === "history" || page.split("/")[2] === "changes") return changesPath();
-  const view = { corrections: "health", week: "health", skills: "health" }[page.split("/")[2]] || "";
+  const part = page.split("/")[2];
+  if (part === "history" || (part === "changes" && isNew())) return changesPath();
+  const view = { corrections: "health", week: "health", skills: "health" }[part] || "";
   return view || !isNew() ? brainPath + (view ? "?view=" + view : "") : brainHome;
 }
 

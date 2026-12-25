@@ -69,6 +69,7 @@ test("the notes of the brain open in the page each app has for them", () => {
     ["/memory?find=a-note", "/settings/brain?view=notes&find=a-note", "/brain?work=note:a-note"],
     ["/memory/changes/12", "/settings/brain?view=history&change=12", "/brain?view=changes&work=note:change:12&change=12"],
     ["/memory/history", "/settings/brain?view=history", "/brain?view=changes"],
+    ["/memory/changes", "/settings/brain", "/brain?view=changes"],
     ["/memory/week", "/settings/brain?view=health", "/settings/brain?view=health"],
   ];
   for (const [address, before] of all) expect(moved(address), address).toBe(before);
