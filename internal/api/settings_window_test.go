@@ -308,13 +308,22 @@ func TestTheWindowOfTheSettingsHasTheVersionThePausesAndTheRestOfTheNames(t *tes
 		t.Errorf("the pauses = %+v", v.Auto.Pauses)
 	}
 	// Each setting of kamar's is in its section or, by its name, among the others.
+	apart := []string{"notify.off", "error_trackers"}
 	others := map[string]settingWords{}
 	for _, o := range v.Others {
 		others[o.Key] = o
 	}
 	for _, o := range settings.Options {
 		_, other := others[o.Key]
-		in := v.General.of(o.Key).Key != "" || v.Agents.of(o.Key).Key != "" || v.Auto.of(o.Key).Key != ""
+		in := v.General.of(o.Key).Key != "" || v.Agents.of(o.Key).Key != "" || v.Auto.of(o.Key).Key != "" || v.Notices.of(o.Key).Key != "" ||
+			v.Connections.of(o.Key).Key != ""
+		if slices.Contains(apart, o.Key) {
+			// The types have a switch each, and the trackers are whole beside the settings.
+			if in || other {
+				t.Errorf("%s is shown twice", o.Key)
+			}
+			continue
+		}
 		if o.Section != "" && in == other {
 			t.Errorf("%s of %s: in the window %v, among the others %v", o.Key, o.Section, in, other)
 		}

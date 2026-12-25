@@ -3,9 +3,9 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
@@ -26,6 +26,10 @@ type windowView struct {
 	Agents        agentsView   `json:"agents"`
 	Auto          autoSettings `json:"auto"`
 	Projects      projectsView `json:"projects"`
+	Notices       noticesView  `json:"notices"`
+	Devices       devicesView  `json:"devices"`
+	// Connections has whose each key is as it was last known.
+	Connections connectionsView `json:"connections"`
 	// Others are the settings of the sections that are not here yet, for the search to find them where they are.
 	Others []settingWords `json:"others"`
 }
@@ -85,6 +89,15 @@ func (s *Server) settingsWindow(w http.ResponseWriter, r *http.Request) {
 	}
 	v := windowView{File: shown(s.Config.Path()), General: s.generalSection(seen), Agents: seen.agents(), Auto: s.autoSection(seen),
 		Projects: s.projectsSection(seen), Others: []settingWords{}}
+	if v.Notices, err = s.noticesSection(seen, r.Context().Value(deviceKey{}).(store.Device)); err == nil {
+		if v.Devices, err = s.devicesSection(r); err == nil {
+			v.Connections, err = s.connectionsSection(seen)
+		}
+	}
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
 	if err := s.Config.Err(); err != nil {
 		v.Problem = err.Error()
 	}
@@ -93,7 +106,7 @@ func (s *Server) settingsWindow(w http.ResponseWriter, r *http.Request) {
 			v.FoldedChanged++
 		}
 		switch o.Section {
-		case "", settings.SectionGeneral, settings.SectionAgents, settings.SectionAuto:
+		case "", settings.SectionGeneral, settings.SectionNotices, settings.SectionAgents, settings.SectionAuto, settings.SectionConnections:
 		default:
 			v.Others = append(v.Others, settingWords{Key: o.Key, Section: o.Section, Page: o.Page, En: o.En, Es: o.Es})
 		}
@@ -113,17 +126,7 @@ func (s *Server) saveSetting(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, _, err := s.keeper(r).Set(in.Key, renamedIn(in.Key, in.Value))
-	var refused *settings.Refusal
-	switch {
-	case errors.As(err, &refused):
-		data := refused.Data
-		if data["field"] == "token" {
-			data = map[string]any{"number": data["number"], "field": trackerSecret}
-		}
-		reply(w, http.StatusBadRequest, map[string]any{"error": err.Error(), "code": refused.Code, "data": data})
-		return
-	case err != nil:
-		fail(w, http.StatusInternalServerError, err)
+	if s.refused(w, err) {
 		return
 	}
 	s.Hub.Publish(Event{Type: "changed"})
@@ -136,11 +139,11 @@ func (s *Server) saveSetting(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, seen.setting(o))
 }
 
-// section is the settings of one section, in the order of the catalog.
-func (seen settingsSeen) section(name string) sectionView {
+// section is the settings of one section, in the order of the catalog, without those it shows in another way.
+func (seen settingsSeen) section(name string, without ...string) sectionView {
 	v := sectionView{Settings: []settingNow{}}
 	for _, o := range settings.Options {
-		if o.Section != name {
+		if o.Section != name || slices.Contains(without, o.Key) {
 			continue
 		}
 		now := seen.setting(o)
@@ -153,7 +156,7 @@ func (seen settingsSeen) section(name string) sectionView {
 }
 
 func (seen settingsSeen) setting(o settings.Option) settingNow {
-	return settingNow{Key: o.Key, Folded: o.Folded, Takes: o.Takes, Percent: o.Percent, Value: renamedOut(o.Key, seen.values[o.Key]),
+	return settingNow{Key: o.Key, Folded: o.Folded, Takes: o.Takes, Percent: o.Percent, Value: shownValue(o.Key, seen.values[o.Key]),
 		Default: seen.defaults[o.Key], Changed: seen.changed(o.Key), En: o.En, Es: o.Es}
 }
 
@@ -165,7 +168,13 @@ func (seen settingsSeen) changed(key string) bool {
 // else: the copy the app keeps on the device leaves out whatever is called a token.
 const trackerSecret = "secret_name"
 
-func renamedOut(key string, value any) any { return renamed(key, value, "token", trackerSecret) }
+// shownValue is the value of a setting as the new app gets it, with nothing in it that has to stay in kamar.
+func shownValue(key string, value any) any {
+	if address, ok := value.(string); ok && key == "notify.webhook.url" {
+		return webhookHost(address)
+	}
+	return renamed(key, value, "token", trackerSecret)
+}
 
 func renamedIn(key string, value json.RawMessage) json.RawMessage {
 	var list any
@@ -261,20 +270,13 @@ func (s *Server) sourceNow(name string, keys map[string]Key) sourceView {
 	if not != nil {
 		return sourceView{State: not.State, Problem: not.Problem}
 	}
-	type whose struct {
-		Who string `json:"who"`
-	}
 	of := name + ":" + stamp
 	kept, ok, err := s.lastKept("whose:"+of, 10*time.Minute, func(ctx context.Context) ([]byte, error) {
 		who, err := k.Who(ctx, key)
 		if err != nil {
 			return nil, err
 		}
-		// When it answered is kept apart: the apps are told when what is kept changes, and the time always does.
-		if err := s.Store.SetCached("heard:"+of, store.Cached{Value: []byte{}, At: time.Now().UTC()}); err != nil {
-			return nil, err
-		}
-		return json.Marshal(whose{Who: who})
+		return s.heard(of, who)
 	})
 	v := sourceView{State: sourceUnknown}
 	if err != nil || !ok {
@@ -290,4 +292,30 @@ func (s *Server) sourceNow(name string, keys map[string]Key) sourceView {
 		v.At = &heard.At
 	}
 	return v
+}
+
+// whose is what is kept of a key that answered.
+type whose struct {
+	Who string `json:"who"`
+}
+
+// heard keeps when a key answered whose it is, and gives what to keep of it. The time goes apart: the apps are told when
+// what is kept changes, and the time always does.
+func (s *Server) heard(of, who string) ([]byte, error) {
+	if err := s.Store.SetCached("heard:"+of, store.Cached{Value: []byte{}, At: time.Now().UTC()}); err != nil {
+		return nil, err
+	}
+	return json.Marshal(whose{Who: who})
+}
+
+// keepWhose keeps whose a key just saved is, which saving it already asked.
+func (s *Server) keepWhose(name string, k Key, who string) {
+	_, stamp, not := readKeyFile(k)
+	if not != nil {
+		return
+	}
+	of := name + ":" + stamp
+	if kept, err := s.heard(of, who); err == nil {
+		_ = s.Store.SetCached("whose:"+of, store.Cached{Value: kept, At: time.Now().UTC()})
+	}
 }

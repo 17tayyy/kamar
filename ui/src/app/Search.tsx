@@ -83,8 +83,8 @@ const settingHit = (h: SettingHit): Hit => ({
     : h.key.startsWith("section:")
       ? t("frame.found.setting")
       : `${t("frame.found.setting")} · ${h.inside && h.row ? h.says : sectionName(h.section)}`,
-  to: h.to ?? settingsOver("/", h.section, h.row, h.inside),
-  open: h.to ? undefined : () => openSettings(h.section, h.row, h.inside),
+  to: h.to ?? settingsOver("/", h.place ?? h.section, h.row, h.inside),
+  open: h.to ? undefined : () => openSettings(h.place ?? h.section, h.row, h.inside),
 });
 
 // settingsFor leaves out the settings that each project has alike, unless one is named: they would fill the list.

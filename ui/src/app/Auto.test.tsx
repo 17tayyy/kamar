@@ -895,6 +895,6 @@ test("a new guard of errors without a tracker says where one is added, and is no
   answers["/auto"] = { ...auto(), options: { ...auto().options, trackers: [] } };
   await open("/guards?open=new");
   await click(set("errors"));
-  expect($("[data-no-trackers]")?.getAttribute("href")).toBe("/settings/errors");
+  expect($("[data-no-trackers]")?.getAttribute("href")).toBe("/schedules?work=watch:new&settings=connections/errors");
   expect(($("[data-deed=make]") as HTMLButtonElement).disabled).toBe(true);
 });
