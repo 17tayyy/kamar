@@ -384,6 +384,7 @@ const needs: Record<string, (data: SettingsData) => boolean> = {
   "notify.webhook.secret": (d) => !!valueOf(d.notices.settings, "notify.webhook.url"),
   "notify.desktop.command": (d) => isOn(d.notices.settings, "notify.desktop.on"),
   "github.web": (d) => !d.connections.github.held,
+  "github.api": (d) => !d.connections.github.held,
 };
 const valueOf = (settings: SettingNow[], key: string) => settings.find((s) => s.key === key)?.value;
 const isOn = (settings: SettingNow[], key: string) => valueOf(settings, key) === true;
@@ -419,7 +420,7 @@ function SetRow({ row, data, section }: { row: Row; data: SettingsData; section:
               </a>
             </Says>
           )}
-          {off && s.key === "github.web" && <Says name="held">{t("set.held")}</Says>}
+          {off && (s.key === "github.web" || s.key === "github.api") && <Says name="held">{t("set.held")}</Says>}
         </>
       }
       wide={wide}
@@ -429,7 +430,7 @@ function SetRow({ row, data, section }: { row: Row; data: SettingsData; section:
       ) : s.key === "notify.summary" ? (
         <Morning s={s} />
       ) : s.key.startsWith("notify.webhook.") ? (
-        <Hidden label={row.label} s={s} />
+        <Hidden label={row.label} s={s} signed={!!valueOf(data.notices.settings, "notify.webhook.secret")} />
       ) : (
         <Control s={s} />
       )}

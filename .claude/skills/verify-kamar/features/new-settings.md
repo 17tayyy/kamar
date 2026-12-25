@@ -106,7 +106,9 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
   'click=[data-row=notify-on-report] [role=switch]' 'click=[data-row=notify-summary] [role=switch]'
   'fill=[data-row=notify-summary] input::08:15' press=Enter 'click=[data-fold]' sleep=300 shot=folded
   'click=[data-row=notify-webhook-url] [data-do=write]' 'fill=[data-row=notify-webhook-url] input::https://hooks.example.com/a/b'
-  'click=[data-row=notify-webhook-url] [data-save]' 'expect=[data-row=notify-webhook-url]::hooks.example.com' sleep=300 shot=webhook`.
+  'click=[data-row=notify-webhook-url] [data-save]' 'expect=[data-row=notify-webhook-url]::hooks.example.com' sleep=300 shot=webhook
+  'click=[data-row=notify-webhook-url] [data-do=remove]' 'gone=[data-row=notify-webhook-url] [data-do=remove]' shot=removed
+  'click=[aria-live=polite] button:has-text("Undo")' 'expect=[data-row=notify-webhook-url]::hooks.example.com'`.
   Then `.notices.settings` of `$V api GET /settings/window` has them and no `/a/b`. `[data-taking]` says how this device is. The
   browser of a run has no push service: the other states need a script over its CDP that gives `Notification.permission`,
   `navigator.serviceWorker.register` and the `push` of the answer, and `[data-do=try]` works in `open`.
@@ -120,7 +122,8 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
   sleep=6000 'click=[data-back]' 'click=[data-connection=errors]' 'click=[data-do=add-tracker]' 'fill=[name=name]::production'
   'fill=[name=url]::https://errors.example.com' 'fill=[name=secret_name]::ERRORS_TOKEN' 'click=[data-tracker-form] [data-save]'
   'wait=[data-row=tracker-production]' shot=tracker`. A guard's alert is seeded in `flags`, as in the recipe of the guards. The
-  local Linear takes any key: one that is refused is tried with `launch --github`, adding a key at `[data-row=key-new]`.
+  local Linear takes any key: one that is refused is tried with `launch --github`, adding a key at `[data-row=key-new]`. The
+  run has the user's own there, so without an owner, or with one that has a key, `[data-says=there]` says so and nothing is saved.
 - **Back from GitHub.** `'goto=/pulls?settings=connections/github&github=connected'`: the address loses `github=`, and a notice says
   whether GitHub is connected, which without an account it is not. With `launch --github`, `[data-row=github] [data-do=connect]` goes to
   `/api/github/start?state=<state>`; `/api/github/created?state=<state>&code=x` then fails, and its link leads back to the window.

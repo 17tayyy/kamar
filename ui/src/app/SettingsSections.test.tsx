@@ -230,6 +230,43 @@ test("the webhook says its server and whether it signs, and nothing written in i
   expect(onDevice()).not.toContain("hush");
 });
 
+test("the webhook and its secret are removed with a way back, and one written anew meanwhile stays", async () => {
+  const set = (key: string, value: unknown) =>
+    Object.assign(
+      now.notices.settings.find((s) => s.key === key)!,
+      { value, changed: true },
+    );
+  set("notify.webhook.url", "hooks.example.com");
+  set("notify.webhook.secret", true);
+  const [url, secret] = [row("notify-webhook-url"), row("notify-webhook-secret")];
+  await open("/?settings=notices");
+  await click("[data-fold]");
+  await click(url + " [data-do=remove]");
+  // The secret goes with the address, and the notice says so.
+  expect(toasts()).toContain("The webhook and its secret will be removed");
+  expect($(url + " [data-do=remove]")).toBeNull();
+  expect($(secret + " [data-do=remove]")).toBeNull();
+  await undo();
+  expect($(url)!.textContent).toContain("hooks.example.com");
+  expect($(secret + " [data-do=remove]")).not.toBeNull();
+  await click(url + " [data-do=remove]");
+  await click(url + " [data-do=write]");
+  await type(url + " input", "https://other.example.com/hush");
+  await click(url + " [data-save]");
+  expect(sent).toEqual([["/settings/one", { key: "notify.webhook.url", value: "https://other.example.com/hush" }]]);
+  await click(secret + " [data-do=remove]");
+  expect(toasts()).toContain("The webhook's secret will be removed");
+  await settle(5_200);
+  // Only the secret went: neither the address that was undone nor the one that was written again.
+  expect(said("/settings/one").slice(1)).toEqual([{ key: "notify.webhook.secret", value: "" }]);
+  expect($(url)!.textContent).toContain("other.example.com");
+  now.notices.settings.find((s) => s.key === "notify.webhook.secret")!.value = false;
+  await click(url + " [data-do=remove]");
+  expect(toasts()).toContain("The webhook will be removed");
+  await settle(5_200);
+  expect(said("/settings/one").slice(2)).toEqual([{ key: "notify.webhook.url", value: "" }]);
+}, 20_000);
+
 test("devices are this one, the others and the computers, and one is removed with a way back", async () => {
   await open("/?settings=devices");
   expect($(row("device-d1"))!.textContent).toContain("In use now");
@@ -351,7 +388,11 @@ test("GitHub says how it is, whose each key is and why its address is held", asy
   expect($(row("key-github-acme") + " [data-mark]")!.textContent).toBe("Connected");
   expect($(row("github") + " [data-mark]")!.textContent).toBe("Not connected");
   await click("[data-fold]");
-  expect($(row("github-web"))!.textContent).toContain("cannot be changed");
+  // Neither address can be changed with a key kept, and each says why before anything is written in it.
+  for (const id of ["github-web", "github-api"]) {
+    expect($(row(id) + " [data-says=held]")!.textContent, id).toContain("cannot be changed");
+    expect($(row(id) + " [inert] input"), id).not.toBeNull();
+  }
   expect(all("[data-row]").map((r) => r.dataset.row)).toEqual([
     "github",
     "key-github-acme",
@@ -421,6 +462,82 @@ test("a key is saved for its owner, and one that does not work stays in its fiel
   expect(said("/settings/keys")[2]).toEqual({ name: "linear", key: "hush-linear" });
   expect(toasts()).toContain("Linear key saved");
   expect(onDevice()).not.toContain("hush");
+});
+
+test("another key never takes the place of one there is, and starts by whose it is", async () => {
+  const add = row("key-new");
+  const key = '[aria-label="Key of GitHub"]';
+  const enter = () => act(async () => $<HTMLFormElement>(add + " form")!.requestSubmit());
+  now.connections.github.keys.push({ name: "github", state: "saved", who: "ada" });
+  await open("/?settings=connections/github");
+  await click(add + " [data-do=add-key]");
+  expect(document.activeElement!.getAttribute("aria-label")).toBe("Organization");
+  // Tab goes from whose it is to the key.
+  expect(all(add + " input").map((i) => i.getAttribute("aria-label"))).toEqual(["Organization", "Key of GitHub"]);
+  await type(key, "hush-key");
+  expect($(add + " [data-says=there]")!.textContent).toContain("Yours is there already");
+  await enter();
+  await type('[aria-label="Organization"]', "Acme");
+  expect($(add + " [data-says=there]")!.textContent).toContain("Acme has a key already");
+  await enter();
+  expect($<HTMLButtonElement>(add + " [data-save]")!.disabled).toBe(true);
+  expect(sent).toEqual([]);
+  await type('[aria-label="Organization"]', "globex");
+  expect($(add + " [data-says=there]")).toBeNull();
+  await enter();
+  await settle(10);
+  expect(said("/settings/keys")).toEqual([{ name: "github:globex", key: "hush-key" }]);
+
+  // With none of the user's own, one with no owner is theirs. Written while the old one was on its way out, it stays.
+  await click(row("key-github") + " [data-do=remove]");
+  await click(add + " [data-do=add-key]");
+  await type(key, "hush-mine");
+  await enter();
+  await settle(5_200);
+  expect(said("/settings/keys").slice(1)).toEqual([{ name: "github", key: "hush-mine" }]);
+}, 15_000);
+
+test("the row of GitHub is as the user's own key or, with keys only for owners, as one that works", async () => {
+  const bad = { state: "saved", problem: "it expired" };
+  const works = { state: "saved", who: "octocat" };
+  const [acme, globex] = [
+    { name: "github:acme", owner: "acme" },
+    { name: "github:globex", owner: "globex" },
+  ];
+  for (const [keys, mark, says] of [
+    [
+      [
+        { ...acme, ...bad },
+        { ...globex, ...works },
+      ],
+      "good",
+      "as octocat",
+    ],
+    [
+      [
+        { ...acme, ...bad },
+        { ...globex, state: "unknown" },
+      ],
+      "bad",
+      "it expired",
+    ],
+    [
+      [
+        { name: "github", ...bad },
+        { ...acme, ...works },
+      ],
+      "bad",
+      "it expired",
+    ],
+  ] as [SettingsData["connections"]["github"]["keys"], string, string][]) {
+    now.connections.github.keys = keys;
+    await open("/?settings=connections");
+    expect($("[data-connection=github] [data-mark]")!.dataset.mark, says).toBe(mark);
+    expect($("[data-connection=github]")!.textContent).toContain(says);
+  }
+  // Inside, each says how it is.
+  await click("[data-connection=github]");
+  expect(all("[data-row^=key-github] [data-mark]").map((m) => m.dataset.mark)).toEqual(["bad", "good"]);
 });
 
 test("a tracker is added and changed whole, says what a new name leaves, and what is wrong with it", async () => {

@@ -1,6 +1,7 @@
 import { toast } from "~/components/Toast";
-import { act } from "~/data/act";
+import { act, undoable } from "~/data/act";
 import { api, ApiError } from "~/data/api";
+import type { Change } from "~/data/live";
 import { windowPath, withValue, type SettingNow, type SettingsData } from "~/data/settingsWindow";
 import { t, type Key } from "~/i18n";
 import { wordsOf } from "./settingsRows";
@@ -52,8 +53,7 @@ export const refuse = (s: SettingNow, why: string) => void toast(why, { kind: "e
 // The changes of one setting go to kamar one after another, for the last to be the one that stays.
 const last = new Map<string, Promise<unknown>>();
 
-// saveSetting keeps a setting: it shows at once, and goes back with the reason when kamar does not take it.
-export function saveSetting(s: SettingNow, value: unknown) {
+function send(s: SettingNow, value: unknown) {
   const run = () =>
     api("/settings/one", { key: s.key, value }).catch((e) => {
       throw new Error(whyNot(s, e));
@@ -63,5 +63,36 @@ export function saveSetting(s: SettingNow, value: unknown) {
     s.key,
     sent.catch(() => {}),
   );
+  return sent;
+}
+
+// saveSetting keeps a setting: it shows at once, and goes back with the reason when kamar does not take it.
+export function saveSetting(s: SettingNow, value: unknown) {
+  stays(s.key);
+  const sent = send(s, value);
   return act(() => sent, { change: (path, data) => (path === windowPath ? withValue(data as SettingsData, s.key, value) : data), sub: wordsOf(s).label });
 }
+
+// What is on its way out, by its name, with how to undo it.
+const leaving = new Map<string, () => void>();
+
+// removing takes out what cannot be read again once the time to undo it is over.
+export function removing(name: string, says: string, run: () => Promise<unknown>, change: Change) {
+  stays(name);
+  leaving.set(name, undoable(says, run, { change }));
+}
+
+// stays undoes what was on its way out as it is written anew, or what is written would go with it.
+export function stays(name: string) {
+  leaving.get(name)?.();
+  leaving.delete(name);
+}
+
+// removeSetting empties a setting kamar does not say whole, and with it those that go with it.
+export const removeSetting = (s: SettingNow, says: string, ...also: string[]) =>
+  removing(
+    s.key,
+    says,
+    () => send(s, ""),
+    (path, data) => (path === windowPath ? [s.key, ...also].reduce((all, key) => withValue(all, key, ""), data as SettingsData) : data),
+  );

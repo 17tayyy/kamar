@@ -9,6 +9,8 @@ interface SecretFormProps {
   hint?: string;
   // plain is one the user may read as they write it.
   plain?: boolean;
+  // before is what is written first, which has the focus.
+  before?: ReactNode;
   children?: ReactNode;
   ready?: boolean;
   save: (value: string) => Promise<boolean>;
@@ -17,7 +19,7 @@ interface SecretFormProps {
 
 // SecretForm is where a key is written. What is written stays in it alone, also when kamar does not take it: nothing keeps
 // it on the device.
-export function SecretForm({ label, hint, plain, children, ready = true, save, close }: SecretFormProps) {
+export function SecretForm({ label, hint, plain, before, children, ready = true, save, close }: SecretFormProps) {
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   return (
@@ -38,10 +40,11 @@ export function SecretForm({ label, hint, plain, children, ready = true, save, c
         if (took) close();
       }}
     >
+      {before}
       <input
         aria-label={label}
         autoComplete="off"
-        autoFocus
+        autoFocus={!before}
         className={cn(field, "h-8 min-w-48 flex-1 px-2.25 py-0 font-mono text-app-sm phone:h-app-touch")}
         onChange={(e) => setValue(e.target.value)}
         placeholder={hint}

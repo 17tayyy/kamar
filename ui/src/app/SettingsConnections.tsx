@@ -17,7 +17,7 @@ import { Do, Line, Mark } from "./SettingsBits";
 import { openSettings } from "./settingsNav";
 import { block, h3, Says, under } from "./SettingsRow";
 import { connectionName } from "./settingsRows";
-import { trackerRefused } from "./settingsSave";
+import { removing, stays, trackerRefused } from "./settingsSave";
 import { field } from "./WorkParts";
 
 type Now = SettingsData["connections"];
@@ -41,8 +41,11 @@ function gitHubHow(g: GitHubNow): ReturnType<typeof how> {
   if (g.connected)
     return g.problem ? { tone: "bad", mark: t("settings.keyProblem"), says: g.problem } : { tone: "good", mark: t("set.c.yes"), says: t("gh.connected", { login: g.login || "" }) };
   if (!g.keys.length) return { tone: "plain", mark: t("set.c.no"), says: t("set.c.github.says") };
-  const all = g.keys.map(how);
-  return all.find((k) => k.tone === "bad") ?? all.find((k) => k.tone === "good") ?? all[0];
+  // As where the issues come from has it: the user's own key or, with keys only for some owners, one that works. How each
+  // is, it says inside.
+  const own = g.keys.find((k) => k.name === "github");
+  const all = (own ? [own] : g.keys).map(how);
+  return all.find((k) => k.tone === "good") ?? all.find((k) => k.tone === "bad") ?? all[0];
 }
 
 function trackersHow(all: Tracker[]): ReturnType<typeof how> {
@@ -84,7 +87,10 @@ function called(key: string): string {
   return owner ? site + " · " + owner : site;
 }
 
-const saveKey = (name: string) => (key: string) => act(async () => void (await api("/settings/keys", { name, key }), toast(t("settings.keySaved", { name: called(name) }))));
+const saveKey = (name: string) => (key: string) => {
+  stays(name);
+  return act(async () => void (await api("/settings/keys", { name, key }), toast(t("settings.keySaved", { name: called(name) }))));
+};
 
 const NewKey = ({ href, name }: { href: string; name: string }) => (
   <a className={cn("w-full text-app-mut text-app-sm", under, focus)} href={href} rel="noreferrer" target="_blank">
@@ -97,7 +103,7 @@ function KeyLine({ name, title, source, href, says, forget }: { name: string; ti
   const [writing, setWriting] = useState(false);
   const { tone, mark, says: state } = how(source);
   const missing = source.state === "missing";
-  const remove = () => undoable(t("settings.keyRemoving", { name: called(name) }), () => api("/settings/keys", { name, remove: true }), { change: change(forget) });
+  const remove = () => removing(name, t("settings.keyRemoving", { name: called(name) }), () => api("/settings/keys", { name, remove: true }), change(forget));
   return (
     <Line
       end={
@@ -131,15 +137,19 @@ function KeyLine({ name, title, source, href, says, forget }: { name: string; ti
   );
 }
 
-// AddKey is a key of GitHub for the repositories of an owner or, with none, for all those it reaches.
-function AddKey({ href, none }: { href: string; none: boolean }) {
+// AddKey is a key of GitHub for the repositories of an owner or, with none, for all those it reaches. It never takes the
+// place of one there is, which could not be read again: that one is changed in its row.
+function AddKey({ href, keys }: { href: string; keys: GitHubNow["keys"] }) {
   const [adding, setAdding] = useState(false);
   const [owner, setOwner] = useState("");
   const close = () => {
     setAdding(false);
     setOwner("");
   };
-  const right = !owner || /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(owner);
+  const name = owner ? "github:" + owner.toLowerCase() : "github";
+  const there = keys.some((k) => k.name.toLowerCase() === name);
+  const own = keys.some((k) => k.name === "github");
+  const right = !there && (!owner || /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(owner));
   return (
     <Line
       end={
@@ -150,20 +160,36 @@ function AddKey({ href, none }: { href: string; none: boolean }) {
         )
       }
       id="key-new"
-      says={<Says>{t(none ? "set.c.key.none" : "set.c.key.more")}</Says>}
+      says={<Says>{t(keys.length ? "set.c.key.more" : "set.c.key.none")}</Says>}
       title={t("set.c.key.add")}
     >
       {adding && (
-        <SecretForm close={close} hint={t("settings.keyPaste")} label={t("set.c.key.value")} ready={right} save={saveKey(owner ? "github:" + owner.toLowerCase() : "github")}>
-          <input
-            aria-label={t("set.c.key.owner")}
-            autoComplete="off"
-            className={cn(field, "order-first h-8 w-full px-2.25 py-0 phone:h-app-touch")}
-            onChange={(e) => setOwner(e.target.value.trim())}
-            placeholder={t("set.c.key.owner")}
-            spellCheck={false}
-            value={owner}
-          />
+        <SecretForm
+          before={
+            <>
+              <input
+                aria-label={t(own ? "set.c.key.ownerOnly" : "set.c.key.owner")}
+                autoComplete="off"
+                autoFocus
+                className={cn(field, "h-8 w-full px-2.25 py-0 phone:h-app-touch")}
+                onChange={(e) => setOwner(e.target.value.trim())}
+                placeholder={t(own ? "set.c.key.ownerOnly" : "set.c.key.owner")}
+                spellCheck={false}
+                value={owner}
+              />
+              {there && (
+                <div className="w-full" role="status">
+                  <Says name="there">{owner ? t("set.c.key.there", { owner }) : t("set.c.key.ownThere")}</Says>
+                </div>
+              )}
+            </>
+          }
+          close={close}
+          hint={t("settings.keyPaste")}
+          label={t("set.c.key.value")}
+          ready={right}
+          save={saveKey(name)}
+        >
           <NewKey href={href} name="GitHub" />
         </SecretForm>
       )}
@@ -249,7 +275,7 @@ export function GitHub({ now }: { now: Now }) {
             title={k.owner || t("set.c.key.own")}
           />
         ))}
-        <AddKey href={newKey} none={!g.keys.length} />
+        <AddKey href={newKey} keys={g.keys} />
       </section>
     </>
   );

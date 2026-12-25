@@ -10,7 +10,7 @@ import { SecretForm } from "./SecretForm";
 import { Do, Line, Mark } from "./SettingsBits";
 import { Written } from "./SettingsFields";
 import { Says } from "./SettingsRow";
-import { saveSetting } from "./settingsSave";
+import { removeSetting, saveSetting } from "./settingsSave";
 
 // Taking is whether this device takes notices, or why it cannot.
 type Taking = "push" | "open" | "off" | "offOpen" | "noKeys" | "blocked" | "insecure" | "install" | "none";
@@ -132,10 +132,11 @@ export function Morning({ s }: { s: SettingNow }) {
 }
 
 // Hidden is what kamar does not say whole: the address of the webhook, of which it says the server, and its secret. To
-// change it, it is written again.
-export function Hidden({ s, label }: { s: SettingNow; label: string }) {
+// change it, it is written again. The secret goes with the address: signed says whether there is one.
+export function Hidden({ s, label, signed }: { s: SettingNow; label: string; signed: boolean }) {
   const [writing, setWriting] = useState(false);
   const address = s.key === "notify.webhook.url";
+  const remove = () => (address ? removeSetting(s, t(signed ? "set.hook.goingBoth" : "set.hook.going"), "notify.webhook.secret") : removeSetting(s, t("set.hook.secretGoing")));
   if (writing) return <SecretForm close={() => setWriting(false)} hint={address ? "https://" : undefined} label={label} plain={address} save={(value) => saveSetting(s, value)} />;
   return (
     <>
@@ -144,7 +145,7 @@ export function Hidden({ s, label }: { s: SettingNow; label: string }) {
         {t(s.value ? "settings.keyChange" : "settings.keyAdd")}
       </Do>
       {!!s.value && (
-        <Do name="remove" run={() => void saveSetting(s, "")}>
+        <Do name="remove" run={remove}>
           {t("common.remove")}
         </Do>
       )}

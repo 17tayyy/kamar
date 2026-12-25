@@ -40,14 +40,16 @@ export async function act(run: () => Promise<unknown>, { change, says, sub, fail
 }
 
 // undoable does it once the time to undo it is over: what it changes shows at once, and comes back when the user undoes
-// it or kamar does not take it. undone runs in both cases.
+// it or kamar does not take it. undone runs in both cases. It gives back how to undo it, which does nothing once it is over.
 export function undoable(says: string, run: () => Promise<unknown>, { change, sub, undone, ms = 5000 }: Omit<Said, "failed"> & { undone?: () => void; ms?: number } = {}) {
   const pending = change && apply(change);
   const back = () => {
     pending?.undo();
     undone?.();
   };
+  let over = false;
   const timer = window.setTimeout(async () => {
+    over = true;
     try {
       await run();
       if (pending) pending.done();
@@ -57,16 +59,15 @@ export function undoable(says: string, run: () => Promise<unknown>, { change, su
       toast((e as Error).message, { kind: "error", sub });
     }
   }, ms);
-  const id = toast(says, {
-    sub,
-    kind: "info",
-    ms,
-    undo: () => {
-      window.clearTimeout(timer);
-      dismiss(id);
-      back();
-    },
-  });
+  const undo = () => {
+    if (over) return;
+    over = true;
+    window.clearTimeout(timer);
+    dismiss(id);
+    back();
+  };
+  const id = toast(says, { sub, kind: "info", ms, undo });
+  return undo;
 }
 
 // onTasks changes these tasks wherever they are listed, or takes them out when to gives nothing.
