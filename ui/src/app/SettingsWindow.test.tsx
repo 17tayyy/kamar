@@ -311,6 +311,58 @@ test("the search of the app finds them too, and opens them over the page", async
   expect($('[data-row="chat-idle"]')!.dataset.marked).toBe("");
 });
 
+test("a section that is pressed, or a setting the search of the app opens, takes the place of what was found", async () => {
+  await open("/pulls?settings=agents");
+  const heading = () => $("[data-settings] h1")!.textContent;
+  await find("theme");
+  expect([heading(), hits().length > 0]).toEqual(["Results", true]);
+  await click($('[data-section="general"]'));
+  expect([heading(), hits(), shown()]).toEqual(["General", [], "general"]);
+  expect($<HTMLInputElement>('[aria-label="Find a setting"]')!.value).toBe("");
+  // The one that was open already, too: its address does not change.
+  await find("theme");
+  await click($('[data-section="general"]'));
+  expect([heading(), hits()]).toEqual(["General", []]);
+
+  const fromTheApp = async () => {
+    await find("theme");
+    await key("k", document.activeElement!, { ctrlKey: true });
+    await type($<HTMLInputElement>('[role="combobox"]')!, "stops after");
+    await settle(220);
+    await click(all('[role="option"]').find((o) => o.textContent!.includes("Stops after"))!);
+    await settle(20);
+    expect([heading(), hits(), at()]).toEqual(["General", [], "/pulls?settings=general#opt-chat-idle"]);
+    expect($('[data-row="chat-idle"]')!.dataset.marked).toBe("");
+  };
+  await fromTheApp();
+  await fromTheApp();
+});
+
+test("the pages of before with no section yet are found by their name in both searches", async () => {
+  answers["/auto"] = { schedules: [], guards: [] };
+  await open("/?settings=general");
+  await find("github");
+  expect(hits()).toContain("section:/settings/github");
+  // Both are in Automatic.
+  for (const [name, page] of [
+    ["Scheduled", "page:/schedules"],
+    ["Guards", "page:/guards"],
+  ]) {
+    await find(name);
+    expect(hits()).toEqual([page]);
+    await click($(`[data-hit="${page}"]`));
+    expect([at(), shown()]).toEqual(["/schedules", undefined]);
+    history.replaceState(null, "", "/");
+    await open();
+    await key("/");
+    await type($<HTMLInputElement>('[role="combobox"]')!, name);
+    await settle(220);
+    await click(all('[role="option"]').find((o) => o.textContent === name + "Automatic")!);
+    expect(at()).toBe("/schedules");
+    await key(",", document.body, { ctrlKey: true });
+  }
+});
+
 test("a fold says how many settings it has and how many are not as kamar comes", async () => {
   await open("/?settings=general");
   expect($("[data-fold]")!.textContent).toContain("5 settings · 1 changed");
@@ -375,6 +427,11 @@ test("a model is one of the usual ones, or another that is written", async () =>
   await leave();
   expect(sent[1]).toEqual(["agents.task.model", "claude-opus-9"]);
   expect(trigger().textContent).toBe("Opus 9");
+  // Left with nothing written, the list is back.
+  await pick("Other…");
+  expect(document.activeElement).toBe(field("agents-task-model"));
+  await leave();
+  expect([trigger().textContent, sent.length]).toEqual(["Opus 9", 2]);
 });
 
 test.each([

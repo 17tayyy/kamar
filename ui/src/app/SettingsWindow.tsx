@@ -20,7 +20,7 @@ import { Segs } from "./AutoFields";
 import { Loading } from "./Loading";
 import { focus, iconButton, plainButton, row as barRow, touchButton } from "./look";
 import { choiceName, Control, isWide } from "./SettingsFields";
-import { closeSettings, inWindow, openSettings, putBehind, toGeneral, toList } from "./settingsNav";
+import { closeSettings, inWindow, openSettings, putBehind, toGeneral, toList, useAsked } from "./settingsNav";
 import { hitsOf, rowsOf, sectionGroups, sectionName, wordsOf, type Group, type Hit, type Own, type Row } from "./settingsRows";
 
 // isUnder says that something else is open over the window, such as a question or the list of a setting: Escape is its.
@@ -66,19 +66,20 @@ function useWindow(box: React.RefObject<HTMLDivElement | null>) {
 export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
   const { data, error } = useKept<SettingsData>(windowPath, often);
   const [q, setQ] = useState("");
-  const [seek, setSeek] = useState(0);
   const box = useRef<HTMLDivElement>(null);
   const keys = useWindow(box);
+  const asked = useAsked();
+  const hash = useHash();
   const there = at in elsewhere ? elsewhere[at as keyof typeof elsewhere] : undefined;
   const section: Here | undefined = isHere(at) ? at : phone ? undefined : "general";
   useLayoutEffect(() => {
     if (there) navigate(there, true);
     else if (!inWindow(at) || (at === whole && !phone)) toGeneral();
   }, [at, phone]);
+  // A section or a setting that is asked for, here or in the search of the app, shows in the place of what was found.
+  useLayoutEffect(() => setQ(""), [asked, at, hash]);
 
   const pick = (hit: Hit) => {
-    setQ("");
-    setSeek((n) => n + 1);
     if (hit.to) navigate(hit.to);
     else openSettings(hit.section, hit.row);
   };
@@ -132,7 +133,7 @@ export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
     </button>
   );
   const body = data ? (
-    section && <SectionRows data={data} key={section} section={section} seek={seek} />
+    section && <SectionRows data={data} key={section} section={section} seek={asked} />
   ) : error ? (
     <Message icon={PlugZap} text={error} title={t("frame.failed")}>
       <Button className="phone:h-app-touch" onClick={() => again(windowPath)}>

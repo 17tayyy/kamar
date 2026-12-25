@@ -78,7 +78,7 @@ const settingHit = (h: SettingHit): Hit => ({
   key: "s" + h.key,
   icon: Settings,
   text: h.label,
-  kind: h.key.startsWith("section:") ? t("frame.found.setting") : `${t("frame.found.setting")} · ${sectionName(h.section)}`,
+  kind: h.key.startsWith("page:") ? h.says : h.key.startsWith("section:") ? t("frame.found.setting") : `${t("frame.found.setting")} · ${sectionName(h.section)}`,
   to: h.to ?? settingsOver("/", h.section, h.row),
   open: h.to ? undefined : () => openSettings(h.section, h.row),
 });

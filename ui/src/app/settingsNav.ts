@@ -1,4 +1,4 @@
-import type { MouseEvent } from "react";
+import { useSyncExternalStore, type MouseEvent } from "react";
 import { isHere, settingsOver, whole, withoutSettings } from "~/data/settingsAt";
 import { navigate, path, query } from "~/router";
 
@@ -6,6 +6,15 @@ const address = () => path() + location.search + location.hash;
 
 // depth is how many pages of the browser's history the window took, for closing it to go back to the page behind.
 const depth = () => (history.state as { settings?: number } | null)?.settings ?? 0;
+
+// asked is how many times a section or a setting was asked for, which the address does not say when it is the one it has.
+let asked = 0;
+const hearing = new Set<() => void>();
+const hear = (then: () => void) => {
+  hearing.add(then);
+  return () => void hearing.delete(then);
+};
+export const useAsked = () => useSyncExternalStore(hear, () => asked);
 
 // openSettings opens the window over the page the user is at, or takes the one open to another section. Only going from
 // the list of a phone to a section is a step that Back undoes.
@@ -15,6 +24,8 @@ export function openSettings(section: string = whole, row = "") {
   if (!now) navigate(to, false, { settings: 1 });
   else if (now === whole && section !== whole) navigate(to, false, { settings: depth() + 1 });
   else navigate(to, true, history.state);
+  asked++;
+  hearing.forEach((then) => then());
 }
 
 // settingsLink makes an anchor open a setting over the page the user is at, and still open in a new tab with a modifier key.

@@ -141,14 +141,18 @@ export interface Hit {
   to?: string;
 }
 
-// The pages of before that a section not made yet leads to one of, by the section that will have them.
+// The pages of before that are found by their name too, by the section they go with: those a section not made yet leads to
+// one of, and the two that are in Automatic.
 const pagesOf: Record<string, Section> = {
   repos: "projects",
   secrets: "projects",
   projects: "projects",
   automerge: "projects",
+  github: "connections",
   linear: "connections",
   errors: "connections",
+  schedules: "auto",
+  guards: "auto",
 };
 
 const otherTo = (o: OtherSetting) => `/settings/${o.page}#${anchor(switchOf(o.key))}`;
@@ -166,8 +170,10 @@ export function hitsOf(data: SettingsData | undefined, query: string): Hit[] {
   };
   for (const id of order) look({ key: "section:" + id, label: sectionName(id), says: t("set.section"), section: id, to: isHere(id) ? undefined : elsewhere[id] });
   for (const { label, to } of settingsPages()) {
-    const section = pagesOf[to.slice("/settings/".length)];
-    if (section && label !== sectionName(section)) look({ key: "section:" + to, label, says: t("set.section"), section, to });
+    const section = pagesOf[to.slice(to.lastIndexOf("/") + 1)];
+    if (!section || label === sectionName(section)) continue;
+    if (to.startsWith("/settings/")) look({ key: "section:" + to, label, says: t("set.section"), section, to });
+    else look({ key: "page:" + to, label, says: t("frame.auto"), section, to });
   }
   if (data) {
     for (const section of here) {

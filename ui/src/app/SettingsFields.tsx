@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { modelName, models } from "~/components/chat/ModelPicker";
 import { Select, type SelectOption } from "~/components/work/Select";
 import type { SettingNow } from "~/data/settingsWindow";
@@ -14,7 +14,7 @@ interface WrittenProps {
   label: string;
   value: string;
   save: (text: string) => void;
-  // done runs as the field is left with nothing more to write in it.
+  // done runs as the field is left, with something written in it or not.
   done?: () => void;
   lines?: boolean;
   type?: "text" | "time";
@@ -50,11 +50,12 @@ export function Written({ label, value, save, done, lines, type = "text", mode, 
     "aria-label": label,
     autoComplete: "off",
     className: cn(field, "h-8 px-2.25 py-0 phone:h-app-touch", className),
-    onBlur: () => {
+    onBlur: (e: FocusEvent<HTMLElement>) => {
       const wrote = now.current.typed !== undefined;
       keep();
       setTyped(undefined);
-      if (wrote) done?.();
+      // Going to another window to copy the name leaves the field as it is.
+      if (wrote || document.activeElement !== e.currentTarget) done?.();
     },
     onChange: (e: { target: { value: string } }) => write(e.target.value),
     onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
@@ -93,12 +94,17 @@ const other = " other";
 
 function Model({ s, label }: { s: SettingNow; label: string }) {
   const [writing, setWriting] = useState(false);
+  // toWrite keeps the list from taking the focus back as it closes, when it leaves its place to a field.
+  const toWrite = useRef(false);
   const value = String(s.value ?? "");
   if (writing)
     return (
       <Written
         className="w-52 font-mono"
-        done={() => setWriting(false)}
+        done={() => {
+          toWrite.current = false;
+          setWriting(false);
+        }}
         label={label}
         placeholder={t("set.model")}
         save={(text) => void (text.trim() !== value && saveSetting(s, text.trim()))}
@@ -112,7 +118,12 @@ function Model({ s, label }: { s: SettingNow; label: string }) {
       align="right"
       className={picks}
       label={label}
-      onChange={(m) => (m === other ? setWriting(true) : m !== value && void saveSetting(s, m))}
+      finalFocus={() => !toWrite.current}
+      onChange={(m) => {
+        toWrite.current = m === other;
+        if (toWrite.current) setWriting(true);
+        else if (m !== value) void saveSetting(s, m);
+      }}
       options={[...options, { value: other, label: t("set.other") }]}
       value={value}
     />
