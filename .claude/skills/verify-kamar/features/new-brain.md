@@ -102,8 +102,8 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
   - Correct and undo: `"goto=/brain?work=note:projects/demo/greeting-comments-say-hola.md" "click=[data-fix]"
     "fill=[data-fixing] textarea::The greeting says bye" "click=[data-fix-send]" "wait=[data-said=rewriting]"`, let it go,
     `"wait=[data-said=done]" "click=[data-said=done] button" "click=[data-undo-fix]" "gone=[data-said]"`.
-  - Without plan and failing: `[unclear]` in the words leaves it at `failed`. For `plan`, report the usage of a full plan as
-    plan-limit.md does, before correcting.
+  - Without plan and failing: `[unclear]` in the words leaves it at `failed`. For `plan`, have the plan's usage over its
+    limits before correcting, sent to `/api/worker/usage` as [learned-notes.md](./learned-notes.md) says.
   - Forget: `"click=[data-forget]" "gone=[data-panel=work]"`, and `sleep=5500` before the journey ends, or kamar never hears of
     it. Pressing Undo in the notice before that leaves the note as it was.
   - Teach something new: `"click=[data-teach]" "fill=[data-teach-text]::Prices are shown with taxes" "click=[data-teach-save]"
