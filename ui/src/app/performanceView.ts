@@ -1,14 +1,33 @@
+import { useEffect } from "react";
+import { answers } from "~/data/api";
 import { aliasOf, idOf, type HistoryRow } from "~/data/history";
-import { mondayOf, performanceAddress, viewOf, weekFrom, type Performance } from "~/data/performance";
+import { followed, fromOf, mondayOf, performanceAddress, performancePath, viewOf, weekFrom, type Performance, type SlowName, type View } from "~/data/performance";
 import { t } from "~/i18n";
-import { navigate, query } from "~/router";
+import { projectKey, useStored } from "~/lib/stored";
+import { navigate, query, useAddress } from "~/router";
 import type { Around, Beside, Place } from "./beside";
 import { isPlace } from "./beside";
 import { actionsOfRow, standingOfKind } from "./historyView";
 
+// go changes some of what the address says of the page, and leaves open what is.
+const go = (view: View, replace?: boolean) => navigate(performanceAddress({ ...viewOf(location.search), ...view }, query("work"), fromOf(location.search)), replace);
+
 // goTo shows a week, with the repository and what is open as they are.
-export function goTo(data: Performance, week: string) {
-  navigate(performanceAddress({ ...viewOf(location.search), week: week === data.now ? undefined : week }, query("work")), true);
+export const goTo = (data: Performance, week: string) => go({ week: week === data.now ? undefined : week }, true);
+
+// unfold shows the works of a row of what slows kamar down, in the place of those of any other; with none, it folds it.
+export const unfold = (slow?: SlowName) => go({ slow }, true);
+
+// useSlowGone takes the unfolded row off the address once kamar answers that there is none, and not while the page still has
+// what was there before.
+export function useSlowGone(data: Performance) {
+  const address = useAddress();
+  const project = useStored(projectKey);
+  const { slow } = viewOf(address);
+  const gone = !!slow && answers(performancePath(address, project), data) && !data.slow?.some((r) => r.row === slow);
+  useEffect(() => {
+    if (gone) unfold();
+  }, [gone]);
 }
 
 // step goes some weeks from the one asked for, which may not have come yet.
@@ -23,22 +42,22 @@ export function askedWeek(data: Performance, address: string) {
   return monday && monday < data.now ? monday : data.now;
 }
 
-export function pickRepo(repo?: string) {
-  navigate(performanceAddress({ ...viewOf(location.search), repo }, query("work")));
-}
+export const pickRepo = (repo?: string) => go({ repo });
 
-// actionsOfTop are what the menu of a costliest work has. Deleting one is for the history, which has it whatever it cost.
+// actionsOfTop are what the menu of a work of the page has. Deleting one is for the history, which has it whatever it cost.
 export const actionsOfTop = (r: HistoryRow) => actionsOfRow(r).filter((a) => a.does !== "delete");
 
-// usePerformanceBeside is the page as the one something opens beside: J and K go through the works that cost the most.
+// usePerformanceBeside is the page as the one something opens beside: J and K go through the list it was opened from, all of
+// it, also what the page has yet to show.
 export function usePerformanceBeside(data: Performance | undefined, { id, address }: Around): Beside {
-  const list = (data?.top ?? []).map((r): Place => ({
+  const { from, rows } = data ? followed(data, address) : { from: undefined, rows: [] };
+  const list = rows.map((r): Place => ({
     id: idOf(r)!,
     alias: aliasOf(r),
     title: r.title,
     project: r.project,
     standing: r.kind && standingOfKind(r.kind),
-    where: t("perf.where"),
+    where: t(from ? `perf.slow.where.${from}` : "perf.where"),
     actions: () => actionsOfTop(r),
     row: r,
   }));
@@ -49,7 +68,7 @@ export function usePerformanceBeside(data: Performance | undefined, { id, addres
     at: list.find((p) => isPlace(p, id)),
     list,
     review: [],
-    address: (p) => performanceAddress(view, p.id),
+    address: (p) => performanceAddress(view, p.id, from),
     closed: performanceAddress(view),
     seen: '[data-performance] [data-row][aria-current="true"]',
   };
