@@ -87,7 +87,9 @@ note at `rewriting`.
 - Correcting a note again before it is rewritten puts the new words in place of the first ones. With the same words it
   only asks for the rewriting again, `failed` or not, and answers with the `op` of the first; but once the note is rewritten it is a new correction: `waiting`, with the words in
   front again. The double then writes the same note, so the first correction holds as before, `done`.
-- A merge that waited when the user corrects a note it would put aside is dropped with `corregida`.
+- A merge that waited when the user corrects a note it would put aside is dropped with `corregida`, also when it knows the
+  note by a name or a path it had before, or another shelf has a note called the same. A forgotten note is known by its
+  old names, paths and shelves too.
 - Undoing refuses with 409 once somebody changed the note after the correction, even before the agent wrote it again,
   and leaves it as it is. A new name or shelf is a change too; the day kamar last found it to hold, its `verified`, and
   archiving it are not.
