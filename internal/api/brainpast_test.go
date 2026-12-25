@@ -758,6 +758,38 @@ func TestBackAtEachVersionANoteHasTheCorrectionItHadThen(t *testing.T) {
 	}
 }
 
+// What the user taught is of the note at each of its versions: going back to one, undoing it, or forgetting the note and
+// having it back leaves what they said as it was.
+func TestANoteTheUserTaughtIsStillTheirsAtEachOfItsVersions(t *testing.T) {
+	k := setupBrain(t)
+	k.fill()
+	path := k.post("/api/wong/notes/teach", map[string]string{"text": "The export runs at night."}, 200)["path"].(string)
+	ref := strings.TrimSuffix(path[strings.LastIndex(path, "/")+1:], ".md")
+	holds := func(when string) {
+		t.Helper()
+		if w, err := k.s.Store.WordsOn(path); err != nil || w == nil || !w.Taught() || w.Said != "The export runs at night." {
+			t.Errorf("%s, what holds is %+v, %v", when, w, err)
+		}
+	}
+	undo := func() {
+		t.Helper()
+		k.post(fmt.Sprintf("/api/brain/change/%d/undo", k.seqs(ref)[0]), map[string]string{}, 200)
+	}
+	taught := k.seqs(ref)[0]
+	k.note(path, "decision", "The export runs at two.", "", 0)
+	k.note(path, "decision", "The export runs at three.", "", 0)
+	holds("edited")
+	undo()
+	holds("with an edit undone")
+	k.post(fmt.Sprintf("/api/brain/change/%d/back", taught), map[string]string{"base": k.sha(path)}, 200)
+	holds("back at what they taught")
+	undo()
+	holds("with that undone")
+	k.post("/api/wong/notes/forget", map[string]string{"path": path}, 200)
+	k.post("/api/wong/notes/recover", map[string]string{"path": path}, 200)
+	holds("forgotten and back")
+}
+
 func TestANoteMovedBackToWhereOneWasForgottenHasItsCorrectionAgain(t *testing.T) {
 	const rows = "projects/backend/rows.md"
 	k := setupBrain(t)
