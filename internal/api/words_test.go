@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -87,4 +88,60 @@ func TestCorrectingForgettingAndRecoveringANoteThroughTheAPI(t *testing.T) {
 	call("POST", "/api/wong/notes/recover", `{"path":"deploy"}`, 404)
 	call("POST", "/api/wong/notes/correct", `{"path":"deploy","text":" "}`, 422)
 	call("POST", "/api/wong/notes/correct", `{"path":"nowhere","text":"x"}`, 404)
+}
+
+func TestAPushTakesWhatTheUserSaidOfANoteToTheFileAComputerMovedItTo(t *testing.T) {
+	const from, to = "projects/acme/webhook-retries.md", "projects/acme/failed-webhooks.md"
+	const was = "---\nname: Webhook retries\ndescription: Webhooks are sent again three times before they are given up\nkind: pitfall\nscope: project:acme\n" +
+		"sources:\n  - file:api/hooks.go\n---\n\nEach try waits twice as long as the one before.\n"
+	for name, c := range map[string]struct {
+		move            func(string) string
+		moves, removing bool
+	}{
+		"renamed": {func(s string) string { return strings.Replace(s, "name: Webhook retries", "name: failed-webhooks", 1) }, true, true},
+		"renamed and changed": {func(s string) string {
+			return strings.Replace(strings.Replace(s, "name: Webhook retries", "name: failed-webhooks", 1), "twice as long as", "longer than", 1)
+		}, true, true},
+		"renamed, and refused": {func(s string) string {
+			return strings.Replace(strings.Replace(s, "name: Webhook retries", "name: failed-webhooks", 1), "sources:\n  - file:api/hooks.go\n", "", 1)
+		}, false, false},
+		"another note": {func(string) string {
+			return "---\nname: failed-webhooks\ndescription: They drink tea without milk\nkind: preference\nscope: project:acme\n---\n\nGreen, in the mornings.\n"
+		}, false, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			k := setup(t)
+			k.pair()
+			b := memory.Brain{Store: k.s.Store}
+			if p, err := b.Create("acme", []byte(was), "PC"); err != nil || p != from {
+				t.Fatal(p, err)
+			}
+			if _, _, err := b.Correct("phone", from, "Five times.", false); err != nil {
+				t.Fatal(err)
+			}
+			f, _ := k.s.Store.BrainFile(from)
+			code, body := k.do("GET", "/api/brain/version?"+url.Values{"path": {from}, "sha": {f.Sha}}.Encode(), "")
+			var version struct{ Content []byte }
+			if json.Unmarshal([]byte(body), &version); code != 200 || string(version.Content) != string(f.Content) {
+				t.Errorf("the version a computer has = %d %s", code, body)
+			}
+			if code, _ := k.do("GET", "/api/brain/version?"+url.Values{"path": {to}, "sha": {f.Sha}}.Encode(), ""); code != 404 {
+				t.Errorf("a version of a file that never had it = %d", code)
+			}
+			// The removal comes first, and is answered in its place.
+			push, _ := json.Marshal(map[string]any{"uploads": []brainUpload{{Path: from, Base: f.Sha, Removed: true}, {Path: to, Content: []byte(c.move(string(f.Content)))}}})
+			var got struct{ Results []brainResult }
+			code, body = k.do("POST", "/api/brain/push", string(push))
+			if json.Unmarshal([]byte(body), &got); code != 200 || len(got.Results) != 2 || got.Results[0].Path != from || (got.Results[0].Error == "") != c.removing {
+				t.Fatalf("the push = %d %s", code, body)
+			}
+			there, _ := k.s.Store.WordsOn(to)
+			if left, _ := k.s.Store.WordsOn(from); (there != nil) != c.moves || (left == nil) != c.moves {
+				t.Errorf("the words where it went = %+v, and where it was = %+v", there, left)
+			}
+			if _, err := k.s.Store.BrainFile(from); (err != nil) != c.removing {
+				t.Errorf("the note where it was: %v", err)
+			}
+		})
+	}
 }
