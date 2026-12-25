@@ -17,8 +17,8 @@ and by repository, what slows it down and what it cost. It is drawn from one ans
 - `perf-cost`: the bars, the total, the median, where it goes and the five that cost the most.
 - `perf-open`: one of those, or of a row of `perf-slow`, opens at the right, with `J`, `K`, `F` and `Esc` as in the history.
   Right click or a long press on it has the menu of the history, without deleting.
-- `perf-moved`: `/metrics` and `?tab=summary|weeks|tasks` open here. `?tab=notes` still opens the page of before inside the
-  frame, and the line at the foot leads to it.
+- `perf-moved`: `/metrics` and `?tab=summary|weeks|tasks` open here. `?tab=notes`, where the line at the
+  foot leads, opens the most useful notes in [the brain](./new-brain.md).
 
 ## How to get to it (user POV)
 
@@ -54,7 +54,7 @@ start `kamar serve` again, which keeps the measure of those that have none.
   tasks whose reports have rounds with `Told`, `Cut`, `Minors`, failed `Gates` and findings, rows in `task_replies` and
   `task_messages`, and for the pull requests in `merge_misses`, or give the answer with `answer=/performance::<file>`.
 - **The addresses of before.** `"goto=/settings/performance?tab=weeks" "wait=[data-performance]"`, and
-  `"goto=/settings/performance?tab=notes" "wait=[role=tab][aria-selected=true]"`.
+  `"goto=/settings/performance?tab=notes" "wait=[data-list=useful]" "url=/brain?by=useful"`. The line at the foot, `"click=[data-notes]"`, too.
 - **On a phone.** `VK_SIZE=390x844 VK_TOUCH=1`, with `'click=[aria-label="Open the sidebar"]'` before the switch and
   `"click=[data-pop-opens=more]" "click=[data-pop] [data-page=performance]"` to get there. A project is left from the menu its
   name opens: `"click=[data-phone-project]" "click=[data-pop] button:has-text(\"All\")"`.

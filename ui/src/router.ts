@@ -2,7 +2,7 @@ import { useSyncExternalStore, type MouseEvent } from "react";
 import { historyAddress, releaseId } from "./data/history";
 import { newAppKey, stored } from "./lib/stored";
 import { brainHome } from "./data/brainPage";
-import { brainMoved, brainPath, notesMoved } from "./work/notes";
+import { brainMoved, brainPath, notesMoved, servingMoved } from "./work/notes";
 
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((l) => l());
@@ -60,7 +60,7 @@ export function moved(to: string): string {
     const schedule = q.get("schedule");
     return guard ? "/guards?open=" + encodeURIComponent(guard) : "/schedules" + (schedule ? "?open=" + encodeURIComponent(schedule) : "");
   }
-  return pagesMoved[page] ? pagesMoved[page] + (search && "?" + search) + hash : to;
+  return servingMoved(pagesMoved[page] ? pagesMoved[page] + (search && "?" + search) + hash : to);
 }
 
 function inApp(to: string): boolean {

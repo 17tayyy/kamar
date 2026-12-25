@@ -47,6 +47,12 @@ test("the notes of the brain open in the page each app has for them", () => {
     ["/brain", "/settings/brain", "/brain"],
     ["/brain?q=the+cart&kind=how", "/settings/brain?view=notes&find=the%20cart", "/brain?q=the+cart&kind=how"],
     ["/brain?work=note:me/a.md", "/settings/brain?view=notes&note=me%2Fa.md", "/brain?work=note:me/a.md"],
+    // How the notes serve is a tab of the performance there, and lists of the page here.
+    ["/settings/performance?tab=notes", "/settings/performance?tab=notes", "/brain?by=useful"],
+    ["/metrics?tab=notes", "/settings/performance?tab=notes", "/brain?by=useful"],
+    ["/brain?by=useful", "/settings/performance?tab=notes", "/brain?by=useful"],
+    ["/brain?by=failing&kind=pitfall", "/settings/performance?tab=notes", "/brain?by=failing&kind=pitfall"],
+    ["/settings/performance?tab=weeks", "/settings/performance?tab=weeks", "/settings/performance?tab=weeks"],
     ["/brain?work=note:a-note", "/settings/brain?view=notes&find=a-note", "/brain?work=note:a-note"],
     ["/settings/brain", "/settings/brain", "/settings/brain"],
     ["/settings/brain?view=health", "/settings/brain?view=health", "/settings/brain?view=health"],
