@@ -673,7 +673,7 @@ func TestANameAnotherNoteHasSaysSo(t *testing.T) {
 	if got := k.post(fmt.Sprintf("/api/brain/change/%d/back", first), map[string]string{"base": k.sha("projects/backend/rows.md")}, 409); got["code"] != "taken" {
 		t.Errorf("going back to a name another note has = %v", got)
 	}
-	if got := k.post(fmt.Sprintf("/api/brain/change/%d/undo", k.seqs("rows")[0]), map[string]string{}, 409); got["error"] == "" {
+	if got := k.post(fmt.Sprintf("/api/brain/change/%d/undo", k.seqs("rows")[0]), map[string]string{}, 409); got["code"] != "taken" {
 		t.Errorf("undoing the renaming = %v", got)
 	}
 	if got := k.post(fmt.Sprintf("/api/brain/change/%d/back", first), map[string]string{"base": "old"}, 409); got["code"] != nil {

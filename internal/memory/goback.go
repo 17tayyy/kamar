@@ -59,6 +59,17 @@ func (b Brain) Before(v LifeVersion) ([]byte, error) {
 	}
 }
 
+// free refuses to take a note back to where a version of it came from when another one is there now.
+func (b Brain) free(v LifeVersion) error {
+	if v.From == "" {
+		return nil
+	}
+	if _, err := b.Store.BrainFile(v.From); err == nil {
+		return refuse(ErrTaken, "There is already a note at %s. Rename one of them first.", v.From)
+	}
+	return nil
+}
+
 // reverts are the writes that undo the last change of a note by itself, refused once something changed since. One that gave
 // the note another name goes back with the links of the notes that followed it there, and with nothing else of theirs.
 func (b Brain) reverts(vs []store.BrainChange, last LifeVersion) ([]store.BrainWrite, error) {
@@ -73,8 +84,8 @@ func (b Brain) reverts(vs []store.BrainChange, last LifeVersion) ([]store.BrainW
 	}
 	ws := []store.BrainWrite{{Path: last.Path, Base: last.Sha, Content: was}}
 	if last.From != "" {
-		if _, err := b.Store.BrainFile(last.From); err == nil {
-			return nil, refuse(ErrTaken, "There is already a note at %s. Rename one of them first.", last.From)
+		if err := b.free(last); err != nil {
+			return nil, err
 		}
 		ws = []store.BrainWrite{{Path: last.From, Content: was}, {Path: last.Path, Base: last.Sha}}
 	}
@@ -146,6 +157,9 @@ func (b Brain) UndoLast(life *Life, seq int64, machine string) (string, error) {
 		return "", err
 	}
 	if !alone(vs, last) {
+		if err := b.free(last); err != nil {
+			return "", err
+		}
 		return b.Undo(seq, machine)
 	}
 	ws, err := b.reverts(vs, last)
