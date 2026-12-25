@@ -1374,3 +1374,55 @@ func TestAMergeThatWaitedDoesNotTakeInACorrectedNoteThatMovedSince(t *testing.T)
 		t.Errorf("a merge with another note of that name: %v", err)
 	}
 }
+
+func TestACorrectedNoteGoesBackToWhereAnotherCorrectionWas(t *testing.T) {
+	for name, there := range map[string]func(*Strange) (func() error, error){
+		"archived": func(s *Strange) (func() error, error) {
+			to, _, err := s.brain().ArchiveNote("PC", portPath, false)
+			return func() error { _, _, err := s.brain().ArchiveNote("PC", to, true); return err }, err
+		},
+		"renamed": func(s *Strange) (func() error, error) {
+			to, _, err := s.brain().RenameNote("PC", portPath, "listening-port")
+			return func() error { _, _, err := s.brain().RenameNote("PC", to, "api-port"); return err }, err
+		},
+	} {
+		s, _ := saidFixture(t)
+		correct(t, s, said)
+		rewriteNow(t, s)
+		if _, err := s.brain().UndoCorrection("PC", portPath); err != nil {
+			t.Fatal(err)
+		}
+		again := correct(t, s, said)
+		rewriteNow(t, s)
+		now := content(t, s, portPath)
+		back, err := there(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := back(); err != nil {
+			t.Fatalf("%s, and back where a correction the user undid was: %v", name, err)
+		}
+		if w := wordsOn(t, s, portPath); w.ID != again.ID || w.State != store.WordsDone || content(t, s, portPath) != now {
+			t.Errorf("%s and back = %+v", name, w)
+		}
+		if _, err := s.brain().UndoCorrection("PC", portPath); err != nil || content(t, s, portPath) != portNote {
+			t.Errorf("%s and back, undoing the correction: %v", name, err)
+		}
+	}
+
+	// The words of a note that was deleted do not keep another one from its place.
+	s, _ := saidFixture(t)
+	correct(t, s, said)
+	if _, err := s.brain().DeleteNote("PC", portPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.CorrectNote("PC", proxyPath, "Each service has its own certificate."); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.brain().RenameNote("PC", proxyPath, "api-port"); err != nil {
+		t.Fatal(err)
+	}
+	if w := wordsOn(t, s, portPath); w.Said != "Each service has its own certificate." || w.Origin != proxyPath {
+		t.Errorf("a corrected note in the place of a deleted one = %+v", w)
+	}
+}

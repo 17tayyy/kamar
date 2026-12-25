@@ -182,15 +182,6 @@ func (s *Store) MoveWords(from, to string) error {
 // text had its rewriting undone, and back at the one the agent left it is rewritten again; and one written anew with the
 // words still in front, as by a computer that had it so while an agent wrote it again, is still to rewrite.
 func followNotes(tx *sql.Tx, writes []BrainWrite) error {
-	for _, w := range writes {
-		if err := holdAgain(tx, w); err != nil {
-			return err
-		}
-	}
-	live, err := liveWords(tx)
-	if err != nil || len(live) == 0 {
-		return err
-	}
 	written := map[string][]byte{}
 	var made []string
 	for _, w := range writes {
@@ -198,6 +189,31 @@ func followNotes(tx *sql.Tx, writes []BrainWrite) error {
 		if w.Content != nil && w.Base == "" && path.Base(w.Path) != "MEMORY.md" {
 			made = append(made, w.Path)
 		}
+	}
+	live, err := liveWords(tx)
+	if err != nil {
+		return err
+	}
+	// moved are the words of the notes the operation took elsewhere, by where.
+	moved := map[string]Words{}
+	for _, w := range live {
+		if content, wrote := written[w.Path]; wrote && content == nil && w.Kind == Corrected {
+			if to := wentTo(w.Path, made); to != "" {
+				moved[to] = w
+			}
+		}
+	}
+	for _, w := range writes {
+		// A note that comes with words of its own keeps them, whatever the one that was there before had.
+		if _, ok := moved[w.Path]; ok {
+			continue
+		}
+		if err := holdAgain(tx, w); err != nil {
+			return err
+		}
+	}
+	if live, err = liveWords(tx); err != nil {
+		return err
 	}
 	for _, w := range live {
 		content := written[w.Path]
@@ -234,15 +250,12 @@ func followNotes(tx *sql.Tx, writes []BrainWrite) error {
 			}
 		}
 	}
-	for _, w := range live {
-		content, wrote := written[w.Path]
-		if !wrote || content != nil || w.Kind != Corrected {
-			continue
+	for to, w := range moved {
+		if _, err := tx.Exec(`UPDATE note_words SET ended = ?, rev = rev + 1 WHERE path = ? AND ended = ''`, stamp(time.Now()), to); err != nil {
+			return err
 		}
-		if to := wentTo(w.Path, made); to != "" {
-			if _, err := tx.Exec(`UPDATE note_words SET path = ?, rev = rev + 1 WHERE id = ? AND ended = ''`, to, w.ID); err != nil {
-				return err
-			}
+		if _, err := tx.Exec(`UPDATE note_words SET path = ?, rev = rev + 1 WHERE id = ? AND ended = ''`, to, w.ID); err != nil {
+			return err
 		}
 	}
 	return nil
