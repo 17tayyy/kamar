@@ -362,7 +362,8 @@ export function BrainPage({ data, frame }: { data: BrainData; frame: FrameData }
     toEnd();
     if (typeof ResizeObserver === "undefined") return;
     const sizes = new ResizeObserver(toEnd);
-    sizes.observe(el);
+    // Its types too: they take more room as their counts grow.
+    for (const x of [el, ...el.children]) sizes.observe(x);
     return () => sizes.disconnect();
   }, [past]);
   const none = !data.cards.length && !ask.q;

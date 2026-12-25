@@ -292,6 +292,32 @@ test("while it is on, its button stays in sight where the filter does not fit", 
   wide.mockRestore();
 });
 
+test("its button stays in sight as the counts of the filter grow", async () => {
+  const sizes: { seen: Element[]; tell: () => void }[] = [];
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      seen: Element[] = [];
+      constructor(readonly tell: () => void) {
+        sizes.push(this);
+      }
+      observe(x: Element) {
+        this.seen.push(x);
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const wide = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(680);
+  await open();
+  const filters = $("[data-brain-filters]")!;
+  wide.mockReturnValue(688);
+  sizes.filter((s) => s.seen.includes($("[data-brain-kind=all]")!.parentElement!)).forEach((s) => s.tell());
+  expect(filters.scrollLeft).toBe(688);
+  wide.mockRestore();
+  vi.unstubAllGlobals();
+});
+
 test("words search the notes again", async () => {
   await open();
   const field = $("[data-brain-search]") as HTMLInputElement;
