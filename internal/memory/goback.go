@@ -59,6 +59,67 @@ func (b Brain) Before(v LifeVersion) ([]byte, error) {
 	}
 }
 
+// reverts are the writes that undo the last change of a note by itself, refused once something changed since. One that gave
+// the note another name goes back with the links of the notes that followed it there, and with nothing else of theirs.
+func (b Brain) reverts(vs []store.BrainChange, last LifeVersion) ([]store.BrainWrite, error) {
+	if seq, err := b.Store.BrainLatest(last.Path); err != nil {
+		return nil, err
+	} else if seq != last.Seq {
+		return nil, refuse(ErrNotLatest, changedSince)
+	}
+	was, err := b.Before(last)
+	if err != nil {
+		return nil, err
+	}
+	ws := []store.BrainWrite{{Path: last.Path, Base: last.Sha, Content: was}}
+	if last.From != "" {
+		if _, err := b.Store.BrainFile(last.From); err == nil {
+			return nil, refuse(ErrTaken, "There is already a note at %s. Rename one of them first.", last.From)
+		}
+		ws = []store.BrainWrite{{Path: last.From, Content: was}, {Path: last.Path, Base: last.Sha}}
+	}
+	if i := slices.IndexFunc(vs, func(v store.BrainChange) bool { return v.Seq == last.Seq }); i < 0 || !renamed(last, was, vs[i].Content) {
+		return ws, nil
+	}
+	for _, v := range vs {
+		if !IsNote(v.Path) || v.Path == last.Path || v.Path == last.From || v.Sha == "" {
+			continue
+		}
+		prev, ok, err := b.Store.BrainPrevious(v)
+		if err != nil {
+			return nil, err
+		}
+		if !ok || prev.Sha == "" || unnamed(prev.Content) != unnamed(v.Content) {
+			continue
+		}
+		if seq, err := b.Store.BrainLatest(v.Path); err != nil {
+			return nil, err
+		} else if seq != v.Seq {
+			return nil, refuse(ErrNotLatest, "The note at %s, which links to this one, changed since, so nothing was undone.", v.Path)
+		}
+		ws = append(ws, store.BrainWrite{Path: v.Path, Base: v.Sha, Content: prev.Content})
+	}
+	return ws, nil
+}
+
+// renamed says whether a version gave its note another name, or the name of another file.
+func renamed(v LifeVersion, was, is []byte) bool {
+	if v.From != "" && path.Base(v.From) != path.Base(v.Path) {
+		return true
+	}
+	before, err := note.Parse(was)
+	if err != nil {
+		return false
+	}
+	after, err := note.Parse(is)
+	return err == nil && before.Name != after.Name
+}
+
+// unnamed is a note without the names its links say.
+func unnamed(content []byte) string {
+	return note.OutsideCode(string(content), func(s string) string { return note.WikiLinkRE.ReplaceAllString(s, "[[|$2]]") })
+}
+
 // Undoes says whether the last change of a note can be undone: nothing changed since what it wrote.
 func (b Brain) Undoes(life *Life) bool {
 	last := life.Versions[len(life.Versions)-1]
@@ -69,15 +130,8 @@ func (b Brain) Undoes(life *Life) bool {
 	if !alone(vs, last) {
 		return b.Latest(vs)
 	}
-	seq, err := b.Store.BrainLatest(last.Path)
-	if err != nil || seq != last.Seq {
-		return false
-	}
-	if last.From == "" {
-		return true
-	}
-	_, err = b.Store.BrainFile(last.From)
-	return err != nil
+	_, err = b.reverts(vs, last)
+	return err == nil
 }
 
 // UndoLast undoes the last change of a note, which is the version seq, and not what the same operation did to others that
@@ -94,23 +148,13 @@ func (b Brain) UndoLast(life *Life, seq int64, machine string) (string, error) {
 	if !alone(vs, last) {
 		return b.Undo(seq, machine)
 	}
-	was, err := b.Before(last)
+	ws, err := b.reverts(vs, last)
 	if err != nil {
 		return "", err
 	}
 	sn, err := b.Snapshot()
 	if err != nil {
 		return "", err
-	}
-	if sn.Files[last.Path].Sha != last.Sha {
-		return "", refuse(ErrNotLatest, changedSince)
-	}
-	ws := []store.BrainWrite{{Path: last.Path, Base: last.Sha, Content: was}}
-	if last.From != "" {
-		if _, taken := sn.Files[last.From]; taken {
-			return "", refuse(ErrTaken, "There is already a note at %s. Rename one of them first.", last.From)
-		}
-		ws = []store.BrainWrite{{Path: last.From, Content: was}, {Path: last.Path, Base: last.Sha}}
 	}
 	op := store.NewOp("undo")
 	return op, b.commit(machine, op, sn.reindexed(ws))

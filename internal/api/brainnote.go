@@ -491,6 +491,16 @@ func (r *brainReads) changes(life *memory.Life) ([]brainChange, error) {
 		if _, ok := nights[v.Op]; ok || strange.OfLibrarian(v.Op) {
 			p.By = pastNight
 		}
+		if p.What == pastCorrected && strings.HasPrefix(v.Op, memory.OpTeachInto+":") {
+			// The note that was corrected is the first it writes: the others only linked to the one taught.
+			vs, err := r.Store.BrainOp(v.Op)
+			if err != nil {
+				return nil, err
+			}
+			if len(vs) > 0 && vs[0].Seq != v.Seq {
+				p.What = pastChanged
+			}
+		}
 		rows = append(rows, p)
 	}
 	if err := r.name(rows); err != nil {

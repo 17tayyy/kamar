@@ -228,10 +228,16 @@ func TestWhatChangedGoesWithTheFiltersAndOnToItsEnd(t *testing.T) {
 		}
 	}
 	all := k.brain("?view=changes&limit=200")
+	if n := len(all.past()); all.Changes != n || n < 10 {
+		t.Errorf("it counts %d changes, and there are %d", all.Changes, n)
+	}
 	var on []string
 	pages := 0
 	for next := ""; pages == 0 || next != ""; pages++ {
 		v := k.brain("?view=changes&limit=3&after=" + next)
+		if pages == 0 && v.Changes != all.Changes {
+			t.Errorf("the first three say there are %d changes, want %d", v.Changes, all.Changes)
+		}
 		if pages == 1 {
 			// What comes in meanwhile moves nothing.
 			k.note("projects/backend/fresh.md", "pitfall", "New.", "", 0)
@@ -508,6 +514,143 @@ func TestGoingBackTakesTheNameAndStaysOnTheShelf(t *testing.T) {
 	got := k.post(fmt.Sprintf("/api/brain/change/%d/back", first), map[string]string{"base": k.sha("projects/frontend/rows.md")}, 200)
 	if got["path"] != "projects/frontend/limit.md" || !strings.Contains(k.content("projects/frontend/limit.md"), "project:frontend") || !strings.Contains(k.content("projects/backend/cents.md"), "[[limit]]") {
 		t.Errorf("back with its name = %v\n%s", got, k.content("projects/backend/cents.md"))
+	}
+}
+
+// told are the changes of a note as its panel tells them, the latest first: what each was, what it did to it and who made it.
+func (k brainKit) told(ref string) []string {
+	var out []string
+	for _, c := range k.open(ref).Changes {
+		out = append(out, c.Is+" "+c.What+" "+c.Who)
+	}
+	return out
+}
+
+func TestANoteThatOnlyFollowsAnotherDoesNotSayWhatHappenedToIt(t *testing.T) {
+	k := setupBrain(t)
+	k.fill()
+	b := memory.Brain{Store: k.s.Store}
+	const cents = "projects/backend/cents.md"
+	k.note(cents, "decision", "See [[limit]] before.", "", 0)
+	top := func(ref string, n int, want ...string) {
+		t.Helper()
+		if got := k.told(ref)[:n]; !slices.Equal(got, want) {
+			t.Errorf("the changes of %s are %q, want %q", ref, got, want)
+		}
+	}
+
+	k.post("/api/wong/notes/forget", map[string]string{"path": limitPath}, 200)
+	if strings.Contains(k.content(cents), "[[limit]]") {
+		t.Fatal("the note still links to the one forgotten")
+	}
+	top("cents", 1, "changed edited user")
+	forgotten := k.seqs("limit")[0]
+	if got := k.told("limit")[0]; got != "forgotten deleted user" {
+		t.Errorf("the note forgotten says %q", got)
+	}
+	k.post(fmt.Sprintf("/api/brain/change/%d/undo", forgotten), map[string]string{}, 200)
+	if !strings.Contains(k.content(cents), "[[limit]]") {
+		t.Fatal("the link did not come back")
+	}
+	top("cents", 2, "changed edited user", "changed edited user")
+	top("limit", 1, "recovered restored user")
+
+	first := k.seqs("limit")[len(k.seqs("limit"))-1]
+	if _, _, err := b.RenameNote("phone", "limit", "rows"); err != nil {
+		t.Fatal(err)
+	}
+	top("cents", 1, "changed relinked user")
+	k.post(fmt.Sprintf("/api/brain/change/%d/back", first), map[string]string{"base": k.sha("projects/backend/rows.md")}, 200)
+	top("limit", 1, "restored restored user")
+	top("cents", 1, "changed relinked user")
+	k.post(fmt.Sprintf("/api/brain/change/%d/undo", k.seqs("limit")[0]), map[string]string{}, 200)
+	top("rows", 1, "undone undone user")
+	top("cents", 1, "changed relinked user")
+	for _, line := range k.changes("&limit=200") {
+		if strings.Contains(line, "cents") && strings.HasSuffix(line, "user") {
+			t.Errorf("the list has a line of a note that only followed another: %q", line)
+		}
+	}
+}
+
+func TestANameGivenBackAndForthTakesTheLinksWithIt(t *testing.T) {
+	const cents, rows = "projects/backend/cents.md", "projects/backend/rows.md"
+	for name, rename := range map[string]func(k brainKit, b memory.Brain) error{
+		"a renaming": func(k brainKit, b memory.Brain) error {
+			_, _, err := b.RenameNote("phone", "limit", "rows")
+			return err
+		},
+		"a change the reviewer approved": func(k brainKit, b memory.Brain) error {
+			_, _, err := b.RewriteRenamed("reviewer", "reviewed", memory.Rewrite{Path: limitPath, Base: k.sha(limitPath), Content: []byte(k.content(limitPath))}, "rows")
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			k := setupBrain(t)
+			k.fill()
+			b := memory.Brain{Store: k.s.Store}
+			k.note(cents, "decision", "See [[limit]].", "", 0)
+			first := k.seqs("limit")[0]
+			if err := rename(k, b); err != nil {
+				t.Fatal(err)
+			}
+			at := func(when, path, link string) {
+				t.Helper()
+				if k.content(path) == "" || !strings.Contains(k.content(cents), "[["+link+"]]") {
+					t.Fatalf("%s, the note is not at %s or the link is another:\n%s", when, path, k.content(cents))
+				}
+			}
+			undo := func(ref string) {
+				t.Helper()
+				seq := k.seqs(ref)[0]
+				if c := k.change(seq); c.Can != canUndo {
+					t.Fatalf("the last change of %s offers %+v", ref, c)
+				}
+				k.post(fmt.Sprintf("/api/brain/change/%d/undo", seq), map[string]string{}, 200)
+			}
+			at("renamed", rows, "rows")
+			undo("rows")
+			at("undone", limitPath, "limit")
+			undo("limit")
+			at("with the undoing undone", rows, "rows")
+			undo("rows")
+			at("undone a third time", limitPath, "limit")
+			undo("limit")
+
+			k.post(fmt.Sprintf("/api/brain/change/%d/back", first), map[string]string{"base": k.sha(rows)}, 200)
+			at("back at the first version", limitPath, "limit")
+			undo("limit")
+			at("with the going back undone", rows, "rows")
+
+			// Once who links to it changed, there is nothing to press, and nothing is left halfway.
+			k.note(cents, "decision", "See [[rows]], and more.", "", 0)
+			last := k.seqs("rows")[0]
+			if c := k.change(last); c.Can != "" {
+				t.Errorf("once a note that followed it changed = %+v", c)
+			}
+			k.post(fmt.Sprintf("/api/brain/change/%d/undo", last), map[string]string{}, 409)
+			at("not undone", rows, "rows")
+		})
+	}
+}
+
+func TestANameAnotherNoteHasSaysSo(t *testing.T) {
+	k := setupBrain(t)
+	k.fill()
+	b := memory.Brain{Store: k.s.Store}
+	first := k.seqs("limit")[0]
+	if _, _, err := b.RenameNote("phone", "limit", "rows"); err != nil {
+		t.Fatal(err)
+	}
+	k.note(limitPath, "pitfall", "Another note took the name.", "", 0)
+	if got := k.post(fmt.Sprintf("/api/brain/change/%d/back", first), map[string]string{"base": k.sha("projects/backend/rows.md")}, 409); got["code"] != "taken" {
+		t.Errorf("going back to a name another note has = %v", got)
+	}
+	if got := k.post(fmt.Sprintf("/api/brain/change/%d/undo", k.seqs("rows")[0]), map[string]string{}, 409); got["error"] == "" {
+		t.Errorf("undoing the renaming = %v", got)
+	}
+	if got := k.post(fmt.Sprintf("/api/brain/change/%d/back", first), map[string]string{"base": "old"}, 409); got["code"] != nil {
+		t.Errorf("a note that changed meanwhile = %v", got)
 	}
 }
 

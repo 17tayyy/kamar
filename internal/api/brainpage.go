@@ -75,6 +75,8 @@ type brainView struct {
 	Archived *brainArchived `json:"archived,omitempty"`
 	// Past is what changed in the notes, in the place of the rows, when that was asked for.
 	Past []pastDay `json:"past,omitzero"`
+	// Changes are how many of what changed are of one note, also those that follow Next.
+	Changes int `json:"changes,omitempty"`
 }
 
 type brainArchived struct {

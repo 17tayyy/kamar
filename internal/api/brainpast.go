@@ -114,6 +114,11 @@ func (r *brainReads) past(v *brainView, a brainAsk) error {
 	if err != nil {
 		return err
 	}
+	for _, p := range rows {
+		if p.Count == 0 {
+			v.Changes++
+		}
+	}
 	if a.After != "" {
 		at, seq, ok := strings.Cut(a.After, ".")
 		var spot pastSpot
@@ -341,15 +346,24 @@ func whatDid(c oneChange) (what, by string) {
 	case v.Machine != byKamar && slices.Contains(kamarWrites, v.Machine):
 		by = byKamar
 	}
+	// Forgetting a note, bringing it back or taking it into another changes those that link to it too, which only changed.
 	switch kind {
 	case memory.OpTeach:
 		return pastTaught, byUser
-	case memory.OpCorrect, memory.OpTeachInto:
+	case memory.OpCorrect:
 		return pastCorrected, byUser
+	case memory.OpTeachInto:
+		if v.Sha != "" {
+			return pastCorrected, byUser
+		}
 	case memory.OpForget:
-		return pastForgotten, byUser
+		if v.Sha == "" {
+			return pastForgotten, byUser
+		}
 	case memory.OpRecover:
-		return pastRecovered, byUser
+		if v.Did == memory.DidRestore {
+			return pastRecovered, byUser
+		}
 	case memory.OpRewrite:
 		return pastChanged, byKamar
 	case "create":

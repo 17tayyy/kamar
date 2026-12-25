@@ -270,10 +270,11 @@ func (s *Strange) Librarian(ctx context.Context, by string) (LibrarianRun, error
 	if by == store.ByTime && !cut {
 		ls.Day = s.local().Format(time.DateOnly)
 	}
-	ls.Runs = append(slices.DeleteFunc(ls.Runs, func(r LibrarianRun) bool { return now.Sub(r.At) > librarianRunsFor }), run)
-	if err := s.keepApproved(run); err != nil {
-		log.Printf("keeping which changes were of the librarian's run: %v", err)
+	ls.Runs = append(ls.Runs, run)
+	if err := s.keepApproved(ls.Runs); err != nil {
+		log.Printf("keeping which changes were of the librarian's runs: %v", err)
 	}
+	ls.Runs = slices.DeleteFunc(ls.Runs, func(r LibrarianRun) bool { return now.Sub(r.At) > librarianRunsFor })
 	return run, s.saveLibrarian(ls)
 }
 
@@ -281,13 +282,15 @@ func (s *Strange) Librarian(ctx context.Context, by string) (LibrarianRun, error
 // the librarian, and when it ran: nothing in them says it, as it does in those the librarian writes itself.
 const approvedFlag = "librarian-approved"
 
-func (s *Strange) keepApproved(run LibrarianRun) error {
+func (s *Strange) keepApproved(runs []LibrarianRun) error {
 	all := approved(s.Store)
 	n := len(all)
-	for _, k := range run.Shelves {
-		for _, op := range k.Ops {
-			if !OfLibrarian(op) {
-				all[op] = run.At
+	for _, run := range runs {
+		for _, k := range run.Shelves {
+			for _, op := range k.Ops {
+				if !OfLibrarian(op) {
+					all[op] = run.At
+				}
 			}
 		}
 	}

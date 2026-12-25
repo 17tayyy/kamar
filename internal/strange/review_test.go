@@ -608,3 +608,31 @@ func TestAChangeTheReviewerGivesNoVerdictIsLeftForLater(t *testing.T) {
 		t.Errorf("it still waits: %+v", ps)
 	}
 }
+
+func TestWhatWasApprovedInTheRunsOfBeforeStaysOfThem(t *testing.T) {
+	s, _ := librarianFixture(t, config.Config{})
+	acmeShelf(t, s)
+	now := s.clock().UTC()
+	// Runs written down when kamar did not keep yet which changes were approved in them, one of them about to go.
+	recent, old := now.Add(-24*time.Hour), now.Add(-librarianRunsFor-time.Hour)
+	ls := loadLibrarian(s.Store)
+	ls.Runs = []LibrarianRun{
+		{At: old, Shelves: []ShelfKept{{Shelf: "acme", Ops: []string{"librarian:1", "reviewed:1"}}}},
+		{At: recent, Shelves: []ShelfKept{{Shelf: "acme", Ops: []string{"reviewed:2"}}}},
+	}
+	if err := s.saveLibrarian(ls); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Librarian(context.Background(), store.ByHand); err != nil {
+		t.Fatal(err)
+	}
+	if runs := loadLibrarian(s.Store).Runs; len(runs) != 2 || !runs[0].At.Equal(recent) {
+		t.Fatalf("the runs kept are %+v", runs)
+	}
+	ops := LibrarianOps(s.Store)
+	for op, at := range map[string]time.Time{"reviewed:1": old, "reviewed:2": recent} {
+		if !ops[op].Equal(at) {
+			t.Errorf("%s is of the run at %v, want %v", op, ops[op], at)
+		}
+	}
+}
