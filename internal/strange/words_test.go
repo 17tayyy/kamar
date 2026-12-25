@@ -1527,3 +1527,39 @@ func TestWhatWasForgottenIsKnownWhereverItHadBeen(t *testing.T) {
 		}
 	}
 }
+
+func TestWhatTheUserDeniedIsNotLearnedOnceTheNoteSaysAnotherThing(t *testing.T) {
+	socket := `{"name":"serving-socket","description":"The api listens on port 80","kind":"pitfall","body":"It listens on port 80, behind Caddy.","sources":["file:api/serve.go"]}`
+	keep := `{"name":"serving-socket","keep":true,"why":"True."}`
+	const other = "Nobody listens there: a queue is read."
+	for name, c := range map[string]struct {
+		then   func(*Strange) error
+		reason string
+	}{
+		"forgotten":       {func(s *Strange) error { _, _, err := s.ForgetNote("phone", portPath); return err }, store.UserForgot},
+		"corrected again": {func(s *Strange) error { _, _, err := s.CorrectNote("phone", portPath, other); return err }, store.UserCorrected},
+	} {
+		s, state := saidFixture(t)
+		s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: apiSource, Project: "acme"}}})
+		before := learning(t, s)
+		if _, _, err := s.CorrectNote("phone", portPath, other); err != nil {
+			t.Fatal(err)
+		}
+		say(t, state, "rewrite", map[string]any{"verdict": "rewritten", "description": "Work comes from a queue", "body": "A worker reads the queue.", "kind": "reference", "tags": []string{}})
+		rewriteNow(t, s)
+		if w := wordsOn(t, s, portPath); w.State != store.WordsDone {
+			t.Fatalf("not written again: %+v", w)
+		}
+		if err := c.then(s); err != nil {
+			t.Fatal(err)
+		}
+		if n := before(socket, keep); n.Outcome != store.NoteDropped || n.Reason != c.reason {
+			t.Errorf("corrected and then %s, what it said first = %+v", name, n)
+		}
+		if c.reason == store.UserForgot {
+			if n := learning(t, s)(socket, keep); n.Reason != store.UserForgot {
+				t.Errorf("what it said first, learned by a task since = %+v", n)
+			}
+		}
+	}
+}

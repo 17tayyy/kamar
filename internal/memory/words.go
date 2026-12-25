@@ -404,15 +404,15 @@ func (b Brain) Forgotten(p string, n *note.Note) string {
 	if gone := b.TakesIn(shelf, n.Supersedes); gone != "" {
 		return gone
 	}
-	if w := OnSubject(b.forgottenFor(shelf), p, n); w != nil {
+	if w := b.OnSubject(b.forgottenFor(shelf), p, n); w != nil {
 		return w.Path
 	}
 	return ""
 }
 
 // OnSubject is the first of what the user said that is of a note n, to be written at p, has the name of or is on the
-// subject of, as the note was when they said it; nil when there is none.
-func OnSubject(said []store.Words, p string, n *note.Note) *store.Words {
+// subject of, as the note was when they said it or anything they had said of it before; nil when there is none.
+func (b Brain) OnSubject(said []store.Words, p string, n *note.Note) *store.Words {
 	shelf, _ := ShelfOf(p)
 	folder, err := wongmemory.Folder(shelf)
 	if err != nil {
@@ -420,17 +420,27 @@ func OnSubject(said []store.Words, p string, n *note.Note) *store.Words {
 	}
 	bare := *n
 	bare.Supersedes = nil
-	for _, w := range said {
+	about := func(w store.Words) bool {
 		if path.Base(w.Origin) == path.Base(p) {
-			return &w
+			return true
 		}
 		was, err := note.Parse(w.Before)
 		if err != nil {
-			continue
+			return false
 		}
 		g := graph.New([]graph.Note{{Path: folder + "/" + path.Base(w.Origin), Note: was}})
-		if len(Similar(g, graph.Note{Path: folder + "/" + path.Base(p), Note: &bare})) > 0 {
-			return &w
+		return len(Similar(g, graph.Note{Path: folder + "/" + path.Base(p), Note: &bare})) > 0
+	}
+	for _, w := range said {
+		// What the note said before they corrected it is what they denied, though they had it forgotten, or corrected it
+		// again, once it no longer said so.
+		for was := &w; was != nil; {
+			if about(*was) {
+				return &w
+			}
+			if was, err = b.Store.WordsBefore(*was); err != nil {
+				break
+			}
 		}
 	}
 	return nil

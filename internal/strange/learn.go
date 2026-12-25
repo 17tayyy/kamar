@@ -304,7 +304,7 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 			if !l.Rewrites() && denied == "" {
 				if w := knew(at); w != nil && w.Kind == store.Corrected && s.unaware(t, *w) {
 					denied = w.Path
-				} else if w := memory.OnSubject(news(shelf), at, n); w != nil {
+				} else if w := b.OnSubject(news(shelf), at, n); w != nil {
 					denied = w.Path
 				}
 			}
