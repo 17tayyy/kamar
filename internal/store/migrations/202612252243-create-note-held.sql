@@ -9,15 +9,44 @@ CREATE TABLE note_held (
 CREATE INDEX note_held_path ON note_held (path, from_seq);
 CREATE INDEX note_held_words ON note_held (words, to_seq);
 
--- What was said before this, as far as its history tells. Where the note was when it was said, until it left there, it was
--- undone or something else was said of it; and where it is now, when that is another place.
+-- What was said before this, as far as its history tells. It holds from when it was said, and again from when it last did
+-- after being undone, until the note is as it was before it, and goes along each time an operation, or a computer, takes the
+-- note elsewhere: to the file of its name among those made, or to the only one. What the user taught ends with its note.
+-- Something else said of the note does not end it, as it holds again once that is undone: of two, the last one counts.
+WITH RECURSIVE
+removed AS MATERIALIZED (
+	SELECT seq, op, at, machine, substr(path, length(rtrim(path, replace(path, '/', ''))) + 1) AS name FROM brain_history WHERE sha = ''
+),
+made AS MATERIALIZED (
+	SELECT seq, path, op, at, machine, substr(path, length(rtrim(path, replace(path, '/', ''))) + 1) AS name FROM brain_history
+	WHERE sha != '' AND base = '' AND path != 'MEMORY.md' AND path NOT LIKE '%/MEMORY.md'
+),
+moves (gone, seq, path) AS MATERIALIZED (
+	SELECT r.seq, MIN(m.seq), m.path FROM removed r JOIN made m ON m.op = r.op WHERE r.op LIKE '%:%' AND m.name = r.name GROUP BY r.seq
+	UNION ALL
+	SELECT r.seq, MIN(m.seq), m.path FROM removed r JOIN made m ON m.op = r.op WHERE r.op LIKE '%:%' GROUP BY r.seq HAVING SUM(m.name = r.name) = 0 AND COUNT(*) = 1
+	UNION ALL
+	SELECT r.seq, m.seq, m.path FROM removed r JOIN made m ON m.seq = r.seq - 1 WHERE r.op = 'remove' AND m.op = 'push' AND m.at = r.at AND m.machine = r.machine
+),
+said (words, path, seq) AS (
+	SELECT id, origin, COALESCE((SELECT MIN(seq) FROM brain_history h WHERE h.path = w.origin AND h.op = w.op), said_seq) FROM note_words w
+	UNION
+	SELECT w.id, h.path, h.seq FROM note_words w JOIN brain_history h ON h.seq = w.said_seq
+),
+spans (words, path, from_seq, to_seq, before_sha) AS (
+	SELECT s.words, s.path, s.seq, (SELECT MIN(h.seq) FROM brain_history h WHERE h.path = s.path AND h.seq > s.seq
+		AND (h.sha = w.before_sha OR h.sha = '' AND h.seq IN (SELECT gone FROM moves))), w.before_sha
+	FROM said s JOIN note_words w ON w.id = s.words
+	UNION
+	SELECT s.words, m.path, m.seq, (SELECT MIN(h.seq) FROM brain_history h WHERE h.path = m.path AND h.seq > m.seq
+		AND (h.sha = s.before_sha OR h.sha = '' AND h.seq IN (SELECT gone FROM moves))), s.before_sha
+	FROM spans s JOIN moves m ON m.gone = s.to_seq JOIN brain_history made ON made.seq = m.seq WHERE made.sha != s.before_sha
+)
 INSERT INTO note_held (words, path, from_seq, to_seq)
-SELECT id, origin, first, COALESCE((SELECT MIN(seq) FROM (
-		SELECT seq FROM brain_history h WHERE h.path = w.origin AND h.seq > w.first AND (h.sha = '' OR h.sha = w.before_sha)
-		UNION ALL SELECT said_seq FROM note_words n WHERE n.replaces = w.id AND n.said_seq > w.first)),
-	CASE WHEN ended = '' AND path = origin THEN 0 ELSE (SELECT MAX(seq) FROM brain_history h WHERE h.path = w.origin) END, 0)
-FROM (SELECT *, COALESCE((SELECT MIN(seq) FROM brain_history h WHERE h.path = note_words.origin AND h.op = note_words.op), said_seq) AS first
-	FROM note_words) w;
+SELECT s.words, s.path, s.from_seq, COALESCE(s.to_seq,
+	CASE WHEN w.ended = '' AND w.path = s.path THEN 0 ELSE (SELECT MAX(seq) FROM brain_history h WHERE h.path = s.path) END, 0)
+FROM spans s JOIN note_words w ON w.id = s.words;
+-- One whose way here the history does not tell holds at least where its note is now.
 INSERT INTO note_held (words, path, from_seq)
 SELECT id, path, CASE path WHEN origin THEN said_seq ELSE COALESCE((SELECT MIN(seq) FROM brain_history h
 	WHERE h.path = w.path AND h.seq >= w.said_seq AND h.sha != ''), said_seq) END

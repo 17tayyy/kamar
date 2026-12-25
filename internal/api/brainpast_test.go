@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -755,6 +757,130 @@ func TestBackAtEachVersionANoteHasTheCorrectionItHadThen(t *testing.T) {
 				t.Errorf("%d corrections hold", len(all))
 			}
 		})
+	}
+}
+
+// What the first start with the table fills it with, from the history alone, says of each version what is written down as
+// it goes.
+func TestWhatHeldAtEachVersionIsKnownFromTheHistoryToo(t *testing.T) {
+	const rows, moved, kept = "projects/backend/rows.md", "projects/frontend/rows.md", "projects/frontend/kept.md"
+	k := setupBrain(t)
+	k.fill()
+	b := memory.Brain{Store: k.s.Store}
+	ok := func(_, _ string, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	correct := func(path, text string) {
+		t.Helper()
+		k.post("/api/wong/notes/correct", map[string]string{"path": path, "text": text}, 200)
+	}
+	undo := func(seq int64) {
+		t.Helper()
+		k.post(fmt.Sprintf("/api/wong/changes/%d/undo", seq), map[string]string{}, 200)
+	}
+	history := func() []store.BrainChange {
+		t.Helper()
+		var last int64
+		if err := k.s.Store.DB().QueryRow(`SELECT MAX(seq) FROM brain_history`).Scan(&last); err != nil {
+			t.Fatal(err)
+		}
+		var out []store.BrainChange
+		for seq := int64(1); seq <= last; seq++ {
+			v, err := k.s.Store.BrainVersion(seq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, v)
+		}
+		return out
+	}
+	// One that moves three times, twice by hand and once on a computer, corrected before each, and back a step.
+	correct(limitPath, "It is 200 now.")
+	k.note(limitPath, "pitfall", "The store reads 200 rows an hour.", "", 0)
+	ok(b.RenameNote("phone", "limit", "rows"))
+	correct(rows, "It is 300 now.")
+	ok(b.MoveNote("phone", "rows", "frontend"))
+	was := k.content(moved)
+	conflicts, err := k.s.Store.PutMoved(store.BrainWrite{Path: kept, Content: []byte(strings.Replace(was, "name: rows", "name: kept", 1))}, store.BrainWrite{Path: moved, Base: k.sha(moved)}, "laptop")
+	if err != nil || len(conflicts) > 0 {
+		t.Fatal(conflicts, err)
+	}
+	correct(kept, "It is 400 now.")
+	k.note(kept, "pitfall", "The store reads 400 rows an hour.", "", 0)
+	// One undone, and that undone; one in the archive and out; one gone and back; and one forgotten and back.
+	const cents, cache, people, words = "projects/backend/cents.md", "projects/frontend/cache.md", "projects/frontend/people.md", "projects/manual/words.md"
+	correct(cents, "Prices go in euros.")
+	undo(k.seqs("cents")[0])
+	undo(k.seqs("cents")[0])
+	k.note(cents, "decision", "Prices go in euros, always.", "", 0)
+	correct(cache, "It lasts an hour.")
+	k.post("/api/wong/notes/archive", map[string]any{"path": cache}, 200)
+	k.post("/api/wong/notes/archive", map[string]any{"path": "projects/frontend/archive/cache.md", "back": true}, 200)
+	correct(people, "Ask nobody.")
+	k.post("/api/wong/notes/delete", map[string]string{"path": people}, 200)
+	undo(k.seqs("people")[0])
+	correct(words, "No words to avoid.")
+	k.post("/api/wong/notes/forget", map[string]string{"path": words}, 200)
+	k.post("/api/wong/notes/recover", map[string]string{"path": words}, 200)
+	// And one corrected once, that then moves twice.
+	const legacy = "projects/old/legacy.md"
+	correct(legacy, "It is gone.")
+	legacyCorrected := strconv.FormatInt(k.seqs("legacy")[0], 10)
+	ok(b.RenameNote("phone", "legacy", "older"))
+	ok(b.MoveNote("phone", "older", "frontend"))
+
+	db := k.s.Store.DB()
+	held := func() map[int64]int64 {
+		t.Helper()
+		out := map[int64]int64{}
+		for _, v := range history() {
+			id, err := k.s.Store.WordsAt(v.Path, v.Seq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out[v.Seq] = id; v.Sha == "" {
+				out[v.Seq] = 0 // Nothing says what holds of a note that is not there.
+			}
+		}
+		return out
+	}
+	want := held()
+	fill, err := os.ReadFile("../store/migrations/202612252243-create-note-held.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`DROP TRIGGER note_words_said; DROP TRIGGER note_words_held; DROP TABLE note_held;` + string(fill)); err != nil {
+		t.Fatal(err)
+	}
+	got, some := held(), 0
+	for _, v := range history() {
+		if want[v.Seq] != 0 {
+			some++
+		}
+		if got[v.Seq] != want[v.Seq] {
+			t.Errorf("at the version %d, of %s by %s, what held is %d, want %d", v.Seq, v.Path, v.Op, got[v.Seq], want[v.Seq])
+		}
+	}
+	if some < 15 {
+		t.Errorf("a correction held at %d versions only", some)
+	}
+
+	// And from there on, undoing the last correction brings back the one before it, said before the note moved, and the
+	// one of a note that moved twice goes with it as the last move is undone, and that undone.
+	last := func(ref string) int64 { t.Helper(); return k.seqs(ref)[0] }
+	undo(last("kept"))
+	k.post("/api/wong/notes/undo-correction", map[string]string{"path": kept}, 200)
+	if w, err := k.s.Store.WordsOn(kept); err != nil || w == nil || w.Said != "It is 300 now." {
+		t.Errorf("with the last one undone, what holds is %+v: %v", w, err)
+	}
+	for _, at := range []string{"projects/old/older.md", "projects/frontend/older.md"} {
+		k.post(fmt.Sprintf("/api/brain/change/%d/undo", last("change:"+legacyCorrected)), map[string]string{}, 200)
+		if w, err := k.s.Store.WordsOn(at); err != nil || w == nil || w.Said != "It is gone." {
+			t.Errorf("with a move undone, what holds of %s is %+v: %v", at, w, err)
+		}
 	}
 }
 

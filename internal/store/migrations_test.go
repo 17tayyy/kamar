@@ -417,6 +417,9 @@ func TestWhatTheUserSaidBeforeIsKnownToHaveHeldWhenItDid(t *testing.T) {
 		{"b", "b0", "push"}, {"b", "b1", "correct:2"}, {"b", "b2", "correct:3"}, {"b", "b3", "push"}, // 6 to 9: two, one after the other.
 		{"c", "c0", "push"}, {"c", "c1", "correct:4"}, {"d", "c1", "move:1"}, {"c", "", "move:1"}, {"d", "c2", "push"}, // 10 to 14: taken elsewhere.
 		{"e", "e0", "push"}, {"e", "e1", "correct:5"}, {"e", "e0", "undo:3"}, {"e", "e2", "push"}, // 15 to 18: undone.
+		{"f", "f0", "push"}, {"f", "f1", "correct:6"}, {"g", "f1", "rename:1"}, {"f", "", "rename:1"}, {"g", "g1", "correct:7"}, // 19 to 23: one, and another where it went.
+		{"h", "h0", "push"}, {"h", "h1", "correct:8"}, {"i", "h1", "move:2"}, {"h", "", "move:2"}, {"j", "j1", "push"}, {"i", "", "remove"}, {"j", "j2", "push"}, // 24 to 30: by two places, the last one a computer's.
+		{"k", "k0", "push"}, {"k", "k1", "correct:9"}, {"k", "", "remove"}, {"k", "k1", "push"}, // 31 to 34: gone and back.
 	} {
 		_, err := db.Exec(`INSERT INTO brain_history (seq, path, sha, content, at, op) VALUES (?, ?, ?, '', '', ?)`, i+1, v[0], v[1], v[2])
 		must(t, err)
@@ -429,6 +432,9 @@ func TestWhatTheUserSaidBeforeIsKnownToHaveHeldWhenItDid(t *testing.T) {
 		{"b", "b", "b0", "correct:2", "then", 7, 0}, {"b", "b", "b1", "correct:3", "", 8, 2},
 		{"d", "c", "c0", "correct:4", "", 11, 0},
 		{"e", "e", "e0", "correct:5", "then", 16, 0},
+		{"g", "f", "f0", "correct:6", "then", 20, 0}, {"g", "g", "f1", "correct:7", "", 23, 6},
+		{"j", "h", "h0", "correct:8", "", 25, 0},
+		{"k", "k", "k0", "correct:9", "", 32, 0},
 	} {
 		_, err := db.Exec(`INSERT INTO note_words (id, path, origin, kind, at, before, before_sha, op, said_seq, replaces, ended) VALUES (?, ?, ?, 'corrected', '', '', ?, ?, ?, ?, ?)`,
 			i+1, w.path, w.origin, w.before, w.op, w.said, w.replaces, w.ended)
@@ -439,7 +445,7 @@ func TestWhatTheUserSaidBeforeIsKnownToHaveHeldWhenItDid(t *testing.T) {
 	s, err := Open(path)
 	must(t, err)
 	defer s.Close()
-	held := []int64{0, 1, 0, 1, 1, 0, 2, 3, 3, 0, 4, 4, 0, 4, 0, 5, 0, 0}
+	held := []int64{0, 1, 0, 1, 1, 0, 2, 3, 3, 0, 4, 4, 0, 4, 0, 5, 0, 0, 0, 6, 6, 0, 7, 0, 8, 8, 0, 8, 0, 8, 0, 9, 9, 9}
 	for i, want := range held {
 		v, err := s.BrainVersion(int64(i + 1))
 		must(t, err)
