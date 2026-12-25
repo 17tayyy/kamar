@@ -948,3 +948,204 @@ func TestUndoingARecoveryHasTheNoteForgottenAgain(t *testing.T) {
 		t.Errorf("recovered again: %v", err)
 	}
 }
+
+func TestAMergeThatWaitedNamesTheCorrectedNoteByEitherOfItsNames(t *testing.T) {
+	for _, name := range []string{"api-port", "listening-port"} {
+		s, _ := saidFixture(t)
+		// The note names itself otherwise than its file does.
+		named := strings.Replace(portNote, "name: api-port", "name: listening-port", 1)
+		if _, err := s.Store.PutBrain(portPath, []byte(named), store.Sha([]byte(portNote)), "PC", "edit"); err != nil {
+			t.Fatal(err)
+		}
+		merge := []store.Item{{Kind: store.ItemNote, Path: proxyPath, Note: strings.Replace(proxyNote, "sources:", "supersedes: ["+name+"]\nsources:", 1)}}
+		correct(t, s, said)
+		if _, ops, err := s.keepChange(merge); !errors.Is(err, memory.ErrCorrected) || len(ops) != 0 || content(t, s, proxyPath) != proxyNote {
+			t.Errorf("a merge that supersedes %s = %v, %v", name, ops, err)
+		}
+		rewriteNow(t, s)
+		if _, _, err := s.keepChange(merge); !errors.Is(err, memory.ErrCorrected) {
+			t.Errorf("once rewritten, a merge that supersedes %s = %v", name, err)
+		}
+		if _, err := s.brain().UndoCorrection("phone", portPath); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := s.keepChange(merge); err != nil {
+			t.Errorf("with the correction undone, a merge that supersedes %s = %v", name, err)
+		}
+	}
+}
+
+// verified has the night find that the note at portPath holds, which changes only its date.
+func verified(t *testing.T, s *Strange) {
+	t.Helper()
+	was := content(t, s, portPath)
+	n, err := note.Parse([]byte(was))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.Verified = time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
+	data, _ := n.Marshal()
+	if _, err := s.Store.ApplyBrain([]store.BrainWrite{{Path: portPath, Base: store.Sha([]byte(was)), Content: data}}, reviewerMachine, store.NewOp("reviewed")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSayingTheSameOfANoteThatStillHasItInFrontAsksForItsRewritingAgain(t *testing.T) {
+	for name, state := range map[string]string{"failed": store.WordsFailed, "waiting for its next try": store.WordsWaiting} {
+		s, _ := saidFixture(t)
+		first := correct(t, s, said)
+		if err := s.Store.SetRewriting(first.ID, state, "it failed", rewriteTries, s.clock().Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		verified(t, s)
+		now := content(t, s, portPath)
+		p, op, err := s.CorrectNote("phone", portPath, said)
+		if err != nil || p != portPath || op != first.Op {
+			t.Errorf("%s: said again = %q, %q, %v; the first is %q", name, p, op, err, first.Op)
+		}
+		if vs, _ := s.Store.BrainOp(op); len(vs) == 0 {
+			t.Errorf("%s: %s is no change of the history", name, op)
+		}
+		if w := wordsOn(t, s, portPath); w.ID != first.ID || w.State != store.WordsWaiting || w.Tries != 0 || !w.Next.IsZero() || content(t, s, portPath) != now {
+			t.Errorf("%s: said again = %+v", name, w)
+		}
+		rewriteNow(t, s)
+		if w := wordsOn(t, s, portPath); w.State != store.WordsDone || strings.Contains(content(t, s, portPath), "Antes decía") {
+			t.Errorf("%s: written again = %+v", name, w)
+		}
+		if _, err := s.brain().UndoCorrection("phone", portPath); err != nil || content(t, s, portPath) != portNote {
+			t.Errorf("%s: undoing it: %v", name, err)
+		}
+	}
+}
+
+func TestUndoingARewritingGoesThereAndBack(t *testing.T) {
+	undoLast := func(t *testing.T, s *Strange) {
+		t.Helper()
+		seq, err := s.Store.BrainLatest(portPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Undo(seq, "phone"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, dated := range map[string]bool{"as it was corrected": false, "found to hold since": true} {
+		s, _ := saidFixture(t)
+		first := correct(t, s, said)
+		if dated {
+			verified(t, s)
+		}
+		front := content(t, s, portPath)
+		rewriteNow(t, s)
+		rewritten := content(t, s, portPath)
+		for range 2 {
+			undoLast(t, s)
+			if w := wordsOn(t, s, portPath); w.State != store.WordsFailed || w.Why == "" || content(t, s, portPath) != front {
+				t.Fatalf("%s: with its rewriting undone = %+v", name, w)
+			}
+			undoLast(t, s)
+			if w := wordsOn(t, s, portPath); w.ID != first.ID || w.State != store.WordsDone || w.Why != "" || content(t, s, portPath) != rewritten {
+				t.Fatalf("%s: and that undone = %+v", name, w)
+			}
+		}
+		if _, err := s.brain().UndoCorrection("phone", portPath); err != nil || content(t, s, portPath) != portNote {
+			t.Errorf("%s: undoing the correction after: %v", name, err)
+		}
+
+		undoLast(t, s)
+		if w := wordsOn(t, s, portPath); w.State != store.WordsDone {
+			t.Fatalf("%s: holding again = %+v", name, w)
+		}
+		undoLast(t, s)
+		if w, _ := s.Store.WordsOn(portPath); w != nil {
+			t.Fatalf("%s: undone once more = %+v", name, w)
+		}
+	}
+
+	s, _ := saidFixture(t)
+	correct(t, s, said)
+	verified(t, s)
+	rewriteNow(t, s)
+	undoLast(t, s)
+	if err := s.RewriteAgain(portPath); err != nil {
+		t.Fatal(err)
+	}
+	// Brought back while it waits for an agent, it is written already.
+	undoLast(t, s)
+	if took, err := s.RewriteWaiting(context.Background()); took || err != nil || wordsOn(t, s, portPath).State != store.WordsDone {
+		t.Errorf("brought back while it waited: took %v, %v, %+v", took, err, wordsOn(t, s, portPath))
+	}
+	undoLast(t, s)
+	if err := s.RewriteAgain(portPath); err != nil {
+		t.Fatal(err)
+	}
+	rewriteNow(t, s)
+	if w := wordsOn(t, s, portPath); w.State != store.WordsDone {
+		t.Errorf("asked for again = %+v", w)
+	}
+	undoLast(t, s)
+	if _, err := s.brain().UndoCorrection("phone", portPath); err != nil || content(t, s, portPath) != portNote {
+		t.Errorf("undoing the correction with its rewriting undone: %v\n%s", err, content(t, s, portPath))
+	}
+}
+
+func TestARewritingOverAnEditGoesThereAndBackWithoutLosingIt(t *testing.T) {
+	s, _ := saidFixture(t)
+	w := correct(t, s, said)
+	if _, err := s.brain().SetDescription("PC", portPath, w.Sha, "Lo escribí yo"); err != nil {
+		t.Fatal(err)
+	}
+	refused := func(when string) {
+		t.Helper()
+		now := content(t, s, portPath)
+		if _, err := s.brain().UndoCorrection("phone", portPath); !errors.Is(err, memory.ErrNotLatest) || content(t, s, portPath) != now {
+			t.Errorf("%s, undoing the correction loses the edit: %v", when, err)
+		}
+	}
+	rewriteNow(t, s)
+	refused("rewritten")
+	for _, state := range []string{store.WordsFailed, store.WordsDone, store.WordsFailed} {
+		seq, _ := s.Store.BrainLatest(portPath)
+		if _, err := s.Undo(seq, "phone"); err != nil {
+			t.Fatal(err)
+		}
+		if w := wordsOn(t, s, portPath); w.State != state {
+			t.Errorf("it is %+v, not %s", w, state)
+		}
+		refused(state)
+	}
+	if err := s.RewriteAgain(portPath); err != nil {
+		t.Fatal(err)
+	}
+	rewriteNow(t, s)
+	refused("rewritten again")
+}
+
+func TestARewritingBroughtBackWhileAnAgentIsAtItEndsDone(t *testing.T) {
+	s, state := saidFixture(t)
+	correct(t, s, said)
+	rewriteNow(t, s)
+	undoLast := func() {
+		t.Helper()
+		seq, _ := s.Store.BrainLatest(portPath)
+		if _, err := s.Undo(seq, "phone"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	undoLast()
+	if err := s.RewriteAgain(portPath); err != nil {
+		t.Fatal(err)
+	}
+	before := kinds(t, state)
+	hold, ended := filepath.Join(state, "hold"), make(chan struct{})
+	os.WriteFile(hold, nil, 0o600)
+	go func() { defer close(ended); s.RewriteWaiting(context.Background()) }()
+	waitFor(t, "an agent at it", func() bool { return kinds(t, state) != before })
+	undoLast()
+	os.Remove(hold)
+	<-ended
+	if w := wordsOn(t, s, portPath); w.State != store.WordsDone || w.Why != "" {
+		t.Errorf("once the agent ends = %+v", w)
+	}
+}

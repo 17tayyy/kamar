@@ -156,6 +156,18 @@ func (s *Strange) corrections() map[string]store.Words {
 	return out
 }
 
+// namesOf are the names another note may supersede the one at p by: its file's, and the one it gives itself, which may not
+// be the same.
+func (s *Strange) namesOf(p string) []string {
+	names := []string{strings.TrimSuffix(path.Base(p), ".md")}
+	if f, err := s.Store.BrainFile(p); err == nil {
+		if n, err := note.Parse(f.Content); err == nil {
+			names = append(names, n.Name)
+		}
+	}
+	return names
+}
+
 // NoteWordsFor is what the user said of the notes a task's agents weigh what it learned against, by path, as they read
 // it beside each.
 func (s *Strange) NoteWordsFor(ctx context.Context, t store.Task) map[string]string {
@@ -246,7 +258,7 @@ func (s *Strange) RewriteWaiting(ctx context.Context) (bool, error) {
 	w := all[i]
 	err = s.rewriteCorrected(ctx, w)
 	switch {
-	case err == nil || errors.Is(err, store.ErrUnsaid):
+	case err == nil || errors.Is(err, store.ErrUnsaid) || s.isRewritten(w):
 		return true, nil
 	case ctx.Err() != nil:
 		// Kamar is stopping: the next start takes it up.
@@ -262,6 +274,13 @@ func (s *Strange) RewriteWaiting(ctx context.Context) (bool, error) {
 	}
 	log.Printf("writing again the note %s the user corrected, try %d: %v", w.Path, tries, err)
 	return true, unsaid(s.Store.SetRewriting(w.ID, state, clip(err.Error(), 500), tries, next))
+}
+
+// isRewritten says whether the note with these words is as an agent left it, as when the user brings that version back
+// while another agent is at it.
+func (s *Strange) isRewritten(w store.Words) bool {
+	now, err := s.Store.WordsOn(w.Path)
+	return err == nil && now != nil && now.ID == w.ID && now.State == store.WordsDone
 }
 
 func unsaid(err error) error {

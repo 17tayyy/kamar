@@ -28,7 +28,8 @@ const (
 
 // Words is what the user said of the note at Path, which Origin says where it was then: Said, their words correcting it,
 // or none for a note they had forgotten. Before is the note as it was, Sha and Seq the last version kamar wrote of it,
-// SaidSeq the one that brought the words, and Links what forgetting it changed in other notes.
+// also while its rewriting is undone, SaidSeq the one that brought the words, and Links what forgetting it changed in
+// other notes.
 type Words struct {
 	ID        int64
 	Path      string
@@ -129,12 +130,12 @@ func (s *Store) SayOfNote(writes []BrainWrite, machine, op string, w Words) ([]s
 var ErrUnsaid = errors.New("what the user said no longer holds")
 
 // Rewritten writes files as one operation, as ApplyBrain does, once the agent at the words with this id rewrote their
-// note, now at version sha, or none when it had changed since kamar last wrote it: the words then keep the version they
-// had, which is not the note's, so that they are not undone over that change. It writes nothing and returns ErrUnsaid
-// when they hold no more.
+// note, now at version sha, or none when it had changed since kamar last wrote it: the words then keep the version with
+// them in front, which is not the note's, so that they are not undone over that change. It writes nothing and returns
+// ErrUnsaid when they hold no more.
 func (s *Store) Rewritten(id int64, sha string, writes []BrainWrite, machine, op string) ([]string, error) {
 	return s.applyBrain(writes, machine, op, func(tx *sql.Tx) error {
-		res, err := tx.Exec(`UPDATE note_words SET state = ?, sha = COALESCE(NULLIF(?, ''), sha), why = '', next_at = '', rev = rev + 1,
+		res, err := tx.Exec(`UPDATE note_words SET state = ?, sha = COALESCE(NULLIF(?, ''), lead_sha), why = '', next_at = '', rev = rev + 1,
 			seq = (SELECT MAX(seq) FROM brain_history WHERE path = note_words.path) WHERE id = ? AND ended = '' AND state = ?`,
 			WordsDone, sha, id, WordsRewriting)
 		return affected(res, err, ErrUnsaid)
@@ -168,9 +169,9 @@ func (s *Store) MoveWords(from, to string) error {
 
 // followNotes keeps what the user said in step with the files an operation wrote. Their words go where their note goes.
 // They no longer hold once the note is again as it was before them, nor a note's being forgotten once it is written
-// again, and hold again once the note is back at what they left it. A note back at the words in front of its text is one
-// still to rewrite, and so is one written with them still in front, as by a computer that had it so while an agent wrote
-// it again.
+// again, and hold again once the note is back at what they left it. A note back at a version with the words in front of its
+// text had its rewriting undone, and back at the one the agent left it is rewritten again; and one written anew with the
+// words still in front, as by a computer that had it so while an agent wrote it again, is still to rewrite.
 func followNotes(tx *sql.Tx, writes []BrainWrite) error {
 	for _, w := range writes {
 		if err := holdAgain(tx, w); err != nil {
@@ -200,14 +201,26 @@ func followNotes(tx *sql.Tx, writes []BrainWrite) error {
 			if err := endWords(tx, w, sha == w.BeforeSha); err != nil {
 				return err
 			}
-		case sha == w.LeadSha && w.State == WordsDone:
-			if _, err := tx.Exec(`UPDATE note_words SET state = ?, why = 'its rewriting was undone', sha = lead_sha, rev = rev + 1 WHERE id = ?`,
-				WordsFailed, w.ID); err != nil {
+		case w.State == WordsDone && lead.Leads(content, w.Said):
+			// sha and seq stay at the agent's version, to know it if the note comes back to it.
+			state, why := WordsWaiting, ""
+			if had, err := hadVersion(tx, w.Path, sha, w.Seq-1); err != nil {
+				return err
+			} else if had || sha == w.LeadSha {
+				state, why = WordsFailed, "its rewriting was undone"
+			}
+			if err := setState(tx, w.ID, state, why); err != nil {
 				return err
 			}
-		case w.State == WordsDone && lead.Leads(content, w.Said):
-			if _, err := tx.Exec(`UPDATE note_words SET state = ?, why = '', tries = 0, next_at = '', rev = rev + 1 WHERE id = ?`,
-				WordsWaiting, w.ID); err != nil {
+		case w.State != WordsDone && !lead.Leads(content, w.Said):
+			var left string
+			if err := tx.QueryRow(`SELECT sha FROM brain_history WHERE seq = ?`, w.Seq).Scan(&left); err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if left != sha {
+				continue
+			}
+			if err := setState(tx, w.ID, WordsDone, ""); err != nil {
 				return err
 			}
 		}
@@ -224,6 +237,18 @@ func followNotes(tx *sql.Tx, writes []BrainWrite) error {
 		}
 	}
 	return nil
+}
+
+// hadVersion says whether the file at path had the version sha up to the change seq.
+func hadVersion(tx *sql.Tx, path, sha string, seq int64) (bool, error) {
+	var had bool
+	err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM brain_history WHERE path = ? AND sha = ? AND seq <= ?)`, path, sha, seq).Scan(&had)
+	return had, err
+}
+
+func setState(tx *sql.Tx, id int64, state, why string) error {
+	_, err := tx.Exec(`UPDATE note_words SET state = ?, why = ?, tries = 0, next_at = '', rev = rev + 1 WHERE id = ?`, state, why, id)
+	return err
 }
 
 // holdAgain has a correction that was undone hold again when a write brings its note back to a version it had while it

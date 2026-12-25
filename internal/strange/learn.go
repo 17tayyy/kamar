@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log"
 	"maps"
-	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -211,14 +210,7 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 	corrected := s.corrections()
 	unaware := func(p string) bool { w, ok := corrected[p]; return ok && s.unaware(t, w) }
 	supersedes := func(name string) bool {
-		return slices.ContainsFunc(slices.Collect(maps.Keys(corrected)), func(p string) bool {
-			f, err := s.Store.BrainFile(p)
-			if err != nil {
-				return false
-			}
-			n, err := note.Parse(f.Content)
-			return strings.TrimSuffix(path.Base(p), ".md") == name || err == nil && n.Name == name
-		})
+		return slices.ContainsFunc(slices.Collect(maps.Keys(corrected)), func(p string) bool { return slices.Contains(s.namesOf(p), name) })
 	}
 	var items []store.Item
 	var outcomes []store.LearnedNote

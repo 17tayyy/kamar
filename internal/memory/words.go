@@ -67,10 +67,8 @@ func (b Brain) Correct(machine, ref, said string, es bool) (string, string, erro
 	if err != nil {
 		return "", "", err
 	}
+	now := *n
 	if was != nil && was.Kind == store.Corrected {
-		if was.Said == said && was.Sha == f.Sha && was.State != store.WordsDone {
-			return f.Path, was.Op, b.RewriteAgain(f.Path)
-		}
 		n, _ = lead.Without(n, was.Said)
 	}
 	l := lead.In(es)
@@ -79,6 +77,10 @@ func (b Brain) Correct(machine, ref, said string, es bool) (string, string, erro
 		n.Body = "\n" + n.Body
 	}
 	n.Body = l.InBody(said) + n.Body
+	if was != nil && was.Said == said && (f.Sha == was.LeadSha || n.Description == now.Description && n.Body == now.Body) {
+		// The note already has these words in front, whatever else changed in it since: it only lacks its rewriting.
+		return f.Path, was.Op, b.RewriteAgain(f.Path)
+	}
 	data, err := n.Marshal()
 	if err != nil {
 		return "", "", err
@@ -198,12 +200,8 @@ func (b Brain) undoCorrection(machine string, w store.Words) (string, error) {
 // asCorrected says whether a corrected note is as kamar last wrote it from what the user said, but for the day it was
 // last found to hold, which says nothing new of it.
 func (b Brain) asCorrected(w store.Words, f store.BrainFile) bool {
-	if f.Sha == w.Sha {
+	if f.Sha == w.Sha || f.Sha == w.LeadSha {
 		return true
-	}
-	v, err := b.Store.BrainVersion(w.Seq)
-	if err != nil || v.Sha != w.Sha {
-		return false
 	}
 	undated := func(content []byte) []byte {
 		n, err := note.Parse(content)
@@ -214,8 +212,14 @@ func (b Brain) asCorrected(w store.Words, f store.BrainFile) bool {
 		data, _ := n.Marshal()
 		return data
 	}
-	was := undated(v.Content)
-	return was != nil && bytes.Equal(was, undated(f.Content))
+	now := undated(f.Content)
+	is := func(v store.BrainChange) bool { return now != nil && bytes.Equal(undated(v.Content), now) }
+	if v, err := b.Store.BrainVersion(w.Seq); err == nil && v.Sha == w.Sha && is(v) {
+		return true
+	}
+	// Its rewriting undone, it is again as the correction left it.
+	vs, _ := b.Store.BrainOp(w.Op)
+	return slices.ContainsFunc(vs, func(v store.BrainChange) bool { return v.Sha == w.LeadSha && is(v) })
 }
 
 // Rewritten is a note as an agent wrote it again from what the user said: all it may change of it.

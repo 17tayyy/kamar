@@ -9,7 +9,6 @@ import (
 	"log"
 	"maps"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -752,8 +751,9 @@ func (s *Strange) replaced(c []store.Item, corrected map[string]store.Words) str
 		if p == head.Path || of != shelf && of != "me" && shelf != "me" {
 			continue
 		}
-		name := strings.TrimSuffix(path.Base(p), ".md")
-		if slices.Contains(n.Supersedes, name) && !slices.Contains(had, name) {
+		if slices.ContainsFunc(s.namesOf(p), func(name string) bool {
+			return slices.Contains(n.Supersedes, name) && !slices.Contains(had, name)
+		}) {
 			return p
 		}
 	}
