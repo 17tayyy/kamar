@@ -23,10 +23,11 @@ const (
 type Shipping struct {
 	// Releases are the releases of all repositories, the newest first.
 	Releases []store.Release
-	carried  map[store.PullRef]bool
-	repos    map[string]shipsFrom
-	waiting  map[store.PullRef]bool
-	next     map[string][]store.Pull
+	// carried has when the first release that carries each pull request was made.
+	carried map[store.PullRef]time.Time
+	repos   map[string]shipsFrom
+	waiting map[store.PullRef]bool
+	next    map[string][]store.Pull
 }
 
 // shipsFrom is how a repository reaches production.
@@ -41,7 +42,7 @@ type shipsFrom struct {
 // Shipping reads how the repositories reach production and what waits for a release. Its lists are those of
 // ReleaseDigests.
 func (s *Server) Shipping(ctx context.Context) (*Shipping, error) {
-	sh := &Shipping{carried: map[store.PullRef]bool{}, repos: map[string]shipsFrom{}, waiting: map[store.PullRef]bool{}, next: map[string][]store.Pull{}}
+	sh := &Shipping{carried: map[store.PullRef]time.Time{}, repos: map[string]shipsFrom{}, waiting: map[store.PullRef]bool{}, next: map[string][]store.Pull{}}
 	var err error
 	if sh.Releases, err = s.Store.AllReleases(); err != nil {
 		return nil, err
@@ -50,7 +51,7 @@ func (s *Server) Shipping(ctx context.Context) (*Shipping, error) {
 	for _, r := range sh.Releases {
 		of[r.Repo] = append(of[r.Repo], r)
 		for _, n := range r.Pulls {
-			sh.carried[store.PullRef{Repo: r.Repo, Number: n}] = true
+			sh.carried[store.PullRef{Repo: r.Repo, Number: n}] = r.At
 		}
 	}
 	var c config.Config
@@ -84,8 +85,9 @@ func (sh *Shipping) Of(p store.Pull) string {
 	ref := store.PullRef{Repo: p.Repo, Number: p.Pull.Number}
 	f, ours := sh.repos[strings.ToLower(p.Repo)]
 	main := f.branch == "" || p.Pull.Base == f.branch
+	_, carried := sh.carried[ref]
 	switch {
-	case sh.carried[ref]:
+	case carried:
 		return ShippedProduction
 	case !ours:
 		return ShippedMerged
@@ -102,6 +104,35 @@ func (sh *Shipping) Of(p store.Pull) string {
 		return ShippedToRelease
 	}
 	return ShippedProduction
+}
+
+// Since is when a merged pull request got to production, and whether kamar knows: as it merged where each merge gets there,
+// or else with the first release that carries it. One of a repository that publishes from a branch only carries the pull
+// request that went into that branch, so it is the first after the merge.
+func (sh *Shipping) Since(p store.Pull) (time.Time, bool) {
+	if p.Pull.Merged == nil || sh.Of(p) != ShippedProduction {
+		return time.Time{}, false
+	}
+	merged := *p.Pull.Merged
+	f := sh.repos[strings.ToLower(p.Repo)]
+	switch {
+	case f.publishes != "" && p.Pull.Base == f.publishes, f.onMerge && (f.branch == "" || p.Pull.Base == f.branch):
+		return merged, true
+	case f.publishes != "":
+		var first time.Time
+		for _, r := range sh.Releases {
+			if strings.EqualFold(r.Repo, p.Repo) && !r.At.Before(merged) {
+				first = r.At
+			}
+		}
+		return first, !first.IsZero()
+	}
+	at, ok := sh.carried[store.PullRef{Repo: p.Repo, Number: p.Pull.Number}]
+	if at.Before(merged) {
+		// The release was cut from a commit made before GitHub says it merged.
+		at = merged
+	}
+	return at, ok
 }
 
 // Next are the pull requests that wait for the next release of the repository called name, the latest merged first.

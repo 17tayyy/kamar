@@ -92,6 +92,11 @@ func AsKamar(ctx context.Context) context.Context {
 	return context.WithValue(ctx, kamarKey{}, true)
 }
 
+func byKamar(ctx context.Context) bool {
+	alone, _ := ctx.Value(kamarKey{}).(bool)
+	return alone
+}
+
 // WithMachine names the computer a request comes from.
 func WithMachine(ctx context.Context, machine string) context.Context {
 	return context.WithValue(ctx, machineKey{}, machine)
