@@ -36,7 +36,7 @@ export function Segs<V extends string>({ label, now, options, pick }: { label: s
         <button
           aria-pressed={value === now}
           className={cn(
-            "min-h-6 min-w-0 cursor-pointer rounded-app-badge px-2.25 font-medium text-app-mut text-app-sm hover:text-app-fg aria-pressed:bg-app-card aria-pressed:text-app-fg aria-pressed:shadow-app phone:min-h-app-touch phone:flex-1 phone:px-1.5",
+            "min-h-6 min-w-0 cursor-pointer rounded-app-badge px-2.25 font-medium text-app-mut text-app-sm hover:text-app-fg aria-pressed:bg-app-card aria-pressed:text-app-fg aria-pressed:shadow-app phone:min-h-app-touch phone:flex-auto phone:px-1.5",
             focus,
           )}
           data-set={value}

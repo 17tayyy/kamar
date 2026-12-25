@@ -290,7 +290,7 @@ test("eight works show until the rest are asked for, and those of the pull reque
   expect(inRow("pulls")).toHaveLength(11);
   expect(owns("pulls").at(-1)).toBe("it is not known");
   expect($("[data-slow-more]")).toBeNull();
-  expect($("[data-slow-rule]")!.getAttribute("href")).toBe("/settings/automerge");
+  expect($("[data-slow-rule]")!.getAttribute("href")).toBe("/?settings=projects");
   expect(row("pulls").querySelector("[data-slow-works]")!.lastElementChild).toBe($("[data-slow-rule]"));
   await unfold("rounds");
   expect($("[data-slow-rule]")).toBeNull();

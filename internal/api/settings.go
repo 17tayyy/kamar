@@ -695,68 +695,21 @@ func nonEmpty(lines []string) []string {
 	return out
 }
 
-// saveProject renames a project, moving its repositories, digests and conversations, or sets who its commits are by.
+// saveProject changes a project for the app of before, which gets all the settings back.
 func (s *Server) saveProject(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Name   string  `json:"name"`
-		Rename string  `json:"rename"`
-		Author *string `json:"author"`
-	}
+	var in projectChange
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	rename := strings.TrimSpace(in.Rename)
-	if !slices.Contains(s.Config.Get().ProjectNames(), in.Name) {
-		fail(w, http.StatusNotFound, fmt.Errorf("kamar has no project named %q", in.Name))
+	var not *notTaken
+	if err := s.changeProject(in); errors.As(err, &not) && not.code == "project_gone" {
+		fail(w, http.StatusNotFound, err)
 		return
-	}
-	if rename != "" && rename != in.Name && slices.Contains(s.Config.Get().ProjectNames(), rename) {
-		fail(w, http.StatusBadRequest, fmt.Errorf("there is a project named %q already: move its repositories one by one", rename))
-		return
-	}
-	err := s.Config.Update(func(c *config.Config) error {
-		name := in.Name
-		if rename != "" && rename != name {
-			for i, rp := range c.Repos {
-				if rp.InProject() == name {
-					c.Repos[i].Project = rename
-				}
-			}
-			for i := range c.Projects {
-				if c.Projects[i].Name == name {
-					c.Projects[i].Name = rename
-				}
-			}
-			for i := range c.Digests {
-				if c.Digests[i].Project == name {
-					c.Digests[i].Project = rename
-				}
-			}
-			name = rename
-		}
-		if in.Author != nil {
-			author := strings.TrimSpace(*in.Author)
-			i := slices.IndexFunc(c.Projects, func(p config.Project) bool { return p.Name == name })
-			switch {
-			case i < 0 && author != "":
-				c.Projects = append(c.Projects, config.Project{Name: name, Author: author})
-			case i >= 0 && author == "":
-				c.Projects = slices.Delete(c.Projects, i, i+1)
-			case i >= 0:
-				c.Projects[i].Author = author
-			}
-		}
-		return nil
-	})
-	if err == nil && rename != "" && rename != in.Name {
-		err = s.Store.RenameProject(in.Name, rename)
-	}
-	if err != nil {
+	} else if err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	s.Hub.Publish(Event{Type: "changed"})
 	reply(w, http.StatusOK, s.settingsNow(r.Context()))
 }
 
