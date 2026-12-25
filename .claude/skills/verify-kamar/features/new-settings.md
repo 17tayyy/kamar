@@ -41,7 +41,7 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
   shot=agents press=Escape 'gone=[data-settings]' url=/pulls goto=/tasks press=Control+, 'url=/tasks?settings=general'
   'click=[data-section=auto]' 'wait=[data-row=pauses]' sleep=200 shot=auto 'click=[data-close]' url=/tasks`.
 - **A folded one, and one of each type.** `$V browse settings-save $NEW 'goto=/pulls?settings=general' 'fill=[aria-label="Find a
-  setting"]::fit' sleep=200 shot=found 'click=[data-hit="prompt_notes.min_score"]' 'wait=[data-row=prompt_notes-min_score]'
+  setting"]::how closely' sleep=200 shot=found 'click=[data-hit="prompt_notes.min_score"]' 'wait=[data-row=prompt_notes-min_score]'
   sleep=300 shot=marked 'fill=[data-row=prompt_notes-min_score] input::7.5' press=Enter 'click=[data-row=learn] [role=switch]'
   'fill=[data-row=librarian-at] input::05:30' press=Enter 'click=[data-row=agents-task-effort] button' press=ArrowDown press=Enter
   'click=[data-row=pull_decisions-kinds] button >> nth=2' 'click=[data-section=general]' 'fill=[data-row=strange-zone]
@@ -54,11 +54,15 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
 - **Nothing found.** `'fill=[aria-label="Find a setting"]::zzz' 'wait=[data-none]' shot=none`.
 - **One request.** `'within=[data-row=rounds]::1000'` at `/pulls?settings=agents` draws it with what the device kept; in the log of the
   browser the only path of `/api/settings` is `/api/settings/window`.
-- **The phone.** The same with `VK_SIZE=390x844 VK_TOUCH=1`: `'click=[data-pop-opens=more]' 'click=[data-pop] [data-opens-settings]'
-  'wait=[data-settings=all]' shot=list 'click=[data-section=agents]' 'wait=[data-row=rounds]' shot=agents 'click=[data-back]'
-  'wait=[data-settings=all]'`.
+- **The phone.** The same with `VK_SIZE=390x844 VK_TOUCH=1`, and `'click=[aria-label="Open the sidebar"]'` before the switch of
+  `$NEW`: `'click=[data-pop-opens=more]' 'click=[data-pop] [data-opens-settings]' 'wait=[data-settings=all]' shot=list
+  'click=[data-section=agents]' 'wait=[data-row=rounds]' shot=agents 'click=[data-back]' 'wait=[data-settings=all]'`.
+- **From another device.** With the window open at Agents, a field half written and a `sleep=9000`, `$V mcp other set_setting
+  '{"key":"rounds","value":7}'` from another terminal: `rounds` says 7 by itself and the field keeps what was being written.
+- **Open work behind.** At `/tasks?work=<id>` the gear, then `'within=[data-row=look]::1500'`: the address has both, and Escape
+  leaves `/tasks?work=<id>`.
 - **Beside the mockup.** `VK_SIZE=1440x900` and `390x844`, `VK_SCHEME=light` and `dark`, `VK_LOCALE=es-ES`, and the gear of
-  `docs/app/maqueta.html` at the same size.
+  `docs/app/maqueta.html` at the same size. One after the other: with two at once, the dark one is drawn light.
 - **All of it, from the API.** `$V api GET /settings/window | jq '{folded_changed, projects, sources: .agents.sources, rounds:
   (.agents.settings[] | select(.key == "rounds"))}'`: `rounds` is a `number` from 1 to 10 and `demo` is among the repositories.
 - **Two at once.** Two of one block, one from the app and one from an agent on the server:
