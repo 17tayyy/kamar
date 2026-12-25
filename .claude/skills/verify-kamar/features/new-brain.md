@@ -114,6 +114,9 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
     the rest goes in another: `$'fill=[data-teach-text]::test.sh runs offline: it reaches no network\nNor the time.'`. The double then
     says that it is of the same, `"gone=[data-origin=user]" "wait=[data-said=done]"`: the panel is at that note, corrected.
     Undoing it there brings back both, and the panel goes to the one taught, at `[data-said=undone]`.
+  - What kamar refuses: a token in the words leaves them in the field, with why under it, and nothing of them in `localStorage`.
+    With the panel closed before kamar answers, a notice says why, and its "Open" goes back to the field.
+  - While a corrected note waits, `/` finds it by its title of before, and so does the work that knew it once the note is deleted.
   - With `VK_SIZE=390x844 VK_TOUCH=1`, the same, once `'click=[aria-label="Open the sidebar"]'` shows the switch of the new app.
 - **The lists.** `"click=[data-page=brain]" "click=[data-brain-by]" "click=[data-by-choice=useful]" "wait=[data-list=useful] [data-helped]"
   "click=[data-brain-by]" "click=[data-by-choice=failing]" "click=[data-fail-task] >> nth=0" "wait=[data-work-body]" press=Escape

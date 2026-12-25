@@ -69,6 +69,9 @@ note at `rewriting`.
   '/brain/note?ref=<path>'` has `words` with `taught` and its `state`, and `origin.from` `user`. The double orders it as a
   `decision`, or, when the first line of the words is in a note of the project, answers that it is of the same: the taught
   path then opens that note, corrected. A token in the words is refused with 422 and `code` `secret`, and nothing is written.
+- Its title: `GET '/memory/notes?q=<words>'` has `description` with the user's words in front, for the agents, and `title`
+  without them. Forgotten or deleted while it waits, `GET '/brain/note?ref=<path>'` has `gone`, that `title`, and the `place`
+  and `project` it had.
 - Undo and correct again: `$V api POST /wong/notes/undo-correction '{"path":"<path>"}'` leaves the first text, byte for
   byte, and no words.
 - Undo the undoing: `$V api GET /wong/changes` lists the changes with their `seq`; `$V api POST /wong/changes/<seq>/undo
