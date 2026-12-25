@@ -363,11 +363,12 @@ test("the row goes with a project or a repository that does not have it", async 
   expect(at()).toBe(page);
 });
 
-test("what this device kept from before does not close the row", async () => {
+test("what this device kept of an answer does not close the row: the next one may have it", async () => {
+  answers["/performance"] = performance([]);
   await open();
-  localStorage.setItem("kamar.project", "shop");
-  answers["/performance?project=shop"] = undefined;
+  delete answers["/performance"];
   await open(page + "?slow=user");
+  expect($("[data-slow-none]")).not.toBeNull();
   expect(at()).toBe(page + "?slow=user");
 });
 
