@@ -120,13 +120,22 @@ func (s *Server) notesOf(ctx context.Context, t store.Task, learned json.RawMess
 	// that down.
 	late := !out.SoFar && s.now().Sub(t.Finished) > time.Minute
 	for _, w := range wrote {
-		if late && (w.Outcome == "proposed" || w.Outcome == "approved") {
-			was, err := s.cameOf(ctx, t, now, w.Shelf, w.Name)
-			if err != nil {
-				return nil, err
+		var was *store.LearnedNote
+		switch {
+		case late && (w.Outcome == "proposed" || w.Outcome == "approved"):
+			was, err = s.cameOf(ctx, t, now, w.Shelf, w.Name)
+		case w.Outcome == store.NoteWaiting:
+			// Another task that proposed the same note may have taken it to its own proposal, decided by now.
+			if was, err = s.proposedAs(t.ID, w.Shelf, w.Name); was != nil && was.Outcome == store.NoteWaiting {
+				was = nil
 			}
-			w.Outcome, w.Reason, w.Why, w.Path = was.Outcome, was.Reason, "", was.Path
-			settled = append(settled, was)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if was != nil {
+			w.Outcome, w.Reason, w.Why, w.Path = was.Outcome, was.Reason, was.Why, was.Path
+			settled = append(settled, *was)
 		}
 		n := learnedNote{Outcome: w.Outcome, Reason: w.Reason}
 		if i := slices.IndexFunc(settled, func(l store.LearnedNote) bool { return l.Name == w.Name && l.Path == w.Path }); i >= 0 && inBrain(w.Outcome) {
@@ -150,19 +159,13 @@ func (s *Server) notesOf(ctx context.Context, t store.Task, learned json.RawMess
 
 // cameOf is what came of a note a task wrote before kamar wrote that down: what its proposals say, or else what the brain
 // does. With neither, it was not kept.
-func (s *Server) cameOf(ctx context.Context, t store.Task, now *brainNow, shelf, name string) (store.LearnedNote, error) {
-	was := store.LearnedNote{Name: name, Outcome: store.NoteDropped, At: t.Finished}
-	stem, err := memory.Stem(strings.TrimSpace(name))
-	if err != nil {
-		return was, nil
-	}
-	proposed, err := strange.ProposedNotes(s.Store, t.ID)
-	if err != nil {
+func (s *Server) cameOf(ctx context.Context, t store.Task, now *brainNow, shelf, name string) (*store.LearnedNote, error) {
+	if was, err := s.proposedAs(t.ID, shelf, name); was != nil || err != nil {
 		return was, err
 	}
-	if i := slices.IndexFunc(proposed, func(n store.LearnedNote) bool { return n.Name == stem && (shelf == "" || n.Shelf == shelf) }); i >= 0 {
-		was = proposed[i]
-		was.Name = name
+	was := &store.LearnedNote{Name: name, Outcome: store.NoteDropped, At: t.Finished}
+	stem, err := memory.Stem(strings.TrimSpace(name))
+	if err != nil {
 		return was, nil
 	}
 	shelves := []string{shelf}
@@ -180,6 +183,21 @@ func (s *Server) cameOf(ctx context.Context, t store.Task, now *brainNow, shelf,
 		}
 	}
 	return was, nil
+}
+
+// proposedAs is what the proposals of a task say of a note it wrote; nil when none does.
+func (s *Server) proposedAs(task, shelf, name string) (*store.LearnedNote, error) {
+	proposed, err := strange.ProposedNotes(s.Store, task)
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range proposed {
+		if stem, err := memory.Stem(strings.TrimSpace(name)); err == nil && n.Name == stem && (shelf == "" || n.Shelf == shelf) {
+			n.Name = name
+			return &n, nil
+		}
+	}
+	return nil, nil
 }
 
 func inBrain(outcome string) bool { return outcome == store.NoteKept || outcome == store.NoteAccepted }

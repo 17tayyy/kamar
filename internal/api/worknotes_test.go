@@ -281,4 +281,32 @@ func TestAWorkSaysWhatTheUserDecidedOfItsNotesBeforeKamarWroteItDown(t *testing.
 	if got := strings.Join(said, " "); got != "About moved|accepted About turned-down|rejected About still-waits|waiting" {
 		t.Errorf("the notes another task proposed too = %s", got)
 	}
+	// So it does of one kamar wrote down as waiting, on the proposal that gave way.
+	k.addRaw("dddd0024", store.Done, `{"Learned":[`+strings.Join(lessons[:4], ",")+`]}`, ended, nil)
+	var waiting []store.LearnedNote
+	for _, name := range []string{"taken", "moved", "turned-down", "still-waits"} {
+		waiting = append(waiting, store.LearnedNote{Name: name, Description: "About " + name, Shelf: "backend", Outcome: store.NoteWaiting, Reason: store.WaitsUnreviewed, At: ended})
+	}
+	if err := k.s.Store.SetLearned("dddd0024", waiting); err != nil {
+		t.Fatal(err)
+	}
+	dropped := item("moved", "")
+	dropped.Outcome = "dropped by the reviewer of the notes: trivial: anyone sees it"
+	for _, by := range []string{
+		propose("dddd0021", store.Approved, decided, item("taken", "wrote the note projects/backend/taken.md"), item("turned-down", "")),
+		propose("dddd0021", store.Superseded, decided, dropped),
+	} {
+		id := propose("dddd0024", store.Superseded, decided, item("taken", ""), item("moved", ""), item("turned-down", ""))
+		if _, err := k.s.Store.DB().Exec(`UPDATE proposals SET replaced_by = ? WHERE id = ?`, by, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, _ = k.workNotes("dddd0024")
+	said = nil
+	for _, l := range n.Learned {
+		said = append(said, strings.Join([]string{l.Title, l.Outcome, l.Reason, l.Path}, "|"))
+	}
+	if got := strings.Join(said, " "); got != "About taken|accepted||projects/backend/taken.md About moved|dropped|trivial| About turned-down|rejected|| About still-waits|waiting|not-reviewed|" {
+		t.Errorf("the notes that waited where another task's took their place = %s", got)
+	}
 }

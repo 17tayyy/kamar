@@ -448,7 +448,8 @@ func leftNote(it store.Item) bool {
 }
 
 // ProposedNotes is what came of the notes a task learned as its proposals say it, the newest first: all there is of a task
-// that ended before kamar wrote it down on its own, when each note waited for the user. One no proposal settles is not here.
+// that ended before kamar wrote it down on its own, when each note waited for the user, and what was decided of one that
+// went to a proposal of another task. One no proposal settles is not here.
 func ProposedNotes(st *store.Store, task string) ([]store.LearnedNote, error) {
 	proposals, err := st.ProposalsOf(task)
 	if err != nil {
@@ -479,6 +480,9 @@ func ProposedNotes(st *store.Store, task string) ([]store.LearnedNote, error) {
 				if p.State == store.Approved {
 					n.Outcome = store.NoteAccepted
 				}
+			case strings.HasPrefix(it.Outcome, droppedBy):
+				n.Outcome = store.NoteDropped
+				n.Reason, n.Why, _ = strings.Cut(strings.TrimPrefix(it.Outcome, droppedBy), ": ")
 			case !it.Kept && (p.State == store.Approved || p.State == store.Rejected):
 				n.Outcome = store.NoteRejected
 			default:
