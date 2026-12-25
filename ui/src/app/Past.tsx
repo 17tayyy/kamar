@@ -134,7 +134,7 @@ function Many({ row: r, frame }: { row: PastRow; frame: FrameData }) {
           {r.notes?.map((x) => (
             <li key={x.seq}>
               <a className={cn(presses, "py-1.25 pl-9.5 phone:min-h-app-touch phone:items-center phone:py-1.5 phone:pl-9.25")} data-past-note={x.path} {...opens(x)}>
-                <span className="min-w-0 flex-1 truncate">{x.title}</span>
+                <span className="min-w-0 flex-1 truncate phone:text-app-touch">{x.title}</span>
                 <Whose frame={frame} of={x} />
               </a>
             </li>
