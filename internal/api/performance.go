@@ -70,6 +70,8 @@ type performanceView struct {
 	Rows []performanceRow `json:"rows"`
 	Cost performanceCost  `json:"cost"`
 	Top  []historyRow     `json:"top"`
+	// Slow is what kept the works of the week from going without the user, what did so to most of them first.
+	Slow []slowRow `json:"slow"`
 }
 
 // share is how many of some works.
@@ -144,6 +146,12 @@ type performanceWork struct {
 	shipped                 int
 	took                    time.Duration
 	stretches               map[string]time.Duration
+	// What it is told by in what slows kamar down: stepped says the user told it something, and spoken what of that is
+	// kept.
+	paired
+	measure store.Measure
+	spoken  []store.Spoken
+	stepped bool
 }
 
 type performanceAsk struct {
@@ -186,7 +194,7 @@ func (s *Server) getPerformance(w http.ResponseWriter, r *http.Request) {
 func mondayOf(date time.Time) time.Time { return date.AddDate(0, 0, -(int(date.Weekday())+6)%7) }
 
 func (s *Server) performanceOf(r *http.Request, a performanceAsk) (performanceView, error) {
-	v := performanceView{Rows: []performanceRow{}, Top: []historyRow{}}
+	v := performanceView{Rows: []performanceRow{}, Top: []historyRow{}, Slow: []slowRow{}}
 	shipping, err := s.Tools.Shipping(r.Context())
 	if err != nil {
 		return v, err
@@ -261,6 +269,9 @@ func (s *Server) performanceOf(r *http.Request, a performanceAsk) (performanceVi
 		v.Rows = h.performanceRows(v.By, at, all, repos)
 	}
 	v.Cost, v.Top = costOfWeek(at, seen)
+	if v.Slow, err = h.slowOf(at, seen); err != nil {
+		return v, err
+	}
 	if a.Project == "" {
 		from, to := startOf(week, h.loc), startOf(week.AddDate(0, 0, 7), h.loc)
 		reads, err := s.Store.UsageReads(from)
@@ -360,9 +371,8 @@ func (h *historyReads) measured(weeks []time.Time) ([]performanceWork, error) {
 		if !ends {
 			continue
 		}
-		m := measures[p.task.ID]
-		w := performanceWork{row: row, week: weekAt(row.At), shipped: -1}
-		w.count(m, spoken[p.task.ID])
+		w := performanceWork{row: row, week: weekAt(row.At), shipped: -1, paired: p, measure: measures[p.task.ID], spoken: spoken[p.task.ID]}
+		w.count()
 		if at, ok := h.shipping.Since(p.pull); p.followed && ok {
 			if w.shipped = weekAt(at); w.shipped >= 0 {
 				since, ok := noted[p.task.OwnIssue]
@@ -417,14 +427,16 @@ func (h *historyReads) releasedIn(from, to time.Time) ([]store.Pull, error) {
 }
 
 // count says how a work went and what it cost, by what is kept of its report and whether the user told it anything.
-func (w *performanceWork) count(m store.Measure, spoken bool) {
+func (w *performanceWork) count() {
+	m := w.measure
+	w.stepped = len(w.spoken) > 0
 	w.parts = map[string]float64{costBuild: m.PlanUSD, costLearn: m.LearnUSD}
 	for _, rd := range m.Rounds {
 		w.parts[partOfRound[rd.Why]] += rd.USD
 		w.parts[costTry] += rd.TrialUSD
 		w.parts[costReview] += rd.ReviewUSD
 		// Before kamar kept who had a task go on, only its rounds say so.
-		spoken = spoken || rd.Why == store.WhyUser || rd.Said != ""
+		w.stepped = w.stepped || rd.Why == store.WhyUser || rd.Said != ""
 	}
 	for _, usd := range w.parts {
 		w.usd += usd
@@ -436,7 +448,7 @@ func (w *performanceWork) count(m store.Measure, spoken bool) {
 	}
 	w.merged = slices.Contains([]string{historyProduction, historyToRelease, historyMerged}, w.row.Kind)
 	well := w.merged || w.row.Kind == historyReport || w.row.Kind == historyDone && w.row.WhyCode != reason.Publishing
-	w.untouched = well && !spoken
+	w.untouched = well && !w.stepped
 	w.once = m.First == store.FirstApproved || m.First == store.FirstUnjudged && w.row.State == store.Done
 }
 

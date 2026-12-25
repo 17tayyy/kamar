@@ -18,7 +18,7 @@ import { ProjectMark } from "./ProjectMark";
 import { actionsOfRow, loadOlder, showBots, showFilter, useShown, useView } from "./prsView";
 import { goesInOf, undoneOf } from "./workActions";
 
-const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+export const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 // missOf is what a pull request lacks to be merged on its own, in words.
 export function missOf({ code, detail = "" }: { code: string; detail?: string }): string {

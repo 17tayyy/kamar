@@ -427,7 +427,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   const page = pages.find((p) => p.has(path));
   const over = (to?: string) => (to && settings ? settingsOver(to, settings, hash.replace(/^#(opt-)?/, "")) : to);
   const moved = went ?? over(page?.whole?.moved?.(address));
-  const whole = page?.to === path && !moved && !page.whole?.before?.(address) ? page.whole : undefined;
+  const whole = page?.to === path && !moved ? page.whole : undefined;
   // A work opens beside the page, by the address.
   const work = whole?.useBeside ? query("work") : "";
   const reviewing = !!work && query("review") === "1";

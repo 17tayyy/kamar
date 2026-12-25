@@ -394,6 +394,17 @@ func (s *Store) PendingOf(task string) ([]Proposal, error) {
 		scanProposal, task, Pending)
 }
 
+// ProposalsOf returns all the proposals of a task, the newest first.
+func (s *Store) ProposalsOf(task string) ([]Proposal, error) {
+	return many(s.read, `SELECT `+proposalColumns+` FROM proposals WHERE task = ? ORDER BY created_at DESC, rowid DESC`, scanProposal, task)
+}
+
+// ProposalsAfter returns the proposals made after one, of any task, the oldest first.
+func (s *Store) ProposalsAfter(id string) ([]Proposal, error) {
+	return many(s.read, `SELECT `+proposalColumns+` FROM proposals WHERE (created_at, rowid) > (SELECT created_at, rowid FROM proposals WHERE id = ?)
+		ORDER BY created_at, rowid`, scanProposal, id)
+}
+
 // ReplacePending keeps p as the only pending proposal of its task, p.Task, in place of the proposals replaced, which
 // it supersedes: a new one when p has no id, or one of them with p's items. replaced, with p's id, must be all the
 // pending proposals of the task; when they are not, as when one was decided meanwhile, nothing changes and it returns

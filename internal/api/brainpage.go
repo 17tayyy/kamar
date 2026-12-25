@@ -61,9 +61,13 @@ type brainView struct {
 	Cards []brainCard `json:"cards"`
 	Kinds brainKinds  `json:"kinds"`
 	// Days have the rows by the day of each note, the latest first, and Rows, in their place, those that answer some
-	// words, the best first.
+	// words, the best first, or those of a list, in its order.
 	Days []brainDay `json:"days,omitzero"`
 	Rows []brainRow `json:"rows,omitzero"`
+	// By is the list the rows are of, when one was asked for.
+	By string `json:"by,omitempty"`
+	// Weeks are how many without a task that was given it leave a note among those not used, only with these.
+	Weeks int `json:"weeks,omitempty"`
 	// Next is what to ask the following rows with, as after, when there are any.
 	Next string `json:"next,omitempty"`
 	// Archived are the archived notes that answer the words, only with some.
@@ -133,6 +137,7 @@ type brainRow struct {
 	// Used is how many tasks were given it.
 	Used     int  `json:"used"`
 	Archived bool `json:"archived,omitempty"`
+	brainWhy
 }
 
 // keptNote is a note of the brain as the page reads it.
@@ -365,6 +370,8 @@ type brainReads struct {
 	repos    []brainRepo
 	projects map[string][]string
 	names    []string
+	// why is why each note is in the list asked for.
+	why map[*keptNote]brainWhy
 }
 
 // brainRepo is one of kamar's repositories, with the shelves its tasks may start with the notes of, and those whose notes
@@ -439,7 +446,7 @@ func (r *brainReads) placeOf(shelf, project string) brainPlace {
 }
 
 func (r *brainReads) row(k *keptNote, project string) brainRow {
-	row := brainRow{brainPlace: r.placeOf(k.shelf, project), Path: k.path, Shelf: k.shelf, Title: k.title, Says: k.says, Kind: k.kind, Before: k.before, Used: r.used(k), Archived: k.archived}
+	row := brainRow{brainPlace: r.placeOf(k.shelf, project), Path: k.path, Shelf: k.shelf, Title: k.title, Says: k.says, Kind: k.kind, Before: k.before, Used: r.used(k), Archived: k.archived, brainWhy: r.why[k]}
 	if !k.before {
 		row.Day, row.At = dateOf(k.at, r.loc).Format(time.DateOnly), k.at
 	}
@@ -449,6 +456,8 @@ func (r *brainReads) row(k *keptNote, project string) brainRow {
 // brainAsk is what a request asks of the page.
 type brainAsk struct {
 	Project, Card, Kind, Words, After string
+	// By is the list it asks for, one of those of brainLists; empty for all the notes.
+	By string
 	// Archived asks for the rows after some of the archived ones, in the place of the others.
 	Archived bool
 	Limit    int
@@ -457,7 +466,7 @@ type brainAsk struct {
 var errBrain = errors.New("the brain cannot say that")
 
 func readBrainAsk(q url.Values) (brainAsk, error) {
-	a := brainAsk{Project: q.Get("project"), Card: q.Get("card"), Kind: q.Get("kind"), Words: strings.TrimSpace(q.Get("q")), After: q.Get("after"), Archived: q.Get("archived") == "1", Limit: brainRows}
+	a := brainAsk{Project: q.Get("project"), Card: q.Get("card"), Kind: q.Get("kind"), Words: strings.TrimSpace(q.Get("q")), After: q.Get("after"), By: q.Get("by"), Archived: q.Get("archived") == "1", Limit: brainRows}
 	if a.Card != "" && a.Project != "" {
 		return a, fmt.Errorf("%w: ask for a card or for a project, not both", errBrain)
 	}
@@ -466,6 +475,9 @@ func readBrainAsk(q url.Values) (brainAsk, error) {
 	default:
 		return a, fmt.Errorf("%w: no type %q", errBrain, a.Kind)
 	}
+	if a.By != "" && !slices.Contains(brainLists, a.By) {
+		return a, fmt.Errorf("%w: no list %q", errBrain, a.By)
+	}
 	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > brainMostRows {
@@ -473,8 +485,8 @@ func readBrainAsk(q url.Values) (brainAsk, error) {
 		}
 		a.Limit = n
 	}
-	if a.Archived && a.Words == "" {
-		return a, fmt.Errorf("%w: the archived notes only answer some words", errBrain)
+	if a.Archived && (a.Words == "" || a.By != "") {
+		return a, fmt.Errorf("%w: the archived notes only answer some words, in no list", errBrain)
 	}
 	return a, nil
 }
@@ -514,6 +526,11 @@ func (s *Server) brainOf(ctx context.Context, a brainAsk) (brainView, error) {
 	if a.Words != "" {
 		all = r.search(r.live, a.Words)
 	}
+	if a.By != "" {
+		if all, err = r.listed(a.By, all); err != nil {
+			return brainView{}, err
+		}
+	}
 	ofAny := a
 	ofAny.Kind = ""
 	for _, k := range r.pick(ofAny, all) {
@@ -525,6 +542,15 @@ func (s *Server) brainOf(ctx context.Context, a brainAsk) (brainView, error) {
 		v.Used += r.used(k)
 	}
 	r.cards(&v, a.Project, r.pick(brainAsk{Project: a.Project}, r.live.notes))
+	if v.By = a.By; a.By != "" {
+		if a.By == byUnused {
+			v.Weeks = s.Config.Get().NoteUse.Weeks()
+		}
+		if v.Rows, v.Next, err = r.rows(a, live, a.After); err != nil {
+			return v, err
+		}
+		return v, r.nameFails(v.Rows)
+	}
 	if a.Words == "" {
 		return v, r.days(&v, a, live)
 	}

@@ -385,10 +385,15 @@ test("with nothing to measure it says so, and still leads to the notes of the br
   await open();
   expect($("[data-empty]")!.textContent).toContain("Nothing to measure yet");
   expect($("[data-tile]")).toBeNull();
-  expect($("[data-notes]")!.getAttribute("href")).toBe(page + "?tab=notes");
+  expect($("[data-notes]")!.getAttribute("href")).toBe("/brain?by=useful");
+  const kinds = { pitfall: 0, decision: 0, preference: 0, other: 0 };
+  answers["/brain?by=useful"] = { today: "2026-12-24", by: "useful", notes: 0, used: 0, cards: [{ place: "me", notes: 1, kinds: { ...kinds, preference: 1 } }], kinds, rows: [] };
+  await click($("[data-notes]"));
+  expect(at()).toBe("/brain?by=useful");
+  expect($('[data-list="useful"]')).not.toBeNull();
 });
 
-test("the addresses of before open here, and that of the notes the page of before in the frame", async () => {
+test("the addresses of before open here, and that of the notes in the lists of the brain", async () => {
   for (const tab of ["summary", "weeks", "tasks"]) {
     await open(`${page}?tab=${tab}`);
     expect(at()).toBe(page);
@@ -396,8 +401,11 @@ test("the addresses of before open here, and that of the notes the page of befor
   }
   expect(performanceMoved(page + "?work=t1&tab=summary")).toBeUndefined();
   await open(page + "?tab=notes");
-  expect(at()).toBe(page + "?tab=notes");
+  expect(at()).toBe("/brain?by=useful");
   expect($("[data-performance]")).toBeNull();
+  // It is also the name a tab of what opens beside may have.
+  await open(page + "?work=t1&tab=notes");
+  expect(at()).toBe(page + "?work=t1&tab=notes");
   const { moved } = await import("~/router");
   expect(moved("/metrics")).toBe(page);
 });

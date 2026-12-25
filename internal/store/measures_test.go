@@ -182,21 +182,21 @@ func TestWhatATaskMeasuresIsKeptAsItEndsAndEndsAgainAndGoesWithIt(t *testing.T) 
 	if m, _ := measureIn(t, s, task.ID); len(m.Rounds) != 1 {
 		t.Errorf("one that ended measures %+v", m)
 	}
-	if spoken, err := s.SpokenTo([]string{task.ID}); err != nil || spoken[task.ID] {
+	if spoken, err := s.SpokenTo([]string{task.ID}); err != nil || len(spoken) != 0 {
 		t.Errorf("nobody told it anything: %v %v", spoken, err)
 	}
 	if err := s.GoOnForKamar(task.ID, "Kamar: the CI of your pull request failed"); err != nil {
 		t.Fatal(err)
 	}
-	if spoken, _ := s.SpokenTo([]string{task.ID}); spoken[task.ID] {
+	if spoken, _ := s.SpokenTo([]string{task.ID}); len(spoken) != 0 {
 		t.Error("what kamar tells it counts as the user's")
 	}
 	end(`{"Rounds":[{"Agent":{"CostUSD":1}},{"Told":"Kamar: the CI of your pull request failed"}]}`)
 	if err := s.Answer(task.ID, "Make it blue"); err != nil {
 		t.Fatal(err)
 	}
-	if spoken, _ := s.SpokenTo([]string{task.ID}); !spoken[task.ID] {
-		t.Error("what the user told it does not count")
+	if spoken, _ := s.SpokenTo([]string{task.ID}); !slices.Equal(spoken[task.ID], []Spoken{{Task: task.ID, After: Done, Round: 3}}) {
+		t.Errorf("what the user told it counts as %+v", spoken)
 	}
 	end(`{"Rounds":[{"Agent":{"CostUSD":1}},{"Told":"Kamar: the CI of your pull request failed"},{"Told":"Make it blue"}]}`)
 	if m, _ := measureIn(t, s, task.ID); len(m.Rounds) != 3 || m.Rounds[1].Why != WhyCI || m.Rounds[2].Said != "Make it blue" {
@@ -214,6 +214,10 @@ func TestWhatATaskMeasuresIsKeptAsItEndsAndEndsAgainAndGoesWithIt(t *testing.T) 
 	}
 	if got, ok, err := s.MergeMissOf("acme/api", 7); !ok || err != nil || got != miss {
 		t.Errorf("what it lacked is %+v %v %v", got, ok, err)
+	}
+	ref := PullRef{Repo: "acme/api", Number: 7}
+	if got, err := s.MergeMisses([]PullRef{ref, {Repo: "acme/api", Number: 8}}); err != nil || len(got) != 1 || got[ref] != miss {
+		t.Errorf("what both lacked is %+v %v", got, err)
 	}
 
 	if err := s.Delete(task.ID); err != nil {
