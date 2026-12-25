@@ -790,6 +790,66 @@ func TestANoteTheUserTaughtIsStillTheirsAtEachOfItsVersions(t *testing.T) {
 	holds("forgotten and back")
 }
 
+// A version of the path a note had, written there again by the app of before or by a computer, is another note: what the
+// user said stays with theirs, wherever it is by now.
+func TestACorrectionStaysWithItsNoteWhenWhereItWasIsWrittenAgain(t *testing.T) {
+	const rows, moved = "projects/backend/rows.md", "projects/frontend/limit.md"
+	for _, where := range []struct{ name, at string }{{"with another name", rows}, {"on another shelf", moved}} {
+		for _, how := range []string{"restored", "pushed"} {
+			for _, twice := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s, %s, corrected again %t", where.name, how, twice), func(t *testing.T) {
+					k := setupBrain(t)
+					k.fill()
+					b := memory.Brain{Store: k.s.Store}
+					correct := func(path, text string) {
+						t.Helper()
+						k.post("/api/wong/notes/correct", map[string]string{"path": path, "text": text}, 200)
+					}
+					holds := func(when, want string) {
+						t.Helper()
+						if w, err := k.s.Store.WordsOn(where.at); err != nil || w == nil || w.Said != want {
+							t.Errorf("%s, what holds of the note is %+v, want %q: %v", when, w, want, err)
+						}
+						if w, err := k.s.Store.WordsOn(limitPath); err != nil || w != nil {
+							t.Errorf("%s, what holds where it was is %+v, %v", when, w, err)
+						}
+					}
+					correct(limitPath, "It is 200 now.")
+					corrected, content, want := k.seqs("limit")[0], k.content(limitPath), "It is 200 now."
+					if where.at == rows {
+						if _, _, err := b.RenameNote("phone", "limit", "rows"); err != nil {
+							t.Fatal(err)
+						}
+					} else if _, _, err := b.MoveNote("phone", "limit", "frontend"); err != nil {
+						t.Fatal(err)
+					}
+					if twice {
+						want = "It is 300 now."
+						correct(where.at, want)
+					}
+					holds("moved", want)
+					if how == "restored" {
+						k.post(fmt.Sprintf("/api/wong/changes/%d/restore", corrected), map[string]string{"base": ""}, 200)
+					} else {
+						k.file(limitPath, content, "laptop", "push", historyNow)
+					}
+					if k.content(limitPath) != content {
+						t.Fatal("it is not back where it was")
+					}
+					holds("written again where it was", want)
+					k.note(limitPath, "pitfall", "Another thing.", "", 0)
+					k.post(fmt.Sprintf("/api/brain/change/%d/undo", k.seqs(limitPath)[0]), map[string]string{}, 200)
+					holds("and with a change there undone", want)
+					if twice {
+						k.post("/api/wong/notes/undo-correction", map[string]string{"path": where.at}, 200)
+						holds("and with the second one undone", "It is 200 now.")
+					}
+				})
+			}
+		}
+	}
+}
+
 func TestANoteMovedBackToWhereOneWasForgottenHasItsCorrectionAgain(t *testing.T) {
 	const rows = "projects/backend/rows.md"
 	k := setupBrain(t)

@@ -394,7 +394,8 @@ func heldBefore(tx *sql.Tx, w BrainWrite) (int64, bool, error) {
 
 // holdAgain has a correction that was undone hold again when a write brings its note back to a version it had while it
 // held, as undoing the undoing does, in the place of those that hold now, live, or 0, and says whether it does. One the
-// user gave later stays, though it leaves the note as one they undid did.
+// user gave later stays, though it leaves the note as one they undid did, and one of a note that is elsewhere by now stays
+// with it: what is written where that note was is another.
 func holdAgain(tx *sql.Tx, w BrainWrite, live int64) (bool, error) {
 	if w.Content == nil {
 		return false, nil
@@ -403,7 +404,19 @@ func holdAgain(tx *sql.Tx, w BrainWrite, live int64) (bool, error) {
 	if err != nil || id <= live {
 		return false, err
 	}
+	if gone, err := ofAnother(tx, id, w.Path); err != nil || gone {
+		return false, err
+	}
 	return true, holdInstead(tx, w.Path, id, Sha(w.Content), live)
+}
+
+// ofAnother says whether the correction with this id is of a note at another path than this one, as it holds there, or one
+// that took its place does.
+func ofAnother(tx *sql.Tx, id int64, path string) (bool, error) {
+	var is bool
+	err := tx.QueryRow(`WITH RECURSIVE after (id) AS (SELECT ? UNION SELECT w.id FROM note_words w JOIN after a ON w.replaces = a.id)
+		SELECT EXISTS (SELECT 1 FROM note_words w JOIN after a ON a.id = w.id WHERE w.ended = '' AND w.path != ?)`, id, path).Scan(&is)
+	return is, err
 }
 
 // holdInstead has the correction with this id hold of the note at path, now at version sha, in the place of those that do.
@@ -419,7 +432,7 @@ func holdInstead(tx *sql.Tx, path string, id int64, sha string, live int64) erro
 	return err
 }
 
-// settle has just the correction with this id hold of the note at path, or none when it is 0.
+// settle has just the correction with this id hold of the note at path, or none when it is 0 or of a note elsewhere.
 func settle(tx *sql.Tx, path string, id int64, content []byte) error {
 	var live int64
 	if err := tx.QueryRow(`SELECT id FROM note_words WHERE path = ? AND ended = ''`, path).Scan(&live); err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -427,6 +440,11 @@ func settle(tx *sql.Tx, path string, id int64, content []byte) error {
 	}
 	if live == id {
 		return nil
+	}
+	if gone, err := ofAnother(tx, id, path); err != nil {
+		return err
+	} else if gone {
+		id = 0
 	}
 	return holdInstead(tx, path, id, Sha(content), live)
 }
