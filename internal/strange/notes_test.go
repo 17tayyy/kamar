@@ -551,6 +551,74 @@ func TestAProposalNoTaskLearnedTakesThePlaceOfWhatOneDid(t *testing.T) {
 	}
 }
 
+func TestAChangeProposedAgainSaysNothingOfTheTimeBefore(t *testing.T) {
+	const queue = `{"name":"queue","description":"The queue holds two hundred","kind":"pitfall","body":"Two hundred.",` +
+		`"sources":["file:api/queue.go"],"action":"update","target":"projects/api/queue.md","why":"it is two hundred now"}`
+	edit := func(s *Strange, p, from, to string) {
+		f, _ := s.Store.BrainFile(p)
+		s.Store.PutBrain(p, []byte(strings.Replace(string(f.Content), from, to, 1)), f.Sha, "pc", "push")
+	}
+	for name, before := range map[string]func(*testing.T, *Strange, store.Proposal){
+		"approved and not written": func(t *testing.T, s *Strange, p store.Proposal) {
+			edit(s, "projects/api/deploy.md", "Tags.", "Tags, by hand.")
+			edit(s, "projects/api/queue.md", "A hundred.", "A hundred, by hand.")
+			p, err := s.Decide(context.Background(), p.ID, []int{1, 2}, false)
+			if err != nil || !strings.HasPrefix(p.Items[0].Outcome, "not written") || !strings.HasPrefix(p.Items[1].Outcome, "not written") {
+				t.Fatalf("decided = %+v, %v", p, err)
+			}
+		},
+		"a fix took their place": func(t *testing.T, s *Strange, p store.Proposal) {
+			by := store.Proposal{Why: "Kamar checked two notes"}
+			for _, it := range p.Items {
+				f, _ := s.Store.BrainFile(it.Path)
+				by.Items = append(by.Items, store.Item{Kind: store.ItemNote, Path: f.Path, Sha: f.Sha, Note: string(f.Content), Task: "It holds"})
+			}
+			if _, err := s.propose(by); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := setup(t)
+			ctx := context.Background()
+			s.Store.PutBrain("projects/api/queue.md", []byte("---\nname: queue\ndescription: The queue holds a hundred\nkind: pitfall\nscope: project:api\n---\n\nA hundred.\n"), "", "pc", "push")
+			task := reviewed(t, s, updated+","+queue, "", false)
+			ps, _ := s.Store.PendingOf(task.ID)
+			if len(ps) != 1 || len(ps[0].Items) != 2 {
+				t.Fatalf("what waits for the user: %+v", ps)
+			}
+			before(t, s, ps[0])
+			s.Learned(ctx, task.ID)
+			if ps, _ = s.Store.PendingOf(task.ID); len(ps) != 1 || len(ps[0].Items) != 2 {
+				t.Fatalf("what waits once the task ends again: %+v", ps)
+			}
+			// Another task takes one of the two, which leaves no trace on the proposal of this one.
+			other := reviewed(t, s, updated, "", false)
+			if ps, _ = s.Store.PendingOf(task.ID); len(ps) != 1 || len(ps[0].Items) != 1 {
+				t.Fatalf("what the other task left: %+v", ps)
+			}
+			took, _ := s.Store.PendingOf(other.ID)
+			if len(took) != 1 {
+				t.Fatalf("what the other task proposed: %+v", took)
+			}
+			says := func(name, outcome, proposal string) {
+				t.Helper()
+				n, err := ProposedNote(s.Store, task.ID, learnedOf(t, s, task.ID)[name], nil)
+				if err != nil || n == nil || n.Outcome != outcome || n.Reason != "" || n.Proposal != proposal {
+					t.Errorf("what came of %s = %+v, %v; want it %s", name, n, err, outcome)
+				}
+			}
+			says("deploy", store.NoteWaiting, took[0].ID)
+			says("queue", store.NoteWaiting, ps[0].ID)
+			if _, err := s.Decide(ctx, took[0].ID, []int{1}, false); err != nil {
+				t.Fatal(err)
+			}
+			says("deploy", store.NoteAccepted, "")
+			says("queue", store.NoteWaiting, ps[0].ID)
+		})
+	}
+}
+
 func TestANoteKamarWouldKeepOnItsOwnPassesTheChecksOfTheBrain(t *testing.T) {
 	for _, c := range []struct{ why, lesson, says string }{
 		{"no sources", `{"name":"retry-budget","description":"Retries share one budget","kind":"pitfall","body":"No loops."}`, "A pitfall needs `sources`"},

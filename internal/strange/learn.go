@@ -476,8 +476,9 @@ func ProposedNote(st *store.Store, task string, n store.LearnedNote, shelves []s
 		}
 	}
 	from := own[0].ID
-	if slices.ContainsFunc(own, func(p store.Proposal) bool { return p.ID == n.Proposal }) {
-		from = n.Proposal
+	if i := slices.IndexFunc(own, func(p store.Proposal) bool { return p.ID == n.Proposal }); i >= 0 {
+		// One proposed again waits on a newer proposal than those that say what came of it before.
+		own, from = own[:i+1], n.Proposal
 	}
 	for _, p := range own {
 		i := slices.IndexFunc(p.Items, func(it store.Item) bool { return learnedAs(it, n) })
