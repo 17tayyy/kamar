@@ -108,6 +108,54 @@ func TestWhatTheUserTeachesOfWhatWasKnownGoesIntoThatNoteAsACorrection(t *testin
 	}
 }
 
+func TestWhatIsTaughtReachesEveryTaskAlsoFromTheNoteItGoesInto(t *testing.T) {
+	for name, c := range map[string]struct{ path, was, at, then string }{
+		"one no task starts with":  {proxyPath, proxyNote, "preference", "preference"},
+		"one every task has":       {portPath, portNote, "pitfall", "pitfall"},
+		"one of the user's person": {"me/work.md", "---\nname: work\ndescription: Caddy at work\nkind: person\nscope: global\n---\n\nCaddy for every service.\n", "preference", "preference"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, state := saidFixture(t)
+			project := "acme"
+			if strings.HasPrefix(c.path, "me/") {
+				putNote(t, s.Store, c.path, c.was)
+				project = ""
+			}
+			kind := func() string { return string(parsed(t, s.Store, c.path).Kind) }
+			teach(t, s, project, "Caddy no renueva el certificado de port 80")
+			say(t, state, "order", map[string]any{"verdict": "same", "note": c.path})
+			rewriteNow(t, s)
+			if got := kind(); got != c.at {
+				t.Errorf("with the user's words in front it is a %s", got)
+			}
+			task, _ := s.Store.Add(store.Task{Source: apiSource, Text: "Change a colour"})
+			if got := s.NotesFor(context.Background(), task).Text; !strings.Contains(got, "no renueva") {
+				t.Errorf("a new task does not get it:\n%s", got)
+			}
+			say(t, state, "rewrite", map[string]any{"verdict": "rewritten", "description": "Caddy y sus certificados", "body": "No los renueva.", "kind": "reference"})
+			rewriteNow(t, s)
+			if got := kind(); got != c.then {
+				t.Errorf("written again it is a %s", got)
+			}
+			if _, _, err := s.CorrectNote("phone", c.path, "Sí los renueva."); err != nil {
+				t.Fatal(err)
+			}
+			rewriteNow(t, s)
+			if got := kind(); got != c.then {
+				t.Errorf("corrected after, it is a %s", got)
+			}
+			for range 2 {
+				if _, err := s.brain().UndoCorrection("phone", c.path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := content(t, s, c.path); got != c.was {
+				t.Errorf("undone =\n%s", got)
+			}
+		})
+	}
+}
+
 func TestWhatWaitsOfAnotherCorrectionStaysWithWhatIsTaughtOfTheSame(t *testing.T) {
 	s, state := saidFixture(t)
 	s.Held = func() string { return "full" }

@@ -128,10 +128,10 @@ func startsTasks(p string, kind note.Kind) bool {
 	return starts && (shelf != "me" || kind == note.Preference)
 }
 
-// wasTaught says whether the note the words w are of is one the user taught.
+// wasTaught says whether the note the words w are of is one the user taught, or took in something they did.
 func (b Brain) wasTaught(w store.Words) bool {
 	for was := &w; was != nil; {
-		if was.Taught() {
+		if was.Taught() || strings.HasPrefix(was.Op, OpTeachInto+":") {
 			return true
 		}
 		var err error
@@ -234,6 +234,10 @@ func (b Brain) TeachInto(machine string, w store.Words, base, into, intoBase str
 		}
 	}
 	putInFront(n, said, es)
+	if !startsTasks(f.Path, n.Kind) {
+		// What the user teaches reaches every task from the start, also from here.
+		n.Kind = note.Preference
+	}
 	data, err := saved(f.Path, n)
 	if err != nil {
 		return err
