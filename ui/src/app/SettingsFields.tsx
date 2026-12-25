@@ -78,7 +78,7 @@ export function Written({ label, value, save, done, lines, type = "text", mode, 
 }
 
 const picks =
-  "max-w-80 phone:max-w-full h-8 rounded-app-row border-app-line bg-app-card px-2.25 text-app shadow-none before:hidden hover:bg-app-hov phone:h-app-touch phone:text-app-touch";
+  "max-w-80 phone:max-w-full h-8 rounded-app-row border-app-line bg-app-card px-2.25 text-app shadow-none before:hidden hover:bg-app-hov phone:h-app-touch phone:text-sm";
 
 const named = (key: string, value: string) => (t(key as Key) === key ? value : t(key as Key));
 
