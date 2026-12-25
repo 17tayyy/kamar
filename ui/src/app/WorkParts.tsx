@@ -1,6 +1,7 @@
 import {
   Brain,
   Camera,
+  ChevronRight,
   CircleCheck,
   CircleMinus,
   CircleX,
@@ -26,17 +27,19 @@ import { Viewer } from "~/components/work/Viewer";
 import { autoAddress } from "~/data/auto";
 import type { BoardIssue, BoardPull, BoardWork } from "~/data/board";
 import { setDraft, useDraft } from "~/data/drafts";
-import { noteWork, openOver } from "~/data/brainPage";
+import { kindOf, noteWork, openOver } from "~/data/brainPage";
 import { workHere } from "~/data/prs";
-import { issueWork, type Work } from "~/data/whole";
+import { issueWork, type Work, type WorkNote, type WorkNotes, type WroteNote } from "~/data/whole";
 import { type EvidenceFile, type PullQuestion, type PullQuestions, type Risk as BriefRisk, type Round, type TaskView } from "~/data/work";
 import { t, tn, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link, useAddress } from "~/router";
 import { useAgentParts } from "~/work/agents";
 import { stopText, usd, whyText } from "~/work/format";
+import { reasonName } from "~/work/notes";
 import { pointed, sequence } from "~/work/viewer";
 import { Clock, Doing, Lines, MachineOf, phases, Risk, Steps } from "./BoardBits";
+import { kindLook } from "./brainView";
 import { focus } from "./look";
 import { SourceMark, sourceOf } from "./SourceMark";
 import { choicesOf, chosen, drafting, inWords, nextOf, optionsOf, pending, undoneOf, unsettled, whyKey } from "./workActions";
@@ -527,25 +530,141 @@ interface SummaryProps {
   settled: () => void;
 }
 
-// Learned are the notes it left in the brain, which open over the work.
-function Learned({ task }: { task: TaskView }) {
+// NoteLine is a note of the brain in a work, which opens over it. One that is no longer there leads nowhere.
+function NoteLine({
+  note: n,
+  says,
+  tag,
+  ...data
+}: {
+  note: Pick<WorkNote, "path" | "title" | "kind">;
+  says?: string;
+  tag?: ReactNode;
+  "data-knew"?: string;
+  "data-learned"?: string;
+}) {
   const address = useAddress();
-  const notes = task.notes?.filter((n) => n.path && (n.outcome === "kept" || n.outcome === "accepted")) ?? [];
-  if (!notes.length) return null;
-  return (
+  const { icon: Icon, color } = n.kind ? kindLook[kindOf(n.kind)] : { icon: Brain, color: "text-app-mut" };
+  const opens = n.path && openOver(noteWork(n.path), address);
+  const inside = (
     <>
-      <H3>{t("learned.title")}</H3>
-      <div className={box}>
-        {notes.map((n) => (
-          <a className={cn(item, "hover:bg-app-hov", focus, "focus-visible:-outline-offset-2")} data-learned={n.path} key={n.path} {...link(openOver(noteWork(n.path!), address))}>
-            <Brain aria-hidden="true" className="size-3.5 shrink-0 text-app-mut" />
-            <span className="min-w-0 flex-1 wrap-anywhere">{n.description || n.name}</span>
-          </a>
-        ))}
-      </div>
+      <span className="shrink-0" title={n.kind && t(`knows.${kindOf(n.kind)}`)}>
+        <Icon aria-hidden="true" className={cn("size-3.5", color)} />
+        {n.kind && <span className="sr-only">{t(`knows.${kindOf(n.kind)}`)}</span>}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="line-clamp-2 wrap-anywhere" title={n.title}>
+          {n.title}
+        </span>
+        {says && <span className="block wrap-anywhere text-app-mut text-app-sm">{says}</span>}
+      </span>
+      {tag && <span className="shrink-0 text-app-mut text-app-sm">{tag}</span>}
+      {opens && <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-app-mut" />}
     </>
   );
+  return opens ? (
+    <a className={cn(item, "hover:bg-app-hov", focus, "focus-visible:-outline-offset-2")} {...data} {...link(opens)}>
+      {inside}
+    </a>
+  ) : (
+    <div className={item} {...data}>
+      {inside}
+    </div>
+  );
 }
+
+const quiet = cn("mt-2 flex cursor-pointer items-center gap-1.5 text-app-mut text-app-sm hover:text-app-fg phone:min-h-app-touch", focus);
+
+// whyNot is why a note was not kept, never blank.
+const whyNot = (n: WroteNote) =>
+  n.outcome === "rejected" || !(n.reason || n.why)
+    ? t(n.outcome === "rejected" ? "learned.rejected" : "learned.dropped")
+    : t("learned.reason", { reason: reasonName(n.reason ?? "", n.why) });
+
+// Learned are the notes it wrote: those the brain has by it and those that wait, and folded, those that were not kept.
+function Learned({ notes }: { notes: WroteNote[] }) {
+  const [unfolded, setUnfolded] = useState(false);
+  const isOut = (n: WroteNote) => n.outcome === "dropped" || n.outcome === "rejected";
+  const [kept, out] = [notes.filter((n) => !isOut(n)), notes.filter(isOut)];
+  if (!notes.length) return null;
+  const tagOf = (n: WroteNote) => {
+    if (n.outcome === "waiting") return n.for_user ? <span className="text-app-amber">{t("knows.work.waits")}</span> : t("learned.waiting");
+    if (n.outcome === "approved" || n.outcome === "proposed") return t(`learned.${n.outcome}`);
+    return n.changed ? t("knows.work.changed") : undefined;
+  };
+  return (
+    <div data-learned-all="">
+      <H3>{t("knows.work.learned")}</H3>
+      {kept.length > 0 && (
+        <div className={box}>
+          {kept.map((n, i) => (
+            // No page decides one that waits for the user: they say it in a conversation.
+            <NoteLine data-learned={n.path ?? ""} key={i} note={n} says={n.for_user ? t("knows.work.decide") : undefined} tag={tagOf(n)} />
+          ))}
+        </div>
+      )}
+      {out.length > 0 && (
+        <>
+          <button aria-expanded={unfolded} className={quiet} data-not-kept={out.length} onClick={() => setUnfolded(!unfolded)} type="button">
+            <ChevronRight aria-hidden="true" className={cn("size-3.5", unfolded && "rotate-90")} />
+            {tn("knows.work.notKept", out.length)}
+          </button>
+          {unfolded && (
+            <div className={cn(box, "mt-1.5")}>
+              {out.map((n, i) => (
+                <NoteLine data-learned="" key={i} note={{ title: n.title }} says={whyNot(n)} />
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+const firstNotes = 5;
+
+// Knew are the notes its agent was given. While it goes on, those are only the ones it began with.
+function Knew({ notes, soFar }: { notes: WorkNote[]; soFar?: boolean }) {
+  const [all, setAll] = useState(false);
+  if (!notes.length) return null;
+  const marks = { helped: "text-app-green", confused: "text-app-amber" };
+  return (
+    <div data-knew-all="">
+      <H3 more={soFar && t("knows.work.soFar")}>{t("knows.work.knew")}</H3>
+      <div className={box}>
+        {(all ? notes : notes.slice(0, firstNotes)).map((n, i) => (
+          <NoteLine
+            data-knew={n.path ?? ""}
+            key={i}
+            note={n}
+            says={n.said === "confused" ? n.why : undefined}
+            tag={
+              n.said && (
+                <span className={marks[n.said]} data-said={n.said}>
+                  {t(`knows.said.${n.said}`)}
+                </span>
+              )
+            }
+          />
+        ))}
+      </div>
+      {!all && notes.length > firstNotes && (
+        <button className={quiet} data-knew-more="" onClick={() => setAll(true)} type="button">
+          {t("knows.work.more")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+// Notes are those of the brain in a work.
+export const Notes = ({ notes: { learned = [], knew = [], so_far } }: { notes: WorkNotes }) => (
+  <>
+    <Learned notes={learned} />
+    <Knew notes={knew} soFar={so_far} />
+  </>
+);
 
 // Summary is what matters of a work where it stands.
 export function Summary({ work, card, behind, go, choose, settled }: SummaryProps) {
@@ -579,7 +698,7 @@ export function Summary({ work, card, behind, go, choose, settled }: SummaryProp
           <Decisions choose={choose} pq={decisions} settled={settled} />
         </>
       )}
-      {task && <Learned task={task} />}
+      {work.notes && <Notes notes={work.notes} />}
       {pull && (pull.state === "open" || pull.state === "draft") && <Before pull={pull} />}
       {!!behind?.length && (
         <>
