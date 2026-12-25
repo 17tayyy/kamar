@@ -198,6 +198,7 @@ function press(e: MouseEvent<HTMLElement>, row?: SlowName) {
 function Row({ row: r, data, frame }: { row: SlowRow; data: Performance; frame: FrameData }) {
   const open = viewOf(useAddress()).slow === r.row;
   const n = r.works.length;
+  const why = whyOf(r, data.alone_off);
   return (
     <section className="border-app-line border-b last:border-b-0" data-slow={r.row}>
       <div className="flex min-h-9.5 items-center gap-2.25 px-3.5 py-1.75 phone:px-3.25 phone:py-2.75">
@@ -205,19 +206,20 @@ function Row({ row: r, data, frame }: { row: SlowRow; data: Performance; frame: 
           {n}
         </span>
         <div className="min-w-0 flex-1">
-          <h3 className="font-medium" id={`slow-${r.row}-name`}>
+          <h3 className="font-medium phone:text-app-touch" id={`slow-${r.row}-name`}>
             {tn(`perf.slow.${r.row}`, n)}
           </h3>
-          <p className="break-words text-app-mut text-app-xs" data-why="">
-            {whyOf(r, data.alone_off)}
+          <p className="break-words text-app-mut text-app-xs phone:text-app" data-why="">
+            {why.charAt(0).toUpperCase() + why.slice(1)}
           </p>
         </div>
         <button
           aria-controls={open ? `slow-${r.row}` : undefined}
           aria-describedby={`slow-${r.row}-name`}
           aria-expanded={open}
+          // As wide with either word, or the text beside it would wrap anew as the row unfolds.
           className={cn(
-            "h-6.75 shrink-0 cursor-pointer whitespace-nowrap rounded-app-row border border-app-line bg-app-card px-2.25 font-medium text-app-sm shadow-app hover:bg-app-hov phone:h-app-touch phone:px-3",
+            "h-6.75 min-w-20 shrink-0 cursor-pointer whitespace-nowrap rounded-app-row border border-app-line bg-app-card px-2.25 font-medium text-app-sm shadow-app hover:bg-app-hov phone:h-app-touch phone:min-w-22 phone:px-3",
             focus,
           )}
           data-unfold=""

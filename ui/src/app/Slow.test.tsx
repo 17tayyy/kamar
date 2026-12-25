@@ -212,7 +212,7 @@ test("each row says how many works it has and why in words, in the order kamar g
   expect(says("pulls", "why")).toBe(
     "3 in blog, where it is off · in 2, it goes over the limit of lines · in 1, a person merged it before · in 1, a check failed on GitHub · in 4, it is not known",
   );
-  expect(says("failed", "why")).toBe("in 2, the checks still fail after N rounds · in 1, the agent did not finish · in 1, another reason");
+  expect(says("failed", "why")).toBe("In 2, the checks still fail after N rounds · in 1, the agent did not finish · in 1, another reason");
   // It goes between the figures and the rest of the page.
   expect($("[data-tile]")!.compareDocumentPosition($("[data-slows]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect($("[data-slows]")!.compareDocumentPosition($("[data-cost]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
