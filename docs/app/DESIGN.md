@@ -436,7 +436,8 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
   `settings-repo=<owner/name>`, or its source when two have that name.
 - The fold of a repository is that of the other sections, with four groups: The repository, The working copy, MCP servers
   and Production. The project counts among its settings and never among the changed ones, as no project is the one it
-  comes with. What does nothing without the command that readies the copy is dimmed, and says so.
+  comes with. What does nothing without the command that readies the copy is dimmed, and says so. With each merge shipping
+  there is no next release: telling about it goes, and the sections and the files it shows are dimmed.
 - A list of lines, such as the files that make the copy again, sends what was added and what was taken out. Emptied, those
   files are the ones kamar comes with again, and a notice says it.
 - A proposal goes on `app-soft` with each part beside what there is, or under it on a phone: the command that readies the

@@ -527,9 +527,7 @@ test("what hardly anyone touches is folded, with how many there are and how many
   expect($("[data-folded]")).toBeNull();
   await openFold();
   expect(all("[data-folded] h3").map((h) => h.textContent)).toEqual(["The repository", "The working copy", "MCP servers", "Production"]);
-  for (const id of ["public", "fixes", "ready", "notify", "on-merge"]) await click(row(id).querySelector('[role="switch"]'));
-  // One that ships with each merge has no next release to tell about.
-  expect($('[data-row="notify"]')).toBeNull();
+  for (const id of ["public", "fixes", "ready", "notify"]) await click(row(id).querySelector('[role="switch"]'));
   await click($('[data-row="briefs"] [data-set="ask"]'));
   await write("State of Linear when it starts", "Doing");
   await write("State of Linear in review", "Review");
@@ -539,13 +537,18 @@ test("what hardly anyone touches is folded, with how many there are and how many
   await writeIn("Sections it shows", "Deploy\nRisks");
   await writeIn("Sections it shows", "Risks\nNotes");
   await writeIn("Files it points out", "db/**");
+  const ofNextRelease = () => ["sections", "files"].map((id) => !!row(id).querySelector("[inert]"));
+  expect(ofNextRelease()).toEqual([false, false]);
+  await click(row("on-merge").querySelector('[role="switch"]'));
+  // One that ships with each merge has no next release to tell about, nor to show anything in.
+  expect($('[data-row="notify"]')).toBeNull();
+  expect(ofNextRelease()).toEqual([true, true]);
   await settle(20);
   expect(parts()).toEqual([
     { public: true },
     { fixes: false },
     { ready: false },
     { release: { notify: false } },
-    { release: { on_merge: true } },
     { briefs: "ask" },
     { linear_started: "Doing" },
     { linear_review: "Review" },
@@ -555,6 +558,7 @@ test("what hardly anyone touches is folded, with how many there are and how many
     { release: { sections: { add: ["Deploy", "Risks"], drop: [] } } },
     { release: { sections: { add: ["Notes"], drop: ["Deploy"] } } },
     { release: { files: { add: ["db/**"], drop: [] } } },
+    { release: { on_merge: true } },
   ]);
   expect($("[data-fold]")!.textContent).toContain("15 settings · 12 changed");
   expect(row("deps").querySelector("[inert]")).not.toBeNull();

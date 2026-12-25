@@ -105,8 +105,9 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
   press=Enter sleep=600 shot=changed`. `kamar.yaml` has the new address and the header as it was, and `$V api GET /settings/window |
   jq '.projects.projects[].repos[].mcp'` its name and not its value.
 - **How it reaches production.** `$V browse settings-ships $NEW 'goto=/pulls?settings=projects&settings-project=demo#opt-on-merge'
-  'fill=[data-row=sections] textarea::Steps to deploy' 'click=[data-row=on-merge] [role=switch]' 'gone=[data-row=notify]' sleep=600
-  shot=ships`: `kamar.yaml` has `on_merge: true` and the section; pressed again, `on_merge` is not in it.
+  'fill=[data-row=sections] textarea::Steps to deploy' 'click=[data-row=on-merge] [role=switch]' 'gone=[data-row=notify]'
+  'wait=[data-row=sections] [inert]' sleep=600 shot=ships`: `kamar.yaml` has `on_merge: true` and the section, and the sections
+  and the files are dimmed; pressed again, `on_merge` is not in it.
 - **One more repository, and taking it out.** With a clone of `$RUN/src/demo` in `<folder>`: `$V browse settings-add $NEW
   'goto=/pulls?settings=projects' 'click=[data-deed=add-project]' 'wait=[data-github=none]' sleep=300 shot=add 'fill=[aria-label="Its
   address"]::<folder>-not' 'click=[data-deed=add-typed]' 'wait=[data-why]' shot=refused 'fill=[aria-label="Its address"]::<folder>'

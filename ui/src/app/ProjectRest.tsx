@@ -184,8 +184,8 @@ export function Rest({
         {text("release-branch", release.branch, (branch) => ({ release: { branch } }), t("set.p.release-branchSays"), { mono: true })}
         {toggle("on-merge", release.on_merge, (on_merge) => ({ release: { on_merge } }), t("set.p.on-mergeSays"))}
         {!release.on_merge && toggle("notify", release.notify, (notify) => ({ release: { notify } }), t("set.p.notifySays"))}
-        {list("sections", release.sections, (sections) => save({ release: { sections } }, "sections"), t("set.p.sectionsSays"), t("set.p.sectionsHint"))}
-        {list("files", release.files, (files) => save({ release: { files } }, "files"), t("set.p.filesSays"), "scripts/**")}
+        {list("sections", release.sections, (sections) => save({ release: { sections } }, "sections"), t("set.p.sectionsSays"), t("set.p.sectionsHint"), release.on_merge)}
+        {list("files", release.files, (files) => save({ release: { files } }, "files"), t("set.p.filesSays"), "scripts/**", release.on_merge)}
       </Group>
     </Fold>
   );
