@@ -271,7 +271,61 @@ func (s *Strange) Librarian(ctx context.Context, by string) (LibrarianRun, error
 		ls.Day = s.local().Format(time.DateOnly)
 	}
 	ls.Runs = append(slices.DeleteFunc(ls.Runs, func(r LibrarianRun) bool { return now.Sub(r.At) > librarianRunsFor }), run)
+	if err := s.keepApproved(run); err != nil {
+		log.Printf("keeping which changes were of the librarian's run: %v", err)
+	}
 	return run, s.saveLibrarian(ls)
+}
+
+// approvedFlag keeps, once the runs are gone, which of the operations the reviewer of the notes approved were of a run of
+// the librarian, and when it ran: nothing in them says it, as it does in those the librarian writes itself.
+const approvedFlag = "librarian-approved"
+
+func (s *Strange) keepApproved(run LibrarianRun) error {
+	all := approved(s.Store)
+	n := len(all)
+	for _, k := range run.Shelves {
+		for _, op := range k.Ops {
+			if !OfLibrarian(op) {
+				all[op] = run.At
+			}
+		}
+	}
+	if len(all) == n {
+		return nil
+	}
+	data, err := json.Marshal(all)
+	if err != nil {
+		return err
+	}
+	return s.Store.SetFlag(approvedFlag, string(data))
+}
+
+func approved(st *store.Store) map[string]time.Time {
+	out := map[string]time.Time{}
+	if v, _, err := st.Flag(approvedFlag); err == nil && v != "" {
+		_ = json.Unmarshal([]byte(v), &out)
+	}
+	return out
+}
+
+// OfLibrarian says whether an operation is one the librarian wrote itself.
+func OfLibrarian(op string) bool {
+	kind, _, grouped := strings.Cut(op, ":")
+	return grouped && (kind == OpLibrarianNotes || kind == OpLibrarianArchive || kind == OpLibrarianMap || kind == OpLibrarianIndex)
+}
+
+// LibrarianOps are when the librarian ran for each operation of its runs that says it, or that is known by them.
+func LibrarianOps(st *store.Store) map[string]time.Time {
+	out := approved(st)
+	for _, r := range loadLibrarian(st).Runs {
+		for _, k := range r.Shelves {
+			for _, op := range k.Ops {
+				out[op] = r.At
+			}
+		}
+	}
+	return out
 }
 
 // idleNotes says whether nobody used a note at its path in the last idle: no task was given it and no session read it,

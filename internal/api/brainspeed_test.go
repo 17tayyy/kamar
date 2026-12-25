@@ -99,6 +99,9 @@ func TestTheBrainAnswersFastWithAThousandNotes(t *testing.T) {
 		{"a note of a computer", "/api/brain/note?ref=note-0008", nil},
 		{"a note a task learned", "/api/brain/note?ref=note-0021", nil},
 		{"the page after a note changed", "/api/brain", changed},
+		{"what changed", "/api/brain?view=changes", nil},
+		{"what changed in a project", "/api/brain?view=changes&project=Shop&kind=pitfall", nil},
+		{"what changed after a note did", "/api/brain?view=changes", changed},
 	} {
 		var all []time.Duration
 		for i := range times {

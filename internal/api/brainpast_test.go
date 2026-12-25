@@ -1,0 +1,538 @@
+package api
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/strange"
+)
+
+func (r pastRow) says() string {
+	by := r.By
+	if r.Machine != "" {
+		by += "@" + r.Machine
+	}
+	if r.Task != "" {
+		by += "#" + r.Task + "(" + r.TaskIs + ")"
+	}
+	name := strings.TrimSuffix(r.Path[strings.LastIndexByte(r.Path, '/')+1:], ".md")
+	if r.Count > 0 {
+		name = fmt.Sprint(r.Count)
+	}
+	return strings.TrimSpace(strings.Join([]string{r.What, name, by}, " "))
+}
+
+func (v brainView) past() []string {
+	out := []string{}
+	for _, d := range v.Past {
+		for _, r := range d.Rows {
+			out = append(out, r.says())
+		}
+	}
+	return out
+}
+
+func (k brainKit) changes(query string) []string {
+	k.t.Helper()
+	return k.brain("?view=changes" + query).past()
+}
+
+// last is what changed last, once what was just written is of now.
+func (k brainKit) last() string {
+	k.t.Helper()
+	all := k.changes("")
+	if len(all) == 0 {
+		return ""
+	}
+	return all[0]
+}
+
+func (k brainKit) post(path string, body any, want int) map[string]any {
+	k.t.Helper()
+	data, _ := json.Marshal(body)
+	code, got := k.do("POST", path, string(data))
+	if code != want {
+		k.t.Fatalf("POST %s = %d, want %d: %s", path, code, want, got)
+	}
+	out := map[string]any{}
+	json.Unmarshal([]byte(got), &out)
+	return out
+}
+
+// seqs are the changes of a note, the latest first.
+func (k brainKit) seqs(ref string) []int64 {
+	k.t.Helper()
+	code, body := k.do("GET", "/api/brain/note?ref="+url.QueryEscape(ref), "")
+	var v struct{ Changes []brainChange }
+	if err := json.Unmarshal([]byte(body), &v); code != http.StatusOK || err != nil {
+		k.t.Fatalf("the note %s = %d %s", ref, code, body)
+	}
+	var out []int64
+	for _, c := range v.Changes {
+		out = append(out, c.Seq)
+	}
+	return out
+}
+
+func (k brainKit) change(seq int64) brainChanged {
+	k.t.Helper()
+	code, body := k.do("GET", fmt.Sprintf("/api/brain/change/%d", seq), "")
+	var v brainChanged
+	if err := json.Unmarshal([]byte(body), &v); code != http.StatusOK || err != nil {
+		k.t.Fatalf("the change %d = %d %s", seq, code, body)
+	}
+	return v
+}
+
+func (c brainChanged) diff() string {
+	var out []string
+	for _, l := range c.Lines {
+		if sign := map[string]string{"added": "+", "removed": "-"}[l.Op]; sign != "" {
+			out = append(out, sign+l.Text)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+func (k brainKit) content(path string) string {
+	k.t.Helper()
+	f, err := k.s.Store.BrainFile(path)
+	if err != nil {
+		return ""
+	}
+	return string(f.Content)
+}
+
+const limitPath = "projects/backend/limit.md"
+
+func TestEachThingThatHappensToANoteIsALine(t *testing.T) {
+	k := setupBrain(t)
+	k.fill()
+	b := memory.Brain{Store: k.s.Store}
+	must := func(_, _ any, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	rewrite := func(machine, kind, path, body string) {
+		t.Helper()
+		f, _ := k.s.Store.BrainFile(path)
+		_, err := b.RewriteNotes(machine, kind, []memory.Rewrite{{Path: path, Base: f.Sha, Content: []byte(strings.Replace(string(f.Content), "\n---\n\n", "\n---\n\n"+body+"\n\n", 1))}})
+		must(nil, nil, err)
+	}
+	k.addRaw("aaaa1111", store.Done, "", historyNow, nil)
+	k.addRaw("bbbb2222", store.Done, "", historyNow, nil)
+	learned := func(task, path string, at time.Time) {
+		t.Helper()
+		k.dated(at)
+		if err := k.s.Store.SetLearned(task, []store.LearnedNote{{Path: path, Outcome: store.NoteKept, At: at.Add(time.Second)}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, step := range []struct {
+		what string
+		do   func()
+	}{
+		{"learned pool task#aaaa1111(Do number aaaa1111)", func() {
+			_, err := b.Create("backend", []byte(brainNote("pool", "The pool closes idle connections", "pitfall", "After a minute.", "sources: [\"file:api/pool.go\"]\n")), "reviewer")
+			must(nil, nil, err)
+			learned("aaaa1111", "projects/backend/pool.md", time.Now().Add(-2*time.Minute))
+		}},
+		{"changed pool task#bbbb2222(Do number bbbb2222)", func() {
+			rewrite("reviewer", strange.OpReviewed, "projects/backend/pool.md", "Said again.")
+			learned("bbbb2222", "projects/backend/pool.md", time.Now().Add(-time.Minute))
+		}},
+		{"noted tide session@laptop", func() {
+			k.file("projects/manual/tide.md", brainNote("tide", "About tide", "reference", "It rises.", ""), "laptop", "push", time.Now())
+		}},
+		{"changed tide session@laptop", func() {
+			k.file("projects/manual/tide.md", brainNote("tide", "About tide", "reference", "It falls.", ""), "laptop", "push", time.Now())
+		}},
+		{"changed cents reviewer", func() { rewrite("reviewer", strange.OpReviewed, "projects/backend/cents.md", "Always.") }},
+		{"changed cents user", func() {
+			f, _ := k.s.Store.BrainFile("projects/backend/cents.md")
+			k.post("/api/wong/notes/describe", map[string]string{"path": f.Path, "base": f.Sha, "description": "Prices are in cents"}, 200)
+		}},
+		{"corrected limit user", func() {
+			k.post("/api/wong/notes/correct", map[string]string{"path": limitPath, "text": "It is 200 now."}, 200)
+		}},
+		{"forgotten cache user", func() { k.post("/api/wong/notes/forget", map[string]string{"path": "projects/frontend/cache.md"}, 200) }},
+		{"recovered cache user", func() { k.post("/api/wong/notes/recover", map[string]string{"path": "projects/frontend/cache.md"}, 200) }},
+		{"taught prices-show-taxes user", func() {
+			_, _, err := b.Teach("phone", "backend", "Prices show taxes.", false)
+			must(nil, nil, err)
+		}},
+		{"renamed guests user", func() { must(b.RenameNote("phone", "people", "guests")) }},
+		{"moved guests user", func() { must(b.MoveNote("phone", "guests", "manual")) }},
+		{"archived guests user", func() { must(b.ArchiveNote("phone", "guests", false)) }},
+		{"unarchived guests user", func() { must(b.ArchiveNote("phone", "guests", true)) }},
+		{"undone guests user", func() { k.post(fmt.Sprintf("/api/brain/change/%d/undo", k.seqs("guests")[0]), map[string]string{}, 200) }},
+		{"deleted words session@laptop", func() { k.file("projects/manual/words.md", "", "laptop", "remove", time.Now()) }},
+	} {
+		step.do()
+		if got := k.last(); got != step.what {
+			t.Errorf("the last line is %q, want %q", got, step.what)
+		}
+	}
+	for _, line := range k.changes("&limit=200") {
+		if strings.Contains(line, "MEMORY") || strings.Contains(line, "remotes") || strings.Contains(line, "home") {
+			t.Errorf("a line is of no note, or of one that stays on its computer: %q", line)
+		}
+	}
+	v := k.brain("?view=changes&limit=1")
+	if r := v.Past[0].Rows[0]; r.Title != "About words" || r.Kind != "other" || r.Project != "docs" || !r.Gone || r.Day != v.Past[0].Day || r.At.IsZero() || v.Rows != nil || v.Days != nil || len(v.Cards) == 0 {
+		t.Errorf("the line is %+v", r)
+	}
+}
+
+func TestWhatChangedGoesWithTheFiltersAndOnToItsEnd(t *testing.T) {
+	k := setupBrain(t)
+	k.fill()
+	b := memory.Brain{Store: k.s.Store}
+	if _, _, err := b.Forget("phone", "legacy"); err != nil {
+		t.Fatal(err)
+	}
+	k.dated(historyNow)
+	names := func(query string) string {
+		var out []string
+		for _, l := range k.changes(query) {
+			out = append(out, strings.Fields(l)[1])
+		}
+		slices.Sort(out)
+		return strings.Join(slices.Compact(out), " ")
+	}
+	for query, want := range map[string]string{
+		"&project=Shop":              "cache cents dusty limit people",
+		"&card=me":                   "short typed",
+		"&card=others":               "legacy lost",
+		"&card=docs":                 "words",
+		"&kind=decision":             "cents",
+		"&kind=pitfall":              "cache dusty legacy limit",
+		"&kind=pitfall&project=Shop": "cache dusty limit",
+	} {
+		if got := names(query); got != want {
+			t.Errorf("what changed with %s = %q, want %q", query, got, want)
+		}
+	}
+	all := k.brain("?view=changes&limit=200")
+	var on []string
+	pages := 0
+	for next := ""; pages == 0 || next != ""; pages++ {
+		v := k.brain("?view=changes&limit=3&after=" + next)
+		if pages == 1 {
+			// What comes in meanwhile moves nothing.
+			k.note("projects/backend/fresh.md", "pitfall", "New.", "", 0)
+		}
+		on, next = append(on, v.past()...), v.Next
+	}
+	if !slices.Equal(on, all.past()) || pages < 4 {
+		t.Errorf("three at a time in %d pages:\n%q\nand all at once:\n%q", pages, on, all.past())
+	}
+	for i, d := range all.Past {
+		if i > 0 && d.Day >= all.Past[i-1].Day {
+			t.Errorf("the day %s comes after %s", d.Day, all.Past[i-1].Day)
+		}
+	}
+	for _, bad := range []string{"?view=other", "?view=changes&q=cache", "?view=changes&by=useful", "?view=changes&after=x"} {
+		if code, body := k.do("GET", "/api/brain"+bad, ""); code != http.StatusBadRequest {
+			t.Errorf("%s = %d %s", bad, code, body)
+		}
+	}
+}
+
+func TestABrainWhereNothingChangedSaysSo(t *testing.T) {
+	k := setupBrain(t)
+	if v := k.brain("?view=changes"); v.Past == nil || len(v.Past) > 0 || v.Next != "" {
+		t.Errorf("nothing changed = %+v", v.Past)
+	}
+}
+
+func TestANightIsOneLineWithItsDetailAndWithout(t *testing.T) {
+	k := setupBrain(t)
+	k.fill()
+	b := memory.Brain{Store: k.s.Store}
+	night := func(at time.Time) []string {
+		var ws []memory.Rewrite
+		for _, p := range []string{limitPath, "projects/backend/cents.md"} {
+			f, _ := k.s.Store.BrainFile(p)
+			ws = append(ws, memory.Rewrite{Path: p, Base: f.Sha, Content: append(f.Content, []byte("\nOf "+at.Format(time.DateOnly)+".\n")...)})
+		}
+		one, err := b.RewriteNotes("librarian", strange.OpLibrarianNotes, ws)
+		if err != nil {
+			t.Fatal(err)
+		}
+		k.dated(at)
+		f, _ := k.s.Store.BrainFile("projects/frontend/cache.md")
+		two, err := b.RewriteNotes("reviewer", strange.OpReviewed, []memory.Rewrite{{Path: f.Path, Base: f.Sha, Content: append(f.Content, []byte("\nOf "+at.Format(time.DateOnly)+".\n")...)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		k.dated(at.Add(time.Minute))
+		return []string{one, two}
+	}
+	old, late := historyNow.AddDate(0, 0, -20), historyNow.Add(-8*time.Hour)
+	before, now := night(old), night(late)
+	approved, _ := json.Marshal(map[string]time.Time{before[1]: old})
+	runs, _ := json.Marshal(map[string]any{"runs": []strange.LibrarianRun{{At: late, Shelves: []strange.ShelfKept{{Shelf: "backend", Keys: []string{limitPath}, Ops: now}}}}})
+	for name, v := range map[string][]byte{"librarian": runs, "librarian-approved": approved} {
+		if err := k.s.Store.SetFlag(name, string(v)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var nights []pastRow
+	for _, d := range k.brain("?view=changes").Past {
+		for _, r := range d.Rows {
+			if r.By == byReviewer || r.What == pastChanged {
+				t.Errorf("%s has a line of its own", r.says())
+			}
+			if r.What == pastNight {
+				nights = append(nights, r)
+			}
+		}
+	}
+	if len(nights) != 2 || nights[0].Count != 3 || nights[1].Count != 3 {
+		t.Fatalf("the nights are %+v", nights)
+	}
+	if n := nights[0]; n.History != "brain:"+late.Format(time.RFC3339Nano) || n.HistoryDay != "2026-12-22" || n.Notes != nil {
+		t.Errorf("the night the history has = %+v", n)
+	}
+	if n := nights[1]; n.History != "" || len(n.Notes) != 3 || n.Notes[0].Path != "projects/frontend/cache.md" || n.Notes[0].Seq == 0 || n.Notes[0].Title != "About cache" {
+		t.Errorf("the night the history has no more = %+v", n)
+	}
+	if got := k.brain("?view=changes&card=Shop&kind=decision").past(); !slices.Contains(got, "night 1") {
+		t.Errorf("the night with a filter = %q", got)
+	}
+
+	// Undoing it in one of its notes leaves the others.
+	seq := k.seqs(limitPath)[0]
+	if c := k.change(seq); c.Can != canUndo || c.diff() != "+\n+Of 2026-12-22." {
+		t.Errorf("the change of the night = %+v", c)
+	}
+	k.post(fmt.Sprintf("/api/brain/change/%d/undo", seq), map[string]string{}, 200)
+	if strings.Contains(k.content(limitPath), "2026-12-22") || !strings.Contains(k.content("projects/backend/cents.md"), "2026-12-22") {
+		t.Error("undoing the change of a note undid that of another, or not its own")
+	}
+	if got := k.last(); got != "undone limit user" {
+		t.Errorf("the last line is %q", got)
+	}
+}
+
+func TestAMergeIsANoteThatChangedAndOneArchivedThatSaysWhereItWent(t *testing.T) {
+	k := setupBrain(t)
+	k.fill()
+	b := memory.Brain{Store: k.s.Store}
+	merge := func(keep, gone, supersedes string) {
+		t.Helper()
+		f, _ := k.s.Store.BrainFile(keep)
+		if _, err := b.RewriteNotes("reviewer", strange.OpReviewed, []memory.Rewrite{{Path: keep, Base: f.Sha, Content: []byte(strings.Replace(string(f.Content), "\n---\n\n", "\n"+supersedes+"---\n\nAnd more. ", 1))}}); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := b.ArchiveNotes("reviewer", strange.OpReviewed, []string{gone}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	merge(limitPath, "projects/backend/cents.md", "supersedes: [cents]\n")
+	if got := k.changes("")[:2]; !slices.Equal(got, []string{"archived cents reviewer", "changed limit reviewer"}) {
+		t.Errorf("a merge = %q", got)
+	}
+	if r := k.brain("?view=changes").Past[0].Rows[0]; r.Into == nil || r.Into.Path != limitPath || r.Into.Title != "About limit" {
+		t.Errorf("the archived note is now in %+v", r.Into)
+	}
+	merge("projects/frontend/cache.md", "projects/frontend/people.md", "")
+	if r := k.brain("?view=changes").Past[0].Rows[0]; r.What != pastArchived || r.Into != nil {
+		t.Errorf("with no note that supersedes it = %+v", r)
+	}
+}
+
+func TestTheFirstUploadOfAComputerIsOneLine(t *testing.T) {
+	k := setupBrain(t)
+	for i := range 34 {
+		k.file(fmt.Sprintf("projects/backend/old-%02d.md", i), brainNote(fmt.Sprintf("old-%02d", i), "Old", "pitfall", fmt.Sprintf("Number %d.", i), ""), "desk", "push", historyNow.AddDate(0, 0, -9).Add(time.Duration(i)*time.Second))
+	}
+	k.note("projects/backend/limit.md", "pitfall", "One an hour.", "", 2)
+	if got := k.changes(""); !slices.Equal(got, []string{"noted limit session@laptop", "upload 34 @desk"}) {
+		t.Errorf("what changed = %q", got)
+	}
+	if v := k.brain("?view=changes"); v.Past[1].Rows[0].Notes != nil {
+		t.Error("the upload brings all its notes")
+	}
+}
+
+func TestTheLastChangeIsUndoneAndTheNoteFollowed(t *testing.T) {
+	k := setupBrain(t)
+	k.fill()
+	b := memory.Brain{Store: k.s.Store}
+	undo := func(ref string, want int) map[string]any {
+		t.Helper()
+		return k.post(fmt.Sprintf("/api/brain/change/%d/undo", k.seqs(ref)[0]), map[string]string{}, want)
+	}
+	if _, _, err := b.ArchiveNote("phone", "limit", false); err != nil {
+		t.Fatal(err)
+	}
+	if got := undo("limit", 200); got["path"] != limitPath || got["gone"] != false {
+		t.Errorf("out of the archive the note is at %v", got)
+	}
+	if _, _, err := b.RenameNote("phone", "limit", "rows"); err != nil {
+		t.Fatal(err)
+	}
+	if got := undo("rows", 200); got["path"] != limitPath || k.content("projects/backend/rows.md") != "" {
+		t.Errorf("with its name back the note is at %v", got)
+	}
+
+	// A computer that moves a note says it as two files: both go back.
+	was := k.content(limitPath)
+	k.file(limitPath, "", "laptop", "remove", time.Now())
+	k.file("projects/manual/limit.md", was, "laptop", "push", time.Now())
+	if got := undo("limit", 200); got["path"] != limitPath || k.content(limitPath) != was || k.content("projects/manual/limit.md") != "" {
+		t.Errorf("a move of a computer undone = %v", got)
+	}
+	k.file(limitPath, "", "laptop", "remove", time.Now())
+	if got := undo("limit", 200); got["path"] != limitPath || k.content(limitPath) != was {
+		t.Errorf("a note a computer removed, back = %v", got)
+	}
+	if index := k.content("projects/backend/MEMORY.md"); !strings.Contains(index, "2 more notes") {
+		t.Errorf("the index has not the note that came back:\n%s", index)
+	}
+	if got := undo("words", 200); got["gone"] != true || k.content("projects/manual/words.md") != "" {
+		t.Errorf("what made a note undone = %v", got)
+	}
+}
+
+func TestAChangeThatCannotBeUndoneOffersNothingAndSaysSo(t *testing.T) {
+	k := setupBrain(t)
+	k.fill()
+	b := memory.Brain{Store: k.s.Store}
+	k.note("projects/backend/cents.md", "decision", "See [[limit]].", "", 0)
+	if _, _, err := b.RenameNote("phone", "limit", "rows"); err != nil {
+		t.Fatal(err)
+	}
+	renamed := k.seqs("rows")[0]
+	if c := k.change(renamed); c.Can != canUndo {
+		t.Errorf("the renaming may be undone: %+v", c)
+	}
+	k.note("projects/backend/cents.md", "decision", "See [[rows]], and more.", "", 0)
+	if c := k.change(renamed); c.Can != "" {
+		t.Errorf("once a note that followed it changed = %+v", c)
+	}
+	was := k.content("projects/backend/rows.md")
+	if got := k.post(fmt.Sprintf("/api/brain/change/%d/undo", renamed), map[string]string{}, 409); got["error"] == "" || k.content("projects/backend/rows.md") != was {
+		t.Errorf("undoing it = %v", got)
+	}
+
+	seqs := k.seqs("short")
+	base := k.sha("me/short.md")
+	k.note("me/short.md", "preference", "Keep it long.", "", 0)
+	k.post(fmt.Sprintf("/api/brain/change/%d/undo", seqs[0]), map[string]string{}, 409)
+	k.post(fmt.Sprintf("/api/brain/change/%d/back", seqs[0]), map[string]string{"base": base}, 409)
+	if !strings.Contains(k.content("me/short.md"), "long") {
+		t.Error("what changed meanwhile was written over")
+	}
+	if code, _ := k.do("GET", "/api/brain/change/99999", ""); code != http.StatusNotFound {
+		t.Errorf("a change there never was = %d", code)
+	}
+}
+
+func (k brainKit) sha(path string) string {
+	f, _ := k.s.Store.BrainFile(path)
+	return f.Sha
+}
+
+func TestGoingBackToBeforeACorrectionEndsIt(t *testing.T) {
+	k := setupBrain(t)
+	k.fill()
+	k.note(limitPath, "pitfall", "The store reads 150 rows an hour.", "", 0)
+	k.post("/api/wong/notes/correct", map[string]string{"path": limitPath, "text": "It is 200 now."}, 200)
+	if k.open("limit").Words == nil {
+		t.Fatal("the correction does not hold")
+	}
+	seqs := k.seqs("limit")
+	first := seqs[len(seqs)-1]
+	c := k.change(first)
+	if c.Can != canBack || c.Base != k.sha(limitPath) {
+		t.Fatalf("the first change offers %+v", c)
+	}
+	if got := k.post(fmt.Sprintf("/api/brain/change/%d/back", first), map[string]string{"base": c.Base}, 200); got["path"] != limitPath {
+		t.Errorf("going back = %v", got)
+	}
+	v := k.open("limit")
+	if v.Words != nil || !strings.Contains(v.Body, "100 rows") || strings.Contains(v.Content, "200") {
+		t.Errorf("back at the first version the note says %q, with the words %+v", v.Body, v.Words)
+	}
+	if w, _ := k.s.Store.WordsOn(limitPath); w != nil {
+		t.Errorf("the correction is still to write: %+v", w)
+	}
+	if got := k.last(); got != "restored limit user" {
+		t.Errorf("the last line is %q", got)
+	}
+
+	// Going back is undone too, and the correction holds again.
+	k.post(fmt.Sprintf("/api/brain/change/%d/undo", k.seqs("limit")[0]), map[string]string{}, 200)
+	if v := k.open("limit"); v.Words == nil || v.Words.Said != "It is 200 now." {
+		t.Errorf("once that is undone the words are %+v", v.Words)
+	}
+}
+
+func TestGoingBackTakesTheNameAndStaysOnTheShelf(t *testing.T) {
+	k := setupBrain(t)
+	k.fill()
+	b := memory.Brain{Store: k.s.Store}
+	k.note("projects/backend/cents.md", "decision", "See [[limit]].", "", 0)
+	first := k.seqs("limit")[0]
+	if _, _, err := b.RenameNote("phone", "limit", "rows"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := b.MoveNote("phone", "rows", "frontend"); err != nil {
+		t.Fatal(err)
+	}
+	got := k.post(fmt.Sprintf("/api/brain/change/%d/back", first), map[string]string{"base": k.sha("projects/frontend/rows.md")}, 200)
+	if got["path"] != "projects/frontend/limit.md" || !strings.Contains(k.content("projects/frontend/limit.md"), "project:frontend") || !strings.Contains(k.content("projects/backend/cents.md"), "[[limit]]") {
+		t.Errorf("back with its name = %v\n%s", got, k.content("projects/backend/cents.md"))
+	}
+}
+
+func TestAForgottenNoteSaysWhatItSaidAndComesBack(t *testing.T) {
+	k := setupBrain(t)
+	k.fill()
+	k.post("/api/wong/notes/forget", map[string]string{"path": limitPath}, 200)
+	code, body := k.do("GET", "/api/brain/note?ref="+url.QueryEscape(limitPath), "")
+	var g brainGone
+	if err := json.Unmarshal([]byte(body), &g); code != 200 || err != nil || !g.Gone || !strings.Contains(g.Body, "100 rows") || g.Kind != "pitfall" || g.Recovers == 0 {
+		t.Fatalf("the forgotten note = %d %s", code, body)
+	}
+	if got := k.post(fmt.Sprintf("/api/brain/change/%d/undo", g.Recovers), map[string]string{}, 200); got["path"] != limitPath || got["gone"] != false {
+		t.Errorf("recovering it = %v", got)
+	}
+	if w, _ := k.s.Store.WordsOn(limitPath); w != nil || !strings.Contains(k.content(limitPath), "100 rows") {
+		t.Errorf("it is still forgotten: %+v", w)
+	}
+	if got := k.last(); got != "recovered limit user" {
+		t.Errorf("the last line is %q", got)
+	}
+}
+
+func TestANoteIsFoundByOneOfItsChanges(t *testing.T) {
+	k := setupBrain(t)
+	k.fill()
+	seq := k.seqs("limit")[0]
+	if _, _, err := (memory.Brain{Store: k.s.Store}).RenameNote("phone", "limit", "rows"); err != nil {
+		t.Fatal(err)
+	}
+	if v := k.open(fmt.Sprintf("change:%d", seq)); v.Path != "projects/backend/rows.md" {
+		t.Errorf("the change is of %s", v.Path)
+	}
+	if index, err := k.s.Store.BrainLatest("projects/backend/MEMORY.md"); err != nil || k.open(fmt.Sprintf("change:%d", index)).Path != "projects/backend/rows.md" {
+		t.Errorf("the change of the index, %d, is of another note (%v)", index, err)
+	}
+	if code, _ := k.do("GET", "/api/brain/note?ref=change:99999", ""); code != http.StatusNotFound {
+		t.Errorf("no change = %d", code)
+	}
+}

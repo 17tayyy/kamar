@@ -474,6 +474,8 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/wong/export", s.wongExport)
 	paired("GET /api/brain", s.getBrain)
 	paired("GET /api/brain/note", s.getBrainNote)
+	paired("GET /api/brain/change/{seq}", s.getBrainChange)
+	paired("POST /api/brain/change/{seq}/{how}", s.turnBack)
 	paired("GET /api/brain/changes", s.brainChanges)
 	paired("GET /api/brain/version", s.brainVersion)
 	paired("GET /api/brain/upkeep", s.brainUpkeep)

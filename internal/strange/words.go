@@ -72,8 +72,25 @@ func (s *Strange) ForgetNote(machine, ref string) (string, string, error) {
 // an agent writes the note of a correction, and what was proposed for one forgotten is dropped.
 func (s *Strange) Undo(seq int64, machine string) (string, error) {
 	op, err := s.brain().Undo(seq, machine)
+	return op, s.heldAgain(op, err)
+}
+
+// UndoLast undoes the last change of a note, as the brain does, and goes on as Undo.
+func (s *Strange) UndoLast(life *memory.Life, seq int64, machine string) (string, error) {
+	op, err := s.brain().UndoLast(life, seq, machine)
+	return op, s.heldAgain(op, err)
+}
+
+// GoBack has a note say again what it said in a version of it, as the brain does, and goes on as Undo.
+func (s *Strange) GoBack(life *memory.Life, seq int64, base, machine string) (string, error) {
+	op, err := s.brain().GoBack(life, seq, base, machine)
+	return op, s.heldAgain(op, err)
+}
+
+// heldAgain goes on from what the user said that holds again with an operation, unless it failed with err.
+func (s *Strange) heldAgain(op string, err error) error {
 	if err != nil {
-		return op, err
+		return err
 	}
 	all, err := s.Store.NoteWords()
 	if err != nil {
@@ -85,7 +102,7 @@ func (s *Strange) Undo(seq int64, machine string) (string, error) {
 		}
 	}
 	s.rewriteSoon()
-	return op, nil
+	return nil
 }
 
 // dropProposed drops what anyone proposed to change in the note at p, which the user had forgotten.

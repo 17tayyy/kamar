@@ -15,6 +15,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
+	infront "github.com/17tayyy/kamar/internal/memory/lead"
 	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -97,6 +98,10 @@ type brainGone struct {
 	Day     string        `json:"day"`
 	By      string        `json:"by,omitempty"`
 	Changes []brainChange `json:"changes"`
+	// Body is what it said, Kind its type, and Recovers the change to undo for it to come back, when it can.
+	Body     string `json:"body"`
+	Kind     string `json:"kind"`
+	Recovers int64  `json:"recovers,omitempty"`
 }
 
 // Who a note is given to.
@@ -221,16 +226,47 @@ func (s *Server) getBrainNote(w http.ResponseWriter, req *http.Request) {
 		}
 		reply(w, http.StatusOK, v)
 	case gone != nil:
-		last := gone.Versions[len(gone.Versions)-1]
-		shelf, _ := memory.ShelfOf(gone.Path)
-		reply(w, http.StatusOK, brainGone{Gone: true, brainPlace: r.placeOf(shelf, ""), Path: gone.Path, Title: gone.Title, At: last.At, Day: r.day(last.At), By: last.Machine, Changes: r.changes(gone)})
+		v, err := r.gone(gone)
+		if err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
+		reply(w, http.StatusOK, v)
 	default:
 		fail(w, http.StatusNotFound, fmt.Errorf("the brain has had no note %q", ref))
 	}
 }
 
-// find is the note a reference names, by its path, its name or a path it had, or else what is known of one that is gone.
+func (r *brainReads) gone(life *memory.Life) (brainGone, error) {
+	last := life.Versions[len(life.Versions)-1]
+	shelf, _ := memory.ShelfOf(life.Path)
+	v := brainGone{Gone: true, brainPlace: r.placeOf(shelf, ""), Path: life.Path, Title: life.Title, At: last.At, Day: r.day(last.At), By: last.Machine, Changes: r.changes(life), Kind: r.goneKinds[last.Seq]}
+	is, ok, err := r.lastSaid(life)
+	if err != nil {
+		return v, err
+	}
+	if n, err := note.Parse(is.Content); ok && err == nil {
+		v.Body = infront.Bare(n).Body
+	} else {
+		v.Body = string(is.Content)
+	}
+	if r.brain().Undoes(life) {
+		v.Recovers = last.Seq
+	}
+	return v, nil
+}
+
+// find is the note a reference names, by its path, its name, a path it had or one of its changes, or else what is known of
+// one that is gone.
 func (r *brainReads) find(ref string) (*keptNote, *memory.Life) {
+	if n, ok := strings.CutPrefix(ref, changeRef); ok {
+		seq, _ := strconv.ParseInt(n, 10, 64)
+		life, _ := r.ofChange(seq)
+		if life == nil || life.Gone {
+			return nil, life
+		}
+		return r.notes[life.Path], nil
+	}
 	if p, ok := r.sn.Resolve(ref); ok {
 		return r.notes[p], nil
 	}
