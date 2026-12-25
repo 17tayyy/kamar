@@ -1,3 +1,4 @@
+import { askOf, brainAddress, brainHome } from "./brainPage";
 import type { Activity } from "~/components/work/PullActivity";
 import { loaded, peek } from "./api";
 import { workFrom } from "./auto";
@@ -119,6 +120,7 @@ export function workHere(id: string) {
   if (location.pathname === "/tasks") return historyAddress(historyFilter(location.search), { work: id });
   if (location.pathname === "/schedules") return workFrom(id, location.search);
   if (location.pathname === "/settings/performance") return performanceAddress(viewOf(location.search), id);
+  if (location.pathname === brainHome) return brainAddress(askOf(location.search), { work: id, of: new URLSearchParams(location.search).getAll("of") });
   return location.pathname === "/pulls" ? prsAddress(filterOf(location.search), { work: id }) : workAddress(id);
 }
 

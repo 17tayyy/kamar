@@ -70,6 +70,7 @@ func setup(t *testing.T) *kit {
 	data := t.TempDir()
 	s := &Server{Store: st, Data: data, Config: cfg, Tools: &mcp.Server{Store: st, Config: cfg},
 		Strange: &strange.Strange{Store: st, Config: cfg, Data: data, Runner: agent.Runner{Binary: bin}}}
+	s.Tools.DecideAllAlone = s.DecideAllAlone
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	s.ctx = ctx

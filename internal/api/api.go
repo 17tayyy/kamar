@@ -136,6 +136,7 @@ type Server struct {
 	// said are the first sentences of the reports read, by their task and when it ended.
 	said         map[string]string
 	whos         whoCache
+	brainKept    brainKept
 	news         news
 	github       flows
 	rereading    map[string]bool
@@ -226,6 +227,7 @@ func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
 // would want to know.
 func (s *Server) watch(ctx context.Context, every time.Duration) {
 	last, _ := s.Store.Version()
+	byOthers := s.Config.ByOthers()
 	board := ""
 	var lapsed, summed, released time.Time
 	s.lookForNews(ctx)
@@ -261,6 +263,11 @@ func (s *Server) watch(ctx context.Context, every time.Duration) {
 			// Neither a setting nor the hour move the version, and either may make something news.
 			looked = time.Now()
 			s.lookForNews(ctx)
+		}
+		// What this kamar saves of its settings, whoever saved it tells.
+		if n := s.Config.ByOthers(); n != byOthers {
+			byOthers = n
+			s.Hub.Publish(Event{Type: "changed"})
 		}
 		board = s.hearBoard(board)
 	}
@@ -462,6 +469,8 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/wong/skills", s.wongSkills)
 	paired("GET /api/wong/skill", s.wongSkill)
 	paired("GET /api/wong/export", s.wongExport)
+	paired("GET /api/brain", s.getBrain)
+	paired("GET /api/brain/note", s.getBrainNote)
 	paired("GET /api/brain/changes", s.brainChanges)
 	paired("GET /api/brain/upkeep", s.brainUpkeep)
 	paired("POST /api/brain/check", s.checkBrain)
@@ -488,6 +497,8 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/settings", s.getSettings)
 	paired("POST /api/settings", s.saveSettings)
 	paired("GET /api/settings/options", s.settingOptions)
+	paired("GET /api/settings/window", s.settingsWindow)
+	paired("POST /api/settings/one", s.saveSetting)
 	paired("GET /api/settings/found", s.found)
 	paired("POST /api/settings/repos", s.addRepos)
 	paired("POST /api/settings/repos/update", s.updateRepo)
