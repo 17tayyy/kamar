@@ -420,9 +420,9 @@ again.
 - What only changes the index of a shelf or the map of a repository is not there.
 - A night is one row, which opens its detail in the history while that keeps it. After that it unfolds in its place, on
   `app-soft`, with the notes it touched. So does undoing several notes at once. An upload does not open.
-- A row opens its note at the right with that change unfolded. Unfolded, a change shows line by line what it took out, on
-  `app-red-soft` with "−", and what it put in, on `app-green-soft` with "+", with two lines around each and the rest folded
-  in "12 lines the same". The signs are read out as words.
+- A row opens its note at the right with that change unfolded, and J and K go from one change to the next. Unfolded, a change
+  shows line by line what it took out, on `app-red-soft` with "−", and what it put in, on `app-green-soft` with "+", with two
+  lines around each and the rest folded in "12 lines the same". The signs are read out as words.
 - The last change of a note has "Undo", and those before, "Go back to this one", which gives the note the text and the name
   it had then, and leaves it on its shelf or in the archive. Neither asks first: what they do is one more change, with its own
   "Undo". A change that can no longer be undone has no button. Undone from its note, a change of several notes is undone in

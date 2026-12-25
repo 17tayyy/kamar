@@ -103,6 +103,8 @@ func TestWhatTheReviewerApprovesOfTheLibrarianIsKeptAndItsRunUndoesIt(t *testing
 	seq, _ := s.Store.BrainLatest("projects/acme/queue-limits.md")
 	if v, _ := s.Store.BrainVersion(seq); v.Machine != "reviewer" || !slices.Contains(k.Ops, v.Op) {
 		t.Errorf("the fix is in the history as %+v, not as one of the run's operations %v", v, k.Ops)
+	} else if at, ok := approved(s.Store)[v.Op]; !ok || !at.Equal(run.At) {
+		t.Errorf("once the run is gone, the fix is of the one at %v, want %v", at, run.At)
 	}
 	prompt, args := promptOf(t, state, "review")
 	if !strings.Contains(prompt, `<change n="1">`) || !strings.Contains(prompt, "The queue takes 200 jobs at most.") ||
