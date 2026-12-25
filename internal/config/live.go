@@ -174,6 +174,7 @@ func (l *Live) Update(change func(*Config) error) error {
 		return &BrokenError{l.err}
 	}
 	c := l.c.clone()
+	c.follows = l.follows
 	if err := change(&c); err != nil {
 		return err
 	}

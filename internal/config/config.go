@@ -942,6 +942,14 @@ func (c Config) ProjectNamed(name string) Project {
 	return Project{Name: name}
 }
 
+// DropEmpty forgets what the config says of a project that has no repository left: there are no empty projects, and who
+// signed in it must not sign, without a word, in the next one of that name.
+func (c *Config) DropEmpty(name string) {
+	if !slices.Contains(c.ProjectNames(), name) {
+		c.Projects = slices.DeleteFunc(c.Projects, func(p Project) bool { return p.Name == name })
+	}
+}
+
 // Voice is how the apps turn speech into text for Strange: an OpenAI-compatible transcription endpoint at URL and,
 // when set, the shell command that serves it, which kamar serve keeps running. Language is a hint such as es, empty
 // to let the model tell; Send sends what was said as soon as it is written.

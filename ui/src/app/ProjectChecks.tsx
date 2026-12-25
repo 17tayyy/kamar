@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { GateChange, GateNow, RepoNow } from "~/data/projectSettings";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -10,26 +10,14 @@ import { Deeds, Item, Named, NewOne, Typed } from "./ProjectForm";
 import { savePart } from "./projectSave";
 import { Written } from "./SettingsFields";
 import { Says, SetLine, under } from "./SettingsRow";
+import { useSteady } from "./steady";
 
-// useSteady gives each check a key that stays when one of its parts changes, for the field in use not to be lost.
-function useSteady(gates: GateNow[]): number[] {
-  const had = useRef<{ key: number; g: GateNow }[]>([]);
-  const next = useRef(0);
-  const left = [...had.current];
-  const take = (is: (g: GateNow) => boolean) => {
-    const i = left.findIndex((x) => is(x.g));
-    return i < 0 ? undefined : left.splice(i, 1)[0].key;
-  };
-  const same = gates.map((g) => take((x) => x.spec === g.spec));
-  const keys = gates.map((g, i) => same[i] ?? take((x) => x.name === g.name) ?? take((x) => x.command === g.command) ?? next.current++);
-  had.current = gates.map((g, i) => ({ key: keys[i], g }));
-  return keys;
-}
+const sameCheck = [(a: GateNow, b: GateNow) => a.spec === b.spec, (a: GateNow, b: GateNow) => a.name === b.name, (a: GateNow, b: GateNow) => a.command === b.command];
 
 // Checks are those of a repository, each changed and taken out in its row, with those its files suggest and what readies
 // a copy of it.
 export function Checks({ r }: { r: RepoNow }) {
-  const keys = useSteady(r.gates);
+  const keys = useSteady(r.gates, sameCheck);
   const [adding, setAdding] = useState(false);
   const save = (gate: GateChange, name: string) => savePart(r.source, { gate }, name);
   return (

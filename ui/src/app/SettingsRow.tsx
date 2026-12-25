@@ -1,6 +1,9 @@
+import { ChevronRight } from "lucide-react";
 import { useLayoutEffect, type ReactNode, type RefObject } from "react";
-import { useHash } from "~/router";
+import { t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
+import { useHash } from "~/router";
+import { focus } from "./look";
 
 export const h3 = "pb-1 font-semibold text-app phone:text-sm";
 export const block = "not-first:mt-5.5 phone:not-first:mt-6";
@@ -37,6 +40,44 @@ export function SetLine({ id, label, says, wide, off, children }: { id: string; 
         </div>
       )}
     </div>
+  );
+}
+
+export const Note = ({ name, quiet, children }: { name: string; quiet?: boolean; children: ReactNode }) => (
+  <p
+    className={cn("mb-2 wrap-anywhere rounded-app-row px-3 py-2 text-app-sm phone:text-app", quiet ? "bg-app-soft text-app-mut" : "bg-app-amber-soft text-app-amber")}
+    data-note={name}
+  >
+    {children}
+  </p>
+);
+
+// Fold has what hardly anyone touches, closed, and says how many settings there are and how many are not as kamar comes.
+export function Fold({ n, changed, open, setOpen, children }: { n: number; changed: number; open: boolean; setOpen: (open: boolean) => void; children: ReactNode }) {
+  return (
+    <>
+      <button
+        aria-expanded={open}
+        className={cn(
+          "-mx-2.5 mt-5 flex min-h-10 w-[calc(100%+20px)] cursor-pointer items-center gap-2 rounded-app-row px-2.5 py-2 text-start hover:bg-app-hov phone:min-h-app-touch [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-app-mut",
+          focus,
+        )}
+        data-fold=""
+        onClick={() => setOpen(!open)}
+        type="button"
+      >
+        <ChevronRight className={cn("transition-transform motion-reduce:transition-none", open && "rotate-90")} />
+        <span className="min-w-0 flex-1">
+          <span className="font-semibold phone:text-app-touch">{t("set.folded")}</span>
+          <span className="ms-2 text-app-mut text-app-sm">{[tn("set.foldedN", n), changed ? tn("set.changedN", changed) : t("set.unchanged")].join(" · ")}</span>
+        </span>
+      </button>
+      {open && (
+        <div className="pt-2" data-folded="">
+          {children}
+        </div>
+      )}
+    </>
   );
 }
 

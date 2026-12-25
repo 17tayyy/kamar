@@ -50,6 +50,7 @@ const pages: Record<string, string> = {
   linear: "connections/linear",
   errors: "connections/errors",
   secrets: "projects",
+  repos: "projects",
   projects: "projects",
   automerge: "projects",
 };
@@ -128,12 +129,15 @@ function plain(part: string): string {
   }
 }
 
+// tabRow is the row where what a tab of the page of a repository had begins, when it is not at the top.
+const tabRow: Record<string, string> = { secrets: "keys", agents: "setup", deploy: "sections" };
+
 // settingsMoved is where an address of the settings of before opens in the new app: the window over the board, when it has
 // what the address opens. A setting has its section, whatever page it was on.
 export function settingsMoved(address: string): string | undefined {
   const { page, search, hash } = parts(address);
-  const [, of, tab] = /^\/settings\/repos\/([^/]+)\/(quality|secrets)\/?$/.exec(page) || [];
-  if (of && !/(^|&)settings=/.test(search)) return settingsOver("/", "projects", tab === "secrets" ? "keys" : "", { repo: plain(of) });
+  const [, of, tab = ""] = /^\/settings\/repos\/([^/]+)(?:\/([^/]*))?\/?$/.exec(page) || [];
+  if (of && !/(^|&)settings=/.test(search)) return settingsOver("/", "projects", tabRow[tab] ?? "", { repo: plain(of) });
   const [, name = ""] = /^\/settings(?:\/([^/]+))?\/?$/.exec(page) || ["", undefined];
   // The window is already open over one of the pages that are left.
   if (/(^|&)settings=/.test(search)) return undefined;
@@ -147,8 +151,9 @@ export function settingsMoved(address: string): string | undefined {
   if (!name) return settingsOver("/", whole);
   // How each agent does is still in the page of before.
   if (name === "agents" && /(^|&)(view|agent)=/.test(search)) return undefined;
-  const repo = name === "secrets" ? new URLSearchParams(search).get("repo") : "";
-  if (repo) return settingsOver("/", "projects", "keys", { repo });
+  const asked = new URLSearchParams(search);
+  const repo = name === "secrets" ? asked.get("repo") : name === "repos" ? asked.get("open") : "";
+  if (repo) return settingsOver("/", "projects", name === "secrets" ? "keys" : "", { repo });
   // GitHub's last step comes back here saying how it went.
   const went = /(?:^|&)(github=[a-z]+)/.exec(search)?.[1];
   return pages[name] && settingsOver(went ? "/?" + went : "/", pages[name]);
