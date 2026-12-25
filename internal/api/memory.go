@@ -396,7 +396,11 @@ func (s *Server) brainPush(w http.ResponseWriter, r *http.Request) {
 		}
 		if !left.Conflict && (res.Error != "" || res.Conflict) {
 			// Gone without the file it moved to, the note would leave what the user said of it behind.
-			left.Error = "it stays on kamar, with what the user said of it, until " + made.Path + ", where it moved, can go up"
+			if f, err := s.Store.BrainFile(gone.Path); errors.Is(err, store.ErrNotFound) || err == nil && f.Sha != gone.Base {
+				left.Conflict = true
+			} else {
+				left.Error = "it stays on kamar, with what the user said of it, until " + made.Path + ", where it moved, can go up"
+			}
 		}
 		results[from], results[to] = left, res
 	}

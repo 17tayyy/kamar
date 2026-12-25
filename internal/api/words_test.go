@@ -172,6 +172,14 @@ func TestAPushOfANoteMovedFromAVersionKamarHasNoMoreWaitsWhole(t *testing.T) {
 		if now, _ := k.s.Store.BrainCursor(); now != last {
 			t.Errorf("%s, the push wrote something: the brain is at %d, and was at %d", name, now, last)
 		}
+		// Nor does it say that the note stays on kamar when the file it moved to is refused too.
+		refused := strings.Replace(string(had.Content), "name: deploy", "name: ship", 1) + "\nSee [[nowhere]].\n"
+		push, _ = json.Marshal(map[string]any{"uploads": []brainUpload{{Path: "projects/acme/ship.md", Content: []byte(refused)}, {Path: from, Base: had.Sha, Removed: true}}})
+		code, body = k.do("POST", "/api/brain/push", string(push))
+		got.Results = nil
+		if json.Unmarshal([]byte(body), &got); code != 200 || len(got.Results) != 2 || !strings.Contains(got.Results[0].Error, "until it passes") || !got.Results[1].Conflict || got.Results[1].Error != "" {
+			t.Errorf("%s, the push of a refused file = %d %s", name, code, body)
+		}
 		// Nobody spoke of this one: it moves as any other.
 		if _, err := b.Create("acme", []byte("---\nname: tea\ndescription: They drink it without milk\nkind: preference\nscope: project:acme\n---\n\nGreen.\n"), "PC"); err != nil {
 			t.Fatal(err)
