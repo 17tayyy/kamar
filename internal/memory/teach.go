@@ -128,6 +128,12 @@ func startsTasks(p string, kind note.Kind) bool {
 	return starts && (shelf != "me" || kind == note.Preference)
 }
 
+// forEveryone says whether every task gets the note at p, whatever its project.
+func forEveryone(p string, n *note.Note) bool {
+	everyone, _ := StartsWork(p, n)
+	return everyone
+}
+
 // wasTaught says whether the note the words w are of is one the user taught, or took in something they did.
 func (b Brain) wasTaught(w store.Words) bool {
 	for was := &w; was != nil; {
@@ -147,8 +153,9 @@ func AsTaught(n *note.Note, w store.Words) bool {
 	return strings.TrimSpace(n.Body) == strings.TrimSpace(w.Said)
 }
 
-// NearTaught are the notes of these shelves, but those archived or that no task may get, that have the most to do with what
-// the user taught: up to most of them, the closest first, for an agent to say whether one is of the same.
+// NearTaught are the notes of these shelves that have the most to do with what the user taught: up to most of them, the
+// closest first, for an agent to say whether one is of the same. Archived ones are not among them, nor those of the user's
+// own that not every task gets: what is taught would not reach the tasks from there, or would take the rest with it.
 func (b Brain) NearTaught(w store.Words, shelves []string, most int) ([]store.BrainFile, error) {
 	sn, err := b.Snapshot()
 	if err != nil {
@@ -159,7 +166,7 @@ func (b Brain) NearTaught(w store.Words, shelves []string, most int) ([]store.Br
 	for _, e := range sn.Library() {
 		f := sn.Files[e.Path]
 		if e.Archived || e.Error != "" || e.Path == w.Path || !slices.Contains(shelves, e.Shelf) || len(f.Content) > WholeNote ||
-			e.Shelf == "me" && forSessions(e.Note) {
+			e.Shelf == "me" && !forEveryone(e.Path, e.Note) {
 			continue
 		}
 		files, docs = append(files, f), append(docs, search.FileDoc(e.Note, e.Path))

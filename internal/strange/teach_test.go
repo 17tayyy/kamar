@@ -112,7 +112,7 @@ func TestWhatIsTaughtReachesEveryTaskAlsoFromTheNoteItGoesInto(t *testing.T) {
 	for name, c := range map[string]struct{ path, was, kind string }{
 		"one no task starts with": {proxyPath, proxyNote, "preference"},
 		"one every task has":      {portPath, portNote, "pitfall"},
-		"one about the user":      {"me/work.md", "---\nname: work\ndescription: Caddy at work\nkind: person\nscope: global\n---\n\nCaddy for every service.\n", "preference"},
+		"one the user prefers":    {"me/work.md", "---\nname: work\ndescription: Caddy at work\nkind: preference\nscope: global\n---\n\nCaddy for every service.\n", "preference"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, state := saidFixture(t)
@@ -157,17 +157,31 @@ func TestWhatIsTaughtReachesEveryTaskAlsoFromTheNoteItGoesInto(t *testing.T) {
 	}
 }
 
-func TestWhatIsTaughtDoesNotGoIntoANoteThatNoTaskGets(t *testing.T) {
-	s, state := saidFixture(t)
-	putNote(t, s.Store, "me/mails.md", "---\nname: mails\ndescription: Short mails\nkind: preference\nscope: global\naudience: sessions\n---\n\nShort mails.\n")
-	p := teach(t, s, "", "Short mails, with no greeting")
-	rewriteNow(t, s)
-	if prompt, _ := promptOf(t, state, "order"); !strings.Contains(prompt, "None.") {
-		t.Errorf("the agent is offered a note only for the user's sessions:\n%s", prompt)
-	}
-	task, _ := s.Store.Add(store.Task{Source: apiSource, Text: "Write the mail"})
-	if got := s.NotesFor(context.Background(), task).Text; !strings.Contains(got, "with no greeting") {
-		t.Errorf("a new task does not get %s:\n%s", p, got)
+func TestWhatIsTaughtDoesNotGoIntoANoteOfTheUsersOwnThatNoTaskGets(t *testing.T) {
+	for name, kind := range map[string]string{
+		"about them":                    "kind: person",
+		"on how something of theirs is": "kind: reference",
+		"only for their sessions":       "kind: preference\naudience: sessions",
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, state := saidFixture(t)
+			const theirs = "me/mails.md"
+			was := "---\nname: mails\ndescription: Short mails\nscope: global\n" + kind + "\n---\n\nShort mails, since the operation in May.\n"
+			putNote(t, s.Store, theirs, was)
+			p := teach(t, s, "", "Short mails, with no greeting")
+			say(t, state, "order", map[string]any{"verdict": "same", "note": theirs})
+			rewriteNow(t, s)
+			if prompt, _ := promptOf(t, state, "order"); !strings.Contains(prompt, "None.") || strings.Contains(prompt, "operation") {
+				t.Errorf("the agent is offered it:\n%s", prompt)
+			}
+			if w := wordsOn(t, s, p); w.State != store.WordsWaiting || content(t, s, theirs) != was {
+				t.Errorf("what they taught went into it = %+v\n%s", w, content(t, s, theirs))
+			}
+			task, _ := s.Store.Add(store.Task{Source: apiSource, Text: "Write the mail"})
+			if got := s.NotesFor(context.Background(), task).Text; !strings.Contains(got, "with no greeting") || strings.Contains(got, "operation") {
+				t.Errorf("a new task gets\n%s", got)
+			}
+		})
 	}
 }
 
