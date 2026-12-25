@@ -56,7 +56,8 @@ note at `rewriting`.
   byte, and no words.
 - Undo the undoing: `$V api GET /wong/changes` lists the changes with their `seq`; `$V api POST /wong/changes/<seq>/undo
   '{}'` with the undoing's has the correction hold again, `waiting` or `done` as it was. With a recovery's, the note is
-  forgotten again.
+  forgotten again. With a rewriting's, the words are back in front and `failed`, as its rewriting was undone; undoing that
+  has it `done` again, and the correction can still be undone.
 - Forget: `$V api POST /wong/notes/forget '{"path":"<path>"}'`. `GET /memory/note` answers 404, the notes that linked
   to it have its name as plain text, and `/wong/words` has it `forgotten`. Forget `greet-says-hello-twice` too, and
   another task that says `[learn]` has it `dropped` with the reason `olvidada`.
@@ -82,7 +83,7 @@ note at `rewriting`.
   under them, what waited goes within a minute.
 - `$V api` hides why kamar refuses something: call the API with `curl` and the token of `$V seed` to read it.
 - Correcting a note again before it is rewritten puts the new words in place of the first ones. With the same words it
-  only asks for the rewriting again, but once the note is rewritten it is a new correction: `waiting`, with the words in
+  only asks for the rewriting again, `failed` or not, and answers with the `op` of the first; but once the note is rewritten it is a new correction: `waiting`, with the words in
   front again. The double then writes the same note, so the first correction holds as before, `done`.
 - A merge that waited when the user corrects a note it would put aside is dropped with `corregida`.
 - Undoing refuses with 409 once somebody changed the note after the correction, even before the agent wrote it again,
