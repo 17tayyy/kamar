@@ -13,6 +13,7 @@ import (
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/strange"
 )
 
 // workNotes are the notes of the brain in a task: Knew, those its agent was given, the ones that helped it first and then
@@ -115,19 +116,17 @@ func (s *Server) notesOf(ctx context.Context, t store.Task, learned json.RawMess
 	if err != nil {
 		return nil, err
 	}
-	// kamar settles the notes of a task a moment after it ends. One it still says nothing of by then is one it passed over
-	// before it wrote that down, for the brain had a note of its name.
+	// kamar settles the notes of a task a moment after it ends. One it still says nothing of by then is of before it wrote
+	// that down.
 	late := !out.SoFar && s.now().Sub(t.Finished) > time.Minute
 	for _, w := range wrote {
 		if late && (w.Outcome == "proposed" || w.Outcome == "approved") {
-			w.Outcome, w.Reason, w.Why = store.NoteDropped, "", ""
-			shelves := []string{w.Shelf}
-			if w.Shelf == "" && s.Strange != nil {
-				shelves = append(s.Strange.ShelvesFor(ctx, t), "me")
+			was, err := s.cameOf(ctx, t, now, w.Shelf, w.Name)
+			if err != nil {
+				return nil, err
 			}
-			if slices.ContainsFunc(shelves, func(shelf string) bool { return now.hadNamed(shelf, w.Name, t.Finished) }) {
-				w.Reason = "ya-en-cerebro"
-			}
+			w.Outcome, w.Reason, w.Why, w.Path = was.Outcome, was.Reason, "", was.Path
+			settled = append(settled, was)
 		}
 		n := learnedNote{Outcome: w.Outcome, Reason: w.Reason}
 		if i := slices.IndexFunc(settled, func(l store.LearnedNote) bool { return l.Name == w.Name && l.Path == w.Path }); i >= 0 && inBrain(w.Outcome) {
@@ -147,6 +146,40 @@ func (s *Server) notesOf(ctx context.Context, t store.Task, learned json.RawMess
 		out.Learned = append(out.Learned, n)
 	}
 	return out, nil
+}
+
+// cameOf is what came of a note a task wrote before kamar wrote that down: what its proposals say, or else what the brain
+// does. With neither, it was not kept.
+func (s *Server) cameOf(ctx context.Context, t store.Task, now *brainNow, shelf, name string) (store.LearnedNote, error) {
+	was := store.LearnedNote{Name: name, Outcome: store.NoteDropped, At: t.Finished}
+	stem, err := memory.Stem(strings.TrimSpace(name))
+	if err != nil {
+		return was, nil
+	}
+	proposed, err := strange.ProposedNotes(s.Store, t.ID)
+	if err != nil {
+		return was, err
+	}
+	if i := slices.IndexFunc(proposed, func(n store.LearnedNote) bool { return n.Name == stem && (shelf == "" || n.Shelf == shelf) }); i >= 0 {
+		was = proposed[i]
+		was.Name = name
+		return was, nil
+	}
+	shelves := []string{shelf}
+	if shelf == "" && s.Strange != nil {
+		shelves = append(s.Strange.ShelvesFor(ctx, t), "me")
+	}
+	if slices.ContainsFunc(shelves, func(shelf string) bool { return now.hadNamed(shelf, stem, t.Finished) }) {
+		was.Reason = "ya-en-cerebro"
+		return was, nil
+	}
+	for _, shelf := range shelves {
+		if v := now.cameTo(shelf, stem, t.Finished); v != nil {
+			was.Outcome, was.Path, was.At = store.NoteAccepted, v.Path, v.At
+			break
+		}
+	}
+	return was, nil
 }
 
 func inBrain(outcome string) bool { return outcome == store.NoteKept || outcome == store.NoteAccepted }
@@ -169,6 +202,23 @@ func (b *brainNow) hadNamed(shelf, name string, at time.Time) bool {
 		}
 	}
 	return last != nil && last.Path == p && last.Did != memory.DidDelete
+}
+
+// cameTo is the first version a shelf of the brain had of a note of that name after a moment; nil for none.
+func (b *brainNow) cameTo(shelf, name string, after time.Time) *memory.LifeVersion {
+	folder, err := wongmemory.Folder(shelf)
+	if err != nil {
+		return nil
+	}
+	var first *memory.LifeVersion
+	for _, life := range b.lives.All {
+		for i, v := range life.Versions {
+			if v.Path == folder+"/"+name+".md" && v.Did != memory.DidDelete && v.At.After(after) && (first == nil || v.Seq < first.Seq) {
+				first = &life.Versions[i]
+			}
+		}
+	}
+	return first
 }
 
 // lifeAt is the note a path meant at a moment; nil when the brain never had it. A note is written a moment after its task

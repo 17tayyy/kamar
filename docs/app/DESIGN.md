@@ -181,6 +181,8 @@ again.
 - Once it ends, a report too, "What it has learned" goes before them: the notes it wrote, with "It changed it" on one the
   brain had, and folded, "2 it has not kept", each with why in words, or as kamar sent it when the app does not know the
   reason. Then, of those it knew, the ones that helped go first, and after them the ones that confused it, with why.
+  Of a work from before kamar wrote down what came of each note, its proposals say it, and with none, whether the brain got
+  the note after.
 - One that waits for the user says "Waits for you" and that kamar is told in a conversation whether to keep it: no page
   decides it. It leads nowhere, and neither does a note that is gone, which has its title. With no notes there is no title, and nothing says that it knew or learned nothing: kamar may not
   have kept it.

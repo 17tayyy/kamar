@@ -179,9 +179,9 @@ func TestAWorkSaysWhatCameOfTheNotesKamarPassedOver(t *testing.T) {
 	if got := says("dddd0011"); got != "cents|dropped|ya-en-cerebro" {
 		t.Errorf("the only note of a work, whose name the brain had = %s", got)
 	}
-	// One of another project, one deleted by then, one that came after and one of the user's preferences.
+	// One of another project, one deleted by then, one the brain was given after and one of the user's preferences.
 	k.addRaw("dddd0012", store.Failed, `{"Learned":[`+strings.Join([]string{lesson("words", ""), lesson("gone", ""), lesson("later", ""), lesson("short", `,"everywhere":true`)}, ",")+`]}`, hourAgo, nil)
-	if got := says("dddd0012"); got != "words|dropped| gone|dropped| later|dropped| short|dropped|ya-en-cerebro" {
+	if got := says("dddd0012"); got != "words|dropped| gone|dropped| About later|accepted| short|dropped|ya-en-cerebro" {
 		t.Errorf("the notes kamar said nothing of = %s", got)
 	}
 	// What the reviewer said of one stays, and so does what kamar settled.
@@ -199,5 +199,68 @@ func TestAWorkSaysWhatCameOfTheNotesKamarPassedOver(t *testing.T) {
 		if got := says(id); got != "cents|proposed|" {
 			t.Errorf("%s, before kamar settles it = %s", id, got)
 		}
+	}
+}
+
+// Before kamar wrote down what came of each note, all of them waited for the user on a proposal.
+func TestAWorkSaysWhatTheUserDecidedOfItsNotesBeforeKamarWroteItDown(t *testing.T) {
+	k := setupBrain(t)
+	k.fill()
+	ended, decided := historyNow.Add(-50*time.Hour), historyNow.Add(-26*time.Hour)
+	propose := func(task string, state store.ProposalState, at time.Time, items ...store.Item) {
+		t.Helper()
+		p, err := k.s.Store.Propose(store.Proposal{Task: task, Why: "What it learned", Items: items})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if state == store.Pending {
+			return
+		}
+		if _, err := k.s.Store.DB().Exec(`UPDATE proposals SET state = ?, decided_at = ? WHERE id = ?`, state, at.UTC().Format(time.RFC3339), p.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	item := func(name, outcome string) store.Item {
+		return store.Item{Kind: store.ItemNote, Shelf: "backend", Note: brainNote(name, "About "+name, "pitfall", "B.", ""), Task: name + ": About " + name,
+			Kept: outcome != "", Outcome: outcome}
+	}
+	var lessons []string
+	for _, name := range []string{"taken", "moved", "turned-down", "still-waits", "not-written", "no-word", "folded"} {
+		lessons = append(lessons, fmt.Sprintf(`{"name":%q,"description":"About %s","kind":"pitfall","body":"B."}`, name, name))
+	}
+	k.addRaw("dddd0021", store.Done, `{"Learned":[`+strings.Join(lessons, ",")+`]}`, ended, nil)
+	k.addRaw("dddd0022", store.Done, `{"Learned":[`+lessons[0]+`]}`, ended, nil)
+	// The proposal another took the place of says nothing.
+	propose("dddd0021", store.Superseded, decided, item("taken", ""), item("no-word", ""))
+	propose("dddd0021", store.Approved, decided, item("taken", "wrote the note projects/backend/taken.md"), item("moved", "wrote the note projects/backend/moved.md"),
+		item("turned-down", ""), item("not-written", "not written: it looks like a secret"),
+		// One that went into a note the brain had, which keeps its name.
+		store.Item{Kind: store.ItemNote, Path: "projects/frontend/people.md", Note: brainNote("people", "About people", "reference", "B.", ""), Task: "folded: About folded", Kept: true, Outcome: "rewrote the note projects/frontend/people.md"})
+	propose("dddd0021", store.Pending, time.Time{}, item("still-waits", ""))
+	for _, name := range []string{"taken", "moved"} {
+		k.file("projects/backend/"+name+".md", brainNote(name, "About "+name, "pitfall", "B.", ""), "Strange", "", decided.Add(time.Second))
+	}
+	k.file("projects/backend/moved.md", "", "laptop", "push", historyNow.AddDate(0, 0, -1))
+	n, _ := k.workNotes("dddd0021")
+	got := map[string]string{}
+	for _, l := range n.Learned {
+		got[l.Title] = fmt.Sprintf("%s|%s|%s|%t", l.Path, l.Outcome, l.Reason, l.Changed)
+	}
+	for title, want := range map[string]string{
+		"About taken":       "projects/backend/taken.md|accepted||false",
+		"About moved":       "|accepted||false",
+		"About turned-down": "|rejected||false",
+		"About still-waits": "|waiting||false",
+		"About not-written": "|dropped||false",
+		"About no-word":     "|dropped||false",
+		"About people":      "projects/frontend/people.md|accepted||true",
+	} {
+		if got[title] != want {
+			t.Errorf("%s = %q, want %q", title, got[title], want)
+		}
+	}
+	// With no proposal that names the task, the brain says it: the note came to its shelf after the task ended.
+	if n, _ := k.workNotes("dddd0022"); len(n.Learned) != 1 || n.Learned[0].Outcome != store.NoteAccepted || n.Learned[0].Path != "projects/backend/taken.md" {
+		t.Errorf("a note the brain got after = %+v", n.Learned)
 	}
 }

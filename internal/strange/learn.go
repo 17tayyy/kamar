@@ -427,7 +427,7 @@ func (s *Strange) decidedLearned(p store.Proposal) {
 				continue
 			}
 			notes[i].Outcome, notes[i].Proposal, changed = store.NoteRejected, p.ID, true
-			if it.Kept && (strings.HasPrefix(it.Outcome, "wrote") || strings.HasPrefix(it.Outcome, "rewrote")) {
+			if leftNote(it) {
 				notes[i].Outcome = store.NoteAccepted
 				if notes[i].Path == "" {
 					notes[i].Path = pathNamed(shelf, stem)
@@ -440,6 +440,53 @@ func (s *Strange) decidedLearned(p store.Proposal) {
 			log.Printf("keeping what the user decided of the notes task %s learned: %v", p.Task, err)
 		}
 	}
+}
+
+// leftNote says whether a decided item left its note in the brain.
+func leftNote(it store.Item) bool {
+	return it.Kept && (strings.HasPrefix(it.Outcome, "wrote") || strings.HasPrefix(it.Outcome, "rewrote"))
+}
+
+// ProposedNotes is what came of the notes a task learned as its proposals say it, the newest first: all there is of a task
+// that ended before kamar wrote it down on its own, when each note waited for the user. One no proposal settles is not here.
+func ProposedNotes(st *store.Store, task string) ([]store.LearnedNote, error) {
+	proposals, err := st.ProposalsOf(task)
+	if err != nil {
+		return nil, err
+	}
+	var out []store.LearnedNote
+	for _, p := range proposals {
+		for _, it := range p.Items {
+			// The item keeps the name the task gave the note, which another it goes into does not have.
+			name, _, named := strings.Cut(it.Task, ": ")
+			if !named {
+				name, _ = NoteHead(it)
+			}
+			stem, err := memory.Stem(strings.TrimSpace(name))
+			if it.Kind != store.ItemNote || err != nil {
+				continue
+			}
+			n := store.LearnedNote{Name: stem, Shelf: it.Shelf, Path: it.Path, At: p.Decided}
+			if it.Path != "" {
+				n.Shelf, _ = memory.ShelfOf(it.Path)
+			}
+			switch {
+			case p.State == store.Pending:
+				n.Outcome, n.Proposal, n.At = store.NoteWaiting, p.ID, p.Created
+			case leftNote(it):
+				n.Outcome, n.Path = store.NoteKept, cmp.Or(it.Path, strings.TrimPrefix(it.Outcome, "wrote the note "))
+				if p.State == store.Approved {
+					n.Outcome = store.NoteAccepted
+				}
+			case !it.Kept && (p.State == store.Approved || p.State == store.Rejected):
+				n.Outcome = store.NoteRejected
+			default:
+				continue
+			}
+			out = append(out, n)
+		}
+	}
+	return out, nil
 }
 
 // mergeLearned is what came of a task's notes before, with what came of them now in the place of those of the same
