@@ -13,7 +13,8 @@ import { field } from "./WorkParts";
 interface WrittenProps {
   label: string;
   value: string;
-  save: (text: string) => void;
+  // save gets what was written, and what the field said when the user began.
+  save: (text: string, had: string) => void;
   // done runs as the field is left, with something written in it or not.
   done?: () => void;
   // lines makes it a text of several lines, as tall as so many, or as six.
@@ -40,7 +41,7 @@ export function Written({ label, value, save, done, lines, type = "text", mode, 
   const keep = () => {
     const { typed, had, save } = now.current;
     now.current.typed = undefined;
-    if (typed !== undefined && typed !== had) save(typed);
+    if (typed !== undefined && typed !== had) save(typed, had);
   };
   useEffect(() => keep, []);
   const box = useRef<HTMLInputElement & HTMLTextAreaElement>(null);

@@ -1,9 +1,23 @@
 import { toast } from "~/components/Toast";
-import { act } from "~/data/act";
-import { api, ApiError } from "~/data/api";
+import { act, undoable } from "~/data/act";
+import { api, ApiError, apply } from "~/data/api";
 import type { Change } from "~/data/live";
-import { onName, onProject, onRepo, withKey, withPart, type KeyPart, type RepoPart } from "~/data/projectSettings";
-import { t, type Key } from "~/i18n";
+import {
+  gateOf,
+  onAdded,
+  onMoved,
+  onName,
+  onProject,
+  onRemoved,
+  onRepo,
+  withKey,
+  withPart,
+  type AddedRepo,
+  type KeyPart,
+  type RepoNow,
+  type RepoPart,
+} from "~/data/projectSettings";
+import { t, tn, type Key } from "~/i18n";
 import { projectKey, store, stored } from "~/lib/stored";
 
 // whyNotTaken says in the language of the app why kamar did not take a change of a project, by its code.
@@ -34,13 +48,48 @@ function send(of: string, path: string, body: object, change: Change, sub: strin
 }
 
 export const savePart = (source: string, part: RepoPart, sub: string) =>
-  send(
-    source,
-    "/settings/repo",
-    { source, ...part },
-    onRepo(source, (r) => withPart(r, part)),
-    sub,
-  );
+  send(source, "/settings/repo", { source, ...part }, part.project ? onMoved(source, part.project) : onRepo(source, (r, all) => withPart(r, part, all.deps)), sub);
+
+const told = (path: string, body: object) =>
+  api<{ added?: AddedRepo[] }>(path, body).catch((e) => {
+    throw new Error(whyNotTaken(e));
+  });
+
+// askProposal has an agent read a repository and propose how to ready and check it.
+export const askProposal = (source: string, sub: string) =>
+  act(() => told("/settings/repos/detect", { source }), { change: onRepo(source, (r) => ({ ...r, proposal: "detecting", proposed: undefined })), sub });
+
+const decided = (source: string, left: Partial<Pick<RepoNow, "setup" | "verify" | "gates">> = {}) =>
+  onRepo(source, (r) => ({ ...r, ...left, proposal: undefined, proposed: undefined }));
+
+export const dismissProposal = (source: string, sub: string) =>
+  act(() => told("/settings/repos/suggestion", { source, action: "dismiss" }), { change: decided(source), says: t("suggest.dismissed"), sub });
+
+// acceptProposal sets a repository up as its proposal was left. It goes from sight only once kamar took it, for what was
+// changed in it not to be lost.
+export async function acceptProposal(source: string, left: { setup: string; verify: string; gates: string[] }, sub: string): Promise<boolean> {
+  const took = await act(() => told("/settings/repos/suggestion", { source, action: "accept", ...left }), { sub });
+  if (!took) return false;
+  apply(decided(source, { ...left, gates: left.gates.map((spec) => gateOf(spec)) })).done();
+  toast(t("suggest.accepted"), { sub });
+  return true;
+}
+
+// addRepos adds the repositories and gives them back as the window has them, or why kamar did not take them.
+export async function addRepos(sources: string[]): Promise<AddedRepo[] | string> {
+  try {
+    const { added = [] } = await told("/settings/repos/add", { sources });
+    apply(onAdded(added)).done();
+    toast(tn("settings.reposAdded", added.length));
+    return added;
+  } catch (e) {
+    return (e as Error).message;
+  }
+}
+
+// removeRepo takes a repository out once the time to undo it is over.
+export const removeRepo = (source: string, name: string) =>
+  undoable(t("settings.removing", { name }), () => told("/settings/repos/remove", { source }), { change: onRemoved(source) });
 
 // saveKey keeps a key, or part of where it goes. Its value goes only to kamar.
 export const saveKey = (source: string, part: KeyPart) =>

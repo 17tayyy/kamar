@@ -30,6 +30,8 @@ type projectsView struct {
 	AutoMerge automergeDefaults `json:"automerge"`
 	// Header is where a key goes when it says no other.
 	Header string `json:"header"`
+	// Deps are the files that have a ready copy made again when a repository says none.
+	Deps []string `json:"deps"`
 	// Problem is why some keys may be missing.
 	Problem string `json:"problem,omitempty"`
 }
@@ -64,6 +66,7 @@ type repoNow struct {
 	LinearProject string `json:"linear_project"`
 	// Computers are those that take its tasks, "server" for kamar's.
 	Computers []string `json:"computers"`
+	repoRest
 }
 
 // gateNow is a check. Spec is how kamar.yaml has it, which says which one a change is of, and Bare that it has no name of
@@ -119,8 +122,9 @@ func (s *Server) lastGates() (last map[string]map[string]gateLast) {
 
 func (s *Server) projectsSection(seen settingsSeen) projectsView {
 	v := projectsView{Projects: []projectNow{}, Header: secretproxy.DefaultHeader,
-		AutoMerge: automergeDefaults{Protected: config.DefaultProtected, Lines: config.DefaultAutoMergeLines}}
+		AutoMerge: automergeDefaults{Protected: config.DefaultProtected, Lines: config.DefaultAutoMergeLines}, Deps: config.DefaultDeps}
 	last := s.lastGates()
+	seenAs, _ := s.Store.Visibilities()
 	places, err := s.Store.Places(time.Now())
 	if err != nil {
 		v.Problem = err.Error()
@@ -128,7 +132,7 @@ func (s *Server) projectsSection(seen settingsSeen) projectsView {
 	for _, name := range seen.config.ProjectNames() {
 		p := projectNow{Name: name, Author: seen.config.ProjectNamed(name).Author, Repos: []repoNow{}}
 		for _, r := range seen.config.ReposOf(name) {
-			rn, err := s.repoNow(r, last[r.Source], places)
+			rn, err := s.repoNow(seen.config, r, last[r.Source], places, seenAs)
 			if err != nil {
 				v.Problem = err.Error()
 			}
@@ -139,7 +143,7 @@ func (s *Server) projectsSection(seen settingsSeen) projectsView {
 	return v
 }
 
-func (s *Server) repoNow(r config.Repo, last map[string]gateLast, places []store.Place) (repoNow, error) {
+func (s *Server) repoNow(c config.Config, r config.Repo, last map[string]gateLast, places []store.Place, seenAs map[string]string) (repoNow, error) {
 	is := s.seenRepo(r)
 	v := repoNow{Source: r.Source, Name: repo.Name(r.Source), Missing: is.Missing, AutoMerge: r.AutoMerge == config.AutoMergeSafe,
 		Protected: protectedOf(r), Lines: r.AutoMergeLines, Gates: []gateNow{}, Found: []gateNow{}, Setup: r.Setup, Base: r.Base, Branch: is.Branch,
@@ -150,7 +154,8 @@ func (s *Server) repoNow(r config.Repo, last map[string]gateLast, places []store
 	if v.Lines == 0 {
 		v.Lines = config.DefaultAutoMergeLines
 	}
-	if sg, ok := s.suggestionOf(r.Source); ok && sg.Pending() {
+	sg, ok := s.suggestionOf(r.Source)
+	if ok && sg.Pending() {
 		v.Proposal = sg.State
 	}
 	have := gates.Parse(r.Gates)
@@ -174,6 +179,10 @@ func (s *Server) repoNow(r config.Repo, last map[string]gateLast, places []store
 	}
 	var err error
 	v.Keys, err = s.keysOf(r)
+	v.repoRest = restOf(c, r, v.Keys, seenAs)
+	if v.Proposal == "ready" || v.Proposal == "failed" {
+		v.Proposed = proposedOf(sg)
+	}
 	return v, err
 }
 
@@ -257,6 +266,7 @@ type repoChange struct {
 	Issues        *string     `json:"issues"`
 	LinearTeam    *string     `json:"linear_team"`
 	LinearProject *string     `json:"linear_project"`
+	restChange
 }
 
 // gateChange is a change of the check that was written as Was, or a new one when it is empty; of a check there is, only
@@ -320,7 +330,7 @@ func (in repoChange) apply(c *config.Config) error {
 			*f.to = strings.TrimSpace(*f.in)
 		}
 	}
-	return nil
+	return in.restChange.apply(*c, r)
 }
 
 func (in repoChange) protect(r *config.Repo) error {

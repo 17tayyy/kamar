@@ -508,6 +508,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/settings/key", s.saveKeyPart)
 	paired("GET /api/settings/found", s.found)
 	paired("POST /api/settings/repos", s.addRepos)
+	paired("POST /api/settings/repos/add", s.addReposNow)
 	paired("POST /api/settings/repos/update", s.updateRepo)
 	paired("POST /api/settings/repos/remove", s.removeRepo)
 	paired("POST /api/settings/repos/detect", s.detectRepo)

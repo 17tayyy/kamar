@@ -1,4 +1,4 @@
-import { gateOf, type RepoNow } from "~/data/projectSettings";
+import { gateOf, type ProposedNow, type RepoNow } from "~/data/projectSettings";
 import type { OtherSetting, SettingNow, SettingsData } from "~/data/settingsWindow";
 
 // The settings as the tests have kamar answer them: some of each type, in the shape of GET /settings/window.
@@ -11,6 +11,8 @@ const one = (key: string, type: SettingNow["type"], value: unknown, label: strin
 const other = (key: string, section: string, page: string, label: string, desc: string): OtherSetting => ({ key, section, page, ...words(label, desc) });
 const folded = true;
 const model = { form: "model", max: 80 };
+
+export const usualDeps = ["go.sum", "pnpm-lock.yaml"];
 
 export const repoDouble = (source: string, more: Partial<RepoNow> = {}): RepoNow => ({
   source,
@@ -28,8 +30,26 @@ export const repoDouble = (source: string, more: Partial<RepoNow> = {}): RepoNow
   linear_team: "",
   linear_project: "",
   computers: ["server", "desk"],
+  public: false,
+  fixes: true,
+  briefs: "",
+  linear_started: "",
+  linear_review: "",
+  ready: true,
+  deps: usualDeps,
+  verify: "",
+  mcp: [],
+  release: { tags: "", branch: "", on_merge: false, on_merge_usual: false, notify: true, sections: [], files: [] },
   ...more,
 });
+
+export const proposedDouble: ProposedNow = {
+  setup: "pnpm install",
+  verify: "pnpm dev, and open the shop",
+  gates: [{ name: "test", command: "pnpm test", why: "the CI runs it" }],
+  notes: "From ci.yml.",
+  at: "2026-12-20T10:00:00Z",
+};
 
 export function settingsDouble(): SettingsData {
   return {
@@ -98,12 +118,13 @@ export function settingsDouble(): SettingsData {
           author: "Ada <ada@example.com>",
           repos: [
             repoDouble("https://github.com/acme/blog", { automerge: true, gates: [gateOf("test=make test")] }),
-            repoDouble("https://github.com/acme/theme", { proposal: "ready", missing: true }),
+            repoDouble("https://github.com/acme/theme", { proposal: "ready", proposed: proposedDouble, missing: true }),
           ],
         },
       ],
       automerge: { protected: [".github/**"], lines: 400 },
       header: "Authorization: Bearer",
+      deps: usualDeps,
     },
     others: [
       other("notify.contact", "notices", "notifications", "Contact for the push services", "Where they write to when something is wrong."),

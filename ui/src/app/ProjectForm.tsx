@@ -12,28 +12,30 @@ interface TypedProps {
   secret?: boolean;
   placeholder?: string;
   start?: boolean;
+  // lines makes it a text of so many lines, where Enter is one more.
+  lines?: number;
 }
 
 // Typed is a field of what is only saved by its button, or by Enter in it. Escape leaves the field first.
-export const Typed = ({ label, value, set, secret, placeholder, start }: TypedProps) => (
-  <input
-    aria-label={label}
-    autoComplete={secret ? "new-password" : "off"}
-    autoFocus={start}
-    className={cn(field, "h-8 px-2.25 py-0 font-mono phone:h-app-touch")}
-    onChange={(e) => set(e.target.value)}
-    onKeyDown={(e: KeyboardEvent<HTMLElement>) => {
+export function Typed({ label, value, set, secret, placeholder, start, lines }: TypedProps) {
+  const props = {
+    "aria-label": label,
+    autoComplete: secret ? "new-password" : "off",
+    autoFocus: start,
+    className: cn(field, "font-mono", lines ? "py-2 text-app-sm" : "h-8 px-2.25 py-0 phone:h-app-touch"),
+    onChange: (e: { target: { value: string } }) => set(e.target.value),
+    onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
       if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
       e.preventDefault();
       e.stopPropagation();
       e.currentTarget.blur();
-    }}
-    placeholder={placeholder}
-    spellCheck={false}
-    type={secret ? "password" : "text"}
-    value={value}
-  />
-);
+    },
+    placeholder,
+    spellCheck: false,
+    value,
+  };
+  return lines ? <textarea {...props} rows={lines} /> : <input {...props} type={secret ? "password" : "text"} />;
+}
 
 export const Named = ({ label, off, says, children }: { label: string; off?: boolean; says?: string; children: ReactNode }) => (
   <div className={cn("min-w-0", off && "opacity-42")} inert={off}>
@@ -50,7 +52,7 @@ export const Named = ({ label, off, says, children }: { label: string; off?: boo
 );
 
 // Item is a check or a key: its row, with what is done to it in sight, and under it its fields once it is to be changed.
-export const Item = ({ row, children, ...data }: { row: ReactNode; children?: ReactNode; "data-gate"?: string; "data-key"?: string }) => (
+export const Item = ({ row, children, ...data }: { row: ReactNode; children?: ReactNode; "data-gate"?: string; "data-key"?: string; "data-mcp"?: string }) => (
   <div className="border-app-line border-b [&>[data-row]]:border-b-0" {...data}>
     {row}
     {children && <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 pb-3.5 phone:grid-cols-1">{children}</div>}

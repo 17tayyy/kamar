@@ -1,6 +1,7 @@
 import { Bell, Bot, Folder, Monitor, Plug, Settings, Smartphone, User, Zap, type LucideIcon } from "lucide-react";
 import { elsewhere, isHere, settingsMoved, type Inside, type Section } from "~/data/settingsAt";
 import { repoRef } from "~/data/projectSettings";
+import { restRows, type RestRow } from "./restRows";
 import { catalogued, type Catalogued, type OtherSetting, type SettingNow, type SettingsData } from "~/data/settingsWindow";
 import type { SettingText } from "~/data/work";
 import { locale, t, type Key } from "~/i18n";
@@ -162,7 +163,7 @@ const pagesOf: Record<string, Section> = {
 // The rows of a repository and of its project, by the name each has.
 const repoRows = ["automerge", "protected", "lines", "gates", "setup", "keys", "base", "issues", "linear-team", "linear-project", "computers"] as const;
 const projectRows = ["name", "author"] as const;
-type ProjectRow = (typeof repoRows)[number] | (typeof projectRows)[number];
+type ProjectRow = (typeof repoRows)[number] | (typeof projectRows)[number] | RestRow;
 
 const otherTo = (o: OtherSetting) => `/settings/${o.page}#${anchor(switchOf(o.key))}`;
 
@@ -204,7 +205,7 @@ export function hitsOf(data: SettingsData | undefined, query: string): Hit[] {
         const inside = { project: p.name, repo: p.repos.length > 1 ? repoRef(projects, r) : undefined };
         look({ key: "repo:" + r.source, label: r.name, says: t("set.found.repo", { project: p.name }), section: "projects", inside });
         const says = p.repos.length > 1 ? `${p.name} · ${r.name}` : p.name;
-        for (const row of repoRows) ofProject(r.source + ":" + row, says, r.name, row, p.name, inside);
+        for (const row of [...repoRows, ...restRows(r)]) ofProject(r.source + ":" + row, says, r.name, row, p.name, inside);
         for (const k of r.keys)
           look({ key: `key:${r.source}:${k.name}`, label: k.name, says: t("set.found.key", { repo: r.name }), section: "projects", row: "key-" + k.name, inside });
       }
