@@ -137,7 +137,7 @@ async function find(q: string, autos: () => Promise<Auto[]>): Promise<Found> {
     kept("kamar", asked),
     api<TaskLine[] | null>(`/tasks?limit=${each}&q=${asked}`),
     api<PullLine[] | null>(`/pulls?state=all&limit=${each}&q=${asked}`),
-    api<BrainNote[] | null>(`/memory/notes?q=${asked}`),
+    api<(BrainNote & { title: string })[] | null>(`/memory/notes?q=${asked}`),
     autos(),
   ]);
   const got = <T,>(r: PromiseSettledResult<T[] | null>) => (r.status === "fulfilled" && r.value) || [];
@@ -163,7 +163,7 @@ async function find(q: string, autos: () => Promise<Auto[]>): Promise<Found> {
       })),
       ...got(notes)
         .slice(0, each)
-        .map((x) => ({ key: "n" + x.path, icon: Brain, text: x.description || x.name, kind: t("frame.found.note"), to: notePath(x.path) })),
+        .map((x) => ({ key: "n" + x.path, icon: Brain, text: x.title, kind: t("frame.found.note"), to: notePath(x.path) })),
       ...got(auto)
         .filter((x) => plain(x.name + " " + x.does).includes(plain(q)))
         .map((x) => ({ key: "a" + x.id, icon: Repeat, text: x.name, kind: t("frame.auto"), to: x.to })),

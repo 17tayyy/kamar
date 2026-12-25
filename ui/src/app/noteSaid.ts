@@ -2,7 +2,7 @@ import { toast } from "~/components/Toast";
 import { act, undoable } from "~/data/act";
 import { api, ApiError, changed } from "~/data/api";
 import { askOf, brainAddress, noteWork, type BrainCard, type BrainPage, type BrainRow, type NoteGone, type NoteWhole, type NoteWords } from "~/data/brainPage";
-import { draftOf, giveBack, lasting, send, setDraft } from "~/data/drafts";
+import { draftOf, keepOff, lasting, moveDraft, send, setDraft } from "~/data/drafts";
 import type { Change } from "~/data/live";
 import { t } from "~/i18n";
 import { navigate, path as here } from "~/router";
@@ -14,6 +14,10 @@ export const teachKey = lasting("teach");
 export const teachProject = lasting("teach:project");
 // aboutMe is that the user chose themselves, which is not the same as not having chosen.
 export const aboutMe = "-";
+// backTo has the path of the note whose field the user goes back to from a notice, until its panel is there.
+export const backTo = "note-fix:back";
+
+const goTo = (path: string) => navigate(brainAddress(here() === "/brain" ? askOf(location.search) : {}, { work: noteWork(path) }));
 
 // onNote changes a note where it is open, by whichever of its names it was asked for.
 const onNote =
@@ -24,12 +28,14 @@ const onNote =
     return n.gone || n.path !== path ? data : to(n);
   };
 
+const isSecret = (e: unknown) => e instanceof ApiError && e.data.code === "secret";
+
 // why says in the user's words what kamar did not save.
-const why = (e: unknown) => (e instanceof ApiError && e.data.code === "secret" ? t("knows.secret") : t("knows.fix.notSaved", { why: (e as Error).message }));
+const why = (e: unknown) => (isSecret(e) ? t("knows.secret") : t("knows.fix.notSaved", { why: (e as Error).message }));
 
 // correctNote says what is wrong with a note. It gives nothing once kamar has it, or else why not, with what was written
-// back in its field.
-export async function correctNote({ path }: Pick<NoteWhole, "path">, text: string): Promise<string | undefined> {
+// back in its field. When the note is no longer open by then, a notice says it, and leads back to the field.
+export async function correctNote({ path, title }: Pick<NoteWhole, "path" | "title">, text: string, isOpen: () => boolean): Promise<string | undefined> {
   const said = text.trim();
   const settle = send(fixKey(path), text);
   let failed: unknown;
@@ -42,10 +48,20 @@ export async function correctNote({ path }: Pick<NoteWhole, "path">, text: strin
       }),
     { change: onNote(path, (n) => ({ ...n, words: { said, at: now, day: now.slice(0, 10), state: "rewriting" } })), failed: () => {} },
   );
+  if (isSecret(failed)) keepOff(fixKey(path));
   settle(took);
   if (took) return undefined;
   // Deleted meanwhile, the note itself says so, with what was written.
   if (failed instanceof ApiError && failed.status === 404) changed();
+  if (!isOpen())
+    toast(why(failed), {
+      kind: "error",
+      sub: title,
+      open: () => {
+        setDraft(backTo, path);
+        goTo(path);
+      },
+    });
   return why(failed);
 }
 
@@ -87,30 +103,31 @@ export const withoutNote =
 export const forgetNote = ({ path, title }: Pick<NoteWhole, "path" | "title">) =>
   undoable(t("knows.forgotten"), () => api("/wong/notes/forget", { path }), { change: withoutNote(path), sub: title });
 
-// teachInstead takes what was written of a note that is gone to the panel that teaches.
-export function teachInstead(path: string, project?: string) {
-  const text = draftOf(fixKey(path));
-  setDraft(fixKey(path), "");
-  giveBack(teachKey, text);
-  setDraft(teachProject, project ?? aboutMe);
+// teachInstead takes what was written of a note that is gone to the panel that teaches, about what the note was. When that
+// is not known, it is the project of the bar.
+export function teachInstead({ place, project }: NoteGone, from: string) {
+  moveDraft(from, teachKey);
+  setDraft(teachProject, place === "me" ? aboutMe : (project ?? ""));
   note("teach");
 }
 
 // teach has kamar know something, and opens the note it is. It gives why when kamar did not take it, and what was written
-// stays in its field.
+// stays in its field, to which a notice leads when the panel is no longer open.
 export async function teach(text: string, project: string, isOpen: () => boolean): Promise<string | undefined> {
   try {
     const { path } = await api<{ path: string }>("/wong/notes/teach", { text: text.trim(), project });
     if (draftOf(teachKey) === text) setDraft(teachKey, "");
     setDraft(teachProject, "");
     changed();
-    const open = () => navigate(brainAddress(here() === "/brain" ? askOf(location.search) : {}, { work: noteWork(path) }));
+    const open = () => goTo(path);
     if (isOpen()) {
       open();
       toast(t("knows.teach.saved"));
     } else toast(t("knows.teach.saved"), { ms: 4_000, open });
     return undefined;
   } catch (e) {
+    if (isSecret(e)) keepOff(teachKey);
+    if (!isOpen()) toast(why(e), { kind: "error", sub: t("knows.teach"), open: () => note("teach") });
     return why(e);
   }
 }

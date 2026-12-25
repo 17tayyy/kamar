@@ -137,7 +137,7 @@ export interface NoteWhole extends BrainRow {
   around: { path: string; title: string; kind: ApiKind; how: "superseded_by" | "supersedes" | "links" | "mentions" | "related"; archived?: boolean }[];
 }
 
-export interface NoteGone {
+export interface NoteGone extends BrainPlace {
   gone: true;
   path: string;
   title: string;

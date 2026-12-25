@@ -360,8 +360,10 @@ again.
   is plan. The agents already read what you said."; or "It could not write it again", with "Try again". "Undo" is in all
   three, and brings the note back as it was. The new note comes in by itself. If what the agent wrote is undone in the history,
   it says that.
-- Meanwhile the title and the text are those of before. What kamar puts in front of them is for the agents, and is only in the
-  Markdown of "More details".
+- The field takes the focus only when the user goes to it. One open by itself, for what was left in it, leaves J and K to the
+  panel, and the keyboard of a phone down.
+- Meanwhile the title and the text are those of before, also in the search and where a note that is gone is named. What kamar
+  puts in front of them is for the agents, and is only in the Markdown of "More details".
 - A corrected note says under its title "You corrected it on December 3", which unfolds what was said, with "Undo".
 - "Forget it" takes the note out without asking, with "Forgotten" and "Undo" for five seconds, and the panel closes or goes
   back to what was under it. Nothing says that the agents no longer have it: until those seconds pass, they do.
@@ -370,9 +372,12 @@ again.
   as it was written, with its first sentence as its title. Until an agent puts it in order it says how that goes, in the words
   of a correction. If kamar already had a note of the same, the panel passes to that one, corrected.
 - Where a taught note comes from is "You taught it", with `user`.
-- Something that looks like a password or a key is not saved anywhere, which the panel says in words under the field.
+- Something that looks like a password or a key is not saved anywhere, which the panel says in words under the field. It stays
+  in its field only while the app is open, and not on this device.
 - What is written and not saved stays in its field on this device, also when it closes, and follows a note that takes another
-  path. If somebody deleted the note meanwhile, the panel says so, with what was written and "Teach it instead".
+  path, before what was written of the one it goes into. If somebody deleted the note meanwhile, the panel says so, with what
+  was written and "Teach it instead", which is about what the note was.
+- When kamar does not take what was said and its panel is no longer open, a notice says why, and "Open" goes back to the field.
 - A decision kamar took alone says so: "kamar decided it on its own in PR 209".
 - A note leads to its work and a work to the notes it left, in the same place, and closing goes back to the other, also when
   the note was opened from that same work, and to the review when the user was going through what waits. A link to

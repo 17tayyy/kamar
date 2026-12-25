@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Markdown } from "~/components/work/Markdown";
 import { again, load, useData } from "~/data/api";
 import { brainAddress, isNote, kindOf, noteAsks, noteRef, noteWork, openOver, renamed, type NoteChange, type NoteGone, type NoteTask, type NoteWhole } from "~/data/brainPage";
-import { draftOf, setDraft, useDraft } from "~/data/drafts";
+import { moveDraft, setDraft, useDraft } from "~/data/drafts";
 import type { FrameData } from "~/data/frame";
 import { pullWork } from "~/data/whole";
 import { locale, t, tn } from "~/i18n";
@@ -17,7 +17,7 @@ import { placeName, Whose } from "./Brain";
 import { kindLook, noteActions, noteHere } from "./brainView";
 import { Loading } from "./Loading";
 import { focus, mainButton, plainButton } from "./look";
-import { correctNote, fixKey, forgetNote, rewriteAgain, teachInstead, undoCorrection } from "./noteSaid";
+import { backTo, correctNote, fixKey, forgetNote, rewriteAgain, teachInstead, undoCorrection } from "./noteSaid";
 import { leaveField, PanelTop, useFocusBack } from "./PanelTop";
 import { StateIcon, taskStanding } from "./StateIcon";
 import { box, field, H3, item, Point } from "./WorkParts";
@@ -34,6 +34,11 @@ interface Props {
 
 // NotePanel is a note of the brain, open beside any page: drawn whole from one answer.
 export function NotePanel({ id, beside: { page, known, at: place, list, total, address: to, closed, seen }, address, frame, phone, wide, setWide }: Props) {
+  // asks says whether the user opened or closed the field of each note, which is open too while it has something written.
+  const [asks, setAsks] = useState<Record<string, boolean | undefined>>({});
+  // held is the note whose field the user went to. One open by itself, for what was left in it, takes no key from them.
+  const [held, setHeld] = useState("");
+  useEffect(() => setHeld((was) => (was && noteWork(was) === id ? was : "")), [id]);
   // A note asked for by its name or by a path it had is the same one once the address has the path it has now.
   const [moved, setMoved] = useState({ to: "", ref: "" });
   const ref = moved.to === id ? moved.ref : noteRef(id);
@@ -42,27 +47,44 @@ export function NotePanel({ id, beside: { page, known, at: place, list, total, a
   useEffect(() => {
     if (!path || noteWork(path) === id) return;
     // What was written of it goes with it.
-    const [from, to] = [fixKey(noteRef(id)), fixKey(path)];
-    if (draftOf(from) && !draftOf(to)) setDraft(to, draftOf(from));
-    setDraft(from, "");
+    const old = noteRef(id);
+    moveDraft(fixKey(old), fixKey(path));
+    setAsks((all) => ({ ...all, [path]: all[old] ?? all[path] }));
+    setHeld((was) => (was === old ? path : was));
     setMoved({ to: noteWork(path), ref });
     navigate(renamed(address, path), true);
   }, [path, id, ref, address]);
 
-  const written = useDraft(fixKey(path ?? noteRef(id)));
-  // asks says whether the user opened or closed the field of each note, which is open too while it has something written.
-  const [asks, setAsks] = useState<Record<string, boolean>>({});
+  const draft = fixKey(path ?? noteRef(id));
+  const written = useDraft(draft);
   const [failed, setFailed] = useState({ path: "", why: "" });
   const asking = !!path && (asks[path] ?? !!written);
   const ask = (open: boolean) => path && setAsks((all) => ({ ...all, [path]: open }));
+  const goToField = (path: string) => {
+    setAsks((all) => ({ ...all, [path]: true }));
+    setHeld(path);
+  };
+  const back = useDraft(backTo);
+  useEffect(() => {
+    if (!path || (back !== path && back !== noteRef(id))) return;
+    setDraft(backTo, "");
+    goToField(path);
+  }, [back, path, id]);
+  const shown = useRef<string>(undefined);
+  useEffect(() => {
+    shown.current = path;
+    return () => void (shown.current = undefined);
+  }, [path]);
   const correct = async () => {
     if (!data || data.gone || !written.trim()) return;
     ask(false);
     setFailed({ path: "", why: "" });
-    const why = await correctNote(data, written);
+    const isOpen = () => shown.current === data.path;
+    const why = await correctNote(data, written, isOpen);
     if (!why) return;
-    setAsks((all) => ({ ...all, [data.path]: true }));
     setFailed({ path: data.path, why });
+    if (isOpen()) goToField(data.path);
+    else setAsks((all) => ({ ...all, [data.path]: undefined }));
   };
   const forget = () => {
     if (!data || data.gone) return;
@@ -120,7 +142,7 @@ export function NotePanel({ id, beside: { page, known, at: place, list, total, a
       <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-color:var(--app-track)_transparent] [scrollbar-width:thin]" key={id}>
         <div className={cn("relative flex min-h-full min-w-0 flex-col px-5 pt-1.5 pb-7 phone:px-4", full && "mx-auto w-full max-w-198 px-9 pt-7.5")}>
           {data?.gone ? (
-            <Gone note={data} project={place?.project} written={written} />
+            <Gone note={data} teach={() => teachInstead(data, draft)} written={written} />
           ) : data ? (
             <Note
               address={address}
@@ -128,6 +150,8 @@ export function NotePanel({ id, beside: { page, known, at: place, list, total, a
                 asking && (
                   <Fix
                     failed={failed.path === path ? failed.why : ""}
+                    held={held === path}
+                    leave={() => setHeld("")}
                     send={() => void correct()}
                     text={written}
                     write={(text) => {
@@ -166,7 +190,7 @@ export function NotePanel({ id, beside: { page, known, at: place, list, total, a
             </>
           ) : (
             <>
-              <button className={cn(plainButton, "flex-1", focus)} data-fix="" onClick={() => ask(true)} type="button">
+              <button className={cn(plainButton, "flex-1", focus)} data-fix="" onClick={() => goToField(path)} type="button">
                 <Pencil aria-hidden="true" />
                 {t("knows.fix")}
               </button>
@@ -203,19 +227,30 @@ function Missing({ never, name, path, why }: { never: boolean; name: string; pat
 
 const Title = ({ children }: { children: string }) => <h2 className="mb-2.5 text-pretty font-semibold text-lg leading-[1.32] tracking-[-.016em] wrap-anywhere">{children}</h2>;
 
-// Fix is the field where the user says what is wrong with a note.
-function Fix({ text, write, send, failed }: { text: string; write: (text: string) => void; send: () => void; failed: string }) {
+interface FixProps {
+  text: string;
+  write: (text: string) => void;
+  send: () => void;
+  failed: string;
+  held: boolean;
+  leave: () => void;
+}
+
+// Fix is the field where the user says what is wrong with a note. It has the focus when they went to it.
+function Fix({ text, write, send, failed, held, leave }: FixProps) {
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
+    if (!held) return;
     box.current?.focus();
     box.current?.scrollIntoView?.({ block: "nearest" });
-  }, []);
+  }, [held]);
   return (
     <div data-fixing="">
       <H3>{t("knows.fix.asks")}</H3>
       <textarea
         aria-label={t("knows.fix.asks")}
         className={field}
+        onBlur={leave}
         onChange={(e) => write(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send();
@@ -303,7 +338,7 @@ function Said({ note: n }: { note: NoteWhole }) {
   );
 }
 
-function Gone({ note: n, written, project }: { note: NoteGone; written: string; project?: string }) {
+function Gone({ note: n, written, teach }: { note: NoteGone; written: string; teach: () => void }) {
   return (
     <div data-gone="">
       <Title>{n.title}</Title>
@@ -312,7 +347,7 @@ function Gone({ note: n, written, project }: { note: NoteGone; written: string; 
           <p className="font-medium">{t("knows.fix.gone")}</p>
           <p className="text-app-mut text-app-sm">{t("knows.fix.goneYours")}</p>
           <p className="mt-2 whitespace-pre-wrap wrap-anywhere">{written}</p>
-          <button className={cn(plainButton, "mt-2.5", focus)} data-teach-instead="" onClick={() => teachInstead(n.path, project)} type="button">
+          <button className={cn(plainButton, "mt-2.5", focus)} data-teach-instead="" onClick={teach} type="button">
             {t("knows.fix.teach")}
           </button>
         </div>

@@ -402,7 +402,7 @@ test("/ searches tasks, pull requests, notes, what is automatic and settings, an
       { id: "t2", task: "Appearance of the posts", state: "done", pr_state: "merged", repo: "acme/theme" },
     ],
     "/pulls": [{ pull: "acme/shop#7", title: "Fix the login", state: "open" }],
-    "/memory/notes": [{ path: "a.md", name: "a", description: "The cart has a cache" }],
+    "/memory/notes": [{ path: "a.md", name: "a", title: "The cart has a cache", description: "Corrected by the user: For a day. It said before: The cart has a cache" }],
     "/schedules": [
       { id: "s1", name: "Linear every Monday", task: "Look at what is new" },
       { id: "s2", name: "Dependencies", task: "Update them" },

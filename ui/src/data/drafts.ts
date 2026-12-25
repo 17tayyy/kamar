@@ -13,19 +13,42 @@ window.addEventListener("storage", () => watchers.forEach((w) => w()));
 const prefix = "kamar.draft:";
 export const lasting = (key: string) => prefix + key;
 
+// offDevice are the lasting drafts kept only in memory until they are sent or emptied: what they say must not stay on this
+// device, such as a password.
+const offDevice = new Set<string>();
+
 export const draftOf = (key: string) => drafts.get(key) ?? (key.startsWith(prefix) ? stored(key) : "");
 
 export function setDraft(key: string, text: string) {
-  if (key.startsWith(prefix)) store(key, text);
+  if (key.startsWith(prefix) && !offDevice.has(key)) store(key, text);
   else if (text) drafts.set(key, text);
-  else drafts.delete(key);
+  else {
+    drafts.delete(key);
+    offDevice.delete(key);
+  }
   watchers.forEach((w) => w());
+}
+
+// keepOff takes a lasting draft, and what comes back to its box, off this device. It stays in its box while the app is open.
+export function keepOff(key: string) {
+  const text = draftOf(key);
+  offDevice.add(key);
+  store(key, "");
+  if (text) setDraft(key, text);
 }
 
 // giveBack returns to its box what was sent and not taken, before anything the user wrote there since, if it is not the
 // same.
 export function giveBack(key: string, text: string) {
   if (draftOf(key) !== text) setDraft(key, [text, draftOf(key)].filter(Boolean).join("\n\n"));
+}
+
+// moveDraft takes what is in a box to another one, before what that one has.
+export function moveDraft(from: string, to: string) {
+  const text = draftOf(from);
+  if (offDevice.has(from) && text) keepOff(to);
+  setDraft(from, "");
+  if (text) giveBack(to, text);
 }
 
 // What is on its way to kamar waits apart from its box until kamar has it.
@@ -80,12 +103,15 @@ function comeBack({ key, text, as }: Sent, at: string) {
 // what it did not take is back in its box, but for a version of a field with a later one.
 export function send(key: string, text: string, as: As = "version"): (took: boolean) => void {
   const sent: Sent = { key, text, as };
-  const at = leave(onItsWay, sent);
+  const off = offDevice.has(key);
+  const at = leave(onItsWay, off ? { ...sent, text: "" } : sent);
   last.set(key, at);
   setDraft(key, "");
   return (took) => {
     arrive(at);
-    if (!took) comeBack(sent, at);
+    if (took) return;
+    if (off) keepOff(key);
+    comeBack(sent, at);
   };
 }
 

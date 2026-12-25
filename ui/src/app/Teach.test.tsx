@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { BrainPage, BrainRow, NoteWhole, NoteWords } from "~/data/brainPage";
+import type { BrainPage, BrainRow, NoteGone, NoteWhole, NoteWords } from "~/data/brainPage";
 
 type Root = import("react-dom/client").Root;
 
@@ -51,13 +51,25 @@ const note = (r: BrainRow, more: Partial<NoteWhole> = {}): NoteWhole => ({
   ...more,
 });
 const words = (state: NoteWords["state"], more: Partial<NoteWords> = {}): NoteWords => ({ said: "It is 200 now.", at: "2026-12-03T10:00:00Z", day: "2026-12-03", state, ...more });
-const gone = (r: BrainRow) => ({ gone: true, path: r.path, title: r.title, at: "2026-12-24T11:00:00Z", day: "2026-12-24", changes: [] });
+const gone = (r: BrainRow, more: Partial<NoteGone> = {}): NoteGone => ({
+  gone: true,
+  place: r.place,
+  project: r.project,
+  path: r.path,
+  title: r.title,
+  at: "2026-12-24T11:00:00Z",
+  day: "2026-12-24",
+  changes: [],
+  ...more,
+});
 
 let asked: string[] = [];
 let sent: [string, Record<string, unknown>][] = [];
 let answers: Record<string, unknown> = {};
 let refusal: { status: number; body: unknown } | undefined;
 let after: ((path: string) => void) | undefined;
+// wait holds the answer to what is sent.
+let wait: Promise<void> | undefined;
 let told: ((e: { data: string }) => void)[] = [];
 let phone = false;
 let root: Root | undefined;
@@ -69,7 +81,7 @@ const noteAt = (path: string) => "/brain/note?ref=" + encodeURIComponent(path);
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
-  [asked, sent, told, phone, refusal, after] = [[], [], [], false, undefined, undefined];
+  [asked, sent, told, phone, refusal, after, wait] = [[], [], [], false, undefined, undefined, undefined];
   answers = {
     "/me": {},
     "/frame": frame,
@@ -95,6 +107,7 @@ beforeEach(() => {
     const path = url.replace("/api", "");
     if (init?.method === "POST") {
       if (path !== "/presence") sent.push([path, JSON.parse(init.body as string)]);
+      await wait;
       if (refusal) return Response.json(refusal.body, { status: refusal.status });
       after?.(path);
       return Response.json({ path: "projects/shop/prices-with-taxes.md", op: "x" });
@@ -166,6 +179,8 @@ const fixing = () => $<HTMLTextAreaElement>("[data-fixing] textarea");
 const teaching = () => $<HTMLTextAreaElement>("[data-teach-text]");
 const about = () => [...document.querySelectorAll('[data-panel="teach"] [aria-pressed="true"]')].map((b) => b.textContent);
 const opened = (r: BrainRow) => "/brain?work=note:" + r.path;
+const notice = () => [...document.querySelectorAll('[role="alert"]')].find((e) => !e.closest("[data-panel]"));
+const kept = () => JSON.stringify({ ...localStorage });
 
 test("what the user says of a note shows at once over its text, and then the note written again, with no reload", async () => {
   await open(opened(limit));
@@ -234,12 +249,30 @@ test("a secret is not saved: it says so in words and what was written stays in i
   expect(fixing()!.value).toBe("The key is x");
   expect($("[data-fixing] [role=alert]")!.textContent).toContain("password or a key");
   expect($("[data-said]")).toBeNull();
+  expect(notice()).toBeUndefined();
+  expect(kept()).not.toContain("The key is");
+  await write(fixing(), "The key is y");
+  await press("Escape", fixing()!);
+  await press("Escape");
+  expect(kept()).not.toContain("The key is");
+  await click($(`[data-row="${limit.path}"]`));
+  expect(fixing()!.value).toBe("The key is y");
   await open();
   await click($("[data-teach]"));
   await write(teaching(), "The key is x");
   await click($("[data-teach-save]"));
   expect(teaching()!.value).toBe("The key is x");
   expect(panel("teach")!.querySelector("[role=alert]")!.textContent).toContain("password or a key");
+  expect(kept()).not.toContain("The key is");
+  // Without it, it is saved, and what is written next stays on this device again.
+  refusal = undefined;
+  await write(teaching(), "The key is in the safe");
+  await click($("[data-teach-save]"));
+  expect(sent.at(-1)![1].text).toBe("The key is in the safe");
+  await click($("[data-teach]"));
+  expect(teaching()!.value).toBe("");
+  await write(teaching(), "Short mails");
+  expect(kept()).toContain("Short mails");
 });
 
 test("a note deleted while the user writes says so, and offers to teach it", async () => {
@@ -248,13 +281,100 @@ test("a note deleted while the user writes says so, and offers to teach it", asy
   await write(fixing(), "It is 200 now.");
   refusal = { status: 404, body: { error: "There is no note" } };
   answers[noteAt(limit.path)] = gone(limit);
+  answers["/brain"] = { ...page(), days: [{ day: "2026-12-24", notes: 1, rows: [coupons] }] };
   await click($("[data-fix-send]"));
   await settle(2_300);
+  expect($(`[data-row="${limit.path}"]`)).toBeNull();
   expect($("[data-gone-written]")!.textContent).toContain("It is 200 now.");
   await click($("[data-teach-instead]"));
   expect(teaching()!.value).toBe("It is 200 now.");
   expect(about()).toEqual(["Sshop"]);
   expect(at()).toBe("/brain");
+});
+
+test("what was written of a note that is gone is taught about what the note was, wherever it was opened from", async () => {
+  for (const [was, taught] of [
+    [gone(limit), "Sshop"],
+    [gone(limit, { place: "me", project: undefined }), "About you"],
+    // Of a repository kamar no longer has: the project of the bar.
+    [gone(limit, { place: "others", project: undefined }), "Bblog"],
+  ] as const) {
+    localStorage.clear();
+    localStorage.setItem("kamar.project", "blog");
+    localStorage.setItem("kamar.draft:note-fix:" + limit.path, "It is 200 now.");
+    answers[noteAt(limit.path)] = was;
+    await open("/?work=note:" + limit.path);
+    await click($("[data-teach-instead]"));
+    expect(teaching()!.value).toBe("It is 200 now.");
+    expect(about()).toEqual([taught]);
+    expect(kept()).not.toContain("note-fix");
+  }
+});
+
+test("a field open by itself, for what was left in it, takes no key: J and K go on through the notes", async () => {
+  localStorage.setItem("kamar.draft:note-fix:" + coupons.path, "Only one each.");
+  await open(opened(limit));
+  await click($("[data-fix]"));
+  expect(document.activeElement).toBe(fixing());
+  await press("Escape", fixing()!);
+  await press("j");
+  expect(at()).toBe(opened(coupons));
+  expect(fixing()!.value).toBe("Only one each.");
+  expect(document.activeElement).not.toBe(fixing());
+  await press("k");
+  expect(at()).toBe(opened(limit));
+  expect(document.activeElement).not.toBe(fixing());
+  await press("j");
+  await click([...document.querySelectorAll("[data-note-foot] button")].find((b) => b.textContent === "Cancel"));
+  await click($("[data-fix]"));
+  expect(document.activeElement).toBe(fixing());
+});
+
+test("what kamar does not take once the panel is closed is said in a notice, which goes back to the field", async () => {
+  let answer = () => {};
+  const slow = () => (wait = new Promise((done) => (answer = done)));
+  refusal = { status: 500, body: { error: "the disk is full" } };
+  await open(opened(limit));
+  await click($("[data-fix]"));
+  await write(fixing(), "It is 200 now.");
+  slow();
+  await click($("[data-fix-send]"));
+  await press("Escape");
+  expect(panel()).toBeNull();
+  expect(notice()).toBeUndefined();
+  answer();
+  await settle(20);
+  expect(notice()!.textContent).toContain("It was not saved: the disk is full");
+  expect(notice()!.textContent).toContain(limit.title);
+  await click(notice()!.querySelector("button"));
+  expect(at()).toBe(opened(limit));
+  expect(fixing()!.value).toBe("It is 200 now.");
+  expect(document.activeElement).toBe(fixing());
+
+  // Passing to another note is the same as closing it.
+  slow();
+  await click($("[data-fix-send]"));
+  await press("j");
+  answer();
+  await settle(20);
+  expect($("[data-fixing]")).toBeNull();
+  await settle(200);
+  await click(notice()!.querySelector("button"));
+  expect(at()).toBe(opened(limit));
+  expect(document.activeElement).toBe(fixing());
+
+  await click($("[data-teach]"));
+  await write(teaching(), "Prices with taxes");
+  slow();
+  await click($("[data-teach-save]"));
+  await press("Escape");
+  expect(panel("teach")).toBeNull();
+  answer();
+  await settle(200);
+  expect(notice()!.textContent).toContain("It was not saved: the disk is full");
+  await click(notice()!.querySelector("button"));
+  expect(teaching()!.value).toBe("Prices with taxes");
+  expect(document.activeElement).toBe(teaching());
 });
 
 test("what is written goes with a note that takes another path, and with the one it was taken into", async () => {
@@ -265,8 +385,21 @@ test("what is written goes with a note that takes another path, and with the one
   await hear();
   expect(at()).toBe("/brain?work=note:projects/shop/quota.md");
   expect(fixing()!.value).toBe("It is 200 now.");
+  expect(document.activeElement).toBe(fixing());
   await click($("[data-fix-send]"));
   expect(sent.at(-1)).toEqual(["/wong/notes/correct", { path: "projects/shop/quota.md", text: "It is 200 now." }]);
+});
+
+test("a note that goes into another one leaves what was written of both, joined", async () => {
+  localStorage.setItem("kamar.draft:note-fix:" + coupons.path, "Only one each.");
+  await open(opened(limit));
+  await click($("[data-fix]"));
+  await write(fixing(), "It is 200 now.");
+  answers[noteAt(limit.path)] = note(coupons);
+  await hear();
+  expect(at()).toBe(opened(coupons));
+  expect(fixing()!.value).toBe("It is 200 now.\n\nOnly one each.");
+  expect(kept()).not.toContain("note-fix:" + limit.path);
 });
 
 test("a forgotten note goes without asking, and comes back if the user regrets it in time", async () => {
