@@ -1,3 +1,4 @@
+import { KeyRound } from "lucide-react";
 import { useState } from "react";
 import { HiddenSecret } from "~/components/work/HiddenSecret";
 import type { KeyNow, KeyPart, RepoNow } from "~/data/projectSettings";
@@ -53,7 +54,7 @@ function OneKey({ source, k, header }: { source: string; k: KeyNow; header: stri
   const sendTo = (hosts: string[]) => {
     if (hosts.length || !k.hosts.length || k.checks_only) return void save({ hosts });
     // Its field emptied, as to copy another address there, is not yet a value given to the agents.
-    askSure({ title: t("set.p.keyOpen", { name: k.name }), says: t("set.p.keyOpenSays"), yes: t("set.p.keyOpenYes"), run: () => save({ hosts }) });
+    askSure({ title: t("set.p.keyOpen", { name: k.name }), says: t("set.p.keyOpenSays"), yes: t("set.p.keyOpenYes"), icon: <KeyRound />, run: () => save({ hosts }) });
   };
   const remove = () => askSure({ title: t("set.p.keyRemove", { name: k.name }), says: t("set.p.keyRemoveSays"), yes: t("common.remove"), run: () => save({ remove: true }) });
   return (

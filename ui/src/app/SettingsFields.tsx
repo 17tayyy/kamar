@@ -61,7 +61,11 @@ export function Written({ label, value, save, done, lines, type = "text", mode, 
     onChange: (e: { target: { value: string } }) => write(e.target.value),
     onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
       if (e.nativeEvent.isComposing) return;
-      if (e.key === "Enter" && !lines) e.currentTarget.blur();
+      if (e.key === "Enter" && !lines) {
+        // What is asked as it is left takes the focus, and the same Enter would answer it.
+        e.preventDefault();
+        e.currentTarget.blur();
+      }
       if (e.key !== "Escape") return;
       // Only the field is left: the window stays for the next one.
       e.preventDefault();

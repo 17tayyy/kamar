@@ -327,7 +327,11 @@ test("a key says who gets its value, and is not given to the agents without aski
 
   await click($('[data-key="PAYMENTS_KEY"] [data-deed="change"]'));
   expect(says('[data-key="PAYMENTS_KEY"]')).toContain("Empty, the agents get its value");
-  await write("Addresses it goes to", "");
+  // The Enter that leaves the field goes no further: the button of what is asked has the focus by then.
+  await type(named("Addresses it goes to"), "");
+  let went = true;
+  await act(async () => void (went = named("Addresses it goes to").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))));
+  expect([went, (document.activeElement as HTMLElement).dataset.deed]).toEqual([false, "sure"]);
   expect($("[data-confirm]")!.textContent).toContain("Give PAYMENTS_KEY to the agents?");
   await click(all("[data-confirm] button").find((b) => b.textContent === "Cancel")!);
   await settle(20);
