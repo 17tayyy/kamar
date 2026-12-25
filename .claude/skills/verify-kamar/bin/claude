@@ -371,6 +371,12 @@ if grep -q "usage limit stopped your last run" "$S/prompt-$n" && [ -f "$S/limite
 	cp "$S/prompt-$(cat "$S/limited-$wt")" "$S/prompt-$n"
 fi
 result() { printf '{"type":"result","subtype":"success","is_error":false,"result":"%s","session_id":"double-%s","num_turns":1%s}\n' "$1" "$(basename "$PWD")" "$2"; }
+# Reading a repository to propose how to set it up, which only its schema tells apart, it takes a moment and proposes the demo's.
+if grep -q '"required":\["setup","gates","verify","notes"\]' "$S/args-$n"; then
+	sleep 2
+	result "proposed" ',"structured_output":{"setup":"sh setup.sh","verify":"Run sh greet.sh and read what it says.","gates":[{"name":"test","command":"sh test.sh","why":"The README runs it."},{"name":"greets","command":"sh greet.sh","why":"It has to say hello."}],"notes":"From the README of the demo."}'
+	exit 0
+fi
 grep -q '\[learn\]' "$S/prompt-$n" && touch "$S/learn-$wt"
 grep -q '\[learn-preference\]' "$S/prompt-$n" && touch "$S/prefers-$wt"
 grep -q '\[notes-used\]' "$S/prompt-$n" && touch "$S/notes-used-$wt"

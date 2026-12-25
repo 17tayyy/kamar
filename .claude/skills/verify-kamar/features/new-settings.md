@@ -1,8 +1,8 @@
 # The settings of the new app
 
 A window over the page the user is at, with nine sections in three groups. Claude accounts and Computers lead to their page of
-before, inside the new frame, and so does the rest of a repository; the others are in it. All it shows comes in one answer, and
-each setting is saved alone. Today's app keeps its settings as pages, at their own addresses.
+before, inside the new frame; the others are in it. All it shows comes in one answer, and each setting is saved alone. Today's
+app keeps its settings as pages, at their own addresses.
 
 ## Sub-features
 
@@ -29,6 +29,17 @@ each setting is saved alone. Today's app keeps its settings as pages, at their o
   by repository, and once its name and who signs. The address adds `settings-project=` and `settings-repo=`.
 - `settings-parts`: `POST /api/settings/repo`, `/project` and `/key` save only what comes, a check or a path by what it is, over what
   kamar.yaml has then: two at once, or with `edit_repo`, are both kept. A key's value is in no answer.
+- `settings-rest`: at the end of each repository, the fold with its project, whether it is public, its issue and its states of
+  Linear, the briefs, the ready copy, how to try it, its MCP servers and how it reaches production.
+- `settings-mcp`: `mcp` in `POST /api/settings/repo` changes one server, told by `was`; `set` writes headers or variables whole and
+  `unset` takes them out. The window has their `names` and the `missing` keys, and no value of any.
+- `settings-proposal`: what an agent proposes is over the settings of its repository, beside what there is, to accept, change
+  first or dismiss; with none, the fold asks for one, and its row says how it goes and leads to it.
+- `settings-add`: "Add" under the list looks for the repositories of kamar's computer and of GitHub, and takes an address;
+  `POST /api/settings/repos/add` answers with each as the window has it. One of GitHub is the same by its address and in a folder.
+- `settings-remove`: the last row of a repository takes it out once the time to undo it is over. `POST
+  /api/settings/repos/drop` answers only its `source`: `/remove`, of today's app, answers with all the settings. A project left
+  with none, by this or by moving the last one, takes who signs in it out of `kamar.yaml`.
 - `settings-known`: it does not wait for GitHub nor Linear: `sources` says whose each key was, and when, or `unknown`.
 - `settings-one`: `POST /api/settings/one` saves one setting by its key and answers how it is now. Two at once, by it or by
   `set_setting`, are both kept.
@@ -41,8 +52,9 @@ each setting is saved alone. Today's app keeps its settings as pages, at their o
   alone, `agents` Agents, `notifications` Notifications, `devices` Devices, and `github`, `linear` and `errors` their connection.
   `/settings/agents?view=week` and `?agent=<id>` are still pages, as are `brain` and `performance`.
 - `/settings/projects`, `/settings/automerge` and `/settings/secrets` open Projects; `/settings/secrets?repo=<source>` and
-  `/settings/repos/<repo>/quality` and `/secrets`, that repository. `/settings/repos` and the `general`, `agents` and `deploy` of a
-  repository are still pages.
+  `/settings/repos/<repo>/quality` and `/secrets`, that repository. `/settings/repos` opens the list, and `?open=<source>` and
+  `/settings/repos/<repo>` with `general`, `agents` or `deploy`, the repository: `agents` at the command that readies its copy, and
+  `deploy` at the sections it shows, in the fold. "Adjust" in a proposal of today's Inbox leads there too.
 - `set_setting` and `get_settings` from Claude Code change and read the same ones, and `edit_repo` those of a repository.
 
 ## Driving it with verify-kamar
@@ -85,8 +97,43 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
   the one with none, where the proposal of an agent stands (`[data-note=proposal]`), once `$V api POST /settings/repos/detect
   '{"source":"<source>"}'` asks for it; the list only says one that is ready. Written with a program, `brain: {off: true}` has to
   keep `off` as it is: `false` there is a `kamar.yaml` that is wrong.
-- **The addresses of a repository.** With `<source>` escaped as `encodeURIComponent` does, `goto=/settings/repos/<source>/quality`
-  and `/secrets`, and `goto=/settings/secrets?repo=<source>`, open that project in the window; `/settings/repos/<source>` is still its page.
+- **The addresses of a repository.** With `<source>` escaped as `encodeURIComponent` does, `goto=/settings/repos/<source>` alone and
+  with `/general`, `/agents`, `/quality`, `/secrets` and `/deploy`, `goto=/settings/repos?open=<source>` and
+  `goto=/settings/secrets?repo=<source>` open that project in the window, and `goto=/settings/repos` the list.
+- **A proposal, asked for and accepted.** The double answers one with `sh setup.sh`, how to try it and two checks. `VK_SIZE=1440x900 $V
+  browse settings-proposal $NEW 'goto=/pulls?settings=projects&settings-project=demo' 'click=[data-fold]' 'wait=[data-row=propose]'
+  sleep=300 shot=fold 'click=[data-deed=propose]' 'expect=[data-row=propose] [role=status]::Preparing it' sleep=300 shot=asking
+  'click=[data-deed=see-proposal]' 'wait=[data-part=gates]' sleep=600 shot=proposal 'click=[data-deed=edit-proposal]'
+  'fill=[data-part=setup] textarea::sh setup.sh --quiet' sleep=200 shot=changed 'click=[data-deed=accept]'
+  'gone=[data-note=proposal]' sleep=600 shot=accepted`. In `kamar.yaml` the setup, the verify and the gates of `demo` are those.
+- **An MCP server with a key.** `$V browse settings-mcp $NEW 'goto=/pulls?settings=projects&settings-project=demo#opt-mcp'
+  'click=[data-deed=new-mcp]' 'fill=[data-new] [aria-label="Name of the server"]::errors' 'fill=[data-new]
+  [aria-label="Address"]::https://errors.example.com/mcp' 'fill=[data-new] [aria-label="Headers"]::Authorization: Bearer
+  ${ERRORS_TOKEN}' sleep=200 shot=new 'click=[data-new] [data-deed=add]' 'wait=[data-mcp=errors] [data-says=missing]'
+  'click=[data-mcp=errors] [data-deed=change]' 'fill=[data-mcp=errors] [aria-label="Address"]::https://eu.example.com/mcp'
+  press=Enter sleep=600 shot=changed`. `kamar.yaml` has the new address and the header as it was, and `$V api GET /settings/window |
+  jq '.projects.projects[].repos[].mcp'` its name and not its value.
+- **How it reaches production.** `$V browse settings-ships $NEW 'goto=/pulls?settings=projects&settings-project=demo#opt-on-merge'
+  'fill=[data-row=sections] textarea::Steps to deploy' 'click=[data-row=on-merge] [role=switch]' 'gone=[data-row=notify]'
+  'wait=[data-row=sections] [inert]' sleep=600 shot=ships`: `kamar.yaml` has `on_merge: true` and the section, and the sections
+  and the files are dimmed; pressed again, `on_merge` is not in it.
+- **One more repository, and taking it out.** With a clone of `$RUN/src/demo` in `<folder>`: `$V browse settings-add $NEW
+  'goto=/pulls?settings=projects' 'click=[data-deed=add-project]' 'wait=[data-github=none]' sleep=300 shot=add 'fill=[aria-label="Its
+  address"]::<folder>-not' 'click=[data-deed=add-typed]' 'wait=[data-why]' shot=refused 'fill=[aria-label="Its address"]::<folder>'
+  'click=[data-deed=add-typed]' 'wait=[data-repo-open]' sleep=400 shot=added 'click=[data-deed=remove-repo]' sleep=500 shot=removing
+  sleep=7000`: it is only gone from `kamar.yaml` once the time to undo it is over. With `launch --github` the list has those of
+  GitHub too. With no `repos:` in `kamar.yaml` the section is how to add the first one.
+- **From the Board and an alert.** Added so, `<folder>` has a proposal at once, which waits in the Board: `$V browse
+  settings-from-board $NEW 'click=[data-card]:has-text("<name>")' 'click=[data-deed=inbox]' 'click=[data-ib]:has-text("<name>")'
+  sleep=500 shot=inbox 'click=button:has-text("Adjust")' 'wait=[data-settings] [data-project-open=<name>]'
+  'wait=[data-note=proposal] [data-part=gates]' sleep=600 shot=window`. For the alert of a setup that always fails, write in the
+  table `flags` of `$RUN/server/data/kamar.db`, as in the recipe of the guards, `alert:setup:server:<source>` with the JSON of a
+  `store.Alert` of kind `setup`; then `'goto=/inbox?view=notices' 'click=[data-ib^="notice:alert:setup:"]' sleep=500 shot=notice
+  'click=a:has-text("Open"):visible' 'wait=[data-settings] [data-project-open=<project>]'`.
+- **Who signs goes with the project.** In the project of `<folder>`, `'fill=[aria-label="Who signs the commits"]::Ada
+  <ada@example.com>' press=Enter`, take the repository out, wait for the time to undo it and add it again: the field is empty and
+  `kamar.yaml` has no `ada@example.com`. The same when its only repository is moved with "Project it belongs
+  to" in the fold. Before, that row and `[data-says=remove]` name Ada; with nobody signing, or two repositories, neither does.
 - **A name that is taken.** `'fill=[aria-label="Name of the project"]::<another>' press=Enter 'expect=[aria-live=polite]::already'`:
   the field has again the name it had.
 - **Several folders, and a key without addresses.** `'fill=[aria-label="Add a folder"]::pay/**, prices/**' press=Enter
