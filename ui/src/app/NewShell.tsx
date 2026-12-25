@@ -22,6 +22,7 @@ import { cn } from "~/lib/utils";
 import { Message } from "~/pages/Message";
 import { Page } from "~/pages/Page";
 import { settingsMoved, settingsOver, whole as wholeList, withoutSettings } from "~/data/settingsAt";
+import { askOf, brainAddress, brainHome } from "~/data/brainPage";
 import { windowPath } from "~/data/settingsWindow";
 import { link, navigate, query, useAddress, useHash, usePath, useQuery } from "~/router";
 import { usePhone } from "~/work/phone";
@@ -31,19 +32,22 @@ import { Loading } from "./Loading";
 import { badge, focus, iconButton, popRow, row, touchButton } from "./look";
 import { LandSure } from "./LandSure";
 import { appPages, tabs, type AppPage, type Whole } from "./pages";
-import { useNote, type Noting } from "./noting";
+import { useNote, type Writing } from "./noting";
 import { accountName, Plan, Ring } from "./Plan";
 import { ProjectMark } from "./ProjectMark";
 import { Search } from "./Search";
 import { openSettings } from "./settingsNav";
 import { SettingsWindow } from "./SettingsWindow";
 import { Sure } from "./Sure";
+import { Teach } from "./Teach";
 import { usePop } from "./usePop";
 import { WholePage } from "./WholePage";
 import { OpenWork } from "./WorkPanel";
 import { tabNamed } from "./WorkParts";
 
 const empty: FrameData = { projects: [], waiting: 0, pulls: 0, computers: [], accounts: [] };
+// homeOf is the page something is written beside, where it goes.
+const homeOf = (what: Writing) => (what === "teach" ? brainHome : "/");
 const goBefore = () => store(newAppKey, "");
 
 type Pop = "" | "plan" | "more" | "projects";
@@ -423,7 +427,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   const connected = useConnected() && !away;
   const [pop, setPop] = useState<Pop>("");
   const [searching, setSearching] = useState(false);
-  const [noting, setNoting] = useState<Noting | "">("");
+  const [noting, setNoting] = useState<Writing | "">("");
   const page = pages.find((p) => p.has(path));
   const over = (to?: string) => (to && settings ? settingsOver(to, settings, hash.replace(/^#(opt-)?/, "")) : to);
   const moved = went ?? over(page?.whole?.moved?.(address));
@@ -460,18 +464,16 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   useAhead([...pages.flatMap((p) => (p.whole && p.whole !== whole ? [pathOf(p.whole, "")] : [])), windowPath], loaded.fresh);
   usePop(!!pop, () => setPop(""));
   useEffect(() => setPop(""), [path, phone, settings]);
-  // An idea is noted beside the board, where it goes, and leaving the board closes its panel.
-  useEffect(() => {
-    if (path !== "/") setNoting("");
-  }, [path]);
+  // An idea is noted beside the board, where it goes, and what is taught beside the brain: leaving the page closes its panel.
+  useEffect(() => setNoting((now) => (now && path !== homeOf(now) ? "" : now)), [path]);
   const search = () => {
     setPop("");
     setSearching(true);
   };
-  const note = (what: Noting) => {
+  const note = (what: Writing) => {
     setPop("");
-    // The board keeps the view and the filter it has in its address.
-    if (path !== "/" || work) navigate("/");
+    // The board keeps the view and the filter it has in its address, and so does the brain.
+    if (path !== homeOf(what) || work) navigate(what === "teach" && path === brainHome ? brainAddress(askOf(address)) : homeOf(what));
     setNoting(what);
   };
   useNote(note);
@@ -510,7 +512,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
     setPop,
     onSearch: search,
     onIdea: () => note("idea"),
-    noting: !!noting,
+    noting: !!noting && noting !== "teach",
     title: whole && page && !(phone && page.name === "board") ? t(`frame.${page.name}`) : undefined,
   };
   return (
@@ -557,7 +559,8 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
             />
           )}
           {/* A page of before has a panel of its own there, which this one covers. */}
-          <Idea noting={noting} onClose={() => setNoting("")} over={!whole} phone={phone} projects={frame.projects} />
+          <Idea noting={noting === "teach" ? "" : noting} onClose={() => setNoting("")} over={!whole} phone={phone} projects={frame.projects} />
+          {noting === "teach" && <Teach onClose={() => setNoting("")} phone={phone} projects={frame.projects} />}
         </div>
       </main>
       {phone && <Tabs {...parts} />}

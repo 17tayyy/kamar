@@ -4,11 +4,13 @@ import { path, query } from "~/router";
 
 // What the user writes down beside the board: an idea, or an issue at once.
 export type Noting = "idea" | "issue";
+// Writing is what the panel at the right is open to write: one of those, or, beside the brain, what the user teaches it.
+export type Writing = Noting | "teach";
 
-const listeners = new Set<(what: Noting) => void>();
+const listeners = new Set<(what: Writing) => void>();
 
 // note opens the panel to write one down.
-export const note = (what: Noting) => listeners.forEach((l) => l(what));
+export const note = (what: Writing) => listeners.forEach((l) => l(what));
 
 // overPanel is what opens over the panel, as the search and the menus do.
 export const overPanel = '[role="dialog"], [role="menu"], [data-pop]';
@@ -20,11 +22,11 @@ export function isFree(): boolean {
   return path() === "/" && !query("work") && !document.querySelector(overPanel) && (!typing(at) || !!at.closest('[data-panel="idea"]'));
 }
 
-export function useNote(open: (what: Noting) => void) {
+export function useNote(open: (what: Writing) => void) {
   const latest = useRef(open);
   latest.current = open;
   useEffect(() => {
-    const l = (what: Noting) => latest.current(what);
+    const l = (what: Writing) => latest.current(what);
     listeners.add(l);
     return () => void listeners.delete(l);
   }, []);

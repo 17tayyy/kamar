@@ -353,6 +353,26 @@ again.
   before, where it is undone. What else is known of it is folded in "More details", the only place with the name of its file:
   among it, how the sessions that read it came to it, and the notes around it, each with how it stands to this one, "It
   replaces this one", and whether it is archived.
+- At the foot of a note, always in sight, two buttons: "This is not so", with `pencil`, and "Forget it", with `trash-2`. An
+  archived note has them too.
+- "This is not so" opens "What is wrong?" under the text, and the foot becomes "Correct it" and "Cancel". Once pressed, what
+  was said is on `app-soft` over the text of always, with how it goes: "Writing it again…"; "It will write it again once there
+  is plan. The agents already read what you said."; or "It could not write it again", with "Try again". "Undo" is in all
+  three, and brings the note back as it was. The new note comes in by itself. If what the agent wrote is undone in the history,
+  it says that.
+- Meanwhile the title and the text are those of before. What kamar puts in front of them is for the agents, and is only in the
+  Markdown of "More details".
+- A corrected note says under its title "You corrected it on December 3", which unfolds what was said, with "Undo".
+- "Forget it" takes the note out without asking, with "Forgotten" and "Undo" for five seconds, and the panel closes or goes
+  back to what was under it. Nothing says that the agents no longer have it: until those seconds pass, they do.
+- "Teach it something", at the right of the title, opens a panel with a field and "What it is about": "About you" or a
+  project, the one of the bar at first. It and the panel of an idea are never open at once. Saved, the note opens in its place,
+  as it was written, with its first sentence as its title. Until an agent puts it in order it says how that goes, in the words
+  of a correction. If kamar already had a note of the same, the panel passes to that one, corrected.
+- Where a taught note comes from is "You taught it", with `user`.
+- Something that looks like a password or a key is not saved anywhere, which the panel says in words under the field.
+- What is written and not saved stays in its field on this device, also when it closes, and follows a note that takes another
+  path. If somebody deleted the note meanwhile, the panel says so, with what was written and "Teach it instead".
 - A decision kamar took alone says so: "kamar decided it on its own in PR 209".
 - A note leads to its work and a work to the notes it left, in the same place, and closing goes back to the other, also when
   the note was opened from that same work, and to the review when the user was going through what waits. A link to
@@ -360,9 +380,7 @@ again.
 - All of the page is in its address: `q`, the words; `kind`, `pitfall`, `decision`, `preference` or `how`; `about`, the card,
   `me`, a project or `other`; `by`, what the list is looked at by, `useful`, `unused` or `failing`; and `work`. `view=changes`
   with `change`, what has changed, are kept for that and do nothing yet. `/settings/performance?tab=notes` opens `by=useful`.
-- What is to come has its place: the button to teach it something, at the right of the title; "What has changed", at the
-  right of the filter, which opens the page of before until then; and the foot of a note, to
-  correct it and to forget it. None is shown while it does nothing.
+- What is to come has its place: "What has changed", at the right of the filter, opens the page of before until then.
 - At the end, a quiet line, "How it stands and how it is kept in order", leads to the page of before, inside the frame.
 
 ## The performance

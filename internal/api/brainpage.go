@@ -20,6 +20,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/memory"
+	infront "github.com/17tayyy/kamar/internal/memory/lead"
 	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -147,6 +148,8 @@ type keptNote struct {
 	at                             time.Time
 	seq                            int64
 	note                           *note.Note
+	// said is the note without what the user said of it in front, which is for the agents: as the app shows it.
+	said *note.Note
 	// parses is why its frontmatter does not, when it does not.
 	parses string
 	// cites are the issues, files and commits it cites.
@@ -245,17 +248,31 @@ func (s *Server) brainAfter(last *brainNow, cursor int64) (*brainNow, error) {
 	}
 	now.versions = slices.Concat(last.versions, more)
 	now.lives = memory.LivesOf(now.versions)
+	words, err := s.Store.NoteWords()
+	if err != nil {
+		return nil, err
+	}
+	inFront := map[string]string{}
+	for _, w := range words {
+		if w.Kind == store.Corrected && !w.Taught() {
+			inFront[w.Path] = w.Said
+		}
+	}
 	for _, e := range now.sn.Library() {
 		if e.Local {
 			continue
 		}
+		bare := e.Note
+		if said := inFront[e.Path]; said != "" {
+			bare, _ = infront.Without(bare, said)
+		}
 		r, ok := last.read[e.Path]
 		if !ok || r.sha != e.Sha {
 			f := now.sn.Files[e.Path]
-			r = readNote{sha: e.Sha, says: memory.FirstSentence(e.Note, brainSaysMost), cites: check.References(e.Note), folded: search.Fold(string(f.Content) + " " + f.Path), doc: search.FileDoc(e.Note, f.Path)}
+			r = readNote{sha: e.Sha, says: memory.FirstSentence(bare, brainSaysMost), cites: check.References(e.Note), folded: search.Fold(string(f.Content) + " " + f.Path), doc: search.FileDoc(e.Note, f.Path)}
 		}
 		now.read[e.Path], now.lib[e.Path] = r, e
-		k := &keptNote{path: e.Path, shelf: e.Shelf, archived: e.Archived, kind: brainKind(e.Note), title: memory.TitleOf(e.Note), says: r.says, cites: r.cites, note: e.Note, parses: e.Error,
+		k := &keptNote{path: e.Path, shelf: e.Shelf, archived: e.Archived, kind: brainKind(e.Note), title: memory.TitleOf(bare), says: r.says, cites: r.cites, note: e.Note, said: bare, parses: e.Error,
 			at: now.sn.Files[e.Path].Updated, life: now.lives.Now(e.Path)}
 		if k.life != nil {
 			k.at, k.seq, k.before = k.life.Text.At, k.life.Text.Seq, k.life.Undated

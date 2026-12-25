@@ -28,6 +28,9 @@ const (
 	OpRewrite = "rewrite"
 	OpForget  = "forget"
 	OpRecover = "recover"
+	// OpTeach is a note the user taught, and OpTeachInto that what they taught went into the note there was of the same.
+	OpTeach     = store.TeachOp
+	OpTeachInto = "teach-into"
 )
 
 // Why an agent may not write a note, for what the user said of it.
@@ -71,30 +74,44 @@ func (b Brain) Correct(machine, ref, said string, es bool) (string, string, erro
 	if was != nil && was.Kind == store.Corrected {
 		n, _ = lead.Without(n, was.Said)
 	}
+	putInFront(n, said, es)
+	if was != nil && was.Said == said && (f.Sha == was.LeadSha || n.Description == now.Description && n.Body == now.Body) {
+		// The note already has these words in front, whatever else changed in it since: it only lacks its rewriting.
+		return f.Path, was.Op, b.RewriteAgain(f.Path)
+	}
+	data, err := saved(f.Path, n)
+	if err != nil {
+		return "", "", err
+	}
+	op := store.NewOp(OpCorrect)
+	ws := sn.reindexed([]store.BrainWrite{{Path: f.Path, Base: f.Sha, Content: data}})
+	return f.Path, op, changed(b.Store.SayOfNote(ws, machine, op, store.Words{Path: f.Path, Kind: store.Corrected, Said: said,
+		State: store.WordsWaiting, Before: f.Content, Sha: store.Sha(data)}))
+}
+
+// putInFront writes what the user says in front of a note's description and text.
+func putInFront(n *note.Note, said string, es bool) {
 	l := lead.In(es)
 	n.Description = l.InDescription(said) + n.Description
 	if !strings.HasPrefix(n.Body, "\n") {
 		n.Body = "\n" + n.Body
 	}
 	n.Body = l.InBody(said) + n.Body
-	if was != nil && was.Said == said && (f.Sha == was.LeadSha || n.Description == now.Description && n.Body == now.Body) {
-		// The note already has these words in front, whatever else changed in it since: it only lacks its rewriting.
-		return f.Path, was.Op, b.RewriteAgain(f.Path)
-	}
+}
+
+// saved is the file of a note with what the user says, once it is one the brain may keep.
+func saved(p string, n *note.Note) ([]byte, error) {
 	data, err := n.Marshal()
 	if err != nil {
-		return "", "", err
+		return nil, err
 	}
 	if len(data) > wongmemory.MaxFileSize {
-		return "", "", refuse(ErrInvalid, "%s would grow past the %d bytes a note may have.", f.Path, wongmemory.MaxFileSize)
+		return nil, refuse(ErrInvalid, "%s would grow past the %d bytes a note may have.", p, wongmemory.MaxFileSize)
 	}
 	if _, err := note.Parse(data); err != nil {
-		return "", "", refuse(ErrInvalid, "The correction did not save: %v.", err)
+		return nil, refuse(ErrInvalid, "What you said did not save: %v.", err)
 	}
-	op := store.NewOp(OpCorrect)
-	ws := sn.reindexed([]store.BrainWrite{{Path: f.Path, Base: f.Sha, Content: data}})
-	return f.Path, op, changed(b.Store.SayOfNote(ws, machine, op, store.Words{Path: f.Path, Kind: store.Corrected, Said: said,
-		State: store.WordsWaiting, Before: f.Content, Sha: store.Sha(data)}))
+	return data, nil
 }
 
 // reindexed adds to ws the indexes of the shelves whose notes they write.
@@ -181,6 +198,9 @@ func (b Brain) UndoCorrection(machine, ref string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if w.Taught() {
+		return "", refuse(ErrNoNote, "The user taught the note %q, and has not corrected it: they may forget it.", ref)
+	}
 	return b.undoCorrection(machine, *w)
 }
 
@@ -193,8 +213,26 @@ func (b Brain) undoCorrection(machine string, w store.Words) (string, error) {
 	if !b.asCorrected(w, f) {
 		return "", refuse(ErrNotLatest, "%s changed after it was corrected, so the correction was not undone. Restore the version you want from the history.", w.Path)
 	}
+	ws := []store.BrainWrite{{Path: w.Path, Base: f.Sha, Content: w.Before}}
+	if strings.HasPrefix(w.Op, OpTeachInto+":") {
+		// What the user taught is not lost with it: it is again a note of its own, as they taught it.
+		vs, err := b.Store.BrainOp(w.Op)
+		if err != nil {
+			return "", err
+		}
+		for _, v := range vs {
+			if _, taken := sn.Files[v.Path]; taken || v.Sha != "" || !IsNote(v.Path) {
+				continue
+			}
+			if was, ok, err := b.Store.BrainPrevious(v); err != nil {
+				return "", err
+			} else if ok {
+				ws = append(ws, store.BrainWrite{Path: v.Path, Content: was.Content})
+			}
+		}
+	}
 	op := store.NewOp("undo")
-	return op, b.commit(machine, op, sn.reindexed([]store.BrainWrite{{Path: w.Path, Base: f.Sha, Content: w.Before}}))
+	return op, b.commit(machine, op, sn.reindexed(ws))
 }
 
 // asCorrected says whether a corrected note is as kamar last wrote it from what the user said, but for the day it was
@@ -253,15 +291,14 @@ func (b Brain) RewriteCorrected(machine string, w store.Words, base string, r Re
 	if _, still := lead.Without(n, w.Said); still {
 		return refuse(ErrInvalid, "The note still has what the user said in front of its text.")
 	}
+	had := n.Kind
 	if n.Kind, err = note.ParseKind(strings.TrimSpace(r.Kind)); err != nil {
 		return refuse(ErrInvalid, "%v.", err)
 	}
-	n.Tags = nil
-	for _, t := range r.Tags {
-		if t, err := note.NormalizeTag(t); err == nil && !slices.Contains(n.Tags, t) {
-			n.Tags = append(n.Tags, t)
-		}
+	if b.wasTaught(w) && !startsTasks(w.Path, n.Kind) {
+		n.Kind = had
 	}
+	n.Tags = normalTags(r.Tags)
 	if err := sn.guard(Checks{Links: true}, n, w.Path, before); err != nil {
 		return err
 	}
@@ -305,6 +342,17 @@ func (b Brain) Forget(machine, ref string) (string, string, error) {
 	f := sn.Files[p]
 	ws := []store.BrainWrite{{Path: p, Base: f.Sha}}
 	var links []store.Relinked
+	for _, w := range sn.unlinking(p) {
+		ws = append(ws, w)
+		links = append(links, store.Relinked{Path: w.Path, Before: string(sn.Files[w.Path].Content), Sha: store.Sha(w.Content)})
+	}
+	op := store.NewOp(OpForget)
+	return p, op, changed(b.Store.SayOfNote(sn.reindexed(ws), machine, op, store.Words{Path: p, Kind: store.Forgotten, Before: f.Content, Links: links}))
+}
+
+// unlinking are the writes that leave the other notes without what ties them to the one at p.
+func (sn *Snapshot) unlinking(p string) []store.BrainWrite {
+	var ws []store.BrainWrite
 	for _, q := range slices.Sorted(maps.Keys(sn.Files)) {
 		o := sn.Files[q]
 		if q == p || !IsNote(q) {
@@ -312,11 +360,9 @@ func (b Brain) Forget(machine, ref string) (string, string, error) {
 		}
 		if text := sn.unlinked(o.Content, p); string(text) != string(o.Content) {
 			ws = append(ws, store.BrainWrite{Path: q, Base: o.Sha, Content: text})
-			links = append(links, store.Relinked{Path: q, Before: string(o.Content), Sha: store.Sha(text)})
 		}
 	}
-	op := store.NewOp(OpForget)
-	return p, op, changed(b.Store.SayOfNote(sn.reindexed(ws), machine, op, store.Words{Path: p, Kind: store.Forgotten, Before: f.Content, Links: links}))
+	return ws
 }
 
 // unlinked is a note without what ties it to the note at p: its links to it are left as plain text, and it neither
@@ -383,7 +429,7 @@ func (b Brain) recover(machine string, w store.Words) (string, error) {
 // saidBy is what the user said with an operation, when it still holds and can be undone.
 func (b Brain) saidBy(op string) *store.Words {
 	kind, _, _ := strings.Cut(op, ":")
-	if kind != OpCorrect && kind != OpForget {
+	if kind != OpCorrect && kind != OpForget && kind != OpTeachInto {
 		return nil
 	}
 	all, err := b.Store.NoteWords()
@@ -516,6 +562,10 @@ func (b Brain) MayWrite(p string, content []byte) error {
 
 // SaidText is what the user said of a note as an agent reads it beside the note.
 func SaidText(w store.Words) string {
+	if w.Taught() {
+		return fmt.Sprintf("The user taught this note themselves on %s, in these words, which hold over anything the note or anyone else says:\n%s",
+			w.At.Format("2006-01-02"), lead.Quote(w.Said))
+	}
 	return fmt.Sprintf("The user corrected this note on %s, in these words, which hold over anything the note or anyone else says:\n%s",
 		w.At.Format("2006-01-02"), lead.Quote(w.Said))
 }

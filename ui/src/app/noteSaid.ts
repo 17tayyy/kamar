@@ -1,0 +1,116 @@
+import { toast } from "~/components/Toast";
+import { act, undoable } from "~/data/act";
+import { api, ApiError, changed } from "~/data/api";
+import { askOf, brainAddress, noteWork, type BrainCard, type BrainPage, type BrainRow, type NoteGone, type NoteWhole, type NoteWords } from "~/data/brainPage";
+import { draftOf, giveBack, lasting, send, setDraft } from "~/data/drafts";
+import type { Change } from "~/data/live";
+import { t } from "~/i18n";
+import { navigate, path as here } from "~/router";
+import { note } from "./noting";
+
+// What the user says of a note, and what they teach. What is written stays on this device until kamar has it.
+export const fixKey = (path: string) => lasting("note-fix:" + path);
+export const teachKey = lasting("teach");
+export const teachProject = lasting("teach:project");
+// aboutMe is that the user chose themselves, which is not the same as not having chosen.
+export const aboutMe = "-";
+
+// onNote changes a note where it is open, by whichever of its names it was asked for.
+const onNote =
+  (path: string, to: (n: NoteWhole) => NoteWhole): Change =>
+  (asked, data) => {
+    if (!asked.startsWith("/brain/note?")) return data;
+    const n = data as NoteWhole | NoteGone;
+    return n.gone || n.path !== path ? data : to(n);
+  };
+
+// why says in the user's words what kamar did not save.
+const why = (e: unknown) => (e instanceof ApiError && e.data.code === "secret" ? t("knows.secret") : t("knows.fix.notSaved", { why: (e as Error).message }));
+
+// correctNote says what is wrong with a note. It gives nothing once kamar has it, or else why not, with what was written
+// back in its field.
+export async function correctNote({ path }: Pick<NoteWhole, "path">, text: string): Promise<string | undefined> {
+  const said = text.trim();
+  const settle = send(fixKey(path), text);
+  let failed: unknown;
+  const now = new Date().toISOString();
+  const took = await act(
+    () =>
+      api("/wong/notes/correct", { path, text: said }).catch((e) => {
+        failed = e;
+        throw e;
+      }),
+    { change: onNote(path, (n) => ({ ...n, words: { said, at: now, day: now.slice(0, 10), state: "rewriting" } })), failed: () => {} },
+  );
+  settle(took);
+  if (took) return undefined;
+  // Deleted meanwhile, the note itself says so, with what was written.
+  if (failed instanceof ApiError && failed.status === 404) changed();
+  return why(failed);
+}
+
+export const undoCorrection = ({ path, title }: Pick<NoteWhole, "path" | "title">) =>
+  act(() => api("/wong/notes/undo-correction", { path }), {
+    change: onNote(path, (n) => (n.words?.state === "done" ? n : { ...n, words: undefined })),
+    sub: title,
+  });
+
+export const rewriteAgain = ({ path, title }: Pick<NoteWhole, "path" | "title">) =>
+  act(() => api("/wong/notes/rewrite", { path }), {
+    change: onNote(path, (n) => ({ ...n, words: n.words && ({ ...n.words, state: "rewriting" } satisfies NoteWords) })),
+    sub: title,
+  });
+
+// withoutNote takes a note out of the lists of the brain, and out of what they count.
+export const withoutNote =
+  (path: string): Change =>
+  (asked, data) => {
+    if (asked.split("?")[0] !== "/brain") return data;
+    const page = data as BrainPage;
+    const rest = (rows: BrainRow[]) => rows.filter((r) => r.path !== path);
+    const row = [...(page.rows ?? []), ...(page.days ?? []).flatMap((d) => d.rows)].find((r) => r.path === path);
+    const archived = page.archived?.rows.some((r) => r.path === path);
+    if (!row && !archived) return data;
+    if (!row) return { ...page, archived: { ...page.archived!, notes: page.archived!.notes - 1, rows: rest(page.archived!.rows) } };
+    const less = <T extends BrainPage["kinds"]>(kinds: T): T => ({ ...kinds, [row.kind]: kinds[row.kind] - 1 });
+    const isOf = (c: BrainCard) => c.place === row.place && c.project === row.project;
+    return {
+      ...page,
+      notes: page.notes - 1,
+      kinds: less(page.kinds),
+      cards: page.cards.flatMap((c) => (!isOf(c) ? c : c.notes > 1 ? { ...c, notes: c.notes - 1, kinds: less(c.kinds) } : [])),
+      rows: page.rows && rest(page.rows),
+      days: page.days?.flatMap((d) => (!d.rows.some((r) => r.path === path) ? d : d.notes > 1 ? { ...d, notes: d.notes - 1, rows: rest(d.rows) } : [])),
+    };
+  };
+
+export const forgetNote = ({ path, title }: Pick<NoteWhole, "path" | "title">) =>
+  undoable(t("knows.forgotten"), () => api("/wong/notes/forget", { path }), { change: withoutNote(path), sub: title });
+
+// teachInstead takes what was written of a note that is gone to the panel that teaches.
+export function teachInstead(path: string, project?: string) {
+  const text = draftOf(fixKey(path));
+  setDraft(fixKey(path), "");
+  giveBack(teachKey, text);
+  setDraft(teachProject, project ?? aboutMe);
+  note("teach");
+}
+
+// teach has kamar know something, and opens the note it is. It gives why when kamar did not take it, and what was written
+// stays in its field.
+export async function teach(text: string, project: string, isOpen: () => boolean): Promise<string | undefined> {
+  try {
+    const { path } = await api<{ path: string }>("/wong/notes/teach", { text: text.trim(), project });
+    if (draftOf(teachKey) === text) setDraft(teachKey, "");
+    setDraft(teachProject, "");
+    changed();
+    const open = () => navigate(brainAddress(here() === "/brain" ? askOf(location.search) : {}, { work: noteWork(path) }));
+    if (isOpen()) {
+      open();
+      toast(t("knows.teach.saved"));
+    } else toast(t("knows.teach.saved"), { ms: 4_000, open });
+    return undefined;
+  } catch (e) {
+    return why(e);
+  }
+}

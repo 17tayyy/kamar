@@ -40,6 +40,10 @@ func (s *Strange) brain() memory.Brain { return memory.Brain{Store: s.Store} }
 // CorrectNote has a note say at once what the user says of it, and an agent write it again after.
 func (s *Strange) CorrectNote(machine, ref, said string) (string, string, error) {
 	p, op, err := s.brain().Correct(machine, ref, said, s.speaksSpanish())
+	for i := 0; i < 3 && errors.Is(err, memory.ErrChanged); i++ {
+		// It goes over what the note says now, whoever changed it meanwhile.
+		p, op, err = s.brain().Correct(machine, ref, said, s.speaksSpanish())
+	}
 	if err == nil {
 		s.rewriteSoon()
 	}
@@ -316,7 +320,11 @@ func (s *Strange) RewriteWaiting(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	w := all[i]
-	err = s.rewriteCorrected(ctx, w)
+	if w.Taught() {
+		err = s.orderTaught(ctx, w)
+	} else {
+		err = s.rewriteCorrected(ctx, w)
+	}
 	switch {
 	case err == nil || errors.Is(err, store.ErrUnsaid):
 		return true, nil
@@ -343,7 +351,7 @@ func (s *Strange) RewriteWaiting(ctx context.Context) (bool, error) {
 	if tries >= rewriteTries {
 		state, next = store.WordsFailed, time.Time{}
 	}
-	log.Printf("writing again the note %s the user corrected, try %d: %v", w.Path, tries, err)
+	log.Printf("writing again the note %s from what the user said, try %d: %v", w.Path, tries, err)
 	return true, unsaid(s.Store.SetRewriting(w.ID, state, clip(err.Error(), 500), tries, next))
 }
 
@@ -376,47 +384,58 @@ func (s *Strange) rewriteCorrected(ctx context.Context, w store.Words) error {
 	if err != nil {
 		return err
 	}
-	if err := s.Store.SetRewriting(w.ID, store.WordsRewriting, "", w.Tries, time.Time{}); err != nil {
-		return err
-	}
-	dir := filepath.Join(s.Data, "brain-rewrite")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	actx, cancel := context.WithTimeout(ctx, rewriteTime)
-	defer cancel()
-	go s.cancelOnceUnsaid(actx, cancel, w.ID)
-	ran := s.Config.Get().AgentRuns().FixNotes
 	prompt := strings.NewReplacer("{{path}}", w.Path, "{{note}}", strings.TrimSpace(string(whole)), "{{said}}", w.Said).Replace(rewritePrompt)
-	res, err := s.run(actx, agent.Spec{Dir: dir, Prompt: prompt, Schema: rewriteSchema, Model: ran.Model, Effort: ran.Effort, MaxTurns: 4, Settings: settings})
-	switch {
-	case !s.Store.WordsHold(w.ID):
-		return store.ErrUnsaid
-	case res.Limited:
-		return errPlanFull
-	case err != nil:
-		return err
-	case res.IsError || len(res.Structured) == 0:
-		return errNoAnswer
-	}
-	var out struct {
-		Verdict, Why string
-		memory.Rewritten
-	}
-	if err := json.Unmarshal(res.Structured, &out); err != nil {
+	out, is, err := s.askRewriting(ctx, w, prompt, rewriteSchema)
+	if err != nil {
 		return err
 	}
 	if out.Verdict != "rewritten" {
 		return fmt.Errorf("%w: %s", errUnclear, strings.TrimSpace(out.Why))
 	}
-	// Archived meanwhile, the note is the same elsewhere.
-	is, err := s.Store.WordsHeld(w.ID)
-	if err != nil {
-		return err
-	} else if is == nil {
-		return store.ErrUnsaid
+	return s.brain().RewriteCorrected(librarianMachine, is, f.Sha, out.Rewritten)
+}
+
+// rewriting is what an agent answers of a note with the user's words.
+type rewriting struct {
+	Verdict, Why, Note string
+	memory.Rewritten
+}
+
+// askRewriting has the agent that fixes notes read the user's words, and gives its answer with those words as they are by
+// then: archived meanwhile, their note is the same elsewhere.
+func (s *Strange) askRewriting(ctx context.Context, w store.Words, prompt, schema string) (out rewriting, is store.Words, err error) {
+	if err := s.Store.SetRewriting(w.ID, store.WordsRewriting, "", w.Tries, time.Time{}); err != nil {
+		return out, w, err
 	}
-	return s.brain().RewriteCorrected(librarianMachine, *is, f.Sha, out.Rewritten)
+	dir := filepath.Join(s.Data, "brain-rewrite")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return out, w, err
+	}
+	actx, cancel := context.WithTimeout(ctx, rewriteTime)
+	defer cancel()
+	go s.cancelOnceUnsaid(actx, cancel, w.ID)
+	ran := s.Config.Get().AgentRuns().FixNotes
+	res, err := s.run(actx, agent.Spec{Dir: dir, Prompt: prompt, Schema: schema, Model: ran.Model, Effort: ran.Effort, MaxTurns: 4, Settings: settings})
+	switch {
+	case !s.Store.WordsHold(w.ID):
+		return out, w, store.ErrUnsaid
+	case res.Limited:
+		return out, w, errPlanFull
+	case err != nil:
+		return out, w, err
+	case res.IsError || len(res.Structured) == 0:
+		return out, w, errNoAnswer
+	}
+	if err := json.Unmarshal(res.Structured, &out); err != nil {
+		return out, w, err
+	}
+	now, err := s.Store.WordsHeld(w.ID)
+	if err != nil {
+		return out, w, err
+	} else if now == nil {
+		return out, w, store.ErrUnsaid
+	}
+	return out, *now, nil
 }
 
 // cancelOnceUnsaid stops the agent at a correction the user undid or replaced, or whose note they had forgotten.
