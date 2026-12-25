@@ -71,7 +71,7 @@ export function Teach({ onClose, projects, phone }: Props) {
         )}
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-1.5 pb-2.5 phone:px-4 phone:pb-6.5">
-        <p className="text-app-fg2 leading-[1.55]">{t("knows.teach.how")}</p>
+        <p className="text-app-fg2 leading-[1.55] phone:text-app-touch">{t("knows.teach.how")}</p>
         <textarea
           aria-label={title}
           className={cn(field, "mt-3")}

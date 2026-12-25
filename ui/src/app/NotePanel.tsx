@@ -287,7 +287,7 @@ function Said({ note: n }: { note: NoteWhole }) {
           {said}
         </>
       )}
-      <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 text-app-mut text-app-sm", !w.taught && "mt-2")}>
+      <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 text-app-mut text-app-sm", !w.taught && "mt-2 phone:mt-0 phone:-mb-2.5")}>
         <span className="flex min-w-0 items-center gap-1.5" role="status">
           {w.state === "rewriting" && <LoaderCircle aria-hidden="true" className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" />}
           {how}
