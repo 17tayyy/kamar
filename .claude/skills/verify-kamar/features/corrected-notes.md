@@ -22,8 +22,8 @@ the API under them.
   preference called by its first words, with the words as they are; its shelf is that of the repository they name, or the one
   most repositories of the project have. An agent then gives it a title, a kind and tags, or takes it into the note there was
   of the same as a correction (`teach-into` in the history); undoing that correction brings the taught note back too. That
-  note, if of a kind no task starts with, such as `reference`, is a `preference` from then on. One with `audience: sessions`
-  takes nothing in.
+  note, if of a kind no task starts with, such as `reference`, is a `preference` from then on. Of the shelf `me`, only a
+  preference takes something in, and not with `audience: sessions`: the rest of `me` reaches no task.
 - What the user said of a note: `GET /api/wong/words?path=<path>`, or every note's without `path`: the words, when, and
   for a correction `waiting` (with `held` when it is for the plan), `rewriting`, `done` or `failed` (with `why`).
 - What a task learned against it: dropped with the reason `corregida` or `olvidada`, on the task's page. A note merged
@@ -73,7 +73,8 @@ note at `rewriting`.
   path then opens that note, corrected. A token in the words is refused with 422 and `code` `secret`, and nothing is written.
 - Its title: `GET '/memory/notes?q=<words>'` has `description` with the user's words in front, for the agents, and `title`
   without them. Forgotten or deleted while it waits, `GET '/brain/note?ref=<path>'` has `gone`, that `title`, and the `place`
-  and `project` it had. A question of a pull request that cites a decision corrected so has its `cites.description` as it was.
+  and `project` it had. A question of a pull request that cites a decision corrected so has its `cites.description` as it was,
+  and changing it drafts a comment with no "Why", unless the answer has a note.
 - Undo and correct again: `$V api POST /wong/notes/undo-correction '{"path":"<path>"}'` leaves the first text, byte for
   byte, and no words.
 - Undo the undoing: `$V api GET /wong/changes` lists the changes with their `seq`; `$V api POST /wong/changes/<seq>/undo
