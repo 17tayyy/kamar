@@ -89,6 +89,15 @@ func (s *Store) WordsOn(path string) (*Words, error) {
 	return &w, err
 }
 
+// WordsHeld are the words with this id wherever their note is now, or nil when they hold no more.
+func (s *Store) WordsHeld(id int64) (*Words, error) {
+	w, err := scanWords(s.read.QueryRow(`SELECT `+wordsColumns+` FROM note_words WHERE id = ? AND ended = ''`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return &w, err
+}
+
 // WordsBefore is what the user had said of a note that w took the place of, or nil.
 func (s *Store) WordsBefore(w Words) (*Words, error) {
 	was, err := scanWords(s.read.QueryRow(`SELECT `+wordsColumns+` FROM note_words WHERE id = ?`, w.Replaces))

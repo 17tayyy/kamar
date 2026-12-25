@@ -726,13 +726,27 @@ func (s *Strange) saidOn(changes [][]store.Item, own bool) string {
 // replaced is the path of the note the user corrected that a change puts in another's place, archiving it or naming it as
 // superseded, or none. What they said of a note may come after the change was proposed, and holds over it.
 func (s *Strange) replaced(c []store.Item, corrected map[string]store.Words) string {
+	head := c[0]
+	if len(corrected) == 0 {
+		return ""
+	}
+	sn, err := s.brain().Snapshot()
+	if err != nil {
+		return ""
+	}
+	paths := slices.Sorted(maps.Keys(corrected))
 	for _, it := range c {
 		if _, ok := corrected[it.Path]; ok && it.Archive {
 			return it.Path
 		}
+		// It may have been renamed, moved or archived since the user corrected it.
+		if _, still := sn.Files[it.Path]; it.Archive && !still {
+			if i := slices.IndexFunc(paths, func(p string) bool { return corrected[p].Origin == it.Path }); i >= 0 {
+				return paths[i]
+			}
+		}
 	}
-	head := c[0]
-	if head.Archive || len(corrected) == 0 {
+	if head.Archive {
 		return ""
 	}
 	n, err := note.Parse([]byte(head.Note))
@@ -740,18 +754,17 @@ func (s *Strange) replaced(c []store.Item, corrected map[string]store.Words) str
 		return ""
 	}
 	var had []string
-	if f, err := s.Store.BrainFile(head.Path); err == nil {
-		if was, err := note.Parse(f.Content); err == nil {
-			had = was.Supersedes
-		}
+	if was, err := note.Parse(sn.Files[head.Path].Content); err == nil {
+		had = was.Supersedes
 	}
 	shelf, _ := memory.ShelfOf(notePath(head))
-	for _, p := range slices.Sorted(maps.Keys(corrected)) {
+	for _, p := range paths {
 		of, _ := memory.ShelfOf(p)
-		if p == head.Path || of != shelf && of != "me" && shelf != "me" {
+		from, _ := memory.ShelfOf(corrected[p].Origin)
+		if p == head.Path || of != shelf && from != shelf && of != "me" && shelf != "me" {
 			continue
 		}
-		if slices.ContainsFunc(s.namesOf(p), func(name string) bool {
+		if slices.ContainsFunc(namesOf(sn, corrected[p]), func(name string) bool {
 			return slices.Contains(n.Supersedes, name) && !slices.Contains(had, name)
 		}) {
 			return p

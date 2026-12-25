@@ -1149,3 +1149,228 @@ func TestARewritingBroughtBackWhileAnAgentIsAtItEndsDone(t *testing.T) {
 		t.Errorf("once the agent ends = %+v", w)
 	}
 }
+
+func TestANoteThatMovesWhileAnAgentWritesItAgainIsWrittenWhereItIs(t *testing.T) {
+	for name, c := range map[string]struct {
+		move func(*Strange) (string, error)
+		runs int
+	}{
+		"renamed": {runs: 2, move: func(s *Strange) (string, error) {
+			to, _, err := s.brain().RenameNote("PC", portPath, "listening-port")
+			return to, err
+		}},
+		"on another shelf": {runs: 2, move: func(s *Strange) (string, error) {
+			to, _, err := s.brain().MoveNote("PC", portPath, "web")
+			return to, err
+		}},
+		"archived": {runs: 1, move: func(s *Strange) (string, error) {
+			to, _, err := s.brain().ArchiveNote("PC", portPath, false)
+			return to, err
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, state := saidFixture(t)
+			first := correct(t, s, said)
+			hold, ended := filepath.Join(state, "hold"), make(chan struct{})
+			os.WriteFile(hold, nil, 0o600)
+			go func() { defer close(ended); s.RewriteWaiting(context.Background()) }()
+			waitFor(t, "an agent at it", func() bool { return kinds(t, state) != "" })
+			to, err := c.move(s)
+			if err != nil {
+				t.Fatal(err)
+			}
+			os.Remove(hold)
+			<-ended
+			if w := wordsOn(t, s, to); w.ID != first.ID || w.Tries != 0 || w.Why != "" || !w.Next.IsZero() || c.runs > 1 && w.State != store.WordsWaiting {
+				t.Errorf("once the agent ends = %+v", w)
+			}
+			for range c.runs - 1 {
+				rewriteNow(t, s)
+			}
+			if w := wordsOn(t, s, to); w.State != store.WordsDone || strings.Contains(content(t, s, to), "Antes decía") || !strings.Contains(content(t, s, to), "Escucha en el 8080") {
+				t.Errorf("at %s = %+v\n%s", to, w, content(t, s, to))
+			}
+			if _, err := s.Store.BrainFile(portPath); !errors.Is(err, store.ErrNotFound) {
+				t.Errorf("it is again where it was: %v", err)
+			}
+		})
+	}
+
+	s, state := saidFixture(t)
+	w := correct(t, s, said)
+	hold, ended := filepath.Join(state, "hold"), make(chan struct{})
+	os.WriteFile(hold, nil, 0o600)
+	go func() { defer close(ended); s.RewriteWaiting(context.Background()) }()
+	waitFor(t, "an agent at it", func() bool { return kinds(t, state) != "" })
+	if _, err := s.brain().DeleteNote("PC", portPath); err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(hold)
+	<-ended
+	if is, err := s.Store.WordsHeld(w.ID); err != nil || is == nil || is.State != store.WordsFailed || is.Why == "" {
+		t.Errorf("with the note gone = %+v, %v", is, err)
+	}
+}
+
+func TestATaskDoesNotBringBackWhatWasCorrectedInANoteThatMovedSince(t *testing.T) {
+	rename := func(s *Strange, from, name string) (string, error) {
+		to, _, err := s.brain().RenameNote("PC", from, name)
+		return to, err
+	}
+	correctAt := func(s *Strange, p string) error { _, _, err := s.CorrectNote("phone", p, said); return err }
+	add := `{"name":"%","description":"The api listens on port 80","kind":"pitfall","body":"It listens on port 80, behind Caddy.","sources":["file:api/serve.go"]}`
+	merge := `{"name":"proxy","description":"Caddy terminates TLS for every service","kind":"reference","body":"Certificates renew by themselves. The api listens on port 80.","sources":["file:api/Caddyfile"],"action":"merge","target":"` +
+		proxyPath + `","supersedes":["api-port"]}`
+	keep := func(name string) string { return `{"name":"` + name + `","keep":true,"why":"True."}` }
+	lessons := map[string][2]string{
+		"a change to it":         {portLesson, keepPort},
+		"one of its name":        {strings.ReplaceAll(add, "%", "api-port"), keepPort},
+		"one under another name": {strings.ReplaceAll(add, "%", "serving-socket"), keep("serving-socket")},
+		"a merge with it":        {merge, keep("proxy")},
+	}
+	for name, move := range map[string]func(*Strange) (string, error){
+		"archived": func(s *Strange) (string, error) {
+			if err := correctAt(s, portPath); err != nil {
+				return "", err
+			}
+			to, _, err := s.brain().ArchiveNote("PC", portPath, false)
+			return to, err
+		},
+		"on another shelf": func(s *Strange) (string, error) {
+			if err := correctAt(s, portPath); err != nil {
+				return "", err
+			}
+			to, _, err := s.brain().MoveNote("PC", portPath, "web")
+			return to, err
+		},
+		"renamed": func(s *Strange) (string, error) {
+			if err := correctAt(s, portPath); err != nil {
+				return "", err
+			}
+			return rename(s, portPath, "where-requests-come-in")
+		},
+		"renamed, and then corrected": func(s *Strange) (string, error) {
+			to, err := rename(s, portPath, "where-requests-come-in")
+			if err != nil {
+				return "", err
+			}
+			return to, correctAt(s, to)
+		},
+		"moved by a computer that changed it": func(s *Strange) (string, error) {
+			if err := correctAt(s, portPath); err != nil {
+				return "", err
+			}
+			f, err := s.Store.BrainFile(portPath)
+			if err != nil {
+				return "", err
+			}
+			const to = "projects/web/api-port.md"
+			if _, err := s.Store.PutBrain(to, []byte(strings.Replace(string(f.Content), "behind", "right behind", 1)), "", "PC", ""); err != nil {
+				return "", err
+			}
+			if _, err := s.Store.PutBrain(portPath, nil, f.Sha, "PC", ""); err != nil {
+				return "", err
+			}
+			return to, s.Store.MoveWords(portPath, to)
+		},
+	} {
+		for what, l := range lessons {
+			t.Run(name+", "+what, func(t *testing.T) {
+				s, _ := saidFixture(t)
+				s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: apiSource, Project: "acme"}}})
+				before := learning(t, s)
+				to, err := move(s)
+				if err != nil {
+					t.Fatal(err)
+				}
+				rewriteNow(t, s)
+				was, _ := s.Store.BrainFiles()
+				if n := before(l[0], l[1]); n.Outcome != store.NoteDropped || n.Reason != store.UserCorrected || n.Path != to {
+					t.Errorf("what the task learned = %+v, with the note at %s", n, to)
+				}
+				if is, _ := s.Store.BrainFiles(); !slices.EqualFunc(was, is, func(a, b store.BrainFile) bool { return a.Path == b.Path && a.Sha == b.Sha }) {
+					t.Errorf("the brain changed: %d files, and %d before", len(is), len(was))
+				}
+			})
+		}
+	}
+
+	// Another note that took its place since is what a later task means by its path, and what the user said is not of it.
+	s, _ := saidFixture(t)
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: apiSource, Project: "acme"}}})
+	early := learning(t, s)
+	correct(t, s, said)
+	if _, err := rename(s, portPath, "where-requests-come-in"); err != nil {
+		t.Fatal(err)
+	}
+	putNote(t, s.Store, portPath, strings.Replace(portNote, "It listens", "Another thing: it listens", 1))
+	if n := learning(t, s)(portLesson, keepPort); n.Outcome != store.NoteKept || n.Path != portPath {
+		t.Errorf("a change to the note there now = %+v", n)
+	}
+	now := content(t, s, portPath)
+	if n := early(portLesson, keepPort); n.Reason != store.UserCorrected || content(t, s, portPath) != now {
+		t.Errorf("a change to the one that was there = %+v", n)
+	}
+}
+
+func TestACorrectedNoteThatMovedStopsOnlyWhatDeniesIt(t *testing.T) {
+	add := `{"name":"api-port","description":"Which port the api takes in the tests","kind":"pitfall","body":"The tests take a free one.","sources":["file:api/serve.go"]}`
+	s, _ := saidFixture(t)
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: apiSource, Project: "acme"}}})
+	const other = "projects/web/api-port.md"
+	putNote(t, s.Store, other, portNote)
+	before := learning(t, s)
+	if _, _, err := s.CorrectNote("phone", other, said); err != nil {
+		t.Fatal(err)
+	}
+	if n := before(portLesson, keepPort); n.Outcome != store.NoteKept || n.Path != portPath {
+		t.Errorf("a change to a note called as one of another project the user corrected = %+v", n)
+	}
+
+	s, _ = saidFixture(t)
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: apiSource, Project: "acme"}}})
+	correct(t, s, said)
+	if _, _, err := s.brain().RenameNote("PC", portPath, "where-requests-come-in"); err != nil {
+		t.Fatal(err)
+	}
+	if n := learning(t, s)(add, keepPort); n.Outcome != store.NoteKept || n.Path != portPath {
+		t.Errorf("a new note of a task that knew what the user said = %+v", n)
+	}
+}
+
+func TestAMergeThatWaitedDoesNotTakeInACorrectedNoteThatMovedSince(t *testing.T) {
+	merged := strings.Replace(proxyNote, "sources:", "supersedes: [api-port]\nsources:", 1)
+	for what, merge := range map[string][]store.Item{
+		"naming it":    {{Kind: store.ItemNote, Path: proxyPath, Note: merged}},
+		"archiving it": {{Kind: store.ItemNote, Path: proxyPath, Note: proxyNote + "Port 80.\n"}, {Kind: store.ItemNote, Path: portPath, Archive: true, After: proxyPath}},
+	} {
+		for name, move := range map[string]func(*Strange) error{
+			"renamed": func(s *Strange) error {
+				_, _, err := s.brain().RenameNote("PC", portPath, "where-requests-come-in")
+				return err
+			},
+			"moved":    func(s *Strange) error { _, _, err := s.brain().MoveNote("PC", portPath, "web"); return err },
+			"archived": func(s *Strange) error { _, _, err := s.brain().ArchiveNote("PC", portPath, false); return err },
+		} {
+			s, _ := saidFixture(t)
+			correct(t, s, said)
+			if err := move(s); err != nil {
+				t.Fatal(err)
+			}
+			now := content(t, s, proxyPath)
+			if _, ops, err := s.keepChange(merge); !errors.Is(err, memory.ErrCorrected) || len(ops) != 0 || content(t, s, proxyPath) != now {
+				t.Errorf("%s, a merge %s = %v, %v", name, what, ops, err)
+			}
+		}
+	}
+	// A note that has its old name now is another one.
+	s, _ := saidFixture(t)
+	correct(t, s, said)
+	if _, _, err := s.brain().RenameNote("PC", portPath, "where-requests-come-in"); err != nil {
+		t.Fatal(err)
+	}
+	putNote(t, s.Store, portPath, portNote)
+	if _, _, err := s.keepChange([]store.Item{{Kind: store.ItemNote, Path: proxyPath, Note: merged}, {Kind: store.ItemNote, Path: portPath, Archive: true, After: proxyPath}}); err != nil {
+		t.Errorf("a merge with another note of that name: %v", err)
+	}
+}

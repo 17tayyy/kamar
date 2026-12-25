@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -209,22 +210,61 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 	b := memory.Brain{Store: s.Store}
 	corrected := s.corrections()
 	unaware := func(p string) bool { w, ok := corrected[p]; return ok && s.unaware(t, w) }
-	supersedes := func(name string) bool {
-		return slices.ContainsFunc(slices.Collect(maps.Keys(corrected)), func(p string) bool { return slices.Contains(s.namesOf(p), name) })
+	knew := s.knownNotes(t)
+	sn, err := b.Snapshot()
+	if err != nil {
+		log.Printf("reading the brain for what task %s learned: %v", t.ID, err)
+		sn = &memory.Snapshot{}
+	}
+	// news are the corrections the task did not know of, on the notes that a shelf had or that are the user's own, and
+	// called the first of some that names name.
+	news := func(shelf string) []store.Words {
+		var out []store.Words
+		for _, p := range slices.Sorted(maps.Keys(corrected)) {
+			if on, _ := memory.ShelfOf(corrected[p].Origin); (on == shelf || on == "me") && unaware(p) {
+				out = append(out, corrected[p])
+			}
+		}
+		return out
+	}
+	called := func(ws []store.Words, names []string) *store.Words {
+		for _, w := range ws {
+			if slices.ContainsFunc(namesOf(sn, w), func(name string) bool { return slices.Contains(names, name) }) {
+				return &w
+			}
+		}
+		return nil
 	}
 	var items []store.Item
 	var outcomes []store.LearnedNote
 	wrote := false
 	for _, l := range r.Learned {
-		gone := ""
-		if w, err := s.Store.WordsOn(l.Target); err == nil && w != nil && w.Kind == store.Forgotten && l.Rewrites() {
-			gone = w.Path
-		}
-		if l.Rewrites() && gone == "" {
+		// gone is the note the user had forgotten that the lesson would bring back, and denied the one they corrected,
+		// without the task knowing, that it would write as it was.
+		gone, denied := "", ""
+		if l.Rewrites() {
+			if w := knew(l.Target); w != nil && w.Kind == store.Forgotten {
+				gone = w.Path
+			} else if w != nil && s.unaware(t, *w) {
+				denied = w.Path
+			}
 			on, _ := memory.ShelfOf(l.Target)
-			gone = b.TakesIn(on, l.Supersedes)
+			if gone == "" {
+				gone = b.TakesIn(on, l.Supersedes)
+			}
+			if w := called(news(on), l.Supersedes); w != nil && denied == "" {
+				denied = w.Path
+			}
+			for _, name := range l.Supersedes {
+				// It may have had that name until the task was given the brain, and another as the user corrected it.
+				if w := knew(path.Join(path.Dir(l.Target), name+".md")); w != nil && w.Kind == store.Corrected && s.unaware(t, *w) && denied == "" {
+					denied = w.Path
+				}
+			}
 		}
-		l.Supersedes = slices.DeleteFunc(slices.Clone(l.Supersedes), supersedes)
+		l.Supersedes = slices.DeleteFunc(slices.Clone(l.Supersedes), func(name string) bool {
+			return called(slices.Collect(maps.Values(corrected)), []string{name}) != nil
+		})
 		if l.Rewrites() && !s.rewritable(l.Target, l.Everywhere) {
 			l.Action, l.Target, l.Supersedes = memory.Add, "", nil
 		}
@@ -256,6 +296,13 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 			if b.MayWrite(at, content) != nil {
 				gone = b.Forgotten(at, n)
 			}
+			if !l.Rewrites() && denied == "" {
+				if w := knew(at); w != nil && w.Kind == store.Corrected && s.unaware(t, *w) {
+					denied = w.Path
+				} else if w := memory.OnSubject(news(shelf), at, n); w != nil {
+					denied = w.Path
+				}
+			}
 		}
 		switch {
 		case gone != "":
@@ -266,6 +313,8 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 			ln.Outcome, ln.Reason, ln.Why = store.NoteDropped, memory.Stated, "it reads as how work stands: "+says
 		case judged && !v.Keep:
 			ln.Outcome, ln.Reason, ln.Why = store.NoteDropped, v.Reason, v.Why
+		case denied != "":
+			ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, store.UserCorrected, correctedWhy, denied
 		case l.Rewrites() && unaware(l.Target):
 			ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, store.UserCorrected, correctedWhy, l.Target
 		case l.Rewrites() && s.tooLong(l.Target):

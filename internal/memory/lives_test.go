@@ -156,6 +156,40 @@ func TestANameLeadsToTheLastNoteThatHadIt(t *testing.T) {
 }
 
 // More than twenty new notes of a computer within a minute are its first upload, wherever the minute of the clock ends.
+func TestAPathMeansTheNoteItWasToWhoKnewTheBrainThen(t *testing.T) {
+	b := livesBrain(t)
+	add := func(p string, content []byte) {
+		t.Helper()
+		if _, err := b.Store.PutBrain(p, content, "", "PC", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const p, moved = "projects/api/api-port.md", "projects/api/listening.md"
+	add(p, noteOf("api-port", "The api listens on port 80", "Behind Caddy."))
+	if _, _, err := b.RenameNote("PC", p, "listening"); err != nil {
+		t.Fatal(err)
+	}
+	vs, err := b.NoteVersions(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	then := vs[len(vs)-1].Seq
+	add(p, noteOf("api-port", "Which port the tests take", "A free one."))
+	lives := b.lives(t)
+	for _, c := range []struct {
+		path string
+		seq  int64
+		want string
+	}{{p, then, moved}, {p, 1 << 40, p}, {moved, then, moved}, {p, 0, moved}} {
+		if life := lives.Known(c.path, c.seq); life == nil || life.Path != c.want {
+			t.Errorf("%s by %d = %+v, want the note now at %s", c.path, c.seq, life, c.want)
+		}
+	}
+	if life := lives.Known("projects/api/none.md", then); life != nil {
+		t.Errorf("a path no note had = %+v", life)
+	}
+}
+
 func TestTheNotesOfAComputerJustConnectedHaveNoDay(t *testing.T) {
 	at := time.Date(2026, 12, 1, 10, 0, 45, 0, time.UTC)
 	var vs []store.NoteVersion

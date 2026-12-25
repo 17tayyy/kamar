@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/17tayyy/wong/memory/note"
@@ -156,16 +158,57 @@ func (s *Strange) corrections() map[string]store.Words {
 	return out
 }
 
-// namesOf are the names another note may supersede the one at p by: its file's, and the one it gives itself, which may not
-// be the same.
-func (s *Strange) namesOf(p string) []string {
-	names := []string{strings.TrimSuffix(path.Base(p), ".md")}
-	if f, err := s.Store.BrainFile(p); err == nil {
-		if n, err := note.Parse(f.Content); err == nil {
+// namesOf are the names another note may supersede one the user corrected by: its file's, and the one it gives itself,
+// which may not be the same; those it had when they corrected it too, unless another note has them now.
+func namesOf(sn *memory.Snapshot, w store.Words) []string {
+	var names []string
+	add := func(p string, content []byte) {
+		names = append(names, strings.TrimSuffix(path.Base(p), ".md"))
+		if n, err := note.Parse(content); err == nil {
 			names = append(names, n.Name)
 		}
 	}
-	return names
+	add(w.Path, sn.Files[w.Path].Content)
+	add(w.Origin, w.Before)
+	return slices.DeleteFunc(names, func(name string) bool {
+		p, ok := sn.Resolve(name)
+		return ok && p != w.Path
+	})
+}
+
+// knownNotes tells, of a path a task knew a note by, what the user said of that note since, wherever it is now: it may
+// have been renamed, moved or archived after the task was given the brain. It gives nil when they said nothing.
+func (s *Strange) knownNotes(t store.Task) func(p string) *store.Words {
+	lives := sync.OnceValue(func() *memory.Lives {
+		vs, err := s.brain().NoteVersions(0)
+		if err != nil {
+			log.Printf("following the notes task %s knew: %v", t.ID, err)
+		}
+		return memory.LivesOf(vs)
+	})
+	given, kept, err := s.Store.BrainGiven(t.ID)
+	if err != nil || !kept {
+		given = math.MaxInt64
+	}
+	return func(p string) *store.Words {
+		all, err := s.Store.NoteWords()
+		if err != nil || len(all) == 0 {
+			return nil
+		}
+		life := lives().Known(p, given)
+		for _, w := range all {
+			if life != nil && w.Path == life.Path {
+				return &w
+			}
+		}
+		for _, w := range all {
+			// A computer that moved it and changed it at once made another note of it, for all its history says.
+			if w.Origin == p && w.Path != p && (life == nil || life.Gone) {
+				return &w
+			}
+		}
+		return nil
+	}
 }
 
 // NoteWordsFor is what the user said of the notes a task's agents weigh what it learned against, by path, as they read
@@ -258,11 +301,22 @@ func (s *Strange) RewriteWaiting(ctx context.Context) (bool, error) {
 	w := all[i]
 	err = s.rewriteCorrected(ctx, w)
 	switch {
-	case err == nil || errors.Is(err, store.ErrUnsaid) || s.isRewritten(w):
+	case err == nil || errors.Is(err, store.ErrUnsaid):
 		return true, nil
 	case ctx.Err() != nil:
 		// Kamar is stopping: the next start takes it up.
 		return false, ctx.Err()
+	}
+	is, herr := s.Store.WordsHeld(w.ID)
+	switch {
+	case herr != nil:
+		return true, herr
+	case is == nil || is.State == store.WordsDone:
+		// The user undid it, or brought back what an agent wrote before.
+		return true, nil
+	case is.Path != w.Path && (errors.Is(err, memory.ErrNoNote) || errors.Is(err, memory.ErrChanged)):
+		// The note took another name or place meanwhile, and what the user said went with it: an agent reads it there.
+		return true, unsaid(s.Store.SetRewriting(w.ID, store.WordsWaiting, "", w.Tries, time.Time{}))
 	case errors.Is(err, errPlanFull):
 		return true, unsaid(s.Store.SetRewriting(w.ID, store.WordsWaiting, "", w.Tries, now.Add(rewriteFirst)))
 	case errors.Is(err, errUnclear), errors.Is(err, memory.ErrNoNote):
@@ -274,13 +328,6 @@ func (s *Strange) RewriteWaiting(ctx context.Context) (bool, error) {
 	}
 	log.Printf("writing again the note %s the user corrected, try %d: %v", w.Path, tries, err)
 	return true, unsaid(s.Store.SetRewriting(w.ID, state, clip(err.Error(), 500), tries, next))
-}
-
-// isRewritten says whether the note with these words is as an agent left it, as when the user brings that version back
-// while another agent is at it.
-func (s *Strange) isRewritten(w store.Words) bool {
-	now, err := s.Store.WordsOn(w.Path)
-	return err == nil && now != nil && now.ID == w.ID && now.State == store.WordsDone
 }
 
 func unsaid(err error) error {
@@ -345,7 +392,14 @@ func (s *Strange) rewriteCorrected(ctx context.Context, w store.Words) error {
 	if out.Verdict != "rewritten" {
 		return fmt.Errorf("%w: %s", errUnclear, strings.TrimSpace(out.Why))
 	}
-	return s.brain().RewriteCorrected(librarianMachine, w, f.Sha, out.Rewritten)
+	// Archived meanwhile, the note is the same elsewhere.
+	is, err := s.Store.WordsHeld(w.ID)
+	if err != nil {
+		return err
+	} else if is == nil {
+		return store.ErrUnsaid
+	}
+	return s.brain().RewriteCorrected(librarianMachine, *is, f.Sha, out.Rewritten)
 }
 
 // cancelOnceUnsaid stops the agent at a correction the user undid or replaced, or whose note they had forgotten.
