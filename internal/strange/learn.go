@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -15,8 +17,10 @@ import (
 	wongmemory "github.com/17tayyy/wong/memory"
 	"github.com/17tayyy/wong/memory/note"
 
+	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/memory/lead"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -49,6 +53,13 @@ func upstream(ctx context.Context, source string) (github.Repo, bool) {
 // repository's files by. A note one of whose sources changed in kamar's clone since it was last confirmed is marked
 // to review.
 func (s *Strange) NotesFor(ctx context.Context, t store.Task) memory.Work {
+	// Before it reads any note: what the user says of one from here on, the task may not know. An agent that goes on
+	// where it was reads no note again: it knows what it was given at first.
+	if !factory.GoesOn(t) {
+		if err := s.Store.GiveBrain(t.ID); err != nil {
+			log.Printf("keeping when task %s was given the brain: %v", t.ID, err)
+		}
+	}
 	b := memory.Brain{Store: s.Store}
 	name := s.notesRepo(ctx, t.Source)
 	if s.Config != nil {
@@ -166,7 +177,9 @@ func (s *Strange) linkShelf(ctx context.Context, source, shelf string) {
 // reviewer of the notes settles soon after unless kamar.yaml leaves it to the user: the user's preferences, a note
 // judged worth keeping that takes the name of one the brain has, and what nobody reviewed.
 // A task has one proposal waiting at most: a new one takes the place of the one before, with the notes of both, the
-// newer text of those named the same. What came of each note is kept, for the task's page.
+// newer text of those named the same. One that says again what waited is still from the brain the task had then. What came of each note is kept, for the task's page.
+// What the user said holds over all of it: a note they corrected is not rewritten by a task given the brain before, nor
+// superseded, and what they had forgotten is not kept again.
 func (s *Strange) Learned(ctx context.Context, id string) {
 	t, err := s.Store.Get(id)
 	if err != nil || len(t.Report) == 0 {
@@ -197,10 +210,67 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 	}
 	now := s.clock().UTC()
 	b := memory.Brain{Store: s.Store}
-	var items []store.Item
+	corrected := s.corrections()
+	last := s.givenTo(t)
+	waited, err := s.Store.PendingOf(t.ID)
+	if err != nil {
+		log.Printf("reading what task %s learned that waits: %v", t.ID, err)
+	}
+	sn, err := b.Snapshot()
+	if err != nil {
+		log.Printf("reading the brain for what task %s learned: %v", t.ID, err)
+		sn = &memory.Snapshot{}
+	}
+	trail := b.Trail(sn)
+	var items, denials []store.Item
 	var outcomes []store.LearnedNote
 	wrote := false
 	for _, l := range r.Learned {
+		// Said again as it waited, a lesson is from the brain the task had then, whatever it was given since.
+		again, given := saidAgain(l, waited, last)
+		knew := s.knownNotes(given, trail)
+		isNews := func(w store.Words) bool { return unawareAt(given, t, w) }
+		unaware := func(p string) bool { w, ok := corrected[p]; return ok && isNews(w) }
+		news := func(shelf string) []store.Words { return newsOn(corrected, trail, shelf, isNews) }
+		// gone is the note the user had forgotten that the lesson would bring back, and denied the one they corrected,
+		// without the task knowing, that it would write as it was.
+		gone, denied := "", ""
+		if l.Rewrites() {
+			if w := knew(l.Target); w != nil && w.Kind == store.Forgotten {
+				gone = w.Path
+			} else if w != nil && isNews(*w) {
+				denied = w.Path
+			}
+			on, _ := memory.ShelfOf(l.Target)
+			if gone == "" {
+				gone = b.TakesIn(on, l.Supersedes)
+			}
+			for _, w := range news(on) {
+				if names := trail.NamesFor(w, on); denied == "" && slices.ContainsFunc(l.Supersedes, func(name string) bool { return slices.Contains(names, name) }) {
+					denied = w.Path
+				}
+			}
+			for _, name := range l.Supersedes {
+				// Another note may have the name now that this one had when the task was given the brain.
+				switch w := knew(path.Join(path.Dir(l.Target), name+".md")); {
+				case w == nil:
+				case w.Kind == store.Forgotten && gone == "":
+					gone = w.Path
+				case w.Kind == store.Corrected && isNews(*w) && denied == "":
+					denied = w.Path
+				}
+			}
+		}
+		// Superseded, a note the user corrected would no longer be given with those of its shelf.
+		l.Supersedes = slices.DeleteFunc(slices.Clone(l.Supersedes), func(name string) bool {
+			on, _ := memory.ShelfOf(l.Target)
+			for _, w := range corrected {
+				if slices.Contains(trail.NamesFor(w, on), name) {
+					return true
+				}
+			}
+			return false
+		})
 		if l.Rewrites() && !s.rewritable(l.Target, l.Everywhere) {
 			l.Action, l.Target, l.Supersedes = memory.Add, "", nil
 		}
@@ -216,21 +286,54 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 		if settled[shelf+"/"+stem] {
 			continue
 		}
-		it := store.Item{Kind: store.ItemNote, Shelf: shelf, Note: string(content), Task: stem + ": " + strings.TrimSpace(l.Description)}
+		it := store.Item{Kind: store.ItemNote, Shelf: shelf, Note: string(content), Task: stem + ": " + strings.TrimSpace(l.Description), Given: given}
 		ln := store.LearnedNote{Name: stem, Description: strings.TrimSpace(l.Description), Shelf: shelf, Outcome: store.NoteWaiting, At: now}
 		v, judged := verdicts[stem]
 		judged = judged && review && !l.Everywhere
 		n, _ := note.Parse(content)
 		says := note.State(n)
 		change := false
+		if gone == "" && l.Action != memory.None {
+			folder, _ := wongmemory.Folder(shelf)
+			at := folder + "/" + stem + ".md"
+			if l.Rewrites() {
+				at = l.Target
+			}
+			if b.MayWrite(at, content) != nil {
+				gone = b.Forgotten(at, n)
+			}
+			if !l.Rewrites() && denied == "" {
+				if w := knew(at); w != nil && w.Kind == store.Corrected && isNews(*w) {
+					denied = w.Path
+				} else if w := b.OnSubject(news(shelf), at, n); w != nil {
+					denied = w.Path
+				}
+			}
+		}
 		switch {
+		case gone != "":
+			ln.Outcome, ln.Reason, ln.Why = store.NoteDropped, store.UserForgot, forgotWhy(gone)
 		case l.Action == memory.None:
 			ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, "ya-en-cerebro", l.Why, l.Target
 		case says != "":
 			ln.Outcome, ln.Reason, ln.Why = store.NoteDropped, memory.Stated, "it reads as how work stands: "+says
 		case judged && !v.Keep:
 			ln.Outcome, ln.Reason, ln.Why = store.NoteDropped, v.Reason, v.Why
+		case denied != "":
+			ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, store.UserCorrected, correctedWhy, denied
+		case l.Rewrites() && unaware(l.Target):
+			ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, store.UserCorrected, correctedWhy, l.Target
+		case l.Rewrites() && s.tooLong(l.Target):
+			ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, store.NoteTooLong, tooLongWhy(l.Target), l.Target
 		case l.Rewrites():
+			if w, ok := corrected[l.Target]; ok && outran(given, w) {
+				if _, still := lead.Without(n, w.Said); still {
+					ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, store.UserCorrected, leadWhy, l.Target
+					break
+				}
+				// Its reviewer read the note as the task did: the change waits for one that reads it as it is now.
+				judged = false
+			}
 			ln.Reason, ln.Why = store.WaitsChange, cmp.Or(v.Why, l.Why)
 			if l.Action == memory.Merge {
 				ln.Reason = store.WaitsMerge
@@ -242,6 +345,10 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 			switch {
 			case errors.Is(err, memory.ErrTaken):
 				taken := pathNamed(shelf, stem)
+				if s.tooLong(taken) {
+					ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, store.NoteTooLong, tooLongWhy(taken), taken
+					break
+				}
 				if !judged {
 					if was, ok := came[shelf+"/"+stem]; ok && (was.Outcome != store.NoteWaiting || was.Path != "") {
 						continue
@@ -249,9 +356,15 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 					ln.Outcome, ln.Reason, ln.Why, ln.Path, ln.Unjudged = store.NoteDropped, "ya-en-cerebro", "the brain has a note of that name, "+taken, taken, true
 					break
 				}
+				if unaware(taken) {
+					ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, store.UserCorrected, correctedWhy, taken
+					break
+				}
 				ln.Reason, ln.Why = store.WaitsChange, v.Why
 				s.rewrite(&it, &ln, taken, content)
 				items = append(items, it)
+			case errors.Is(err, memory.ErrSimilar) && len(similar) > 0 && unaware(similar[0]):
+				ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, store.UserCorrected, correctedWhy, similar[0]
 			case errors.Is(err, memory.ErrSimilar) && len(similar) > 0:
 				f, ferr := s.Store.BrainFile(similar[0])
 				folded, merr := memory.Fold(f.Content, content)
@@ -289,12 +402,15 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 				items = append(items, it)
 			}
 		}
+		if ln.Outcome == store.NoteDropped && (ln.Reason == store.UserCorrected || ln.Reason == store.UserForgot) {
+			denials = append(denials, again...)
+		}
 		outcomes = append(outcomes, ln)
 	}
 	if wrote && !known {
 		s.linkShelf(ctx, t.Source, project)
 	}
-	proposal := s.proposeLearned(ctx, t, items, project, known || wrote)
+	proposal := s.proposeLearned(ctx, t, items, denials, project, known || wrote)
 	for i := range outcomes {
 		if outcomes[i].Outcome == store.NoteWaiting {
 			outcomes[i].Proposal = proposal
@@ -307,6 +423,30 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 	}
 }
 
+// saidAgain are the notes of a task's proposals that wait which say what a lesson does, as when the task goes on with
+// another agent that reads them, and the version of the brain the lesson comes from: the oldest of theirs, or else last,
+// the one the task was given last. One it says otherwise is of an agent that read what the user said since.
+func saidAgain(l memory.Lesson, waited []store.Proposal, last int64) (again []store.Item, given int64) {
+	words := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	given = last
+	says := words(l.Body)
+	if says == "" {
+		return nil, given
+	}
+	for _, p := range waited {
+		for _, it := range p.Items {
+			if it.Kind != store.ItemNote || !strings.Contains(words(it.Note), says) {
+				continue
+			}
+			again = append(again, it)
+			if it.Given != 0 && (given == 0 || it.Given < given) {
+				given = it.Given
+			}
+		}
+	}
+	return again, given
+}
+
 // pathNamed is where a shelf of the brain has the note of a name.
 func pathNamed(shelf, stem string) string {
 	folder, _ := wongmemory.Folder(shelf)
@@ -317,7 +457,7 @@ func pathNamed(shelf, stem string) string {
 // of it.
 func (s *Strange) keepLearned(it store.Item, ln *store.LearnedNote, why string) {
 	if _, _, err := s.keepChange([]store.Item{it}); err != nil {
-		ln.Outcome, ln.Reason, ln.Why = store.NoteDropped, store.FailsChecks, err.Error()
+		ln.Outcome, ln.Reason, ln.Why = store.NoteDropped, refusal(err), err.Error()
 		return
 	}
 	ln.Outcome, ln.Reason, ln.Why = store.NoteKept, "", cmp.Or(why, ln.Why)
@@ -334,6 +474,16 @@ func (s *Strange) rewritable(p string, everywhere bool) bool {
 	return err == nil
 }
 
+// tooLong says whether the note at p is one the agents that learn are not shown whole, so that none writes it again.
+func (s *Strange) tooLong(p string) bool {
+	f, err := s.Store.BrainFile(p)
+	return err == nil && len(f.Content) > memory.WholeNote
+}
+
+func tooLongWhy(p string) string {
+	return fmt.Sprintf("%s has over %d bytes, more than an agent is shown of a note, so none writes it again", p, memory.WholeNote)
+}
+
 // rewrite makes an item, and what came of its lesson, a change to the note of the brain at p, to read as content,
 // over the version it has now.
 func (s *Strange) rewrite(it *store.Item, ln *store.LearnedNote, p string, content []byte) {
@@ -345,10 +495,14 @@ func (s *Strange) rewrite(it *store.Item, ln *store.LearnedNote, p string, conte
 }
 
 // proposeLearned proposes the notes a task learned that wait for the user, on the task's one proposal, and returns its
-// id, empty when it proposed none. Unless linked, it ties the task's repository to project in remotes.yaml.
-func (s *Strange) proposeLearned(ctx context.Context, t store.Task, items []store.Item, project string, linked bool) string {
+// id, empty when it proposed none. Those that waited and are denied now wait no more. Unless linked, it ties the task's
+// repository to project in remotes.yaml.
+func (s *Strange) proposeLearned(ctx context.Context, t store.Task, items, denied []store.Item, project string, linked bool) string {
+	over := func(it store.Item) bool {
+		return s.inBrain(it) || slices.ContainsFunc(denied, func(d store.Item) bool { return reflect.DeepEqual(d, it) })
+	}
 	if len(items) == 0 {
-		s.dropKept(t.ID)
+		s.dropWaiting(t.ID, over)
 		return ""
 	}
 	why := fmt.Sprintf("What task %s (%s) learned, to keep in your brain.", t.ID, clip(firstLine(t.Text), 80))
@@ -360,7 +514,7 @@ func (s *Strange) proposeLearned(ctx context.Context, t store.Task, items []stor
 		if err != nil {
 			return ""
 		}
-		p := store.Proposal{Task: t.ID, Why: why, Items: onePerNote(s.carry(items, pending))}
+		p := store.Proposal{Task: t.ID, Why: why, Items: onePerNote(carry(items, pending, over))}
 		made, err := s.Store.ReplacePending(p, ids(pending))
 		if err == nil && !linked {
 			s.linkShelf(ctx, t.Source, project)
@@ -377,15 +531,15 @@ func (s *Strange) proposeLearned(ctx context.Context, t store.Task, items []stor
 	return ""
 }
 
-// dropKept takes out of a task's proposals that wait the new notes the brain has now, as one kamar kept on its own
+// dropWaiting takes out of a task's proposals that wait the items that are over, as a new note kamar kept on its own
 // after it waited; a proposal left without items is superseded.
-func (s *Strange) dropKept(task string) {
+func (s *Strange) dropWaiting(task string, over func(store.Item) bool) {
 	pending, err := s.Store.PendingOf(task)
 	if err != nil {
 		return
 	}
 	for _, p := range pending {
-		left := slices.DeleteFunc(slices.Clone(p.Items), s.inBrain)
+		left := slices.DeleteFunc(slices.Clone(p.Items), over)
 		switch {
 		case len(left) == len(p.Items):
 		case len(left) == 0:
@@ -394,7 +548,7 @@ func (s *Strange) dropKept(task string) {
 			err = s.Store.SetItems(p.ID, left)
 		}
 		if err != nil {
-			log.Printf("taking the notes kamar kept out of proposal %s: %v", p.ID, err)
+			log.Printf("taking what waits no more out of proposal %s: %v", p.ID, err)
 		}
 	}
 }
@@ -664,8 +818,8 @@ func ids(ps []store.Proposal) []string {
 }
 
 // carry is items with those of the older proposals, the newest first, that none of items or of a newer one names,
-// and that the brain does not have yet.
-func (s *Strange) carry(items []store.Item, older []store.Proposal) []store.Item {
+// and that are not over.
+func carry(items []store.Item, older []store.Proposal, over func(store.Item) bool) []store.Item {
 	out := slices.Clone(items)
 	seen := map[string]bool{}
 	for _, it := range out {
@@ -673,7 +827,7 @@ func (s *Strange) carry(items []store.Item, older []store.Proposal) []store.Item
 	}
 	for i := len(older) - 1; i >= 0; i-- {
 		for _, it := range older[i].Items {
-			if k := itemKey(it); !seen[k] && !s.inBrain(it) {
+			if k := itemKey(it); !seen[k] && !over(it) {
 				seen[k] = true
 				out = append(out, it)
 			}
@@ -757,7 +911,7 @@ func (s *Strange) JoinPending() (int, error) {
 			continue
 		}
 		newest, older := pending[len(pending)-1], pending[:len(pending)-1]
-		newest.Items = s.carry(newest.Items, older)
+		newest.Items = carry(newest.Items, older, s.inBrain)
 		if _, err := s.Store.ReplacePending(newest, ids(older)); err != nil {
 			return n, err
 		}

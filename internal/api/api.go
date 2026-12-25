@@ -104,6 +104,8 @@ type Server struct {
 	// PreferencesFor, when set, are the user's own notes, which only the learning of a computer's task weighs what it
 	// learned against, as the queue's does.
 	PreferencesFor func(ctx context.Context, t store.Task) map[string]string
+	// NoteWordsFor, when set, is what the user said of the notes they corrected, as the queue's is.
+	NoteWordsFor func(ctx context.Context, t store.Task) map[string]string
 	// ShelvesFor, when set, are the shelves of the brain of a computer's task's repository, as the queue's are.
 	ShelvesFor func(ctx context.Context, t store.Task) []string
 	// DecisionsFor, when set, are the decision notes of a computer's task's project, as the queue's are.
@@ -464,6 +466,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/wong/changes/{seq}/undo", s.undoChange)
 	paired("POST /api/wong/changes/{seq}/restore", s.restoreChange)
 	paired("POST /api/wong/notes/{op}", s.noteOp)
+	paired("GET /api/wong/words", s.noteWords)
 	paired("POST /api/wong/ops/{op}/undo", s.undoOp)
 	paired("GET /api/wong/week", s.wongWeek)
 	paired("GET /api/wong/skills", s.wongSkills)
@@ -472,6 +475,7 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/brain", s.getBrain)
 	paired("GET /api/brain/note", s.getBrainNote)
 	paired("GET /api/brain/changes", s.brainChanges)
+	paired("GET /api/brain/version", s.brainVersion)
 	paired("GET /api/brain/upkeep", s.brainUpkeep)
 	paired("POST /api/brain/check", s.checkBrain)
 	paired("POST /api/brain/linear", s.brainLinear)

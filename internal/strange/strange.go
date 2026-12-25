@@ -46,7 +46,10 @@ type Strange struct {
 	rest     rest
 	soonOnce sync.Once
 	soonC    chan struct{}
-	marks    noteMarks
+	// rewriteC has KeepRewritten look at the notes the user corrected at once.
+	rewriteOnce sync.Once
+	rewriteC    chan struct{}
+	marks       noteMarks
 }
 
 // settings are Claude Code's for Strange's agents: no memory of the user's own.

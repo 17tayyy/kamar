@@ -165,6 +165,7 @@ func newServeCmd() *cobra.Command {
 			w.Exec.NotesFor = st.NotesFor
 			w.Exec.BrainFor = st.BrainFor
 			w.Exec.PreferencesFor = st.PreferencesFor
+			w.Exec.NoteWordsFor = st.NoteWordsFor
 			w.Exec.ShelvesFor = st.ShelvesFor
 			w.Exec.DecisionsFor = st.DecisionsFor
 			w.Exec.ShelfNotesFor = st.ShelfNotesFor
@@ -186,7 +187,7 @@ func newServeCmd() *cobra.Command {
 			apps.OnFinish, apps.OnStart, apps.NotesFor, apps.BrainFor = w.Exec.OnFinish, w.Exec.OnStart, st.NotesFor, st.BrainFor
 			apps.OnPlanned, apps.IssueFor = w.Exec.OnPlanned, w.Exec.IssueFor
 			apps.ShelvesFor, apps.DecisionsFor, apps.PreferencesFor = st.ShelvesFor, st.DecisionsFor, st.PreferencesFor
-			apps.ShelfNotesFor = st.ShelfNotesFor
+			apps.ShelfNotesFor, apps.NoteWordsFor = st.ShelfNotesFor, st.NoteWordsFor
 			accounts := chatAccounts(af.claude, k.data, func() string { return cfg.Get().Chat.ClaudeConfig },
 				func(_ context.Context, r account.Report) ([]string, error) {
 					if err := apps.KeepAccount("", r); err != nil {
@@ -343,6 +344,11 @@ func newServeCmd() *cobra.Command {
 				defer close(reviewed)
 				st.KeepReviewed(ctx, 2*time.Minute, time.Minute)
 			}()
+			rewritten := make(chan struct{})
+			go func() {
+				defer close(rewritten)
+				st.KeepRewritten(ctx, time.Minute)
+			}()
 			shelved := make(chan struct{})
 			go func() {
 				defer close(shelved)
@@ -400,6 +406,7 @@ func newServeCmd() *cobra.Command {
 			wt.Wait()
 			<-kept
 			<-reviewed
+			<-rewritten
 			<-shelved
 			<-readied
 			<-alone

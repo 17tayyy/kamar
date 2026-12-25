@@ -2,7 +2,7 @@
 
 Once a day, at `librarian.at`, kamar's librarian keeps every shelf of the brain. On its own, each kind as one change of
 the brain's history, it fills the notes' `keys`, rewrites the description of the notes given often and never read,
-archives the notes nobody touched in `librarian.idle_weeks` weeks (never a preference) and writes the shelf's map into
+archives the notes nobody touched in `librarian.idle_weeks` weeks (never a preference, nor a note the user corrected) and writes the shelf's map into
 its `MEMORY.md`. Merging the notes on one subject, fixing the notes to review and rewriting the notes of state as a
 pitfall or a decision, or archiving them, go to the reviewer of the notes: kamar keeps what it approves and drops the
 rest. Its agents go through all there is to do while the plan is under the limits that pause the queue, and go on once
