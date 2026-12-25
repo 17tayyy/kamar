@@ -91,7 +91,10 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
   reviewer of the notes turned one down. With `$V api POST /settings '{"review_notes":false}'`, a second task that says `[learn]` has one that waits
   for the user, which leads nowhere, and folds the other, whose name the first task took, as already in the brain: `$V mcp decide decide_proposal '{"id":"<its proposal>","decision":"approve"}'` settles it. An answer
   given on the web goes 5 s later, for it can be undone: `sleep=5500` before the journey ends. A flag `learned:<id>` written with `sqlite3`, with the server stopped, gives any task the ones it needs. With that flag deleted while a note waits, the
-  task is as one of before kamar wrote it down: once its proposal is approved it still shows the note, with its link.
+  task is as one of before kamar wrote it down: once its proposal is approved it still shows the note, with its link. For one whose place a fix
+  takes, end `projects/demo/tests-run-offline.md` with a link to a note that does not exist and `$V api POST /brain/check`; a task that says `[learn]` has a change to it
+  that waits, and after `$V api POST /brain/fix '{"path":"projects/demo/tests-run-offline.md"}'` that one is folded, as another proposal on that note took its place.
+  Edit the note before its change is approved instead, and it is folded as one that fails the checks, and waits again once the task is asked for changes and ends.
 - **The lists.** `"click=[data-page=brain]" "click=[data-brain-by]" "click=[data-by-choice=useful]" "wait=[data-list=useful] [data-helped]"
   "click=[data-brain-by]" "click=[data-by-choice=failing]" "click=[data-fail-task] >> nth=0" "wait=[data-work-body]" press=Escape
   "click=[data-brain-by]" "click=[data-by-choice=unused]" "wait=[data-list=unused]"`. «Not used» has the two of the seed of two months ago, `releases-go-by-tags` and `old-greeting-was-bash`,
