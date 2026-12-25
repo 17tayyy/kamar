@@ -27,12 +27,24 @@ export function whyNot(s: SettingNow, e: unknown): string {
       return said("set.no.type." + (data.whole ? "whole" : data.type)) ?? t("set.no.other", { why: e.message });
     case "form":
       return said("set.no.form." + data.form) ?? t("set.no.other", { why: e.message });
+    case "connected":
+      return t("set.held");
     case "empty":
       return t("set.no.empty");
     case "file":
       return t("set.no.file");
   }
   return t("set.no.other", { why: e.message });
+}
+
+// trackerRefused is why kamar did not take an error tracker, and which of its fields is wrong.
+export function trackerRefused(e: unknown): { field?: string; why: string } {
+  if (!(e instanceof ApiError)) return { why: t("set.no.lost") };
+  const { field, repeats } = (e.data.data || {}) as { field?: string; repeats?: number };
+  if (e.data.code === "gone") return { why: t("set.t.no.gone") };
+  if (e.data.code === "file") return { why: t("set.no.file") };
+  if (repeats) return { field: "name", why: t("set.t.no.repeats") };
+  return { field, why: said("set.t.no." + field) ?? t("set.no.other", { why: e.message }) };
 }
 
 export const refuse = (s: SettingNow, why: string) => void toast(why, { kind: "error", sub: wordsOf(s).label });

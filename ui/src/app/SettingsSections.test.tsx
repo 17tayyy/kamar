@@ -1,0 +1,453 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { SettingsData } from "~/data/settingsWindow";
+import type { Alert } from "~/data/work";
+import { endTimers } from "./endTimers";
+import { settingsDouble } from "./settingsDouble";
+
+type Root = import("react-dom/client").Root;
+
+const frame = { projects: [], waiting: 0, pulls: 0, computers: [], accounts: [] };
+const board = { ideas: [], issues: [], working: [], waiting: [], ended: [], projects: [] };
+
+let asked: string[] = [];
+let sent: [string, Record<string, unknown>][] = [];
+let now: SettingsData;
+let refuses: Record<string, { status: number; body: unknown }> = {};
+let gone: string[] = [];
+let root: Root | undefined;
+let box: HTMLElement;
+let act: typeof import("react").act;
+
+endTimers();
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  localStorage.clear();
+  localStorage.setItem("kamar.app.new", "on");
+  [asked, sent, gone, refuses] = [[], [], [], {}];
+  now = settingsDouble();
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal(
+    "EventSource",
+    class {
+      close() {}
+    },
+  );
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    const path = url.replace("/api", "");
+    if (init?.method === "POST") {
+      if (path === "/presence") return Response.json({});
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      sent.push([path, body]);
+      if (refuses[path]) return Response.json(refuses[path].body, { status: refuses[path].status });
+      if (path === "/settings/one") {
+        const { withValue } = await import("~/data/settingsWindow");
+        now = withValue(now, String(body.key), body.value);
+      }
+      return Response.json(path === "/github/connect" ? { url: "#to-github" } : {});
+    }
+    asked.push(path);
+    const page = path.split("?")[0];
+    return Response.json(page === "/settings/window" ? now : page === "/frame" ? frame : page === "/board" ? board : page === "/me" ? {} : []);
+  });
+});
+
+afterEach(async () => {
+  if (root) await act(async () => root!.unmount());
+  root = undefined;
+  box?.remove();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  delete (navigator as { serviceWorker?: unknown }).serviceWorker;
+});
+
+const settle = (ms = 0) => act(() => new Promise<void>((done) => setTimeout(done, ms)));
+
+async function open(address: string) {
+  if (root) await act(async () => root!.unmount());
+  box?.remove();
+  history.replaceState(null, "", address);
+  vi.resetModules();
+  act = (await import("react")).act;
+  const { createRoot } = await import("react-dom/client");
+  const { App } = await import("~/App");
+  box = document.body.appendChild(document.createElement("div"));
+  root = createRoot(box);
+  await act(async () => root!.render(<App />));
+  await settle(20);
+}
+
+const $ = <E extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<E>(selector);
+const all = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)];
+const click = async (selector: string) => {
+  const el = $(selector);
+  expect(el, selector).not.toBeNull();
+  await act(async () => el!.click());
+  await settle(10);
+};
+const row = (id: string) => `[data-row="${id}"]`;
+const type = (selector: string, words: string) =>
+  act(async () => {
+    const el = $<HTMLInputElement>(selector)!;
+    el.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, words);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+const leave = () => act(async () => (document.activeElement as HTMLElement).blur());
+const toasts = () => $('[aria-live="polite"]')?.textContent ?? "";
+const undo = () =>
+  act(async () =>
+    all('[aria-live="polite"] button')
+      .find((b) => b.textContent!.includes("Undo"))!
+      .click(),
+  );
+const at = () => location.pathname + location.search + location.hash;
+const said = (path: string) => sent.filter(([p]) => p === path).map(([, body]) => body);
+const onDevice = () => JSON.stringify({ ...localStorage });
+const isOn = (id: string) => $(`${row(id)} [role="switch"]`)!.getAttribute("aria-checked");
+
+// aBrowser is one that takes notifications as each of them does.
+function aBrowser({ secure = true, push = true, permission = "default", has = true, agent = "", subscribed = false } = {}) {
+  vi.stubGlobal("isSecureContext", secure);
+  let sub: object | null = null;
+  const made = {
+    endpoint: "https://push.example.com/1",
+    options: {},
+    toJSON: () => ({ endpoint: "https://push.example.com/1", keys: { p256dh: "k", auth: "a" } }),
+    unsubscribe: async () => ((sub = null), true),
+  };
+  if (subscribed) sub = made;
+  const shown = vi.fn();
+  if (has) vi.stubGlobal("Notification", Object.assign(shown, { permission, requestPermission: async () => "granted" }));
+  if (push) {
+    vi.stubGlobal("PushManager", class {});
+    const reg = { scope: location.origin + "/", pushManager: { getSubscription: async () => sub, subscribe: async () => (sub = made) } };
+    Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: { getRegistrations: async () => [reg], register: async () => reg, addEventListener() {} } });
+  }
+  if (agent) vi.spyOn(navigator, "userAgent", "get").mockReturnValue(agent);
+  return shown;
+}
+const mine = { endpoint: "https://push.example.com/1", service: "push.example.com" };
+
+test.each<[string, Parameters<typeof aBrowser>[0] | undefined, string, string[]]>([
+  ["push", { subscribed: true, permission: "granted" }, "Through push.example.com", ["try", "off"]],
+  ["open", { push: false, permission: "granted" }, "only arrive while kamar is open", ["try", "off"]],
+  ["off", {}, "Turn them on", ["on"]],
+  ["offOpen", { push: false }, "will only arrive while kamar is open", ["on"]],
+  ["blocked", { permission: "denied" }, "allow them for this page", []],
+  ["insecure", { secure: false, permission: "denied" }, "https://", []],
+  ["install", { has: false, agent: "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0)" }, "Add to Home Screen", []],
+  ["none", { has: false }, "open kamar in another", []],
+  ["noKeys", {}, "could not make the keys", []],
+])("this device says that it is %s with its notifications, and what can be done", async (taking, browser, words, can) => {
+  aBrowser(browser);
+  if (taking === "push") now.notices.push.subscriptions = [mine];
+  if (taking === "open") localStorage.setItem("kamar.notify.open", "1");
+  if (taking === "noKeys") now.notices.push = { ready: false, subscriptions: [] };
+  await open("/?settings=notices");
+  expect($("[data-taking]")!.dataset.taking).toBe(taking);
+  expect($(row("device"))!.textContent).toContain(words);
+  expect(all(`${row("device")} [data-do]`).map((b) => b.dataset.do)).toEqual(can);
+});
+
+test("notifications are turned on by a press, tried and turned off, and one that fails says why", async () => {
+  aBrowser();
+  await open("/?settings=notices");
+  await click(`${row("device")} [data-do=on]`);
+  expect(said("/push/subscribe")).toHaveLength(1);
+  // It says so before kamar's next answer has it.
+  expect($("[data-taking]")!.dataset.taking).toBe("push");
+  await click(`${row("device")} [data-do=try]`);
+  expect(said("/push/test")).toHaveLength(1);
+  refuses["/push/test"] = { status: 502, body: { error: "the push service said no" } };
+  await click(`${row("device")} [data-do=try]`);
+  expect(toasts()).toContain("the push service said no");
+  await click(`${row("device")} [data-do=off]`);
+  expect(said("/push/unsubscribe")).toHaveLength(1);
+  expect($("[data-taking]")!.dataset.taking).toBe("off");
+});
+
+test("where they only come with kamar open, one is tried on the device itself", async () => {
+  const shown = aBrowser({ push: false, permission: "granted" });
+  localStorage.setItem("kamar.notify.open", "1");
+  await open("/?settings=notices");
+  await click(`${row("device")} [data-do=try]`);
+  expect([shown.mock.calls.length, said("/push/test").length]).toEqual([1, 0]);
+});
+
+test("six types go at once, two switches in a row are both kept, and one kamar refuses goes back", async () => {
+  await open("/?settings=notices");
+  const types = ["serious", "question", "secret", "pull", "failed", "report"].map((k) => "notify-on-" + k);
+  expect(all("[data-row]").map((r) => r.dataset.row)).toEqual(["device", ...types, "notify-summary", "looking"]);
+  await act(async () => {
+    $(`${row("notify-on-pull")} [role="switch"]`)!.click();
+    $(`${row("notify-on-report")} [role="switch"]`)!.click();
+  });
+  await settle(30);
+  expect(said("/settings/one")).toEqual([
+    { key: "notify.on.pull", value: false },
+    { key: "notify.on.report", value: false },
+  ]);
+  expect(types.map(isOn)).toEqual(["true", "true", "true", "false", "true", "false"]);
+  refuses["/settings/one"] = { status: 400, body: { error: "no", code: "file" } };
+  await click(`${row("notify-on-failed")} [role="switch"]`);
+  await settle(20);
+  expect(isOn("notify-on-failed")).toBe("true");
+  expect(toasts()).toContain("kamar.yaml has a mistake");
+});
+
+test("the morning summary is turned on with an hour, which it keeps when it is turned off", async () => {
+  await open("/?settings=notices");
+  const summary = row("notify-summary");
+  expect($(summary)!.textContent).toContain("Morning summary");
+  expect($(`${summary} input`)).toBeNull();
+  await click(`${summary} [role="switch"]`);
+  await type(`${summary} input`, "08:15");
+  await leave();
+  await settle(20);
+  await click(`${summary} [role="switch"]`);
+  await click(`${summary} [role="switch"]`);
+  expect(said("/settings/one").map((b) => b.value)).toEqual(["09:00", "08:15", "off", "08:15"]);
+});
+
+test("the webhook says its server and whether it signs, and nothing written in it stays on the device", async () => {
+  await open("/?settings=notices");
+  await click("[data-fold]");
+  await click(`${row("notify-webhook-url")} [data-do=write]`);
+  await type(`${row("notify-webhook-url")} input`, "https://hooks.example.com/services/hush");
+  await click(`${row("notify-webhook-url")} [data-save]`);
+  await settle(30);
+  expect($(row("notify-webhook-url"))!.textContent).toContain("hooks.example.com");
+  refuses["/settings/one"] = { status: 500, body: { error: "no room" } };
+  await click(`${row("notify-webhook-secret")} [data-do=write]`);
+  await type(`${row("notify-webhook-secret")} input`, "hush-too");
+  await click(`${row("notify-webhook-secret")} [data-save]`);
+  // It stays in its field to try again, and nowhere else.
+  expect($<HTMLInputElement>(`${row("notify-webhook-secret")} input`)!.value).toBe("hush-too");
+  expect(document.body.textContent).not.toContain("hush");
+  expect(onDevice()).toContain("hooks.example.com");
+  expect(onDevice()).not.toContain("hush");
+});
+
+test("devices are this one, the others and the computers, and one is removed with a way back", async () => {
+  await open("/?settings=devices");
+  expect($(row("device-d1"))!.textContent).toContain("In use now");
+  expect($(row("device-d2"))!.textContent).toContain("it gets the notifications");
+  expect($("[data-computers]")!.textContent).toContain("desk");
+  expect($(row("device-d1") + " [data-do=leave]")).not.toBeNull();
+  await click(row("device-d2") + " [data-do=remove]");
+  expect($(row("device-d2"))).toBeNull();
+  await undo();
+  expect($(row("device-d2"))).not.toBeNull();
+  expect(sent).toEqual([]);
+  const copied = vi.fn(async () => {});
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: copied } });
+  await click("[data-do=copy]");
+  expect(copied).toHaveBeenCalledWith(location.origin + "/");
+  delete (navigator as { clipboard?: unknown }).clipboard;
+  await click("[data-do=copy]");
+  expect(toasts()).toContain("copy it by hand");
+});
+
+test("what is removed goes once there is no undoing it, and comes back when kamar refuses", async () => {
+  now.connections.linear = { state: "saved", who: "Ada" };
+  refuses["/devices/d3/remove"] = { status: 500, body: { error: "it would not go" } };
+  await open("/?settings=devices");
+  await click(row("device-d2") + " [data-do=remove]");
+  await click(row("device-d3") + " [data-do=remove]");
+  await click('[data-section="connections"]');
+  await click("[data-connection=linear]");
+  expect($(row("key-linear"))!.textContent).toContain("as Ada");
+  await click(row("key-linear") + " [data-do=remove]");
+  expect($(row("key-linear"))!.textContent).toContain("Not connected");
+  await click("[data-back]");
+  await click("[data-connection=errors]");
+  await click(row("tracker-production") + " [data-do=remove]");
+  expect($("[data-none]")).not.toBeNull();
+  now.devices.devices.pop();
+  await settle(5_200);
+  expect(sent).toEqual([
+    ["/devices/d2/remove", {}],
+    ["/devices/d3/remove", {}],
+    ["/settings/keys", { name: "linear", remove: true }],
+    ["/settings/tracker", { was: "production", remove: true }],
+  ]);
+  expect(toasts()).toContain("it would not go");
+  await click('[data-section="devices"]');
+  expect($(row("device-d3"))).not.toBeNull();
+}, 15_000);
+
+test("with nothing but this device and nothing connected, each says so", async () => {
+  now.devices = { devices: [now.devices.devices[0]], computers: [] };
+  now.connections.github = { connected: false, accounts: null, keys: [], held: false };
+  now.connections.trackers = [];
+  await open("/?settings=devices");
+  expect($("[data-says=alone]")).not.toBeNull();
+  expect($("[data-computers]")).toBeNull();
+  await click('[data-section="connections"]');
+  expect(all("[data-connection] [data-mark]").map((m) => m.textContent)).toEqual(["Not connected", "Not connected", "None"]);
+  await click("[data-connection=errors]");
+  expect($("[data-none]")!.textContent).toBe("No error trackers yet.");
+});
+
+test("a window kamar does not answer says why in each of the three", async () => {
+  vi.stubGlobal("fetch", async (url: string) =>
+    url.includes("/settings/window")
+      ? Response.json({ error: "the store is closed" }, { status: 500 })
+      : Response.json(url.includes("/frame") ? frame : url.includes("/board") ? board : {}),
+  );
+  for (const section of ["notices", "devices", "connections/github"]) {
+    localStorage.removeItem("kamar.kept:/settings/window");
+    await open("/?settings=" + section);
+    expect($("[data-settings]")!.textContent, section).toContain("the store is closed");
+  }
+});
+
+test("a connection opens inside, and its arrow and Back go to all of them", async () => {
+  await open("/pulls?settings=connections");
+  for (const back of [() => click("[data-back]"), () => act(async () => history.back())]) {
+    await click("[data-connection=github]");
+    expect([at(), $("[data-settings] h1")!.textContent]).toEqual(["/pulls?settings=connections/github", "GitHub"]);
+    await back();
+    await settle(30);
+    expect([at(), $("[data-settings] h1")!.textContent]).toEqual(["/pulls?settings=connections", "Connections"]);
+  }
+  await click("[data-connection=linear]");
+  await click("[data-close]");
+  await settle(30);
+  expect(at()).toBe("/pulls");
+  // Opened by its address there is nothing to go back to: the arrow leads there too.
+  await open("/pulls?settings=connections/linear");
+  await click("[data-back]");
+  expect(at()).toBe("/pulls?settings=connections");
+  expect(asked.filter((p) => p.startsWith("/settings") || p.startsWith("/devices") || p.startsWith("/push") || p === "/github").every((p) => p === "/settings/window")).toBe(true);
+});
+
+test("GitHub says how it is, whose each key is and why its address is held", async () => {
+  await open("/?settings=connections/github");
+  expect($(row("key-github-acme"))!.textContent).toContain("as octocat");
+  await click("[data-fold]");
+  expect($(row("github-web"))!.textContent).toContain("cannot be changed");
+  expect(all("[data-row]").map((r) => r.dataset.row)).toEqual([
+    "github",
+    "key-github-acme",
+    "key-new",
+    "github-label",
+    "github-every",
+    "github_token_notice",
+    "github-web",
+    "github-api",
+  ]);
+  now.connections.github = { connected: true, login: "octocat", accounts: null, keys: [{ name: "github", state: "unknown" }], held: true };
+  await open("/?settings=connections/github");
+  expect($(row("github"))!.textContent).toContain("not known yet on which accounts");
+  expect($(row("key-github"))!.textContent).toContain("asking whose it is");
+  await click(row("github") + " [data-do=disconnect]");
+  expect($(row("github"))!.textContent).toContain("Connect GitHub");
+  await undo();
+  expect($(row("github"))!.textContent).toContain("Connected as octocat");
+});
+
+test("connecting GitHub leaves with the address of the window, and says how it went as it comes back", async () => {
+  await open("/tasks?filter=report&settings=connections/github");
+  await click(row("github") + " [data-do=connect]");
+  expect(said("/github/connect")).toEqual([{ origin: location.origin, back: "/tasks?filter=report&settings=connections/github" }]);
+
+  now.connections.github = { connected: true, login: "octocat", accounts: ["octocat", "acme"], keys: [], held: true };
+  await open("/tasks?filter=report&settings=connections/github&github=connected");
+  await settle(20);
+  expect(at()).toBe("/tasks?filter=report&settings=connections/github");
+  expect(toasts()).toContain("GitHub connected");
+  expect($(row("github"))!.textContent).toContain("on octocat, acme");
+  await click("[data-close]");
+  await settle(30);
+  expect(at()).toBe("/tasks?filter=report");
+
+  now.connections.github = { connected: false, accounts: null, keys: [], held: false };
+  for (const address of ["/tasks?settings=connections/github&github=failed", "/settings/github?github=connected"]) {
+    await open(address);
+    await settle(20);
+    expect(at()).toMatch(/\?settings=connections\/github$/);
+    expect(toasts()).toContain("GitHub was not connected");
+  }
+});
+
+test("a key is saved for its owner, and one that does not work stays in its field and nowhere else", async () => {
+  await open("/?settings=connections/github");
+  await click(row("key-new") + " [data-do=add-key]");
+  await type('[aria-label^="Organization"]', "Globex");
+  await type('[aria-label="Key of GitHub"]', "hush-key");
+  refuses["/settings/keys"] = { status: 400, body: { error: "the key did not work: 401" } };
+  await click(row("key-new") + " [data-save]");
+  expect(toasts()).toContain("the key did not work");
+  expect($<HTMLInputElement>('[aria-label="Key of GitHub"]')!.value).toBe("hush-key");
+  expect(onDevice()).not.toContain("hush");
+  refuses = {};
+  await click(row("key-new") + " [data-save]");
+  expect(said("/settings/keys")[1]).toEqual({ name: "github:globex", key: "hush-key" });
+  expect($(row("key-new") + " form")).toBeNull();
+
+  await open("/?settings=connections/linear");
+  await click(row("key-linear") + " [data-do=write]");
+  await type(row("key-linear") + " input", "hush-linear");
+  await click(row("key-linear") + " [data-save]");
+  expect(said("/settings/keys")[2]).toEqual({ name: "linear", key: "hush-linear" });
+  expect(onDevice()).not.toContain("hush");
+});
+
+test("a tracker is added and changed whole, says what a new name leaves, and what is wrong with it", async () => {
+  await open("/?settings=connections/errors");
+  await click("[data-do=add-tracker]");
+  await type("[name=name]", "staging");
+  await type("[name=url]", "https://staging.example.com");
+  await type("[name=secret_name]", "the key itself");
+  refuses["/settings/tracker"] = { status: 400, body: { error: "token", code: "tracker", data: { number: 2, field: "secret_name" } } };
+  await click("[data-tracker-form] [data-save]");
+  expect($("[data-tracker-form] [role=alert]")!.textContent).toContain("and not the key");
+  expect($("[name=secret_name]")!.getAttribute("aria-invalid")).toBe("true");
+  refuses = {};
+  await type("[name=secret_name]", "STAGING_TOKEN");
+  await click("[data-tracker-form] [data-save]");
+  expect(said("/settings/tracker")[1]).toEqual({ was: "", tracker: { name: "staging", url: "https://staging.example.com", secret_name: "STAGING_TOKEN" } });
+  expect($("[data-tracker-form]")).toBeNull();
+
+  await click(row("tracker-production") + " [data-do=write]");
+  expect($("[data-renamed]")).toBeNull();
+  await type("[name=name]", "prod");
+  expect($("[data-renamed]")!.textContent).toContain("New errors");
+  await click("[data-tracker-form] [data-save]");
+  expect(said("/settings/tracker")[2]).toEqual({ was: "production", tracker: { name: "prod", url: "https://errors.example.com", secret_name: "ERRORS_TOKEN" } });
+});
+
+test("a tracker whose guard stopped shows its alert, with what to do and a way to try again", async () => {
+  const alert: Alert = {
+    key: "guard:g1",
+    kind: "guard",
+    ref: "g1",
+    name: "New errors",
+    fix: "token",
+    why: "401",
+    times: 3,
+    since: "2026-10-05T10:00:00Z",
+    at: "2026-10-05T10:20:00Z",
+  };
+  now.connections.trackers[0].alerts = [alert];
+  await open("/?settings=connections");
+  expect($("[data-connection=errors] [data-mark]")!.dataset.mark).toBe("bad");
+  await click("[data-connection=errors]");
+  expect($("[data-alert=token]")!.textContent).toContain("make a new one in the tracker");
+  await click("[data-alert] [data-do=again]");
+  expect(sent).toHaveLength(1);
+  // What the Inbox says of an alert leads to its place here.
+  const { alertSays } = await import("~/work/notices");
+  const { navigate } = await import("~/router");
+  for (const [a, to] of [
+    [{ ...alert, fix: "tracker" }, "/?settings=connections/errors"],
+    [{ ...alert, fix: "search" }, "/?settings=connections/errors"],
+    [{ ...alert, fix: "github" }, "/?settings=connections/github"],
+    [{ ...alert, kind: "github_token", fix: "renew" }, "/?settings=connections/github"],
+  ] as [Alert, string][]) {
+    await act(async () => navigate("/pulls"));
+    await act(async () => navigate(alertSays(a).to));
+    expect(at()).toBe(to);
+  }
+});

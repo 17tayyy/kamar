@@ -1,6 +1,6 @@
 import { Bell, Bot, Folder, Monitor, Plug, Settings, Smartphone, User, Zap, type LucideIcon } from "lucide-react";
-import { elsewhere, here, isHere, type Here, type Section } from "~/data/settingsAt";
-import type { OtherSetting, SettingNow, SettingsData } from "~/data/settingsWindow";
+import { connectionOfRow, connections, elsewhere, here, isHere, placeOfRow, type Connection, type Here, type Section } from "~/data/settingsAt";
+import { settingsOf, type OtherSetting, type SettingNow, type SettingsData } from "~/data/settingsWindow";
 import type { SettingText } from "~/data/work";
 import { locale, t, type Key } from "~/i18n";
 import { settingsPages } from "~/pages/SettingsPage";
@@ -34,9 +34,10 @@ export const sectionGroups: { group: Key; sections: { id: Section; icon: LucideI
 ];
 const order = sectionGroups.flatMap((g) => g.sections.map((s) => s.id));
 export const sectionName = (id: Section) => t(`set.s.${id}`);
+export const connectionName = (id: Connection) => t(`set.c.${id}`);
 
 // Own are the rows that are no setting of kamar.yaml: what is of this device, and what is only read or leads elsewhere.
-export type Own = "look" | "version" | "windows" | "file" | "agents-week" | "pauses" | "automatic";
+export type Own = "look" | "version" | "windows" | "file" | "agents-week" | "pauses" | "automatic" | "device" | "looking";
 
 export interface Row {
   key: string;
@@ -77,6 +78,17 @@ const groups: Record<Here, [Key | undefined, string[]][]> = {
     ["set.g.plan", ["pauses"]],
     ["set.g.watch", ["automatic"]],
   ],
+  notices: [
+    [undefined, ["device"]],
+    ["set.g.now", ["notify.on."]],
+    ["set.g.daily", ["notify.summary"]],
+    ["set.g.quiet", ["looking"]],
+  ],
+  devices: [],
+  connections: [
+    ["set.g.issues", ["github.label", "github.every", "linear.label", "linear.every"]],
+    ["set.g.expires", ["github_token_notice"]],
+  ],
 };
 const folds: Record<Here, [Key | undefined, string[]][]> = {
   general: [
@@ -91,8 +103,24 @@ const folds: Record<Here, [Key | undefined, string[]][]> = {
     ["set.g.notes", ["learn_notes", "brain.", "librarian.", "prompt_notes.", "note_use."]],
   ],
   auto: [["set.g.briefs", ["brief_wait", "briefs_per_day"]]],
+  notices: [
+    ["set.g.types", ["notify.on."]],
+    ["set.g.releases", ["notify.release."]],
+    ["set.g.webhook", ["notify.webhook."]],
+    ["set.g.system", ["notify.desktop."]],
+    ["set.g.contact", ["notify.contact"]],
+  ],
+  devices: [],
+  connections: [["set.g.address", ["github.web", "github.api"]]],
 };
-const own: Record<Here, Own[]> = { general: ["look", "version", "windows"], agents: ["agents-week"], auto: ["pauses", "automatic"] };
+const own: Record<Here, Own[]> = {
+  general: ["look", "version", "windows"],
+  agents: ["agents-week"],
+  auto: ["pauses", "automatic"],
+  notices: ["device", "looking"],
+  devices: [],
+  connections: [],
+};
 
 const spanish = locale.toLowerCase().startsWith("es");
 export const wordsOf = (o: { en: SettingText; es: SettingText }) => (spanish ? o.es : o.en);
@@ -105,6 +133,8 @@ export function phraseOf(desc: string): string {
 
 const settingRow = (s: SettingNow): Row => {
   const { label, desc } = wordsOf(s);
+  // The page of before calls it the summary of the day.
+  if (s.key === "notify.summary") return { key: s.key, label: t("set.morning"), says: t("set.morning.says"), all: [label, desc].join(". "), setting: s };
   return { key: s.key, label, says: phraseOf(desc), all: desc, setting: s };
 };
 const ownRow = (key: Own): Row => {
@@ -122,8 +152,9 @@ function grouped(rows: Row[], into: [Key | undefined, string[]][]): Group[] {
   return [...out, { rows: [...left] }].filter((g) => g.rows.length);
 }
 
-export function rowsOf(data: SettingsData, section: Here): Rows {
-  const all = data[section].settings;
+// rowsOf are the rows of a section or, with inside, of one of the connections.
+export function rowsOf(data: SettingsData, section: Here, inside?: Connection): Rows {
+  const all = settingsOf(data, section).filter((s) => !inside || connectionOfRow(s.key) === inside);
   const at = all.filter((s) => !s.folded).map(settingRow);
   const folded = all.filter((s) => s.folded).map(settingRow);
   if (section === "general") folded.push(ownRow("file"));
@@ -136,7 +167,8 @@ export interface Hit {
   label: string;
   says: string;
   section: Section;
-  // row is that of one of the window, none for the section itself, and to the address of what is not in the window.
+  // place is what opens in the window, row that of one of its settings, and to the address of what is not in it.
+  place: string;
   row?: string;
   to?: string;
 }
@@ -148,9 +180,6 @@ const pagesOf: Record<string, Section> = {
   secrets: "projects",
   projects: "projects",
   automerge: "projects",
-  github: "connections",
-  linear: "connections",
-  errors: "connections",
   schedules: "auto",
   guards: "auto",
 };
@@ -168,18 +197,24 @@ export function hitsOf(data: SettingsData | undefined, query: string): Hit[] {
     if (has(hit.label)) found.push({ hit, at: 0 });
     else if (has(hit.label + " " + all)) found.push({ hit, at: 1 });
   };
-  for (const id of order) look({ key: "section:" + id, label: sectionName(id), says: t("set.section"), section: id, to: isHere(id) ? undefined : elsewhere[id] });
+  for (const id of order) look({ key: "section:" + id, label: sectionName(id), says: t("set.section"), section: id, place: id, to: isHere(id) ? undefined : elsewhere[id] });
+  for (const id of connections) look({ key: "connection:" + id, label: connectionName(id), says: t("set.section"), section: "connections", place: "connections/" + id });
   for (const { label, to } of settingsPages()) {
     const section = pagesOf[to.slice(to.lastIndexOf("/") + 1)];
     if (!section || label === sectionName(section)) continue;
-    if (to.startsWith("/settings/")) look({ key: "section:" + to, label, says: t("set.section"), section, to });
-    else look({ key: "page:" + to, label, says: t("frame.auto"), section, to });
+    if (to.startsWith("/settings/")) look({ key: "section:" + to, label, says: t("set.section"), section, place: section, to });
+    else look({ key: "page:" + to, label, says: t("frame.auto"), section, place: section, to });
   }
   if (data) {
     for (const section of here) {
       const { groups, folded } = rowsOf(data, section);
-      for (const r of [...groups, ...folded].flatMap((g) => g.rows)) look({ key: r.key, label: r.label, says: r.says, section, row: anchor(r.key).slice("opt-".length) }, r.all);
+      for (const r of [...groups, ...folded].flatMap((g) => g.rows)) {
+        const row = anchor(r.key).slice("opt-".length);
+        look({ key: r.key, label: r.label, says: r.says, section, place: placeOfRow(row) ?? section, row }, r.all);
+      }
     }
+    for (const d of data.devices.devices) look({ key: "device:" + d.id, label: d.name, says: t("set.found.device"), section: "devices", place: "devices" });
+    for (const e of data.connections.trackers) look({ key: "tracker:" + e.name, label: e.name, says: t("set.found.tracker"), section: "connections", place: "connections/errors" });
     for (const p of data.projects.projects) {
       const repoTo = (source: string) => "/settings/repos/" + encodeURIComponent(source);
       look({
@@ -187,16 +222,18 @@ export function hitsOf(data: SettingsData | undefined, query: string): Hit[] {
         label: p.name,
         says: t("set.found.project"),
         section: "projects",
+        place: "projects",
         to: p.repos.length === 1 ? repoTo(p.repos[0].source) : "/settings/projects",
       });
       for (const r of p.repos) {
-        look({ key: "repo:" + r.source, label: r.name, says: t("set.found.repo", { project: p.name }), section: "projects", to: repoTo(r.source) });
-        for (const k of r.keys) look({ key: `key:${r.source}:${k}`, label: k, says: t("set.found.key", { repo: r.name }), section: "projects", to: repoTo(r.source) + "/secrets" });
+        look({ key: "repo:" + r.source, label: r.name, says: t("set.found.repo", { project: p.name }), section: "projects", place: "projects", to: repoTo(r.source) });
+        for (const k of r.keys)
+          look({ key: `key:${r.source}:${k}`, label: k, says: t("set.found.key", { repo: r.name }), section: "projects", place: "projects", to: repoTo(r.source) + "/secrets" });
       }
     }
     for (const o of data.others) {
       const { label, desc } = wordsOf(o);
-      look({ key: o.key, label, says: phraseOf(desc), section: o.section as Section, to: otherTo(o) }, desc);
+      look({ key: o.key, label, says: phraseOf(desc), section: o.section as Section, place: o.section, to: otherTo(o) }, desc);
     }
   }
   return found.toSorted((a, b) => order.indexOf(a.hit.section) - order.indexOf(b.hit.section) || a.at - b.at).map((f) => f.hit);

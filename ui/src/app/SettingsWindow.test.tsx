@@ -183,20 +183,37 @@ test.each([
   ["/agents", "/?settings=agents"],
   ["/settings/brain#opt-learn", "/?settings=agents#opt-learn"],
   ["/settings/linear#opt-linear-plan", "/?settings=agents#opt-linear-plan"],
+  ["/settings/notifications", "/?settings=notices"],
+  ["/settings/notifications#opt-notify-summary", "/?settings=notices#opt-notify-summary"],
+  ["/settings/notifications#opt-notify-off", "/?settings=notices#opt-notify-on-serious"],
+  ["/settings/notifications#opt-notify-off-tasks", "/?settings=notices#opt-notify-on-question"],
+  ["/settings/notifications#opt-notify-off-guards", "/?settings=notices#opt-notify-on-other_guards"],
+  ["/settings/notifications#opt-notify-off-proposals", "/?settings=notices#opt-notify-on-proposals"],
+  ["/settings/notifications#opt-notify-off-chats", "/?settings=notices#opt-notify-on-chats"],
+  ["/settings/notifications#opt-notify-off-releases", "/?settings=notices#opt-notify-on-releases"],
+  ["/settings/devices", "/?settings=devices"],
+  ["/settings/github", "/?settings=connections/github"],
+  ["/settings/keys", "/?settings=connections/github"],
+  ["/settings/github#opt-github-label", "/?settings=connections/github#opt-github-label"],
+  ["/settings/github#opt-github_token_notice", "/?settings=connections/github#opt-github_token_notice"],
+  ["/settings/linear", "/?settings=connections/linear"],
+  ["/settings/linear#opt-linear-every", "/?settings=connections/linear#opt-linear-every"],
+  ["/settings/errors", "/?settings=connections/errors"],
+  ["/settings/errors#opt-error_trackers", "/?settings=connections/errors#opt-error_trackers"],
 ])("%s opens the window over the board, at %s", async (from, to) => {
   await open("/pulls");
   const { navigate } = await import("~/router");
   await act(async () => navigate(from));
   expect(at()).toBe(to);
   // And so does the address itself, as from a link in a notice; the first web had the others.
-  if (["/agents", "/settings/review"].includes(from)) return;
+  if (["/agents", "/settings/review", "/settings/keys"].includes(from)) return;
   await open(from);
   expect(at()).toBe(to);
   expect(shown()).toBeDefined();
   expect(asked).not.toContain("/settings");
 });
 
-test.each(["/", "/brain", "/schedules", "/chat", "/settings/performance", "/settings/brain?view=history", "/settings/devices", "/settings/agents?view=week"])(
+test.each(["/", "/brain", "/schedules", "/chat", "/settings/performance", "/settings/brain?view=history", "/settings/repos", "/settings/agents?view=week"])(
   "a setting opens over %s, which stays behind",
   async (page) => {
     await open(page);
@@ -210,7 +227,7 @@ test.each(["/", "/brain", "/schedules", "/chat", "/settings/performance", "/sett
   },
 );
 
-test("what is not in the window yet keeps its address, and GitHub's way back what it says", async () => {
+test("what is not in the window yet keeps its address", async () => {
   const { settingsMoved } = await import("~/data/settingsAt");
   for (const same of [
     "/settings/repos",
@@ -220,11 +237,6 @@ test("what is not in the window yet keeps its address, and GitHub's way back wha
     "/settings/automerge",
     "/settings/computers#opt-memory",
     "/settings/factory#opt-autostart-fallback",
-    "/settings/devices",
-    "/settings/notifications#opt-notify-off-tasks",
-    "/settings/github?github=connected",
-    "/settings/linear",
-    "/settings/errors",
     "/settings/performance?week=2026-10-05",
     "/settings/brain",
     "/settings/brain?view=health",
@@ -233,8 +245,8 @@ test("what is not in the window yet keeps its address, and GitHub's way back wha
     "/pulls",
   ])
     expect(settingsMoved(same), same).toBeUndefined();
-  await open("/pulls?settings=devices");
-  expect(at()).toBe("/settings/devices");
+  await open("/pulls?settings=computers");
+  expect(at()).toBe("/settings/computers");
 });
 
 test("each setting of kamar's catalog that is in the window opens there by its old address", async () => {
@@ -244,7 +256,7 @@ test("each setting of kamar's catalog that is in the window opens there by its o
   expect(found.length).toBeGreaterThan(60);
   for (const [name, section] of found) {
     if (!section) continue;
-    const here = ["General", "Agents", "Auto"].includes(section) ? section.toLowerCase() : undefined;
+    const here = ["General", "Notices", "Agents", "Auto", "Connections"].includes(section) ? section.toLowerCase() : undefined;
     expect(sectionOfRow(name.replaceAll(".", "-")), name).toBe(here);
   }
 });
@@ -342,7 +354,7 @@ test("the pages of before with no section yet are found by their name in both se
   answers["/auto"] = { schedules: [], guards: [] };
   await open("/?settings=general");
   await find("github");
-  expect(hits()).toContain("section:/settings/github");
+  expect(hits()).toContain("connection:github");
   // Both are in Automatic.
   for (const [name, page] of [
     ["Scheduled", "page:/schedules"],
