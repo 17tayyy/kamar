@@ -2,6 +2,7 @@ import { useSyncExternalStore, type MouseEvent } from "react";
 import { historyAddress, releaseId } from "./data/history";
 import { newAppKey, stored } from "./lib/stored";
 import { brainHome } from "./data/brainPage";
+import { settingsMoved } from "./data/settingsAt";
 import { brainMoved, brainPath, notesMoved, servingMoved } from "./work/notes";
 
 const listeners = new Set<() => void>();
@@ -48,8 +49,13 @@ function releaseMoved(page: string): string {
   return historyAddress({}, { work: repo && releaseId(repo, plain(name)) });
 }
 
-// moved is where an address opens here.
+// moved is where an address opens here. The new app has the settings in a window over the page.
 export function moved(to: string): string {
+  const at = pageMoved(to);
+  return (stored(newAppKey) === "on" && (settingsMoved(to) ?? settingsMoved(at))) || at;
+}
+
+function pageMoved(to: string): string {
   const [, page, search = "", hash = ""] = /^([^?#]*)(?:\?([^#]*))?(#.*)?$/.exec(to) || ["", to];
   if (page === "/memory" || page.startsWith("/memory/")) return brainMoved(page, search);
   if (page === brainPath || page === brainHome) return notesMoved(to);
@@ -68,13 +74,14 @@ function inApp(to: string): boolean {
   return own.some((o) => o.test(page));
 }
 
-// navigate opens a page of the app, in the place of the one open when replace says so, for Back not to lead there.
-export function navigate(address: string, replace = false) {
+// navigate opens a page of the app, in the place of the one open when replace says so, for Back not to lead there. The
+// state is what the browser keeps with the page.
+export function navigate(address: string, replace = false, state: unknown = null) {
   const to = moved(address);
   if (!inApp(to)) return location.assign(to);
   if (to === path() + location.search + location.hash) return;
-  if (replace) history.replaceState(null, "", to);
-  else history.pushState(null, "", to);
+  if (replace) history.replaceState(state, "", to);
+  else history.pushState(state, "", to);
   notify();
 }
 

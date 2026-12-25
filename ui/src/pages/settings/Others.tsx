@@ -94,7 +94,7 @@ function ProjectEditor({ p, onClose }: { p: ProjectSetting; onClose: () => void 
 }
 
 // waitsFor is what runs on kamar's server, which an update waits for, in words.
-function waitsFor(here: ServerUpdate["here"]): string {
+export function waitsFor(here: ServerUpdate["here"]): string {
   const parts = Object.entries(here || {})
     .filter(([, n]) => n > 0)
     .sort(([a], [b]) => a.localeCompare(b))

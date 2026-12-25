@@ -1,12 +1,12 @@
 import { Select } from "~/components/work/Select";
 import { MachinePicker, useHome } from "~/components/work/MachinePicker";
 import { Box, GitBranch, GitPullRequest, ListOrdered, X, Zap } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import { type Overlap, sayOverlaps } from "~/data/act";
 import { api, useData } from "~/data/api";
 import type { Machine, TaskLine } from "~/data/work";
 import { t } from "~/i18n";
-import { navigate } from "~/router";
+import { link, navigate } from "~/router";
 import { Keys } from "~/components/work/Keys";
 import { toast } from "~/components/Toast";
 import { Button } from "~/components/ui/button";
@@ -46,6 +46,7 @@ function Dialog({ repos, onClose }: { repos: string[]; onClose: () => void }) {
   const { data: me } = useData<{ github?: boolean }>("/me");
   // Without GitHub there is nowhere to open a pull request: the change stays in its branch.
   const noGitHub = me?.github === false;
+  const toGitHub: { href: string; onClick?: (e: MouseEvent) => void } = link("/settings/github");
   const wantsPR = pr && !noGitHub;
   const [where, setWhere] = useState<string>();
   const [auto, setAuto] = useState(false);
@@ -169,7 +170,13 @@ function Dialog({ repos, onClose }: { repos: string[]; onClose: () => void }) {
             {noGitHub && (
               <div className="px-4 pt-0 pb-3 text-muted-foreground text-xs [&_a]:text-muted-foreground [&_a]:underline">
                 {t("task.prNeedsGitHub")}{" "}
-                <a href="/settings/github" onClick={onClose}>
+                <a
+                  {...toGitHub}
+                  onClick={(e) => {
+                    toGitHub.onClick?.(e);
+                    onClose();
+                  }}
+                >
                   {t("task.connectGitHub")}
                 </a>
               </div>

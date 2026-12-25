@@ -20,6 +20,7 @@ export function Select({
   className,
   disabled,
   icon,
+  finalFocus,
 }: {
   value: string;
   options: SelectOption[];
@@ -29,6 +30,8 @@ export function Select({
   className?: string;
   disabled?: boolean;
   icon?: ReactNode;
+  // finalFocus says whether the focus goes back to it as its list closes: always, when it says nothing.
+  finalFocus?: () => boolean;
 }) {
   return (
     <Menu>
@@ -37,7 +40,7 @@ export function Select({
         <span className="truncate">{options.find((o) => o.value === value)?.label ?? value}</span>
         <ChevronDown className="text-muted-foreground" />
       </MenuTrigger>
-      <MenuPopup align={align === "right" ? "end" : "start"}>
+      <MenuPopup align={align === "right" ? "end" : "start"} finalFocus={finalFocus}>
         <MenuRadioGroup onValueChange={(v) => onChange(String(v))} value={value}>
           {options.map((o) => (
             <MenuRadioItem key={o.value} value={o.value}>

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { endTimers } from "./endTimers";
 import type { AppPage } from "./pages";
+import { settingsDouble } from "./settingsDouble";
 
 type Root = import("react-dom/client").Root;
 
@@ -52,7 +53,7 @@ beforeEach(() => {
   held = undefined;
   phone = false;
   streams = 0;
-  answers = { "/me": {}, "/frame": frame, "/test": { says: "first" }, "/other": { says: "other" } };
+  answers = { "/me": {}, "/frame": frame, "/test": { says: "first" }, "/other": { says: "other" }, "/settings/window": settingsDouble() };
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: phone && query.includes("820"), addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal(
     "EventSource",
@@ -136,8 +137,8 @@ test("a new page asks for one thing besides the frame, and opens the next time w
   await settle();
   expect($('[data-slot="test-page"]')?.textContent).toBe("first");
   expect($('[data-slot="loading"]')).toBeNull();
-  // Behind it, the other page, once.
-  expect(asked).toEqual(["/frame", "/test", "/other"]);
+  // Behind it, the other page and the settings, once.
+  expect(asked).toEqual(["/frame", "/test", "/other", "/settings/window"]);
 
   answers["/test"] = { says: "second" };
   held = new Promise((done) => (answer = done));
@@ -431,7 +432,15 @@ test("/ searches tasks, pull requests, notes, what is automatic and settings, an
   };
   await type("linear");
   const auto = ["Linear every MondayAutomatic", "Línear errorsAutomatic"];
-  expect(options()).toEqual([...tasks, "Fix the loginshop · PR 7", "The cart has a cacheBrain", ...auto, "LinearSettings"]);
+  expect(options()).toEqual([
+    ...tasks,
+    "Fix the loginshop · PR 7",
+    "The cart has a cacheBrain",
+    ...auto,
+    "Prepare each issue of LinearSettings · Agents",
+    "Issues from Linear come in automaticSettings · What it does alone",
+    "LinearSettings",
+  ]);
   expect(icons()).toEqual(["Check", "Merged", "Someone else's PR"]);
   const enter = () => act(async () => void box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
   await enter();
