@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import type { SettingsData } from "~/data/settingsWindow";
 import type { Alert } from "~/data/work";
 import { endTimers } from "./endTimers";
@@ -19,6 +19,8 @@ let box: HTMLElement;
 let act: typeof import("react").act;
 
 endTimers();
+// The app is read once before the tests: on a busy computer that alone could use up the first one's time, and what it left half open failed the rest.
+beforeAll(() => import("~/App"), 60_000);
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
