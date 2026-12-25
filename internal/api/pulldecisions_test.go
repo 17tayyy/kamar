@@ -770,7 +770,7 @@ func TestWhatKamarChangesAloneIsNotTheUserSteppingIn(t *testing.T) {
 	k, task, id := kamarChangedATask(t)
 	spoken := func(want bool) {
 		t.Helper()
-		if got, err := k.s.Store.SpokenTo([]string{task.ID}); err != nil || got[task.ID] != want {
+		if got, err := k.s.Store.SpokenTo([]string{task.ID}); err != nil || len(got[task.ID]) > 0 != want {
 			t.Errorf("the user told the task something: %v, %v", got[task.ID], err)
 		}
 	}
@@ -867,7 +867,7 @@ func TestKamarTellsItsChangesToATaskThatRunsAsItsOwn(t *testing.T) {
 	if len(said) != 1 || said[0].Sender != "kamar" || !strings.Contains(said[0].Text, "Change it to: lowercase") {
 		t.Errorf("the task was told %+v", said)
 	}
-	if got, _ := k.s.Store.SpokenTo([]string{task.ID}); got[task.ID] {
+	if got, _ := k.s.Store.SpokenTo([]string{task.ID}); len(got[task.ID]) > 0 {
 		t.Error("what kamar told it as it ran counts as the user's")
 	}
 }
