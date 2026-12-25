@@ -110,6 +110,8 @@ const (
 	// RefusedTracker is an error tracker that is wrong: Data has its "number", from 1, and the "field"; "repeats" is the
 	// number of the one that has its name already.
 	RefusedTracker = "tracker"
+	// RefusedGone is a change of an error tracker that is no longer there.
+	RefusedGone = "gone"
 	// RefusedFile is any change while kamar cannot read kamar.yaml: Data has the "problem" with it.
 	RefusedFile = "file"
 	// RefusedOther is one kamar only has words for.

@@ -826,7 +826,7 @@ func (s *Server) SaveKey(ctx context.Context, name, key string, remove bool) (in
 	} else {
 		key = strings.TrimSpace(key)
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		_, err := k.Who(ctx, key)
+		who, err := k.Who(ctx, key)
 		cancel()
 		if err != nil {
 			return http.StatusBadRequest, fmt.Errorf("the key did not work: %v", err)
@@ -834,6 +834,7 @@ func (s *Server) SaveKey(ctx context.Context, name, key string, remove bool) (in
 		if err := config.WriteSecret(path, key); err != nil {
 			return http.StatusBadRequest, err
 		}
+		s.keepWhose(name, k, who)
 	}
 	// What kamar kept from Linear or GitHub was read with the old key.
 	_ = s.Store.ForgetCached("issues")
@@ -869,16 +870,24 @@ type deviceView struct {
 }
 
 func (s *Server) devices(w http.ResponseWriter, r *http.Request) {
-	me := r.Context().Value(deviceKey{}).(store.Device)
-	ds, err := s.Store.Devices()
+	out, err := s.devicesFor(r)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
+	reply(w, http.StatusOK, out)
+}
+
+// devicesFor are the paired devices, as the one that asks sees them.
+func (s *Server) devicesFor(r *http.Request) ([]deviceView, error) {
+	me := r.Context().Value(deviceKey{}).(store.Device)
+	ds, err := s.Store.Devices()
+	if err != nil {
+		return nil, err
+	}
 	subs, err := s.Store.Subscriptions("")
 	if err != nil {
-		fail(w, http.StatusInternalServerError, err)
-		return
+		return nil, err
 	}
 	notified := map[string]bool{}
 	for _, sub := range subs {
@@ -888,7 +897,7 @@ func (s *Server) devices(w http.ResponseWriter, r *http.Request) {
 	for _, d := range ds {
 		out = append(out, deviceView{ID: d.ID, Name: d.Name, Paired: d.Created, Seen: d.Seen, This: d.ID == me.ID, Notified: notified[d.ID]})
 	}
-	reply(w, http.StatusOK, out)
+	return out, nil
 }
 
 func (s *Server) removeDevice(w http.ResponseWriter, r *http.Request) {

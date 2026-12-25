@@ -499,6 +499,7 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/settings/options", s.settingOptions)
 	paired("GET /api/settings/window", s.settingsWindow)
 	paired("POST /api/settings/one", s.saveSetting)
+	paired("POST /api/settings/tracker", s.saveTracker)
 	paired("GET /api/settings/found", s.found)
 	paired("POST /api/settings/repos", s.addRepos)
 	paired("POST /api/settings/repos/update", s.updateRepo)
