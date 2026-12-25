@@ -162,9 +162,13 @@ func TestWithTheSettingOffEveryNoteWaitsForTheUser(t *testing.T) {
 		t.Errorf("the notes that wait = %v, want every new one, as before the reviewer", names)
 	}
 	got := learnedOf(t, s, task.ID)
-	if len(got) != 3 {
+	if len(got) != 4 {
 		t.Errorf("what came of the notes was not kept for the task's page: %+v", got)
 	}
+	if n := got["deploy"]; n.Outcome != store.NoteDropped || n.Reason != "ya-en-cerebro" || n.Path != "projects/api/deploy.md" {
+		t.Errorf("the note whose name the brain has = %+v", n)
+	}
+	delete(got, "deploy")
 	for name, n := range got {
 		if n.Outcome != store.NoteWaiting || n.Proposal != ps[0].ID {
 			t.Errorf("%s = %+v, want waiting on %s", name, n, ps[0].ID)
@@ -303,6 +307,47 @@ func TestANoteThatWaitedAndKamarKeptLaterLeavesTheProposal(t *testing.T) {
 	ps, _ := s.Store.PendingOf(other.ID)
 	if len(ps) != 1 || len(ps[0].Items) != 1 || !strings.Contains(ps[0].Items[0].Note, "i18n-trap") {
 		t.Errorf("what still waits should be only the note the brain lacks: %+v", ps)
+	}
+}
+
+func TestANoteNobodyJudgedWithTheNameOfOneOfTheBrainIsSaidNotKept(t *testing.T) {
+	s, _ := setup(t)
+	ctx := context.Background()
+	for _, off := range []bool{true, false} {
+		task := reviewed(t, s, deployAgain+","+i18nTrap, "", off)
+		if n := learnedOf(t, s, task.ID)["deploy"]; n.Outcome != store.NoteDropped || n.Reason != "ya-en-cerebro" || n.Path != "projects/api/deploy.md" || n.Why == "" {
+			t.Errorf("with the review off %v, the note whose name is taken = %+v", off, n)
+		}
+		if ps, _ := s.Store.PendingOf(task.ID); len(ps) != 1 || len(ps[0].Items) != 1 || !strings.Contains(ps[0].Items[0].Note, "i18n-trap") {
+			t.Errorf("with the review off %v, what waits: %+v", off, ps)
+		}
+	}
+	if f, _ := s.Store.BrainFile("projects/api/deploy.md"); string(f.Content) != deployNote {
+		t.Errorf("the note of the brain changed:\n%s", f.Content)
+	}
+
+	// Judged when the task goes on, it waits as a change to the one the brain has, and what the user says of it stays.
+	task := reviewed(t, s, deployAgain, "", false)
+	s.Store.Finish(task.ID, store.Done, json.RawMessage(`{"Learned":[`+deployAgain+`],"NoteVerdicts":[`+keepDeploy+`]}`), "")
+	s.Learned(ctx, task.ID)
+	if n := learnedOf(t, s, task.ID)["deploy"]; n.Outcome != store.NoteWaiting || n.Reason != store.WaitsChange {
+		t.Fatalf("the note, judged later = %+v", n)
+	}
+	s.Store.Finish(task.ID, store.Done, json.RawMessage(`{"Learned":[`+deployAgain+`]}`), "")
+	s.Learned(ctx, task.ID)
+	if n := learnedOf(t, s, task.ID)["deploy"]; n.Outcome != store.NoteWaiting {
+		t.Errorf("the change that waits, once the task goes on = %+v", n)
+	}
+	ps, _ := s.Store.PendingOf(task.ID)
+	if len(ps) != 1 {
+		t.Fatalf("what waits: %+v", ps)
+	}
+	if _, err := s.Decide(ctx, ps[0].ID, []int{1}, false); err != nil {
+		t.Fatal(err)
+	}
+	s.Learned(ctx, task.ID)
+	if n := learnedOf(t, s, task.ID)["deploy"]; n.Outcome != store.NoteAccepted {
+		t.Errorf("the change the user approved, once the task goes on = %+v", n)
 	}
 }
 

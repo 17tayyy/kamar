@@ -158,12 +158,13 @@ func (s *Strange) linkShelf(ctx context.Context, source, shelf string) {
 
 // Learned settles the notes a task's agent proposed from what it learned, each checked as the brain checks a note an
 // agent writes. One the agent weighed against the brain and found the brain has, one that tells how work stands, and
-// one that does not pass the checks are not written. One that rewrites a note of the brain, as learning decided or
-// because it is on the subject of one, is a change to that note. When kamar.yaml has a reviewer judge them and it
+// one that does not pass the checks are not written, nor is one nobody judged that takes the name of a note the brain
+// has. One that rewrites a note of the brain, as learning decided or because it is on the subject of one, is a change to
+// that note. When kamar.yaml has a reviewer judge them and it
 // judged a new note of the project, or a change learning decided or that adds to a note on its subject, worth keeping,
 // kamar writes it in the brain on its own; one it dropped is not written. The rest go on a proposal, which the
-// reviewer of the notes settles soon after unless kamar.yaml leaves it to the user: the user's preferences, a note that
-// takes the name of one the brain has, and what nobody reviewed.
+// reviewer of the notes settles soon after unless kamar.yaml leaves it to the user: the user's preferences, a note
+// judged worth keeping that takes the name of one the brain has, and what nobody reviewed.
 // A task has one proposal waiting at most: a new one takes the place of the one before, with the notes of both, the
 // newer text of those named the same. What came of each note is kept, for the task's page.
 func (s *Strange) Learned(ctx context.Context, id string) {
@@ -189,9 +190,11 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 		}
 	}
 	before, _ := s.Store.LearnedOf(t.ID)
-	settled := map[string]bool{}
+	settled, came := map[string]bool{}, map[string]store.LearnedNote{}
 	for _, n := range before {
-		settled[n.Shelf+"/"+n.Name] = n.Outcome == store.NoteKept || n.Outcome == store.NoteDropped
+		came[n.Shelf+"/"+n.Name] = n
+		// One dropped for its name alone is judged when a reviewer reads it.
+		settled[n.Shelf+"/"+n.Name] = n.Outcome == store.NoteKept || n.Outcome == store.NoteDropped && n.Path != pathNamed(n.Shelf, n.Name)
 	}
 	now := s.clock().UTC()
 	b := memory.Brain{Store: s.Store}
@@ -239,12 +242,16 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 			_, similar, err := b.Vet(shelf, content)
 			switch {
 			case errors.Is(err, memory.ErrTaken):
+				taken := pathNamed(shelf, stem)
 				if !judged {
-					continue
+					if was, ok := came[shelf+"/"+stem]; ok && (was.Outcome != store.NoteWaiting || was.Path != "") {
+						continue
+					}
+					ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, "ya-en-cerebro", "the brain has a note of that name, "+taken, taken
+					break
 				}
-				folder, _ := wongmemory.Folder(shelf)
 				ln.Reason, ln.Why = store.WaitsChange, v.Why
-				s.rewrite(&it, &ln, folder+"/"+stem+".md", content)
+				s.rewrite(&it, &ln, taken, content)
 				items = append(items, it)
 			case errors.Is(err, memory.ErrSimilar) && len(similar) > 0:
 				f, ferr := s.Store.BrainFile(similar[0])
@@ -299,6 +306,12 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 			log.Printf("keeping what came of the notes task %s learned: %v", t.ID, err)
 		}
 	}
+}
+
+// pathNamed is where a shelf of the brain has the note of a name.
+func pathNamed(shelf, stem string) string {
+	folder, _ := wongmemory.Folder(shelf)
+	return folder + "/" + stem + ".md"
 }
 
 // keepLearned writes a change to a note of the brain that the reviewer of a task's notes approved, and keeps what came
@@ -418,8 +431,7 @@ func (s *Strange) decidedLearned(p store.Proposal) {
 			if it.Kept && (strings.HasPrefix(it.Outcome, "wrote") || strings.HasPrefix(it.Outcome, "rewrote")) {
 				notes[i].Outcome = store.NoteAccepted
 				if notes[i].Path == "" {
-					folder, _ := wongmemory.Folder(shelf)
-					notes[i].Path = folder + "/" + stem + ".md"
+					notes[i].Path = pathNamed(shelf, stem)
 				}
 			}
 		}

@@ -7,7 +7,8 @@ user's preferences for all their projects, what they decided on pull requests an
 brain has go on a proposal that the same reviewer settles within a minute, while the plan is under the limits that pause
 the queue: none of it reaches the Inbox, the notices, the daily summary or `status`. What it approves is a change of the
 brain's history by `reviewer` that Settings › Brain › History undoes. With `review_notes: false` all of it stays in
-`GET /proposals` until the user decides.
+`GET /proposals` until the user decides, but a note that takes the name of one the brain has: nobody judged it, so it is
+not kept, with the reason `ya-en-cerebro` and the path of the one there is.
 
 ## Sub-features
 
