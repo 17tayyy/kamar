@@ -74,10 +74,15 @@ note at `rewriting`.
   synced, the computer knows of the correction and its change goes up. Forgetting a note the computer had changed goes
   the same way: its file leaves the computer, and its copy is kept aside, also when the computer had archived, moved or
   renamed it. A copy that goes up with the user's words still in front, after an agent wrote the note again, has the
-  words `waiting` once more. Once synced, rename the file of a corrected note there and its `name:` with it, and sync:
+  words `waiting` once more, also at the path the computer moved it to. Once synced, rename the file of a corrected note there and its `name:` with it, and sync:
   `/wong/words` has the words at the new path, and an agent still writes the note if it had not. So it goes with a note
   whose `name:` was not its file's, and when its text changes too; renamed so before the computer knew that the user had
   it forgotten, it does not go up, and is kept aside.
+- A session that ends only sends up: forget a note through the API, rename it in the worker's brain folder and end one,
+  `echo '{"session_id":"s1","cwd":"/tmp"}' | $V cli --worker end -- kamar hook session-end`. Nothing of it reaches kamar, the
+  file stays there, and the next `kamar brain sync` keeps it aside. So it is with a corrected note, and with one that an
+  agent wrote again meanwhile: when the computer knew of the correction, the next sync takes the note where it moved it,
+  with its words.
 - The librarian: with the example shelf of librarian.md, correct `old-test-runner`, which it would archive, and set its
   `updated_at` in `brain_files` and its `at` in `brain_history` ten weeks back, as correcting makes it recent. After
   `$V api POST /brain/librarian '{}'` it is still on the shelf; with the correction undone and aged again, it is archived.
