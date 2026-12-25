@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"maps"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -209,24 +208,17 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 	now := s.clock().UTC()
 	b := memory.Brain{Store: s.Store}
 	corrected := s.corrections()
-	unaware := func(p string) bool { w, ok := corrected[p]; return ok && s.unaware(t, w) }
+	given := s.givenTo(t)
+	isNews := func(w store.Words) bool { return unawareAt(given, t, w) }
+	unaware := func(p string) bool { w, ok := corrected[p]; return ok && isNews(w) }
 	sn, err := b.Snapshot()
 	if err != nil {
 		log.Printf("reading the brain for what task %s learned: %v", t.ID, err)
 		sn = &memory.Snapshot{}
 	}
 	trail := b.Trail(sn)
-	knew := s.knownNotes(t, trail)
-	// news are the corrections the task did not know of, on the notes that are or were among those of a shelf.
-	news := func(shelf string) []store.Words {
-		var out []store.Words
-		for _, p := range slices.Sorted(maps.Keys(corrected)) {
-			if unaware(p) && trail.Near(corrected[p], shelf) {
-				out = append(out, corrected[p])
-			}
-		}
-		return out
-	}
+	knew := s.knownNotes(given, trail)
+	news := func(shelf string) []store.Words { return newsOn(corrected, trail, shelf, isNews) }
 	var items []store.Item
 	var outcomes []store.LearnedNote
 	wrote := false
@@ -237,7 +229,7 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 		if l.Rewrites() {
 			if w := knew(l.Target); w != nil && w.Kind == store.Forgotten {
 				gone = w.Path
-			} else if w != nil && s.unaware(t, *w) {
+			} else if w != nil && isNews(*w) {
 				denied = w.Path
 			}
 			on, _ := memory.ShelfOf(l.Target)
@@ -255,7 +247,7 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 				case w == nil:
 				case w.Kind == store.Forgotten && gone == "":
 					gone = w.Path
-				case w.Kind == store.Corrected && s.unaware(t, *w) && denied == "":
+				case w.Kind == store.Corrected && isNews(*w) && denied == "":
 					denied = w.Path
 				}
 			}
@@ -285,7 +277,7 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 		if settled[shelf+"/"+stem] {
 			continue
 		}
-		it := store.Item{Kind: store.ItemNote, Shelf: shelf, Note: string(content), Task: stem + ": " + strings.TrimSpace(l.Description)}
+		it := store.Item{Kind: store.ItemNote, Shelf: shelf, Note: string(content), Task: stem + ": " + strings.TrimSpace(l.Description), Given: given}
 		ln := store.LearnedNote{Name: stem, Description: strings.TrimSpace(l.Description), Shelf: shelf, Outcome: store.NoteWaiting, At: now}
 		v, judged := verdicts[stem]
 		judged = judged && review && !l.Everywhere
@@ -302,7 +294,7 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 				gone = b.Forgotten(at, n)
 			}
 			if !l.Rewrites() && denied == "" {
-				if w := knew(at); w != nil && w.Kind == store.Corrected && s.unaware(t, *w) {
+				if w := knew(at); w != nil && w.Kind == store.Corrected && isNews(*w) {
 					denied = w.Path
 				} else if w := b.OnSubject(news(shelf), at, n); w != nil {
 					denied = w.Path

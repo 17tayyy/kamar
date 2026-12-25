@@ -28,7 +28,8 @@ func TestAReviewerJudgesTheNotesOfTheProjectAgainstTheCodeAndTheBrain(t *testing
 	f.Learn = func() bool { return true }
 	f.ReviewNotes = func() bool { return true }
 	brain := map[string]string{"projects/x/work.md": "---\nname: work\n---\nwork.txt is a log.\n", "waiting/other.md": "---\nname: other\n---\nWaits.\n"}
-	r, err := f.Run(context.Background(), Task{Source: src, Text: "Add work.txt", Brain: brain})
+	words := map[string]string{"projects/x/work.md": "it has one line.", "projects/x/archive/old-log.md": "it was never a log.", "me/tone.md": "be brief."}
+	r, err := f.Run(context.Background(), Task{Source: src, Text: "Add work.txt", Brain: brain, NoteWords: words})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,6 +44,10 @@ func TestAReviewerJudgesTheNotesOfTheProjectAgainstTheCodeAndTheBrain(t *testing
 		if !strings.Contains(prompt, want) {
 			t.Errorf("the prompt lacks %q", want)
 		}
+	}
+	if !strings.Contains(prompt, "The note at projects/x/work.md: it has one line.") || !strings.Contains(prompt, "The note at projects/x/archive/old-log.md: it was never a log.") ||
+		strings.Contains(prompt, "be brief.") {
+		t.Errorf("what the user said of the project's notes, in the archive too, and not of their own:\n%s", prompt)
 	}
 	if strings.Contains(args, "--resume") || strings.Contains(args, "Edit") || strings.Contains(args, "Write") ||
 		!strings.Contains(args, "--setting-sources\nuser\n") || !strings.Contains(args, "Bash(git log *)") || strings.Contains(args, "curl") {

@@ -151,4 +151,22 @@ func (sn *Snapshot) named(shelf, name, except string) bool {
 	return false
 }
 
+// SameNote says whether the file at to, which reads data, is the note that was at from when a computer moved it, last at
+// the version sha: it has its name, or what it said under another.
+func SameNote(to string, data []byte, from, sha string) bool {
+	if path.Base(to) == path.Base(from) || store.Sha(data) == sha {
+		return true
+	}
+	n, err := note.Parse(data)
+	if err != nil {
+		return false
+	}
+	if n.Name == stemOf(from) {
+		return true
+	}
+	n.Name = stemOf(from)
+	was, err := n.Marshal()
+	return err == nil && store.Sha(was) == sha
+}
+
 func stemOf(p string) string { return strings.TrimSuffix(path.Base(p), ".md") }

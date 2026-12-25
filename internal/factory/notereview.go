@@ -3,8 +3,6 @@ package factory
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -85,13 +83,9 @@ func (f Factory) reviewNotes(ctx context.Context, t Task, id string, learned []m
 	if l := f.language(); l != "" {
 		language = " in " + l
 	}
-	var said strings.Builder
-	for _, p := range slices.Sorted(maps.Keys(t.NoteWords)) {
-		if _, ok := t.Brain[p]; ok {
-			fmt.Fprintf(&said, "The note at %s: %s\n", p, t.NoteWords[p])
-		}
-	}
-	prompt := strings.NewReplacer("{{brain}}", brain, "{{said}}", said.String(), "{{notes}}", string(shown), "{{language}}", language).Replace(noteReviewPrompt)
+	// The user's own notes are not for it to read, nor what they said of them.
+	said := saidOf(t, func(shelf string, _ bool) bool { return shelf != "me" })
+	prompt := strings.NewReplacer("{{brain}}", brain, "{{said}}", said, "{{notes}}", string(shown), "{{language}}", language).Replace(noteReviewPrompt)
 	head, herr := w.Head(ctx)
 	res, _, err := f.run(ctx, t, id, RunNotes, agent.Spec{Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied,
 		Schema: noteReviewSchema, Dirs: []string{brain}, MaxTurns: noteReviewTurns}, w)

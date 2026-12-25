@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/wong/memory/check"
 	"github.com/17tayyy/wong/memory/note"
 
 	"github.com/17tayyy/kamar/internal/config"
@@ -1635,5 +1636,147 @@ func TestWhatTheUserDeniedIsNotLearnedOnceTheNoteSaysAnotherThing(t *testing.T) 
 				t.Errorf("what it said first, learned by a task since = %+v", n)
 			}
 		}
+	}
+}
+
+func TestWhatATaskLearnedThatWaitsDoesNotGoOverACorrectionItDidNotKnow(t *testing.T) {
+	const newNote = `{"name":"port-of-the-api","description":"The api listens on port 80","kind":"pitfall","body":"It listens on port 80, all right.","sources":["file:api/serve.go"]}`
+	const goesInto = "The note at " + portPath + " written again"
+	remove := func(t *testing.T, s *Strange) {
+		if _, err := s.brain().DeleteNote("PC", portPath); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, c := range map[string]struct {
+		lesson  string
+		before  func(*testing.T, *Strange)
+		waiting func(*testing.T, *Strange, store.Task)
+		// into says that the reviewer reads the note the user corrected as the change would leave it.
+		into, kept bool
+	}{
+		"a change to the note": {lesson: portLesson, into: true,
+			waiting: func(t *testing.T, s *Strange, _ store.Task) { correct(t, s, said) }},
+		"a change to the note, renamed since": {lesson: portLesson, into: true,
+			waiting: func(t *testing.T, s *Strange, _ store.Task) {
+				correct(t, s, said)
+				to, _, err := s.brain().RenameNote("phone", portPath, "listening")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, _, err := s.brain().RenameNote("phone", to, "api-port"); err != nil {
+					t.Fatal(err)
+				}
+			}},
+		"a change to the note, from a task that ran again since": {lesson: portLesson, into: true,
+			waiting: func(t *testing.T, s *Strange, task store.Task) {
+				correct(t, s, said)
+				s.NotesFor(context.Background(), task)
+			}},
+		"a new note, which would go into it": {lesson: newNote, before: remove, into: true,
+			waiting: func(t *testing.T, s *Strange, _ store.Task) {
+				putNote(t, s.Store, portPath, portNote)
+				correct(t, s, said)
+			}},
+		"a new note, once an agent wrote it again": {lesson: newNote, before: remove,
+			waiting: func(t *testing.T, s *Strange, _ store.Task) {
+				putNote(t, s.Store, portPath, portNote)
+				correct(t, s, said)
+				rewriteNow(t, s)
+			}},
+		"a new note, of a note nobody corrected": {lesson: newNote, before: remove, into: true, kept: true,
+			waiting: func(t *testing.T, s *Strange, _ store.Task) { putNote(t, s.Store, portPath, portNote) }},
+		"a change from a task that knew": {lesson: portLesson, into: true, kept: true,
+			before: func(t *testing.T, s *Strange) { correct(t, s, said) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, state := saidFixture(t)
+			s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: apiSource, Project: "acme"}}, Strange: config.Strange{Language: "es"}})
+			approving(t, state)
+			if c.before != nil {
+				c.before(t, s)
+			}
+			n := learning(t, s)(c.lesson, "")
+			p, err := s.Store.GetProposal(n.Proposal)
+			if err != nil || n.Outcome != store.NoteWaiting {
+				t.Fatalf("what it learned does not wait: %+v, %v", n, err)
+			}
+			task, err := s.Store.Get(p.Task)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.waiting != nil {
+				c.waiting(t, s, task)
+			}
+			now := content(t, s, portPath)
+			if n, err := s.ReviewWaiting(context.Background(), reviewBatch); n != 1 || err != nil {
+				t.Fatalf("ReviewWaiting = %d, %v", n, err)
+			}
+			if prompt, _ := promptOf(t, state, "review"); strings.Contains(prompt, goesInto) != c.into {
+				t.Errorf("the reviewer reads\n%s", prompt)
+			}
+			notes, _ := s.Store.LearnedOf(task.ID)
+			if len(notes) != 1 || notes[0].Path != portPath {
+				t.Fatalf("what came of it = %+v", notes)
+			}
+			if c.kept {
+				if notes[0].Outcome != store.NoteKept || content(t, s, portPath) == now {
+					t.Errorf("it is not kept: %+v\n%s", notes[0], content(t, s, portPath))
+				}
+				return
+			}
+			if notes[0].Outcome != store.NoteDropped || notes[0].Reason != store.UserCorrected || notes[0].Why != correctedWhy || notes[0].Proposal != "" {
+				t.Errorf("what came of it = %+v", notes[0])
+			}
+			if content(t, s, portPath) != now {
+				t.Errorf("the corrected note was written over:\n%s", content(t, s, portPath))
+			}
+			if _, err := s.Store.BrainFile("projects/api/port-of-the-api.md"); !errors.Is(err, store.ErrNotFound) {
+				t.Errorf("what the user denied is in a note of its own: %v", err)
+			}
+		})
+	}
+}
+
+func TestTheAgentsOfATaskReadWhatTheUserSaidOfANoteNowInTheArchive(t *testing.T) {
+	s, _ := saidFixture(t)
+	putNote(t, s.Store, "projects/web/colours.md", strings.ReplaceAll(cacheNote, "acme", "web"))
+	correct(t, s, said)
+	if _, _, err := s.CorrectNote("phone", "projects/web/colours.md", "Not that."); err != nil {
+		t.Fatal(err)
+	}
+	to, _, err := s.brain().ArchiveNote("PC", portPath, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, _ := s.Store.Add(store.Task{Source: apiSource, Text: "Change the port"})
+	if got := s.NoteWordsFor(context.Background(), task); len(got) != 1 || !strings.Contains(got[to], "> No es así: escucha en el 8080.") {
+		t.Errorf("they read %v", got)
+	}
+}
+
+func TestKamarDoesNotFixOnItsOwnANoteTooLongToBeReadWhole(t *testing.T) {
+	s, state := keeper(t)
+	const p = "projects/acme/old-file.md"
+	long := oldNote + "\n" + strings.Repeat("One more line of it.\n", 700)
+	f, _ := s.Store.BrainFile(p)
+	if _, err := s.Store.PutBrain(p, []byte(long), f.Sha, "PC", "edit"); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if bc, err := s.CheckBrain(ctx); err != nil || !slices.ContainsFunc(bc.Findings, func(f check.Finding) bool { return f.Note == p }) {
+		t.Fatalf("the check found %+v, %v", bc.Findings, err)
+	}
+	answer(t, state, map[string]string{"verdict": "fixed", "note": oldNote, "summary": "Shorter."})
+	if items, looked, err := s.fixSome(ctx, "acme"); len(items) != 0 || looked != 0 || err != nil {
+		t.Errorf("at night: %+v, %d, %v", items, looked, err)
+	}
+	if got, looked, err := s.FixBrain(ctx, 5, ""); len(got.Items) != 0 || looked != 0 || err != nil {
+		t.Errorf("after the daily check: %+v, %d, %v", got, looked, err)
+	}
+	if content(t, s, p) != long {
+		t.Errorf("the long note was written again:\n%s", content(t, s, p))
+	}
+	if _, looked, err := s.FixBrain(ctx, 1, p); looked != 1 || err != nil {
+		t.Errorf("asked for by the user: %d, %v", looked, err)
 	}
 }

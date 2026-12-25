@@ -303,8 +303,9 @@ func (s *Strange) FixBrain(ctx context.Context, max int, only string) (store.Pro
 
 // fixNotes has an agent look at up to max of the notes the last check found something in that pick takes, by path
 // and with their findings, those whose fixes carry no deploy left, and returns the items of the fixes and how many it
-// looked at. Fresh, it skips the notes an agent already looked at as they are now, and those written since the check,
-// and stops once the plan keeps agents from starting or a fix fails, which may be the agent failing for every note.
+// looked at. Fresh, as kamar does on its own, it skips the notes an agent already looked at as they are now, those
+// written since the check and those longer than agents are shown whole, and stops once the plan keeps agents from
+// starting or a fix fails, which may be the agent failing for every note.
 func (s *Strange) fixNotes(ctx context.Context, bc *BrainCheck, max int, pick func(string, []check.Finding) bool, fresh bool) ([]store.Item, int) {
 	if bc.Fixes == nil {
 		bc.Fixes = map[string]BrainFix{}
@@ -335,7 +336,7 @@ func (s *Strange) fixNotes(ctx context.Context, bc *BrainCheck, max int, pick fu
 			continue
 		}
 		key := fixKey(file.Sha, byNote[p])
-		if fresh && (bc.Fixes[p].Key == key || file.Updated.After(bc.At)) {
+		if fresh && (bc.Fixes[p].Key == key || file.Updated.After(bc.At) || len(file.Content) > memory.WholeNote) {
 			continue
 		}
 		if fresh && (ctx.Err() != nil || s.held() != "") {

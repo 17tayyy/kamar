@@ -314,7 +314,7 @@ func (b brainSync) setAsideMoved(st *brainState, rel string) (string, error) {
 		if err != nil {
 			return err
 		}
-		if local, _ := note.KeptLocal(data); !local && sameNote(to, data, rel, st.Files[rel]) {
+		if local, _ := note.KeptLocal(data); !local && memory.SameNote(to, data, rel, st.Files[rel]) {
 			at, content = to, data
 			return filepath.SkipAll
 		}
@@ -327,25 +327,6 @@ func (b brainSync) setAsideMoved(st *brainState, rel string) (string, error) {
 		return "", err
 	}
 	return at, os.Remove(filepath.Join(b.dir, filepath.FromSlash(at)))
-}
-
-// sameNote says whether the file at to is the note that was at rel, with the content sha: it has its name, or what it
-// said under another.
-func sameNote(to string, data []byte, rel, sha string) bool {
-	if path.Base(to) == path.Base(rel) || store.Sha(data) == sha {
-		return true
-	}
-	n, err := note.Parse(data)
-	if err != nil {
-		return false
-	}
-	name := strings.TrimSuffix(path.Base(rel), ".md")
-	if n.Name == name {
-		return true
-	}
-	n.Name = name
-	was, err := n.Marshal()
-	return err == nil && store.Sha(was) == sha
 }
 
 // take has this computer's copy of a file be kamar's, or go when it is gone there.

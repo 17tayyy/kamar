@@ -615,3 +615,80 @@ func TestBrainEvalSaysWhatTheSearchFinds(t *testing.T) {
 		t.Errorf("brain eval with the cases of kamar's config folder: %v\n%s", err, out)
 	}
 }
+
+func TestTheBrainSyncTakesWhatTheUserSaidOfANoteToTheNameItGetsHere(t *testing.T) {
+	cfg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	srv := httptest.NewServer((&api.Server{Store: st, Data: t.TempDir()}).Handler())
+	defer srv.Close()
+	_, token, _ := st.AddDevice("desk (worker)")
+	os.MkdirAll(filepath.Join(cfg, "kamar"), 0o700)
+	os.WriteFile(filepath.Join(cfg, "kamar", "worker.yaml"), []byte("server: "+srv.URL+"\nmachine: desk\nslots: 1\ntoken: "+token+"\n"), 0o600)
+	brain := t.TempDir()
+	at := func(name string) string { return filepath.Join(brain, "me", name+".md") }
+	read := func(name string) string { data, _ := os.ReadFile(at(name)); return string(data) }
+	write := func(name, text string) { os.WriteFile(at(name), []byte(text), 0o644) }
+	note := func(name string) string {
+		own := name + "1 " + name + "2 " + name + "3 " + name + "4"
+		return "---\nname: " + name + "\ndescription: " + own + "\nkind: preference\nscope: global\n---\n\nabout " + name + "\n"
+	}
+	sync := func() {
+		t.Helper()
+		if out, err := execute(t, "brain", "sync", "--dir", brain); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+	}
+	renamed := func(from, to string) {
+		write(to, strings.Replace(read(from), "name: "+from, "name: "+to, 1))
+		os.Remove(at(from))
+	}
+	os.MkdirAll(filepath.Join(brain, "me"), 0o755)
+	names := []string{"editor", "boats", "shoes"}
+	for _, name := range names {
+		write(name, note(name))
+	}
+	sync()
+	b := memory.Brain{Store: st}
+	said := func(name string) string { return "Not " + name + "5 but " + name + "6 and " + name + "7." }
+	for _, name := range names {
+		if _, _, err := b.Correct("phone", name, said(name), false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sync()
+	// Written here with other marks than kamar's, before it gets its new name.
+	write("boats", strings.Replace(read("boats"), "scope: global", `scope: "global"`, 1))
+	sync()
+
+	renamed("editor", "writer")
+	renamed("boats", "ships")
+	os.Remove(at("shoes"))
+	write("tea", note("tea"))
+	sync()
+	for from, to := range map[string]string{"editor": "writer", "boats": "ships"} {
+		was, _ := st.WordsOn("me/" + from + ".md")
+		w, err := st.WordsOn("me/" + to + ".md")
+		if err != nil || was != nil || w == nil || w.Said != said(from) || w.State != store.WordsWaiting {
+			t.Fatalf("what the user said of %s, now %s = %+v and %+v, %v", from, to, was, w, err)
+		}
+		f, _ := st.BrainFile(w.Path)
+		if err := st.SetRewriting(w.ID, store.WordsRewriting, "", 0, w.Next); err != nil {
+			t.Fatal(err)
+		}
+		if err := b.RewriteCorrected("librarian", *w, f.Sha, memory.Rewritten{Description: said(from), Body: "Another one: " + to + ".", Kind: "preference"}); err != nil {
+			t.Fatal(err)
+		}
+		if f, _ := st.BrainFile(w.Path); !strings.Contains(string(f.Content), "Another one: "+to+".") || !strings.Contains(string(f.Content), "name: "+to) {
+			t.Errorf("%s written again =\n%s", to, f.Content)
+		}
+	}
+	if w, _ := st.WordsOn("me/tea.md"); w != nil {
+		t.Errorf("a new note took what the user said of one removed with it: %+v", w)
+	}
+}

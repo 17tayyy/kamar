@@ -125,6 +125,9 @@ type Item struct {
 	Mine      bool `json:"mine,omitempty"`
 	Alone     bool `json:"alone,omitempty"`
 	Overturns bool `json:"overturns,omitempty"`
+	// Given, on a note a task learned, is the version of the brain the task had been given, when kamar kept it: what the
+	// user says of a note while this waits is news to it.
+	Given int64 `json:"given,omitempty"`
 	// Title, Body, Team and Labels are an issue's: its title, its text in Markdown, the key of its Linear team and the
 	// names of its labels. URL is the issue kamar created, once approved.
 	Title  string   `json:"title,omitempty"`

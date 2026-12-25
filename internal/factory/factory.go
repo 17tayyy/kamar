@@ -67,7 +67,7 @@ type Task struct {
 	// learned against: no other run of the task, nor its planner, gets them.
 	Preferences map[string]string
 	// NoteWords are what the user said of the notes they corrected among those of Brain and Preferences, by path, as an
-	// agent reads it beside each.
+	// agent reads it beside each, and of those of their shelves now in the archive, which no agent is given.
 	NoteWords map[string]string
 	// Shelves are the shelves of the brain of the task's repository: the notes of t.ShelfNotes, t.Brain and
 	// t.Decisions on them that cite or apply to a file reach its agent as it reads or changes it, and it can search them.

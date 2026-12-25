@@ -134,6 +134,9 @@ func (f Factory) consolidate(ctx context.Context, t Task, id, session, evidence 
 	if b.Len() == 0 || session == "" {
 		return lessons
 	}
+	if said := saidOf(t, func(_ string, archived bool) bool { return archived }); said != "" {
+		b.WriteString("\n## What the user said of notes now in the archive\n\nIt holds over what you learned as well.\n\n" + said)
+	}
 	prompt := consolidatePrompt + b.String() + f.writeIn("\nWrite each description, body and why in %s.")
 	res, _, err := f.run(ctx, t, id, RunConsolidate, learnSpec(t, session, evidence, prompt, inbox), w)
 	foldRun(learned, res)
@@ -141,6 +144,18 @@ func (f Factory) consolidate(ctx context.Context, t Task, id, session, evidence 
 		return lessons
 	}
 	return decided(res.Text, lessons, closer)
+}
+
+// saidOf is what the user said of the notes they corrected that show takes, by its shelf and whether it is in the
+// archive, as an agent reads it away from them.
+func saidOf(t Task, show func(shelf string, archived bool) bool) string {
+	var b strings.Builder
+	for _, p := range slices.Sorted(maps.Keys(t.NoteWords)) {
+		if show(memory.ShelfOf(p)) {
+			fmt.Fprintf(&b, "The note at %s: %s\n", p, t.NoteWords[p])
+		}
+	}
+	return b.String()
 }
 
 // foldRun adds to the learn run what a run that went on in its session did, for its cost to count as learning's.

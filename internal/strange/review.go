@@ -221,6 +221,10 @@ type judged struct {
 	failed bool
 	// similar says that keeping it failed for a note on its subject.
 	similar bool
+	// asked is the note as it waited, which may have gone into another on its subject, and denied the path of the one the
+	// user corrected meanwhile that it goes against.
+	asked  store.Item
+	denied string
 }
 
 // reviewBatch is how many changes the reviewer of the notes judges in one run, few enough for the turns and the time
@@ -231,7 +235,7 @@ const reviewBatch = 5
 // agents from starting or a run of its fails; those it did not get to are not judged. After a failure it rests, and
 // judges nothing meanwhile. The changes to the user's own notes go in runs of their own, which read no repository. from
 // is the proposal of each change, nil when they are of none yet.
-func (s *Strange) judge(ctx context.Context, changes [][]store.Item, from []string) ([]judged, error) {
+func (s *Strange) judge(ctx context.Context, changes [][]store.Item, from []store.Proposal) ([]judged, error) {
 	out := make([]judged, len(changes))
 	var rest, own []int
 	for i, c := range changes {
@@ -261,7 +265,7 @@ func (s *Strange) judge(ctx context.Context, changes [][]store.Item, from []stri
 				out[i].failed = true
 				name := notePath(changes[i][0])
 				if from != nil {
-					name += " (proposal " + from[i] + ")"
+					name += " (proposal " + from[i].ID + ")"
 				}
 				on = append(on, name)
 			}
@@ -283,7 +287,11 @@ func (s *Strange) judge(ctx context.Context, changes [][]store.Item, from []stri
 			if folded := changes[i][0].Path == "" && c[0].Path != ""; folded && written[c[0].Path] {
 				continue
 			}
-			j := s.carryOut(c, v)
+			denied := ""
+			if v.Keep && from != nil {
+				denied = s.deniedSince(from[i].Task, changes[i][0], c[0])
+			}
+			j := s.carryOut(c, v, denied)
 			if j.similar && !alike[k] {
 				continue
 			}
@@ -299,10 +307,14 @@ func (s *Strange) judge(ctx context.Context, changes [][]store.Item, from []stri
 }
 
 // carryOut makes a change the reviewer of the notes approved, and returns what came of it with, on each of its items,
-// what it did or why it was dropped.
-func (s *Strange) carryOut(c []store.Item, v verdict) judged {
+// what it did or why it was dropped. It makes none that goes against what the user said of the note at denied, if any,
+// while the change waited: the reviewer may not have read it, and who proposed the change did not.
+func (s *Strange) carryOut(c []store.Item, v verdict, denied string) judged {
 	j := judged{items: slices.Clone(c), judged: true, reason: v.Reason, why: v.Why}
-	if v.Keep {
+	switch {
+	case v.Keep && denied != "":
+		j.reason, j.why, j.denied = store.UserCorrected, correctedWhy, denied
+	case v.Keep:
 		done, ops, err := s.keepChange(c)
 		j.items, j.ops = done, ops
 		if j.kept = err == nil; !j.kept {
@@ -863,14 +875,13 @@ func (s *Strange) ReviewWaiting(ctx context.Context, max int) (int, error) {
 	}
 	var from []store.Proposal
 	var asked [][]store.Item
-	var ids []string
 	for _, w := range fresh[:min(max, len(fresh))] {
-		from, asked, ids = append(from, w.from), append(asked, w.change), append(ids, w.from.ID)
+		from, asked = append(from, w.from), append(asked, w.change)
 	}
 	if len(asked) == 0 {
 		return 0, nil
 	}
-	got, jerr := s.judge(ctx, asked, ids)
+	got, jerr := s.judge(ctx, asked, from)
 	settled := map[string]store.Item{}
 	byProposal := map[string][]judged{}
 	for i, j := range got {
@@ -894,6 +905,7 @@ func (s *Strange) ReviewWaiting(ctx context.Context, max int) (int, error) {
 		for k, it := range asked[i] {
 			settled[key(from[i], it)] = j.items[k]
 		}
+		j.asked = asked[i][0]
 		byProposal[from[i].ID] = append(byProposal[from[i].ID], j)
 	}
 	if len(byProposal) == 0 {
@@ -991,7 +1003,7 @@ func (s *Strange) reviewedLearned(task string, done []judged) {
 	}
 	changed := false
 	for _, j := range done {
-		it := j.items[0]
+		it := j.asked
 		name, _ := NoteHead(it)
 		stem, err := memory.Stem(name)
 		if err != nil {
@@ -1003,8 +1015,9 @@ func (s *Strange) reviewedLearned(task string, done []judged) {
 				continue
 			}
 			notes[i].Outcome, notes[i].Reason, notes[i].Why, notes[i].Proposal, changed = store.NoteDropped, j.reason, j.why, "", true
+			notes[i].Path = cmp.Or(j.denied, n.Path)
 			if j.kept {
-				notes[i].Outcome, notes[i].Reason, notes[i].Path = store.NoteKept, "", notePath(it)
+				notes[i].Outcome, notes[i].Reason, notes[i].Path = store.NoteKept, "", notePath(j.items[0])
 			}
 		}
 	}

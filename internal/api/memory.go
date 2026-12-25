@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"net/http"
 	pathpkg "path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	wongmemory "github.com/17tayyy/wong/memory"
+	"github.com/17tayyy/wong/memory/note"
 	"github.com/17tayyy/wong/memory/secrets"
 
 	"github.com/17tayyy/kamar/internal/config"
@@ -320,17 +322,37 @@ func (s *Server) brainPush(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"results": results})
 }
 
-// followPushed has what the user said of a note follow it when a computer moved it: a file it removed and one it made with
-// the same name, or the same text.
+// followPushed has what the user said of a note follow it when a computer moved it: a file it removed and one it made that
+// is the same note, by its name or by what it says under another.
 func (s *Server) followPushed(uploads []brainUpload, results []brainResult) error {
 	took := func(i int) bool { return results[i].Error == "" && !results[i].Conflict }
 	for i, gone := range uploads {
 		if !gone.Removed || !took(i) || !memory.IsNote(gone.Path) {
 			continue
 		}
+		shas := []string{gone.Base}
+		if w, err := s.Store.WordsOn(gone.Path); err != nil {
+			return err
+		} else if w == nil {
+			continue
+		}
+		// The computer may have had it written otherwise than kamar writes a note, with the same in it.
+		vs, err := s.Store.BrainVersions(gone.Path, 2)
+		if err != nil {
+			return err
+		}
+		for _, v := range vs {
+			if n, err := note.Parse(v.Content); err == nil {
+				if data, err := n.Marshal(); err == nil {
+					shas = append(shas, store.Sha(data))
+				}
+			}
+		}
 		for j, made := range uploads {
-			if made.Removed || made.Base != "" || !took(j) || !memory.IsNote(made.Path) ||
-				pathpkg.Base(made.Path) != pathpkg.Base(gone.Path) && results[j].Sha != gone.Base {
+			if made.Removed || made.Base != "" || !took(j) || !memory.IsNote(made.Path) {
+				continue
+			}
+			if !slices.ContainsFunc(shas, func(sha string) bool { return memory.SameNote(made.Path, made.Content, gone.Path, sha) }) {
 				continue
 			}
 			if err := s.Store.MoveWords(gone.Path, made.Path); err != nil {

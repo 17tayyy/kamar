@@ -1,11 +1,13 @@
 package strange
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"math"
 	"os"
 	"path"
@@ -158,22 +160,65 @@ func (s *Strange) corrections() map[string]store.Words {
 	return out
 }
 
-// knownNotes tells, of a path a task knew a note by, what the user said of that note since, wherever it is now: it may
-// have been renamed, moved or archived after the task was given the brain. It gives nil when they said nothing.
-func (s *Strange) knownNotes(t store.Task, trail memory.Trail) func(p string) *store.Words {
-	given, kept, err := s.Store.BrainGiven(t.ID)
-	if err != nil || !kept {
-		given = math.MaxInt64
-	}
+// knownNotes tells, of a path that who was given the brain at a version knew a note by, what the user said of that note
+// since, wherever it is now: it may have been renamed, moved or archived after. It gives nil when they said nothing.
+func (s *Strange) knownNotes(given int64, trail memory.Trail) func(p string) *store.Words {
 	all, err := s.Store.NoteWords()
 	if err != nil {
-		log.Printf("reading what the user said of the notes task %s knew: %v", t.ID, err)
+		log.Printf("reading what the user said of the notes a task knew: %v", err)
 	}
-	return func(p string) *store.Words { return trail.Knew(all, p, given) }
+	return func(p string) *store.Words { return trail.Knew(all, p, cmp.Or(given, math.MaxInt64)) }
+}
+
+// newsOn are the corrections that are news to a task, on the notes that are or were among those of a shelf.
+func newsOn(corrected map[string]store.Words, trail memory.Trail, shelf string, news func(store.Words) bool) []store.Words {
+	var out []store.Words
+	for _, p := range slices.Sorted(maps.Keys(corrected)) {
+		if news(corrected[p]) && trail.Near(corrected[p], shelf) {
+			out = append(out, corrected[p])
+		}
+	}
+	return out
+}
+
+// deniedSince is the path of the note the user corrected that a change task learned, and which waited, would write over
+// as it was, or say again in another, without the task knowing; none when there is none. now is the change as it would be
+// written, which may go into a note on its subject.
+func (s *Strange) deniedSince(task string, learned, now store.Item) string {
+	corrected := s.corrections()
+	if task == "" || len(corrected) == 0 {
+		return ""
+	}
+	sn, err := s.brain().Snapshot()
+	if err != nil {
+		return ""
+	}
+	// Without the task, or when it was given the brain, whatever the user said of the note is news to it.
+	t, _ := s.Store.Get(task)
+	given := cmp.Or(learned.Given, s.givenTo(t))
+	news := func(w store.Words) bool { return unawareAt(given, t, w) }
+	trail := s.brain().Trail(sn)
+	knew := s.knownNotes(given, trail)
+	for _, p := range []string{notePath(learned), now.Path} {
+		if w, ok := corrected[p]; ok && news(w) {
+			return p
+		}
+		if w := knew(p); w != nil && w.Kind == store.Corrected && news(*w) {
+			return w.Path
+		}
+	}
+	n, err := note.Parse([]byte(learned.Note))
+	if learned.Path != "" || err != nil {
+		return ""
+	}
+	if w := s.brain().OnSubject(newsOn(corrected, trail, learned.Shelf, news), notePath(learned), n); w != nil {
+		return w.Path
+	}
+	return ""
 }
 
 // NoteWordsFor is what the user said of the notes a task's agents weigh what it learned against, by path, as they read
-// it beside each.
+// it beside each, and of those of the same shelves in the archive, which hold as much though the agents read them no more.
 func (s *Strange) NoteWordsFor(ctx context.Context, t store.Task) map[string]string {
 	if !s.Config.Get().Learns() {
 		return nil
@@ -181,7 +226,7 @@ func (s *Strange) NoteWordsFor(ctx context.Context, t store.Task) map[string]str
 	shelves := append(s.learnShelves(ctx, t), "me")
 	out := map[string]string{}
 	for p, w := range s.corrections() {
-		if shelf, archived := memory.ShelfOf(p); !archived && slices.Contains(shelves, shelf) {
+		if shelf, _ := memory.ShelfOf(p); slices.Contains(shelves, shelf) {
 			out[p] = memory.SaidText(w)
 		}
 	}
@@ -189,12 +234,23 @@ func (s *Strange) NoteWordsFor(ctx context.Context, t store.Task) map[string]str
 }
 
 // unaware says whether a task was given the brain before the user said what they did of a note.
-func (s *Strange) unaware(t store.Task, w store.Words) bool {
-	seq, kept, err := s.Store.BrainGiven(t.ID)
-	if err != nil || !kept {
+func (s *Strange) unaware(t store.Task, w store.Words) bool { return unawareAt(s.givenTo(t), t, w) }
+
+// unawareAt is unaware for a task given the brain at a version, or 0 when kamar did not keep which.
+func unawareAt(given int64, t store.Task, w store.Words) bool {
+	if given == 0 {
 		return !t.Started.After(w.At)
 	}
-	return seq < w.SaidSeq
+	return given < w.SaidSeq
+}
+
+// givenTo is the version of the brain a task was last given, or 0 when kamar did not keep it.
+func (s *Strange) givenTo(t store.Task) int64 {
+	seq, _, err := s.Store.BrainGiven(t.ID)
+	if err != nil {
+		log.Printf("reading when task %s was given the brain: %v", t.ID, err)
+	}
+	return seq
 }
 
 // outran says whether a task was given a note with what the user said in front of it, and an agent wrote the note again
