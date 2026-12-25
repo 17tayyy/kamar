@@ -3,15 +3,15 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { Button } from "~/components/ui/button";
 import { again, often } from "~/data/api";
 import { useKept } from "~/data/kept";
-import { agentsWeek, elsewhere, isHere, whole, type Here, type Section } from "~/data/settingsAt";
-import { windowPath, type SettingNow, type SettingsData } from "~/data/settingsWindow";
+import { agentsWeek, elsewhere, insideOf, isHere, whole, type Here, type Section } from "~/data/settingsAt";
+import { windowPath, type Catalogued, type SettingNow, type SettingsData } from "~/data/settingsWindow";
 import { t, tn } from "~/i18n";
 import { desktop, updateDesktop } from "~/lib/desktop";
 import { typing } from "~/lib/shortcuts";
 import { cn } from "~/lib/utils";
 import { waitsFor } from "~/pages/settings/Others";
 import { Message } from "~/pages/Message";
-import { link, navigate, useHash } from "~/router";
+import { link, navigate, useAddress, useHash } from "~/router";
 import { setTheme, themes, useTheme } from "~/theme";
 import { ago } from "~/work/format";
 import { anchor } from "~/work/options";
@@ -19,8 +19,11 @@ import { sureNow } from "./askSure";
 import { Segs } from "./AutoFields";
 import { Loading } from "./Loading";
 import { focus, iconButton, plainButton, row as barRow, touchButton } from "./look";
+import { ProjectMark } from "./ProjectMark";
 import { choiceName, Control, isWide } from "./SettingsFields";
-import { closeSettings, inWindow, openSettings, putBehind, toGeneral, toList, useAsked } from "./settingsNav";
+import { Projects, projectOpen } from "./Projects";
+import { closeSettings, inWindow, openSettings, putBehind, toGeneral, toList, toProjects, useAsked } from "./settingsNav";
+import { block, h3, Read, Says, SetLine, under, useWanted } from "./SettingsRow";
 import { hitsOf, rowsOf, sectionGroups, sectionName, wordsOf, type Group, type Hit, type Own, type Row } from "./settingsRows";
 
 // isUnder says that something else is open over the window, such as a question or the list of a setting: Escape is its.
@@ -64,7 +67,7 @@ function useWindow(box: React.RefObject<HTMLDivElement | null>) {
 // SettingsWindow is the settings over the page: the list of their sections and the one that is open, or on a phone one of
 // both. All it shows comes in one answer.
 export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
-  const { data, error } = useKept<SettingsData>(windowPath, often);
+  const { data, error, fresh } = useKept<SettingsData>(windowPath, often);
   const [q, setQ] = useState("");
   const box = useRef<HTMLDivElement>(null);
   const keys = useWindow(box);
@@ -78,10 +81,14 @@ export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
   }, [at, phone]);
   // A section or a setting that is asked for, here or in the search of the app, shows in the place of what was found.
   useLayoutEffect(() => setQ(""), [asked, at, hash]);
+  const inside = insideOf(useAddress());
+  const opened = section === "projects" ? projectOpen(data?.projects.projects ?? [], inside) : undefined;
+  const one = opened === "gone" ? undefined : opened;
+  const isInside = section === "projects" && !!(inside.project || inside.repo);
 
   const pick = (hit: Hit) => {
     if (hit.to) navigate(hit.to);
-    else openSettings(hit.section, hit.row);
+    else openSettings(hit.section, hit.row, hit.inside);
   };
   const finding = !!q.trim();
   const hits = finding ? <Found hits={hitsOf(data, q)} pick={pick} /> : undefined;
@@ -133,7 +140,11 @@ export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
     </button>
   );
   const body = data ? (
-    section && <SectionRows data={data} key={section} section={section} seek={asked} />
+    section === "projects" ? (
+      <Projects data={data} fresh={fresh} inside={inside} seek={asked} />
+    ) : (
+      section && <SectionRows data={data} key={section} section={section} seek={asked} />
+    )
   ) : error ? (
     <Message icon={PlugZap} text={error} title={t("frame.failed")}>
       <Button className="phone:h-app-touch" onClick={() => again(windowPath)}>
@@ -187,12 +198,21 @@ export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
             {!phone && list}
             <div className="flex min-w-0 flex-1 flex-col">
               <header className={cn("flex h-14 shrink-0 items-center gap-2", phone ? "ps-1 pe-1" : "ps-7 pe-3.5")}>
-                {phone && (
-                  <button aria-label={t("set.back")} className={cn(touchButton, focus)} data-back="" onClick={toList} type="button">
+                {(phone || (isInside && !finding)) && (
+                  <button
+                    aria-label={t(isInside ? "set.p.back" : "set.back")}
+                    className={cn(phone ? touchButton : iconButton, !phone && "-ms-2", focus)}
+                    data-back=""
+                    onClick={isInside ? toProjects : toList}
+                    type="button"
+                  >
                     <ChevronLeft />
                   </button>
                 )}
-                <h1 className="min-w-0 flex-1 truncate font-semibold text-base phone:text-lg">{finding ? t("set.results") : section && sectionName(section)}</h1>
+                <h1 className="flex min-w-0 flex-1 items-center gap-2 font-semibold text-base phone:text-lg">
+                  {!finding && one && <ProjectMark at={one.at} name={one.project.name} />}
+                  <span className="truncate">{finding ? t("set.results") : (one?.project.name ?? (section && sectionName(section)))}</span>
+                </h1>
                 {shut}
               </header>
               <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-7 pb-9 phone:px-4">{hits && !phone ? hits : body}</div>
@@ -219,9 +239,6 @@ function Nav({ id, current, children }: { id: Section; current: boolean; childre
     </button>
   );
 }
-
-const h3 = "pb-1 font-semibold text-app phone:text-sm";
-const block = "not-first:mt-5.5 phone:not-first:mt-6";
 
 // Found are what the search finds, each opening where it is.
 function Found({ hits, pick }: { hits: Hit[]; pick: (hit: Hit) => void }) {
@@ -265,33 +282,15 @@ function Found({ hits, pick }: { hits: Hit[]; pick: (hit: Hit) => void }) {
 
 const rowId = (key: string) => anchor(key).slice("opt-".length);
 
-function SectionRows({ data, section, seek }: { data: SettingsData; section: Here; seek: number }) {
+function SectionRows({ data, section, seek }: { data: SettingsData; section: Catalogued; seek: number }) {
   const { groups, folded } = rowsOf(data, section);
   const n = data[section].settings.filter((s) => s.folded).length;
   const changed = data[section].folded_changed;
-  const hash = useHash();
-  const wanted = hash.startsWith("#opt-") ? hash.slice("#opt-".length) : "";
-  const isFolded = folded.some((g) => g.rows.some((r) => rowId(r.key) === wanted));
-  const [open, setOpen] = useState(isFolded);
   const box = useRef<HTMLDivElement>(null);
-  // The one that was asked for opens what it is folded in, and is marked a moment.
-  useLayoutEffect(() => {
-    if (!wanted) return;
-    if (isFolded) setOpen(true);
-    const timers = [
-      window.setTimeout(() => {
-        const row = box.current?.querySelector<HTMLElement>(`[data-row="${wanted}"]`);
-        if (!row) return;
-        row.scrollIntoView?.({ block: "center" });
-        row.dataset.marked = "";
-        timers.push(window.setTimeout(() => delete row.dataset.marked, 1_800));
-      }),
-    ];
-    return () => {
-      timers.forEach((timer) => window.clearTimeout(timer));
-      box.current?.querySelectorAll<HTMLElement>("[data-marked]").forEach((row) => delete row.dataset.marked);
-    };
-  }, [wanted, seek]);
+  const isFolded = (row: string) => folded.some((g) => g.rows.some((r) => rowId(r.key) === row));
+  const [open, setOpen] = useState(false);
+  // The one that was asked for opens what it is folded in.
+  useWanted(box, seek, (row) => isFolded(row) && setOpen(true));
   return (
     <div ref={box}>
       {groups.map((g) => (
@@ -324,7 +323,7 @@ function SectionRows({ data, section, seek }: { data: SettingsData; section: Her
   );
 }
 
-function Rows({ group, data, section }: { group: Group; data: SettingsData; section: Here }) {
+function Rows({ group, data, section }: { group: Group; data: SettingsData; section: Catalogued }) {
   return (
     <section className={block}>
       {group.title && <h3 className={h3}>{t(group.title)}</h3>}
@@ -355,48 +354,36 @@ const sources: Record<string, ["github" | "linear", string]> = {
   "github.plan": ["github", "GitHub"],
 };
 
-const under = "underline underline-offset-3 hover:text-app-fg";
-
-function SetRow({ row, data, section }: { row: Row; data: SettingsData; section: Here }) {
+function SetRow({ row, data, section }: { row: Row; data: SettingsData; section: Catalogued }) {
   const { setting: s, own } = row;
   const wide = isWide(s);
   const off = !!s && needs[s.key]?.(data) === false;
   const [from, name] = (s && sources[s.key]) || [];
   const missing = from && section !== "general" && data[section].sources[from].state === "missing";
   return (
-    <div
-      className={cn(
-        "relative flex min-h-13 gap-x-4 gap-y-2 border-app-line border-b py-2.75 last:border-b-0 phone:gap-x-3.5 phone:py-3.25",
-        // The mark of the one that was asked for goes behind it, a little wider.
-        "before:pointer-events-none before:absolute before:-inset-x-2.5 before:inset-y-0 before:rounded-app-row before:bg-app-sel before:opacity-0 before:transition-opacity before:duration-300 data-marked:before:opacity-100 motion-reduce:before:transition-none",
-        wide ? "flex-col" : "items-center phone:flex-wrap",
-      )}
-      data-row={rowId(row.key)}
+    <SetLine
+      id={rowId(row.key)}
+      label={row.label}
+      off={off}
+      says={
+        <>
+          {own ? <OwnSays data={data} own={own} says={row.says} /> : <Says title={row.all}>{row.says}</Says>}
+          {s?.changed && <Says name="default">{t("set.default", { value: defaultOf(s) })}</Says>}
+          {missing && (
+            <Says name="missing">
+              <a className={cn(under, focus)} {...link("/settings/" + from)}>
+                {t("set.missing", { what: name! })}
+              </a>
+            </Says>
+          )}
+        </>
+      }
+      wide={wide}
     >
-      <div className={cn("min-w-0", !wide && "flex-1 phone:flex-[1_1_180px]", off && "opacity-55")}>
-        <div className="font-medium phone:text-app-touch">{row.label}</div>
-        {own ? <OwnSays data={data} own={own} says={row.says} /> : <Says title={row.all}>{row.says}</Says>}
-        {s?.changed && <Says name="default">{t("set.default", { value: defaultOf(s) })}</Says>}
-        {missing && (
-          <Says name="missing">
-            <a className={cn(under, focus)} {...link("/settings/" + from)}>
-              {t("set.missing", { what: name! })}
-            </a>
-          </Says>
-        )}
-      </div>
-      <div className={cn("flex min-w-0 items-center gap-2.5", wide ? "w-full" : "shrink-0 phone:max-w-full", off && "opacity-42")} inert={off}>
-        {s ? <Control s={s} /> : <OwnControl data={data} own={own!} />}
-      </div>
-    </div>
+      {s ? <Control s={s} /> : <OwnControl data={data} own={own!} />}
+    </SetLine>
   );
 }
-
-const Says = ({ children, title, name }: { children: ReactNode; title?: string; name?: string }) => (
-  <div className="mt-px wrap-anywhere text-app-mut text-app-sm phone:text-app" data-says={name} title={title}>
-    {children}
-  </div>
-);
 
 // defaultOf says how a setting comes, in words where its value alone says little.
 function defaultOf(s: SettingNow): string {
@@ -435,8 +422,6 @@ function OwnSays({ own, says, data: { general } }: { own: Own; says: string; dat
     </>
   );
 }
-
-const Read = ({ children }: { children: ReactNode }) => <span className="wrap-anywhere text-end text-app-mut tabular-nums phone:text-start">{children}</span>;
 
 function OwnControl({ own, data: { general, auto, file } }: { own: Own; data: SettingsData }) {
   const theme = useTheme();

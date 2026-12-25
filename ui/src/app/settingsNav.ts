@@ -1,5 +1,5 @@
 import { useSyncExternalStore, type MouseEvent } from "react";
-import { isHere, settingsOver, whole, withoutSettings } from "~/data/settingsAt";
+import { insideOf, isHere, settingsOver, whole, withoutSettings, type Inside } from "~/data/settingsAt";
 import { navigate, path, query } from "~/router";
 
 const address = () => path() + location.search + location.hash;
@@ -16,27 +16,41 @@ const hear = (then: () => void) => {
 };
 export const useAsked = () => useSyncExternalStore(hear, () => asked);
 
-// openSettings opens the window over the page the user is at, or takes the one open to another section. Only going from
-// the list of a phone to a section is a step that Back undoes.
-export function openSettings(section: string = whole, row = "") {
+// fromList says the project that is open was opened from the list of them, which Back goes to.
+const fromList = () => !!(history.state as { list?: boolean } | null)?.list;
+
+// openSettings opens the window over the page the user is at, or takes the one open to another section. Going from the list
+// of a phone to a section, and from the list of the projects to one, are the steps that Back undoes.
+export function openSettings(section: string = whole, row = "", inside: Inside = {}) {
   const now = query("settings");
-  const to = settingsOver(address(), section, row);
+  const was = insideOf(address());
+  const to = settingsOver(address(), section, row, inside);
+  const intoOne = now === "projects" && !was.project && !was.repo && !!inside.project;
   if (!now) navigate(to, false, { settings: 1 });
-  else if (now === whole && section !== whole) navigate(to, false, { settings: depth() + 1 });
-  else navigate(to, true, history.state);
+  else if ((now === whole && section !== whole) || intoOne) navigate(to, false, { settings: depth() + 1, list: intoOne });
+  else navigate(to, true, fromList() && !inside.project ? { settings: depth() } : history.state);
   asked++;
   hearing.forEach((then) => then());
 }
 
 // settingsLink makes an anchor open a setting over the page the user is at, and still open in a new tab with a modifier key.
-export const settingsLink = (section: string, row = "") => ({
-  href: settingsOver(address(), section, row),
+export const settingsLink = (section: string, row = "", inside: Inside = {}) => ({
+  href: settingsOver(address(), section, row, inside),
   onClick: (e: MouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
     e.preventDefault();
-    openSettings(section, row);
+    openSettings(section, row, inside);
   },
 });
+
+// toProjects goes from a project to the list of them.
+export function toProjects() {
+  if (fromList()) history.back();
+  else navigate(settingsOver(address(), "projects"), true, history.state);
+}
+
+// stayAt says in the address which project and which repository are open, without a step more.
+export const stayAt = (inside: Inside, row = "") => navigate(settingsOver(address(), "projects", row, inside), true, history.state);
 
 export function closeSettings() {
   const back = depth();

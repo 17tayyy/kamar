@@ -79,8 +79,8 @@ const settingHit = (h: SettingHit): Hit => ({
   icon: Settings,
   text: h.label,
   kind: h.key.startsWith("page:") ? h.says : h.key.startsWith("section:") ? t("frame.found.setting") : `${t("frame.found.setting")} · ${sectionName(h.section)}`,
-  to: h.to ?? settingsOver("/", h.section, h.row),
-  open: h.to ? undefined : () => openSettings(h.section, h.row),
+  to: h.to ?? settingsOver("/", h.section, h.row, h.inside),
+  open: h.to ? undefined : () => openSettings(h.section, h.row, h.inside),
 });
 
 const plain = (s: string) => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");

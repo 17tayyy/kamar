@@ -1,3 +1,4 @@
+import { gateOf, type RepoNow } from "~/data/projectSettings";
 import type { OtherSetting, SettingNow, SettingsData } from "~/data/settingsWindow";
 
 // The settings as the tests have kamar answer them: some of each type, in the shape of GET /settings/window.
@@ -10,6 +11,25 @@ const one = (key: string, type: SettingNow["type"], value: unknown, label: strin
 const other = (key: string, section: string, page: string, label: string, desc: string): OtherSetting => ({ key, section, page, ...words(label, desc) });
 const folded = true;
 const model = { form: "model", max: 80 };
+
+export const repoDouble = (name: string, more: Partial<RepoNow> = {}): RepoNow => ({
+  source: "https://github.com/" + name,
+  name,
+  automerge: false,
+  protected: [".github/**"],
+  lines: 400,
+  gates: [],
+  found: [],
+  setup: "",
+  keys: [],
+  base: "",
+  branch: "main",
+  issues: "",
+  linear_team: "",
+  linear_project: "",
+  computers: ["server", "desk"],
+  ...more,
+});
 
 export function settingsDouble(): SettingsData {
   return {
@@ -61,15 +81,26 @@ export function settingsDouble(): SettingsData {
     },
     projects: {
       projects: [
-        { name: "shop", repos: [{ source: "https://github.com/acme/shop", name: "acme/shop", keys: ["PAYMENTS_KEY"] }] },
         {
-          name: "blog",
+          name: "shop",
+          author: "",
           repos: [
-            { source: "https://github.com/acme/blog", name: "acme/blog", keys: [] },
-            { source: "https://github.com/acme/theme", name: "acme/theme", keys: [] },
+            repoDouble("acme/shop", {
+              automerge: true,
+              gates: [{ ...gateOf("test[backend/**]=pnpm test"), last: { ok: true, at: "2026-12-20T10:00:00Z", task: "t1" } }, gateOf("lint=pnpm lint")],
+              found: [gateOf("types=pnpm check")],
+              keys: [{ name: "PAYMENTS_KEY", hosts: ["pay.example.com"], header: "", updated: "2026-12-20T10:00:00Z" }],
+            }),
           ],
         },
+        {
+          name: "blog",
+          author: "Ada <ada@example.com>",
+          repos: [repoDouble("acme/blog", { automerge: true, gates: [gateOf("test=make test")] }), repoDouble("acme/theme", { proposal: "ready", missing: true })],
+        },
       ],
+      automerge: { protected: [".github/**"], lines: 400 },
+      header: "Authorization: Bearer",
     },
     others: [
       other("notify.contact", "notices", "notifications", "Contact for the push services", "Where they write to when something is wrong."),
