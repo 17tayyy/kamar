@@ -331,7 +331,7 @@ func TestAWorkSaysWhatCameOfTheNotesThatAnotherTookFromItsProposal(t *testing.T)
 			}
 			return p
 		}
-		names := []string{"kept", "reviewed", "trivial", "unwritten", "refused", "put-away", "its-own"}
+		names := []string{"kept", "reviewed", "archived", "renamed", "trivial", "unwritten", "refused", "put-away", "fixed", "its-own"}
 		var lessons []string
 		for _, name := range names {
 			lessons = append(lessons, fmt.Sprintf(`{"name":%q,"description":"About %s","kind":"pitfall","body":"B."}`, name, name))
@@ -367,21 +367,28 @@ func TestAWorkSaysWhatCameOfTheNotesThatAnotherTookFromItsProposal(t *testing.T)
 			}
 			return strings.Join(out, " ")
 		}
-		second := propose("dddd0032", "kept", "reviewed", "trivial", "unwritten", "refused", "of-the-second")
-		if p, _ := st.GetProposal(first.ID); p.State != store.Pending || p.ReplacedBy != "" || len(p.Items) != 2 {
+		second := propose("dddd0032", "kept", "reviewed", "archived", "renamed", "trivial", "unwritten", "refused", "of-the-second")
+		if p, _ := st.GetProposal(first.ID); p.State != store.Pending || p.ReplacedBy != "" || len(p.Items) != 3 {
 			t.Fatalf("the proposal that lost some of its notes = %+v", p)
 		}
-		if got := says(); got != "kept|waiting|| reviewed|waiting|| trivial|waiting|| unwritten|waiting|| refused|waiting|| put-away|waiting|| its-own|waiting||" {
+		if got := says(); got != "kept|waiting|| reviewed|waiting|| archived|waiting|| renamed|waiting|| trivial|waiting|| unwritten|waiting|| refused|waiting|| put-away|waiting|| fixed|waiting|| its-own|waiting||" {
 			t.Errorf("before %t, while all wait = %s", before, got)
 		}
-		// The reviewer of the notes settles two of the second proposal, once it wrote one of them, where another note had been,
-		// and the user decides the others.
+		// The reviewer of the notes drops one of the second proposal and keeps three, once it wrote each where another note had
+		// been, deleted, archived or renamed since, and the user decides the others.
 		k.file("projects/backend/reviewed.md", brainNote("reviewed", "About the one before", "pitfall", "Old.", ""), "laptop", "push", ended.Add(-9*time.Hour))
 		k.file("projects/backend/reviewed.md", "", "laptop", "push", ended.Add(-8*time.Hour))
 		k.file("projects/backend/reviewed.md", brainNote("reviewed", "About reviewed", "pitfall", "B.", ""), "reviewer", "reviewed", ended.Add(2*time.Hour))
+		for name, to := range map[string]string{"archived": "projects/backend/archive/archived.md", "renamed": "projects/backend/of-before.md"} {
+			from, before := "projects/backend/"+name+".md", brainNote(name, "About the "+name+" before", "pitfall", "Old, "+name+".", "")
+			k.file(from, before, "laptop", "push", ended.Add(-9*time.Hour))
+			k.file(from, "", "laptop", "rename:"+name, ended.Add(-8*time.Hour))
+			k.file(to, before, "laptop", "rename:"+name, ended.Add(-8*time.Hour))
+			k.file(from, brainNote(name, "About "+name, "pitfall", "B.", ""), "reviewer", "reviewed", ended.Add(2*time.Hour))
+		}
 		if err := st.SettleItems(second.ID, func(it store.Item) (store.Item, bool) {
-			if strings.HasPrefix(it.Task, "reviewed: ") {
-				it.Kept, it.Outcome = true, "wrote the note projects/backend/reviewed.md"
+			if name, _, _ := strings.Cut(it.Task, ": "); slices.Contains([]string{"reviewed", "archived", "renamed"}, name) {
+				it.Kept, it.Outcome = true, "wrote the note projects/backend/"+name+".md"
 				return it, true
 			}
 			it.Outcome = "dropped by the reviewer of the notes: trivial: anyone sees it"
@@ -406,16 +413,17 @@ func TestAWorkSaysWhatCameOfTheNotesThatAnotherTookFromItsProposal(t *testing.T)
 		if err := st.Decide(propose("dddd0033", "kept", "refused").ID, store.Rejected); err != nil {
 			t.Fatal(err)
 		}
-		// One proposes to archive the note this work was to change.
-		put, err := st.Propose(store.Proposal{Why: "Tidy", Items: []store.Item{{Kind: store.ItemNote, Path: "projects/backend/put-away.md", Archive: true, Kept: true,
-			Outcome: "archived the note projects/backend/put-away.md as archive/put-away.md"}}})
+		// kamar's own upkeep of the brain archives one and fixes another, which is not what this work learned.
+		put, err := st.Propose(store.Proposal{Why: "Tidy", Items: []store.Item{
+			{Kind: store.ItemNote, Path: "projects/backend/put-away.md", Archive: true, Kept: true, Outcome: "archived the note projects/backend/put-away.md as archive/put-away.md"},
+			{Kind: store.ItemNote, Path: "projects/backend/fixed.md", Kept: true, Outcome: "rewrote the note projects/backend/fixed.md"}}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := errors.Join(st.SetItems(first.ID, first.Items[6:]), st.Decide(put.ID, store.Approved)); err != nil {
+		if err := errors.Join(st.SetItems(first.ID, first.Items[len(names)-1:]), st.Decide(put.ID, store.Approved)); err != nil {
 			t.Fatal(err)
 		}
-		if got := says(); got != "kept|accepted|linked| reviewed|kept|linked| trivial|dropped|trivial|anyone sees it unwritten|dropped|checks|the note changed since this was proposed refused|rejected|| put-away|dropped|obsoleta|archived the note projects/backend/put-away.md as archive/put-away.md its-own|waiting||" {
+		if got := says(); got != "kept|accepted|linked| reviewed|kept|linked| archived|kept|linked| renamed|kept|linked| trivial|dropped|trivial|anyone sees it unwritten|dropped|checks|the note changed since this was proposed refused|rejected|| put-away|dropped|replaced|another proposal on that note took its place fixed|dropped|replaced|another proposal on that note took its place its-own|waiting||" {
 			t.Errorf("before %t, once decided = %s", before, got)
 		}
 	}

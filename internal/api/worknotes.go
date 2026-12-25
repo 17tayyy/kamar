@@ -183,7 +183,7 @@ func (s *Server) cameOf(ctx context.Context, t store.Task, now *brainNow, shelf,
 	switch {
 	case err != nil:
 		return nil, err
-	case said != nil:
+	case said != nil && (had || said.Reason != store.Replaced):
 		said.Name = name
 		return said, nil
 	case had:
@@ -193,8 +193,11 @@ func (s *Server) cameOf(ctx context.Context, t store.Task, now *brainNow, shelf,
 	for _, shelf := range shelves {
 		if v := now.cameTo(shelf, stem, t.Finished); v != nil {
 			was.Outcome, was.Path, was.At = store.NoteAccepted, v.Path, v.At
-			break
+			return was, nil
 		}
+	}
+	if said != nil {
+		was.Reason, was.Why = said.Reason, said.Why
 	}
 	return was, nil
 }
@@ -249,18 +252,17 @@ func (b *brainNow) lifeAt(p string, at time.Time) *memory.Life {
 	return life
 }
 
-// wroteAt is the note a task wrote at a path, settled from a moment on: the next it had, when the one before had gone by then.
+// wroteAt is the note a task wrote at a path, settled from a moment on: when the brain had none there by then, for the one
+// before was deleted, archived or renamed, the next it had.
 func (b *brainNow) wroteAt(p string, at time.Time) *memory.Life {
-	life := b.lifeAt(p, at)
-	if life == nil || !life.Gone || life.Versions[len(life.Versions)-1].At.After(at) {
-		return life
-	}
-	for _, next := range b.lives.All {
-		if next.Born.Path == p && next.Born.At.After(at) {
-			return next
+	if !b.had(p, at) {
+		for _, next := range b.lives.All {
+			if next.Born.Path == p && next.Born.At.After(at) {
+				return next
+			}
 		}
 	}
-	return life
+	return b.lifeAt(p, at)
 }
 
 // noteOf is a note as it is now, wherever that is: with no path when it is gone.

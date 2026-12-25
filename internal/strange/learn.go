@@ -433,7 +433,7 @@ func (s *Strange) decidedLearned(p store.Proposal) {
 					notes[i].Path = pathNamed(shelf, stem)
 				}
 			} else if why := notWritten(it); why != "" {
-				notes[i].Outcome, notes[i].Reason, notes[i].Why = store.NoteDropped, store.FailsChecks, why
+				notes[i].Outcome, notes[i].Reason, notes[i].Why, notes[i].Unjudged = store.NoteDropped, store.FailsChecks, why, true
 			}
 		}
 	}
@@ -460,7 +460,8 @@ func notWritten(it store.Item) string {
 // ProposedNote is what came of a note a task learned as the proposals say it: all there is of one from before kamar wrote
 // that down, when each waited for the user, and what was decided of one that a later proposal, often of another task that
 // learned the same, took from the one it waited on. n says what is known of it, its name at least, and shelves are those it
-// may be of when n does not say, none to look only at what the task proposed. It is nil when no proposal says it.
+// may be of when n does not say, none to look only at what the task proposed. A proposal on the same note that no task
+// learned, or that archives it, took its place instead. It is nil when no proposal says it.
 func ProposedNote(st *store.Store, task string, n store.LearnedNote, shelves []string) (*store.LearnedNote, error) {
 	own, err := st.ProposalsOf(task)
 	if err != nil || len(own) == 0 {
@@ -499,6 +500,11 @@ func ProposedNote(st *store.Store, task string, n store.LearnedNote, shelves []s
 		for _, it := range p.Items {
 			if !slices.Contains(paths, notePath(it)) {
 				continue
+			}
+			if p.Task == "" || it.Archive {
+				n.Outcome, n.Reason, n.Why = store.NoteDropped, store.Replaced, "another proposal on that note took its place"
+				n.Path, n.Proposal, n.At = "", "", p.Created
+				return &n, nil
 			}
 			if was := cameOf(p, it, n); was != nil {
 				return was, nil
@@ -546,9 +552,6 @@ func cameOf(p store.Proposal, it store.Item, n store.LearnedNote) *store.Learned
 	case strings.HasPrefix(it.Outcome, droppedBy):
 		n.Outcome = store.NoteDropped
 		n.Reason, n.Why, _ = strings.Cut(strings.TrimPrefix(it.Outcome, droppedBy), ": ")
-	case strings.HasPrefix(it.Outcome, "archived"):
-		// The note it was to change went to the archive instead.
-		n.Outcome, n.Reason, n.Why = store.NoteDropped, "obsoleta", it.Outcome
 	case notWritten(it) != "":
 		n.Outcome, n.Reason, n.Why = store.NoteDropped, store.FailsChecks, notWritten(it)
 	case !it.Kept && (p.State == store.Approved || p.State == store.Rejected):

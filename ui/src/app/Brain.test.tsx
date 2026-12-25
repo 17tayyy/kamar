@@ -625,6 +625,7 @@ test("a work that ended, a report too, says what it learned, what it did not kee
       { path: short.path, title: "Short", kind: "preference", outcome: "accepted", changed: true },
       { title: "Blue is better", outcome: "waiting", reason: "preference", for_user: true },
       { title: "Everyone sees it", outcome: "dropped", reason: "trivial", why: "in English" },
+      { title: "One a fix took over", outcome: "dropped", reason: "replaced", why: "in English" },
       { title: "Of another version", outcome: "dropped", reason: "from-the-future", why: "What kamar said" },
       { title: "Said with no words", outcome: "dropped", reason: "from-the-future" },
       { title: "No", outcome: "rejected", reason: "preference" },
@@ -648,10 +649,11 @@ test("a work that ended, a report too, says what it learned, what it did not kee
     // No page decides one that waits for the user.
     expect(all("[data-learned]").map((n) => n.getAttribute("href"))).toEqual([`/?work=note:${monday.path}&of=t1`, `/?work=note:${short.path}&of=t1`, null]);
     const fold = $("[data-not-kept]")!;
-    expect([fold.textContent, fold.getAttribute("aria-expanded")]).toEqual(["5 it has not kept", "false"]);
+    expect([fold.textContent, fold.getAttribute("aria-expanded")]).toEqual(["6 it has not kept", "false"]);
     await click(fold);
     expect(lines("[data-learned]").slice(3)).toEqual([
       "Everyone sees itWhy: trivial",
+      "One a fix took overWhy: another proposal on that note took its place",
       "Of another versionWhy: What kamar said",
       "Said with no wordsWhy: from-the-future",
       "NoRejected by you",
