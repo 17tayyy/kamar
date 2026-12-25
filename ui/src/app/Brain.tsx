@@ -1,16 +1,33 @@
-import { Bot, ChevronRight, Search, User } from "lucide-react";
+import { ArrowDownWideNarrow, Bot, Check, ChevronDown, ChevronRight, Search, User } from "lucide-react";
+import { closeMenu, openMenu } from "~/components/work/ContextMenu";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { askOf, brainAddress, cardAsked, countOf, kindOf, kinds, noteWork, type BrainAsk, type BrainCard, type BrainPage as BrainData, type BrainRow } from "~/data/brainPage";
+import {
+  askOf,
+  brainAddress,
+  cardAsked,
+  countOf,
+  kindOf,
+  kinds,
+  lists,
+  noteWork,
+  openOver,
+  type BrainAsk,
+  type BrainCard,
+  type BrainPage as BrainData,
+  type BrainRow,
+  type By,
+  type NoteFail,
+} from "~/data/brainPage";
 import type { FrameData } from "~/data/frame";
 import { locale, t, tn } from "~/i18n";
 import { projectKey, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
 import { link, navigate, query, useAddress, useQuery } from "~/router";
 import { brainPath } from "~/work/notes";
-import { anchor } from "~/work/options";
 import { usePhone } from "~/work/phone";
 import { groupsOf, kindLook, loadMore, rowAddress, unfoldArchived, useRows } from "./brainView";
 import { useHold } from "./historyView";
+import { settingsLink } from "./settingsNav";
 import { focus } from "./look";
 import { Older } from "./Older";
 import { ProjectMark } from "./ProjectMark";
@@ -129,7 +146,7 @@ function Card({ card: c, on, press, frame }: { card: BrainCard; on: boolean; pre
   );
 }
 
-function Row({ row: r, frame }: { row: BrainRow; frame: FrameData }) {
+function Row({ row: r, frame, data }: { row: BrainRow; frame: FrameData; data?: BrainData }) {
   const address = useAddress();
   const work = useQuery("work");
   const kind = kindOf(r.kind);
@@ -155,17 +172,123 @@ function Row({ row: r, frame }: { row: BrainRow; frame: FrameData }) {
         <span className="block truncate font-medium phone:line-clamp-2 phone:whitespace-normal phone:text-app-touch" data-title="">
           {r.title}
         </span>
-        {r.says && <span className="block truncate text-app-mut text-app-sm">{r.says}</span>}
+        {r.unused && data ? (
+          <span className="block wrap-anywhere text-app-mut text-app-sm" data-unused={r.unused}>
+            {whyUnused(r, data)}
+          </span>
+        ) : (
+          r.says && !r.fails && <span className="block truncate text-app-mut text-app-sm">{r.says}</span>
+        )}
       </span>
       <span className="flex shrink-0 items-center gap-2.5 phone:mt-0.5">
-        <span className="flex items-center gap-1 text-app-mut text-app-sm tabular-nums" data-used={r.used} title={used}>
-          <Bot aria-hidden="true" className="size-3.5" />
-          <span aria-hidden="true">{r.used}</span>
-          <span className="sr-only">{used}</span>
-        </span>
+        {r.helped ? (
+          <span className="text-app-fg2 text-app-sm tabular-nums" data-helped={r.helped}>
+            {tn("knows.helped", r.helped)}
+          </span>
+        ) : (
+          <span className="flex items-center gap-1 text-app-mut text-app-sm tabular-nums" data-used={r.used} title={used}>
+            <Bot aria-hidden="true" className="size-3.5" />
+            <span aria-hidden="true">{r.used}</span>
+            <span className="sr-only">{used}</span>
+          </span>
+        )}
         <Whose frame={frame} of={r} />
       </span>
     </a>
+  );
+}
+
+// whyUnused says which of the two things happens to a note that is not used, and that the user's sessions do read it.
+function whyUnused(r: BrainRow, data: BrainData): string {
+  const counted = !!data.since && Date.parse(data.today) - Date.parse(data.since) >= data.weeks! * 7 * 86_400_000;
+  const why = r.unused === "ignored" ? tn("knows.unused.ignored", r.used) : counted ? tn("knows.unused.notGiven", data.weeks!) : t("knows.unused.notCounted");
+  return [why, r.read && tn("knows.reads", r.read)].filter(Boolean).join(" · ");
+}
+
+// Fail is the last time a note failed, with the work it was in, which opens beside the page.
+function Fail({ fail: f }: { fail: NoteFail }) {
+  const address = useAddress();
+  const said = t(`knows.said.${f.how}`);
+  return (
+    <div className="-mt-1 pr-3.5 pb-2 pl-9.5 text-app-mut text-app-sm phone:pr-3.25 phone:pb-1 phone:pl-9.25" data-fails={f.how}>
+      <p className="wrap-anywhere">{f.why ? t("knows.said.why", { said, why: f.why }) : said}</p>
+      {f.gone ? (
+        <p className="mt-0.5">{t("knows.task.gone")}</p>
+      ) : (
+        <a
+          className={cn("mt-0.5 flex w-fit max-w-full items-center gap-1 text-app-fg2 hover:text-app-fg phone:min-h-app-touch", focus)}
+          data-fail-task={f.task}
+          {...link(openOver(f.task, address))}
+        >
+          <span className="truncate underline decoration-app-line2 underline-offset-3">{f.title || f.task}</span>
+          <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-app-mut" />
+        </a>
+      )}
+    </div>
+  );
+}
+
+// Listed are the notes of one of the lists, which says since when it counts.
+function Listed({ by, data, rows, frame }: { by: By; data: BrainData; rows: BrainRow[]; frame: FrameData }) {
+  return (
+    <section data-list={by}>
+      <h2 className={cn(heading, "mb-0.5")}>
+        {t(`knows.by.${by}`)}
+        <span className="font-normal text-app-mut tabular-nums">{data.notes}</span>
+      </h2>
+      <p className="mb-2.25 text-app-mut text-app-sm" data-counted={data.since ?? ""}>
+        {[t(`knows.by.${by}.hint`), data.since ? t("knows.by.since", { day: longDay.format(new Date(data.since + "T00:00:00Z")) }) : t("knows.by.sinceNone")].join(" ")}
+      </p>
+      {rows.length > 0 ? (
+        <div className={box}>
+          {rows.map((r) => (
+            <div className="border-app-line border-b last:border-b-0 [&>a]:border-b-0" key={r.path}>
+              <Row data={data} frame={frame} row={r} />
+              {r.fails && <Fail fail={r.fails} />}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <Nothing>{t(`knows.by.${by}.none`)}</Nothing>
+      )}
+    </section>
+  );
+}
+
+// LookedAt is the button that chooses what the notes are looked at by. Where the page is narrow, as on a phone or beside a
+// panel, it is its icon alone, in sight however far the filter goes.
+function LookedAt({ by, pick }: { by?: By; pick: (by?: By) => void }) {
+  const name = (x?: By) => t(x ? `knows.by.${x}` : "knows.by.recent");
+  const choices = () =>
+    [undefined, ...lists].map((x) => (
+      <button
+        aria-checked={x === by}
+        className="flex min-h-8 w-full cursor-pointer items-center gap-2 whitespace-nowrap rounded-sm px-2 text-start text-sm outline-none hover:bg-accent focus-visible:bg-accent phone:h-app-touch"
+        data-by-choice={x ?? "recent"}
+        key={x ?? "recent"}
+        onClick={() => {
+          closeMenu();
+          pick(x);
+        }}
+        role="menuitemradio"
+        type="button"
+      >
+        <Check aria-hidden="true" className={cn(x !== by && "invisible")} size={14} /> {name(x)}
+      </button>
+    ));
+  return (
+    <button
+      aria-haspopup="menu"
+      aria-label={t("knows.by", { by: name(by) })}
+      className={cn(pill, by && "text-app-fg", "@max-[840px]:sticky @max-[840px]:right-0 @max-[840px]:z-1 @max-[840px]:bg-app-bg")}
+      data-brain-by={by ?? "recent"}
+      onClick={(e) => openMenu(e.currentTarget, choices)}
+      type="button"
+    >
+      <ArrowDownWideNarrow aria-hidden="true" className="size-3.5 phone:size-4.5" />
+      <span className="@max-[840px]:hidden">{name(by)}</span>
+      <ChevronDown aria-hidden="true" className="size-3.5 @max-[840px]:hidden" />
+    </button>
   );
 }
 
@@ -187,7 +310,7 @@ const Nothing = ({ children, hint }: { children: string; hint?: ReactNode }) => 
 const Learns = () => (
   <>
     {t("knows.emptyOff")}{" "}
-    <a className={cn("text-app-fg underline underline-offset-3", focus)} {...link(brainPath + "#" + anchor("learn"))}>
+    <a className={cn("text-app-fg underline underline-offset-3", focus)} {...settingsLink("agents", "learn")}>
       {t("knows.emptyTurnOn")}
     </a>
   </>
@@ -244,7 +367,7 @@ export function BrainPage({ data, frame }: { data: BrainData; frame: FrameData }
               </div>
             )}
         {!none && (
-          // At the right of the filter goes first what the list is looked at by, and then what has changed.
+          // At the right of the filter, what the list is looked at by and what has changed.
           <div className="-mx-2.25 mt-5 -mb-2 flex items-center gap-2 overflow-x-auto phone:-mx-3 [scrollbar-width:none]" data-brain-filters="">
             <div aria-label={t("knows.filters")} className="flex gap-px" role="group">
               {([undefined, ...kinds] as const).map((k) => (
@@ -255,6 +378,7 @@ export function BrainPage({ data, frame }: { data: BrainData; frame: FrameData }
               ))}
             </div>
             <span className="flex-1" />
+            <LookedAt by={ask.by} pick={(by) => go({ ...ask, by })} />
             <a className={pill} data-brain-changes="" {...link(brainPath + "?view=history")}>
               {t("knows.changes")}
             </a>
@@ -264,22 +388,25 @@ export function BrainPage({ data, frame }: { data: BrainData; frame: FrameData }
           <Nothing hint={data.learns ? t("knows.emptyLearns") : <Learns />}>{t("knows.empty")}</Nothing>
         ) : (
           <>
-            {found
-              ? found.length > 0 && (
-                  <div className="mt-6" data-found="">
-                    <Rows frame={frame} rows={found} />
-                  </div>
-                )
-              : groups.map((g) => (
-                  <section data-group={g.key} key={g.key}>
-                    <h2 className={heading}>
-                      {g.name}
-                      {g.notes !== undefined && <span className="font-normal text-app-mut tabular-nums">{g.notes}</span>}
-                    </h2>
-                    <Rows frame={frame} rows={g.rows} />
-                  </section>
-                ))}
-            {!(found ?? groups).length && !listed.more && <Nothing>{t("knows.none")}</Nothing>}
+            {data.by && <Listed by={data.by} data={data} frame={frame} rows={found ?? []} />}
+            {data.by
+              ? null
+              : found
+                ? found.length > 0 && (
+                    <div className="mt-6" data-found="">
+                      <Rows frame={frame} rows={found} />
+                    </div>
+                  )
+                : groups.map((g) => (
+                    <section data-group={g.key} key={g.key}>
+                      <h2 className={heading}>
+                        {g.name}
+                        {g.notes !== undefined && <span className="font-normal text-app-mut tabular-nums">{g.notes}</span>}
+                      </h2>
+                      <Rows frame={frame} rows={g.rows} />
+                    </section>
+                  ))}
+            {!data.by && !(found ?? groups).length && !listed.more && <Nothing>{t("knows.none")}</Nothing>}
             {listed.more && <Older asks={false} bringing={listed.bringing} load={() => loadMore(data, address, project)} n={(found ?? groups.flatMap((g) => g.rows)).length} />}
             {!!archived?.notes && !listed.more && (
               <section data-archived="">

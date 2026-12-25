@@ -327,11 +327,14 @@ func (s *Strange) carryOut(c []store.Item, v verdict, denied string) judged {
 	return j
 }
 
+// droppedBy begins what came of an item the reviewer of the notes did not keep, before the reason and why.
+const droppedBy = "dropped by the reviewer of the notes: "
+
 // drop has each item of a change that was not kept say why.
 func (j *judged) drop() {
 	said := strings.Join(slices.DeleteFunc([]string{j.reason, j.why}, func(s string) bool { return s == "" }), ": ")
 	for i := range j.items {
-		j.items[i].Kept, j.items[i].Outcome = false, "dropped by the reviewer of the notes: "+said
+		j.items[i].Kept, j.items[i].Outcome = false, droppedBy+said
 	}
 }
 

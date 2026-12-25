@@ -5,6 +5,7 @@ import { idOf, isRow, type HistoryRow } from "~/data/history";
 import {
   few,
   figureOf,
+  followed,
   goals,
   measures,
   notesAddress,
@@ -27,12 +28,10 @@ import { usePhone } from "~/work/phone";
 import { Rounds } from "./BoardBits";
 import { BoardMenu } from "./BoardMenu";
 import { Mark, Said } from "./History";
-import { focus, iconButton } from "./look";
-import { actionsOfTop, askedWeek, goTo, pickRepo, step } from "./performanceView";
+import { box, focus, heading, iconButton } from "./look";
+import { actionsOfTop, askedWeek, goTo, pickRepo, step, useSlowGone } from "./performanceView";
 import { ProjectMark } from "./ProjectMark";
-
-const box = "overflow-hidden rounded-app-card border border-app-line bg-app-card shadow-app";
-const heading = "mt-7 mb-2.25 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold phone:text-app-touch";
+import { Slow } from "./Slow";
 
 const dateOf = (week: string) => new Date(week + "T00:00:00Z");
 const long = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", timeZone: "UTC" });
@@ -346,12 +345,13 @@ function Cost({ data }: { data: Performance }) {
   );
 }
 
-function TopRow({ row: r, frame }: { row: HistoryRow; frame: FrameData }) {
+function TopRow({ row: r, data, frame }: { row: HistoryRow; data: Performance; frame: FrameData }) {
   const work = useQuery("work");
-  const view = viewOf(useAddress());
+  const address = useAddress();
+  const view = viewOf(address);
   return (
     <a
-      aria-current={isRow(r, work) || undefined}
+      aria-current={(isRow(r, work) && !followed(data, address).from) || undefined}
       className={cn(
         "flex min-h-10 w-full min-w-0 items-center gap-2.5 border-app-line border-b px-3.5 py-1.75 text-start last:border-b-0 hover:bg-app-hov aria-[current=true]:bg-app-sel phone:min-h-13 phone:items-start phone:px-3.25 phone:py-2.75",
         focus,
@@ -425,6 +425,7 @@ function Weeks({ data }: { data: Performance }) {
 // answer.
 export function PerformancePage({ data, frame }: { data: Performance; frame: FrameData }) {
   const now = data.weeks.find((w) => w.week === data.week) ?? data.weeks.at(-1)!;
+  useSlowGone(data);
   const empty = data.weeks.every((w) => !w.untouched.of && !w.lead.n && w.cost_usd === undefined);
   return (
     <div
@@ -446,6 +447,7 @@ export function PerformancePage({ data, frame }: { data: Performance; frame: Fra
                 <Tile data={data} key={m} m={m} now={now} />
               ))}
             </div>
+            {now.untouched.of > 0 && data.slow && <Slow data={data} frame={frame} rows={data.slow} />}
             <Table data={data} frame={frame} />
             <Cost data={data} />
             {data.top.length > 0 && (
@@ -453,7 +455,7 @@ export function PerformancePage({ data, frame }: { data: Performance; frame: Fra
                 <h2 className={heading}>{t("perf.top")}</h2>
                 <div className={box}>
                   {data.top.map((r) => (
-                    <TopRow frame={frame} key={r.key} row={r} />
+                    <TopRow data={data} frame={frame} key={r.key} row={r} />
                   ))}
                 </div>
               </section>

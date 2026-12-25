@@ -21,6 +21,8 @@ type workView struct {
 	Task      any            `json:"task,omitempty"`
 	Pull      any            `json:"pull,omitempty"`
 	Decisions *pullQuestions `json:"decisions,omitempty"`
+	// Notes are those of the brain its agent was given and those it wrote; none for a pull request with no task.
+	Notes *workNotes `json:"notes,omitempty"`
 	// Doing is the last tool the agent of a running task used, as on the board.
 	Doing *part `json:"doing,omitempty"`
 	// Lines are those a running task has changed so far, as on the board; none before it changed any.
@@ -90,6 +92,9 @@ func (s *Server) workOfTask(ctx context.Context, id string) (workView, error) {
 	if v.Task, err = s.ask(ctx, "get_task", map[string]any{"id": t.ID}); err != nil {
 		return v, err
 	}
+	if v.Notes, err = s.notesOf(ctx, t, learnedIn(v.Task)); err != nil {
+		return v, err
+	}
 	if t.State == store.Running {
 		if s.Data != "" {
 			_, _, log := mcp.Phase(s.Data, t.ID)
@@ -116,6 +121,19 @@ func (s *Server) workOfTask(ctx context.Context, id string) (workView, error) {
 		return v, err
 	}
 	return v, s.addPull(ctx, &v, p)
+}
+
+// learnedIn are the notes get_task says a task learned.
+func learnedIn(task any) json.RawMessage {
+	raw, err := json.Marshal(task)
+	if err != nil {
+		return nil
+	}
+	var v struct {
+		Notes json.RawMessage `json:"notes"`
+	}
+	_ = json.Unmarshal(raw, &v)
+	return v.Notes
 }
 
 func (s *Server) addPull(ctx context.Context, v *workView, p store.Pull) error {

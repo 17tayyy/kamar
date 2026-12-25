@@ -69,10 +69,9 @@ func (s *Server) planOf(u agent.Usage, read, now time.Time) *accountPlan {
 		}
 		return &t
 	}
-	pct := func(f float64) int { return int(f*100 + 0.5) }
 	p := s.limits()
-	v := &accountPlan{FiveHour: pct(u.FiveHour.Utilization), FiveHourResets: when(u.FiveHour.ResetsAt), Week: pct(u.SevenDay.Utilization),
-		WeekResets: when(u.SevenDay.ResetsAt), AsOf: when(read), Stale: now.Sub(read) > time.Hour, FiveHourPause: pct(p.FiveHour), WeekPause: pct(p.SevenDay)}
+	v := &accountPlan{FiveHour: percentOf(u.FiveHour.Utilization), FiveHourResets: when(u.FiveHour.ResetsAt), Week: percentOf(u.SevenDay.Utilization),
+		WeekResets: when(u.SevenDay.ResetsAt), AsOf: when(read), Stale: now.Sub(read) > time.Hour, FiveHourPause: percentOf(p.FiveHour), WeekPause: percentOf(p.SevenDay)}
 	if !u.FiveHour.ResetsAt.IsZero() && !now.Before(u.FiveHour.ResetsAt) {
 		v.FiveHour, v.FiveHourResets, v.FiveHourStartedOver = 0, nil, true
 	}
@@ -84,6 +83,8 @@ func (s *Server) planOf(u agent.Usage, read, now time.Time) *accountPlan {
 	}
 	return v
 }
+
+func percentOf(share float64) int { return int(share*100 + 0.5) }
 
 // limits is the share of each window of the plan at which kamar starts no new task.
 func (s *Server) limits() plan.Limits {

@@ -127,7 +127,7 @@ takes GitHub and Linear issues that carry the `kamar` label, and follows every p
 request and release of those repositories. The app keeps all of it in `kamar.yaml` in the same
 folder, which you can also write by hand; kamar reads it again when it changes. An agent changes
 one of kamar's own settings with `set_setting`, once you agree: it saves that one alone, over what
-the file has at that moment, as the settings of the new app will, so two saved that way at once are
+the file has at that moment, as the settings of the new app do, so two saved that way at once are
 both kept. The Settings page of today still saves a whole block at a time, such as `prompt_notes`,
 as it last read it, so what changed in that block since then is lost. The file looks like this:
 
@@ -421,7 +421,9 @@ notify:
   confused them, or whose reviewer found it repeated. Each mark weighs half after
   `note_use.half_life_weeks` (8) weeks. The app shows it on each note and `read_note` gives it;
   Settings › Performance lists the notes that serve best, those that confused a task, and those given to
-  `note_use.ignored_after` (3) tasks that nobody read or used. The search moves each note by its
+  `note_use.ignored_after` (3) tasks or more that helped none of them, even if your sessions read
+  them, but for those newer than `note_use.unused_weeks` (4) weeks and those only for your
+  sessions. The search moves each note by its
   utility, at most `note_use.search_weight` (0.2) of its score, or not at all with
   `note_use.search_off: true`; your computers keep the latest utilities at each session's end.
   A note that confused a task lately is to review in `kamar check`.

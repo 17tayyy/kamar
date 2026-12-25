@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -99,6 +100,17 @@ func (s *Store) NotesInHand() (map[string][]string, error) {
 		out[g.task] = slices.Compact(paths)
 	}
 	return out, nil
+}
+
+// GivenNotes are what the report of a task says of the notes of the brain it was given, as the factory wrote them: which,
+// and what its agent said of each. Both are empty for a task with neither, as those of before kamar kept it.
+func (s *Store) GivenNotes(task string) (received, served string, err error) {
+	err = s.read.QueryRow(`SELECT COALESCE(json_extract(r, '$.Received'), ''), COALESCE(json_extract(r, '$.Served'), '')
+		FROM (SELECT CASE WHEN json_valid(report) THEN report ELSE '{}' END AS r FROM tasks WHERE id = ?)`, task).Scan(&received, &served)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrNotFound
+	}
+	return received, served, err
 }
 
 // NoteReadsOf are the reads of the notes at these paths, the oldest first.

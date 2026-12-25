@@ -1,4 +1,4 @@
-import type { HistoryRow } from "./history";
+import { isRow, type HistoryRow } from "./history";
 
 // The performance page as GET /performance answers it. internal/api/performance.go says what each field is.
 export interface Performance {
@@ -15,6 +15,31 @@ export interface Performance {
   rows: ShareRow[];
   cost: { usd?: number; works: number; median_usd?: number; parts: { part: CostPart; usd: number }[]; reads?: number; reads_usd?: number };
   top: HistoryRow[];
+  // slow is what kept works from going without the user, the row with most first, each with all its works. An answer kept
+  // from before kamar gave it has none.
+  slow?: SlowRow[];
+}
+
+// The rows of what slows kamar down: another round, the user stepping in, pull requests that did not go in alone and what
+// did not make it.
+export const slowNames = ["rounds", "user", "pulls", "failed"] as const;
+export type SlowName = (typeof slowNames)[number];
+
+export interface SlowRow {
+  row: SlowName;
+  works: SlowWork[];
+}
+
+export type Cause = "review" | "minors" | "checks" | "proofs" | "ci" | "base" | "cut";
+export type Way = "answered" | "after" | "resumed" | "said";
+
+export interface SlowWork extends HistoryRow {
+  causes?: { of: Cause; n: number }[];
+  ways?: { of: Way; n: number }[];
+  said?: string;
+  // lacked is what its pull request lacked as it merged: with no code, nothing. None when kamar did not keep it.
+  lacked?: { code: string; detail?: string };
+  why_code?: string;
 }
 
 export interface Share {
@@ -78,34 +103,52 @@ export function figureOf(w: Week, m: Measure): Figure {
 const path = "/settings/performance";
 const queryOf = (address: string) => new URLSearchParams(address.split("?")[1] ?? "");
 
-// View is what the address says of the page: its week and its repository.
+// View is what the address says of the page: its week, its repository and the row of what slows it down that is unfolded.
 export interface View {
   week?: string;
   repo?: string;
+  slow?: SlowName;
 }
+
+const slowIn = (name: string | null) => slowNames.find((n) => n === name);
 
 export function viewOf(address: string): View {
   const all = queryOf(address);
   const [week, repo] = [all.get("week") || "", all.get("repo")];
-  return { ...(/^\d{4}-\d{2}-\d{2}$/.test(week) && { week }), ...(repo && { repo }) };
+  const slow = slowIn(all.get("slow"));
+  return { ...(/^\d{4}-\d{2}-\d{2}$/.test(week) && { week }), ...(repo && { repo }), ...(slow && { slow }) };
 }
 
-export function performanceAddress(view: View = {}, work?: string) {
-  const all = new URLSearchParams(Object.entries({ ...view, work }).filter(([, v]) => v) as [string, string][]);
+// fromOf is the row of what slows it down the open work was opened from; none for the costliest.
+export const fromOf = (address: string) => slowIn(queryOf(address).get("in"));
+
+export function performanceAddress({ week, repo, slow }: View = {}, work?: string, from?: SlowName) {
+  const all = new URLSearchParams(Object.entries({ week, repo, slow, work, in: work && from }).filter(([, v]) => v) as [string, string][]);
   const text = all.toString().replaceAll("%2F", "/").replaceAll("%3A", ":");
   return path + (text && "?" + text);
 }
 
 export function performancePath(address: string, project: string) {
-  const { repo, ...view } = viewOf(address);
-  const all = new URLSearchParams({ ...view, ...(project && repo && { repo }), ...(project && { project }) }).toString();
+  const { week, repo } = viewOf(address);
+  const all = new URLSearchParams({ ...(week && { week }), ...(project && repo && { repo }), ...(project && { project }) }).toString();
   return "/performance" + (all && "?" + all);
 }
 
 // performanceLeft is where the page goes as another project is chosen: a repository only filters within its own.
 export function performanceLeft(address: string) {
   const { repo, ...view } = viewOf(address);
-  return repo && performanceAddress(view, queryOf(address).get("work") || undefined);
+  return repo && performanceAddress(view, queryOf(address).get("work") || undefined, fromOf(address));
+}
+
+// followed is the list the open work goes on in: the one it was opened from or, when that no longer has it, the first that
+// does. from is none for the costliest.
+export function followed(data: Performance, address: string): { from?: SlowName; rows: HistoryRow[] } {
+  const work = queryOf(address).get("work") || "";
+  const lists = [fromOf(address), undefined, viewOf(address).slow, ...slowNames].map((from) => ({
+    from,
+    rows: from ? (data.slow?.find((r) => r.row === from)?.works ?? []) : data.top,
+  }));
+  return lists.find((l) => l.rows.some((r) => isRow(r, work))) ?? lists[0];
 }
 
 // mondayOf is the Monday of the week of a day, or none for one that no month has.
@@ -128,6 +171,6 @@ const tabOf = (address: string) => (address.split("?")[0] === path && !queryOf(a
 // performanceMoved is where the tabs of the page of before open: their name is also that of a tab of what opens beside.
 export const performanceMoved = (address: string) => (["summary", "weeks", "tasks"].includes(tabOf(address) ?? "") ? performanceAddress(viewOf(address)) : undefined);
 
-// The tab of the notes of the brain is still that of the page of before.
+// How the notes of the brain serve is a tab of the page of before, and lists of the page of the brain in the new app.
 export const notesAddress = path + "?tab=notes";
 export const isNotes = (address: string) => tabOf(address) === "notes";

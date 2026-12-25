@@ -1,5 +1,6 @@
 import type { NoteUtility } from "~/data/brain";
 import { askOf, brainAddress, brainHome, isNote, noteRef, noteWork } from "~/data/brainPage";
+import { isNotes, notesAddress } from "~/data/performance";
 import { locale, t, type Key } from "~/i18n";
 import { newAppKey, stored } from "~/lib/stored";
 
@@ -47,8 +48,23 @@ export function notesMoved(to: string): string {
   if (page !== brainHome || isNew()) return to;
   const work = new URLSearchParams(search).get("work") || "";
   if (isNote(work)) return work.endsWith(".md") ? notePath(noteRef(work)) : findPath(noteRef(work));
-  const { q } = askOf(to);
+  const { q, by } = askOf(to);
+  if (by) return notesAddress;
   return q ? findPath(q) : brainPath;
+}
+
+// servingMoved is where the tab of how the notes serve opens in the app that is on: the new one has them in the lists of
+// the brain's page.
+export function servingMoved(to: string): string {
+  return isNew() && isNotes(to.split("#")[0]) ? brainAddress({ by: "useful" }) : to;
+}
+
+// reasonName is why a note a task learned was not kept or waits, in words. One this version does not know is said as
+// kamar sent it.
+export function reasonName(reason: string, why = ""): string {
+  const key = ("learned.reason." + reason) as Key;
+  const name = t(key);
+  return name === key ? why || reason : name;
 }
 
 export function shelfName(id: string) {

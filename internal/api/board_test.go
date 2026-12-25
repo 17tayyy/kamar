@@ -295,12 +295,14 @@ func TestTheBoardShowsWhatWaitsWithAllItTakesToDecide(t *testing.T) {
 
 func TestATaskThatDidNotMakeItIsWithWhatEndedUntilItGoesOnOrIsDropped(t *testing.T) {
 	k := setupLists(t)
-	old := time.Now().UTC().AddDate(0, 0, -40)
+	// By a clock of its own: just after midnight, what ended minutes ago ended yesterday.
+	k.at(historyNow)
+	old := historyNow.AddDate(0, 0, -40)
 	why := reportJSON(t, factory.Report{NeedsHuman: true, Why: "the reviewer still blocks it"})
 	k.addRaw("00000001", store.NeedsHuman, why, old, nil)
 	k.addRaw("00000002", store.Failed, "", old.Add(time.Hour), map[string]any{"error": "the computer stopped answering"})
 	k.addRaw("00000003", store.NotDone, reportJSON(t, factory.Report{Why: "2 rounds and the gates fail"}), old.Add(2*time.Hour), nil)
-	k.addRaw("00000004", store.NeedsHuman, why, time.Now().Add(-10*time.Minute), nil)
+	k.addRaw("00000004", store.NeedsHuman, why, historyNow.Add(-10*time.Minute), nil)
 	k.addRaw("00000005", store.Done, "", old, nil)
 	v := k.board("")
 	if got, want := titles(v.Ended, func(c boardEnded) string { return c.Task[7:] + ":" + c.Kind + ":" + c.Why }),

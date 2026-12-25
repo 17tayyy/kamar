@@ -6,7 +6,7 @@ import { again, answers, load, peek, useData } from "~/data/api";
 import { isAuto, type Auto } from "~/data/auto";
 import { goesIn, type Board, type BoardIssue, type BoardWait, type BoardWork, type Placed } from "~/data/board";
 import { setDraft, useDraft } from "~/data/drafts";
-import { backFrom, isNote } from "~/data/brainPage";
+import { backFrom, isNote, tabbed } from "~/data/brainPage";
 import { projectOf, type FrameData } from "~/data/frame";
 import { isThing } from "~/data/history";
 import { taskOf, type IdeaView, type IssueView } from "~/data/own";
@@ -16,7 +16,7 @@ import type { PullQuestion } from "~/data/work";
 import { t } from "~/i18n";
 import { useShortcuts } from "~/lib/keyboard";
 import { cn } from "~/lib/utils";
-import { navigate } from "~/router";
+import { navigate, query } from "~/router";
 import { ago } from "~/work/format";
 import { AutoPanel } from "./AutoPanel";
 import { isPlace, onBoard, type Around, type Beside, type Place } from "./beside";
@@ -54,7 +54,7 @@ import {
   waitOf,
   type Deed,
 } from "./workActions";
-import { Ask, field, H3, Proofs, Rail, Rounds, Secret, Summary, tabsOf, type Choose, type Tab } from "./WorkParts";
+import { Ask, field, H3, Notes, Proofs, Rail, Rounds, Secret, Summary, tabsOf, type Choose, type Tab } from "./WorkParts";
 
 // The session loads apart, so as not to weigh on the rest of the app.
 const session = () => import("~/components/work/TaskSession");
@@ -204,6 +204,11 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
     if (o && decide(work!.decisions!, q, o, alone)) settled(o.do === "talk");
   };
   const tabs = work ? tabsOf(work) : [];
+  // One the address names changes with it, for coming back from a note to be at the same.
+  const turnTo = (to: Tab) => {
+    if (query("tab")) navigate(tabbed(location.pathname + location.search, to), true);
+    setTab(to);
+  };
   const now = tabs.some((x) => x.tab === tab) ? tab : "summary";
   // pick takes an option of what the Summary asks, which is where they are seen.
   const pick = (i: number) => {
@@ -314,7 +319,7 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
                     )}
                     data-work-tab={x.tab}
                     key={x.tab}
-                    onClick={() => setTab(x.tab)}
+                    onClick={() => turnTo(x.tab)}
                     role="tab"
                     type="button"
                   >
@@ -331,7 +336,7 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
                 card={cardOf(work, placed)}
                 choose={choose}
                 done={done}
-                go={setTab}
+                go={turnTo}
                 id={id}
                 pick={pick}
                 settled={() => settled()}
@@ -445,8 +450,13 @@ function Body({ id, github, work, tab, card, behind, go, pick, done, choose, set
   if (tab === "proofs" && task) return <Proofs task={task} />;
   if (tab === "rounds" && task) return <Rounds task={task} />;
   if (tab === "changes") return <Code key={codePath(work)} path={codePath(work)!} running={task?.state === "running"} />;
-  if (task?.state === "waiting" && task.secret) return <Key done={done} key={task.id} task={task} />;
-  if (task && isAsked(work)) return <Ask pick={pick} task={task} />;
+  if (task && isAsked(work))
+    return (
+      <>
+        {task.state === "waiting" && task.secret ? <Key done={done} key={task.id} task={task} /> : <Ask pick={pick} task={task} />}
+        {work.notes && <Notes notes={work.notes} />}
+      </>
+    );
   return (
     <>
       <Summary behind={behind} card={card} choose={choose} go={go} settled={settled} work={work} />

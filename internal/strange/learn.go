@@ -169,12 +169,13 @@ func (s *Strange) linkShelf(ctx context.Context, source, shelf string) {
 
 // Learned settles the notes a task's agent proposed from what it learned, each checked as the brain checks a note an
 // agent writes. One the agent weighed against the brain and found the brain has, one that tells how work stands, and
-// one that does not pass the checks are not written. One that rewrites a note of the brain, as learning decided or
-// because it is on the subject of one, is a change to that note. When kamar.yaml has a reviewer judge them and it
+// one that does not pass the checks are not written, nor is one nobody judged that takes the name of a note the brain
+// has. One that rewrites a note of the brain, as learning decided or because it is on the subject of one, is a change to
+// that note. When kamar.yaml has a reviewer judge them and it
 // judged a new note of the project, or a change learning decided or that adds to a note on its subject, worth keeping,
 // kamar writes it in the brain on its own; one it dropped is not written. The rest go on a proposal, which the
-// reviewer of the notes settles soon after unless kamar.yaml leaves it to the user: the user's preferences, a note that
-// takes the name of one the brain has, and what nobody reviewed.
+// reviewer of the notes settles soon after unless kamar.yaml leaves it to the user: the user's preferences, a note
+// judged worth keeping that takes the name of one the brain has, and what nobody reviewed.
 // A task has one proposal waiting at most: a new one takes the place of the one before, with the notes of both, the
 // newer text of those named the same. One that says again what waited is still from the brain the task had then. What came of each note is kept, for the task's page.
 // What the user said holds over all of it: a note they corrected is not rewritten by a task given the brain before, nor
@@ -202,9 +203,10 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 		}
 	}
 	before, _ := s.Store.LearnedOf(t.ID)
-	settled := map[string]bool{}
+	settled, came := map[string]bool{}, map[string]store.LearnedNote{}
 	for _, n := range before {
-		settled[n.Shelf+"/"+n.Name] = n.Outcome == store.NoteKept || n.Outcome == store.NoteDropped
+		came[n.Shelf+"/"+n.Name] = n
+		settled[n.Shelf+"/"+n.Name] = n.Outcome == store.NoteKept || n.Outcome == store.NoteDropped && !n.Unjudged
 	}
 	now := s.clock().UTC()
 	b := memory.Brain{Store: s.Store}
@@ -342,21 +344,24 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 			_, similar, err := b.Vet(shelf, content)
 			switch {
 			case errors.Is(err, memory.ErrTaken):
-				folder, _ := wongmemory.Folder(shelf)
-				at := folder + "/" + stem + ".md"
-				if s.tooLong(at) {
-					ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, store.NoteTooLong, tooLongWhy(at), at
+				taken := pathNamed(shelf, stem)
+				if s.tooLong(taken) {
+					ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, store.NoteTooLong, tooLongWhy(taken), taken
 					break
 				}
 				if !judged {
-					continue
+					if was, ok := came[shelf+"/"+stem]; ok && (was.Outcome != store.NoteWaiting || was.Path != "") {
+						continue
+					}
+					ln.Outcome, ln.Reason, ln.Why, ln.Path, ln.Unjudged = store.NoteDropped, "ya-en-cerebro", "the brain has a note of that name, "+taken, taken, true
+					break
 				}
-				if unaware(at) {
-					ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, store.UserCorrected, correctedWhy, at
+				if unaware(taken) {
+					ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, store.UserCorrected, correctedWhy, taken
 					break
 				}
 				ln.Reason, ln.Why = store.WaitsChange, v.Why
-				s.rewrite(&it, &ln, at, content)
+				s.rewrite(&it, &ln, taken, content)
 				items = append(items, it)
 			case errors.Is(err, memory.ErrSimilar) && len(similar) > 0 && unaware(similar[0]):
 				ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, store.UserCorrected, correctedWhy, similar[0]
@@ -440,6 +445,12 @@ func saidAgain(l memory.Lesson, waited []store.Proposal, last int64) (again []st
 		}
 	}
 	return again, given
+}
+
+// pathNamed is where a shelf of the brain has the note of a name.
+func pathNamed(shelf, stem string) string {
+	folder, _ := wongmemory.Folder(shelf)
+	return folder + "/" + stem + ".md"
 }
 
 // keepLearned writes a change to a note of the brain that the reviewer of a task's notes approved, and keeps what came
@@ -566,16 +577,17 @@ func (s *Strange) decidedLearned(p store.Proposal) {
 			shelf, _ = memory.ShelfOf(it.Path)
 		}
 		for i, n := range notes {
-			if n.Outcome != store.NoteWaiting || n.Name != stem || n.Shelf != shelf {
+			if n.Outcome != store.NoteWaiting || !(n.Path != "" && n.Path == it.Path || n.Name == stem && n.Shelf == shelf) {
 				continue
 			}
 			notes[i].Outcome, notes[i].Proposal, changed = store.NoteRejected, p.ID, true
-			if it.Kept && (strings.HasPrefix(it.Outcome, "wrote") || strings.HasPrefix(it.Outcome, "rewrote")) {
+			if leftNote(it) {
 				notes[i].Outcome = store.NoteAccepted
 				if notes[i].Path == "" {
-					folder, _ := wongmemory.Folder(shelf)
-					notes[i].Path = folder + "/" + stem + ".md"
+					notes[i].Path = pathNamed(shelf, stem)
 				}
+			} else if why := notWritten(it); why != "" {
+				notes[i].Outcome, notes[i].Reason, notes[i].Why, notes[i].Unjudged = store.NoteDropped, store.FailsChecks, why, true
 			}
 		}
 	}
@@ -584,6 +596,125 @@ func (s *Strange) decidedLearned(p store.Proposal) {
 			log.Printf("keeping what the user decided of the notes task %s learned: %v", p.Task, err)
 		}
 	}
+}
+
+// leftNote says whether a decided item left its note in the brain.
+func leftNote(it store.Item) bool {
+	return it.Kept && (strings.HasPrefix(it.Outcome, "wrote") || strings.HasPrefix(it.Outcome, "rewrote"))
+}
+
+// notWritten is why the brain did not take a note the user kept; "" when it did, or they did not keep it.
+func notWritten(it store.Item) string {
+	if !it.Kept || leftNote(it) {
+		return ""
+	}
+	return strings.TrimPrefix(it.Outcome, "not written: ")
+}
+
+// ProposedNote is what came of a note a task learned as the proposals say it: all there is of one from before kamar wrote
+// that down, when each waited for the user, and what was decided of one that a later proposal, often of another task that
+// learned the same, took from the one it waited on. n says what is known of it, its name at least, and shelves are those it
+// may be of when n does not say, none to look only at what the task proposed. A proposal on the same note that no task
+// learned, or that archives it, took its place instead. It is nil when no proposal says it.
+func ProposedNote(st *store.Store, task string, n store.LearnedNote, shelves []string) (*store.LearnedNote, error) {
+	own, err := st.ProposalsOf(task)
+	if err != nil || len(own) == 0 {
+		return nil, err
+	}
+	var paths []string
+	if n.Path != "" {
+		paths = []string{n.Path}
+	} else {
+		for _, shelf := range shelves {
+			paths = append(paths, pathNamed(shelf, n.Name))
+		}
+	}
+	from := own[0].ID
+	if i := slices.IndexFunc(own, func(p store.Proposal) bool { return p.ID == n.Proposal }); i >= 0 {
+		// One proposed again waits on a newer proposal than those that say what came of it before.
+		own, from = own[:i+1], n.Proposal
+	}
+	for _, p := range own {
+		i := slices.IndexFunc(p.Items, func(it store.Item) bool { return learnedAs(it, n) })
+		if i < 0 {
+			continue
+		}
+		if was := cameOf(p, p.Items[i], n); was != nil {
+			return was, nil
+		}
+		from, paths = p.ID, []string{notePath(p.Items[i])}
+		break
+	}
+	// One proposal alone has a note that waits, the last that proposed it: the first of those after that settles it, or has
+	// it still, is where it went.
+	later, err := st.ProposalsAfter(from)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range later {
+		for _, it := range p.Items {
+			if !slices.Contains(paths, notePath(it)) {
+				continue
+			}
+			if p.Task == "" || it.Archive {
+				n.Outcome, n.Reason, n.Why = store.NoteDropped, store.Replaced, "another proposal on that note took its place"
+				n.Path, n.Proposal, n.At = "", "", p.Created
+				return &n, nil
+			}
+			if was := cameOf(p, it, n); was != nil {
+				return was, nil
+			}
+		}
+	}
+	return nil, nil
+}
+
+// learnedAs says whether an item is the note n a task learned: a change to the same note, or its name on its shelf, when it
+// is known. The item keeps the name the task gave it, which a note of the brain it goes into does not have.
+func learnedAs(it store.Item, n store.LearnedNote) bool {
+	if it.Kind != store.ItemNote || it.Archive {
+		return false
+	}
+	if n.Path != "" && n.Path == it.Path {
+		return true
+	}
+	name, _, named := strings.Cut(it.Task, ": ")
+	if !named {
+		name, _ = NoteHead(it)
+	}
+	on := it.Shelf
+	if it.Path != "" {
+		on, _ = memory.ShelfOf(it.Path)
+	}
+	got, err := memory.Stem(strings.TrimSpace(name))
+	return err == nil && got == n.Name && (n.Shelf == "" || on == n.Shelf)
+}
+
+// cameOf is what came of the note n by an item of a proposal about it; nil when that says nothing, as one another took the
+// place of.
+func cameOf(p store.Proposal, it store.Item, n store.LearnedNote) *store.LearnedNote {
+	n.Reason, n.Why, n.Path, n.Proposal, n.At = "", "", "", "", p.Decided
+	switch {
+	case p.State == store.Pending:
+		n.Outcome, n.Proposal, n.At = store.NoteWaiting, p.ID, p.Created
+	case leftNote(it):
+		// The reviewer of the notes writes one some time before it settles its proposal.
+		n.At = p.Created
+		n.Outcome, n.Path = store.NoteKept, cmp.Or(it.Path, strings.TrimPrefix(it.Outcome, "wrote the note "))
+		if p.State == store.Approved {
+			n.Outcome = store.NoteAccepted
+		}
+	case strings.HasPrefix(it.Outcome, droppedBy):
+		n.Outcome = store.NoteDropped
+		n.Reason, n.Why, _ = strings.Cut(strings.TrimPrefix(it.Outcome, droppedBy), ": ")
+	case notWritten(it) != "":
+		n.Outcome, n.Reason, n.Why = store.NoteDropped, store.FailsChecks, notWritten(it)
+	case !it.Kept && (p.State == store.Approved || p.State == store.Rejected):
+		n.Outcome = store.NoteRejected
+	default:
+		return nil
+	}
+	return &n
 }
 
 // mergeLearned is what came of a task's notes before, with what came of them now in the place of those of the same

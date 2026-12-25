@@ -21,7 +21,9 @@ import { newAppKey, projectKey, store, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
 import { Message } from "~/pages/Message";
 import { Page } from "~/pages/Page";
-import { link, navigate, query, useAddress, usePath } from "~/router";
+import { settingsMoved, settingsOver, whole as wholeList, withoutSettings } from "~/data/settingsAt";
+import { windowPath } from "~/data/settingsWindow";
+import { link, navigate, query, useAddress, useHash, usePath, useQuery } from "~/router";
 import { usePhone } from "~/work/phone";
 import { Choose } from "./Choose";
 import { Idea } from "./Idea";
@@ -33,6 +35,8 @@ import { useNote, type Noting } from "./noting";
 import { accountName, Plan, Ring } from "./Plan";
 import { ProjectMark } from "./ProjectMark";
 import { Search } from "./Search";
+import { openSettings } from "./settingsNav";
+import { SettingsWindow } from "./SettingsWindow";
 import { Sure } from "./Sure";
 import { usePop } from "./usePop";
 import { WholePage } from "./WholePage";
@@ -193,9 +197,17 @@ function Bar({ frame, pages, path, project, pop, setPop, onSearch, onIdea, notin
             ))}
             {!frame.accounts.length && <span className="min-w-0 truncate">{t("computers.title")}</span>}
           </button>
-          <a aria-label={t("nav.settings")} className={cn(iconButton, focus)} title={t("nav.settings")} {...link("/settings")}>
+          <button
+            aria-haspopup="dialog"
+            aria-label={t("nav.settings")}
+            className={cn(iconButton, focus)}
+            data-opens-settings=""
+            onClick={() => openSettings("general")}
+            title={t("nav.settings")}
+            type="button"
+          >
             <Settings />
-          </a>
+          </button>
         </div>
       </div>
     </nav>
@@ -324,10 +336,19 @@ function More({ frame, pages, path, setPop }: Pick<Parts, "frame" | "pages" | "p
         <Timer />
         {t("frame.planShort")}
       </button>
-      <a className={cn(popRow, focus)} {...link("/settings")}>
+      <button
+        aria-haspopup="dialog"
+        className={cn(popRow, focus)}
+        data-opens-settings=""
+        onClick={() => {
+          shut();
+          openSettings();
+        }}
+        type="button"
+      >
         <Settings />
         {t("nav.settings")}
-      </a>
+      </button>
       <button className={cn(popRow, focus)} onClick={goBefore} type="button">
         <Undo2 />
         {t("frame.before")}
@@ -389,7 +410,12 @@ function Popped({ label, phone, wide, children }: { label: string; phone: boolea
 // comes in one answer, and it stays while the pages change. away says kamar did not answer as the app opened.
 export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?: boolean }) {
   const path = usePath();
-  const address = useAddress();
+  const all = useAddress();
+  const hash = useHash();
+  // The window of the settings is over the page, which has its address without it.
+  const settings = useQuery("settings");
+  const address = withoutSettings(all);
+  const went = settingsMoved(all + hash);
   const phone = usePhone();
   const loaded = useKept<FrameData>("/frame", often);
   const frame = loaded.data || empty;
@@ -399,8 +425,9 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   const [searching, setSearching] = useState(false);
   const [noting, setNoting] = useState<Noting | "">("");
   const page = pages.find((p) => p.has(path));
-  const moved = page?.whole?.moved?.(address);
-  const whole = page?.to === path && !moved && !page.whole?.before?.(address) ? page.whole : undefined;
+  const over = (to?: string) => (to && settings ? settingsOver(to, settings, hash.replace(/^#(opt-)?/, "")) : to);
+  const moved = went ?? over(page?.whole?.moved?.(address));
+  const whole = page?.to === path && !moved ? page.whole : undefined;
   // A work opens beside the page, by the address.
   const work = whole?.useBeside ? query("work") : "";
   const reviewing = !!work && query("review") === "1";
@@ -411,14 +438,14 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   }, [work]);
   const full = !!work && wide && !phone;
   useLayoutEffect(() => {
-    if (moved) navigate(moved, true);
+    if (moved) navigate(moved, true, history.state);
   }, [moved]);
   // The page is already asked for without what went with the project of before, and its address follows.
   const chosen = useRef(project);
   const left = chosen.current === project ? undefined : whole?.left?.(address);
   useLayoutEffect(() => {
     chosen.current = project;
-    if (left) navigate(left, true);
+    if (left) navigate(over(left)!, true, history.state);
   }, [project, left]);
 
   // The page is asked for with the frame and not after it, though it shows once both can.
@@ -430,12 +457,9 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   if (answer.data !== undefined) had.current = { page: page?.name, data: answer.data };
   const asked = answer.data === undefined && !answer.error && had.current.page === page?.name ? { ...answer, data: had.current.data } : answer;
   useAround(path, frame.waiting, !!frame.paused);
-  useAhead(
-    pages.flatMap((p) => (p.whole && p.whole !== whole ? [pathOf(p.whole, "")] : [])),
-    loaded.fresh,
-  );
+  useAhead([...pages.flatMap((p) => (p.whole && p.whole !== whole ? [pathOf(p.whole, "")] : [])), windowPath], loaded.fresh);
   usePop(!!pop, () => setPop(""));
-  useEffect(() => setPop(""), [path, phone]);
+  useEffect(() => setPop(""), [path, phone, settings]);
   // An idea is noted beside the board, where it goes, and leaving the board closes its panel.
   useEffect(() => {
     if (path !== "/") setNoting("");
@@ -455,7 +479,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
     { keys: "/", run: search },
     { keys: "mod+k", run: () => (searching ? setSearching(false) : search()), everywhere: true },
     { keys: "c", run: () => note("idea") },
-    { keys: "mod+,", run: () => navigate("/settings"), everywhere: true },
+    { keys: "mod+,", run: () => settings || openSettings(phone ? wholeList : "general"), everywhere: true },
   ]);
   const gone = loaded.fresh && !!project && !frame.projects.some((p) => p.name === project);
   useEffect(() => {
@@ -515,7 +539,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
           <div className={cn("flex min-w-0 flex-1 flex-col overflow-y-auto", full && "hidden")}>
             <PageBoundary at={path}>
               <Suspense fallback={<Loading />}>
-                {whole ? <WholePage frame={frame} key={path} loaded={asked} path={asks!} whole={whole} /> : (page?.whole?.own?.(path) ?? <Before path={path} />)}
+                {whole ? <WholePage frame={frame} key={path} loaded={asked} path={asks!} whole={whole} /> : !went && (page?.whole?.own?.(path) ?? <Before path={path} />)}
               </Suspense>
             </PageBoundary>
           </div>
@@ -548,6 +572,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
           <Projects {...parts} />
         </Popped>
       )}
+      {settings && <SettingsWindow at={settings} phone={phone} />}
       <Search onClose={() => setSearching(false)} open={searching} pages={pages} phone={phone} projects={frame.projects} />
       <Choose phone={phone} />
       <NewTask repos={frame.projects.flatMap((p) => p.repos)} />
