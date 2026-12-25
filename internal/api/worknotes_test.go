@@ -147,17 +147,6 @@ func TestAWorkSaysWhatItLearned(t *testing.T) {
 			t.Errorf("%s learned\n%s\nwant\n%s", id, strings.Join(got, "\n"), want)
 		}
 	}
-	// One kamar passed over as it settled the others was not kept; with none settled yet, it is still proposed.
-	k.addRaw("dddd0003", store.Done, `{"Learned":[{"name":"limit","description":"The limit again"},{"name":"cents","description":"The cents again"}]}`, historyNow.Add(-time.Hour), nil)
-	if n, _ := k.workNotes("dddd0003"); len(n.Learned) != 2 || n.Learned[0].Outcome != "proposed" || n.Learned[1].Outcome != "proposed" {
-		t.Errorf("before kamar settles them = %+v", n.Learned)
-	}
-	if err := k.s.Store.SetLearned("dddd0003", learned[:1]); err != nil {
-		t.Fatal(err)
-	}
-	if n, _ := k.workNotes("dddd0003"); len(n.Learned) != 2 || n.Learned[0].Outcome != store.NoteKept || n.Learned[1].Outcome != store.NoteDropped || n.Learned[1].Title != "The cents again" {
-		t.Errorf("once kamar settled one and passed over the other = %+v", n.Learned)
-	}
 	// With the review of the notes off, what waits is for the user to decide.
 	off := false
 	if err := k.s.Config.Update(func(c *config.Config) error { c.ReviewNotes = &off; return nil }); err != nil {
@@ -165,5 +154,50 @@ func TestAWorkSaysWhatItLearned(t *testing.T) {
 	}
 	if n, _ := k.workNotes("dddd0001"); !n.Learned[4].ForUser {
 		t.Errorf("it waits for the user = %+v", n.Learned[4])
+	}
+}
+
+func TestAWorkSaysWhatCameOfTheNotesKamarPassedOver(t *testing.T) {
+	k := setupBrain(t)
+	k.fill()
+	k.note("projects/backend/gone.md", "pitfall", "It was deleted before.", "", 3)
+	k.file("projects/backend/gone.md", "", "laptop", "push", historyNow.AddDate(0, 0, -2))
+	k.note("projects/backend/later.md", "pitfall", "It came after.", "", 0)
+	says := func(id string) string {
+		n, _ := k.workNotes(id)
+		var out []string
+		for _, l := range n.Learned {
+			out = append(out, fmt.Sprintf("%s|%s|%s", l.Title, l.Outcome, l.Reason))
+		}
+		return strings.Join(out, " ")
+	}
+	lesson := func(name, more string) string {
+		return fmt.Sprintf(`{"name":%q,"description":%q,"kind":"pitfall","body":"B."%s}`, name, name, more)
+	}
+	hourAgo := historyNow.Add(-time.Hour)
+	k.addRaw("dddd0011", store.Done, `{"Learned":[`+lesson("cents", "")+`]}`, hourAgo, nil)
+	if got := says("dddd0011"); got != "cents|dropped|ya-en-cerebro" {
+		t.Errorf("the only note of a work, whose name the brain had = %s", got)
+	}
+	// One of another project, one deleted by then, one that came after and one of the user's preferences.
+	k.addRaw("dddd0012", store.Failed, `{"Learned":[`+strings.Join([]string{lesson("words", ""), lesson("gone", ""), lesson("later", ""), lesson("short", `,"everywhere":true`)}, ",")+`]}`, hourAgo, nil)
+	if got := says("dddd0012"); got != "words|dropped| gone|dropped| later|dropped| short|dropped|ya-en-cerebro" {
+		t.Errorf("the notes kamar said nothing of = %s", got)
+	}
+	// What the reviewer said of one stays, and so does what kamar settled.
+	k.addRaw("dddd0013", store.Done, `{"Learned":[`+lesson("cents", "")+","+lesson("trap", "")+","+lesson("limit", "")+`],"NoteVerdicts":[{"name":"trap","keep":false,"reason":"trivial"},{"name":"cents","keep":true}]}`, hourAgo, nil)
+	if err := k.s.Store.SetLearned("dddd0013", []store.LearnedNote{{Name: "limit", Shelf: "backend", Outcome: store.NoteKept, Path: "projects/backend/limit.md", At: hourAgo}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := says("dddd0013"); got != "About limit|kept| cents|dropped|ya-en-cerebro trap|dropped|trivial" {
+		t.Errorf("beside one kamar settled = %s", got)
+	}
+	// One that has just ended, or goes on, is still to be settled.
+	k.addRaw("dddd0014", store.Done, `{"Learned":[`+lesson("cents", "")+`]}`, historyNow.Add(-2*time.Minute-10*time.Second), nil)
+	k.addRaw("dddd0015", store.Running, `{"Learned":[`+lesson("cents", "")+`]}`, hourAgo, nil)
+	for _, id := range []string{"dddd0014", "dddd0015"} {
+		if got := says(id); got != "cents|proposed|" {
+			t.Errorf("%s, before kamar settles it = %s", id, got)
+		}
 	}
 }

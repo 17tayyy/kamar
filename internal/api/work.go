@@ -92,7 +92,7 @@ func (s *Server) workOfTask(ctx context.Context, id string) (workView, error) {
 	if v.Task, err = s.ask(ctx, "get_task", map[string]any{"id": t.ID}); err != nil {
 		return v, err
 	}
-	if v.Notes, err = s.notesOf(t, learnedIn(v.Task)); err != nil {
+	if v.Notes, err = s.notesOf(ctx, t, learnedIn(v.Task)); err != nil {
 		return v, err
 	}
 	if t.State == store.Running {

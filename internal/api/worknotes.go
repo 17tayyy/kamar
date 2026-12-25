@@ -1,11 +1,14 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	pathpkg "path"
 	"slices"
 	"strings"
 	"time"
+
+	wongmemory "github.com/17tayyy/wong/memory"
 
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/memory/noteuse"
@@ -43,7 +46,7 @@ type learnedNote struct {
 }
 
 // notesOf are the notes of a task; nil for one with none. learned are what get_task says it learned.
-func (s *Server) notesOf(t store.Task, learned json.RawMessage) (*workNotes, error) {
+func (s *Server) notesOf(ctx context.Context, t store.Task, learned json.RawMessage) (*workNotes, error) {
 	received, served, err := s.Store.GivenNotes(t.ID)
 	if err != nil {
 		return nil, err
@@ -62,6 +65,7 @@ func (s *Server) notesOf(t store.Task, learned json.RawMessage) (*workNotes, err
 	var wrote []struct {
 		Name        string `json:"name"`
 		Description string `json:"description"`
+		Shelf       string `json:"shelf"`
 		Outcome     string `json:"outcome"`
 		Reason      string `json:"reason"`
 		Why         string `json:"why"`
@@ -111,11 +115,19 @@ func (s *Server) notesOf(t store.Task, learned json.RawMessage) (*workNotes, err
 	if err != nil {
 		return nil, err
 	}
+	// kamar settles the notes of a task a moment after it ends. One it still says nothing of by then is one it passed over
+	// before it wrote that down, for the brain had a note of its name.
+	late := !out.SoFar && s.now().Sub(t.Finished) > time.Minute
 	for _, w := range wrote {
-		// Once it settled the others, one kamar said nothing of is one it passed over, as it did with those whose name the
-		// brain had: it was not kept.
-		if len(settled) > 0 && !slices.ContainsFunc(settled, func(l store.LearnedNote) bool { return l.Name == w.Name }) {
+		if late && (w.Outcome == "proposed" || w.Outcome == "approved") {
 			w.Outcome, w.Reason, w.Why = store.NoteDropped, "", ""
+			shelves := []string{w.Shelf}
+			if w.Shelf == "" && s.Strange != nil {
+				shelves = append(s.Strange.ShelvesFor(ctx, t), "me")
+			}
+			if slices.ContainsFunc(shelves, func(shelf string) bool { return now.hadNamed(shelf, w.Name, t.Finished) }) {
+				w.Reason = "ya-en-cerebro"
+			}
 		}
 		n := learnedNote{Outcome: w.Outcome, Reason: w.Reason}
 		if i := slices.IndexFunc(settled, func(l store.LearnedNote) bool { return l.Name == w.Name && l.Path == w.Path }); i >= 0 && inBrain(w.Outcome) {
@@ -138,6 +150,26 @@ func (s *Server) notesOf(t store.Task, learned json.RawMessage) (*workNotes, err
 }
 
 func inBrain(outcome string) bool { return outcome == store.NoteKept || outcome == store.NoteAccepted }
+
+// hadNamed says whether a shelf of the brain had a note of that name at a moment.
+func (b *brainNow) hadNamed(shelf, name string, at time.Time) bool {
+	folder, err := wongmemory.Folder(shelf)
+	if err != nil {
+		return false
+	}
+	p := folder + "/" + name + ".md"
+	life := b.lives.At(p, at)
+	if life == nil {
+		return false
+	}
+	var last *memory.LifeVersion
+	for i, v := range life.Versions {
+		if !v.At.After(at) {
+			last = &life.Versions[i]
+		}
+	}
+	return last != nil && last.Path == p && last.Did != memory.DidDelete
+}
 
 // lifeAt is the note a path meant at a moment; nil when the brain never had it. A note is written a moment after its task
 // settles it, where another may have been.
