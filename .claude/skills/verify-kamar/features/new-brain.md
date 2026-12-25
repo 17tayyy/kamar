@@ -25,7 +25,7 @@ note, which opens beside any page of the new app, from another, `GET /api/brain/
   of a work.
 - `brain-past`: `view=changes`, along with the project, the card, the type, `limit` and `after`: `past`, the days with their
   `rows`, each with `what` happened, `by` whom and the `seq` of the change, or with `count` when it is of several notes, a night,
-  an upload or an undoing. In the page, «What has changed».
+  an upload or an undoing; and `changes`, how many are of one note, also those that follow. In the page, «What has changed».
 - `brain-change`: `GET /api/brain/change/<seq>`: the `lines` a change took out and put in, and what it `can` be turned back with, `undo`
   or `back`; `POST /api/brain/change/<seq>/undo|back`. In a note, each of its changes unfolded.
 - `brain-moved`: `/settings/brain?view=notes`, with `note=` or `find=`, and `/memory` open here in the new app, and so do
@@ -155,7 +155,9 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
     and `"goto=/brain?view=changes" "wait=[data-empty]"`.
   - `$V api GET "/brain?view=changes&project=demo&kind=decision&limit=1"` has one row and `next`, and `&after=<next>` the ones that follow.
     `$V api GET /brain/change/<seq>` has the `lines` and what it `can`; `$V api POST /brain/change/<seq>/undo '{}'` answers the `path` the note has after, and
-    409 when that change is not the last one or can no longer be undone.
+    409 when that change is not the last one or can no longer be undone, with the `code` `taken` when another note has its name.
+  - A name and its links: with a note that links to it, `/wong/notes/rename` one, undo that, undo the undoing and go back to its first
+    version: each time the link of the other says the name the note has, and among the changes of the other there is only «Changed a link».
 - **The addresses.** `"goto=/settings/brain?view=notes&find=plain-words" "wait=[data-work=\"note:me/plain-words.md\"]"`;
   `"goto=/settings/brain?view=history" "wait=[data-brain-past]"`, and with `&change=<seq>`, or at `/memory/changes/<seq>`,
   `"wait=[data-unfolded=<seq>]"`. With the switch off, `"goto=/brain"` shows Settings › Brain, and those three the history of always.
