@@ -326,6 +326,8 @@ test("a connection opens inside, and its arrow and Back go to all of them", asyn
 test("GitHub says how it is, whose each key is and why its address is held", async () => {
   await open("/?settings=connections/github");
   expect($(row("key-github-acme"))!.textContent).toContain("as octocat");
+  expect($(row("key-github-acme") + " [data-mark]")!.textContent).toBe("Connected");
+  expect($(row("github") + " [data-mark]")!.textContent).toBe("Not connected");
   await click("[data-fold]");
   expect($(row("github-web"))!.textContent).toContain("cannot be changed");
   expect(all("[data-row]").map((r) => r.dataset.row)).toEqual([

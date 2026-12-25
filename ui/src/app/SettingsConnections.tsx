@@ -174,7 +174,8 @@ function AddKey({ href, none }: { href: string; none: boolean }) {
 export function GitHub({ now }: { now: Now }) {
   const [busy, setBusy] = useState(false);
   const g = now.github;
-  const { tone, mark } = gitHubHow(g);
+  // The keys below say each how it is: this is only the account.
+  const { tone, mark } = gitHubHow({ ...g, keys: [] });
   const newKey = g.web + "/settings/personal-access-tokens/new";
   async function connect() {
     setBusy(true);
