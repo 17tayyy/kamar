@@ -56,6 +56,8 @@ type Exec struct {
 	// PreferencesFor, when set, are the user's own notes, by path, which only the learning of a task weighs what it
 	// learned against.
 	PreferencesFor func(ctx context.Context, t store.Task) map[string]string
+	// NoteWordsFor, when set, is what the user said of the notes they corrected among those the learning weighs, by path.
+	NoteWordsFor func(ctx context.Context, t store.Task) map[string]string
 	// DecisionsFor, when set, are the decision notes of a task's project, by path, which reach its agent and its
 	// reviewer.
 	DecisionsFor func(ctx context.Context, t store.Task) map[string]string
@@ -224,6 +226,9 @@ func (e Exec) job(ctx context.Context, t store.Task) job {
 	}
 	if e.PreferencesFor != nil {
 		ft.Preferences = e.PreferencesFor(ctx, t)
+	}
+	if e.NoteWordsFor != nil {
+		ft.NoteWords = e.NoteWordsFor(ctx, t)
 	}
 	if e.DecisionsFor != nil {
 		ft.Decisions = e.DecisionsFor(ctx, t)

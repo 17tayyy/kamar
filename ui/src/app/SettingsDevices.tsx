@@ -7,7 +7,8 @@ import { windowPath, type SettingsData } from "~/data/settingsWindow";
 import type { Device } from "~/data/work";
 import { t } from "~/i18n";
 import { ago } from "~/work/format";
-import { block, Do, h3, Line, Mark, Says } from "./SettingsBits";
+import { Do, Line, Mark } from "./SettingsBits";
+import { block, h3, Says } from "./SettingsRow";
 
 const seen = (d: Device) => (d.seen && !d.seen.startsWith("0001") ? d.seen : d.paired);
 

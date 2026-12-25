@@ -1,5 +1,5 @@
 import { useSyncExternalStore, type MouseEvent } from "react";
-import { placeAt, settingsOver, whole, withoutSettings } from "~/data/settingsAt";
+import { insideOf, placeAt, settingsOver, whole, withoutSettings, type Inside } from "~/data/settingsAt";
 import { navigate, path, query } from "~/router";
 
 const address = () => path() + location.search + location.hash;
@@ -16,28 +16,45 @@ const hear = (then: () => void) => {
 };
 export const useAsked = () => useSyncExternalStore(hear, () => asked);
 
-// openSettings opens the window over the page the user is at, or takes the one open to another section. Only going from
-// the list of a phone to a section, or from Connections to one of them, is a step that Back undoes.
-export function openSettings(section: string = whole, row = "") {
+// fromList says that the project or the connection that is open was opened from the list of them, which Back goes to.
+const fromList = () => !!(history.state as { list?: boolean } | null)?.list;
+
+// listOf is the section whose list has what is asked for: the projects have one of them, and Connections has another.
+const listOf = (at: string, inside: Inside) => (at === "projects" && (inside.project || inside.repo) ? at : placeAt(at)?.inside && placeAt(at)?.section);
+
+// openSettings opens the window over the page the user is at, or takes the one open to another section. Going from the list
+// of a phone to a section, and from the list of the projects or of the connections to one, are the steps that Back undoes.
+export function openSettings(section: string = whole, row = "", inside: Inside = {}) {
   const now = query("settings");
-  const to = settingsOver(address(), section, row);
+  const was = insideOf(address());
+  const to = settingsOver(address(), section, row, inside);
+  const list = listOf(section, inside);
+  const intoOne = !!list && now === list && !listOf(now, was);
   if (!now) navigate(to, false, { settings: 1 });
-  else if (now === whole && section !== whole) navigate(to, false, { settings: depth() + 1 });
-  else if (now === "connections" && placeAt(section)?.inside) navigate(to, false, { settings: depth() + 1, inside: true });
-  else navigate(to, true, history.state);
+  else if ((now === whole && section !== whole) || intoOne) navigate(to, false, { settings: depth() + 1, list: intoOne });
+  else navigate(to, true, fromList() && list !== listOf(now, was) ? { settings: depth() } : history.state);
   asked++;
   hearing.forEach((then) => then());
 }
 
 // settingsLink makes an anchor open a setting over the page the user is at, and still open in a new tab with a modifier key.
-export const settingsLink = (section: string, row = "") => ({
-  href: settingsOver(address(), section, row),
+export const settingsLink = (section: string, row = "", inside: Inside = {}) => ({
+  href: settingsOver(address(), section, row, inside),
   onClick: (e: MouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
     e.preventDefault();
-    openSettings(section, row);
+    openSettings(section, row, inside);
   },
 });
+
+// toListOf goes from a project or a connection to the list of them.
+export function toListOf(section: "projects" | "connections") {
+  if (fromList()) history.back();
+  else navigate(settingsOver(address(), section), true, history.state);
+}
+
+// stayAt says in the address which project and which repository are open, without a step more.
+export const stayAt = (inside: Inside, row = "") => navigate(settingsOver(address(), "projects", row, inside), true, history.state);
 
 export function closeSettings() {
   const back = depth();
@@ -49,12 +66,6 @@ export function closeSettings() {
 export function toList() {
   if (depth() > 1) history.back();
   else navigate(settingsOver(address(), whole), true, history.state);
-}
-
-// toConnections goes from one of the connections to all of them.
-export function toConnections() {
-  if ((history.state as { inside?: boolean } | null)?.inside) history.back();
-  else navigate(settingsOver(address(), "connections"), true, history.state);
 }
 
 // cameBack is how connecting GitHub went, when the address says it as its last step comes back, and takes it off.

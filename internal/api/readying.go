@@ -157,6 +157,9 @@ func (s *Server) getReady(ctx context.Context, t store.Task) ClaimedTask {
 	if s.PreferencesFor != nil && ct.Learn {
 		ct.Preferences = s.PreferencesFor(ctx, t)
 	}
+	if s.NoteWordsFor != nil && ct.Learn {
+		ct.NoteWords = s.NoteWordsFor(ctx, t)
+	}
 	if s.DecisionsFor != nil {
 		ct.Decisions = s.DecisionsFor(ctx, t)
 	}

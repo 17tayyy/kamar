@@ -1,3 +1,4 @@
+import { gateOf, type RepoNow } from "~/data/projectSettings";
 import type { OtherSetting, SettingNow, SettingsData } from "~/data/settingsWindow";
 
 // The settings as the tests have kamar answer them: some of each type, in the shape of GET /settings/window.
@@ -10,6 +11,25 @@ const one = (key: string, type: SettingNow["type"], value: unknown, label: strin
 const other = (key: string, section: string, page: string, label: string, desc: string): OtherSetting => ({ key, section, page, ...words(label, desc) });
 const folded = true;
 const model = { form: "model", max: 80 };
+
+export const repoDouble = (source: string, more: Partial<RepoNow> = {}): RepoNow => ({
+  source,
+  name: source.split("/").slice(-2).join("/"),
+  automerge: false,
+  protected: [".github/**"],
+  lines: 400,
+  gates: [],
+  found: [],
+  setup: "",
+  keys: [],
+  base: "",
+  branch: "main",
+  issues: "",
+  linear_team: "",
+  linear_project: "",
+  computers: ["server", "desk"],
+  ...more,
+});
 
 export function settingsDouble(): SettingsData {
   return {
@@ -61,15 +81,29 @@ export function settingsDouble(): SettingsData {
     },
     projects: {
       projects: [
-        { name: "shop", repos: [{ source: "https://github.com/acme/shop", name: "acme/shop", keys: ["PAYMENTS_KEY"] }] },
+        {
+          name: "shop",
+          author: "",
+          repos: [
+            repoDouble("https://github.com/acme/shop", {
+              automerge: true,
+              gates: [{ ...gateOf("test[backend/**]=pnpm test"), last: { ok: true, at: "2026-12-20T10:00:00Z", task: "t1" } }, gateOf("lint=pnpm lint")],
+              found: [gateOf("types=pnpm check")],
+              keys: [{ name: "PAYMENTS_KEY", hosts: ["pay.example.com"], header: "", updated: "2026-12-20T10:00:00Z" }],
+            }),
+          ],
+        },
         {
           name: "blog",
+          author: "Ada <ada@example.com>",
           repos: [
-            { source: "https://github.com/acme/blog", name: "acme/blog", keys: [] },
-            { source: "https://github.com/acme/theme", name: "acme/theme", keys: [] },
+            repoDouble("https://github.com/acme/blog", { automerge: true, gates: [gateOf("test=make test")] }),
+            repoDouble("https://github.com/acme/theme", { proposal: "ready", missing: true }),
           ],
         },
       ],
+      automerge: { protected: [".github/**"], lines: 400 },
+      header: "Authorization: Bearer",
     },
     notices: {
       folded_changed: 0,

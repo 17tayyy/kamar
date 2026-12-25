@@ -3,8 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { Button } from "~/components/ui/button";
 import { again, often } from "~/data/api";
 import { useKept } from "~/data/kept";
-import { agentsWeek, elsewhere, isHere, placeAt, whole, type Connection, type Here, type Section } from "~/data/settingsAt";
-import { windowPath, type SettingNow, type SettingsData } from "~/data/settingsWindow";
+import { agentsWeek, elsewhere, insideOf, isHere, placeAt, whole, type Connection, type Here, type Section } from "~/data/settingsAt";
+import { windowPath, type Catalogued, type SettingNow, type SettingsData } from "~/data/settingsWindow";
 import { toast } from "~/components/Toast";
 import { t, tn } from "~/i18n";
 import { desktop, updateDesktop } from "~/lib/desktop";
@@ -12,7 +12,7 @@ import { typing } from "~/lib/shortcuts";
 import { cn } from "~/lib/utils";
 import { waitsFor } from "~/pages/settings/Others";
 import { Message } from "~/pages/Message";
-import { link, navigate, useHash } from "~/router";
+import { link, navigate, useAddress, useHash } from "~/router";
 import { setTheme, themes, useTheme } from "~/theme";
 import { ago } from "~/work/format";
 import { anchor } from "~/work/options";
@@ -20,12 +20,14 @@ import { sureNow } from "./askSure";
 import { Segs } from "./AutoFields";
 import { Loading } from "./Loading";
 import { focus, iconButton, plainButton, row as barRow, touchButton } from "./look";
+import { ProjectMark } from "./ProjectMark";
 import { choiceName, Control, isWide } from "./SettingsFields";
-import { block, h3, Says, under } from "./SettingsBits";
+import { Projects, projectOpen } from "./Projects";
 import { Connections, GitHub, Linear, Trackers } from "./SettingsConnections";
 import { Devices } from "./SettingsDevices";
-import { cameBack, closeSettings, inWindow, openSettings, putBehind, settingsLink, toConnections, toGeneral, toList, useAsked } from "./settingsNav";
+import { cameBack, closeSettings, inWindow, openSettings, putBehind, settingsLink, toGeneral, toList, toListOf, useAsked } from "./settingsNav";
 import { Hidden, Morning, ThisDevice } from "./SettingsNotices";
+import { block, h3, Read, Says, SetLine, under, useWanted } from "./SettingsRow";
 import { connectionName, hitsOf, rowsOf, sectionGroups, sectionName, wordsOf, type Group, type Hit, type Own, type Row } from "./settingsRows";
 
 // isUnder says that something else is open over the window, such as a question or the list of a setting: Escape is its.
@@ -81,7 +83,7 @@ export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
   const there = at in elsewhere ? elsewhere[at as keyof typeof elsewhere] : undefined;
   const place = placeAt(at);
   const section: Here | undefined = place?.section ?? (phone ? undefined : "general");
-  const inside = place?.inside;
+  const connection = place?.inside;
   useEffect(() => {
     if (!came || !fresh || !data) return;
     setCame("");
@@ -94,10 +96,19 @@ export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
   }, [at, phone]);
   // A section or a setting that is asked for, here or in the search of the app, shows in the place of what was found.
   useLayoutEffect(() => setQ(""), [asked, at, hash]);
+  const inside = insideOf(useAddress());
+  const opened = section === "projects" ? projectOpen(data?.projects.projects ?? [], inside) : undefined;
+  const one = opened === "gone" ? undefined : opened;
+  // listed is the section whose list has what is open, to go back to.
+  const listed = section === "projects" && (inside.project || inside.repo) ? section : connection && "connections";
+  // What was pressed goes with the list it was in: the focus stays in the window.
+  useEffect(() => {
+    if (document.activeElement === document.body) box.current?.focus();
+  }, [at, listed]);
 
   const pick = (hit: Hit) => {
     if (hit.to) navigate(hit.to);
-    else openSettings(hit.place, hit.row);
+    else openSettings(hit.place ?? hit.section, hit.row, hit.inside);
   };
   const finding = !!q.trim();
   const hits = finding ? <Found hits={hitsOf(data, q)} pick={pick} /> : undefined;
@@ -149,7 +160,13 @@ export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
     </button>
   );
   const body = data ? (
-    section && <SectionRows data={data} inside={inside} key={at} section={section} seek={asked} />
+    section === "projects" ? (
+      <Projects data={data} fresh={fresh} inside={inside} seek={asked} />
+    ) : section === "devices" ? (
+      <Devices devices={data.devices} />
+    ) : (
+      section && <SectionRows connection={connection} data={data} key={at} section={section} seek={asked} />
+    )
   ) : error ? (
     <Message icon={PlugZap} text={error} title={t("frame.failed")}>
       <Button className="phone:h-app-touch" onClick={() => again(windowPath)}>
@@ -203,19 +220,22 @@ export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
             {!phone && list}
             <div className="flex min-w-0 flex-1 flex-col">
               <header className={cn("flex h-14 shrink-0 items-center gap-2", phone ? "ps-1 pe-1" : "ps-7 pe-3.5")}>
-                {(phone || (inside && !finding)) && (
+                {(phone || (listed && !finding)) && (
                   <button
-                    aria-label={t(inside ? "set.c.back" : "set.back")}
-                    className={cn(phone ? touchButton : iconButton, !phone && "-ms-1.5", focus)}
+                    aria-label={t(listed === "projects" ? "set.p.back" : listed ? "set.c.back" : "set.back")}
+                    className={cn(phone ? touchButton : iconButton, !phone && "-ms-2", focus)}
                     data-back=""
-                    onClick={inside ? toConnections : toList}
+                    onClick={() => (listed ? toListOf(listed) : toList())}
                     type="button"
                   >
                     <ChevronLeft />
                   </button>
                 )}
-                <h1 className="min-w-0 flex-1 truncate font-semibold text-base phone:text-lg">
-                  {finding ? t("set.results") : inside ? connectionName(inside) : section && sectionName(section)}
+                <h1 className="flex min-w-0 flex-1 items-center gap-2 font-semibold text-base phone:text-lg">
+                  {!finding && one && <ProjectMark at={one.at} name={one.project.name} />}
+                  <span className="truncate">
+                    {finding ? t("set.results") : (one?.project.name ?? (connection ? connectionName(connection) : section && sectionName(section)))}
+                  </span>
                 </h1>
                 {shut}
               </header>
@@ -286,47 +306,26 @@ function Found({ hits, pick }: { hits: Hit[]; pick: (hit: Hit) => void }) {
 
 const rowId = (key: string) => anchor(key).slice("opt-".length);
 
-// Top is what a section has that is no setting, over those it has.
-function Top({ data, section, inside }: { data: SettingsData; section: Here; inside?: Connection }) {
-  if (section === "devices") return <Devices devices={data.devices} />;
-  if (section !== "connections") return null;
-  const now = data.connections;
-  if (inside === "github") return <GitHub now={now} />;
-  if (inside === "linear") return <Linear now={now} />;
-  return inside ? <Trackers now={now} /> : <Connections now={now} />;
+// Top is what the connections have that is no setting, over those of the one that is open.
+function Top({ now, connection }: { now: SettingsData["connections"]; connection?: Connection }) {
+  if (connection === "github") return <GitHub now={now} />;
+  if (connection === "linear") return <Linear now={now} />;
+  return connection ? <Trackers now={now} /> : <Connections now={now} />;
 }
 
-function SectionRows({ data, section, inside, seek }: { data: SettingsData; section: Here; inside?: Connection; seek: number }) {
-  const { groups, folded } = section === "connections" && !inside ? { groups: [], folded: [] } : rowsOf(data, section, inside);
+function SectionRows({ data, section, connection, seek }: { data: SettingsData; section: Catalogued; connection?: Connection; seek: number }) {
+  const { groups, folded } = section === "connections" && !connection ? { groups: [], folded: [] } : rowsOf(data, section, connection);
   const hidden = folded.flatMap((g) => g.rows).flatMap((r) => r.setting ?? []);
   const n = hidden.length;
   const changed = hidden.filter((s) => s.changed).length;
-  const hash = useHash();
-  const wanted = hash.startsWith("#opt-") ? hash.slice("#opt-".length) : "";
-  const isFolded = folded.some((g) => g.rows.some((r) => rowId(r.key) === wanted));
-  const [open, setOpen] = useState(isFolded);
   const box = useRef<HTMLDivElement>(null);
-  // The one that was asked for opens what it is folded in, and is marked a moment.
-  useLayoutEffect(() => {
-    if (!wanted) return;
-    if (isFolded) setOpen(true);
-    const timers = [
-      window.setTimeout(() => {
-        const row = box.current?.querySelector<HTMLElement>(`[data-row="${wanted}"]`);
-        if (!row) return;
-        row.scrollIntoView?.({ block: "center" });
-        row.dataset.marked = "";
-        timers.push(window.setTimeout(() => delete row.dataset.marked, 1_800));
-      }),
-    ];
-    return () => {
-      timers.forEach((timer) => window.clearTimeout(timer));
-      box.current?.querySelectorAll<HTMLElement>("[data-marked]").forEach((row) => delete row.dataset.marked);
-    };
-  }, [wanted, seek]);
+  const isFolded = (row: string) => folded.some((g) => g.rows.some((r) => rowId(r.key) === row));
+  const [open, setOpen] = useState(false);
+  // The one that was asked for opens what it is folded in.
+  useWanted(box, seek, (row) => isFolded(row) && setOpen(true));
   return (
     <div ref={box}>
-      <Top data={data} inside={inside} section={section} />
+      {section === "connections" && <Top connection={connection} now={data.connections} />}
       {groups.map((g) => (
         <Rows data={data} group={g} key={g.title ?? ""} section={section} />
       ))}
@@ -359,7 +358,7 @@ function SectionRows({ data, section, inside, seek }: { data: SettingsData; sect
   );
 }
 
-function Rows({ group, data, section }: { group: Group; data: SettingsData; section: Here }) {
+function Rows({ group, data, section }: { group: Group; data: SettingsData; section: Catalogued }) {
   return (
     <section className={block}>
       {group.title && <h3 className={h3}>{t(group.title)}</h3>}
@@ -397,7 +396,7 @@ const sources: Record<string, ["github" | "linear", string]> = {
   "github.plan": ["github", "GitHub"],
 };
 
-function SetRow({ row, data, section }: { row: Row; data: SettingsData; section: Here }) {
+function SetRow({ row, data, section }: { row: Row; data: SettingsData; section: Catalogued }) {
   const { setting: s, own } = row;
   if (own === "device") return <ThisDevice push={data.notices.push} />;
   const wide = isWide(s);
@@ -405,40 +404,36 @@ function SetRow({ row, data, section }: { row: Row; data: SettingsData; section:
   const [from, name] = (s && sources[s.key]) || [];
   const missing = from && (section === "agents" || section === "auto") && data[section].sources[from].state === "missing";
   return (
-    <div
-      className={cn(
-        "relative flex min-h-13 gap-x-4 gap-y-2 border-app-line border-b py-2.75 last:border-b-0 phone:gap-x-3.5 phone:py-3.25",
-        // The mark of the one that was asked for goes behind it, a little wider.
-        "before:pointer-events-none before:absolute before:-inset-x-2.5 before:inset-y-0 before:rounded-app-row before:bg-app-sel before:opacity-0 before:transition-opacity before:duration-300 data-marked:before:opacity-100 motion-reduce:before:transition-none",
-        wide ? "flex-col" : "items-center phone:flex-wrap",
-      )}
-      data-row={rowId(row.key)}
+    <SetLine
+      id={rowId(row.key)}
+      label={row.label}
+      off={off}
+      says={
+        <>
+          {own ? <OwnSays data={data} own={own} says={row.says} /> : <Says title={row.all}>{row.says}</Says>}
+          {s?.changed && <Says name="default">{t("set.default", { value: defaultOf(s) })}</Says>}
+          {missing && (
+            <Says name="missing">
+              <a className={cn(under, focus)} {...settingsLink("connections/" + from)}>
+                {t("set.missing", { what: name! })}
+              </a>
+            </Says>
+          )}
+          {off && s.key === "github.web" && <Says name="held">{t("set.held")}</Says>}
+        </>
+      }
+      wide={wide}
     >
-      <div className={cn("min-w-0", !wide && "flex-1 phone:flex-[1_1_180px]", off && "opacity-55")}>
-        <div className="font-medium phone:text-app-touch">{row.label}</div>
-        {own ? <OwnSays data={data} own={own} says={row.says} /> : <Says title={row.all}>{row.says}</Says>}
-        {s?.changed && <Says name="default">{t("set.default", { value: defaultOf(s) })}</Says>}
-        {missing && (
-          <Says name="missing">
-            <a className={cn(under, focus)} {...settingsLink("connections/" + from)}>
-              {t("set.missing", { what: name! })}
-            </a>
-          </Says>
-        )}
-        {off && s.key === "github.web" && <Says name="held">{t("set.held")}</Says>}
-      </div>
-      <div className={cn("flex min-w-0 items-center gap-2.5", wide ? "w-full" : "shrink-0 phone:max-w-full", off && "opacity-42")} inert={off}>
-        {!s ? (
-          <OwnControl data={data} own={own!} />
-        ) : s.key === "notify.summary" ? (
-          <Morning s={s} />
-        ) : s.key.startsWith("notify.webhook.") ? (
-          <Hidden label={row.label} s={s} />
-        ) : (
-          <Control s={s} />
-        )}
-      </div>
-    </div>
+      {!s ? (
+        <OwnControl data={data} own={own!} />
+      ) : s.key === "notify.summary" ? (
+        <Morning s={s} />
+      ) : s.key.startsWith("notify.webhook.") ? (
+        <Hidden label={row.label} s={s} />
+      ) : (
+        <Control s={s} />
+      )}
+    </SetLine>
   );
 }
 
@@ -480,8 +475,6 @@ function OwnSays({ own, says, data: { general } }: { own: Own; says: string; dat
     </>
   );
 }
-
-const Read = ({ children }: { children: ReactNode }) => <span className="wrap-anywhere text-end text-app-mut tabular-nums phone:text-start">{children}</span>;
 
 function OwnControl({ own, data: { general, auto, file } }: { own: Own; data: SettingsData }) {
   const theme = useTheme();

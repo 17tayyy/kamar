@@ -17,7 +17,8 @@ interface WrittenProps {
   save: (text: string) => void;
   // done runs as the field is left, with something written in it or not.
   done?: () => void;
-  lines?: boolean;
+  // lines makes it a text of several lines, as tall as so many, or as six.
+  lines?: boolean | number;
   type?: "text" | "time";
   mode?: "numeric" | "decimal";
   placeholder?: string;
@@ -61,7 +62,11 @@ export function Written({ label, value, save, done, lines, type = "text", mode, 
     onChange: (e: { target: { value: string } }) => write(e.target.value),
     onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
       if (e.nativeEvent.isComposing) return;
-      if (e.key === "Enter" && !lines) e.currentTarget.blur();
+      if (e.key === "Enter" && !lines) {
+        // What is asked as it is left takes the focus, and the same Enter would answer it.
+        e.preventDefault();
+        e.currentTarget.blur();
+      }
       if (e.key !== "Escape") return;
       // Only the field is left: the window stays for the next one.
       e.preventDefault();
@@ -75,7 +80,7 @@ export function Written({ label, value, save, done, lines, type = "text", mode, 
     spellCheck: false,
     value: typed ?? value,
   };
-  return lines ? <textarea {...props} ref={box} rows={6} /> : <input {...props} inputMode={mode} list={list} ref={box} type={type} />;
+  return lines ? <textarea {...props} ref={box} rows={lines === true ? 6 : lines} /> : <input {...props} inputMode={mode} list={list} ref={box} type={type} />;
 }
 
 const picks =

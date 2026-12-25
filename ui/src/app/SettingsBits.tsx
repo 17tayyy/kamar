@@ -3,16 +3,6 @@ import type { ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { focus, plainButton } from "./look";
 
-export const h3 = "pb-1 font-semibold text-app phone:text-sm";
-export const block = "not-first:mt-5.5 phone:not-first:mt-6";
-export const under = "cursor-pointer underline underline-offset-3 hover:text-app-fg";
-
-export const Says = ({ children, title, name }: { children: ReactNode; title?: string; name?: string }) => (
-  <div className="mt-px wrap-anywhere text-app-mut text-app-sm phone:text-app" data-says={name} title={title}>
-    {children}
-  </div>
-);
-
 // Line is a row of what is no setting: its name, what it says and its buttons at the right, and below, what opens in it.
 export function Line({ id, title, says, end, children }: { id: string; title: ReactNode; says?: ReactNode; end?: ReactNode; children?: ReactNode }) {
   return (

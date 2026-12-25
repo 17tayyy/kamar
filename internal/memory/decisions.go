@@ -6,6 +6,8 @@ import (
 
 	"github.com/17tayyy/wong/memory/graph"
 	"github.com/17tayyy/wong/memory/note"
+
+	"github.com/17tayyy/kamar/internal/memory/lead"
 )
 
 // DecisionNote is a note of kind decision of the brain: what the user decided for a project, where it is kept, and the
@@ -66,6 +68,11 @@ func DecidedOn(n *note.Note) []string {
 
 // decided is a decision note with only what was decided in its body, and any other note as it is.
 func decided(n graph.Note) graph.Note {
+	if lead.RE.MatchString(n.Description + "\n" + n.Body) {
+		bare := *n.Note
+		bare.Description, bare.Body = lead.RE.ReplaceAllString(n.Description, ""), lead.RE.ReplaceAllString(n.Body, "")
+		n = graph.Note{Path: n.Path, Note: &bare}
+	}
 	if n.Kind != note.Decision {
 		return n
 	}

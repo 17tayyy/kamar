@@ -8,7 +8,8 @@ brain has go on a proposal that the same reviewer settles within a minute, while
 the queue: none of it reaches the Inbox, the notices, the daily summary or `status`. What it approves is a change of the
 brain's history by `reviewer` that Settings › Brain › History undoes. With `review_notes: false` all of it stays in
 `GET /proposals` until the user decides, but a note that takes the name of one the brain has: nobody judged it, so it is
-not kept, with the reason `ya-en-cerebro` and the path of the one there is.
+not kept, with the reason `ya-en-cerebro` and the path of the one there is. What goes against a note the user corrected,
+or tells again one they had forgotten, is dropped with that reason ([corrected notes](./corrected-notes.md)).
 
 ## Sub-features
 

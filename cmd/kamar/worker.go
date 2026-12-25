@@ -210,7 +210,7 @@ func keepBrain(ctx context.Context, wc workerConfig, say func(string)) {
 		if unlock, err := lockBrain(ctx, dir, 10*time.Second); err == nil {
 			if st, err := loadBrainState(dir); err == nil {
 				sctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-				_, _, perr := b.pull(sctx, &st)
+				_, perr := b.pull(sctx, &st)
 				if perr == nil {
 					_, perr = b.push(sctx, &st)
 				}

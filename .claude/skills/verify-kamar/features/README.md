@@ -74,6 +74,8 @@ labeled bullets pairing each action with its exact command and what proves it) a
 - [The librarian](./librarian.md): what kamar's librarian does to a shelf of the brain on its own (keys, descriptions,
   archiving what nobody used, the map) and undoes, in Settings › Brain › Health and in the Inbox, and what it proposes
   (merges, fixes, notes of state), through the API.
+- [Notes the user corrects and forgets](./corrected-notes.md): the user's words in a note at once and an agent that
+  writes it again, undoing it, forgetting a note and recovering it, and a computer that had it changed, through the API.
 - [Conversations with Claude Code](./chat-conversations.md): a conversation on the worker that uses Bash, asks a
   permission, is stopped in the middle and goes on after kamar worker restarts; the server's slots; and the queue of
   what is said in the middle of a turn and a worktree for a conversation, through the API.
@@ -101,8 +103,9 @@ labeled bullets pairing each action with its exact command and what proves it) a
   by project and repository, what slows it down and in which works, and what it cost, with those works and the costliest
   opened beside it, and the old addresses that lead there.
 - [The settings of the new app](./new-settings.md): their window over any page, on a phone too, its search, its folds and the
-  old addresses that lead there; the notifications of a device and their types, the devices, and what kamar is connected to; all it shows in one answer, one setting saved at a time, also two at once from the app and an
-  agent, and why kamar does not take one.
+  old addresses that lead there; the notifications of a device and their types, the devices, and what kamar is connected to; its
+  projects, with what goes in alone, their checks, keys and work; all it shows in one answer, one setting saved at a time, also
+  two at once from the app and an agent, and why kamar does not take one.
 - [The brain of the new app](./new-brain.md): the page and a note beside it, and what the server answers for both, with several
   notes of each type: the cards, the filters, the lists by how its notes serve, the rows that follow, a search with the archived apart, a note to its work and
   back, where a note comes from, one that is gone, a thousand notes, and the old addresses that lead there.

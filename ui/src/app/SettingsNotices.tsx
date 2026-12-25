@@ -7,8 +7,9 @@ import { disable, enable, subscription, support, whileOpen } from "~/notificatio
 import { ago } from "~/work/format";
 import { Switch } from "./AutoBits";
 import { SecretForm } from "./SecretForm";
-import { Do, Line, Mark, Says } from "./SettingsBits";
+import { Do, Line, Mark } from "./SettingsBits";
 import { Written } from "./SettingsFields";
+import { Says } from "./SettingsRow";
 import { saveSetting } from "./settingsSave";
 
 // Taking is whether this device takes notices, or why it cannot.

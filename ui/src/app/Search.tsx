@@ -78,10 +78,20 @@ const settingHit = (h: SettingHit): Hit => ({
   key: "s" + h.key,
   icon: Settings,
   text: h.label,
-  kind: h.key.startsWith("page:") ? h.says : h.key.startsWith("section:") ? t("frame.found.setting") : `${t("frame.found.setting")} · ${sectionName(h.section)}`,
-  to: h.to ?? settingsOver("/", h.place, h.row),
-  open: h.to ? undefined : () => openSettings(h.place, h.row),
+  kind: h.key.startsWith("page:")
+    ? h.says
+    : h.key.startsWith("section:")
+      ? t("frame.found.setting")
+      : `${t("frame.found.setting")} · ${h.inside && h.row ? h.says : sectionName(h.section)}`,
+  to: h.to ?? settingsOver("/", h.place ?? h.section, h.row, h.inside),
+  open: h.to ? undefined : () => openSettings(h.place ?? h.section, h.row, h.inside),
 });
+
+// settingsFor leaves out the settings that each project has alike, unless one is named: they would fill the list.
+const settingsFor = (data: SettingsData | undefined, q: string) =>
+  hitsOf(data, q)
+    .filter((h) => !h.alike)
+    .map(settingHit);
 
 const plain = (s: string) => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
 const each = 12;
@@ -229,7 +239,7 @@ export function Search({ open, onClose, pages, phone, projects }: { open: boolea
   const answered = found.q === q;
   const known = answered ? found.hits : [];
   const theirs = (answered && found.theirs) || [];
-  const hits: Hit[] = q ? [...known, ...places.filter((p) => plain(p.text).includes(plain(q))), ...hitsOf(settings, q).map(settingHit), ...theirs] : [...places, ...known];
+  const hits: Hit[] = q ? [...known, ...places.filter((p) => plain(p.text).includes(plain(q))), ...settingsFor(settings, q), ...theirs] : [...places, ...known];
   const hot = Math.min(at, hits.length - 1);
 
   const go = ({ to, open }: Hit) => {

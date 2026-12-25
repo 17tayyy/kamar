@@ -31,6 +31,16 @@ const (
 // agent writes, which Why says.
 const FailsChecks = "checks"
 
+// NoteTooLong is why kamar drops a new version of a note too long for the agents to be shown it whole.
+const NoteTooLong = "larga"
+
+// Why kamar does not keep what a task learned for what the user said: the note it changes is one they corrected since the
+// task was given the brain, or it says again what they had forgotten.
+const (
+	UserCorrected = "corregida"
+	UserForgot    = "olvidada"
+)
+
 // Replaced is why a note a task learned is not kept when a proposal on the same note that no task learned, such as a fix
 // or an archive of it, took its place while it waited.
 const Replaced = "replaced"

@@ -1,5 +1,5 @@
+import type { ProjectsNow } from "./projectSettings";
 import type { Alert, Device, ServerUpdate, SettingText } from "./work";
-import type { Here } from "./settingsAt";
 
 // What the settings of the new app show, as GET /settings/window answers it whole. internal/api/settings_window.go says
 // what each field is.
@@ -10,7 +10,7 @@ export interface SettingsData {
   general: SectionNow & { update?: ServerUpdate; windows?: { version: string } };
   agents: SectionNow & { sources: Sources };
   auto: SectionNow & { sources: Sources; pauses: { five_hour_percent: number; week_percent: number } };
-  projects: { projects: { name: string; repos: { source: string; name: string; keys: string[] }[] }[]; problem?: string };
+  projects: ProjectsNow;
   notices: SectionNow & { push: Push };
   devices: { devices: Device[]; computers: Device[] };
   connections: SectionNow & { github: GitHubNow; linear: Source; trackers: Tracker[]; tracker_kinds: string[] };
@@ -92,10 +92,9 @@ type Sources = Record<"github" | "linear", Source>;
 
 export const windowPath = "/settings/window";
 
-const sections = ["general", "notices", "agents", "auto", "connections"] as const;
-
-// settingsOf are the settings of a section, none in one that is something else.
-export const settingsOf = (data: SettingsData, section: Here): SettingNow[] => (section === "devices" ? [] : data[section].settings);
+// catalogued are the sections made of the settings of kamar's catalog; those of the projects and the devices are something else.
+export const catalogued = ["general", "notices", "agents", "auto", "connections"] as const;
+export type Catalogued = (typeof catalogued)[number];
 
 // hostOf is the server of an address, which is all that kamar says of the webhook's.
 export const hostOf = (address: string) => /^[a-z]+:\/\/(?:[^/?#]*@)?([^/?#]*)/i.exec(address.trim())?.[1] ?? "";
@@ -108,7 +107,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 export function withValue(data: SettingsData, key: string, saved: unknown): SettingsData {
   const value = shownAs(key, saved);
   const next = { ...data };
-  for (const name of sections) {
+  for (const name of catalogued) {
     const section = data[name];
     if (!section.settings.some((s) => s.key === key)) continue;
     const settings = section.settings.map((s) => (s.key === key ? { ...s, value, changed: !same(value, s.default) } : s));

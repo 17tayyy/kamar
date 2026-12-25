@@ -10,7 +10,7 @@ import { askSure, sureNow, watchSure } from "./askSure";
 export function Sure() {
   const now = useSyncExternalStore(watchSure, sureNow);
   if (!now) return null;
-  return <SureWindow close={() => askSure()} icon={<Trash2 />} run={now.run} says={now.says} title={now.title} yes={now.yes} />;
+  return <SureWindow close={() => askSure()} icon={now.icon ?? <Trash2 />} run={now.run} says={now.says} title={now.title} yes={now.yes} />;
 }
 
 export function SureWindow({ title, says, yes, icon, run, close }: { title: string; says: string; yes: string; icon: ReactNode; run: () => unknown; close: () => void }) {

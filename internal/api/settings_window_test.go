@@ -388,7 +388,7 @@ func TestTheSettingsNeverSayWhatAKeyIs(t *testing.T) {
 		walk(tree)
 	}
 	if len(v.Projects.Projects) != 1 || len(v.Projects.Projects[0].Repos) != 1 || v.Projects.Projects[0].Repos[0].Name != "api" ||
-		!slices.Equal(v.Projects.Projects[0].Repos[0].Keys, []string{"DEPLOY_KEY"}) {
+		len(v.Projects.Projects[0].Repos[0].Keys) != 1 || v.Projects.Projects[0].Repos[0].Keys[0].Name != "DEPLOY_KEY" {
 		t.Errorf("the names to search: %+v", v.Projects)
 	}
 }
