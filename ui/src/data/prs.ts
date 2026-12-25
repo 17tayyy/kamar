@@ -6,6 +6,7 @@ import { goesIn, type Board, type BoardWait } from "./board";
 import type { FrameData } from "./frame";
 import { filterOf as historyFilter, historyAddress } from "./history";
 import type { Change } from "./live";
+import { performanceAddress, viewOf } from "./performance";
 import type { AutoMerge, TaskLine, TaskState } from "./work";
 import { pullWork, workAddress, type Work } from "./whole";
 
@@ -118,6 +119,7 @@ export const moreClosed = (filter: Filter, work?: string) => prsAddress({ ...fil
 export function workHere(id: string) {
   if (location.pathname === "/tasks") return historyAddress(historyFilter(location.search), { work: id });
   if (location.pathname === "/schedules") return workFrom(id, location.search);
+  if (location.pathname === "/settings/performance") return performanceAddress(viewOf(location.search), id);
   if (location.pathname === brainHome) return brainAddress(askOf(location.search), { work: id, of: new URLSearchParams(location.search).getAll("of") });
   return location.pathname === "/pulls" ? prsAddress(filterOf(location.search), { work: id }) : workAddress(id);
 }

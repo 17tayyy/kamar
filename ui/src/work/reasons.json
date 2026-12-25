@@ -191,6 +191,7 @@
     { "code": "ciFailed", "text": "Kamar: the CI of your pull request" },
     { "code": "baseConflicts", "text": "Kamar: the base of your pull request" },
     { "code": "baseBroke", "text": "Kamar: what came into the base of your pull request breaks it" },
-    { "code": "secretStored", "text": "Kamar: the user stored the secret " }
+    { "code": "secretStored", "text": "Kamar: the user stored the secret " },
+    { "code": "decisionsAgainst", "text": "On reviewing the pull request, kamar found " }
   ]
 }

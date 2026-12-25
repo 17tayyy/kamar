@@ -263,7 +263,7 @@ func Open(path string) (*Store, error) {
 	}
 	if err := keepMissingCosts(db); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("%s: keeping what the tasks cost: %w", path, err)
+		return nil, fmt.Errorf("%s: keeping what the tasks cost and measure: %w", path, err)
 	}
 	read, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)&_pragma=query_only(1)")
 	if err != nil {
@@ -617,7 +617,10 @@ func (s *Store) Answer(id, reply string) error { return s.goOn(id, reply, ByUser
 func (s *Store) GoOnForKamar(id, reply string) error { return s.goOn(id, reply, ByKamar) }
 
 // DecidedAlone starts what kamar tells a task to go on with when it has it change decisions of its pull request alone.
-const DecidedAlone = "On reviewing the pull request, kamar found decisions it made that go against decisions of the project, and wants them changed."
+var DecidedAlone = reason.DecisionsAgainst.Text() + "decisions it made that go against decisions of the project, and wants them changed."
+
+// userAlso comes before what the user adds to what a task goes on with.
+const userAlso = "\n\nThe user also says:\n"
 
 // AddToAnswer adds more to what the user told a task to go on with, for it all to go in one round, and says whether it
 // did: only while the task waits to start on it. What kamar itself told it takes nothing, as TakeBack may undo it, but
@@ -629,9 +632,10 @@ func (s *Store) AddToAnswer(id, more string) (bool, error) {
 	}
 	defer tx.Rollback()
 	const last = `(SELECT seq FROM task_replies WHERE task = ? ORDER BY seq DESC LIMIT 1)`
+	alone := reason.DecisionsAgainst.Text()
 	res, err := tx.Exec(`UPDATE tasks SET reply = reply || ? WHERE id = ? AND state = ? AND reply != ''
 		AND ((SELECT by FROM task_replies WHERE seq = `+last+`) = ? OR substr(reply, 1, ?) = ?)`,
-		"\n\nThe user also says:\n"+more, id, Queued, id, ByUser, len(DecidedAlone), DecidedAlone)
+		userAlso+more, id, Queued, id, ByUser, len(alone), alone)
 	n, err := rows(res, err)
 	if err != nil || n == 0 {
 		return false, err
@@ -1354,7 +1358,7 @@ func (s *Store) Delete(id string) error {
 	if err := affected(res, err, fmt.Errorf("%w: stop it before removing it", ErrBusy)); err != nil {
 		return err
 	}
-	for _, table := range []string{"live_changes", "task_costs"} {
+	for _, table := range []string{"live_changes", "task_costs", "task_measures", "merge_misses"} {
 		if _, err := tx.Exec(`DELETE FROM `+table+` WHERE task = ?`, id); err != nil {
 			return err
 		}

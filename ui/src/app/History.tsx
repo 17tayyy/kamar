@@ -68,7 +68,7 @@ const KindChip = ({ kind }: { kind: Kind }) => (
   </span>
 );
 
-function Mark({ name, frame }: { name?: string; frame: FrameData }) {
+export function Mark({ name, frame }: { name?: string; frame: FrameData }) {
   if (!name) return null;
   return (
     <span className="shrink-0" title={name}>
@@ -175,7 +175,7 @@ function Row({ row: r, day, frame, inside }: RowProps) {
 }
 
 // Said is what ended and how: on a phone under it, with its project and what it took.
-function Said({ r, title, frame, children }: { r: HistoryRow; title: string; frame: FrameData; children?: ReactNode }) {
+export function Said({ r, title, frame, children }: { r: HistoryRow; title: string; frame: FrameData; children?: ReactNode }) {
   const phone = usePhone();
   const kind = r.kind!;
   const more = r.type === "page" && (r.version || 0) > 1 ? t("history.version", { n: r.version! }) : r.type === "pull" ? r.author : "";

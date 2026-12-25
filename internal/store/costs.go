@@ -5,55 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
-
-	"github.com/17tayyy/kamar/internal/agent"
 )
 
-// costReport is what a task's report says of what its runs cost, as factory.Report has it.
-type costReport struct {
-	Plan *struct {
-		Agent agent.Result `json:"agent"`
-	}
-	Rounds []struct {
-		Agent  agent.Result
-		Trial  *agent.Result
-		Review *struct {
-			Agent   agent.Result
-			Confirm *agent.Result
-		}
-	}
-	Describe, Learn, NoteReview *agent.Result
-}
-
-// costIn is what the runs of a report cost, as metrics.CostOf says it, and whether any said so.
-func costIn(report string) (float64, bool) {
-	var r costReport
-	if report == "" || json.Unmarshal([]byte(report), &r) != nil {
-		return 0, false
-	}
-	var runs []*agent.Result
-	if r.Plan != nil {
-		runs = append(runs, &r.Plan.Agent)
-	}
-	for i := range r.Rounds {
-		rd := &r.Rounds[i]
-		runs = append(runs, &rd.Agent, rd.Trial)
-		if rd.Review != nil {
-			runs = append(runs, &rd.Review.Agent, rd.Review.Confirm)
-		}
-	}
-	usd := 0.0
-	for _, spent := range agent.Spent(append(runs, r.Describe, r.Learn, r.NoteReview)) {
-		usd += spent
-	}
-	usd = math.Round(usd*1e6) / 1e6
-	return usd, usd > 0
-}
+// millionths rounds a cost to a millionth of a dollar, which leaves out what adding floats adds.
+func millionths(usd float64) float64 { return math.Round(usd*1e6) / 1e6 }
 
 // endedStates are the states of a task that ended, whatever came of it.
 const endedStates = `('done', 'not_done', 'needs_human', 'failed', 'cancelled')`
 
-// keepCost keeps what a task that ended cost, from its report as it is now.
+// keepCost keeps what a task that ended cost and what else its report, as it is now, says of its work.
 func keepCost(db execer, id string) error {
 	var report string
 	err := db.QueryRow(`SELECT report FROM tasks WHERE id = ? AND state IN `+endedStates, id).Scan(&report)
@@ -62,15 +22,22 @@ func keepCost(db execer, id string) error {
 	} else if err != nil {
 		return err
 	}
-	usd, known := costIn(report)
-	_, err = db.Exec(`INSERT INTO task_costs (task, usd) VALUES (?, ?) ON CONFLICT (task) DO UPDATE SET usd = excluded.usd`,
-		id, sql.NullFloat64{Float64: usd, Valid: known})
+	m, usd := measureOf(report)
+	if _, err := db.Exec(`INSERT INTO task_costs (task, usd) VALUES (?, ?) ON CONFLICT (task) DO UPDATE SET usd = excluded.usd`,
+		id, sql.NullFloat64{Float64: usd, Valid: usd > 0}); err != nil {
+		return err
+	}
+	text, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(`INSERT INTO task_measures (task, measure) VALUES (?, ?) ON CONFLICT (task) DO UPDATE SET measure = excluded.measure`, id, string(text))
 	return err
 }
 
-// keepMissingCosts keeps the cost of the tasks that ended before kamar kept it.
+// keepMissingCosts does what keepCost does for the tasks that ended before kamar kept it.
 func keepMissingCosts(db *sql.DB) error {
-	ids, err := many(db, `SELECT id FROM tasks WHERE state IN `+endedStates+` AND id NOT IN (SELECT task FROM task_costs)`, func(row scanner) (string, error) {
+	ids, err := many(db, `SELECT id FROM tasks WHERE state IN `+endedStates+` AND (id NOT IN (SELECT task FROM task_costs) OR id NOT IN (SELECT task FROM task_measures))`, func(row scanner) (string, error) {
 		var id string
 		return id, row.Scan(&id)
 	})
