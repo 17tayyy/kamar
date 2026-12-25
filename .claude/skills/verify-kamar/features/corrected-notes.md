@@ -15,7 +15,8 @@ the API under them.
 - The rewriting: an agent with the model of `fix_notes`, once the plan lets agents start; it retries when it fails, and
   after the fifth failure the words stay in front. `POST /api/wong/notes/rewrite` asks for it again, after the fifth or
   without waiting for the next try. A note changed while the agent writes it counts as a failure: its next try reads it anew.
-  One renamed, moved or archived meanwhile is written where it is now, with no failure counted.
+  One renamed, moved or archived meanwhile is written where it is now, with no failure counted. One of the shelf `me` that is
+  not a preference is not one after either, whatever the agent says, as every task gets those.
 - `POST /api/wong/notes/undo-correction`: the note as it was, rewritten or not; refused if it changed after.
 - Forgetting and recovering: `POST /api/wong/notes/forget` and `/recover`.
 - Teaching: `POST /api/wong/notes/teach` with `text` and `project`, or none for what holds in all of them. The note is a

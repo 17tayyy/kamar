@@ -295,7 +295,9 @@ func (b Brain) RewriteCorrected(machine string, w store.Words, base string, r Re
 	if n.Kind, err = note.ParseKind(strings.TrimSpace(r.Kind)); err != nil {
 		return refuse(ErrInvalid, "%v.", err)
 	}
-	if b.wasTaught(w) && !startsTasks(w.Path, n.Kind) {
+	// An agent takes from no task what the user taught, nor gives every task what kamar knows of them.
+	starts, theirs := startsTasks(w.Path, n.Kind), strings.HasPrefix(w.Path, "me/")
+	if b.wasTaught(w) && !starts || theirs && starts && !startsTasks(w.Path, had) {
 		n.Kind = had
 	}
 	n.Tags = normalTags(r.Tags)

@@ -185,6 +185,24 @@ func TestWhatIsTaughtDoesNotGoIntoANoteOfTheUsersOwnThatNoTaskGets(t *testing.T)
 	}
 }
 
+func TestANoteAboutTheUserReachesNoTaskOnceCorrectedEither(t *testing.T) {
+	s, state := saidFixture(t)
+	const theirs = "me/rest.md"
+	putNote(t, s.Store, theirs, "---\nname: rest\ndescription: The operation is in May\nkind: person\nscope: global\n---\n\nThe operation is in May.\n")
+	if _, _, err := s.CorrectNote("phone", theirs, "It is in June."); err != nil {
+		t.Fatal(err)
+	}
+	say(t, state, "rewrite", map[string]any{"verdict": "rewritten", "description": "The operation is in June", "body": "The operation is in June.", "kind": "preference"})
+	rewriteNow(t, s)
+	if n := parsed(t, s.Store, theirs); string(n.Kind) != "person" || n.Description != "The operation is in June" {
+		t.Errorf("written again = %+v", n)
+	}
+	task, _ := s.Store.Add(store.Task{Source: apiSource, Text: "Write the mail"})
+	if got := s.NotesFor(context.Background(), task).Text; strings.Contains(got, "operation") {
+		t.Errorf("a new task gets\n%s", got)
+	}
+}
+
 func TestWhatWaitsOfAnotherCorrectionStaysWithWhatIsTaughtOfTheSame(t *testing.T) {
 	s, state := saidFixture(t)
 	s.Held = func() string { return "full" }
