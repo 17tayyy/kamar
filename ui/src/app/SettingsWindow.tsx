@@ -232,7 +232,7 @@ function Found({ hits, pick }: { hits: Hit[]; pick: (hit: Hit) => void }) {
     );
   const sections = [...new Set(hits.map((h) => h.section))];
   return (
-    <div data-found="">
+    <div data-results="">
       {sections.map((s) => (
         <section aria-label={sectionName(s)} className={block} key={s}>
           <h3 className={h3}>{sectionName(s)}</h3>
@@ -439,7 +439,13 @@ const Read = ({ children }: { children: ReactNode }) => <span className="wrap-an
 
 function OwnControl({ own, data: { general, auto, file } }: { own: Own; data: SettingsData }) {
   const theme = useTheme();
-  if (own === "look") return <Segs label={t("set.look")} now={theme} options={themes.map((name) => [name, t(`theme.${name}`)])} pick={setTheme} />;
+  if (own === "look")
+    return (
+      // On a phone each is as wide as its name, as they have no room to be all as wide as the longest.
+      <div className="phone:[&_button]:flex-auto phone:[&_button]:px-2.5">
+        <Segs label={t("set.look")} now={theme} options={themes.map((name) => [name, t(`theme.${name}`)])} pick={setTheme} />
+      </div>
+    );
   if (own === "version") return <Read>{general.update?.version ?? "–"}</Read>;
   if (own === "file") return <Read>{file}</Read>;
   if (own === "pauses") {

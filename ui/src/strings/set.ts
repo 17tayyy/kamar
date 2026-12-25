@@ -27,7 +27,7 @@ export const en = {
   "set.changedN": "{n} changed",
   "set.changedN.one": "1 changed",
   "set.unchanged": "all as kamar comes",
-  "set.default": "kamar comes with {value}",
+  "set.default": "As kamar comes: {value}",
   "set.g.app": "This app",
   "set.g.changes": "The changes of a task",
   "set.g.updates": "Updates of kamar",

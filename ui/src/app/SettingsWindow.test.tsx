@@ -317,7 +317,7 @@ test("a fold says how many settings it has and how many are not as kamar comes",
   expect($('[data-row="file"]')).toBeNull();
   await click($("[data-fold]"));
   expect($('[data-row="file"]')!.textContent).toContain("~/.config/kamar/kamar.yaml");
-  expect($('[data-row="chat-idle"] [data-says="default"]')!.textContent).toBe("kamar comes with 30m");
+  expect($('[data-row="chat-idle"] [data-says="default"]')!.textContent).toBe("As kamar comes: 30m");
   await click($('[data-section="auto"]'));
   expect($("[data-fold]")!.textContent).toContain("1 setting · all as kamar comes");
   expect($('[data-row="pauses"]')!.textContent).toContain("90 % of five hours · 80 % of the week");
