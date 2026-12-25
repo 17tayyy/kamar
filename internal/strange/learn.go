@@ -432,6 +432,8 @@ func (s *Strange) decidedLearned(p store.Proposal) {
 				if notes[i].Path == "" {
 					notes[i].Path = pathNamed(shelf, stem)
 				}
+			} else if why := notWritten(it); why != "" {
+				notes[i].Outcome, notes[i].Reason, notes[i].Why = store.NoteDropped, store.FailsChecks, why
 			}
 		}
 	}
@@ -447,68 +449,112 @@ func leftNote(it store.Item) bool {
 	return it.Kept && (strings.HasPrefix(it.Outcome, "wrote") || strings.HasPrefix(it.Outcome, "rewrote"))
 }
 
-// ProposedNotes is what came of the notes a task learned as its proposals say it, the newest first: all there is of a task
-// that ended before kamar wrote it down on its own, when each note waited for the user, and what was decided of one that
-// went to a proposal of another task. One no proposal settles is not here.
-func ProposedNotes(st *store.Store, task string) ([]store.LearnedNote, error) {
-	proposals, err := st.ProposalsOf(task)
+// notWritten is why the brain did not take a note the user kept; "" when it did, or they did not keep it.
+func notWritten(it store.Item) string {
+	if !it.Kept || leftNote(it) {
+		return ""
+	}
+	return strings.TrimPrefix(it.Outcome, "not written: ")
+}
+
+// ProposedNote is what came of a note a task learned as the proposals say it: all there is of one from before kamar wrote
+// that down, when each waited for the user, and what was decided of one that a later proposal, often of another task that
+// learned the same, took from the one it waited on. n says what is known of it, its name at least, and shelves are those it
+// may be of when n does not say, none to look only at what the task proposed. It is nil when no proposal says it.
+func ProposedNote(st *store.Store, task string, n store.LearnedNote, shelves []string) (*store.LearnedNote, error) {
+	own, err := st.ProposalsOf(task)
+	if err != nil || len(own) == 0 {
+		return nil, err
+	}
+	var paths []string
+	if n.Path != "" {
+		paths = []string{n.Path}
+	} else {
+		for _, shelf := range shelves {
+			paths = append(paths, pathNamed(shelf, n.Name))
+		}
+	}
+	from := own[0].ID
+	if slices.ContainsFunc(own, func(p store.Proposal) bool { return p.ID == n.Proposal }) {
+		from = n.Proposal
+	}
+	for _, p := range own {
+		i := slices.IndexFunc(p.Items, func(it store.Item) bool { return learnedAs(it, n) })
+		if i < 0 {
+			continue
+		}
+		if was := cameOf(p, p.Items[i], n); was != nil {
+			return was, nil
+		}
+		from, paths = p.ID, []string{notePath(p.Items[i])}
+		break
+	}
+	// One proposal alone has a note that waits, the last that proposed it: the first of those after that settles it, or has
+	// it still, is where it went.
+	later, err := st.ProposalsAfter(from)
 	if err != nil {
 		return nil, err
 	}
-	var out []store.LearnedNote
-	for _, p := range proposals {
+	for _, p := range later {
 		for _, it := range p.Items {
-			// The item keeps the name the task gave the note, which another it goes into does not have.
-			name, _, named := strings.Cut(it.Task, ": ")
-			if !named {
-				name, _ = NoteHead(it)
-			}
-			stem, err := memory.Stem(strings.TrimSpace(name))
-			if it.Kind != store.ItemNote || err != nil {
+			if !slices.Contains(paths, notePath(it)) {
 				continue
 			}
-			p, it := lastOf(st, p, it)
-			n := store.LearnedNote{Name: stem, Shelf: it.Shelf, Path: it.Path, At: p.Decided}
-			if it.Path != "" {
-				n.Shelf, _ = memory.ShelfOf(it.Path)
+			if was := cameOf(p, it, n); was != nil {
+				return was, nil
 			}
-			switch {
-			case p.State == store.Pending:
-				n.Outcome, n.Proposal, n.At = store.NoteWaiting, p.ID, p.Created
-			case leftNote(it):
-				n.Outcome, n.Path = store.NoteKept, cmp.Or(it.Path, strings.TrimPrefix(it.Outcome, "wrote the note "))
-				if p.State == store.Approved {
-					n.Outcome = store.NoteAccepted
-				}
-			case strings.HasPrefix(it.Outcome, droppedBy):
-				n.Outcome = store.NoteDropped
-				n.Reason, n.Why, _ = strings.Cut(strings.TrimPrefix(it.Outcome, droppedBy), ": ")
-			case !it.Kept && (p.State == store.Approved || p.State == store.Rejected):
-				n.Outcome = store.NoteRejected
-			default:
-				continue
-			}
-			out = append(out, n)
 		}
 	}
-	return out, nil
+	return nil, nil
 }
 
-// lastOf follows an item to the proposal that took the place of its own, which may be of another task that proposed the same
-// note, and gives the last one that has it.
-func lastOf(st *store.Store, p store.Proposal, it store.Item) (store.Proposal, store.Item) {
-	for p.State == store.Superseded && p.ReplacedBy != "" {
-		next, err := st.GetProposal(p.ReplacedBy)
-		if err != nil {
-			break
-		}
-		i := slices.IndexFunc(next.Items, func(o store.Item) bool { return o.Kind == store.ItemNote && notePath(o) == notePath(it) })
-		if i < 0 {
-			break
-		}
-		p, it = next, next.Items[i]
+// learnedAs says whether an item is the note n a task learned: a change to the same note, or its name on its shelf, when it
+// is known. The item keeps the name the task gave it, which a note of the brain it goes into does not have.
+func learnedAs(it store.Item, n store.LearnedNote) bool {
+	if it.Kind != store.ItemNote || it.Archive {
+		return false
 	}
-	return p, it
+	if n.Path != "" && n.Path == it.Path {
+		return true
+	}
+	name, _, named := strings.Cut(it.Task, ": ")
+	if !named {
+		name, _ = NoteHead(it)
+	}
+	on := it.Shelf
+	if it.Path != "" {
+		on, _ = memory.ShelfOf(it.Path)
+	}
+	got, err := memory.Stem(strings.TrimSpace(name))
+	return err == nil && got == n.Name && (n.Shelf == "" || on == n.Shelf)
+}
+
+// cameOf is what came of the note n by an item of a proposal about it; nil when that says nothing, as one another took the
+// place of.
+func cameOf(p store.Proposal, it store.Item, n store.LearnedNote) *store.LearnedNote {
+	n.Reason, n.Why, n.Path, n.Proposal, n.At = "", "", "", "", p.Decided
+	switch {
+	case p.State == store.Pending:
+		n.Outcome, n.Proposal, n.At = store.NoteWaiting, p.ID, p.Created
+	case leftNote(it):
+		n.Outcome, n.Path = store.NoteKept, cmp.Or(it.Path, strings.TrimPrefix(it.Outcome, "wrote the note "))
+		if p.State == store.Approved {
+			n.Outcome = store.NoteAccepted
+		}
+	case strings.HasPrefix(it.Outcome, droppedBy):
+		n.Outcome = store.NoteDropped
+		n.Reason, n.Why, _ = strings.Cut(strings.TrimPrefix(it.Outcome, droppedBy), ": ")
+	case strings.HasPrefix(it.Outcome, "archived"):
+		// The note it was to change went to the archive instead.
+		n.Outcome, n.Reason, n.Why = store.NoteDropped, "obsoleta", it.Outcome
+	case notWritten(it) != "":
+		n.Outcome, n.Reason, n.Why = store.NoteDropped, store.FailsChecks, notWritten(it)
+	case !it.Kept && (p.State == store.Approved || p.State == store.Rejected):
+		n.Outcome = store.NoteRejected
+	default:
+		return nil
+	}
+	return &n
 }
 
 // mergeLearned is what came of a task's notes before, with what came of them now in the place of those of the same

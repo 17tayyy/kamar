@@ -126,7 +126,11 @@ func (s *Server) notesOf(ctx context.Context, t store.Task, learned json.RawMess
 			was, err = s.cameOf(ctx, t, now, w.Shelf, w.Name)
 		case w.Outcome == store.NoteWaiting:
 			// Another task that proposed the same note may have taken it to its own proposal, decided by now.
-			if was, err = s.proposedAs(t.ID, w.Shelf, w.Name); was != nil && was.Outcome == store.NoteWaiting {
+			waits := store.LearnedNote{Name: w.Name, Shelf: w.Shelf}
+			if i := slices.IndexFunc(settled, func(l store.LearnedNote) bool { return l.Name == w.Name && l.Path == w.Path }); i >= 0 {
+				waits = settled[i]
+			}
+			if was, err = strange.ProposedNote(s.Store, t.ID, waits, []string{waits.Shelf}); was != nil && was.Outcome == store.NoteWaiting {
 				was = nil
 			}
 		}
@@ -160,9 +164,6 @@ func (s *Server) notesOf(ctx context.Context, t store.Task, learned json.RawMess
 // cameOf is what came of a note a task wrote before kamar wrote that down: what its proposals say, or else what the brain
 // does. With neither, it was not kept.
 func (s *Server) cameOf(ctx context.Context, t store.Task, now *brainNow, shelf, name string) (*store.LearnedNote, error) {
-	if was, err := s.proposedAs(t.ID, shelf, name); was != nil || err != nil {
-		return was, err
-	}
 	was := &store.LearnedNote{Name: name, Outcome: store.NoteDropped, At: t.Finished}
 	stem, err := memory.Stem(strings.TrimSpace(name))
 	if err != nil {
@@ -172,7 +173,20 @@ func (s *Server) cameOf(ctx context.Context, t store.Task, now *brainNow, shelf,
 	if shelf == "" && s.Strange != nil {
 		shelves = append(s.Strange.ShelvesFor(ctx, t), "me")
 	}
-	if slices.ContainsFunc(shelves, func(shelf string) bool { return now.hadNamed(shelf, stem, t.Finished) }) {
+	// kamar did not propose a new note of a name the brain had: what others proposed of that one after is not of this task.
+	had := slices.ContainsFunc(shelves, func(shelf string) bool { return now.hadNamed(shelf, stem, t.Finished) })
+	open := shelves
+	if had {
+		open = nil
+	}
+	said, err := strange.ProposedNote(s.Store, t.ID, store.LearnedNote{Name: stem, Shelf: shelf}, open)
+	switch {
+	case err != nil:
+		return nil, err
+	case said != nil:
+		said.Name = name
+		return said, nil
+	case had:
 		was.Reason = "ya-en-cerebro"
 		return was, nil
 	}
@@ -183,21 +197,6 @@ func (s *Server) cameOf(ctx context.Context, t store.Task, now *brainNow, shelf,
 		}
 	}
 	return was, nil
-}
-
-// proposedAs is what the proposals of a task say of a note it wrote; nil when none does.
-func (s *Server) proposedAs(task, shelf, name string) (*store.LearnedNote, error) {
-	proposed, err := strange.ProposedNotes(s.Store, task)
-	if err != nil {
-		return nil, err
-	}
-	for _, n := range proposed {
-		if stem, err := memory.Stem(strings.TrimSpace(name)); err == nil && n.Name == stem && (shelf == "" || n.Shelf == shelf) {
-			n.Name = name
-			return &n, nil
-		}
-	}
-	return nil, nil
 }
 
 func inBrain(outcome string) bool { return outcome == store.NoteKept || outcome == store.NoteAccepted }

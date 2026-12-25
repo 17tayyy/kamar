@@ -472,6 +472,24 @@ func TestAChangeToANoteNobodyJudgedWaitsAsAChangeToIt(t *testing.T) {
 	}
 }
 
+func TestAnApprovedChangeTheBrainDoesNotTakeIsNotKeptAndSaysWhy(t *testing.T) {
+	s, _ := setup(t)
+	task := reviewed(t, s, updated, "", false)
+	ps, _ := s.Store.PendingOf(task.ID)
+	if len(ps) != 1 || len(ps[0].Items) != 1 {
+		t.Fatalf("what waits for the user: %+v", ps)
+	}
+	f, _ := s.Store.BrainFile("projects/api/deploy.md")
+	s.Store.PutBrain(f.Path, []byte(strings.Replace(string(f.Content), "Tags.", "Tags, by hand.", 1)), f.Sha, "pc", "push")
+	if _, err := s.Decide(context.Background(), ps[0].ID, []int{1}, false); err != nil {
+		t.Fatal(err)
+	}
+	n := learnedOf(t, s, task.ID)["deploy"]
+	if n.Outcome != store.NoteDropped || n.Reason != store.FailsChecks || n.Why != "the note changed since this was proposed" {
+		t.Errorf("the change the user approved and the brain did not take = %+v", n)
+	}
+}
+
 func TestANoteKamarWouldKeepOnItsOwnPassesTheChecksOfTheBrain(t *testing.T) {
 	for _, c := range []struct{ why, lesson, says string }{
 		{"no sources", `{"name":"retry-budget","description":"Retries share one budget","kind":"pitfall","body":"No loops."}`, "A pitfall needs `sources`"},

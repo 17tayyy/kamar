@@ -2,8 +2,10 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -252,7 +254,7 @@ func TestAWorkSaysWhatTheUserDecidedOfItsNotesBeforeKamarWroteItDown(t *testing.
 		"About moved":       "|accepted||false",
 		"About turned-down": "|rejected||false",
 		"About still-waits": "|waiting||false",
-		"About not-written": "|dropped||false",
+		"About not-written": "|dropped|checks|false",
 		"About no-word":     "|dropped||false",
 		"About people":      "projects/frontend/people.md|accepted||true",
 	} {
@@ -266,13 +268,9 @@ func TestAWorkSaysWhatTheUserDecidedOfItsNotesBeforeKamarWroteItDown(t *testing.
 	}
 	// A proposal of another task that proposed the same notes took the place of this one's: it says what came of them.
 	k.addRaw("dddd0023", store.Done, `{"Learned":[`+strings.Join(lessons[1:4], ",")+`]}`, ended, nil)
-	last := propose("dddd0021", store.Rejected, decided, item("turned-down", ""))
-	for _, by := range []string{last, propose("dddd0022", store.Pending, time.Time{}, item("still-waits", ""))} {
-		id := propose("dddd0023", store.Superseded, decided, item("turned-down", ""), item("still-waits", ""))
-		if _, err := k.s.Store.DB().Exec(`UPDATE proposals SET replaced_by = ? WHERE id = ?`, by, id); err != nil {
-			t.Fatal(err)
-		}
-	}
+	propose("dddd0023", store.Superseded, decided, item("turned-down", ""), item("still-waits", ""))
+	propose("dddd0021", store.Rejected, decided, item("turned-down", ""))
+	propose("dddd0022", store.Pending, time.Time{}, item("still-waits", ""))
 	n, _ = k.workNotes("dddd0023")
 	var said []string
 	for _, l := range n.Learned {
@@ -292,15 +290,9 @@ func TestAWorkSaysWhatTheUserDecidedOfItsNotesBeforeKamarWroteItDown(t *testing.
 	}
 	dropped := item("moved", "")
 	dropped.Outcome = "dropped by the reviewer of the notes: trivial: anyone sees it"
-	for _, by := range []string{
-		propose("dddd0021", store.Approved, decided, item("taken", "wrote the note projects/backend/taken.md"), item("turned-down", "")),
-		propose("dddd0021", store.Superseded, decided, dropped),
-	} {
-		id := propose("dddd0024", store.Superseded, decided, item("taken", ""), item("moved", ""), item("turned-down", ""))
-		if _, err := k.s.Store.DB().Exec(`UPDATE proposals SET replaced_by = ? WHERE id = ?`, by, id); err != nil {
-			t.Fatal(err)
-		}
-	}
+	propose("dddd0024", store.Superseded, decided, item("taken", ""), item("moved", ""), item("turned-down", ""))
+	propose("dddd0021", store.Approved, decided, item("taken", "wrote the note projects/backend/taken.md"), item("turned-down", ""))
+	propose("dddd0021", store.Superseded, decided, dropped)
 	n, _ = k.workNotes("dddd0024")
 	said = nil
 	for _, l := range n.Learned {
@@ -308,5 +300,106 @@ func TestAWorkSaysWhatTheUserDecidedOfItsNotesBeforeKamarWroteItDown(t *testing.
 	}
 	if got := strings.Join(said, " "); got != "About taken|accepted||projects/backend/taken.md About moved|dropped|trivial| About turned-down|rejected|| About still-waits|waiting|not-reviewed|" {
 		t.Errorf("the notes that waited where another task's took their place = %s", got)
+	}
+}
+
+// Another task that repeats some of the notes of a proposal that waits takes only those from it, and the proposal says
+// nothing of them any more.
+func TestAWorkSaysWhatCameOfTheNotesThatAnotherTookFromItsProposal(t *testing.T) {
+	for _, before := range []bool{false, true} {
+		k := setupBrain(t)
+		k.fill()
+		st := k.s.Store
+		ended := historyNow.Add(-50 * time.Hour)
+		propose := func(task string, names ...string) store.Proposal {
+			t.Helper()
+			var items []store.Item
+			for _, name := range names {
+				items = append(items, store.Item{Kind: store.ItemNote, Shelf: "backend", Note: brainNote(name, "About "+name, "pitfall", "B.", ""), Task: name + ": About " + name})
+			}
+			p, err := st.Propose(store.Proposal{Task: task, Why: "What it learned", Items: items})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := st.Prune(func(o store.Proposal, i int) (string, bool) {
+				return p.ID, o.ID != p.ID && slices.ContainsFunc(items, func(it store.Item) bool { return it.Task == o.Items[i].Task })
+			}); err != nil {
+				t.Fatal(err)
+			}
+			return p
+		}
+		names := []string{"kept", "trivial", "unwritten", "refused", "put-away", "its-own"}
+		var lessons []string
+		for _, name := range names {
+			lessons = append(lessons, fmt.Sprintf(`{"name":%q,"description":"About %s","kind":"pitfall","body":"B."}`, name, name))
+		}
+		k.addRaw("dddd0031", store.Done, `{"Learned":[`+strings.Join(lessons, ",")+`]}`, ended, nil)
+		first := propose("dddd0031", names...)
+		if !before {
+			var waiting []store.LearnedNote
+			for _, name := range names {
+				waiting = append(waiting, store.LearnedNote{Name: name, Description: "About " + name, Shelf: "backend", Outcome: store.NoteWaiting,
+					Reason: store.WaitsUnreviewed, Proposal: first.ID, At: ended})
+			}
+			if err := st.SetLearned("dddd0031", waiting); err != nil {
+				t.Fatal(err)
+			}
+		}
+		says := func() string {
+			t.Helper()
+			n, _ := k.workNotes("dddd0031")
+			var out []string
+			for _, l := range n.Learned {
+				reason := l.Reason
+				if l.Outcome == store.NoteWaiting {
+					reason = ""
+				}
+				out = append(out, strings.Join([]string{strings.TrimPrefix(l.Title, "About "), l.Outcome, reason, l.Why}, "|"))
+			}
+			return strings.Join(out, " ")
+		}
+		second := propose("dddd0032", "kept", "trivial", "unwritten", "refused", "of-the-second")
+		if p, _ := st.GetProposal(first.ID); p.State != store.Pending || p.ReplacedBy != "" || len(p.Items) != 2 {
+			t.Fatalf("the proposal that lost some of its notes = %+v", p)
+		}
+		if got := says(); got != "kept|waiting|| trivial|waiting|| unwritten|waiting|| refused|waiting|| put-away|waiting|| its-own|waiting||" {
+			t.Errorf("before %t, while all wait = %s", before, got)
+		}
+		// The reviewer of the notes settles one of the second proposal, and the user decides the others.
+		if err := st.SettleItems(second.ID, func(it store.Item) (store.Item, bool) {
+			it.Outcome = "dropped by the reviewer of the notes: trivial: anyone sees it"
+			return it, strings.HasPrefix(it.Task, "trivial: ")
+		}); err != nil {
+			t.Fatal(err)
+		}
+		left, err := st.GetProposal(second.ID)
+		if err != nil || len(left.Items) != 4 {
+			t.Fatalf("what is left of the second proposal = %+v, %v", left, err)
+		}
+		left.Items[0].Kept, left.Items[0].Outcome = true, "wrote the note projects/backend/kept.md"
+		left.Items[1].Kept, left.Items[1].Outcome = true, "not written: the note changed since this was proposed"
+		if err := st.SetItems(second.ID, left.Items); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.Decide(second.ID, store.Approved); err != nil {
+			t.Fatal(err)
+		}
+		k.file("projects/backend/kept.md", brainNote("kept", "About kept", "pitfall", "B.", ""), "Strange", "", historyNow.Add(-26*time.Hour))
+		// What others propose of the same note later is not of this task's.
+		if err := st.Decide(propose("dddd0033", "kept", "refused").ID, store.Rejected); err != nil {
+			t.Fatal(err)
+		}
+		// One proposes to archive the note this work was to change.
+		put, err := st.Propose(store.Proposal{Why: "Tidy", Items: []store.Item{{Kind: store.ItemNote, Path: "projects/backend/put-away.md", Archive: true, Kept: true,
+			Outcome: "archived the note projects/backend/put-away.md as archive/put-away.md"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(st.SetItems(first.ID, first.Items[5:]), st.Decide(put.ID, store.Approved)); err != nil {
+			t.Fatal(err)
+		}
+		if got := says(); got != "kept|accepted|| trivial|dropped|trivial|anyone sees it unwritten|dropped|checks|the note changed since this was proposed refused|rejected|| put-away|dropped|obsoleta|archived the note projects/backend/put-away.md as archive/put-away.md its-own|waiting||" {
+			t.Errorf("before %t, once decided = %s", before, got)
+		}
 	}
 }
