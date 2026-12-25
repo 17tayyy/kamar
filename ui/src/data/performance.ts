@@ -128,6 +128,6 @@ const tabOf = (address: string) => (address.split("?")[0] === path && !queryOf(a
 // performanceMoved is where the tabs of the page of before open: their name is also that of a tab of what opens beside.
 export const performanceMoved = (address: string) => (["summary", "weeks", "tasks"].includes(tabOf(address) ?? "") ? performanceAddress(viewOf(address)) : undefined);
 
-// The tab of the notes of the brain is still that of the page of before.
+// How the notes of the brain serve is a tab of the page of before, and lists of the page of the brain in the new app.
 export const notesAddress = path + "?tab=notes";
 export const isNotes = (address: string) => tabOf(address) === "notes";

@@ -1,7 +1,7 @@
 import type { LearnedNote } from "~/data/work";
 import { t, type Key } from "~/i18n";
 import { link } from "~/router";
-import { notePath } from "~/work/notes";
+import { notePath, reasonName } from "~/work/notes";
 import { toneText } from "~/components/work/Chip";
 import { cn } from "~/lib/utils";
 
@@ -24,12 +24,6 @@ const outcomes: Record<LearnedNote["outcome"], Key> = {
   approved: "learned.approved",
   proposed: "learned.proposed",
 };
-
-function reasonName(reason: string): string {
-  const key = ("learned.reason." + reason) as Key;
-  const name = t(key);
-  return name === key ? reason : name;
-}
 
 // LearnedNotes shows the notes a task learned for the brain and what came of each: kept by kamar, dropped by the
 // reviewer of the notes with its reason, or waiting for the user.

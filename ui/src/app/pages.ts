@@ -7,7 +7,7 @@ import { brainPath } from "~/work/notes";
 import { autoMoved } from "~/data/auto";
 import { brainAsks, brainHome } from "~/data/brainPage";
 import { historyAddress, historyPath } from "~/data/history";
-import { isNotes, performanceLeft, performanceMoved, performancePath } from "~/data/performance";
+import { performanceLeft, performanceMoved, performancePath } from "~/data/performance";
 import { prsPath } from "~/data/prs";
 import { AutoPage, AutoTop } from "./Auto";
 import { useAutoBeside } from "./autoView";
@@ -48,13 +48,17 @@ export interface Whole {
   moved?: (address: string) => string | undefined;
   // left is its address without what only goes with the project of the bar, once another is chosen.
   left?: (address: string) => string | undefined;
-  // before says that an address of the page still opens the one of before, inside the frame.
-  before?: (address: string) => boolean;
   // own is what the page draws itself at an address under its own, where the page of before is drawn if it draws nothing.
   own?: (path: string) => ReactNode;
   // useBeside is what a work open beside the page takes from it; without it, none opens there.
   useBeside?: (data: never, around: Around) => Beside;
 }
+
+// elsewhere is where an address of a page opens by now, when that is another.
+const elsewhere = (address: string) => {
+  const to = moved(address);
+  return to === address ? undefined : to;
+};
 
 const under = (to: string) => (path: string) => path === to || path.startsWith(to + "/");
 
@@ -138,10 +142,7 @@ export const appPages: AppPage[] = [
     whole: {
       path: brainAsks,
       show: (data, frame) => createElement(BrainPage, { data, frame }),
-      moved: (address) => {
-        const to = moved(address);
-        return to === address ? undefined : to;
-      },
+      moved: elsewhere,
       useBeside: useBrainBeside,
     },
   },
@@ -154,9 +155,8 @@ export const appPages: AppPage[] = [
       path: performancePath,
       pace: seldom,
       show: (data, frame) => createElement(PerformancePage, { data, frame }),
-      moved: performanceMoved,
+      moved: (address) => performanceMoved(address) ?? elsewhere(address),
       left: performanceLeft,
-      before: isNotes,
       useBeside: usePerformanceBeside,
     },
   },

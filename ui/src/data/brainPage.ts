@@ -13,10 +13,13 @@ export interface BrainPage {
   days?: BrainDay[];
   rows?: BrainRow[];
   next?: string;
+  // by is the list the rows are of, and weeks how many without a piece of work that had it leave a note unused.
+  by?: By;
+  weeks?: number;
   archived?: { notes: number; rows: BrainRow[]; next?: string };
 }
 
-type ApiKind = "pitfall" | "decision" | "preference" | "other";
+export type ApiKind = "pitfall" | "decision" | "preference" | "other";
 
 interface BrainPlace {
   place: "me" | "project" | "others";
@@ -47,6 +50,20 @@ export interface BrainRow extends BrainPlace {
   before?: boolean;
   used: number;
   archived?: boolean;
+  // Why it is in the list asked for.
+  helped?: number;
+  unused?: "not_given" | "ignored";
+  read?: number;
+  fails?: NoteFail;
+}
+
+export interface NoteFail {
+  how: "confused" | "repeated";
+  why?: string;
+  task: string;
+  title?: string;
+  gone?: boolean;
+  at: string;
 }
 
 export interface NoteTask {
@@ -126,21 +143,27 @@ export type Kind = (typeof kinds)[number];
 export const kindOf = (kind: ApiKind): Kind => (kind === "other" ? "how" : kind);
 export const countOf = (of: Record<ApiKind, number>, kind: Kind) => of[kind === "how" ? "other" : kind];
 
-// What the page shows lives in its address: q, the words, kind, about, its card, and work, what is open. The names by,
-// view=changes and change are kept for what the list is looked at by and for what has changed, which do nothing yet.
+// lists are what the notes may be looked at by, besides the latest first.
+export const lists = ["useful", "unused", "failing"] as const;
+export type By = (typeof lists)[number];
+
+// What the page shows lives in its address: q, the words, kind, about, its card, by, its list, and work, what is open. The
+// names view=changes and change are kept for what has changed, which do nothing yet.
 export interface BrainAsk {
   q?: string;
   kind?: Kind;
   // about is me, other or a project.
   about?: string;
+  // by is none for the latest first.
+  by?: By;
 }
 
 const queryOf = (address: string) => new URLSearchParams(address.split("?")[1] ?? "");
 
 export function askOf(address: string): BrainAsk {
   const all = queryOf(address);
-  const [q, kind, about] = [all.get("q"), all.get("kind") as Kind, all.get("about")];
-  return { ...(q && { q }), ...(kinds.includes(kind) && { kind }), ...(about && { about }) };
+  const [q, kind, about, by] = [all.get("q"), all.get("kind") as Kind, all.get("about"), all.get("by") as By];
+  return { ...(q && { q }), ...(kinds.includes(kind) && { kind }), ...(about && { about }), ...(lists.includes(by) && { by }) };
 }
 
 const written = (all: URLSearchParams) => all.toString().replaceAll("%2F", "/").replaceAll("%3A", ":").replaceAll("%40", "@");
@@ -148,7 +171,7 @@ const written = (all: URLSearchParams) => all.toString().replaceAll("%2F", "/").
 export const brainHome = "/brain";
 
 export function brainAddress(ask: BrainAsk = {}, { work, of = [] }: { work?: string; of?: string[] } = {}) {
-  const all = new URLSearchParams(Object.entries({ q: ask.q, kind: ask.kind, about: ask.about, work }).filter(([, v]) => v) as [string, string][]);
+  const all = new URLSearchParams(Object.entries({ q: ask.q, kind: ask.kind, about: ask.about, by: ask.by, work }).filter(([, v]) => v) as [string, string][]);
   for (const from of of) all.append("of", from);
   const text = written(all);
   return brainHome + (text && "?" + text);
@@ -160,10 +183,10 @@ export const cardAsked = (c: BrainPlace) => (c.place === "others" ? "other" : (c
 // brainAsks is the one request the page is drawn from, or that of the rows after some. With a project in the bar there
 // are no cards.
 export function brainAsks(address: string, project: string, after = "", archived = false) {
-  const { q, kind, about } = askOf(address);
+  const { q, kind, about, by } = askOf(address);
   const card = project ? "" : about === "other" ? "others" : about;
   const all = new URLSearchParams(
-    Object.entries({ q, kind: kind === "how" ? "other" : kind, card, project, after, archived: archived && "1" }).filter(([, v]) => v) as [string, string][],
+    Object.entries({ q, kind: kind === "how" ? "other" : kind, card, project, by, after, archived: archived && "1" }).filter(([, v]) => v) as [string, string][],
   ).toString();
   return "/brain" + (all && "?" + all);
 }
@@ -215,6 +238,14 @@ export function backFrom(address: string): string | undefined {
   const [last, ...rest] = fromsOf(all);
   if (!last || !(isNote(last) || isNote(all.get("work") || "") || rest.length)) return undefined;
   return placed(address, last, rest);
+}
+
+// tabbed is the same address with another tab of the work that is open.
+export function tabbed(address: string, tab: string): string {
+  const all = queryOf(address);
+  if (tab === "summary") all.delete("tab");
+  else all.set("tab", tab);
+  return address.split("?")[0] + "?" + written(all);
 }
 
 // renamed is the same address with a note at the path it has now.

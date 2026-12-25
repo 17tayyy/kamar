@@ -31,6 +31,10 @@ const (
 // agent writes, which Why says.
 const FailsChecks = "checks"
 
+// Replaced is why a note a task learned is not kept when a proposal on the same note that no task learned, such as a fix
+// or an archive of it, took its place while it waited.
+const Replaced = "replaced"
+
 // LearnedNote is what came of a note a task learned: kept in the brain at Path, dropped for Reason, or waiting for
 // the user on Proposal, Reason saying why; Why is the reviewer's line on it. Stale is when kamar's check of the brain
 // first found a note it kept on its own out of date.
@@ -45,6 +49,9 @@ type LearnedNote struct {
 	Proposal    string    `json:"proposal,omitempty"`
 	At          time.Time `json:"at"`
 	Stale       time.Time `json:"stale,omitzero"`
+	// Unjudged says that it was dropped with nobody judging it not worth keeping, because the brain had a note of its name
+	// or could not take it once the user approved it: when its task ends again it may still go in or be proposed.
+	Unjudged bool `json:"unjudged,omitempty"`
 }
 
 // learnedFlag is the flag that keeps what came of the notes of a task, after its id.

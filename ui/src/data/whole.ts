@@ -1,6 +1,7 @@
 import type { BoardIssue, Column, Placed } from "./board";
 import type { Stayed } from "./prs";
-import type { Part, PullQuestions, PullView, TaskView } from "./work";
+import type { ApiKind } from "./brainPage";
+import type { LearnedNote, Part, PullQuestions, PullView, TaskView } from "./work";
 
 // Work is a piece of work as GET /work answers it whole: a task with its pull request, or someone else's pull request.
 // internal/api/work.go says what each field is.
@@ -8,6 +9,7 @@ export interface Work {
   task?: TaskView;
   pull?: PullView;
   decisions?: PullQuestions;
+  notes?: WorkNotes;
   doing?: Part;
   lines?: { additions: number; deletions: number };
   // own says the pull request is of kamar or the user's, and auto who had it go in once its checks pass.
@@ -18,6 +20,30 @@ export interface Work {
   stayed?: Stayed;
   marked?: boolean;
   counts?: boolean;
+}
+
+// WorkNotes are the notes of the brain in a task: those its agent was given, the ones that helped it first, and those it
+// wrote. so_far says that it goes on, and may be given more. internal/api/worknotes.go says what each field is.
+export interface WorkNotes {
+  knew?: WorkNote[];
+  so_far?: boolean;
+  learned?: WroteNote[];
+}
+
+export interface WorkNote {
+  // path is not there for one that is no longer in the brain.
+  path?: string;
+  title: string;
+  kind?: ApiKind;
+  said?: "helped" | "confused";
+  why?: string;
+}
+
+export interface WroteNote extends Omit<WorkNote, "said"> {
+  outcome: LearnedNote["outcome"];
+  reason?: string;
+  changed?: boolean;
+  for_user?: boolean;
 }
 
 // The board opens beside it what is no work yet by an id of its own: idea:<id>, issue:<source>:<reference>, or wait:<key>

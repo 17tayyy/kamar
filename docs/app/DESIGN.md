@@ -174,6 +174,19 @@ again.
 - Its tabs are Summary, Proofs, Rounds, Changes, Conversation and Session, and only those with something come out.
 - The Conversation is that of the pull request on GitHub: read it, comment, approve and ask for changes. One's own takes
   neither of the last two, and in one of kamar "Request changes" goes to its agent. What is written is kept until sent.
+- Its Summary ends with the notes of the brain in it, each with the icon of its type and its title, which open in the same
+  place. "What it already knew" has those its agent was given, five at first and "See the others". While it goes on it says
+  "so far", since those of the files it touches are known only once it ends. A work that asks something or lacks a key has
+  them under that.
+- Once it ends, a report too, "What it has learned" goes before them: the notes it wrote, with "It changed it" on one the
+  brain had, and folded, "2 it has not kept", each with why in words, or as kamar sent it when the app does not know the
+  reason. Then, of those it knew, the ones that helped go first, and after them the ones that confused it, with why.
+  Of a work from before kamar wrote down what came of each note, its proposals say it, and with none, whether the brain got
+  the note after. A note that another work proposed too says what was decided of it there. One accepted that the brain could
+  not take is among those not kept, with why, and so is one whose place on its note a fix or an archive of that note took.
+- One that waits for the user says "Waits for you" and that kamar is told in a conversation whether to keep it: no page
+  decides it. It leads nowhere, and neither does a note that is gone, which has its title. With no notes there is no title, and nothing says that it knew or learned nothing: kamar may not
+  have kept it.
 - What can be done with it is at its foot, by its state, the main one first and in `app-primary`. What cannot be done is
   not there, not even turned off.
 - A question says what the work is, what has happened and what each option does, the recommended one first. So does each
@@ -318,6 +331,19 @@ again.
 - The notes go by day: Today, Yesterday, This week, Last week, then by month, and at the end Before, those whose day nobody
   knows. A week begins on Monday. A heading says how many it has once all of them are known. A search has no days: the one
   that answers best goes first, and the archived ones are folded at the end.
+- A button at the right of the filter, with `arrow-down-wide-narrow`, chooses what the notes are looked at by: "Latest first",
+  by day; "The most useful", by how many pieces of work each helped, which its row says; "Not used", those no work has had
+  in the weeks of the settings and those many had that helped none; and "Failing", those that confused a piece of work or
+  that its reviewer had to say again. A note may be in both of these. Where the page is narrow, on a phone or beside a panel,
+  it is its icon alone, in sight however far the filter goes.
+- Each of the three lists goes with the project, the card, the type and the words, and says since when it counts, the same
+  day as "used". It only tells: nothing in it archives or asks.
+- A row of "Not used" says which of the two happens to it and how many times the user's sessions read it, in the place of its
+  first sentence. One of "Failing" has the last time it failed: why, and its work under it, which opens beside the page. A
+  note is there once however many times it failed.
+- A note newer than those weeks, or only for the user's sessions, is not among those not used, for either reason. That the
+  user's sessions read a note does not take it out: its row says how many times they did. What the works said of a note goes
+  with it when it is renamed or moved.
 - A row has the icon of its type, its title, the first sentence of what it says, how many pieces of work had it and whose it
   is. What comes in meanwhile does not move the row being read.
 - A note opens at the right of any page, where a work does, at `work=note:` and its path. It has whose it is, its type, its
@@ -331,10 +357,10 @@ again.
   the note was opened from that same work, and to the review when the user was going through what waits. A link to
   another note takes its place. When the path of a note is another by now, the address is put right with no step back.
 - All of the page is in its address: `q`, the words; `kind`, `pitfall`, `decision`, `preference` or `how`; `about`, the card,
-  `me`, a project or `other`; and `work`. `by`, what the list is looked at by, and `view=changes` with `change`, what has
-  changed, are kept for them and do nothing yet.
-- What is to come has its place: the button to teach it something, at the right of the title; what the list is looked at by, at
-  the right of the filter, before "What has changed", which opens the page of before until then; and the foot of a note, to
+  `me`, a project or `other`; `by`, what the list is looked at by, `useful`, `unused` or `failing`; and `work`. `view=changes`
+  with `change`, what has changed, are kept for that and do nothing yet. `/settings/performance?tab=notes` opens `by=useful`.
+- What is to come has its place: the button to teach it something, at the right of the title; "What has changed", at the
+  right of the filter, which opens the page of before until then; and the foot of a note, to
   correct it and to forget it. None is shown while it does nothing.
 - At the end, a quiet line, "How it stands and how it is kept in order", leads to the page of before, inside the frame.
 
@@ -359,7 +385,7 @@ again.
   most, and the five that cost the most, which open at the right as in the history and have its menu, without deleting.
   Reading how the plan is used is apart, in a line, with no project chosen.
 - A phone leaves out of the table "right the first time" and the cost, and puts the figures two by two.
-- At the foot, a line leads to whether the notes of the brain serve, still in the page of before.
+- At the foot, a line leads to whether the notes of the brain serve: the most useful ones, in the page of the brain.
 
 ## The plan
 
