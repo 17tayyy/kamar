@@ -19,6 +19,8 @@ export interface BrainPage {
   archived?: { notes: number; rows: BrainRow[]; next?: string };
   // past is what changed in the notes, in the place of the rows, with view=changes.
   past?: PastDay[];
+  // changes are how many of those are of one note, also the ones still to bring.
+  changes?: number;
 }
 
 export interface PastDay {

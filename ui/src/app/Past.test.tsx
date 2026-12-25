@@ -388,6 +388,20 @@ test("when the note changes just as it is pressed, it says so and shows the new 
   expect($("[data-turn]")!.textContent).toBe("Go back to this one");
 });
 
+test("when another note has the name a change had, it says that and not that the note changed", async () => {
+  await open(`/brain?work=note:${limit}&change=89`);
+  reply = () => Response.json({ error: "There is already a note at projects/shop/rows.md", code: "taken" }, { status: 409 });
+  await click($("[data-turn]"));
+  expect(document.body.textContent).toContain("Another note has that name now, so this one stays as it is.");
+  expect(document.body.textContent).not.toContain("The note changed meanwhile");
+});
+
+test("beside the list, the note says how many changes there are, and not how many came", async () => {
+  answers["/brain?view=changes"] = page({ past: [{ day: today, rows: first }], next: "5.1", changes: 86 });
+  await open(`/brain?view=changes&work=note:${limit}&change=89`);
+  expect(panel()!.textContent).toContain("2 of 86");
+});
+
 test("a note that is gone shows what it said, and comes back", async () => {
   await open();
   await click($('[data-row="88"]'));

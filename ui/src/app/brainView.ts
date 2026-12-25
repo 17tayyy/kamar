@@ -244,8 +244,7 @@ export function useBrainBeside(data: BrainPage | undefined, { id, project, addre
     known: !!data,
     at: list[at],
     list,
-    // How many changes there are is not known until the last one.
-    total: past ? undefined : data && data.notes + (archived?.unfolded ? archived.notes : 0),
+    total: past ? data?.changes : data && data.notes + (archived?.unfolded ? archived.notes : 0),
     review: [],
     address: (p) => brainAddress(askOf(address), { work: p.id, change: p.change }),
     closed: brainAddress(askOf(address)),

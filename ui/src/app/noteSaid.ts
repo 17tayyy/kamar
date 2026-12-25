@@ -122,7 +122,8 @@ export const forgetNote = ({ path, title }: Pick<NoteWhole, "path" | "title">) =
 const inAddress = (address: string) => new URLSearchParams(address.split("?")[1] ?? "").get("work") ?? "";
 
 // turnBack undoes the last change of a note, or has it go back to what an older one left, and leaves the note open where it
-// is after, as either may move it. When the note changed meanwhile, it says so, and the new one comes in.
+// is after, as either may move it. When the note changed meanwhile, or another has its name by now, it says so, and the
+// new one comes in.
 export async function turnBack({ seq, can, base }: Pick<ChangeLines, "seq" | "can" | "base">, address: string): Promise<boolean> {
   const work = inAddress(address);
   const isOpen = () => inAddress(here() + location.search) === work;
@@ -139,7 +140,8 @@ export async function turnBack({ seq, can, base }: Pick<ChangeLines, "seq" | "ca
     return true;
   } catch (e) {
     now();
-    toast(e instanceof ApiError && e.status === 409 ? t("knows.change.meanwhile") : (e as Error).message, { kind: "error" });
+    const why = e instanceof ApiError && e.status === 409 && t(e.data.code === "taken" ? "knows.change.taken" : "knows.change.meanwhile");
+    toast(why || (e as Error).message, { kind: "error" });
     return false;
   }
 }
