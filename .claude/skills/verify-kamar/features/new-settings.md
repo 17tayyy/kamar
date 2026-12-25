@@ -124,6 +124,7 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
   'wait=[data-row=tracker-production]' shot=tracker`. A guard's alert is seeded in `flags`, as in the recipe of the guards. The
   local Linear takes any key: one that is refused is tried with `launch --github`, adding a key at `[data-row=key-new]`. The
   run has the user's own there, so without an owner, or with one that has a key, `[data-says=there]` says so and nothing is saved.
+  Remove that one and, before its 5 seconds, save there one that is refused: the notice that it goes comes back, and it goes.
 - **Back from GitHub.** `'goto=/pulls?settings=connections/github&github=connected'`: the address loses `github=`, and a notice says
   whether GitHub is connected, which without an account it is not. With `launch --github`, `[data-row=github] [data-do=connect]` goes to
   `/api/github/start?state=<state>`; `/api/github/created?state=<state>&code=x` then fails, and its link leads back to the window.

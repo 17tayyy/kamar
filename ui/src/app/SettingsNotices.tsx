@@ -132,11 +132,15 @@ export function Morning({ s }: { s: SettingNow }) {
 }
 
 // Hidden is what kamar does not say whole: the address of the webhook, of which it says the server, and its secret. To
-// change it, it is written again. The secret goes with the address: signed says whether there is one.
-export function Hidden({ s, label, signed }: { s: SettingNow; label: string; signed: boolean }) {
+// change it, it is written again. The secret goes with the address.
+export function Hidden({ s, label, secret }: { s: SettingNow; label: string; secret?: SettingNow }) {
   const [writing, setWriting] = useState(false);
   const address = s.key === "notify.webhook.url";
-  const remove = () => (address ? removeSetting(s, t(signed ? "set.hook.goingBoth" : "set.hook.going"), "notify.webhook.secret") : removeSetting(s, t("set.hook.secretGoing")));
+  const remove = () => {
+    if (!address) removeSetting(s, t("set.hook.secretGoing"));
+    else if (secret?.value) removeSetting(s, t("set.hook.goingBoth"), secret);
+    else removeSetting(s, t("set.hook.going"));
+  };
   if (writing) return <SecretForm close={() => setWriting(false)} hint={address ? "https://" : undefined} label={label} plain={address} save={(value) => saveSetting(s, value)} />;
   return (
     <>

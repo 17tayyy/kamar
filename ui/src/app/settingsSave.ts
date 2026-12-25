@@ -1,5 +1,5 @@
 import { toast } from "~/components/Toast";
-import { act, undoable } from "~/data/act";
+import { act, undoable, type Held } from "~/data/act";
 import { api, ApiError } from "~/data/api";
 import type { Change } from "~/data/live";
 import { windowPath, withValue, type SettingNow, type SettingsData } from "~/data/settingsWindow";
@@ -68,31 +68,41 @@ function send(s: SettingNow, value: unknown) {
 
 // saveSetting keeps a setting: it shows at once, and goes back with the reason when kamar does not take it.
 export function saveSetting(s: SettingNow, value: unknown) {
-  stays(s.key);
-  const sent = send(s, value);
-  return act(() => sent, { change: (path, data) => (path === windowPath ? withValue(data as SettingsData, s.key, value) : data), sub: wordsOf(s).label });
+  return anew(s.key, () => {
+    const sent = send(s, value);
+    return act(() => sent, { change: (path, data) => (path === windowPath ? withValue(data as SettingsData, s.key, value) : data), sub: wordsOf(s).label });
+  });
 }
 
-// What is on its way out, by its name, with how to undo it.
-const leaving = new Map<string, () => void>();
+// What is on its way out, by its name: how to hold it, and how to take out what was to go with it.
+const leaving = new Map<string, { hold: () => Held | undefined; rest?: () => void }>();
 
-// removing takes out what cannot be read again once the time to undo it is over.
-export function removing(name: string, says: string, run: () => Promise<unknown>, change: Change) {
-  stays(name);
-  leaving.set(name, undoable(says, run, { change }));
+// removing takes out what cannot be read again once the time to undo it is over. rest takes out what goes with it when
+// something new has its place before that.
+export function removing(name: string, says: string, run: () => Promise<unknown>, change: Change, rest?: () => void) {
+  leaving.set(name, { hold: undoable(says, run, { change }), rest });
 }
 
-// stays undoes what was on its way out as it is written anew, or what is written would go with it.
-export function stays(name: string) {
-  leaving.get(name)?.();
-  leaving.delete(name);
+// anew writes something in the place of what may be on its way out, which waits meanwhile, still out of sight. Once kamar
+// takes the new one, the old one is gone; when it does not, the old one is on its way out again, with its notice.
+export async function anew(name: string, save: () => Promise<boolean>): Promise<boolean> {
+  const old = leaving.get(name);
+  const held = old?.hold();
+  const took = await save();
+  if (!took) held?.again();
+  else if (held) {
+    old?.rest?.();
+    held.drop();
+  }
+  return took;
 }
 
 // removeSetting empties a setting kamar does not say whole, and with it those that go with it.
-export const removeSetting = (s: SettingNow, says: string, ...also: string[]) =>
+export const removeSetting = (s: SettingNow, says: string, ...also: SettingNow[]) =>
   removing(
     s.key,
     says,
     () => send(s, ""),
-    (path, data) => (path === windowPath ? [s.key, ...also].reduce((all, key) => withValue(all, key, ""), data as SettingsData) : data),
+    (path, data) => (path === windowPath ? [s, ...also].reduce((all, { key }) => withValue(all, key, ""), data as SettingsData) : data),
+    () => also.forEach((one) => void saveSetting(one, "")),
   );

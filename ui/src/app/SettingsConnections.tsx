@@ -17,7 +17,7 @@ import { Do, Line, Mark } from "./SettingsBits";
 import { openSettings } from "./settingsNav";
 import { block, h3, Says, under } from "./SettingsRow";
 import { connectionName } from "./settingsRows";
-import { removing, stays, trackerRefused } from "./settingsSave";
+import { anew, removing, trackerRefused } from "./settingsSave";
 import { field } from "./WorkParts";
 
 type Now = SettingsData["connections"];
@@ -87,10 +87,8 @@ function called(key: string): string {
   return owner ? site + " · " + owner : site;
 }
 
-const saveKey = (name: string) => (key: string) => {
-  stays(name);
-  return act(async () => void (await api("/settings/keys", { name, key }), toast(t("settings.keySaved", { name: called(name) }))));
-};
+const saveKey = (name: string) => (key: string) =>
+  anew(name, () => act(async () => void (await api("/settings/keys", { name, key }), toast(t("settings.keySaved", { name: called(name) })))));
 
 const NewKey = ({ href, name }: { href: string; name: string }) => (
   <a className={cn("w-full text-app-mut text-app-sm", under, focus)} href={href} rel="noreferrer" target="_blank">
@@ -142,13 +140,22 @@ function KeyLine({ name, title, source, href, says, forget }: { name: string; ti
 function AddKey({ href, keys }: { href: string; keys: GitHubNow["keys"] }) {
   const [adding, setAdding] = useState(false);
   const [owner, setOwner] = useState("");
+  const [saving, setSaving] = useState(false);
   const close = () => {
     setAdding(false);
     setOwner("");
+    setSaving(false);
   };
   const name = owner ? "github:" + owner.toLowerCase() : "github";
-  const there = keys.some((k) => k.name.toLowerCase() === name);
+  // While one is being saved, the one there is may be that very one, of which the page hears before the answer.
+  const there = !saving && keys.some((k) => k.name.toLowerCase() === name);
   const own = keys.some((k) => k.name === "github");
+  const save = async (key: string) => {
+    setSaving(true);
+    const took = await saveKey(name)(key);
+    if (!took) setSaving(false);
+    return took;
+  };
   const right = !there && (!owner || /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(owner));
   return (
     <Line
@@ -188,7 +195,7 @@ function AddKey({ href, keys }: { href: string; keys: GitHubNow["keys"] }) {
           hint={t("settings.keyPaste")}
           label={t("set.c.key.value")}
           ready={right}
-          save={saveKey(name)}
+          save={save}
         >
           <NewKey href={href} name="GitHub" />
         </SecretForm>

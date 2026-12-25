@@ -39,35 +39,61 @@ export async function act(run: () => Promise<unknown>, { change, says, sub, fail
   }
 }
 
+// Held is what waits to be done, stopped: it starts its time to undo it again, or is dropped as no longer needed.
+export interface Held {
+  again: () => void;
+  drop: () => void;
+}
+
 // undoable does it once the time to undo it is over: what it changes shows at once, and comes back when the user undoes
-// it or kamar does not take it. undone runs in both cases. It gives back how to undo it, which does nothing once it is over.
-export function undoable(says: string, run: () => Promise<unknown>, { change, sub, undone, ms = 5000 }: Omit<Said, "failed"> & { undone?: () => void; ms?: number } = {}) {
+// it or kamar does not take it. undone runs in both cases. It gives back how to hold it, still changed on screen, which
+// gives nothing once it is done or undone.
+export function undoable(
+  says: string,
+  run: () => Promise<unknown>,
+  { change, sub, undone, ms = 5000 }: Omit<Said, "failed"> & { undone?: () => void; ms?: number } = {},
+): () => Held | undefined {
   const pending = change && apply(change);
   const back = () => {
     pending?.undo();
     undone?.();
   };
   let over = false;
-  const timer = window.setTimeout(async () => {
-    over = true;
-    try {
-      await run();
-      if (pending) pending.done();
-      else changed();
-    } catch (e) {
+  let stop = () => {};
+  const start = () => {
+    const timer = window.setTimeout(async () => {
+      over = true;
+      try {
+        await run();
+        if (pending) pending.done();
+        else changed();
+      } catch (e) {
+        back();
+        toast((e as Error).message, { kind: "error", sub });
+      }
+    }, ms);
+    const undo = () => {
+      if (over) return;
+      over = true;
+      stop();
       back();
-      toast((e as Error).message, { kind: "error", sub });
-    }
-  }, ms);
-  const undo = () => {
-    if (over) return;
-    over = true;
-    window.clearTimeout(timer);
-    dismiss(id);
-    back();
+    };
+    const id = toast(says, { sub, kind: "info", ms, undo });
+    stop = () => {
+      window.clearTimeout(timer);
+      dismiss(id);
+    };
   };
-  const id = toast(says, { sub, kind: "info", ms, undo });
-  return undo;
+  start();
+  return () => {
+    if (over) return undefined;
+    stop();
+    const drop = () => {
+      over = true;
+      pending?.done();
+    };
+    return { again: start, drop };
+  };
 }
 
 // onTasks changes these tasks wherever they are listed, or takes them out when to gives nothing.

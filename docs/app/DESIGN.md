@@ -427,7 +427,8 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
   section or a setting that is asked for, in either, takes the place of the results and empties the field.
 - What is no setting, such as a device, a key or an error tracker, is a row as well: its name with a mark of how it is, a
   sentence and its buttons at the right. What is written in it opens under it. Removing is undone from its notice, and so
-  is what a setting keeps and never shows whole, as the webhook and its secret; what is written anew meanwhile stays.
+  is what a setting keeps and never shows whole, as the webhook and its secret. What is written anew meanwhile takes its
+  place once kamar takes it; refused, the old one is on its way out again, with its notice.
 - **Notifications.** On top, whether this device gets them, with what can be done: turn them on, try one or turn them off.
   When it cannot, it says why and what to do, with no button. Then "At once", a switch for each of the six types; "Once a
   day", the morning summary, whose hour shows while it is on; and that the other devices keep quiet while the user looks at

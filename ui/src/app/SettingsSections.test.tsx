@@ -230,7 +230,7 @@ test("the webhook says its server and whether it signs, and nothing written in i
   expect(onDevice()).not.toContain("hush");
 });
 
-test("the webhook and its secret are removed with a way back, and one written anew meanwhile stays", async () => {
+test("the webhook and its secret are removed with a way back", async () => {
   const set = (key: string, value: unknown) =>
     Object.assign(
       now.notices.settings.find((s) => s.key === key)!,
@@ -249,23 +249,50 @@ test("the webhook and its secret are removed with a way back, and one written an
   await undo();
   expect($(url)!.textContent).toContain("hooks.example.com");
   expect($(secret + " [data-do=remove]")).not.toBeNull();
-  await click(url + " [data-do=remove]");
-  await click(url + " [data-do=write]");
-  await type(url + " input", "https://other.example.com/hush");
-  await click(url + " [data-save]");
-  expect(sent).toEqual([["/settings/one", { key: "notify.webhook.url", value: "https://other.example.com/hush" }]]);
   await click(secret + " [data-do=remove]");
   expect(toasts()).toContain("The webhook's secret will be removed");
   await settle(5_200);
-  // Only the secret went: neither the address that was undone nor the one that was written again.
-  expect(said("/settings/one").slice(1)).toEqual([{ key: "notify.webhook.secret", value: "" }]);
-  expect($(url)!.textContent).toContain("other.example.com");
+  // Only the secret went, and not the address that was undone.
+  expect(said("/settings/one")).toEqual([{ key: "notify.webhook.secret", value: "" }]);
+  expect($(url)!.textContent).toContain("hooks.example.com");
   now.notices.settings.find((s) => s.key === "notify.webhook.secret")!.value = false;
   await click(url + " [data-do=remove]");
   expect(toasts()).toContain("The webhook will be removed");
   await settle(5_200);
-  expect(said("/settings/one").slice(2)).toEqual([{ key: "notify.webhook.url", value: "" }]);
+  expect(said("/settings/one").slice(1)).toEqual([{ key: "notify.webhook.url", value: "" }]);
 }, 20_000);
+
+test("another address written while the webhook goes takes its place without the old secret, and one refused leaves it going", async () => {
+  for (const [key, value] of [
+    ["notify.webhook.url", "hooks.example.com"],
+    ["notify.webhook.secret", true],
+  ])
+    now.notices.settings.find((s) => s.key === key)!.value = value;
+  const [url, secret] = [row("notify-webhook-url"), row("notify-webhook-secret")];
+  await open("/?settings=notices");
+  await click("[data-fold]");
+  await click(url + " [data-do=remove]");
+  await click(url + " [data-do=write]");
+  await type(url + " input", "http://other.example.com/hush");
+  refuses["/settings/one"] = { status: 400, body: { error: "no https", code: "form", data: { form: "address" } } };
+  await settle(400);
+  expect(toasts()).toContain("will be removed");
+  await click(url + " [data-save]");
+  // Refused, what was written is still there, and so is the notice, whose time starts again.
+  expect($<HTMLInputElement>(url + " input")!.value).toBe("http://other.example.com/hush");
+  expect(toasts()).toContain("The webhook and its secret will be removed");
+  expect($(secret + " [data-do=remove]")).toBeNull();
+  refuses = {};
+  await type(url + " input", "https://other.example.com/hush");
+  await click(url + " [data-save]");
+  await settle(5_200);
+  expect(said("/settings/one").slice(1)).toEqual([
+    { key: "notify.webhook.url", value: "https://other.example.com/hush" },
+    { key: "notify.webhook.secret", value: "" },
+  ]);
+  expect($(url)!.textContent).toContain("other.example.com");
+  expect($(secret + " [data-do=remove]")).toBeNull();
+}, 15_000);
 
 test("devices are this one, the others and the computers, and one is removed with a way back", async () => {
   await open("/?settings=devices");
@@ -496,6 +523,48 @@ test("another key never takes the place of one there is, and starts by whose it 
   await settle(5_200);
   expect(said("/settings/keys").slice(1)).toEqual([{ name: "github", key: "hush-mine" }]);
 }, 15_000);
+
+test("a key on its way out waits while kamar checks the one in its place, and goes on its way when that one is refused", async () => {
+  const add = row("key-new");
+  now.connections.github.keys = [{ name: "github", state: "saved", who: "ada" }];
+  await open("/?settings=connections/github");
+  await click(row("key-github") + " [data-do=remove]");
+  await click(add + " [data-do=add-key]");
+  await type('[aria-label="Key of GitHub"]', "hush-bad");
+  refuses["/settings/keys"] = { status: 400, body: { error: "the key did not work: 401" } };
+  let answer = () => {};
+  const answers = fetch;
+  vi.stubGlobal("fetch", async (address: string, init?: RequestInit) => {
+    if (address.endsWith("/settings/keys")) await new Promise<void>((done) => (answer = done));
+    return answers(address, init);
+  });
+  await click(add + " [data-save]");
+  // GitHub takes its time, longer than there is to undo: the old key neither goes meanwhile nor shows again.
+  await settle(5_200);
+  expect(sent).toEqual([]);
+  expect($(row("key-github"))).toBeNull();
+  expect($(add + " [data-says=there]")).toBeNull();
+  await act(async () => answer());
+  await settle(20);
+  expect(toasts()).toContain("the key did not work");
+  expect(toasts()).toContain("The GitHub key will be removed");
+  expect($(add + " [data-says=there]")).toBeNull();
+  expect($<HTMLButtonElement>(add + " [data-save]")!.disabled).toBe(false);
+  // Undone, it is there again and says so; otherwise it goes, as was asked.
+  await undo();
+  expect($(row("key-github"))!.textContent).toContain("as ada");
+  expect($(add + " [data-says=there]")!.textContent).toContain("Yours is there already");
+  vi.stubGlobal("fetch", answers);
+  await click(row("key-github") + " [data-do=remove]");
+  await click(add + " [data-save]");
+  refuses = {};
+  await settle(5_200);
+  expect(said("/settings/keys")).toEqual([
+    { name: "github", key: "hush-bad" },
+    { name: "github", key: "hush-bad" },
+    { name: "github", remove: true },
+  ]);
+}, 20_000);
 
 test("the row of GitHub is as the user's own key or, with keys only for owners, as one that works", async () => {
   const bad = { state: "saved", problem: "it expired" };

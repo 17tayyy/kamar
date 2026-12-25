@@ -430,7 +430,7 @@ function SetRow({ row, data, section }: { row: Row; data: SettingsData; section:
       ) : s.key === "notify.summary" ? (
         <Morning s={s} />
       ) : s.key.startsWith("notify.webhook.") ? (
-        <Hidden label={row.label} s={s} signed={!!valueOf(data.notices.settings, "notify.webhook.secret")} />
+        <Hidden label={row.label} s={s} secret={data.notices.settings.find((o) => o.key === "notify.webhook.secret")} />
       ) : (
         <Control s={s} />
       )}
