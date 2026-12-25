@@ -283,6 +283,15 @@ test("what has changed takes the place of the notes and goes with the filters, a
   expect(at()).toBe("/brain?kind=decision&about=shop");
 });
 
+test("while it is on, its button stays in sight where the filter does not fit", async () => {
+  const wide = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(680);
+  await open("/brain");
+  expect($("[data-brain-filters]")!.scrollLeft).toBe(0);
+  await click($("[data-brain-changes]"));
+  expect($("[data-brain-filters]")!.scrollLeft).toBe(680);
+  wide.mockRestore();
+});
+
 test("words search the notes again", async () => {
   await open();
   const field = $("[data-brain-search]") as HTMLInputElement;
@@ -360,6 +369,8 @@ test("an older change goes back to what it left, and one that cannot be turned b
   await click($("[data-turn]"));
   expect(posted).toEqual([["/brain/change/89/back", { base: "abc" }]]);
   expect(at()).toBe(`/brain?view=changes&work=note:${limit}`);
+  // With no change in the address, the open line is the last one of the note, and no other of it.
+  expect(all('[data-row][aria-current="true"]').map((x) => x.getAttribute("data-row"))).toEqual(["90"]);
   await click($('[data-change="31"]'));
   expect(unfolded()).toEqual([31]);
   expect($("[data-turn]")).toBeNull();

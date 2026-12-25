@@ -397,7 +397,8 @@ again.
 
 - "What has changed", at the right of the filter, puts what happened to the notes in the place of the notes, with the search
   and the cards as they are, and pressed again takes it away. It goes with the project, the card and the type. Words in the
-  search look for notes, so they leave it.
+  search look for notes, so they leave it. Where the filter does not fit, it goes to its end, so that the button is in
+  sight while it is on.
 - It goes by day, the last one first: Today, Yesterday and then the date. More comes on going down. It has no notice, no
   number and no mark of what is new, and when there is nothing it says "Nothing has changed yet".
 - A row has the icon of what happened, the title of the note, what happened and who did it, whose the note is and the hour.

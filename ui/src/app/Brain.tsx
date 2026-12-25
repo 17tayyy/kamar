@@ -350,6 +350,21 @@ export function BrainPage({ data, frame }: { data: BrainData; frame: FrameData }
   useEffect(() => {
     if (stray) go({ ...askOf(location.search), about: undefined });
   }, [stray]);
+  // What has changed is at the end of the filter: where that does not fit, as beside a panel, it stays in sight while on.
+  const filters = useRef<HTMLDivElement>(null);
+  const past = !!listed.past;
+  useEffect(() => {
+    const el = filters.current;
+    if (!past || !el) return;
+    const toEnd = () => {
+      el.scrollLeft = el.scrollWidth;
+    };
+    toEnd();
+    if (typeof ResizeObserver === "undefined") return;
+    const sizes = new ResizeObserver(toEnd);
+    sizes.observe(el);
+    return () => sizes.disconnect();
+  }, [past]);
   const none = !data.cards.length && !ask.q;
   const groups = groupsOf(days, data.today, listed.more);
   const all = kinds.reduce((n, k) => n + countOf(data.kinds, k), 0);
@@ -386,7 +401,7 @@ export function BrainPage({ data, frame }: { data: BrainData; frame: FrameData }
             )}
         {(!none || listed.past) && (
           // At the right of the filter, what the list is looked at by and what has changed.
-          <div className="-mx-2.25 mt-5 -mb-2 flex items-center gap-2 overflow-x-auto phone:-mx-3 [scrollbar-width:none]" data-brain-filters="">
+          <div className="-mx-2.25 mt-5 -mb-2 flex items-center gap-2 overflow-x-auto phone:-mx-3 [scrollbar-width:none]" data-brain-filters="" ref={filters}>
             <div aria-label={t("knows.filters")} className="flex gap-px" role="group">
               {([undefined, ...kinds] as const).map((k) => (
                 <button aria-pressed={ask.kind === k} className={pill} data-brain-kind={k ?? "all"} key={k ?? "all"} onClick={() => go({ ...ask, kind: k })} type="button">

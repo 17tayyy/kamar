@@ -1,5 +1,5 @@
 import { Archive, ArchiveRestore, ArrowRightLeft, ChevronRight, Layers, Moon, Pencil, Plus, Trash2, Undo2, Upload, type LucideIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { askOf, brainAddress, changeOf, noteWork, type PastBy, type PastDay, type PastNote, type PastRow } from "~/data/brainPage";
 import type { FrameData } from "~/data/frame";
 import { historyAddress } from "~/data/history";
@@ -70,17 +70,26 @@ function Inside({ row: r, title, sub, frame, end }: { row: PastRow; title: strin
 
 const Fold = ({ open }: { open: boolean }) => <ChevronRight aria-hidden="true" className={cn("size-3.5 text-app-mut", open && "rotate-90")} />;
 
+// Open is the change of the line that is open: the one the address has or, with none there, the last one of the note.
+const Open = createContext<number | undefined>(undefined);
+
+function openIn(days: PastDay[], address: string, work: string) {
+  const rows = days
+    .flatMap((d) => d.rows)
+    .flatMap((r) => (r.count ? (r.notes ?? []) : [r]))
+    .filter((r) => r.path && noteWork(r.path) === work);
+  const change = changeOf(address);
+  return (change ? rows.find((r) => r.seq === change) : rows[0])?.seq;
+}
+
 // useOpens gives the link that opens a note with one of its changes unfolded, and whether it is the one open.
 function useOpens() {
   const address = useAddress();
-  const work = useQuery("work");
-  return ({ path, seq }: PastNote) => {
-    const change = changeOf(address);
-    return {
-      "aria-current": (work === noteWork(path!) && (!change || change === seq)) || undefined,
-      ...link(brainAddress(askOf(address), { work: noteWork(path!), change: seq })),
-    };
-  };
+  const open = useContext(Open);
+  return ({ path, seq }: PastNote) => ({
+    "aria-current": seq === open || undefined,
+    ...link(brainAddress(askOf(address), { work: noteWork(path!), change: seq })),
+  });
 }
 
 // One is a line of a note, which opens it with that change unfolded.
@@ -138,21 +147,24 @@ function Many({ row: r, frame }: { row: PastRow; frame: FrameData }) {
 
 // Past is what has changed in the brain, by day, in the place of its notes. What is under the last day goes as children.
 export function Past({ days, today, frame, children }: { days: PastDay[]; today: string; frame: FrameData; children: ReactNode }) {
+  const open = openIn(days, useAddress(), useQuery("work"));
   return (
-    <div data-brain-past="">
-      {days.map((d) => (
-        <section data-group={d.day} key={d.day}>
-          <h2 className={heading}>{pastDayName(d.day, today)}</h2>
-          <ul className={box}>
-            {d.rows.map((r) => (
-              <li className="border-app-line border-b last:border-b-0" key={r.key}>
-                {r.count ? <Many frame={frame} row={r} /> : <One frame={frame} row={r} />}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
-      {children}
-    </div>
+    <Open value={open}>
+      <div data-brain-past="">
+        {days.map((d) => (
+          <section data-group={d.day} key={d.day}>
+            <h2 className={heading}>{pastDayName(d.day, today)}</h2>
+            <ul className={box}>
+              {d.rows.map((r) => (
+                <li className="border-app-line border-b last:border-b-0" key={r.key}>
+                  {r.count ? <Many frame={frame} row={r} /> : <One frame={frame} row={r} />}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+        {children}
+      </div>
+    </Open>
   );
 }
