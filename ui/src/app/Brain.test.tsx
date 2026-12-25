@@ -329,7 +329,7 @@ test("with no notes it says that it will write them down, or that learning is of
   expect(all("[data-brain-kind], [data-card]")).toEqual([]);
   answers["/brain"] = page([], { ...none, learns: false });
   await open();
-  expect($("[data-empty] a")!.getAttribute("href")).toBe("/settings/brain#opt-learn");
+  expect($("[data-empty] a")!.getAttribute("href")).toBe("/brain?settings=agents#opt-learn");
 });
 
 test("a note opens with one request, and J, K, F and Escape do as everywhere", async () => {

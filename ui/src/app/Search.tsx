@@ -1,13 +1,15 @@
 import { Brain, Repeat, Search as SearchIcon, Settings, Undo2, X, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api } from "~/data/api";
+import { api, seldom } from "~/data/api";
 import type { BrainNote } from "~/data/brain";
 import { projectOf, type FrameData } from "~/data/frame";
+import { useKept } from "~/data/kept";
+import { settingsOver } from "~/data/settingsAt";
+import { windowPath, type SettingsData } from "~/data/settingsWindow";
 import { ideaWork, issueWork, pullWork, workAddress } from "~/data/whole";
 import type { Guard, PullLine, Schedule, TaskLine } from "~/data/work";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
-import { settingsPages } from "~/pages/SettingsPage";
 import { navigate } from "~/router";
 import { subText } from "~/work/guards";
 import { notePath } from "~/work/notes";
@@ -15,6 +17,8 @@ import { Layer } from "./Layer";
 import { focus, touchButton } from "./look";
 import { restoreIdea, restoreIssue } from "./ownActions";
 import type { AppPage } from "./pages";
+import { openSettings } from "./settingsNav";
+import { hitsOf, sectionName, type Hit as SettingHit } from "./settingsRows";
 import { pullStanding, StateIcon, taskStanding, type Standing } from "./StateIcon";
 
 interface Hit {
@@ -26,6 +30,8 @@ interface Hit {
   kind: string;
   repo?: string;
   to: string;
+  // open is how it opens when it is over the page, and not at an address of its own.
+  open?: () => void;
   // restore brings back one that was dropped.
   restore?: () => Promise<boolean>;
   // issue is the one it is, of GitHub or Linear, or the one its task carries out, as a work.
@@ -67,6 +73,15 @@ function theirHit({ kind, ref, title }: Kept): Hit {
   const issue = issueWork(kind === "linear" ? "linear" : "github", ref);
   return { key: kind + ref, standing: { state: "issue", place: "issues" }, text: title, kind: `${t("frame.state.issue")} ${ref}`, to: workAddress(issue), issue };
 }
+
+const settingHit = (h: SettingHit): Hit => ({
+  key: "s" + h.key,
+  icon: Settings,
+  text: h.label,
+  kind: h.key.startsWith("section:") ? t("frame.found.setting") : `${t("frame.found.setting")} · ${sectionName(h.section)}`,
+  to: h.to ?? settingsOver("/", h.section, h.row),
+  open: h.to ? undefined : () => openSettings(h.section, h.row),
+});
 
 const plain = (s: string) => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
 const each = 12;
@@ -209,22 +224,18 @@ export function Search({ open, onClose, pages, phone, projects }: { open: boolea
     };
   }, [open, q]);
 
-  const places = useMemo(
-    () => [
-      ...pages.map((p) => ({ key: p.name, icon: p.icon, text: t(`frame.${p.name}`), kind: t("frame.goTo"), to: p.to })),
-      ...settingsPages().map((s) => ({ key: "s" + s.to, icon: Settings, text: s.label, kind: t("frame.found.setting"), to: s.to })),
-    ],
-    [pages],
-  );
+  const settings = useKept<SettingsData>(open ? windowPath : null, seldom).data;
+  const places = useMemo(() => pages.map((p) => ({ key: p.name, icon: p.icon, text: t(`frame.${p.name}`), kind: t("frame.goTo"), to: p.to })), [pages]);
   const answered = found.q === q;
   const known = answered ? found.hits : [];
   const theirs = (answered && found.theirs) || [];
-  const hits: Hit[] = q ? [...known, ...places.filter((p) => plain(p.text).includes(plain(q))), ...theirs] : [...places.slice(0, pages.length), ...known];
+  const hits: Hit[] = q ? [...known, ...places.filter((p) => plain(p.text).includes(plain(q))), ...hitsOf(settings, q).map(settingHit), ...theirs] : [...places, ...known];
   const hot = Math.min(at, hits.length - 1);
 
-  const go = (to: string) => {
+  const go = ({ to, open }: Hit) => {
     onClose();
-    navigate(to);
+    if (open) open();
+    else navigate(to);
   };
   // bring brings back one that was dropped, and stays in the search: it says so at once.
   const bring = async (h: Hit) => {
@@ -257,7 +268,7 @@ export function Search({ open, onClose, pages, phone, projects }: { open: boolea
               e.preventDefault();
               move(e.key === "ArrowDown" ? 1 : -1);
             }
-            if (e.key === "Enter" && hits[hot] && !e.nativeEvent.isComposing) go(hits[hot].to);
+            if (e.key === "Enter" && hits[hot] && !e.nativeEvent.isComposing) go(hits[hot]);
           }}
           placeholder={t("frame.search")}
           role="combobox"
@@ -281,7 +292,7 @@ export function Search({ open, onClose, pages, phone, projects }: { open: boolea
                 phone ? "min-h-app-touch text-app-touch" : "min-h-9",
               )}
               id={"found-" + i}
-              onClick={() => go(h.to)}
+              onClick={() => go(h)}
               onPointerMove={() => i !== hot && setAt(i)}
               role="option"
               tabIndex={-1}

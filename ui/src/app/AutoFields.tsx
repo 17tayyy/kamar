@@ -29,7 +29,7 @@ function Says({ label, text, children }: { label: string; text?: boolean; childr
 }
 
 // Segs is one of a few, kept as it is pressed.
-function Segs<V extends string>({ label, now, options, pick }: { label: string; now: V; options: [V, string][]; pick: (value: V) => void }) {
+export function Segs<V extends string>({ label, now, options, pick }: { label: string; now: V; options: [V, string][]; pick: (value: V) => void }) {
   return (
     <div aria-label={label} className="flex w-fit max-w-full gap-px rounded-app-row bg-app-soft p-0.5 phone:w-full" role="group">
       {options.map(([value, says]) => (

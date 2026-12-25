@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Board } from "~/data/board";
 import type { Definition, IdeaView, IssueView } from "~/data/own";
+import { settingsDouble } from "./settingsDouble";
 import { endTimers } from "./endTimers";
 
 type Root = import("react-dom/client").Root;
@@ -136,7 +137,7 @@ beforeEach(() => {
   refuse = "";
   hang = false;
   phone = false;
-  answers = { "/me": {}, "/frame": frame, "/board": board, "/ideas/d1": idea, "/issues/one?ref=SHO-4&kind=kamar": issue };
+  answers = { "/me": {}, "/frame": frame, "/board": board, "/ideas/d1": idea, "/issues/one?ref=SHO-4&kind=kamar": issue, "/settings/window": settingsDouble() };
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: phone && query.includes("820"), addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal(
     "EventSource",
@@ -651,7 +652,7 @@ test("the search finds the issues of GitHub and Linear too, each as its task whe
   };
   await look("box");
   const hits = [...document.querySelectorAll('[role="option"]')];
-  expect(hits.slice(0, 3).map((o) => o.textContent)).toEqual(["A box takenblog · Running", "Inbox reviewSettings", "A search boxIssue acme/blog#57"]);
+  expect(hits.slice(0, 3).map((o) => o.textContent)).toEqual(["A box takenblog · Running", "Inbox: the most it readsSettings · General", "A search boxIssue acme/blog#57"]);
   await click(hits.find((o) => o.textContent === "Box the feesIssue BAN-9"));
   expect(location.search).toBe("?work=issue:linear:BAN-9");
   answers["/tasks"] = [];
@@ -679,8 +680,7 @@ test("the row chosen in the search stays under the Enter when Linear answers lat
   await settle();
   expect(rows()).toEqual([...before, "An inbox for the feesIssue BAN-9"]);
   await act(async () => void field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
-  expect(location.search).not.toContain("BAN-9");
-  expect(location.pathname).not.toBe("/");
+  expect(location.pathname + location.search + location.hash).toBe("/?settings=general#opt-inbox_review-max");
 });
 
 test("a phone has the ideas in a tab of their own, whose menu opens with a long press", async () => {

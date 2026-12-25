@@ -3,14 +3,15 @@ import { openNewTask } from "~/components/work/NewTask";
 import { setPaused } from "~/components/work/Queue";
 import { startDesktop, startTray, trayAsked } from "~/lib/desktop";
 import { notice, startNotices, type Notice } from "~/notifications";
-import { moved, navigate, useAddress } from "~/router";
+import { moved, navigate, useAddress, useHash } from "~/router";
 import { takeAgentEvent, type AgentEvent } from "~/work/agents";
 import { useEvents } from "./api";
 
 // useAround is what the app does around its pages, whichever frame it has: the notifications, the desktop app's tray,
 // the old addresses and what waits in the window's title.
 export function useAround(path: string, waiting: number, paused: boolean) {
-  const address = useAddress();
+  // With what it points at within its page: a setting has its place by it.
+  const address = useAddress() + useHash();
   useEvents((e) => (e.type === "notify" ? notice(e.data as Notice, path) : takeAgentEvent(e as AgentEvent)));
   useEffect(startNotices, []);
   useEffect(startDesktop, []);

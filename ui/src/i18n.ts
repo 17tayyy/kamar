@@ -13,6 +13,7 @@ import { en as pagesEn, es as pagesEs } from "./strings/pages";
 import { en as prsEn, es as prsEs } from "./strings/prs";
 import { en as pullsEn, es as pullsEs } from "./strings/pulls";
 import { en as schedulesEn, es as schedulesEs } from "./strings/schedules";
+import { en as setEn, es as setEs } from "./strings/set";
 import { en as settingsEn, es as settingsEs } from "./strings/settings";
 import { en as timelineEn, es as timelineEs } from "./strings/timeline";
 import { en as turnEn, es as turnEs } from "./strings/turn";
@@ -34,6 +35,7 @@ const en = {
   ...prsEn,
   ...pullsEn,
   ...schedulesEn,
+  ...setEn,
   ...settingsEn,
   ...pagesEn,
   ...turnEn,
@@ -307,6 +309,7 @@ const es: Record<Key, string> = {
   ...prsEs,
   ...pullsEs,
   ...schedulesEs,
+  ...setEs,
   ...settingsEs,
   ...pagesEs,
   ...turnEs,
