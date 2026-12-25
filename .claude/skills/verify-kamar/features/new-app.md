@@ -8,7 +8,8 @@ and the projects, the plan's usage at its foot, and on a phone five tabs. The pa
 - `app-switch`: "New app" in today's sidebar, and "Back to the old one" in the new bar, at the same address.
 - `app-bar`: the pages with what waits for the user, and the projects with what runs in each.
 - `app-plan`: two rings at the foot, which open the plan of each account and the computers with their slots.
-- `app-search`: `/`, tasks, pull requests, notes, scheduled tasks, guards and settings by their words.
+- `app-search`: `/`, tasks, pull requests, notes, scheduled tasks, guards and each setting by their words. The settings open
+  over the page, in [their window](./new-settings.md).
 - `app-idea`: `C`, a panel at the right of the board, that keeps an idea or makes an issue, with its captures.
 - `app-phone`: up to 820 px, the top with the project, the rings, the search and the idea, and the tabs at the foot.
 - `app-kept`: what the frame and the new pages last showed is there at once when the app opens again.

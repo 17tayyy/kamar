@@ -439,6 +439,7 @@ test("/ searches tasks, pull requests, notes, what is automatic and settings, an
     ...auto,
     "Prepare each issue of LinearSettings · Agents",
     "Issues from Linear come in automaticSettings · What it does alone",
+    "LinearSettings",
   ]);
   expect(icons()).toEqual(["Check", "Merged", "Someone else's PR"]);
   const enter = () => act(async () => void box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));

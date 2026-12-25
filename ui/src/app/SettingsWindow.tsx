@@ -219,7 +219,8 @@ function Nav({ id, current, children }: { id: Section; current: boolean; childre
   );
 }
 
-const h3 = "pt-5.5 pb-1 font-semibold text-app first:pt-1 phone:pt-6 phone:text-sm";
+const h3 = "pb-1 font-semibold text-app phone:text-sm";
+const block = "not-first:mt-5.5 phone:not-first:mt-6";
 
 // Found are what the search finds, each opening where it is.
 function Found({ hits, pick }: { hits: Hit[]; pick: (hit: Hit) => void }) {
@@ -233,8 +234,8 @@ function Found({ hits, pick }: { hits: Hit[]; pick: (hit: Hit) => void }) {
   return (
     <div data-found="">
       {sections.map((s) => (
-        <section aria-label={sectionName(s)} key={s}>
-          <h3 className={cn(h3, "pt-4 first:pt-1")}>{sectionName(s)}</h3>
+        <section aria-label={sectionName(s)} className={block} key={s}>
+          <h3 className={h3}>{sectionName(s)}</h3>
           {hits
             .filter((h) => h.section === s)
             .map((h) => (
@@ -312,7 +313,7 @@ function SectionRows({ data, section, seek }: { data: SettingsData; section: Her
         </span>
       </button>
       {open && (
-        <div data-folded="">
+        <div className="pt-2" data-folded="">
           {folded.map((g) => (
             <Rows data={data} group={g} key={g.title ?? ""} section={section} />
           ))}
@@ -324,7 +325,7 @@ function SectionRows({ data, section, seek }: { data: SettingsData; section: Her
 
 function Rows({ group, data, section }: { group: Group; data: SettingsData; section: Here }) {
   return (
-    <section>
+    <section className={block}>
       {group.title && <h3 className={h3}>{t(group.title)}</h3>}
       {group.rows.map((r) => (
         <SetRow data={data} key={r.key} row={r} section={section} />
@@ -364,8 +365,9 @@ function SetRow({ row, data, section }: { row: Row; data: SettingsData; section:
   return (
     <div
       className={cn(
-        "-mx-2.5 flex min-h-13 gap-x-4 gap-y-2 rounded-app-row px-2.5 py-2.75 transition-colors duration-300 data-marked:bg-app-sel phone:gap-x-3.5 phone:py-3.25",
-        "[&+&]:border-app-line [&+&]:border-t [&+&]:rounded-t-none",
+        "relative flex min-h-13 gap-x-4 gap-y-2 border-app-line border-b py-2.75 last:border-b-0 phone:gap-x-3.5 phone:py-3.25",
+        // The mark of the one that was asked for goes behind it, a little wider.
+        "before:pointer-events-none before:absolute before:-inset-x-2.5 before:inset-y-0 before:rounded-app-row before:bg-app-sel before:opacity-0 before:transition-opacity before:duration-300 data-marked:before:opacity-100 motion-reduce:before:transition-none",
         wide ? "flex-col" : "items-center phone:flex-wrap",
       )}
       data-row={rowId(row.key)}
@@ -390,7 +392,7 @@ function SetRow({ row, data, section }: { row: Row; data: SettingsData; section:
 }
 
 const Says = ({ children, title, name }: { children: ReactNode; title?: string; name?: string }) => (
-  <div className="mt-px wrap-anywhere text-app-mut text-app-sm leading-[1.45] phone:text-[13.5px]" data-says={name} title={title}>
+  <div className="mt-px wrap-anywhere text-app-mut text-app-sm phone:text-app" data-says={name} title={title}>
     {children}
   </div>
 );

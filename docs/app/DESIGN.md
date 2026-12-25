@@ -81,6 +81,7 @@ The type is Inter. Names and headings weigh 500 or 600, the rest 400. Numbers th
 | `app-panel` | 330 px | The panel of the plan |
 | `app-aside` | 540 px, and at most 48 % of the window | The panel at the right of the page, such as that of an idea |
 | `app-dialog` | 600 px | A window, such as the search |
+| `app-settings` | 920 px | The window of the settings, 660 px high |
 | `app-top-phone` | 52 px | The top of a phone |
 | `app-tabs` | 54 px | The tabs of a phone |
 | `app-touch` | 44 px | The least height of what is pressed on a phone |
@@ -361,6 +362,29 @@ again.
 - A phone leaves out of the table "right the first time" and the cost, and puts the figures two by two.
 - At the foot, a line leads to whether the notes of the brain serve, still in the page of before.
 
+## The settings
+
+A window over the page the user is at, which keeps its filter and what is open in it: the address is that of the page
+with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
+
+- On a computer the sections are at the left, on `app-side`, 214 px wide, and one is always open. On a phone it takes the
+  whole screen: first the list, and each section over it, with an arrow to go back.
+- The nine sections go in three groups: You (General, Notifications, Devices), The work (Projects, Agents, What it does
+  alone) and Where (Claude accounts, Computers, Connections). One that is not made yet leads to its page of before.
+- A setting is a row: its name, one sentence in `app-mut` and its control at the right, under them on a phone when it does
+  not fit. A list of lines goes under them, as wide as the row. The sentence is the first that kamar says of it.
+- One that is not as kamar comes says what it comes with. One that does nothing while another is off is dimmed.
+- The control is a switch, a list to choose from, the few kinds to press or a field. A model is chosen among the usual
+  ones, and "Other…" gives the field to write it.
+- A press is saved at once, and what is written once its field is left, also by closing the window. The first `Esc` in a
+  field leaves it as it was, and the next one closes the window.
+- What kamar does not take goes back to how it was, and a notice says why in the language of the app.
+- What hardly anyone touches is folded at the end of its section, by groups. The fold says how many there are and how many
+  are not as kamar comes.
+- "Find a setting" has the results in the place of the section, by section: each its name and its sentence. Pressing one
+  opens its section, unfolds it and marks its row with `app-sel` for a moment. The search of the app finds them too.
+- A mistake in `kamar.yaml` is said at the top of the window, over all of it, on `app-red-soft`.
+
 ## The plan
 
 - A ring is an account's week. From 60 % on, it and its bar turn from `app-meter` to `app-on`.
@@ -406,3 +430,5 @@ In the search, what comes later, as the issues of GitHub and Linear do, goes las
 With a work open, `J` and `K` pass to the next and the previous of its column, or of the list of the pull requests, the
 history, what is automatic, the brain or what cost the most, `F` gives it the whole page and back, and `1` to `4` pick an
 option of what its Summary asks. In a field, the first `Esc` leaves it.
+
+What is open over something else takes `Esc` for itself: a question or a list over the settings closes, and they stay.

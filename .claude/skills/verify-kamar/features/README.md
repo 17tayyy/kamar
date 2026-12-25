@@ -100,8 +100,9 @@ labeled bullets pairing each action with its exact command and what proves it) a
 - [The performance page of the new app](./new-performance.md): a week at a time, how far kamar's work goes without the user,
   by project and repository, and what it cost, with the costliest works opened beside it, and the old addresses that lead
   there.
-- [The settings of the new app, in the server](./new-settings.md): all its window will show in one answer, one setting
-  saved at a time, also two at once from the app and an agent, and the code of why kamar does not take one.
+- [The settings of the new app](./new-settings.md): their window over any page, on a phone too, its search, its folds and the
+  old addresses that lead there; all it shows in one answer, one setting saved at a time, also two at once from the app and an
+  agent, and why kamar does not take one.
 - [The brain of the new app](./new-brain.md): the page and a note beside it, and what the server answers for both, with several
   notes of each type: the cards, the filters, the rows that follow, a search with the archived apart, a note to its work and
   back, where a note comes from, one that is gone, a thousand notes, and the old addresses that lead there.

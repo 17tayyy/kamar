@@ -65,6 +65,8 @@ export function settingsOver(address: string, section: string, row = ""): string
 export function settingsMoved(address: string): string | undefined {
   const { page, search, hash } = parts(address);
   const [, name = ""] = /^\/settings(?:\/([^/]+))?\/?$/.exec(page) || ["", undefined];
+  // The window is already open over one of the pages that are left.
+  if (/(^|&)settings=/.test(search)) return undefined;
   if (!name && !/^\/settings\/?$/.test(page)) return undefined;
   if (hash.startsWith("#opt-")) {
     const row = hash.slice("#opt-".length);

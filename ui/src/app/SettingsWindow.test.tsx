@@ -196,6 +196,20 @@ test.each([
   expect(asked).not.toContain("/settings");
 });
 
+test.each(["/", "/brain", "/schedules", "/chat", "/settings/performance", "/settings/brain?view=history", "/settings/devices", "/settings/agents?view=week"])(
+  "a setting opens over %s, which stays behind",
+  async (page) => {
+    await open(page);
+    const { openSettings } = await import("./settingsNav");
+    await act(async () => openSettings("agents", "learn"));
+    await settle(20);
+    expect(at()).toBe(`${page}${page.includes("?") ? "&" : "?"}settings=agents#opt-learn`);
+    await key("Escape");
+    await settle(30);
+    expect([at(), shown()]).toEqual([page, undefined]);
+  },
+);
+
 test("what is not in the window yet keeps its address, and GitHub's way back what it says", async () => {
   const { settingsMoved } = await import("~/data/settingsAt");
   for (const same of [
@@ -264,6 +278,8 @@ test("the search finds each setting by its name or its phrase, the folded ones t
   expect(hits()).toEqual(["key:https://github.com/acme/shop:PAYMENTS_KEY"]);
   await find("theme");
   expect(hits()).toContain("repo:https://github.com/acme/theme");
+  await find("secrets");
+  expect(hits()).toEqual(["section:/settings/secrets"]);
   await find("push services");
   expect(hits()).toEqual(["notify.contact"]);
   await find("nothing has this");

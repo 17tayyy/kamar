@@ -3,6 +3,7 @@ import { elsewhere, here, isHere, type Here, type Section } from "~/data/setting
 import type { OtherSetting, SettingNow, SettingsData } from "~/data/settingsWindow";
 import type { SettingText } from "~/data/work";
 import { locale, t, type Key } from "~/i18n";
+import { settingsPages } from "~/pages/SettingsPage";
 import { anchor, plain, switchOf } from "~/work/options";
 
 export const sectionGroups: { group: Key; sections: { id: Section; icon: LucideIcon }[] }[] = [
@@ -140,6 +141,16 @@ export interface Hit {
   to?: string;
 }
 
+// The pages of before that a section not made yet leads to one of, by the section that will have them.
+const pagesOf: Record<string, Section> = {
+  repos: "projects",
+  secrets: "projects",
+  projects: "projects",
+  automerge: "projects",
+  linear: "connections",
+  errors: "connections",
+};
+
 const otherTo = (o: OtherSetting) => `/settings/${o.page}#${anchor(switchOf(o.key))}`;
 
 // hitsOf are the settings that have every word in their name or in what they do, and the sections, projects, repositories
@@ -154,6 +165,10 @@ export function hitsOf(data: SettingsData | undefined, query: string): Hit[] {
     else if (has(hit.label + " " + all)) found.push({ hit, at: 1 });
   };
   for (const id of order) look({ key: "section:" + id, label: sectionName(id), says: t("set.section"), section: id, to: isHere(id) ? undefined : elsewhere[id] });
+  for (const { label, to } of settingsPages()) {
+    const section = pagesOf[to.slice("/settings/".length)];
+    if (section && label !== sectionName(section)) look({ key: "section:" + to, label, says: t("set.section"), section, to });
+  }
   if (data) {
     for (const section of here) {
       const { groups, folded } = rowsOf(data, section);
