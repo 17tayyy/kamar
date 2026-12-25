@@ -147,6 +147,17 @@ func TestAWorkSaysWhatItLearned(t *testing.T) {
 			t.Errorf("%s learned\n%s\nwant\n%s", id, strings.Join(got, "\n"), want)
 		}
 	}
+	// One kamar passed over as it settled the others was not kept; with none settled yet, it is still proposed.
+	k.addRaw("dddd0003", store.Done, `{"Learned":[{"name":"limit","description":"The limit again"},{"name":"cents","description":"The cents again"}]}`, historyNow.Add(-time.Hour), nil)
+	if n, _ := k.workNotes("dddd0003"); len(n.Learned) != 2 || n.Learned[0].Outcome != "proposed" || n.Learned[1].Outcome != "proposed" {
+		t.Errorf("before kamar settles them = %+v", n.Learned)
+	}
+	if err := k.s.Store.SetLearned("dddd0003", learned[:1]); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := k.workNotes("dddd0003"); len(n.Learned) != 2 || n.Learned[0].Outcome != store.NoteKept || n.Learned[1].Outcome != store.NoteDropped || n.Learned[1].Title != "The cents again" {
+		t.Errorf("once kamar settled one and passed over the other = %+v", n.Learned)
+	}
 	// With the review of the notes off, what waits is for the user to decide.
 	off := false
 	if err := k.s.Config.Update(func(c *config.Config) error { c.ReviewNotes = &off; return nil }); err != nil {

@@ -112,6 +112,11 @@ func (s *Server) notesOf(t store.Task, learned json.RawMessage) (*workNotes, err
 		return nil, err
 	}
 	for _, w := range wrote {
+		// Once it settled the others, one kamar said nothing of is one it passed over, as it did with those whose name the
+		// brain had: it was not kept.
+		if len(settled) > 0 && !slices.ContainsFunc(settled, func(l store.LearnedNote) bool { return l.Name == w.Name }) {
+			w.Outcome, w.Reason, w.Why = store.NoteDropped, "", ""
+		}
 		n := learnedNote{Outcome: w.Outcome, Reason: w.Reason}
 		if i := slices.IndexFunc(settled, func(l store.LearnedNote) bool { return l.Name == w.Name && l.Path == w.Path }); i >= 0 && inBrain(w.Outcome) {
 			life := now.lifeAt(w.Path, settled[i].At)
