@@ -44,9 +44,18 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
   setting"]::how closely' sleep=200 shot=found 'click=[data-hit="prompt_notes.min_score"]' 'wait=[data-row=prompt_notes-min_score]'
   sleep=300 shot=marked 'fill=[data-row=prompt_notes-min_score] input::7.5' press=Enter 'click=[data-row=learn] [role=switch]'
   'fill=[data-row=librarian-at] input::05:30' press=Enter 'click=[data-row=agents-task-effort] button' press=ArrowDown press=Enter
-  'click=[data-row=pull_decisions-kinds] button >> nth=2' 'click=[data-section=general]' 'fill=[data-row=strange-zone]
-  input::Europe/Lisbon' press=Enter sleep=600 'goto=/pulls?settings=agents' 'wait=[data-row=rounds]' shot=after`. Then `$V api GET
+  'click=[data-row=agents-task-model] button' 'click=[role=menuitemradio]:has-text("Other")' sleep=300
+  'fill=[data-row=agents-task-model] input::claude-opus-9' press=Enter 'click=[data-row=pull_decisions-kinds] button >> nth=2'
+  'click=[data-section=general]' 'fill=[data-row=strange-zone] input::Europe/Lisbon' press=Enter 'click=[data-fold]'
+  'fill=[data-row=chat-idle] input::45m' press=Enter 'fill=[data-row=generated] textarea::**/a.lock' 'click=[data-settings] header
+  h1' sleep=600 shot=duration 'goto=/pulls?settings=agents' 'wait=[data-row=rounds]' shot=after`. Then `$V api GET
   /settings/window | jq '[.general, .agents, .auto | .settings[] | select(.changed) | {key, value}]'` has them.
+- **A model left unwritten.** `'click=[data-row=agents-task-model] button' 'click=[role=menuitemradio]:has-text("Other")' sleep=400
+  shot=other 'click=[data-settings] header h1' 'wait=[data-row=agents-task-model] button'`: the field has the focus once the list
+  closes, and left with nothing written it is the list again. On a phone too, which has no Escape.
+- **From what was found to a section.** `'fill=[aria-label="Find a setting"]::diff' 'wait=[data-hit]' 'click=[data-section=general]'
+  'expect=[data-settings] h1::General'`; and with something found, `press=Control+k 'fill=[role=combobox]::how closely a note'
+  sleep=500 press=Enter 'expect=[data-settings] h1::Agents'`. "Guards" and "Scheduled" lead to `/schedules`, and "GitHub" to its page.
 - **Refused.** `'fill=[data-row=rounds] input::11' press=Enter 'expect=[aria-live=polite]::between 1 and 10' sleep=300 shot=refused`: the
   field says what it said.
 - **Half written.** `'fill=[data-row=strange-language] input::Port' 'click=[data-close]' 'gone=[data-settings]'` saves it; with `press=Escape`

@@ -375,14 +375,15 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
   not fit. A list of lines goes under them, as wide as the row. The sentence is the first that kamar says of it.
 - One that is not as kamar comes says what it comes with. One that does nothing while another is off is dimmed.
 - The control is a switch, a list to choose from, the few kinds to press or a field. A model is chosen among the usual
-  ones, and "Other…" gives the field to write it.
+  ones, and "Other…" gives the field to write it; left with nothing written, it is the list again.
 - A press is saved at once, and what is written once its field is left, also by closing the window. The first `Esc` in a
   field leaves it as it was, and the next one closes the window.
 - What kamar does not take goes back to how it was, and a notice says why in the language of the app.
 - What hardly anyone touches is folded at the end of its section, by groups. The fold says how many there are and how many
   are not as kamar comes.
 - "Find a setting" has the results in the place of the section, by section: each its name and its sentence. Pressing one
-  opens its section, unfolds it and marks its row with `app-sel` for a moment. The search of the app finds them too.
+  opens its section, unfolds it and marks its row with `app-sel` for a moment. The search of the app finds them too. A
+  section or a setting that is asked for, in either, takes the place of the results and empties the field.
 - A mistake in `kamar.yaml` is said at the top of the window, over all of it, on `app-red-soft`.
 
 ## The plan
