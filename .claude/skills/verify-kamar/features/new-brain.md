@@ -102,15 +102,19 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
   - Correct and undo: `"goto=/brain?work=note:projects/demo/greeting-comments-say-hola.md" "click=[data-fix]"
     "fill=[data-fixing] textarea::The greeting says bye" "click=[data-fix-send]" "wait=[data-said=rewriting]"`, let it go,
     `"wait=[data-said=done]" "click=[data-said=done] button" "click=[data-undo-fix]" "gone=[data-said]"`.
-  - Without plan and failing: `[unclear]` in the words leaves it at `failed`. For `plan`, have the plan's usage over its
-    limits before correcting, sent to `/api/worker/usage` as [learned-notes.md](./learned-notes.md) says.
+  - Without plan and failing: `[unclear]` in the words leaves it at `failed`. For `plan`, before correcting,
+    `$V api POST /worker/usage '{"Status":"allowed","FiveHour":{"Utilization":0.99,"ResetsAt":"<in two hours>"}}'`. With it at `0.12`
+    again, the note is written with nothing pressed.
   - Forget: `"click=[data-forget]" "gone=[data-panel=work]"`, and `sleep=5500` before the journey ends, or kamar never hears of
-    it. Pressing Undo in the notice before that leaves the note as it was.
-  - Teach something new: `"click=[data-teach]" "fill=[data-teach-text]::Prices are shown with taxes" "click=[data-teach-save]"
-    "wait=[data-origin=user]"`. The double puts it in order, as a decision with the tag `taught`; one about you stays a preference.
-  - Teach something known: the first line of the words has to be in a note of that project, as its description is. The double
-    then says that it is of the same, the panel passes to that note, corrected, and the one taught is gone.
-  - With `VK_SIZE=390x844 VK_TOUCH=1`, the same.
+    it. `'click=button:has-text("Undo")'` before that leaves the note as it was.
+  - Teach something new: `"goto=/brain" "click=[data-teach]" "fill=[data-teach-text]::Prices are shown with taxes"
+    'click=[data-panel=teach] button:has-text("demo")' "click=[data-teach-save]" "wait=[data-origin=user]"`. The double puts it in
+    order, as a decision with the tag `taught`, and then `"gone=[data-said]"`; one about you stays a preference.
+  - Teach something known: the first line of the words, whole, has to be in a note of that project, as its description is, and
+    the rest goes in another: `$'fill=[data-teach-text]::test.sh runs offline: it reaches no network\nNor the time.'`. The double then
+    says that it is of the same, `"gone=[data-origin=user]" "wait=[data-said=done]"`: the panel is at that note, corrected.
+    Undoing it there brings back both, and the panel goes to the one taught, at `[data-said=undone]`.
+  - With `VK_SIZE=390x844 VK_TOUCH=1`, the same, once `'click=[aria-label="Open the sidebar"]'` shows the switch of the new app.
 - **The lists.** `"click=[data-page=brain]" "click=[data-brain-by]" "click=[data-by-choice=useful]" "wait=[data-list=useful] [data-helped]"
   "click=[data-brain-by]" "click=[data-by-choice=failing]" "click=[data-fail-task] >> nth=0" "wait=[data-work-body]" press=Escape
   "click=[data-brain-by]" "click=[data-by-choice=unused]" "wait=[data-list=unused]"`. «Not used» has the two of the seed of two months ago, `releases-go-by-tags` and `old-greeting-was-bash`,
