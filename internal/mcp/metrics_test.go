@@ -182,6 +182,8 @@ func TestMetricsSayWhichNotesTheTasksIgnore(t *testing.T) {
 	put("projects/shop/leida.md", "")
 	put("projects/shop/antes.md", "")
 	put("projects/shop/sirvio.md", "")
+	put("projects/shop/confundio.md", "")
+	put("projects/shop/confunde.md", "")
 	put("me/charla.md", "audience: sessions\n")
 	if _, err := st.DB().Exec(`UPDATE brain_history SET at = ?`, time.Now().AddDate(0, 0, -60).UTC().Format(time.RFC3339)); err != nil {
 		t.Fatal(err)
@@ -190,15 +192,20 @@ func TestMetricsSayWhichNotesTheTasksIgnore(t *testing.T) {
 	for i, id := range []string{"t1", "t2", "t3"} {
 		at := time.Now().AddDate(0, 0, i-24)
 		var marks []store.NoteMark
-		for _, p := range []string{"projects/shop/leida.md", "projects/shop/antes.md", "projects/shop/sirvio.md", "projects/shop/nueva.md", "me/charla.md"} {
+		for _, p := range []string{"projects/shop/leida.md", "projects/shop/antes.md", "projects/shop/sirvio.md", "projects/shop/nueva.md", "projects/shop/confundio.md", "projects/shop/confunde.md", "me/charla.md"} {
 			marks = append(marks, store.NoteMark{Task: id, At: at, Path: p, Kind: "shown"})
 		}
 		if i == 0 {
-			marks = append(marks, store.NoteMark{Task: id, At: at, Path: "projects/shop/sirvio.md", Kind: "helped"})
+			marks = append(marks, store.NoteMark{Task: id, At: at, Path: "projects/shop/sirvio.md", Kind: "helped"},
+				store.NoteMark{Task: id, At: at, Path: "projects/shop/confunde.md", Kind: "confused"})
 		}
 		if err := st.SetNoteMarks(id, marks); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// It confused one so long ago that it no longer counts as confusing.
+	if err := st.SetNoteMarks("t0", []store.NoteMark{{Task: "t0", At: time.Now().AddDate(0, 0, -90), Path: "projects/shop/confundio.md", Kind: "confused"}}); err != nil {
+		t.Fatal(err)
 	}
 	if err := st.AddNoteReads([]store.NoteRead{{At: time.Now(), Path: "projects/shop/leida.md", Via: "index"}, {At: time.Now(), Path: "projects/shop/leida.md", Via: "file"}}); err != nil {
 		t.Fatal(err)
@@ -218,7 +225,8 @@ func TestMetricsSayWhichNotesTheTasksIgnore(t *testing.T) {
 		slices.Sort(out)
 		return strings.Join(out, " ")
 	}
-	if len(rep.Brain) != 2 || names(rep.Brain[0].Ignored) != "despues leida" || names(rep.Brain[0].Serving) != "sirvio" || len(rep.Brain[1].Ignored) != 0 {
+	if len(rep.Brain) != 2 || names(rep.Brain[0].Ignored) != "confunde confundio despues leida" || names(rep.Brain[0].Serving) != "sirvio" ||
+		names(rep.Brain[0].Confusing) != "confunde" || len(rep.Brain[1].Ignored) != 0 {
 		t.Fatalf("brain = %+v", rep.Brain)
 	}
 	for _, n := range rep.Brain[0].Ignored {

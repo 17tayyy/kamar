@@ -100,7 +100,7 @@ type BrainIn struct {
 	Lives  *memory.Lives
 	Lately map[*memory.Life]bool
 	// Utility is each note's utility and Marks what the tasks left on it, both by the path where it is now, and
-	// IgnoredAfter how many tasks a note is given to, none using it, to count as ignored.
+	// IgnoredAfter how many tasks a note is given to, helping none, to count as ignored.
 	Utility      map[string]*noteuse.Utility
 	Marks        map[string][]store.NoteMark
 	IgnoredAfter int
@@ -153,14 +153,15 @@ func Unused(p string, n *note.Note, life *memory.Life, lately map[*memory.Life]b
 }
 
 // Ignored says whether a Givable note counts as ignored, by the marks the tasks left on it wherever it was: after of them
-// or more were given it and it served none, nor failed any. That the user's sessions read it does not change that.
+// or more were given it and it helped none. That one of them failed for it, or that the user's sessions read it, does not
+// change that.
 func Ignored(marks []store.NoteMark, after int) bool {
 	given := map[string]bool{}
 	for _, m := range marks {
 		switch m.Kind {
 		case noteuse.Shown:
 			given[m.Task] = true
-		case noteuse.Helped, noteuse.Confused, noteuse.Repeated:
+		case noteuse.Helped:
 			return false
 		}
 	}
@@ -285,12 +286,13 @@ func BrainUse(ins []Input, b BrainIn) []ShelfUse {
 			continue
 		}
 		s, nu := shelfOf(bn.shelf), NoteUtility{NoteRef: bn.ref, Utility: *u}
-		switch {
-		case u.Confuses():
+		if u.Confuses() {
 			s.Confusing = append(s.Confusing, nu)
+		}
+		switch {
 		case Givable(p, bn.n, lifeOf(bn), unusedSince) && Ignored(b.Marks[p], b.IgnoredAfter):
 			s.Ignored = append(s.Ignored, nu)
-		case u.Score > 0:
+		case !u.Confuses() && u.Score > 0:
 			s.Serving = append(s.Serving, nu)
 		}
 	}

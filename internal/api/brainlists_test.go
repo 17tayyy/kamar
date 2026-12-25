@@ -126,6 +126,8 @@ func TestTheIgnoredNotesAreThoseTheTasksDidNotUse(t *testing.T) {
 	k.note("projects/backend/before.md", "decision", "It had another name.", "", 60)
 	k.note("projects/backend/helped.md", "decision", "It helped one long ago.", "", 90)
 	k.note("projects/backend/today.md", "pitfall", "Written today.", "", 0)
+	k.note("projects/backend/confused.md", "decision", "It confused one long ago.", "", 90)
+	k.note("projects/backend/repeated.md", "decision", "A reviewer has just said it again.", "", 90)
 	var tasks []string
 	for i := range 3 {
 		tasks = append(tasks, fmt.Sprintf("cccc000%d", i+1))
@@ -134,12 +136,16 @@ func TestTheIgnoredNotesAreThoseTheTasksDidNotUse(t *testing.T) {
 	k.brain("")
 	for i, task := range tasks {
 		var marks []store.NoteMark
-		for _, p := range []string{"me/talk.md", "projects/backend/read.md", "projects/backend/before.md", "projects/backend/helped.md", "projects/backend/today.md"} {
+		for _, p := range []string{"me/talk.md", "projects/backend/read.md", "projects/backend/before.md", "projects/backend/helped.md", "projects/backend/today.md", "projects/backend/confused.md", "projects/backend/repeated.md"} {
 			marks = append(marks, store.NoteMark{Path: p, Kind: "shown"}, store.NoteMark{Path: p, Kind: "unused"})
+		}
+		if i == 2 {
+			marks = append(marks, store.NoteMark{Path: "projects/backend/repeated.md", Kind: "repeated"})
 		}
 		k.shown(task, historyNow.AddDate(0, 0, i-24), marks...)
 	}
-	k.shown("cccc0009", historyNow.AddDate(0, 0, -80), store.NoteMark{Path: "projects/backend/helped.md", Kind: "shown"}, store.NoteMark{Path: "projects/backend/helped.md", Kind: "helped"})
+	k.shown("cccc0009", historyNow.AddDate(0, 0, -80), store.NoteMark{Path: "projects/backend/helped.md", Kind: "shown"}, store.NoteMark{Path: "projects/backend/helped.md", Kind: "helped"},
+		store.NoteMark{Path: "projects/backend/confused.md", Kind: "shown"}, store.NoteMark{Path: "projects/backend/confused.md", Kind: "confused"})
 	if err := k.s.Store.AddNoteReads([]store.NoteRead{{At: historyNow.AddDate(0, 0, -2), Path: "projects/backend/read.md", Via: "file"}, {At: historyNow.AddDate(0, 0, -1), Path: "projects/backend/read.md", Via: "index"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +154,7 @@ func TestTheIgnoredNotesAreThoseTheTasksDidNotUse(t *testing.T) {
 	}
 	got := strings.Fields(k.brain("?by=unused").whys())
 	slices.Sort(got)
-	if want := "after:ignored/3/0 read:ignored/3/2"; strings.Join(got, " ") != want {
+	if want := "after:ignored/3/0 confused:ignored/4/0 read:ignored/3/2 repeated:ignored/3/0"; strings.Join(got, " ") != want {
 		t.Errorf("given to three tasks and of use to none: %s\nwant %s", got, want)
 	}
 }

@@ -95,7 +95,8 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
   "click=[data-brain-by]" "click=[data-by-choice=failing]" "click=[data-fail-task] >> nth=0" "wait=[data-work-body]" press=Escape
   "click=[data-brain-by]" "click=[data-by-choice=unused]" "wait=[data-list=unused]"`. «Not used» has the two of the seed of two months ago, `releases-go-by-tags` and `old-greeting-was-bash`,
   which sessions did read, and none of those pushed today, however many tasks had them; a task after `remotes.yaml` is pushed is given both, and
-  they leave it until three have had them and used neither: then they are back as `ignored`, with their reads. Empty,
+  they leave it until three have had them and they helped none: then they are back as `ignored`, with their reads. One that failed is
+  there too when it helped none. Empty,
   `"answer=/brain::<file>"` and then `"goto=/brain?by=useful"`, each list with its own, with the JSON of an empty list: `{"today":"2026-01-31","by":"useful","notes":0,"used":0,"cards":[{"place":"me","notes":1,"kinds":{"pitfall":0,"decision":0,"preference":1,"other":0}}],"kinds":{"pitfall":0,"decision":0,"preference":0,"other":0},"rows":[]}`.
 - **From the performance.** `"goto=/settings/performance?tab=notes" "wait=[data-list=useful]"` in the new app; with the switch off, the tab itself.
 - **The addresses.** `"goto=/settings/brain?view=notes&find=plain-words" "wait=[data-work=\"note:me/plain-words.md\"]"`; and with the

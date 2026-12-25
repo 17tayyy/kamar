@@ -48,7 +48,7 @@ func init() {
 			"the hook of the user's messages (prompt), the hook on files (file), a search (search), the shelf's index " +
 			"(index) or none of these (other). And each note's utility, what tasks and sessions did with it, the older the " +
 			"less (half every half_life_weeks): the notes that serve best (serving), those a task said confused it lately " +
-			"(confusing, with why), and those given to ignored_after tasks or more that none of them used, though a session may have read them (ignored). " +
+			"(confusing, with why), and those given to ignored_after tasks or more that helped none of them, though a session may have read them (ignored). " +
 			"It archives nothing: it is for deciding.",
 		InputSchema: object(nil, map[string]any{
 			"project": str(projArg),

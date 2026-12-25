@@ -330,9 +330,9 @@ again.
   that answers best goes first, and the archived ones are folded at the end.
 - A button at the right of the filter, with `arrow-down-wide-narrow`, chooses what the notes are looked at by: "Latest first",
   by day; "The most useful", by how many pieces of work each helped, which its row says; "Not used", those no work has had
-  in the weeks of the settings and those many had that neither helped nor failed any; and "Failing", those that confused a
-  piece of work or that its reviewer had to say again. Where the page is narrow, on a phone or beside a panel, it is its icon
-  alone, in sight however far the filter goes.
+  in the weeks of the settings and those many had that helped none; and "Failing", those that confused a piece of work or
+  that its reviewer had to say again. A note may be in both of these. Where the page is narrow, on a phone or beside a panel,
+  it is its icon alone, in sight however far the filter goes.
 - Each of the three lists goes with the project, the card, the type and the words, and says since when it counts, the same
   day as "used". It only tells: nothing in it archives or asks.
 - A row of "Not used" says which of the two happens to it and how many times the user's sessions read it, in the place of its

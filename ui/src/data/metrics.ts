@@ -130,7 +130,7 @@ export interface ShelfUse {
   repeated: (NoteRef & { task: string; repo: string; round: number; severity: string; file?: string; problem: string; named?: boolean })[];
   reads: { total: number; via: Partial<Record<NoteReadVia, number>>; prompted: number };
   // serving are the notes whose utility is best, confusing those a task said lately confused it, and ignored those
-  // given to ignored_after tasks or more that none of them used.
+  // given to ignored_after tasks or more that helped none of them.
   serving?: (NoteRef & NoteUtility)[];
   confusing?: (NoteRef & NoteUtility)[];
   ignored_after?: number;
