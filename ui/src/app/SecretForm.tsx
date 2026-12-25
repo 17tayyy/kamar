@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { focus, mainButton, plainButton } from "./look";
@@ -22,6 +22,12 @@ interface SecretFormProps {
 export function SecretForm({ label, hint, plain, before, children, ready = true, save, close }: SecretFormProps) {
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
+  // Left while kamar was checking what it had, its answer does not close the one opened since.
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => void (open.current = false);
+  }, []);
   return (
     <form
       className="flex w-full flex-wrap items-center gap-2"
@@ -37,7 +43,7 @@ export function SecretForm({ label, hint, plain, before, children, ready = true,
         setBusy(true);
         const took = await save(value.trim());
         setBusy(false);
-        if (took) close();
+        if (took && open.current) close();
       }}
     >
       {before}

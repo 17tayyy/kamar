@@ -146,6 +146,39 @@ test("what is held waits as it shows, and then starts its time again, is dropped
   expect([states(), run.mock.calls.length]).toEqual([["a:backlog", "b:running"], 1]);
 });
 
+test("held by two, it goes on only once both let it, and what one drops the other does not start", async () => {
+  const run = vi.fn(async () => {});
+  const start = () => undoable("a goes", run, { change: onTasks(["a"], () => undefined) });
+  const undo = () => (said.at(-1) as { undo?: () => void }).undo!();
+  for (const order of ["first", "last"]) {
+    const hold = start();
+    const [one, two] = [hold()!, hold()!];
+    if (order === "first") expect(two.drop()).toBe(true);
+    one.again();
+    if (order === "last") expect(two.drop()).toBe(true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect([states(), run.mock.calls.length], order).toEqual([["a:backlog", "b:running"], 0]);
+  }
+  const hold = start();
+  const [one, two] = [hold()!, hold()!];
+  one.again();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(run).not.toHaveBeenCalled();
+  two.again();
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(run).toHaveBeenCalledTimes(1);
+  // Dropped once its time runs again, that time stops too; and undone, there is nothing left to drop.
+  const more = start();
+  const late = more()!;
+  late.again();
+  expect(more()!.drop()).toBe(true);
+  const undone = start()()!;
+  undo();
+  expect(undone.drop()).toBe(false);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(run).toHaveBeenCalledTimes(1);
+});
+
 test("a task of the backlog moves to where the user leaves it", () => {
   const backlog = ["a", "b", "c"].map((id, position) => task(id, "backlog", { position }));
   const order = (to: Parameters<typeof moved>[1]) =>

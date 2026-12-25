@@ -294,6 +294,51 @@ test("another address written while the webhook goes takes its place without the
   expect($(secret + " [data-do=remove]")).toBeNull();
 }, 15_000);
 
+test("of two addresses written while the webhook goes, the one taken stays and the old secret goes once", async () => {
+  for (const [key, value] of [
+    ["notify.webhook.url", "hooks.example.com"],
+    ["notify.webhook.secret", true],
+  ])
+    now.notices.settings.find((s) => s.key === key)!.value = value;
+  const url = row("notify-webhook-url");
+  await open("/?settings=notices");
+  await click("[data-fold]");
+  const give: (() => void)[] = [];
+  const answers = fetch;
+  vi.stubGlobal("fetch", async (address: string, init?: RequestInit) => {
+    const body = init?.method === "POST" && address.endsWith("/settings/one") && JSON.parse(String(init.body));
+    if (!body) return answers(address, init);
+    await new Promise<void>((done) => give.push(done));
+    if (body.value !== "https://bad.example.com") return answers(address, init);
+    sent.push(["/settings/one", body]);
+    return Response.json({ error: "no" }, { status: 400 });
+  });
+  const write = async (address: string) => {
+    await click(url + " [data-do=write]");
+    await type(url + " input", address);
+    await click(url + " [data-save]");
+  };
+  await click(url + " [data-do=remove]");
+  await write("https://bad.example.com");
+  await act(async () =>
+    all(url + " button")
+      .find((b) => b.textContent === "Cancel")!
+      .click(),
+  );
+  await write("https://other.example.com");
+  for (let n = 0; n < 3; n++) {
+    await act(async () => give[n]());
+    await settle(20);
+  }
+  await settle(5_200);
+  expect(said("/settings/one")).toEqual([
+    { key: "notify.webhook.url", value: "https://bad.example.com" },
+    { key: "notify.webhook.url", value: "https://other.example.com" },
+    { key: "notify.webhook.secret", value: "" },
+  ]);
+  expect($(url)!.textContent).toContain("other.example.com");
+}, 15_000);
+
 test("devices are this one, the others and the computers, and one is removed with a way back", async () => {
   await open("/?settings=devices");
   expect($(row("device-d1"))!.textContent).toContain("In use now");
@@ -564,6 +609,64 @@ test("a key on its way out waits while kamar checks the one in its place, and go
     { name: "github", key: "hush-bad" },
     { name: "github", remove: true },
   ]);
+}, 20_000);
+
+test("of two keys written while the old one goes, the first refused and the second taken, the second stays", async () => {
+  const add = row("key-new");
+  now.connections.github.keys = [{ name: "github", state: "saved", who: "ada" }];
+  await open("/?settings=connections/github");
+  // Each answer waits for the test to give it.
+  const give: ((r: Response) => void)[] = [];
+  const answers = fetch;
+  vi.stubGlobal("fetch", (address: string, init?: RequestInit) => {
+    if (!address.endsWith("/settings/keys")) return answers(address, init);
+    sent.push(["/settings/keys", JSON.parse(String(init!.body))]);
+    return new Promise<Response>((done) => give.push(done));
+  });
+  const write = async (key: string) => {
+    await click(add + " [data-do=add-key]");
+    await type('[aria-label="Key of GitHub"]', key);
+    await click(add + " [data-save]");
+  };
+  const refused = () => Response.json({ error: "the key did not work: 401" }, { status: 400 });
+  await click(row("key-github") + " [data-do=remove]");
+  await write("hush-bad");
+  await act(async () =>
+    all(add + " button")
+      .find((b) => b.textContent === "Cancel")!
+      .click(),
+  );
+  await write("hush-good");
+  await act(async () => give[0](refused()));
+  await settle(20);
+  expect(toasts()).toContain("the key did not work");
+  // The second is still being checked: nothing goes meanwhile.
+  await settle(5_200);
+  expect(sent).toHaveLength(2);
+  now.connections.github.keys = [{ name: "github", state: "saved", who: "grace" }];
+  await act(async () => give[1](Response.json({})));
+  await settle(5_200);
+  expect(said("/settings/keys")).toEqual([
+    { name: "github", key: "hush-bad" },
+    { name: "github", key: "hush-good" },
+  ]);
+  expect($(row("key-github"))!.textContent).toContain("as grace");
+
+  // One left while it was checked and taken later does not close the form opened since.
+  await click(add + " [data-do=add-key]");
+  await type('[aria-label="Organization"]', "globex");
+  await type('[aria-label="Key of GitHub"]', "hush-globex");
+  await click(add + " [data-save]");
+  await act(async () =>
+    all(add + " button")
+      .find((b) => b.textContent === "Cancel")!
+      .click(),
+  );
+  await click(add + " [data-do=add-key]");
+  await type('[aria-label="Organization"]', "initech");
+  await act(async () => give[2](Response.json({})));
+  await settle(20);
+  expect($<HTMLInputElement>(add + ' [aria-label="Organization"]')!.value).toBe("initech");
 }, 20_000);
 
 test("the row of GitHub is as the user's own key or, with keys only for owners, as one that works", async () => {

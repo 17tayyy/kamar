@@ -39,10 +39,11 @@ export async function act(run: () => Promise<unknown>, { change, says, sub, fail
   }
 }
 
-// Held is what waits to be done, stopped: it starts its time to undo it again, or is dropped as no longer needed.
+// Held is what waits to be done, stopped, until one of these is called, once. again lets it go on, with its whole time to
+// undo it, unless another still holds it. drop leaves it for good, and says whether it was still to be done.
 export interface Held {
   again: () => void;
-  drop: () => void;
+  drop: () => boolean;
 }
 
 // undoable does it once the time to undo it is over: what it changes shows at once, and comes back when the user undoes
@@ -59,6 +60,7 @@ export function undoable(
     undone?.();
   };
   let over = false;
+  let holders = 0;
   let stop = () => {};
   const start = () => {
     const timer = window.setTimeout(async () => {
@@ -87,17 +89,21 @@ export function undoable(
   start();
   return () => {
     if (over) return undefined;
+    holders++;
     stop();
-    // Its notice takes a moment to leave, and may still be undone in it.
-    const unless = (then: () => void) => () => {
-      if (!over) then();
-    };
+    // Its notice takes a moment to leave, and may still be undone in it: then there is nothing to start nor to drop.
     return {
-      again: unless(start),
-      drop: unless(() => {
+      again: () => {
+        holders--;
+        if (!over && !holders) start();
+      },
+      drop: () => {
+        if (over) return false;
         over = true;
+        stop();
         pending?.done();
-      }),
+        return true;
+      },
     };
   };
 }

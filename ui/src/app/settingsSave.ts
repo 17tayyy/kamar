@@ -84,16 +84,14 @@ export function removing(name: string, says: string, run: () => Promise<unknown>
 }
 
 // anew writes something in the place of what may be on its way out, which waits meanwhile, still out of sight. Once kamar
-// takes the new one, the old one is gone; when it does not, the old one is on its way out again, with its notice.
+// takes the new one, the old one is gone; when it does not, the old one is on its way out again, with its notice, once no
+// other is being written in its place.
 export async function anew(name: string, save: () => Promise<boolean>): Promise<boolean> {
   const old = leaving.get(name);
   const held = old?.hold();
   const took = await save();
   if (!took) held?.again();
-  else if (held) {
-    old?.rest?.();
-    held.drop();
-  }
+  else if (held?.drop()) old?.rest?.();
   return took;
 }
 
