@@ -128,6 +128,8 @@ type ClaimedTask struct {
 	Brain map[string]string `json:"brain,omitempty"`
 	// Preferences are the user's own notes, by path, which only its learning weighs a preference against.
 	Preferences map[string]string `json:"preferences,omitempty"`
+	// NoteWords is what the user said of the notes they corrected on the shelves its learning weighs, by path.
+	NoteWords map[string]string `json:"note_words,omitempty"`
 	// Shelves are the shelves of the brain of the task's repository, whose notes in Brain reach its agent on each file
 	// it reads or changes.
 	Shelves []string `json:"shelves,omitempty"`

@@ -123,6 +123,28 @@ func (l *Lives) At(p string, at time.Time) *Life {
 	return nil
 }
 
+// Known is the note a path meant to who knew the brain up to the change seq: the last that had it by then, or else the
+// first that had it.
+func (l *Lives) Known(p string, seq int64) *Life {
+	var known, first *Life
+	var last, least int64
+	for _, life := range l.All {
+		for _, v := range life.Versions {
+			switch {
+			case v.Path != p:
+			case v.Seq <= seq && v.Seq > last:
+				known, last = life, v.Seq
+			case v.Seq > seq && (first == nil || v.Seq < least):
+				first, least = life, v.Seq
+			}
+		}
+	}
+	if known != nil {
+		return known
+	}
+	return first
+}
+
 // Arrived says whether a note came with all those of a computer as it was connected, whatever changed in it since.
 func (life *Life) Arrived() bool { return life.arrived }
 

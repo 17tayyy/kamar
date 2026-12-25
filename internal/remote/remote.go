@@ -201,6 +201,8 @@ type BrainChange struct {
 	Path    string `json:"path"`
 	Sha     string `json:"sha"`
 	Content []byte `json:"content"`
+	// Said is the change with which the user corrected the note or had it forgotten, 0 when they did not.
+	Said int64 `json:"said"`
 }
 
 // BrainUpload is a file of the brain this computer changed, over the version it last had of it.
@@ -225,6 +227,19 @@ func (c Client) BrainChanges(ctx context.Context, since int64) (BrainPage, error
 	var out BrainPage
 	_, err := c.do(ctx, http.MethodGet, "/api/brain/changes?since="+strconv.FormatInt(since, 10), "", nil, &out)
 	return out, err
+}
+
+// BrainVersion asks for what a file of the brain said at a version, none when the server does not have it, or is too old
+// to be asked.
+func (c Client) BrainVersion(ctx context.Context, path, sha string) ([]byte, error) {
+	var out struct {
+		Content []byte `json:"content"`
+	}
+	code, err := c.do(ctx, http.MethodGet, "/api/brain/version?"+url.Values{"path": {path}, "sha": {sha}}.Encode(), "", nil, &out)
+	if code == http.StatusNotFound {
+		return nil, nil
+	}
+	return out.Content, err
 }
 
 // BrainPush sends what this computer changed in its copy of the brain.

@@ -46,7 +46,7 @@ func TestTheServerHandsAComputerEveryFieldOfATask(t *testing.T) {
 	notes := func(context.Context, store.Task) map[string]string {
 		return map[string]string{"projects/api/note.md": "a note"}
 	}
-	k.s.BrainFor, k.s.PreferencesFor, k.s.DecisionsFor = notes, notes, notes
+	k.s.BrainFor, k.s.PreferencesFor, k.s.DecisionsFor, k.s.NoteWordsFor = notes, notes, notes, notes
 	k.s.NotesFor = func(context.Context, store.Task) memory.Work {
 		return memory.Work{Text: "notes", Paths: []string{"projects/api/note.md"}, Repo: "api"}
 	}
