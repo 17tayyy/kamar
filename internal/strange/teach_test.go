@@ -109,10 +109,10 @@ func TestWhatTheUserTeachesOfWhatWasKnownGoesIntoThatNoteAsACorrection(t *testin
 }
 
 func TestWhatIsTaughtReachesEveryTaskAlsoFromTheNoteItGoesInto(t *testing.T) {
-	for name, c := range map[string]struct{ path, was, at, then string }{
-		"one no task starts with":  {proxyPath, proxyNote, "preference", "preference"},
-		"one every task has":       {portPath, portNote, "pitfall", "pitfall"},
-		"one of the user's person": {"me/work.md", "---\nname: work\ndescription: Caddy at work\nkind: person\nscope: global\n---\n\nCaddy for every service.\n", "preference", "preference"},
+	for name, c := range map[string]struct{ path, was, kind string }{
+		"one no task starts with": {proxyPath, proxyNote, "preference"},
+		"one every task has":      {portPath, portNote, "pitfall"},
+		"one about the user":      {"me/work.md", "---\nname: work\ndescription: Caddy at work\nkind: person\nscope: global\n---\n\nCaddy for every service.\n", "preference"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, state := saidFixture(t)
@@ -125,7 +125,7 @@ func TestWhatIsTaughtReachesEveryTaskAlsoFromTheNoteItGoesInto(t *testing.T) {
 			teach(t, s, project, "Caddy no renueva el certificado de port 80")
 			say(t, state, "order", map[string]any{"verdict": "same", "note": c.path})
 			rewriteNow(t, s)
-			if got := kind(); got != c.at {
+			if got := kind(); got != c.kind {
 				t.Errorf("with the user's words in front it is a %s", got)
 			}
 			task, _ := s.Store.Add(store.Task{Source: apiSource, Text: "Change a colour"})
@@ -134,14 +134,15 @@ func TestWhatIsTaughtReachesEveryTaskAlsoFromTheNoteItGoesInto(t *testing.T) {
 			}
 			say(t, state, "rewrite", map[string]any{"verdict": "rewritten", "description": "Caddy y sus certificados", "body": "No los renueva.", "kind": "reference"})
 			rewriteNow(t, s)
-			if got := kind(); got != c.then {
+			if got := kind(); got != c.kind {
 				t.Errorf("written again it is a %s", got)
 			}
 			if _, _, err := s.CorrectNote("phone", c.path, "Sí los renueva."); err != nil {
 				t.Fatal(err)
 			}
+			say(t, state, "rewrite", map[string]any{"verdict": "rewritten", "description": "Caddy y sus certificados", "body": "Los renueva.", "kind": "reference"})
 			rewriteNow(t, s)
-			if got := kind(); got != c.then {
+			if got := kind(); got != c.kind || wordsOn(t, s, c.path).State != store.WordsDone {
 				t.Errorf("corrected after, it is a %s", got)
 			}
 			for range 2 {
@@ -153,6 +154,20 @@ func TestWhatIsTaughtReachesEveryTaskAlsoFromTheNoteItGoesInto(t *testing.T) {
 				t.Errorf("undone =\n%s", got)
 			}
 		})
+	}
+}
+
+func TestWhatIsTaughtDoesNotGoIntoANoteThatNoTaskGets(t *testing.T) {
+	s, state := saidFixture(t)
+	putNote(t, s.Store, "me/mails.md", "---\nname: mails\ndescription: Short mails\nkind: preference\nscope: global\naudience: sessions\n---\n\nShort mails.\n")
+	p := teach(t, s, "", "Short mails, with no greeting")
+	rewriteNow(t, s)
+	if prompt, _ := promptOf(t, state, "order"); !strings.Contains(prompt, "None.") {
+		t.Errorf("the agent is offered a note only for the user's sessions:\n%s", prompt)
+	}
+	task, _ := s.Store.Add(store.Task{Source: apiSource, Text: "Write the mail"})
+	if got := s.NotesFor(context.Background(), task).Text; !strings.Contains(got, "with no greeting") {
+		t.Errorf("a new task does not get %s:\n%s", p, got)
 	}
 }
 

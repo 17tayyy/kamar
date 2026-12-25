@@ -147,8 +147,8 @@ func AsTaught(n *note.Note, w store.Words) bool {
 	return strings.TrimSpace(n.Body) == strings.TrimSpace(w.Said)
 }
 
-// NearTaught are the notes of these shelves, archived ones aside, that have the most to do with what the user taught: up to
-// most of them, the closest first, for an agent to say whether one is of the same.
+// NearTaught are the notes of these shelves, but those archived or that no task may get, that have the most to do with what
+// the user taught: up to most of them, the closest first, for an agent to say whether one is of the same.
 func (b Brain) NearTaught(w store.Words, shelves []string, most int) ([]store.BrainFile, error) {
 	sn, err := b.Snapshot()
 	if err != nil {
@@ -158,7 +158,8 @@ func (b Brain) NearTaught(w store.Words, shelves []string, most int) ([]store.Br
 	var docs []search.Doc
 	for _, e := range sn.Library() {
 		f := sn.Files[e.Path]
-		if e.Archived || e.Error != "" || e.Path == w.Path || !slices.Contains(shelves, e.Shelf) || len(f.Content) > WholeNote {
+		if e.Archived || e.Error != "" || e.Path == w.Path || !slices.Contains(shelves, e.Shelf) || len(f.Content) > WholeNote ||
+			e.Shelf == "me" && forSessions(e.Note) {
 			continue
 		}
 		files, docs = append(files, f), append(docs, search.FileDoc(e.Note, e.Path))
