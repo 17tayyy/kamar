@@ -438,7 +438,7 @@ func (b Brain) commit(machine, op string, ws []store.BrainWrite) error {
 	apply := b.Store.ApplyBrain
 	if b.over != nil {
 		apply = func(ws []store.BrainWrite, machine, op string) ([]string, error) {
-			return b.Store.ApplyBrainOver(ws, machine, op, *b.over, b.overBack)
+			return b.Store.ApplyBrainOver(ws, machine, op, *b.over, b.again)
 		}
 	}
 	conflicts, err := apply(ws, machine, op)

@@ -526,6 +526,137 @@ func TestGoingBackToBeforeACorrectionAndANameEndsIt(t *testing.T) {
 	}
 }
 
+func TestGoingBackToBeforeACorrectionOnAnotherShelfEndsIt(t *testing.T) {
+	const moved = "projects/frontend/limit.md"
+	k := setupBrain(t)
+	k.fill()
+	k.note(limitPath, "pitfall", "The store reads 150 rows an hour.", "", 0)
+	seqs := k.seqs("limit")
+	k.post("/api/wong/notes/correct", map[string]string{"path": limitPath, "text": "It is 200 now."}, 200)
+	if _, _, err := (memory.Brain{Store: k.s.Store}).MoveNote("phone", "limit", "frontend"); err != nil {
+		t.Fatal(err)
+	}
+	// To what it said just before, and to what it said long before.
+	for i, says := range []string{"150 rows", "100 rows"} {
+		k.post(fmt.Sprintf("/api/brain/change/%d/back", seqs[i]), map[string]string{"base": k.sha(moved)}, 200)
+		if c := k.content(moved); !strings.Contains(c, says) || !strings.Contains(c, "project:frontend") {
+			t.Errorf("back at %q, the note says %s", says, c)
+		}
+		if w, _ := k.s.Store.WordsOn(moved); w != nil {
+			t.Errorf("back at %q, the correction is still to write: %+v", says, w)
+		}
+		k.post(fmt.Sprintf("/api/brain/change/%d/undo", k.seqs("limit")[0]), map[string]string{}, 200)
+		if w, _ := k.s.Store.WordsOn(moved); w == nil || w.Said != "It is 200 now." || w.State != store.WordsWaiting || !strings.Contains(k.content(moved), "200") {
+			t.Errorf("with that undone, the words are %+v and the note says %s", w, k.content(moved))
+		}
+	}
+}
+
+// Going back, the correction that held then does again, wherever the note went since, and undoing it brings the last one back.
+func TestGoingBackBetweenCorrectionsLeavesTheOneThatHeldThen(t *testing.T) {
+	const rows, moved = "projects/backend/rows.md", "projects/frontend/limit.md"
+	for _, c := range []struct {
+		name, at, back string
+		after          func(b memory.Brain) error
+	}{
+		{"where it was", limitPath, limitPath, func(memory.Brain) error { return nil }},
+		{"with another name", rows, limitPath, func(b memory.Brain) error { _, _, err := b.RenameNote("phone", "limit", "rows"); return err }},
+		{"on another shelf", moved, moved, func(b memory.Brain) error { _, _, err := b.MoveNote("phone", "limit", "frontend"); return err }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			k := setupBrain(t)
+			k.fill()
+			// The versions each correction leaves, the first of all being before any.
+			seqs, said := []int64{k.seqs("limit")[0]}, []string{"", "It is 200 now.", "It is 300 now.", "It is 400 now."}
+			for _, text := range said[1:] {
+				k.post("/api/wong/notes/correct", map[string]string{"path": limitPath, "text": text}, 200)
+				seqs = append(seqs, k.seqs("limit")[0])
+			}
+			if err := c.after(memory.Brain{Store: k.s.Store}); err != nil {
+				t.Fatal(err)
+			}
+			holds := func(when, path, want string) {
+				t.Helper()
+				w, err := k.s.Store.WordsOn(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := ""
+				if w != nil {
+					got = w.Said
+				}
+				if got != want || w != nil && w.State != store.WordsWaiting || !strings.Contains(k.content(path), want) {
+					t.Errorf("%s, what holds is %q, want %q: %+v", when, got, want, w)
+				}
+				if all, _ := k.s.Store.NoteWords(); want != "" && len(all) != 1 || want == "" && len(all) != 0 {
+					t.Errorf("%s, %d corrections hold", when, len(all))
+				}
+			}
+			for i := len(said) - 2; i >= 0; i-- {
+				k.post(fmt.Sprintf("/api/brain/change/%d/back", seqs[i]), map[string]string{"base": k.sha(c.at)}, 200)
+				holds(fmt.Sprintf("back at version %d", i), c.back, said[i])
+				k.post(fmt.Sprintf("/api/brain/change/%d/undo", k.seqs("limit")[0]), map[string]string{}, 200)
+				holds(fmt.Sprintf("with going back to version %d undone", i), c.at, said[3])
+			}
+		})
+	}
+}
+
+func TestGoingBackToAVersionACorrectionLeftKeepsIt(t *testing.T) {
+	k := setupBrain(t)
+	k.fill()
+	before := k.seqs("limit")[0]
+	k.note(limitPath, "pitfall", "The store reads 150 rows an hour.", "", 0)
+	k.post("/api/wong/notes/correct", map[string]string{"path": limitPath, "text": "It is 200 now."}, 200)
+	k.note(limitPath, "pitfall", "The store reads 200 rows an hour.", "", 0)
+	after := k.seqs("limit")[0]
+	k.note(limitPath, "pitfall", "The store reads 200 rows an hour, or fewer.", "", 0)
+	back := func(seq int64) *store.Words {
+		t.Helper()
+		k.post(fmt.Sprintf("/api/brain/change/%d/back", seq), map[string]string{"base": k.sha(limitPath)}, 200)
+		w, err := k.s.Store.WordsOn(limitPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+	if w := back(before); w != nil {
+		t.Fatalf("back at before it, the correction holds: %+v", w)
+	}
+	gone := k.seqs("limit")[0]
+	k.post(fmt.Sprintf("/api/brain/change/%d/undo", gone), map[string]string{}, 200)
+	if w := back(after); w == nil {
+		t.Error("back at a version from after it, the correction does not hold")
+	}
+	if w := back(gone); w != nil {
+		t.Errorf("back at what going back left, the correction holds: %+v", w)
+	}
+}
+
+func TestANoteMovedBackToWhereOneWasForgottenHasItsCorrectionAgain(t *testing.T) {
+	const rows = "projects/backend/rows.md"
+	k := setupBrain(t)
+	k.fill()
+	for _, text := range []string{"It is 200 now.", "It is 300 now."} {
+		k.post("/api/wong/notes/correct", map[string]string{"path": limitPath, "text": text}, 200)
+	}
+	first := k.seqs("limit")[1]
+	if _, _, err := (memory.Brain{Store: k.s.Store}).RenameNote("phone", "limit", "rows"); err != nil {
+		t.Fatal(err)
+	}
+	corrected := k.content(rows)
+	k.post(fmt.Sprintf("/api/brain/change/%d/back", first), map[string]string{"base": k.sha(rows)}, 200)
+	k.note(rows, "decision", "The rows come sorted.", "", 0)
+	k.post("/api/wong/notes/forget", map[string]string{"path": rows}, 200)
+	conflicts, err := k.s.Store.PutMoved(store.BrainWrite{Path: rows, Content: []byte(corrected)}, store.BrainWrite{Path: limitPath, Base: k.sha(limitPath)}, "phone")
+	if err != nil || len(conflicts) > 0 {
+		t.Fatalf("moving it back = %v, %v", conflicts, err)
+	}
+	if all, _ := k.s.Store.NoteWords(); len(all) != 1 || all[0].Path != rows || all[0].Said != "It is 300 now." {
+		t.Errorf("what holds is %+v", all)
+	}
+}
+
 func TestGoingBackTakesTheNameAndStaysOnTheShelf(t *testing.T) {
 	k := setupBrain(t)
 	k.fill()

@@ -111,9 +111,16 @@ func (s *Store) ApplyBrain(writes []BrainWrite, machine, op string) ([]string, e
 }
 
 // ApplyBrainOver is ApplyBrain for a note that goes back to what it said before the user's words w, which no longer hold
-// with it. With back, it is what it said just before them, and those they took the place of hold again.
-func (s *Store) ApplyBrainOver(writes []BrainWrite, machine, op string, w Words, back bool) ([]string, error) {
-	return s.applyBrain(writes, machine, op, func(tx *sql.Tx) error { return endWords(tx, w, back) })
+// with it. Those with the id again, which held then, hold again, or none when it is 0.
+func (s *Store) ApplyBrainOver(writes []BrainWrite, machine, op string, w Words, again int64) ([]string, error) {
+	return s.applyBrain(writes, machine, op, func(tx *sql.Tx) error {
+		// They end when the operation is, which is how holdAgain knows it for the one that ended them.
+		if _, err := tx.Exec(`UPDATE note_words SET ended = COALESCE((SELECT MAX(at) FROM brain_history WHERE op = ?), ?), rev = rev + 1 WHERE id = ?`,
+			op, stamp(time.Now()), w.ID); err != nil {
+			return err
+		}
+		return resumeWords(tx, again, w.Path)
+	})
 }
 
 // applyBrain is ApplyBrain with then, when set, in the same transaction once the files are written: its error writes

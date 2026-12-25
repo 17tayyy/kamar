@@ -115,6 +115,13 @@ func (s *Store) WordsHeld(id int64) (*Words, error) {
 	return &w, err
 }
 
+// WordsSaid is the version that brought the words w, which is SaidSeq until they are undone and hold again.
+func (s *Store) WordsSaid(w Words) (int64, error) {
+	seq := w.SaidSeq
+	err := s.read.QueryRow(`SELECT COALESCE(MIN(seq), ?) FROM brain_history WHERE path = ? AND op = ?`, w.SaidSeq, w.Origin, w.Op).Scan(&seq)
+	return seq, err
+}
+
 // WordsBefore is what the user had said of a note that w took the place of, or nil.
 func (s *Store) WordsBefore(w Words) (*Words, error) {
 	was, err := scanWords(s.read.QueryRow(`SELECT `+wordsColumns+` FROM note_words WHERE id = ?`, w.Replaces))
@@ -273,12 +280,18 @@ func followNotes(tx *sql.Tx, writes []BrainWrite) error {
 		}
 	}
 	for _, w := range writes {
-		// A note that comes with words of its own keeps them, whatever the one that was there before had.
-		if _, ok := moved[w.Path]; ok {
-			continue
+		// A note that comes with words of its own keeps them, unless it is back with those the user said of it after them.
+		m, came := moved[w.Path]
+		held := m.ID
+		if !came {
+			if err := tx.QueryRow(`SELECT id FROM note_words WHERE path = ? AND ended = ''`, w.Path).Scan(&held); err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
 		}
-		if err := holdAgain(tx, w); err != nil {
+		if again, err := holdAgain(tx, w, held); err != nil {
 			return err
+		} else if again {
+			delete(moved, w.Path)
 		}
 	}
 	if live, err = liveWords(tx); err != nil {
@@ -352,42 +365,39 @@ func setState(tx *sql.Tx, id int64, state, why string) error {
 	return err
 }
 
-// backBefore finds, in the history b of the note at ?1, the versions that took it back to before the words w: the one it had
-// just before them, or any older the user went back to, which took it from ?1 when it had another name then.
-const backBefore = `b.path = ?1 AND b.seq > w.said_seq AND (b.sha = w.before_sha OR b.op LIKE 'restore:%' AND (b.sha = ''
-	OR EXISTS (SELECT 1 FROM brain_history o WHERE o.path = ?1 AND o.sha = b.sha AND o.seq < w.said_seq)))`
+// backBefore finds, in the history b of the note at ?1, the versions of before its last one that took it back to before the
+// words w: the one it had just before them, or what the user's going back to an older one, which ended them, left there.
+const backBefore = `b.path = ?1 AND b.seq > w.said_seq AND b.seq < (SELECT MAX(seq) FROM brain_history WHERE path = ?1)
+	AND (b.sha = w.before_sha OR b.op LIKE 'restore:%' AND b.at = w.ended)`
 
 // holdAgain has a correction that was undone hold again when a write brings its note back to a version it had while it
-// held, as undoing the undoing does. It holds from this version on: who read the note in between did not know of it. One
-// the user gives now stays, though it leaves the note as one they undid did.
-func holdAgain(tx *sql.Tx, w BrainWrite) error {
+// held, as undoing the undoing does, in the place of those that hold now, live, or 0, and says whether it does. It holds
+// from this version on: who read the note in between did not know of it. One the user gave later stays, though it leaves
+// the note as one they undid did.
+func holdAgain(tx *sql.Tx, w BrainWrite, live int64) (bool, error) {
 	if w.Content == nil {
-		return nil
+		return false, nil
 	}
 	sha := Sha(w.Content)
-	var live, id int64
-	err := tx.QueryRow(`SELECT id FROM note_words WHERE path = ? AND ended = ''`, w.Path).Scan(&live)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	err = tx.QueryRow(`SELECT id FROM note_words w WHERE path = ?1 AND kind = ?2 AND ended != '' AND before_sha != ?3 AND (?4 = 0 OR replaces = ?4)
+	var id int64
+	err := tx.QueryRow(`SELECT id FROM note_words w WHERE path = ?1 AND kind = ?2 AND ended != '' AND before_sha != ?3 AND id > ?4
 		AND EXISTS (SELECT 1 FROM brain_history b WHERE `+backBefore+`)
 		AND (lead_sha = ?3 OR sha = ?3 OR EXISTS (SELECT 1 FROM brain_history h WHERE h.path = ?1 AND h.sha = ?3 AND h.seq >= w.said_seq
 			AND h.seq < (SELECT MIN(seq) FROM brain_history b WHERE `+backBefore+`)))
 		ORDER BY id DESC LIMIT 1`, w.Path, Corrected, sha, live).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+		return false, nil
 	} else if err != nil {
-		return err
+		return false, err
 	}
-	if _, err := tx.Exec(`UPDATE note_words SET ended = ?, rev = rev + 1 WHERE id = ?`, stamp(time.Now()), live); err != nil {
-		return err
+	if _, err := tx.Exec(`UPDATE note_words SET ended = ?, rev = rev + 1 WHERE ended = '' AND (id = ? OR path = ?)`, stamp(time.Now()), live, w.Path); err != nil {
+		return false, err
 	}
 	_, err = tx.Exec(`UPDATE note_words SET ended = '', state = CASE state WHEN ?1 THEN ?2 ELSE state END, rev = rev + 1,
 		said_seq = (SELECT MAX(seq) FROM brain_history WHERE path = ?3),
 		seq = CASE sha WHEN ?4 THEN (SELECT MAX(seq) FROM brain_history WHERE path = ?3) ELSE seq END WHERE id = ?5`,
 		WordsRewriting, WordsWaiting, w.Path, sha, id)
-	return err
+	return err == nil, err
 }
 
 // wentTo is which of the files an operation made is the note it took from a path: the one of its name, as when it is
@@ -409,11 +419,16 @@ func endWords(tx *sql.Tx, w Words, back bool) error {
 	if _, err := tx.Exec(`UPDATE note_words SET ended = ?, rev = rev + 1 WHERE id = ?`, stamp(time.Now()), w.ID); err != nil {
 		return err
 	}
-	if !back || w.Replaces == 0 {
+	if !back {
 		return nil
 	}
+	return resumeWords(tx, w.Replaces, w.Path)
+}
+
+// resumeWords has the words with this id, which others took the place of, hold again of the note at path; 0 is none.
+func resumeWords(tx *sql.Tx, id int64, path string) error {
 	_, err := tx.Exec(`UPDATE note_words SET ended = '', path = ?, state = CASE state WHEN ? THEN ? ELSE state END, rev = rev + 1 WHERE id = ?`,
-		w.Path, WordsRewriting, WordsWaiting, w.Replaces)
+		path, WordsRewriting, WordsWaiting, id)
 	return err
 }
 
