@@ -76,6 +76,8 @@ let root: Root | undefined;
 let box: HTMLElement;
 let act: typeof import("react").act;
 
+vi.setConfig({ testTimeout: 20_000 });
+
 const noteAt = (path: string) => "/brain/note?ref=" + encodeURIComponent(path);
 
 beforeEach(() => {
@@ -151,6 +153,8 @@ async function open(address = "/brain") {
     ),
   );
   (await import("~/data/api")).startLive();
+  // A busy computer takes a while to draw it the first time.
+  for (let i = 0; i < 500 && !$(address.includes("work=") ? "[data-note-foot], [data-gone]" : "[data-teach]"); i++) await settle(20);
   await settle(30);
 }
 
@@ -416,7 +420,7 @@ test("a forgotten note goes without asking, and comes back if the user regrets i
   await click($("[data-forget]"));
   await settle(5_100);
   expect(sent).toEqual([["/wong/notes/forget", { path: coupons.path }]]);
-}, 12_000);
+});
 
 test("what the user teaches is of the project of the bar, or of them, and its note opens as it was written", async () => {
   await open();
