@@ -89,6 +89,9 @@ note at `rewriting`.
   front again. The double then writes the same note, so the first correction holds as before, `done`.
 - A merge that waited when the user corrects a note it would put aside is dropped with `corregida`.
 - Undoing refuses with 409 once somebody changed the note after the correction, even before the agent wrote it again,
-  and leaves it as it is. The day kamar last found it to hold, its `verified`, is no change.
+  and leaves it as it is. A new name or shelf is a change too; the day kamar last found it to hold, its `verified`, and
+  archiving it are not.
+- What a task learned is `approved` for a moment after the task is `done`, until kamar settles it: wait for `kept`,
+  `dropped` or `waiting` before reading it.
 - The sync's last line counts the notes kept as the user left them on kamar apart from those changed on both sides.
 - The double writes whatever the words say: it proves kamar's path, not that a real agent keeps the rest of the note.
