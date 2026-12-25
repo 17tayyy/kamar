@@ -109,7 +109,7 @@ labeled bullets pairing each action with its exact command and what proves it) a
   two at once from the app and an agent, and why kamar does not take one.
 - [The brain of the new app](./new-brain.md): the page and a note beside it, and what the server answers for both, with several
   notes of each type: the cards, the filters, the lists by how its notes serve, the rows that follow, a search with the archived apart, a note to its work and
-  back, where a note comes from, one that is gone, a thousand notes, correcting, forgetting and teaching notes, and the old
-  addresses that lead there.
+  back, where a note comes from, one that is gone, a thousand notes, correcting, forgetting and teaching notes, what has
+  changed and turning it back, and the old addresses that lead there.
 - [The Claude account of the chats](./chat-account.md): a computer whose conversations and Remote Control run with
   another Claude account than its tasks, connected with a button in Settings, and the plan of each at the sidebar's foot.
