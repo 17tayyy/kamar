@@ -103,7 +103,7 @@ func (s *Strange) dropProposed(p string) {
 }
 
 // takesIn says whether an item of a proposal writes a note with what the one at p said, as merging the two does.
-func takesIn(taken func(shelf string, supersedes []string) string, o store.Proposal, i int, p string) bool {
+func takesIn(taken func(p string, n *note.Note) string, o store.Proposal, i int, p string) bool {
 	it := o.Items[i]
 	if it.Kind != store.ItemNote || it.Archive {
 		return false
@@ -112,8 +112,7 @@ func takesIn(taken func(shelf string, supersedes []string) string, o store.Propo
 		return true
 	}
 	n, err := note.Parse([]byte(it.Note))
-	shelf, _ := memory.ShelfOf(notePath(it))
-	return err == nil && taken(shelf, n.Supersedes) == p
+	return err == nil && taken(notePath(it), n) == p
 }
 
 // forgotLearned keeps that what a task learned for the note at p, or for those dropped with it, which waited, is not

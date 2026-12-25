@@ -260,11 +260,11 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 				}
 			}
 		}
-		// Superseded, a note the user corrected would no longer be given, whatever shelf it is on.
+		// Superseded, a note the user corrected would no longer be given with those of its shelf.
 		l.Supersedes = slices.DeleteFunc(slices.Clone(l.Supersedes), func(name string) bool {
 			on, _ := memory.ShelfOf(l.Target)
 			for _, w := range corrected {
-				if slices.Contains(trail.Names(w), name) || slices.Contains(trail.NamesFor(w, on), name) {
+				if slices.Contains(trail.NamesFor(w, on), name) {
 					return true
 				}
 			}

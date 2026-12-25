@@ -66,8 +66,9 @@ func goesWith(p, shelf string) bool {
 	return on == shelf || on == "me" || shelf == "me"
 }
 
-// Names are those the note with the words w has: its file's, and the one it gives itself, which may not be the same.
-func (tr Trail) Names(w store.Words) []string {
+// names are those the note with the words w has: its file's, and the one it gives itself, which may not be the same.
+// Archived, it has none that a note still on its shelf has, as that is the one they name.
+func (tr Trail) names(w store.Words) []string {
 	content := w.Before
 	if f, ok := tr.sn.Files[w.Path]; ok {
 		content = f.Content
@@ -75,6 +76,9 @@ func (tr Trail) Names(w store.Words) []string {
 	names := []string{stemOf(w.Path)}
 	if n, err := note.Parse(content); err == nil && n.Name != "" && n.Name != names[0] {
 		names = append(names, n.Name)
+	}
+	if on, archived := ShelfOf(w.Path); archived {
+		names = slices.DeleteFunc(names, func(name string) bool { return tr.sn.named(on, name, w.Path) })
 	}
 	return names
 }
@@ -85,7 +89,7 @@ func (tr Trail) Names(w store.Words) []string {
 func (tr Trail) NamesFor(w store.Words, shelf string) []string {
 	var names []string
 	if goesWith(w.Path, shelf) {
-		names = tr.Names(w)
+		names = tr.names(w)
 	}
 	had := func(p, name string) {
 		on, _ := ShelfOf(p)
@@ -104,6 +108,16 @@ func (tr Trail) NamesFor(w store.Words, shelf string) []string {
 		}
 	}
 	return names
+}
+
+// superseded is the path of the first note of all that one of shelf superseding the notes with these names reaches.
+func (tr Trail) superseded(all []store.Words, shelf string, supersedes []string) string {
+	for _, w := range all {
+		if slices.ContainsFunc(tr.NamesFor(w, shelf), func(name string) bool { return slices.Contains(supersedes, name) }) {
+			return w.Path
+		}
+	}
+	return ""
 }
 
 // Knew is what the user said of the note that a path meant to who knew the brain up to the change seq, wherever it is

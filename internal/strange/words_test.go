@@ -1358,8 +1358,82 @@ func TestACorrectedNoteThatMovedStopsOnlyWhatDeniesIt(t *testing.T) {
 	}
 	merge := `{"name":"proxy","description":"Caddy terminates TLS for every service","kind":"reference","body":"Certificates renew by themselves, in the tests too.","sources":["file:api/Caddyfile"],"action":"merge","target":"` +
 		proxyPath + `","supersedes":["api-port"]}`
-	if n := before(merge, `{"name":"proxy","keep":true,"why":"True."}`); n.Outcome != store.NoteKept || n.Path != proxyPath {
-		t.Errorf("a merge with the note that has its name there now = %+v", n)
+	if n := before(merge, `{"name":"proxy","keep":true,"why":"True."}`); n.Outcome != store.NoteKept || n.Path != proxyPath || !strings.Contains(content(t, s, proxyPath), "supersedes: [api-port]") {
+		t.Errorf("a merge with the note that has its name there now = %+v\n%s", n, content(t, s, proxyPath))
+	}
+}
+
+func TestAMergeSupersedesANoteCalledAsACorrectedOneItDoesNotReach(t *testing.T) {
+	merged := strings.Replace(proxyNote, "sources:", "supersedes: [api-port]\nsources:", 1)
+	lesson := `{"name":"proxy","description":"Caddy terminates TLS for every service","kind":"reference","body":"Certificates renew by themselves, in the tests too.","sources":["file:api/Caddyfile"],"action":"merge","target":"` +
+		proxyPath + `","supersedes":["api-port"]}`
+	for name, corrected := range map[string]func(*testing.T, *Strange){
+		"on another project's shelf": func(t *testing.T, s *Strange) {
+			const other = "projects/web/api-port.md"
+			putNote(t, s.Store, other, portNote)
+			if _, _, err := s.CorrectNote("phone", other, said); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"archived, with another in its place": func(t *testing.T, s *Strange) {
+			correct(t, s, said)
+			if _, _, err := s.brain().ArchiveNote("PC", portPath, false); err != nil {
+				t.Fatal(err)
+			}
+			putNote(t, s.Store, portPath, strings.Replace(portNote, "It listens", "In the tests it listens", 1))
+		},
+	} {
+		s, _ := saidFixture(t)
+		s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: apiSource, Project: "acme"}}})
+		corrected(t, s)
+		if n := learning(t, s)(lesson, `{"name":"proxy","keep":true,"why":"True."}`); n.Outcome != store.NoteKept || !strings.Contains(content(t, s, proxyPath), "supersedes: [api-port]") {
+			t.Errorf("the corrected one %s, a merge a task learned = %+v\n%s", name, n, content(t, s, proxyPath))
+		}
+
+		s, _ = saidFixture(t)
+		corrected(t, s)
+		if _, _, err := s.keepChange([]store.Item{{Kind: store.ItemNote, Path: proxyPath, Note: merged}}); err != nil || content(t, s, proxyPath) != merged {
+			t.Errorf("the corrected one %s, a merge that waited: %v\n%s", name, err, content(t, s, proxyPath))
+		}
+	}
+}
+
+func TestANoteThatHadSupersededAForgottenOneMayStillChange(t *testing.T) {
+	const had = "supersedes: [api-port]\nsources:"
+	merged := strings.Replace(proxyNote, "sources:", had, 1)
+	s, _ := saidFixture(t)
+	f, err := s.Store.BrainFile(proxyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Store.PutBrain(proxyPath, []byte(merged), f.Sha, "PC", ""); err != nil {
+		t.Fatal(err)
+	}
+	to, _, err := s.brain().RenameNote("PC", portPath, "where-requests-come-in")
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := store.Item{Kind: store.ItemNote, Path: proxyPath, Sha: store.Sha([]byte(merged)), Note: merged + "It keeps its logs for a week.\n"}
+	if _, err := s.Store.Propose(store.Proposal{Why: "a fix", Items: []store.Item{change}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.ForgetNote("phone", to); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(content(t, s, proxyPath), had) {
+		t.Fatalf("the old name went with the forgotten note:\n%s", content(t, s, proxyPath))
+	}
+	if ps, err := s.Store.Proposals("", true, 10); err != nil || len(ps) != 1 {
+		t.Errorf("the change that waited = %+v, %v", ps, err)
+	}
+	if err := s.brain().MayWrite("projects/api/caddy.md", []byte(strings.Replace(merged, "name: proxy", "name: caddy", 1))); !errors.Is(err, memory.ErrForgotten) {
+		t.Errorf("a new note that takes the forgotten one in: %v", err)
+	}
+	// Forgetting it took its link out of the note, so the change is to the note as that left it.
+	change.Note = content(t, s, proxyPath) + "It keeps its logs for a week.\n"
+	change.Sha = store.Sha([]byte(content(t, s, proxyPath)))
+	if _, _, err := s.keepChange([]store.Item{change}); err != nil || content(t, s, proxyPath) != change.Note {
+		t.Errorf("a change to the note that had superseded it: %v\n%s", err, content(t, s, proxyPath))
 	}
 }
 

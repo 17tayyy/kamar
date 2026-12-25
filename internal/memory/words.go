@@ -400,10 +400,10 @@ func (b Brain) saidBy(op string) *store.Words {
 // place of, one of its name or one on its subject, on its shelf or between a project's and the user's own; empty when
 // there is none.
 func (b Brain) Forgotten(p string, n *note.Note) string {
-	shelf, _ := ShelfOf(p)
-	if gone := b.TakesIn(shelf, n.Supersedes); gone != "" {
+	if gone := b.Taken()(p, n); gone != "" {
 		return gone
 	}
+	shelf, _ := ShelfOf(p)
 	if w := b.OnSubject(b.forgottenFor(shelf), p, n); w != nil {
 		return w.Path
 	}
@@ -472,19 +472,25 @@ func (b Brain) TakesIn(shelf string, supersedes []string) string {
 	if len(supersedes) == 0 {
 		return ""
 	}
-	return b.Taken()(shelf, supersedes)
+	all, trail := b.forgotten()
+	return trail.superseded(all, shelf, supersedes)
 }
 
-// Taken gives what TakesIn does, for many notes or where the brain cannot be read: it reads it all first.
-func (b Brain) Taken() func(shelf string, supersedes []string) string {
+// Taken gives the path of the note the user had forgotten that a note n written at p would bring back inside it, or none.
+// The names the note at p supersedes already do not count: it did so before, whatever changes in it now. It reads the
+// brain first, for many notes or where it cannot be read.
+func (b Brain) Taken() func(p string, n *note.Note) string {
 	all, trail := b.forgotten()
-	return func(shelf string, supersedes []string) string {
-		for _, w := range all {
-			if len(supersedes) > 0 && slices.ContainsFunc(trail.NamesFor(w, shelf), func(name string) bool { return slices.Contains(supersedes, name) }) {
-				return w.Path
-			}
+	return func(p string, n *note.Note) string {
+		if len(all) == 0 || len(n.Supersedes) == 0 {
+			return ""
 		}
-		return ""
+		var had []string
+		if was, err := note.Parse(trail.sn.Files[p].Content); err == nil {
+			had = was.Supersedes
+		}
+		shelf, _ := ShelfOf(p)
+		return trail.superseded(all, shelf, slices.DeleteFunc(slices.Clone(n.Supersedes), func(name string) bool { return slices.Contains(had, name) }))
 	}
 }
 
@@ -500,8 +506,8 @@ func (b Brain) MayWrite(p string, content []byte) error {
 		return nil
 	}
 	shelf, _ := ShelfOf(p)
-	if f, err := b.Store.BrainFile(p); err == nil && b.TakesIn(shelf, n.Supersedes) == "" {
-		if was, err := note.Parse(f.Content); err == nil && b.Forgotten(p, was) != "" {
+	if f, err := b.Store.BrainFile(p); err == nil && b.Taken()(p, n) == "" {
+		if was, err := note.Parse(f.Content); err == nil && (b.TakesIn(shelf, was.Supersedes) != "" || b.Forgotten(p, was) != "") {
 			return nil
 		}
 	}
