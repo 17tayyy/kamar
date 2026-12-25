@@ -143,7 +143,8 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
   - Undo and undo that: `"click=[data-turn=undo]" "wait=[data-past=undone]"`. The change it makes is the first of the note, and its
     own `[data-turn=undo]` leaves the note as it was.
   - Go back: with a note changed twice, `"click=[data-change] >> nth=1" "click=[data-turn=back]" "wait=[data-past=restored]"`. One
-    from before a correction takes `[data-said]` away too.
+    from before a correction takes `[data-said]` away too, also once the note has another name or is on another shelf, by
+    `/wong/notes/rename` or `move`; from between two corrections, it has the first one, and undoing that brings the second back.
   - Bring back: `"click=[data-past=forgotten] >> nth=0" "wait=[data-gone] [data-body]" "click=[data-recover]" "gone=[data-gone]"
     "wait=[data-note-foot]"`. With `[data-gone]` no change has a `[data-turn]`.
   - A night: with the shelf of [the librarian](./librarian.md), `$V api POST /brain/librarian '{}'`. `"click=[data-past=night]"` opens it

@@ -430,7 +430,9 @@ again.
   that one alone, but for a name, which goes back with the links of the others to it.
 - A note that only linked to one that was forgotten, came back or has another name does not say that of itself: among its
   changes, it changed what it says or a link.
-- Undoing a correction, or going back to before it, takes away what the user said, and stops the writing under way.
+- Undoing a correction, or going back to before it, takes away what the user said, and stops the writing under way. Back at a
+  version, the note has the correction it had then, if any, whatever its name or shelf now, and undoing that brings the last
+  one back.
 - When the note changes just as a button is pressed, nothing is undone: a notice says so and the new change shows.
   When another note has by now the name to go back to, the notice says that instead.
 - The panel counts all the changes that are of one note, "7 of 86", also those the list has not brought yet.
