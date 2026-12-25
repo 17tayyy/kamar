@@ -1,11 +1,11 @@
 import { Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Markdown } from "~/components/work/Markdown";
-import type { ProposedNow, RepoNow } from "~/data/projectSettings";
+import { gateOf, specOf, type ProposedNow, type RepoNow } from "~/data/projectSettings";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { whyText } from "~/work/format";
-import { gateSpec, parseGate, splitPaths } from "~/work/gate";
+import { splitPaths } from "~/work/gate";
 import { focus, iconButton, mainButton, plainButton } from "./look";
 import { Typed } from "./ProjectForm";
 import { acceptProposal, askProposal, dismissProposal, refused } from "./projectSave";
@@ -81,15 +81,16 @@ function Ready({ r, p }: { r: RepoNow; p: ProposedNow }) {
   const set = (change: Partial<Draft>) => setDraft((d) => ({ ...d, ...change }));
   const setGate = (at: number, change: Partial<Draft["gates"][number]>) => set({ gates: draft.gates.map((g, i) => (i === at ? { ...g, ...change } : g)) });
   const gates = draft.gates.filter((g) => g.command.trim());
+  // As kamar will read each, which gives a name to one that has none.
+  const read = gates.map((g) => gateOf(specOf({ ...g, paths: splitPaths(g.paths) })));
   // A check there is stays when the proposal has it too, with the same command.
-  const isLost = (g: RepoNow["gates"][number]) => !gates.some((x) => x.name.trim() === g.name && x.command.trim() === g.command && splitPaths(x.paths).join() === g.paths.join());
+  const isLost = (g: RepoNow["gates"][number]) => !read.some((x) => x.name === g.name && x.command === g.command && x.paths.join() === g.paths.join());
   const lost = r.gates.filter(isLost);
   const accept = async () => {
-    const specs = gates.map((g) => gateSpec(g.name, g.command, splitPaths(g.paths)));
     // A name with spaces would be read as part of the command.
-    if (gates.some((g, i) => g.name.trim() && parseGate(specs[i]).name !== g.name.trim())) return refused(t("set.p.no.gate_name"), r.name);
+    if (gates.some((g, i) => read[i].command !== g.command.trim() || (g.name.trim() && read[i].name !== g.name.trim()))) return refused(t("set.p.no.gate_name"), r.name);
     setBusy(true);
-    if (!(await acceptProposal(r.source, { setup: draft.setup.trim(), verify: draft.verify.trim(), gates: specs }, r.name))) setBusy(false);
+    if (!(await acceptProposal(r.source, { setup: draft.setup.trim(), verify: draft.verify.trim(), gates: read.map((g) => g.spec) }, r.name))) setBusy(false);
   };
   const written = (label: string, value: string, change: (text: string) => void, mono: boolean) =>
     editing ? (
@@ -155,7 +156,7 @@ function Ready({ r, p }: { r: RepoNow; p: ProposedNow }) {
             <ul className="flex flex-col gap-2">
               {gates.map((g, i) => (
                 <li key={i}>
-                  <span className="font-medium">{g.name || g.command.split(/\s+/)[0]}</span>
+                  <span className="font-medium">{g.name || read[i].name}</span>
                   {g.paths && <span className="text-app-mut text-app-sm"> · {t("set.p.in", { paths: g.paths })}</span>}
                   <div className={code}>{g.command}</div>
                   {g.why && <div className="wrap-anywhere text-app-mut text-app-sm">{g.why}</div>}

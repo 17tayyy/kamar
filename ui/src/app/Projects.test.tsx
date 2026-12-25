@@ -32,7 +32,7 @@ function take(path: string, body: Record<string, unknown>): object {
     return { added };
   }
   const changed = {
-    "/settings/repos/remove": () => onRemoved(at),
+    "/settings/repos/drop": () => onRemoved(at),
     "/settings/repos/detect": () => onRepo(at, (r) => ({ ...r, proposal: "detecting", proposed: undefined })),
     "/settings/repos/suggestion": () =>
       onRepo(at, (r) => {
@@ -200,11 +200,11 @@ test("one with several repositories says which is open, and what is of all of it
 });
 
 test.each([
-  ["ready", ["acme/theme has a proposal waiting"], "How kamar could set up acme/theme", ["accept", "edit-proposal", "dismiss"]],
-  ["detecting", [], "An agent is reading acme/theme to propose its checks", []],
-  ["failed", [], "An agent could not read acme/theme to propose its checks: no CI", ["propose"]],
-  [undefined, [], undefined, []],
-] as const)("a proposal that is %s says so, and only one that is ready waits in the list", async (proposal, warns, note, deeds) => {
+  ["ready", ["acme/theme has a proposal waiting"], "How kamar could set up acme/theme", ["accept", "edit-proposal", "dismiss"], "for you to accept it", ["see-proposal"]],
+  ["detecting", [], "An agent is reading acme/theme to propose its checks", [], "Preparing it", []],
+  ["failed", [], "An agent could not read acme/theme to propose its checks: no CI", ["propose"], "could not make it", ["propose"]],
+  [undefined, [], undefined, [], "An agent reads the repository", ["propose"]],
+] as const)("a proposal that is %s says so, and only one that is ready waits in the list", async (proposal, warns, note, deeds, folded, inFold) => {
   const proposed = proposal === "failed" ? { ...proposedDouble, error: "no CI" } : proposal === "ready" ? proposedDouble : undefined;
   now.projects.projects[1].repos = [repoDouble("https://github.com/acme/theme", { proposal, proposed })];
   await open("/pulls?settings=projects");
@@ -216,8 +216,10 @@ test.each([
   expect([...(said?.querySelectorAll<HTMLElement>("[data-deed]") ?? [])].map((b) => b.dataset.deed)).toEqual(deeds);
   // It is over all the settings of the repository, and with none it is asked for in the fold.
   if (said) expect(said.compareDocumentPosition(row("automerge")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  // The fold, from where it is out of sight, says how it goes too.
   await click($("[data-fold]"));
-  expect($('[data-row="propose"]') !== null).toBe(!proposal);
+  expect(row("propose").textContent).toContain(folded);
+  expect([...row("propose").querySelectorAll<HTMLElement>("[data-deed]")].map((b) => b.dataset.deed)).toEqual(inFold);
 });
 
 test("several folders with commas are as many", async () => {
@@ -688,8 +690,26 @@ test("a proposal is dismissed, and another one is asked for in the fold", async 
   await openFold();
   await click($('[data-deed="propose"]'));
   await settle(20);
-  expect([$('[data-note="proposal"]')!.textContent, $('[data-row="propose"]')]).toEqual(["An agent is reading acme/shop to propose its checks", null]);
+  expect($('[data-note="proposal"]')!.textContent).toBe("An agent is reading acme/shop to propose its checks");
   expect(sent.at(-1)).toEqual(["/settings/repos/detect", { source: shop }]);
+  // It is said where it was pressed, as the notice is over all the settings, and what comes is reached from there.
+  expect(row("propose").querySelector('[role="status"]')!.textContent).toBe("Preparing it");
+  expect($("[data-settings]")!.contains(document.activeElement)).toBe(true);
+  Object.assign(now.projects.projects[0].repos[0], { proposal: "ready", proposed: proposedDouble });
+  await act(async () => say({ type: "changed" }));
+  await settle(2_100);
+  await click($('[data-deed="see-proposal"]'));
+  await settle(20);
+  expect([at(), row("proposal").dataset.marked]).toEqual([inShop + "#opt-proposal", ""]);
+});
+
+test("a check left with no name whose command begins with a variable takes one", async () => {
+  Object.assign(now.projects.projects[0].repos[0], { proposal: "ready", proposed: { ...proposedDouble, gates: [{ name: "", command: "CI=1 pnpm test", why: "" }] } });
+  await open(inShop);
+  await click($('[data-deed="accept"]'));
+  await settle(30);
+  expect((sent.at(-1)![1] as { gates: string[] }).gates).toEqual(["gate=CI=1 pnpm test"]);
+  expect(all("[data-gate]").map((g) => g.dataset.gate)).toEqual(["gate"]);
 });
 
 const github = (name: string, more = {}) => ({ source: "https://github.com/acme/" + name, shown: "acme/" + name, name, kind: "github" as const, added: false, ...more });
@@ -764,7 +784,7 @@ test("a repository is taken out saying what goes with it, and it can be undone",
   expect($('[data-says="remove"]')!.textContent).not.toContain("the only one");
   await click($('[data-deed="remove-repo"]'));
   await settle(5_200);
-  expect(sent).toEqual([["/settings/repos/remove", { source: "https://github.com/acme/theme" }]]);
+  expect(sent).toEqual([["/settings/repos/drop", { source: "https://github.com/acme/theme" }]]);
   expect(all("[data-open-project]")[1].textContent).toContain("acme/blog · 1 check");
 }, 12_000);
 

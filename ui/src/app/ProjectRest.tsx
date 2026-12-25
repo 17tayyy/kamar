@@ -1,5 +1,7 @@
+import { LoaderCircle } from "lucide-react";
 import type { ReactNode } from "react";
-import type { ListChange, ProjectNow, RepoNow, RepoPart } from "~/data/projectSettings";
+import { repoRef, type ListChange, type ProjectNow, type RepoNow, type RepoPart } from "~/data/projectSettings";
+import type { Inside } from "~/data/settingsAt";
 import { toast } from "~/components/Toast";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -32,6 +34,30 @@ function changeOf(text: string, had: string): ListChange | undefined {
   const [now, before] = [linesOf(text), linesOf(had)];
   const change = { add: now.filter((l) => !before.includes(l)), drop: before.filter((l) => !now.includes(l)) };
   return change.add.length || change.drop.length ? change : undefined;
+}
+
+// Propose asks for a proposal and says there how it goes, as the proposal itself is over all the settings, out of sight.
+function Propose({ r, inside }: { r: RepoNow; inside: Inside }) {
+  const says =
+    r.proposal === "detecting" ? "set.p.proposeReading" : r.proposal === "ready" ? "set.p.proposeReady" : r.proposal === "failed" ? "set.p.proposeFailed" : "set.p.proposeSays";
+  return (
+    <SetLine id="propose" label={t("set.p.propose")} says={<Says name="propose">{t(says)}</Says>}>
+      {r.proposal === "detecting" ? (
+        <span className="flex items-center gap-2 text-app-mut" role="status">
+          <LoaderCircle className="size-4 shrink-0 animate-spin motion-reduce:animate-none" />
+          {t("set.p.proposeWait")}
+        </span>
+      ) : r.proposal === "ready" ? (
+        <button className={cn(plainButton, focus)} data-deed="see-proposal" onClick={() => openSettings("projects", "proposal", inside)} type="button">
+          {t("set.p.proposeSee")}
+        </button>
+      ) : (
+        <button className={cn(plainButton, focus)} data-deed="propose" onClick={() => void askProposal(r.source, r.name)} type="button">
+          {t(r.proposal ? "suggest.again" : "set.p.proposeGo")}
+        </button>
+      )}
+    </SetLine>
+  );
 }
 
 // Rest is what hardly anyone touches of a repository, in its fold.
@@ -148,13 +174,7 @@ export function Rest({
             value={r.verify}
           />
         </SetLine>
-        {!r.proposal && (
-          <SetLine id="propose" label={t("set.p.propose")} says={<Says>{t("set.p.proposeSays")}</Says>}>
-            <button className={cn(plainButton, focus)} data-deed="propose" onClick={() => void askProposal(r.source, r.name)} type="button">
-              {t("set.p.proposeGo")}
-            </button>
-          </SetLine>
-        )}
+        <Propose inside={{ project, repo: repoRef(projects, r) }} r={r} />
       </Group>
       <Group title={t("set.p.g.mcp")}>
         <McpServers r={r} />

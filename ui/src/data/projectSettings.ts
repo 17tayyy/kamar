@@ -151,17 +151,23 @@ export interface KeyPart {
   header?: string;
 }
 
+// specOf writes a check for kamar to read it as it was written: one with no name whose command has an = in its first word,
+// as CI=1 make test, takes the name kamar gives it, or that word would be read as its name.
+export function specOf({ name, command, paths }: { name: string; command: string; paths: string[] }): string {
+  const spec = gateSpec(name, command, paths);
+  return name.trim() || parseGate(spec).command === command.trim() ? spec : gateSpec("gate", command, paths);
+}
+
 export const gateOf = (spec: string, last?: GateNow["last"]): GateNow => ({ ...parseGate(spec), spec, last });
 
 function gatesWith(gates: GateNow[], { was, remove, ...to }: GateChange): GateNow[] {
-  const written = (g: { name: string; command: string; paths: string[] }) => gateSpec(g.name, g.command, g.paths);
   if (was === undefined) {
-    const spec = written({ name: "", command: "", paths: [], ...to });
+    const spec = specOf({ name: "", command: "", paths: [], ...to });
     return gates.some((g) => g.spec === spec) ? gates : [...gates, gateOf(spec)];
   }
   return gates.flatMap((g) => {
     if (g.spec !== was) return g;
-    return remove ? [] : gateOf(written({ name: g.bare ? "" : g.name, command: g.command, paths: g.paths, ...to }), to.command === undefined ? g.last : undefined);
+    return remove ? [] : gateOf(specOf({ name: g.bare ? "" : g.name, command: g.command, paths: g.paths, ...to }), to.command === undefined ? g.last : undefined);
   });
 }
 

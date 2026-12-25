@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -249,8 +250,16 @@ func TestRepositoriesAreAddedAsTheWindowHasThemAndRemovedOneByOne(t *testing.T) 
 			t.Fatal(err)
 		}
 	}
-	if code, body := k.do("POST", "/api/settings/repos/remove", `{"source":"`+one+`"}`); code != http.StatusOK {
+	// The answer has only which one: what the MCP servers of the others are sent stays here.
+	k.repoSet(func(r *config.Repo) {
+		r.MCP = []config.MCPServer{{Name: "faults", Type: config.MCPHTTP, URL: "https://errors.example.com", Headers: map[string]string{"X-Key": "made-up-value"}}}
+	})
+	drop := func() (int, string) { return k.do("POST", "/api/settings/repos/drop", `{"source":"`+one+`"}`) }
+	if code, body := drop(); code != http.StatusOK || strings.TrimSpace(body) != `{"source":"`+one+`"}` {
 		t.Fatalf("removing = %d %s", code, body)
+	}
+	if code, body := drop(); code != http.StatusBadRequest || refusedAs(body) != "repo_gone" || strings.Contains(body, "made-up-value") {
+		t.Errorf("removing it twice = %d %s", code, body)
 	}
 	v, _ := k.window()
 	for _, p := range v.Projects.Projects {
@@ -263,5 +272,51 @@ func TestRepositoriesAreAddedAsTheWindowHasThemAndRemovedOneByOne(t *testing.T) 
 	}
 	if left, _ := k.s.Vault.List(one); len(left) != 1 || left[0].Name != "OTHER_KEY" {
 		t.Errorf("the keys left = %+v", left)
+	}
+}
+
+func TestEachMergeShipsIsSavedAsTheRepositoryKamarFollowsComes(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	from, _ := k.s.Config.Get().Update.From()
+	k.repoSet(func(r *config.Repo) { r.GitHub = from })
+	for channel, usual := range map[string]bool{config.UpdateReleases: false, config.UpdateMain: true} {
+		k.s.Config.Follow(func(config.Update) string { return channel })
+		for _, on := range []bool{!usual, usual} {
+			k.mustPart(`"release":{"on_merge":` + strconv.FormatBool(on) + `}`)
+			v, _ := k.window()
+			now, said := v.Projects.Projects[0].Repos[0].Release, k.repo().Release.OnMerge
+			if now.OnMerge != on || now.OnMergeUsual != usual || (said == nil) != (on == usual) {
+				t.Errorf("with %s, turned to %v: the window has %+v and kamar.yaml says %v", channel, on, now, said)
+			}
+		}
+	}
+}
+
+func TestARepositoryIsNotAddedTwiceByItsAddressAndItsFolder(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	folder := filepath.Join(home, "api")
+	for _, args := range [][]string{{"init", "-q", folder}, {"-C", folder, "remote", "add", "origin", "git@github.com:Acme/api.git"}} {
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	const address = "https://github.com/acme/api.git"
+	for _, first := range []string{address, folder} {
+		k.s.Config.Update(func(c *config.Config) error {
+			c.Repos = []config.Repo{{Source: first, Project: "acme"}}
+			return nil
+		})
+		for _, again := range []string{address, folder} {
+			if code, body := k.do("POST", "/api/settings/repos/add", `{"sources":["`+again+`"]}`); code != http.StatusBadRequest || refusedAs(body) != "repo_there" {
+				t.Errorf("with %s, adding %s = %d %s", first, again, code, body)
+			}
+		}
+		if _, body := k.do("GET", "/api/settings/found", ""); !strings.Contains(body, `"source":"`+folder+`"`) || strings.Contains(body, `"added":false`) {
+			t.Errorf("with %s, found %s", first, body)
+		}
 	}
 }

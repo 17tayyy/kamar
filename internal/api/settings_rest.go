@@ -12,6 +12,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/repos"
 	"github.com/17tayyy/kamar/internal/vault"
 )
@@ -102,6 +103,17 @@ func gitHubName(r config.Repo) string {
 		return gr.String()
 	}
 	return r.GitHub
+}
+
+// originOf is gitHubName, also for a folder whose origin kamar has not noted.
+func originOf(r config.Repo) string {
+	if name := gitHubName(r); name != "" {
+		return name
+	}
+	if gr, ok := github.ParseRemote(repo.Origin(r.Source)); ok {
+		return gr.String()
+	}
+	return ""
 }
 
 // restChange is the part of a change of a repository that is of what the window folds.
@@ -364,15 +376,17 @@ func (s *Server) addReposNow(w http.ResponseWriter, r *http.Request) {
 			refuseChange(w, no("source", err.Error(), map[string]any{"source": raw}))
 			return
 		}
-		name := gitHubName(config.Repo{Source: src})
+		// By its address or in a folder, one on GitHub is the same repository.
+		name := originOf(config.Repo{Source: src})
 		if slices.ContainsFunc(have, func(rp config.Repo) bool {
-			return rp.Source == src || name != "" && strings.EqualFold(gitHubName(rp), name)
+			return rp.Source == src || name != "" && strings.EqualFold(originOf(rp), name)
 		}) {
 			if there = name; there == "" {
 				there = repos.Shown(src)
 			}
 			continue
 		}
+		have = append(have, config.Repo{Source: src})
 		sources = append(sources, src)
 	}
 	switch {
@@ -408,4 +422,23 @@ func (s *Server) addReposNow(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Hub.Publish(Event{Type: "changed"})
 	reply(w, http.StatusOK, map[string]any{"added": out})
+}
+
+// removeRepoNow takes a repository out as removeRepo does, and answers only which: the settings of before, which that one
+// answers with, have the headers and the variables of the MCP servers of the others.
+func (s *Server) removeRepoNow(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Source string `json:"source"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if status, err := s.takeOut(in.Source); status == http.StatusInternalServerError {
+		fail(w, status, err)
+	} else if err != nil {
+		refuseChange(w, err)
+	} else {
+		reply(w, http.StatusOK, map[string]any{"source": in.Source})
+	}
 }

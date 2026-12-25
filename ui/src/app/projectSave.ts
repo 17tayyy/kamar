@@ -89,7 +89,7 @@ export async function addRepos(sources: string[]): Promise<AddedRepo[] | string>
 
 // removeRepo takes a repository out once the time to undo it is over.
 export const removeRepo = (source: string, name: string) =>
-  undoable(t("settings.removing", { name }), () => told("/settings/repos/remove", { source }), { change: onRemoved(source) });
+  undoable(t("settings.removing", { name }), () => told("/settings/repos/drop", { source }), { change: onRemoved(source) });
 
 // saveKey keeps a key, or part of where it goes. Its value goes only to kamar.
 export const saveKey = (source: string, part: KeyPart) =>

@@ -511,6 +511,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/settings/repos/add", s.addReposNow)
 	paired("POST /api/settings/repos/update", s.updateRepo)
 	paired("POST /api/settings/repos/remove", s.removeRepo)
+	paired("POST /api/settings/repos/drop", s.removeRepoNow)
 	paired("POST /api/settings/repos/detect", s.detectRepo)
 	paired("POST /api/settings/repos/suggestion", s.decideSuggestion)
 	paired("GET /api/suggestions", s.suggestions)

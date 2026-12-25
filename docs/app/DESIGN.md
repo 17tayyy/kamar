@@ -442,7 +442,8 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
 - A proposal goes on `app-soft` with each part beside what there is, or under it on a phone: the command that readies the
   copy, how to try it and the checks. A check that would be lost says so in `app-amber` where it is, and all of them are
   named over the buttons. "Change it first" makes fields of what is proposed. It stays as it was left when kamar does not
-  take it. With none, one is asked for in the fold.
+  take it. With none, one is asked for in the fold, whose row stays and says how it goes: that it is being prepared, that
+  it is on top, with a button that goes to it, or that it could not be made.
 - Of an MCP server only the names of its headers or variables are shown. One is changed by writing it whole again, and
   those that are not written stay. A key it names that the repository does not have is said in `app-amber`. How it is
   reached, by its address or with a command, is chosen when it is added.
