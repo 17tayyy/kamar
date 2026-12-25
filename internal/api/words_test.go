@@ -2,10 +2,13 @@ package api
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -306,5 +309,149 @@ func TestAMovedNoteThatLinksToOneThatWaitsWaitsWithIt(t *testing.T) {
 		if w, err := k.s.Store.WordsOn(at); err != nil || w == nil {
 			t.Errorf("%s, the words are not on %s: %v", link, at, err)
 		}
+	}
+}
+
+func TestTeachingAndCorrectingANoteAsTheAppShowsIt(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.s.Config.Update(func(c *config.Config) error {
+		c.Repos = []config.Repo{{Source: "/code/api", Project: "acme"}}
+		return nil
+	})
+	b := memory.Brain{Store: k.s.Store}
+	if _, err := b.Create("acme", []byte(deploy), "PC"); err != nil {
+		t.Fatal(err)
+	}
+	call := func(method, path, body string, want int) map[string]any {
+		t.Helper()
+		code, got := k.do(method, path, body)
+		if code != want {
+			t.Fatalf("%s %s = %d, want %d: %s", method, path, code, want, got)
+		}
+		out := map[string]any{}
+		json.Unmarshal([]byte(got), &out)
+		return out
+	}
+	open := func(ref string) map[string]any {
+		t.Helper()
+		return call("GET", "/api/brain/note?ref="+url.QueryEscape(ref), "", 200)
+	}
+	state := func(n map[string]any) string {
+		w, _ := n["words"].(map[string]any)
+		s, _ := w["state"].(string)
+		return s
+	}
+
+	was := open("deploy")
+	call("POST", "/api/wong/notes/correct", `{"path":"deploy","text":"By hand."}`, 200)
+	n := open("deploy")
+	if n["title"] != was["title"] || n["body"] != was["body"] || state(n) != "rewriting" || n["words"].(map[string]any)["said"] != "By hand." {
+		t.Errorf("while it is written again the app shows %v", n)
+	}
+	if !strings.Contains(n["content"].(string), "Corrected by the user:") {
+		t.Error("its file lacks what the agents read")
+	}
+	if _, body := k.do("GET", "/api/brain", ""); strings.Contains(body, "Corrected by the user") {
+		t.Errorf("the page shows what is for the agents: %s", body)
+	}
+	k.s.Strange.Held = func() string { return "the plan is at 95%" }
+	if got := state(open("deploy")); got != "plan" {
+		t.Errorf("without plan = %q", got)
+	}
+	k.s.Strange.Held = nil
+	w, _ := k.s.Store.WordsOn("projects/acme/deploy.md")
+	k.s.Store.SetRewriting(w.ID, store.WordsFailed, "no answer", 5, time.Time{})
+	if got := state(open("deploy")); got != "failed" {
+		t.Errorf("when it could not = %q", got)
+	}
+	call("POST", "/api/wong/notes/rewrite", `{"path":"deploy"}`, 200)
+	if got := state(open("deploy")); got != "rewriting" {
+		t.Errorf("tried again = %q", got)
+	}
+	call("POST", "/api/wong/notes/undo-correction", `{"path":"deploy"}`, 200)
+	if n := open("deploy"); n["words"] != nil || n["content"] != was["content"] {
+		t.Errorf("undone = %v", n)
+	}
+
+	call("POST", "/api/wong/notes/rename", `{"path":"deploy","name":"ship"}`, 200)
+	call("POST", "/api/wong/notes/correct", `{"path":"projects/acme/deploy.md","text":"By hand, always."}`, 200)
+	if got := state(open("ship")); got != "rewriting" {
+		t.Errorf("corrected by the path it had when the user began = %q", got)
+	}
+	call("POST", "/api/wong/notes/forget", `{"path":"ship"}`, 200)
+	if n := open("ship"); n["gone"] != true || n["title"] != was["title"] {
+		t.Errorf("forgotten = %v", n)
+	}
+	call("POST", "/api/wong/notes/correct", `{"path":"ship","text":"x"}`, 404)
+
+	taught := call("POST", "/api/wong/notes/teach", `{"project":"acme","text":"Prices are shown with taxes. In the cart too."}`, 200)["path"].(string)
+	n = open(taught)
+	if n["title"] != "Prices are shown with taxes." || n["origin"].(map[string]any)["from"] != "user" || n["kind"] != "preference" || n["project"] != "acme" ||
+		n["words"].(map[string]any)["taught"] != true {
+		t.Errorf("what they taught = %v", n)
+	}
+	if last := call("GET", "/api/wong/changes", "", 200)["changes"].([]any)[0].(map[string]any); last["action"] != "taught" {
+		t.Errorf("the history says %v", last["action"])
+	}
+	if mine := call("POST", "/api/wong/notes/teach", `{"text":"Short mails"}`, 200)["path"]; mine != "me/short-mails.md" {
+		t.Errorf("of no project it went to %v", mine)
+	}
+	secret := "ghp_" + strings.Repeat("aB3dE5fG7h", 4)[:36]
+	for _, op := range []string{"teach", "correct"} {
+		got := call("POST", "/api/wong/notes/"+op, `{"path":"`+taught+`","text":"The key is `+secret+`"}`, 422)
+		if got["code"] != "secret" || strings.Contains(got["error"].(string), secret) {
+			t.Errorf("a secret to %s = %v", op, got)
+		}
+	}
+	call("POST", "/api/wong/notes/teach", `{"text":"  "}`, 422)
+
+	// What they taught was known: it goes into that note, and who has it open passes to it.
+	into := call("POST", "/api/wong/notes/teach", `{"project":"acme","text":"The total has the taxes in it"}`, 200)["path"].(string)
+	tw, _ := k.s.Store.WordsOn(into)
+	k.s.Store.SetRewriting(tw.ID, store.WordsRewriting, "", 0, time.Time{})
+	f, _ := k.s.Store.BrainFile(taught)
+	if err := b.TeachInto("librarian", *tw, tw.Sha, taught, f.Sha, false); err != nil {
+		t.Fatal(err)
+	}
+	if n := open(into); n["path"] != taught || !strings.Contains(n["words"].(map[string]any)["said"].(string), "The total") {
+		t.Errorf("the note they taught opens %v", n)
+	}
+}
+
+func TestTheTitleOfACorrectedNoteIsNeverWhatIsForTheAgents(t *testing.T) {
+	k := setupBrain(t)
+	k.fill()
+	k.addRaw("dddd0001", store.Done, `{`+givenNotes+`}`, historyNow.Add(-time.Hour), nil)
+	do := func(op, body string) {
+		t.Helper()
+		if code, said := k.do("POST", "/api/wong/notes/"+op, body); code != http.StatusOK {
+			t.Fatalf("%s = %d %s", op, code, said)
+		}
+	}
+	do("correct", `{"path":"projects/backend/limit.md","text":"It is 200 rows. Since May."}`)
+	var found []struct{ Path, Title, Description string }
+	_, body := k.do("GET", "/api/memory/notes?q=limit", "")
+	if err := json.Unmarshal([]byte(body), &found); err != nil || len(found) != 1 || found[0].Title != "About limit" || !strings.HasPrefix(found[0].Description, "Corrected by the user: It is 200 rows.") {
+		t.Errorf("the search finds %s", body)
+	}
+
+	// Deleted by another, and forgotten by the user.
+	do("delete", `{"path":"projects/backend/limit.md"}`)
+	do("correct", `{"path":"me/short.md","text":"Long is fine."}`)
+	do("forget", `{"path":"me/short.md"}`)
+	for path, want := range map[string]brainGone{
+		"projects/backend/limit.md": {Title: "About limit", brainPlace: brainPlace{Place: "project", Project: "Shop"}},
+		"me/short.md":               {Title: "About short", brainPlace: brainPlace{Place: "me"}},
+	} {
+		var got brainGone
+		_, body := k.do("GET", "/api/brain/note?ref="+url.QueryEscape(path), "")
+		if err := json.Unmarshal([]byte(body), &got); err != nil || !got.Gone || got.Title != want.Title || got.brainPlace != want.brainPlace {
+			t.Errorf("%s opens as %s", path, body)
+		}
+	}
+	n, _ := k.workNotes("dddd0001")
+	if want := "|About short||\n|About limit||\nprojects/backend/cents.md|About cents|decision|"; n.says() != want {
+		t.Errorf("the work knew\n%s\nwant\n%s", n.says(), want)
 	}
 }

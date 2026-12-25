@@ -16,7 +16,7 @@ import { isFree, note, overPanel, type Noting } from "./noting";
 import { createIssue, ownOf, saveIdea } from "./ownActions";
 import { ProjectMark } from "./ProjectMark";
 
-function Choice({ on, phone, onClick, children }: { on: boolean; phone: boolean; onClick: () => void; children: ReactNode }) {
+export function Choice({ on, phone, onClick, children }: { on: boolean; phone: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <button
       aria-pressed={on}
@@ -33,7 +33,7 @@ function Choice({ on, phone, onClick, children }: { on: boolean; phone: boolean;
   );
 }
 
-function Choices({ label, children }: { label: string; children: ReactNode }) {
+export function Choices({ label, children }: { label: string; children: ReactNode }) {
   const id = useId();
   return (
     <>

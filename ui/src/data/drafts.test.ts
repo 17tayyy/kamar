@@ -125,3 +125,34 @@ test("one more of a list waits once, whether it was set aside or comes back", as
   settle(false);
   expect(draftsUnder(point).map(draftOf)).toEqual(["Y"]);
 });
+
+test("a draft kept off the device stays in its box, and out of the device also when it is sent and not taken", async () => {
+  const { draftOf, keepOff, send, setDraft } = await open();
+  const has = () => JSON.stringify({ ...localStorage });
+  setDraft(note, "The key is x");
+  keepOff(note);
+  expect([draftOf(note), has()]).toEqual(["The key is x", "{}"]);
+  setDraft(note, "The key is y");
+  const settle = send(note, "The key is y");
+  expect(draftOf(note)).toBe("");
+  expect(has()).not.toContain("The key");
+  settle(false);
+  expect([draftOf(note), has()]).toEqual(["The key is y", "{}"]);
+  // Once taken, the box keeps on the device what is written next.
+  send(note, "The key is y")(true);
+  setDraft(note, "Short mails");
+  expect(localStorage.getItem(note)).toBe("Short mails");
+});
+
+test("a draft that moves to another box goes before what that one has, and off the device if it was", async () => {
+  const { draftOf, keepOff, moveDraft, setDraft } = await open();
+  setDraft(why, "One.");
+  setDraft(note, "Two.");
+  moveDraft(why, note);
+  expect([draftOf(why), draftOf(note), localStorage.getItem(note)]).toEqual(["", "One.\n\nTwo.", "One.\n\nTwo."]);
+  setDraft(why, "The key is x");
+  keepOff(why);
+  moveDraft(why, note);
+  expect(draftOf(note)).toBe("The key is x\n\nOne.\n\nTwo.");
+  expect(JSON.stringify({ ...localStorage })).toBe("{}");
+});

@@ -84,6 +84,27 @@ func Without(n *note.Note, said string) (*note.Note, bool) {
 	return &out, had
 }
 
+// Bare is a note without the user's words in front, whichever they were: its text quotes them whole.
+func Bare(n *note.Note) *note.Note {
+	for _, l := range []Labels{In(true), In(false)} {
+		rest, ok := strings.CutPrefix(n.Body, "\n"+l.said+"\n\n")
+		if !ok {
+			continue
+		}
+		var said []string
+		for line := range strings.Lines(rest) {
+			quoted, ok := strings.CutPrefix(line, ">")
+			if !ok {
+				break
+			}
+			said = append(said, strings.TrimPrefix(quoted, " "))
+		}
+		n, _ = Without(n, strings.Join(said, ""))
+		break
+	}
+	return n
+}
+
 // Leads says whether what the user said is still in front of a note's description or text, as a file's content has it.
 func Leads(content []byte, said string) bool {
 	n, err := note.Parse(content)

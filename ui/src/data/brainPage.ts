@@ -91,7 +91,7 @@ export interface NoteChange {
 }
 
 export interface NoteOrigin {
-  from: "task" | "pull" | "computer";
+  from: "task" | "pull" | "computer" | "user";
   task?: string;
   title?: string;
   state?: TaskState;
@@ -103,8 +103,19 @@ export interface NoteOrigin {
   day?: string;
 }
 
+// NoteWords is what the user said of a note, correcting it or, with taught, teaching it, and how writing it into the note
+// goes: an agent is at it, it waits for the plan, it could not be done, what it wrote was undone, or it is done.
+export interface NoteWords {
+  said: string;
+  at: string;
+  day: string;
+  taught?: boolean;
+  state: "rewriting" | "plan" | "failed" | "undone" | "done";
+}
+
 export interface NoteWhole extends BrainRow {
   gone?: undefined;
+  words?: NoteWords;
   name: string;
   file: string;
   type?: string;
@@ -126,7 +137,7 @@ export interface NoteWhole extends BrainRow {
   around: { path: string; title: string; kind: ApiKind; how: "superseded_by" | "supersedes" | "links" | "mentions" | "related"; archived?: boolean }[];
 }
 
-export interface NoteGone {
+export interface NoteGone extends BrainPlace {
   gone: true;
   path: string;
   title: string;

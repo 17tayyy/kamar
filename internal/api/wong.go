@@ -142,14 +142,15 @@ func status(fs []wongFinding, verified time.Time) string {
 
 var opActions = map[string]string{"create": "created", "edit": "edited", "rename": "renamed", "move": "moved", "delete": "deleted",
 	"undo": "undone", "archive": "archived", "unarchive": "unarchived", "verify": "verified", "restore": "restored",
-	memory.OpCorrect: "corrected", memory.OpRewrite: "rewritten", memory.OpForget: "forgotten", memory.OpRecover: "recovered"}
+	memory.OpCorrect: "corrected", memory.OpRewrite: "rewritten", memory.OpForget: "forgotten", memory.OpRecover: "recovered",
+	memory.OpTeach: "taught", memory.OpTeachInto: "corrected"}
 
 // opAction is what an operation did to the file of one of its versions, which c describes: a note forgotten or recovered
 // changes the notes that link to it too, which are only edited.
 func opAction(op string, c changeView) string {
 	kind, _, _ := strings.Cut(op, ":")
 	a, ok := opActions[kind]
-	if !ok || a == "deleted" && !c.Deleted || kind == memory.OpForget && !c.Deleted || kind == memory.OpRecover && c.Action != "created" {
+	if !ok || a == "deleted" && !c.Deleted || kind == memory.OpForget && !c.Deleted || kind == memory.OpTeachInto && c.Deleted || kind == memory.OpRecover && c.Action != "created" {
 		return c.Action
 	}
 	return a
@@ -620,6 +621,8 @@ func refused(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(ne, memory.ErrNoNote):
 		fail(w, http.StatusNotFound, ne)
+	case errors.Is(ne, memory.ErrSecret):
+		reply(w, http.StatusUnprocessableEntity, map[string]string{"error": ne.Error(), "code": "secret"})
 	case errors.Is(ne, memory.ErrChanged), errors.Is(ne, memory.ErrTaken), errors.Is(ne, memory.ErrNotLatest):
 		fail(w, http.StatusConflict, ne)
 	default:
@@ -675,6 +678,7 @@ func (s *Server) restoreChange(w http.ResponseWriter, r *http.Request) {
 // noteOp is a note operation the app asks for, by what it says to do.
 type noteOp struct {
 	Path        string   `json:"path"`
+	Project     string   `json:"project"`
 	Base        string   `json:"base"`
 	Name        string   `json:"name"`
 	Description string   `json:"description"`
@@ -722,13 +726,19 @@ func (s *Server) noteOp(w http.ResponseWriter, r *http.Request) {
 	case "delete":
 		out["op"], err = b.DeleteNote(who, in.Path)
 	case "correct":
-		out["path"], out["op"], err = s.Strange.CorrectNote(who, in.Path, in.Text)
+		if in.Path, err = s.noteNow(in.Path); err == nil {
+			out["path"], out["op"], err = s.Strange.CorrectNote(who, in.Path, in.Text)
+		}
+	case "teach":
+		out["path"], out["op"], err = s.Strange.TeachNote(r.Context(), who, strings.TrimSpace(in.Project), in.Text)
 	case "undo-correction":
 		out["op"], err = b.UndoCorrection(who, in.Path)
 	case "rewrite":
 		err = s.Strange.RewriteAgain(in.Path)
 	case "forget":
-		out["path"], out["op"], err = s.Strange.ForgetNote(who, in.Path)
+		if in.Path, err = s.noteNow(in.Path); err == nil {
+			out["path"], out["op"], err = s.Strange.ForgetNote(who, in.Path)
+		}
 	case "recover":
 		out["path"], out["op"], err = b.Recover(who, in.Path)
 	case "new":
@@ -756,6 +766,20 @@ func (s *Server) noteOp(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Hub.Publish(Event{Type: "changed"})
 	reply(w, http.StatusOK, out)
+}
+
+// noteNow is the path a note has now, by one it had when the user began to write of it, or what they gave when it is none.
+func (s *Server) noteNow(ref string) (string, error) {
+	now, err := s.brainNow()
+	if err != nil {
+		return "", err
+	}
+	if _, ok := now.sn.Resolve(ref); !ok {
+		if life := now.lives.Last(ref); life != nil && !life.Gone {
+			return life.Path, nil
+		}
+	}
+	return ref, nil
 }
 
 // wordsView is what the user said of a note: that they corrected it, in which words, or had it forgotten, when, and for a

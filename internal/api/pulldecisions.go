@@ -11,11 +11,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/wong/memory/note"
+
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/memory"
+	infront "github.com/17tayyy/kamar/internal/memory/lead"
 	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
@@ -35,8 +38,34 @@ type pullQuestions struct {
 	Questions []watch.Question `json:"questions"`
 }
 
-// questionsOf are the questions about the decisions the brief of a pull request found, of the kinds kamar asks about.
+// questionsOf are the questions about the decisions the brief of a pull request found, of the kinds kamar asks about, as
+// the user reads them: a decision they corrected that no agent wrote again yet is cited as it was, as in all the app.
 func (s *Server) questionsOf(ctx context.Context, p store.Pull, answers map[string]store.PullAnswer, public bool) pullQuestions {
+	notes := s.decisionNotes(ctx, p.Repo)
+	for i, d := range notes {
+		if was, corrected := beforeCorrected(d); corrected {
+			notes[i].Description = was
+		}
+	}
+	return s.questionsCiting(notes, p, answers, public)
+}
+
+// beforeCorrected is the description a decision had before the user corrected it, when no agent wrote it again yet: what
+// they said is still in front of its note.
+func beforeCorrected(d memory.DecisionNote) (string, bool) {
+	if !infront.RE.MatchString(d.Content) {
+		return "", false
+	}
+	n, err := note.Parse([]byte(d.Content))
+	if err != nil {
+		return "", false
+	}
+	was := infront.Bare(n).Description
+	return was, was != n.Description
+}
+
+// questionsCiting are those of questionsOf with these notes as the decisions of the brain.
+func (s *Server) questionsCiting(notes []memory.DecisionNote, p store.Pull, answers map[string]store.PullAnswer, public bool) pullQuestions {
 	out := pullQuestions{Pull: fmt.Sprintf("%s#%d", p.Repo, p.Pull.Number), Repo: p.Repo, Number: p.Pull.Number, Title: p.Pull.Title,
 		Author: p.Pull.Author, Task: p.TaskID, Public: public, Questions: []watch.Question{}}
 	var b factory.Brief
@@ -44,7 +73,7 @@ func (s *Server) questionsOf(ctx context.Context, p store.Pull, answers map[stri
 	if len(p.Brief) == 0 || json.Unmarshal(p.Brief, &b) != nil || !b.Good() || len(kinds) == 0 {
 		b = factory.Brief{}
 	}
-	if qs := watch.Questions(b, kinds, s.decisionNotes(ctx, p.Repo), answers, p.TaskID != ""); qs != nil {
+	if qs := watch.Questions(b, kinds, notes, answers, p.TaskID != ""); qs != nil {
 		out.Questions = qs
 	}
 	// When the task can never go on, nobody can have it change a decision: neither kamar nor the user.
@@ -298,7 +327,8 @@ func (s *Server) DecideAlone(ctx context.Context, repo string, number int) {
 		}
 	}
 	var changes []watch.Question
-	for _, q := range s.questionsOf(ctx, p, mine, s.publicFor(ctx)(p.Repo)).Questions {
+	// The task's agent reads the user's words too.
+	for _, q := range s.questionsCiting(s.decisionNotes(ctx, p.Repo), p, mine, s.publicFor(ctx)(p.Repo)).Questions {
 		if q.Answer != nil || q.Ask.Recommended == watch.OptionTalk {
 			continue
 		}
@@ -471,7 +501,14 @@ func (s *Server) answerPull(ctx context.Context, repo string, number int, id str
 			}
 			a.Task = p.TaskID
 		} else {
-			a.Draft = watch.DraftComment(d, note, q.Cites, public, s.Strange != nil && s.Strange.SpeaksSpanish())
+			why := q.Cites
+			if why != nil {
+				if _, corrected := beforeCorrected(*why); corrected {
+					// The user said that it is not so: it is no reason to give the author.
+					why = nil
+				}
+			}
+			a.Draft = watch.DraftComment(d, note, why, public, s.Strange != nil && s.Strange.SpeaksSpanish())
 		}
 	}
 	if kamarChanged && a.Choice == store.AnswerKeep {

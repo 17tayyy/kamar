@@ -13,7 +13,7 @@ import { AutoPage, AutoTop } from "./Auto";
 import { useAutoBeside } from "./autoView";
 import { boardBeside, type Around, type Beside } from "./beside";
 import { BoardPage, BoardTop } from "./Board";
-import { BrainPage } from "./Brain";
+import { BrainPage, BrainTop } from "./Brain";
 import { useBrainBeside } from "./brainView";
 import { HistoryPage, HistoryTop } from "./History";
 import { useHistoryBeside } from "./historyView";
@@ -142,6 +142,8 @@ export const appPages: AppPage[] = [
     whole: {
       path: brainAsks,
       show: (data, frame) => createElement(BrainPage, { data, frame }),
+      top: () => createElement(BrainTop),
+      phoneTop: "words",
       moved: elsewhere,
       useBeside: useBrainBeside,
     },

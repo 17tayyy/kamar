@@ -14,10 +14,12 @@ import (
 	"time"
 
 	wongmemory "github.com/17tayyy/wong/memory"
+	"github.com/17tayyy/wong/memory/note"
 	"github.com/17tayyy/wong/memory/secrets"
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/memory"
+	infront "github.com/17tayyy/kamar/internal/memory/lead"
 	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -64,6 +66,27 @@ func (s *Server) memoryShelves(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"shelves": shelves})
 }
 
+// saidInFront is what the user said of each note they corrected, which goes in front of it until an agent writes it again.
+func (s *Server) saidInFront() (map[string]string, error) {
+	words, err := s.Store.NoteWords()
+	if err != nil {
+		return nil, err
+	}
+	said := map[string]string{}
+	for _, w := range words {
+		if w.Kind == store.Corrected && !w.Taught() {
+			said[w.Path] = w.Said
+		}
+	}
+	return said, nil
+}
+
+// foundNote is a note with its title as the app shows it, without what the user said of it in front.
+type foundNote struct {
+	memory.Summary
+	Title string `json:"title"`
+}
+
 func (s *Server) memoryNotes(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	notes, err := s.brain().Typed(q.Get("shelf"), q.Get("archived") == "1", q.Get("q"))
@@ -71,7 +94,17 @@ func (s *Server) memoryNotes(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	reply(w, http.StatusOK, notes)
+	said, err := s.saidInFront()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	found := make([]foundNote, len(notes))
+	for i, n := range notes {
+		bare, _ := infront.Without(&note.Note{Name: n.Name, Description: n.Description}, said[n.Path])
+		found[i] = foundNote{n, memory.TitleOf(bare)}
+	}
+	reply(w, http.StatusOK, found)
 }
 
 type versionView struct {
