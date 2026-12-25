@@ -12,9 +12,9 @@ const other = (key: string, section: string, page: string, label: string, desc: 
 const folded = true;
 const model = { form: "model", max: 80 };
 
-export const repoDouble = (name: string, more: Partial<RepoNow> = {}): RepoNow => ({
-  source: "https://github.com/" + name,
-  name,
+export const repoDouble = (source: string, more: Partial<RepoNow> = {}): RepoNow => ({
+  source,
+  name: source.split("/").slice(-2).join("/"),
   automerge: false,
   protected: [".github/**"],
   lines: 400,
@@ -85,7 +85,7 @@ export function settingsDouble(): SettingsData {
           name: "shop",
           author: "",
           repos: [
-            repoDouble("acme/shop", {
+            repoDouble("https://github.com/acme/shop", {
               automerge: true,
               gates: [{ ...gateOf("test[backend/**]=pnpm test"), last: { ok: true, at: "2026-12-20T10:00:00Z", task: "t1" } }, gateOf("lint=pnpm lint")],
               found: [gateOf("types=pnpm check")],
@@ -96,7 +96,10 @@ export function settingsDouble(): SettingsData {
         {
           name: "blog",
           author: "Ada <ada@example.com>",
-          repos: [repoDouble("acme/blog", { automerge: true, gates: [gateOf("test=make test")] }), repoDouble("acme/theme", { proposal: "ready", missing: true })],
+          repos: [
+            repoDouble("https://github.com/acme/blog", { automerge: true, gates: [gateOf("test=make test")] }),
+            repoDouble("https://github.com/acme/theme", { proposal: "ready", missing: true }),
+          ],
         },
       ],
       automerge: { protected: [".github/**"], lines: 400 },

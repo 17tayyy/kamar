@@ -425,6 +425,20 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
 - "Find a setting" has the results in the place of the section, by section: each its name and its sentence. Pressing one
   opens its section, unfolds it and marks its row with `app-sel` for a moment. The search of the app finds them too. A
   section or a setting that is asked for, in either, takes the place of the results and empties the field.
+- Projects has one in each row: its mark, its name, its repositories in mono, how many checks they pass and, at the right,
+  whether what is theirs goes in alone, "goes in alone in 1 of 2" when not all do; without checks nothing does. What is
+  wrong with a repository, or a proposal that waits, goes under it in `app-amber`.
+- A project opens in the place of the list, with its mark and its name on top and an arrow to go back. With several
+  repositories, the first thing is which one, as few names to press. Then, in this order: Go in alone, Checks, Keys, Work,
+  what leads to the rest of the repository, and once for all of them the name of the project and who signs its commits. The
+  address adds `settings-project=<name>` and `settings-repo=<owner/name>`, or its source when two have that name.
+- A check and a key have two buttons in sight, to change them and to take them out, 44 px each on a phone. To change them
+  unfolds their fields under their row. A new one, and the value of a key, are the only things with a button to save; half
+  written, they go with the window.
+- The value of a key is never shown. It stays in its field when kamar does not take it, and is not written on the device.
+  Taking a key out asks first, as its value cannot be seen again.
+- "Find a setting" has the settings of each project, by their name and that of the project, and says of which it is. The
+  search of the app has them only when the project is named.
 - A mistake in `kamar.yaml` is said at the top of the window, over all of it, on `app-red-soft`.
 
 ## The plan

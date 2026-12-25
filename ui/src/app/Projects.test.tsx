@@ -369,7 +369,7 @@ test("what an alert opens is in the window, and a repository that is gone says s
 });
 
 test("two repositories with one name are told by their owner", async () => {
-  now.projects.projects.push({ name: "theme", author: "", repos: [repoDouble("other/theme")] });
+  now.projects.projects.push({ name: "theme", author: "", repos: [repoDouble("https://github.com/other/theme")] });
   await open("/settings/repos/theme/quality");
   expect(all("[data-open-project]")).toHaveLength(3);
   await open("/settings/repos/other%2Ftheme/quality");
@@ -385,6 +385,9 @@ test("the search finds a setting of a project by its name and that of the projec
   await settle(20);
   expect(at()).toBe(inShop + "#opt-base");
   expect(row("base").dataset.marked).toBe("");
+  // Each says of which project it is.
+  await find("branch it starts");
+  expect(all("[data-hit]").map((h) => h.lastElementChild!.previousElementSibling!.lastElementChild!.textContent)).toEqual(["shop", "blog · acme/blog", "blog · acme/theme"]);
   await find("theme");
   expect(all("[data-hit]").map((h) => h.dataset.hit)).toEqual(["repo:https://github.com/acme/theme"]);
   await find("payments");

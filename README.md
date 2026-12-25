@@ -128,7 +128,7 @@ request and release of those repositories. The app keeps all of it in `kamar.yam
 folder, which you can also write by hand; kamar reads it again when it changes. An agent changes
 one of kamar's own settings with `set_setting`, once you agree: it saves that one alone, over what
 the file has at that moment, as the settings of the new app do, so two saved that way at once are
-both kept. The Settings page of today still saves a whole block at a time, such as `prompt_notes`,
+both kept; what the new app changes of a repository, such as one of its checks, goes alone too. The Settings page of today still saves a whole block at a time, such as `prompt_notes`,
 as it last read it, so what changed in that block since then is lost. The file looks like this:
 
 ```yaml

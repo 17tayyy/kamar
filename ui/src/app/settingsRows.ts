@@ -140,8 +140,9 @@ export interface Hit {
   // row is that of one of the window, none for the section itself, and to the address of what is not in the window.
   row?: string;
   to?: string;
-  // inside is the project it is of.
+  // inside is the project it is of, and alike says that each project has one like it, as nothing asked names this one.
   inside?: Inside;
+  alike?: boolean;
 }
 
 // The pages of before that are found by their name too, by the section they go with: those a section not made yet leads to
@@ -179,7 +180,9 @@ export function hitsOf(data: SettingsData | undefined, query: string): Hit[] {
   // A setting of a project is found by its own name, alone or with that of its project.
   const ofProject = (key: string, says: string, repo: string, row: ProjectRow, project: string, inside: Inside) => {
     const label = t(`set.p.${row}`);
-    if (words.some((w) => plain(label).includes(w)) && has([label, project, repo].join(" "))) found.push({ hit: { key, label, says, section: "projects", row, inside }, at: 0 });
+    const alike = has(label);
+    if (alike || (words.some((w) => plain(label).includes(w)) && has([label, project, repo].join(" "))))
+      found.push({ hit: { key, label, says, section: "projects", row, inside, alike }, at: 0 });
   };
   for (const id of order) look({ key: "section:" + id, label: sectionName(id), says: t("set.section"), section: id, to: isHere(id) ? undefined : elsewhere[id] });
   for (const { label, to } of settingsPages()) {
