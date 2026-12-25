@@ -69,6 +69,8 @@ start `kamar serve` again, which keeps the measure of those that have none.
 - The page asks again at most every 20 s, unless the user does something.
 - What a pull request lacked to go in on its own as it merged is kept in the table `merge_misses`, and why each round was
   needed in `task_measures`, both as it happens: one that merged before kamar kept it is «it is not known».
+- A task written by hand with no row in `task_costs` is measured from its report as `kamar serve` starts, over what was
+  written for it in `task_measures`: write that once it is up.
 - The unfolded row leaves the address only once kamar answers that there is none, not while the page still has the week before.
 - The cases of the counts are in `internal/api/performance_test.go` and `slow_test.go`, and the looks in
   `ui/src/app/Performance.test.tsx` and `Slow.test.tsx`.
