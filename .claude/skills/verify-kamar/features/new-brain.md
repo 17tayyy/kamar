@@ -158,6 +158,8 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
     409 when that change is not the last one or can no longer be undone, with the `code` `taken` when another note has its name.
   - A name and its links: with a note that links to it, `/wong/notes/rename` one, undo that, undo the undoing and go back to its first
     version: each time the link of the other says the name the note has, and among the changes of the other there is only «Changed a link».
+    With a new note at its old name, by `/wong/notes/new`, the renaming has no `[data-turn]`; made just as it is pressed, a notice says that
+    another note has the name.
 - **The addresses.** `"goto=/settings/brain?view=notes&find=plain-words" "wait=[data-work=\"note:me/plain-words.md\"]"`;
   `"goto=/settings/brain?view=history" "wait=[data-brain-past]"`, and with `&change=<seq>`, or at `/memory/changes/<seq>`,
   `"wait=[data-unfolded=<seq>]"`. With the switch off, `"goto=/brain"` shows Settings › Brain, and those three the history of always.
