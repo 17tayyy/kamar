@@ -759,7 +759,14 @@ test("without GitHub it says so and leads to Connections, and with nothing yet i
   expect(asked).not.toContain("/settings/found");
   await click($('[data-deed="look"]'));
   await settle(20);
-  expect($('[data-github="none"] a')!.getAttribute("href")).toBe("/settings/github");
+  const connect = $<HTMLAnchorElement>('[data-github="none"] a')!;
+  expect(connect.getAttribute("href")).toBe("/pulls?settings=connections/github");
+  await click(connect);
+  await settle(20);
+  expect([at(), $("[data-settings]")!.dataset.settings]).toEqual(["/pulls?settings=connections/github", "connections"]);
+  await open("/pulls?settings=projects");
+  await click($('[data-deed="look"]'));
+  await settle(20);
   await type(named("Its address"), "~/code/api");
   expect($<HTMLButtonElement>('[data-deed="add-typed"]')!.disabled).toBe(false);
   found = "failed";

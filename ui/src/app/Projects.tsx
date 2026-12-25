@@ -21,7 +21,7 @@ import { Remove, Rest } from "./ProjectRest";
 import { refused, renameProject, saveAuthor, savePart } from "./projectSave";
 import { isFolded } from "./restRows";
 import { Written } from "./SettingsFields";
-import { openSettings, stayAt, toProjects } from "./settingsNav";
+import { openSettings, settingsLink, stayAt, toListOf } from "./settingsNav";
 import { block, h3, Note, Read, Says, SetLine, under, useWanted } from "./SettingsRow";
 
 interface Opened {
@@ -55,7 +55,7 @@ export function Projects({ data, inside, seek, fresh }: { data: SettingsData; in
     // What the device kept may be of before it was added.
     return fresh ? (
       <Message icon={FolderX} text={t("set.p.goneSays")} title={t("set.p.gone", { name: inside.repo ?? inside.project ?? "" })}>
-        <button className={cn(plainButton, focus)} data-to-projects="" onClick={toProjects} type="button">
+        <button className={cn(plainButton, focus)} data-to-projects="" onClick={() => toListOf("projects")} type="button">
           {t("set.p.back")}
         </button>
       </Message>
@@ -282,7 +282,7 @@ function Work({ data, r }: { data: SettingsData; r: RepoNow }) {
             <Says>{t(`set.p.issues.${r.issues || "auto"}`)}</Says>
             {r.issues === "linear" && data.agents.sources.linear.state === "missing" && (
               <Says name="missing">
-                <a className={cn(under, focus)} {...link("/settings/linear")}>
+                <a className={cn(under, focus)} {...settingsLink("connections/linear")}>
                   {t("set.missing", { what: "Linear" })}
                 </a>
               </Says>

@@ -1,16 +1,14 @@
 import { Check, LoaderCircle, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "~/data/api";
-import { elsewhere } from "~/data/settingsAt";
 import type { Found } from "~/data/work";
 import { t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
-import { link } from "~/router";
 import { ago } from "~/work/format";
 import { focus, mainButton, plainButton } from "./look";
 import { Named, Typed } from "./ProjectForm";
 import { addRepos } from "./projectSave";
-import { openSettings } from "./settingsNav";
+import { openSettings, settingsLink } from "./settingsNav";
 import { h3, Says, under } from "./SettingsRow";
 
 // AddProject has the repositories kamar finds on its computer and on GitHub, to choose one or several, and a field for the
@@ -102,7 +100,7 @@ export function AddProject({ first, close }: { first?: boolean; close?: () => vo
           {github?.state !== "ok" && (
             <p className="mt-4 wrap-anywhere rounded-app-row bg-app-amber-soft px-3 py-2 text-app-amber text-app-sm phone:text-app" data-github={github?.state}>
               {github?.state === "none" ? t("set.p.addNoGitHub") : t("settings.githubFailed", { why: github?.problem ?? "" })}{" "}
-              <a className={cn(under, focus)} {...link(elsewhere.connections)}>
+              <a className={cn(under, focus)} {...settingsLink("connections/github")}>
                 {t("set.p.addConnect")}
               </a>
             </p>

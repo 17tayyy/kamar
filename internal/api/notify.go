@@ -547,19 +547,31 @@ type subscriptionView struct {
 
 // pushState says what the device needs to take notifications: the server's key, and the subscriptions it has.
 func (s *Server) pushState(w http.ResponseWriter, r *http.Request) {
-	d := r.Context().Value(deviceKey{}).(store.Device)
-	out := map[string]any{"ready": s.PushKeys != nil, "subscriptions": []subscriptionView{}}
-	if s.PushKeys == nil {
-		reply(w, http.StatusOK, out)
-		return
-	}
-	out["key"] = s.PushKeys.Public()
-	subs, err := s.Store.Subscriptions(d.ID)
+	out, err := s.pushOf(r.Context().Value(deviceKey{}).(store.Device))
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	views := make([]subscriptionView, 0, len(subs))
+	reply(w, http.StatusOK, out)
+}
+
+// pushView is the key a device subscribes with, none when this kamar cannot push, and the subscriptions it has.
+type pushView struct {
+	Ready         bool               `json:"ready"`
+	Key           string             `json:"key,omitempty"`
+	Subscriptions []subscriptionView `json:"subscriptions"`
+}
+
+func (s *Server) pushOf(d store.Device) (pushView, error) {
+	out := pushView{Ready: s.PushKeys != nil, Subscriptions: []subscriptionView{}}
+	if s.PushKeys == nil {
+		return out, nil
+	}
+	out.Key = s.PushKeys.Public()
+	subs, err := s.Store.Subscriptions(d.ID)
+	if err != nil {
+		return out, err
+	}
 	for _, sub := range subs {
 		v := subscriptionView{Endpoint: sub.Endpoint, Created: sub.Created, Error: sub.Error}
 		if u, err := url.Parse(sub.Endpoint); err == nil {
@@ -569,10 +581,9 @@ func (s *Server) pushState(w http.ResponseWriter, r *http.Request) {
 			at := sub.Sent
 			v.Sent = &at
 		}
-		views = append(views, v)
+		out.Subscriptions = append(out.Subscriptions, v)
 	}
-	out["subscriptions"] = views
-	reply(w, http.StatusOK, out)
+	return out, nil
 }
 
 func (s *Server) subscribe(w http.ResponseWriter, r *http.Request) {

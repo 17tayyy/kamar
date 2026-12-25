@@ -3,8 +3,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { Button } from "~/components/ui/button";
 import { again, often } from "~/data/api";
 import { useKept } from "~/data/kept";
-import { agentsWeek, elsewhere, insideOf, isHere, whole, type Here, type Section } from "~/data/settingsAt";
+import { agentsWeek, elsewhere, insideOf, isHere, placeAt, whole, type Connection, type Here, type Section } from "~/data/settingsAt";
 import { windowPath, type Catalogued, type SettingNow, type SettingsData } from "~/data/settingsWindow";
+import { toast } from "~/components/Toast";
 import { t } from "~/i18n";
 import { desktop, updateDesktop } from "~/lib/desktop";
 import { typing } from "~/lib/shortcuts";
@@ -22,9 +23,12 @@ import { focus, iconButton, plainButton, row as barRow, touchButton } from "./lo
 import { ProjectMark } from "./ProjectMark";
 import { choiceName, Control, isWide } from "./SettingsFields";
 import { Projects, projectOpen } from "./Projects";
-import { closeSettings, inWindow, openSettings, putBehind, toGeneral, toList, toProjects, useAsked } from "./settingsNav";
+import { Connections, GitHub, Linear, Trackers } from "./SettingsConnections";
+import { Devices } from "./SettingsDevices";
+import { cameBack, closeSettings, inWindow, openSettings, putBehind, settingsLink, toGeneral, toList, toListOf, useAsked } from "./settingsNav";
+import { Hidden, Morning, ThisDevice } from "./SettingsNotices";
 import { block, Fold, h3, Read, Says, SetLine, under, useWanted } from "./SettingsRow";
-import { hitsOf, rowsOf, sectionGroups, sectionName, wordsOf, type Group, type Hit, type Own, type Row } from "./settingsRows";
+import { connectionName, hitsOf, rowsOf, sectionGroups, sectionName, wordsOf, type Group, type Hit, type Own, type Row } from "./settingsRows";
 
 // isUnder says that something else is open over the window, such as a question or the list of a setting: Escape is its.
 function isUnder(box: HTMLElement): boolean {
@@ -70,11 +74,22 @@ export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
   const { data, error, fresh } = useKept<SettingsData>(windowPath, often);
   const [q, setQ] = useState("");
   const box = useRef<HTMLDivElement>(null);
+  const [came, setCame] = useState("");
+  // Before the window keeps the address it opened by.
+  useEffect(() => setCame(cameBack()), []);
   const keys = useWindow(box);
   const asked = useAsked();
   const hash = useHash();
   const there = at in elsewhere ? elsewhere[at as keyof typeof elsewhere] : undefined;
-  const section: Here | undefined = isHere(at) ? at : phone ? undefined : "general";
+  const place = placeAt(at);
+  const section: Here | undefined = place?.section ?? (phone ? undefined : "general");
+  const connection = place?.inside;
+  useEffect(() => {
+    if (!came || !fresh || !data) return;
+    setCame("");
+    if (came === "connected" && data.connections.github.connected) toast(t("gh.done"));
+    else toast(t("set.c.github.failed"), { kind: "error" });
+  }, [came, fresh, data]);
   useLayoutEffect(() => {
     if (there) navigate(there, true);
     else if (!inWindow(at) || (at === whole && !phone)) toGeneral();
@@ -84,15 +99,16 @@ export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
   const inside = insideOf(useAddress());
   const opened = section === "projects" ? projectOpen(data?.projects.projects ?? [], inside) : undefined;
   const one = opened === "gone" ? undefined : opened;
-  const isInside = section === "projects" && !!(inside.project || inside.repo);
+  // listed is the section whose list has what is open, to go back to.
+  const listed = section === "projects" && (inside.project || inside.repo) ? section : connection && "connections";
   // What was pressed goes with the list it was in: the focus stays in the window.
   useEffect(() => {
     if (document.activeElement === document.body) box.current?.focus();
-  }, [at, isInside, one?.repo.proposal]);
+  }, [at, listed, one?.repo.proposal]);
 
   const pick = (hit: Hit) => {
     if (hit.to) navigate(hit.to);
-    else openSettings(hit.section, hit.row, hit.inside);
+    else openSettings(hit.place ?? hit.section, hit.row, hit.inside);
   };
   const finding = !!q.trim();
   const hits = finding ? <Found hits={hitsOf(data, q)} pick={pick} /> : undefined;
@@ -146,8 +162,10 @@ export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
   const body = data ? (
     section === "projects" ? (
       <Projects data={data} fresh={fresh} inside={inside} seek={asked} />
+    ) : section === "devices" ? (
+      <Devices devices={data.devices} />
     ) : (
-      section && <SectionRows data={data} key={section} section={section} seek={asked} />
+      section && <SectionRows connection={connection} data={data} key={at} section={section} seek={asked} />
     )
   ) : error ? (
     <Message icon={PlugZap} text={error} title={t("frame.failed")}>
@@ -202,12 +220,12 @@ export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
             {!phone && list}
             <div className="flex min-w-0 flex-1 flex-col">
               <header className={cn("flex h-14 shrink-0 items-center gap-2", phone ? "ps-1 pe-1" : "ps-7 pe-3.5")}>
-                {(phone || (isInside && !finding)) && (
+                {(phone || (listed && !finding)) && (
                   <button
-                    aria-label={t(isInside ? "set.p.back" : "set.back")}
+                    aria-label={t(listed === "projects" ? "set.p.back" : listed ? "set.c.back" : "set.back")}
                     className={cn(phone ? touchButton : iconButton, !phone && "-ms-2", focus)}
                     data-back=""
-                    onClick={isInside ? toProjects : toList}
+                    onClick={() => (listed ? toListOf(listed) : toList())}
                     type="button"
                   >
                     <ChevronLeft />
@@ -215,7 +233,9 @@ export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
                 )}
                 <h1 className="flex min-w-0 flex-1 items-center gap-2 font-semibold text-base phone:text-lg">
                   {!finding && one && <ProjectMark at={one.at} name={one.project.name} />}
-                  <span className="truncate">{finding ? t("set.results") : (one?.project.name ?? (section && sectionName(section)))}</span>
+                  <span className="truncate">
+                    {finding ? t("set.results") : (one?.project.name ?? (connection ? connectionName(connection) : section && sectionName(section)))}
+                  </span>
                 </h1>
                 {shut}
               </header>
@@ -286,10 +306,18 @@ function Found({ hits, pick }: { hits: Hit[]; pick: (hit: Hit) => void }) {
 
 const rowId = (key: string) => anchor(key).slice("opt-".length);
 
-function SectionRows({ data, section, seek }: { data: SettingsData; section: Catalogued; seek: number }) {
-  const { groups, folded } = rowsOf(data, section);
-  const n = data[section].settings.filter((s) => s.folded).length;
-  const changed = data[section].folded_changed;
+// Top is what the connections have that is no setting, over those of the one that is open.
+function Top({ now, connection }: { now: SettingsData["connections"]; connection?: Connection }) {
+  if (connection === "github") return <GitHub now={now} />;
+  if (connection === "linear") return <Linear now={now} />;
+  return connection ? <Trackers now={now} /> : <Connections now={now} />;
+}
+
+function SectionRows({ data, section, connection, seek }: { data: SettingsData; section: Catalogued; connection?: Connection; seek: number }) {
+  const { groups, folded } = section === "connections" && !connection ? { groups: [], folded: [] } : rowsOf(data, section, connection);
+  const hidden = folded.flatMap((g) => g.rows).flatMap((r) => r.setting ?? []);
+  const n = hidden.length;
+  const changed = hidden.filter((s) => s.changed).length;
   const box = useRef<HTMLDivElement>(null);
   const isFolded = (row: string) => folded.some((g) => g.rows.some((r) => rowId(r.key) === row));
   const [open, setOpen] = useState(false);
@@ -297,14 +325,17 @@ function SectionRows({ data, section, seek }: { data: SettingsData; section: Cat
   useWanted(box, seek, (row) => isFolded(row) && setOpen(true));
   return (
     <div ref={box}>
+      {section === "connections" && <Top connection={connection} now={data.connections} />}
       {groups.map((g) => (
         <Rows data={data} group={g} key={g.title ?? ""} section={section} />
       ))}
-      <Fold changed={changed} n={n} open={open} setOpen={setOpen}>
-        {folded.map((g) => (
-          <Rows data={data} group={g} key={g.title ?? ""} section={section} />
-        ))}
-      </Fold>
+      {folded.length > 0 && (
+        <Fold changed={changed} n={n} open={open} setOpen={setOpen}>
+          {folded.map((g) => (
+            <Rows data={data} group={g} key={g.title ?? ""} section={section} />
+          ))}
+        </Fold>
+      )}
     </div>
   );
 }
@@ -328,6 +359,14 @@ const needs: Record<string, (data: SettingsData) => boolean> = {
   "pull_decisions.kinds": (d) => valueOf(d.agents.settings, "pull_decisions.mode") !== "off",
   "librarian.at": (d) => isOn(d.agents.settings, "librarian.on"),
   learn_notes: (d) => isOn(d.agents.settings, "learn"),
+  "notify.release.day": (d) => isOn(d.notices.settings, "notify.on.releases"),
+  "notify.release.at": (d) => isOn(d.notices.settings, "notify.on.releases") && valueOf(d.notices.settings, "notify.release.day") !== "off",
+  "notify.release.pulls": (d) => isOn(d.notices.settings, "notify.on.releases"),
+  "notify.release.days": (d) => isOn(d.notices.settings, "notify.on.releases"),
+  "notify.webhook.secret": (d) => !!valueOf(d.notices.settings, "notify.webhook.url"),
+  "notify.desktop.command": (d) => isOn(d.notices.settings, "notify.desktop.on"),
+  "github.web": (d) => !d.connections.github.held,
+  "github.api": (d) => !d.connections.github.held,
 };
 const valueOf = (settings: SettingNow[], key: string) => settings.find((s) => s.key === key)?.value;
 const isOn = (settings: SettingNow[], key: string) => valueOf(settings, key) === true;
@@ -342,10 +381,11 @@ const sources: Record<string, ["github" | "linear", string]> = {
 
 function SetRow({ row, data, section }: { row: Row; data: SettingsData; section: Catalogued }) {
   const { setting: s, own } = row;
+  if (own === "device") return <ThisDevice push={data.notices.push} />;
   const wide = isWide(s);
   const off = !!s && needs[s.key]?.(data) === false;
   const [from, name] = (s && sources[s.key]) || [];
-  const missing = from && section !== "general" && data[section].sources[from].state === "missing";
+  const missing = from && (section === "agents" || section === "auto") && data[section].sources[from].state === "missing";
   return (
     <SetLine
       id={rowId(row.key)}
@@ -357,16 +397,25 @@ function SetRow({ row, data, section }: { row: Row; data: SettingsData; section:
           {s?.changed && <Says name="default">{t("set.default", { value: defaultOf(s) })}</Says>}
           {missing && (
             <Says name="missing">
-              <a className={cn(under, focus)} {...link("/settings/" + from)}>
+              <a className={cn(under, focus)} {...settingsLink("connections/" + from)}>
                 {t("set.missing", { what: name! })}
               </a>
             </Says>
           )}
+          {off && (s.key === "github.web" || s.key === "github.api") && <Says name="held">{t("set.held")}</Says>}
         </>
       }
       wide={wide}
     >
-      {s ? <Control s={s} /> : <OwnControl data={data} own={own!} />}
+      {!s ? (
+        <OwnControl data={data} own={own!} />
+      ) : s.key === "notify.summary" ? (
+        <Morning s={s} />
+      ) : s.key.startsWith("notify.webhook.") ? (
+        <Hidden label={row.label} s={s} secret={data.notices.settings.find((o) => o.key === "notify.webhook.secret")} />
+      ) : (
+        <Control s={s} />
+      )}
     </SetLine>
   );
 }
@@ -377,6 +426,7 @@ function defaultOf(s: SettingNow): string {
   const v = s.default;
   if (words) return words;
   if (typeof v === "boolean") return t(v ? "opt.on" : "opt.off").toLowerCase();
+  if (s.key === "notify.summary") return t("opt.off").toLowerCase();
   if (Array.isArray(v)) return v.map((x) => choiceName(s.key, String(x))).join(", ") || t("opt.none");
   if (typeof v === "number") return s.percent ? `${Math.round(v * 100)} %` : [v, unit].filter(Boolean).join(" ");
   return v ? choiceName(s.key, String(v)) : t("opt.none");
@@ -420,6 +470,7 @@ function OwnControl({ own, data: { general, auto, file } }: { own: Own; data: Se
     );
   if (own === "version") return <Read>{general.update?.version ?? "–"}</Read>;
   if (own === "file") return <Read>{file}</Read>;
+  if (own === "looking") return <Read>{t("set.looking.always")}</Read>;
   if (own === "pauses") {
     const { five_hour_percent: five, week_percent: week } = auto.pauses;
     return <Read>{[five && t("set.pauses.five", { n: five }), week && t("set.pauses.week", { n: week })].filter(Boolean).join(" · ") || t("set.pauses.never")}</Read>;

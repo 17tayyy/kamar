@@ -425,6 +425,26 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
 - "Find a setting" has the results in the place of the section, by section: each its name and its sentence. Pressing one
   opens its section, unfolds it and marks its row with `app-sel` for a moment. The search of the app finds them too. A
   section or a setting that is asked for, in either, takes the place of the results and empties the field.
+- What is no setting, such as a device, a key or an error tracker, is a row as well: its name with a mark of how it is, a
+  sentence and its buttons at the right. What is written in it opens under it. Removing is undone from its notice, and so
+  is what a setting keeps and never shows whole, as the webhook and its secret. What is written anew meanwhile takes its
+  place once kamar takes it; refused, the old one is on its way out again, with its notice.
+- **Notifications.** On top, whether this device gets them, with what can be done: turn them on, try one or turn them off.
+  When it cannot, it says why and what to do, with no button. Then "At once", a switch for each of the six types; "Once a
+  day", the morning summary, whose hour shows while it is on; and that the other devices keep quiet while the user looks at
+  kamar, which is only read. The rest is folded.
+- **Devices.** This one first. How to add another is always there, with the address to copy. The computers that work for kamar
+  go apart, under them, until Computers has them.
+- **Connections.** One row each for GitHub, Linear and the error trackers, with how it is: green when it works, red when
+  something is wrong, neutral when it is not connected or kamar does not know yet. With keys only for some owners, GitHub's
+  is as one that works; how each is, it says inside. Pressing one opens it inside, at `settings=connections/<name>`, with an
+  arrow to go back.
+- An error tracker never says that it works: kamar only knows when a guard fails to read it, and then its row has that alert on
+  `app-red-soft`, with what to do. It is saved whole, with a button, as half of one is of no use, and it says before saving
+  which guards a new name leaves without it.
+- A key is never shown, nor the address of the webhook, of which only the server is said. To change one it is written again,
+  and what is written is not kept on the device. Another key of GitHub starts by whose it is, and never takes the place of
+  one there is: that one is changed in its row.
 - Projects has one in each row: its mark, its name, its repositories in mono, how many checks they pass and, at the right,
   whether what is theirs goes in alone, "goes in alone in 1 of 2" when not all do; without checks nothing does. What is
   wrong with a repository, or a proposal that waits, goes under it in `app-amber`. One an agent is still reading for, or
@@ -456,9 +476,9 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
   the only one. It asks nothing, as the notice undoes it.
 - A check, a key and an MCP server have two buttons in sight, to change them and to take them out, 44 px each on a phone.
   To change them unfolds their fields under their row. A new one, the value of a key and the headers or variables of a
-  server are the only things with a button to save; half written, they go with the window.
+  server have a button to save, as an error tracker has; half written, they go with the window.
 - The value of a key is never shown. It stays in its field when kamar does not take it, and is not written on the device.
-  Taking a key out asks first, as its value cannot be seen again.
+  Taking a key out of a project asks first, as its value cannot be seen again.
 - Under the addresses of a key it says who gets its value without them, the agents, and with them, nobody. To leave without
   addresses a key that had them asks first, as its field may be empty only to write another.
 - "Find a setting" has the settings of each project, by their name and that of the project, and says of which it is. The

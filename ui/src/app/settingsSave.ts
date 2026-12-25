@@ -1,6 +1,7 @@
 import { toast } from "~/components/Toast";
-import { act } from "~/data/act";
+import { act, undoable, type Held } from "~/data/act";
 import { api, ApiError } from "~/data/api";
+import type { Change } from "~/data/live";
 import { windowPath, withValue, type SettingNow, type SettingsData } from "~/data/settingsWindow";
 import { t, type Key } from "~/i18n";
 import { wordsOf } from "./settingsRows";
@@ -27,6 +28,8 @@ export function whyNot(s: SettingNow, e: unknown): string {
       return said("set.no.type." + (data.whole ? "whole" : data.type)) ?? t("set.no.other", { why: e.message });
     case "form":
       return said("set.no.form." + data.form) ?? t("set.no.other", { why: e.message });
+    case "connected":
+      return t("set.held");
     case "empty":
       return t("set.no.empty");
     case "file":
@@ -35,13 +38,22 @@ export function whyNot(s: SettingNow, e: unknown): string {
   return t("set.no.other", { why: e.message });
 }
 
+// trackerRefused is why kamar did not take an error tracker, and which of its fields is wrong.
+export function trackerRefused(e: unknown): { field?: string; why: string } {
+  if (!(e instanceof ApiError)) return { why: t("set.no.lost") };
+  const { field, repeats } = (e.data.data || {}) as { field?: string; repeats?: number };
+  if (e.data.code === "gone") return { why: t("set.t.no.gone") };
+  if (e.data.code === "file") return { why: t("set.no.file") };
+  if (repeats) return { field: "name", why: t("set.t.no.repeats") };
+  return { field, why: said("set.t.no." + field) ?? t("set.no.other", { why: e.message }) };
+}
+
 export const refuse = (s: SettingNow, why: string) => void toast(why, { kind: "error", sub: wordsOf(s).label });
 
 // The changes of one setting go to kamar one after another, for the last to be the one that stays.
 const last = new Map<string, Promise<unknown>>();
 
-// saveSetting keeps a setting: it shows at once, and goes back with the reason when kamar does not take it.
-export function saveSetting(s: SettingNow, value: unknown) {
+function send(s: SettingNow, value: unknown) {
   const run = () =>
     api("/settings/one", { key: s.key, value }).catch((e) => {
       throw new Error(whyNot(s, e));
@@ -51,5 +63,44 @@ export function saveSetting(s: SettingNow, value: unknown) {
     s.key,
     sent.catch(() => {}),
   );
-  return act(() => sent, { change: (path, data) => (path === windowPath ? withValue(data as SettingsData, s.key, value) : data), sub: wordsOf(s).label });
+  return sent;
 }
+
+// saveSetting keeps a setting: it shows at once, and goes back with the reason when kamar does not take it.
+export function saveSetting(s: SettingNow, value: unknown) {
+  return anew(s.key, () => {
+    const sent = send(s, value);
+    return act(() => sent, { change: (path, data) => (path === windowPath ? withValue(data as SettingsData, s.key, value) : data), sub: wordsOf(s).label });
+  });
+}
+
+// What is on its way out, by its name: how to hold it, and how to take out what was to go with it.
+const leaving = new Map<string, { hold: () => Held | undefined; rest?: () => void }>();
+
+// removing takes out what cannot be read again once the time to undo it is over. rest takes out what goes with it when
+// something new has its place before that.
+export function removing(name: string, says: string, run: () => Promise<unknown>, change: Change, rest?: () => void) {
+  leaving.set(name, { hold: undoable(says, run, { change }), rest });
+}
+
+// anew writes something in the place of what may be on its way out, which waits meanwhile, still out of sight. Once kamar
+// takes the new one, the old one is gone; when it does not, the old one is on its way out again, with its notice, once no
+// other is being written in its place.
+export async function anew(name: string, save: () => Promise<boolean>): Promise<boolean> {
+  const old = leaving.get(name);
+  const held = old?.hold();
+  const took = await save();
+  if (!took) held?.again();
+  else if (held?.drop()) old?.rest?.();
+  return took;
+}
+
+// removeSetting empties a setting kamar does not say whole, and with it those that go with it.
+export const removeSetting = (s: SettingNow, says: string, ...also: SettingNow[]) =>
+  removing(
+    s.key,
+    says,
+    () => send(s, ""),
+    (path, data) => (path === windowPath ? [s, ...also].reduce((all, { key }) => withValue(all, key, ""), data as SettingsData) : data),
+    () => also.forEach((one) => void saveSetting(one, "")),
+  );

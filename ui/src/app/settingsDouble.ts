@@ -126,9 +126,52 @@ export function settingsDouble(): SettingsData {
       header: "Authorization: Bearer",
       deps: usualDeps,
     },
-    others: [
-      other("notify.contact", "notices", "notifications", "Contact for the push services", "Where they write to when something is wrong."),
-      other("autostart.fallback", "computers", "factory", "If its computer is off", "Where an automatic task goes meanwhile."),
-    ],
+    notices: {
+      folded_changed: 0,
+      settings: [
+        one("notify.on.serious", "yes_no", true, "Something serious", "An error in production that is new."),
+        one("notify.on.question", "yes_no", true, "A question", "A task asks you something."),
+        one("notify.on.secret", "yes_no", true, "A missing secret", "A task waits for a secret only you have."),
+        one("notify.on.pull", "yes_no", true, "A pull request that waits for your OK", "Once it has nothing left to do on it."),
+        one("notify.on.failed", "yes_no", true, "Something did not work out", "With why."),
+        one("notify.on.report", "yes_no", true, "A report is ready", "For you to read."),
+        one("notify.on.releases", "yes_no", true, "Next releases", "What main has not deployed.", { folded }),
+        one("notify.summary", "time", "off", "Daily summary", "Once a day.", { options: ["off"] }),
+        one("notify.release.day", "one_of", "mon", "Next releases each week", "The day of the week.", {
+          folded,
+          options: ["mon", "tue", "wed", "thu", "fri", "sat", "sun", "off"],
+        }),
+        one("notify.release.at", "time", "09:00", "Time of the weekly release notice", "The time of that day.", { folded }),
+        one("notify.webhook.url", "text", "", "Webhook", "An address kamar posts each notice to.", { folded, form: "address" }),
+        one("notify.webhook.secret", "text", false, "Webhook secret", "kamar signs each body with it.", { folded, form: "secret" }),
+        one("notify.desktop.on", "yes_no", false, "System notifications", "On the computers that run kamar worker.", { folded }),
+        one("notify.contact", "text", "", "Contact for the push services", "Where they write to when something is wrong.", { folded, form: "contact" }),
+      ],
+      push: { ready: true, key: "AQAB", subscriptions: [] },
+    },
+    devices: {
+      devices: [
+        { id: "d1", name: "Chrome on Linux", paired: "2026-10-01T10:00:00Z", seen: "2026-10-05T10:00:00Z", this: true, notified: false },
+        { id: "d2", name: "iPhone", paired: "2026-10-01T10:00:00Z", seen: "2026-10-04T10:00:00Z", this: false, notified: true },
+      ],
+      computers: [{ id: "d3", name: "desk", paired: "2026-10-01T10:00:00Z", seen: "2026-10-05T10:00:00Z", this: false, notified: false }],
+    },
+    connections: {
+      folded_changed: 0,
+      settings: [
+        one("github_token_notice", "number", 14, "Notice before a token expires", "How many days before.", { whole: true, min: 1, max: 90, unit: "days" }),
+        one("github.web", "text", "https://git.example.com", "Address of GitHub", "Where you open GitHub.", { folded, form: "site" }),
+        one("github.api", "text", "", "Address of its API", "Where GitHub answers programs.", { folded, form: "https" }),
+        one("linear.label", "text", "kamar", "Label", "An open issue with this label becomes a task."),
+        one("linear.every", "duration", "", "Look for issues every", "How often kamar asks Linear.", { min: "30s" }),
+        one("github.label", "text", "kamar", "Label on GitHub", "An open issue with this label becomes a task."),
+        one("github.every", "duration", "", "Look for issues on GitHub every", "How often kamar asks GitHub.", { min: "30s" }),
+      ],
+      github: { web: "https://git.example.com", connected: false, accounts: null, keys: [{ name: "github:acme", owner: "acme", state: "saved", who: "octocat" }], held: true },
+      linear: { state: "missing" },
+      trackers: [{ name: "production", url: "https://errors.example.com", secret_name: "ERRORS_TOKEN", guards: ["New errors"], alerts: [] }],
+      tracker_kinds: ["sentry", "other"],
+    },
+    others: [other("autostart.fallback", "computers", "factory", "If its computer is off", "Where an automatic task goes meanwhile.")],
   };
 }
