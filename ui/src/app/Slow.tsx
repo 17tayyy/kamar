@@ -57,7 +57,7 @@ const failOf = (w: SlowWork) => lower(whyWords(w.why)) || t("perf.slow.other");
 const each = (n: number, why: string) => t("perf.slow.in", { n, why });
 
 // whyOf says in words why the works of a row are in it. A work may count in more than one reason.
-export function whyOf({ row, works }: SlowRow, off?: boolean): string {
+function whyOf({ row, works }: SlowRow, off?: boolean): string {
   switch (row) {
     case "rounds": {
       const n = median(works.map((w) => w.rounds ?? 0)).toLocaleString(locale);
