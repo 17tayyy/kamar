@@ -57,7 +57,7 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
   'fill=[data-row=chat-idle] input::45m' press=Enter 'fill=[data-row=generated] textarea::**/a.lock' 'click=[data-settings] header
   h1' sleep=600 shot=duration 'goto=/pulls?settings=agents' 'wait=[data-row=rounds]' shot=after`. Then `$V api GET
   /settings/window | jq '[.general, .agents, .auto | .settings[] | select(.changed) | {key, value}]'` has them.
-- **A project.** Not run yet: it is written from the tests of the window. `VK_SIZE=1440x900 $V browse settings-project $NEW
+- **A project.** `VK_SIZE=1440x900 $V browse settings-project $NEW
   'goto=/pulls?settings=projects' 'wait=[data-open-project=demo]' sleep=400 shot=list 'click=[data-open-project=demo]'
   'wait=[data-row=automerge]' sleep=400 shot=project 'click=[data-row=automerge] [role=switch]' 'wait=[data-row=lines] [inert]'
   sleep=200 shot=off 'click=[data-row=automerge] [role=switch]' 'fill=[aria-label="Add a folder"]::pay/**'
@@ -68,7 +68,17 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
   'click=[data-confirm] [data-deed=sure]' 'gone=[data-key=PAY_KEY]' 'fill=[aria-label="Branch it starts from"]::develop' press=Enter
   'fill=[aria-label="Name of the project"]::shop' press=Enter 'expect=[data-settings] h1::shop' sleep=600 shot=renamed`. The run's
   `kamar.yaml` starts with `automerge: safe`, so the first press turns it off and the second one on. Then `$V api GET
-  /settings/window | jq '.projects.projects'` has it all, and `kamar.yaml` only those lines changed. The same with `VK_SIZE=390x844 VK_TOUCH=1`.
+  /settings/window | jq '.projects.projects'` has it all, and in `kamar.yaml` only those lines changed, besides the `strange:` block
+  kamar writes with the browser's zone and language the first time one comes. The same with `VK_SIZE=390x844 VK_TOUCH=1`, which
+  leaves the same file.
+- **Projects the seed has not.** Clone `$RUN/src/demo` beside it and write the copies in the run's `kamar.yaml`: two with one
+  `project:`, one with no `gates:` and one whose folder is not there. A `package.json` with a `test` script gives a check that was
+  seen in its files. A few seconds later the list says "goes in alone in 1 of 2", the proposal that waits and what kamar does not
+  find. Written with a program, `brain: {off: true}` has to keep `off` as it is: `false` there is a `kamar.yaml` that is wrong.
+- **The addresses of a repository.** With `<source>` escaped as `encodeURIComponent` does, `goto=/settings/repos/<source>/quality`
+  and `/secrets`, and `goto=/settings/secrets?repo=<source>`, open that project in the window; `/settings/repos/<source>` is still its page.
+- **A name that is taken.** `'fill=[aria-label="Name of the project"]::<another>' press=Enter 'expect=[aria-live=polite]::already'`:
+  the field has again the name it had.
 - **Two of a repository at once.** `$V api POST /settings/repo '{"source":"<source>","gate":{"name":"a","command":"make a"}}' & $V api POST
   /settings/repo '{"source":"<source>","gate":{"name":"b","command":"make b"}}' & $V mcp base edit_repo
   '{"repo":"demo","base":"develop"}'; wait`: the three are there.
