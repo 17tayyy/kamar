@@ -251,13 +251,13 @@ test("a row unfolds its works in its place, one row at a time, and says of each 
 
 test("a reason keeps its first letter, which may be of a name", async () => {
   const works = [
-    work("f1", { kind: "failed", why: "the computer running it, PC-Casa, stopped answering at 2026-12-22T10:00:00Z", why_code: "computerGone" }),
+    work("f1", { kind: "failed", why: "the computer running it, Workstation, stopped answering at 2026-12-22T10:00:00Z", why_code: "computerGone" }),
     work("f2", { kind: "failed", why: "Claude Code is not signed in: run claude", why_code: "signedOut" }),
   ];
   answers["/performance"] = performance([{ row: "failed", works }]);
   await open(page + "?slow=failed");
-  expect(says("failed", "why")).toMatch(/^In 1, PC-Casa has not answered since .+ · in 1, Claude Code is not signed in/);
-  expect(owns("failed")).toEqual([expect.stringMatching(/^PC-Casa has not/), expect.stringMatching(/^Claude Code is not/)]);
+  expect(says("failed", "why")).toMatch(/^In 1, Workstation has not answered since .+ · in 1, Claude Code is not signed in/);
+  expect(owns("failed")).toEqual([expect.stringMatching(/^Workstation has not/), expect.stringMatching(/^Claude Code is not/)]);
 });
 
 test("a reason several works share is said without what is of each, and with no gap for it", async () => {
