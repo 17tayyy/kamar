@@ -104,7 +104,7 @@ function Ready({ r, p }: { r: RepoNow; p: ProposedNow }) {
       <h3 className={h3}>{t("suggest.title", { repo: r.name })}</h3>
       {p.notes && (
         <div className="mb-2.5 wrap-anywhere text-app-mut text-app-sm phone:text-app">
-          <Markdown text={p.notes} />
+          <Markdown className="text-[length:inherit]" text={p.notes} />
         </div>
       )}
       <Both

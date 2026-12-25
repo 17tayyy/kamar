@@ -57,22 +57,22 @@ export function AddProject({ first, close }: { first?: boolean; close?: () => vo
       <h3 className={h3}>{t(first ? "set.p.addFirst" : "set.p.add")}</h3>
       <Says>{t("set.p.addSays")}</Says>
       <form
-        className="mt-3.5 flex items-end gap-2 phone:flex-col phone:items-stretch"
+        className="mt-3.5 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-2 phone:grid-cols-1"
         onSubmit={(e) => {
           e.preventDefault();
           void add([typed.trim()].filter(Boolean));
         }}
       >
-        <div className="min-w-0 flex-1">
-          <Named label={t("set.p.addAddress")}>
-            <Typed label={t("set.p.addAddress")} placeholder="https://github.com/acme/api" set={setTyped} value={typed} />
-          </Named>
-        </div>
-        <button className={cn(plainButton, focus)} data-deed="add-typed" disabled={busy || !typed.trim()} type="submit">
+        <Named label={t("set.p.addAddress")}>
+          <Typed label={t("set.p.addAddress")} placeholder="https://github.com/acme/api" set={setTyped} value={typed} />
+        </Named>
+        <button className={cn(plainButton, "phone:order-last phone:mt-2.5", focus)} data-deed="add-typed" disabled={busy || !typed.trim()} type="submit">
           {t("set.p.addOne")}
         </button>
+        <div className="col-span-full mt-0.5">
+          <Says>{t("set.p.addAddressSays")}</Says>
+        </div>
       </form>
-      <Says>{t("set.p.addAddressSays")}</Says>
       {why && (
         <p className="mt-2.5 wrap-anywhere rounded-app-row bg-app-red-soft px-3 py-2 text-app-red text-app-sm phone:text-app" data-why="" role="alert">
           {why}
