@@ -193,8 +193,7 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 	settled, came := map[string]bool{}, map[string]store.LearnedNote{}
 	for _, n := range before {
 		came[n.Shelf+"/"+n.Name] = n
-		// One dropped for its name alone is judged when a reviewer reads it.
-		settled[n.Shelf+"/"+n.Name] = n.Outcome == store.NoteKept || n.Outcome == store.NoteDropped && n.Path != pathNamed(n.Shelf, n.Name)
+		settled[n.Shelf+"/"+n.Name] = n.Outcome == store.NoteKept || n.Outcome == store.NoteDropped && !n.Unjudged
 	}
 	now := s.clock().UTC()
 	b := memory.Brain{Store: s.Store}
@@ -247,7 +246,7 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 					if was, ok := came[shelf+"/"+stem]; ok && (was.Outcome != store.NoteWaiting || was.Path != "") {
 						continue
 					}
-					ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, "ya-en-cerebro", "the brain has a note of that name, "+taken, taken
+					ln.Outcome, ln.Reason, ln.Why, ln.Path, ln.Unjudged = store.NoteDropped, "ya-en-cerebro", "the brain has a note of that name, "+taken, taken, true
 					break
 				}
 				ln.Reason, ln.Why = store.WaitsChange, v.Why

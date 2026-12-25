@@ -310,6 +310,30 @@ func TestANoteThatWaitedAndKamarKeptLaterLeavesTheProposal(t *testing.T) {
 	}
 }
 
+func TestAChangeTheReviewerTurnedDownIsNotProposedAgain(t *testing.T) {
+	s, state := librarianFixture(t, config.Config{})
+	ctx := context.Background()
+	task := reviewed(t, s, deployAgain, keepDeploy, false)
+	if n := learnedOf(t, s, task.ID)["deploy"]; n.Outcome != store.NoteWaiting || n.Path != "projects/api/deploy.md" {
+		t.Fatalf("the change = %+v", n)
+	}
+	// The same reason and the same path as a note nobody judged.
+	say(t, state, "review", map[string]any{"verdicts": []map[string]any{{"n": 1, "keep": false, "reason": "ya-en-cerebro", "why": "deploy says it"}}})
+	if n, err := s.ReviewWaiting(ctx, reviewBatch); n != 1 || err != nil {
+		t.Fatalf("ReviewWaiting = %d, %v", n, err)
+	}
+	s.Learned(ctx, task.ID)
+	if n := learnedOf(t, s, task.ID)["deploy"]; n.Outcome != store.NoteDropped || n.Reason != "ya-en-cerebro" || n.Why != "deploy says it" || n.Path != "projects/api/deploy.md" {
+		t.Errorf("the change, once the task goes on = %+v", n)
+	}
+	if ps, _ := s.Store.PendingOf(task.ID); len(ps) != 0 {
+		t.Errorf("the change turned down waits again: %+v", ps)
+	}
+	if f, _ := s.Store.BrainFile("projects/api/deploy.md"); string(f.Content) != deployNote {
+		t.Errorf("the note changed:\n%s", f.Content)
+	}
+}
+
 func TestANoteNobodyJudgedWithTheNameOfOneOfTheBrainIsSaidNotKept(t *testing.T) {
 	s, _ := setup(t)
 	ctx := context.Background()

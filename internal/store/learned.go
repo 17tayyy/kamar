@@ -45,6 +45,9 @@ type LearnedNote struct {
 	Proposal    string    `json:"proposal,omitempty"`
 	At          time.Time `json:"at"`
 	Stale       time.Time `json:"stale,omitzero"`
+	// Unjudged says that it was dropped only because the brain had a note of its name, with nobody judging it: a reviewer
+	// that does later may still have it change that one.
+	Unjudged bool `json:"unjudged,omitempty"`
 }
 
 // learnedFlag is the flag that keeps what came of the notes of a task, after its id.
