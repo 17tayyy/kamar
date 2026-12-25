@@ -204,12 +204,17 @@ func whyTold(told string) (why, said string) {
 			return k.why, ""
 		}
 	}
+	return WhyUser, firstSaid(told)
+}
+
+// firstSaid is the first line of what the user asked in what a task was told.
+func firstSaid(told string) string {
 	line, _, _ := strings.Cut(asked(told), "\n")
-	if text := []rune(strings.TrimSpace(line)); len(text) > saidMost {
-		return WhyUser, string(text[:saidMost-1]) + "…"
-	} else {
-		return WhyUser, string(text)
+	text := []rune(strings.TrimSpace(line))
+	if len(text) > saidMost {
+		return string(text[:saidMost-1]) + "…"
 	}
+	return string(text)
 }
 
 // saidMost is how many characters are kept of the first line of what the user asked.
@@ -236,17 +241,29 @@ func (s *Store) Measures(ids []string) (map[string]Measure, error) {
 	return out, err
 }
 
-// SpokenTo are the tasks of ids the user, or a session of theirs, told something: to go on, or while it worked.
-func (s *Store) SpokenTo(ids []string) (map[string]bool, error) {
+// Spoken is one time the user, or a session of theirs, told a task something. To go on, After is how the task stood and
+// Round the round it went on to, as Reply has them; while it worked there is neither, and Said is the first line of it.
+type Spoken struct {
+	Task  string
+	After State
+	Round int
+	Said  string
+}
+
+// SpokenTo is every time the user, or a session of theirs, told the tasks of ids something, by task, in order.
+func (s *Store) SpokenTo(ids []string) (map[string][]Spoken, error) {
 	list := jsonList(ids)
-	found, err := many(s.read, `SELECT task FROM task_replies WHERE by != ? AND task IN (SELECT value FROM json_each(?))
-		UNION SELECT task FROM task_messages WHERE sender = '' AND task IN (SELECT value FROM json_each(?))`, func(row scanner) (string, error) {
-		var id string
-		return id, row.Scan(&id)
+	found, err := many(s.read, `SELECT task, after, round, '' AS text, at FROM task_replies WHERE by != ? AND task IN (SELECT value FROM json_each(?))
+		UNION ALL SELECT task, '', 0, text, at FROM task_messages WHERE sender = '' AND task IN (SELECT value FROM json_each(?)) ORDER BY at`, func(row scanner) (Spoken, error) {
+		var sp Spoken
+		var text, at string
+		err := row.Scan(&sp.Task, &sp.After, &sp.Round, &text, &at)
+		sp.Said = firstSaid(strings.TrimSpace(text))
+		return sp, err
 	}, ByKamar, list, list)
-	out := make(map[string]bool, len(found))
-	for _, id := range found {
-		out[id] = true
+	out := map[string][]Spoken{}
+	for _, sp := range found {
+		out[sp.Task] = append(out[sp.Task], sp)
 	}
 	return out, err
 }
@@ -304,4 +321,21 @@ func (s *Store) MergeMissOf(repo string, number int) (MergeMiss, bool, error) {
 	}
 	m.At = parse(at)
 	return m, err == nil, err
+}
+
+// MergeMisses are what the pull requests of refs lacked as they merged, of those kamar kept it of.
+func (s *Store) MergeMisses(refs []PullRef) (map[PullRef]MergeMiss, error) {
+	found, err := many(s.read, `SELECT repo, number, task, code, detail, at FROM json_each(?) r CROSS JOIN merge_misses
+		ON repo = r.value ->> '$.repo' AND number = r.value ->> '$.number'`, func(row scanner) (MergeMiss, error) {
+		var m MergeMiss
+		var at string
+		err := row.Scan(&m.Repo, &m.Number, &m.Task, &m.Code, &m.Detail, &at)
+		m.At = parse(at)
+		return m, err
+	}, jsonList(refs))
+	out := make(map[PullRef]MergeMiss, len(found))
+	for _, m := range found {
+		out[PullRef{Repo: m.Repo, Number: m.Number}] = m
+	}
+	return out, err
 }

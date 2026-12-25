@@ -8,6 +8,10 @@ export const touchButton = "grid size-app-touch shrink-0 cursor-pointer place-it
 
 export const badge = "grid h-4.25 min-w-4.75 shrink-0 place-items-center rounded-app-badge bg-app-green-soft px-1.25 font-semibold text-2xs text-app-green tabular-nums";
 
+// box holds the rows of a list of a page, and heading goes over it.
+export const box = "overflow-hidden rounded-app-card border border-app-line bg-app-card shadow-app";
+export const heading = "mt-7 mb-2.25 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold phone:text-app-touch";
+
 export const popRow =
   "flex h-app-touch w-full min-w-0 cursor-pointer items-center gap-3 rounded-app-badge px-2 text-start font-medium text-app-touch active:bg-app-hov aria-pressed:bg-app-sel [&>svg]:size-4.5 [&>svg]:shrink-0 [&>svg]:text-app-mut";
 
