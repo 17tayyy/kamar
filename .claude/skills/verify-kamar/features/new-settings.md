@@ -27,10 +27,11 @@ is saved alone. Today's app keeps its settings as pages, at their own addresses.
 - `settings-mcp`: `mcp` in `POST /api/settings/repo` changes one server, told by `was`; `set` writes headers or variables whole and
   `unset` takes them out. The window has their `names` and the `missing` keys, and no value of any.
 - `settings-proposal`: what an agent proposes is over the settings of its repository, beside what there is, to accept, change
-  first or dismiss; with none, the fold asks for one.
+  first or dismiss; with none, the fold asks for one, and its row says how it goes and leads to it.
 - `settings-add`: "Add" under the list looks for the repositories of kamar's computer and of GitHub, and takes an address;
-  `POST /api/settings/repos/add` answers with each as the window has it.
-- `settings-remove`: the last row of a repository takes it out once the time to undo it is over.
+  `POST /api/settings/repos/add` answers with each as the window has it. One of GitHub is the same by its address and in a folder.
+- `settings-remove`: the last row of a repository takes it out once the time to undo it is over. `POST
+  /api/settings/repos/drop` answers only its `source`: `/remove`, of today's app, answers with all the settings.
 - `settings-known`: it does not wait for GitHub nor Linear: `sources` says whose each key was, and when, or `unknown`.
 - `settings-one`: `POST /api/settings/one` saves one setting by its key and answers how it is now. Two at once, by it or by
   `set_setting`, are both kept.
@@ -92,7 +93,8 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
   `goto=/settings/secrets?repo=<source>` open that project in the window, and `goto=/settings/repos` the list.
 - **A proposal, asked for and accepted.** The double answers one with `sh setup.sh`, how to try it and two checks. `VK_SIZE=1440x900 $V
   browse settings-proposal $NEW 'goto=/pulls?settings=projects&settings-project=demo' 'click=[data-fold]' 'wait=[data-row=propose]'
-  sleep=300 shot=fold 'click=[data-deed=propose]' 'wait=[data-part=gates]' sleep=300 shot=proposal 'click=[data-deed=edit-proposal]'
+  sleep=300 shot=fold 'click=[data-deed=propose]' 'expect=[data-row=propose] [role=status]::Preparing it' sleep=300 shot=asking
+  'click=[data-deed=see-proposal]' 'wait=[data-part=gates]' sleep=600 shot=proposal 'click=[data-deed=edit-proposal]'
   'fill=[data-part=setup] textarea::sh setup.sh --quiet' sleep=200 shot=changed 'click=[data-deed=accept]'
   'gone=[data-note=proposal]' sleep=600 shot=accepted`. In `kamar.yaml` the setup, the verify and the gates of `demo` are those.
 - **An MCP server with a key.** `$V browse settings-mcp $NEW 'goto=/pulls?settings=projects&settings-project=demo#opt-mcp'
