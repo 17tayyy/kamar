@@ -229,6 +229,19 @@ func (c Client) BrainChanges(ctx context.Context, since int64) (BrainPage, error
 	return out, err
 }
 
+// BrainVersion asks for what a file of the brain said at a version, none when the server does not have it, or is too old
+// to be asked.
+func (c Client) BrainVersion(ctx context.Context, path, sha string) ([]byte, error) {
+	var out struct {
+		Content []byte `json:"content"`
+	}
+	code, err := c.do(ctx, http.MethodGet, "/api/brain/version?"+url.Values{"path": {path}, "sha": {sha}}.Encode(), "", nil, &out)
+	if code == http.StatusNotFound {
+		return nil, nil
+	}
+	return out.Content, err
+}
+
 // BrainPush sends what this computer changed in its copy of the brain.
 func (c Client) BrainPush(ctx context.Context, uploads []BrainUpload) ([]BrainResult, error) {
 	var out struct {

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/17tayyy/wong/memory/graph"
 	"github.com/17tayyy/wong/memory/note"
 
 	"github.com/17tayyy/kamar/internal/store"
@@ -151,22 +152,52 @@ func (sn *Snapshot) named(shelf, name, except string) bool {
 	return false
 }
 
-// SameNote says whether the file at to, which reads data, is the note that was at from when a computer moved it, last at
-// the version sha: it has its name, or what it said under another.
-func SameNote(to string, data []byte, from, sha string) bool {
+// Alike says how much the file at to, which reads data, is the note that was at from, last at the version sha, once a
+// computer moved it: 1 when it has its name, or says what it said under another; less when it has neither but is still on
+// its subject; and 0 when it is another note. was are the versions to know it by, each with the name the note had in it,
+// which may not be its file's.
+func Alike(to string, data []byte, from, sha string, was ...[]byte) float64 {
 	if path.Base(to) == path.Base(from) || store.Sha(data) == sha {
-		return true
+		return 1
 	}
 	n, err := note.Parse(data)
 	if err != nil {
-		return false
+		return 0
 	}
 	if n.Name == stemOf(from) {
-		return true
+		return 1
 	}
-	n.Name = stemOf(from)
-	was, err := n.Marshal()
-	return err == nil && store.Sha(was) == sha
+	says := func(name string) string {
+		as := *n
+		as.Name = name
+		text, err := as.Marshal()
+		if err != nil {
+			return ""
+		}
+		return store.Sha(text)
+	}
+	if says(stemOf(from)) == sha {
+		return 1
+	}
+	most := 0.0
+	for _, v := range was {
+		o, err := note.Parse(v)
+		if err != nil {
+			continue
+		}
+		if text, err := o.Marshal(); n.Name == o.Name || err == nil && says(o.Name) == store.Sha(text) {
+			return 1
+		}
+		// It is compared as if it had stayed on its shelf, and though it says that it supersedes the note.
+		now := *n
+		now.Supersedes = nil
+		if len(Similar(graph.New([]graph.Note{{Path: from, Note: o}}), graph.Note{Path: path.Join(path.Dir(from), path.Base(to)), Note: &now})) == 0 {
+			continue
+		}
+		words := func(n *note.Note) map[string]bool { return graph.Words(n.Name + " " + n.Description + " " + n.Body) }
+		most = max(most, min(graph.Jaccard(words(o), words(n)), 0.99))
+	}
+	return most
 }
 
 func stemOf(p string) string { return strings.TrimSuffix(path.Base(p), ".md") }

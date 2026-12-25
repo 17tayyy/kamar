@@ -207,6 +207,16 @@ func (s *Store) BrainVersion(seq int64) (BrainChange, error) {
 	return c, err
 }
 
+// BrainAs is what a file said at the version sha.
+func (s *Store) BrainAs(path, sha string) ([]byte, error) {
+	var content []byte
+	err := s.read.QueryRow(`SELECT content FROM brain_history WHERE path = ? AND sha = ? AND sha != '' ORDER BY seq DESC LIMIT 1`, path, sha).Scan(&content)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("%w: version %s of %s", ErrNotFound, sha, path)
+	}
+	return content, err
+}
+
 // BrainLog is the brain's versions, newest first, older than before when it is not 0.
 func (s *Store) BrainLog(limit int, before int64) ([]BrainChange, error) {
 	if before <= 0 {

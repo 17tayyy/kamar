@@ -213,7 +213,7 @@ func (b brainSync) pull(ctx context.Context, st *brainState) (did pulled, err er
 			known := st.Files[c.Path]
 			moved := ""
 			if c.Said > *st.Knew && c.Sha != known && known != "" && here == "" {
-				if moved, err = b.setAsideMoved(st, c.Path); err != nil {
+				if moved, err = b.setAsideMoved(ctx, st, c.Path); err != nil {
 					return did, err
 				}
 			}
@@ -293,8 +293,8 @@ func (b brainSync) pull(ctx context.Context, st *brainState) (did pulled, err er
 
 // setAsideMoved looks for the note that was at rel when it moved here since the last sync, as when it is archived or
 // renamed, and keeps that copy aside instead of leaving it to go up as a new note. It returns where it was, or none.
-func (b brainSync) setAsideMoved(st *brainState, rel string) (string, error) {
-	at, content := "", []byte(nil)
+func (b brainSync) setAsideMoved(ctx context.Context, st *brainState, rel string) (string, error) {
+	made := map[string][]byte{}
 	err := filepath.WalkDir(b.dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -314,19 +314,61 @@ func (b brainSync) setAsideMoved(st *brainState, rel string) (string, error) {
 		if err != nil {
 			return err
 		}
-		if local, _ := note.KeptLocal(data); !local && memory.SameNote(to, data, rel, st.Files[rel]) {
-			at, content = to, data
-			return filepath.SkipAll
+		if local, _ := note.KeptLocal(data); !local {
+			made[to] = data
 		}
 		return nil
 	})
-	if err != nil || at == "" {
+	if err != nil || len(made) == 0 {
 		return "", err
 	}
-	if err := b.keepAside(at, content); err != nil {
+	was, err := b.client.BrainVersion(ctx, rel, st.Files[rel])
+	if err != nil {
+		return "", err
+	}
+	at, most := "", 0.0
+	for _, to := range slices.Sorted(maps.Keys(made)) {
+		like := memory.Alike(to, made[to], rel, st.Files[rel], was)
+		if like <= most {
+			continue
+		}
+		if like < 1 {
+			if other, err := b.likeAnother(ctx, st, to, made[to], rel, like); err != nil {
+				return "", err
+			} else if other {
+				continue
+			}
+		}
+		at, most = to, like
+	}
+	if at == "" {
+		return "", nil
+	}
+	if err := b.keepAside(at, made[at]); err != nil {
 		return "", err
 	}
 	return at, os.Remove(filepath.Join(b.dir, filepath.FromSlash(at)))
+}
+
+// likeAnother says whether the new file at to is more like another note that went from here than like the one that was
+// at rel, which it is this much like: it is that other one, moved.
+func (b brainSync) likeAnother(ctx context.Context, st *brainState, to string, data []byte, rel string, like float64) (bool, error) {
+	for p, sha := range st.Files {
+		if p == rel || !memory.IsNote(p) {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(b.dir, filepath.FromSlash(p))); !errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		was, err := b.client.BrainVersion(ctx, p, sha)
+		if err != nil {
+			return false, err
+		}
+		if memory.Alike(to, data, p, sha, was) > like {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // take has this computer's copy of a file be kamar's, or go when it is gone there.

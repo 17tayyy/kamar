@@ -692,3 +692,159 @@ func TestTheBrainSyncTakesWhatTheUserSaidOfANoteToTheNameItGetsHere(t *testing.T
 		t.Errorf("a new note took what the user said of one removed with it: %+v", w)
 	}
 }
+
+// syncedBrain is a computer in step with a kamar that has these notes, by where they are in projects/, that folder of
+// it, and what syncs the two.
+func syncedBrain(t *testing.T, notes map[string]string) (st *store.Store, dir string, sync func() string) {
+	t.Helper()
+	cfg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	srv := httptest.NewServer((&api.Server{Store: st, Data: t.TempDir()}).Handler())
+	t.Cleanup(srv.Close)
+	_, token, _ := st.AddDevice("desk (worker)")
+	os.MkdirAll(filepath.Join(cfg, "kamar"), 0o700)
+	os.WriteFile(filepath.Join(cfg, "kamar", "worker.yaml"), []byte("server: "+srv.URL+"\nmachine: desk\nslots: 1\ntoken: "+token+"\n"), 0o600)
+	var writes []store.BrainWrite
+	for name, text := range notes {
+		writes = append(writes, store.BrainWrite{Path: "projects/" + name + ".md", Content: []byte(text)})
+	}
+	if conflicts, err := st.ApplyBrain(writes, "app", store.NewOp("edit")); err != nil || len(conflicts) > 0 {
+		t.Fatal(conflicts, err)
+	}
+	brain := t.TempDir()
+	sync = func() string {
+		t.Helper()
+		out, err := execute(t, "brain", "sync", "--dir", brain)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return out
+	}
+	sync()
+	return st, filepath.Join(brain, "projects"), sync
+}
+
+const (
+	retriesNote = "---\nname: Webhook retries\ndescription: Webhooks are sent again three times before they are given up\nkind: pitfall\nscope: project:acme\nsources:\n  - file:api/hooks.go\n---\n\nEach try waits twice as long as the one before.\n"
+	// alertsNote, on another shelf, is on a subject near enough to be taken for the other one.
+	alertsNote = "---\nname: Webhook alerts\ndescription: Webhooks are sent again three times before the alert that they are given up\nkind: pitfall\nscope: project:web\nsources:\n  - file:api/hooks.go\n---\n\nThe alert goes to the pager of the team.\n"
+)
+
+// renamedHere are the ways a computer gives a note another file and another name, with what it said or changing it too.
+var renamedHere = map[string]func(text string) string{
+	"renamed": func(text string) string {
+		return strings.Replace(text, "name: Webhook retries", "name: failed-webhooks", 1)
+	},
+	"renamed and changed": func(text string) string {
+		text = strings.Replace(text, "name: Webhook retries", "name: failed-webhooks", 1)
+		return strings.Replace(text, "waits twice as long as the one before", "waits longer than the one before it", 1)
+	},
+}
+
+func TestTheWordsFollowANoteNamedOtherwiseThanItsFileThatAComputerRenames(t *testing.T) {
+	for name, renamed := range renamedHere {
+		t.Run(name, func(t *testing.T) {
+			st, dir, sync := syncedBrain(t, map[string]string{"acme/webhook-retries": retriesNote, "web/webhook-alerts": alertsNote})
+			b := memory.Brain{Store: st}
+			if _, _, err := b.Correct("phone", "projects/acme/webhook-retries.md", "Five times.", false); err != nil {
+				t.Fatal(err)
+			}
+			sync()
+			// Another note goes at once, one on a subject near it comes, and the words are for neither.
+			text, _ := os.ReadFile(filepath.Join(dir, "acme", "webhook-retries.md"))
+			os.WriteFile(filepath.Join(dir, "acme", "failed-webhooks.md"), []byte(renamed(string(text))), 0o644)
+			os.WriteFile(filepath.Join(dir, "web", "alerts.md"), []byte(strings.Replace(strings.Replace(alertsNote, "name: Webhook alerts", "name: alerts", 1), "the pager", "the phone", 1)), 0o644)
+			os.Remove(filepath.Join(dir, "acme", "webhook-retries.md"))
+			os.Remove(filepath.Join(dir, "web", "webhook-alerts.md"))
+			out := sync()
+			was, _ := st.WordsOn("projects/acme/webhook-retries.md")
+			if w, err := st.WordsOn("projects/acme/failed-webhooks.md"); err != nil || was != nil || w == nil || w.Said != "Five times." || w.State != store.WordsWaiting {
+				t.Errorf("the words = %+v and %+v, %v\n%s", was, w, err, out)
+			}
+			if w, _ := st.WordsOn("projects/web/alerts.md"); w != nil {
+				t.Errorf("another note took them: %+v", w)
+			}
+		})
+	}
+}
+
+func TestAComputerThatRenamedANoteBeforeItKnewDoesNotBringItBack(t *testing.T) {
+	for name, renamed := range renamedHere {
+		for _, forget := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, forgotten %v", name, forget), func(t *testing.T) {
+				st, dir, sync := syncedBrain(t, map[string]string{"acme/webhook-retries": retriesNote, "web/webhook-alerts": alertsNote})
+				b := memory.Brain{Store: st}
+				var err error
+				if forget {
+					_, _, err = b.Forget("phone", "projects/acme/webhook-retries.md")
+				} else {
+					_, _, err = b.Correct("phone", "projects/acme/webhook-retries.md", "Five times.", false)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				alerts := strings.Replace(alertsNote, "name: Webhook alerts", "name: alerts", 1)
+				os.WriteFile(filepath.Join(dir, "acme", "failed-webhooks.md"), []byte(renamed(retriesNote)), 0o644)
+				os.WriteFile(filepath.Join(dir, "web", "alerts.md"), []byte(alerts), 0o644)
+				os.Remove(filepath.Join(dir, "acme", "webhook-retries.md"))
+				os.Remove(filepath.Join(dir, "web", "webhook-alerts.md"))
+				out := sync()
+				if _, err := st.BrainFile("projects/acme/failed-webhooks.md"); !errors.Is(err, store.ErrNotFound) {
+					t.Errorf("it went up as a new note: %v\n%s", err, out)
+				}
+				aside, _ := conflictsDir()
+				kept, _ := filepath.Glob(filepath.Join(aside, "projects", "acme", "*"))
+				if len(kept) != 1 || !strings.HasPrefix(filepath.Base(kept[0]), "failed-webhooks.md.") {
+					t.Errorf("kept aside: %v\n%s", kept, out)
+				} else if data, _ := os.ReadFile(kept[0]); string(data) != renamed(retriesNote) {
+					t.Errorf("the copy kept aside =\n%s", data)
+				}
+				w, err := st.WordsOn("projects/acme/webhook-retries.md")
+				if err != nil || w == nil || (w.Kind == store.Forgotten) != forget {
+					t.Errorf("what the user said = %+v, %v", w, err)
+				}
+				if here, err := os.ReadFile(filepath.Join(dir, "acme", "webhook-retries.md")); forget != errors.Is(err, fs.ErrNotExist) || !forget && !strings.Contains(string(here), "> Five times.") {
+					t.Errorf("the note here = %v\n%s", err, here)
+				}
+				if f, err := st.BrainFile("projects/web/alerts.md"); err != nil || string(f.Content) != alerts {
+					t.Errorf("a note renamed beside it did not go up: %v\n%s", err, out)
+				}
+			})
+		}
+	}
+}
+
+func TestACorrectedNoteStaysOnKamarWhileTheFileItMovedToCannotGoUp(t *testing.T) {
+	st, dir, sync := syncedBrain(t, map[string]string{"acme/webhook-retries": retriesNote})
+	b := memory.Brain{Store: st}
+	if _, _, err := b.Correct("phone", "projects/acme/webhook-retries.md", "Five times.", false); err != nil {
+		t.Fatal(err)
+	}
+	sync()
+	text, _ := os.ReadFile(filepath.Join(dir, "acme", "webhook-retries.md"))
+	to := filepath.Join(dir, "acme", "failed-webhooks.md")
+	good := renamedHere["renamed and changed"](string(text))
+	os.WriteFile(to, []byte(strings.Replace(good, "sources:\n  - file:api/hooks.go\n", "", 1)), 0o644)
+	os.Remove(filepath.Join(dir, "acme", "webhook-retries.md"))
+	for range 2 {
+		out := sync()
+		w, err := st.WordsOn("projects/acme/webhook-retries.md")
+		if _, ferr := st.BrainFile("projects/acme/webhook-retries.md"); err != nil || w == nil || ferr != nil || !strings.Contains(out, "it stays on kamar, with what the user said of it, until projects/acme/failed-webhooks.md") {
+			t.Fatalf("without its sources: %+v, %v, %v\n%s", w, err, ferr, out)
+		}
+	}
+	os.WriteFile(to, []byte(good), 0o644)
+	out := sync()
+	if w, err := st.WordsOn("projects/acme/failed-webhooks.md"); err != nil || w == nil || w.Said != "Five times." {
+		t.Errorf("once it goes up: %+v, %v\n%s", w, err, out)
+	}
+	if _, err := st.BrainFile("projects/acme/webhook-retries.md"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("the note stays where it was too: %v", err)
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"log"
 	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -175,7 +176,7 @@ func (s *Strange) linkShelf(ctx context.Context, source, shelf string) {
 // reviewer of the notes settles soon after unless kamar.yaml leaves it to the user: the user's preferences, a note that
 // takes the name of one the brain has, and what nobody reviewed.
 // A task has one proposal waiting at most: a new one takes the place of the one before, with the notes of both, the
-// newer text of those named the same. What came of each note is kept, for the task's page.
+// newer text of those named the same. One that says again what waited is still from the brain the task had then. What came of each note is kept, for the task's page.
 // What the user said holds over all of it: a note they corrected is not rewritten by a task given the brain before, nor
 // superseded, and what they had forgotten is not kept again.
 func (s *Strange) Learned(ctx context.Context, id string) {
@@ -208,21 +209,27 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 	now := s.clock().UTC()
 	b := memory.Brain{Store: s.Store}
 	corrected := s.corrections()
-	given := s.givenTo(t)
-	isNews := func(w store.Words) bool { return unawareAt(given, t, w) }
-	unaware := func(p string) bool { w, ok := corrected[p]; return ok && isNews(w) }
+	last := s.givenTo(t)
+	waited, err := s.Store.PendingOf(t.ID)
+	if err != nil {
+		log.Printf("reading what task %s learned that waits: %v", t.ID, err)
+	}
 	sn, err := b.Snapshot()
 	if err != nil {
 		log.Printf("reading the brain for what task %s learned: %v", t.ID, err)
 		sn = &memory.Snapshot{}
 	}
 	trail := b.Trail(sn)
-	knew := s.knownNotes(given, trail)
-	news := func(shelf string) []store.Words { return newsOn(corrected, trail, shelf, isNews) }
-	var items []store.Item
+	var items, denials []store.Item
 	var outcomes []store.LearnedNote
 	wrote := false
 	for _, l := range r.Learned {
+		// Said again as it waited, a lesson is from the brain the task had then, whatever it was given since.
+		again, given := saidAgain(l, waited, last)
+		knew := s.knownNotes(given, trail)
+		isNews := func(w store.Words) bool { return unawareAt(given, t, w) }
+		unaware := func(p string) bool { w, ok := corrected[p]; return ok && isNews(w) }
+		news := func(shelf string) []store.Words { return newsOn(corrected, trail, shelf, isNews) }
 		// gone is the note the user had forgotten that the lesson would bring back, and denied the one they corrected,
 		// without the task knowing, that it would write as it was.
 		gone, denied := "", ""
@@ -317,7 +324,7 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 		case l.Rewrites() && s.tooLong(l.Target):
 			ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, store.NoteTooLong, tooLongWhy(l.Target), l.Target
 		case l.Rewrites():
-			if w, ok := corrected[l.Target]; ok && s.outran(t, w) {
+			if w, ok := corrected[l.Target]; ok && outran(given, w) {
 				if _, still := lead.Without(n, w.Said); still {
 					ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, store.UserCorrected, leadWhy, l.Target
 					break
@@ -390,12 +397,15 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 				items = append(items, it)
 			}
 		}
+		if ln.Outcome == store.NoteDropped && (ln.Reason == store.UserCorrected || ln.Reason == store.UserForgot) {
+			denials = append(denials, again...)
+		}
 		outcomes = append(outcomes, ln)
 	}
 	if wrote && !known {
 		s.linkShelf(ctx, t.Source, project)
 	}
-	proposal := s.proposeLearned(ctx, t, items, project, known || wrote)
+	proposal := s.proposeLearned(ctx, t, items, denials, project, known || wrote)
 	for i := range outcomes {
 		if outcomes[i].Outcome == store.NoteWaiting {
 			outcomes[i].Proposal = proposal
@@ -406,6 +416,30 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 			log.Printf("keeping what came of the notes task %s learned: %v", t.ID, err)
 		}
 	}
+}
+
+// saidAgain are the notes of a task's proposals that wait which say what a lesson does, as when the task goes on with
+// another agent that reads them, and the version of the brain the lesson comes from: the oldest of theirs, or else last,
+// the one the task was given last. One it says otherwise is of an agent that read what the user said since.
+func saidAgain(l memory.Lesson, waited []store.Proposal, last int64) (again []store.Item, given int64) {
+	words := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	given = last
+	says := words(l.Body)
+	if says == "" {
+		return nil, given
+	}
+	for _, p := range waited {
+		for _, it := range p.Items {
+			if it.Kind != store.ItemNote || !strings.Contains(words(it.Note), says) {
+				continue
+			}
+			again = append(again, it)
+			if it.Given != 0 && (given == 0 || it.Given < given) {
+				given = it.Given
+			}
+		}
+	}
+	return again, given
 }
 
 // keepLearned writes a change to a note of the brain that the reviewer of a task's notes approved, and keeps what came
@@ -450,10 +484,14 @@ func (s *Strange) rewrite(it *store.Item, ln *store.LearnedNote, p string, conte
 }
 
 // proposeLearned proposes the notes a task learned that wait for the user, on the task's one proposal, and returns its
-// id, empty when it proposed none. Unless linked, it ties the task's repository to project in remotes.yaml.
-func (s *Strange) proposeLearned(ctx context.Context, t store.Task, items []store.Item, project string, linked bool) string {
+// id, empty when it proposed none. Those that waited and are denied now wait no more. Unless linked, it ties the task's
+// repository to project in remotes.yaml.
+func (s *Strange) proposeLearned(ctx context.Context, t store.Task, items, denied []store.Item, project string, linked bool) string {
+	over := func(it store.Item) bool {
+		return s.inBrain(it) || slices.ContainsFunc(denied, func(d store.Item) bool { return reflect.DeepEqual(d, it) })
+	}
 	if len(items) == 0 {
-		s.dropKept(t.ID)
+		s.dropWaiting(t.ID, over)
 		return ""
 	}
 	why := fmt.Sprintf("What task %s (%s) learned, to keep in your brain.", t.ID, clip(firstLine(t.Text), 80))
@@ -465,7 +503,7 @@ func (s *Strange) proposeLearned(ctx context.Context, t store.Task, items []stor
 		if err != nil {
 			return ""
 		}
-		p := store.Proposal{Task: t.ID, Why: why, Items: onePerNote(s.carry(items, pending))}
+		p := store.Proposal{Task: t.ID, Why: why, Items: onePerNote(carry(items, pending, over))}
 		made, err := s.Store.ReplacePending(p, ids(pending))
 		if err == nil && !linked {
 			s.linkShelf(ctx, t.Source, project)
@@ -482,15 +520,15 @@ func (s *Strange) proposeLearned(ctx context.Context, t store.Task, items []stor
 	return ""
 }
 
-// dropKept takes out of a task's proposals that wait the new notes the brain has now, as one kamar kept on its own
+// dropWaiting takes out of a task's proposals that wait the items that are over, as a new note kamar kept on its own
 // after it waited; a proposal left without items is superseded.
-func (s *Strange) dropKept(task string) {
+func (s *Strange) dropWaiting(task string, over func(store.Item) bool) {
 	pending, err := s.Store.PendingOf(task)
 	if err != nil {
 		return
 	}
 	for _, p := range pending {
-		left := slices.DeleteFunc(slices.Clone(p.Items), s.inBrain)
+		left := slices.DeleteFunc(slices.Clone(p.Items), over)
 		switch {
 		case len(left) == len(p.Items):
 		case len(left) == 0:
@@ -499,7 +537,7 @@ func (s *Strange) dropKept(task string) {
 			err = s.Store.SetItems(p.ID, left)
 		}
 		if err != nil {
-			log.Printf("taking the notes kamar kept out of proposal %s: %v", p.ID, err)
+			log.Printf("taking what waits no more out of proposal %s: %v", p.ID, err)
 		}
 	}
 }
@@ -649,8 +687,8 @@ func ids(ps []store.Proposal) []string {
 }
 
 // carry is items with those of the older proposals, the newest first, that none of items or of a newer one names,
-// and that the brain does not have yet.
-func (s *Strange) carry(items []store.Item, older []store.Proposal) []store.Item {
+// and that are not over.
+func carry(items []store.Item, older []store.Proposal, over func(store.Item) bool) []store.Item {
 	out := slices.Clone(items)
 	seen := map[string]bool{}
 	for _, it := range out {
@@ -658,7 +696,7 @@ func (s *Strange) carry(items []store.Item, older []store.Proposal) []store.Item
 	}
 	for i := len(older) - 1; i >= 0; i-- {
 		for _, it := range older[i].Items {
-			if k := itemKey(it); !seen[k] && !s.inBrain(it) {
+			if k := itemKey(it); !seen[k] && !over(it) {
 				seen[k] = true
 				out = append(out, it)
 			}
@@ -742,7 +780,7 @@ func (s *Strange) JoinPending() (int, error) {
 			continue
 		}
 		newest, older := pending[len(pending)-1], pending[:len(pending)-1]
-		newest.Items = s.carry(newest.Items, older)
+		newest.Items = carry(newest.Items, older, s.inBrain)
 		if _, err := s.Store.ReplacePending(newest, ids(older)); err != nil {
 			return n, err
 		}

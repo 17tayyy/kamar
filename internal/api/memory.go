@@ -4,15 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	pathpkg "path"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	wongmemory "github.com/17tayyy/wong/memory"
-	"github.com/17tayyy/wong/memory/note"
 	"github.com/17tayyy/wong/memory/secrets"
 
 	"github.com/17tayyy/kamar/internal/config"
@@ -243,6 +242,20 @@ func (s *Server) brainChanges(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"cursor": cursor, "more": len(changes) == page, "changes": out})
 }
 
+// brainVersion gives a computer what a file of the brain said at a version it had, to know the file by it once it moved.
+func (s *Server) brainVersion(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	content, err := s.Store.BrainAs(q.Get("path"), q.Get("sha"))
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		fail(w, http.StatusNotFound, err)
+	case err != nil:
+		fail(w, http.StatusInternalServerError, err)
+	default:
+		reply(w, http.StatusOK, map[string]any{"content": content})
+	}
+}
+
 type brainUpload struct {
 	Path    string `json:"path"`
 	Base    string `json:"base"`
@@ -277,10 +290,17 @@ func (s *Server) brainPush(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	results := []brainResult{}
+	moved, err := s.movedBy(in.Uploads)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	results := make([]brainResult, len(in.Uploads))
 	changed := false
-	for _, u := range in.Uploads {
-		res := brainResult{Path: u.Path}
+	// put writes one of the files, and says how it went.
+	put := func(i int) {
+		u, res := in.Uploads[i], brainResult{Path: in.Uploads[i].Path}
+		defer func() { results[i] = res }()
 		var content []byte
 		if !u.Removed {
 			content = u.Content
@@ -288,7 +308,11 @@ func (s *Server) brainPush(w http.ResponseWriter, r *http.Request) {
 				content = []byte{}
 			}
 		}
+		to, follows := moved[i]
 		switch {
+		case follows && results[to].Error != "":
+			// Gone without the file it moved to, the note would leave what the user said of it behind.
+			res.Error = "it stays on kamar, with what the user said of it, until " + in.Uploads[to].Path + ", where it moved, can go up"
 		case !synced(u.Path):
 			res.Error = "kamar keeps no file at " + u.Path
 		case len(content) > wongmemory.MaxFileSize:
@@ -310,11 +334,21 @@ func (s *Server) brainPush(w http.ResponseWriter, r *http.Request) {
 				res.Sha, changed = sha, true
 			}
 		}
-		results = append(results, res)
 	}
-	if err := s.followPushed(in.Uploads, results); err != nil {
-		fail(w, http.StatusInternalServerError, err)
-		return
+	for i := range in.Uploads {
+		if _, follows := moved[i]; !follows {
+			put(i)
+		}
+	}
+	for from, to := range moved {
+		put(from)
+		if results[from].Error != "" || results[from].Conflict || results[to].Conflict {
+			continue
+		}
+		if err := s.Store.MoveWords(in.Uploads[from].Path, in.Uploads[to].Path); err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
 	}
 	if changed {
 		s.Hub.Publish(Event{Type: "changed"})
@@ -322,44 +356,76 @@ func (s *Server) brainPush(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"results": results})
 }
 
-// followPushed has what the user said of a note follow it when a computer moved it: a file it removed and one it made that
-// is the same note, by its name or by what it says under another.
-func (s *Server) followPushed(uploads []brainUpload, results []brainResult) error {
-	took := func(i int) bool { return results[i].Error == "" && !results[i].Conflict }
-	for i, gone := range uploads {
-		if !gone.Removed || !took(i) || !memory.IsNote(gone.Path) {
-			continue
-		}
-		shas := []string{gone.Base}
-		if w, err := s.Store.WordsOn(gone.Path); err != nil {
-			return err
-		} else if w == nil {
-			continue
-		}
-		// The computer may have had it written otherwise than kamar writes a note, with the same in it.
-		vs, err := s.Store.BrainVersions(gone.Path, 2)
-		if err != nil {
-			return err
-		}
-		for _, v := range vs {
-			if n, err := note.Parse(v.Content); err == nil {
-				if data, err := n.Marshal(); err == nil {
-					shas = append(shas, store.Sha(data))
-				}
+// movedBy finds, among the files a computer pushes, the notes the user corrected that it moved: each it removed and the
+// new one that is the same note, by its name, by what it says under another, or by its subject when both changed. What the
+// user said of a note goes with it.
+func (s *Server) movedBy(uploads []brainUpload) (map[int]int, error) {
+	var gone, made []int
+	said := map[int]*store.Words{}
+	for i, u := range uploads {
+		switch {
+		case !memory.IsNote(u.Path):
+		case u.Removed:
+			w, err := s.Store.WordsOn(u.Path)
+			if err != nil {
+				return nil, err
 			}
-		}
-		for j, made := range uploads {
-			if made.Removed || made.Base != "" || !took(j) || !memory.IsNote(made.Path) {
-				continue
+			if gone = append(gone, i); w != nil && w.Kind == store.Corrected {
+				said[i] = w
 			}
-			if !slices.ContainsFunc(shas, func(sha string) bool { return memory.SameNote(made.Path, made.Content, gone.Path, sha) }) {
-				continue
-			}
-			if err := s.Store.MoveWords(gone.Path, made.Path); err != nil {
-				return err
-			}
-			break
+		case u.Base == "":
+			made = append(made, i)
 		}
 	}
-	return nil
+	if len(said) == 0 || len(made) == 0 {
+		return nil, nil
+	}
+	was := map[int][][]byte{}
+	for _, i := range gone {
+		var err error
+		if was[i], err = s.versionsOf(uploads[i], said[i]); err != nil {
+			return nil, err
+		}
+	}
+	// Each file it made is the removed note it is most like, and the words of one go to the file most like it.
+	to, most := map[int]int{}, map[int]float64{}
+	for _, m := range made {
+		from, best := -1, 0.0
+		for _, i := range gone {
+			if like := memory.Alike(uploads[m].Path, uploads[m].Content, uploads[i].Path, uploads[i].Base, was[i]...); like > best {
+				from, best = i, like
+			}
+		}
+		if from >= 0 && best > most[from] {
+			to[from], most[from] = m, best
+		}
+	}
+	maps.DeleteFunc(to, func(from, _ int) bool { return said[from] == nil })
+	return to, nil
+}
+
+// versionsOf are those by which to know a note a computer removed: the one it had and, once the user said w of it, those
+// it has had since and the one from before, as the computer may have moved it before it had the last.
+func (s *Server) versionsOf(gone brainUpload, w *store.Words) ([][]byte, error) {
+	var out [][]byte
+	had, err := s.Store.BrainAs(gone.Path, gone.Base)
+	if err == nil {
+		out = append(out, had)
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return nil, err
+	}
+	if w == nil {
+		return out, nil
+	}
+	const most = 20
+	vs, err := s.Store.BrainVersions(gone.Path, most)
+	if err != nil {
+		return nil, err
+	}
+	for _, v := range vs {
+		if v.Sha != "" && v.Sha != gone.Base && v.Seq >= w.SaidSeq {
+			out = append(out, v.Content)
+		}
+	}
+	return append(out, w.Before), nil
 }

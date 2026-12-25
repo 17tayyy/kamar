@@ -253,11 +253,11 @@ func (s *Strange) givenTo(t store.Task) int64 {
 	return seq
 }
 
-// outran says whether a task was given a note with what the user said in front of it, and an agent wrote the note again
-// from it since: the task knows what they said, and not how the note reads now.
-func (s *Strange) outran(t store.Task, w store.Words) bool {
-	seq, kept, err := s.Store.BrainGiven(t.ID)
-	return err == nil && kept && seq >= w.SaidSeq && seq < w.Seq
+// outran says whether a task given the brain at a version, or 0 when kamar did not keep which, had a note with what the
+// user said in front of it, and an agent wrote the note again from it since: the task knows what they said, and not how
+// the note reads now.
+func outran(given int64, w store.Words) bool {
+	return given != 0 && given >= w.SaidSeq && given < w.Seq
 }
 
 // refusal is the reason of what the brain refused to keep.

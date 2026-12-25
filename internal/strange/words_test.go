@@ -1639,6 +1639,16 @@ func TestWhatTheUserDeniedIsNotLearnedOnceTheNoteSaysAnotherThing(t *testing.T) 
 	}
 }
 
+// endAgain has a task that went on, given the brain as it is now, end once more with a lesson nobody reviewed.
+func endAgain(t *testing.T, s *Strange, task store.Task, lesson string) {
+	t.Helper()
+	s.NotesFor(context.Background(), task)
+	if err := s.Store.Finish(task.ID, store.Done, json.RawMessage(`{"Learned":[`+lesson+`]}`), ""); err != nil {
+		t.Fatal(err)
+	}
+	s.Learned(context.Background(), task.ID)
+}
+
 func TestWhatATaskLearnedThatWaitsDoesNotGoOverACorrectionItDidNotKnow(t *testing.T) {
 	const newNote = `{"name":"port-of-the-api","description":"The api listens on port 80","kind":"pitfall","body":"It listens on port 80, all right.","sources":["file:api/serve.go"]}`
 	const goesInto = "The note at " + portPath + " written again"
@@ -1651,8 +1661,9 @@ func TestWhatATaskLearnedThatWaitsDoesNotGoOverACorrectionItDidNotKnow(t *testin
 		lesson  string
 		before  func(*testing.T, *Strange)
 		waiting func(*testing.T, *Strange, store.Task)
-		// into says that the reviewer reads the note the user corrected as the change would leave it.
-		into, kept bool
+		// into says that the reviewer reads the note the user corrected as the change would leave it, and settled that
+		// nothing is left for the reviewer.
+		into, kept, settled bool
 	}{
 		"a change to the note": {lesson: portLesson, into: true,
 			waiting: func(t *testing.T, s *Strange, _ store.Task) { correct(t, s, said) }},
@@ -1671,6 +1682,34 @@ func TestWhatATaskLearnedThatWaitsDoesNotGoOverACorrectionItDidNotKnow(t *testin
 			waiting: func(t *testing.T, s *Strange, task store.Task) {
 				correct(t, s, said)
 				s.NotesFor(context.Background(), task)
+			}},
+		"a change to the note, from a task that ended again since": {lesson: portLesson, settled: true,
+			waiting: func(t *testing.T, s *Strange, task store.Task) {
+				correct(t, s, said)
+				endAgain(t, s, task, portLesson)
+			}},
+		"a change to the note, from a task that ended again once an agent wrote it again": {lesson: portLesson, settled: true,
+			waiting: func(t *testing.T, s *Strange, task store.Task) {
+				correct(t, s, said)
+				rewriteNow(t, s)
+				endAgain(t, s, task, portLesson)
+			}},
+		"a change to the note, from a task that ended again before": {lesson: portLesson, into: true,
+			waiting: func(t *testing.T, s *Strange, task store.Task) {
+				putNote(t, s.Store, "projects/api/cache.md", strings.ReplaceAll(cacheNote, "acme", "api"))
+				endAgain(t, s, task, portLesson)
+				correct(t, s, said)
+			}},
+		"a change to the note, said otherwise by an agent that knew": {lesson: portLesson, into: true, kept: true,
+			waiting: func(t *testing.T, s *Strange, task store.Task) {
+				correct(t, s, said)
+				endAgain(t, s, task, strings.Replace(portLesson, "Ports 80 and 81.", "Port 8080 alone.", 1))
+			}},
+		"a new note, from a task that ended again since": {lesson: newNote, before: remove, settled: true,
+			waiting: func(t *testing.T, s *Strange, task store.Task) {
+				putNote(t, s.Store, portPath, portNote)
+				correct(t, s, said)
+				endAgain(t, s, task, newNote)
 			}},
 		"a new note, which would go into it": {lesson: newNote, before: remove, into: true,
 			waiting: func(t *testing.T, s *Strange, _ store.Task) {
@@ -1708,11 +1747,13 @@ func TestWhatATaskLearnedThatWaitsDoesNotGoOverACorrectionItDidNotKnow(t *testin
 				c.waiting(t, s, task)
 			}
 			now := content(t, s, portPath)
-			if n, err := s.ReviewWaiting(context.Background(), reviewBatch); n != 1 || err != nil {
+			if n, err := s.ReviewWaiting(context.Background(), reviewBatch); (n == 0) != c.settled || err != nil {
 				t.Fatalf("ReviewWaiting = %d, %v", n, err)
 			}
-			if prompt, _ := promptOf(t, state, "review"); strings.Contains(prompt, goesInto) != c.into {
-				t.Errorf("the reviewer reads\n%s", prompt)
+			if !c.settled {
+				if prompt, _ := promptOf(t, state, "review"); strings.Contains(prompt, goesInto) != c.into {
+					t.Errorf("the reviewer reads\n%s", prompt)
+				}
 			}
 			notes, _ := s.Store.LearnedOf(task.ID)
 			if len(notes) != 1 || notes[0].Path != portPath {
