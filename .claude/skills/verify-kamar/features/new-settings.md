@@ -80,9 +80,11 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
   local Linear>' 'click=[data-row=key-linear] [data-save]' sleep=800 shot=linear 'click=[data-row=key-linear] [data-do=remove]'
   sleep=6000 'click=[data-back]' 'click=[data-connection=errors]' 'click=[data-do=add-tracker]' 'fill=[name=name]::production'
   'fill=[name=url]::https://errors.example.com' 'fill=[name=secret_name]::ERRORS_TOKEN' 'click=[data-tracker-form] [data-save]'
-  'wait=[data-row=tracker-production]' shot=tracker`. A guard's alert is seeded in `flags`, as in the recipe of the guards.
+  'wait=[data-row=tracker-production]' shot=tracker`. A guard's alert is seeded in `flags`, as in the recipe of the guards. The
+  local Linear takes any key: one that is refused is tried with `launch --github`, adding a key at `[data-row=key-new]`.
 - **Back from GitHub.** `'goto=/pulls?settings=connections/github&github=connected'`: the address loses `github=`, and a notice says
-  whether GitHub is connected, which without an account it is not.
+  whether GitHub is connected, which without an account it is not. With `launch --github`, `[data-row=github] [data-do=connect]` goes to
+  `/api/github/start?state=<state>`; `/api/github/created?state=<state>&code=x` then fails, and its link leads back to the window.
 - **Refused.** `'fill=[data-row=rounds] input::11' press=Enter 'expect=[aria-live=polite]::between 1 and 10' sleep=300 shot=refused`: the
   field says what it said.
 - **Half written.** `'fill=[data-row=strange-language] input::Port' 'click=[data-close]' 'gone=[data-settings]'` saves it; with `press=Escape`
