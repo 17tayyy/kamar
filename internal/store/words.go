@@ -115,11 +115,15 @@ func (s *Store) WordsHeld(id int64) (*Words, error) {
 	return &w, err
 }
 
-// WordsSaid is the version that brought the words w, which is SaidSeq until they are undone and hold again.
-func (s *Store) WordsSaid(w Words) (int64, error) {
-	seq := w.SaidSeq
-	err := s.read.QueryRow(`SELECT COALESCE(MIN(seq), ?) FROM brain_history WHERE path = ? AND op = ?`, w.SaidSeq, w.Origin, w.Op).Scan(&seq)
-	return seq, err
+// heldAt is the correction that held at a version of the note at a path, 0 when none did.
+const heldAt = `SELECT COALESCE(MAX(h.words), 0) FROM note_held h JOIN note_words w ON w.id = h.words AND w.kind = '` + Corrected + `'
+	WHERE h.path = ? AND h.from_seq <= ? AND (h.to_seq = 0 OR h.to_seq > ?)`
+
+// WordsAt is the correction that held at the version seq of the note at path, or 0.
+func (s *Store) WordsAt(path string, seq int64) (int64, error) {
+	var id int64
+	err := s.read.QueryRow(heldAt, path, seq, seq).Scan(&id)
+	return id, err
 }
 
 // WordsBefore is what the user had said of a note that w took the place of, or nil.
@@ -245,7 +249,7 @@ func (s *Store) PutMoved(made, removed BrainWrite, machine string) ([]string, er
 	if _, _, err := putBrain(tx, removed, at, machine, "remove"); err != nil {
 		return nil, err
 	}
-	if err := followNotes(tx, []BrainWrite{made, removed}); err != nil {
+	if err := followNotes(tx, []BrainWrite{made, removed}, ""); err != nil {
 		return nil, err
 	}
 	return nil, tx.Commit()
@@ -256,16 +260,10 @@ func (s *Store) PutMoved(made, removed BrainWrite, machine string) ([]string, er
 // again, and hold again once the note is back at what they left it. A note back at a version with the words in front of its
 // text had its rewriting undone, and back at the one the agent left it is rewritten again; and one written anew with the
 // words still in front, as by a computer that had it so while an agent wrote it again, there or where it moved it, is
-// still to rewrite. What the user taught no longer holds once its note is gone, which was all of it.
-func followNotes(tx *sql.Tx, writes []BrainWrite) error {
-	written := map[string][]byte{}
-	var made []string
-	for _, w := range writes {
-		written[w.Path] = w.Content
-		if w.Content != nil && w.Base == "" && path.Base(w.Path) != "MEMORY.md" {
-			made = append(made, w.Path)
-		}
-	}
+// still to rewrite. What the user taught no longer holds once its note is gone, which was all of it. The note that was at
+// settled, if any, has already the words it is to have.
+func followNotes(tx *sql.Tx, writes []BrainWrite, settled string) error {
+	written, made := filesOf(writes)
 	live, err := liveWords(tx)
 	if err != nil {
 		return err
@@ -280,6 +278,9 @@ func followNotes(tx *sql.Tx, writes []BrainWrite) error {
 		}
 	}
 	for _, w := range writes {
+		if settled != "" && (w.Path == settled || w.Path == wentTo(settled, made)) {
+			continue
+		}
 		// A note that comes with words of its own keeps them, unless it is back with those the user said of it after them.
 		m, came := moved[w.Path]
 		held := m.ID
@@ -353,6 +354,19 @@ func followNotes(tx *sql.Tx, writes []BrainWrite) error {
 	return nil
 }
 
+// filesOf is what an operation writes in each file, nil where it removes it, and the files it makes, but for the indexes.
+func filesOf(writes []BrainWrite) (map[string][]byte, []string) {
+	written := map[string][]byte{}
+	var made []string
+	for _, w := range writes {
+		written[w.Path] = w.Content
+		if w.Content != nil && w.Base == "" && path.Base(w.Path) != "MEMORY.md" {
+			made = append(made, w.Path)
+		}
+	}
+	return written, made
+}
+
 // hadVersion says whether the file at path had the version sha up to the change seq.
 func hadVersion(tx *sql.Tx, path, sha string, seq int64) (bool, error) {
 	var had bool
@@ -365,39 +379,77 @@ func setState(tx *sql.Tx, id int64, state, why string) error {
 	return err
 }
 
-// backBefore finds, in the history b of the note at ?1, the versions of before its last one that took it back to before the
-// words w: the one it had just before them, or what the user's going back to an older one, which ended them, left there.
-const backBefore = `b.path = ?1 AND b.seq > w.said_seq AND b.seq < (SELECT MAX(seq) FROM brain_history WHERE path = ?1)
-	AND (b.sha = w.before_sha OR b.op LIKE 'restore:%' AND b.at = w.ended)`
+// heldBefore is the correction that held the last time a note said what it was just written with, or 0, and whether it had
+// said it before.
+func heldBefore(tx *sql.Tx, w BrainWrite) (int64, bool, error) {
+	var seq sql.NullInt64
+	if err := tx.QueryRow(`SELECT MAX(seq) FROM brain_history WHERE path = ?1 AND sha = ?2 AND seq < (SELECT MAX(seq) FROM brain_history WHERE path = ?1)`,
+		w.Path, Sha(w.Content)).Scan(&seq); err != nil || !seq.Valid {
+		return 0, false, err
+	}
+	var id int64
+	err := tx.QueryRow(heldAt, w.Path, seq.Int64, seq.Int64).Scan(&id)
+	return id, true, err
+}
 
 // holdAgain has a correction that was undone hold again when a write brings its note back to a version it had while it
-// held, as undoing the undoing does, in the place of those that hold now, live, or 0, and says whether it does. It holds
-// from this version on: who read the note in between did not know of it. One the user gave later stays, though it leaves
-// the note as one they undid did.
+// held, as undoing the undoing does, in the place of those that hold now, live, or 0, and says whether it does. One the
+// user gave later stays, though it leaves the note as one they undid did.
 func holdAgain(tx *sql.Tx, w BrainWrite, live int64) (bool, error) {
 	if w.Content == nil {
 		return false, nil
 	}
-	sha := Sha(w.Content)
-	var id int64
-	err := tx.QueryRow(`SELECT id FROM note_words w WHERE path = ?1 AND kind = ?2 AND ended != '' AND before_sha != ?3 AND id > ?4
-		AND EXISTS (SELECT 1 FROM brain_history b WHERE `+backBefore+`)
-		AND (lead_sha = ?3 OR sha = ?3 OR EXISTS (SELECT 1 FROM brain_history h WHERE h.path = ?1 AND h.sha = ?3 AND h.seq >= w.said_seq
-			AND h.seq < (SELECT MIN(seq) FROM brain_history b WHERE `+backBefore+`)))
-		ORDER BY id DESC LIMIT 1`, w.Path, Corrected, sha, live).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	} else if err != nil {
+	id, _, err := heldBefore(tx, w)
+	if err != nil || id <= live {
 		return false, err
 	}
-	if _, err := tx.Exec(`UPDATE note_words SET ended = ?, rev = rev + 1 WHERE ended = '' AND (id = ? OR path = ?)`, stamp(time.Now()), live, w.Path); err != nil {
-		return false, err
+	return true, holdInstead(tx, w.Path, id, Sha(w.Content), live)
+}
+
+// holdInstead has the correction with this id hold of the note at path, now at version sha, in the place of those that do.
+// It holds from this version on: who read the note in between did not know of it.
+func holdInstead(tx *sql.Tx, path string, id int64, sha string, live int64) error {
+	if _, err := tx.Exec(`UPDATE note_words SET ended = ?, rev = rev + 1 WHERE ended = '' AND (id = ? OR path = ?)`, stamp(time.Now()), live, path); err != nil {
+		return err
 	}
-	_, err = tx.Exec(`UPDATE note_words SET ended = '', state = CASE state WHEN ?1 THEN ?2 ELSE state END, rev = rev + 1,
+	_, err := tx.Exec(`UPDATE note_words SET ended = '', path = ?3, state = CASE state WHEN ?1 THEN ?2 ELSE state END, rev = rev + 1,
 		said_seq = (SELECT MAX(seq) FROM brain_history WHERE path = ?3),
 		seq = CASE sha WHEN ?4 THEN (SELECT MAX(seq) FROM brain_history WHERE path = ?3) ELSE seq END WHERE id = ?5`,
-		WordsRewriting, WordsWaiting, w.Path, sha, id)
-	return err == nil, err
+		WordsRewriting, WordsWaiting, path, sha, id)
+	return err
+}
+
+// settle has just the correction with this id hold of the note at path, or none when it is 0.
+func settle(tx *sql.Tx, path string, id int64, content []byte) error {
+	var live int64
+	if err := tx.QueryRow(`SELECT id FROM note_words WHERE path = ? AND ended = ''`, path).Scan(&live); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if live == id {
+		return nil
+	}
+	return holdInstead(tx, path, id, Sha(content), live)
+}
+
+// settleUndone leaves the notes an undoing wrote with the correction each had when it last said that, or with none. Those
+// it brought back hold already; what is left are the ones that did not hold then.
+func settleUndone(tx *sql.Tx, writes []BrainWrite) error {
+	for _, w := range writes {
+		if w.Content == nil {
+			continue
+		}
+		id, was, err := heldBefore(tx, w)
+		if err != nil {
+			return err
+		}
+		if !was {
+			continue
+		}
+		if err := settle(tx, w.Path, id, w.Content); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // wentTo is which of the files an operation made is the note it took from a path: the one of its name, as when it is
@@ -419,16 +471,11 @@ func endWords(tx *sql.Tx, w Words, back bool) error {
 	if _, err := tx.Exec(`UPDATE note_words SET ended = ?, rev = rev + 1 WHERE id = ?`, stamp(time.Now()), w.ID); err != nil {
 		return err
 	}
-	if !back {
+	if !back || w.Replaces == 0 {
 		return nil
 	}
-	return resumeWords(tx, w.Replaces, w.Path)
-}
-
-// resumeWords has the words with this id, which others took the place of, hold again of the note at path; 0 is none.
-func resumeWords(tx *sql.Tx, id int64, path string) error {
 	_, err := tx.Exec(`UPDATE note_words SET ended = '', path = ?, state = CASE state WHEN ? THEN ? ELSE state END, rev = rev + 1 WHERE id = ?`,
-		path, WordsRewriting, WordsWaiting, id)
+		w.Path, WordsRewriting, WordsWaiting, w.Replaces)
 	return err
 }
 

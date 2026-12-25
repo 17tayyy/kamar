@@ -633,6 +633,131 @@ func TestGoingBackToAVersionACorrectionLeftKeepsIt(t *testing.T) {
 	}
 }
 
+// Whatever was done and undone in between, back at any version the note has the correction that version had, and with
+// that undone, the one it had before going back.
+func TestBackAtEachVersionANoteHasTheCorrectionItHadThen(t *testing.T) {
+	const rows, moved = "projects/backend/rows.md", "projects/frontend/limit.md"
+	for _, c := range []struct{ name, at string }{{"where it was", limitPath}, {"with another name", rows}, {"on another shelf", moved}} {
+		t.Run(c.name, func(t *testing.T) {
+			k := setupBrain(t)
+			k.fill()
+			b := memory.Brain{Store: k.s.Store}
+			type version struct {
+				seq  int64
+				said string
+			}
+			said := func(path string) string {
+				t.Helper()
+				w, err := k.s.Store.WordsOn(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if w == nil {
+					return ""
+				}
+				return w.Said
+			}
+			var vs []version
+			then := func(want string) {
+				t.Helper()
+				if got := said(limitPath); got != want {
+					t.Fatalf("after %d changes what holds is %q, want %q", len(vs), got, want)
+				}
+				vs = append(vs, version{k.seqs("limit")[0], want})
+			}
+			edit := func(text string) { t.Helper(); k.note(limitPath, "pitfall", text, "", 0) }
+			correct := func(text string) {
+				t.Helper()
+				k.post("/api/wong/notes/correct", map[string]string{"path": limitPath, "text": text}, 200)
+			}
+			back := func(path string, seq int64) {
+				t.Helper()
+				k.post(fmt.Sprintf("/api/brain/change/%d/back", seq), map[string]string{"base": k.sha(path)}, 200)
+			}
+			undo := func() {
+				t.Helper()
+				k.post(fmt.Sprintf("/api/brain/change/%d/undo", k.seqs("limit")[0]), map[string]string{}, 200)
+			}
+
+			then("")
+			edit("The store reads 150 rows an hour.")
+			then("")
+			correct("It is 200 now.")
+			then("It is 200 now.")
+			undo()
+			then("")
+			edit("The store reads 160 rows an hour.")
+			then("")
+			back(limitPath, vs[2].seq)
+			then("It is 200 now.")
+			edit("The store reads 200 rows an hour.")
+			then("It is 200 now.")
+			correct("It is 300 now.")
+			then("It is 300 now.")
+			edit("The store reads 300 rows an hour.")
+			then("It is 300 now.")
+			back(limitPath, vs[0].seq)
+			then("")
+			back(limitPath, vs[7].seq)
+			then("It is 300 now.")
+
+			switch c.at {
+			case rows:
+				if _, _, err := b.RenameNote("phone", "limit", "rows"); err != nil {
+					t.Fatal(err)
+				}
+			case moved:
+				if _, _, err := b.MoveNote("phone", "limit", "frontend"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			to := c.at
+			if to == rows {
+				to = limitPath
+			}
+			for i, v := range vs[:len(vs)-1] {
+				if v.seq == vs[7].seq && c.at != rows {
+					continue // It is what the note says now, and going back to it changes nothing.
+				}
+				back(c.at, v.seq)
+				if got := said(to); got != v.said {
+					t.Errorf("back at version %d, what holds is %q, want %q", i, got, v.said)
+				}
+				undo()
+				if got := said(c.at); got != "It is 300 now." {
+					t.Errorf("with going back to version %d undone, what holds is %q", i, got)
+				}
+			}
+			// From one to another, with nothing undone in between, and then all of it undone from the last on.
+			for i, step := range []int{0, 2, 6, 4, 8} {
+				at := to
+				if i == 0 {
+					at = c.at
+				}
+				back(at, vs[step].seq)
+				if got := said(to); got != vs[step].said {
+					t.Errorf("from one to version %d, what holds is %q, want %q", step, got, vs[step].said)
+				}
+				undo()
+				before := "It is 300 now."
+				if i > 0 {
+					before = vs[[]int{0, 2, 6, 4, 8}[i-1]].said
+				}
+				if got := said(at); got != before {
+					t.Errorf("and with that undone, %q, want %q", got, before)
+				}
+				back(at, vs[step].seq)
+				if got := said(to); got != vs[step].said {
+					t.Errorf("and back there again, %q, want %q", got, vs[step].said)
+				}
+			}
+			if all, _ := k.s.Store.NoteWords(); len(all) != 1 {
+				t.Errorf("%d corrections hold", len(all))
+			}
+		})
+	}
+}
+
 func TestANoteMovedBackToWhereOneWasForgottenHasItsCorrectionAgain(t *testing.T) {
 	const rows = "projects/backend/rows.md"
 	k := setupBrain(t)

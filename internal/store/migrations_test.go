@@ -405,3 +405,46 @@ func TestMakingTheTableOfTasksAnewForTheirGatesLosesNothing(t *testing.T) {
 		t.Errorf("the table has\n%s\nwant\n%s", strings.Join(after, "\n"), strings.Join(before, "\n"))
 	}
 }
+
+func TestWhatTheUserSaidBeforeIsKnownToHaveHeldWhenItDid(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "kamar.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	must(t, err)
+	at := slices.IndexFunc(migrations, func(m migration) bool { return strings.HasSuffix(m.name, "-create-note-held") })
+	must(t, applyMigrations(db, migrations[:at]))
+	for i, v := range [][3]string{
+		{"a", "a0", "push"}, {"a", "a1", "correct:1"}, {"a", "a0", "undo:1"}, {"a", "a1", "undo:2"}, {"a", "a2", "push"}, // 1 to 5: undone, and back.
+		{"b", "b0", "push"}, {"b", "b1", "correct:2"}, {"b", "b2", "correct:3"}, {"b", "b3", "push"}, // 6 to 9: two, one after the other.
+		{"c", "c0", "push"}, {"c", "c1", "correct:4"}, {"d", "c1", "move:1"}, {"c", "", "move:1"}, {"d", "c2", "push"}, // 10 to 14: taken elsewhere.
+		{"e", "e0", "push"}, {"e", "e1", "correct:5"}, {"e", "e0", "undo:3"}, {"e", "e2", "push"}, // 15 to 18: undone.
+	} {
+		_, err := db.Exec(`INSERT INTO brain_history (seq, path, sha, content, at, op) VALUES (?, ?, ?, '', '', ?)`, i+1, v[0], v[1], v[2])
+		must(t, err)
+	}
+	for i, w := range []struct {
+		path, origin, before, op, ended string
+		said, replaces                  int
+	}{
+		{"a", "a", "a0", "correct:1", "", 4, 0},
+		{"b", "b", "b0", "correct:2", "then", 7, 0}, {"b", "b", "b1", "correct:3", "", 8, 2},
+		{"d", "c", "c0", "correct:4", "", 11, 0},
+		{"e", "e", "e0", "correct:5", "then", 16, 0},
+	} {
+		_, err := db.Exec(`INSERT INTO note_words (id, path, origin, kind, at, before, before_sha, op, said_seq, replaces, ended) VALUES (?, ?, ?, 'corrected', '', '', ?, ?, ?, ?, ?)`,
+			i+1, w.path, w.origin, w.before, w.op, w.said, w.replaces, w.ended)
+		must(t, err)
+	}
+	must(t, db.Close())
+
+	s, err := Open(path)
+	must(t, err)
+	defer s.Close()
+	held := []int64{0, 1, 0, 1, 1, 0, 2, 3, 3, 0, 4, 4, 0, 4, 0, 5, 0, 0}
+	for i, want := range held {
+		v, err := s.BrainVersion(int64(i + 1))
+		must(t, err)
+		if got, err := s.WordsAt(v.Path, v.Seq); err != nil || got != want {
+			t.Errorf("at the version %d, of %s, what held is %d, want %d: %v", v.Seq, v.Path, got, want, err)
+		}
+	}
+}

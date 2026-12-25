@@ -59,34 +59,6 @@ func (b Brain) Before(v LifeVersion) ([]byte, error) {
 	}
 }
 
-// heldAt is the correction that held at a version of a note, w or one w came after, or 0.
-func (b Brain) heldAt(life *Life, v store.BrainChange, w store.Words) (int64, error) {
-	for {
-		if v.Seq >= w.SaidSeq {
-			return w.ID, nil
-		}
-		// Undone and back since, it held from when it was said but for what undoing it, or going back over it, left.
-		said, err := b.Store.WordsSaid(w)
-		if err != nil {
-			return 0, err
-		}
-		over := strings.HasPrefix(v.Op, "restore:") && !slices.ContainsFunc(life.Versions, func(o LifeVersion) bool {
-			return o.Sha == v.Sha && o.Seq >= said && o.Seq < v.Seq
-		})
-		if v.Seq >= said && v.Sha != w.BeforeSha && !over {
-			return w.ID, nil
-		}
-		prev, err := b.Store.WordsBefore(w)
-		if err != nil || prev == nil || prev.Kind != store.Corrected {
-			return 0, err
-		}
-		if v.Sha == w.BeforeSha {
-			return prev.ID, nil
-		}
-		w = *prev
-	}
-}
-
 // free refuses to take a note back to where a version of it came from when another one is there now.
 func (b Brain) free(v LifeVersion) error {
 	if v.From == "" {
@@ -203,8 +175,8 @@ func (b Brain) UndoLast(life *Life, seq int64, machine string) (string, error) {
 }
 
 // GoBack has a note say again what it said in a version of it, unless it changed since base. It stays on its shelf, or in
-// its archive, and takes the name it had with the links to it. What the user said of it after that version no longer
-// holds: going back is the last they say.
+// its archive, and takes the name it had with the links to it. It has the correction of the user's that held then, if any,
+// and none they gave after: going back is the last they say.
 func (b Brain) GoBack(life *Life, seq int64, base, machine string) (string, error) {
 	if life.Gone {
 		return "", refuse(ErrNoNote, "The note at %s is no longer in the brain: bring it back first.", life.Path)
@@ -238,17 +210,11 @@ func (b Brain) GoBack(life *Life, seq int64, base, machine string) (string, erro
 			name = n.Name
 		}
 	}
-	w, err := b.Store.WordsOn(f.Path)
+	held, err := b.Store.WordsAt(v.Path, v.Seq)
 	if err != nil {
 		return "", err
 	}
-	if w != nil && w.Kind == store.Corrected {
-		if held, err := b.heldAt(life, v, *w); err != nil {
-			return "", err
-		} else if held != w.ID {
-			b.over, b.again = w, held
-		}
-	}
+	b.back = &backTo{path: f.Path, held: held}
 	if name != "" {
 		_, op, err := b.RewriteRenamed(machine, "restore", Rewrite{Path: f.Path, Base: f.Sha, Content: content}, name)
 		return op, err
