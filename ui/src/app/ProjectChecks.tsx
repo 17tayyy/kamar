@@ -77,7 +77,7 @@ export function Checks({ r }: { r: RepoNow }) {
         <Written
           className="h-auto py-2 font-mono text-app-sm phone:h-auto"
           label={t("set.p.setup")}
-          lines
+          lines={Math.min(8, Math.max(2, r.setup.split("\n").length))}
           placeholder={t("set.p.setupHint")}
           save={(text) => void (text.trim() !== r.setup && savePart(r.source, { setup: text.trim() }, t("set.p.setup")))}
           value={r.setup}

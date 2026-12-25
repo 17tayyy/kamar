@@ -171,12 +171,7 @@ function Project({ data, project, r, seek }: { data: SettingsData; project: Proj
       <Part title={t("set.p.keys")}>
         <Keys header={data.projects.header} r={r} />
       </Part>
-      <Work data={data} r={r} />
-      <SetLine id="rest" label={t("set.p.rest")} says={<Says>{t("set.p.restSays")}</Says>}>
-        <a className={cn(plainButton, focus)} {...link(page)}>
-          {t("set.p.restGo")}
-        </a>
-      </SetLine>
+      <Work data={data} page={page} r={r} />
       <Part title={t("set.p.whole")}>
         <SetLine id="name" label={t("set.p.name")} says={<Says>{t("set.p.nameSays")}</Says>}>
           <Written
@@ -259,7 +254,7 @@ function Alone({ r }: { r: RepoNow }) {
   );
 }
 
-function Work({ data, r }: { data: SettingsData; r: RepoNow }) {
+function Work({ data, page, r }: { data: SettingsData; page: string; r: RepoNow }) {
   const text = (id: string, of: "base" | "linear_team" | "linear_project", off = false, placeholder?: string) => {
     const label = t(`set.p.${id}` as "set.p.base");
     return (
@@ -307,6 +302,11 @@ function Work({ data, r }: { data: SettingsData; r: RepoNow }) {
         <Read>{r.computers.map(placeName).join(", ") || t("set.p.computers.none")}</Read>
         <a className={cn(plainButton, focus)} {...link(elsewhere.computers)}>
           {t("set.p.computers.go")}
+        </a>
+      </SetLine>
+      <SetLine id="rest" label={t("set.p.rest")} says={<Says>{t("set.p.restSays")}</Says>}>
+        <a className={cn(plainButton, focus)} {...link(page)}>
+          {t("set.p.restGo")}
         </a>
       </SetLine>
     </Part>
