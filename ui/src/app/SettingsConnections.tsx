@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react";
 import { toast } from "~/components/Toast";
 import { Select } from "~/components/work/Select";
 import { act, undoable } from "~/data/act";
-import { api } from "~/data/api";
+import { api, changed } from "~/data/api";
 import { connections, settingsOver, type Connection } from "~/data/settingsAt";
 import { hostOf, windowPath, type GitHubNow, type SettingsData, type Source, type Tracker } from "~/data/settingsWindow";
 import { t, type Key } from "~/i18n";
@@ -295,7 +295,7 @@ function TrackerForm({ was, kinds, close }: { was?: Tracker; kinds: string[]; cl
     try {
       await api("/settings/tracker", { was: was?.name ?? "", tracker: now });
       toast(t("set.t.saved", { name: now.name.trim() }));
-      await act(async () => {});
+      changed();
       close();
     } catch (e) {
       setWrong(trackerRefused(e));

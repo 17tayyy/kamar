@@ -79,7 +79,7 @@ export function settingsDouble(): SettingsData {
         one("notify.on.secret", "yes_no", true, "A missing secret", "A task waits for a secret only you have."),
         one("notify.on.pull", "yes_no", true, "A pull request that waits for your OK", "Once it has nothing left to do on it."),
         one("notify.on.failed", "yes_no", true, "Something did not work out", "With why."),
-        one("notify.on.report", "yes_no", true, "A report is ready", "The one of a scheduled task or a guard."),
+        one("notify.on.report", "yes_no", true, "A report is ready", "For you to read."),
         one("notify.on.releases", "yes_no", true, "Next releases", "What main has not deployed.", { folded }),
         one("notify.summary", "time", "off", "Daily summary", "Once a day.", { options: ["off"] }),
         one("notify.release.day", "one_of", "mon", "Next releases each week", "The day of the week.", {

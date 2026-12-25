@@ -13,7 +13,6 @@ let asked: string[] = [];
 let sent: [string, Record<string, unknown>][] = [];
 let now: SettingsData;
 let refuses: Record<string, { status: number; body: unknown }> = {};
-let gone: string[] = [];
 let root: Root | undefined;
 let box: HTMLElement;
 let act: typeof import("react").act;
@@ -23,7 +22,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
   localStorage.setItem("kamar.app.new", "on");
-  [asked, sent, gone, refuses] = [[], [], [], {}];
+  [asked, sent, refuses] = [[], [], {}];
   now = settingsDouble();
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal(
@@ -444,7 +443,7 @@ test("a tracker whose guard stopped shows its alert, with what to do and a way t
     [{ ...alert, fix: "tracker" }, "/?settings=connections/errors"],
     [{ ...alert, fix: "search" }, "/?settings=connections/errors"],
     [{ ...alert, fix: "github" }, "/?settings=connections/github"],
-    [{ ...alert, kind: "github_token", fix: "renew" }, "/?settings=connections/github"],
+    [{ ...alert, kind: "github_token", ref: "2026-10-09T10:00:00Z", fix: "renew" }, "/?settings=connections/github"],
   ] as [Alert, string][]) {
     await act(async () => navigate("/pulls"));
     await act(async () => navigate(alertSays(a).to));

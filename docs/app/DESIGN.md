@@ -425,6 +425,22 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
 - "Find a setting" has the results in the place of the section, by section: each its name and its sentence. Pressing one
   opens its section, unfolds it and marks its row with `app-sel` for a moment. The search of the app finds them too. A
   section or a setting that is asked for, in either, takes the place of the results and empties the field.
+- What is no setting, such as a device, a key or an error tracker, is a row as well: its name with a mark of how it is, a
+  sentence and its buttons at the right. What is written in it opens under it. Removing is undone from its notice.
+- **Notifications.** On top, whether this device gets them, with what can be done: turn them on, try one or turn them off.
+  When it cannot, it says why and what to do, with no button. Then "At once", a switch for each of the six types; "Once a
+  day", the morning summary, whose hour shows while it is on; and that the other devices keep quiet while the user looks at
+  kamar, which is only read. The rest is folded.
+- **Devices.** This one first. How to add another is always there, with the address to copy. The computers that work for kamar
+  go apart, under them, until Computers has them.
+- **Connections.** One row each for GitHub, Linear and the error trackers, with how it is: green when it works, red when
+  something is wrong, neutral when it is not connected or kamar does not know yet. Pressing one opens it inside, at
+  `settings=connections/<name>`, with an arrow to go back.
+- An error tracker never says that it works: kamar only knows when a guard fails to read it, and then its row has that alert on
+  `app-red-soft`, with what to do. It is the only thing saved with a button, as half of one is of no use, and it says before
+  saving which guards a new name leaves without it.
+- A key is never shown, nor the address of the webhook, of which only the server is said. To change one it is written again,
+  and what is written is not kept on the device.
 - A mistake in `kamar.yaml` is said at the top of the window, over all of it, on `app-red-soft`.
 
 ## The plan

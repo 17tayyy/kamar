@@ -1,7 +1,7 @@
 # The settings of the new app
 
-A window over the page the user is at, with nine sections in three groups. General, Agents and What it does alone are whole;
-the others lead to their page of before, inside the new frame. All it shows comes in one answer, and each setting is saved
+A window over the page the user is at, with nine sections in three groups. General, Notifications, Devices, Agents, What it does
+alone and Connections are whole; Projects, Claude accounts and Computers lead to their page of before, inside the new frame. All it shows comes in one answer, and each setting is saved
 alone. Today's app keeps its settings as pages, at their own addresses.
 
 ## Sub-features
@@ -14,7 +14,14 @@ alone. Today's app keeps its settings as pages, at their own addresses.
 - `settings-find`: "Find a setting", and the search of the app, find each by its name or its sentence, the folded ones too, and
   projects, repositories and keys by their name.
 - `settings-fold`: what hardly anyone touches is folded, with how many there are and how many are changed.
-- `settings-window`: `GET /api/settings/window` has General, Agents and What it does alone whole, each setting with its
+- `settings-notices`: whether this device gets notifications and what can be done, a switch for each type, the morning summary
+  with its hour, and folded the other types, the next releases, the webhook, the system's notifications and the contact.
+- `settings-devices`: this one, the others and the computers, each removed with Undo, and how to add another.
+- `settings-connections`: GitHub, Linear and the error trackers, each opening inside at `settings=connections/<name>`: the
+  account, the keys by owner, the label, how often it looks, and each tracker with the alert of its guards.
+- `settings-tracker`: `POST /api/settings/tracker` adds one (`tracker`), changes the one called `was` or removes it (`remove`), and
+  leaves the others.
+- `settings-window`: `GET /api/settings/window` has those six sections whole, each setting with its
   value, its default, its type, its limits and its words; the version, the desktop app and the percent of the plan that stops
   the queue; the names of projects, repositories and keys, and of the settings of the other sections; how many folded
   settings are not as kamar comes; and what is wrong with kamar.yaml.
@@ -27,7 +34,7 @@ alone. Today's app keeps its settings as pages, at their own addresses.
 
 - The gear at the foot of the bar, "Settings" in More on a phone, `Ctrl ,`, or a setting in the search.
 - `/settings/<page>` of before: `language`, `appearance`, `server`, `app`, `chat` and `inbox` open General, `factory` What it does
-  alone and `agents` Agents. `/settings/agents?view=week` and `?agent=<id>` are still pages, as are `brain` and `performance`.
+  alone, `agents` Agents, `notifications` Notifications, `devices` Devices, and `github`, `linear` and `errors` their connection. `/settings/agents?view=week` and `?agent=<id>` are still pages, as are `brain` and `performance`.
 - `set_setting` and `get_settings` from Claude Code change and read the same ones.
 
 ## Driving it with verify-kamar
@@ -55,7 +62,27 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
   closes, and left with nothing written it is the list again. On a phone too, which has no Escape.
 - **From what was found to a section.** `'fill=[aria-label="Find a setting"]::diff' 'wait=[data-hit]' 'click=[data-section=general]'
   'expect=[data-settings] h1::General'`; and with something found, `press=Control+k 'fill=[role=combobox]::how closely a note'
-  sleep=500 press=Enter 'expect=[data-settings] h1::Agents'`. "Guards" and "Scheduled" lead to `/schedules`, and "GitHub" to its page.
+  sleep=500 press=Enter 'expect=[data-settings] h1::Agents'`. "Guards" and "Scheduled" lead to `/schedules`, and "GitHub" to its connection.
+- **Notifications.** `$V browse settings-notices $NEW 'goto=/pulls?settings=notices' 'wait=[data-row=device]' sleep=400 shot=notices
+  'click=[data-row=notify-on-report] [role=switch]' 'click=[data-row=notify-summary] [role=switch]'
+  'fill=[data-row=notify-summary] input::08:15' press=Enter 'click=[data-fold]' sleep=300 shot=folded
+  'click=[data-row=notify-webhook-url] [data-do=write]' 'fill=[data-row=notify-webhook-url] input::https://hooks.example.com/a/b'
+  'click=[data-row=notify-webhook-url] [data-save]' 'expect=[data-row=notify-webhook-url]::hooks.example.com' sleep=300 shot=webhook`.
+  Then `.notices.settings` of `$V api GET /settings/window` has them and no `/a/b`. `[data-taking]` says how this device is. The
+  browser of a run has no push service: the other states need a script over its CDP that gives `Notification.permission`,
+  `navigator.serviceWorker.register` and the `push` of the answer, and `[data-do=try]` works in `open`.
+- **Devices.** The run has one, and `kamar pair` does not run under an agent: add another to the run's store with
+  `store.AddDevice` from a small program of your own, then `'goto=/pulls?settings=devices'
+  'wait=[data-add]' shot=devices 'click=[data-row^=device-] [data-do=remove]' shot=removed 'click=[aria-live=polite]
+  button:has-text("Undo")' shot=back`. Without Undo it goes 5 seconds later: end with `sleep=6000`.
+- **Connections.** With `launch --linear`: `'goto=/pulls?settings=connections' 'wait=[data-connection=linear]' shot=connections
+  'click=[data-connection=linear]' 'click=[data-row=key-linear] [data-do=write]' 'fill=[data-row=key-linear] input::<the key of the
+  local Linear>' 'click=[data-row=key-linear] [data-save]' sleep=800 shot=linear 'click=[data-row=key-linear] [data-do=remove]'
+  sleep=6000 'click=[data-back]' 'click=[data-connection=errors]' 'click=[data-do=add-tracker]' 'fill=[name=name]::production'
+  'fill=[name=url]::https://errors.example.com' 'fill=[name=secret_name]::ERRORS_TOKEN' 'click=[data-tracker-form] [data-save]'
+  'wait=[data-row=tracker-production]' shot=tracker`. A guard's alert is seeded in `flags`, as in the recipe of the guards.
+- **Back from GitHub.** `'goto=/pulls?settings=connections/github&github=connected'`: the address loses `github=`, and a notice says
+  whether GitHub is connected, which without an account it is not.
 - **Refused.** `'fill=[data-row=rounds] input::11' press=Enter 'expect=[aria-live=polite]::between 1 and 10' sleep=300 shot=refused`: the
   field says what it said.
 - **Half written.** `'fill=[data-row=strange-language] input::Port' 'click=[data-close]' 'gone=[data-settings]'` saves it; with `press=Escape`
@@ -104,6 +131,8 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
   changes in that block meanwhile is lost there, and typing the number the page still shows saves nothing.
 - `value` is what is saved, so it is empty where kamar.yaml says nothing, as in `linear.every`; `default` is beside it.
 - In this answer the secret an error tracker reads with is `secret_name`; for `set_setting` it is still `token`.
+- `.notices` has no `notify.off`, as each type has its switch, and the value of `notify.webhook.url` is only its server.
+- The accounts GitHub is connected on are `null` until it first answers, and a key just saved says whose it is at once.
 - Without `launch --github --linear` the run keeps no key of theirs, and both `sources` are `missing`: the rows about their
   issues say so, with a link. After a change, compare `kamar.yaml` with a copy from before: only the line of that setting is new.
 - `autostart.fallback` is of Computers, so `/settings/factory#opt-autostart-fallback` still opens its page of before.
