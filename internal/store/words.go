@@ -353,9 +353,9 @@ func setState(tx *sql.Tx, id int64, state, why string) error {
 }
 
 // backBefore finds, in the history b of the note at ?1, the versions that took it back to before the words w: the one it had
-// just before them, or any older the user went back to.
-const backBefore = `b.path = ?1 AND b.seq > w.said_seq AND (b.sha = w.before_sha OR b.op LIKE 'restore:%' AND b.sha != ''
-	AND EXISTS (SELECT 1 FROM brain_history o WHERE o.path = ?1 AND o.sha = b.sha AND o.seq < w.said_seq))`
+// just before them, or any older the user went back to, which took it from ?1 when it had another name then.
+const backBefore = `b.path = ?1 AND b.seq > w.said_seq AND (b.sha = w.before_sha OR b.op LIKE 'restore:%' AND (b.sha = ''
+	OR EXISTS (SELECT 1 FROM brain_history o WHERE o.path = ?1 AND o.sha = b.sha AND o.seq < w.said_seq)))`
 
 // holdAgain has a correction that was undone hold again when a write brings its note back to a version it had while it
 // held, as undoing the undoing does. It holds from this version on: who read the note in between did not know of it. One

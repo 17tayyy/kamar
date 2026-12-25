@@ -43,8 +43,9 @@ type Brain struct {
 	Use *config.NoteUse
 	// Doubts, when set, says why a note last written then is to review as it reaches a task: empty when it is not.
 	Doubts func(n *note.Note, written time.Time) string
-	// over are the words of the user, by their id, that what it writes ends.
-	over int64
+	// over are the words of the user that what it writes ends, and overBack says it leaves the note as it was just before.
+	over     *store.Words
+	overBack bool
 }
 
 // Shelf is where notes live: the user's own, me, or a project's, with how many notes it has and has archived.

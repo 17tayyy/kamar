@@ -110,13 +110,10 @@ func (s *Store) ApplyBrain(writes []BrainWrite, machine, op string) ([]string, e
 	return s.applyBrain(writes, machine, op, nil)
 }
 
-// ApplyBrainOver is ApplyBrain for a note that goes back to what it said before the user's words with this id, which no
-// longer hold with it.
-func (s *Store) ApplyBrainOver(writes []BrainWrite, machine, op string, words int64) ([]string, error) {
-	return s.applyBrain(writes, machine, op, func(tx *sql.Tx) error {
-		_, err := tx.Exec(`UPDATE note_words SET ended = ?, rev = rev + 1 WHERE id = ? AND ended = ''`, stamp(time.Now()), words)
-		return err
-	})
+// ApplyBrainOver is ApplyBrain for a note that goes back to what it said before the user's words w, which no longer hold
+// with it. With back, it is what it said just before them, and those they took the place of hold again.
+func (s *Store) ApplyBrainOver(writes []BrainWrite, machine, op string, w Words, back bool) ([]string, error) {
+	return s.applyBrain(writes, machine, op, func(tx *sql.Tx) error { return endWords(tx, w, back) })
 }
 
 // applyBrain is ApplyBrain with then, when set, in the same transaction once the files are written: its error writes

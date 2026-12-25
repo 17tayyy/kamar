@@ -499,6 +499,33 @@ func TestGoingBackToBeforeACorrectionEndsIt(t *testing.T) {
 	}
 }
 
+func TestGoingBackToBeforeACorrectionAndANameEndsIt(t *testing.T) {
+	const rows = "projects/backend/rows.md"
+	k := setupBrain(t)
+	k.fill()
+	b := memory.Brain{Store: k.s.Store}
+	k.note(limitPath, "pitfall", "The store reads 150 rows an hour.", "", 0)
+	seqs := k.seqs("limit")
+	k.post("/api/wong/notes/correct", map[string]string{"path": limitPath, "text": "It is 200 now."}, 200)
+	if _, _, err := b.RenameNote("phone", "limit", "rows"); err != nil {
+		t.Fatal(err)
+	}
+	// To what it said just before, and to what it said long before.
+	for i, says := range []string{"150 rows", "100 rows"} {
+		k.post(fmt.Sprintf("/api/brain/change/%d/back", seqs[i]), map[string]string{"base": k.sha(rows)}, 200)
+		if v := k.open("limit"); v.Path != limitPath || v.Words != nil || !strings.Contains(v.Body, says) || strings.Contains(v.Content, "200") {
+			t.Errorf("back at %q, the note at %s says %q, with the words %+v", says, v.Path, v.Body, v.Words)
+		}
+		if w, _ := k.s.Store.WordsOn(limitPath); w != nil {
+			t.Errorf("back at %q, the correction is still to write: %+v", says, w)
+		}
+		k.post(fmt.Sprintf("/api/brain/change/%d/undo", k.seqs("limit")[0]), map[string]string{}, 200)
+		if v := k.open("rows"); v.Path != rows || v.Words == nil || v.Words.Said != "It is 200 now." || !strings.Contains(v.Content, "200") {
+			t.Errorf("with that undone, the note at %s says %q, with the words %+v", v.Path, v.Content, v.Words)
+		}
+	}
+}
+
 func TestGoingBackTakesTheNameAndStaysOnTheShelf(t *testing.T) {
 	k := setupBrain(t)
 	k.fill()

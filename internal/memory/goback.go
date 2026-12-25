@@ -200,9 +200,11 @@ func (b Brain) GoBack(life *Life, seq int64, base, machine string) (string, erro
 	if err != nil {
 		return "", err
 	}
-	// Back at what it said just before them, the words end by themselves, and those they took the place of hold again.
-	if w != nil && w.Kind == store.Corrected && seq < w.SaidSeq && store.Sha(content) != w.BeforeSha {
-		b.over = w.ID
+	// Back at what it said just before them, the words end by themselves, but where it had another name.
+	if w != nil && w.Kind == store.Corrected && seq < w.SaidSeq {
+		if back := v.Sha == w.BeforeSha; !back || name != "" {
+			b.over, b.overBack = w, back
+		}
 	}
 	if name != "" {
 		_, op, err := b.RewriteRenamed(machine, "restore", Rewrite{Path: f.Path, Base: f.Sha, Content: content}, name)

@@ -436,9 +436,9 @@ func secretsIn(n *note.Note) error {
 // commit writes the files as one operation.
 func (b Brain) commit(machine, op string, ws []store.BrainWrite) error {
 	apply := b.Store.ApplyBrain
-	if b.over != 0 {
+	if b.over != nil {
 		apply = func(ws []store.BrainWrite, machine, op string) ([]string, error) {
-			return b.Store.ApplyBrainOver(ws, machine, op, b.over)
+			return b.Store.ApplyBrainOver(ws, machine, op, *b.over, b.overBack)
 		}
 	}
 	conflicts, err := apply(ws, machine, op)
