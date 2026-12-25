@@ -143,10 +143,10 @@ func (s *Server) notesOf(ctx context.Context, t store.Task, learned json.RawMess
 		}
 		n := learnedNote{Outcome: w.Outcome, Reason: w.Reason}
 		if i := slices.IndexFunc(settled, func(l store.LearnedNote) bool { return l.Name == w.Name && l.Path == w.Path }); i >= 0 && inBrain(w.Outcome) {
-			life := now.lifeAt(w.Path, settled[i].At)
-			n.workNote = now.noteOf(life)
+			at := settled[i].At
+			n.workNote = now.noteOf(now.wroteAt(w.Path, at))
 			// The day of a version has no fractions of a second.
-			n.Changed = life != nil && life.Born.At.Before(settled[i].At.Truncate(time.Second))
+			n.Changed = now.had(w.Path, at.Truncate(time.Second).Add(-1))
 		}
 		if n.Title == "" {
 			n.Title = strings.Join(strings.Fields(w.Description), " ")
@@ -204,10 +204,11 @@ func inBrain(outcome string) bool { return outcome == store.NoteKept || outcome 
 // hadNamed says whether a shelf of the brain had a note of that name at a moment.
 func (b *brainNow) hadNamed(shelf, name string, at time.Time) bool {
 	folder, err := wongmemory.Folder(shelf)
-	if err != nil {
-		return false
-	}
-	p := folder + "/" + name + ".md"
+	return err == nil && b.had(folder+"/"+name+".md", at)
+}
+
+// had says whether the brain had a note at a path at a moment.
+func (b *brainNow) had(p string, at time.Time) bool {
 	life := b.lives.At(p, at)
 	if life == nil {
 		return false
@@ -244,6 +245,20 @@ func (b *brainNow) lifeAt(p string, at time.Time) *memory.Life {
 	life, now := b.lives.At(p, at), b.lives.Now(p)
 	if now != nil && life != nil && life.Gone && now.Born.At.Sub(at).Abs() < time.Minute {
 		return now
+	}
+	return life
+}
+
+// wroteAt is the note a task wrote at a path, settled from a moment on: the next it had, when the one before had gone by then.
+func (b *brainNow) wroteAt(p string, at time.Time) *memory.Life {
+	life := b.lifeAt(p, at)
+	if life == nil || !life.Gone || life.Versions[len(life.Versions)-1].At.After(at) {
+		return life
+	}
+	for _, next := range b.lives.All {
+		if next.Born.Path == p && next.Born.At.After(at) {
+			return next
+		}
 	}
 	return life
 }

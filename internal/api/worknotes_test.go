@@ -218,7 +218,7 @@ func TestAWorkSaysWhatTheUserDecidedOfItsNotesBeforeKamarWroteItDown(t *testing.
 		if state == store.Pending {
 			return p.ID
 		}
-		if _, err := k.s.Store.DB().Exec(`UPDATE proposals SET state = ?, decided_at = ? WHERE id = ?`, state, at.UTC().Format(time.RFC3339), p.ID); err != nil {
+		if _, err := k.s.Store.DB().Exec(`UPDATE proposals SET state = ?, created_at = ?, decided_at = ? WHERE id = ?`, state, at.UTC().Format(time.RFC3339), at.UTC().Format(time.RFC3339), p.ID); err != nil {
 			t.Fatal(err)
 		}
 		return p.ID
@@ -321,6 +321,9 @@ func TestAWorkSaysWhatCameOfTheNotesThatAnotherTookFromItsProposal(t *testing.T)
 			if err != nil {
 				t.Fatal(err)
 			}
+			if _, err := st.DB().Exec(`UPDATE proposals SET created_at = ? WHERE id = ?`, ended.UTC().Format(time.RFC3339), p.ID); err != nil {
+				t.Fatal(err)
+			}
 			if _, err := st.Prune(func(o store.Proposal, i int) (string, bool) {
 				return p.ID, o.ID != p.ID && slices.ContainsFunc(items, func(it store.Item) bool { return it.Task == o.Items[i].Task })
 			}); err != nil {
@@ -328,7 +331,7 @@ func TestAWorkSaysWhatCameOfTheNotesThatAnotherTookFromItsProposal(t *testing.T)
 			}
 			return p
 		}
-		names := []string{"kept", "trivial", "unwritten", "refused", "put-away", "its-own"}
+		names := []string{"kept", "reviewed", "trivial", "unwritten", "refused", "put-away", "its-own"}
 		var lessons []string
 		for _, name := range names {
 			lessons = append(lessons, fmt.Sprintf(`{"name":%q,"description":"About %s","kind":"pitfall","body":"B."}`, name, name))
@@ -354,19 +357,33 @@ func TestAWorkSaysWhatCameOfTheNotesThatAnotherTookFromItsProposal(t *testing.T)
 				if l.Outcome == store.NoteWaiting {
 					reason = ""
 				}
+				if l.Changed {
+					reason += "changed"
+				}
+				if l.Path != "" {
+					reason += "linked"
+				}
 				out = append(out, strings.Join([]string{strings.TrimPrefix(l.Title, "About "), l.Outcome, reason, l.Why}, "|"))
 			}
 			return strings.Join(out, " ")
 		}
-		second := propose("dddd0032", "kept", "trivial", "unwritten", "refused", "of-the-second")
+		second := propose("dddd0032", "kept", "reviewed", "trivial", "unwritten", "refused", "of-the-second")
 		if p, _ := st.GetProposal(first.ID); p.State != store.Pending || p.ReplacedBy != "" || len(p.Items) != 2 {
 			t.Fatalf("the proposal that lost some of its notes = %+v", p)
 		}
-		if got := says(); got != "kept|waiting|| trivial|waiting|| unwritten|waiting|| refused|waiting|| put-away|waiting|| its-own|waiting||" {
+		if got := says(); got != "kept|waiting|| reviewed|waiting|| trivial|waiting|| unwritten|waiting|| refused|waiting|| put-away|waiting|| its-own|waiting||" {
 			t.Errorf("before %t, while all wait = %s", before, got)
 		}
-		// The reviewer of the notes settles one of the second proposal, and the user decides the others.
+		// The reviewer of the notes settles two of the second proposal, once it wrote one of them, where another note had been,
+		// and the user decides the others.
+		k.file("projects/backend/reviewed.md", brainNote("reviewed", "About the one before", "pitfall", "Old.", ""), "laptop", "push", ended.Add(-9*time.Hour))
+		k.file("projects/backend/reviewed.md", "", "laptop", "push", ended.Add(-8*time.Hour))
+		k.file("projects/backend/reviewed.md", brainNote("reviewed", "About reviewed", "pitfall", "B.", ""), "reviewer", "reviewed", ended.Add(2*time.Hour))
 		if err := st.SettleItems(second.ID, func(it store.Item) (store.Item, bool) {
+			if strings.HasPrefix(it.Task, "reviewed: ") {
+				it.Kept, it.Outcome = true, "wrote the note projects/backend/reviewed.md"
+				return it, true
+			}
 			it.Outcome = "dropped by the reviewer of the notes: trivial: anyone sees it"
 			return it, strings.HasPrefix(it.Task, "trivial: ")
 		}); err != nil {
@@ -395,10 +412,10 @@ func TestAWorkSaysWhatCameOfTheNotesThatAnotherTookFromItsProposal(t *testing.T)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := errors.Join(st.SetItems(first.ID, first.Items[5:]), st.Decide(put.ID, store.Approved)); err != nil {
+		if err := errors.Join(st.SetItems(first.ID, first.Items[6:]), st.Decide(put.ID, store.Approved)); err != nil {
 			t.Fatal(err)
 		}
-		if got := says(); got != "kept|accepted|| trivial|dropped|trivial|anyone sees it unwritten|dropped|checks|the note changed since this was proposed refused|rejected|| put-away|dropped|obsoleta|archived the note projects/backend/put-away.md as archive/put-away.md its-own|waiting||" {
+		if got := says(); got != "kept|accepted|linked| reviewed|kept|linked| trivial|dropped|trivial|anyone sees it unwritten|dropped|checks|the note changed since this was proposed refused|rejected|| put-away|dropped|obsoleta|archived the note projects/backend/put-away.md as archive/put-away.md its-own|waiting||" {
 			t.Errorf("before %t, once decided = %s", before, got)
 		}
 	}

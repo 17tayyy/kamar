@@ -537,6 +537,8 @@ func cameOf(p store.Proposal, it store.Item, n store.LearnedNote) *store.Learned
 	case p.State == store.Pending:
 		n.Outcome, n.Proposal, n.At = store.NoteWaiting, p.ID, p.Created
 	case leftNote(it):
+		// The reviewer of the notes writes one some time before it settles its proposal.
+		n.At = p.Created
 		n.Outcome, n.Path = store.NoteKept, cmp.Or(it.Path, strings.TrimPrefix(it.Outcome, "wrote the note "))
 		if p.State == store.Approved {
 			n.Outcome = store.NoteAccepted
