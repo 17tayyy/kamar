@@ -1,6 +1,6 @@
 import { ChevronLeft, User, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { setDraft, useDraft } from "~/data/drafts";
+import { draftOf, setDraft, useDraft } from "~/data/drafts";
 import type { FrameProject } from "~/data/frame";
 import { t } from "~/i18n";
 import { useShortcuts } from "~/lib/keyboard";
@@ -33,10 +33,14 @@ export function Teach({ onClose, projects, phone }: Props) {
   const here = useRef(true);
   useFocusBack();
   useEffect(() => {
+    // What it is about goes with what is written: with nothing left in the field, the next time is about the bar's project.
+    const forget = () => void (draftOf(teachKey).trim() || setDraft(teachProject, ""));
     here.current = true;
     box.current?.focus();
+    forget();
     return () => {
       here.current = false;
+      forget();
     };
   }, []);
   useShortcuts([{ keys: "escape", run: onClose }]);

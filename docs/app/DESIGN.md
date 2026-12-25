@@ -362,15 +362,18 @@ again.
   it says that.
 - The field takes the focus only when the user goes to it. One open by itself, for what was left in it, leaves J and K to the
   panel, and the keyboard of a phone down.
-- Meanwhile the title and the text are those of before, also in the search and where a note that is gone is named. What kamar
-  puts in front of them is for the agents, and is only in the Markdown of "More details".
+- Meanwhile the title and the text are those of before, also in the search, where a note that is gone is named and in the
+  questions of a pull request that cite it. What kamar puts in front of them is for the agents, and is only in the Markdown
+  of "More details".
 - A corrected note says under its title "You corrected it on December 3", which unfolds what was said, with "Undo".
 - "Forget it" takes the note out without asking, with "Forgotten" and "Undo" for five seconds, and the panel closes or goes
   back to what was under it. Nothing says that the agents no longer have it: until those seconds pass, they do.
 - "Teach it something", at the right of the title, opens a panel with a field and "What it is about": "About you" or a
   project, the one of the bar at first. It and the panel of an idea are never open at once. Saved, the note opens in its place,
   as it was written, with its first sentence as its title. Until an agent puts it in order it says how that goes, in the words
-  of a correction. If kamar already had a note of the same, the panel passes to that one, corrected.
+  of a correction. If kamar already had a note of the same, the panel passes to that one, corrected, which becomes a
+  preference if it was of a type no work starts with.
+- What it is about, once chosen, stays with what is written and not saved. With nothing written it is forgotten on closing.
 - Where a taught note comes from is "You taught it", with `user`.
 - Something that looks like a password or a key is not saved anywhere, which the panel says in words under the field. It stays
   in its field only while the app is open, and not on this device.

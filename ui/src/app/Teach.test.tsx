@@ -458,6 +458,42 @@ test("what the user teaches is of the project of the bar, or of them, and its no
   expect($('[data-said="rewriting"]')!.textContent).toContain("Prices with taxes");
 });
 
+test("what it is about stays with what is written, and with nothing written the next time is of the bar's project", async () => {
+  const pick = (name: string) => click([...document.querySelectorAll('[data-panel="teach"] [aria-pressed]')].find((b) => b.textContent === name));
+  const shut = async () => {
+    await press("Escape");
+    expect(panel("teach")).toBeNull();
+  };
+  localStorage.setItem("kamar.project", "blog");
+  await open();
+  for (const [name, text] of [
+    ["Sshop", ""],
+    ["About you", "  "],
+  ] as const) {
+    await click($("[data-teach]"));
+    expect(about()).toEqual(["Bblog"]);
+    await pick(name);
+    if (text) await write(teaching(), text);
+    expect(about()).toEqual([name]);
+    await shut();
+  }
+  // The app closes with the panel open.
+  await click($("[data-teach]"));
+  await pick("Sshop");
+  const left = { ...localStorage };
+  await open();
+  for (const [key, value] of Object.entries(left)) localStorage.setItem(key, value);
+  await click($("[data-teach]"));
+  expect(about()).toEqual(["Bblog"]);
+
+  await pick("Sshop");
+  await write(teaching(), "Prices with taxes");
+  await shut();
+  await open();
+  await click($("[data-teach]"));
+  expect(about()).toEqual(["Sshop"]);
+});
+
 test("teaching and noting an idea are never open at once, on a phone either", async () => {
   for (phone of [false, true]) {
     await open();
