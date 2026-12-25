@@ -466,6 +466,7 @@ func ProposedNotes(st *store.Store, task string) ([]store.LearnedNote, error) {
 			if it.Kind != store.ItemNote || err != nil {
 				continue
 			}
+			p, it := lastOf(st, p, it)
 			n := store.LearnedNote{Name: stem, Shelf: it.Shelf, Path: it.Path, At: p.Decided}
 			if it.Path != "" {
 				n.Shelf, _ = memory.ShelfOf(it.Path)
@@ -487,6 +488,23 @@ func ProposedNotes(st *store.Store, task string) ([]store.LearnedNote, error) {
 		}
 	}
 	return out, nil
+}
+
+// lastOf follows an item to the proposal that took the place of its own, which may be of another task that proposed the same
+// note, and gives the last one that has it.
+func lastOf(st *store.Store, p store.Proposal, it store.Item) (store.Proposal, store.Item) {
+	for p.State == store.Superseded && p.ReplacedBy != "" {
+		next, err := st.GetProposal(p.ReplacedBy)
+		if err != nil {
+			break
+		}
+		i := slices.IndexFunc(next.Items, func(o store.Item) bool { return o.Kind == store.ItemNote && notePath(o) == notePath(it) })
+		if i < 0 {
+			break
+		}
+		p, it = next, next.Items[i]
+	}
+	return p, it
 }
 
 // mergeLearned is what came of a task's notes before, with what came of them now in the place of those of the same

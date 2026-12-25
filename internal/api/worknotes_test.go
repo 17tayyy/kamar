@@ -207,18 +207,19 @@ func TestAWorkSaysWhatTheUserDecidedOfItsNotesBeforeKamarWroteItDown(t *testing.
 	k := setupBrain(t)
 	k.fill()
 	ended, decided := historyNow.Add(-50*time.Hour), historyNow.Add(-26*time.Hour)
-	propose := func(task string, state store.ProposalState, at time.Time, items ...store.Item) {
+	propose := func(task string, state store.ProposalState, at time.Time, items ...store.Item) string {
 		t.Helper()
 		p, err := k.s.Store.Propose(store.Proposal{Task: task, Why: "What it learned", Items: items})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if state == store.Pending {
-			return
+			return p.ID
 		}
 		if _, err := k.s.Store.DB().Exec(`UPDATE proposals SET state = ?, decided_at = ? WHERE id = ?`, state, at.UTC().Format(time.RFC3339), p.ID); err != nil {
 			t.Fatal(err)
 		}
+		return p.ID
 	}
 	item := func(name, outcome string) store.Item {
 		return store.Item{Kind: store.ItemNote, Shelf: "backend", Note: brainNote(name, "About "+name, "pitfall", "B.", ""), Task: name + ": About " + name,
@@ -262,5 +263,22 @@ func TestAWorkSaysWhatTheUserDecidedOfItsNotesBeforeKamarWroteItDown(t *testing.
 	// With no proposal that names the task, the brain says it: the note came to its shelf after the task ended.
 	if n, _ := k.workNotes("dddd0022"); len(n.Learned) != 1 || n.Learned[0].Outcome != store.NoteAccepted || n.Learned[0].Path != "projects/backend/taken.md" {
 		t.Errorf("a note the brain got after = %+v", n.Learned)
+	}
+	// A proposal of another task that proposed the same notes took the place of this one's: it says what came of them.
+	k.addRaw("dddd0023", store.Done, `{"Learned":[`+strings.Join(lessons[1:4], ",")+`]}`, ended, nil)
+	last := propose("dddd0021", store.Rejected, decided, item("turned-down", ""))
+	for _, by := range []string{last, propose("dddd0022", store.Pending, time.Time{}, item("still-waits", ""))} {
+		id := propose("dddd0023", store.Superseded, decided, item("turned-down", ""), item("still-waits", ""))
+		if _, err := k.s.Store.DB().Exec(`UPDATE proposals SET replaced_by = ? WHERE id = ?`, by, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, _ = k.workNotes("dddd0023")
+	var said []string
+	for _, l := range n.Learned {
+		said = append(said, l.Title+"|"+l.Outcome)
+	}
+	if got := strings.Join(said, " "); got != "About moved|accepted About turned-down|rejected About still-waits|waiting" {
+		t.Errorf("the notes another task proposed too = %s", got)
 	}
 }
