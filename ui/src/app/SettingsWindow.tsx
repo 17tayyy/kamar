@@ -85,6 +85,10 @@ export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
   const opened = section === "projects" ? projectOpen(data?.projects.projects ?? [], inside) : undefined;
   const one = opened === "gone" ? undefined : opened;
   const isInside = section === "projects" && !!(inside.project || inside.repo);
+  // What was pressed goes with the list it was in: the focus stays in the window.
+  useEffect(() => {
+    if (document.activeElement === document.body) box.current?.focus();
+  }, [at, isInside]);
 
   const pick = (hit: Hit) => {
     if (hit.to) navigate(hit.to);

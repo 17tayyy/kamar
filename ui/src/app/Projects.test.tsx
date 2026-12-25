@@ -139,8 +139,10 @@ test("the list has a project in each row, with its checks, what goes in alone an
 
 test("a project opens inside the window, and the arrow goes back to the list", async () => {
   await open("/pulls?settings=projects");
+  $('[data-open-project="shop"]')!.focus();
   await click($('[data-open-project="shop"]'));
   expect(at()).toBe(inShop);
+  expect($("[data-settings]")!.contains(document.activeElement)).toBe(true);
   expect($("[data-settings] h1")!.textContent).toContain("shop");
   expect(all("[data-repo]")).toHaveLength(0);
   expect(all("[data-settings] section h3").map((h) => h.textContent)).toEqual(["Go in alone", "Checks", "Keys", "Work", "The whole project"]);

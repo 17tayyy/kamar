@@ -96,7 +96,7 @@ type seenRepo struct {
 // How long what is slow to read of the repositories is taken as it was: it is read again behind the answer.
 const (
 	repoFresh  = time.Minute
-	gatesFresh = 20 * time.Second
+	gatesFresh = 2 * time.Minute
 )
 
 func (s *Server) seenRepo(r config.Repo) (seen seenRepo) {

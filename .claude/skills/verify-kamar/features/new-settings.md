@@ -1,8 +1,8 @@
 # The settings of the new app
 
-A window over the page the user is at, with nine sections in three groups. General, Agents and What it does alone are whole;
-the others lead to their page of before, inside the new frame. All it shows comes in one answer, and each setting is saved
-alone. Today's app keeps its settings as pages, at their own addresses.
+A window over the page the user is at, with nine sections in three groups. General, Projects, Agents and What it does alone
+are in it; the others lead to their page of before, inside the new frame, and so does the rest of a repository. All it shows
+comes in one answer, and each setting is saved alone. Today's app keeps its settings as pages, at their own addresses.
 
 ## Sub-features
 
@@ -16,8 +16,12 @@ alone. Today's app keeps its settings as pages, at their own addresses.
 - `settings-fold`: what hardly anyone touches is folded, with how many there are and how many are changed.
 - `settings-window`: `GET /api/settings/window` has General, Agents and What it does alone whole, each setting with its
   value, its default, its type, its limits and its words; the version, the desktop app and the percent of the plan that stops
-  the queue; the names of projects, repositories and keys, and of the settings of the other sections; how many folded
-  settings are not as kamar comes; and what is wrong with kamar.yaml.
+  the queue; the projects with what the window changes of each repository; the names of the settings of the other sections; how
+  many folded settings are not as kamar comes; and what is wrong with kamar.yaml.
+- `settings-projects`: a project in each row, which opens inside the window: what goes in alone, its checks, its keys and its work,
+  by repository, and once its name and who signs. The address adds `settings-project=` and `settings-repo=`.
+- `settings-parts`: `POST /api/settings/repo`, `/project` and `/key` save only what comes, a check or a path by what it is, over what
+  kamar.yaml has then: two at once, or with `edit_repo`, are both kept. A key's value is in no answer.
 - `settings-known`: it does not wait for GitHub nor Linear: `sources` says whose each key was, and when, or `unknown`.
 - `settings-one`: `POST /api/settings/one` saves one setting by its key and answers how it is now. Two at once, by it or by
   `set_setting`, are both kept.
@@ -28,7 +32,10 @@ alone. Today's app keeps its settings as pages, at their own addresses.
 - The gear at the foot of the bar, "Settings" in More on a phone, `Ctrl ,`, or a setting in the search.
 - `/settings/<page>` of before: `language`, `appearance`, `server`, `app`, `chat` and `inbox` open General, `factory` What it does
   alone and `agents` Agents. `/settings/agents?view=week` and `?agent=<id>` are still pages, as are `brain` and `performance`.
-- `set_setting` and `get_settings` from Claude Code change and read the same ones.
+- `/settings/projects`, `/settings/automerge` and `/settings/secrets` open Projects; `/settings/secrets?repo=<source>` and
+  `/settings/repos/<repo>/quality` and `/secrets`, that repository. `/settings/repos` and the `general`, `agents` and `deploy` of a
+  repository are still pages.
+- `set_setting` and `get_settings` from Claude Code change and read the same ones, and `edit_repo` those of a repository.
 
 ## Driving it with verify-kamar
 
@@ -50,6 +57,21 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
   'fill=[data-row=chat-idle] input::45m' press=Enter 'fill=[data-row=generated] textarea::**/a.lock' 'click=[data-settings] header
   h1' sleep=600 shot=duration 'goto=/pulls?settings=agents' 'wait=[data-row=rounds]' shot=after`. Then `$V api GET
   /settings/window | jq '[.general, .agents, .auto | .settings[] | select(.changed) | {key, value}]'` has them.
+- **A project.** Not run yet: it is written from the tests of the window. `VK_SIZE=1440x900 $V browse settings-project $NEW
+  'goto=/pulls?settings=projects' 'wait=[data-open-project=demo]' sleep=400 shot=list 'click=[data-open-project=demo]'
+  'wait=[data-row=automerge]' sleep=400 shot=project 'click=[data-row=automerge] [role=switch]' 'wait=[data-row=lines] [inert]'
+  sleep=200 shot=off 'click=[data-row=automerge] [role=switch]' 'fill=[aria-label="Add a folder"]::pay/**'
+  press=Enter 'wait=[data-path="pay/**"]' 'click=[data-deed=new-gate]' 'fill=[data-new] [aria-label="Name of the check"]::lint'
+  'fill=[data-new] [aria-label="Command"]::sh lint.sh' 'click=[data-new] [data-deed=add]' 'wait=[data-gate=lint]'
+  'click=[data-deed=new-key]' 'fill=[aria-label="Name of the key"]::PAY_KEY' 'fill=[aria-label="Value"]::made-up' sleep=200 shot=key
+  'click=[data-new] [data-deed=add]' 'wait=[data-key=PAY_KEY]' 'click=[data-key=PAY_KEY] [data-deed=remove]'
+  'click=[data-confirm] [data-deed=sure]' 'gone=[data-key=PAY_KEY]' 'fill=[aria-label="Branch it starts from"]::develop' press=Enter
+  'fill=[aria-label="Name of the project"]::shop' press=Enter 'expect=[data-settings] h1::shop' sleep=600 shot=renamed`. The run's
+  `kamar.yaml` starts with `automerge: safe`, so the first press turns it off and the second one on. Then `$V api GET
+  /settings/window | jq '.projects.projects'` has it all, and `kamar.yaml` only those lines changed. The same with `VK_SIZE=390x844 VK_TOUCH=1`.
+- **Two of a repository at once.** `$V api POST /settings/repo '{"source":"<source>","gate":{"name":"a","command":"make a"}}' & $V api POST
+  /settings/repo '{"source":"<source>","gate":{"name":"b","command":"make b"}}' & $V mcp base edit_repo
+  '{"repo":"demo","base":"develop"}'; wait`: the three are there.
 - **A model left unwritten.** `'click=[data-row=agents-task-model] button' 'click=[role=menuitemradio]:has-text("Other")' sleep=400
   shot=other 'click=[data-settings] header h1' 'wait=[data-row=agents-task-model] button'`: the field has the focus once the list
   closes, and left with nothing written it is the list again. On a phone too, which has no Escape.
@@ -99,6 +121,8 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
 
 ## Gotchas
 
+- How each check went, the default branch, the checks of the files and whether a repository is there come as last known: the first
+  answer of a run has none of them, and the window fills in by itself a moment later.
 - `$V mcp` on the server is a kamar of its own that writes the same `kamar.yaml`: the open apps hear of it in some seconds.
 - Today's page reads the settings again at most every 20 seconds, and saves a whole block as it last read it: what an agent
   changes in that block meanwhile is lost there, and typing the number the page still shows saves nothing.

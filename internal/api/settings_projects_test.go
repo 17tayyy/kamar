@@ -117,6 +117,17 @@ func TestTheWindowHasEachProjectWithItsRepositories(t *testing.T) {
 	if len(api.Computers) == 0 {
 		t.Error("no computer takes its tasks")
 	}
+
+	// What it reads behind says the same, so the open apps are not told of it.
+	events, stop := k.s.Hub.Subscribe()
+	defer stop()
+	k.s.stale("repo-seen:" + dir)
+	k.s.stale("gates-last")
+	k.window()
+	k.s.Settle()
+	if told := len(events); told != 0 {
+		t.Errorf("the apps were told %d times of what did not change", told)
+	}
 }
 
 func TestEachPartOfARepositoryIsSavedAlone(t *testing.T) {
