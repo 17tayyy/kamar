@@ -436,16 +436,24 @@ func OnSubject(said []store.Words, p string, n *note.Note) *store.Words {
 	return nil
 }
 
+// forgotten are the notes the user had forgotten, with where they had been.
+func (b Brain) forgotten() ([]store.Words, Trail) {
+	all, err := b.Store.NoteWords()
+	all = slices.DeleteFunc(all, func(w store.Words) bool { return w.Kind != store.Forgotten })
+	if err != nil || len(all) == 0 {
+		return nil, Trail{}
+	}
+	sn, err := b.Snapshot()
+	if err != nil {
+		sn = &Snapshot{}
+	}
+	return all, b.Trail(sn)
+}
+
 // forgottenFor are the notes the user had forgotten that no note of a shelf may bring back.
 func (b Brain) forgottenFor(shelf string) []store.Words {
-	all, err := b.Store.NoteWords()
-	if err != nil {
-		return nil
-	}
-	return slices.DeleteFunc(all, func(w store.Words) bool {
-		on, _ := ShelfOf(w.Path)
-		return w.Kind != store.Forgotten || on != shelf && on != "me" && shelf != "me"
-	})
+	all, trail := b.forgotten()
+	return slices.DeleteFunc(all, func(w store.Words) bool { return !trail.Near(w, shelf) })
 }
 
 // TakesIn is the path of the note the user had forgotten that one on shelf superseding the notes with these names would
@@ -454,12 +462,20 @@ func (b Brain) TakesIn(shelf string, supersedes []string) string {
 	if len(supersedes) == 0 {
 		return ""
 	}
-	for _, w := range b.forgottenFor(shelf) {
-		if slices.Contains(supersedes, nameOf(w)) || slices.Contains(supersedes, strings.TrimSuffix(path.Base(w.Path), ".md")) {
-			return w.Path
+	return b.Taken()(shelf, supersedes)
+}
+
+// Taken gives what TakesIn does, for many notes or where the brain cannot be read: it reads it all first.
+func (b Brain) Taken() func(shelf string, supersedes []string) string {
+	all, trail := b.forgotten()
+	return func(shelf string, supersedes []string) string {
+		for _, w := range all {
+			if len(supersedes) > 0 && slices.ContainsFunc(trail.NamesFor(w, shelf), func(name string) bool { return slices.Contains(supersedes, name) }) {
+				return w.Path
+			}
 		}
+		return ""
 	}
-	return ""
 }
 
 // MayWrite refuses a note an agent would write at p when it brings back one the user had forgotten: a new note, one

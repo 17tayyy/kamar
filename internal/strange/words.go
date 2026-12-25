@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/17tayyy/wong/memory/note"
@@ -86,9 +85,11 @@ func (s *Strange) Undo(seq int64, machine string) (string, error) {
 // dropProposed drops what anyone proposed to change in the note at p, which the user had forgotten.
 func (s *Strange) dropProposed(p string) {
 	about := map[string][]string{}
+	// Read before the proposals are, as the store waits for them meanwhile.
+	taken := s.brain().Taken()
 	if _, err := s.Store.Prune(func(o store.Proposal, i int) (string, bool) {
 		at := notePath(o.Items[i])
-		gone := at == p || s.takesIn(o, i, p)
+		gone := at == p || takesIn(taken, o, i, p)
 		if gone && o.Task != "" {
 			about[o.Task] = append(about[o.Task], at)
 		}
@@ -102,7 +103,7 @@ func (s *Strange) dropProposed(p string) {
 }
 
 // takesIn says whether an item of a proposal writes a note with what the one at p said, as merging the two does.
-func (s *Strange) takesIn(o store.Proposal, i int, p string) bool {
+func takesIn(taken func(shelf string, supersedes []string) string, o store.Proposal, i int, p string) bool {
 	it := o.Items[i]
 	if it.Kind != store.ItemNote || it.Archive {
 		return false
@@ -112,7 +113,7 @@ func (s *Strange) takesIn(o store.Proposal, i int, p string) bool {
 	}
 	n, err := note.Parse([]byte(it.Note))
 	shelf, _ := memory.ShelfOf(notePath(it))
-	return err == nil && s.brain().TakesIn(shelf, n.Supersedes) == p
+	return err == nil && taken(shelf, n.Supersedes) == p
 }
 
 // forgotLearned keeps that what a task learned for the note at p, or for those dropped with it, which waited, is not
@@ -158,57 +159,18 @@ func (s *Strange) corrections() map[string]store.Words {
 	return out
 }
 
-// namesOf are the names another note may supersede one the user corrected by: its file's, and the one it gives itself,
-// which may not be the same; those it had when they corrected it too, unless another note has them now.
-func namesOf(sn *memory.Snapshot, w store.Words) []string {
-	var names []string
-	add := func(p string, content []byte) {
-		names = append(names, strings.TrimSuffix(path.Base(p), ".md"))
-		if n, err := note.Parse(content); err == nil {
-			names = append(names, n.Name)
-		}
-	}
-	add(w.Path, sn.Files[w.Path].Content)
-	add(w.Origin, w.Before)
-	return slices.DeleteFunc(names, func(name string) bool {
-		p, ok := sn.Resolve(name)
-		return ok && p != w.Path
-	})
-}
-
 // knownNotes tells, of a path a task knew a note by, what the user said of that note since, wherever it is now: it may
 // have been renamed, moved or archived after the task was given the brain. It gives nil when they said nothing.
-func (s *Strange) knownNotes(t store.Task) func(p string) *store.Words {
-	lives := sync.OnceValue(func() *memory.Lives {
-		vs, err := s.brain().NoteVersions(0)
-		if err != nil {
-			log.Printf("following the notes task %s knew: %v", t.ID, err)
-		}
-		return memory.LivesOf(vs)
-	})
+func (s *Strange) knownNotes(t store.Task, trail memory.Trail) func(p string) *store.Words {
 	given, kept, err := s.Store.BrainGiven(t.ID)
 	if err != nil || !kept {
 		given = math.MaxInt64
 	}
-	return func(p string) *store.Words {
-		all, err := s.Store.NoteWords()
-		if err != nil || len(all) == 0 {
-			return nil
-		}
-		life := lives().Known(p, given)
-		for _, w := range all {
-			if life != nil && w.Path == life.Path {
-				return &w
-			}
-		}
-		for _, w := range all {
-			// A computer that moved it and changed it at once made another note of it, for all its history says.
-			if w.Origin == p && w.Path != p && (life == nil || life.Gone) {
-				return &w
-			}
-		}
-		return nil
+	all, err := s.Store.NoteWords()
+	if err != nil {
+		log.Printf("reading what the user said of the notes task %s knew: %v", t.ID, err)
 	}
+	return func(p string) *store.Words { return trail.Knew(all, p, given) }
 }
 
 // NoteWordsFor is what the user said of the notes a task's agents weigh what it learned against, by path, as they read

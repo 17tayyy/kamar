@@ -210,30 +210,22 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 	b := memory.Brain{Store: s.Store}
 	corrected := s.corrections()
 	unaware := func(p string) bool { w, ok := corrected[p]; return ok && s.unaware(t, w) }
-	knew := s.knownNotes(t)
 	sn, err := b.Snapshot()
 	if err != nil {
 		log.Printf("reading the brain for what task %s learned: %v", t.ID, err)
 		sn = &memory.Snapshot{}
 	}
-	// news are the corrections the task did not know of, on the notes that a shelf had or that are the user's own, and
-	// called the first of some that names name.
+	trail := b.Trail(sn)
+	knew := s.knownNotes(t, trail)
+	// news are the corrections the task did not know of, on the notes that are or were among those of a shelf.
 	news := func(shelf string) []store.Words {
 		var out []store.Words
 		for _, p := range slices.Sorted(maps.Keys(corrected)) {
-			if on, _ := memory.ShelfOf(corrected[p].Origin); (on == shelf || on == "me") && unaware(p) {
+			if unaware(p) && trail.Near(corrected[p], shelf) {
 				out = append(out, corrected[p])
 			}
 		}
 		return out
-	}
-	called := func(ws []store.Words, names []string) *store.Words {
-		for _, w := range ws {
-			if slices.ContainsFunc(namesOf(sn, w), func(name string) bool { return slices.Contains(names, name) }) {
-				return &w
-			}
-		}
-		return nil
 	}
 	var items []store.Item
 	var outcomes []store.LearnedNote
@@ -252,18 +244,31 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 			if gone == "" {
 				gone = b.TakesIn(on, l.Supersedes)
 			}
-			if w := called(news(on), l.Supersedes); w != nil && denied == "" {
-				denied = w.Path
+			for _, w := range news(on) {
+				if names := trail.NamesFor(w, on); denied == "" && slices.ContainsFunc(l.Supersedes, func(name string) bool { return slices.Contains(names, name) }) {
+					denied = w.Path
+				}
 			}
 			for _, name := range l.Supersedes {
-				// It may have had that name until the task was given the brain, and another as the user corrected it.
-				if w := knew(path.Join(path.Dir(l.Target), name+".md")); w != nil && w.Kind == store.Corrected && s.unaware(t, *w) && denied == "" {
+				// Another note may have the name now that this one had when the task was given the brain.
+				switch w := knew(path.Join(path.Dir(l.Target), name+".md")); {
+				case w == nil:
+				case w.Kind == store.Forgotten && gone == "":
+					gone = w.Path
+				case w.Kind == store.Corrected && s.unaware(t, *w) && denied == "":
 					denied = w.Path
 				}
 			}
 		}
+		// Superseded, a note the user corrected would no longer be given, whatever shelf it is on.
 		l.Supersedes = slices.DeleteFunc(slices.Clone(l.Supersedes), func(name string) bool {
-			return called(slices.Collect(maps.Values(corrected)), []string{name}) != nil
+			on, _ := memory.ShelfOf(l.Target)
+			for _, w := range corrected {
+				if slices.Contains(trail.Names(w), name) || slices.Contains(trail.NamesFor(w, on), name) {
+					return true
+				}
+			}
+			return false
 		})
 		if l.Rewrites() && !s.rewritable(l.Target, l.Everywhere) {
 			l.Action, l.Target, l.Supersedes = memory.Add, "", nil

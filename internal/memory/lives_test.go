@@ -155,7 +155,7 @@ func TestANameLeadsToTheLastNoteThatHadIt(t *testing.T) {
 	}
 }
 
-// More than twenty new notes of a computer within a minute are its first upload, wherever the minute of the clock ends.
+// A path means the note it had when somebody was given the brain, whatever note has it now.
 func TestAPathMeansTheNoteItWasToWhoKnewTheBrainThen(t *testing.T) {
 	b := livesBrain(t)
 	add := func(p string, content []byte) {
@@ -190,6 +190,7 @@ func TestAPathMeansTheNoteItWasToWhoKnewTheBrainThen(t *testing.T) {
 	}
 }
 
+// More than twenty new notes of a computer within a minute are its first upload, wherever the minute of the clock ends.
 func TestTheNotesOfAComputerJustConnectedHaveNoDay(t *testing.T) {
 	at := time.Date(2026, 12, 1, 10, 0, 45, 0, time.UTC)
 	var vs []store.NoteVersion

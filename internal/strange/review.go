@@ -734,14 +734,14 @@ func (s *Strange) replaced(c []store.Item, corrected map[string]store.Words) str
 	if err != nil {
 		return ""
 	}
-	paths := slices.Sorted(maps.Keys(corrected))
+	paths, trail := slices.Sorted(maps.Keys(corrected)), s.brain().Trail(sn)
 	for _, it := range c {
 		if _, ok := corrected[it.Path]; ok && it.Archive {
 			return it.Path
 		}
-		// It may have been renamed, moved or archived since the user corrected it.
+		// It may have been renamed, moved or archived since the change was proposed.
 		if _, still := sn.Files[it.Path]; it.Archive && !still {
-			if i := slices.IndexFunc(paths, func(p string) bool { return corrected[p].Origin == it.Path }); i >= 0 {
+			if i := slices.IndexFunc(paths, func(p string) bool { return slices.Contains(trail.Paths(corrected[p]), it.Path) }); i >= 0 {
 				return paths[i]
 			}
 		}
@@ -759,12 +759,10 @@ func (s *Strange) replaced(c []store.Item, corrected map[string]store.Words) str
 	}
 	shelf, _ := memory.ShelfOf(notePath(head))
 	for _, p := range paths {
-		of, _ := memory.ShelfOf(p)
-		from, _ := memory.ShelfOf(corrected[p].Origin)
-		if p == head.Path || of != shelf && from != shelf && of != "me" && shelf != "me" {
+		if p == head.Path {
 			continue
 		}
-		if slices.ContainsFunc(namesOf(sn, corrected[p]), func(name string) bool {
+		if slices.ContainsFunc(trail.NamesFor(corrected[p], shelf), func(name string) bool {
 			return slices.Contains(n.Supersedes, name) && !slices.Contains(had, name)
 		}) {
 			return p
