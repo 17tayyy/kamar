@@ -19,10 +19,13 @@ by that name or another, until the user recovers it. The app has no button for a
 - What the user said of a note: `GET /api/wong/words?path=<path>`, or every note's without `path`: the words, when, and
   for a correction `waiting` (with `held` when it is for the plan), `rewriting`, `done` or `failed` (with `why`).
 - What a task learned against it: dropped with the reason `corregida` or `olvidada`, on the task's page. A note merged
-  with the forgotten one counts as bringing it back.
-- A note over 12,000 bytes, which agents are not shown whole: what a task learned for it is dropped with `larga`.
+  with the forgotten one counts as bringing it back. So it goes too when the user corrects the note while what the task
+  learned waits for the reviewer of the notes, a change to it or a new note on its subject.
+- A note over 12,000 bytes, which agents are not shown whole: what a task learned for it is dropped with `larga`, and
+  neither the librarian nor the daily check has it fixed.
 - The user's computers: kamar's note wins over a change made without knowing of the correction, and the computer's copy
-  is kept aside. The session of Claude Code that was starting there is told to leave the note as it is.
+  is kept aside. The session of Claude Code that was starting there is told to leave the note as it is. A computer that
+  knew of the correction may archive, move or rename the note, and the words go with it.
 
 ## How to get to it (user POV)
 
@@ -70,7 +73,8 @@ note at `rewriting`.
   synced, the computer knows of the correction and its change goes up. Forgetting a note the computer had changed goes
   the same way: its file leaves the computer, and its copy is kept aside, also when the computer had archived, moved or
   renamed it. A copy that goes up with the user's words still in front, after an agent wrote the note again, has the
-  words `waiting` once more.
+  words `waiting` once more. Once synced, rename the file of a corrected note there and its `name:` with it, and sync:
+  `/wong/words` has the words at the new path, and an agent still writes the note if it had not.
 - The librarian: with the example shelf of librarian.md, correct `old-test-runner`, which it would archive, and set its
   `updated_at` in `brain_files` and its `at` in `brain_history` ten weeks back, as correcting makes it recent. After
   `$V api POST /brain/librarian '{}'` it is still on the shelf; with the correction undone and aged again, it is archived.
@@ -95,5 +99,8 @@ note at `rewriting`.
   archiving it are not.
 - What a task learned is `approved` for a moment after the task is `done`, until kamar settles it: wait for `kept`,
   `dropped` or `waiting` before reading it.
+- With a corrected note in the archive, a new task may still learn on its subject: its agents read what the user said of
+  it, and the double, which approves without reading, keeps it all the same.
+- A computer that renames a note and changes its text in the same sync makes another note of it: the words stay behind.
 - The sync's last line counts the notes kept as the user left them on kamar apart from those changed on both sides.
 - The double writes whatever the words say: it proves kamar's path, not that a real agent keeps the rest of the note.
