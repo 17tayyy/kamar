@@ -275,6 +275,100 @@ func TestRepositoriesAreAddedAsTheWindowHasThemAndRemovedOneByOne(t *testing.T) 
 	}
 }
 
+// signedProjects has api, web and docs, a repository each but web, which has two, and who signs in each.
+func signedProjects(t *testing.T) *kit {
+	k := setup(t)
+	k.pair()
+	if err := k.s.Config.Update(func(c *config.Config) error {
+		c.Repos = append(c.Repos, config.Repo{Source: "/code/web"}, config.Repo{Source: "/code/shop", Project: "web"}, config.Repo{Source: "/code/docs"})
+		c.Projects = []config.Project{{Name: "api", Author: "Ada <ada@example.com>"}, {Name: "web", Author: "Bo <bo@example.com>"}, {Name: "docs", Author: "Cy <cy@example.com>"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+func (k *kit) signers() string {
+	var out []string
+	for _, p := range k.s.Config.Get().Projects {
+		out = append(out, p.Name+": "+p.Author)
+	}
+	return strings.Join(out, ", ")
+}
+
+func TestTheLastRepositoryTakenOutTakesWhoSignsInItsProject(t *testing.T) {
+	for _, way := range []string{"drop", "remove"} {
+		t.Run(way, func(t *testing.T) {
+			k := signedProjects(t)
+			out := func(source string) {
+				t.Helper()
+				if code, body := k.do("POST", "/api/settings/repos/"+way, `{"source":"`+source+`"}`); code != http.StatusOK {
+					t.Fatalf("taking out %s = %d %s", source, code, body)
+				}
+			}
+			out("/code/api")
+			if got := k.signers(); got != "web: Bo <bo@example.com>, docs: Cy <cy@example.com>" {
+				t.Errorf("without the only one of api: %s", got)
+			}
+			if y := k.yaml(); strings.Contains(y, "ada@example.com") {
+				t.Errorf("kamar.yaml still says who signed:\n%s", y)
+			}
+			out("/code/web")
+			if got := k.signers(); !strings.Contains(got, "web: Bo") {
+				t.Errorf("web has another repository and lost who signs: %s", got)
+			}
+			// The name is free: another project takes it with its own who signs.
+			if code, body := k.do("POST", "/api/settings/project", `{"name":"docs","rename":"api"}`); code != http.StatusOK {
+				t.Fatalf("taking its name = %d %s", code, body)
+			}
+			if p := k.project("api"); p.Author != "Cy <cy@example.com>" || p.Repos[0].Source != "/code/docs" {
+				t.Errorf("the project of that name = %+v", p)
+			}
+		})
+	}
+}
+
+func TestTheLastRepositoryMovedTakesWhoSignsInTheProjectItLeaves(t *testing.T) {
+	k := signedProjects(t)
+	k.mustPart(`"project":"web"`)
+	if got := k.signers(); got != "web: Bo <bo@example.com>, docs: Cy <cy@example.com>" {
+		t.Errorf("after moving the only one of api: %s", got)
+	}
+	if y := k.yaml(); strings.Contains(y, "ada@example.com") {
+		t.Errorf("kamar.yaml still says who signed:\n%s", y)
+	}
+	// Back in a project of that name, nobody signs in it until the user says who.
+	k.mustPart(`"project":"api"`)
+	if p := k.project("api"); p.Author != "" {
+		t.Errorf("who signs came back: %+v", p)
+	}
+	if got := k.signers(); !strings.Contains(got, "web: Bo") {
+		t.Errorf("web kept two repositories and lost who signs: %s", got)
+	}
+	// Saved again where it is, nothing goes.
+	if code, body := k.do("POST", "/api/settings/repo", `{"source":"/code/docs","project":"docs","public":true}`); code != http.StatusOK || !strings.Contains(k.signers(), "docs: Cy") {
+		t.Errorf("staying = %d %s, %s", code, body, k.signers())
+	}
+}
+
+func TestAProjectTakesANameLeftWithWhoSigned(t *testing.T) {
+	k := signedProjects(t)
+	// As a kamar.yaml written by hand, or by a kamar that left it when the last repository went.
+	if err := k.s.Config.Update(func(c *config.Config) error {
+		c.Projects = append(c.Projects, config.Project{Name: "old", Author: "Di <di@example.com>"})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := k.do("POST", "/api/settings/project", `{"name":"docs","rename":"old"}`); code != http.StatusOK {
+		t.Fatalf("taking the name = %d %s", code, body)
+	}
+	if got := k.signers(); got != "api: Ada <ada@example.com>, web: Bo <bo@example.com>, old: Cy <cy@example.com>" {
+		t.Errorf("who signs = %s", got)
+	}
+}
+
 func TestEachMergeShipsIsSavedAsTheRepositoryKamarFollowsComes(t *testing.T) {
 	k := setup(t)
 	k.pair()

@@ -742,7 +742,9 @@ func (s *Server) takeOut(source string) (status int, err error) {
 		if i < 0 {
 			return no("repo_gone", shown(source)+" is not one of kamar's repositories", nil)
 		}
+		project := c.Repos[i].InProject()
 		c.Repos = slices.Delete(c.Repos, i, i+1)
+		c.DropEmpty(project)
 		return nil
 	})
 	if slices.ContainsFunc(s.Config.Get().Repos, is) {

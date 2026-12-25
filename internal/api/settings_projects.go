@@ -299,6 +299,7 @@ func (in repoChange) apply(c *config.Config) error {
 		return no("repo_gone", "kamar has no such repository", nil)
 	}
 	r := &c.Repos[i]
+	was := r.InProject()
 	if in.AutoMerge != nil {
 		r.AutoMerge = ""
 		if *in.AutoMerge {
@@ -330,7 +331,11 @@ func (in repoChange) apply(c *config.Config) error {
 			*f.to = strings.TrimSpace(*f.in)
 		}
 	}
-	return in.restChange.apply(*c, r)
+	if err := in.restChange.apply(*c, r); err != nil {
+		return err
+	}
+	c.DropEmpty(was)
+	return nil
 }
 
 func (in repoChange) protect(r *config.Repo) error {
@@ -499,6 +504,8 @@ func (s *Server) changeProject(in projectChange) error {
 			if slices.Contains(names, name) {
 				return no("project_there", fmt.Sprintf("there is a project named %q already: move its repositories one by one", name), map[string]any{"name": name})
 			}
+			// No repository is in a project of that name: what kamar.yaml says of one is of another that was there before.
+			c.DropEmpty(name)
 			for i, rp := range c.Repos {
 				if rp.InProject() == in.Name {
 					c.Repos[i].Project = name
