@@ -352,6 +352,20 @@ again.
   the bars of the cost are pressed, since a week of a line is too narrow for a finger.
 - With fewer than five it says "3 of 4" and no goal, and its point is hollow. A week with nothing is a gap, never a 0.
 - "PRs that go in alone" says "Off" only when no repository in sight has it on and none went in alone.
+- "What slows it down", between the figures and the projects, has up to four rows, the one with most works first: those that
+  needed another round, those the user stepped in on, the PRs that did not go in alone and what did not work out. Each says
+  how many, why in words and "See which". The number is of works and is that of those it unfolds; one may be in two rows, or
+  count in two reasons, and nothing says they add up. There are no percentages or goals here.
+- Pressed, a row unfolds its works in its place, on `app-soft`, and says "Close". One is unfolded at a time, and it is in the
+  address. Eight show, and "3 more" brings the rest. Each has its icon, its title, what the row says of it, its project and
+  its cost; on a phone, or with a work open beside, what the row says goes under the title, and a phone leaves out the cost.
+- A round only the user asked for is not in "another round" but in "you stepped in". What a PR lacked is said in the words of
+  the page of the PRs, by the first thing it lacked as it merged. Those of a repository where merging alone is off go
+  together, by its name, and those kamar kept nothing of are last, as "it is not known". The end of that row leads to the
+  rule. A reason kamar has no words for is "another reason": the whole error is in the work.
+- With no row it says "Nothing has slowed kamar down this week"; a week with no work has no section. As the week, the project
+  or the repository changes, the row stays unfolded if there still is one, and else it goes from the address.
+- An open work is marked, and goes on with J and K, in the list it was opened from, which the address says too.
 - "By project" chooses a project in the bar when one is pressed. With one chosen it goes by repository, and is not there when
   it has only one. A repository pressed stays in the address, marked beside the week with a cross that takes it off, and goes
   as another project, or none, is chosen. Those kamar no longer has are together, last.
