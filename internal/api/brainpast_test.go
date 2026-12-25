@@ -166,7 +166,9 @@ func TestEachThingThatHappensToANoteIsALine(t *testing.T) {
 			k.post("/api/wong/notes/correct", map[string]string{"path": limitPath, "text": "It is 200 now."}, 200)
 		}},
 		{"forgotten cache user", func() { k.post("/api/wong/notes/forget", map[string]string{"path": "projects/frontend/cache.md"}, 200) }},
-		{"recovered cache user", func() { k.post("/api/wong/notes/recover", map[string]string{"path": "projects/frontend/cache.md"}, 200) }},
+		{"recovered cache user", func() {
+			k.post("/api/wong/notes/recover", map[string]string{"path": "projects/frontend/cache.md"}, 200)
+		}},
 		{"taught prices-show-taxes user", func() {
 			_, _, err := b.Teach("phone", "backend", "Prices show taxes.", false)
 			must(nil, nil, err)
@@ -175,7 +177,9 @@ func TestEachThingThatHappensToANoteIsALine(t *testing.T) {
 		{"moved guests user", func() { must(b.MoveNote("phone", "guests", "manual")) }},
 		{"archived guests user", func() { must(b.ArchiveNote("phone", "guests", false)) }},
 		{"unarchived guests user", func() { must(b.ArchiveNote("phone", "guests", true)) }},
-		{"undone guests user", func() { k.post(fmt.Sprintf("/api/brain/change/%d/undo", k.seqs("guests")[0]), map[string]string{}, 200) }},
+		{"undone guests user", func() {
+			k.post(fmt.Sprintf("/api/brain/change/%d/undo", k.seqs("guests")[0]), map[string]string{}, 200)
+		}},
 		{"deleted words session@laptop", func() { k.file("projects/manual/words.md", "", "laptop", "remove", time.Now()) }},
 	} {
 		step.do()
@@ -323,6 +327,14 @@ func TestANightIsOneLineWithItsDetailAndWithout(t *testing.T) {
 	}
 	if got := k.last(); got != "undone limit user" {
 		t.Errorf("the last line is %q", got)
+	}
+	// Among the changes of the note, each says who made it, and not the device.
+	var who []string
+	for _, c := range k.open("limit").Changes {
+		who = append(who, c.Is+" "+c.Who+c.Machine)
+	}
+	if want := []string{"undone user", "changed night", "changed night", "noted sessionlaptop"}; !slices.Equal(who, want) {
+		t.Errorf("its changes are %q, want %q", who, want)
 	}
 }
 

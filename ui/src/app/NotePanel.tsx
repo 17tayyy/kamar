@@ -1,8 +1,8 @@
-import { ChevronRight, File, FileQuestion, GitPullRequest, LaptopMinimal, LoaderCircle, Pencil, PlugZap, Trash2, User } from "lucide-react";
+import { ChevronRight, File, FileQuestion, GitPullRequest, LaptopMinimal, LoaderCircle, Pencil, PlugZap, Trash2, Undo2, User } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Markdown } from "~/components/work/Markdown";
 import { again, load, useData } from "~/data/api";
-import { brainAddress, isNote, kindOf, noteAsks, noteRef, noteWork, openOver, renamed, type NoteChange, type NoteGone, type NoteTask, type NoteWhole } from "~/data/brainPage";
+import { brainAddress, isNote, kindOf, noteAsks, noteRef, noteWork, openOver, renamed, isChange, type NoteGone, type NoteTask, type NoteWhole } from "~/data/brainPage";
 import { moveDraft, setDraft, useDraft } from "~/data/drafts";
 import type { FrameData } from "~/data/frame";
 import { pullWork } from "~/data/whole";
@@ -10,15 +10,17 @@ import { locale, t, tn } from "~/i18n";
 import { useShortcuts } from "~/lib/keyboard";
 import { cn } from "~/lib/utils";
 import { link, navigate } from "~/router";
-import { ago, at as whenIs, shortRepo } from "~/work/format";
-import { changePath, day, findingText, linked } from "~/work/notes";
-import { isPlace, type Beside } from "./beside";
+import { ago, shortRepo } from "~/work/format";
+import { day, findingText, linked } from "~/work/notes";
+import type { Beside } from "./beside";
 import { placeName, Whose } from "./Brain";
-import { kindLook, noteActions, noteHere } from "./brainView";
+import { kindLook, noteActions, noteHere, placeAt } from "./brainView";
 import { Loading } from "./Loading";
 import { focus, mainButton, plainButton } from "./look";
-import { backTo, correctNote, fixKey, forgetNote, rewriteAgain, teachInstead, undoCorrection } from "./noteSaid";
+import { Changes } from "./NoteChanges";
+import { backTo, correctNote, fixKey, forgetNote, recoverNote, rewriteAgain, teachInstead, undoCorrection } from "./noteSaid";
 import { leaveField, PanelTop, useFocusBack } from "./PanelTop";
+import { whoDid } from "./Past";
 import { StateIcon, taskStanding } from "./StateIcon";
 import { box, field, H3, item, Point } from "./WorkParts";
 
@@ -92,7 +94,11 @@ export function NotePanel({ id, beside: { page, known, at: place, list, total, a
     close();
   };
 
-  const at = list.findIndex((p) => isPlace(p, id));
+  const at = placeAt(list, id, address);
+  const foot = cn(
+    "flex shrink-0 gap-2 border-app-line border-t px-5 py-2.75 phone:px-4 phone:pt-2.5 phone:pb-[calc(12px+env(safe-area-inset-bottom))]",
+    wide && !phone && "mx-auto w-full max-w-198 px-9",
+  );
   const step = (by: number) => {
     const next = at < 0 ? undefined : list[at + by];
     if (next) navigate(to(next, false), true);
@@ -142,7 +148,7 @@ export function NotePanel({ id, beside: { page, known, at: place, list, total, a
       <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-color:var(--app-track)_transparent] [scrollbar-width:thin]" key={id}>
         <div className={cn("relative flex min-h-full min-w-0 flex-col px-5 pt-1.5 pb-7 phone:px-4", full && "mx-auto w-full max-w-198 px-9 pt-7.5")}>
           {data?.gone ? (
-            <Gone note={data} teach={() => teachInstead(data, draft)} written={written} />
+            <Gone address={address} frame={frame} note={data} teach={() => teachInstead(data, draft)} written={written} />
           ) : data ? (
             <Note
               address={address}
@@ -171,14 +177,13 @@ export function NotePanel({ id, beside: { page, known, at: place, list, total, a
           )}
         </div>
       </div>
+      {data?.gone && !!data.recovers && (
+        <footer className={foot}>
+          <Recover address={address} key={data.recovers} note={data} />
+        </footer>
+      )}
       {path && (
-        <footer
-          className={cn(
-            "flex shrink-0 gap-2 border-app-line border-t px-5 py-2.75 phone:px-4 phone:pt-2.5 phone:pb-[calc(12px+env(safe-area-inset-bottom))]",
-            full && "mx-auto w-full max-w-198 px-9",
-          )}
-          data-note-foot=""
-        >
+        <footer className={foot} data-note-foot="">
           {asking ? (
             <>
               <button className={cn(mainButton, "flex-1", focus)} data-fix-send="" disabled={!written.trim()} onClick={() => void correct()} type="button">
@@ -213,8 +218,12 @@ function Missing({ never, name, path, why }: { never: boolean; name: string; pat
       <Icon className="size-5" />
       <p className="wrap-anywhere">{never ? t("knows.never") : why}</p>
       {never ? (
-        <a className={cn(plainButton, focus)} data-find="" {...link(brainAddress({ q: name.replace(/^.*\/|\.md$/g, "").replaceAll("-", " ") }))}>
-          {t("knows.neverFind")}
+        <a
+          className={cn(plainButton, focus)}
+          data-find=""
+          {...link(isChange(name) ? brainAddress({ view: "changes" }) : brainAddress({ q: name.replace(/^.*\/|\.md$/g, "").replaceAll("-", " ") }))}
+        >
+          {t(isChange(name) ? "knows.changes" : "knows.neverFind")}
         </a>
       ) : (
         <button className={cn(plainButton, focus)} onClick={() => again(path)} type="button">
@@ -338,9 +347,33 @@ function Said({ note: n }: { note: NoteWhole }) {
   );
 }
 
-function Gone({ note: n, written, teach }: { note: NoteGone; written: string; teach: () => void }) {
+function Recover({ note, address }: { note: NoteGone; address: string }) {
+  const [going, setGoing] = useState(false);
+  return (
+    <button
+      className={cn(mainButton, "flex-1", focus)}
+      data-recover=""
+      disabled={going}
+      onClick={async () => {
+        setGoing(true);
+        await recoverNote(note, address);
+        setGoing(false);
+      }}
+      type="button"
+    >
+      <Undo2 aria-hidden="true" />
+      {t("knows.recover")}
+    </button>
+  );
+}
+
+function Gone({ note: n, address, frame, written, teach }: { note: NoteGone; address: string; frame: FrameData; written: string; teach: () => void }) {
   return (
     <div data-gone="">
+      <p className="mb-2 flex items-center gap-1.5 text-app-mut text-app-sm">
+        <Whose frame={frame} named of={n} />
+        {placeName(n)}
+      </p>
       <Title>{n.title}</Title>
       {written.trim() && (
         <div className="mb-3.5 rounded-app-card bg-app-soft px-3 py-2.5" data-gone-written="" role="status">
@@ -352,9 +385,23 @@ function Gone({ note: n, written, teach }: { note: NoteGone; written: string; te
           </button>
         </div>
       )}
-      <p>{t("knows.gone")}</p>
-      <p className="mt-1 text-app-mut text-app-sm">{[t("knows.goneWhen", { when: ago(n.at) }), n.by].filter(Boolean).join(" · ")}</p>
-      <Changes changes={n.changes} />
+      <div className="mb-3.5 rounded-app-card bg-app-soft px-3 py-2.5">
+        <p className="font-medium">{t("knows.gone")}</p>
+        <p className="mt-0.5 text-app-mut text-app-sm">
+          {[
+            t(n.changes[0]?.is === "forgotten" ? "knows.forgottenWhen" : "knows.goneWhen", { when: ago(n.at) }),
+            n.changes[0]?.who ? whoDid({ ...n.changes[0], by: n.changes[0].who }) : n.by,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+      </div>
+      {n.body && (
+        <div data-body="">
+          <Markdown className="text-[length:inherit] text-app-fg2 [&_strong]:text-app-fg" text={linked(n.body, (name) => noteHere(name, address))} />
+        </div>
+      )}
+      <Changes address={address} changes={n.changes} gone />
     </div>
   );
 }
@@ -402,7 +449,7 @@ function Note({ note: n, address, frame, fix }: { note: NoteWhole; address: stri
           {tn("knows.reads", reads)}
         </p>
       )}
-      <Changes changes={n.changes} />
+      <Changes address={address} changes={n.changes} />
       <More address={address} note={n} />
     </>
   );
@@ -512,29 +559,6 @@ function Tasks({ note: n, address }: { note: NoteWhole; address: string }) {
           {t("knows.tasks.more")}
         </button>
       )}
-    </div>
-  );
-}
-
-// Changes are the versions of a note. Each opens in the page of before, where it is seen line by line and undone.
-function Changes({ changes }: { changes: NoteChange[] }) {
-  if (!changes.length) return null;
-  return (
-    <div data-changes="">
-      <H3>{t("knows.history")}</H3>
-      <div className={box}>
-        {changes.map((c) => (
-          <a className={pressed} data-change={c.seq} key={c.seq} {...link(changePath(c.seq))}>
-            <span className="min-w-0 flex-1">
-              {t(`knows.did.${c.what}`)}
-              {c.by && <span className="text-app-mut"> · {c.by_kamar ? "kamar" : c.by}</span>}
-            </span>
-            <time className="shrink-0 text-app-mut text-app-sm" dateTime={c.at} title={whenIs(c.at)}>
-              {day(c.at)}
-            </time>
-          </a>
-        ))}
-      </div>
     </div>
   );
 }

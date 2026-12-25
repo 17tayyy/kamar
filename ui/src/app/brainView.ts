@@ -1,10 +1,23 @@
 import { BookOpen, Palette, Scale, TriangleAlert, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useReducer, useRef, useSyncExternalStore } from "react";
 import { again, peek } from "~/data/api";
-import { askOf, brainAddress, brainAsks, noteWork, openOver, type BrainDay, type BrainPage, type BrainRow, type Kind } from "~/data/brainPage";
+import {
+  askOf,
+  brainAddress,
+  brainAsks,
+  changeOf,
+  noteWork,
+  openOver,
+  type BrainDay,
+  type BrainPage,
+  type BrainRow,
+  type Kind,
+  type PastDay,
+  type PastRow,
+} from "~/data/brainPage";
 import type { Loaded } from "~/data/live";
 import { locale, t } from "~/i18n";
-import type { Around, Beside, Place } from "./beside";
+import { isPlace, type Around, type Beside, type Place } from "./beside";
 import { copyAddress } from "./boardActions";
 import { useWatched } from "./useWatched";
 
@@ -64,6 +77,8 @@ export interface Listed {
   // days are the rows by day, without words, and found those that answer some.
   days: BrainDay[];
   found?: BrainRow[];
+  // past is what changed, by day, in the place of both.
+  past?: PastDay[];
   more: boolean;
   bringing: After["state"];
   archived?: { notes: number; rows: BrainRow[]; more: boolean; bringing: After["state"]; unfolded: boolean };
@@ -86,6 +101,14 @@ function joined(pages: BrainDay[]): BrainDay[] {
   return [...all.values()].filter((d) => d.rows.length);
 }
 
+// pastJoined are the days of what changed, each line where it comes first: a night that goes on is in two of the answers.
+function pastJoined(pages: PastDay[]): PastDay[] {
+  const all = new Map<string, PastRow[]>();
+  const seen = new Set<string>();
+  for (const d of pages) all.set(d.day, [...(all.get(d.day) ?? []), ...d.rows.filter((r) => !seen.has(r.key) && seen.add(r.key))]);
+  return [...all].map(([day, rows]) => ({ day, rows })).filter((d) => d.rows.length);
+}
+
 // useRows are the rows of the page and those after them that were brought.
 export function useRows(data: BrainPage | undefined, address: string, project: string): Listed {
   useSyncExternalStore(watch, () => view);
@@ -103,11 +126,12 @@ export function useRows(data: BrainPage | undefined, address: string, project: s
     redraw,
   );
   // When the first rows change, those after them are asked for from another place: what was shown stays until they come.
-  const had = useRef<{ key: string; days: BrainDay[]; rows: BrainRow[]; archived: BrainRow[] }>({ key: "", days: [], rows: [], archived: [] });
+  const had = useRef<{ key: string; days: BrainDay[]; past: PastDay[]; rows: BrainRow[]; archived: BrainRow[] }>({ key: "", days: [], past: [], rows: [], archived: [] });
   const shown = useMemo(() => {
     const kept = had.current.key === key ? had.current : undefined;
     return {
       days: joined([...(data?.days ?? []), ...live.pages.flatMap((p) => p.days ?? []), ...((live.state && kept?.days) || [])]),
+      past: pastJoined([...(data?.past ?? []), ...live.pages.flatMap((p) => p.past ?? []), ...((live.state && kept?.past) || [])]),
       rows: once([...(data?.rows ?? []), ...live.pages.flatMap((p) => p.rows ?? []), ...((live.state && kept?.rows) || [])]),
       archived: once([...(data?.archived?.rows ?? []), ...archived.pages.flatMap((p) => p.archived?.rows ?? []), ...((archived.state && kept?.archived) || [])]),
     };
@@ -119,6 +143,7 @@ export function useRows(data: BrainPage | undefined, address: string, project: s
     of: own ? key : "",
     days: shown.days,
     found: data?.rows && shown.rows,
+    past: data?.past && shown.past,
     more: asked.more ? live.more : !!next,
     bringing: live.state,
     archived: data?.archived && {
@@ -152,6 +177,8 @@ const dayMs = 86_400_000;
 // A day comes as a date alone, which is the same one wherever it is read.
 const timeOf = (day: string) => Date.parse(day + "T00:00:00Z");
 const month = new Intl.DateTimeFormat(locale, { month: "long", timeZone: "UTC" });
+const weekday = new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+const weekdayAndYear = new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 const monthAndYear = new Intl.DateTimeFormat(locale, { month: "long", year: "numeric", timeZone: "UTC" });
 
 function groupOf(day: string | undefined, today: string): { key: string; name: string } {
@@ -181,14 +208,31 @@ export function groupsOf(days: BrainDay[], today: string, more: boolean): Group[
   return all.map((g, i) => (more && i === all.length - 1 && !["today", "yesterday", "before"].includes(g.key) ? { ...g, notes: undefined } : g));
 }
 
+// pastDayName is a day of what changed as its heading says it.
+export function pastDayName(day: string, today: string): string {
+  const { key, name } = groupOf(day, today);
+  if (key === "today" || key === "yesterday") return name;
+  const says = (day.slice(0, 4) === today.slice(0, 4) ? weekday : weekdayAndYear).format(timeOf(day));
+  return says.charAt(0).toUpperCase() + says.slice(1);
+}
+
 export const rowAddress = (r: Pick<BrainRow, "path">, address: string) => brainAddress(askOf(address), { work: noteWork(r.path) });
+
+// placeAt is where in a list what is open is: a note that changed more than once, at the change the address has.
+export function placeAt(list: Place[], id: string, address: string): number {
+  const change = changeOf(address);
+  const at = change ? list.findIndex((p) => p.change === change && isPlace(p, id)) : -1;
+  return at < 0 ? list.findIndex((p) => isPlace(p, id)) : at;
+}
 
 // useBrainBeside is the brain as the page something opens beside: J and K go through the notes as they are seen.
 export function useBrainBeside(data: BrainPage | undefined, { id, project, address }: Around): Beside {
-  const { days, found, more, bringing, archived } = useRows(data, address, project);
+  const { days, found, past, more, bringing, archived } = useRows(data, address, project);
   const rows = [...(found ?? days.flatMap((d) => d.rows)), ...(archived?.unfolded ? archived.rows : [])];
-  const list: Place[] = rows.map((r) => ({ id: noteWork(r.path), title: r.title, project: r.project }));
-  const at = list.findIndex((p) => p.id === id);
+  const list: Place[] = past
+    ? past.flatMap((d) => d.rows).flatMap((r) => (r.path ? [{ id: noteWork(r.path), title: r.title ?? "", project: r.project, change: r.seq }] : []))
+    : rows.map((r) => ({ id: noteWork(r.path), title: r.title, project: r.project }));
+  const at = placeAt(list, id, address);
   // The rows after come as the user nears the last one: where the list is not seen, going down it does not bring them.
   const live = found?.length ?? list.length;
   const near = more && !bringing && at >= 0 && at < live && at >= live - 2;
@@ -200,9 +244,10 @@ export function useBrainBeside(data: BrainPage | undefined, { id, project, addre
     known: !!data,
     at: list[at],
     list,
-    total: data && data.notes + (archived?.unfolded ? archived.notes : 0),
+    // How many changes there are is not known until the last one.
+    total: past ? undefined : data && data.notes + (archived?.unfolded ? archived.notes : 0),
     review: [],
-    address: (p) => brainAddress(askOf(address), { work: p.id }),
+    address: (p) => brainAddress(askOf(address), { work: p.id, change: p.change }),
     closed: brainAddress(askOf(address)),
     seen: '[data-brain] [aria-current="true"]',
   };

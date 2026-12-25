@@ -26,6 +26,7 @@ import { link, navigate, query, useAddress, useQuery } from "~/router";
 import { brainPath } from "~/work/notes";
 import { usePhone } from "~/work/phone";
 import { groupsOf, kindLook, loadMore, rowAddress, unfoldArchived, useRows } from "./brainView";
+import { Past } from "./Past";
 import { useHold } from "./historyView";
 import { settingsLink } from "./settingsNav";
 import { focus, plainButton } from "./look";
@@ -33,13 +34,13 @@ import { note } from "./noting";
 import { Older } from "./Older";
 import { ProjectMark } from "./ProjectMark";
 
-const box = "overflow-hidden rounded-app-card border border-app-line bg-app-card shadow-app";
+export const box = "overflow-hidden rounded-app-card border border-app-line bg-app-card shadow-app";
 const pill = cn(
   "flex h-6.75 shrink-0 cursor-pointer items-center gap-1.75 whitespace-nowrap rounded-app-row px-2.25 font-medium text-app-mut hover:text-app-fg aria-pressed:bg-app-sel aria-pressed:text-app-fg phone:h-app-touch phone:px-3 phone:text-app-touch",
   focus,
   "focus-visible:-outline-offset-2",
 );
-const heading = "mt-7 mb-2.25 flex items-center gap-2 font-semibold text-app phone:text-app-touch";
+export const heading = "mt-7 mb-2.25 flex items-center gap-2 font-semibold text-app phone:text-app-touch";
 const longDay = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
 export const placeName = (of: Pick<BrainRow, "place" | "project">) => of.project ?? t(of.place === "me" ? "knows.me" : "knows.other");
@@ -77,7 +78,8 @@ function Words({ data, q = "" }: { data: BrainData; q?: string }) {
     if (words.trim() === sent.current) return;
     const timer = window.setTimeout(() => {
       sent.current = words.trim();
-      go({ ...askOf(location.search), q: sent.current });
+      // The words search the notes: what has changed gives way to what they find.
+      go({ ...askOf(location.search), view: undefined, q: sent.current });
     }, 250);
     return () => window.clearTimeout(timer);
   }, [words]);
@@ -342,7 +344,7 @@ export function BrainPage({ data, frame }: { data: BrainData; frame: FrameData }
   const listed = useRows(data, address, project);
   const { days, found, archived } = listed;
   const page = useRef<HTMLDivElement>(null);
-  const scrolled = useHold(page, found ?? days, listed.of);
+  const scrolled = useHold(page, listed.past ?? found ?? days, listed.of);
   // A card is of the whole brain: with a project in the bar there are none.
   const stray = !!project && !!ask.about;
   useEffect(() => {
@@ -382,7 +384,7 @@ export function BrainPage({ data, frame }: { data: BrainData; frame: FrameData }
                 </div>
               </div>
             )}
-        {!none && (
+        {(!none || listed.past) && (
           // At the right of the filter, what the list is looked at by and what has changed.
           <div className="-mx-2.25 mt-5 -mb-2 flex items-center gap-2 overflow-x-auto phone:-mx-3 [scrollbar-width:none]" data-brain-filters="">
             <div aria-label={t("knows.filters")} className="flex gap-px" role="group">
@@ -394,13 +396,24 @@ export function BrainPage({ data, frame }: { data: BrainData; frame: FrameData }
               ))}
             </div>
             <span className="flex-1" />
-            <LookedAt by={ask.by} pick={(by) => go({ ...ask, by })} />
-            <a className={pill} data-brain-changes="" {...link(brainPath + "?view=history")}>
+            <LookedAt by={ask.by} pick={(by) => go({ ...ask, view: undefined, by })} />
+            <button
+              aria-pressed={ask.view === "changes"}
+              className={pill}
+              data-brain-changes=""
+              onClick={() => go(ask.view ? { ...ask, view: undefined } : { kind: ask.kind, about: ask.about, view: "changes" })}
+              type="button"
+            >
               {t("knows.changes")}
-            </a>
+            </button>
           </div>
         )}
-        {none ? (
+        {listed.past ? (
+          <Past days={listed.past} frame={frame} today={data.today}>
+            {!listed.past.length && !listed.more && <Nothing>{t("knows.past.none")}</Nothing>}
+            {listed.more && <Older asks={false} bringing={listed.bringing} load={() => loadMore(data, address, project)} n={listed.past.flatMap((d) => d.rows).length} />}
+          </Past>
+        ) : none ? (
           <Nothing hint={data.learns ? t("knows.emptyLearns") : <Learns />}>{t("knows.empty")}</Nothing>
         ) : (
           <>

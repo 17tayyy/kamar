@@ -210,7 +210,7 @@ test("the page comes whole with one request, with its cards, its filter and its 
   expect(groups()).toEqual(["Today2", "Yesterday1", "This week1", "Last week"]);
   expect(rowOf(limit)!.textContent).toContain("Watch outAbout limitWhat limit says.");
   expect(rowOf(limit)!.querySelector<HTMLElement>("[data-used]")!.title).toBe("3 pieces of work had it");
-  expect($("[data-brain-changes]")!.getAttribute("href")).toBe("/settings/brain?view=history");
+  expect($("[data-brain-changes]")!.getAttribute("aria-pressed")).toBe("false");
   expect($("[data-brain-health]")!.getAttribute("href")).toBe("/settings/brain?view=health");
   // The name of a file is not said in the page.
   expect($("[data-brain]")!.textContent).not.toContain(".md");
@@ -483,7 +483,7 @@ test("the work that used it: five, those that have it now first, with what each 
   expect($("[data-reads]")!.textContent).toBe("Your sessions read it 5 times");
 });
 
-test("its changes open in the page of before, and its file is only among more details", async () => {
+test("its changes unfold in it, and its file is only among more details", async () => {
   answers[noteAt(limit.path)] = note(limit, {
     reads: { file: 2, prompt: 3 },
     around: [
@@ -497,7 +497,7 @@ test("its changes open in the page of before, and its file is only among more de
   await open("/brain?work=note:" + limit.path);
   const change = $('[data-change="12"]')!;
   expect(change.textContent).toMatch(/^Written · kamar/);
-  expect(change.getAttribute("href")).toBe("/settings/brain?view=history&change=12");
+  expect(change.getAttribute("aria-expanded")).toBe("false");
   expect(panel()!.textContent).not.toContain("limit.md");
   await click($("[data-more] button"));
   expect($("[data-more]")!.textContent).toContain(limit.path);
@@ -534,7 +534,7 @@ test("one that is gone says so, and one that never was offers to search for it",
   expect($("[data-find]")!.getAttribute("href")).toBe("/brain?q=the+big+box");
 });
 
-test("the addresses of before open the page, and those of changes and of how it stands stay", async () => {
+test("the addresses of before open the page, and those of how it stands stay", async () => {
   for (const [from, to] of [
     ["/settings/brain?view=notes", "/brain"],
     [`/settings/brain?view=notes&note=${encodeURIComponent(limit.path)}`, "/brain?work=note:" + limit.path],
@@ -550,7 +550,6 @@ test("the addresses of before open the page, and those of changes and of how it 
   }
   for (const [from, to] of [
     ["/settings/brain?view=health", "/settings/brain?view=health"],
-    ["/memory/changes/12", "/settings/brain?view=history&change=12"],
     ["/memory/week", "/settings/brain?view=health"],
   ]) {
     await open(from);

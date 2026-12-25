@@ -1,7 +1,23 @@
 import { toast } from "~/components/Toast";
 import { act, undoable } from "~/data/act";
-import { api, ApiError, changed } from "~/data/api";
-import { askOf, brainAddress, noteWork, type BrainCard, type BrainPage, type BrainRow, type NoteGone, type NoteWhole, type NoteWords } from "~/data/brainPage";
+import { again, api, ApiError, changed } from "~/data/api";
+import {
+  askOf,
+  brainAddress,
+  changeAsks,
+  folded,
+  noteAsks,
+  noteRef,
+  noteWork,
+  renamed,
+  type ChangeLines,
+  type BrainCard,
+  type BrainPage,
+  type BrainRow,
+  type NoteGone,
+  type NoteWhole,
+  type NoteWords,
+} from "~/data/brainPage";
 import { draftOf, keepOff, lasting, moveDraft, send, setDraft } from "~/data/drafts";
 import type { Change } from "~/data/live";
 import { t } from "~/i18n";
@@ -102,6 +118,34 @@ export const withoutNote =
 
 export const forgetNote = ({ path, title }: Pick<NoteWhole, "path" | "title">) =>
   undoable(t("knows.forgotten"), () => api("/wong/notes/forget", { path }), { change: withoutNote(path), sub: title });
+
+const inAddress = (address: string) => new URLSearchParams(address.split("?")[1] ?? "").get("work") ?? "";
+
+// turnBack undoes the last change of a note, or has it go back to what an older one left, and leaves the note open where it
+// is after, as either may move it. When the note changed meanwhile, it says so, and the new one comes in.
+export async function turnBack({ seq, can, base }: Pick<ChangeLines, "seq" | "can" | "base">, address: string): Promise<boolean> {
+  const work = inAddress(address);
+  const isOpen = () => inAddress(here() + location.search) === work;
+  const now = () => {
+    changed();
+    again(noteAsks(noteRef(work)));
+    again(changeAsks(seq));
+  };
+  try {
+    const { path, gone } = await api<{ path?: string; gone?: boolean }>(`/brain/change/${seq}/${can}`, { base });
+    now();
+    toast(t(can === "undo" ? "knows.change.undone" : "knows.change.wentBack"));
+    if (isOpen()) navigate(folded(path && !gone ? renamed(address, path) : address), true);
+    return true;
+  } catch (e) {
+    now();
+    toast(e instanceof ApiError && e.status === 409 ? t("knows.change.meanwhile") : (e as Error).message, { kind: "error" });
+    return false;
+  }
+}
+
+// recoverNote brings back a note that is gone, undoing what took it away.
+export const recoverNote = ({ recovers }: NoteGone, address: string) => turnBack({ seq: recovers!, can: "undo" }, address);
 
 // teachInstead takes what was written of a note that is gone to the panel that teaches, about what the note was. When that
 // is not known, it is the project of the bar.

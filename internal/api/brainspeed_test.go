@@ -85,8 +85,10 @@ func TestTheBrainAnswersFastWithAThousandNotes(t *testing.T) {
 	if o := k.open("note-0021").Origin; o == nil || o.Task != "00000015" {
 		t.Fatalf("the note a task learned comes from %+v", o)
 	}
+	came := 0
 	changed := func(i int) {
-		k.note(fmt.Sprintf("projects/backend/later-%d.md", i), "pitfall", "It came later.", "", 0)
+		came++
+		k.note(fmt.Sprintf("projects/backend/later-%d.md", i), "pitfall", fmt.Sprintf("It came later, the %d.", came), "", 0)
 	}
 	for _, m := range []struct {
 		what, path string

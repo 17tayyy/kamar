@@ -24,6 +24,8 @@ export interface Place {
   placed?: Placed;
   row?: HistoryRow;
   day?: string;
+  // change is which of the changes of a note it is, where the same note is there once for each.
+  change?: number;
   // auto is the scheduled task or the guard, on the page of what is automatic.
   auto?: AutoItem;
 }

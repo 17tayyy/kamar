@@ -18,6 +18,7 @@ import (
 	infront "github.com/17tayyy/kamar/internal/memory/lead"
 	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/strange"
 )
 
 // brainTasks is how many of the tasks that were given a note its answer lists: those that go on now and the latest.
@@ -190,6 +191,12 @@ type brainChange struct {
 	ByKamar bool   `json:"by_kamar,omitempty"`
 	Path    string `json:"path"`
 	From    string `json:"from,omitempty"`
+	// Is and Who are what the list of what changed says of it, and who did it, which By does not: it is the name of a device.
+	Is      string `json:"is"`
+	Who     string `json:"who"`
+	Machine string `json:"machine,omitempty"`
+	Task    string `json:"task,omitempty"`
+	TaskIs  string `json:"task_title,omitempty"`
 }
 
 // brainAround is a note beside another: one it links to, one that links to it, one that takes its place, or one that
@@ -240,7 +247,11 @@ func (s *Server) getBrainNote(w http.ResponseWriter, req *http.Request) {
 func (r *brainReads) gone(life *memory.Life) (brainGone, error) {
 	last := life.Versions[len(life.Versions)-1]
 	shelf, _ := memory.ShelfOf(life.Path)
-	v := brainGone{Gone: true, brainPlace: r.placeOf(shelf, ""), Path: life.Path, Title: life.Title, At: last.At, Day: r.day(last.At), By: last.Machine, Changes: r.changes(life), Kind: r.goneKinds[last.Seq]}
+	v := brainGone{Gone: true, brainPlace: r.placeOf(shelf, ""), Path: life.Path, Title: life.Title, At: last.At, Day: r.day(last.At), By: last.Machine, Kind: r.goneKinds[last.Seq]}
+	var err error
+	if v.Changes, err = r.changes(life); err != nil {
+		return v, err
+	}
 	is, ok, err := r.lastSaid(life)
 	if err != nil {
 		return v, err
@@ -332,7 +343,9 @@ func (r *brainReads) note(k *keptNote) (brainNoteView, error) {
 	if k.life == nil {
 		return v, nil
 	}
-	v.Changes = r.changes(k.life)
+	if v.Changes, err = r.changes(k.life); err != nil {
+		return v, err
+	}
 	reads, err := r.Store.NoteReadsOf(k.life.Paths())
 	if err != nil {
 		return v, err
@@ -466,12 +479,30 @@ func (r *brainReads) tasks(v *brainNoteView, life *memory.Life) error {
 }
 
 // changes are the versions of a note, the latest first.
-func (r *brainReads) changes(life *memory.Life) []brainChange {
-	out := []brainChange{}
-	for _, v := range slices.Backward(life.Versions) {
-		out = append(out, brainChange{Seq: v.Seq, At: v.At, Day: r.day(v.At), What: v.Did, By: v.Machine, ByKamar: slices.Contains(kamarWrites, v.Machine), Path: v.Path, From: v.From})
+func (r *brainReads) changes(life *memory.Life) ([]brainChange, error) {
+	learned, err := r.learnedIn()
+	if err != nil {
+		return nil, err
 	}
-	return out
+	nights := strange.LibrarianOps(r.Store)
+	var rows []pastRow
+	for i, v := range life.Versions {
+		p := r.pastRow(oneChange{life, i}, learned, "")
+		if _, ok := nights[v.Op]; ok || strange.OfLibrarian(v.Op) {
+			p.By = pastNight
+		}
+		rows = append(rows, p)
+	}
+	if err := r.name(rows); err != nil {
+		return nil, err
+	}
+	out := []brainChange{}
+	for i, v := range slices.Backward(life.Versions) {
+		p := rows[i]
+		out = append(out, brainChange{Seq: v.Seq, At: v.At, Day: p.Day, What: v.Did, By: v.Machine, ByKamar: slices.Contains(kamarWrites, v.Machine), Path: v.Path, From: v.From,
+			Is: p.What, Who: p.By, Machine: p.Machine, Task: p.Task, TaskIs: p.TaskIs})
+	}
+	return out, nil
 }
 
 func (r *brainReads) around(k *keptNote) []brainAround {
