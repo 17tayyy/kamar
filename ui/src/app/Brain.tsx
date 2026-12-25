@@ -24,10 +24,10 @@ import { projectKey, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
 import { link, navigate, query, useAddress, useQuery } from "~/router";
 import { brainPath } from "~/work/notes";
-import { anchor } from "~/work/options";
 import { usePhone } from "~/work/phone";
 import { groupsOf, kindLook, loadMore, rowAddress, unfoldArchived, useRows } from "./brainView";
 import { useHold } from "./historyView";
+import { settingsLink } from "./settingsNav";
 import { focus } from "./look";
 import { Older } from "./Older";
 import { ProjectMark } from "./ProjectMark";
@@ -310,7 +310,7 @@ const Nothing = ({ children, hint }: { children: string; hint?: ReactNode }) => 
 const Learns = () => (
   <>
     {t("knows.emptyOff")}{" "}
-    <a className={cn("text-app-fg underline underline-offset-3", focus)} {...link(brainPath + "#" + anchor("learn"))}>
+    <a className={cn("text-app-fg underline underline-offset-3", focus)} {...settingsLink("agents", "learn")}>
       {t("knows.emptyTurnOn")}
     </a>
   </>

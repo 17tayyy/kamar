@@ -21,6 +21,7 @@ import { Box, Field, Row, Section } from "~/components/work/SetField";
 import { Skeleton } from "~/components/work/Skeleton";
 import { StatusIcon } from "~/components/work/Status";
 import { seldom, useData } from "~/data/api";
+import { agentsWeek } from "~/data/settingsAt";
 import type { AgentName, AgentWeek, Metrics } from "~/data/metrics";
 import type { PullLine, Settings, Status } from "~/data/work";
 import { locale, t, tn, type Key } from "~/i18n";
@@ -134,7 +135,7 @@ function Agent({ role, a, status, looks, s }: { role: Role; a?: AgentWeek; statu
   const run = s.agents?.[role];
   return (
     <>
-      <a className="mb-3 inline-block text-muted-foreground text-xs hover:text-foreground" {...link("/settings/agents")}>
+      <a className="mb-3 inline-block text-muted-foreground text-xs hover:text-foreground" {...link(agentsWeek)}>
         ← {t("nav.agents")}
       </a>
       <Section desc={t(`agents.${role}.does`)} title={t(`agents.${role}`)}>

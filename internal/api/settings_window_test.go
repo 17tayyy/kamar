@@ -18,8 +18,10 @@ import (
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/settings"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/upgrade"
 	"github.com/17tayyy/kamar/internal/vault"
 )
 
@@ -242,7 +244,7 @@ func TestTheWindowOfTheSettingsHasItsSectionsWhole(t *testing.T) {
 	k := setup(t)
 	k.pair()
 	v, _ := k.window()
-	for name, got := range map[string]sectionView{settings.SectionGeneral: v.General, settings.SectionAgents: v.Agents.sectionView, settings.SectionAuto: v.Auto.sectionView} {
+	for name, got := range map[string]sectionView{settings.SectionGeneral: v.General.sectionView, settings.SectionAgents: v.Agents.sectionView, settings.SectionAuto: v.Auto.sectionView} {
 		var want, keys []string
 		for _, o := range settings.Options {
 			if o.Section == name {
@@ -286,6 +288,39 @@ func TestTheWindowOfTheSettingsHasItsSectionsWhole(t *testing.T) {
 				t.Fatalf("/api/settings/options has %s now: %v", field, o)
 			}
 		}
+	}
+}
+
+func TestTheWindowOfTheSettingsHasTheVersionThePausesAndTheRestOfTheNames(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	v, body := k.window()
+	if v.General.Update != nil || v.General.Windows != nil || v.Auto.Pauses != (pausesView{}) {
+		t.Errorf("a kamar with no updates, no desktop app and no pauses says: %s", body)
+	}
+	k.s.Update = func() upgrade.Status { return upgrade.Status{Version: "v1", Waiting: "v2", Failed: []string{"v0"}} }
+	k.s.Tools.Pause = func() plan.Limits { return plan.Limits{FiveHour: 0.9, SevenDay: 0.55} }
+	v, body = k.window()
+	if u := v.General.Update; u == nil || u.Version != "v1" || u.Waiting != "v2" || !slices.Equal(u.Failed, []string{"v0"}) {
+		t.Errorf("the version: %s", body)
+	}
+	if v.Auto.Pauses != (pausesView{FiveHour: 90, Week: 55}) {
+		t.Errorf("the pauses = %+v", v.Auto.Pauses)
+	}
+	// Each setting of kamar's is in its section or, by its name, among the others.
+	others := map[string]settingWords{}
+	for _, o := range v.Others {
+		others[o.Key] = o
+	}
+	for _, o := range settings.Options {
+		_, other := others[o.Key]
+		in := v.General.of(o.Key).Key != "" || v.Agents.of(o.Key).Key != "" || v.Auto.of(o.Key).Key != ""
+		if o.Section != "" && in == other {
+			t.Errorf("%s of %s: in the window %v, among the others %v", o.Key, o.Section, in, other)
+		}
+	}
+	if o := others["autostart.fallback"]; o.Section != settings.SectionComputers || o.Page != settings.PageFactory || o.Es.Label == "" {
+		t.Errorf("autostart.fallback = %+v", o)
 	}
 }
 

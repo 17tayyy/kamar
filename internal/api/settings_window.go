@@ -22,10 +22,21 @@ type windowView struct {
 	File    string `json:"file"`
 	// FoldedChanged is how many of the settings that go folded, in all the sections, are not as kamar comes.
 	FoldedChanged int          `json:"folded_changed"`
-	General       sectionView  `json:"general"`
+	General       generalView  `json:"general"`
 	Agents        agentsView   `json:"agents"`
 	Auto          autoSettings `json:"auto"`
 	Projects      projectsView `json:"projects"`
+	// Others are the settings of the sections that are not here yet, for the search to find them where they are.
+	Others []settingWords `json:"others"`
+}
+
+// settingWords is a setting without its value: its section, the page of Settings that has it and its words.
+type settingWords struct {
+	Key     string        `json:"key"`
+	Section string        `json:"section"`
+	Page    string        `json:"page"`
+	En      settings.Text `json:"en"`
+	Es      settings.Text `json:"es"`
 }
 
 type sectionView struct {
@@ -72,14 +83,19 @@ func (s *Server) settingsWindow(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	v := windowView{File: shown(s.Config.Path()), General: seen.general(), Agents: seen.agents(), Auto: seen.auto(),
-		Projects: s.projectsSection(seen)}
+	v := windowView{File: shown(s.Config.Path()), General: s.generalSection(seen), Agents: seen.agents(), Auto: s.autoSection(seen),
+		Projects: s.projectsSection(seen), Others: []settingWords{}}
 	if err := s.Config.Err(); err != nil {
 		v.Problem = err.Error()
 	}
 	for _, o := range settings.Options {
 		if o.Folded && seen.changed(o.Key) {
 			v.FoldedChanged++
+		}
+		switch o.Section {
+		case "", settings.SectionGeneral, settings.SectionAgents, settings.SectionAuto:
+		default:
+			v.Others = append(v.Others, settingWords{Key: o.Key, Section: o.Section, Page: o.Page, En: o.En, Es: o.Es})
 		}
 	}
 	reply(w, http.StatusOK, v)

@@ -5,7 +5,7 @@ import { seldom, useLive } from "~/data/api";
 import { t } from "~/i18n";
 
 // The models by the names Claude Code gives the latest of each, so that none gets old here.
-const models = ["fable", "opus", "sonnet", "haiku"];
+export const models = ["fable", "opus", "sonnet", "haiku"];
 export const efforts = ["low", "medium", "high", "xhigh", "max"] as const;
 type Effort = (typeof efforts)[number];
 
