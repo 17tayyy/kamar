@@ -214,10 +214,10 @@ test("what is not in the window yet keeps its address, and GitHub's way back wha
   const { settingsMoved } = await import("~/data/settingsAt");
   for (const same of [
     "/settings/repos",
-    "/settings/repos/shop/secrets",
-    "/settings/secrets?repo=a",
-    "/settings/projects",
-    "/settings/automerge",
+    "/settings/repos/shop",
+    "/settings/repos/shop/general",
+    "/settings/repos/shop/agents",
+    "/settings/repos/shop/deploy",
     "/settings/computers#opt-memory",
     "/settings/factory#opt-autostart-fallback",
     "/settings/devices",

@@ -882,6 +882,9 @@ type Project struct {
 	Author string `yaml:"author,omitempty" json:"author"`
 }
 
+// IsAuthor says whether author is one git takes for a commit, as "Name <email>".
+func IsAuthor(author string) bool { return authorRE.MatchString(author) }
+
 // InProject is the project a repository belongs to: the one it names, or one of its own, named after it.
 func (r Repo) InProject() string {
 	if r.Project != "" {
@@ -1740,7 +1743,7 @@ func (c *Config) check() error {
 			return fmt.Errorf("project %d has no name", i+1)
 		case projects[p.Name]:
 			return fmt.Errorf("two projects are named %q", p.Name)
-		case p.Author != "" && !authorRE.MatchString(p.Author):
+		case p.Author != "" && !IsAuthor(p.Author):
 			return fmt.Errorf("project %s: author %q: write it as \"Name <email>\"", p.Name, p.Author)
 		}
 		projects[p.Name] = true

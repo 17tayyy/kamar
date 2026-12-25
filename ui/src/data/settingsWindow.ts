@@ -1,5 +1,5 @@
 import type { ServerUpdate, SettingText } from "./work";
-import type { Here } from "./settingsAt";
+import type { ProjectsNow } from "./projectSettings";
 
 // What the settings of the new app show, as GET /settings/window answers it whole. internal/api/settings_window.go says
 // what each field is.
@@ -10,7 +10,7 @@ export interface SettingsData {
   general: SectionNow & { update?: ServerUpdate; windows?: { version: string } };
   agents: SectionNow & { sources: Sources };
   auto: SectionNow & { sources: Sources; pauses: { five_hour_percent: number; week_percent: number } };
-  projects: { projects: { name: string; repos: { source: string; name: string; keys: string[] }[] }[]; problem?: string };
+  projects: ProjectsNow;
   others: OtherSetting[];
 }
 
@@ -55,13 +55,15 @@ type Sources = Record<"github" | "linear", Source>;
 
 export const windowPath = "/settings/window";
 
-const sections: Here[] = ["general", "agents", "auto"];
+// catalogued are the sections made of the settings of kamar's catalog; that of the projects has its own.
+export const catalogued = ["general", "agents", "auto"] as const;
+export type Catalogued = (typeof catalogued)[number];
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 // withValue is the settings with one of them changed, as kamar will say they are.
 export function withValue(data: SettingsData, key: string, value: unknown): SettingsData {
   const next = { ...data };
-  for (const name of sections) {
+  for (const name of catalogued) {
     const section = data[name];
     if (!section.settings.some((s) => s.key === key)) continue;
     const settings = section.settings.map((s) => (s.key === key ? { ...s, value, changed: !same(value, s.default) } : s));

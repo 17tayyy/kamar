@@ -74,7 +74,7 @@ export function alertSays(a: Alert): { title: string; detail?: string; what: str
       title: setup ? t("alert.leak.setupTitle", { repo: a.name || "" }) : t("alert.leak.title", { task: a.ref || "" }),
       what: tn(setup ? "alert.leak.setupWhatN" : "alert.leak.whatN", a.times, { why: a.why }),
       steps: [t(setup ? "alert.leak.setupFix" : "alert.fix.leak"), t("alert.leak.hosts"), t(setup ? "alert.leak.setupThen" : "alert.leak.then")],
-      to: setup ? "/settings/repos/" + encodeURIComponent(a.name || "") + "/secrets" : "/tasks/" + a.ref,
+      to: setup ? "/settings/repos/" + encodeURIComponent(a.source || a.name || "") + "/secrets" : "/tasks/" + a.ref,
     };
   }
   const where = a.machine || t("alert.server");
