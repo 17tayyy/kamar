@@ -695,68 +695,21 @@ func nonEmpty(lines []string) []string {
 	return out
 }
 
-// saveProject renames a project, moving its repositories, digests and conversations, or sets who its commits are by.
+// saveProject changes a project for the app of before, which gets all the settings back.
 func (s *Server) saveProject(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Name   string  `json:"name"`
-		Rename string  `json:"rename"`
-		Author *string `json:"author"`
-	}
+	var in projectChange
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	rename := strings.TrimSpace(in.Rename)
-	if !slices.Contains(s.Config.Get().ProjectNames(), in.Name) {
-		fail(w, http.StatusNotFound, fmt.Errorf("kamar has no project named %q", in.Name))
+	var not *notTaken
+	if err := s.changeProject(in); errors.As(err, &not) && not.code == "project_gone" {
+		fail(w, http.StatusNotFound, err)
 		return
-	}
-	if rename != "" && rename != in.Name && slices.Contains(s.Config.Get().ProjectNames(), rename) {
-		fail(w, http.StatusBadRequest, fmt.Errorf("there is a project named %q already: move its repositories one by one", rename))
-		return
-	}
-	err := s.Config.Update(func(c *config.Config) error {
-		name := in.Name
-		if rename != "" && rename != name {
-			for i, rp := range c.Repos {
-				if rp.InProject() == name {
-					c.Repos[i].Project = rename
-				}
-			}
-			for i := range c.Projects {
-				if c.Projects[i].Name == name {
-					c.Projects[i].Name = rename
-				}
-			}
-			for i := range c.Digests {
-				if c.Digests[i].Project == name {
-					c.Digests[i].Project = rename
-				}
-			}
-			name = rename
-		}
-		if in.Author != nil {
-			author := strings.TrimSpace(*in.Author)
-			i := slices.IndexFunc(c.Projects, func(p config.Project) bool { return p.Name == name })
-			switch {
-			case i < 0 && author != "":
-				c.Projects = append(c.Projects, config.Project{Name: name, Author: author})
-			case i >= 0 && author == "":
-				c.Projects = slices.Delete(c.Projects, i, i+1)
-			case i >= 0:
-				c.Projects[i].Author = author
-			}
-		}
-		return nil
-	})
-	if err == nil && rename != "" && rename != in.Name {
-		err = s.Store.RenameProject(in.Name, rename)
-	}
-	if err != nil {
+	} else if err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	s.Hub.Publish(Event{Type: "changed"})
 	reply(w, http.StatusOK, s.settingsNow(r.Context()))
 }
 
@@ -826,7 +779,7 @@ func (s *Server) SaveKey(ctx context.Context, name, key string, remove bool) (in
 	} else {
 		key = strings.TrimSpace(key)
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		_, err := k.Who(ctx, key)
+		who, err := k.Who(ctx, key)
 		cancel()
 		if err != nil {
 			return http.StatusBadRequest, fmt.Errorf("the key did not work: %v", err)
@@ -834,6 +787,7 @@ func (s *Server) SaveKey(ctx context.Context, name, key string, remove bool) (in
 		if err := config.WriteSecret(path, key); err != nil {
 			return http.StatusBadRequest, err
 		}
+		s.keepWhose(name, k, who)
 	}
 	// What kamar kept from Linear or GitHub was read with the old key.
 	_ = s.Store.ForgetCached("issues")
@@ -869,16 +823,24 @@ type deviceView struct {
 }
 
 func (s *Server) devices(w http.ResponseWriter, r *http.Request) {
-	me := r.Context().Value(deviceKey{}).(store.Device)
-	ds, err := s.Store.Devices()
+	out, err := s.devicesFor(r)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
+	reply(w, http.StatusOK, out)
+}
+
+// devicesFor are the paired devices, as the one that asks sees them.
+func (s *Server) devicesFor(r *http.Request) ([]deviceView, error) {
+	me := r.Context().Value(deviceKey{}).(store.Device)
+	ds, err := s.Store.Devices()
+	if err != nil {
+		return nil, err
+	}
 	subs, err := s.Store.Subscriptions("")
 	if err != nil {
-		fail(w, http.StatusInternalServerError, err)
-		return
+		return nil, err
 	}
 	notified := map[string]bool{}
 	for _, sub := range subs {
@@ -888,7 +850,7 @@ func (s *Server) devices(w http.ResponseWriter, r *http.Request) {
 	for _, d := range ds {
 		out = append(out, deviceView{ID: d.ID, Name: d.Name, Paired: d.Created, Seen: d.Seen, This: d.ID == me.ID, Notified: notified[d.ID]})
 	}
-	reply(w, http.StatusOK, out)
+	return out, nil
 }
 
 func (s *Server) removeDevice(w http.ResponseWriter, r *http.Request) {

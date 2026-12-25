@@ -21,7 +21,7 @@ import { newAppKey, projectKey, store, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
 import { Message } from "~/pages/Message";
 import { Page } from "~/pages/Page";
-import { settingsMoved, settingsOver, whole as wholeList, withoutSettings } from "~/data/settingsAt";
+import { insideOf, settingsMoved, settingsOver, whole as wholeList, withoutSettings } from "~/data/settingsAt";
 import { askOf, brainAddress, brainHome } from "~/data/brainPage";
 import { windowPath } from "~/data/settingsWindow";
 import { link, navigate, query, useAddress, useHash, usePath, useQuery } from "~/router";
@@ -429,7 +429,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   const [searching, setSearching] = useState(false);
   const [noting, setNoting] = useState<Writing | "">("");
   const page = pages.find((p) => p.has(path));
-  const over = (to?: string) => (to && settings ? settingsOver(to, settings, hash.replace(/^#(opt-)?/, "")) : to);
+  const over = (to?: string) => (to && settings ? settingsOver(to, settings, hash.replace(/^#(opt-)?/, ""), insideOf(all)) : to);
   const moved = went ?? over(page?.whole?.moved?.(address));
   const whole = page?.to === path && !moved ? page.whole : undefined;
   // A work opens beside the page, by the address.

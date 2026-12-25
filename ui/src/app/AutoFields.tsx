@@ -6,7 +6,6 @@ import { send, setDraft } from "~/data/drafts";
 import type { When } from "~/data/work";
 import { t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
-import { link } from "~/router";
 import { shortRepo } from "~/work/format";
 import { dayName, week } from "~/work/schedules";
 import type { Edit, GuardForm, ScheduleForm, Went } from "./autoEdit";
@@ -16,6 +15,7 @@ import { Editable, Unsaved, useWritten } from "./Editable";
 import { Pick as PickOne } from "./ItemPanel";
 import { focus } from "./look";
 import { repoChoices } from "./ownActions";
+import { settingsLink } from "./settingsNav";
 import { field } from "./WorkParts";
 
 // Says is a thing one says under its name. With text it is words to read, whose first line is at the height of the name.
@@ -36,7 +36,7 @@ export function Segs<V extends string>({ label, now, options, pick }: { label: s
         <button
           aria-pressed={value === now}
           className={cn(
-            "min-h-6 min-w-0 cursor-pointer rounded-app-badge px-2.25 font-medium text-app-mut text-app-sm hover:text-app-fg aria-pressed:bg-app-card aria-pressed:text-app-fg aria-pressed:shadow-app phone:min-h-app-touch phone:flex-1 phone:px-1.5",
+            "min-h-6 min-w-0 cursor-pointer rounded-app-badge px-2.25 font-medium text-app-mut text-app-sm hover:text-app-fg aria-pressed:bg-app-card aria-pressed:text-app-fg aria-pressed:shadow-app phone:min-h-app-touch phone:flex-auto phone:px-1.5",
             focus,
           )}
           data-set={value}
@@ -383,7 +383,7 @@ function Tracker({ edit, options }: { edit: Edit<GuardForm>; options: AutoOption
           {source || "–"}
         </Pick>
       ) : (
-        <a className={cn("underline underline-offset-3", focus)} data-no-trackers="" {...link("/settings/errors")}>
+        <a className={cn("underline underline-offset-3", focus)} data-no-trackers="" {...settingsLink("connections/errors")}>
           {t("guard.f.noTrackers")}
         </a>
       )}

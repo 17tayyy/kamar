@@ -4,6 +4,7 @@ import { Select, type SelectOption } from "~/components/work/Select";
 import type { SettingNow } from "~/data/settingsWindow";
 import { t, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
+import { dayName } from "~/work/schedules";
 import { Switch } from "./AutoBits";
 import { focus } from "./look";
 import { refuse, saveSetting } from "./settingsSave";
@@ -16,7 +17,8 @@ interface WrittenProps {
   save: (text: string) => void;
   // done runs as the field is left, with something written in it or not.
   done?: () => void;
-  lines?: boolean;
+  // lines makes it a text of several lines, as tall as so many, or as six.
+  lines?: boolean | number;
   type?: "text" | "time";
   mode?: "numeric" | "decimal";
   placeholder?: string;
@@ -60,7 +62,11 @@ export function Written({ label, value, save, done, lines, type = "text", mode, 
     onChange: (e: { target: { value: string } }) => write(e.target.value),
     onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
       if (e.nativeEvent.isComposing) return;
-      if (e.key === "Enter" && !lines) e.currentTarget.blur();
+      if (e.key === "Enter" && !lines) {
+        // What is asked as it is left takes the focus, and the same Enter would answer it.
+        e.preventDefault();
+        e.currentTarget.blur();
+      }
       if (e.key !== "Escape") return;
       // Only the field is left: the window stays for the next one.
       e.preventDefault();
@@ -74,7 +80,7 @@ export function Written({ label, value, save, done, lines, type = "text", mode, 
     spellCheck: false,
     value: typed ?? value,
   };
-  return lines ? <textarea {...props} ref={box} rows={6} /> : <input {...props} inputMode={mode} list={list} ref={box} type={type} />;
+  return lines ? <textarea {...props} ref={box} rows={lines === true ? 6 : lines} /> : <input {...props} inputMode={mode} list={list} ref={box} type={type} />;
 }
 
 const picks =
@@ -85,6 +91,7 @@ const named = (key: string, value: string) => (t(key as Key) === key ? value : t
 // choiceName is how one of the values of a setting is said.
 export function choiceName(key: string, value: string): string {
   if (key === "pull_decisions.mode") return named("pd.mode." + value, value);
+  if (key === "notify.release.day") return value === "off" ? t("notify.releaseNever") : dayName(value, "long");
   if (key === "pull_decisions.kinds") return named("pd.kind." + value, value);
   return key === "chat.permission" ? named("chat.mode." + value, value) : value;
 }
@@ -168,14 +175,25 @@ function NumberField({ s, label }: { s: SettingNow; label: string }) {
   );
 }
 
+// hints are what a field says while it is empty.
+const hints: Record<string, (s: SettingNow) => string | undefined> = {
+  "notify.contact": (s) => wordsOf(s).default,
+  "github.label": () => "kamar",
+  "linear.label": () => "kamar",
+};
+
+// isLong says a text needs the width of the row, as an address does.
+const isLong = (s: SettingNow) => ["contact", "https", "site"].includes(s.form ?? "") || s.key === "notify.desktop.command";
+
 const zones = () => (Intl as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.("timeZone") || [];
 
 function TextField({ s, label }: { s: SettingNow; label: string }) {
   const value = String(s.value ?? "");
   const save = (text: string) => void (text.trim() !== value && saveSetting(s, text.trim()));
   if (s.type === "time") return <Written className="w-auto min-w-24 tabular-nums" label={label} save={save} type="time" value={value.padStart(5, "0")} />;
-  if (s.type === "duration") return <Written className="w-24 text-end tabular-nums" label={label} placeholder={String(s.default ?? "")} save={save} value={value} />;
-  if (s.form !== "zone") return <Written className="w-52" label={label} save={save} value={value} />;
+  if (s.type === "duration")
+    return <Written className="w-24 text-end tabular-nums" label={label} placeholder={String(s.default || wordsOf(s).default || "")} save={save} value={value} />;
+  if (s.form !== "zone") return <Written className={isLong(s) ? "w-full" : "w-52"} label={label} placeholder={hints[s.key]?.(s)} save={save} value={value} />;
   return (
     <>
       <Written className="w-52" label={label} list="set-zones" placeholder={Intl.DateTimeFormat().resolvedOptions().timeZone} save={save} value={value} />
@@ -189,7 +207,7 @@ function TextField({ s, label }: { s: SettingNow; label: string }) {
 }
 
 // isWide says a setting takes the whole width, under its name.
-export const isWide = (s?: SettingNow) => s?.type === "list" && !s.options;
+export const isWide = (s?: SettingNow) => !!s && ((s.type === "list" && !s.options) || (s.type === "text" && isLong(s)));
 
 // Control is what changes a setting, by what its value is.
 export function Control({ s }: { s: SettingNow }) {

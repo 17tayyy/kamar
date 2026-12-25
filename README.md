@@ -128,7 +128,7 @@ request and release of those repositories. The app keeps all of it in `kamar.yam
 folder, which you can also write by hand; kamar reads it again when it changes. An agent changes
 one of kamar's own settings with `set_setting`, once you agree: it saves that one alone, over what
 the file has at that moment, as the settings of the new app do, so two saved that way at once are
-both kept. The Settings page of today still saves a whole block at a time, such as `prompt_notes`,
+both kept; what the new app changes of a repository, such as one of its checks, goes alone too. The Settings page of today still saves a whole block at a time, such as `prompt_notes`,
 as it last read it, so what changed in that block since then is lost. The file looks like this:
 
 ```yaml
@@ -610,10 +610,11 @@ Notifications. Each type of notice has a switch of its own, `notify.on.<type>`, 
   start, what kamar proposes, a conversation that asks you, the other guards and the next releases.
 
 What ends well tells nothing: a pull request that goes in on its own, a task with no pull request nor
-report, or a CI that passes when run again. Each thing tells once, also after a restart. Settings
-switches them by kind for now: tasks is `question`, `secret`, `pull`, `failed`, `report` and `start`,
-and guards is `serious` and `other_guards`. The webhook gets the kind as `kind` and `group`, and the
-type as `type`. The daily summary is off until you give it an hour in `notify.summary`.
+report, or a CI that passes when run again. Each thing tells once, also after a restart. The new app's
+settings switch each type, and the old app's switch them by kind: tasks is `question`, `secret`,
+`pull`, `failed`, `report` and `start`, and guards is `serious` and `other_guards`. The webhook gets
+the kind as `kind` and `group`, and the type as `type`. The daily summary is off until you give it an
+hour in `notify.summary`.
 
 A phone or a
 browser gets them even with kamar closed, through its push service (Apple's, Google's or

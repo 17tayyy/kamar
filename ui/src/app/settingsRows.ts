@@ -1,6 +1,7 @@
 import { Bell, Bot, Folder, Monitor, Plug, Settings, Smartphone, User, Zap, type LucideIcon } from "lucide-react";
-import { elsewhere, here, isHere, type Here, type Section } from "~/data/settingsAt";
-import type { OtherSetting, SettingNow, SettingsData } from "~/data/settingsWindow";
+import { connectionOfRow, connections, elsewhere, isHere, placeOfRow, settingsMoved, type Connection, type Inside, type Section } from "~/data/settingsAt";
+import { repoRef } from "~/data/projectSettings";
+import { catalogued, type Catalogued, type OtherSetting, type SettingNow, type SettingsData } from "~/data/settingsWindow";
 import type { SettingText } from "~/data/work";
 import { locale, t, type Key } from "~/i18n";
 import { settingsPages } from "~/pages/SettingsPage";
@@ -34,9 +35,10 @@ export const sectionGroups: { group: Key; sections: { id: Section; icon: LucideI
 ];
 const order = sectionGroups.flatMap((g) => g.sections.map((s) => s.id));
 export const sectionName = (id: Section) => t(`set.s.${id}`);
+export const connectionName = (id: Connection) => t(`set.c.${id}`);
 
 // Own are the rows that are no setting of kamar.yaml: what is of this device, and what is only read or leads elsewhere.
-export type Own = "look" | "version" | "windows" | "file" | "agents-week" | "pauses" | "automatic";
+export type Own = "look" | "version" | "windows" | "file" | "agents-week" | "pauses" | "automatic" | "device" | "looking";
 
 export interface Row {
   key: string;
@@ -60,7 +62,7 @@ export interface Rows {
 
 // The groups of each section, in order: a row by its key, or all those whose key starts so. A setting that is in none goes
 // last, so that a new one is never lost.
-const groups: Record<Here, [Key | undefined, string[]][]> = {
+const groups: Record<Catalogued, [Key | undefined, string[]][]> = {
   general: [
     [undefined, ["look", "strange.language", "strange.zone"]],
     ["set.g.app", ["version", "windows"]],
@@ -77,8 +79,18 @@ const groups: Record<Here, [Key | undefined, string[]][]> = {
     ["set.g.plan", ["pauses"]],
     ["set.g.watch", ["automatic"]],
   ],
+  notices: [
+    [undefined, ["device"]],
+    ["set.g.now", ["notify.on."]],
+    ["set.g.daily", ["notify.summary"]],
+    ["set.g.quiet", ["looking"]],
+  ],
+  connections: [
+    ["set.g.issues", ["github.label", "github.every", "linear.label", "linear.every"]],
+    ["set.g.expires", ["github_token_notice"]],
+  ],
 };
-const folds: Record<Here, [Key | undefined, string[]][]> = {
+const folds: Record<Catalogued, [Key | undefined, string[]][]> = {
   general: [
     ["set.g.changes", ["fold_lines", "generated", "live_changes."]],
     ["set.g.updates", ["update."]],
@@ -91,8 +103,22 @@ const folds: Record<Here, [Key | undefined, string[]][]> = {
     ["set.g.notes", ["learn_notes", "brain.", "librarian.", "prompt_notes.", "note_use."]],
   ],
   auto: [["set.g.briefs", ["brief_wait", "briefs_per_day"]]],
+  notices: [
+    ["set.g.types", ["notify.on."]],
+    ["set.g.releases", ["notify.release."]],
+    ["set.g.webhook", ["notify.webhook."]],
+    ["set.g.system", ["notify.desktop."]],
+    ["set.g.contact", ["notify.contact"]],
+  ],
+  connections: [["set.g.address", ["github.web", "github.api"]]],
 };
-const own: Record<Here, Own[]> = { general: ["look", "version", "windows"], agents: ["agents-week"], auto: ["pauses", "automatic"] };
+const own: Record<Catalogued, Own[]> = {
+  general: ["look", "version", "windows"],
+  agents: ["agents-week"],
+  auto: ["pauses", "automatic"],
+  notices: ["device", "looking"],
+  connections: [],
+};
 
 const spanish = locale.toLowerCase().startsWith("es");
 export const wordsOf = (o: { en: SettingText; es: SettingText }) => (spanish ? o.es : o.en);
@@ -105,6 +131,8 @@ export function phraseOf(desc: string): string {
 
 const settingRow = (s: SettingNow): Row => {
   const { label, desc } = wordsOf(s);
+  // The page of before calls it the summary of the day.
+  if (s.key === "notify.summary") return { key: s.key, label: t("set.morning"), says: t("set.morning.says"), all: [label, desc].join(". "), setting: s };
   return { key: s.key, label, says: phraseOf(desc), all: desc, setting: s };
 };
 const ownRow = (key: Own): Row => {
@@ -122,8 +150,9 @@ function grouped(rows: Row[], into: [Key | undefined, string[]][]): Group[] {
   return [...out, { rows: [...left] }].filter((g) => g.rows.length);
 }
 
-export function rowsOf(data: SettingsData, section: Here): Rows {
-  const all = data[section].settings;
+// rowsOf are the rows of a section or, with one, of one of the connections.
+export function rowsOf(data: SettingsData, section: Catalogued, one?: Connection): Rows {
+  const all = data[section].settings.filter((s) => !one || connectionOfRow(s.key) === one);
   const at = all.filter((s) => !s.folded).map(settingRow);
   const folded = all.filter((s) => s.folded).map(settingRow);
   if (section === "general") folded.push(ownRow("file"));
@@ -136,9 +165,14 @@ export interface Hit {
   label: string;
   says: string;
   section: Section;
-  // row is that of one of the window, none for the section itself, and to the address of what is not in the window.
+  // place is what opens in the window when it is not the section alone, row that of one of its settings, and to the address of
+  // what is not in it.
+  place?: string;
   row?: string;
   to?: string;
+  // inside is the project it is of, and alike says that each project has one like it, as nothing asked names this one.
+  inside?: Inside;
+  alike?: boolean;
 }
 
 // The pages of before that are found by their name too, by the section they go with: those a section not made yet leads to
@@ -148,12 +182,14 @@ const pagesOf: Record<string, Section> = {
   secrets: "projects",
   projects: "projects",
   automerge: "projects",
-  github: "connections",
-  linear: "connections",
-  errors: "connections",
   schedules: "auto",
   guards: "auto",
 };
+
+// The rows of a repository and of its project, by the name each has.
+const repoRows = ["automerge", "protected", "lines", "gates", "setup", "keys", "base", "issues", "linear-team", "linear-project", "computers"] as const;
+const projectRows = ["name", "author"] as const;
+type ProjectRow = (typeof repoRows)[number] | (typeof projectRows)[number];
 
 const otherTo = (o: OtherSetting) => `/settings/${o.page}#${anchor(switchOf(o.key))}`;
 
@@ -168,30 +204,42 @@ export function hitsOf(data: SettingsData | undefined, query: string): Hit[] {
     if (has(hit.label)) found.push({ hit, at: 0 });
     else if (has(hit.label + " " + all)) found.push({ hit, at: 1 });
   };
+  // A setting of a project is found by its own name, alone or with that of its project.
+  const ofProject = (key: string, says: string, repo: string, row: ProjectRow, project: string, inside: Inside) => {
+    const label = t(`set.p.${row}`);
+    const alike = has(label);
+    if (alike || (words.some((w) => plain(label).includes(w)) && has([label, project, repo].join(" "))))
+      found.push({ hit: { key, label, says, section: "projects", row, inside, alike }, at: 0 });
+  };
   for (const id of order) look({ key: "section:" + id, label: sectionName(id), says: t("set.section"), section: id, to: isHere(id) ? undefined : elsewhere[id] });
+  for (const id of connections) look({ key: "connection:" + id, label: connectionName(id), says: t("set.section"), section: "connections", place: "connections/" + id });
   for (const { label, to } of settingsPages()) {
     const section = pagesOf[to.slice(to.lastIndexOf("/") + 1)];
     if (!section || label === sectionName(section)) continue;
-    if (to.startsWith("/settings/")) look({ key: "section:" + to, label, says: t("set.section"), section, to });
+    if (to.startsWith("/settings/")) look({ key: "section:" + to, label, says: t("set.section"), section, to: settingsMoved(to) ? undefined : to });
     else look({ key: "page:" + to, label, says: t("frame.auto"), section, to });
   }
   if (data) {
-    for (const section of here) {
+    for (const section of catalogued) {
       const { groups, folded } = rowsOf(data, section);
-      for (const r of [...groups, ...folded].flatMap((g) => g.rows)) look({ key: r.key, label: r.label, says: r.says, section, row: anchor(r.key).slice("opt-".length) }, r.all);
+      for (const r of [...groups, ...folded].flatMap((g) => g.rows)) {
+        const row = anchor(r.key).slice("opt-".length);
+        look({ key: r.key, label: r.label, says: r.says, section, place: placeOfRow(row), row }, r.all);
+      }
     }
-    for (const p of data.projects.projects) {
-      const repoTo = (source: string) => "/settings/repos/" + encodeURIComponent(source);
-      look({
-        key: "project:" + p.name,
-        label: p.name,
-        says: t("set.found.project"),
-        section: "projects",
-        to: p.repos.length === 1 ? repoTo(p.repos[0].source) : "/settings/projects",
-      });
+    for (const d of data.devices.devices) look({ key: "device:" + d.id, label: d.name, says: t("set.found.device"), section: "devices" });
+    for (const e of data.connections.trackers) look({ key: "tracker:" + e.name, label: e.name, says: t("set.found.tracker"), section: "connections", place: "connections/errors" });
+    const { projects } = data.projects;
+    for (const p of projects) {
+      look({ key: "project:" + p.name, label: p.name, says: t("set.found.project"), section: "projects", inside: { project: p.name } });
+      for (const row of projectRows) ofProject(p.name + ":" + row, p.name, "", row, p.name, { project: p.name });
       for (const r of p.repos) {
-        look({ key: "repo:" + r.source, label: r.name, says: t("set.found.repo", { project: p.name }), section: "projects", to: repoTo(r.source) });
-        for (const k of r.keys) look({ key: `key:${r.source}:${k}`, label: k, says: t("set.found.key", { repo: r.name }), section: "projects", to: repoTo(r.source) + "/secrets" });
+        const inside = { project: p.name, repo: p.repos.length > 1 ? repoRef(projects, r) : undefined };
+        look({ key: "repo:" + r.source, label: r.name, says: t("set.found.repo", { project: p.name }), section: "projects", inside });
+        const says = p.repos.length > 1 ? `${p.name} · ${r.name}` : p.name;
+        for (const row of repoRows) ofProject(r.source + ":" + row, says, r.name, row, p.name, inside);
+        for (const k of r.keys)
+          look({ key: `key:${r.source}:${k.name}`, label: k.name, says: t("set.found.key", { repo: r.name }), section: "projects", row: "key-" + k.name, inside });
       }
     }
     for (const o of data.others) {

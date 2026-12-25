@@ -1,8 +1,8 @@
 # The settings of the new app
 
-A window over the page the user is at, with nine sections in three groups. General, Agents and What it does alone are whole;
-the others lead to their page of before, inside the new frame. All it shows comes in one answer, and each setting is saved
-alone. Today's app keeps its settings as pages, at their own addresses.
+A window over the page the user is at, with nine sections in three groups. Claude accounts and Computers lead to their page of
+before, inside the new frame, and so does the rest of a repository; the others are in it. All it shows comes in one answer, and
+each setting is saved alone. Today's app keeps its settings as pages, at their own addresses.
 
 ## Sub-features
 
@@ -14,10 +14,21 @@ alone. Today's app keeps its settings as pages, at their own addresses.
 - `settings-find`: "Find a setting", and the search of the app, find each by its name or its sentence, the folded ones too, and
   projects, repositories and keys by their name.
 - `settings-fold`: what hardly anyone touches is folded, with how many there are and how many are changed.
-- `settings-window`: `GET /api/settings/window` has General, Agents and What it does alone whole, each setting with its
+- `settings-notices`: whether this device gets notifications and what can be done, a switch for each type, the morning summary
+  with its hour, and folded the other types, the next releases, the webhook, the system's notifications and the contact.
+- `settings-devices`: this one, the others and the computers, each removed with Undo, and how to add another.
+- `settings-connections`: GitHub, Linear and the error trackers, each opening inside at `settings=connections/<name>`: the
+  account, the keys by owner, the label, how often it looks, and each tracker with the alert of its guards.
+- `settings-tracker`: `POST /api/settings/tracker` adds one (`tracker`), changes the one called `was` or removes it (`remove`), and
+  leaves the others.
+- `settings-window`: `GET /api/settings/window` has the sections that are in it whole, each setting with its
   value, its default, its type, its limits and its words; the version, the desktop app and the percent of the plan that stops
-  the queue; the names of projects, repositories and keys, and of the settings of the other sections; how many folded
-  settings are not as kamar comes; and what is wrong with kamar.yaml.
+  the queue; the projects with what the window changes of each repository; the names of the settings of the other sections; how
+  many folded settings are not as kamar comes; and what is wrong with kamar.yaml.
+- `settings-projects`: a project in each row, which opens inside the window: what goes in alone, its checks, its keys and its work,
+  by repository, and once its name and who signs. The address adds `settings-project=` and `settings-repo=`.
+- `settings-parts`: `POST /api/settings/repo`, `/project` and `/key` save only what comes, a check or a path by what it is, over what
+  kamar.yaml has then: two at once, or with `edit_repo`, are both kept. A key's value is in no answer.
 - `settings-known`: it does not wait for GitHub nor Linear: `sources` says whose each key was, and when, or `unknown`.
 - `settings-one`: `POST /api/settings/one` saves one setting by its key and answers how it is now. Two at once, by it or by
   `set_setting`, are both kept.
@@ -27,8 +38,12 @@ alone. Today's app keeps its settings as pages, at their own addresses.
 
 - The gear at the foot of the bar, "Settings" in More on a phone, `Ctrl ,`, or a setting in the search.
 - `/settings/<page>` of before: `language`, `appearance`, `server`, `app`, `chat` and `inbox` open General, `factory` What it does
-  alone and `agents` Agents. `/settings/agents?view=week` and `?agent=<id>` are still pages, as are `brain` and `performance`.
-- `set_setting` and `get_settings` from Claude Code change and read the same ones.
+  alone, `agents` Agents, `notifications` Notifications, `devices` Devices, and `github`, `linear` and `errors` their connection.
+  `/settings/agents?view=week` and `?agent=<id>` are still pages, as are `brain` and `performance`.
+- `/settings/projects`, `/settings/automerge` and `/settings/secrets` open Projects; `/settings/secrets?repo=<source>` and
+  `/settings/repos/<repo>/quality` and `/secrets`, that repository. `/settings/repos` and the `general`, `agents` and `deploy` of a
+  repository are still pages.
+- `set_setting` and `get_settings` from Claude Code change and read the same ones, and `edit_repo` those of a repository.
 
 ## Driving it with verify-kamar
 
@@ -50,12 +65,69 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
   'fill=[data-row=chat-idle] input::45m' press=Enter 'fill=[data-row=generated] textarea::**/a.lock' 'click=[data-settings] header
   h1' sleep=600 shot=duration 'goto=/pulls?settings=agents' 'wait=[data-row=rounds]' shot=after`. Then `$V api GET
   /settings/window | jq '[.general, .agents, .auto | .settings[] | select(.changed) | {key, value}]'` has them.
+- **A project.** `VK_SIZE=1440x900 $V browse settings-project $NEW
+  'goto=/pulls?settings=projects' 'wait=[data-open-project=demo]' sleep=400 shot=list 'click=[data-open-project=demo]'
+  'wait=[data-row=automerge]' sleep=400 shot=project 'click=[data-row=automerge] [role=switch]' 'wait=[data-row=lines] [inert]'
+  sleep=200 shot=off 'click=[data-row=automerge] [role=switch]' 'fill=[aria-label="Add a folder"]::pay/**'
+  press=Enter 'wait=[data-path="pay/**"]' 'click=[data-deed=new-gate]' 'fill=[data-new] [aria-label="Name of the check"]::lint'
+  'fill=[data-new] [aria-label="Command"]::sh lint.sh' 'click=[data-new] [data-deed=add]' 'wait=[data-gate=lint]'
+  'click=[data-deed=new-key]' 'fill=[aria-label="Name of the key"]::PAY_KEY' 'fill=[aria-label="Value"]::made-up' sleep=200 shot=key
+  'click=[data-new] [data-deed=add]' 'wait=[data-key=PAY_KEY]' 'click=[data-key=PAY_KEY] [data-deed=remove]'
+  'click=[data-confirm] [data-deed=sure]' 'gone=[data-key=PAY_KEY]' 'fill=[aria-label="Branch it starts from"]::develop' press=Enter
+  'fill=[aria-label="Name of the project"]::shop' press=Enter 'expect=[data-settings] h1::shop' sleep=600 shot=renamed`. The run's
+  `kamar.yaml` starts with `automerge: safe`, so the first press turns it off and the second one on. Then `$V api GET
+  /settings/window | jq '.projects.projects'` has it all, and in `kamar.yaml` only those lines changed, besides the `strange:` block
+  kamar writes with the browser's zone and language the first time one comes. The same with `VK_SIZE=390x844 VK_TOUCH=1`, which
+  leaves the same file.
+- **Projects the seed has not.** Clone `$RUN/src/demo` beside it and write the copies in the run's `kamar.yaml`: two with one
+  `project:`, one with no `gates:` and one whose folder is not there. A `package.json` with a `test` script gives a check that was
+  seen in its files. A few seconds later the list says "goes in alone in 1 of 2" and what kamar does not find, and the Checks of
+  the one with none, where the proposal of an agent stands (`[data-note=proposal]`), once `$V api POST /settings/repos/detect
+  '{"source":"<source>"}'` asks for it; the list only says one that is ready. Written with a program, `brain: {off: true}` has to
+  keep `off` as it is: `false` there is a `kamar.yaml` that is wrong.
+- **The addresses of a repository.** With `<source>` escaped as `encodeURIComponent` does, `goto=/settings/repos/<source>/quality`
+  and `/secrets`, and `goto=/settings/secrets?repo=<source>`, open that project in the window; `/settings/repos/<source>` is still its page.
+- **A name that is taken.** `'fill=[aria-label="Name of the project"]::<another>' press=Enter 'expect=[aria-live=polite]::already'`:
+  the field has again the name it had.
+- **Several folders, and a key without addresses.** `'fill=[aria-label="Add a folder"]::pay/**, prices/**' press=Enter
+  'wait=[data-path="prices/**"]'` adds two. On a key with addresses, `'fill=[data-key=<NAME>] [aria-label="Addresses it goes to"]::'
+  press=Enter 'wait=[data-confirm]' sleep=500 'click=[data-confirm] button:has-text("Cancel")'` asks before the agents get its
+  value, stays until it is answered, as the Enter that left the field is not an answer, and leaves the addresses it had.
+- **Two of a repository at once.** `$V api POST /settings/repo '{"source":"<source>","gate":{"name":"a","command":"make a"}}' & $V api POST
+  /settings/repo '{"source":"<source>","gate":{"name":"b","command":"make b"}}' & $V mcp base edit_repo
+  '{"repo":"demo","base":"develop"}'; wait`: the three are there.
 - **A model left unwritten.** `'click=[data-row=agents-task-model] button' 'click=[role=menuitemradio]:has-text("Other")' sleep=400
   shot=other 'click=[data-settings] header h1' 'wait=[data-row=agents-task-model] button'`: the field has the focus once the list
   closes, and left with nothing written it is the list again. On a phone too, which has no Escape.
 - **From what was found to a section.** `'fill=[aria-label="Find a setting"]::diff' 'wait=[data-hit]' 'click=[data-section=general]'
   'expect=[data-settings] h1::General'`; and with something found, `press=Control+k 'fill=[role=combobox]::how closely a note'
-  sleep=500 press=Enter 'expect=[data-settings] h1::Agents'`. "Guards" and "Scheduled" lead to `/schedules`, and "GitHub" to its page.
+  sleep=500 press=Enter 'expect=[data-settings] h1::Agents'`. "Guards" and "Scheduled" lead to `/schedules`, and "GitHub" to its connection.
+- **Notifications.** `$V browse settings-notices $NEW 'goto=/pulls?settings=notices' 'wait=[data-row=device]' sleep=400 shot=notices
+  'click=[data-row=notify-on-report] [role=switch]' 'click=[data-row=notify-summary] [role=switch]'
+  'fill=[data-row=notify-summary] input::08:15' press=Enter 'click=[data-fold]' sleep=300 shot=folded
+  'click=[data-row=notify-webhook-url] [data-do=write]' 'fill=[data-row=notify-webhook-url] input::https://hooks.example.com/a/b'
+  'click=[data-row=notify-webhook-url] [data-save]' 'expect=[data-row=notify-webhook-url]::hooks.example.com' sleep=300 shot=webhook
+  'click=[data-row=notify-webhook-url] [data-do=remove]' 'gone=[data-row=notify-webhook-url] [data-do=remove]' shot=removed
+  'click=[aria-live=polite] button:has-text("Undo")' 'expect=[data-row=notify-webhook-url]::hooks.example.com'`.
+  Then `.notices.settings` of `$V api GET /settings/window` has them and no `/a/b`. `[data-taking]` says how this device is. The
+  browser of a run has no push service: the other states need a script over its CDP that gives `Notification.permission`,
+  `navigator.serviceWorker.register` and the `push` of the answer, and `[data-do=try]` works in `open`.
+- **Devices.** The run has one, and `kamar pair` does not run under an agent: add another to the run's store with
+  `store.AddDevice` from a small program of your own, then `'goto=/pulls?settings=devices'
+  'wait=[data-add]' shot=devices 'click=[data-row^=device-] [data-do=remove]' shot=removed 'click=[aria-live=polite]
+  button:has-text("Undo")' shot=back`. Without Undo it goes 5 seconds later: end with `sleep=6000`.
+- **Connections.** With `launch --linear`: `'goto=/pulls?settings=connections' 'wait=[data-connection=linear]' shot=connections
+  'click=[data-connection=linear]' 'click=[data-row=key-linear] [data-do=write]' 'fill=[data-row=key-linear] input::<the key of the
+  local Linear>' 'click=[data-row=key-linear] [data-save]' sleep=800 shot=linear 'click=[data-row=key-linear] [data-do=remove]'
+  sleep=6000 'click=[data-back]' 'click=[data-connection=errors]' 'click=[data-do=add-tracker]' 'fill=[name=name]::production'
+  'fill=[name=url]::https://errors.example.com' 'fill=[name=secret_name]::ERRORS_TOKEN' 'click=[data-tracker-form] [data-save]'
+  'wait=[data-row=tracker-production]' shot=tracker`. A guard's alert is seeded in `flags`, as in the recipe of the guards. The
+  local Linear takes any key: one that is refused is tried with `launch --github`, adding a key at `[data-row=key-new]`. The
+  run has the user's own there, so without an owner, or with one that has a key, `[data-says=there]` says so and nothing is saved.
+  Remove that one and, before its 5 seconds, save there one that is refused: the notice that it goes comes back, and it goes.
+- **Back from GitHub.** `'goto=/pulls?settings=connections/github&github=connected'`: the address loses `github=`, and a notice says
+  whether GitHub is connected, which without an account it is not. With `launch --github`, `[data-row=github] [data-do=connect]` goes to
+  `/api/github/start?state=<state>`; `/api/github/created?state=<state>&code=x` then fails, and its link leads back to the window.
 - **Refused.** `'fill=[data-row=rounds] input::11' press=Enter 'expect=[aria-live=polite]::between 1 and 10' sleep=300 shot=refused`: the
   field says what it said.
 - **Half written.** `'fill=[data-row=strange-language] input::Port' 'click=[data-close]' 'gone=[data-settings]'` saves it; with `press=Escape`
@@ -99,11 +171,15 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
 
 ## Gotchas
 
+- How each check went, the default branch, the checks of the files and whether a repository is there come as last known: the first
+  answer of a run has none of them, and the window fills in by itself a moment later.
 - `$V mcp` on the server is a kamar of its own that writes the same `kamar.yaml`: the open apps hear of it in some seconds.
 - Today's page reads the settings again at most every 20 seconds, and saves a whole block as it last read it: what an agent
   changes in that block meanwhile is lost there, and typing the number the page still shows saves nothing.
 - `value` is what is saved, so it is empty where kamar.yaml says nothing, as in `linear.every`; `default` is beside it.
 - In this answer the secret an error tracker reads with is `secret_name`; for `set_setting` it is still `token`.
+- `.notices` has no `notify.off`, as each type has its switch, and the value of `notify.webhook.url` is only its server.
+- The accounts GitHub is connected on are `null` until it first answers, and a key just saved says whose it is at once.
 - Without `launch --github --linear` the run keeps no key of theirs, and both `sources` are `missing`: the rows about their
   issues say so, with a link. After a change, compare `kamar.yaml` with a copy from before: only the line of that setting is new.
 - `autostart.fallback` is of Computers, so `/settings/factory#opt-autostart-fallback` still opens its page of before.
