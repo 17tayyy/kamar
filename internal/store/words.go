@@ -170,17 +170,42 @@ func (s *Store) ResumeRewriting() error {
 	return err
 }
 
-// MoveWords has what the user said of the note at from follow it to where a computer moved it.
-func (s *Store) MoveWords(from, to string) error {
-	_, err := s.db.Exec(`UPDATE OR IGNORE note_words SET path = ?, rev = rev + 1 WHERE path = ? AND ended = '' AND kind = ?`, to, from, Corrected)
-	return err
+// PutMoved writes a note a computer moved, the file it made and the one it removed, both or none, and what the user said of
+// the note goes with it. When either file is now another version than the computer had, gone too, it writes nothing and
+// returns the paths of those that are.
+func (s *Store) PutMoved(made, removed BrainWrite, machine string) ([]string, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	var there bool
+	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM brain_files WHERE path = ? AND sha = ?)`, removed.Path, removed.Base).Scan(&there); err != nil {
+		return nil, err
+	} else if !there {
+		return []string{removed.Path}, nil
+	}
+	at := stamp(time.Now())
+	if _, conflict, err := putBrain(tx, made, at, machine, "push"); err != nil {
+		return nil, err
+	} else if conflict {
+		return []string{made.Path}, nil
+	}
+	if _, _, err := putBrain(tx, removed, at, machine, "remove"); err != nil {
+		return nil, err
+	}
+	if err := followNotes(tx, []BrainWrite{made, removed}); err != nil {
+		return nil, err
+	}
+	return nil, tx.Commit()
 }
 
 // followNotes keeps what the user said in step with the files an operation wrote. Their words go where their note goes.
 // They no longer hold once the note is again as it was before them, nor a note's being forgotten once it is written
 // again, and hold again once the note is back at what they left it. A note back at a version with the words in front of its
 // text had its rewriting undone, and back at the one the agent left it is rewritten again; and one written anew with the
-// words still in front, as by a computer that had it so while an agent wrote it again, is still to rewrite.
+// words still in front, as by a computer that had it so while an agent wrote it again, there or where it moved it, is
+// still to rewrite.
 func followNotes(tx *sql.Tx, writes []BrainWrite) error {
 	written := map[string][]byte{}
 	var made []string
@@ -256,6 +281,11 @@ func followNotes(tx *sql.Tx, writes []BrainWrite) error {
 		}
 		if _, err := tx.Exec(`UPDATE note_words SET path = ?, rev = rev + 1 WHERE id = ? AND ended = ''`, to, w.ID); err != nil {
 			return err
+		}
+		if w.State == WordsDone && lead.Leads(written[to], w.Said) {
+			if err := setState(tx, w.ID, WordsWaiting, ""); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

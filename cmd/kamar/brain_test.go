@@ -848,3 +848,171 @@ func TestACorrectedNoteStaysOnKamarWhileTheFileItMovedToCannotGoUp(t *testing.T)
 		t.Errorf("the note stays where it was too: %v", err)
 	}
 }
+
+// sessionEnds has the hook of a session of a computer in step with kamar end, which only sends up what changed here.
+func sessionEnds(t *testing.T, projects string) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	if out, err := runWithInput(t, `{"session_id": "s1", "cwd": "`+home+`"}`, "--brain", filepath.Dir(projects), "hook", "session-end"); err != nil {
+		t.Fatalf("session end: %v\n%s", err, out)
+	}
+}
+
+// writeAgain writes a corrected note of kamar's again, as an agent does.
+func writeAgain(t *testing.T, st *store.Store, p, body string) {
+	t.Helper()
+	w, err := st.WordsOn(p)
+	if err != nil || w == nil {
+		t.Fatalf("what the user said of %s: %+v, %v", p, w, err)
+	}
+	f, _ := st.BrainFile(p)
+	if err := st.SetRewriting(w.ID, store.WordsRewriting, "", 0, w.Next); err != nil {
+		t.Fatal(err)
+	}
+	if err := (memory.Brain{Store: st}).RewriteCorrected("librarian", *w, f.Sha, memory.Rewritten{Description: body, Body: body, Kind: "pitfall"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// movedHere are the ways a session gives a note another place.
+var movedHere = map[string]struct {
+	to   string
+	text func(string) string
+}{
+	"renamed":             {"acme/failed-webhooks", renamedHere["renamed"]},
+	"renamed and changed": {"acme/failed-webhooks", renamedHere["renamed and changed"]},
+	"moved":               {"web/webhook-retries", func(s string) string { return strings.Replace(s, "project:acme", "project:web", 1) }},
+	"archived":            {"acme/archive/webhook-retries", func(s string) string { return s }},
+}
+
+func TestASessionThatEndsDoesNotBringBackWhatTheUserSaidOfANoteItMovedMeanwhile(t *testing.T) {
+	const from = "projects/acme/webhook-retries.md"
+	for said, c := range map[string]struct {
+		say func(*testing.T, *store.Store, memory.Brain)
+		at  string
+	}{
+		"forgotten": {func(t *testing.T, _ *store.Store, b memory.Brain) {
+			if _, _, err := b.Forget("phone", from); err != nil {
+				t.Fatal(err)
+			}
+		}, from},
+		"corrected": {func(t *testing.T, _ *store.Store, b memory.Brain) {
+			if _, _, err := b.Correct("phone", from, "Five times.", false); err != nil {
+				t.Fatal(err)
+			}
+		}, from},
+		"corrected and written again": {func(t *testing.T, st *store.Store, b memory.Brain) {
+			if _, _, err := b.Correct("phone", from, "Five times.", false); err != nil {
+				t.Fatal(err)
+			}
+			writeAgain(t, st, from, "They go five times.")
+		}, from},
+		"renamed on kamar and forgotten": {func(t *testing.T, _ *store.Store, b memory.Brain) {
+			to, _, err := b.RenameNote("phone", from, "hooks")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := b.Forget("phone", to); err != nil {
+				t.Fatal(err)
+			}
+		}, "projects/acme/hooks.md"},
+		"renamed on kamar and corrected": {func(t *testing.T, _ *store.Store, b memory.Brain) {
+			to, _, err := b.RenameNote("phone", from, "hooks")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := b.Correct("phone", to, "Five times.", false); err != nil {
+				t.Fatal(err)
+			}
+		}, "projects/acme/hooks.md"},
+	} {
+		for how, m := range movedHere {
+			t.Run(said+", "+how, func(t *testing.T) {
+				st, dir, sync := syncedBrain(t, map[string]string{"acme/webhook-retries": retriesNote})
+				b := memory.Brain{Store: st}
+				c.say(t, st, b)
+				kamars, _ := st.BrainFiles()
+				to, moved := filepath.Join(dir, filepath.FromSlash(m.to)+".md"), m.text(retriesNote)
+				os.MkdirAll(filepath.Dir(to), 0o755)
+				os.WriteFile(to, []byte(moved), 0o644)
+				os.Remove(filepath.Join(dir, "acme", "webhook-retries.md"))
+				holds := func(when string) {
+					t.Helper()
+					if f, err := st.BrainFile("projects/" + m.to + ".md"); !errors.Is(err, store.ErrNotFound) {
+						t.Errorf("%s, it is back on kamar: %v\n%s", when, err, f.Content)
+					}
+					if w, err := st.WordsOn(c.at); err != nil || w == nil {
+						t.Errorf("%s, what the user said is lost: %+v, %v", when, w, err)
+					}
+					for _, was := range kamars {
+						if f, _ := st.BrainFile(was.Path); memory.IsNote(was.Path) && f.Sha != was.Sha {
+							t.Errorf("%s, %s changed on kamar:\n%s", when, was.Path, f.Content)
+						}
+					}
+				}
+				sessionEnds(t, dir)
+				holds("once the session ended")
+				if data, _ := os.ReadFile(to); string(data) != moved {
+					t.Errorf("what the session left here is gone before the next sync:\n%s", data)
+				}
+				out := sync()
+				holds("after the next sync")
+				aside, _ := conflictsDir()
+				kept, _ := filepath.Glob(filepath.Join(aside, "projects", filepath.FromSlash(m.to)+".md.*"))
+				if len(kept) != 1 {
+					t.Fatalf("kept aside: %v\n%s", kept, out)
+				}
+				if data, _ := os.ReadFile(kept[0]); string(data) != moved {
+					t.Errorf("the copy kept aside =\n%s", data)
+				}
+				if _, err := os.Stat(to); !errors.Is(err, fs.ErrNotExist) {
+					t.Errorf("it stays on this computer: %v", err)
+				}
+				if out := sync(); !strings.Contains(out, "0 down, 0 up") {
+					t.Errorf("a sync once settled: %s", out)
+				}
+			})
+		}
+	}
+}
+
+func TestASessionThatKnewACorrectionKeepsItsWordsWithANoteItMovedWhileAnAgentWroteItAgain(t *testing.T) {
+	const from = "projects/acme/webhook-retries.md"
+	for how, m := range movedHere {
+		t.Run(how, func(t *testing.T) {
+			st, dir, sync := syncedBrain(t, map[string]string{"acme/webhook-retries": retriesNote})
+			if _, _, err := (memory.Brain{Store: st}).Correct("phone", from, "Five times.", false); err != nil {
+				t.Fatal(err)
+			}
+			sync()
+			here := filepath.Join(dir, "acme", "webhook-retries.md")
+			text, _ := os.ReadFile(here)
+			writeAgain(t, st, from, "They go five times.")
+			to := filepath.Join(dir, filepath.FromSlash(m.to)+".md")
+			os.MkdirAll(filepath.Dir(to), 0o755)
+			os.WriteFile(to, []byte(m.text(string(text))), 0o644)
+			os.Remove(here)
+			sessionEnds(t, dir)
+			if _, err := st.BrainFile("projects/" + m.to + ".md"); !errors.Is(err, store.ErrNotFound) {
+				t.Errorf("a copy without its words went up beside the note: %v", err)
+			}
+			if w, _ := st.WordsOn(from); w == nil || w.State != store.WordsDone {
+				t.Errorf("the words of the note kamar has = %+v", w)
+			}
+			out := sync()
+			w, err := st.WordsOn("projects/" + m.to + ".md")
+			if err != nil || w == nil || w.Said != "Five times." || w.State != store.WordsWaiting {
+				t.Fatalf("the words where it moved it, with them in front = %+v, %v\n%s", w, err, out)
+			}
+			if _, err := st.BrainFile(from); !errors.Is(err, store.ErrNotFound) {
+				t.Errorf("the note is where it was too: %v", err)
+			}
+			writeAgain(t, st, w.Path, "They go five times, all right.")
+			if f, _ := st.BrainFile(w.Path); !strings.Contains(string(f.Content), "all right.") || strings.Contains(string(f.Content), "It said before") {
+				t.Errorf("written again there =\n%s", f.Content)
+			}
+		})
+	}
+}

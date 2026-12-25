@@ -222,7 +222,7 @@ func (h *hookServer) Notices(context.Context) string {
 	for _, o := range h.overruled {
 		said := "corrected"
 		if o.gone {
-			said = "forgotten"
+			said = "forgotten, or not there any more"
 		}
 		fmt.Fprintf(&b, "- %s (%s)\n", o.path, said)
 	}

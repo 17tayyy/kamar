@@ -145,3 +145,41 @@ func TestAPushTakesWhatTheUserSaidOfANoteToTheFileAComputerMovedItTo(t *testing.
 		})
 	}
 }
+
+func TestAPushOfANoteMovedFromAVersionKamarHasNoMoreWaitsWhole(t *testing.T) {
+	const from, to = "projects/acme/deploy.md", "projects/acme/archive/deploy.md"
+	for name, say := range map[string]func(memory.Brain) error{
+		"forgotten": func(b memory.Brain) error { _, _, err := b.Forget("phone", from); return err },
+		"corrected": func(b memory.Brain) error { _, _, err := b.Correct("phone", from, "By hand.", false); return err },
+	} {
+		k := setup(t)
+		k.pair()
+		b := memory.Brain{Store: k.s.Store}
+		if _, err := b.Create("acme", []byte(deploy), "PC"); err != nil {
+			t.Fatal(err)
+		}
+		had, _ := k.s.Store.BrainFile(from)
+		if err := say(b); err != nil {
+			t.Fatal(err)
+		}
+		last, _ := k.s.Store.BrainCursor()
+		push, _ := json.Marshal(map[string]any{"uploads": []brainUpload{{Path: to, Content: had.Content}, {Path: from, Base: had.Sha, Removed: true}}})
+		var got struct{ Results []brainResult }
+		code, body := k.do("POST", "/api/brain/push", string(push))
+		if json.Unmarshal([]byte(body), &got); code != 200 || len(got.Results) != 2 || got.Results[0].Error == "" || !got.Results[1].Conflict {
+			t.Errorf("%s, the push = %d %s", name, code, body)
+		}
+		if now, _ := k.s.Store.BrainCursor(); now != last {
+			t.Errorf("%s, the push wrote something: the brain is at %d, and was at %d", name, now, last)
+		}
+		// Nobody spoke of this one: it moves as any other.
+		if _, err := b.Create("acme", []byte("---\nname: tea\ndescription: They drink it without milk\nkind: preference\nscope: project:acme\n---\n\nGreen.\n"), "PC"); err != nil {
+			t.Fatal(err)
+		}
+		f, _ := k.s.Store.BrainFile("projects/acme/tea.md")
+		push, _ = json.Marshal(map[string]any{"uploads": []brainUpload{{Path: "projects/acme/archive/tea.md", Content: f.Content}, {Path: f.Path, Base: f.Sha, Removed: true}}})
+		if code, body := k.do("POST", "/api/brain/push", string(push)); code != 200 || strings.Contains(body, "error") || strings.Contains(body, "conflict") {
+			t.Errorf("%s, another note moved = %d %s", name, code, body)
+		}
+	}
+}

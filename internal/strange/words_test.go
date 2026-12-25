@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -1273,13 +1275,12 @@ func TestATaskDoesNotBringBackWhatWasCorrectedInANoteThatMovedSince(t *testing.T
 				return "", err
 			}
 			const to = "projects/web/api-port.md"
-			if _, err := s.Store.PutBrain(to, []byte(strings.Replace(string(f.Content), "behind", "right behind", 1)), "", "PC", ""); err != nil {
-				return "", err
+			changed := []byte(strings.Replace(string(f.Content), "behind", "right behind", 1))
+			stale, err := s.Store.PutMoved(store.BrainWrite{Path: to, Content: changed}, store.BrainWrite{Path: portPath, Base: f.Sha}, "PC")
+			if len(stale) > 0 {
+				return "", fmt.Errorf("it moved a version that is not kamar's any more: %v", stale)
 			}
-			if _, err := s.Store.PutBrain(portPath, nil, f.Sha, "PC", ""); err != nil {
-				return "", err
-			}
-			return to, s.Store.MoveWords(portPath, to)
+			return to, err
 		},
 	} {
 		for what, l := range lessons {
@@ -1819,5 +1820,36 @@ func TestKamarDoesNotFixOnItsOwnANoteTooLongToBeReadWhole(t *testing.T) {
 	}
 	if _, looked, err := s.FixBrain(ctx, 1, p); looked != 1 || err != nil {
 		t.Errorf("asked for by the user: %d, %v", looked, err)
+	}
+}
+
+func TestAComputerThatMovesANoteWithTheWordsStillInFrontHasItRewrittenThere(t *testing.T) {
+	for name, to := range map[string]string{"archived": "projects/api/archive/api-port.md", "moved": "projects/web/api-port.md", "renamed": "projects/api/listening.md"} {
+		s, _ := saidFixture(t)
+		correct(t, s, said)
+		// The computer has it as kamar corrected it, and does not know yet that an agent wrote it again.
+		here := content(t, s, portPath)
+		rewriteNow(t, s)
+		f, err := s.Store.BrainFile(portPath)
+		if err != nil || wordsOn(t, s, portPath).State != store.WordsDone {
+			t.Fatalf("%s: not written again: %v", name, err)
+		}
+		moved := strings.Replace(here, "name: api-port", "name: "+strings.TrimSuffix(path.Base(to), ".md"), 1)
+		if stale, err := s.Store.PutMoved(store.BrainWrite{Path: to, Content: []byte(moved)}, store.BrainWrite{Path: portPath, Base: store.Sha([]byte(here))}, "PC"); err != nil || !slices.Equal(stale, []string{portPath}) {
+			t.Fatalf("%s: a version that is not kamar's any more moved: %v, %v", name, stale, err)
+		}
+		if _, err := s.Store.BrainFile(to); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("%s: half of the move was written: %v", name, err)
+		}
+		if stale, err := s.Store.PutMoved(store.BrainWrite{Path: to, Content: []byte(moved)}, store.BrainWrite{Path: portPath, Base: f.Sha}, "PC"); err != nil || len(stale) > 0 {
+			t.Fatalf("%s: %v, %v", name, stale, err)
+		}
+		if w := wordsOn(t, s, to); w.State != store.WordsWaiting || w.Said != said {
+			t.Errorf("%s with the words in front, it is %+v", name, w)
+		}
+		rewriteNow(t, s)
+		if w := wordsOn(t, s, to); w.State != store.WordsDone || !strings.Contains(content(t, s, to), "Escucha en el 8080, detrás de") {
+			t.Errorf("%s, no agent wrote it again: %+v\n%s", name, w, content(t, s, to))
+		}
 	}
 }

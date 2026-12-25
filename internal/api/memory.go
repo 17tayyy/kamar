@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"net/http"
 	pathpkg "path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -203,15 +205,42 @@ type brainChangeView struct {
 	Said int64 `json:"said,omitempty"`
 }
 
-// saidAt is, by path, the change with which the user corrected each note or had it forgotten, where it was and where it is.
-func (s *Server) saidAt() (map[string]int64, error) {
+// saidAt tells the change with which the user corrected the note a path has, or had it forgotten, where it was and where it
+// is, or 0; and of a path with no note any more, that of the note it had for who knew the brain up to since, wherever it
+// went before they spoke of it.
+func (s *Server) saidAt(since int64) (func(c store.BrainChange) int64, error) {
 	all, err := s.Store.NoteWords()
-	out := map[string]int64{}
+	at := map[string]int64{}
 	for _, w := range all {
-		out[w.Origin] = max(out[w.Origin], w.SaidSeq)
-		out[w.Path] = max(out[w.Path], w.SaidSeq)
+		at[w.Origin] = max(at[w.Origin], w.SaidSeq)
+		at[w.Path] = max(at[w.Path], w.SaidSeq)
 	}
-	return out, err
+	var trail *memory.Trail
+	return func(c store.BrainChange) int64 {
+		if at[c.Path] != 0 || len(all) == 0 || c.Sha != "" || !memory.IsNote(c.Path) {
+			return at[c.Path]
+		}
+		if trail == nil {
+			tr, err := s.trail()
+			if err != nil {
+				log.Printf("reading the brain for a computer that syncs: %v", err)
+				return 0
+			}
+			trail = &tr
+		}
+		if w := trail.Knew(all, c.Path, since); w != nil {
+			return w.SaidSeq
+		}
+		return 0
+	}, err
+}
+
+func (s *Server) trail() (memory.Trail, error) {
+	sn, err := s.brain().Snapshot()
+	if err != nil {
+		return memory.Trail{}, err
+	}
+	return s.brain().Trail(sn), nil
 }
 
 // brainChanges gives a computer the latest version of each file changed after since, a page at a time.
@@ -223,7 +252,7 @@ func (s *Server) brainChanges(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	said, err := s.saidAt()
+	said, err := s.saidAt(since)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
@@ -231,7 +260,7 @@ func (s *Server) brainChanges(w http.ResponseWriter, r *http.Request) {
 	out := []brainChangeView{}
 	cursor := since
 	for _, c := range changes {
-		out = append(out, brainChangeView{Seq: c.Seq, Path: c.Path, Sha: c.Sha, Content: c.Content, Said: said[c.Path]})
+		out = append(out, brainChangeView{Seq: c.Seq, Path: c.Path, Sha: c.Sha, Content: c.Content, Said: said(c)})
 		cursor = c.Seq
 	}
 	if len(changes) < page {
@@ -245,14 +274,14 @@ func (s *Server) brainChanges(w http.ResponseWriter, r *http.Request) {
 // brainVersion gives a computer what a file of the brain said at a version it had, to know the file by it once it moved.
 func (s *Server) brainVersion(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	content, err := s.Store.BrainAs(q.Get("path"), q.Get("sha"))
+	c, err := s.Store.BrainAs(q.Get("path"), q.Get("sha"))
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		fail(w, http.StatusNotFound, err)
 	case err != nil:
 		fail(w, http.StatusInternalServerError, err)
 	default:
-		reply(w, http.StatusOK, map[string]any{"content": content})
+		reply(w, http.StatusOK, map[string]any{"content": c.Content})
 	}
 }
 
@@ -261,6 +290,15 @@ type brainUpload struct {
 	Base    string `json:"base"`
 	Content []byte `json:"content"`
 	Removed bool   `json:"removed"`
+}
+
+// write is the file as the store writes it, without content when it was removed.
+func (u brainUpload) write() store.BrainWrite {
+	w := store.BrainWrite{Path: u.Path, Base: u.Base}
+	if !u.Removed {
+		w.Content = append([]byte{}, u.Content...)
+	}
+	return w
 }
 
 type brainResult struct {
@@ -297,34 +335,35 @@ func (s *Server) brainPush(w http.ResponseWriter, r *http.Request) {
 	}
 	results := make([]brainResult, len(in.Uploads))
 	changed := false
-	// put writes one of the files, and says how it went.
-	put := func(i int) {
-		u, res := in.Uploads[i], brainResult{Path: in.Uploads[i].Path}
-		defer func() { results[i] = res }()
-		var content []byte
-		if !u.Removed {
-			content = u.Content
-			if content == nil {
-				content = []byte{}
-			}
-		}
-		to, follows := moved[i]
-		switch {
-		case follows && results[to].Error != "":
-			// Gone without the file it moved to, the note would leave what the user said of it behind.
-			res.Error = "it stays on kamar, with what the user said of it, until " + in.Uploads[to].Path + ", where it moved, can go up"
+	// checked says how one of the files goes before it is written: with why it is not, when it is not.
+	checked := func(u brainUpload) brainResult {
+		res := brainResult{Path: u.Path}
+		switch found := secrets.Scan(u.Content); {
 		case !synced(u.Path):
 			res.Error = "kamar keeps no file at " + u.Path
-		case len(content) > wongmemory.MaxFileSize:
+		case u.Removed:
+		case len(u.Content) > wongmemory.MaxFileSize:
 			res.TooLarge = true
 			res.Error = fmt.Sprintf("a file of up to %d bytes", wongmemory.MaxFileSize)
-		case len(secrets.Scan(content)) > 0:
-			res.Error = "it holds what looks like a secret: " + secrets.List(secrets.Scan(content))
+		case len(found) > 0:
+			res.Error = "it holds what looks like a secret: " + secrets.List(found)
 		case refused[u.Path] != nil:
 			res.Error = "it stays on this computer until it passes the brain's checks: " + refused[u.Path].Error()
-		default:
+		}
+		return res
+	}
+	pairs := map[int]bool{}
+	for from, to := range moved {
+		pairs[from], pairs[to] = true, true
+	}
+	for i, u := range in.Uploads {
+		if pairs[i] {
+			continue
+		}
+		res := checked(u)
+		if res.Error == "" {
 			op := map[bool]string{true: "remove", false: "push"}[u.Removed]
-			sha, err := s.Store.PutBrain(u.Path, content, u.Base, writer(r), op)
+			sha, err := s.Store.PutBrain(u.Path, u.write().Content, u.Base, writer(r), op)
 			switch {
 			case errors.Is(err, store.ErrConflict):
 				res.Conflict, res.Sha = true, sha
@@ -334,21 +373,32 @@ func (s *Server) brainPush(w http.ResponseWriter, r *http.Request) {
 				res.Sha, changed = sha, true
 			}
 		}
-	}
-	for i := range in.Uploads {
-		if _, follows := moved[i]; !follows {
-			put(i)
-		}
+		results[i] = res
 	}
 	for from, to := range moved {
-		put(from)
-		if results[from].Error != "" || results[from].Conflict || results[to].Conflict {
-			continue
+		gone, made := in.Uploads[from], in.Uploads[to]
+		left, res := brainResult{Path: gone.Path}, checked(made)
+		if res.Error == "" {
+			stale, err := s.Store.PutMoved(made.write(), gone.write(), writer(r))
+			switch {
+			case err != nil:
+				res.Error = err.Error()
+			case slices.Contains(stale, gone.Path):
+				// It moved a version that is not kamar's any more. Its next pull settles the two, with what the user said of the
+				// note since when this computer did not know it.
+				left.Conflict = true
+				res.Error = "it waits for the next sync: it was " + gone.Path + ", which the user corrected or had forgotten, and which changed on kamar since"
+			case len(stale) > 0:
+				res.Conflict = true
+			default:
+				res.Sha, changed = store.Sha(made.Content), true
+			}
 		}
-		if err := s.Store.MoveWords(in.Uploads[from].Path, in.Uploads[to].Path); err != nil {
-			fail(w, http.StatusInternalServerError, err)
-			return
+		if !left.Conflict && (res.Error != "" || res.Conflict) {
+			// Gone without the file it moved to, the note would leave what the user said of it behind.
+			left.Error = "it stays on kamar, with what the user said of it, until " + made.Path + ", where it moved, can go up"
 		}
+		results[from], results[to] = left, res
 	}
 	if changed {
 		s.Hub.Publish(Event{Type: "changed"})
@@ -356,9 +406,9 @@ func (s *Server) brainPush(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"results": results})
 }
 
-// movedBy finds, among the files a computer pushes, the notes the user corrected that it moved: each it removed and the
-// new one that is the same note, by its name, by what it says under another, or by its subject when both changed. What the
-// user said of a note goes with it.
+// movedBy finds, among the files a computer pushes, the notes the user corrected, or had forgotten, that it moved: each it
+// removed and the new one that is the same note, by its name, by what it says under another, or by its subject when both
+// changed. What the user said of a note goes with it.
 func (s *Server) movedBy(uploads []brainUpload) (map[int]int, error) {
 	var gone, made []int
 	said := map[int]*store.Words{}
@@ -366,11 +416,11 @@ func (s *Server) movedBy(uploads []brainUpload) (map[int]int, error) {
 		switch {
 		case !memory.IsNote(u.Path):
 		case u.Removed:
-			w, err := s.Store.WordsOn(u.Path)
+			w, err := s.saidOf(u)
 			if err != nil {
 				return nil, err
 			}
-			if gone = append(gone, i); w != nil && w.Kind == store.Corrected {
+			if gone = append(gone, i); w != nil {
 				said[i] = w
 			}
 		case u.Base == "":
@@ -404,13 +454,39 @@ func (s *Server) movedBy(uploads []brainUpload) (map[int]int, error) {
 	return to, nil
 }
 
+// saidOf is what the user said of a note a computer removed, wherever it is now when it is not where that computer had it;
+// nil when they said nothing.
+func (s *Server) saidOf(gone brainUpload) (*store.Words, error) {
+	f, err := s.Store.BrainFile(gone.Path)
+	if err == nil && f.Sha == gone.Base {
+		return s.Store.WordsOn(gone.Path)
+	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return nil, err
+	}
+	all, err := s.Store.NoteWords()
+	if err != nil || len(all) == 0 {
+		return nil, err
+	}
+	had, err := s.Store.BrainAs(gone.Path, gone.Base)
+	if errors.Is(err, store.ErrNotFound) {
+		return s.Store.WordsOn(gone.Path)
+	} else if err != nil {
+		return nil, err
+	}
+	trail, err := s.trail()
+	if err != nil {
+		return nil, err
+	}
+	return trail.Knew(all, gone.Path, had.Seq), nil
+}
+
 // versionsOf are those by which to know a note a computer removed: the one it had and, once the user said w of it, those
 // it has had since and the one from before, as the computer may have moved it before it had the last.
 func (s *Server) versionsOf(gone brainUpload, w *store.Words) ([][]byte, error) {
 	var out [][]byte
 	had, err := s.Store.BrainAs(gone.Path, gone.Base)
 	if err == nil {
-		out = append(out, had)
+		out = append(out, had.Content)
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return nil, err
 	}
