@@ -89,7 +89,7 @@ note at `rewriting`.
   front again. The double then writes the same note, so the first correction holds as before, `done`.
 - A merge that waited when the user corrects a note it would put aside is dropped with `corregida`, also when it knows the
   note by a name or a path it had before, or another shelf has a note called the same. A forgotten note is known by its
-  old names, paths and shelves too.
+  old names, paths and shelves too, and, if it had been corrected, by what it said before that.
 - Undoing refuses with 409 once somebody changed the note after the correction, even before the agent wrote it again,
   and leaves it as it is. A new name or shelf is a change too; the day kamar last found it to hold, its `verified`, and
   archiving it are not.
