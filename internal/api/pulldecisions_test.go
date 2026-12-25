@@ -450,6 +450,49 @@ func TestLeavingADecisionAgainstTheBrainRewritesTheNoteItCites(t *testing.T) {
 	}
 }
 
+func TestACorrectedDecisionIsCitedToTheUserAsItWasUntilItIsWrittenAgain(t *testing.T) {
+	k, _ := decisionsKit(t)
+	const was, says = "Greetings are written in lowercase, as the rest of the product's texts", "Only in the emails."
+	if code, body := k.do("POST", "/api/wong/notes/correct", `{"path":"projects/web/greetings-in-lowercase.md","text":"`+says+`"}`); code != http.StatusOK {
+		t.Fatalf("correcting it = %d %s", code, body)
+	}
+	var inbox []pullQuestions
+	var work struct{ Decisions pullQuestions }
+	if _, body := k.do("GET", "/api/decisions", ""); json.Unmarshal([]byte(body), &inbox) != nil || len(inbox) != 1 {
+		t.Fatalf("the inbox = %s", body)
+	}
+	if _, body := k.do("GET", "/api/work/acme/web/4", ""); json.Unmarshal([]byte(body), &work) != nil || len(work.Decisions.Questions) == 0 {
+		t.Fatalf("the work = %s", body)
+	}
+	pull := questionsAt(t, k, "/api/pulls/acme/web/4/decisions").Questions
+	for where, qs := range map[string][]watch.Question{"the pull request": pull, "the inbox": inbox[0].Questions, "the work": work.Decisions.Questions} {
+		if q := qs[0]; q.Cites == nil || q.Cites.Description != was || !strings.HasSuffix(q.Ask.Context, ": "+was) {
+			t.Errorf("in %s it is cited as %+v, with %q", where, q.Cites, q.Ask.Context)
+		}
+	}
+	code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+pull[0].ID, `{"option":2}`)
+	var a store.PullAnswer
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &a) != nil || !strings.HasSuffix(a.Draft, "Why: "+was) {
+		t.Errorf("the comment for its author = %d %q", code, a.Draft)
+	}
+
+	// The agents read the user's words too.
+	if notes := (memory.Brain{Store: k.s.Store}).Decisions([]string{"web"}); len(notes) != 1 || !strings.Contains(notes[0].Description, says) {
+		t.Errorf("the decisions of the brain = %+v", notes)
+	}
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Shout the greeting"})
+	k.s.Store.Start(task.ID)
+	k.s.Store.Finish(task.ID, store.Done, json.RawMessage(`{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1","Text":"Done."}}]}`), "")
+	p, _ := k.s.Store.GetPull("acme/web", 4)
+	p.Pull.Number, p.TaskID = 5, task.ID
+	k.s.Store.SavePull(p)
+	k.s.Store.SetBrief("acme/web", 5, "abc123", p.Brief)
+	k.s.DecideAlone(context.Background(), "acme/web", 5)
+	if got, _ := k.s.Store.Get(task.ID); !strings.Contains(got.Reply, "It goes against: greetings-in-lowercase: ") || !strings.Contains(got.Reply, says) {
+		t.Errorf("the task's agent is told %q", got.Reply)
+	}
+}
+
 func TestChangingADecisionNamesTheNoteAfterWhatItIsAbout(t *testing.T) {
 	k, _ := decisionsKit(t)
 	pq := questionsAt(t, k, "/api/pulls/acme/web/4/decisions")
