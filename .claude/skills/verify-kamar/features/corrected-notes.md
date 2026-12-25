@@ -22,7 +22,8 @@ the API under them.
   preference called by its first words, with the words as they are; its shelf is that of the repository they name, or the one
   most repositories of the project have. An agent then gives it a title, a kind and tags, or takes it into the note there was
   of the same as a correction (`teach-into` in the history); undoing that correction brings the taught note back too. That
-  note, if of a kind no task starts with, such as `reference`, is a `preference` from then on.
+  note, if of a kind no task starts with, such as `reference`, is a `preference` from then on. One with `audience: sessions`
+  takes nothing in.
 - What the user said of a note: `GET /api/wong/words?path=<path>`, or every note's without `path`: the words, when, and
   for a correction `waiting` (with `held` when it is for the plan), `rewriting`, `done` or `failed` (with `why`).
 - What a task learned against it: dropped with the reason `corregida` or `olvidada`, on the task's page. A note merged
