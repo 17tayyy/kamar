@@ -304,14 +304,14 @@ test("of two addresses written while the webhook goes, the one taken stays and t
   await open("/?settings=notices");
   await click("[data-fold]");
   const give: (() => void)[] = [];
+  const came: unknown[] = [];
   const answers = fetch;
   vi.stubGlobal("fetch", async (address: string, init?: RequestInit) => {
     const body = init?.method === "POST" && address.endsWith("/settings/one") && JSON.parse(String(init.body));
     if (!body) return answers(address, init);
+    came.push(body);
     await new Promise<void>((done) => give.push(done));
-    if (body.value !== "https://bad.example.com") return answers(address, init);
-    sent.push(["/settings/one", body]);
-    return Response.json({ error: "no" }, { status: 400 });
+    return body.value === "https://bad.example.com" ? Response.json({ error: "no" }, { status: 400 }) : answers(address, init);
   });
   const write = async (address: string) => {
     await click(url + " [data-do=write]");
@@ -331,7 +331,7 @@ test("of two addresses written while the webhook goes, the one taken stays and t
     await settle(20);
   }
   await settle(5_200);
-  expect(said("/settings/one")).toEqual([
+  expect(came).toEqual([
     { key: "notify.webhook.url", value: "https://bad.example.com" },
     { key: "notify.webhook.url", value: "https://other.example.com" },
     { key: "notify.webhook.secret", value: "" },
