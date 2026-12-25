@@ -323,6 +323,26 @@ test("a connection opens inside, and its arrow and Back go to all of them", asyn
   expect(asked.filter((p) => p.startsWith("/settings") || p.startsWith("/devices") || p.startsWith("/push") || p === "/github").every((p) => p === "/settings/window")).toBe(true);
 });
 
+test("a project leads to its connection over the page, whose arrow goes to the connections and not to the projects", async () => {
+  now.projects.projects[0].repos[0].issues = "linear";
+  await open("/pulls?settings=projects");
+  await click('[data-open-project="shop"]');
+  await click('[data-says="missing"] a');
+  expect([at(), $("[data-settings] h1")!.textContent]).toEqual(["/pulls?settings=connections/linear", "Linear"]);
+  await click("[data-back]");
+  await settle(30);
+  expect([at(), $("[data-settings] h1")!.textContent]).toEqual(["/pulls?settings=connections", "Connections"]);
+  await click("[data-connection=errors]");
+  await click('[data-section="projects"]');
+  await click('[data-open-project="shop"]');
+  await click("[data-back]");
+  await settle(30);
+  expect(at()).toBe("/pulls?settings=projects");
+  await click("[data-close]");
+  await settle(30);
+  expect(at()).toBe("/pulls");
+});
+
 test("GitHub says how it is, whose each key is and why its address is held", async () => {
   await open("/?settings=connections/github");
   expect($(row("key-github-acme"))!.textContent).toContain("as octocat");
