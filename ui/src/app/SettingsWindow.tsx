@@ -88,7 +88,7 @@ export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
   // What was pressed goes with the list it was in: the focus stays in the window.
   useEffect(() => {
     if (document.activeElement === document.body) box.current?.focus();
-  }, [at, isInside]);
+  }, [at, isInside, one?.repo.proposal]);
 
   const pick = (hit: Hit) => {
     if (hit.to) navigate(hit.to);

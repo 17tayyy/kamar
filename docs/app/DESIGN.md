@@ -428,14 +428,33 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
 - Projects has one in each row: its mark, its name, its repositories in mono, how many checks they pass and, at the right,
   whether what is theirs goes in alone, "goes in alone in 1 of 2" when not all do; without checks nothing does. What is
   wrong with a repository, or a proposal that waits, goes under it in `app-amber`. One an agent is still reading for, or
-  could not make, waits for nobody: only its Checks say it, the first in `app-mut`.
+  could not make, waits for nobody: only the repository says it, on top, the first in `app-mut`.
 - A project opens in the place of the list, with its mark and its name on top and an arrow to go back. With several
-  repositories, the first thing is which one, as few names to press. Then, in this order: Go in alone, Checks, Keys, Work,
-  what leads to the rest of the repository, and once for all of them the name of the project and who signs its commits. The
-  address adds `settings-project=<name>` and `settings-repo=<owner/name>`, or its source when two have that name.
-- A check and a key have two buttons in sight, to change them and to take them out, 44 px each on a phone. To change them
-  unfolds their fields under their row. A new one, and the value of a key, are the only things with a button to save; half
-  written, they go with the window.
+  repositories, the first thing is which one, as few names to press. Then, in this order: the proposal of an agent when
+  there is one, Go in alone, Checks, Keys, Work, once for all of them the name of the project and who signs its commits,
+  the fold and, last, taking the repository out. The address adds `settings-project=<name>` and
+  `settings-repo=<owner/name>`, or its source when two have that name.
+- The fold of a repository is that of the other sections, with four groups: The repository, The working copy, MCP servers
+  and Production. The project counts among its settings and never among the changed ones, as no project is the one it
+  comes with. What does nothing without the command that readies the copy is dimmed, and says so.
+- A list of lines, such as the files that make the copy again, sends what was added and what was taken out. Emptied, those
+  files are the ones kamar comes with again, and a notice says it.
+- A proposal goes on `app-soft` with each part beside what there is, or under it on a phone: the command that readies the
+  copy, how to try it and the checks. A check that would be lost says so in `app-amber` where it is, and all of them are
+  named over the buttons. "Change it first" makes fields of what is proposed. It stays as it was left when kamar does not
+  take it. With none, one is asked for in the fold.
+- Of an MCP server only the names of its headers or variables are shown. One is changed by writing it whole again, and
+  those that are not written stay. A key it names that the repository does not have is said in `app-amber`. How it is
+  reached, by its address or with a command, is chosen when it is added.
+- "Add" shows, under the list, a field for an address and the repositories kamar finds, to press one or several. It asks
+  GitHub, so only once it is pressed. Adding one opens it, and adding several leaves the list. With no project yet that is
+  the whole section, and a button looks for them. What kamar does not take stays written, with why under it on
+  `app-red-soft`.
+- To take a repository out says before what goes with it: which keys are forgotten, which stay, and its project when it is
+  the only one. It asks nothing, as the notice undoes it.
+- A check, a key and an MCP server have two buttons in sight, to change them and to take them out, 44 px each on a phone.
+  To change them unfolds their fields under their row. A new one, the value of a key and the headers or variables of a
+  server are the only things with a button to save; half written, they go with the window.
 - The value of a key is never shown. It stays in its field when kamar does not take it, and is not written on the device.
   Taking a key out asks first, as its value cannot be seen again.
 - Under the addresses of a key it says who gets its value without them, the agents, and with them, nobody. To leave without

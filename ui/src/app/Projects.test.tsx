@@ -680,8 +680,10 @@ test("a proposal is seen beside what there is, says which checks are lost, and i
 test("a proposal is dismissed, and another one is asked for in the fold", async () => {
   Object.assign(now.projects.projects[0].repos[0], { proposal: "ready", proposed: proposedDouble });
   await open(inShop);
+  $('[data-deed="dismiss"]')!.focus();
   await click($('[data-deed="dismiss"]'));
   await settle(20);
+  expect($("[data-settings]")!.contains(document.activeElement)).toBe(true);
   expect([$('[data-note="proposal"]'), sent]).toEqual([null, [["/settings/repos/suggestion", { source: shop, action: "dismiss" }]]]);
   await openFold();
   await click($('[data-deed="propose"]'));
