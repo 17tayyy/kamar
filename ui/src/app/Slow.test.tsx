@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Performance, SlowRow, SlowWork, Week } from "~/data/performance";
+import list from "~/work/reasons.json";
 
 type Root = import("react-dom/client").Root;
 
@@ -212,7 +213,7 @@ test("each row says how many works it has and why in words, in the order kamar g
   expect(says("pulls", "why")).toBe(
     "3 in blog, where it is off · in 2, it goes over the limit of lines · in 1, a person merged it before · in 1, a check failed on GitHub · in 4, it is not known",
   );
-  expect(says("failed", "why")).toBe("In 2, the checks still fail after N rounds · in 1, the agent did not finish · in 1, another reason");
+  expect(says("failed", "why")).toBe("In 2, the checks still fail · in 1, the agent did not finish · in 1, another reason");
   // It goes between the figures and the rest of the page.
   expect($("[data-tile]")!.compareDocumentPosition($("[data-slows]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect($("[data-slows]")!.compareDocumentPosition($("[data-cost]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -246,6 +247,37 @@ test("a row unfolds its works in its place, one row at a time, and says of each 
   expect($("[data-slow-works]")).toBeNull();
   // Unfolding asks for nothing.
   expect(requests()).toEqual(["/performance"]);
+});
+
+test("a reason keeps its first letter, which may be of a name", async () => {
+  const works = [
+    work("f1", { kind: "failed", why: "the computer running it, PC-Casa, stopped answering at 2026-12-22T10:00:00Z", why_code: "computerGone" }),
+    work("f2", { kind: "failed", why: "Claude Code is not signed in: run claude", why_code: "signedOut" }),
+  ];
+  answers["/performance"] = performance([{ row: "failed", works }]);
+  await open(page + "?slow=failed");
+  expect(says("failed", "why")).toMatch(/^In 1, PC-Casa has not answered since .+ · in 1, Claude Code is not signed in/);
+  expect(owns("failed")).toEqual([expect.stringMatching(/^PC-Casa has not/), expect.stringMatching(/^Claude Code is not/)]);
+});
+
+test("a reason several works share is said without what is of each, and with no gap for it", async () => {
+  // A secret that lacks is asked for, and ends no work.
+  const reasons = list.reasons.filter((r) => r.code !== "mcpSecret");
+  const why = (text: string, i: number) =>
+    text.replace(/\{(\w+)\}/g, (_, name) => (name === "at" ? `2026-12-2${i}T10:00:00Z` : name === "n" || name === "times" ? `7${i}` : `own${i}`));
+  const works = reasons.flatMap((r) => [2, 3].map((i) => work(r.code + i, { kind: "failed", why: why(r.text, i), why_code: r.as ?? r.code })));
+  for (const [language, checks] of [
+    ["en-US", "in 2, the checks still fail · "],
+    ["es-ES", "en 2, las comprobaciones siguen fallando · "],
+  ]) {
+    vi.stubGlobal("navigator", { ...navigator, language });
+    answers["/performance"] = performance([{ row: "failed", works }]);
+    await open(page + "?slow=failed");
+    const said = says("failed", "why")!;
+    expect(said).toContain(checks);
+    expect(said.split(" · ")).toHaveLength(new Set(works.map((w) => w.why_code)).size);
+    expect(said).not.toMatch(/\bN\b|…|own|7\d|another reason|otro motivo/);
+  }
 });
 
 test("eight works show until the rest are asked for, and those of the pull requests lead to the rule", async () => {

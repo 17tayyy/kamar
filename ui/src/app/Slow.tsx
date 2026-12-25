@@ -53,7 +53,17 @@ function lackKey({ lacked, repo = "" }: SlowWork): string {
   return lacked.code === "protected" || lacked.code === "size" ? lacked.code : `${lacked.code} ${lacked.detail ?? ""}`;
 }
 
-const failOf = (w: SlowWork) => lower(whyWords(w.why)) || t("perf.slow.other");
+const failOf = (w: SlowWork) => whyWords(w.why) || t("perf.slow.other");
+
+// The reasons that say something of their work, such as its rounds or its pull request.
+const particular = ["gates", "proofs", "workMap", "reviewer", "workerStopped", "workerStoppedByHand", "conflicts", "conflictsStill", "failsMerged", "baseBroken"] as const;
+
+// sharedOf is why several works failed, without what is of each.
+function sharedOf(code: string): string {
+  const one = particular.find((c) => c === code);
+  return (one ? t(`perf.slow.fails.${one}`) : whysText(code, "")) || t("perf.slow.other");
+}
+
 const each = (n: number, why: string) => t("perf.slow.in", { n, why });
 
 // whyOf says in words why the works of a row are in it. A work may count in more than one reason.
@@ -89,7 +99,7 @@ function whyOf({ row, works }: SlowRow, off?: boolean): string {
       return groupsOf(works, (w) => [whyWords(w.why) ? w.why_code || w.why! : "other"])
         .map(([code, of]) => {
           const same = of.every((w) => failOf(w) === failOf(of[0]));
-          return each(of.length, same ? failOf(of[0]) : lower(whysText(code, "")) || t("perf.slow.other"));
+          return each(of.length, same ? failOf(of[0]) : sharedOf(code));
         })
         .join(" · ");
   }

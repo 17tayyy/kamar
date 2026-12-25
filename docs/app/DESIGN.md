@@ -362,7 +362,8 @@ again.
 - A round only the user asked for is not in "another round" but in "you stepped in". What a PR lacked is said in the words of
   the page of the PRs, by the first thing it lacked as it merged. Those of a repository where merging alone is off go
   together, by its name, and those kamar kept nothing of are last, as "it is not known". The end of that row leads to the
-  rule. A reason kamar has no words for is "another reason": the whole error is in the work.
+  rule. A reason kamar has no words for is "another reason": the whole error is in the work. One that several works share is
+  said without what is of each, as "the checks still fail", and each work says its own: "the checks still fail after 3 rounds".
 - With no row it says "Nothing has slowed kamar down this week"; a week with no work has no section. As the week, the project
   or the repository changes, the row stays unfolded if there still is one, and else it goes from the address.
 - An open work is marked, and goes on with J and K, in the list it was opened from, which the address says too.
