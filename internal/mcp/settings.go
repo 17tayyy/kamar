@@ -3,12 +3,10 @@ package mcp
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
 	"strings"
 
-	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/settings"
 )
@@ -114,29 +112,31 @@ func setSetting(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 	if err := decode(args, &a); err != nil {
 		return nil, err
 	}
-	if len(a.Value) == 0 {
-		return nil, errors.New("say the setting's new value")
-	}
 	key := strings.TrimSpace(a.Key)
-	indexWas, decidedWas := s.Config.Get().Brain.IndexBytes(), s.Config.Get().PullDecisions.Decide()
-	before, after, err := settings.Set(s.Config, key, a.Value, s.Machine)
+	before, after, err := s.Settings(ctx).Set(key, a.Value)
 	if err != nil {
 		return nil, err
 	}
-	c := s.Config.Get()
-	if decidedWas != config.DecideRecommended && c.PullDecisions.Decide() == config.DecideRecommended && s.DecideAllAlone != nil {
-		// The decisions that waited for the user are kamar's to answer from now on, as when the apps change it.
-		s.DecideAllAlone(context.WithoutCancel(ctx))
-	}
-	if size := c.Brain.IndexBytes(); size != indexWas {
+	return map[string]any{"key": key, "before": before, "after": after}, nil
+}
+
+// Settings saves kamar's own settings for the apps and for set_setting, on behalf of the computer the request comes
+// from, which signs the indexes of the brain it writes again.
+func (s *Server) Settings(ctx context.Context) settings.Keeper {
+	// What a change brings with it goes on when the request that made it is gone.
+	ctx = context.WithoutCancel(ctx)
+	k := settings.Keeper{Live: s.Config, Machine: s.Machine, Reindex: func(size int) {
 		machine, _ := ctx.Value(machineKey{}).(string)
 		if machine == "" {
 			machine = "kamar"
 		}
-		use := c.NoteUse
+		use := s.Config.Get().NoteUse
 		if _, err := (memory.Brain{Store: s.Store, Use: &use}).Reindex(machine, size); err != nil {
 			log.Printf("writing the shelves' indexes again: %v", err)
 		}
+	}}
+	if s.DecideAllAlone != nil {
+		k.Decide = func() { s.DecideAllAlone(ctx) }
 	}
-	return map[string]any{"key": key, "before": before, "after": after}, nil
+	return k
 }
