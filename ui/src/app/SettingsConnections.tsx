@@ -76,8 +76,14 @@ export function Connections({ now }: { now: Now }) {
   );
 }
 
-const saveKey = (name: string, title: string) => (key: string) =>
-  act(async () => void (await api("/settings/keys", { name, key }), toast(t("settings.keySaved", { name: title }))));
+// called is how a notice names a key, away from the row that says what it is of: "Linear", "GitHub" or "GitHub · acme".
+function called(key: string): string {
+  const [of, owner] = key.split(":");
+  const site = connectionName(of as Connection);
+  return owner ? site + " · " + owner : site;
+}
+
+const saveKey = (name: string) => (key: string) => act(async () => void (await api("/settings/keys", { name, key }), toast(t("settings.keySaved", { name: called(name) }))));
 
 const NewKey = ({ href, name }: { href: string; name: string }) => (
   <a className={cn("w-full text-app-mut text-app-sm", under, focus)} href={href} rel="noreferrer" target="_blank">
@@ -90,7 +96,7 @@ function KeyLine({ name, title, source, href, says, forget }: { name: string; ti
   const [writing, setWriting] = useState(false);
   const { tone, mark, says: state } = how(source);
   const missing = source.state === "missing";
-  const remove = () => undoable(t("settings.keyRemoving", { name: title }), () => api("/settings/keys", { name, remove: true }), { change: change(forget) });
+  const remove = () => undoable(t("settings.keyRemoving", { name: called(name) }), () => api("/settings/keys", { name, remove: true }), { change: change(forget) });
   return (
     <Line
       end={
@@ -116,8 +122,8 @@ function KeyLine({ name, title, source, href, says, forget }: { name: string; ti
       }
     >
       {writing && (
-        <SecretForm close={() => setWriting(false)} hint={t("settings.keyPaste")} label={title} save={saveKey(name, title)}>
-          <NewKey href={href} name={title} />
+        <SecretForm close={() => setWriting(false)} hint={t("settings.keyPaste")} label={title} save={saveKey(name)}>
+          <NewKey href={href} name={called(name.split(":")[0])} />
         </SecretForm>
       )}
     </Line>
@@ -133,7 +139,6 @@ function AddKey({ href, none }: { href: string; none: boolean }) {
     setOwner("");
   };
   const right = !owner || /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(owner);
-  const title = owner ? "GitHub · " + owner : "GitHub";
   return (
     <Line
       end={
@@ -148,13 +153,7 @@ function AddKey({ href, none }: { href: string; none: boolean }) {
       title={t("set.c.key.add")}
     >
       {adding && (
-        <SecretForm
-          close={close}
-          hint={t("settings.keyPaste")}
-          label={t("set.c.key.value")}
-          ready={right}
-          save={saveKey(owner ? "github:" + owner.toLowerCase() : "github", title)}
-        >
+        <SecretForm close={close} hint={t("settings.keyPaste")} label={t("set.c.key.value")} ready={right} save={saveKey(owner ? "github:" + owner.toLowerCase() : "github")}>
           <input
             aria-label={t("set.c.key.owner")}
             autoComplete="off"

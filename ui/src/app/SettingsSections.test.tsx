@@ -258,6 +258,7 @@ test("what is removed goes once there is no undoing it, and comes back when kama
   await click("[data-connection=linear]");
   expect($(row("key-linear"))!.textContent).toContain("as Ada");
   await click(row("key-linear") + " [data-do=remove]");
+  expect(toasts()).toContain("The Linear key will be removed");
   expect($(row("key-linear"))!.textContent).toContain("Not connected");
   await click("[data-back]");
   await click("[data-connection=errors]");
@@ -386,12 +387,15 @@ test("a key is saved for its owner, and one that does not work stays in its fiel
   await click(row("key-new") + " [data-save]");
   expect(said("/settings/keys")[1]).toEqual({ name: "github:globex", key: "hush-key" });
   expect($(row("key-new") + " form")).toBeNull();
+  expect(toasts()).toContain("GitHub · globex key saved");
 
   await open("/?settings=connections/linear");
   await click(row("key-linear") + " [data-do=write]");
+  expect($(row("key-linear") + " form a")!.textContent).toContain("Create one in Linear");
   await type(row("key-linear") + " input", "hush-linear");
   await click(row("key-linear") + " [data-save]");
   expect(said("/settings/keys")[2]).toEqual({ name: "linear", key: "hush-linear" });
+  expect(toasts()).toContain("Linear key saved");
   expect(onDevice()).not.toContain("hush");
 });
 
