@@ -20,6 +20,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/memory"
+	infront "github.com/17tayyy/kamar/internal/memory/lead"
 	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -147,6 +148,8 @@ type keptNote struct {
 	at                             time.Time
 	seq                            int64
 	note                           *note.Note
+	// said is the note without what the user said of it in front, which is for the agents: as the app shows it.
+	said *note.Note
 	// parses is why its frontmatter does not, when it does not.
 	parses string
 	// cites are the issues, files and commits it cites.
@@ -245,17 +248,32 @@ func (s *Server) brainAfter(last *brainNow, cursor int64) (*brainNow, error) {
 	}
 	now.versions = slices.Concat(last.versions, more)
 	now.lives = memory.LivesOf(now.versions)
+	for _, life := range now.lives.All {
+		if life.Gone {
+			if life.Title, err = s.titleOfGone(life); err != nil {
+				return nil, err
+			}
+		}
+	}
+	inFront, err := s.saidInFront()
+	if err != nil {
+		return nil, err
+	}
 	for _, e := range now.sn.Library() {
 		if e.Local {
 			continue
 		}
+		bare := e.Note
+		if said := inFront[e.Path]; said != "" {
+			bare, _ = infront.Without(bare, said)
+		}
 		r, ok := last.read[e.Path]
 		if !ok || r.sha != e.Sha {
 			f := now.sn.Files[e.Path]
-			r = readNote{sha: e.Sha, says: memory.FirstSentence(e.Note, brainSaysMost), cites: check.References(e.Note), folded: search.Fold(string(f.Content) + " " + f.Path), doc: search.FileDoc(e.Note, f.Path)}
+			r = readNote{sha: e.Sha, says: memory.FirstSentence(bare, brainSaysMost), cites: check.References(e.Note), folded: search.Fold(string(f.Content) + " " + f.Path), doc: search.FileDoc(e.Note, f.Path)}
 		}
 		now.read[e.Path], now.lib[e.Path] = r, e
-		k := &keptNote{path: e.Path, shelf: e.Shelf, archived: e.Archived, kind: brainKind(e.Note), title: memory.TitleOf(e.Note), says: r.says, cites: r.cites, note: e.Note, parses: e.Error,
+		k := &keptNote{path: e.Path, shelf: e.Shelf, archived: e.Archived, kind: brainKind(e.Note), title: memory.TitleOf(bare), says: r.says, cites: r.cites, note: e.Note, said: bare, parses: e.Error,
 			at: now.sn.Files[e.Path].Updated, life: now.lives.Now(e.Path)}
 		if k.life != nil {
 			k.at, k.seq, k.before = k.life.Text.At, k.life.Text.Seq, k.life.Undated
@@ -276,6 +294,28 @@ func (s *Server) brainAfter(last *brainNow, cursor int64) (*brainNow, error) {
 		in.index = search.New(docs)
 	}
 	return now, nil
+}
+
+// titleOfGone is what a note no longer in the brain was called, without what the user had said of it in front.
+func (s *Server) titleOfGone(life *memory.Life) (string, error) {
+	if !infront.RE.MatchString(life.Title) {
+		return life.Title, nil
+	}
+	for _, v := range slices.Backward(life.Versions) {
+		if v.Sha == "" {
+			continue
+		}
+		last, ok, err := s.Store.BrainPrevious(store.BrainChange{Path: v.Path, Seq: v.Seq + 1})
+		if err != nil || !ok {
+			return life.Title, err
+		}
+		n, err := note.Parse(last.Content)
+		if err != nil {
+			return life.Title, nil
+		}
+		return memory.TitleOf(infront.Bare(n)), nil
+	}
+	return life.Title, nil
 }
 
 // brainKind is the type of a note, of the four the page tells apart.

@@ -5,7 +5,9 @@ the note at once, in front of its text and of its description, and then an agent
 nothing for the user to approve. Undoing the correction brings the note back as it was. From then on no agent writes
 against those words: not a task that started before, nor the reviewer of the notes, nor the librarian, which never
 archives the note. A note the user forgets leaves the brain with the links others had to it, and is not learned again
-by that name or another, until the user recovers it. The app has no button for any of it yet: it goes through the API.
+by that name or another, until the user recovers it. The user may also teach kamar something, which is a note at once and
+holds the same way. The new app has the buttons for all of it but recovering ([new-brain.md](./new-brain.md)); this is
+the API under them.
 
 ## Sub-features
 
@@ -13,9 +15,16 @@ by that name or another, until the user recovers it. The app has no button for a
 - The rewriting: an agent with the model of `fix_notes`, once the plan lets agents start; it retries when it fails, and
   after the fifth failure the words stay in front. `POST /api/wong/notes/rewrite` asks for it again, after the fifth or
   without waiting for the next try. A note changed while the agent writes it counts as a failure: its next try reads it anew.
-  One renamed, moved or archived meanwhile is written where it is now, with no failure counted.
+  One renamed, moved or archived meanwhile is written where it is now, with no failure counted. One of the shelf `me` that is
+  not a preference is not one after either, whatever the agent says, as every task gets those.
 - `POST /api/wong/notes/undo-correction`: the note as it was, rewritten or not; refused if it changed after.
 - Forgetting and recovering: `POST /api/wong/notes/forget` and `/recover`.
+- Teaching: `POST /api/wong/notes/teach` with `text` and `project`, or none for what holds in all of them. The note is a
+  preference called by its first words, with the words as they are; its shelf is that of the repository they name, or the one
+  most repositories of the project have. An agent then gives it a title, a kind and tags, or takes it into the note there was
+  of the same as a correction (`teach-into` in the history); undoing that correction brings the taught note back too. That
+  note, if of a kind no task starts with, such as `reference`, is a `preference` from then on. Of the shelf `me`, only a
+  preference takes something in, and not with `audience: sessions`: the rest of `me` reaches no task.
 - What the user said of a note: `GET /api/wong/words?path=<path>`, or every note's without `path`: the words, when, and
   for a correction `waiting` (with `held` when it is for the plan), `rewriting`, `done` or `failed` (with `why`).
 - What a task learned against it: dropped with the reason `corregida` or `olvidada`, on the task's page. A note merged
@@ -30,8 +39,9 @@ by that name or another, until the user recovers it. The app has no button for a
 
 ## How to get to it (user POV)
 
-Through the API, or by asking an agent that uses it. In the app, the corrections and what was forgotten show in
-Settings › Brain › History, and what a task could not keep, with its reason, in "What it learned" on the task's page.
+At the foot of a note in the new app, through the API, or by asking an agent that uses it. In the app of before, the
+corrections and what was forgotten show in Settings › Brain › History, and what a task could not keep, with its reason,
+in "What it learned" on the task's page.
 
 ## Driving it with verify-kamar
 
@@ -58,6 +68,14 @@ note at `rewriting`.
   `$V mcp answer answer_task '{"id":"<id>","answer":"yes"}'`. `get_task` has that note `dropped` with the reason
   `corregida`, and the note stays as the user corrected it. So it is with the note renamed, moved or archived before the
   answer: `dropped` too, with the path the note has now, and no new note says what it said before.
+- Teach: `$V api POST /wong/notes/teach '{"project":"<its project>","text":"Prices are shown with taxes"}'` gives its path. `GET
+  '/brain/note?ref=<path>'` has `words` with `taught` and its `state`, and `origin.from` `user`. The double orders it as a
+  `decision`, or, when the first line of the words is in a note of the project, answers that it is of the same: the taught
+  path then opens that note, corrected. A token in the words is refused with 422 and `code` `secret`, and nothing is written.
+- Its title: `GET '/memory/notes?q=<words>'` has `description` with the user's words in front, for the agents, and `title`
+  without them. Forgotten or deleted while it waits, `GET '/brain/note?ref=<path>'` has `gone`, that `title`, and the `place`
+  and `project` it had. A question of a pull request that cites a decision corrected so has its `cites.description` as it was,
+  and changing it drafts a comment with no "Why", unless the answer has a note.
 - Undo and correct again: `$V api POST /wong/notes/undo-correction '{"path":"<path>"}'` leaves the first text, byte for
   byte, and no words.
 - Undo the undoing: `$V api GET /wong/changes` lists the changes with their `seq`; `$V api POST /wong/changes/<seq>/undo

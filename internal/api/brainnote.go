@@ -30,6 +30,7 @@ const (
 	fromTask     = "task"
 	fromPull     = "pull"
 	fromComputer = "computer"
+	fromUser     = "user"
 )
 
 // brainNoteView is a note whole, or, with Gone, what is left of one that is no longer in the brain.
@@ -62,10 +63,33 @@ type brainNoteView struct {
 	Checked  time.Time      `json:"checked,omitzero"`
 	Findings []wongFinding  `json:"findings,omitempty"`
 	Around   []brainAround  `json:"around"`
+	// Words are what the user said of it that holds.
+	Words *brainWords `json:"words,omitempty"`
 }
 
-// brainGone is what is said of a note that is no longer in the brain.
+// brainWords is what the user said of a note, correcting it or, with Taught, teaching it, and how writing it into the note
+// goes, one of the states below.
+type brainWords struct {
+	Said   string    `json:"said"`
+	At     time.Time `json:"at"`
+	Day    string    `json:"day"`
+	Taught bool      `json:"taught,omitempty"`
+	State  string    `json:"state"`
+}
+
+// An agent is at the words or about to be, waits for the plan, could not write them, had what it wrote undone, or wrote
+// them.
+const (
+	wordsRewriting = "rewriting"
+	wordsPlan      = "plan"
+	wordsFailed    = "failed"
+	wordsUndone    = "undone"
+	wordsDone      = "done"
+)
+
+// brainGone is what is said of a note that is no longer in the brain, with the place it had.
 type brainGone struct {
+	brainPlace
 	Gone    bool          `json:"gone"`
 	Path    string        `json:"path"`
 	Title   string        `json:"title"`
@@ -102,8 +126,8 @@ type brainGivenRepo struct {
 	Start   bool   `json:"start"`
 }
 
-// brainOrigin is where a note comes from: the task that learned it, the pull request it was decided on, or the computer
-// it was written on.
+// brainOrigin is where a note comes from: the task that learned it, the pull request it was decided on, the computer it was
+// written on, or the user, who taught it.
 type brainOrigin struct {
 	From string `json:"from"`
 	// Task is the one that learned it; Gone says that it was deleted since, and nothing else is known of it.
@@ -184,6 +208,10 @@ func (s *Server) getBrainNote(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	k, gone := r.find(ref)
+	if gone != nil {
+		// What the user taught went into the note there was of the same.
+		k = r.takenInto(gone)
+	}
 	switch {
 	case k != nil:
 		v, err := r.note(k)
@@ -194,7 +222,8 @@ func (s *Server) getBrainNote(w http.ResponseWriter, req *http.Request) {
 		reply(w, http.StatusOK, v)
 	case gone != nil:
 		last := gone.Versions[len(gone.Versions)-1]
-		reply(w, http.StatusOK, brainGone{Gone: true, Path: gone.Path, Title: gone.Title, At: last.At, Day: r.day(last.At), By: last.Machine, Changes: r.changes(gone)})
+		shelf, _ := memory.ShelfOf(gone.Path)
+		reply(w, http.StatusOK, brainGone{Gone: true, brainPlace: r.placeOf(shelf, ""), Path: gone.Path, Title: gone.Title, At: last.At, Day: r.day(last.At), By: last.Machine, Changes: r.changes(gone)})
 	default:
 		fail(w, http.StatusNotFound, fmt.Errorf("the brain has had no note %q", ref))
 	}
@@ -212,12 +241,55 @@ func (r *brainReads) find(ref string) (*keptNote, *memory.Life) {
 	return r.notes[life.Path], nil
 }
 
+// takenInto is the note that one the user taught went into, wherever it is now, or nil.
+func (r *brainReads) takenInto(gone *memory.Life) *keptNote {
+	last := gone.Versions[len(gone.Versions)-1]
+	if !strings.HasPrefix(last.Op, memory.OpTeachInto+":") {
+		return nil
+	}
+	for _, v := range r.versions {
+		// Its correction is of the note it went into: the others it wrote only lost their links to this one.
+		if v.Op == last.Op && v.Sha != "" {
+			if life := r.lives.At(v.Path, v.At); life != nil && !life.Gone {
+				return r.notes[life.Path]
+			}
+			return nil
+		}
+	}
+	return nil
+}
+
+// words are what the user said of a note that holds, or nil.
+func (r *brainReads) words(k *keptNote) (*brainWords, error) {
+	w, err := r.Store.WordsOn(k.path)
+	if err != nil || w == nil || w.Kind != store.Corrected {
+		return nil, err
+	}
+	v := &brainWords{Said: w.Said, At: w.At, Day: r.day(w.At), Taught: w.Taught(), State: wordsRewriting}
+	later := w.State == store.WordsWaiting && w.Next.After(r.now())
+	switch {
+	case w.State == store.WordsDone:
+		v.State = wordsDone
+	case w.State == store.WordsFailed && w.Why == store.RewritingUndone:
+		v.State = wordsUndone
+	case w.State == store.WordsFailed, later && w.Why != "":
+		v.State = wordsFailed
+	case later, w.State == store.WordsWaiting && r.Strange != nil && r.Strange.Held != nil && r.Strange.Held() != "":
+		v.State = wordsPlan
+	}
+	return v, nil
+}
+
 func (r *brainReads) day(at time.Time) string { return dateOf(at, r.loc).Format(time.DateOnly) }
 
 func (r *brainReads) note(k *keptNote) (brainNoteView, error) {
-	n, f := k.note, r.sn.Files[k.path]
+	n, f := k.said, r.sn.Files[k.path]
 	v := brainNoteView{brainRow: r.row(k, ""), Name: n.Name, File: pathpkg.Base(k.path), Type: string(memory.KindOf(n)), Description: n.Description, Tags: n.Tags, Sources: n.Sources,
 		Verified: n.Verified, Body: n.Body, Content: string(f.Content), Sha: f.Sha, Error: k.parses, Given: r.given(k), Reads: map[string]int{}, Changes: []brainChange{}, Around: r.around(k)}
+	var err error
+	if v.Words, err = r.words(k); err != nil {
+		return v, err
+	}
 	if err := r.tasks(&v, k.life); err != nil {
 		return v, err
 	}
@@ -432,6 +504,9 @@ func (r *brainReads) origin(k *keptNote) (*brainOrigin, error) {
 		return o, err
 	}
 	born := k.life.Born
+	if strings.HasPrefix(born.Op, memory.OpTeach+":") {
+		return &brainOrigin{From: fromUser, At: born.At, Day: r.day(born.At)}, nil
+	}
 	if !slices.Contains(kamarWrites, born.Machine) {
 		if born.Machine == "" {
 			return nil, nil

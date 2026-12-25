@@ -21,7 +21,8 @@
 # with the headers the config gives, and keeps in agent/ where the config was, its mode, the --allowedTools and what the
 # tool answered. As kamar's librarian it gives keys and descriptions, a map, merges, a rewrite of a note of state and
 # fixes that hold (features/librarian.md). Asked to rewrite a note the user corrected, it writes their words as the
-# note's (features/corrected-notes.md). As the agent of a task that ends with its report, it writes a report and
+# note's, and to order one they taught, it gives it a title or says which note is of the same
+# (features/corrected-notes.md). As the agent of a task that ends with its report, it writes a report and
 # commits nothing; told [issue], it proposes a Linear issue, and told [touch], it leaves a file changed once.
 # Each folder of configuration is an account of its own (features/chat-account.md): its file double-account says whose,
 # and double-used the percent of its plan /usage answers with; claude auth login takes any code but bad. Each run keeps
@@ -542,6 +543,26 @@ if grep -q "The note below tells how work stood" "$S/prompt-$n"; then
 	rewritten=$(awk '/^<note path=/{on=1; next} /^<\/note>$/{on=0} on' "$S/prompt-$n" |
 		awk '/^---$/{d++; if (d==2) print "sources:\n  - file:demo/greet.sh"} {if ($0 ~ /^kind:/) print "kind: decision"; else print}')
 	result "rewrote" ',"structured_output":{"verdict":"rewrite","note":"'"$(printf '%s' "$rewritten" | jsonstr)"'","summary":"The librarian double keeps it as a decision that cites greet.sh."}'
+	exit 0
+fi
+# Asked to put in order a note the user taught, it answers that it is of the same as the first note it was given whose text
+# has the first line of their words, whatever its case, and else gives it that line as its title, kind decision and the tag
+# taught. [unclear] in the words and agent/hold do as in a correction.
+if grep -q "The user taught their brain something" "$S/prompt-$n"; then
+	while [ -f "$S/hold" ]; do sleep 0.2; done
+	said=$(awk '/^<user>$/{on=1; next} /^<\/user>$/{exit} on' "$S/prompt-$n")
+	if printf '%s' "$said" | grep -q '\[unclear\]'; then
+		result "unclear" ',"structured_output":{"verdict":"unclear","why":"The double cannot tell what the words mean."}'
+		exit 0
+	fi
+	first=$(printf '%s\n' "$said" | awk 'NF{print; exit}' | cut -c1-120 | sed 's/[.]$//')
+	same=$(FIRST="$first" awk '/^<note path="/{p=$0; sub(/^<note path="/, "", p); sub(/">$/, "", p); next} /^<\/note>$/{p=""} p != "" && index(tolower($0), tolower(ENVIRON["FIRST"])){print p; exit}' "$S/prompt-$n")
+	if [ -n "$same" ]; then
+		result "same" ',"structured_output":{"verdict":"same","note":"'"$same"'"}'
+		exit 0
+	fi
+	line=$(printf '%s' "$first" | sed 's/\\/\\\\/g;s/"/\\"/g;s/\t/\\t/g')
+	result "ordered" ',"structured_output":{"verdict":"ordered","description":"'"$line"'","body":"'"$(printf '%s\n\nPut in order by the agent double.\n' "$said" | jsonstr)"'","kind":"decision","tags":["taught"]}'
 	exit 0
 fi
 # Asked to rewrite a note the user corrected, it says their words as the note's, over the text it had; when the words

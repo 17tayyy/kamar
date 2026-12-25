@@ -4,7 +4,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,7 +29,7 @@ const (
 )
 
 // Words is what the user said of the note at Path, which Origin says where it was then: Said, their words correcting it,
-// or none for a note they had forgotten. Before is the note as it was, Sha and Seq the last version kamar wrote of it,
+// or none for a note they had forgotten. Before is the note as it was, or as they taught it for one that is Taught, Sha and Seq the last version kamar wrote of it,
 // also while its rewriting is undone, SaidSeq the one that brought the words, and Links what forgetting it changed in
 // other notes.
 type Words struct {
@@ -50,6 +52,21 @@ type Words struct {
 	Seq       int64
 	Links     []Relinked
 	Replaces  int64
+}
+
+// TeachOp is the kind of the operation with which the user teaches a note.
+const TeachOp = "teach"
+
+// Taught says whether the words are a whole note the user taught, and not what they said of one there was. An agent puts it
+// in order as it writes again one they corrected.
+func (w Words) Taught() bool { return w.Kind == Corrected && strings.HasPrefix(w.Op, TeachOp+":") }
+
+// asSaid says whether a note's content is still as the user's words left it, before any agent wrote it from them.
+func (w Words) asSaid(content []byte) bool {
+	if w.Taught() {
+		return Sha(content) == w.LeadSha
+	}
+	return lead.Leads(content, w.Said)
 }
 
 // Relinked is a note that linked to one the user had forgotten: as it was, and the version left without the links.
@@ -110,6 +127,20 @@ func (s *Store) WordsBefore(w Words) (*Words, error) {
 // SayOfNote writes files as one operation, as ApplyBrain does, and with them what the user said of the note at w.Path, in the
 // place of what they had said of it.
 func (s *Store) SayOfNote(writes []BrainWrite, machine, op string, w Words) ([]string, error) {
+	return s.sayOfNote(writes, machine, op, w, nil)
+}
+
+// SayTaught is SayOfNote for what the user taught with the words id, which was of the note at w.Path: the one they taught
+// goes. It writes nothing and returns ErrUnsaid when no agent is at those words any more.
+func (s *Store) SayTaught(id int64, writes []BrainWrite, machine, op string, w Words) ([]string, error) {
+	return s.sayOfNote(writes, machine, op, w, func(tx *sql.Tx) error {
+		// Brought back, as undoing this does, the note stays as they taught it.
+		res, err := tx.Exec(`UPDATE note_words SET state = ?, rev = rev + 1 WHERE id = ? AND ended = '' AND state = ?`, WordsDone, id, WordsRewriting)
+		return affected(res, err, ErrUnsaid)
+	})
+}
+
+func (s *Store) sayOfNote(writes []BrainWrite, machine, op string, w Words, first func(*sql.Tx) error) ([]string, error) {
 	links := ""
 	if len(w.Links) > 0 {
 		data, err := json.Marshal(w.Links)
@@ -118,7 +149,17 @@ func (s *Store) SayOfNote(writes []BrainWrite, machine, op string, w Words) ([]s
 		}
 		links = string(data)
 	}
+	w.Op, w.BeforeSha = op, Sha(w.Before)
+	if w.Taught() {
+		// There was no note before it.
+		w.BeforeSha = ""
+	}
 	return s.applyBrain(writes, machine, op, func(tx *sql.Tx) error {
+		if first != nil {
+			if err := first(tx); err != nil {
+				return err
+			}
+		}
 		var replaces int64
 		err := tx.QueryRow(`SELECT id FROM note_words WHERE path = ? AND ended = ''`, w.Path).Scan(&replaces)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -130,10 +171,13 @@ func (s *Store) SayOfNote(writes []BrainWrite, machine, op string, w Words) ([]s
 		}
 		_, err = tx.Exec(`INSERT INTO note_words (path, origin, kind, said, at, state, before, before_sha, lead_sha, sha, op, said_seq, seq, links, replaces)
 			SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, seq, seq, ?, ? FROM (SELECT MAX(seq) AS seq FROM brain_history WHERE path = ?)`,
-			w.Path, w.Path, w.Kind, w.Said, now, w.State, w.Before, Sha(w.Before), w.Sha, w.Sha, op, links, replaces, w.Path)
+			w.Path, w.Path, w.Kind, w.Said, now, w.State, w.Before, w.BeforeSha, w.Sha, w.Sha, op, links, replaces, w.Path)
 		return err
 	})
 }
+
+// RewritingUndone is why a note stays as the user's words left it when somebody undid what an agent made of them.
+const RewritingUndone = "its rewriting was undone"
 
 // ErrUnsaid is how a rewriting ends when the user undid or replaced their words, or had the note forgotten, meanwhile.
 var ErrUnsaid = errors.New("what the user said no longer holds")
@@ -205,7 +249,7 @@ func (s *Store) PutMoved(made, removed BrainWrite, machine string) ([]string, er
 // again, and hold again once the note is back at what they left it. A note back at a version with the words in front of its
 // text had its rewriting undone, and back at the one the agent left it is rewritten again; and one written anew with the
 // words still in front, as by a computer that had it so while an agent wrote it again, there or where it moved it, is
-// still to rewrite.
+// still to rewrite. What the user taught no longer holds once its note is gone, which was all of it.
 func followNotes(tx *sql.Tx, writes []BrainWrite) error {
 	written := map[string][]byte{}
 	var made []string
@@ -241,8 +285,13 @@ func followNotes(tx *sql.Tx, writes []BrainWrite) error {
 		return err
 	}
 	for _, w := range live {
-		content := written[w.Path]
+		content, wrote := written[w.Path]
 		if content == nil {
+			if goes := slices.ContainsFunc(slices.Collect(maps.Values(moved)), func(m Words) bool { return m.ID == w.ID }); wrote && w.Taught() && !goes {
+				if err := endWords(tx, w, false); err != nil {
+					return err
+				}
+			}
 			continue
 		}
 		sha := Sha(content)
@@ -251,18 +300,18 @@ func followNotes(tx *sql.Tx, writes []BrainWrite) error {
 			if err := endWords(tx, w, sha == w.BeforeSha); err != nil {
 				return err
 			}
-		case w.State == WordsDone && lead.Leads(content, w.Said):
+		case w.State == WordsDone && w.asSaid(content):
 			// sha and seq stay at the agent's version, to know it if the note comes back to it.
 			state, why := WordsWaiting, ""
 			if had, err := hadVersion(tx, w.Path, sha, w.Seq-1); err != nil {
 				return err
 			} else if had || sha == w.LeadSha {
-				state, why = WordsFailed, "its rewriting was undone"
+				state, why = WordsFailed, RewritingUndone
 			}
 			if err := setState(tx, w.ID, state, why); err != nil {
 				return err
 			}
-		case w.State != WordsDone && !lead.Leads(content, w.Said):
+		case w.State != WordsDone && !w.asSaid(content):
 			var left string
 			if err := tx.QueryRow(`SELECT sha FROM brain_history WHERE seq = ?`, w.Seq).Scan(&left); err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return err
@@ -282,7 +331,7 @@ func followNotes(tx *sql.Tx, writes []BrainWrite) error {
 		if _, err := tx.Exec(`UPDATE note_words SET path = ?, rev = rev + 1 WHERE id = ? AND ended = ''`, to, w.ID); err != nil {
 			return err
 		}
-		if w.State == WordsDone && lead.Leads(written[to], w.Said) {
+		if w.State == WordsDone && !w.Taught() && w.asSaid(written[to]) {
 			if err := setState(tx, w.ID, WordsWaiting, ""); err != nil {
 				return err
 			}

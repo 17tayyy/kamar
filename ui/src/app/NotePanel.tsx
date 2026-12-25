@@ -1,11 +1,12 @@
-import { ChevronRight, File, FileQuestion, GitPullRequest, LaptopMinimal, PlugZap } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { ChevronRight, File, FileQuestion, GitPullRequest, LaptopMinimal, LoaderCircle, Pencil, PlugZap, Trash2, User } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Markdown } from "~/components/work/Markdown";
 import { again, load, useData } from "~/data/api";
 import { brainAddress, isNote, kindOf, noteAsks, noteRef, noteWork, openOver, renamed, type NoteChange, type NoteGone, type NoteTask, type NoteWhole } from "~/data/brainPage";
+import { moveDraft, setDraft, useDraft } from "~/data/drafts";
 import type { FrameData } from "~/data/frame";
 import { pullWork } from "~/data/whole";
-import { t, tn } from "~/i18n";
+import { locale, t, tn } from "~/i18n";
 import { useShortcuts } from "~/lib/keyboard";
 import { cn } from "~/lib/utils";
 import { link, navigate } from "~/router";
@@ -15,10 +16,11 @@ import { isPlace, type Beside } from "./beside";
 import { placeName, Whose } from "./Brain";
 import { kindLook, noteActions, noteHere } from "./brainView";
 import { Loading } from "./Loading";
-import { focus, plainButton } from "./look";
+import { focus, mainButton, plainButton } from "./look";
+import { backTo, correctNote, fixKey, forgetNote, rewriteAgain, teachInstead, undoCorrection } from "./noteSaid";
 import { leaveField, PanelTop, useFocusBack } from "./PanelTop";
 import { StateIcon, taskStanding } from "./StateIcon";
-import { box, H3, item, Point } from "./WorkParts";
+import { box, field, H3, item, Point } from "./WorkParts";
 
 interface Props {
   id: string;
@@ -32,6 +34,11 @@ interface Props {
 
 // NotePanel is a note of the brain, open beside any page: drawn whole from one answer.
 export function NotePanel({ id, beside: { page, known, at: place, list, total, address: to, closed, seen }, address, frame, phone, wide, setWide }: Props) {
+  // asks says whether the user opened or closed the field of each note, which is open too while it has something written.
+  const [asks, setAsks] = useState<Record<string, boolean | undefined>>({});
+  // held is the note whose field the user went to. One open by itself, for what was left in it, takes no key from them.
+  const [held, setHeld] = useState("");
+  useEffect(() => setHeld((was) => (was && noteWork(was) === id ? was : "")), [id]);
   // A note asked for by its name or by a path it had is the same one once the address has the path it has now.
   const [moved, setMoved] = useState({ to: "", ref: "" });
   const ref = moved.to === id ? moved.ref : noteRef(id);
@@ -39,9 +46,51 @@ export function NotePanel({ id, beside: { page, known, at: place, list, total, a
   const path = data && !data.gone ? data.path : undefined;
   useEffect(() => {
     if (!path || noteWork(path) === id) return;
+    // What was written of it goes with it.
+    const old = noteRef(id);
+    moveDraft(fixKey(old), fixKey(path));
+    setAsks((all) => ({ ...all, [path]: all[old] ?? all[path] }));
+    setHeld((was) => (was === old ? path : was));
     setMoved({ to: noteWork(path), ref });
     navigate(renamed(address, path), true);
   }, [path, id, ref, address]);
+
+  const draft = fixKey(path ?? noteRef(id));
+  const written = useDraft(draft);
+  const [failed, setFailed] = useState({ path: "", why: "" });
+  const asking = !!path && (asks[path] ?? !!written);
+  const ask = (open: boolean) => path && setAsks((all) => ({ ...all, [path]: open }));
+  const goToField = (path: string) => {
+    setAsks((all) => ({ ...all, [path]: true }));
+    setHeld(path);
+  };
+  const back = useDraft(backTo);
+  useEffect(() => {
+    if (!path || (back !== path && back !== noteRef(id))) return;
+    setDraft(backTo, "");
+    goToField(path);
+  }, [back, path, id]);
+  const shown = useRef<string>(undefined);
+  useEffect(() => {
+    shown.current = path;
+    return () => void (shown.current = undefined);
+  }, [path]);
+  const correct = async () => {
+    if (!data || data.gone || !written.trim()) return;
+    ask(false);
+    setFailed({ path: "", why: "" });
+    const isOpen = () => shown.current === data.path;
+    const why = await correctNote(data, written, isOpen);
+    if (!why) return;
+    setFailed({ path: data.path, why });
+    if (isOpen()) goToField(data.path);
+    else setAsks((all) => ({ ...all, [data.path]: undefined }));
+  };
+  const forget = () => {
+    if (!data || data.gone) return;
+    forgetNote(data);
+    close();
+  };
 
   const at = list.findIndex((p) => isPlace(p, id));
   const step = (by: number) => {
@@ -93,9 +142,28 @@ export function NotePanel({ id, beside: { page, known, at: place, list, total, a
       <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-color:var(--app-track)_transparent] [scrollbar-width:thin]" key={id}>
         <div className={cn("relative flex min-h-full min-w-0 flex-col px-5 pt-1.5 pb-7 phone:px-4", full && "mx-auto w-full max-w-198 px-9 pt-7.5")}>
           {data?.gone ? (
-            <Gone note={data} />
+            <Gone note={data} teach={() => teachInstead(data, draft)} written={written} />
           ) : data ? (
-            <Note address={address} frame={frame} note={data} />
+            <Note
+              address={address}
+              fix={
+                asking && (
+                  <Fix
+                    failed={failed.path === path ? failed.why : ""}
+                    held={held === path}
+                    leave={() => setHeld("")}
+                    send={() => void correct()}
+                    text={written}
+                    write={(text) => {
+                      ask(true);
+                      setDraft(fixKey(data.path), text);
+                    }}
+                  />
+                )
+              }
+              frame={frame}
+              note={data}
+            />
           ) : error ? (
             <Missing name={noteRef(id)} never={status === 404} path={noteAsks(ref)} why={error} />
           ) : (
@@ -103,7 +171,37 @@ export function NotePanel({ id, beside: { page, known, at: place, list, total, a
           )}
         </div>
       </div>
-      {/* The foot, always in sight, is where a note is corrected and forgotten, once it can be. */}
+      {path && (
+        <footer
+          className={cn(
+            "flex shrink-0 gap-2 border-app-line border-t px-5 py-2.75 phone:px-4 phone:pt-2.5 phone:pb-[calc(12px+env(safe-area-inset-bottom))]",
+            full && "mx-auto w-full max-w-198 px-9",
+          )}
+          data-note-foot=""
+        >
+          {asking ? (
+            <>
+              <button className={cn(mainButton, "flex-1", focus)} data-fix-send="" disabled={!written.trim()} onClick={() => void correct()} type="button">
+                {t("knows.fix.send")}
+              </button>
+              <button className={cn(plainButton, focus)} onClick={() => ask(false)} type="button">
+                {t("common.cancel")}
+              </button>
+            </>
+          ) : (
+            <>
+              <button className={cn(plainButton, "flex-1", focus)} data-fix="" onClick={() => goToField(path)} type="button">
+                <Pencil aria-hidden="true" />
+                {t("knows.fix")}
+              </button>
+              <button className={cn(plainButton, "flex-1", focus)} data-forget="" onClick={forget} type="button">
+                <Trash2 aria-hidden="true" />
+                {t("knows.forget")}
+              </button>
+            </>
+          )}
+        </footer>
+      )}
     </aside>
   );
 }
@@ -129,10 +227,131 @@ function Missing({ never, name, path, why }: { never: boolean; name: string; pat
 
 const Title = ({ children }: { children: string }) => <h2 className="mb-2.5 text-pretty font-semibold text-lg leading-[1.32] tracking-[-.016em] wrap-anywhere">{children}</h2>;
 
-function Gone({ note: n }: { note: NoteGone }) {
+interface FixProps {
+  text: string;
+  write: (text: string) => void;
+  send: () => void;
+  failed: string;
+  held: boolean;
+  leave: () => void;
+}
+
+// Fix is the field where the user says what is wrong with a note. It has the focus when they went to it.
+function Fix({ text, write, send, failed, held, leave }: FixProps) {
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!held) return;
+    box.current?.focus();
+    box.current?.scrollIntoView?.({ block: "nearest" });
+  }, [held]);
+  return (
+    <div data-fixing="">
+      <H3>{t("knows.fix.asks")}</H3>
+      <textarea
+        aria-label={t("knows.fix.asks")}
+        className={field}
+        onBlur={leave}
+        onChange={(e) => write(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send();
+        }}
+        placeholder={t("knows.fix.hint")}
+        ref={box}
+        rows={4}
+        value={text}
+      />
+      {failed && (
+        <p className="mt-2 text-app-red wrap-anywhere" role="alert">
+          {failed}
+        </p>
+      )}
+    </div>
+  );
+}
+
+const longDay = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", timeZone: "UTC" });
+const longDayOf = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+
+// on is a day as the page writes it in a sentence, with its year when it is another.
+function on(day: string) {
+  const at = new Date(day + "T00:00:00Z");
+  return (at.getUTCFullYear() === new Date().getFullYear() ? longDay : longDayOf).format(at);
+}
+
+const quiet = cn("shrink-0 cursor-pointer font-medium text-app-fg2 underline decoration-app-line2 underline-offset-3 hover:text-app-fg phone:min-h-app-touch", focus);
+
+// Said is what the user said of a note: over its text of always until an agent wrote it again, with how that goes, and then
+// a line that unfolds it. Of a note they taught, whose text it is, only how putting it in order goes.
+function Said({ note: n }: { note: NoteWhole }) {
+  const [open, setOpen] = useState(false);
+  const w = n.words;
+  if (!w || (w.taught && w.state === "done")) return null;
+  const undo = !w.taught && (
+    <button className={quiet} data-undo-fix="" onClick={() => void undoCorrection(n)} type="button">
+      {t("knows.fix.undo")}
+    </button>
+  );
+  const said = <p className="whitespace-pre-wrap text-app-fg wrap-anywhere">{w.said}</p>;
+  if (w.state === "done")
+    return (
+      <div className="-mt-1 mb-3.5" data-said="done">
+        <button
+          aria-expanded={open}
+          className={cn("flex cursor-pointer items-center gap-1.5 text-app-mut text-app-sm hover:text-app-fg phone:min-h-app-touch", focus)}
+          onClick={() => setOpen(!open)}
+          type="button"
+        >
+          <Pencil aria-hidden="true" className="size-3 shrink-0" />
+          {t("knows.fix.when", { day: on(w.day) })}
+          <ChevronRight aria-hidden="true" className={cn("size-3.5 shrink-0", open && "rotate-90")} />
+        </button>
+        {open && (
+          <div className="mt-1.5 rounded-app-card bg-app-soft px-3 py-2.5">
+            {said}
+            <p className="mt-1.5 flex text-app-sm">{undo}</p>
+          </div>
+        )}
+      </div>
+    );
+  const how = w.taught && w.state !== "undone" ? t(`knows.order.${w.state}`) : t(`knows.fix.${w.state}`);
+  return (
+    <div className="mb-3.5 rounded-app-card bg-app-soft px-3 py-2.5" data-said={w.state}>
+      {!w.taught && (
+        <>
+          <p className="mb-0.5 font-medium text-app-mut text-app-sm">{t("knows.fix.said")}</p>
+          {said}
+        </>
+      )}
+      <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 text-app-mut text-app-sm", !w.taught && "mt-2 phone:mt-0 phone:-mb-2.5")}>
+        <span className="flex min-w-0 items-center gap-1.5" role="status">
+          {w.state === "rewriting" && <LoaderCircle aria-hidden="true" className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" />}
+          {how}
+        </span>
+        {(w.state === "failed" || w.state === "undone") && (
+          <button className={quiet} data-rewrite="" onClick={() => void rewriteAgain(n)} type="button">
+            {t("knows.fix.again")}
+          </button>
+        )}
+        {undo}
+      </div>
+    </div>
+  );
+}
+
+function Gone({ note: n, written, teach }: { note: NoteGone; written: string; teach: () => void }) {
   return (
     <div data-gone="">
       <Title>{n.title}</Title>
+      {written.trim() && (
+        <div className="mb-3.5 rounded-app-card bg-app-soft px-3 py-2.5" data-gone-written="" role="status">
+          <p className="font-medium">{t("knows.fix.gone")}</p>
+          <p className="text-app-mut text-app-sm">{t("knows.fix.goneYours")}</p>
+          <p className="mt-2 whitespace-pre-wrap wrap-anywhere">{written}</p>
+          <button className={cn(plainButton, "mt-2.5", focus)} data-teach-instead="" onClick={teach} type="button">
+            {t("knows.fix.teach")}
+          </button>
+        </div>
+      )}
       <p>{t("knows.gone")}</p>
       <p className="mt-1 text-app-mut text-app-sm">{[t("knows.goneWhen", { when: ago(n.at) }), n.by].filter(Boolean).join(" · ")}</p>
       <Changes changes={n.changes} />
@@ -140,7 +359,7 @@ function Gone({ note: n }: { note: NoteGone }) {
   );
 }
 
-function Note({ note: n, address, frame }: { note: NoteWhole; address: string; frame: FrameData }) {
+function Note({ note: n, address, frame, fix }: { note: NoteWhole; address: string; frame: FrameData; fix: ReactNode }) {
   const kind = kindOf(n.kind);
   const { icon: Icon, color } = kindLook[kind];
   const reads = Object.values(n.reads).reduce((sum, x) => sum + x, 0);
@@ -158,9 +377,11 @@ function Note({ note: n, address, frame }: { note: NoteWhole; address: string; f
         {n.archived && <span>{t("knows.isArchived")}</span>}
       </p>
       <Title>{n.title}</Title>
+      <Said key={n.words?.at} note={n} />
       <div data-body="">
         <Markdown className="text-[length:inherit] text-app-fg2 [&_strong]:text-app-fg" text={linked(n.body, (name) => noteHere(name, address))} />
       </div>
+      {fix}
       {!!n.given.files?.length && (
         <div data-files="">
           <H3>{t("knows.files")}</H3>
@@ -197,7 +418,9 @@ function Origin({ note: { origin: o }, address }: { note: NoteWhole; address: st
       ? t(o.gone ? "knows.from.taskGone" : "knows.from.task")
       : o.from === "pull"
         ? t(o.by ? `knows.from.pull.${o.by}` : "knows.from.pull", { n: number })
-        : t("knows.from.computer", { machine: o.machine ?? "" });
+        : o.from === "user"
+          ? t("knows.from.user")
+          : t("knows.from.computer", { machine: o.machine ?? "" });
   const opens = o?.from === "task" && !o.gone ? o.task : o?.from === "pull" ? pullWork(o.pull!) : undefined;
   const when = o?.day && day(o.day + "T12:00:00");
   const icon =
@@ -205,6 +428,8 @@ function Origin({ note: { origin: o }, address }: { note: NoteWhole; address: st
       <GitPullRequest aria-hidden="true" className="size-3.5 shrink-0 text-app-mut" />
     ) : o?.from === "computer" ? (
       <LaptopMinimal aria-hidden="true" className="size-3.5 shrink-0 text-app-mut" />
+    ) : o?.from === "user" ? (
+      <User aria-hidden="true" className="size-3.5 shrink-0 text-app-mut" />
     ) : (
       o?.state && <StateIcon standing={taskStanding({ state: o.state })} />
     );

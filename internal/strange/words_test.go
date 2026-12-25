@@ -116,6 +116,48 @@ func TestACorrectionHoldsAtOnceAndAnAgentWritesItIntoTheNoteOnceThePlanLetsIt(t 
 	}
 }
 
+func TestACorrectionGoesOverWhatSomebodyChangesAtTheSameTime(t *testing.T) {
+	s, _ := saidFixture(t)
+	for i := range 12 {
+		name := fmt.Sprintf("api-port-%d", i)
+		p := "projects/api/" + name + ".md"
+		text := strings.Replace(portNote, "name: api-port", "name: "+name, 1)
+		putNote(t, s.Store, p, text)
+		start, ended := make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(ended)
+			<-start
+			for j := range 3 {
+				// One that comes after the correction is of a version that is no more, and does not go in.
+				f, _ := s.Store.BrainFile(p)
+				if strings.Contains(string(f.Content), "escucha en el 8080") {
+					return
+				}
+				changed := strings.Replace(text, "port 80\nkind", fmt.Sprintf("port 80, version %d\nkind", j), 1)
+				s.Store.ApplyBrain([]store.BrainWrite{{Path: p, Base: f.Sha, Content: []byte(changed)}}, "PC", store.NewOp("edit"))
+			}
+		}()
+		close(start)
+		_, op, err := s.CorrectNote("phone", p, said)
+		<-ended
+		if err != nil {
+			t.Fatalf("changed at the same time, it is not corrected: %v", err)
+		}
+		vs, _ := s.Store.BrainOp(op)
+		at := slices.IndexFunc(vs, func(v store.BrainChange) bool { return v.Path == p })
+		if at < 0 {
+			t.Fatalf("the correction wrote %+v", vs)
+		}
+		was, ok, err := s.Store.BrainPrevious(vs[at])
+		if w := wordsOn(t, s, p); err != nil || !ok || w.Said != said || string(w.Before) != string(was.Content) {
+			t.Errorf("it went over\n%s\nand the note said\n%s", w.Before, was.Content)
+		}
+		if got := content(t, s, p); !strings.Contains(got, "escucha en el 8080") || !strings.Contains(got, "It listens on port 80, behind") {
+			t.Errorf("corrected, it says\n%s", got)
+		}
+	}
+}
+
 func TestARewritingThatFailsIsTriedAgainAndLeftAtTheFifth(t *testing.T) {
 	s, state := saidFixture(t)
 	at := s.clock()

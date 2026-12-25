@@ -1,4 +1,4 @@
-import { ArrowDownWideNarrow, Bot, Check, ChevronDown, ChevronRight, Search, User } from "lucide-react";
+import { ArrowDownWideNarrow, Bot, Check, ChevronDown, ChevronRight, Plus, Search, User } from "lucide-react";
 import { closeMenu, openMenu } from "~/components/work/ContextMenu";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -28,7 +28,8 @@ import { usePhone } from "~/work/phone";
 import { groupsOf, kindLook, loadMore, rowAddress, unfoldArchived, useRows } from "./brainView";
 import { useHold } from "./historyView";
 import { settingsLink } from "./settingsNav";
-import { focus } from "./look";
+import { focus, plainButton } from "./look";
+import { note } from "./noting";
 import { Older } from "./Older";
 import { ProjectMark } from "./ProjectMark";
 
@@ -316,8 +317,23 @@ const Learns = () => (
   </>
 );
 
+// BrainTop is the button to teach it something, at the right of the title.
+export function BrainTop() {
+  return (
+    <button
+      className={cn(plainButton, "relative ms-auto h-7 shrink-0 px-2.5 text-app after:absolute after:-inset-1 phone:h-9! phone:px-2.5", focus)}
+      data-teach=""
+      onClick={() => note("teach")}
+      type="button"
+    >
+      <Plus className="phone:hidden" />
+      {t("knows.teach")}
+    </button>
+  );
+}
+
 // BrainPage is what kamar knows, to search and read: whose the notes are, of what type and the notes by day, drawn whole
-// from one answer. The button to teach it something goes at the right of the header, as top, once there is one.
+// from one answer.
 export function BrainPage({ data, frame }: { data: BrainData; frame: FrameData }) {
   const project = useStored(projectKey);
   const phone = usePhone();
