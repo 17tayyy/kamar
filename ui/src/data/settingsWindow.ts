@@ -1,5 +1,5 @@
-import type { ServerUpdate, SettingText } from "./work";
 import type { ProjectsNow } from "./projectSettings";
+import type { Alert, Device, ServerUpdate, SettingText } from "./work";
 
 // What the settings of the new app show, as GET /settings/window answers it whole. internal/api/settings_window.go says
 // what each field is.
@@ -11,7 +11,44 @@ export interface SettingsData {
   agents: SectionNow & { sources: Sources };
   auto: SectionNow & { sources: Sources; pauses: { five_hour_percent: number; week_percent: number } };
   projects: ProjectsNow;
+  notices: SectionNow & { push: Push };
+  devices: { devices: Device[]; computers: Device[] };
+  connections: SectionNow & { github: GitHubNow; linear: Source; trackers: Tracker[]; tracker_kinds: string[] };
   others: OtherSetting[];
+}
+
+// Push is what this device needs to take notices, and the subscriptions it has.
+export interface Push {
+  ready: boolean;
+  key?: string;
+  subscriptions: { endpoint: string; service: string; sent?: string; error?: string }[];
+}
+
+export interface GitHubNow {
+  // web is where the user opens GitHub.
+  web: string;
+  connected: boolean;
+  login?: string;
+  // accounts are none until kamar hears of them.
+  accounts: string[] | null;
+  problem?: string;
+  keys: ({ name: string; owner?: string } & Source)[];
+  // held says its address cannot change.
+  held: boolean;
+}
+
+export interface Tracker {
+  name: string;
+  kind?: string;
+  url: string;
+  // secret_name is the name of the secret with its token, never its value.
+  secret_name: string;
+  project?: string;
+  environment?: string;
+  query?: string;
+  every?: string;
+  guards: string[];
+  alerts: Alert[];
 }
 
 export interface SectionNow {
@@ -55,13 +92,20 @@ type Sources = Record<"github" | "linear", Source>;
 
 export const windowPath = "/settings/window";
 
-// catalogued are the sections made of the settings of kamar's catalog; that of the projects has its own.
-export const catalogued = ["general", "agents", "auto"] as const;
+// catalogued are the sections made of the settings of kamar's catalog; those of the projects and the devices are something else.
+export const catalogued = ["general", "notices", "agents", "auto", "connections"] as const;
 export type Catalogued = (typeof catalogued)[number];
+
+// hostOf is the server of an address, which is all that kamar says of the webhook's.
+export const hostOf = (address: string) => /^[a-z]+:\/\/(?:[^/?#]*@)?([^/?#]*)/i.exec(address.trim())?.[1] ?? "";
+
+// shownAs is a new value as kamar will answer it: what may be a secret does not go in what the device keeps.
+const shownAs = (key: string, value: unknown) => (key === "notify.webhook.url" ? hostOf(String(value)) : key === "notify.webhook.secret" ? !!value : value);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 // withValue is the settings with one of them changed, as kamar will say they are.
-export function withValue(data: SettingsData, key: string, value: unknown): SettingsData {
+export function withValue(data: SettingsData, key: string, saved: unknown): SettingsData {
+  const value = shownAs(key, saved);
   const next = { ...data };
   for (const name of catalogued) {
     const section = data[name];

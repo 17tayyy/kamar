@@ -503,6 +503,7 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/settings/options", s.settingOptions)
 	paired("GET /api/settings/window", s.settingsWindow)
 	paired("POST /api/settings/one", s.saveSetting)
+	paired("POST /api/settings/tracker", s.saveTracker)
 	paired("POST /api/settings/repo", s.saveRepoPart)
 	paired("POST /api/settings/project", s.saveProjectPart)
 	paired("POST /api/settings/key", s.saveKeyPart)
