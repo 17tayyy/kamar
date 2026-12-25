@@ -319,65 +319,24 @@ func (s *Server) brainPush(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, fmt.Errorf("the request's JSON: %v", err))
 		return
 	}
-	pushed := make([]memory.Pushed, len(in.Uploads))
-	for i, u := range in.Uploads {
-		pushed[i] = memory.Pushed{Path: u.Path, Content: u.Content, Removed: u.Removed}
-	}
-	refused, err := s.brain().Refused(pushed)
+	moved, err := s.movedBy(in.Uploads)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	moved, err := s.movedBy(in.Uploads)
+	refused, err := s.refusedOf(in.Uploads, moved)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
 	results := make([]brainResult, len(in.Uploads))
 	changed := false
-	// checked says how one of the files goes before it is written: with why it is not, when it is not.
-	checked := func(u brainUpload) brainResult {
-		res := brainResult{Path: u.Path}
-		switch found := secrets.Scan(u.Content); {
-		case !synced(u.Path):
-			res.Error = "kamar keeps no file at " + u.Path
-		case u.Removed:
-		case len(u.Content) > wongmemory.MaxFileSize:
-			res.TooLarge = true
-			res.Error = fmt.Sprintf("a file of up to %d bytes", wongmemory.MaxFileSize)
-		case len(found) > 0:
-			res.Error = "it holds what looks like a secret: " + secrets.List(found)
-		case refused[u.Path] != nil:
-			res.Error = "it stays on this computer until it passes the brain's checks: " + refused[u.Path].Error()
-		}
-		return res
-	}
-	pairs := map[int]bool{}
+	// The notes that moved go first. waiting has the one that does not go up by the shelf it left and the one it went to.
+	pairs, waiting := map[int]bool{}, map[string]string{}
 	for from, to := range moved {
 		pairs[from], pairs[to] = true, true
-	}
-	for i, u := range in.Uploads {
-		if pairs[i] {
-			continue
-		}
-		res := checked(u)
-		if res.Error == "" {
-			op := map[bool]string{true: "remove", false: "push"}[u.Removed]
-			sha, err := s.Store.PutBrain(u.Path, u.write().Content, u.Base, writer(r), op)
-			switch {
-			case errors.Is(err, store.ErrConflict):
-				res.Conflict, res.Sha = true, sha
-			case err != nil:
-				res.Error = err.Error()
-			default:
-				res.Sha, changed = sha, true
-			}
-		}
-		results[i] = res
-	}
-	for from, to := range moved {
 		gone, made := in.Uploads[from], in.Uploads[to]
-		left, res := brainResult{Path: gone.Path}, checked(made)
+		left, res := brainResult{Path: gone.Path}, checked(made, refused)
 		if res.Error == "" {
 			stale, err := s.Store.PutMoved(made.write(), gone.write(), writer(r))
 			switch {
@@ -402,12 +361,118 @@ func (s *Server) brainPush(w http.ResponseWriter, r *http.Request) {
 				left.Error = "it stays on kamar, with what the user said of it, until " + made.Path + ", where it moved, can go up"
 			}
 		}
+		if left.Conflict || left.Error != "" {
+			waiting[pathpkg.Dir(gone.Path)], waiting[pathpkg.Dir(made.Path)] = made.Path, made.Path
+		}
 		results[from], results[to] = left, res
+	}
+	for i, u := range in.Uploads {
+		if pairs[i] {
+			continue
+		}
+		res := checked(u, refused)
+		if note := waiting[pathpkg.Dir(u.Path)]; res.Error == "" && note != "" && pathpkg.Base(u.Path) == memory.Index {
+			// The index of the computer has the note where it moved it, which kamar does not.
+			res.Error = "it waits for the next sync, as " + note + " does"
+		}
+		if res.Error == "" {
+			op := map[bool]string{true: "remove", false: "push"}[u.Removed]
+			sha, err := s.Store.PutBrain(u.Path, u.write().Content, u.Base, writer(r), op)
+			switch {
+			case errors.Is(err, store.ErrConflict):
+				res.Conflict, res.Sha = true, sha
+			case err != nil:
+				res.Error = err.Error()
+			default:
+				res.Sha, changed = sha, true
+			}
+		}
+		results[i] = res
 	}
 	if changed {
 		s.Hub.Publish(Event{Type: "changed"})
 	}
 	reply(w, http.StatusOK, map[string]any{"results": results})
+}
+
+// checked says how a file a computer pushes goes before it is written: with why it is not, when it is not. refused are the
+// notes that do not pass the brain's checks.
+func checked(u brainUpload, refused map[string]error) brainResult {
+	res := brainResult{Path: u.Path}
+	switch found := secrets.Scan(u.Content); {
+	case !synced(u.Path):
+		res.Error = "kamar keeps no file at " + u.Path
+	case u.Removed:
+	case len(u.Content) > wongmemory.MaxFileSize:
+		res.TooLarge = true
+		res.Error = fmt.Sprintf("a file of up to %d bytes", wongmemory.MaxFileSize)
+	case len(found) > 0:
+		res.Error = "it holds what looks like a secret: " + secrets.List(found)
+	case refused[u.Path] != nil:
+		res.Error = "it stays on this computer until it passes the brain's checks: " + refused[u.Path].Error()
+	}
+	return res
+}
+
+// refusedOf says why the brain's checks refuse each note of a push that they do. A note of moved that cannot go up now,
+// with the file it moved to, stays out of the brain the others are checked against: none goes up with a link to a note
+// that waits, and those that moved wait for one another too.
+func (s *Server) refusedOf(uploads []brainUpload, moved map[int]int) (map[string]error, error) {
+	waits, why := map[int]bool{}, map[string]error{}
+	// Those moved from a version that is not kamar's any more wait whatever the checks say, and come out first.
+	for first := true; ; first = false {
+		var going []memory.Pushed
+		for i, u := range uploads {
+			if !waits[i] {
+				going = append(going, memory.Pushed{Path: u.Path, Content: u.Content, Removed: u.Removed})
+			}
+		}
+		refused, err := s.brain().Refused(going)
+		if err != nil {
+			return nil, err
+		}
+		settled := !first || len(moved) == 0
+		for from, to := range moved {
+			if waits[from] {
+				continue
+			}
+			gone, made := uploads[from], uploads[to]
+			goes := checked(made, refused).Error == ""
+			if first {
+				if goes, err = s.unchanged(gone, made); err != nil {
+					return nil, err
+				}
+			}
+			if goes {
+				continue
+			}
+			waits[from], waits[to], settled = true, true, false
+			if refused[made.Path] != nil {
+				why[made.Path] = refused[made.Path]
+			}
+		}
+		if settled {
+			maps.Copy(refused, why)
+			return refused, nil
+		}
+	}
+}
+
+// unchanged says whether kamar still has the version of a note that a computer moved, and nothing else where it moved it.
+func (s *Server) unchanged(gone, made brainUpload) (bool, error) {
+	f, err := s.Store.BrainFile(gone.Path)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	} else if f.Sha != gone.Base {
+		return false, nil
+	}
+	f, err = s.Store.BrainFile(made.Path)
+	if errors.Is(err, store.ErrNotFound) {
+		return true, nil
+	}
+	return err == nil && f.Sha == store.Sha(made.Content), err
 }
 
 // movedBy finds, among the files a computer pushes, the notes the user corrected, or had forgotten, that it moved: each it

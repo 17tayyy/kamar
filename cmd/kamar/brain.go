@@ -217,7 +217,11 @@ func (b brainSync) pull(ctx context.Context, st *brainState) (did pulled, err er
 					return did, err
 				}
 			}
-			if _, archived := memory.ShelfOf(moved); moved != "" && !archived {
+			if _, archived := memory.ShelfOf(moved); moved != "" && archived {
+				if err := b.dropArchived(moved); err != nil {
+					return did, err
+				}
+			} else if moved != "" {
 				shelves[path.Dir(moved)] = true
 			}
 			switch {
@@ -348,6 +352,23 @@ func (b brainSync) setAsideMoved(ctx context.Context, st *brainState, rel string
 		return "", err
 	}
 	return at, os.Remove(filepath.Join(b.dir, filepath.FromSlash(at)))
+}
+
+// dropArchived takes a note that is no more in a shelf's archive out of the archive's index, which is not written again
+// from its notes as a shelf's is.
+func (b brainSync) dropArchived(rel string) error {
+	index := filepath.Join(b.dir, filepath.FromSlash(path.Dir(rel)), memory.Index)
+	data, err := os.ReadFile(index)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	text := brain.WithoutIndexEntry(string(data), path.Base(rel))
+	if text == "" {
+		return os.Remove(index)
+	}
+	return os.WriteFile(index, []byte(text), 0o644)
 }
 
 // likeAnother says whether the new file at to is more like another note that went from here than like the one that was

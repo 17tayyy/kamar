@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -975,6 +976,63 @@ func TestASessionThatEndsDoesNotBringBackWhatTheUserSaidOfANoteItMovedMeanwhile(
 				}
 			})
 		}
+	}
+}
+
+func TestTheNotesAndIndexesOfASessionThatRenamedACorrectedNoteDoNotCountOnItsNewName(t *testing.T) {
+	const from, alerts = "projects/acme/webhook-retries.md", "projects/ops/webhook-alerts.md"
+	// A shelf's index names its preferences, and only counts its pitfalls.
+	listed := strings.NewReplacer("kind: pitfall", "kind: preference", "project:web", "project:ops")
+	retries, alert := listed.Replace(retriesNote), listed.Replace(alertsNote)
+	const tea = "---\nname: tea\ndescription: They drink it without milk\nkind: preference\nscope: project:web\n---\n\nGreen.\n"
+	for name, m := range map[string]struct{ to, link string }{
+		"renamed":  {"acme/failed-webhooks", "[[failed-webhooks]]"},
+		"moved":    {"web/failed-webhooks", "[[failed-webhooks]]"},
+		"archived": {"acme/archive/webhook-retries", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			st, dir, sync := syncedBrain(t, map[string]string{"acme/webhook-retries": retries, "ops/webhook-alerts": alert + "\nSee [[webhook-retries]].\n", "web/tea": tea})
+			sync()
+			if _, _, err := (memory.Brain{Store: st}).Correct("phone", from, "Five times.", false); err != nil {
+				t.Fatal(err)
+			}
+			here, to := filepath.Join(dir, "acme", "webhook-retries.md"), filepath.Join(dir, filepath.FromSlash(m.to)+".md")
+			if m.link == "" {
+				if out, err := execute(t, "--brain", filepath.Dir(dir), "note", "archive", "webhook-retries"); err != nil {
+					t.Fatalf("%v\n%s", err, out)
+				}
+			} else {
+				os.WriteFile(to, []byte(renamedHere["renamed"](retries)), 0o644)
+				os.Remove(here)
+				os.WriteFile(filepath.Join(dir, "ops", "webhook-alerts.md"), []byte(alert+"\nSee "+m.link+".\n"), 0o644)
+			}
+			holds := func(when string) {
+				t.Helper()
+				files, _ := st.BrainFiles()
+				for _, f := range files {
+					if file := path.Base(m.to) + ".md"; path.Dir(f.Path) == path.Dir("projects/"+m.to) && path.Base(f.Path) == memory.Index && strings.Contains(string(f.Content), "("+file+")") {
+						t.Errorf("%s, %s has the note where it is not:\n%s", when, f.Path, f.Content)
+					}
+				}
+				if f, _ := st.BrainFile("projects/acme/MEMORY.md"); !strings.Contains(string(f.Content), "(webhook-retries.md)") {
+					t.Errorf("%s, the index of its shelf has it no more:\n%s", when, f.Content)
+				}
+				if f, _ := st.BrainFile(alerts); !strings.Contains(string(f.Content), "[[webhook-retries]]") {
+					t.Errorf("%s, the note that links to it =\n%s", when, f.Content)
+				}
+			}
+			holds("before the session ended")
+			sessionEnds(t, dir)
+			holds("once the session ended")
+			sync()
+			holds("after the next sync")
+			if _, err := os.Stat(to); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("it stays on this computer: %v", err)
+			}
+			if data, _ := os.ReadFile(filepath.Join(filepath.Dir(to), memory.Index)); strings.Contains(string(data), "("+filepath.Base(to)+")") {
+				t.Errorf("this computer's index still has it:\n%s", data)
+			}
+		})
 	}
 }
 

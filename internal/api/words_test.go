@@ -191,3 +191,120 @@ func TestAPushOfANoteMovedFromAVersionKamarHasNoMoreWaitsWhole(t *testing.T) {
 		}
 	}
 }
+
+func TestNothingAPushWritesCountsOnAMovedNoteThatWaits(t *testing.T) {
+	const from, ship, call = "projects/acme/deploy.md", "projects/ops/ship.md", "projects/ops/call.md"
+	const left, went = "projects/acme/MEMORY.md", "projects/ops/MEMORY.md"
+	ships := strings.NewReplacer("name: deploy", "name: ship", "project:acme", "project:ops").Replace(deploy)
+	const calls = "---\nname: call\ndescription: Who answers at night\nkind: preference\nscope: project:ops\n---\n\nWhoever is on duty.\n"
+	for name, c := range map[string]struct {
+		say  func(memory.Brain) error
+		knew bool
+		made string
+	}{
+		"corrected meanwhile": {say: func(b memory.Brain) error { _, _, err := b.Correct("phone", from, "By hand.", false); return err }, made: ships},
+		"forgotten meanwhile": {say: func(b memory.Brain) error { _, _, err := b.Forget("phone", from); return err }, made: ships},
+		"refused where it moved": {say: func(b memory.Brain) error { _, _, err := b.Correct("phone", from, "By hand.", false); return err }, knew: true,
+			made: ships + "\nSee [[nowhere]].\n"},
+		"known, and it goes": {say: func(b memory.Brain) error { _, _, err := b.Correct("phone", from, "By hand.", false); return err }, knew: true, made: ships},
+	} {
+		t.Run(name, func(t *testing.T) {
+			k := setup(t)
+			k.pair()
+			b := memory.Brain{Store: k.s.Store}
+			for shelf, text := range map[string]string{"acme": deploy, "ops": calls} {
+				if _, err := b.Create(shelf, []byte(text), "PC"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := b.Create("acme", []byte(pager), "PC"); err != nil {
+				t.Fatal(err)
+			}
+			had, _ := k.s.Store.BrainFile(from)
+			if err := c.say(b); err != nil {
+				t.Fatal(err)
+			}
+			if c.knew {
+				had, _ = k.s.Store.BrainFile(from)
+			}
+			was := map[string]string{}
+			for _, p := range []string{from, "projects/acme/pager.md", call, left, went} {
+				f, _ := k.s.Store.BrainFile(p)
+				was[p] = f.Sha
+			}
+			linked, _ := k.s.Store.BrainFile("projects/acme/pager.md")
+			// The session gives the note another name on another shelf, has the one that linked to it follow, and changes one that has
+			// nothing to do with it.
+			uploads := []brainUpload{
+				{Path: left, Base: was[left], Content: []byte("- [pager](pager.md)\n")},
+				{Path: from, Base: had.Sha, Removed: true},
+				{Path: linked.Path, Base: linked.Sha, Content: []byte(string(linked.Content) + "\nFirst, [[ship]].\n")},
+				{Path: went, Base: was[went], Content: []byte("- [call](call.md)\n- [ship](ship.md)\n")},
+				{Path: call, Base: was[call], Content: []byte(calls + "\nAnd their second.\n")},
+				{Path: ship, Content: []byte(c.made)},
+			}
+			push, _ := json.Marshal(map[string]any{"uploads": uploads})
+			var got struct{ Results []brainResult }
+			code, body := k.do("POST", "/api/brain/push", string(push))
+			if json.Unmarshal([]byte(body), &got); code != 200 || len(got.Results) != len(uploads) {
+				t.Fatalf("the push = %d %s", code, body)
+			}
+			goes := name == "known, and it goes"
+			for i, u := range uploads {
+				res := got.Results[i]
+				f, err := k.s.Store.BrainFile(u.Path)
+				if wrote := res.Error == "" && !res.Conflict; res.Path != u.Path || wrote != (goes || u.Path == call) {
+					t.Errorf("%s = %+v", u.Path, res)
+				} else if wrote && !u.Removed && string(f.Content) != string(u.Content) || wrote && u.Removed && err == nil {
+					t.Errorf("%s went up, and kamar has\n%s", u.Path, f.Content)
+				} else if !wrote && f.Sha != was[u.Path] {
+					t.Errorf("%s waits, and it is no more as it was on kamar:\n%s", u.Path, f.Content)
+				}
+			}
+			if !goes && (!strings.Contains(got.Results[2].Error, "ship") || !strings.Contains(got.Results[3].Error, "waits for the next sync, as "+ship)) {
+				t.Errorf("why they wait: %q and %q", got.Results[2].Error, got.Results[3].Error)
+			}
+		})
+	}
+}
+
+func TestAMovedNoteThatLinksToOneThatWaitsWaitsWithIt(t *testing.T) {
+	// The note that waits is on kamar where it was, and the other one may link to it there.
+	for link, goes := range map[string]bool{"[[ship]]": false, "[[deploy]]": true} {
+		k := setup(t)
+		k.pair()
+		b := memory.Brain{Store: k.s.Store}
+		for _, n := range []string{deploy, pager} {
+			if _, err := b.Create("acme", []byte(n), "PC"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		had, _ := k.s.Store.BrainFile("projects/acme/deploy.md")
+		for _, n := range []string{"deploy", "pager"} {
+			if _, _, err := b.Correct("phone", "projects/acme/"+n+".md", "By hand.", false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// It knew what the user said of the pager's note, and not of the other one.
+		knew, _ := k.s.Store.BrainFile("projects/acme/pager.md")
+		beeper := strings.NewReplacer("name: pager", "name: beeper", "[[deploy]]", link).Replace(string(knew.Content))
+		push, _ := json.Marshal(map[string]any{"uploads": []brainUpload{
+			{Path: "projects/acme/beeper.md", Content: []byte(beeper)},
+			{Path: knew.Path, Base: knew.Sha, Removed: true},
+			{Path: "projects/acme/ship.md", Content: []byte(strings.Replace(deploy, "name: deploy", "name: ship", 1))},
+			{Path: had.Path, Base: had.Sha, Removed: true},
+		}})
+		var got struct{ Results []brainResult }
+		code, body := k.do("POST", "/api/brain/push", string(push))
+		if json.Unmarshal([]byte(body), &got); code != 200 || len(got.Results) != 4 || got.Results[2].Error == "" || !got.Results[3].Conflict {
+			t.Fatalf("%s, the push = %d %s", link, code, body)
+		}
+		if (got.Results[0].Error == "") != goes || (got.Results[1].Error == "") != goes || !goes && !strings.Contains(got.Results[0].Error, "[[ship]]") {
+			t.Errorf("%s, the note that links to it = %+v and %+v", link, got.Results[0], got.Results[1])
+		}
+		at := map[bool]string{true: "projects/acme/beeper.md", false: knew.Path}[goes]
+		if w, err := k.s.Store.WordsOn(at); err != nil || w == nil {
+			t.Errorf("%s, the words are not on %s: %v", link, at, err)
+		}
+	}
+}
