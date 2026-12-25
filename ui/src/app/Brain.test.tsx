@@ -417,6 +417,7 @@ test("a note opened from a work goes back to it, on any page, and from there to 
   // On the history, what the work was opened from is still behind it.
   expect(openOver("note:me/a.md", "/tasks?work=t5&of=release:acme/shop@v1")).toBe("/tasks?work=note:me/a.md&of=t5&of=release:acme/shop@v1");
   expect(openOver("t1", "/tasks?work=note:me/a.md&of=t1&of=release:acme/shop@v1")).toBe("/tasks?work=t1&of=note:me/a.md&of=release:acme/shop@v1");
+  expect(openOver("note:me/a.md", "/settings/performance?week=2026-10-05&work=t5")).toBe("/settings/performance?week=2026-10-05&work=note:me/a.md&of=t5");
   expect(openOver("note:me/a.md", "/chat/c1")).toBe("/brain?work=note:me/a.md");
 });
 

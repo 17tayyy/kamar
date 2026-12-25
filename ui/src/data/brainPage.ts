@@ -198,7 +198,7 @@ export const noteRef = (id: string) => id.slice(5);
 export const noteAsks = (ref: string) => "/brain/note?ref=" + encodeURIComponent(ref);
 
 // The pages something opens beside.
-const besides = ["/", "/pulls", "/tasks", "/schedules", brainHome];
+const besides = ["/", "/pulls", "/tasks", "/schedules", "/settings/performance", brainHome];
 
 const fromsOf = (all: URLSearchParams) => all.getAll("of");
 

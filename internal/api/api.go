@@ -227,6 +227,7 @@ func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
 // would want to know.
 func (s *Server) watch(ctx context.Context, every time.Duration) {
 	last, _ := s.Store.Version()
+	byOthers := s.Config.ByOthers()
 	board := ""
 	var lapsed, summed, released time.Time
 	s.lookForNews(ctx)
@@ -263,6 +264,11 @@ func (s *Server) watch(ctx context.Context, every time.Duration) {
 			looked = time.Now()
 			s.lookForNews(ctx)
 		}
+		// What this kamar saves of its settings, whoever saved it tells.
+		if n := s.Config.ByOthers(); n != byOthers {
+			byOthers = n
+			s.Hub.Publish(Event{Type: "changed"})
+		}
 		board = s.hearBoard(board)
 	}
 }
@@ -292,6 +298,7 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/prs/merged", s.getMergedPrs)
 	paired("GET /api/history", s.getHistory)
 	paired("GET /api/auto", s.getAuto)
+	paired("GET /api/performance", s.getPerformance)
 	paired("GET /api/history/to-release", s.getHistoryToRelease)
 	paired("GET /api/work/{id}", s.getWork)
 	paired("GET /api/work/{owner}/{name}/{number}", s.getPullWork)
@@ -490,6 +497,8 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/settings", s.getSettings)
 	paired("POST /api/settings", s.saveSettings)
 	paired("GET /api/settings/options", s.settingOptions)
+	paired("GET /api/settings/window", s.settingsWindow)
+	paired("POST /api/settings/one", s.saveSetting)
 	paired("GET /api/settings/found", s.found)
 	paired("POST /api/settings/repos", s.addRepos)
 	paired("POST /api/settings/repos/update", s.updateRepo)

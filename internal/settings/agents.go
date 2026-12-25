@@ -36,13 +36,17 @@ func agentOptions() []Option {
 	var out []Option
 	for _, name := range config.AgentNames {
 		txt, def := agentTexts[name], config.DefaultAgentRun(name)
+		// Those who write and review the code are at hand, the rest folded.
+		folded := name != config.AgentTask && name != config.AgentReviewer
 		out = append(out,
 			Option{Key: "agents." + name + ".model", Page: PageFactory, Advanced: true,
+				Section: SectionAgents, Folded: folded, Takes: Takes{Kind: KindText, Form: FormModel, Max: config.MaxModel},
 				En: Text{Label: "Model of " + txt.en, Default: def.Model,
 					Desc: fmt.Sprintf("The Claude model of %s, such as opus, sonnet or %s. kamar passes it to Claude Code on each of its runs.", txt.enDoes, config.DefaultModel)},
 				Es: Text{Label: "Modelo " + txt.es, Default: def.Model,
 					Desc: fmt.Sprintf("El modelo de Claude con el que corre %s, como opus, sonnet o %s. kamar se lo pasa a Claude Code en cada ejecución.", txt.esDoes, config.DefaultModel)}},
 			Option{Key: "agents." + name + ".effort", Page: PageFactory, Advanced: true,
+				Section: SectionAgents, Folded: folded, Takes: oneOf(config.Efforts...),
 				En: Text{Label: "Effort of " + txt.en, Default: def.Effort,
 					Desc: fmt.Sprintf("The effort of %s, from low to max. More effort spends more of the plan on each run.", txt.enDoes)},
 				Es: Text{Label: "Esfuerzo " + txt.es, Default: def.Effort,

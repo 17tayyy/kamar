@@ -1,5 +1,6 @@
 import type { NoteUtility } from "~/data/brain";
 import { askOf, brainAddress, brainHome, isNote, noteRef, noteWork } from "~/data/brainPage";
+import { isNotes, notesAddress } from "~/data/performance";
 import { locale, t, type Key } from "~/i18n";
 import { newAppKey, stored } from "~/lib/stored";
 
@@ -48,16 +49,14 @@ export function notesMoved(to: string): string {
   const work = new URLSearchParams(search).get("work") || "";
   if (isNote(work)) return work.endsWith(".md") ? notePath(noteRef(work)) : findPath(noteRef(work));
   const { q, by } = askOf(to);
-  if (by) return performancePath + "?tab=notes";
+  if (by) return notesAddress;
   return q ? findPath(q) : brainPath;
 }
 
-// How the notes serve is a tab of the performance in the app of before, and lists of the brain's page in the new one.
-export const performancePath = "/settings/performance";
-
-export function performanceMoved(to: string): string {
-  const [page, search = ""] = to.split("#")[0].split("?");
-  return page === performancePath && isNew() && new URLSearchParams(search).get("tab") === "notes" ? brainAddress({ by: "useful" }) : to;
+// servingMoved is where the tab of how the notes serve opens in the app that is on: the new one has them in the lists of
+// the brain's page.
+export function servingMoved(to: string): string {
+  return isNew() && isNotes(to.split("#")[0]) ? brainAddress({ by: "useful" }) : to;
 }
 
 // reasonName is why a note a task learned was not kept or waits, in words. One this version does not know is said as

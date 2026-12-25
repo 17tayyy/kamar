@@ -1,11 +1,13 @@
 import { Brain, Gauge, GitPullRequest, History, Repeat, SquareKanban, type LucideIcon } from "lucide-react";
 import { createElement, type ReactNode } from "react";
+import { seldom } from "~/data/api";
 import type { FrameData } from "~/data/frame";
 import { moved } from "~/router";
 import { brainPath } from "~/work/notes";
 import { autoMoved } from "~/data/auto";
 import { brainAsks, brainHome } from "~/data/brainPage";
 import { historyAddress, historyPath } from "~/data/history";
+import { performanceLeft, performanceMoved, performancePath } from "~/data/performance";
 import { prsPath } from "~/data/prs";
 import { AutoPage, AutoTop } from "./Auto";
 import { useAutoBeside } from "./autoView";
@@ -16,6 +18,8 @@ import { useBrainBeside } from "./brainView";
 import { HistoryPage, HistoryTop } from "./History";
 import { useHistoryBeside } from "./historyView";
 import { OpenTask } from "./OpenTask";
+import { PerformancePage } from "./Performance";
+import { usePerformanceBeside } from "./performanceView";
 import { PrsPage, PrsTop } from "./Prs";
 import { usePrsBeside } from "./prsView";
 
@@ -27,14 +31,14 @@ export interface AppPage {
   icon: LucideIcon;
   // has says which other addresses are of the page.
   has: (path: string) => boolean;
-  // moved is where an address of the page of before opens, while the page is not made.
-  moved?: (address: string) => string | undefined;
   whole?: Whole;
 }
 
 export interface Whole {
   // path is what it asks kamar for, by its address and the project of the bar when it takes them.
   path: string | ((address: string, project: string) => string);
+  // pace is how often it is asked for again at most, in milliseconds, when what it answers takes kamar more to say.
+  pace?: number;
   show: (data: never, frame: FrameData) => ReactNode;
   // top is what the page puts in its header: on a computer, and with phoneTop on a phone too.
   top?: (data: never) => ReactNode;
@@ -42,6 +46,8 @@ export interface Whole {
   phoneTop?: boolean | "words";
   // moved is where an address opens that the page of before had with what follows its path.
   moved?: (address: string) => string | undefined;
+  // left is its address without what only goes with the project of the bar, once another is chosen.
+  left?: (address: string) => string | undefined;
   // own is what the page draws itself at an address under its own, where the page of before is drawn if it draws nothing.
   own?: (path: string) => ReactNode;
   // useBeside is what a work open beside the page takes from it; without it, none opens there.
@@ -140,7 +146,20 @@ export const appPages: AppPage[] = [
       useBeside: useBrainBeside,
     },
   },
-  { name: "performance", to: "/settings/performance", icon: Gauge, has: under("/settings/performance"), moved: elsewhere },
+  {
+    name: "performance",
+    to: "/settings/performance",
+    icon: Gauge,
+    has: under("/settings/performance"),
+    whole: {
+      path: performancePath,
+      pace: seldom,
+      show: (data, frame) => createElement(PerformancePage, { data, frame }),
+      moved: (address) => performanceMoved(address) ?? elsewhere(address),
+      left: performanceLeft,
+      useBeside: usePerformanceBeside,
+    },
+  },
 ];
 
 // On a phone these have a tab at the foot, and the others are under More.

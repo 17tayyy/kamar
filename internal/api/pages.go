@@ -186,7 +186,7 @@ func (s *Server) commentPage(w http.ResponseWriter, r *http.Request) {
 // pageCommentMessage is how a comment reaches the agent that published the page.
 func pageCommentMessage(p store.Page, c store.PageComment) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "<kamar-page-comment page=%q version=\"%d\"", p.ID, c.Version)
+	fmt.Fprintf(&b, "%s%q version=\"%d\"", store.PageCommentOpens, p.ID, c.Version)
 	if c.Spot != "" {
 		fmt.Fprintf(&b, " spot=%q", c.Spot)
 	}
@@ -196,7 +196,7 @@ func pageCommentMessage(p store.Page, c store.PageComment) string {
 	} else {
 		b.WriteString(", on all of it")
 	}
-	fmt.Fprintf(&b, ":\n%s\n</kamar-page-comment>\n", c.Text)
+	fmt.Fprintf(&b, ":\n%s%s\n", c.Text, store.PageCommentCloses)
 	b.WriteString("Publish its next version with publish_page and the page's id when the comment asks for a change; " +
 		"get_page_comments reads them all.")
 	return b.String()

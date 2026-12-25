@@ -134,6 +134,33 @@ func Assess(s *store.Store, r config.Repo, p store.Pull) Verdict {
 	return v
 }
 
+// keepMiss keeps the first condition a merged pull request of a task did not meet to go in on its own, as kamar first sees
+// it merged, with its brief, which only the whole pull request has.
+func (w *Watcher) keepMiss(r config.Repo, name string, number int) error {
+	if _, kept, err := w.Store.MergeMissOf(name, number); err != nil || kept {
+		return err
+	}
+	p, err := w.Store.GetPull(name, number)
+	if err != nil {
+		return err
+	}
+	m := store.MergeMiss{Repo: name, Number: number, Task: p.TaskID, At: *p.Pull.Merged}
+	alone, _, err := w.Store.Flag(MergedAlone + p.TaskID)
+	if err != nil {
+		return err
+	}
+	if alone != name+"#"+strconv.Itoa(number) {
+		v := Assess(w.Store, r, p)
+		switch {
+		case v.Mode == config.AutoMergeOff:
+			m.Code = store.MissOff
+		case len(v.Missing) > 0:
+			m.Code, m.Detail = v.Missing[0].Code, v.Missing[0].Detail
+		}
+	}
+	return w.Store.KeepMergeMiss(m)
+}
+
 // OnlyWaits says whether nothing is missing but what still runs to end.
 func OnlyWaits(missing []Missing) bool {
 	return !slices.ContainsFunc(missing, func(m Missing) bool { return m.Code != MissChecks || m.Detail != "pending" && m.Detail != "rechecking" })

@@ -1,6 +1,6 @@
 //go:build unix
 
-package github
+package config
 
 import (
 	"os"
@@ -8,7 +8,8 @@ import (
 	"syscall"
 )
 
-func lock(path string) (func(), error) {
+// Lock waits for the file at path to be free of any other kamar on this computer, and holds it until it is let go.
+func Lock(path string) (func(), error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
@@ -18,7 +19,7 @@ func lock(path string) (func(), error) {
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
 		f.Close()
-		return nil, err
+		return nil, &os.PathError{Op: "lock", Path: path, Err: err}
 	}
 	return func() {
 		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
