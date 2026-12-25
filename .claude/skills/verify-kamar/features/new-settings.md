@@ -73,12 +73,15 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
   leaves the same file.
 - **Projects the seed has not.** Clone `$RUN/src/demo` beside it and write the copies in the run's `kamar.yaml`: two with one
   `project:`, one with no `gates:` and one whose folder is not there. A `package.json` with a `test` script gives a check that was
-  seen in its files. A few seconds later the list says "goes in alone in 1 of 2", the proposal that waits and what kamar does not
-  find. Written with a program, `brain: {off: true}` has to keep `off` as it is: `false` there is a `kamar.yaml` that is wrong.
+  seen in its files. A few seconds later the list says "goes in alone in 1 of 2" and what kamar does not find, and the Checks of
+  the one with none, where the proposal of an agent stands (`[data-note=proposal]`); the list only says one that is ready. Written with a program, `brain: {off: true}` has to keep `off` as it is: `false` there is a `kamar.yaml` that is wrong.
 - **The addresses of a repository.** With `<source>` escaped as `encodeURIComponent` does, `goto=/settings/repos/<source>/quality`
   and `/secrets`, and `goto=/settings/secrets?repo=<source>`, open that project in the window; `/settings/repos/<source>` is still its page.
 - **A name that is taken.** `'fill=[aria-label="Name of the project"]::<another>' press=Enter 'expect=[aria-live=polite]::already'`:
   the field has again the name it had.
+- **Several folders, and a key without addresses.** Not run yet: it is written from the tests of the window. `'fill=[aria-label="Add a folder"]::pay/**, prices/**' press=Enter
+  'wait=[data-path="prices/**"]'` adds two. On a key with addresses, `'fill=[aria-label="Addresses it goes to"]::' press=Enter
+  'wait=[data-confirm]'` asks before the agents get its value, and "Cancel" leaves those it had.
 - **Two of a repository at once.** `$V api POST /settings/repo '{"source":"<source>","gate":{"name":"a","command":"make a"}}' & $V api POST
   /settings/repo '{"source":"<source>","gate":{"name":"b","command":"make b"}}' & $V mcp base edit_repo
   '{"repo":"demo","base":"develop"}'; wait`: the three are there.

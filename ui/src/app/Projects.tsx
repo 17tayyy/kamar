@@ -101,9 +101,9 @@ function List({ projects }: { projects: ProjectNow[] }) {
               )}
             </span>
             {p.repos.map((r) =>
-              r.missing || r.proposal ? (
+              r.missing || r.proposal === "ready" ? (
                 <span className="mt-px block wrap-anywhere text-app-amber text-app-sm phone:text-app" data-warns={r.name} key={r.source}>
-                  {[r.missing && t("set.p.missing", { repo: r.name }), r.proposal && t("set.p.proposal", { repo: r.name })].filter(Boolean).join(" · ")}
+                  {[r.missing && t("set.p.missing", { repo: r.name }), r.proposal === "ready" && t("set.p.proposal", { repo: r.name })].filter(Boolean).join(" · ")}
                 </span>
               ) : null,
             )}
@@ -159,11 +159,13 @@ function Project({ data, project, r, seek }: { data: SettingsData; project: Proj
       <Alone r={r} />
       <Part title={t("set.p.gates")}>
         {r.proposal && (
-          <Note name="proposal">
-            {t("set.p.proposal", { repo: r.name })}{" "}
-            <a className={cn(under, focus)} {...link(page + "/agents")}>
-              {t("set.p.proposalGo")}
-            </a>
+          <Note name="proposal" quiet={r.proposal === "detecting"}>
+            {t(proposalSays[r.proposal], { repo: r.name })}{" "}
+            {r.proposal !== "detecting" && (
+              <a className={cn(under, focus)} {...link(page + "/agents")}>
+                {t(r.proposal === "ready" ? "set.p.proposalGo" : "set.p.proposalWhy")}
+              </a>
+            )}
           </Note>
         )}
         <Checks r={r} />
@@ -198,8 +200,14 @@ function Project({ data, project, r, seek }: { data: SettingsData; project: Proj
   );
 }
 
-const Note = ({ name, children }: { name: string; children: ReactNode }) => (
-  <p className="mb-2 wrap-anywhere rounded-app-row bg-app-amber-soft px-3 py-2 text-app-amber text-app-sm phone:text-app" data-note={name}>
+// Where the proposal of an agent stands: only the one that is ready waits for the user.
+const proposalSays = { ready: "set.p.proposal", detecting: "set.p.proposalReading", failed: "set.p.proposalFailed" } as const;
+
+const Note = ({ name, quiet, children }: { name: string; quiet?: boolean; children: ReactNode }) => (
+  <p
+    className={cn("mb-2 wrap-anywhere rounded-app-row px-3 py-2 text-app-sm phone:text-app", quiet ? "bg-app-soft text-app-mut" : "bg-app-amber-soft text-app-amber")}
+    data-note={name}
+  >
     {children}
   </p>
 );

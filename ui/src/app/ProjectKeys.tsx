@@ -14,6 +14,9 @@ import { Says, SetLine } from "./SettingsRow";
 
 const hostsIn = (text: string) => text.split(/[\s,]+/).filter(Boolean);
 
+// hostsSay is what a key does with addresses and without them, which is whether the agents get its value.
+const hostsSay = (checksOnly?: boolean) => t(checksOnly ? "set.p.keyHostsChecks" : "set.p.keyHostsSays");
+
 // Keys are those of a repository by their name. What one is goes to kamar once, and is never shown again nor kept here.
 export function Keys({ r, header }: { r: RepoNow; header: string }) {
   const [adding, setAdding] = useState(false);
@@ -46,6 +49,11 @@ function OneKey({ source, k, header }: { source: string; k: KeyNow; header: stri
     // What was written stays in its field until kamar has it.
     if (await save({ value: value.trim() })) setValue("");
     setBusy(false);
+  };
+  const sendTo = (hosts: string[]) => {
+    if (hosts.length || !k.hosts.length || k.checks_only) return void save({ hosts });
+    // Its field emptied, as to copy another address there, is not yet a value given to the agents.
+    askSure({ title: t("set.p.keyOpen", { name: k.name }), says: t("set.p.keyOpenSays"), yes: t("set.p.keyOpenYes"), run: () => save({ hosts }) });
   };
   const remove = () => askSure({ title: t("set.p.keyRemove", { name: k.name }), says: t("set.p.keyRemoveSays"), yes: t("common.remove"), run: () => save({ remove: true }) });
   return (
@@ -85,14 +93,8 @@ function OneKey({ source, k, header }: { source: string; k: KeyNow; header: stri
               {t("set.p.keySave")}
             </button>
           </form>
-          <Named label={t("set.p.keyHosts")}>
-            <Written
-              className="font-mono"
-              label={t("set.p.keyHosts")}
-              placeholder="api.example.com"
-              save={(text) => void save({ hosts: hostsIn(text) })}
-              value={k.hosts.join(", ")}
-            />
+          <Named label={t("set.p.keyHosts")} says={hostsSay(k.checks_only)}>
+            <Written className="font-mono" label={t("set.p.keyHosts")} placeholder="api.example.com" save={(text) => sendTo(hostsIn(text))} value={k.hosts.join(", ")} />
           </Named>
           <Named label={t("set.p.keyHeader")} off={!k.hosts.length}>
             <Written className="font-mono" label={t("set.p.keyHeader")} placeholder={header} save={(text) => void save({ header: text.trim() })} value={k.header} />
@@ -124,7 +126,7 @@ function NewKey({ source, header: usual, close }: { source: string; header: stri
       <Named label={t("set.p.keyValue")}>
         <Typed label={t("set.p.keyValue")} secret set={setValue} value={value} />
       </Named>
-      <Named label={t("set.p.keyHosts")}>
+      <Named label={t("set.p.keyHosts")} says={hostsSay(hiddenFromAgent(name))}>
         <Typed label={t("set.p.keyHosts")} placeholder="api.example.com" set={setHosts} value={hosts} />
       </Named>
       <Named label={t("set.p.keyHeader")} off={!to.length}>

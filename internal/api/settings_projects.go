@@ -45,7 +45,8 @@ type repoNow struct {
 	Name   string `json:"name"`
 	// Missing says kamar did not find it the last time it looked.
 	Missing bool `json:"missing,omitempty"`
-	// Proposal is where what an agent proposed for its setup and checks stands, while it is not decided.
+	// Proposal is where what an agent proposes for its setup and checks stands, while it is not decided: "detecting", while
+	// it reads the repository, "ready", which waits for the user, or "failed".
 	Proposal  string    `json:"proposal,omitempty"`
 	AutoMerge bool      `json:"automerge"`
 	Protected []string  `json:"protected"`
@@ -323,17 +324,18 @@ func (in repoChange) apply(c *config.Config) error {
 }
 
 func (in repoChange) protect(r *config.Repo) error {
-	add, drop := strings.TrimSpace(in.Protect), strings.TrimSpace(in.Unprotect)
-	if add == "" && drop == "" {
+	// Several are written with commas, as those of a check: kept as one, it would be a path that no file has.
+	add, drop := nonEmpty(strings.Split(in.Protect, ",")), strings.TrimSpace(in.Unprotect)
+	if len(add) == 0 && drop == "" {
 		return nil
 	}
+	if bad := (gates.Gate{Paths: add}).BadPath(); bad != "" {
+		return no("path", fmt.Sprintf("%q is not a path or a glob such as backend/**", bad), map[string]any{"path": bad})
+	}
 	paths := protectedOf(*r)
-	if add != "" {
-		if bad := (gates.Gate{Paths: []string{add}}).BadPath(); bad != "" {
-			return no("path", fmt.Sprintf("%q is not a path or a glob such as backend/**", bad), map[string]any{"path": bad})
-		}
-		if !slices.Contains(paths, add) {
-			paths = append(paths, add)
+	for _, p := range add {
+		if !slices.Contains(paths, p) {
+			paths = append(paths, p)
 		}
 	}
 	if drop != "" {

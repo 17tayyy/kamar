@@ -107,6 +107,15 @@ func TestTheWindowHasEachProjectWithItsRepositories(t *testing.T) {
 	if theme.Name != "acme/theme" || theme.Proposal != "ready" || theme.AutoMerge {
 		t.Errorf("the other = %+v", theme)
 	}
+	// It says where the proposal stands, as only the one that is ready waits for the user, and nothing once it is decided.
+	for state, want := range map[string]string{"detecting": "detecting", "failed": "failed", "dismissed": ""} {
+		if err := repos.SetSuggestion(k.s.Store, "https://github.com/acme/theme", repos.Suggestion{State: state}); err != nil {
+			t.Fatal(err)
+		}
+		if got := k.project("shop").Repos[1].Proposal; got != want {
+			t.Errorf("a proposal %s = %q, not %q", state, got, want)
+		}
+	}
 	// One with no project is its own, with its name, and one kamar does not find says so.
 	if p := k.project("theme"); p.Repos[0].Name != "other/theme" {
 		t.Errorf("the one with no project = %+v", p)
@@ -152,6 +161,13 @@ func TestEachPartOfARepositoryIsSavedAlone(t *testing.T) {
 	if want := append(slices.Clone(config.DefaultProtected), "backend/pay/**"); !slices.Equal(r.AutoMergeProtected, want) {
 		t.Errorf("its paths = %v, not %v", r.AutoMergeProtected, want)
 	}
+	// Several with commas are as many paths, and those it has already are not there twice.
+	k.mustPart(`"protect":" pay/**, prices/** ,, backend/pay/**"`)
+	if want := append(slices.Clone(config.DefaultProtected), "backend/pay/**", "pay/**", "prices/**"); !slices.Equal(k.repo().AutoMergeProtected, want) {
+		t.Errorf("several at once = %v, not %v", k.repo().AutoMergeProtected, want)
+	}
+	k.mustPart(`"unprotect":"pay/**"`)
+	k.mustPart(`"unprotect":"prices/**"`)
 	k.mustPart(`"unprotect":"backend/pay/**"`)
 	k.mustPart(`"automerge":false`)
 	k.mustPart(`"gate":{"was":"lint[web/**]=make lint","paths":[]}`)
@@ -213,6 +229,7 @@ func TestWhatKamarDoesNotTakeOfAProjectSaysWhy(t *testing.T) {
 	for fields, code := range map[string]string{
 		`"lines":0`:                                                      "lines",
 		`"protect":"a/[b"`:                                               "path",
+		`"protect":"web/**, a/[b"`:                                       "path",
 		`"unprotect":"pay/**"`:                                           "last_path",
 		`"gate":{"name":"x","command":" "}`:                              "gate_empty",
 		`"gate":{"name":"two words","command":"make"}`:                   "gate_name",

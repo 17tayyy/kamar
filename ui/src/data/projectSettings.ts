@@ -1,4 +1,4 @@
-import { gateSpec, parseGate } from "~/work/gate";
+import { gateSpec, parseGate, splitPaths } from "~/work/gate";
 import type { FrameData } from "./frame";
 import type { Change } from "./live";
 import { windowPath, type SettingsData } from "./settingsWindow";
@@ -21,7 +21,7 @@ export interface RepoNow {
   source: string;
   name: string;
   missing?: boolean;
-  proposal?: string;
+  proposal?: "detecting" | "ready" | "failed";
   automerge: boolean;
   protected: string[];
   lines: number;
@@ -97,7 +97,7 @@ function gatesWith(gates: GateNow[], { was, remove, ...to }: GateChange): GateNo
 // withPart is the repository with a change, as kamar will say it is.
 export function withPart(r: RepoNow, { protect, unprotect, gate, ...rest }: RepoPart): RepoNow {
   const next = { ...r, ...rest };
-  if (protect && !r.protected.includes(protect)) next.protected = [...r.protected, protect];
+  if (protect) next.protected = [...new Set([...r.protected, ...splitPaths(protect)])];
   if (unprotect) next.protected = next.protected.filter((p) => p !== unprotect);
   if (gate) {
     next.gates = gatesWith(r.gates, gate);

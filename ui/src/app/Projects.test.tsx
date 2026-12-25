@@ -176,6 +176,27 @@ test("one with several repositories says which is open, and what is of all of it
   expect(row("lines").querySelector("[inert]")).toBeNull();
 });
 
+test.each([
+  ["ready", ["acme/theme has a proposal waiting"], "acme/theme has a proposal waiting See it"],
+  ["detecting", [], "An agent is reading acme/theme to propose its checks "],
+  ["failed", [], "An agent could not read acme/theme to propose its checks See why"],
+  [undefined, [], undefined],
+] as const)("a proposal that is %s says so, and only one that is ready waits in the list", async (proposal, warns, note) => {
+  now.projects.projects[1].repos = [repoDouble("https://github.com/acme/theme", { proposal })];
+  await open("/pulls?settings=projects");
+  expect(all("[data-warns]").map((w) => w.textContent)).toEqual(warns);
+  await click($('[data-open-project="blog"]'));
+  expect($('[data-note="proposal"]')?.textContent).toBe(note);
+  expect($('[data-note="proposal"] a') !== null).toBe(proposal === "ready" || proposal === "failed");
+});
+
+test("several folders with commas are as many", async () => {
+  await open(inShop);
+  await write("Add a folder", "pay/**, prices/**");
+  expect(all("[data-path]").map((p) => p.dataset.path)).toEqual([".github/**", "pay/**", "prices/**"]);
+  expect(sent).toEqual([["/settings/repo", { source: shop, protect: "pay/**, prices/**" }]]);
+});
+
 test("each change is saved as it is pressed or its field left, and sends only its own", async () => {
   await open(inShop);
   await write("Add a folder", "pay/**");
@@ -295,6 +316,29 @@ test("a key is added, changed and taken out, and its value is never shown nor ke
   expect(document.body.innerHTML + JSON.stringify({ ...localStorage })).not.toContain("value-of");
 });
 
+test("a key says who gets its value, and is not given to the agents without asking", async () => {
+  await open(inShop);
+  await click($('[data-deed="new-key"]'));
+  const says = (within: string) => $(within + ' [data-says="field"]')!.textContent!;
+  expect(says("[data-new]")).toContain("Empty, the agents get its value. With an address they never see it");
+  await type(named("Name of the key"), "anthropic_api_key");
+  expect(says("[data-new]")).toContain("Empty, the checks and the setup get its value");
+  await click(all("[data-new] button").at(-1)!);
+
+  await click($('[data-key="PAYMENTS_KEY"] [data-deed="change"]'));
+  expect(says('[data-key="PAYMENTS_KEY"]')).toContain("Empty, the agents get its value");
+  await write("Addresses it goes to", "");
+  expect($("[data-confirm]")!.textContent).toContain("Give PAYMENTS_KEY to the agents?");
+  await click(all("[data-confirm] button").find((b) => b.textContent === "Cancel")!);
+  await settle(20);
+  expect([sent, named("Addresses it goes to").value]).toEqual([[], "pay.example.com"]);
+  await write("Addresses it goes to", "");
+  await click($('[data-confirm] [data-deed="sure"]'));
+  await settle(20);
+  expect(sent).toEqual([["/settings/key", { source: shop, name: "PAYMENTS_KEY", hosts: [] }]]);
+  expect($('[data-key="PAYMENTS_KEY"]')!.textContent).toContain("The agents get it in their environment");
+});
+
 test("half a key is let go with the window", async () => {
   await open(inShop);
   await click($('[data-deed="new-key"]'));
@@ -362,8 +406,14 @@ test("what an alert opens is in the window, and a repository that is gone says s
   const alert: Alert = { key: "k", kind: "guard", times: 3, since: "2026-12-20T10:00:00Z", at: "2026-12-20T10:00:00Z", why: "no", fix: "secret", source: shop };
   await open(alertSays(alert).to);
   expect(at()).toBe("/?settings=projects&settings-project=shop&settings-repo=acme%2Fshop#opt-keys");
-  await open(alertSays({ ...alert, kind: "secret_leak", name: "acme/shop" }).to);
+  // kamar says the repository by its short name too, which another one has.
+  now.projects.projects.push({ name: "other", author: "", repos: [repoDouble("https://github.com/other/shop")] });
+  const leak: Alert = { ...alert, kind: "secret_leak", fix: "leak", name: "shop" };
+  await open(alertSays(leak).to);
   expect(at()).toBe("/?settings=projects&settings-project=shop&settings-repo=acme%2Fshop#opt-keys");
+  await open(alertSays({ ...leak, source: "https://github.com/other/shop" }).to);
+  expect(at()).toBe("/?settings=projects&settings-project=other&settings-repo=other%2Fshop#opt-keys");
+  now.projects.projects.pop();
   await open("/settings/repos/gone/quality");
   expect($("[data-settings]")!.textContent).toContain("kamar no longer has gone");
   await click($("[data-to-projects]"));
