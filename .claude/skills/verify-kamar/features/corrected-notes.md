@@ -13,6 +13,7 @@ by that name or another, until the user recovers it. The app has no button for a
 - The rewriting: an agent with the model of `fix_notes`, once the plan lets agents start; it retries when it fails, and
   after the fifth failure the words stay in front. `POST /api/wong/notes/rewrite` asks for it again, after the fifth or
   without waiting for the next try. A note changed while the agent writes it counts as a failure: its next try reads it anew.
+  One renamed, moved or archived meanwhile is written where it is now, with no failure counted.
 - `POST /api/wong/notes/undo-correction`: the note as it was, rewritten or not; refused if it changed after.
 - Forgetting and recovering: `POST /api/wong/notes/forget` and `/recover`.
 - What the user said of a note: `GET /api/wong/words?path=<path>`, or every note's without `path`: the words, when, and
@@ -51,7 +52,8 @@ note at `rewriting`.
 - A task from before does not write over it: queue one that says `[ask] [learn]`, on the worker with
   `"machine":"verify-worker"`; once it is `waiting`, correct `projects/demo/greet-says-hello-twice.md` and answer it with
   `$V mcp answer answer_task '{"id":"<id>","answer":"yes"}'`. `get_task` has that note `dropped` with the reason
-  `corregida`, and the note stays as the user corrected it.
+  `corregida`, and the note stays as the user corrected it. So it is with the note renamed, moved or archived before the
+  answer: `dropped` too, with the path the note has now, and no new note says what it said before.
 - Undo and correct again: `$V api POST /wong/notes/undo-correction '{"path":"<path>"}'` leaves the first text, byte for
   byte, and no words.
 - Undo the undoing: `$V api GET /wong/changes` lists the changes with their `seq`; `$V api POST /wong/changes/<seq>/undo
