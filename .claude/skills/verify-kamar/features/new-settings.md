@@ -22,7 +22,9 @@ saved alone. Today's app keeps its settings as pages, at their own addresses.
   problem; where what is new goes, the order, the repositories of each and what waits for one that is off; connecting another,
   removing one with Undo and going back to its own file; and folded, the memory of the server and the fine tuning.
 - `settings-runs`: `POST /api/machines/settings` changes only what comes of `slots` and `memory`: what Settings say nothing of goes
-  by the computer's own file, `own_slots` or `own_memory` in the answer. An empty `memory` is no limit.
+  by the computer's own file, `own_slots` or `own_memory` in the answer. An empty `memory` is no limit. After
+  `/machines/settings/forget`, `going_back` says that the computer has yet to answer how it runs by that file: a few seconds when
+  it is on, and until then its row does not say what was forgotten.
 - `settings-order`: `POST /api/machines/order` with `move` and `by`, and `/api/machines/repos` with `add` or `drop`, change what there
   is then: two in a row are both kept.
 - `settings-connections`: GitHub, Linear and the error trackers, each opening inside at `settings=connections/<name>`: the

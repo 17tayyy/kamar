@@ -214,11 +214,13 @@ func TestAComputerForgottenAndSetAgainAtOnceGoesBackInTheRest(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, "the computer as Settings say", runs(5, "6G"))
-	if err := st.ForgetMachineSettings("desk"); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.ChangeMachineSettings("desk", &three, nil); err != nil {
-		t.Fatal(err)
+	// The worker says its memory as it asks, so that it does not ask while this is held, once the one it was at ends.
+	mu.Lock()
+	time.Sleep(200 * time.Millisecond)
+	forgot, set := st.ForgetMachineSettings("desk"), st.ChangeMachineSettings("desk", &three, nil)
+	mu.Unlock()
+	if forgot != nil || set != nil {
+		t.Fatal(forgot, set)
 	}
 	waitFor(t, "3 at once with the memory of its own file", runs(3, "10G"))
 }
