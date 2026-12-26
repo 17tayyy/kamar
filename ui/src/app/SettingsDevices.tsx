@@ -17,8 +17,7 @@ function remove(d: Device) {
     change: (path, data) => {
       if (path !== windowPath) return data;
       const now = data as SettingsData;
-      const left = (list: Device[]) => list.filter((x) => x.id !== d.id);
-      return { ...now, devices: { devices: left(now.devices.devices), computers: left(now.devices.computers) } };
+      return { ...now, devices: { devices: now.devices.devices.filter((x) => x.id !== d.id) } };
     },
   });
 }
@@ -33,9 +32,8 @@ function leave() {
 
 const says = (d: Device) => [d.this ? t("set.devices.now") : t("set.devices.used", { when: ago(seen(d)) }), d.notified && t("set.devices.notified")].filter(Boolean).join(" · ");
 
-// Devices are this one and the others that open kamar, and how to add another. The computers that work for it are apart
-// until the settings have their section.
-export function Devices({ devices: { devices, computers } }: { devices: SettingsData["devices"] }) {
+// Devices are this one and the others that open kamar, and how to add another.
+export function Devices({ devices: { devices } }: { devices: SettingsData["devices"] }) {
   const address = location.origin + import.meta.env.BASE_URL;
   const copy = () => {
     const no = () => void toast(t("set.devices.noCopy"), { kind: "error" });
@@ -88,24 +86,6 @@ export function Devices({ devices: { devices, computers } }: { devices: Settings
           <li>{t("set.devices.run")}</li>
         </ol>
       </section>
-      {computers.length > 0 && (
-        <section className={block} data-computers="">
-          <h3 className={h3}>{t("set.devices.computers")}</h3>
-          {computers.map((d) => (
-            <Line
-              end={
-                <Do name="remove" run={() => remove(d)}>
-                  {t("common.remove")}
-                </Do>
-              }
-              id={"device-" + d.id}
-              key={d.id}
-              says={<Says>{t("set.devices.works", { when: ago(seen(d)) })}</Says>}
-              title={d.name}
-            />
-          ))}
-        </section>
-      )}
     </>
   );
 }

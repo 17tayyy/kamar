@@ -213,7 +213,7 @@ test.each([
   expect(asked).not.toContain("/settings");
 });
 
-test.each(["/", "/brain", "/schedules", "/chat", "/settings/performance", "/settings/brain?view=health", "/settings/computers", "/settings/agents?view=week"])(
+test.each(["/", "/brain", "/schedules", "/chat", "/settings/performance", "/settings/brain?view=health", "/settings/agents?view=week"])(
   "a setting opens over %s, which stays behind",
   async (page) => {
     await open(page);
@@ -227,11 +227,9 @@ test.each(["/", "/brain", "/schedules", "/chat", "/settings/performance", "/sett
   },
 );
 
-test("what is not in the window yet keeps its address", async () => {
+test("what is not in the window keeps its address", async () => {
   const { settingsMoved } = await import("~/data/settingsAt");
   for (const same of [
-    "/settings/computers#opt-memory",
-    "/settings/factory#opt-autostart-fallback",
     "/settings/performance?week=2026-10-05",
     "/settings/brain",
     "/settings/brain?view=health",
@@ -240,8 +238,6 @@ test("what is not in the window yet keeps its address", async () => {
     "/pulls",
   ])
     expect(settingsMoved(same), same).toBeUndefined();
-  await open("/pulls?settings=computers");
-  expect(at()).toBe("/settings/computers");
 });
 
 test("each setting of kamar's catalog that is in the window opens there by its old address", async () => {
@@ -251,7 +247,7 @@ test("each setting of kamar's catalog that is in the window opens there by its o
   expect(found.length).toBeGreaterThan(60);
   for (const [name, section] of found) {
     if (!section) continue;
-    const here = ["General", "Notices", "Agents", "Auto", "Connections"].includes(section) ? section.toLowerCase() : undefined;
+    const here = ["General", "Notices", "Agents", "Auto", "Accounts", "Computers", "Connections"].includes(section) ? section.toLowerCase() : undefined;
     expect(sectionOfRow(name.replaceAll(".", "-")), name).toBe(here);
   }
 });
@@ -304,7 +300,7 @@ test("the search finds each setting by its name or its phrase, the folded ones t
   await find("off meanwhile");
   await find("computer is off");
   await click($('[data-hit="autostart.fallback"]'));
-  expect(at()).toBe("/settings/factory#opt-autostart-fallback");
+  expect(at()).toBe("/pulls?settings=computers#opt-autostart-fallback");
 });
 
 test("the search of the app finds them too, and opens them over the page", async () => {

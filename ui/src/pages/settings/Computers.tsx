@@ -9,6 +9,7 @@ import { Box, Kept, Row, Section } from "~/components/work/SetField";
 import { Skeleton } from "~/components/work/Skeleton";
 import { act } from "~/data/act";
 import { api, useData } from "~/data/api";
+import { memoryOK } from "~/data/computers";
 import type { Accounts, Machine, MemoryState, Settings } from "~/data/work";
 import { t, tn } from "~/i18n";
 import { desktop } from "~/lib/desktop";
@@ -21,13 +22,6 @@ import { Advanced, Opt } from "./Opt";
 import { Places } from "./Places";
 import { onSettings } from "./save";
 import { ThisComputer } from "./ThisComputer";
-
-// memoryOK says whether v is an amount of memory kamar takes, such as 10G or 512M: at least 512M.
-function memoryOK(v: string): boolean {
-  const m = /^(\d+(?:\.\d+)?)\s*([KMGT]?)B?$/i.exec(v.trim());
-  if (!m) return false;
-  return Number(m[1]) * 1024 ** " KMGT".indexOf((m[2] || " ").toUpperCase()) >= 512 * 1024 ** 2;
-}
 
 export function Command({ text }: { text: string }) {
   return (

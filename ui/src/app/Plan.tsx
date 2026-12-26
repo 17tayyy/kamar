@@ -51,6 +51,28 @@ function Window({ label, used, renews, clock }: { label: string; used: number; r
   );
 }
 
+// Usage is how much of an account's week and of its five hours is used, and when each renews.
+export function Usage({ usage, now = Date.now() }: { usage: FrameAccount["usage"]; now?: number }) {
+  if (!usage) return <p className="mt-1.5 text-app-mut text-app-sm">{t("frame.noUsage")}</p>;
+  return (
+    <>
+      <Window
+        clock={passed(usage.week_resets, week, now)}
+        label={t("frame.week")}
+        renews={usage.week_resets && t("frame.renewsOn", { when: day.format(new Date(usage.week_resets)) })}
+        used={usage.week_used_percent}
+      />
+      <Window
+        clock={passed(usage.five_hour_resets, fiveHours, now)}
+        label={t("frame.fiveHours")}
+        renews={usage.five_hour_resets && t("frame.renewsAt", { when: time.format(new Date(usage.five_hour_resets)) })}
+        used={usage.five_hour_used_percent}
+      />
+      {usage.stale && <p className="mt-1.5 text-app-mut text-app-sm">{t("frame.oldUsage")}</p>}
+    </>
+  );
+}
+
 export const accountName = (a: FrameAccount) => a.name || t("frame.claude");
 
 // Plan is the panel the foot opens: how much of each account is used, when it renews and how much of that time has
@@ -66,25 +88,7 @@ export function Plan({ accounts, computers, now = Date.now() }: { accounts: Fram
             </span>
             <span className="shrink-0 text-app-mut text-app-sm phone:text-app">{t(a.tasks ? "frame.byTasks" : a.chats ? "frame.byChats" : "frame.bySessions")}</span>
           </h2>
-          {a.usage ? (
-            <>
-              <Window
-                clock={passed(a.usage.week_resets, week, now)}
-                label={t("frame.week")}
-                renews={a.usage.week_resets && t("frame.renewsOn", { when: day.format(new Date(a.usage.week_resets)) })}
-                used={a.usage.week_used_percent}
-              />
-              <Window
-                clock={passed(a.usage.five_hour_resets, fiveHours, now)}
-                label={t("frame.fiveHours")}
-                renews={a.usage.five_hour_resets && t("frame.renewsAt", { when: time.format(new Date(a.usage.five_hour_resets)) })}
-                used={a.usage.five_hour_used_percent}
-              />
-              {a.usage.stale && <p className="mt-1.5 text-app-mut text-app-sm">{t("frame.oldUsage")}</p>}
-            </>
-          ) : (
-            <p className="mt-1.5 text-app-mut text-app-sm">{t("frame.noUsage")}</p>
-          )}
+          <Usage now={now} usage={a.usage} />
         </section>
       ))}
       <ul aria-label={t("computers.title")} className={cn("px-4", accounts.length > 0 && "mt-4 border-app-line border-t pt-2.5")}>
