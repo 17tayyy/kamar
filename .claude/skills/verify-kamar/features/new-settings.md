@@ -258,6 +258,9 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
   issues say so, with a link. After a change, compare `kamar.yaml` with a copy from before: only the line of that setting is new.
 - `autostart.fallback` is of Computers, so `/settings/factory#opt-autostart-fallback` opens there and not in What it does alone.
 - A computer that is off keeps what it last said, and takes what is changed once it is on: `$V worker stop` is not a command, so stop
-  the worker by the `WORKER_PID` of the state file, and its row says "Off" about a minute and a half later.
+  the worker by the `WORKER_PID` of the state file, and its row says "Off" a minute later. One that was removed connects again with
+  its `worker.yaml` deleted and `$V worker`, and keeps what was set here by its name.
+- A bad `memory` in `worker.yaml` keeps the worker from starting: the look of its problem goes with `answer=/settings/window::<file>`,
+  the real answer with `{"limit":"6G","problem":{"kind":"manager","user":"ada"}}` as the `memory` of the computer.
 - `expect` does not read what a field says: look at it in the screenshot or ask `$V api`.
 - The frame asks for the window ahead of time, once, after the page: it is there before the gear is pressed.
