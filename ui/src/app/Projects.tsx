@@ -7,7 +7,7 @@ import type { SettingsData } from "~/data/settingsWindow";
 import { t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { Message } from "~/pages/Message";
-import { link, useHash } from "~/router";
+import { useHash } from "~/router";
 import { AddProject } from "./AddProject";
 import { Switch } from "./AutoBits";
 import { Segs } from "./AutoFields";

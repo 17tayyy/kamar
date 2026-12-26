@@ -240,6 +240,39 @@ test("what is not in the window keeps its address", async () => {
     expect(settingsMoved(same), same).toBeUndefined();
 });
 
+// The entries the settings had before the window, and where each opens in the new app.
+const before: [string, string][] = [
+  ["repos", "/?settings=projects"],
+  ["secrets", "/?settings=projects"],
+  ["projects", "/?settings=projects"],
+  ["computers", "/?settings=computers"],
+  ["server", "/?settings=general"],
+  ["chat", "/?settings=general"],
+  ["factory", "/?settings=auto"],
+  ["schedules", "/schedules"],
+  ["guards", "/guards"],
+  ["automerge", "/?settings=projects"],
+  ["agents", "/?settings=agents"],
+  ["performance", "/settings/performance"],
+  ["brain", "/settings/brain"],
+  ["github", "/?settings=connections/github"],
+  ["linear", "/?settings=connections/linear"],
+  ["errors", "/?settings=connections/errors"],
+  ["devices", "/?settings=devices"],
+  ["appearance", "/?settings=general"],
+  ["notifications", "/?settings=notices"],
+  ["language", "/?settings=general"],
+  ["inbox", "/?settings=general"],
+  ["app", "/?settings=general"],
+];
+test("the 22 entries of before have their place", async () => {
+  const { settingsPages } = await import("~/pages/SettingsPage");
+  const { settingsMoved } = await import("~/data/settingsAt");
+  const entries = settingsPages().map((p) => p.to);
+  expect(entries).toHaveLength(22);
+  expect(entries.map((to) => [to.slice(to.lastIndexOf("/") + 1), settingsMoved(to) ?? to])).toEqual(before);
+});
+
 test("each setting of kamar's catalog that is in the window opens there by its old address", async () => {
   const { sectionOfRow } = await import("~/data/settingsAt");
   const catalog = readFileSync("../internal/settings/options.go", "utf8");

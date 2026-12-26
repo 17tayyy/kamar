@@ -43,6 +43,7 @@ beforeEach(() => {
       sent.push([path, JSON.parse(String(init.body)) as Record<string, unknown>]);
       if (slow) await new Promise((done) => setTimeout(done, slow));
       if (refuses[path]) return Response.json({ error: refuses[path] }, { status: 409 });
+      if (path === "/machines/accounts") keepAccount(JSON.parse(String(init.body)) as Record<string, unknown>);
       return Response.json(path === "/machines/join" ? { command: "curl https://kamar.example.com/api/join/abc | sh" } : {});
     }
     asked.push(path);
@@ -58,6 +59,13 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
+
+// keepAccount has what is asked again say the account chosen for the tasks, as kamar does.
+function keepAccount({ name, tasks }: Record<string, unknown>) {
+  now = structuredClone(now);
+  const accounts = name ? now.computers.machines.find((m) => m.name === name)?.accounts : now.computers.server.accounts;
+  if (accounts && typeof tasks === "string") accounts.tasks = tasks;
+}
 
 const settle = (ms = 0) => act(() => new Promise<void>((done) => setTimeout(done, ms)));
 
