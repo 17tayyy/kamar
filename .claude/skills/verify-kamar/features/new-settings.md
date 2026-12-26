@@ -176,7 +176,7 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
   echo $n@example.com > $C/double-account; echo 34 > $C/double-used; done`, then `$V worker`, `claude_config: ~/.claude-tasks` in its
   `worker.yaml` and `$V worker restart`. `VK_SIZE=1440x900 $V browse settings-accounts $NEW 'goto=/pulls?settings=accounts'
   'wait=[data-row="account-tasks@example.com"]' sleep=400 shot=accounts 'click=[data-row=tasks-verify-worker] button' sleep=300
-  shot=choose press=ArrowDown press=ArrowDown press=ArrowDown press=Enter sleep=600 shot=chosen 'click=[data-do=sign-in]' sleep=200
+  shot=choose 'click=[role=menuitemradio]:has-text("spare@example.com")' sleep=600 shot=chosen 'click=[data-do=sign-in]' sleep=200
   shot=where 'click=[data-on=verify-worker]' 'wait=[data-login][data-stage=code]' sleep=300 shot=code 'click=[data-close]'
   'gone=[data-settings]' 'goto=/pulls?settings=accounts' 'wait=[data-login][data-stage=code]' shot=back 'click=[data-login]
   [data-do=cancel]' 'gone=[data-login]' shot=cancelled`. Then `$V api GET /settings/window | jq '.computers.machines[].accounts'`.
