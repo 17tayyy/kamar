@@ -270,7 +270,7 @@ function Computer({ m, here, needsAccess }: { m: ComputerNow; here?: Here; needs
       <MemoryProblem memory={m.memory} who={m.name} />
       {here && !here.state?.enabled && (
         <div className="mt-2.5">
-          <ThisOn here={here} name={m.name} needsAccess={needsAccess} />
+          <ThisOn here={here} listed={m} needsAccess={needsAccess} />
         </div>
       )}
       <div className="mt-2.5 flex flex-wrap gap-2">

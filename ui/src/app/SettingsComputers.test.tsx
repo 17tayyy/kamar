@@ -524,20 +524,50 @@ test("the addresses of before and an alert open their section, with the accounts
   expect(await opens("/settings/factory#opt-autostart-fallback")).toBe("/?settings=computers#opt-autostart-fallback");
 });
 
-test("in the desktop app its computer has it in its row, and one that does not work for kamar yet can start", async () => {
-  const state = { enabled: true, machine: "desk", hostname: "desk-pc", running: true };
-  let answer: object = { state };
+// inDesktopApp has the page run in the desktop app, which answers with what answer gives, and returns what it was asked.
+function inDesktopApp(answer: () => object) {
   const posted: Record<string, unknown>[] = [];
   vi.stubGlobal("chrome", {
     webview: {
       postMessage(m: string) {
         if (!m.startsWith("kamar:worker:")) return;
         posted.push(JSON.parse(m.slice("kamar:worker:".length)));
-        setTimeout(() => window.dispatchEvent(new CustomEvent("kamar:worker", { detail: answer })));
+        setTimeout(() => window.dispatchEvent(new CustomEvent("kamar:worker", { detail: answer() })));
       },
     },
   });
   sessionStorage.setItem("kamar.desktop", JSON.stringify({ version: "dev" }));
+  return posted;
+}
+
+test("this computer, stopped, starts again with the tasks at once of its own file", async () => {
+  const state = { enabled: false, machine: "desk", hostname: "desk-pc", running: false };
+  const posted = inDesktopApp(() => ({ state }));
+  const field = row("computer-desk") + " [data-this-on] input";
+  const starts = async (more: Partial<ComputersNow["machines"][number]>, write?: string) => {
+    now.computers.machines[0] = computerDouble("desk", { online: false, slots: 5, ...more });
+    await open("/?settings=computers");
+    const shown = $<HTMLInputElement>(field)?.value;
+    if (write) await type(field, write);
+    await click(row("computer-desk") + " [data-do=this-on]", 30);
+    const { action, slots, keepSlots } = posted.at(-1)!;
+    expect(action).toBe("enable");
+    return { shown, slots, keepSlots };
+  };
+  expect(await starts({})).toEqual({ shown: "5", slots: 5, keepSlots: true });
+  expect(await starts({ slots: 20 })).toEqual({ shown: "20", slots: 20, keepSlots: true });
+  expect(await starts({}, "2")).toEqual({ shown: "5", slots: 2, keepSlots: false });
+  // Set in the settings, or not known while it goes back to its file, there is nothing to write here.
+  expect(await starts({ settings: { slots: 7, memory: "10G", own_memory: true } })).toEqual({ shown: undefined, slots: 7, keepSlots: true });
+  expect(await starts({ going_back: true })).toEqual({ shown: undefined, slots: 5, keepSlots: true });
+  // One that has only been of the user's sessions has said none.
+  expect(await starts({ slots: 0, worker: false })).toEqual({ shown: "3", slots: 3, keepSlots: false });
+});
+
+test("in the desktop app its computer has it in its row, and one that does not work for kamar yet can start", async () => {
+  const state = { enabled: true, machine: "desk", hostname: "desk-pc", running: true };
+  let answer: object = { state };
+  const posted = inDesktopApp(() => answer);
   await open("/?settings=computers");
   expect(says("computer-desk")).toContain("This computer");
   expect($(row("this"))).toBeNull();

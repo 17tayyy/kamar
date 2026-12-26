@@ -2,6 +2,7 @@ import { Monitor } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "~/components/Toast";
 import { api } from "~/data/api";
+import { runsAs, type ComputerNow } from "~/data/computers";
 import { t, tn } from "~/i18n";
 import { askWorker, desktop, type WorkerState } from "~/lib/desktop";
 import { cn } from "~/lib/utils";
@@ -18,7 +19,8 @@ export interface Here {
   // cancels is how many tasks stopping it would cancel, -1 when it cannot say.
   cancels: number;
   ask: () => void;
-  start: (name: string, slots: number, accessId: string, accessSecret: string) => void;
+  // start leaves the tasks at once of its own file with keepSlots, and slots is then for an app that cannot, or a file with none.
+  start: (name: string, slots: number, keepSlots: boolean, accessId: string, accessSecret: string) => void;
   stop: (force?: boolean) => void;
   keep: () => void;
 }
@@ -50,7 +52,7 @@ export function useThisComputer(): Here | undefined {
     cancels,
     ask,
     keep: () => setCancels(0),
-    start: (name, slots, accessId, accessSecret) =>
+    start: (name, slots, keepSlots, accessId, accessSecret) =>
       void run(async () => {
         const got = await api<{ token: string; access_id?: string; access_secret?: string }>("/machines/connect", { name });
         const r = await askWorker({
@@ -59,6 +61,7 @@ export function useThisComputer(): Here | undefined {
           token: got.token,
           machine: name,
           slots,
+          keepSlots,
           accessId: accessId || got.access_id || "",
           accessSecret: accessSecret || got.access_secret || "",
         });
@@ -121,16 +124,23 @@ export function ThisDoes({ here, online }: { here: Here; online: boolean }) {
   );
 }
 
-// ThisOn has the desktop app's computer work for kamar: with the name of its row, or one that is written.
-export function ThisOn({ here, needsAccess, name: of }: { here: Here; needsAccess: boolean; name?: string }) {
+// ThisOn has the desktop app's computer work for kamar: listed, as the one of its row, whose own file keeps its tasks at once
+// unless another number is written, or with a name that is written.
+export function ThisOn({ here, needsAccess, listed }: { here: Here; needsAccess: boolean; listed?: ComputerNow }) {
   const { state, error, busy } = here;
+  const runs = listed && runsAs(listed);
+  // Set in Settings, or not known while it goes back to its file, a number here would only change that file unseen.
+  const hidden = !!runs && (runs.slotsHere || runs.goingBack);
+  const own = runs?.slots || (hidden && listed?.slots) || 3;
   const [name, setName] = useState<string>();
-  const [slots, setSlots] = useState("3");
+  const [written, setSlots] = useState<string>();
   const [id, setId] = useState("");
   const [secret, setSecret] = useState("");
-  const called = (of ?? name ?? (state?.machine || state?.hostname || "")).trim();
+  const called = (listed?.name ?? name ?? (state?.machine || state?.hostname || "")).trim();
+  const slots = written ?? String(own);
   const n = Number(slots);
-  const ok = called && Number.isInteger(n) && n >= 1 && n <= 16 && (!needsAccess || (id.trim() && secret.trim()));
+  const keeps = hidden || (!!runs?.slots && n === own);
+  const ok = called && (keeps || (Number.isInteger(n) && n >= 1 && n <= 16)) && (!needsAccess || (id.trim() && secret.trim()));
   const small = cn(field, "h-8 px-2.25 py-0 phone:h-app-touch");
   return (
     <form
@@ -138,14 +148,16 @@ export function ThisOn({ here, needsAccess, name: of }: { here: Here; needsAcces
       data-this-on=""
       onSubmit={(e) => {
         e.preventDefault();
-        if (ok && !busy) here.start(called, n, id.trim(), secret.trim());
+        if (ok && !busy) here.start(called, n, keeps, id.trim(), secret.trim());
       }}
     >
-      {of === undefined && <input aria-label={t("where.thisName")} className={cn(small, "w-44")} onChange={(e) => setName(e.target.value)} value={name ?? called} />}
-      <label className="flex items-center gap-2 text-app-mut">
-        {t("where.thisSlots")}
-        <input className={cn(small, "w-14 text-end tabular-nums")} inputMode="numeric" onChange={(e) => setSlots(e.target.value)} value={slots} />
-      </label>
+      {!listed && <input aria-label={t("where.thisName")} className={cn(small, "w-44")} onChange={(e) => setName(e.target.value)} value={name ?? called} />}
+      {!hidden && (
+        <label className="flex items-center gap-2 text-app-mut">
+          {t("where.thisSlots")}
+          <input className={cn(small, "w-14 text-end tabular-nums")} inputMode="numeric" onChange={(e) => setSlots(e.target.value)} value={slots} />
+        </label>
+      )}
       {needsAccess && (
         <>
           <Says>{t("where.thisAccessDesc")}</Says>

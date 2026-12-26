@@ -12,6 +12,8 @@ import (
 type Connection struct {
 	Server, Machine, Token string
 	Slots                  int
+	// KeepSlots leaves the slots worker.yaml has, when it has them.
+	KeepSlots              bool
 	AccessID, AccessSecret string
 }
 
@@ -28,6 +30,14 @@ func Merge(old []byte, c Connection) ([]byte, error) {
 	m := doc.Content[0]
 	if m.Kind != yaml.MappingNode {
 		return nil, errors.New("it is not a list of settings")
+	}
+	has := func(key string) bool {
+		for i := 0; i+1 < len(m.Content); i += 2 {
+			if m.Content[i].Value == key {
+				return true
+			}
+		}
+		return false
 	}
 	set := func(key string, value any) error {
 		var v yaml.Node
@@ -55,6 +65,9 @@ func Merge(old []byte, c Connection) ([]byte, error) {
 		key   string
 		value any
 	}{{"server", c.Server}, {"machine", c.Machine}, {"slots", c.Slots}, {"token", c.Token}} {
+		if kv.key == "slots" && c.KeepSlots && has("slots") {
+			continue
+		}
 		if err := set(kv.key, kv.value); err != nil {
 			return nil, err
 		}

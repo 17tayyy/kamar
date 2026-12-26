@@ -530,8 +530,9 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
   repository", "Every repository" and nobody having said it are three sentences; for the server, the last is that it takes only
   what is sent to it. With only the server there is no order.
 - To remove a computer says first what it is doing and how many wait for it, and its notice undoes it. In the desktop app, what it
-  says of its own computer is in the row of that computer, also stopped, to have it work again there. It has a row of its own
-  only while it is not in the list.
+  says of its own computer is in the row of that computer, also stopped, to have it work again there with the tasks at once of
+  its own file, or another number written there; set in the settings, that number is not asked. It has a row of its own only
+  while it is not in the list.
 - **Connections.** One row each for GitHub, Linear and the error trackers, with how it is: green when it works, red when
   something is wrong, neutral when it is not connected or kamar does not know yet. With keys only for some owners, GitHub's
   is as one that works; how each is, it says inside. Pressing one opens it inside, at `settings=connections/<name>`, with an
