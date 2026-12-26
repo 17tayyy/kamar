@@ -286,11 +286,12 @@ func (s *Server) handle(ctx context.Context, line []byte) (response, bool) {
 		switch msg.Method {
 		case "server/discover":
 			result = map[string]any{"supportedVersions": slices.Concat(modernVersions, legacyVersions),
-				"capabilities": map[string]any{"tools": map[string]any{}}, "instructions": s.instructionsFor(ctx, clientName(p))}
+				"capabilities": map[string]any{"tools": map[string]any{}}, "instructions": s.instructionsFor(ctx, clientName(p)),
+				"ttlMs": 0, "cacheScope": "private"}
 		case "ping":
 			result = map[string]any{}
 		case "tools/list":
-			result = map[string]any{"tools": s.offered(ctx)}
+			result = map[string]any{"tools": s.offered(ctx), "ttlMs": 0, "cacheScope": "private"}
 		case "tools/call":
 			result = s.call(ctx, p)
 		default:

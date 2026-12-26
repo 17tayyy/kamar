@@ -50,6 +50,23 @@ func serve(t *testing.T, s *Server, lines ...string) []answer {
 	return answers
 }
 
+func TestModernListsSayHowLongTheyCanBeCached(t *testing.T) {
+	s, _ := world(t)
+	for _, method := range []string{"server/discover", "tools/list"} {
+		got := serve(t, s, fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":%q,"params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`, method))
+		var r struct {
+			TTL   *int   `json:"ttlMs"`
+			Scope string `json:"cacheScope"`
+		}
+		if err := json.Unmarshal(got[0].Result, &r); err != nil {
+			t.Fatal(err)
+		}
+		if r.TTL == nil || *r.TTL != 0 || r.Scope != "private" {
+			t.Errorf("%s: ttlMs %v, cacheScope %q", method, r.TTL, r.Scope)
+		}
+	}
+}
+
 // call runs a tool and returns its text and whether it failed.
 func call(t *testing.T, s *Server, name, args string) (string, bool) {
 	t.Helper()
