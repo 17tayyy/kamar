@@ -371,6 +371,14 @@ func whatDid(c oneChange) (what, by string) {
 			return pastTaught, byUser
 		}
 		return pastLearned, byKamar
+	case "undo", "restore":
+		// What is brought back where a note was that is elsewhere by now is another note.
+		if v.Did == memory.DidCreate {
+			what = pastRecovered
+			if kind == "undo" {
+				what = pastUndone
+			}
+		}
 	}
 	return what, by
 }

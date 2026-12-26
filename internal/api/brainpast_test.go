@@ -131,6 +131,7 @@ func TestEachThingThatHappensToANoteIsALine(t *testing.T) {
 		_, err := b.RewriteNotes(machine, kind, []memory.Rewrite{{Path: path, Base: f.Sha, Content: []byte(strings.Replace(string(f.Content), "\n---\n\n", "\n---\n\n"+body+"\n\n", 1))}})
 		must(nil, nil, err)
 	}
+	people := k.seqs("people")[0]
 	k.addRaw("aaaa1111", store.Done, "", historyNow, nil)
 	k.addRaw("bbbb2222", store.Done, "", historyNow, nil)
 	learned := func(task, path string, at time.Time) {
@@ -182,11 +183,31 @@ func TestEachThingThatHappensToANoteIsALine(t *testing.T) {
 		{"undone guests user", func() {
 			k.post(fmt.Sprintf("/api/brain/change/%d/undo", k.seqs("guests")[0]), map[string]string{}, 200)
 		}},
+		{"recovered people user", func() {
+			// Where guests was: it is another note.
+			k.post(fmt.Sprintf("/api/wong/changes/%d/restore", people), map[string]string{"base": ""}, 200)
+		}},
+		{"undone legacy user", func() {
+			// Where a computer took it from: it is another note too.
+			const legacy, older = "projects/old/legacy.md", "projects/old/older.md"
+			conflicts, err := k.s.Store.PutMoved(store.BrainWrite{Path: older, Content: []byte(k.content(legacy))}, store.BrainWrite{Path: legacy, Base: k.sha(legacy)}, "laptop")
+			if err != nil || len(conflicts) > 0 {
+				t.Fatal(conflicts, err)
+			}
+			var gone int64
+			must(nil, nil, k.s.Store.DB().QueryRow(`SELECT MAX(seq) FROM brain_history WHERE path = ?`, legacy).Scan(&gone))
+			k.post(fmt.Sprintf("/api/wong/changes/%d/undo", gone), map[string]string{}, 200)
+		}},
 		{"deleted words session@laptop", func() { k.file("projects/manual/words.md", "", "laptop", "remove", time.Now()) }},
 	} {
 		step.do()
 		if got := k.last(); got != step.what {
 			t.Errorf("the last line is %q, want %q", got, step.what)
+		}
+	}
+	for path, want := range map[string]string{"projects/frontend/people.md": "recovered created user", "projects/old/legacy.md": "undone created user"} {
+		if got := k.told(path); !slices.Equal(got, []string{want}) {
+			t.Errorf("the panel of %s tells %q, want %q alone", path, got, want)
 		}
 	}
 	for _, line := range k.changes("&limit=200") {
