@@ -56,7 +56,19 @@ function lackKey({ lacked, repo = "" }: SlowWork): string {
 const failOf = (w: SlowWork) => whyWords(w.why) || t("perf.slow.other");
 
 // The reasons that say something of their work, such as its rounds or its pull request.
-const particular = ["gates", "proofs", "workMap", "reviewer", "workerStopped", "workerStoppedByHand", "conflicts", "conflictsStill", "failsMerged", "baseBroken"] as const;
+const particular = [
+  "gates",
+  "proofs",
+  "workMap",
+  "reviewer",
+  "workerStopped",
+  "workerStoppedByHand",
+  "computerPaused",
+  "conflicts",
+  "conflictsStill",
+  "failsMerged",
+  "baseBroken",
+] as const;
 
 // sharedOf is why several works failed, without what is of each.
 function sharedOf(code: string): string {

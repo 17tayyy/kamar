@@ -179,6 +179,28 @@ func (c Client) Claim(ctx context.Context, a Ask) (Claimed, error) {
 	return out, err
 }
 
+// PauseMachine pauses the computer called machine on the server, stopping the tasks it runs or not, until until, or
+// until it is resumed when that is zero; ResumeMachine ends its pause. Both return what kamar says of it.
+func (c Client) PauseMachine(ctx context.Context, machine string, stop bool, until time.Time) (string, error) {
+	in := map[string]any{"machine": machine, "stop": stop}
+	if !until.IsZero() {
+		in["until"] = until.Format(time.RFC3339)
+	}
+	return c.machineNote(ctx, "/api/machines/pause", in)
+}
+
+func (c Client) ResumeMachine(ctx context.Context, machine string) (string, error) {
+	return c.machineNote(ctx, "/api/machines/resume", map[string]any{"machine": machine})
+}
+
+func (c Client) machineNote(ctx context.Context, path string, in any) (string, error) {
+	var out struct {
+		Note string `json:"note"`
+	}
+	err := c.post(ctx, path, in, &out)
+	return out.Note, err
+}
+
 // ReadyCut tells the server of the requests kamar cut here while it made a worktree of one of its repositories ready.
 func (c Client) ReadyCut(ctx context.Context, source string, leaks []secretproxy.Leak) error {
 	return c.post(ctx, "/api/worker/ready-cut", map[string]any{"source": source, "leaks": leaks}, nil)
@@ -566,13 +588,18 @@ func (r Recorder) Checked(id int64, result *factory.MergeChecked, failure string
 	})
 }
 
+// StopAsked says whether someone asked to stop the task, with queue.ErrPaused when it was the pause of this computer.
 func (r Recorder) StopAsked(id string) (bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	var out struct {
-		Stop bool `json:"stop"`
+		Stop   bool `json:"stop"`
+		Paused bool `json:"paused"`
 	}
 	_, err := r.Client.do(ctx, http.MethodGet, "/api/worker/tasks/"+url.PathEscape(id)+"/stop", "", nil, &out)
+	if err == nil && out.Paused {
+		return true, queue.ErrPaused
+	}
 	return out.Stop, err
 }
 

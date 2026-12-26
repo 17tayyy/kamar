@@ -25,6 +25,7 @@ export interface FrameComputer {
   // name is empty for kamar's server, and slots 0 when kamar does not know them.
   name: string;
   online: boolean;
+  paused?: boolean;
   slots: number;
   running: number;
 }

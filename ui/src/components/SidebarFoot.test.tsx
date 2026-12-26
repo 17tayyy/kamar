@@ -48,3 +48,13 @@ test("an account of the chats whose plan kamar could not read says so by its nam
     expect(meters()).toHaveLength(2);
   }
 });
+
+test("a computer in pause says so, and how many tasks it still runs until they end", () => {
+  const computers = [
+    { name: "", online: true, running: 0 },
+    { name: "desk", online: true, running: 0, paused: true },
+    { name: "laptop", online: true, running: 1, paused: true },
+  ];
+  act(() => root.render(<SidebarFoot computers={computers} path="/" />));
+  expect([...box.querySelectorAll("[data-computer]")].map((c) => c.textContent)).toEqual(["kamar's serveridle", "deskpaused", "laptop1 task"]);
+});

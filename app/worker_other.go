@@ -26,3 +26,4 @@ func writeWorkerConfig(string, string, string, int, string, string) error {
 	return errNotHere
 }
 func installKamar(string, string, string, string) error { return errNotHere }
+func runKamar(string) (string, error)                   { return "", errNotHere }

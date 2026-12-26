@@ -72,12 +72,14 @@ export interface Computer {
   name: string;
   online: boolean;
   running: number;
+  paused?: boolean;
 }
 
 // computersOf are kamar's server and the user's computers that run tasks, with how many each runs now.
 export function computersOf(running: Task[], machines: Machine[]): Computer[] {
   const on = (name: string) => running.filter((t) => (t.machine || "") === name).length;
-  return [{ name: "", online: true, running: on("") }, ...machines.filter((m) => m.worker || on(m.name) > 0).map((m) => ({ name: m.name, online: m.online, running: on(m.name) }))];
+  const of = (m: Machine) => ({ name: m.name, online: m.online, running: on(m.name), ...(m.paused && { paused: true }) });
+  return [{ name: "", online: true, running: on("") }, ...machines.filter((m) => m.worker || on(m.name) > 0).map(of)];
 }
 
 function hasRepo(repos: Repo[]): (name: string) => boolean {

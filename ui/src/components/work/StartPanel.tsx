@@ -79,6 +79,8 @@ export function whenText(o: Outlook | undefined, start: StartMode): string {
       return t("start.when.machineOff", { machine: machineName(o.machine) });
     case "machine_updating":
       return t("start.when.machineUpdating", { machine: machineName(o.machine) });
+    case "machine_paused":
+      return t("start.when.machinePaused", { machine: machineName(o.machine) });
     case "machine_repo":
       return t("start.when.machineRepo", { machine: machineName(o.machine) });
     case "slot":

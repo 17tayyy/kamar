@@ -218,6 +218,18 @@ func TestTheBoardSaysWhichQueuedTasksTheirComputerPassesOver(t *testing.T) {
 		}
 	}
 	want("on a computer that takes them all", "1:, 2:slot, 3:slot")
+	moves := k.s.boardMoves(now)
+	if _, err := k.s.Store.PauseMachine("desk", store.MachinePause{}); err != nil {
+		t.Fatal(err)
+	}
+	want("on a paused computer", "1:machine_paused, 2:machine_paused, 3:machine_paused")
+	if k.s.boardMoves(now) == moves {
+		t.Error("the pause of a computer does not move the board")
+	}
+	if _, err := k.s.Store.ResumeMachine("desk"); err != nil {
+		t.Fatal(err)
+	}
+	want("on a computer resumed", "1:, 2:slot, 3:slot")
 	if err := k.s.Store.SetFlag(store.StaysWorker("desk"), "v0.1.0"); err != nil {
 		t.Fatal(err)
 	}

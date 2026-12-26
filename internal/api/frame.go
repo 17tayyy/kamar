@@ -32,10 +32,11 @@ type frameProject struct {
 }
 
 // frameComputer is kamar's server, with no name, or one of the user's computers. Slots is 0 when kamar does not know, and
-// Running is how many are taken.
+// Running is how many are taken; Paused says the user paused it.
 type frameComputer struct {
 	Name    string `json:"name"`
 	Online  bool   `json:"online"`
+	Paused  bool   `json:"paused,omitempty"`
 	Slots   int    `json:"slots"`
 	Running int    `json:"running"`
 }
@@ -125,7 +126,11 @@ func (s *Server) frameOf(ctx context.Context) (frameView, error) {
 	v.Computers = append(v.Computers, frameComputer{Online: true, Slots: s.Slots, Running: taken("")})
 	for _, m := range machines {
 		if n := taken(m.Name); m.Worker() || n > 0 {
-			v.Computers = append(v.Computers, frameComputer{Name: m.Name, Online: m.Online(now), Slots: m.Slots, Running: n})
+			_, paused, err := s.Store.MachinePaused(m.Name, now)
+			if err != nil {
+				return v, err
+			}
+			v.Computers = append(v.Computers, frameComputer{Name: m.Name, Online: m.Online(now), Paused: paused, Slots: m.Slots, Running: n})
 		}
 	}
 	if v.Accounts, err = s.frameAccounts(machines, now); err != nil {

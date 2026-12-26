@@ -77,13 +77,13 @@ test("each computer says how many tasks it runs, kamar's server first", () => {
   const running = ["", "laptop", "laptop"].map((machine, i) => ({ id: String(i), state: "running", repo: "", task: "", machine }));
   const machines = [
     { name: "laptop", online: true, worker: true },
-    { name: "tower", online: false, worker: true },
+    { name: "tower", online: false, worker: true, paused: { since: "2026-01-01T10:00:00Z" } },
     { name: "only-sessions", online: true, worker: false },
   ];
   expect(computersOf(running, machines)).toEqual([
     { name: "", online: true, running: 1 },
     { name: "laptop", online: true, running: 2 },
-    { name: "tower", online: false, running: 0 },
+    { name: "tower", online: false, running: 0, paused: true },
   ]);
 });
 

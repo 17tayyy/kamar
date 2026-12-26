@@ -234,7 +234,7 @@ export function QueuedFor({ work }: { work: BoardWork }) {
   const waits = work.waits && waitsKnown.has(work.waits) ? (`board.queued.${work.waits}` as Key) : "board.queued.start";
   return <span className="min-w-0 truncate">{t(waits, { name: placeName(placeOf(work.machine)) })}</span>;
 }
-const waitsKnown = new Set(["slot", "plan", "paused", "machine_off", "machine_updating", "machine_repo"]);
+const waitsKnown = new Set(["slot", "plan", "paused", "machine_off", "machine_updating", "machine_paused", "machine_repo"]);
 
 const tools: Record<string, [LucideIcon, Key]> = {
   Read: [Eye, "board.tool.read"],

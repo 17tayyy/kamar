@@ -452,6 +452,12 @@ test("a pull request is merged from its card's menu, and comes back with the rea
   expect(cards("waiting")).not.toContain("p1");
 });
 
+test("one that waits for a paused computer says so", async () => {
+  answers["/board"] = { ...board, working: board.working.map((w) => (w.task === "q1" ? { ...w, waits: "machine_paused" } : w)) };
+  await open();
+  expect(card("q1").textContent).toContain("desk is paused");
+});
+
 test("one left to go in on its own waits for nobody on the board, and can be taken off from its menu", async () => {
   await open();
   const waits = () => column("waiting").querySelector("header")!.textContent;

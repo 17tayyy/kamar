@@ -136,6 +136,12 @@ func TestTheFrameHasTheProjectsAndTheComputersWithWhatRuns(t *testing.T) {
 	if len(v.Computers) != 2 || v.Computers[0] != (frameComputer{Online: true, Slots: 2, Running: 2}) || v.Computers[1] != (frameComputer{Name: "desk", Online: true, Slots: 3, Running: 2}) {
 		t.Errorf("computers = %+v", v.Computers)
 	}
+	if _, err := k.s.Store.PauseMachine("desk", store.MachinePause{}); err != nil {
+		t.Fatal(err)
+	}
+	if v := k.frame(); v.Computers[0].Paused || !v.Computers[1].Paused {
+		t.Errorf("with desk paused, computers = %+v", v.Computers)
+	}
 }
 
 func TestTheFrameHasEachClaudeAccountOnce(t *testing.T) {

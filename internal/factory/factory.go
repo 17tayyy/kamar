@@ -653,6 +653,12 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	if r.ID == "" {
 		r.ID = newID()
 	}
+	defer func() {
+		if errors.Is(context.Cause(ctx), ErrPaused) {
+			// What still runs then is tried again as the round goes on, which says so.
+			_ = stopCutRound(context.WithoutCancel(ctx), r.Worktree.Dir)
+		}
+	}()
 	if p := t.Prior; p != nil && p.Secret != "" && len(p.Rounds) == 0 && p.Worktree.Dir == "" && p.Plan == nil {
 		// It waited for a secret of its MCP servers before anything ran: it starts now as a new task.
 		t.Prior, t.Reply = nil, ""
@@ -908,9 +914,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 				return *t.Prior, err
 			}
 		}
-		// Kamar had it go on after its computer stopped, with nothing it was told and never heard: once its reviewer
+		// Kamar had it go on after its computer stopped, or was paused, with nothing it was told and never heard: once its reviewer
 		// approved its last round, only its pull request is left.
-		finishing = strings.HasPrefix(t.Reply, ComputerBack) && !strings.Contains(t.Reply, unfinishedBefore) && !cut && r.approvedAsIs()
+		finishing = isBack(t.Reply) && !strings.Contains(t.Reply, unfinishedBefore) && !cut && r.approvedAsIs()
 	} else if r.Worktree, r.Public, r.Setup, err = f.worktree(ctx, t, r.ID); err != nil {
 		return r, err
 	} else if progress(); t.Plan {
@@ -1700,6 +1706,10 @@ func goOn(prior Report, reply string) (Report, string, error) {
 // where it was once the user says so.
 var ErrCut = errors.New("the kamar running it stopped")
 
+// ErrPaused is the ErrCut of a computer the user paused, to free its memory: what the round left running in its
+// worktree stops with it, rather than as the round goes on.
+var ErrPaused = fmt.Errorf("its computer was paused: %w", ErrCut)
+
 // cutShort says the task's run ends because the process running it is stopping, not for anything of the task's own.
 func cutShort(ctx context.Context) bool {
 	return errors.Is(context.Cause(ctx), ErrCut)
@@ -2151,7 +2161,7 @@ func (r Report) lastReview() Review {
 // onlyBack says what a task was told is only that its computer is back, without anything it was told before and had
 // not heard, which started a run of its own.
 func onlyBack(told string) bool {
-	return strings.HasPrefix(told, ComputerBack) && !strings.Contains(told, unfinishedBefore)
+	return isBack(told) && !strings.Contains(told, unfinishedBefore)
 }
 
 func firstLine(s string) string {

@@ -280,6 +280,18 @@ test("the bar has the six pages, what waits and the projects with what runs", as
   expect(localStorage.getItem("kamar.project")).toBeNull();
 });
 
+test("the plan's panel says which computer is paused, once it runs nothing", async () => {
+  for (const [running, says] of [
+    [0, "deskPaused"],
+    [1, "desk1 of 3"],
+  ] as const) {
+    answers["/frame"] = { ...frame, computers: [{ name: "desk", online: true, paused: true, slots: 3, running }] };
+    await open();
+    await click($('[data-pop-opens="plan"]'));
+    expect($('[data-computer="desk"]')!.textContent).toBe(says);
+  }
+});
+
 test("the foot opens the plan, which closes with another press, with Escape and with a press outside", async () => {
   await open();
   const foot = () => $('[data-pop-opens="plan"]')!;

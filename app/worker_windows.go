@@ -154,6 +154,12 @@ func (wsl) Terminate(cancel bool) error {
 	return err
 }
 
+// runKamar runs a line of kamar's in WSL and returns what it says.
+func runKamar(line string) (string, error) {
+	out, err := within(wslCommand(line), 40*time.Second)
+	return strings.TrimSpace(string(out)), err
+}
+
 // report runs a kamar worker command that prints its report, as the last line of what it says.
 func report(line string) (keeper.Report, error) {
 	var r keeper.Report
