@@ -825,6 +825,22 @@ func TestWhatHeldAtEachVersionIsKnownFromTheHistoryToo(t *testing.T) {
 	correct(words, "No words to avoid.")
 	k.post("/api/wong/notes/forget", map[string]string{"path": words}, 200)
 	k.post("/api/wong/notes/recover", map[string]string{"path": words}, 200)
+	// One the user decided otherwise of, as the second thing they said of it, that changes and moves after.
+	const lost = "projects/nowhere/lost.md"
+	later := 0
+	edit := func(path, text string) {
+		t.Helper()
+		later++
+		k.file(path, brainNote("lost", "About lost", "project", text, ""), "laptop", "push", time.Now().Add(time.Duration(later)*time.Minute))
+	}
+	correct(lost, "Someone has it.")
+	correct(lost, "Two have it.")
+	k.note(lost, "project", "Two have it now.", "", 0)
+	if err := k.s.Store.EndWords(lost); err != nil {
+		t.Fatal(err)
+	}
+	edit(lost, "One has it.")
+	edit(lost, "One has it again.")
 	// And one corrected once, that then moves twice.
 	const legacy = "projects/old/legacy.md"
 	correct(legacy, "It is gone.")
@@ -868,6 +884,13 @@ func TestWhatHeldAtEachVersionIsKnownFromTheHistoryToo(t *testing.T) {
 		t.Errorf("a correction held at %d versions only", some)
 	}
 
+	// What the user decided otherwise of stays so as a change made since is undone, or the note goes back to one.
+	for _, turn := range []string{"undo", "back"} {
+		k.post(fmt.Sprintf("/api/brain/change/%d/%s", k.seqs("lost")[map[string]int{"undo": 0, "back": 1}[turn]], turn), map[string]string{"base": k.sha(lost)}, 200)
+		if w, err := k.s.Store.WordsOn(lost); err != nil || w != nil {
+			t.Errorf("after %s, what holds of the note is %+v: %v", turn, w, err)
+		}
+	}
 	// And from there on, undoing the last correction brings back the one before it, said before the note moved, and the
 	// one of a note that moved twice goes with it as the last move is undone, and that undone.
 	last := func(ref string) int64 { t.Helper(); return k.seqs(ref)[0] }

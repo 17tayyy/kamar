@@ -420,8 +420,15 @@ func TestWhatTheUserSaidBeforeIsKnownToHaveHeldWhenItDid(t *testing.T) {
 		{"f", "f0", "push"}, {"f", "f1", "correct:6"}, {"g", "f1", "rename:1"}, {"f", "", "rename:1"}, {"g", "g1", "correct:7"}, // 19 to 23: one, and another where it went.
 		{"h", "h0", "push"}, {"h", "h1", "correct:8"}, {"i", "h1", "move:2"}, {"h", "", "move:2"}, {"j", "j1", "push"}, {"i", "", "remove"}, {"j", "j2", "push"}, // 24 to 30: by two places, the last one a computer's.
 		{"k", "k0", "push"}, {"k", "k1", "correct:9"}, {"k", "", "remove"}, {"k", "k1", "push"}, // 31 to 34: gone and back.
+		{"l", "l0", "push"}, {"l", "l1", "correct:10"}, {"l", "l2", "push"}, {"l", "l3", "push"}, // 35 to 38: ended at 37, as something else was decided.
+		{"m", "l3", "move:3"}, {"l", "", "move:3"}, {"m", "m1", "push"}, // 39 to 41: and taken elsewhere after.
+		{"n", "n0", "push"}, {"n", "n1", "correct:11"}, {"n", "n2", "correct:12"}, {"n", "n3", "push"}, {"n", "n4", "push"}, {"n", "n1", "push"}, {"n", "n0", "push"}, // 42 to 48: two, the last one ended so at 45.
 	} {
-		_, err := db.Exec(`INSERT INTO brain_history (seq, path, sha, content, at, op) VALUES (?, ?, ?, '', '', ?)`, i+1, v[0], v[1], v[2])
+		at := i + 1
+		if v[2] == "remove" {
+			at-- // A computer that moves a note writes it and removes it at once.
+		}
+		_, err := db.Exec(`INSERT INTO brain_history (seq, path, sha, content, at, op) VALUES (?, ?, ?, '', ?, ?)`, i+1, v[0], v[1], fmt.Sprintf("%02d", at), v[2])
 		must(t, err)
 	}
 	for i, w := range []struct {
@@ -435,6 +442,8 @@ func TestWhatTheUserSaidBeforeIsKnownToHaveHeldWhenItDid(t *testing.T) {
 		{"g", "f", "f0", "correct:6", "then", 20, 0}, {"g", "g", "f1", "correct:7", "", 23, 6},
 		{"j", "h", "h0", "correct:8", "", 25, 0},
 		{"k", "k", "k0", "correct:9", "", 32, 0},
+		{"l", "l", "l0", "correct:10", "37", 36, 0},
+		{"n", "n", "n0", "correct:11", "44", 43, 0}, {"n", "n", "n1", "correct:12", "45", 44, 11},
 	} {
 		_, err := db.Exec(`INSERT INTO note_words (id, path, origin, kind, at, before, before_sha, op, said_seq, replaces, ended) VALUES (?, ?, ?, 'corrected', '', '', ?, ?, ?, ?, ?)`,
 			i+1, w.path, w.origin, w.before, w.op, w.said, w.replaces, w.ended)
@@ -445,7 +454,8 @@ func TestWhatTheUserSaidBeforeIsKnownToHaveHeldWhenItDid(t *testing.T) {
 	s, err := Open(path)
 	must(t, err)
 	defer s.Close()
-	held := []int64{0, 1, 0, 1, 1, 0, 2, 3, 3, 0, 4, 4, 0, 4, 0, 5, 0, 0, 0, 6, 6, 0, 7, 0, 8, 8, 0, 8, 0, 8, 0, 9, 9, 9}
+	held := []int64{0, 1, 0, 1, 1, 0, 2, 3, 3, 0, 4, 4, 0, 4, 0, 5, 0, 0, 0, 6, 6, 0, 7, 0, 8, 8, 0, 8, 0, 8, 0, 9, 9, 9,
+		0, 10, 0, 0, 0, 0, 0, 0, 11, 12, 0, 0, 0, 0}
 	for i, want := range held {
 		v, err := s.BrainVersion(int64(i + 1))
 		must(t, err)

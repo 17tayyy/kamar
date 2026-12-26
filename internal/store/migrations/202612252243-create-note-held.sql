@@ -12,7 +12,9 @@ CREATE INDEX note_held_words ON note_held (words, to_seq);
 -- What was said before this, as far as its history tells. It holds from when it was said, and again from when it last did
 -- after being undone, until the note is as it was before it, and goes along each time an operation, or a computer, takes the
 -- note elsewhere: to the file of its name among those made, or to the only one. What the user taught ends with its note.
--- Something else said of the note does not end it, as it holds again once that is undone: of two, the last one counts.
+-- Something else said of the note does not end it, as it holds again once that is undone: of two, the last one counts. One
+-- that ended held until then at most, whatever its note says after: the user may have decided otherwise with no word of it
+-- in the note.
 WITH RECURSIVE
 removed AS MATERIALIZED (
 	SELECT seq, op, at, machine, substr(path, length(rtrim(path, replace(path, '/', ''))) + 1) AS name FROM brain_history WHERE sha = ''
@@ -43,9 +45,12 @@ spans (words, path, from_seq, to_seq, before_sha) AS (
 	FROM spans s JOIN moves m ON m.gone = s.to_seq JOIN brain_history made ON made.seq = m.seq WHERE made.sha != s.before_sha
 )
 INSERT INTO note_held (words, path, from_seq, to_seq)
-SELECT s.words, s.path, s.from_seq, COALESCE(s.to_seq,
-	CASE WHEN w.ended = '' AND w.path = s.path THEN 0 ELSE (SELECT MAX(seq) FROM brain_history h WHERE h.path = s.path) END, 0)
-FROM spans s JOIN note_words w ON w.id = s.words;
+SELECT words, path, from_seq, CASE ended WHEN '' THEN COALESCE(to_seq, CASE path WHEN is_at THEN 0 ELSE last END, 0) ELSE MIN(COALESCE(to_seq, last), last) END
+FROM (
+	SELECT s.words, s.path, s.from_seq, s.to_seq, w.ended, w.path AS is_at,
+		(SELECT MAX(seq) FROM brain_history h WHERE h.path = s.path AND (w.ended = '' OR h.at <= w.ended)) AS last
+	FROM spans s JOIN note_words w ON w.id = s.words
+) WHERE ended = '' OR last > from_seq;
 -- One whose way here the history does not tell holds at least where its note is now.
 INSERT INTO note_held (words, path, from_seq)
 SELECT id, path, CASE path WHEN origin THEN said_seq ELSE COALESCE((SELECT MIN(seq) FROM brain_history h
