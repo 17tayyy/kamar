@@ -256,6 +256,9 @@ func (s *Server) watch(ctx context.Context, every time.Duration) {
 			released = time.Now()
 			s.releaseNews(ctx, released)
 		}
+		if n, err := s.Store.EndPauses(time.Now()); err == nil && n > 0 {
+			s.Hub.Publish(Event{Type: "changed"})
+		}
 		if v, err := s.Store.Version(); err == nil && v != last {
 			last = v
 			s.Hub.Publish(Event{Type: "changed"})
@@ -358,6 +361,8 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/machines/order", s.setMachineOrder)
 	paired("POST /api/machines/settings", s.setMachine)
 	paired("POST /api/machines/settings/forget", s.forgetMachine)
+	paired("POST /api/machines/pause", s.tool("pause_machine", body))
+	paired("POST /api/machines/resume", s.tool("resume_machine", body))
 	paired("GET /api/machines/server", s.serverMemory)
 	paired("POST /api/machines/chats", s.setChatAccount)
 	paired("POST /api/machines/chats/login", s.loginChatAccount)

@@ -579,3 +579,61 @@ func TestATaskThatStartsOnItsOwnSaysTheOtherWorkOnItsFiles(t *testing.T) {
 		t.Errorf("it said %q, want %q", said, want)
 	}
 }
+
+func TestTaskForAPausedComputerWaitsForItAndGoesToNoFallback(t *testing.T) {
+	set := config.Autostart{On: true, Fallback: config.FallbackServer}
+	s, a := autostart(t, &set)
+	a.Agents = 1
+	for _, name := range []string{"desk", "laptop"} {
+		d, _, err := s.AddDevice(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SetMachine(d.ID, name, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ms, _ := s.Machines()
+	seen := ms[0].Seen
+	if _, err := s.PauseMachine("desk", store.MachinePause{}); err != nil {
+		t.Fatal(err)
+	}
+	add := func(text, machine string) store.Task {
+		task, err := s.Add(store.Task{Source: "/src", Text: text, State: store.Backlog, Start: store.Auto, Machine: machine})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return task
+	}
+	own := add("own", "desk")
+	// On, and off, as when the user pauses it and shuts it down.
+	for _, at := range []time.Time{seen.Add(time.Second), seen.Add(time.Hour)} {
+		look := pass(t, a, at)
+		if got := stateOf(t, s, own.ID); got.State != store.Backlog || look.Tasks[0].Waits != WaitsResume || look.Tasks[0].Machine != "desk" {
+			t.Fatalf("with the computer paused, %s after: %s, %+v", at.Sub(seen), got.State, look.Tasks)
+		}
+		if look.Slots[1].Machine != "desk" || !look.Slots[1].Paused || look.Slots[2].Paused {
+			t.Fatalf("the slots: %+v", look.Slots)
+		}
+	}
+	// Nor is a paused one the fallback of another that is off.
+	set.Fallback = "desk"
+	if where, ok := a.where("laptop", "desk", map[string]bool{"desk": true}, map[string]bool{"desk": true}); where != "laptop" || ok {
+		t.Errorf("a task of the laptop, off, goes to %q, %v", where, ok)
+	}
+	anyone := add("any", store.AnyMachine)
+	pass(t, a, seen.Add(time.Second))
+	if got := stateOf(t, s, anyone.ID); got.State != store.Queued {
+		t.Errorf("a task of any computer, with the laptop free, is %s", got.State)
+	}
+	if _, err := s.Cancel(anyone.ID, store.Stop{By: store.StopByUser}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ResumeMachine("desk"); err != nil {
+		t.Fatal(err)
+	}
+	pass(t, a, seen.Add(time.Second))
+	if got := stateOf(t, s, own.ID); got.State != store.Queued || got.Machine != "desk" {
+		t.Errorf("once resumed: %s on %q", got.State, got.Machine)
+	}
+}

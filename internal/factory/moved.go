@@ -79,13 +79,13 @@ func (t Task) back() Task {
 
 // startsHere says whether a task that ran before starts on this computer with a new agent: another one has its worktree
 // and its session, its worktree is gone, or the new agent it was to start with, or the one it had before the user moved
-// it, and back, left no session to go on in.
+// it, and back, or paused its computer, left no session to go on in.
 func (t Task) startsHere() bool {
 	p := t.Prior
 	if p == nil || t.Moved || p.Lost != "" {
 		return p != nil
 	}
-	return (p.NewAgent != nil || strings.HasPrefix(t.Reply, MovedOn)) && !p.began()
+	return (p.NewAgent != nil || strings.HasPrefix(t.Reply, MovedOn) || strings.HasPrefix(t.Reply, PausedBack)) && !p.began()
 }
 
 // GoesOn says whether a task goes on with the agent it had, which reads what it is told and not the notes again, rather

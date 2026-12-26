@@ -88,6 +88,10 @@ type Claimed struct {
 	// Settings, when set, are how many tasks the computer runs at once and the most memory they take, as the user set
 	// them in Settings, over what its worker.yaml says.
 	Settings *store.MachineSettings `json:"settings,omitempty"`
+	// Paused is the pause of the computer, when the user paused it: it gets no new tasks nor checks. Pausing are those of
+	// Stop it stops for that, to go on there once it is resumed.
+	Paused  *store.MachinePause `json:"paused,omitempty"`
+	Pausing []string            `json:"pausing,omitempty"`
 }
 
 // MemoryState is how a computer holds the processes of its tasks to a memory limit: Limit is the one asked, such as
@@ -209,6 +213,17 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
+	pause, paused, err := s.Store.MachinePaused(in.Machine, time.Now())
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	if paused {
+		if _, err := s.Store.StopPaused(in.Machine, time.Now()); err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
 	stop, err := s.Store.Renew(d.ID, in.Running)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
@@ -248,6 +263,19 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 	if out.Stop == nil {
 		out.Stop = []string{}
 	}
+	if paused {
+		out.Paused = &pause
+		for _, id := range stop {
+			if ok, err := s.Store.PauseAsked(id); err == nil && ok {
+				out.Pausing = append(out.Pausing, id)
+			}
+		}
+		if pause.Stop {
+			// A check cut short is handed again, once the computer is resumed.
+			stopChecks = in.Checks
+			out.StopChecks = in.Checks
+		}
+	}
 	if s.Config != nil {
 		out.ReadyEvery = s.Config.Get().ReadyInterval()
 	}
@@ -257,7 +285,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 	} else if ok {
 		out.Settings = &ms
 	}
-	if in.Ready && len(in.Running) == 0 {
+	if in.Ready && len(in.Running) == 0 && !paused {
 		if out.Ready, err = s.ReadyRepos(r.Context(), in.Machine, true); err != nil {
 			fail(w, http.StatusInternalServerError, err)
 			return
@@ -296,7 +324,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 	if changed {
 		s.Hub.Publish(Event{Type: "changed"})
 	}
-	if held {
+	if held || paused {
 		free = 0
 	}
 	deadline := time.Now().Add(time.Duration(min(max(in.Wait, 0), 25)) * time.Second)
@@ -309,6 +337,10 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		wait = s.ReadyWait
 	}
 	for {
+		// Paused or resumed while it waited: the computer asks again at once, by how it is now.
+		if p, on, err := s.Store.MachinePaused(in.Machine, time.Now()); err == nil && (on != paused || p != pause) {
+			break
+		}
 		// A request that ended since takes no work, but is answered: when kamar stops, the computer is still there to
 		// hear of the cleanups taken above.
 		if r.Context().Err() != nil {
@@ -921,7 +953,13 @@ func (s *Server) workStop(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	reply(w, http.StatusOK, map[string]any{"stop": asked})
+	paused, err := s.Store.PauseAsked(t.ID)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	// A kamar of before the pauses only hears that it is to stop.
+	reply(w, http.StatusOK, map[string]any{"stop": asked, "paused": paused})
 }
 
 // workOverlaps is the other work on the files a computer's task touches, for the pull request it writes there: with
@@ -978,12 +1016,14 @@ type machineView struct {
 	Online bool   `json:"online"`
 	// Updating says it takes no new tasks until it updates kamar; Worker that it runs a kamar worker, unlike a computer
 	// connected only for Claude Code's sessions.
-	Updating bool       `json:"updating,omitempty"`
-	Worker   bool       `json:"worker"`
-	Seen     *time.Time `json:"seen,omitempty"`
-	Running  int        `json:"running"`
-	Waiting  int        `json:"waiting"`
-	This     bool       `json:"this,omitempty"`
+	Updating bool `json:"updating,omitempty"`
+	Worker   bool `json:"worker"`
+	// Paused is its pause, when the user paused it.
+	Paused  *store.MachinePause `json:"paused,omitempty"`
+	Seen    *time.Time          `json:"seen,omitempty"`
+	Running int                 `json:"running"`
+	Waiting int                 `json:"waiting"`
+	This    bool                `json:"this,omitempty"`
 	// Last is the task it ended last.
 	Last *machineTask `json:"last,omitempty"`
 	// Memory is how it holds its tasks to a memory limit, as it last said, and Settings what Settings say of how
@@ -1033,6 +1073,9 @@ func (s *Server) machines(w http.ResponseWriter, r *http.Request) {
 		}
 		if ms, ok, err := s.Store.MachineSettingsOf(m.Name); err == nil && ok {
 			v.Settings = &ms
+		}
+		if p, ok, err := s.Store.MachinePaused(m.Name, now); err == nil && ok {
+			v.Paused = &p
 		}
 		v.Chats = s.chatAccountOf(m.Name, m.Device)
 		v.Accounts = s.accountsOf(m.Name, m.Device)

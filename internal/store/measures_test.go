@@ -67,7 +67,9 @@ func TestWhatTheUserSaysAsATaskStartsAgainIsKeptWithItsFirstRound(t *testing.T) 
 		"":                                    "",
 		" Use the new key\nand try once more": "Use the new key",
 		ComputerBack + toldBefore + "Make it red": "Make it red",
-		ComputerBack: "",
+		ComputerBack:                            "",
+		PausedBack + toldBefore + "Make it red": "Make it red",
+		PausedBack:                              "",
 		"Kamar: the CI of your pull request failed": "",
 	} {
 		m, _ := measureOf(`{"Rounds":[{"Told":` + quoted(told) + `}]}`)

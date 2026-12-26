@@ -422,6 +422,12 @@ func (s *Store) Lapse(after time.Duration) (int, error) {
 			}
 			continue
 		}
+		if ok, err := requeuePaused(s.db, l.id, nil); err != nil {
+			return n, err
+		} else if ok {
+			n++
+			continue
+		}
 		why := reason.ComputerGoneSince.Text("name", l.machine, "at", l.lease)
 		if ok, err := s.cut(l.id, nil, why, `lease < ? AND stop_asked = ''`, before); err != nil {
 			return n, err
@@ -496,7 +502,8 @@ func (s *Store) Start(id string) error {
 }
 
 // Finish records how a running task ended and its report.
-// One that was stopped for the user to move it goes back to the queue on the computer they moved it to instead, and
+// One that was stopped for the user to move it goes back to the queue on the computer they moved it to instead, one
+// stopped for the pause of its computer to the queue there, as requeuePaused says, and
 // one that ended because kamar worker was stopped while it ran it, as when its computer shut down, goes on there by
 // itself once that computer is back, or waits for a person, as cutRun says.
 func (s *Store) Finish(id string, state State, report json.RawMessage, failure string) error {
@@ -516,6 +523,13 @@ func (s *Store) Finish(id string, state State, report json.RawMessage, failure s
 			return err
 		} else if ok {
 			return tx.Commit()
+		}
+		if !reason.Is(failure, reason.WorkerStoppedByHand) {
+			if ok, err := requeuePaused(tx, id, report); err != nil {
+				return err
+			} else if ok {
+				return tx.Commit()
+			}
 		}
 	}
 	if state == Cancelled && reason.Is(failure, reason.WorkerStopped) {

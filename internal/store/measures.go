@@ -181,7 +181,7 @@ func whyRound(rounds []measuredRound, i int) (why, said string) {
 // decisions to change may be told what the user added to them.
 func whyTold(told string) (why, said string) {
 	told = strings.TrimSpace(told)
-	for _, start := range []string{ComputerBack, MovedOn} {
+	for _, start := range []string{ComputerBack, PausedBack, MovedOn} {
 		if rest, ok := strings.CutPrefix(told, start); ok {
 			_, rest, _ = strings.Cut(rest, strings.TrimSpace(toldBefore))
 			if rest = strings.TrimSpace(rest); rest != "" {

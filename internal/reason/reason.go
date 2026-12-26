@@ -43,6 +43,7 @@ const (
 	ComputerGone         Code = "computerGone"
 	WorkerStopped        Code = "workerStopped"
 	WorkerStoppedByHand  Code = "workerStoppedByHand"
+	ComputerPaused       Code = "computerPaused"
 	Updated              Code = "updated"
 	Restarted            Code = "restarted"
 	Stopped              Code = "stopped"

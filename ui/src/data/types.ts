@@ -61,6 +61,7 @@ export interface Machine {
   name: string;
   online: boolean;
   worker?: boolean;
+  paused?: object;
 }
 
 // Switched is a scheduled task or a guard, which the user turns on and off.

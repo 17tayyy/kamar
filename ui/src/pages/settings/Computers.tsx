@@ -13,9 +13,10 @@ import type { Accounts, Machine, MemoryState, Settings } from "~/data/work";
 import { t, tn } from "~/i18n";
 import { desktop } from "~/lib/desktop";
 import { cn } from "~/lib/utils";
-import { ago } from "~/work/format";
+import { ago, at } from "~/work/format";
 import { anchor } from "~/work/options";
 import { AccountsOf } from "./Accounts";
+import { PauseForm, resume } from "./PauseComputer";
 import { Advanced, Opt } from "./Opt";
 import { Places } from "./Places";
 import { onSettings } from "./save";
@@ -72,6 +73,7 @@ function stateOf(m: Machine): string {
   const when = m.seen ? ago(m.seen) : "";
   const limit = m.memory?.limit;
   return [
+    m.paused && (m.paused.until ? t("where.pausedUntil", { when: at(m.paused.until) }) : t("where.paused")),
     m.updating ? t("where.updating") : m.slots === 0 ? t("where.noTasks", { when }) : m.online ? t("where.on", { slots: m.slots }) : t("where.offSince", { when }),
     m.running > 0 && tn("where.running", m.running),
     m.waiting > 0 && tn("where.waiting", m.waiting),
@@ -104,6 +106,7 @@ function ChatsOf({ a }: { a: NonNullable<Machine["chats"]> }) {
 // and, for one that runs tasks, how many at once and their memory to change, which it takes with no restart.
 function Computer({ m }: { m: Machine }) {
   const [editing, setEditing] = useState(false);
+  const [pausing, setPausing] = useState(false);
   const [slots, setSlots] = useState("");
   const [memory, setMemory] = useState("");
   const [busy, setBusy] = useState(false);
@@ -136,10 +139,16 @@ function Computer({ m }: { m: Machine }) {
     <Row
       end={
         runs &&
-        !editing && (
-          <Button onClick={edit} variant="outline">
-            {t("mem.edit")}
-          </Button>
+        !editing &&
+        !pausing && (
+          <div className="flex gap-1.5">
+            <Button onClick={() => (m.paused ? resume(m.name) : setPausing(true))} variant="outline">
+              {t(m.paused ? "pause.resume" : "pause.pause")}
+            </Button>
+            <Button onClick={edit} variant="outline">
+              {t("mem.edit")}
+            </Button>
+          </div>
         )
       }
       icon={<Monitor />}
@@ -177,6 +186,7 @@ function Computer({ m }: { m: Machine }) {
       ) : (
         runs && m.chats && <ChatsOf a={m.chats} />
       )}
+      {pausing && <PauseForm name={m.name} onClose={() => setPausing(false)} />}
       {editing && (
         <form
           className="mt-3 flex flex-col gap-2.5"

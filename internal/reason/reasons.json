@@ -116,6 +116,7 @@
       "text": "kamar worker was stopped by hand on {name}, and its tasks with it",
       "es": "se paró a mano kamar worker en {name}, y sus tareas con él"
     },
+    { "code": "computerPaused", "part": "pause", "text": "its computer, {name}, was paused", "es": "se pausó su ordenador, {name}" },
     {
       "code": "updated",
       "as": "restarted",

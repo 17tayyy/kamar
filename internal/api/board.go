@@ -598,10 +598,12 @@ func (b boardReads) queueWaits(look queue.Look, all []store.Task) (map[string]st
 			out[t.ID] = queue.WaitsPaused
 		case !look.Held.IsZero():
 			out[t.ID] = queue.WaitsPlan
-		case !isOn && !updating[on]:
+		case !isOn && !updating[on] && !at[on].Paused:
 			out[t.ID] = queue.WaitsMachine
 		case !at[on].Takes(t.Source):
 			out[t.ID] = queue.WaitsRepo
+		case at[on].Paused:
+			out[t.ID] = queue.WaitsResume
 		case updating[on] || !at[on].Follows(t.RanOn, anew):
 			out[t.ID] = queue.WaitsUpdate
 		case room == 0:
@@ -873,7 +875,8 @@ func (s *Server) boardMoves(now time.Time) string {
 	}
 	machines, _ := s.Store.Machines()
 	for _, m := range machines {
-		fmt.Fprint(&out, " ", m.Name, m.Online(now), m.UpdatingNow(now), m.Slots)
+		_, paused, _ := s.Store.MachinePaused(m.Name, now)
+		fmt.Fprint(&out, " ", m.Name, m.Online(now), m.UpdatingNow(now), paused, m.Slots)
 	}
 	return out.String()
 }

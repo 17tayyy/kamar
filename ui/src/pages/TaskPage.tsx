@@ -25,6 +25,7 @@ import {
   Loader,
   MessageCircleQuestionMark,
   MonitorCheck,
+  MonitorPause,
   MonitorUp,
   MoreHorizontal,
   Pencil,
@@ -952,6 +953,8 @@ function Line({ icon, tone, who, children, when, more }: { icon: LucideIcon; ton
 
 // movedOn starts what kamar tells the agent of a task the user moved to another computer while it ran.
 const movedOn = "Kamar: the user moved this task to another computer";
+// pausedBack starts what it tells one that the pause of its computer stopped.
+const pausedBack = "Kamar: the user paused the computer running you";
 
 // Feed is who did what on a task and when: kamar, its agents, its reviewers and the user. The question the agent
 // waits on is in Next, so here it says only that it asked.
@@ -1008,7 +1011,12 @@ function Feed({ task }: { task: TaskView }) {
                 {t("act.moved")}
               </Line>
             )}
-            {r.user_said && !r.user_said.startsWith(movedOn) && (
+            {r.user_said?.startsWith(pausedBack) && (
+              <Line icon={MonitorPause} who="kamar" when={r.started} more={<div className="whitespace-pre-wrap">{r.user_said}</div>}>
+                {t("act.paused")}
+              </Line>
+            )}
+            {r.user_said && !r.user_said.startsWith(movedOn) && !r.user_said.startsWith(pausedBack) && (
               <Line icon={User} tone="blue" who={t("act.you")} when={r.started} more={<div className="whitespace-pre-wrap">{r.user_said}</div>}>
                 {t("act.said")}
               </Line>
@@ -1132,6 +1140,8 @@ function Feed({ task }: { task: TaskView }) {
 // request, ask for changes, tell it how to go on or try it again.
 function Next({ task, pull, activity, pr, facts }: { task: TaskView; pull?: Pull; activity?: Activity; pr?: PullView; facts: ReactNode }) {
   const [changes, setChanges] = useState(false);
+  const { data: machines } = useData<Machine[]>(task.state === "queued" ? "/machines" : null);
+  const paused = task.state === "queued" && machines?.find((m) => m.name === task.machine)?.paused;
 
   async function publish() {
     await act(() => api(`/tasks/${task.id}/publish`, {}), {
@@ -1181,8 +1191,8 @@ function Next({ task, pull, activity, pr, facts }: { task: TaskView; pull?: Pull
           {...band}
           icon={task.state === "queued" ? Square : Bot}
           tone={task.state === "queued" ? undefined : "yellow"}
-          title={task.state === "queued" ? t("task.next.queued") : t("task.next.running")}
-          what={task.state === "stopping" ? stopText(task) : undefined}
+          title={paused ? t("task.next.paused", { machine: task.machine || "" }) : task.state === "queued" ? t("task.next.queued") : t("task.next.running")}
+          what={paused ? (paused.until ? t("where.pausedUntil", { when: at(paused.until) }) : t("where.paused")) : task.state === "stopping" ? stopText(task) : undefined}
         >
           <Button variant="destructive-outline" disabled={task.state === "stopping"} onClick={() => stopTask(task)}>
             <Square size={12} /> {task.state === "queued" ? t("task.cancel") : t("task.stop")}
