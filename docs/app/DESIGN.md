@@ -520,9 +520,9 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
 - **Computers.** kamar's server first, whose tasks at once are only read, and one row for each computer: its name, a mark of
   how it is, green only for one that is on, what it is doing and, under it, how many at once and the memory at most, each
   saved alone. It says which of the two were set there and which go by its own file. Once what was set is forgotten, the two are
-  empty and it says that it goes back to its own file, until the computer answers. One that is off says that what is seen is
-  the last it said, and one only for the user's sessions, that it takes no tasks. A problem with its memory goes on
-  `app-amber-soft`, with the command that fixes it.
+  empty and it says that it goes back to its own file, until the computer answers. One that is off says that what is not set
+  there is the last it said, and that what is set there counts once it is on, and one only for the user's sessions, that it
+  takes no tasks. A problem with its memory goes on `app-amber-soft`, with the command that fixes it.
 - Pausing opens under the row, on `app-soft`: a while, until a time or until it is started, and whether what it is doing ends or
   stops. Paused, the row says until when, and the button starts it again. A paused one is not one that is off, which is said
   beside what happens with what is automatic. In place of a zero in how many at once, a computer is paused.

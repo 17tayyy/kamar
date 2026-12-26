@@ -21,7 +21,8 @@ saved alone. Today's app keeps its settings as pages, at their own addresses.
   It says that one signed in only with a new `signed_in_at` in the answer: one cancelled elsewhere, or lost, is just gone.
 - `settings-computers`: kamar's server and each computer with what it is doing, how many at once, its memory, its pause and its
   problem; where what is new goes, the order, the repositories of each and what waits for one that is off; connecting another,
-  removing one with Undo and going back to its own file; and folded, the memory of the server and the fine tuning.
+  removing one with Undo and going back to its own file; and folded, the memory of the server and the fine tuning. One that is
+  off says as its own only what is not set there, and what is set there counts once it is on.
 - `settings-runs`: `POST /api/machines/settings` changes only what comes of `slots` and `memory`: what Settings say nothing of goes
   by the computer's own file, `own_slots` or `own_memory` in the answer. An empty `memory` is no limit. After
   `/machines/settings/forget`, `going_back` says that the computer has yet to answer how it runs by that file: a few seconds when

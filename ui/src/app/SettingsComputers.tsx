@@ -221,6 +221,13 @@ function Removing({ m, close }: { m: ComputerNow; close: () => void }) {
   );
 }
 
+// lastSaid is what of a computer that is off is the last it said, and that what is set here waits for it to be on.
+function lastSaid(m: ComputerNow): string[] {
+  const { slotsHere, memoryHere, goingBack } = runsAs(m);
+  const said = slotsHere ? (memoryHere ? "set.m.lastSaid.accounts" : "set.m.lastSaid.memory") : memoryHere ? "set.m.lastSaid.slots" : "set.m.lastSaid";
+  return [...(goingBack ? [] : [t(said)]), ...(slotsHere || memoryHere ? [t("set.m.onceOn")] : [])];
+}
+
 function Computer({ m, here, needsAccess }: { m: ComputerNow; here?: Here; needsAccess: boolean }) {
   const [open, setOpen] = useState<"pause" | "remove">();
   const works = takesWork(m);
@@ -246,7 +253,7 @@ function Computer({ m, here, needsAccess }: { m: ComputerNow; here?: Here; needs
           {m.paused && <Says name="paused">{m.paused.until ? t("set.m.pausedUntil", { when: at(m.paused.until) }) : t("set.m.pausedOpen")}</Says>}
           {m.updating && <Says name="updating">{t("set.m.updating.says")}</Says>}
           {works ? <Busy doing={m.doing} waiting={m.waiting} /> : <Says name="sessions">{[t("set.m.sessions"), seen].filter(Boolean).join(" · ")}</Says>}
-          {works && !m.online && <Says name="last">{[seen, !runsAs(m).goingBack && t("set.m.lastSaid")].filter(Boolean).join(". ")}</Says>}
+          {works && !m.online && <Says name="last">{[seen, ...lastSaid(m)].filter(Boolean).join(". ")}</Says>}
           {here?.state?.enabled && <ThisDoes here={here} online={m.online} />}
         </>
       }

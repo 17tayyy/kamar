@@ -456,6 +456,29 @@ test("one that is off, one paused, one with an old kamar and one only for sessio
   expect(all("[data-on]:disabled").map((b) => b.dataset.on)).toEqual(["attic", "old"]);
 });
 
+test("one that is off says as its own only what is not set here, which counts once it is on", async () => {
+  const off = (name: string, settings?: ComputersNow["machines"][number]["settings"], going_back?: boolean) => computerDouble(name, { online: false, settings, going_back });
+  now.computers.machines = [
+    off("file"),
+    off("slots", { slots: 5, memory: "10G", own_memory: true }),
+    off("memory", { slots: 3, memory: "6G", own_slots: true }),
+    off("both", { slots: 5, memory: "6G" }),
+    off("back", { slots: 5, memory: "10G", own_memory: true }, true),
+  ];
+  await open("/?settings=computers");
+  const last = (name: string) => $(row("computer-" + name) + " [data-says=last]")!.textContent!.replace(/^Last seen .*?\. /, "");
+  const once = ". What is set here counts once it is on";
+  expect(last("file")).toBe("Off: how many at once, the memory and the accounts are the last it said");
+  expect(last("slots")).toBe("Off: the memory and the accounts are the last it said" + once);
+  expect(last("memory")).toBe("Off: how many at once and the accounts are the last it said" + once);
+  expect(last("both")).toBe("Off: the accounts are the last it said" + once);
+  expect(last("back")).toBe(once.slice(2));
+  // Changed while it is off.
+  await type(slots("file"), "4");
+  await leave();
+  expect(last("file")).toBe("Off: the memory and the accounts are the last it said" + once);
+});
+
 test("where what is new goes, and what is automatic while its computer is off, are chosen there", async () => {
   await open("/?settings=computers");
   expect($(`${row("machine")} button`)!.textContent).toBe("Any with room");
