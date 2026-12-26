@@ -1,11 +1,11 @@
 import type { NoteUtility } from "~/data/brain";
-import { askOf, brainAddress, brainHome, isNote, noteRef, noteWork } from "~/data/brainPage";
+import { askOf, brainAddress, brainHome, changeOf, changeWork, isNote, noteRef, noteWork } from "~/data/brainPage";
 import { isNotes, notesAddress } from "~/data/performance";
 import { locale, t, type Key } from "~/i18n";
 import { newAppKey, stored } from "~/lib/stored";
 
 // The brain is read in the settings: a note by its path, a change by its number, or a note by its name. The new app reads
-// the notes in a page of their own, and leaves here what changed and how the brain stands.
+// the notes and what changed in them in a page of their own, and leaves here how the brain stands.
 export const brainPath = "/settings/brain";
 
 const isNew = () => stored(newAppKey) === "on";
@@ -15,8 +15,10 @@ export function notePath(path: string) {
 }
 
 export function changePath(seq: number) {
-  return brainPath + "?view=history&change=" + seq;
+  return isNew() ? brainAddress({ view: "changes" }, { work: changeWork(seq), change: seq }) : brainPath + "?view=history&change=" + seq;
 }
+
+const changesPath = () => (isNew() ? brainAddress({ view: "changes" }) : brainPath + "?view=history");
 
 // brainMoved is where an address of the brain in the web at / opens here.
 export function brainMoved(page: string, search: string): string {
@@ -27,7 +29,9 @@ export function brainMoved(page: string, search: string): string {
   if (find) return findPath(find);
   const change = /^\/memory\/changes\/(\d+)$/.exec(page)?.[1];
   if (change) return changePath(Number(change));
-  const view = { history: "history", corrections: "health", week: "health", skills: "health" }[page.split("/")[2]] || "";
+  const part = page.split("/")[2];
+  if (part === "history" || (part === "changes" && isNew())) return changesPath();
+  const view = { corrections: "health", week: "health", skills: "health" }[part] || "";
   return view || !isNew() ? brainPath + (view ? "?view=" + view : "") : brainHome;
 }
 
@@ -41,14 +45,18 @@ export function notesMoved(to: string): string {
   const [page, search = ""] = to.split("#")[0].split("?");
   if (page === brainPath && isNew()) {
     const q = new URLSearchParams(search);
+    if (q.get("view") === "history") return Number(q.get("change")) ? changePath(Number(q.get("change"))) : changesPath();
     if (q.get("view") !== "notes") return to;
     const [note, find] = [q.get("note"), q.get("find")];
     return note ? notePath(note) : find ? findPath(find) : brainHome;
   }
   if (page !== brainHome || isNew()) return to;
+  const change = changeOf(to);
+  if (change) return changePath(change);
   const work = new URLSearchParams(search).get("work") || "";
   if (isNote(work)) return work.endsWith(".md") ? notePath(noteRef(work)) : findPath(noteRef(work));
-  const { q, by } = askOf(to);
+  const { q, by, view } = askOf(to);
+  if (view) return changesPath();
   if (by) return notesAddress;
   return q ? findPath(q) : brainPath;
 }

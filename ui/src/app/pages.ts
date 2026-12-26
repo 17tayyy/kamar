@@ -137,7 +137,7 @@ export const appPages: AppPage[] = [
     name: "brain",
     to: brainHome,
     icon: Brain,
-    // How it stands, what has changed in it and its settings are still in the pages of before.
+    // How it stands and its settings are still in the pages of before.
     has: (path) => [brainHome, brainPath, "/memory"].some((to) => under(to)(path)),
     whole: {
       path: brainAsks,

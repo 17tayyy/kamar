@@ -349,8 +349,8 @@ again.
   is. What comes in meanwhile does not move the row being read.
 - A note opens at the right of any page, where a work does, at `work=note:` and its path. It has whose it is, its type, its
   title, its text, the files it comes out with, where it comes from, the work that used it, five at first and those that have
-  it now before the others, how many times the user's sessions read it, and its changes, each of which opens in the page of
-  before, where it is undone. What else is known of it is folded in "More details", the only place with the name of its file:
+  it now before the others, how many times the user's sessions read it, and its changes, each of which unfolds with what it
+  did. What else is known of it is folded in "More details", the only place with the name of its file:
   among it, how the sessions that read it came to it, and the notes around it, each with how it stands to this one, "It
   replaces this one", and whether it is archived.
 - At the foot of a note, always in sight, two buttons: "This is not so", with `pencil`, and "Forget it", with `trash-2`. An
@@ -387,10 +387,57 @@ again.
   the note was opened from that same work, and to the review when the user was going through what waits. A link to
   another note takes its place. When the path of a note is another by now, the address is put right with no step back.
 - All of the page is in its address: `q`, the words; `kind`, `pitfall`, `decision`, `preference` or `how`; `about`, the card,
-  `me`, a project or `other`; `by`, what the list is looked at by, `useful`, `unused` or `failing`; and `work`. `view=changes`
-  with `change`, what has changed, are kept for that and do nothing yet. `/settings/performance?tab=notes` opens `by=useful`.
-- What is to come has its place: "What has changed", at the right of the filter, opens the page of before until then.
+  `me`, a project or `other`; `by`, what the list is looked at by, `useful`, `unused` or `failing`; `view=changes`, what has
+  changed; `work`; and `change`, the number of the one unfolded in the note. `/settings/performance?tab=notes` opens
+  `by=useful`, `/settings/brain?view=history` and the addresses of the first web open `view=changes`, and one with a change
+  opens its note with it unfolded.
 - At the end, a quiet line, "How it stands and how it is kept in order", leads to the page of before, inside the frame.
+
+### What has changed
+
+- "What has changed", at the right of the filter, puts what happened to the notes in the place of the notes, with the search
+  and the cards as they are, and pressed again takes it away. It goes with the project, the card and the type. Words in the
+  search look for notes, so they leave it. Where the filter does not fit, it goes to its end, so that the button is in
+  sight while it is on.
+- It goes by day, the last one first: Today, Yesterday and then the date. More comes on going down. It has no notice, no
+  number and no mark of what is new, and when there is nothing it says "Nothing has changed yet".
+- A row has the icon of what happened, the title of the note, what happened and who did it, whose the note is and the hour.
+  Who is the title of the work, the session with its computer, "the reviewer", "the pass of the night" or "you":
+
+| What happened | Icon | Color | English | Spanish |
+| --- | --- | --- | --- | --- |
+| A work, a session or the user brought it | `plus` | `app-green` | Learned, Written down, Taught | Aprendida, Apuntada, Enseñada |
+| The user said it was not so | `pencil` | `app-blue` | Corrected | Corregida |
+| Somebody wrote it again | `layers` | `app-violet` | Changed | Cambiada |
+| It is out of the brain | `trash-2` | `app-red` | Forgotten, Deleted | Olvidada, Borrada |
+| It is back | `undo-2` | `app-green` | Recovered | Recuperada |
+| A change was turned back | `undo-2` | `app-mut` | Undone, Back to an older version | Deshecha, Vuelta a una versión de antes |
+| It went in the archive or came out | `archive`, `archive-restore` | `app-amber` | Archived, Taken out of the archive | Archivada, Sacada del archivo |
+| It has another place or name | `arrow-right-left`, `pencil` | `app-mut` | Moved, Given another name | Movida, Con otro nombre |
+| The pass of the night | `moon` | `app-mut` | Put 14 notes in order | Ordenó 14 notas |
+| The first upload of a computer | `upload` | `app-mut` | 340 notes uploaded from laptop | Subió 340 notas desde laptop |
+
+- Two notes made one are two rows: the one that changed, and the one archived, which says where what it said is now.
+- What only changes the index of a shelf or the map of a repository is not there.
+- A night is one row, which opens its detail in the history while that keeps it. After that it unfolds in its place, on
+  `app-soft`, with the notes it touched. So does undoing several notes at once. An upload does not open.
+- A row opens its note at the right with that change unfolded, and J and K go from one change to the next. Unfolded, a change
+  shows line by line what it took out, on `app-red-soft` with "−", and what it put in, on `app-green-soft` with "+", with two
+  lines around each and the rest folded in "12 lines the same". The signs are read out as words.
+- The last change of a note has "Undo", and those before, "Go back to this one", which gives the note the text and the name
+  it had then, and leaves it on its shelf or in the archive. Neither asks first: what they do is one more change, with its own
+  "Undo". A change that can no longer be undone has no button. Undone from its note, a change of several notes is undone in
+  that one alone, but for a name, which goes back with the links of the others to it.
+- A note that only linked to one that was forgotten, came back or has another name does not say that of itself: among its
+  changes, it changed what it says or a link.
+- Undoing a correction, or going back to before it, takes away what the user said, and stops the writing under way. Back at a
+  version, the note has the correction it had then, if any, whatever its name or shelf now, and undoing that brings the last
+  one back.
+- When the note changes just as a button is pressed, nothing is undone: a notice says so and the new change shows.
+  When another note has by now the name to go back to, the notice says that instead.
+- The panel counts all the changes that are of one note, "7 of 86", also those the list has not brought yet.
+- A note that is gone has its panel too, with since when, what it said, its changes, and "Bring it back", with `undo-2`,
+  its one button.
 
 ## The performance
 

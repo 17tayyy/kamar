@@ -73,6 +73,10 @@ type brainView struct {
 	Next string `json:"next,omitempty"`
 	// Archived are the archived notes that answer the words, only with some.
 	Archived *brainArchived `json:"archived,omitempty"`
+	// Past is what changed in the notes, in the place of the rows, when that was asked for.
+	Past []pastDay `json:"past,omitzero"`
+	// Changes are how many of what changed are of one note, also those that follow Next.
+	Changes int `json:"changes,omitempty"`
 }
 
 type brainArchived struct {
@@ -182,6 +186,8 @@ type brainNow struct {
 	// live are the notes in the order of the page, by day, and archived those archived.
 	live, archived foundIn
 	versions       []store.NoteVersion
+	// goneKinds are the types the notes no longer in the brain had, by the number of the last change of each.
+	goneKinds map[int64]string
 }
 
 // brainKept is what kamar keeps of the brain in memory, to answer without reading it all again.
@@ -233,7 +239,7 @@ func (s *Server) brainNow() (*brainNow, error) {
 
 func (s *Server) brainAfter(last *brainNow, cursor int64) (*brainNow, error) {
 	b := s.brain()
-	now := &brainNow{cursor: cursor, lib: map[string]memory.Entry{}, notes: map[string]*keptNote{}, read: map[string]readNote{}}
+	now := &brainNow{cursor: cursor, lib: map[string]memory.Entry{}, notes: map[string]*keptNote{}, read: map[string]readNote{}, goneKinds: map[int64]string{}}
 	var err error
 	if now.sn, err = b.SnapshotAfter(last.sn); err != nil {
 		return nil, err
@@ -253,6 +259,14 @@ func (s *Server) brainAfter(last *brainNow, cursor int64) (*brainNow, error) {
 			if life.Title, err = s.titleOfGone(life); err != nil {
 				return nil, err
 			}
+			seq := life.Versions[len(life.Versions)-1].Seq
+			kind, ok := last.goneKinds[seq]
+			if !ok {
+				if kind, err = s.kindOfGone(life); err != nil {
+					return nil, err
+				}
+			}
+			now.goneKinds[seq] = kind
 		}
 	}
 	inFront, err := s.saidInFront()
@@ -500,13 +514,15 @@ type brainAsk struct {
 	By string
 	// Archived asks for the rows after some of the archived ones, in the place of the others.
 	Archived bool
-	Limit    int
+	// View is viewChanges for what changed in the place of the notes, which goes with no words nor list.
+	View  string
+	Limit int
 }
 
 var errBrain = errors.New("the brain cannot say that")
 
 func readBrainAsk(q url.Values) (brainAsk, error) {
-	a := brainAsk{Project: q.Get("project"), Card: q.Get("card"), Kind: q.Get("kind"), Words: strings.TrimSpace(q.Get("q")), After: q.Get("after"), By: q.Get("by"), Archived: q.Get("archived") == "1", Limit: brainRows}
+	a := brainAsk{Project: q.Get("project"), Card: q.Get("card"), Kind: q.Get("kind"), Words: strings.TrimSpace(q.Get("q")), After: q.Get("after"), By: q.Get("by"), Archived: q.Get("archived") == "1", View: q.Get("view"), Limit: brainRows}
 	if a.Card != "" && a.Project != "" {
 		return a, fmt.Errorf("%w: ask for a card or for a project, not both", errBrain)
 	}
@@ -517,6 +533,9 @@ func readBrainAsk(q url.Values) (brainAsk, error) {
 	}
 	if a.By != "" && !slices.Contains(brainLists, a.By) {
 		return a, fmt.Errorf("%w: no list %q", errBrain, a.By)
+	}
+	if a.View != "" && (a.View != viewChanges || a.Words != "" || a.By != "") {
+		return a, fmt.Errorf("%w: view is %s or none, with no words nor list", errBrain, viewChanges)
 	}
 	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
@@ -582,6 +601,9 @@ func (s *Server) brainOf(ctx context.Context, a brainAsk) (brainView, error) {
 		v.Used += r.used(k)
 	}
 	r.cards(&v, a.Project, r.pick(brainAsk{Project: a.Project}, r.live.notes))
+	if a.View == viewChanges {
+		return v, r.past(&v, a)
+	}
 	if v.By = a.By; a.By != "" {
 		if a.By == byUnused {
 			v.Weeks = s.Config.Get().NoteUse.Weeks()

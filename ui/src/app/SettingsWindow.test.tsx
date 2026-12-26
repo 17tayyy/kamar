@@ -213,7 +213,7 @@ test.each([
   expect(asked).not.toContain("/settings");
 });
 
-test.each(["/", "/brain", "/schedules", "/chat", "/settings/performance", "/settings/brain?view=history", "/settings/computers", "/settings/agents?view=week"])(
+test.each(["/", "/brain", "/schedules", "/chat", "/settings/performance", "/settings/brain?view=health", "/settings/computers", "/settings/agents?view=week"])(
   "a setting opens over %s, which stays behind",
   async (page) => {
     await open(page);

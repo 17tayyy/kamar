@@ -623,7 +623,9 @@ func refused(w http.ResponseWriter, err error) {
 		fail(w, http.StatusNotFound, ne)
 	case errors.Is(ne, memory.ErrSecret):
 		reply(w, http.StatusUnprocessableEntity, map[string]string{"error": ne.Error(), "code": "secret"})
-	case errors.Is(ne, memory.ErrChanged), errors.Is(ne, memory.ErrTaken), errors.Is(ne, memory.ErrNotLatest):
+	case errors.Is(ne, memory.ErrTaken):
+		reply(w, http.StatusConflict, map[string]string{"error": ne.Error(), "code": "taken"})
+	case errors.Is(ne, memory.ErrChanged), errors.Is(ne, memory.ErrNotLatest):
 		fail(w, http.StatusConflict, ne)
 	default:
 		fail(w, http.StatusUnprocessableEntity, ne)

@@ -95,7 +95,8 @@ Preconditions:
   name only. `text=DEPLOY_KEY` would pass on the notice alone.
 - **The brain.** With a note changed in the isolated brain, `goto='/settings/brain?view=history'
   click='[aria-label^="Undo the change of"]' wait='text=Undone'`: the undo is a change of its own, the first of the list.
-  A note just created has no undo in its row; its page has it.
+  A note just created has no undo in its row; its page has it. With the new app on, that address is
+  «What has changed» of [its brain](./new-brain.md).
 - **The phone.** `VK_SIZE=390x844 VK_TOUCH=1` before any of these.
 - **The keys.** `goto=/ press=g press=p url=/pulls press=Control+k fill='[data-slot=command-input]::guards'
   press=Enter url=/guards`.
