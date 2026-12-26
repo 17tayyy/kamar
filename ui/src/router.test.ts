@@ -56,7 +56,10 @@ test("the notes of the brain open in the page each app has for them", () => {
     ["/brain?work=note:a-note", "/settings/brain?view=notes&find=a-note", "/brain?work=note:a-note"],
     ["/settings/brain", "/settings/brain", "/settings/brain"],
     ["/settings/brain?view=health", "/settings/brain?view=health", "/settings/brain?view=health"],
-    ["/settings/brain?view=history&change=12", "/settings/brain?view=history&change=12", "/settings/brain?view=history&change=12"],
+    ["/settings/brain?view=history&change=12", "/settings/brain?view=history&change=12", "/brain?view=changes&work=note:change:12&change=12"],
+    ["/settings/brain?view=history", "/settings/brain?view=history", "/brain?view=changes"],
+    ["/brain?view=changes&kind=how", "/settings/brain?view=history", "/brain?view=changes&kind=how"],
+    ["/brain?view=changes&work=note:me/a.md&change=12", "/settings/brain?view=history&change=12", "/brain?view=changes&work=note:me/a.md&change=12"],
     ["/settings/brain?view=notes", "/settings/brain?view=notes", "/brain"],
     ["/settings/brain?view=notes&note=me%2Fa.md", "/settings/brain?view=notes&note=me%2Fa.md", "/brain?work=note:me/a.md"],
     ["/settings/brain?view=notes&find=a-note", "/settings/brain?view=notes&find=a-note", "/brain?work=note:a-note"],
@@ -64,8 +67,9 @@ test("the notes of the brain open in the page each app has for them", () => {
     ["/memory/waiting", "/settings/brain", "/brain"],
     ["/memory?shelf=api&note=me%2Fa.md", "/settings/brain?view=notes&note=me%2Fa.md", "/brain?work=note:me/a.md"],
     ["/memory?find=a-note", "/settings/brain?view=notes&find=a-note", "/brain?work=note:a-note"],
-    ["/memory/changes/12", "/settings/brain?view=history&change=12", "/settings/brain?view=history&change=12"],
-    ["/memory/history", "/settings/brain?view=history", "/settings/brain?view=history"],
+    ["/memory/changes/12", "/settings/brain?view=history&change=12", "/brain?view=changes&work=note:change:12&change=12"],
+    ["/memory/history", "/settings/brain?view=history", "/brain?view=changes"],
+    ["/memory/changes", "/settings/brain", "/brain?view=changes"],
     ["/memory/week", "/settings/brain?view=health", "/settings/brain?view=health"],
   ];
   for (const [address, before] of all) expect(moved(address), address).toBe(before);

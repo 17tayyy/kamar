@@ -218,7 +218,7 @@ func digest(v store.BrainChange) store.NoteVersion {
 	}
 	body = strings.TrimSpace(strings.ReplaceAll(body, "\r\n", "\n"))
 	d.Text = mark(body)
-	d.Bare = mark(note.OutsideCode(body, func(s string) string { return note.WikiLinkRE.ReplaceAllString(s, "[[|$2]]") }))
+	d.Bare = mark(unnamed([]byte(body)))
 	return d
 }
 
@@ -325,7 +325,11 @@ func (l *Lives) change(life *Life, v store.NoteVersion, kind string, relinks boo
 	if life.says(v, relinks) {
 		what = DidEdit
 	}
-	life.Versions = append(life.Versions, LifeVersion{NoteVersion: v, Did: did(kind, what)})
+	// One that only follows another to its name was not undone nor restored itself.
+	if what != DidRelink {
+		what = did(kind, what)
+	}
+	life.Versions = append(life.Versions, LifeVersion{NoteVersion: v, Did: what})
 }
 
 // move takes a note to the path of v.

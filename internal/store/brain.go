@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -83,7 +84,7 @@ func (s *Store) PutBrain(path string, content []byte, base, machine, op string) 
 	if conflict {
 		return sha, ErrConflict
 	}
-	if err := followNotes(tx, []BrainWrite{{Path: path, Base: base, Content: content}}); err != nil {
+	if err := followNotes(tx, []BrainWrite{{Path: path, Base: base, Content: content}}, ""); err != nil {
 		return "", err
 	}
 	return sha, tx.Commit()
@@ -110,9 +111,27 @@ func (s *Store) ApplyBrain(writes []BrainWrite, machine, op string) ([]string, e
 	return s.applyBrain(writes, machine, op, nil)
 }
 
+// ApplyBrainHeld is ApplyBrain for a note at path that goes back to what it said while the correction with the id held
+// held, or none when it is 0: that is the one it has then, wherever the writes leave it.
+func (s *Store) ApplyBrainHeld(writes []BrainWrite, machine, op, path string, held int64) ([]string, error) {
+	return s.applyBrainSettled(writes, machine, op, path, func(tx *sql.Tx) error {
+		written, made := filesOf(writes)
+		content := written[path]
+		if content == nil {
+			content = written[wentTo(path, made)]
+		}
+		return settle(tx, path, held, content)
+	})
+}
+
 // applyBrain is ApplyBrain with then, when set, in the same transaction once the files are written: its error writes
 // nothing.
 func (s *Store) applyBrain(writes []BrainWrite, machine, op string, then func(*sql.Tx) error) ([]string, error) {
+	return s.applyBrainSettled(writes, machine, op, "", then)
+}
+
+// applyBrainSettled is applyBrain when then leaves the note at the path settled with the words it is to have.
+func (s *Store) applyBrainSettled(writes []BrainWrite, machine, op, settled string, then func(*sql.Tx) error) ([]string, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, err
@@ -137,8 +156,13 @@ func (s *Store) applyBrain(writes []BrainWrite, machine, op string, then func(*s
 			return nil, err
 		}
 	}
-	if err := followNotes(tx, writes); err != nil {
+	if err := followNotes(tx, writes, settled); err != nil {
 		return nil, err
+	}
+	if strings.HasPrefix(op, "undo:") {
+		if err := settleUndone(tx, writes); err != nil {
+			return nil, err
+		}
 	}
 	return nil, tx.Commit()
 }
