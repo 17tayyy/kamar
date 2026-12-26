@@ -264,18 +264,28 @@ func TestTheWindowFollowsASignInUntilItEnds(t *testing.T) {
 	k := setup(t)
 	k.pair()
 	login := func() *account.Login { v, _ := k.window(); return v.Computers.Server.Accounts.Login }
+	well := func() *time.Time { v, _ := k.window(); return v.Computers.Server.Accounts.SignedInAt }
 	for _, stage := range []string{account.Opening, account.Waiting, account.Checking, account.Failed} {
 		k.s.setAddLogin("", &account.Login{Stage: stage, Error: map[string]string{account.Failed: "the code is not right"}[stage], At: time.Now()})
 		if l := login(); l == nil || l.Stage != stage || (stage == account.Failed) != strings.Contains(l.Error, "code") {
 			t.Errorf("at %s: %+v", stage, l)
 		}
+		if at := well(); at != nil {
+			t.Errorf("at %s it says it signed in at %v", stage, at)
+		}
 	}
-	k.s.setAddLogin("", &account.Login{Stage: account.Done, At: time.Now()})
-	if l := login(); l != nil {
-		t.Errorf("once done: %+v", l)
+	ended := time.Now()
+	k.s.setAddLogin("", &account.Login{Stage: account.Done, At: ended})
+	if l, at := login(), well(); l != nil || at == nil || !at.Equal(ended) {
+		t.Errorf("once done: %+v, signed in at %v", l, at)
 	}
 	k.s.setAddLogin("", &account.Login{Stage: account.Waiting, At: time.Now().Add(-account.LoginLife - 2*time.Minute)})
 	if l := login(); l != nil {
 		t.Errorf("one nobody finished: %+v", l)
+	}
+	// Cancelled, or lost as kamar started again.
+	k.s.setAddLogin("", nil)
+	if l, at := login(), well(); l != nil || at != nil {
+		t.Errorf("with none: %+v, signed in at %v", l, at)
 	}
 }

@@ -124,26 +124,26 @@ export function ChatsOf({ w }: { w: Where }) {
 const later = 15_000;
 const soon = 2_000;
 
-// useFollow keeps up with signing in, which changes by itself on kamar's side, and says when one is done.
+// useFollow keeps up with signing in, which changes by itself on kamar's side, and says when one is done: one that is only
+// gone may have been cancelled elsewhere, or lost.
 function useFollow(wheres: Where[]) {
-  const stages = wheres.map((w) => [w.name, w.accounts.login?.stage ?? ""] as const);
+  const stages = wheres.map((w) => [w.name, w.accounts.login?.stage ?? "", w.accounts.signed_in_at ?? ""] as const);
   const now = JSON.stringify(stages);
-  const before = useRef(new Map<string, string>());
+  const before = useRef(new Map<string, { stage: string; well: string }>());
   useEffect(() => {
-    for (const [name, stage] of stages) {
-      if (!stage && before.current.get(name) === "checking") toast(t("set.a.done", { name: whereName(name) }));
-      before.current.set(name, stage);
+    for (const [name, stage, well] of stages) {
+      const was = before.current.get(name);
+      if (was?.stage && !stage && well && well !== was.well) toast(t("set.a.done", { name: whereName(name) }));
+      before.current.set(name, { stage, well });
     }
     const going = stages.filter(([, stage]) => stage && stage !== "failed");
     if (!going.length) return;
     const timer = window.setInterval(() => again(windowPath), going.every(([, stage]) => stage === "code") ? later : soon);
     return () => window.clearInterval(timer);
   }, [now]);
-  // One that is cancelled while its code is checked did not end well.
-  return (name: string) => before.current.set(name, "");
 }
 
-function SigningIn({ w, login, cancel }: { w: Where; login: NonNullable<Accounts["login"]>; cancel: () => void }) {
+function SigningIn({ w, login }: { w: Where; login: NonNullable<Accounts["login"]> }) {
   const [code, setCode] = useState("");
   const { stage } = login;
   return (
@@ -191,13 +191,7 @@ function SigningIn({ w, login, cancel }: { w: Where; login: NonNullable<Accounts
             {t("set.a.again")}
           </Do>
         )}
-        <Do
-          name="cancel"
-          run={() => {
-            cancel();
-            void signIn(w.name, "cancel");
-          }}
-        >
+        <Do name="cancel" run={() => void signIn(w.name, "cancel")}>
           {t(stage === "failed" ? "set.a.shut" : "common.cancel")}
         </Do>
         {stage !== "failed" && <span className="text-app-mut text-app-sm phone:text-app">{t("set.a.stays")}</span>}
@@ -210,7 +204,7 @@ function SigningIn({ w, login, cancel }: { w: Where; login: NonNullable<Accounts
 // closing the window does not cut it.
 function SignIn({ wheres }: { wheres: Where[] }) {
   const [asking, setAsking] = useState(false);
-  const cancel = useFollow(wheres);
+  useFollow(wheres);
   const whyNot = (w: Where) => (w.accounts.login ? t("set.a.where.busy") : !w.online ? t("set.a.where.off") : !w.accounts.takes ? t("set.a.where.old") : undefined);
   return (
     <section className={block}>
@@ -251,7 +245,7 @@ function SignIn({ wheres }: { wheres: Where[] }) {
             </div>
           </div>
         )}
-        {wheres.map((w) => w.accounts.login && <SigningIn cancel={() => cancel(w.name)} key={w.name} login={w.accounts.login} w={w} />)}
+        {wheres.map((w) => w.accounts.login && <SigningIn key={w.name} login={w.accounts.login} w={w} />)}
       </Line>
     </section>
   );

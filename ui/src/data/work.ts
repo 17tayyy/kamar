@@ -337,6 +337,8 @@ export interface Accounts {
   problem?: string;
   takes: boolean;
   login?: AccountLogin;
+  // signed_in_at is when the last signing in to another account there ended well.
+  signed_in_at?: string;
   told?: string;
 }
 

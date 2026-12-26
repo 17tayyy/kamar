@@ -515,7 +515,8 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
   it says so. The account of the conversations is folded, until the chat goes.
 - Signing in to another account asks on which computer, as buttons; one that is off, or whose kamar is old, is dimmed and says
   why. How it goes is on `app-soft` in the same row: Claude's page to open, the code, and why it failed, to try again. Closing
-  the window does not cut it. The code is not kept on the device.
+  the window does not cut it. The code is not kept on the device. It is said to be done only once kamar says that it ended
+  well.
 - **Computers.** kamar's server first, whose tasks at once are only read, and one row for each computer: its name, a mark of
   how it is, green only for one that is on, what it is doing and, under it, how many at once and the memory at most, each
   saved alone. It says which of the two were set there and which go by its own file. Once what was set is forgotten, the two are

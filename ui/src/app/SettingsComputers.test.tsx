@@ -197,6 +197,7 @@ test("signing in asks on which computer, shows the link, takes the code and says
   expect($(panel())!.textContent).toContain("Checking the code");
   await tell((c) => {
     c.machines[0].accounts!.login = undefined;
+    c.machines[0].accounts!.signed_in_at = "2026-12-26T18:05:00Z";
     c.machines[0].accounts!.known.push(teamAccount);
   });
   expect($(panel())).toBeNull();
@@ -231,6 +232,25 @@ test("closing the window half way does not cut signing in: it is there on coming
   await click(panel(" [data-do=cancel]"));
   expect(said("/machines/accounts/login")).toEqual([{ name: "desk", do: "cancel" }]);
   await deskLogin();
+  expect($(panel())).toBeNull();
+  expect(toasts()).not.toContain("Signed in");
+});
+
+test("signing in that is gone while its code is checked is not said to be done", async () => {
+  // Another one ended well there before.
+  const accounts = now.computers.machines[0].accounts!;
+  [accounts.login, accounts.signed_in_at] = [login("checking"), "2026-12-26T17:00:00Z"];
+  await open("/?settings=accounts");
+  expect($(panel())!.dataset.stage).toBe("checking");
+  // Cancelled from another device, or kept no longer.
+  await deskLogin();
+  expect($(panel())).toBeNull();
+  expect(toasts()).not.toContain("Signed in");
+  // kamar started again: it knows of none.
+  await deskLogin(login("checking"));
+  await tell((c) => {
+    [c.machines[0].accounts!.login, c.machines[0].accounts!.signed_in_at] = [undefined, undefined];
+  });
   expect($(panel())).toBeNull();
   expect(toasts()).not.toContain("Signed in");
 });

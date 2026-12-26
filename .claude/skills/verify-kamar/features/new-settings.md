@@ -18,6 +18,7 @@ saved alone. Today's app keeps its settings as pages, at their own addresses.
 - `settings-devices`: this one and the others, each removed with Undo, and how to add another.
 - `settings-accounts`: each Claude account once, by its email, with its plan and the computers that have it; which one the tasks of
   each computer use; signing in to another, which kamar keeps while the window is closed; and folded, that of the conversations.
+  It says that one signed in only with a new `signed_in_at` in the answer: one cancelled elsewhere, or lost, is just gone.
 - `settings-computers`: kamar's server and each computer with what it is doing, how many at once, its memory, its pause and its
   problem; where what is new goes, the order, the repositories of each and what waits for one that is off; connecting another,
   removing one with Undo and going back to its own file; and folded, the memory of the server and the fine tuning.
