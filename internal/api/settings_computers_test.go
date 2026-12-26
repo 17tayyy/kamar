@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -114,6 +115,84 @@ func TestTheSlotsAndTheMemoryOfAComputerAreChangedApart(t *testing.T) {
 		if code, _ := k.do("POST", "/api/machines/settings", bad); code != http.StatusBadRequest {
 			t.Errorf("%s: %d", bad, code)
 		}
+	}
+}
+
+// A computer goes back to its own file even when one of the two is set again before it asks for work: it is told that
+// first, also one whose kamar is of before own_memory and takes the two it is given. What it ran with until then is not
+// given as its own.
+func TestAComputerGoesBackToItsOwnFileBeforeWhatIsSetAgain(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	_, token, err := k.s.Store.AddDevice("desk (worker)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	asks := func(slots int, memory string) (got struct {
+		Settings *store.MachineSettings `json:"settings"`
+	}) {
+		t.Helper()
+		app := k.token
+		k.token = token
+		defer func() { k.token = app }()
+		code, said := k.do("POST", "/api/worker/claim", fmt.Sprintf(`{"machine":"desk","slots":%d,"memory":{"limit":%q}}`, slots, memory))
+		if err := json.Unmarshal([]byte(said), &got); code != http.StatusOK || err != nil {
+			t.Fatalf("asking for work: %d %s", code, said)
+		}
+		return got
+	}
+	desk := func() computerView { v, _ := k.window(); return v.Computers.called("desk") }
+	asks(1, "10G")
+	if desk().GoingBack {
+		t.Error("it goes back with nothing forgotten")
+	}
+	k.post("/api/machines/settings/forget", `{"name":"desk"}`)
+	if desk().GoingBack {
+		t.Error("it goes back though Settings said nothing of it")
+	}
+	k.post("/api/machines/settings", `{"name":"desk","slots":5,"memory":"6G"}`)
+	asks(1, "10G")
+	asks(5, "6G")
+	k.post("/api/machines/settings/forget", `{"name":"desk"}`)
+	k.post("/api/machines/settings", `{"name":"desk","slots":3}`)
+	if d := desk(); !d.GoingBack || d.Settings == nil || d.Settings.Slots != 3 || !d.Settings.OwnMemory {
+		t.Errorf("before it asks: %+v, %+v", d.GoingBack, d.Settings)
+	}
+	if got := asks(5, "6G"); got.Settings != nil {
+		t.Errorf("it is given %+v before it goes back", *got.Settings)
+	}
+	if !desk().GoingBack {
+		t.Error("it went back before it said how it runs")
+	}
+	if got := asks(1, "10G"); got.Settings == nil || *got.Settings != (store.MachineSettings{Slots: 3, Memory: "10G", OwnMemory: true}) {
+		t.Errorf("once it went back it is given %+v", got.Settings)
+	}
+	if d := desk(); d.GoingBack || d.Settings.Memory != "10G" {
+		t.Errorf("once it said how it runs: %+v, %+v", d.GoingBack, d.Settings)
+	}
+	// The same with only the memory set again.
+	k.post("/api/machines/settings/forget", `{"name":"desk"}`)
+	k.post("/api/machines/settings", `{"name":"desk","memory":"4G"}`)
+	asks(3, "10G")
+	if got := asks(1, "10G"); got.Settings == nil || *got.Settings != (store.MachineSettings{Slots: 1, Memory: "4G", OwnSlots: true}) {
+		t.Errorf("with only the memory it is given %+v", got.Settings)
+	}
+}
+
+// What a computer does is said by the start of its first line, as on the board.
+func TestWhatAComputerDoesIsSaidShort(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.computer("desk", 2)
+	if _, err := k.s.Store.Add(store.Task{Source: "/code/api", Text: "# " + strings.Repeat("All in one paragraph. ", 40), Machine: "desk"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := k.s.Store.ClaimFor("desk", "w"); err != nil {
+		t.Fatal(err)
+	}
+	v, _ := k.window()
+	if d := v.Computers.called("desk").Doing; len(d) != 1 || !strings.HasPrefix(d[0].Task, "All in one") || len([]rune(d[0].Task)) > 121 {
+		t.Errorf("it does %+v", d)
 	}
 }
 

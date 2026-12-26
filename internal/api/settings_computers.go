@@ -68,8 +68,7 @@ func (s *Server) computersSection(ctx context.Context, seen settingsSeen) (compu
 		out := []doingView{}
 		for _, t := range running {
 			if t.Machine == machine {
-				text, _, _ := strings.Cut(strings.TrimSpace(t.Text), "\n")
-				out = append(out, doingView{ID: t.ID, Task: strings.TrimLeft(text, "# ")})
+				out = append(out, doingView{ID: t.ID, Task: firstLine(strings.TrimLeft(t.Text, "# \n"), 120)})
 			}
 		}
 		return out
