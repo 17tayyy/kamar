@@ -374,10 +374,8 @@ func (s *Server) found(w http.ResponseWriter, r *http.Request) {
 	added, onGitHub := map[string]bool{}, map[string]bool{}
 	for _, rp := range s.Config.Get().Repos {
 		added[rp.Source] = true
-		if gr, ok := github.ParseRemote(rp.Source); ok {
-			onGitHub[gr.String()] = true
-		} else if gr, ok := github.ParseRemote(repo.Origin(rp.Source)); ok {
-			onGitHub[gr.String()] = true
+		if name := originOf(rp); name != "" {
+			onGitHub[strings.ToLower(name)] = true
 		}
 	}
 	out := []foundView{}
@@ -387,6 +385,8 @@ func (s *Server) found(w http.ResponseWriter, r *http.Request) {
 		if gr, ok := github.ParseRemote(f.Origin); ok {
 			v.GitHub = gr.String()
 			checkedOut[v.GitHub] = true
+			// The folder of one kamar has by its address is the same repository.
+			v.Added = v.Added || onGitHub[strings.ToLower(v.GitHub)]
 		}
 		if !f.Last.IsZero() {
 			last := f.Last
@@ -413,7 +413,7 @@ func (s *Server) found(w http.ResponseWriter, r *http.Request) {
 			listedOnce[name] = true
 			pushed := l.Pushed
 			out = append(out, foundView{Source: l.Repo.CloneURL(), Shown: name, Name: l.Repo.Name, Kind: "github", GitHub: name,
-				Private: l.Private, About: l.About, Last: &pushed, Added: onGitHub[name]})
+				Private: l.Private, About: l.About, Last: &pushed, Added: onGitHub[strings.ToLower(name)]})
 		}
 	}
 	if token, err := github.AppToken(ctx); err == nil {
@@ -438,7 +438,7 @@ func (s *Server) found(w http.ResponseWriter, r *http.Request) {
 				listedOnce[name] = true
 				pushed := l.Pushed
 				out = append(out, foundView{Source: l.Repo.CloneURL(), Shown: name, Name: l.Repo.Name, Kind: "github", GitHub: name,
-					Private: l.Private, About: l.About, Last: &pushed, Added: onGitHub[name]})
+					Private: l.Private, About: l.About, Last: &pushed, Added: onGitHub[strings.ToLower(name)]})
 			}
 		}
 	}
@@ -721,24 +721,40 @@ func (s *Server) removeRepo(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	// The hosts of its secrets go with it from kamar.yaml, and without them the values would reach its tasks still alive,
-	// or those of the repository added again: they are forgotten first, and come back only when it could not be removed.
-	back, err := s.forgetHosted(in.Source)
-	if err != nil {
-		fail(w, http.StatusInternalServerError, err)
+	if status, err := s.takeOut(in.Source); err != nil {
+		fail(w, status, err)
 		return
 	}
-	s.changeSettings(w, r, func(c *config.Config) error {
-		i := slices.IndexFunc(c.Repos, func(rp config.Repo) bool { return rp.Source == in.Source })
+	reply(w, http.StatusOK, s.settingsNow(r.Context()))
+}
+
+// takeOut takes a repository out of kamar's with its secrets that have hosts, or says why not and the status of it.
+func (s *Server) takeOut(source string) (status int, err error) {
+	// The hosts of its secrets go with it from kamar.yaml, and without them the values would reach its tasks still alive,
+	// or those of the repository added again: they are forgotten first, and come back only when it could not be removed.
+	back, err := s.forgetHosted(source)
+	if err != nil {
+		return http.StatusInternalServerError, err
+	}
+	is := func(rp config.Repo) bool { return rp.Source == source }
+	err = s.Config.Update(func(c *config.Config) error {
+		i := slices.IndexFunc(c.Repos, is)
 		if i < 0 {
-			return fmt.Errorf("%s is not one of kamar's repositories", shown(in.Source))
+			return no("repo_gone", shown(source)+" is not one of kamar's repositories", nil)
 		}
+		project := c.Repos[i].InProject()
 		c.Repos = slices.Delete(c.Repos, i, i+1)
+		c.DropEmpty(project)
 		return nil
 	})
-	if slices.ContainsFunc(s.Config.Get().Repos, func(rp config.Repo) bool { return rp.Source == in.Source }) {
+	if slices.ContainsFunc(s.Config.Get().Repos, is) {
 		back()
 	}
+	if err != nil {
+		return http.StatusBadRequest, err
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	return http.StatusOK, nil
 }
 
 // saveKey keeps a key once it proves to work, or forgets it. kamar never gives a key back.

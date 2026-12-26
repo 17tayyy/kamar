@@ -1,5 +1,5 @@
 import { ChevronRight, FolderX } from "lucide-react";
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { placeName } from "~/components/work/MachinePicker";
 import { goesAlone, repoAt, repoRef, type ProjectNow, type RepoNow } from "~/data/projectSettings";
 import { elsewhere, type Inside } from "~/data/settingsAt";
@@ -8,6 +8,7 @@ import { t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { Message } from "~/pages/Message";
 import { link, useHash } from "~/router";
+import { AddProject } from "./AddProject";
 import { Switch } from "./AutoBits";
 import { Segs } from "./AutoFields";
 import { Loading } from "./Loading";
@@ -15,10 +16,13 @@ import { focus, plainButton } from "./look";
 import { Checks } from "./ProjectChecks";
 import { Keys } from "./ProjectKeys";
 import { ProjectMark } from "./ProjectMark";
+import { Proposal } from "./ProjectProposal";
+import { Remove, Rest } from "./ProjectRest";
 import { refused, renameProject, saveAuthor, savePart } from "./projectSave";
+import { isFolded } from "./restRows";
 import { Written } from "./SettingsFields";
 import { openSettings, settingsLink, stayAt, toListOf } from "./settingsNav";
-import { block, h3, Read, Says, SetLine, under, useWanted } from "./SettingsRow";
+import { block, h3, Note, Read, Says, SetLine, under, useWanted } from "./SettingsRow";
 
 interface Opened {
   project: ProjectNow;
@@ -73,6 +77,8 @@ function aloneSays(repos: RepoNow[]): string {
 }
 
 function List({ projects }: { projects: ProjectNow[] }) {
+  const [adding, setAdding] = useState(false);
+  if (!projects.length) return <AddProject first />;
   return (
     <div data-projects="">
       {projects.map((p, i) => (
@@ -114,11 +120,15 @@ function List({ projects }: { projects: ProjectNow[] }) {
           <ChevronRight className="size-4 shrink-0 text-app-mut" />
         </button>
       ))}
-      <SetLine id="add-project" label={t("set.p.add")} says={<Says>{t("set.p.addSays")}</Says>}>
-        <a className={cn(plainButton, focus)} {...link("/settings/repos")}>
-          {t("set.p.addGo")}
-        </a>
-      </SetLine>
+      {adding ? (
+        <AddProject close={() => setAdding(false)} />
+      ) : (
+        <SetLine id="add-project" label={t("set.p.add")} says={<Says>{t("set.p.addSays")}</Says>}>
+          <button className={cn(plainButton, focus)} data-deed="add-project" onClick={() => setAdding(true)} type="button">
+            {t("set.p.addGo")}
+          </button>
+        </SetLine>
+      )}
     </div>
   );
 }
@@ -132,8 +142,10 @@ const Part = ({ title, children }: { title: string; children: ReactNode }) => (
 
 function Project({ data, project, r, seek }: { data: SettingsData; project: ProjectNow; r: RepoNow; seek: number }) {
   const box = useRef<HTMLDivElement>(null);
-  useWanted(box, seek);
-  const page = "/settings/repos/" + encodeURIComponent(r.source);
+  const [open, setOpen] = useState(false);
+  // The one that was asked for opens the fold it is in.
+  useWanted(box, seek, (row) => isFolded(r, row) && setOpen(true));
+  const { projects, deps } = data.projects;
   return (
     <div data-project-open={project.name} data-repo-open={r.name} ref={box}>
       {project.repos.length > 1 && (
@@ -147,7 +159,7 @@ function Project({ data, project, r, seek }: { data: SettingsData; project: Proj
               )}
               data-repo={x.name}
               key={x.source}
-              onClick={() => stayAt({ project: project.name, repo: repoRef(data.projects.projects, x) })}
+              onClick={() => stayAt({ project: project.name, repo: repoRef(projects, x) })}
               type="button"
             >
               {x.name}
@@ -156,24 +168,15 @@ function Project({ data, project, r, seek }: { data: SettingsData; project: Proj
         </div>
       )}
       {r.missing && <Note name="missing">{t("set.p.missing", { repo: r.name })}</Note>}
+      <Proposal r={r} />
       <Alone r={r} />
       <Part title={t("set.p.gates")}>
-        {r.proposal && (
-          <Note name="proposal" quiet={r.proposal === "detecting"}>
-            {t(proposalSays[r.proposal], { repo: r.name })}{" "}
-            {r.proposal !== "detecting" && (
-              <a className={cn(under, focus)} {...link(page + "/agents")}>
-                {t(r.proposal === "ready" ? "set.p.proposalGo" : "set.p.proposalWhy")}
-              </a>
-            )}
-          </Note>
-        )}
         <Checks r={r} />
       </Part>
       <Part title={t("set.p.keys")}>
         <Keys header={data.projects.header} r={r} />
       </Part>
-      <Work data={data} page={page} r={r} />
+      <Work data={data} r={r} />
       <Part title={t("set.p.whole")}>
         <SetLine id="name" label={t("set.p.name")} says={<Says>{t("set.p.nameSays")}</Says>}>
           <Written
@@ -196,21 +199,11 @@ function Project({ data, project, r, seek }: { data: SettingsData; project: Proj
           />
         </SetLine>
       </Part>
+      <Rest open={open} project={project} projects={projects} r={r} setOpen={setOpen} usualDeps={deps} />
+      <Remove project={project} r={r} />
     </div>
   );
 }
-
-// Where the proposal of an agent stands: only the one that is ready waits for the user.
-const proposalSays = { ready: "set.p.proposal", detecting: "set.p.proposalReading", failed: "set.p.proposalFailed" } as const;
-
-const Note = ({ name, quiet, children }: { name: string; quiet?: boolean; children: ReactNode }) => (
-  <p
-    className={cn("mb-2 wrap-anywhere rounded-app-row px-3 py-2 text-app-sm phone:text-app", quiet ? "bg-app-soft text-app-mut" : "bg-app-amber-soft text-app-amber")}
-    data-note={name}
-  >
-    {children}
-  </p>
-);
 
 function Alone({ r }: { r: RepoNow }) {
   const off = !r.automerge;
@@ -262,7 +255,7 @@ function Alone({ r }: { r: RepoNow }) {
   );
 }
 
-function Work({ data, page, r }: { data: SettingsData; page: string; r: RepoNow }) {
+function Work({ data, r }: { data: SettingsData; r: RepoNow }) {
   const text = (id: string, of: "base" | "linear_team" | "linear_project", off = false, placeholder?: string) => {
     const label = t(`set.p.${id}` as "set.p.base");
     return (
@@ -310,11 +303,6 @@ function Work({ data, page, r }: { data: SettingsData; page: string; r: RepoNow 
         <Read>{r.computers.map(placeName).join(", ") || t("set.p.computers.none")}</Read>
         <a className={cn(plainButton, focus)} {...link(elsewhere.computers)}>
           {t("set.p.computers.go")}
-        </a>
-      </SetLine>
-      <SetLine id="rest" label={t("set.p.rest")} says={<Says>{t("set.p.restSays")}</Says>}>
-        <a className={cn(plainButton, focus)} {...link(page)}>
-          {t("set.p.restGo")}
         </a>
       </SetLine>
     </Part>

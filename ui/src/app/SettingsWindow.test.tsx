@@ -213,7 +213,7 @@ test.each([
   expect(asked).not.toContain("/settings");
 });
 
-test.each(["/", "/brain", "/schedules", "/chat", "/settings/performance", "/settings/brain?view=health", "/settings/repos", "/settings/agents?view=week"])(
+test.each(["/", "/brain", "/schedules", "/chat", "/settings/performance", "/settings/brain?view=health", "/settings/computers", "/settings/agents?view=week"])(
   "a setting opens over %s, which stays behind",
   async (page) => {
     await open(page);
@@ -230,11 +230,6 @@ test.each(["/", "/brain", "/schedules", "/chat", "/settings/performance", "/sett
 test("what is not in the window yet keeps its address", async () => {
   const { settingsMoved } = await import("~/data/settingsAt");
   for (const same of [
-    "/settings/repos",
-    "/settings/repos/shop",
-    "/settings/repos/shop/general",
-    "/settings/repos/shop/agents",
-    "/settings/repos/shop/deploy",
     "/settings/computers#opt-memory",
     "/settings/factory#opt-autostart-fallback",
     "/settings/performance?week=2026-10-05",

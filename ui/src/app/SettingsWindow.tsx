@@ -6,7 +6,7 @@ import { useKept } from "~/data/kept";
 import { agentsWeek, elsewhere, insideOf, isHere, placeAt, whole, type Connection, type Here, type Section } from "~/data/settingsAt";
 import { windowPath, type Catalogued, type SettingNow, type SettingsData } from "~/data/settingsWindow";
 import { toast } from "~/components/Toast";
-import { t, tn } from "~/i18n";
+import { t } from "~/i18n";
 import { desktop, updateDesktop } from "~/lib/desktop";
 import { typing } from "~/lib/shortcuts";
 import { cn } from "~/lib/utils";
@@ -27,7 +27,7 @@ import { Connections, GitHub, Linear, Trackers } from "./SettingsConnections";
 import { Devices } from "./SettingsDevices";
 import { cameBack, closeSettings, inWindow, openSettings, putBehind, settingsLink, toGeneral, toList, toListOf, useAsked } from "./settingsNav";
 import { Hidden, Morning, ThisDevice } from "./SettingsNotices";
-import { block, h3, Read, Says, SetLine, under, useWanted } from "./SettingsRow";
+import { block, Fold, h3, Read, Says, SetLine, under, useWanted } from "./SettingsRow";
 import { connectionName, hitsOf, rowsOf, sectionGroups, sectionName, wordsOf, type Group, type Hit, type Own, type Row } from "./settingsRows";
 
 // isUnder says that something else is open over the window, such as a question or the list of a setting: Escape is its.
@@ -104,7 +104,7 @@ export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
   // What was pressed goes with the list it was in: the focus stays in the window.
   useEffect(() => {
     if (document.activeElement === document.body) box.current?.focus();
-  }, [at, listed]);
+  }, [at, listed, one?.repo.proposal]);
 
   const pick = (hit: Hit) => {
     if (hit.to) navigate(hit.to);
@@ -330,29 +330,11 @@ function SectionRows({ data, section, connection, seek }: { data: SettingsData; 
         <Rows data={data} group={g} key={g.title ?? ""} section={section} />
       ))}
       {folded.length > 0 && (
-        <button
-          aria-expanded={open}
-          className={cn(
-            "-mx-2.5 mt-5 flex min-h-10 w-[calc(100%+20px)] cursor-pointer items-center gap-2 rounded-app-row px-2.5 py-2 text-start hover:bg-app-hov phone:min-h-app-touch [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-app-mut",
-            focus,
-          )}
-          data-fold=""
-          onClick={() => setOpen(!open)}
-          type="button"
-        >
-          <ChevronRight className={cn("transition-transform motion-reduce:transition-none", open && "rotate-90")} />
-          <span className="min-w-0 flex-1">
-            <span className="font-semibold phone:text-app-touch">{t("set.folded")}</span>
-            <span className="ms-2 text-app-mut text-app-sm">{[tn("set.foldedN", n), changed ? tn("set.changedN", changed) : t("set.unchanged")].join(" · ")}</span>
-          </span>
-        </button>
-      )}
-      {open && (
-        <div className="pt-2" data-folded="">
+        <Fold changed={changed} n={n} open={open} setOpen={setOpen}>
           {folded.map((g) => (
             <Rows data={data} group={g} key={g.title ?? ""} section={section} />
           ))}
-        </div>
+        </Fold>
       )}
     </div>
   );
