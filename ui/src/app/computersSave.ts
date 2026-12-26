@@ -44,7 +44,7 @@ export function saveRuns(m: ComputerNow, change: { slots: number } | { memory: s
 export const forgetRuns = (m: ComputerNow) =>
   act(() => inTurn("runs:" + m.name, "/machines/settings/forget", { name: m.name }), {
     says: t("set.m.forgotten", { name: m.name }),
-    change: onMachine(m.name, ({ settings: _, ...now }) => now),
+    change: onMachine(m.name, ({ settings: _, ...now }) => ({ ...now, going_back: true })),
   });
 
 export const pause = (name: string, until: string | undefined, stop: boolean) =>

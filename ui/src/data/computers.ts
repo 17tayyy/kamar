@@ -91,10 +91,19 @@ export function memoryOK(v: string): boolean {
 }
 
 // runsAs is how a computer runs tasks: how many at once and their memory, none for no limit. Each says whether it was set
-// here, over the computer's own file.
+// here, over the computer's own file. While it goes back to that file what was not set here is not known, 0 and none, which
+// goingBack says.
 export function runsAs(m: Machine) {
   const s = m.settings;
-  return { slots: s?.slots ?? m.slots, memory: s?.memory ?? m.memory?.limit ?? "", slotsHere: !!s && !s.own_slots, memoryHere: !!s && !s.own_memory };
+  const [slotsHere, memoryHere] = [!!s && !s.own_slots, !!s && !s.own_memory];
+  const own = m.going_back ? { slots: 0, memory: "" } : { slots: s?.slots ?? m.slots, memory: s?.memory ?? m.memory?.limit ?? "" };
+  return {
+    slots: slotsHere ? s!.slots : own.slots,
+    memory: memoryHere ? s!.memory : own.memory,
+    slotsHere,
+    memoryHere,
+    goingBack: !!m.going_back && !(slotsHere && memoryHere),
+  };
 }
 
 export type Lasts = "while" | "until" | "forever";

@@ -17,7 +17,7 @@ import { picks, Written } from "./SettingsFields";
 import { block, h3, Read, Says } from "./SettingsRow";
 import { saveSetting } from "./settingsSave";
 import { wordsOf } from "./settingsRows";
-import { ThisDoes, ThisStarts, useThisComputer, type Here } from "./SettingsThisComputer";
+import { ThisDoes, ThisOn, ThisStarts, useThisComputer, type Here } from "./SettingsThisComputer";
 import { field } from "./WorkParts";
 
 export interface RepoName {
@@ -106,7 +106,7 @@ const Labelled = ({ label, children }: { label: string; children: ReactNode }) =
 
 // Runs is how many tasks a computer runs at once and the most memory they take, each saved alone.
 function Runs({ m }: { m: ComputerNow }) {
-  const { slots, memory, slotsHere, memoryHere } = runsAs(m);
+  const { slots, memory, slotsHere, memoryHere, goingBack } = runsAs(m);
   const saveSlots = (text: string) => {
     const n = Number(text.trim());
     if (!text.trim() || !Number.isInteger(n) || n < 1 || n > 32) return void toast(t("set.m.slots.no"), { kind: "error", sub: m.name });
@@ -117,6 +117,7 @@ function Runs({ m }: { m: ComputerNow }) {
     if (v && !memoryOK(v)) return void toast(t("set.m.memory.no"), { kind: "error", sub: m.name });
     if (v !== memory) void saveRuns(m, { memory: v });
   };
+  const own = goingBack ? "set.m.back" : "set.m.file";
   return (
     <div>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
@@ -127,13 +128,13 @@ function Runs({ m }: { m: ComputerNow }) {
           <Written
             className="w-26 text-end font-mono phone:w-36"
             label={t("set.m.memory.of", { name: m.name })}
-            placeholder={t("set.m.memory.none")}
+            placeholder={goingBack ? "…" : t("set.m.memory.none")}
             save={saveMemory}
             value={memory}
           />
         </Labelled>
       </div>
-      <Says name="own">{t(slotsHere ? (memoryHere ? "set.m.here" : "set.m.file.memory") : memoryHere ? "set.m.file.slots" : "set.m.file")}</Says>
+      <Says name="own">{t(slotsHere ? (memoryHere ? "set.m.here" : `${own}.memory`) : memoryHere ? `${own}.slots` : own)}</Says>
     </div>
   );
 }
@@ -220,7 +221,7 @@ function Removing({ m, close }: { m: ComputerNow; close: () => void }) {
   );
 }
 
-function Computer({ m, here }: { m: ComputerNow; here?: Here }) {
+function Computer({ m, here, needsAccess }: { m: ComputerNow; here?: Here; needsAccess: boolean }) {
   const [open, setOpen] = useState<"pause" | "remove">();
   const works = takesWork(m);
   const seen = m.seen ? t("set.m.seen", { when: ago(m.seen) }) : "";
@@ -245,8 +246,8 @@ function Computer({ m, here }: { m: ComputerNow; here?: Here }) {
           {m.paused && <Says name="paused">{m.paused.until ? t("set.m.pausedUntil", { when: at(m.paused.until) }) : t("set.m.pausedOpen")}</Says>}
           {m.updating && <Says name="updating">{t("set.m.updating.says")}</Says>}
           {works ? <Busy doing={m.doing} waiting={m.waiting} /> : <Says name="sessions">{[t("set.m.sessions"), seen].filter(Boolean).join(" · ")}</Says>}
-          {works && !m.online && <Says name="last">{[seen, t("set.m.lastSaid")].filter(Boolean).join(". ")}</Says>}
-          {here && <ThisDoes here={here} online={m.online} />}
+          {works && !m.online && <Says name="last">{[seen, !runsAs(m).goingBack && t("set.m.lastSaid")].filter(Boolean).join(". ")}</Says>}
+          {here?.state?.enabled && <ThisDoes here={here} online={m.online} />}
         </>
       }
       title={
@@ -260,6 +261,11 @@ function Computer({ m, here }: { m: ComputerNow; here?: Here }) {
     >
       {works && <Runs m={m} />}
       <MemoryProblem memory={m.memory} who={m.name} />
+      {here && !here.state?.enabled && (
+        <div className="mt-2.5">
+          <ThisOn here={here} name={m.name} needsAccess={needsAccess} />
+        </div>
+      )}
       <div className="mt-2.5 flex flex-wrap gap-2">
         {m.settings && (
           <Do name="forget" run={() => void forgetRuns(m)}>
@@ -279,12 +285,13 @@ function Computer({ m, here }: { m: ComputerNow; here?: Here }) {
 // Machines are kamar's server and each computer, with what it is doing and how it runs tasks.
 export function Machines({ now }: { now: ComputersNow }) {
   const here = useThisComputer();
-  const mine = (m: ComputerNow) => (here?.state?.enabled && here.state.machine === m.name ? here : undefined);
+  // It keeps its row when it is stopped from the app, to have it work again there.
+  const mine = (m: ComputerNow) => (here?.state?.machine === m.name ? here : undefined);
   return (
     <section className={block} data-machines="">
       <Server s={now.server} />
       {now.machines.map((m) => (
-        <Computer here={mine(m)} key={m.device} m={m} />
+        <Computer here={mine(m)} key={m.device} m={m} needsAccess={!!now.needs_access} />
       ))}
       {here && !now.machines.some(mine) && <ThisStarts here={here} needsAccess={!!now.needs_access} />}
     </section>

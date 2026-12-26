@@ -282,6 +282,34 @@ test("only the memory changed leaves how many at once to its file, and the serve
   expect($(row("server") + " input")).toBeNull();
 });
 
+test("one that goes back to its own file does not give what was forgotten as its own until it answers", async () => {
+  now.computers.machines[0] = computerDouble("desk", { slots: 5, memory: { limit: "6G" }, settings: { slots: 5, memory: "6G" } });
+  await open("/?settings=computers");
+  const fields = () => [$<HTMLInputElement>(slots("desk"))!.value, $<HTMLInputElement>(memory("desk"))!.value];
+  expect(fields()).toEqual(["5", "6G"]);
+  slow = 60;
+  await click(row("computer-desk") + " [data-do=forget]");
+  // As the user presses, and as kamar says it then.
+  expect(fields()).toEqual(["", ""]);
+  expect(says("computer-desk")).toContain("It goes back to what its own file says once it answers");
+  const answers = (more: Partial<ComputersNow["machines"][number]>) =>
+    tell((c) => {
+      c.machines[0] = computerDouble("desk", { slots: 5, memory: { limit: "6G" }, ...more });
+    });
+  await settle(80);
+  await answers({ going_back: true, online: false });
+  expect(fields()).toEqual(["", ""]);
+  expect(says("computer-desk")).not.toContain("As its own file says");
+  expect(says("computer-desk")).not.toContain("are the last it said");
+  // Only one of the two set again meanwhile: the other still goes back.
+  await answers({ going_back: true, settings: { slots: 3, memory: "6G", own_memory: true } });
+  expect(fields()).toEqual(["3", ""]);
+  expect(says("computer-desk")).toContain("Its memory goes back to what its own file says once it answers");
+  await answers({ slots: 1, memory: {} });
+  expect(fields()).toEqual(["1", ""]);
+  expect(says("computer-desk")).toContain("As its own file says");
+});
+
 test("a computer is paused for a while, until a time or until it is started, and started again", async () => {
   const pausing = "[data-pausing]";
   await open("/?settings=computers");
@@ -473,10 +501,19 @@ test("in the desktop app its computer has it in its row, and one that does not w
   answer = { state: { ...state, enabled: false } };
   await click(row("computer-desk") + " [data-do=this-off]", 30);
   expect(posted.at(-1)).toMatchObject({ action: "disable" });
-  expect($(row("this"))).not.toBeNull();
+  // Stopped, it is still the computer of its row, which has it work again.
+  expect($(row("this"))).toBeNull();
+  expect(says("computer-desk")).toContain("This computer");
+  expect($(row("computer-desk") + " [data-do=this-off]")).toBeNull();
   answer = { state };
-  await click("[data-do=this-on]", 30);
+  await click(row("computer-desk") + " [data-do=this-on]", 30);
   expect(said("/machines/connect")).toEqual([{ name: "desk" }]);
   expect(posted.at(-1)).toMatchObject({ action: "enable", machine: "desk", slots: 3 });
+  expect($(row("computer-desk") + " [data-do=this-off]")).not.toBeNull();
   expect(asked.filter((p) => p.startsWith("/machines"))).toEqual([]);
+  // One that is not in the list has a row of its own, where it is given a name.
+  answer = { state: { ...state, enabled: false, machine: "" } };
+  await open("/?settings=computers");
+  expect(says("computer-desk")).not.toContain("This computer");
+  expect($<HTMLInputElement>(row("this") + ' [aria-label="Name"]')!.value).toBe("desk-pc");
 });

@@ -518,7 +518,8 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
   the window does not cut it. The code is not kept on the device.
 - **Computers.** kamar's server first, whose tasks at once are only read, and one row for each computer: its name, a mark of
   how it is, green only for one that is on, what it is doing and, under it, how many at once and the memory at most, each
-  saved alone. It says which of the two were set there and which go by its own file. One that is off says that what is seen is
+  saved alone. It says which of the two were set there and which go by its own file. Once what was set is forgotten, the two are
+  empty and it says that it goes back to its own file, until the computer answers. One that is off says that what is seen is
   the last it said, and one only for the user's sessions, that it takes no tasks. A problem with its memory goes on
   `app-amber-soft`, with the command that fixes it.
 - Pausing opens under the row, on `app-soft`: a while, until a time or until it is started, and whether what it is doing ends or
@@ -528,7 +529,8 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
   repository", "Every repository" and nobody having said it are three sentences; for the server, the last is that it takes only
   what is sent to it. With only the server there is no order.
 - To remove a computer says first what it is doing and how many wait for it, and its notice undoes it. In the desktop app, what it
-  says of its own computer is in the row of that computer, or in one of its own while it does not work for kamar.
+  says of its own computer is in the row of that computer, also stopped, to have it work again there. It has a row of its own
+  only while it is not in the list.
 - **Connections.** One row each for GitHub, Linear and the error trackers, with how it is: green when it works, red when
   something is wrong, neutral when it is not connected or kamar does not know yet. With keys only for some owners, GitHub's
   is as one that works; how each is, it says inside. Pressing one opens it inside, at `settings=connections/<name>`, with an

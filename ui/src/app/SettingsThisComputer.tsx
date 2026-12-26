@@ -121,17 +121,57 @@ export function ThisDoes({ here, online }: { here: Here; online: boolean }) {
   );
 }
 
-// ThisStarts is the row of the desktop app's computer while it is none of those that work for kamar: how to have it work.
-export function ThisStarts({ here, needsAccess }: { here: Here; needsAccess: boolean }) {
+// ThisOn has the desktop app's computer work for kamar: with the name of its row, or one that is written.
+export function ThisOn({ here, needsAccess, name: of }: { here: Here; needsAccess: boolean; name?: string }) {
   const { state, error, busy } = here;
   const [name, setName] = useState<string>();
   const [slots, setSlots] = useState("3");
   const [id, setId] = useState("");
   const [secret, setSecret] = useState("");
-  const called = (name ?? (state?.machine || state?.hostname || "")).trim();
+  const called = (of ?? name ?? (state?.machine || state?.hostname || "")).trim();
   const n = Number(slots);
   const ok = called && Number.isInteger(n) && n >= 1 && n <= 16 && (!needsAccess || (id.trim() && secret.trim()));
   const small = cn(field, "h-8 px-2.25 py-0 phone:h-app-touch");
+  return (
+    <form
+      className="flex flex-wrap items-center gap-2"
+      data-this-on=""
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (ok && !busy) here.start(called, n, id.trim(), secret.trim());
+      }}
+    >
+      {of === undefined && <input aria-label={t("where.thisName")} className={cn(small, "w-44")} onChange={(e) => setName(e.target.value)} value={name ?? called} />}
+      <label className="flex items-center gap-2 text-app-mut">
+        {t("where.thisSlots")}
+        <input className={cn(small, "w-14 text-end tabular-nums")} inputMode="numeric" onChange={(e) => setSlots(e.target.value)} value={slots} />
+      </label>
+      {needsAccess && (
+        <>
+          <Says>{t("where.thisAccessDesc")}</Says>
+          <input aria-label="Client ID" className={cn(small, "w-full font-mono")} onChange={(e) => setId(e.target.value)} placeholder="Client ID" value={id} />
+          <input
+            aria-label="Client Secret"
+            autoComplete="off"
+            className={cn(small, "w-full font-mono")}
+            onChange={(e) => setSecret(e.target.value)}
+            placeholder="Client Secret"
+            type="password"
+            value={secret}
+          />
+        </>
+      )}
+      <button className={cn(mainButton, focus)} data-do="this-on" disabled={busy || !ok} type="submit">
+        {t("where.thisOn")}
+      </button>
+      <Wrong error={error} />
+    </form>
+  );
+}
+
+// ThisStarts is the row of the desktop app's computer while it is none of those of the list: how to have it work.
+export function ThisStarts({ here, needsAccess }: { here: Here; needsAccess: boolean }) {
+  const { state, error } = here;
   return (
     <Line
       end={
@@ -150,40 +190,7 @@ export function ThisStarts({ here, needsAccess }: { here: Here; needsAccess: boo
         </>
       }
     >
-      {state && !state.enabled && (
-        <form
-          className="flex flex-wrap items-center gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (ok && !busy) here.start(called, n, id.trim(), secret.trim());
-          }}
-        >
-          <input aria-label={t("where.thisName")} className={cn(small, "w-44")} onChange={(e) => setName(e.target.value)} value={name ?? called} />
-          <label className="flex items-center gap-2 text-app-mut">
-            {t("where.thisSlots")}
-            <input className={cn(small, "w-14 text-end tabular-nums")} inputMode="numeric" onChange={(e) => setSlots(e.target.value)} value={slots} />
-          </label>
-          {needsAccess && (
-            <>
-              <Says>{t("where.thisAccessDesc")}</Says>
-              <input aria-label="Client ID" className={cn(small, "w-full font-mono")} onChange={(e) => setId(e.target.value)} placeholder="Client ID" value={id} />
-              <input
-                aria-label="Client Secret"
-                autoComplete="off"
-                className={cn(small, "w-full font-mono")}
-                onChange={(e) => setSecret(e.target.value)}
-                placeholder="Client Secret"
-                type="password"
-                value={secret}
-              />
-            </>
-          )}
-          <button className={cn(mainButton, focus)} data-do="this-on" disabled={busy || !ok} type="submit">
-            {t("where.thisOn")}
-          </button>
-          <Wrong error={error} />
-        </form>
-      )}
+      {state && !state.enabled && <ThisOn here={here} needsAccess={needsAccess} />}
     </Line>
   );
 }
