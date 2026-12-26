@@ -242,7 +242,7 @@ function SignIn({ wheres }: { wheres: Where[] }) {
                       }}
                       type="button"
                     >
-                      {whereName(w.name)}
+                      {w.name || t("computers.server")}
                     </button>
                     {no && <span className="text-app-mut text-app-xs">{no}</span>}
                   </span>

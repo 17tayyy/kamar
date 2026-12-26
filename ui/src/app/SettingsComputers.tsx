@@ -124,7 +124,13 @@ function Runs({ m }: { m: ComputerNow }) {
           <Written className="w-14 text-end tabular-nums" label={t("set.m.slots.of", { name: m.name })} mode="numeric" save={saveSlots} value={String(slots || "")} />
         </Labelled>
         <Labelled label={t("set.m.memory")}>
-          <Written className="w-26 text-end font-mono" label={t("set.m.memory.of", { name: m.name })} placeholder={t("set.m.memory.none")} save={saveMemory} value={memory} />
+          <Written
+            className="w-26 text-end font-mono phone:w-36"
+            label={t("set.m.memory.of", { name: m.name })}
+            placeholder={t("set.m.memory.none")}
+            save={saveMemory}
+            value={memory}
+          />
         </Labelled>
       </div>
       <Says name="own">{t(slotsHere ? (memoryHere ? "set.m.here" : "set.m.file.memory") : memoryHere ? "set.m.file.slots" : "set.m.file")}</Says>
@@ -426,7 +432,7 @@ export function Connect() {
             <input
               aria-label={t("set.m.connect.name")}
               autoFocus
-              className={cn(field, "h-8 min-w-44 flex-1 px-2.25 py-0 phone:h-app-touch")}
+              className={cn(field, "h-8 min-w-44 flex-1 px-2.25 py-0 phone:h-app-touch phone:basis-full")}
               onChange={(e) => setName(e.target.value)}
               placeholder={t("set.m.connect.name")}
               value={name}

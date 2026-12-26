@@ -173,7 +173,8 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
   'wait=[data-add]' shot=devices 'click=[data-row^=device-] [data-do=remove]' shot=removed 'click=[aria-live=polite]
   button:has-text("Undo")' shot=back`. Without Undo it goes 5 seconds later: end with `sleep=6000`.
 - **Claude accounts.** Two accounts on the worker before it starts: `for n in tasks spare; do C=$RUN/worker/home/.claude-$n; mkdir -p $C;
-  echo $n@example.com > $C/double-account; echo 34 > $C/double-used; done`, then `$V worker`, `claude_config: ~/.claude-tasks` in its
+  echo $n@example.com > $C/double-account; echo 34 > $C/double-used; echo '{}' > $C/.claude.json; done` (a folder without
+  `.claude.json` is not seen), then `$V worker`, `claude_config: ~/.claude-tasks` in its
   `worker.yaml` and `$V worker restart`. `VK_SIZE=1440x900 $V browse settings-accounts $NEW 'goto=/pulls?settings=accounts'
   'wait=[data-row="account-tasks@example.com"]' sleep=400 shot=accounts 'click=[data-row=tasks-verify-worker] button' sleep=300
   shot=choose 'click=[role=menuitemradio]:has-text("spare@example.com")' sleep=600 shot=chosen 'click=[data-do=sign-in]' sleep=200
