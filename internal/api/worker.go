@@ -283,6 +283,12 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	} else if ok {
+		// What they say nothing of goes as the computer runs it now, for a kamar there that takes both to change nothing.
+		limit := ""
+		if in.Memory != nil {
+			limit = in.Memory.Limit
+		}
+		ms = ms.Over(capacity, limit)
 		out.Settings = &ms
 	}
 	if in.Ready && len(in.Running) == 0 && !paused {
@@ -1060,25 +1066,7 @@ func (s *Server) machines(w http.ResponseWriter, r *http.Request) {
 	out := []machineView{}
 	now := time.Now()
 	for _, m := range ms {
-		v := machineView{Name: m.Name, Slots: m.Slots, Online: m.Online(now), Updating: m.UpdatingNow(now), Worker: m.Worker(), This: m.Device == d.ID}
-		if !m.Seen.IsZero() {
-			seen := m.Seen
-			v.Seen = &seen
-		}
-		if m.Memory != "" {
-			var ms MemoryState
-			if json.Unmarshal([]byte(m.Memory), &ms) == nil {
-				v.Memory = &ms
-			}
-		}
-		if ms, ok, err := s.Store.MachineSettingsOf(m.Name); err == nil && ok {
-			v.Settings = &ms
-		}
-		if p, ok, err := s.Store.MachinePaused(m.Name, now); err == nil && ok {
-			v.Paused = &p
-		}
-		v.Chats = s.chatAccountOf(m.Name, m.Device)
-		v.Accounts = s.accountsOf(m.Name, m.Device)
+		v := s.machineNow(m, d, now)
 		for _, t := range tasks {
 			if t.Machine != m.Name {
 				continue
@@ -1099,13 +1087,40 @@ func (s *Server) machines(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, out)
 }
 
+// machineNow is one of the user's computers as it is now, without its tasks, for the device that asks.
+func (s *Server) machineNow(m store.Machine, asks store.Device, now time.Time) machineView {
+	v := machineView{Name: m.Name, Slots: m.Slots, Online: m.Online(now), Updating: m.UpdatingNow(now), Worker: m.Worker(), This: m.Device == asks.ID}
+	if !m.Seen.IsZero() {
+		seen := m.Seen
+		v.Seen = &seen
+	}
+	limit := ""
+	if m.Memory != "" {
+		var ms MemoryState
+		if json.Unmarshal([]byte(m.Memory), &ms) == nil {
+			v.Memory, limit = &ms, ms.Limit
+		}
+	}
+	if ms, ok, err := s.Store.MachineSettingsOf(m.Name); err == nil && ok {
+		ms = ms.Over(m.Slots, limit)
+		v.Settings = &ms
+	}
+	if p, ok, err := s.Store.MachinePaused(m.Name, now); err == nil && ok {
+		v.Paused = &p
+	}
+	v.Chats = s.chatAccountOf(m.Name, m.Device)
+	v.Accounts = s.accountsOf(m.Name, m.Device)
+	return v
+}
+
 // setMachine keeps how one of the user's computers runs tasks, as Settings say: how many at once and the most memory
-// they take together, empty for no limit. Its kamar worker takes them the next time it asks for work, with no restart.
+// they take together, empty for no limit. One that does not come stays as it was. Its kamar worker takes them the next
+// time it asks for work, with no restart.
 func (s *Server) setMachine(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Name   string `json:"name"`
-		Slots  int    `json:"slots"`
-		Memory string `json:"memory"`
+		Name   string  `json:"name"`
+		Slots  *int    `json:"slots"`
+		Memory *string `json:"memory"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -1116,33 +1131,40 @@ func (s *Server) setMachine(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	if !slices.ContainsFunc(ms, func(m store.Machine) bool { return m.Name == in.Name }) {
+	i := slices.IndexFunc(ms, func(m store.Machine) bool { return m.Name == in.Name })
+	if i < 0 {
 		fail(w, http.StatusNotFound, fmt.Errorf("no computer is called %q", in.Name))
 		return
 	}
-	if in.Slots < 1 || in.Slots > 32 {
+	if in.Slots == nil && in.Memory == nil {
+		fail(w, http.StatusBadRequest, errors.New("say how many tasks at once in slots, their memory in memory, or both"))
+		return
+	}
+	if in.Slots != nil && (*in.Slots < 1 || *in.Slots > 32) {
 		fail(w, http.StatusBadRequest, errors.New("slots go from 1 to 32"))
 		return
 	}
-	in.Memory = strings.ToUpper(strings.TrimSpace(in.Memory))
-	if in.Memory != "" {
-		n, err := proc.ParseSize(in.Memory)
-		if err != nil {
-			fail(w, http.StatusBadRequest, err)
-			return
-		}
-		if n < config.MinMemory {
-			fail(w, http.StatusBadRequest, errors.New("give the tasks at least 512M of memory"))
-			return
+	if in.Memory != nil {
+		memory := strings.ToUpper(strings.TrimSpace(*in.Memory))
+		in.Memory = &memory
+		if memory != "" {
+			n, err := proc.ParseSize(memory)
+			if err != nil {
+				fail(w, http.StatusBadRequest, err)
+				return
+			}
+			if n < config.MinMemory {
+				fail(w, http.StatusBadRequest, errors.New("give the tasks at least 512M of memory"))
+				return
+			}
 		}
 	}
-	set := store.MachineSettings{Slots: in.Slots, Memory: in.Memory}
-	if err := s.Store.SetMachineSettings(in.Name, set); err != nil {
+	if err := s.Store.ChangeMachineSettings(in.Name, in.Slots, in.Memory); err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
 	s.Hub.Publish(Event{Type: "changed"})
-	reply(w, http.StatusOK, set)
+	reply(w, http.StatusOK, s.machineNow(ms[i], r.Context().Value(deviceKey{}).(store.Device), time.Now()).Settings)
 }
 
 // forgetMachine drops what Settings say of how one of the user's computers runs tasks: its kamar worker goes back to
