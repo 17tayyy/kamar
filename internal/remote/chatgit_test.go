@@ -72,12 +72,12 @@ func TestAComputerCommitsAndPushesTheWorktreeOfAConversationItRuns(t *testing.T)
 	}
 	st.SetMachine(d.ID, "desk", 2)
 	bin, _ := chattest.Claude(t)
-	c := &Chats{Client: Client{Server: url, Token: token}, Host: &chat.Host{Binary: bin, Data: t.TempDir()}, Wait: time.Second, Every: 10 * time.Millisecond}
+	c := &Chats{Client: Client{Server: url, Token: token}, Host: &chat.Host{Binary: bin, Data: t.TempDir()}, Every: 10 * time.Millisecond}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		c.Run(ctx)
+		(&Listener{Client: c.Client, Chats: c, Wait: time.Second}).Run(ctx)
 	}()
 	t.Cleanup(func() { cancel(); <-done; c.Host.CloseAll() })
 

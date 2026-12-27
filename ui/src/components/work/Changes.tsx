@@ -782,7 +782,7 @@ export function ChangesView({
             <aside className="flex flex-col min-h-0 overflow-y-auto px-2 pt-2.5 pb-6 border-r [&_ul]:m-0 [&_ul]:p-0 [&_ul]:list-none max-md:hidden">
               <label className="flex items-center gap-[7px] h-7.5 mx-0.5 mt-0 mb-2 px-2.5 py-0 rounded-md border [&_input]:flex-1 [&_input]:min-w-0 [&_input]:border-0 [&_input]:bg-transparent [&_input]:text-foreground [&_input]:text-xs">
                 <Search size={13} className="text-muted-foreground" />
-                <input placeholder={t("changes.find")} value={q} onChange={(e) => setQ(e.target.value)} />
+                <input data-passing="" placeholder={t("changes.find")} value={q} onChange={(e) => setQ(e.target.value)} />
               </label>
               <div className="flex items-center gap-2 mx-1 mt-0 mb-2 text-xs text-muted-foreground">
                 {t("changes.progress", { n: seen, of: data.files.length })}

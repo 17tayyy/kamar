@@ -40,7 +40,7 @@ func (s *Server) chatAccountOf(machine, device string) *chatAccountView {
 	if machine == "" {
 		v.Takes = s.Accounts != nil
 	} else {
-		v.Takes = s.deviceTakes(device, "account")
+		v.Takes = s.deviceTakes(device, takesAccount)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -246,7 +246,7 @@ func (s *Server) loginChatAccount(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, fmt.Errorf("%s is off: turn it on to connect its account", in.Name))
 		return
 	}
-	if in.Name != "" && !s.deviceTakes(m.Device, "account") {
+	if in.Name != "" && !s.deviceTakes(m.Device, takesAccount) {
 		fail(w, http.StatusConflict, fmt.Errorf("%s has to update kamar first", in.Name))
 		return
 	}
@@ -315,14 +315,18 @@ func (s *Server) takeOrders(device string) []account.Order {
 	return out
 }
 
-// chatFolderFor is the folder Settings name for the conversations of the paired device, nil when they name none.
-func (s *Server) chatFolderFor(device string) (*string, error) {
-	machine, err := s.machineOf(device)
-	if err != nil || machine == "" {
-		return nil, err
+// machineNamed is the computer of the user's called name, in capitals or not.
+func (s *Server) machineNamed(name string) (store.Machine, bool) {
+	ms, err := s.Store.Machines()
+	if err != nil {
+		return store.Machine{}, false
 	}
-	a, err := s.Store.ChatAccountOf(machine)
-	return a.Folder, err
+	for _, m := range ms {
+		if strings.EqualFold(m.Name, name) {
+			return m, true
+		}
+	}
+	return store.Machine{}, false
 }
 
 // machineOf is what the computer of the paired device is called, empty before it asks for work.

@@ -1,8 +1,10 @@
 import { toast } from "./components/Toast";
-import { api } from "./data/api";
+import { api, isSignedOut } from "./data/api";
 import { locale, t } from "./i18n";
+import { installed, onIphone } from "./lib/installed";
 import { store } from "./lib/stored";
 import { navigate } from "./router";
+import { worker } from "./serviceWorker";
 
 // Notice is something kamar tells the user about, as the server writes it for this device.
 export interface Notice {
@@ -20,21 +22,11 @@ export interface Notice {
 export type Support = "push" | "open" | "install" | "insecure" | "none";
 
 export function support(): Support {
-  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  const standalone = matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
   if (!window.isSecureContext) return "insecure";
-  if (ios && !standalone) return "install";
+  if (onIphone() && !installed()) return "install";
   if (!("Notification" in window)) return "none";
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) return "open";
   return "push";
-}
-
-let registered: Promise<ServiceWorkerRegistration | undefined> | undefined;
-
-// worker registers the service worker of this app, once.
-function worker(): Promise<ServiceWorkerRegistration | undefined> {
-  registered ??= "serviceWorker" in navigator && window.isSecureContext ? navigator.serviceWorker.register("/sw.js").catch(() => undefined) : Promise.resolve(undefined);
-  return registered;
 }
 
 export async function subscription(): Promise<PushSubscription | null> {
@@ -134,7 +126,10 @@ const looking = () => document.visibilityState === "visible" && document.hasFocu
 // takes this device off the app's old address.
 export function startNotices() {
   let last: boolean | undefined;
-  const tell = (visible: boolean) =>
+  const tell = (visible: boolean) => {
+    // The login in front of kamar would redirect it, and Chrome holds a connection for each one redirected as its page
+    // goes: a few take all it opens to kamar, and nothing else reaches it.
+    if (isSignedOut()) return;
     fetch("/api/presence", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -142,6 +137,7 @@ export function startNotices() {
       credentials: "same-origin",
       keepalive: true,
     }).catch(() => {});
+  };
   const say = () => {
     if (looking() === last) return;
     last = looking();

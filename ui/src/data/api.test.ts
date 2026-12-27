@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api, startLive } from "./api";
+import { t } from "~/i18n";
+import { page } from "~/version";
+import { api, load, signedOut, startLive } from "./api";
 
 // Streams are the event streams the page opened, which the test closes and speaks through.
 class Stream {
@@ -50,4 +52,30 @@ test("a page left keeps no stream open, and has one again when Back brings it", 
 test("an answer that fails says its status", async () => {
   vi.stubGlobal("fetch", async () => Response.json({ error: "there is no such conversation" }, { status: 404 }));
   await expect(api("/chats/gone")).rejects.toMatchObject({ status: 404, message: "there is no such conversation" });
+});
+
+test("an answer without words says that kamar does not answer, and never nothing", async () => {
+  for (const [status, statusText, words] of [
+    [502, "", t("gate.unreachableTitle")],
+    [502, "Bad Gateway", t("gate.unreachableTitle")],
+    [404, "", t("gate.failed", { status: 404 })],
+  ] as const) {
+    vi.stubGlobal("fetch", async () => new Response("<html>", { status, statusText }));
+    await expect(api("/frame")).rejects.toMatchObject({ status, message: words });
+  }
+  vi.stubGlobal("fetch", async () => Promise.reject(new TypeError("Failed to fetch")));
+  await expect(api("/tasks", {})).rejects.toThrow(t("gate.unreachableTitle"));
+  // Only what is asked for again until kamar answers says that it comes by itself.
+  await expect(api("/settings/found")).rejects.toThrow(t("gate.unreachableTitle"));
+  expect((await load("/kept-up-to-date")).error).toBe(t("gate.away"));
+});
+
+test("a login in front of kamar that ended goes to it once and is no device without pairing", async () => {
+  sessionStorage.clear();
+  const reload = vi.spyOn(page, "reload").mockImplementation(() => {});
+  vi.stubGlobal("fetch", async () => ({ type: "opaqueredirect", status: 0 }));
+  const asks = [api("/me"), api("/frame")];
+  for (const asked of asks) await expect(asked).rejects.toMatchObject({ status: signedOut, message: t("gate.signedOut") });
+  expect(signedOut).not.toBe(401);
+  expect(reload).toHaveBeenCalledTimes(1);
 });

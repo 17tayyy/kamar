@@ -174,13 +174,22 @@ func (s *Server) namedTasks(machine string, a store.MachineAccounts) *string {
 // name it: with account.MostRoom, the account of the computer's with the most room left in its plan, by kamar's latest
 // reading of each. Nil leaves them to the computer, as when Settings name none or no account has a reading yet.
 func (s *Server) tasksFolderFor(machine string) *string {
-	a, err := s.Store.MachineAccountsOf(machine)
+	folder, err := s.tasksFolder(machine)
 	if err != nil {
 		return nil
 	}
+	return folder
+}
+
+// tasksFolder is tasksFolderFor for who has to tell that Settings name no folder from that kamar could not read it.
+func (s *Server) tasksFolder(machine string) (*string, error) {
+	a, err := s.Store.MachineAccountsOf(machine)
+	if err != nil {
+		return nil, err
+	}
 	named := s.namedTasks(machine, a)
 	if named == nil || *named != account.MostRoom {
-		return named
+		return named, nil
 	}
 	known := slices.Clone(a.Accounts.Known)
 	// The one in use goes first, so that it stays while another is no roomier.
@@ -199,14 +208,18 @@ func (s *Server) tasksFolderFor(machine string) *string {
 		if !k.SignedIn || k.Email == "" {
 			continue
 		}
-		if u, read, err := s.Store.AccountUsage(k.Email); err == nil && !read.IsZero() {
+		u, read, err := s.Store.AccountUsage(k.Email)
+		if err != nil {
+			return nil, err
+		}
+		if !read.IsZero() {
 			folders, us = append(folders, k.Folder), append(us, u)
 		}
 	}
 	if i := s.limits().Roomiest(us, s.now()); i >= 0 {
-		return &folders[i]
+		return &folders[i], nil
 	}
-	return nil
+	return nil, nil
 }
 
 // holdingFor says whether the computer called machine, kamar's server when empty, starts no new task for now: the queue
@@ -251,9 +264,7 @@ func (s *Server) TasksUsage() (agent.Usage, time.Time, error) {
 // its Settings name for the next step, so it moves the tasks there first: an agent that starts now runs with the account
 // whose plan this looked at, not with the one before, which may be the full one.
 func (s *Server) OwnHeld() string {
-	if s.Accounts != nil {
-		s.Accounts.SettleTasks(s.tasksFolderFor(""))
-	}
+	s.SettleOwnTasks()
 	u, _, err := s.TasksUsage()
 	if err != nil {
 		return ""
@@ -262,9 +273,16 @@ func (s *Server) OwnHeld() string {
 	return why
 }
 
-// TasksFolder is the folder the tasks of kamar's server go to from their next step, as its Settings name it; nil for
-// the one kamar serve started with.
-func (s *Server) TasksFolder() *string { return s.tasksFolderFor("") }
+// SettleOwnTasks has the tasks of kamar's server run, from their next step, with the account its Settings name, or with
+// the one kamar serve started with when they name none. While kamar cannot tell which, they stay with the one they have.
+func (s *Server) SettleOwnTasks() {
+	if s.Accounts == nil {
+		return
+	}
+	if folder, err := s.tasksFolder(""); err == nil {
+		s.Accounts.SettleTasks(folder)
+	}
+}
 
 // tasksUsage is the plan's usage of the account the tasks of machine go to from their next step, and when it was read,
 // when kamar knows whose it is and has read it.
@@ -339,9 +357,7 @@ func (s *Server) SetAccounts(machine string, tasks, chats *string) (*accountsVie
 		}
 	}
 	if machine == "" {
-		if s.Accounts != nil {
-			s.Accounts.SettleTasks(s.tasksFolderFor(""))
-		}
+		s.SettleOwnTasks()
 	} else {
 		s.wakeWorker(m.Device)
 	}

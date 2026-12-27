@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/17tayyy/kamar/internal/acp"
+	"github.com/17tayyy/kamar/internal/sessionlog"
 )
 
 // ACPReader reads the updates of one session of an agent of the Agent Client Protocol into the same events as Reader
@@ -75,7 +76,7 @@ func (rd *ACPReader) End(stop, why string) []Event {
 	}
 	end := Event{Kind: TurnEnd, Stop: stop, IsError: stop == StopFailed}
 	if end.IsError {
-		end.Text = clip(why, 4000)
+		end.Text = sessionlog.Clip(why, 4000)
 	}
 	add(end)
 	return evs
@@ -102,12 +103,12 @@ func (rd *ACPReader) result(u acp.Update) Event {
 	}
 	text := strings.Join(out, "\n")
 	if text == "" && len(u.RawOutput) > 0 {
-		text = output(u.RawOutput)
+		text = sessionlog.Output(u.RawOutput)
 		if text == "" {
 			text = string(u.RawOutput)
 		}
 	}
-	return Event{Kind: ToolResult, ToolID: u.ToolCallID, Text: clip(text, maxOutput), IsError: u.Status == "failed"}
+	return Event{Kind: ToolResult, ToolID: u.ToolCallID, Text: sessionlog.Clip(text, maxOutput), IsError: u.Status == "failed"}
 }
 
 func done(status string) bool { return status == "completed" || status == "failed" }

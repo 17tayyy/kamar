@@ -6,7 +6,7 @@ import { toast } from "~/components/Toast";
 import { act, answered, begin, duplicateTask, moved, onTasks, sayOverlaps, undoable, type Overlap } from "~/data/act";
 import { api } from "~/data/api";
 import { answeredOne, both, lineOf, taken, type BoardIssue, type BoardOption, type BoardWait, type Placed } from "~/data/board";
-import { draftOf, giveBack, setDraft } from "~/data/drafts";
+import { draftOf, send as sendDraft } from "~/data/drafts";
 import type { FrameData, FrameProject } from "~/data/frame";
 import { workHere } from "~/data/prs";
 import { issueWork, workAddress, workOf } from "~/data/whole";
@@ -80,11 +80,11 @@ export function answerText(wait: BoardWait) {
   const id = wait.task!;
   const answer = draftOf(id).trim();
   if (!answer) return;
-  setDraft(id, "");
-  undoable(t("board.answeredText"), () => api(`/tasks/${id}/answer`, { answer }), {
+  const settle = sendDraft(id, answer);
+  undoable(t("board.answeredText"), () => api(`/tasks/${id}/answer`, { answer }).then(() => settle(true)), {
     change: both(answered(id), answeredOne(wait)),
     sub: unmarked(wait.title),
-    undone: () => giveBack(id, answer),
+    undone: () => settle(false),
   });
 }
 

@@ -270,3 +270,28 @@ func TestALimitReachedWithTheAccountTheTasksLeftIsThatAccounts(t *testing.T) {
 		t.Errorf("the usage of a worker of before: %+v", u)
 	}
 }
+
+func TestAPollNeverLeavesOutTheAccountOfTheTasks(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	desk := k.worker("workstation", 1)
+	desk.pollAccounts()
+	desk.tell("~/.claude-work", signedIn("~/.claude-work", "work@example.com", nil), signedIn("~/.claude", "me@example.com", nil))
+	if code, body := k.do("POST", "/api/machines/accounts", `{"name":"workstation","tasks":"~/.claude"}`); code != http.StatusOK {
+		t.Fatalf("picking the account = %d %s", code, body)
+	}
+	// Whatever a kamar worker says it takes, an answer without the folder has one from before go back to the account it
+	// started with.
+	for _, takes := range []string{`["account","tasks"]`, `["say","worktree","account"]`, `[]`} {
+		if code, body := desk.do("POST", "/api/worker/chats/poll", `{"running":[],"takes":`+takes+`}`); code != http.StatusOK || !strings.Contains(body, `"tasks_folder":"~/.claude"`) {
+			t.Errorf("a poll of one that takes %s = %d %s", takes, code, body)
+		}
+	}
+	// And so would one that says none because kamar could not read it.
+	if _, err := k.s.Store.DB().Exec(`ALTER TABLE machine_accounts RENAME TO away`); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := desk.do("POST", "/api/worker/chats/poll", `{"running":[],"takes":["account","tasks"]}`); code != http.StatusInternalServerError {
+		t.Errorf("a poll kamar cannot read the folder for = %d %s", code, body)
+	}
+}

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/attach"
 )
 
 // TestFakeACPAgent is an agent of the Agent Client Protocol for the tests of Host, run as a process of its own.
@@ -443,7 +444,7 @@ func TestAnACPAgentSeesTheImagesItTakes(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer f.h.Close("c1")
-			if err := f.h.Say("c1", Message{Text: "look", Files: []Attachment{{Name: "dot.png", Type: "image/png", Data: []byte("png")}}}); err != nil {
+			if err := f.h.Say("c1", Message{Text: "look", Files: []attach.Attachment{{Name: "dot.png", Type: "image/png", Data: []byte("png")}}}); err != nil {
 				t.Fatal(err)
 			}
 			f.wait(TurnEnd)

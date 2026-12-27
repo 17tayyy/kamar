@@ -35,7 +35,7 @@ import { dropWait } from "./waitActions";
 import { Demoted, Unsent, WaitRail, WaitText } from "./WaitParts";
 import type { Whole } from "./pages";
 import { leaveField, PanelTop, useFocusBack } from "./PanelTop";
-import { ThingPanel } from "./ThingPanel";
+import { ThingPanel, type Unanswered } from "./ThingPanel";
 import { AskBrief, OnGitHub, Talk } from "./PullParts";
 import { pullStanding, StateIcon, taskStanding, type Standing } from "./StateIcon";
 import {
@@ -80,7 +80,13 @@ interface Props {
 }
 
 // OpenWork is the panel with what its page gives it, by the project of the bar and what the address says.
-export function OpenWork({ data, use, around, ...rest }: Omit<Props, "beside" | "id" | "frame"> & { data: unknown; use: NonNullable<Whole["useBeside"]>; around: Around }) {
+export function OpenWork({
+  data,
+  failed,
+  use,
+  around,
+  ...rest
+}: Omit<Props, "beside" | "id" | "frame"> & { data: unknown; failed?: Unanswered; use: NonNullable<Whole["useBeside"]>; around: Around }) {
   const useBeside = use;
   const own = useBeside(data as never, around);
   // From a note to its work and from a work to a note, closing goes back to the other, on every page.
@@ -88,8 +94,10 @@ export function OpenWork({ data, use, around, ...rest }: Omit<Props, "beside" | 
   const beside = back ? { ...own, closed: back } : own;
   if (isNote(around.id))
     return <NotePanel address={around.address} beside={beside} frame={around.frame} id={around.id} phone={rest.phone} setWide={rest.setWide} wide={rest.wide} />;
-  if (isThing(around.id)) return <ThingPanel address={around.address} beside={beside} id={around.id} key={around.id} phone={rest.phone} setWide={rest.setWide} wide={rest.wide} />;
-  if (isAuto(around.id)) return <AutoPanel beside={beside} data={data as Auto | undefined} id={around.id} phone={rest.phone} setWide={rest.setWide} wide={rest.wide} />;
+  if (isThing(around.id))
+    return <ThingPanel address={around.address} beside={beside} failed={failed} id={around.id} key={around.id} phone={rest.phone} setWide={rest.setWide} wide={rest.wide} />;
+  if (isAuto(around.id))
+    return <AutoPanel beside={beside} data={data as Auto | undefined} failed={failed} id={around.id} phone={rest.phone} setWide={rest.setWide} wide={rest.wide} />;
   return <WorkPanel {...rest} beside={beside} frame={around.frame} id={around.id} />;
 }
 

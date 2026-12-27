@@ -601,7 +601,12 @@ such as those of pull requests to a task's evidence, still open their page. Open
 
 - **The desktop app**, in `app/`: a window on that interface with an icon in the tray, built
   with [Wails](https://wails.io). `make app` builds it for Windows.
-- **A browser or a phone**, at kamar serve's address. On a phone, add it to the home screen.
+- **A browser or a phone**, at kamar serve's address. On a phone, add it to the home screen; on a
+  Mac, open it in Safari and choose File, Add to Dock.
+
+Over HTTPS, or on the computer kamar runs on, each device keeps the interface of kamar's version and
+the last it showed, so the new app opens at once, and also while kamar does not answer. It catches up
+by itself once kamar does. A kamar built without a version keeps nothing.
 
 Every device pairs once: it shows a code, and `kamar pair <code>` at a terminal of yours
 approves it. `kamar devices` lists them and `kamar devices rm <id>` unpairs one.

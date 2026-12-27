@@ -914,7 +914,7 @@ func TestAConversationTurnsItsFastModeOn(t *testing.T) {
 	}
 }
 
-// Which files open inline is chat.OpensAs's, tested with it.
+// Which files open inline is attach.OpensAs's, tested with it.
 func TestAFileTheAgentShowedOpensInlineOnlyWhenAsked(t *testing.T) {
 	// Opened beside the thread, a PDF goes without a sandbox, where the browser's viewer shows nothing; an HTML page in
 	// one, with its own styles and images but no script.

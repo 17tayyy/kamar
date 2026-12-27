@@ -72,7 +72,7 @@ export function RepoChooser({ onAdded }: { onAdded?: (s: Settings) => void }) {
       <div className="flex items-center gap-2 px-4 pt-2 pr-3 pl-4.5 pb-1">
         <label className="flex-1 flex items-center gap-2 text-muted-foreground [&_input]:flex-1 [&_input]:min-w-0 [&_input]:h-7.5 [&_input]:border-0 [&_input]:bg-transparent [&_input]:text-foreground">
           <Search size={14} />
-          <input placeholder={t("settings.findHint")} value={q} onChange={(e) => setQ(e.target.value)} />
+          <input data-passing="" placeholder={t("settings.findHint")} value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
         {free.length > 0 && (
           <Button variant="ghost-muted" onClick={() => setPicked(all ? new Set() : new Set(free.map((r) => r.source)))}>

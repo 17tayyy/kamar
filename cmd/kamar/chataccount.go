@@ -30,15 +30,15 @@ func chatAccounts(claude, data string, own func() string, tell func(context.Cont
 	return k
 }
 
-// keepTasksAccount has the tasks of kamar's server run with the account its Settings name for them, as they change and
-// as the account with the most room does, until ctx ends.
-func keepTasksAccount(ctx context.Context, accounts *account.Keeper, folder func() *string) {
+// keepTasksAccount has settle move the tasks of kamar's server to the account its Settings name for them, as they change
+// and as the account with the most room does, until ctx ends.
+func keepTasksAccount(ctx context.Context, settle func()) {
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(10 * time.Second):
 		}
-		accounts.SettleTasks(folder())
+		settle()
 	}
 }

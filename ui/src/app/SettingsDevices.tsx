@@ -6,6 +6,7 @@ import { forgetKept } from "~/data/kept";
 import { windowPath, type SettingsData } from "~/data/settingsWindow";
 import type { Device } from "~/data/work";
 import { t } from "~/i18n";
+import { installs } from "~/lib/installed";
 import { ago } from "~/work/format";
 import { Do, Line, Mark } from "./SettingsBits";
 import { block, h3, Says } from "./SettingsRow";
@@ -40,6 +41,7 @@ export function Devices({ devices: { devices } }: { devices: SettingsData["devic
     if (!navigator.clipboard) return no();
     navigator.clipboard.writeText(address).then(() => void toast(t("set.devices.copied")), no);
   };
+  const how = installs();
   return (
     <>
       <section className={block}>
@@ -89,6 +91,11 @@ export function Devices({ devices: { devices } }: { devices: SettingsData["devic
           </li>
           <li>{t("set.devices.run")}</li>
         </ol>
+        {how && (
+          <div className="mt-3">
+            <Says name="install">{t(`set.devices.install.${how}`)}</Says>
+          </div>
+        )}
       </section>
     </>
   );

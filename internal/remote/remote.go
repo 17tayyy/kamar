@@ -201,6 +201,11 @@ func (c Client) machineNote(ctx context.Context, path string, in any) (string, e
 	return out.Note, err
 }
 
+// TellSetup tells the server how the setup of a worktree this computer keeps ready goes.
+func (c Client) TellSetup(ctx context.Context, r factory.SetupReport) error {
+	return c.post(ctx, "/api/worker/setup", r, nil)
+}
+
 // ReadyCut tells the server of the requests kamar cut here while it made a worktree of one of its repositories ready.
 func (c Client) ReadyCut(ctx context.Context, source string, leaks []secretproxy.Leak) error {
 	return c.post(ctx, "/api/worker/ready-cut", map[string]any{"source": source, "leaks": leaks}, nil)
