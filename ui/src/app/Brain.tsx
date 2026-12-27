@@ -381,12 +381,12 @@ export function BrainPage({ data, frame }: { data: BrainData; frame: FrameData }
   return (
     <div
       // relative: what only a screen reader reads is out of the flow, and would make the frame around scroll too.
-      className="relative flex min-h-0 flex-1 flex-col overflow-y-auto text-app [overflow-anchor:none]"
+      className="@container relative flex min-h-0 flex-1 flex-col overflow-y-auto text-app [overflow-anchor:none]"
       data-brain=""
       onScroll={scrolled}
       ref={page}
     >
-      <div className="@container mx-auto w-full max-w-270 px-8 pt-6.5 pb-10 phone:px-4 phone:pt-1">
+      <div className="@container mx-auto w-full max-w-270 px-8 @max-[544px]:px-4 pt-6.5 pb-10 phone:px-4 phone:pt-1">
         <Words data={data} q={ask.q} />
         {project
           ? // Its mark alone would say nothing: the header already names the project.

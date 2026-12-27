@@ -491,7 +491,7 @@ export function HistoryPage({ data, frame }: { data: History; frame: FrameData }
   return (
     <div
       // relative: what only a screen reader reads is out of the flow, and would make the frame around scroll too.
-      className="relative flex min-h-0 flex-1 flex-col overflow-y-auto text-app [overflow-anchor:none]"
+      className="@container relative flex min-h-0 flex-1 flex-col overflow-y-auto text-app [overflow-anchor:none]"
       data-history=""
       onScroll={scrolled}
       ref={page}
@@ -501,7 +501,7 @@ export function HistoryPage({ data, frame }: { data: History; frame: FrameData }
           <Pick all={t("prs.allRepos")} go={(repo) => go({ ...filter, repo })} label={t("prs.repo")} of={repos} value={filter.repo} />
         </FilterRow>
       )}
-      <div className="@container mx-auto w-full max-w-270 px-8 pt-6.5 pb-17.5 phone:px-4 phone:pt-1 phone:pb-10">
+      <div className="@container mx-auto w-full max-w-270 px-8 @max-[544px]:px-4 pt-6.5 pb-17.5 phone:px-4 phone:pt-1 phone:pb-10">
         {bars.some((b) => b.works > 0) && <Bars bars={bars} day={day} />}
         {data.counts && <Filters counts={data.counts} filter={filter} />}
         {data.releases && day && !waited && <None says={none} />}

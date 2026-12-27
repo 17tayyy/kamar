@@ -191,10 +191,10 @@ export function AutoPage({ data: all, frame }: { data: Auto; frame: FrameData })
   return (
     <div
       // relative: what only a screen reader reads is out of the flow, and would make the frame around scroll too.
-      className="relative flex min-h-0 flex-1 flex-col overflow-y-auto text-app"
+      className="@container relative flex min-h-0 flex-1 flex-col overflow-y-auto text-app"
       data-auto=""
     >
-      <div className="@container mx-auto w-full max-w-270 px-8 pt-6.5 pb-17.5 phone:px-4 phone:pt-1 phone:pb-10">
+      <div className="@container mx-auto w-full max-w-270 px-8 @max-[544px]:px-4 pt-6.5 pb-17.5 phone:px-4 phone:pt-1 phone:pb-10">
         {data.schedules.some((s) => s.on) && <Week data={data} week={data.week} />}
         <List frame={frame} items={data.schedules.map((of) => ({ is: "schedule", of }))} sub={t("auto.schedules.sub")} title={t("auto.schedules")} today={all.today} />
         <List frame={frame} items={data.guards.map((of) => ({ is: "watch", of }))} sub={t("auto.guards.sub")} title={t("auto.guards")} today={all.today} />

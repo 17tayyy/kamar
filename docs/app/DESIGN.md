@@ -117,6 +117,7 @@ column of the board, with `[scrollbar-width:none]`.
 The title of a row never goes: what goes with it leaves first as the list narrows, and in the board's list the title
 keeps at least 40 % of the row. It goes by the width of the list and not by the window's, since a panel may be open
 beside it. What leaves is in the panel or under the pointer. Each page says below what leaves and when.
+A page in 544 px or less has the margin of a phone, 16 px and not 32, so that its titles have the rest.
 
 A menu, and the list a field of a few choices opens, is a card with `shadow-app-pop` and rows of 30 px, 44 px on a phone,
 with nothing seen through it. A notice of what was done is a card too, with the corners of one. What the new app shares with

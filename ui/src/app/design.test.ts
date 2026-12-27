@@ -61,3 +61,12 @@ test("beside something open, the week goes sideways before what it says goes out
   expect(auto).toContain("@max-[480px]:flex @max-[480px]:overflow-x-auto");
   expect(auto).toContain("@max-[480px]:shrink-0 @max-[480px]:basis-20");
 });
+
+test("beside something open on a small window, a page has the margin of a phone and leaves the rest to its titles", () => {
+  for (const name of ["Auto", "Brain", "History", "Performance"]) {
+    const page = files[`./${name}.tsx`];
+    // The margin goes by the width of what the page is in, and what is in the page by that of the page.
+    expect(page, name).toContain('className="@container relative flex min-h-0 flex-1 flex-col overflow-y-auto');
+    expect(page, name).toContain("@container mx-auto w-full max-w-270 px-8 @max-[544px]:px-4");
+  }
+});
