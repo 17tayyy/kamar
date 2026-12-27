@@ -174,6 +174,10 @@ function shotsOf(ids) {
   state("notices-off", "/?settings=notices", push([]), { notices: "off", whole: false });
   state("notices-on", "/?settings=notices", push([{ endpoint: "https://push.example.com/one", service: "push.example.com", sent: ago(60) }]), { notices: "on", whole: false });
   state("talk-failed", work(ids.done, "&tab=talk"), { [`/pulls/${R}/7/activity`]: () => undefined }, { wait: "[data-talk] [role=alert]" });
+  const wrong = { said: "It goes before the greeting, not after it.", at: ago(90), day: day(0), state: "failed" };
+  state("note-failed", "/brain?work=note:" + ids.note, { "/brain/note": (note) => ({ ...note, words: wrong }) }, { wait: "[data-rewrite]" });
+  // GitHub opens outside only from the app of the desktop, which then says that kamar goes on by itself.
+  state("github-opened", "/?settings=connections/github", { "/github/connect": () => ({ url: "https://github.example.com/apps/new" }) }, { desktop: true, then: [["click", "[data-do=connect]"]], open: "text=/kamar (se actualiza solo|updates by itself)/i", whole: false });
   // One that is not as kamar comes says what it came with, which the seed's never do.
   const touched = (now) => (Array.isArray(now) ? now.map(touched) : now && typeof now === "object" ? { ...Object.fromEntries(Object.entries(now).map(([k, v]) => [k, touched(v)])), ...("key" in now && "default" in now && { changed: true }) } : now);
   for (const s of ["general", "notices", "agents", "auto", "computers", "connections"]) state("changed-" + s, "/?settings=" + s, { "/settings/window": touched }, { unfold: true });
@@ -318,7 +322,7 @@ function measure() {
     if (ratio < (parseFloat(s.fontSize) >= 18.66 ? 3 : 4.5)) found.add(`contrast ${ratio.toFixed(1)}: ${name(el)}`);
   }
   const jump = window.verifyMoved ?? 0;
-  if (jump > 0.02) found.add(`moved ${jump.toFixed(2)} as it loaded or opened`);
+  if (jump > 0.02) found.add(`moved ${jump.toFixed(2)} as it loaded or opened: ${window.verifyMost?.what}`);
   return [...found];
 }
 
@@ -354,7 +358,17 @@ async function take(shot) {
         localStorage.setItem("kamar:theme", theme);
         if (list) localStorage.setItem("kamar.board.view", "list");
         window.verifyMoved = 0;
-        new PerformanceObserver((l) => l.getEntries().forEach((e) => !e.hadRecentInput && (window.verifyMoved += e.value))).observe({ type: "layout-shift", buffered: true });
+        window.verifyMost = { value: 0 };
+        // The one that moved most says what it was and from where to where.
+        const box = (r) => [r.x, r.y, r.width, r.height].map(Math.round).join(" ");
+        const said = (s) => `«${(s.node?.textContent ?? "").trim().slice(0, 40)}» (${box(s.previousRect)} to ${box(s.currentRect)})`;
+        new PerformanceObserver((l) =>
+          l.getEntries().forEach((e) => {
+            if (e.hadRecentInput) return;
+            window.verifyMoved += e.value;
+            if (e.value > window.verifyMost.value) window.verifyMost = { value: e.value, what: e.sources.slice(0, 2).map(said).join("; ") };
+          }),
+        ).observe({ type: "layout-shift", buffered: true });
       },
       [scheme, !!shot.list],
     );
@@ -374,6 +388,11 @@ async function take(shot) {
           await route.fulfill(json ? { json } : { status: 500, json: { error: "kamar could not read it" } }).catch(() => {});
         },
       );
+    if (shot.desktop)
+      await page.addInitScript(() => {
+        sessionStorage.setItem("kamar.desktop", JSON.stringify({ version: "dev" }));
+        window.open = () => null;
+      });
     if (shot.notices) {
       await context.grantPermissions(["notifications"], { origin: BASE });
       // Headless Chromium has no push service: whether this device takes notices is said for it.

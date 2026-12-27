@@ -10,9 +10,10 @@ What was found the last time, and what was left as a question, is in `docs/app/r
   (`-empty`), and with titles of 200 letters, numbers of five digits and long names of projects (`-long`). On a phone the
   board is a screen for each column: `board-ideas`, `board-issues`, `board-working` and `board-waiting`.
 - `review-states`: what the seed never has, in Spanish at both sizes and in English on a phone (`state-`): a guard that
-  stopped, an account that did not sign in, the proposal for a project ready and failed, a connection with an error, the
-  notices of this device on and off, and a page, older pull requests and a conversation that did not come. And the sections of
-  the settings with every one of them changed (`state-changed-`), which is when each says what it came with.
+  stopped, a note that could not be fixed, an account that did not sign in, the proposal for a project ready and failed, a
+  connection with an error, GitHub opened to connect it from the desktop app, the notices of this device on and off, and a
+  page, older pull requests and a conversation that did not come. And the sections of the settings with every one of them
+  changed (`state-changed-`), which is when each says what it came with.
 - `review-settings`: the nine sections of the settings, with their folds open, also in English on a phone.
 - `review-panels`: an idea, an issue, a work under way, one that asks, one that lacks a key, a pull request to review with
   each of its tabs, one that did not work out, a merged one, someone else's, a note, a scheduled task and a guard, also in
