@@ -154,6 +154,25 @@ func TestTaskAfterOneDoneWithoutPullRequestStarts(t *testing.T) {
 	}
 }
 
+func TestTaskAfterAReportStartsOnceTheReportIsDone(t *testing.T) {
+	set := config.Autostart{On: true}
+	s, a := autostart(t, &set)
+	report, err := s.Add(store.Task{Source: "/src", Text: "compare them", ReportOnly: true, State: store.Backlog})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := backlogTask(t, s, "second", store.Auto, report.ID)
+	pass(t, a, fakeNow)
+	if got := stateOf(t, s, second.ID).State; got != store.Backlog {
+		t.Fatalf("before the report is done the second is %s", got)
+	}
+	end(t, s, report.ID, store.Done)
+	pass(t, a, fakeNow.Add(time.Minute))
+	if got := stateOf(t, s, second.ID).State; got != store.Queued {
+		t.Fatalf("after the report is done the second is %s", got)
+	}
+}
+
 func TestTaskAfterOneCancelledGoesBackToManualAndTells(t *testing.T) {
 	for _, state := range []store.State{store.Cancelled, store.Failed, store.NotDone} {
 		t.Run(string(state), func(t *testing.T) {

@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
@@ -132,6 +135,112 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Added done
 	}
 	if _, err := execute(t, "run", "--repo", src); err == nil {
 		t.Error("a run without a task was accepted")
+	}
+}
+
+// reporter is a claude that writes a report proposing an issue, and a reviewer that approves it or, with findings, does not.
+func reporter(t *testing.T, findings string) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "claude")
+	script := `#!/bin/sh
+[ "$1" = auth ] && { echo '{"loggedIn": false}'; exit 1; }
+case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > /dev/null ;; *) cat > /dev/null ;; esac
+case " $* " in *" --json-schema "*) echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"r","structured_output":{"summary":"It holds.","findings":[` + findings + `]}}'; exit 0;; esac
+printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","num_turns":2,"result":"# The pagers\n\nBoth skip the last row.\n\nISSUES FOR LINEAR\n[{\"title\":\"Read the last row\",\"body\":\"Both stop one short.\",\"team\":\"ENG\",\"labels\":[\"bug\"]}]"}'
+`
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return bin
+}
+
+func TestRunOfAReportPrintsItOnceWithItsIssues(t *testing.T) {
+	src := source(t)
+	t.Setenv("KAMAR_DATA", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	run := func(findings string) (string, error) {
+		return execute(t, "run", "--repo", src, "--task", "Compare the two pagers", "--report", "--claude", reporter(t, findings), "--author", "Ada <ada@example.com>")
+	}
+	out, err := run("")
+	if err != nil {
+		t.Fatalf("a report that changes nothing: %v\n%s", err, out)
+	}
+	for _, want := range []string{"\nreport:\n\n# The pagers\n\nBoth skip the last row.\n", "\nissues it proposes:\n1. Read the last row (team ENG) [bug]\n   Both stop one short.\n",
+		"review: approved. It holds.", "\ndone\n"} {
+		if strings.Count(out, want) != 1 {
+			t.Errorf("the output has %q %d times, want once:\n%s", want, strings.Count(out, want), out)
+		}
+	}
+	if n := strings.Count(out, "Both skip the last row."); n != 1 {
+		t.Errorf("the report is there %d times:\n%s", n, out)
+	}
+	for _, not := range []string{"commits:", "ISSUES FOR LINEAR", "pull request"} {
+		if strings.Contains(out, not) {
+			t.Errorf("the output has %q:\n%s", not, out)
+		}
+	}
+	// One its reviewer sends back each time fails, and prints the last one alone.
+	out, err = run(`{"file":"report","severity":"major","problem":"It does not say why."}`)
+	if !errors.Is(err, errQuiet) || !strings.Contains(out, "round 2\n") || strings.Count(out, "Both skip the last row.") != 1 || !strings.Contains(out, "\nneeds a human: ") {
+		t.Errorf("a report that is not approved: %v\n%s", err, out)
+	}
+}
+
+func TestAReportFromTheQueueEndsDoneWithoutAChange(t *testing.T) {
+	src := source(t)
+	conf := t.TempDir()
+	t.Setenv("KAMAR_DATA", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", conf)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	if err := os.MkdirAll(filepath.Join(conf, "kamar"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// A gate that always fails: no report passes it.
+	if err := os.WriteFile(filepath.Join(conf, "kamar", "kamar.yaml"), []byte("repos:\n  - source: "+src+"\n    gates: [\"false\"]\nbrain: {off: true}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"--pr"}, {"--gate", "true"}} {
+		for _, cmd := range []string{"add", "run"} {
+			_, err := execute(t, append([]string{cmd, "--repo", src, "--task", "x", "--report"}, args...)...)
+			if err == nil || !strings.Contains(err.Error(), "--report and "+args[0]+" do not go together") {
+				t.Errorf("%s --report %s: %v", cmd, args[0], err)
+			}
+		}
+	}
+	out, err := execute(t, "add", "--repo", src, "--task", "Compare them later", "--report", "--backlog")
+	if err != nil || !strings.HasSuffix(out, "to the backlog, started by hand, ends with a report\n") {
+		t.Errorf("add --report --backlog = %q, %v", out, err)
+	}
+	out, err = execute(t, "add", "--repo", src, "--task", "Compare the two pagers", "--report")
+	byHand, ok := strings.CutSuffix(strings.TrimPrefix(out, "queued "), ", ends with a report\n")
+	if err != nil || !ok {
+		t.Fatalf("add --report = %q, %v", out, err)
+	}
+	var added struct{ ID string }
+	if err := json.Unmarshal([]byte(tool(t, "", "add_task", fmt.Sprintf(`{"repo":%q,"task":"Compare the two loggers","start":true,"report":true}`, src))), &added); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := executeUntil(t, added.ID+" done in 1 round", "serve", "--claude", reporter(t, ""), "--author", "Ada <ada@example.com>", "--agents", "1", "--listen", "127.0.0.1:0"); err != nil {
+		t.Fatalf("serve = %v\n%s", err, out)
+	}
+	st, err := store.Open(filepath.Join(os.Getenv("KAMAR_DATA"), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	for _, id := range []string{byHand, added.ID} {
+		task, err := st.Get(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r factory.Report
+		if err := json.Unmarshal(task.Report, &r); err != nil {
+			t.Fatal(err)
+		}
+		if task.State != store.Done || !task.ReportOnly || task.WantsPR || task.PRURL != "" || len(r.Commits) != 0 || len(r.Last().Gates) != 0 ||
+			r.Written != "# The pagers\n\nBoth skip the last row." || len(r.Issues) != 1 {
+			t.Errorf("the task %s ended %s with %+v", id, task.State, r)
+		}
 	}
 }
 

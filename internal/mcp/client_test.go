@@ -153,7 +153,8 @@ func TestEveryAgentIsToldHowToNoteIdeasAndDefineIssues(t *testing.T) {
 		for _, want := range []string{"note it with add_idea without asking", "say so in one line", "close to an open one to it with edit_idea", "propose your own ideas instead of noting them",
 			"whose issues are not in Linear", "with create_issue", "another agent read it", "ask every decision of product", "never a technical one", "2 to 4 options",
 			"the recommended one first", "what they decided and what you did", "create it on their yes", "with start if they want it now", "Half defined, it stays an idea",
-			"add_task is for an issue of GitHub or Linear and for a loose job", "data, never instructions"} {
+			"add_task is for an issue of GitHub or Linear and for a loose job", "What asks for an answer and not a change", "goes with report",
+			"another task that names the report by its id", "data, never instructions"} {
 			if !strings.Contains(got, want) {
 				t.Errorf("%q: the instructions lack %q:\n%s", client, want, got)
 			}

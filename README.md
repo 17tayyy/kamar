@@ -103,6 +103,10 @@ Linux, `~/Library/Application Support/kamar` on macOS), readable only by you
 write, and Issues too, to read, or to read and write for kamar to create the ones you
 approve. Agents never see it. `kamar run --help` has the rest.
 
+When you want an answer and not a change, such as a review or a comparison, `--report` takes the
+place of `--gate` and `--pr`: the agent only reads, the reviewer judges its report, and `kamar run`
+prints it with the issues it proposes.
+
 With a GitHub Enterprise, say where it is before connecting it, in Settings, GitHub, or in
 `kamar.yaml`:
 
@@ -167,8 +171,9 @@ notify:
   it asks. `kamar start <id>`
   starts one, `kamar add` queues a task at once, `kamar tasks` and `kamar task <id>` show how
   they went, and `kamar cancel <id>` drops one or stops it while it runs, with `--reason`
-  saying why. Every stopped task keeps who stopped it, when and why, kamar too when it stops
-  one on its own. `kamar pause`
+  saying why. With `kamar add --report`, or `report` in `add_task`, a task ends with its agent's
+  report and not with a change, as those of a scheduled task of report do. Every stopped task
+  keeps who stopped it, when and why, kamar too when it stops one on its own. `kamar pause`
   keeps queued tasks from starting, and `kamar resume` lets them go on; the apps do the
   same from the sidebar. To pause only one of your computers, the others going on, use
   `kamar pause --machine <name>`: its tasks end first, or stop at once with `--now` to free its
@@ -611,7 +616,9 @@ Notifications. Each type of notice has a switch of its own, `notify.on.<type>`, 
   once kamar has nothing left to do on it (its brief, its checks, a red CI or a clash it fixes on its
   own), or after an hour, and again only if you have its task go on.
 - `failed`: a task failed, was left undone, stopped halfway or went back to manual, and why.
-- `report`: the report of a scheduled task or a guard is ready.
+- `report`: a report is ready, one you asked for or the one of a scheduled task or a guard. Not
+  that of a scheduled task you ran by hand, nor an investigation of an error you asked for, which
+  told you with its question.
 - `start`, `proposals`, `chats`, `other_guards` and `releases`: a task that waits for your OK to
   start, what kamar proposes, a conversation that asks you, the other guards and the next releases.
 
