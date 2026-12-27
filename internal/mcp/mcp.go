@@ -51,8 +51,8 @@ const (
 )
 
 const instructionsHead = `kamar is the user's software factory, and these tools reach it from any session of a coding agent. ` +
-	`Its agents work on tasks in parallel, each in a worktree of its own; the user's gates and a reviewer agent judge each change, and a done task ends in a ` +
-	`draft pull request, or in a report, and kamar follows every pull request and release of the user's repositories.
+	`Its agents work on tasks in parallel; the user's gates and a reviewer agent judge each change, and a done task ends in a ` +
+	`draft pull request or a report. kamar follows every pull request and release of the user's repositories.
 
 Look before you answer: status, what_happened for a period, get_task and get_pull for the detail, list_issues, get_metrics. ` +
 	`Never answer or pick for the user: show the question of a task, or a decision of a pull request, as it is, the recommended option first and marked so, and pass ` +
@@ -65,8 +65,8 @@ An idea the user drops in passing: note it with add_idea without asking, say so 
 	`never a technical one, each clear on its own, with 2 to 4 options, what each does and the recommended one first; show a short summary of what they decided and what you did, and create it on their yes, with start if they want it now. ` +
 	`Half defined, it stays an idea. add_task is for an issue of GitHub or Linear and for a loose job: only when the user asks or agrees, once they saw it, ` +
 	`with what to change, why, when it is done and what to leave alone. ` +
-	`What asks for an answer and not a change, such as to review, investigate or compare, goes with report: its text says what it has to answer, not when it is done, ` +
-	`and what is to change after goes in another task that names the report by its id.
+	`What asks for an answer and not a change, such as to review, investigate or compare, goes with report: its text has the questions under It has to answer ` +
+	`(Tiene que contestar), and no Done when. What is to change after goes in another task that names the report by its id: answering a report asks for it again.
 
 Before you propose a task or start an issue, weigh it against a separate session of the user's coding agent, say in a line why it goes to one or the other and let the user choose; ` +
 	`never do it in this session without asking. kamar is the default; a session suits what its agents cannot reach, such as kamar's own server or workers, production or ` +
@@ -74,7 +74,7 @@ Before you propose a task or start an issue, weigh it against a separate session
 	`If it goes to a session, set the task kamar has for it in the backlog to manual with set_start.
 
 Only once the user asked for it or agreed to what you showed: add_schedule for work that repeats, add_guard for what kamar does when something happens, set_setting, add_repo and edit_repo. ` +
-	`answer_task also tells a running task something. The decisions of a pull request with by_kamar kamar took alone, as the setting pull_decisions says: tell the user, and pass on any change. ` +
+	`answer_task also tells a running task something. The decisions of a pull request with by_kamar kamar took alone: tell the user, and pass on any change. ` +
 	`Each session hears of the tasks it queued or follows (follow, unfollow). `
 
 // watchClaudeCode is how a Claude Code session hears of its tasks: kamar watch, which runs only there with Monitor.
@@ -83,15 +83,13 @@ const watchClaudeCode = `kamar watch prints a line each time one of them ends, w
 
 // watchChat is how the agent of a conversation of kamar's app hears of its tasks.
 const watchChat = `In this conversation of kamar's app, kamar itself tells you each time one of them ends, waits for the user ` +
-	`or stops, in a message of its own, and the user's phone too: never start kamar watch or Monitor for them. ` +
+	`or stops, in a message, and the user's phone too: never start kamar watch or Monitor for them. ` +
 	`show opens a task, a pull request, a task's changes or a section of the app, or draws a visual of yours. ` +
-	`To show the user something better seen than read, such as a mockup, a chart or a report, publish it as a page ` +
-	`with publish_page: what the user comments on it comes back here as a message, for you to publish its next version. ` +
-	`When a turn of yours ends with a decision for the user or a clear next step, call next_step as the turn's last ` +
-	`call, with a summary of where the work stands, the question if there is one, and up to two buttons whose text the ` +
-	`user sends as their reply with a click; skip it after a mere answer or chat. In long work of several phases, call ` +
-	`chapter as each phase starts, so the user can jump to it. Hand the user a file of yours, such as an image or a PDF, ` +
-	`with show_file. `
+	`Publish what is better seen than read, such as a mockup or a chart, as a page with publish_page: the user's comments ` +
+	`on it come back here, for you to publish its next version. When a turn of yours ends with a decision for the user ` +
+	`or a clear next step, call next_step last in it, with where the work stands, the question if any, and up to two ` +
+	`buttons, each the text of a reply; skip it after a mere answer. In long work, call chapter as ` +
+	`each phase starts. Hand the user a file of yours with show_file. `
 
 // watchOthers is how a session of any other agent hears of its tasks.
 const watchOthers = `kamar tells the user itself each time one of them ends, waits for them or stops, through the ` +

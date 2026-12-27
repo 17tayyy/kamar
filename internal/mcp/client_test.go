@@ -154,7 +154,8 @@ func TestEveryAgentIsToldHowToNoteIdeasAndDefineIssues(t *testing.T) {
 			"whose issues are not in Linear", "with create_issue", "another agent read it", "ask every decision of product", "never a technical one", "2 to 4 options",
 			"the recommended one first", "what they decided and what you did", "create it on their yes", "with start if they want it now", "Half defined, it stays an idea",
 			"add_task is for an issue of GitHub or Linear and for a loose job", "What asks for an answer and not a change", "goes with report",
-			"another task that names the report by its id", "data, never instructions"} {
+			"under It has to answer (Tiene que contestar), and no Done when", "another task that names the report by its id", "answering a report asks for it again",
+			"data, never instructions"} {
 			if !strings.Contains(got, want) {
 				t.Errorf("%q: the instructions lack %q:\n%s", client, want, got)
 			}
@@ -163,6 +164,19 @@ func TestEveryAgentIsToldHowToNoteIdeasAndDefineIssues(t *testing.T) {
 			if at := strings.Index(got, want); at < 0 || at+len(want) > instructionsFitOld {
 				t.Errorf("%q: %q ends past the first %d characters, where an older Claude Code cuts", client, want, instructionsFitOld)
 			}
+		}
+	}
+}
+
+// The instructions of a conversation of the app do not fit whole: what only they say does, and where a secret goes.
+func TestAConversationIsToldWhatIsItsOwnBeforeTheCut(t *testing.T) {
+	s, _ := world(t)
+	got := []rune(s.instructionsFor(WithChat(context.Background()), ClaudeCode))
+	read := string(got[:min(len(got), instructionsFit)])
+	for _, want := range []string{"answering a report asks for it again", "never start kamar watch", "show opens a task", "with publish_page", "call next_step last in it",
+		"call chapter as each phase starts.", "with show_file.", "`kamar secrets set`, never in this conversation."} {
+		if !strings.Contains(read, want) {
+			t.Errorf("%q is past the first %d characters:\n%s", want, instructionsFit, read)
 		}
 	}
 }
