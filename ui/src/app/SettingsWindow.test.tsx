@@ -13,6 +13,7 @@ let sent: unknown[] = [];
 let answers: Record<string, unknown> = {};
 let refuses: { status: number; body: unknown } | "lost" | undefined;
 let say: (e: unknown) => void = () => {};
+let drop: () => void = () => {};
 let phone = false;
 let root: Root | undefined;
 let box: HTMLElement;
@@ -32,9 +33,13 @@ beforeEach(() => {
   vi.stubGlobal(
     "EventSource",
     class {
+      static readonly CLOSED = 2;
+      readyState = 1;
       onmessage?: (m: { data: string }) => void;
+      onerror?: () => void;
       constructor() {
         say = (e) => this.onmessage?.({ data: JSON.stringify(e) });
+        drop = () => this.onerror?.();
       }
       close() {}
     },
@@ -643,6 +648,12 @@ test("without kamar, or with an error of its own, the window says so over what t
   answers["/settings/window"] = Response.json({ error: "disk full" }, { status: 500 });
   await open("/?settings=general");
   expect(notice()).toBe("kamar answered with an error, so what you see may be old: disk full");
+  answers["/settings/window"] = settingsDouble();
+  await open("/?settings=general");
+  expect(notice()).toBeUndefined();
+  // It does not wait to ask again for what it shows.
+  await act(async () => drop());
+  expect(notice()).toBe("No connection with kamar: what you see may be old.");
 });
 
 test("the version says what waits and what went wrong", async () => {

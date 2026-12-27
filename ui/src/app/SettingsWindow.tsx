@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, PlugZap, Search as SearchIcon, TriangleAlert, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { again, often } from "~/data/api";
+import { again, often, useConnected, useSignedOut } from "~/data/api";
 import { useKept } from "~/data/kept";
 import { agentsWeek, insideOf, placeAt, whole, type Connection, type Section } from "~/data/settingsAt";
 import { windowPath, type Catalogued, type SettingNow, type SettingsData } from "~/data/settingsWindow";
@@ -74,6 +74,8 @@ function useWindow(box: React.RefObject<HTMLDivElement | null>) {
 // both. All it shows comes in one answer.
 export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
   const { data, error, fresh } = useKept<SettingsData>(windowPath, often);
+  const connected = useConnected();
+  const lost = useSignedOut() || !connected;
   const [q, setQ] = useState("");
   const box = useRef<HTMLDivElement>(null);
   const [came, setCame] = useState("");
@@ -203,9 +205,9 @@ export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
             {t("settings.problem", { why: data.problem })}
           </p>
         )}
-        {data && error && (
+        {data && (lost || error) && (
           <p className="flex shrink-0 flex-wrap gap-x-2 wrap-anywhere border-app-line border-b bg-app-amber-soft px-4 py-2 text-app-amber text-app-sm" role="status">
-            {error === t("gate.away") || error === t("gate.signedOut") ? <Lost /> : t("frame.old", { why: error })}
+            {lost || error === t("gate.away") || error === t("gate.signedOut") ? <Lost /> : t("frame.old", { why: error || "" })}
           </p>
         )}
         {phone && !section ? (
