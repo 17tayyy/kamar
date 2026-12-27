@@ -85,6 +85,17 @@ export function navigate(address: string, replace = false, state: unknown = null
   notify();
 }
 
+// ownAddress is a path as an address of this kamar, and nothing when it leads to another site.
+export function ownAddress(to: unknown): string | undefined {
+  if (typeof to !== "string" || !to.startsWith("/")) return undefined;
+  try {
+    const url = new URL(to, location.origin);
+    return url.origin === location.origin ? url.pathname + url.search + url.hash : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function query(name: string): string {
   return new URLSearchParams(location.search).get(name) || "";
 }

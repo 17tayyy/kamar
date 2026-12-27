@@ -16,10 +16,13 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/17tayyy/kamar/app/notice"
 	"github.com/17tayyy/kamar/app/pausemenu"
 	"github.com/17tayyy/kamar/app/selfupdate"
+	"github.com/17tayyy/kamar/app/shell"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
@@ -42,11 +45,12 @@ const defaultServer = "http://127.0.0.1:7473"
 var version = "dev"
 
 // settings are what the app keeps between runs: where kamar serve is, and whether this computer runs tasks for it,
-// under what name.
+// under what name. Connected are the servers whose page was ready here once.
 type settings struct {
-	Server  string `json:"server"`
-	Worker  bool   `json:"worker,omitempty"`
-	Machine string `json:"machine,omitempty"`
+	Server    string   `json:"server"`
+	Worker    bool     `json:"worker,omitempty"`
+	Machine   string   `json:"machine,omitempty"`
+	Connected []string `json:"connected,omitempty"`
 }
 
 func settingsPath() string {
@@ -65,6 +69,7 @@ func load() settings {
 	if s.Server == "" {
 		s.Server = defaultServer
 	}
+	s.Server = shell.Origin(s.Server)
 	return s
 }
 
@@ -104,11 +109,7 @@ func normalize(server string) (string, error) {
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return "", errors.New("write the address as http://host:port")
 	}
-	return u.Scheme + "://" + u.Host, nil
-}
-
-func appURL(server string) string {
-	return server + "/?app=" + url.QueryEscape("Kamar desktop") + "&v=" + url.QueryEscape(version)
+	return shell.Origin(server), nil
 }
 
 func main() {
@@ -131,22 +132,52 @@ func main() {
 	}
 	keepLog()
 	s := load()
-	var window *application.WebviewWindow
+	var window atomic.Pointer[application.WebviewWindow]
 	var app *application.App
-	var show func(url string)
 	var updates selfupdate.Updater
-	hands := newKeeper()
 	var asked sync.Mutex
+	sh := shell.New(s.Server, version, s.Connected, func(server string) bool { return reachable(server) == nil })
+	// The window does one step at a time, away from what asks for it, which may be what draws the window.
+	steps := make(chan shell.Step, 64)
+	do := func(step shell.Step) {
+		if step != (shell.Step{}) {
+			steps <- step
+		}
+	}
+	awaitPress := func() { time.AfterFunc(shell.PressWait, func() { do(sh.Unpressed()) }) }
+	hands := newKeeper(func(n notice.Notice) {
+		// Asking whether the window is in front waits for what draws it, which the worker's output must not.
+		go func() {
+			w := window.Load()
+			if !sh.Toasts(w != nil && w.IsFocused()) {
+				return
+			}
+			o := notifications.NotificationOptions{ID: n.Key, Title: n.Title, Body: n.Body}
+			if n.Path != "" {
+				o.Data = map[string]any{"path": n.Path}
+			}
+			if err := notices.SendNotification(o); err != nil {
+				log.Printf("showing a notification: %v", err)
+			}
+		}()
+	})
+	notices.OnNotificationResponse(func(r notifications.NotificationResult) {
+		if r.Error != nil {
+			log.Printf("opening a notification: %v", r.Error)
+		}
+		path, _ := r.Response.UserInfo["path"].(string)
+		go func() { do(sh.Open(path)) }()
+	})
 	var pendingMu sync.Mutex
 	pending := ""
 
-	shell := http.NewServeMux()
-	shell.HandleFunc("GET /", func(w http.ResponseWriter, _ *http.Request) {
+	pages := http.NewServeMux()
+	pages.HandleFunc("GET /", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write([]byte(strings.ReplaceAll(connectPage, "{{server}}", s.Server)))
 	})
-	shell.HandleFunc("POST /shell/connect", func(w http.ResponseWriter, r *http.Request) {
+	pages.HandleFunc("POST /shell/connect", func(w http.ResponseWriter, r *http.Request) {
 		var in settings
 		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in)
 		server, err := normalize(in.Server)
@@ -163,7 +194,8 @@ func main() {
 		if err := s.save(); err != nil {
 			log.Print(err)
 		}
-		_ = json.NewEncoder(w).Encode(map[string]string{"url": appURL(server)})
+		_ = json.NewEncoder(w).Encode(map[string]string{"server": server})
+		do(sh.Connected(server))
 	})
 
 	localData, err := os.UserCacheDir()
@@ -175,12 +207,27 @@ func main() {
 		Name:        "Kamar",
 		Description: "Your software factory",
 		Icon:        icon,
-		Assets:      application.AssetOptions{Handler: shell, DisableLogging: true},
+		Assets:      application.AssetOptions{Handler: pages, DisableLogging: true},
 		OnShutdown:  func() { hands.Shutdown() },
 		RawMessageHandler: func(_ application.Window, message string, origin *application.OriginInfo) {
 			if origin == nil || !selfupdate.FromServer(origin.Origin, origin.TopOrigin, s.Server) {
 				if origin != nil && strings.HasPrefix(message, "kamar:") {
 					log.Printf("ignored a message from %s (top %s), not from %s", origin.Origin, origin.TopOrigin, s.Server)
+				}
+				return
+			}
+			if shell.Takes(message) {
+				step, connected := sh.Heard(message)
+				do(step)
+				if server := s.Server; connected {
+					go func() {
+						asked.Lock()
+						defer asked.Unlock()
+						s.Connected = append(s.Connected, server)
+						if err := s.save(); err != nil {
+							log.Print(err)
+						}
+					}()
 				}
 				return
 			}
@@ -195,7 +242,7 @@ func main() {
 						detail["error"] = err.Error()
 					}
 					data, _ := json.Marshal(detail)
-					if w := window; w != nil {
+					if w := window.Load(); w != nil {
 						w.ExecJS(`window.dispatchEvent(new CustomEvent("kamar:worker", {detail: ` + string(data) + `}))`)
 					}
 				}()
@@ -218,7 +265,7 @@ func main() {
 			}
 			failed := func(err error) {
 				log.Printf("update: %v", err)
-				if w := window; w != nil {
+				if w := window.Load(); w != nil {
 					why, _ := json.Marshal(err.Error())
 					w.ExecJS("window.kamar && window.kamar.updateFailed && window.kamar.updateFailed(" + string(why) + ")")
 				}
@@ -247,7 +294,8 @@ func main() {
 					return
 				}
 				log.Printf("update: putting it in place")
-				if err := applyUpdate(path, window == nil || !window.IsVisible()); err != nil {
+				w := window.Load()
+				if err := applyUpdate(path, w == nil || !w.IsVisible()); err != nil {
 					failed(err)
 					if s.Worker {
 						hands.Start()
@@ -265,13 +313,20 @@ func main() {
 			} else if n > 0 {
 				log.Printf("update: updating when kamar worker's %d tasks end", n)
 			}
-			if w := window; w != nil && n != 0 {
+			if w := window.Load(); w != nil && n != 0 {
 				w.ExecJS(fmt.Sprintf("window.kamar && window.kamar.updateWaits && window.kamar.updateWaits(%d)", n))
 			}
 		},
 		SingleInstance: &application.SingleInstanceOptions{
-			UniqueID:               "dev.kamar.desktop",
-			OnSecondInstanceLaunch: func(application.SecondInstanceData) { show("") },
+			UniqueID: "dev.kamar.desktop",
+			OnSecondInstanceLaunch: func(second application.SecondInstanceData) {
+				if shell.ForNotification(second.Args) {
+					sh.AwaitPress()
+					awaitPress()
+					return
+				}
+				go func() { do(sh.Open("")) }()
+			},
 		},
 		Windows: application.WindowsOptions{
 			WebviewUserDataPath:           filepath.Join(localData, "Kamar", "WebView2"),
@@ -285,15 +340,8 @@ func main() {
 	}
 	// The window is made when the user opens it and goes when they close it, so that Kamar in the tray holds no web
 	// view, hundreds of megabytes nobody looks at; started with Windows, in the background, it starts without one.
-	lazy := args["--background"]
-	home := func() string {
-		if reachable(s.Server) == nil {
-			return appURL(s.Server)
-		}
-		return "/"
-	}
-	open := func(url string, hidden bool) {
-		window = app.Window.NewWithOptions(application.WebviewWindowOptions{
+	open := func(url string) *application.WebviewWindow {
+		w := app.Window.NewWithOptions(application.WebviewWindowOptions{
 			Name:             "kamar",
 			Title:            "Kamar",
 			Width:            1320,
@@ -303,56 +351,66 @@ func main() {
 			URL:              url,
 			BackgroundColour: application.NewRGB(20, 20, 19),
 			InitialPosition:  application.WindowCentered,
-			Hidden:           hidden,
 		})
-		w := window
+		window.Store(w)
 		w.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) {
-			if window == w {
-				window = nil
+			if window.CompareAndSwap(w, nil) {
+				sh.Closed()
 			}
 		})
+		// Each page of kamar says it as its code loads, before it has its hooks.
+		w.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) { do(sh.Look()) })
+		return w
 	}
-	// show brings the window up, making it first when there is none, at url or kamar's home.
-	show = func(url string) {
-		if window == nil {
-			if url == "" {
-				url = home()
+	perform := func(step shell.Step) {
+		w := window.Load()
+		if step.Load != "" {
+			if w == nil {
+				w = open(step.Load)
+			} else {
+				w.SetURL(step.Load)
 			}
-			open(url, false)
-		} else if url != "" {
-			window.SetURL(url)
+			time.AfterFunc(shell.Patience, func() { do(sh.Late(step.Visit)) })
 		}
-		window.Show()
-		window.Focus()
+		if w == nil {
+			return
+		}
+		if step.Show {
+			w.Show()
+			w.Focus()
+		}
+		if step.Run != "" {
+			w.ExecJS(step.Run)
+		}
+		if step.Call != 0 {
+			time.AfterFunc(shell.AnswerWait, func() { do(sh.Unanswered(step.Call)) })
+		}
 	}
-	if !lazy {
-		open(home(), false)
+	pressed := shell.ForNotification(os.Args[1:])
+	if pressed {
+		sh.AwaitPress()
 	}
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		go func() {
+			for step := range steps {
+				perform(step)
+			}
+		}()
+		switch {
+		case pressed:
+			awaitPress()
+		case !args["--background"]:
+			do(sh.Open(""))
+		}
+	})
 
 	tray := app.SystemTray.New()
 	tray.SetIcon(trayIcon)
 	tray.SetTooltip("Kamar")
-	// page runs one of the hooks kamar's page leaves for the tray, on the page the window shows, if it is kamar's.
-	page := func(hook string, showing bool) func(*application.Context) {
-		return func(*application.Context) {
-			if window == nil {
-				if reachable(s.Server) == nil {
-					show(appURL(s.Server) + "&tray=" + url.QueryEscape(hook))
-				} else {
-					show("")
-				}
-				return
-			}
-			if showing {
-				show("")
-			}
-			window.ExecJS("window.kamar && window.kamar." + hook + "()")
-		}
-	}
 	menu := app.NewMenu()
-	menu.Add("Open Kamar").OnClick(func(*application.Context) { show("") })
-	menu.Add("New task…").OnClick(page("newTask", true))
-	menu.Add("Pause or resume the queue").OnClick(page("togglePause", false))
+	menu.Add("Open Kamar").OnClick(func(*application.Context) { do(sh.Open("")) })
+	menu.Add("Note an idea…").OnClick(func(*application.Context) { do(sh.Ask(shell.Idea, true)) })
+	menu.Add("Pause or resume the queue").OnClick(func(*application.Context) { do(sh.Ask(shell.TogglePause, false)) })
 	if runtime.GOOS == "windows" {
 		here := menu.AddSubmenu("Pause this computer")
 		for _, c := range pausemenu.Choices() {
@@ -363,8 +421,8 @@ func main() {
 		menu.Add("Resume this computer").OnClick(func(*application.Context) { go sayKamar(app, &s, pausemenu.Resume) })
 	}
 	menu.AddSeparator()
-	menu.Add("Reload").OnClick(func(*application.Context) { show(home()) })
-	menu.Add("Change server…").OnClick(func(*application.Context) { show("/") })
+	menu.Add("Reload").OnClick(func(*application.Context) { do(sh.Reload()) })
+	menu.Add("Change server…").OnClick(func(*application.Context) { do(sh.Connect()) })
 	if runtime.GOOS == "windows" {
 		menu.AddCheckbox("Start with Windows", autostartSet()).OnClick(func(ctx *application.Context) {
 			item := ctx.ClickedMenuItem()
@@ -400,7 +458,7 @@ func main() {
 		}()
 	})
 	tray.SetMenu(menu)
-	tray.OnClick(func() { show("") })
+	tray.OnClick(func() { go func() { do(sh.Open("")) }() })
 
 	if err := app.Run(); err != nil {
 		log.Fatal(err)

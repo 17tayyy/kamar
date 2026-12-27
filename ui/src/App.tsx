@@ -46,7 +46,8 @@ function Shell() {
   const sidebar = useSidebar();
   const connected = useConnected();
   const ended = useSignedOut();
-  useAround(path, sidebar.counts.now || 0, !!useLive<Status>("/status", often).data?.queue_paused_since);
+  const { data: status } = useLive<Status>("/status", often);
+  useAround(path, sidebar.counts.now || 0, status && !!status.queue_paused_since);
   const [searching, setSearching] = useState(false);
   // On a narrow screen the sidebar opens over the page.
   const [shown, setShown] = useState(false);

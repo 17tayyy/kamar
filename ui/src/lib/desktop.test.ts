@@ -12,7 +12,7 @@ afterEach(() => {
 });
 
 test("the tray's new task and pause reach the page, and its update says how it goes", () => {
-  const tray = { newTask: vi.fn(), togglePause: vi.fn() };
+  const tray = { newTask: vi.fn(), togglePause: vi.fn(), open: vi.fn() };
   const stop = startTray(tray);
   hooks().newTask();
   hooks().togglePause();
