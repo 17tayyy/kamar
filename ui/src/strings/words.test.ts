@@ -101,9 +101,22 @@ function filesOfNewApp(): string[] {
   return [...at].map((file) => sources[file]);
 }
 
-// shownIn says whether some files show a text: by its key, by that of its plural when it is the one of one thing alone, and
-// each reason, whose key is put together with its code.
-const shownIn = (code: string) => (key: string) => key.startsWith("why.") || code.includes(`"${key.replace(/\.one$/, "")}"`) || code.includes(`"${key}"`);
+// shownIn says whether some files show a text: by its key, by that of its plural when it is the one of one thing alone, by
+// the shape of a key they put together as they run, such as `pd.stuck.${why}`, and each reason, whose key goes by its code.
+function shownIn(code: string): (key: string) => boolean {
+  const shapes = [...code.matchAll(/`(\w+\.(?:[\w.]|\$\{[^{}`]*\})*)`/g)].map(([, key]) => key).filter((key) => key.includes("${"));
+  const made = new RegExp(`^(?:${shapes.map((key) => key.replaceAll(".", "\\.").replace(/\$\{[^{}]*\}/g, "[^.]+")).join("|")})$`);
+  return (key) => {
+    const whole = key.replace(/\.one$/, "");
+    return key.startsWith("why.") || code.includes(`"${key}"`) || code.includes(`"${whole}"`) || made.test(whole);
+  };
+}
+
+test("a text whose key is put together as it runs counts as shown", () => {
+  const shown = shownIn('t(`pd.stuck.${why}`) + tn("own.count", n) + `${n} of ${all}`');
+  expect(["pd.stuck.lost", "own.count", "own.count.one"].filter((key) => !shown(key))).toEqual([]);
+  expect(["pd.stuck", "pd.stuck.lost.more", "own.counted"].filter(shown)).toEqual([]);
+});
 
 test("kamar is in lower case in what the new app shows, but for its app of Windows", () => {
   const shown = filesOfNewApp().join("\n");

@@ -656,7 +656,7 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
 - One thing has one word. What an agent does is work, «un trabajo», a piece of work where it is counted, and a task,
   «tarea», is only a scheduled one, «tarea programada». Doing again what did not work is "Try again", «Volver a intentarlo». What kamar passes over a
   change are its checks, «comprobaciones», never gates. Turning on and off are «Encender» and «Apagar».
-  kamar is written in lower case, also at the start of a sentence, but for its app of Windows, which is Kamar there.
+  kamar is written in lower case, also at the start of a sentence, but for its app of Windows and the name the app is installed with, which are Kamar.
 - A setting names its choices as its list does, «de bajo a máximo» and «nunca», and not as `kamar.yaml` writes them. A group
   of settings has another title than those in it.
 - Numbers carry their noun when they stand alone: "3 things wait for you".
