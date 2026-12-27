@@ -80,6 +80,7 @@ export function BoardTop({ data }: { data: Board }) {
   const project = useStored(projectKey);
   const list = useStored(boardViewKey) === "list";
   const { working, waiting } = counts(ofProject(data, project));
+  const waits = waiting ? tn("board.waits", waiting) : t("board.none.waiting");
   const views = [
     { on: !list, to: "", label: t("board.columns"), icon: SquareKanban },
     { on: list, to: "list", label: t("board.list"), icon: ListChecks },
@@ -87,7 +88,7 @@ export function BoardTop({ data }: { data: Board }) {
   return (
     <>
       <span className="min-w-0 truncate text-app-mut text-app-sm" data-slot="board-summary">
-        {t("board.summary", { n: working, waits: waiting ? tn("board.waits", waiting) : t("board.none.waiting").toLowerCase() })}
+        {working ? t("board.summary", { n: working, waits: waiting ? waits : waits.toLowerCase() }) : waits}
       </span>
       <span className="flex-1" />
       <span aria-label={t("board.view")} className="flex shrink-0 gap-px rounded-app-row bg-app-soft p-0.5" role="group">
@@ -236,11 +237,11 @@ function NoteOne({ column }: { column: Column }) {
 }
 
 // Review goes through what waits, one at a time.
-function Review({ board }: { board: Board }) {
+function Review({ board, className }: { board: Board; className?: string }) {
   const first = firstWait(board);
   if (!first) return null;
   return (
-    <a className={cn(reviewLink, "phone:h-app-touch phone:border phone:border-app-line phone:px-3", focus)} data-slot="review" {...link(first)}>
+    <a className={cn(reviewLink, "phone:h-app-touch phone:border phone:border-app-line phone:px-3", focus, className)} data-slot="review" {...link(first)}>
       {t("detail.review")}
     </a>
   );
@@ -389,7 +390,7 @@ function Listed({ board, setting }: Whole) {
               </span>
               {t(`board.${column}`)}
               <span className="flex-1 font-normal text-app-mut text-app-sm tabular-nums">{cards.length - (column === "waiting" ? cards.filter(isUnder).length : 0)}</span>
-              {column === "waiting" && <Review board={board} />}
+              {column === "waiting" && <Review board={board} className="-me-2" />}
               <NoteOne column={column} />
             </h2>
             {drawn.map((p) => (

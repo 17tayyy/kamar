@@ -120,7 +120,7 @@ function Row({ row: r, group, frame, open }: { row: PrRow; group: PrGroup; frame
     <a
       aria-current={open || undefined}
       className={cn(
-        "flex min-h-10 min-w-0 items-center gap-2.5 border-app-line border-b px-4.5 py-1.25 hover:bg-app-hov aria-[current=true]:bg-app-sel phone:min-h-13 phone:items-start phone:px-4 phone:py-2.75",
+        "flex min-h-10 min-w-0 items-center gap-2.5 border-app-line border-b px-4.5 py-1.25 hover:bg-app-hov aria-[current=true]:bg-app-sel aria-[current=true]:[--app-track:var(--app-line2)] phone:min-h-13 phone:items-start phone:px-4 phone:py-2.75",
         focus,
         "focus-visible:-outline-offset-2",
       )}

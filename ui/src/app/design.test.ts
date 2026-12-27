@@ -52,6 +52,6 @@ test("beside something open, the facts of a row leave before its title does", ()
   // The title has its part of the row whatever goes with it, and what goes with it may be cut or leave.
   expect(row).toContain("grid-cols-[auto_minmax(40%,1fr)_auto]");
   expect(row).toMatch(/const facts = "contents @max-\[600px\]:hidden"/);
-  // The words of a pull request that goes in on its own are the longest of them.
-  expect(row).toContain('<span className="min-w-0 truncate">{t("prs.waits")}</span>');
+  // The words of a pull request that goes in on its own are the longest: they go by the title, and leave as the rest.
+  expect(row).toContain('<span className="min-w-20 flex-1 truncate text-app-mut text-app-sm @max-[600px]:hidden" title={t("prs.waits")}>');
 });

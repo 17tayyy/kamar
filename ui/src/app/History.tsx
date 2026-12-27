@@ -223,14 +223,14 @@ function Facts({ r, frame }: { r: HistoryRow; frame: FrameData }) {
           </span>
         )}
       </span>
-      <span className={cn(column, "w-21")}>
+      <span className={cn(column, "min-w-21")}>
         <Rounds n={r.rounds} />
       </span>
-      <span className={cn(column, "w-19")}>
+      <span className={cn(column, "min-w-19")}>
         <Lines added={r.additions || 0} taken={r.deletions || 0} />
       </span>
-      <span className={cn(column, "w-18")}>{!!r.worked && <span title={t("board.took")}>{took(r.worked)}</span>}</span>
-      <span className={cn(column, "w-16.5")} data-cost="">
+      <span className={cn(column, "min-w-18")}>{!!r.worked && <span title={t("board.took")}>{took(r.worked)}</span>}</span>
+      <span className={cn(column, "min-w-16.5")} data-cost="">
         {r.cost_usd !== undefined && <span title={t("history.cost")}>{usd(r.cost_usd)}</span>}
       </span>
       <span className="grid w-4">

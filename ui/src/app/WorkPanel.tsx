@@ -278,7 +278,7 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
         step={step}
         where={
           <>
-            {where}
+            <span className="min-w-0 truncate">{where}</span>
             {reviewing && <span className="truncate font-normal text-app-sm">· {t("detail.reviewing")}</span>}
           </>
         }

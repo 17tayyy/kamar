@@ -46,7 +46,7 @@ export function BoardRow({ placed, setting }: { placed: Placed; setting: Setting
   return (
     <article
       aria-current={isOpen || undefined}
-      className="relative isolate grid min-h-10 grid-cols-[auto_minmax(40%,1fr)_auto] items-center gap-2.5 border-app-line border-b px-4.5 py-1.25 hover:bg-app-hov has-[[data-title]:focus-visible]:outline-2 has-[[data-title]:focus-visible]:outline-app-on aria-[current=true]:bg-app-sel"
+      className="relative isolate grid min-h-10 grid-cols-[auto_minmax(40%,1fr)_auto] items-center gap-2.5 border-app-line border-b px-4.5 py-1.25 hover:bg-app-hov has-[[data-title]:focus-visible]:outline-2 has-[[data-title]:focus-visible]:outline-app-on aria-[current=true]:bg-app-sel aria-[current=true]:[--app-track:var(--app-line2)]"
       data-card={nameOf(placed)}
       data-column={placed.column}
       title={hintOf(placed)}
@@ -60,6 +60,11 @@ export function BoardRow({ placed, setting }: { placed: Placed; setting: Setting
           </CardLink>
         </h3>
         {running && <Doing className="min-w-0 flex-1 text-app-mut text-app-sm @max-[760px]:hidden" work={running} />}
+        {placed.column === "waiting" && placed.card.pull?.auto && (
+          <span className="min-w-20 flex-1 truncate text-app-mut text-app-sm @max-[600px]:hidden" title={t("prs.waits")}>
+            {t("prs.waits")}
+          </span>
+        )}
       </span>
       <span className="flex min-w-0 items-center justify-end gap-3.5 overflow-hidden text-app-mut text-app-sm">
         <span className={facts} data-facts="">
@@ -91,7 +96,6 @@ export function BoardRow({ placed, setting }: { placed: Placed; setting: Setting
           )}
           {placed.column === "waiting" && placed.card.pull && (
             <>
-              {placed.card.pull.auto && <span className="min-w-0 truncate">{t("prs.waits")}</span>}
               {placed.card.task && (
                 <span className="flex shrink-0 @max-[760px]:hidden">
                   <Rounds n={placed.card.pull.rounds} />
@@ -107,7 +111,7 @@ export function BoardRow({ placed, setting }: { placed: Placed; setting: Setting
               <Took seconds={placed.card.worked} />
             </>
           )}
-          <span className="shrink-0 @max-[760px]:hidden">{placed.column === "ideas" ? <From idea={placed.card} /> : <Ref card={placed.card} />}</span>
+          <span className="shrink-0 empty:hidden @max-[760px]:hidden">{placed.column === "ideas" ? <From idea={placed.card} /> : <Ref card={placed.card} />}</span>
           {placed.column !== "ideas" && <MachineOf always bare={placed.column === "working" && !!noneTakes(placed.card)} machine={placed.card.machine} />}
         </span>
         {card.project && (

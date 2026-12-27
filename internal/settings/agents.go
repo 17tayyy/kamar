@@ -16,7 +16,7 @@ var agentTexts = map[string]struct{ en, enDoes, es, esDoes string }{
 	config.AgentTrial: {"the trial in the app", "the agent of a task when it tries its change end to end",
 		"de la prueba en la app", "el agente de la tarea cuando prueba su cambio de punta a punta"},
 	config.AgentReviewer: {"the reviewer", "the reviewer, which reads each change that passed its checks",
-		"del revisor", "el revisor, que lee cada cambio que pasó sus checks"},
+		"del revisor", "el revisor, que lee cada cambio que pasó sus comprobaciones"},
 	config.AgentLearn: {"learning", "the agent of a task when it says at the end what it learned and, on a public repository, what its pull request says",
 		"de aprender", "el agente de la tarea cuando dice al final lo que aprendió y, en un repositorio público, lo que dice su pull request"},
 	config.AgentNotes: {"the reviewer of notes", "the reviewer of the notes a task learned",

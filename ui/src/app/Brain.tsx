@@ -193,11 +193,13 @@ function Row({ row: r, frame, data }: { row: BrainRow; frame: FrameData; data?: 
             <span className="not-phone:@max-[480px]:sr-only">{tn("knows.helped", r.helped)}</span>
           </span>
         ) : (
-          <span className="flex items-center gap-1 text-app-mut text-app-sm tabular-nums" data-used={r.used} title={used}>
-            <Bot aria-hidden="true" className="size-3.5" />
-            <span aria-hidden="true">{r.used}</span>
-            <span className="sr-only">{used}</span>
-          </span>
+          r.used > 0 && (
+            <span className="flex items-center gap-1 text-app-mut text-app-sm tabular-nums" data-used={r.used} title={used}>
+              <Bot aria-hidden="true" className="size-3.5" />
+              <span aria-hidden="true">{r.used}</span>
+              <span className="sr-only">{used}</span>
+            </span>
+          )
         )}
         <Whose frame={frame} of={r} />
       </span>

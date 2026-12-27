@@ -545,6 +545,11 @@ test("one left to go in on its own waits for nobody on the board, and can be tak
   expect(waits()).toContain("3");
   expect(bar()).toContain("3");
   expect(await menuOf("p1")).toEqual(["open", "hold", "link"]);
+  // In the list it is said beside the title, out of the facts, which have no room for it.
+  await act(async () => $('[title="List"]')!.click());
+  expect(card("p1").querySelector("h3")!.nextElementSibling!.textContent).toBe("Goes in on its own once its checks end");
+  expect(card("p1").querySelector("[data-facts]")!.textContent).not.toContain("Goes in on its own");
+  await act(async () => $('[title="Columns"]')!.click());
   // What the user does shows before kamar answers.
   delete answers["/board"];
   delete answers["/frame"];
@@ -808,6 +813,8 @@ test("an empty board says so in each column, and why the issues could not be rea
   }))
     expect(column(name).textContent).toContain(words);
   expect(column("issues").textContent).toContain("The issues of GitHub could not be read: bad token");
+  // With nothing running, the header does not count it.
+  expect($('[data-slot="board-summary"]')?.textContent).toBe("Nothing waits for you");
 });
 
 test("the board opens whole with what the device kept, before kamar answers", async () => {

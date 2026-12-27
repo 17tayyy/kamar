@@ -218,7 +218,7 @@ function WorkFoot({ work }: { work: BoardWork }) {
     <>
       <Doing className="h-6.5 rounded-app-badge bg-app-soft px-2 text-app-fg2 text-app-xs phone:h-8 phone:text-app" work={work} />
       <Steps phase={work.phase} />
-      <div className={foot}>
+      <div className={cn(foot, "flex-wrap")}>
         <span className="shrink-0 font-medium text-app-amber">{t(`frame.phase.${work.phase || "setup"}`)}</span>
         {(work.round || 0) > 1 && <span className="shrink-0">{t("board.round", { n: work.round! })}</span>}
         <span className="flex-1" />

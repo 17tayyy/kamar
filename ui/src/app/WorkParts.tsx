@@ -53,7 +53,7 @@ export const tabNamed = (name: string): Tab | undefined => (name === "reviewer" 
 
 export const box = "overflow-hidden rounded-app-card border border-app-line bg-app-card shadow-app";
 export const item = "flex min-h-9.5 w-full items-center gap-2.25 border-app-line border-t px-3 py-1.75 first:border-t-0 phone:min-h-app-touch";
-export const prose = "wrap-anywhere text-app-fg2 leading-[1.55] [&_p]:my-0 [&_p+p]:mt-2";
+export const prose = "wrap-anywhere text-[length:inherit] text-app-fg2 leading-[1.55] [&_p]:my-0 [&_p+p]:mt-2";
 export const field =
   "block w-full resize-none rounded-app-row border border-app-line bg-app-card px-2.75 py-2 leading-normal outline-none placeholder:text-app-mut focus:border-app-mut phone:text-base";
 
@@ -279,7 +279,7 @@ function Now({ work, card, toSession }: { work: Work; card: BoardWork; toSession
   return (
     <>
       <div className={box} data-now="">
-        <div className="flex items-center gap-2 px-3.5 pt-3 pb-2 text-app-sm">
+        <div className="flex items-center gap-2 px-3 pt-3 pb-2 text-app-sm">
           <span className="font-medium text-app-amber">{t(`frame.phase.${phase}`)}</span>
           {(task.round || 0) > 1 && <span className="text-app-mut">{t("board.round", { n: task.round! })}</span>}
           <span className="flex-1" />
@@ -288,7 +288,7 @@ function Now({ work, card, toSession }: { work: Work; card: BoardWork; toSession
           </span>
         </div>
         {parts.map((p, i) => (
-          <p className="truncate px-3.5 pb-1 font-mono text-app-mut text-app-xs" key={i}>
+          <p className="truncate px-3 pb-1 font-mono text-app-mut text-app-xs" key={i}>
             {p.tool} {p.detail}
           </p>
         ))}

@@ -36,10 +36,9 @@ const running = (id) => (work) => ({
 });
 const lacksKey = (work) => ({ ...work, task: { ...work.task, state: "waiting", secret: "SHOP_API_KEY", question: undefined, decision: undefined } });
 
-// lively is the board with a work under way and one that goes in on its own, which the seed has not.
+// lively is the board with a work under way and one in the queue, which the seed has not.
 const lively = (ids) => (board) => {
   const own = board.issues.find((i) => i.task === ids.backlog);
-  const first = board.waiting.find((w) => w.pull && w.task) ?? board.waiting.find((w) => w.pull);
   const work = { task: ids.backlog, title: own?.title ?? "Greet in French", repo: own?.repo, project: own?.project, machine: "server" };
   return {
     ...board,
@@ -49,9 +48,6 @@ const lively = (ids) => (board) => {
       { ...work, task: "queued0", title: "Greet in Portuguese", state: "queued", additions: 0, deletions: 0, waits: "slot" },
       ...board.working,
     ],
-    waiting: first
-      ? [...board.waiting, { ...first, key: "alone0", task: "alone0", title: "Greet in Galician", pull: { ...first.pull, number: 31, auto: "kamar", pending: true } }]
-      : board.waiting,
   };
 };
 const keyOnBoard = (ids) => (board) => ({
@@ -300,9 +296,14 @@ function measure() {
 // --- Taking them, the light ones first: two themes at once in one browser change each other's.
 
 const { chromium } = createRequire(NODE_PATH + "/")("playwright-core");
+const browser = await chromium.connectOverCDP(CDP);
+// kamar takes its zone from the first browser that opens it, and what is scheduled before that goes by the server's.
+const first = await browser.newContext({ timezoneId: "Europe/Madrid", locale: "es-ES" });
+await first.addCookies([{ name: "kamar_token", value: TOKEN, url: BASE }]);
+await (await first.newPage()).goto(BASE, { waitUntil: "networkidle" });
+await first.close();
 const ids = await ready();
 const all = shotsOf(ids);
-const browser = await chromium.connectOverCDP(CDP);
 const rows = [];
 const failed = [];
 
