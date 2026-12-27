@@ -12,7 +12,8 @@ import (
 )
 
 // The accounts of each computer, the ideas and issues with their captures, and the log of a task's run stand without the
-// conversations: their code imports nothing of internal/chat and uses nothing the files of the conversations declare.
+// conversations: their code imports nothing of internal/chat, uses nothing the files of the conversations declare and
+// none of the fields of Server that are the conversations' own.
 func TestNothingThatStaysHangsFromTheConversations(t *testing.T) {
 	for _, c := range []struct {
 		dir, chats string
@@ -42,6 +43,17 @@ func TestNothingThatStaysHangsFromTheConversations(t *testing.T) {
 		if apart == nil {
 			for name := range files {
 				apart = append(apart, name)
+			}
+		}
+		if c.dir == "." {
+			own := chatFields(files, c.chats, c.apart)
+			for _, field := range []string{"chats", "feeds"} {
+				if !slices.Contains(own, field) {
+					t.Errorf("Server.%s is not among the fields only the conversations use: %v", field, own)
+				}
+			}
+			for _, field := range own {
+				methods[field] = "the conversations in Server"
 			}
 		}
 		for _, name := range apart {
@@ -126,7 +138,61 @@ func methodsOf(f *ast.File, name string, rest, methods map[string]string) {
 	}
 }
 
-// uses are the names f uses of those in rest, and of those in methods as a method of a variable, such as s.
+// chatFields are the fields of Server that are the conversations' own: those the files pattern names use and no other of
+// files does, leaving aside the ones in apart, whose use of them is what is looked for.
+func chatFields(files map[string]*ast.File, pattern string, apart []string) []string {
+	inChats, elsewhere := map[string]bool{}, map[string]bool{}
+	fields := map[string]bool{}
+	for name, f := range files {
+		if o := f.Scope.Lookup("Server"); o != nil {
+			for _, field := range o.Decl.(*ast.TypeSpec).Type.(*ast.StructType).Fields.List {
+				for _, n := range field.Names {
+					fields[n.Name] = true
+				}
+			}
+		}
+		used := elsewhere
+		if ok, _ := filepath.Match(pattern, name); ok {
+			used = inChats
+		} else if slices.Contains(apart, name) {
+			continue
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok && isServer(sel.X) {
+				used[sel.Sel.Name] = true
+			}
+			return true
+		})
+	}
+	var out []string
+	for name := range fields {
+		if inChats[name] && !elsewhere[name] {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// isServer says whether x is a receiver or a parameter of type *Server.
+func isServer(x ast.Expr) bool {
+	id, ok := x.(*ast.Ident)
+	if !ok || id.Obj == nil {
+		return false
+	}
+	field, ok := id.Obj.Decl.(*ast.Field)
+	if !ok {
+		return false
+	}
+	star, ok := field.Type.(*ast.StarExpr)
+	if !ok {
+		return false
+	}
+	of, ok := star.X.(*ast.Ident)
+	return ok && of.Name == "Server"
+}
+
+// uses are the names f uses of those in rest, and of those in methods as a method or a field of a variable, such as s.
 func uses(f *ast.File, rest, methods map[string]string) []string {
 	var out []string
 	note := func(name, from string) {

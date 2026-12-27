@@ -264,9 +264,7 @@ func (s *Server) TasksUsage() (agent.Usage, time.Time, error) {
 // its Settings name for the next step, so it moves the tasks there first: an agent that starts now runs with the account
 // whose plan this looked at, not with the one before, which may be the full one.
 func (s *Server) OwnHeld() string {
-	if s.Accounts != nil {
-		s.Accounts.SettleTasks(s.tasksFolderFor(""))
-	}
+	s.SettleOwnTasks()
 	u, _, err := s.TasksUsage()
 	if err != nil {
 		return ""
@@ -275,9 +273,16 @@ func (s *Server) OwnHeld() string {
 	return why
 }
 
-// TasksFolder is the folder the tasks of kamar's server go to from their next step, as its Settings name it; nil for
-// the one kamar serve started with.
-func (s *Server) TasksFolder() *string { return s.tasksFolderFor("") }
+// SettleOwnTasks has the tasks of kamar's server run, from their next step, with the account its Settings name, or with
+// the one kamar serve started with when they name none. While kamar cannot tell which, they stay with the one they have.
+func (s *Server) SettleOwnTasks() {
+	if s.Accounts == nil {
+		return
+	}
+	if folder, err := s.tasksFolder(""); err == nil {
+		s.Accounts.SettleTasks(folder)
+	}
+}
 
 // tasksUsage is the plan's usage of the account the tasks of machine go to from their next step, and when it was read,
 // when kamar knows whose it is and has read it.
@@ -352,9 +357,7 @@ func (s *Server) SetAccounts(machine string, tasks, chats *string) (*accountsVie
 		}
 	}
 	if machine == "" {
-		if s.Accounts != nil {
-			s.Accounts.SettleTasks(s.tasksFolderFor(""))
-		}
+		s.SettleOwnTasks()
 	} else {
 		s.wakeWorker(m.Device)
 	}
