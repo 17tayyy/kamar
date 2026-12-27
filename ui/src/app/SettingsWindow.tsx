@@ -4,6 +4,7 @@ import { again, often } from "~/data/api";
 import { useKept } from "~/data/kept";
 import { agentsWeek, insideOf, placeAt, whole, type Connection, type Section } from "~/data/settingsAt";
 import { windowPath, type Catalogued, type SettingNow, type SettingsData } from "~/data/settingsWindow";
+import { Lost } from "~/components/Lost";
 import { toast } from "~/components/Toast";
 import { t } from "~/i18n";
 import { desktop, updateDesktop } from "~/lib/desktop";
@@ -202,8 +203,8 @@ export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
           </p>
         )}
         {data && error && (
-          <p className="shrink-0 wrap-anywhere border-app-line border-b bg-app-amber-soft px-4 py-2 text-app-amber text-app-sm" role="status">
-            {t("frame.old", { why: error })}
+          <p className="flex shrink-0 flex-wrap gap-x-2 wrap-anywhere border-app-line border-b bg-app-amber-soft px-4 py-2 text-app-amber text-app-sm" role="status">
+            {error === t("gate.away") || error === t("gate.signedOut") ? <Lost /> : t("frame.old", { why: error })}
           </p>
         )}
         {phone && !section ? (

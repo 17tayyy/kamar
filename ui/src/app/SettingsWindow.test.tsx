@@ -633,6 +633,18 @@ test("a mistake in kamar.yaml is said at the top, on the list of a phone too", a
   expect([shown(), $("[data-problem]")!.textContent]).toEqual(["all", expect.stringContaining("line 3")]);
 });
 
+test("without kamar, or with an error of its own, the window says so over what the device kept", async () => {
+  const notice = () => $('[data-settings] > [role="status"]')?.textContent;
+  await open("/?settings=general");
+  expect(notice()).toBeUndefined();
+  answers["/settings/window"] = new Response("", { status: 502 });
+  await open("/?settings=general");
+  expect(notice()).toBe("No connection with kamar: what you see may be old.");
+  answers["/settings/window"] = Response.json({ error: "disk full" }, { status: 500 });
+  await open("/?settings=general");
+  expect(notice()).toBe("kamar answered with an error, so what you see may be old: disk full");
+});
+
 test("the version says what waits and what went wrong", async () => {
   const now = settingsDouble();
   Object.assign(now.general.update!, { waiting: "v1.5.0", here: { tasks: 2 }, problem: "the signature is not right", failed: ["v1.4.9"] });
