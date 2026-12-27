@@ -1,3 +1,4 @@
+import type { ComputersNow } from "./computers";
 import type { ProjectsNow } from "./projectSettings";
 import type { Alert, Device, ServerUpdate, SettingText } from "./work";
 
@@ -12,9 +13,10 @@ export interface SettingsData {
   auto: SectionNow & { sources: Sources; pauses: { five_hour_percent: number; week_percent: number } };
   projects: ProjectsNow;
   notices: SectionNow & { push: Push };
-  devices: { devices: Device[]; computers: Device[] };
+  devices: { devices: Device[] };
   connections: SectionNow & { github: GitHubNow; linear: Source; trackers: Tracker[]; tracker_kinds: string[] };
-  others: OtherSetting[];
+  accounts: SectionNow;
+  computers: ComputersNow;
 }
 
 // Push is what this device needs to take notices, and the subscriptions it has.
@@ -64,20 +66,13 @@ export interface SettingNow {
   min?: number | string;
   max?: number | string;
   options?: string[];
+  // computers says the names of the computers are options too.
+  computers?: boolean;
   form?: string;
   percent?: boolean;
   value: unknown;
   default: unknown;
   changed?: boolean;
-  en: SettingText;
-  es: SettingText;
-}
-
-// OtherSetting is one of a section the window does not have yet, by the page of before that has it.
-export interface OtherSetting {
-  key: string;
-  section: string;
-  page: string;
   en: SettingText;
   es: SettingText;
 }
@@ -93,7 +88,7 @@ type Sources = Record<"github" | "linear", Source>;
 export const windowPath = "/settings/window";
 
 // catalogued are the sections made of the settings of kamar's catalog; those of the projects and the devices are something else.
-export const catalogued = ["general", "notices", "agents", "auto", "connections"] as const;
+export const catalogued = ["general", "notices", "agents", "auto", "accounts", "computers", "connections"] as const;
 export type Catalogued = (typeof catalogued)[number];
 
 // hostOf is the server of an address, which is all that kamar says of the webhook's.

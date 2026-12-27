@@ -313,7 +313,10 @@ export interface Machine {
   // memory is how it holds its tasks to a memory limit, as it last said; an older kamar does not say.
   memory?: MemoryState;
   // settings are how many tasks it runs at once and the most memory they take, as Settings say over its worker.yaml.
-  settings?: { slots: number; memory: string };
+  // own_slots and own_memory say that they say nothing of that one, which goes as its file does.
+  settings?: { slots: number; memory: string; own_slots?: boolean; own_memory?: boolean };
+  // going_back says that what Settings said was forgotten and it has yet to say how it runs by its own file.
+  going_back?: boolean;
   // chats is the Claude account its conversations run with; folder is empty while it is that of its tasks.
   chats?: { folder?: string; signed_in: boolean; email?: string; problem?: string; takes: boolean };
   // accounts are the Claude accounts it has signed in to, and which its tasks and conversations run with.
@@ -334,6 +337,8 @@ export interface Accounts {
   problem?: string;
   takes: boolean;
   login?: AccountLogin;
+  // signed_in_at is when the last signing in to another account there ended well.
+  signed_in_at?: string;
   told?: string;
 }
 

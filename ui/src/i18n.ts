@@ -1,6 +1,7 @@
 import { en as boardEn, es as boardEs } from "./strings/board";
 import { en as detailEn, es as detailEs } from "./strings/detail";
 import { en as brainEn, es as brainEs } from "./strings/brain";
+import { en as computersEn, es as computersEs } from "./strings/computers";
 import { en as connectionsEn, es as connectionsEs } from "./strings/connections";
 import { en as frameEn, es as frameEs } from "./strings/frame";
 import { en as autoEn, es as autoEs } from "./strings/auto";
@@ -22,6 +23,7 @@ import { en as workEn, es as workEs } from "./strings/work";
 const en = {
   ...workEn,
   ...brainEn,
+  ...computersEn,
   ...connectionsEn,
   ...boardEn,
   ...ownEn,
@@ -297,6 +299,7 @@ type Key = keyof typeof en;
 const es: Record<Key, string> = {
   ...workEs,
   ...brainEs,
+  ...computersEs,
   ...connectionsEs,
   ...boardEs,
   ...ownEs,

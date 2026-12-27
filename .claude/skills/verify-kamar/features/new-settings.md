@@ -1,8 +1,7 @@
 # The settings of the new app
 
-A window over the page the user is at, with nine sections in three groups. Claude accounts and Computers lead to their page of
-before, inside the new frame; the others are in it. All it shows comes in one answer, and each setting is saved alone. Today's
-app keeps its settings as pages, at their own addresses.
+A window over the page the user is at, with nine sections in three groups. All it shows comes in one answer, and each setting is
+saved alone. Today's app keeps its settings as pages, at their own addresses.
 
 ## Sub-features
 
@@ -16,15 +15,28 @@ app keeps its settings as pages, at their own addresses.
 - `settings-fold`: what hardly anyone touches is folded, with how many there are and how many are changed.
 - `settings-notices`: whether this device gets notifications and what can be done, a switch for each type, the morning summary
   with its hour, and folded the other types, the next releases, the webhook, the system's notifications and the contact.
-- `settings-devices`: this one, the others and the computers, each removed with Undo, and how to add another.
+- `settings-devices`: this one and the others, each removed with Undo, and how to add another.
+- `settings-accounts`: each Claude account once, by its email, with its plan and the computers that have it; which one the tasks of
+  each computer use; signing in to another, which kamar keeps while the window is closed; and folded, that of the conversations.
+  It says that one signed in only with a new `signed_in_at` in the answer: one cancelled elsewhere, or lost, is just gone.
+- `settings-computers`: kamar's server and each computer with what it is doing, how many at once, its memory, its pause and its
+  problem; where what is new goes, the order, the repositories of each and what waits for one that is off; connecting another,
+  removing one with Undo and going back to its own file; and folded, the memory of the server and the fine tuning. One that is
+  off says as its own only what is not set there, and what is set there counts once it is on.
+- `settings-runs`: `POST /api/machines/settings` changes only what comes of `slots` and `memory`: what Settings say nothing of goes
+  by the computer's own file, `own_slots` or `own_memory` in the answer. An empty `memory` is no limit. After
+  `/machines/settings/forget`, `going_back` says that the computer has yet to answer how it runs by that file: a few seconds when
+  it is on, and until then its row does not say what was forgotten.
+- `settings-order`: `POST /api/machines/order` with `move` and `by`, and `/api/machines/repos` with `add` or `drop`, change what there
+  is then: two in a row are both kept.
 - `settings-connections`: GitHub, Linear and the error trackers, each opening inside at `settings=connections/<name>`: the
   account, the keys by owner, the label, how often it looks, and each tracker with the alert of its guards.
 - `settings-tracker`: `POST /api/settings/tracker` adds one (`tracker`), changes the one called `was` or removes it (`remove`), and
   leaves the others.
 - `settings-window`: `GET /api/settings/window` has the sections that are in it whole, each setting with its
   value, its default, its type, its limits and its words; the version, the desktop app and the percent of the plan that stops
-  the queue; the projects with what the window changes of each repository; the names of the settings of the other sections; how
-  many folded settings are not as kamar comes; and what is wrong with kamar.yaml.
+  the queue; the projects with what the window changes of each repository; the server and the computers; how many folded settings
+  are not as kamar comes; and what is wrong with kamar.yaml.
 - `settings-projects`: a project in each row, which opens inside the window: what goes in alone, its checks, its keys and its work,
   by repository, and once its name and who signs. The address adds `settings-project=` and `settings-repo=`.
 - `settings-parts`: `POST /api/settings/repo`, `/project` and `/key` save only what comes, a check or a path by what it is, over what
@@ -49,7 +61,8 @@ app keeps its settings as pages, at their own addresses.
 
 - The gear at the foot of the bar, "Settings" in More on a phone, `Ctrl ,`, or a setting in the search.
 - `/settings/<page>` of before: `language`, `appearance`, `server`, `app`, `chat` and `inbox` open General, `factory` What it does
-  alone, `agents` Agents, `notifications` Notifications, `devices` Devices, and `github`, `linear` and `errors` their connection.
+  alone, `agents` Agents, `notifications` Notifications, `devices` Devices, `computers` Computers, or Claude accounts with
+  `#opt-claude_config` or `#opt-chat-claude_config`, and `github`, `linear` and `errors` their connection.
   `/settings/agents?view=week` and `?agent=<id>` are still pages, as are `brain` and `performance`.
 - `/settings/projects`, `/settings/automerge` and `/settings/secrets` open Projects; `/settings/secrets?repo=<source>` and
   `/settings/repos/<repo>/quality` and `/secrets`, that repository. `/settings/repos` opens the list, and `?open=<source>` and
@@ -163,6 +176,24 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
   `store.AddDevice` from a small program of your own, then `'goto=/pulls?settings=devices'
   'wait=[data-add]' shot=devices 'click=[data-row^=device-] [data-do=remove]' shot=removed 'click=[aria-live=polite]
   button:has-text("Undo")' shot=back`. Without Undo it goes 5 seconds later: end with `sleep=6000`.
+- **Claude accounts.** Two accounts on the worker before it starts: `for n in tasks spare; do C=$RUN/worker/home/.claude-$n; mkdir -p $C;
+  echo $n@example.com > $C/double-account; echo 34 > $C/double-used; echo '{}' > $C/.claude.json; done` (a folder without
+  `.claude.json` is not seen), then `$V worker`, `claude_config: ~/.claude-tasks` in its
+  `worker.yaml` and `$V worker restart`. `VK_SIZE=1440x900 $V browse settings-accounts $NEW 'goto=/pulls?settings=accounts'
+  'wait=[data-row="account-tasks@example.com"]' sleep=400 shot=accounts 'click=[data-row=tasks-verify-worker] button' sleep=300
+  shot=choose 'click=[role=menuitemradio]:has-text("spare@example.com")' sleep=600 shot=chosen 'click=[data-do=sign-in]' sleep=200
+  shot=where 'click=[data-on=verify-worker]' 'wait=[data-login][data-stage=code]' sleep=300 shot=code 'click=[data-close]'
+  'gone=[data-settings]' 'goto=/pulls?settings=accounts' 'wait=[data-login][data-stage=code]' shot=back 'click=[data-login]
+  [data-do=cancel]' 'gone=[data-login]' shot=cancelled`. Then `$V api GET /settings/window | jq '.computers.machines[].accounts'`.
+  Started again, the code `bad` ends in `[data-stage=failed]` with why and "Try again", and any other signs in.
+- **Computers.** With the worker: `VK_SIZE=1440x900 $V browse settings-computers $NEW 'goto=/pulls?settings=computers'
+  'wait=[data-row=computer-verify-worker]' sleep=400 shot=computers 'fill=[aria-label="Tasks at once on verify-worker"]::2' press=Enter
+  'expect=[data-row=computer-verify-worker] [data-says=own]::How many at once is set here' 'click=[data-row=computer-verify-worker]
+  [data-do=pause]' sleep=200 shot=pausing 'click=[data-do=pause-now]' 'wait=[data-row=computer-verify-worker] [data-says=paused]' sleep=300
+  shot=paused 'click=[data-row=computer-verify-worker] [data-do=resume]' 'gone=[data-row=computer-verify-worker] [data-says=paused]'
+  'click=[data-row=place-server] [data-do=up]' sleep=400 shot=order 'click=[data-row=computer-verify-worker] [data-do=remove]' sleep=200
+  shot=removing 'click=[data-do=remove-now]' sleep=300 shot=removed sleep=6000`. Before the last step, `$V api GET /settings/window |
+  jq '.computers | {machines, places}'` has 2 at once with `own_memory`, and the server first.
 - **Connections.** With `launch --linear`: `'goto=/pulls?settings=connections' 'wait=[data-connection=linear]' shot=connections
   'click=[data-connection=linear]' 'click=[data-row=key-linear] [data-do=write]' 'fill=[data-row=key-linear] input::<the key of the
   local Linear>' 'click=[data-row=key-linear] [data-save]' sleep=800 shot=linear 'click=[data-row=key-linear] [data-do=remove]'
@@ -229,6 +260,11 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
 - The accounts GitHub is connected on are `null` until it first answers, and a key just saved says whose it is at once.
 - Without `launch --github --linear` the run keeps no key of theirs, and both `sources` are `missing`: the rows about their
   issues say so, with a link. After a change, compare `kamar.yaml` with a copy from before: only the line of that setting is new.
-- `autostart.fallback` is of Computers, so `/settings/factory#opt-autostart-fallback` still opens its page of before.
+- `autostart.fallback` is of Computers, so `/settings/factory#opt-autostart-fallback` opens there and not in What it does alone.
+- A computer that is off keeps what it last said, and takes what is changed once it is on: `$V worker stop` is not a command, so stop
+  the worker by the `WORKER_PID` of the state file, and its row says "Off" a minute later. One that was removed connects again with
+  its `worker.yaml` deleted and `$V worker`, and keeps what was set here by its name.
+- A bad `memory` in `worker.yaml` keeps the worker from starting: the look of its problem goes with `answer=/settings/window::<file>`,
+  the real answer with `{"limit":"6G","problem":{"kind":"manager","user":"ada"}}` as the `memory` of the computer.
 - `expect` does not read what a field says: look at it in the screenshot or ask `$V api`.
 - The frame asks for the window ahead of time, once, after the page: it is there before the gear is pressed.

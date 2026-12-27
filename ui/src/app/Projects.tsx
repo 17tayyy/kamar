@@ -2,12 +2,12 @@ import { ChevronRight, FolderX } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { placeName } from "~/components/work/MachinePicker";
 import { goesAlone, repoAt, repoRef, type ProjectNow, type RepoNow } from "~/data/projectSettings";
-import { elsewhere, type Inside } from "~/data/settingsAt";
+import type { Inside } from "~/data/settingsAt";
 import type { SettingsData } from "~/data/settingsWindow";
 import { t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { Message } from "~/pages/Message";
-import { link, useHash } from "~/router";
+import { useHash } from "~/router";
 import { AddProject } from "./AddProject";
 import { Switch } from "./AutoBits";
 import { Segs } from "./AutoFields";
@@ -301,7 +301,7 @@ function Work({ data, r }: { data: SettingsData; r: RepoNow }) {
       {text("linear-project", "linear_project", noLinear)}
       <SetLine id="computers" label={t("set.p.computers")} says={<Says>{t("set.p.computers.says")}</Says>}>
         <Read>{r.computers.map(placeName).join(", ") || t("set.p.computers.none")}</Read>
-        <a className={cn(plainButton, focus)} {...link(elsewhere.computers)}>
+        <a className={cn(plainButton, focus)} {...settingsLink("computers")}>
           {t("set.p.computers.go")}
         </a>
       </SetLine>

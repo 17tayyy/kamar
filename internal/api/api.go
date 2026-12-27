@@ -135,6 +135,8 @@ type Server struct {
 	// ServeListener waits for them before it returns.
 	chores sync.WaitGroup
 	mu     sync.Mutex
+	// placesMu holds a change of the order of the computers, or of what they take, until it is kept.
+	placesMu sync.Mutex
 	// said are the first sentences of the reports read, by their task and when it ended.
 	said         map[string]string
 	whos         whoCache

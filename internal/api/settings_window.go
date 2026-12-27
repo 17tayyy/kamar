@@ -30,17 +30,9 @@ type windowView struct {
 	Devices       devicesView  `json:"devices"`
 	// Connections has whose each key is as it was last known.
 	Connections connectionsView `json:"connections"`
-	// Others are the settings of the sections that are not here yet, for the search to find them where they are.
-	Others []settingWords `json:"others"`
-}
-
-// settingWords is a setting without its value: its section, the page of Settings that has it and its words.
-type settingWords struct {
-	Key     string        `json:"key"`
-	Section string        `json:"section"`
-	Page    string        `json:"page"`
-	En      settings.Text `json:"en"`
-	Es      settings.Text `json:"es"`
+	// Accounts are the settings about the Claude accounts, which are in Computers, by the computer that has each.
+	Accounts  sectionView   `json:"accounts"`
+	Computers computersView `json:"computers"`
 }
 
 type sectionView struct {
@@ -88,10 +80,12 @@ func (s *Server) settingsWindow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := windowView{File: shown(s.Config.Path()), General: s.generalSection(seen), Agents: seen.agents(), Auto: s.autoSection(seen),
-		Projects: s.projectsSection(seen), Others: []settingWords{}}
+		Projects: s.projectsSection(seen), Accounts: seen.section(settings.SectionAccounts)}
 	if v.Notices, err = s.noticesSection(seen, r.Context().Value(deviceKey{}).(store.Device)); err == nil {
 		if v.Devices, err = s.devicesSection(r); err == nil {
-			v.Connections, err = s.connectionsSection(seen)
+			if v.Connections, err = s.connectionsSection(seen); err == nil {
+				v.Computers, err = s.computersSection(r.Context(), seen)
+			}
 		}
 	}
 	if err != nil {
@@ -104,11 +98,6 @@ func (s *Server) settingsWindow(w http.ResponseWriter, r *http.Request) {
 	for _, o := range settings.Options {
 		if o.Folded && seen.changed(o.Key) {
 			v.FoldedChanged++
-		}
-		switch o.Section {
-		case "", settings.SectionGeneral, settings.SectionNotices, settings.SectionAgents, settings.SectionAuto, settings.SectionConnections:
-		default:
-			v.Others = append(v.Others, settingWords{Key: o.Key, Section: o.Section, Page: o.Page, En: o.En, Es: o.Es})
 		}
 	}
 	reply(w, http.StatusOK, v)

@@ -81,13 +81,14 @@ func installKamar(server, token, accessID, accessSecret string) error {
 }
 
 // writeWorkerConfig writes kamar worker's settings in WSL, readable only by the user: the server, this computer's
-// name, token and tasks at once, and the Access service token, keeping what else worker.yaml had, such as memory.
-func writeWorkerConfig(server, token, machine string, slots int, accessID, accessSecret string) error {
+// name, token and tasks at once, and the Access service token, keeping what else worker.yaml had, such as memory, and
+// with keepSlots its tasks at once.
+func writeWorkerConfig(server, token, machine string, slots int, keepSlots bool, accessID, accessSecret string) error {
 	old, err := wslCommand(`f="${XDG_CONFIG_HOME:-$HOME/.config}/kamar/worker.yaml"; [ ! -e "$f" ] || cat "$f"`).Output()
 	if err != nil {
 		return fmt.Errorf("reading kamar worker's settings in WSL: %v", err)
 	}
-	data, err := workerfile.Merge(old, workerfile.Connection{Server: server, Machine: machine, Token: token, Slots: slots,
+	data, err := workerfile.Merge(old, workerfile.Connection{Server: server, Machine: machine, Token: token, Slots: slots, KeepSlots: keepSlots,
 		AccessID: accessID, AccessSecret: accessSecret})
 	if err != nil {
 		return fmt.Errorf("kamar worker's settings in WSL, worker.yaml: %v", err)

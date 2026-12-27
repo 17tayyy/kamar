@@ -1046,6 +1046,19 @@ func (s *Store) Running() ([]Task, error) {
 	return many(s.read, `SELECT `+lineColumns+` FROM tasks WHERE state = ? ORDER BY started_at, rowid`, scanLine, Running)
 }
 
+// QueuedOn is how many tasks wait in the queue of each computer, by its name, and of kamar's server, with none.
+func (s *Store) QueuedOn() (map[string]int, error) {
+	out := map[string]int{}
+	_, err := many(s.read, `SELECT machine, count(*) FROM tasks WHERE state = ? GROUP BY machine`, func(row scanner) (int, error) {
+		var machine string
+		var n int
+		err := row.Scan(&machine, &n)
+		out[machine] = n
+		return n, err
+	}, Queued)
+	return out, err
+}
+
 // RunningIDs are the ids of the tasks running now, oldest first.
 func (s *Store) RunningIDs() ([]string, error) {
 	return many(s.read, `SELECT id FROM tasks WHERE state = ? ORDER BY started_at, rowid`, func(row scanner) (string, error) {
