@@ -42,9 +42,7 @@ export function deedsOf({ task, pull, auto, marked, own }: Work, behind = false)
     case "failed":
     case "cancelled":
       if (asksOf(task)) return ["answer", ...merge];
-      if (task.can_go_on) return [...merge, "resume"];
-      // What the user stopped is not something that did not work out.
-      return task.state === "cancelled" ? merge : [...merge, "anew"];
+      return [...merge, task.can_go_on ? "resume" : "anew"];
     default:
       return [];
   }

@@ -1,4 +1,4 @@
-import { Square } from "lucide-react";
+import { CornerDownLeft, Square } from "lucide-react";
 import { useSyncExternalStore } from "react";
 import { Layer } from "~/app/Layer";
 import { field, focus, keycap, mainButton, plainButton } from "~/app/look";
@@ -100,7 +100,9 @@ function Dialog({ asked: { tasks, done } }: { asked: Asked }) {
         <p className="mt-1.5 flex items-start gap-3 text-app-mut text-app-sm">
           <span className="min-w-0 flex-1">{t("stop.whyHint")}</span>
           <span className="flex shrink-0 items-center gap-1.5 phone:hidden">
-            <kbd className={keycap}>↵</kbd>
+            <kbd className={keycap}>
+              <CornerDownLeft aria-label="Enter" className="size-2.5" />
+            </kbd>
             {label}
           </span>
         </p>

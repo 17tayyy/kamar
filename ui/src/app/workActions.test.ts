@@ -42,7 +42,7 @@ const cases: [string, Work, Deed[]][] = [
   ["one that cannot go on with its pull request open is merged, or starts over", { task: task("not_done", { can_go_on: false }), pull: pull("open") }, ["merge", "anew"]],
   ["a cancelled one is taken up again", { task: task("cancelled") }, ["resume"]],
   ["a cancelled one with its pull request open is merged too", { task: task("cancelled"), pull: pull("open") }, ["merge", "resume"]],
-  ["a cancelled one that cannot go on has nothing to do", { task: task("cancelled", { can_go_on: false }) }, []],
+  ["a cancelled one that cannot go on starts over", { task: task("cancelled", { can_go_on: false }) }, ["anew"]],
   ["someone else's is merged or changed", { pull: pull("open") }, ["merge", "changes"]],
   ["someone else's draft is merged or changed", { pull: pull("draft") }, ["merge", "changes"]],
   ["someone else's merged has nothing to do", { pull: pull("merged") }, []],

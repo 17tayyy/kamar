@@ -195,7 +195,8 @@ again.
   search; a work is not, and is cancelled only once that time is over. If another waits for it, the notice names it, stays
   8 s, and that other one starts when the user says. One that started meanwhile is not stopped: it comes back and says so.
 - A work that did not work out has "Try again" where its agent can go on, and "Start over", «Empezar de nuevo», where it
-  cannot: another work that asks the same, from scratch. The one before stays where it is.
+  cannot: another work that asks the same, from scratch. The one before stays where it is. One the user stopped or
+  discarded, which is not on the board, has it in its panel.
 - What is pressed or dropped changes at once. If kamar refuses it, it goes back to its place and a notice says why. An
   answer can be undone for 5 s.
 - A menu has only what can be done with that card. An issue behind another does not start: it stays and says which one.
