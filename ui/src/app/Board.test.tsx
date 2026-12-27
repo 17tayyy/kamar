@@ -420,7 +420,7 @@ test("stopping a task and taking one out of the queue show at once, or go back",
   await open();
   let answer = hold();
   await choose("r1", "stop");
-  await click([...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].at(-1));
+  await click($("[data-deed=stop-sure]"));
   expect(sent).toEqual([{ path: "/tasks/r1/cancel", body: { reason: "" } }]);
   expect(card("r1").textContent).toContain("Stopping");
   refuse = "it just ended";
@@ -432,7 +432,7 @@ test("stopping a task and taking one out of the queue show at once, or go back",
   refuse = "";
   answer = hold();
   await choose("q1", "stop");
-  await click([...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].at(-1));
+  await click($("[data-deed=stop-sure]"));
   expect(sent[1].path).toBe("/tasks/q1/cancel");
   expect(cards("working")).toEqual(["r1"]);
   refuse = "it just started";
@@ -457,7 +457,7 @@ test("a task moved to another computer says it at once, or goes back", async () 
   await choose("q1", "move");
   await settle();
   await click([...document.querySelectorAll<HTMLElement>('[role="dialog"] [role="option"]')].find((o) => o.textContent?.includes("Server")));
-  await click([...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].at(-1));
+  await click($("[data-deed=move-sure]"));
   expect(sent).toEqual([{ path: "/tasks/q1/machine", body: { machine: "server", stop: false } }]);
   expect(card("q1").textContent).toContain("Waits for a slot on Server");
   refuse = "it takes no such repository";
@@ -469,9 +469,8 @@ test("a task moved to another computer says it at once, or goes back", async () 
 
 test("the menu has only what can be done with each card", async () => {
   await open();
-  expect(await menuOf("i1")).toEqual(["open", "start", "move", "link"]);
-  // A task is not discarded from here: it could not be brought back.
-  expect(await menuOf("i2")).toEqual(["open", "first", "move", "link"]);
+  expect(await menuOf("i1")).toEqual(["open", "start", "move", "link", "drop"]);
+  expect(await menuOf("i2")).toEqual(["open", "first", "move", "link", "drop"]);
   expect(await menuOf("acme/blog#57")).toEqual(["open", "start", "link"]);
   expect(await menuOf("r1")).toEqual(["open", "move", "link", "stop"]);
   expect(await menuOf("p1")).toEqual(["open", "merge", "link"]);
@@ -609,7 +608,7 @@ test("one whose agent cannot go on is not tried again, and its question takes on
     ended: [{ ...board.ended[1], can_go_on: undefined }],
   };
   await open();
-  expect(await menuOf("e2")).toEqual(["open", "move", "link"]);
+  expect(await menuOf("e2")).toEqual(["open", "anew", "move", "link"]);
   const picks = [...card("w1").querySelectorAll<HTMLButtonElement>("[data-option]")];
   expect(picks.map((b) => b.disabled)).toEqual([true, true, false]);
   for (const id of ["w1", "w2"]) expect(card(id).textContent).toContain("Its agent cannot go on from where it was");

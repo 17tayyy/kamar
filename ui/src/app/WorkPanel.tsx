@@ -1,7 +1,8 @@
-import { CornerDownLeft, FileQuestion, GitMerge, GitPullRequest, KeyRound, LoaderCircle, PlugZap, Undo2 } from "lucide-react";
+import { CornerDownLeft, FileQuestion, GitMerge, GitPullRequest, KeyRound, LoaderCircle, PlugZap, RotateCcw, Trash2, Undo2 } from "lucide-react";
 import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { stopTask } from "~/components/work/StopTask";
 import { toast } from "~/components/Toast";
+import { duplicateTask } from "~/data/act";
 import { again, answers, load, peek, useData } from "~/data/api";
 import { isAuto, type Auto } from "~/data/auto";
 import { goesIn, type Board, type BoardIssue, type BoardWait, type BoardWork, type Placed } from "~/data/board";
@@ -30,6 +31,8 @@ import { Loading } from "./Loading";
 import { ask, hold, land, surely, type Sure } from "./land";
 import { focus, headline, mainButton as main, plainButton as plain } from "./look";
 import { NotePanel } from "./NotePanel";
+import { dropWait } from "./waitActions";
+import { Demoted, Unsent, WaitRail, WaitText } from "./WaitParts";
 import type { Whole } from "./pages";
 import { leaveField, PanelTop, useFocusBack } from "./PanelTop";
 import { ThingPanel, type Unanswered } from "./ThingPanel";
@@ -111,8 +114,12 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
   useEffect(() => {
     if (runs) navigate(workHere(runs), true);
   }, [runs]);
-  // The board is what knows of an idea or an issue on any page: the others have only work.
-  const { data: board, error: unread } = useData<Board>(item ? "/board" : null);
+  const waits = work?.task?.state === "backlog" ? work.task : undefined;
+  // The field of what it has to do stays under the user while they write, also when the work starts meanwhile.
+  const [writes, setWrites] = useState<string>();
+  const words = waits ?? (work?.task && work.task.id === writes ? work.task : undefined);
+  // The board is what knows of an idea or an issue on any page, and of what a work can go behind: the others have only work.
+  const { data: board, error: unread } = useData<Board>(item || waits ? "/board" : null);
   const place = found ?? (item && onBoard(board, id, frame));
   const placed = place?.placed;
   const [tab, setTab] = useState<Tab>(first);
@@ -338,6 +345,12 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
                 ))}
               </div>
             )}
+            {work?.task && now !== "session" && (
+              <>
+                {!words && <Unsent task={work.task} />}
+                {waits && <Demoted board={board} task={waits} />}
+              </>
+            )}
             {work && now !== "session" && (
               <Body
                 github={behindIn === id}
@@ -350,13 +363,25 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
                 pick={pick}
                 settled={() => settled()}
                 tab={now}
+                todo={
+                  words && (
+                    <Answered.Provider value={answers(path, data)}>
+                      <WaitText key={words.id} task={words} writes={(now) => setWrites(now ? words.id : undefined)} />
+                    </Answered.Provider>
+                  )
+                }
                 work={work}
               />
             )}
             {work && !full && now === "summary" && (
               <div className="pb-5">
                 <H3>{t("detail.data")}</H3>
-                <Rail project={named} state={standing && <State closed={!work.task && work.pull?.state === "closed"} standing={standing} />} work={work} />
+                <Rail
+                  project={named}
+                  state={standing && <State closed={!work.task && work.pull?.state === "closed"} standing={standing} />}
+                  waits={waits && <WaitRail board={board} frame={frame} task={waits} />}
+                  work={work}
+                />
               </div>
             )}
           </div>
@@ -368,7 +393,12 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
           {work && full && now !== "session" && (
             <div className="sticky top-0 min-h-full w-72 shrink-0 border-app-line border-s px-5.5 py-5 [&>h3]:mt-1.5">
               <H3>{t("detail.data")}</H3>
-              <Rail project={named} state={standing && <State closed={!work.task && work.pull?.state === "closed"} standing={standing} />} work={work} />
+              <Rail
+                project={named}
+                state={standing && <State closed={!work.task && work.pull?.state === "closed"} standing={standing} />}
+                waits={waits && <WaitRail board={board} frame={frame} task={waits} />}
+                work={work}
+              />
             </div>
           )}
         </div>
@@ -448,12 +478,13 @@ interface BodyProps {
   done: (taken?: boolean) => void;
   choose: Choose;
   settled: () => void;
+  todo?: ReactNode;
 }
 
 // isAsked says whether a task waits for an answer or a key, which its Summary asks for in place of the rest.
 const isAsked = ({ task }: Work) => !!task && (task.state === "waiting" || !!asksOf(task));
 
-function Body({ id, github, work, tab, card, behind, go, pick, done, choose, settled }: BodyProps) {
+function Body({ id, github, work, tab, card, behind, todo, go, pick, done, choose, settled }: BodyProps) {
   const { task, pull } = work;
   if (tab === "talk" && pull) return <Talk key={pull.pull} own={!!task || !!work.own} pull={pull} />;
   if (tab === "proofs" && task) return <Proofs task={task} />;
@@ -468,7 +499,7 @@ function Body({ id, github, work, tab, card, behind, go, pick, done, choose, set
     );
   return (
     <>
-      <Summary behind={behind} card={card} choose={choose} go={go} settled={settled} work={work} />
+      <Summary behind={behind} card={card} choose={choose} go={go} settled={settled} todo={todo} work={work} />
       {pull && (pull.state === "open" || pull.state === "draft") && (
         <>
           <AskBrief id={id} pull={pull} />
@@ -694,6 +725,37 @@ function Foot({ work, deeds, full, reviewing, done }: { work: Work; deeds: Deed[
         >
           <Undo2 />
           {t("detail.resume")}
+        </button>
+      ),
+      anew: () => (
+        <button
+          className={look("anew")}
+          data-deed="anew"
+          disabled={busy}
+          onClick={() =>
+            void run(async () => {
+              const id = await duplicateTask(task!, true);
+              if (id && here.current) navigate(workHere(id), true);
+            })
+          }
+          type="button"
+        >
+          <RotateCcw />
+          {t("board.menu.anew")}
+        </button>
+      ),
+      drop: () => (
+        <button
+          className={cn(plain, focus)}
+          data-deed="drop"
+          onClick={() => {
+            dropWait(task!);
+            done(true);
+          }}
+          type="button"
+        >
+          <Trash2 />
+          {t("own.drop")}
         </button>
       ),
     };

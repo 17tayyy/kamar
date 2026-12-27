@@ -43,7 +43,7 @@ import { reasonName } from "~/work/notes";
 import { pointed, sequence } from "~/work/viewer";
 import { Clock, Doing, Lines, phases, placeOf, Risk, Steps } from "./BoardBits";
 import { kindLook } from "./brainView";
-import { focus } from "./look";
+import { field, focus, prose, severityChip } from "./look";
 import { SourceMark, sourceOf } from "./SourceMark";
 import { choicesOf, chosen, drafting, inWords, nextOf, optionsOf, pending, undoneOf, unsettled, whyKey } from "./workActions";
 
@@ -55,9 +55,8 @@ export const tabNamed = (name: string): Tab | undefined => (name === "reviewer" 
 
 export const box = "overflow-hidden rounded-app-card border border-app-line bg-app-card shadow-app";
 export const item = "flex min-h-9.5 w-full items-center gap-2.25 border-app-line border-t px-3 py-1.75 first:border-t-0 phone:min-h-app-touch";
-export const prose = "wrap-anywhere text-[length:inherit] text-app-fg2 leading-[1.55] [&_p]:my-0 [&_p+p]:mt-2";
-export const field =
-  "block w-full resize-none rounded-app-row border border-app-line bg-app-card px-2.75 py-2 leading-normal outline-none placeholder:text-app-mut focus:border-app-mut phone:text-base";
+
+export { field, prose };
 
 // Unread says that something did not come: first in the words of the app, and then as who did not give it said it. It
 // asks for some width, so that in little room the button beside it goes under it.
@@ -243,7 +242,7 @@ export function Ask({ task, pick }: { task: TaskView; pick: (n: number) => void 
 }
 
 // beyond is what was asked, without the first line when it is the title, which is there already.
-function beyond(task: TaskView) {
+export function beyond(task: TaskView) {
   const asked = task.asked.trim();
   const first = asked.split("\n", 1)[0];
   return first.startsWith("#") || first === task.task ? asked.slice(first.length).trim() : asked;
@@ -324,11 +323,11 @@ function Now({ work, card, toSession }: { work: Work; card: BoardWork; toSession
   );
 }
 
-function Failed({ task }: { task: TaskView }) {
+function Failed({ task, merged }: { task: TaskView; merged: boolean }) {
   const text = useDraft(task.id);
   return (
     <>
-      <div className={cn(box, "px-3.5 py-3")} data-why="">
+      <div className={cn(box, "mb-3 px-3.5 py-3")} data-why="">
         <div className="font-medium">{t("detail.why")}</div>
         <Markdown className={cn(prose, "mt-1")} text={stopText(task) || whyText(task.why)} />
       </div>
@@ -345,7 +344,7 @@ function Failed({ task }: { task: TaskView }) {
           />
         </>
       ) : (
-        <p className="my-3 text-app-mut">{t("detail.cannot")}</p>
+        !merged && <p className="my-3 text-app-mut">{t("detail.cannot")}</p>
       )}
     </>
   );
@@ -539,6 +538,8 @@ interface SummaryProps {
   work: Work;
   card: BoardWork;
   behind?: BoardIssue["after"];
+  // todo is what it has to do, where it can be changed.
+  todo?: ReactNode;
   go: (tab: Tab) => void;
   choose: Choose;
   settled: () => void;
@@ -681,7 +682,7 @@ export const Notes = ({ notes: { learned = [], knew = [], so_far } }: { notes: W
 );
 
 // Summary is what matters of a work where it stands.
-export function Summary({ work, card, behind, go, choose, settled }: SummaryProps) {
+export function Summary({ work, card, behind, todo, go, choose, settled }: SummaryProps) {
   const { task, pull, decisions } = work;
   const proved = last(task, (r) => r.proofs?.length);
   const seen = last(task, (r) => sequence(r.evidence).length);
@@ -692,7 +693,7 @@ export function Summary({ work, card, behind, go, choose, settled }: SummaryProp
     <>
       {(task?.state === "running" || task?.state === "stopping") && <Now card={card} toSession={() => go("session")} work={work} />}
       {task?.state === "queued" && <p className={cn(box, "mb-3.5 px-3.5 py-3 text-app-mut")}>{t("detail.queued")}</p>}
-      {task && ["needs_human", "not_done", "failed", "cancelled"].includes(task.state) && <Failed task={task} />}
+      {task && ["needs_human", "not_done", "failed", "cancelled"].includes(task.state) && <Failed merged={pull?.state === "merged"} task={task} />}
       {says && <Markdown className={prose} text={says} />}
       {pull && <Facts go={go} work={work} />}
       {task?.report && (
@@ -728,7 +729,8 @@ export function Summary({ work, card, behind, go, choose, settled }: SummaryProp
           ))}
         </>
       )}
-      {!pull && asked && (
+      {todo}
+      {!todo && !pull && asked && (
         <>
           <H3>{t("detail.todo")}</H3>
           <Markdown className={prose} text={asked} />
@@ -815,18 +817,7 @@ export function Rounds({ task }: { task: TaskView }) {
               )}
               {r.review?.findings?.map((f, i) => (
                 <div className={cn(item, "items-start")} key={i}>
-                  <span
-                    className={cn(
-                      "shrink-0 rounded-app-badge px-1.5 py-0.5 font-medium text-app-xs",
-                      ["blocker", "major"].includes(f.severity)
-                        ? "bg-app-red-soft text-app-red"
-                        : f.severity === "minor"
-                          ? "bg-app-amber-soft text-app-amber"
-                          : "bg-app-gray-soft text-app-fg2",
-                    )}
-                  >
-                    {severitySays(f.severity)}
-                  </span>
+                  <span className={severityChip(f.severity)}>{severitySays(f.severity)}</span>
                   <div className="min-w-0 flex-1">
                     <Markdown className={prose} text={f.problem} />
                     <p className="mt-0.5 break-all font-mono text-app-mut text-app-xs">{f.file + (f.line ? ":" + f.line : "")}</p>
@@ -875,7 +866,8 @@ function From({ is, of }: { is: "schedule" | "watch"; of: { id: string; name?: s
 }
 
 // Rail is what a work is: under the rest, or at its right on the whole screen.
-export function Rail({ work: { task, pull }, project, state }: { work: Work; project: string; state: ReactNode }) {
+// waits is what is changed of one that waits to start, in the place of where it runs.
+export function Rail({ work: { task, pull }, project, state, waits }: { work: Work; project: string; state: ReactNode; waits?: ReactNode }) {
   const branch = pull?.head || task?.branch;
   const issue = task?.issue;
   return (
@@ -920,7 +912,8 @@ export function Rail({ work: { task, pull }, project, state }: { work: Work; pro
           <span className="truncate font-mono text-app-sm">{branch}</span>
         </Datum>
       )}
-      {task && (
+      {waits}
+      {task && !waits && (
         <Datum label={t("detail.where")}>
           <PlaceIcon machine={placeOf(task.machine || "server")} size={14} />
           <span className="truncate">{placeName(placeOf(task.machine || "server"))}</span>

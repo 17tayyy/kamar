@@ -4,7 +4,7 @@ import { navigate } from "~/router";
 import { plain as unmarked } from "~/work/fold";
 import { hold } from "~/version";
 import { api, apply, changed } from "./api";
-import { withOrder, withTasks, type Board } from "./board";
+import { anew, withOrder, withTasks, type Board } from "./board";
 import { withTasks as withoutRows, type History } from "./history";
 import type { Change } from "./live";
 import { withTasks as withRows, type Prs } from "./prs";
@@ -194,20 +194,26 @@ export function onStatus(to: (s: Status) => Status): Change {
   return (path, data) => (path.split("?")[0] === "/status" ? to(data as Status) : data);
 }
 
-// duplicateTask makes another task that asks the same, and starts it or leaves it in the backlog.
-export async function duplicateTask(task: Pick<TaskLine, "id" | "task">, start: boolean) {
+// duplicateTask makes another task that asks the same, and starts it or leaves it in the backlog. It gives its id once
+// kamar has it.
+export async function duplicateTask(task: Pick<TaskLine, "id" | "task">, start: boolean): Promise<string | undefined> {
   const says = start ? say("task.retried") : say("task.duplicated");
   const sub = unmarked(task.task);
   const said = toast(says, { sub });
+  const pending = start ? apply(anew(task.id)) : undefined;
   try {
     const added = await api<{ id: string; overlaps?: Overlap[] }>(`/tasks/${task.id}/duplicate`, { start });
-    changed();
+    if (pending) pending.done();
+    else changed();
     dismiss(said, true);
     toast(says, { sub, open: () => navigate("/tasks/" + added.id), ms: 4_000 });
     sayOverlaps(added);
+    return added.id;
   } catch (e) {
+    pending?.undo();
     dismiss(said);
     toast((e as Error).message, { kind: "error", sub });
+    return undefined;
   }
 }
 

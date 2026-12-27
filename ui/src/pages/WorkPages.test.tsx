@@ -508,7 +508,7 @@ test("Stop can be pressed again in a row when kamar did not stop its task", asyn
   );
   const stop = () => [...document.querySelectorAll<HTMLButtonElement>("a button")].find((b) => b.textContent?.includes("Stop"));
   await act(async () => stop()!.click());
-  await act(async () => [...document.querySelectorAll<HTMLElement>("[role=dialog] button")].at(-1)!.click());
+  await act(async () => document.querySelector<HTMLElement>("[data-deed=stop-sure]")!.click());
   expect(stop()).toBeUndefined();
   await stopped.give(502);
   expect(stop()!.disabled).toBe(false);

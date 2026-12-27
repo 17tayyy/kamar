@@ -605,7 +605,7 @@ test("each state has its deeds at the foot, and they go to kamar", async () => {
     await act(async () => navigate("/?work=" + id));
     await settle();
   };
-  expect(deeds()).toEqual(["start"]);
+  expect(deeds()).toEqual(["start", "drop"]);
   await click(deed("start"));
   expect(sent.at(-1)?.path).toBe("/tasks/i1/start");
   await to("r1");

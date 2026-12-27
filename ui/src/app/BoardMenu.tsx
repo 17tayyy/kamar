@@ -28,6 +28,7 @@ const icons: Record<Does, LucideIcon> = {
   start: Play,
   first: ArrowUpToLine,
   again: RotateCcw,
+  anew: RotateCcw,
   move: Monitor,
   merge: GitMerge,
   hold: CircleSlash,

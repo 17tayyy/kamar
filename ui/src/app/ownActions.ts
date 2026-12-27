@@ -4,7 +4,7 @@ import { anyMachine, PlaceIcon, placeName } from "~/components/work/MachinePicke
 import type { Attached } from "~/chat/files";
 import { act, undoable } from "~/data/act";
 import { api, peek } from "~/data/api";
-import { both, ideaFirst, made, noted, onIdea, onOwn, ownFirst, withoutIdea, type After, type BoardIdea, type BoardIssue } from "~/data/board";
+import { both, ideaFirst, made, noted, onIdea, onOwn, ownFirst, startsOnce, withoutIdea, type After, type BoardIdea, type BoardIssue } from "~/data/board";
 import type { FrameData, FrameProject } from "~/data/frame";
 import type { Change } from "~/data/live";
 import { firstLine, isDefined, type Capture, type Definition, type IdeaView, type IssueView } from "~/data/own";
@@ -194,8 +194,7 @@ export function editIssue(ref: string, edit: IssueEdit, projects: FrameProject[]
         machine: machine || c.machine,
         defined: definition ? isDefined(definition) : c.defined,
         after: after ?? c.after,
-        starts:
-          after?.length || (!after && c.starts === "after") ? "after" : start_mode ? (start_mode === "auto" ? "alone" : "person") : c.starts === "after" ? "person" : c.starts,
+        starts: startsOnce(c, { after, start_mode }),
       })),
     ),
   });

@@ -2,8 +2,18 @@ import { Dialog } from "@base-ui/react/dialog";
 import type { ReactNode } from "react";
 import { cn } from "~/lib/utils";
 
+interface Props {
+  open: boolean;
+  onClose: () => void;
+  label: string;
+  phone: boolean;
+  // narrow is for a question, as wide as the one that asks before what cannot be undone.
+  narrow?: boolean;
+  children: ReactNode;
+}
+
 // Layer is a window over the app, which on a phone comes from its foot.
-export function Layer({ open, onClose, label, phone, children }: { open: boolean; onClose: () => void; label: string; phone: boolean; children: ReactNode }) {
+export function Layer({ open, onClose, label, phone, narrow, children }: Props) {
   return (
     <Dialog.Root onOpenChange={(to) => !to && onClose()} open={open}>
       <Dialog.Portal>
@@ -13,7 +23,7 @@ export function Layer({ open, onClose, label, phone, children }: { open: boolean
             aria-label={label}
             className={cn(
               "pointer-events-auto flex min-w-0 max-w-full animate-app-pop flex-col overflow-hidden border border-app-line bg-app-card text-app text-app-fg shadow-app-pop outline-none motion-reduce:animate-none",
-              phone ? "max-h-[84dvh] w-full rounded-t-app-sheet pb-[env(safe-area-inset-bottom)]" : "max-h-[70vh] w-app-dialog rounded-app-dialog",
+              phone ? "max-h-[84dvh] w-full rounded-t-app-sheet pb-[env(safe-area-inset-bottom)]" : cn("max-h-[70vh] rounded-app-dialog", narrow ? "w-110" : "w-app-dialog"),
             )}
           >
             {children}
