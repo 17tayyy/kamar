@@ -1,6 +1,7 @@
 import { retryAlert, type Alert, type AlertFix, type GuardKind, type GuardRun } from "~/data/work";
 import { t, tn, type Key } from "~/i18n";
 import { at as clockAt, shortRepo } from "~/work/format";
+import { healthPath } from "~/work/notes";
 import { type Tone } from "~/components/work/Chip";
 import { act } from "~/data/act";
 import { type Words } from "~/work/librarian";
@@ -126,7 +127,7 @@ export function alertSays(a: Alert, inNew = isNew()): { title: string; detail?: 
       title: t("alert.notesReviewer.title"),
       what: t("alert.notesReviewer.what", { n: a.times, since: clockAt(a.since), why: a.why }),
       steps: [t("alert.fix.retry"), t("alert.then")],
-      to: "/settings/brain",
+      to: inNew ? healthPath(inNew) : "/settings/brain",
     };
   }
   if (a.kind === "secret_leak") {

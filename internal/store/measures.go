@@ -16,10 +16,16 @@ import (
 // measured is what a task's report says of how its work went, as factory.Report has it.
 type measured struct {
 	Plan *struct {
-		Agent agent.Result `json:"agent"`
+		Agent     agent.Result `json:"agent"`
+		Verdict   string       `json:"verdict"`
+		Text      string       `json:"text"`
+		Questions []string     `json:"questions"`
+		Waited    bool         `json:"waited"`
+		Invalid   string       `json:"invalid"`
 	}
 	Rounds                      []measuredRound
 	Describe, Learn, NoteReview *agent.Result
+	Learned                     []struct{}
 }
 
 type measuredRound struct {
@@ -31,9 +37,12 @@ type measuredRound struct {
 		Tampered bool
 		Invalid  string
 		Findings []struct {
-			Severity string `json:"severity"`
+			Severity    string `json:"severity"`
+			Unconfirmed string `json:"unconfirmed"`
 		} `json:"findings"`
 	}
+	Tried            bool
+	Verified         string
 	Gates            []gates.Outcome
 	Told, Asked      string
 	Cut, Minors      bool
@@ -62,14 +71,44 @@ const (
 	FirstUnjudged = "unjudged"
 )
 
+// What a planner made of its issue: a task ready to start, one that waited for the user, or nothing kamar could take.
+const (
+	PlanReady   = "ready"
+	PlanWaited  = "waited"
+	PlanInvalid = "invalid"
+)
+
+// Whether the agent of a round tried its change end to end on its turn to.
+const (
+	TrialTried  = "tried"
+	TrialNotRun = "not_run"
+)
+
+// What the reviewer said of a round: approved, approved with minor findings, sent back, or nothing that counts.
+const (
+	ReviewApproved  = "approved"
+	ReviewMinors    = "minors"
+	ReviewSentBack  = "sent_back"
+	ReviewNoVerdict = "no_verdict"
+)
+
 // Measure is what is kept of the report of a task that ended. How the task stands, its pull request and what the user
 // said to it are not here: they change later without its report.
 type Measure struct {
 	First  string         `json:"first,omitempty"`
 	Rounds []RoundMeasure `json:"rounds,omitempty"`
-	// PlanUSD is what its planner cost, and LearnUSD what it cost to say what it learned and what its pull request does.
+	// PlanUSD is what its planner cost, LearnUSD what it cost to say what it learned and what its pull request does, and
+	// NotesUSD what the reviewer of the notes it learned did.
 	PlanUSD  float64 `json:"plan_usd,omitempty"`
 	LearnUSD float64 `json:"learn_usd,omitempty"`
+	NotesUSD float64 `json:"notes_usd,omitempty"`
+	// Plan is what its planner made of its issue, when it had one.
+	Plan string `json:"plan,omitempty"`
+	// Described says that an agent wrote its pull request's description, Learned how many notes it proposed, none at all
+	// when nobody asked it what it learned, and Reviewed that the reviewer of the notes looked at them.
+	Described bool `json:"described,omitempty"`
+	Learned   *int `json:"learned,omitempty"`
+	Reviewed  bool `json:"reviewed,omitempty"`
 }
 
 // RoundMeasure is why a round was needed, with the first line of what the user asked in it, and what its agent, its trial
@@ -80,6 +119,9 @@ type RoundMeasure struct {
 	USD       float64 `json:"usd,omitempty"`
 	TrialUSD  float64 `json:"trial_usd,omitempty"`
 	ReviewUSD float64 `json:"review_usd,omitempty"`
+	// Trial is whether its agent tried the change, and Review what its reviewer said, each only when it had one.
+	Trial  string `json:"trial,omitempty"`
+	Review string `json:"review,omitempty"`
 }
 
 // measureOf is what a report says of its task's work, and what all its runs cost, zero when none said so. One that is
@@ -108,8 +150,13 @@ func measureOf(report string) (Measure, float64) {
 	}
 	if r.Plan != nil {
 		m.PlanUSD = millionths(spent[&r.Plan.Agent])
+		m.Plan = r.planned()
 	}
-	m.LearnUSD = millionths(spent[r.Describe] + spent[r.Learn] + spent[r.NoteReview])
+	m.LearnUSD, m.NotesUSD = millionths(spent[r.Describe]+spent[r.Learn]), millionths(spent[r.NoteReview])
+	m.Described, m.Reviewed = r.Describe != nil, r.NoteReview != nil
+	if r.Learn != nil {
+		m.Learned = new(len(r.Learned))
+	}
 	for i := range r.Rounds {
 		rd := &r.Rounds[i]
 		k := RoundMeasure{USD: millionths(spent[&rd.Agent]), TrialUSD: millionths(spent[rd.Trial])}
@@ -117,12 +164,58 @@ func measureOf(report string) (Measure, float64) {
 			k.ReviewUSD = millionths(spent[&rd.Review.Agent] + spent[rd.Review.Confirm])
 		}
 		k.Why, k.Said = whyRound(r.Rounds, i)
+		k.Trial, k.Review = rd.tried(), rd.reviewed()
 		m.Rounds = append(m.Rounds, k)
 	}
 	if len(r.Rounds) > 0 {
 		m.First = r.Rounds[0].passed(len(r.Rounds) == 1)
 	}
 	return m, millionths(total)
+}
+
+// planned is what the planner made of its issue, as metrics.AgentsOf tells it.
+func (r measured) planned() string {
+	ready := r.Plan.Verdict == PlanReady && r.Plan.Text != ""
+	switch {
+	case r.Plan.Invalid != "":
+		return PlanInvalid
+	case r.Plan.Waited || !ready && len(r.Plan.Questions) > 0:
+		return PlanWaited
+	case ready:
+		return PlanReady
+	}
+	return PlanInvalid
+}
+
+// tried is whether the agent of a round tried its change, by what it says it ran; empty when it had no turn to.
+func (rd measuredRound) tried() string {
+	if !rd.Tried && rd.Trial == nil {
+		return ""
+	}
+	said := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(rd.Verified), "Verified:"))
+	if said == "" || strings.HasPrefix(strings.ToLower(said), "not run") {
+		return TrialNotRun
+	}
+	return TrialTried
+}
+
+// reviewed is what the reviewer of a round said of it; empty when none looked at it.
+func (rd measuredRound) reviewed() string {
+	v := rd.Review
+	switch {
+	case v == nil:
+		return ""
+	case v.Agent.IsError || v.Tampered || v.Invalid != "":
+		return ReviewNoVerdict
+	case !rd.approved():
+		return ReviewSentBack
+	}
+	for _, f := range v.Findings {
+		if f.Unconfirmed == "" {
+			return ReviewMinors
+		}
+	}
+	return ReviewApproved
 }
 
 // passed is how a round went, as Measure.First says it. Only says it was the only one.
@@ -145,7 +238,8 @@ func (rd measuredRound) passed(only bool) string {
 func (rd measuredRound) approved() bool {
 	v := rd.Review
 	return !v.Agent.IsError && !v.Tampered && v.Invalid == "" && !slices.ContainsFunc(v.Findings, func(f struct {
-		Severity string `json:"severity"`
+		Severity    string `json:"severity"`
+		Unconfirmed string `json:"unconfirmed"`
 	}) bool {
 		return f.Severity == "blocker" || f.Severity == "major"
 	})

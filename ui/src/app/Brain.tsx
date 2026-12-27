@@ -23,7 +23,6 @@ import { locale, t, tn } from "~/i18n";
 import { projectKey, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
 import { link, navigate, query, useAddress, useQuery } from "~/router";
-import { brainPath } from "~/work/notes";
 import { usePhone } from "~/work/phone";
 import { groupsOf, kindLook, loadMore, rowAddress, unfoldArchived, useRows } from "./brainView";
 import { Past } from "./Past";
@@ -484,7 +483,11 @@ export function BrainPage({ data, frame }: { data: BrainData; frame: FrameData }
           </>
         )}
         <p className="mt-10 text-center text-app-sm">
-          <a className={cn("inline-flex items-center text-app-mut hover:text-app-fg phone:min-h-app-touch", focus)} data-brain-health="" {...link(brainPath + "?view=health")}>
+          <a
+            className={cn("inline-flex items-center text-app-mut hover:text-app-fg phone:min-h-app-touch", focus)}
+            data-brain-health=""
+            {...link(brainAddress({ view: "health" }))}
+          >
             {t("knows.how.link")}
           </a>
         </p>

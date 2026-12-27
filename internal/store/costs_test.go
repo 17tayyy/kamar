@@ -177,6 +177,7 @@ func TestTheHistoryReadsPullRequestsByWhenTheyEnded(t *testing.T) {
 	for query, index := range map[string]string{
 		`SELECT repo FROM pulls WHERE ` + endedAt + ` >= julianday('2026-12-01') AND ` + endedAt + ` <= julianday('2026-12-02')`: "pulls_ended",
 		`SELECT repo FROM pulls WHERE task_id != '' AND task_id IN (SELECT value FROM json_each('["a"]'))`:                       "pulls_task",
+		`SELECT ` + pullColumns + ` FROM pulls WHERE json_extract(pull, '$.state') = 'open' ORDER BY updated_at DESC`:            "pulls_open",
 	} {
 		plan, err := many(s.read, `EXPLAIN QUERY PLAN `+query, func(row scanner) (string, error) {
 			var a, b, c int

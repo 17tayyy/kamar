@@ -15,6 +15,7 @@ import {
   type PastDay,
   type PastRow,
 } from "~/data/brainPage";
+import { isHealth, type BrainHealth } from "~/data/brainHealth";
 import type { Loaded } from "~/data/live";
 import { locale, t } from "~/i18n";
 import { isPlace, type Around, type Beside, type Place } from "./beside";
@@ -226,12 +227,16 @@ export function placeAt(list: Place[], id: string, address: string): number {
 }
 
 // useBrainBeside is the brain as the page something opens beside: J and K go through the notes as they are seen.
-export function useBrainBeside(data: BrainPage | undefined, { id, project, address }: Around): Beside {
+export function useBrainBeside(answer: BrainPage | BrainHealth | undefined, { id, project, address }: Around): Beside {
+  const health = isHealth(answer) ? answer : undefined;
+  const data = health ? undefined : (answer as BrainPage | undefined);
   const { days, found, past, more, bringing, archived } = useRows(data, address, project);
   const rows = [...(found ?? days.flatMap((d) => d.rows)), ...(archived?.unfolded ? archived.rows : [])];
-  const list: Place[] = past
-    ? past.flatMap((d) => d.rows).flatMap((r) => (r.path ? [{ id: noteWork(r.path), title: r.title ?? "", project: r.project, change: r.seq }] : []))
-    : rows.map((r) => ({ id: noteWork(r.path), title: r.title, project: r.project }));
+  const list: Place[] = health
+    ? health.fixed.map((n) => ({ id: noteWork(n.path), title: n.title, project: n.project }))
+    : past
+      ? past.flatMap((d) => d.rows).flatMap((r) => (r.path ? [{ id: noteWork(r.path), title: r.title ?? "", project: r.project, change: r.seq }] : []))
+      : rows.map((r) => ({ id: noteWork(r.path), title: r.title, project: r.project }));
   const at = placeAt(list, id, address);
   // The rows after come as the user nears the last one: where the list is not seen, going down it does not bring them.
   const live = found?.length ?? list.length;
@@ -241,14 +246,14 @@ export function useBrainBeside(data: BrainPage | undefined, { id, project, addre
   }, [near, data, address, project]);
   return {
     page: "brain",
-    known: !!data,
+    known: !!answer,
     at: list[at],
     list,
-    total: past ? data?.changes : data && data.notes + (archived?.unfolded ? archived.notes : 0),
+    total: health ? list.length : past ? data?.changes : data && data.notes + (archived?.unfolded ? archived.notes : 0),
     review: [],
     address: (p) => brainAddress(askOf(address), { work: p.id, change: p.change }),
     closed: brainAddress(askOf(address)),
-    seen: '[data-brain] [aria-current="true"]',
+    seen: health ? '[data-brain-health-page] [aria-current="true"]' : '[data-brain] [aria-current="true"]',
   };
 }
 
