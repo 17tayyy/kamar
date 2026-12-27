@@ -94,11 +94,7 @@ function Sheet({ full, rail, foot, onFiles, children }: SheetProps) {
   return (
     <>
       <div
-        className={cn(
-          "flex min-h-0 flex-1 overflow-y-auto [scrollbar-color:var(--app-track)_transparent] [scrollbar-width:thin]",
-          full && "items-start",
-          over && "bg-app-soft outline outline-app-line2 -outline-offset-4",
-        )}
+        className={cn("flex min-h-0 flex-1 overflow-y-auto", full && "items-start", over && "bg-app-soft outline outline-app-line2 -outline-offset-4")}
         data-work-body=""
         {...presses}
         {...takes}

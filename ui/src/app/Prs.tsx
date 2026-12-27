@@ -203,7 +203,7 @@ export function PrsPage({ data: all, frame }: { data: Prs; frame: FrameData }) {
     return out;
   }, [data.merged, together]);
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto text-app [scrollbar-color:var(--app-track)_transparent] [scrollbar-width:thin]" data-prs="">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto text-app" data-prs="">
       {(filtering || filtered) && <PrsFilter data={all} filter={filter} />}
       {!data.yours.length && !filtered && (
         <p className="mx-4.5 my-4 rounded-app-card border border-app-line border-dashed px-4 py-6 text-center text-app-mut phone:mx-4" data-empty="">

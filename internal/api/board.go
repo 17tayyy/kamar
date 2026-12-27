@@ -311,10 +311,14 @@ func (s *Server) board(ctx context.Context, project string) (boardView, error) {
 	if err != nil {
 		return v, err
 	}
-	if v.Ended, err = b.ended(today, shipping); err != nil {
+	h, err := s.historyReads(ctx, project, shipping)
+	if err != nil {
 		return v, err
 	}
-	v.YesterdayBy, err = b.worksBy(yesterday, today, shipping)
+	if v.Ended, err = b.ended(today, h); err != nil {
+		return v, err
+	}
+	v.YesterdayBy, err = h.worksBy(yesterday, today)
 	for _, n := range v.YesterdayBy {
 		v.EndedYesterday += n
 	}
@@ -322,11 +326,7 @@ func (s *Server) board(ctx context.Context, project string) (boardView, error) {
 }
 
 // worksBy are how many works of the history are of the days from from until to, by project.
-func (b boardReads) worksBy(from, to time.Time, shipping *mcp.Shipping) (map[string]int, error) {
-	h, err := b.historyReads(b.ctx, b.project, shipping)
-	if err != nil {
-		return nil, err
-	}
+func (h *historyReads) worksBy(from, to time.Time) (map[string]int, error) {
 	rows, err := h.ended(from, to)
 	if err != nil {
 		return nil, err
@@ -584,7 +584,7 @@ func (b boardReads) queueWaits(look queue.Look, all []store.Task) (map[string]st
 		on, anew := store.MachineKey(t.Machine), outlineOf(t).NewAgent != nil
 		if on == store.AnyMachine {
 			for _, p := range places {
-				if _, ok := free[p.Name]; !ok || !p.TakesAny(t.Source) || !p.Follows(t.RanOn, anew) {
+				if !p.On || !p.TakesAny(t.Source) || !p.Follows(t.RanOn, anew) {
 					continue
 				}
 				if on = p.Name; free[on] > 0 {
@@ -598,6 +598,8 @@ func (b boardReads) queueWaits(look queue.Look, all []store.Task) (map[string]st
 			out[t.ID] = queue.WaitsPaused
 		case !look.Held.IsZero():
 			out[t.ID] = queue.WaitsPlan
+		case on == store.AnyMachine:
+			out[t.ID] = queue.WaitsForAny(places, t.Source, t.RanOn, anew)
 		case !isOn && !updating[on] && !at[on].Paused:
 			out[t.ID] = queue.WaitsMachine
 		case !at[on].Takes(t.Source):
@@ -749,9 +751,12 @@ func (b boardReads) image(id string, rounds int) *boardImage {
 }
 
 // ended is what ended today, the latest first, with the tasks that did not make it.
-// What went in with a pull request ended when that merged.
-func (b boardReads) ended(today time.Time, shipping *mcp.Shipping) ([]boardEnded, error) {
-	tasks := slices.Clone(b.tasks)
+// What went in with a pull request ended when that merged. Which one a task goes by, h says, as in the history.
+func (b boardReads) ended(today time.Time, h *historyReads) ([]boardEnded, error) {
+	isEnded := func(t store.Task) bool {
+		return t.State == store.Done || t.State == store.NeedsHuman || t.State == store.NotDone || t.State == store.Failed
+	}
+	tasks := slices.DeleteFunc(slices.Clone(b.tasks), func(t store.Task) bool { return !isEnded(t) })
 	for _, p := range b.pulls {
 		if p.Pull.Merged == nil || p.Pull.Merged.Before(today) || p.TaskID == "" {
 			continue
@@ -761,22 +766,26 @@ func (b boardReads) ended(today time.Time, shipping *mcp.Shipping) ([]boardEnded
 		}
 		// It was done before, and its pull request merged since.
 		if t, err := b.Store.Glance(p.TaskID); err == nil {
-			tasks = append(tasks, t)
+			if isEnded(t) {
+				tasks = append(tasks, t)
+			}
 		} else if !errors.Is(err, store.ErrNotFound) {
 			return nil, err
 		}
 	}
-	shipped := func(p store.Pull) bool { return shipping.Of(p) == mcp.ShippedProduction }
+	paired, err := h.pairs(tasks, b.byKey)
+	if err != nil {
+		return nil, err
+	}
+	shipped := func(p store.Pull) bool { return h.shipping.Of(p) == mcp.ShippedProduction }
 	out := []boardEnded{}
 	add := func(c boardEnded, at time.Time) {
 		if c.Ended = moment(at); c.Kind == endedFailed || !at.Before(today) {
 			out = append(out, c)
 		}
 	}
-	for _, t := range tasks {
-		if t.State != store.Done && t.State != store.NeedsHuman && t.State != store.NotDone && t.State != store.Failed {
-			continue
-		}
+	for _, of := range paired {
+		t, p := of.task, of.pull
 		card, r := b.card(t), outlineOf(t)
 		c := boardEnded{boardCard: card, State: t.State, Kind: endedDone, Why: t.Error, Rounds: len(r.Rounds), Worked: int64(t.Worked / time.Second)}
 		if c.Why == "" {
@@ -784,15 +793,11 @@ func (b boardReads) ended(today time.Time, shipping *mcp.Shipping) ([]boardEnded
 		}
 		c.WhyCode = reason.CodeOf(c.Why)
 		at := t.Finished
-		var p store.Pull
 		if name, ok := github.ParseRemote(strings.SplitN(t.PRURL, "/pull/", 2)[0]); ok && t.PRNumber != 0 {
 			c.Pull, c.URL = pullKeyOf(name.String(), t.PRNumber), t.PRURL
-			if p, ok = b.byKey[c.Pull]; !ok {
-				var err error
-				if p, err = b.Store.GetPull(name.String(), t.PRNumber); err != nil && !errors.Is(err, store.ErrNotFound) {
-					return nil, err
-				}
-			}
+		}
+		if of.followed {
+			c.Pull, c.URL = pullKeyOf(p.Repo, p.Pull.Number), p.Pull.URL
 		}
 		switch {
 		case t.State != store.Done && !b.has(card.Repo), t.State == store.Done && b.waits[t.ID]:

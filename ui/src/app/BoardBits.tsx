@@ -231,10 +231,15 @@ export function hintOf(p: Placed): string | undefined {
   return (p.column === "ended" && p.card.kind === "failed" && whyText(p.card.why)) || undefined;
 }
 
-export function QueuedFor({ work }: { work: BoardWork }) {
-  const waits = work.waits && waitsKnown.has(work.waits) ? (`board.queued.${work.waits}` as Key) : "board.queued.start";
-  return <span className="min-w-0 truncate">{t(waits, { name: placeName(placeOf(work.machine)) })}</span>;
+// noneTakes is why no computer takes a task that any may run.
+export const noneTakes = (work: BoardWork) => (work.machine === "any" && anyWaits.find((w) => w === work.waits)) || undefined;
+
+export function QueuedFor({ work, className }: { work: BoardWork; className?: string }) {
+  const none = noneTakes(work);
+  const waits = none ? (`board.queued.any.${none}` as const) : work.waits && waitsKnown.has(work.waits) ? (`board.queued.${work.waits}` as Key) : "board.queued.start";
+  return <span className={cn("min-w-0", className)}>{t(waits, { name: placeName(placeOf(work.machine)) })}</span>;
 }
+const anyWaits = ["machine_off", "machine_updating", "machine_paused", "machine_repo"] as const;
 const waitsKnown = new Set(["slot", "plan", "paused", "machine_off", "machine_updating", "machine_paused", "machine_repo"]);
 
 const tools: Record<string, [LucideIcon, Key]> = {

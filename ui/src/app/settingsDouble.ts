@@ -3,11 +3,11 @@ import { gateOf, type ProposedNow, type RepoNow } from "~/data/projectSettings";
 import type { SettingNow, SettingsData } from "~/data/settingsWindow";
 
 // The settings as the tests have kamar answer them: some of each type, in the shape of GET /settings/window.
-const words = (label: string, desc: string, unit?: string) => ({ en: { label, desc, unit }, es: { label, desc, unit } });
-const one = (key: string, type: SettingNow["type"], value: unknown, label: string, desc: string, more: Partial<SettingNow> & { unit?: string } = {}): SettingNow => {
-  const { unit, ...rest } = more;
+const words = (label: string, desc: string, unit?: string, says?: string) => ({ en: { label, says, desc, unit }, es: { label, says, desc, unit } });
+const one = (key: string, type: SettingNow["type"], value: unknown, label: string, desc: string, more: Partial<SettingNow> & { unit?: string; says?: string } = {}): SettingNow => {
+  const { unit, says, ...rest } = more;
   const standard = "default" in rest ? rest.default : value;
-  return { key, type, value, default: standard, changed: JSON.stringify(value) !== JSON.stringify(standard), ...words(label, desc, unit), ...rest };
+  return { key, type, value, default: standard, changed: JSON.stringify(value) !== JSON.stringify(standard), ...words(label, desc, unit, says), ...rest };
 };
 const folded = true;
 const model = { form: "model", max: 80 };
@@ -116,8 +116,14 @@ export function settingsDouble(): SettingsData {
       folded_changed: 1,
       settings: [
         one("agents.task.model", "text", "claude-opus-5-5", "Model of the agent of a task", "The Claude model that makes the change.", model),
-        one("agents.task.effort", "one_of", "medium", "Effort of the agent of a task", "From low to max.", { options: ["low", "medium", "high"] }),
-        one("rounds", "number", 2, "Rounds before a task needs you", "The most rounds a task takes. More rounds spend more.", { whole: true, min: 1, max: 10, unit: "rounds" }),
+        one("agents.task.effort", "one_of", "medium", "Effort of the agent of a task", "From low to max.", { options: ["low", "medium", "high", "xhigh", "max"], default: "high" }),
+        one("rounds", "number", 2, "Rounds before a task needs you", "The most rounds a task takes. More rounds spend more.", {
+          says: "How many times it tries on its own before it asks you",
+          whole: true,
+          min: 1,
+          max: 10,
+          unit: "rounds",
+        }),
         one("linear.plan", "yes_no", true, "Prepare each issue of Linear", "On, an agent makes a task of it."),
         one("github.plan", "yes_no", true, "Prepare each issue of GitHub", "On, an agent makes a task of it."),
         one("pull_decisions.mode", "one_of", "recommended", "Decisions of pull requests", "What kamar does with each.", { options: ["recommended", "ask", "off"] }),

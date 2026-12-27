@@ -444,6 +444,63 @@ test("a setting of each type is saved alone: a press at once, and what is writte
   ]);
 });
 
+test("a setting in sight says its short phrase, and a folded one the first sentence of all kamar says of it", async () => {
+  await open("/?settings=agents");
+  const says = (row: string) => $(`[data-row="${row}"] [data-says], [data-row="${row}"] [title]`)!;
+  expect(says("rounds").textContent).toBe("How many times it tries on its own before it asks you");
+  expect(says("rounds").title).toBe("The most rounds a task takes. More rounds spend more.");
+  await click($("[data-fold]"));
+  expect(says("prompt_notes-min_score").textContent).toBe("More brings fewer notes");
+  await find("before it asks you");
+  expect(hits()).toEqual(["rounds"]);
+});
+
+test("the effort is said in words, and what it comes with too, and is saved as kamar calls it", async () => {
+  await open("/?settings=agents");
+  const row = () => $('[data-row="agents-task-effort"]')!;
+  expect(row().querySelector("button")!.textContent).toBe("Medium");
+  expect(row().querySelector('[data-says="default"]')!.textContent).toContain("High");
+  expect(row().textContent).not.toMatch(/medium|high/);
+  await act(async () => {
+    for (const kind of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"])
+      row()
+        .querySelector("button")!
+        .dispatchEvent(new MouseEvent(kind, { bubbles: true, button: 0 }));
+  });
+  await settle(30);
+  expect(all('[role="menuitemradio"]').map((o) => o.textContent)).toEqual(["Low", "Medium", "High", "Very high", "Maximum"]);
+  await click(all('[role="menuitemradio"]')[3]);
+  expect(sent).toEqual([["agents.task.effort", "xhigh"]]);
+});
+
+test("what a row of the settings that is not of kamar's catalog says is short in both languages", async () => {
+  const [set, computers] = [await import("~/strings/set"), await import("~/strings/computers")];
+  const [en, es]: Record<string, string>[] = [
+    { ...set.en, ...computers.en },
+    { ...set.es, ...computers.es },
+  ];
+  // All the words of the window are, but for these, which no row says of itself.
+  const others = [
+    // How to fill in a field of a form.
+    "set.p.mcpPairsSays",
+    "set.p.keyHostsSays",
+    "set.p.keyHostsChecks",
+    // What taking a repository out does, in its question too, where all that is lost is said.
+    "set.p.removeSays",
+    // A paragraph under a group, and what a proposal does once accepted.
+    "set.p.always",
+    "set.p.pReplaces",
+    // What pausing a computer does, and how to connect one, in the steps of doing it.
+    "set.m.pause.note",
+    "set.m.connect.paste",
+    // Why kamar did not take what was written.
+    "set.p.no.source",
+    "set.p.no.project_there",
+  ];
+  const long = Object.keys(en).filter((k) => k.startsWith("set.") && (en[k].length > 90 || es[k].length > 90));
+  expect(long.toSorted()).toEqual(others.toSorted());
+});
+
 test("a model is one of the usual ones, or another that is written", async () => {
   await open("/?settings=agents");
   const trigger = () => $('[data-row="agents-task-model"] button')!;

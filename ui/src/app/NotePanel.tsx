@@ -145,7 +145,7 @@ export function NotePanel({ id, beside: { page, known, at: place, list, total, a
         where={t("knows.note")}
         wide={wide}
       />
-      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-color:var(--app-track)_transparent] [scrollbar-width:thin]" key={id}>
+      <div className="min-h-0 flex-1 overflow-y-auto" key={id}>
         <div className={cn("relative flex min-h-full min-w-0 flex-col px-5 pt-1.5 pb-7 phone:px-4", full && "mx-auto w-full max-w-198 px-9 pt-7.5")}>
           {data?.gone ? (
             <Gone address={address} frame={frame} note={data} teach={() => teachInstead(data, draft)} written={written} />

@@ -547,6 +547,13 @@
   body {
     @apply bg-background font-sans text-foreground antialiased;
   }
+  /* The one scrollbar of the new app, also of what is drawn out of its frame. It is here for a component to hide its own,
+     and on everything because scrollbar-width is not inherited. */
+  [data-app="new"],
+  [data-app="new"] * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--app-track) transparent;
+  }
 }
 
 /* What the editor and the highlighter draw by themselves, with no component to put utilities on. */
@@ -794,6 +801,9 @@
     border-radius: 0.5rem;
     background: var(--muted);
     padding: 0.8rem 0.9rem;
+  }
+
+  :root:not([data-app="new"]) .chat-markdown pre {
     scrollbar-width: thin;
     scrollbar-color: var(--app-scrollbar-thumb) transparent;
   }

@@ -14,8 +14,18 @@ test("DESIGN.md has the colors of index.css, in light and dark", () => {
   expect(said).toEqual(wanted);
 });
 
+const files = import.meta.glob("./*.{ts,tsx}", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+
+test("the scrollbar of the new app is said once, where a component can still hide its own", () => {
+  const base = css.slice(css.indexOf("@layer base {"), css.indexOf("\n}\n", css.indexOf("@layer base {")));
+  expect(base).toMatch(/\[data-app="new"\],\s+\[data-app="new"\] \* \{\s+scrollbar-width: thin;\s+scrollbar-color: var\(--app-track\) transparent;/);
+  for (const [file, text] of Object.entries(files)) {
+    if (file.includes(".test.")) continue;
+    expect(text.match(/scrollbar-color|scrollbar-width:(?!none)|::-webkit-scrollbar/g), file).toBeNull();
+  }
+});
+
 test("the new app writes no color of its own", () => {
-  const files = import.meta.glob("./*.{ts,tsx}", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
   for (const [file, text] of Object.entries(files)) {
     if (file.includes(".test.")) continue;
     expect(text.match(/#[0-9a-f]{3,8}\b|\brgba?\(|\boklch\(|\b(?:bg|text|border)-(?:zinc|neutral|red|amber|green|blue|violet)-\d+/gi), file).toBeNull();

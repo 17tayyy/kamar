@@ -207,9 +207,11 @@ function IssueFoot({ issue }: { issue: BoardIssue }) {
 function WorkFoot({ work }: { work: BoardWork }) {
   if (work.state === "queued")
     return (
-      <div className={foot}>
-        <StateIcon standing={standingOf({ column: "working", card: work })} />
-        <QueuedFor work={work} />
+      <div className={cn(foot, "items-start")}>
+        <span className="flex h-lh shrink-0 items-center">
+          <StateIcon standing={standingOf({ column: "working", card: work })} />
+        </span>
+        <QueuedFor className="wrap-anywhere" work={work} />
       </div>
     );
   return (

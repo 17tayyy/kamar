@@ -253,17 +253,37 @@ test("the switch in today's bar opens the new app at the same address, and the n
   await open("all");
   await settle();
   expect($("[data-frame]")).toBeNull();
+  expect(document.documentElement.dataset.app).toBeUndefined();
   await click(document.querySelector('[role="switch"]'));
   await settle();
   expect($('[data-frame="new"]')).not.toBeNull();
+  // On the page itself, for what is drawn out of the frame.
+  expect(document.documentElement.dataset.app).toBe("new");
   expect(location.pathname).toBe("/pulls");
   expect($('[data-page="pulls"]')?.getAttribute("aria-current")).toBe("page");
   expect(localStorage.getItem("kamar.app.new")).toBe("on");
   await click(button("Back to the old one"));
   await settle();
   expect($("[data-frame]")).toBeNull();
+  expect(document.documentElement.dataset.app).toBeUndefined();
   expect(location.pathname).toBe("/pulls");
   expect(localStorage.getItem("kamar.app.new")).toBeNull();
+});
+
+test("a page there is not leads to the board, or to Now in the old app", async () => {
+  Object.assign(answers, { "/status": { running: [], waiting_for_user: [], ended_last_day: [], repos: [] }, "/inbox/marks": {} });
+  for (const [on, words] of [
+    ["on", "Go to the Board"],
+    ["", "Go to Now"],
+  ]) {
+    localStorage.setItem("kamar.app.new", on);
+    history.replaceState(null, "", "/nowhere");
+    await open("all");
+    await settle();
+    expect($("main")?.textContent).toContain("There is no such page");
+    expect($('main [data-slot="empty"] a')?.textContent).toBe(words);
+    expect($('main [data-slot="empty"] a')?.getAttribute("href")).toBe("/");
+  }
 });
 
 test("the bar has the six pages, what waits and the projects with what runs", async () => {

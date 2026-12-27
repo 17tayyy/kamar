@@ -194,7 +194,7 @@ export function ThisStarts({ here, needsAccess }: { here: Here; needsAccess: boo
         ) : undefined
       }
       id="this"
-      says={!state ? <Says>{error || t("where.thisAsking")}</Says> : state.enabled ? <ThisDoes here={here} online={false} /> : <Says>{t("where.thisDesc")}</Says>}
+      says={!state ? <Says>{error || t("where.thisAsking")}</Says> : state.enabled ? <ThisDoes here={here} online={false} /> : <Says>{t("set.m.this.says")}</Says>}
       title={
         <>
           <Monitor className="size-4 text-app-mut" />

@@ -58,10 +58,14 @@ export function whereText(o: Outlook | undefined, look: AutostartLook | undefine
   return t("start.whereOr", { machine: own, fallback: fb === "server" ? t("start.server") : fb });
 }
 
+const noneCan = ["machine_off", "machine_updating", "machine_paused", "machine_repo"] as const;
+
 // whenText says when a task starts, as its outlook says.
 export function whenText(o: Outlook | undefined, start: StartMode): string {
   if (!o) return "";
   if (o.now) return t("start.when.now");
+  const none = o.machine === "any" && noneCan.find((w) => w === o.waits);
+  if (none) return t(`board.queued.any.${none}`);
   switch (o.waits) {
     case "manual":
       return t("start.when.manual");

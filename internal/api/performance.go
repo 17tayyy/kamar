@@ -341,7 +341,7 @@ func (h *historyReads) measured(weeks []time.Time) ([]performanceWork, error) {
 	if err != nil {
 		return nil, err
 	}
-	paired, err := h.pairs(tasks)
+	paired, err := h.pairs(tasks, nil)
 	if err != nil {
 		return nil, err
 	}

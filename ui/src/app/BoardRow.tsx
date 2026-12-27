@@ -16,6 +16,7 @@ import {
   MachineOf,
   NotedAt,
   Priority,
+  noneTakes,
   QueuedFor,
   Ref,
   Risk,
@@ -76,7 +77,7 @@ export function BoardRow({ placed, setting }: { placed: Placed; setting: Setting
             <Priority issue={placed.card} />
           </>
         )}
-        {placed.column === "working" && !running && <QueuedFor work={placed.card} />}
+        {placed.column === "working" && !running && <QueuedFor className="truncate" work={placed.card} />}
         {running && (
           <>
             {(running.round || 0) > 1 && <span>{t("board.round", { n: running.round! })}</span>}
@@ -102,7 +103,7 @@ export function BoardRow({ placed, setting }: { placed: Placed; setting: Setting
           </>
         )}
         <span className="@max-[760px]:hidden">{placed.column === "ideas" ? <From idea={placed.card} /> : <Ref card={placed.card} />}</span>
-        {placed.column !== "ideas" && <MachineOf always machine={placed.card.machine} />}
+        {placed.column !== "ideas" && <MachineOf always bare={placed.column === "working" && !!noneTakes(placed.card)} machine={placed.card.machine} />}
         {card.project && (
           <span className="shrink-0" title={card.project}>
             <ProjectMark at={Math.max(0, setting.places.indexOf(card.project))} name={card.project} />
