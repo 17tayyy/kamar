@@ -290,7 +290,7 @@ export function Search({ open, onClose, pages, phone, projects }: { open: boolea
             <X />
           </button>
         ) : (
-          <kbd className="rounded border border-app-line px-1 font-medium font-sans text-app-2xs text-app-mut">Esc</kbd>
+          <kbd className="rounded-app-mark border border-app-line px-1 font-medium font-sans text-app-2xs text-app-mut">Esc</kbd>
         )}
       </div>
       <div className="min-h-0 overflow-y-auto p-1.25" id="found" ref={list} role="listbox">

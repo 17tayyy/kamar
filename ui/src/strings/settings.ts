@@ -560,7 +560,7 @@ export const es: Record<keyof typeof en, string> = {
   "settings.releaseNotify": "Avisar de su próxima release",
   "settings.releaseNotifyDesc": "Cada semana, al pasar los PRs o los días sin desplegar de Avisos, y cuando entra en main un PR con un riesgo alto.",
   "settings.removeRepo": "Quitar de Kamar",
-  "settings.removing": "{name} saldrá de Kamar",
+  "settings.removing": "{name} saldrá de kamar",
   "settings.repoProject": "Proyecto",
   "settings.repoProjectDesc": "Escribe el nombre de otro proyecto para moverlo allí, o uno nuevo.",
   "settings.repos": "Repositorios",

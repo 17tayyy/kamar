@@ -29,12 +29,11 @@ import { Lines, Rounds } from "./BoardBits";
 import { BoardMenu } from "./BoardMenu";
 import { FilterRow, FilterTop, Pick } from "./Filter";
 import { actionsOfRow, dayIn, goToDay, loadOlder, openAt, showFilter, standingOfKind, unfold, useDays, useHold, useView } from "./historyView";
-import { focus } from "./look";
+import { box, focus } from "./look";
 import { Older } from "./Older";
 import { ProjectMark } from "./ProjectMark";
 import { StateIcon } from "./StateIcon";
 
-const box = "overflow-hidden rounded-app-card border border-app-line bg-app-card shadow-app";
 const line =
   "flex w-full min-w-0 items-center gap-2.5 border-app-line border-b px-3.5 py-1.75 text-start last:border-b-0 hover:bg-app-hov aria-[current=true]:bg-app-sel phone:items-start phone:px-3.25 phone:py-2.75";
 
@@ -63,8 +62,12 @@ const chips: Record<Kind, string> = {
   done: "bg-app-green-soft text-app-green",
 };
 
+// Beside something open its icon alone says it, and the title keeps the room.
 const KindChip = ({ kind }: { kind: Kind }) => (
-  <span className={cn("inline-flex h-5 shrink-0 items-center rounded-[5px] px-1.5 font-medium text-app-xs phone:h-5.75", chips[kind])} data-kind={kind}>
+  <span
+    className={cn("not-phone:@max-[480px]:hidden inline-flex h-5 shrink-0 items-center rounded-app-badge px-1.5 font-medium text-app-xs phone:h-5.75", chips[kind])}
+    data-kind={kind}
+  >
     {t(`history.kind.${kind}`)}
   </span>
 );
@@ -192,7 +195,7 @@ export function Said({ r, title, frame, children }: { r: HistoryRow; title: stri
           </span>
           {children}
           {!phone && kind !== "production" && <KindChip kind={kind} />}
-          {!phone && more && <span className="shrink-0 text-app-mut text-app-sm">{more}</span>}
+          {!phone && more && <span className="shrink-0 text-app-mut text-app-sm @max-[480px]:hidden">{more}</span>}
         </span>
         {phone && (
           <span className="mt-0.75 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.75 text-app-mut text-app">
@@ -309,7 +312,7 @@ function Bars({ bars, day }: { bars: HistoryHead[]; day: string }) {
             <button
               aria-label={says}
               aria-pressed={b.day === day}
-              className={cn("flex min-w-0 flex-1 cursor-pointer flex-col items-center rounded-[5px] hover:bg-app-hov aria-pressed:bg-app-sel", focus)}
+              className={cn("flex min-w-0 flex-1 cursor-pointer flex-col items-center rounded-app-badge hover:bg-app-hov aria-pressed:bg-app-sel", focus)}
               data-bar={b.day}
               key={b.day}
               onClick={() => goToDay(b.day)}
@@ -422,7 +425,7 @@ function Release({ release: r, frame }: { release: HistoryRelease; frame: FrameD
                   onClick={() => checkTodo(r.repo, x)}
                   type="button"
                 >
-                  <span className="grid size-4 place-items-center rounded-[4.5px] border border-app-line2 text-transparent group-hover:border-app-mut group-hover:text-app-mut">
+                  <span className="grid size-4 place-items-center rounded-app-mark border border-app-line2 text-transparent group-hover:border-app-mut group-hover:text-app-mut">
                     <Check className="size-3" />
                   </span>
                 </button>

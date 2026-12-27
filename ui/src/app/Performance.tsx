@@ -115,7 +115,7 @@ function Line({ data, m }: { data: Performance; m: Measure }) {
               aria-label={`${t(`perf.${m}`)}: ${says}`}
               aria-pressed={chosen}
               className={cn(
-                "group relative flex-1 cursor-pointer rounded-[5px] hover:before:absolute hover:before:inset-y-0 hover:before:start-1/2 hover:before:w-px hover:before:bg-app-line2",
+                "group relative flex-1 cursor-pointer rounded-app-badge hover:before:absolute hover:before:inset-y-0 hover:before:start-1/2 hover:before:w-px hover:before:bg-app-line2",
                 focus,
               )}
               data-week={w.week}
@@ -171,7 +171,9 @@ function Tile({ data, now, m }: { data: Performance; now: Week; m: Measure }) {
   );
 }
 
-const cell = "border-app-line border-b px-3.5 py-2.25 text-end group-last:border-b-0 phone:px-3 phone:py-0";
+const cell = "border-app-line border-b px-3.5 py-2.25 text-end group-last:border-b-0 phone:px-3 phone:py-0 @max-[480px]:px-2";
+// With as little room as a phone has, the same two columns leave the table.
+const spare = "@max-[480px]:hidden";
 
 function TableRow({ row: r, by, chosen, frame }: { row: ShareRow; by: "project" | "repo"; chosen: boolean; frame: FrameData }) {
   const phone = usePhone();
@@ -201,9 +203,9 @@ function TableRow({ row: r, by, chosen, frame }: { row: ShareRow; by: "project" 
       </td>
       <td className={cell}>{r.untouched.of}</td>
       <td className={cn(cell, "whitespace-nowrap")}>{shareText(r.untouched)}</td>
-      {!phone && <td className={cn(cell, "whitespace-nowrap")}>{shareText(r.first)}</td>}
+      {!phone && <td className={cn(cell, spare, "whitespace-nowrap")}>{shareText(r.first)}</td>}
       <td className={cn(cell, "whitespace-nowrap")}>{r.off ? t("perf.off") : shareText(r.alone)}</td>
-      {!phone && <td className={cn(cell, "whitespace-nowrap")}>{usd(r.cost_usd)}</td>}
+      {!phone && <td className={cn(cell, spare, "whitespace-nowrap")}>{usd(r.cost_usd)}</td>}
     </tr>
   );
 }
@@ -229,8 +231,9 @@ function Table({ data, frame }: { data: Performance; frame: FrameData }) {
               {head.map((h, i) => (
                 <th
                   className={cn(
-                    "border-app-line border-b px-3.5 py-2 font-medium text-app-mut text-app-sm phone:px-3 @min-[700px]:whitespace-nowrap",
+                    "border-app-line border-b px-3.5 py-2 font-medium text-app-mut text-app-sm phone:px-3 @max-[480px]:px-2 @min-[700px]:whitespace-nowrap",
                     i ? "text-end" : "text-start",
+                    !phone && (i === 3 || i === 5) && spare,
                   )}
                   key={h}
                   scope="col"
@@ -265,7 +268,7 @@ function CostBars({ data }: { data: Performance }) {
           <button
             aria-label={says}
             aria-pressed={chosen}
-            className={cn("flex min-w-0 flex-1 cursor-pointer flex-col items-center rounded-[5px] hover:bg-app-hov aria-pressed:bg-app-sel", focus)}
+            className={cn("flex min-w-0 flex-1 cursor-pointer flex-col items-center rounded-app-badge hover:bg-app-hov aria-pressed:bg-app-sel", focus)}
             data-bar={w.week}
             key={w.week}
             onClick={() => goTo(data, w.week)}

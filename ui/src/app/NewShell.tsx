@@ -69,7 +69,7 @@ function Key({ children }: { children: string }) {
   return (
     <kbd
       aria-hidden="true"
-      className="grid h-4.25 min-w-4.25 shrink-0 place-items-center rounded border border-app-line bg-app-card px-1 font-medium font-sans text-app-2xs text-app-mut"
+      className="grid h-4.25 min-w-4.25 shrink-0 place-items-center rounded-app-mark border border-app-line bg-app-card px-1 font-medium font-sans text-app-2xs text-app-mut"
     >
       {children}
     </kbd>

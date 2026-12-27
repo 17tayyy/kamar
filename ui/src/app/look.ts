@@ -12,6 +12,12 @@ export const badge = "grid h-4.25 min-w-4.75 shrink-0 place-items-center rounded
 export const box = "overflow-hidden rounded-app-card border border-app-line bg-app-card shadow-app";
 export const heading = "mt-7 mb-2.25 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold phone:text-app-touch";
 
+// reviewLink goes through what waits, over the list that has it.
+export const reviewLink = "flex h-6 shrink-0 items-center rounded-app-badge px-2 font-medium text-app-fg2 text-app-sm hover:bg-app-hov hover:text-app-fg";
+
+// headline is the title of what is open beside a page, larger where that takes all of it.
+export const headline = "text-pretty font-semibold text-lg leading-[1.32] tracking-[-.016em] wrap-anywhere [[data-wide]_&]:text-[22px]";
+
 export const popRow =
   "flex h-app-touch w-full min-w-0 cursor-pointer items-center gap-3 rounded-app-badge px-2 text-start font-medium text-app-touch active:bg-app-hov aria-pressed:bg-app-sel [&>svg]:size-4.5 [&>svg]:shrink-0 [&>svg]:text-app-mut";
 

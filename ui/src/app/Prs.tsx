@@ -13,7 +13,7 @@ import { usePhone } from "~/work/phone";
 import { Clock, EndedAt, Lines, Risk } from "./BoardBits";
 import { BoardMenu } from "./BoardMenu";
 import { FilterRow, FilterTop, Pick } from "./Filter";
-import { focus } from "./look";
+import { focus, reviewLink } from "./look";
 import { Older } from "./Older";
 import { ProjectMark } from "./ProjectMark";
 import { actionsOfRow, loadOlder, showBots, showFilter, useShown, useView } from "./prsView";
@@ -71,6 +71,9 @@ function iconOf(r: PrRow, group: PrGroup): [LucideIcon, string] {
   return r.stopped ? [GitPullRequest, "text-app-red"] : [GitPullRequest, "text-app-green"];
 }
 
+// What leaves a row in a list made narrow by what is open beside it. A phone has its own way of showing it.
+const narrow = "not-phone:@max-[600px]:hidden";
+
 function Row({ row: r, group, frame, open }: { row: PrRow; group: PrGroup; frame: FrameData; open: boolean }) {
   const address = useAddress();
   const phone = usePhone();
@@ -86,7 +89,7 @@ function Row({ row: r, group, frame, open }: { row: PrRow; group: PrGroup; frame
     </span>
   );
   const overlaps = !!r.overlaps?.length && (
-    <span className={cn(small, "text-app-amber")} data-overlaps="" title={t("prs.overlaps", { n: r.overlaps.join(", ") })}>
+    <span className={cn(small, narrow, "text-app-amber")} data-overlaps="" title={t("prs.overlaps", { n: r.overlaps.join(", ") })}>
       <Layers aria-hidden="true" />
       <span aria-hidden="true">{r.overlaps[0]}</span>
       <span className="sr-only">{t("prs.overlaps", { n: r.overlaps.join(", ") })}</span>
@@ -94,9 +97,13 @@ function Row({ row: r, group, frame, open }: { row: PrRow; group: PrGroup; frame
   );
   // On a phone there is only room for the checks that fail.
   const checks = (r.checks || r.red) && (!phone || red) && (
-    <span className={cn(small, red ? "text-app-red" : "[&_svg]:text-app-green")} data-checks={red ? "red" : "ok"} title={t(r.red ? "prs.red" : "prs.checks")}>
+    <span className={cn(small, red ? "text-app-red" : cn(narrow, "[&_svg]:text-app-green"))} data-checks={red ? "red" : "ok"} title={t(r.red ? "prs.red" : "prs.checks")}>
       <Check aria-hidden="true" />
-      {r.checks ? <span className="phone:sr-only">{t("detail.at", { n: r.checks.passed, of: r.checks.of })}</span> : <span className="sr-only">{t("prs.red")}</span>}
+      {r.checks ? (
+        <span className="phone:sr-only @max-[600px]:sr-only">{t("detail.at", { n: r.checks.passed, of: r.checks.of })}</span>
+      ) : (
+        <span className="sr-only">{t("prs.red")}</span>
+      )}
     </span>
   );
   const says = (
@@ -145,8 +152,14 @@ function Row({ row: r, group, frame, open }: { row: PrRow; group: PrGroup; frame
         <span className="flex shrink-0 items-center gap-3.5 text-app-mut text-app-sm">
           {overlaps}
           {checks}
-          <Lines added={r.additions} taken={r.deletions} />
-          {r.risk && <Risk level={r.risk} />}
+          <span className={cn("flex", narrow)}>
+            <Lines added={r.additions} taken={r.deletions} />
+          </span>
+          {r.risk && (
+            <span className={cn("flex", narrow)}>
+              <Risk level={r.risk} />
+            </span>
+          )}
           {mark}
         </span>
       )}
@@ -157,11 +170,11 @@ function Row({ row: r, group, frame, open }: { row: PrRow; group: PrGroup; frame
 
 function Header({ icon: Icon, color, title, n, note, children }: { icon?: LucideIcon; color?: string; title: string; n?: number; note?: string; children?: ReactNode }) {
   return (
-    <h2 className="sticky top-0 z-10 flex h-8.5 items-center gap-2 border-app-line border-b bg-app-soft px-4.5 font-semibold text-app-sm phone:h-9.5 phone:px-4 phone:text-app-touch">
+    <h2 className="sticky top-0 z-10 flex h-8.5 items-center gap-2 border-app-line border-b bg-app-soft px-4.5 font-semibold phone:h-9.5 phone:px-4 phone:text-app-touch">
       {Icon && <Icon aria-hidden="true" className={cn("size-3.5 shrink-0", color)} />}
       <span className="truncate">{title}</span>
-      {!!n && <span className="font-medium text-app-mut text-app-xs tabular-nums">{n}</span>}
-      {note && <span className="font-normal text-app-mut text-app-xs">{note}</span>}
+      {!!n && <span className="font-normal text-app-mut text-app-sm tabular-nums">{n}</span>}
+      {note && <span className="font-normal text-app-mut text-app-sm">{note}</span>}
       <span className="flex-1" />
       {children}
     </h2>
@@ -203,10 +216,10 @@ export function PrsPage({ data: all, frame }: { data: Prs; frame: FrameData }) {
     return out;
   }, [data.merged, together]);
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto text-app" data-prs="">
+    <div className="@container flex min-h-0 flex-1 flex-col overflow-y-auto text-app" data-prs="">
       {(filtering || filtered) && <PrsFilter data={all} filter={filter} />}
       {!data.yours.length && !filtered && (
-        <p className="mx-4.5 my-4 rounded-app-card border border-app-line border-dashed px-4 py-6 text-center text-app-mut phone:mx-4" data-empty="">
+        <p className="mx-4.5 my-4 rounded-app-card border border-app-line2 border-dashed px-4 py-8 text-center text-app-mut phone:mx-4" data-empty="">
           {t(some ? "prs.none" : "prs.noneAtAll")}
         </p>
       )}
@@ -214,11 +227,7 @@ export function PrsPage({ data: all, frame }: { data: Prs; frame: FrameData }) {
       {data.yours.length > 0 && (
         <section data-group="yours">
           <Header color="text-app-green" icon={GitPullRequest} n={data.yours.length} title={t("prs.yours")}>
-            <a
-              className={cn("shrink-0 font-medium text-app-fg2 hover:text-app-fg", focus)}
-              data-review=""
-              {...link(prsAddress(filter, { work: idOf(data.yours[0]), review: true }))}
-            >
+            <a className={cn(reviewLink, "-me-2", focus)} data-review="" {...link(prsAddress(filter, { work: idOf(data.yours[0]), review: true }))}>
               {t("detail.review")}
             </a>
           </Header>

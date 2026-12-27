@@ -79,7 +79,7 @@ export function StartChip({ start }: { start: AutoGuard["start"] }) {
   return (
     <span
       className={cn(
-        "inline-flex h-5 shrink-0 items-center gap-1 rounded-[5px] px-1.5 font-medium text-app-xs",
+        "inline-flex h-5 shrink-0 items-center gap-1 rounded-app-badge px-1.5 font-medium text-app-xs",
         start === "ask" ? "bg-app-amber-soft text-app-amber" : "bg-app-blue-soft text-app-blue",
       )}
       data-start={start}

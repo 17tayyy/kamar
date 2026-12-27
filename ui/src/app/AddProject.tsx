@@ -142,7 +142,7 @@ export function AddProject({ first, close }: { first?: boolean; close?: () => vo
                 >
                   <span
                     className={cn(
-                      "grid size-4 shrink-0 place-items-center rounded-[5px] border border-app-line [&>svg]:size-3",
+                      "grid size-4 shrink-0 place-items-center rounded-app-mark border border-app-line [&>svg]:size-3",
                       on && "border-app-primary bg-app-primary text-app-primary-fg",
                     )}
                   >

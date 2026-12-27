@@ -191,7 +191,7 @@ export const es: typeof en = {
   "auto.stopped.error": "El último error",
   "auto.problem.row": "Esta vez no ha podido mirar",
   "auto.problem.why": "Esta vez no ha podido mirar. Lo vuelve a intentar sola, y si kamar la para, te lo dice.",
-  "auto.retry": "Volver a probar",
+  "auto.retry": "Volver a intentarlo",
   "auto.never.schedule": "Todavía no se ha hecho",
   "auto.never.watch": "Todavía no ha saltado",
   "auto.when.ci": "Las comprobaciones de la rama principal salen en rojo",

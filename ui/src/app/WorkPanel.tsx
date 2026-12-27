@@ -28,7 +28,7 @@ import { Answered } from "./Editable";
 import { ItemPanel } from "./ItemPanel";
 import { Loading } from "./Loading";
 import { ask, hold, land, surely, type Sure } from "./land";
-import { focus, mainButton as main, plainButton as plain } from "./look";
+import { focus, headline, mainButton as main, plainButton as plain } from "./look";
 import { NotePanel } from "./NotePanel";
 import type { Whole } from "./pages";
 import { leaveField, PanelTop, useFocusBack } from "./PanelTop";
@@ -300,7 +300,7 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
       ) : (
         <div className={cn("flex min-h-0 flex-1", now === "session" ? "flex-col" : "overflow-y-auto", full && now !== "session" && "items-start")} data-work-body="" ref={body}>
           <div className={cn("min-w-0 px-5 pt-1.5 pb-2.5 phone:px-4", full && "mx-auto w-full max-w-198 px-9 pt-7.5", now === "session" ? "shrink-0 pb-0" : "flex-1")}>
-            <Head title={place?.title} wide={full} work={work} />
+            <Head title={place?.title} work={work} />
             {tabs.length > 1 && (
               <div className="mt-3.5 mb-4 flex gap-4.5 overflow-x-auto border-app-line border-b [scrollbar-width:none]" role="tablist">
                 {tabs.map((x) => (
@@ -393,14 +393,14 @@ function Failed({ path, why }: { path?: string; why: string }) {
   );
 }
 
-function Head({ work, title: named = "", wide }: { work?: Work; title?: string; wide: boolean }) {
+function Head({ work, title: named = "" }: { work?: Work; title?: string }) {
   const { task, pull } = work ?? {};
   const asks = task && isAsked({ task });
   const title = (task && asks && (task.secret ? t("detail.secretTitle") : (asksOf(task)?.question ?? task.question))) || task?.task || pull?.title || named;
   const since = task?.ended ?? pull?.created;
   return (
     <>
-      <h2 className={cn(wide ? "text-[22px]" : "text-lg", "mb-1.75 text-pretty font-semibold leading-[1.32] tracking-[-.016em] wrap-anywhere")}>{unmarked(title)}</h2>
+      <h2 className={cn("mb-1.75", headline)}>{unmarked(title)}</h2>
       <div className="mb-3 flex flex-wrap items-center gap-x-3.25 gap-y-1.5 text-app-mut text-app-sm">
         {pull && (
           <span className="flex items-center gap-1.25">

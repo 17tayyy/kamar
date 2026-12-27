@@ -11,7 +11,7 @@ import { usePhone } from "~/work/phone";
 import { Card, type Drag, type Setting } from "./BoardCard";
 import { BoardRow } from "./BoardRow";
 import { startIssue } from "./boardActions";
-import { focus, iconButton } from "./look";
+import { focus, iconButton, reviewLink } from "./look";
 import { note, type Noting } from "./noting";
 import { ideaToIssue } from "./ownActions";
 import { StateIcon, type Standing } from "./StateIcon";
@@ -154,7 +154,7 @@ function Columns({ board, setting }: Whole) {
           <section
             aria-label={t(`board.${column}`)}
             className={cn(
-              "@container flex min-h-0 min-w-61.5 max-w-110 flex-1 flex-col rounded-[10px]",
+              "@container flex min-h-0 min-w-61.5 max-w-110 flex-1 flex-col rounded-app-main",
               takes && over && "bg-app-soft outline outline-app-line2 -outline-offset-1",
             )}
             data-board-column={column}
@@ -240,14 +240,7 @@ function Review({ board }: { board: Board }) {
   const first = firstWait(board);
   if (!first) return null;
   return (
-    <a
-      className={cn(
-        "flex h-6 shrink-0 items-center rounded-app-badge px-2 font-medium text-app-fg2 text-app-sm hover:bg-app-hov hover:text-app-fg phone:h-app-touch phone:border phone:border-app-line phone:px-3 phone:text-sm",
-        focus,
-      )}
-      data-slot="review"
-      {...link(first)}
-    >
+    <a className={cn(reviewLink, "phone:h-app-touch phone:border phone:border-app-line phone:px-3", focus)} data-slot="review" {...link(first)}>
       {t("detail.review")}
     </a>
   );
@@ -278,7 +271,7 @@ function Yesterday({ n }: { n: number }) {
   return (
     <a
       className={cn(
-        "flex h-8.5 shrink-0 items-center justify-center gap-1.5 rounded-lg font-medium text-app-mut hover:bg-app-hov hover:text-app-fg phone:h-app-touch [&>svg]:size-3.5",
+        "flex h-8.5 shrink-0 items-center justify-center gap-1.5 rounded-app-row font-medium text-app-mut hover:bg-app-hov hover:text-app-fg phone:h-app-touch [&>svg]:size-3.5",
         focus,
       )}
       data-slot="yesterday"

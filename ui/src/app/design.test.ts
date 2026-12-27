@@ -31,3 +31,20 @@ test("the new app writes no color of its own", () => {
     expect(text.match(/#[0-9a-f]{3,8}\b|\brgba?\(|\boklch\(|\b(?:bg|text|border)-(?:zinc|neutral|red|amber|green|blue|violet)-\d+/gi), file).toBeNull();
   }
 });
+
+test("a component names its corners by the tokens, but for the few pixels of a bar", () => {
+  for (const [file, text] of Object.entries(files)) {
+    if (file.includes(".test.")) continue;
+    const own = [...text.matchAll(/\brounded-\[([\d.]+)px\]|\brounded-(md|lg|xl|2xl|3xl)\b/g)].filter(([, px]) => !px || Number(px) > 3).map(([all]) => all);
+    expect(own, file).toEqual([]);
+  }
+});
+
+test("beside something open, the facts of a row leave before its title does", () => {
+  const row = files["./BoardRow.tsx"];
+  // The title has its part of the row whatever goes with it, and what goes with it may be cut or leave.
+  expect(row).toContain("grid-cols-[auto_minmax(40%,1fr)_auto]");
+  expect(row).toMatch(/const facts = "contents @max-\[600px\]:hidden"/);
+  // The words of a pull request that goes in on its own are the longest of them.
+  expect(row).toContain('<span className="min-w-0 truncate">{t("prs.waits")}</span>');
+});

@@ -30,8 +30,8 @@ export function Mark({ tone = "plain", children }: { tone?: "good" | "bad" | "pl
   return (
     <span
       className={cn(
-        "inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-[5px] px-1.5 font-medium text-app-xs [&>svg]:size-3",
-        tone === "good" ? "bg-app-green-soft text-app-green" : tone === "bad" ? "bg-app-red-soft text-app-red" : "bg-app-soft text-app-mut",
+        "inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-app-badge px-1.5 font-medium text-app-xs [&>svg]:size-3",
+        tone === "good" ? "bg-app-green-soft text-app-green" : tone === "bad" ? "bg-app-red-soft text-app-red" : "bg-app-gray-soft text-app-fg2",
       )}
       data-mark={tone}
     >

@@ -16,7 +16,7 @@ import type { Beside } from "./beside";
 import { placeName, Whose } from "./Brain";
 import { kindLook, noteActions, noteHere, placeAt } from "./brainView";
 import { Loading } from "./Loading";
-import { focus, mainButton, plainButton } from "./look";
+import { focus, headline, mainButton, plainButton } from "./look";
 import { Changes } from "./NoteChanges";
 import { backTo, correctNote, fixKey, forgetNote, recoverNote, rewriteAgain, teachInstead, undoCorrection } from "./noteSaid";
 import { leaveField, PanelTop, useFocusBack } from "./PanelTop";
@@ -234,7 +234,7 @@ function Missing({ never, name, path, why }: { never: boolean; name: string; pat
   );
 }
 
-const Title = ({ children }: { children: string }) => <h2 className="mb-2.5 text-pretty font-semibold text-lg leading-[1.32] tracking-[-.016em] wrap-anywhere">{children}</h2>;
+const Title = ({ children }: { children: string }) => <h2 className={cn("mb-1.75", headline)}>{children}</h2>;
 
 interface FixProps {
   text: string;

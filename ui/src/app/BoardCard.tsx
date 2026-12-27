@@ -56,7 +56,7 @@ export interface Drag {
 const foot = "flex min-h-4.5 min-w-0 items-center gap-2 text-app-mut text-app-xs phone:text-app";
 // over is what can be pressed by itself in a card, over the link that covers all of it.
 const over = "relative z-2";
-const quick = "grid h-5.5 w-6 cursor-pointer place-items-center rounded-[5px] text-app-mut hover:bg-app-hov hover:text-app-fg [&>svg]:size-3.25";
+const quick = "grid h-5.5 w-6 cursor-pointer place-items-center rounded-app-badge text-app-mut hover:bg-app-hov hover:text-app-fg [&>svg]:size-3.25";
 
 // The one thing done most with a card has its own button beside that of the menu, under the pointer.
 const quickly: Partial<Record<Action["does"], typeof Play>> = { issue: CircleDot, start: Play, stop: Square };

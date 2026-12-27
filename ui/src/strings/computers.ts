@@ -168,7 +168,7 @@ export const es: typeof en = {
   "set.a.open": "Abrir la página de Claude",
   "set.a.paste": "El código de la página",
   "set.a.finish": "Entrar",
-  "set.a.again": "Probar otra vez",
+  "set.a.again": "Volver a intentarlo",
   "set.a.shut": "Dejarlo",
   "set.a.stays": "Puedes cerrar esto: sigue ahí durante diez minutos",
   "set.a.done": "Has entrado en {name}: elige arriba qué la usa",

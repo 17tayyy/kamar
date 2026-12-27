@@ -335,7 +335,7 @@ export const es: typeof en = {
   "knows.fix.plan": "La reescribirá cuando haya plan. Los agentes ya leen lo que has dicho.",
   "knows.fix.failed": "No ha podido reescribirla",
   "knows.fix.undone": "Se deshizo lo que escribió",
-  "knows.fix.again": "Intentarlo otra vez",
+  "knows.fix.again": "Volver a intentarlo",
   "knows.fix.undo": "Deshacer",
   "knows.fix.when": "La corregiste tú el {day}",
   "knows.fix.notSaved": "No se ha guardado: {why}",

@@ -185,8 +185,12 @@ function Row({ row: r, frame, data }: { row: BrainRow; frame: FrameData; data?: 
       </span>
       <span className="flex shrink-0 items-center gap-2.5 phone:mt-0.5">
         {r.helped ? (
-          <span className="text-app-fg2 text-app-sm tabular-nums" data-helped={r.helped}>
-            {tn("knows.helped", r.helped)}
+          <span
+            className="text-app-fg2 text-app-sm tabular-nums not-phone:@max-[480px]:after:content-[attr(data-helped)]"
+            data-helped={r.helped}
+            title={tn("knows.helped", r.helped)}
+          >
+            <span className="not-phone:@max-[480px]:sr-only">{tn("knows.helped", r.helped)}</span>
           </span>
         ) : (
           <span className="flex items-center gap-1 text-app-mut text-app-sm tabular-nums" data-used={r.used} title={used}>

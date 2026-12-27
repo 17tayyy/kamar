@@ -34,7 +34,7 @@ function Due({ due: d, name, daily }: { due: AutoDue; name: string; daily: boole
     <a
       aria-current={work === id || of === id || undefined}
       className={cn(
-        "flex h-5.75 w-full min-w-0 items-center gap-1.25 rounded-[5px] px-1.5 font-medium text-app-xs hover:bg-app-hov aria-[current=true]:ring-1 aria-[current=true]:ring-app-fg phone:h-9",
+        "flex h-5.75 w-full min-w-0 items-center gap-1.25 rounded-app-badge px-1.5 font-medium text-app-xs hover:bg-app-hov aria-[current=true]:ring-1 aria-[current=true]:ring-app-fg phone:h-9",
         d.run || daily ? "text-app-mut" : "bg-app-gray-soft text-app-fg2",
         focus,
       )}
@@ -92,7 +92,7 @@ function Row({ item, today, frame }: { item: AutoItem; today: string; frame: Fra
   return (
     <div
       aria-current={work === id || from === id || undefined}
-      className="relative grid w-full cursor-pointer grid-cols-[34px_minmax(0,1.5fr)_84px_minmax(0,1fr)_28px] items-center gap-3 border-app-line border-b py-2.75 ps-3.5 pe-2.5 last:border-b-0 hover:bg-app-hov aria-[current=true]:bg-app-sel @max-[760px]:grid-cols-[34px_minmax(0,1fr)_84px_28px] phone:grid-cols-[38px_minmax(0,1fr)_44px]! phone:gap-2.75 phone:py-2 phone:ps-3.25 phone:pe-1"
+      className="relative grid w-full cursor-pointer grid-cols-[34px_minmax(0,1.5fr)_84px_minmax(0,1fr)_28px] items-center gap-3 border-app-line border-b py-2.75 ps-3.5 pe-2.5 last:border-b-0 hover:bg-app-hov aria-[current=true]:bg-app-sel @max-[760px]:grid-cols-[34px_minmax(0,1fr)_84px_28px] @max-[480px]:grid-cols-[34px_minmax(0,1fr)_28px] phone:grid-cols-[38px_minmax(0,1fr)_44px]! phone:gap-2.75 phone:py-2 phone:ps-3.25 phone:pe-1"
       data-row={id}
       {...contextMenu(menu)}
       onClick={(e) => {
@@ -114,7 +114,7 @@ function Row({ item, today, frame }: { item: AutoItem; today: string; frame: Fra
       </div>
       {!phone && (
         <>
-          <span className={cn("flex justify-end", dim)}>
+          <span className={cn("flex justify-end @max-[480px]:hidden", dim)}>
             <Bars runs={of.runs} />
           </span>
           <div className={cn("min-w-0 text-app-sm @max-[760px]:hidden", dim)} data-last="">
