@@ -141,8 +141,14 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool)
 			written[it.Path] = true
 		}
 	}
-	if err := s.Store.SetItems(p.ID, p.Items); err != nil {
-		return p, err
+	// The issues stay as the store has them: a retry may have begun to create them by now.
+	for i, it := range p.Items {
+		if it.Kind == store.ItemIssue {
+			continue
+		}
+		if p, _, err = s.Store.ChangeItem(p.ID, i, func(now *store.Item) bool { *now = it; return true }); err != nil {
+			return p, err
+		}
 	}
 	s.decidedLearned(p)
 	return s.createWaiting(ctx, p)
