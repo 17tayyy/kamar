@@ -70,3 +70,7 @@ test("beside something open on a small window, a page has the margin of a phone 
     expect(page, name).toContain("@container mx-auto w-full max-w-270 px-8 @max-[544px]:px-4");
   }
 });
+
+test("on the whole page, the foot of what is open goes across it with its buttons at the end", () => {
+  for (const name of ["AutoPanel", "ItemPanel", "NotePanel"]) expect(files[`./${name}.tsx`], name).toContain('"justify-end [&>*]:min-w-30 [&>*]:flex-none"');
+});

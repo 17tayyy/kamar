@@ -203,6 +203,7 @@ again.
 - A task and its pull request are one work, which opens at the right of the page the user is at, `app-aside` wide, with
   `?work=` and its id, or `owner/name/number` for someone else's pull request. The page gives it its list, its name and
   its address: the board that of its column, and the pull requests all of theirs. `F` gives it the whole page; a phone always does.
+  On the whole page its foot goes across, with its buttons at the end, whatever it is.
   Its card is outlined in `app-fg` and its column comes into sight.
 - It is drawn whole from one answer. Its code and its session are asked for behind it, and so are the works beside it in
   its column, so that passing to them shows no wait.

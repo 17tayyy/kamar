@@ -97,7 +97,7 @@ export function NotePanel({ id, beside: { page, known, at: place, list, total, a
   const at = placeAt(list, id, address);
   const foot = cn(
     "flex shrink-0 gap-2 border-app-line border-t px-5 py-2.75 phone:px-4 phone:pt-2.5 phone:pb-[calc(12px+env(safe-area-inset-bottom))]",
-    wide && !phone && "mx-auto w-full max-w-198 px-9",
+    wide && !phone && "justify-end [&>*]:min-w-30 [&>*]:flex-none",
   );
   const step = (by: number) => {
     const next = at < 0 ? undefined : list[at + by];
