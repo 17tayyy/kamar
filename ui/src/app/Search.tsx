@@ -11,6 +11,7 @@ import type { Guard, PullLine, Schedule, TaskLine } from "~/data/work";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { navigate } from "~/router";
+import { plain as unmarked } from "~/work/fold";
 import { subText } from "~/work/guards";
 import { notePath } from "~/work/notes";
 import { Layer } from "./Layer";
@@ -62,7 +63,7 @@ function ownHit({ kind, ref, title, state }: Kept): Hit {
   return {
     key: kind + ref,
     standing: idea ? { state: "idea", place: "ideas" } : { state: "issue", place: "issues" },
-    text: title,
+    text: unmarked(title),
     kind: [idea ? says : `${says} ${ref}`, dropped && t("own.isDropped").toLowerCase()].filter(Boolean).join(" · "),
     to: workAddress(idea ? ideaWork(ref) : issueWork("kamar", ref)),
     restore: dropped ? () => (idea ? restoreIdea({ id: ref, title }) : restoreIssue({ issue: ref, title })) : undefined,
@@ -71,7 +72,7 @@ function ownHit({ kind, ref, title, state }: Kept): Hit {
 
 function theirHit({ kind, ref, title }: Kept): Hit {
   const issue = issueWork(kind === "linear" ? "linear" : "github", ref);
-  return { key: kind + ref, standing: { state: "issue", place: "issues" }, text: title, kind: `${t("frame.state.issue")} ${ref}`, to: workAddress(issue), issue };
+  return { key: kind + ref, standing: { state: "issue", place: "issues" }, text: unmarked(title), kind: `${t("frame.state.issue")} ${ref}`, to: workAddress(issue), issue };
 }
 
 const settingHit = (h: SettingHit): Hit => ({
@@ -110,7 +111,7 @@ const work = (x: TaskLine): Hit => {
   return {
     key: "t" + x.id,
     standing,
-    text: x.task,
+    text: unmarked(x.task),
     kind: t(`frame.place.${standing.place}`),
     repo: x.repo,
     to: workAddress(x.id),
@@ -166,7 +167,7 @@ async function find(q: string, autos: () => Promise<Auto[]>): Promise<Found> {
       ...got(pulls).map((x) => ({
         key: "p" + x.pull,
         standing: pullStanding(x),
-        text: x.title,
+        text: unmarked(x.title),
         kind: `${t("frame.found.pull")} ${x.pull.split("#")[1]}`,
         repo: x.pull.split("#")[0],
         to: workAddress(x.task || pullWork(x.pull)),

@@ -8,6 +8,7 @@ import { workOf } from "~/data/whole";
 import { t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link, useQuery } from "~/router";
+import { plain as unmarked } from "~/work/fold";
 import {
   Alone,
   Clock,
@@ -236,7 +237,7 @@ function WaitFoot({ wait }: { wait: BoardWait }) {
     return (
       <p className={foot}>
         <KeyRound className="size-3 shrink-0" />
-        <span className="min-w-0 truncate">{wait.title}</span>
+        <span className="min-w-0 truncate">{unmarked(wait.title)}</span>
       </p>
     );
   if (wait.kind === "scheduled")
@@ -295,10 +296,10 @@ function Options({ wait }: { wait: BoardWait }) {
           disabled={wait.no_agent && needsAgent(o)}
           key={o.option}
           onClick={() => answerWith(wait, o)}
-          title={o.effect}
+          title={o.effect && unmarked(o.effect)}
           type="button"
         >
-          <span className="min-w-0 flex-1 wrap-anywhere">{o.label}</span>
+          <span className="min-w-0 flex-1 wrap-anywhere">{unmarked(o.label)}</span>
           {o.option === wait.recommended && <span className="shrink-0 font-normal text-app-mut text-app-xs">{t("board.recommended")}</span>}
         </button>
       ))}

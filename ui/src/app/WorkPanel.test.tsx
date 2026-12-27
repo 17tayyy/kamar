@@ -282,6 +282,34 @@ test("F gives it the whole page and Escape closes it, and on a phone it takes al
   expect(panel()?.dataset.wide).toBeUndefined();
 });
 
+test("a round says how much each finding matters in words, or as it comes when it is not known", async () => {
+  const findings = ["blocker", "major", "minor", "nit"].map((severity) => ({ file: "cart.ts", line: 3, severity, problem: "It is " + severity }));
+  answers["/work/w3"] = { task: { ...works.w3.task, rounds: [round, { ...round, number: 2, review: { approved: false, summary: "Not yet.", findings } }] } };
+  await open("/?work=w3");
+  await click($('[data-work-tab="rounds"]'));
+  const says = findings.map((f) => [...panel()!.querySelectorAll("span")].find((s) => s.nextElementSibling?.textContent?.startsWith(f.problem))?.textContent);
+  expect(says).toEqual(["Blocker", "Major", "Minor", "nit"]);
+});
+
+test("a session says what kamar told the agent as kamar's, and what the user said as theirs", async () => {
+  const told = "Kamar: the CI of your pull request #7 failed.";
+  answers["/work/w3"] = { task: { ...works.w3.task, rounds: [round, { ...round, number: 2, kamar_said: told, user_said: "Mind the tests." }] } };
+  answers["/tasks/w3/log"] = { steps: [1, 2].map((n) => ({ name: "implement-" + n, events: [] })) };
+  await open("/?work=w3");
+  await click($('[data-work-tab="session"]'));
+  await vi.waitFor(() => expect(panel()!.textContent).toContain("Mind the tests."), 5_000);
+  const text = panel()!.textContent!;
+  expect(text).toContain("kamar had the agent go on with this:" + told);
+  expect(text.indexOf(told)).toBeLessThan(text.indexOf("Mind the tests."));
+});
+
+test("a panel shows its title without marks", async () => {
+  answers["/work/w3"] = { task: { ...works.w3.task, task: "Fix the CI of `main` in task_replies" } };
+  await open("/?work=w3");
+  expect(panel()!.querySelector("h2")!.textContent).toBe("Fix the CI of main in task_replies");
+  expect(panel()!.getAttribute("aria-label")).toBe("Fix the CI of main in task_replies");
+});
+
 test("a question says what the work is, what has happened and what each option does, and a number picks one", async () => {
   await open("/?work=w1&in=waiting");
   for (const words of ["Who first?", "Two ways to tell them.", "Job w1", "People wait for a free table.", "The list is made.", "It is fairer"])

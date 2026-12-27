@@ -224,6 +224,21 @@ test("the board shows its columns with all a card says", async () => {
   expect(card("w2").querySelector("time")?.textContent).toBe("now");
 });
 
+test("a title and a question show without marks, and with the names they have whole", async () => {
+  const [ci, reads] = ["Fix the CI of `main` in **shop**", "Read KAMAR_RELEASE_TEST_TOKEN from task_replies"];
+  answers["/board"] = {
+    ...board,
+    working: [
+      { ...board.working[0], title: ci },
+      { ...board.working[1], title: reads },
+    ],
+    waiting: [{ ...board.waiting[0], question: "Keep `task_replies` as it is?" }],
+  };
+  await open();
+  const title = (id: string) => card(id).querySelector("[data-title]")?.textContent;
+  expect([title("r1"), title("q1"), title("w1")]).toEqual(["Fix the CI of main in shop", reads, "Keep task_replies as it is?"]);
+});
+
 test("a card says what its agent does as the events come, and its phase while no agent works", async () => {
   await open();
   const { takeAgentEvent } = await import("~/work/agents");

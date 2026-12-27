@@ -14,6 +14,7 @@ import { ideaWork, issueWork, type Item } from "~/data/whole";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link } from "~/router";
+import { plain as unmarked } from "~/work/fold";
 import { ago } from "~/work/format";
 import { Label, Priority, Ref } from "./BoardBits";
 import { behind, startIssue } from "./boardActions";
@@ -71,7 +72,7 @@ export function ItemPanel(props: ItemProps) {
   if (!view)
     return (
       <Sheet full={full}>
-        <h2 className={cn("mb-1.75", full ? "text-[22px]" : "text-lg", headline)}>{placed?.card.title}</h2>
+        <h2 className={cn("mb-1.75", full ? "text-[22px]" : "text-lg", headline)}>{placed && unmarked(placed.card.title)}</h2>
       </Sheet>
     );
   if (item.is === "idea") return <Idea {...props} idea={view as IdeaView} />;
@@ -540,7 +541,7 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
         onSave={can((title: string) => save({ title }))}
         value={issue.title}
       >
-        <h2 className={cn("mb-1.75", full ? "text-[22px]" : "text-lg", headline)}>{issue.title}</h2>
+        <h2 className={cn("mb-1.75", full ? "text-[22px]" : "text-lg", headline)}>{unmarked(issue.title)}</h2>
       </Editable>
       <Meta>
         <Ref card={{ title: "", issue: ref, issue_kind: "kamar" }} />
@@ -690,6 +691,7 @@ function Start({ card, frame, open }: { card: BoardIssue; frame: FrameData; open
 
 // nameOf is what an issue goes behind, a task or another issue, by the id kamar knows it by.
 const nameOf = (a: After) => a.issue ?? a.task ?? "";
+const titleOf = (a: After) => (a.title && unmarked(a.title)) || nameOf(a);
 
 interface OwnRailProps {
   issue: IssueView;
@@ -772,11 +774,11 @@ function OwnRail({ issue, board, frame, save, children }: OwnRailProps) {
           {own.after.map((a) => (
             <span className="flex max-w-full items-center gap-1" data-after={nameOf(a)} key={nameOf(a)}>
               <a className={cn("min-w-0 truncate underline decoration-app-line2 underline-offset-3", focus)} {...link(workHere(a.issue ? issueWork("kamar", a.issue) : a.task!))}>
-                {a.title || nameOf(a)}
+                {titleOf(a)}
               </a>
               {save && (
                 <button
-                  aria-label={t("own.remove", { name: a.title || nameOf(a) })}
+                  aria-label={t("own.remove", { name: titleOf(a) })}
                   className={cn("grid size-6 shrink-0 cursor-pointer place-items-center rounded-app-badge text-app-mut hover:bg-app-hov phone:size-app-touch", focus)}
                   onClick={() => void save({ after: own.after.filter((o) => o !== a) })}
                   type="button"
@@ -787,7 +789,7 @@ function OwnRail({ issue, board, frame, save, children }: OwnRailProps) {
             </span>
           ))}
           <Pick
-            choices={before.map((a) => ({ value: nameOf(a), label: a.title || nameOf(a) }))}
+            choices={before.map((a) => ({ value: nameOf(a), label: titleOf(a) }))}
             name={t("own.after")}
             pick={change((id: string) => ({ after: [...own.after, before.find((a) => nameOf(a) === id)!] }))}
           >
@@ -798,7 +800,7 @@ function OwnRail({ issue, board, frame, save, children }: OwnRailProps) {
       {own.idea && (
         <Datum label={t("own.idea")}>
           <a className={cn("min-w-0 truncate underline decoration-app-line2 underline-offset-3", focus)} data-idea={own.idea.id} {...link(workHere(ideaWork(own.idea.id)))}>
-            {firstLine(own.idea.text) || t("own.ideaText")}
+            {unmarked(firstLine(own.idea.text)) || t("own.ideaText")}
           </a>
         </Datum>
       )}
@@ -972,7 +974,7 @@ function Theirs({ issue, placed, frame, full, open }: ItemProps & { issue: Issue
         </dl>
       }
     >
-      <h2 className={cn("mb-1.75", full ? "text-[22px]" : "text-lg", headline)}>{issue.title}</h2>
+      <h2 className={cn("mb-1.75", full ? "text-[22px]" : "text-lg", headline)}>{unmarked(issue.title)}</h2>
       <Meta>
         <Ref card={{ title: "", issue: issue.ref, issue_kind: issue.kind }} />
         {issue.url && (
@@ -1022,7 +1024,7 @@ function Wait({ placed, full }: { placed?: Placed; full: boolean }) {
       }
       full={full}
     >
-      <h2 className={cn("mb-1.75", full ? "text-[22px]" : "text-lg", headline)}>{card.title}</h2>
+      <h2 className={cn("mb-1.75", full ? "text-[22px]" : "text-lg", headline)}>{unmarked(card.title)}</h2>
       <Meta>
         <span>{t(`board.${kind}`)}</span>
         {card.repo && card.repo !== card.title && <span>{card.repo}</span>}

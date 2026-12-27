@@ -17,6 +17,7 @@ import { t } from "~/i18n";
 import { useShortcuts } from "~/lib/keyboard";
 import { cn } from "~/lib/utils";
 import { navigate, query } from "~/router";
+import { plain as unmarked } from "~/work/fold";
 import { ago } from "~/work/format";
 import { AutoPanel } from "./AutoPanel";
 import { isPlace, onBoard, type Around, type Beside, type Place } from "./beside";
@@ -255,7 +256,7 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
   const full = wide && !phone;
   return (
     <aside
-      aria-label={work?.task?.task ?? work?.pull?.title ?? placed?.card.title ?? place?.title ?? t("detail.data")}
+      aria-label={unmarked(work?.task?.task ?? work?.pull?.title ?? placed?.card.title ?? place?.title ?? "") || t("detail.data")}
       className={cn(
         "flex min-w-0 flex-col bg-app-bg text-app text-app-fg",
         phone ? "fixed inset-0 z-40 text-[15px]" : full ? "flex-1" : "w-app-aside shrink-0 border-app-line border-s",
@@ -407,7 +408,7 @@ function Head({ work, title: named = "", wide }: { work?: Work; title?: string; 
   const since = task?.ended ?? pull?.created;
   return (
     <>
-      <h2 className={cn(wide ? "text-[22px]" : "text-lg", "mb-1.75 text-pretty font-semibold leading-[1.32] tracking-[-.016em] wrap-anywhere")}>{title}</h2>
+      <h2 className={cn(wide ? "text-[22px]" : "text-lg", "mb-1.75 text-pretty font-semibold leading-[1.32] tracking-[-.016em] wrap-anywhere")}>{unmarked(title)}</h2>
       <div className="mb-3 flex flex-wrap items-center gap-x-3.25 gap-y-1.5 text-app-mut text-app-sm">
         {pull && (
           <span className="flex items-center gap-1.25">

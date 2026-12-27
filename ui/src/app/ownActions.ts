@@ -11,6 +11,7 @@ import { firstLine, isDefined, type Capture, type Definition, type IdeaView, typ
 import { ideaWork, issueWork, workAddress, workPath, type IssueKind, type Item } from "~/data/whole";
 import { t } from "~/i18n";
 import { navigate } from "~/router";
+import { plain as unmarked } from "~/work/fold";
 import { choose, type Choice } from "./Choose";
 import { isFree, note, type Noting } from "./noting";
 import { ProjectMark } from "./ProjectMark";
@@ -129,7 +130,7 @@ export function dropCapture(item: Item, capture: Capture, title: string) {
 }
 
 export const putIdeaFirst = (idea: BoardIdea) =>
-  act(() => api(`/ideas/${idea.id}/order`, { position: 0 }), { change: ideaFirst(idea.id), says: t("board.isFirst"), sub: idea.title });
+  act(() => api(`/ideas/${idea.id}/order`, { position: 0 }), { change: ideaFirst(idea.id), says: t("board.isFirst"), sub: unmarked(idea.title) });
 
 export const dropIdea = (idea: Pick<BoardIdea, "id" | "title">) =>
   undoable(t("own.dropped"), () => api(`/ideas/${idea.id}/drop`, {}), {
@@ -137,7 +138,7 @@ export const dropIdea = (idea: Pick<BoardIdea, "id" | "title">) =>
       withoutIdea(idea.id),
       onIdeaView(idea.id, (v) => ({ ...v, state: "dropped" })),
     ),
-    sub: idea.title,
+    sub: unmarked(idea.title),
   });
 
 export const restoreIdea = (idea: Pick<BoardIdea, "id" | "title" | "project">) =>
@@ -147,7 +148,7 @@ export const restoreIdea = (idea: Pick<BoardIdea, "id" | "title" | "project">) =
       onIdeaView(idea.id, (v) => ({ ...v, state: "open" })),
     ),
     says: t("own.restored"),
-    sub: idea.title,
+    sub: unmarked(idea.title),
   });
 
 export interface IssueEdit extends Filed {
@@ -222,7 +223,7 @@ export async function takeOut(issue: IssueView, key: "what" | "done_when" | "out
 }
 
 export const putOwnFirst = (issue: BoardIssue) =>
-  act(() => api("/issues/order", { item: issue.issue, position: 0 }), { change: ownFirst(issue.issue!), says: t("board.isFirst"), sub: issue.title });
+  act(() => api("/issues/order", { item: issue.issue, position: 0 }), { change: ownFirst(issue.issue!), says: t("board.isFirst"), sub: unmarked(issue.title) });
 
 export async function moveOwn(issue: BoardIssue, computers: FrameData["computers"]) {
   const machine = await choose(
@@ -238,7 +239,7 @@ export const dropIssue = (issue: Pick<BoardIssue, "issue" | "title">) =>
       onOwn(issue.issue!, () => undefined),
       onIssueView(issue.issue!, (v) => ({ ...v, state: "dropped" })),
     ),
-    sub: issue.title,
+    sub: unmarked(issue.title),
   });
 
 export const restoreIssue = (issue: Pick<BoardIssue, "issue" | "title" | "project">) =>
@@ -248,7 +249,7 @@ export const restoreIssue = (issue: Pick<BoardIssue, "issue" | "title" | "projec
       onIssueView(issue.issue!, (v) => ({ ...v, state: "open" })),
     ),
     says: t("own.restored"),
-    sub: issue.title,
+    sub: unmarked(issue.title),
   });
 
 export interface Written {

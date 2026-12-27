@@ -8,6 +8,7 @@ import { followed, performanceAddress, viewOf, type Performance, type SlowName, 
 import { locale, t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link, useAddress, useQuery } from "~/router";
+import { plain as unmarked } from "~/work/fold";
 import { shortRepo, usd, whysText, whyWords } from "~/work/format";
 import { usePhone } from "~/work/phone";
 import { BoardMenu } from "./BoardMenu";
@@ -146,7 +147,7 @@ function Work({ row, work: w, open, frame }: { row: SlowName; work: SlowWork; op
       </span>
       <span className="flex min-w-0 flex-1 items-center gap-3 @max-[760px]:flex-col @max-[760px]:items-stretch @max-[760px]:gap-0.5">
         <span className="min-w-0 flex-1 truncate font-medium phone:line-clamp-2 phone:whitespace-normal phone:text-app-touch" data-title="">
-          {w.title}
+          {unmarked(w.title)}
         </span>
         <span className="flex min-w-0 max-w-[58%] shrink-0 items-center gap-1.5 text-app-mut text-app-sm tabular-nums @max-[760px]:max-w-none" data-own="">
           {phone && mark}

@@ -5,6 +5,7 @@ import type { Loaded } from "~/data/live";
 import { aliasOf, dayOf, filterOf, historyAddress, historyPath, idOf, isRow, type History, type HistoryDay, type HistoryRow, type Kind } from "~/data/history";
 import { t } from "~/i18n";
 import { navigate, query } from "~/router";
+import { plain as unmarked } from "~/work/fold";
 import { copyAddress, type Action } from "./boardActions";
 import { isPlace, type Around, type Beside, type Place } from "./beside";
 import { useWatched } from "./useWatched";
@@ -135,7 +136,7 @@ function deleteWork(r: HistoryRow) {
     yes: t("history.menu.delete"),
     run: async () => {
       if (isRow(r, query("work"))) navigate(historyAddress(filterOf(location.search), { day: query("day") }));
-      await act(() => api(`/tasks/${r.task}/delete`, {}), { change: onTasks([r.task!], () => undefined), says: t("history.deleted"), sub: r.title });
+      await act(() => api(`/tasks/${r.task}/delete`, {}), { change: onTasks([r.task!], () => undefined), says: t("history.deleted"), sub: unmarked(r.title) });
     },
   });
 }

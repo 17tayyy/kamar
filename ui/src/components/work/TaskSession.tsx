@@ -45,6 +45,7 @@ import {
   type RoundEnd,
   type ToolKind,
 } from "~/work/chat";
+import { severitySays } from "~/work/format";
 import type { Part, ThreadMessageLike } from "~/work/thread";
 
 interface TaskMessage {
@@ -381,7 +382,7 @@ function Note({ message, round }: { message: ThreadMessageLike; round?: Round })
     case "asked":
       return round?.agent_asked ? <Said text={round.agent_asked} who={t("tc.asks")} /> : null;
     case "kamar":
-      return <Said text={note.text} who={t("tc.kamarTells")} />;
+      return <Said text={note.text} who={t(note.start ? "tc.kamarGoesOn" : "tc.kamarTells")} />;
     case "checks":
       return round?.gates?.length ? <Checks gates={round.gates} /> : null;
     case "verdict":
@@ -453,7 +454,7 @@ function Verdict({ review: r }: { review: NonNullable<Round["review"]> }) {
         <ul className="mt-2 flex flex-col gap-1.5" aria-label={countText(r.findings)}>
           {r.findings.map((f, i) => (
             <li className="wrap-anywhere" key={i}>
-              <Tag color={f.severity === "blocker" ? "red" : f.severity === "major" ? "orange" : undefined}>{t(("severity." + f.severity) as Key)}</Tag> {f.problem}
+              <Tag color={f.severity === "blocker" ? "red" : f.severity === "major" ? "orange" : undefined}>{severitySays(f.severity)}</Tag> {f.problem}
               {f.file && <span className="font-mono text-muted-foreground text-xs"> · {f.file}</span>}
               {f.unconfirmed && <div className="text-muted-foreground text-xs">{unconfirmed(f)}</div>}
             </li>

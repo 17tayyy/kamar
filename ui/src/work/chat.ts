@@ -532,7 +532,8 @@ export type TaskNote =
   | { kind: "round"; round: number; end: RoundEnd }
   | { kind: "step"; round: number; step: string }
   | { kind: "asked" | "checks" | "verdict"; round: number }
-  | { kind: "kamar"; round: number; text: string };
+  // start says it is what kamar had the round start with, and not what it told an agent at work.
+  | { kind: "kamar"; round: number; text: string; start?: boolean };
 
 export function roundEnd(r: Round | undefined, running: boolean): RoundEnd {
   if (running) return "running";
@@ -554,8 +555,8 @@ export function noteOf(m: { metadata?: { custom?: Record<string, unknown> } }): 
 const handIn = new Set(["StructuredOutput"]);
 
 // taskMessages turns what the agents of a task did into the messages of a thread, as the chat shows them: what the
-// task asks, then, round by round, the line that starts it with how it ended, what the user said to go on, the agent's
-// turns, what it asked and the checks, and the reviewer's turns with its verdict. running leaves the last run
+// task asks, then, round by round, the line that starts it with how it ended, what kamar and the user said to go on, the
+// agent's turns, what it asked and the checks, and the reviewer's turns with its verdict. running leaves the last run
 // running; pending are what the user said that has not reached the agent yet, on its way or too late for it, and told
 // what kamar itself told it and it has not read yet.
 export function taskMessages(
@@ -581,6 +582,7 @@ export function taskMessages(
     const live = !!opts.running && i === steps.length - 1;
     if (what === "implement") {
       note({ kind: "round", round: n, end: roundEnd(round, !!opts.running && n === latest) });
+      if (round?.kamar_said && n > 1) note({ kind: "kamar", round: n, text: round.kamar_said, start: true });
       if (round?.user_said && n > 1) out.push({ id: "said" + n, role: "user", content: [{ type: "text", text: round.user_said }] });
     } else note({ kind: "step", round: n, step: s.name.endsWith("-confirm") ? "confirm" : what });
     const handed = new Set(s.events.filter((e) => e.kind === "tool_use" && handIn.has(e.tool || "")).map((e) => e.tool_id));

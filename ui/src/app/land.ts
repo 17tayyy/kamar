@@ -4,6 +4,7 @@ import { api, apply, ApiError } from "~/data/api";
 import { did } from "~/data/prs";
 import { pullWork } from "~/data/whole";
 import { t, type Key } from "~/i18n";
+import { plain as unmarked } from "~/work/fold";
 
 // What a pull request can be asked from anywhere of the new app: the one button to merge it, and the rest of its menu.
 
@@ -52,7 +53,7 @@ export async function land(on: Target, sure = false): Promise<Landed> {
   const guess = on.pending ? "waits" : "merged";
   const pending = quiet ? undefined : apply(did(on.pull, guess));
   const says = (what: "merged" | "waits") => t(what === "waits" ? "prs.waits" : "detail.merged");
-  const said = quiet ? undefined : toast(says(guess), { sub: on.title });
+  const said = quiet ? undefined : toast(says(guess), { sub: unmarked(on.title) });
   try {
     const { done } = await api<{ done?: string }>(actPath(on.pull), { action: "land", method: method(), sha: on.sha, ...(sure && { sure }) });
     const what = done === "waits" ? "waits" : "merged";
@@ -61,14 +62,14 @@ export async function land(on: Target, sure = false): Promise<Landed> {
       pending?.undo();
       apply(did(on.pull, what)).done();
       if (said !== undefined) dismiss(said);
-      toast(says(what), { sub: on.title });
+      toast(says(what), { sub: unmarked(on.title) });
     }
     return what;
   } catch (e) {
     pending?.undo();
     if (said !== undefined) dismiss(said);
     if (e instanceof ApiError && e.data.code === "sure") return { high: !!e.data.high, red: (e.data.red as string[] | null) ?? [] };
-    toast(whyNot(e as Error), { kind: "error", sub: on.title });
+    toast(whyNot(e as Error), { kind: "error", sub: unmarked(on.title) });
     return "refused";
   }
 }
@@ -97,11 +98,11 @@ export async function landFrom(on: Target) {
 type On = Pick<Target, "pull" | "title">;
 
 const say = (on: On, action: string, what: Parameters<typeof did>[1], says: Key) =>
-  act(() => api(actPath(on.pull), { action }), { change: did(on.pull, what), says: t(says), sub: on.title });
+  act(() => api(actPath(on.pull), { action }), { change: did(on.pull, what), says: t(says), sub: unmarked(on.title) });
 
 export const hold = (on: On) => say(on, "hold", "held", "prs.held");
 export const close = (on: On) => say(on, "close", "closed", "prs.closedIt");
 export const reopen = (on: On) => say(on, "reopen", "reopened", "prs.reopened");
 
 // revert opens the pull request that undoes one kamar merged by itself.
-export const revert = (on: On) => act(() => api(`/pulls/${pullWork(on.pull)}/revert`, {}), { change: did(on.pull, "undoing"), says: t("prs.reverting"), sub: on.title });
+export const revert = (on: On) => act(() => api(`/pulls/${pullWork(on.pull)}/revert`, {}), { change: did(on.pull, "undoing"), says: t("prs.reverting"), sub: unmarked(on.title) });

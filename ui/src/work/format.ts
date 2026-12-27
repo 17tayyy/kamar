@@ -149,3 +149,6 @@ export function tokenCount(n: number): string {
 export function pct(r?: number): string {
   return r === undefined ? "–" : `${Math.round(r * 100)} %`;
 }
+
+// severitySays is how much a finding of a reviewer matters, in words; one that is not known, as it comes.
+export const severitySays = (severity: string): string => (severity === "blocker" || severity === "major" || severity === "minor" ? t(`severity.${severity}`) : severity);

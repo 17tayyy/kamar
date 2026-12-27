@@ -10,6 +10,7 @@ import type { Change } from "~/data/live";
 import { pullWork, workPath, type Work } from "~/data/whole";
 import { t, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
+import { plain as unmarked } from "~/work/fold";
 import { ago } from "~/work/format";
 import { focus, mainButton, plainButton } from "./look";
 import { actPath } from "./land";
@@ -136,7 +137,7 @@ export function Talk({ pull, own }: { pull: Pull; own: boolean }) {
       if (action === "comment") return { ...a, comments: [...(a.comments || []), { author: "", body, at: now }] };
       return { ...a, reviews: [...(a.reviews || []), { author: "", body, at: now, state: action === "approve" ? "APPROVED" : "CHANGES_REQUESTED" }] };
     };
-    const took = await act(() => api(actPath(pull.pull), { action, body }), { change, says: t(says), sub: pull.title });
+    const took = await act(() => api(actPath(pull.pull), { action, body }), { change, says: t(says), sub: unmarked(pull.title) });
     if (!took && body) giveBack(key, body);
     setBusy(false);
   };

@@ -177,6 +177,8 @@ type autoStopped struct {
 	Why   string     `json:"why"`
 	Times int        `json:"times"`
 	Since autoMoment `json:"since"`
+	// Source is the repository whose key it lacks, when it is known.
+	Source string `json:"source,omitempty"`
 }
 
 // autoRun is a time something automatic ran and how it went.
@@ -533,7 +535,7 @@ func (a *autoReads) guard(g store.Guard) (autoGuard, error) {
 			return v, err
 		}
 		if alert != nil {
-			v.Stopped = &autoStopped{Key: alert.Key, Fix: alert.Fix, Why: alert.Why, Times: alert.Times, Since: a.moment(alert.Since)}
+			v.Stopped = &autoStopped{Key: alert.Key, Fix: alert.Fix, Why: alert.Why, Times: alert.Times, Since: a.moment(alert.Since), Source: alert.Source}
 		} else if v.Problem, _, err = a.Store.Flag(guards.Problem(g.ID)); err != nil {
 			return v, err
 		}

@@ -7,6 +7,7 @@ import { locale, t, type Key } from "~/i18n";
 import { projectKey, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
 import { link, navigate, useAddress, useQuery } from "~/router";
+import { plain as unmarked } from "~/work/fold";
 import { whyText } from "~/work/format";
 import { usePhone } from "~/work/phone";
 import { Clock, EndedAt, Lines, Risk } from "./BoardBits";
@@ -123,7 +124,7 @@ function Row({ row: r, group, frame, open }: { row: PrRow; group: PrGroup; frame
       <Icon aria-hidden="true" className={cn("size-3.5 shrink-0 phone:mt-1", color)} />
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-1.75 phone:items-start">
-          <span className="truncate font-medium phone:line-clamp-2 phone:whitespace-normal phone:text-app-touch">{r.title}</span>
+          <span className="truncate font-medium phone:line-clamp-2 phone:whitespace-normal phone:text-app-touch">{unmarked(r.title)}</span>
           {r.state === "draft" && group === "others" && (
             <span className="shrink-0 rounded-app-badge border border-app-line px-1.25 text-app-2xs text-app-mut leading-4 phone:mt-0.75">{t("prs.draft")}</span>
           )}

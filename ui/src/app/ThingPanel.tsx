@@ -9,6 +9,7 @@ import { t, type Key } from "~/i18n";
 import { useShortcuts } from "~/lib/keyboard";
 import { cn } from "~/lib/utils";
 import { link, navigate } from "~/router";
+import { plain as unmarked } from "~/work/fold";
 import { ago, at as whenIs, shortRepo } from "~/work/format";
 import { shelfSays } from "~/work/librarian";
 import { librarianWords } from "~/work/notices";
@@ -65,7 +66,7 @@ export function ThingPanel({ id, beside: { page, known, at: place, list, address
   const row = place?.row;
   return (
     <aside
-      aria-label={place?.title || t(kind === "release" ? "history.changes" : "history.event")}
+      aria-label={(place?.title && unmarked(place.title)) || t(kind === "release" ? "history.changes" : "history.event")}
       className={cn(
         "flex min-w-0 flex-col bg-app-bg text-app text-app-fg",
         phone ? "fixed inset-0 z-40 text-[15px]" : full ? "flex-1" : "w-app-aside shrink-0 border-app-line border-s",
@@ -199,7 +200,7 @@ function Release({ id, address }: { id: string; address: string }) {
                 {...link(historyAddress(filterOf(address), { work: p.task || `${r.repo}/${p.number}`, of: id }))}
               >
                 <span className="min-w-0 flex-1">
-                  <span className="block font-medium wrap-anywhere">{p.title || `#${p.number}`}</span>
+                  <span className="block font-medium wrap-anywhere">{(p.title && unmarked(p.title)) || `#${p.number}`}</span>
                   {!notes && p.summary && <span className="mt-0.5 block wrap-anywhere text-app-mut text-app-sm">{p.summary}</span>}
                 </span>
                 <span className="shrink-0 pt-0.5 text-app-mut text-app-sm tabular-nums">#{p.number}</span>
