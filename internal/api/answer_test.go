@@ -305,7 +305,7 @@ func TestATaskThatAsksWithADecisionIsNewsWithItsQuestionAndTheRecommended(t *tes
 	if n := h.notice("es"); n.Title != "Un trabajo te pregunta · api" || n.Body != "A or B?\nRecomendada: B" {
 		t.Errorf("notice = %+v", n)
 	}
-	if n := h.notice("en"); n.Title != "A task asks you · api" || n.Body != "A or B?\nRecommended: B" {
+	if n := h.notice("en"); n.Title != "A piece of work asks you · api" || n.Body != "A or B?\nRecommended: B" {
 		t.Errorf("notice = %+v", n)
 	}
 }

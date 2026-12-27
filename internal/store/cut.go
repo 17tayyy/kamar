@@ -319,11 +319,11 @@ func lostWords(lost string, es bool) string {
 		return lost
 	}
 	if lost == LostNoWorktree {
-		return "no tiene worktree en el ordenador que la ejecutaba"
+		return "no tiene worktree en el ordenador que lo ejecutaba"
 	}
 	dir, ok := strings.CutPrefix(lost, lostWorktree)
 	if dir, gone := strings.CutSuffix(dir, lostGone); ok && gone {
-		return "su worktree, " + dir + ", ya no está en el ordenador que la ejecutaba"
+		return "su worktree, " + dir + ", ya no está en el ordenador que lo ejecutaba"
 	}
 	return lost
 }

@@ -521,7 +521,7 @@ var Options = []Option{
 	{Key: "live_changes.every", Page: PageLooks, Advanced: true,
 		Section: SectionGeneral, Folded: true, Takes: whole(float64(config.MinLiveEvery/time.Second), float64(config.MaxLiveEvery/time.Second)),
 		En: Text{Label: "Look for live changes every", Unit: "seconds", Desc: "From 2 to 300. Less is fresher and makes git work more on the computer that runs the work."},
-		Es: Text{Label: "Mirar los cambios en directo cada", Unit: "segundos", Desc: "De 2 a 300. Menos es más al día y hace trabajar más a git en el ordenador que la ejecuta."}},
+		Es: Text{Label: "Mirar los cambios en directo cada", Unit: "segundos", Desc: "De 2 a 300. Menos es más al día y hace trabajar más a git en el ordenador que lo ejecuta."}},
 	{Key: "live_changes.max_mb", Page: PageLooks, Advanced: true,
 		Section: SectionGeneral, Folded: true, Takes: whole(1, config.MaxLiveMB),
 		En: Text{Label: "Most live diff to send", Unit: "MB", Desc: "From 1 to 16. Past it, and for binary files, only the file's name and its count of lines go."},
