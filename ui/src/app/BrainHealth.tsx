@@ -143,7 +143,7 @@ function Librarian({ data: { librarian: l, idle_weeks: weeks } }: { data: BrainH
   const runs = l.runs.slice(0, runsShown);
   return (
     <section data-librarian="">
-      <div className="mt-7 mb-2.25 flex items-start gap-3">
+      <div className="mt-7 mb-2.25 flex items-start gap-3 @max-[480px]:flex-col @max-[480px]:items-stretch @max-[480px]:gap-2">
         <div className="min-w-0 flex-1">
           <h2 className="font-semibold phone:text-app-touch">{t("knows.health.librarian")}</h2>
           <p className="text-app-mut text-app-sm">{t("knows.health.librarianDoes", { weeks })}</p>
