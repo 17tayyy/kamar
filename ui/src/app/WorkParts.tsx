@@ -6,6 +6,7 @@ import {
   CircleMinus,
   CircleX,
   Eye,
+  FileText,
   GitBranch,
   GitPullRequest,
   Layers,
@@ -902,6 +903,12 @@ export function Rail({ work: { task, pull }, project, state }: { work: Work; pro
           <a className={cn("underline decoration-app-line2 underline-offset-3", focus)} href={pull.url} rel="noreferrer" target="_blank">
             {pull.pull.split("#")[1]}
           </a>
+        </Datum>
+      )}
+      {task?.report_only && (
+        <Datum label={t("auto.f.ends")}>
+          <FileText />
+          <span className="truncate">{t("auto.ends.report")}</span>
         </Datum>
       )}
       {!task && pull && <Datum label={t("detail.author")}>{pull.author}</Datum>}

@@ -568,7 +568,7 @@ func describeRemote(out io.Writer, t remote.TaskDetail) {
 	if t.Branch != "" {
 		fmt.Fprintf(out, "task %s on %s, from %s\n", t.ID, t.Branch, base)
 	}
-	for _, rd := range t.Rounds {
+	for i, rd := range t.Rounds {
 		fmt.Fprintf(out, "round %d\n", rd.Number)
 		if rd.Turns > 0 || rd.AgentSaid != "" {
 			how := fmt.Sprintf("%d turns", rd.Turns)
@@ -576,7 +576,8 @@ func describeRemote(out io.Writer, t remote.TaskDetail) {
 				how = rd.AgentStopped + " in " + how
 			}
 			fmt.Fprintln(out, "  agent: "+how)
-			if rd.AgentSaid != "" {
+			asked := rd.AgentAsked != "" || t.Secret != "" && i == len(t.Rounds)-1
+			if rd.AgentSaid != "" && (t.Report == "" || rd.AgentStopped != "" || asked) {
 				fmt.Fprintln(out, "    says: "+strings.ReplaceAll(rd.AgentSaid, "\n", "\n          "))
 			}
 		}
@@ -619,7 +620,9 @@ func describeRemote(out io.Writer, t remote.TaskDetail) {
 			}
 		}
 	}
-	if len(t.Commits) > 0 {
+	if t.ReportOnly {
+		written(out, factory.Report{Written: t.Report, Issues: t.Issues, Unpublished: t.Unpublished})
+	} else if len(t.Commits) > 0 {
 		fmt.Fprintln(out, "commits:")
 		for _, c := range t.Commits {
 			fmt.Fprintln(out, "  "+c)

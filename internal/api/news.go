@@ -250,8 +250,9 @@ func (s *Server) stopNews(t store.Task, h happening) (happening, bool) {
 	return h, true
 }
 
-// reportOf is the name of the scheduled task or the guard a task wrote a report for, and false for one that wrote none or
-// that the user asked for by hand.
+// reportOf is what a task wrote its report for, the name of the scheduled task or the guard that made it or else its own
+// title, and false for one that wrote none, that the user had a scheduled task make by hand, or that investigates an error
+// they asked about, whose question told them already.
 func (s *Server) reportOf(t store.Task) (string, bool) {
 	switch {
 	case !t.ReportOnly:
@@ -269,8 +270,10 @@ func (s *Server) reportOf(t store.Task) (string, bool) {
 			return sc.Name, true
 		}
 		return titleLine(t.Text, 80), true
+	case t.Investigates != nil:
+		return "", false
 	}
-	return "", false
+	return "«" + titleLine(t.Text, 80) + "»", true
 }
 
 // backlog finds the tasks that went back to manual and those that wait for the user's OK to start.

@@ -203,12 +203,19 @@ var tools = []tool{
 			"decisions of product and design its agent would otherwise take alone, one per question, each with 2 to 4 " +
 			"options and the recommended one first, and write what they answer in a Decided section of the task, which " +
 			"its agent follows. For an issue of GitHub or Linear and for a loose job: what is defined with the user in a project whose " +
-			"issues are not in Linear goes in create_issue. Only when the user asked for this work: each task runs agents on their Claude plan.",
+			"issues are not in Linear goes in create_issue. What asks for an answer and not a change, such as to review, investigate or " +
+			"compare something or to say how it stands, goes with report: its text gives the questions it has to answer in a section " +
+			"headed It has to answer (Tiene que contestar), and none headed Done when, under which kamar asks its agent for a file of " +
+			"evidence for each point. What is to change after goes in another task, which names the report by its id: answering a " +
+			"report asks for the report again. Only when the user asked for this work: each task runs agents on their Claude plan.",
 		InputSchema: object([]string{"repo", "task"}, map[string]any{
 			"repo": str(repoArg + " It must be one of kamar's repositories."),
 			"task": str("What to do."),
 			"base": str("The branch to start from; default the one kamar.yaml gives, or the repository's default branch."),
-			"pr":   map[string]any{"type": "boolean", "description": "Open a draft pull request once it is done. Default true when kamar reaches GitHub, false when it does not."},
+			"pr":   map[string]any{"type": "boolean", "description": "Open a draft pull request once it is done. Default true when kamar reaches GitHub, false when it does not or with report."},
+			"report": boolean("Whether it ends with its agent's report instead of a change: it only reads the repository, runs no gates " +
+				"and opens no pull request, and the issues its report proposes, in Linear or on GitHub, wait for the user's approval in the Inbox. " +
+				"It takes neither pr nor issue: name the issue it is about in its text. Default false."),
 			"machine": str("Where it runs: \"server\" for kamar's server, the name of one of the user's computers, which " +
 				"runs it when it is on, or \"any\" for the first of them, in the user's order, that is on, has a free slot and " +
 				"takes the repository. Default the one kamar's settings give. set_machine changes it later."),
@@ -1688,6 +1695,7 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		Task    string   `json:"task"`
 		Base    string   `json:"base"`
 		PR      *bool    `json:"pr"`
+		Report  bool     `json:"report"`
 		Machine *string  `json:"machine"`
 		Start   bool     `json:"start"`
 		Issue   string   `json:"issue"`
@@ -1704,6 +1712,12 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	}
 	if strings.TrimSpace(a.Task) == "" {
 		return nil, errors.New("say what to do in task")
+	}
+	if a.Report && a.PR != nil && *a.PR {
+		return nil, errors.New("a report opens no pull request: its task changes nothing; leave out pr, or report if the task is to change code")
+	}
+	if a.Report && a.Issue != "" {
+		return nil, fmt.Errorf("a report does not carry out an issue: name %s in the task's text and leave out issue, or leave out report if the task is to do it", a.Issue)
 	}
 	if a.Issue != "" && !issueRef.MatchString(a.Issue) {
 		return nil, fmt.Errorf("issue is a Linear identifier, such as ENG-123, or a GitHub issue as owner/name#123, not %q", a.Issue)
@@ -1732,8 +1746,12 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	if a.PR == nil && s.GitHub != nil && !s.GitHub() {
 		wantsPR = false
 	}
-	t, err := s.Store.Add(store.Task{Source: r.Source, Base: base, Text: strings.TrimSpace(a.Task), Gates: gates.Parse(r.Gates),
-		WantsPR: wantsPR, Machine: machine, Placed: true, Issue: a.Issue, Start: mode, After: a.After, Chat: s.chat(ctx),
+	checks := gates.Parse(r.Gates)
+	if a.Report {
+		wantsPR, checks = false, nil
+	}
+	t, err := s.Store.Add(store.Task{Source: r.Source, Base: base, Text: strings.TrimSpace(a.Task), Gates: checks,
+		WantsPR: wantsPR, ReportOnly: a.Report, Machine: machine, Placed: true, Issue: a.Issue, Start: mode, After: a.After, Chat: s.chat(ctx),
 		State: map[bool]store.State{true: store.Queued, false: store.Backlog}[a.Start]})
 	if err != nil {
 		return nil, err
@@ -1751,21 +1769,28 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 			}
 		}
 	}
+	out := map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source)}
+	ends := ""
+	if t.ReportOnly {
+		out["report_only"], ends = true, "it ends with its agent's report, with no change nor pull request; "
+	}
 	if !a.Start && t.Start == store.Auto {
 		// Nobody is there to read the overlaps when it starts.
-		return s.warned(ctx, t, watch.OverlapsInTurn, map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "start_mode": t.Start, "after": t.After,
-			"note": "it starts on its own once the factory works alone and what it goes after is in; the user can start it before, from the app or with start_task " + t.ID}), nil
+		out["start_mode"], out["after"] = t.Start, t.After
+		out["note"] = ends + "it starts on its own once the factory works alone and what it goes after is in; the user can start it before, from the app or with start_task " + t.ID
+		return s.warned(ctx, t, watch.OverlapsInTurn, out), nil
 	}
 	if !a.Start {
-		return map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "after": t.After,
-			"note": "it waits in the backlog until the user starts it, from the app or with start_task " + t.ID}, nil
+		out["after"] = t.After
+		out["note"] = ends + "it waits in the backlog until the user starts it, from the app or with start_task " + t.ID
+		return out, nil
 	}
 	runs := "kamar serve runs it when an agent is free"
 	if t.Machine == store.AnyMachine {
 		runs = "the first computer that can take it runs it"
 	}
-	return s.warned(ctx, t, watch.OverlapsAtStart, map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "queued_ahead": ahead,
-		"note": runs + "; get_task " + t.ID + " says how it goes" + s.updating(t.Machine)}), nil
+	out["queued_ahead"], out["note"] = ahead, ends+runs+"; get_task "+t.ID+" says how it goes"+s.updating(t.Machine)
+	return s.warned(ctx, t, watch.OverlapsAtStart, out), nil
 }
 
 // warned is out, the answer to starting a task or to adding one that starts on its own, with the other work on the files
