@@ -20,7 +20,7 @@ import { Segs } from "./AutoFields";
 import { Loading } from "./Loading";
 import { focus, iconButton, mainButton, plainButton, row as barRow, touchButton } from "./look";
 import { ProjectMark } from "./ProjectMark";
-import { choiceName, Control, isWide } from "./SettingsFields";
+import { choiceName, Control, isWide, valueName } from "./SettingsFields";
 import { Projects, projectOpen } from "./Projects";
 import { ChatAccounts, ChatsOf, chatWheres, ClaudeAccounts } from "./SettingsAccounts";
 import { Connect, Machines, OneComputer, Order } from "./SettingsComputers";
@@ -433,12 +433,13 @@ function SetRow({ row, data, section }: { row: Row; data: SettingsData; section:
 function defaultOf(s: SettingNow): string {
   const { unit, default: words } = wordsOf(s);
   const v = s.default;
-  if (words) return words;
+  // Its words may be the value as kamar.yaml has it, which its list says by a name.
+  if (words && words !== v) return words;
   if (typeof v === "boolean") return t(v ? "opt.on" : "opt.off").toLowerCase();
   if (s.key === "notify.summary") return t("opt.off").toLowerCase();
   if (Array.isArray(v)) return v.map((x) => choiceName(s.key, String(x))).join(", ") || t("opt.none");
   if (typeof v === "number") return s.percent ? `${Math.round(v * 100)} %` : [v, unit].filter(Boolean).join(" ");
-  return v ? choiceName(s.key, String(v)) : t("opt.none");
+  return v ? valueName(s, String(v)) : t("opt.none");
 }
 
 function OwnSays({ own, says, data: { general } }: { own: Own; says: string; data: SettingsData }) {

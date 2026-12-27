@@ -98,6 +98,9 @@ export function choiceName(key: string, value: string): string {
   return key === "chat.permission" ? named("chat.mode." + value, value) : value;
 }
 
+// valueName is how the list of a setting says one of its values.
+export const valueName = (s: SettingNow, value: string) => (isModel(s) && value ? modelName(value) : choiceName(s.key, value));
+
 const isModel = (s: SettingNow) => s.form === "model" || s.key === "strange.model";
 const other = " other";
 
