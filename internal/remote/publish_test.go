@@ -212,6 +212,71 @@ func TestTheServerKeepsHowPublishingOnAComputerWent(t *testing.T) {
 	}
 }
 
+// A pull request that is there already does not say that the branch went up: how the push went does.
+func TestPublishingABranchThatDidNotGoUpWaitsForItsPush(t *testing.T) {
+	s, st, c, task, worker, pub := remoteDone(t)
+	if err := st.SetPR(task.ID, 12, "https://github.com/acme/api/pull/12"); err != nil {
+		t.Fatal(err)
+	}
+	var r factory.Report
+	if err := json.Unmarshal(task.Report, &r); err != nil {
+		t.Fatal(err)
+	}
+	r.MarkUnpushed("publishing: pushing kamar/x: refused")
+	data, _ := json.Marshal(r)
+	if _, err := st.DB().Exec(`UPDATE tasks SET state = ?, report = ?, error = ? WHERE id = ?`, store.NeedsHuman, string(data), r.Why, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	pub.pushing, pub.release = make(chan struct{}), make(chan struct{})
+	run(t, worker())
+	type answer struct {
+		Published
+		fail error
+	}
+	publish := func(refused error) answer {
+		t.Helper()
+		pub.mu.Lock()
+		pub.notPushed = refused
+		pub.mu.Unlock()
+		said := make(chan answer, 1)
+		go func() {
+			p, err := c.Publish(context.Background(), task.ID)
+			said <- answer{p, err}
+		}()
+		select {
+		case <-pub.pushing:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the desk was not handed the push")
+		}
+		select {
+		case early := <-said:
+			t.Errorf("publish_task answered with the push under way: %+v", early)
+		case <-time.After(2500 * time.Millisecond):
+		}
+		pub.release <- struct{}{}
+		select {
+		case a := <-said:
+			return a
+		case <-time.After(10 * time.Second):
+			t.Fatal("publish_task never answered")
+			return answer{}
+		}
+	}
+
+	if got := publish(errors.New("permission to push denied")); got.fail == nil || !strings.Contains(got.fail.Error(), "permission to push denied") {
+		t.Errorf("publish_task of a branch refused again = %+v", got)
+	}
+	if got, _ := st.Get(task.ID); s.Tools.Lacks(got) != mcp.LacksBranch || got.Publishing {
+		t.Errorf("the task whose branch was refused again lacks %q, publishing %v", s.Tools.Lacks(got), got.Publishing)
+	}
+	if got := publish(nil); got.fail != nil || got.PR != 12 || got.Publishing {
+		t.Errorf("publish_task of a branch that went up = %+v", got)
+	}
+	if got, _ := st.Get(task.ID); s.Tools.Lacks(got) != "" || got.State != store.Done {
+		t.Errorf("the task whose branch went up lacks %q and is %s", s.Tools.Lacks(got), got.State)
+	}
+}
+
 func TestPublishingATaskOfAComputerThatIsOffWaitsForIt(t *testing.T) {
 	_, st, c, task, worker, pub := remoteDone(t)
 	if _, err := st.DB().Exec(`UPDATE devices SET worked_at = ?`, time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)); err != nil {

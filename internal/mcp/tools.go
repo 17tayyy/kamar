@@ -2541,7 +2541,7 @@ func publishTask(ctx context.Context, s *Server, args json.RawMessage) (any, err
 	pr, err := s.Publish(ctx, t)
 	var away store.Elsewhere
 	if errors.As(err, &away) {
-		return s.publishedElsewhere(ctx, t.ID, away.Machine)
+		return s.publishedElsewhere(ctx, t, away.Machine)
 	}
 	if err != nil {
 		return nil, err
@@ -2552,21 +2552,27 @@ func publishTask(ctx context.Context, s *Server, args json.RawMessage) (any, err
 // publishWait is how long publish_task waits for a computer that is on to open the pull request of a task it ran.
 const publishWait = time.Minute
 
-// publishedElsewhere waits a while for the computer that ran a task to open its pull request, when that computer is
-// on, and says how it stands: open, failed, or to be opened once that computer is on.
-func (s *Server) publishedElsewhere(ctx context.Context, id, machine string) (any, error) {
+// publishedElsewhere waits a while for the computer that ran a task to open its pull request, or to push its branch when
+// t, the task as it was before it was asked to, had one already, when that computer is on. It says how that stands: done,
+// failed, or to be done once that computer is on.
+func (s *Server) publishedElsewhere(ctx context.Context, t store.Task, machine string) (any, error) {
 	on := false
 	if ms, err := s.Store.Machines(); err == nil {
 		for _, m := range ms {
 			on = on || m.Name == machine && m.Online(s.clock())
 		}
 	}
+	id, had := t.ID, t.PRURL != ""
+	does, failed, tells := "opens the pull request", "open its pull request", "get_task "+id+" says when it is open"
+	if had {
+		does, failed, tells = "updates its pull request", "update its pull request", "get_task "+id+" says unpushed while it is not"
+	}
 	pending := map[string]any{"id": id, "machine": machine, "publishing": true,
-		"note": "its branch is on " + machine + ", which is off: " + machine + " pushes it and opens the pull request once it is on; get_task " + id + " says when it is open"}
+		"note": "its branch is on " + machine + ", which is off: " + machine + " pushes it and " + does + " once it is on; " + tells}
 	if !on {
 		return pending, nil
 	}
-	pending["note"] = machine + " pushes its branch and opens the pull request; get_task " + id + " says when it is open"
+	pending["note"] = machine + " pushes its branch and " + does + "; " + tells
 	wait := s.PublishWait
 	if wait <= 0 {
 		wait = publishWait
@@ -2583,13 +2589,19 @@ func (s *Server) publishedElsewhere(ctx context.Context, id, machine string) (an
 		case <-tick.C:
 		}
 		t, err := s.Store.Get(id)
-		switch {
-		case err != nil:
+		if err != nil {
 			return nil, err
-		case t.PRURL != "":
+		}
+		if had && t.Publishing {
+			continue
+		}
+		// A pull request there already says nothing of the push: only the report does, which keeps the mark of one that failed.
+		r, _ := report(t)
+		switch {
+		case t.PRURL != "" && (!had || r.Unpushed == nil):
 			return map[string]any{"id": t.ID, "pr": t.PRNumber, "url": t.PRURL, "machine": machine}, nil
 		case !t.Publishing:
-			return nil, fmt.Errorf("task %s: %s could not open its pull request: %s", id, machine, t.Error)
+			return nil, fmt.Errorf("task %s: %s could not %s: %s", id, machine, failed, t.Error)
 		}
 	}
 }

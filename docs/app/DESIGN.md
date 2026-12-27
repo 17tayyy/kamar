@@ -203,8 +203,9 @@ again.
 - A work whose pull request could not be opened, or whose branch could not be pushed, is in Finished among what did not work
   out, whatever day it ended, with why and "Open the PR again" or "Push the branch again". Its menu has "Leave it like this",
   which takes it off the board and not off the history, and "Go on" when it was the branch: with a key in it, it never goes
-  up. With its computer off, it says that it will do it once that is on. When only the text of an open pull request could not
-  be updated, it does not count.
+  up. One a person has to look at for something else too keeps its "Try again" or "Start over" beside them. With its computer
+  off, it says that it will do it once that is on, and that kamar is on it while that is on. When only the text of
+  an open pull request could not be updated, it does not count.
 - A pull request that goes in on its own waits for nobody: it is at the end of Waits for you, under "kamar goes on with
   them", out of its number, and its menu takes it off. With a decision or a question of its work, it waits for that.
 - A long column draws more as the user goes down it, with no button.

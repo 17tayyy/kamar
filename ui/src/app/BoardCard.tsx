@@ -25,7 +25,6 @@ import {
   MachineOf,
   NotedAt,
   Priority,
-  publishingSays,
   QueuedFor,
   Ref,
   Risk,
@@ -38,7 +37,7 @@ import {
   Undefined,
   WaitsSince,
 } from "./BoardBits";
-import { actionsOf, addressOf, answerText, answerWith, isAway, publishAgain, startScheduled, type Action, type Around } from "./boardActions";
+import { actionsOf, addressOf, answerText, answerWith, isAway, publishAgain, publishingSays, startScheduled, type Action, type Around } from "./boardActions";
 import { BoardMenu } from "./BoardMenu";
 import { focus } from "./look";
 import { ProjectMark } from "./ProjectMark";
@@ -367,7 +366,7 @@ function Lacks({ ended, setting }: { ended: BoardEnded; setting: Setting }) {
           {publishingSays(ended.machine, setting.frame.computers)}
         </p>
       ) : (
-        <button className={cn(option, over, focus)} data-does="publish" onClick={() => void publishAgain(ended)} type="button">
+        <button className={cn(option, over, focus)} data-does="publish" onClick={() => void publishAgain(ended, setting.frame.computers)} type="button">
           <GitPullRequest className="size-3 shrink-0" />
           {t(ended.lacks === "branch" ? "board.menu.push" : "board.menu.publish")}
         </button>

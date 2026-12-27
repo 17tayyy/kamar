@@ -255,6 +255,22 @@ test("a work whose pull request could not be opened says why, opens it again, an
     ]);
 });
 
+test("a pull request its computer still opens is said off only when the computer is", async () => {
+  takes["/tasks/e1/publish"] = () => Response.json({ publishing: true, machine: "desk" });
+  for (const online of [true, false]) {
+    const frame = answers["/frame"] as { computers: object[] };
+    answers["/frame"] = { ...frame, computers: frame.computers.map((c) => ({ ...c, online })) };
+    await open("/");
+    await act(async () => $('[data-card="e1"] [data-does="publish"]')!.click());
+    await settle(50);
+    const says = document.body.textContent;
+    expect([says?.includes("kamar is on it…"), says?.includes("desk is off: it does it once it is on")]).toEqual([online, !online]);
+    await act(async () => root!.unmount());
+    root = undefined;
+    box.remove();
+  }
+});
+
 test("the panel of a work with no pull request offers to publish it, and to go on when its branch did not go up", async () => {
   const { deedsOf } = await import("./workActions");
   const task = { id: "e1", task: "Coupons", can_go_on: true };

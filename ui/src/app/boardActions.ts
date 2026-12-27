@@ -7,7 +7,7 @@ import { act, answered, begin, duplicateTask, moved, onTasks, sayOverlaps, undoa
 import { api } from "~/data/api";
 import { answeredOne, both, lineOf, onEnded, taken, type BoardEnded, type BoardIssue, type BoardOption, type BoardWait, type Placed } from "~/data/board";
 import { draftOf, send as sendDraft } from "~/data/drafts";
-import type { FrameData, FrameProject } from "~/data/frame";
+import type { FrameComputer, FrameData, FrameProject } from "~/data/frame";
 import { workHere } from "~/data/prs";
 import { issueWork, setupAddress, workAddress, workOf } from "~/data/whole";
 import { t, type Key } from "~/i18n";
@@ -109,13 +109,20 @@ export function tryAgain(id: string, title: string, answer = t("board.again")) {
 
 export type Lacking = Pick<BoardEnded, "task" | "title" | "machine" | "lacks">;
 
-// publishAgain has kamar open the pull request it could not, or push the branch, on the computer that has it.
-export function publishAgain({ task: id = "", title, lacks }: Lacking) {
+// publishingSays is what becomes of a pull request its computer is to open: now, or once that is on.
+export function publishingSays(machine: string | undefined, computers: FrameComputer[]): string {
+  const off = machine !== "server" && computers.find((c) => c.name === machine && !c.online);
+  return off ? t("board.publishLater", { machine: off.name }) : t("board.publishing");
+}
+
+// publishAgain has kamar open the pull request it could not, or push the branch, on the computer that has it, one of
+// computers.
+export function publishAgain({ task: id = "", title, lacks }: Lacking, computers: FrameComputer[]) {
   const sub = unmarked(title);
   return act(
     async () => {
       const took = await api<{ publishing?: boolean; machine?: string }>(`/tasks/${id}/publish`, {});
-      if (took.publishing) toast(t("board.publishLater", { machine: took.machine || "" }), { kind: "info", ms: 8_000, sub });
+      if (took.publishing) toast(publishingSays(took.machine, computers), { kind: "info", ms: 8_000, sub });
       else toast(t(lacks === "branch" ? "board.pushed" : "board.published"), { sub });
     },
     {
@@ -205,7 +212,8 @@ export function actionsOf(p: Placed, { frame, first }: Around): Action[] {
   }
   if (p.column === "waiting" && p.card.kind === "scheduled") out.push({ does: "start", label: "board.menu.start", run: () => startScheduled(p.card) });
   const lacks = p.column === "ended" && p.card.lacks ? p.card : undefined;
-  if (lacks && !lacks.publishing) out.push({ does: "publish", label: lacks.lacks === "branch" ? "board.menu.push" : "board.menu.publish", run: () => publishAgain(lacks) });
+  if (lacks && !lacks.publishing)
+    out.push({ does: "publish", label: lacks.lacks === "branch" ? "board.menu.push" : "board.menu.publish", run: () => publishAgain(lacks, frame.computers) });
   // A work that is done and only lacks its pull request has nothing to go on with, nor to start again.
   const unfinished = p.column === "ended" && p.card.kind === "failed" && !(lacks?.lacks === "pull" && lacks.state === "done") ? p.card : undefined;
   if (lacks?.lacks === "branch" && lacks.can_go_on && line) out.push({ does: "again", label: "board.menu.goOn", run: () => tryAgain(line.id, line.task, t("board.goOnPush")) });

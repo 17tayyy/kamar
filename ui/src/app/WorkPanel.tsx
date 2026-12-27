@@ -8,7 +8,7 @@ import { isAuto, type Auto } from "~/data/auto";
 import { goesIn, type Board, type BoardIssue, type BoardWait, type BoardWork, type Placed } from "~/data/board";
 import { setDraft, useDraft } from "~/data/drafts";
 import { backFrom, isNote, tabbed } from "~/data/brainPage";
-import { projectOf, type FrameData } from "~/data/frame";
+import { projectOf, type FrameComputer, type FrameData } from "~/data/frame";
 import { isThing } from "~/data/history";
 import { taskOf, type IdeaView, type IssueView } from "~/data/own";
 import { workHere } from "~/data/prs";
@@ -405,7 +405,7 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
           )}
         </div>
       )}
-      {work && deeds.length > 0 && <Foot deeds={deeds} done={done} full={full} key={id} reviewing={reviewing} work={work} />}
+      {work && deeds.length > 0 && <Foot computers={frame.computers} deeds={deeds} done={done} full={full} key={id} reviewing={reviewing} work={work} />}
     </aside>
   );
 }
@@ -542,7 +542,21 @@ function Key({ task, done }: { task: NonNullable<Work["task"]>; done: (taken?: b
 }
 
 // Foot is what can be done with the work as it stands, always in sight.
-function Foot({ work, deeds, full, reviewing, done }: { work: Work; deeds: Deed[]; full: boolean; reviewing: boolean; done: (taken?: boolean) => void }) {
+function Foot({
+  work,
+  deeds,
+  computers,
+  full,
+  reviewing,
+  done,
+}: {
+  work: Work;
+  deeds: Deed[];
+  computers: FrameComputer[];
+  full: boolean;
+  reviewing: boolean;
+  done: (taken?: boolean) => void;
+}) {
   const { task } = work;
   const [asking, setAsking] = useState(false);
   const [sure, setSure] = useState<Sure>();
@@ -712,7 +726,13 @@ function Foot({ work, deeds, full, reviewing, done }: { work: Work; deeds: Deed[
         </button>
       ),
       publish: () => (
-        <button className={look("publish")} data-deed="publish" disabled={busy || task!.publishing} onClick={() => void run(() => publishAgain(lackOf(task!)))} type="button">
+        <button
+          className={look("publish")}
+          data-deed="publish"
+          disabled={busy || task!.publishing}
+          onClick={() => void run(() => publishAgain(lackOf(task!), computers))}
+          type="button"
+        >
           {busy ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <GitPullRequest />}
           {t(task!.unpushed ? "board.menu.push" : "board.menu.publish")}
         </button>

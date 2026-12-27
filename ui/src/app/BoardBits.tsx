@@ -21,7 +21,6 @@ import type { ReactNode } from "react";
 import { PlaceIcon, placeName } from "~/components/work/MachinePicker";
 import { useTick } from "~/components/work/TaskRow";
 import type { BoardCard, BoardEnded, BoardIdea, BoardIssue, BoardPull, BoardWait, BoardWork, Placed } from "~/data/board";
-import type { FrameComputer } from "~/data/frame";
 import { locale, t, tn, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { useAgentParts } from "~/work/agents";
@@ -303,13 +302,6 @@ const colors: Record<BoardEnded["kind"], string> = {
   merged: "text-app-violet",
   done: "text-app-green",
 };
-
-// publishingSays is what becomes of a pull request its computer is to open: now, or once that is on.
-export function publishingSays(machine: string | undefined, computers: FrameComputer[]): string {
-  const name = placeOf(machine);
-  const off = !!name && computers.some((c) => c.name === name && !c.online);
-  return off ? t("board.publishLater", { machine: name }) : t("board.publishing");
-}
 
 export function EndedAs({ kind }: { kind: BoardEnded["kind"] }) {
   const says: Key = kind === "closed" || kind === "merged" ? `board.${kind}` : `frame.state.${kind}`;
