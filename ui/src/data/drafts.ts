@@ -37,6 +37,25 @@ export function keepOff(key: string) {
   if (text) setDraft(key, text);
 }
 
+// The drafts in memory stay with the tab while its page loads again, as when it goes to the login in front of kamar and
+// back, but for those that must not stay on this device.
+const inTab = "kamar.tabDrafts";
+try {
+  for (const [key, text] of JSON.parse(sessionStorage.getItem(inTab) || "[]") as [string, string][]) drafts.set(key, text);
+  sessionStorage.removeItem(inTab);
+} catch {
+  // What cannot be read is not given back.
+}
+window.addEventListener("pagehide", () => {
+  const all = [...drafts].filter(([key]) => !offDevice.has(key));
+  try {
+    if (all.length) sessionStorage.setItem(inTab, JSON.stringify(all));
+    else sessionStorage.removeItem(inTab);
+  } catch {
+    // The browser keeps nothing: they go with the page.
+  }
+});
+
 // giveBack returns to its box what was sent and not taken, before anything the user wrote there since, if it is not the
 // same.
 export function giveBack(key: string, text: string) {

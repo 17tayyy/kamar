@@ -126,6 +126,7 @@ export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
           aria-label={t("set.search")}
           autoComplete="off"
           className="h-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-app-mut phone:text-base"
+          data-passing=""
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
             if (e.key !== "Escape") return;

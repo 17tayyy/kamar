@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { locale, t } from "~/i18n";
-import { catchUp, letIn, signIn } from "~/version";
+import { catchUp, hold, letIn, signIn } from "~/version";
 import { Live, type Change, type LiveEvent, type Loaded, type Pending } from "./live";
 
 export class ApiError extends Error {
@@ -57,6 +57,15 @@ export function api<T>(path: string, body?: unknown): Promise<T> {
 
 // ask is api, saying silent when kamar does not answer.
 async function ask<T>(silent: string, path: string, body?: unknown): Promise<T> {
+  const done = body === undefined ? undefined : hold();
+  try {
+    return await request<T>(silent, path, body);
+  } finally {
+    done?.();
+  }
+}
+
+async function request<T>(silent: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = zone ? { "X-Kamar-Zone": zone } : {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const res = await fetch("/api" + path, {

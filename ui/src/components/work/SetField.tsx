@@ -90,6 +90,7 @@ export function Kept({
   useEffect(() => setTyped(undefined), [value]);
   const common = {
     ...props,
+    "data-passing": "",
     spellCheck: false,
     value: typed ?? value,
     onBlur: () => {

@@ -34,7 +34,9 @@ export const page = {
 const tried = "kamar.reloadedFor";
 const triedBuild = "kamar.reloadedForBuild";
 const mended = "kamar.reloadedForFiles";
+// signedIn is when the login was last gone to, with answered after it once kamar answered since.
 const signedIn = "kamar.signedInAt";
+const answered = " answered";
 let behind = "";
 
 // The tab's own memory, which outlives loading the page again and no other tab sees.
@@ -54,10 +56,41 @@ function remember(key: string, value: string) {
   }
 }
 
+const editable = '[contenteditable="true"], [contenteditable=""]';
+// passing are the fields that hold the page only while they have the focus: those that only look for something, and those
+// marked so, whose text is kept as they are left.
+const passing = '[type="search"], [role="search"] *, [role="combobox"], [data-passing]';
+// typed are the fields the user wrote in, which may have the only copy of what they say after the focus left them.
+const typed = new Set<Element>();
+document.addEventListener("input", (e) => e.target instanceof Element && typed.add(e.target.closest(editable) ?? e.target), true);
+
+function hasText(el: Element | null | undefined): boolean {
+  if (el instanceof HTMLInputElement) return !["checkbox", "radio", "range", "file"].includes(el.type) && el.value.trim() !== "";
+  if (el instanceof HTMLTextAreaElement) return el.value.trim() !== "";
+  return !!el?.matches(editable) && (el.textContent || "").trim() !== "";
+}
+
+// held is how much of what the user did only this page has: its boxes are empty, and kamar does not have it yet.
+let held = 0;
+
+// hold keeps the page from loading again by itself until what it gives is called.
+export function hold(): () => void {
+  held++;
+  let over = false;
+  return () => {
+    if (!over) held--;
+    over = true;
+  };
+}
+
+// writing says whether the user would lose something: what they just sent, or what a field says, with the focus in it or
+// not.
 function writing(): boolean {
+  if (held) return true;
   const el = document.activeElement;
-  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return el.value.trim() !== "";
-  return !!el?.closest('[contenteditable="true"], [contenteditable=""]') && (el.textContent || "").trim() !== "";
+  if (hasText(el?.closest(editable) ?? el)) return true;
+  for (const field of typed) if (!field.isConnected) typed.delete(field);
+  return [...typed].some((field) => hasText(field) && !field.matches(passing));
 }
 
 // leave loads the page again, unless the user is writing: then once they come back to it, or leave it, with nothing written.
@@ -102,18 +135,20 @@ export function catchUpBuild(now: Kept) {
 }
 
 // signIn takes the user to the login in front of kamar, by the page itself, and back to it, unless they are writing. Only
-// once until kamar answers again: when the login lets the page through and not what it asks for, it would go round.
+// once until kamar answers again: when the login lets the page through and not what it asks for, it would go round. Nor
+// again right after, as the login may let through only some of what the page asks for.
 export function signIn() {
-  if (remembered(signedIn) || writing()) return;
+  const last = remembered(signedIn);
+  if (last && (!last.endsWith(answered) || Date.now() - parseInt(last) < 60_000)) return;
+  if (writing()) return;
   remember(signedIn, String(Date.now()));
   page.reload();
 }
 
-// letIn says that kamar answered, for a login that ends later to be gone to again. Not right after the last time, as the
-// login may let through only some of what the page asks for.
+// letIn says that kamar answered since the login was last gone to, for one that ends later to be gone to again.
 export function letIn() {
-  const at = remembered(signedIn);
-  if (at && Date.now() - Number(at) > 60_000) remember(signedIn, "");
+  const last = remembered(signedIn);
+  if (last && !last.endsWith(answered)) remember(signedIn, last + answered);
 }
 
 // reloadOnMissingFiles loads the page again when a part of the app that comes apart from the rest does not load, as
