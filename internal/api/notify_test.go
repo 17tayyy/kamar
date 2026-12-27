@@ -150,7 +150,7 @@ func TestNotifyingTheUser(t *testing.T) {
 	if code, body := k.do("POST", "/api/push/test", "{}"); code != 200 || !strings.Contains(body, `"sent":1`) {
 		t.Fatalf("a test: %d %s", code, body)
 	}
-	if got := ps.take(); len(got) != 1 || got[0].Title != "Kamar te avisará aquí" || got[0].URL != "/settings" {
+	if got := ps.take(); len(got) != 1 || got[0].Title != "kamar te avisará aquí" || got[0].URL != "/settings" {
 		t.Fatalf("the test reached the device as %+v", got)
 	}
 
@@ -193,7 +193,7 @@ func TestNotifyingTheUser(t *testing.T) {
 	events := next(func(e Event) bool { return e.Type == "notify" })
 	last := events[len(events)-1]
 	data, _ := json.Marshal(last.Data)
-	if !strings.Contains(string(data), `"title":"Strange proposes 2 tasks"`) || !strings.Contains(string(data), `"body":"The cache is slow"`) ||
+	if !strings.Contains(string(data), `"title":"Strange proposes 2 pieces of work"`) || !strings.Contains(string(data), `"body":"The cache is slow"`) ||
 		!strings.Contains(string(data), `"looking":true`) || !strings.Contains(string(data), `"url":"/?work=wait:proposal:`) {
 		t.Errorf("the app heard %s", data)
 	}

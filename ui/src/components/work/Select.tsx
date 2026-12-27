@@ -18,6 +18,7 @@ export function Select({
   label,
   align = "left",
   className,
+  popup,
   disabled,
   icon,
   finalFocus,
@@ -28,6 +29,8 @@ export function Select({
   label?: string;
   align?: "left" | "right";
   className?: string;
+  // popup is the look of its list, when it is not that of the pages of before.
+  popup?: string;
   disabled?: boolean;
   icon?: ReactNode;
   // finalFocus says whether the focus goes back to it as its list closes: always, when it says nothing.
@@ -40,7 +43,7 @@ export function Select({
         <span className="truncate">{options.find((o) => o.value === value)?.label ?? value}</span>
         <ChevronDown className="text-muted-foreground" />
       </MenuTrigger>
-      <MenuPopup align={align === "right" ? "end" : "start"} finalFocus={finalFocus}>
+      <MenuPopup align={align === "right" ? "end" : "start"} className={popup} finalFocus={finalFocus}>
         <MenuRadioGroup onValueChange={(v) => onChange(String(v))} value={value}>
           {options.map((o) => (
             <MenuRadioItem key={o.value} value={o.value}>

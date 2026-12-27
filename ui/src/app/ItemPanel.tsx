@@ -21,7 +21,7 @@ import { behind, startIssue } from "./boardActions";
 import { Captures, take, useFiles } from "./Captures";
 import type { Choice } from "./Choose";
 import { Add, Answered, Editable, EditablePoint, isField, Unsaved, useWritten } from "./Editable";
-import { focus } from "./look";
+import { focus, headline } from "./look";
 import {
   dropCapture,
   dropIdea,
@@ -46,7 +46,6 @@ const pressed =
   "flex h-8 min-w-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-app-row px-3 font-medium disabled:cursor-default disabled:opacity-42 phone:h-app-touch phone:text-app-touch [&>svg]:size-3.5";
 const main = cn(pressed, "flex-1 bg-app-primary text-app-primary-fg hover:opacity-88", focus);
 const plain = cn(pressed, "border border-app-line bg-app-card hover:bg-app-hov", focus);
-const headline = "text-pretty font-semibold leading-[1.32] tracking-[-.016em] wrap-anywhere";
 // A line the user broke stays broken: what they write is no Markdown of theirs.
 const said = cn(prose, "py-0.5 [&_p]:whitespace-pre-line");
 
@@ -72,7 +71,7 @@ export function ItemPanel(props: ItemProps) {
   if (!view)
     return (
       <Sheet full={full}>
-        <h2 className={cn("mb-1.75", full ? "text-[22px]" : "text-lg", headline)}>{placed && unmarked(placed.card.title)}</h2>
+        <h2 className={cn("mb-1.75", headline)}>{placed && unmarked(placed.card.title)}</h2>
       </Sheet>
     );
   if (item.is === "idea") return <Idea {...props} idea={view as IdeaView} />;
@@ -263,7 +262,7 @@ function Idea({ idea, item, frame, full, phone, open, done }: ItemProps & { idea
         onSave={isOpen ? (text) => editIdea(idea.id, { text }) : undefined}
         value={idea.text}
       >
-        <h2 className={cn("mb-1.75", full ? "text-[22px]" : "text-lg", headline)}>{unmarked(title)}</h2>
+        <h2 className={cn("mb-1.75", headline)}>{unmarked(title)}</h2>
         <Meta>
           <span className="flex items-center gap-1.25">
             <From />
@@ -528,16 +527,8 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
         </OwnRail>
       }
     >
-      <Editable
-        className={cn("font-semibold", full ? "text-[22px]" : "text-lg")}
-        draft={draft("title")}
-        line
-        name={t("own.title")}
-        needed
-        onSave={can((title: string) => save({ title }))}
-        value={issue.title}
-      >
-        <h2 className={cn("mb-1.75", full ? "text-[22px]" : "text-lg", headline)}>{unmarked(issue.title)}</h2>
+      <Editable className={headline} draft={draft("title")} line name={t("own.title")} needed onSave={can((title: string) => save({ title }))} value={issue.title}>
+        <h2 className={cn("mb-1.75", headline)}>{unmarked(issue.title)}</h2>
       </Editable>
       <Meta>
         <Ref card={{ title: "", issue: ref, issue_kind: "kamar" }} />
@@ -837,7 +828,7 @@ function LabelsEdited({ labels, known, boxes: [next, ...others], add, remove, wr
         <Label key={l} name={l}>
           <button
             aria-label={t("own.remove", { name: l })}
-            className={cn("-me-1 grid size-4.5 cursor-pointer place-items-center rounded-[4px] text-app-mut hover:bg-app-hov hover:text-app-fg phone:size-8", focus)}
+            className={cn("-me-1 grid size-4.5 cursor-pointer place-items-center rounded-app-mark text-app-mut hover:bg-app-hov hover:text-app-fg phone:size-8", focus)}
             onClick={() => remove(l)}
             type="button"
           >
@@ -970,7 +961,7 @@ function Theirs({ issue, placed, frame, full, open }: ItemProps & { issue: Issue
         </dl>
       }
     >
-      <h2 className={cn("mb-1.75", full ? "text-[22px]" : "text-lg", headline)}>{unmarked(issue.title)}</h2>
+      <h2 className={cn("mb-1.75", headline)}>{unmarked(issue.title)}</h2>
       <Meta>
         <Ref card={{ title: "", issue: issue.ref, issue_kind: issue.kind }} />
         {issue.url && (
@@ -1020,7 +1011,7 @@ function Wait({ placed, full }: { placed?: Placed; full: boolean }) {
       }
       full={full}
     >
-      <h2 className={cn("mb-1.75", full ? "text-[22px]" : "text-lg", headline)}>{unmarked(card.title)}</h2>
+      <h2 className={cn("mb-1.75", headline)}>{unmarked(card.title)}</h2>
       <Meta>
         <span>{t(`board.${kind}`)}</span>
         {card.repo && card.repo !== card.title && <span>{card.repo}</span>}

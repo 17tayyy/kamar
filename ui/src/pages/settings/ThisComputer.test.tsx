@@ -41,7 +41,7 @@ test("the desktop app's computer is connected and starts to run tasks", async ()
   answer = (m) => ({ state: m.action === "enable" ? { ...state, enabled: true, machine: "desk" } : state });
   await show(<ThisComputer machines={[]} />);
   expect(box.querySelector<HTMLInputElement>('[aria-label="Name"]')!.value).toBe("desk");
-  await press("Use this computer for tasks");
+  await press("Use this computer for work");
   expect(asked.at(-1)).toMatchObject({ action: "enable", machine: "desk", token: "made-up", slots: 3 });
   expect(box.textContent).toContain("Starting as desk");
 });
@@ -51,8 +51,8 @@ test("stopping it says first which tasks it would cancel", async () => {
   answer = (m) => ({ state: m.action === "disable" ? (m.force ? state : { ...on, tasks: 2 }) : on });
   await show(<ThisComputer machines={[]} />);
   await press("Stop using it");
-  expect(box.textContent).toContain("It is running 2 tasks");
+  expect(box.textContent).toContain("It is running 2 pieces of work");
   await press("Cancel them and stop");
   expect(asked.at(-1)).toMatchObject({ action: "disable", force: true });
-  expect(box.textContent).toContain("Use this computer for tasks");
+  expect(box.textContent).toContain("Use this computer for work");
 });

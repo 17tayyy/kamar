@@ -3,7 +3,6 @@ import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode 
 import { KamarMark } from "~/components/KamarMark";
 import { PageBoundary } from "~/components/PageBoundary";
 import { Toaster } from "~/components/Toast";
-import { Button } from "~/components/ui/button";
 import { ContextMenuHost } from "~/components/work/ContextMenu";
 import { MoveTask } from "~/components/work/MoveTask";
 import { NewTask } from "~/components/work/NewTask";
@@ -29,7 +28,7 @@ import { usePhone } from "~/work/phone";
 import { Choose } from "./Choose";
 import { Idea } from "./Idea";
 import { Loading } from "./Loading";
-import { badge, focus, iconButton, popRow, row, touchButton } from "./look";
+import { badge, focus, iconButton, mainButton, menu, notices, plainButton, popRow, row, touchButton } from "./look";
 import { LandSure } from "./LandSure";
 import { appPages, tabs, type AppPage, type Whole } from "./pages";
 import { useNote, type Writing } from "./noting";
@@ -69,7 +68,7 @@ function Key({ children }: { children: string }) {
   return (
     <kbd
       aria-hidden="true"
-      className="grid h-4.25 min-w-4.25 shrink-0 place-items-center rounded border border-app-line bg-app-card px-1 font-medium font-sans text-app-2xs text-app-mut"
+      className="grid h-4.25 min-w-4.25 shrink-0 place-items-center rounded-app-mark border border-app-line bg-app-card px-1 font-medium font-sans text-app-2xs text-app-mut"
     >
       {children}
     </kbd>
@@ -131,7 +130,7 @@ const toggles = (pop: Pop, of: Pop, setPop: (pop: Pop) => void) => ({
 
 function Bar({ frame, pages, path, project, pop, setPop, onSearch, onIdea, noting }: Parts) {
   return (
-    <nav aria-label="Kamar" className="flex w-app-side shrink-0 flex-col" id="sidebar">
+    <nav aria-label="kamar" className="flex w-app-side shrink-0 flex-col" id="sidebar">
       <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto py-3 ps-2.5 pe-2 [scrollbar-width:none]">
         <div className="mb-2 flex h-app-row shrink-0 items-center gap-2.25 px-2 font-semibold text-sm">
           <KamarMark className="size-4.5" />
@@ -497,12 +496,12 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   if (!loaded.data)
     return (
       <Message icon={PlugZap} text={loaded.error!} title={t("frame.failedAll")}>
-        <Button className="phone:h-app-touch" onClick={() => again("/frame")}>
+        <button className={cn(mainButton, focus)} onClick={() => again("/frame")} type="button">
           {t("gate.retry")}
-        </Button>
-        <Button className="phone:h-app-touch" onClick={goBefore} variant="outline">
+        </button>
+        <button className={cn(plainButton, focus)} onClick={goBefore} type="button">
           {t("frame.before")}
-        </Button>
+        </button>
       </Message>
     );
   // What is shown is old when kamar answers with an error, and not only when it does not answer.
@@ -589,9 +588,9 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
       <Sure />
       <MoveTask />
       <StartPanel />
-      <ContextMenuHost />
+      <ContextMenuHost look={menu} />
       {/* Over the tabs of a phone, and over what can be done with what is open beside the board. */}
-      <Toaster className={phone ? "mb-app-tabs" : work || noting ? "mb-14" : undefined} />
+      <Toaster className={cn(notices, phone ? "mb-app-tabs" : (work || noting) && "mb-14")} />
     </div>
   );
 }

@@ -153,7 +153,7 @@ export const es: Record<keyof typeof en, string> = {
   "prs.withClosed": "Cerrados sin mergear",
   "prs.older": "Ver los de antes",
   "prs.loading": "Trayendo los de antes…",
-  "prs.retry": "No se han podido traer los de antes. Reintentar",
+  "prs.retry": "No se han podido traer los de antes. Volver a intentarlo",
   "prs.not.conflicts": "Tiene conflictos con su base: hay que resolverlos antes",
   "prs.not.review": "GitHub pide antes una revisión que lo apruebe",
   "prs.not.closed": "Está cerrado: ábrelo antes otra vez",

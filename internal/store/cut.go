@@ -319,11 +319,11 @@ func lostWords(lost string, es bool) string {
 		return lost
 	}
 	if lost == LostNoWorktree {
-		return "no tiene worktree en el ordenador que la ejecutaba"
+		return "no tiene worktree en el ordenador que lo ejecutaba"
 	}
 	dir, ok := strings.CutPrefix(lost, lostWorktree)
 	if dir, gone := strings.CutSuffix(dir, lostGone); ok && gone {
-		return "su worktree, " + dir + ", ya no está en el ordenador que la ejecutaba"
+		return "su worktree, " + dir + ", ya no está en el ordenador que lo ejecutaba"
 	}
 	return lost
 }
@@ -394,9 +394,9 @@ func cutStop(why, machine string, c cutReport, unheard string, w Writing) cutDec
 		where = clipRunes(machine, 80)
 	}
 	look := cutOption{Label: w.pick("I'll look at it myself", "Lo miro yo"),
-		Effect: w.pick("The task waits as it is; its agent goes on only with what you tell it.", "La tarea espera como está; su agente solo sigue con lo que tú le digas."), Do: "look"}
-	cancel := cutOption{Label: w.pick("Cancel the task", "Cancelar la tarea"),
-		Effect: w.pick("The task ends cancelled, with its worktree and branch left as they are.", "La tarea acaba cancelada, y su worktree y su rama se quedan como están."), Do: "cancel"}
+		Effect: w.pick("The work waits as it is; its agent goes on only with what you tell it.", "El trabajo espera como está; su agente solo sigue con lo que tú le digas."), Do: "look"}
+	cancel := cutOption{Label: w.pick("Cancel the work", "Cancelar el trabajo"),
+		Effect: w.pick("The work ends cancelled, with its worktree and branch left as they are.", "El trabajo acaba cancelado, y su worktree y su rama se quedan como están."), Do: "cancel"}
 	told, say := "", CutGoOn
 	if unheard != "" {
 		told = w.pick(" It had not heard what it was told last: ", " No había oído lo último que se le dijo: ") + clipRunes(strings.Join(strings.Fields(unheard), " "), 200)
@@ -406,7 +406,7 @@ func cutStop(why, machine string, c cutReport, unheard string, w Writing) cutDec
 	case !c.session():
 		return cutDecision{
 			Question: w.pick("The computer running it stopped before its agent started, so kamar has nothing to have it go on from. What now?",
-				"El ordenador que la ejecutaba se paró antes de que empezara su agente, así que kamar no tiene desde dónde seguir. ¿Qué hacemos?"),
+				"El ordenador que lo ejecutaba se paró antes de que empezara su agente, así que kamar no tiene desde dónde seguir. ¿Qué hacemos?"),
 			Context:     clipRunes(why+"."+told, 400),
 			Options:     []cutOption{look, cancel},
 			Recommended: 1,
@@ -414,17 +414,17 @@ func cutStop(why, machine string, c cutReport, unheard string, w Writing) cutDec
 	case c.Lost != "":
 		return cutDecision{
 			Question: w.pick("The computer running it stopped, and what its agent did there is gone. What now?",
-				"El ordenador que la ejecutaba se paró, y lo que hizo allí su agente ya no está. ¿Qué hacemos?"),
-			Context:     clipRunes(why+"; "+lostWords(c.Lost, w.Spanish)+w.pick(", so going on with it takes a new task.", ", así que para seguir hace falta una tarea nueva.")+told, 400),
+				"El ordenador que lo ejecutaba se paró, y lo que hizo allí su agente ya no está. ¿Qué hacemos?"),
+			Context:     clipRunes(why+"; "+lostWords(c.Lost, w.Spanish)+w.pick(", so going on with it takes new work.", ", así que para seguir hace falta un trabajo nuevo.")+told, 400),
 			Options:     []cutOption{look, cancel},
 			Recommended: 1,
 		}
 	}
 	return cutDecision{
-		Question: w.pick("The computer running it stopped again in the round kamar had go on by itself. How does the task go on?",
-			"El ordenador que la ejecutaba se volvió a parar en la ronda con la que kamar ya había seguido sola. ¿Cómo sigue la tarea?"),
-		Context: clipRunes(why+w.pick(". kamar has a task go on by itself once a round; what its agent did is still on ",
-			". kamar sigue sola con una tarea una vez por ronda; lo que hizo su agente sigue en ")+where+"."+told, 400),
+		Question: w.pick("The computer running it stopped again in the round kamar had go on by itself. How does the work go on?",
+			"El ordenador que lo ejecutaba se volvió a parar en la ronda con la que kamar ya había seguido solo. ¿Cómo sigue el trabajo?"),
+		Context: clipRunes(why+w.pick(". kamar has work go on by itself once a round; what its agent did is still on ",
+			". kamar sigue solo con un trabajo una vez por ronda; lo que hizo su agente sigue en ")+where+"."+told, 400),
 		Options: []cutOption{
 			{Label: w.pick("Go on where it was", "Seguir donde estaba"),
 				Effect: fmt.Sprintf(w.pick("Its agent goes on in its session on %s once that computer answers again.", "Su agente sigue en su sesión en %s cuando ese ordenador vuelva a responder."), where),

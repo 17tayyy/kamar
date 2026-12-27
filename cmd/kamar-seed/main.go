@@ -185,7 +185,7 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 		}, Recommended: 1}
 	question := farewell.Text()
 	asks := factory.Report{Question: question, Decision: &farewell, Rounds: []factory.Round{{Number: 1, Asked: question,
-		Agent: agent.Result{Text: "Two ways to say goodbye fit.\n\nQUESTION FOR THE USER\n" + question, Turns: 4, SessionID: "seed-asks"}}}}
+		Agent: agent.Result{Text: "Two ways to say goodbye fit.", Turns: 4, SessionID: "seed-asks"}}}}
 	if err := ended("asks", "Say goodbye in Spanish too", machine, store.Waiting, asks, ""); err != nil {
 		return got, err
 	}
@@ -577,7 +577,7 @@ func seedTrust(s *store.Store, got *Seeded, data, source string, now time.Time) 
 		return err
 	}
 	question := "Should it say ciao or buongiorno?"
-	asked := factory.Round{Number: 1, Asked: question, Agent: said("QUESTION FOR THE USER\n"+question, 0.46)}
+	asked := factory.Round{Number: 1, Asked: question, Agent: said("Two greetings fit in Italian.", 0.46)}
 	answered, err := run("answered", "Greet in Italian", 20*time.Hour, 25*time.Minute,
 		step{state: store.Waiting, rounds: []factory.Round{asked}},
 		step{state: store.Done, reply: "ciao", rounds: []factory.Round{asked,

@@ -399,6 +399,26 @@ test("the pages of before with no section yet are found by their name in both se
   }
 });
 
+test("what a setting came with is said as its list says it", async () => {
+  const now = settingsDouble();
+  for (const [key, was, value] of [
+    ["agents.task.effort", "medium", "low"],
+    ["agents.task.model", "claude-opus-5-5", "claude-haiku-5-5"],
+  ]) {
+    const s = now.agents.settings.find((o) => o.key === key)!;
+    // Their words are the value, as kamar answers them.
+    Object.assign(s, { default: was, value, changed: true, en: { ...s.en, default: was } });
+  }
+  const rounds = now.agents.settings.find((o) => o.key === "rounds")!;
+  Object.assign(rounds, { changed: true, en: { ...rounds.en, default: "Two of them" } });
+  answers["/settings/window"] = now;
+  await open("/?settings=agents");
+  expect($('[data-row="agents-task-effort"] [data-says="default"]')!.textContent).toBe("As kamar comes: Medium");
+  expect($('[data-row="agents-task-model"] [data-says="default"]')!.textContent).toBe("As kamar comes: Opus 5.5");
+  // What has words of its own goes on after the colon, as "on" and "off" do.
+  expect($('[data-row="rounds"] [data-says="default"]')!.textContent).toBe("As kamar comes: two of them");
+});
+
 test("a fold says how many settings it has and how many are not as kamar comes", async () => {
   await open("/?settings=general");
   expect($("[data-fold]")!.textContent).toContain("5 settings · 1 changed");

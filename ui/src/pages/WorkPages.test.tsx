@@ -351,22 +351,22 @@ test("a task that waits for a person or for an answer can be cancelled from its 
         <StopTask />
       </>,
     );
-    const open = [...document.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.trim() === "Cancel the task");
+    const open = [...document.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.trim() === "Cancel the work");
     expect(open, state).toBeDefined();
     await act(async () => open!.click());
     const dialog = document.querySelector<HTMLElement>("[role=dialog]")!;
-    expect(dialog.getAttribute("aria-label")).toBe("Cancel the task");
+    expect(dialog.getAttribute("aria-label")).toBe("Cancel the work");
     expect([...dialog.querySelectorAll("button")].map((b) => b.textContent?.trim())).toContain("Keep it");
     await type(dialog.querySelector("textarea")!, "not worth it");
     await act(async () => {
-      [...dialog.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.trim() === "Cancel the task")!.click();
+      [...dialog.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.trim() === "Cancel the work")!.click();
       await vi.advanceTimersByTimeAsync(50);
     });
     expect(cancelled, state).toEqual(["not worth it"]);
   }
   answers = (path) => (path === "/tasks/t1" ? task("t1", "done", { ended: "2026-01-02T10:00:00Z", asked: "A or B?" }) : work(path));
   await show(<pages.TaskPage id="t1" />);
-  expect([...document.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Cancel the task")).toBe(false);
+  expect([...document.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Cancel the work")).toBe(false);
 });
 
 test("tasks that wait for a person or for an answer, picked in the list, are cancelled together", async () => {
@@ -391,7 +391,7 @@ test("tasks that wait for a person or for an answer, picked in the list, are can
   for (const id of ["h1", "w1"]) await act(async () => document.querySelector<HTMLElement>(`a[href="/tasks/${id}"] [role=checkbox]`)!.click());
   await act(async () => [...document.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.trim() === "Stop 2")!.click());
   const dialog = document.querySelector<HTMLElement>("[role=dialog]")!;
-  expect(dialog.getAttribute("aria-label")).toBe("Stop 2 tasks");
+  expect(dialog.getAttribute("aria-label")).toBe("Stop 2 pieces of work");
   await act(async () => {
     [...dialog.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.trim() === "Stop 2")!.click();
     await vi.advanceTimersByTimeAsync(50);

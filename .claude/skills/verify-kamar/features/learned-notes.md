@@ -16,7 +16,7 @@ or tells again one they had forgotten, is dropped with that reason ([corrected n
 - The setting: Settings › Brain › How it works, "Learn from each task" and, under it, the one that keeps what tasks learn
   without asking (`review_notes` in kamar.yaml, on unless false).
 - The task's page, in its Summary tab: the block "What it learned", each note with "Kept in your brain" (a link to the
-  note in Settings › Brain), "Dropped" with "Why: …", or "Kamar is reviewing it".
+  note in Settings › Brain), "Dropped" with "Why: …", or "kamar is reviewing it".
 - The brain: the kept note on the project's shelf, with no proposal waiting for it.
 - The proposals: `GET /proposals` has those that wait for the user, and `GET /proposals?all=1` every one, with those that
   wait for the reviewer and those it settled, each item with what came of it.

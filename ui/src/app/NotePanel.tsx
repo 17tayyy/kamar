@@ -16,13 +16,13 @@ import type { Beside } from "./beside";
 import { placeName, Whose } from "./Brain";
 import { kindLook, noteActions, noteHere, placeAt } from "./brainView";
 import { Loading } from "./Loading";
-import { focus, mainButton, plainButton } from "./look";
+import { focus, headline, mainButton, plainButton } from "./look";
 import { Changes } from "./NoteChanges";
 import { backTo, correctNote, fixKey, forgetNote, recoverNote, rewriteAgain, teachInstead, undoCorrection } from "./noteSaid";
 import { leaveField, PanelTop, useFocusBack } from "./PanelTop";
 import { whoDid } from "./Past";
 import { StateIcon, taskStanding } from "./StateIcon";
-import { box, field, H3, item, Point } from "./WorkParts";
+import { box, field, H3, item, Point, Unread } from "./WorkParts";
 
 interface Props {
   id: string;
@@ -97,7 +97,7 @@ export function NotePanel({ id, beside: { page, known, at: place, list, total, a
   const at = placeAt(list, id, address);
   const foot = cn(
     "flex shrink-0 gap-2 border-app-line border-t px-5 py-2.75 phone:px-4 phone:pt-2.5 phone:pb-[calc(12px+env(safe-area-inset-bottom))]",
-    wide && !phone && "mx-auto w-full max-w-198 px-9",
+    wide && !phone && "justify-end [&>*]:min-w-30 [&>*]:flex-none",
   );
   const step = (by: number) => {
     const next = at < 0 ? undefined : list[at + by];
@@ -216,7 +216,7 @@ function Missing({ never, name, path, why }: { never: boolean; name: string; pat
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-app-mut" role="alert">
       <Icon className="size-5" />
-      <p className="wrap-anywhere">{never ? t("knows.never") : why}</p>
+      <p>{never ? t("knows.never") : <Unread why={why} />}</p>
       {never ? (
         <a
           className={cn(plainButton, focus)}
@@ -234,7 +234,7 @@ function Missing({ never, name, path, why }: { never: boolean; name: string; pat
   );
 }
 
-const Title = ({ children }: { children: string }) => <h2 className="mb-2.5 text-pretty font-semibold text-lg leading-[1.32] tracking-[-.016em] wrap-anywhere">{children}</h2>;
+const Title = ({ children }: { children: string }) => <h2 className={cn("mb-1.75", headline)}>{children}</h2>;
 
 interface FixProps {
   text: string;
@@ -596,7 +596,7 @@ function More({ note: n, address }: { note: NoteWhole; address: string }) {
     <div className="mt-5.5" data-more="">
       <button
         aria-expanded={open}
-        className={cn("flex cursor-pointer items-center gap-1.5 font-semibold text-app-sm phone:min-h-app-touch phone:text-sm", focus)}
+        className={cn("flex cursor-pointer items-center gap-1.5 font-semibold text-app-sm phone:min-h-app-touch phone:text-app-touch", focus)}
         onClick={() => setOpen(!open)}
         type="button"
       >

@@ -12,7 +12,7 @@ import { usePhone } from "~/work/phone";
 import { Bars, Dot, Projects, StartChip, Switch } from "./AutoBits";
 import { actionsOfAuto, dateOf, dayText, hourOf, runSays, switchOn, whenSays } from "./autoView";
 import { BoardMenu } from "./BoardMenu";
-import { focus, iconButton, mainButton } from "./look";
+import { focus, heading, iconButton, mainButton } from "./look";
 
 const box = "overflow-hidden rounded-app-card border border-app-line bg-app-card shadow-app";
 const weekday = new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" });
@@ -34,7 +34,7 @@ function Due({ due: d, name, daily }: { due: AutoDue; name: string; daily: boole
     <a
       aria-current={work === id || of === id || undefined}
       className={cn(
-        "flex h-5.75 w-full min-w-0 items-center gap-1.25 rounded-[5px] px-1.5 font-medium text-app-xs hover:bg-app-hov aria-[current=true]:ring-1 aria-[current=true]:ring-app-fg phone:h-9",
+        "flex h-5.75 w-full min-w-0 items-center gap-1.25 rounded-app-badge px-1.5 font-medium text-app-xs hover:bg-app-hov aria-[current=true]:ring-1 aria-[current=true]:ring-app-fg phone:h-9",
         d.run || daily ? "text-app-mut" : "bg-app-gray-soft text-app-fg2",
         focus,
       )}
@@ -54,11 +54,15 @@ function Week({ week, data }: { week: AutoDay[]; data: Auto }) {
   const of = new Map(data.schedules.map((s) => [s.id, s]));
   const daily = ({ when: { kind, days, every } }: AutoSchedule) => (kind === "week" ? days?.length === 7 : kind === "every" && (every === "1d" || !!every?.endsWith("h")));
   return (
-    <section aria-label={t("auto.week")} className={cn(box, "grid grid-cols-7 phone:flex phone:overflow-x-auto [scrollbar-width:none]")} data-week="">
+    <section
+      aria-label={t("auto.week")}
+      className={cn(box, "grid grid-cols-7 @max-[480px]:flex @max-[480px]:overflow-x-auto phone:flex phone:overflow-x-auto [scrollbar-width:none]")}
+      data-week=""
+    >
       {week.map((d, i) => (
         <div
           className={cn(
-            "relative flex min-h-23 min-w-0 flex-col gap-1 border-app-line border-s px-1.75 pt-2 pb-2.25 first:border-s-0 phone:shrink-0 phone:basis-29.5",
+            "relative flex min-h-23 min-w-0 flex-col gap-1 border-app-line border-s px-1.75 pt-2 pb-2.25 first:border-s-0 @max-[480px]:shrink-0 @max-[480px]:basis-20 phone:shrink-0 phone:basis-29.5!",
             !i && "bg-app-soft",
           )}
           data-day={d.day}
@@ -92,7 +96,7 @@ function Row({ item, today, frame }: { item: AutoItem; today: string; frame: Fra
   return (
     <div
       aria-current={work === id || from === id || undefined}
-      className="relative grid w-full cursor-pointer grid-cols-[34px_minmax(0,1.5fr)_84px_minmax(0,1fr)_28px] items-center gap-3 border-app-line border-b py-2.75 ps-3.5 pe-2.5 last:border-b-0 hover:bg-app-hov aria-[current=true]:bg-app-sel @max-[760px]:grid-cols-[34px_minmax(0,1fr)_84px_28px] phone:grid-cols-[38px_minmax(0,1fr)_44px]! phone:gap-2.75 phone:py-2 phone:ps-3.25 phone:pe-1"
+      className="relative grid w-full cursor-pointer grid-cols-[34px_minmax(0,1.5fr)_84px_minmax(0,1fr)_28px] items-center gap-3 border-app-line border-b py-2.75 ps-3.5 pe-2.5 last:border-b-0 hover:bg-app-hov aria-[current=true]:bg-app-sel @max-[760px]:grid-cols-[34px_minmax(0,1fr)_84px_28px] @max-[480px]:grid-cols-[34px_minmax(0,1fr)_28px] @max-[480px]:gap-2 @max-[480px]:ps-2.5 @max-[480px]:pe-1 phone:grid-cols-[38px_minmax(0,1fr)_44px]! phone:gap-2.75! phone:py-2 phone:ps-3.25! phone:pe-1"
       data-row={id}
       {...contextMenu(menu)}
       onClick={(e) => {
@@ -114,7 +118,7 @@ function Row({ item, today, frame }: { item: AutoItem; today: string; frame: Fra
       </div>
       {!phone && (
         <>
-          <span className={cn("flex justify-end", dim)}>
+          <span className={cn("flex justify-end @max-[480px]:hidden", dim)}>
             <Bars runs={of.runs} />
           </span>
           <div className={cn("min-w-0 text-app-sm @max-[760px]:hidden", dim)} data-last="">
@@ -150,8 +154,9 @@ function Row({ item, today, frame }: { item: AutoItem; today: string; frame: Fra
 function List({ title, sub, items, today, frame }: { title: string; sub: string; items: AutoItem[]; today: string; frame: FrameData }) {
   if (!items.length) return null;
   return (
-    <section>
-      <h2 className="mt-7 mb-2.25 flex items-center gap-2 font-semibold phone:text-app-touch">
+    // With no week over it, it begins where the first of the other pages does.
+    <section className="[&:first-child>h2]:mt-0">
+      <h2 className={heading}>
         {title}
         <span className="font-normal text-app-mut">{sub}</span>
       </h2>
@@ -187,10 +192,10 @@ export function AutoPage({ data: all, frame }: { data: Auto; frame: FrameData })
   return (
     <div
       // relative: what only a screen reader reads is out of the flow, and would make the frame around scroll too.
-      className="relative flex min-h-0 flex-1 flex-col overflow-y-auto text-app"
+      className="@container relative flex min-h-0 flex-1 flex-col overflow-y-auto text-app"
       data-auto=""
     >
-      <div className="@container mx-auto w-full max-w-270 px-8 pt-6.5 pb-17.5 phone:px-4 phone:pt-1 phone:pb-10">
+      <div className="@container mx-auto w-full max-w-270 px-8 @max-[544px]:px-4 pt-6.5 pb-17.5 phone:px-4 phone:pt-1 phone:pb-10">
         {data.schedules.some((s) => s.on) && <Week data={data} week={data.week} />}
         <List frame={frame} items={data.schedules.map((of) => ({ is: "schedule", of }))} sub={t("auto.schedules.sub")} title={t("auto.schedules")} today={all.today} />
         <List frame={frame} items={data.guards.map((of) => ({ is: "watch", of }))} sub={t("auto.guards.sub")} title={t("auto.guards")} today={all.today} />

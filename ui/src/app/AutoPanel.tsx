@@ -17,7 +17,7 @@ import { aboutSays, dayText, opens, retry, runNow, runSays, switchOn } from "./a
 import { isPlace, type Beside } from "./beside";
 import { Answered, Editable } from "./Editable";
 import { Loading } from "./Loading";
-import { focus, mainButton, plainButton } from "./look";
+import { focus, headline, mainButton, plainButton } from "./look";
 import { leaveField, PanelTop, useFocusBack } from "./PanelTop";
 import { usePressed } from "./pressed";
 import { settingsLink } from "./settingsNav";
@@ -121,7 +121,7 @@ function Shown({ item, all }: { item: AutoItem; all: Auto }) {
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           <Editable
-            className="font-semibold text-lg leading-[1.32] tracking-[-.016em]"
+            className={headline}
             draft={edit.draft!("name")}
             line
             name={t("auto.f.name")}
@@ -129,7 +129,7 @@ function Shown({ item, all }: { item: AutoItem; all: Auto }) {
             onSave={async (name) => (await edit.set({ name })) === "took"}
             value={of.name}
           >
-            <h2 className="text-pretty font-semibold text-lg leading-[1.32] tracking-[-.016em] wrap-anywhere">{of.name}</h2>
+            <h2 className={headline}>{of.name}</h2>
           </Editable>
         </div>
         <span className="mt-0.75 flex">

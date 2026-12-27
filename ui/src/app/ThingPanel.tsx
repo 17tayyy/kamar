@@ -16,7 +16,7 @@ import { librarianWords } from "~/work/notices";
 import { isPlace, type Beside } from "./beside";
 import { eventOf, hourOf } from "./History";
 import { Loading } from "./Loading";
-import { focus, mainButton, plainButton } from "./look";
+import { focus, headline, mainButton, plainButton } from "./look";
 import { leaveField, PanelTop, useFocusBack } from "./PanelTop";
 import { box, H3, item, Point, prose } from "./WorkParts";
 
@@ -109,7 +109,7 @@ export function ThingPanel({ id, beside: { page, known, at: place, list, address
   );
 }
 
-const Title = ({ children }: { children: ReactNode }) => <h2 className="mb-1.75 text-pretty font-semibold text-lg leading-[1.32] tracking-[-.016em] wrap-anywhere">{children}</h2>;
+const Title = ({ children }: { children: ReactNode }) => <h2 className={cn("mb-1.75", headline)}>{children}</h2>;
 const Under = ({ children }: { children: ReactNode }) => <p className="mb-3 flex flex-wrap items-center gap-x-3.25 gap-y-1 text-app-mut text-app-sm">{children}</p>;
 
 function Missing({ says, retry }: { says: string; retry?: () => void }) {

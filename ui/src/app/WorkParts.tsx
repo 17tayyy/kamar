@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Evidence } from "~/components/work/Evidence";
+import { PlaceIcon, placeName } from "~/components/work/MachinePicker";
 import { Markdown } from "~/components/work/Markdown";
 import { PullDecide } from "~/components/work/PullDecision";
 import { Viewer } from "~/components/work/Viewer";
@@ -39,7 +40,7 @@ import { plain as unmarked } from "~/work/fold";
 import { severitySays, stopText, usd, whyText } from "~/work/format";
 import { reasonName } from "~/work/notes";
 import { pointed, sequence } from "~/work/viewer";
-import { Clock, Doing, Lines, MachineOf, phases, Risk, Steps } from "./BoardBits";
+import { Clock, Doing, Lines, phases, placeOf, Risk, Steps } from "./BoardBits";
 import { kindLook } from "./brainView";
 import { focus } from "./look";
 import { SourceMark, sourceOf } from "./SourceMark";
@@ -53,13 +54,24 @@ export const tabNamed = (name: string): Tab | undefined => (name === "reviewer" 
 
 export const box = "overflow-hidden rounded-app-card border border-app-line bg-app-card shadow-app";
 export const item = "flex min-h-9.5 w-full items-center gap-2.25 border-app-line border-t px-3 py-1.75 first:border-t-0 phone:min-h-app-touch";
-export const prose = "wrap-anywhere text-app-fg2 leading-[1.55] [&_p]:my-0 [&_p+p]:mt-2";
+export const prose = "wrap-anywhere text-[length:inherit] text-app-fg2 leading-[1.55] [&_p]:my-0 [&_p+p]:mt-2";
 export const field =
-  "block w-full resize-none rounded-lg border border-app-line bg-app-card px-2.75 py-2 leading-normal outline-none placeholder:text-app-mut focus:border-app-mut phone:text-base";
+  "block w-full resize-none rounded-app-row border border-app-line bg-app-card px-2.75 py-2 leading-normal outline-none placeholder:text-app-mut focus:border-app-mut phone:text-base";
+
+// Unread says that something did not come: first in the words of the app, and then as who did not give it said it. It
+// asks for some width, so that in little room the button beside it goes under it.
+export function Unread({ why }: { why: string }) {
+  return (
+    <span className="flex min-w-0 flex-1 basis-60 flex-col gap-0.5">
+      <span className="text-app-fg2">{t("detail.unread")}</span>
+      <span className="text-app-mut text-app-sm wrap-anywhere">{why}</span>
+    </span>
+  );
+}
 
 export function H3({ children, more }: { children: ReactNode; more?: ReactNode }) {
   return (
-    <h3 className="mt-5.5 mb-2 flex items-center gap-1.75 font-semibold text-app-sm phone:text-sm">
+    <h3 className="mt-5.5 mb-2 flex items-center gap-1.75 font-semibold text-app-sm phone:text-app-touch">
       {children}
       {more && <span className="font-normal text-app-mut">{more}</span>}
     </h3>
@@ -123,7 +135,7 @@ function Option({ option, at, label, effect, recommended, off, pick }: OptionPro
       type="button"
     >
       {!!at && (
-        <kbd className="mt-px grid h-4.25 min-w-4.25 shrink-0 place-items-center rounded border border-app-line px-1 font-medium font-sans text-app-2xs text-app-mut phone:hidden">
+        <kbd className="mt-px grid h-4.25 min-w-4.25 shrink-0 place-items-center rounded-app-mark border border-app-line px-1 font-medium font-sans text-app-2xs text-app-mut phone:hidden">
           {at}
         </kbd>
       )}
@@ -279,7 +291,7 @@ function Now({ work, card, toSession }: { work: Work; card: BoardWork; toSession
   return (
     <>
       <div className={box} data-now="">
-        <div className="flex items-center gap-2 px-3.5 pt-3 pb-2 text-app-sm">
+        <div className="flex items-center gap-2 px-3 pt-3 pb-2 text-app-sm">
           <span className="font-medium text-app-amber">{t(`frame.phase.${phase}`)}</span>
           {(task.round || 0) > 1 && <span className="text-app-mut">{t("board.round", { n: task.round! })}</span>}
           <span className="flex-1" />
@@ -288,7 +300,7 @@ function Now({ work, card, toSession }: { work: Work; card: BoardWork; toSession
           </span>
         </div>
         {parts.map((p, i) => (
-          <p className="truncate px-3.5 pb-1 font-mono text-app-mut text-app-xs" key={i}>
+          <p className="truncate px-3 pb-1 font-mono text-app-mut text-app-xs" key={i}>
             {p.tool} {p.detail}
           </p>
         ))}
@@ -903,7 +915,8 @@ export function Rail({ work: { task, pull }, project, state }: { work: Work; pro
       )}
       {task && (
         <Datum label={t("detail.where")}>
-          <MachineOf always machine={task.machine || "server"} />
+          <PlaceIcon machine={placeOf(task.machine || "server")} size={14} />
+          <span className="truncate">{placeName(placeOf(task.machine || "server"))}</span>
         </Datum>
       )}
       {!!task?.cost?.usd && <Datum label={t("detail.cost")}>{usd(task.cost.usd)}</Datum>}

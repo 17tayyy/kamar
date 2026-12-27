@@ -10,7 +10,7 @@ import { cn } from "~/lib/utils";
 import { navigate, query } from "~/router";
 import { createGuard, createSchedule, lacksGuard, lacksSchedule, mergedSchedule, nameFrom, newGuard, newSchedule, type Edit, type GuardForm, type ScheduleForm } from "./autoEdit";
 import { GuardFields, KindField, NameField, ScheduleFields } from "./AutoFields";
-import { focus, mainButton } from "./look";
+import { focus, headline, mainButton } from "./look";
 import { usePressed } from "./pressed";
 
 const sorts = [
@@ -55,7 +55,7 @@ export function AutoNew({ is, data, full }: Props) {
     <>
       <div className="min-h-0 flex-1 overflow-y-auto" data-new={is ?? ""} {...presses}>
         <div className={cn("relative px-5 pt-1.5 pb-7 phone:px-4", full && "mx-auto w-full max-w-198 px-9 pt-7.5")}>
-          <h2 className="mb-3.5 text-pretty font-semibold text-lg leading-[1.32] tracking-[-.016em]">{t("auto.new.asks")}</h2>
+          <h2 className={cn("mb-3.5", headline)}>{t("auto.new.asks")}</h2>
           {sorts.map(([sort, Icon, label], i) => (
             <button
               aria-pressed={sort === is}

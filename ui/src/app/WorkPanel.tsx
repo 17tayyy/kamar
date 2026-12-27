@@ -28,7 +28,7 @@ import { Answered } from "./Editable";
 import { ItemPanel } from "./ItemPanel";
 import { Loading } from "./Loading";
 import { ask, hold, land, surely, type Sure } from "./land";
-import { focus, mainButton as main, plainButton as plain } from "./look";
+import { focus, headline, mainButton as main, plainButton as plain } from "./look";
 import { NotePanel } from "./NotePanel";
 import type { Whole } from "./pages";
 import { leaveField, PanelTop, useFocusBack } from "./PanelTop";
@@ -55,7 +55,7 @@ import {
   waitOf,
   type Deed,
 } from "./workActions";
-import { Ask, field, H3, Notes, Proofs, Rail, Rounds, Secret, Summary, tabsOf, type Choose, type Tab } from "./WorkParts";
+import { Ask, field, H3, Notes, Proofs, Rail, Rounds, Secret, Summary, tabsOf, Unread, type Choose, type Tab } from "./WorkParts";
 
 // The session loads apart, so as not to weigh on the rest of the app.
 const session = () => import("~/components/work/TaskSession");
@@ -109,6 +109,7 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
   const placed = place?.placed;
   const [tab, setTab] = useState<Tab>(first);
   const body = useRef<HTMLDivElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
 
   const at = list.findIndex((p) => isPlace(p, id));
   const open = (p: Place) => navigate(address(p, reviewing), true);
@@ -211,6 +212,13 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
     setTab(to);
   };
   const now = tabs.some((x) => x.tab === tab) ? tab : "summary";
+  // Where they do not all fit, as on a phone, the open one is in the middle, so that those beside it are seen.
+  useEffect(() => {
+    const open = strip.current?.querySelector('[aria-selected="true"]')?.getBoundingClientRect();
+    if (!strip.current || !open) return;
+    const all = strip.current.getBoundingClientRect();
+    strip.current.scrollLeft += open.left + open.width / 2 - all.left - all.width / 2;
+  }, [id, now, tabs.length]);
   // pick takes an option of what the Summary asks, which is where they are seen.
   const pick = (i: number) => {
     if (!work || now !== "summary") return;
@@ -278,7 +286,7 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
         step={step}
         where={
           <>
-            {where}
+            <span className="min-w-0 truncate">{where}</span>
             {reviewing && <span className="truncate font-normal text-app-sm">· {t("detail.reviewing")}</span>}
           </>
         }
@@ -300,9 +308,9 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
       ) : (
         <div className={cn("flex min-h-0 flex-1", now === "session" ? "flex-col" : "overflow-y-auto", full && now !== "session" && "items-start")} data-work-body="" ref={body}>
           <div className={cn("min-w-0 px-5 pt-1.5 pb-2.5 phone:px-4", full && "mx-auto w-full max-w-198 px-9 pt-7.5", now === "session" ? "shrink-0 pb-0" : "flex-1")}>
-            <Head title={place?.title} wide={full} work={work} />
+            <Head title={place?.title} work={work} />
             {tabs.length > 1 && (
-              <div className="mt-3.5 mb-4 flex gap-4.5 overflow-x-auto border-app-line border-b [scrollbar-width:none]" role="tablist">
+              <div className="mt-3.5 mb-4 flex gap-4.5 overflow-x-auto border-app-line border-b [scrollbar-width:none]" ref={strip} role="tablist">
                 {tabs.map((x) => (
                   <button
                     aria-selected={x.tab === now}
@@ -383,7 +391,7 @@ function Failed({ path, why }: { path?: string; why: string }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-app-mut" role="alert">
       <Icon className="size-5" />
-      <p className="wrap-anywhere">{why}</p>
+      <p>{path ? <Unread why={why} /> : why}</p>
       {path && (
         <button className={cn(plain, focus)} onClick={() => again(path)} type="button">
           {t("gate.retry")}
@@ -393,14 +401,14 @@ function Failed({ path, why }: { path?: string; why: string }) {
   );
 }
 
-function Head({ work, title: named = "", wide }: { work?: Work; title?: string; wide: boolean }) {
+function Head({ work, title: named = "" }: { work?: Work; title?: string }) {
   const { task, pull } = work ?? {};
   const asks = task && isAsked({ task });
   const title = (task && asks && (task.secret ? t("detail.secretTitle") : (asksOf(task)?.question ?? task.question))) || task?.task || pull?.title || named;
   const since = task?.ended ?? pull?.created;
   return (
     <>
-      <h2 className={cn(wide ? "text-[22px]" : "text-lg", "mb-1.75 text-pretty font-semibold leading-[1.32] tracking-[-.016em] wrap-anywhere")}>{unmarked(title)}</h2>
+      <h2 className={cn("mb-1.75", headline)}>{unmarked(title)}</h2>
       <div className="mb-3 flex flex-wrap items-center gap-x-3.25 gap-y-1.5 text-app-mut text-app-sm">
         {pull && (
           <span className="flex items-center gap-1.25">

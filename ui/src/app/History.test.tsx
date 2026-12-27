@@ -306,6 +306,15 @@ test("a day pressed is gone to, bringing the days there are until it", async () 
   expect(went).toHaveLength(2);
 });
 
+test("with more than three digits, only the total of today is over its bar where there is little room", async () => {
+  answers["/history"] = { ...first(), bars: bars().map((b) => ({ ...b, works: 12345 })) };
+  await open("/tasks");
+  const totals = [...document.querySelectorAll("[data-bar] [data-total]")];
+  expect(totals.length).toBeGreaterThan(2);
+  expect(totals.filter((x) => !x.className.includes("@max-[800px]:hidden"))).toEqual([totals.at(-1)]);
+  expect($("[data-bar]")!.getAttribute("aria-label")).toContain("12345");
+});
+
 test("a day with nothing says so in its place, and the filter stays", async () => {
   await open("/tasks?filter=failed");
   await click($(`[data-bar="${dayAgo(3)}"]`));
@@ -623,8 +632,17 @@ test("a history with nothing says so, with no bars and no filters", async () => 
   };
   await open();
   expect($("[data-empty]")?.textContent).toContain("Nothing has ended yet");
+  // It is the first of the page, and then begins where that of the other pages does.
+  expect($("[data-empty]")?.matches(".first\\:mt-0:first-child")).toBe(true);
   expect($("[data-bars]")).toBeNull();
   expect(all("[data-history-filter]")).toEqual([]);
+});
+
+test("with nothing in two weeks there are no bars, and the filters begin where the bars do", async () => {
+  answers["/history"] = { bars: bars().map((b) => ({ ...b, works: 0, failed: 0 })), counts, days: [] };
+  await open();
+  expect($("[data-bars]")).toBeNull();
+  expect($('[data-history-filter="all"]')?.closest(".first\\:mt-0")?.matches(":first-child")).toBe(true);
 });
 
 test("a phone shows how each one ended and what it took, and what opens takes all of it", async () => {

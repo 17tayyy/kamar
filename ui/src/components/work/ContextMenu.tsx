@@ -92,8 +92,11 @@ export function contextMenu(render: Render | null | undefined, { touch = true }:
   };
 }
 
-// ContextMenuHost shows the menu that is open, once for the whole app.
-export function ContextMenuHost() {
+const before =
+  "top-8 flex flex-col max-h-[70vh] overflow-auto p-1 bg-popover shadow-lg border dropdown-glass fixed z-[130] min-w-48 rounded-lg [&_[role=menuitem]]:flex [&_[role=menuitem]]:min-h-8 [&_[role=menuitem]]:w-full [&_[role=menuitem]]:cursor-pointer [&_[role=menuitem]]:items-center [&_[role=menuitem]]:gap-2 [&_[role=menuitem]]:rounded-sm [&_[role=menuitem]]:px-2 [&_[role=menuitem]]:text-start [&_[role=menuitem]]:text-sm [&_[role=menuitem]]:outline-none [&_[role=menuitem]:hover]:bg-accent [&_[role=menuitem]:focus-visible]:bg-accent [&_svg]:text-muted-foreground";
+
+// ContextMenuHost shows the menu that is open, once for the whole app, with the look of the app it is in.
+export function ContextMenuHost({ look = before }: { look?: string }) {
   const open = useSyncExternalStore(subscribe, () => current);
   const ref = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ left: number; top: number } | null>(null);
@@ -136,7 +139,7 @@ export function ContextMenuHost() {
   return (
     <div
       ref={ref}
-      className="top-8 flex flex-col max-h-[70vh] overflow-auto p-1 bg-popover shadow-lg border dropdown-glass fixed z-[130] min-w-48 rounded-lg [&_[role=menuitem]]:flex [&_[role=menuitem]]:min-h-8 [&_[role=menuitem]]:w-full [&_[role=menuitem]]:cursor-pointer [&_[role=menuitem]]:items-center [&_[role=menuitem]]:gap-2 [&_[role=menuitem]]:rounded-sm [&_[role=menuitem]]:px-2 [&_[role=menuitem]]:text-start [&_[role=menuitem]]:text-sm [&_[role=menuitem]]:outline-none [&_[role=menuitem]:hover]:bg-accent [&_[role=menuitem]:focus-visible]:bg-accent [&_svg]:text-muted-foreground"
+      className={look}
       role="menu"
       style={at ? { left: at.left, top: at.top } : { left: open.x, top: open.y, visibility: "hidden" }}
       onContextMenu={(e) => e.preventDefault()}

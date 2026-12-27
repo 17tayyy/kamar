@@ -75,7 +75,7 @@ export function Ref({ card }: { card: BoardCard & { pull?: BoardPull | string } 
   return pull ? <span className="shrink-0 tabular-nums">PR {pull}</span> : null;
 }
 
-const placeOf = (machine?: string) => (machine === "server" ? "" : machine || "");
+export const placeOf = (machine?: string) => (machine === "server" ? "" : machine || "");
 
 // MachineOf is a computer: with its name in a row, only as its icon where bare says so, and in a card if it fits.
 export function MachineOf({ machine, always, bare }: { machine?: string; always?: boolean; bare?: boolean }) {

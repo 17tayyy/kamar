@@ -10,7 +10,7 @@ import { locale, t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { at } from "~/work/format";
 import { chooseAccount, signIn } from "./computersSave";
-import { focus, mainButton, plainButton } from "./look";
+import { choices, focus, mainButton, plainButton } from "./look";
 import { Ring, Usage } from "./Plan";
 import { Do, Line, Mark } from "./SettingsBits";
 import { picks } from "./SettingsFields";
@@ -101,7 +101,7 @@ function TasksOf({ w }: { w: Where }) {
         </>
       }
     >
-      <Select align="right" className={picks} disabled={off} label={label} onChange={pick} options={options} value={chosen} />
+      <Select align="right" className={picks} popup={choices} disabled={off} label={label} onChange={pick} options={options} value={chosen} />
     </SetLine>
   );
 }
@@ -118,7 +118,7 @@ export function ChatsOf({ w }: { w: Where }) {
   const pick = (folder: string) => {
     if (folder !== chosen) void chooseAccount(w.name, "chats", folder, t("set.a.chats.moved", { who: String(options.find((o) => o.value === folder)?.label) }));
   };
-  return <Select align="right" className={picks} label={label} onChange={pick} options={options} value={chosen} />;
+  return <Select align="right" className={picks} popup={choices} label={label} onChange={pick} options={options} value={chosen} />;
 }
 
 const later = 15_000;

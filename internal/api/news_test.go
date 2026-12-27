@@ -302,7 +302,7 @@ func TestHowATaskTakenBackFromItsComputerReallyEndedIsTold(t *testing.T) {
 	}
 	ended(now.Add(time.Minute))
 	got := k.look(ps, now.Add(61*time.Second))
-	if len(got) != 1 || got[0].Title != "Paró a medias · api" || !strings.Contains(got[0].Body, "Desk no responde desde") {
+	if len(got) != 1 || got[0].Title != "Paró a medias · api" || !strings.Contains(got[0].Body, "\ndesk no responde desde") {
 		t.Fatalf("taken back from its computer, it told %+v", got)
 	}
 
@@ -412,7 +412,7 @@ func TestAPullRequestTellsOnceKamarHasNothingLeftToDo(t *testing.T) {
 	k.pullOf("000000d3", 33, now.Add(10*time.Minute), "")
 	quiet("with no brief", 10*time.Minute)
 	quiet("with no brief, just before the hour", 69*time.Minute)
-	tell("with no brief after an hour", 33, 71*time.Minute, "#33 Number 33\nKamar aún no tiene su resumen")
+	tell("with no brief after an hour", 33, 71*time.Minute, "#33 Number 33\nkamar aún no tiene su resumen")
 
 	// One that goes in on its own says nothing, however long it takes.
 	k.pullOf("000000d4", 34, now, onePage)
@@ -454,7 +454,7 @@ func TestAPullRequestToldAlreadySaysNothingOfADecisionKamarChangesAlone(t *testi
 	if got := k.look(ps, now.Add(30*time.Second)); len(got) != 0 {
 		t.Errorf("with no brief it told %+v", got)
 	}
-	only(t, k.look(ps, now.Add(61*time.Minute)), config.NoticePull, "Un PR espera tu visto bueno · api", "#42 Number 42\nKamar aún no tiene su resumen", url)
+	only(t, k.look(ps, now.Add(61*time.Minute)), config.NoticePull, "Un PR espera tu visto bueno · api", "#42 Number 42\nkamar aún no tiene su resumen", url)
 
 	// Its brief comes, and kamar changes a decision of it with nobody asking.
 	k.briefed(42, `{"summary":"Greets in uppercase.","decisions":[{"what":"The greeting is in uppercase.","instead":"lowercase","kind":"product","files":["greet.sh"],"against":"greetings-in-lowercase"}]}`)
@@ -505,7 +505,7 @@ func TestAnErrorItsInvestigationNeverReadTellsOnceItHasItsOwn(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want, address, body := store.GuardTask, "/tasks/"+own.Task, "Error 2 · Kamar lo investiga"
+			want, address, body := store.GuardTask, "/tasks/"+own.Task, "Error 2 · kamar lo investiga"
 			if limit == 1 {
 				want, address, body = store.GuardWaiting, "/guards?open="+g.ID, "Error 2 · Espera al tope: kamar lo investiga cuando el tope lo permita"
 			}
@@ -526,6 +526,22 @@ func TestAnErrorItsInvestigationNeverReadTellsOnceItHasItsOwn(t *testing.T) {
 				t.Errorf("told twice: %+v", got)
 			}
 		})
+	}
+}
+
+func TestTheNoticesWriteKamarInLowerCase(t *testing.T) {
+	for lang, texts := range noticeTitles {
+		for key, text := range texts {
+			if strings.Contains(text, "Kamar") {
+				t.Errorf("%s in %s says %q", key, lang, text)
+			}
+		}
+	}
+	stopped := happening{Kind: hNeedsHuman, Why: "kamar stopped while it ran"}
+	for _, lang := range []string{"en", "es"} {
+		if got := stopped.why(lang); !strings.HasPrefix(got, "kamar ") {
+			t.Errorf("what stopped it, in %s, is %q", lang, got)
+		}
 	}
 }
 
@@ -612,7 +628,7 @@ func TestASecretKamarCutIsToldOnceUntilTheUserTakesItOff(t *testing.T) {
 		}
 	}
 	cut(now)
-	only(t, k.look(ps, now.Add(time.Minute)), config.NoticeSerious, "Kamar ha cortado una clave · api",
+	only(t, k.look(ps, now.Add(time.Minute)), config.NoticeSerious, "kamar ha cortado una clave · api",
 		"Iba a donde no debía: BILLING_KEY → paste.example.org\nLa mandó el trabajo «Do number 201»\nMira qué la mandó y, si no lo esperabas, cámbiala", "/tasks/00000201")
 	cut(now.Add(2 * time.Minute))
 	if got := k.look(ps, now.Add(3*time.Minute)); len(got) != 0 {

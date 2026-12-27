@@ -166,12 +166,12 @@ func decisionOf(question string) (*Decision, error) {
 // lookOption and cancelOption are the options every stop has, in Spanish when es says so, as all kamar asks on its own.
 func lookOption(es bool) Option {
 	return Option{Do: DoLook, Label: pick(es, "I'll look at it myself", "Lo miro yo"),
-		Effect: pick(es, "The task waits as it is; its agent goes on only with what you tell it.", "La tarea espera como está; su agente solo sigue con lo que tú le digas.")}
+		Effect: pick(es, "The work waits as it is; its agent goes on only with what you tell it.", "El trabajo espera como está; su agente solo sigue con lo que tú le digas.")}
 }
 
 func cancelOption(es bool) Option {
-	return Option{Do: DoCancel, Label: pick(es, "Cancel the task", "Cancelar la tarea"),
-		Effect: pick(es, "The task ends cancelled, with its worktree and branch left as they are.", "La tarea acaba cancelada, y su worktree y su rama se quedan como están.")}
+	return Option{Do: DoCancel, Label: pick(es, "Cancel the work", "Cancelar el trabajo"),
+		Effect: pick(es, "The work ends cancelled, with its worktree and branch left as they are.", "El trabajo acaba cancelado, y su worktree y su rama se quedan como están.")}
 }
 
 // publishOption opens the pull request as the branch is, which carries says what it goes with.
@@ -194,7 +194,7 @@ func afterRounds(es bool, n int) string {
 
 // goesOn ends the question of every stop.
 func goesOn(es bool) string {
-	return pick(es, " How does the task go on?", " ¿Cómo sigue la tarea?")
+	return pick(es, " How does the work go on?", " ¿Cómo sigue el trabajo?")
 }
 
 // ReviewerStop is the decision of a task whose reviewer still finds problems after rounds rounds, with the feedback
@@ -202,8 +202,8 @@ func goesOn(es bool) string {
 func ReviewerStop(rounds int, feedback string, es bool) *Decision {
 	return &Decision{
 		Question: pick(es, "The reviewer still finds problems ", "El revisor sigue viendo problemas ") + afterRounds(es, rounds) + "." + goesOn(es),
-		Context: pick(es, "The agent has not seen the last review yet; its findings are in the task's last round.",
-			"El agente todavía no ha visto la última revisión; lo que encontró está en la última ronda de la tarea."),
+		Context: pick(es, "The agent has not seen the last review yet; its findings are in the last round.",
+			"El agente todavía no ha visto la última revisión; lo que encontró está en la última ronda."),
 		Options: []Option{
 			{Label: pick(es, "Another round with what the reviewer asks", "Otra ronda con lo que pide el revisor"),
 				Effect: pick(es, "The agent fixes the last review's findings, then the gates and the reviewer judge it again.",

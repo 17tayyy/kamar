@@ -38,7 +38,7 @@ export function Choices({ label, children }: { label: string; children: ReactNod
   const id = useId();
   return (
     <>
-      <h3 className="mt-5.5 mb-2 font-semibold text-app-sm phone:mt-6 phone:text-sm" id={id}>
+      <h3 className="mt-5.5 mb-2 font-semibold text-app-sm phone:mt-6 phone:text-app-touch" id={id}>
         {label}
       </h3>
       <div aria-labelledby={id} className="flex flex-wrap gap-1.5" role="group">
@@ -172,7 +172,7 @@ export function Idea({ noting, onClose, projects, phone, over }: Props) {
         <textarea
           aria-label={title}
           className={cn(
-            "mb-2.5 block w-full resize-none rounded-lg border border-app-line bg-app-card px-2.75 py-2 outline-none placeholder:text-app-mut focus:border-app-mut",
+            "mb-2.5 block w-full resize-none rounded-app-row border border-app-line bg-app-card px-2.75 py-2 outline-none placeholder:text-app-mut focus:border-app-mut",
             phone && "text-base",
           )}
           onChange={(e) => setDraft(textKey, e.target.value)}

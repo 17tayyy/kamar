@@ -330,7 +330,7 @@ test("the foot opens the plan, which closes with another press, with Escape and 
     ["Week", "62", undefined],
     ["Five hours", "38", undefined],
   ]);
-  expect(panel()!.textContent).toContain("kamar's tasks use it");
+  expect(panel()!.textContent).toContain("kamar's work uses it");
   expect(panel()!.textContent).toContain("Your sessions use it");
   expect([...panel()!.querySelectorAll("[data-computer]")].map((c) => c.textContent)).toEqual(["kamar's server1 of 2", "deskOff"]);
   await click(foot());

@@ -49,7 +49,7 @@ test("a reason is said in the app's language, with what is particular to the tas
   expect(whyText("the planner stopped: error_max_turns")).toBe("el planificador no dio una respuesta que kamar pueda usar: error_max_turns");
   expect(whyText("the MCP server docs of this repository needs this secret")).toBe("Lo necesita el servidor MCP docs de este repositorio.");
   expect(whyText("the reviewer changed files, which kamar undid; publishing: github is down")).toBe(
-    "el revisor cambió archivos y Kamar los deshizo; no se pudo abrir su pull request: github is down",
+    "el revisor cambió archivos y kamar los deshizo; no se pudo abrir su pull request: github is down",
   );
   expect(whyText("It broke: badly")).toBe("It broke: badly");
   expect(whyText()).toBe("");
