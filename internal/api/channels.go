@@ -72,7 +72,7 @@ func (s *Server) tellChannels(ctx context.Context, h happening, want config.Noti
 	k := s.hookOf(h)
 	if want.Desktop.On {
 		title, body := desktopText(k)
-		s.Hub.Publish(Event{Type: "desktop", Data: desktopNotice{Title: title, Body: body, Key: k.Key, Command: want.Desktop.Command}})
+		s.Hub.Publish(Event{Type: "desktop", Data: desktopNotice{Title: title, Body: body, Key: k.Key, Path: h.URL, Command: want.Desktop.Command}})
 	}
 	if want.Webhook.URL != "" {
 		s.news.out.Add(1)
@@ -85,11 +85,13 @@ func (s *Server) tellChannels(ctx context.Context, h happening, want config.Noti
 	}
 }
 
-// desktopNotice is a system notification on its way to the workers, with the notifier of Settings, if any.
+// desktopNotice is a system notification on its way to the workers, with the notifier of Settings, if any. Path is what
+// it is about in kamar, for the desktop app to open it.
 type desktopNotice struct {
 	Title   string `json:"title"`
 	Body    string `json:"body"`
 	Key     string `json:"key"`
+	Path    string `json:"path,omitempty"`
 	Command string `json:"command,omitempty"`
 }
 

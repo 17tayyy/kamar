@@ -97,7 +97,7 @@ func TestNotifyingOnChannels(t *testing.T) {
 		t.Errorf("the webhook got %s", got[0].body)
 	}
 	if s := shown(); len(s) != 1 || s[0].Title != "Did not work out · api" || s[0].Body != "Fix the login\nIt failed with an error: its page has it\nhttps://kamar.example.org/tasks/"+task.ID ||
-		s[0].Command != "my-notifier --quiet" {
+		s[0].Command != "my-notifier --quiet" || s[0].Path != "/tasks/"+task.ID {
 		t.Errorf("the workers were sent %+v", s)
 	}
 
@@ -168,8 +168,18 @@ func TestWorkersHearTheSystemNotification(t *testing.T) {
 		t.Fatalf("the workers heard no system notification: %+v", events)
 	}
 	data, _ := json.Marshal(events[len(events)-1].Data)
-	if !strings.Contains(string(data), `"title":"Did not work out · api"`) || !strings.Contains(string(data), task.ID) {
+	if !strings.Contains(string(data), `"title":"Did not work out · api"`) || !strings.Contains(string(data), `"path":"/tasks/`+task.ID+`"`) {
 		t.Errorf("the workers heard %s", data)
+	}
+	// One with a query of its own, and no address of kamar's to write before it.
+	k.s.Store.Propose(store.Proposal{Why: "Speed", Items: []store.Item{{Kind: store.ItemTask, Task: "Speed it up"}}})
+	k.s.lookForNews(context.Background())
+	events = next(func(e Event) bool {
+		data, _ := json.Marshal(e.Data)
+		return e.Type == "desktop" && strings.Contains(string(data), `"path":"/?work=wait:proposal:`)
+	})
+	if len(events) == 0 || events[len(events)-1].Type != "desktop" {
+		t.Errorf("the workers did not hear where a proposal is: %+v", events)
 	}
 }
 

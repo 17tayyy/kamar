@@ -31,7 +31,7 @@ export function atLogin(res: Response): boolean {
 let lookAgain: number | undefined;
 
 // flag is a yes or no of the whole page, with the hook that wakes on its changes.
-function flag(now: boolean): [set: (to: boolean) => void, use: () => boolean, get: () => boolean] {
+function flag(now: boolean): [set: (to: boolean) => void, use: () => boolean, get: () => boolean, watch: (changed: () => void) => () => void] {
   const watchers = new Set<() => void>();
   const watch = (w: () => void) => {
     watchers.add(w);
@@ -43,14 +43,24 @@ function flag(now: boolean): [set: (to: boolean) => void, use: () => boolean, ge
     now = to;
     watchers.forEach((w) => w());
   };
-  return [set, () => useSyncExternalStore(watch, get), get];
+  return [set, () => useSyncExternalStore(watch, get), get, watch];
 }
 
 // useSignedOut says whether the login in front of kamar ended, until kamar answers again.
-const [setEnded, useSignedOut, isSignedOut] = flag(false);
+const [setEnded, useSignedOut, isSignedOut, watchEnded] = flag(false);
 // useConnected says whether kamar's events reach the page.
-const [setConnected, useConnected, isConnected] = flag(true);
+const [setConnected, useConnected, isConnected, watchConnected] = flag(true);
 export { isSignedOut, useConnected, useSignedOut };
+
+// hears says whether what kamar tells surely reaches the page: once the login in front of it ended, its stream may
+// still be open and bring nothing.
+export const hears = () => isConnected() && !isSignedOut();
+
+// whenHears calls changed each time hears may say something else, until what it returns is called.
+export function whenHears(changed: () => void): () => void {
+  const stops = [watchConnected(changed), watchEnded(changed)];
+  return () => stops.forEach((stop) => stop());
+}
 
 // What found out that the login ended may be what the user just sent, which holds the page until it is back.
 whenFreed(() => isSignedOut() && signIn());
@@ -183,7 +193,7 @@ let looking = false;
 // look asks kamar for the least while its events do not reach a page the user has in front, or the login in front of it
 // ended: the stream does not say so, and may go on after that. api takes the user to the login.
 function look() {
-  if ((isConnected() && !isSignedOut()) || looking || document.hidden) return;
+  if (hears() || looking || document.hidden) return;
   looking = true;
   api("/me")
     .catch(() => {})

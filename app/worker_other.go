@@ -6,13 +6,14 @@ import (
 	"errors"
 
 	"github.com/17tayyy/kamar/app/keeper"
+	"github.com/17tayyy/kamar/app/notice"
 )
 
 // Elsewhere than on Windows the app does not run kamar worker yet.
 
 type nowhere struct{}
 
-func newKeeper() *keeper.Keeper { return &keeper.Keeper{Host: nowhere{}} }
+func newKeeper(func(notice.Notice)) *keeper.Keeper { return &keeper.Keeper{Host: nowhere{}} }
 
 var errNotHere = errors.New("running tasks here is for Windows")
 

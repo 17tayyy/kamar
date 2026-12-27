@@ -466,7 +466,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   const had = useRef<{ page?: string; data?: unknown }>({});
   if (answer.data !== undefined) had.current = { page: page?.name, data: answer.data };
   const asked = answer.data === undefined && !answer.error && had.current.page === page?.name ? { ...answer, data: had.current.data } : answer;
-  useAround(path, frame.waiting, !!frame.paused);
+  useAround(path, frame.waiting, loaded.fresh ? !!frame.paused : undefined, () => note("idea"));
   useAhead([...pages.flatMap((p) => (p.whole && p.whole !== whole ? [pathOf(p.whole, "")] : [])), windowPath], loaded.fresh);
   usePop(!!pop, () => setPop(""));
   useEffect(() => setPop(""), [path, phone, settings]);
