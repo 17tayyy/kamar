@@ -63,7 +63,7 @@ function Unfolded({ seq, address, gone }: { seq: number; address: string; gone?:
   const [going, setGoing] = useState(false);
   if (!data)
     return (
-      <div className="flex items-center gap-2 px-3 py-2 text-app-mut text-app-sm" role={error ? "alert" : "status"}>
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2 text-app-mut text-app-sm" role={error ? "alert" : "status"}>
         {error ? (
           <>
             <Unread why={error} />

@@ -335,6 +335,9 @@ test("a conversation that did not come says so in the words of the app, and then
   await click($('[data-work-tab="talk"]'));
   const said = $("[data-talk] [role=alert]")!;
   expect([...said.querySelectorAll("span > span")].map((s) => s.textContent)).toEqual(["This did not load", "github: reading acme/shop#4: 404"]);
+  // On a phone the button goes under it, and does not leave a long error half the row.
+  expect(said.className).toContain("flex-wrap");
+  expect(said.querySelector(":scope > span")?.className).toContain("basis-60");
   down = false;
   await click(said.querySelector("button"));
   await settle(20);
