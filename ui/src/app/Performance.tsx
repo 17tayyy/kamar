@@ -260,7 +260,7 @@ function CostBars({ data }: { data: Performance }) {
   const most = Math.max(...data.weeks.map((w) => w.cost_usd ?? 0));
   return (
     <div aria-label={t("perf.costChart")} className="flex h-32" data-cost-bars="" role="group">
-      {data.weeks.map((w) => {
+      {data.weeks.map((w, i) => {
         const cost = w.cost_usd;
         const chosen = w.week === data.week;
         const says = `${weekName(w.week, data.now)}: ${cost === undefined ? t("perf.nothing") : usd(cost)}`;
@@ -283,7 +283,9 @@ function CostBars({ data }: { data: Performance }) {
                 </>
               )}
             </span>
-            <span className="whitespace-nowrap py-1 text-2xs text-app-mut tabular-nums">{short.format(dateOf(w.week))}</span>
+            <span className={cn("whitespace-nowrap py-1 text-2xs text-app-mut tabular-nums", i % 2 === 0 && "not-phone:@max-[480px]:invisible")}>
+              {short.format(dateOf(w.week))}
+            </span>
           </button>
         );
       })}
@@ -324,16 +326,16 @@ function Cost({ data }: { data: Performance }) {
           <ul className={box}>
             {parts.map((p) => (
               <li
-                className="flex min-h-9 items-center gap-3 border-app-line border-b px-3.5 py-1.5 tabular-nums last:border-b-0 phone:min-h-app-touch phone:px-3"
+                className="flex min-h-9 items-center gap-3 border-app-line border-b px-3.5 py-1.5 tabular-nums last:border-b-0 phone:min-h-app-touch phone:px-3 not-phone:@max-[480px]:gap-2"
                 data-part={p.part}
                 key={p.part}
               >
                 <span className="min-w-0 flex-1">{t(`perf.part.${p.part}`)}</span>
-                <span aria-hidden="true" className="h-1.5 w-[28%] shrink-0 overflow-hidden rounded-full bg-app-track phone:hidden">
+                <span aria-hidden="true" className="h-1.5 w-[28%] shrink-0 overflow-hidden rounded-full bg-app-track phone:hidden @max-[480px]:hidden">
                   <i className="block h-full rounded-full bg-app-chart" style={{ width: `${(p.usd / total) * 100}%` }} />
                 </span>
-                <span className="w-11 shrink-0 text-end text-app-mut">{part(p.usd, total)}</span>
-                <span className="w-20 shrink-0 text-end">{usd(p.usd)}</span>
+                <span className="w-11 shrink-0 text-end text-app-mut not-phone:@max-[480px]:w-auto">{part(p.usd, total)}</span>
+                <span className="w-20 shrink-0 text-end not-phone:@max-[480px]:w-auto">{usd(p.usd)}</span>
               </li>
             ))}
           </ul>

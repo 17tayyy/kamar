@@ -300,7 +300,8 @@ const browser = await chromium.connectOverCDP(CDP);
 // kamar takes its zone from the first browser that opens it, and what is scheduled before that goes by the server's.
 const first = await browser.newContext({ timezoneId: "Europe/Madrid", locale: "es-ES" });
 await first.addCookies([{ name: "kamar_token", value: TOKEN, url: BASE }]);
-await (await first.newPage()).goto(BASE, { waitUntil: "networkidle" });
+await (await first.newPage()).goto(BASE, { waitUntil: "load" });
+await new Promise((done) => setTimeout(done, 1500));
 await first.close();
 const ids = await ready();
 const all = shotsOf(ids);

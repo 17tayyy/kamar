@@ -330,8 +330,15 @@ function Bars({ bars, day }: { bars: HistoryHead[]; day: string }) {
                   />
                 )}
               </span>
-              {/* With little room every other day has its date, today among them. */}
-              <span className={cn("whitespace-nowrap py-0.75 text-2xs text-app-mut tabular-nums", i % 2 === 0 && "@max-[800px]:invisible")} data-under="">
+              {/* With little room every other day has its date, today among them, and one in four beside something open. */}
+              <span
+                className={cn(
+                  "whitespace-nowrap py-0.75 text-2xs text-app-mut tabular-nums",
+                  i % 2 === 0 && "@max-[800px]:invisible",
+                  i % 4 === 3 && "not-phone:@max-[480px]:invisible",
+                )}
+                data-under=""
+              >
                 {under}
               </span>
             </button>

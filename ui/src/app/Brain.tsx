@@ -110,9 +110,11 @@ function Words({ data, q = "" }: { data: BrainData; q?: string }) {
         type="search"
         value={words}
       />
-      <span className="shrink-0 whitespace-nowrap text-app-mut text-app-xs tabular-nums phone:hidden" data-brain-count="" title={since}>
-        {tn("knows.notes", data.notes)} · {tn("knows.used", data.used)}
-      </span>
+      {data.notes > 0 && (
+        <span className="shrink-0 whitespace-nowrap text-app-mut text-app-xs tabular-nums phone:hidden @max-[480px]:hidden" data-brain-count="" title={since}>
+          {tn("knows.notes", data.notes)} · {tn("knows.used", data.used)}
+        </span>
+      )}
     </div>
   );
 }
