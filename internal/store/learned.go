@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -100,4 +101,27 @@ func (s *Store) Learned() (map[string][]LearnedNote, error) {
 		}
 	}
 	return out, nil
+}
+
+// LearnedIn is what came of the notes the tasks of ids learned, by task.
+func (s *Store) LearnedIn(ids []string) (map[string][]LearnedNote, error) {
+	type kept struct {
+		task  string
+		notes []LearnedNote
+	}
+	found, err := many(s.read, `SELECT name, value FROM json_each(?) t CROSS JOIN flags ON name = ? || t.value WHERE flags.value != ''`, func(row scanner) (kept, error) {
+		var name, value string
+		if err := row.Scan(&name, &value); err != nil {
+			return kept{}, err
+		}
+		k := kept{task: strings.TrimPrefix(name, learnedFlag)}
+		// One that does not parse is of no use, and Learned leaves it out too.
+		_ = json.Unmarshal([]byte(value), &k.notes)
+		return k, nil
+	}, jsonList(ids), learnedFlag)
+	out := make(map[string][]LearnedNote, len(found))
+	for _, k := range found {
+		out[k.task] = k.notes
+	}
+	return out, err
 }

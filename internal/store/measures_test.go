@@ -54,8 +54,8 @@ func TestEachRoundIsMeasuredByWhyItWasNeeded(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("the rounds are\n%s\nnot\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	if m.PlanUSD != 0.5 || m.LearnUSD != 2 || usd != 16 {
-		t.Errorf("the plan cost %g, learning %g and all of it %g", m.PlanUSD, m.LearnUSD, usd)
+	if m.PlanUSD != 0.5 || m.LearnUSD != 1 || m.NotesUSD != 1 || usd != 16 {
+		t.Errorf("the plan cost %g, learning %g, the notes %g and all of it %g", m.PlanUSD, m.LearnUSD, m.NotesUSD, usd)
 	}
 	if long, _ := measureOf(`{"Rounds":[{},{"Told":"` + strings.Repeat("ñ", 500) + `"}]}`); len([]rune(long.Rounds[1].Said)) != saidMost {
 		t.Errorf("what the user asked is kept with %d characters", len([]rune(long.Rounds[1].Said)))
@@ -295,5 +295,65 @@ func TestWhatKamarDecidedAloneBeforeIsNoLongerTheUsers(t *testing.T) {
 	must(t, db.QueryRow(`SELECT group_concat(text) FROM task_messages WHERE sender = 'kamar'`).Scan(&messages))
 	if replies != "kamar" || messages != decided {
 		t.Errorf("kamar's are now the replies of %q and the messages %q", replies, messages)
+	}
+}
+
+func TestWhatEachAgentDidIsMeasured(t *testing.T) {
+	m, _ := measureOf(`{"Plan":{"verdict":"ready","text":"Do it"},"Rounds":[
+		{"Review":{"findings":[{"severity":"major"}]}},
+		{"Tried":true,"Verified":"Verified: not run, there is no app","Review":{"findings":[{"severity":"minor"}]}},
+		{"Trial":{},"Verified":"Verified: opened it and it greets","Review":{"findings":[{"severity":"minor","unconfirmed":"it does hold"}]}},
+		{"Review":{"Invalid":"no JSON"}},
+		{"Review":{"Tampered":true}},
+		{}],"Describe":{},"Learn":{},"Learned":[{"name":"a"},{"name":"b"}],"NoteReview":{}}`)
+	var got []string
+	for _, rd := range m.Rounds {
+		got = append(got, rd.Trial+"/"+rd.Review)
+	}
+	if want := "/sent_back not_run/minors tried/approved /no_verdict /no_verdict /"; strings.Join(got, " ") != want {
+		t.Errorf("the rounds are %q, not %q", got, want)
+	}
+	if m.Plan != PlanReady || !m.Described || !m.Reviewed || m.Learned == nil || *m.Learned != 2 {
+		t.Errorf("the measure is %+v", m)
+	}
+	for report, want := range map[string]string{
+		`{}`: "",
+		`{"Plan":{"verdict":"ready","text":"Do it","waited":true}}`:    PlanWaited,
+		`{"Plan":{"verdict":"ask","questions":["Which?"]}}`:            PlanWaited,
+		`{"Plan":{"verdict":"ready","text":"Do it","invalid":"long"}}`: PlanInvalid,
+		`{"Plan":{"verdict":"ready"}}`:                                 PlanInvalid,
+	} {
+		if m, _ := measureOf(report); m.Plan != want || m.Learned != nil || m.Described || m.Reviewed {
+			t.Errorf("%s measures %+v, not %q", report, m, want)
+		}
+	}
+}
+
+func TestTheMeasuresFromBeforeAreMadeAgainOnceWithWhatEachAgentDid(t *testing.T) {
+	s, path := open(t)
+	task, err := s.Add(Task{Source: "a", Text: "x"})
+	must(t, err)
+	must(t, s.Start(task.ID))
+	must(t, s.Finish(task.ID, Done, json.RawMessage(`{"Rounds":[{"Tried":true,"Verified":"Verified: opened it"}],"Learn":{}}`), ""))
+	// As the last version left it: the step not taken, and a measure that does not say what each agent did.
+	_, err = s.db.Exec(`UPDATE task_measures SET measure = '{"rounds":[{"why":"task"}]}'`)
+	must(t, err)
+	_, err = s.db.Exec(`DELETE FROM schema_migrations WHERE name = '202612271800-update-task-measures'`)
+	must(t, err)
+	must(t, s.Close())
+	again, err := Open(path)
+	must(t, err)
+	if m, _ := measureIn(t, again, task.ID); m.Learned == nil || m.Rounds[0].Trial != TrialTried {
+		t.Errorf("one from before measures %+v", m)
+	}
+	// Only once: what is there by then stays.
+	_, err = again.db.Exec(`UPDATE task_measures SET measure = '{"first":"approved"}'`)
+	must(t, err)
+	must(t, again.Close())
+	last, err := Open(path)
+	must(t, err)
+	defer last.Close()
+	if m, _ := measureIn(t, last, task.ID); m.First != FirstApproved {
+		t.Errorf("it was measured again: %+v", m)
 	}
 }
