@@ -53,7 +53,7 @@ test("no word is in two files, where the last would change the other's pages", (
 });
 
 // What the new app shows of its own, by the start of its keys.
-const ofNewApp = /^(auto|board|detail|frame|history|knows|own|perf|prs|set)\.|^inbox\.am\.no\./;
+const ofNewApp = /^(auto|board|detail|frame|history|knows|notify|own|perf|prs|set)\.|^inbox\.am\.no\./;
 
 const wordsOf = (lang: "en" | "es") => files.flatMap((of) => Object.entries(of[lang] as Record<string, string>)).filter(([key]) => ofNewApp.test(key));
 
@@ -62,9 +62,15 @@ test("the new app says checks, and in Spanish comprobaciones", () => {
   for (const [key, says] of wordsOf("es")) expect(says, key).not.toMatch(/\bchecks?\b/i);
 });
 
-test("the new app has one way to say try again", () => {
+// What a button or a heading says in English more than once has one word in Spanish too.
+test.each([
+  ["Try again", "Volver a intentarlo"],
+  ["Turn on", "Encender"],
+  ["Turn off", "Apagar"],
+  ["Done when", "Hecho cuando"],
+])("the new app has one way to say %s", (en, one) => {
   const es = new Map(wordsOf("es"));
-  const said = wordsOf("en").filter(([, says]) => says === "Try again");
-  expect(said.length).toBeGreaterThan(3);
-  for (const [key] of said) expect(es.get(key), key).toBe("Volver a intentarlo");
+  const said = wordsOf("en").filter(([, says]) => says === en);
+  expect(said.length).toBeGreaterThan(1);
+  for (const [key] of said) expect(es.get(key), key).toBe(one);
 });

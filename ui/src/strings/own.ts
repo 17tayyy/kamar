@@ -106,7 +106,7 @@ export const es: Record<keyof typeof en, string> = {
   "own.ideaText": "La idea",
   "own.why": "Por qué",
   "own.what": "Qué cambia",
-  "own.doneWhen": "Hecha cuando",
+  "own.doneWhen": "Hecho cuando",
   "own.out": "Queda fuera",
   "own.decided": "Decidido",
   "own.by.person": "Lo que dijiste tú",

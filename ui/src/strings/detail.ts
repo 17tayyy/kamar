@@ -77,7 +77,7 @@ export const en = {
   "detail.doneOf": "{n} of {of}, with its proof",
   "detail.decided": "Decided without asking you",
   "detail.before": "Before merging",
-  "detail.overlaps": "It touches the same files as PR {n}",
+  "detail.overlaps": "Touches the same files as PR {n}",
   "detail.proofs": "Proof that it works",
   "detail.evidence": "All it left",
   "detail.gate.ok": "passed",
