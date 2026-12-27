@@ -29,14 +29,16 @@
       "code": "worktreeGone",
       "part": "factory",
       "text": "the task's worktree is gone from this computer, so a new task is the way",
-      "es": "su worktree ya no está en el ordenador donde se ejecutó, así que hace falta una tarea nueva",
+      "es": "su worktree ya no está en el ordenador donde se ejecutó, así que hace falta un trabajo nuevo",
+      "en": "its worktree is gone from the computer it ran on, so new work is the way",
       "detail": true
     },
     {
       "code": "noWorktree",
       "part": "factory",
       "text": "the task has no worktree to go on in, so a new task is the way",
-      "es": "no tiene worktree en el que seguir, así que hace falta una tarea nueva",
+      "es": "no tiene worktree en el que seguir, así que hace falta un trabajo nuevo",
+      "en": "it has no worktree to go on in, so new work is the way",
       "was": ["the task has no worktree to go on in", "the task has no worktree to start again in, so a new task is the way"]
     },
     { "code": "noSession", "part": "factory", "text": "the task's agent left no session to go on in", "es": "su agente no dejó sesión en la que seguir" },
@@ -97,7 +99,7 @@
       "es": "el revisor vuelve a ver un problema que el agente ya tuvo una ronda para arreglar",
       "detail": true
     },
-    { "code": "reviewerChanged", "part": "reviewer", "text": "the reviewer changed files, which kamar undid", "es": "el revisor cambió archivos y Kamar los deshizo" },
+    { "code": "reviewerChanged", "part": "reviewer", "text": "the reviewer changed files, which kamar undid", "es": "el revisor cambió archivos y kamar los deshizo" },
     { "code": "reviewerChangedFiles", "part": "reviewer", "text": "the reviewer changed files", "es": "el revisor cambió archivos" },
     { "code": "noVerdict", "part": "reviewer", "text": "the reviewer gave no verdict", "es": "el revisor no dio veredicto", "detail": true },
     { "code": "reviewerFailed", "part": "reviewer", "text": "the reviewer did not finish", "es": "el revisor no terminó", "detail": true },
@@ -114,7 +116,8 @@
       "code": "workerStoppedByHand",
       "part": "worker",
       "text": "kamar worker was stopped by hand on {name}, and its tasks with it",
-      "es": "se paró a mano kamar worker en {name}, y sus tareas con él"
+      "es": "se paró a mano kamar worker en {name}, y sus trabajos con él",
+      "en": "kamar worker was stopped by hand on {name}, and its work with it"
     },
     { "code": "computerPaused", "part": "pause", "text": "its computer, {name}, was paused", "es": "se pausó su ordenador, {name}" },
     {

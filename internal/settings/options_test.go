@@ -603,6 +603,20 @@ func mustEvery(t *testing.T, live *config.Live) map[string]any {
 	return v
 }
 
+// What the app calls work a setting does too, and a task is only a scheduled one.
+func TestSettingsSayWorkAndNotTask(t *testing.T) {
+	scheduled := regexp.MustCompile(`(?i)scheduled tasks?|tareas? programadas?`)
+	task := regexp.MustCompile(`(?i)\b(tasks?|tareas?)\b`)
+	for _, o := range Options {
+		for _, x := range []Text{o.En, o.Es} {
+			says := strings.Join([]string{x.Label, x.Says, x.Desc, x.Unit, x.Default}, " ")
+			if in := task.FindString(scheduled.ReplaceAllString(says, "")); in != "" {
+				t.Errorf("%s says %q: %s", o.Key, in, says)
+			}
+		}
+	}
+}
+
 // What a setting says in Spanish names its choices as the app shows them. Only in brackets is one as kamar.yaml writes it.
 func TestSpanishNamesNoChoiceInEnglish(t *testing.T) {
 	written := regexp.MustCompile(`(?i)\b(low|max|off|gates?|setups?)\b`)

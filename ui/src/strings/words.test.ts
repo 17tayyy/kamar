@@ -101,6 +101,10 @@ function filesOfNewApp(): string[] {
   return [...at].map((file) => sources[file]);
 }
 
+// shownIn says whether some files show a text: by its key, by that of its plural when it is the one of one thing alone, and
+// each reason, whose key is put together with its code.
+const shownIn = (code: string) => (key: string) => key.startsWith("why.") || code.includes(`"${key.replace(/\.one$/, "")}"`) || code.includes(`"${key}"`);
+
 test("kamar is in lower case in what the new app shows, but for its app of Windows", () => {
   const shown = filesOfNewApp().join("\n");
   expect(shown).toContain('t("broken.text")');
@@ -110,7 +114,18 @@ test("kamar is in lower case in what the new app shows, but for its app of Windo
   expect(texts.length).toBeGreaterThan(common.length * 2);
   const capital = texts.filter(([key, says]) => /\bKamar\b/.test(says) && key !== "set.windows" && key !== "app.updateStuck");
   expect(capital.length).toBeGreaterThan(0);
-  expect(capital.filter(([key]) => shown.includes(`"${key}"`))).toEqual([]);
-  // Those whose key is put together as it runs go by how it starts.
+  expect(capital.filter(([key]) => shownIn(shown)(key))).toEqual([]);
+  // Those whose key is put together as it runs go by how it starts: the reasons a work stopped for, too.
   for (const [key, says] of [...wordsOf("en"), ...wordsOf("es")]) if (key !== "set.windows" && !key.startsWith("notify.")) expect(says, key).not.toMatch(/\bKamar\b/);
+});
+
+test("the new app calls it work, and in Spanish trabajo: a task is only a scheduled one", () => {
+  const shown = shownIn(filesOfNewApp().join("\n"));
+  const said = (lang: "en" | "es", words: RegExp) =>
+    files
+      .flatMap((of) => Object.entries(of[lang] as Record<string, string>))
+      .filter(([key, says]) => (shown(key) || ofNewApp.test(key)) && words.test(says.replace(/\{\w+\}|scheduled tasks?|tareas? programadas?/gi, "")))
+      .map(([key, says]) => `${key}: ${says}`);
+  expect(said("en", /\btasks?\b/i)).toEqual([]);
+  expect(said("es", /\btareas?\b/i)).toEqual([]);
 });
