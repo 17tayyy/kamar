@@ -11,6 +11,7 @@ import {
   viewOf,
   weekFrom,
   type AgentName,
+  type AgentWork,
   type Performance,
   type SlowName,
   type View,
@@ -21,6 +22,7 @@ import { navigate, query, useAddress } from "~/router";
 import type { Around, Beside, Place } from "./beside";
 import { isPlace } from "./beside";
 import { actionsOfRow, standingOfKind } from "./historyView";
+import { pullStanding } from "./StateIcon";
 
 // go changes some of what the address says of the page, and leaves open what is.
 const go = (view: View, replace?: boolean) => navigate(performanceAddress({ ...viewOf(location.search), ...view }, query("work"), fromOf(location.search)), replace);
@@ -65,6 +67,9 @@ export const pickRepo = (repo?: string) => go({ repo });
 // actionsOfTop are what the menu of a work of the page has. Deleting one is for the history, which has it whatever it cost.
 export const actionsOfTop = (r: HistoryRow) => actionsOfRow(r).filter((a) => a.does !== "delete");
 
+// standingOf is how a row of the page stands: by how it ended or, for one of the open pull requests, by whose it is.
+export const standingOf = (w: AgentWork) => (w.kind ? standingOfKind(w.kind) : w.brief && pullStanding({ state: "open", task: w.task, own: w.mine }));
+
 // usePerformanceBeside is the page as the one something opens beside: J and K go through the list it was opened from, all of
 // it, also what the page has yet to show.
 export function usePerformanceBeside(data: Performance | undefined, { id, address }: Around): Beside {
@@ -74,7 +79,7 @@ export function usePerformanceBeside(data: Performance | undefined, { id, addres
     alias: aliasOf(r),
     title: r.title,
     project: r.project,
-    standing: r.kind && standingOfKind(r.kind),
+    standing: standingOf(r),
     where: t(!from ? "perf.where" : isAgent(from) ? `perf.agent.${from}` : `perf.slow.where.${from}`),
     actions: () => actionsOfTop(r),
     row: r,

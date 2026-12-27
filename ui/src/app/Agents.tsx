@@ -14,12 +14,11 @@ import { usd } from "~/work/format";
 import { usePhone } from "~/work/phone";
 import { BoardMenu } from "./BoardMenu";
 import { Mark } from "./History";
-import { standingOfKind } from "./historyView";
 import { box, focus, heading } from "./look";
-import { actionsOfTop, unfoldAgent } from "./performanceView";
+import { actionsOfTop, standingOf, unfoldAgent } from "./performanceView";
 import { choiceName } from "./SettingsFields";
 import { settingsLink } from "./settingsNav";
-import { pullStanding, StateIcon } from "./StateIcon";
+import { StateIcon } from "./StateIcon";
 
 type Says = Exclude<DidWhat, "asked" | "reviewed">;
 type Counted = "works" | Exclude<DidWhat, "asked" | "approved" | "minors" | "invalid">;
@@ -53,6 +52,7 @@ function Latest({ agent, work: w, open, frame }: { agent: AgentName; work: Agent
   const view = viewOf(useAddress());
   const own = w.brief ? t(`perf.agent.brief.${w.brief}`) : saysOf(agent, w.did);
   const mark = <Mark frame={frame} name={w.project} />;
+  const standing = standingOf(w);
   return (
     <a
       aria-current={open || undefined}
@@ -65,9 +65,7 @@ function Latest({ agent, work: w, open, frame }: { agent: AgentName; work: Agent
       {...link(performanceAddress(view, idOf(w), agent))}
       {...contextMenu(() => <BoardMenu actions={actionsOfTop(w)} close={closeMenu} />)}
     >
-      <span className="grid shrink-0 phone:mt-1">
-        <StateIcon standing={w.kind ? standingOfKind(w.kind) : pullStanding({ state: "open", task: w.task, own: w.mine })} />
-      </span>
+      <span className="grid shrink-0 phone:mt-1">{standing && <StateIcon standing={standing} />}</span>
       <span className="flex min-w-0 flex-1 items-center gap-3 @max-[760px]:flex-col @max-[760px]:items-stretch @max-[760px]:gap-0.5">
         <span className="min-w-0 flex-1 truncate font-medium phone:line-clamp-2 phone:whitespace-normal phone:text-app-touch" data-title="">
           {unmarked(w.title)}

@@ -218,6 +218,19 @@ test("the open pull requests say how their summary stands, and that what they co
   expect($("[data-model]")!.textContent).toBe("It runs now with Default model");
 });
 
+test("an open pull request says how it stands also in its panel", async () => {
+  await open(page + "?agent=briefs");
+  const icon = (within: string) => $(`${within} svg[data-state]`)?.dataset.state;
+  for (const [n, state] of [
+    [7, "review"],
+    [8, "other"],
+  ]) {
+    const line = `[data-agent="briefs"] [data-row="pull:acme/shop#${n}"]`;
+    await click($(line));
+    expect([icon(line), icon("[data-panel=work]")]).toEqual([state, state]);
+  }
+});
+
 test("an agent that the week does not have leaves the address", async () => {
   answers["/performance?week=2026-12-14"] = performance(rows.slice(0, 6), { week: "2026-12-14" });
   await open(page + "?week=2026-12-14&agent=briefs");
