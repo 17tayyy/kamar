@@ -88,6 +88,12 @@ test("trying a task again says the other work on its files, and a copy left in t
   expect(said.filter((s) => s.kind)).toEqual([]);
 });
 
+test("a copy of a task and the other work on its files are said without marks", async () => {
+  api.mockResolvedValueOnce({ id: "c", overlaps: [{ pull: 7, title: "Page `main` once", files: ["pager.go"] }] });
+  await duplicateTask({ id: "a", task: "Read `main` from task_replies" }, true);
+  expect(new Set(said.map((s) => s.sub))).toEqual(new Set(["Read main from task_replies", "#7 Page main once"]));
+});
+
 test("the other work on the files of a task left in the backlog does not say it started", () => {
   const overlaps = [{ pull: 7, title: "Page once" }];
   sayOverlaps({ state: "queued", overlaps });

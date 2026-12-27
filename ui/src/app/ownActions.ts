@@ -125,7 +125,7 @@ export function dropCapture(item: Item, capture: Capture, title: string) {
   undoable(t("own.removed"), run, {
     change:
       item.is === "idea" ? onIdeaView(item.id, (v) => ({ ...v, files: less(v.files) })) : onIssueView(item.ref, (v) => ({ ...v, own: { ...v.own!, files: less(v.own!.files) } })),
-    sub: title,
+    sub: unmarked(title),
   });
 }
 
@@ -208,7 +208,7 @@ export async function takeOut(issue: IssueView, key: "what" | "done_when" | "out
   const list: unknown[] = own!.definition[key] ?? [];
   const id = toast(t("own.removed"), {
     kind: "info",
-    sub: title,
+    sub: unmarked(title),
     ms: 5_000,
     undo: () => {
       dismiss(id);
@@ -262,13 +262,13 @@ export interface Written {
 // notTaken says what kamar did not take and why. What was written is back in its panel, which opens by itself or, for who
 // does something else by then, with a press.
 const notTaken = (what: Noting, sub: string) => (why: string) =>
-  void toast(t(what === "idea" ? "frame.ideaFailed" : "own.createFailed", { why }), { kind: "error", sub, open: isFree() ? undefined : () => note(what) });
+  void toast(t(what === "idea" ? "frame.ideaFailed" : "own.createFailed", { why }), { kind: "error", sub: unmarked(sub), open: isFree() ? undefined : () => note(what) });
 
 // saveIdea and createIssue keep what the user wrote, and say whether kamar took it.
 export async function saveIdea({ text, project, files }: Written): Promise<boolean> {
   const title = firstLine(text) || files[0]?.name || "";
   const says = t("frame.ideaSaved");
-  const said = toast(says, { sub: title });
+  const said = toast(says, { sub: unmarked(title) });
   let id = "";
   const took = await act(async () => ({ id } = await api<IdeaView>("/ideas", { text, project, files: sending(files) })), {
     change: noted({ id: "", title, text, project: project || undefined, files: files.length, from: "app", at: new Date().toISOString() }),
@@ -276,7 +276,7 @@ export async function saveIdea({ text, project, files }: Written): Promise<boole
   });
   // It can be opened once kamar gives its name.
   dismiss(said, true);
-  if (took) toast(says, { sub: title, ms: 4_000, open: () => navigate(workAddress(ideaWork(id))) });
+  if (took) toast(says, { sub: unmarked(title), ms: 4_000, open: () => navigate(workAddress(ideaWork(id))) });
   return took;
 }
 

@@ -68,7 +68,7 @@ export function answerWith(wait: BoardWait, o: BoardOption) {
     return void act(send);
   }
   // Any other that has no agent go on ends the task, one way or another.
-  undoable(t("board.answered", { label: o.label }), send, {
+  undoable(t("board.answered", { label: unmarked(o.label) }), send, {
     change: both(needsAgent(o) ? answered(id) : onTasks([id], () => undefined), answeredOne(wait)),
     sub: unmarked(wait.title),
   });
@@ -102,12 +102,12 @@ export function tryAgain(id: string, title: string, answer = t("board.again")) {
   return act(() => api(`/tasks/${id}/answer`, { answer }), {
     change: onTasks([id], (x) => ({ ...x, state: "queued" })),
     says: t("board.againSaid"),
-    sub: title,
+    sub: unmarked(title),
   });
 }
 
 function putFirst(id: string, title: string) {
-  return act(() => api(`/tasks/${id}/start-mode`, { move: "top" }), { change: moved(id, "top"), says: t("board.isFirst"), sub: title });
+  return act(() => api(`/tasks/${id}/start-mode`, { move: "top" }), { change: moved(id, "top"), says: t("board.isFirst"), sub: unmarked(title) });
 }
 
 export function copyAddress(to: string) {

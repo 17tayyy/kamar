@@ -1,6 +1,7 @@
 import { dismiss, toast } from "~/components/Toast";
 import { t as say } from "~/i18n";
 import { navigate } from "~/router";
+import { plain as unmarked } from "~/work/fold";
 import { api, apply, changed } from "./api";
 import { withOrder, withTasks, type Board } from "./board";
 import { withTasks as withoutRows, type History } from "./history";
@@ -191,16 +192,17 @@ export function onStatus(to: (s: Status) => Status): Change {
 // duplicateTask makes another task that asks the same, and starts it or leaves it in the backlog.
 export async function duplicateTask(task: Pick<TaskLine, "id" | "task">, start: boolean) {
   const says = start ? say("task.retried") : say("task.duplicated");
-  const said = toast(says, { sub: task.task });
+  const sub = unmarked(task.task);
+  const said = toast(says, { sub });
   try {
     const added = await api<{ id: string; overlaps?: Overlap[] }>(`/tasks/${task.id}/duplicate`, { start });
     changed();
     dismiss(said, true);
-    toast(says, { sub: task.task, open: () => navigate("/tasks/" + added.id), ms: 4_000 });
+    toast(says, { sub, open: () => navigate("/tasks/" + added.id), ms: 4_000 });
     sayOverlaps(added);
   } catch (e) {
     dismiss(said);
-    toast((e as Error).message, { kind: "error", sub: task.task });
+    toast((e as Error).message, { kind: "error", sub });
   }
 }
 
@@ -217,7 +219,7 @@ export interface Overlap {
 // by what kamar answered to it.
 export function sayOverlaps({ overlaps, state }: { overlaps?: Overlap[]; state?: string }) {
   if (!overlaps?.length) return;
-  const named = overlaps.map((o) => `${o.pull ? "#" + o.pull : o.task} ${o.title}` + (o.queued ? ` (${say("state.queued").toLowerCase()})` : ""));
+  const named = overlaps.map((o) => `${o.pull ? "#" + o.pull : o.task} ${unmarked(o.title)}` + (o.queued ? ` (${say("state.queued").toLowerCase()})` : ""));
   toast(say(state === "backlog" ? "task.overlapsWaiting" : "task.overlaps"), { kind: "info", ms: 10_000, sub: named.join(", ") });
 }
 

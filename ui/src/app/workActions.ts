@@ -183,7 +183,7 @@ export function decide(pq: PullQuestions, q: PullQuestion, o: ReturnType<typeof 
   const left = pending(chosen(pq, q.id, o.do));
   const change = settled(pq.pull, q.id, o.do);
   setDraft(whyKey(pq, q), "");
-  undoable(t("pd.chose", { label: o.label }), () => api(`/pulls/${pq.repo}/${pq.number}/decisions/${q.id}`, note ? { option: o.option, note } : { option: o.option }), {
+  undoable(t("pd.chose", { label: unmarked(o.label) }), () => api(`/pulls/${pq.repo}/${pq.number}/decisions/${q.id}`, note ? { option: o.option, note } : { option: o.option }), {
     change: left.length || !alone ? change : both(change, oneLess),
     sub: unmarked(pq.title),
     undone: () => note && giveBack(whyKey(pq, q), note),

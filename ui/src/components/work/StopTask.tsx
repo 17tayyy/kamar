@@ -5,6 +5,7 @@ import { act, onTasks } from "~/data/act";
 import { api } from "~/data/api";
 import type { TaskLine } from "~/data/work";
 import { t, tn } from "~/i18n";
+import { plain as unmarked } from "~/work/fold";
 import { Keys } from "~/components/work/Keys";
 import { Button } from "~/components/ui/button";
 
@@ -68,7 +69,7 @@ function Dialog({ asked: { tasks, done } }: { asked: Asked }) {
         (x) => ({ ...x, state: x.state === "running" ? "stopping" : "cancelled" }),
       ),
       says: many ? tn("select.stopping", tasks.length) : running ? t("toast.stopping") : waits ? t("toast.cancelledWaiting") : t("toast.cancelled"),
-      sub: many ? undefined : task.task,
+      sub: many ? undefined : unmarked(task.task),
     });
   }
 
@@ -87,7 +88,7 @@ function Dialog({ asked: { tasks, done } }: { asked: Asked }) {
           </Button>
         </div>
         <div className="flex flex-col gap-3 px-4 py-2">
-          <div className="mb-2 text-muted-foreground text-sm overflow-hidden text-ellipsis whitespace-nowrap">{tasks.map((x) => x.task).join(" · ")}</div>
+          <div className="mb-2 text-muted-foreground text-sm overflow-hidden text-ellipsis whitespace-nowrap">{tasks.map((x) => unmarked(x.task)).join(" · ")}</div>
           <textarea
             ref={field}
             className="w-full min-h-18 resize-y rounded-lg border border-input bg-popover px-3 py-2 text-sm leading-normal outline-none placeholder:text-muted-foreground focus-visible:border-ring disabled:opacity-64 dark:bg-input/32"

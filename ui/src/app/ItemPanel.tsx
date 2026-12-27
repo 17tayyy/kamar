@@ -267,7 +267,7 @@ function Idea({ idea, item, frame, full, phone, open, done }: ItemProps & { idea
         onSave={isOpen ? (text) => editIdea(idea.id, { text }) : undefined}
         value={idea.text}
       >
-        <h2 className={cn("mb-1.75", full ? "text-[22px]" : "text-lg", headline)}>{title}</h2>
+        <h2 className={cn("mb-1.75", full ? "text-[22px]" : "text-lg", headline)}>{unmarked(title)}</h2>
         <Meta>
           <span className="flex items-center gap-1.25">
             <From />

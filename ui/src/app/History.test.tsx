@@ -517,6 +517,22 @@ test("the menu of a work has what can be done, and deleting asks first", async (
   expect(rowOf("task:t1")).toBeNull();
 });
 
+test("deleting or copying a work whose title has marks says it without them", async () => {
+  answers["/history"] = { ...first(), days: [day(0, [work("t1", 0, { title: "Fix the CI of `main` and task_replies" }), ...today().slice(1)])] };
+  const title = "Fix the CI of main and task_replies";
+  const toasts = () => $('[aria-live="polite"]')?.textContent ?? "";
+  await open();
+  await menuOf("task:t1");
+  await click($('[data-does="duplicate"]'));
+  expect([toasts().includes(title), toasts().includes("`")]).toEqual([true, false]);
+  await menuOf("task:t1");
+  await click($('[data-does="delete"]'));
+  const asks = $("[data-confirm]")!;
+  expect([asks.querySelector("p")?.textContent, asks.textContent!.includes("`")]).toEqual([title, false]);
+  await click($('[data-deed="sure"]'));
+  expect([sent[1].path, toasts().includes("`")]).toEqual(["/tasks/t1/delete", false]);
+});
+
 test("the filter of the header takes words and a repository, on a phone too, and leaves the kind as it is", async () => {
   phone = true;
   answers["/history?filter=failed&repo=acme%2Fblog"] = { bars: bars(), counts, days: [] };

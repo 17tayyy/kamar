@@ -131,7 +131,7 @@ export const standingOfKind = (kind: Kind): Standing => ({ state: standings[kind
 
 function deleteWork(r: HistoryRow) {
   askSure({
-    title: r.title,
+    title: unmarked(r.title),
     says: t("history.delete"),
     yes: t("history.menu.delete"),
     run: async () => {

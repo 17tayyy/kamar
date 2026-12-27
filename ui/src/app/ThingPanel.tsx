@@ -216,7 +216,7 @@ function Release({ id, address }: { id: string; address: string }) {
           <ul className={box}>
             {r.commits.map((c) => (
               <li className={item} key={c.sha}>
-                <span className="min-w-0 flex-1 wrap-anywhere">{c.subject}</span>
+                <span className="min-w-0 flex-1 wrap-anywhere">{unmarked(c.subject)}</span>
                 <span className="shrink-0 text-app-mut text-app-sm">{c.author}</span>
               </li>
             ))}

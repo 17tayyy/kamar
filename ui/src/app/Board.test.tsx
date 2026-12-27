@@ -239,6 +239,37 @@ test("a title and a question show without marks, and with the names they have wh
   expect([title("r1"), title("q1"), title("w1")]).toEqual(["Fix the CI of main in shop", reads, "Keep task_replies as it is?"]);
 });
 
+test("what the menu of a card opens and says has its title without marks", async () => {
+  const [marks, clean] = ["Fix the CI of `main` and task_replies", "Fix the CI of main and task_replies"];
+  answers["/board"] = {
+    ...board,
+    issues: board.issues.map((i) => ({ ...i, title: marks })),
+    working: board.working.map((w) => ({ ...w, title: marks })),
+    waiting: board.waiting.map((w) => (w.task === "w1" ? { ...w, title: marks, options: [{ option: 1, label: "Keep `main`" }] } : w)),
+    ended: board.ended.map((e) => ({ ...e, title: marks })),
+  };
+  answers["/tasks/r1"] = { id: "r1", state: "running", task: marks, repo: "acme/shop" };
+  await open();
+  const said = () => [...document.querySelectorAll('[role="dialog"], [aria-live="polite"]')].map((e) => e.textContent).join(" ");
+  const says = () => [said().includes(clean), said().includes("`")];
+  for (const [id, does] of [
+    ["r1", "stop"],
+    ["r1", "move"],
+  ]) {
+    await choose(id, does);
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(clean);
+    expect(says()).toEqual([true, false]);
+    await act(async () => void document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  }
+  await choose("i2", "first");
+  expect(says()).toEqual([true, false]);
+  await choose("e2", "again");
+  expect(says()).toEqual([true, false]);
+  await click(card("w1").querySelector('[data-option="1"]'));
+  expect([said().includes("Keep main"), said().includes("`")]).toEqual([true, false]);
+});
+
 test("a card says what its agent does as the events come, and its phase while no agent works", async () => {
   await open();
   const { takeAgentEvent } = await import("~/work/agents");
