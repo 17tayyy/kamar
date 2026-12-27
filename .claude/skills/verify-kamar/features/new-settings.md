@@ -14,7 +14,8 @@ saved alone. Today's app keeps its settings as pages, at their own addresses.
   projects, repositories and keys by their name.
 - `settings-says`: each setting in sight has a short phrase of its own in both languages, `says` in the answer, of 90 letters at
   most; a folded one has the first sentence of its description. The effort of an agent is said in words.
-- `settings-top`: the nine sections start at the same height, with a title of a group or with a row.
+- `settings-top`: the nine sections start at the same height, with a title of a group or with a row, and so does Projects with
+  none yet.
 - `settings-fold`: what hardly anyone touches is folded, with how many there are and how many are changed.
 - `settings-notices`: whether this device gets notifications and what can be done, a switch for each type, the morning summary
   with its hour, and folded the other types, the next releases, the webhook, the system's notifications and the contact.

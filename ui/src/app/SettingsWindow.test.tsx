@@ -474,12 +474,31 @@ test("the effort is said in words, and what it comes with too, and is saved as k
 });
 
 test("what a row of the settings that is not of kamar's catalog says is short in both languages", async () => {
-  const { en, es } = await import("~/strings/set");
-  // These are no rows: they say how to fill in the fields of a form, or what a question does.
-  const others = ["set.p.mcpPairsSays", "set.p.keyHostsSays", "set.p.removeSays"];
-  const rows = Object.keys(en).filter((k) => /says$/i.test(k) && !others.includes(k)) as (keyof typeof en)[];
-  expect(rows.length).toBeGreaterThan(40);
-  for (const row of rows) for (const says of [en[row], es[row]]) expect(says.length, `${row}: ${says}`).toBeLessThanOrEqual(90);
+  const [set, computers] = [await import("~/strings/set"), await import("~/strings/computers")];
+  const [en, es]: Record<string, string>[] = [
+    { ...set.en, ...computers.en },
+    { ...set.es, ...computers.es },
+  ];
+  // All the words of the window are, but for these, which no row says of itself.
+  const others = [
+    // How to fill in a field of a form.
+    "set.p.mcpPairsSays",
+    "set.p.keyHostsSays",
+    "set.p.keyHostsChecks",
+    // What taking a repository out does, in its question too, where all that is lost is said.
+    "set.p.removeSays",
+    // A paragraph under a group, and what a proposal does once accepted.
+    "set.p.always",
+    "set.p.pReplaces",
+    // What pausing a computer does, and how to connect one, in the steps of doing it.
+    "set.m.pause.note",
+    "set.m.connect.paste",
+    // Why kamar did not take what was written.
+    "set.p.no.source",
+    "set.p.no.project_there",
+  ];
+  const long = Object.keys(en).filter((k) => k.startsWith("set.") && (en[k].length > 90 || es[k].length > 90));
+  expect(long.toSorted()).toEqual(others.toSorted());
 });
 
 test("a model is one of the usual ones, or another that is written", async () => {
