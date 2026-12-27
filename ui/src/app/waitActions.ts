@@ -19,10 +19,11 @@ export interface WaitEdit {
   machine?: string;
 }
 
-// isUnderWay says whether kamar started a work since the app last read it.
-async function isUnderWay(id: string): Promise<boolean> {
+// whyNot is why a work that was to wait takes no change, when it is that it waits no more.
+async function whyNot(id: string): Promise<string | undefined> {
   const now = await api<TaskLine>("/tasks/" + id).catch(() => undefined);
-  return !!now && ["queued", "running", "stopping", "waiting"].includes(now.state);
+  if (!now || now.state === "backlog") return undefined;
+  return t(["queued", "running", "stopping", "waiting"].includes(now.state) ? "detail.wait.started" : "detail.wait.over");
 }
 
 // editWait changes a work that waits, on the board and where it is open, and says whether kamar took it.
@@ -55,9 +56,9 @@ export function editWait({ id, task }: Pick<Waiting, "id" | "task">, { text, sta
       ),
     ),
     failed: async (why) => {
-      const started = await isUnderWay(id);
-      if (started) again(workPath(id)!);
-      toast(started ? t("detail.wait.started") : why, { kind: "error", sub });
+      const left = await whyNot(id);
+      if (left) again(workPath(id)!);
+      toast(left ?? why, { kind: "error", sub });
     },
   });
 }

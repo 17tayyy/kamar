@@ -107,6 +107,9 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
     if (runs) navigate(workHere(runs), true);
   }, [runs]);
   const waits = work?.task?.state === "backlog" ? work.task : undefined;
+  // The field of what it has to do stays under the user while they write, also when the work starts meanwhile.
+  const [writes, setWrites] = useState<string>();
+  const words = waits ?? (work?.task && work.task.id === writes ? work.task : undefined);
   // The board is what knows of an idea or an issue on any page, and of what a work can go behind: the others have only work.
   const { data: board, error: unread } = useData<Board>(item || waits ? "/board" : null);
   const place = found ?? (item && onBoard(board, id, frame));
@@ -336,7 +339,7 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
             )}
             {work?.task && now !== "session" && (
               <>
-                <Unsent task={work.task} />
+                {!words && <Unsent task={work.task} />}
                 {waits && <Demoted board={board} task={waits} />}
               </>
             )}
@@ -353,9 +356,9 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
                 settled={() => settled()}
                 tab={now}
                 todo={
-                  waits && (
+                  words && (
                     <Answered.Provider value={answers(path, data)}>
-                      <WaitText key={waits.id} task={waits} />
+                      <WaitText key={words.id} task={words} writes={(now) => setWrites(now ? words.id : undefined)} />
                     </Answered.Provider>
                   )
                 }

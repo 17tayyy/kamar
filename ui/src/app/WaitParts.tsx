@@ -27,16 +27,16 @@ function afterOf(task: TaskView, board?: Board): After[] {
 
 export const titleOfAfter = (a: After) => (a.title && unmarked(a.title)) || afterKey(a);
 
-// WaitText is what a work has to do, edited where it is read.
-export function WaitText({ task }: { task: TaskView }) {
+// WaitText is what a work has to do, edited where it is read; writes says whether the user is in its field.
+export function WaitText({ task, writes }: { task: TaskView; writes: (now: boolean) => void }) {
   const more = beyond(task);
   return (
-    <>
+    <div onBlur={() => writes(false)} onFocus={(e) => writes(e.target instanceof HTMLTextAreaElement)}>
       <H3>{t("detail.todo")}</H3>
       <Editable draft={textKey(task.id)} name={t("detail.todo")} needed onSave={(text) => editWait(task, { text })} value={task.asked}>
         {more ? <Markdown className={prose} text={more} /> : <p className="text-app-mut">{t("detail.wait.only")}</p>}
       </Editable>
-    </>
+    </div>
   );
 }
 

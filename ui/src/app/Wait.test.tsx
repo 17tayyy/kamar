@@ -202,6 +202,23 @@ test("what was written of one that started meanwhile is not lost, and it says th
   expect($('[data-shown="What it has to do"]')).toBeNull();
 });
 
+test("its field stays under the user while they write, also once it started", async () => {
+  await open("/?work=i1");
+  const field = await write("Coupons of a year");
+  tasks.i1 = { ...tasks.i1, state: "running" };
+  refuse = "the task already started";
+  const { again } = await import("~/data/api");
+  await act(async () => again("/work/i1"));
+  await settle(20);
+  expect($('[data-deed="stop"]')).toBeTruthy();
+  expect(document.activeElement).toBe(field);
+  expect($("[data-unsent-text]")).toBeNull();
+  await save(field);
+  await settle(20);
+  expect(alerts()).toContain("It is running already");
+  expect($("[data-unsent-text]")?.textContent).toContain("Coupons of a year");
+});
+
 test("one that went back to waiting says what did not get in", async () => {
   tasks.i2 = { ...tasks.i2, start: "manual", demoted: { after: "i1", state: "failed", at: "" } } as TaskView;
   await open("/?work=i2");
