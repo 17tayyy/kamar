@@ -564,7 +564,7 @@ const es: Record<Key, string> = {
   "live.off": "Sin conexión con kamar: lo que ves puede ser antiguo.",
   "gate.unreachableTitle": "kamar no responde",
   "gate.unreachable": "Comprueba que kamar serve está en marcha y vuelve a intentarlo.",
-  "gate.retry": "Reintentar",
+  "gate.retry": "Volver a intentarlo",
   "version.new": "Kamar se ha actualizado",
   "version.newSub": "La página cargará la versión nueva cuando dejes lo que estás escribiendo.",
   "broken.title": "Esta página no se ha cargado",

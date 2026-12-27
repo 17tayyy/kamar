@@ -32,10 +32,17 @@ test("the new app writes no color of its own", () => {
   }
 });
 
+test("the new app takes no color of the one before", () => {
+  for (const [file, text] of Object.entries(files)) {
+    if (file.includes(".test.")) continue;
+    expect(text.match(/\b(?:bg|text|border|ring)-(?:accent|background|border|card|destructive|foreground|input|muted|popover|primary|secondary)\b/g), file).toBeNull();
+  }
+});
+
 test("a component names its corners by the tokens, but for the few pixels of a bar", () => {
   for (const [file, text] of Object.entries(files)) {
     if (file.includes(".test.")) continue;
-    const own = [...text.matchAll(/\brounded-\[([\d.]+)px\]|\brounded-(md|lg|xl|2xl|3xl)\b/g)].filter(([, px]) => !px || Number(px) > 3).map(([all]) => all);
+    const own = [...text.matchAll(/\brounded-\[([\d.]+)px\]|\brounded-(sm|md|lg|xl|2xl|3xl)\b/g)].filter(([, px]) => !px || Number(px) > 3).map(([all]) => all);
     expect(own, file).toEqual([]);
   }
 });

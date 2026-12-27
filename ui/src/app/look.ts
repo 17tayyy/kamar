@@ -18,6 +18,19 @@ export const reviewLink = "flex h-6 shrink-0 items-center rounded-app-badge px-2
 // headline is the title of what is open beside a page, larger where that takes all of it.
 export const headline = "text-pretty font-semibold text-lg leading-[1.32] tracking-[-.016em] wrap-anywhere [[data-wide]_&]:text-[22px]";
 
+// menu is what can be done with something, over the page, and the rows in it.
+export const menu =
+  "fixed z-[130] flex max-h-[70vh] min-w-55 flex-col overflow-auto rounded-app-main border border-app-line bg-app-card p-1 text-app text-app-fg shadow-app-pop [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-app-mut phone:[&_svg]:size-4.5 " +
+  "[&_[role^=menuitem]]:flex [&_[role^=menuitem]]:h-app-row [&_[role^=menuitem]]:w-full [&_[role^=menuitem]]:cursor-pointer [&_[role^=menuitem]]:items-center [&_[role^=menuitem]]:gap-2.25 [&_[role^=menuitem]]:rounded-app-badge [&_[role^=menuitem]]:px-2 [&_[role^=menuitem]]:text-start [&_[role^=menuitem]]:font-medium [&_[role^=menuitem]]:outline-none [&_[role^=menuitem]]:hover:bg-app-hov [&_[role^=menuitem]]:focus-visible:bg-app-hov phone:[&_[role^=menuitem]]:h-app-touch phone:[&_[role^=menuitem]]:gap-3 phone:[&_[role^=menuitem]]:text-app-touch";
+
+// choices is the list that a field of a few choices opens, with the look of a menu.
+export const choices =
+  "rounded-app-main border-app-line! bg-app-card! text-app text-app-fg shadow-app-pop dark:shadow-app-pop [&_[role=menuitemradio]]:min-h-app-row [&_[role=menuitemradio]]:rounded-app-badge [&_[role=menuitemradio]]:text-app [&_[role=menuitemradio]]:text-app-fg [&_[role=menuitemradio]]:data-highlighted:bg-app-hov phone:[&_[role=menuitemradio]]:min-h-app-touch phone:[&_[role=menuitemradio]]:text-app-touch";
+
+// notices is what says that something was done, over the page.
+export const notices =
+  "[&>div]:rounded-app-card [&>div]:border-app-line [&>div]:bg-app-card [&>div]:text-app [&>div]:text-app-fg [&>div]:shadow-app-pop [&_button]:rounded-app-badge phone:[&>div]:min-h-app-touch";
+
 export const popRow =
   "flex h-app-touch w-full min-w-0 cursor-pointer items-center gap-3 rounded-app-badge px-2 text-start font-medium text-app-touch active:bg-app-hov aria-pressed:bg-app-sel [&>svg]:size-4.5 [&>svg]:shrink-0 [&>svg]:text-app-mut";
 

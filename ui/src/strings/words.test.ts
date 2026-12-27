@@ -74,3 +74,7 @@ test.each([
   expect(said.length).toBeGreaterThan(1);
   for (const [key] of said) expect(es.get(key), key).toBe(one);
 });
+
+test("the new app never says Reintentar", () => {
+  for (const [key, says] of wordsOf("es")) expect(says, key).not.toMatch(/reintentar/i);
+});

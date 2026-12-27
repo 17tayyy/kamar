@@ -1,16 +1,17 @@
 import { PlugZap } from "lucide-react";
 import { useEffect } from "react";
-import { Button } from "~/components/ui/button";
 import { again, useData } from "~/data/api";
 import { historyAddress } from "~/data/history";
 import { workAddress, workPath, type Work } from "~/data/whole";
 import { t } from "~/i18n";
+import { cn } from "~/lib/utils";
 import { Message } from "~/pages/Message";
 import { navigate, query } from "~/router";
 import { tabOf } from "~/work/tasktab";
 import { Loading } from "./Loading";
 import { taskStanding } from "./StateIcon";
 import { tabNamed } from "./WorkParts";
+import { focus, mainButton } from "./look";
 
 // OpenTask is where the address of a task leads, which had a page of its own: beside the history once it ended, and beside
 // the board until then. One kamar no longer has opens in the history, which says so.
@@ -28,9 +29,9 @@ export function OpenTask({ id }: { id: string }) {
   if (!error || known) return <Loading />;
   return (
     <Message icon={PlugZap} text={error} title={t("frame.failed")}>
-      <Button className="phone:h-app-touch" onClick={() => again(workPath(id)!)}>
+      <button className={cn(mainButton, focus)} onClick={() => again(workPath(id)!)} type="button">
         {t("gate.retry")}
-      </Button>
+      </button>
     </Message>
   );
 }

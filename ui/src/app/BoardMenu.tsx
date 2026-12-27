@@ -50,7 +50,7 @@ export function BoardMenu({ actions, close }: { actions: Action[]; close: () => 
     const Icon = icons[a.does];
     return (
       <button
-        className={cn("whitespace-nowrap phone:h-app-touch", ["stop", "delete", "drop"].includes(a.does) && "text-app-red [&_svg]:text-app-red!")}
+        className={cn("whitespace-nowrap", ["stop", "delete", "drop"].includes(a.does) && "text-app-red [&_svg]:text-app-red!")}
         data-does={a.does}
         key={a.does}
         onClick={() => {

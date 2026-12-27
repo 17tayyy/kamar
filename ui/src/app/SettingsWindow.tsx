@@ -1,6 +1,5 @@
 import { ChevronLeft, ChevronRight, PlugZap, Search as SearchIcon, TriangleAlert, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Button } from "~/components/ui/button";
 import { again, often } from "~/data/api";
 import { useKept } from "~/data/kept";
 import { agentsWeek, insideOf, placeAt, whole, type Connection, type Section } from "~/data/settingsAt";
@@ -19,7 +18,7 @@ import { anchor } from "~/work/options";
 import { sureNow } from "./askSure";
 import { Segs } from "./AutoFields";
 import { Loading } from "./Loading";
-import { focus, iconButton, plainButton, row as barRow, touchButton } from "./look";
+import { focus, iconButton, mainButton, plainButton, row as barRow, touchButton } from "./look";
 import { ProjectMark } from "./ProjectMark";
 import { choiceName, Control, isWide } from "./SettingsFields";
 import { Projects, projectOpen } from "./Projects";
@@ -169,9 +168,9 @@ export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
     )
   ) : error ? (
     <Message icon={PlugZap} text={error} title={t("frame.failed")}>
-      <Button className="phone:h-app-touch" onClick={() => again(windowPath)}>
+      <button className={cn(mainButton, focus)} onClick={() => again(windowPath)} type="button">
         {t("gate.retry")}
-      </Button>
+      </button>
     </Message>
   ) : (
     <Loading />

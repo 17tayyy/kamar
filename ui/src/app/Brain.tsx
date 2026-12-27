@@ -270,7 +270,7 @@ function LookedAt({ by, pick }: { by?: By; pick: (by?: By) => void }) {
     [undefined, ...lists].map((x) => (
       <button
         aria-checked={x === by}
-        className="flex min-h-8 w-full cursor-pointer items-center gap-2 whitespace-nowrap rounded-sm px-2 text-start text-sm outline-none hover:bg-accent focus-visible:bg-accent phone:h-app-touch"
+        className="whitespace-nowrap"
         data-by-choice={x ?? "recent"}
         key={x ?? "recent"}
         onClick={() => {

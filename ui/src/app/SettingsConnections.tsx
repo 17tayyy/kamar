@@ -11,7 +11,7 @@ import { desktop, openOutside } from "~/lib/desktop";
 import { cn } from "~/lib/utils";
 import { link } from "~/router";
 import { alertSays, tryAgain } from "~/work/notices";
-import { focus, mainButton } from "./look";
+import { choices, focus, mainButton } from "./look";
 import { SecretForm } from "./SecretForm";
 import { Do, Line, Mark } from "./SettingsBits";
 import { openSettings } from "./settingsNav";
@@ -356,6 +356,7 @@ function TrackerForm({ was, kinds, close }: { was?: Tracker; kinds: string[]; cl
         <Select
           align="right"
           className="h-8 max-w-80 rounded-app-row border-app-line bg-app-card px-2.25 text-app shadow-none before:hidden hover:bg-app-hov phone:h-app-touch phone:text-sm"
+          popup={choices}
           label={t("trackers.f.kind")}
           onChange={(kind) => setNow({ ...now, kind })}
           options={["", ...kinds].map((k) => ({ value: k, label: t(("trackers.kind." + (k || "auto")) as Key) }))}

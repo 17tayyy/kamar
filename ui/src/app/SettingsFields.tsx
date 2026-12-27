@@ -6,7 +6,7 @@ import { t, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { dayName } from "~/work/schedules";
 import { Switch } from "./AutoBits";
-import { focus } from "./look";
+import { choices, focus } from "./look";
 import { refuse, saveSetting } from "./settingsSave";
 import { wordsOf } from "./settingsRows";
 import { field } from "./WorkParts";
@@ -126,6 +126,7 @@ function Model({ s, label }: { s: SettingNow; label: string }) {
     <Select
       align="right"
       className={picks}
+      popup={choices}
       label={label}
       finalFocus={() => !toWrite.current}
       onChange={(m) => {
@@ -219,7 +220,17 @@ export function Control({ s }: { s: SettingNow }) {
   if (isModel(s)) return <Model label={label} s={s} />;
   if (s.type === "one_of") {
     const options = (s.options ?? []).map((o) => ({ value: o, label: choiceName(s.key, o) }));
-    return <Select align="right" className={picks} label={label} onChange={(v) => v !== s.value && void saveSetting(s, v)} options={options} value={String(s.value ?? "")} />;
+    return (
+      <Select
+        align="right"
+        className={picks}
+        popup={choices}
+        label={label}
+        onChange={(v) => v !== s.value && void saveSetting(s, v)}
+        options={options}
+        value={String(s.value ?? "")}
+      />
+    );
   }
   if (s.type !== "list") return <TextField label={label} s={s} />;
   if (s.options) return <Kinds label={label} s={s} />;
