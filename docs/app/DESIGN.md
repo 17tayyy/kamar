@@ -495,8 +495,7 @@ again.
 - "Fixed by kamar in the last 7 days" has a row for each note, with the icon of its type, what was wrong in it, whose it is
   and when. It opens in its panel, and J and K go through them.
 - The librarian says what it does, when it comes and the next time, or that it is due, and its last seven runs, with what it did
-  on each shelf.
-  One that wrote something has "Undo", and says "Undone" after. Off, it says so, and can still be run.
+  on each shelf. One that wrote something has "Undo", and says "Undone" after. Off, it says so, and can still be run.
 - The skills of the computers say their name, what they do and where they come from. One with a copy in the brain unfolds it
   in its place, on `app-soft`, to be read. The rest do not open.
 - A part with nothing says so in a dashed box. The settings of all this are in the window of the settings: the view only
