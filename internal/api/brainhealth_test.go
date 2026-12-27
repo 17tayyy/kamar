@@ -104,7 +104,7 @@ func TestACheckOfTheBrainGoesOnWhoeverLooks(t *testing.T) {
 		return "", nil
 	}
 	// It answers with the check still under way, and the request that asked for it is over by then.
-	if code, body := k.do("POST", "/api/brain/check", `{}`); code != http.StatusOK || !strings.Contains(body, `"checking":true`) {
+	if code, body := k.do("POST", "/api/brain/health/check", `{}`); code != http.StatusOK || !strings.Contains(body, `"checking":true`) {
 		t.Fatalf("checking = %d %s", code, body)
 	}
 	<-started
@@ -112,7 +112,7 @@ func TestACheckOfTheBrainGoesOnWhoeverLooks(t *testing.T) {
 		t.Errorf("while it checks, it stands %+v", v)
 	}
 	// Asked for again, it is the same one.
-	k.do("POST", "/api/brain/check", `{}`)
+	k.do("POST", "/api/brain/health/check", `{}`)
 	close(goOn)
 	v := k.until("the check ends", func(v brainHealth) bool { return !v.Checking })
 	if v.At == nil || v.Sound != 1 || v.Failed != "" || len(started) != 0 {
@@ -125,12 +125,16 @@ func TestACheckOfTheBrainGoesOnWhoeverLooks(t *testing.T) {
 		t.Fatal(err)
 	}
 	k.s.Strange.Data = file
-	k.do("POST", "/api/brain/check", `{}`)
+	k.do("POST", "/api/brain/health/check", `{}`)
 	if v := k.until("the check fails", func(v brainHealth) bool { return !v.Checking }); v.Failed == "" || v.At == nil {
 		t.Errorf("after one that failed, it stands %+v", v)
 	}
+	// The page of before waits for its own check, and hears of it when it fails.
+	if code, body := k.do("POST", "/api/brain/check", `{}`); code != http.StatusInternalServerError || !strings.Contains(body, `"error"`) {
+		t.Errorf("a check of the page of before that fails = %d %s", code, body)
+	}
 	k.s.Strange.Data = data
-	k.do("POST", "/api/brain/check", `{}`)
+	k.do("POST", "/api/brain/health/check", `{}`)
 	if v := k.until("the check goes well again", func(v brainHealth) bool { return !v.Checking }); v.Failed != "" {
 		t.Errorf("after one that went well, it stands %+v", v)
 	}

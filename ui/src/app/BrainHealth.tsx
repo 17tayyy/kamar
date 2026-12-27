@@ -25,7 +25,7 @@ const runsShown = 7;
 
 const onHealth = (change: (h: BrainHealth) => BrainHealth) => (path: string, data: unknown) => (path === healthAsks && isHealth(data) ? change(data) : data);
 
-const check = () => act(() => api("/brain/check", {}), { change: onHealth((h) => ({ ...h, checking: true, failed: undefined })) });
+const check = () => act(() => api("/brain/health/check", {}), { change: onHealth((h) => ({ ...h, checking: true, failed: undefined })) });
 const run = () => act(() => api("/brain/librarian", {}), { change: onHealth((h) => ({ ...h, librarian: { ...h.librarian, working: true } })) });
 const undo = (r: LibrarianRun) =>
   act(() => api("/brain/librarian/undo", { at: r.at }), {
@@ -85,7 +85,7 @@ function Sound({ data: h }: { data: BrainHealth }) {
         )}
         {h.off && (
           <p className="mt-0.5 text-app-mut text-app-sm" data-off="">
-            {t("knows.health.off")} <Set row="brain-on">{t("knows.health.offTurnOn")}</Set>
+            {t("knows.health.off")} <Set row="brain-on">{t("knows.emptyTurnOn")}</Set>
           </p>
         )}
       </div>
@@ -139,7 +139,7 @@ function Run({ run: r }: { run: LibrarianRun }) {
 // nextSays is when the librarian comes next. One whose time has come has the hour of kamar's clock as its next.
 const nextSays = (next: string) => (Date.parse(next) < Date.now() + 60_000 ? t("knows.health.due") : t("knows.health.next", { when: ago(next) }));
 
-function Librarian({ data: { librarian: l, idle_weeks: weeks } }: { data: BrainHealth }) {
+function Librarian({ data: { librarian: l, idle_weeks: weeks, off } }: { data: BrainHealth }) {
   const runs = l.runs.slice(0, runsShown);
   return (
     <section data-librarian="">
@@ -152,6 +152,11 @@ function Librarian({ data: { librarian: l, idle_weeks: weeks } }: { data: BrainH
               t("knows.health.runningNow")
             ) : l.on ? (
               [t("knows.health.each", { at: l.at }), l.next && nextSays(l.next)].filter(Boolean).join(" ")
+            ) : off ? (
+              // With the check of the notes off it does not come either, whatever its own setting says.
+              <>
+                {t("knows.health.librarianCheckOff")} <Set row="brain-on">{t("knows.health.checkTurnOn")}</Set>
+              </>
             ) : (
               <>
                 {t("knows.health.librarianOff")} <Set row="librarian-on">{t("knows.emptyTurnOn")}</Set>

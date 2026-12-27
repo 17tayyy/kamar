@@ -171,16 +171,28 @@ test("a brain with nothing says so in each part", async () => {
   expect(text("[data-sound]")).toContain("It has no notes yet");
   expect(text("[data-checked]")).toBe("Not checked yet");
   expect(all("[data-none]")).toHaveLength(3);
+  // Not checked yet, whether any had something to fix is not known.
+  expect(text("[data-fixed] [data-none]")).toBe("kamar has not fixed any note in the last 7 days");
 });
 
-test("with the check and the librarian off it says so, and leads to turn each on", async () => {
+test("with the check off neither comes on its own, and both lead to the setting of the check", async () => {
+  // The librarian's own setting may well be on: turning it on again would change nothing.
   answers["/brain/health"] = health({ off: true, librarian: { on: false, at: "04:00", working: false, runs } });
   await open();
-  expect(text("[data-off]")).toContain("The daily check is off.");
-  expect($("[data-off] a")!.getAttribute("href")).toContain("#opt-brain-on");
-  expect($("[data-when] a")!.getAttribute("href")).toContain("#opt-librarian-on");
+  expect(text("[data-off]")).toBe("kamar does not check them on its own: it is off. Turn it on in the settings");
+  expect(text("[data-when]")).toBe("It does not come on its own: the check of the notes is off. Turn it on in the settings");
+  for (const says of ["[data-off]", "[data-when]"]) expect($(says + " a")!.getAttribute("href")).toContain("#opt-brain-on");
   // They can still be asked for by hand.
   expect(off("[data-check]")).toBe(false);
+  expect(off("[data-run-now]")).toBe(false);
+});
+
+test("with only the librarian off, it alone says so and leads to its own setting", async () => {
+  answers["/brain/health"] = health({ librarian: { on: false, at: "04:00", working: false, runs } });
+  await open();
+  expect($("[data-off]")).toBeNull();
+  expect(text("[data-when]")).toBe("It does not come on its own: it is off. Turn it on in the settings");
+  expect($("[data-when] a")!.getAttribute("href")).toContain("#opt-librarian-on");
   expect(off("[data-run-now]")).toBe(false);
 });
 
@@ -213,7 +225,7 @@ test("checking asks kamar for it and shows at once", async () => {
   // What was asked for shows until kamar tells how it stands.
   answers["/brain/health"] = health({ checking: true });
   await click($("[data-check]"));
-  expect(posted).toEqual([["/brain/check", {}]]);
+  expect(posted).toEqual([["/brain/health/check", {}]]);
   expect(off("[data-check]")).toBe(true);
 });
 

@@ -116,6 +116,12 @@ func (s *Server) fixedNotes(r *brainReads, bc strange.BrainCheck) []fixedNote {
 	return out
 }
 
+// checkNow has kamar check the brain, as the user asked in its page, and answers once it started.
+func (s *Server) checkNow(w http.ResponseWriter, r *http.Request) {
+	s.startCheck()
+	s.getBrainHealth(w, r)
+}
+
 // startCheck has kamar check the brain now, as the user asked, whoever goes on looking. One at a time.
 func (s *Server) startCheck() {
 	if !s.checking.CompareAndSwap(false, true) {
