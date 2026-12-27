@@ -339,11 +339,11 @@ test("of two addresses written while the webhook goes, the one taken stays and t
   expect($(url)!.textContent).toContain("other.example.com");
 }, 15_000);
 
-test("devices are this one, the others and the computers, and one is removed with a way back", async () => {
+test("devices are this one and the others, without the computers, and one is removed with a way back", async () => {
   await open("/?settings=devices");
   expect($(row("device-d1"))!.textContent).toContain("In use now");
   expect($(row("device-d2"))!.textContent).toContain("it gets the notifications");
-  expect($("[data-computers]")!.textContent).toContain("desk");
+  expect(all('[data-row^="device-"]')).toHaveLength(2);
   expect($(row("device-d1") + " [data-do=leave]")).not.toBeNull();
   await click(row("device-d2") + " [data-do=remove]");
   expect($(row("device-d2"))).toBeNull();
@@ -361,6 +361,7 @@ test("devices are this one, the others and the computers, and one is removed wit
 
 test("what is removed goes once there is no undoing it, and comes back when kamar refuses", async () => {
   now.connections.linear = { state: "saved", who: "Ada" };
+  now.devices.devices.push({ id: "d3", name: "Tablet", paired: "2026-10-01T10:00:00Z", seen: "2026-10-04T10:00:00Z", this: false, notified: false });
   refuses["/devices/d3/remove"] = { status: 500, body: { error: "it would not go" } };
   await open("/?settings=devices");
   await click(row("device-d2") + " [data-do=remove]");
@@ -375,7 +376,7 @@ test("what is removed goes once there is no undoing it, and comes back when kama
   await click("[data-connection=errors]");
   await click(row("tracker-production") + " [data-do=remove]");
   expect($("[data-none]")).not.toBeNull();
-  now.devices.devices.pop();
+  now.devices.devices.splice(1, 1);
   await settle(5_200);
   expect(sent).toEqual([
     ["/devices/d2/remove", {}],
@@ -389,12 +390,11 @@ test("what is removed goes once there is no undoing it, and comes back when kama
 }, 15_000);
 
 test("with nothing but this device and nothing connected, each says so", async () => {
-  now.devices = { devices: [now.devices.devices[0]], computers: [] };
+  now.devices = { devices: [now.devices.devices[0]] };
   now.connections.github = { web, connected: false, accounts: null, keys: [], held: false };
   now.connections.trackers = [];
   await open("/?settings=devices");
   expect($("[data-says=alone]")).not.toBeNull();
-  expect($("[data-computers]")).toBeNull();
   await click('[data-section="connections"]');
   expect(all("[data-connection] [data-mark]").map((m) => m.textContent)).toEqual(["Not connected", "Not connected", "None"]);
   await click("[data-connection=errors]");

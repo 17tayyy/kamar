@@ -1,5 +1,6 @@
+import type { ComputerNow, ComputersNow } from "~/data/computers";
 import { gateOf, type ProposedNow, type RepoNow } from "~/data/projectSettings";
-import type { OtherSetting, SettingNow, SettingsData } from "~/data/settingsWindow";
+import type { SettingNow, SettingsData } from "~/data/settingsWindow";
 
 // The settings as the tests have kamar answer them: some of each type, in the shape of GET /settings/window.
 const words = (label: string, desc: string, unit?: string) => ({ en: { label, desc, unit }, es: { label, desc, unit } });
@@ -8,9 +9,51 @@ const one = (key: string, type: SettingNow["type"], value: unknown, label: strin
   const standard = "default" in rest ? rest.default : value;
   return { key, type, value, default: standard, changed: JSON.stringify(value) !== JSON.stringify(standard), ...words(label, desc, unit), ...rest };
 };
-const other = (key: string, section: string, page: string, label: string, desc: string): OtherSetting => ({ key, section, page, ...words(label, desc) });
 const folded = true;
 const model = { form: "model", max: 80 };
+
+const usage = (five: number, week: number) => ({
+  five_hour_used_percent: five,
+  five_hour_resets: "2026-12-26T21:00:00Z",
+  week_used_percent: week,
+  week_resets: "2026-12-29T09:00:00Z",
+  as_of: "2026-12-26T18:00:00Z",
+});
+export const adaAccount = { folder: "~/.claude", signed_in: true, email: "ada@example.com", plan: "max", usage: usage(40, 72) };
+export const teamAccount = { folder: "~/.claude-team", signed_in: true, email: "team@example.com", plan: "team", usage: usage(5, 20) };
+
+export const computerDouble = (name: string, more: Partial<ComputerNow> = {}): ComputerNow => ({
+  name,
+  device: "d-" + name,
+  slots: 3,
+  online: true,
+  worker: true,
+  seen: "2026-12-26T18:00:00Z",
+  running: 0,
+  waiting: 0,
+  doing: [],
+  memory: { limit: "10G" },
+  accounts: { takes: true, in_use: "~/.claude", known: [adaAccount] },
+  ...more,
+});
+
+// The server and one computer, desk, which share an account.
+export const computersDouble = (): ComputersNow => ({
+  folded_changed: 0,
+  settings: [
+    one("autostart.fallback", "one_of", "", "While its computer is off", "Where an automatic task goes meanwhile.", { options: ["", "server"], computers: true }),
+    one("machine", "one_of", "any", "New tasks run on", "Where a new task goes.", { options: ["", "any"], computers: true, default: "" }),
+    one("memory", "text", "", "Memory for the server's tasks", "The most they take together.", { folded, form: "size", min: "512M" }),
+    one("ready_every", "number", 10, "Bring ready worktrees up to date every", "How often a free computer does it.", { folded, whole: true, min: 1, max: 1440, unit: "minutes" }),
+    one("oom_score_adj", "number", 500, "Kill agents first when memory runs out", "The higher, the sooner.", { folded, whole: true, min: 0, max: 1000 }),
+  ],
+  server: { slots: 4, doing: [], waiting: 0, memory: {}, accounts: { takes: true, in_use: "~/.claude", known: [{ ...adaAccount, email: "Ada@example.com" }, teamAccount] } },
+  machines: [computerDouble("desk", { running: 1, waiting: 2, doing: [{ id: "t1", task: "Fix the cart" }] })],
+  places: [
+    { name: "desk", repos: null, names: null, any: true },
+    { name: "server", repos: null, names: null, any: false },
+  ],
+});
 
 export const usualDeps = ["go.sum", "pnpm-lock.yaml"];
 
@@ -154,7 +197,6 @@ export function settingsDouble(): SettingsData {
         { id: "d1", name: "Chrome on Linux", paired: "2026-10-01T10:00:00Z", seen: "2026-10-05T10:00:00Z", this: true, notified: false },
         { id: "d2", name: "iPhone", paired: "2026-10-01T10:00:00Z", seen: "2026-10-04T10:00:00Z", this: false, notified: true },
       ],
-      computers: [{ id: "d3", name: "desk", paired: "2026-10-01T10:00:00Z", seen: "2026-10-05T10:00:00Z", this: false, notified: false }],
     },
     connections: {
       folded_changed: 0,
@@ -172,6 +214,13 @@ export function settingsDouble(): SettingsData {
       trackers: [{ name: "production", url: "https://errors.example.com", secret_name: "ERRORS_TOKEN", guards: ["New errors"], alerts: [] }],
       tracker_kinds: ["sentry", "other"],
     },
-    others: [other("autostart.fallback", "computers", "factory", "If its computer is off", "Where an automatic task goes meanwhile.")],
+    accounts: {
+      folded_changed: 0,
+      settings: [
+        one("claude_config", "text", "", "Claude account of the server's tasks", "The folder they run with.", { form: "folder", options: ["auto"] }),
+        one("chat.claude_config", "text", "", "Claude account of the server's chats", "The folder the conversations run with.", { folded, form: "folder" }),
+      ],
+    },
+    computers: computersDouble(),
   };
 }

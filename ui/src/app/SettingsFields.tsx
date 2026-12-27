@@ -84,7 +84,7 @@ export function Written({ label, value, save, done, lines, type = "text", mode, 
   return lines ? <textarea {...props} ref={box} rows={lines === true ? 6 : lines} /> : <input {...props} inputMode={mode} list={list} ref={box} type={type} />;
 }
 
-const picks =
+export const picks =
   "max-w-80 phone:max-w-full h-8 rounded-app-row border-app-line bg-app-card px-2.25 text-app shadow-none before:hidden hover:bg-app-hov phone:h-app-touch phone:text-sm";
 
 const named = (key: string, value: string) => (t(key as Key) === key ? value : t(key as Key));

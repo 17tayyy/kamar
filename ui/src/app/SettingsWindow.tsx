@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { Button } from "~/components/ui/button";
 import { again, often } from "~/data/api";
 import { useKept } from "~/data/kept";
-import { agentsWeek, elsewhere, insideOf, isHere, placeAt, whole, type Connection, type Here, type Section } from "~/data/settingsAt";
+import { agentsWeek, insideOf, placeAt, whole, type Connection, type Section } from "~/data/settingsAt";
 import { windowPath, type Catalogued, type SettingNow, type SettingsData } from "~/data/settingsWindow";
 import { toast } from "~/components/Toast";
 import { t } from "~/i18n";
@@ -23,6 +23,8 @@ import { focus, iconButton, plainButton, row as barRow, touchButton } from "./lo
 import { ProjectMark } from "./ProjectMark";
 import { choiceName, Control, isWide } from "./SettingsFields";
 import { Projects, projectOpen } from "./Projects";
+import { ChatAccounts, ChatsOf, chatWheres, ClaudeAccounts } from "./SettingsAccounts";
+import { Connect, Machines, OneComputer, Order } from "./SettingsComputers";
 import { Connections, GitHub, Linear, Trackers } from "./SettingsConnections";
 import { Devices } from "./SettingsDevices";
 import { cameBack, closeSettings, inWindow, openSettings, putBehind, settingsLink, toGeneral, toList, toListOf, useAsked } from "./settingsNav";
@@ -80,9 +82,8 @@ export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
   const keys = useWindow(box);
   const asked = useAsked();
   const hash = useHash();
-  const there = at in elsewhere ? elsewhere[at as keyof typeof elsewhere] : undefined;
   const place = placeAt(at);
-  const section: Here | undefined = place?.section ?? (phone ? undefined : "general");
+  const section: Section | undefined = place?.section ?? (phone ? undefined : "general");
   const connection = place?.inside;
   useEffect(() => {
     if (!came || !fresh || !data) return;
@@ -91,8 +92,7 @@ export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
     else toast(t("set.c.github.failed"), { kind: "error" });
   }, [came, fresh, data]);
   useLayoutEffect(() => {
-    if (there) navigate(there, true);
-    else if (!inWindow(at) || (at === whole && !phone)) toGeneral();
+    if (!inWindow(at) || (at === whole && !phone)) toGeneral();
   }, [at, phone]);
   // A section or a setting that is asked for, here or in the search of the app, shows in the place of what was found.
   useLayoutEffect(() => setQ(""), [asked, at, hash]);
@@ -165,7 +165,7 @@ export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
     ) : section === "devices" ? (
       <Devices devices={data.devices} />
     ) : (
-      section && <SectionRows connection={connection} data={data} key={at} section={section} seek={asked} />
+      section && <SectionRows connection={connection} data={data} fresh={fresh} key={at} section={section} seek={asked} />
     )
   ) : error ? (
     <Message icon={PlugZap} text={error} title={t("frame.failed")}>
@@ -251,12 +251,6 @@ export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
 const navRow = cn(barRow, "phone:h-11.5 phone:gap-3 phone:text-app-touch", focus);
 
 function Nav({ id, current, children }: { id: Section; current: boolean; children: ReactNode }) {
-  if (!isHere(id))
-    return (
-      <a className={navRow} data-section={id} {...link(elsewhere[id])}>
-        {children}
-      </a>
-    );
   return (
     <button aria-current={current ? "page" : undefined} className={navRow} data-section={id} onClick={() => openSettings(id)} type="button">
       {children}
@@ -313,11 +307,13 @@ function Top({ now, connection }: { now: SettingsData["connections"]; connection
   return connection ? <Trackers now={now} /> : <Connections now={now} />;
 }
 
-function SectionRows({ data, section, connection, seek }: { data: SettingsData; section: Catalogued; connection?: Connection; seek: number }) {
+function SectionRows({ data, section, connection, fresh, seek }: { data: SettingsData; section: Catalogued; connection?: Connection; fresh: boolean; seek: number }) {
   const { groups, folded } = section === "connections" && !connection ? { groups: [], folded: [] } : rowsOf(data, section, connection);
   const hidden = folded.flatMap((g) => g.rows).flatMap((r) => r.setting ?? []);
-  const n = hidden.length;
-  const changed = hidden.filter((s) => s.changed).length;
+  // The account of the conversations of each computer goes folded with that of the server.
+  const chats = section === "accounts" ? chatWheres(data.computers) : [];
+  const n = hidden.length + chats.length;
+  const changed = hidden.filter((s) => s.changed).length + chats.filter((w) => w.accounts.chats).length;
   const box = useRef<HTMLDivElement>(null);
   const isFolded = (row: string) => folded.some((g) => g.rows.some((r) => rowId(r.key) === row));
   const [open, setOpen] = useState(false);
@@ -326,14 +322,21 @@ function SectionRows({ data, section, connection, seek }: { data: SettingsData; 
   return (
     <div ref={box}>
       {section === "connections" && <Top connection={connection} now={data.connections} />}
-      {groups.map((g) => (
-        <Rows data={data} group={g} key={g.title ?? ""} section={section} />
-      ))}
+      {section === "accounts" && <ClaudeAccounts fresh={fresh} now={data.computers} />}
+      {section === "computers" && <Machines now={data.computers} />}
+      {section !== "accounts" && groups.map((g) => <Rows data={data} group={g} key={g.title ?? ""} section={section} />)}
+      {section === "computers" && (
+        <>
+          <Order places={data.computers.places} repos={data.projects.projects.flatMap((p) => p.repos)} />
+          <Connect />
+        </>
+      )}
       {folded.length > 0 && (
         <Fold changed={changed} n={n} open={open} setOpen={setOpen}>
           {folded.map((g) => (
             <Rows data={data} group={g} key={g.title ?? ""} section={section} />
           ))}
+          {chats.length > 0 && <ChatAccounts now={data.computers} />}
         </Fold>
       )}
     </div>
@@ -385,6 +388,8 @@ function SetRow({ row, data, section }: { row: Row; data: SettingsData; section:
   const wide = isWide(s);
   const off = !!s && needs[s.key]?.(data) === false;
   const [from, name] = (s && sources[s.key]) || [];
+  const server = data.computers.server.accounts;
+  const chatsOfServer = s?.key === "chat.claude_config" && server?.known.length ? { name: "", online: true, accounts: server } : undefined;
   const missing = from && (section === "agents" || section === "auto") && data[section].sources[from].state === "missing";
   return (
     <SetLine
@@ -402,6 +407,7 @@ function SetRow({ row, data, section }: { row: Row; data: SettingsData; section:
               </a>
             </Says>
           )}
+          {s?.key === "autostart.fallback" && <Says name="paused-is-not-off">{t("set.m.pausedIsNotOff")}</Says>}
           {off && (s.key === "github.web" || s.key === "github.api") && <Says name="held">{t("set.held")}</Says>}
         </>
       }
@@ -413,6 +419,10 @@ function SetRow({ row, data, section }: { row: Row; data: SettingsData; section:
         <Morning s={s} />
       ) : s.key.startsWith("notify.webhook.") ? (
         <Hidden label={row.label} s={s} secret={data.notices.settings.find((o) => o.key === "notify.webhook.secret")} />
+      ) : s.computers ? (
+        <OneComputer now={data.computers} s={s} />
+      ) : chatsOfServer ? (
+        <ChatsOf w={chatsOfServer} />
       ) : (
         <Control s={s} />
       )}

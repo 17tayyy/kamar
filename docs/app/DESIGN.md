@@ -485,7 +485,7 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
 - On a computer the sections are at the left, on `app-side`, 214 px wide, and one is always open. On a phone it takes the
   whole screen: first the list, and each section over it, with an arrow to go back.
 - The nine sections go in three groups: You (General, Notifications, Devices), The work (Projects, Agents, What it does
-  alone) and Where (Claude accounts, Computers, Connections). One that is not made yet leads to its page of before.
+  alone) and Where (Claude accounts, Computers, Connections).
 - A setting is a row: its name, one sentence in `app-mut` and its control at the right, under them on a phone when it does
   not fit. A list of lines goes under them, as wide as the row. The sentence is the first that kamar says of it.
 - One that is not as kamar comes says what it comes with. One that does nothing while another is off is dimmed.
@@ -508,7 +508,31 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
   day", the morning summary, whose hour shows while it is on; and that the other devices keep quiet while the user looks at
   kamar, which is only read. The rest is folded.
 - **Devices.** This one first. How to add another is always there, with the address to copy. The computers that work for kamar
-  go apart, under them, until Computers has them.
+  are in Computers.
+- **Claude accounts.** Each account once, by its email, with the ring of its week and the two bars of the foot, the same
+  pieces and colors, and on which computers it is. With no email, each folder is a row. Under them, which one the tasks of
+  each computer use, chosen in a list that also has "The one with the most room"; a change counts from their next step, and
+  it says so. The account of the conversations is folded, until the chat goes.
+- Signing in to another account asks on which computer, as buttons; one that is off, or whose kamar is old, is dimmed and says
+  why. How it goes is on `app-soft` in the same row: Claude's page to open, the code, and why it failed, to try again. Closing
+  the window does not cut it. The code is not kept on the device. It is said to be done only once kamar says that it ended
+  well.
+- **Computers.** kamar's server first, whose tasks at once are only read, and one row for each computer: its name, a mark of
+  how it is, green only for one that is on, what it is doing and, under it, how many at once and the memory at most, each
+  saved alone. It says which of the two were set there and which go by its own file. Once what was set is forgotten, the two are
+  empty and it says that it goes back to its own file, until the computer answers. One that is off says that what is not set
+  there is the last it said, and that what is set there counts once it is on, and one only for the user's sessions, that it
+  takes no tasks. A problem with its memory goes on `app-amber-soft`, with the command that fixes it.
+- Pausing opens under the row, on `app-soft`: a while, until a time or until it is started, and whether what it is doing ends or
+  stops. Paused, the row says until when, and the button starts it again. A paused one is not one that is off, which is said
+  beside what happens with what is automatic. In place of a zero in how many at once, a computer is paused.
+- Then where what is new goes, the order of the computers, with two arrows in each, and the repositories each takes. "No
+  repository", "Every repository" and nobody having said it are three sentences; for the server, the last is that it takes only
+  what is sent to it. With only the server there is no order.
+- To remove a computer says first what it is doing and how many wait for it, and its notice undoes it. In the desktop app, what it
+  says of its own computer is in the row of that computer, also stopped, to have it work again there with the tasks at once of
+  its own file, or another number written there; set in the settings, that number is not asked. It has a row of its own only
+  while it is not in the list.
 - **Connections.** One row each for GitHub, Linear and the error trackers, with how it is: green when it works, red when
   something is wrong, neutral when it is not connected or kamar does not know yet. With keys only for some owners, GitHub's
   is as one that works; how each is, it says inside. Pressing one opens it inside, at `settings=connections/<name>`, with an

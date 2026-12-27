@@ -112,7 +112,7 @@ func TestTheWindowSaysTheServerOfTheWebhookAndNoKey(t *testing.T) {
 	}
 }
 
-func TestTheDevicesOfTheWindowHaveThisOneFirstAndTheComputersApart(t *testing.T) {
+func TestTheDevicesOfTheWindowHaveThisOneFirstAndTheComputersInTheirSection(t *testing.T) {
 	k := setup(t)
 	k.pair()
 	me := k.me()
@@ -135,8 +135,8 @@ func TestTheDevicesOfTheWindowHaveThisOneFirstAndTheComputersApart(t *testing.T)
 	if len(d.Devices) != 2 || d.Devices[0].ID != me.ID || !d.Devices[0].This || d.Devices[1].ID != phone.ID || !d.Devices[1].Notified || d.Devices[0].Notified {
 		t.Errorf("the devices = %+v", d.Devices)
 	}
-	if len(d.Computers) != 1 || d.Computers[0].ID != desk.ID || d.Computers[0].Name != "desk" {
-		t.Errorf("the computers = %+v", d.Computers)
+	if ms := v.Computers.Machines; len(ms) != 1 || ms[0].Device != desk.ID || ms[0].Name != "desk" {
+		t.Errorf("the computers = %+v", ms)
 	}
 	if code, body := k.do("POST", "/api/devices/"+phone.ID+"/remove", `{}`); code != http.StatusOK {
 		t.Fatalf("removing one: %d %s", code, body)

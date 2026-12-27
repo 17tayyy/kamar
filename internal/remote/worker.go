@@ -389,12 +389,20 @@ func (w *Worker) Run(ctx context.Context) error {
 
 // settle has the worker run tasks as Settings now say, over own, how it was started, when that is not how it runs
 // them already, as set: how many at once, from the next claim on, and the most memory they take, from the next
-// process on. It returns how it runs them then.
+// process on. What Settings say nothing of goes as own does, whatever they send for it: that is how the server last heard
+// it runs, for a kamar of before this. It returns how it runs them then.
 func (w *Worker) settle(settings *store.MachineSettings, own, set store.MachineSettings) store.MachineSettings {
 	want, from := own, "as it was started"
 	if settings != nil {
 		want, from = *settings, "as kamar's Settings say"
 		want.Slots = min(max(want.Slots, 1), 32)
+		if settings.OwnSlots {
+			want.Slots = own.Slots
+		}
+		if settings.OwnMemory {
+			want.Memory = own.Memory
+		}
+		want.OwnSlots, want.OwnMemory = false, false
 	}
 	if want == set {
 		return set

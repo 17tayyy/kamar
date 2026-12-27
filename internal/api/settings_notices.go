@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/17tayyy/kamar/internal/settings"
@@ -29,14 +30,13 @@ func webhookHost(address string) string {
 	return rest[strings.LastIndex(rest, "@")+1:]
 }
 
+// devicesView are the devices that open kamar, this one first. The computers that work for it are in Computers.
 type devicesView struct {
 	Devices []deviceView `json:"devices"`
-	// Computers are those that run tasks for kamar, each with a token as a device has.
-	Computers []deviceView `json:"computers"`
 }
 
 func (s *Server) devicesSection(r *http.Request) (devicesView, error) {
-	v := devicesView{Devices: []deviceView{}, Computers: []deviceView{}}
+	v := devicesView{Devices: []deviceView{}}
 	all, err := s.devicesFor(r)
 	if err != nil {
 		return v, err
@@ -45,19 +45,11 @@ func (s *Server) devicesSection(r *http.Request) (devicesView, error) {
 	if err != nil {
 		return v, err
 	}
-	works := map[string]string{}
-	for _, m := range machines {
-		works[m.Device] = m.Name
-	}
 	for _, d := range all {
-		name, computer := works[d.ID]
 		switch {
 		case d.This:
 			v.Devices = append([]deviceView{d}, v.Devices...)
-		case computer:
-			d.Name = name
-			v.Computers = append(v.Computers, d)
-		default:
+		case !slices.ContainsFunc(machines, func(m store.Machine) bool { return m.Device == d.ID }):
 			v.Devices = append(v.Devices, d)
 		}
 	}

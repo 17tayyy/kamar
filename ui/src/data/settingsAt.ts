@@ -3,29 +3,22 @@
 
 export type Section = "general" | "notices" | "devices" | "projects" | "agents" | "auto" | "accounts" | "computers" | "connections";
 
-// here are the sections the window has. The others are still in their page of before.
-export const here = ["general", "notices", "devices", "projects", "agents", "auto", "connections"] as const;
-export type Here = (typeof here)[number];
-export const isHere = (section: string): section is Here => (here as readonly string[]).includes(section);
-
-export const elsewhere: Record<Exclude<Section, Here>, string> = {
-  accounts: "/settings/computers",
-  computers: "/settings/computers",
-};
+const sections: readonly string[] = ["general", "notices", "devices", "projects", "agents", "auto", "accounts", "computers", "connections"] satisfies Section[];
+const isSection = (section: string): section is Section => sections.includes(section);
 
 // connections are what opens inside Connections, each at settings=connections/<name>.
 export const connections = ["github", "linear", "errors"] as const;
 export type Connection = (typeof connections)[number];
 
 export interface Place {
-  section: Here;
+  section: Section;
   inside?: Connection;
 }
 
 // placeAt is what a value of settings= opens in the window, or none when it is not in it.
 export function placeAt(at: string): Place | undefined {
   const [section, inside, more] = at.split("/");
-  if (!isHere(section) || more !== undefined) return undefined;
+  if (!isSection(section) || more !== undefined) return undefined;
   if (inside === undefined) return { section };
   const found = section === "connections" ? connections.find((c) => c === inside) : undefined;
   return found && { section, inside: found };
@@ -46,6 +39,7 @@ const pages: Record<string, string> = {
   agents: "agents",
   notifications: "notices",
   devices: "devices",
+  computers: "computers",
   github: "connections/github",
   linear: "connections/linear",
   errors: "connections/errors",
@@ -56,11 +50,13 @@ const pages: Record<string, string> = {
 };
 
 // Which section of the window a setting is in, by its row: kamar's catalog says it too, and a test holds them together.
-const rows: [Here, RegExp][] = [
+const rows: [Section, RegExp][] = [
   ["general", /^(strange-(language|zone)|update-.+|chat-(?!claude_config$).+|inbox_review-.+|fold_lines|generated|live_changes-.+)$/],
   ["agents", /^(rounds|pull_decisions-.+|learn|learn_notes|review_notes|brain-.+|librarian-.+|prompt_notes-.+|note_use-.+|strange-model|(linear|github)-plan|agents-.+)$/],
   ["auto", /^(autostart-(on|manual|linear|github)|ci_fix|brief_wait|briefs_per_day)$/],
   ["notices", /^notify-.+$/],
+  ["accounts", /^(claude_config|chat-claude_config)$/],
+  ["computers", /^(machine|memory|ready_every|oom_score_adj|autostart-fallback)$/],
   ["connections", /^(github_token_notice|github-.+|linear-.+|error_trackers)$/],
 ];
 export const sectionOfRow = (row: string) => rows.find(([, has]) => has.test(row))?.[0];

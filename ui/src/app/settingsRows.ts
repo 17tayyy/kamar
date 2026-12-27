@@ -1,12 +1,13 @@
 import { Bell, Bot, Folder, Monitor, Plug, Settings, Smartphone, User, Zap, type LucideIcon } from "lucide-react";
-import { connectionOfRow, connections, elsewhere, isHere, placeOfRow, settingsMoved, type Connection, type Inside, type Section } from "~/data/settingsAt";
+import { connectionOfRow, connections, placeOfRow, settingsMoved, type Connection, type Inside, type Section } from "~/data/settingsAt";
 import { repoRef } from "~/data/projectSettings";
+import { accountsIn, takesWork } from "~/data/computers";
 import { restRows, type RestRow } from "./restRows";
-import { catalogued, type Catalogued, type OtherSetting, type SettingNow, type SettingsData } from "~/data/settingsWindow";
+import { catalogued, type Catalogued, type SettingNow, type SettingsData } from "~/data/settingsWindow";
 import type { SettingText } from "~/data/work";
 import { locale, t, type Key } from "~/i18n";
 import { settingsPages } from "~/pages/SettingsPage";
-import { anchor, plain, switchOf } from "~/work/options";
+import { anchor, plain } from "~/work/options";
 
 export const sectionGroups: { group: Key; sections: { id: Section; icon: LucideIcon }[] }[] = [
   {
@@ -86,6 +87,8 @@ const groups: Record<Catalogued, [Key | undefined, string[]][]> = {
     ["set.g.daily", ["notify.summary"]],
     ["set.g.quiet", ["looking"]],
   ],
+  accounts: [["set.a.tasks", ["claude_config"]]],
+  computers: [["set.m.new", ["machine", "autostart.fallback"]]],
   connections: [
     ["set.g.issues", ["github.label", "github.every", "linear.label", "linear.every"]],
     ["set.g.expires", ["github_token_notice"]],
@@ -111,6 +114,11 @@ const folds: Record<Catalogued, [Key | undefined, string[]][]> = {
     ["set.g.system", ["notify.desktop."]],
     ["set.g.contact", ["notify.contact"]],
   ],
+  accounts: [["set.a.chats", ["chat.claude_config"]]],
+  computers: [
+    ["set.g.server", ["memory"]],
+    ["set.g.fine", ["ready_every", "oom_score_adj"]],
+  ],
   connections: [["set.g.address", ["github.web", "github.api"]]],
 };
 const own: Record<Catalogued, Own[]> = {
@@ -118,6 +126,8 @@ const own: Record<Catalogued, Own[]> = {
   agents: ["agents-week"],
   auto: ["pauses", "automatic"],
   notices: ["device", "looking"],
+  accounts: [],
+  computers: [],
   connections: [],
 };
 
@@ -176,8 +186,7 @@ export interface Hit {
   alike?: boolean;
 }
 
-// The pages of before that are found by their name too, by the section they go with: those a section not made yet leads to
-// one of, and the two that are in Automatic.
+// The pages of before that are found by their name too, by the section they go with, and the two that are in Automatic.
 const pagesOf: Record<string, Section> = {
   repos: "projects",
   secrets: "projects",
@@ -191,8 +200,6 @@ const pagesOf: Record<string, Section> = {
 const repoRows = ["automerge", "protected", "lines", "gates", "setup", "keys", "base", "issues", "linear-team", "linear-project", "computers"] as const;
 const projectRows = ["name", "author"] as const;
 type ProjectRow = (typeof repoRows)[number] | (typeof projectRows)[number] | RestRow;
-
-const otherTo = (o: OtherSetting) => `/settings/${o.page}#${anchor(switchOf(o.key))}`;
 
 // hitsOf are the settings that have every word in their name or in what they do, and the sections, projects, repositories
 // and keys that have them in their name, by section and the best first.
@@ -212,7 +219,7 @@ export function hitsOf(data: SettingsData | undefined, query: string): Hit[] {
     if (alike || (words.some((w) => plain(label).includes(w)) && has([label, project, repo].join(" "))))
       found.push({ hit: { key, label, says, section: "projects", row, inside, alike }, at: 0 });
   };
-  for (const id of order) look({ key: "section:" + id, label: sectionName(id), says: t("set.section"), section: id, to: isHere(id) ? undefined : elsewhere[id] });
+  for (const id of order) look({ key: "section:" + id, label: sectionName(id), says: t("set.section"), section: id });
   for (const id of connections) look({ key: "connection:" + id, label: connectionName(id), says: t("set.section"), section: "connections", place: "connections/" + id });
   for (const { label, to } of settingsPages()) {
     const section = pagesOf[to.slice(to.lastIndexOf("/") + 1)];
@@ -243,10 +250,10 @@ export function hitsOf(data: SettingsData | undefined, query: string): Hit[] {
           look({ key: `key:${r.source}:${k.name}`, label: k.name, says: t("set.found.key", { repo: r.name }), section: "projects", row: "key-" + k.name, inside });
       }
     }
-    for (const o of data.others) {
-      const { label, desc } = wordsOf(o);
-      look({ key: o.key, label, says: phraseOf(desc), section: o.section as Section, to: otherTo(o) }, desc);
-    }
+    for (const a of accountsIn(data.computers))
+      if (a.email) look({ key: "account:" + a.key, label: a.email, says: t("set.found.account"), section: "accounts", row: "account-" + a.key });
+    for (const m of data.computers.machines)
+      look({ key: "computer:" + m.name, label: m.name, says: t(takesWork(m) ? "set.found.computer" : "set.m.sessions"), section: "computers", row: "computer-" + m.name });
   }
   return found.toSorted((a, b) => order.indexOf(a.hit.section) - order.indexOf(b.hit.section) || a.at - b.at).map((f) => f.hit);
 }

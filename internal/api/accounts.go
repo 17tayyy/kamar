@@ -23,17 +23,18 @@ const takesTasks = "tasks"
 // accountsView are the Claude accounts of a computer, or of kamar's server: Tasks is what Settings name for its tasks,
 // a folder or account.MostRoom, none when they leave them to the computer, and Chats the folder they name for its
 // conversations, empty while they go with the account of the tasks; Next the folder its tasks go to from their next step, and InUse the one they run with now, as the computer said at Told. Takes says kamar there can be told to
-// move them, and Login is how signing in to another account goes there.
+// move them, Login is how signing in to another account goes there, and SignedInAt when the last one ended well.
 type accountsView struct {
-	Tasks   *string        `json:"tasks,omitempty"`
-	Chats   string         `json:"chats,omitempty"`
-	Next    string         `json:"next,omitempty"`
-	InUse   string         `json:"in_use,omitempty"`
-	Known   []knownView    `json:"known"`
-	Problem string         `json:"problem,omitempty"`
-	Takes   bool           `json:"takes"`
-	Login   *account.Login `json:"login,omitempty"`
-	Told    *time.Time     `json:"told,omitempty"`
+	Tasks      *string        `json:"tasks,omitempty"`
+	Chats      string         `json:"chats,omitempty"`
+	Next       string         `json:"next,omitempty"`
+	InUse      string         `json:"in_use,omitempty"`
+	Known      []knownView    `json:"known"`
+	Problem    string         `json:"problem,omitempty"`
+	Takes      bool           `json:"takes"`
+	Login      *account.Login `json:"login,omitempty"`
+	SignedInAt *time.Time     `json:"signed_in_at,omitempty"`
+	Told       *time.Time     `json:"told,omitempty"`
 }
 
 // knownView is one account a computer knows, with its plan's usage by kamar's latest reading of it, wherever it read it.
@@ -128,7 +129,9 @@ func (s *Server) accountsOf(machine, device string) *accountsView {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if l, ok := s.addLogins[machine]; ok && l.Stage != account.Done && time.Since(l.At) < account.LoginLife+time.Minute {
+	if l, ok := s.addLogins[machine]; ok && l.Stage == account.Done {
+		v.SignedInAt = &l.At
+	} else if ok && time.Since(l.At) < account.LoginLife+time.Minute {
 		v.Login = &l
 	}
 	return v
