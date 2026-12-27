@@ -293,7 +293,8 @@ export function Search({ open, onClose, pages, phone, projects }: { open: boolea
           <kbd className="rounded-app-mark border border-app-line px-1 font-medium font-sans text-app-2xs text-app-mut">Esc</kbd>
         )}
       </div>
-      <div className="min-h-0 overflow-y-auto p-1.25" id="found" ref={list} role="listbox">
+      {/* On a phone it opens from below: were it as high as what it finds, the field would move as it is written in. */}
+      <div className={cn("min-h-0 overflow-y-auto p-1.25", phone && "h-[84dvh]")} id="found" ref={list} role="listbox">
         {hits.map((h, i) => (
           <div className="flex items-center gap-1" key={h.key} role="presentation">
             <button

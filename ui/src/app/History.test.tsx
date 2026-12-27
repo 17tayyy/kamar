@@ -306,6 +306,15 @@ test("a day pressed is gone to, bringing the days there are until it", async () 
   expect(went).toHaveLength(2);
 });
 
+test("with more than three digits, only the total of today is over its bar where there is little room", async () => {
+  answers["/history"] = { ...first(), bars: bars().map((b) => ({ ...b, works: 12345 })) };
+  await open("/tasks");
+  const totals = [...document.querySelectorAll("[data-bar] [data-total]")];
+  expect(totals.length).toBeGreaterThan(2);
+  expect(totals.filter((x) => !x.className.includes("@max-[800px]:hidden"))).toEqual([totals.at(-1)]);
+  expect($("[data-bar]")!.getAttribute("aria-label")).toContain("12345");
+});
+
 test("a day with nothing says so in its place, and the filter stays", async () => {
   await open("/tasks?filter=failed");
   await click($(`[data-bar="${dayAgo(3)}"]`));

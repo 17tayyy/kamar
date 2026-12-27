@@ -297,7 +297,7 @@ function Bars({ bars, day }: { bars: HistoryHead[]; day: string }) {
   return (
     <section data-bars="">
       <div className="mb-2.5 flex flex-wrap items-center gap-x-3.5 gap-y-1">
-        <h2 className="flex-1 whitespace-nowrap font-semibold">{t("history.twoWeeks")}</h2>
+        <h2 className="flex-1 whitespace-nowrap font-semibold phone:text-app-touch">{t("history.twoWeeks")}</h2>
         <span className="flex gap-3.5 text-app-mut text-app-sm">
           <Legend color="bg-app-chart">{t("history.ended")}</Legend>
           <Legend color="bg-app-chart-red">{t("history.notOut")}</Legend>
@@ -320,7 +320,12 @@ function Bars({ bars, day }: { bars: HistoryHead[]; day: string }) {
               type="button"
             >
               <span className="flex w-full flex-1 flex-col items-center justify-end border-app-line border-b">
-                {b.works > 0 && (i > 11 || b.works === most) && <span className="mb-px font-medium text-2xs text-app-fg2 tabular-nums">{b.works}</span>}
+                {/* Two numbers of more than three digits side by side do not fit with little room: only that of today is over its bar. */}
+                {b.works > 0 && (i > 11 || b.works === most) && (
+                  <span className={cn("mb-px font-medium text-2xs text-app-fg2 tabular-nums", b.works > 999 && i !== 13 && "@max-[800px]:hidden")} data-total="">
+                    {b.works}
+                  </span>
+                )}
                 {b.works > b.failed && <i aria-hidden="true" className="block w-[min(22px,58%)] rounded-t bg-app-chart" style={{ height: high(b.works - b.failed) }} />}
                 {b.failed > 0 && (
                   <i
@@ -421,7 +426,7 @@ function Release({ release: r, frame }: { release: HistoryRelease; frame: FrameD
       </div>
       {r.todo.length > 0 && (
         <>
-          <h3 className="mt-3.5 mb-2 font-semibold text-app-sm">{t("history.todo")}</h3>
+          <h3 className="mt-3.5 mb-2 font-semibold text-app-sm phone:text-app-touch">{t("history.todo")}</h3>
           <ul className={box}>
             {r.todo.map((x) => (
               <li className="flex min-h-9.5 items-start gap-2.5 border-app-line border-b px-3.5 py-2 last:border-b-0 phone:min-h-app-touch phone:items-center" key={x.item}>
