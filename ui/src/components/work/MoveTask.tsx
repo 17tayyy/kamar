@@ -5,6 +5,7 @@ import { api, useData } from "~/data/api";
 import type { TaskLine, TaskView } from "~/data/work";
 import { t } from "~/i18n";
 import { useEscape } from "~/lib/escape";
+import { plain as unmarked } from "~/work/fold";
 import { Button } from "~/components/ui/button";
 import { anyMachine, MachineOptions, placeName } from "~/components/work/MachinePicker";
 
@@ -83,7 +84,7 @@ function Dialog({ task: opened }: { task: TaskLine }) {
     act(() => api(`/tasks/${task.id}/machine`, { machine: to || "server", stop: stops }), {
       change: onTasks([task.id], (x) => movedTo(x, to)),
       says: t("move.done", { name: placeName(to) }),
-      sub: task.task,
+      sub: unmarked(task.task),
     });
   }
 
@@ -102,7 +103,7 @@ function Dialog({ task: opened }: { task: TaskLine }) {
           </Button>
         </div>
         <div className="flex flex-col gap-2 px-4 py-2">
-          <div className="truncate text-muted-foreground text-sm">{task.task}</div>
+          <div className="truncate text-muted-foreground text-sm">{unmarked(task.task)}</div>
           <div className="-mx-2.5 flex flex-col" role="listbox" aria-label={t("move.title")}>
             <MachineOptions value={to} onPick={setTo} repo={task.repo} />
           </div>

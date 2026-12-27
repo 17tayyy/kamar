@@ -163,24 +163,55 @@ func decisionOf(question string) (*Decision, error) {
 	return &d, nil
 }
 
-// Options of kamar's own decisions that every stop has.
-var (
-	lookOption   = Option{Label: "I'll look at it myself", Effect: "The task waits as it is; its agent goes on only with what you tell it.", Do: DoLook}
-	cancelOption = Option{Label: "Cancel the task", Effect: "The task ends cancelled, with its worktree and branch left as they are.", Do: DoCancel}
-)
+// lookOption and cancelOption are the options every stop has, in Spanish when es says so, as all kamar asks on its own.
+func lookOption(es bool) Option {
+	return Option{Do: DoLook, Label: pick(es, "I'll look at it myself", "Lo miro yo"),
+		Effect: pick(es, "The task waits as it is; its agent goes on only with what you tell it.", "La tarea espera como está; su agente solo sigue con lo que tú le digas.")}
+}
+
+func cancelOption(es bool) Option {
+	return Option{Do: DoCancel, Label: pick(es, "Cancel the task", "Cancelar la tarea"),
+		Effect: pick(es, "The task ends cancelled, with its worktree and branch left as they are.", "La tarea acaba cancelada, y su worktree y su rama se quedan como están.")}
+}
+
+// publishOption opens the pull request as the branch is, which carries says what it goes with.
+func publishOption(es bool, carries string) Option {
+	return Option{Do: DoPublish, Label: pick(es, "Open the PR as it is", "Abrir el PR como está"),
+		Effect: pick(es, "kamar pushes the branch and opens the draft pull request, ", "kamar sube la rama y abre el pull request en borrador, ") + carries + "."}
+}
+
+func withFindings(es bool) string {
+	return pick(es, "with the findings in it", "con lo que encontró el revisor dentro")
+}
+
+// afterRounds is how many rounds a task had, in words.
+func afterRounds(es bool, n int) string {
+	if n == 1 {
+		return pick(es, "after 1 round", "tras 1 ronda")
+	}
+	return fmt.Sprintf(pick(es, "after %d rounds", "tras %d rondas"), n)
+}
+
+// goesOn ends the question of every stop.
+func goesOn(es bool) string {
+	return pick(es, " How does the task go on?", " ¿Cómo sigue la tarea?")
+}
 
 // ReviewerStop is the decision of a task whose reviewer still finds problems after rounds rounds, with the feedback
-// another round gives the agent.
-func ReviewerStop(rounds int, feedback string) *Decision {
+// another round gives the agent, in Spanish when es says so.
+func ReviewerStop(rounds int, feedback string, es bool) *Decision {
 	return &Decision{
-		Question: fmt.Sprintf("The reviewer still finds problems after %d rounds. How does the task go on?", rounds),
-		Context:  "The agent has not seen the last review yet; its findings are in the task's last round.",
+		Question: pick(es, "The reviewer still finds problems ", "El revisor sigue viendo problemas ") + afterRounds(es, rounds) + "." + goesOn(es),
+		Context: pick(es, "The agent has not seen the last review yet; its findings are in the task's last round.",
+			"El agente todavía no ha visto la última revisión; lo que encontró está en la última ronda de la tarea."),
 		Options: []Option{
-			{Label: "Another round with what the reviewer asks", Effect: "The agent fixes the last review's findings, then the gates and the reviewer judge it again.",
+			{Label: pick(es, "Another round with what the reviewer asks", "Otra ronda con lo que pide el revisor"),
+				Effect: pick(es, "The agent fixes the last review's findings, then the gates and the reviewer judge it again.",
+					"El agente arregla lo que encontró la última revisión, y luego las comprobaciones y el revisor lo juzgan otra vez."),
 				Do: DoGoOn, Say: "Do another round on what the reviewer asks for in its last review.\n\n" + feedback},
-			{Label: "Open the PR as it is", Effect: "kamar pushes the branch and opens the draft pull request, with the findings in it.", Do: DoPublish},
-			lookOption,
-			cancelOption,
+			publishOption(es, withFindings(es)),
+			lookOption(es),
+			cancelOption(es),
 		},
 		Recommended: 1,
 	}
@@ -189,78 +220,85 @@ func ReviewerStop(rounds int, feedback string) *Decision {
 // stuckOptions are the choices of a task that stops with rounds left because another alone would not help: the user
 // says what to do, first and recommended, or has the agent try again with say. Its pull request can be opened as it is
 // when carries says what it would go with.
-func stuckOptions(say, carries string) []Option {
+func stuckOptions(say, carries string, es bool) []Option {
 	out := []Option{
-		lookOption,
-		{Label: "Another round all the same", Effect: "The agent gets the same problems again, with what you add, and kamar judges what it does.",
+		lookOption(es),
+		{Label: pick(es, "Another round all the same", "Otra ronda de todos modos"),
+			Effect: pick(es, "The agent gets the same problems again, with what you add, and kamar judges what it does.",
+				"El agente recibe otra vez los mismos problemas, con lo que añadas, y kamar juzga lo que haga."),
 			Do: DoGoOn, Say: "Do another round on this: fix it in another way than before, or say what shows that it is wrong.\n\n" + say},
 	}
 	if carries != "" {
-		out = append(out, Option{Label: "Open the PR as it is", Effect: "kamar pushes the branch and opens the draft pull request, " + carries + ".", Do: DoPublish})
+		out = append(out, publishOption(es, carries))
 	}
-	return append(out, cancelOption)
+	return append(out, cancelOption(es))
 }
 
-const withFindings = "with the findings in it"
-
 // UnchangedStop is the decision of a task whose agent changed nothing in the round it had for what the reviewer found,
-// with what the agent said of it and the feedback another round gives it.
-func UnchangedStop(said, feedback string) *Decision {
-	context := "The reviewer's findings are in the last round it read."
+// with what the agent said of it and the feedback another round gives it, in Spanish when es says so.
+func UnchangedStop(said, feedback string, es bool) *Decision {
+	context := pick(es, "The reviewer's findings are in the last round it read.", "Lo que encontró el revisor está en la última ronda que leyó.")
 	if said = strings.Join(strings.Fields(said), " "); said != "" {
-		context = clipRunes("Its agent said: "+said, maxContext)
+		context = clipRunes(pick(es, "Its agent said: ", "Su agente dijo: ")+said, maxContext)
 	}
-	return &Decision{Question: "The agent changed nothing for what the reviewer found. How does the task go on?",
-		Context: context, Options: stuckOptions(feedback, withFindings), Recommended: 1}
+	return &Decision{Question: pick(es, "The agent changed nothing for what the reviewer found.", "El agente no cambió nada de lo que encontró el revisor.") + goesOn(es),
+		Context: context, Options: stuckOptions(feedback, withFindings(es), es), Recommended: 1}
 }
 
 // RepeatStop is the decision of a task whose reviewer finds again, in what, a problem its agent had a round to fix, with
-// opening its pull request among the options when publish says it can have one.
-func RepeatStop(what, feedback string, publish bool) *Decision {
+// opening its pull request among the options when publish says it can have one, in Spanish when es says so.
+func RepeatStop(what, feedback string, publish, es bool) *Decision {
 	carries := ""
 	if publish {
-		carries = withFindings
+		carries = withFindings(es)
 	}
-	return &Decision{Question: "The reviewer finds a problem again that the agent had a round to fix. How does the task go on?",
-		Context: clipRunes("Found again: "+what, maxContext), Options: stuckOptions(feedback, carries), Recommended: 1}
+	return &Decision{Question: pick(es, "The reviewer finds a problem again that the agent had a round to fix.",
+		"El revisor vuelve a ver un problema que el agente ya tuvo una ronda para arreglar.") + goesOn(es),
+		Context: clipRunes(pick(es, "Found again: ", "Lo vuelve a ver: ")+what, maxContext), Options: stuckOptions(feedback, carries, es), Recommended: 1}
 }
 
 // MapsUnchangedStop is the decision of a task whose agent's maps lack the same after a round for it, with opening its
-// pull request among the options when publish says it can have one.
-func MapsUnchangedStop(lacks []string, feedback string, publish bool) *Decision {
+// pull request among the options when publish says it can have one, in Spanish when es says so, as lacks is.
+func MapsUnchangedStop(lacks []string, feedback string, publish, es bool) *Decision {
 	carries := ""
 	if publish {
-		carries = "without what its maps lack"
+		carries = pick(es, "without what its maps lack", "sin lo que les falta a sus mapas")
 	}
-	return &Decision{Question: "The agent had a round for what its maps lack, and they still lack the same. How does the task go on?",
-		Context: clipRunes("Missing"+lacking(lacks)+".", maxContext), Options: stuckOptions(feedback, carries), Recommended: 1}
+	return &Decision{Question: pick(es, "The agent had a round for what its maps lack, and they still lack the same.",
+		"El agente tuvo una ronda para completar sus mapas y les sigue faltando lo mismo.") + goesOn(es),
+		Context: clipRunes(pick(es, "Missing", "Falta")+lackingIn(lacks, es)+".", maxContext), Options: stuckOptions(feedback, carries, es), Recommended: 1}
 }
 
-// GatesUnchangedStop is the decision of a task whose gates still fail after a round to fix them that changed nothing.
-func GatesUnchangedStop(failed []string, feedback string) *Decision {
-	return &Decision{Question: "The gates still fail, and the agent changed nothing to fix them. How does the task go on?",
-		Context: clipRunes("Failing: "+strings.Join(failed, ", ")+".", maxContext), Options: stuckOptions(feedback, ""), Recommended: 1}
+// GatesUnchangedStop is the decision of a task whose gates still fail after a round to fix them that changed nothing, in
+// Spanish when es says so.
+func GatesUnchangedStop(failed []string, feedback string, es bool) *Decision {
+	return &Decision{Question: pick(es, "The gates still fail, and the agent changed nothing to fix them.",
+		"Las comprobaciones siguen fallando y el agente no cambió nada para arreglarlas.") + goesOn(es),
+		Context: clipRunes(pick(es, "Failing: ", "Fallan: ")+strings.Join(failed, ", ")+".", maxContext), Options: stuckOptions(feedback, "", es), Recommended: 1}
 }
 
 // GatesStop is the decision of a task whose gates still fail after rounds rounds, with the feedback another round
-// gives the agent.
-func GatesStop(rounds int, failed []string, feedback string) *Decision {
+// gives the agent, in Spanish when es says so.
+func GatesStop(rounds int, failed []string, feedback string, es bool) *Decision {
 	which := strings.Join(failed, ", ")
 	if which == "" {
-		which = "the gates"
+		which = pick(es, "the gates", "las comprobaciones")
 	}
-	label := "Another round to fix " + which
+	label := pick(es, "Another round to fix ", "Otra ronda para arreglar ") + which
 	if utf8.RuneCountInString(label) > maxLabel {
-		label = "Another round to fix the gates"
+		label = pick(es, "Another round to fix the gates", "Otra ronda para arreglar las comprobaciones")
 	}
+	// Their names give way before what follows them.
+	unseen := pick(es, ". The agent has not seen their last output yet.", ". El agente todavía no ha visto su última salida.")
 	return &Decision{
-		Question: fmt.Sprintf("The gates still fail after %d rounds. How does the task go on?", rounds),
-		Context:  clipRunes("Failing: "+which+". The agent has not seen their last output yet.", maxContext),
+		Question: pick(es, "The gates still fail ", "Las comprobaciones siguen fallando ") + afterRounds(es, rounds) + "." + goesOn(es),
+		Context:  clipRunes(pick(es, "Failing: ", "Fallan: ")+which, maxContext-utf8.RuneCountInString(unseen)) + unseen,
 		Options: []Option{
-			{Label: label, Effect: "The agent gets the last output of what failed, fixes it, and kamar runs the gates again.",
+			{Label: label, Effect: pick(es, "The agent gets the last output of what failed, fixes it, and kamar runs the gates again.",
+				"El agente recibe la última salida de lo que falló, lo arregla, y kamar pasa las comprobaciones otra vez."),
 				Do: DoGoOn, Say: "Do another round to fix what still fails.\n\n" + feedback},
-			lookOption,
-			cancelOption,
+			lookOption(es),
+			cancelOption(es),
 		},
 		Recommended: 1,
 	}

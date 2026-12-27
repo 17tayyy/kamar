@@ -82,10 +82,10 @@ func (s *Server) mergedLine(f store.FlagAt) string {
 	short := name[strings.LastIndex(name, "/")+1:] + "#" + num
 	n, _ := strconv.Atoi(num)
 	if p, err := s.Store.GetPull(name, n); err == nil && p.Pull.Title != "" {
-		return short + " · " + firstLine(p.Pull.Title, 100)
+		return short + " · " + titleLine(p.Pull.Title, 100)
 	}
 	if t, err := s.Store.Glance(f.Name); err == nil {
-		return short + " · " + firstLine(t.Text, 100)
+		return short + " · " + titleLine(t.Text, 100)
 	}
 	return short
 }

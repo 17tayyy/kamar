@@ -199,7 +199,7 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 			Review: &factory.Review{Summary: "UTC is not the user's zone either.", Agent: paid(agent.Result{Subtype: "success", Turns: 5}, 0.44),
 				Findings: []factory.Finding{{File: "greet.sh", Line: 2, Severity: "blocker", Problem: "UTC is not the user's time zone", Fix: "read TZ"}}}},
 	}}
-	human.Decision = factory.ReviewerStop(2, "A reviewer who read your change found these problems:\n- [blocker] greet.sh:2: UTC is not the user's time zone Fix: read TZ\n")
+	human.Decision = factory.ReviewerStop(2, "A reviewer who read your change found these problems:\n- [blocker] greet.sh:2: UTC is not the user's time zone Fix: read TZ\n", false)
 	if err := ended("needs_human", "Greet with today's date", "", store.NeedsHuman, human, blocked); err != nil {
 		return got, err
 	}

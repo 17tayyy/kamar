@@ -253,6 +253,9 @@ func (f Factory) language() string {
 	return strings.TrimSpace(f.Language())
 }
 
+// spanish says whether kamar writes to the user in Spanish.
+func (f Factory) spanish() bool { return Spanish(f.language()) }
+
 // writeIn is the line of a prompt that has an agent write what says in the user's language, or nothing when kamar
 // has none.
 func (f Factory) writeIn(format string) string {
@@ -858,7 +861,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			}
 			r.Machine = t.Machine
 		} else if _, serr := os.Stat(r.Worktree.Dir); serr != nil {
-			r = r.lost("its worktree, "+r.Worktree.Dir+", is gone from the computer that ran it", t.Reply)
+			r = r.lost(store.LostWorktree(r.Worktree.Dir), t.Reply)
 			return r, fmt.Errorf("%s: %w", reason.WorktreeGone.Text(), serr)
 		} else {
 			t.letModelBy(ctx, r.Worktree)
@@ -886,11 +889,11 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		// fixed it, the task starts again in its worktree, as a new one would.
 		r = p
 		if p.Worktree.Dir == "" {
-			r = r.lost("it has no worktree on the computer that ran it", t.Reply)
+			r = r.lost(store.LostNoWorktree, t.Reply)
 			return r, errors.New(reason.NoWorktree.Text())
 		}
 		if _, serr := os.Stat(p.Worktree.Dir); serr != nil {
-			r = r.lost("its worktree, "+p.Worktree.Dir+", is gone from the computer that ran it", t.Reply)
+			r = r.lost(store.LostWorktree(p.Worktree.Dir), t.Reply)
 			return r, fmt.Errorf("%s: %w", reason.WorktreeGone.Text(), serr)
 		}
 		t.letModelBy(ctx, p.Worktree)
@@ -1174,7 +1177,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			// Each round's report brings its own decision: one an earlier round gave no longer goes with it.
 			r.Closing, r.closingDropped = nil, false
 			if says, q := asked(round.Agent.Text); q != "" && !round.Agent.IsError {
-				d, derr := closingOf(q, Spanish(f.language()))
+				d, derr := closingOf(q, f.spanish())
 				switch {
 				case derr == nil:
 					// The decision that closes the investigation waits for the report's review.
@@ -1247,7 +1250,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			end(round)
 			blocker, _ := firstBlocker(reviewed.Findings)
 			r.NeedsHuman, r.Why = true, reason.ReviewerUnchanged.With(blocker)
-			r.Decision = UnchangedStop(withoutShortcuts(withoutVerified(round.Agent.Text)), feedback)
+			r.Decision = UnchangedStop(withoutShortcuts(withoutVerified(round.Agent.Text)), feedback, f.spanish())
 			break
 		}
 		if !t.ReportOnly {
@@ -1324,7 +1327,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			if fixing == owesGates && !changed && n < limit {
 				failed := failedGates(round.Gates)
 				r.NeedsHuman, r.Why = true, reason.GatesUnchanged.With(strings.Join(failed, ", "))
-				r.Decision = GatesUnchangedStop(failed, feedback)
+				r.Decision = GatesUnchangedStop(failed, feedback, f.spanish())
 				break
 			}
 			owed = owesGates
@@ -1336,7 +1339,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			}
 			if n == limit {
 				r.NeedsHuman, r.Why = true, reason.Gates.With(strings.Join(failedGates(round.Gates), ", "), "n", spent+n)
-				r.Decision = GatesStop(spent+n, failedGates(round.Gates), feedback)
+				r.Decision = GatesStop(spent+n, failedGates(round.Gates), feedback, f.spanish())
 			}
 			continue
 		}
@@ -1347,17 +1350,19 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		// What can be checked without judgement goes back to the agent before a reviewer reads the change; not in the
 		// round at the minor findings, which the evidence and the maps of the round the reviewer approved stand for.
 		if !round.Minors {
-			round.Unproven = unproven(round.Proofs, round, evidence)
+			round.Unproven = unproven(round.Proofs, round, evidence, false)
 		}
+		var lines map[string][]repo.Lines
 		if len(todo) > 0 && !round.Minors {
-			changed, cerr := r.Worktree.ChangedLines(ctx)
+			var cerr error
+			lines, cerr = r.Worktree.ChangedLines(ctx)
 			if cerr != nil {
 				if cutShort(ctx) {
 					return cutAt(round)
 				}
 				return r, cerr
 			}
-			round.Undone = undone(round.Work, work.listed(), changed)
+			round.Undone = undone(round.Work, work.listed(), lines, false)
 		}
 		if len(round.Unproven) > 0 || len(round.Undone) > 0 {
 			asked := r.Last()
@@ -1380,7 +1385,14 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 				if len(round.Unproven) == 0 {
 					r.Why = reason.WorkMapUnchanged.Text() + lacking(lacks)
 				}
-				r.Decision = MapsUnchangedStop(lacks, feedback, !t.ReportOnly)
+				es := f.spanish()
+				if es {
+					lacks = unproven(round.Proofs, round, evidence, es)
+					if len(round.Undone) > 0 {
+						lacks = append(lacks, undone(round.Work, work.listed(), lines, es)...)
+					}
+				}
+				r.Decision = MapsUnchangedStop(lacks, feedback, !t.ReportOnly, es)
 				break
 			}
 			owed = owesMaps
@@ -1443,11 +1455,11 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		case !review.Approved() && back && (n < limit || round.Minors):
 			what, _ := firstBlocker([]Finding{again})
 			r.NeedsHuman, r.Why = true, reason.ReviewerAgain.With(what)
-			r.Decision = RepeatStop(what, reviewFeedback(review), !t.ReportOnly)
+			r.Decision = RepeatStop(what, reviewFeedback(review), !t.ReportOnly, f.spanish())
 		case !review.Approved() && same:
 			blocker, _ := firstBlocker(review.Findings)
 			r.NeedsHuman, r.Why = true, reason.ReviewerUnchanged.With(blocker)
-			r.Decision = UnchangedStop(withoutShortcuts(withoutVerified(round.Agent.Text)), reviewFeedback(review))
+			r.Decision = UnchangedStop(withoutShortcuts(withoutVerified(round.Agent.Text)), reviewFeedback(review), f.spanish())
 		case !review.Approved() && round.Minors:
 			feedback, reviewed, reviewedAt = reviewFeedback(review), &review, head
 			extra++
@@ -1456,7 +1468,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		case !review.Approved() && n == limit:
 			blocker, _ := firstBlocker(review.Findings)
 			r.NeedsHuman, r.Why = true, reason.Reviewer.With(blocker, "n", spent+n)
-			r.Decision = ReviewerStop(spent+n, reviewFeedback(review))
+			r.Decision = ReviewerStop(spent+n, reviewFeedback(review), f.spanish())
 		case !review.Approved() && t.ReportOnly:
 			feedback, reviewed, reviewedAt = reportFeedback(review), &review, head
 			continue
@@ -1481,7 +1493,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		// The report is approved: the user decides what kamar does with the error.
 		d := r.Closing
 		if d == nil {
-			d = defaultClosing(Spanish(f.language()))
+			d = defaultClosing(f.spanish())
 		}
 		r.Decision, r.Question, r.Closing = d, d.Text(), nil
 	}
@@ -1692,7 +1704,7 @@ func goOn(prior Report, reply string) (Report, string, error) {
 		return prior, "", errors.New(reason.NoWorktree.Text())
 	}
 	if _, err := os.Stat(prior.Worktree.Dir); err != nil {
-		prior = prior.lost("its worktree, "+prior.Worktree.Dir+", is gone from the computer that ran it", reply)
+		prior = prior.lost(store.LostWorktree(prior.Worktree.Dir), reply)
 		return prior, "", fmt.Errorf("%s: %w", reason.WorktreeGone.Text(), err)
 	}
 	r := prior

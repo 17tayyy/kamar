@@ -41,7 +41,8 @@ Preconditions:
   sends at once, as the questions without a decision do.
 - **The reviewer's stop.** `$V browse stop goto=/tasks/$H "expect=$NEXT::The reviewer still finds problems" sleep=400 shot=stop`:
   four options; «Open the PR as it is», «I'll look at it myself» and «Cancel the task» take no note, so they are
-  disabled while the note has text.
+  disabled while the note has text. The seed's is in English, whatever the settings say. One kamar asks while it runs is in
+  the language of `strange.language` at that time, and stays in it when the setting changes.
 - **Where it goes on.** `$V cli task-after-answer -- kamar task $A` says `queued`; within about 25 s
   `$RUN/logs/worker.log` says `<id> started` on the worker, which shows the answer reached the computer that ran it.
   The seeded task then fails with `the task's worktree is gone` (see Gotchas).

@@ -1,9 +1,11 @@
-import { retryAlert, type Alert, type GuardKind, type GuardRun } from "~/data/work";
+import { retryAlert, type Alert, type AlertFix, type GuardKind, type GuardRun } from "~/data/work";
 import { t, tn, type Key } from "~/i18n";
 import { at as clockAt, shortRepo } from "~/work/format";
 import { type Tone } from "~/components/work/Chip";
 import { act } from "~/data/act";
 import { type Words } from "~/work/librarian";
+import { newAppKey, stored } from "~/lib/stored";
+import type { Inside } from "~/data/settingsAt";
 
 // guardNoticeText is the title and detail of a time a guard went off, as the Inbox tells it.
 export function guardNoticeText(n: GuardRun & { kind: GuardKind; days?: number }, cap?: number): { title: string; detail?: string; tone: Tone } {
@@ -39,9 +41,68 @@ export function guardNoticeText(n: GuardRun & { kind: GuardKind; days?: number }
   return { title: t("inbox.guard.ciRed", { repo }), detail: [n.detail, after].filter(Boolean).join(" · "), tone: "red" };
 }
 
+// Where is a place of the settings of the new app that a step names: its section, and the row and what is inside it.
+export interface Where {
+  says: string;
+  section: string;
+  row?: string;
+  inside?: Inside;
+}
+
+type Place = "errors" | "github" | "keys" | "projects";
+
+const placeOf = (place: Place, source?: string): Where => {
+  const says = (...names: Key[]) => ["nav.settings" as const, ...names].map((k) => t(k)).join(" › ");
+  const inside = source ? { repo: source } : undefined;
+  if (place === "keys") return { says: says("set.s.projects", "set.p.keys"), section: "projects", row: inside && "keys", inside };
+  if (place === "projects") return { says: says("set.s.projects"), section: "projects", inside };
+  return { says: says("set.s.connections", `set.c.${place}`), section: "connections/" + place };
+};
+
+// The steps that name a place, which the new app has under another name than the one of before.
+const placed = {
+  tracker: "errors",
+  search: "errors",
+  secret: "keys",
+  token: "keys",
+  hosts: "keys",
+  github: "github",
+  renew: "github",
+  expires: "github",
+  setup: "projects",
+} as const;
+type Placed = keyof typeof placed;
+const before: Record<Placed, Key> = {
+  tracker: "alert.fix.tracker",
+  search: "alert.fix.search",
+  secret: "alert.fix.secret",
+  token: "alert.fix.token",
+  hosts: "alert.leak.hosts",
+  github: "alert.fix.github",
+  renew: "alert.fix.renew",
+  expires: "alert.githubToken.detail",
+  setup: "alert.fix.setup",
+};
+
+const isNew = () => stored(newAppKey) === "on";
+
+// stepOf is a step to fix something, and in the new app where it is done: the step has {place} where it names it.
+export function stepOf(fix: string, source?: string, vars: Record<string, string> = {}): { text: string; where?: Where } {
+  if (!(fix in placed)) return { text: t(("alert.fix." + fix) as "alert.fix.retry", vars) };
+  return { text: t(`alert.now.${fix as Placed}`, { ...vars, place: "{place}" }), where: placeOf(placed[fix as Placed], source) };
+}
+
+// stepSays is a step in words, with the names of the app that is on.
+function stepSays(fix: Placed | AlertFix, inNew: boolean, vars?: Record<string, string>): string {
+  if (!inNew) return t(fix in before ? before[fix as Placed] : (("alert.fix." + fix) as "alert.fix.retry"), vars);
+  const { text, where } = stepOf(fix, undefined, vars);
+  return text.replace("{place}", where?.says ?? "");
+}
+
 // alertSays is what an alert of something kamar stopped tells: its title, what happened, what to do step by step, and
-// where in the app to do it. Its detail, when there is one, goes beside the title in place of the last error.
-export function alertSays(a: Alert): { title: string; detail?: string; what: string; steps: string[]; to: string } {
+// where in the app to do it, by the names of the app that is on. Its detail, when there is one, goes beside the title in
+// place of the last error.
+export function alertSays(a: Alert, inNew = isNew()): { title: string; detail?: string; what: string; steps: string[]; to: string } {
   const [repo, number] = (a.name || "").split("#");
   const pull = repo && number ? `/pulls/${repo}/${number}` : "/pulls";
   if (a.kind === "merge_check") {
@@ -73,7 +134,7 @@ export function alertSays(a: Alert): { title: string; detail?: string; what: str
     return {
       title: setup ? t("alert.leak.setupTitle", { repo: a.name || "" }) : t("alert.leak.title", { task: a.ref || "" }),
       what: tn(setup ? "alert.leak.setupWhatN" : "alert.leak.whatN", a.times, { why: a.why }),
-      steps: [t(setup ? "alert.leak.setupFix" : "alert.fix.leak"), t("alert.leak.hosts"), t(setup ? "alert.leak.setupThen" : "alert.leak.then")],
+      steps: [t(setup ? "alert.leak.setupFix" : "alert.fix.leak"), stepSays("hosts", inNew), t(setup ? "alert.leak.setupThen" : "alert.leak.then")],
       to: setup ? "/settings/repos/" + encodeURIComponent(a.source || a.name || "") + "/secrets" : "/tasks/" + a.ref,
     };
   }
@@ -82,7 +143,7 @@ export function alertSays(a: Alert): { title: string; detail?: string; what: str
     return {
       title: t("alert.setup.title", { name: shortRepo(a.name || ""), where }),
       what: tn("alert.setup.what", a.times, { where, since: clockAt(a.since), why: a.why }),
-      steps: [t("alert.fix.setup", { where }), t("alert.setup.then", { where })],
+      steps: [stepSays("setup", inNew, { where }), t("alert.setup.then", { where })],
       to: a.source ? "/settings/repos/" + encodeURIComponent(a.source) : "/settings/repos",
     };
   }
@@ -99,9 +160,9 @@ export function alertSays(a: Alert): { title: string; detail?: string; what: str
     const when = { name: a.name || "", when: a.ref ? clockAt(a.ref) : "" };
     return {
       title: a.name ? t(over ? "alert.githubToken.titleOverOf" : "alert.githubToken.titleOf", when) : t(over ? "alert.githubToken.titleOver" : "alert.githubToken.title", when),
-      detail: t("alert.githubToken.detail"),
+      detail: stepSays("expires", inNew),
       what: t(over ? "alert.githubToken.whatOver" : "alert.githubToken.what", when),
-      steps: [t("alert.fix.renew"), t("alert.githubToken.then")],
+      steps: [stepSays("renew", inNew), t("alert.githubToken.then")],
       to: "/settings/github",
     };
   }
@@ -112,7 +173,7 @@ export function alertSays(a: Alert): { title: string; detail?: string; what: str
   return {
     title: t("alert.guard.title", { name: a.name || "" }),
     what: t("alert.guard.what", { n: a.times, since: clockAt(a.since), why: a.why }),
-    steps: [t(("alert.fix." + a.fix) as "alert.fix.retry"), t("alert.then")],
+    steps: [stepSays(a.fix, inNew), t("alert.then")],
     to,
   };
 }

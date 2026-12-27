@@ -229,6 +229,8 @@ type Store struct {
 	folder string
 	// firing keeps two runs of a scheduled task from making a task each at once.
 	firing sync.Mutex
+	// Writes, when set as kamar starts, is how it writes to the user, read each time, for the questions the store asks.
+	Writes func() Writing
 }
 
 // DB is the database itself, for what keeps tables of its own in it, such as the vault of secrets.
@@ -462,7 +464,7 @@ func (s *Store) cut(id string, report json.RawMessage, why, still string, args .
 		return false, err
 	}
 	defer tx.Rollback()
-	ok, err := cutRun(tx, id, report, why, still, args...)
+	ok, err := s.cutRun(tx, id, report, why, still, args...)
 	if err != nil || !ok {
 		return false, err
 	}
@@ -534,7 +536,7 @@ func (s *Store) Finish(id string, state State, report json.RawMessage, failure s
 	}
 	if state == Cancelled && reason.Is(failure, reason.WorkerStopped) {
 		// kamar worker was stopped while it ran the task, not by a person: the computer goes on with it once it is back.
-		if ok, err := cutRun(tx, id, report, failure, `stop_asked = '' AND moving = 0`); err != nil {
+		if ok, err := s.cutRun(tx, id, report, failure, `stop_asked = '' AND moving = 0`); err != nil {
 			return err
 		} else if ok {
 			return tx.Commit()

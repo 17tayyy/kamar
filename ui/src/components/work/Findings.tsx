@@ -4,6 +4,7 @@ import { act, answered } from "~/data/act";
 import { api } from "~/data/api";
 import type { Finding, Round } from "~/data/work";
 import { t, tn } from "~/i18n";
+import { severitySays } from "~/work/format";
 import { Tag } from "~/components/work/Status";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
@@ -21,7 +22,7 @@ function readMarks(key: string): Record<number, Mark> {
 }
 
 // unconfirmed is why a finding that blocked is minor, for one a second reading of the code did not confirm.
-export const unconfirmed = (f: Finding) => t("findings.unconfirmed", { was: t(("severity." + f.was) as never), why: f.unconfirmed! });
+export const unconfirmed = (f: Finding) => t("findings.unconfirmed", { was: severitySays(f.was || ""), why: f.unconfirmed! });
 
 // stillOpen are the findings somebody has to look at: not those a second reading of the code showed do not hold.
 export const stillOpen = (findings: Finding[] = []) => findings.filter((f) => !f.unconfirmed);
@@ -106,7 +107,7 @@ export function Findings({
         (f, i) =>
           shown(f) && (
             <div className="flex flex-wrap items-start gap-2 mt-2" key={i}>
-              <Tag color={severity[f.severity]}>{t(("severity." + f.severity) as never)}</Tag>
+              <Tag color={severity[f.severity]}>{severitySays(f.severity)}</Tag>
               <div className={cn("flex-1 min-w-0 wrap-anywhere", marks[i] === "skip" && "text-muted-foreground line-through")}>
                 <span className="font-mono text-[0.92em] text-muted-foreground">{where(f)}</span> {f.problem}
                 {f.fix && <div className="text-muted-foreground mt-0.5 text-xs">{f.fix}</div>}

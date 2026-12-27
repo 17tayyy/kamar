@@ -438,11 +438,11 @@ func (s *Server) tellAsked(id string, e chat.Event) {
 }
 
 func askedNews(c store.ClaudeChat, p agent.PermissionAsked) happening {
-	h := happening{Kind: hChatPermission, Key: "chat:" + c.ID + ":" + p.ID, URL: "/chat/" + c.ID, Repo: firstLine(c.Title, 80),
+	h := happening{Kind: hChatPermission, Key: "chat:" + c.ID + ":" + p.ID, URL: "/chat/" + c.ID, Repo: titleLine(c.Title, 80),
 		Subject: clip(p.Tool+": "+permissionSubject(p), 160)}
 	if p.Tool == chat.AskTool {
 		if qs := chat.Questions(p.Input); len(qs) > 0 {
-			h.Kind, h.Subject = hChatAsk, firstLine(qs[0].Question, 160)
+			h.Kind, h.Subject = hChatAsk, titleLine(qs[0].Question, 160)
 			if o, ok := qs[0].Recommended(); ok {
 				h.Recommended = o.Name
 			}

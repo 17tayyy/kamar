@@ -2,11 +2,13 @@ import { ArrowUpRight, ChevronRight, FileQuestion, Play, RotateCw } from "lucide
 import { useEffect, useState } from "react";
 import { answers } from "~/data/api";
 import { autoAddress, idOf, isNew, type Auto, type AutoGuard, type AutoItem, type AutoRun, type AutoSchedule } from "~/data/auto";
+import type { AlertFix } from "~/data/work";
 import { t } from "~/i18n";
 import { useShortcuts } from "~/lib/keyboard";
 import { cn } from "~/lib/utils";
 import { link, navigate } from "~/router";
 import { shortRepo } from "~/work/format";
+import { stepOf } from "~/work/notices";
 import { Dot, Switch } from "./AutoBits";
 import { editGuard, editSchedule } from "./autoEdit";
 import { GuardFields, ScheduleFields } from "./AutoFields";
@@ -18,6 +20,7 @@ import { Loading } from "./Loading";
 import { focus, mainButton, plainButton } from "./look";
 import { leaveField, PanelTop, useFocusBack } from "./PanelTop";
 import { usePressed } from "./pressed";
+import { settingsLink } from "./settingsNav";
 import { box, H3, item as line } from "./WorkParts";
 
 interface Props {
@@ -163,7 +166,7 @@ function Trouble({ guard: g, today }: { guard: AutoGuard; today: string }) {
   return (
     <div className={cn("mb-3 rounded-app-card px-3.5 py-3", g.stopped ? "bg-app-red-soft" : "bg-app-amber-soft")} data-trouble={g.stopped ? "stopped" : "problem"} role="status">
       <p className="wrap-anywhere">{g.stopped ? t("auto.stopped.why", { n: g.stopped.times, since: dayText(g.stopped.since, today) }) : t("auto.problem.why")}</p>
-      {g.stopped && <p className="mt-1.5 font-medium wrap-anywhere">{t(`alert.fix.${g.stopped.fix}`)}</p>}
+      {g.stopped && <Step fix={g.stopped.fix} source={g.stopped.source} />}
       <p className="mt-2 text-app-fg2 text-app-sm">{t("auto.stopped.error")}</p>
       <p className="mt-0.5 font-mono text-app-fg2 text-app-xs wrap-anywhere">{why}</p>
       {g.stopped && (
@@ -173,6 +176,27 @@ function Trouble({ guard: g, today }: { guard: AutoGuard; today: string }) {
         </button>
       )}
     </div>
+  );
+}
+
+// Step is what to do about a guard that is stopped, whose place in the settings opens it.
+function Step({ fix, source }: { fix: AlertFix; source?: string }) {
+  const { text, where } = stepOf(fix, source);
+  const [head, tail] = text.split("{place}");
+  return (
+    <p className="mt-1.5 font-medium wrap-anywhere">
+      {head}
+      {where && (
+        <a
+          className={cn("underline decoration-app-line2 underline-offset-3 hover:decoration-current", focus)}
+          data-place=""
+          {...settingsLink(where.section, where.row, where.inside)}
+        >
+          {where.says}
+        </a>
+      )}
+      {tail}
+    </p>
   );
 }
 

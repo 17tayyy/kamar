@@ -70,7 +70,7 @@ func (t Task) back() Task {
 	r := *p.NewAgent.Left
 	r.Rounds = slices.Clone(p.Rounds[:min(p.NewAgent.After, len(p.Rounds))])
 	if _, err := os.Stat(r.Worktree.Dir); err != nil && r.Lost == "" {
-		r.Lost = "its worktree, " + r.Worktree.Dir + ", is gone from the computer that ran it"
+		r.Lost = store.LostWorktree(r.Worktree.Dir)
 	}
 	t.Reply = t.newAgent().told()
 	t.Moved, t.Prior = false, &r

@@ -10,6 +10,7 @@ import { t } from "~/i18n";
 import { projectKey, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
 import { navigate } from "~/router";
+import { plain as unmarked } from "~/work/fold";
 import { Captures, take, useFiles } from "./Captures";
 import { focus, iconButton, touchButton } from "./look";
 import { isFree, note, overPanel, type Noting } from "./noting";
@@ -120,7 +121,7 @@ export function Idea({ noting, onClose, projects, phone, over }: Props) {
     if (typeof took !== "string") return;
     const show = () => navigate(workAddress(issueWork("kamar", took)));
     if (isFree() && !opened.current) show();
-    else toast(t("own.created"), { sub: firstLine(written.text), ms: 4_000, open: show });
+    else toast(t("own.created"), { sub: unmarked(firstLine(written.text)), ms: 4_000, open: show });
   }
 
   if (!open) return null;

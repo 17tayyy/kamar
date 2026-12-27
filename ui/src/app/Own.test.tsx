@@ -1675,6 +1675,27 @@ for (const list of lists) {
   });
 }
 
+test("a title with marks shows without them, and is written with them", async () => {
+  const title = "Fix `main` and task_replies";
+  answers["/issues/one?ref=SHO-4&kind=kamar"] = { ...issue, title };
+  await open("/?work=issue:kamar:SHO-4");
+  expect(panel()!.querySelector("h2")!.textContent).toBe("Fix main and task_replies");
+  await click(button("Edit: Title", panel()!));
+  expect((document.activeElement as HTMLTextAreaElement).value).toBe(title);
+  await write(document.activeElement, title + " now");
+  await settle(30);
+  expect(sent).toEqual([{ path: "/issues/SHO-4", body: { title: title + " now" } }]);
+});
+
+test("an idea whose first line has marks shows it without them, and is written with them", async () => {
+  const text = "Sell `gift` cards from task_replies\n\nFor a birthday.";
+  answers["/ideas/d1"] = { ...idea, text };
+  await open("/?work=idea:d1");
+  expect(panel()!.querySelector("h2")!.textContent).toBe("Sell gift cards from task_replies");
+  await click(panel()!.querySelector("h2"));
+  expect((document.activeElement as HTMLTextAreaElement).value).toBe(text);
+});
+
 test("a title that fails is not lost when its field was emptied meanwhile and is left so", async () => {
   await open("/?work=issue:kamar:SHO-4");
   const { waiting, next } = held();
