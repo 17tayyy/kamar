@@ -173,7 +173,9 @@ function shotsOf(ids) {
   const push = (subscriptions) => inWindow(({ notices: n }) => ({ notices: { ...n, push: { ...n.push, subscriptions } } }));
   state("notices-off", "/?settings=notices", push([]), { notices: "off", whole: false });
   state("notices-on", "/?settings=notices", push([{ endpoint: "https://push.example.com/one", service: "push.example.com", sent: ago(60) }]), { notices: "on", whole: false });
-  state("talk-failed", work(ids.done, "&tab=talk"), { [`/pulls/${R}/7/activity`]: () => undefined }, { wait: "[data-talk] [role=alert]" });
+  // As long as those of GitHub are.
+  const limited = `github: reading ${R}#7: 403 {"message":"API rate limit exceeded. (But here's the good news: Authenticated requests get a higher rate limit. Check out the documentation for more details.)","documentation_url":"https://docs.github.com/rest/overview/resources-in-the-rest-api#rate-limiting"}`;
+  state("talk-failed", work(ids.done, "&tab=talk"), { [`/pulls/${R}/7/activity`]: () => limited }, { wait: "[data-talk] [role=alert]" });
   const wrong = { said: "It goes before the greeting, not after it.", at: ago(90), day: day(0), state: "failed" };
   state("note-failed", "/brain?work=note:" + ids.note, { "/brain/note": (note) => ({ ...note, words: wrong }) }, { wait: "[data-rewrite]" });
   // GitHub opens outside only from the app of the desktop, which then says that kamar goes on by itself.
@@ -394,7 +396,9 @@ async function take(shot) {
           } catch (e) {
             errors.push(`${path} did not come: ${e.message}`);
           }
-          await route.fulfill(json ? { json } : { status: 500, json: { error: "kamar could not read it" } }).catch(() => {});
+          // A text is the error it fails with, and nothing a short one.
+          const failed = typeof json === "string" ? json : json ? "" : "kamar could not read it";
+          await route.fulfill(failed ? { status: 500, json: { error: failed } } : { json }).catch(() => {});
         },
       );
     if (shot.desktop)
