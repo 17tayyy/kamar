@@ -180,6 +180,8 @@ def api(method, path, query, body):
     if rest == "":
         return 200, {"full_name": repo, "private": True, "visibility": "private", "default_branch": "main", "permissions": {"push": True}}
     if rest == "/pulls" and method == "POST":
+        if "pulls" in state.get("refuses", []):
+            return 403, {"message": "Resource not accessible by personal access token"}
         head = tip(repo, body["head"])
         if not head or not tip(repo, body["base"]):
             return 422, {"message": "Validation Failed: head or base is no branch of the repository"}
@@ -226,6 +228,19 @@ def api(method, path, query, body):
             return 200, pull["reviews"][-1]
     if rest == "/issues" and method == "GET":
         return 200, []
+    m = re.match(r"/labels/(.+)$", rest)
+    if m:
+        return (200, {"name": m[1]}) if m[1] in ("bug", "tests") else (404, {"message": "Not Found"})
+    if rest == "/issues" and method == "POST":
+        # Its issues are counted apart from its pull requests.
+        if "issues" in state.get("refuses", []):
+            return 403, {"message": "Resource not accessible by personal access token"}
+        issue = {"number": 500 + len(state.setdefault("issues", [])), "title": body["title"], "body": body.get("body", ""), "state": "open",
+                 "labels": [{"name": n} for n in body.get("labels", [])], "user": {"login": LOGIN}, "created_at": now(), "updated_at": now()}
+        issue["html_url"] = "%s/%s/issues/%d" % (WEB, repo, issue["number"])
+        state["issues"].append({**issue, "repo": repo})
+        keep(state)
+        return 201, issue
     m = re.match(r"/issues/(\d+)/comments$", rest)
     if m:
         pull = next((p for p in state["pulls"] if p["repo"] == repo and p["number"] == int(m[1])), None)
@@ -283,6 +298,10 @@ def api(method, path, query, body):
 def person(what, body):
     """What somebody, or a CI, does on GitHub."""
     state = load()
+    if what == "refuse":
+        state["refuses"] = body["what"].split()
+        keep(state)
+        return 200, {"message": "refuses " + (body["what"] or "nothing")}
     repo = body["repo"]
     state["next"] += 1
     if what == "pull":
@@ -399,6 +418,8 @@ class Handler(BaseHTTPRequestHandler):
             for pull in state["pulls"]:
                 if path.startswith("/%s.git/" % pull["repo"]):
                     fresh(state, pull)
+        if "git-receive-pack" in path + query and "pushes" in state.get("refuses", []):
+            return self.answer(403, "Permission to push denied.")
         env = {**os.environ, "GIT_PROJECT_ROOT": os.path.join(FOLDER, "repos"), "GIT_HTTP_EXPORT_ALL": "1", "REQUEST_METHOD": self.command,
                "PATH_INFO": path, "QUERY_STRING": query, "CONTENT_TYPE": self.headers.get("Content-Type", ""), "CONTENT_LENGTH": str(len(data)),
                "REMOTE_USER": LOGIN, "REMOTE_ADDR": "127.0.0.1", "HTTP_CONTENT_ENCODING": self.headers.get("Content-Encoding", ""),
