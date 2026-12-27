@@ -13,6 +13,7 @@ import { isThing } from "~/data/history";
 import { taskOf, type IdeaView, type IssueView } from "~/data/own";
 import { workHere } from "~/data/prs";
 import { codePath, itemOf, logPath, workOf, workPath, type Work } from "~/data/whole";
+import type { ProposalView } from "~/data/proposals";
 import type { PullQuestion } from "~/data/work";
 import { t } from "~/i18n";
 import { useShortcuts } from "~/lib/keyboard";
@@ -23,7 +24,7 @@ import { ago } from "~/work/format";
 import { AutoPanel } from "./AutoPanel";
 import { isPlace, onBoard, type Around, type Beside, type Place } from "./beside";
 import { Clock, Lines, MachineOf, Ref } from "./BoardBits";
-import { answerText, answerWith, tryAgain, type Action } from "./boardActions";
+import { answerText, answerWith, publishAgain, tryAgain, type Action } from "./boardActions";
 import { Code } from "./Code";
 import { Answered } from "./Editable";
 import { ItemPanel } from "./ItemPanel";
@@ -49,6 +50,7 @@ import {
   giveSecret,
   goWithout,
   inWords,
+  lackOf,
   nextOf,
   optionsOf,
   pullActions,
@@ -106,9 +108,9 @@ export function OpenWork({
 export function WorkPanel({ id, beside: { page, known, at: found, list, review, address, closed, seen }, reviewing, first = "summary", frame, phone, wide, setWide }: Props) {
   const item = useMemo(() => itemOf(id), [id]);
   const path = workPath(id);
-  const { data, error, status } = useData<Work | IdeaView | IssueView>(path);
+  const { data, error, status } = useData<Work | IdeaView | IssueView | ProposalView>(path);
   const work = item ? undefined : (data as Work | undefined);
-  const view = item && (data as IdeaView | IssueView | undefined);
+  const view = item && (data as IdeaView | IssueView | ProposalView | undefined);
   // An issue with a task is that task's work by now, wherever it lives.
   const runs = view && "ref" in view ? taskOf(view)?.id : undefined;
   useEffect(() => {
@@ -311,12 +313,12 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
         <Failed path={status === 404 ? undefined : path!} why={status === 404 ? t("detail.gone") : error} />
       ) : item && (view || placed) ? (
         <Answered.Provider value={answers(path, view)}>
-          <ItemPanel board={board} done={() => done()} frame={frame} full={full} item={item} key={id} open={openWork} phone={phone} placed={placed} view={view} />
+          <ItemPanel board={board} done={done} frame={frame} full={full} item={item} key={id} open={openWork} phone={phone} placed={placed} reviewing={reviewing} view={view} />
         </Answered.Provider>
-      ) : item?.is === "wait" && board ? (
-        // Only the board has what is decided in the inbox: once it is, nothing else is to come.
+      ) : item?.is === "wait" && !path && board ? (
+        // Only the board has a setup that waits: once it is decided, nothing else is to come.
         <Failed why={t("own.wait.gone")} />
-      ) : item?.is === "wait" && unread ? (
+      ) : item?.is === "wait" && !path && unread ? (
         <Failed path="/board" why={unread} />
       ) : !work && !place ? (
         <Loading />
@@ -709,6 +711,12 @@ function Foot({ work, deeds, full, reviewing, done }: { work: Work; deeds: Deed[
           {t("detail.changes")}
         </button>
       ),
+      publish: () => (
+        <button className={look("publish")} data-deed="publish" disabled={busy || task!.publishing} onClick={() => void run(() => publishAgain(lackOf(task!)))} type="button">
+          {busy ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <GitPullRequest />}
+          {t(task!.unpushed ? "board.menu.push" : "board.menu.publish")}
+        </button>
+      ),
       resume: () => (
         <button
           className={look("resume")}
@@ -716,7 +724,7 @@ function Foot({ work, deeds, full, reviewing, done }: { work: Work; deeds: Deed[
           disabled={busy}
           onClick={() =>
             void run(async () => {
-              const took = await tryAgain(task!.id, task!.task, text.trim() || undefined);
+              const took = await tryAgain(task!.id, task!.task, text.trim() || (task!.unpushed ? t("board.goOnPush") : undefined));
               if (took) setDraft(key, "");
               return took;
             })
@@ -724,7 +732,7 @@ function Foot({ work, deeds, full, reviewing, done }: { work: Work; deeds: Deed[
           type="button"
         >
           <Undo2 />
-          {t("detail.resume")}
+          {t(task!.unpushed ? "board.menu.goOn" : "detail.resume")}
         </button>
       ),
       anew: () => (

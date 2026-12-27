@@ -28,7 +28,9 @@ import { PullDecide } from "~/components/work/PullDecision";
 import { Viewer } from "~/components/work/Viewer";
 import { autoAddress } from "~/data/auto";
 import type { BoardIssue, BoardPull, BoardWork } from "~/data/board";
+import { useData } from "~/data/api";
 import { setDraft, useDraft } from "~/data/drafts";
+import type { FrameData } from "~/data/frame";
 import { kindOf, noteWork, openOver } from "~/data/brainPage";
 import { workHere } from "~/data/prs";
 import { issueWork, type Work, type WorkNote, type WorkNotes, type WroteNote } from "~/data/whole";
@@ -41,7 +43,7 @@ import { plain as unmarked } from "~/work/fold";
 import { severitySays, stopText, usd, whyText } from "~/work/format";
 import { reasonName } from "~/work/notes";
 import { pointed, sequence } from "~/work/viewer";
-import { Clock, Doing, Lines, phases, placeOf, Risk, Steps } from "./BoardBits";
+import { Clock, Doing, Lines, phases, placeOf, publishingSays, Risk, Steps } from "./BoardBits";
 import { kindLook } from "./brainView";
 import { field, focus, prose, severityChip } from "./look";
 import { SourceMark, sourceOf } from "./SourceMark";
@@ -681,6 +683,16 @@ export const Notes = ({ notes: { learned = [], knew = [], so_far } }: { notes: W
   </>
 );
 
+// Publishing says when the pull request of a work that lacks it opens.
+function Publishing({ machine }: { machine?: string }) {
+  const { data } = useData<FrameData>("/frame");
+  return (
+    <p className="mb-3.5 rounded-app-card bg-app-soft px-3.5 py-2.5 text-app-fg2" data-publishing="">
+      {publishingSays(machine, data?.computers ?? [])}
+    </p>
+  );
+}
+
 // Summary is what matters of a work where it stands.
 export function Summary({ work, card, behind, todo, go, choose, settled }: SummaryProps) {
   const { task, pull, decisions } = work;
@@ -693,6 +705,13 @@ export function Summary({ work, card, behind, todo, go, choose, settled }: Summa
     <>
       {(task?.state === "running" || task?.state === "stopping") && <Now card={card} toSession={() => go("session")} work={work} />}
       {task?.state === "queued" && <p className={cn(box, "mb-3.5 px-3.5 py-3 text-app-mut")}>{t("detail.queued")}</p>}
+      {task?.unopened && task.state === "done" && (
+        <div className={cn(box, "mb-3 px-3.5 py-3")} data-why="">
+          <div className="font-medium">{t("detail.why")}</div>
+          <Markdown className={cn(prose, "mt-1")} text={whyText(task.why)} />
+        </div>
+      )}
+      {(task?.unopened || task?.unpushed) && task.publishing && <Publishing machine={task.machine} />}
       {task && ["needs_human", "not_done", "failed", "cancelled"].includes(task.state) && <Failed merged={pull?.state === "merged"} task={task} />}
       {says && <Markdown className={prose} text={says} />}
       {pull && <Facts go={go} work={work} />}

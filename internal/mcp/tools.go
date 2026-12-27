@@ -642,7 +642,7 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	l := taskLine{ID: t.ID, State: state, Repo: s.repoOf(ctx, t.Source), Issue: t.IssueRef(), IssueKind: t.IssueKind(), Task: clip(firstLine(t.Text), 120),
 		PR: t.PRURL, WantsPR: t.WantsPR, Created: at(t.Created), Started: at(t.Started), Ended: at(t.Finished), Machine: t.Machine,
 		Placed: t.Placed, NextMachine: t.Next, WorkedOn: workedOn(t), Moving: t.Moving,
-		Publishing: t.Publishing && t.PRURL == "", Stopped: t.Stopped, Start: string(t.Start), After: t.After, Demoted: t.Demoted,
+		Publishing: t.Publishing && (t.PRURL == "" || t.State == store.NeedsHuman), Stopped: t.Stopped, Start: string(t.Start), After: t.After, Demoted: t.Demoted,
 		ReportOnly: t.ReportOnly, Chat: t.Chat}
 	if l.Start == "" {
 		l.Start = string(store.Manual)

@@ -1,0 +1,155 @@
+import { act, undoable } from "./act";
+import { again, api, ApiError } from "./api";
+import { both, oneLess, type Board } from "./board";
+import type { Change } from "./live";
+import type { Item, Proposal } from "./work";
+import { toast } from "~/components/Toast";
+import { t, tn, type Key } from "~/i18n";
+
+// What the user decides of what kamar proposes, and what came of it. internal/store/strange.go says what each field is.
+export interface IssueMade {
+  state: "waits" | "creating" | "created" | "failed" | "unsure";
+  ref?: string;
+  why?: string;
+  detail?: string;
+  missing?: string[];
+}
+
+export interface ProposalView extends Omit<Proposal, "items" | "state"> {
+  state: "pending" | "approved" | "rejected" | "superseded";
+  replaced_by?: string;
+  // report is the work whose report proposes the issues, and report_of what it was asked for.
+  report?: string;
+  report_of?: string;
+  items: ProposedItem[];
+}
+
+export type ProposedItem = Item & { made?: IssueMade; public?: boolean };
+
+export const proposalPath = (id: string) => "/proposals/" + id;
+export const proposalWork = (id: string) => "wait:proposal:" + id;
+
+// onlyIssues says whether all a proposal has are issues to create, which is what the panel can have kamar do.
+export const onlyIssues = (p: ProposalView) => p.items.length > 0 && p.items.every((i) => i.kind === "issue");
+
+// isPublic says whether anyone will read an issue. A proposal of before said it only in its text.
+export const isPublic = (p: ProposalView, i: ProposedItem) => !!i.public || (!!i.repo && /( is public| es público): /.test(p.why));
+
+// placeOf is where an issue is created, in words.
+export const whereOf = (i: ProposedItem) => (i.repo ? `GitHub · ${i.repo}` : i.team ? `Linear · ${i.team}` : "Linear");
+
+const whys: Record<string, Key> = {
+  no_team: "prop.why.no_team",
+  no_linear: "prop.why.no_linear",
+  no_github: "prop.why.no_github",
+  moved: "prop.why.moved",
+  no_such_team: "prop.why.no_such_team",
+  not_allowed: "prop.why.not_allowed",
+  issues_off: "prop.why.issues_off",
+  unreached: "prop.why.unreached",
+};
+
+// whyNot is why an issue was not created, in the user's language, with what Linear or GitHub said when only they know.
+export function whyNot(i: ProposedItem): string {
+  const { why = "", detail = "" } = i.made ?? {};
+  const place = i.repo ? "GitHub" : "Linear";
+  return why in whys ? t(whys[why], { place, repo: i.repo ?? "", team: i.team ?? "" }) : t("prop.why.refused", { place, why: detail.replace(/^(linear|github): /, "") });
+}
+
+const states = (p: ProposalView, state: IssueMade["state"]) => p.items.filter((i) => i.made?.state === state).length;
+export const failedOf = (p: ProposalView) => states(p, "failed");
+
+// summaryOf says in a line what came of the issues of a proposal.
+export const summaryOf = (p: ProposalView) =>
+  [
+    [states(p, "created"), "prop.n.created"] as const,
+    [states(p, "failed"), "prop.n.failed"] as const,
+    [states(p, "unsure"), "prop.n.unsure"] as const,
+    [states(p, "waits") + states(p, "creating"), "prop.n.creating"] as const,
+  ]
+    .filter(([n]) => n)
+    .map(([n, key]) => tn(key, n))
+    .join(" · ");
+
+const on =
+  (id: string, to: (p: ProposalView) => ProposalView): Change =>
+  (path, data) =>
+    path === proposalPath(id) ? to(data as ProposalView) : data;
+
+const offBoard =
+  (id: string): Change =>
+  (path, data) =>
+    path.split("?")[0] === "/board" ? { ...(data as Board), waiting: (data as Board).waiting.filter((w) => w.key !== `proposal:${id}`) } : data;
+
+const waits = (i: ProposedItem): ProposedItem => ({ ...i, kept: true, made: { state: "waits" } });
+
+// said tells what came of the issues where the panel is not there to say it.
+function said(p: ProposalView, open?: () => void) {
+  const bad = failedOf(p) + states(p, "unsure") > 0;
+  toast(summaryOf(p), { kind: bad ? "error" : "ok", ms: 8_000, sub: p.report_of, open });
+}
+
+// late says that a proposal was decided meanwhile, or that kamar did not answer, and reads how it stands: kamar goes on
+// with what it took.
+const late = (id: string) => (why: string) => {
+  again(proposalPath(id));
+  toast(why, { kind: "error" });
+};
+
+const decide = (id: string, keep: number[]) =>
+  api<ProposalView>(`${proposalPath(id)}/decide`, { keep, start: false }).catch((e) => {
+    throw e instanceof ApiError && e.status === 409 ? new Error(t("prop.decidedElsewhere")) : e;
+  });
+
+// thenRead shows what kamar says of a proposal as soon as it took what was done with it.
+async function thenRead(id: string, took: Promise<boolean>) {
+  const ok = await took;
+  if (ok) again(proposalPath(id));
+  return ok;
+}
+
+// createIssues has kamar create the issues at keep, counting from 0. tell has a notice say what came of them.
+export const createIssues = (p: ProposalView, keep: number[], tell?: () => void) =>
+  thenRead(
+    p.id,
+    act(
+      async () => {
+        const now = await decide(
+          p.id,
+          keep.map((i) => i + 1),
+        );
+        if (tell) said(now, tell);
+      },
+      {
+        change: both(
+          on(p.id, (now) => (now.state === "pending" ? { ...now, state: "approved", items: now.items.map((i, at) => (keep.includes(at) ? waits(i) : i)) } : now)),
+          offBoard(p.id),
+          oneLess,
+        ),
+        failed: late(p.id),
+      },
+    ),
+  );
+
+// retryIssues has kamar create again the issues it did not, or only the one at one, which it may have.
+export const retryIssues = (p: ProposalView, one?: number) =>
+  thenRead(
+    p.id,
+    act(() => api(`${proposalPath(p.id)}/retry`, { items: one === undefined ? [] : [one + 1] }), {
+      change: on(p.id, (now) => ({
+        ...now,
+        items: now.items.map((i, at) => ((one === undefined ? i.made?.state === "failed" : at === one && i.made && i.made.state !== "created") ? waits(i) : i)),
+      })),
+      failed: late(p.id),
+    }),
+  );
+
+export const dropProposal = (p: ProposalView) =>
+  undoable(t("prop.dropped"), () => decide(p.id, []), {
+    change: both(
+      on(p.id, (now) => (now.state === "pending" ? { ...now, state: "rejected" } : now)),
+      offBoard(p.id),
+      oneLess,
+    ),
+    sub: p.report_of,
+  });

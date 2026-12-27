@@ -1,3 +1,4 @@
+import { settingsOver } from "./settingsAt";
 import type { BoardIssue, Column, Placed } from "./board";
 import type { Stayed } from "./prs";
 import type { ApiKind } from "./brainPage";
@@ -47,7 +48,7 @@ export interface WroteNote extends Omit<WorkNote, "said"> {
 }
 
 // The board opens beside it what is no work yet by an id of its own: idea:<id>, issue:<source>:<reference>, or wait:<key>
-// for a proposal and a setup, which are decided in the inbox.
+// for a proposal, and for a setup, which is decided in the settings of its project.
 export type Item = { is: "idea"; id: string } | { is: "issue"; kind: IssueKind; ref: string } | { is: "wait"; key: string };
 export type IssueKind = NonNullable<BoardIssue["kind"]>;
 
@@ -74,11 +75,20 @@ export function workOf(p: Placed): string | undefined {
   return p.column === "ended" && p.card.pull ? pullWork(p.card.pull) : undefined;
 }
 
+// setupOf is the repository of the key of a setup, setup:<repository>:<when>.
+export const setupOf = (key: string) => /^setup:(.+?):\d{4}-\d\d-\d\dT/.exec(key)?.[1];
+
+// setupAddress opens the settings of the project a setup is of, over the board; nothing for the id of anything else.
+export function setupAddress(work: string): string | undefined {
+  const source = work.startsWith("wait:") ? setupOf(work.slice("wait:".length)) : undefined;
+  return source && settingsOver("/", "projects", "", { repo: source });
+}
+
 // workPath is the one request that has all of a work; none for what the board already says whole.
 export function workPath(id: string): string | null {
   const item = itemOf(id);
   if (!item) return "/work/" + id;
-  if (item.is === "wait") return null;
+  if (item.is === "wait") return item.key.startsWith("proposal:") ? "/proposals/" + item.key.slice("proposal:".length) : null;
   return item.is === "idea" ? "/ideas/" + item.id : `/issues/one?ref=${encodeURIComponent(item.ref)}&kind=${item.kind}`;
 }
 
