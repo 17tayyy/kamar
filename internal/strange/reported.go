@@ -136,11 +136,14 @@ func (s *Strange) linearKey() string {
 	return key
 }
 
-// createWaiting creates the issues of a decided proposal that wait for it, and keeps each as soon as it is there. It
-// takes one before it asks for it, so that nobody else does too.
-func (s *Strange) createWaiting(ctx context.Context, p store.Proposal) (store.Proposal, error) {
-	ctx = context.WithoutCancel(ctx)
+// CreateIssues creates the issues of a decided proposal that wait for it, and keeps each as soon as it is there. It
+// takes one before it asks for it, so that nobody else does too. Once ctx is over it ends the one it has, and the others
+// go on waiting, for ResumeIssues.
+func (s *Strange) CreateIssues(ctx context.Context, p store.Proposal) (store.Proposal, error) {
 	for i := range p.Items {
+		if ctx.Err() != nil {
+			return p, nil
+		}
 		if m := p.Items[i].Made; m == nil || m.State != store.IssueWaits {
 			continue
 		}
@@ -154,7 +157,7 @@ func (s *Strange) createWaiting(ctx context.Context, p store.Proposal) (store.Pr
 			return true
 		})
 		if err == nil && took {
-			made, url := s.createIssue(ctx, now.Items[i])
+			made, url := s.createIssue(context.WithoutCancel(ctx), now.Items[i])
 			now, _, err = s.Store.ChangeItem(p.ID, i, func(it *store.Item) bool {
 				it.Made, it.URL, it.Outcome = &made, url, outcomeOf(made)
 				return true
@@ -172,6 +175,15 @@ func (s *Strange) createWaiting(ctx context.Context, p store.Proposal) (store.Pr
 // RetryIssues creates again the issues of an approved proposal that were not created: those numbered in items, counting
 // from 1, or, with none, all but those whose answer was lost, which may be there and only the user has created again.
 func (s *Strange) RetryIssues(ctx context.Context, id string, items []int) (store.Proposal, error) {
+	p, err := s.WaitAgain(id, items)
+	if err != nil {
+		return p, err
+	}
+	return s.CreateIssues(context.WithoutCancel(ctx), p)
+}
+
+// WaitAgain has the issues RetryIssues creates again wait for CreateIssues.
+func (s *Strange) WaitAgain(id string, items []int) (store.Proposal, error) {
 	p, err := s.Store.GetProposal(id)
 	if err != nil {
 		return p, err
@@ -196,7 +208,7 @@ func (s *Strange) RetryIssues(ctx context.Context, id string, items []int) (stor
 			return p, err
 		}
 	}
-	return s.createWaiting(ctx, p)
+	return p, nil
 }
 
 // ResumeIssues goes on with the issues a kamar that stopped halfway left: it creates those it had not asked for yet, and
@@ -222,7 +234,7 @@ func (s *Strange) ResumeIssues(ctx context.Context) error {
 				return err
 			}
 		}
-		if _, err := s.createWaiting(ctx, p); err != nil {
+		if _, err := s.CreateIssues(ctx, p); err != nil {
 			return err
 		}
 	}

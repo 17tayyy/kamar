@@ -88,6 +88,15 @@ func (s *Strange) local() time.Time {
 // Decide settles a proposal as the user decided it: the items numbered in keep, counting from 1, run, and the rest
 // do not; with none kept, it is rejected.
 func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool) (store.Proposal, error) {
+	p, err := s.Settle(ctx, id, keep, start)
+	if err != nil {
+		return p, err
+	}
+	return s.CreateIssues(context.WithoutCancel(ctx), p)
+}
+
+// Settle is Decide, with the issues approved left waiting for CreateIssues, which may take long.
+func (s *Strange) Settle(ctx context.Context, id string, keep []int, start bool) (store.Proposal, error) {
 	p, err := s.Store.GetProposal(id)
 	if err != nil {
 		return p, err
@@ -151,7 +160,7 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool)
 		}
 	}
 	s.decidedLearned(p)
-	return s.createWaiting(ctx, p)
+	return p, nil
 }
 
 // do carries out an approved item and says what came of it, with the task it made: in the backlog, or queued when

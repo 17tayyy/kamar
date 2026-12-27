@@ -1,5 +1,5 @@
 import { act, undoable } from "./act";
-import { again, api, ApiError } from "./api";
+import { again, api, ApiError, often, peek, watchAll } from "./api";
 import { both, oneLess, type Board } from "./board";
 import type { Change } from "./live";
 import type { Item, Proposal } from "./work";
@@ -89,6 +89,19 @@ function said(p: ProposalView, open?: () => void) {
   toast(summaryOf(p), { kind: bad ? "error" : "ok", ms: 8_000, sub: p.report_of, open });
 }
 
+// whenMade gives a decided proposal once kamar has none of its issues left to create.
+function whenMade(p: ProposalView, done: (p: ProposalView) => void) {
+  const going = (now: ProposalView) => now.state === "pending" || states(now, "waits") + states(now, "creating") > 0;
+  if (!going(p)) return done(p);
+  const path = proposalPath(p.id);
+  const stop = watchAll([path], often, () => {
+    const now = peek(path).data as ProposalView | undefined;
+    if (!now || going(now)) return;
+    stop();
+    done(now);
+  });
+}
+
 // late says that a proposal was decided meanwhile, or that kamar did not answer, and reads how it stands: kamar goes on
 // with what it took.
 const late = (id: string) => (why: string) => {
@@ -96,8 +109,9 @@ const late = (id: string) => (why: string) => {
   toast(why, { kind: "error" });
 };
 
+// decide has kamar settle a proposal, which answers as soon as that is done: it creates its issues after.
 const decide = (id: string, keep: number[]) =>
-  api<ProposalView>(`${proposalPath(id)}/decide`, { keep, start: false }).catch((e) => {
+  api<ProposalView>(`${proposalPath(id)}/decide`, { keep, start: false, soon: true }).catch((e) => {
     throw e instanceof ApiError && e.status === 409 ? new Error(t("prop.decidedElsewhere")) : e;
   });
 
@@ -118,7 +132,7 @@ export const createIssues = (p: ProposalView, keep: number[], tell?: () => void)
           p.id,
           keep.map((i) => i + 1),
         );
-        if (tell) said(now, tell);
+        if (tell) whenMade(now, (made) => said(made, tell));
       },
       {
         change: both(
@@ -135,7 +149,7 @@ export const createIssues = (p: ProposalView, keep: number[], tell?: () => void)
 export const retryIssues = (p: ProposalView, one?: number) =>
   thenRead(
     p.id,
-    act(() => api(`${proposalPath(p.id)}/retry`, { items: one === undefined ? [] : [one + 1] }), {
+    act(() => api(`${proposalPath(p.id)}/retry`, { items: one === undefined ? [] : [one + 1], soon: true }), {
       change: on(p.id, (now) => ({
         ...now,
         items: now.items.map((i, at) => ((one === undefined ? i.made?.state === "failed" : at === one && i.made && i.made.state !== "created") ? waits(i) : i)),

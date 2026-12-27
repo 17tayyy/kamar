@@ -139,7 +139,7 @@ test("the issues of a report are decided in the panel, which stays to say what c
   let answer = (_: Response) => {};
   takes["/proposals/p1/decide"] = () => new Promise((r) => (answer = r));
   await press('[data-deed="create"]');
-  expect(sent).toEqual([{ path: "/proposals/p1/decide", body: { keep: [1, 2], start: false } }]);
+  expect(sent).toEqual([{ path: "/proposals/p1/decide", body: { keep: [1, 2], start: false, soon: true } }]);
   expect([made(), $('[data-deed="create"]')]).toEqual([["waits", "waits", "left"], null]);
   answers["/proposals/p1"] = done;
   await act(async () => answer(Response.json(done)));
@@ -149,7 +149,7 @@ test("the issues of a report are decided in the panel, which stays to say what c
   expect($('[data-issue="created"] a')!.getAttribute("href")).toBe("https://github.com/acme/shop/issues/12");
   expect($('[data-issue="failed"]')!.textContent).toContain("Linear has no team OPS.");
   await press('[data-deed="retry"]');
-  expect(sent[1]).toEqual({ path: "/proposals/p1/retry", body: { items: [] } });
+  expect(sent[1]).toEqual({ path: "/proposals/p1/retry", body: { items: [], soon: true } });
 });
 
 test("one whose answer was lost is not tried again with the rest, only by hand", async () => {
@@ -157,7 +157,7 @@ test("one whose answer was lost is not tried again with the rest, only by hand",
   await open("/?work=wait:proposal:p1");
   expect([$('[data-deed="retry"]'), $('[data-issue="unsure"]')!.textContent!.includes("It may be there")]).toEqual([null, true]);
   await press('[data-deed="retry-one"]');
-  expect(sent).toEqual([{ path: "/proposals/p1/retry", body: { items: [1] } }]);
+  expect(sent).toEqual([{ path: "/proposals/p1/retry", body: { items: [1], soon: true } }]);
 });
 
 test("one decided on another device says so, and one a new round replaced leads to the new one", async () => {
@@ -207,6 +207,38 @@ test("going through what waits, deciding passes to the next and a notice says wh
   expect(new URLSearchParams(location.search).get("work")).toBe("wait:" + setup);
   expect(document.body.textContent).toContain("3 created");
   expect($('[data-deed="setup"]')).not.toBeNull();
+});
+
+test("while the issues are created what waits is counted once less, and the notice comes with the last one", async () => {
+  // kamar settles the proposal, which no longer waits, and takes its time to create the issues.
+  let going = (_: Response) => {};
+  const at = (...made: string[]) => proposal({ state: "approved", items: items.map((i, n) => ({ ...i, kept: true, made: { state: made[n] } })) } as never);
+  const reread = async () => {
+    const { again } = await import("~/data/api");
+    await act(async () => ["/frame", "/board", "/proposals/p1"].forEach(again));
+    await settle();
+  };
+  takes["/proposals/p1/decide"] = () => {
+    const board = answers["/board"] as Board;
+    answers["/frame"] = { ...(answers["/frame"] as object), waiting: 1 };
+    answers["/board"] = { ...board, waiting: board.waiting.filter((w) => w.kind !== "proposal") };
+    answers["/proposals/p1"] = at("waits", "waits", "waits");
+    const soon = (sent.at(-1)!.body as { soon?: boolean }).soon;
+    return soon ? Response.json(answers["/proposals/p1"]) : new Promise((r) => (going = r));
+  };
+  const count = () => $('[title$="for you"]')?.textContent ?? "";
+  await open("/?work=wait:proposal:p1&in=waiting&review=1");
+  expect(count()).toMatch(/^2/);
+  await press('[data-deed="create"]');
+  answers["/proposals/p1"] = at("created", "creating", "waits");
+  await reread();
+  expect(count()).toMatch(/^1/);
+  expect(document.body.textContent).not.toContain("created");
+  answers["/proposals/p1"] = at("created", "created", "created");
+  await act(async () => going(Response.json(answers["/proposals/p1"])));
+  await reread();
+  expect(count()).toMatch(/^1/);
+  expect(document.body.textContent).toContain("3 created");
 });
 
 test("the setup of a repository opens in the settings of its project, from its card and from its link", async () => {

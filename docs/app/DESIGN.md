@@ -293,8 +293,9 @@ again.
 - What kamar proposes is decided there too. The issues of a report say which report they come from, and each where it would
   be created, its labels and, folded, its text. All come marked: "Create the 5" and "Discard". When anyone will be able to
   read some of them, it says so on `app-amber-soft` before they are created.
-- "Create" is done at once and "Discard" can be undone for 5 s. The panel stays, and says of each its link or why it was not
-  created; "Try again" creates only those. One whose answer was lost may be there: it says so, and has a button of its own.
+- "Create" is done at once and "Discard" can be undone for 5 s. The proposal no longer waits as soon as it is decided, and its
+  issues are created after, one by one in sight. The panel stays, and says of each its link or why it was not created; "Try
+  again" creates only those. One whose answer was lost may be there: it says so, and has a button of its own.
   In "Go through them" what is next takes its place, and a notice says what came of the issues.
 - One decided on another device, or replaced by that of a new round, says so, and leads to the new one.
 - A proposal of anything else is read, and can only be discarded.
