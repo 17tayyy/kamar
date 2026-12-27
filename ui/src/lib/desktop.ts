@@ -133,7 +133,7 @@ export function updateFailed(why: string) {
 
 let told = 0;
 
-// tellLooking tells the desktop app whether the user is looking at the page, which then shows what kamar tells: the app
+// tellLooking tells the desktop app whether the user is looking at the page and it shows them what kamar tells: the app
 // has Windows show it otherwise. Its messages may arrive in another order, so each says which one it is.
 export function tellLooking(is: boolean) {
   if (desktop) webview()?.postMessage("kamar:looking:" + JSON.stringify({ is, page: performance.timeOrigin, n: ++told }));

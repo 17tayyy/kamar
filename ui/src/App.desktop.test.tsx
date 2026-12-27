@@ -22,7 +22,9 @@ let held: Promise<void> | undefined;
 let shown: string[] = [];
 let looking = true;
 let worker = { running: true };
+let login = false;
 let tell: (e: object) => void = () => {};
+let stream: { onopen?: () => void; onerror?: () => void };
 let shut = async () => {};
 let act: typeof import("react").act;
 
@@ -31,7 +33,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
   sessionStorage.clear();
-  [posted, sent, shown, held, looking, worker] = [[], [], [], undefined, true, { running: true }];
+  [posted, sent, shown, held, looking, login, worker] = [[], [], [], undefined, true, false, { running: true }];
   vi.spyOn(document, "hasFocus").mockImplementation(() => looking);
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal("chrome", {
@@ -55,8 +57,10 @@ beforeEach(() => {
     "EventSource",
     class {
       readyState = 1;
+      onopen?: () => void;
       onmessage?: (e: { data: string }) => void;
       constructor() {
+        stream = this;
         tell = (e) => this.onmessage?.({ data: JSON.stringify(e) });
       }
       close() {}
@@ -64,6 +68,7 @@ beforeEach(() => {
   );
   const answers: Record<string, unknown> = { "/me": {}, "/frame": frame, "/status": status, "/board": board, "/prs": prs, "/inbox/marks": {}, "/history": { days: [] } };
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (login) return { type: "opaqueredirect", status: 0 };
     const path = url.replace("/api", "").split("?")[0];
     if (init?.method === "POST") {
       if (path !== "/presence") sent.push({ path, body: JSON.parse(String(init.body)) });
@@ -173,28 +178,31 @@ test("a desktop app of before opens its window for the pause, which the page doe
   expect(location.search).not.toContain("tray");
 });
 
+const words = (what: string) => document.body.textContent!.includes(what);
+// said is what the page told the app of whether it shows the user what kamar tells.
+const said = () => posted.filter((m) => m.startsWith("kamar:looking:")).map((m) => JSON.parse(m.slice("kamar:looking:".length)));
+
+async function notify(key: string, command?: string) {
+  await act(async () => {
+    tell({ type: "desktop", data: { title: key, body: "", key, path: "/tasks/1", command } });
+    tell({ type: "notify", data: { kind: "tasks", tag: key, url: "/tasks/1", title: key, body: "" } });
+  });
+  await settle();
+}
+
 test("a notification shows once: in the page while the user looks at it, and else by Windows", async () => {
   localStorage.setItem("kamar.notify.open", "1");
   await open("new");
-  const notify = async (key: string, command?: string) => {
-    await act(async () => {
-      tell({ type: "desktop", data: { title: key, body: "", key, path: "/tasks/1", command } });
-      tell({ type: "notify", data: { kind: "tasks", tag: key, url: "/tasks/1", title: key, body: "" } });
-    });
-    await settle();
-  };
-  const inPage = (words: string) => document.body.textContent!.includes(words);
-  const said = () => posted.filter((m) => m.startsWith("kamar:looking:")).map((m) => JSON.parse(m.slice("kamar:looking:".length)));
   const page = performance.timeOrigin;
   expect(said()).toEqual([{ is: true, page, n: 1 }]);
   await notify("In front");
-  expect(inPage("In front")).toBe(true);
+  expect(words("In front")).toBe(true);
 
   looking = false;
   await act(async () => void window.dispatchEvent(new Event("blur")));
   expect(said().at(-1)).toEqual({ is: false, page, n: 2 });
   await notify("Behind");
-  expect(inPage("Behind")).toBe(false);
+  expect(words("Behind")).toBe(false);
   expect(shown).toEqual([]);
 
   // With a command of the user's, or no worker here, Windows shows nothing of the app's, and the page does as before.
@@ -202,4 +210,40 @@ test("a notification shows once: in the page while the user looks at it, and els
   worker = { running: false };
   await notify("No worker");
   expect(shown).toEqual(["By a command", "No worker"]);
+});
+
+test("Windows shows the notifications while kamar's events do not reach the page in front", async () => {
+  await open("new");
+  expect(said().at(-1).is).toBe(true);
+  await act(async () => stream.onerror?.());
+  expect(said().at(-1).is).toBe(false);
+  await act(async () => stream.onopen?.());
+  expect(said().at(-1).is).toBe(true);
+});
+
+test("Windows shows the notifications once the login in front of kamar ended, while the user writes", async () => {
+  await open("new", "/?" + query);
+  await act(async () => hooks().idea!());
+  await settle();
+  const idea = document.querySelector<HTMLTextAreaElement>('[data-panel="idea"] textarea')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(idea, "Say hello in Welsh");
+    idea.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  login = true;
+  await act(async () => hooks().togglePause());
+  await settle();
+  expect(idea.isConnected && idea.value).toBe("Say hello in Welsh");
+  expect(said().at(-1).is).toBe(false);
+
+  // Its events may still come: the page leaves to Windows what the app shows there, and shows what it does not.
+  await notify("By Windows");
+  expect(words("By Windows")).toBe(false);
+  worker = { running: false };
+  await notify("By the page");
+  expect(words("By the page")).toBe(true);
+
+  login = false;
+  await act(async () => stream.onopen?.());
+  expect(said().at(-1).is).toBe(true);
 });

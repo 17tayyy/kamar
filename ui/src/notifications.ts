@@ -1,5 +1,5 @@
 import { toast } from "./components/Toast";
-import { api, isSignedOut } from "./data/api";
+import { api, hears, isSignedOut, whenHears } from "./data/api";
 import { locale, t } from "./i18n";
 import { askWorker, desktop, tellLooking } from "./lib/desktop";
 import { installed, onIphone } from "./lib/installed";
@@ -139,14 +139,21 @@ export function startNotices() {
       keepalive: true,
     }).catch(() => {});
   };
+  // The desktop app leaves a notification to the page only while it reaches the page too.
+  let shows: boolean | undefined;
+  const sayShows = () => {
+    if ((looking() && hears()) === shows) return;
+    shows = looking() && hears();
+    tellLooking(shows);
+  };
   const say = () => {
+    sayShows();
     if (looking() === last) return;
     last = looking();
-    tellLooking(last);
     tell(last);
   };
   const leave = () => {
-    last = undefined;
+    last = shows = undefined;
     tellLooking(false);
     tell(false);
   };
@@ -155,6 +162,7 @@ export function startNotices() {
   window.addEventListener("blur", say);
   window.addEventListener("pagehide", leave);
   const again = window.setInterval(() => looking() && tell(true), 20_000);
+  const stopHearing = whenHears(sayShows);
   say();
   leaveOldAddress()
     .catch(() => {})
@@ -167,6 +175,7 @@ export function startNotices() {
     window.removeEventListener("blur", say);
     window.removeEventListener("pagehide", leave);
     window.clearInterval(again);
+    stopHearing();
   };
 }
 
@@ -194,7 +203,7 @@ async function byDesktop(tag: string): Promise<boolean> {
 // notification of this device when nobody looks at kamar and no push service brings it.
 export async function notice(n: Notice, page: string) {
   const open = n.url ? () => navigate(n.url) : undefined;
-  if (looking()) {
+  if (looking() && (hears() || !(await byDesktop(n.tag)))) {
     if (!n.url || page !== n.url.split("?")[0]) toast(n.title, { sub: n.body, kind: "info", ms: 7000, open });
     return;
   }
