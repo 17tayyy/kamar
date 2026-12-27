@@ -138,5 +138,20 @@ func TestACheckOfTheBrainGoesOnWhoeverLooks(t *testing.T) {
 	if v := k.until("the check goes well again", func(v brainHealth) bool { return !v.Checking }); v.Failed != "" {
 		t.Errorf("after one that went well, it stands %+v", v)
 	}
+
+	// One that went well since, whoever asked for it, leaves the failure behind.
+	k.s.Strange.Data = file
+	k.do("POST", "/api/brain/health/check", `{}`)
+	failed := k.until("the check fails again", func(v brainHealth) bool { return !v.Checking })
+	if failed.Failed == "" {
+		t.Errorf("after one that failed again, it stands %+v", failed)
+	}
+	k.s.Strange.Data = data
+	if code, body := k.do("POST", "/api/brain/check", `{}`); code != http.StatusOK {
+		t.Fatalf("a check of the page of before = %d %s", code, body)
+	}
+	if v := k.health(); v.Failed != "" || v.At == nil || !v.At.After(*failed.At) {
+		t.Errorf("after one of the page of before that went well, it stands %+v", v)
+	}
 	k.s.Settle()
 }

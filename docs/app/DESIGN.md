@@ -489,7 +489,7 @@ again.
   the brain whatever project the bar has, which its heading says when one is chosen, and has no search, card or type.
 - First, how many notes agree with what they cite, "38 of 41", when that was looked at and "Check now". Before the first
   check it is "– of 41". When kamar does not check them on its own it says so, with a link to turn that on, and it can still
-  be asked for. A check that did not finish says why, in `app-red`.
+  be asked for. A check that did not finish says why, in `app-red`, until another one does.
 - "Check now" and "Run it now" go on in kamar when the page closes. While they do, their button turns off and says so, also
   for who comes back or looks from another device.
 - "Fixed by kamar in the last 7 days" has a row for each note, with the icon of its type, what was wrong in it, whose it is

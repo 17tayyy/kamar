@@ -188,7 +188,7 @@ type Server struct {
 	shelving atomic.Bool
 	// checking says that kamar checks the brain now, as the user asked, and checkFailed why it could not the last time.
 	checking    atomic.Bool
-	checkFailed atomic.Pointer[string]
+	checkFailed atomic.Pointer[checkFailure]
 }
 
 const cookie = "kamar_token"

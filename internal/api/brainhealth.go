@@ -25,7 +25,8 @@ type brainHealth struct {
 	// Off says that kamar does not check it on its own, and At when it last did, or the user had it do so.
 	Off bool       `json:"off,omitempty"`
 	At  *time.Time `json:"at,omitempty"`
-	// Checking says that it checks it now, as the user asked, and Failed why the last time they did it could not.
+	// Checking says that it checks it now, as the user asked, and Failed why the last time they did it could not,
+	// while no other check ended since.
 	Checking bool   `json:"checking,omitempty"`
 	Failed   string `json:"failed,omitempty"`
 	// Notes are those of the brain that are not archived, and Sound those of them the last check found nothing in.
@@ -36,6 +37,12 @@ type brainHealth struct {
 	// IdleWeeks are how many a note goes unused before the librarian archives it.
 	IdleWeeks int         `json:"idle_weeks"`
 	Skills    []skillView `json:"skills"`
+}
+
+// checkFailure is why a check the user asked for could not end, and when.
+type checkFailure struct {
+	why string
+	at  time.Time
 }
 
 // fixedNote is a note a check found something wrong in and a later one no longer did, with all it was, the latest first.
@@ -73,8 +80,9 @@ func (s *Server) brainHealth(ctx context.Context) (brainHealth, error) {
 	if !bc.At.IsZero() {
 		v.At = &bc.At
 	}
-	if why := s.checkFailed.Load(); why != nil && !v.Checking {
-		v.Failed = *why
+	// Any other check that ended since, such as those kamar does on its own, leaves it behind.
+	if f := s.checkFailed.Load(); f != nil && !v.Checking && f.at.After(bc.At) {
+		v.Failed = f.why
 	}
 	wrong := map[string]bool{}
 	for _, f := range bc.Findings {
@@ -136,12 +144,13 @@ func (s *Server) startCheck() {
 		defer s.rereads.Done()
 		ctx, cancel := context.WithTimeout(base, checkMost)
 		defer cancel()
-		var why *string
+		var failed *checkFailure
 		if _, err := s.Strange.CheckBrain(ctx); err != nil && base.Err() == nil {
 			log.Printf("checking the brain: %v", err)
-			why = new(err.Error())
+			// By the clock the checks have, to compare it with theirs.
+			failed = &checkFailure{why: err.Error(), at: time.Now()}
 		}
-		s.checkFailed.Store(why)
+		s.checkFailed.Store(failed)
 		s.checking.Store(false)
 		s.Hub.Publish(Event{Type: "changed"})
 	}()
