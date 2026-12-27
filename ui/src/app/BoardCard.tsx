@@ -223,9 +223,10 @@ function WorkFoot({ work }: { work: BoardWork }) {
       <div className={cn(foot, "flex-wrap")}>
         <span className="shrink-0 font-medium text-app-amber">{t(`frame.phase.${work.phase || "setup"}`)}</span>
         {(work.round || 0) > 1 && <span className="shrink-0">{t("board.round", { n: work.round! })}</span>}
-        <span className="flex-1" />
-        <Lines added={work.additions} taken={work.deletions} />
-        <MachineOf machine={work.machine} />
+        <span className="ml-auto flex min-w-0 items-center gap-2">
+          <Lines added={work.additions} taken={work.deletions} />
+          <MachineOf machine={work.machine} />
+        </span>
       </div>
     </>
   );
