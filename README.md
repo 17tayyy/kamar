@@ -600,7 +600,8 @@ inside with `make` (it needs Node and pnpm for `ui/`). Links to kamar's pages fr
 such as those of pull requests to a task's evidence, still open their page. Open it from:
 
 - **The desktop app**, in `app/`: a window on that interface with an icon in the tray, built
-  with [Wails](https://wails.io). `make app` builds it for Windows.
+  with [Wails](https://wails.io). `make app` builds it for Windows. It speaks the language of
+  Windows, English or Spanish, and opens where you left it.
 - **A browser or a phone**, at kamar serve's address. On a phone, add it to the home screen; on a
   Mac, open it in Safari and choose File, Add to Dock.
 
