@@ -331,12 +331,11 @@ func TestWhatEndsWellTellsNothing(t *testing.T) {
 	started := now.Add(-110 * time.Second)
 	k.addRaw("000000c1", store.Done, `{}`, started, nil)
 	k.exec(`UPDATE tasks SET wants_pr = 0 WHERE id = '000000c1'`)
-	// A report the user asked for by hand, of a schedule or not.
+	// A report of a scheduled task the user ran by hand.
 	sc := k.scheduled("Weekly review", config.When{Kind: "week", Days: []string{"mon"}, At: "09:00"}, now)
 	k.addRaw("000000c2", store.Done, `{}`, started, map[string]any{"report_only": 1})
 	k.exec(`UPDATE tasks SET schedule = ? WHERE id = '000000c2'`, sc.ID)
 	k.ran(sc, started, store.ByHand, "000000c2", "")
-	k.addRaw("000000c3", store.Done, `{}`, started, map[string]any{"report_only": 1})
 	// A CI that passed run again, and errors that joined an incident, one of them while it waits for the cap.
 	ci := k.guarding(store.Guard{Name: "CI", Kind: store.GuardCI, Repos: []string{listSource}, Start: store.Notify, On: true})
 	errs := k.guarding(store.Guard{Name: "Errors", Kind: store.GuardErrors, Source: "prod", Repos: []string{listSource}, Start: store.Notify, On: true})
@@ -354,6 +353,37 @@ func TestWhatEndsWellTellsNothing(t *testing.T) {
 	for _, at := range []time.Duration{20 * time.Second, 5 * time.Minute, 2 * time.Hour} {
 		if got := k.look(ps, now.Add(at)); len(got) != 0 {
 			t.Errorf("after %s the phone got %+v", at, got)
+		}
+	}
+}
+
+func TestAReportAskedForOnItsOwnTellsOnceWithItsTitle(t *testing.T) {
+	k, ps, now := newsKit(t)
+	k.addRaw("000000c3", store.Done, `{}`, now.Add(-110*time.Second), map[string]any{"report_only": 1})
+	k.exec(`UPDATE tasks SET wants_pr = 0 WHERE id = '000000c3'`)
+	only(t, k.look(ps, now.Add(20*time.Second)), config.NoticeReport, "Informe listo · api", "Ya puedes leer el informe de «Do number c3»", "/tasks/000000c3")
+	if got := k.look(ps, now.Add(time.Minute)); len(got) != 0 {
+		t.Errorf("told again: %+v", got)
+	}
+	k.restart()
+	if got := k.look(ps, now.Add(2*time.Minute)); len(got) != 0 {
+		t.Errorf("told again after a restart: %+v", got)
+	}
+}
+
+func TestAnInvestigationAskedForByHandTellsItsQuestionAndNoReport(t *testing.T) {
+	k, ps, now := newsKit(t)
+	k.addRaw("000000c5", store.Waiting, `{"Question":"What does kamar do with this error?"}`, now.Add(-110*time.Second), map[string]any{"report_only": 1})
+	k.exec(`UPDATE tasks SET wants_pr = 0, investigates = '{"tracker":"prod","id":"17"}' WHERE id = '000000c5'`)
+	if got := k.look(ps, now.Add(20*time.Second)); len(got) != 1 || got[0].Type != config.NoticeQuestion {
+		t.Fatalf("waiting for its decision, it told %+v", got)
+	}
+	// The user decides, and kamar closes it.
+	at := now.Add(5 * time.Minute)
+	k.exec(`UPDATE tasks SET state = 'done', finished_at = ? WHERE id = '000000c5'`, at.UTC().Format(time.RFC3339))
+	for _, after := range []time.Duration{time.Second, time.Minute} {
+		if got := k.look(ps, at.Add(after)); len(got) != 0 {
+			t.Errorf("once decided, it told %+v", got)
 		}
 	}
 }

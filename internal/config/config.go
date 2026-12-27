@@ -1098,7 +1098,7 @@ const (
 	NoticeSecret   = "secret"       // a task waits for a secret only the user has
 	NoticePull     = "pull"         // a pull request waits for the user's OK
 	NoticeFailed   = "failed"       // a task did not work out
-	NoticeReport   = "report"       // the report of a scheduled task or a guard is ready
+	NoticeReport   = "report"       // a report is ready, one asked for on its own or of a scheduled task or a guard
 	NoticeStart    = "start"        // a task waits for the user's OK to start
 	NoticeGuards   = "other_guards" // the guards that are not of errors
 )

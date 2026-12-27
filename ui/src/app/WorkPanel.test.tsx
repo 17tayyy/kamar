@@ -649,6 +649,23 @@ test("one that is no longer on the board has its project's name all the same", a
   expect(rail).not.toContain("acme/shop");
 });
 
+test("one that ends with a report says so from the queue on, and shows it once done", async () => {
+  answers["/work/q1"] = { task: base("q1", "queued", { report_only: true, wants_pr: false }) };
+  answers["/work/q2"] = { task: base("q2", "done", { report_only: true, wants_pr: false, report: "Both pagers skip the last row.", rounds: [round] }) };
+  await open("/?work=q1");
+  const { navigate } = await import("~/router");
+  const to = async (id: string) => {
+    await act(async () => navigate("/?work=" + id));
+    await settle();
+  };
+  expect($("[data-rail]")?.textContent).toContain("Ends withA report");
+  await to("q2");
+  expect($("[data-rail]")?.textContent).toContain("Ends withA report");
+  expect(panel()?.textContent).toContain("Both pagers skip the last row.");
+  await to("d1");
+  expect($("[data-rail]")?.textContent).not.toContain("Ends with");
+});
+
 test("the changes come by file, each folded or open", async () => {
   await open("/?work=w3");
   await click($('[data-work-tab="changes"]'));
