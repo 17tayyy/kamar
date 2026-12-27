@@ -93,11 +93,9 @@ function EvidenceLog({ name, url }: { name: string; url: string }) {
   const plain = !name.toLowerCase().endsWith(".md");
   return (
     <div className={box} data-log={name}>
-      <div className="flex items-center gap-1.5 px-3 py-2 text-app-mut text-app-sm">
-        {json ? <FileJson className="size-3.5 shrink-0" /> : <FileText className="size-3.5 shrink-0" />}
-        <span className="min-w-0 truncate" title={name}>
-          {name}
-        </span>
+      <div className="flex items-start gap-1.5 px-3 py-2 text-app-mut text-app-sm">
+        {json ? <FileJson className="mt-0.5 size-3.5 shrink-0" /> : <FileText className="mt-0.5 size-3.5 shrink-0" />}
+        <span className="min-w-0 wrap-anywhere">{name}</span>
       </div>
       {failed ? (
         <p className="border-app-line border-t px-3 py-2 text-app-mut">{t("evidence.unreadable")}</p>

@@ -74,7 +74,7 @@ export function MachineOptions({ value, onPick, repo }: { value: string; onPick:
             </span>
             <span className="flex flex-col flex-1 min-w-0">
               <span className="flex min-w-0 items-center gap-1.5 font-medium">
-                <span className="truncate">{placeName(o.name)}</span>
+                <span className="min-w-0 wrap-anywhere">{placeName(o.name)}</span>
                 {m && <span className={cn("size-1.75 shrink-0 rounded-full", m.online ? "bg-app-green" : "bg-app-line2")} />}
                 {m?.this && <span className="shrink-0 font-normal text-app-mut text-app-sm">{t("mp.this")}</span>}
               </span>

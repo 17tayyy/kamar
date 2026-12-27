@@ -451,10 +451,11 @@ function Checks({ gates }: { gates: NonNullable<Round["gates"]> }) {
             ) : (
               <CircleX className="size-3.5 shrink-0 text-app-red" />
             )}
-            <span className="min-w-0 truncate font-medium">{g.name}</span>
-            <span className="ms-auto max-w-1/2 shrink-0 truncate text-app-mut text-app-sm">
-              {g.skipped ? t("repo.gateSkipped", { paths: (g.paths || []).join(", ") }) : g.passed ? t("tc.passed") : g.timed_out ? t("tc.timedOut") : t("tc.failed")}
+            <span className="min-w-0 flex-1 wrap-anywhere">
+              <span className="font-medium">{g.name}</span>
+              {g.skipped && <span className="block text-app-mut text-app-sm">{t("repo.gateSkipped", { paths: (g.paths || []).join(", ") })}</span>}
             </span>
+            {!g.skipped && <span className="shrink-0 text-app-mut text-app-sm">{g.passed ? t("tc.passed") : g.timed_out ? t("tc.timedOut") : t("tc.failed")}</span>}
           </>
         );
         return g.output ? (
