@@ -44,6 +44,9 @@ export interface After {
   title?: string;
 }
 
+// afterKey is what kamar knows one of those by.
+export const afterKey = (a: After) => a.issue ?? a.task ?? "";
+
 export interface BoardIssue extends BoardCard {
   // kind is the source of its issue, none for a task of no issue.
   kind?: "kamar" | "github" | "linear";
@@ -257,6 +260,29 @@ export const onOwn = (ref: string, to: (issue: BoardIssue) => BoardIssue | undef
   onBoard((b) => ({ ...b, issues: b.issues.flatMap((i) => (isOwn(ref)(i) ? (to(i) ?? []) : [i])) }));
 
 export const ownFirst = (ref: string): Change => onBoard((b) => ({ ...b, issues: [...b.issues.filter(isOwn(ref)), ...b.issues.filter((i) => !isOwn(ref)(i))] }));
+
+// startsOnce is how a card starts once that or what it goes behind changes.
+export const startsOnce = (c: BoardIssue, { after, start_mode }: { after?: After[]; start_mode?: "manual" | "auto" }): BoardIssue["starts"] =>
+  after?.length || (!after && c.starts === "after") ? "after" : start_mode ? (start_mode === "auto" ? "alone" : "person") : c.starts === "after" ? "person" : c.starts;
+
+// onWaiting changes the card of a task that waits to start, in Issues or for the user's OK; inIssues, only that of Issues.
+export const onWaiting = (task: string, to: <C extends BoardCard>(card: C) => C, inIssues: (issue: BoardIssue) => BoardIssue = (i) => i): Change =>
+  onBoard((b) => ({
+    ...b,
+    issues: b.issues.map((i) => (i.task === task ? inIssues(to(i)) : i)),
+    waiting: b.waiting.map((w) => (w.task === task && w.kind === "scheduled" ? to(w) : w)),
+  }));
+
+// leftBehind has those behind a task that is not to get in wait for the user, as kamar leaves them.
+export const leftBehind = (task: string): Change =>
+  onBoard((b) => ({ ...b, issues: b.issues.map((i) => (i.starts === "after" && i.after?.some((a) => a.task === task) ? { ...i, starts: "person" } : i)) }));
+
+// anew has another task that asks the same as one that did not work out go to the queue. It has no id until kamar gives it.
+export const anew = (task: string): Change =>
+  onBoard((b) => {
+    const card = b.ended.find((e) => e.task === task);
+    return card ? { ...b, working: [...b.working, queued({ ...card, task: undefined })] } : b;
+  });
 
 // oneLess has the frame count one thing less that waits for the user.
 export const oneLess: Change = (path, data) => {

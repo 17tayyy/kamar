@@ -73,11 +73,7 @@ export function PullDecide({ pq, q, keys = false, settled }: { pq: PullQuestions
   }, [keys, open]);
 
   const kind = q.decision.kind && <p className="mt-px text-app-mut text-app-xs">{t(("pd.kind." + q.decision.kind) as Key)}</p>;
-  const cites = q.cites && (
-    <div className={second}>
-      {t(q.against ? "pd.against" : "pd.follows", { name: q.cites.name, description: q.cites.description })}
-    </div>
-  );
+  const cites = q.cites && <div className={second}>{t(q.against ? "pd.against" : "pd.follows", { name: q.cites.name, description: q.cites.description })}</div>;
 
   if (!open && a) {
     return (
@@ -96,7 +92,11 @@ export function PullDecide({ pq, q, keys = false, settled }: { pq: PullQuestions
                 <Sparkle /> {t("pd.proposal")}
               </span>
             )}
-            {a.task && <a className={cn("underline decoration-app-line2 underline-offset-3", focus)} {...link(`/tasks/${a.task}`)}>{t(a.choice === "keep" ? "pd.taskBack" : "pd.task", { id: a.task })}</a>}
+            {a.task && (
+              <a className={cn("underline decoration-app-line2 underline-offset-3", focus)} {...link(`/tasks/${a.task}`)}>
+                {t(a.choice === "keep" ? "pd.taskBack" : "pd.task", { id: a.task })}
+              </a>
+            )}
           </div>
         )}
         {a.note && <p className={second}>{a.note}</p>}

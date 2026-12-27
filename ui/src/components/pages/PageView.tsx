@@ -158,19 +158,19 @@ export function PageView({ id, onClose, whole, beside }: { id: string; onClose?:
               placeholder={t("pages.spot")}
               value={spot}
             />
-            <button aria-pressed={pointing} className={cn(plainButton, "aria-pressed:bg-app-sel", focus)} data-slot="point" onClick={point} title={t("pages.pointHint")} type="button">
+            <button
+              aria-pressed={pointing}
+              className={cn(plainButton, "aria-pressed:bg-app-sel", focus)}
+              data-slot="point"
+              onClick={point}
+              title={t("pages.pointHint")}
+              type="button"
+            >
               <Crosshair />
               {t(pointing ? "pages.pointing" : "pages.point")}
             </button>
           </div>
-          <textarea
-            aria-label={t("pages.say")}
-            className={field}
-            rows={3}
-            onChange={(e) => setText(e.target.value)}
-            placeholder={t("pages.say")}
-            value={text}
-          />
+          <textarea aria-label={t("pages.say")} className={field} rows={3} onChange={(e) => setText(e.target.value)} placeholder={t("pages.say")} value={text} />
           <div className="flex items-center gap-3">
             <button className={cn(mainButton, focus)} disabled={sending || !text.trim()} onClick={() => void send()} type="button">
               {t("pages.send")}

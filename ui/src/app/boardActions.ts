@@ -3,7 +3,7 @@ import { copyLink } from "~/components/work/Menu";
 import { movable, moveTask } from "~/components/work/MoveTask";
 import { stopTask } from "~/components/work/StopTask";
 import { toast } from "~/components/Toast";
-import { act, answered, begin, moved, onTasks, sayOverlaps, undoable, type Overlap } from "~/data/act";
+import { act, answered, begin, duplicateTask, moved, onTasks, sayOverlaps, undoable, type Overlap } from "~/data/act";
 import { api } from "~/data/api";
 import { answeredOne, both, lineOf, taken, type BoardIssue, type BoardOption, type BoardWait, type Placed } from "~/data/board";
 import { draftOf, giveBack, setDraft } from "~/data/drafts";
@@ -15,6 +15,7 @@ import { navigate } from "~/router";
 import { plain as unmarked } from "~/work/fold";
 import { hold, landFrom } from "./land";
 import { dropIdea, dropIssue, ideaToIssue, moveOwn, putIdeaFirst, putOwnFirst, repoFor, started } from "./ownActions";
+import { dropWait } from "./waitActions";
 
 // addressOf is where a card opens: beside the board, or the pull request itself where nothing of kamar's has it.
 export function addressOf(p: Placed): string | undefined {
@@ -122,6 +123,7 @@ export type Does =
   | "start"
   | "first"
   | "again"
+  | "anew"
   | "move"
   | "merge"
   | "hold"
@@ -176,6 +178,7 @@ export function actionsOf(p: Placed, { frame, first }: Around): Action[] {
   }
   if (p.column === "waiting" && p.card.kind === "scheduled") out.push({ does: "start", label: "board.menu.start", run: () => startScheduled(p.card) });
   if (p.column === "ended" && p.card.kind === "failed" && p.card.can_go_on && line) out.push({ does: "again", label: "board.menu.again", run: () => tryAgain(line.id, line.task) });
+  if (p.column === "ended" && p.card.kind === "failed" && !p.card.can_go_on && line) out.push({ does: "anew", label: "board.menu.anew", run: () => duplicateTask(line, true) });
   if (p.column === "waiting" && p.card.kind === "pull" && p.card.pull) {
     const { pull, head_sha: sha, risk, auto, pending, red } = p.card.pull;
     const { title } = p.card;
@@ -188,5 +191,6 @@ export function actionsOf(p: Placed, { frame, first }: Around): Action[] {
     out.push({ does: "stop", label: line.state === "queued" ? "board.menu.unqueue" : "board.menu.stop", run: () => stopTask(line) });
   if (p.column === "ideas") out.push({ does: "drop", label: "own.drop", run: () => dropIdea(p.card) });
   if (own) out.push({ does: "drop", label: "own.drop", run: () => dropIssue(own) });
+  if (line?.state === "backlog") out.push({ does: "drop", label: "own.drop", run: () => dropWait({ ...line, start: p.column === "waiting" ? "ask" : undefined }) });
   return out;
 }

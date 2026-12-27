@@ -1,4 +1,4 @@
-import { Check, CircleDot, CornerDownLeft, Ellipsis, KeyRound, Play, Square } from "lucide-react";
+import { Check, CircleDot, CornerDownLeft, Ellipsis, KeyRound, Play, RotateCcw, Square } from "lucide-react";
 import { useState, type DragEvent, type ReactNode } from "react";
 import { closeMenu, contextMenu, openMenu } from "~/components/work/ContextMenu";
 import { needsAgent } from "~/components/work/Decision";
@@ -59,7 +59,7 @@ const over = "relative z-2";
 const quick = "grid h-5.5 w-6 cursor-pointer place-items-center rounded-app-badge text-app-mut hover:bg-app-hov hover:text-app-fg [&>svg]:size-3.25";
 
 // The one thing done most with a card has its own button beside that of the menu, under the pointer.
-const quickly: Partial<Record<Action["does"], typeof Play>> = { issue: CircleDot, start: Play, stop: Square };
+const quickly: Partial<Record<Action["does"], typeof Play>> = { issue: CircleDot, start: Play, stop: Square, anew: RotateCcw };
 
 // cover has the link of a card or a row take all of it, over what it says and under what can be pressed by itself.
 export const cover = "outline-none after:absolute after:inset-0 after:z-1";

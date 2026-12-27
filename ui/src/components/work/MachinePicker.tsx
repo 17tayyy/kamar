@@ -142,7 +142,10 @@ export function MachinePicker({ value, onChange, align = "left", repo }: { value
     <div className="relative inline-block w-full" ref={ref}>
       <button
         type="button"
-        className={cn("inline-flex h-8 w-full cursor-pointer items-center gap-1.75 rounded-app-row border border-app-line bg-app-card px-2.5 font-medium text-app text-app-fg hover:bg-app-hov phone:h-app-touch [&_svg]:shrink-0 [&_svg]:text-app-mut", focus)}
+        className={cn(
+          "inline-flex h-8 w-full cursor-pointer items-center gap-1.75 rounded-app-row border border-app-line bg-app-card px-2.5 font-medium text-app text-app-fg hover:bg-app-hov phone:h-app-touch [&_svg]:shrink-0 [&_svg]:text-app-mut",
+          focus,
+        )}
         onClick={() => {
           place();
           setOpen(!open);
@@ -152,14 +155,17 @@ export function MachinePicker({ value, onChange, align = "left", repo }: { value
       >
         <PlaceIcon machine={value} size={14} />
         <span className="min-w-0 flex-1 truncate text-start">{placeName(value)}</span>
-        {value && value !== anyMachine && (
-          <span className={cn("size-1.75 shrink-0 rounded-full", chosen?.online ? "bg-app-green" : "bg-app-line2")} />
-        )}
+        {value && value !== anyMachine && <span className={cn("size-1.75 shrink-0 rounded-full", chosen?.online ? "bg-app-green" : "bg-app-line2")} />}
         <ChevronDown size={13} />
       </button>
       {open &&
         createPortal(
-          <div className="fixed z-[200] flex max-h-[min(420px,70vh)] flex-col overflow-y-auto rounded-app-main border border-app-line bg-app-card p-1 shadow-app-pop" role="listbox" style={at} ref={list}>
+          <div
+            className="fixed z-[200] flex max-h-[min(420px,70vh)] flex-col overflow-y-auto rounded-app-main border border-app-line bg-app-card p-1 shadow-app-pop"
+            role="listbox"
+            style={at}
+            ref={list}
+          >
             <MachineOptions
               value={value}
               repo={repo}

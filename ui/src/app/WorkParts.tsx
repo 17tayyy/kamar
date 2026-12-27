@@ -242,7 +242,7 @@ export function Ask({ task, pick }: { task: TaskView; pick: (n: number) => void 
 }
 
 // beyond is what was asked, without the first line when it is the title, which is there already.
-function beyond(task: TaskView) {
+export function beyond(task: TaskView) {
   const asked = task.asked.trim();
   const first = asked.split("\n", 1)[0];
   return first.startsWith("#") || first === task.task ? asked.slice(first.length).trim() : asked;
@@ -538,6 +538,8 @@ interface SummaryProps {
   work: Work;
   card: BoardWork;
   behind?: BoardIssue["after"];
+  // todo is what it has to do, where it can be changed.
+  todo?: ReactNode;
   go: (tab: Tab) => void;
   choose: Choose;
   settled: () => void;
@@ -680,7 +682,7 @@ export const Notes = ({ notes: { learned = [], knew = [], so_far } }: { notes: W
 );
 
 // Summary is what matters of a work where it stands.
-export function Summary({ work, card, behind, go, choose, settled }: SummaryProps) {
+export function Summary({ work, card, behind, todo, go, choose, settled }: SummaryProps) {
   const { task, pull, decisions } = work;
   const proved = last(task, (r) => r.proofs?.length);
   const seen = last(task, (r) => sequence(r.evidence).length);
@@ -727,7 +729,8 @@ export function Summary({ work, card, behind, go, choose, settled }: SummaryProp
           ))}
         </>
       )}
-      {!pull && asked && (
+      {todo}
+      {!todo && !pull && asked && (
         <>
           <H3>{t("detail.todo")}</H3>
           <Markdown className={prose} text={asked} />
@@ -863,7 +866,8 @@ function From({ is, of }: { is: "schedule" | "watch"; of: { id: string; name?: s
 }
 
 // Rail is what a work is: under the rest, or at its right on the whole screen.
-export function Rail({ work: { task, pull }, project, state }: { work: Work; project: string; state: ReactNode }) {
+// waits is what is changed of one that waits to start, in the place of where it runs.
+export function Rail({ work: { task, pull }, project, state, waits }: { work: Work; project: string; state: ReactNode; waits?: ReactNode }) {
   const branch = pull?.head || task?.branch;
   const issue = task?.issue;
   return (
@@ -908,7 +912,8 @@ export function Rail({ work: { task, pull }, project, state }: { work: Work; pro
           <span className="truncate font-mono text-app-sm">{branch}</span>
         </Datum>
       )}
-      {task && (
+      {waits}
+      {task && !waits && (
         <Datum label={t("detail.where")}>
           <PlaceIcon machine={placeOf(task.machine || "server")} size={14} />
           <span className="truncate">{placeName(placeOf(task.machine || "server"))}</span>
