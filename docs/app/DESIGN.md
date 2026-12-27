@@ -200,6 +200,11 @@ again.
 - What is pressed or dropped changes at once. If kamar refuses it, it goes back to its place and a notice says why. An
   answer can be undone for 5 s.
 - A menu has only what can be done with that card. An issue behind another does not start: it stays and says which one.
+- A work whose pull request could not be opened, or whose branch could not be pushed, is in Finished among what did not work
+  out, whatever day it ended, with why and "Open the PR again" or "Push the branch again". Its menu has "Leave it like this",
+  which takes it off the board and not off the history, and "Go on" when it was the branch: with a key in it, it never goes
+  up. With its computer off, it says that it will do it once that is on. When only the text of an open pull request could not
+  be updated, it does not count.
 - A pull request that goes in on its own waits for nobody: it is at the end of Waits for you, under "kamar goes on with
   them", out of its number, and its menu takes it off. With a decision or a question of its work, it waits for that.
 - A long column draws more as the user goes down it, with no button.
@@ -284,8 +289,16 @@ again.
 - Undoing something taken out brings back only that, beside what was written since.
 - An issue of GitHub or Linear opens in the same place, only to read, with the link to where it lives and its start. Its
   project and its repository are kamar's, the same its card has. One that has its task opens as that task's work.
-- A proposal and a repository to set up open there too: they say what they are and lead to the page where they are decided.
-  One that is decided by then, as from a link kept, says that it waits no more.
+- What kamar proposes is decided there too. The issues of a report say which report they come from, and each where it would
+  be created, its labels and, folded, its text. All come marked: "Create the 5" and "Discard". When anyone will be able to
+  read some of them, it says so on `app-amber-soft` before they are created.
+- "Create" is done at once and "Discard" can be undone for 5 s. The panel stays, and says of each its link or why it was not
+  created; "Try again" creates only those. One whose answer was lost may be there: it says so, and has a button of its own.
+  In "Go through them" what is next takes its place, and a notice says what came of the issues.
+- One decided on another device, or replaced by that of a new round, says so, and leads to the new one.
+- A proposal of anything else is read, and can only be discarded.
+- The setup kamar proposes for a repository opens in Settings, Projects, with the proposal or why there is none. Only in "Go
+  through them" it has a panel, which leads there.
 - A capture is pasted, dropped, chosen or, on a phone, taken with the camera.
 
 ## The pull requests
@@ -654,6 +667,16 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
 - At the foot, two accounts share a line when their names fit in it, and else each has its own: a name is not cut.
 - The line across a bar is the time gone of that window. The bar past the line goes faster than the clock.
 - A computer has a square for each slot, full while a task or a conversation takes it, and says it in words: "1 of 3".
+
+## kamar's alerts
+
+- What kamar stopped trying, a key it cut and the queue when it is paused are one line at the foot of the bar, over the plan,
+  with how many they are. On a phone it is under More, whose tab has a dot. With nothing to tell, there is no line.
+- It opens as the plan does. Each says what happened, what to do and where, with a link there, and has one button: "Try it
+  again", "I have seen it" for a key, or "Resume" for the queue.
+- They are not work: they are neither in Waits for you nor in its number. Those of the guards and the error trackers are in
+  Automatic and in Connections.
+- A new sort of alert needs its words in `alertSays` and its place in `goesTo`: a test reads the sorts from the Go code.
 
 ## Loading
 

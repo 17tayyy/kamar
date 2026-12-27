@@ -310,7 +310,7 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
         wide={wide}
       />
       {!data && error ? (
-        <Failed path={status === 404 ? undefined : path!} why={status === 404 ? t("detail.gone") : error} />
+        <Failed path={status === 404 ? undefined : path!} why={status === 404 ? t(item?.is === "wait" ? "own.wait.gone" : "detail.gone") : error} />
       ) : item && (view || placed) ? (
         <Answered.Provider value={answers(path, view)}>
           <ItemPanel board={board} done={done} frame={frame} full={full} item={item} key={id} open={openWork} phone={phone} placed={placed} reviewing={reviewing} view={view} />

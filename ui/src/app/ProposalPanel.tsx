@@ -50,7 +50,7 @@ export function ProposalPanel({ p, full, reviewing, done, open }: Props) {
   const issues = onlyIssues(p);
   const pending = p.state === "pending";
   const keep = p.items.flatMap((_, i) => (left.includes(i) ? [] : [i]));
-  const open_ = [...new Set(p.items.flatMap((i, at) => (keep.includes(at) && isPublic(p, i) ? [i.repo!] : [])))];
+  const anyone = [...new Set(p.items.flatMap((i, at) => (keep.includes(at) && isPublic(p, i) ? [i.repo!] : [])))];
   const next = () => reviewing && done(true);
   const failed = failedOf(p);
   const drop = (
@@ -110,10 +110,10 @@ export function ProposalPanel({ p, full, reviewing, done, open }: Props) {
       </Meta>
       <Stands p={p} open={open} />
       {!issues && <Markdown className={prose} text={p.why} />}
-      {pending && issues && open_.length > 0 && (
-        <p className="mb-3 flex gap-2 rounded-app-card bg-app-amber-soft px-3.5 py-2.5 text-app-amber" data-public={open_.join(",")} role="note">
+      {pending && issues && anyone.length > 0 && (
+        <p className="mb-3 flex gap-2 rounded-app-card bg-app-amber-soft px-3.5 py-2.5 text-app-amber" data-public={anyone.join(",")} role="note">
           <Globe className="mt-0.5 size-3.5 shrink-0" />
-          <span className="min-w-0 wrap-anywhere">{t("prop.public", { repo: open_.join(", ") })}</span>
+          <span className="min-w-0 wrap-anywhere">{t("prop.public", { repo: anyone.join(", ") })}</span>
         </p>
       )}
       <ul className="flex flex-col gap-2">
