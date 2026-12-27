@@ -18,6 +18,39 @@ export interface Performance {
   // slow is what kept works from going without the user, the row with most first, each with all its works. An answer kept
   // from before kamar gave it has none.
   slow?: SlowRow[];
+  // agents are what each of kamar's agents did in the week. An answer kept from before kamar gave them has none.
+  agents?: AgentRow[];
+}
+
+// The agents a work goes through, in their order, and the one that sums up the pull requests, which only the week of today
+// has.
+export const agentNames = ["plan", "task", "trial", "reviewer", "learn", "notes", "briefs"] as const;
+export type AgentName = (typeof agentNames)[number];
+
+// Did is what an agent did, by its counts. internal/api/performanceagents.go says what each is.
+export type DidWhat =
+  | ("ready" | "waited" | "invalid")
+  | ("rounds" | "extra")
+  | ("tried" | "not_run")
+  | ("reviewed" | "approved" | "minors" | "sent_back" | "no_verdict")
+  | ("described" | "asked" | "proposed" | "nothing")
+  | ("kept" | "dropped" | "waiting")
+  | ("open" | "fresh" | "overlap");
+export type Did = Partial<Record<DidWhat, number>>;
+
+export interface AgentRow {
+  agent: AgentName;
+  works: number;
+  did: Did;
+  cost_usd?: number;
+  model: string;
+  effort: string;
+  latest: AgentWork[];
+}
+
+export interface AgentWork extends HistoryRow {
+  did?: Did;
+  brief?: "fresh" | "stale" | "failed" | "none" | "ask";
 }
 
 // The rows of what slows kamar down: another round, the user stepping in, pull requests that did not go in alone and what
@@ -103,27 +136,38 @@ export function figureOf(w: Week, m: Measure): Figure {
 const path = "/settings/performance";
 const queryOf = (address: string) => new URLSearchParams(address.split("?")[1] ?? "");
 
-// View is what the address says of the page: its week, its repository and the row of what slows it down that is unfolded.
+// View is what the address says of the page: its week, its repository, and the row of what slows it down and the agent that
+// are unfolded.
 export interface View {
   week?: string;
   repo?: string;
   slow?: SlowName;
+  agent?: AgentName;
 }
 
+// From is the list a work was opened from: a row of what slows it down or the last ones of an agent.
+export type From = SlowName | AgentName;
+
 const slowIn = (name: string | null) => slowNames.find((n) => n === name);
+export const agentIn = (name: string | null) => agentNames.find((n) => n === name);
+export const isAgent = (from: From): from is AgentName => !!agentIn(from);
 
 export function viewOf(address: string): View {
   const all = queryOf(address);
   const [week, repo] = [all.get("week") || "", all.get("repo")];
   const slow = slowIn(all.get("slow"));
-  return { ...(/^\d{4}-\d{2}-\d{2}$/.test(week) && { week }), ...(repo && { repo }), ...(slow && { slow }) };
+  const agent = agentIn(all.get("agent"));
+  return { ...(/^\d{4}-\d{2}-\d{2}$/.test(week) && { week }), ...(repo && { repo }), ...(slow && { slow }), ...(agent && { agent }) };
 }
 
-// fromOf is the row of what slows it down the open work was opened from; none for the costliest.
-export const fromOf = (address: string) => slowIn(queryOf(address).get("in"));
+// fromOf is the list the open work was opened from; none for the costliest.
+export function fromOf(address: string): From | undefined {
+  const name = queryOf(address).get("in");
+  return slowIn(name) ?? agentIn(name);
+}
 
-export function performanceAddress({ week, repo, slow }: View = {}, work?: string, from?: SlowName) {
-  const all = new URLSearchParams(Object.entries({ week, repo, slow, work, in: work && from }).filter(([, v]) => v) as [string, string][]);
+export function performanceAddress({ week, repo, slow, agent }: View = {}, work?: string, from?: From) {
+  const all = new URLSearchParams(Object.entries({ week, repo, slow, agent, work, in: work && from }).filter(([, v]) => v) as [string, string][]);
   const text = all.toString().replaceAll("%2F", "/").replaceAll("%3A", ":");
   return path + (text && "?" + text);
 }
@@ -142,12 +186,11 @@ export function performanceLeft(address: string) {
 
 // followed is the list the open work goes on in: the one it was opened from or, when that no longer has it, the first that
 // does. from is none for the costliest.
-export function followed(data: Performance, address: string): { from?: SlowName; rows: HistoryRow[] } {
+export function followed(data: Performance, address: string): { from?: From; rows: HistoryRow[] } {
   const work = queryOf(address).get("work") || "";
-  const lists = [fromOf(address), undefined, viewOf(address).slow, ...slowNames].map((from) => ({
-    from,
-    rows: from ? (data.slow?.find((r) => r.row === from)?.works ?? []) : data.top,
-  }));
+  const { slow, agent } = viewOf(address);
+  const rowsOf = (from: From): HistoryRow[] => (isAgent(from) ? data.agents?.find((a) => a.agent === from)?.latest : data.slow?.find((r) => r.row === from)?.works) ?? [];
+  const lists = [fromOf(address), undefined, slow, agent, ...slowNames, ...agentNames].map((from) => ({ from, rows: from ? rowsOf(from) : data.top }));
   return lists.find((l) => l.rows.some((r) => isRow(r, work))) ?? lists[0];
 }
 

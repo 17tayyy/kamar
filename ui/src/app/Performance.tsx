@@ -25,6 +25,7 @@ import { cn } from "~/lib/utils";
 import { link, useAddress, useQuery } from "~/router";
 import { shortRepo, usd } from "~/work/format";
 import { usePhone } from "~/work/phone";
+import { Agents } from "./Agents";
 import { Rounds } from "./BoardBits";
 import { BoardMenu } from "./BoardMenu";
 import { Mark, Said } from "./History";
@@ -453,6 +454,7 @@ export function PerformancePage({ data, frame }: { data: Performance; frame: Fra
               ))}
             </div>
             {now.untouched.of > 0 && data.slow && <Slow data={data} frame={frame} rows={data.slow} />}
+            {data.agents && <Agents data={data} frame={frame} rows={data.agents} />}
             <Table data={data} frame={frame} />
             <Cost data={data} />
             {data.top.length > 0 && (

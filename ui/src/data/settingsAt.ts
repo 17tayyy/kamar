@@ -1,5 +1,6 @@
 // Where the settings of the new app open: a window over the page the user is at, whose address has settings=<section>.
 // Nothing here touches the page, so that the router can use it.
+import { agentIn, performanceAddress } from "./performance";
 
 export type Section = "general" | "notices" | "devices" | "projects" | "agents" | "auto" | "accounts" | "computers" | "connections";
 
@@ -145,9 +146,9 @@ export function settingsMoved(address: string): string | undefined {
     return place && settingsOver("/", place, row);
   }
   if (!name) return settingsOver("/", whole);
-  // How each agent does is still in the page of before.
-  if (name === "agents" && /(^|&)(view|agent)=/.test(search)) return undefined;
   const asked = new URLSearchParams(search);
+  // How each agent does is in the page of the performance.
+  if (name === "agents" && (asked.has("view") || asked.has("agent"))) return performanceAddress({ agent: agentIn(asked.get("agent")) });
   const repo = name === "secrets" ? asked.get("repo") : name === "repos" ? asked.get("open") : "";
   if (repo) return settingsOver("/", "projects", name === "secrets" ? "keys" : "", { repo });
   // GitHub's last step comes back here saying how it went.
@@ -155,5 +156,5 @@ export function settingsMoved(address: string): string | undefined {
   return pages[name] && settingsOver(went ? "/?" + went : "/", pages[name]);
 }
 
-// agentsWeek is the page of before with how each agent does this week.
+// agentsWeek is how each agent does this week: a page of before, and in the new app a part of the performance.
 export const agentsWeek = "/settings/agents?view=week";
