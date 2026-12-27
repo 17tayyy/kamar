@@ -212,6 +212,10 @@ function shotsOf(ids) {
   // With all of it on, as it checks and the librarian goes through it.
   const busy = (h) => ({ ...kept(h), off: undefined, checking: true, librarian: { ...kept(h).librarian, on: true, working: true } });
   state("brain-health-busy", pages["brain-health"].at, { "/brain/health": busy }, { wait: pages["brain-health"].wait });
+  // A project with open pull requests and no work ended yet.
+  const idle = (a) => (a.agent === "briefs" ? a : { ...a, works: 0, did: {}, cost_usd: undefined, latest: [] });
+  const nothing = (p) => ({ ...p, weeks: p.weeks.map(({ week }) => ({ week, untouched: { n: 0, of: 0 }, first: { n: 0, of: 0 }, alone: { n: 0, of: 0 }, lead: { n: 0 } })), agents: p.agents.map(idle), rows: [], top: [], slow: undefined });
+  state("performance-nothing", "/settings/performance?agent=briefs", { "/performance": nothing }, { wait: "[data-agent-inside=briefs]" });
   state("older-failed", "/pulls", { "/prs": (now) => ({ ...now, more: true, others: [] }), "/prs/merged": () => undefined }, { wait: "[data-older]" });
   // Pages without what goes first in them, whose next thing takes its place.
   const guardsAlone = (a) => ({ ...a, week: a.week.map((d) => ({ ...d, due: [] })), schedules: [] });

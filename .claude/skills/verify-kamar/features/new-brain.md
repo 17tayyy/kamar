@@ -29,7 +29,7 @@ note, which opens beside any page of the new app, from another, `GET /api/brain/
 - `brain-change`: `GET /api/brain/change/<seq>`: the `lines` a change took out and put in, and what it `can` be turned back with, `undo`
   or `back`; `POST /api/brain/change/<seq>/undo|back`. In a note, each of its changes unfolded.
 - `brain-health`: `view=health`, from `GET /api/brain/health` alone: how many notes agree with what they cite and «Check now»
-  (`POST /api/brain/check`, which goes on by itself), what kamar fixed in 7 days, the librarian with «Run it now» and «Undo», and
+  (`POST /api/brain/health/check`, which goes on by itself), what kamar fixed in 7 days, the librarian with «Run it now» and «Undo», and
   the skills of the computers. It is of all of the brain.
 - `brain-moved`: `/settings/brain?view=notes`, with `note=` or `find=`, and `/memory` open here in the new app, and so do
   `/settings/brain?view=history`, with `change=` or not, and `/memory/changes/<seq>`, at what has changed, and

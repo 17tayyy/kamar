@@ -14,7 +14,7 @@ and by repository, what slows it down and what it cost. It is drawn from one ans
   address (`slow`), and so is the one an open work was opened from (`in`), whose list `J` and `K` go through.
 - `perf-agents`: a row for each agent, with what it did that week and its cost. «See» unfolds its figures, what it may touch, its
   model, which leads to its setting, and the last it did. It is in the address (`agent`), where `/settings/agents?agent=<agent>`
-  leads. The summaries of the PRs are only in the week of today, with no cost.
+  leads. The summaries of the PRs are only in the week of today, with no cost. With nothing to measure yet they are there too.
 - `perf-table`: by project, or by repository with one chosen, which stays in the address and is taken off with a press, or as
   another project, or none, is chosen.
 - `perf-cost`: the bars, the total, the median, where it goes and the five that cost the most.

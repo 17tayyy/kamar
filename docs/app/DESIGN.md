@@ -488,14 +488,15 @@ again.
 - `/brain?view=health` takes the place of the notes, with "The notes" to go back. It is drawn from one answer, is of all of
   the brain whatever project the bar has, which its heading says when one is chosen, and has no search, card or type.
 - First, how many notes agree with what they cite, "38 of 41", when that was looked at and "Check now". Before the first
-  check it is "– of 41". With the daily check off it says so, with a link to turn it on, and it can still be asked for. A
-  check that did not finish says why, in `app-red`.
+  check it is "– of 41". When kamar does not check them on its own it says so, with a link to turn that on, and it can still
+  be asked for. A check that did not finish says why, in `app-red`.
 - "Check now" and "Run it now" go on in kamar when the page closes. While they do, their button turns off and says so, also
   for who comes back or looks from another device.
 - "Fixed by kamar in the last 7 days" has a row for each note, with the icon of its type, what was wrong in it, whose it is
   and when. It opens in its panel, and J and K go through them.
 - The librarian says what it does, when it comes and the next time, or that it is due, and its last seven runs, with what it did
-  on each shelf. One that wrote something has "Undo", and says "Undone" after. Off, it says so, and can still be run.
+  on each shelf. One that wrote something has "Undo", and says "Undone" after. Off, it says so, and can still be run. With the
+  check of the notes off it does not come either: it says that this is why, and its link leads to that setting.
 - The skills of the computers say their name, what they do and where they come from. One with a copy in the brain unfolds it
   in its place, on `app-soft`, to be read. The rest do not open.
 - A part with nothing says so in a dashed box. The settings of all this are in the window of the settings: the view only
@@ -534,7 +535,7 @@ again.
 - "The agents", after "What slows it down", has a row for each: prepare, build, try, review, learn, notes and the summaries of
   the PRs, always in that order. Each has its icon, what it did that week in few words and its cost, "–" when there is none.
   One that did nothing is there and says so, and so does one that only worked on what was cancelled, which costs but does
-  not count.
+  not count. They are there too when there is nothing to measure yet, under the box that says so.
 - Pressed, "See" unfolds it in its place, on `app-soft`, one at a time and in the address, `agent`. Inside are its three
   figures, what it may touch in a sentence, the model and the effort it runs with now, which lead to their setting, and the
   last five things it did, each with what it did there. They open at the right.
