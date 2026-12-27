@@ -53,7 +53,7 @@ export function AutoNew({ is, data, full }: Props) {
   const presses = usePressed();
   return (
     <>
-      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-color:var(--app-track)_transparent] [scrollbar-width:thin]" data-new={is ?? ""} {...presses}>
+      <div className="min-h-0 flex-1 overflow-y-auto" data-new={is ?? ""} {...presses}>
         <div className={cn("relative px-5 pt-1.5 pb-7 phone:px-4", full && "mx-auto w-full max-w-198 px-9 pt-7.5")}>
           <h2 className="mb-3.5 text-pretty font-semibold text-lg leading-[1.32] tracking-[-.016em]">{t("auto.new.asks")}</h2>
           {sorts.map(([sort, Icon, label], i) => (

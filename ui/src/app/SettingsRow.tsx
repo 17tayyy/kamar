@@ -6,7 +6,8 @@ import { useHash } from "~/router";
 import { focus } from "./look";
 
 export const h3 = "pb-1 font-semibold text-app phone:text-sm";
-export const block = "not-first:mt-5.5 phone:not-first:mt-6";
+// A section that opens the window with its title leaves over it what a row leaves over its name.
+export const block = "not-first:mt-5.5 phone:not-first:mt-6 first:[&>h3:first-child]:pt-2.75 phone:first:[&>h3:first-child]:pt-3.25";
 export const under = "underline underline-offset-3 hover:text-app-fg";
 
 export const Says = ({ children, title, name }: { children: ReactNode; title?: string; name?: string }) => (
@@ -73,7 +74,7 @@ export function Fold({ n, changed, open, setOpen, children }: { n: number; chang
         </span>
       </button>
       {open && (
-        <div className="pt-2" data-folded="">
+        <div data-folded="">
           {children}
         </div>
       )}

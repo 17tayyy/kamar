@@ -98,7 +98,7 @@ export function ThingPanel({ id, beside: { page, known, at: place, list, address
           <PageView id={rest} key={rest} whole />
         </>
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-color:var(--app-track)_transparent] [scrollbar-width:thin]">
+        <div className="min-h-0 flex-1 overflow-y-auto">
           <div className={cn("flex min-h-full min-w-0 flex-col px-5 pt-1.5 pb-7 phone:px-4", full && "mx-auto w-full max-w-198 px-9 pt-7.5")}>
             {kind === "release" ? <Release address={address} id={id} /> : row ? <Happened row={row} /> : known ? <Missing says={t("history.gone")} /> : <Loading />}
           </div>

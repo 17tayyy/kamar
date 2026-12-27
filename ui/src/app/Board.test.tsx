@@ -458,6 +458,20 @@ test("one that waits for a paused computer says so", async () => {
   expect(card("q1").textContent).toContain("desk is paused");
 });
 
+test.each([
+  ["machine_off", "All the computers are off", "Todos los ordenadores están apagados"],
+  ["machine_paused", "All the computers are paused or off", "Todos los ordenadores están en pausa o apagados"],
+  ["machine_updating", "The computers are updating", "Los ordenadores se están actualizando"],
+] as const)("one that waits for any computer says how they all are: %s", async (waits, words, inSpanish) => {
+  answers["/board"] = { ...board, working: board.working.map((w) => (w.task === "q1" ? { ...w, machine: "any", waits } : w)) };
+  await open();
+  expect(card("q1").textContent).toContain(words);
+  const { whenText } = await import("~/components/work/StartPanel");
+  expect(whenText({ task: "q1", auto: true, now: false, machine: "any", waits }, "auto")).toBe(words);
+  const { es } = await import("~/strings/board");
+  expect(es[`board.queued.any.${waits}`]).toBe(inSpanish);
+});
+
 test("one left to go in on its own waits for nobody on the board, and can be taken off from its menu", async () => {
   await open();
   const waits = () => column("waiting").querySelector("header")!.textContent;
@@ -733,7 +747,7 @@ test("an empty board says so in each column, and why the issues could not be rea
   };
   await open();
   for (const [name, words] of Object.entries({
-    ideas: "No idea to sort out",
+    ideas: "No ideas",
     issues: "No issues",
     working: "Nothing running",
     waiting: "Nothing waits for you",

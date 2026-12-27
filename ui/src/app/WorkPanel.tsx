@@ -297,15 +297,7 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
       ) : !work && !place ? (
         <Loading />
       ) : (
-        <div
-          className={cn(
-            "flex min-h-0 flex-1",
-            now === "session" ? "flex-col" : "overflow-y-auto [scrollbar-color:var(--app-track)_transparent] [scrollbar-width:thin]",
-            full && now !== "session" && "items-start",
-          )}
-          data-work-body=""
-          ref={body}
-        >
+        <div className={cn("flex min-h-0 flex-1", now === "session" ? "flex-col" : "overflow-y-auto", full && now !== "session" && "items-start")} data-work-body="" ref={body}>
           <div className={cn("min-w-0 px-5 pt-1.5 pb-2.5 phone:px-4", full && "mx-auto w-full max-w-198 px-9 pt-7.5", now === "session" ? "shrink-0 pb-0" : "flex-1")}>
             <Head title={place?.title} wide={full} work={work} />
             {tabs.length > 1 && (

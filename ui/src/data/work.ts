@@ -895,6 +895,8 @@ export interface Settings {
 // words where its value alone says little.
 export interface SettingText {
   label: string;
+  // says is the short phrase of one that is not folded in the window of the new app.
+  says?: string;
   desc: string;
   unit?: string;
   default?: string;

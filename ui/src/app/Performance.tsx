@@ -430,7 +430,7 @@ export function PerformancePage({ data, frame }: { data: Performance; frame: Fra
   return (
     <div
       // relative: what only a screen reader reads is out of the flow, and would make the frame around scroll too.
-      className="relative flex min-h-0 flex-1 flex-col overflow-y-auto text-app [scrollbar-color:var(--app-track)_transparent] [scrollbar-width:thin]"
+      className="relative flex min-h-0 flex-1 flex-col overflow-y-auto text-app"
       data-performance={data.week}
     >
       <div className="@container mx-auto w-full max-w-270 px-8 pt-6.5 pb-17.5 phone:px-4 phone:pt-1 phone:pb-10">

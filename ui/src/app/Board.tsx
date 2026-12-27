@@ -140,7 +140,7 @@ function Columns({ board, setting }: Whole) {
   };
   const n = counts(board);
   return (
-    <div className="flex min-h-0 flex-1 gap-0.5 overflow-x-auto overflow-y-hidden px-2 pt-1.5 [scrollbar-width:thin]" data-board="columns">
+    <div className="flex min-h-0 flex-1 gap-0.5 overflow-x-auto overflow-y-hidden px-2 pt-1.5" data-board="columns">
       {columns.map((column) => {
         // One that goes after another is taken here too, to say why it does not start.
         const drop =
@@ -374,7 +374,7 @@ function Listed({ board, setting }: Whole) {
   const { ref, shown, onScroll } = useGrowing(all.reduce((n, g) => n + g.cards.length, 0));
   let left = shown;
   return (
-    <div className="@container min-h-0 flex-1 overflow-y-auto pb-15 text-app [scrollbar-width:thin]" data-board="list" onScroll={onScroll} ref={ref}>
+    <div className="@container min-h-0 flex-1 overflow-y-auto pb-15 text-app" data-board="list" onScroll={onScroll} ref={ref}>
       <div className="px-4.5 empty:hidden [&>*]:py-2">
         <Sources board={board} />
       </div>
