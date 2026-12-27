@@ -213,7 +213,7 @@ test("the page comes whole with one request, with its cards, its filter and its 
   // One that no work has had says no 0.
   expect(rowOf(coupons)!.querySelector("[data-used]")).toBeNull();
   expect($("[data-brain-changes]")!.getAttribute("aria-pressed")).toBe("false");
-  expect($("[data-brain-health]")!.getAttribute("href")).toBe("/settings/brain?view=health");
+  expect($("[data-brain-health]")!.getAttribute("href")).toBe("/brain?view=health");
   // The name of a file is not said in the page.
   expect($("[data-brain]")!.textContent).not.toContain(".md");
 });
@@ -536,7 +536,7 @@ test("one that is gone says so, and one that never was offers to search for it",
   expect($("[data-find]")!.getAttribute("href")).toBe("/brain?q=the+big+box");
 });
 
-test("the addresses of before open the page, and those of how it stands stay", async () => {
+test("the addresses of before open the page, and those of how it stands its view", async () => {
   for (const [from, to] of [
     ["/settings/brain?view=notes", "/brain"],
     [`/settings/brain?view=notes&note=${encodeURIComponent(limit.path)}`, "/brain?work=note:" + limit.path],
@@ -551,8 +551,8 @@ test("the addresses of before open the page, and those of how it stands stay", a
     expect($("[data-brain]")).not.toBeNull();
   }
   for (const [from, to] of [
-    ["/settings/brain?view=health", "/settings/brain?view=health"],
-    ["/memory/week", "/settings/brain?view=health"],
+    ["/settings/brain?view=health", "/brain?view=health"],
+    ["/memory/week", "/brain?view=health"],
   ]) {
     await open(from);
     expect(at()).toBe(to);

@@ -1,13 +1,28 @@
 import { useEffect } from "react";
 import { answers } from "~/data/api";
 import { aliasOf, idOf, type HistoryRow } from "~/data/history";
-import { followed, fromOf, mondayOf, performanceAddress, performancePath, viewOf, weekFrom, type Performance, type SlowName, type View } from "~/data/performance";
+import {
+  followed,
+  fromOf,
+  isAgent,
+  mondayOf,
+  performanceAddress,
+  performancePath,
+  viewOf,
+  weekFrom,
+  type AgentName,
+  type AgentWork,
+  type Performance,
+  type SlowName,
+  type View,
+} from "~/data/performance";
 import { t } from "~/i18n";
 import { projectKey, useStored } from "~/lib/stored";
 import { navigate, query, useAddress } from "~/router";
 import type { Around, Beside, Place } from "./beside";
 import { isPlace } from "./beside";
 import { actionsOfRow, standingOfKind } from "./historyView";
+import { pullStanding } from "./StateIcon";
 
 // go changes some of what the address says of the page, and leaves open what is.
 const go = (view: View, replace?: boolean) => navigate(performanceAddress({ ...viewOf(location.search), ...view }, query("work"), fromOf(location.search)), replace);
@@ -18,16 +33,21 @@ export const goTo = (data: Performance, week: string) => go({ week: week === dat
 // unfold shows the works of a row of what slows kamar down, in the place of those of any other; with none, it folds it.
 export const unfold = (slow?: SlowName) => go({ slow }, true);
 
-// useSlowGone takes the unfolded row off the address once kamar answers that there is none, and not while the page still has
+// unfoldAgent shows what an agent did, in the place of any other; with none, it folds it.
+export const unfoldAgent = (agent?: AgentName) => go({ agent }, true);
+
+// useSlowGone takes the unfolded rows off the address once kamar answers that there is none, and not while the page still has
 // what was there before.
 export function useSlowGone(data: Performance) {
   const address = useAddress();
   const project = useStored(projectKey);
-  const { slow } = viewOf(address);
-  const gone = !!slow && answers(performancePath(address, project), data) && !data.slow?.some((r) => r.row === slow);
+  const { slow, agent } = viewOf(address);
+  const known = answers(performancePath(address, project), data);
+  const gone = known && !!slow && !data.slow?.some((r) => r.row === slow);
+  const agentGone = known && !!agent && !data.agents?.some((a) => a.agent === agent);
   useEffect(() => {
-    if (gone) unfold();
-  }, [gone]);
+    if (gone || agentGone) go({ ...(gone && { slow: undefined }), ...(agentGone && { agent: undefined }) }, true);
+  }, [gone, agentGone]);
 }
 
 // step goes some weeks from the one asked for, which may not have come yet.
@@ -47,6 +67,9 @@ export const pickRepo = (repo?: string) => go({ repo });
 // actionsOfTop are what the menu of a work of the page has. Deleting one is for the history, which has it whatever it cost.
 export const actionsOfTop = (r: HistoryRow) => actionsOfRow(r).filter((a) => a.does !== "delete");
 
+// standingOf is how a row of the page stands: by how it ended or, for one of the open pull requests, by whose it is.
+export const standingOf = (w: AgentWork) => (w.kind ? standingOfKind(w.kind) : w.brief && pullStanding({ state: "open", task: w.task, own: w.mine }));
+
 // usePerformanceBeside is the page as the one something opens beside: J and K go through the list it was opened from, all of
 // it, also what the page has yet to show.
 export function usePerformanceBeside(data: Performance | undefined, { id, address }: Around): Beside {
@@ -56,8 +79,8 @@ export function usePerformanceBeside(data: Performance | undefined, { id, addres
     alias: aliasOf(r),
     title: r.title,
     project: r.project,
-    standing: r.kind && standingOfKind(r.kind),
-    where: t(from ? `perf.slow.where.${from}` : "perf.where"),
+    standing: standingOf(r),
+    where: t(!from ? "perf.where" : isAgent(from) ? `perf.agent.${from}` : `perf.slow.where.${from}`),
     actions: () => actionsOfTop(r),
     row: r,
   }));

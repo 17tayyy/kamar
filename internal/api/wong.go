@@ -922,17 +922,18 @@ type skillView struct {
 
 // wongSkills are the skills the computers have installed, by where they come from, and the copies the brain keeps.
 func (s *Server) wongSkills(w http.ResponseWriter, r *http.Request) {
-	files, err := s.Store.BrainFiles()
+	now, err := s.brainNow()
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
+	reply(w, http.StatusOK, skillsIn(now.sn))
+}
+
+func skillsIn(sn *memory.Snapshot) []skillView {
 	out := []skillView{}
 	seen := map[string]bool{}
-	for _, f := range files {
-		if f.Path != "skills/skills-lock.json" {
-			continue
-		}
+	if f, ok := sn.Files["skills/skills-lock.json"]; ok {
 		var lock struct {
 			Skills map[string]struct {
 				Source     string `json:"source"`
@@ -947,8 +948,9 @@ func (s *Server) wongSkills(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	for _, f := range files {
-		if !strings.HasPrefix(f.Path, "skills/") || pathpkg.Base(f.Path) != "SKILL.md" {
+	for _, path := range slices.Sorted(maps.Keys(sn.Files)) {
+		f := sn.Files[path]
+		if !strings.HasPrefix(path, "skills/") || pathpkg.Base(path) != "SKILL.md" {
 			continue
 		}
 		dir := pathpkg.Dir(f.Path)
@@ -967,7 +969,7 @@ func (s *Server) wongSkills(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, skillView{Name: name, Description: desc, Source: where, Path: f.Path})
 	}
-	reply(w, http.StatusOK, out)
+	return out
 }
 
 func (s *Server) wongSkill(w http.ResponseWriter, r *http.Request) {
