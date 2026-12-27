@@ -661,9 +661,10 @@ putting it in place. When the app runs tasks on its computer, the update waits f
 worker takes no new ones and stops once those it runs end, and only then does the app update.
 
 Once it connected to a server, the app opens on it right away with what the device keeps, whether
-kamar answers or not; Change server… in the tray asks for another. On a computer whose tasks it runs,
-the notifications of Settings, Notifications come from Windows also with its window closed, and
-pressing one opens what it is about; while you look at kamar in the app, only its page shows them.
+kamar answers or not; Change server… in the tray asks for another. The device keeps it only over
+HTTPS or from a kamar on the same computer. On a computer whose tasks it runs, the notifications of
+Settings, Notifications come from Windows also with its window closed, and pressing one opens what it
+is about; while you look at kamar in the app, only its page shows them.
 
 Your computers can run tasks too, with their own Claude, clones and GitHub token, while kamar's
 server keeps everything in sync and runs the rest. On each, `kamar worker connect
