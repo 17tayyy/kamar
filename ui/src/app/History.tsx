@@ -364,7 +364,7 @@ function Filters({ counts, filter }: { counts: NonNullable<History["counts"]>; f
             type="button"
           >
             {t(f ? `history.filter.${f}` : "history.all")}
-            {f && <span className="text-app-sm tabular-nums opacity-80">{counts[f]}</span>}
+            {f && <span className="text-app-sm tabular-nums">{counts[f]}</span>}
           </button>
         ))}
       </div>

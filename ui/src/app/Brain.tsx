@@ -411,7 +411,7 @@ export function BrainPage({ data, frame }: { data: BrainData; frame: FrameData }
               {([undefined, ...kinds] as const).map((k) => (
                 <button aria-pressed={ask.kind === k} className={pill} data-brain-kind={k ?? "all"} key={k ?? "all"} onClick={() => go({ ...ask, kind: k })} type="button">
                   {t(k ? `knows.${k}` : "knows.all")}
-                  <span className="text-app-sm tabular-nums opacity-80">{k ? countOf(data.kinds, k) : all}</span>
+                  <span className="text-app-sm tabular-nums">{k ? countOf(data.kinds, k) : all}</span>
                 </button>
               ))}
             </div>

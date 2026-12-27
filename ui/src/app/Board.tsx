@@ -332,7 +332,7 @@ function PhoneColumns({ board, setting }: Whole) {
           >
             <span className="flex h-8.5 items-center gap-1.5 rounded-app-card bg-app-soft px-3 group-aria-selected:bg-app-primary">
               {t(`board.${c}`)}
-              {n[c] > 0 && <span className="tabular-nums opacity-60">{n[c]}</span>}
+              {n[c] > 0 && <span className="tabular-nums opacity-80">{n[c]}</span>}
             </span>
           </button>
         ))}
