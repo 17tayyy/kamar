@@ -208,6 +208,10 @@ function shotsOf(ids) {
   const touched = (now) => (Array.isArray(now) ? now.map(touched) : now && typeof now === "object" ? { ...Object.fromEntries(Object.entries(now).map(([k, v]) => [k, touched(v)])), ...("key" in now && "default" in now && { changed: true }) } : now);
   for (const s of ["general", "notices", "agents", "auto", "computers", "connections"]) state("changed-" + s, "/?settings=" + s, { "/settings/window": touched }, { unfold: true });
   state("page-failed", "/tasks",{ "/history": () => undefined }, { wait: "[data-app=new], [data-frame=new]" });
+  state("brain-health-failed", pages["brain-health"].at, { "/brain/health": () => undefined }, { wait: "[data-app=new], [data-frame=new]" });
+  // With all of it on, as it checks and the librarian goes through it.
+  const busy = (h) => ({ ...kept(h), off: undefined, checking: true, librarian: { ...kept(h).librarian, on: true, working: true } });
+  state("brain-health-busy", pages["brain-health"].at, { "/brain/health": busy }, { wait: pages["brain-health"].wait });
   state("older-failed", "/pulls", { "/prs": (now) => ({ ...now, more: true, others: [] }), "/prs/merged": () => undefined }, { wait: "[data-older]" });
   // Pages without what goes first in them, whose next thing takes its place.
   const guardsAlone = (a) => ({ ...a, week: a.week.map((d) => ({ ...d, due: [] })), schedules: [] });

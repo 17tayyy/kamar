@@ -5,14 +5,15 @@ What was found the last time, and what was left as a question, is in `docs/app/r
 
 ## Sub-features
 
-- `review-pages`: the board in columns and in a list, the pull requests, the history, what is automatic, the brain and the
-  performance, in Spanish: 1440×900 and 390×844 in light and dark, and 1024×720 in light. Each also with nothing in it
+- `review-pages`: the board in columns and in a list, the pull requests, the history, what is automatic, the brain, how it
+  stands (`brain-health`), the performance and its agents (`performance-agents`), in Spanish: 1440×900 and 390×844 in light
+  and dark, and 1024×720 in light, and those two also in English on a phone. Each also with nothing in it
   (`-empty`), and with titles of 200 letters, numbers of five digits and long names of projects (`-long`). On a phone the
   board is a screen for each column: `board-ideas`, `board-issues`, `board-working` and `board-waiting`.
 - `review-states`: what the seed never has, in Spanish at both sizes and in English on a phone (`state-`): a guard that
   stopped, a note that could not be fixed, an account that did not sign in, the proposal for a project ready and failed, a
-  connection with an error, GitHub opened to connect it from the desktop app, the notices of this device on and off, and a
-  page, older pull requests and a conversation that did not come. And the sections of the settings with every one of them
+  connection with an error, GitHub opened to connect it from the desktop app, the notices of this device on and off, how the
+  brain stands as it is checked, and it, a page, older pull requests and a conversation that did not come. And the sections of the settings with every one of them
   changed (`state-changed-`), which is when each says what it came with; what is automatic with guards alone, a history
   with nothing in two weeks, and a work of the queue open beside the board.
 - `review-settings`: the nine sections of the settings, with their folds open, also in English on a phone.
