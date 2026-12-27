@@ -16,7 +16,7 @@ const task = (state: TaskState, more: Partial<TaskView> = {}) => ({ id: "a1", st
 const pull = (state: PullView["state"], more: Partial<PullView> = {}) => ({ pull: "acme/shop#7", state, title: "A pull", ...more }) as PullView;
 
 const cases: [string, Work, Deed[]][] = [
-  ["one of the backlog starts", { task: task("backlog") }, ["start"]],
+  ["one of the backlog starts, or is discarded", { task: task("backlog") }, ["start", "drop"]],
   ["one in the queue leaves it", { task: task("queued") }, ["stop"]],
   ["a running one is told something or stopped", { task: task("running") }, ["tell", "stop"]],
   ["a running one with its pull request open is not merged under its agent", { task: task("running"), pull: pull("open") }, ["tell", "stop"]],
@@ -38,10 +38,13 @@ const cases: [string, Work, Deed[]][] = [
   ["one that needs a person is taken up again", { task: task("needs_human") }, ["resume"]],
   ["one of kamar's own stops is answered", { task: task("needs_human", { decision }) }, ["answer"]],
   ["one that did not work out with its pull request open is merged too", { task: task("needs_human"), pull: pull("open") }, ["merge", "resume"]],
-  ["one that cannot go on has nothing to do", { task: task("failed", { can_go_on: false }) }, []],
+  ["one that cannot go on starts over", { task: task("failed", { can_go_on: false }) }, ["anew"]],
+  ["one that cannot go on with its pull request open is merged, or starts over", { task: task("not_done", { can_go_on: false }), pull: pull("open") }, ["merge", "anew"]],
+  ["one that cannot go on whose pull request got in all the same has nothing to do", { task: task("needs_human", { can_go_on: false }), pull: pull("merged") }, []],
+  ["one that cannot go on whose pull request was closed starts over", { task: task("failed", { can_go_on: false }), pull: pull("closed") }, ["anew"]],
   ["a cancelled one is taken up again", { task: task("cancelled") }, ["resume"]],
   ["a cancelled one with its pull request open is merged too", { task: task("cancelled"), pull: pull("open") }, ["merge", "resume"]],
-  ["a cancelled one that cannot go on has nothing to do", { task: task("cancelled", { can_go_on: false }) }, []],
+  ["a cancelled one that cannot go on starts over", { task: task("cancelled", { can_go_on: false }) }, ["anew"]],
   ["someone else's is merged or changed", { pull: pull("open") }, ["merge", "changes"]],
   ["someone else's draft is merged or changed", { pull: pull("draft") }, ["merge", "changes"]],
   ["someone else's merged has nothing to do", { pull: pull("merged") }, []],
@@ -55,8 +58,8 @@ test.each(cases)("%s", (_, work, deeds) => {
   expect(deedsOf(work)).toEqual(deeds);
 });
 
-test("one behind another does not start", () => {
-  expect(deedsOf({ task: task("backlog") }, true)).toEqual([]);
+test("one behind another does not start, but is discarded", () => {
+  expect(deedsOf({ task: task("backlog") }, true)).toEqual(["drop"]);
 });
 
 test("the options come with the recommended one first, and those that need an agent that cannot go on are off", () => {

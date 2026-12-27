@@ -1,12 +1,13 @@
-import { X } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
+import { Layer } from "~/app/Layer";
+import { focus, mainButton, plainButton } from "~/app/look";
 import { act, onTasks } from "~/data/act";
 import { api, useData } from "~/data/api";
 import type { TaskLine, TaskView } from "~/data/work";
 import { t } from "~/i18n";
-import { useEscape } from "~/lib/escape";
+import { cn } from "~/lib/utils";
 import { plain as unmarked } from "~/work/fold";
-import { Button } from "~/components/ui/button";
+import { usePhone } from "~/work/phone";
 import { anyMachine, MachineOptions, placeName } from "~/components/work/MachinePicker";
 
 let asked: TaskLine | null = null;
@@ -88,36 +89,24 @@ function Dialog({ task: opened }: { task: TaskLine }) {
     });
   }
 
-  useEscape(close);
-
   return (
-    <div
-      className="dialog-backdrop fixed inset-0 z-[110] flex items-start justify-center overflow-y-auto px-4 pt-[12vh] pb-4"
-      onMouseDown={(e) => e.target === e.currentTarget && close()}
-    >
-      <div className="dialog-glass flex max-w-xl flex-col rounded-xl border text-sm w-[min(480px,_100%)]" role="dialog" aria-label={t("move.title")}>
-        <div className="flex items-center gap-2 px-4 pt-3.5 pb-1 text-sm">
-          <span className="text-foreground">{t("move.title")}</span>
-          <Button variant="ghost-muted" size="icon-sm" className="ms-auto" onClick={close} aria-label={t("common.close")} autoFocus>
-            <X size={15} />
-          </Button>
-        </div>
-        <div className="flex flex-col gap-2 px-4 py-2">
-          <div className="truncate text-muted-foreground text-sm">{unmarked(task.task)}</div>
-          <div className="-mx-2.5 flex flex-col" role="listbox" aria-label={t("move.title")}>
-            <MachineOptions value={to} onPick={setTo} repo={task.repo} />
-          </div>
-          {to !== now && <div className="mb-2 rounded-lg bg-muted px-3 py-2.5 text-muted-foreground text-xs leading-normal">{effect(task, to)}</div>}
-        </div>
-        <div className="flex items-center justify-end gap-2 border-t px-4 py-3">
-          <Button variant="ghost-muted" onClick={close}>
-            {t("common.cancel")}
-          </Button>
-          <Button variant={stops ? "destructive-outline" : "default"} disabled={to === now} onClick={move}>
-            {stops ? t("move.stopAndMove") : t("move.change")}
-          </Button>
-        </div>
+    <Layer label={t("move.title")} narrow onClose={close} open phone={usePhone()}>
+      <div className="shrink-0 px-4.5 pt-4 pb-2">
+        <h2 className="font-semibold phone:text-app-touch">{t("move.title")}</h2>
+        <p className="mt-1 line-clamp-2 wrap-anywhere text-app-fg2">{unmarked(task.task)}</p>
       </div>
-    </div>
+      <div aria-label={t("move.title")} className="flex min-h-0 flex-col overflow-y-auto px-2" role="listbox">
+        <MachineOptions onPick={setTo} repo={task.repo} value={to} />
+      </div>
+      {to !== now && <p className="mx-4.5 mt-2 shrink-0 rounded-app-card bg-app-soft px-3 py-2.5 wrap-anywhere text-app-fg2 text-app-sm">{effect(task, to)}</p>}
+      <div className="flex shrink-0 flex-wrap gap-2 px-4.5 pt-3 pb-4 [&>button]:flex-[1_0_auto]">
+        <button className={cn(mainButton, focus)} data-deed="move-sure" disabled={to === now} onClick={move} type="button">
+          {stops ? t("move.stopAndMove") : t("move.change")}
+        </button>
+        <button className={cn(plainButton, focus)} onClick={close} type="button">
+          {t("common.cancel")}
+        </button>
+      </div>
+    </Layer>
   );
 }

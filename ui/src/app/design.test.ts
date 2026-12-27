@@ -39,6 +39,44 @@ test("the new app takes no color of the one before", () => {
   }
 });
 
+const others = import.meta.glob("../{components,pages}/**/*.tsx", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+
+// shared are the pieces of the pages of before that the new app draws. NewTask is another, the only one left as it was.
+const shared = [
+  ...["KamarMark", "Lost", "PageBoundary", "Toast", "pages/PageView"],
+  ...["ContextMenu", "Evidence", "HiddenSecret", "highlight", "MachinePicker", "Markdown", "MoveTask", "People", "PullDecision", "Select", "StopTask", "TaskSession", "Viewer"].map(
+    (name) => "work/" + name,
+  ),
+].map((name) => `../components/${name}.tsx`);
+
+// notDrawnAgain are the rest it takes something to draw from: NewTask, as said, and the mark of GitHub, which has no look.
+const notDrawnAgain = ["work/NewTask", "work/RepoChooser"];
+
+const before = [
+  // Its colors, with a class or as a variable.
+  /\b(?:bg|text|border|ring|outline|fill|stroke|divide|from|to)-(?:accent|background|border|card|code|destructive|foreground|info|input|merged|muted|popover|primary|ring|secondary|success|warning)(?:-foreground)?\b(?!-)/g,
+  /var\(--(?!app-|color-app-)(?:[a-z]+-)?(?:accent|background|border|card|destructive|foreground|info|input|merged|muted|popover|primary|ring|secondary|success|warning)\b/g,
+  // Its sizes of text, its corners and its glass. The 18 px of a title are of both.
+  /\btext-(?:xs|sm|base|xl|2xl)\b/g,
+  /\brounded-(?:sm|md|lg|xl|2xl|3xl)\b/g,
+  /\b(?:dialog-glass|dialog-backdrop|dropdown-glass)\b/g,
+];
+
+test.each([...shared, "../pages/Message.tsx"])("%s has nothing of the look of before, for the new app draws it", (file) => {
+  expect(others[file], file).toBeTruthy();
+  expect(before.flatMap((look) => others[file].match(look) ?? [])).toEqual([]);
+});
+
+test("what the new app draws of the pages of before is one of those held to its look", () => {
+  const drawn = Object.entries(files)
+    .filter(([file]) => !file.includes(".test."))
+    .flatMap(([, text]) => [...text.matchAll(/import (?:\{([^}]+)\}|\w+) from "~\/components\/([\w/]+)";/g)])
+    .filter(([, names, from]) => !from.startsWith("ui/") && (names ?? "Default").split(",").some((n) => /^\s*[A-Z][a-z]\w*\s*$/.test(n)))
+    .map(([, , from]) => `../components/${from}.tsx`);
+  const known = [...shared, ...notDrawnAgain.map((name) => `../components/${name}.tsx`)];
+  expect([...new Set(drawn)].filter((file) => !known.includes(file))).toEqual([]);
+});
+
 test("a component names its corners by the tokens, but for the few pixels of a bar", () => {
   for (const [file, text] of Object.entries(files)) {
     if (file.includes(".test.")) continue;

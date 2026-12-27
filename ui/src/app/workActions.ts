@@ -14,7 +14,7 @@ import { plain as unmarked } from "~/work/fold";
 import type { Action } from "./boardActions";
 import { close, reopen, revert, type Sure, type Target } from "./land";
 
-export type Deed = "start" | "tell" | "stop" | "answer" | "secret" | "without" | "merge" | "hold" | "changes" | "resume";
+export type Deed = "start" | "tell" | "stop" | "answer" | "secret" | "without" | "merge" | "hold" | "changes" | "resume" | "anew" | "drop";
 
 // asksOf is the question a task waits on: its agent's, or that of one of kamar's own stops.
 export const asksOf = (task?: TaskView): Decision | undefined => (task && (task.state === "waiting" || task.state === "needs_human") ? task.decision : undefined);
@@ -26,7 +26,7 @@ export function deedsOf({ task, pull, auto, marked, own }: Work, behind = false)
   if (!task) return merge.length && !own ? [...merge, "changes"] : merge;
   switch (task.state) {
     case "backlog":
-      return behind ? [] : ["start"];
+      return behind ? ["drop"] : ["start", "drop"];
     case "queued":
       return ["stop"];
     case "running":
@@ -42,7 +42,9 @@ export function deedsOf({ task, pull, auto, marked, own }: Work, behind = false)
     case "failed":
     case "cancelled":
       if (asksOf(task)) return ["answer", ...merge];
-      return task.can_go_on ? [...merge, "resume"] : merge;
+      if (task.can_go_on) return [...merge, "resume"];
+      // What got in is not done again, though its task did not end well.
+      return pull?.state === "merged" ? [] : [...merge, "anew"];
     default:
       return [];
   }

@@ -4,7 +4,7 @@ import { closeMenu, openMenu } from "~/components/work/ContextMenu";
 import { Markdown } from "~/components/work/Markdown";
 import { PlaceIcon, placeName } from "~/components/work/MachinePicker";
 import type { Attached } from "~/chat/files";
-import type { After, Board, BoardIssue, Placed } from "~/data/board";
+import { afterKey, type After, type Board, type BoardIssue, type Placed } from "~/data/board";
 import { draftOf, draftsUnder, lasting, send, setAside, setDraft, useDraftsUnder } from "~/data/drafts";
 import { isFromBefore, removeFiles, sendFiles, useKeptFiles } from "~/data/fileDrafts";
 import type { FrameData } from "~/data/frame";
@@ -676,9 +676,50 @@ function Start({ card, frame, open }: { card: BoardIssue; frame: FrameData; open
   );
 }
 
-// nameOf is what an issue goes behind, a task or another issue, by the id kamar knows it by.
-const nameOf = (a: After) => a.issue ?? a.task ?? "";
-const titleOf = (a: After) => (a.title && unmarked(a.title)) || nameOf(a);
+const titleOf = (a: After) => (a.title && unmarked(a.title)) || afterKey(a);
+
+// beforeOf are those something may go behind, which are not done yet: issues of kamar's own and tasks, but itself and
+// those it goes behind already.
+export function beforeOf(board: Board | undefined, after: After[], isSelf: (issue: BoardIssue) => boolean): After[] {
+  return [
+    ...(board?.issues ?? []).flatMap((i): After[] =>
+      isSelf(i) ? [] : i.task ? [{ task: i.task, title: i.title }] : i.kind === "kamar" && i.issue ? [{ issue: i.issue, title: i.title }] : [],
+    ),
+    ...(board?.working ?? []).flatMap((w): After[] => (w.task ? [{ task: w.task, title: w.title }] : [])),
+  ].filter((a) => !after.some((o) => afterKey(o) === afterKey(a)));
+}
+
+// Behind is what something goes behind, each one taken out with a press, and one more of before.
+export function Behind({ after, before, none, save }: { after: After[]; before: After[]; none: string; save?: (after: After[]) => void }) {
+  return (
+    <span className="flex min-w-0 flex-col items-start py-1">
+      {after.map((a) => (
+        <span className="flex max-w-full items-center gap-1" data-after={afterKey(a)} key={afterKey(a)}>
+          <a className={cn("min-w-0 truncate underline decoration-app-line2 underline-offset-3", focus)} {...link(workHere(a.issue ? issueWork("kamar", a.issue) : a.task!))}>
+            {titleOf(a)}
+          </a>
+          {save && (
+            <button
+              aria-label={t("own.remove", { name: titleOf(a) })}
+              className={cn("grid size-6 shrink-0 cursor-pointer place-items-center rounded-app-badge text-app-mut hover:bg-app-hov phone:size-app-touch", focus)}
+              onClick={() => save(after.filter((o) => o !== a))}
+              type="button"
+            >
+              <X />
+            </button>
+          )}
+        </span>
+      ))}
+      <Pick
+        choices={before.map((a) => ({ value: afterKey(a), label: titleOf(a) }))}
+        name={t("own.after")}
+        pick={save && ((id: string) => save([...after, before.find((a) => afterKey(a) === id)!]))}
+      >
+        {after.length ? save && before.length > 0 && <Plus className="text-app-mut" /> : <Mut>{none}</Mut>}
+      </Pick>
+    </span>
+  );
+}
 
 interface OwnRailProps {
   issue: IssueView;
@@ -693,13 +734,6 @@ function OwnRail({ issue, board, frame, save, children }: OwnRailProps) {
   const own = issue.own!;
   const change = <T,>(edit: (value: T) => IssueEdit) => save && ((value: T) => void save(edit(value)));
   const repos = frame.projects.find((p) => p.name === issue.project)?.repos ?? [];
-  // It goes behind what is not done yet: an issue of kamar's own, or a task.
-  const before: After[] = [
-    ...(board?.issues ?? []).flatMap((i): After[] =>
-      i.task ? [{ task: i.task, title: i.title }] : i.kind === "kamar" && i.issue && i.issue !== issue.ref ? [{ issue: i.issue, title: i.title }] : [],
-    ),
-    ...(board?.working ?? []).flatMap((w): After[] => (w.task ? [{ task: w.task, title: w.title }] : [])),
-  ].filter((a: After) => !own.after.some((o) => nameOf(o) === nameOf(a)));
   return (
     <dl data-rail="">
       <Datum label={t("own.priority")}>
@@ -757,32 +791,12 @@ function OwnRail({ issue, board, frame, save, children }: OwnRailProps) {
         </Pick>
       </Datum>
       <Datum label={t("own.after")}>
-        <span className="flex min-w-0 flex-col items-start py-1">
-          {own.after.map((a) => (
-            <span className="flex max-w-full items-center gap-1" data-after={nameOf(a)} key={nameOf(a)}>
-              <a className={cn("min-w-0 truncate underline decoration-app-line2 underline-offset-3", focus)} {...link(workHere(a.issue ? issueWork("kamar", a.issue) : a.task!))}>
-                {titleOf(a)}
-              </a>
-              {save && (
-                <button
-                  aria-label={t("own.remove", { name: titleOf(a) })}
-                  className={cn("grid size-6 shrink-0 cursor-pointer place-items-center rounded-app-badge text-app-mut hover:bg-app-hov phone:size-app-touch", focus)}
-                  onClick={() => void save({ after: own.after.filter((o) => o !== a) })}
-                  type="button"
-                >
-                  <X />
-                </button>
-              )}
-            </span>
-          ))}
-          <Pick
-            choices={before.map((a) => ({ value: nameOf(a), label: titleOf(a) }))}
-            name={t("own.after")}
-            pick={change((id: string) => ({ after: [...own.after, before.find((a) => nameOf(a) === id)!] }))}
-          >
-            {own.after.length ? save && before.length > 0 && <Plus className="text-app-mut" /> : <Mut>{t("own.nothing")}</Mut>}
-          </Pick>
-        </span>
+        <Behind
+          after={own.after}
+          before={beforeOf(board, own.after, (i) => !i.task && i.issue === issue.ref)}
+          none={t("own.nothing")}
+          save={change((after: After[]) => ({ after }))}
+        />
       </Datum>
       {own.idea && (
         <Datum label={t("own.idea")}>
