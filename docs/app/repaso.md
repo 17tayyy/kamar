@@ -133,9 +133,9 @@ With the app of before, when it goes away:
   «trabajadores» of the notifier change with them.
 - **What is decided on one of its pages.** "Decide it", in what waits for the user, opens the proposals of kamar there. It
   stays until that page has its place in the new app, which is new work.
-- **The windows that are still its own.** Stopping a work, moving it to another computer, starting it at a time and
-  writing one, the session of a work, the files it left and the questions of a pull request inside its panel are its
-  pieces, with text of 14 px and its corners. They are drawn again with those of the new app.
+- **The window that is still its own.** Writing a new task is its piece, with text of 14 px and its corners, and it is left
+  so. The others it had, to stop a work and to move it, its session, its files and the questions of its pull request, have
+  the look of the new app. Starting one at a time is no longer in it, only in the pages of before.
 
 In a change of its own:
 

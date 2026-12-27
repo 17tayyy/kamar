@@ -190,8 +190,12 @@ again.
 - An idea dragged to Issues becomes one, and an issue dragged to Running starts. What kamar cannot know, such as the
   project of an idea with none or the repository of a project with several, it asks in a window with the choices, and
   with only one there it does not ask.
-- Discarding is for ideas and issues of kamar's own. It asks nothing first: it can be undone for 5 s, and what was
-  discarded is found and brought back in the search. A task is not discarded here, for it could not be brought back.
+- Discarding is for ideas, issues of kamar's own and works that wait to start, in Issues or scheduled and waiting for the
+  user's OK. It asks nothing first: it can be undone for 5 s. A discarded idea or issue is found and brought back in the
+  search; a work is not, and is cancelled only once that time is over. If another waits for it, the notice names it, stays
+  8 s, and that other one starts when the user says. One that started meanwhile is not stopped: it comes back and says so.
+- A work that did not work out has "Try again" where its agent can go on, and "Start over", «Empezar de nuevo», where it
+  cannot: another work that asks the same, from scratch. The one before stays where it is.
 - What is pressed or dropped changes at once. If kamar refuses it, it goes back to its place and a notice says why. An
   answer can be undone for 5 s.
 - A menu has only what can be done with that card. An issue behind another does not start: it stays and says which one.
@@ -243,6 +247,19 @@ again.
   a review GitHub asks for, it says why and leaves nothing half done.
 - "Go through them", over what waits, opens it one at a time on the whole page; what is decided gives way to the next.
 - A line of code wraps. A long change is drawn in blocks as they come near.
+- One that waits to start is changed in its panel, as an issue of kamar's own is: what it has to do where it is read, and
+  beside it its computer, how it starts and what it goes behind, works or issues of kamar's own. One that waits for the
+  user's OK does not say what it goes behind: that would take the OK away. If what it went behind did not get in, a box in
+  `app-soft` says which one, and that it waits for the user.
+- If it starts while the user writes, a notice says that it is running, and what was written is at the top of the panel,
+  under "It started before this was saved", to tell it to its agent or leave it.
+- Stopping it and moving it ask in a window 440 px wide, from the foot on a phone, with the main button first. The reason
+  written to stop it is kept until it stops, also when the window closes.
+- Its Session has the edges of the rest of the panel. While it runs, what comes does not move what is being read: it
+  follows the end only when the user is there. Its checks, its verdict and the changes of each step fold as its rounds do.
+- The pieces it shares with the pages of before, its windows, its Session, its files and the questions of its pull request,
+  take the look from `look.ts`, and `design.test.ts` fails if the one of before comes back to them. Writing a new task is
+  the only window that still has it.
 
 ## An idea and an issue
 

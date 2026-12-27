@@ -165,16 +165,16 @@ test("how it starts, what it goes behind and its computer are changed in its pan
   await pick("Computer", "desk");
   expect(sent.pop()).toEqual({ path: "/tasks/i2/machine", body: { machine: "desk", stop: false } });
   let answer = hold();
-  await pick("It goes behind", "ABC-3");
+  await pick("Goes behind", "ABC-3");
   expect(sent.pop()).toEqual({ path: "/tasks/i2/start-mode", body: { after: ["i1", "ABC-3"] } });
   expect([...panel().querySelectorAll<HTMLElement>("[data-after]")].map((a) => a.dataset.after)).toEqual(["i1", "ABC-3"]);
   await answer();
   await act(async () => (await import("~/router")).navigate("/?work=i1"));
   await settle(10);
   answer = hold();
-  await pick("Start", "manual");
+  await pick("Starts", "manual");
   expect(sent.pop()).toEqual({ path: "/tasks/i1/start-mode", body: { start_mode: "manual" } });
-  expect($('[data-picks="Start"]')?.textContent).toContain("When you say");
+  expect($('[data-picks="Starts"]')?.textContent).toContain("When you say");
   await answer();
 });
 
@@ -199,8 +199,8 @@ test("one that went back to waiting says what did not get in", async () => {
 
 test("one that waits for the user's OK is not put behind others, which would take that OK away", async () => {
   await open("/?work=s1");
-  expect($('[data-picks="Start"]')?.textContent).toContain("With your OK");
-  expect($('[data-picks="It goes behind"]')).toBeNull();
+  expect($('[data-picks="Starts"]')?.textContent).toContain("With your OK");
+  expect($('[data-picks="Goes behind"]')).toBeNull();
 });
 
 test("a work discarded from its card can be undone, and says which one waited for it", async () => {
@@ -208,7 +208,7 @@ test("a work discarded from its card can be undone, and says which one waited fo
   await choose("i1", "drop");
   expect(card("i1")).toBeNull();
   expect(alerts()).toContain("Reading mode");
-  await click([...document.querySelectorAll("button")].find((b) => b.textContent === "Undo"));
+  await click([...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Undo")));
   expect(card("i1")).toBeTruthy();
   expect(sent).toEqual([]);
 });
@@ -241,7 +241,7 @@ test("one that did not work out and cannot go on starts over, from its card and 
       [...card("e1")!.querySelectorAll("button")].find((b) => /Start over/.test(b.textContent + (b.title || b.ariaLabel || ""))),
   );
   expect(sent).toEqual([{ path: "/tasks/e1/duplicate", body: { start: true } }]);
-  expect($('[data-column="working"]')?.textContent).toContain("Stock");
+  expect($('[data-scrolls="working"]')?.textContent).toContain("Stock");
   await answer();
   await act(async () => (await import("~/router")).navigate("/?work=e1"));
   await settle(10);
