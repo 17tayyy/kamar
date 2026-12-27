@@ -51,6 +51,7 @@ export interface AgentRow {
 export interface AgentWork extends HistoryRow {
   did?: Did;
   brief?: "fresh" | "stale" | "failed" | "none" | "ask";
+  mine?: boolean;
 }
 
 // The rows of what slows kamar down: another round, the user stepping in, pull requests that did not go in alone and what

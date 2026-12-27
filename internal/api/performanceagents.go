@@ -52,6 +52,8 @@ type agentWork struct {
 	Did map[string]int `json:"did,omitempty"`
 	// Brief is how the summary of a pull request stands, as list_pulls says it.
 	Brief string `json:"brief,omitempty"`
+	// Mine says that the user opened the pull request.
+	Mine bool `json:"mine,omitempty"`
 }
 
 // agentsOf are what each agent did in the works of a week. That of the summaries has a row only with now, which says that
@@ -184,6 +186,10 @@ func (h *historyReads) briefed(a *performanceAgent, repo string) error {
 		project, ours := h.projects[strings.ToLower(p.Repo)]
 		return !ours || !h.here(project) || repo != "" && !strings.EqualFold(p.Repo, repo)
 	})
+	me, err := h.userLogin()
+	if err != nil {
+		return err
+	}
 	status, overlaps := h.Tools.Briefs(h.ctx, open), watch.Overlaps(open)
 	for _, p := range open {
 		key := pullKeyOf(p.Repo, p.Pull.Number)
@@ -195,9 +201,9 @@ func (h *historyReads) briefed(a *performanceAgent, repo string) error {
 			a.Did[didOverlap]++
 		}
 		r := h.pullRow(p, h.projects[strings.ToLower(p.Repo)])
-		// It has not ended.
-		r.Kind = ""
-		a.Latest = append(a.Latest, agentWork{historyRow: r, Brief: status[key]})
+		// It has not ended, and one of kamar's own says so by its task.
+		r.Kind, r.Task = "", p.TaskID
+		a.Latest = append(a.Latest, agentWork{historyRow: r, Brief: status[key], Mine: me != "" && strings.EqualFold(p.Pull.Author, me)})
 	}
 	slices.SortStableFunc(a.Latest, func(x, y agentWork) int {
 		return gocmp.Or(boolOrder(x.Brief != "fresh")-boolOrder(y.Brief != "fresh"), latestRow(x.historyRow, y.historyRow))

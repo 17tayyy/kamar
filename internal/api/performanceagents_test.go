@@ -136,7 +136,9 @@ func TestAnAgentThatDidNothingIsThereAndTheSummariesOnlyInTheWeekOfToday(t *test
 		t.Errorf("the last week has %s", got)
 	}
 	open := func(repo string, number int, brief string) {
-		p := store.Pull{Repo: repo, Files: []github.File{{Path: "a.go", Additions: 3}}, Pull: github.Pull{Number: number, Title: "Pull", Author: "ana", State: "open", Base: "main",
+		// The second is kamar's, which the user signs, and the third the user's own.
+		task, author := map[int]string{2: "00000009"}[number], map[int]string{1: "ana", 2: "me", 3: "me"}[number]
+		p := store.Pull{Repo: repo, TaskID: task, Files: []github.File{{Path: "a.go", Additions: 3}}, Pull: github.Pull{Number: number, Title: "Pull", Author: author, State: "open", Base: "main",
 			Created: historyNow, Updated: historyNow, HeadSHA: "abc", URL: fmt.Sprintf("https://github.com/%s/pull/%d", repo, number)}}
 		if err := k.s.Store.SavePull(p); err != nil {
 			t.Fatal(err)
@@ -156,7 +158,7 @@ func TestAnAgentThatDidNothingIsThereAndTheSummariesOnlyInTheWeekOfToday(t *test
 			t.Errorf("%q: the summaries are %s that cost %v, not %s", query, got, a.Cost, want)
 		}
 	}
-	if l := k.performance("").agent("briefs").Latest; len(l) != 3 || l[0].Brief != "fresh" || l[2].Pull != "acme/api#2" || l[2].Brief == "fresh" || l[0].Kind != "" {
+	if l := k.performance("").agent("briefs").Latest; len(l) != 3 || l[0].Brief != "fresh" || l[2].Pull != "acme/api#2" || l[2].Brief == "fresh" || l[0].Kind != "" || l[0].Task != "" || l[0].Mine || !l[1].Mine || l[2].Task != "00000009" {
 		t.Errorf("the last summaries are %+v", l)
 	}
 }

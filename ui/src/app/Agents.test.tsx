@@ -63,7 +63,7 @@ const rows = [
   agent("reviewer", { works: 20, did: { reviewed: 30, approved: 18, minors: 4, sent_back: 7, no_verdict: 1 }, cost_usd: 4 }),
   agent("learn"),
   agent("notes", { cost_usd: 0.5 }),
-  agent("briefs", { model: "", effort: "", did: { open: 4, fresh: 3, overlap: 1 }, latest: [pull(7, "fresh"), pull(8, "ask")] }),
+  agent("briefs", { model: "", effort: "", did: { open: 4, fresh: 3, overlap: 1 }, latest: [{ ...pull(7, "fresh"), task: "t9" }, pull(8, "ask")] }),
 ];
 
 const mondays = ["2026-11-02", "2026-11-09", "2026-11-16", "2026-11-23", "2026-11-30", "2026-12-07", "2026-12-14", "2026-12-21"];
@@ -213,6 +213,8 @@ test("the open pull requests say how their summary stands, and that what they co
   await open(page + "?agent=briefs");
   expect([...row("briefs").querySelectorAll("[data-own]")].map((o) => o.textContent)).toEqual(["up to date", "its summary waits for you to ask"]);
   expect(row("briefs").textContent).toContain("has no date");
+  // One of kamar's or of the user's own has another icon than those of other people.
+  expect(new Set([...row("briefs").querySelectorAll("[data-row] svg")].map((s) => s.outerHTML)).size).toBe(2);
   expect($("[data-model]")!.textContent).toBe("It runs now with Default model");
 });
 

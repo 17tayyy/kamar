@@ -85,7 +85,7 @@ function Sound({ data: h }: { data: BrainHealth }) {
         )}
         {h.off && (
           <p className="mt-0.5 text-app-mut text-app-sm" data-off="">
-            {t("knows.health.off")} <Set row="brain-on">{t("knows.emptyTurnOn")}</Set>
+            {t("knows.health.off")} <Set row="brain-on">{t("knows.health.offTurnOn")}</Set>
           </p>
         )}
       </div>

@@ -66,7 +66,7 @@ function Latest({ agent, work: w, open, frame }: { agent: AgentName; work: Agent
       {...contextMenu(() => <BoardMenu actions={actionsOfTop(w)} close={closeMenu} />)}
     >
       <span className="grid shrink-0 phone:mt-1">
-        <StateIcon standing={w.kind ? standingOfKind(w.kind) : pullStanding({ state: "open", task: w.task })} />
+        <StateIcon standing={w.kind ? standingOfKind(w.kind) : pullStanding({ state: "open", task: w.task, own: w.mine })} />
       </span>
       <span className="flex min-w-0 flex-1 items-center gap-3 @max-[760px]:flex-col @max-[760px]:items-stretch @max-[760px]:gap-0.5">
         <span className="min-w-0 flex-1 truncate font-medium phone:line-clamp-2 phone:whitespace-normal phone:text-app-touch" data-title="">
