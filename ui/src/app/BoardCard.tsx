@@ -356,17 +356,19 @@ function Words({ wait }: { wait: BoardWait }) {
 
 // Lacks is why a work has no pull request, and what gives it one.
 function Lacks({ ended, setting }: { ended: BoardEnded; setting: Setting }) {
+  const says = ended.publishing && publishingSays(ended.machine, setting.frame.computers);
   return (
     <>
       <p className="line-clamp-3 wrap-anywhere text-app-fg2 text-app-sm phone:text-app" data-why="">
         {whyText(ended.why)}
       </p>
-      {ended.publishing ? (
+      {says && (
         <p className="text-app-mut text-app-sm phone:text-app" data-publishing="">
-          {publishingSays(ended.machine, setting.frame.computers)}
+          {says}
         </p>
-      ) : (
-        <button className={cn(option, over, focus)} data-does="publish" onClick={() => void publishAgain(ended, setting.frame.computers)} type="button">
+      )}
+      {!ended.publishing && (
+        <button className={cn(option, over, focus)} data-does="publish" onClick={() => void publishAgain(ended)} type="button">
           <GitPullRequest className="size-3 shrink-0" />
           {t(ended.lacks === "branch" ? "board.menu.push" : "board.menu.publish")}
         </button>

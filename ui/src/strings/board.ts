@@ -104,6 +104,7 @@ export const en = {
   "board.goOnPush": "kamar could not push your branch. If it carries a key, take it out of its commits too, and go on.",
   "board.publishing": "kamar is on it…",
   "board.publishLater": "{machine} is off: it does it once it is on",
+  "board.publishAway": "{machine} is not connected to kamar: it does it once it is",
   "board.published": "Pull request open",
   "board.pushed": "Branch pushed",
 };
@@ -213,6 +214,7 @@ export const es: Record<keyof typeof en, string> = {
   "board.goOnPush": "kamar no pudo subir tu rama. Si lleva una clave, sácala también de sus commits, y sigue.",
   "board.publishing": "kamar está en ello…",
   "board.publishLater": "{machine} está apagado: lo hará cuando se encienda",
+  "board.publishAway": "{machine} no está conectado a kamar: lo hará cuando se conecte",
   "board.published": "PR abierto",
   "board.pushed": "Rama subida",
 };

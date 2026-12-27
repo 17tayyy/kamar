@@ -687,9 +687,11 @@ export const Notes = ({ notes: { learned = [], knew = [], so_far } }: { notes: W
 // Publishing says when the pull request of a work that lacks it opens.
 function Publishing({ machine }: { machine?: string }) {
   const { data } = useData<FrameData>("/frame");
+  const says = publishingSays(machine, data?.computers);
+  if (!says) return null;
   return (
     <p className="mb-3.5 rounded-app-card bg-app-soft px-3.5 py-2.5 text-app-fg2" data-publishing="">
-      {publishingSays(machine, data?.computers ?? [])}
+      {says}
     </p>
   );
 }

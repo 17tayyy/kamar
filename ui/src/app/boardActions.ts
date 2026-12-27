@@ -4,7 +4,7 @@ import { movable, moveTask } from "~/components/work/MoveTask";
 import { stopTask } from "~/components/work/StopTask";
 import { toast } from "~/components/Toast";
 import { act, answered, begin, duplicateTask, moved, onTasks, sayOverlaps, undoable, type Overlap } from "~/data/act";
-import { api } from "~/data/api";
+import { api, peek } from "~/data/api";
 import { answeredOne, both, lineOf, onEnded, taken, type BoardEnded, type BoardIssue, type BoardOption, type BoardWait, type Placed } from "~/data/board";
 import { draftOf, send as sendDraft } from "~/data/drafts";
 import type { FrameComputer, FrameData, FrameProject } from "~/data/frame";
@@ -109,21 +109,26 @@ export function tryAgain(id: string, title: string, answer = t("board.again")) {
 
 export type Lacking = Pick<BoardEnded, "task" | "title" | "machine" | "lacks">;
 
-// publishingSays is what becomes of a pull request its computer is to open: now, or once that is on.
-export function publishingSays(machine: string | undefined, computers: FrameComputer[]): string {
-  const off = machine !== "server" && computers.find((c) => c.name === machine && !c.online);
-  return off ? t("board.publishLater", { machine: off.name }) : t("board.publishing");
+// publishingSays is what becomes of a pull request its computer is to open: now, or once that is on or connected again.
+// computers are those of the frame, kamar's server always among them: with none it has not loaded, and nothing is said.
+export function publishingSays(machine: string | undefined, computers: FrameComputer[] = []): string | undefined {
+  if (!machine || machine === "server") return t("board.publishing");
+  if (!computers.length) return undefined;
+  const its = computers.find((c) => c.name === machine);
+  if (its?.online) return t("board.publishing");
+  return t(its ? "board.publishLater" : "board.publishAway", { machine });
 }
 
-// publishAgain has kamar open the pull request it could not, or push the branch, on the computer that has it, one of
-// computers.
-export function publishAgain({ task: id = "", title, lacks }: Lacking, computers: FrameComputer[]) {
+// publishAgain has kamar open the pull request it could not, or push the branch, on the computer that has it.
+export function publishAgain({ task: id = "", title, lacks }: Lacking) {
   const sub = unmarked(title);
   return act(
     async () => {
       const took = await api<{ publishing?: boolean; machine?: string }>(`/tasks/${id}/publish`, {});
-      if (took.publishing) toast(publishingSays(took.machine, computers), { kind: "info", ms: 8_000, sub });
-      else toast(t(lacks === "branch" ? "board.pushed" : "board.published"), { sub });
+      if (!took.publishing) return void toast(t(lacks === "branch" ? "board.pushed" : "board.published"), { sub });
+      // kamar may have waited a minute for that computer: what counts is how it is by now.
+      const says = publishingSays(took.machine, (peek("/frame").data as FrameData | undefined)?.computers);
+      if (says) toast(says, { kind: "info", ms: 8_000, sub });
     },
     {
       change: both(
@@ -212,8 +217,7 @@ export function actionsOf(p: Placed, { frame, first }: Around): Action[] {
   }
   if (p.column === "waiting" && p.card.kind === "scheduled") out.push({ does: "start", label: "board.menu.start", run: () => startScheduled(p.card) });
   const lacks = p.column === "ended" && p.card.lacks ? p.card : undefined;
-  if (lacks && !lacks.publishing)
-    out.push({ does: "publish", label: lacks.lacks === "branch" ? "board.menu.push" : "board.menu.publish", run: () => publishAgain(lacks, frame.computers) });
+  if (lacks && !lacks.publishing) out.push({ does: "publish", label: lacks.lacks === "branch" ? "board.menu.push" : "board.menu.publish", run: () => publishAgain(lacks) });
   // A work that is done and only lacks its pull request has nothing to go on with, nor to start again.
   const unfinished = p.column === "ended" && p.card.kind === "failed" && !(lacks?.lacks === "pull" && lacks.state === "done") ? p.card : undefined;
   if (lacks?.lacks === "branch" && lacks.can_go_on && line) out.push({ does: "again", label: "board.menu.goOn", run: () => tryAgain(line.id, line.task, t("board.goOnPush")) });

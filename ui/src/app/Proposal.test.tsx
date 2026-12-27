@@ -287,20 +287,39 @@ test("a work whose pull request could not be opened says why, opens it again, an
     ]);
 });
 
-test("a pull request its computer still opens is said off only when the computer is", async () => {
-  takes["/tasks/e1/publish"] = () => Response.json({ publishing: true, machine: "desk" });
-  for (const online of [true, false]) {
-    const frame = answers["/frame"] as { computers: object[] };
-    answers["/frame"] = { ...frame, computers: frame.computers.map((c) => ({ ...c, online })) };
+test("a pull request its computer still opens says kamar is on it only with that computer on", async () => {
+  const [on, off, away] = ["kamar is on it…", "desk is off: it does it once it is on", "desk is not connected to kamar: it does it once it is"];
+  const publishing = { ...(answers["/board"] as Board), ended: [{ ...stuck, machine: "desk", publishing: true }] };
+  const server = { name: "", slots: 1, running: 0, online: true };
+  const cases = [
+    { computers: [server, { ...server, name: "desk" }], says: on },
+    { computers: [server, { ...server, name: "desk", online: false }], says: off },
+    // It was disconnected or renamed, or takes no work now.
+    { computers: [server, { ...server, name: "laptop" }], says: away },
+  ];
+  const [frame, board] = [answers["/frame"] as object, answers["/board"]];
+  for (const { computers, says } of cases) {
+    answers["/frame"] = { ...frame, computers };
+    answers["/board"] = board;
+    takes["/tasks/e1/publish"] = () => {
+      answers["/board"] = publishing;
+      return Response.json({ publishing: true, machine: "desk" });
+    };
     await open("/");
     await act(async () => $('[data-card="e1"] [data-does="publish"]')!.click());
     await settle(50);
-    const says = document.body.textContent;
-    expect([says?.includes("kamar is on it…"), says?.includes("desk is off: it does it once it is on")]).toEqual([online, !online]);
+    expect($('[data-card="e1"] [data-publishing]')!.textContent).toBe(says);
+    expect($('[data-card="e1"] [data-does="publish"]')).toBeNull();
+    const text = document.body.textContent!;
+    // The card says it and so does the notice.
+    expect([on, off, away].map((words) => text.split(words).length - 1)).toEqual([on, off, away].map((words) => (words === says ? 2 : 0)));
     await act(async () => root!.unmount());
     root = undefined;
     box.remove();
   }
+  // Nothing is said of a computer before the frame has loaded, and kamar's server needs none.
+  const { publishingSays } = await import("./boardActions");
+  expect([publishingSays("desk"), publishingSays("desk", []), publishingSays("server")]).toEqual([undefined, undefined, on]);
 });
 
 test("the panel of a work with no pull request offers to publish it, and to go on when its branch did not go up", async () => {
