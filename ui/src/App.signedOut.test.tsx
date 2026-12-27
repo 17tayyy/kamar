@@ -26,6 +26,7 @@ class Stream {
 let login = false;
 let hidden = false;
 let asked: string[] = [];
+let told = 0;
 let shut: () => Promise<void>;
 
 beforeEach(() => {
@@ -38,6 +39,7 @@ beforeEach(() => {
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal("EventSource", Stream);
   vi.stubGlobal("fetch", async (url: string) => {
+    if (url === "/api/presence") told++;
     if (login) return { type: "opaqueredirect", status: 0 };
     const path = url.replace("/api", "");
     asked.push(path);
@@ -130,6 +132,21 @@ test("back from the login without signing in, the app says so over what it kept 
   await settle(6_000);
   expect(box.textContent).not.toContain(t("live.signedOut"));
   expect(box.textContent).not.toContain(t("live.off"));
+});
+
+// Chrome holds a connection for each one the login redirects as its page goes, until nothing else reaches kamar.
+test("once the login ended, kamar is not told whether the user looks until it answers again", async () => {
+  const { settle } = await open();
+  ends();
+  await settle();
+  told = 0;
+  window.dispatchEvent(new Event("pagehide"));
+  expect(told).toBe(0);
+  login = false;
+  window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+  await settle(6_000);
+  window.dispatchEvent(new Event("pagehide"));
+  expect(told).toBeGreaterThan(0);
 });
 
 test("a login that ends while the user writes waits for them, and says so", async () => {

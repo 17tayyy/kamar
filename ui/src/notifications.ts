@@ -1,5 +1,5 @@
 import { toast } from "./components/Toast";
-import { api } from "./data/api";
+import { api, isSignedOut } from "./data/api";
 import { locale, t } from "./i18n";
 import { installed, onIphone } from "./lib/installed";
 import { store } from "./lib/stored";
@@ -126,7 +126,10 @@ const looking = () => document.visibilityState === "visible" && document.hasFocu
 // takes this device off the app's old address.
 export function startNotices() {
   let last: boolean | undefined;
-  const tell = (visible: boolean) =>
+  const tell = (visible: boolean) => {
+    // The login in front of kamar would redirect it, and Chrome holds a connection for each one redirected as its page
+    // goes: a few take all it opens to kamar, and nothing else reaches it.
+    if (isSignedOut()) return;
     fetch("/api/presence", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -134,6 +137,7 @@ export function startNotices() {
       credentials: "same-origin",
       keepalive: true,
     }).catch(() => {});
+  };
   const say = () => {
     if (looking() === last) return;
     last = looking();

@@ -43,10 +43,10 @@ function flag(now: boolean): [set: (to: boolean) => void, use: () => boolean, ge
 }
 
 // useSignedOut says whether the login in front of kamar ended, until kamar answers again.
-const [setEnded, useSignedOut] = flag(false);
+const [setEnded, useSignedOut, isSignedOut] = flag(false);
 // useConnected says whether kamar's events reach the page.
 const [setConnected, useConnected, isConnected] = flag(true);
-export { useConnected, useSignedOut };
+export { isSignedOut, useConnected, useSignedOut };
 
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
 
@@ -189,7 +189,10 @@ export function startLive() {
   });
   const open = () => {
     source = new EventSource("/api/events?lang=" + encodeURIComponent(locale));
-    source.onopen = () => setConnected(true);
+    source.onopen = () => {
+      setConnected(true);
+      setEnded(false);
+    };
     source.onerror = () => {
       setConnected(false);
       look();
