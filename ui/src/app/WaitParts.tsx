@@ -52,14 +52,14 @@ export function Demoted({ task, board }: { task: TaskView; board?: Board }) {
   );
 }
 
-// Unsent is what the user wrote of a work that started before kamar had it.
+// Unsent is what the user wrote of a work that went to the queue, or started, before kamar had it.
 export function Unsent({ task }: { task: TaskView }) {
   const key = textKey(task.id);
   const written = useDraft(key);
   if (!written || written === task.asked || task.state === "backlog" || task.state === "cancelled") return null;
   return (
     <div className={cn(box, "mb-3.5 px-3.5 py-3")} data-unsent-text="">
-      <p className="font-medium text-app-amber">{t("detail.wait.unsent")}</p>
+      <p className="font-medium text-app-amber">{t(task.state === "queued" ? "detail.wait.unsentQueued" : "detail.wait.unsent")}</p>
       <p className="mt-1.5 max-h-60 overflow-y-auto whitespace-pre-wrap wrap-anywhere text-app-fg2">{written}</p>
       <div className="mt-2.5 flex flex-wrap gap-2">
         {task.state === "running" && (

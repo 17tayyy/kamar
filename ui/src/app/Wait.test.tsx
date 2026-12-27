@@ -25,6 +25,7 @@ const board = (): Board => ({
 let tasks: Record<string, TaskView>;
 let sent: { path: string; body: unknown }[];
 let refuse: string;
+let took: object;
 let held: Promise<void> | undefined;
 let root: Root | undefined;
 let box: HTMLElement;
@@ -37,7 +38,7 @@ const task = (id: string, state: string, more = {}) =>
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
-  [sent, refuse, held] = [[], "", undefined];
+  [sent, refuse, took, held] = [[], "", { id: "n1" }, undefined];
   timers = vi.spyOn(window, "setTimeout");
   tasks = {
     i1: task("i1", "backlog", { task: "Coupons", asked: "Coupons\n\nThey expire in a month.", start: "auto" }),
@@ -61,7 +62,7 @@ beforeEach(() => {
       if (path === "/presence") return Response.json({});
       sent.push({ path, body: JSON.parse(String(init.body)) });
       await held;
-      return refuse ? Response.json({ error: refuse }, { status: 409 }) : Response.json({ id: "n1" });
+      return refuse ? Response.json({ error: refuse }, { status: 409 }) : Response.json(took);
     }
     const id = path.split("/")[2];
     const answer = path.startsWith("/work/")
@@ -219,6 +220,30 @@ test("its field stays under the user while they write, also once it started", as
   expect($("[data-unsent-text]")?.textContent).toContain("Coupons of a year");
 });
 
+test("one that went to the queue meanwhile says so, and not that it runs", async () => {
+  await open("/?work=i1");
+  // Its computer is changed all the same: it has not started there.
+  await pick("Computer", "desk");
+  const field = await write("Coupons of a year");
+  tasks.i1 = { ...tasks.i1, state: "queued" };
+  took = { state: "queued" };
+  await pick("Computer", "server");
+  expect(sent.at(-1)).toEqual({ path: "/tasks/i1/machine", body: { machine: "server", stop: false } });
+  expect(alerts()).not.toContain("running already");
+  refuse = "only a task of the backlog changes";
+  await save(field);
+  await settle(20);
+  expect(alerts()).toContain("It is in the queue already: this was not saved");
+  expect($("[data-unsent-text]")?.textContent).toContain("It went to the queue before this was saved");
+});
+
+test("changing the computer of one that runs meanwhile says that it goes on where it is", async () => {
+  await open("/?work=i1");
+  took = { state: "running" };
+  await pick("Computer", "desk");
+  expect(alerts()).toContain("It goes on where it is");
+});
+
 test("one that went back to waiting says what did not get in", async () => {
   tasks.i2 = { ...tasks.i2, start: "manual", demoted: { after: "i1", state: "failed", at: "" } } as TaskView;
   await open("/?work=i2");
@@ -258,7 +283,16 @@ test("a scheduled one is discarded too, and one that started meanwhile is not st
   await over();
   expect(sent).toEqual([]);
   expect(card("s1")).toBeTruthy();
-  expect(alerts()).toContain("it was not discarded");
+  expect(alerts()).toContain("It is running already: it was not discarded");
+});
+
+test("one that went to the queue meanwhile is not taken out of it by discarding it", async () => {
+  await open();
+  await choose("s1", "drop");
+  tasks.s1 = { ...tasks.s1, state: "queued" };
+  await over();
+  expect(sent).toEqual([]);
+  expect(alerts()).toContain("It is in the queue already: it was not discarded");
 });
 
 test("one that did not work out and cannot go on starts over, from its card and from its panel", async () => {

@@ -323,7 +323,7 @@ function Now({ work, card, toSession }: { work: Work; card: BoardWork; toSession
   );
 }
 
-function Failed({ task }: { task: TaskView }) {
+function Failed({ task, merged }: { task: TaskView; merged: boolean }) {
   const text = useDraft(task.id);
   return (
     <>
@@ -344,7 +344,7 @@ function Failed({ task }: { task: TaskView }) {
           />
         </>
       ) : (
-        <p className="my-3 text-app-mut">{t("detail.cannot")}</p>
+        !merged && <p className="my-3 text-app-mut">{t("detail.cannot")}</p>
       )}
     </>
   );
@@ -693,7 +693,7 @@ export function Summary({ work, card, behind, todo, go, choose, settled }: Summa
     <>
       {(task?.state === "running" || task?.state === "stopping") && <Now card={card} toSession={() => go("session")} work={work} />}
       {task?.state === "queued" && <p className={cn(box, "mb-3.5 px-3.5 py-3 text-app-mut")}>{t("detail.queued")}</p>}
-      {task && ["needs_human", "not_done", "failed", "cancelled"].includes(task.state) && <Failed task={task} />}
+      {task && ["needs_human", "not_done", "failed", "cancelled"].includes(task.state) && <Failed merged={pull?.state === "merged"} task={task} />}
       {says && <Markdown className={prose} text={says} />}
       {pull && <Facts go={go} work={work} />}
       {task?.report && (

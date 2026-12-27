@@ -23,7 +23,8 @@ export interface WaitEdit {
 async function whyNot(id: string): Promise<string | undefined> {
   const now = await api<TaskLine>("/tasks/" + id).catch(() => undefined);
   if (!now || now.state === "backlog") return undefined;
-  return t(["queued", "running", "stopping", "waiting"].includes(now.state) ? "detail.wait.started" : "detail.wait.over");
+  if (now.state === "queued") return t("detail.wait.queued");
+  return t(["running", "stopping", "waiting"].includes(now.state) ? "detail.wait.started" : "detail.wait.over");
 }
 
 // editWait changes a work that waits, on the board and where it is open, and says whether kamar took it.
@@ -35,9 +36,9 @@ export function editWait({ id, task }: Pick<Waiting, "id" | "task">, { text, sta
     if (text !== undefined) await api(`/tasks/${id}/edit`, { text });
     if (restarts) await api(`/tasks/${id}/start-mode`, { start_mode, after: after?.map(afterKey) });
     if (!machine) return;
-    // One that started meanwhile is not stopped for this: where it goes on is another question.
+    // One that started meanwhile is not stopped for this, and only what it does next runs there. One in the queue moves whole.
     const took = await api<{ state?: string }>(`/tasks/${id}/machine`, { machine, stop: false });
-    if (took.state && took.state !== "backlog") toast(t("detail.wait.goesOn"), { kind: "info", ms: 6_000, sub });
+    if (took.state && !["backlog", "queued"].includes(took.state)) toast(t("detail.wait.goesOn"), { kind: "info", ms: 6_000, sub });
   };
   return act(run, {
     change: both(
@@ -71,7 +72,7 @@ export function dropWait({ id, task, start }: Waiting) {
     // Cancelling stops one that runs, which is not what the user asked.
     const { state } = await api<TaskLine>("/tasks/" + id);
     if (state === "cancelled") return;
-    if (state !== "backlog") throw new Error(t("detail.wait.notDropped"));
+    if (state !== "backlog") throw new Error(t(state === "queued" ? "detail.wait.notDroppedQueued" : "detail.wait.notDropped"));
     await api(`/tasks/${id}/cancel`, { reason: "" });
   };
   undoable(t("detail.wait.dropped"), run, {

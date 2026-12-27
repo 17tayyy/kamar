@@ -196,7 +196,7 @@ again.
   8 s, and that other one starts when the user says. One that started meanwhile is not stopped: it comes back and says so.
 - A work that did not work out has "Try again" where its agent can go on, and "Start over", «Empezar de nuevo», where it
   cannot: another work that asks the same, from scratch. The one before stays where it is. One the user stopped or
-  discarded, which is not on the board, has it in its panel.
+  discarded, which is not on the board, has it in its panel. One whose pull request got in all the same does not.
 - What is pressed or dropped changes at once. If kamar refuses it, it goes back to its place and a notice says why. An
   answer can be undone for 5 s.
 - A menu has only what can be done with that card. An issue behind another does not start: it stays and says which one.
@@ -252,8 +252,8 @@ again.
   beside it its computer, how it starts and what it goes behind, works or issues of kamar's own. One that waits for the
   user's OK does not say what it goes behind: that would take the OK away. If what it went behind did not get in, a box in
   `app-soft` says which one, and that it waits for the user.
-- If it starts while the user writes, a notice says that it is running, and what was written is at the top of the panel,
-  under "It started before this was saved", to tell it to its agent or leave it.
+- If it starts while the user writes, a notice says that it is running, or in the queue, and what was written is at the top
+  of the panel, under "It started before this was saved", to tell it to its agent once it runs or leave it.
 - Stopping it and moving it ask in a window 440 px wide, from the foot on a phone, with the main button first. The reason
   written to stop it is kept until it stops, also when the window closes.
 - Its Session has the edges of the rest of the panel. While it runs, what comes does not move what is being read: it
