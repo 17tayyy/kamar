@@ -1,3 +1,4 @@
+import { healthAsks } from "./brainHealth";
 import type { TaskState } from "./work";
 
 // The brain's page and a note as GET /brain and GET /brain/note answer them. internal/api/brainpage.go and brainnote.go
@@ -221,7 +222,7 @@ export const lists = ["useful", "unused", "failing"] as const;
 export type By = (typeof lists)[number];
 
 // What the page shows lives in its address: q, the words, kind, about, its card, by, its list, view, which is changes for
-// what has changed in the place of the notes, and work, what is open, with change, the one of its changes that is unfolded.
+// what has changed in the place of the notes and health for how the brain stands, and work, what is open, with change, the one of its changes that is unfolded.
 export interface BrainAsk {
   q?: string;
   kind?: Kind;
@@ -229,14 +230,15 @@ export interface BrainAsk {
   about?: string;
   // by is none for the latest first.
   by?: By;
-  // view goes with no words nor list.
-  view?: "changes";
+  // view goes with no words nor list. How the brain stands, which is health, is of all of it: it goes with nothing else.
+  view?: "changes" | "health";
 }
 
 const queryOf = (address: string) => new URLSearchParams(address.split("?")[1] ?? "");
 
 export function askOf(address: string): BrainAsk {
   const all = queryOf(address);
+  if (all.get("view") === "health") return { view: "health" };
   const [q, kind, about, by] = [all.get("q"), all.get("kind") as Kind, all.get("about"), all.get("by") as By];
   const filter = { ...(kinds.includes(kind) && { kind }), ...(about && { about }) };
   if (all.get("view") === "changes") return { ...filter, view: "changes" };
@@ -263,6 +265,7 @@ export const cardAsked = (c: BrainPlace) => (c.place === "others" ? "other" : (c
 // are no cards.
 export function brainAsks(address: string, project: string, after = "", archived = false) {
   const { q, kind, about, by, view } = askOf(address);
+  if (view === "health") return healthAsks;
   const card = project ? "" : about === "other" ? "others" : about;
   const all = new URLSearchParams(
     Object.entries({ view, q, kind: kind === "how" ? "other" : kind, card, project, by, after, archived: archived && "1" }).filter(([, v]) => v) as [string, string][],

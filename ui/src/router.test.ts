@@ -54,8 +54,9 @@ test("the notes of the brain open in the page each app has for them", () => {
     ["/brain?by=failing&kind=pitfall", "/settings/performance?tab=notes", "/brain?by=failing&kind=pitfall"],
     ["/settings/performance?tab=weeks", "/settings/performance?tab=weeks", "/settings/performance?tab=weeks"],
     ["/brain?work=note:a-note", "/settings/brain?view=notes&find=a-note", "/brain?work=note:a-note"],
-    ["/settings/brain", "/settings/brain", "/settings/brain"],
-    ["/settings/brain?view=health", "/settings/brain?view=health", "/settings/brain?view=health"],
+    ["/settings/brain", "/settings/brain", "/brain"],
+    ["/settings/brain?view=health", "/settings/brain?view=health", "/brain?view=health"],
+    ["/brain?view=health", "/settings/brain?view=health", "/brain?view=health"],
     ["/settings/brain?view=history&change=12", "/settings/brain?view=history&change=12", "/brain?view=changes&work=note:change:12&change=12"],
     ["/settings/brain?view=history", "/settings/brain?view=history", "/brain?view=changes"],
     ["/brain?view=changes&kind=how", "/settings/brain?view=history", "/brain?view=changes&kind=how"],
@@ -70,7 +71,9 @@ test("the notes of the brain open in the page each app has for them", () => {
     ["/memory/changes/12", "/settings/brain?view=history&change=12", "/brain?view=changes&work=note:change:12&change=12"],
     ["/memory/history", "/settings/brain?view=history", "/brain?view=changes"],
     ["/memory/changes", "/settings/brain", "/brain?view=changes"],
-    ["/memory/week", "/settings/brain?view=health", "/settings/brain?view=health"],
+    ["/memory/week", "/settings/brain?view=health", "/brain?view=health"],
+    ["/memory/skills", "/settings/brain?view=health", "/brain?view=health"],
+    ["/memory/corrections", "/settings/brain?view=health", "/brain?view=health"],
   ];
   for (const [address, before] of all) expect(moved(address), address).toBe(before);
   localStorage.setItem("kamar.app.new", "on");
