@@ -327,7 +327,7 @@ function Failed({ task, merged }: { task: TaskView; merged: boolean }) {
   const text = useDraft(task.id);
   return (
     <>
-      <div className={cn(box, "px-3.5 py-3")} data-why="">
+      <div className={cn(box, "mb-3 px-3.5 py-3")} data-why="">
         <div className="font-medium">{t("detail.why")}</div>
         <Markdown className={cn(prose, "mt-1")} text={stopText(task) || whyText(task.why)} />
       </div>
