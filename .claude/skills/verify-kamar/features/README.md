@@ -112,5 +112,7 @@ labeled bullets pairing each action with its exact command and what proves it) a
   notes of each type: the cards, the filters, the lists by how its notes serve, the rows that follow, a search with the archived apart, a note to its work and
   back, where a note comes from, one that is gone, a thousand notes, correcting, forgetting and teaching notes, what has
   changed and turning it back, and the old addresses that lead there.
+- [A look at every screen of the new app](./new-review.md): each page, panel and window in its sizes, themes and languages,
+  empty and with long texts, taken in one go with `verify-kamar shots` to be looked at one by one.
 - [The Claude account of the chats](./chat-account.md): a computer whose conversations and Remote Control run with
   another Claude account than its tasks, connected with a button in Settings, and the plan of each at the sidebar's foot.

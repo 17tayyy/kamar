@@ -77,7 +77,7 @@ export const en = {
   "own.needsRepo": "This project has more than one repository: choose which",
   "own.wait.proposal": "kamar proposes this work and does nothing until you say yes or no.",
   "own.wait.setup": "kamar has read this repository and proposes how to set it up. It changes nothing until you accept it.",
-  "own.wait.open": "Decide it in the inbox",
+  "own.wait.open": "Decide it",
   "own.wait.gone": "It no longer waits for you: it is decided, or kamar took it back.",
 };
 
@@ -106,7 +106,7 @@ export const es: Record<keyof typeof en, string> = {
   "own.ideaText": "La idea",
   "own.why": "Por qué",
   "own.what": "Qué cambia",
-  "own.doneWhen": "Hecha cuando",
+  "own.doneWhen": "Hecho cuando",
   "own.out": "Queda fuera",
   "own.decided": "Decidido",
   "own.by.person": "Lo que dijiste tú",
@@ -159,6 +159,6 @@ export const es: Record<keyof typeof en, string> = {
   "own.needsRepo": "Este proyecto tiene más de un repositorio: elige cuál",
   "own.wait.proposal": "kamar propone este trabajo y no hace nada hasta que digas que sí o que no.",
   "own.wait.setup": "kamar ha leído este repositorio y propone cómo configurarlo. No cambia nada hasta que lo aceptes.",
-  "own.wait.open": "Decidirlo en la bandeja",
+  "own.wait.open": "Decidirlo",
   "own.wait.gone": "Ya no te espera: está decidida, o kamar la ha retirado.",
 };

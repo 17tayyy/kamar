@@ -1,12 +1,13 @@
 import { PlugZap } from "lucide-react";
-import { Button } from "~/components/ui/button";
 import { again } from "~/data/api";
 import type { FrameData } from "~/data/frame";
 import type { Kept } from "~/data/kept";
 import { t } from "~/i18n";
+import { cn } from "~/lib/utils";
 import { Message } from "~/pages/Message";
 import { Loading } from "./Loading";
 import type { AppPage } from "./pages";
+import { focus, mainButton } from "./look";
 
 // WholePage is a page of the new app, drawn whole from the one answer it asks for: with what this device kept of it
 // while kamar answers, and with nothing kept, the animation in the place of all of it. The frame says when it is old.
@@ -15,9 +16,9 @@ export function WholePage({ whole, path, frame, loaded: { data, error } }: { who
   if (!error) return <Loading />;
   return (
     <Message icon={PlugZap} text={error} title={t("frame.failed")}>
-      <Button className="phone:h-app-touch" onClick={() => again(path)}>
+      <button className={cn(mainButton, focus)} onClick={() => again(path)} type="button">
         {t("gate.retry")}
-      </Button>
+      </button>
     </Message>
   );
 }

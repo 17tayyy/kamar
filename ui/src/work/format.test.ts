@@ -14,9 +14,9 @@ async function whyIn(language: string, why: string): Promise<string> {
 }
 
 test("why a task a person stopped with kamar worker ended is said in the apps' language", async () => {
-  expect(await whyIn("es-ES", "kamar worker was stopped by hand on desk, and its tasks with it")).toBe("se paró a mano kamar worker en desk, y sus tareas con él");
+  expect(await whyIn("es-ES", "kamar worker was stopped by hand on desk, and its tasks with it")).toBe("se paró a mano kamar worker en desk, y sus trabajos con él");
   expect(await whyIn("es-ES", "kamar worker was stopped on desk")).toBe("se paró kamar worker en desk");
-  expect(await whyIn("en-US", "kamar worker was stopped by hand on desk, and its tasks with it")).toBe("kamar worker was stopped by hand on desk, and its tasks with it");
+  expect(await whyIn("en-US", "kamar worker was stopped by hand on desk, and its tasks with it")).toBe("kamar worker was stopped by hand on desk, and its work with it");
 });
 
 test("why a task stopped with rounds left is said in the apps' language", async () => {

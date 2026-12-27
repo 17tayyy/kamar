@@ -9,6 +9,7 @@ import { globs } from "~/work/glob";
 import { Lines } from "./BoardBits";
 import { Loading } from "./Loading";
 import { focus } from "./look";
+import { Unread } from "./WorkParts";
 
 interface CodeData {
   files: Patch[];
@@ -130,8 +131,8 @@ export function Code({ path, running }: { path: string; running: boolean }) {
   const [toggle] = useState(() => (p: string) => setToggled((was) => ({ ...was, [p]: !latest.current(p) })));
   if (error && !files)
     return (
-      <p className="wrap-anywhere text-app-red" role="alert">
-        {error}
+      <p role="alert">
+        <Unread why={error} />
       </p>
     );
   if (!files) return <Loading />;

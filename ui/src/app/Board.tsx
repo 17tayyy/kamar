@@ -11,7 +11,7 @@ import { usePhone } from "~/work/phone";
 import { Card, type Drag, type Setting } from "./BoardCard";
 import { BoardRow } from "./BoardRow";
 import { startIssue } from "./boardActions";
-import { focus, iconButton } from "./look";
+import { focus, iconButton, reviewLink } from "./look";
 import { note, type Noting } from "./noting";
 import { ideaToIssue } from "./ownActions";
 import { StateIcon, type Standing } from "./StateIcon";
@@ -80,6 +80,7 @@ export function BoardTop({ data }: { data: Board }) {
   const project = useStored(projectKey);
   const list = useStored(boardViewKey) === "list";
   const { working, waiting } = counts(ofProject(data, project));
+  const waits = waiting ? tn("board.waits", waiting) : t("board.none.waiting");
   const views = [
     { on: !list, to: "", label: t("board.columns"), icon: SquareKanban },
     { on: list, to: "list", label: t("board.list"), icon: ListChecks },
@@ -87,7 +88,7 @@ export function BoardTop({ data }: { data: Board }) {
   return (
     <>
       <span className="min-w-0 truncate text-app-mut text-app-sm" data-slot="board-summary">
-        {t("board.summary", { n: working, waits: waiting ? tn("board.waits", waiting) : t("board.none.waiting").toLowerCase() })}
+        {working ? t("board.summary", { n: working, waits: waiting ? waits : waits.toLowerCase() }) : waits}
       </span>
       <span className="flex-1" />
       <span aria-label={t("board.view")} className="flex shrink-0 gap-px rounded-app-row bg-app-soft p-0.5" role="group">
@@ -154,7 +155,7 @@ function Columns({ board, setting }: Whole) {
           <section
             aria-label={t(`board.${column}`)}
             className={cn(
-              "@container flex min-h-0 min-w-61.5 max-w-110 flex-1 flex-col rounded-[10px]",
+              "@container flex min-h-0 min-w-57.5 max-w-110 flex-1 flex-col rounded-app-main",
               takes && over && "bg-app-soft outline outline-app-line2 -outline-offset-1",
             )}
             data-board-column={column}
@@ -236,18 +237,11 @@ function NoteOne({ column }: { column: Column }) {
 }
 
 // Review goes through what waits, one at a time.
-function Review({ board }: { board: Board }) {
+function Review({ board, className }: { board: Board; className?: string }) {
   const first = firstWait(board);
   if (!first) return null;
   return (
-    <a
-      className={cn(
-        "flex h-6 shrink-0 items-center rounded-app-badge px-2 font-medium text-app-fg2 text-app-sm hover:bg-app-hov hover:text-app-fg phone:h-app-touch phone:border phone:border-app-line phone:px-3 phone:text-sm",
-        focus,
-      )}
-      data-slot="review"
-      {...link(first)}
-    >
+    <a className={cn(reviewLink, "phone:h-app-touch phone:border phone:border-app-line phone:px-3", focus, className)} data-slot="review" {...link(first)}>
       {t("detail.review")}
     </a>
   );
@@ -278,7 +272,7 @@ function Yesterday({ n }: { n: number }) {
   return (
     <a
       className={cn(
-        "flex h-8.5 shrink-0 items-center justify-center gap-1.5 rounded-lg font-medium text-app-mut hover:bg-app-hov hover:text-app-fg phone:h-app-touch [&>svg]:size-3.5",
+        "flex h-8.5 shrink-0 items-center justify-center gap-1.5 rounded-app-row font-medium text-app-mut hover:bg-app-hov hover:text-app-fg phone:h-app-touch [&>svg]:size-3.5",
         focus,
       )}
       data-slot="yesterday"
@@ -339,7 +333,7 @@ function PhoneColumns({ board, setting }: Whole) {
           >
             <span className="flex h-8.5 items-center gap-1.5 rounded-app-card bg-app-soft px-3 group-aria-selected:bg-app-primary">
               {t(`board.${c}`)}
-              {n[c] > 0 && <span className="tabular-nums opacity-60">{n[c]}</span>}
+              {n[c] > 0 && <span className="tabular-nums opacity-80">{n[c]}</span>}
             </span>
           </button>
         ))}
@@ -351,13 +345,13 @@ function PhoneColumns({ board, setting }: Whole) {
               {c === "ended" && waiting.length > 0 && (
                 <>
                   <div className="flex shrink-0 items-center justify-between gap-2 px-0.5">
-                    <h2 className="font-semibold text-[15px]">{tn("board.waitsHead", waiting.length)}</h2>
+                    <h2 className="font-semibold text-app-touch">{tn("board.waitsHead", waiting.length)}</h2>
                     <Review board={board} />
                   </div>
                   {waiting.map((p) => (
                     <Card key={keyOf(p)} placed={p} setting={{ ...setting, first: false }} />
                   ))}
-                  <h2 className="shrink-0 px-0.5 pt-2.5 font-semibold text-[15px]">{t("board.today")}</h2>
+                  <h2 className="shrink-0 px-0.5 pt-2.5 font-semibold text-app-touch">{t("board.today")}</h2>
                 </>
               )}
             </ColumnBody>
@@ -396,7 +390,7 @@ function Listed({ board, setting }: Whole) {
               </span>
               {t(`board.${column}`)}
               <span className="flex-1 font-normal text-app-mut text-app-sm tabular-nums">{cards.length - (column === "waiting" ? cards.filter(isUnder).length : 0)}</span>
-              {column === "waiting" && <Review board={board} />}
+              {column === "waiting" && <Review board={board} className="-me-2" />}
               <NoteOne column={column} />
             </h2>
             {drawn.map((p) => (

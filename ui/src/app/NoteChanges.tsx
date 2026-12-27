@@ -9,7 +9,7 @@ import { day } from "~/work/notes";
 import { focus, plainButton } from "./look";
 import { turnBack } from "./noteSaid";
 import { whoDid } from "./Past";
-import { box, H3, item } from "./WorkParts";
+import { box, H3, item, Unread } from "./WorkParts";
 
 const signs = { same: "", added: "+", removed: "−" };
 // near is how many lines around each one that changed are shown with it.
@@ -63,10 +63,10 @@ function Unfolded({ seq, address, gone }: { seq: number; address: string; gone?:
   const [going, setGoing] = useState(false);
   if (!data)
     return (
-      <div className="flex items-center gap-2 px-3 py-2 text-app-mut text-app-sm" role={error ? "alert" : "status"}>
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2 text-app-mut text-app-sm" role={error ? "alert" : "status"}>
         {error ? (
           <>
-            <span className="min-w-0 flex-1 wrap-anywhere">{error}</span>
+            <Unread why={error} />
             <button className={cn(plainButton, focus)} onClick={() => again(changeAsks(seq))} type="button">
               {t("gate.retry")}
             </button>

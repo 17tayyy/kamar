@@ -14,7 +14,7 @@ import { plain as unmarked } from "~/work/fold";
 import { ago } from "~/work/format";
 import { focus, mainButton, plainButton } from "./look";
 import { actPath } from "./land";
-import { box, field, H3, item, Point, prose } from "./WorkParts";
+import { box, field, H3, item, Point, prose, Unread } from "./WorkParts";
 
 // What GitHub has of the pull request of a work: its checks, whether it has conflicts, and what people say of it.
 
@@ -147,7 +147,7 @@ export function Talk({ pull, own }: { pull: Pull; own: boolean }) {
     <div data-talk="">
       {!data && error && (
         <p className="flex flex-wrap items-center gap-2 text-app-mut" role="alert">
-          <span className="wrap-anywhere">{error}</span>
+          <Unread why={error} />
           <button className={cn(plainButton, focus)} onClick={() => again(path)} type="button">
             {t("gate.retry")}
           </button>

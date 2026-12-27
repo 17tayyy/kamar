@@ -62,7 +62,7 @@ export function PanelTop({ page, where, standing, at, n, step, actions, close, p
           </>
         )}
         {standing && <StateIcon standing={standing} />}
-        {where}
+        {typeof where === "string" ? <span className="min-w-0 truncate">{where}</span> : where}
       </span>
       {at >= 0 && n > 1 && (
         <>

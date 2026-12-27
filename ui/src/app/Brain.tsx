@@ -110,9 +110,11 @@ function Words({ data, q = "" }: { data: BrainData; q?: string }) {
         type="search"
         value={words}
       />
-      <span className="shrink-0 whitespace-nowrap text-app-mut text-app-xs tabular-nums phone:hidden" data-brain-count="" title={since}>
-        {tn("knows.notes", data.notes)} · {tn("knows.used", data.used)}
-      </span>
+      {data.notes > 0 && (
+        <span className="shrink-0 whitespace-nowrap text-app-mut text-app-xs tabular-nums phone:hidden @max-[480px]:hidden" data-brain-count="" title={since}>
+          {tn("knows.notes", data.notes)} · {tn("knows.used", data.used)}
+        </span>
+      )}
     </div>
   );
 }
@@ -185,15 +187,21 @@ function Row({ row: r, frame, data }: { row: BrainRow; frame: FrameData; data?: 
       </span>
       <span className="flex shrink-0 items-center gap-2.5 phone:mt-0.5">
         {r.helped ? (
-          <span className="text-app-fg2 text-app-sm tabular-nums" data-helped={r.helped}>
-            {tn("knows.helped", r.helped)}
+          <span
+            className="text-app-fg2 text-app-sm tabular-nums not-phone:@max-[480px]:after:content-[attr(data-helped)]"
+            data-helped={r.helped}
+            title={tn("knows.helped", r.helped)}
+          >
+            <span className="not-phone:@max-[480px]:sr-only">{tn("knows.helped", r.helped)}</span>
           </span>
         ) : (
-          <span className="flex items-center gap-1 text-app-mut text-app-sm tabular-nums" data-used={r.used} title={used}>
-            <Bot aria-hidden="true" className="size-3.5" />
-            <span aria-hidden="true">{r.used}</span>
-            <span className="sr-only">{used}</span>
-          </span>
+          r.used > 0 && (
+            <span className="flex items-center gap-1 text-app-mut text-app-sm tabular-nums" data-used={r.used} title={used}>
+              <Bot aria-hidden="true" className="size-3.5" />
+              <span aria-hidden="true">{r.used}</span>
+              <span className="sr-only">{used}</span>
+            </span>
+          )
         )}
         <Whose frame={frame} of={r} />
       </span>
@@ -266,7 +274,7 @@ function LookedAt({ by, pick }: { by?: By; pick: (by?: By) => void }) {
     [undefined, ...lists].map((x) => (
       <button
         aria-checked={x === by}
-        className="flex min-h-8 w-full cursor-pointer items-center gap-2 whitespace-nowrap rounded-sm px-2 text-start text-sm outline-none hover:bg-accent focus-visible:bg-accent phone:h-app-touch"
+        className="whitespace-nowrap"
         data-by-choice={x ?? "recent"}
         key={x ?? "recent"}
         onClick={() => {
@@ -373,12 +381,12 @@ export function BrainPage({ data, frame }: { data: BrainData; frame: FrameData }
   return (
     <div
       // relative: what only a screen reader reads is out of the flow, and would make the frame around scroll too.
-      className="relative flex min-h-0 flex-1 flex-col overflow-y-auto text-app [overflow-anchor:none]"
+      className="@container relative flex min-h-0 flex-1 flex-col overflow-y-auto text-app [overflow-anchor:none]"
       data-brain=""
       onScroll={scrolled}
       ref={page}
     >
-      <div className="@container mx-auto w-full max-w-270 px-8 pt-6.5 pb-10 phone:px-4 phone:pt-1">
+      <div className="@container mx-auto w-full max-w-270 px-8 @max-[544px]:px-4 pt-6.5 pb-10 phone:px-4 phone:pt-1">
         <Words data={data} q={ask.q} />
         {project
           ? // Its mark alone would say nothing: the header already names the project.
@@ -407,7 +415,7 @@ export function BrainPage({ data, frame }: { data: BrainData; frame: FrameData }
               {([undefined, ...kinds] as const).map((k) => (
                 <button aria-pressed={ask.kind === k} className={pill} data-brain-kind={k ?? "all"} key={k ?? "all"} onClick={() => go({ ...ask, kind: k })} type="button">
                   {t(k ? `knows.${k}` : "knows.all")}
-                  <span className="text-app-sm tabular-nums opacity-80">{k ? countOf(data.kinds, k) : all}</span>
+                  <span className="text-app-sm tabular-nums">{k ? countOf(data.kinds, k) : all}</span>
                 </button>
               ))}
             </div>

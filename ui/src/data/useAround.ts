@@ -25,6 +25,6 @@ export function useAround(path: string, waiting: number, paused: boolean) {
     if (moved(address) !== address) navigate(address, true);
   }, [address]);
   useEffect(() => {
-    document.title = waiting > 0 ? `(${waiting}) Kamar` : "Kamar";
+    document.title = waiting > 0 ? `(${waiting}) kamar` : "kamar";
   }, [waiting]);
 }

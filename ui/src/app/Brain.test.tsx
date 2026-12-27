@@ -210,6 +210,8 @@ test("the page comes whole with one request, with its cards, its filter and its 
   expect(groups()).toEqual(["Today2", "Yesterday1", "This week1", "Last week"]);
   expect(rowOf(limit)!.textContent).toContain("Watch outAbout limitWhat limit says.");
   expect(rowOf(limit)!.querySelector<HTMLElement>("[data-used]")!.title).toBe("3 pieces of work had it");
+  // One that no work has had says no 0.
+  expect(rowOf(coupons)!.querySelector("[data-used]")).toBeNull();
   expect($("[data-brain-changes]")!.getAttribute("aria-pressed")).toBe("false");
   expect($("[data-brain-health]")!.getAttribute("href")).toBe("/settings/brain?view=health");
   // The name of a file is not said in the page.

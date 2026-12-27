@@ -56,7 +56,7 @@ export interface Drag {
 const foot = "flex min-h-4.5 min-w-0 items-center gap-2 text-app-mut text-app-xs phone:text-app";
 // over is what can be pressed by itself in a card, over the link that covers all of it.
 const over = "relative z-2";
-const quick = "grid h-5.5 w-6 cursor-pointer place-items-center rounded-[5px] text-app-mut hover:bg-app-hov hover:text-app-fg [&>svg]:size-3.25";
+const quick = "grid h-5.5 w-6 cursor-pointer place-items-center rounded-app-badge text-app-mut hover:bg-app-hov hover:text-app-fg [&>svg]:size-3.25";
 
 // The one thing done most with a card has its own button beside that of the menu, under the pointer.
 const quickly: Partial<Record<Action["does"], typeof Play>> = { issue: CircleDot, start: Play, stop: Square };
@@ -104,7 +104,9 @@ export function Card({ placed, setting, drag }: { placed: Placed; setting: Setti
       aria-current={isOpen || undefined}
       className={cn(
         "group relative isolate flex w-full shrink-0 flex-col gap-1.75 rounded-app-card border border-app-line px-2.75 pt-2.25 pb-2.5 hover:border-app-line2 has-[[data-title]:focus-visible]:outline-2 has-[[data-title]:focus-visible]:outline-app-on phone:gap-2.25 phone:rounded-app-main phone:px-3.25 phone:py-3 phone:text-[15px]",
-        queued ? "border-dashed" : "bg-app-card shadow-app",
+        !queued && "bg-app-card shadow-app",
+        // Open, its edge is that of the one chosen: dashes beside the ring leave it full of holes.
+        queued && !isOpen && "border-dashed",
         drags && "active:cursor-grabbing",
         isOpen && "border-app-fg ring-1 ring-app-fg hover:border-app-fg",
       )}
@@ -218,12 +220,13 @@ function WorkFoot({ work }: { work: BoardWork }) {
     <>
       <Doing className="h-6.5 rounded-app-badge bg-app-soft px-2 text-app-fg2 text-app-xs phone:h-8 phone:text-app" work={work} />
       <Steps phase={work.phase} />
-      <div className={foot}>
+      <div className={cn(foot, "flex-wrap")}>
         <span className="shrink-0 font-medium text-app-amber">{t(`frame.phase.${work.phase || "setup"}`)}</span>
         {(work.round || 0) > 1 && <span className="shrink-0">{t("board.round", { n: work.round! })}</span>}
-        <span className="flex-1" />
-        <Lines added={work.additions} taken={work.deletions} />
-        <MachineOf machine={work.machine} />
+        <span className="ml-auto flex min-w-0 items-center gap-2">
+          <Lines added={work.additions} taken={work.deletions} />
+          <MachineOf machine={work.machine} />
+        </span>
       </div>
     </>
   );

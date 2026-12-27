@@ -113,7 +113,7 @@ const undo = () =>
   );
 const at = () => location.pathname + location.search + location.hash;
 const said = (path: string) => sent.filter(([p]) => p === path).map(([, body]) => body);
-const slots = (name: string) => `[aria-label="Tasks at once on ${name}"]`;
+const slots = (name: string) => `[aria-label="Pieces of work at once on ${name}"]`;
 const memory = (name: string) => `[aria-label="Memory at most on ${name}"]`;
 // tell is what kamar answers from now on, heard as when something changed there.
 const tell = async (to: (c: ComputersNow) => void) => {
@@ -144,7 +144,7 @@ test("an account in two computers is one row by its email, and without it each f
   const rows = all('[data-accounts] [data-row^="account-"]');
   expect(rows.map((r) => r.dataset.row)).toEqual(["account-ada@example.com", "account-team@example.com", "account-:~/.claude-old", "account-desk:~/.claude-old"]);
   expect(rows[0].textContent).toContain("On kamar's server and desk");
-  expect(rows[0].textContent).toContain("the tasks spend it on kamar's server and desk");
+  expect(rows[0].textContent).toContain("the work spends it on kamar's server and desk");
   expect(rows[1].textContent).toContain("On kamar's server");
   expect(rows[1].textContent).not.toContain("spend it");
   // Its week and its five hours, with when each starts again, as at the foot of the bar.
@@ -413,7 +413,7 @@ test("another is connected with a command, and one is removed after saying what 
 
   await click(row("computer-desk") + " [data-do=remove]");
   expect($("[data-removing]")!.textContent).toContain("«Fix the cart»");
-  expect($("[data-removing]")!.textContent).toContain("2 tasks wait for it");
+  expect($("[data-removing]")!.textContent).toContain("2 pieces of work wait for it");
   await click("[data-do=remove-now]");
   expect([$(row("computer-desk")), $(row("place-desk"))]).toEqual([null, null]);
   await undo();
@@ -441,7 +441,7 @@ test("one that is off, one paused, one with an old kamar and one only for sessio
   expect(says("computer-attic")).toContain("Off");
   expect(says("computer-attic")).toContain("are the last it said");
   expect(says("computer-desk")).toContain("until you start it again");
-  expect(says("computer-laptop")).toContain("Only for your sessions: it takes no tasks");
+  expect(says("computer-laptop")).toContain("Only for your sessions: it takes no work");
   expect($(row("computer-laptop") + " input")).toBeNull();
   expect($(row("computer-shed") + " [data-problem=memory]")!.textContent).toContain("sudo loginctl enable-linger ada");
   expect(says("autostart-fallback")).toContain("One that is paused is not off");

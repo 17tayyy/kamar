@@ -13,7 +13,7 @@ import { usePhone } from "~/work/phone";
 import { Clock, EndedAt, Lines, Risk } from "./BoardBits";
 import { BoardMenu } from "./BoardMenu";
 import { FilterRow, FilterTop, Pick } from "./Filter";
-import { focus } from "./look";
+import { focus, reviewLink } from "./look";
 import { Older } from "./Older";
 import { ProjectMark } from "./ProjectMark";
 import { actionsOfRow, loadOlder, showBots, showFilter, useShown, useView } from "./prsView";
@@ -28,9 +28,13 @@ export function missOf({ code, detail = "" }: { code: string; detail?: string })
   return code === "size" ? t("inbox.am.no.size", { lines, max }) : t(`inbox.am.no.${code}` as Key, { path: detail, state: detail });
 }
 
-// lineOf is the one sentence a row says.
-export function lineOf(r: PrRow): string {
-  if (r.state === "merged") return [t(r.alone ? "prs.alone" : "prs.person"), r.ships && t(`prs.${r.ships}`), undoneOf(r)].filter(Boolean).join(" · ");
+// lineOf is the one sentence a row says. On a phone it is cut, so a merged one says first where it is.
+export function lineOf(r: PrRow, phone = false): string {
+  if (r.state === "merged") {
+    const who = t(r.alone ? "prs.alone" : "prs.person");
+    const where = [undoneOf(r), r.ships && t(`prs.${r.ships}`)];
+    return (phone ? [...where, who] : [who, ...where.reverse()]).filter(Boolean).join(" · ");
+  }
   if (r.task_state === "queued") return t("prs.queued");
   if (r.task_state === "waiting") return t("prs.asks");
   if (r.task_state === "stopping") return t("prs.stopping");
@@ -71,6 +75,9 @@ function iconOf(r: PrRow, group: PrGroup): [LucideIcon, string] {
   return r.stopped ? [GitPullRequest, "text-app-red"] : [GitPullRequest, "text-app-green"];
 }
 
+// What leaves a row in a list made narrow by what is open beside it. A phone has its own way of showing it.
+const narrow = "not-phone:@max-[600px]:hidden";
+
 function Row({ row: r, group, frame, open }: { row: PrRow; group: PrGroup; frame: FrameData; open: boolean }) {
   const address = useAddress();
   const phone = usePhone();
@@ -86,7 +93,7 @@ function Row({ row: r, group, frame, open }: { row: PrRow; group: PrGroup; frame
     </span>
   );
   const overlaps = !!r.overlaps?.length && (
-    <span className={cn(small, "text-app-amber")} data-overlaps="" title={t("prs.overlaps", { n: r.overlaps.join(", ") })}>
+    <span className={cn(small, narrow, "text-app-amber")} data-overlaps="" title={t("prs.overlaps", { n: r.overlaps.join(", ") })}>
       <Layers aria-hidden="true" />
       <span aria-hidden="true">{r.overlaps[0]}</span>
       <span className="sr-only">{t("prs.overlaps", { n: r.overlaps.join(", ") })}</span>
@@ -94,14 +101,18 @@ function Row({ row: r, group, frame, open }: { row: PrRow; group: PrGroup; frame
   );
   // On a phone there is only room for the checks that fail.
   const checks = (r.checks || r.red) && (!phone || red) && (
-    <span className={cn(small, red ? "text-app-red" : "[&_svg]:text-app-green")} data-checks={red ? "red" : "ok"} title={t(r.red ? "prs.red" : "prs.checks")}>
+    <span className={cn(small, red ? "text-app-red" : cn(narrow, "[&_svg]:text-app-green"))} data-checks={red ? "red" : "ok"} title={t(r.red ? "prs.red" : "prs.checks")}>
       <Check aria-hidden="true" />
-      {r.checks ? <span className="phone:sr-only">{t("detail.at", { n: r.checks.passed, of: r.checks.of })}</span> : <span className="sr-only">{t("prs.red")}</span>}
+      {r.checks ? (
+        <span className="phone:sr-only @max-[600px]:sr-only">{t("detail.at", { n: r.checks.passed, of: r.checks.of })}</span>
+      ) : (
+        <span className="sr-only">{t("prs.red")}</span>
+      )}
     </span>
   );
   const says = (
     <span className="min-w-0 truncate" data-line="">
-      {[r.number, lineOf(r)].filter(Boolean).join(" · ")}
+      {[r.number, lineOf(r, phone)].filter(Boolean).join(" · ")}
     </span>
   );
   const when = (
@@ -113,7 +124,7 @@ function Row({ row: r, group, frame, open }: { row: PrRow; group: PrGroup; frame
     <a
       aria-current={open || undefined}
       className={cn(
-        "flex min-h-10 min-w-0 items-center gap-2.5 border-app-line border-b px-4.5 py-1.25 hover:bg-app-hov aria-[current=true]:bg-app-sel phone:min-h-13 phone:items-start phone:px-4 phone:py-2.75",
+        "flex min-h-10 min-w-0 items-center gap-2.5 border-app-line border-b px-4.5 py-1.25 hover:bg-app-hov aria-[current=true]:bg-app-sel aria-[current=true]:[--app-track:var(--app-line2)] phone:min-h-13 phone:items-start phone:px-4 phone:py-2.75",
         focus,
         "focus-visible:-outline-offset-2",
       )}
@@ -124,7 +135,9 @@ function Row({ row: r, group, frame, open }: { row: PrRow; group: PrGroup; frame
       <Icon aria-hidden="true" className={cn("size-3.5 shrink-0 phone:mt-1", color)} />
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-1.75 phone:items-start">
-          <span className="truncate font-medium phone:line-clamp-2 phone:whitespace-normal phone:text-app-touch">{unmarked(r.title)}</span>
+          <span className="truncate font-medium phone:line-clamp-2 phone:whitespace-normal phone:text-app-touch" data-title="">
+            {unmarked(r.title)}
+          </span>
           {r.state === "draft" && group === "others" && (
             <span className="shrink-0 rounded-app-badge border border-app-line px-1.25 text-app-2xs text-app-mut leading-4 phone:mt-0.75">{t("prs.draft")}</span>
           )}
@@ -145,8 +158,13 @@ function Row({ row: r, group, frame, open }: { row: PrRow; group: PrGroup; frame
         <span className="flex shrink-0 items-center gap-3.5 text-app-mut text-app-sm">
           {overlaps}
           {checks}
-          <Lines added={r.additions} taken={r.deletions} />
-          {r.risk && <Risk level={r.risk} />}
+          <span className={cn("flex", narrow)}>
+            <Lines added={r.additions} taken={r.deletions} />
+          </span>
+          {/* Its place is kept where kamar gives no risk, so that the lines of all the rows are in one column. */}
+          <span className={cn("flex min-w-3.25", narrow)} data-risk-slot="">
+            {r.risk && <Risk level={r.risk} />}
+          </span>
           {mark}
         </span>
       )}
@@ -157,11 +175,11 @@ function Row({ row: r, group, frame, open }: { row: PrRow; group: PrGroup; frame
 
 function Header({ icon: Icon, color, title, n, note, children }: { icon?: LucideIcon; color?: string; title: string; n?: number; note?: string; children?: ReactNode }) {
   return (
-    <h2 className="sticky top-0 z-10 flex h-8.5 items-center gap-2 border-app-line border-b bg-app-soft px-4.5 font-semibold text-app-sm phone:h-9.5 phone:px-4 phone:text-app-touch">
+    <h2 className="sticky top-0 z-10 flex h-8.5 items-center gap-2 border-app-line border-b bg-app-soft px-4.5 font-semibold phone:h-9.5 phone:px-4 phone:text-app-touch">
       {Icon && <Icon aria-hidden="true" className={cn("size-3.5 shrink-0", color)} />}
       <span className="truncate">{title}</span>
-      {!!n && <span className="font-medium text-app-mut text-app-xs tabular-nums">{n}</span>}
-      {note && <span className="font-normal text-app-mut text-app-xs">{note}</span>}
+      {!!n && <span className="font-normal text-app-mut text-app-sm tabular-nums">{n}</span>}
+      {note && <span className="font-normal text-app-mut text-app-sm">{note}</span>}
       <span className="flex-1" />
       {children}
     </h2>
@@ -203,10 +221,10 @@ export function PrsPage({ data: all, frame }: { data: Prs; frame: FrameData }) {
     return out;
   }, [data.merged, together]);
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto text-app" data-prs="">
+    <div className="@container flex min-h-0 flex-1 flex-col overflow-y-auto text-app" data-prs="">
       {(filtering || filtered) && <PrsFilter data={all} filter={filter} />}
       {!data.yours.length && !filtered && (
-        <p className="mx-4.5 my-4 rounded-app-card border border-app-line border-dashed px-4 py-6 text-center text-app-mut phone:mx-4" data-empty="">
+        <p className="mx-4.5 my-4 rounded-app-card border border-app-line2 border-dashed px-4 py-8 text-center text-app-mut phone:mx-4" data-empty="">
           {t(some ? "prs.none" : "prs.noneAtAll")}
         </p>
       )}
@@ -214,11 +232,7 @@ export function PrsPage({ data: all, frame }: { data: Prs; frame: FrameData }) {
       {data.yours.length > 0 && (
         <section data-group="yours">
           <Header color="text-app-green" icon={GitPullRequest} n={data.yours.length} title={t("prs.yours")}>
-            <a
-              className={cn("shrink-0 font-medium text-app-fg2 hover:text-app-fg", focus)}
-              data-review=""
-              {...link(prsAddress(filter, { work: idOf(data.yours[0]), review: true }))}
-            >
+            <a className={cn(reviewLink, "-me-2", focus)} data-review="" {...link(prsAddress(filter, { work: idOf(data.yours[0]), review: true }))}>
               {t("detail.review")}
             </a>
           </Header>

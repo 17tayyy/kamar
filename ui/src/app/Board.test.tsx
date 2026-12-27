@@ -441,6 +441,15 @@ test("stopping a task and taking one out of the queue show at once, or go back",
   expect(cards("working")).toEqual(["r1", "q1"]);
 });
 
+test("one of the queue has no dashes while it is open, under the edge of the one chosen", async () => {
+  answers["/tasks/q1"] = { id: "q1", state: "queued", task: "Sizes in gray", repo: "acme/blog", machine: "desk" };
+  await open();
+  expect(card("q1").className).toContain("border-dashed");
+  await click(card("q1").querySelector<HTMLElement>("[data-title]"));
+  expect(card("q1").getAttribute("aria-current")).toBe("true");
+  expect(card("q1").className).not.toContain("border-dashed");
+});
+
 test("a task moved to another computer says it at once, or goes back", async () => {
   answers["/tasks/q1"] = { id: "q1", state: "queued", task: "Sizes in gray", repo: "acme/blog", machine: "desk" };
   await open();
@@ -545,6 +554,11 @@ test("one left to go in on its own waits for nobody on the board, and can be tak
   expect(waits()).toContain("3");
   expect(bar()).toContain("3");
   expect(await menuOf("p1")).toEqual(["open", "hold", "link"]);
+  // In the list it is said beside the title, out of the facts, which have no room for it.
+  await act(async () => $('[title="List"]')!.click());
+  expect(card("p1").querySelector("h3")!.nextElementSibling!.textContent).toBe("Goes in on its own once its checks end");
+  expect(card("p1").querySelector("[data-facts]")!.textContent).not.toContain("Goes in on its own");
+  await act(async () => $('[title="Columns"]')!.click());
   // What the user does shows before kamar answers.
   delete answers["/board"];
   delete answers["/frame"];
@@ -808,6 +822,8 @@ test("an empty board says so in each column, and why the issues could not be rea
   }))
     expect(column(name).textContent).toContain(words);
   expect(column("issues").textContent).toContain("The issues of GitHub could not be read: bad token");
+  // With nothing running, the header does not count it.
+  expect($('[data-slot="board-summary"]')?.textContent).toBe("Nothing waits for you");
 });
 
 test("the board opens whole with what the device kept, before kamar answers", async () => {

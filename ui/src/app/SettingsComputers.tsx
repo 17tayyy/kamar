@@ -11,7 +11,7 @@ import { cn } from "~/lib/utils";
 import { ago, at } from "~/work/format";
 import { Segs } from "./AutoFields";
 import { forgetRuns, move, pause, removeComputer, resume, saveRuns, takeAll, takeRepo } from "./computersSave";
-import { focus, iconButton, mainButton } from "./look";
+import { choices, focus, iconButton, mainButton } from "./look";
 import { Do, Line, Mark } from "./SettingsBits";
 import { picks, Written } from "./SettingsFields";
 import { block, h3, Read, Says } from "./SettingsRow";
@@ -314,7 +314,7 @@ export function OneComputer({ s, now }: { s: SettingNow; now: ComputersNow }) {
   const names = now.machines.filter((m) => takesWork(m) || m.name === value).map((m) => m.name);
   const fixed = s.options ?? [""];
   const options = [...fixed.map((o) => ({ value: o, label: says(o) })), ...[...new Set([...names, value])].filter((n) => !fixed.includes(n)).map((n) => ({ value: n, label: n }))];
-  return <Select align="right" className={picks} label={label} onChange={(v) => v !== value && void saveSetting(s, v)} options={options} value={value} />;
+  return <Select align="right" className={picks} popup={choices} label={label} onChange={(v) => v !== value && void saveSetting(s, v)} options={options} value={value} />;
 }
 
 function Check({ on, set, name, children }: { on: boolean; set: () => void; name: string; children: ReactNode }) {

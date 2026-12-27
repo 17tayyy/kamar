@@ -282,6 +282,18 @@ test("F gives it the whole page and Escape closes it, and on a phone it takes al
   expect(panel()?.dataset.wide).toBeUndefined();
 });
 
+test("the open tab comes into sight where they do not all fit", async () => {
+  const at = { left: 0, width: 0 };
+  const rects = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const tab = this.getAttribute("data-work-tab");
+    return { ...at, ...(tab ? { left: tabs().indexOf(tab) * 100, width: 100 } : { width: 300 }) } as DOMRect;
+  });
+  await open("/?work=w3&tab=session");
+  rects.mockRestore();
+  const strip = panel()!.querySelector('[role="tablist"]')!;
+  expect(strip.scrollLeft).toBe(tabs().indexOf("session") * 100 + 50 - 150);
+});
+
 test("a round says how much each finding matters in words, or as it comes when it is not known", async () => {
   const findings = ["blocker", "major", "minor", "nit"].map((severity) => ({ file: "cart.ts", line: 3, severity, problem: "It is " + severity }));
   answers["/work/w3"] = { task: { ...works.w3.task, rounds: [round, { ...round, number: 2, review: { approved: false, summary: "Not yet.", findings } }] } };

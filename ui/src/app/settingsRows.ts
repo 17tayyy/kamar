@@ -110,8 +110,7 @@ const folds: Record<Catalogued, [Key | undefined, string[]][]> = {
   notices: [
     ["set.g.types", ["notify.on."]],
     ["set.g.releases", ["notify.release."]],
-    ["set.g.webhook", ["notify.webhook."]],
-    ["set.g.system", ["notify.desktop."]],
+    ["set.g.elsewhere", ["notify.webhook.", "notify.desktop."]],
     ["set.g.contact", ["notify.contact"]],
   ],
   accounts: [["set.a.chats", ["chat.claude_config"]]],

@@ -29,12 +29,11 @@ import { Lines, Rounds } from "./BoardBits";
 import { BoardMenu } from "./BoardMenu";
 import { FilterRow, FilterTop, Pick } from "./Filter";
 import { actionsOfRow, dayIn, goToDay, loadOlder, openAt, showFilter, standingOfKind, unfold, useDays, useHold, useView } from "./historyView";
-import { focus } from "./look";
+import { box, focus } from "./look";
 import { Older } from "./Older";
 import { ProjectMark } from "./ProjectMark";
 import { StateIcon } from "./StateIcon";
 
-const box = "overflow-hidden rounded-app-card border border-app-line bg-app-card shadow-app";
 const line =
   "flex w-full min-w-0 items-center gap-2.5 border-app-line border-b px-3.5 py-1.75 text-start last:border-b-0 hover:bg-app-hov aria-[current=true]:bg-app-sel phone:items-start phone:px-3.25 phone:py-2.75";
 
@@ -63,8 +62,12 @@ const chips: Record<Kind, string> = {
   done: "bg-app-green-soft text-app-green",
 };
 
+// Beside something open its icon alone says it, and the title keeps the room.
 const KindChip = ({ kind }: { kind: Kind }) => (
-  <span className={cn("inline-flex h-5 shrink-0 items-center rounded-[5px] px-1.5 font-medium text-app-xs phone:h-5.75", chips[kind])} data-kind={kind}>
+  <span
+    className={cn("not-phone:@max-[480px]:hidden inline-flex h-5 shrink-0 items-center rounded-app-badge px-1.5 font-medium text-app-xs phone:h-5.75", chips[kind])}
+    data-kind={kind}
+  >
     {t(`history.kind.${kind}`)}
   </span>
 );
@@ -192,7 +195,7 @@ export function Said({ r, title, frame, children }: { r: HistoryRow; title: stri
           </span>
           {children}
           {!phone && kind !== "production" && <KindChip kind={kind} />}
-          {!phone && more && <span className="shrink-0 text-app-mut text-app-sm">{more}</span>}
+          {!phone && more && <span className="shrink-0 text-app-mut text-app-sm @max-[480px]:hidden">{more}</span>}
         </span>
         {phone && (
           <span className="mt-0.75 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.75 text-app-mut text-app">
@@ -220,14 +223,14 @@ function Facts({ r, frame }: { r: HistoryRow; frame: FrameData }) {
           </span>
         )}
       </span>
-      <span className={cn(column, "w-21")}>
+      <span className={cn(column, "min-w-21")}>
         <Rounds n={r.rounds} />
       </span>
-      <span className={cn(column, "w-19")}>
+      <span className={cn(column, "min-w-19")}>
         <Lines added={r.additions || 0} taken={r.deletions || 0} />
       </span>
-      <span className={cn(column, "w-18")}>{!!r.worked && <span title={t("board.took")}>{took(r.worked)}</span>}</span>
-      <span className={cn(column, "w-16.5")} data-cost="">
+      <span className={cn(column, "min-w-18")}>{!!r.worked && <span title={t("board.took")}>{took(r.worked)}</span>}</span>
+      <span className={cn(column, "min-w-16.5")} data-cost="">
         {r.cost_usd !== undefined && <span title={t("history.cost")}>{usd(r.cost_usd)}</span>}
       </span>
       <span className="grid w-4">
@@ -294,7 +297,7 @@ function Bars({ bars, day }: { bars: HistoryHead[]; day: string }) {
   return (
     <section data-bars="">
       <div className="mb-2.5 flex flex-wrap items-center gap-x-3.5 gap-y-1">
-        <h2 className="flex-1 whitespace-nowrap font-semibold">{t("history.twoWeeks")}</h2>
+        <h2 className="flex-1 whitespace-nowrap font-semibold phone:text-app-touch">{t("history.twoWeeks")}</h2>
         <span className="flex gap-3.5 text-app-mut text-app-sm">
           <Legend color="bg-app-chart">{t("history.ended")}</Legend>
           <Legend color="bg-app-chart-red">{t("history.notOut")}</Legend>
@@ -309,7 +312,7 @@ function Bars({ bars, day }: { bars: HistoryHead[]; day: string }) {
             <button
               aria-label={says}
               aria-pressed={b.day === day}
-              className={cn("flex min-w-0 flex-1 cursor-pointer flex-col items-center rounded-[5px] hover:bg-app-hov aria-pressed:bg-app-sel", focus)}
+              className={cn("flex min-w-0 flex-1 cursor-pointer flex-col items-center rounded-app-badge hover:bg-app-hov aria-pressed:bg-app-sel", focus)}
               data-bar={b.day}
               key={b.day}
               onClick={() => goToDay(b.day)}
@@ -317,7 +320,12 @@ function Bars({ bars, day }: { bars: HistoryHead[]; day: string }) {
               type="button"
             >
               <span className="flex w-full flex-1 flex-col items-center justify-end border-app-line border-b">
-                {b.works > 0 && (i > 11 || b.works === most) && <span className="mb-px font-medium text-2xs text-app-fg2 tabular-nums">{b.works}</span>}
+                {/* Two numbers of more than three digits side by side do not fit with little room: only that of today is over its bar. */}
+                {b.works > 0 && (i > 11 || b.works === most) && (
+                  <span className={cn("mb-px font-medium text-2xs text-app-fg2 tabular-nums", b.works > 999 && i !== 13 && "@max-[800px]:hidden")} data-total="">
+                    {b.works}
+                  </span>
+                )}
                 {b.works > b.failed && <i aria-hidden="true" className="block w-[min(22px,58%)] rounded-t bg-app-chart" style={{ height: high(b.works - b.failed) }} />}
                 {b.failed > 0 && (
                   <i
@@ -327,8 +335,15 @@ function Bars({ bars, day }: { bars: HistoryHead[]; day: string }) {
                   />
                 )}
               </span>
-              {/* With little room every other day has its date, today among them. */}
-              <span className={cn("whitespace-nowrap py-0.75 text-2xs text-app-mut tabular-nums", i % 2 === 0 && "@max-[800px]:invisible")} data-under="">
+              {/* With little room every other day has its date, today among them, and one in four beside something open. */}
+              <span
+                className={cn(
+                  "whitespace-nowrap py-0.75 text-2xs text-app-mut tabular-nums",
+                  i % 2 === 0 && "@max-[800px]:invisible",
+                  i % 4 === 3 && "not-phone:@max-[480px]:invisible",
+                )}
+                data-under=""
+              >
                 {under}
               </span>
             </button>
@@ -345,7 +360,7 @@ function Filters({ counts, filter }: { counts: NonNullable<History["counts"]>; f
   const shown = filters.filter((f) => counts[f] > 0 || filter.filter === f);
   if (!shown.length) return null;
   return (
-    <div className="-mx-2.25 mt-5.5 -mb-2.5 overflow-x-auto phone:-mx-3 [scrollbar-width:none]">
+    <div className="-mx-2.25 mt-5.5 -mb-2.5 overflow-x-auto first:mt-0 phone:-mx-3 [scrollbar-width:none]">
       <div aria-label={t("history.filters")} className="flex w-max gap-px" role="group">
         {([undefined, ...shown] as const).map((f) => (
           <button
@@ -361,7 +376,7 @@ function Filters({ counts, filter }: { counts: NonNullable<History["counts"]>; f
             type="button"
           >
             {t(f ? `history.filter.${f}` : "history.all")}
-            {f && <span className="text-app-sm tabular-nums opacity-80">{counts[f]}</span>}
+            {f && <span className="text-app-sm tabular-nums">{counts[f]}</span>}
           </button>
         ))}
       </div>
@@ -411,7 +426,7 @@ function Release({ release: r, frame }: { release: HistoryRelease; frame: FrameD
       </div>
       {r.todo.length > 0 && (
         <>
-          <h3 className="mt-3.5 mb-2 font-semibold text-app-sm">{t("history.todo")}</h3>
+          <h3 className="mt-3.5 mb-2 font-semibold text-app-sm phone:text-app-touch">{t("history.todo")}</h3>
           <ul className={box}>
             {r.todo.map((x) => (
               <li className="flex min-h-9.5 items-start gap-2.5 border-app-line border-b px-3.5 py-2 last:border-b-0 phone:min-h-app-touch phone:items-center" key={x.item}>
@@ -422,7 +437,7 @@ function Release({ release: r, frame }: { release: HistoryRelease; frame: FrameD
                   onClick={() => checkTodo(r.repo, x)}
                   type="button"
                 >
-                  <span className="grid size-4 place-items-center rounded-[4.5px] border border-app-line2 text-transparent group-hover:border-app-mut group-hover:text-app-mut">
+                  <span className="grid size-4 place-items-center rounded-app-mark border border-app-line2 text-transparent group-hover:border-app-mut group-hover:text-app-mut">
                     <Check className="size-3" />
                   </span>
                 </button>
@@ -437,7 +452,7 @@ function Release({ release: r, frame }: { release: HistoryRelease; frame: FrameD
 }
 
 const Nothing = ({ children, hint }: { children: string; hint?: string }) => (
-  <div className="mt-7 rounded-app-card border border-app-line2 border-dashed px-4 py-8 text-center text-app-mut" data-empty="">
+  <div className="mt-7 rounded-app-card border border-app-line2 border-dashed px-4 py-8 text-center text-app-mut first:mt-0" data-empty="">
     <p>{children}</p>
     {hint && <p className="mt-1 text-app-sm">{hint}</p>}
   </div>
@@ -481,7 +496,7 @@ export function HistoryPage({ data, frame }: { data: History; frame: FrameData }
   return (
     <div
       // relative: what only a screen reader reads is out of the flow, and would make the frame around scroll too.
-      className="relative flex min-h-0 flex-1 flex-col overflow-y-auto text-app [overflow-anchor:none]"
+      className="@container relative flex min-h-0 flex-1 flex-col overflow-y-auto text-app [overflow-anchor:none]"
       data-history=""
       onScroll={scrolled}
       ref={page}
@@ -491,7 +506,7 @@ export function HistoryPage({ data, frame }: { data: History; frame: FrameData }
           <Pick all={t("prs.allRepos")} go={(repo) => go({ ...filter, repo })} label={t("prs.repo")} of={repos} value={filter.repo} />
         </FilterRow>
       )}
-      <div className="@container mx-auto w-full max-w-270 px-8 pt-6.5 pb-17.5 phone:px-4 phone:pt-1 phone:pb-10">
+      <div className="@container mx-auto w-full max-w-270 px-8 @max-[544px]:px-4 pt-6.5 pb-17.5 phone:px-4 phone:pt-1 phone:pb-10">
         {bars.some((b) => b.works > 0) && <Bars bars={bars} day={day} />}
         {data.counts && <Filters counts={data.counts} filter={filter} />}
         {data.releases && day && !waited && <None says={none} />}

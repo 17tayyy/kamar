@@ -288,10 +288,10 @@ const en = {
   "gate.unreachableTitle": "kamar does not answer",
   "gate.unreachable": "Check that kamar serve is running, and try again.",
   "gate.retry": "Try again",
-  "version.new": "Kamar was updated",
+  "version.new": "kamar was updated",
   "version.newSub": "The page loads the new version once you leave what you are writing.",
   "broken.title": "This page did not load",
-  "broken.text": "Kamar may have updated itself since the app opened: load it again.",
+  "broken.text": "kamar may have updated itself since the app opened: load it again.",
   "broken.reload": "Reload",
 };
 
@@ -564,8 +564,8 @@ const es: Record<Key, string> = {
   "live.off": "Sin conexión con kamar: lo que ves puede ser antiguo.",
   "gate.unreachableTitle": "kamar no responde",
   "gate.unreachable": "Comprueba que kamar serve está en marcha y vuelve a intentarlo.",
-  "gate.retry": "Reintentar",
-  "version.new": "Kamar se ha actualizado",
+  "gate.retry": "Volver a intentarlo",
+  "version.new": "kamar se ha actualizado",
   "version.newSub": "La página cargará la versión nueva cuando dejes lo que estás escribiendo.",
   "broken.title": "Esta página no se ha cargado",
   "broken.text": "Puede que kamar se haya actualizado desde que abriste la app: vuelve a cargarla.",

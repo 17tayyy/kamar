@@ -323,6 +323,27 @@ test("going through them only passes by those that wait for the user", async () 
   expect(panel()?.dataset.work).toBe("t2");
 });
 
+test("a conversation that did not come says so in the words of the app, and then as GitHub did", async () => {
+  const fetched = globalThis.fetch;
+  const path = "/pulls/acme/shop/4/activity";
+  let down = true;
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) =>
+    url === "/api" + path && down ? Response.json({ error: "github: reading acme/shop#4: 404" }, { status: 502 }) : fetched(url, init),
+  );
+  await open("/pulls?work=acme/shop/4");
+  await settle(20);
+  await click($('[data-work-tab="talk"]'));
+  const said = $("[data-talk] [role=alert]")!;
+  expect([...said.querySelectorAll("span > span")].map((s) => s.textContent)).toEqual(["This did not load", "github: reading acme/shop#4: 404"]);
+  // On a phone the button goes under it, and does not leave a long error half the row.
+  expect(said.className).toContain("flex-wrap");
+  expect(said.querySelector(":scope > span")?.className).toContain("basis-60");
+  down = false;
+  await click(said.querySelector("button"));
+  await settle(20);
+  expect($("[data-talk]")?.textContent).toContain("Looks fine");
+});
+
 test("the conversation of someone else's is read, commented and approved, and what is written is not lost", async () => {
   await open("/pulls?work=acme/shop/4");
   await settle(20);
@@ -438,6 +459,13 @@ test("a phone has the filter in its top", async () => {
   await open();
   expect($("header [data-filter-button]")).toBeTruthy();
   expect(inGroup("yours")).toHaveLength(3);
+});
+
+test("on a phone, where its line is cut, a merged one says first whether it is out", async () => {
+  phone = true;
+  await open();
+  expect(line("acme/shop/10")).toBe("10 · To be released · Went in on its own");
+  expect(line("acme/shop/11")).toBe("11 · A person merged it");
 });
 
 const menuOfPanel = async () => {

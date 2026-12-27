@@ -115,7 +115,7 @@ function Line({ data, m }: { data: Performance; m: Measure }) {
               aria-label={`${t(`perf.${m}`)}: ${says}`}
               aria-pressed={chosen}
               className={cn(
-                "group relative flex-1 cursor-pointer rounded-[5px] hover:before:absolute hover:before:inset-y-0 hover:before:start-1/2 hover:before:w-px hover:before:bg-app-line2",
+                "group relative flex-1 cursor-pointer rounded-app-badge hover:before:absolute hover:before:inset-y-0 hover:before:start-1/2 hover:before:w-px hover:before:bg-app-line2",
                 focus,
               )}
               data-week={w.week}
@@ -171,7 +171,9 @@ function Tile({ data, now, m }: { data: Performance; now: Week; m: Measure }) {
   );
 }
 
-const cell = "border-app-line border-b px-3.5 py-2.25 text-end group-last:border-b-0 phone:px-3 phone:py-0";
+const cell = "border-app-line border-b px-3.5 py-2.25 text-end group-last:border-b-0 phone:px-3 phone:py-0 @max-[480px]:px-2";
+// With as little room as a phone has, the same two columns leave the table.
+const spare = "@max-[480px]:hidden";
 
 function TableRow({ row: r, by, chosen, frame }: { row: ShareRow; by: "project" | "repo"; chosen: boolean; frame: FrameData }) {
   const phone = usePhone();
@@ -201,9 +203,9 @@ function TableRow({ row: r, by, chosen, frame }: { row: ShareRow; by: "project" 
       </td>
       <td className={cell}>{r.untouched.of}</td>
       <td className={cn(cell, "whitespace-nowrap")}>{shareText(r.untouched)}</td>
-      {!phone && <td className={cn(cell, "whitespace-nowrap")}>{shareText(r.first)}</td>}
+      {!phone && <td className={cn(cell, spare, "whitespace-nowrap")}>{shareText(r.first)}</td>}
       <td className={cn(cell, "whitespace-nowrap")}>{r.off ? t("perf.off") : shareText(r.alone)}</td>
-      {!phone && <td className={cn(cell, "whitespace-nowrap")}>{usd(r.cost_usd)}</td>}
+      {!phone && <td className={cn(cell, spare, "whitespace-nowrap")}>{usd(r.cost_usd)}</td>}
     </tr>
   );
 }
@@ -229,8 +231,9 @@ function Table({ data, frame }: { data: Performance; frame: FrameData }) {
               {head.map((h, i) => (
                 <th
                   className={cn(
-                    "border-app-line border-b px-3.5 py-2 font-medium text-app-mut text-app-sm phone:px-3 @min-[700px]:whitespace-nowrap",
+                    "border-app-line border-b px-3.5 py-2 font-medium text-app-mut text-app-sm phone:px-3 @max-[480px]:px-2 @min-[700px]:whitespace-nowrap",
                     i ? "text-end" : "text-start",
+                    !phone && (i === 3 || i === 5) && spare,
                   )}
                   key={h}
                   scope="col"
@@ -257,7 +260,7 @@ function CostBars({ data }: { data: Performance }) {
   const most = Math.max(...data.weeks.map((w) => w.cost_usd ?? 0));
   return (
     <div aria-label={t("perf.costChart")} className="flex h-32" data-cost-bars="" role="group">
-      {data.weeks.map((w) => {
+      {data.weeks.map((w, i) => {
         const cost = w.cost_usd;
         const chosen = w.week === data.week;
         const says = `${weekName(w.week, data.now)}: ${cost === undefined ? t("perf.nothing") : usd(cost)}`;
@@ -265,7 +268,7 @@ function CostBars({ data }: { data: Performance }) {
           <button
             aria-label={says}
             aria-pressed={chosen}
-            className={cn("flex min-w-0 flex-1 cursor-pointer flex-col items-center rounded-[5px] hover:bg-app-hov aria-pressed:bg-app-sel", focus)}
+            className={cn("flex min-w-0 flex-1 cursor-pointer flex-col items-center rounded-app-badge hover:bg-app-hov aria-pressed:bg-app-sel", focus)}
             data-bar={w.week}
             key={w.week}
             onClick={() => goTo(data, w.week)}
@@ -280,7 +283,9 @@ function CostBars({ data }: { data: Performance }) {
                 </>
               )}
             </span>
-            <span className="whitespace-nowrap py-1 text-2xs text-app-mut tabular-nums">{short.format(dateOf(w.week))}</span>
+            <span className={cn("whitespace-nowrap py-1 text-2xs text-app-mut tabular-nums", i % 2 === 0 && "not-phone:@max-[480px]:invisible")}>
+              {short.format(dateOf(w.week))}
+            </span>
           </button>
         );
       })}
@@ -317,20 +322,20 @@ function Cost({ data }: { data: Performance }) {
               </div>
             ))}
           </dl>
-          <h3 className="mt-5 mb-2 font-semibold text-app-sm">{t("perf.parts")}</h3>
+          <h3 className="mt-5 mb-2 font-semibold text-app-sm phone:text-app-touch">{t("perf.parts")}</h3>
           <ul className={box}>
             {parts.map((p) => (
               <li
-                className="flex min-h-9 items-center gap-3 border-app-line border-b px-3.5 py-1.5 tabular-nums last:border-b-0 phone:min-h-app-touch phone:px-3"
+                className="flex min-h-9 items-center gap-3 border-app-line border-b px-3.5 py-1.5 tabular-nums last:border-b-0 phone:min-h-app-touch phone:px-3 not-phone:@max-[480px]:gap-2"
                 data-part={p.part}
                 key={p.part}
               >
                 <span className="min-w-0 flex-1">{t(`perf.part.${p.part}`)}</span>
-                <span aria-hidden="true" className="h-1.5 w-[28%] shrink-0 overflow-hidden rounded-full bg-app-track phone:hidden">
+                <span aria-hidden="true" className="h-1.5 w-[28%] shrink-0 overflow-hidden rounded-full bg-app-track phone:hidden @max-[480px]:hidden">
                   <i className="block h-full rounded-full bg-app-chart" style={{ width: `${(p.usd / total) * 100}%` }} />
                 </span>
-                <span className="w-11 shrink-0 text-end text-app-mut">{part(p.usd, total)}</span>
-                <span className="w-20 shrink-0 text-end">{usd(p.usd)}</span>
+                <span className="w-11 shrink-0 text-end text-app-mut not-phone:@max-[480px]:w-auto">{part(p.usd, total)}</span>
+                <span className="min-w-24 shrink-0 text-end not-phone:@max-[480px]:min-w-0">{usd(p.usd)}</span>
               </li>
             ))}
           </ul>
@@ -430,10 +435,10 @@ export function PerformancePage({ data, frame }: { data: Performance; frame: Fra
   return (
     <div
       // relative: what only a screen reader reads is out of the flow, and would make the frame around scroll too.
-      className="relative flex min-h-0 flex-1 flex-col overflow-y-auto text-app"
+      className="@container relative flex min-h-0 flex-1 flex-col overflow-y-auto text-app"
       data-performance={data.week}
     >
-      <div className="@container mx-auto w-full max-w-270 px-8 pt-6.5 pb-17.5 phone:px-4 phone:pt-1 phone:pb-10">
+      <div className="@container mx-auto w-full max-w-270 px-8 @max-[544px]:px-4 pt-6.5 pb-17.5 phone:px-4 phone:pt-1 phone:pb-10">
         <Weeks data={data} />
         {empty ? (
           <div className="rounded-app-card border border-app-line2 border-dashed px-4 py-8 text-center text-app-mut" data-empty="">

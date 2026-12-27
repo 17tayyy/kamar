@@ -352,7 +352,7 @@ test("a guard opens with what sets it off, and each time opens its work, its pul
   expect(at()).toBe("/schedules?work=watch:g1");
   expect(text("[data-stands]")).toBe("Watching");
   expect(field("At most").value).toBe("3");
-  expect(text("[data-says]")).toContain("tasks a day in each repository");
+  expect(text("[data-says]")).toContain("pieces of work a day in each repository");
   expect(pressed("[data-says]")).toEqual(["auto", ""]);
   expect($("[data-foot]")).toBeNull();
   expect(text("[data-waiting]")).toContain("Late");
@@ -424,7 +424,7 @@ test("a scheduled task is done now, or leads to its task when that has not ended
   await open("/schedules?open=s1");
   await click($("[data-deed=run]"));
   expect(sent).toEqual([{ path: "/schedules/s1/run", body: {} }]);
-  expect(document.body.textContent).toContain("Its task is the next in the queue");
+  expect(document.body.textContent).toContain("Its work is the next in the queue");
   await open("/schedules?open=s2");
   expect($("[data-deed=run]")).toBeNull();
   expect(text("[data-busy]")).toBe("In the queue");
@@ -487,6 +487,8 @@ test("with nothing it says so, and with none on there is no week", async () => {
   answers["/auto"] = { ...auto(), schedules: [off()], guards: [] };
   await open();
   expect($("[data-week]")).toBeNull();
+  // Then the first list is the first of the page, and begins where that of the other pages does.
+  expect($("[data-row]")?.closest("section")?.matches(".\\[\\&\\:first-child\\>h2\\]\\:mt-0:first-child")).toBe(true);
   answers["/auto"] = { ...auto(), schedules: [], guards: [] };
   await open();
   expect(text("[data-empty]")).toContain("Nothing automatic yet");
@@ -660,7 +662,7 @@ test("what kamar refuses is as it was, with why in the reader's words", async ()
   posts["/schedules/s1/edit"] = refuse('kamar knows no computer named "desk"; it knows shed');
   await picks("Computer", "desk");
   expect(text('[data-picks="Computer"]')).toBe("The one in Settings");
-  expect(document.body.textContent).toContain("That computer takes no tasks now");
+  expect(document.body.textContent).toContain("That computer takes no work now");
 });
 
 test("what is written is not lost when it fails, nor with the panel closed", async () => {
@@ -708,7 +710,7 @@ test("what cannot be empty has again what it had, and nothing is sent", async ()
 test("a number that is not a whole one from 1 is as it was, with why, and nothing is sent", async () => {
   const goes = (when: AutoSchedule["when"]) => ({ ...auto(), schedules: [{ ...weekly(), when }, hourly(), off()] });
   const fields = [
-    ["/guards?open=g1", "At most", "3", "It makes from 1 to 20 tasks a day in each repository", auto()],
+    ["/guards?open=g1", "At most", "3", "It makes from 1 to 20 pieces of work a day in each repository", auto()],
     ["/guards?open=g3", "Waits", "3", "It waits from 1 to 90 days", auto()],
     ["/schedules?open=s1", "Day of the month", "4", "The day of the month goes from 1 to 31", goes({ kind: "month", day: 4, at: "09:00" })],
     ["/schedules?open=s1", "Every", "6", "It takes a whole number of hours or days, from 1", goes({ kind: "every", every: "6h" })],
@@ -732,7 +734,7 @@ test("a new one is made with the numbers it shows, and never with one that is no
     await says("At most", bad);
     expect([bad, field("At most").value]).toEqual([bad, "1"]);
   }
-  expect(document.body.textContent).toContain("It makes from 1 to 20 tasks a day in each repository");
+  expect(document.body.textContent).toContain("It makes from 1 to 20 pieces of work a day in each repository");
   // What it goes back to is what it had, and not what a part of what was written says.
   await says("At most", "4");
   await write(field("At most"), "2");
