@@ -7,7 +7,11 @@ What was found the last time, and what was left as a question, is in `docs/app/r
 
 - `review-pages`: the board in columns and in a list, the pull requests, the history, what is automatic, the brain and the
   performance, in Spanish: 1440×900 and 390×844 in light and dark, and 1024×720 in light. Each also with nothing in it
-  (`-empty`), and with titles of 200 letters, numbers of five digits and long names of projects (`-long`).
+  (`-empty`), and with titles of 200 letters, numbers of five digits and long names of projects (`-long`). On a phone the
+  board is a screen for each column: `board-ideas`, `board-issues`, `board-working` and `board-waiting`.
+- `review-states`: what the seed never has, in Spanish at both sizes and in English on a phone (`state-`): a guard that
+  stopped, an account that did not sign in, the proposal for a project ready and failed, a connection with an error, the
+  notices of this device on and off, a page that did not load and older pull requests that did not come.
 - `review-settings`: the nine sections of the settings, with their folds open, also in English on a phone.
 - `review-panels`: an idea, an issue, a work under way, one that asks, one that lacks a key, a pull request to review with
   each of its tabs, one that did not work out, a merged one, someone else's, a note, a scheduled task and a guard, also in
@@ -29,8 +33,9 @@ Preconditions: `$V launch` and `$V doctor`. The switch of the new app is not nee
 
 - **What there is.** `$V shots --list` says each picture with its size, theme, language and address, with no run.
 - **All of them.** `$V shots`. They come out in the evidence as `<name>-<look>.png`, where the look is `light`, `phone`,
-  `mid`, `phone-en`, `dark` or `phone-dark`; a long panel or section goes on in `-2`, `-3` and so on. It ends with an
-  error, and names them, when one could not be taken.
+  `mid`, `phone-en`, `dark` or `phone-dark`. What does not fit, of a page, a panel or a section, goes on in `-2`, `-3` and
+  so on, from its top to its end: look at all of them. It ends with an error, and names them, when one could not be
+  taken. It is some 250 pictures and two minutes, or four with a build or tests under way: leave it in the background.
 - **Some of them.** `$V shots --only '^board-list|^panel-ready'`, a regular expression over `<name>-<look>`.
 - **The ones of before.** Take them with `--as before`, which puts `before-` in front of each name, from a checkout of the
   commit the branch comes from: `git worktree add --detach <folder> <base>`, copy this skill's `bin/` there, launch there
@@ -40,13 +45,14 @@ Preconditions: `$V launch` and `$V doctor`. The switch of the new app is not nee
   not a verdict: look at each picture at its real size, and what is wrong in one place is looked for in all that share the
   piece.
 - **What the seed lacks.** The idea, the issue and the scheduled task are made as a person would, once. A work under way, one
-  that lacks a key, one that goes in on its own, the empty pages and the long ones are the real answer of kamar changed
-  on its way to the page.
+  that lacks a key, one that goes in on its own, the states, the empty pages and the long ones are the real answer of kamar
+  changed on its way to the page. That this device takes notices is said to the page too: headless Chromium has no push.
 
 ## Gotchas
 
 - Two themes at once in one browser change each other's: the script takes all the light ones and then the dark ones. Do not
   run `browse` while it goes.
+- A part from an earlier run stays when a page got shorter: delete the pictures before taking all of them again.
 - The history is at `/tasks` and the performance at `/settings/performance`.
 - The answers are changed by the shape they have now: a new field with a title, a name or a number goes in `long`, and a new
   list in `empty`, or its page is not empty.

@@ -358,10 +358,16 @@ async function take(shot) {
       await page.route(
         (u) => u.pathname === "/api" + path,
         async (route) => {
-          const real = await route.fetch().catch(() => undefined);
-          const data = real?.ok() ? await real.json() : {};
-          const json = change(data, new URL(route.request().url()));
-          await route.fulfill(json ? { json } : { status: 500, json: { error: "kamar could not read it" } });
+          const ask = () => route.fetch().then((r) => (r.ok() ? r.json() : undefined)).catch(() => undefined);
+          // One that kamar did not answer, busy as it starts, is asked again; then only that picture is lost and not the run.
+          const data = (await ask()) ?? (await ask()) ?? {};
+          let json;
+          try {
+            json = change(data, new URL(route.request().url()));
+          } catch (e) {
+            errors.push(`${path} did not come: ${e.message}`);
+          }
+          await route.fulfill(json ? { json } : { status: 500, json: { error: "kamar could not read it" } }).catch(() => {});
         },
       );
     if (shot.notices) {
