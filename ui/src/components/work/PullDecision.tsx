@@ -8,6 +8,7 @@ import { Chip } from "~/components/work/Chip";
 import { Kbd } from "~/components/work/Kbd";
 import { toast } from "~/components/Toast";
 import { undoable } from "~/data/act";
+import { setDraft, useDraft } from "~/data/drafts";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { covered } from "~/lib/shortcuts";
 import { cn } from "~/lib/utils";
@@ -31,8 +32,10 @@ export function effectOf(d: Do, ours: boolean): string {
 // instead, or drafted.
 export function PullDecide({ pq, q, keys = false, settled }: { pq: PullQuestions; q: PullQuestion; keys?: boolean; settled?: (choice?: Do) => void }) {
   const [chosen, setChosen] = useState<number>();
-  const [writing, setWriting] = useState(false);
-  const [why, setWhy] = useState("");
+  // Its reason waits in its draft until kamar has it.
+  const whyKey = `why:${pq.pull}:${q.id}`;
+  const why = useDraft(whyKey);
+  const [writing, setWriting] = useState(!!why);
   const base = `/pulls/${pq.repo}/${pq.number}/decisions/${q.id}`;
   const a = q.answer;
   const open = !a || a.choice === "talk";
@@ -46,6 +49,7 @@ export function PullDecide({ pq, q, keys = false, settled }: { pq: PullQuestions
       t("pd.chose", { label: unmarked(labelOf(o.do, q)) }),
       async () => {
         await api(base, note ? { option: n, note } : { option: n });
+        setDraft(whyKey, "");
         // Talking it over leaves the question open, to answer later.
         if (o.do === "talk") setChosen(undefined);
       },
@@ -149,7 +153,7 @@ export function PullDecide({ pq, q, keys = false, settled }: { pq: PullQuestions
             autoFocus
             disabled={!!chosen}
             placeholder={t("pd.whyPlaceholder")}
-            onChange={(e) => setWhy(e.target.value)}
+            onChange={(e) => setDraft(whyKey, e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Escape") {
                 e.preventDefault();

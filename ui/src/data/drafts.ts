@@ -37,8 +37,12 @@ export function keepOff(key: string) {
   if (text) setDraft(key, text);
 }
 
+// unsent are the texts of boxes in memory that left them and kamar does not have yet: their time to undo it is not over, or
+// it has not answered. Only this page has them.
+const unsent = new Set<{ key: string; text: string }>();
+
 // The drafts in memory stay with the tab while its page loads again, as when it goes to the login in front of kamar and
-// back, but for those that must not stay on this device.
+// back, with what was not sent yet back in its box, but for those that must not stay on this device.
 const inTab = "kamar.tabDrafts";
 try {
   for (const [key, text] of JSON.parse(sessionStorage.getItem(inTab) || "[]") as [string, string][]) drafts.set(key, text);
@@ -47,7 +51,10 @@ try {
   // What cannot be read is not given back.
 }
 window.addEventListener("pagehide", () => {
-  const all = [...drafts].filter(([key]) => !offDevice.has(key));
+  const boxes = new Map(drafts);
+  // The page may still come back and send them, so its own boxes stay as they are.
+  for (const { key, text } of [...unsent].reverse()) boxes.set(key, before(text, boxes.get(key)));
+  const all = [...boxes].filter(([key]) => !offDevice.has(key));
   try {
     if (all.length) sessionStorage.setItem(inTab, JSON.stringify(all));
     else sessionStorage.removeItem(inTab);
@@ -56,10 +63,12 @@ window.addEventListener("pagehide", () => {
   }
 });
 
-// giveBack returns to its box what was sent and not taken, before anything the user wrote there since, if it is not the
-// same.
+// before is what was sent and not taken, before anything the user wrote in its box since, if it is not the same.
+const before = (text: string, now = "") => (now === text ? text : [text, now].filter(Boolean).join("\n\n"));
+
+// giveBack returns to its box what was sent and not taken.
 export function giveBack(key: string, text: string) {
-  if (draftOf(key) !== text) setDraft(key, [text, draftOf(key)].filter(Boolean).join("\n\n"));
+  if (draftOf(key) !== text) setDraft(key, before(text, draftOf(key)));
 }
 
 // moveDraft takes what is in a box to another one, before what that one has.
@@ -118,9 +127,18 @@ function comeBack({ key, text, as }: Sent, at: string) {
   else giveBack(key, text);
 }
 
-// send empties a box whose text goes to kamar, and keeps it here meanwhile. What it gives is told whether kamar took it:
-// what it did not take is back in its box, but for a version of a field with a later one.
+// send empties a box whose text goes to kamar, and keeps it here meanwhile: on this device, or with the tab when its draft
+// is only in memory. What it gives is told whether kamar took it: what it did not take is back in its box, but for a
+// version of a field with a later one.
 export function send(key: string, text: string, as: As = "version"): (took: boolean) => void {
+  if (!key.startsWith(prefix)) {
+    const sent = { key, text };
+    if (text) unsent.add(sent);
+    setDraft(key, "");
+    return (took) => {
+      if (unsent.delete(sent) && !took) giveBack(key, text);
+    };
+  }
   const sent: Sent = { key, text, as };
   const off = offDevice.has(key);
   const at = leave(onItsWay, off ? { ...sent, text: "" } : sent);

@@ -182,3 +182,21 @@ test("what must not stay on this device does not when the page loads again", asy
   expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }])).not.toContain("1234");
   expect((await open()).draftOf(note)).toBe("");
 });
+
+test("what left its box and was not sent yet is back in it when its page goes, before what was written since", async () => {
+  const first = await open();
+  first.send("w1", "Those with children");
+  first.send("w1", "And the elderly");
+  first.setDraft("w1", "Half a thought");
+  first.send("w2", "Taken")(true);
+  const refused = first.send("w3", "Refused");
+  refused(false);
+  refused(false);
+  window.dispatchEvent(new Event("pagehide"));
+  // The page may come back and send it: its boxes are as they were.
+  expect(first.draftOf("w1")).toBe("Half a thought");
+  expect(onItsWay()).toEqual([]);
+
+  const { draftOf } = await open();
+  expect(["w1", "w2", "w3"].map(draftOf)).toEqual(["Those with children\n\nAnd the elderly\n\nHalf a thought", "", "Refused"]);
+});

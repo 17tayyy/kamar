@@ -4,7 +4,7 @@ import { toast } from "~/components/Toast";
 import { act, answered, begin, onTasks, undoable } from "~/data/act";
 import { api, apply, peek } from "~/data/api";
 import { both, oneLess, type Board, type BoardWait } from "~/data/board";
-import { draftOf, giveBack, setDraft } from "~/data/drafts";
+import { draftOf, send as sendDraft } from "~/data/drafts";
 import type { Change } from "~/data/live";
 import { pullWork, type Work } from "~/data/whole";
 import { drafted, type Decision, type PullQuestion, type PullQuestions, type TaskView } from "~/data/work";
@@ -107,9 +107,9 @@ export async function start(task: TaskView) {
 async function send(key: string, run: (text: string) => Promise<unknown>, said: { change?: Change; says: string; sub: string }) {
   const text = draftOf(key).trim();
   if (!text) return false;
-  setDraft(key, "");
+  const settle = sendDraft(key, text);
   const took = await act(() => run(text), said);
-  if (!took) giveBack(key, text);
+  settle(took);
   return took;
 }
 
@@ -182,11 +182,12 @@ export function decide(pq: PullQuestions, q: PullQuestion, o: ReturnType<typeof 
   const note = draftOf(whyKey(pq, q)).trim();
   const left = pending(chosen(pq, q.id, o.do));
   const change = settled(pq.pull, q.id, o.do);
-  setDraft(whyKey(pq, q), "");
-  undoable(t("pd.chose", { label: unmarked(o.label) }), () => api(`/pulls/${pq.repo}/${pq.number}/decisions/${q.id}`, note ? { option: o.option, note } : { option: o.option }), {
+  const settle = sendDraft(whyKey(pq, q), note);
+  const run = () => api(`/pulls/${pq.repo}/${pq.number}/decisions/${q.id}`, note ? { option: o.option, note } : { option: o.option });
+  undoable(t("pd.chose", { label: unmarked(o.label) }), () => run().then(() => settle(true)), {
     change: left.length || !alone ? change : both(change, oneLess),
     sub: unmarked(pq.title),
-    undone: () => note && giveBack(whyKey(pq, q), note),
+    undone: () => settle(false),
   });
   return left.every((x) => x.answer?.choice === "talk");
 }
