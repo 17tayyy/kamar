@@ -472,6 +472,10 @@ test.each([
   expect(whenText({ task: "q1", auto: true, now: false, machine: "any", waits }, "auto")).toBe(words);
   const { es } = await import("~/strings/board");
   expect(es[`board.queued.any.${waits}`]).toBe(inSpanish);
+  // In a row the words name the computers already, and the room is for its title.
+  await click(button("List"));
+  expect(card("q1").textContent).toContain(words);
+  expect(card("q1").querySelector(".sr-only")!.textContent).toBe("Any computer");
 });
 
 test("one left to go in on its own waits for nobody on the board, and can be taken off from its menu", async () => {
