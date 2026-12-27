@@ -3,6 +3,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } f
 import { AppSidebar } from "./components/AppSidebar";
 import { CommandPalette } from "./components/CommandPalette";
 import { PageBoundary } from "./components/PageBoundary";
+import { Lost } from "./components/Lost";
 import { StartsFailed } from "./components/Starts";
 import { Toaster } from "./components/Toast";
 import { Button } from "./components/ui/button";
@@ -12,7 +13,7 @@ import { NewTask } from "./components/work/NewTask";
 import { StartPanel } from "./components/work/StartPanel";
 import { MoveTask } from "./components/work/MoveTask";
 import { StopTask } from "./components/work/StopTask";
-import { api, ApiError, changed, often, signedOut, startLive, useConnected, useLive } from "./data/api";
+import { api, ApiError, changed, often, startLive, useConnected, useLive, useSignedOut } from "./data/api";
 import { forgetKept, kept } from "./data/kept";
 import { useAround } from "./data/useAround";
 import type { Status } from "./data/work";
@@ -44,6 +45,7 @@ function Shell() {
   }, [page]);
   const sidebar = useSidebar();
   const connected = useConnected();
+  const ended = useSignedOut();
   useAround(path, sidebar.counts.now || 0, !!useLive<Status>("/status", often).data?.queue_paused_since);
   const [searching, setSearching] = useState(false);
   // On a narrow screen the sidebar opens over the page.
@@ -80,10 +82,10 @@ function Shell() {
             <PanelLeft />
           </Button>
         </div>
-        {!connected && (
+        {(!connected || ended) && (
           <p className="flex shrink-0 items-center justify-center gap-2 border-b bg-warning/10 px-4 py-2 text-warning-foreground text-xs" role="status">
             <WifiOff className="size-3.5 shrink-0" />
-            {t("live.off")}
+            <Lost />
           </p>
         )}
         <StartsFailed path={path} />
@@ -120,8 +122,7 @@ export function App() {
   const [state, setState] = useState<"checking" | "paired" | "unpaired" | "unreachable">("checking");
   const asking = useRef(false);
   const lost = useRef(false);
-  // ended says it is the login in front of kamar that does not let the page through.
-  const [ended, setEnded] = useState(false);
+  const ended = useSignedOut();
   const check = useCallback(() => {
     // One that kamar has not answered yet is not asked for again: they would all answer together.
     if (asking.current) return;
@@ -138,7 +139,6 @@ export function App() {
         const unpaired = e instanceof ApiError && e.status === 401;
         if (unpaired) forgetKept();
         lost.current = !unpaired;
-        setEnded(e instanceof ApiError && e.status === signedOut);
         setState(unpaired ? "unpaired" : "unreachable");
       })
       .finally(() => {

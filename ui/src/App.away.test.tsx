@@ -64,7 +64,7 @@ test("a login that lets the page through and not what it asks for is not gone to
   const reload = vi.spyOn(page, "reload").mockImplementation(() => {});
   answer = () => ({ type: "opaqueredirect", status: 0 }) as Response;
   await open("/pulls");
-  await settle(30_000);
+  await settle(10 * 60_000);
   expect(reload).toHaveBeenCalledTimes(1);
   expect(box.textContent).toContain(t("gate.signedOutTitle"));
   await act(async () => box.querySelector("button")!.click());

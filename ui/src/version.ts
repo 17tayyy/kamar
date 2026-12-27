@@ -101,12 +101,19 @@ export function catchUpBuild(now: Kept) {
   });
 }
 
-// signIn takes the user to the login in front of kamar, by the page itself, and back to it. Not again right after, as
-// when the login lets the page through and not what it asks for: it would go round.
+// signIn takes the user to the login in front of kamar, by the page itself, and back to it, unless they are writing. Only
+// once until kamar answers again: when the login lets the page through and not what it asks for, it would go round.
 export function signIn() {
-  if (Date.now() - Number(remembered(signedIn) || 0) < 60_000) return;
+  if (remembered(signedIn) || writing()) return;
   remember(signedIn, String(Date.now()));
   page.reload();
+}
+
+// letIn says that kamar answered, for a login that ends later to be gone to again. Not right after the last time, as the
+// login may let through only some of what the page asks for.
+export function letIn() {
+  const at = remembered(signedIn);
+  if (at && Date.now() - Number(at) > 60_000) remember(signedIn, "");
 }
 
 // reloadOnMissingFiles loads the page again when a part of the app that comes apart from the rest does not load, as

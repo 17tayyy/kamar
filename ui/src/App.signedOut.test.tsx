@@ -1,0 +1,159 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+// The login in front of kamar ends while the app is open, and nothing is asked for then: only kamar's events stop.
+const frame = { projects: [], waiting: 0, pulls: 0, computers: [], accounts: [] };
+const prs = { yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] };
+
+class Stream {
+  static readonly CLOSED = 2;
+  static last: Stream;
+  readyState = 1;
+  onopen?: () => void;
+  onerror?: () => void;
+  constructor() {
+    Stream.last = this;
+    // As a browser does with a redirect to another site.
+    if (login) queueMicrotask(() => this.lose());
+    else queueMicrotask(() => this.onopen?.());
+  }
+  lose() {
+    this.readyState = Stream.CLOSED;
+    this.onerror?.();
+  }
+  close() {}
+}
+
+let login = false;
+let hidden = false;
+let asked: string[] = [];
+let shut: () => Promise<void>;
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.useFakeTimers();
+  localStorage.clear();
+  sessionStorage.clear();
+  [login, hidden, asked] = [false, false, []];
+  vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal("EventSource", Stream);
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (login) return { type: "opaqueredirect", status: 0 };
+    const path = url.replace("/api", "");
+    asked.push(path);
+    return Response.json({ "/frame": frame, "/prs": prs, "/me": {}, "/status": { running: [], waiting_for_user: [], ended_last_day: [], repos: [] } }[path.split("?")[0]] ?? []);
+  });
+});
+afterEach(async () => {
+  await shut();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+// open loads the app afresh, as the browser does with a page.
+async function open(isNew = true) {
+  vi.resetModules();
+  localStorage.setItem("kamar.app.new", isNew ? "on" : "");
+  history.replaceState(null, "", "/pulls");
+  const [{ act }, { createRoot }, { App }, { page }, { t }] = await Promise.all([
+    import("react"),
+    import("react-dom/client"),
+    import("./App"),
+    import("./version"),
+    import("./i18n"),
+  ]);
+  const reload = vi.spyOn(page, "reload").mockImplementation(() => {});
+  const box = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(box);
+  const listened = vi.spyOn(document, "addEventListener");
+  const settle = (ms = 30) => act(() => vi.advanceTimersByTimeAsync(ms));
+  await act(async () => root.render(<App />));
+  await settle(500);
+  shut = async () => {
+    await act(async () => root.unmount());
+    box.remove();
+    // The page left takes what it listened to with it.
+    listened.mock.calls.forEach(([type, listener]) => document.removeEventListener(type, listener));
+  };
+  const comeBack = async () => {
+    hidden = false;
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    await settle();
+  };
+  const press = () => act(async () => box.querySelector<HTMLElement>("[data-sign-in]")!.click());
+  return { reload, box, settle, comeBack, press, t };
+}
+
+const ends = () => {
+  login = true;
+  Stream.last.lose();
+};
+
+for (const isNew of [true, false])
+  test(`with the app ${isNew ? "" : "of before "}open and nothing touched, a login that ends is gone to once`, async () => {
+    const { reload, settle, box, t } = await open(isNew);
+    expect(box.textContent).not.toContain(t("live.signedOut"));
+    ends();
+    await settle();
+    expect(reload).toHaveBeenCalledTimes(1);
+    await settle(10 * 60_000);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+test("a window nobody looks at goes to the login once the user is back to it", async () => {
+  const { reload, settle, comeBack } = await open();
+  hidden = true;
+  ends();
+  await settle(60_000);
+  expect(reload).not.toHaveBeenCalled();
+  await comeBack();
+  expect(reload).toHaveBeenCalledTimes(1);
+});
+
+test("back from the login without signing in, the app says so over what it kept and offers it, until kamar answers", async () => {
+  const first = await open();
+  ends();
+  await first.settle();
+  await shut();
+
+  const { reload, settle, box, press, t } = await open();
+  expect(box.querySelector('[data-frame="new"]')).not.toBeNull();
+  expect(box.querySelector("[role=status]")!.textContent).toContain(t("live.signedOut"));
+  await settle(10 * 60_000);
+  expect(reload).not.toHaveBeenCalled();
+  await press();
+  expect(reload).toHaveBeenCalledTimes(1);
+
+  // As when they sign in from another window.
+  login = false;
+  await settle(6_000);
+  expect(box.textContent).not.toContain(t("live.signedOut"));
+  expect(box.textContent).not.toContain(t("live.off"));
+});
+
+test("a login that ends while the user writes waits for them, and says so", async () => {
+  const { reload, settle, box, t } = await open();
+  const area = document.body.appendChild(document.createElement("textarea"));
+  area.value = "Half a thought";
+  area.focus();
+  ends();
+  await settle(20_000);
+  expect(reload).not.toHaveBeenCalled();
+  expect(box.querySelector("[role=status]")!.textContent).toContain(t("live.signedOut"));
+  area.remove();
+  await settle(6_000);
+  expect(reload).toHaveBeenCalledTimes(1);
+});
+
+test("events that stop with the login as it was only say that there is no connection", async () => {
+  const { reload, settle, box, t } = await open();
+  asked = [];
+  Stream.last.lose();
+  await settle(100);
+  expect(asked).toContain("/me");
+  expect(box.textContent).toContain(t("live.off"));
+  await settle(6_000);
+  expect(box.textContent).not.toContain(t("live.off"));
+  expect(reload).not.toHaveBeenCalled();
+});

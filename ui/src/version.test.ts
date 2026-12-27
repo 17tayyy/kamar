@@ -200,7 +200,35 @@ test("the login in front of kamar is gone to once, and not round and round", asy
   v.signIn();
   v.signIn();
   expect(v.reload).toHaveBeenCalledTimes(1);
+  const now = vi.spyOn(Date, "now");
+  const at = Date.now();
   const back = await load("v1");
+  now.mockReturnValue(at + 10 * 60_000);
   back.signIn();
   expect(back.reload).not.toHaveBeenCalled();
+});
+
+test("a login that ends after kamar answered is gone to again, but not while the login lets only some things through", async () => {
+  const v = await load("v1");
+  const at = Date.now();
+  const now = vi.spyOn(Date, "now").mockReturnValue(at);
+  v.signIn();
+  now.mockReturnValue(at + 1_000);
+  v.letIn();
+  v.signIn();
+  expect(v.reload).toHaveBeenCalledTimes(1);
+  now.mockReturnValue(at + 61_000);
+  v.letIn();
+  v.signIn();
+  expect(v.reload).toHaveBeenCalledTimes(2);
+});
+
+test("the login in front of kamar is not gone to over what the user is writing", async () => {
+  const v = await load("v1");
+  const area = box("Fix the c");
+  v.signIn();
+  expect(v.reload).not.toHaveBeenCalled();
+  area.value = "";
+  v.signIn();
+  expect(v.reload).toHaveBeenCalledTimes(1);
 });
