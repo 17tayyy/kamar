@@ -6,7 +6,10 @@ async function open() {
   return import("./drafts");
 }
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+});
 afterEach(() => vi.restoreAllMocks());
 
 const why = "kamar.draft:issue:SHO-4:why";
@@ -155,4 +158,27 @@ test("a draft that moves to another box goes before what that one has, and off t
   moveDraft(why, note);
   expect(draftOf(note)).toBe("The key is x\n\nOne.\n\nTwo.");
   expect(JSON.stringify({ ...localStorage })).toBe("{}");
+});
+
+test("what is only in memory is in its box when the page loads again, and nowhere else then", async () => {
+  const first = await open();
+  first.setDraft("1a2b", "Those with children");
+  first.setDraft("3c4d", "Sent since");
+  first.setDraft("3c4d", "");
+  window.dispatchEvent(new Event("pagehide"));
+  expect(localStorage).toHaveLength(0);
+  const { draftOf } = await open();
+  expect([draftOf("1a2b"), draftOf("3c4d")]).toEqual(["Those with children", ""]);
+  // Another tab opened from this one has none of it.
+  expect(sessionStorage).toHaveLength(0);
+});
+
+test("what must not stay on this device does not when the page loads again", async () => {
+  const first = await open();
+  first.setDraft(note, "The password is 1234");
+  first.keepOff(note);
+  expect(first.draftOf(note)).toBe("The password is 1234");
+  window.dispatchEvent(new Event("pagehide"));
+  expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }])).not.toContain("1234");
+  expect((await open()).draftOf(note)).toBe("");
 });

@@ -23,6 +23,28 @@ class Stream {
   close() {}
 }
 
+// A task that waits for an answer.
+const asks = { id: "w1", state: "waiting", task: "Waiting list", asked: "Waiting list", repo: "acme/shop", source: "", created: "", can_go_on: true, question: "Who first?" };
+const board = {
+  ideas: [],
+  issues: [],
+  working: [],
+  waiting: [{ repo: "acme/shop", project: "shop", machine: "", key: "task:w1", kind: "question", task: "w1", title: "Waiting list" }],
+  ended: [],
+  ended_yesterday: 0,
+  github: { state: "ok" },
+  linear: { state: "none" },
+};
+const answers: Record<string, unknown> = {
+  "/frame": frame,
+  "/prs": prs,
+  "/board": board,
+  "/history": { days: [] },
+  "/work/w1": { task: asks },
+  "/me": {},
+  "/status": { running: [], waiting_for_user: [], ended_last_day: [], repos: [] },
+};
+
 let login = false;
 let hidden = false;
 let asked: string[] = [];
@@ -43,7 +65,7 @@ beforeEach(() => {
     if (login) return { type: "opaqueredirect", status: 0 };
     const path = url.replace("/api", "");
     asked.push(path);
-    return Response.json({ "/frame": frame, "/prs": prs, "/me": {}, "/status": { running: [], waiting_for_user: [], ended_last_day: [], repos: [] } }[path.split("?")[0]] ?? []);
+    return Response.json(answers[path.split("?")[0]] ?? []);
   });
 });
 afterEach(async () => {
@@ -54,10 +76,10 @@ afterEach(async () => {
 });
 
 // open loads the app afresh, as the browser does with a page.
-async function open(isNew = true) {
+async function open(isNew = true, at = "/pulls") {
   vi.resetModules();
   localStorage.setItem("kamar.app.new", isNew ? "on" : "");
-  history.replaceState(null, "", "/pulls");
+  history.replaceState(null, "", at);
   const [{ act }, { createRoot }, { App }, { page }, { t }] = await Promise.all([
     import("react"),
     import("react-dom/client"),
@@ -173,4 +195,32 @@ test("events that stop with the login as it was only say that there is no connec
   await settle(6_000);
   expect(box.textContent).not.toContain(t("live.off"));
   expect(reload).not.toHaveBeenCalled();
+});
+
+test("an answer half written is not lost when the login ends: not with the focus elsewhere, nor sent, nor on the way", async () => {
+  const at = "/?work=w1&in=waiting";
+  const { reload, settle, box, t } = await open(true, at);
+  const { act } = await import("react");
+  const field = () => document.querySelector<HTMLTextAreaElement>("[data-panel] textarea, aside textarea")!;
+  field().focus();
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field(), "Those with children");
+  await act(async () => void field().dispatchEvent(new Event("input", { bubbles: true })));
+  ends();
+  await act(async () => field().blur());
+  await settle(60_000);
+  expect(reload).not.toHaveBeenCalled();
+  expect(box.textContent).toContain(t("live.signedOut"));
+
+  // Sent, only this page has it until its time to undo is over, and it does not get to kamar.
+  await act(async () => document.querySelector<HTMLElement>('[data-deed="answer"]')!.click());
+  await settle(4_500);
+  expect(reload).not.toHaveBeenCalled();
+  await settle(20_000);
+  expect(reload).toHaveBeenCalledTimes(1);
+  window.dispatchEvent(new Event("pagehide"));
+  await shut();
+
+  login = false;
+  await open(true, at);
+  expect(field().value).toBe("Those with children");
 });

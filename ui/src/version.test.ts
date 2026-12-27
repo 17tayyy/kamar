@@ -21,6 +21,13 @@ function keeps() {
   return { reg, says: async (now: object) => (await settle(), say(now), await settle()) };
 }
 
+// writes is the user writing in a field.
+function writes(el: HTMLElement, text: string) {
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) el.value = text;
+  else el.textContent = text;
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
 function box(text: string) {
   const area = document.body.appendChild(document.createElement("textarea"));
   area.value = text;
@@ -229,6 +236,73 @@ test("the login in front of kamar is not gone to over what the user is writing",
   v.signIn();
   expect(v.reload).not.toHaveBeenCalled();
   area.value = "";
+  v.signIn();
+  expect(v.reload).toHaveBeenCalledTimes(1);
+});
+
+test("a login that ends the day after is gone to again when kamar only answered right after the last time", async () => {
+  const v = await load("v1");
+  const at = Date.now();
+  const now = vi.spyOn(Date, "now").mockReturnValue(at);
+  v.signIn();
+  // The user signs in, looks for some seconds and leaves the window hidden, which asks for nothing.
+  now.mockReturnValue(at + 5_000);
+  const back = await load("v1");
+  back.letIn();
+  back.signIn();
+  expect(back.reload).not.toHaveBeenCalled();
+  now.mockReturnValue(at + 24 * 3_600_000);
+  back.signIn();
+  back.signIn();
+  expect(back.reload).toHaveBeenCalledTimes(1);
+});
+
+for (const [what, tag] of [
+  ["a box", "textarea"],
+  ["a field", "input"],
+  ["a message", "div"],
+])
+  test(`what was written in ${what} holds the page once the focus is elsewhere, until it is empty or gone`, async () => {
+    const v = await load("v1");
+    const [one, other] = [tag, tag].map((name) => document.body.appendChild(document.createElement(name)));
+    if (tag === "div") [one, other].forEach((el) => el.setAttribute("contenteditable", "true"));
+    writes(one, "Half a thought");
+    writes(other, "Another");
+    box("");
+    v.signIn();
+    v.catchUp("v2");
+    expect(v.reload).not.toHaveBeenCalled();
+    writes(one, "");
+    v.signIn();
+    expect(v.reload).not.toHaveBeenCalled();
+    other.remove();
+    v.signIn();
+    expect(v.reload).toHaveBeenCalledTimes(1);
+  });
+
+test("what only looks for something, and what is kept as its field is left, hold the page with the focus alone", async () => {
+  document.body.innerHTML = '<input type="search"><div role="search"><input></div><input role="combobox"><input data-passing="">';
+  const v = await load("v1");
+  const all = [...document.querySelectorAll("input")];
+  all.forEach((el) => writes(el, "coupons"));
+  for (const el of all) {
+    el.focus();
+    v.signIn();
+  }
+  expect(v.reload).not.toHaveBeenCalled();
+  all.at(-1)!.blur();
+  v.signIn();
+  expect(v.reload).toHaveBeenCalledTimes(1);
+});
+
+test("the page waits for what the user sent to get to kamar", async () => {
+  const v = await load("v1");
+  const [one, other] = [v.hold(), v.hold()];
+  one();
+  one();
+  v.signIn();
+  expect(v.reload).not.toHaveBeenCalled();
+  other();
   v.signIn();
   expect(v.reload).toHaveBeenCalledTimes(1);
 });
