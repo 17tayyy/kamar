@@ -78,3 +78,28 @@ test("a GitHub token about to expire says whose and, once it did, that it expire
   expect(alertSays(alert({ ...token, ref: "2020-01-02T00:00:00Z" })).title).toBe("The GitHub token of acme has expired");
   expect(alertSays(alert({ ...token, name: undefined, ref: "2020-01-02T00:00:00Z" })).title).toBe("kamar's GitHub token has expired");
 });
+
+test("the steps of an alert name the places of the app that is on", () => {
+  const token = { kind: "github_token", fix: "renew", ref: "2030-01-02T00:00:00Z" } as const;
+  const setup = { kind: "setup", fix: "setup", name: "acme/api" } as const;
+  const leak = { kind: "secret_leak", fix: "leak", why: "API_KEY to evil.example.net" } as const;
+  for (const [more, before, now] of [
+    [{ fix: "tracker" }, "in Settings › Error trackers:", "in Settings › Connections › Errors in production:"],
+    [{ fix: "search" }, "in Settings › Error trackers.", "in Settings › Connections › Errors in production."],
+    [{ fix: "secret" }, "in Settings › Repositories › Secrets.", "in Settings › Projects › Keys."],
+    [{ fix: "token" }, "in Settings › Repositories › Secrets.", "in Settings › Projects › Keys."],
+    [{ fix: "github" }, "in Settings › GitHub.", "in Settings › Connections › GitHub."],
+    [token, "in Settings › GitHub;", "in Settings › Connections › GitHub;"],
+    [setup, "in the repository's settings", "in Settings › Projects,"],
+    [leak, "in Settings › Repositories › Secrets.", "in Settings › Projects › Keys."],
+  ] as [Partial<Alert>, string, string][]) {
+    const said = (inNew?: boolean) => alertSays(alert(more), inNew).steps.join(" ");
+    expect(said()).toContain(before);
+    expect(said(true)).toContain(now);
+    expect(said(true)).not.toMatch(/Error trackers|Repositories|\{/);
+  }
+  expect(alertSays(alert(token)).detail).toBe("Renew it in Settings › GitHub.");
+  expect(alertSays(alert(token), true).detail).toBe("Renew it in Settings › Connections › GitHub.");
+  // Those that name no place say the same in both.
+  for (const fix of ["guard", "retry"] as const) expect(alertSays(alert({ fix }), true)).toEqual(alertSays(alert({ fix })));
+});

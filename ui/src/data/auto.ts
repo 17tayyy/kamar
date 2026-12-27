@@ -104,7 +104,8 @@ export interface AutoGuard {
   on: boolean;
   source?: string;
   days?: number;
-  stopped?: { key: string; fix: AlertFix; why: string; times: number; since: Moment };
+  // source is the repository whose key it lacks, when it is known.
+  stopped?: { key: string; fix: AlertFix; why: string; times: number; since: Moment; source?: string };
   problem?: string;
   runs: AutoRun[];
   waiting?: AutoRun[];

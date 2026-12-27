@@ -407,6 +407,8 @@ export interface Round {
   agent_stopped?: string;
   turns: number;
   committed_by_kamar?: boolean;
+  // kamar_said is what kamar itself told its agent to start it, which goes before what the user did.
+  kamar_said?: string;
   user_said?: string;
   agent_asked?: string;
   verified?: string;

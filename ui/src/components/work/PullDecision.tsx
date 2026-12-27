@@ -11,6 +11,7 @@ import { undoable } from "~/data/act";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { covered } from "~/lib/shortcuts";
 import { cn } from "~/lib/utils";
+import { plain as unmarked } from "~/work/fold";
 
 type Do = PullQuestion["ask"]["options"][number]["do"];
 
@@ -42,13 +43,13 @@ export function PullDecide({ pq, q, keys = false, settled }: { pq: PullQuestions
     setChosen(n);
     const note = why.trim();
     undoable(
-      t("pd.chose", { label: labelOf(o.do, q) }),
+      t("pd.chose", { label: unmarked(labelOf(o.do, q)) }),
       async () => {
         await api(base, note ? { option: n, note } : { option: n });
         // Talking it over leaves the question open, to answer later.
         if (o.do === "talk") setChosen(undefined);
       },
-      { sub: pq.title, undone: () => setChosen(undefined) },
+      { sub: unmarked(pq.title), undone: () => setChosen(undefined) },
     );
   }
 
@@ -188,7 +189,7 @@ function ByKamar({ pq, q, base, settled }: { pq: PullQuestions; q: PullQuestion;
           disabled={busy}
           onClick={() => {
             setBusy(true);
-            undoable(t("pd.chose", { label: labelOf(o.do, q) }), () => api(base, { option: n }), { sub: pq.title, undone: () => setBusy(false) });
+            undoable(t("pd.chose", { label: unmarked(labelOf(o.do, q)) }), () => api(base, { option: n }), { sub: unmarked(pq.title), undone: () => setBusy(false) });
             settled?.(o.do);
           }}
         >

@@ -35,7 +35,8 @@ import { t, tn, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link, useAddress } from "~/router";
 import { useAgentParts } from "~/work/agents";
-import { stopText, usd, whyText } from "~/work/format";
+import { plain as unmarked } from "~/work/fold";
+import { severitySays, stopText, usd, whyText } from "~/work/format";
 import { reasonName } from "~/work/notes";
 import { pointed, sequence } from "~/work/viewer";
 import { Clock, Doing, Lines, MachineOf, phases, Risk, Steps } from "./BoardBits";
@@ -128,10 +129,10 @@ function Option({ option, at, label, effect, recommended, off, pick }: OptionPro
       )}
       <span className="min-w-0 flex-1">
         <span className="flex gap-2">
-          <span className="min-w-0 flex-1 font-medium wrap-anywhere">{label}</span>
+          <span className="min-w-0 flex-1 font-medium wrap-anywhere">{unmarked(label)}</span>
           {recommended && <span className="shrink-0 text-app-mut text-app-xs">{t("board.recommended")}</span>}
         </span>
-        {effect && <span className="mt-px block text-app-mut text-app-sm wrap-anywhere">{effect}</span>}
+        {effect && <span className="mt-px block text-app-mut text-app-sm wrap-anywhere">{unmarked(effect)}</span>}
       </span>
     </button>
   );
@@ -172,11 +173,11 @@ function Decision({ pq, q, keys, choose }: { pq: PullQuestions; q: PullQuestion;
   const notes = [q.decision.kind && t(("pd.kind." + q.decision.kind) as Key), q.answer && t("pd.talking")].filter(Boolean).join(" · ");
   return (
     <div data-decision={q.id}>
-      <p className="font-medium wrap-anywhere">{q.decision.what}</p>
+      <p className="font-medium wrap-anywhere">{unmarked(q.decision.what)}</p>
       {notes && <p className="mt-px text-app-mut text-app-xs">{notes}</p>}
       {q.cites && <p className={cn(prose, "mt-1 text-app-mut")}>{t(q.against ? "pd.against" : "pd.follows", { name: q.cites.name, description: q.cites.description })}</p>}
       {q.stuck && <p className={cn(prose, "mt-1 text-app-mut")}>{t(`pd.stuck.${q.stuck}`)}</p>}
-      <div aria-label={q.decision.what} className="mt-2" role="group">
+      <div aria-label={unmarked(q.decision.what)} className="mt-2" role="group">
         {choicesOf(pq, q).map((o, i) => (
           <Option {...o} at={keys ? i + 1 : undefined} key={o.option} pick={() => choose(q, i)} />
         ))}
@@ -239,7 +240,7 @@ function About({ task }: { task: TaskView }) {
   const more = beyond(task);
   return (
     <>
-      <p className="font-medium wrap-anywhere">{task.task}</p>
+      <p className="font-medium wrap-anywhere">{unmarked(task.task)}</p>
       {more && <Markdown className={cn(prose, "mt-1 line-clamp-3")} text={more} />}
     </>
   );
@@ -709,7 +710,7 @@ export function Summary({ work, card, behind, go, choose, settled }: SummaryProp
               key={a.issue ?? a.task}
               {...link(workHere(a.issue ? issueWork("kamar", a.issue) : a.task!))}
             >
-              {a.title || a.issue || a.task}
+              {(a.title && unmarked(a.title)) || a.issue || a.task}
             </a>
           ))}
         </>
@@ -811,7 +812,7 @@ export function Rounds({ task }: { task: TaskView }) {
                           : "bg-app-gray-soft text-app-fg2",
                     )}
                   >
-                    {f.severity}
+                    {severitySays(f.severity)}
                   </span>
                   <div className="min-w-0 flex-1">
                     <Markdown className={prose} text={f.problem} />

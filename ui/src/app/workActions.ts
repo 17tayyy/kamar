@@ -10,6 +10,7 @@ import { pullWork, type Work } from "~/data/whole";
 import { drafted, type Decision, type PullQuestion, type PullQuestions, type TaskView } from "~/data/work";
 import { t, type Key } from "~/i18n";
 import { checkState, type Activity } from "~/components/work/PullActivity";
+import { plain as unmarked } from "~/work/fold";
 import type { Action } from "./boardActions";
 import { close, reopen, revert, type Sure, type Target } from "./land";
 
@@ -112,7 +113,7 @@ async function send(key: string, run: (text: string) => Promise<unknown>, said: 
   return took;
 }
 
-export const tell = (task: TaskView) => send(task.id, (text) => api(`/tasks/${task.id}/say`, { text }), { says: t("detail.told"), sub: task.task });
+export const tell = (task: TaskView) => send(task.id, (text) => api(`/tasks/${task.id}/say`, { text }), { says: t("detail.told"), sub: unmarked(task.task) });
 
 // left has the frame count a task that goes on out of what waits, unless its pull request still does.
 const left = (task: TaskView) => (task.pr_state === "open" || task.pr_state === "draft" ? (_: string, data: unknown) => data : oneLess);
@@ -122,7 +123,7 @@ export async function giveSecret(task: TaskView, value: string) {
   const took = await act(() => api(`/tasks/${task.id}/secret`, { name: task.secret, value }));
   if (!took) return false;
   apply(both(answered(task.id), left(task))).done();
-  toast(t("secret.saved", { name: task.secret! }), { sub: task.task });
+  toast(t("secret.saved", { name: task.secret! }), { sub: unmarked(task.task) });
   return true;
 }
 
@@ -131,7 +132,7 @@ export function goWithout(task: TaskView) {
   const name = task.secret!;
   undoable(t("detail.withoutSaid", { name }), () => api(`/tasks/${task.id}/answer`, { answer: t("detail.withoutSays", { name }) }), {
     change: both(answered(task.id), left(task)),
-    sub: task.task,
+    sub: unmarked(task.task),
   });
 }
 
@@ -145,11 +146,11 @@ export function askChanges(work: Work) {
     return send(task.id, (answer) => api(`/tasks/${task.id}/answer`, { answer }), {
       change: onTasks([task.id], (x) => ({ ...x, state: "queued" })),
       says: t("detail.changesSent"),
-      sub: task.task,
+      sub: unmarked(task.task),
     });
   return send(changesKey(work), (body) => api(`/pulls/${pullWork(pull!.pull)}/act`, { action: "request_changes", body }), {
     says: t("detail.changesOnGitHub"),
-    sub: pull!.title,
+    sub: unmarked(pull!.title),
   });
 }
 
@@ -182,9 +183,9 @@ export function decide(pq: PullQuestions, q: PullQuestion, o: ReturnType<typeof 
   const left = pending(chosen(pq, q.id, o.do));
   const change = settled(pq.pull, q.id, o.do);
   setDraft(whyKey(pq, q), "");
-  undoable(t("pd.chose", { label: o.label }), () => api(`/pulls/${pq.repo}/${pq.number}/decisions/${q.id}`, note ? { option: o.option, note } : { option: o.option }), {
+  undoable(t("pd.chose", { label: unmarked(o.label) }), () => api(`/pulls/${pq.repo}/${pq.number}/decisions/${q.id}`, note ? { option: o.option, note } : { option: o.option }), {
     change: left.length || !alone ? change : both(change, oneLess),
-    sub: pq.title,
+    sub: unmarked(pq.title),
     undone: () => note && giveBack(whyKey(pq, q), note),
   });
   return left.every((x) => x.answer?.choice === "talk");

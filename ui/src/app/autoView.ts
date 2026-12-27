@@ -20,6 +20,7 @@ import { pullWork } from "~/data/whole";
 import { retryAlert, type ScheduleRun } from "~/data/work";
 import { locale, t, tn } from "~/i18n";
 import { navigate, query } from "~/router";
+import { plain as unmarked } from "~/work/fold";
 import { whyWords } from "~/work/format";
 import { whenText } from "~/work/schedules";
 import { isPlace, type Around, type Beside, type Place } from "./beside";
@@ -59,18 +60,19 @@ export function doesSays(g: Pick<AutoGuard, "kind" | "start">): string {
 }
 
 // runSays is how a time went, in words.
-export function runSays(r: AutoRun): string {
+export function runSays({ says, ...r }: AutoRun): string {
+  const title = says && unmarked(says);
   switch (r.how) {
     case "report":
-      return r.says || t("auto.how.report");
+      return title || t("auto.how.report");
     case "pull":
-      return t(r.merged ? "auto.how.merged" : "auto.how.pull", { title: r.says || "" });
+      return t(r.merged ? "auto.how.merged" : "auto.how.pull", { title: title || "" });
     case "closed":
-      return t("auto.how.closed", { title: r.says || "" });
+      return t("auto.how.closed", { title: title || "" });
     case "told":
-      return r.says ? t("auto.how.told.what", { what: r.says }) : t("auto.how.told");
+      return title ? t("auto.how.told.what", { what: title }) : t("auto.how.told");
     case "flaky":
-      return r.says ? t("auto.how.flaky.what", { what: r.says }) : t("auto.how.flaky");
+      return title ? t("auto.how.flaky.what", { what: title }) : t("auto.how.flaky");
     case "failed": {
       // Its work has the whole reason, with the error as it was.
       const why = whyWords(r.why);
@@ -83,7 +85,8 @@ export function runSays(r: AutoRun): string {
 // aboutSays is what a time of a guard is about, when how it went does not say it.
 export function aboutSays(r: AutoRun): string {
   if (!r.subject || r.how === "told" || r.how === "flaky") return "";
-  return r.errors ? t("auto.errors", { what: r.subject, n: r.errors - 1 }) : r.subject;
+  const what = unmarked(r.subject);
+  return r.errors ? t("auto.errors", { what, n: r.errors - 1 }) : what;
 }
 
 export const barColor: Record<Bar, string> = {

@@ -163,6 +163,7 @@ var noticeTitles = map[string]map[string]string{
 		"why:" + string(store.NeedsHuman): "It needs you to go on: its page says why",
 		hWaiting:                          "A task asks you · %s", hWaiting + "rec": "Recommended: %s", "secret": "A secret is missing · %s",
 		"do:" + watch.DoKeep: "Leave it as it is", "do:" + watch.DoChange: "Change it to %s", "do:" + watch.DoTalk: "Talk it over",
+		"do:" + factory.DoGoOn: "Another round", "do:" + factory.DoPublish: "Open the PR as it is", "do:" + factory.DoLook: "Look at it yourself",
 		hLeak: "Kamar cut a secret · %s", hLeak + "what": "It was going where it should not: %s", hLeak + "task": "Sent by the task «%s»",
 		hLeak + "setup": "Sent by the setup of the repository", hLeak + "rec": "See what sent it and, unless you expected it, change the secret",
 		hProposal: "Strange proposes a task", hProposal + "s": "Strange proposes %d tasks", hAsk: "Strange asks for your go-ahead",
@@ -260,7 +261,7 @@ func (h happening) notice(lang string) notice {
 	n := notice{Kind: h.group(), Type: h.typ(), Tag: h.Key, URL: h.URL, Body: h.Detail}
 	recommended := h.Recommended
 	if own := t["do:"+h.Do]; own != "" {
-		recommended = strings.ReplaceAll(own, "%s", firstLine(h.Instead, 60))
+		recommended = strings.ReplaceAll(own, "%s", titleLine(h.Instead, 60))
 	}
 	if recommended != "" {
 		recommended = fmt.Sprintf(t[hWaiting+"rec"], recommended)
@@ -352,16 +353,16 @@ func (h happening) why(lang string) string {
 // one whose pull request is about to open. A task that asks the user something is told with its question.
 func taskNews(t store.Task, now time.Time) (happening, bool) {
 	h := happening{Key: stopKey(t), URL: "/tasks/" + t.ID, Repo: repo.Name(t.Source),
-		Subject: firstLine(t.Text, 120), Task: t.ID, Pull: t.PRURL}
+		Subject: titleLine(t.Text, 120), Task: t.ID, Pull: t.PRURL}
 	switch t.State {
 	case store.Waiting:
 		h.Kind = hWaiting
 		var r factory.Report
 		if json.Unmarshal(t.Outlined(), &r) == nil && r.Question != "" {
-			h.Subject = firstLine(r.Question, 160)
+			h.Subject = titleLine(r.Question, 160)
 		}
 		if d := r.Decision; d != nil && d.Recommended >= 1 && d.Recommended <= len(d.Options) {
-			h.Subject, h.Recommended = firstLine(d.Question, 160), d.Options[d.Recommended-1].Label
+			h.Subject, h.Recommended = titleLine(d.Question, 160), unmarked(d.Options[d.Recommended-1].Label)
 		}
 	case store.Done, store.NeedsHuman:
 		if t.WantsPR && t.PRURL == "" && !reason.Is(t.Error, reason.Publishing) && now.Sub(t.Finished) < 2*time.Minute {
@@ -425,7 +426,7 @@ func proposalNews(p store.Proposal) happening {
 	}
 	h.Count = len(p.Items)
 	if h.Detail == "" && len(p.Items) > 0 {
-		h.Detail = firstLine(p.Items[0].Task, 160)
+		h.Detail = titleLine(p.Items[0].Task, 160)
 	}
 	return h
 }
@@ -663,16 +664,59 @@ func (s *Server) testPush(w http.ResponseWriter, r *http.Request) {
 
 var (
 	mdLink  = regexp.MustCompile(`!?\[([^\]]*)\]\([^)]*\)`)
-	mdMarks = regexp.MustCompile("(?m)^\\s{0,3}(#{1,6}\\s+|[-*+]\\s+|>\\s?|\\d+\\.\\s+)|[*_`~]+")
+	mdLeads = regexp.MustCompile(`(?m)^\s{0,3}(#{1,6}\s+|[-*+]\s+|>\s?|\d+\.\s+)`)
+	mdTitle = regexp.MustCompile(`^\s*(?:(?:#{1,6}|>|\*)\s+)+`)
+	mdCode  = regexp.MustCompile("```+([^`]+)```+|``([^`]+)``|`([^`]+)`")
 	spaces  = regexp.MustCompile(`\s+`)
 )
+
+// mdWords are words between marks that make them bold, italic or struck: not the marks inside a word or a name, as in
+// task_replies.
+var mdWords = func() []*regexp.Regexp {
+	var all []*regexp.Regexp
+	for _, mark := range []string{"***", "**", "*", "___", "__", "_", "~~"} {
+		m := regexp.QuoteMeta(mark)
+		all = append(all, regexp.MustCompile(`(^|[^\p{L}\p{N}*_~])`+m+`([^\s*_~]|[^\s*_~].*?[^\s*_~])`+m+`($|[^\p{L}\p{N}*_~])`))
+	}
+	return all
+}()
+
+// unmarked is text written in Markdown without its links' addresses and the marks around its words. What is between
+// backticks stays as it is written.
+func unmarked(text string) string {
+	text = mdLink.ReplaceAllString(text, "$1")
+	var code []string
+	// Each piece of code is a character of its own meanwhile, which no mark is part of.
+	const held = '\uE000'
+	text = mdCode.ReplaceAllStringFunc(text, func(span string) string {
+		if len(code) >= 1000 {
+			return span
+		}
+		code = append(code, strings.TrimSpace(strings.Trim(span, "`")))
+		return string(held + rune(len(code)-1))
+	})
+	for _, re := range mdWords {
+		for was := ""; was != text; {
+			was, text = text, re.ReplaceAllString(text, "$1$2$3")
+		}
+	}
+	for i, c := range code {
+		text = strings.Replace(text, string(held+rune(i)), c, 1)
+	}
+	return text
+}
 
 // plain is text written in Markdown as a notification shows it: without its marks, on one line, at most n
 // characters long.
 func plain(text string, n int) string {
-	text = mdLink.ReplaceAllString(text, "$1")
-	text = mdMarks.ReplaceAllString(text, "")
-	return clip(strings.TrimSpace(spaces.ReplaceAllString(text, " ")), n)
+	return clip(strings.TrimSpace(spaces.ReplaceAllString(unmarked(mdLeads.ReplaceAllString(text, "")), " ")), n)
+}
+
+// titleLine is the first line of a task, a question or a title as a notification shows it: without its marks, which go
+// before it is cut to n characters.
+func titleLine(text string, n int) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	return clip(strings.TrimSpace(unmarked(mdTitle.ReplaceAllString(line, ""))), n)
 }
 
 func firstLine(text string, n int) string {
@@ -690,7 +734,7 @@ func (s *Server) guardNews(r store.GuardRun) (happening, bool) {
 	if r.Outcome == store.GuardAdded || r.Outcome == store.GuardFlaky || r.Incident != "" && r.Key != r.Incident {
 		return happening{}, false
 	}
-	h := happening{Kind: hGuard, Key: fmt.Sprintf("guard:%d", r.Seq), URL: "/guards?open=" + g.ID, Repo: r.Repo, Project: s.projectOf(r.Repo), Subject: r.Subject, Detail: r.Detail,
+	h := happening{Kind: hGuard, Key: fmt.Sprintf("guard:%d", r.Seq), URL: "/guards?open=" + g.ID, Repo: r.Repo, Project: s.projectOf(r.Repo), Subject: unmarked(r.Subject), Detail: r.Detail,
 		Guard: g.Kind, Outcome: r.Outcome, Cause: r.Cause, Recommended: r.Who}
 	switch {
 	case r.Task != "":

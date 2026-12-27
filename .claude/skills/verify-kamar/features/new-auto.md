@@ -38,7 +38,7 @@ whose answer has its id. `$V api GET /auto` has the ids of all.
 - The handles: `[data-auto]`; `[data-week]`, `[data-day=<day>]` and `[data-due=<schedule>]`; `[data-row="schedule:<id>"]` and
   `[data-row="watch:<id>"]`, with `[data-switch]`, `[data-when]`, `[data-bars]`, `[data-last]` and `[data-more]` in it;
   `[data-panel=work]` with `[data-work="schedule:<id>"]`, `[data-stands]`, `[data-says]`, `[data-trouble=stopped|problem]`,
-  `[data-waiting]`, `[data-time=<how it went>]`, `[data-busy]` and `[data-deed=run|retry]`; in `[data-says]`,
+  `[data-place]` for where it is put right, `[data-waiting]`, `[data-time=<how it went>]`, `[data-busy]` and `[data-deed=run|retry]`; in `[data-says]`,
   `[data-shown="<label>"]` for a text that a press turns into its field, `[data-set=<value>]` for one of a few,
   `[data-weekday=mon]`, `[data-repo="<owner/name>"]` (empty for all of them), `[data-small=time|number]` by its `aria-label`,
   `[data-picks="<label>"]` with `[data-pick="<value>"]` in its menu, and `[data-unsaved]`; `[data-new-auto]`,
@@ -59,6 +59,8 @@ whose answer has its id. `$V api GET /auto` has the ids of all.
   write what kamar would in the table `flags` of `$RUN/server/data/kamar.db`: `alert:guard:<id>` with the JSON of a
   `store.Alert`, and `guard-problem:<id>` with a text for one that could not look. `"click=[data-deed=retry]"
   "gone=[data-trouble=stopped]" "gone=[data-stopped]"`: kamar looks again at once, and the seed's says it has no tracker.
+  Before that, `"click=[data-place]"` opens the settings where its step says, by the names of the new app: Projects or
+  Connections. The `fix` of the alert, and its `source`, choose the step and the place.
 - **The addresses of before.** `"goto=/guards?open=<id>" "wait=[data-work=\"watch:<id>\"]"`, and `"goto=/guards?open=new"
   "wait=[data-work=\"watch:new\"]" "wait=[data-sort=watch][aria-pressed=true]"`.
 - **Change a scheduled task.** With it open, `"click=[data-weekday=wed]" "fill=[data-small=time]::18:30" press=Enter

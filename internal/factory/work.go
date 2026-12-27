@@ -270,25 +270,28 @@ func things(removes []string) []string {
 
 // undone is what a round's work map and its list of what the change removes lack: each point the map does not cover,
 // each file:line it cites that is not a line the branch's diff adds or changes, which leaves its point not done, and
-// the list when the agent gave none.
-func undone(work []WorkPoint, listed bool, changed map[string][]repo.Lines) []string {
+// the list when the agent gave none; in Spanish when es says so.
+func undone(work []WorkPoint, listed bool, changed map[string][]repo.Lines, es bool) []string {
 	var lacks []string
 	for i, p := range work {
 		if p.NotDone != "" {
 			continue
 		}
 		if len(p.Where) == 0 {
-			lacks = append(lacks, fmt.Sprintf("what to do, point %d, %q: the map says neither where your change does it, as file:line, nor why you did not", i+1, p.Point))
+			lacks = append(lacks, fmt.Sprintf(pick(es, "what to do, point %d, %q: the map says neither where your change does it, as file:line, nor why you did not",
+				"qué hacer, punto %d, %q: el mapa no dice dónde lo hace el cambio, como archivo:línea, ni por qué no se hizo"), i+1, p.Point))
 			continue
 		}
 		for _, w := range p.Where {
 			if !inDiff(w, changed) {
-				lacks = append(lacks, fmt.Sprintf("what to do, point %d, %q: %s is not a line the branch's diff adds or changes, so the point counts as not done", i+1, p.Point, w))
+				lacks = append(lacks, fmt.Sprintf(pick(es, "what to do, point %d, %q: %s is not a line the branch's diff adds or changes, so the point counts as not done",
+					"qué hacer, punto %d, %q: %s no es una línea que el diff de la rama añada o cambie, así que el punto cuenta como no hecho"), i+1, p.Point, w))
 			}
 		}
 	}
 	if !listed {
-		lacks = append(lacks, "what your change removes: the reply has no "+removedMarker+" list, with each thing it removes that existed and why, or \"- nothing\"")
+		lacks = append(lacks, pick(es, "what your change removes: the reply has no "+removedMarker+" list, with each thing it removes that existed and why, or \"- nothing\"",
+			"lo que quita el cambio: la respuesta no trae la lista "+removedMarker+", con cada cosa que existía y quita, y por qué, o «- nothing»"))
 	}
 	return lacks
 }

@@ -1478,6 +1478,21 @@ func (s *Server) learned(t store.Task, r factory.Report) []learnedView {
 	return out
 }
 
+// said is what kamar and what the user told the agent that started a round, of told.
+func said(told string, byKamar bool) (kamar, user string) {
+	for _, v := range store.Voices(told, byKamar) {
+		to := &user
+		if v.By == store.ByKamar {
+			to = &kamar
+		}
+		if *to != "" {
+			*to += "\n\n"
+		}
+		*to += v.Text
+	}
+	return kamar, user
+}
+
 type roundView struct {
 	Number int `json:"number"`
 	// Machine is the computer that ran it, "server" for kamar's server.
@@ -1488,7 +1503,9 @@ type roundView struct {
 	CommittedByKamar bool        `json:"committed_by_kamar,omitempty"`
 	Gates            []gateView  `json:"gates,omitempty"`
 	Review           *reviewView `json:"review,omitempty"`
-	// UserSaid is what the user told the agent that started the round, and AgentAsked what it asked the user at its end.
+	// KamarSaid is what kamar itself told the agent that started the round, as that its CI failed, and UserSaid what the
+	// user did, which may come after it; AgentAsked is what it asked the user at its end.
+	KamarSaid  string `json:"kamar_said,omitempty"`
 	UserSaid   string `json:"user_said,omitempty"`
 	AgentAsked string `json:"agent_asked,omitempty"`
 	// Verified is what the agent says it ran to try its change end to end, and what it saw.
@@ -1616,7 +1633,9 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	v.SecretsRead, v.SecretsHosted, v.SecretLeaks = r.ReadSecrets, r.HostedSecrets, r.Leaks
 	// A task cancelled after its push failed has no branch to push again.
 	v.Unpushed = r.Unpushed != nil && t.State == store.NeedsHuman
+	var byKamar map[int]bool
 	if replies, err := s.Store.RepliesOf(t.ID); err == nil {
+		byKamar = metrics.ByKamar(r.Rounds, replies)
 		if c := metrics.CostOf(metrics.Input{Task: t, Replies: replies}); len(c.Parts) > 0 {
 			v.Cost, v.CostNote = &c, metrics.CostNote
 		}
@@ -1631,9 +1650,10 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	if n := r.Judged().Number; n != r.Last().Number {
 		v.JudgedRound = n
 	}
-	for _, rd := range r.Rounds {
+	for i, rd := range r.Rounds {
+		byItself, byUser := said(rd.Told, byKamar[i])
 		rv := roundView{Number: rd.Number, Machine: rd.Machine, AgentSaid: strings.TrimSpace(rd.Agent.Text), Turns: rd.Agent.Turns, CommittedByKamar: rd.CommittedBy,
-			UserSaid: rd.Told, AgentAsked: rd.Asked, Verified: rd.Verified, Tried: rd.Tried, EvidenceDropped: rd.Dropped, EvidenceFlattened: rd.Flattened,
+			KamarSaid: byItself, UserSaid: byUser, AgentAsked: rd.Asked, Verified: rd.Verified, Tried: rd.Tried, EvidenceDropped: rd.Dropped, EvidenceFlattened: rd.Flattened,
 			Cut: rd.Cut && t.State != store.Running, Proofs: rd.Proofs, Unproven: rd.Unproven,
 			Work: rd.Work, Removes: rd.Removes, RemovesNothing: rd.RemovesNothing, Undone: rd.Undone,
 			Started: at(rd.Started), Worked: at(rd.Worked), TriedAt: at(rd.TriedAt), Ended: at(rd.Ended)}

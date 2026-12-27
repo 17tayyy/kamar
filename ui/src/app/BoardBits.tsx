@@ -24,6 +24,7 @@ import type { BoardCard, BoardEnded, BoardIdea, BoardIssue, BoardPull, BoardWait
 import { locale, t, tn, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { useAgentParts } from "~/work/agents";
+import { plain as unmarked } from "~/work/fold";
 import { at, clock, took, whyText } from "~/work/format";
 import { behind } from "./boardActions";
 import { toneOf } from "./labels";
@@ -56,9 +57,9 @@ export function standingOf(p: Placed): Standing {
 
 // titleOf is what a card says: a question, or a key that is missing, before the task it is of.
 export function titleOf(p: Placed): string {
-  if (p.column !== "waiting") return p.card.title;
-  if (p.card.kind === "question") return p.card.question || p.card.title;
-  return p.card.kind === "secret" ? t("board.secret", { name: p.card.secret || "" }) : p.card.title;
+  if (p.column !== "waiting") return unmarked(p.card.title);
+  if (p.card.kind === "question") return unmarked(p.card.question || p.card.title);
+  return p.card.kind === "secret" ? t("board.secret", { name: p.card.secret || "" }) : unmarked(p.card.title);
 }
 
 export function Ref({ card }: { card: BoardCard & { pull?: BoardPull | string } }) {

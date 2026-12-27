@@ -992,6 +992,7 @@ function Feed({ task }: { task: TaskView }) {
       )}
       {rounds.map((r, i) => {
         const before = rounds[i - 1]?.machine;
+        const told = [r.kamar_said, r.user_said].filter(Boolean).join("\n\n");
         const failed = r.gates?.filter((g) => !g.passed && !g.flaky) || [];
         const flaky = r.gates?.filter((g) => g.flaky) || [];
         const gates = !r.gates?.length
@@ -1006,18 +1007,18 @@ function Feed({ task }: { task: TaskView }) {
         const waiting = task.state === "waiting" && r.number === last;
         return (
           <div key={r.number}>
-            {r.user_said?.startsWith(movedOn) && (
+            {told.startsWith(movedOn) && (
               <Line icon={MonitorUp} who="kamar" when={r.started}>
                 {t("act.moved")}
               </Line>
             )}
-            {r.user_said?.startsWith(pausedBack) && (
-              <Line icon={MonitorPause} who="kamar" when={r.started} more={<div className="whitespace-pre-wrap">{r.user_said}</div>}>
+            {told.startsWith(pausedBack) && (
+              <Line icon={MonitorPause} who="kamar" when={r.started} more={<div className="whitespace-pre-wrap">{told}</div>}>
                 {t("act.paused")}
               </Line>
             )}
-            {r.user_said && !r.user_said.startsWith(movedOn) && !r.user_said.startsWith(pausedBack) && (
-              <Line icon={User} tone="blue" who={t("act.you")} when={r.started} more={<div className="whitespace-pre-wrap">{r.user_said}</div>}>
+            {told && !told.startsWith(movedOn) && !told.startsWith(pausedBack) && (
+              <Line icon={User} tone="blue" who={t("act.you")} when={r.started} more={<div className="whitespace-pre-wrap">{told}</div>}>
                 {t("act.said")}
               </Line>
             )}

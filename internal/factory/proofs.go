@@ -218,8 +218,9 @@ func evidenceNameOf(cited, dir string, flattened map[string]string) string {
 }
 
 // unproven is what a round's evidence map lacks: each point it does not cover, and each file it cites that the
-// round's evidence does not have or has empty. Nothing when the task does not say when it is done.
-func unproven(proofs []Proof, rd Round, dir string) []string {
+// round's evidence does not have or has empty, in Spanish when es says so. Nothing when the task does not say when it is
+// done.
+func unproven(proofs []Proof, rd Round, dir string, es bool) []string {
 	sizes := evidenceSizes(rd)
 	flattened := flattenedNames(rd)
 	var lacks []string
@@ -227,15 +228,16 @@ func unproven(proofs []Proof, rd Round, dir string) []string {
 		switch {
 		case p.NotDone != "":
 		case len(p.Files) == 0:
-			lacks = append(lacks, fmt.Sprintf("point %d, %q: the map cites no file for it, nor says why it could not be shown", i+1, p.Point))
+			lacks = append(lacks, fmt.Sprintf(pick(es, "point %d, %q: the map cites no file for it, nor says why it could not be shown",
+				"punto %d, %q: el mapa no cita ningún archivo que lo enseñe, ni dice por qué no se pudo enseñar"), i+1, p.Point))
 		default:
 			for _, f := range p.Files {
 				size, ok := sizes[evidenceNameOf(f, dir, flattened)]
 				switch {
 				case !ok:
-					lacks = append(lacks, fmt.Sprintf("point %d, %q: %s is not in this round's evidence", i+1, p.Point, f))
+					lacks = append(lacks, fmt.Sprintf(pick(es, "point %d, %q: %s is not in this round's evidence", "punto %d, %q: %s no está entre las pruebas de esta ronda"), i+1, p.Point, f))
 				case size == 0:
-					lacks = append(lacks, fmt.Sprintf("point %d, %q: %s is empty", i+1, p.Point, f))
+					lacks = append(lacks, fmt.Sprintf(pick(es, "point %d, %q: %s is empty", "punto %d, %q: %s está vacío"), i+1, p.Point, f))
 				}
 			}
 		}

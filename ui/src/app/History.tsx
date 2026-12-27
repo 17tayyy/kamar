@@ -22,6 +22,7 @@ import { locale, t, tn } from "~/i18n";
 import { projectKey, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
 import { link, navigate, useAddress, useQuery } from "~/router";
+import { plain as unmarked } from "~/work/fold";
 import { ago, at as whenIs, shortRepo, took, usd } from "~/work/format";
 import { usePhone } from "~/work/phone";
 import { Lines, Rounds } from "./BoardBits";
@@ -187,7 +188,7 @@ export function Said({ r, title, frame, children }: { r: HistoryRow; title: stri
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-2">
           <span className="truncate font-medium phone:line-clamp-2 phone:whitespace-normal phone:text-app-touch" data-title="">
-            {title}
+            {unmarked(title)}
           </span>
           {children}
           {!phone && kind !== "production" && <KindChip kind={kind} />}

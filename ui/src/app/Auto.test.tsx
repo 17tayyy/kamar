@@ -378,6 +378,32 @@ test("one that only tells has neither a computer nor tasks a day", async () => {
   expect($("[data-deed=retry]")).toBeNull();
 });
 
+test("a stopped guard says where to fix it by its name of now, which opens it", async () => {
+  await open("/guards?open=g2");
+  const place = () => $("[data-trouble] [data-place]");
+  expect($("[data-trouble]")?.textContent).toContain("put it in the repository's key, in Settings › Projects › Keys.");
+  expect(place()?.textContent).toBe("Settings › Projects › Keys");
+  await click(place());
+  expect(new URLSearchParams(location.search).get("settings")).toBe("projects");
+  for (const [stopped, to] of [
+    [{ fix: "token", source: "https://github.com/acme/blog" }, "settings=projects&settings-repo=https%3A%2F%2Fgithub.com%2Facme%2Fblog#opt-keys"],
+    [{ fix: "github" }, "settings=connections/github"],
+    [{ fix: "tracker" }, "settings=connections/errors"],
+    [{ fix: "retry" }, undefined],
+  ] as const) {
+    await close();
+    answers["/auto"] = { ...auto(), guards: [{ ...halted(), stopped: { ...halted().stopped!, ...stopped } }] };
+    await open("/guards?open=g2");
+    expect(place()?.getAttribute("href")?.split("&").slice(1).join("&") ?? place()?.getAttribute("href")).toBe(to);
+  }
+});
+
+test("a time whose title has marks says it without them", async () => {
+  answers["/auto"] = { ...auto(), guards: [guard("g1", { runs: [run("i1", 21, { how: "pull", says: "Fix the CI of `main` in task_replies" })] })] };
+  await open("/guards?open=g1");
+  expect(document.body.textContent).toContain("Fix the CI of main in task_replies");
+});
+
 test("a stopped guard says why and is tried again, which takes the mark off", async () => {
   await open("/guards?open=g2");
   expect($('nav [data-page="auto"] [data-stopped]')).not.toBeNull();

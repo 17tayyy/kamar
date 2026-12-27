@@ -12,6 +12,7 @@ import { workHere } from "~/data/prs";
 import { issueWork, workAddress, workOf } from "~/data/whole";
 import { t, type Key } from "~/i18n";
 import { navigate } from "~/router";
+import { plain as unmarked } from "~/work/fold";
 import { hold, landFrom } from "./land";
 import { dropIdea, dropIssue, ideaToIssue, moveOwn, putIdeaFirst, putOwnFirst, repoFor, started } from "./ownActions";
 
@@ -35,7 +36,7 @@ export function openCard(p: Placed) {
 // does not know it, and gives the task once there is one.
 export async function startIssue(issue: BoardIssue, projects: FrameProject[]): Promise<string | undefined> {
   if (issue.starts === "after") {
-    toast(t("board.behind", { title: behind(issue) }), { kind: "info", ms: 6_000, sub: issue.title });
+    toast(t("board.behind", { title: behind(issue) }), { kind: "info", ms: 6_000, sub: unmarked(issue.title) });
     return undefined;
   }
   const line = lineOf({ column: "issues", card: issue });
@@ -55,7 +56,7 @@ export async function startIssue(issue: BoardIssue, projects: FrameProject[]): P
   return task;
 }
 
-export const behind = (issue: BoardIssue) => (issue.after || []).map((a) => a.title || a.issue || a.task).join(", ");
+export const behind = (issue: BoardIssue) => (issue.after || []).map((a) => (a.title && unmarked(a.title)) || a.issue || a.task).join(", ");
 
 // answerWith picks an option of a question. It goes to kamar once there is no undoing it.
 export function answerWith(wait: BoardWait, o: BoardOption) {
@@ -67,7 +68,10 @@ export function answerWith(wait: BoardWait, o: BoardOption) {
     return void act(send);
   }
   // Any other that has no agent go on ends the task, one way or another.
-  undoable(t("board.answered", { label: o.label }), send, { change: both(needsAgent(o) ? answered(id) : onTasks([id], () => undefined), answeredOne(wait)), sub: wait.title });
+  undoable(t("board.answered", { label: unmarked(o.label) }), send, {
+    change: both(needsAgent(o) ? answered(id) : onTasks([id], () => undefined), answeredOne(wait)),
+    sub: unmarked(wait.title),
+  });
 }
 
 // answerText answers a question in words, which come back to their box when the user undoes it or kamar refuses it.
@@ -78,7 +82,7 @@ export function answerText(wait: BoardWait) {
   setDraft(id, "");
   undoable(t("board.answeredText"), () => api(`/tasks/${id}/answer`, { answer }), {
     change: both(answered(id), answeredOne(wait)),
-    sub: wait.title,
+    sub: unmarked(wait.title),
     undone: () => giveBack(id, answer),
   });
 }
@@ -98,12 +102,12 @@ export function tryAgain(id: string, title: string, answer = t("board.again")) {
   return act(() => api(`/tasks/${id}/answer`, { answer }), {
     change: onTasks([id], (x) => ({ ...x, state: "queued" })),
     says: t("board.againSaid"),
-    sub: title,
+    sub: unmarked(title),
   });
 }
 
 function putFirst(id: string, title: string) {
-  return act(() => api(`/tasks/${id}/start-mode`, { move: "top" }), { change: moved(id, "top"), says: t("board.isFirst"), sub: title });
+  return act(() => api(`/tasks/${id}/start-mode`, { move: "top" }), { change: moved(id, "top"), says: t("board.isFirst"), sub: unmarked(title) });
 }
 
 export function copyAddress(to: string) {
