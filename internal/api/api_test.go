@@ -21,12 +21,12 @@ import (
 
 	"github.com/17tayyy/kamar/internal/access"
 	"github.com/17tayyy/kamar/internal/agent"
-	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/sessionlog"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
 )
@@ -215,14 +215,14 @@ func TestTasksThroughTheAPI(t *testing.T) {
 {"type":"assistant","message":{"content":[{"type":"text","text":"half a li`)
 	f.Close()
 	var events struct {
-		Steps []chatStep
+		Steps []sessionStep
 	}
 	code, body = k.do("GET", "/api/tasks/"+added.ID+"/log?events=1", "")
 	json.Unmarshal([]byte(body), &events)
 	if code != http.StatusOK || len(events.Steps) != 1 {
 		t.Fatalf("events = %d %s", code, body)
 	}
-	kinds := func(es []chat.Event) string {
+	kinds := func(es []sessionlog.Event) string {
 		var out []string
 		for _, e := range es {
 			out = append(out, e.Kind)
