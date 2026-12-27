@@ -114,13 +114,16 @@ What scrolls has a thin bar in `app-track` over nothing, said once in `ui/src/in
 before have it too inside it. No component says its own; it only hides the one of a row of tabs or filters, or of a
 column of the board, with `[scrollbar-width:none]`.
 
-The title of a row never goes: what goes with it leaves first as the list narrows, and in the board's list the title keeps at
-least 40 % of the row. It goes by the width of the list and not by the window's, since a panel may be open beside it. What leaves is in the panel or
-under the pointer. Each page says below what leaves and when.
+The title of a row never goes: what goes with it leaves first as the list narrows, and in the board's list the title
+keeps at least 40 % of the row. It goes by the width of the list and not by the window's, since a panel may be open
+beside it. What leaves is in the panel or under the pointer. Each page says below what leaves and when.
 
 A menu, and the list a field of a few choices opens, is a card with `shadow-app-pop` and rows of 30 px, 44 px on a phone,
 with nothing seen through it. A notice of what was done is a card too, with the corners of one. What the new app shares with
 the pages of before takes its look from `ui/src/app/look.ts`, and none of its colors.
+
+Text an agent wrote has the size of what is around it. What is 0 is not said where it adds nothing, as what runs in the
+header of the board.
 
 A list with nothing says so in a box with a dashed border of `app-line2`, in `app-mut`.
 
@@ -173,8 +176,8 @@ again.
   the tasks that have not started.
 - The cards of the five are the same, and a row of the list says the same as its card.
 - In the list, up to 760 px wide a row leaves out what the agent is doing, its round, its reference, its label and its
-  steps, and up to 600 px, as with a panel open, all but its icon, its title, its project and when. So does one that goes in
-  on its own.
+  steps, and up to 600 px, as with a panel open on a small window, all but its icon, its title, its project and when. That a
+  pull request goes in on its own is said beside its title, and leaves with the rest.
 - An idea says where it came from, how long ago, its project if it has one and how many captures it has.
 - An issue has the mark of where it lives: kamar, GitHub or Linear. One of kamar's own that nobody has defined says "Not
   defined" where the others say "Ready", and can start all the same.
@@ -291,7 +294,7 @@ again.
   passed when run again or the brain put in order, is a quieter row. The robots' go in one that unfolds.
 - A cost is in US$ and says, under the pointer, that it is an estimate: with the plan it is not paid. One kamar does not know
   is blank, never 0. A phone has the title, the project, how it ended, what it took and the hour. Up to 480 px wide beside a
-  panel, how it ended is only its icon.
+  panel, how it ended is only its icon, and one in four days has its date under its bar.
 - Every row opens at the right of the page: a work or a pull request as on the board, a release with its notes and its pull
   requests, a page with its versions and comments, or what happened. `J` and `K` pass by all of them, bringing the days before
   as the last one comes near, and what has all the width gives it to the next one. A pull request opened from a release goes
@@ -381,8 +384,8 @@ again.
   user's sessions read a note does not take it out: its row says how many times they did. What the works said of a note goes
   with it when it is renamed or moved.
 - A row has the icon of its type, its title, the first sentence of what it says, how many pieces of work had it and whose it
-  is. Up to 480 px wide beside a panel, how many it helped is the number alone. What comes in meanwhile does not move the
-  row being read.
+  is. Up to 480 px wide beside a panel, how many it helped is the number alone. With none, there is no 0. What comes in
+  meanwhile does not move the row being read.
 - A note opens at the right of any page, where a work does, at `work=note:` and its path. It has whose it is, its type, its
   title, its text, the files it comes out with, where it comes from, the work that used it, five at first and those that have
   it now before the others, how many times the user's sessions read it, and its changes, each of which unfolds with what it
@@ -511,7 +514,7 @@ again.
   most, and the five that cost the most, which open at the right as in the history and have its menu, without deleting.
   Reading how the plan is used is apart, in a line, with no project chosen.
 - A phone leaves out of the table "right the first time" and the cost, and puts the figures two by two. So does the table up
-  to 480 px wide, beside a panel.
+  to 480 px wide, beside a panel, where every other week has its date and the parts of the cost have no bar.
 - At the foot, a line leads to whether the notes of the brain serve: the most useful ones, in the page of the brain.
 
 ## The settings
