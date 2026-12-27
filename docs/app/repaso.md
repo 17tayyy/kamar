@@ -6,7 +6,7 @@ What was decided to do later is at the end.
 The pictures come from `verify-kamar shots` (`.claude/skills/verify-kamar/features/new-review.md`), and are named here as it
 names them; the one of before has `before-` in front. They are evidence of a change and are not kept in the repository.
 
-**How far this goes.** The code of each screen was read against `DESIGN.md`, and 278 pictures of before and of after, each
+**How far this goes.** The code of each screen was read against `DESIGN.md`, and 284 pictures of before and of after, each
 with its parts, were taken from the same demo data. Those of a screen that did not work, that runs or that lacks a key,
 GitHub opened from the settings, the empty ones and the long ones have answers made for the picture. Safari, a real phone
 and the real GitHub, Linear and Claude are not in it.
@@ -26,6 +26,18 @@ and the settings once they are changed. This is what came out of those:
   `state-changed-agents-phone-6`, `state-changed-notices-phone-4`.
 
 The rest of them have nothing to fix.
+
+Using it, from the browser and with a work of the demo's worker, showed four things more that no picture had, all fixed:
+
+- The card of the queue, once open, mixed its dashes with the edge of the one chosen: `state-queued-open-light`,
+  `state-queued-open-dark`.
+- With no week over them, as when there are guards and no scheduled task, the lists of what is automatic began 28 px
+  lower than the other pages: `state-auto-guards-light`, `state-auto-guards-phone`.
+- With nothing in two weeks the history has no bars, and its filters began 22 px lower: `state-history-older-light`,
+  `state-history-older-phone`.
+- The notices that reach a phone or a webhook wrote kamar with a capital, and put one on the name of a computer:
+  «Verify-worker no responde». They, and why a work stopped, still said «cancelada» and «mientras la ejecutaba» of a
+  «trabajo». They go out of the app, so they have no picture; tests hold them.
 
 ## In more than one place
 
