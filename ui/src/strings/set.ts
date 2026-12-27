@@ -564,7 +564,7 @@ export const es: Record<keyof typeof en, string> = {
   "set.device.noKeys": "Este kamar no puede enviarlos: no pudo crear sus claves. Su registro dice por qué",
   "set.device.blocked": "Este navegador los bloquea: permítelos para esta página en sus ajustes y vuelve a cargarla",
   "set.device.insecure": "Necesitan una dirección segura: abre kamar en una que empiece por https://",
-  "set.device.install": "En el iPhone, abre kamar desde la pantalla de inicio: Compartir → Añadir a inicio",
+  "set.device.install": "En el iPhone, ábrelo desde el inicio: Compartir → Añadir a pantalla de inicio",
   "set.device.none": "Este navegador no puede mostrarlos: abre kamar en otro",
   "set.device.try": "Kamar te avisará aquí",
   "set.device.tryBody": "Así te llegarán los trabajos y las propuestas.",
