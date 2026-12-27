@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/attach"
 	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -75,9 +76,9 @@ func viewWith(c store.ClaudeChat, q []store.QueuedChat) chatView {
 func (s *Server) queueChat(c store.ClaudeChat, m chat.Message) error {
 	var files json.RawMessage
 	if len(m.Files) > 0 {
-		shown := make([]chat.File, len(m.Files))
+		shown := make([]attach.File, len(m.Files))
 		for i, f := range m.Files {
-			shown[i] = chat.File{Name: f.Name, Type: f.Type, Size: len(f.Data)}
+			shown[i] = attach.File{Name: f.Name, Type: f.Type, Size: len(f.Data)}
 		}
 		files, _ = json.Marshal(shown)
 	}

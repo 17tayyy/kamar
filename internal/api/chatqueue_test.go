@@ -14,6 +14,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/agent/chattest"
+	"github.com/17tayyy/kamar/internal/attach"
 	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/store"
@@ -198,7 +199,7 @@ func TestAQueueWithNoRoomToGoOnGoesOnceThereIs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, _ := json.Marshal(chat.Message{Text: "read it", Files: []chat.Attachment{{Name: "todo.txt", Data: []byte("do it")}}})
+	data, _ := json.Marshal(chat.Message{Text: "read it", Files: []attach.Attachment{{Name: "todo.txt", Data: []byte("do it")}}})
 	k.s.Store.QueueChat(c.ID, "read it", json.RawMessage(`[{"name":"todo.txt","size":5}]`), data)
 	slots := func(n int) {
 		k.s.Config.Update(func(c *config.Config) error {

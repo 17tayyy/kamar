@@ -202,7 +202,7 @@ func newServeCmd() *cobra.Command {
 				return nil
 			}
 			apps.Accounts = accounts
-			accounts.SettleTasks(apps.TasksFolder())
+			apps.SettleOwnTasks()
 			w.Usage = apps.TasksUsage
 			w.ReadUsage = func(ctx context.Context) (agent.Usage, agent.Result, error) {
 				ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
@@ -384,7 +384,7 @@ func newServeCmd() *cobra.Command {
 			accounted := make(chan struct{})
 			go func() {
 				defer close(accounted)
-				go keepTasksAccount(ctx, accounts, apps.TasksFolder)
+				go keepTasksAccount(ctx, apps.SettleOwnTasks)
 				go apps.KeepTokens(ctx, say)
 				accounts.Run(ctx)
 			}()

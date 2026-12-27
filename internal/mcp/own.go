@@ -11,7 +11,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/17tayyy/kamar/internal/chat"
+	"github.com/17tayyy/kamar/internal/attach"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/store"
@@ -24,7 +24,7 @@ type Own interface {
 	// FollowProjects has the ideas and issues follow a project that changed its name.
 	FollowProjects()
 	Ideas(all bool) ([]store.Idea, error)
-	AddIdea(i store.Idea, captures []chat.Attachment) (store.Idea, error)
+	AddIdea(i store.Idea, captures []attach.Attachment) (store.Idea, error)
 	EditIdea(id string, in IdeaChange) (store.Idea, error)
 	// Issue is an issue whole, as the apps show it.
 	Issue(ctx context.Context, ref string) (any, error)
@@ -38,8 +38,8 @@ type IdeaChange struct {
 	Text    *string `json:"text"`
 	Project *string `json:"project"`
 	// Keep are the captures it keeps, by their ids, all of them when it is left out, and Files those it gets.
-	Keep  *[]string         `json:"keep"`
-	Files []chat.Attachment `json:"files"`
+	Keep  *[]string           `json:"keep"`
+	Files []attach.Attachment `json:"files"`
 }
 
 // IssueChange is what is said of an issue of kamar's own: what it leaves out stays as it is.
@@ -54,9 +54,9 @@ type IssueChange struct {
 	StartMode  *string           `json:"start_mode"`
 	After      *[]string         `json:"after"`
 	// Machine is where its task runs, as the settings name it; empty, where they say.
-	Machine *string           `json:"machine"`
-	Keep    *[]string         `json:"keep"`
-	Files   []chat.Attachment `json:"files"`
+	Machine *string             `json:"machine"`
+	Keep    *[]string           `json:"keep"`
+	Files   []attach.Attachment `json:"files"`
 }
 
 const (
