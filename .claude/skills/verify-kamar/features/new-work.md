@@ -12,13 +12,17 @@ beside [the pull requests](./new-pulls.md), at `/pulls?work=…`, where `J` and 
 - `work-review`: «Go through them», over what waits, opens it one at a time; what is decided gives way to the next.
 - `work-secret`: the key a task lacks, written in its field.
 - `work-code`: a change of thousands of lines, drawn in blocks as they come near. The seeded `big` has one.
+- `work-waits`: one that waits to start has its text, computer, start and what it goes behind changed in it, and is discarded.
+- `work-anew`: one that did not work out and whose agent cannot go on starts over as another work.
 
 ## Driving it with verify-kamar
 
 - It opens as the board does, with the new app on: see [the board](./new-board.md).
 - The handles: `[data-panel=work]`, with `data-work` and `data-wide`; `[data-work-tab=summary|proofs|rounds|changes|talk|session]`;
-  `[data-option=<n>]`; `[data-deed=start|tell|stop|answer|secret|without|merge|sure|hold|changes|send|resume]`; `[data-decision=<id>]`; `[data-confirm]`;
-  `[data-file="<path>"]`; `[data-slot=review]`.
+  `[data-option=<n>]`; `[data-deed=start|tell|stop|answer|secret|without|merge|sure|hold|changes|send|resume|anew|drop]`; `[data-decision=<id>]`; `[data-confirm]`;
+  `[data-file="<path>"]`; `[data-slot=review]`. In its windows, `[data-deed=stop-sure]` and `[data-deed=move-sure]`. In one
+  that waits to start, `[data-shown="<name>"]` opens a text as its field, `[data-picks="<name>"]` a list and
+  `[data-pick="<value>"]` takes one of it; `[data-demoted]` and `[data-unsent-text]` are what it says above.
 - Merging needs a GitHub: `$V launch --github`, or the tests of `ui/src/app/WorkPanel.test.tsx`.
 - `P`, `B` and `A` are the ids of the seeded `done`, `big` and `asks`; `ON="goto=/ click=[role=switch] wait=[data-board]"`.
 
