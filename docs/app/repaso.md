@@ -35,8 +35,8 @@ Using it, from the browser and with a work of the demo's worker, showed five thi
   lower than the other pages: `state-auto-guards-light`, `state-auto-guards-phone`.
 - With nothing in two weeks the history has no bars, and its filters began 22 px lower: `state-history-older-light`,
   `state-history-older-phone`.
-- On a phone, "Try again" left half the row to what did not come, and an error as long as those of GitHub was broken in
-  the middle of its words. The button goes under it, in the conversation of a pull request and in the changes of a note:
+- On a phone, "Try again" left half the row to what did not come, and an error as long as those of GitHub went down in a
+  thin column. The button goes under it, in the conversation of a pull request and in the changes of a note:
   `state-talk-failed-phone`, now with an error of that length.
 - The notices that reach a phone or a webhook wrote kamar with a capital, and put one on the name of a computer:
   «Verify-worker no responde». They, and why a work stopped, still said «cancelada» and «mientras la ejecutaba» of a
