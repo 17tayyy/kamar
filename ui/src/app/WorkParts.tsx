@@ -43,7 +43,7 @@ import { reasonName } from "~/work/notes";
 import { pointed, sequence } from "~/work/viewer";
 import { Clock, Doing, Lines, phases, placeOf, Risk, Steps } from "./BoardBits";
 import { kindLook } from "./brainView";
-import { focus } from "./look";
+import { field, focus, prose, severityChip } from "./look";
 import { SourceMark, sourceOf } from "./SourceMark";
 import { choicesOf, chosen, drafting, inWords, nextOf, optionsOf, pending, undoneOf, unsettled, whyKey } from "./workActions";
 
@@ -55,9 +55,8 @@ export const tabNamed = (name: string): Tab | undefined => (name === "reviewer" 
 
 export const box = "overflow-hidden rounded-app-card border border-app-line bg-app-card shadow-app";
 export const item = "flex min-h-9.5 w-full items-center gap-2.25 border-app-line border-t px-3 py-1.75 first:border-t-0 phone:min-h-app-touch";
-export const prose = "wrap-anywhere text-[length:inherit] text-app-fg2 leading-[1.55] [&_p]:my-0 [&_p+p]:mt-2";
-export const field =
-  "block w-full resize-none rounded-app-row border border-app-line bg-app-card px-2.75 py-2 leading-normal outline-none placeholder:text-app-mut focus:border-app-mut phone:text-base";
+
+export { field, prose };
 
 // Unread says that something did not come: first in the words of the app, and then as who did not give it said it. It
 // asks for some width, so that in little room the button beside it goes under it.
@@ -815,18 +814,7 @@ export function Rounds({ task }: { task: TaskView }) {
               )}
               {r.review?.findings?.map((f, i) => (
                 <div className={cn(item, "items-start")} key={i}>
-                  <span
-                    className={cn(
-                      "shrink-0 rounded-app-badge px-1.5 py-0.5 font-medium text-app-xs",
-                      ["blocker", "major"].includes(f.severity)
-                        ? "bg-app-red-soft text-app-red"
-                        : f.severity === "minor"
-                          ? "bg-app-amber-soft text-app-amber"
-                          : "bg-app-gray-soft text-app-fg2",
-                    )}
-                  >
-                    {severitySays(f.severity)}
-                  </span>
+                  <span className={severityChip(f.severity)}>{severitySays(f.severity)}</span>
                   <div className="min-w-0 flex-1">
                     <Markdown className={prose} text={f.problem} />
                     <p className="mt-0.5 break-all font-mono text-app-mut text-app-xs">{f.file + (f.line ? ":" + f.line : "")}</p>

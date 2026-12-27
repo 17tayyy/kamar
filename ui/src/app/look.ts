@@ -40,3 +40,23 @@ const pressed =
   "flex h-8 min-w-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-app-row px-3 font-medium disabled:cursor-default disabled:opacity-42 phone:h-app-touch phone:text-app-touch [&>svg]:size-3.5";
 export const mainButton = pressed + " bg-app-primary text-app-primary-fg hover:opacity-88";
 export const plainButton = pressed + " border border-app-line bg-app-card hover:bg-app-hov";
+
+// smallButton goes beside a text, and changes what it says.
+export const smallButton =
+  "flex h-7 min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-app-badge border border-app-line bg-app-card px-2 font-medium text-app-sm hover:bg-app-hov disabled:cursor-default disabled:opacity-42 phone:h-app-touch phone:px-3 [&>svg]:size-3.25 [&>svg]:shrink-0";
+
+// keycap is a key beside what it does, where there is a keyboard.
+export const keycap =
+  "grid h-4.25 min-w-4.25 shrink-0 place-items-center rounded-app-mark border border-app-line px-1 font-medium font-sans text-app-2xs text-app-mut phone:hidden";
+
+// field is where something is written.
+export const field =
+  "block w-full resize-none rounded-app-row border border-app-line bg-app-card px-2.75 py-2 leading-normal outline-none placeholder:text-app-mut focus:border-app-mut phone:text-base";
+
+// severityChip is how much a finding matters, by its color.
+export const severityChip = (severity: string) =>
+  "shrink-0 rounded-app-badge px-1.5 py-0.5 font-medium text-app-xs " +
+  (["blocker", "major"].includes(severity) ? "bg-app-red-soft text-app-red" : severity === "minor" ? "bg-app-amber-soft text-app-amber" : "bg-app-gray-soft text-app-fg2");
+
+// prose is a text someone wrote, as large as what is around it.
+export const prose = "wrap-anywhere text-[length:inherit] text-app-fg2 leading-[1.55] [&_p]:my-0 [&_p+p]:mt-2";

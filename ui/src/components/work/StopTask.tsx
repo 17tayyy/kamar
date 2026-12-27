@@ -1,13 +1,15 @@
-import { Square, X } from "lucide-react";
-import { useEscape } from "~/lib/escape";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Square } from "lucide-react";
+import { useSyncExternalStore } from "react";
+import { Layer } from "~/app/Layer";
+import { field, focus, keycap, mainButton, plainButton } from "~/app/look";
 import { act, onTasks } from "~/data/act";
 import { api } from "~/data/api";
+import { draftOf, giveBack, setDraft, useDraft } from "~/data/drafts";
 import type { TaskLine } from "~/data/work";
 import { t, tn } from "~/i18n";
+import { cn } from "~/lib/utils";
 import { plain as unmarked } from "~/work/fold";
-import { Keys } from "~/components/work/Keys";
-import { Button } from "~/components/ui/button";
+import { usePhone } from "~/work/phone";
 
 // maxReason is the most characters kamar keeps of why a task was stopped.
 const maxReason = 500;
@@ -52,18 +54,20 @@ export function StopTask() {
 function Dialog({ asked: { tasks, done } }: { asked: Asked }) {
   const task = tasks[0];
   const many = tasks.length > 1;
-  const [reason, setReason] = useState("");
-  const field = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => field.current?.focus(), []);
+  // What is written stays in its field when the window is closed without stopping anything.
+  const key = "stop:" + tasks.map((x) => x.id).join();
+  const reason = useDraft(key);
   const running = many || task.state === "running";
   const waits = !many && (task.state === "waiting" || task.state === "needs_human");
   const label = many ? tn("select.stop", tasks.length) : running ? t("task.stop") : task.state === "backlog" ? t("task.drop") : waits ? t("task.cancelWaiting") : t("task.cancel");
   const title = many ? t("stop.titleMany", { n: tasks.length }) : running ? t("stop.title") : t("stop.titleQueued");
 
-  function stop() {
+  async function stop() {
+    const why = draftOf(key).trim();
     close();
     done?.();
-    act(() => Promise.all(tasks.map((x) => api(`/tasks/${x.id}/cancel`, { reason: reason.trim() }))), {
+    setDraft(key, "");
+    const took = await act(() => Promise.all(tasks.map((x) => api(`/tasks/${x.id}/cancel`, { reason: why }))), {
       change: onTasks(
         tasks.map((x) => x.id),
         (x) => ({ ...x, state: x.state === "running" ? "stopping" : "cancelled" }),
@@ -71,55 +75,45 @@ function Dialog({ asked: { tasks, done } }: { asked: Asked }) {
       says: many ? tn("select.stopping", tasks.length) : running ? t("toast.stopping") : waits ? t("toast.cancelledWaiting") : t("toast.cancelled"),
       sub: many ? undefined : unmarked(task.task),
     });
+    if (!took && why) giveBack(key, why);
   }
 
-  useEscape(close);
-
   return (
-    <div
-      className="dialog-backdrop fixed inset-0 z-[110] flex items-start justify-center overflow-y-auto px-4 pt-[12vh] pb-4"
-      onMouseDown={(e) => e.target === e.currentTarget && close()}
-    >
-      <div className="dialog-glass flex max-w-xl flex-col rounded-xl border text-sm w-[min(480px,_100%)]" role="dialog" aria-label={title}>
-        <div className="flex items-center gap-2 px-4 pt-3.5 pb-1 text-sm">
-          <span className="text-foreground">{title}</span>
-          <Button variant="ghost-muted" size="icon-sm" className="ms-auto" onClick={close} aria-label={t("common.close")}>
-            <X size={15} />
-          </Button>
-        </div>
-        <div className="flex flex-col gap-3 px-4 py-2">
-          <div className="mb-2 text-muted-foreground text-sm overflow-hidden text-ellipsis whitespace-nowrap">{tasks.map((x) => unmarked(x.task)).join(" · ")}</div>
-          <textarea
-            ref={field}
-            className="w-full min-h-18 resize-y rounded-lg border border-input bg-popover px-3 py-2 text-sm leading-normal outline-none placeholder:text-muted-foreground focus-visible:border-ring disabled:opacity-64 dark:bg-input/32"
-            placeholder={t("stop.why")}
-            aria-label={t("stop.why")}
-            maxLength={maxReason}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                stop();
-              }
-            }}
-          />
-          <div className="text-muted-foreground text-xs">{t("stop.whyHint")}</div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 border-t px-4 py-3">
-          <span className="flex items-center gap-1.5 text-muted-foreground text-xs">
-            <Keys k={["↵"]} /> {label}
+    <Layer label={title} narrow onClose={close} open phone={usePhone()}>
+      <div className="min-h-0 overflow-y-auto px-4.5 pt-4 pb-1">
+        <h2 className="font-semibold phone:text-app-touch">{title}</h2>
+        <p className="mt-1 mb-3 line-clamp-2 wrap-anywhere text-app-fg2">{tasks.map((x) => unmarked(x.task)).join(" · ")}</p>
+        <textarea
+          aria-label={t("stop.why")}
+          className={field}
+          maxLength={maxReason}
+          onChange={(e) => setDraft(key, e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+            e.preventDefault();
+            void stop();
+          }}
+          placeholder={t("stop.why")}
+          rows={3}
+          value={reason}
+        />
+        <p className="mt-1.5 flex items-start gap-3 text-app-mut text-app-sm">
+          <span className="min-w-0 flex-1">{t("stop.whyHint")}</span>
+          <span className="flex shrink-0 items-center gap-1.5 phone:hidden">
+            <kbd className={keycap}>↵</kbd>
+            {label}
           </span>
-          <div className="ms-auto flex items-center gap-2">
-            <Button variant="ghost-muted" onClick={close}>
-              {waits ? t("stop.keep") : t("common.cancel")}
-            </Button>
-            <Button variant="destructive-outline" onClick={stop}>
-              <Square size={12} /> {label}
-            </Button>
-          </div>
-        </div>
+        </p>
       </div>
-    </div>
+      <div className="flex shrink-0 flex-wrap gap-2 px-4.5 pt-3 pb-4 [&>button]:flex-[1_0_auto]">
+        <button className={cn(mainButton, focus)} data-deed="stop-sure" onClick={() => void stop()} type="button">
+          <Square />
+          {label}
+        </button>
+        <button className={cn(plainButton, focus)} onClick={close} type="button">
+          {waits ? t("stop.keep") : t("common.cancel")}
+        </button>
+      </div>
+    </Layer>
   );
 }

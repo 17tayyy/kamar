@@ -6,7 +6,6 @@ import { Toaster } from "~/components/Toast";
 import { ContextMenuHost } from "~/components/work/ContextMenu";
 import { MoveTask } from "~/components/work/MoveTask";
 import { NewTask } from "~/components/work/NewTask";
-import { StartPanel } from "~/components/work/StartPanel";
 import { StopTask } from "~/components/work/StopTask";
 import { again, often, seldom, useConnected, useLive } from "~/data/api";
 import type { FrameData } from "~/data/frame";
@@ -587,7 +586,6 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
       <LandSure />
       <Sure />
       <MoveTask />
-      <StartPanel />
       <ContextMenuHost look={menu} />
       {/* Over the tabs of a phone, and over what can be done with what is open beside the board. */}
       <Toaster className={cn(notices, phone ? "mb-app-tabs" : (work || noting) && "mb-14")} />

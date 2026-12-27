@@ -1,7 +1,6 @@
 import { ArrowUpRight, Check, CircleAlert, Undo2, X } from "lucide-react";
 import { useEffect, useSyncExternalStore } from "react";
-import { Button } from "~/components/ui/button";
-import { Kbd } from "~/components/ui/kbd";
+import { focus, keycap } from "~/app/look";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 
@@ -44,6 +43,11 @@ export function dismiss(id: number, atOnce = false) {
   window.setTimeout(() => set(toasts.filter((x) => x.id !== id)), leaving);
 }
 
+const press = cn(
+  "flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-app-badge px-2 font-medium text-app-mut text-app-sm hover:bg-app-hov hover:text-app-fg phone:h-app-touch [&>svg]:size-3.5",
+  focus,
+);
+
 function Item({ item }: { item: Toast }) {
   useEffect(() => {
     const timer = window.setTimeout(() => dismiss(item.id), item.ms);
@@ -62,37 +66,37 @@ function Item({ item }: { item: Toast }) {
   return (
     <div
       className={cn(
-        "dropdown-glass pointer-events-auto flex w-full items-center gap-2.5 rounded-lg py-2 ps-3 pe-2 text-sm shadow-lg",
+        "pointer-events-auto flex w-full items-center gap-2.5 rounded-app-card border border-app-line bg-app-card py-2 ps-3 pe-2 text-app text-app-fg shadow-app-pop",
         item.leaving ? "animate-toast-out" : "animate-toast-in",
       )}
       role={item.kind === "error" ? "alert" : "status"}
     >
-      {item.kind === "error" && <CircleAlert className="size-4 shrink-0 text-destructive-foreground" />}
-      {item.kind === "ok" && <Check className="size-4 shrink-0 text-success-foreground" />}
+      {item.kind === "error" && <CircleAlert className="size-4 shrink-0 text-app-red" />}
+      {item.kind === "ok" && <Check className="size-4 shrink-0 text-app-green" />}
       <div className="min-w-0 flex-1 wrap-anywhere">
         {item.text}
-        {item.sub && <div className="line-clamp-6 whitespace-pre-line text-muted-foreground text-xs">{item.sub}</div>}
+        {item.sub && <div className="line-clamp-6 whitespace-pre-line text-app-mut text-app-sm">{item.sub}</div>}
       </div>
       {item.open && (
-        <Button
+        <button
+          className={press}
           onClick={() => {
             item.open!();
             dismiss(item.id);
           }}
-          size="sm"
-          variant="ghost-muted"
+          type="button"
         >
           {t("notify.open")} <ArrowUpRight />
-        </Button>
+        </button>
       )}
       {item.undo && (
-        <Button onClick={item.undo} size="sm" variant="ghost-muted">
-          <Undo2 /> {t("common.undo")} <Kbd>Z</Kbd>
-        </Button>
+        <button className={press} onClick={item.undo} type="button">
+          <Undo2 /> {t("common.undo")} <kbd className={keycap}>Z</kbd>
+        </button>
       )}
-      <Button aria-label={t("common.close")} onClick={() => dismiss(item.id)} size="icon-xs" variant="ghost-muted">
+      <button aria-label={t("common.close")} className={cn(press, "w-7 justify-center px-0 phone:w-app-touch")} onClick={() => dismiss(item.id)} type="button">
         <X />
-      </Button>
+      </button>
     </div>
   );
 }

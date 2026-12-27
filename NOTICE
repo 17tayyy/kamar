@@ -43,7 +43,6 @@ uses, without T3 Code's runtime; the theme keeps its light and dark tokens, with
   ui/src/components/ui/collapsible.tsx
   ui/src/components/ui/command.tsx
   ui/src/components/ui/dialog-styles.ts
-  ui/src/components/ui/empty.tsx
   ui/src/components/ui/kbd.tsx
   ui/src/components/ui/menu.tsx
   ui/src/components/ui/scroll-area.tsx

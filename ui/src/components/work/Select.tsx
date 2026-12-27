@@ -41,14 +41,14 @@ export function Select({
       <MenuTrigger disabled={disabled} render={<Button aria-label={label} className={cn("min-w-0 max-w-64 justify-between font-normal", className)} variant="outline" />}>
         {icon}
         <span className="truncate">{options.find((o) => o.value === value)?.label ?? value}</span>
-        <ChevronDown className="text-muted-foreground" />
+        <ChevronDown className="text-app-mut" />
       </MenuTrigger>
       <MenuPopup align={align === "right" ? "end" : "start"} className={popup} finalFocus={finalFocus}>
         <MenuRadioGroup onValueChange={(v) => onChange(String(v))} value={value}>
           {options.map((o) => (
             <MenuRadioItem key={o.value} value={o.value}>
               <span className="min-w-0 truncate">{o.label}</span>
-              {o.hint && <span className="ms-auto ps-3 text-muted-foreground text-xs tabular-nums">{o.hint}</span>}
+              {o.hint && <span className="ms-auto ps-3 text-app-mut text-app-sm tabular-nums">{o.hint}</span>}
             </MenuRadioItem>
           ))}
         </MenuRadioGroup>

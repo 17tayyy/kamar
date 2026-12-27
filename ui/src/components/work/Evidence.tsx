@@ -1,7 +1,9 @@
-import { FileJson } from "lucide-react";
+import { FileJson, FileText } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { EvidenceFile } from "~/data/work";
+import { box, prose } from "~/app/look";
 import { t } from "~/i18n";
+import { cn } from "~/lib/utils";
 import { sequence } from "~/work/viewer";
 import { Markdown } from "~/components/work/Markdown";
 import { Thumb, Viewer } from "~/components/work/Viewer";
@@ -29,8 +31,8 @@ export function Evidence({
   const media = sequence(files);
   const logs = files?.filter((f) => f.kind === "log") || [];
   return (
-    <div className="flex flex-col gap-2.5 mt-2.5 whitespace-normal">
-      {tried && !files?.length && <div className="text-muted-foreground">{t("evidence.none")}</div>}
+    <div className="flex flex-col gap-2 whitespace-normal" data-evidence="">
+      {tried && !files?.length && <p className="text-app-mut">{t("evidence.none")}</p>}
       {media.length > 0 && (
         <div className="grid [grid-template-columns:repeat(auto-fill,_minmax(min(150px,_calc(50%_-_4px)),_1fr))] gap-2">
           {media.map((f, i) => (
@@ -38,7 +40,7 @@ export function Evidence({
               key={f.name}
               file={f}
               src={url(f.name)}
-              className="block p-0 rounded-md overflow-hidden bg-muted border [aspect-ratio:16_/_10] [cursor:zoom-in] hover:border [&_img]:block [&_img]:w-full [&_img]:h-full [&_img]:object-cover [&_img]:[object-position:top]"
+              className="relative block aspect-16/10 cursor-zoom-in overflow-hidden rounded-app-card border border-app-line bg-app-soft hover:border-app-line2 [&_img]:size-full [&_img]:object-cover [&_img]:object-top [&_video]:size-full [&_video]:object-cover [&_video]:object-top"
               onOpen={() => setOpen(i)}
             />
           ))}
@@ -48,7 +50,7 @@ export function Evidence({
         <EvidenceLog key={f.name} name={f.name} url={url(f.name)} />
       ))}
       {!!flattened?.length && (
-        <div className="text-xs [&_ul]:mx-0 [&_ul]:mt-1 [&_ul]:mb-0 [&_ul]:pl-4.5 mt-2.5 text-muted-foreground">
+        <div className="wrap-anywhere text-app-mut text-app-sm [&_ul]:mt-1 [&_ul]:list-disc [&_ul]:ps-4.5">
           {t("evidence.flattened")}
           <ul>
             {flattened.map((d) => (
@@ -58,7 +60,7 @@ export function Evidence({
         </div>
       )}
       {!!dropped?.length && (
-        <div className="text-xs [&_ul]:mx-0 [&_ul]:mt-1 [&_ul]:mb-0 [&_ul]:pl-4.5 mt-2.5 text-muted-foreground">
+        <div className="wrap-anywhere text-app-mut text-app-sm [&_ul]:mt-1 [&_ul]:list-disc [&_ul]:ps-4.5">
           {t("evidence.dropped")}
           <ul>
             {dropped.map((d) => (
@@ -90,16 +92,19 @@ function EvidenceLog({ name, url }: { name: string; url: string }) {
   const json = name.toLowerCase().endsWith(".json");
   const plain = !name.toLowerCase().endsWith(".md");
   return (
-    <div className="px-[11px] py-[9px] rounded-lg bg-muted border">
-      <div className="flex items-center gap-[5px] mx-0 mt-0 mb-1.5 text-muted-foreground font-mono text-[0.92em]">
-        {json && <FileJson size={12} />} {name}
+    <div className={box} data-log={name}>
+      <div className="flex items-center gap-1.5 px-3 py-2 text-app-mut text-app-sm">
+        {json ? <FileJson className="size-3.5 shrink-0" /> : <FileText className="size-3.5 shrink-0" />}
+        <span className="min-w-0 truncate" title={name}>
+          {name}
+        </span>
       </div>
       {failed ? (
-        <div className="text-muted-foreground">{t("evidence.unreadable")}</div>
+        <p className="border-app-line border-t px-3 py-2 text-app-mut">{t("evidence.unreadable")}</p>
       ) : text === undefined ? null : plain ? (
-        <pre className="mt-2 max-h-80 overflow-auto rounded-lg bg-muted px-3 py-2 font-mono text-xs leading-normal whitespace-pre-wrap wrap-anywhere">{text}</pre>
+        <pre className="max-h-80 overflow-auto whitespace-pre-wrap wrap-anywhere border-app-line border-t bg-app-soft px-3 py-2 font-mono text-app-fg2 text-app-xs leading-normal">{text}</pre>
       ) : (
-        <Markdown text={text} />
+        <Markdown className={cn(prose, "max-h-120 overflow-y-auto border-app-line border-t px-3 py-2.5")} text={text} />
       )}
     </div>
   );
