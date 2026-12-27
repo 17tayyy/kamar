@@ -1,8 +1,10 @@
 import { toast } from "./components/Toast";
 import { api } from "./data/api";
 import { locale, t } from "./i18n";
+import { installed, onIphone } from "./lib/installed";
 import { store } from "./lib/stored";
 import { navigate } from "./router";
+import { worker } from "./serviceWorker";
 
 // Notice is something kamar tells the user about, as the server writes it for this device.
 export interface Notice {
@@ -20,21 +22,11 @@ export interface Notice {
 export type Support = "push" | "open" | "install" | "insecure" | "none";
 
 export function support(): Support {
-  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  const standalone = matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
   if (!window.isSecureContext) return "insecure";
-  if (ios && !standalone) return "install";
+  if (onIphone() && !installed()) return "install";
   if (!("Notification" in window)) return "none";
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) return "open";
   return "push";
-}
-
-let registered: Promise<ServiceWorkerRegistration | undefined> | undefined;
-
-// worker registers the service worker of this app, once.
-function worker(): Promise<ServiceWorkerRegistration | undefined> {
-  registered ??= "serviceWorker" in navigator && window.isSecureContext ? navigator.serviceWorker.register("/sw.js").catch(() => undefined) : Promise.resolve(undefined);
-  return registered;
 }
 
 export async function subscription(): Promise<PushSubscription | null> {

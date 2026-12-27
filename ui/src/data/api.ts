@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
-import { locale } from "~/i18n";
-import { catchUp } from "~/version";
+import { locale, t } from "~/i18n";
+import { catchUp, signIn } from "~/version";
 import { Live, type Change, type LiveEvent, type Loaded, type Pending } from "./live";
 
 export class ApiError extends Error {
@@ -13,26 +13,39 @@ export class ApiError extends Error {
   }
 }
 
+// signedOut is the status of what the login in front of kamar kept from it, once it ended there: the device is still
+// paired with kamar, which did not refuse anything.
+export const signedOut = 511;
+
+// atLogin says whether the login in front of kamar answered in its place, and takes the user to it: kamar never
+// redirects its API.
+export function atLogin(res: Response): boolean {
+  if (res.type !== "opaqueredirect") return false;
+  signIn();
+  return true;
+}
+
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
 
 // api asks kamar for a path, or sends it a body when there is one.
 export async function api<T>(path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = zone ? { "X-Kamar-Zone": zone } : {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
+  const silent = t(body === undefined ? "gate.away" : "gate.unreachableTitle");
   const res = await fetch("/api" + path, {
     method: body === undefined ? "GET" : "POST",
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
     credentials: "same-origin",
     redirect: "manual",
+  }).catch((e) => {
+    // The browser says why in words of its own.
+    throw new Error(silent, { cause: e });
   });
-  // kamar never redirects its API: a redirect is of the login in front of it, which a reload takes the user to.
-  if (res.type === "opaqueredirect") {
-    location.reload();
-    throw new ApiError(401, "signed out");
-  }
+  if (atLogin(res)) throw new ApiError(signedOut, t("gate.signedOut"));
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, data.error || res.statusText, data);
+  // Without words of kamar's, what is in front of it answered, or the network did.
+  if (!res.ok) throw new ApiError(res.status, data?.error || (res.status >= 500 ? silent : res.statusText || t("gate.failed", { status: res.status })), data ?? {});
   return data as T;
 }
 

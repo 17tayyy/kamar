@@ -537,7 +537,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
             role="status"
           >
             <WifiOff className="size-3.5 shrink-0" />
-            {!connected ? t("live.off") : t("frame.old", { why: failed || "" })}
+            {!connected || failed === t("gate.away") ? t("live.off") : t("frame.old", { why: failed || "" })}
           </p>
         )}
         {!phone && !full && parts.title && <PageTop {...parts}>{top}</PageTop>}

@@ -12,7 +12,7 @@ import { NewTask } from "./components/work/NewTask";
 import { StartPanel } from "./components/work/StartPanel";
 import { MoveTask } from "./components/work/MoveTask";
 import { StopTask } from "./components/work/StopTask";
-import { api, ApiError, often, startLive, useConnected, useLive } from "./data/api";
+import { api, ApiError, changed, often, startLive, useConnected, useLive } from "./data/api";
 import { forgetKept, kept } from "./data/kept";
 import { useAround } from "./data/useAround";
 import type { Status } from "./data/work";
@@ -118,6 +118,7 @@ function Shell() {
 export function App() {
   const [state, setState] = useState<"checking" | "paired" | "unpaired" | "unreachable">("checking");
   const asking = useRef(false);
+  const lost = useRef(false);
   const check = useCallback(() => {
     // One that kamar has not answered yet is not asked for again: they would all answer together.
     if (asking.current) return;
@@ -126,10 +127,14 @@ export function App() {
       .then(() => {
         startLive();
         setState("paired");
+        // What the page asked for while kamar did not answer waits for its pace.
+        if (lost.current) changed();
+        lost.current = false;
       })
       .catch((e) => {
         const unpaired = e instanceof ApiError && e.status === 401;
         if (unpaired) forgetKept();
+        lost.current = !unpaired;
         setState(unpaired ? "unpaired" : "unreachable");
       })
       .finally(() => {
@@ -141,15 +146,16 @@ export function App() {
   // With what this device kept, the new app opens at once, and kamar says meanwhile whether the device is paired.
   const isNew = useStored(newAppKey) === "on";
   const [opens] = useState(() => kept("/frame") !== undefined);
-  const away = state === "unreachable" && isNew && opens;
+  const unreachable = state === "unreachable";
+  const away = unreachable && isNew && opens;
   useEffect(() => {
-    if (!away) return;
+    if (!unreachable) return;
     const again = window.setInterval(check, 5_000);
     return () => window.clearInterval(again);
-  }, [away, check]);
+  }, [unreachable, check]);
   if (state === "checking" && !(isNew && opens)) return isNew ? <Loading /> : null;
   if (state === "unpaired") return <PairPage onPaired={check} />;
-  if (state === "unreachable" && !away)
+  if (unreachable && !away)
     return (
       <Message icon={PlugZap} text={t("gate.unreachable")} title={t("gate.unreachableTitle")}>
         <Button onClick={check}>{t("gate.retry")}</Button>

@@ -1,5 +1,5 @@
 import { toast } from "~/components/Toast";
-import { api } from "~/data/api";
+import { api, atLogin } from "~/data/api";
 import { t, tn } from "~/i18n";
 
 // The desktop app opens kamar with ?app=Kamar desktop&v=<its version>. That is kept for the page's life, as the
@@ -90,9 +90,9 @@ export async function updateDesktop(asked?: unknown) {
   updating = true;
   try {
     const res = await fetch("/api/app/windows/download", { credentials: "same-origin", redirect: "manual" });
-    if (res.type === "opaqueredirect") return location.reload();
+    if (atLogin(res)) return;
     if (!res.ok) {
-      toast(t("app.updateFailed"), { sub: res.statusText, kind: "error" });
+      toast(t("app.updateFailed"), { sub: res.statusText || t("gate.unreachableTitle"), kind: "error" });
       return;
     }
     const body = new Uint8Array(await res.arrayBuffer());
