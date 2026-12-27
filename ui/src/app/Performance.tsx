@@ -335,7 +335,7 @@ function Cost({ data }: { data: Performance }) {
                   <i className="block h-full rounded-full bg-app-chart" style={{ width: `${(p.usd / total) * 100}%` }} />
                 </span>
                 <span className="w-11 shrink-0 text-end text-app-mut not-phone:@max-[480px]:w-auto">{part(p.usd, total)}</span>
-                <span className="w-20 shrink-0 text-end not-phone:@max-[480px]:w-auto">{usd(p.usd)}</span>
+                <span className="min-w-24 shrink-0 text-end not-phone:@max-[480px]:min-w-0">{usd(p.usd)}</span>
               </li>
             ))}
           </ul>

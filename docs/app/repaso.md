@@ -12,9 +12,10 @@ empty ones and the long ones have answers made for the picture.
 
 They were looked at one by one, at their real size: all the settings, in light, in dark and on a phone in the two languages;
 what did not work; every page in light, on a phone, at 1024 and beside a panel, and most in dark; every panel in light with
-its tabs and on the whole page; every window in light and on a phone; and the empty and the long pages on a phone. The rest
-were looked at in part one by one and in part only in sheets, several at a time, with what the script measures in each: the
-panels in dark and in English, what is further down in them, the windows in dark and the long and empty pages in dark.
+its tabs and on the whole page; every window; every panel in dark and in English on a phone; and the empty and the long pages on a phone and, in light or
+in dark, on a computer. The rest were looked at only in part one by one, and otherwise in sheets, several at a time, with
+what the script measures in each: what is further down in the panels in dark and in English, and the other theme of the
+empty and the long pages.
 Safari, a real phone and the real GitHub, Linear and Claude are not in it.
 
 ## In more than one place
@@ -41,11 +42,11 @@ Safari, a real phone and the real GitHub, Linear and Claude are not in it.
 | --- | --- | --- | --- |
 | Board, columns | The corners and the counts of above. With five digits, the lines of a running card went out of it and its computer was lost. At 1440×900 the column of what is finished is cut and there is a bar to go sideways | As above. The foot of the card goes on in another line. The cut is question 8 | `board-columns-light`, `board-columns-phone`, `board-columns-long-light` |
 | Board, list | The titles of above. The open row had the color of the pointer and not that of the one chosen. The words of one that goes in on its own took their whole width whatever the room. "Go through them" was 8 px to the left of what is under it, and a row with no reference had a double space | The titles as above, the color of the one chosen, and those words go beside the title, whole where there is room. The two, in line | `board-list-beside-light`, `board-list-beside-mid` |
-| Pull requests | The titles of above. The headings of its groups were 12 px, and 13 px in the board's list; its empty box had another border and another height; "Go through them" had another look than on the board. Why one does not go in alone spoke of gates and checks in Spanish, and called the pull request «la». On a phone, a merged one was cut before it said whether it is out | The look of the board for the three. «Comprobaciones» and «lo». Out or not goes first on a phone | `prs-light`, `prs-empty-light`, `prs-beside-light`, `prs-phone-2` |
+| Pull requests | The titles of above. The headings of its groups were 12 px, and 13 px in the board's list; its empty box had another border and another height; "Go through them" had another look than on the board. Why one does not go in alone spoke of gates and checks in Spanish, and called the pull request «la». On a phone, a merged one was cut before it said whether it is out | The headings and those words, as on the board, and the empty box of the other pages. «Comprobaciones» and «lo». Out or not goes first on a phone | `prs-light`, `prs-empty-light`, `prs-beside-light`, `prs-phone-2` |
 | History | The titles and the counts of above. A box of its own, the same as the shared one. With large numbers, the rounds, the lines, the time and the cost of a row ran over each other, and so did the dates of the bars beside a panel | As above, and the shared box. The columns grow with what they say, and beside a panel one in four days has its date. On a phone, two totals of five digits side by side still touch over their bars: no day has so many | `history-light`, `history-beside-mid`, `history-long-light` |
 | Automatic | The titles of above: the bars of the last times took their room. Beside a panel at 1024, the hours and the days of the week went out of their column, «comprobaciones» was broken in two and the headings ran together | The bars leave up to 480 px; they are in the panel. There the week goes sideways, as on a phone, with each day whole; the row has less margin and the headings wrap | `auto-beside-mid` |
 | Brain | The titles and the counts of above: "helped 12 works" took their room. What its notes are looked at by opened a menu of the app of before | Up to 480 px it is the number, and the whole of it for who listens and under the pointer. The menu, as above. The hint of the search was cut by the numbers beside it, which leave | `brain-light`, `brain-beside-mid` |
-| Performance | Beside a panel its table of the projects had six columns where a phone has four, the dates of the cost ran over each other, and a part of it had its name under its bar | Up to 480 px it leaves out the same two columns as on a phone, every other date and the bars of the parts | `performance-beside-mid` |
+| Performance | Beside a panel its table of the projects had six columns where a phone has four, the dates of the cost ran over each other, and a part of it had its name under its bar. With a cost of five digits, that of each part went out of its box | Up to 480 px it leaves out the same two columns as on a phone, every other date and the bars of the parts. The column of the cost grows with what it says | `performance-beside-mid`, `performance-long-light-2` |
 
 ## Settings
 
