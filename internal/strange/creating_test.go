@@ -127,13 +127,20 @@ func TestOnlyTheIssuesThatWereNotCreatedAreTriedAgain(t *testing.T) {
 		t.Fatalf("states %q, %+v", statesOf(got), got.Items[1].Made)
 	}
 	down = false
-	if got, err = s.RetryIssues(context.Background(), p.ID, nil); err != nil || statesOf(got) != "created created unsure" {
+	again := func(items ...int) (store.Proposal, error) {
+		p, err := s.WaitAgain(p.ID, items)
+		if err != nil {
+			return p, err
+		}
+		return s.CreateIssues(context.Background(), p)
+	}
+	if got, err = again(); err != nil || statesOf(got) != "created created unsure" {
 		t.Fatalf("after trying again: %q, %v", statesOf(got), err)
 	}
-	if got, err = s.RetryIssues(context.Background(), p.ID, nil); err != nil || strings.Join(created(), " ") != "Fine Refused" {
+	if got, err = again(); err != nil || strings.Join(created(), " ") != "Fine Refused" {
 		t.Errorf("a second press created %v, %v", created(), err)
 	}
-	if got, err = s.RetryIssues(context.Background(), p.ID, []int{3}); err != nil || statesOf(got) != "created created created" {
+	if got, err = again(3); err != nil || statesOf(got) != "created created created" {
 		t.Errorf("the one the user asked for by hand: %q, %v", statesOf(got), err)
 	}
 	if all := strings.Join(created(), " "); all != "Fine Refused Lost" {

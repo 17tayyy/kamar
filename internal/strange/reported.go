@@ -172,17 +172,9 @@ func (s *Strange) CreateIssues(ctx context.Context, p store.Proposal) (store.Pro
 	return p, nil
 }
 
-// RetryIssues creates again the issues of an approved proposal that were not created: those numbered in items, counting
-// from 1, or, with none, all but those whose answer was lost, which may be there and only the user has created again.
-func (s *Strange) RetryIssues(ctx context.Context, id string, items []int) (store.Proposal, error) {
-	p, err := s.WaitAgain(id, items)
-	if err != nil {
-		return p, err
-	}
-	return s.CreateIssues(context.WithoutCancel(ctx), p)
-}
-
-// WaitAgain has the issues RetryIssues creates again wait for CreateIssues.
+// WaitAgain has the issues of an approved proposal that were not created wait again for CreateIssues: those numbered in
+// items, counting from 1, or, with none, all but those whose answer was lost, which may be there and only the user has
+// created again.
 func (s *Strange) WaitAgain(id string, items []int) (store.Proposal, error) {
 	p, err := s.Store.GetProposal(id)
 	if err != nil {
