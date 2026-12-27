@@ -67,9 +67,10 @@ Preconditions:
 - **The inbox.** `"goto=/?view=notices" "url=/inbox"` is what a notification opens, and `"click=[role=tab] >> nth=0"
   "url=/inbox"` stays in it.
 - **The list.** `'click=role=button[name="List"]' "wait=[data-board=list]" sleep=200 shot=list "click=[data-project=<name>]"`.
-- **For any computer.** With `$V worker`, pause it (`$V api POST /machines/pause '{"machine":"verify-worker"}'`) and queue a task with
-  `"machine":"any"`: its card says «All the computers are paused or off». Resume it and stop the worker by its `WORKER_PID`: a
-  minute later, «All the computers are off».
+- **For any computer.** With `$V worker`, pause it (`$V api POST /machines/pause '{"machine":"verify-worker"}'`), add a task with
+  `"machine":"any"` (`$V api POST /tasks`), which goes to the backlog, and start it (`$V api POST /tasks/<id>/start '{}'`): its card
+  says «All the computers are paused or off», whole, in two lines if it needs them. Stop the worker by its `WORKER_PID` and only then
+  resume it, or it takes the task: a minute later, «All the computers are off».
 - **The phone.** With `VK_SIZE=390x844 VK_TOUCH=1`: `"wait=[data-tab=ended][aria-selected=true]" shot=ended
   "swipe=[data-board=phone]::right" "wait=[data-tab=waiting][aria-selected=true]" "click=[data-tab=issues]"
   "wait=[data-tab=issues][aria-selected=true]" "longpress=[data-board-column=issues] [data-card]" "wait=[data-does]" shot=menu`.
