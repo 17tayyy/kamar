@@ -1,6 +1,7 @@
 import { ChevronDown, Ellipsis, Pencil, PlugZap, Plus, Search as SearchIcon, Settings, Timer, Undo2, WifiOff, X } from "lucide-react";
 import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { KamarMark } from "~/components/KamarMark";
+import { Lost } from "~/components/Lost";
 import { PageBoundary } from "~/components/PageBoundary";
 import { Toaster } from "~/components/Toast";
 import { ContextMenuHost } from "~/components/work/ContextMenu";
@@ -8,7 +9,7 @@ import { MoveTask } from "~/components/work/MoveTask";
 import { NewTask } from "~/components/work/NewTask";
 import { StartPanel } from "~/components/work/StartPanel";
 import { StopTask } from "~/components/work/StopTask";
-import { again, often, seldom, useConnected, useLive } from "~/data/api";
+import { again, often, seldom, useConnected, useLive, useSignedOut } from "~/data/api";
 import type { FrameData } from "~/data/frame";
 import { useAhead, useKept } from "~/data/kept";
 import type { Loaded } from "~/data/live";
@@ -24,6 +25,7 @@ import { insideOf, settingsMoved, settingsOver, whole as wholeList, withoutSetti
 import { askOf, brainAddress, brainHome } from "~/data/brainPage";
 import { windowPath } from "~/data/settingsWindow";
 import { link, navigate, query, useAddress, useHash, usePath, useQuery } from "~/router";
+import { page as reloadPage } from "~/version";
 import { usePhone } from "~/work/phone";
 import { Choose } from "./Choose";
 import { Idea } from "./Idea";
@@ -428,7 +430,8 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   const loaded = useKept<FrameData>("/frame", often);
   const frame = loaded.data || empty;
   const project = useStored(projectKey);
-  const connected = useConnected() && !away;
+  const ended = useSignedOut();
+  const connected = useConnected() && !away && !ended;
   const [pop, setPop] = useState<Pop>("");
   const [searching, setSearching] = useState(false);
   const [noting, setNoting] = useState<Writing | "">("");
@@ -495,9 +498,9 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   if (!loaded.data && !loaded.error) return <Loading />;
   if (!loaded.data)
     return (
-      <Message icon={PlugZap} text={loaded.error!} title={t("frame.failedAll")}>
-        <button className={cn(mainButton, focus)} onClick={() => again("/frame")} type="button">
-          {t("gate.retry")}
+      <Message icon={PlugZap} text={loaded.error!} title={t(ended ? "gate.signedOutTitle" : "frame.failedAll")}>
+        <button className={cn(mainButton, focus)} onClick={() => (ended ? reloadPage.reload() : again("/frame"))} type="button">
+          {t(ended ? "gate.signIn" : "gate.retry")}
         </button>
         <button className={cn(plainButton, focus)} onClick={goBefore} type="button">
           {t("frame.before")}
@@ -537,7 +540,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
             role="status"
           >
             <WifiOff className="size-3.5 shrink-0" />
-            {!connected ? t("live.off") : t("frame.old", { why: failed || "" })}
+            {!connected || failed === t("gate.away") ? <Lost /> : t("frame.old", { why: failed || "" })}
           </p>
         )}
         {!phone && !full && parts.title && <PageTop {...parts}>{top}</PageTop>}
@@ -553,6 +556,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
             <OpenWork
               around={{ id: work, column: query("in") || undefined, reviewing, project, frame, address }}
               data={asked.data}
+              failed={asked.error ? { why: asked.error, retry: () => again(asks!) } : undefined}
               first={tabNamed(query("tab"))}
               key={page!.name}
               phone={phone}

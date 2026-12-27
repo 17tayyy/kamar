@@ -5,7 +5,7 @@ import { Avatar } from "~/components/work/People";
 import { checkState, type Activity } from "~/components/work/PullActivity";
 import { act } from "~/data/act";
 import { again, api, useData } from "~/data/api";
-import { draftOf, giveBack, setDraft, useDraft } from "~/data/drafts";
+import { draftOf, send as sendDraft, setDraft, useDraft } from "~/data/drafts";
 import type { Change } from "~/data/live";
 import { pullWork, workPath, type Work } from "~/data/whole";
 import { t, type Key } from "~/i18n";
@@ -129,7 +129,7 @@ export function Talk({ pull, own }: { pull: Pull; own: boolean }) {
     const body = draftOf(key).trim();
     if (busy || (!body && action !== "approve")) return;
     setBusy(true);
-    setDraft(key, "");
+    const settle = sendDraft(key, body);
     const now = new Date().toISOString();
     const change: Change = (at, was) => {
       if (at !== path) return was;
@@ -138,7 +138,7 @@ export function Talk({ pull, own }: { pull: Pull; own: boolean }) {
       return { ...a, reviews: [...(a.reviews || []), { author: "", body, at: now, state: action === "approve" ? "APPROVED" : "CHANGES_REQUESTED" }] };
     };
     const took = await act(() => api(actPath(pull.pull), { action, body }), { change, says: t(says), sub: unmarked(pull.title) });
-    if (!took && body) giveBack(key, body);
+    settle(took);
     setBusy(false);
   };
   const comment = () => void send("comment", "prs.talk.sent");

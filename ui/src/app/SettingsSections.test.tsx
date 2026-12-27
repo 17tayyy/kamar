@@ -769,3 +769,22 @@ test("a tracker whose guard stopped shows its alert, with what to do and a way t
     expect(at()).toBe(to);
   }
 });
+
+test("the devices say how to have kamar as an app where it is put by hand, and not inside the app nor on Windows", async () => {
+  const chrome = "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36";
+  const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ";
+  const safari = mac + "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15";
+  const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1";
+  const says = async (agent: string, standalone = false) => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(agent);
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: standalone && query.includes("standalone"), addEventListener() {}, removeEventListener() {} }));
+    await open("/?settings=devices");
+    return $('[data-add] [data-says="install"]')?.textContent;
+  };
+  expect(await says(safari)).toBe("To have kamar as an app on this Mac: File, Add to Dock.");
+  for (const other of [mac + chrome, mac + chrome + " Edg/141.0.0.0", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:143.0) Gecko/20100101 Firefox/143.0"])
+    expect(await says(other)).toBe("To have it as an app on this Mac, open it in Safari: File, Add to Dock.");
+  expect(await says(iphone)).toBe("To have kamar as an app on this device: Share, Add to Home Screen.");
+  for (const agent of [safari, iphone]) expect(await says(agent, true)).toBeUndefined();
+  for (const agent of ["Mozilla/5.0 (Windows NT 10.0; Win64; x64) " + chrome, "Mozilla/5.0 (X11; Linux x86_64) " + chrome]) expect(await says(agent)).toBeUndefined();
+});

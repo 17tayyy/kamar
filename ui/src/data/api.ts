@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
-import { locale } from "~/i18n";
-import { catchUp } from "~/version";
+import { locale, t } from "~/i18n";
+import { catchUp, hold, letIn, signIn, whenFreed } from "~/version";
 import { Live, type Change, type LiveEvent, type Loaded, type Pending } from "./live";
 
 export class ApiError extends Error {
@@ -13,10 +13,66 @@ export class ApiError extends Error {
   }
 }
 
+// signedOut is the status of what the login in front of kamar kept from it, once it ended there: the device is still
+// paired with kamar, which did not refuse anything.
+export const signedOut = 511;
+
+// atLogin says whether the login in front of kamar answered in its place, and takes the user to it: kamar never
+// redirects its API.
+export function atLogin(res: Response): boolean {
+  if (res.type !== "opaqueredirect") return false;
+  setEnded(true);
+  signIn();
+  // While kamar's events still come, nothing else would find out when it is in again, or the user done writing.
+  window.clearTimeout(lookAgain);
+  lookAgain = window.setTimeout(look, 5_000);
+  return true;
+}
+let lookAgain: number | undefined;
+
+// flag is a yes or no of the whole page, with the hook that wakes on its changes.
+function flag(now: boolean): [set: (to: boolean) => void, use: () => boolean, get: () => boolean] {
+  const watchers = new Set<() => void>();
+  const watch = (w: () => void) => {
+    watchers.add(w);
+    return () => void watchers.delete(w);
+  };
+  const get = () => now;
+  const set = (to: boolean) => {
+    if (now === to) return;
+    now = to;
+    watchers.forEach((w) => w());
+  };
+  return [set, () => useSyncExternalStore(watch, get), get];
+}
+
+// useSignedOut says whether the login in front of kamar ended, until kamar answers again.
+const [setEnded, useSignedOut, isSignedOut] = flag(false);
+// useConnected says whether kamar's events reach the page.
+const [setConnected, useConnected, isConnected] = flag(true);
+export { isSignedOut, useConnected, useSignedOut };
+
+// What found out that the login ended may be what the user just sent, which holds the page until it is back.
+whenFreed(() => isSignedOut() && signIn());
+
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
 
 // api asks kamar for a path, or sends it a body when there is one.
-export async function api<T>(path: string, body?: unknown): Promise<T> {
+export function api<T>(path: string, body?: unknown): Promise<T> {
+  return ask<T>(t("gate.unreachableTitle"), path, body);
+}
+
+// ask is api, saying silent when kamar does not answer.
+async function ask<T>(silent: string, path: string, body?: unknown): Promise<T> {
+  const done = body === undefined ? undefined : hold();
+  try {
+    return await request<T>(silent, path, body);
+  } finally {
+    done?.();
+  }
+}
+
+async function request<T>(silent: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = zone ? { "X-Kamar-Zone": zone } : {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const res = await fetch("/api" + path, {
@@ -25,18 +81,23 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
     body: body === undefined ? undefined : JSON.stringify(body),
     credentials: "same-origin",
     redirect: "manual",
+  }).catch((e) => {
+    // The browser says why in words of its own.
+    throw new Error(silent, { cause: e });
   });
-  // kamar never redirects its API: a redirect is of the login in front of it, which a reload takes the user to.
-  if (res.type === "opaqueredirect") {
-    location.reload();
-    throw new ApiError(401, "signed out");
-  }
+  if (atLogin(res)) throw new ApiError(signedOut, t("gate.signedOut"));
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, data.error || res.statusText, data);
+  if (res.ok || data?.error) {
+    setEnded(false);
+    letIn();
+  }
+  // Without words of kamar's, what is in front of it answered, or the network did.
+  if (!res.ok) throw new ApiError(res.status, data?.error || (res.status >= 500 ? silent : res.statusText || t("gate.failed", { status: res.status })), data ?? {});
   return data as T;
 }
 
-const live = new Live((path) => api(path));
+// What the page shows is asked for again until kamar answers, and says so; what is asked for once is not.
+const live = new Live((path) => ask(t("gate.away"), path));
 
 // Paces, in milliseconds: what moves while the user looks, and what changes a few times a day.
 export const often = 2_000;
@@ -116,27 +177,18 @@ export function useEvents(listener: (e: LiveEvent) => void) {
   }, []);
 }
 
-let connected = true;
-const watchers = new Set<() => void>();
-
-function setConnected(now: boolean) {
-  if (connected === now) return;
-  connected = now;
-  watchers.forEach((w) => w());
-}
-
-// useConnected says whether kamar's events reach the page.
-export function useConnected(): boolean {
-  return useSyncExternalStore(
-    (w) => {
-      watchers.add(w);
-      return () => watchers.delete(w);
-    },
-    () => connected,
-  );
-}
-
 let listening = false;
+let looking = false;
+
+// look asks kamar for the least while its events do not reach a page the user has in front, or the login in front of it
+// ended: the stream does not say so, and may go on after that. api takes the user to the login.
+function look() {
+  if ((isConnected() && !isSignedOut()) || looking || document.hidden) return;
+  looking = true;
+  api("/me")
+    .catch(() => {})
+    .finally(() => (looking = false));
+}
 
 // startLive listens to kamar's events, for the whole page and while the user is on it. A page the browser keeps for
 // Back would keep its stream too, and a few of them take all the connections a browser opens to kamar. It listens once,
@@ -147,12 +199,19 @@ export function startLive() {
   let greeted = false;
   let source: EventSource;
   let again: number | undefined;
-  document.addEventListener("visibilitychange", () => live.shown());
+  document.addEventListener("visibilitychange", () => {
+    live.shown();
+    look();
+  });
   const open = () => {
     source = new EventSource("/api/events?lang=" + encodeURIComponent(locale));
-    source.onopen = () => setConnected(true);
+    source.onopen = () => {
+      setConnected(true);
+      setEnded(false);
+    };
     source.onerror = () => {
       setConnected(false);
+      look();
       if (source.readyState === EventSource.CLOSED) again = window.setTimeout(open, 5_000);
     };
     source.onmessage = (m) => {

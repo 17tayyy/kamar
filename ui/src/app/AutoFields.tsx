@@ -98,6 +98,7 @@ function Small({ name, type, value, max, no, draft = "", set }: SmallProps) {
       <input
         aria-label={name}
         className={cn(field, "inline-block h-7.5 px-2.25 py-0 tabular-nums phone:h-app-touch", number ? "w-17" : "w-auto min-w-24")}
+        data-passing=""
         data-small={type}
         max={max}
         min={number ? 1 : undefined}

@@ -1,4 +1,4 @@
-import { ChevronRight, FolderX } from "lucide-react";
+import { ChevronRight, FolderX, PlugZap } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { placeName } from "~/components/work/MachinePicker";
 import { goesAlone, repoAt, repoRef, type ProjectNow, type RepoNow } from "~/data/projectSettings";
@@ -41,7 +41,7 @@ export function projectOpen(projects: ProjectNow[], { project: name, repo: ref }
 }
 
 // Projects is the section of the projects: the list of them, or the one that is open.
-export function Projects({ data, inside, seek, fresh }: { data: SettingsData; inside: Inside; seek: number; fresh: boolean }) {
+export function Projects({ data, error, inside, seek, fresh }: { data: SettingsData; error?: string; inside: Inside; seek: number; fresh: boolean }) {
   const { projects, problem } = data.projects;
   const open = projectOpen(projects, inside);
   const hash = useHash();
@@ -59,6 +59,8 @@ export function Projects({ data, inside, seek, fresh }: { data: SettingsData; in
           {t("set.p.back")}
         </button>
       </Message>
+    ) : error ? (
+      <Message icon={PlugZap} text={error} title={t("frame.failed")} />
     ) : (
       <Loading />
     );

@@ -112,6 +112,7 @@ export function AddProject({ first, close }: { first?: boolean; close?: () => vo
                 aria-label={t("set.p.addFind")}
                 autoComplete="off"
                 className="h-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-app-mut phone:text-base"
+                data-passing=""
                 onChange={(e) => setQ(e.target.value)}
                 placeholder={t("set.p.addFind")}
                 value={q}

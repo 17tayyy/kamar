@@ -2,6 +2,7 @@ import { dismiss, toast } from "~/components/Toast";
 import { t as say } from "~/i18n";
 import { navigate } from "~/router";
 import { plain as unmarked } from "~/work/fold";
+import { hold } from "~/version";
 import { api, apply, changed } from "./api";
 import { withOrder, withTasks, type Board } from "./board";
 import { withTasks as withoutRows, type History } from "./history";
@@ -56,7 +57,9 @@ export function undoable(
   { change, sub, undone, ms = 5000 }: Omit<Said, "failed"> & { undone?: () => void; ms?: number } = {},
 ): () => Held | undefined {
   const pending = change && apply(change);
+  const release = hold();
   const back = () => {
+    release();
     pending?.undo();
     undone?.();
   };
@@ -68,6 +71,7 @@ export function undoable(
       over = true;
       try {
         await run();
+        release();
         if (pending) pending.done();
         else changed();
       } catch (e) {
@@ -102,6 +106,7 @@ export function undoable(
         if (over) return false;
         over = true;
         stop();
+        release();
         pending?.done();
         return true;
       },
