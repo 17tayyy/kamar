@@ -26,10 +26,9 @@ async function isUnderWay(id: string): Promise<boolean> {
 }
 
 // editWait changes a work that waits, on the board and where it is open, and says whether kamar took it.
-export function editWait({ id, task, start }: Waiting, { text, start_mode, after, machine }: WaitEdit): Promise<boolean> {
+export function editWait({ id, task }: Pick<Waiting, "id" | "task">, { text, start_mode, after, machine }: WaitEdit): Promise<boolean> {
   const sub = unmarked(task);
   const restarts = !!start_mode || !!after;
-  const mode = start_mode ?? (start === "auto" ? "auto" : "manual");
   const title = text === undefined ? undefined : firstLine(text);
   const run = async () => {
     if (text !== undefined) await api(`/tasks/${id}/edit`, { text });
@@ -52,7 +51,7 @@ export function editWait({ id, task, start }: Waiting, { text, start_mode, after
       onWaiting(
         id,
         (c) => ({ ...c, title: title ?? c.title }),
-        (c) => ({ ...c, after: after ?? c.after, starts: restarts ? startsOnce(c, { after, start_mode: mode }) : c.starts }),
+        (c) => ({ ...c, after: after ?? c.after, starts: restarts ? startsOnce(c, { after, start_mode }) : c.starts }),
       ),
     ),
     failed: async (why) => {

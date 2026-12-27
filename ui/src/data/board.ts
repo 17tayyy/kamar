@@ -261,9 +261,12 @@ export const onOwn = (ref: string, to: (issue: BoardIssue) => BoardIssue | undef
 
 export const ownFirst = (ref: string): Change => onBoard((b) => ({ ...b, issues: [...b.issues.filter(isOwn(ref)), ...b.issues.filter((i) => !isOwn(ref)(i))] }));
 
-// startsOnce is how a card starts once that or what it goes behind changes.
-export const startsOnce = (c: BoardIssue, { after, start_mode }: { after?: After[]; start_mode?: "manual" | "auto" }): BoardIssue["starts"] =>
-  after?.length || (!after && c.starts === "after") ? "after" : start_mode ? (start_mode === "auto" ? "alone" : "person") : c.starts === "after" ? "person" : c.starts;
+// startsOnce is how a card starts once that or what it goes behind changes. One that a person starts waits for them all
+// the same, whatever it goes behind.
+export function startsOnce(c: BoardIssue, { after = c.after, start_mode }: { after?: After[]; start_mode?: "manual" | "auto" }): BoardIssue["starts"] {
+  if (start_mode ? start_mode === "manual" : c.starts === "person") return "person";
+  return after?.length ? "after" : "alone";
+}
 
 // onWaiting changes the card of a task that waits to start, in Issues or for the user's OK; inIssues, only that of Issues.
 export const onWaiting = (task: string, to: <C extends BoardCard>(card: C) => C, inIssues: (issue: BoardIssue) => BoardIssue = (i) => i): Change =>

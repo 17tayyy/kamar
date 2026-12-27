@@ -178,6 +178,17 @@ test("how it starts, what it goes behind and its computer are changed in its pan
   await answer();
 });
 
+test("one the user starts waits for them all the same behind another", async () => {
+  const { startsOnce } = await import("~/data/board");
+  const alone = { ...shop, title: "A job", starts: "alone" as const };
+  const after = [{ task: "r1" }];
+  expect(startsOnce(alone, { after })).toBe("after");
+  expect(startsOnce({ ...alone, starts: "person" }, { after })).toBe("person");
+  expect(startsOnce({ ...alone, starts: "after", after }, { start_mode: "manual" })).toBe("person");
+  expect(startsOnce({ ...alone, starts: "after", after }, { after: [] })).toBe("alone");
+  expect(startsOnce({ ...alone, starts: "person", after }, { start_mode: "auto" })).toBe("after");
+});
+
 test("what was written of one that started meanwhile is not lost, and it says that it is running", async () => {
   await open("/?work=i1");
   const field = await write("Coupons of a year");
