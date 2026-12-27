@@ -104,6 +104,7 @@ func TestAPauseThatFailsIsToldInTheWordsOfTheApp(t *testing.T) {
 		{"kamar says why and does not end", "kamar: no server", late{}, said("no server")},
 		{"it takes too long", "", late{}, tooLate},
 		{"it takes too long, as another error says", "", fmt.Errorf("pausing: %w", late{}), tooLate},
+		{"kamar itself gives up on its server", `kamar: Post "http://workstation:7473/api/machines/pause": context deadline exceeded`, errors.New("exit status 1"), tooLate},
 		{"it ends without a word", "", errors.New("exit status 1"), notRun},
 		{"there is no WSL", "", gone, notRun},
 		{"there is no kamar in WSL", "bash: line 1: /home/user/.local/bin/kamar: No such file or directory", errors.New("exit status 127"), notRun},

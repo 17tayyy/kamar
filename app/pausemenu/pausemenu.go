@@ -3,6 +3,7 @@
 package pausemenu
 
 import (
+	"context"
 	"errors"
 	"strings"
 
@@ -45,15 +46,16 @@ func Resumed(lang words.Lang, machine string) (title, body string) {
 }
 
 // Failed is what the app says when the line did not work, after failed: what kamar said or, when it said nothing, that it
-// did not answer in time or could not be run. What else is in out and in err, of the shell, of WSL or of the app, is for
-// the log.
+// did not answer in time or could not be run. A kamar that gives up on its server only says so in Go's words, so it did
+// not answer in time either. What else is in out and in err, of the shell, of WSL or of the app, is for the log.
 func Failed(lang words.Lang, failed words.Key, out string, err error) string {
 	why := lang.Say(words.KamarDidNotRun)
+	said := ofKamar(out)
 	var late interface{ Timeout() bool }
-	if said := ofKamar(out); said != "" {
-		why = lang.Say(words.KamarSaid) + "\n" + said
-	} else if errors.As(err, &late) && late.Timeout() {
+	if strings.HasSuffix(said, context.DeadlineExceeded.Error()) || said == "" && errors.As(err, &late) && late.Timeout() {
 		why = lang.Say(words.KamarLate)
+	} else if said != "" {
+		why = lang.Say(words.KamarSaid) + "\n" + said
 	}
 	return lang.Say(failed) + "\n\n" + why
 }
