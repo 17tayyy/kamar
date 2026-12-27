@@ -131,13 +131,24 @@ export function updateFailed(why: string) {
   toast(t("app.updateFailed"), { sub: why, kind: "error" });
 }
 
-// Tray is what the desktop app's tray menu asks of the page its window shows.
+let told = 0;
+
+// tellLooking tells the desktop app whether the user is looking at the page, which then shows what kamar tells: the app
+// has Windows show it otherwise. Its messages may arrive in another order, so each says which one it is.
+export function tellLooking(is: boolean) {
+  if (desktop) webview()?.postMessage("kamar:looking:" + JSON.stringify({ is, page: performance.timeOrigin, n: ++told }));
+}
+
+// Tray is what the desktop app asks of the page its window shows: from its tray menu, and to open what a notification of
+// Windows is about. The old app has no idea to note.
 export interface Tray {
   newTask: () => void;
   togglePause: () => void;
+  open: (path: string) => void;
+  idea?: () => void;
 }
 
-// startTray leaves the hooks the desktop app calls on the page, from its tray menu and about its update.
+// startTray leaves the hooks the desktop app calls on the page, those of tray and about its update.
 export function startTray(tray: Tray) {
   const w = window as unknown as { kamar?: object };
   w.kamar = { ...tray, updateFailed, updateWaits };

@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -13,9 +14,9 @@ const (
 	server = "https://kamar.example.org"
 	home   = server + "/?app=Kamar+desktop&v=v2"
 	// What each version of the page leaves for the app.
-	newHooks    = `kamar:shell:hooks:["newTask","togglePause","open","idea","updateFailed"]`
-	oldApp      = `kamar:shell:hooks:["newTask","togglePause","open"]`
-	beforeHooks = `kamar:shell:hooks:["newTask","togglePause","updateFailed","updateWaits"]`
+	newHooks    = `["newTask","togglePause","open","idea","updateFailed"]`
+	oldApp      = `["newTask","togglePause","open"]`
+	beforeHooks = `["newTask","togglePause","updateFailed","updateWaits"]`
 )
 
 var (
@@ -25,13 +26,27 @@ var (
 
 func before(answers func(string) bool) *Shell { return New(server, "v2", []string{server}, answers) }
 
+// loaded is a page of kamar that loaded, as the app hears it when it looks, and leaves then the hooks of a list.
+func loaded(s *Shell) (Step, bool) {
+	s.Look()
+	return s.Heard("kamar:shell:ready:" + strconv.Itoa(s.looks))
+}
+
+func leaves(s *Shell, hooks string) (Step, bool) {
+	return s.Heard("kamar:shell:hooks:" + strconv.Itoa(s.looks) + ":" + hooks)
+}
+
+func looks(s *Shell, is bool, n int) {
+	s.Heard(fmt.Sprintf(`kamar:looking:{"is":%v,"page":1.5,"n":%d}`, is, n))
+}
+
 // at is a window on a page of kamar that has the hooks a message says.
 func at(t *testing.T, hooks string) *Shell {
 	t.Helper()
 	s := before(up)
 	s.Open("")
-	s.Heard("kamar:shell:ready")
-	s.Heard(hooks)
+	loaded(s)
+	leaves(s, hooks)
 	return s
 }
 
@@ -89,7 +104,7 @@ func TestAPageThatIsNotReadyInTime(t *testing.T) {
 
 	s = before(down)
 	first = s.Open("")
-	s.Heard("kamar:shell:ready")
+	loaded(s)
 	nothing(t, "a page kept on the device, with kamar stopped", s.Late(first.Visit))
 
 	s = before(down)
@@ -102,7 +117,7 @@ func TestAPageThatIsNotReadyInTime(t *testing.T) {
 
 	// The page gets ready while the app looks whether kamar answers.
 	s = before(nil)
-	s.answers = func(string) bool { s.Heard("kamar:shell:ready"); return false }
+	s.answers = func(string) bool { loaded(s); return false }
 	first = s.Open("")
 	nothing(t, "a page ready at the last moment", s.Late(first.Visit))
 }
@@ -110,18 +125,15 @@ func TestAPageThatIsNotReadyInTime(t *testing.T) {
 func TestAServerIsRememberedOnceItsPageIsReady(t *testing.T) {
 	s := New(server, "v2", nil, up)
 	s.Open("")
-	if _, connected := s.Heard(newHooks); connected {
-		t.Error("it is remembered before its page is ready")
-	}
-	if _, connected := s.Heard("kamar:shell:ready"); !connected {
+	if _, connected := loaded(s); !connected {
 		t.Error("it is not remembered as its page is ready")
 	}
-	if _, connected := s.Heard("kamar:shell:ready"); connected {
+	if _, connected := loaded(s); connected {
 		t.Error("it is remembered twice")
 	}
 	s.Connect()
 	loads(t, "another server, from the connect page", s.Connecting("https://other.example.org"), "https://other.example.org/?app=Kamar+desktop&v=v2")
-	if _, connected := s.Heard("kamar:shell:ready"); !connected {
+	if _, connected := loaded(s); !connected {
 		t.Error("another server is not remembered apart")
 	}
 }
@@ -208,8 +220,8 @@ func TestWindowsStartsTheAppForANotification(t *testing.T) {
 	s = before(up)
 	s.AwaitPress()
 	loads(t, "it says nothing in time", s.Unpressed(), home)
-	s.Heard("kamar:shell:ready")
-	s.Heard(newHooks)
+	loaded(s)
+	leaves(s, newHooks)
 	runs(t, "it says it late", s.Open("/tasks/1"), "open", `"/tasks/1"`)
 }
 
@@ -223,14 +235,14 @@ func TestANotificationShowsOnce(t *testing.T) {
 		{"no window", func() *Shell { return before(up) }, false, true},
 		{"the connect page in front", func() *Shell { s := before(up); s.Connect(); return s }, true, true},
 		{"a login in front", func() *Shell { s := before(up); s.Open(""); return s }, true, true},
-		{"the user looks at the page", func() *Shell { s := at(t, newHooks); s.Heard("kamar:looking:true"); return s }, true, false},
-		{"the page is behind", func() *Shell { s := at(t, newHooks); s.Heard("kamar:looking:false"); return s }, false, true},
-		{"in front, but the page says the user is not on it", func() *Shell { s := at(t, newHooks); s.Heard("kamar:looking:false"); return s }, true, true},
+		{"the user looks at the page", func() *Shell { s := at(t, newHooks); looks(s, true, 1); return s }, true, false},
+		{"the page is behind", func() *Shell { s := at(t, newHooks); looks(s, false, 1); return s }, false, true},
+		{"in front, but the page says the user is not on it", func() *Shell { s := at(t, newHooks); looks(s, false, 1); return s }, true, true},
 		{"a page of before in front", func() *Shell { return at(t, beforeHooks) }, true, false},
 		{"a page of before behind", func() *Shell { return at(t, beforeHooks) }, false, true},
 		{"the window closed as the user looked", func() *Shell {
 			s := at(t, newHooks)
-			s.Heard("kamar:looking:true")
+			looks(s, true, 1)
 			s.Closed()
 			return s
 		}, false, true},
@@ -257,7 +269,7 @@ func TestTheTrayAsksThePage(t *testing.T) {
 			t.Errorf("%s has a new task instead of an idea, and it runs %q", name, step.Run)
 		}
 	}
-	if step = at(t, `kamar:shell:hooks:["updateFailed"]`).Ask(Idea, true); step != (Step{Show: true}) {
+	if step = at(t, `["updateFailed"]`).Ask(Idea, true); step != (Step{Show: true}) {
 		t.Errorf("a page with neither does %+v", step)
 	}
 }
@@ -267,9 +279,9 @@ func TestWhatIsAskedBeforeThePageCanDoItWaits(t *testing.T) {
 	loads(t, "pause without a window", s.Ask(TogglePause, false), home)
 	s.Ask(TogglePause, false)
 	s.Ask(Idea, true)
-	step, _ := s.Heard("kamar:shell:ready")
+	step, _ := loaded(s)
 	nothing(t, "a page that loaded and has no hooks yet", step)
-	step, _ = s.Heard(newHooks)
+	step, _ = leaves(s, newHooks)
 	runs(t, "once it has them", step, "togglePause", "")
 	step, _ = s.Heard("kamar:shell:done:" + strconv.Itoa(step.Call))
 	runs(t, "the next one", step, "idea", "")
@@ -280,8 +292,8 @@ func TestWhatIsAskedBeforeThePageCanDoItWaits(t *testing.T) {
 	s = before(up)
 	s.Ask(TogglePause, false)
 	s.Open("/tasks/1")
-	s.Heard("kamar:shell:ready")
-	step, _ = s.Heard(newHooks)
+	loaded(s)
+	step, _ = leaves(s, newHooks)
 	runs(t, "in the page of a notification", step, "togglePause", "")
 
 	// The page went as it was asked: the one that comes does it.
@@ -291,8 +303,8 @@ func TestWhatIsAskedBeforeThePageCanDoItWaits(t *testing.T) {
 	if !strings.Contains(step.Run, "setInterval") {
 		t.Errorf("a page without the hook is not looked at again: %+v", step)
 	}
-	s.Heard("kamar:shell:ready")
-	step, _ = s.Heard(newHooks)
+	loaded(s)
+	step, _ = leaves(s, newHooks)
 	runs(t, "in the page that came", step, "togglePause", "")
 }
 
@@ -305,16 +317,16 @@ func TestWhatIsAskedRunsInNoOtherPageLater(t *testing.T) {
 		s := before(up)
 		s.Ask(TogglePause, false)
 		leave(s)
-		s.Heard("kamar:shell:ready")
-		step, _ := s.Heard(newHooks)
+		loaded(s)
+		step, _ := leaves(s, newHooks)
 		nothing(t, name, step)
 	}
 	s := New(server, "v2", nil, down)
 	loads(t, "with no kamar to ask", s.Ask(TogglePause, false), ConnectPage)
 	s.Ask(TogglePause, false)
 	s.Connecting(server)
-	s.Heard("kamar:shell:ready")
-	step, _ := s.Heard(newHooks)
+	loaded(s)
+	step, _ := leaves(s, newHooks)
 	nothing(t, "asked at the connect page", step)
 }
 
@@ -332,6 +344,33 @@ func TestThePageRunsWhatItIsAskedOnlyInTimeAndInKamar(t *testing.T) {
 	}
 }
 
+func TestTheMessagesOfAPageInAnotherOrder(t *testing.T) {
+	s := before(up)
+	s.Ask(TogglePause, false)
+	s.Look()
+	step, _ := leaves(s, newHooks)
+	runs(t, "the hooks before the page is ready", step, "togglePause", "")
+	s.Heard("kamar:shell:ready:" + strconv.Itoa(s.looks))
+	runs(t, "after it", s.Open("/tasks/1"), "open", `"/tasks/1"`)
+
+	looks(s, true, 1)
+	looks(s, false, 3)
+	looks(s, true, 2)
+	if !s.Toasts(true) {
+		t.Error("the user no longer looks at the page, and nothing shows the notification")
+	}
+	s.Heard(`kamar:looking:{"is":true,"page":2.5,"n":1}`)
+	if s.Toasts(true) {
+		t.Error("the page that came later is not heard")
+	}
+
+	// A page that goes as another loads says nothing of the one that comes.
+	s = at(t, newHooks)
+	s.Reload()
+	leaves(s, newHooks)
+	loads(t, "with the page that comes still loading", s.Open("/tasks/1"), server+"/tasks/1?app=Kamar+desktop&v=v2")
+}
+
 func TestTheMessagesOfAShell(t *testing.T) {
 	look := before(up).Look().Run
 	for _, m := range regexp.MustCompile(`say\("(\w+)`).FindAllStringSubmatch(look, -1) {
@@ -345,7 +384,7 @@ func TestTheMessagesOfAShell(t *testing.T) {
 		}
 	}
 	s := at(t, newHooks)
-	for _, m := range []string{"kamar:shell:", "kamar:shell:done:x", "kamar:shell:none:99", "kamar:shell:hooks:nope", "kamar:shell:else"} {
+	for _, m := range []string{"kamar:shell:", "kamar:shell:done:x", "kamar:shell:none:99", "kamar:shell:hooks:1:nope", "kamar:shell:ready", "kamar:shell:else"} {
 		step, _ := s.Heard(m)
 		nothing(t, m, step)
 	}

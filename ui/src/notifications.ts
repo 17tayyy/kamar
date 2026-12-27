@@ -1,9 +1,10 @@
 import { toast } from "./components/Toast";
 import { api, isSignedOut } from "./data/api";
 import { locale, t } from "./i18n";
+import { askWorker, desktop, tellLooking } from "./lib/desktop";
 import { installed, onIphone } from "./lib/installed";
 import { store } from "./lib/stored";
-import { navigate } from "./router";
+import { navigate, ownAddress } from "./router";
 import { worker } from "./serviceWorker";
 
 // Notice is something kamar tells the user about, as the server writes it for this device.
@@ -141,10 +142,12 @@ export function startNotices() {
   const say = () => {
     if (looking() === last) return;
     last = looking();
+    tellLooking(last);
     tell(last);
   };
   const leave = () => {
     last = undefined;
+    tellLooking(false);
     tell(false);
   };
   document.addEventListener("visibilitychange", say);
@@ -167,15 +170,35 @@ export function startNotices() {
   };
 }
 
+// Those kamar also told its workers, for the system's notifications of their computers and with no command of the user's.
+const toWorkers = new Set<string>();
+
+// tellsWorkers takes what kamar tells its workers, right before it tells the apps.
+export function tellsWorkers(n: { key: string; command?: string }) {
+  if (n.command) return;
+  if (toWorkers.size > 500) toWorkers.clear();
+  toWorkers.add(n.key);
+}
+
+// byDesktop says whether the desktop app this page is in has Windows show a notification, as the one that runs the
+// worker of its computer does.
+async function byDesktop(tag: string): Promise<boolean> {
+  if (!desktop || !toWorkers.has(tag)) return false;
+  return askWorker({ action: "status" }).then(
+    ({ state }) => state.running,
+    () => false,
+  );
+}
+
 // notice shows what kamar told: in the app while the user looks at it, but for what its page already shows, or as a
 // notification of this device when nobody looks at kamar and no push service brings it.
-export function notice(n: Notice, page: string) {
+export async function notice(n: Notice, page: string) {
   const open = n.url ? () => navigate(n.url) : undefined;
   if (looking()) {
     if (!n.url || page !== n.url.split("?")[0]) toast(n.title, { sub: n.body, kind: "info", ms: 7000, open });
     return;
   }
-  if (n.looking || pushing || !whileOpen()) return;
+  if (n.looking || pushing || !whileOpen() || (await byDesktop(n.tag))) return;
   try {
     const shown = new Notification(n.title, { body: n.body, tag: n.tag, icon: "/icon-192.png" });
     shown.onclick = () => {
@@ -193,8 +216,7 @@ export function notice(n: Notice, page: string) {
 export function followNotifications(worker: Pick<EventTarget, "addEventListener"> | undefined = navigator.serviceWorker, open: (url: string) => void = navigate) {
   worker?.addEventListener("message", (e) => {
     const said = (e as MessageEvent).data;
-    if (said?.type !== "open" || typeof said.path !== "string" || !said.path.startsWith("/")) return;
-    const url = new URL(said.path, location.origin);
-    if (url.origin === location.origin) open(url.pathname + url.search);
+    const to = said?.type === "open" && ownAddress(said.path);
+    if (to) open(to);
   });
 }

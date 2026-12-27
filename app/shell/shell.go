@@ -62,6 +62,13 @@ type call struct {
 	hook, path string
 }
 
+// looking is whether the user looks at a page, in the Nth word it says of that.
+type looking struct {
+	Is   bool    `json:"is"`
+	Page float64 `json:"page"`
+	N    int     `json:"n"`
+}
+
 // Shell is the state of the app's window.
 type Shell struct {
 	version string
@@ -73,11 +80,14 @@ type Shell struct {
 	connected map[string]bool
 	at        place
 	visit     int
-	// ready says the page of this visit loaded, and hooks what it can be asked for.
+	// ready says the page of this visit loaded, and hooks what it can be asked for. looks counts the times the app looked
+	// at a page, and seen is the last of them that counts: Wails may hand over the messages of a page in another order.
 	ready bool
 	hooks []string
+	looks int
+	seen  int
 	// looking is what the page last said of the user, nil when it said nothing, as a page of before.
-	looking *bool
+	looking *looking
 	// waiting are the hooks asked of a page that cannot run them yet.
 	waiting   []string
 	calls     map[int]call
@@ -128,6 +138,8 @@ func Address(server, version, path string) string {
 // load has the window go to address, which is of kamar or the connect page.
 func (s *Shell) load(at place, address string) Step {
 	s.at, s.ready, s.hooks, s.looking = at, false, nil, nil
+	// What a page looked at before this says is of the one that goes.
+	s.seen = s.looks + 1
 	s.visit++
 	clear(s.calls)
 	if at != kamar {
@@ -286,7 +298,7 @@ func (s *Shell) Toasts(inFront bool) bool {
 		return true
 	}
 	if s.looking != nil {
-		return !*s.looking
+		return !s.looking.Is
 	}
 	return !inFront
 }
@@ -299,35 +311,47 @@ func (s *Shell) Heard(message string) (step Step, connected bool) {
 	if s.at != kamar {
 		return Step{}, false
 	}
-	if looking, ok := strings.CutPrefix(message, lookingPrefix); ok {
-		is := looking == "true"
-		s.looking = &is
+	if rest, ok := strings.CutPrefix(message, lookingPrefix); ok {
+		var l looking
+		if json.Unmarshal([]byte(rest), &l) == nil && (s.looking == nil || s.looking.Page != l.Page || s.looking.N < l.N) {
+			s.looking = &l
+		}
 		return Step{}, false
 	}
 	what, rest, _ := strings.Cut(strings.TrimPrefix(message, Prefix), ":")
+	number, rest, _ := strings.Cut(rest, ":")
+	id, err := strconv.Atoi(number)
+	if err != nil {
+		return Step{}, false
+	}
 	switch what {
 	case "ready":
-		first := !s.connected[s.server]
-		s.ready, s.hooks, s.connected[s.server] = true, nil, true
-		return Step{}, first
+		return Step{}, s.arrived(id)
 	case "hooks":
+		connected = s.arrived(id)
 		var hooks []string
-		if json.Unmarshal([]byte(rest), &hooks) != nil || len(hooks) == 0 {
-			return Step{}, false
+		if s.seen != id || json.Unmarshal([]byte(rest), &hooks) != nil {
+			return Step{}, connected
 		}
 		s.hooks = hooks
-		return s.next(), false
+		return s.next(), connected
 	case "done":
-		if id, err := strconv.Atoi(rest); err == nil {
-			delete(s.calls, id)
-		}
+		delete(s.calls, id)
 		return s.next(), false
 	case "none":
-		if id, err := strconv.Atoi(rest); err == nil {
-			return s.unanswered(id), false
-		}
+		return s.unanswered(id), false
 	}
 	return Step{}, false
+}
+
+// arrived is a page saying it loaded, in the look numbered id, and gives whether it is the first of its server.
+func (s *Shell) arrived(id int) bool {
+	if id < s.seen || id == s.seen && s.ready {
+		return false
+	}
+	first := !s.connected[s.server]
+	s.seen, s.ready, s.hooks, s.connected[s.server] = id, true, nil, true
+	return first
 }
 
 // next has a page that can run hooks run the first of those that wait.
@@ -361,7 +385,7 @@ func (s *Shell) unanswered(id int) Step {
 	if !slices.Contains(s.waiting, c.hook) {
 		s.waiting = append([]string{c.hook}, s.waiting...)
 	}
-	return Step{Run: s.look()}
+	return Step{Show: true, Run: s.look()}
 }
 
 // call has the page run c, and say so first: a page without the hook, or that is no longer kamar's, does nothing. The old
@@ -398,17 +422,18 @@ func (s *Shell) Look() Step {
 }
 
 func (s *Shell) look() string {
+	s.looks++
 	return fmt.Sprintf(`(() => {
   if (location.origin !== %s) return;
   const say = (m) => window.chrome.webview.postMessage(%s + m);
-  say("ready");
+  say("ready:%d");
   clearInterval(window.kamarLook);
   window.kamarLook = setInterval(() => {
     if (!window.kamar) return;
     clearInterval(window.kamarLook);
-    say("hooks:" + JSON.stringify(Object.keys(window.kamar)));
+    say("hooks:%d:" + JSON.stringify(Object.keys(window.kamar)));
   }, 50);
-})()`, quoted(s.server), quoted(Prefix))
+})()`, quoted(s.server), quoted(Prefix), s.looks, s.looks)
 }
 
 // Takes reports whether a message of the page is one for Heard.
