@@ -502,7 +502,8 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/session/repo", s.sessionRepo)
 	paired("GET /api/proposals", s.proposals)
 	paired("GET /api/proposals/{id}", s.proposal)
-	paired("POST /api/proposals/{id}/decide", s.decide)
+	paired("POST /api/proposals/{id}/decide", s.doing(busy.Publish, s.decide))
+	paired("POST /api/proposals/{id}/retry", s.doing(busy.Publish, s.retryProposal))
 
 	paired("POST /api/queue", s.pause)
 	paired("GET /api/inbox/marks", s.inboxMarks)

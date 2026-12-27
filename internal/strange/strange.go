@@ -50,6 +50,8 @@ type Strange struct {
 	rewriteOnce sync.Once
 	rewriteC    chan struct{}
 	marks       noteMarks
+	// creating are the issues this kamar is creating now, by their proposal and place in it.
+	creating sync.Map
 }
 
 // settings are Claude Code's for Strange's agents: no memory of the user's own.
@@ -105,10 +107,22 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool)
 	if len(keep) > 0 {
 		state = store.Approved
 	}
-	if err := s.Store.Decide(p.ID, state); err != nil {
-		return p, err
+	// What the user approved is done whether or not they wait for it, as on a phone that loses its connection.
+	ctx = context.WithoutCancel(ctx)
+	if state == store.Rejected {
+		if err := s.Store.Decide(p.ID, state); err != nil {
+			return p, err
+		}
+		p.State = state
+	} else {
+		var at []int
+		for _, n := range keep {
+			at = append(at, n-1)
+		}
+		if p, err = s.Store.Approve(p.ID, at); err != nil {
+			return p, err
+		}
 	}
-	p.State = state
 	written := map[string]bool{}
 	for i := range p.Items {
 		it := &p.Items[i]
@@ -120,7 +134,6 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool)
 			continue
 		}
 		if it.Kind == store.ItemIssue {
-			it.Outcome, it.URL = s.createIssue(ctx, *it)
 			continue
 		}
 		it.Outcome, it.TaskID = s.do(ctx, p.ID, *it, start)
@@ -132,7 +145,7 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool)
 		return p, err
 	}
 	s.decidedLearned(p)
-	return p, nil
+	return s.createWaiting(ctx, p)
 }
 
 // do carries out an approved item and says what came of it, with the task it made: in the backlog, or queued when

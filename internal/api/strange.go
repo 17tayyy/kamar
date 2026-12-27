@@ -22,6 +22,24 @@ type proposalView struct {
 	Items        []store.Item `json:"items"`
 	Created      time.Time    `json:"created"`
 	Decided      *time.Time   `json:"decided,omitempty"`
+	// Report is the task whose report proposes its issues, and ReportOf what that task was asked for.
+	Report   string `json:"report,omitempty"`
+	ReportOf string `json:"report_of,omitempty"`
+}
+
+// shown is a proposal as its own page shows it, with the report it comes from.
+func (s *Server) shown(p store.Proposal) proposalView {
+	v := proposalOf(p)
+	for _, it := range p.Items {
+		if it.Kind != store.ItemIssue || it.Target == "" {
+			continue
+		}
+		if t, err := s.Store.Glance(it.Target); err == nil {
+			v.Report, v.ReportOf = t.ID, firstLine(t.Text, 120)
+		}
+		break
+	}
+	return v
 }
 
 func proposalOf(p store.Proposal) proposalView {
@@ -73,7 +91,25 @@ func (s *Server) proposal(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, err)
 		return
 	}
-	reply(w, http.StatusOK, proposalOf(p))
+	reply(w, http.StatusOK, s.shown(p))
+}
+
+// retryProposal creates again the issues of a proposal that were not created.
+func (s *Server) retryProposal(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Items []int `json:"items"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	p, err := s.Strange.RetryIssues(r.Context(), r.PathValue("id"), in.Items)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusOK, s.shown(p))
 }
 
 func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
@@ -94,6 +130,6 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 	default:
 		s.Hub.Publish(Event{Type: "changed"})
-		reply(w, http.StatusOK, proposalOf(p))
+		reply(w, http.StatusOK, s.shown(p))
 	}
 }
