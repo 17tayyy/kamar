@@ -99,7 +99,7 @@ The type is Inter. Names and headings weigh 500 or 600, the rest 400. Numbers th
 | `rounded-app-badge` | 6 px | Counts, chips, icon buttons and the bar of a day |
 | `rounded-app-row` | 7 px | Rows, buttons and fields |
 | `rounded-app-card` | 9 px | Cards and boxes |
-| `rounded-app-main` | 11 px | The page, what opens over it and a column of the board |
+| `rounded-app-main` | 11 px | The page, what opens over it, a menu too, and a column of the board |
 | `rounded-app-dialog` | 13 px | A window |
 | `rounded-app-sheet` | 16 px | A window on a phone, at its two upper corners |
 
@@ -114,9 +114,13 @@ What scrolls has a thin bar in `app-track` over nothing, said once in `ui/src/in
 before have it too inside it. No component says its own; it only hides the one of a row of tabs or filters, or of a
 column of the board, with `[scrollbar-width:none]`.
 
-The title of a row never goes: it keeps at least 40 % of it, and what goes with it leaves first as the list narrows, which
-it does by its own width and not by the window's, since a panel may be open beside it. What leaves is in the panel or
+The title of a row never goes: what goes with it leaves first as the list narrows, and in the board's list the title keeps at
+least 40 % of the row. It goes by the width of the list and not by the window's, since a panel may be open beside it. What leaves is in the panel or
 under the pointer. Each page says below what leaves and when.
+
+A menu, and the list a field of a few choices opens, is a card with `shadow-app-pop` and rows of 30 px, 44 px on a phone,
+with nothing seen through it. A notice of what was done is a card too, with the corners of one. What the new app shares with
+the pages of before takes its look from `ui/src/app/look.ts`, and none of its colors.
 
 A list with nothing says so in a box with a dashed border of `app-line2`, in `app-mut`.
 
@@ -640,7 +644,8 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
 - Of the thing and not of the machine: what happened, and then what can be done about it.
 - A button says what it does, "Save the idea", and what follows says it is done, "Noted in Ideas".
 - One thing has one word. Doing again what did not work is "Try again", «Volver a intentarlo». What kamar passes over a
-  change are its checks, «comprobaciones», never gates. kamar is written in lower case, also at the start of a sentence.
+  change are its checks, «comprobaciones», never gates. Turning on and off are «Encender» and «Apagar».
+  kamar is written in lower case, also at the start of a sentence, but for its app of Windows, which is Kamar there.
 - Numbers carry their noun when they stand alone: "3 things wait for you".
 - Sentence case, no full stop in labels and buttons, no exclamation marks, no emoji.
 - Every text is in English and Spanish, in `ui/src/strings/`.

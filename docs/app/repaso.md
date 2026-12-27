@@ -17,8 +17,9 @@ alignment or a jump, may be missing here, and "nothing" means nothing in the cod
 | With a panel open, what a row says took all the room and its title was left with none | The list of the board, also one that goes in on its own; the pull requests, the history, what is automatic, the brain | The title keeps its part of the row and the facts leave first, by the width of the list. In the board's list it is at least 40 % | `board-list-beside-light`, `board-list-beside-mid`, and the same of `prs`, `history`, `auto` and `brain` |
 | Corners of 4, 4.5, 5, 8 and 10 px written by hand beside those of the tokens | Chips, keys, bars of a day, fields, the columns of the board, the boxes of what is marked as done | All by their token: 4.5, 6, 7 and 11 px. A test holds it | `board-columns-light`, `window-idea-light` |
 | The title of what is open was 22 px on the whole page in a work and an issue, and 18 px in the rest | A note, a scheduled task, a guard, a release | One look for all of them, 18 px and 22 px on the whole page | `panel-note-wide-light`, `panel-schedule-wide-light`, `panel-guard-wide-light` |
-| "Try again" was «Volver a probar», «Probar otra vez», «Intentarlo otra vez» and «Volver a intentarlo» | A guard, a note, the accounts, the connections | «Volver a intentarlo», held by a test | `panel-guard-light` when one is stopped |
+| "Try again" was «Volver a probar», «Probar otra vez», «Intentarlo otra vez», «Reintentar» and «Volver a intentarlo» | A guard, a note, the accounts, the connections, the older pull requests and a page that did not come | «Volver a intentarlo», held by a test | `panel-guard-light` when one is stopped |
 | Counts dimmed over a color that has just the contrast it needs: 3.1 and 3.5 in light, where text needs 4.5 | The tabs of the board on a phone, the filters of the history and of the brain | No longer dimmed in the filters, and less in the tabs: 4.8 or more in light | `board-columns-phone`, `history-light`, `brain-light` |
+| The menu of a work, the lists of the fields, the notices and the buttons of an error had the look of the app of before: other grays, corners of 8 px and text of 14 px, seen through in part | Every page and panel, and the settings | The card, the rows and the buttons of the new app. A test holds that it takes no color of the one before | `window-menu-light`, `window-menu-phone`, `window-menu-dark` |
 | kamar with a capital in the middle of a sentence | The projects, the notices, the connections | In lower case | `settings-notices-light` |
 
 ## Pages
@@ -30,7 +31,7 @@ alignment or a jump, may be missing here, and "nothing" means nothing in the cod
 | Pull requests | The titles of above. The headings of its groups were 12 px, and 13 px in the board's list; its empty box had another border and another height; "Go through them" had another look than on the board. Why one does not go in alone spoke of gates and checks in Spanish, and called the pull request «la» | The look of the board for the three. «Comprobaciones» and «lo» | `prs-light`, `prs-empty-light`, `prs-beside-light` |
 | History | The titles and the counts of above. A box of its own, the same as the shared one | As above, and the shared box | `history-light`, `history-beside-light` |
 | Automatic | The titles of above: the bars of the last times took their room | The bars leave up to 480 px; they are in the panel | `auto-beside-mid` |
-| Brain | The titles and the counts of above: "helped 12 works" took their room | Up to 480 px it is the number, and the whole of it for who listens and under the pointer | `brain-light`, `brain-beside-mid` |
+| Brain | The titles and the counts of above: "helped 12 works" took their room. What its notes are looked at by opened a menu of the app of before | Up to 480 px it is the number, and the whole of it for who listens and under the pointer. The menu, as above | `brain-light`, `brain-beside-mid` |
 | Performance | Beside a panel its table of the projects had six columns where a phone has four | Up to 480 px it leaves out the same two columns as on a phone | `performance-beside-mid` |
 
 ## Settings
@@ -41,7 +42,7 @@ alignment or a jump, may be missing here, and "nothing" means nothing in the cod
 | Notices | The notices of a device were turned on with «Activar» and shown as «Encendidos» | «Encender» and «Apagar», held by a test | `settings-notices-light` |
 | Devices | Nothing | | |
 | Projects | The capital of above, in the proposal and when one is taken out, and the corner of a box when adding one | As above | `settings-projects-light` |
-| Agents | Nothing | | |
+| Agents | The lists of its fields, as above | As above | |
 | Automatic | Nothing | | |
 | Accounts | "Try again", as above. A chip that says no state had other colors than in the rest of the app | As above, and the neutral chip of the rest | `settings-accounts-light` |
 | Computers | The neutral chip of a paused one, as in the accounts | As there | `settings-computers-light` |
@@ -73,7 +74,7 @@ alignment or a jump, may be missing here, and "nothing" means nothing in the cod
 | New scheduled task | Nothing | | |
 | New guard | Nothing | | |
 | Use of the plan | Nothing | | |
-| Menu of a work | Nothing | | |
+| Menu of a work | It was the menu of the app of before, as above | As above | `window-menu-light` |
 
 ## To decide
 
