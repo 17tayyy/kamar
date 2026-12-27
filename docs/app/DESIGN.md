@@ -488,13 +488,14 @@ again.
 - `/brain?view=health` takes the place of the notes, with "The notes" to go back. It is drawn from one answer, is of all of
   the brain whatever project the bar has, which its heading says when one is chosen, and has no search, card or type.
 - First, how many notes agree with what they cite, "38 of 41", when that was looked at and "Check now". Before the first
-  check the number is "–". With the daily check off it says so, with a link to turn it on, and it can still be asked for. A
+  check it is "– of 41". With the daily check off it says so, with a link to turn it on, and it can still be asked for. A
   check that did not finish says why, in `app-red`.
 - "Check now" and "Run it now" go on in kamar when the page closes. While they do, their button turns off and says so, also
   for who comes back or looks from another device.
 - "Fixed by kamar in the last 7 days" has a row for each note, with the icon of its type, what was wrong in it, whose it is
   and when. It opens in its panel, and J and K go through them.
-- The librarian says what it does, when it comes and the next time, and its last seven runs, with what it did on each shelf.
+- The librarian says what it does, when it comes and the next time, or that it is due, and its last seven runs, with what it did
+  on each shelf.
   One that wrote something has "Undo", and says "Undone" after. Off, it says so, and can still be run.
 - The skills of the computers say their name, what they do and where they come from. One with a copy in the brain unfolds it
   in its place, on `app-soft`, to be read. The rest do not open.

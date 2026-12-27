@@ -184,6 +184,13 @@ test("with the check and the librarian off it says so, and leads to turn each on
   expect(off("[data-run-now]")).toBe(false);
 });
 
+test("before the first check it says of how many notes, and a librarian whose time has come is due", async () => {
+  answers["/brain/health"] = health({ at: undefined, librarian: { ...health().librarian, next: ago(0) } });
+  await open();
+  expect(text("[data-sound] [data-value]")).toBe("– of 41");
+  expect(text("[data-when]")).toBe("It comes each day at 04:00. It is due: it comes as soon as the plan has room.");
+});
+
 test("a check that is under way says so, and one that failed says why", async () => {
   answers["/brain/health"] = health({ checking: true });
   await open();

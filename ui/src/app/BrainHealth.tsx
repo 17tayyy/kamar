@@ -71,7 +71,7 @@ function Sound({ data: h }: { data: BrainHealth }) {
       <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-baseline gap-x-2">
           <span className="whitespace-nowrap font-semibold text-[25px] leading-[1.2] tracking-[-0.03em] tabular-nums" data-value="">
-            {h.at && h.notes ? t("knows.health.of", { n: h.sound, of: h.notes }) : "–"}
+            {h.notes ? t("knows.health.of", { n: h.at ? h.sound : "–", of: h.notes }) : "–"}
           </span>
           <span className="text-app-fg2">{h.notes ? t("knows.health.sound") : t("knows.empty")}</span>
         </p>
@@ -136,6 +136,9 @@ function Run({ run: r }: { run: LibrarianRun }) {
   );
 }
 
+// nextSays is when the librarian comes next. One whose time has come has the hour of kamar's clock as its next.
+const nextSays = (next: string) => (Date.parse(next) < Date.now() + 60_000 ? t("knows.health.due") : t("knows.health.next", { when: ago(next) }));
+
 function Librarian({ data: { librarian: l, idle_weeks: weeks } }: { data: BrainHealth }) {
   const runs = l.runs.slice(0, runsShown);
   return (
@@ -148,7 +151,7 @@ function Librarian({ data: { librarian: l, idle_weeks: weeks } }: { data: BrainH
             {l.working ? (
               t("knows.health.runningNow")
             ) : l.on ? (
-              [t("knows.health.each", { at: l.at }), l.next && t("knows.health.next", { when: ago(l.next) })].filter(Boolean).join(" ")
+              [t("knows.health.each", { at: l.at }), l.next && nextSays(l.next)].filter(Boolean).join(" ")
             ) : (
               <>
                 {t("knows.health.librarianOff")} <Set row="librarian-on">{t("knows.emptyTurnOn")}</Set>
