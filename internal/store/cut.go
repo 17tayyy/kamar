@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/17tayyy/kamar/internal/reason"
 )
@@ -358,6 +360,18 @@ func (w Writing) why(why string) string {
 	return said
 }
 
+// sentence is why as a sentence starts, unless it starts with a name: kamar's, or that of the computer.
+func sentence(why, machine string) string {
+	if strings.HasPrefix(why, "kamar") || machine != "" && strings.HasPrefix(why, machine) {
+		return why
+	}
+	first, n := utf8.DecodeRuneInString(why)
+	if n == 0 {
+		return why
+	}
+	return string(unicode.ToUpper(first)) + why[n:]
+}
+
 // writing is how kamar writes now, in English when nobody said.
 func (s *Store) writing() Writing {
 	if s.Writes == nil {
@@ -372,6 +386,9 @@ func (s *Store) writing() Writing {
 // says, but for what its agent hears.
 func cutStop(why, machine string, c cutReport, unheard string, w Writing) cutDecision {
 	why = w.why(why)
+	if w.Spanish {
+		why = sentence(why, machine)
+	}
 	where := w.pick("its computer", "su ordenador")
 	if machine != "" {
 		where = clipRunes(machine, 80)
