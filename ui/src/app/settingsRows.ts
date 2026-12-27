@@ -134,17 +134,18 @@ const own: Record<Catalogued, Own[]> = {
 const spanish = locale.toLowerCase().startsWith("es");
 export const wordsOf = (o: { en: SettingText; es: SettingText }) => (spanish ? o.es : o.en);
 
-// phraseOf is the first sentence of what kamar says of a setting, without the limits some start with.
+// phraseOf is the first sentence of what kamar says of a folded setting, without the limits some start with. The others
+// have a phrase of their own.
 export function phraseOf(desc: string): string {
   const rest = desc.replace(/^(?:De|From) [\d.,]+ (?:a|to) [\d.,]+\.\s+/, "");
   return rest.split(/(?<=\.)\s+/)[0].replace(/\.$/, "");
 }
 
 const settingRow = (s: SettingNow): Row => {
-  const { label, desc } = wordsOf(s);
+  const { label, desc, says = phraseOf(desc) } = wordsOf(s);
   // The page of before calls it the summary of the day.
-  if (s.key === "notify.summary") return { key: s.key, label: t("set.morning"), says: t("set.morning.says"), all: [label, desc].join(". "), setting: s };
-  return { key: s.key, label, says: phraseOf(desc), all: desc, setting: s };
+  if (s.key === "notify.summary") return { key: s.key, label: t("set.morning"), says, all: [label, desc].join(". "), setting: s };
+  return { key: s.key, label, says, all: desc, setting: s };
 };
 const ownRow = (key: Own): Row => {
   const says = t(`set.${key}.says`);
@@ -232,7 +233,7 @@ export function hitsOf(data: SettingsData | undefined, query: string): Hit[] {
       const { groups, folded } = rowsOf(data, section);
       for (const r of [...groups, ...folded].flatMap((g) => g.rows)) {
         const row = anchor(r.key).slice("opt-".length);
-        look({ key: r.key, label: r.label, says: r.says, section, place: placeOfRow(row), row }, r.all);
+        look({ key: r.key, label: r.label, says: r.says, section, place: placeOfRow(row), row }, r.says + " " + r.all);
       }
     }
     for (const d of data.devices.devices) look({ key: "device:" + d.id, label: d.name, says: t("set.found.device"), section: "devices" });

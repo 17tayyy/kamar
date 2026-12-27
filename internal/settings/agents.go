@@ -31,25 +31,34 @@ var agentTexts = map[string]struct{ en, enDoes, es, esDoes string }{
 		"de Strange", "los agentes propios de Strange: el repaso de la Bandeja, las notas de una release y la lectura de un repositorio nuevo"},
 }
 
+// agentSays are the short phrases of the model and the effort of the agents that are not folded.
+var agentSays = map[string]struct{ enModel, enEffort, esModel, esEffort string }{
+	config.AgentTask: {"The one that writes the change", "How much it thinks before it writes: more takes more plan",
+		"El que escribe el cambio", "Cuánto piensa antes de escribir: más esfuerzo gasta más plan"},
+	config.AgentReviewer: {"The one that reads the change once its checks pass", "How closely it reads the change: more takes more plan",
+		"El que lee el cambio cuando ha pasado sus comprobaciones", "Con cuánto detalle lee el cambio: más esfuerzo gasta más plan"},
+}
+
 // agentOptions are the model and effort of each agent, under Advanced on the factory's page.
 func agentOptions() []Option {
 	var out []Option
 	for _, name := range config.AgentNames {
 		txt, def := agentTexts[name], config.DefaultAgentRun(name)
 		// Those who write and review the code are at hand, the rest folded.
-		folded := name != config.AgentTask && name != config.AgentReviewer
+		says, atHand := agentSays[name]
+		folded := !atHand
 		out = append(out,
 			Option{Key: "agents." + name + ".model", Page: PageFactory, Advanced: true,
 				Section: SectionAgents, Folded: folded, Takes: Takes{Kind: KindText, Form: FormModel, Max: config.MaxModel},
-				En: Text{Label: "Model of " + txt.en, Default: def.Model,
+				En: Text{Label: "Model of " + txt.en, Says: says.enModel, Default: def.Model,
 					Desc: fmt.Sprintf("The Claude model of %s, such as opus, sonnet or %s. kamar passes it to Claude Code on each of its runs.", txt.enDoes, config.DefaultModel)},
-				Es: Text{Label: "Modelo " + txt.es, Default: def.Model,
+				Es: Text{Label: "Modelo " + txt.es, Says: says.esModel, Default: def.Model,
 					Desc: fmt.Sprintf("El modelo de Claude con el que corre %s, como opus, sonnet o %s. kamar se lo pasa a Claude Code en cada ejecución.", txt.esDoes, config.DefaultModel)}},
 			Option{Key: "agents." + name + ".effort", Page: PageFactory, Advanced: true,
 				Section: SectionAgents, Folded: folded, Takes: oneOf(config.Efforts...),
-				En: Text{Label: "Effort of " + txt.en, Default: def.Effort,
+				En: Text{Label: "Effort of " + txt.en, Says: says.enEffort, Default: def.Effort,
 					Desc: fmt.Sprintf("The effort of %s, from low to max. More effort spends more of the plan on each run.", txt.enDoes)},
-				Es: Text{Label: "Esfuerzo " + txt.es, Default: def.Effort,
+				Es: Text{Label: "Esfuerzo " + txt.es, Says: says.esEffort, Default: def.Effort,
 					Desc: fmt.Sprintf("El esfuerzo, de low a max, con el que corre %s. Más esfuerzo gasta más plan en cada ejecución.", txt.esDoes)}})
 	}
 	return out

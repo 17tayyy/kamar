@@ -413,6 +413,11 @@ function Popped({ label, phone, wide, children }: { label: string; phone: boolea
 // NewShell is the frame of the new app: the bar, or on a phone the top and the tabs, around one page. All it draws
 // comes in one answer, and it stays while the pages change. away says kamar did not answer as the app opened.
 export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?: boolean }) {
+  // On the page itself, as the menus and the windows are drawn out of the frame.
+  useLayoutEffect(() => {
+    document.documentElement.dataset.app = "new";
+    return () => void delete document.documentElement.dataset.app;
+  }, []);
   const path = usePath();
   const all = useAddress();
   const hash = useHash();

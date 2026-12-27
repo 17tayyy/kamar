@@ -12,6 +12,10 @@ saved alone. Today's app keeps its settings as pages, at their own addresses.
   does not take goes back, with why.
 - `settings-find`: "Find a setting", and the search of the app, find each by its name or its sentence, the folded ones too, and
   projects, repositories and keys by their name.
+- `settings-says`: each setting in sight has a short phrase of its own in both languages, `says` in the answer, of 90 letters at
+  most; a folded one has the first sentence of its description. The effort of an agent is said in words.
+- `settings-top`: the nine sections start at the same height, with a title of a group or with a row, and so does Projects with
+  none yet.
 - `settings-fold`: what hardly anyone touches is folded, with how many there are and how many are changed.
 - `settings-notices`: whether this device gets notifications and what can be done, a switch for each type, the morning summary
   with its hour, and folded the other types, the next releases, the webhook, the system's notifications and the contact.
@@ -90,6 +94,9 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
   'fill=[data-row=chat-idle] input::45m' press=Enter 'fill=[data-row=generated] textarea::**/a.lock' 'click=[data-settings] header
   h1' sleep=600 shot=duration 'goto=/pulls?settings=agents' 'wait=[data-row=rounds]' shot=after`. Then `$V api GET
   /settings/window | jq '[.general, .agents, .auto | .settings[] | select(.changed) | {key, value}]'` has them.
+- **The nine sections.** For each of `general notices devices projects agents auto accounts computers connections`, `"goto=/?settings=$S"
+  'wait=[data-settings]' sleep=400 "shot=$S"`, with `VK_SIZE=1440x900` and `390x844`, and `VK_LOCALE=en-US` and `es-ES`: put them side by
+  side, and the first words of each are at one height.
 - **A project.** `VK_SIZE=1440x900 $V browse settings-project $NEW
   'goto=/pulls?settings=projects' 'wait=[data-open-project=demo]' sleep=400 shot=list 'click=[data-open-project=demo]'
   'wait=[data-row=automerge]' sleep=400 shot=project 'click=[data-row=automerge] [role=switch]' 'wait=[data-row=lines] [inert]'

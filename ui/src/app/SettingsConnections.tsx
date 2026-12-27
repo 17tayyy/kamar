@@ -250,13 +250,13 @@ export function GitHub({ now }: { now: Now }) {
           id="github"
           says={
             <>
-              <Says>{g.connected ? [t("gh.connected", { login: g.login || "" }), where].join(" · ") : t(g.keys.length ? "set.c.github.byKey" : "gh.desc")}</Says>
+              <Says>{g.connected ? [t("gh.connected", { login: g.login || "" }), where].join(" · ") : t(g.keys.length ? "set.c.github.byKey" : "set.c.github.none")}</Says>
               {g.problem && (
                 <Says name="problem">
                   <span className="text-app-red">{g.problem}</span>
                 </Says>
               )}
-              {!g.connected && !g.keys.length && <Says name="off">{t("gh.off")}</Says>}
+              {!g.connected && !g.keys.length && <Says name="off">{t("set.c.github.off")}</Says>}
             </>
           }
           title={

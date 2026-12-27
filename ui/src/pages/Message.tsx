@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Button } from "~/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
 import { t } from "~/i18n";
+import { newAppKey, useStored } from "~/lib/stored";
 import { link } from "~/router";
 
 // Message is a whole page that only says something, with what the user can do about it.
@@ -22,10 +23,11 @@ export function Message({ icon: Icon, title, text, children }: { icon: LucideIco
 }
 
 export function NotFound() {
+  const isNew = useStored(newAppKey) === "on";
   return (
     <Message icon={FileQuestion} text={t("page.notFoundText")} title={t("page.notFound")}>
       <Button render={<a {...link("/")} />} variant="outline">
-        {t("page.home")}
+        {t(isNew ? "page.board" : "page.home")}
       </Button>
     </Message>
   );

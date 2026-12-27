@@ -47,9 +47,11 @@ type Place struct {
 	// On says it takes tasks now: it is on, not paused, and is not about to update kamar.
 	On bool
 	// Paused says the user paused it: it starts no task, not even its own.
-	Paused  bool
-	Slots   int
-	Running int
+	Paused bool
+	// Updating says it takes no new tasks until it updates kamar.
+	Updating bool
+	Slots    int
+	Running  int
 	// AnyToo says it runs the tasks of any computer too.
 	AnyToo bool
 	// Stays says its kamar is of before tasks changed computer: it cannot go on with one that another worked on.
@@ -140,7 +142,7 @@ func (s *Store) Places(now time.Time) ([]Place, error) {
 	}
 	var out []Place
 	for _, m := range machines {
-		p := Place{Name: m.Name, On: m.Online(now) && !m.Updating, Slots: m.Slots, Running: running[m.Name], AnyToo: true}
+		p := Place{Name: m.Name, On: m.Online(now) && !m.Updating, Updating: m.UpdatingNow(now), Slots: m.Slots, Running: running[m.Name], AnyToo: true}
 		chats, err := s.RunningChats(m.Device)
 		if err != nil {
 			return nil, err
@@ -166,7 +168,7 @@ func (s *Store) Places(now time.Time) ([]Place, error) {
 	if held, _, _, err := s.ServerHeld(); err != nil {
 		return nil, err
 	} else if held {
-		server.On = false
+		server.On, server.Updating = false, true
 	}
 	out = append(out, server)
 	for i := range out {

@@ -5,6 +5,7 @@ import type { Alert, Found } from "~/data/work";
 import { alertSays } from "~/work/notices";
 import { endTimers } from "./endTimers";
 import { proposedDouble, repoDouble, settingsDouble, usualDeps } from "./settingsDouble";
+import { block } from "./SettingsRow";
 
 type Root = import("react-dom/client").Root;
 
@@ -796,6 +797,8 @@ test("without GitHub it says so and leads to Connections, and with nothing yet i
   found = { root: "~", repos: [], github: { state: "none" } };
   await open("/pulls?settings=projects");
   expect($("[data-add-project] h3")!.textContent).toBe("Add the first one");
+  // It opens the section, so it leaves over its title what any other that does.
+  expect($("[data-add-project]")!.className).toBe(block);
   expect(asked).not.toContain("/settings/found");
   await click($('[data-deed="look"]'));
   await settle(20);
@@ -844,7 +847,7 @@ test("who signs in a project is said to go before its only repository is moved o
   now.projects.projects[0].author = "Bo <bo@example.com>";
   await open(inShop + "#opt-project");
   expect(says()).toEqual([
-    expect.stringContaining("It is the only one of shop: who signs there, Bo <bo@example.com>, does not go with it and is forgotten"),
+    expect.stringContaining("If it moves, shop goes away and kamar forgets who signs there, Bo <bo@example.com>"),
     expect.stringContaining("It is the only one of shop, which goes too with who signs there, Bo <bo@example.com>."),
   ]);
   // With nobody signing, or with another repository in its project, nobody is forgotten.

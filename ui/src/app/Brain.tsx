@@ -373,7 +373,7 @@ export function BrainPage({ data, frame }: { data: BrainData; frame: FrameData }
   return (
     <div
       // relative: what only a screen reader reads is out of the flow, and would make the frame around scroll too.
-      className="relative flex min-h-0 flex-1 flex-col overflow-y-auto text-app [overflow-anchor:none] [scrollbar-color:var(--app-track)_transparent] [scrollbar-width:thin]"
+      className="relative flex min-h-0 flex-1 flex-col overflow-y-auto text-app [overflow-anchor:none]"
       data-brain=""
       onScroll={scrolled}
       ref={page}

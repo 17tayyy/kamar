@@ -83,7 +83,7 @@ export function AutoPanel({ id, data, beside: { page, known, at: place, list, ad
         <AutoNew data={data} full={full} is={id === "new" ? undefined : id === "schedule:new" ? "schedule" : "watch"} />
       ) : item && data ? (
         <>
-          <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-color:var(--app-track)_transparent] [scrollbar-width:thin]" {...presses}>
+          <div className="min-h-0 flex-1 overflow-y-auto" {...presses}>
             <div className={cn("relative px-5 pt-1.5 pb-7 phone:px-4", full && "mx-auto w-full max-w-198 px-9 pt-7.5")}>
               <Answered value={answers("/auto", data)}>
                 <Shown all={data} item={item} key={id} />

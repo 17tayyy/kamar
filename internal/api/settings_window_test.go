@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/memory"
@@ -237,6 +238,32 @@ func TestARefusedSettingAnswersItsCode(t *testing.T) {
 	os.WriteFile(k.s.Config.Path(), good, 0o600)
 	if v, _ := k.window(); v.Problem != "" {
 		t.Errorf("once fixed it still says %q", v.Problem)
+	}
+}
+
+func TestEverySettingInSightHasAShortPhraseInBothLanguages(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	v, _ := k.window()
+	n := 0
+	for _, section := range []sectionView{v.General.sectionView, v.Agents.sectionView, v.Auto.sectionView, v.Notices.sectionView, v.Connections.sectionView, v.Accounts, v.Computers.sectionView} {
+		for _, s := range section.Settings {
+			if s.Folded {
+				continue
+			}
+			n++
+			for lang, says := range map[string]string{"en": s.En.Says, "es": s.Es.Says} {
+				if size := utf8.RuneCountInString(says); strings.TrimSpace(says) == "" || size > settings.SaysMost || strings.HasSuffix(says, ".") {
+					t.Errorf("%s says in %s %q, of %d letters: it needs a phrase of %d at most, with no full stop", s.Key, lang, says, size, settings.SaysMost)
+				}
+			}
+			if s.En.Says == s.Es.Says {
+				t.Errorf("%s says the same in English and Spanish: %q", s.Key, s.En.Says)
+			}
+		}
+	}
+	if n < 30 {
+		t.Errorf("only %d settings are in sight", n)
 	}
 }
 

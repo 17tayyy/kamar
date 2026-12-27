@@ -9,7 +9,7 @@ import { focus, mainButton, plainButton } from "./look";
 import { Named, Typed } from "./ProjectForm";
 import { addRepos } from "./projectSave";
 import { openSettings, settingsLink } from "./settingsNav";
-import { h3, Says, under } from "./SettingsRow";
+import { block, h3, Says, under } from "./SettingsRow";
 
 // AddProject has the repositories kamar finds on its computer and on GitHub, to choose one or several, and a field for the
 // address of any other. To look for them asks GitHub: it is only done once the user asks to add one. first is with none yet,
@@ -51,7 +51,7 @@ export function AddProject({ first, close }: { first?: boolean; close?: () => vo
   const shown = (found?.repos ?? []).filter((r) => words.every((w) => [r.shown, r.github, r.about].join(" ").toLowerCase().includes(w)));
   const { github } = found ?? {};
   return (
-    <section aria-label={t("set.p.add")} className={cn(!first && "mt-5")} data-add-project="">
+    <section aria-label={t("set.p.add")} className={first ? block : "mt-5"} data-add-project="">
       <h3 className={h3}>{t(first ? "set.p.addFirst" : "set.p.add")}</h3>
       <Says>{t("set.p.addSays")}</Says>
       <form

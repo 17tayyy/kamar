@@ -177,7 +177,9 @@ func (s *Store) PullNames() (repos, authors []string, err error) {
 // TaskPullAuthor is who signs the pull requests of kamar's tasks, by the last one; empty when there is none.
 func (s *Store) TaskPullAuthor() (string, error) {
 	var author string
-	err := s.read.QueryRow(`SELECT coalesce(json_extract(pull, '$.author'), '') FROM pulls WHERE task_id != '' ORDER BY updated_at DESC LIMIT 1`).Scan(&author)
+	// The last one is found first, for the rest not to be read as JSON.
+	err := s.read.QueryRow(`SELECT coalesce(json_extract(pull, '$.author'), '') FROM pulls
+		WHERE rowid = (SELECT rowid FROM pulls WHERE task_id != '' ORDER BY updated_at DESC LIMIT 1)`).Scan(&author)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}

@@ -557,7 +557,7 @@ func (h *historyReads) ended(from, to time.Time) ([]historyRow, error) {
 // works are the rows of tasks, and those of the pull requests of pulls that are of none of them. Which pull request a
 // task goes by never depends on the days asked for.
 func (h *historyReads) works(tasks []store.Task, pulls []store.Pull) (works, other []historyRow, err error) {
-	paired, err := h.pairs(tasks)
+	paired, err := h.pairs(tasks, nil)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -601,16 +601,23 @@ type paired struct {
 	followed bool
 }
 
-func (h *historyReads) pairs(tasks []store.Task) ([]paired, error) {
+// pairs are tasks with their pull requests, as the user left those kamar has not read since from GitHub. known are some
+// read already, by pullKeyOf: a task that goes by one of them is not looked for again.
+func (h *historyReads) pairs(tasks []store.Task, known map[string]store.Pull) ([]paired, error) {
 	var ids []string
 	var refs []store.PullRef
-	own := map[string]string{}
+	own, byKey, byTask := map[string]string{}, map[string]store.Pull{}, map[string][]store.Pull{}
 	for _, t := range tasks {
-		ids = append(ids, t.ID)
 		if name, ok := github.ParseRemote(strings.SplitN(t.PRURL, "/pull/", 2)[0]); ok && t.PRNumber != 0 {
+			key := pullKeyOf(name.String(), t.PRNumber)
+			own[t.ID] = key
+			if p, ok := known[key]; ok && inOrOpen(p) {
+				byKey[key] = p
+				continue
+			}
 			refs = append(refs, store.PullRef{Repo: name.String(), Number: t.PRNumber})
-			own[t.ID] = pullKeyOf(name.String(), t.PRNumber)
 		}
+		ids = append(ids, t.ID)
 	}
 	named, err := h.Store.PullsNamed(refs)
 	if err != nil {
@@ -620,11 +627,10 @@ func (h *historyReads) pairs(tasks []store.Task) ([]paired, error) {
 	if err != nil {
 		return nil, err
 	}
-	byKey, byTask := map[string]store.Pull{}, map[string][]store.Pull{}
-	for _, p := range named {
+	for _, p := range h.allSettled(named) {
 		byKey[pullKeyOf(p.Repo, p.Pull.Number)] = p
 	}
-	for _, p := range came {
+	for _, p := range h.allSettled(came) {
 		byTask[p.TaskID] = append(byTask[p.TaskID], p)
 	}
 	out := make([]paired, len(tasks))
@@ -635,10 +641,13 @@ func (h *historyReads) pairs(tasks []store.Task) ([]paired, error) {
 	return out, nil
 }
 
+// inOrOpen says whether a pull request went in or may still.
+func inOrOpen(p store.Pull) bool { return p.Pull.Merged != nil || p.Pull.Open() }
+
 // pullOfTask is the pull request a task goes by: its own, unless that closed and another of the task's went in.
 func pullOfTask(byKey map[string]store.Pull, own string, came []store.Pull) (store.Pull, bool) {
 	p, ok := byKey[own]
-	if ok && (p.Pull.Merged != nil || p.Pull.Open()) {
+	if ok && inOrOpen(p) {
 		return p, true
 	}
 	for _, c := range came {

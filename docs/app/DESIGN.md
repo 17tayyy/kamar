@@ -97,6 +97,11 @@ On a computer the page is a card 8 px away from the window's edge, with the bar 
 phone (`phone:`, and `usePhone` in code): no bar, no border, the tabs at the foot, and what opens comes from the foot.
 Nothing scrolls sideways at 390 px but a row made for it, such as the board's columns.
 
+What scrolls has a thin bar in `app-track` over nothing, said once in `ui/src/index.css` for all that is under
+`data-app="new"`, which is on the page itself: a menu, a list and a window are drawn out of the frame, and the pages of
+before have it too inside it. No component says its own; it only hides the one of a row of tabs or filters, or of a
+column of the board, with `[scrollbar-width:none]`.
+
 Motion is short: 120 ms for what opens. What repeats says that something runs. With reduced motion, nothing moves.
 
 What is written or read beside the page opens in a panel at its right, `app-aside` wide, and its row in the bar stays
@@ -488,7 +493,8 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
 - The nine sections go in three groups: You (General, Notifications, Devices), The work (Projects, Agents, What it does
   alone) and Where (Claude accounts, Computers, Connections).
 - A setting is a row: its name, one sentence in `app-mut` and its control at the right, under them on a phone when it does
-  not fit. A list of lines goes under them, as wide as the row. The sentence is the first that kamar says of it.
+  not fit. A list of lines goes under them, as wide as the row. The sentence is its own in kamar's catalog, of 90
+  letters at most: what it changes, as one would say it. A folded one has the first that kamar says of it.
 - One that is not as kamar comes says what it comes with. One that does nothing while another is off is dimmed.
 - The control is a switch, a list to choose from, the few kinds to press or a field. A model is chosen among the usual
   ones, and "Other…" gives the field to write it; left with nothing written, it is the list again.

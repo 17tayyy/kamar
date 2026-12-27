@@ -69,7 +69,11 @@ export function Devices({ devices: { devices } }: { devices: SettingsData["devic
             }
           />
         ))}
-        {!devices.some((d) => !d.this) && <Says name="alone">{t("set.devices.alone")}</Says>}
+        {!devices.some((d) => !d.this) && (
+          <div className="py-2.75 phone:py-3.25">
+            <Says name="alone">{t("set.devices.alone")}</Says>
+          </div>
+        )}
       </section>
       <section className={block} data-add="">
         <h3 className={h3}>{t("set.devices.add")}</h3>

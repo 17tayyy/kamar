@@ -12,6 +12,9 @@ and the projects, the plan's usage at its foot, and on a phone five tabs. The pa
   over the page, in [their window](./new-settings.md).
 - `app-idea`: `C`, a panel at the right of the board, that keeps an idea or makes an issue, with its captures.
 - `app-phone`: up to 820 px, the top with the project, the rings, the search and the idea, and the tabs at the foot.
+- `app-scrollbar`: what scrolls has one thin bar, light or dark as the theme, also in the search, the menus, the windows and the
+  pages of before inside the frame; today's app keeps the browser's.
+- `app-nowhere`: an address there is not says so, and its button goes to the board; in today's app, to Now.
 - `app-kept`: what the frame and the new pages last showed is there at once when the app opens again.
 
 ## How to get to it (user POV)
@@ -35,6 +38,12 @@ Preconditions:
   expect='[role=option]::greet'`.
 - **An idea.** `press=c wait='[data-panel=idea]' shot=idea fill='[data-panel=idea] textarea::Say hello in Welsh'
   click='[data-note=idea]'`, and `$V api GET /board` has it in `ideas`.
+- **One scrollbar.** `VK_SIZE=1000x420`, light and `VK_SCHEME=dark`, for everything to scroll: `goto=/ click='[role=switch]'
+  wait='[data-app=new] [data-board=columns]' sleep=400 shot=board click='role=button[name="List"]' wait='[data-board=list]' sleep=200
+  shot=list goto='/?settings=agents' wait='[data-row=rounds]' sleep=400 shot=settings press=Escape press=/ wait='[role=combobox]'
+  fill='[role=combobox]::e' sleep=400 shot=search`, and a task with `?work=<id>&tab=session` for the Session tab. Today's app, for the
+  one of the browser: `goto=/tasks sleep=400 shot=today`, before the switch.
+- **An address there is not.** `goto=/nowhere 'expect=main::Go to Now'`, and with the switch on, `'expect=main::Go to the Board'`.
 - **The phone.** The same with `VK_SIZE=390x844 VK_TOUCH=1`, and `click='[data-pop-opens=more]'` for what has no tab.
 - **Beside the mockup.** Open `docs/app/maqueta.html` at the same size and scheme, press its foot for the plan and `/`
   for the search, and put each pair side by side.
