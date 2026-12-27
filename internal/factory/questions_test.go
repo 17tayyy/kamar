@@ -36,8 +36,8 @@ func TestKamarAsksInTheLanguageItWritesIn(t *testing.T) {
 		en, es []string
 	}{
 		"reviewer": {func(es bool) *Decision { return ReviewerStop(2, "- fix it", es) },
-			[]string{"The reviewer still finds problems after 2 rounds. How does the task go on?", "its findings are in the task's last round", "Another round with what the reviewer asks", "Open the PR as it is"},
-			[]string{"El revisor sigue viendo problemas tras 2 rondas. ¿Cómo sigue la tarea?", "lo que encontró está en la última ronda", "Otra ronda con lo que pide el revisor", "Abrir el PR como está", "Lo miro yo", "Cancelar la tarea"}},
+			[]string{"The reviewer still finds problems after 2 rounds. How does the work go on?", "its findings are in the last round", "Another round with what the reviewer asks", "Open the PR as it is"},
+			[]string{"El revisor sigue viendo problemas tras 2 rondas. ¿Cómo sigue el trabajo?", "lo que encontró está en la última ronda", "Otra ronda con lo que pide el revisor", "Abrir el PR como está", "Lo miro yo", "Cancelar el trabajo"}},
 		"reviewer, one round": {func(es bool) *Decision { return ReviewerStop(1, "", es) }, []string{"after 1 round."}, []string{"tras 1 ronda."}},
 		"unchanged": {func(es bool) *Decision { return UnchangedStop("Nothing  to\nfix.", "- fix it", es) },
 			[]string{"The agent changed nothing for what the reviewer found.", "Its agent said: Nothing to fix.", "Another round all the same"},
@@ -155,7 +155,7 @@ func TestACutTaskAsksInTheLanguageKamarWritesIn(t *testing.T) {
 	}{
 		{"cut twice in a round", `{"Worktree":{"Dir":"/w/x"},` + session + `}`, "", "laptop",
 			[]string{"stopped again in the round kamar had go on by itself", "is still on laptop.", "Go on where it was", "once that computer answers again"},
-			[]string{"se volvió a parar en la ronda con la que kamar ya había seguido sola", "laptop no responde desde 20", "lo que hizo su agente sigue en laptop.", "Seguir donde estaba", "cuando ese ordenador vuelva a responder", "Lo miro yo", "Cancelar la tarea"}},
+			[]string{"se volvió a parar en la ronda con la que kamar ya había seguido solo", "laptop no responde desde 20", "lo que hizo su agente sigue en laptop.", "Seguir donde estaba", "cuando ese ordenador vuelva a responder", "Lo miro yo", "Cancelar el trabajo"}},
 		{"cut before its agent started", `{"Worktree":{"Dir":"/w/y"},"Plan":{"verdict":"ready","text":"Do it"}}`, "", "laptop",
 			[]string{"stopped before its agent started", "What now?"}, []string{"se paró antes de que empezara su agente", "laptop no responde desde 20"}},
 		{"with its worktree gone", `{"Worktree":{"Dir":"/w/z"},` + session + `,"Lost":"` + store.LostWorktree("/w/z") + `"}`, "", "laptop",

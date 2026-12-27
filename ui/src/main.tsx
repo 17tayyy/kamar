@@ -6,4 +6,8 @@ import { reloadOnMissingFiles } from "./version";
 
 followNotifications();
 reloadOnMissingFiles();
-createRoot(document.getElementById("root")!).render(<App />);
+const draw = () => createRoot(document.getElementById("root")!).render(<App />);
+// The typeface is asked for before there is text: were it to come after, its other widths would move what is drawn. A
+// browser that has it already waits nothing, and one that takes long goes on without it.
+const typeface = document.fonts?.load('1em "Inter Variable"');
+void Promise.race([typeface, new Promise((done) => setTimeout(done, 400))]).then(draw, draw);

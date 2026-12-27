@@ -100,7 +100,7 @@ export const en = {
   "set.c.unknown.says": "kamar has the key and is asking whose it is",
   "set.c.github.says": "Reads the repositories and opens the pull requests",
   "set.c.github.none": "You approve kamar's app on GitHub, with no token, for the accounts you choose",
-  "set.c.github.off": "Until then it follows no pull requests, and each piece of work leaves its change in its branch",
+  "set.c.github.off": "Until then it follows no pull requests, and the changes of the work stay in its branch",
   "set.c.github.byKey": "kamar goes in with the keys below. You can also connect your account, with no key.",
   "set.c.github.failed": "GitHub was not connected: try again",
   "set.c.linear.says": "The issues of the work are read from there",

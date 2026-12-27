@@ -10,7 +10,7 @@ export const en = {
   "set.a.held": "Its work waits until {when}: the plan is at the limit where kamar stops",
   "set.a.none": "kamar does not know any account yet",
   "set.a.tasks": "Which account the work uses",
-  "set.a.tasks.says": "A change counts from the next step of each piece of work. What runs now ends with the one it has.",
+  "set.a.tasks.says": "A change counts from the next step of the work. What runs now ends with the one it has.",
   "set.a.most": "The one with the most room",
   "set.a.most.now": "Now {who}",
   "set.a.own": "The one it started with",

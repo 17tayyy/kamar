@@ -20,7 +20,7 @@ test("the tray's new task and pause reach the page, and its update says how it g
   hooks().updateWaits(2);
   hooks().updateFailed("no room on the disk");
   expect(said).toEqual([
-    expect.objectContaining({ text: "The desktop app updates when its 2 tasks end" }),
+    expect.objectContaining({ text: "The desktop app updates when its 2 pieces of work end" }),
     { text: "The desktop app could not update itself", o: { sub: "no room on the disk", kind: "error" } },
   ]);
   stop();
