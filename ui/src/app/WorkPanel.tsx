@@ -769,9 +769,9 @@ function Foot({ work, deeds, full, reviewing, done }: { work: Work; deeds: Deed[
     };
     const drawn = deeds.map((d) => [d, buttons[d]()] as const).filter(([, b]) => b);
     if (!drawn.length) return null;
-    // Three of them do not fit side by side on a phone.
+    // Three of them do not fit side by side on a phone, nor the long words of publishing in half of it.
     shown = (
-      <div className={cn(row, drawn.length > 2 && uneven)}>
+      <div className={cn(row, (drawn.length > 2 || has("publish")) && uneven)}>
         {drawn.map(([d, b]) => (
           <Fragment key={d}>{b}</Fragment>
         ))}

@@ -172,8 +172,8 @@ func TestPublishingATaskOfAComputerHasThatComputerPushIt(t *testing.T) {
 	}
 }
 
-// The computer finds out that it cannot publish what a run did once kamar's server has the run as over.
-func TestTheServerKeepsWhyAComputerCouldNotPublish(t *testing.T) {
+// The computer finds out how publishing what a run did goes once kamar's server has the run as over.
+func TestTheServerKeepsHowPublishingOnAComputerWent(t *testing.T) {
 	s, st, _, done, worker, pub := remoteDone(t)
 	run(t, worker())
 	for _, tc := range []struct {
@@ -197,6 +197,17 @@ func TestTheServerKeepsWhyAComputerCouldNotPublish(t *testing.T) {
 		}
 		if lacks := s.Tools.Lacks(got); lacks != tc.lacks {
 			t.Errorf("%s: the task lacks %q, want %q", tc.name, lacks, tc.lacks)
+		}
+
+		pub.mu.Lock()
+		pub.notPushed, pub.notOpened = nil, nil
+		pub.mu.Unlock()
+		if err := st.AskPublish(task.ID); err != nil {
+			t.Fatal(err)
+		}
+		got = waitState(t, st, task.ID, func(t store.Task) bool { return t.PRURL != "" && t.Error == "" })
+		if got.State != store.Done || got.Publishing {
+			t.Errorf("%s, once GitHub takes it: the task is %s, publishing %v", tc.name, got.State, got.Publishing)
 		}
 	}
 }

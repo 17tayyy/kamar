@@ -760,23 +760,29 @@ func (s *Server) workUsage(w http.ResponseWriter, r *http.Request) {
 var endings = map[store.State]bool{store.Done: true, store.NotDone: true, store.NeedsHuman: true, store.Waiting: true, store.Failed: true,
 	store.Cancelled: true}
 
-// couldNotPublish says whether a computer tells that the run t ended with could not publish what it did, which it finds
-// out once that run is over: not of a run before, nor once t has its pull request.
-func couldNotPublish(t store.Task, state store.State, report json.RawMessage, failure string) bool {
-	if reason.PartOf(failure) != reason.PartPublish || t.State != store.Done && t.State != store.NeedsHuman ||
-		reason.Is(failure, reason.Publishing) && t.PRURL != "" {
+// onPublishing says whether a computer tells how publishing what the run t ended with went, which it finds out once that
+// run is over: that it could not, or that it did after it could not. Not of a run before.
+func onPublishing(t store.Task, report json.RawMessage, failure string) bool {
+	if t.State != store.Done && t.State != store.NeedsHuman || !bytes.Equal(beforePush(t.Report), beforePush(report)) {
 		return false
 	}
-	if bytes.Equal(t.Report, report) {
-		return t.State == state
+	if reason.PartOf(failure) == reason.PartPublish {
+		return t.PRURL == "" || !reason.Is(failure, reason.Publishing)
 	}
-	// One whose branch could not be pushed has that marked in its report.
+	return t.PRURL != "" && reason.PartOf(t.Error) == reason.PartPublish
+}
+
+// beforePush is a report as it was before a push of its branch that failed marked it.
+func beforePush(report json.RawMessage) json.RawMessage {
 	var r factory.Report
 	if json.Unmarshal(report, &r) != nil || !r.Pushed() {
-		return false
+		return report
 	}
 	was, err := json.Marshal(r)
-	return err == nil && bytes.Equal(t.Report, was)
+	if err != nil {
+		return report
+	}
+	return was
 }
 
 func (s *Server) finishWork(w http.ResponseWriter, r *http.Request) {
@@ -806,7 +812,7 @@ func (s *Server) finishWork(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if t.State != store.Running && !store.HeardLate(t, in.State, in.Failure) && !couldNotPublish(t, in.State, in.Report, in.Failure) {
+	if t.State != store.Running && !store.HeardLate(t, in.State, in.Failure) && !onPublishing(t, in.Report, in.Failure) {
 		// A run its computer ended after kamar took the task back from it, as when it stopped answering, that says
 		// nothing kamar does not know, or of a task someone did something with since: kamar queued it again to go on in
 		// its session or to start anew, or a person cancelled it or had it go on. The task stays as it is, and the
