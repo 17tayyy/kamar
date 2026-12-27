@@ -441,6 +441,15 @@ test("stopping a task and taking one out of the queue show at once, or go back",
   expect(cards("working")).toEqual(["r1", "q1"]);
 });
 
+test("one of the queue has no dashes while it is open, under the edge of the one chosen", async () => {
+  answers["/tasks/q1"] = { id: "q1", state: "queued", task: "Sizes in gray", repo: "acme/blog", machine: "desk" };
+  await open();
+  expect(card("q1").className).toContain("border-dashed");
+  await click(card("q1").querySelector<HTMLElement>("[data-title]"));
+  expect(card("q1").getAttribute("aria-current")).toBe("true");
+  expect(card("q1").className).not.toContain("border-dashed");
+});
+
 test("a task moved to another computer says it at once, or goes back", async () => {
   answers["/tasks/q1"] = { id: "q1", state: "queued", task: "Sizes in gray", repo: "acme/blog", machine: "desk" };
   await open();

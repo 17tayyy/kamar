@@ -154,7 +154,8 @@ function Row({ item, today, frame }: { item: AutoItem; today: string; frame: Fra
 function List({ title, sub, items, today, frame }: { title: string; sub: string; items: AutoItem[]; today: string; frame: FrameData }) {
   if (!items.length) return null;
   return (
-    <section>
+    // With no week over it, it begins where the first of the other pages does.
+    <section className="[&:first-child>h2]:mt-0">
       <h2 className={heading}>
         {title}
         <span className="font-normal text-app-mut">{sub}</span>

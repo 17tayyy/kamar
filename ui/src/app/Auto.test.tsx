@@ -487,6 +487,8 @@ test("with nothing it says so, and with none on there is no week", async () => {
   answers["/auto"] = { ...auto(), schedules: [off()], guards: [] };
   await open();
   expect($("[data-week]")).toBeNull();
+  // Then the first list is the first of the page, and begins where that of the other pages does.
+  expect($("[data-row]")?.closest("section")?.matches(".\\[\\&\\:first-child\\>h2\\]\\:mt-0:first-child")).toBe(true);
   answers["/auto"] = { ...auto(), schedules: [], guards: [] };
   await open();
   expect(text("[data-empty]")).toContain("Nothing automatic yet");

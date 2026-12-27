@@ -638,6 +638,13 @@ test("a history with nothing says so, with no bars and no filters", async () => 
   expect(all("[data-history-filter]")).toEqual([]);
 });
 
+test("with nothing in two weeks there are no bars, and the filters begin where the bars do", async () => {
+  answers["/history"] = { bars: bars().map((b) => ({ ...b, works: 0, failed: 0 })), counts, days: [] };
+  await open();
+  expect($("[data-bars]")).toBeNull();
+  expect($('[data-history-filter="all"]')?.closest(".first\\:mt-0")?.matches(":first-child")).toBe(true);
+});
+
 test("a phone shows how each one ended and what it took, and what opens takes all of it", async () => {
   phone = true;
   await open();

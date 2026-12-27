@@ -360,7 +360,7 @@ function Filters({ counts, filter }: { counts: NonNullable<History["counts"]>; f
   const shown = filters.filter((f) => counts[f] > 0 || filter.filter === f);
   if (!shown.length) return null;
   return (
-    <div className="-mx-2.25 mt-5.5 -mb-2.5 overflow-x-auto phone:-mx-3 [scrollbar-width:none]">
+    <div className="-mx-2.25 mt-5.5 -mb-2.5 overflow-x-auto first:mt-0 phone:-mx-3 [scrollbar-width:none]">
       <div aria-label={t("history.filters")} className="flex w-max gap-px" role="group">
         {([undefined, ...shown] as const).map((f) => (
           <button

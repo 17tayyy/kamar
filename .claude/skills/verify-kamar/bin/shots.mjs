@@ -183,6 +183,15 @@ function shotsOf(ids) {
   for (const s of ["general", "notices", "agents", "auto", "computers", "connections"]) state("changed-" + s, "/?settings=" + s, { "/settings/window": touched }, { unfold: true });
   state("page-failed", "/tasks",{ "/history": () => undefined }, { wait: "[data-app=new], [data-frame=new]" });
   state("older-failed", "/pulls", { "/prs": (now) => ({ ...now, more: true, others: [] }), "/prs/merged": () => undefined }, { wait: "[data-older]" });
+  // Pages without what goes first in them, whose next thing takes its place.
+  const guardsAlone = (a) => ({ ...a, week: a.week.map((d) => ({ ...d, due: [] })), schedules: [] });
+  add("state", "state-auto-guards", ["light", "phone"], { ...pages.auto, answers: { ...board, "/auto": guardsAlone } });
+  const older = (h) => ({ ...h, bars: h.bars.map((b) => ({ ...b, works: 0, alone: 0, failed: 0 })), days: h.days.filter((d) => d.day < day(13)) });
+  add("state", "state-history-older", ["light", "phone"], { ...pages.history, answers: { ...board, "/history": older } });
+  // One of the queue has an edge of its own, which the one chosen changes.
+  const queued = (now) => ({ ...lively(ids)(now), working: lively(ids)(now).working.filter((w) => w.state === "queued").map((w) => ({ ...w, task: ids.backlog })) });
+  const inQueue = (w) => ({ ...w, task: { ...w.task, state: "queued" } });
+  add("state", "state-queued-open", ["light", "dark"], { at: work(ids.backlog), wait: "[data-panel=work]", answers: { "/board": queued, ["/work/" + ids.backlog]: inQueue } });
 
   // What is open can take the whole page, where its title is larger.
   for (const [name, at] of [

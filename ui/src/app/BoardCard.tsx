@@ -104,7 +104,9 @@ export function Card({ placed, setting, drag }: { placed: Placed; setting: Setti
       aria-current={isOpen || undefined}
       className={cn(
         "group relative isolate flex w-full shrink-0 flex-col gap-1.75 rounded-app-card border border-app-line px-2.75 pt-2.25 pb-2.5 hover:border-app-line2 has-[[data-title]:focus-visible]:outline-2 has-[[data-title]:focus-visible]:outline-app-on phone:gap-2.25 phone:rounded-app-main phone:px-3.25 phone:py-3 phone:text-[15px]",
-        queued ? "border-dashed" : "bg-app-card shadow-app",
+        !queued && "bg-app-card shadow-app",
+        // Open, its edge is that of the one chosen: dashes beside the ring leave it full of holes.
+        queued && !isOpen && "border-dashed",
         drags && "active:cursor-grabbing",
         isOpen && "border-app-fg ring-1 ring-app-fg hover:border-app-fg",
       )}
