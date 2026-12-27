@@ -572,18 +572,28 @@ cmd_mcp() { # mcp [--worker] [--session ID] NAME TOOL [JSON]
 		terminal_md "$name" "MCP $tool, on the $role${session:+, as session $session}" mcp_call "$role" "$tool" "$args" "$session"
 }
 
-cmd_browse() { # browse JOURNEY STEP...
+drive() { # drive SCRIPT ARG...: one of bin/'s scripts, with the run's browser and its kamar
+	local script="$1" mods="${VERIFY_KAMAR_NODE:-$REAL_HOME/.cache/verify-kamar/node}"
+	shift
 	load
 	[ "${WEB:-webui}" != none ] || die "this run has no interface (launched with --no-web without a build of this ui/): launch without --no-web"
 	[ -n "${CHROME_PID:-}" ] || die "this run has no Chromium: put Playwright's in ~/.cache/ms-playwright and launch again"
-	local mods="${VERIFY_KAMAR_NODE:-$REAL_HOME/.cache/verify-kamar/node}"
 	if [ ! -d "$mods/node_modules/playwright-core" ]; then
 		say "putting playwright-core in $mods, once"
 		mkdir -p "$mods" && npm install --prefix "$mods" --no-save --silent playwright-core@1.58 >/dev/null || die "npm could not install playwright-core"
 	fi
 	mkdir -p "$RUN/tmp"
 	NODE_PATH="$mods/node_modules" SCRATCH="$RUN/tmp" BASE="http://127.0.0.1:$PORT" CDP="http://127.0.0.1:$CDP_PORT" TOKEN="$TOKEN" EVID="$EVID" \
-		node "$SKILL/bin/browse.mjs" "$@"
+		SEED="$RUN/seed.json" node "$SKILL/bin/$script" "$@"
+}
+
+cmd_browse() { drive browse.mjs "$@"; } # browse JOURNEY STEP...
+
+cmd_shots() { # shots [--list] [--only PATTERN] [--as before]
+	case " $* " in
+	*" --list "*) node "$SKILL/bin/shots.mjs" "$@" ;;
+	*) drive shots.mjs "$@" ;;
+	esac
 }
 
 cmd_log() {
@@ -676,7 +686,7 @@ cmd_cleanup() {
 cmd_help() { sed -n '/^## Helpers/,/^## Gotchas/p' "$SKILL/SKILL.md" | sed '$d'; }
 
 case "${1:-help}" in
-launch | worker | doctor | cli | mcp | browse | log | seed | api | linear | github | automerge | cleanup | help) c="$1"; shift || true; "cmd_$c" "$@" ;;
+launch | worker | doctor | cli | mcp | browse | shots | log | seed | api | linear | github | automerge | cleanup | help) c="$1"; shift || true; "cmd_$c" "$@" ;;
 mcp-server) shift; cmd_mcp_server "$@" ;;
 *) die "unknown command $1: verify-kamar help" ;;
 esac

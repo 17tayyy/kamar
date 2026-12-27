@@ -1,0 +1,53 @@
+# A look at every screen of the new app
+
+Every page, panel and window of the new app in its sizes, themes and languages, taken in one go to be looked at one by one.
+What was found the last time, and what was left as a question, is in `docs/app/repaso.md`.
+
+## Sub-features
+
+- `review-pages`: the board in columns and in a list, the pull requests, the history, what is automatic, the brain and the
+  performance, in Spanish: 1440×900 and 390×844 in light and dark, and 1024×720 in light. Each also with nothing in it
+  (`-empty`), and with titles of 200 letters, numbers of five digits and long names of projects (`-long`).
+- `review-settings`: the nine sections of the settings, with their folds open, also in English on a phone.
+- `review-panels`: an idea, an issue, a work under way, one that asks, one that lacks a key, a pull request to review with
+  each of its tabs, one that did not work out, a merged one, someone else's, a note, a scheduled task and a guard, also in
+  English on a phone.
+- `review-windows`: the search, noting an idea, a new scheduled task, a new guard, the use of the plan and a work's menu.
+- `review-beside`: each list beside an open panel (`-beside`), at 1440 and at 1024, where a row has the least room.
+
+## How to get to it (user POV)
+
+- They are the screens of the app, each where its own file says: [the frame](./new-app.md), [the board](./new-board.md),
+  [a work](./new-work.md), [the pull requests](./new-pulls.md), [the history](./new-history.md),
+  [what is automatic](./new-auto.md), [the brain](./new-brain.md), [the performance](./new-performance.md) and
+  [the settings](./new-settings.md).
+
+## Driving it with verify-kamar
+
+Preconditions: `$V launch` and `$V doctor`. The switch of the new app is not needed: the script puts it on in each browser.
+
+- **What there is.** `$V shots --list` says each picture with its size, theme, language and address, with no run.
+- **All of them.** `$V shots`. They come out in the evidence as `<name>-<look>.png`, where the look is `light`, `phone`,
+  `mid`, `phone-en`, `dark` or `phone-dark`; a long panel or section goes on in `-2`, `-3` and so on. It ends with an
+  error, and names them, when one could not be taken.
+- **Some of them.** `$V shots --only '^board-list|^panel-ready'`, a regular expression over `<name>-<look>`.
+- **The ones of before.** Take them with `--as before`, which puts `before-` in front of each name, from a checkout of the
+  commit the branch comes from: `git worktree add --detach <folder> <base>`, copy this skill's `bin/` there, launch there
+  and copy its evidence. They need the seed of that commit, so what the seed changed is seen too.
+- **What it measures.** `shots.md`, in the evidence, says of each picture what goes past the window or sideways, a title with
+  less than 60 px, a text cut with no sign of it, a contrast under 4.5 and what moved as it loaded or opened. It is a lead and
+  not a verdict: look at each picture at its real size, and what is wrong in one place is looked for in all that share the
+  piece.
+- **What the seed lacks.** The idea, the issue and the scheduled task are made as a person would, once. A work under way, one
+  that lacks a key, one that goes in on its own, the empty pages and the long ones are the real answer of kamar changed
+  on its way to the page.
+
+## Gotchas
+
+- Two themes at once in one browser change each other's: the script takes all the light ones and then the dark ones. Do not
+  run `browse` while it goes.
+- The history is at `/tasks` and the performance at `/settings/performance`.
+- The answers are changed by the shape they have now: a new field with a title, a name or a number goes in `long`, and a new
+  list in `empty`, or its page is not empty.
+- The names, addresses and repositories in the pictures are the seed's, all made up.
+- Safari on an iPhone, the notices of a phone and the app of Windows are not in it.
