@@ -156,7 +156,7 @@ var noticeTitles = map[string]map[string]string{
 		hPull: "A pull request waits for your OK · %s", hDone: "Report ready · %s", hNeedsHuman: "Stopped halfway · %s", hFailed: "Did not work out · %s",
 		hDone + "by":   "The report of %s is ready to read",
 		hPull + "open": "%d open decisions, the first: %s", hPull + "open1": "An open decision: %s",
-		hPull + ":" + watch.LeftBrief: "Kamar has no brief of it yet", hPull + ":" + watch.LeftChecks: "Kamar could not read its checks yet",
+		hPull + ":" + watch.LeftBrief: "kamar has no brief of it yet", hPull + ":" + watch.LeftChecks: "kamar could not read its checks yet",
 		hPull + ":" + watch.LeftCI: "Its CI has not ended yet", hPull + ":" + watch.LeftFix: "Its CI is red",
 		hPull + ":" + watch.LeftBase: "It is yet to be checked with what came into its base", hPull + ":" + watch.LeftConflict: "It clashes with its base",
 		"why:" + string(store.Failed): "It failed with an error: its page has it", "why:" + string(store.NotDone): "It was left undone: its page says why",
@@ -164,10 +164,10 @@ var noticeTitles = map[string]map[string]string{
 		hWaiting:                          "A piece of work asks you · %s", hWaiting + "rec": "Recommended: %s", "secret": "A secret is missing · %s",
 		"do:" + watch.DoKeep: "Leave it as it is", "do:" + watch.DoChange: "Change it to %s", "do:" + watch.DoTalk: "Talk it over",
 		"do:" + factory.DoGoOn: "Another round", "do:" + factory.DoPublish: "Open the PR as it is", "do:" + factory.DoLook: "Look at it yourself",
-		hLeak: "Kamar cut a secret · %s", hLeak + "what": "It was going where it should not: %s", hLeak + "task": "Sent by the work «%s»",
+		hLeak: "kamar cut a secret · %s", hLeak + "what": "It was going where it should not: %s", hLeak + "task": "Sent by the work «%s»",
 		hLeak + "setup": "Sent by the setup of the repository", hLeak + "rec": "See what sent it and, unless you expected it, change the secret",
 		hProposal: "Strange proposes a piece of work", hProposal + "s": "Strange proposes %d pieces of work", hAsk: "Strange asks for your go-ahead",
-		hTest: "Kamar will notify you here", hTest + "body": "This is how work and proposals will reach you.",
+		hTest: "kamar will notify you here", hTest + "body": "This is how work and proposals will reach you.",
 		hSummary + "merged": "%d changes merged on their own", hSummary + "merged1": "1 change merged on its own",
 		hSummary + "waits": "%d things wait for you", hSummary + "waits1": "1 thing waits for you",
 		hSummary + "more": "and %d more",
@@ -176,7 +176,7 @@ var noticeTitles = map[string]map[string]string{
 		hScheduled: "Start it? · %s", hScheduled + "body": "%s made it, and it waits for your OK",
 		hGuard + ":ci": "Main is red · %s", hGuard + ":ci:billing": "GitHub did not start the CI · %s",
 		hGuard + ":errors": "New error in production · %s", hGuard + ":stale_pulls": "Pull request without activity · %s",
-		hGuard + ":task": "Kamar made the work to fix it", hGuard + ":looks": "Kamar investigates it", hGuard + ":ask": "Its work waits for your OK",
+		hGuard + ":task": "kamar made the work to fix it", hGuard + ":looks": "kamar investigates it", hGuard + ":ask": "Its work waits for your OK",
 		hGuard + ":capped": "No new work: it made as much as it makes a day", hGuard + ":by": "by %s",
 		hGuard + ":errors:regression": "An error came back · %s", hGuard + ":errors:burst": "An error bursts · %s",
 		hGuard + ":waiting": "It waits for the cap: kamar investigates it once the cap allows",
@@ -186,7 +186,7 @@ var noticeTitles = map[string]map[string]string{
 		hPull: "Un PR espera tu visto bueno · %s", hDone: "Informe listo · %s", hNeedsHuman: "Paró a medias · %s", hFailed: "No ha salido · %s",
 		hDone + "by":   "Ya puedes leer el informe de %s",
 		hPull + "open": "%d decisiones abiertas, la primera: %s", hPull + "open1": "Una decisión abierta: %s",
-		hPull + ":" + watch.LeftBrief: "Kamar aún no tiene su resumen", hPull + ":" + watch.LeftChecks: "Kamar aún no ha podido leer sus comprobaciones",
+		hPull + ":" + watch.LeftBrief: "kamar aún no tiene su resumen", hPull + ":" + watch.LeftChecks: "kamar aún no ha podido leer sus comprobaciones",
 		hPull + ":" + watch.LeftCI: "Su CI aún no ha terminado", hPull + ":" + watch.LeftFix: "Su CI está en rojo",
 		hPull + ":" + watch.LeftBase: "Falta comprobarlo con lo que entró en su base", hPull + ":" + watch.LeftConflict: "Choca con su base",
 		"why:" + string(store.Failed): "Falló con un error: está en su página", "why:" + string(store.NotDone): "Se quedó sin hacer: su página dice por qué",
@@ -194,10 +194,10 @@ var noticeTitles = map[string]map[string]string{
 		hWaiting:                          "Un trabajo te pregunta · %s", hWaiting + "rec": "Recomendada: %s", "secret": "Falta una clave · %s",
 		"do:" + watch.DoKeep: "Dejarlo así", "do:" + watch.DoChange: "Cambiarlo a %s", "do:" + watch.DoTalk: "Hablarlo",
 		"do:" + factory.DoGoOn: "Otra ronda", "do:" + factory.DoPublish: "Abrir el PR como está", "do:" + factory.DoLook: "Mirarlo tú",
-		hLeak: "Kamar ha cortado una clave · %s", hLeak + "what": "Iba a donde no debía: %s", hLeak + "task": "La mandó el trabajo «%s»",
+		hLeak: "kamar ha cortado una clave · %s", hLeak + "what": "Iba a donde no debía: %s", hLeak + "task": "La mandó el trabajo «%s»",
 		hLeak + "setup": "La mandó la preparación del repositorio", hLeak + "rec": "Mira qué la mandó y, si no lo esperabas, cámbiala",
 		hProposal: "Strange propone un trabajo", hProposal + "s": "Strange propone %d trabajos", hAsk: "Strange te pide el visto bueno",
-		hTest: "Kamar te avisará aquí", hTest + "body": "Así te llegarán los trabajos y las propuestas.",
+		hTest: "kamar te avisará aquí", hTest + "body": "Así te llegarán los trabajos y las propuestas.",
 		hSummary + "merged": "Entraron solos %d cambios", hSummary + "merged1": "Entró solo 1 cambio",
 		hSummary + "waits": "Te esperan %d cosas", hSummary + "waits1": "Te espera 1 cosa",
 		hSummary + "more": "y %d más",
@@ -206,7 +206,7 @@ var noticeTitles = map[string]map[string]string{
 		hScheduled: "¿Lo arranco? · %s", hScheduled + "body": "Lo ha creado %s y espera tu OK",
 		hGuard + ":ci": "CI de main en rojo · %s", hGuard + ":ci:billing": "GitHub no arrancó el CI · %s",
 		hGuard + ":errors": "Error nuevo en producción · %s", hGuard + ":stale_pulls": "PR sin actividad · %s",
-		hGuard + ":task": "Kamar ha creado el trabajo que lo arregla", hGuard + ":looks": "Kamar lo investiga", hGuard + ":ask": "Su trabajo espera tu OK",
+		hGuard + ":task": "kamar ha creado el trabajo que lo arregla", hGuard + ":looks": "kamar lo investiga", hGuard + ":ask": "Su trabajo espera tu OK",
 		hGuard + ":capped": "Ningún trabajo: ya creó los de hoy", hGuard + ":by": "de %s",
 		hGuard + ":errors:regression": "Ha vuelto un error · %s", hGuard + ":errors:burst": "Se ha disparado un error · %s",
 		hGuard + ":waiting": "Espera al tope: kamar lo investiga cuando el tope lo permita",
@@ -216,7 +216,7 @@ var noticeTitles = map[string]map[string]string{
 
 // endedAs is how a task ended, as a notice says it in lang.
 func endedAs(lang string, state string) string {
-	es := map[string]string{"cancelled": "cancelada", "failed": "con fallo", "not_done": "sin hacer", "": "borrada"}
+	es := map[string]string{"cancelled": "cancelado", "failed": "con fallo", "not_done": "sin hacer", "": "borrado"}
 	en := map[string]string{"cancelled": "cancelled", "failed": "failed", "not_done": "not done", "": "removed"}
 	words := en
 	if lang == "es" {
@@ -344,6 +344,11 @@ func (h happening) why(lang string) string {
 	})
 	if said == "" {
 		return noticeTitles[lang]["why:"+h.Outcome]
+	}
+	// A name stays as it is written, also at the start: kamar's and that of a computer.
+	named := func(r reason.Reason) bool { return r.Args["name"] != "" && strings.HasPrefix(said, r.Args["name"]) }
+	if strings.HasPrefix(said, "kamar") || slices.ContainsFunc(reason.Of(h.Why), named) {
+		return clip(said, 240)
 	}
 	first, size := utf8.DecodeRuneInString(said)
 	return clip(string(unicode.ToUpper(first))+said[size:], 240)

@@ -40,7 +40,7 @@ func TestATaskBackToManualIsToldAndShown(t *testing.T) {
 	k.s.lookForNews(context.Background())
 	got := ps.take()
 	if len(got) != 1 || got[0].Title != "Vuelve a manual · api" ||
-		got[0].Body != "Use the pager\n«Rename the pager», que iba antes, acabó cancelada: espera a que lo arranques" || got[0].URL != "/tasks/"+second.ID {
+		got[0].Body != "Use the pager\n«Rename the pager», que iba antes, acabó cancelado: espera a que lo arranques" || got[0].URL != "/tasks/"+second.ID {
 		t.Fatalf("the task back to manual reached the device as %+v", got)
 	}
 	if code, body := k.do("GET", "/api/status", ""); code != 200 || !strings.Contains(body, `"demoted":[{"id":"`+second.ID+`"`) {

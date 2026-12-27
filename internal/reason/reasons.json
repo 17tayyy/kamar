@@ -125,9 +125,9 @@
       "as": "restarted",
       "part": "restart",
       "text": "kamar stopped while it ran: it updated itself to {version}",
-      "es": "kamar se reinició para actualizarse a {version} mientras la ejecutaba"
+      "es": "kamar se reinició para actualizarse a {version} mientras lo ejecutaba"
     },
-    { "code": "restarted", "part": "restart", "text": "kamar stopped while it ran", "es": "kamar se paró mientras la ejecutaba", "detail": true },
+    { "code": "restarted", "part": "restart", "text": "kamar stopped while it ran", "es": "kamar se paró mientras lo ejecutaba", "detail": true },
     { "code": "stopped", "part": "factory", "text": "stopped on request", "es": "parado a petición" },
     {
       "code": "conflicts",
