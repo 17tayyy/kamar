@@ -232,6 +232,18 @@ test("the addresses of before open the performance with their agent", async () =
   expect([at(), inside()]).toEqual([page, []]);
 });
 
+test("with nothing to measure the agents are there still, and the open pull requests with them", async () => {
+  const nothing = mondays.map((day) => ({ ...week(day, 0), cost_usd: undefined }));
+  const idle = rows.map((r) => (r.agent === "briefs" ? r : agent(r.agent)));
+  answers["/performance"] = performance(idle, { first: "2026-12-21", weeks: nothing, cost: { works: 0, parts: [] }, top: [], slow: undefined });
+  await open("/settings/agents?agent=briefs");
+  expect($("[data-empty]")!.textContent).toContain("Nothing to measure yet");
+  expect($("[data-tile]")).toBeNull();
+  expect(rows.map((r) => did(r.agent))).toEqual([...Array(6).fill("It did nothing that week"), "4 open PRs · 3 up to date, 1 touching the same files as another"]);
+  expect([at(), inside()]).toEqual([page + "?agent=briefs", ["briefs"]]);
+  expect(row("briefs").querySelectorAll("[data-row]")).toHaveLength(2);
+});
+
 test("an answer without them, and a week with nothing, still draw the page", async () => {
   answers["/performance"] = performance(undefined);
   await open();

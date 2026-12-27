@@ -433,6 +433,7 @@ export function PerformancePage({ data, frame }: { data: Performance; frame: Fra
   const now = data.weeks.find((w) => w.week === data.week) ?? data.weeks.at(-1)!;
   useSlowGone(data);
   const empty = data.weeks.every((w) => !w.untouched.of && !w.lead.n && w.cost_usd === undefined);
+  const agents = data.agents && <Agents data={data} frame={frame} rows={data.agents} />;
   return (
     <div
       // relative: what only a screen reader reads is out of the flow, and would make the frame around scroll too.
@@ -442,10 +443,13 @@ export function PerformancePage({ data, frame }: { data: Performance; frame: Fra
       <div className="@container mx-auto w-full max-w-270 px-8 @max-[544px]:px-4 pt-6.5 pb-17.5 phone:px-4 phone:pt-1 phone:pb-10">
         <Weeks data={data} />
         {empty ? (
-          <div className="rounded-app-card border border-app-line2 border-dashed px-4 py-8 text-center text-app-mut" data-empty="">
-            <p>{t(data.first < data.week ? "perf.emptyWeeks" : "perf.empty")}</p>
-            <p className="mt-1 text-app-sm">{t("perf.emptyHint")}</p>
-          </div>
+          <>
+            <div className="rounded-app-card border border-app-line2 border-dashed px-4 py-8 text-center text-app-mut" data-empty="">
+              <p>{t(data.first < data.week ? "perf.emptyWeeks" : "perf.empty")}</p>
+              <p className="mt-1 text-app-sm">{t("perf.emptyHint")}</p>
+            </div>
+            {agents}
+          </>
         ) : (
           <>
             <div className="grid grid-cols-4 gap-2.25 phone:gap-2 @max-[860px]:grid-cols-2">
@@ -454,7 +458,7 @@ export function PerformancePage({ data, frame }: { data: Performance; frame: Fra
               ))}
             </div>
             {now.untouched.of > 0 && data.slow && <Slow data={data} frame={frame} rows={data.slow} />}
-            {data.agents && <Agents data={data} frame={frame} rows={data.agents} />}
+            {agents}
             <Table data={data} frame={frame} />
             <Cost data={data} />
             {data.top.length > 0 && (
