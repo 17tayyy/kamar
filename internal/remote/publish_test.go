@@ -22,6 +22,7 @@ import (
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/queue"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/repo/repotest"
 	"github.com/17tayyy/kamar/internal/store"
@@ -35,6 +36,8 @@ type deskPublisher struct {
 	// pushing, when set, hears each push as it starts, which then waits for release.
 	pushing chan struct{}
 	release chan struct{}
+	// notPushed and notOpened, when set, are how GitHub refuses a push and a pull request.
+	notPushed, notOpened error
 }
 
 func (p *deskPublisher) Push(_ context.Context, w repo.Worktree) error {
@@ -44,6 +47,9 @@ func (p *deskPublisher) Push(_ context.Context, w repo.Worktree) error {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.notPushed != nil {
+		return p.notPushed
+	}
 	if _, err := os.Stat(w.Dir); err != nil {
 		return err
 	}
@@ -57,6 +63,9 @@ func (p *deskPublisher) Public(context.Context) (bool, error) { return false, ni
 func (p *deskPublisher) OpenPR(_ context.Context, pr github.PR) (github.Opened, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.notOpened != nil {
+		return github.Opened{}, p.notOpened
+	}
 	p.opened = append(p.opened, pr)
 	return github.Opened{Number: 12, URL: "https://github.com/acme/api/pull/12"}, nil
 }
@@ -160,6 +169,35 @@ func TestPublishingATaskOfAComputerHasThatComputerPushIt(t *testing.T) {
 	}
 	if len(pub.opened) != 1 || pub.opened[0].Title != "Make a file" || !pub.opened[0].Draft || !strings.Contains(pub.opened[0].Body, "Make a file") {
 		t.Errorf("the desk opened %+v", pub.opened)
+	}
+}
+
+// The computer finds out that it cannot publish what a run did once kamar's server has the run as over.
+func TestTheServerKeepsWhyAComputerCouldNotPublish(t *testing.T) {
+	s, st, _, done, worker, pub := remoteDone(t)
+	run(t, worker())
+	for _, tc := range []struct {
+		name, lacks          string
+		notPushed, notOpened error
+		state                store.State
+	}{
+		{name: "its pull request", lacks: mcp.LacksPull, notOpened: errors.New("github: 403"), state: store.Done},
+		{name: "its branch", lacks: mcp.LacksBranch, notPushed: errors.New("permission to push denied"), state: store.NeedsHuman},
+	} {
+		pub.mu.Lock()
+		pub.notPushed, pub.notOpened = tc.notPushed, tc.notOpened
+		pub.mu.Unlock()
+		task, err := st.Add(store.Task{Source: done.Source, Text: "Make a file", Machine: "desk", WantsPR: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := waitState(t, st, task.ID, func(t store.Task) bool { return t.Error != "" })
+		if got.State != tc.state || got.Publishing || !reason.Is(got.Error, reason.Publishing) {
+			t.Errorf("%s: the server has the task %s, publishing %v, error %q", tc.name, got.State, got.Publishing, got.Error)
+		}
+		if lacks := s.Tools.Lacks(got); lacks != tc.lacks {
+			t.Errorf("%s: the task lacks %q, want %q", tc.name, lacks, tc.lacks)
+		}
 	}
 }
 

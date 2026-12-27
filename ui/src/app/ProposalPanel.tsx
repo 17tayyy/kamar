@@ -96,7 +96,7 @@ export function ProposalPanel({ p, full, reviewing, done, open }: Props) {
     );
   return (
     <Sheet foot={foot} full={full}>
-      <h2 className={cn("mb-1.75", headline)}>{issues ? tn("prop.title", p.items.length) : t("board.proposal")}</h2>
+      <h2 className={cn("mb-1.75", headline)}>{issues ? tn(pending ? "prop.title" : "prop.proposed", p.items.length) : t("board.proposal")}</h2>
       <Meta>
         {p.report && (
           <span className="min-w-0 wrap-anywhere">

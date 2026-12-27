@@ -145,6 +145,7 @@ test("the issues of a report are decided in the panel, which stays to say what c
   await act(async () => answer(Response.json(done)));
   await settle(50);
   expect(made()).toEqual(["created", "failed", "left"]);
+  expect(all("h2").map((h) => h.textContent)).toContain("3 proposed issues");
   expect($('[data-issue="created"] a')!.getAttribute("href")).toBe("https://github.com/acme/shop/issues/12");
   expect($('[data-issue="failed"]')!.textContent).toContain("Linear has no team OPS.");
   await press('[data-deed="retry"]');
