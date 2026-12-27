@@ -642,7 +642,8 @@ func TestTaskForAPausedComputerWaitsForItAndGoesToNoFallback(t *testing.T) {
 func TestTaskForAnyComputerSaysWhyNoneCanTakeIt(t *testing.T) {
 	for _, c := range []struct {
 		name string
-		// desk and laptop are how each is: off, paused, updating, or paused and updating.
+		// desk and laptop are how each is, off if it says nothing else: on, paused or updating, and whether it takes only
+		// another repository.
 		desk, laptop, want string
 	}{
 		{"all off", "off", "off", WaitsMachine},
@@ -651,10 +652,19 @@ func TestTaskForAnyComputerSaysWhyNoneCanTakeIt(t *testing.T) {
 		{"one paused and one off", "off", "paused", WaitsResume},
 		{"one updating and one off", "updating", "off", WaitsUpdate},
 		{"one updating and one paused", "paused", "updating", WaitsUpdate},
-		{"one that updates and stays paused, and one off", "paused updating", "off", WaitsResume},
+		{"one that updates and stays paused, and one off", "paused updating", "off", WaitsUpdate},
+		{"all on, and none takes the repository", "on other", "on other", WaitsRepo},
+		{"one on that does not take it, and one off", "off", "on other", WaitsRepo},
+		{"one on that does not take it, and one paused", "paused", "on other", WaitsRepo},
+		{"one on that does not take it, and one updating", "updating", "on other", WaitsUpdate},
+		{"one updating that does not take it, and one off", "off", "updating other", WaitsRepo},
+		{"one paused that does not take it, and one off", "off", "paused other", WaitsResume},
+		{"all off, and one does not take it", "off", "off other", WaitsMachine},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s, a := autostart(t, &config.Autostart{On: true})
+			// Late enough for one that only stopped asking to be off, and not for one that updates.
+			now := time.Now().Add(store.MachineGone + time.Second)
 			for name, is := range map[string]string{"desk": c.desk, "laptop": c.laptop} {
 				d, _, err := s.AddDevice(name)
 				if err != nil {
@@ -673,12 +683,21 @@ func TestTaskForAnyComputerSaysWhyNoneCanTakeIt(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
+				if strings.Contains(is, "other") {
+					if err := s.SetMachineRepos(name, []string{"/other"}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if strings.HasPrefix(is, "on") {
+					if _, err := s.DB().Exec(`UPDATE devices SET asked_at = ? WHERE id = ?`, now.UTC().Format(time.RFC3339), d.ID); err != nil {
+						t.Fatal(err)
+					}
+				}
 			}
 			if _, err := s.Add(store.Task{Source: "/src", Text: "any", State: store.Backlog, Start: store.Auto, Machine: store.AnyMachine}); err != nil {
 				t.Fatal(err)
 			}
-			// Late enough for one that only stopped asking to be off, and not for one that updates.
-			look := pass(t, a, time.Now().Add(store.MachineGone+time.Second))
+			look := pass(t, a, now)
 			if got := look.Tasks[0]; got.Now || got.Waits != c.want || got.Machine != store.AnyMachine {
 				t.Errorf("it waits for %q on %q, not for %q", got.Waits, got.Machine, c.want)
 			}

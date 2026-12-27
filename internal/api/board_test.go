@@ -284,6 +284,17 @@ func TestTheBoardSaysWhyNoComputerTakesWhatAnyMay(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	take := func(sources []string) {
+		t.Helper()
+		for name := range ids {
+			if err := k.s.Store.SetMachineRepos(name, sources); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	take([]string{"/code/other"})
+	want("with all on and none taking the repository", "machine_repo")
+	take(nil)
 	pause("desk")
 	pause("laptop")
 	want("with all paused", "machine_paused")

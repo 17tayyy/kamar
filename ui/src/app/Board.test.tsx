@@ -462,6 +462,7 @@ test.each([
   ["machine_off", "All the computers are off", "Todos los ordenadores están apagados"],
   ["machine_paused", "All the computers are paused or off", "Todos los ordenadores están en pausa o apagados"],
   ["machine_updating", "The computers are updating", "Los ordenadores se están actualizando"],
+  ["machine_repo", "No available computer takes this repository", "Ningún ordenador disponible lleva este repositorio"],
 ] as const)("one that waits for any computer says how they all are: %s", async (waits, words, inSpanish) => {
   answers["/board"] = { ...board, working: board.working.map((w) => (w.task === "q1" ? { ...w, machine: "any", waits } : w)) };
   await open();

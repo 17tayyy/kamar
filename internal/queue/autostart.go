@@ -61,21 +61,29 @@ const (
 )
 
 // WaitsForAny is what a task of the repository at source that any computer may run waits for while none of places can take
-// it: that one updates, WaitsUpdate, that the user resumes one, WaitsResume, or that one is on, WaitsMachine. A paused one
-// that updates stays paused after. One that is on and cannot go on with a task that ranOn, unless anew, as Place.Follows
-// says, has to update too.
+// it: that one updates, WaitsUpdate, paused or not; that one takes the repository, WaitsRepo, when one is on and does not;
+// that the user resumes one, WaitsResume; or that one is on, WaitsMachine. One that is on and cannot go on with a task that
+// ranOn, unless anew, as Place.Follows says, has to update too.
 func WaitsForAny(places []store.Place, source, ranOn string, anew bool) string {
-	waits := WaitsMachine
+	var other, paused bool
 	for _, p := range places {
-		switch {
-		case !p.TakesAny(source):
-		case p.Paused:
-			waits = WaitsResume
-		case p.Updating, p.On && !p.Follows(ranOn, anew):
+		switch takes := p.TakesAny(source); {
+		case !p.AnyToo:
+		case takes && (p.Updating || p.On && !p.Follows(ranOn, anew)):
 			return WaitsUpdate
+		case p.Paused:
+			paused = true
+		case !takes && (p.On || p.Updating):
+			other = true
 		}
 	}
-	return waits
+	switch {
+	case other:
+		return WaitsRepo
+	case paused:
+		return WaitsResume
+	}
+	return WaitsMachine
 }
 
 // Outlook is where a task of the backlog, or an open issue of kamar's own, stands to start: on which computer it would run, "" for kamar's server, and
