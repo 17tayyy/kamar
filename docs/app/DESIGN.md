@@ -256,7 +256,7 @@ again.
 - Stopping it and moving it ask in a window 440 px wide, from the foot on a phone, with the main button first. The reason
   written to stop it is kept until it stops, also when the window closes.
 - Its Session has the edges of the rest of the panel. While it runs, what comes does not move what is being read: it
-  follows the end only when the user is there. Its checks, its verdict and the changes of each step fold as its rounds do.
+  follows the end only when the user is there. A step, with what it changed, and what a check printed open with a press.
 - The pieces it shares with the pages of before, its windows, its Session, its files and the questions of its pull request,
   take the look from `look.ts`, and `design.test.ts` fails if the one of before comes back to them. Writing a new task is
   the only window that still has it.
