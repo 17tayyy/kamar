@@ -56,6 +56,8 @@ Preconditions: `$V launch` and `$V doctor`. The switch of the new app is not nee
 - Two themes at once in one browser change each other's: the script takes all the light ones and then the dark ones. Do not
   run `browse` while it goes.
 - A part from an earlier run stays when a page got shorter: delete the pictures before taking all of them again.
+- kamar keeps 200 MB of evidence of a task, all its rounds together, and drops by name what goes past it. All the pictures are
+  some 45 MB, and as much again those of before: take them whole once, and in a later round only what changed, with `--only`.
 - The history is at `/tasks` and the performance at `/settings/performance`.
 - The answers are changed by the shape they have now: a new field with a title, a name or a number goes in `long`, and a new
   list in `empty`, or its page is not empty.
