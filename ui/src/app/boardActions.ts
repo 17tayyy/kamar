@@ -206,11 +206,11 @@ export function actionsOf(p: Placed, { frame, first }: Around): Action[] {
   if (p.column === "waiting" && p.card.kind === "scheduled") out.push({ does: "start", label: "board.menu.start", run: () => startScheduled(p.card) });
   const lacks = p.column === "ended" && p.card.lacks ? p.card : undefined;
   if (lacks && !lacks.publishing) out.push({ does: "publish", label: lacks.lacks === "branch" ? "board.menu.push" : "board.menu.publish", run: () => publishAgain(lacks) });
+  // A work that is done and only lacks its pull request has nothing to go on with, nor to start again.
+  const unfinished = p.column === "ended" && p.card.kind === "failed" && !(lacks?.lacks === "pull" && lacks.state === "done") ? p.card : undefined;
   if (lacks?.lacks === "branch" && lacks.can_go_on && line) out.push({ does: "again", label: "board.menu.goOn", run: () => tryAgain(line.id, line.task, t("board.goOnPush")) });
-  else if (p.column === "ended" && p.card.kind === "failed" && !lacks && p.card.can_go_on && line)
-    out.push({ does: "again", label: "board.menu.again", run: () => tryAgain(line.id, line.task) });
-  if (p.column === "ended" && p.card.kind === "failed" && lacks?.lacks !== "pull" && !p.card.can_go_on && line)
-    out.push({ does: "anew", label: "board.menu.anew", run: () => duplicateTask(line, true) });
+  else if (unfinished?.can_go_on && line) out.push({ does: "again", label: "board.menu.again", run: () => tryAgain(line.id, line.task) });
+  if (unfinished && !unfinished.can_go_on && line) out.push({ does: "anew", label: "board.menu.anew", run: () => duplicateTask(line, true) });
   if (p.column === "waiting" && p.card.kind === "pull" && p.card.pull) {
     const { pull, head_sha: sha, risk, auto, pending, red } = p.card.pull;
     const { title } = p.card;

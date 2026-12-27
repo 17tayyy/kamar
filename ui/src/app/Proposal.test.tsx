@@ -243,6 +243,16 @@ test("a work whose pull request could not be opened says why, opens it again, an
     "link board.menu.link",
     "leave board.menu.leave",
   ]);
+  // One that needs a person for something else too, as its reviewer, still goes on or starts again from its card.
+  const reviewed = { state: "needs_human", why: "the reviewer stopped it" } as const;
+  for (const can_go_on of [true, false])
+    expect(does({ ...reviewed, can_go_on })).toEqual([
+      "open board.menu.open",
+      "publish board.menu.publish",
+      can_go_on ? "again board.menu.again" : "anew board.menu.anew",
+      "link board.menu.link",
+      "leave board.menu.leave",
+    ]);
 });
 
 test("the panel of a work with no pull request offers to publish it, and to go on when its branch did not go up", async () => {
