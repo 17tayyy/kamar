@@ -601,6 +601,7 @@ type paired struct {
 	followed bool
 }
 
+// pairs are tasks with their pull requests, as the user left those kamar has not read since from GitHub.
 func (h *historyReads) pairs(tasks []store.Task) ([]paired, error) {
 	var ids []string
 	var refs []store.PullRef
@@ -621,10 +622,10 @@ func (h *historyReads) pairs(tasks []store.Task) ([]paired, error) {
 		return nil, err
 	}
 	byKey, byTask := map[string]store.Pull{}, map[string][]store.Pull{}
-	for _, p := range named {
+	for _, p := range h.allSettled(named) {
 		byKey[pullKeyOf(p.Repo, p.Pull.Number)] = p
 	}
-	for _, p := range came {
+	for _, p := range h.allSettled(came) {
 		byTask[p.TaskID] = append(byTask[p.TaskID], p)
 	}
 	out := make([]paired, len(tasks))

@@ -3,6 +3,7 @@ package queue
 import (
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -635,5 +636,52 @@ func TestTaskForAPausedComputerWaitsForItAndGoesToNoFallback(t *testing.T) {
 	pass(t, a, seen.Add(time.Second))
 	if got := stateOf(t, s, own.ID); got.State != store.Queued || got.Machine != "desk" {
 		t.Errorf("once resumed: %s on %q", got.State, got.Machine)
+	}
+}
+
+func TestTaskForAnyComputerSaysWhyNoneCanTakeIt(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		// desk and laptop are how each is: off, paused, updating, or paused and updating.
+		desk, laptop, want string
+	}{
+		{"all off", "off", "off", WaitsMachine},
+		{"all paused", "paused", "paused", WaitsResume},
+		{"all updating", "updating", "updating", WaitsUpdate},
+		{"one paused and one off", "off", "paused", WaitsResume},
+		{"one updating and one off", "updating", "off", WaitsUpdate},
+		{"one updating and one paused", "paused", "updating", WaitsUpdate},
+		{"one that updates and stays paused, and one off", "paused updating", "off", WaitsResume},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, a := autostart(t, &config.Autostart{On: true})
+			for name, is := range map[string]string{"desk": c.desk, "laptop": c.laptop} {
+				d, _, err := s.AddDevice(name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := s.SetMachine(d.ID, name, 1); err != nil {
+					t.Fatal(err)
+				}
+				if strings.Contains(is, "paused") {
+					if _, err := s.PauseMachine(name, store.MachinePause{}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if strings.Contains(is, "updating") {
+					if _, err := s.SetUpdating(d.ID, true); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if _, err := s.Add(store.Task{Source: "/src", Text: "any", State: store.Backlog, Start: store.Auto, Machine: store.AnyMachine}); err != nil {
+				t.Fatal(err)
+			}
+			// Late enough for one that only stopped asking to be off, and not for one that updates.
+			look := pass(t, a, time.Now().Add(store.MachineGone+time.Second))
+			if got := look.Tasks[0]; got.Now || got.Waits != c.want || got.Machine != store.AnyMachine {
+				t.Errorf("it waits for %q on %q, not for %q", got.Waits, got.Machine, c.want)
+			}
+		})
 	}
 }

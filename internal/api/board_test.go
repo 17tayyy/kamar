@@ -246,6 +246,75 @@ func TestTheBoardSaysWhichQueuedTasksTheirComputerPassesOver(t *testing.T) {
 	}
 }
 
+// TestTheBoardSaysWhyNoComputerTakesWhatAnyMay has one in the backlog and one in the queue, which say the same.
+func TestTheBoardSaysWhyNoComputerTakesWhatAnyMay(t *testing.T) {
+	k := setupLists(t)
+	if err := k.s.Config.Update(func(c *config.Config) error { c.Autostart.On = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]string{}
+	for _, name := range []string{"desk", "laptop"} {
+		d, _, err := k.s.Store.AddDevice(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := k.s.Store.SetMachine(d.ID, name, 1); err != nil {
+			t.Fatal(err)
+		}
+		ids[name] = d.ID
+	}
+	k.add(store.Task{Text: "To start", State: store.Backlog, Start: store.Auto, Machine: store.AnyMachine})
+	k.addRaw("00000001", store.Queued, "", time.Now().Add(-time.Hour), map[string]any{"machine": store.AnyMachine})
+	want := func(when, waits string) {
+		t.Helper()
+		v := k.board("")
+		if i, q := v.Issues[0], v.Working[0]; i.Waits != waits || q.Waits != waits || i.Machine != store.AnyMachine || q.Machine != store.AnyMachine {
+			t.Errorf("%s they wait for %q on %s and %q on %s, not for %q", when, i.Waits, i.Machine, q.Waits, q.Machine, waits)
+		}
+	}
+	pause := func(name string) {
+		t.Helper()
+		if _, err := k.s.Store.PauseMachine(name, store.MachinePause{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	update := func(name string, on bool) {
+		t.Helper()
+		if _, err := k.s.Store.SetUpdating(ids[name], on); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pause("desk")
+	pause("laptop")
+	want("with all paused", "machine_paused")
+	// Past the while a computer that is on asks for work in, and not the longer one of those that update.
+	k.at(time.Now().Add(store.MachineGone + time.Second))
+	want("with all paused and shut down", "machine_paused")
+	if _, err := k.s.Store.ResumeMachine("desk"); err != nil {
+		t.Fatal(err)
+	}
+	want("with one paused and one off", "machine_paused")
+	update("desk", true)
+	want("with one paused and one updating", "machine_updating")
+	if _, err := k.s.Store.ResumeMachine("laptop"); err != nil {
+		t.Fatal(err)
+	}
+	want("with one updating and one off", "machine_updating")
+	update("laptop", true)
+	want("with all updating", "machine_updating")
+	update("desk", false)
+	update("laptop", false)
+	want("with all off", "machine_off")
+	// Kamar's server, once it takes them, is one more: held, it is about to update.
+	if err := k.s.Store.SetServerTakesAny(); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.s.Store.HoldServer("an update"); err != nil {
+		t.Fatal(err)
+	}
+	want("with the server about to update and the rest off", "machine_updating")
+}
+
 func TestTheBoardShowsWhatWaitsWithAllItTakesToDecide(t *testing.T) {
 	k := setupLists(t)
 	now := time.Now().UTC().Truncate(time.Second)
@@ -332,6 +401,34 @@ func TestATaskThatDidNotMakeItIsWithWhatEndedUntilItGoesOnOrIsDropped(t *testing
 	}
 	if v = k.board(""); titles(v.Ended, func(c boardEnded) string { return c.Task[7:] }) != "4, 2" || len(v.Working) != 1 {
 		t.Errorf("once one goes on and another is dropped, what ended is %s and %d are under way", endedOf(v.Ended), len(v.Working))
+	}
+}
+
+// A pull request opened by hand from the branch of a task that failed is that task's, whatever the day it merged: the board
+// says what the history does.
+func TestATaskThatFailedAndWentInWithAPullRequestOpenedByHandWentIn(t *testing.T) {
+	k := setupHistory(t)
+	for i, state := range []store.State{store.Failed, store.NotDone, store.NeedsHuman} {
+		id := fmt.Sprintf("%08d", i+1)
+		k.ended(id, state, historyNow.Add(-5*time.Hour), map[string]any{"error": "it broke"})
+		k.closed("acme/api", 10+i, id, "ann", "main", historyNow.Add(-time.Duration(i+1)*time.Hour))
+	}
+	// This one was closed with nothing merged.
+	k.ended("00000004", store.Failed, historyNow.Add(-5*time.Hour), map[string]any{"error": "it broke"})
+	k.closed("acme/api", 14, "00000004", "ann", "", historyNow.Add(-time.Hour))
+	says := func() string {
+		return titles(k.board("").Ended, func(c boardEnded) string { return c.Task[7:] + ":" + c.Kind + ":" + c.Pull + ":" + c.Why })
+	}
+	if got, want := says(), "1:merged:acme/api#10:, 2:merged:acme/api#11:, 3:merged:acme/api#12:, 4:failed:acme/api#14:it broke"; got != want {
+		t.Errorf("the day it merges the board has\n%s\nnot\n%s", got, want)
+	}
+	v := k.history("")
+	if got, want := keysOf(v.Days[len(v.Days)-1:]), "task:00000001=merged task:00000002=merged task:00000003=merged"; !strings.Contains(got, want) {
+		t.Errorf("the history has %s", got)
+	}
+	k.at(historyNow.AddDate(0, 0, 3))
+	if got, want := says(), "4:failed:acme/api#14:it broke"; got != want {
+		t.Errorf("three days after the board has %s, not %s", got, want)
 	}
 }
 

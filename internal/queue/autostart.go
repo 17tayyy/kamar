@@ -60,6 +60,24 @@ const (
 	WaitsOK     = "ok"
 )
 
+// WaitsForAny is what a task of the repository at source that any computer may run waits for while none of places can take
+// it: that one updates, WaitsUpdate, that the user resumes one, WaitsResume, or that one is on, WaitsMachine. A paused one
+// that updates stays paused after. One that is on and cannot go on with a task that ranOn, unless anew, as Place.Follows
+// says, has to update too.
+func WaitsForAny(places []store.Place, source, ranOn string, anew bool) string {
+	waits := WaitsMachine
+	for _, p := range places {
+		switch {
+		case !p.TakesAny(source):
+		case p.Paused:
+			waits = WaitsResume
+		case p.Updating, p.On && !p.Follows(ranOn, anew):
+			return WaitsUpdate
+		}
+	}
+	return waits
+}
+
 // Outlook is where a task of the backlog, or an open issue of kamar's own, stands to start: on which computer it would run, "" for kamar's server, and
 // whether it starts now or what it waits for, with the tasks before it still not in and until when the plan holds.
 type Outlook struct {
@@ -345,6 +363,8 @@ func (a *Autostart) pass(now time.Time, dry bool) (Look, error) {
 				o.Waits = WaitsPaused
 			case !look.Held.IsZero():
 				o.Waits, o.Until = WaitsPlan, look.Held
+			case !ok && where == store.AnyMachine:
+				o.Waits = WaitsForAny(places, w.source, "", true)
 			case !ok:
 				o.Waits = WaitsMachine
 			case where != store.AnyMachine && !takes(where, w.source):
