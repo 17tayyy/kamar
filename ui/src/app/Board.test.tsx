@@ -465,7 +465,9 @@ test.each([
 ] as const)("one that waits for any computer says how they all are: %s", async (waits, words, inSpanish) => {
   answers["/board"] = { ...board, working: board.working.map((w) => (w.task === "q1" ? { ...w, machine: "any", waits } : w)) };
   await open();
-  expect(card("q1").textContent).toContain(words);
+  const said = [...card("q1").querySelectorAll("span")].find((e) => e.textContent === words)!;
+  // It ends in what tells one from another, so the card does not cut it.
+  expect(said.className).not.toContain("truncate");
   const { whenText } = await import("~/components/work/StartPanel");
   expect(whenText({ task: "q1", auto: true, now: false, machine: "any", waits }, "auto")).toBe(words);
   const { es } = await import("~/strings/board");

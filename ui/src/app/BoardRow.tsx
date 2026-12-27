@@ -76,7 +76,7 @@ export function BoardRow({ placed, setting }: { placed: Placed; setting: Setting
             <Priority issue={placed.card} />
           </>
         )}
-        {placed.column === "working" && !running && <QueuedFor work={placed.card} />}
+        {placed.column === "working" && !running && <QueuedFor className="truncate" work={placed.card} />}
         {running && (
           <>
             {(running.round || 0) > 1 && <span>{t("board.round", { n: running.round! })}</span>}
