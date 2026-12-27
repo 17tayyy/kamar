@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/17tayyy/kamar/internal/chat"
+	"github.com/17tayyy/kamar/internal/attach"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
@@ -247,8 +247,11 @@ func ownFail(w http.ResponseWriter, err error) {
 	}
 }
 
-// keepCaptures checks the files sent as those of a message of a conversation, along with those had, and keeps them.
-func (s *Server) keepCaptures(had []store.Capture, files []chat.Attachment) ([]store.Capture, error) {
+// capturesLimit is the most the captures of an idea or an issue may take in all.
+const capturesLimit = 20 << 20
+
+// keepCaptures checks the files sent, along with those had, and keeps them.
+func (s *Server) keepCaptures(had []store.Capture, files []attach.Attachment) ([]store.Capture, error) {
 	total := 0
 	for _, c := range had {
 		total += c.Size
@@ -256,13 +259,13 @@ func (s *Server) keepCaptures(had []store.Capture, files []chat.Attachment) ([]s
 	for _, f := range files {
 		total += len(f.Data)
 	}
-	if total > s.chatConfig().AttachLimit() {
-		return nil, s.tooBig()
+	if total > capturesLimit {
+		return nil, attach.TooBig{Limit: capturesLimit}
 	}
-	if err := s.checkFiles(files); err != nil {
+	if err := attach.Check(files, capturesLimit); err != nil {
 		return nil, err
 	}
-	kept, err := keepIn(store.CapturesDir(s.Data), files)
+	kept, err := attach.Keep(store.CapturesDir(s.Data), files)
 	if err != nil {
 		return nil, err
 	}
@@ -353,12 +356,12 @@ func (s *Server) oneIdea(w http.ResponseWriter, r *http.Request) { s.giveIdea(w,
 
 func (s *Server) addIdea(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Text    string            `json:"text"`
-		Project string            `json:"project"`
-		Session string            `json:"session"`
-		Files   []chat.Attachment `json:"files"`
+		Text    string              `json:"text"`
+		Project string              `json:"project"`
+		Session string              `json:"session"`
+		Files   []attach.Attachment `json:"files"`
 	}
-	if err := s.readSaid(w, r, &in); err != nil {
+	if err := attach.Read(w, r, &in, capturesLimit); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
@@ -376,7 +379,7 @@ func (s *Server) addIdea(w http.ResponseWriter, r *http.Request) {
 }
 
 // AddIdea notes an idea down with its captures.
-func (s *Server) AddIdea(i store.Idea, captures []chat.Attachment) (store.Idea, error) {
+func (s *Server) AddIdea(i store.Idea, captures []attach.Attachment) (store.Idea, error) {
 	if err := s.Keeps(i.Project); err != nil {
 		return i, err
 	}
@@ -415,7 +418,7 @@ func (s *Server) know(project string) error {
 
 func (s *Server) editIdea(w http.ResponseWriter, r *http.Request) {
 	var in mcp.IdeaChange
-	if err := s.readSaid(w, r, &in); err != nil {
+	if err := attach.Read(w, r, &in, capturesLimit); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
@@ -637,7 +640,7 @@ func (s *Server) ideaToIssue(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) keepIssue(w http.ResponseWriter, r *http.Request, idea string) {
 	var in mcp.IssueChange
-	if err := s.readSaid(w, r, &in); err != nil {
+	if err := attach.Read(w, r, &in, capturesLimit); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
@@ -652,7 +655,7 @@ func (s *Server) keepIssue(w http.ResponseWriter, r *http.Request, idea string) 
 
 func (s *Server) editIssue(w http.ResponseWriter, r *http.Request) {
 	var in mcp.IssueChange
-	if err := s.readSaid(w, r, &in); err != nil {
+	if err := attach.Read(w, r, &in, capturesLimit); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}

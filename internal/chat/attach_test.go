@@ -3,13 +3,13 @@ package chat
 import (
 	"encoding/base64"
 	"encoding/json"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/17tayyy/kamar/internal/agent/chattest"
+	"github.com/17tayyy/kamar/internal/attach"
 )
 
 // png is the head of a PNG, enough for its type to be told by its bytes.
@@ -33,7 +33,7 @@ type sentLine struct {
 
 func TestAMessageWithFilesShowsTheImagesAndSaysWhereEachFileIs(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "files")
-	m := Message{Text: "what fails here?", Files: []Attachment{
+	m := Message{Text: "what fails here?", Files: []attach.Attachment{
 		{Name: "screen.png", Type: "image/png", Data: png},
 		{Name: "../../etc/app.log", Type: "text/plain", Data: []byte("boom\n")},
 		{Name: "screen.png", Type: "image/png", Data: png},
@@ -85,8 +85,8 @@ func TestAMessageWithoutFilesIsItsTextAlone(t *testing.T) {
 }
 
 func TestAnImageTooLargeToShowIsOnlyAFile(t *testing.T) {
-	big := Attachment{Name: "big.png", Type: "image/png", Data: append(png, make([]byte, maxImage)...)}
-	raw, err := Message{Files: []Attachment{big}}.Line(t.TempDir())
+	big := attach.Attachment{Name: "big.png", Type: "image/png", Data: append(png, make([]byte, maxImage)...)}
+	raw, err := Message{Files: []attach.Attachment{big}}.Line(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,22 +97,6 @@ func TestAnImageTooLargeToShowIsOnlyAFile(t *testing.T) {
 	}
 }
 
-func TestSafeNamesStayInTheirFolder(t *testing.T) {
-	for in, want := range map[string]string{
-		"../../.ssh/authorized_keys":      "authorized_keys",
-		`C:\Users\x\shot.png`:             "shot.png",
-		".env":                            "env",
-		"":                                "file",
-		"..":                              "file",
-		"a\x00b\nc.txt":                   "abc.txt",
-		strings.Repeat("x", 200) + ".png": strings.Repeat("x", 96) + ".png",
-	} {
-		if got := SafeName(in); got != want {
-			t.Errorf("SafeName(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 func TestAHostGivesClaudeTheFilesInAFolderItMayRead(t *testing.T) {
 	h, _, dir := newHost(t)
 	data := h.Data
@@ -120,7 +104,7 @@ func TestAHostGivesClaudeTheFilesInAFolderItMayRead(t *testing.T) {
 	if err := h.Start("c-1", Spec{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.Say("c-1", Message{Text: "look", Files: []Attachment{{Name: "notes.txt", Type: "text/plain", Data: []byte("x")}}}); err != nil {
+	if err := h.Say("c-1", Message{Text: "look", Files: []attach.Attachment{{Name: "notes.txt", Type: "text/plain", Data: []byte("x")}}}); err != nil {
 		t.Fatal(err)
 	}
 	files := FilesDir(data, "c-1")
@@ -139,23 +123,5 @@ func TestAHostGivesClaudeTheFilesInAFolderItMayRead(t *testing.T) {
 	}
 	if _, err := os.Stat(files); !os.IsNotExist(err) {
 		t.Errorf("the files stayed once it was closed: %v", err)
-	}
-}
-
-func TestAFileOpensInTheBrowserOnlyAsWhatItCanShow(t *testing.T) {
-	for _, c := range []struct{ name, data, want string }{
-		{"shot.png", "\x89PNG\r\n\x1a\nrest", "image/png"},
-		{"report.html", "<!doctype html><p>hi</p>", "text/html; charset=utf-8"},
-		{"notes.md", "# Notes", "text/plain; charset=utf-8"},
-		{"doc.pdf", "%PDF-1.7\n", "application/pdf"},
-		{"data.bin", "\x00\x01\x02", ""},
-		{"build.zip", "PK\x03\x04rest", ""},
-		// An SVG that starts as XML is neither an image the browser is shown as itself nor text.
-		{"chart.svg", `<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>`, ""},
-	} {
-		sniffed, _, _ := strings.Cut(http.DetectContentType([]byte(c.data)), ";")
-		if got := OpensAs(c.name, sniffed); got != c.want {
-			t.Errorf("OpensAs(%s, %s) = %q, want %q", c.name, sniffed, got, c.want)
-		}
 	}
 }

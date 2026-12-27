@@ -22,6 +22,7 @@ import (
 	"github.com/17tayyy/kamar/internal/access"
 	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/attach"
 	"github.com/17tayyy/kamar/internal/busy"
 	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
@@ -152,11 +153,11 @@ type Server struct {
 	address      string
 	chats        *chat.Host
 	feeds        map[string]*Hub
-	chatWake     map[string]chan struct{}
-	// chatTakes is what the kamar worker of each paired device says it takes besides what every one does: say, a message
+	workerWake   map[string]chan struct{}
+	// workerTakes is what the kamar worker of each paired device says it takes besides what every one does: say, a message
 	// with its files, worktree, a conversation in a worktree of a folder of the user's or from a base of its own,
 	// account, the Claude account of its conversations, and git, reading, committing and pushing a conversation's worktree.
-	chatTakes map[string][]string
+	workerTakes map[string][]string
 	// orders are what each paired device is to do about signing in to the account of its conversations, until it takes
 	// them, and logins how the last signing in of each computer went, kept only here as they hold Claude's address.
 	orders map[string][]account.Order
@@ -399,7 +400,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/worker/tasks/{id}/inbox", s.workInbox)
 	paired("GET /api/worker/tasks/{id}/gates", s.workGates)
 	paired("GET /api/worker/tasks/{id}/captures/{file}", s.workCapture)
-	paired("POST /api/worker/chats/poll", s.pollChats)
+	paired("POST /api/worker/chats/poll", s.pollWorker(s.chatsAlong))
 	paired("POST /api/worker/chats/{id}/lines", s.workChatLines)
 	paired("POST /api/worker/chats/{id}/ended", s.workChatEnded)
 	paired("GET /api/chats", s.listChats)
@@ -993,6 +994,18 @@ func fail(w http.ResponseWriter, status int, err error) {
 }
 
 func jsonBytes(v any) ([]byte, error) { return json.Marshal(v) }
+
+// serveKept gives the file attach.Keep kept in dir as id, or missing when there is none.
+func serveKept(w http.ResponseWriter, r *http.Request, dir, id string, missing error) {
+	switch err := attach.Serve(w, r, dir, id); {
+	case errors.Is(err, attach.ErrName):
+		fail(w, http.StatusBadRequest, err)
+	case errors.Is(err, attach.ErrNone):
+		fail(w, http.StatusNotFound, missing)
+	case err != nil:
+		fail(w, http.StatusInternalServerError, err)
+	}
+}
 
 func clip(s string, n int) string {
 	if r := []rune(s); len(r) > n {

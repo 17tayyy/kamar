@@ -55,12 +55,12 @@ func TestAComputerRunsTheConversationsMeantForIt(t *testing.T) {
 	run := func() (stop func()) {
 		folder := account
 		c := &Chats{Client: Client{Server: url, Token: token}, Host: &chat.Host{Binary: bin, Data: t.TempDir(),
-			Account: func() (string, error) { return folder, nil }}, Wait: time.Second, Every: 10 * time.Millisecond}
+			Account: func() (string, error) { return folder, nil }}, Every: 10 * time.Millisecond}
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			c.Run(ctx)
+			(&Listener{Client: c.Client, Chats: c, Wait: time.Second}).Run(ctx)
 		}()
 		return func() { cancel(); <-done }
 	}
@@ -168,7 +168,7 @@ func TestAServerThatWritesToAConversationThatStoppedHearsIt(t *testing.T) {
 	if _, err := st.SetChatState(got.ID, store.ChatAnswering); err != nil {
 		t.Fatal(err)
 	}
-	c.do(store.ChatCommand{Chat: got.ID, Kind: "write", Data: agent.UserLine("hi")})
+	c.Do(store.ChatCommand{Chat: got.ID, Kind: "write", Data: agent.UserLine("hi")})
 	chattest.Eventually(t, "the server to hear it does not run", func() bool {
 		is, _ := st.GetChat(got.ID)
 		return !is.Running && is.State == store.ChatIdle
@@ -193,12 +193,12 @@ func deskWithShop(t *testing.T) (c *Chats, st *store.Store, url, token, dir, fol
 	}
 	st.SetMachine(d.ID, "desk", 2)
 	bin, dir := chattest.Claude(t)
-	c = &Chats{Client: Client{Server: url, Token: token}, Host: &chat.Host{Binary: bin, Data: t.TempDir()}, Wait: time.Second, Every: 10 * time.Millisecond}
+	c = &Chats{Client: Client{Server: url, Token: token}, Host: &chat.Host{Binary: bin, Data: t.TempDir()}, Every: 10 * time.Millisecond}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		c.Run(ctx)
+		(&Listener{Client: c.Client, Chats: c, Wait: time.Second}).Run(ctx)
 	}()
 	t.Cleanup(func() { cancel(); <-done })
 	return c, st, url, token, dir, folder

@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/17tayyy/kamar/internal/chat"
+	"github.com/17tayyy/kamar/internal/attach"
 )
 
 // captureTools are the tools that take captures by their paths on the agent's computer.
@@ -79,35 +79,35 @@ func withArguments(line []byte, names []string, change func(args map[string]json
 
 var errTooManyCaptures = fmt.Errorf("the captures take more than %d MB in all", maxShownFile>>20)
 
-func readCapture(path string) (chat.Attachment, error) {
+func readCapture(path string) (attach.Attachment, error) {
 	path = strings.TrimSpace(path)
 	data, err := readShown(path)
 	if err != nil {
-		return chat.Attachment{}, err
+		return attach.Attachment{}, err
 	}
 	return asCapture(path, data)
 }
 
 // asCapture is a file as a capture, which only an image is.
-func asCapture(path string, data []byte) (chat.Attachment, error) {
+func asCapture(path string, data []byte) (attach.Attachment, error) {
 	kind, _, _ := strings.Cut(http.DetectContentType(data), ";")
 	if !slices.Contains([]string{"image/png", "image/jpeg", "image/gif", "image/webp"}, kind) {
-		return chat.Attachment{}, fmt.Errorf("%s is no capture: it has to be a PNG, JPEG, GIF or WebP image", path)
+		return attach.Attachment{}, fmt.Errorf("%s is no capture: it has to be a PNG, JPEG, GIF or WebP image", path)
 	}
-	return chat.Attachment{Name: filepath.Base(path), Type: kind, Data: data}, nil
+	return attach.Attachment{Name: filepath.Base(path), Type: kind, Data: data}, nil
 }
 
 // files are the captures a call names, or why one of them cannot be kept: then none is.
-func (a captureArgs) files(ctx context.Context) ([]chat.Attachment, error) {
+func (a captureArgs) files(ctx context.Context) ([]attach.Attachment, error) {
 	machine, _ := ctx.Value(machineKey{}).(string)
 	// A path of another computer names another file here, as with show_file.
 	if machine != "" && len(a.Captures) > 0 && len(a.Read) != len(a.Captures) {
 		return nil, fmt.Errorf("the captures did not come from %s: its kamar is from before kamar took them, so update it there", machine)
 	}
-	var out []chat.Attachment
+	var out []attach.Attachment
 	total := 0
 	for i, path := range a.Captures {
-		var f chat.Attachment
+		var f attach.Attachment
 		var err error
 		switch {
 		case len(a.Read) != len(a.Captures):

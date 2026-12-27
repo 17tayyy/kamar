@@ -354,21 +354,25 @@ func TestTheIssuesOfKamarAreOneMoreSource(t *testing.T) {
 	}
 }
 
-func TestCapturesAreCheckedAsTheFilesOfAChatAndGoWithWhatHasThem(t *testing.T) {
+func TestCapturesAreCheckedAndGoWithWhatHasThem(t *testing.T) {
 	k := setupBloom(t)
+	// What a message of a conversation may carry says nothing of what an idea may.
 	if err := k.s.Config.Update(func(c *config.Config) error { c.Chat.AttachMB = 1; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if code, out := k.do("POST", "/api/ideas", `{"text":"x","files":[{"name":"empty.png","data":""}]}`); code != http.StatusBadRequest || !strings.Contains(out, "empty") {
 		t.Errorf("an empty capture = %d %s", code, out)
 	}
-	big := aCapture("big.png", make([]byte, 700<<10))
+	big := aCapture("big.png", make([]byte, 11<<20))
 	idea := ask[ideaView](k, 200, "POST", "/api/ideas", fields{"text": "x", "files": []fields{big, aCapture("../fake.png", []byte("no image"))}})
 	if idea.Files[1].Name != "fake.png" || strings.HasPrefix(idea.Files[1].Type, "image/") {
 		t.Errorf("the captures are %+v", idea.Files)
 	}
-	if code, out := k.do("POST", "/api/ideas/"+idea.ID, fmt.Sprintf(`{"files":[{"name":"more.png","data":%q}]}`, b64(make([]byte, 700<<10)))); code != http.StatusBadRequest || !strings.Contains(out, "attach_mb") {
-		t.Errorf("over the limit along with those it has = %d %s", code, out)
+	for name, size := range map[string]int{"over the limit along with those it has": 11 << 20, "over the limit alone": 21 << 20, "past what kamar reads": 30 << 20} {
+		code, out := k.do("POST", "/api/ideas/"+idea.ID, fmt.Sprintf(`{"files":[{"name":"more.png","data":%q}]}`, b64(make([]byte, size))))
+		if code != http.StatusBadRequest || !strings.Contains(out, "up to 20 MB in all") || strings.Contains(out, "attach_mb") {
+			t.Errorf("%s = %d %s", name, code, out)
+		}
 	}
 	path := func(c store.Capture) string { return filepath.Join(store.CapturesDir(k.s.Data), c.ID) }
 	made := ask[issueCard](k, 200, "POST", "/api/ideas/"+idea.ID+"/issue", fields{"project": "Bloom", "keep": []string{idea.Files[0].ID}})

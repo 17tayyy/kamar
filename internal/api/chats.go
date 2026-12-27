@@ -17,8 +17,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/attach"
 	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/repo"
@@ -82,30 +82,6 @@ func (s *Server) feed(id string) *Hub {
 		s.feeds[id] = h
 	}
 	return h
-}
-
-// wakeWorker has the computer of the paired device take at once what it is to do with its conversations.
-func (s *Server) wakeWorker(device string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if c, ok := s.chatWake[device]; ok {
-		close(c)
-		delete(s.chatWake, device)
-	}
-}
-
-func (s *Server) workerWoken(device string) <-chan struct{} {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.chatWake == nil {
-		s.chatWake = map[string]chan struct{}{}
-	}
-	c, ok := s.chatWake[device]
-	if !ok {
-		c = make(chan struct{})
-		s.chatWake[device] = c
-	}
-	return c
 }
 
 // drafts are what each conversation's Claude Code has written since its latest kept event, from the fragments it
@@ -533,19 +509,6 @@ func (s *Server) machineRoom(m store.Machine) error {
 	return nil
 }
 
-func (s *Server) machineNamed(name string) (store.Machine, bool) {
-	ms, err := s.Store.Machines()
-	if err != nil {
-		return store.Machine{}, false
-	}
-	for _, m := range ms {
-		if strings.EqualFold(m.Name, name) {
-			return m, true
-		}
-	}
-	return store.Machine{}, false
-}
-
 // placeChat is where a new conversation runs: where the user asked, "server" or one of the user's computers by name,
 // or, when they did not say, the first of the user's computers with a free slot, the one tasks run on first, and else
 // kamar's server. It says why when there is no room where it may run.
@@ -659,7 +622,7 @@ var errChatClosed = errors.New("this conversation is closed")
 // sayToChat has a conversation's Claude Code read what the user says, with the files attached to it, starting it
 // again when it stopped; in the middle of a turn, once the turn ends, and while its worktree is tidied, which may end
 // its Claude Code, once that is over.
-func (s *Server) sayToChat(ctx context.Context, id, text string, files []chat.Attachment) error {
+func (s *Server) sayToChat(ctx context.Context, id, text string, files []attach.Attachment) error {
 	defer s.lockChat(id)()
 	c, err := s.Store.GetChat(id)
 	if err != nil {
@@ -759,13 +722,6 @@ func (s *Server) tellChat(c store.ClaudeChat, m chat.Message) error {
 	}
 	s.wakeWorker(c.Device)
 	return nil
-}
-
-// deviceTakes says whether the kamar worker of the paired device said it takes what, such as say.
-func (s *Server) deviceTakes(device, what string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return slices.Contains(s.chatTakes[device], what)
 }
 
 // chatFail answers a request about conversations with what went wrong.
@@ -884,16 +840,16 @@ func (s *Server) chatRepo(name string) (string, error) {
 // they say, and always when the repository is no folder of theirs but kamar's clone, which the tasks share.
 func (s *Server) createChat(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Where      string            `json:"where"`
-		Repo       string            `json:"repo"`
-		Model      string            `json:"model"`
-		Effort     string            `json:"effort"`
-		Permission string            `json:"permission"`
-		Text       string            `json:"text"`
-		Files      []chat.Attachment `json:"files"`
-		Provider   string            `json:"provider"`
-		Worktree   bool              `json:"worktree"`
-		Base       string            `json:"base"`
+		Where      string              `json:"where"`
+		Repo       string              `json:"repo"`
+		Model      string              `json:"model"`
+		Effort     string              `json:"effort"`
+		Permission string              `json:"permission"`
+		Text       string              `json:"text"`
+		Files      []attach.Attachment `json:"files"`
+		Provider   string              `json:"provider"`
+		Worktree   bool                `json:"worktree"`
+		Base       string              `json:"base"`
 	}
 	if err := s.readSaid(w, r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -1042,8 +998,8 @@ func (s *Server) getChat(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) sayChat(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Text  string            `json:"text"`
-		Files []chat.Attachment `json:"files"`
+		Text  string              `json:"text"`
+		Files []attach.Attachment `json:"files"`
 	}
 	if err := s.readSaid(w, r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -2034,38 +1990,15 @@ func (s *Server) workChat(w http.ResponseWriter, r *http.Request) (store.ClaudeC
 	return c, true
 }
 
-// pollChats hands a computer what it is to do with its conversations, waiting up to the seconds it asks for some.
-// What it says runs there settles what kamar thought did: a conversation it no longer runs, as when kamar worker
-// restarted, ended.
-func (s *Server) pollChats(w http.ResponseWriter, r *http.Request) {
-	d := r.Context().Value(deviceKey{}).(store.Device)
-	var in struct {
-		Running []string `json:"running"`
-		Wait    int      `json:"wait"`
-		// Takes says what the computer's kamar worker takes besides what every one does, such as say.
-		Takes []string `json:"takes"`
-		// AccountFolder is the folder of the Claude account of its conversations it last heard Settings name, and
-		// TasksFolder that of its tasks.
-		AccountFolder *string `json:"account_folder"`
-		TasksFolder   *string `json:"tasks_folder"`
-	}
-	if err := read(r, &in); err != nil {
-		fail(w, http.StatusBadRequest, err)
-		return
-	}
-	s.mu.Lock()
-	if s.chatTakes == nil {
-		s.chatTakes = map[string][]string{}
-	}
-	s.chatTakes[d.ID] = in.Takes
-	s.mu.Unlock()
+// chatsAlong is what a computer is to do with its conversations, for the answer to its poll: running are those it says run
+// there, which settles what kamar thought did: a conversation it no longer runs, as when kamar worker restarted, ended.
+func (s *Server) chatsAlong(d store.Device, running, takes []string) (func(context.Context) ([]store.ChatCommand, error), error) {
 	thought, err := s.Store.RunningChats(d.ID)
 	if err != nil {
-		fail(w, http.StatusInternalServerError, err)
-		return
+		return nil, err
 	}
 	for _, c := range thought {
-		if slices.Contains(in.Running, c.ID) {
+		if slices.Contains(running, c.ID) {
 			continue
 		}
 		if _, waiting, err := s.Store.UntakenChatStart(c.ID); err != nil || waiting {
@@ -2077,7 +2010,7 @@ func (s *Server) pollChats(w http.ResponseWriter, r *http.Request) {
 	// was out of reach, it closes; one still open that kamar took for ended, as when the computer took its start
 	// before kamar marked it running, it runs there again.
 	var strays []store.ChatCommand
-	for _, id := range in.Running {
+	for _, id := range running {
 		if slices.ContainsFunc(thought, func(c store.ClaudeChat) bool { return c.ID == id }) {
 			continue
 		}
@@ -2095,48 +2028,18 @@ func (s *Server) pollChats(w http.ResponseWriter, r *http.Request) {
 	}
 	// A kamar worker from before worktrees would drop the order to tidy one: it waits for the computer to update kamar.
 	var later []string
-	if !slices.Contains(in.Takes, "worktree") {
+	if !slices.Contains(takes, "worktree") {
 		later = append(later, "tidy")
 	}
-	deadline := time.Now().Add(time.Duration(min(max(in.Wait, 0), 25)) * time.Second)
-	for {
-		woken := s.workerWoken(d.ID)
+	return func(ctx context.Context) ([]store.ChatCommand, error) {
 		cmds, err := s.Store.TakeChatCommands(d.ID, chatPollBytes, later...)
 		if err != nil {
-			fail(w, http.StatusInternalServerError, err)
-			return
+			return nil, err
 		}
 		cmds = append(strays, cmds...)
-		s.lendGitHub(r.Context(), cmds)
-		folder, err := s.chatFolderFor(d.ID)
-		if err != nil {
-			fail(w, http.StatusInternalServerError, err)
-			return
-		}
-		var orders []account.Order
-		moved := false
-		if slices.Contains(in.Takes, "account") {
-			orders, moved = s.takeOrders(d.ID), !sameFolder(folder, in.AccountFolder)
-		}
-		var tasks *string
-		if slices.Contains(in.Takes, takesTasks) {
-			if machine, err := s.machineOf(d.ID); err == nil && machine != "" {
-				tasks = s.tasksFolderFor(machine)
-			}
-			moved = moved || !sameFolder(tasks, in.TasksFolder)
-		}
-		if len(cmds) > 0 || len(orders) > 0 || moved || !time.Now().Before(deadline) {
-			reply(w, http.StatusOK, map[string]any{"commands": cmds, "account_folder": folder, "account_orders": orders, "tasks_folder": tasks,
-				"github_at": config.GitHubNow()})
-			return
-		}
-		select {
-		case <-r.Context().Done():
-			return
-		case <-woken:
-		case <-time.After(time.Until(deadline)):
-		}
-	}
+		s.lendGitHub(ctx, cmds)
+		return cmds, nil
+	}, nil
 }
 
 // lendGitHub gives each command that starts a conversation in a repository the GitHub token to clone it with, and each

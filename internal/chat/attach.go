@@ -5,86 +5,28 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"mime"
 	"os"
 	"path/filepath"
 	"strings"
-	"unicode"
+
+	"github.com/17tayyy/kamar/internal/attach"
 )
-
-// Attachment is a file the user attached to a message, whole.
-type Attachment struct {
-	Name string `json:"name"`
-	Type string `json:"type,omitempty"`
-	Data []byte `json:"data"`
-}
-
-// File is an attachment as a conversation's events keep it: what the apps show and fetch it by.
-type File struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Type string `json:"type,omitempty"`
-	Size int    `json:"size"`
-}
 
 // Message is what the user says to a conversation, with the files attached to it.
 type Message struct {
-	Text  string       `json:"text"`
-	Files []Attachment `json:"files,omitempty"`
+	Text  string              `json:"text"`
+	Files []attach.Attachment `json:"files,omitempty"`
 }
 
 // maxImage is the largest image Claude reads as an image block: the API takes up to 5 MB of base64.
 const maxImage = 3_750_000
 
-// imageTypes are the images Claude reads as image blocks; any other file it reads from the conversation's folder.
-var imageTypes = map[string]bool{"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true}
-
-// AsImage says whether Claude is shown the attachment as an image, besides reading it from its folder.
-func (a Attachment) AsImage() bool { return imageTypes[a.Type] && len(a.Data) <= maxImage }
-
-// OpensAs is the type a file of a conversation opens with in the browser, as its name and the type its first bytes
-// sniff as say: an image as itself, a PDF, an HTML page or text; empty for one that only downloads.
-func OpensAs(name, sniffed string) string {
-	byName, _, _ := strings.Cut(mime.TypeByExtension(strings.ToLower(filepath.Ext(name))), ";")
-	switch {
-	case imageTypes[sniffed]:
-		return sniffed
-	case sniffed == "application/pdf" || byName == "application/pdf":
-		return "application/pdf"
-	case sniffed == "text/html" || byName == "text/html":
-		return "text/html; charset=utf-8"
-	case sniffed == "text/plain" || strings.HasPrefix(byName, "text/"):
-		return "text/plain; charset=utf-8"
-	}
-	return ""
-}
+// asImage says whether Claude is shown the attachment as an image, besides reading it from its folder.
+func asImage(a attach.Attachment) bool { return attach.IsImage(a.Type) && len(a.Data) <= maxImage }
 
 // FilesDir is the folder where the attachments of the conversation id are on the computer that runs it, outside its
 // worktree so that they never reach the repository.
 func FilesDir(data, id string) string { return filepath.Join(data, "chat-files", id) }
-
-// SafeName is a file's name the user gave as a name of one file in a folder: no folders, nothing hidden, and short.
-func SafeName(name string) string {
-	name = filepath.Base(strings.ReplaceAll(name, "\\", "/"))
-	name = strings.Map(func(r rune) rune {
-		if r == '/' || r == 0 || unicode.IsControl(r) {
-			return -1
-		}
-		return r
-	}, name)
-	name = strings.TrimLeft(strings.TrimSpace(name), ".")
-	if r := []rune(name); len(r) > 100 {
-		ext := filepath.Ext(name)
-		if len([]rune(ext)) > 12 {
-			ext = ""
-		}
-		name = string(r[:100-len([]rune(ext))]) + ext
-	}
-	if name == "" {
-		name = "file"
-	}
-	return name
-}
 
 // Line writes m's files to dir, under names no other file there has, and is m as Claude Code reads it: the images
 // as image blocks, and the text with the path of each file.
@@ -98,7 +40,7 @@ func (m Message) Line(dir string) ([]byte, error) {
 	var blocks []any
 	var listed []string
 	for _, a := range m.Files {
-		path, err := writeNew(dir, SafeName(a.Name), a.Data)
+		path, err := writeNew(dir, attach.SafeName(a.Name), a.Data)
 		if err != nil {
 			return nil, err
 		}
@@ -107,7 +49,7 @@ func (m Message) Line(dir string) ([]byte, error) {
 			what = "file"
 		}
 		what += ", " + size(len(a.Data))
-		if a.AsImage() {
+		if asImage(a) {
 			blocks = append(blocks, map[string]any{"type": "image", "source": map[string]string{"type": "base64", "media_type": a.Type,
 				"data": base64.StdEncoding.EncodeToString(a.Data)}})
 			what += shownAsImage

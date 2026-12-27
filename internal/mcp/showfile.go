@@ -13,7 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/17tayyy/kamar/internal/chat"
+	"github.com/17tayyy/kamar/internal/attach"
 )
 
 // maxShownFile is the largest file show_file takes.
@@ -123,7 +123,7 @@ func showFile(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 	if len(data) > maxShownFile {
 		return nil, fmt.Errorf("the file takes more than %d MB", maxShownFile>>20)
 	}
-	name := chat.SafeName(filepath.Base(a.Path))
+	name := attach.SafeName(filepath.Base(a.Path))
 	dir := filepath.Join(s.Data, "chat-attachments", id)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
@@ -136,7 +136,7 @@ func showFile(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 	}
 	sniffed, _, _ := strings.Cut(http.DetectContentType(data), ";")
 	shown := ShownFile{File: fid, Name: name, Type: typeOf(name, data), Size: len(data), Title: strings.TrimSpace(a.Title)}
-	shown.Opens = chat.OpensAs(name, sniffed) != ""
+	shown.Opens = attach.OpensAs(name, sniffed) != ""
 	return shown, nil
 }
 
