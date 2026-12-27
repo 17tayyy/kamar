@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/attach"
 	"github.com/17tayyy/kamar/internal/sessionlog"
 )
 
@@ -123,7 +124,7 @@ type Event struct {
 	At   time.Time `json:"at"`
 	Text string    `json:"text,omitempty"`
 	// Files are the files the user attached to what they said.
-	Files []File `json:"files,omitempty"`
+	Files []attach.File `json:"files,omitempty"`
 	// Block is what a delta adds to: text or thinking; After is the seq of the latest kept event when it came.
 	Block string `json:"block,omitempty"`
 	After int64  `json:"after,omitempty"`

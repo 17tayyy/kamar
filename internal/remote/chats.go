@@ -4,61 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"net/url"
 	"slices"
 	"sync"
 	"time"
 
-	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/chat"
-	"github.com/17tayyy/kamar/internal/config"
-	"github.com/17tayyy/kamar/internal/factory"
-	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/store"
 )
-
-// ChatOrders are what this computer is to do with its conversations, the folder kamar's Settings name for the Claude
-// account they run with, nil when they name none, and what to do about signing in to it; and the folder they name for
-// the account of its tasks, nil for none, as from a server of before.
-type ChatOrders struct {
-	Commands []store.ChatCommand `json:"commands"`
-	Folder   *string             `json:"account_folder"`
-	Account  []account.Order     `json:"account_orders"`
-	Tasks    *string             `json:"tasks_folder"`
-	// GitHubAt is where the GitHub the server works with is, as in Claimed.
-	GitHubAt *config.GitHub `json:"github_at,omitempty"`
-}
-
-// ChatPoll asks the server what this computer is to do with its conversations, saying which run here and the folders it
-// last heard Settings name for their account and that of its tasks, and waits up to wait for something.
-func (c Client) ChatPoll(ctx context.Context, running []string, folder, tasks *string, wait time.Duration) (ChatOrders, error) {
-	if running == nil {
-		running = []string{}
-	}
-	var out ChatOrders
-	err := c.post(ctx, "/api/worker/chats/poll", map[string]any{"running": running, "wait": int(wait.Seconds()),
-		"takes": []string{"say", "worktree", "account", "acp", "tasks", "git"}, "account_folder": folder, "tasks_folder": tasks}, &out)
-	return out, err
-}
-
-// TellAccount tells the server of the accounts of this computer, and gives the folders of those whose plan's usage is not
-// to be read any more; a server from before them takes nothing.
-func (c Client) TellAccount(ctx context.Context, r account.Report) ([]string, error) {
-	var out struct {
-		Stopped []string `json:"usage_stopped"`
-	}
-	status, err := c.postStatus(ctx, "/api/worker/account", r, &out)
-	if status == http.StatusNotFound {
-		return nil, nil
-	}
-	return out.Stopped, err
-}
-
-// TellSetup tells the server how the setup of a worktree this computer keeps ready goes.
-func (c Client) TellSetup(ctx context.Context, r factory.SetupReport) error {
-	return c.post(ctx, "/api/worker/setup", r, nil)
-}
 
 // ChatLines sends the server what a conversation's Claude Code wrote here, in order.
 func (c Client) ChatLines(ctx context.Context, id string, lines []json.RawMessage) (int, error) {
@@ -70,24 +23,26 @@ func (c Client) ChatEnded(ctx context.Context, id, why, failure string) (int, er
 	return c.postStatus(ctx, "/api/worker/chats/"+url.PathEscape(id)+"/ended", map[string]any{"why": why, "error": failure}, nil)
 }
 
-// Chats runs on this computer the conversations with Claude Code kamar's server has for it, with Host, and sends the
-// server what they say as they say it.
+// Chats runs on this computer the conversations with Claude Code kamar's server has for it, which a Listener hands it,
+// with Host, and sends the server what they say as they say it.
 type Chats struct {
 	Client Client
 	Host   *chat.Host
 	Say    func(string)
-	// Account, when set, keeps the conversations here to the Claude account kamar's Settings give them.
-	Account *account.Keeper
-	// Wait is how long each request for what to do waits for something; 25 seconds when zero.
-	Wait time.Duration
 	// Every is how often what the conversations say is sent; 100 milliseconds when zero.
 	Every time.Duration
 
 	out outbox
+	// sent closes once everything is sent after Stop, or cut has sending given up.
+	sent chan struct{}
+	cut  context.CancelFunc
 }
 
-// Run works until ctx ends, then ends the conversations that run here, and tells the server.
-func (c *Chats) Run(ctx context.Context) error {
+// Takes says what this computer takes of its conversations besides what every kamar worker does.
+func (c *Chats) Takes() []string { return []string{"say", "worktree", "acp", "git"} }
+
+// Start readies this computer to run conversations.
+func (c *Chats) Start(ctx context.Context) {
 	c.out.wake = make(chan struct{}, 1)
 	c.Host.OnLine = func(id string, line []byte) { c.out.add(sent{id: id, line: append(json.RawMessage(nil), line...)}) }
 	c.Host.OnEnd = func(id, why string, err error) {
@@ -97,63 +52,31 @@ func (c *Chats) Run(ctx context.Context) error {
 		}
 		c.out.add(sent{id: id, end: e})
 	}
-	sending := make(chan struct{})
-	sctx, stopSending := context.WithCancel(context.WithoutCancel(ctx))
+	c.sent = make(chan struct{})
+	// What is said as ctx ends is still sent.
+	var sctx context.Context
+	sctx, c.cut = context.WithCancel(context.WithoutCancel(ctx))
 	go func() {
-		defer close(sending)
+		defer close(c.sent)
 		c.send(sctx)
 	}()
-	wait := c.Wait
-	if wait <= 0 {
-		wait = 25 * time.Second
-	}
-	backoff, failing := time.Second, false
-	var folder, tasks *string
-	// The first answer comes at once, for what waits to know the account of the conversations.
-	next := time.Duration(0)
-	for ctx.Err() == nil {
-		got, err := c.Client.ChatPoll(ctx, c.Host.Running(), folder, tasks, next)
-		if ctx.Err() != nil {
-			break
-		}
-		if err != nil {
-			if !failing {
-				c.say("asking kamar's server for the conversations: " + err.Error())
-				failing = true
-			}
-			select {
-			case <-ctx.Done():
-			case <-time.After(backoff):
-			}
-			backoff = min(backoff*2, time.Minute)
-			continue
-		}
-		failing, backoff, next = false, time.Second, wait
-		// A conversation may come before any task: its repository is cloned from that GitHub, with the token lent for it.
-		if got.GitHubAt != nil {
-			github.Use(*got.GitHubAt)
-		}
-		if folder, tasks = got.Folder, got.Tasks; c.Account != nil {
-			c.Account.Settle(got.Folder)
-			c.Account.SettleTasks(got.Tasks)
-			for _, o := range got.Account {
-				c.Account.Do(ctx, o)
-			}
-		}
-		for _, cmd := range got.Commands {
-			c.do(cmd)
-		}
-	}
-	c.Host.CloseAll()
-	// What is left goes to the server for a little longer, so it hears the conversations ended.
-	time.AfterFunc(10*time.Second, stopSending)
-	c.out.close()
-	<-sending
-	stopSending()
-	return nil
 }
 
-func (c *Chats) do(cmd store.ChatCommand) {
+// Running are the conversations that run here.
+func (c *Chats) Running() []string { return c.Host.Running() }
+
+// Stop ends the conversations that run here, and tells the server.
+func (c *Chats) Stop() {
+	c.Host.CloseAll()
+	// What is left goes to the server for a little longer, so it hears the conversations ended.
+	time.AfterFunc(10*time.Second, c.cut)
+	c.out.close()
+	<-c.sent
+	c.cut()
+}
+
+// Do does what the server says of a conversation.
+func (c *Chats) Do(cmd store.ChatCommand) {
 	switch cmd.Kind {
 	case "start":
 		var spec chat.Spec

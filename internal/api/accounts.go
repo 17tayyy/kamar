@@ -174,13 +174,22 @@ func (s *Server) namedTasks(machine string, a store.MachineAccounts) *string {
 // name it: with account.MostRoom, the account of the computer's with the most room left in its plan, by kamar's latest
 // reading of each. Nil leaves them to the computer, as when Settings name none or no account has a reading yet.
 func (s *Server) tasksFolderFor(machine string) *string {
-	a, err := s.Store.MachineAccountsOf(machine)
+	folder, err := s.tasksFolder(machine)
 	if err != nil {
 		return nil
 	}
+	return folder
+}
+
+// tasksFolder is tasksFolderFor for who has to tell that Settings name no folder from that kamar could not read it.
+func (s *Server) tasksFolder(machine string) (*string, error) {
+	a, err := s.Store.MachineAccountsOf(machine)
+	if err != nil {
+		return nil, err
+	}
 	named := s.namedTasks(machine, a)
 	if named == nil || *named != account.MostRoom {
-		return named
+		return named, nil
 	}
 	known := slices.Clone(a.Accounts.Known)
 	// The one in use goes first, so that it stays while another is no roomier.
@@ -199,14 +208,18 @@ func (s *Server) tasksFolderFor(machine string) *string {
 		if !k.SignedIn || k.Email == "" {
 			continue
 		}
-		if u, read, err := s.Store.AccountUsage(k.Email); err == nil && !read.IsZero() {
+		u, read, err := s.Store.AccountUsage(k.Email)
+		if err != nil {
+			return nil, err
+		}
+		if !read.IsZero() {
 			folders, us = append(folders, k.Folder), append(us, u)
 		}
 	}
 	if i := s.limits().Roomiest(us, s.now()); i >= 0 {
-		return &folders[i]
+		return &folders[i], nil
 	}
-	return nil
+	return nil, nil
 }
 
 // holdingFor says whether the computer called machine, kamar's server when empty, starts no new task for now: the queue
