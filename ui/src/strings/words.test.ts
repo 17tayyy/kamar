@@ -124,7 +124,7 @@ test("the new app calls it work, and in Spanish trabajo: a task is only a schedu
   const said = (lang: "en" | "es", words: RegExp) =>
     files
       .flatMap((of) => Object.entries(of[lang] as Record<string, string>))
-      .filter(([key, says]) => (shown(key) || ofNewApp.test(key)) && words.test(says.replace(/\{\w+\}|scheduled tasks?|tareas? programadas?/gi, "")))
+      .filter(([key, says]) => words.test(says.replace(/\{\w+\}|scheduled tasks?|tareas? programadas?/gi, "")) && (ofNewApp.test(key) || shown(key)))
       .map(([key, says]) => `${key}: ${says}`);
   expect(said("en", /\btasks?\b/i)).toEqual([]);
   expect(said("es", /\btareas?\b/i)).toEqual([]);

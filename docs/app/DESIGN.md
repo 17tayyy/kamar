@@ -3,7 +3,7 @@
 What the new app looks like and how it speaks. This file rules. The mockup, [`maqueta.html`](maqueta.html), is where it
 came from: open it in a browser and touch it, and where the two do not say the same, it is as said here. Its data is made
 up and its code is not to be copied. [`repaso.md`](repaso.md) has what the last look at every screen found, and what is
-still to be decided.
+left for later.
 
 The values live in `ui/src/index.css`, once: a component names them with utilities (`bg-app-card`, `text-app-mut`,
 `h-app-row`) and never writes a color or one of these measures itself. The tokens start with `app` while the app of
@@ -641,6 +641,7 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
 
 - A page asks kamar for one thing and is drawn whole: no skeleton, and no part that comes later.
 - It opens with what the device kept of the last answer and changes by itself once kamar answers.
+- The first one waits for the typeface, 0.4 s at most, so that nothing moves as its letters arrive.
 - With nothing kept, kamar's mark turns in the place of the whole page, after 150 ms so that it does not flash.
 - When kamar does not answer, or answers with an error, what is shown stays, and a line on top says that it may be old.
 - With nothing to show, it says that it did not load in the words of the app, and the error under it as it came.
@@ -652,7 +653,8 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
 - Short, and as the user would say it: "Te espera", not "Pending"; "No ha salido", not "Failed".
 - Of the thing and not of the machine: what happened, and then what can be done about it.
 - A button says what it does, "Save the idea", and what follows says it is done, "Noted in Ideas".
-- One thing has one word. Doing again what did not work is "Try again", «Volver a intentarlo». What kamar passes over a
+- One thing has one word. What an agent does is work, «un trabajo», a piece of work where it is counted, and a task,
+  «tarea», is only a scheduled one, «tarea programada». Doing again what did not work is "Try again", «Volver a intentarlo». What kamar passes over a
   change are its checks, «comprobaciones», never gates. Turning on and off are «Encender» and «Apagar».
   kamar is written in lower case, also at the start of a sentence, but for its app of Windows, which is Kamar there.
 - A setting names its choices as its list does, «de bajo a máximo» and «nunca», and not as `kamar.yaml` writes them. A group
