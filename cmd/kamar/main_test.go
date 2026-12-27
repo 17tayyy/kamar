@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/repo"
@@ -174,7 +175,7 @@ func TestRunOfAReportPrintsItOnceWithItsIssues(t *testing.T) {
 	if n := strings.Count(out, "Both skip the last row."); n != 1 {
 		t.Errorf("the report is there %d times:\n%s", n, out)
 	}
-	for _, not := range []string{"commits:", "ISSUES FOR LINEAR", "pull request"} {
+	for _, not := range []string{"commits:", "committing as", "ISSUES FOR LINEAR", "pull request"} {
 		if strings.Contains(out, not) {
 			t.Errorf("the output has %q:\n%s", not, out)
 		}
@@ -183,6 +184,52 @@ func TestRunOfAReportPrintsItOnceWithItsIssues(t *testing.T) {
 	out, err = run(`{"file":"report","severity":"major","problem":"It does not say why."}`)
 	if !errors.Is(err, errQuiet) || !strings.Contains(out, "round 2\n") || strings.Count(out, "Both skip the last row.") != 1 || !strings.Contains(out, "\nneeds a human: ") {
 		t.Errorf("a report that is not approved: %v\n%s", err, out)
+	}
+}
+
+func TestAReportThatEndsAskingTellsWhatItsAgentSaid(t *testing.T) {
+	server, here := connectedToAServer(t)
+	said := func(n int, text string) factory.Round {
+		return factory.Round{Number: n, Agent: agent.Result{SessionID: "s", Subtype: "success", Text: text, Turns: 1}}
+	}
+	asks := said(2, "I read both pagers.")
+	asks.Asked = "Which of the two stays?"
+	for name, r := range map[string]factory.Report{
+		"a question":              {Rounds: []factory.Round{said(1, "Both skip a row."), asks}, Question: asks.Asked},
+		"a question in the past":  {Rounds: []factory.Round{said(1, "Both skip a row."), asks, said(3, "Both skip a row.")}},
+		"a secret without a why":  {Rounds: []factory.Round{said(1, "Both skip a row."), said(2, "I read both pagers.")}, Question: "API_KEY", Secret: "API_KEY"},
+		"a run that stopped half": {Rounds: []factory.Round{said(1, "Both skip a row."), {Number: 2, Agent: agent.Result{SessionID: "s", Subtype: "error_max_turns", IsError: true, Text: "I read both pagers."}}}},
+	} {
+		r.ReportOnly, r.Written = true, "Both skip a row."
+		r.Issues = []factory.IssueDraft{{Title: "Read the last row", Body: "Both stop one short.", Team: "ENG"}}
+		raw, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for where, s := range map[string]*store.Store{"": server, "--local": here} {
+			task, _ := s.Add(store.Task{Source: "/code/api", Text: "Compare them", ReportOnly: true})
+			if err := s.Start(task.ID); err != nil {
+				t.Fatal(err)
+			}
+			state := store.NeedsHuman
+			if r.Question != "" {
+				state = store.Waiting
+			}
+			if err := s.Finish(task.ID, state, raw, ""); err != nil {
+				t.Fatal(err)
+			}
+			args := []string{"task", task.ID}
+			if where != "" {
+				args = append(args, where)
+			}
+			out, err := execute(t, args...)
+			for want, n := range map[string]int{"    says: I read both pagers.\n": 1, "says: ": 1, "\nreport:\n\nBoth skip a row.\n": 1,
+				"\nissues it proposes:\n1. Read the last row (team ENG)\n   Both stop one short.\n": 1, "commits:": 0} {
+				if got := strings.Count(out, want); err != nil || got != n {
+					t.Errorf("%s, task %s: %q is there %d times, want %d: %v\n%s", name, where, want, got, n, err, out)
+				}
+			}
+		}
 	}
 }
 

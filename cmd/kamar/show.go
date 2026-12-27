@@ -61,6 +61,7 @@ func brief(input map[string]any) string {
 	return ""
 }
 
+// report tells how a task went. What the agent said goes in its round, but for a report, which goes once, at the end.
 func report(out io.Writer, r factory.Report) {
 	spent := factory.Spent(&r)
 	fmt.Fprintln(out)
@@ -75,8 +76,8 @@ func report(out io.Writer, r factory.Report) {
 			if a.Denials > 0 {
 				fmt.Fprintf(out, "    %d tool uses were denied\n", a.Denials)
 			}
-			// What each round of a report says is that report, which goes once, at the end.
-			if text := strings.TrimSpace(a.Text); text != "" && (r.Written == "" || a.IsError) {
+			asked := rd.Asked != "" || r.Secret != "" && i == len(r.Rounds)-1
+			if text := strings.TrimSpace(a.Text); text != "" && (r.Written == "" || a.IsError || asked) {
 				fmt.Fprintln(out, "    says: "+strings.ReplaceAll(text, "\n", "\n          "))
 			}
 		}
