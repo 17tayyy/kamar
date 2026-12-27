@@ -111,13 +111,17 @@ function shotsOf(ids) {
   const add = (what, name, on, shot) => on.forEach((look) => out.push({ what, name, look, ...shot }));
   const board = { "/board": lively(ids) };
   for (const [name, page] of Object.entries(pages)) {
-    add("page", name, [...every, "mid", "phone-dark"], { ...page, answers: board });
+    add("page", name, [...every, "mid", "phone-dark"], { ...page, whole: true, answers: board });
     add("empty", name + "-empty", every, { ...page, answers: empty });
     add("long", name + "-long", every, {
       ...page,
+      whole: true,
       answers: Object.fromEntries(["/board", "/prs", "/history", "/auto", "/brain", "/performance", "/frame"].map((p) => [p, (real) => long(p === "/board" ? lively(ids)(real) : real, "", p)])),
     });
   }
+  // On a phone each column of the board is a screen, and it opens on what ended.
+  for (const column of ["ideas", "issues", "working", "waiting"])
+    add("page", "board-" + column, ["phone", "phone-dark"], { ...pages["board-columns"], then: [["click", `[data-tab=${column}]`]], whole: true, answers: board });
   for (const s of sections) add("settings", "settings-" + s, [...every, "phone-en"], { at: "/?settings=" + s, wait: "[data-settings]", unfold: true, whole: true });
 
   const panel = (name, at, more = {}) => add("panel", "panel-" + name, [...every, "phone-en"], { at, wait: "[data-panel=work]", whole: true, answers: board, ...more });
@@ -151,6 +155,26 @@ function shotsOf(ids) {
   open("new-guard", "/schedules?work=watch:new", [], "[data-panel=work]");
   open("plan", "/", [["click", "[data-pop-opens=plan]"]], "[data-pop]");
   open("menu", "/", [["menu", `[data-card="${ids.asks}"]`]], "[data-does]");
+
+  // What did not work, or waits for something, has words and buttons of its own.
+  const state = (name, at, answers, more = {}) => add("state", "state-" + name, ["light", "phone", "phone-en"], { at, wait: "[data-settings]", whole: true, answers, ...more });
+  const bad = { why: "401 Unauthorized", times: 5, since: ago(300), at: ago(20) };
+  const stopped = (auto) => ({ ...auto, guards: auto.guards.map((g) => (g.id === ids.guard ? { ...g, stopped: { ...bad, since: { at: bad.since, day: bad.since.slice(0, 10), hour: "09:00" }, key: "guard:" + g.id, fix: "token" } } : g)) });
+  state("guard-stopped", "/schedules?work=watch:" + ids.guard, { "/auto": stopped }, { wait: "[data-panel=work]" });
+  const inWindow = (change) => ({ "/settings/window": (now) => ({ ...now, ...change(now) }) });
+  const login = { stage: "failed", error: "The code is not right" };
+  state("account-failed", "/?settings=accounts", inWindow(({ computers: c }) => ({ computers: { ...c, server: { ...c.server, accounts: { ...c.server.accounts, login } } } })));
+  const proposed = { setup: "sh setup.sh", verify: "", gates: [{ name: "test", command: "sh test.sh", why: "It is what the README says to run." }], at: ago(20) };
+  const proposal = (more) => inWindow(({ projects: p }) => ({ projects: { ...p, projects: p.projects.map((x) => ({ ...x, repos: x.repos.map((r) => ({ ...r, ...more })) })) } }));
+  state("proposal-ready", "/?settings=projects&settings-project=" + ids.project, proposal({ proposal: "ready", proposed }));
+  state("proposal-failed", "/?settings=projects&settings-project=" + ids.project, proposal({ proposal: "failed", proposed: { ...proposed, gates: [], error: "exit status 1" } }));
+  const tracker = { name: "production", kind: "sentry", url: "https://errors.example.com", secret_name: "ERRORS_TOKEN", guards: ["New error in production"], alerts: [{ ...bad, key: "guard:" + ids.guard, kind: "guard", fix: "token", name: "New error in production" }] };
+  state("connection-failed", "/?settings=connections/errors", inWindow(({ connections: c }) => ({ connections: { ...c, trackers: [tracker] } })));
+  const push = (subscriptions) => inWindow(({ notices: n }) => ({ notices: { ...n, push: { ...n.push, subscriptions } } }));
+  state("notices-off", "/?settings=notices", push([]), { notices: "off", whole: false });
+  state("notices-on", "/?settings=notices", push([{ endpoint: "https://push.example.com/one", service: "push.example.com", sent: ago(60) }]), { notices: "on", whole: false });
+  state("page-failed", "/tasks", { "/history": () => undefined }, { wait: "[data-app=new], [data-frame=new]" });
+  state("older-failed", "/pulls", { "/prs": (now) => ({ ...now, more: true, others: [] }), "/prs/merged": () => undefined }, { wait: "[data-older]" });
 
   // What is open can take the whole page, where its title is larger.
   for (const [name, at] of [
@@ -222,6 +246,7 @@ async function ready() {
     ...seed.tasks,
     merged: seed.tasks.first_pass ?? seed.tasks.done,
     repo: seed.repo,
+    project,
     note: seed.decision,
     guard: Object.values(seed.guards)[0],
     idea,
@@ -335,9 +360,17 @@ async function take(shot) {
         async (route) => {
           const real = await route.fetch().catch(() => undefined);
           const data = real?.ok() ? await real.json() : {};
-          await route.fulfill({ json: change(data) });
+          const json = change(data, new URL(route.request().url()));
+          await route.fulfill(json ? { json } : { status: 500, json: { error: "kamar could not read it" } });
         },
       );
+    if (shot.notices) {
+      await context.grantPermissions(["notifications"], { origin: BASE });
+      // Headless Chromium has no push service: whether this device takes notices is said for it.
+      await page.addInitScript((on) => {
+        PushManager.prototype.getSubscription = async () => (on ? { endpoint: "https://push.example.com/one", options: {} } : null);
+      }, shot.notices === "on");
+    }
     await page.goto(BASE + shot.at, { waitUntil: "domcontentloaded" });
     await page.locator(shot.wait).first().waitFor();
     await page.locator("[data-slot=loading]").first().waitFor({ state: "detached" });
@@ -361,20 +394,27 @@ async function take(shot) {
     }
     if (shot.open) await page.locator(shot.open).filter({ visible: true }).first().waitFor();
     if (shot.unfold) for (const fold of await page.locator("[data-settings] [data-fold][aria-expanded=false]").all()) await fold.click();
+    // A fold out of sight is scrolled to before it is pressed, and what was opened may stay halfway down.
+    if (shot.whole)
+      await page.evaluate(() => {
+        for (const el of document.querySelectorAll("[data-settings] *, [data-panel=work] *")) if (el.scrollTop) el.scrollTop = 0;
+      });
     await page.evaluate(() => document.fonts.ready);
     // What opens takes 120 ms, and a drawing that lasts would come out halfway.
     await page.waitForTimeout(400);
     const found = new Set(errors);
     const theme = await page.evaluate(() => document.documentElement.dataset.theme);
     if (theme !== scheme) throw new Error(`it came out ${theme}, not ${scheme}`);
-    for (let part = 1; part <= 9; part++) {
+    for (let part = 1; part <= 20; part++) {
       await page.screenshot({ path: join(EVID, `${file}${part > 1 ? "-" + part : ""}.png`) });
       for (const x of await page.evaluate(measure)) found.add(x);
       const more =
         shot.whole &&
         (await page.evaluate(() => {
-          const root = document.querySelector("[data-settings]") ?? document.querySelector("[data-panel=work]");
-          const goes = [...(root?.querySelectorAll("*") ?? [])].filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1);
+          const root = document.querySelector("[data-settings]") ?? document.querySelector("[data-panel=work]") ?? document.body;
+          // The columns of the board that are not on the screen of a phone go down too.
+          const here = (e) => ((b) => b.left < innerWidth && b.right > 1)(e.getBoundingClientRect());
+          const goes = [...root.querySelectorAll("*")].filter((e) => here(e) && /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1);
           const el = goes.sort((a, b) => b.clientHeight * b.clientWidth - a.clientHeight * a.clientWidth)[0];
           if (!el || el.scrollTop + el.clientHeight >= el.scrollHeight - 1) return false;
           el.scrollTop += el.clientHeight - 48;
