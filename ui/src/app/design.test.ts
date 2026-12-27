@@ -43,7 +43,7 @@ const others = import.meta.glob("../{components,pages}/**/*.tsx", { query: "?raw
 
 // shared are the pieces of the pages of before that the new app draws. NewTask is another, the only one left as it was.
 const shared = [
-  ...["KamarMark", "PageBoundary", "Toast", "pages/PageView"],
+  ...["KamarMark", "Lost", "PageBoundary", "Toast", "pages/PageView"],
   ...["ContextMenu", "Evidence", "HiddenSecret", "highlight", "MachinePicker", "Markdown", "MoveTask", "People", "PullDecision", "Select", "StopTask", "TaskSession", "Viewer"].map(
     (name) => "work/" + name,
   ),

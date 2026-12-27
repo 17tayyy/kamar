@@ -10,7 +10,7 @@ export function Lost() {
     <>
       <span>{t("live.signedOut")}</span>
       <button
-        className="shrink-0 cursor-pointer rounded-sm font-semibold underline underline-offset-2 outline-none focus-visible:outline-2 focus-visible:outline-current focus-visible:outline-offset-2"
+        className="shrink-0 cursor-pointer rounded-app-mark font-semibold underline underline-offset-2 outline-none focus-visible:outline-2 focus-visible:outline-current focus-visible:outline-offset-2"
         data-sign-in=""
         onClick={() => page.reload()}
         type="button"

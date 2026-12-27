@@ -4,7 +4,7 @@ import { Layer } from "~/app/Layer";
 import { field, focus, keycap, mainButton, plainButton } from "~/app/look";
 import { act, onTasks } from "~/data/act";
 import { api } from "~/data/api";
-import { draftOf, giveBack, setDraft, useDraft } from "~/data/drafts";
+import { draftOf, send, setDraft, useDraft } from "~/data/drafts";
 import type { TaskLine } from "~/data/work";
 import { t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -66,7 +66,7 @@ function Dialog({ asked: { tasks, done } }: { asked: Asked }) {
     const why = draftOf(key).trim();
     close();
     done?.();
-    setDraft(key, "");
+    const settle = send(key, why);
     const took = await act(() => Promise.all(tasks.map((x) => api(`/tasks/${x.id}/cancel`, { reason: why }))), {
       change: onTasks(
         tasks.map((x) => x.id),
@@ -75,7 +75,7 @@ function Dialog({ asked: { tasks, done } }: { asked: Asked }) {
       says: many ? tn("select.stopping", tasks.length) : running ? t("toast.stopping") : waits ? t("toast.cancelledWaiting") : t("toast.cancelled"),
       sub: many ? undefined : unmarked(task.task),
     });
-    if (!took && why) giveBack(key, why);
+    settle(took);
   }
 
   return (

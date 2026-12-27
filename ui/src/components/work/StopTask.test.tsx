@@ -54,6 +54,16 @@ test("the reason written stays when the window closes without stopping, and Ente
   expect(field()?.value).toBe("");
 });
 
+test("the reason is not lost when the page leaves before kamar answers", async () => {
+  vi.stubGlobal("fetch", () => new Promise(() => {}));
+  await ask();
+  await write("Not needed");
+  await act(async () => document.querySelector<HTMLElement>('[data-deed="stop-sure"]')!.click());
+  window.dispatchEvent(new Event("pagehide"));
+  expect(JSON.parse(sessionStorage.getItem("kamar.tabDrafts") || "[]")).toContainEqual(["stop:r1", "Not needed"]);
+  sessionStorage.clear();
+});
+
 test("the reason comes back to its field when kamar does not stop it", async () => {
   refuse = "it just ended";
   await ask();
