@@ -3,6 +3,7 @@
 package pausemenu
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/17tayyy/kamar/app/words"
@@ -41,6 +42,26 @@ func Paused(lang words.Lang, machine string, c Choice) (title, body string) {
 }
 func Resumed(lang words.Lang, machine string) (title, body string) {
 	return lang.Say(words.Started, "name", machine), ""
+}
+
+// Failed is what the app says when the line did not work, after failed: what kamar said or, when it said nothing, that it
+// did not answer in time or could not be run. What else is in out and in err, of the shell, of WSL or of the app, is for
+// the log.
+func Failed(lang words.Lang, failed words.Key, out string, err error) string {
+	why := lang.Say(words.KamarDidNotRun)
+	var late interface{ Timeout() bool }
+	if said := ofKamar(out); said != "" {
+		why = lang.Say(words.KamarSaid) + "\n" + said
+	} else if errors.As(err, &late) && late.Timeout() {
+		why = lang.Say(words.KamarLate)
+	}
+	return lang.Say(failed) + "\n\n" + why
+}
+
+// ofKamar is the error of kamar in what its line printed, which starts with its name.
+func ofKamar(out string) string {
+	_, said, _ := strings.Cut("\n"+out, "\nkamar: ")
+	return strings.TrimSpace(said)
 }
 
 func line(command, machine string, args []string) string {

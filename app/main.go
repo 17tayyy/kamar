@@ -465,19 +465,16 @@ func quit(app *application.App, within time.Duration) {
 }
 
 // haveKamar runs in this computer's kamar the line that pauses it or starts it again, by its name, and says it is done in
-// the words of done, or that it failed and what kamar said of it.
+// the words of done, or that it failed and why.
 func haveKamar(app *application.App, lang words.Lang, s settings, line func(machine string) string, failed words.Key, done func(machine string) (title, body string)) {
 	if !s.Worker || s.Machine == "" {
 		app.Dialog.Info().SetTitle("Kamar").SetMessage(lang.Say(words.NoWorkHere)).Show()
 		return
 	}
-	said, err := runKamar(line(s.Machine))
+	out, err := runKamar(line(s.Machine))
 	if err != nil {
-		log.Printf("pausing this computer or starting it: %v %s", err, said)
-		if said == "" {
-			said = err.Error()
-		}
-		app.Dialog.Error().SetTitle("Kamar").SetMessage(lang.Say(failed) + "\n\n" + lang.Say(words.KamarSaid) + "\n" + said).Show()
+		log.Printf("pausing this computer or starting it: %v, having printed %q", err, out)
+		app.Dialog.Error().SetTitle("Kamar").SetMessage(pausemenu.Failed(lang, failed, out, err)).Show()
 		return
 	}
 	title, body := done(s.Machine)

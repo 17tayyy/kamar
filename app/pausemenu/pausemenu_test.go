@@ -1,6 +1,8 @@
 package pausemenu
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -72,5 +74,46 @@ func TestTheAppSaysItsOwnWordsOnceItIsPaused(t *testing.T) {
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("the app says\n%s", strings.Join(got, "\n"))
+	}
+}
+
+type late struct{}
+
+func (late) Error() string { return "it took longer than 40s" }
+func (late) Timeout() bool { return true }
+
+func TestAPauseThatFailsIsToldInTheWordsOfTheApp(t *testing.T) {
+	gone := exec.Command(filepath.Join(t.TempDir(), "wsl.exe")).Run()
+	if gone == nil {
+		t.Fatal("a program that is not there runs")
+	}
+	said := func(what string) [2]string {
+		return [2]string{"What kamar said:\n" + what, "Lo que ha dicho kamar:\n" + what}
+	}
+	tooLate := [2]string{"kamar did not answer in time. See in Settings, Computers how it was left.",
+		"kamar no ha contestado a tiempo. Mira en Ajustes, Ordenadores cómo ha quedado."}
+	notRun := [2]string{"kamar could not be run on this computer. The reason is in the app's log, Kamar.log.",
+		"No se ha podido ejecutar kamar en este ordenador. El motivo está en el registro de la app, Kamar.log."}
+	for _, c := range []struct {
+		name, out string
+		err       error
+		want      [2]string
+	}{
+		{"kamar says why", `kamar: the server: kamar knows no computer named "desk"`, errors.New("exit status 1"), said(`the server: kamar knows no computer named "desk"`)},
+		{"kamar says why after the shell said something", "bash: warning: setlocale\nkamar: no server\nand more", errors.New("exit status 1"), said("no server\nand more")},
+		{"kamar says why and does not end", "kamar: no server", late{}, said("no server")},
+		{"it takes too long", "", late{}, tooLate},
+		{"it takes too long, as another error says", "", fmt.Errorf("pausing: %w", late{}), tooLate},
+		{"it ends without a word", "", errors.New("exit status 1"), notRun},
+		{"there is no WSL", "", gone, notRun},
+		{"there is no kamar in WSL", "bash: line 1: /home/user/.local/bin/kamar: No such file or directory", errors.New("exit status 127"), notRun},
+	} {
+		for i, l := range []words.Lang{words.English, words.Spanish} {
+			got := Failed(l, words.PauseFailed, c.out, c.err)
+			if want := l.Say(words.PauseFailed) + "\n\n" + c.want[i]; got != want {
+				t.Errorf("%s: says\n%s\nand not\n%s", c.name, got, want)
+			}
+			t.Logf("%s:\n%s", c.name, got)
+		}
 	}
 }

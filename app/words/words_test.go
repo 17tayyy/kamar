@@ -43,6 +43,8 @@ func TestTheAppSaysNothingButItsWords(t *testing.T) {
 			if call, ok := n.(*ast.CallExpr); ok {
 				if f, ok := call.Fun.(*ast.SelectorExpr); ok && f.Sel.Name == "Say" {
 					return false
+				} else if ok && f.Sel.Name == "Error" && len(call.Args) == 0 {
+					t.Errorf("%s: %s says the text of an error, which is in English and for the log", file, what)
 				}
 			}
 			if l, ok := n.(*ast.BasicLit); ok && l.Kind == token.STRING && regexp.MustCompile(`\pL{2}`).MatchString(l.Value) && l.Value != `"Kamar"` {

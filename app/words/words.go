@@ -59,6 +59,8 @@ const (
 	PauseFailed
 	StartFailed
 	KamarSaid
+	KamarLate
+	KamarDidNotRun
 	Paused
 	PausedOpen
 	PausedHour
@@ -111,10 +113,14 @@ var texts = [count]text{
 	QuitAnyway: {"Quit anyway", "Salir de todas formas"},
 	Stay:       {"Keep Kamar open", "Dejar Kamar abierto"},
 
-	NoWorkHere:     {"This computer does no work for kamar. Turn it on in Settings, Computers.", "Este ordenador no hace trabajos para kamar. Enciéndelo en Ajustes, Ordenadores."},
-	PauseFailed:    {"This computer could not be paused.", "No se ha podido pausar este ordenador."},
-	StartFailed:    {"This computer could not be started again.", "No se ha podido poner en marcha este ordenador."},
-	KamarSaid:      {"What kamar said:", "Lo que ha dicho kamar:"},
+	NoWorkHere:  {"This computer does no work for kamar. Turn it on in Settings, Computers.", "Este ordenador no hace trabajos para kamar. Enciéndelo en Ajustes, Ordenadores."},
+	PauseFailed: {"This computer could not be paused.", "No se ha podido pausar este ordenador."},
+	StartFailed: {"This computer could not be started again.", "No se ha podido poner en marcha este ordenador."},
+	KamarSaid:   {"What kamar said:", "Lo que ha dicho kamar:"},
+	KamarLate: {"kamar did not answer in time. See in Settings, Computers how it was left.",
+		"kamar no ha contestado a tiempo. Mira en Ajustes, Ordenadores cómo ha quedado."},
+	KamarDidNotRun: {"kamar could not be run on this computer. The reason is in the app's log, Kamar.log.",
+		"No se ha podido ejecutar kamar en este ordenador. El motivo está en el registro de la app, Kamar.log."},
 	Paused:         {"{name} is paused", "{name} está en pausa"},
 	PausedOpen:     {"Takes nothing until you start it again", "No coge nada hasta que lo pongas en marcha"},
 	PausedHour:     {"Takes nothing for 1 hour", "No coge nada durante 1 hora"},
