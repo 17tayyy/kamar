@@ -415,7 +415,7 @@ test("a proposal says why it does not open while the board cannot be read, and o
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => (down && url.endsWith("/board") ? Promise.reject(new Error("the network is down")) : now(url, init)));
   await open("/pulls?work=wait:proposal:x1");
   await settle(30);
-  expect(panel()!.querySelector('[role="alert"]')!.textContent).toContain("the network is down");
+  expect(panel()!.querySelector('[role="alert"]')!.textContent).toContain("This needs kamar to answer");
   down = false;
   await click(button("Try again", panel()!));
   await settle(30);

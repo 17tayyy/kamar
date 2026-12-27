@@ -1,7 +1,7 @@
 import { CornerDownRight } from "lucide-react";
 import { act, answered } from "~/data/act";
 import { api } from "~/data/api";
-import { giveBack, setDraft, useDraft } from "~/data/drafts";
+import { send as sendDraft, setDraft, useDraft } from "~/data/drafts";
 import type { TaskLine, TaskView } from "~/data/work";
 import { anyMachine, placeName } from "~/components/work/MachinePicker";
 import { whyText } from "~/work/format";
@@ -19,16 +19,15 @@ function useGoOn(task: TaskLine, onLeave?: () => () => void) {
   async function send() {
     const answer = text.trim();
     if (!answer) return;
-    setText("");
+    const settle = sendDraft(task.id, answer);
     const back = onLeave?.();
     const took = await act(() => api(`/tasks/${task.id}/answer`, { answer }), {
       change: answered(task.id),
       says: task.state === "waiting" ? t("ask.sent") : t("goOn.sent"),
       sub: task.task,
     });
-    if (took) return;
-    giveBack(task.id, answer);
-    back?.();
+    settle(took);
+    if (!took) back?.();
   }
   return { text, setText, send };
 }

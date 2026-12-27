@@ -53,6 +53,7 @@ export function Written({ label, value, save, done, lines, type = "text", mode, 
     "aria-label": label,
     autoComplete: "off",
     className: cn(field, "h-8 px-2.25 py-0 phone:h-app-touch", className),
+    "data-passing": "",
     onBlur: (e: FocusEvent<HTMLElement>) => {
       const wrote = now.current.typed !== undefined;
       keep();

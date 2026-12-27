@@ -21,12 +21,14 @@ import { focus, headline, mainButton, plainButton } from "./look";
 import { leaveField, PanelTop, useFocusBack } from "./PanelTop";
 import { usePressed } from "./pressed";
 import { settingsLink } from "./settingsNav";
+import { Missing, type Unanswered } from "./ThingPanel";
 import { box, H3, item as line } from "./WorkParts";
 
 interface Props {
   id: string;
   beside: Beside;
   data?: Auto;
+  failed?: Unanswered;
   phone: boolean;
   wide: boolean;
   setWide: (wide: boolean) => void;
@@ -34,7 +36,7 @@ interface Props {
 
 // AutoPanel is a scheduled task or a guard, open beside the page: what it says, what can be done with it and how its last
 // times went.
-export function AutoPanel({ id, data, beside: { page, known, at: place, list, address, closed, seen }, phone, wide, setWide }: Props) {
+export function AutoPanel({ id, data, failed, beside: { page, known, at: place, list, address, closed, seen }, phone, wide, setWide }: Props) {
   const at = list.findIndex((p) => isPlace(p, id));
   const step = (by: number) => {
     const next = at < 0 ? undefined : list[at + by];
@@ -97,6 +99,8 @@ export function AutoPanel({ id, data, beside: { page, known, at: place, list, ad
           <FileQuestion className="size-5" />
           <p>{t("auto.gone")}</p>
         </div>
+      ) : failed && !data ? (
+        <Missing retry={failed.retry} says={failed.why} />
       ) : (
         <Loading />
       )}

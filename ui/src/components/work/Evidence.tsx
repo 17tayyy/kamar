@@ -78,7 +78,7 @@ function EvidenceLog({ name, url }: { name: string; url: string }) {
   useEffect(() => {
     let live = true;
     fetch(url, { credentials: "same-origin" })
-      .then((res) => (res.ok ? res.text() : Promise.reject(new Error(res.statusText))))
+      .then((res) => (res.ok ? res.text() : Promise.reject(new Error(res.statusText || t("gate.unreachableTitle")))))
       .then(
         (body) => live && setText(body),
         () => live && setFailed(true),
