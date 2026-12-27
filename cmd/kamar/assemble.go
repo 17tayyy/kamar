@@ -25,6 +25,14 @@ import (
 // exec is how every command runs and publishes the tasks of this kamar: with f, as kamar.yaml says now of each
 // repository, and with the secrets and the pages this kamar keeps.
 func (k *kamar) exec(cfg *config.Live, f factory.Factory) queue.Exec {
+	k.store.Writes = func() store.Writing {
+		c := cfg.Get().Strange
+		w := store.Writing{Spanish: factory.Spanish(c.Language), Zone: time.Local}
+		if zone, err := time.LoadLocation(c.Zone); err == nil && c.Zone != "" {
+			w.Zone = zone
+		}
+		return w
+	}
 	f.Data = k.data
 	f.Address = func() string { return api.PublicAddress(cfg, k.data) }
 	f.Pages = func(id string) []factory.PageLink {

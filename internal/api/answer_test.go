@@ -315,7 +315,7 @@ func TestCancellingATaskInItsDecisionFromTheAppKeepsTheDevice(t *testing.T) {
 	k.pair()
 	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Add a flag"})
 	k.s.Store.Start(task.ID)
-	d, _ := json.Marshal(factory.ReviewerStop(2, "A reviewer found these problems:\n- [major] a.go:1: x\n"))
+	d, _ := json.Marshal(factory.ReviewerStop(2, "A reviewer found these problems:\n- [major] a.go:1: x\n", false))
 	report := `{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"NeedsHuman":true,"Why":"the reviewer still finds problems after 2 rounds","Decision":` + string(d) + `}`
 	if err := k.s.Store.Finish(task.ID, store.NeedsHuman, json.RawMessage(report), ""); err != nil {
 		t.Fatal(err)
@@ -336,7 +336,7 @@ func TestCancellingATaskThatWaitsForAPersonFromTheApp(t *testing.T) {
 	for _, state := range []store.State{store.NeedsHuman, store.Waiting} {
 		task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Add a flag"})
 		k.s.Store.Start(task.ID)
-		d, _ := json.Marshal(factory.ReviewerStop(4, "A reviewer found these problems:\n- [major] a.go:1: x\n"))
+		d, _ := json.Marshal(factory.ReviewerStop(4, "A reviewer found these problems:\n- [major] a.go:1: x\n", false))
 		report := `{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"NeedsHuman":true,"Why":"the reviewer still finds problems after 4 rounds","Decision":` + string(d) + `}`
 		if err := k.s.Store.Finish(task.ID, state, json.RawMessage(report), ""); err != nil {
 			t.Fatal(err)
