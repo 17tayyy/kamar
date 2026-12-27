@@ -28,9 +28,13 @@ note, which opens beside any page of the new app, from another, `GET /api/brain/
   an upload or an undoing; and `changes`, how many are of one note, also those that follow. In the page, «What has changed».
 - `brain-change`: `GET /api/brain/change/<seq>`: the `lines` a change took out and put in, and what it `can` be turned back with, `undo`
   or `back`; `POST /api/brain/change/<seq>/undo|back`. In a note, each of its changes unfolded.
+- `brain-health`: `view=health`, from `GET /api/brain/health` alone: how many notes agree with what they cite and «Check now»
+  (`POST /api/brain/check`, which goes on by itself), what kamar fixed in 7 days, the librarian with «Run it now» and «Undo», and
+  the skills of the computers. It is of all of the brain.
 - `brain-moved`: `/settings/brain?view=notes`, with `note=` or `find=`, and `/memory` open here in the new app, and so do
-  `/settings/brain?view=history`, with `change=` or not, and `/memory/changes/<seq>`, at what has changed; `/brain` opens
-  Settings › Brain in the app of before, with `view=changes` at its history.
+  `/settings/brain?view=history`, with `change=` or not, and `/memory/changes/<seq>`, at what has changed, and
+  `/settings/brain?view=health` and `/memory/week`, at how it stands; `/brain` opens Settings › Brain in the app of before, with
+  `view=changes` at its history.
 
 ## How to get to it (user POV)
 
@@ -87,6 +91,11 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
   `[data-fails=confused|repeated]` and `[data-fail-task=<id>]` in it.
 - **One request.** `$V browse brain "${ON[@]}" "click=[data-page=brain]" "wait=[data-brain] [data-row]"`: of the page, the server
   is only asked for `/api/brain`, and for `/api/brain/note` once a note opens.
+- **How it stands.** `"click=[data-brain-health]" "wait=[data-brain-health-page]"`, with `[data-sound]`, its `[data-value]`,
+  `[data-checked]` and `[data-failed]`; `[data-fixed] [data-row="<path>"]`; `[data-librarian]`, its `[data-when]`,
+  `[data-run=<when>]` and `[data-undo]`; `[data-skill=<name>]` and `[data-skill-text]`. `"click=[data-check]"`, then leave with
+  `"goto=/"` and come back: until it ends the button is off, and `$V api GET /brain/health` has `checking`; after, `at` is
+  newer. `"click=[data-run-now]" "wait=[data-run]"`, and `"click=[data-undo]" "wait=[data-undone]"` for a run that wrote.
 - **Search, filter and the keyboard.** `"fill=[data-brain-search]::quotes" "wait=[data-found]" "fill=[data-brain-search]::"
   "wait=[data-group]" "click=[data-brain-kind=pitfall]" "url=/brain" "click=[data-row] >> nth=0" "wait=[data-panel=work]" press=j press=k
   press=f "wait=[data-wide]" press=f press=Escape "gone=[data-panel=work]"`.
