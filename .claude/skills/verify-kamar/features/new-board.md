@@ -67,7 +67,7 @@ Preconditions:
 - **The inbox.** `"goto=/?view=notices" "url=/inbox"` is what a notification opens, and `"click=[role=tab] >> nth=0"
   "url=/inbox"` stays in it.
 - **The list.** `'click=role=button[name="List"]' "wait=[data-board=list]" sleep=200 shot=list "click=[data-project=<name>]"`.
-- **For any computer.** With `$V worker`, pause it (`$V api POST /machines/pause '{"name":"verify-worker"}'`) and queue a task with
+- **For any computer.** With `$V worker`, pause it (`$V api POST /machines/pause '{"machine":"verify-worker"}'`) and queue a task with
   `"machine":"any"`: its card says «All the computers are paused or off». Resume it and stop the worker by its `WORKER_PID`: a
   minute later, «All the computers are off».
 - **The phone.** With `VK_SIZE=390x844 VK_TOUCH=1`: `"wait=[data-tab=ended][aria-selected=true]" shot=ended

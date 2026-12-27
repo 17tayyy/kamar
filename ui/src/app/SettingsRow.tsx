@@ -73,11 +73,7 @@ export function Fold({ n, changed, open, setOpen, children }: { n: number; chang
           <span className="ms-2 text-app-mut text-app-sm">{[tn("set.foldedN", n), changed ? tn("set.changedN", changed) : t("set.unchanged")].join(" · ")}</span>
         </span>
       </button>
-      {open && (
-        <div data-folded="">
-          {children}
-        </div>
-      )}
+      {open && <div data-folded="">{children}</div>}
     </>
   );
 }
