@@ -452,7 +452,7 @@ function Release({ release: r, frame }: { release: HistoryRelease; frame: FrameD
 }
 
 const Nothing = ({ children, hint }: { children: string; hint?: string }) => (
-  <div className="mt-7 rounded-app-card border border-app-line2 border-dashed px-4 py-8 text-center text-app-mut" data-empty="">
+  <div className="mt-7 rounded-app-card border border-app-line2 border-dashed px-4 py-8 text-center text-app-mut first:mt-0" data-empty="">
     <p>{children}</p>
     {hint && <p className="mt-1 text-app-sm">{hint}</p>}
   </div>

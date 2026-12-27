@@ -40,7 +40,7 @@ Preconditions:
 - **Answer in words.** `"click=$NEXT >> role=button[name=/^Another answer/]" "fill=$NEXT textarea::adiós" "click=$NEXT >> role=button[name=\"Answer\"]" "wait=text=Answer sent"`
   sends at once, as the questions without a decision do.
 - **The reviewer's stop.** `$V browse stop goto=/tasks/$H "expect=$NEXT::The reviewer still finds problems" sleep=400 shot=stop`:
-  four options; «Open the PR as it is», «I'll look at it myself» and «Cancel the task» take no note, so they are
+  four options; «Open the PR as it is», «I'll look at it myself» and «Cancel the work» take no note, so they are
   disabled while the note has text. The seed's is in English, whatever the settings say. One kamar asks while it runs is in
   the language of `strange.language` at that time, and stays in it when the setting changes.
 - **Where it goes on.** `$V cli task-after-answer -- kamar task $A` says `queued`; within about 25 s

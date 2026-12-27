@@ -194,7 +194,7 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
   [data-do=cancel]' 'gone=[data-login]' shot=cancelled`. Then `$V api GET /settings/window | jq '.computers.machines[].accounts'`.
   Started again, the code `bad` ends in `[data-stage=failed]` with why and "Try again", and any other signs in.
 - **Computers.** With the worker: `VK_SIZE=1440x900 $V browse settings-computers $NEW 'goto=/pulls?settings=computers'
-  'wait=[data-row=computer-verify-worker]' sleep=400 shot=computers 'fill=[aria-label="Tasks at once on verify-worker"]::2' press=Enter
+  'wait=[data-row=computer-verify-worker]' sleep=400 shot=computers 'fill=[aria-label="Pieces of work at once on verify-worker"]::2' press=Enter
   'expect=[data-row=computer-verify-worker] [data-says=own]::How many at once is set here' 'click=[data-row=computer-verify-worker]
   [data-do=pause]' sleep=200 shot=pausing 'click=[data-do=pause-now]' 'wait=[data-row=computer-verify-worker] [data-says=paused]' sleep=300
   shot=paused 'click=[data-row=computer-verify-worker] [data-do=resume]' 'gone=[data-row=computer-verify-worker] [data-says=paused]'

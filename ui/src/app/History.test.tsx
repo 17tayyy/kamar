@@ -632,6 +632,8 @@ test("a history with nothing says so, with no bars and no filters", async () => 
   };
   await open();
   expect($("[data-empty]")?.textContent).toContain("Nothing has ended yet");
+  // It is the first of the page, and then begins where that of the other pages does.
+  expect($("[data-empty]")?.matches(".first\\:mt-0:first-child")).toBe(true);
   expect($("[data-bars]")).toBeNull();
   expect(all("[data-history-filter]")).toEqual([]);
 });
