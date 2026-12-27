@@ -260,7 +260,7 @@ func (s *Server) reportOf(t store.Task) (string, bool) {
 		if g, err := s.Store.GetGuard(t.Guard); err == nil {
 			return g.Name, true
 		}
-		return firstLine(t.Text, 80), true
+		return titleLine(t.Text, 80), true
 	case t.Schedule != "":
 		if by, err := s.Store.ScheduledBy(t.ID); err != nil || by == store.ByHand {
 			return "", false
@@ -268,7 +268,7 @@ func (s *Server) reportOf(t store.Task) (string, bool) {
 		if sc, err := s.Store.GetSchedule(t.Schedule); err == nil {
 			return sc.Name, true
 		}
-		return firstLine(t.Text, 80), true
+		return titleLine(t.Text, 80), true
 	}
 	return "", false
 }
@@ -282,11 +282,11 @@ func (n *newsPass) backlog(since time.Time) {
 	for _, t := range demoted {
 		before := t.Demoted.After
 		if b, err := n.Store.Glance(before); err == nil {
-			before = firstLine(b.Text, 80)
+			before = titleLine(b.Text, 80)
 		}
 		// Recommended carries how the task it went after ended, which the notice says in the device's language.
 		n.found(happening{Kind: hDemoted, Key: "demoted:" + t.ID + "@" + t.Demoted.At.UTC().Format(time.RFC3339), URL: "/tasks/" + t.ID, Task: t.ID,
-			Repo: repo.Name(t.Source), Project: n.projectOf(t.Source), Subject: firstLine(t.Text, 120), Detail: before, Recommended: string(t.Demoted.State)})
+			Repo: repo.Name(t.Source), Project: n.projectOf(t.Source), Subject: titleLine(t.Text, 120), Detail: before, Recommended: string(t.Demoted.State)})
 	}
 	asking, err := n.Store.Asking()
 	if err != nil {
@@ -302,7 +302,7 @@ func (n *newsPass) backlog(since time.Time) {
 			name = sc.Name
 		}
 		n.found(happening{Kind: hScheduled, Key: "scheduled:" + t.ID, URL: "/tasks/" + t.ID, Task: t.ID,
-			Repo: repo.Name(t.Source), Project: n.projectOf(t.Source), Subject: firstLine(t.Text, 120), Detail: name})
+			Repo: repo.Name(t.Source), Project: n.projectOf(t.Source), Subject: titleLine(t.Text, 120), Detail: name})
 	}
 }
 
@@ -357,7 +357,7 @@ func (n *newsPass) leaks() {
 		if a.Ref == "" {
 			h.URL = "/settings/repos/" + url.PathEscape(a.Source) + "/secrets"
 		} else if t, err := n.Store.Glance(a.Ref); err == nil {
-			h.Subject = firstLine(t.Text, 120)
+			h.Subject = titleLine(t.Text, 120)
 		}
 		n.stays[h.Key] = true
 		n.found(h)
@@ -466,7 +466,7 @@ func (n *newsPass) lookAtPulls() error {
 				continue
 			}
 			h := happening{Kind: hPull, Key: key, URL: "/pulls/" + p.Repo + "/" + strconv.Itoa(p.Pull.Number), Repo: repo.Name(p.Repo), Project: rp.InProject(),
-				Subject: fmt.Sprintf("#%d %s", p.Pull.Number, firstLine(p.Pull.Title, 120)), Task: p.TaskID, Pull: p.Pull.URL, Outcome: left}
+				Subject: fmt.Sprintf("#%d %s", p.Pull.Number, titleLine(p.Pull.Title, 120)), Task: p.TaskID, Pull: p.Pull.URL, Outcome: left}
 			switch {
 			case row.Red:
 				h.Outcome = watch.LeftFix
@@ -506,10 +506,10 @@ func (n *newsPass) decisions(cfg config.Config, p store.Pull, h *happening) (boo
 	}
 	qs := open[0].Questions
 	ask := qs[0].Ask
-	h.Count, h.Detail = len(qs), firstLine(ask.Question, 160)
+	h.Count, h.Detail = len(qs), titleLine(ask.Question, 160)
 	if ask.Recommended >= 1 && ask.Recommended <= len(ask.Options) {
 		o := ask.Options[ask.Recommended-1]
-		h.Recommended, h.Do, h.Instead = o.Label, o.Do, qs[0].Decision.Instead
+		h.Recommended, h.Do, h.Instead = unmarked(o.Label), o.Do, qs[0].Decision.Instead
 	}
 	return cfg.PullDecisions.Decide() == config.DecideRecommended && slices.ContainsFunc(qs, func(q watch.Question) bool {
 		return q.Answer == nil && q.Stuck == "" && q.Ask.Recommended != watch.OptionTalk
@@ -535,7 +535,7 @@ func (n *newsPass) unreadPulls(gone map[string]int) {
 		}
 		delete(n.news.unread, id)
 		n.found(happening{Kind: hPull, Key: pullNews(name, t.PRNumber, gone[id]), URL: pullPath(t.PRURL), Repo: repo.Name(t.Source), Project: n.projectOf(t.Source),
-			Subject: fmt.Sprintf("#%d %s", t.PRNumber, firstLine(t.Text, 120)), Task: id, Pull: t.PRURL, Outcome: watch.LeftChecks})
+			Subject: fmt.Sprintf("#%d %s", t.PRNumber, titleLine(t.Text, 120)), Task: id, Pull: t.PRURL, Outcome: watch.LeftChecks})
 	}
 }
 
