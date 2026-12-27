@@ -345,9 +345,9 @@ again.
 - "Do it now" says what came of it. While its task has not ended, how that is takes the place of the button and leads to it.
 - Deleting one is undone for some seconds, so it does not ask first.
 - With little room, as with one open, the names leave the week and how the last time went is left to the panel, and up to 480 px
-  wide so are the bars. A phone has the
-  switch, the name, its projects, "Asks you" or "Only tells" and when, and the week goes sideways. In the panel, each name
-  goes over its field. In its header, the chosen project is only its mark.
+  wide so are the bars, and the week goes sideways, each day as wide as its hour needs. A phone has the switch, the name,
+  its projects, "Asks you" or "Only tells" and when, and its week goes sideways too. In the panel, each name goes over its
+  field. In its header, the chosen project is only its mark.
 
 ## The brain
 
@@ -650,6 +650,8 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
 - One thing has one word. Doing again what did not work is "Try again", «Volver a intentarlo». What kamar passes over a
   change are its checks, «comprobaciones», never gates. Turning on and off are «Encender» and «Apagar».
   kamar is written in lower case, also at the start of a sentence, but for its app of Windows, which is Kamar there.
+- A setting names its choices as its list does, «de bajo a máximo» and «nunca», and not as `kamar.yaml` writes them. A group
+  of settings has another title than those in it.
 - Numbers carry their noun when they stand alone: "3 things wait for you".
 - Sentence case, no full stop in labels and buttons, no exclamation marks, no emoji.
 - Every text is in English and Spanish, in `ui/src/strings/`.

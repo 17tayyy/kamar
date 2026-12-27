@@ -130,7 +130,7 @@ const toggles = (pop: Pop, of: Pop, setPop: (pop: Pop) => void) => ({
 
 function Bar({ frame, pages, path, project, pop, setPop, onSearch, onIdea, noting }: Parts) {
   return (
-    <nav aria-label="Kamar" className="flex w-app-side shrink-0 flex-col" id="sidebar">
+    <nav aria-label="kamar" className="flex w-app-side shrink-0 flex-col" id="sidebar">
       <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto py-3 ps-2.5 pe-2 [scrollbar-width:none]">
         <div className="mb-2 flex h-app-row shrink-0 items-center gap-2.25 px-2 font-semibold text-sm">
           <KamarMark className="size-4.5" />

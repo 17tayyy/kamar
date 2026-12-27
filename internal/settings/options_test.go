@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -600,4 +601,18 @@ func mustEvery(t *testing.T, live *config.Live) map[string]any {
 		t.Fatal(err)
 	}
 	return v
+}
+
+// What a setting says in Spanish names its choices as the app shows them. Only in brackets is one as kamar.yaml writes it.
+func TestSpanishNamesNoChoiceInEnglish(t *testing.T) {
+	written := regexp.MustCompile(`(?i)\b(low|max|off|gates?|setups?)\b`)
+	brackets := regexp.MustCompile(`\([a-z_]+\)`)
+	for _, o := range Options {
+		if o.Section == "" {
+			continue
+		}
+		if in := written.FindString(brackets.ReplaceAllString(o.Es.Label+" "+o.Es.Says+" "+o.Es.Desc, "")); in != "" {
+			t.Errorf("%s says %q in Spanish", o.Key, in)
+		}
+	}
 }

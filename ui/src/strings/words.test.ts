@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import shared from "../i18n.ts?raw";
 import * as auto from "./auto";
 import * as board from "./board";
 import * as brain from "./brain";
@@ -77,4 +78,37 @@ test.each([
 
 test("the new app never says Reintentar", () => {
   for (const [key, says] of wordsOf("es")) expect(says, key).not.toMatch(/reintentar/i);
+});
+
+// The files the new app is made of: its own and, from them, what it shares with the app of before.
+const sources = import.meta.glob(["../**/*.{ts,tsx}", "!../**/*.test.*", "!../pages/**", "!../strings/**", "!../i18n.ts", "!../router.tsx"], {
+  query: "?raw",
+  import: "default",
+  eager: true,
+}) as Record<string, string>;
+
+function filesOfNewApp(): string[] {
+  const at = new Set<string>();
+  const left = Object.keys(sources).filter((file) => file.startsWith("../app/"));
+  for (let file = left.pop(); file; file = left.pop()) {
+    if (at.has(file)) continue;
+    at.add(file);
+    for (const [, from] of sources[file].matchAll(/(?:from|import\() ?"([~.][^"]+)"/g)) {
+      const base = new URL(from.replace(/^~\//, "/"), "file://" + file.replace("..", "")).pathname;
+      left.push(...[".ts", ".tsx"].map((end) => ".." + base + end).filter((name) => name in sources));
+    }
+  }
+  return [...at].map((file) => sources[file]);
+}
+
+test("kamar is in lower case in what the new app shows, but for its app of Windows", () => {
+  const shown = filesOfNewApp().join("\n");
+  expect(shown).toContain('t("broken.text")');
+  // Those of i18n.ts are not exported by language.
+  const common = [...(shared as string).matchAll(/^ {2}"([\w.]+)": "(.*)",$/gm)].map(([, key, says]) => [key, says]);
+  const texts = [...common, ...files.flatMap((of) => [...Object.entries(of.en), ...Object.entries(of.es)])];
+  expect(texts.length).toBeGreaterThan(common.length * 2);
+  for (const [key, says] of texts) if (key !== "set.windows" && key !== "app.updateStuck" && shown.includes(`"${key}"`)) expect(says, key).not.toMatch(/\bKamar\b/);
+  // Those whose key is put together as it runs go by how it starts.
+  for (const [key, says] of [...wordsOf("en"), ...wordsOf("es")]) if (key !== "set.windows" && !key.startsWith("notify.")) expect(says, key).not.toMatch(/\bKamar\b/);
 });

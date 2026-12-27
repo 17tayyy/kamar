@@ -12,7 +12,7 @@ import { usePhone } from "~/work/phone";
 import { Bars, Dot, Projects, StartChip, Switch } from "./AutoBits";
 import { actionsOfAuto, dateOf, dayText, hourOf, runSays, switchOn, whenSays } from "./autoView";
 import { BoardMenu } from "./BoardMenu";
-import { focus, iconButton, mainButton } from "./look";
+import { focus, heading, iconButton, mainButton } from "./look";
 
 const box = "overflow-hidden rounded-app-card border border-app-line bg-app-card shadow-app";
 const weekday = new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" });
@@ -54,11 +54,15 @@ function Week({ week, data }: { week: AutoDay[]; data: Auto }) {
   const of = new Map(data.schedules.map((s) => [s.id, s]));
   const daily = ({ when: { kind, days, every } }: AutoSchedule) => (kind === "week" ? days?.length === 7 : kind === "every" && (every === "1d" || !!every?.endsWith("h")));
   return (
-    <section aria-label={t("auto.week")} className={cn(box, "grid grid-cols-7 phone:flex phone:overflow-x-auto [scrollbar-width:none]")} data-week="">
+    <section
+      aria-label={t("auto.week")}
+      className={cn(box, "grid grid-cols-7 @max-[480px]:flex @max-[480px]:overflow-x-auto phone:flex phone:overflow-x-auto [scrollbar-width:none]")}
+      data-week=""
+    >
       {week.map((d, i) => (
         <div
           className={cn(
-            "relative flex min-h-23 min-w-0 flex-col gap-1 border-app-line border-s px-1.75 pt-2 pb-2.25 first:border-s-0 phone:shrink-0 phone:basis-29.5",
+            "relative flex min-h-23 min-w-0 flex-col gap-1 border-app-line border-s px-1.75 pt-2 pb-2.25 first:border-s-0 @max-[480px]:shrink-0 @max-[480px]:basis-20 phone:shrink-0 phone:basis-29.5!",
             !i && "bg-app-soft",
           )}
           data-day={d.day}
@@ -92,7 +96,7 @@ function Row({ item, today, frame }: { item: AutoItem; today: string; frame: Fra
   return (
     <div
       aria-current={work === id || from === id || undefined}
-      className="relative grid w-full cursor-pointer grid-cols-[34px_minmax(0,1.5fr)_84px_minmax(0,1fr)_28px] items-center gap-3 border-app-line border-b py-2.75 ps-3.5 pe-2.5 last:border-b-0 hover:bg-app-hov aria-[current=true]:bg-app-sel @max-[760px]:grid-cols-[34px_minmax(0,1fr)_84px_28px] @max-[480px]:grid-cols-[34px_minmax(0,1fr)_28px] phone:grid-cols-[38px_minmax(0,1fr)_44px]! phone:gap-2.75 phone:py-2 phone:ps-3.25 phone:pe-1"
+      className="relative grid w-full cursor-pointer grid-cols-[34px_minmax(0,1.5fr)_84px_minmax(0,1fr)_28px] items-center gap-3 border-app-line border-b py-2.75 ps-3.5 pe-2.5 last:border-b-0 hover:bg-app-hov aria-[current=true]:bg-app-sel @max-[760px]:grid-cols-[34px_minmax(0,1fr)_84px_28px] @max-[480px]:grid-cols-[34px_minmax(0,1fr)_28px] @max-[480px]:gap-2 @max-[480px]:ps-2.5 @max-[480px]:pe-1 phone:grid-cols-[38px_minmax(0,1fr)_44px]! phone:gap-2.75! phone:py-2 phone:ps-3.25! phone:pe-1"
       data-row={id}
       {...contextMenu(menu)}
       onClick={(e) => {
@@ -151,7 +155,7 @@ function List({ title, sub, items, today, frame }: { title: string; sub: string;
   if (!items.length) return null;
   return (
     <section>
-      <h2 className="mt-7 mb-2.25 flex items-center gap-2 font-semibold phone:text-app-touch">
+      <h2 className={heading}>
         {title}
         <span className="font-normal text-app-mut">{sub}</span>
       </h2>

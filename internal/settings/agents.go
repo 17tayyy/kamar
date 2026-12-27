@@ -57,9 +57,9 @@ func agentOptions() []Option {
 			Option{Key: "agents." + name + ".effort", Page: PageFactory, Advanced: true,
 				Section: SectionAgents, Folded: folded, Takes: oneOf(config.Efforts...),
 				En: Text{Label: "Effort of " + txt.en, Says: says.enEffort, Default: def.Effort,
-					Desc: fmt.Sprintf("The effort of %s, from low to max. More effort spends more of the plan on each run.", txt.enDoes)},
+					Desc: fmt.Sprintf("The effort of %s, from low to maximum. More effort spends more of the plan on each run.", txt.enDoes)},
 				Es: Text{Label: "Esfuerzo " + txt.es, Says: says.esEffort, Default: def.Effort,
-					Desc: fmt.Sprintf("El esfuerzo, de low a max, con el que corre %s. Más esfuerzo gasta más plan en cada ejecución.", txt.esDoes)}})
+					Desc: fmt.Sprintf("El esfuerzo, de bajo a máximo, con el que corre %s. Más esfuerzo gasta más plan en cada ejecución.", txt.esDoes)}})
 	}
 	return out
 }

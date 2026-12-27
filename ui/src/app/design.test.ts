@@ -55,3 +55,9 @@ test("beside something open, the facts of a row leave before its title does", ()
   // The words of a pull request that goes in on its own are the longest: they go by the title, and leave as the rest.
   expect(row).toContain('<span className="min-w-20 flex-1 truncate text-app-mut text-app-sm @max-[600px]:hidden" title={t("prs.waits")}>');
 });
+
+test("beside something open, the week goes sideways before what it says goes out of its day", () => {
+  const auto = files["./Auto.tsx"];
+  expect(auto).toContain("@max-[480px]:flex @max-[480px]:overflow-x-auto");
+  expect(auto).toContain("@max-[480px]:shrink-0 @max-[480px]:basis-20");
+});

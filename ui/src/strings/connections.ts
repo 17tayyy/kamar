@@ -139,7 +139,7 @@ export const en = {
   "app.download": "Download",
   "app.installHint":
     "Open Kamar.exe once and it installs itself for you: in the Start menu and among your apps, starting with Windows in the tray. Windows warns the first time, as the app is not signed: More info, then Run anyway.",
-  "app.noAnswer": "The desktop app does not answer this page. Update it from Kamar's settings in your browser, quit it from the tray and open the new one.",
+  "app.noAnswer": "The desktop app does not answer this page. Update it from kamar's settings in your browser, quit it from the tray and open the new one.",
   "app.noBridge": "This window cannot reach the desktop app to update it",
   "app.none": "This kamar has no desktop app",
   "app.noneWhy": "Kamar's server could not say which desktop app it has: {why}",
@@ -491,7 +491,7 @@ export const es: Record<keyof typeof en, string> = {
   "app.download": "Descargar",
   "app.installHint":
     "Abre Kamar.exe una vez y se instala sola: en el menú Inicio y entre tus aplicaciones, y arranca con Windows en la bandeja. Windows avisa la primera vez porque la app no está firmada: «Más información» y luego «Ejecutar de todas formas».",
-  "app.noAnswer": "La app de escritorio no contesta a esta página. Descarga la última desde los ajustes de Kamar en tu navegador, ciérrala desde la bandeja y abre la nueva.",
+  "app.noAnswer": "La app de escritorio no contesta a esta página. Descarga la última desde los ajustes de kamar en tu navegador, ciérrala desde la bandeja y abre la nueva.",
   "app.noBridge": "Esta ventana no puede llegar a la app de escritorio para actualizarla",
   "app.none": "Este kamar no trae la app de escritorio",
   "app.noneWhy": "El servidor de kamar no pudo decir qué app de escritorio tiene: {why}",
