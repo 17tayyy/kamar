@@ -94,3 +94,6 @@ Nothing of this was changed.
    the rows under them.
 5. **What is decided on a page of before.** "Decide it", in what waits for the user, still opens the proposals of kamar
    there. Recommended: leave it until that page has its place in the new app, which is new work.
+6. **The windows that are still those of before.** Stopping a task, moving it to another computer, starting it at a time and
+   writing one, and the questions of a pull request inside its panel, are the pieces of the app of before, with text of
+   14 px and its corners. Recommended: draw them again with the pieces of the new app, in a change of its own.
