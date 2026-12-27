@@ -1430,6 +1430,41 @@ type taskView struct {
 	SecretLeaks   []secretproxy.Leak `json:"secret_leaks,omitempty"`
 	// Unpushed says the task needs a person because kamar could not push its branch: publish_task pushes it again.
 	Unpushed bool `json:"unpushed,omitempty"`
+	// Unopened says GitHub failed as kamar opened its pull request, which it lacks: publish_task opens it.
+	Unopened bool `json:"unopened,omitempty"`
+}
+
+// What a task that ended lacks because kamar could not publish it.
+const (
+	LacksPull   = "pull"
+	LacksBranch = "branch"
+)
+
+// Lacks is what a task that ended lacks on GitHub and publish_task gives it: its pull request, or its branch when kamar
+// could not push it; nothing for one that lacks neither.
+func (s *Server) Lacks(t store.Task) string {
+	opening := reason.Is(t.Error, reason.Publishing)
+	if t.State == store.Done && opening && t.PRURL == "" {
+		return LacksPull
+	}
+	if t.State != store.NeedsHuman || !opening && !reason.Is(t.Error, reason.UpdatingPull) {
+		return ""
+	}
+	if len(t.Report) == 0 {
+		// A list has no report, and only it says whether the push failed.
+		whole, err := s.Store.Get(t.ID)
+		if err != nil {
+			return ""
+		}
+		t = whole
+	}
+	switch r, _ := report(t); {
+	case r.Unpushed != nil:
+		return LacksBranch
+	case opening && t.PRURL == "":
+		return LacksPull
+	}
+	return ""
 }
 
 // learnedView is a note a task learned and what came of it: kept, written in the brain at path by kamar on its own
@@ -1640,6 +1675,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	v.SecretsRead, v.SecretsHosted, v.SecretLeaks = r.ReadSecrets, r.HostedSecrets, r.Leaks
 	// A task cancelled after its push failed has no branch to push again.
 	v.Unpushed = r.Unpushed != nil && t.State == store.NeedsHuman
+	v.Unopened = s.Lacks(t) == LacksPull
 	var byKamar map[int]bool
 	if replies, err := s.Store.RepliesOf(t.ID); err == nil {
 		byKamar = metrics.ByKamar(r.Rounds, replies)
