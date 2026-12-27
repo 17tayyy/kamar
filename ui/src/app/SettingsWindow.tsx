@@ -434,7 +434,7 @@ function defaultOf(s: SettingNow): string {
   const { unit, default: words } = wordsOf(s);
   const v = s.default;
   // Its words may be the value as kamar.yaml has it, which its list says by a name.
-  if (words && words !== v) return words;
+  if (words && words !== v) return words[0].toLowerCase() + words.slice(1);
   if (typeof v === "boolean") return t(v ? "opt.on" : "opt.off").toLowerCase();
   if (s.key === "notify.summary") return t("opt.off").toLowerCase();
   if (Array.isArray(v)) return v.map((x) => choiceName(s.key, String(x))).join(", ") || t("opt.none");
