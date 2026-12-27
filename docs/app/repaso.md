@@ -10,13 +10,13 @@ names them; the one of before has `before-` in front. They are evidence of a cha
 with its parts, were taken from the same demo data. Those of a screen that did not work, that runs or that lacks a key, the
 empty ones and the long ones have answers made for the picture.
 
-They were looked at one by one, at their real size: all the settings, in light, in dark and on a phone in the two languages;
-what did not work; every page in light, on a phone, at 1024 and beside a panel, and most in dark; every panel in light with
-its tabs and on the whole page; every window; every panel in dark and in English on a phone; and the empty and the long pages on a phone and, in light or
-in dark, on a computer. The rest were looked at only in part one by one, and otherwise in sheets, several at a time, with
-what the script measures in each: what is further down in the panels in dark and in English, and the other theme of the
-empty and the long pages.
-Safari, a real phone and the real GitHub, Linear and Claude are not in it.
+They were looked at one by one, at their real size: all the settings, in light, in dark and on a phone in the two
+languages; what did not work; every page in light, on a phone, at 1024 and beside a panel, and most in dark; every
+panel in light with its tabs and on the whole page; every window; every panel in dark and in English on a phone; and
+the empty and the long pages on a phone and, in light or in dark, on a computer. The rest were looked at only in part
+one by one, and otherwise in sheets, several at a time, with what the script measures in each: what is further down in
+the panels in dark and in English, and the other theme of the empty and the long pages. Safari, a real phone and the
+real GitHub, Linear and Claude are not in it.
 
 ## In more than one place
 
