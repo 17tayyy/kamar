@@ -440,6 +440,13 @@ test("a phone has the filter in its top", async () => {
   expect(inGroup("yours")).toHaveLength(3);
 });
 
+test("on a phone, where its line is cut, a merged one says first whether it is out", async () => {
+  phone = true;
+  await open();
+  expect(line("acme/shop/10")).toBe("10 · To be released · Went in on its own");
+  expect(line("acme/shop/11")).toBe("11 · A person merged it");
+});
+
 const menuOfPanel = async () => {
   await click(panel()!.querySelector('header [aria-haspopup="menu"]'));
   return [...document.querySelectorAll<HTMLElement>("[data-does]")].map((b) => b.dataset.does);

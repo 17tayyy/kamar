@@ -28,9 +28,13 @@ export function missOf({ code, detail = "" }: { code: string; detail?: string })
   return code === "size" ? t("inbox.am.no.size", { lines, max }) : t(`inbox.am.no.${code}` as Key, { path: detail, state: detail });
 }
 
-// lineOf is the one sentence a row says.
-export function lineOf(r: PrRow): string {
-  if (r.state === "merged") return [t(r.alone ? "prs.alone" : "prs.person"), r.ships && t(`prs.${r.ships}`), undoneOf(r)].filter(Boolean).join(" · ");
+// lineOf is the one sentence a row says. On a phone it is cut, so a merged one says first where it is.
+export function lineOf(r: PrRow, phone = false): string {
+  if (r.state === "merged") {
+    const who = t(r.alone ? "prs.alone" : "prs.person");
+    const where = [undoneOf(r), r.ships && t(`prs.${r.ships}`)];
+    return (phone ? [...where, who] : [who, ...where.reverse()]).filter(Boolean).join(" · ");
+  }
   if (r.task_state === "queued") return t("prs.queued");
   if (r.task_state === "waiting") return t("prs.asks");
   if (r.task_state === "stopping") return t("prs.stopping");
@@ -108,7 +112,7 @@ function Row({ row: r, group, frame, open }: { row: PrRow; group: PrGroup; frame
   );
   const says = (
     <span className="min-w-0 truncate" data-line="">
-      {[r.number, lineOf(r)].filter(Boolean).join(" · ")}
+      {[r.number, lineOf(r, phone)].filter(Boolean).join(" · ")}
     </span>
   );
   const when = (

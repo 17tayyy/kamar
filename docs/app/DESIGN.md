@@ -271,7 +271,7 @@ again.
 - Each one is in one group, in this order, and a group with nothing is not there: those that wait for the user's OK, other
   people's, those kamar goes on with and the merged ones. The drafts of other people go last, and the robots' in one line.
 - A row says one thing: what it lacks to go in on its own, or else the first sentence of its brief, or else who opened it.
-  On a phone it takes one line and is cut.
+  On a phone it takes one line and is cut, so a merged one says first whether it is out and then how it went in.
 - Up to 600 px wide, as with one open, a row leaves out its lines, its risk, what it overlaps with and the checks that pass.
   Those that do not pass stay, as their icon.
 - The merged ones of today and yesterday go together, with how many they are. The days before come on going down, under
