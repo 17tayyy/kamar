@@ -57,6 +57,16 @@ export const prose = "wrap-anywhere text-[length:inherit] text-app-fg2 leading-[
 export const field =
   "block w-full resize-none rounded-app-row border border-app-line bg-app-card px-2.75 py-2 leading-normal outline-none placeholder:text-app-mut focus:border-app-mut phone:text-base";
 
+// Unread says that something did not come: first in the words of the app, and then as who did not give it said it.
+export function Unread({ why }: { why: string }) {
+  return (
+    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <span className="text-app-fg2">{t("detail.unread")}</span>
+      <span className="text-app-mut text-app-sm wrap-anywhere">{why}</span>
+    </span>
+  );
+}
+
 export function H3({ children, more }: { children: ReactNode; more?: ReactNode }) {
   return (
     <h3 className="mt-5.5 mb-2 flex items-center gap-1.75 font-semibold text-app-sm phone:text-sm">

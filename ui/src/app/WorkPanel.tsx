@@ -55,7 +55,7 @@ import {
   waitOf,
   type Deed,
 } from "./workActions";
-import { Ask, field, H3, Notes, Proofs, Rail, Rounds, Secret, Summary, tabsOf, type Choose, type Tab } from "./WorkParts";
+import { Ask, field, H3, Notes, Proofs, Rail, Rounds, Secret, Summary, tabsOf, Unread, type Choose, type Tab } from "./WorkParts";
 
 // The session loads apart, so as not to weigh on the rest of the app.
 const session = () => import("~/components/work/TaskSession");
@@ -391,7 +391,7 @@ function Failed({ path, why }: { path?: string; why: string }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-app-mut" role="alert">
       <Icon className="size-5" />
-      <p className="wrap-anywhere">{why}</p>
+      <p>{path ? <Unread why={why} /> : why}</p>
       {path && (
         <button className={cn(plain, focus)} onClick={() => again(path)} type="button">
           {t("gate.retry")}

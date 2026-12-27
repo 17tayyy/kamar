@@ -532,7 +532,7 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
 - A setting is a row: its name, one sentence in `app-mut` and its control at the right, under them on a phone when it does
   not fit. A list of lines goes under them, as wide as the row. The sentence is its own in kamar's catalog, of 90
   letters at most: what it changes, as one would say it. A folded one has the first that kamar says of it.
-- One that is not as kamar comes says what it comes with. One that does nothing while another is off is dimmed.
+- One that is not as kamar comes says what it comes with, by the name its list gives it. One that does nothing while another is off is dimmed.
 - The control is a switch, a list to choose from, the few kinds to press or a field. A model is chosen among the usual
   ones, and "Other…" gives the field to write it; left with nothing written, it is the list again.
 - A press is saved at once, and what is written once its field is left, also by closing the window. The first `Esc` in a
@@ -641,6 +641,7 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
 - It opens with what the device kept of the last answer and changes by itself once kamar answers.
 - With nothing kept, kamar's mark turns in the place of the whole page, after 150 ms so that it does not flash.
 - When kamar does not answer, or answers with an error, what is shown stays, and a line on top says that it may be old.
+- With nothing to show, it says that it did not load in the words of the app, and the error under it as it came.
 - When the frame has nothing to show and kamar answers with an error, a message says why, with a way to try again and one
   to go back to the old app.
 

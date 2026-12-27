@@ -18,6 +18,10 @@ one by one, and otherwise in sheets, several at a time, with what the script mea
 the panels in dark and in English, and the other theme of the empty and the long pages. Safari, a real phone and the
 real GitHub, Linear and Claude are not in it.
 
+Using the app afterwards showed two more, which no picture had: what a setting came with, once it is changed, and a
+conversation that GitHub does not give. The script takes them since, 21 pictures more, and the first ones were looked at
+in Spanish and in light.
+
 ## In more than one place
 
 | What was wrong | Where | What was done | Picture |
@@ -32,6 +36,7 @@ real GitHub, Linear and Claude are not in it.
 | The text of an agent was 14 px, between lines of 13 px on a computer and of 15 px on a phone | A work, a pull request and an issue | It has the size of what is around it | `panel-ready-light`, `panel-issue-light`, `panel-asks-phone` |
 | What is 0 was said | "0 running" in the header of the board, "0" in a note that no work has had, "0 notes" in an empty brain | It is left out | `board-columns-empty-light`, `brain-light`, `brain-empty-light` |
 | "gates" and "setups" in the texts of the settings | The most rounds of a task, the memory of the server and what Linux stops first | «Comprobaciones» and «preparaciones», and "checks" and "preparations" | `settings-agents-light`, `settings-computers-light-2` |
+| What did not come was said only as the server said it: `github: reading …: 404 {"message":"Not Found",…}` | The conversation and the changes of a pull request, the changes of a note, and the panel of a work or of a note | "This did not load", «Esto no se ha cargado», and under it the error, as a page that did not come has it. A test holds it | `state-talk-failed-phone` |
 | The empty bars of the risk were not seen on the row that is open | The list of the board and the pull requests | They are darker there | `prs-beside-light` |
 | kamar with a capital in the middle of a sentence, or at the start of one | The projects, the notices, the connections, a note that waits for its reviewer, a page that broke, the new version | In lower case everywhere but in the name of its app of Windows. A test holds it over all that the new app shows | `state-proposal-ready-light`, `state-notices-off-light`, `state-page-failed-light` |
 | Words of kamar.yaml in Spanish texts: «de low a max», «u off» | The effort of each agent, the morning summary | «De bajo a máximo» and «o nunca», the names their lists have, held by a test | `settings-agents-light-3`, `settings-notices-light-3` |
@@ -56,7 +61,7 @@ real GitHub, Linear and Claude are not in it.
 | Notices | The notices of a device were turned on with «Activar» and shown as «Encendidos». «Webhook» and «Notificaciones del sistema» came twice, as the title of a group and as its only setting | «Encender» and «Apagar», held by a test. One group for the two, «Por otras vías» | `state-notices-off-light`, `state-notices-on-light`, `settings-notices-light-4` |
 | Devices | Nothing | | |
 | Projects | The capital of above, in the proposal and when one is taken out, and the corner of a box when adding one | As above | `state-proposal-ready-light`, `state-proposal-failed-light` |
-| Agents | The lists of its fields, "gates" and «de low a max», as above. Three texts name a page of the app of before: question 2 | As above | `settings-agents-light`, `settings-agents-light-3` |
+| Agents | The lists of its fields, "gates" and «de low a max», as above. Three texts name a page of the app of before: question 2. Once a model or an effort is changed, what it came with was said as kamar.yaml has it, «De fábrica: medium» and `claude-opus-5-5`, under a list that says «Medio» and Opus 5.5 | As above. It is said by the name of its list, held by a test | `settings-agents-light`, `settings-agents-light-3`, `state-changed-agents-light` |
 | Automatic | Nothing | | |
 | Accounts | "Try again", as above. A chip that says no state had other colors than in the rest of the app | As above, and the neutral chip of the rest | `state-account-failed-light` |
 | Computers | The neutral chip of a paused one, as in the accounts, and "gates" and "setups", as above | As there | `settings-computers-light-2` |

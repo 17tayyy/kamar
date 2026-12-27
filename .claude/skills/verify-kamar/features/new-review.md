@@ -11,7 +11,8 @@ What was found the last time, and what was left as a question, is in `docs/app/r
   board is a screen for each column: `board-ideas`, `board-issues`, `board-working` and `board-waiting`.
 - `review-states`: what the seed never has, in Spanish at both sizes and in English on a phone (`state-`): a guard that
   stopped, an account that did not sign in, the proposal for a project ready and failed, a connection with an error, the
-  notices of this device on and off, a page that did not load and older pull requests that did not come.
+  notices of this device on and off, and a page, older pull requests and a conversation that did not come. And the sections of
+  the settings with every one of them changed (`state-changed-`), which is when each says what it came with.
 - `review-settings`: the nine sections of the settings, with their folds open, also in English on a phone.
 - `review-panels`: an idea, an issue, a work under way, one that asks, one that lacks a key, a pull request to review with
   each of its tabs, one that did not work out, a merged one, someone else's, a note, a scheduled task and a guard, also in
@@ -35,7 +36,7 @@ Preconditions: `$V launch` and `$V doctor`. The switch of the new app is not nee
 - **All of them.** `$V shots`. They come out in the evidence as `<name>-<look>.png`, where the look is `light`, `phone`,
   `mid`, `phone-en`, `dark` or `phone-dark`. What does not fit, of a page, a panel or a section, goes on in `-2`, `-3` and
   so on, from its top to its end: look at all of them. It ends with an error, and names them, when one could not be
-  taken. It is some 250 pictures and two minutes, or four with a build or tests under way: leave it in the background.
+  taken. It is some 270 pictures and two minutes, or four with a build or tests under way: leave it in the background.
 - **Some of them.** `$V shots --only '^board-list|^panel-ready'`, a regular expression over `<name>-<look>`.
 - **The ones of before.** Take them with `--as before`, which puts `before-` in front of each name, from a checkout of the
   commit the branch comes from: `git worktree add --detach <folder> <base>`, copy this skill's `bin/` there, launch there

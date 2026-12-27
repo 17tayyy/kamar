@@ -323,6 +323,24 @@ test("going through them only passes by those that wait for the user", async () 
   expect(panel()?.dataset.work).toBe("t2");
 });
 
+test("a conversation that did not come says so in the words of the app, and then as GitHub did", async () => {
+  const fetched = globalThis.fetch;
+  const path = "/pulls/acme/shop/4/activity";
+  let down = true;
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) =>
+    url === "/api" + path && down ? Response.json({ error: "github: reading acme/shop#4: 404" }, { status: 502 }) : fetched(url, init),
+  );
+  await open("/pulls?work=acme/shop/4");
+  await settle(20);
+  await click($('[data-work-tab="talk"]'));
+  const said = $("[data-talk] [role=alert]")!;
+  expect([...said.querySelectorAll("span > span")].map((s) => s.textContent)).toEqual(["This did not load", "github: reading acme/shop#4: 404"]);
+  down = false;
+  await click(said.querySelector("button"));
+  await settle(20);
+  expect($("[data-talk]")?.textContent).toContain("Looks fine");
+});
+
 test("the conversation of someone else's is read, commented and approved, and what is written is not lost", async () => {
   await open("/pulls?work=acme/shop/4");
   await settle(20);

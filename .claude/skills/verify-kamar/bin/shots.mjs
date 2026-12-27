@@ -173,7 +173,11 @@ function shotsOf(ids) {
   const push = (subscriptions) => inWindow(({ notices: n }) => ({ notices: { ...n, push: { ...n.push, subscriptions } } }));
   state("notices-off", "/?settings=notices", push([]), { notices: "off", whole: false });
   state("notices-on", "/?settings=notices", push([{ endpoint: "https://push.example.com/one", service: "push.example.com", sent: ago(60) }]), { notices: "on", whole: false });
-  state("page-failed", "/tasks", { "/history": () => undefined }, { wait: "[data-app=new], [data-frame=new]" });
+  state("talk-failed", work(ids.done, "&tab=talk"), { [`/pulls/${R}/7/activity`]: () => undefined }, { wait: "[data-talk] [role=alert]" });
+  // One that is not as kamar comes says what it came with, which the seed's never do.
+  const touched = (now) => (Array.isArray(now) ? now.map(touched) : now && typeof now === "object" ? { ...Object.fromEntries(Object.entries(now).map(([k, v]) => [k, touched(v)])), ...("key" in now && "default" in now && { changed: true }) } : now);
+  for (const s of ["general", "notices", "agents", "auto", "computers", "connections"]) state("changed-" + s, "/?settings=" + s, { "/settings/window": touched }, { unfold: true });
+  state("page-failed", "/tasks",{ "/history": () => undefined }, { wait: "[data-app=new], [data-frame=new]" });
   state("older-failed", "/pulls", { "/prs": (now) => ({ ...now, more: true, others: [] }), "/prs/merged": () => undefined }, { wait: "[data-older]" });
 
   // What is open can take the whole page, where its title is larger.

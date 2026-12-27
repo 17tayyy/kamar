@@ -22,7 +22,7 @@ import { backTo, correctNote, fixKey, forgetNote, recoverNote, rewriteAgain, tea
 import { leaveField, PanelTop, useFocusBack } from "./PanelTop";
 import { whoDid } from "./Past";
 import { StateIcon, taskStanding } from "./StateIcon";
-import { box, field, H3, item, Point } from "./WorkParts";
+import { box, field, H3, item, Point, Unread } from "./WorkParts";
 
 interface Props {
   id: string;
@@ -216,7 +216,7 @@ function Missing({ never, name, path, why }: { never: boolean; name: string; pat
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-app-mut" role="alert">
       <Icon className="size-5" />
-      <p className="wrap-anywhere">{never ? t("knows.never") : why}</p>
+      <p>{never ? t("knows.never") : <Unread why={why} />}</p>
       {never ? (
         <a
           className={cn(plainButton, focus)}
