@@ -286,6 +286,7 @@ again.
   Why one did not work out is said only in kamar's own words: the error of a program, as it came, is in its work.
 - A guard kamar stopped says so in its row, in the place of what sets it off, and the icon of the page has a red dot,
   whichever the project; on a phone, "More" and its row have it. One that could not look this time says it with no dot.
+  Open, it says what to do and where, by the name that place has in these settings, and pressing the place goes there.
 - One opens at the right of the page, where a work does: its name, its switch and its next time, then what it says, and its
   last thirty times. Each opens its work in the same place, and closing that goes back. A long text comes cut, with "See it
   whole".
@@ -608,6 +609,13 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
 - Numbers carry their noun when they stand alone: "3 things wait for you".
 - Sentence case, no full stop in labels and buttons, no exclamation marks, no emoji.
 - Every text is in English and Spanish, in `ui/src/strings/`.
+- A title or a question goes without the marks of Markdown, with `plain` of `ui/src/work/fold.ts`, wherever it is only read.
+  What is edited is the text as it was written, and so is what two titles are compared by.
+- How much a finding matters is said in words, the same in the rounds and in the session; one the app does not know, as it
+  comes.
+- What kamar asks on its own is asked in the language it writes in, and is saved so: the app does not translate it.
+- What kamar told an agent on its own is a note of kamar's in the session, never a message of the user's. When it is not
+  known who said it, it is the user's.
 
 ## The notices
 

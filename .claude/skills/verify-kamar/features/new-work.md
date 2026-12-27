@@ -44,6 +44,9 @@ beside [the pull requests](./new-pulls.md), at `/pulls?work=…`, where `J` and 
   an agent busy, `"press=2" sleep=6500 "press=2"` has both changed, and its `reply` in `tasks` says both.
 - **A running task.** With `400` in `$RUN/plan-frees-in`, one with `[plan-limit]` in its text has no Changes for its first
   seconds and has them once it changed a line. `"click=[data-deed=stop]"`, and once stopped it has `[data-deed=resume]`.
+- **Who told the agent.** `get_task` gives what the user told a round in `user_said`, and what kamar did on its own, such as
+  the failed checks of a pull request or a change of computer, in `kamar_said`. The session shows the second as a note of
+  kamar's, before what the user said in the same round.
 - **Beside the mockup.** `VK_LOCALE=es-ES`, at `1440x900` and `390x844`, in `VK_SCHEME=light` and `dark`: `/?work=$P&in=waiting`,
   its Changes, and `/?work=$A&in=waiting`. One journey at a time, or the dark ones come out light: look at each picture.
 - **A long change on a phone.** `VK_SIZE=390x844 VK_TOUCH=1 $V browse big goto=/ 'click=[aria-label="Open the sidebar"]'
