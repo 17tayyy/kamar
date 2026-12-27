@@ -161,11 +161,10 @@ function Row({ row: r, group, frame, open }: { row: PrRow; group: PrGroup; frame
           <span className={cn("flex", narrow)}>
             <Lines added={r.additions} taken={r.deletions} />
           </span>
-          {r.risk && (
-            <span className={cn("flex", narrow)}>
-              <Risk level={r.risk} />
-            </span>
-          )}
+          {/* Its place is kept where kamar gives no risk, so that the lines of all the rows are in one column. */}
+          <span className={cn("flex min-w-3.25", narrow)} data-risk-slot="">
+            {r.risk && <Risk level={r.risk} />}
+          </span>
           {mark}
         </span>
       )}

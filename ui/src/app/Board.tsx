@@ -155,7 +155,7 @@ function Columns({ board, setting }: Whole) {
           <section
             aria-label={t(`board.${column}`)}
             className={cn(
-              "@container flex min-h-0 min-w-61.5 max-w-110 flex-1 flex-col rounded-app-main",
+              "@container flex min-h-0 min-w-57.5 max-w-110 flex-1 flex-col rounded-app-main",
               takes && over && "bg-app-soft outline outline-app-line2 -outline-offset-1",
             )}
             data-board-column={column}
@@ -345,13 +345,13 @@ function PhoneColumns({ board, setting }: Whole) {
               {c === "ended" && waiting.length > 0 && (
                 <>
                   <div className="flex shrink-0 items-center justify-between gap-2 px-0.5">
-                    <h2 className="font-semibold text-[15px]">{tn("board.waitsHead", waiting.length)}</h2>
+                    <h2 className="font-semibold text-app-touch">{tn("board.waitsHead", waiting.length)}</h2>
                     <Review board={board} />
                   </div>
                   {waiting.map((p) => (
                     <Card key={keyOf(p)} placed={p} setting={{ ...setting, first: false }} />
                   ))}
-                  <h2 className="shrink-0 px-0.5 pt-2.5 font-semibold text-[15px]">{t("board.today")}</h2>
+                  <h2 className="shrink-0 px-0.5 pt-2.5 font-semibold text-app-touch">{t("board.today")}</h2>
                 </>
               )}
             </ColumnBody>

@@ -102,7 +102,7 @@ export function BoardRow({ placed, setting }: { placed: Placed; setting: Setting
                 </span>
               )}
               <Lines added={placed.card.pull.additions} taken={placed.card.pull.deletions} />
-              {placed.card.pull.risk && <Risk level={placed.card.pull.risk} />}
+              <span className="flex min-w-3.25 shrink-0">{placed.card.pull.risk && <Risk level={placed.card.pull.risk} />}</span>
             </>
           )}
           {placed.column === "ended" && (

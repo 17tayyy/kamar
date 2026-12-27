@@ -38,7 +38,7 @@ export function Choices({ label, children }: { label: string; children: ReactNod
   const id = useId();
   return (
     <>
-      <h3 className="mt-5.5 mb-2 font-semibold text-app-sm phone:mt-6 phone:text-sm" id={id}>
+      <h3 className="mt-5.5 mb-2 font-semibold text-app-sm phone:mt-6 phone:text-app-touch" id={id}>
         {label}
       </h3>
       <div aria-labelledby={id} className="flex flex-wrap gap-1.5" role="group">

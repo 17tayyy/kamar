@@ -596,7 +596,7 @@ function More({ note: n, address }: { note: NoteWhole; address: string }) {
     <div className="mt-5.5" data-more="">
       <button
         aria-expanded={open}
-        className={cn("flex cursor-pointer items-center gap-1.5 font-semibold text-app-sm phone:min-h-app-touch phone:text-sm", focus)}
+        className={cn("flex cursor-pointer items-center gap-1.5 font-semibold text-app-sm phone:min-h-app-touch phone:text-app-touch", focus)}
         onClick={() => setOpen(!open)}
         type="button"
       >

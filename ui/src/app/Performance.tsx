@@ -322,7 +322,7 @@ function Cost({ data }: { data: Performance }) {
               </div>
             ))}
           </dl>
-          <h3 className="mt-5 mb-2 font-semibold text-app-sm">{t("perf.parts")}</h3>
+          <h3 className="mt-5 mb-2 font-semibold text-app-sm phone:text-app-touch">{t("perf.parts")}</h3>
           <ul className={box}>
             {parts.map((p) => (
               <li

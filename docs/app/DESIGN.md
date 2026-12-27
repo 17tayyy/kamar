@@ -19,7 +19,7 @@ before keeps its own. A new value goes in both places; a test holds the colors b
 | `app-card` | `#fff` | `#161617` | Cards, windows and panels |
 | `app-fg` | `#18181b` | `#f1f1f3` | Text |
 | `app-fg2` | `#43434b` | `#cfcfd4` | Text of the bar and of what goes second |
-| `app-mut` | `#6c6c76` | `#9a9aa3` | Muted text and icons |
+| `app-mut` | `#64646d` | `#9a9aa3` | Muted text and icons |
 | `app-line` | `#e6e6e9` | `#262629` | Borders and rules |
 | `app-line2` | `#d3d3d8` | `#3a3a3e` | A border under the pointer, or dashed |
 | `app-soft` | `#f5f5f6` | `#1c1c1e` | Quiet surfaces: code, headers of a list |
@@ -27,7 +27,7 @@ before keeps its own. A new value goes in both places; a test holds the colors b
 | `app-hov` | `rgb(24 24 27 / 4.5%)` | `rgb(255 255 255 / 5.5%)` | Under the pointer |
 | `app-sel` | `rgb(24 24 27 / 8.5%)` | `rgb(255 255 255 / 10%)` | The one chosen |
 | `app-track` | `#e8e8eb` | `#2c2c30` | The empty part of a ring, a bar or a slot |
-| `app-amber` | `#b45309` | `#fbbf24` | Waits for an answer or a key |
+| `app-amber` | `#9f4a08` | `#fbbf24` | Waits for an answer or a key |
 | `app-amber-soft` | `#fdf1df` | `#31240c` | Its background |
 | `app-green` | `#047857` | `#34d399` | Waits for a review; what is added |
 | `app-green-soft` | `#e2f6ee` | `#0d2b21` | Its background |
@@ -52,6 +52,7 @@ before keeps its own. A new value goes in both places; a test holds the colors b
 | `app-shadow` | `rgb(0 0 0 / 13%)` | `rgb(0 0 0 / 60%)` | The shadow of what floats |
 | `app-shadow-soft` | `rgb(0 0 0 / 4.5%)` | `rgb(0 0 0 / 35%)` | The shadow of a card |
 
+- `app-mut` and `app-amber` have 4.5 or more of contrast in light also on `app-soft` and on `app-sel`.
 - A color says a state, never decorates. What needs nothing from the user is gray.
 - Text on a soft background takes the color of the same name: `text-app-amber` on `bg-app-amber-soft`.
 - The main button is `app-primary`: black on light, white on dark. Orange is for what runs, not for buttons.
@@ -70,7 +71,7 @@ before keeps its own. A new value goes in both places; a test holds the colors b
 | `text-app-xs` | 11.5 px | Counts, headings of the bar, chips |
 | `text-2xs` | 11 px | The foot of the bar, the tabs of a phone |
 | `text-app-2xs` | 10.5 px | Keys and a project's initial |
-| `text-app-touch` | 15.5 px | Rows of a menu or a list, on a phone |
+| `text-app-touch` | 15.5 px | Rows of a menu or a list and the heading of every section, on a phone |
 | `text-app-title` | 21 px, weight 650 | The title of a page at the top of a phone |
 | `text-app-project` | 20 px, weight 650 | The project at the top of a phone, where the board has it |
 
@@ -173,8 +174,9 @@ again.
 
 - Five columns: Ideas, Issues, Running, Waits for you and Finished. Finished has what ended today, and what did not work
   out until the user resumes it or drops it.
-- Ideas has what the user noted and is not work yet. Issues has kamar's own, those of GitHub and Linear with no task, and
-  the tasks that have not started.
+- Each column is at least 230 px wide, so that the five fit beside the bar at 1440 px. On a smaller window they go sideways.
+- Ideas has what the user noted and is not work yet. Issues has kamar's own, those of GitHub and Linear with no work, and
+  the work that has not started.
 - The cards of the five are the same, and a row of the list says the same as its card.
 - In the list, up to 760 px wide a row leaves out what the agent is doing, its round, its reference, its label and its
   steps, and up to 600 px, as with a panel open on a small window, all but its icon, its title, its project and when. That a

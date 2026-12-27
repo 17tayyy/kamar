@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Evidence } from "~/components/work/Evidence";
+import { PlaceIcon, placeName } from "~/components/work/MachinePicker";
 import { Markdown } from "~/components/work/Markdown";
 import { PullDecide } from "~/components/work/PullDecision";
 import { Viewer } from "~/components/work/Viewer";
@@ -39,7 +40,7 @@ import { plain as unmarked } from "~/work/fold";
 import { severitySays, stopText, usd, whyText } from "~/work/format";
 import { reasonName } from "~/work/notes";
 import { pointed, sequence } from "~/work/viewer";
-import { Clock, Doing, Lines, MachineOf, phases, Risk, Steps } from "./BoardBits";
+import { Clock, Doing, Lines, phases, placeOf, Risk, Steps } from "./BoardBits";
 import { kindLook } from "./brainView";
 import { focus } from "./look";
 import { SourceMark, sourceOf } from "./SourceMark";
@@ -69,7 +70,7 @@ export function Unread({ why }: { why: string }) {
 
 export function H3({ children, more }: { children: ReactNode; more?: ReactNode }) {
   return (
-    <h3 className="mt-5.5 mb-2 flex items-center gap-1.75 font-semibold text-app-sm phone:text-sm">
+    <h3 className="mt-5.5 mb-2 flex items-center gap-1.75 font-semibold text-app-sm phone:text-app-touch">
       {children}
       {more && <span className="font-normal text-app-mut">{more}</span>}
     </h3>
@@ -913,7 +914,8 @@ export function Rail({ work: { task, pull }, project, state }: { work: Work; pro
       )}
       {task && (
         <Datum label={t("detail.where")}>
-          <MachineOf always machine={task.machine || "server"} />
+          <PlaceIcon machine={placeOf(task.machine || "server")} size={14} />
+          <span className="truncate">{placeName(placeOf(task.machine || "server"))}</span>
         </Datum>
       )}
       {!!task?.cost?.usd && <Datum label={t("detail.cost")}>{usd(task.cost.usd)}</Datum>}

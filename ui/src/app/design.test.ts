@@ -71,6 +71,28 @@ test("beside something open on a small window, a page has the margin of a phone 
   }
 });
 
+test("on a phone, the headings of the sections are as large as the rows under them", () => {
+  for (const [file, text] of Object.entries(files)) {
+    if (file.includes(".test.")) continue;
+    const headings = [...text.matchAll(/"[^"\n]*\bfont-semibold\b[^"\n]*"/g)].map(([all]) => all);
+    // They go by their token, not by a size of their own.
+    expect(
+      headings.filter((c) => /\bphone:text-sm\b|\stext-\[15px\]/.test(c) && !c.includes("tabular-nums")),
+      file,
+    ).toEqual([]);
+  }
+});
+
+test("the five columns of the board fit at 1440 px beside the bar", () => {
+  // 1440 less the bar and the edges of the page leaves 1180 px, and what goes round the columns takes 24 of them.
+  expect(files["./Board.tsx"]).toContain("min-w-57.5 max-w-110");
+  expect(57.5 * 4 * 5 + 24).toBeLessThan(1180);
+});
+
+test("a row with no risk keeps the place of it, for the lines of all to be in one column", () => {
+  for (const name of ["Prs", "BoardRow"]) expect(files[`./${name}.tsx`], name).toMatch(/className=\{?(?:cn\()?"flex min-w-3\.25/);
+});
+
 test("on the whole page, the foot of what is open goes across it with its buttons at the end", () => {
   for (const name of ["AutoPanel", "ItemPanel", "NotePanel"]) expect(files[`./${name}.tsx`], name).toContain('"justify-end [&>*]:min-w-30 [&>*]:flex-none"');
 });
