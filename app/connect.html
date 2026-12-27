@@ -40,13 +40,22 @@
     document.querySelector("label").textContent = "Dirección de kamar serve";
     document.getElementById("go").textContent = "Conectar";
   }
+  // The app knows kamar's page by its origin, which only the browser gives for a name such as one with an ñ. What is no
+  // address goes as it is, for the app to say so.
+  const origin = (written) => {
+    try {
+      const url = new URL(written.includes("://") ? written : "http://" + written.trim());
+      if (/^https?:$/.test(url.protocol)) return url.origin;
+    } catch {}
+    return written;
+  };
   document.getElementById("form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const go = document.getElementById("go"), error = document.getElementById("error");
     go.disabled = true; error.style.display = "none";
     try {
       const res = await fetch("/shell/connect", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ server: document.getElementById("server").value }) });
+        body: JSON.stringify({ server: origin(document.getElementById("server").value) }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
       // The app takes the window to kamar now.

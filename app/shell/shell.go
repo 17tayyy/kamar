@@ -106,7 +106,8 @@ func New(server, version string, connected []string, answers func(server string)
 }
 
 // Origin is the address of a server as a browser says the origin of its pages, whichever way the user wrote it: the
-// host in lower case, and no port when it is that of the scheme.
+// host in lower case, and no port when it is that of the scheme. A name with letters such as ñ, which a browser says in
+// another way, comes from the connect page as the browser has it.
 func Origin(server string) string {
 	u, err := url.Parse(server)
 	if err != nil || u.Host == "" {
