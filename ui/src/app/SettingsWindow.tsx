@@ -160,7 +160,7 @@ export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
   );
   const body = data ? (
     section === "projects" ? (
-      <Projects data={data} fresh={fresh} inside={inside} seek={asked} />
+      <Projects data={data} error={error} fresh={fresh} inside={inside} seek={asked} />
     ) : section === "devices" ? (
       <Devices devices={data.devices} />
     ) : (

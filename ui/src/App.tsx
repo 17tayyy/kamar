@@ -12,7 +12,7 @@ import { NewTask } from "./components/work/NewTask";
 import { StartPanel } from "./components/work/StartPanel";
 import { MoveTask } from "./components/work/MoveTask";
 import { StopTask } from "./components/work/StopTask";
-import { api, ApiError, changed, often, startLive, useConnected, useLive } from "./data/api";
+import { api, ApiError, changed, often, signedOut, startLive, useConnected, useLive } from "./data/api";
 import { forgetKept, kept } from "./data/kept";
 import { useAround } from "./data/useAround";
 import type { Status } from "./data/work";
@@ -32,6 +32,7 @@ import { sections } from "./sections";
 import { newAppKey, useStored } from "./lib/stored";
 import { NewShell } from "./app/NewShell";
 import { Loading } from "./app/Loading";
+import { page } from "./version";
 
 function Shell() {
   const path = usePath();
@@ -119,6 +120,8 @@ export function App() {
   const [state, setState] = useState<"checking" | "paired" | "unpaired" | "unreachable">("checking");
   const asking = useRef(false);
   const lost = useRef(false);
+  // ended says it is the login in front of kamar that does not let the page through.
+  const [ended, setEnded] = useState(false);
   const check = useCallback(() => {
     // One that kamar has not answered yet is not asked for again: they would all answer together.
     if (asking.current) return;
@@ -135,6 +138,7 @@ export function App() {
         const unpaired = e instanceof ApiError && e.status === 401;
         if (unpaired) forgetKept();
         lost.current = !unpaired;
+        setEnded(e instanceof ApiError && e.status === signedOut);
         setState(unpaired ? "unpaired" : "unreachable");
       })
       .finally(() => {
@@ -157,8 +161,8 @@ export function App() {
   if (state === "unpaired") return <PairPage onPaired={check} />;
   if (unreachable && !away)
     return (
-      <Message icon={PlugZap} text={t("gate.unreachable")} title={t("gate.unreachableTitle")}>
-        <Button onClick={check}>{t("gate.retry")}</Button>
+      <Message icon={PlugZap} text={t(ended ? "gate.signedOut" : "gate.unreachable")} title={t(ended ? "gate.signedOutTitle" : "gate.unreachableTitle")}>
+        <Button onClick={ended ? page.reload : check}>{t(ended ? "gate.signIn" : "gate.retry")}</Button>
       </Message>
     );
   return <TooltipProvider delay={500}>{isNew ? <NewShell away={away} /> : <Shell />}</TooltipProvider>;

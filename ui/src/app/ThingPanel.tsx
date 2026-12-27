@@ -32,8 +32,15 @@ interface ReleaseView {
   writing: boolean;
 }
 
+// Unanswered is why the page beside did not come, and how to ask for it once more.
+export interface Unanswered {
+  why: string;
+  retry: () => void;
+}
+
 interface Props {
   id: string;
+  failed?: Unanswered;
   beside: Beside;
   address: string;
   phone: boolean;
@@ -42,7 +49,7 @@ interface Props {
 }
 
 // ThingPanel is what opens beside the history and is no work: a page, a release, or something that happened.
-export function ThingPanel({ id, beside: { page, known, at: place, list, address: to, closed, seen }, address, phone, wide, setWide }: Props) {
+export function ThingPanel({ id, failed, beside: { page, known, at: place, list, address: to, closed, seen }, address, phone, wide, setWide }: Props) {
   const at = list.findIndex((p) => isPlace(p, id));
   const step = (by: number) => {
     const next = at < 0 ? undefined : list[at + by];
@@ -101,7 +108,17 @@ export function ThingPanel({ id, beside: { page, known, at: place, list, address
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className={cn("flex min-h-full min-w-0 flex-col px-5 pt-1.5 pb-7 phone:px-4", full && "mx-auto w-full max-w-198 px-9 pt-7.5")}>
-            {kind === "release" ? <Release address={address} id={id} /> : row ? <Happened row={row} /> : known ? <Missing says={t("history.gone")} /> : <Loading />}
+            {kind === "release" ? (
+              <Release address={address} id={id} />
+            ) : row ? (
+              <Happened row={row} />
+            ) : known ? (
+              <Missing says={t("history.gone")} />
+            ) : failed ? (
+              <Missing retry={failed.retry} says={failed.why} />
+            ) : (
+              <Loading />
+            )}
           </div>
         </div>
       )}
@@ -112,7 +129,7 @@ export function ThingPanel({ id, beside: { page, known, at: place, list, address
 const Title = ({ children }: { children: ReactNode }) => <h2 className={cn("mb-1.75", headline)}>{children}</h2>;
 const Under = ({ children }: { children: ReactNode }) => <p className="mb-3 flex flex-wrap items-center gap-x-3.25 gap-y-1 text-app-mut text-app-sm">{children}</p>;
 
-function Missing({ says, retry }: { says: string; retry?: () => void }) {
+export function Missing({ says, retry }: { says: string; retry?: () => void }) {
   const Icon = retry ? PlugZap : FileQuestion;
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-app-mut" role="alert">

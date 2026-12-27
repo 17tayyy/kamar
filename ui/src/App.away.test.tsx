@@ -60,6 +60,17 @@ test("a login in front of kamar that ended goes to it, and what this device kept
   expect(box.querySelector('[data-frame="new"]')).not.toBeNull();
 });
 
+test("a login that lets the page through and not what it asks for is not gone to again and again: the user goes", async () => {
+  const reload = vi.spyOn(page, "reload").mockImplementation(() => {});
+  answer = () => ({ type: "opaqueredirect", status: 0 }) as Response;
+  await open("/pulls");
+  await settle(30_000);
+  expect(reload).toHaveBeenCalledTimes(1);
+  expect(box.textContent).toContain(t("gate.signedOutTitle"));
+  await act(async () => box.querySelector("button")!.click());
+  expect(reload).toHaveBeenCalledTimes(2);
+});
+
 test("a device that is not paired any more loses what it kept", async () => {
   keep("/frame", frame);
   answer = () => Response.json({ error: "pair this device" }, { status: 401 });

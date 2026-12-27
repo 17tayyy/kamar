@@ -553,6 +553,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
             <OpenWork
               around={{ id: work, column: query("in") || undefined, reviewing, project, frame, address }}
               data={asked.data}
+              failed={asked.error ? { why: asked.error, retry: () => again(asks!) } : undefined}
               first={tabNamed(query("tab"))}
               key={page!.name}
               phone={phone}

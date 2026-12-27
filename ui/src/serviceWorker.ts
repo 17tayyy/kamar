@@ -61,7 +61,8 @@ export function keptOf(version: string): Promise<boolean> | undefined {
   return Promise.race([look().catch(() => false), new Promise<boolean>((done) => window.setTimeout(() => done(false), patience))]);
 }
 
-// followWorker keeps the interface on this device, and tells of each service worker that takes the page over.
+// followWorker keeps the interface on this device, and tells of each service worker that takes the page over. It looks for
+// a new one at once, as the page may be one kept from another kamar at the same address.
 export function followWorker(took: (now: Kept) => void) {
   const all = here();
   if (!all) return;
@@ -70,5 +71,9 @@ export function followWorker(took: (now: Kept) => void) {
   });
   void worker()
     .then(() => all.ready)
-    .then((reg) => reg.active && ask(reg.active));
+    .then((reg) => {
+      if (reg.active) void ask(reg.active);
+      return reg.update();
+    })
+    .catch(() => {});
 }
