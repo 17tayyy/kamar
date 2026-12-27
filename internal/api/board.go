@@ -773,7 +773,7 @@ func (b boardReads) ended(today time.Time, h *historyReads) ([]boardEnded, error
 			return nil, err
 		}
 	}
-	paired, err := h.pairs(tasks)
+	paired, err := h.pairs(tasks, b.byKey)
 	if err != nil {
 		return nil, err
 	}

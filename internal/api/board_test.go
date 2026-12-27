@@ -959,3 +959,46 @@ func TestMeasureBoard(t *testing.T) {
 		t.Errorf("the board takes %s, over 100 ms", took[15])
 	}
 }
+
+// TestMeasureBoardOfThousands says how long the board takes over 5000 tasks and their 5000 pull requests, 400 of them of
+// tasks that did not make it, most with a pull request opened by hand that merged long ago, and that it is under 100 ms. It
+// runs only when asked with KAMAR_MEASURE_LISTS=1.
+func TestMeasureBoardOfThousands(t *testing.T) {
+	if os.Getenv("KAMAR_MEASURE_LISTS") == "" {
+		t.Skip("KAMAR_MEASURE_LISTS=1 measures the board")
+	}
+	k := setupLists(t)
+	k.issueSources(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, `[]`) })
+	if _, err := k.s.Store.DB().Exec(`PRAGMA synchronous = OFF`); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for i := range 5000 {
+		id, at := fmt.Sprintf("%08d", i+1), now.Add(-time.Duration(5000-i)*time.Hour)
+		p := store.Pull{Repo: "acme/api", TaskID: id, Files: []github.File{{Path: "a.go", Additions: 3}},
+			Pull: github.Pull{Number: i + 1, Title: "Of " + id, State: "closed", Merged: &at, Created: at, Updated: at, HeadSHA: "def456", Body: strings.Repeat("In detail. ", 100)}}
+		state, more := store.Done, map[string]any{"pr_number": i + 1, "pr_url": fmt.Sprintf("https://github.com/acme/api/pull/%d", i+1)}
+		if i%25 < 2 {
+			state, more = store.Failed, map[string]any{"error": "it broke"}
+			if i%50 == 0 {
+				p.Pull.Merged = nil
+			}
+		}
+		k.addRaw(id, state, "", at.Add(-time.Hour), more)
+		if err := k.s.Store.SavePull(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v := k.board("")
+	var took []time.Duration
+	for range 30 {
+		at := time.Now()
+		k.list("/api/board")
+		took = append(took, time.Since(at))
+	}
+	slices.Sort(took)
+	t.Logf("5000 tasks and 5000 pull requests, %d ended: GET /api/board, 30 times: median %.1f ms, slowest %.1f ms", len(v.Ended), took[15].Seconds()*1000, took[29].Seconds()*1000)
+	if took[15] > 100*time.Millisecond {
+		t.Errorf("the board takes %s", took[15])
+	}
+}

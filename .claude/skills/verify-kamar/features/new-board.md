@@ -13,6 +13,10 @@ per screen on a phone. It comes whole from `GET /api/board`, opens with what the
 - `board-again`: one that did not work out goes on from its menu, and leaves Finished.
 - `board-menu`: right click, or a long press on a phone, with only what can be done with that card.
 - `board-phone`: opens on Finished, with what waits on top; a swipe or a tab goes to another column.
+- `board-any`: one for any computer, when none can take it, says that they update, or that all are paused or off, or that all are
+  off; the same before it starts, in how it starts, as in the queue. One for a computer of its own says how that one is.
+- `board-by-hand`: a task that failed, with a pull request opened by hand from its branch, is what went in the day that merges, as in
+  [the history](./new-history.md), and leaves the board the next.
 - `board-yesterday`: under Finished, «N finished yesterday» opens that day of [the history](./new-history.md).
 - `board-inbox`: the inbox of before is at `/inbox`, and its views at `/?view=…` lead there.
 
@@ -63,6 +67,9 @@ Preconditions:
 - **The inbox.** `"goto=/?view=notices" "url=/inbox"` is what a notification opens, and `"click=[role=tab] >> nth=0"
   "url=/inbox"` stays in it.
 - **The list.** `'click=role=button[name="List"]' "wait=[data-board=list]" sleep=200 shot=list "click=[data-project=<name>]"`.
+- **For any computer.** With `$V worker`, pause it (`$V api POST /machines/pause '{"name":"verify-worker"}'`) and queue a task with
+  `"machine":"any"`: its card says «All the computers are paused or off». Resume it and stop the worker by its `WORKER_PID`: a
+  minute later, «All the computers are off».
 - **The phone.** With `VK_SIZE=390x844 VK_TOUCH=1`: `"wait=[data-tab=ended][aria-selected=true]" shot=ended
   "swipe=[data-board=phone]::right" "wait=[data-tab=waiting][aria-selected=true]" "click=[data-tab=issues]"
   "wait=[data-tab=issues][aria-selected=true]" "longpress=[data-board-column=issues] [data-card]" "wait=[data-does]" shot=menu`.
