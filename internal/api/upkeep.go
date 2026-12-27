@@ -21,6 +21,8 @@ type upkeepView struct {
 	Skipped []string     `json:"skipped,omitempty"`
 	Items   []upkeepNote `json:"items"`
 	Off     bool         `json:"off"`
+	// Checking says that kamar checks it now, as the user asked.
+	Checking bool `json:"checking,omitempty"`
 }
 
 type upkeepNote struct {
@@ -45,7 +47,7 @@ type upkeepFinding struct {
 func (s *Server) upkeep() (upkeepView, error) {
 	bc := s.Strange.BrainChecked()
 	cfg := s.Config.Get()
-	v := upkeepView{Notes: bc.Notes, Skipped: bc.Skipped, Items: []upkeepNote{}, Off: cfg.Brain.Off}
+	v := upkeepView{Notes: bc.Notes, Skipped: bc.Skipped, Items: []upkeepNote{}, Off: cfg.Brain.Off, Checking: s.checking.Load()}
 	if !bc.At.IsZero() {
 		v.At = &bc.At
 	}
@@ -92,15 +94,9 @@ func (s *Server) brainUpkeep(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, v)
 }
 
-// checkBrain checks the brain now, as the user asked.
+// checkBrain has kamar check the brain now, as the user asked, and answers once it started.
 func (s *Server) checkBrain(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
-	defer cancel()
-	if _, err := s.Strange.CheckBrain(ctx); err != nil {
-		fail(w, http.StatusInternalServerError, err)
-		return
-	}
-	s.Hub.Publish(Event{Type: "changed"})
+	s.startCheck()
 	s.brainUpkeep(w, r)
 }
 

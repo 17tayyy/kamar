@@ -109,7 +109,7 @@ func (s *Store) LearnedIn(ids []string) (map[string][]LearnedNote, error) {
 		task  string
 		notes []LearnedNote
 	}
-	found, err := many(s.read, `SELECT name, value FROM json_each(?) t CROSS JOIN flags ON name = ? || t.value WHERE flags.value != ''`, func(row scanner) (kept, error) {
+	found, err := many(s.read, `SELECT f.name, f.value FROM json_each(?) t CROSS JOIN flags f ON f.name = ? || t.value WHERE f.value != ''`, func(row scanner) (kept, error) {
 		var name, value string
 		if err := row.Scan(&name, &value); err != nil {
 			return kept{}, err

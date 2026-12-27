@@ -72,6 +72,8 @@ type performanceView struct {
 	Top  []historyRow     `json:"top"`
 	// Slow is what kept the works of the week from going without the user, what did so to most of them first.
 	Slow []slowRow `json:"slow"`
+	// Agents are what each of kamar's agents did in the week, in the order a work goes through them.
+	Agents []performanceAgent `json:"agents"`
 }
 
 // share is how many of some works.
@@ -194,7 +196,7 @@ func (s *Server) getPerformance(w http.ResponseWriter, r *http.Request) {
 func mondayOf(date time.Time) time.Time { return date.AddDate(0, 0, -(int(date.Weekday())+6)%7) }
 
 func (s *Server) performanceOf(r *http.Request, a performanceAsk) (performanceView, error) {
-	v := performanceView{Rows: []performanceRow{}, Top: []historyRow{}, Slow: []slowRow{}}
+	v := performanceView{Rows: []performanceRow{}, Top: []historyRow{}, Slow: []slowRow{}, Agents: []performanceAgent{}}
 	shipping, err := s.Tools.Shipping(r.Context())
 	if err != nil {
 		return v, err
@@ -270,6 +272,9 @@ func (s *Server) performanceOf(r *http.Request, a performanceAsk) (performanceVi
 	}
 	v.Cost, v.Top = costOfWeek(at, seen)
 	if v.Slow, err = h.slowOf(at, seen); err != nil {
+		return v, err
+	}
+	if v.Agents, err = h.agentsOf(at, seen, v.Repo, week.Equal(now)); err != nil {
 		return v, err
 	}
 	if a.Project == "" {
@@ -430,7 +435,7 @@ func (h *historyReads) releasedIn(from, to time.Time) ([]store.Pull, error) {
 func (w *performanceWork) count() {
 	m := w.measure
 	w.stepped = len(w.spoken) > 0
-	w.parts = map[string]float64{costBuild: m.PlanUSD, costLearn: m.LearnUSD}
+	w.parts = map[string]float64{costBuild: m.PlanUSD, costLearn: m.LearnUSD + m.NotesUSD}
 	for _, rd := range m.Rounds {
 		w.parts[partOfRound[rd.Why]] += rd.USD
 		w.parts[costTry] += rd.TrialUSD

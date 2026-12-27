@@ -186,6 +186,9 @@ type Server struct {
 	readyings map[string]*readying
 	// shelving says the librarian goes through the brain now, as the user asked.
 	shelving atomic.Bool
+	// checking says that kamar checks the brain now, as the user asked, and checkFailed why it could not the last time.
+	checking    atomic.Bool
+	checkFailed atomic.Pointer[string]
 }
 
 const cookie = "kamar_token"
@@ -480,6 +483,7 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/wong/skill", s.wongSkill)
 	paired("GET /api/wong/export", s.wongExport)
 	paired("GET /api/brain", s.getBrain)
+	paired("GET /api/brain/health", s.getBrainHealth)
 	paired("GET /api/brain/note", s.getBrainNote)
 	paired("GET /api/brain/change/{seq}", s.getBrainChange)
 	paired("POST /api/brain/change/{seq}/{how}", s.turnBack)
