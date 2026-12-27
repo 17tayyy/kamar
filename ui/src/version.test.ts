@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+const said = vi.hoisted(() => [] as string[]);
+vi.mock("./components/Toast", () => ({ toast: (text: string) => said.push(text) }));
+
 // load takes the module afresh, as a page that loads again does, with the version the kamar that served it says.
 async function load(built: string, build = "") {
   vi.resetModules();
@@ -42,7 +45,10 @@ const missing = () => {
 };
 
 let stop: (() => void)[] = [];
-beforeEach(() => sessionStorage.clear());
+beforeEach(() => {
+  said.length = 0;
+  sessionStorage.clear();
+});
 afterEach(() => {
   stop.forEach((f) => f());
   stop = [];
@@ -305,4 +311,56 @@ test("the page waits for what the user sent to get to kamar", async () => {
   other();
   v.signIn();
   expect(v.reload).toHaveBeenCalledTimes(1);
+});
+
+// moment is what what waits takes to go, once nothing holds the page.
+const moment = () => new Promise((done) => setTimeout(done, 150));
+
+test("a new version that comes while something is sent loads once it is over, with nothing said of writing", async () => {
+  const v = await load("v1");
+  const over = v.hold();
+  v.catchUp("v2");
+  over();
+  // The next step of the same action.
+  const next = v.hold();
+  await moment();
+  expect(v.reload).not.toHaveBeenCalled();
+  next();
+  await moment();
+  expect(v.reload).toHaveBeenCalledTimes(1);
+  v.hold()();
+  await moment();
+  expect(v.reload).toHaveBeenCalledTimes(1);
+  expect(said).toEqual([]);
+});
+
+test("a new version that comes while something is sent waits for what kamar did not take, back in its field", async () => {
+  const v = await load("v1");
+  const area = box("");
+  writes(area, "Fix the cart");
+  const over = v.hold();
+  v.catchUp("v2");
+  writes(area, "");
+  over();
+  area.value = "Fix the cart";
+  await moment();
+  expect(v.reload).not.toHaveBeenCalled();
+  expect(said).toHaveLength(1);
+  area.value = "";
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(v.reload).toHaveBeenCalledTimes(1);
+});
+
+test("of all that waits for the page to be free, only the first that goes does", async () => {
+  const v = await load("v1");
+  const went: string[] = [];
+  const goes = (name: string, does: boolean) => () => (went.push(name), does);
+  const stop = v.whenFreed(goes("gone", true));
+  stop();
+  v.whenFreed(goes("not now", false));
+  v.whenFreed(goes("one", true));
+  v.whenFreed(goes("other", true));
+  v.hold()();
+  await moment();
+  expect(went).toEqual(["not now", "one"]);
 });

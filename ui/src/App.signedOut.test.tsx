@@ -197,14 +197,85 @@ test("events that stop with the login as it was only say that there is no connec
   expect(reload).not.toHaveBeenCalled();
 });
 
-test("an answer half written is not lost when the login ends: not with the focus elsewhere, nor sent, nor on the way", async () => {
-  const at = "/?work=w1&in=waiting";
-  const { reload, settle, box, t } = await open(true, at);
+// The page of a task that waits for an answer, and what the user does there.
+const asking = "/?work=w1&in=waiting";
+const field = () => document.querySelector<HTMLTextAreaElement>("[data-panel] textarea, aside textarea")!;
+async function write(text: string) {
   const { act } = await import("react");
-  const field = () => document.querySelector<HTMLTextAreaElement>("[data-panel] textarea, aside textarea")!;
   field().focus();
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field(), "Those with children");
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field(), text);
   await act(async () => void field().dispatchEvent(new Event("input", { bubbles: true })));
+}
+async function answer() {
+  const { act } = await import("react");
+  await act(async () => document.querySelector<HTMLElement>('[data-deed="answer"]')!.click());
+}
+
+test("an answer sent is back in its box when the user goes to the login while it can be undone", async () => {
+  const { reload, settle, press } = await open(true, asking);
+  await write("Those with children");
+  ends();
+  await settle(1_000);
+  await answer();
+  await settle(2_000);
+  await press();
+  expect(reload).toHaveBeenCalledTimes(1);
+  window.dispatchEvent(new Event("pagehide"));
+  await shut();
+
+  login = false;
+  await open(true, asking);
+  expect(field().value).toBe("Those with children");
+});
+
+test("a login found out to have ended by what the user sends, with kamar's events still coming, is gone to at once", async () => {
+  const { reload, settle } = await open(true, asking);
+  await write("Those with children");
+  login = true;
+  await answer();
+  await settle(4_900);
+  expect(reload).not.toHaveBeenCalled();
+  await settle(400);
+  expect(reload).toHaveBeenCalledTimes(1);
+  window.dispatchEvent(new Event("pagehide"));
+  await shut();
+
+  login = false;
+  await open(true, asking);
+  expect(field().value).toBe("Those with children");
+});
+
+test("with kamar's events still coming, a login that ended is looked at until it is back, or the user is done writing", async () => {
+  const { reload, settle, box, t } = await open(true, asking);
+  const { api } = await import("./data/api");
+  const { act } = await import("react");
+  const finds = async () => {
+    login = true;
+    await act(() => api("/me").catch(() => {}));
+    await settle(12_000);
+    expect(box.textContent).toContain(t("live.signedOut"));
+    expect(reload).not.toHaveBeenCalled();
+  };
+  await write("Half a thought");
+  await finds();
+  // As when they sign in from another window.
+  login = false;
+  await settle(6_000);
+  expect(box.textContent).not.toContain(t("live.signedOut"));
+  asked = [];
+  await settle(60_000);
+  expect(asked.filter((path) => path === "/me")).toEqual([]);
+
+  await finds();
+  await write("");
+  await settle(6_000);
+  expect(reload).toHaveBeenCalledTimes(1);
+});
+
+test("an answer half written is not lost when the login ends: not with the focus elsewhere, nor sent, nor on the way", async () => {
+  const { reload, settle, box, t } = await open(true, asking);
+  const { act } = await import("react");
+  await write("Those with children");
   ends();
   await act(async () => field().blur());
   await settle(60_000);
@@ -212,7 +283,7 @@ test("an answer half written is not lost when the login ends: not with the focus
   expect(box.textContent).toContain(t("live.signedOut"));
 
   // Sent, only this page has it until its time to undo is over, and it does not get to kamar.
-  await act(async () => document.querySelector<HTMLElement>('[data-deed="answer"]')!.click());
+  await answer();
   await settle(4_500);
   expect(reload).not.toHaveBeenCalled();
   await settle(20_000);
@@ -221,6 +292,6 @@ test("an answer half written is not lost when the login ends: not with the focus
   await shut();
 
   login = false;
-  await open(true, at);
+  await open(true, asking);
   expect(field().value).toBe("Those with children");
 });

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { locale, t } from "~/i18n";
-import { catchUp, hold, letIn, signIn } from "~/version";
+import { catchUp, hold, letIn, signIn, whenFreed } from "~/version";
 import { Live, type Change, type LiveEvent, type Loaded, type Pending } from "./live";
 
 export class ApiError extends Error {
@@ -23,8 +23,12 @@ export function atLogin(res: Response): boolean {
   if (res.type !== "opaqueredirect") return false;
   setEnded(true);
   signIn();
+  // While kamar's events still come, nothing else would find out when it is in again, or the user done writing.
+  window.clearTimeout(lookAgain);
+  lookAgain = window.setTimeout(look, 5_000);
   return true;
 }
+let lookAgain: number | undefined;
 
 // flag is a yes or no of the whole page, with the hook that wakes on its changes.
 function flag(now: boolean): [set: (to: boolean) => void, use: () => boolean, get: () => boolean] {
@@ -47,6 +51,9 @@ const [setEnded, useSignedOut, isSignedOut] = flag(false);
 // useConnected says whether kamar's events reach the page.
 const [setConnected, useConnected, isConnected] = flag(true);
 export { isSignedOut, useConnected, useSignedOut };
+
+// What found out that the login ended may be what the user just sent, which holds the page until it is back.
+whenFreed(() => isSignedOut() && signIn());
 
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
 
@@ -173,10 +180,10 @@ export function useEvents(listener: (e: LiveEvent) => void) {
 let listening = false;
 let looking = false;
 
-// look asks kamar for the least while its events do not reach a page the user has in front: the stream does not say that
-// it is the login in front of kamar that ended, which api takes the user to.
+// look asks kamar for the least while its events do not reach a page the user has in front, or the login in front of it
+// ended: the stream does not say so, and may go on after that. api takes the user to the login.
 function look() {
-  if (isConnected() || looking || document.hidden) return;
+  if ((isConnected() && !isSignedOut()) || looking || document.hidden) return;
   looking = true;
   api("/me")
     .catch(() => {})

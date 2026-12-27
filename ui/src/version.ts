@@ -72,21 +72,35 @@ function hasText(el: Element | null | undefined): boolean {
 
 // held is how much of what the user did only this page has: its boxes are empty, and kamar does not have it yet.
 let held = 0;
+// waiting are what would have the page load again and found it held. Each says whether it did.
+const waiting = new Set<() => boolean>();
 
-// hold keeps the page from loading again by itself until what it gives is called.
+// hold keeps the page from loading again by itself until what it gives is called. What waited for that goes a moment after
+// the last one, for what kamar did not take to be back in its box, or for the next step of the same action to hold it too.
 export function hold(): () => void {
   held++;
   let over = false;
   return () => {
-    if (!over) held--;
+    if (over) return;
     over = true;
+    held--;
+    if (!held) window.setTimeout(freed, 100);
   };
 }
 
-// writing says whether the user would lose something: what they just sent, or what a field says, with the focus in it or
-// not.
+function freed() {
+  // One is enough: a second would take the page off the way of the first.
+  if (!held) [...waiting].some((go) => go());
+}
+
+// whenFreed has go called each time nothing holds the page any more, until what it gives is called.
+export function whenFreed(go: () => boolean): () => void {
+  waiting.add(go);
+  return () => void waiting.delete(go);
+}
+
+// writing says whether the user would lose what a field says, with the focus in it or not.
 function writing(): boolean {
-  if (held) return true;
   const el = document.activeElement;
   if (hasText(el?.closest(editable) ?? el)) return true;
   for (const field of typed) if (!field.isConnected) typed.delete(field);
@@ -94,15 +108,24 @@ function writing(): boolean {
 }
 
 // leave loads the page again, unless the user is writing: then once they come back to it, or leave it, with nothing written.
+// What they just sent only holds it until kamar has it, with nothing for them to do nor to be told.
 function leave(go: () => void) {
-  if (!writing()) return go();
-  toast(t("version.new"), { sub: t("version.newSub"), kind: "info", ms: 15000 });
+  let said = false;
   const look = () => {
-    if (writing()) return;
+    if (held) return false;
+    if (writing()) {
+      if (!said) toast(t("version.new"), { sub: t("version.newSub"), kind: "info", ms: 15000 });
+      said = true;
+      return false;
+    }
     document.removeEventListener("visibilitychange", look);
+    stop();
     go();
+    return true;
   };
+  const stop = whenFreed(look);
   document.addEventListener("visibilitychange", look);
+  look();
 }
 
 // catchUp loads the page again when kamar's server runs another version than the page's, once for each version: from
@@ -136,13 +159,14 @@ export function catchUpBuild(now: Kept) {
 
 // signIn takes the user to the login in front of kamar, by the page itself, and back to it, unless they are writing. Only
 // once until kamar answers again: when the login lets the page through and not what it asks for, it would go round. Nor
-// again right after, as the login may let through only some of what the page asks for.
-export function signIn() {
+// again right after, as the login may let through only some of what the page asks for. It says whether it did.
+export function signIn(): boolean {
   const last = remembered(signedIn);
-  if (last && (!last.endsWith(answered) || Date.now() - parseInt(last) < 60_000)) return;
-  if (writing()) return;
+  if (last && (!last.endsWith(answered) || Date.now() - parseInt(last) < 60_000)) return false;
+  if (held || writing()) return false;
   remember(signedIn, String(Date.now()));
   page.reload();
+  return true;
 }
 
 // letIn says that kamar answered since the login was last gone to, for one that ends later to be gone to again.
