@@ -108,7 +108,9 @@ test("kamar is in lower case in what the new app shows, but for its app of Windo
   const common = [...(shared as string).matchAll(/^ {2}"([\w.]+)": "(.*)",$/gm)].map(([, key, says]) => [key, says]);
   const texts = [...common, ...files.flatMap((of) => [...Object.entries(of.en), ...Object.entries(of.es)])];
   expect(texts.length).toBeGreaterThan(common.length * 2);
-  for (const [key, says] of texts) if (key !== "set.windows" && key !== "app.updateStuck" && shown.includes(`"${key}"`)) expect(says, key).not.toMatch(/\bKamar\b/);
+  const capital = texts.filter(([key, says]) => /\bKamar\b/.test(says) && key !== "set.windows" && key !== "app.updateStuck");
+  expect(capital.length).toBeGreaterThan(0);
+  expect(capital.filter(([key]) => shown.includes(`"${key}"`))).toEqual([]);
   // Those whose key is put together as it runs go by how it starts.
   for (const [key, says] of [...wordsOf("en"), ...wordsOf("es")]) if (key !== "set.windows" && !key.startsWith("notify.")) expect(says, key).not.toMatch(/\bKamar\b/);
 });
