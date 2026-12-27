@@ -1,7 +1,9 @@
 # The design of the new app
 
-What the new app looks like and how it speaks, taken from the mockup, [`maqueta.html`](maqueta.html), which rules: open
-it in a browser and touch it. Its data is made up and its code is not to be copied.
+What the new app looks like and how it speaks. This file rules. The mockup, [`maqueta.html`](maqueta.html), is where it
+came from: open it in a browser and touch it, and where the two do not say the same, it is as said here. Its data is made
+up and its code is not to be copied. [`repaso.md`](repaso.md) has what the last look at every screen found, and what is
+still to be decided.
 
 The values live in `ui/src/index.css`, once: a component names them with utilities (`bg-app-card`, `text-app-mut`,
 `h-app-row`) and never writes a color or one of these measures itself. The tokens start with `app` while the app of
@@ -54,6 +56,10 @@ before keeps its own. A new value goes in both places; a test holds the colors b
 - Text on a soft background takes the color of the same name: `text-app-amber` on `bg-app-amber-soft`.
 - The main button is `app-primary`: black on light, white on dark. Orange is for what runs, not for buttons.
 - No block is marked with a colored strip on its side.
+- Text that has to be read is not dimmed with opacity over its color, least of all `app-mut`, which has just the contrast it
+  needs. What cannot be pressed now is the exception.
+- What is chosen or open, a row too, is on `app-sel`, and what is under the pointer on `app-hov`.
+- A chip that says no state is `app-fg2` on `app-gray-soft`.
 
 ## Sizes
 
@@ -67,6 +73,10 @@ before keeps its own. A new value goes in both places; a test holds the colors b
 | `text-app-touch` | 15.5 px | Rows of a menu or a list, on a phone |
 | `text-app-title` | 21 px, weight 650 | The title of a page at the top of a phone |
 | `text-app-project` | 20 px, weight 650 | The project at the top of a phone, where the board has it |
+
+The title of what is open beside a page is 18 px, weight 600, and 22 px when it takes the whole page, whatever it is: a
+work, an idea, an issue, a note, a scheduled task, a guard or a release. The heading of a group in a list is 13 px, weight
+600, with its number at 12 px in `app-mut`.
 
 The type is Inter. Names and headings weigh 500 or 600, the rest 400. Numbers that change are `tabular-nums`. A field is
 16 px on a phone, or the browser zooms into it.
@@ -85,13 +95,15 @@ The type is Inter. Names and headings weigh 500 or 600, the rest 400. Numbers th
 | `app-top-phone` | 52 px | The top of a phone |
 | `app-tabs` | 54 px | The tabs of a phone |
 | `app-touch` | 44 px | The least height of what is pressed on a phone |
-| `rounded-app-mark` | 4.5 px | A project's initial |
-| `rounded-app-badge` | 6 px | Counts and icon buttons |
-| `rounded-app-row` | 7 px | Rows and buttons |
+| `rounded-app-mark` | 4.5 px | A project's initial, a key and the box of what is marked as done |
+| `rounded-app-badge` | 6 px | Counts, chips, icon buttons and the bar of a day |
+| `rounded-app-row` | 7 px | Rows, buttons and fields |
 | `rounded-app-card` | 9 px | Cards and boxes |
-| `rounded-app-main` | 11 px | The page, and what opens over it |
+| `rounded-app-main` | 11 px | The page, what opens over it and a column of the board |
 | `rounded-app-dialog` | 13 px | A window |
 | `rounded-app-sheet` | 16 px | A window on a phone, at its two upper corners |
+
+A corner is always one of these, which a test holds.
 
 On a computer the page is a card 8 px away from the window's edge, with the bar behind it. Up to 820 px wide it is a
 phone (`phone:`, and `usePhone` in code): no bar, no border, the tabs at the foot, and what opens comes from the foot.
@@ -101,6 +113,12 @@ What scrolls has a thin bar in `app-track` over nothing, said once in `ui/src/in
 `data-app="new"`, which is on the page itself: a menu, a list and a window are drawn out of the frame, and the pages of
 before have it too inside it. No component says its own; it only hides the one of a row of tabs or filters, or of a
 column of the board, with `[scrollbar-width:none]`.
+
+The title of a row never goes: it keeps at least 40 % of it, and what goes with it leaves first as the list narrows, which
+it does by its own width and not by the window's, since a panel may be open beside it. What leaves is in the panel or
+under the pointer. Each page says below what leaves and when.
+
+A list with nothing says so in a box with a dashed border of `app-line2`, in `app-mut`.
 
 Motion is short: 120 ms for what opens. What repeats says that something runs. With reduced motion, nothing moves.
 
@@ -150,6 +168,9 @@ again.
 - Ideas has what the user noted and is not work yet. Issues has kamar's own, those of GitHub and Linear with no task, and
   the tasks that have not started.
 - The cards of the five are the same, and a row of the list says the same as its card.
+- In the list, up to 760 px wide a row leaves out what the agent is doing, its round, its reference, its label and its
+  steps, and up to 600 px, as with a panel open, all but its icon, its title, its project and when. So does one that goes in
+  on its own.
 - An idea says where it came from, how long ago, its project if it has one and how many captures it has.
 - An issue has the mark of where it lives: kamar, GitHub or Linear. One of kamar's own that nobody has defined says "Not
   defined" where the others say "Ready", and can start all the same.
@@ -243,6 +264,8 @@ again.
   people's, those kamar goes on with and the merged ones. The drafts of other people go last, and the robots' in one line.
 - A row says one thing: what it lacks to go in on its own, or else the first sentence of its brief, or else who opened it.
   On a phone it takes one line and is cut.
+- Up to 600 px wide, as with one open, a row leaves out its lines, its risk, what it overlaps with and the checks that pass.
+  Those that do not pass stay, as their icon.
 - The merged ones of today and yesterday go together, with how many they are. The days before come on going down, under
   the name of the day, or on a press while the closed ones are under them, and are kept up to date as the rest. It never
   says that the user merged one, only that a person did.
@@ -263,7 +286,8 @@ again.
 - A row is what ended: a piece of work, a pull request with no task, or a page. What only happened, a release, a check that
   passed when run again or the brain put in order, is a quieter row. The robots' go in one that unfolds.
 - A cost is in US$ and says, under the pointer, that it is an estimate: with the plan it is not paid. One kamar does not know
-  is blank, never 0. A phone has the title, the project, how it ended, what it took and the hour.
+  is blank, never 0. A phone has the title, the project, how it ended, what it took and the hour. Up to 480 px wide beside a
+  panel, how it ended is only its icon.
 - Every row opens at the right of the page: a work or a pull request as on the board, a release with its notes and its pull
   requests, a page with its versions and comments, or what happened. `J` and `K` pass by all of them, bringing the days before
   as the last one comes near, and what has all the width gives it to the next one. A pull request opened from a release goes
@@ -312,7 +336,8 @@ again.
   device until then, also with the panel or the app closed, and "New" says which was left half written.
 - "Do it now" says what came of it. While its task has not ended, how that is takes the place of the button and leads to it.
 - Deleting one is undone for some seconds, so it does not ask first.
-- With little room, as with one open, the names leave the week and how the last time went is left to the panel. A phone has the
+- With little room, as with one open, the names leave the week and how the last time went is left to the panel, and up to 480 px
+  wide so are the bars. A phone has the
   switch, the name, its projects, "Asks you" or "Only tells" and when, and the week goes sideways. In the panel, each name
   goes over its field. In its header, the chosen project is only its mark.
 
@@ -352,7 +377,8 @@ again.
   user's sessions read a note does not take it out: its row says how many times they did. What the works said of a note goes
   with it when it is renamed or moved.
 - A row has the icon of its type, its title, the first sentence of what it says, how many pieces of work had it and whose it
-  is. What comes in meanwhile does not move the row being read.
+  is. Up to 480 px wide beside a panel, how many it helped is the number alone. What comes in meanwhile does not move the
+  row being read.
 - A note opens at the right of any page, where a work does, at `work=note:` and its path. It has whose it is, its type, its
   title, its text, the files it comes out with, where it comes from, the work that used it, five at first and those that have
   it now before the others, how many times the user's sessions read it, and its changes, each of which unfolds with what it
@@ -480,7 +506,8 @@ again.
 - The estimated cost has the eight weeks in bars, the total and the median of the chosen one, where it goes in eight parts at
   most, and the five that cost the most, which open at the right as in the history and have its menu, without deleting.
   Reading how the plan is used is apart, in a line, with no project chosen.
-- A phone leaves out of the table "right the first time" and the cost, and puts the figures two by two.
+- A phone leaves out of the table "right the first time" and the cost, and puts the figures two by two. So does the table up
+  to 480 px wide, beside a panel.
 - At the foot, a line leads to whether the notes of the brain serve: the most useful ones, in the page of the brain.
 
 ## The settings
@@ -612,6 +639,8 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
 - Short, and as the user would say it: "Te espera", not "Pending"; "No ha salido", not "Failed".
 - Of the thing and not of the machine: what happened, and then what can be done about it.
 - A button says what it does, "Save the idea", and what follows says it is done, "Noted in Ideas".
+- One thing has one word. Doing again what did not work is "Try again", «Volver a intentarlo». What kamar passes over a
+  change are its checks, «comprobaciones», never gates. kamar is written in lower case, also at the start of a sentence.
 - Numbers carry their noun when they stand alone: "3 things wait for you".
 - Sentence case, no full stop in labels and buttons, no exclamation marks, no emoji.
 - Every text is in English and Spanish, in `ui/src/strings/`.

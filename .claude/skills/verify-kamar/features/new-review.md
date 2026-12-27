@@ -12,6 +12,7 @@ What was found the last time, and what was left as a question, is in `docs/app/r
 - `review-panels`: an idea, an issue, a work under way, one that asks, one that lacks a key, a pull request to review with
   each of its tabs, one that did not work out, a merged one, someone else's, a note, a scheduled task and a guard, also in
   English on a phone.
+- `review-wide`: a pull request, an issue, a note, a scheduled task and a guard over the whole page (`-wide`).
 - `review-windows`: the search, noting an idea, a new scheduled task, a new guard, the use of the plan and a work's menu.
 - `review-beside`: each list beside an open panel (`-beside`), at 1440 and at 1024, where a row has the least room.
 

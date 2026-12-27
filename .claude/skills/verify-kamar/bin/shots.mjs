@@ -156,6 +156,16 @@ function shotsOf(ids) {
   open("plan", "/", [["click", "[data-pop-opens=plan]"]], "[data-pop]");
   open("menu", "/", [["menu", `[data-card="${ids.asks}"]`]], "[data-does]");
 
+  // What is open can take the whole page, where its title is larger.
+  for (const [name, at] of [
+    ["ready", work(ids.done)],
+    ["issue", work("issue:kamar:" + ids.issue)],
+    ["note", "/brain?work=note:" + ids.note],
+    ["schedule", "/schedules?work=schedule:" + ids.schedule],
+    ["guard", "/schedules?work=watch:" + ids.guard],
+  ])
+    add("wide", `panel-${name}-wide`, ["light"], { at, wait: "[data-panel=work]", then: [["press", "f"]], open: "[data-wide]", answers: board });
+
   // A row beside a panel is where its title has the least room.
   for (const name of ["board-list", "prs", "history", "auto", "brain", "performance"])
     add("beside", name + "-beside", ["light", "mid"], {
