@@ -87,7 +87,7 @@ The rest of them have nothing to fix.
 | Lacks a key | Nothing | | |
 | Pull request to review, and its tabs | "It touches the same files" beside "Touches the same files" on the page of the pull requests, in English | "Touches the same files" | `panel-ready-phone-en` when two overlap |
 | The tabs of a work | On a phone, the open one stayed out of sight when its address opened it: Conversation and Session showed no tab as open | It comes to the middle of the row, with those beside it. In Conversation the field to comment still goes down once, 142 px and 0.05, as what was said arrives from GitHub: left so, since how much there is to say is not known before | `panel-ready-talk-phone`, `panel-ready-session-phone` |
-| The facts of a work | What «Dónde» says began 2 px before the others, by the size of its icon | In line | `panel-ready-light-2`, `panel-running-light-2` |
+| The facts of a work | What «Dónde» says began 2 px before the others, by the size of its icon | In line | `panel-ready-light-2`, `panel-merged-dark-2` |
 | Did not work out | Nothing | | |
 | Merged | Nothing | | |
 | Someone else's | Nothing | | |
