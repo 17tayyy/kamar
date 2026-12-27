@@ -49,7 +49,7 @@
         body: JSON.stringify({ server: document.getElementById("server").value }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
-      location.href = data.url;
+      // The app takes the window to kamar now.
     } catch (err) {
       error.textContent = err.message; error.style.display = "block"; go.disabled = false;
     }

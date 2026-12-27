@@ -98,11 +98,28 @@ type Shell struct {
 // New is the shell of an app of version whose kamar is at server, and which connected before to those of connected.
 // answers says whether kamar answers at a server.
 func New(server, version string, connected []string, answers func(server string) bool) *Shell {
-	s := &Shell{server: server, version: version, answers: answers, now: time.Now, connected: map[string]bool{}, calls: map[int]call{}}
+	s := &Shell{server: Origin(server), version: version, answers: answers, now: time.Now, connected: map[string]bool{}, calls: map[int]call{}}
 	for _, c := range connected {
-		s.connected[c] = true
+		s.connected[Origin(c)] = true
 	}
 	return s
+}
+
+// Origin is the address of a server as a browser says the origin of its pages, whichever way the user wrote it: the
+// host in lower case, and no port when it is that of the scheme.
+func Origin(server string) string {
+	u, err := url.Parse(server)
+	if err != nil || u.Host == "" {
+		return server
+	}
+	host := strings.ToLower(u.Host)
+	switch u.Scheme {
+	case "http":
+		host = strings.TrimSuffix(host, ":80")
+	case "https":
+		host = strings.TrimSuffix(host, ":443")
+	}
+	return u.Scheme + "://" + strings.TrimSuffix(host, ":")
 }
 
 // Own reports whether path is one of kamar's: what a notification may open.
@@ -232,11 +249,15 @@ func (s *Shell) Connect() Step {
 	return s.load(connecting, ConnectPage)
 }
 
-// Connecting says the connect page goes by itself to the kamar at server, and gives the address and its visit.
-func (s *Shell) Connecting(server string) Step {
+// Connected says the connect page found kamar at server, and takes the window there. One that closed meanwhile stays
+// closed, and the next goes to that server.
+func (s *Shell) Connected(server string) Step {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.server = server
+	s.server = Origin(server)
+	if s.at == closed {
+		return Step{}
+	}
 	return s.kamar("")
 }
 

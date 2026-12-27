@@ -132,10 +132,66 @@ func TestAServerIsRememberedOnceItsPageIsReady(t *testing.T) {
 		t.Error("it is remembered twice")
 	}
 	s.Connect()
-	loads(t, "another server, from the connect page", s.Connecting("https://other.example.org"), "https://other.example.org/?app=Kamar+desktop&v=v2")
+	loads(t, "another server, from the connect page", s.Connected("https://other.example.org"), "https://other.example.org/?app=Kamar+desktop&v=v2")
 	if _, connected := loaded(s); !connected {
 		t.Error("another server is not remembered apart")
 	}
+}
+
+func TestAServerWrittenInAnotherWay(t *testing.T) {
+	for written, origin := range map[string]string{
+		"http://Desk-PC:7473":              "http://desk-pc:7473",
+		"https://Kamar.Example.org:443":    "https://kamar.example.org",
+		"HTTP://desk-pc:80":                "http://desk-pc",
+		"https://kamar.example.org/":       "https://kamar.example.org",
+		"https://kamar.example.org:80":     "https://kamar.example.org:80",
+		"http://kamar.example.org:443":     "http://kamar.example.org:443",
+		"http://[::1]:80":                  "http://[::1]",
+		"http://[FE80::80]:7473":           "http://[fe80::80]:7473",
+		"http://127.0.0.1:7473":            "http://127.0.0.1:7473",
+		"nothing that says where kamar is": "nothing that says where kamar is",
+	} {
+		if got := Origin(written); got != origin {
+			t.Errorf("%q is %q, and a browser says %q", written, got, origin)
+		}
+	}
+	for _, written := range []string{"HTTPS://Kamar.Example.ORG", server + ":443"} {
+		// One that an app of before kept, and one written now.
+		kept := New(written, "v2", nil, up)
+		kept.Open("")
+		now := New("http://127.0.0.1:7473", "v2", nil, down)
+		now.Open("")
+		loads(t, written+" in the connect page", now.Connected(written), home)
+		for name, s := range map[string]*Shell{"kept": kept, "written now": now} {
+			look := s.Look().Run
+			s.Heard("kamar:shell:ready:" + strconv.Itoa(s.looks))
+			leaves(s, newHooks)
+			for _, run := range []string{look, s.Ask(TogglePause, false).Run} {
+				if !strings.Contains(run, `location.origin !== "`+server+`"`) {
+					t.Errorf("%s, %s: the page runs nothing of %q", written, name, run)
+				}
+			}
+		}
+		loads(t, written+" connected before, with kamar stopped", New(server, "v2", []string{written}, down).Open(""), home)
+	}
+}
+
+func TestTheWindowClosesWhileItConnects(t *testing.T) {
+	const other = "https://other.example.org"
+	s := before(up)
+	s.Connect()
+	s.Closed()
+	nothing(t, "kamar answers to a window that closed", s.Connected(other))
+	loads(t, "the next window", s.Open(""), other+"/?app=Kamar+desktop&v=v2")
+
+	s = before(up)
+	s.Connect()
+	s.Closed()
+	s.Connected(other)
+	s.Ask(TogglePause, false)
+	loaded(s)
+	step, _ := leaves(s, newHooks)
+	runs(t, "the tray after it", step, "togglePause", "")
 }
 
 func TestReloadAndChangeServer(t *testing.T) {
@@ -311,8 +367,8 @@ func TestWhatIsAskedBeforeThePageCanDoItWaits(t *testing.T) {
 func TestWhatIsAskedRunsInNoOtherPageLater(t *testing.T) {
 	for name, leave := range map[string]func(*Shell){
 		"the window closed":               func(s *Shell) { s.Closed(); s.Open("") },
-		"the user changed the server":     func(s *Shell) { s.Connect(); s.Connecting("https://other.example.org") },
-		"kamar did not answer for a time": func(s *Shell) { s.answers = down; s.Late(s.visit); s.Connecting(server) },
+		"the user changed the server":     func(s *Shell) { s.Connect(); s.Connected("https://other.example.org") },
+		"kamar did not answer for a time": func(s *Shell) { s.answers = down; s.Late(s.visit); s.Connected(server) },
 	} {
 		s := before(up)
 		s.Ask(TogglePause, false)
@@ -324,7 +380,7 @@ func TestWhatIsAskedRunsInNoOtherPageLater(t *testing.T) {
 	s := New(server, "v2", nil, down)
 	loads(t, "with no kamar to ask", s.Ask(TogglePause, false), ConnectPage)
 	s.Ask(TogglePause, false)
-	s.Connecting(server)
+	s.Connected(server)
 	loaded(s)
 	step, _ := leaves(s, newHooks)
 	nothing(t, "asked at the connect page", step)

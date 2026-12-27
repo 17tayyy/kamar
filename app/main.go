@@ -69,6 +69,7 @@ func load() settings {
 	if s.Server == "" {
 		s.Server = defaultServer
 	}
+	s.Server = shell.Origin(s.Server)
 	return s
 }
 
@@ -108,7 +109,7 @@ func normalize(server string) (string, error) {
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return "", errors.New("write the address as http://host:port")
 	}
-	return u.Scheme + "://" + u.Host, nil
+	return shell.Origin(server), nil
 }
 
 func main() {
@@ -142,9 +143,6 @@ func main() {
 		if step != (shell.Step{}) {
 			steps <- step
 		}
-	}
-	watch := func(visit int) {
-		time.AfterFunc(shell.Patience, func() { do(sh.Late(visit)) })
 	}
 	awaitPress := func() { time.AfterFunc(shell.PressWait, func() { do(sh.Unpressed()) }) }
 	hands := newKeeper(func(n notice.Notice) {
@@ -196,9 +194,8 @@ func main() {
 		if err := s.save(); err != nil {
 			log.Print(err)
 		}
-		step := sh.Connecting(server)
-		watch(step.Visit)
-		_ = json.NewEncoder(w).Encode(map[string]string{"url": step.Load})
+		_ = json.NewEncoder(w).Encode(map[string]string{"server": server})
+		do(sh.Connected(server))
 	})
 
 	localData, err := os.UserCacheDir()
@@ -373,7 +370,7 @@ func main() {
 			} else {
 				w.SetURL(step.Load)
 			}
-			watch(step.Visit)
+			time.AfterFunc(shell.Patience, func() { do(sh.Late(step.Visit)) })
 		}
 		if w == nil {
 			return
