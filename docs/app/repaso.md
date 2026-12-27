@@ -62,6 +62,7 @@ in dark for their contrast. Safari, a real phone and the real GitHub, Linear and
 | Asks | The question came twice, with the mark that agents end with: the seed put it in what the agent said, which kamar never does | Out of the seed, and a test holds it | `panel-asks-light` |
 | Lacks a key | Nothing | | |
 | Pull request to review, and its tabs | "It touches the same files" beside "Touches the same files" on the page of the pull requests, in English | "Touches the same files" | `panel-ready-phone-en` when two overlap |
+| The tabs of a work | On a phone, the open one stayed out of sight when its address opened it: Conversation and Session showed no tab as open | It comes to the middle of the row, with those beside it | `panel-ready-talk-phone`, `panel-ready-session-phone` |
 | Did not work out | Nothing | | |
 | Merged | Nothing | | |
 | Someone else's | Nothing | | |
