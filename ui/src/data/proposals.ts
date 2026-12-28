@@ -34,6 +34,9 @@ export const proposalWork = (id: string) => "wait:proposal:" + id;
 // onlyIssues says whether all a proposal has are issues to create.
 export const onlyIssues = (p: ProposalView) => p.items.length > 0 && p.items.every((i) => i.kind === "issue");
 
+// onlyNotes says whether all it has are changes to the brain, which wait for the user when they review the notes themselves.
+export const onlyNotes = (p: ProposalView) => p.items.length > 0 && p.items.every((i) => i.kind === "note");
+
 // ofTask says whether a task proposes it, as the issues of its report or what fixes its mistakes: the user picks what of
 // it kamar does. What is of before can only be read and discarded.
 export const ofTask = (p: ProposalView) => onlyIssues(p) || (!!p.task && p.items.length > 0);
@@ -65,6 +68,9 @@ export function whyNot(i: ProposedItem): string {
 const states = (p: ProposalView, state: IssueMade["state"]) => p.items.filter((i) => i.made?.state === state).length;
 export const failedOf = (p: ProposalView) => states(p, "failed");
 
+// notes are the accepted changes to the brain that were done, or those that were not, as when a note changed meanwhile.
+const notes = (p: ProposalView, done: boolean) => p.items.filter((i) => i.kind === "note" && i.kept && i.outcome && /^(wrote|rewrote|archived) /.test(i.outcome) === done).length;
+
 // summaryOf says in a line what came of a proposal.
 export const summaryOf = (p: ProposalView) =>
   [
@@ -73,6 +79,8 @@ export const summaryOf = (p: ProposalView) =>
     [states(p, "unsure"), "prop.n.unsure"] as const,
     [states(p, "waits") + states(p, "creating"), "prop.n.creating"] as const,
     [p.items.filter((i) => i.kept && i.task_id).length, "prop.n.queued"] as const,
+    [notes(p, true), "prop.n.saved"] as const,
+    [notes(p, false), "prop.n.unsaved"] as const,
   ]
     .filter(([n]) => n)
     .map(([n, key]) => tn(key, n))
@@ -92,8 +100,8 @@ const waits = (i: ProposedItem): ProposedItem => ({ ...i, kept: true, made: i.ki
 
 // said tells what came of it where the panel is not there to say it.
 function said(p: ProposalView, open?: () => void) {
-  const bad = failedOf(p) + states(p, "unsure") > 0;
-  toast(summaryOf(p), { kind: bad ? "error" : "ok", ms: 8_000, sub: p.report_of, open });
+  const bad = failedOf(p) + states(p, "unsure") + notes(p, false) > 0;
+  toast(summaryOf(p) || t("prop.approved"), { kind: bad ? "error" : "ok", ms: 8_000, sub: p.report_of, open });
 }
 
 // whenMade gives a decided proposal once kamar has none of its issues left to create.

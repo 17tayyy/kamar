@@ -10,6 +10,7 @@ import {
   isPublic,
   ofTask,
   onlyIssues,
+  onlyNotes,
   proposalWork,
   retryIssues,
   summaryOf,
@@ -43,6 +44,8 @@ interface Props {
   done: (taken?: boolean) => void;
   open: (work: string) => void;
 }
+
+const titleOf = (p: ProposalView) => (onlyNotes(p) ? "prop.notes" : !onlyIssues(p) ? "prop.fixes" : p.state === "pending" ? "prop.title" : "prop.proposed");
 
 // ProposalPanel is what kamar proposes, for the user to decide it and see what came of it: the issues of a report and what
 // a task learned to fix, or something of before, which can only be read and discarded.
@@ -97,7 +100,7 @@ export function ProposalPanel({ p, full, reviewing, done, open }: Props) {
     );
   return (
     <Sheet foot={foot} full={full}>
-      <h2 className={cn("mb-1.75", headline)}>{decides ? tn(issues ? (pending ? "prop.title" : "prop.proposed") : "prop.fixes", p.items.length) : t("board.proposal")}</h2>
+      <h2 className={cn("mb-1.75", headline)}>{decides ? tn(titleOf(p), p.items.length) : t("board.proposal")}</h2>
       <Meta>
         {p.report && (
           <span className="min-w-0 wrap-anywhere">
@@ -161,7 +164,7 @@ function ItemRow({ p, item, pick, retry }: RowProps) {
   const [noted, setNoted] = useState(false);
   const title = unmarked(item.title || item.task?.split("\n")[0] || item.path || item.target || "");
   // The first line of a task is its title, above.
-  const text = item.kind === "issue" ? item.body : item.task ? item.task.split("\n").slice(1).join("\n").trim() : item.note;
+  const text = item.kind === "issue" ? item.body : item.kind === "note" && item.note ? noteBody(item.note) : item.task?.split("\n").slice(1).join("\n").trim();
   // Turned down, the issue takes its note with it: whether it is kept is no longer the user's to decide.
   const withNote = item.kind === "issue" && (p.state === "pending" || item.kept) && item.note;
   return (
@@ -274,10 +277,10 @@ function Came({ item, retry }: { item: ProposedItem; retry: () => void }) {
     <div className={cn(came, "text-app-amber")}>
       <CircleHelp />
       <span className="min-w-0 wrap-anywhere">
-        {t("prop.unsure", { place: item.repo ? "GitHub" : "Linear" })}
+        {item.repo ? t("prop.unsure", { place: "GitHub" }) : t("prop.unsureLinear")}
         <button className={cn(smallButton, "mt-2 text-app-fg", focus)} data-deed="retry-one" onClick={retry} type="button">
           <RotateCcw />
-          {t("prop.retryOne")}
+          {t(item.repo ? "prop.retryOne" : "prop.lookOne")}
         </button>
       </span>
     </div>
