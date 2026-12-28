@@ -399,7 +399,7 @@ export function noteOf(m: { metadata?: { custom?: Record<string, unknown> } }): 
 // Tools an agent hands its answer in with, which the thread shows as the verdict or not at all.
 const handIn = new Set(["StructuredOutput"]);
 
-// taskMessages turns what the agents of a task did into the messages of a thread, as the chat shows them: what the
+// taskMessages turns what the agents of a task did into the messages of a thread, as Session shows them: what the
 // task asks, then, round by round, the line that starts it with how it ended, what kamar and the user said to go on, the
 // agent's turns, what it asked and the checks, and the reviewer's turns with its verdict. running leaves the last run
 // running; pending are what the user said that has not reached the agent yet, on its way or too late for it, and told

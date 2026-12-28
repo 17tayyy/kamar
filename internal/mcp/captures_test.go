@@ -47,7 +47,7 @@ func TestWithCapturesCarriesWhatIsACaptureAndSaysWhyTheRestIsNot(t *testing.T) {
 	}
 	for _, line := range []string{
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"add_idea","arguments":{"text":"x"}}}`,
-		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"show_file","arguments":{"captures":["/a.png"]}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"publish_page","arguments":{"captures":["/a.png"]}}}`,
 		`{"jsonrpc":"2.0","id":4,"method":"tools/list"}`, `not json`,
 	} {
 		if got := WithCaptures([]byte(line)); !bytes.Equal(got, []byte(line)) {
