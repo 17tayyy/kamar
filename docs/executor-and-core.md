@@ -565,9 +565,10 @@ Each is one task, in this order. None depends on the steps of the first plan. Th
    request of a task among it: with all of them off the answers of `status`, `what_happened`, `list_pulls`, `get_pull`,
    `get_task` and `get_metrics`, asked for all it gives, have none of those fields, no alert of a guard and no `brief`
    among what a pull request misses, and with one off, all but its own; an alert of a pull request whose base moved is
-   still there; no pull request is merged by kamar with `briefs` off; and with `brain` off and `briefs` on, no answer
-   has the name of a note the tasks were given, learned or repeated, nor of one that a brief from before says a decision
-   goes against or follows, nor the proposal of a note an answer made.
+   still there; with `briefs` off kamar marks no pull request to be merged by itself, and one the user marked merges
+   when it is ready; and with `brain` off and `briefs` on, no answer has the name of a note the tasks were given,
+   learned or repeated, nor of one that a brief from before says a decision goes against or follows, nor the proposal of
+   a note an answer made.
 6. **Take what the core's pages say of a module away with it.** Without those fields they would say something false: a
    merged pull request with no `released_in` reads «Not in production yet» (`ui/src/strings/pulls.ts`), with the release
    as what comes next, and one with no brief, that kamar has not briefed it yet (`ui/src/strings/work.ts`). So they go
