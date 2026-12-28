@@ -3,8 +3,8 @@
 When a task ends, its agent says of each note of the brain it was given whether it helped, went unused or confused it,
 and why; its reviewer names the note a finding repeats. kamar's server keeps those marks with the tasks that gave each
 note and the sessions that read it, the older the less, as each note's utility. The app shows on each note what came of
-it, `read_note` gives its utility, the search moves notes by it, Settings › Performance lists the notes that serve best,
-those that confuse, those given often that help no task and those most tasks receive, and `kamar check` has a note that confused a task to review.
+it, `read_note` gives its utility, the search moves notes by it, the brain's page lists the most useful notes, those that
+nobody uses and those that fail, and `kamar check` has a note that confused a task to review.
 
 ## Sub-features
 
@@ -13,17 +13,17 @@ those that confuse, those given often that help no task and those most tasks rec
 - The brain in the app: a note's page says in Use how often it helped, went unused, confused and was read.
 - The MCP tools: `read_note`'s `utility`, with its score and why it confused; `get_metrics` with `brain`, each shelf's
   `serving`, `confusing` and `ignored`.
-- Settings › Performance › Notes: "The notes that serve best", with the score of each, "Notes that confused a task", with why it
-  confused and the task that says so, "Given to 3 tasks or more and they helped none", "Received by most tasks" and "Findings
-  that repeat a note the task received". The third leaves out the notes newer than the weeks of `unused_weeks` and those only for
-  sessions, and keeps those that sessions read.
+- The brain's page, by `[data-brain-by]`: «The most useful», with how often each helped; «Not used», those no work had lately and
+  those many had and helped none, which leaves out the notes newer than the weeks of `unused_weeks`; and «Failing», with why each
+  confused and the work that says so ([the brain](./brain.md)).
 - `kamar check`: the note that confused a task, `review confused`.
-- Settings › Brain › Advanced: half-life, ignored after, whether utility moves the search and by how much.
+- Settings › Agents › The notes of the brain (`note_use` in kamar.yaml): half-life, ignored after, whether utility moves the
+  search and by how much.
 
 ## How to get to it (user POV)
 
-Turn on learning in Settings; let tasks that are given notes run; open a note in the brain, or Settings › Performance › Notes; run
-`kamar check`.
+Turn on learning in Settings; let tasks that are given notes run; open a note in the brain, or its page at
+`/brain?by=useful`; run `kamar check`.
 
 ## Driving it with verify-kamar
 

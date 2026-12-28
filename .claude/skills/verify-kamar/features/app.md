@@ -36,9 +36,12 @@ Preconditions:
 - **The plan.** `click='[data-pop-opens=plan]' wait='[data-pop]' sleep=200 shot=plan press=Escape gone='[data-pop]'`:
   the seed has one account with 88 % of the week.
 - **The search.** `press=/ wait='[role=combobox]' sleep=200 shot=search fill='[role=combobox]::greet'
-  expect='[role=option]::greet'`.
+  expect='[role=listbox]::Greet in Spanish'`.
 - **An idea.** `press=c wait='[data-panel=idea]' shot=idea fill='[data-panel=idea] textarea::Say hello in Welsh'
   click='[data-note=idea]'`, and `$V api GET /board` has it in `ideas`.
+- **What kamar stopped.** `$V api POST /queue '{"paused":true}'`, then `$V browse app-paused goto=/ 'wait=[data-board]'
+  'click=button[data-alerts]' 'wait=[data-notice=queue]' sleep=300 shot=paused 'click=[data-notice=queue] [data-does=settle]'
+  'gone=[data-notice=queue]'`: the queue goes on, and `$V api GET /frame` no longer has `paused`.
 - **One scrollbar.** `VK_SIZE=1000x420`, light and `VK_SCHEME=dark`, for everything to scroll: `goto=/
   wait='[data-app=new] [data-board=columns]' sleep=400 shot=board click='role=button[name="List"]' wait='[data-board=list]' sleep=200
   shot=list goto='/?settings=agents' wait='[data-row=rounds]' sleep=400 shot=settings press=Escape press=/ wait='[role=combobox]'

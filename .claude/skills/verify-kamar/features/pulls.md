@@ -45,7 +45,7 @@ $V mcp add-draft add_task '{"repo":"demo","task":"Say good night","pr":true,"sta
   `[data-older]`; `[data-filter-button]`, `[data-filter]` and `[data-unfilter]`; `[data-does=merge|hold|github|link]` in a menu;
   `[data-panel=work] header [aria-haspopup=menu]` for the menu of the panel, with `[data-does=close|reopen]`;
   `[data-work-tab=talk]` and `[data-talk-does=comment|approve|changes]`; `[data-deed=merge|hold|sure]`; `[data-confirm]`;
-  `[data-github]` once the panel has read GitHub.
+  `[data-github]` once the panel has read GitHub, only for one with checks or a conflict there.
 - **Open one and pass.** `VK_SIZE=1440x900 $V browse pulls "${ON[@]}" "click=[data-page=pulls]" "wait=[data-prs]"
   "click=[data-pr=\"$R/101\"]" "wait=[data-work=\"$R/101\"]" press=j press=k press=Escape "gone=[data-panel=work]"`.
 - **Merge a draft.** `"click=[data-pr=\"<task>\"]" "click=[data-deed=merge]" "wait=[data-group=merged] [data-pr=\"<task>\"]"`:

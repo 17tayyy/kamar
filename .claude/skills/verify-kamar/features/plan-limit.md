@@ -38,4 +38,5 @@ Preconditions:
 - The wait is real: the factory sleeps until the time the double said, so the journey takes that long.
 - The double stops a worktree's first implementing run only once: a task that goes on later is not stopped again.
 - The plan's usage the double reports stays at 100 % until the plan is read again or the seed's time passes, so
-  other tasks queued meanwhile wait for the plan too.
+  other tasks queued meanwhile wait for the plan too. While it holds the queue kamar asks `/usage` every 15 minutes, and the
+  double answers with the lines of `$RUN/usage.txt`, as Claude Code writes them, or 5 % and 10 % without that file.
