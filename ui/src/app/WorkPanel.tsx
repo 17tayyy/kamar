@@ -1,5 +1,6 @@
 import { CornerDownLeft, FileQuestion, GitMerge, GitPullRequest, KeyRound, LoaderCircle, PlugZap, RotateCcw, Trash2, Undo2 } from "lucide-react";
 import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { PageBoundary } from "~/components/PageBoundary";
 import { stopTask } from "~/components/work/StopTask";
 import { toast } from "~/components/Toast";
 import { duplicateTask } from "~/data/act";
@@ -388,9 +389,11 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
             )}
           </div>
           {work?.task && now === "session" && (
-            <Suspense fallback={<Loading />}>
-              <TaskSession quiet task={work.task} />
-            </Suspense>
+            <PageBoundary at={id}>
+              <Suspense fallback={<Loading />}>
+                <TaskSession quiet task={work.task} />
+              </Suspense>
+            </PageBoundary>
           )}
           {work && full && now !== "session" && (
             <div className="sticky top-0 min-h-full w-72 shrink-0 border-app-line border-s px-5.5 py-5 [&>h3]:mt-1.5">

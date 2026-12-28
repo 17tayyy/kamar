@@ -172,8 +172,7 @@ test("a page that does not load says why, and one with something kept keeps show
   expect($('main [role="status"]')?.textContent).toContain("may be old: no disk");
 });
 
-test("the frame says why it does not load, with a way to try again and to go back, and that it is old when it had something", async () => {
-  localStorage.setItem("kamar.app.new", "on");
+test("the frame says why it does not load, with a way to try again, and that it is old when it had something", async () => {
   answers["/frame"] = Response.json({ error: "no disk" }, { status: 500 });
   await open();
   await settle();
@@ -189,19 +188,13 @@ test("the frame says why it does not load, with a way to try again and to go bac
   await settle();
   expect($('[data-page="board"]')?.textContent).toContain("3");
   expect($('main [role="status"]')?.textContent).toContain("may be old: no disk");
-  localStorage.removeItem("kamar.kept:/frame");
-  await open();
-  await settle();
-  await click(button("Back to the old one"));
-  expect(localStorage.getItem("kamar.app.new")).toBeNull();
 });
 
 test("without connection it asks whether the device is paired one request at a time, and listens to kamar once", async () => {
-  localStorage.setItem("kamar.app.new", "on");
   await open();
   await settle();
   answers["/me"] = Response.json({ error: "restarting" }, { status: 502 });
-  history.replaceState(null, "", "/chat/none");
+  history.replaceState(null, "", "/nowhere");
   vi.useFakeTimers();
   try {
     const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
@@ -224,7 +217,6 @@ test("without connection it asks whether the device is paired one request at a t
 });
 
 test("what the device keeps goes when it is unpaired", async () => {
-  localStorage.setItem("kamar.app.new", "on");
   await open();
   await settle();
   const keptNow = () => Object.keys(localStorage).filter((k) => k.startsWith("kamar.kept:"));
@@ -236,58 +228,71 @@ test("what the device keeps goes when it is unpaired", async () => {
   expect($("[data-frame]")).toBeNull();
 });
 
-test("with something kept, the new app opens though kamar does not answer, and says so", async () => {
-  localStorage.setItem("kamar.app.new", "on");
+test("with something kept, the app opens though kamar does not answer, and says so", async () => {
   await open();
   await settle();
   for (const path of ["/me", "/frame"]) answers[path] = Response.json({ error: "restarting" }, { status: 502 });
-  history.replaceState(null, "", "/chat/none");
+  history.replaceState(null, "", "/nowhere");
   await open("all");
   await settle();
   expect($('[data-page="board"]')?.textContent).toContain("3");
   expect($('main [role="status"]')?.textContent).toContain("No connection");
 });
 
-test("the switch in today's bar opens the new app at the same address, and the new one goes back", async () => {
-  Object.assign(answers, { "/status": { running: [], waiting_for_user: [], ended_last_day: [], repos: [] }, "/inbox/marks": {} });
-  await open("all");
-  await settle();
-  expect($("[data-frame]")).toBeNull();
-  expect(document.documentElement.dataset.app).toBeUndefined();
-  await click(document.querySelector('[role="switch"]'));
-  await settle();
-  expect($('[data-frame="new"]')).not.toBeNull();
-  // On the page itself, for what is drawn out of the frame.
-  expect(document.documentElement.dataset.app).toBe("new");
-  expect(location.pathname).toBe("/pulls");
-  expect($('[data-page="pulls"]')?.getAttribute("aria-current")).toBe("page");
-  expect(localStorage.getItem("kamar.app.new")).toBe("on");
-  await click(button("Back to the old one"));
-  await settle();
-  expect($("[data-frame]")).toBeNull();
-  expect(document.documentElement.dataset.app).toBeUndefined();
-  expect(location.pathname).toBe("/pulls");
-  expect(localStorage.getItem("kamar.app.new")).toBeNull();
-});
-
-test("a page there is not leads to the board, or to Now in the old app", async () => {
-  Object.assign(answers, { "/status": { running: [], waiting_for_user: [], ended_last_day: [], repos: [] }, "/inbox/marks": {} });
-  for (const [on, words] of [
-    ["on", "Go to the Board"],
-    ["", "Go to Now"],
-  ]) {
-    localStorage.setItem("kamar.app.new", on);
-    history.replaceState(null, "", "/nowhere");
+test("the app opens whatever this device said of the one of before, whose own keys go", async () => {
+  for (const said of [null, "", "on"]) {
+    localStorage.clear();
+    if (said !== null) localStorage.setItem("kamar.app.new", said);
+    const ofBefore = ["kamar.chats.view", "kamar.chats.seen", "kamar.chats.beside", "kamar.chats.starts", "kamar.tasks.view", "kamar.draft.new"];
+    for (const key of ofBefore) localStorage.setItem(key, "x");
+    const stay = { "kamar.project": "shop", "kamar.draft:idea": "Gift cards", "kamar.board.view": "list" };
+    for (const [key, value] of Object.entries(stay)) localStorage.setItem(key, value);
     await open("all");
     await settle();
-    expect($("main")?.textContent).toContain("There is no such page");
-    expect($('main [data-slot="empty"] a')?.textContent).toBe(words);
+    expect($('[data-frame="new"]'), String(said)).not.toBeNull();
+    // On the page itself, for what is drawn out of the frame.
+    expect(document.documentElement.dataset.app).toBe("new");
+    expect(document.body.textContent).not.toMatch(/old one|New app/);
+    // The kamar before this one, were it to be put back, opens this same app.
+    expect(localStorage.getItem("kamar.app.new")).toBe("on");
+    expect(ofBefore.filter((key) => localStorage.getItem(key) !== null)).toEqual([]);
+    for (const [key, value] of Object.entries(stay)) expect(localStorage.getItem(key), key).toBe(value);
+  }
+});
+
+test("an address there is not says so, with a link to the board", async () => {
+  for (const at of ["/nowhere", "/settings/nowhere", "/tasks/a/b", "/pulls/acme"]) {
+    history.replaceState(null, "", at);
+    await open("all");
+    await settle();
+    expect($("main")?.textContent, at).toContain("There is no such page");
+    expect($('main [data-slot="empty"] a')?.textContent).toBe("Go to the Board");
     expect($('main [data-slot="empty"] a')?.getAttribute("href")).toBe("/");
+    expect(location.pathname).toBe(at);
+  }
+});
+
+test("a page left open at an address of before, which loads again as kamar updates, opens where the table says", async () => {
+  const board = { ideas: [], issues: [], working: [], waiting: [], ended: [], ended_yesterday: 0, github: { state: "ok" }, linear: { state: "none" } };
+  Object.assign(answers, { "/history": { days: [] }, "/board": board, "/prs": { yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] } });
+  for (const [from, to] of [
+    ["/chat/c1", "/"],
+    ["/inbox?view=notices", "/"],
+    ["/review", "/"],
+    ["/?view=alone", "/tasks?day=yesterday"],
+    ["/pages", "/tasks?filter=report"],
+    ["/settings/github", "/?settings=connections/github"],
+  ]) {
+    // As typed in the browser, which goes by no link of the app.
+    history.replaceState(null, "", from);
+    await open("all");
+    await settle();
+    expect(location.pathname + location.search, from).toBe(to);
+    expect(document.body.textContent, from).not.toContain("There is no such page");
   }
 });
 
 test("the bar has the six pages, what waits and the projects with what runs", async () => {
-  localStorage.setItem("kamar.app.new", "on");
   await open();
   expect([...document.querySelectorAll("[data-page]")].map((p) => p.getAttribute("href"))).toEqual(["/", "/pulls", "/tasks", "/schedules", "/brain", "/settings/performance"]);
   expect($('[data-page="board"]')?.textContent).toContain("3 things wait for you");
@@ -385,48 +390,6 @@ test("C notes an idea, of a project or of none, and keeps what was written until
   expect(($("textarea") as HTMLTextAreaElement).value).toBe("");
 });
 
-test("while an idea is noted the board under it takes no keys, and keeps its view and its filter", async () => {
-  const at = new Date().toISOString();
-  const line = { pull: "acme/shop#7", title: "Fix the login", author: "ann", state: "open", created: at, head_sha: "abc", files: 1, additions: 2, deletions: 1 };
-  const questions = [{ question: "Which one?", options: [{ label: "Red" }, { label: "Blue" }] }];
-  Object.assign(answers, {
-    "/status": { repos: [{ repo: "acme/shop" }], running: [], waiting_for_user: [], ended_last_day: [] },
-    "/inbox/marks": { read: [], gone: [] },
-    "/happened": { tasks_ended: [{ id: "t2", state: "failed", why: "It broke", repo: "acme/shop", task: "Dark mode", created: at, ended: at }], releases: [] },
-    "/pulls?state=open&limit=500": [line],
-    "/pulls/acme/shop/7": { ...line, body: "", files_touched: [] },
-    "/pulls/acme/shop/7/activity": { checks: [] },
-    "/chats": [{ id: "c1", title: "Colours", state: "waiting", asks: { request: "r1", tool: "AskUserQuestion", at, permission: { id: "r1", input: { questions } } } }],
-  });
-  const press = (k: string) => act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })));
-  const does = [
-    ["/?repo=acme%2Fshop", "pull:", "mm", "/pulls/acme/shop/7/act"],
-    ["/?view=notices", "notice:end:t2", "e", "/inbox/marks"],
-    ["/?type=questions", "chat:", "1", "/chats/c1/permissions/r1"],
-  ];
-  history.replaceState(null, "", "/");
-  await open();
-  for (const [address, row, keys, path] of does) {
-    sent = [];
-    history.replaceState(null, "", address);
-    await act(async () => void window.dispatchEvent(new PopStateEvent("popstate")));
-    await settle();
-    await click($(`[data-ib^="${row}"]`));
-    await press("c");
-    expect(location.pathname + location.search).toBe(address);
-    // The focus leaves the text for a project, and then for nothing.
-    button("blog", '[data-panel="idea"]').focus();
-    for (const k of keys) await press(k);
-    (document.activeElement as HTMLElement).blur();
-    for (const k of keys) await press(k);
-    expect(sent).toEqual([]);
-    await press("Escape");
-    expect($('[data-panel="idea"]')).toBeNull();
-    for (const k of keys) await press(k);
-    expect(sent.map((s) => s.path)).toEqual([path]);
-  }
-});
-
 test("/ searches tasks, pull requests, notes, what is automatic and settings, and Enter opens the first", async () => {
   Object.assign(answers, {
     "/tasks": [
@@ -493,8 +456,7 @@ test("/ searches tasks, pull requests, notes, what is automatic and settings, an
 
 test("on a phone there are five tabs, and all of the frame that is pressed is at least 40 px high", async () => {
   phone = true;
-  // A page of before keeps the project's menu on top, where a new one has its title.
-  history.replaceState(null, "", "/guards");
+  history.replaceState(null, "", "/nowhere");
   await open();
   const tabs = $('nav[aria-label="Pages"]')!;
   expect([...tabs.querySelectorAll("a, button")].map((b) => b.querySelector("span:not(.sr-only)")?.textContent || b.textContent)).toEqual([
@@ -519,8 +481,8 @@ test("on a phone there are five tabs, and all of the frame that is pressed is at
   };
   check(9);
   await click($('[data-pop-opens="more"]'));
-  expect($("[data-pop]")!.textContent).toBe("AutomaticPerformancePlan usageSettingsBack to the old one");
-  check(14);
+  expect($("[data-pop]")!.textContent).toBe("AutomaticPerformancePlan usageSettings");
+  check(13);
   await click(button("Plan usage"));
   expect($("[data-pop]")!.querySelectorAll('[role="meter"]')).toHaveLength(4);
   await click($('[data-pop-opens="projects"]'));

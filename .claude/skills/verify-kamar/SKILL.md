@@ -133,10 +133,10 @@ Steps run in order and stop at the first that fails, which leaves `<journey>-fai
 | `sleep=<ms>` | waits; only before a screenshot of something animated |
 
 Selectors are Playwright's: CSS, `text=…`, `role=button[name="Start"]`. Use the stable handles: routes (`/`,
-`/tasks`, `/tasks/<id>`, `/tasks/<id>?tab=proofs|reviewer|rounds|changes|session`, `/pulls`,
-`/pulls/<owner>/<name>/<n>`, `/chat`, `/chat/<id>`, `/schedules`, `/guards`, `/pages`, `/settings/<page>`,
-`/settings/brain`), links by `href` (`a[href="/tasks/<id>"]`), `h1`, `main`, roles with their names, visible text
-(`main >> text=Proofs` for a task's tab) and the `data-*` attributes of [features/new-interface.md](features/new-interface.md).
+`/tasks`, `/tasks/<id>`, `/tasks/<id>?tab=proofs|rounds|changes|session`, `/pulls`,
+`/pulls/<owner>/<name>/<n>`, `/schedules`, `/guards`, `/pages/<id>`, `/brain`, `/settings/performance`, `/?settings=<section>`),
+`h1`, `main`, roles with their names, visible text and the `data-*` attributes each file of [features/](features/README.md)
+says, such as `[data-work="<id>"]` for a work and `[data-work-tab=proofs]` for its tab.
 The classes are Tailwind's and say nothing. Assert text in English: the interface follows the browser's language.
 
 To compare with a mockup, `VK_SIZE=1440x900`, `VK_SCHEME=dark` and `VK_LOCALE=es-ES` before `$V browse` change the

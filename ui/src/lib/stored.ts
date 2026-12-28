@@ -39,7 +39,6 @@ export function useStored(key: string): string {
   );
 }
 
-// The web at / keeps the project under the same key, so both show the same one.
 export const projectKey = "kamar.project";
 export const chatsViewKey = "kamar.chats.view";
 export const chatsFoldedKey = "kamar.chats.folded";
@@ -53,11 +52,24 @@ export const newChatKey = "kamar.chats.new";
 // The conversations kamar is starting, or did not start.
 export const startsKey = "kamar.chats.starts";
 
-// "list" when the board of the new app shows as one.
+// "list" when the board shows as one.
 export const boardViewKey = "kamar.board.view";
 
-// "on" when this device uses the new app.
-export const newAppKey = "kamar.app.new";
+// What this device remembers for the kamar before this one, which had two apps and opens the one this says: "on" for this.
+const newAppKey = "kamar.app.new";
+// What the app of before kept that nothing reads any more. The drafts of the works go under other keys.
+const ofBefore = /^kamar\.(chats\.|tasks\.view$|draft\.|shown$|editor$)/;
+
+// settle leaves on this device what the kamar before this one needs to open this same app, were it to be put back, and
+// takes out what only the app of before used.
+export function settle() {
+  store(newAppKey, "on");
+  try {
+    for (const key of Object.keys(localStorage)) if (ofBefore.test(key)) localStorage.removeItem(key);
+  } catch {
+    // Without the browser's memory there is nothing to take out.
+  }
+}
 
 // names reads a stored list of names.
 export function names(value: string): string[] {

@@ -10,12 +10,14 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/17tayyy/kamar/internal/address"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/push"
@@ -166,7 +168,7 @@ var noticeTitles = map[string]map[string]string{
 		"do:" + factory.DoGoOn: "Another round", "do:" + factory.DoPublish: "Open the PR as it is", "do:" + factory.DoLook: "Look at it yourself",
 		hLeak: "kamar cut a secret · %s", hLeak + "what": "It was going where it should not: %s", hLeak + "task": "Sent by the work «%s»",
 		hLeak + "setup": "Sent by the setup of the repository", hLeak + "rec": "See what sent it and, unless you expected it, change the secret",
-		hProposal: "Strange proposes a piece of work", hProposal + "s": "Strange proposes %d pieces of work", hAsk: "Strange asks for your go-ahead",
+		hProposal: "kamar proposes a piece of work", hProposal + "s": "kamar proposes %d pieces of work", hAsk: "kamar asks for your go-ahead",
 		hTest: "kamar will notify you here", hTest + "body": "This is how work and proposals will reach you.",
 		hSummary + "merged": "%d changes merged on their own", hSummary + "merged1": "1 change merged on its own",
 		hSummary + "waits": "%d things wait for you", hSummary + "waits1": "1 thing waits for you",
@@ -196,7 +198,7 @@ var noticeTitles = map[string]map[string]string{
 		"do:" + factory.DoGoOn: "Otra ronda", "do:" + factory.DoPublish: "Abrir el PR como está", "do:" + factory.DoLook: "Mirarlo tú",
 		hLeak: "kamar ha cortado una clave · %s", hLeak + "what": "Iba a donde no debía: %s", hLeak + "task": "La mandó el trabajo «%s»",
 		hLeak + "setup": "La mandó la preparación del repositorio", hLeak + "rec": "Mira qué la mandó y, si no lo esperabas, cámbiala",
-		hProposal: "Strange propone un trabajo", hProposal + "s": "Strange propone %d trabajos", hAsk: "Strange te pide el visto bueno",
+		hProposal: "kamar propone un trabajo", hProposal + "s": "kamar propone %d trabajos", hAsk: "kamar te pide el visto bueno",
 		hTest: "kamar te avisará aquí", hTest + "body": "Así te llegarán los trabajos y las propuestas.",
 		hSummary + "merged": "Entraron solos %d cambios", hSummary + "merged1": "Entró solo 1 cambio",
 		hSummary + "waits": "Te esperan %d cosas", hSummary + "waits1": "Te espera 1 cosa",
@@ -357,7 +359,7 @@ func (h happening) why(lang string) string {
 // taskNews is what a conversation that follows a task hears as it finishes, if anything: not a task the user stopped, nor
 // one whose pull request is about to open. A task that asks the user something is told with its question.
 func taskNews(t store.Task, now time.Time) (happening, bool) {
-	h := happening{Key: stopKey(t), URL: "/tasks/" + t.ID, Repo: repo.Name(t.Source),
+	h := happening{Key: stopKey(t), URL: address.Task(t.ID), Repo: repo.Name(t.Source),
 		Subject: titleLine(t.Text, 120), Task: t.ID, Pull: t.PRURL}
 	switch t.State {
 	case store.Waiting:
@@ -411,19 +413,29 @@ func unpublished(t store.Task) bool {
 
 // pullPath is where the app shows a pull request on GitHub, empty when url is not one.
 func pullPath(u string) string {
+	name, number, ok := pullOn(u)
+	if !ok {
+		return ""
+	}
+	return address.Pull(name, number)
+}
+
+// pullOn is the repository and the number of a pull request on GitHub, by its address there.
+func pullOn(u string) (string, int, bool) {
 	p, err := url.Parse(u)
 	if err != nil || p.Host != config.GitHubNow().Host() {
-		return ""
+		return "", 0, false
 	}
 	parts := strings.Split(strings.Trim(p.Path, "/"), "/")
 	if len(parts) != 4 || parts[2] != "pull" {
-		return ""
+		return "", 0, false
 	}
-	return "/pulls/" + parts[0] + "/" + parts[1] + "/" + parts[3]
+	n, err := strconv.Atoi(parts[3])
+	return parts[0] + "/" + parts[1], n, err == nil
 }
 
 func proposalNews(p store.Proposal) happening {
-	h := happening{Kind: hProposal, Key: "proposal:" + p.ID, URL: "/?work=wait:proposal:" + p.ID, Detail: plain(p.Why, 160)}
+	h := happening{Kind: hProposal, Key: "proposal:" + p.ID, URL: address.Proposal(p.ID), Detail: plain(p.Why, 160)}
 	for _, it := range p.Items {
 		if it.Kind != store.ItemTask {
 			h.Kind = hAsk
@@ -659,7 +671,7 @@ func (s *Server) testPush(w http.ResponseWriter, r *http.Request) {
 	if s.Config != nil {
 		contact = s.Config.Get().Notify.Contact
 	}
-	failed := s.send(r.Context(), subs, happening{Kind: hTest, Key: "test", URL: "/settings"}, contact)
+	failed := s.send(r.Context(), subs, happening{Kind: hTest, Key: "test", URL: address.Notices()}, contact)
 	if len(failed) == len(subs) {
 		fail(w, http.StatusBadGateway, errors.New(failed[0]))
 		return
@@ -739,11 +751,11 @@ func (s *Server) guardNews(r store.GuardRun) (happening, bool) {
 	if r.Outcome == store.GuardAdded || r.Outcome == store.GuardFlaky || r.Incident != "" && r.Key != r.Incident {
 		return happening{}, false
 	}
-	h := happening{Kind: hGuard, Key: fmt.Sprintf("guard:%d", r.Seq), URL: "/guards?open=" + g.ID, Repo: r.Repo, Project: s.projectOf(r.Repo), Subject: unmarked(r.Subject), Detail: r.Detail,
+	h := happening{Kind: hGuard, Key: fmt.Sprintf("guard:%d", r.Seq), URL: address.Guard(g.ID), Repo: r.Repo, Project: s.projectOf(r.Repo), Subject: unmarked(r.Subject), Detail: r.Detail,
 		Guard: g.Kind, Outcome: r.Outcome, Cause: r.Cause, Recommended: r.Who}
 	switch {
 	case r.Task != "":
-		h.URL, h.Task = "/tasks/"+r.Task, r.Task
+		h.URL, h.Task = address.Task(r.Task), r.Task
 		if g.Start == store.Ask {
 			h.Outcome = guardAsk
 		}

@@ -149,7 +149,7 @@ self.addEventListener("notificationclick", (e) => {
   e.notification.close();
   // kamar names the pages without the path the app is served under.
   const url = new URL((e.notification.data && e.notification.data.url) || "/", self.location.origin);
-  const path = url.pathname + url.search;
+  const path = url.pathname + url.search + url.hash;
   e.waitUntil(
     (async () => {
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });

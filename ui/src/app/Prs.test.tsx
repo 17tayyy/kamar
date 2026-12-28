@@ -801,3 +801,19 @@ test("another pull request with the same files opens in this page", async () => 
   expect(location.pathname + location.search).toBe("/pulls?work=acme/shop/5");
   expect($('[data-pr="acme/shop/5"]')?.getAttribute("aria-current")).toBe("true");
 });
+
+test("J and K do nothing while the user types over the pull requests", async () => {
+  await open("/pulls?work=acme/shop/4");
+  const first = panel()!.dataset.work;
+  await key("j");
+  const next = panel()!.dataset.work;
+  expect(next).not.toBe(first);
+  await key("k");
+  expect(panel()!.dataset.work).toBe(first);
+  await key("/");
+  const field = $('[role="combobox"]')!;
+  field.focus();
+  await act(async () => void field.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true })));
+  await settle();
+  expect([document.activeElement === field, panel()!.dataset.work]).toEqual([true, first]);
+});

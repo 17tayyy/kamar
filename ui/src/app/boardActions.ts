@@ -6,7 +6,7 @@ import { toast } from "~/components/Toast";
 import { act, answered, begin, duplicateTask, moved, onTasks, sayOverlaps, undoable, type Overlap } from "~/data/act";
 import { api, peek } from "~/data/api";
 import { answeredOne, both, lineOf, onEnded, taken, type BoardEnded, type BoardIssue, type BoardOption, type BoardWait, type Placed } from "~/data/board";
-import { draftOf, send as sendDraft } from "~/data/drafts";
+import { draftOf, send as sendDraft, setDraft } from "~/data/drafts";
 import type { FrameComputer, FrameData, FrameProject } from "~/data/frame";
 import { workHere } from "~/data/prs";
 import { issueWork, setupAddress, workAddress, workOf } from "~/data/whole";
@@ -68,8 +68,8 @@ export function answerWith(wait: BoardWait, o: BoardOption) {
     navigate(workHere(id));
     return void act(send);
   }
-  // Any other that has no agent go on ends the task, one way or another.
-  undoable(t("board.answered", { label: unmarked(o.label) }), send, {
+  // Any other that has no agent go on ends the task, one way or another. What was half written is not for the next question.
+  undoable(t("board.answered", { label: unmarked(o.label) }), () => send().then(() => setDraft(id, "")), {
     change: both(needsAgent(o) ? answered(id) : onTasks([id], () => undefined), answeredOne(wait)),
     sub: unmarked(wait.title),
   });

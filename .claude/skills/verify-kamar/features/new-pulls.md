@@ -25,8 +25,8 @@ pressing `[data-older]` while the closed ones are shown under them.
 
 ## Driving it with verify-kamar
 
-Preconditions: `$V launch --github` and the new app on, as in [the board](./new-board.md);
-`ON=("goto=/" "click=[role=switch]" "wait=[data-board]")` and `R=verify-kamar-seed/demo`. The seed fills the page, but its
+Preconditions: `$V launch --github`, as in [the board](./new-board.md);
+`ON=("goto=/" "wait=[data-board]")` and `R=verify-kamar-seed/demo`. The seed fills the page, but its
 pull requests are not on the local GitHub: open there the ones to act on, and they are on the page at once.
 
 ```sh
@@ -95,7 +95,7 @@ $V mcp add-draft add_task '{"repo":"demo","task":"Say good night","pr":true,"sta
   it, the merged rows say `In production`. One merged after it says `To be released`, as the board and `GET /api/history` do.
 - **An address of before.** `"goto=/pulls/$R/106?tab=changes" "wait=[data-work-tab=changes][aria-selected=true]"
   "wait=[data-code]"`.
-- **On a phone.** `VK_SIZE=390x844 VK_TOUCH=1`, with `'click=[aria-label="Open the sidebar"]'` before the switch,
+- **On a phone.** `VK_SIZE=390x844 VK_TOUCH=1`, with
   `"longpress=[data-pr=…]"` for the menu, and `[aria-label="Back"]` in the panel's header to go back to the list.
 - **Beside the mockup.** `VK_LOCALE=es-ES`, at `1440x900` and `390x844`, in `VK_SCHEME=light` and `dark`. To fill the page
   as the mockup does, or to empty it, `"answer=/prs::<file>"` before the first `goto` has the page draw the JSON of a file.

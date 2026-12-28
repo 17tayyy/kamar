@@ -1,5 +1,4 @@
 import { useEffect, useRef } from "react";
-import { openNewTask } from "~/components/work/NewTask";
 import { setPaused } from "~/components/work/Queue";
 import { startDesktop, startTray, trayAsked, type Tray } from "~/lib/desktop";
 import { notice, startNotices, tellsWorkers, type Notice } from "~/notifications";
@@ -7,10 +6,9 @@ import { moved, navigate, ownAddress, useAddress, useHash } from "~/router";
 import { takeAgentEvent, type AgentEvent } from "~/work/agents";
 import { useEvents } from "./api";
 
-// useAround is what the app does around its pages, whichever frame it has: the notifications, the desktop app's tray,
-// the old addresses and what waits in the window's title. paused is nothing until kamar says whether the queue is, and
-// idea is for the frame where one is noted.
-export function useAround(path: string, waiting: number, paused: boolean | undefined, idea?: () => void) {
+// useAround is what the app does around its pages: the notifications, the desktop app's tray, the old addresses and what
+// waits in the window's title. paused is nothing until kamar says whether the queue is, and idea notes one.
+export function useAround(path: string, waiting: number, paused: boolean | undefined, idea: () => void) {
   // With what it points at within its page: a setting has its place by it.
   const address = useAddress() + useHash();
   useEvents((e) => {
@@ -33,14 +31,16 @@ export function useAround(path: string, waiting: number, paused: boolean | undef
   const latest = useRef({ togglePause, idea });
   latest.current = { togglePause, idea };
   useEffect(() => {
+    const note = () => latest.current.idea();
     const tray: Tray = {
-      newTask: openNewTask,
+      idea: note,
+      // A desktop app of before asks for a new task, which is an idea now.
+      newTask: note,
       togglePause: () => latest.current.togglePause(),
       open: (path) => {
         const to = ownAddress(path);
         if (to) navigate(to);
       },
-      ...(idea && { idea: () => latest.current.idea?.() }),
     };
     const stop = startTray(tray);
     const asked = trayAsked();

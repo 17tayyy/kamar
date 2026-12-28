@@ -152,11 +152,11 @@ func TestAConnectedComputerDecidesTheServersProposals(t *testing.T) {
 	mineToo, _ := here.Propose(store.Proposal{Why: "This one neither.", Items: items})
 
 	out, err := execute(t, "proposals")
-	if err != nil || !strings.Contains(out, "Strange proposes "+first.ID+": The pager and the logger.\n  1. task on acme/api (draft PR)\n       Fix the pager.\n  2. task on acme/api (no PR, from next)") ||
+	if err != nil || !strings.Contains(out, "kamar proposes "+first.ID+": The pager and the logger.\n  1. task on acme/api (draft PR)\n       Fix the pager.\n  2. task on acme/api (no PR, from next)") ||
 		!strings.Contains(out, second.ID) || strings.Contains(out, mine.ID) {
 		t.Errorf("proposals = %v\n%s", err, out)
 	}
-	if out, err := execute(t, "proposals", "--local"); err != nil || !strings.Contains(out, "Strange proposes "+mine.ID) || strings.Contains(out, first.ID) {
+	if out, err := execute(t, "proposals", "--local"); err != nil || !strings.Contains(out, "kamar proposes "+mine.ID) || strings.Contains(out, first.ID) {
 		t.Errorf("proposals --local = %v\n%s", err, out)
 	}
 

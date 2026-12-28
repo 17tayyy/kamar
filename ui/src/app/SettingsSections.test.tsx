@@ -24,7 +24,6 @@ beforeAll(() => import("~/App"), 60_000);
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
-  localStorage.setItem("kamar.app.new", "on");
   [asked, sent, refuses] = [[], [], {}];
   now = settingsDouble();
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
@@ -358,6 +357,15 @@ test("devices are this one and the others, without the computers, and one is rem
   await click("[data-do=copy]");
   expect(toasts()).toContain("copy it by hand");
 });
+
+test("signing out here waits for its time to undo", async () => {
+  await open("/?settings=devices");
+  await click(row("device-d1") + " [data-do=leave]");
+  expect(toasts()).toContain("This device will stop being paired");
+  await undo();
+  await settle(5_200);
+  expect(sent).toEqual([]);
+}, 15_000);
 
 test("what is removed goes once there is no undoing it, and comes back when kamar refuses", async () => {
   now.connections.linear = { state: "saved", who: "Ada" };

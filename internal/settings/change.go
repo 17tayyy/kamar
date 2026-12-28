@@ -267,7 +267,7 @@ func (in *Change) check(was config.Config, machine Machines) error {
 		}
 		if now := was.GitHub.Filled(); g.Filled() != now && github.Connected() {
 			return &Refusal{Code: RefusedConnected, Data: map[string]any{"address": now.Web},
-				err: fmt.Errorf("kamar is connected to %s, and its token would go to the new address: disconnect GitHub and remove its tokens in Settings, GitHub, first", now.Web)}
+				err: fmt.Errorf("kamar is connected to %s, and its token would go to the new address: disconnect GitHub and remove its tokens in Settings › Connections › GitHub first", now.Web)}
 		}
 	}
 	if n := in.Notify; n != nil {

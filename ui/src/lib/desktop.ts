@@ -140,12 +140,12 @@ export function tellLooking(is: boolean) {
 }
 
 // Tray is what the desktop app asks of the page its window shows: from its tray menu, and to open what a notification of
-// Windows is about. The old app has no idea to note.
+// Windows is about. newTask is what a desktop app of before calls to note one.
 export interface Tray {
   newTask: () => void;
   togglePause: () => void;
   open: (path: string) => void;
-  idea?: () => void;
+  idea: () => void;
 }
 
 // startTray leaves the hooks the desktop app calls on the page, those of tray and about its update.

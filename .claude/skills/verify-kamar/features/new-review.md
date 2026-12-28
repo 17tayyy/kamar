@@ -33,8 +33,7 @@ What was found the last time, and what was left as a question, is in `docs/app/r
 
 ## Driving it with verify-kamar
 
-Preconditions: `$V launch` and `$V doctor`. The switch of the new app is not needed: the script puts it on in each browser.
-
+Preconditions: `$V launch` and `$V doctor`.
 - **What there is.** `$V shots --list` says each picture with its size, theme, language and address, with no run.
 - **All of them.** `$V shots`. They come out in the evidence as `<name>-<look>.png`, where the look is `light`, `phone`,
   `mid`, `phone-en`, `dark` or `phone-dark`. What does not fit, of a page, a panel or a section, goes on in `-2`, `-3` and

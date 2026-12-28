@@ -11,7 +11,7 @@ func init() {
 	tools = append(tools, tool{
 		Name:  "set_account",
 		Title: "Choose the Claude account of a computer's tasks or chats",
-		Description: "Choose which of a computer's Claude accounts its tasks run with, or its conversations, as Settings › Computers in " +
+		Description: "Choose which of a computer's Claude accounts its tasks run with, or its conversations, as Settings › Claude accounts in " +
 			"kamar's app does. A computer knows the accounts it has signed in to, each in a folder such as ~/.claude or " +
 			"~/.claude-work; the answer lists them, whose each is and where its plan stands, five hours and week with when " +
 			"each starts over. The tasks move from their next step, with no restart and without cutting what runs; the " +

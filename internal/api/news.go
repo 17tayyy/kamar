@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"log"
 	"maps"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/address"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
@@ -225,7 +225,7 @@ func (s *Server) stopNews(t store.Task, h happening) (happening, bool) {
 	case store.Waiting:
 		h.Secret = r.Secret
 	case store.Failed, store.NotDone, store.NeedsHuman:
-		h.URL = "/tasks/" + t.ID
+		h.URL = address.Task(t.ID)
 		if h.Why == "" {
 			h.Why = r.Why
 		}
@@ -240,7 +240,7 @@ func (s *Server) stopNews(t store.Task, h happening) (happening, bool) {
 		}
 	case store.Done:
 		if unpublished(t) {
-			h.Kind, h.URL = hFailed, "/tasks/"+t.ID
+			h.Kind, h.URL = hFailed, address.Task(t.ID)
 			return h, true
 		}
 		by, ok := s.reportOf(t)
@@ -288,7 +288,7 @@ func (n *newsPass) backlog(since time.Time) {
 			before = titleLine(b.Text, 80)
 		}
 		// Recommended carries how the task it went after ended, which the notice says in the device's language.
-		n.found(happening{Kind: hDemoted, Key: "demoted:" + t.ID + "@" + t.Demoted.At.UTC().Format(time.RFC3339), URL: "/tasks/" + t.ID, Task: t.ID,
+		n.found(happening{Kind: hDemoted, Key: "demoted:" + t.ID + "@" + t.Demoted.At.UTC().Format(time.RFC3339), URL: address.Task(t.ID), Task: t.ID,
 			Repo: repo.Name(t.Source), Project: n.projectOf(t.Source), Subject: titleLine(t.Text, 120), Detail: before, Recommended: string(t.Demoted.State)})
 	}
 	asking, err := n.Store.Asking()
@@ -304,7 +304,7 @@ func (n *newsPass) backlog(since time.Time) {
 		if sc, err := n.Store.GetSchedule(t.Schedule); err == nil {
 			name = sc.Name
 		}
-		n.found(happening{Kind: hScheduled, Key: "scheduled:" + t.ID, URL: "/tasks/" + t.ID, Task: t.ID,
+		n.found(happening{Kind: hScheduled, Key: "scheduled:" + t.ID, URL: address.Task(t.ID), Task: t.ID,
 			Repo: repo.Name(t.Source), Project: n.projectOf(t.Source), Subject: titleLine(t.Text, 120), Detail: name})
 	}
 }
@@ -355,10 +355,10 @@ func (n *newsPass) leaks() {
 		if a.Kind != store.AlertSecretLeak {
 			continue
 		}
-		h := happening{Kind: hLeak, Key: leakNews + a.Key, URL: "/tasks/" + a.Ref, Task: a.Ref, Repo: repo.Name(a.Source), Project: n.projectOf(a.Source),
+		h := happening{Kind: hLeak, Key: leakNews + a.Key, URL: address.Task(a.Ref), Task: a.Ref, Repo: repo.Name(a.Source), Project: n.projectOf(a.Source),
 			Detail: strings.ReplaceAll(a.Why, " to ", " → ")}
 		if a.Ref == "" {
-			h.URL = "/settings/repos/" + url.PathEscape(a.Source) + "/secrets"
+			h.URL = address.Keys(a.Source)
 		} else if t, err := n.Store.Glance(a.Ref); err == nil {
 			h.Subject = titleLine(t.Text, 120)
 		}
@@ -468,7 +468,7 @@ func (n *newsPass) lookAtPulls() error {
 			if left != watch.LeftNothing && n.now.Sub(since) < pullLimit {
 				continue
 			}
-			h := happening{Kind: hPull, Key: key, URL: "/pulls/" + p.Repo + "/" + strconv.Itoa(p.Pull.Number), Repo: repo.Name(p.Repo), Project: rp.InProject(),
+			h := happening{Kind: hPull, Key: key, URL: address.Pull(p.Repo, p.Pull.Number), Repo: repo.Name(p.Repo), Project: rp.InProject(),
 				Subject: fmt.Sprintf("#%d %s", p.Pull.Number, titleLine(p.Pull.Title, 120)), Task: p.TaskID, Pull: p.Pull.URL, Outcome: left}
 			switch {
 			case row.Red:
@@ -523,12 +523,11 @@ func (n *newsPass) decisions(cfg config.Config, p store.Pull, h *happening) (boo
 func (n *newsPass) unreadPulls(gone map[string]int) {
 	for id, at := range n.news.unread {
 		t, err := n.Store.Glance(id)
-		parts := strings.Split(strings.TrimPrefix(pullPath(t.PRURL), "/pulls/"), "/")
-		if err != nil || t.State != store.Done || len(parts) != 3 {
+		name, _, ok := pullOn(t.PRURL)
+		if err != nil || t.State != store.Done || !ok {
 			delete(n.news.unread, id)
 			continue
 		}
-		name := parts[0] + "/" + parts[1]
 		if _, err := n.Store.GetPull(name, t.PRNumber); err == nil {
 			delete(n.news.unread, id)
 			continue

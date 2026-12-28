@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 
+	"github.com/17tayyy/kamar/internal/address"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -72,11 +72,12 @@ type pageView struct {
 }
 
 func (s *Server) pageView(p store.Page) pageView {
-	address := ""
+	v := pageView{Page: p, URL: address.Page(p.ID)}
 	if s.Address != nil {
-		address = strings.TrimRight(s.Address(), "/")
+		if from := address.Of(s.Address(), v.URL); from != "" {
+			v.URL = from
+		}
 	}
-	v := pageView{Page: p, URL: PageURL(address, p.ID)}
 	if c, err := s.Store.GetChat(p.Chat); p.Chat != "" && err == nil {
 		v.From = c.Title
 	} else if t, err := s.Store.Glance(p.Task); p.Task != "" && err == nil {
@@ -84,9 +85,6 @@ func (s *Server) pageView(p store.Page) pageView {
 	}
 	return v
 }
-
-// PageURL is where the user sees a page in kamar's app.
-func PageURL(address, id string) string { return address + "/pages/" + id }
 
 func publishPage(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	var in struct {

@@ -23,7 +23,6 @@ endTimers();
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
-  localStorage.setItem("kamar.app.new", "on");
   asked = [];
   sent = [];
   refuses = undefined;
@@ -218,7 +217,7 @@ test.each([
   expect(asked).not.toContain("/settings");
 });
 
-test.each(["/", "/brain", "/schedules", "/chat", "/settings/performance", "/brain?view=health", "/settings/performance?agent=task"])(
+test.each(["/", "/brain", "/schedules", "/settings/performance", "/brain?view=health", "/settings/performance?agent=task"])(
   "a setting opens over %s, which stays behind",
   async (page) => {
     await open(page);

@@ -159,7 +159,6 @@ const settle = (ms = 0) => act(() => new Promise<void>((done) => setTimeout(done
 
 async function open(address = page) {
   await close();
-  localStorage.setItem("kamar.app.new", "on");
   history.replaceState(null, "", address);
   vi.resetModules();
   act = (await import("react")).act;

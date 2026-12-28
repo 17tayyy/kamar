@@ -33,8 +33,7 @@ note, which opens beside any page of the new app, from another, `GET /api/brain/
   the skills of the computers. It is of all of the brain.
 - `brain-moved`: `/settings/brain?view=notes`, with `note=` or `find=`, and `/memory` open here in the new app, and so do
   `/settings/brain?view=history`, with `change=` or not, and `/memory/changes/<seq>`, at what has changed, and
-  `/settings/brain?view=health` and `/memory/week`, at how it stands; `/brain` opens Settings › Brain in the app of before, with
-  `view=changes` at its history.
+  `/settings/brain?view=health` and `/memory/week`, at how it stands.
 
 ## How to get to it (user POV)
 
@@ -47,7 +46,7 @@ note, which opens beside any page of the new app, from another, `GET /api/brain/
 ## Driving it with verify-kamar
 
 Preconditions: `$V launch`, or `$V launch --no-web` for what the server answers alone, and `$V doctor` with no `FAIL`. For the
-page, the new app on, as in [the board](./new-board.md); `ON=("goto=/" "click=[role=switch]" "wait=[data-board]")`. The seed has a few notes of the shelf `demo`, those its tasks
+page, as in [the board](./new-board.md), `ON=("goto=/" "wait=[data-board]")`. The seed has a few notes of the shelf `demo`, those its tasks
 were given and what they said of them, but few of each type and no `remotes.yaml`. Until it has one, `demo` is of the project for its
 name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the repository in `given.repos` without `start`.
 
@@ -133,7 +132,7 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
   - What kamar refuses: a token in the words leaves them in the field, with why under it, and nothing of them in `localStorage`.
     With the panel closed before kamar answers, a notice says why, and its "Open" goes back to the field.
   - While a corrected note waits, `/` finds it by its title of before, and so does the work that knew it once the note is deleted.
-  - With `VK_SIZE=390x844 VK_TOUCH=1`, the same, once `'click=[aria-label="Open the sidebar"]'` shows the switch of the new app.
+  - With `VK_SIZE=390x844 VK_TOUCH=1`, the same.
 - **The lists.** `"click=[data-page=brain]" "click=[data-brain-by]" "click=[data-by-choice=useful]" "wait=[data-list=useful] [data-helped]"
   "click=[data-brain-by]" "click=[data-by-choice=failing]" "click=[data-fail-task] >> nth=0" "wait=[data-work-body]" press=Escape
   "click=[data-brain-by]" "click=[data-by-choice=unused]" "wait=[data-list=unused]"`. «Not used» has the two of the seed of two months ago, `releases-go-by-tags` and `old-greeting-was-bash`,
@@ -141,7 +140,7 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
   they leave it until three have had them and they helped none: then they are back as `ignored`, with their reads. One that failed is
   there too when it helped none. Empty,
   `"answer=/brain::<file>"` and then `"goto=/brain?by=useful"`, each list with its own, with the JSON of an empty list: `{"today":"2026-01-31","by":"useful","notes":0,"used":0,"cards":[{"place":"me","notes":1,"kinds":{"pitfall":0,"decision":0,"preference":1,"other":0}}],"kinds":{"pitfall":0,"decision":0,"preference":0,"other":0},"rows":[]}`.
-- **From the performance.** `"goto=/settings/performance?tab=notes" "wait=[data-list=useful]"` in the new app; with the switch off, the tab itself.
+- **From the performance.** `"goto=/settings/performance?tab=notes" "wait=[data-list=useful]"`.
 - **What has changed.** The handles: `[data-brain-past]`, the list, with `[data-past=<what>]` in each row, `night`, `upload` and
   `undone_all` those of several notes, `[data-title]`, `[data-did]`, and `[data-past-notes]` with `[data-past-note="<path>"]` in one
   that unfolds; and in a note, `[data-change=<seq>]`, a button, `[data-unfolded=<seq>]`, `[data-op=added|removed|same]`,
@@ -176,8 +175,7 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
     another note has the name.
 - **The addresses.** `"goto=/settings/brain?view=notes&find=plain-words" "wait=[data-work=\"note:me/plain-words.md\"]"`;
   `"goto=/settings/brain?view=history" "wait=[data-brain-past]"`, and with `&change=<seq>`, or at `/memory/changes/<seq>`,
-  `"wait=[data-unfolded=<seq>]"`. With the switch off, `"goto=/brain"` shows Settings › Brain, and those three the history of always.
-- **On a phone.** `VK_SIZE=390x844 VK_TOUCH=1`, with `[aria-label="Back"]` to close a note.
+  `"wait=[data-unfolded=<seq>]"`.- **On a phone.** `VK_SIZE=390x844 VK_TOUCH=1`, with `[aria-label="Back"]` to close a note.
 - **A thousand notes.** Push them as above, in several uploads of the shelf `demo`: they come fifty at a time on going down, and
   `"glide=[data-brain]::100"` says how it scrolls. All of one minute go under «Before».
   Each needs words of its own in its name and its description: those that look alike are turned down as the same subject.

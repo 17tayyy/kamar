@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/17tayyy/kamar/internal/address"
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/agent/chattest"
 	"github.com/17tayyy/kamar/internal/chat"
@@ -76,7 +77,7 @@ func TestAQuestionOfClaudesIsAskedAndAnsweredThroughKamar(t *testing.T) {
 			}
 
 			n := waitingNotice(t, ps)
-			if n.Title != "Which way?" || n.Body != "QUESTION about the way\nRecomendada: Left" || n.URL != "/chat/"+c.ID || n.Kind != "chats" {
+			if n.Title != "Which way?" || n.Body != "QUESTION about the way\nRecomendada: Left" || n.URL != address.Board() || n.Kind != "chats" {
 				t.Errorf("the notification = %+v", n)
 			}
 			item := k.listed(c.ID)
@@ -183,7 +184,7 @@ func TestAPermissionAskedTellsTheUserWhatItIsFor(t *testing.T) {
 	c := k.newChat(`{"where":"server","text":"ASK to make a file"}`)
 	k.waitChat(c.ID, "the permission", func(c store.ClaudeChat, _ []chat.Event) bool { return c.State == store.ChatWaiting })
 	n := waitingNotice(t, ps)
-	if n.Title != "Claude te pide permiso · ASK to make a file" || n.Body != "Bash: touch made.txt" || n.URL != "/chat/"+c.ID {
+	if n.Title != "Claude te pide permiso · ASK to make a file" || n.Body != "Bash: touch made.txt" || n.URL != address.Board() {
 		t.Errorf("the notification = %+v", n)
 	}
 	if item := k.listed(c.ID); item.Asks == nil || item.Asks.Tool != "Bash" {

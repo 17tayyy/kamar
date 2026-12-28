@@ -1,9 +1,7 @@
 import { useSyncExternalStore, type MouseEvent } from "react";
-import { historyAddress, releaseId } from "./data/history";
-import { newAppKey, stored } from "./lib/stored";
-import { brainHome } from "./data/brainPage";
-import { settingsMoved } from "./data/settingsAt";
-import { brainMoved, brainPath, notesMoved, servingMoved } from "./work/notes";
+import { moved } from "./data/addresses";
+
+export { moved };
 
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((l) => l());
@@ -15,59 +13,7 @@ export function path(): string {
 }
 
 // own are the addresses this app has a page for; the others are of no page of kamar's, such as what its API serves.
-const own = [
-  /^\/$/,
-  /^\/(tasks|pulls|pages|review|inbox|schedules|guards|settings|chat|brain)$/,
-  /^\/(tasks|chat|pages)\/[^/]+$/,
-  /^\/pulls\/[^/]+\/[^/]+\/\d+$/,
-  /^\/settings\/[^/]+$/,
-  /^\/settings\/repos\/[^/]+(\/(general|agents|quality|secrets|deploy))?$/,
-];
-
-// The addresses of kamar's first web whose page has another one here, as links of kamar's server and old ones still use them.
-const pagesMoved: Record<string, string> = {
-  "/metrics": "/settings/performance",
-  "/agents": "/settings/agents",
-  "/settings/keys": "/settings/github",
-  "/settings/review": "/settings/inbox",
-  "/settings/routines": "/schedules",
-};
-
-// plain is a part of a path as it was before it was written in one.
-function plain(part: string): string {
-  try {
-    return decodeURIComponent(part);
-  } catch {
-    return part;
-  }
-}
-
-// releaseMoved is where the page of a release opens in the new app, and that of the next one of a repository.
-function releaseMoved(page: string): string {
-  if (/^\/releases\/next(\/|$)/.test(page)) return historyAddress({ filter: "to_release" });
-  const [, repo, name] = /^\/releases\/([^/]+\/[^/]+)\/(.+)$/.exec(page) || [];
-  return historyAddress({}, { work: repo && releaseId(repo, plain(name)) });
-}
-
-// moved is where an address opens here. The new app has the settings in a window over the page.
-export function moved(to: string): string {
-  const at = pageMoved(to);
-  return (stored(newAppKey) === "on" && (settingsMoved(to) ?? settingsMoved(at))) || at;
-}
-
-function pageMoved(to: string): string {
-  const [, page, search = "", hash = ""] = /^([^?#]*)(?:\?([^#]*))?(#.*)?$/.exec(to) || ["", to];
-  if (page === "/memory" || page.startsWith("/memory/")) return brainMoved(page, search);
-  if (page === brainPath || page === brainHome) return notesMoved(to);
-  if (page === "/releases" || page.startsWith("/releases/")) return stored(newAppKey) === "on" ? releaseMoved(page) : "/pulls";
-  const q = new URLSearchParams(search);
-  if (page === "/tasks" && q.get("tab") === "schedules") {
-    const guard = q.get("guard");
-    const schedule = q.get("schedule");
-    return guard ? "/guards?open=" + encodeURIComponent(guard) : "/schedules" + (schedule ? "?open=" + encodeURIComponent(schedule) : "");
-  }
-  return servingMoved(pagesMoved[page] ? pagesMoved[page] + (search && "?" + search) + hash : to);
-}
+const own = [/^\/$/, /^\/(tasks|pulls|schedules|guards|brain)$/, /^\/(tasks|pages)\/[^/]+$/, /^\/pulls\/[^/]+\/[^/]+\/\d+$/, /^\/settings\/[^/]+$/];
 
 function inApp(to: string): boolean {
   const page = to.split("#")[0].split("?")[0];

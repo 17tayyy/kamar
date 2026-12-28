@@ -27,8 +27,8 @@ var agentTexts = map[string]struct{ en, enDoes, es, esDoes string }{
 		"de arreglar notas", "el agente que arregla una nota del cerebro que una comprobación encontró mal"},
 	config.AgentBriefs: {"the briefs of pull requests", "the agent that writes the brief of a pull request",
 		"de los resúmenes de PRs", "el agente que escribe el resumen de un pull request"},
-	config.AgentStrange: {"Strange", "Strange's own agents: the review of the inbox, the notes of a release and the reading of a new repository",
-		"de Strange", "los agentes propios de Strange: el repaso de la Bandeja, las notas de una release y la lectura de un repositorio nuevo"},
+	config.AgentStrange: {"kamar's own", "kamar's own agents: the notes of a release and the reading of a new repository",
+		"propios de kamar", "los agentes propios de kamar: las notas de una release y la lectura de un repositorio nuevo"},
 }
 
 // agentSays are the short phrases of the model and the effort of the agents that are not folded.

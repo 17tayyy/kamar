@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/address"
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/attach"
 	"github.com/17tayyy/kamar/internal/chat"
@@ -414,7 +415,7 @@ func (s *Server) tellAsked(id string, e chat.Event) {
 }
 
 func askedNews(c store.ClaudeChat, p agent.PermissionAsked) happening {
-	h := happening{Kind: hChatPermission, Key: "chat:" + c.ID + ":" + p.ID, URL: "/chat/" + c.ID, Repo: titleLine(c.Title, 80),
+	h := happening{Kind: hChatPermission, Key: "chat:" + c.ID + ":" + p.ID, URL: address.Board(), Repo: titleLine(c.Title, 80),
 		Subject: clip(p.Tool+": "+permissionSubject(p), 160)}
 	if p.Tool == chat.AskTool {
 		if qs := chat.Questions(p.Input); len(qs) > 0 {

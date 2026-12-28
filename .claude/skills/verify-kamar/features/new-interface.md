@@ -1,6 +1,10 @@
-# The interface
+# The interface of before
 
-kamar's app, built from `ui/` and served at `/`: one sidebar with the project, search, the sections and what each has
+**kamar no longer draws this app.** Its pages are still in `ui/src/pages/`, but every address opens the app of
+[new-app.md](./new-app.md), so the journeys below have nothing to drive: do not walk them. What still holds is how to send a push,
+in the gotchas, and what goes through the API, such as the conversations.
+
+It was kamar's app, built from `ui/` and served at `/`: one sidebar with the project, search, the sections and what each has
 for the user, the conversations, the computers, the plan's usage and the settings. A conversation has its page, with
 its thread and the box to write to Claude. Each section has its address.
 
