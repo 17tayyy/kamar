@@ -2,16 +2,12 @@ import type { Part, ThreadMessageLike } from "~/work/thread";
 import type { Round } from "~/data/work";
 import { pullIn } from "./pull";
 
-// ChatEvent is something that happened in a conversation: kept, with its seq, or a delta of what Claude writes, with
-// the seq of the latest kept event when it came in after.
-export interface ChatEvent {
+// LogEvent is something that happened in a session of an agent, with its seq.
+export interface LogEvent {
   seq?: number;
   kind: string;
   at: string;
   text?: string;
-  files?: ChatFile[];
-  block?: "text" | "thinking";
-  after?: number;
   tool?: string;
   tool_id?: string;
   input?: unknown;
@@ -23,39 +19,6 @@ export interface ChatEvent {
   cost_usd?: number;
   subtype?: string;
   code?: string;
-}
-
-// ChatFile is a file the user attached to a message, as kamar keeps it; preview is a data: address to show an image
-// by before kamar has it.
-export interface ChatFile {
-  id?: string;
-  name: string;
-  type?: string;
-  size: number;
-  preview?: string;
-}
-
-// Said is what kamar adds to a message of the user's: the files attached to it.
-export interface Said {
-  files: ChatFile[];
-}
-
-// Pending is a message the user sent that kamar has not shown back yet.
-export interface Pending {
-  text: string;
-  files?: ChatFile[];
-}
-
-// userMessage is a message of the user's, with the files attached to it.
-function userMessage(id: string, text: string, files: ChatFile[] | undefined, extra: Partial<ThreadMessageLike> = {}): ThreadMessageLike {
-  const custom = files?.length ? { custom: { said: { files } satisfies Said } } : {};
-  return { id, role: "user", content: [{ type: "text", text }], ...extra, ...(files?.length ? { metadata: { ...extra.metadata, ...custom } } : {}) };
-}
-
-// Draft is what Claude wrote after the kept event after, as the stream gives it to an app that joins in the middle.
-export interface Draft {
-  after: number;
-  parts: ChatEvent[];
 }
 
 export interface Notice {
@@ -111,11 +74,10 @@ interface Building {
 
 const secs = (from: string, to: string) => Math.max(0, (Date.parse(to) - Date.parse(from)) / 1000) || 0;
 
-// toMessages turns a conversation's events into the messages of its thread: one per thing the user said, and one per
-// turn of Claude's with its text, reasoning and tools, each tool with its result. draft is what Claude is writing
-// now, added to the turn it is in; running says the conversation is in a turn, which leaves the last one running;
-// pending are messages the user sent that kamar has not shown back yet.
-export function toMessages(events: ChatEvent[], opts: { draft?: Draft | null; running?: boolean; pending?: Pending[] } = {}): ThreadMessageLike[] {
+// toMessages turns the events of a session into the messages of its thread: one per thing the user said, and one per
+// turn of Claude's with its text, reasoning and tools, each tool with its result. running says the session is in a turn,
+// which leaves the last one running.
+function toMessages(events: LogEvent[], running: boolean): ThreadMessageLike[] {
   const out: ThreadMessageLike[] = [];
   let cur: Building | null = null;
   let lastUser = "";
@@ -125,7 +87,7 @@ export function toMessages(events: ChatEvent[], opts: { draft?: Draft | null; ru
     out.push(finish(cur, false));
     cur = null;
   };
-  const open = (e: ChatEvent): Building => {
+  const open = (e: LogEvent): Building => {
     if (cur) return cur;
     cur = {
       id: lastUser ? "t" + lastUser : "a" + (e.seq ?? 0),
@@ -146,7 +108,7 @@ export function toMessages(events: ChatEvent[], opts: { draft?: Draft | null; ru
       close();
       lastUser = String(e.seq ?? out.length);
       userAt = e.at;
-      out.push(userMessage("u" + lastUser, e.text || "", e.files, { createdAt: new Date(e.at) }));
+      out.push({ id: "u" + lastUser, role: "user", content: [{ type: "text", text: e.text || "" }], createdAt: new Date(e.at) });
       continue;
     }
     if (e.kind === "delta" || e.kind === "state") continue;
@@ -217,34 +179,24 @@ export function toMessages(events: ChatEvent[], opts: { draft?: Draft | null; ru
     }
     b.prevAt = e.at;
   }
-  const parts = opts.draft?.parts || [];
-  if (parts.length > 0 || opts.running) {
-    const at = parts[0]?.at || new Date().toISOString();
-    const b = cur ?? open({ kind: "draft", at, seq: (opts.draft?.after ?? 0) + 0.5 });
+  if (running) {
+    const b = cur ?? open({ kind: "running", at: new Date().toISOString(), seq: 0.5 });
     if (!b.turn.started && userAt) b.turn.started = userAt;
-    for (const d of parts) if (d.text) b.parts.push({ type: d.block === "thinking" ? "reasoning" : "text", text: d.text });
-    out.push(
-      finish(
-        b,
-        !!opts.running,
-        parts.reduce((n, d) => n + (d.text?.length || 0), 0),
-      ),
-    );
+    out.push(finish(b, true));
     cur = null;
   }
   close();
-  for (const [i, p] of (opts.pending || []).entries()) out.push(userMessage("p" + i, p.text, p.files, { metadata: { isOptimistic: true } }));
   return out;
 }
 
-function finish(b: Building, running: boolean, live = 0): ThreadMessageLike {
+function finish(b: Building, running: boolean): ThreadMessageLike {
   let status: ThreadMessageLike["status"];
   if (running) status = { type: "running" };
   else if (b.cancelled) status = { type: "incomplete", reason: "cancelled" };
   else if (b.ended?.complete) status = { type: "complete", reason: "stop" };
   else if (b.ended) status = { type: "incomplete", reason: "error", error: b.ended.error };
   else status = { type: "incomplete", reason: b.turn.notices.length ? "error" : "other" };
-  b.turn.sig = [b.last, b.parts.length, live, status.type, b.turn.waiting?.request || "", Object.keys(b.turn.decided).length, b.turn.notices.length].join(":");
+  b.turn.sig = [b.last, b.parts.length, status.type, b.turn.waiting?.request || "", Object.keys(b.turn.decided).length, b.turn.notices.length].join(":");
   return { id: b.id, role: "assistant", content: b.parts, status, metadata: { custom: { kamar: b.turn } } };
 }
 
@@ -347,7 +299,7 @@ export function kamarRef(tool: string, args: Record<string, unknown> | undefined
 }
 
 // askOf is what a permission event asks the user.
-export function askOf(e: ChatEvent): Ask {
+export function askOf(e: LogEvent): Ask {
   const p = e.permission;
   return { request: e.request || p?.id || "", tool: e.tool || p?.tool || "", input: p?.input, description: p?.description, blocked: p?.blocked_path, at: e.at };
 }
@@ -393,16 +345,16 @@ export function questionsOf(input: unknown): Question[] {
     }));
 }
 
-// LogStep is a run of an agent of a task, as the events of a conversation, read up to size of its log.
+// LogStep is a run of an agent of a task, as the events of its session, read up to size of its log.
 export interface LogStep {
   name: string;
   size: number;
-  events: ChatEvent[];
+  events: LogEvent[];
 }
 
 // mergeLog adds what /tasks/{id}/log?events gave to the runs read before: a run read from where it was read up to
 // grows, one read from the start again is replaced. Each event gets a seq of its own across the task, which stays.
-export function mergeLog(prev: LogStep[], got: { name: string; from: number; size: number; events: ChatEvent[] }[]): LogStep[] {
+export function mergeLog(prev: LogStep[], got: { name: string; from: number; size: number; events: LogEvent[] }[]): LogStep[] {
   let seq = 0;
   for (const s of prev) for (const e of s.events) seq = Math.max(seq, e.seq || 0);
   const before = new Map(prev.map((s) => [s.name, s]));
@@ -447,7 +399,7 @@ export function noteOf(m: { metadata?: { custom?: Record<string, unknown> } }): 
 // Tools an agent hands its answer in with, which the thread shows as the verdict or not at all.
 const handIn = new Set(["StructuredOutput"]);
 
-// taskMessages turns what the agents of a task did into the messages of a thread, as the chat shows them: what the
+// taskMessages turns what the agents of a task did into the messages of a thread, as Session shows them: what the
 // task asks, then, round by round, the line that starts it with how it ended, what kamar and the user said to go on, the
 // agent's turns, what it asked and the checks, and the reviewer's turns with its verdict. running leaves the last run
 // running; pending are what the user said that has not reached the agent yet, on its way or too late for it, and told
@@ -480,7 +432,7 @@ export function taskMessages(
     } else note({ kind: "step", round: n, step: s.name.endsWith("-confirm") ? "confirm" : what });
     const handed = new Set(s.events.filter((e) => e.kind === "tool_use" && handIn.has(e.tool || "")).map((e) => e.tool_id));
     const events = s.events.filter((e) => !(e.kind === "tool_use" && handIn.has(e.tool || "")) && !(e.kind === "tool_result" && handed.has(e.tool_id)));
-    out.push(...toMessages(events, { running: live }));
+    out.push(...toMessages(events, live));
     if (what === "implement" && round?.agent_asked) note({ kind: "asked", round: n });
     if (what === "implement" && round?.gates?.length && !live) note({ kind: "checks", round: n });
     // The verdict comes once, after the run that confirms what blocks when the review had one, wherever that run is: the

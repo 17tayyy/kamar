@@ -41,7 +41,7 @@ import {
   toolKind,
   toolSubject,
   turnOf,
-  type ChatEvent,
+  type LogEvent,
   type LogStep,
   type RoundEnd,
   type ToolKind,
@@ -62,7 +62,7 @@ interface TaskMessage {
 const page = 60;
 
 interface Log {
-  steps: { name: string; from: number; size: number; events: ChatEvent[] }[];
+  steps: { name: string; from: number; size: number; events: LogEvent[] }[];
 }
 
 // useLog follows what the agents of a task did: what the app has of it already, then what came since it read last, when kamar says the agent did something
@@ -266,7 +266,7 @@ function PartOf({ part: p, running, thought }: { part: Part; running: boolean; t
   if (p.type === "text") return <Markdown className={prose} text={p.text} />;
   if (p.type === "reasoning")
     return (
-      <Fold head={<span className="text-app-mut">{thought ? t("chat.thought", { n: thought }) : t("chat.thoughtShort")}</span>}>
+      <Fold head={<span className="text-app-mut">{thought ? t("session.thought", { n: thought }) : t("session.thoughtShort")}</span>}>
         <Markdown className={cn(prose, "text-app-mut")} text={p.text} />
       </Fold>
     );
@@ -326,7 +326,9 @@ function Tool({ call, running }: { call: Extract<Part, { type: "tool-call" }>; r
       head={
         <>
           <Icon className="size-3.5 shrink-0 text-app-mut" />
-          <span className="max-w-[60%] shrink-0 truncate font-medium">{mcp ? mcp.server + " · " + mcp.tool : name === "Task" || name === "Agent" ? t("chat.subagent") : name}</span>
+          <span className="max-w-[60%] shrink-0 truncate font-medium">
+            {mcp ? mcp.server + " · " + mcp.tool : name === "Task" || name === "Agent" ? t("session.subagent") : name}
+          </span>
           <span className="min-w-0 flex-1 truncate text-app-mut">{toolSubject(name, args)}</span>
           {diff && (
             <span className="shrink-0 text-app-sm tabular-nums">
@@ -347,7 +349,7 @@ function Tool({ call, running }: { call: Extract<Part, { type: "tool-call" }>; r
     >
       {to && (
         <a className={cn("self-start underline decoration-app-line2 underline-offset-3", focus)} {...link(to)}>
-          {t("chat.open")}
+          {t("session.open")}
         </a>
       )}
       {diff ? (

@@ -616,7 +616,7 @@ function Learned({ notes }: { notes: WroteNote[] }) {
       {kept.length > 0 && (
         <div className={box}>
           {kept.map((n, i) => (
-            // No page decides one that waits for the user: they say it in a conversation.
+            // No page decides one that waits for the user: they say it in a Claude Code session.
             <NoteLine data-learned={n.path ?? ""} key={i} note={n} says={n.for_user ? t("knows.work.decide") : undefined} tag={tagOf(n)} />
           ))}
         </div>

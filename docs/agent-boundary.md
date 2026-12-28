@@ -66,7 +66,7 @@ What sits in files that every agent can read today:
   agent on the server reads both.
 - Kamar's data folder (`dataDir`, `cmd/kamar/main.go`, `~/.local/share/kamar` by default): the logs of every run of
   every task (`runs/<id>/`, written by `Factory.run`), the other tasks' worktrees and evidence, and the brain.
-- The Claude Code login in `CLAUDE_CONFIG_DIR` (`.credentials.json`), which `proc.ClaudeEnv` hands on on purpose; a conversation gets its own account's instead when it has one.
+- The Claude Code login in `CLAUDE_CONFIG_DIR` (`.credentials.json`), which `proc.ClaudeEnv` hands on on purpose.
 - Whatever the user keeps: `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.docker/config.json`, `~/.gitconfig`.
 
 On this computer, from this very task's agent (`00-baseline-today.txt`, `02-check-without-sandbox.txt`):
@@ -127,8 +127,7 @@ limit; "Bash" means the whole terminal as the user.
 | Brain fixer | `Strange.fixNote` (`internal/strange/maintain.go`) | no tools | the user's | no | A note, its findings, and the commits and file history they cite (`Strange.evidence`), whose messages anyone with a merged commit wrote |
 | Briefs | `Factory.Brief` (`internal/factory/brief.go`), with `Task{}` | `dontAsk`, the readers' tools, in a worktree at the pull request's head | none | no | Anyone's pull request, forks of public repositories included |
 | Setup detector | `Factory.DetectSetup` (`internal/factory/detect.go`), with `Task{}` | `dontAsk`, the readers' tools | none | no | The repository |
-| Inbox review, release notes | `Factory.ReviewInbox` (`inboxreview.go`), `Factory.ReleaseNotes` (`release.go`) | no tools | none | no | What kamar gives them: proposals, commits and PR titles |
-| Strange (conversations) | `chat.Host.Start` (`internal/chat/host.go`) with `agent.Chat.Args` and `chatEnv` (`internal/agent/conversation.go`) | the user's own Claude Code: `--setting-sources user,project,local`, mode `auto` unless the user picks another, every tool, the user's plugins and MCP servers (kamar's among them) | the user's and the repository's | the user's own: `SSH_AUTH_SOCK` among others | The user, and through kamar's MCP tools issues, briefs and reports, which others wrote |
+| Release notes | `Factory.ReleaseNotes` (`internal/factory/release.go`) | no tools | none | no | What kamar gives them: commits and PR titles |
 
 And two things that are not agents but run the agents' code:
 
@@ -587,8 +586,7 @@ without secrets:
 | Briefs | `Factory.Brief` (`internal/factory/brief.go`) | Anyone's pull request | Anyone, on a public repository; already without secrets |
 | GitHub issues | `Server.takeGitHubIssue` (`internal/api/issues.go`), when the user picks one; `GitHub.take`, `GitHub.withComments`, `GitHub.IssueText` (`internal/intake/github.go`), when one has the label | The issue's title and body, and with the label its comments too when a planner makes the task; read again when the task starts only on a private repository | Anyone, on a public repository, until kamar takes it; the label, only who may triage there |
 | Linear issues | `Linear.TakeOn`, `Linear.withComments`, `Linear.IssueText` (`internal/intake/intake.go`) | The issue and its comments | Anyone in the workspace |
-| Scheduled tasks | `queue.Fire` (`internal/queue/schedules.go`) | The user's own text, which runs unattended | The user, or Strange from a conversation (`internal/mcp/schedules.go`) |
-| Strange | `chat.Host.Start` (`internal/chat/host.go`) | Issues, briefs and reports through kamar's MCP tools | As above |
+| Scheduled tasks | `queue.Fire` (`internal/queue/schedules.go`) | The user's own text, which runs unattended | The user, or a Claude Code session of theirs through kamar's MCP tools (`internal/mcp/schedules.go`) |
 
 The task the planner makes from an issue inherits its text, so an issue's words reach the task's agent too.
 

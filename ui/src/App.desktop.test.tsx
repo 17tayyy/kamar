@@ -73,7 +73,6 @@ beforeEach(() => {
     "/status": status,
     "/board": board,
     "/prs": prs,
-    "/inbox/marks": {},
     "/history": { days: [] },
     "/proposals/7": proposal,
   };

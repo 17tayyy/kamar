@@ -1,14 +1,14 @@
-import { Crosshair, Maximize2, X } from "lucide-react";
+import { Crosshair } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { field, focus, iconButton, mainButton, plainButton } from "~/app/look";
+import { field, focus, mainButton, plainButton } from "~/app/look";
 import { api, useData } from "~/data/api";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
-import { navigate } from "~/router";
 
 export interface Page {
   id: string;
   title: string;
+  // chat is the conversation of kamar's app it came from, which are gone.
   chat?: string;
   task?: string;
   version: number;
@@ -41,9 +41,7 @@ export function sealEnds(frame: string): number {
 }
 
 // PageView is a page an agent published, in a sandboxed frame of its own, with its versions and the user's comments.
-// beside says it is in the panel of a conversation shown beside another, whose button that closes the split takes the
-// top right.
-export function PageView({ id, onClose, whole, beside }: { id: string; onClose?: () => void; whole?: boolean; beside?: boolean }) {
+export function PageView({ id }: { id: string }) {
   const loaded = useData<Whole>(`/pages/${id}`);
   const [picked, setPicked] = useState(0);
   const [spot, setSpot] = useState("");
@@ -54,6 +52,7 @@ export function PageView({ id, onClose, whole, beside }: { id: string; onClose?:
   // often, and a newer address would load the frame anew.
   const frames = useRef(new Map<number, string>());
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const saidRef = useRef<HTMLSpanElement>(null);
   const [pointing, setPointing] = useState(false);
   // The page names the spot the user clicked once asked to, as kamar's script in it does; only its own frame counts.
   useEffect(() => {
@@ -66,6 +65,11 @@ export function PageView({ id, onClose, whole, beside }: { id: string; onClose?:
     addEventListener("message", heard);
     return () => removeEventListener("message", heard);
   }, []);
+  // What became of a comment stays in sight as the list above it grows.
+  const comments = loaded.data?.comments.length;
+  useEffect(() => {
+    if (said && comments) saidRef.current?.scrollIntoView({ block: "nearest" });
+  }, [said, comments]);
   const point = () => {
     const on = !pointing;
     setPointing(on);
@@ -88,7 +92,7 @@ export function PageView({ id, onClose, whole, beside }: { id: string; onClose?:
     setSending(true);
     try {
       const r = await api<{ not_told?: string }>(`/pages/${id}/comments`, { version: shown.version, spot, text });
-      setSaid(t(r.not_told ? "pages.kept" : "pages.sent"));
+      setSaid(t(!r.not_told ? "pages.sent" : w.page.chat ? "pages.alone" : "pages.kept"));
       setText("");
       setSpot("");
       loaded.reload();
@@ -100,7 +104,7 @@ export function PageView({ id, onClose, whole, beside }: { id: string; onClose?:
   };
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-slot="page-view">
-      <header className={cn("flex h-12 shrink-0 items-center gap-2 border-app-line border-b px-5 phone:px-4", beside && "pe-12")}>
+      <header className="flex h-12 shrink-0 items-center gap-2 border-app-line border-b px-5 phone:px-4">
         <h2 className="min-w-0 flex-1 truncate font-semibold text-app phone:text-app-touch">{w.page.title}</h2>
         <select
           aria-label={t("pages.version", { n: shown.version })}
@@ -115,16 +119,6 @@ export function PageView({ id, onClose, whole, beside }: { id: string; onClose?:
             </option>
           ))}
         </select>
-        {!whole && (
-          <button aria-label={t("pages.whole")} className={cn(iconButton, focus)} onClick={() => navigate(`/pages/${id}`)} title={t("pages.whole")} type="button">
-            <Maximize2 />
-          </button>
-        )}
-        {onClose && (
-          <button aria-label={t("pages.close")} className={cn(iconButton, focus)} onClick={onClose} title={t("pages.close")} type="button">
-            <X />
-          </button>
-        )}
       </header>
       <iframe
         className="min-h-0 w-full flex-1 border-0 bg-white"
@@ -176,7 +170,7 @@ export function PageView({ id, onClose, whole, beside }: { id: string; onClose?:
               {t("pages.send")}
             </button>
             {said && (
-              <span className="min-w-0 wrap-anywhere text-app-mut text-app-sm" role="status">
+              <span className="min-w-0 scroll-mb-4 wrap-anywhere text-app-mut text-app-sm" ref={saidRef} role="status">
                 {said}
               </span>
             )}

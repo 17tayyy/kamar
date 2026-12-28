@@ -29,32 +29,30 @@ none, and Settings, Computers says why and how to fix it; kamar tries again ever
 
 ## An account of its own
 
-With `claude_config: ~/.claude-agents` in a computer's `worker.yaml`, its agents, conversations and Remote Control run with the Claude Code
-configuration and login in that folder, as `CLAUDE_CONFIG_DIR`, so they can spend another account's plan than
-the one you use yourself on that computer. With `chat_claude_config: ~/.claude-chats` besides, its
-conversations and Remote Control run with the account in that folder and its tasks with the other, so that
-each spends its own plan; `~/.claude` is Claude Code's own. Settings, Claude accounts sets that folder for
-each computer, over its `worker.yaml`, and for the server (`chat.claude_config` in `kamar.yaml`), and its
-button signs in to the account there: it opens Claude's page and takes the code the page gives, with no
-terminal.
+With `claude_config: ~/.claude-agents` in a computer's `worker.yaml`, its agents and Remote Control run with
+the Claude Code configuration and login in that folder, as `CLAUDE_CONFIG_DIR`, so they can spend another
+account's plan than the one you use yourself on that computer. With `chat_claude_config: ~/.claude-chats`
+besides, the sessions you open on it from the Claude app, with Remote Control, run with the account in that
+folder and its tasks with the other, so that each spends its own plan; `~/.claude` is Claude Code's own.
+Settings, Claude accounts sets that folder for each computer, over its `worker.yaml`, and its button signs
+in to the account there: it opens Claude's page and takes the code the page gives, with no terminal.
 
 kamar reads the plan's usage of both accounts every 15 minutes, and the interface shows each by its name; only
-that of the tasks holds the queue. A conversation open when the account changes goes over to the new one, in
-its session, once its turn ends and no subagent goes on in its background. With no folder, everything runs
-with the one account.
+that of the tasks holds the queue. When the account changes, Remote Control starts again with the new one.
+With no folder, everything runs with the one account.
 
 ## The Claude accounts of each computer
 
 In the app, Settings, Claude accounts lists the accounts each computer and kamar's server have signed in to
 (`~/.claude` and each `~/.claude-*` folder with Claude Code's login), with how much of each plan is used and
-when it starts over. One click sends a computer's tasks to another of its accounts and another click its
-conversations, with no restart: a task's round in flight ends with the account it started with, and its next
-step runs with the new one, in the same session. "The one with the most room" has kamar move them on its own
-to the account with the most room left in its plan, and, on a tie, to the one that starts over first; "Sign in
-to another account" signs in there in a folder of its own, which nothing uses until you choose it. The MCP
-tool `set_account` does the same, and for the server so does `claude_config` in `kamar.yaml` (a folder, or
-`auto`). Each computer starts no new task while the plan of the account its tasks spend is at the limit,
-whatever the plans of the others.
+when it starts over. One click sends a computer's tasks to another of its accounts and another click the
+sessions you open on it from the Claude app, with no restart: a task's round in flight ends with the account
+it started with, and its next step runs with the new one, in the same session. "The one with the most room"
+has kamar move them on its own to the account with the most room left in its plan, and, on a tie, to the one
+that starts over first; "Sign in to another account" signs in there in a folder of its own, which nothing
+uses until you choose it. The MCP tool `set_account` does the same, and for the server so does
+`claude_config` in `kamar.yaml` (a folder, or `auto`). Each computer starts no new task while the plan of
+the account its tasks spend is at the limit, whatever the plans of the others.
 
 ## When a computer stops
 

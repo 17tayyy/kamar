@@ -10,8 +10,7 @@ import (
 	"github.com/17tayyy/kamar/internal/settings"
 )
 
-// ofBefore are the names the app of before gave its pages, and the one its agent had. The review of the inbox keeps its
-// settings until it goes from the server.
+// ofBefore are the names the app of before gave its pages, and the one its agent had.
 var ofBefore = regexp.MustCompile(`(?i)bandeja|\binbox\b|(trust|confianza|factory|fábrica) ›|(settings|ajustes)( ›|,) (repositor)|strange (proposes|propone|asks|hears|te pide)|\bStrange('s|,| to| in)\b|\bde Strange\b`)
 
 // The words of the terminal's help and of the settings name the pages there are.
@@ -36,9 +35,6 @@ func TestNoTextNamesAPageOfBefore(t *testing.T) {
 	help(newRootCmd())
 	options := 0
 	for _, o := range settings.Options {
-		if o.Page == settings.PageInbox || o.Page == settings.PageChat {
-			continue
-		}
 		options++
 		says("the setting "+o.Key, o.En.Label, o.En.Desc, o.En.Says, o.En.Default, o.Es.Label, o.Es.Desc, o.Es.Says, o.Es.Default)
 	}

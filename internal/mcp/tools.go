@@ -547,7 +547,7 @@ type taskLine struct {
 	// WorkedOn is the computer that has what it did so far, "server" for kamar's server; empty while it did nothing.
 	WorkedOn string `json:"worked_on,omitempty"`
 	Moving   bool   `json:"moving,omitempty"`
-	// Chat is the user's conversation in kamar whose agent made it, if one did.
+	// Chat is the conversation of kamar's app that asked for it, if one did, from when the app had them.
 	Chat string `json:"chat,omitempty"`
 	// Publishing says its pull request waits for that computer, which has its branch, to open it once it is on.
 	Publishing bool `json:"publishing,omitempty"`
@@ -771,8 +771,8 @@ type statusView struct {
 	Releases  []releaseLine  `json:"latest_releases"`
 	Held      []heldLine     `json:"releases_held,omitempty"`
 	Plan      *planView      `json:"plan,omitempty"`
-	// ChatPlans are the plans of the accounts the user's conversations run with, when they are not that of the tasks,
-	// which is Plan, the only one that holds the queue.
+	// ChatPlans are the plans of the accounts the user's computers run Remote Control with, when they are not that of the
+	// tasks, which is Plan, the only one that holds the queue.
 	ChatPlans []*planView `json:"chat_plans,omitempty"`
 	Repos     []repoView  `json:"repos"`
 	Paused    *time.Time  `json:"queue_paused_since,omitempty"`
@@ -952,7 +952,7 @@ type heldLine struct {
 }
 
 type planView struct {
-	// Account is whose plan it is, when the conversations have an account of their own.
+	// Account is whose plan it is, when Remote Control has an account of its own.
 	Account string `json:"account,omitempty"`
 	// NoData says kamar could not read how much of it is used, so that its percents say nothing.
 	NoData         bool       `json:"no_data,omitempty"`
@@ -1013,8 +1013,8 @@ func (s *Server) planView(u agent.Usage, read time.Time) *planView {
 	return v
 }
 
-// chatPlans are the plans of the accounts of the conversations, each once though several computers use it, by its latest
-// reading, and whether the conversations have an account of their own anywhere.
+// chatPlans are the plans of the accounts of Remote Control, each once though several computers use it, by its latest
+// reading, and whether Remote Control has an account of its own anywhere.
 func (s *Server) chatPlans() ([]*planView, bool) {
 	as, err := s.Store.ChatAccounts()
 	if err != nil {
@@ -1291,8 +1291,6 @@ func listTasks(ctx context.Context, s *Server, args json.RawMessage) (any, error
 		Query    string `json:"q"`
 		After    string `json:"after"`
 		Followed bool   `json:"followed"`
-		// Chat is for kamar's app, which lists the tasks a conversation made.
-		Chat string `json:"chat"`
 	}
 	if err := decode(args, &a); err != nil {
 		return nil, err
@@ -1304,13 +1302,7 @@ func listTasks(ctx context.Context, s *Server, args json.RawMessage) (any, error
 			return nil, err
 		}
 	}
-	var tasks []store.Task
-	var err error
-	if a.Chat != "" {
-		tasks, err = s.Store.TasksOfChat(a.Chat)
-	} else {
-		tasks, err = s.Store.List(5000)
-	}
+	tasks, err := s.Store.List(5000)
 	if err != nil {
 		return nil, err
 	}
@@ -1787,7 +1779,7 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		wantsPR, checks = false, nil
 	}
 	t, err := s.Store.Add(store.Task{Source: r.Source, Base: base, Text: strings.TrimSpace(a.Task), Gates: checks,
-		WantsPR: wantsPR, ReportOnly: a.Report, Machine: machine, Placed: true, Issue: a.Issue, Start: mode, After: a.After, Chat: s.chat(ctx),
+		WantsPR: wantsPR, ReportOnly: a.Report, Machine: machine, Placed: true, Issue: a.Issue, Start: mode, After: a.After,
 		State: map[bool]store.State{true: store.Queued, false: store.Backlog}[a.Start]})
 	if err != nil {
 		return nil, err

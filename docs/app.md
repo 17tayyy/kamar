@@ -34,8 +34,8 @@ notice has a switch of its own, `notify.on.<type>`, all on by default:
 - `report`: a report is ready, one you asked for or the one of a scheduled task or a guard. Not that of a
   scheduled task you ran by hand, nor an investigation of an error you asked for, which told you with its
   question.
-- `start`, `proposals`, `chats`, `other_guards` and `releases`: a task that waits for your OK to start, what
-  kamar proposes, a conversation that asks you, the other guards and the next releases.
+- `start`, `proposals`, `other_guards` and `releases`: a task that waits for your OK to start, what
+  kamar proposes, the other guards and the next releases.
 
 What ends well tells nothing: a pull request that goes in on its own, a task with no pull request nor report,
 or a CI that passes when run again. Each thing tells once, also after a restart. The webhook gets the type as
@@ -89,34 +89,3 @@ The Changes tab of a task or a pull request draws the lines near the screen firs
 browser is idle. It comes with the files that match `diff.generated` closed (globs, by default lockfiles,
 snapshots, minified, vendored and built files), and any file of more than `diff.fold_lines` lines of diff (600
 by default, 0 for none) behind a button; Settings, General changes both.
-
-## Conversations through the API
-
-kamar has no chat of its own, and its app shows none. For an app of yours, its API (`/api/chats`) holds
-conversations with Claude Code itself: your own Claude Code, with your settings, plugins and MCP servers, in
-your home folder or in one of kamar's repositories: its folder when it is one on that computer, or a worktree
-of its own when you ask for one (`worktree`, and `base` for a branch other than the default one), on the
-branch `kamar/chat-<id>`; a repository that is no folder there always gets one, of kamar's clone. Archiving
-the conversation takes its worktree away when it holds nothing that is only there, and otherwise leaves it and
-says what it holds. Each conversation says whether it is in a turn (`answering`), waits for you to answer a
-permission or a question (`waiting`), or neither (`idle`, or `closed`). What you say in the middle of a turn
-waits in its queue and goes when the turn ends, unless you take it out or send it at once, which stops the
-turn; when a turn fails or you stop it, the queue waits until you say something more. What you say while an
-archived conversation's worktree is taken away waits there too, for the moment that takes.
-
-A conversation with a worktree of its own says which files each turn changed there, committed or not, with
-their diffs at `/api/chats/<id>/changes/<seq>`, and what it all changes over its base branch at
-`/api/chats/<id>/changes`: up to 300 files, and how many more. What a subagent of Claude Code's does comes
-under the call that launched it, with what it writes only for an app that asks with `?subagents=1`, and the
-tasks of kamar a conversation makes are listed at `/api/chats/<id>/tasks`.
-
-A conversation runs on one of your computers when one has a free slot, where it takes that slot, or else on
-the server, in up to `chat.server_slots` at once (2 by default). It starts in the permission mode
-`chat.permission` says (`auto` by default), asks you each permission Claude Code would ask, and its questions
-(AskUserQuestion) as a choice of options, with a notification unless `notify.on.chats` is off; kamar never
-answers one for you. It stops its Claude Code after `chat.idle` (30m) waiting for you, to go on in the same
-session with your next message. You choose its `model` and `effort` when it starts, and change them later
-(`POST /api/chats/{id}/model`), from Claude's next answer on, with an empty one for Claude Code's own; the
-conversation keeps those Claude Code says it goes on with; `GET /api/chats/commands` lists the commands and
-skills it takes with a slash, where the conversation `chat` runs or where a new one on `repo` would. If the
-computer it runs on goes off in the middle, the conversation goes on on the server from a summary of it.

@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/http"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/push"
 	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/secretproxy"
 	"github.com/17tayyy/kamar/internal/store"
@@ -265,15 +268,8 @@ func TestATaskWhoseWorkCannotBePublishedTellsOncePerStop(t *testing.T) {
 
 func TestHowATaskTakenBackFromItsComputerReallyEndedIsTold(t *testing.T) {
 	k, ps, now := newsKit(t)
-	c := k.slow(k.chats())
-	if err := k.s.Store.SetChatSession(c.ID, "sess-follows", ""); err != nil {
-		t.Fatal(err)
-	}
 	task, err := k.s.Store.Add(store.Task{Source: listSource, Text: "Add one", Machine: "desk"})
 	if err != nil {
-		t.Fatal(err)
-	}
-	if err := k.s.Store.Follow("sess-follows", store.FollowTask, task.ID); err != nil {
 		t.Fatal(err)
 	}
 	_, body := k.do("POST", "/api/machines/connect", `{"name":"desk"}`)
@@ -312,9 +308,6 @@ func TestHowATaskTakenBackFromItsComputerReallyEndedIsTold(t *testing.T) {
 	ended(now.Add(10 * time.Minute))
 	only(t, k.look(ps, now.Add(10*time.Minute+time.Second)), config.NoticeFailed, "Paró a medias · api",
 		"Add one\nEl revisor sigue viendo problemas tras 2 rondas", "/tasks/"+task.ID)
-	if heard := k.viewOf(c.ID).queued(); strings.Count(heard, noticeTag) != 2 {
-		t.Errorf("the conversation that follows it heard %q, want both", heard)
-	}
 
 	// That is the stop of the run now: publishing what it left fails and tells nothing more.
 	if err := k.s.Store.Finish(task.ID, store.NeedsHuman, json.RawMessage(report), reason.Publishing.With("exit status 1")); err != nil {
@@ -776,29 +769,6 @@ func TestTheSwitchesOfBeforeLeaveTheTypesAsTheyAre(t *testing.T) {
 	}
 }
 
-func TestAConversationHearsOnceOfATaskWhoseNoticeIsOff(t *testing.T) {
-	k, ps, now := newsKit(t)
-	c := k.slow(k.chats())
-	if err := k.s.Store.SetChatSession(c.ID, "sess-follows", ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := k.s.Store.Follow("sess-follows", store.FollowTask, "00000401"); err != nil {
-		t.Fatal(err)
-	}
-	k.s.Config.Update(func(c *config.Config) error { c.Notify.Off = []string{config.NoticePull}; return nil })
-	k.pullOf("00000401", 71, now, onePage)
-	k.look(ps, now.Add(10*time.Second))
-	k.green(71)
-	k.look(ps, now.Add(time.Minute))
-	k.restart()
-	if got := k.look(ps, now.Add(2*time.Hour)); len(got) != 0 {
-		t.Errorf("with its type off, the phone got %+v", got)
-	}
-	if got := k.viewOf(c.ID).queued(); strings.Count(got, noticeTag) != 1 || !strings.Contains(got, `<kamar-notice task="00000401" kind="pull">`) {
-		t.Errorf("the conversation heard %q", got)
-	}
-}
-
 func TestTheSummaryIsOffUntilAskedFor(t *testing.T) {
 	k, ps := summaryKit(t)
 	k.s.Config.Update(func(c *config.Config) error { c.Notify.Summary = ""; return nil })
@@ -809,4 +779,20 @@ func TestTheSummaryIsOffUntilAskedFor(t *testing.T) {
 	if code, body := k.do("GET", "/api/settings", ""); code != 200 || !strings.Contains(body, `"summary":"off"`) {
 		t.Errorf("the settings do not show it off: %d %s", code, body)
 	}
+}
+
+// subscribed has the kit's device take notifications in Spanish from a push service the test reads.
+func (k *kit) subscribed() *pushService {
+	k.t.Helper()
+	keys, err := push.LoadKeys(filepath.Join(k.t.TempDir(), "push.key"))
+	if err != nil {
+		k.t.Fatal(err)
+	}
+	ps := newPushService(k.t)
+	k.s.PushKeys, k.s.PushClient = keys, ps.srv.Client()
+	sub := `{"endpoint":"` + ps.srv.URL + `/d1","keys":{"p256dh":"` + devicePub + `","auth":"` + deviceAuth + `"},"lang":"es-ES"}`
+	if code, body := k.do("POST", "/api/push/subscribe", sub); code != http.StatusCreated {
+		k.t.Fatalf("subscribing: %d %s", code, body)
+	}
+	return ps
 }

@@ -151,7 +151,7 @@ func TestARemoteControlAnEarlierWorkerLeftIsStoppedFirst(t *testing.T) {
 	stopLeftover()
 }
 
-func TestRemoteControlRunsWithTheAccountOfTheConversations(t *testing.T) {
+func TestRemoteControlRunsWithItsOwnAccount(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
@@ -305,5 +305,22 @@ func TestRemoteControlNeverRunsWithAnotherAccountWhileItsOwnIsMissing(t *testing
 				t.Errorf("running before: %v; it started with another account: %s", running, line)
 			}
 		}
+	}
+}
+
+// A worker.yaml with every setting kamar ever wrote there starts, that of the account the conversations had among them,
+// which is Remote Control's.
+func TestAWorkerYamlOfBeforeStillStarts(t *testing.T) {
+	cfg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	os.Mkdir(filepath.Join(cfg, "kamar"), 0o700)
+	of := "server: https://kamar.example.com\nmachine: desk\nslots: 2\nmemory: 10G\ntoken: t\naccess_id: i\naccess_secret: s\n" +
+		"remote_control: /home/me\nclaude_config: ~/.claude-agents\nchat_claude_config: ~/.claude-chats\n"
+	if err := os.WriteFile(filepath.Join(cfg, "kamar", "worker.yaml"), []byte(of), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wc, err := loadWorker()
+	if err != nil || wc.Slots != 2 || wc.ClaudeConfig != "~/.claude-agents" || wc.ChatClaudeConfig != "~/.claude-chats" || wc.RemoteControl != "/home/me" {
+		t.Errorf("it reads %+v, %v", wc, err)
 	}
 }

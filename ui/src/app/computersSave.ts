@@ -61,7 +61,8 @@ export const removeComputer = (m: ComputerNow) =>
     change: onComputers((c) => ({ ...c, machines: c.machines.filter((x) => x.name !== m.name), places: c.places.filter((p) => p.name !== m.name) })),
   });
 
-// chooseAccount has the tasks of a computer, or its conversations, run with one of its accounts, from their next step on.
+// chooseAccount has the tasks of a computer, or the sessions the user opens on it from the Claude app, run with one of its
+// accounts from then on.
 export function chooseAccount(name: string, what: "tasks" | "chats", folder: string, says: string) {
   const sent = inTurn("account:" + name, "/machines/accounts", { name, [what]: folder });
   return act(() => sent, { says, change: onAccounts(name, (a) => ({ ...a, [what]: folder || undefined })) });

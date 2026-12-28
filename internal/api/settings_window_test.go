@@ -70,7 +70,7 @@ func TestASettingOfEachTypeIsSavedAloneOverWhatWasWrittenByHand(t *testing.T) {
 		{"prompt_notes.max", `4`, `4`, "max: 4"},
 		{"strange.zone", `"Europe/Madrid"`, `"Europe/Madrid"`, "zone: Europe/Madrid"},
 		{"librarian.at", `"03:15"`, `"03:15"`, `at: "03:15"`},
-		{"chat.idle", `"45m"`, `"45m"`, "idle: 45m"},
+		{"update.machine_hold", `"45m"`, `"45m"`, "machine_hold: 45m"},
 		{"pull_decisions.kinds", `["technical"]`, `["technical"]`, "- technical"},
 		{"agents.task.effort", `"high"`, `"high"`, "effort: high"},
 	} {
@@ -297,7 +297,7 @@ func TestTheWindowOfTheSettingsHasItsSectionsWhole(t *testing.T) {
 	if s := v.Auto.of("brief_wait"); !s.Folded {
 		t.Errorf("brief_wait is not folded: %+v", s)
 	}
-	k.one("chat.idle", `"45m"`)
+	k.one("update.machine_hold", `"45m"`)
 	k.one("learn_notes", `7`)
 	k.one("notify.contact", `"mailto:me@example.com"`)
 	k.one("rounds", `4`)

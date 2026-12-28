@@ -49,14 +49,12 @@ test("a secret that kamar cut leads to its work, or to the keys of the repositor
 test("nothing of the app leads to a page of before, but for the table of where they open", () => {
   const under = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? under(join(dir, f.name)) : /(?<!\.test)\.tsx?$/.test(f.name) ? [join(dir, f.name)] : []));
-  // What stays: the marks and the review kamar's API has there.
-  const stays = [/"\/inbox\/(marks|review)"/];
   const leads = [...under(join(process.cwd(), "src/app")), ...under(join(process.cwd(), "src/data")), join(process.cwd(), "src/work/notices.ts")]
     .filter((file) => !file.endsWith("addresses.ts"))
     .flatMap((file) =>
       readFileSync(file, "utf8")
         .split("\n")
-        .filter((line) => /\/inbox|inboxPath|view=(waits|notices|alone)/.test(line) && !stays.some((s) => s.test(line)))
+        .filter((line) => /\/inbox|inboxPath|view=(waits|notices|alone)/.test(line))
         .map((line) => `${file}: ${line.trim()}`),
     );
   expect(leads).toEqual([]);

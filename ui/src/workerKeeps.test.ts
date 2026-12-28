@@ -91,7 +91,7 @@ function worker(server: Server, device: Device, active: object | null = {}) {
   return { self, send, get, open, kept, start };
 }
 
-const files = ["/theme.js", "/assets/index-1.js", "/assets/ChatPage-1.js"];
+const files = ["/theme.js", "/assets/index-1.js", "/assets/TaskPage-1.js"];
 const one = () => new Server("v1", "b1", files);
 const two = () => new Server("v2", "b2", ["/theme.js", "/assets/index-2.js"]);
 const text = async (res: Response | undefined) => res && (await res.text());
@@ -130,7 +130,7 @@ for (const [what, path, answer] of [
   ["a page that came by a redirect", "/", redirected],
   ["an error", "/", () => new Response(page("v1", "b1"), { status: 502, ...html })],
   ["the page of another build", "/", () => new Response(page("v1", "b9"), html)],
-  ["a file that is not there", "/assets/ChatPage-1.js", () => new Response("", { status: 404 })],
+  ["a file that is not there", "/assets/TaskPage-1.js", () => new Response("", { status: 404 })],
   ["the page of a login for a file", "/theme.js", () => new Response("<form>Sign in</form>", html)],
 ] as const)
   test(`${what} leaves no version kept, and the one of before opens without kamar`, async () => {
@@ -177,7 +177,7 @@ test("a new version takes over once it is whole, keeps the one before for the wi
   expect(device.whole()).toEqual(["b1", "b2"]);
   server.down = true;
   expect(await text(await w.open("/"))).toBe(page("v2", "b2"));
-  expect(await text(await w.get("/assets/ChatPage-1.js"))).toBe("file /assets/ChatPage-1.js of b1");
+  expect(await text(await w.get("/assets/TaskPage-1.js"))).toBe("file /assets/TaskPage-1.js of b1");
   // What is not in the name of the file is of the version that opens.
   expect(await text(await w.get("/theme.js"))).toBe("file /theme.js of b2");
 });

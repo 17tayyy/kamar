@@ -45,7 +45,7 @@ func (s *Server) hookOf(h happening) hookNotice {
 	n := h.notice(lang)
 	out := hookNotice{Kind: h.Kind, Group: h.group(), Type: h.typ(), Key: h.Key, Repo: h.Repo, Title: n.Title, Body: n.Body, Task: h.Task, Pull: h.Pull,
 		Urgent: h.urgent()}
-	if h.Kind == hWaiting || h.Kind == hChatAsk {
+	if h.Kind == hWaiting {
 		out.Question = h.Subject
 	}
 	if h.URL != "" {

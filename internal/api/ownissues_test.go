@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -356,10 +357,6 @@ func TestTheIssuesOfKamarAreOneMoreSource(t *testing.T) {
 
 func TestCapturesAreCheckedAndGoWithWhatHasThem(t *testing.T) {
 	k := setupBloom(t)
-	// What a message of a conversation may carry says nothing of what an idea may.
-	if err := k.s.Config.Update(func(c *config.Config) error { c.Chat.AttachMB = 1; return nil }); err != nil {
-		t.Fatal(err)
-	}
 	if code, out := k.do("POST", "/api/ideas", `{"text":"x","files":[{"name":"empty.png","data":""}]}`); code != http.StatusBadRequest || !strings.Contains(out, "empty") {
 		t.Errorf("an empty capture = %d %s", code, out)
 	}
@@ -462,4 +459,22 @@ func TestAnIssueGoesWithItsRepositoryToAnotherProject(t *testing.T) {
 	if c, ok := boardIssueOf(k.board(""), refs[1]); !ok || c.Waits != queue.WaitsNoRepo || c.Starts != startsPerson {
 		t.Errorf("with its repository gone from kamar the board has it as %+v", c)
 	}
+}
+
+var shot = append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 64)...)
+
+func b64(data []byte) string { return base64.StdEncoding.EncodeToString(data) }
+
+// get fetches path as the paired device, with the headers of the answer.
+func (k *kit) get(path string) (int, http.Header, []byte) {
+	k.t.Helper()
+	req, _ := http.NewRequest("GET", k.url+path, nil)
+	req.AddCookie(&http.Cookie{Name: cookie, Value: k.token})
+	res, err := k.client.Do(req)
+	if err != nil {
+		k.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	data, _ := io.ReadAll(res.Body)
+	return res.StatusCode, res.Header, data
 }

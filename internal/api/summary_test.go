@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -149,17 +148,17 @@ func TestSummaryNotice(t *testing.T) {
 }
 
 func TestSummaryCountsAsTheInbox(t *testing.T) {
-	k, ps := summaryKit(t)
+	k, _ := summaryKit(t)
 	ctx := context.Background()
 	st := k.s.Store
 	finish(t, st, "Pick a name", store.NeedsHuman, false)
-	p, err := st.Propose(store.Proposal{Why: "More tests", Items: []store.Item{{Kind: store.ItemTask, Task: "Test it"}}})
+	_, err := st.Propose(store.Proposal{Why: "More tests", Items: []store.Item{{Kind: store.ItemTask, Task: "Test it"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)
 	repos.SetSuggestion(st, "/code/api", suggestion{State: "ready", Setup: "make", At: at})
-	asks, err := st.Add(store.Task{Source: "/code/api", Text: "Weekly review", State: store.Backlog, Start: store.Ask, Schedule: "s1"})
+	_, err = st.Add(store.Task{Source: "/code/api", Text: "Weekly review", State: store.Backlog, Start: store.Ask, Schedule: "s1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,28 +168,6 @@ func TestSummaryCountsAsTheInbox(t *testing.T) {
 	st.SavePull(store.Pull{Repo: "api", Pull: github.Pull{Number: 6, State: "closed", Merged: &merged}})
 	if n := k.s.waitingCount(ctx); n != 4 {
 		t.Fatalf("%d wait, not the task that needs the user, the proposal, the setup and the task that waits for the OK", n)
-	}
-	if code, body := k.do("POST", "/api/inbox/marks", `{"gone":["proposal:`+p.ID+`","setup:/code/api:2026-11-25T10:00:00Z","scheduled:`+asks.ID+`"]}`); code != 200 {
-		t.Fatalf("taking them off the inbox: %d %s", code, body)
-	}
-	if n := k.s.waitingCount(ctx); n != 1 {
-		t.Fatalf("%d wait once the user took the proposal and the setup off the inbox", n)
-	}
-	_, body := k.do("GET", "/api/tasks?state=needs_human", "")
-	var tasks []struct {
-		ID    string `json:"id"`
-		Ended string `json:"ended"`
-	}
-	json.Unmarshal([]byte(body), &tasks)
-	if len(tasks) != 1 {
-		t.Fatalf("tasks: %s", body)
-	}
-	k.do("POST", "/api/inbox/marks", `{"gone":["task:`+tasks[0].ID+`:`+tasks[0].Ended+`"]}`)
-	if n := k.s.waitingCount(ctx); n != 0 {
-		t.Fatalf("%d wait once the user took everything off the inbox", n)
-	}
-	if k.s.summarize(ctx, inMadrid(26, 9, 0)) || len(ps.take()) != 0 {
-		t.Fatal("a summary for what the user took off the inbox")
 	}
 }
 

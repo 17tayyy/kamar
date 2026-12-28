@@ -1,7 +1,6 @@
 package mcp
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -49,7 +48,7 @@ func TestOnlyClaudeCodeIsToldToRunKamarWatchWithMonitor(t *testing.T) {
 
 func TestEveryAgentIsToldToWeighASessionBeforeATask(t *testing.T) {
 	s, _ := world(t)
-	told := map[string]string{"a conversation of the app": s.instructionsFor(WithChat(context.Background()), ClaudeCode)}
+	told := map[string]string{}
 	for _, client := range []string{ClaudeCode, "codex-mcp-client", "opencode", "cursor-vscode", ""} {
 		told[fmt.Sprintf("%q", client)] = instructionsOf(t, serve(t, s, initialize(client))[0])
 	}
@@ -164,19 +163,6 @@ func TestEveryAgentIsToldHowToNoteIdeasAndDefineIssues(t *testing.T) {
 			if at := strings.Index(got, want); at < 0 || at+len(want) > instructionsFitOld {
 				t.Errorf("%q: %q ends past the first %d characters, where an older Claude Code cuts", client, want, instructionsFitOld)
 			}
-		}
-	}
-}
-
-// The instructions of a conversation of the app do not fit whole: what only they say does, and where a secret goes.
-func TestAConversationIsToldWhatIsItsOwnBeforeTheCut(t *testing.T) {
-	s, _ := world(t)
-	got := []rune(s.instructionsFor(WithChat(context.Background()), ClaudeCode))
-	read := string(got[:min(len(got), instructionsFit)])
-	for _, want := range []string{"answering a report asks for it again", "never start kamar watch", "show opens a task", "with publish_page", "call next_step last in it",
-		"call chapter as each phase starts.", "with show_file.", "`kamar secrets set`, never in this conversation."} {
-		if !strings.Contains(read, want) {
-			t.Errorf("%q is past the first %d characters:\n%s", want, instructionsFit, read)
 		}
 	}
 }

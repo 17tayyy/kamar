@@ -21,7 +21,6 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/busy"
-	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
@@ -119,11 +118,11 @@ func newServeCmd() *cobra.Command {
 				return err
 			}
 			cfg.OnChange(func(c config.Config) { github.Use(c.GitHub.GitHub) })
-			// The branches of conversations in a folder go only to the repository on GitHub kamar noted of it.
+			// The branches of a folder go only to the repository on GitHub kamar noted of it.
 			if _, err := repos.NoteGitHub(cfg); err != nil {
 				say("noting the repositories on GitHub of kamar's folders: " + err.Error())
 			}
-			// When memory runs out, the kernel kills the agents, gates and conversations before kamar serve.
+			// When memory runs out, the kernel kills the agents and gates before kamar serve.
 			proc.SetOOMScore(func() int { return cfg.Get().OOMScoreAdj() })
 			e := k.exec(cfg, f)
 			e.Steer = true
@@ -188,7 +187,7 @@ func newServeCmd() *cobra.Command {
 			apps.OnPlanned, apps.IssueFor = w.Exec.OnPlanned, w.Exec.IssueFor
 			apps.ShelvesFor, apps.DecisionsFor, apps.PreferencesFor = st.ShelvesFor, st.DecisionsFor, st.PreferencesFor
 			apps.ShelfNotesFor, apps.NoteWordsFor = st.ShelfNotesFor, st.NoteWordsFor
-			accounts := chatAccounts(af.claude, k.data, func() string { return cfg.Get().Chat.ClaudeConfig },
+			accounts := claudeAccounts(af.claude, k.data, nil,
 				func(_ context.Context, r account.Report) ([]string, error) {
 					if err := apps.KeepAccount("", r); err != nil {
 						return nil, err
@@ -210,11 +209,7 @@ func newServeCmd() *cobra.Command {
 				return apps.ReadUsage(ctx, f.Runner, filepath.Join(k.data, "usage"))
 			}
 			w.Blind = apps.UsageBlind
-			chats := &chat.Host{Binary: af.claude, Data: k.data, Account: accounts.Dir, Identity: f.Identity}
-			accounts.Moved = chats.Moved
-			apps.RunChats(chats)
-			here.chats, apps.Work = chats, here.work
-			defer chats.CloseAll()
+			apps.Work = here.work
 			wt := &watch.Watcher{Store: k.store, Factory: f, Config: cfg, GitHub: githubAccess(), Say: say, Closed: apps.PullClosed, Merged: apps.PullMerged, Decisions: st.DecisionNotes,
 				Briefed: apps.DecideAlone, Secrets: w.Exec.SecretsFor, Hosted: w.Exec.HostedFor, Work: here.work}
 			w.Stale, apps.Stale = wt.Stale, wt.Stale
@@ -226,7 +221,7 @@ func newServeCmd() *cobra.Command {
 			}
 			w.Exec.OnFinish, apps.OnFinish = settled, settled
 			apps.Revert = wt.Revert
-			apps.Notes, apps.Review = f.ReleaseNotes, f.ReviewInbox
+			apps.Notes = f.ReleaseNotes
 			guards := &guard.Runner{Store: k.store, Config: cfg.Get, GitHub: guard.GitHub(wt.GitHub), Pause: w.Pause, Say: say,
 				Secrets: k.secretsFor, Linear: commentOnLinear}
 			apps.Tools.Errors = guards
@@ -617,11 +612,10 @@ func answers(ctx context.Context, ln net.Listener) error {
 }
 
 // storeQueue is kamar's queue, for its updates: what runs on kamar's server itself are its own tasks and
-// conversations, and what work counts.
+// what work counts.
 type storeQueue struct {
-	s     *store.Store
-	work  *busy.Work
-	chats *chat.Host
+	s    *store.Store
+	work *busy.Work
 }
 
 func (q *storeQueue) Here() (map[string]int, error) {
@@ -635,11 +629,6 @@ func (q *storeQueue) Here() (map[string]int, error) {
 	}
 	if n > 0 {
 		here[upgrade.Tasks] = n
-	}
-	if q.chats != nil {
-		if n := q.chats.Busy(); n > 0 {
-			here[upgrade.Chats] = n
-		}
 	}
 	return here, nil
 }

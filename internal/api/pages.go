@@ -140,8 +140,8 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"page": p, "versions": versions, "comments": comments})
 }
 
-// commentPage keeps what the user said of a version of a page and tells it to the conversation or the task that
-// published it, with the version and the spot.
+// commentPage keeps what the user said of a version of a page and tells it to the task that published it, with the
+// version and the spot. Nobody hears it of one from a conversation of kamar's app, which are gone, and it says so.
 func (s *Server) commentPage(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Version int    `json:"version"`
@@ -168,9 +168,7 @@ func (s *Server) commentPage(w http.ResponseWriter, r *http.Request) {
 	told := ""
 	switch {
 	case p.Chat != "":
-		if err := s.sayToChat(r.Context(), p.Chat, pageCommentMessage(p, c), nil); err != nil {
-			told = err.Error()
-		}
+		told = "this page came from a conversation of kamar's app, which are gone: nobody receives the comment"
 	case p.Task != "":
 		// The task hears it as what the user tells it with answer_task: while it runs, its agent reads it; otherwise
 		// it goes on with it, when it can.

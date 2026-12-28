@@ -129,7 +129,6 @@ test("nothing the new app shows names a page of the app of before", () => {
   const shown = shownIn(filesOfNewApp().join("\n"));
   for (const lang of ["en", "es"] as const) {
     const named = files.flatMap((of) => Object.entries(of[lang] as Record<string, string>)).filter(([, says]) => ofBefore[lang].test(says));
-    // The review of the inbox keeps its settings, under this heading, until it goes from the server.
-    expect(named.map(([key]) => key).filter(shown)).toEqual(["set.g.review"]);
+    expect(named.map(([key]) => key).filter(shown)).toEqual([]);
   }
 });

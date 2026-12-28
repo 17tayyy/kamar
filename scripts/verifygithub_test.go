@@ -153,16 +153,16 @@ func TestTheLocalGitHubTakesAPullRequestToItsMerge(t *testing.T) {
 	}
 
 	does("check", `{"repo":"acme/api","number":`+strconv.Itoa(pr.Number)+`,"name":"tests","conclusion":"failure","summary":"b.txt is wrong"}`)
-	checks, err := c.AllChecks(ctx, r, head)
+	checks, err := c.Checks(ctx, r, head)
 	if err != nil || len(checks) != 1 || !checks[0].Failed() {
-		t.Fatalf("AllChecks = %+v, %v", checks, err)
+		t.Fatalf("Checks = %+v, %v", checks, err)
 	}
 	if notes, err := c.Annotations(ctx, r, checks[0].ID); err != nil || len(notes) != 1 || notes[0].Message != "b.txt is wrong" {
 		t.Errorf("Annotations = %+v, %v", notes, err)
 	}
 	does("check", `{"repo":"acme/api","number":`+strconv.Itoa(pr.Number)+`,"name":"tests","conclusion":"success"}`)
-	if checks, err := c.AllChecks(ctx, r, head); err != nil || len(checks) != 1 || checks[0].Conclusion != "success" {
-		t.Errorf("run again, AllChecks = %+v, %v", checks, err)
+	if checks, err := c.Checks(ctx, r, head); err != nil || len(checks) != 1 || checks[0].Conclusion != "success" {
+		t.Errorf("run again, Checks = %+v, %v", checks, err)
 	}
 	if err := c.ReviewPull(ctx, r, pr.Number, "APPROVE", "Good."); err != nil {
 		t.Error(err)

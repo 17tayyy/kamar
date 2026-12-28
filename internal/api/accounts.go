@@ -21,8 +21,9 @@ import (
 const takesTasks = "tasks"
 
 // accountsView are the Claude accounts of a computer, or of kamar's server: Tasks is what Settings name for its tasks,
-// a folder or account.MostRoom, none when they leave them to the computer, and Chats the folder they name for its
-// conversations, empty while they go with the account of the tasks; Next the folder its tasks go to from their next step, and InUse the one they run with now, as the computer said at Told. Takes says kamar there can be told to
+// a folder or account.MostRoom, none when they leave them to the computer, and Chats the folder they name for the
+// Remote Control of a computer, empty while it goes with the account of the tasks; Next the folder its tasks go to from
+// their next step, and InUse the one they run with now, as the computer said at Told. Takes says kamar there can be told to
 // move them, Login is how signing in to another account goes there, and SignedInAt when the last one ended well.
 type accountsView struct {
 	Tasks      *string        `json:"tasks,omitempty"`
@@ -106,9 +107,7 @@ func (s *Server) accountsOf(machine, device string) *accountsView {
 	if !a.Told.IsZero() {
 		v.Told = &a.Told
 	}
-	if machine == "" && s.Config != nil {
-		v.Chats = s.Config.Get().Chat.ClaudeConfig
-	} else if c, err := s.Store.ChatAccountOf(machine); machine != "" && err == nil {
+	if c, err := s.Store.ChatAccountOf(machine); machine != "" && err == nil {
 		v.Chats = c.State.Folder
 		if c.Folder != nil {
 			v.Chats = *c.Folder
@@ -138,7 +137,7 @@ func (s *Server) accountsOf(machine, device string) *accountsView {
 }
 
 // movesTasks says whether the computer called machine, kamar's server when empty, can be told to move its tasks to
-// another account: its kamar says so as it asks for conversations, or told kamar of its accounts, which only one that
+// another account: its kamar says so as it asks for its accounts, or told kamar of its accounts, which only one that
 // can does.
 func (s *Server) movesTasks(machine, device string, a store.MachineAccounts) bool {
 	if machine == "" {
@@ -308,14 +307,18 @@ func (s *Server) tasksUsage(machine, device string) (agent.Usage, time.Time, boo
 	return u, read, err == nil && !read.IsZero()
 }
 
-// SetAccounts has the tasks and the conversations of the computer called machine, kamar's server when empty, run with
+// SetAccounts has the tasks and the Remote Control of the computer called machine, kamar's server when empty, run with
 // the accounts in tasks and chats, each when not nil: a folder of an account the computer knows, account.MostRoom for
-// the tasks to go to the one with the most room, or empty to leave them to the computer, or the conversations to the
-// account of the tasks. Its tasks move from their next step on, and its conversations once their turn ends.
+// the tasks to go to the one with the most room, or empty to leave them to the computer, or Remote Control to
+// the account of the tasks. Its tasks move from their next step on, and its Remote Control starts again. Kamar's server
+// has only tasks.
 func (s *Server) SetAccounts(machine string, tasks, chats *string) (*accountsView, error) {
 	m, err := s.accountsMachine(machine)
 	if err != nil {
 		return nil, err
+	}
+	if machine == "" && chats != nil {
+		return nil, errNoRemoteControl
 	}
 	a, err := s.Store.MachineAccountsOf(machine)
 	if err != nil {
@@ -396,7 +399,7 @@ func (s *Server) nameTasksFolder(machine, folder string) error {
 	return s.Store.SetTasksFolder(machine, &folder)
 }
 
-// setAccounts has a computer's tasks, or its conversations, run with another of its accounts, as Settings say.
+// setAccounts has a computer's tasks, or its Remote Control, run with another of its accounts, as Settings say.
 func (s *Server) setAccounts(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Name  string  `json:"name"`

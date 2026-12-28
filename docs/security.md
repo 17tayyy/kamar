@@ -63,7 +63,7 @@ What it does not:
   sandboxed a command could look for the value where kamar has it, in the vault or in its memory, or ask
   kamar's server for it as you, with this computer's token or by making `kamar secrets` believe it runs
   outside a task: see [the agents' boundary](agent-boundary.md).
-- Your own Claude Code sessions and the conversations of kamar's API get every secret as it is.
+- Your own Claude Code sessions get every secret as it is.
 - A worktree whose setup wrote the value to a file before the secret had hosts still has it.
 - The hosts are what makes a secret one of these. Remove the repository in the app and kamar forgets its
   secrets with hosts, so give them again if you add it back; delete the hosts from `kamar.yaml` by hand and

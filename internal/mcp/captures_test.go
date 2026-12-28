@@ -14,7 +14,7 @@ func TestWithCapturesCarriesWhatIsACaptureAndSaysWhyTheRestIsNot(t *testing.T) {
 	dir := t.TempDir()
 	png := "\x89PNG\r\n\x1a\n"
 	paths := map[string]string{}
-	for name, data := range map[string]string{"a.png": png + "rest", "big.png": png + strings.Repeat("x", maxShownFile-20), "text.png": "only text"} {
+	for name, data := range map[string]string{"a.png": png + "rest", "big.png": png + strings.Repeat("x", maxCaptures-20), "text.png": "only text"} {
 		paths[name] = filepath.Join(dir, name)
 		if err := os.WriteFile(paths[name], []byte(data), 0o600); err != nil {
 			t.Fatal(err)
@@ -47,7 +47,7 @@ func TestWithCapturesCarriesWhatIsACaptureAndSaysWhyTheRestIsNot(t *testing.T) {
 	}
 	for _, line := range []string{
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"add_idea","arguments":{"text":"x"}}}`,
-		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"show_file","arguments":{"captures":["/a.png"]}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"publish_page","arguments":{"captures":["/a.png"]}}}`,
 		`{"jsonrpc":"2.0","id":4,"method":"tools/list"}`, `not json`,
 	} {
 		if got := WithCaptures([]byte(line)); !bytes.Equal(got, []byte(line)) {

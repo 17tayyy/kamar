@@ -2,7 +2,6 @@ package api
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -11,13 +10,12 @@ import (
 )
 
 // inboxReads is what the inbox reads of kamar to know what waits for the user, as its API gives it: the status, the
-// open pull requests, the decisions of pull requests, the setups proposed and the conversations.
+// open pull requests, the decisions of pull requests and the setups proposed.
 type inboxReads struct {
 	Status      statusRead      `json:"status"`
 	Open        []pullRead      `json:"open"`
 	Decisions   []pullQuestions `json:"decisions"`
 	Suggestions []setupRead     `json:"suggestions"`
-	Chats       []chatRead      `json:"chats"`
 }
 
 type statusRead struct {
@@ -72,17 +70,7 @@ type setupRead struct {
 	At      string `json:"at"`
 }
 
-type chatRead struct {
-	ID    string   `json:"id"`
-	State string   `json:"state"`
-	Asks  *askRead `json:"asks"`
-}
-
-type askRead struct {
-	Request string `json:"request"`
-}
-
-// wait is one thing that waits for the user: the key the inbox marks it with, its kind, and where it is in what
+// wait is one thing that waits for the user: its key, its kind, and where it is in what
 // inboxReads has of that kind.
 type wait struct {
 	key  string
@@ -97,25 +85,10 @@ const (
 	waitTask      waitKind = "task"
 	waitScheduled waitKind = "scheduled"
 	waitProposal  waitKind = "proposal"
-	waitChat      waitKind = "chat"
 	waitDecisions waitKind = "decisions"
 	waitSetup     waitKind = "setup"
 	waitPull      waitKind = "pull"
 )
-
-// keys are the inbox's keys of what waits for the user, those the user marks it with.
-func (in inboxReads) keys() []string {
-	var keys []string
-	for _, w := range in.waits() {
-		keys = append(keys, w.key)
-	}
-	return keys
-}
-
-// left is what waits for the user, less what they took off the inbox.
-func (in inboxReads) left(gone []string) []wait {
-	return slices.DeleteFunc(in.waits(), func(w wait) bool { return slices.Contains(gone, w.key) })
-}
 
 // workOf is the work a wait is of: its task, or a pull request no task of kamar's opened; none for a proposal or a setup.
 func (in inboxReads) workOf(w wait) string {
@@ -187,11 +160,6 @@ func (in inboxReads) waits() []wait {
 				add(waitProposal, i, "proposal:"+p.ID)
 				break
 			}
-		}
-	}
-	for i, c := range in.Chats {
-		if c.State == string(store.ChatWaiting) && c.Asks != nil {
-			add(waitChat, i, "chat:"+c.ID+":"+c.Asks.Request)
 		}
 	}
 	for i, pq := range in.Decisions {

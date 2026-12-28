@@ -75,7 +75,6 @@ func investigateError(ctx context.Context, s *Server, args json.RawMessage) (any
 	if a.Start == nil || *a.Start {
 		t.State = store.Queued
 	}
-	t.Chat = s.chat(ctx)
 	added, err := s.Store.Add(t)
 	if err != nil {
 		return nil, err
@@ -166,7 +165,7 @@ func (s *Server) fixTask(ctx context.Context, t store.Task, r factory.Report, no
 	}
 	// It runs where t would, and changes the repository where t only reported on it.
 	n := s.Store.Again(t)
-	n.Base, n.Text, n.Gates, n.Issue, n.Chat = rp.Base, text, gates.Parse(rp.Gates), "", s.chat(ctx)
+	n.Base, n.Text, n.Gates, n.Issue = rp.Base, text, gates.Parse(rp.Gates), ""
 	n.WantsPR, n.ReportOnly, n.Investigates = s.GitHub == nil || s.GitHub(), false, nil
 	if e.Linear != "" && issueRef.MatchString(e.Linear) {
 		n.Issue = e.Linear

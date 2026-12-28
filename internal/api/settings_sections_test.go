@@ -42,7 +42,7 @@ func TestTheNoticesOfTheWindowHaveASwitchForEachTypeAndWhatTheDeviceNeeds(t *tes
 	if want := []string{"notify.on.serious", "notify.on.question", "notify.on.secret", "notify.on.pull", "notify.on.failed", "notify.on.report", "notify.summary"}; !slices.Equal(shown, want) {
 		t.Errorf("in sight are %v, want %v", shown, want)
 	}
-	if len(folded) != 14 || slices.Contains(folded, "notify.off") {
+	if len(folded) != 13 || slices.Contains(folded, "notify.off") {
 		t.Errorf("folded are %v", folded)
 	}
 	if v.Notices.Push.Ready || v.Notices.Push.Key != "" || v.Notices.Push.Subscriptions == nil {

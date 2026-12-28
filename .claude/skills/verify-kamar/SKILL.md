@@ -239,9 +239,6 @@ keeps each call's prompt and arguments in `$RUN/agent/`:
 - given `--mcp-config`, as the agent of a task whose repository has MCP servers, it first calls the first tool of each
   HTTP one with the config's headers, and keeps where the config was, its mode, the `--allowedTools` and the answer in
   `$RUN/agent/mcp-file-<n>` and `mcp-call-<n>` (features/mcp-servers.md).
-- run as a conversation of the user's (`--permission-prompts host`), it stays alive and answers each message by a word
-  in it: `LIST` runs `ls` with Bash, `ASK` asks the permission to `touch chat-made.txt`, `QUESTION` asks with AskUserQuestion which
-  file to start with, `SLOW` waits for an interrupt.
 
 It proves kamar's pipeline (claim, worktree, rounds, gates, review, report, between server and worker), not an agent's
 work. Without `--github` nothing stands for GitHub: the isolated kamar has no token, so publishing a pull request stops at

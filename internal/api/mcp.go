@@ -19,9 +19,6 @@ func (s *Server) userMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := mcp.WithSession(r.Context(), r.Header.Get(mcp.SessionHeader))
-	if r.Header.Get(mcp.ChatHeader) != "" {
-		ctx = mcp.WithChat(ctx)
-	}
 	if task := r.Header.Get(mcp.TaskHeader); task != "" {
 		ctx = mcp.WithTask(ctx, task)
 	}
@@ -29,7 +26,7 @@ func (s *Server) userMCP(w http.ResponseWriter, r *http.Request) {
 		_ = s.Store.TouchMachine(d.ID)
 		ctx = mcp.WithMachine(ctx, d.Name)
 	}
-	// A call to show_file, or with captures, from another computer carries its files, of up to 10 MB in all, in base64.
+	// A call with captures from another computer carries its files, of up to 10 MB in all, in base64.
 	message, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<20))
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)

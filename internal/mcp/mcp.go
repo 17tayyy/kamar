@@ -81,16 +81,6 @@ Only once the user asked for it or agreed to what you showed: add_schedule for w
 const watchClaudeCode = `kamar watch prints a line each time one of them ends, waits or stops: after a tool that queues, starts or answers one, or follow, ` +
 	`start kamar watch with the Monitor tool, unless this session has one running, with the longest timeout Monitor allows, and again whenever it times out. `
 
-// watchChat is how the agent of a conversation of kamar's app hears of its tasks.
-const watchChat = `In this conversation of kamar's app, kamar itself tells you each time one of them ends, waits for the user ` +
-	`or stops, in a message, and the user's phone too: never start kamar watch or Monitor for them. ` +
-	`show opens a task, a pull request, a task's changes or a section of the app, or draws a visual of yours. ` +
-	`Publish what is better seen than read, such as a mockup or a chart, as a page with publish_page: the user's comments ` +
-	`on it come back here, for you to publish its next version. When a turn of yours ends with a decision for the user ` +
-	`or a clear next step, call next_step last in it, with where the work stands, the question if any, and up to two ` +
-	`buttons, each the text of a reply; skip it after a mere answer. In long work, call chapter as ` +
-	`each phase starts. Hand the user a file of yours with show_file. `
-
 // watchOthers is how a session of any other agent hears of its tasks.
 const watchOthers = `kamar tells the user itself each time one of them ends, waits for them or stops, through the ` +
 	`notifications they set up in kamar; when the user asks how they stand, look with status or get_task. ` +
@@ -148,8 +138,6 @@ type Server struct {
 	// Session is the agent's session this server answers, when it serves only one; WithSession names it for each
 	// request instead. Serve knows a session that names none by one of its connection's own.
 	Session string
-	// InChat says the agent talks with the user in a conversation of kamar's app, which kamar tells of its tasks.
-	InChat bool
 	// Task, when set, is the task whose agent this server answers, which gets the tools of its own pages alone.
 	Task string
 	// Watching, when set, says whether a session has a kamar watch running, for the tools that hand it a task to
@@ -184,8 +172,8 @@ type Server struct {
 	Update  func() upgrade.Status
 	Started time.Time
 
-	// Accounts, when set, has the tasks or the conversations of a computer of the user's, kamar's server when machine is
-	// empty, run with another of its Claude accounts, each when not nil, and says the accounts of that computer.
+	// Accounts, when set, has the tasks or Remote Control of a computer of the user's, kamar's server when machine is empty,
+	// run with another of its Claude accounts, each when not nil, and says the accounts of that computer.
 	Accounts func(machine string, tasks, chats *string) (any, error)
 
 	// Reach, when set, checks that kamar's GitHub access reaches a repository add_repo is to add, saying what to give
@@ -288,7 +276,7 @@ func (s *Server) handle(ctx context.Context, line []byte) (response, bool) {
 		switch msg.Method {
 		case "server/discover":
 			result = map[string]any{"supportedVersions": slices.Concat(modernVersions, legacyVersions),
-				"capabilities": map[string]any{"tools": map[string]any{}}, "instructions": s.instructionsFor(ctx, clientName(p))}
+				"capabilities": map[string]any{"tools": map[string]any{}}, "instructions": instructionsFor(clientName(p))}
 		case "ping":
 			result = map[string]any{}
 		case "tools/list":
@@ -311,7 +299,7 @@ func (s *Server) handle(ctx context.Context, line []byte) (response, bool) {
 			version = p.Version
 		}
 		r.Result = map[string]any{"protocolVersion": version, "capabilities": map[string]any{"tools": map[string]any{}},
-			"serverInfo": s.info(), "instructions": s.instructionsFor(ctx, clientName(p))}
+			"serverInfo": s.info(), "instructions": instructionsFor(clientName(p))}
 	case "ping":
 		r.Result = map[string]any{}
 	case "tools/list":
@@ -330,13 +318,6 @@ func (s *Server) info() map[string]string {
 
 // instructionsFor are the instructions for a client by the name its clientInfo gives: only Claude Code has Monitor
 // to run kamar watch with.
-func (s *Server) instructionsFor(ctx context.Context, client string) string {
-	if s.inChat(ctx) {
-		return instructionsHead + watchChat + instructionsTail
-	}
-	return instructionsFor(client)
-}
-
 func instructionsFor(client string) string {
 	if client == ClaudeCode {
 		return instructionsHead + watchClaudeCode + instructionsTail
@@ -497,7 +478,7 @@ func (s *Server) Call(ctx context.Context, name string, args json.RawMessage) (a
 // scoped is the server for one project's work.
 func (s *Server) scoped(project string) *Server {
 	return &Server{Store: s.Store, Config: s.Config, Publish: s.Publish, Version: s.Version, Project: project, Issues: s.Issues, Own: s.Own,
-		Session: s.Session, InChat: s.InChat, Task: s.Task, Watching: s.Watching, GitHub: s.GitHub, Data: s.Data, Address: s.Address,
+		Session: s.Session, Task: s.Task, Watching: s.Watching, GitHub: s.GitHub, Data: s.Data, Address: s.Address,
 		Decide: s.Decide, PullQuestions: s.PullQuestions, AnswerPull: s.AnswerPull, DecideAllAlone: s.DecideAllAlone, Pause: s.Pause,
 		Update: s.Update, Started: s.Started, Accounts: s.Accounts, Reach: s.Reach, Detect: s.Detect, Errors: s.Errors,
 		PublishWait: s.PublishWait, now: s.now}
@@ -532,9 +513,6 @@ func (s *Server) call(ctx context.Context, p params) map[string]any {
 		return result
 	}
 	session := s.named(ctx)
-	if s.inChat(ctx) || s.chat(ctx) != "" {
-		return result
-	}
 	return withReminder(p.Name, result, func() bool { return session == "" || s.Watching(session) })
 }
 
@@ -563,11 +541,6 @@ func WithSession(ctx context.Context, session string) context.Context {
 // SessionHeader carries an agent's session's id from kamar mcp on a connected computer to kamar's server.
 const SessionHeader = "Kamar-Session"
 
-// ChatHeader says, from kamar mcp on a connected computer, that the agent is that of a conversation of kamar's app.
-const ChatHeader = "Kamar-Chat"
-
-type chatKey struct{}
-
 type taskKey struct{}
 
 // TaskHeader names, from kamar mcp --task on a connected computer, the task whose agent makes the request.
@@ -586,16 +559,6 @@ func (s *Server) task(ctx context.Context) string {
 	return s.Task
 }
 
-// WithChat says the request comes from the agent of a conversation of kamar's app, which kamar tells of its tasks.
-func WithChat(ctx context.Context) context.Context {
-	return context.WithValue(ctx, chatKey{}, true)
-}
-
-func (s *Server) inChat(ctx context.Context) bool {
-	in, _ := ctx.Value(chatKey{}).(bool)
-	return s.InChat || in
-}
-
 // session is the agent's session a request comes from, or empty when it names none.
 func (s *Server) session(ctx context.Context) string {
 	if id, ok := ctx.Value(sessionKey{}).(string); ok && id != "" {
@@ -605,12 +568,6 @@ func (s *Server) session(ctx context.Context) string {
 		return id
 	}
 	id, _ := ctx.Value(connectionKey{}).(string)
-	return id
-}
-
-// chat is the user's conversation in kamar whose agent makes a request, or empty when it comes from anywhere else.
-func (s *Server) chat(ctx context.Context) string {
-	id, _ := s.Store.ChatOfSession(s.named(ctx))
 	return id
 }
 

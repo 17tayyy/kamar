@@ -68,8 +68,8 @@ func TestThePageSaysTheVersionOfTheKamarThatServesIt(t *testing.T) {
 // A page loaded before kamar updated itself asks for the files of its own build, which the new one does not have: it
 // has to fail to load them, so that the app loads again, rather than take the page for a script.
 func TestAFileOfTheInterfaceThatIsNotThereIsNotFound(t *testing.T) {
-	h := handler(fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("page")}, "assets/ChatPage-new.js": &fstest.MapFile{Data: []byte("script")}}, "v1")
-	for _, p := range []string{"/assets/ChatPage-old.js", "/assets/old/index.css"} {
+	h := handler(fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("page")}, "assets/TaskPage-new.js": &fstest.MapFile{Data: []byte("script")}}, "v1")
+	for _, p := range []string{"/assets/TaskPage-old.js", "/assets/old/index.css"} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", p, nil))
 		if w.Code != 404 || w.Body.String() == "page" {
@@ -126,7 +126,7 @@ func TestTheServiceWorkerSaysTheVersionAndTheFilesItKeeps(t *testing.T) {
 	source := read("public/sw.js")
 	build := func(more map[string]string) fs.FS {
 		files := fstest.MapFS{}
-		for name, text := range map[string]string{"index.html": read("index.html"), "sw.js": source, "theme.js": "theme", "assets/ChatPage-1.js": "chat"} {
+		for name, text := range map[string]string{"index.html": read("index.html"), "sw.js": source, "theme.js": "theme", "assets/TaskPage-1.js": "task"} {
 			files[name] = &fstest.MapFile{Data: []byte(text)}
 		}
 		for name, text := range more {
@@ -147,7 +147,7 @@ func TestTheServiceWorkerSaysTheVersionAndTheFilesItKeeps(t *testing.T) {
 	}
 
 	worker := get(build(nil), "v1", "/sw.js")
-	if !strings.Contains(worker, `"files":["/assets/ChatPage-1.js","/theme.js"],"version":"v1"}`) {
+	if !strings.Contains(worker, `"files":["/assets/TaskPage-1.js","/theme.js"],"version":"v1"}`) {
 		t.Errorf("the service worker does not say its version and files:\n%.900s", worker)
 	}
 	if get(build(nil), "v1", "/sw.js") != worker {

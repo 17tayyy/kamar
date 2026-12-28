@@ -21,7 +21,8 @@ saved alone.
   with its hour, and folded the other types, the next releases, the webhook, the system's notifications and the contact.
 - `settings-devices`: this one and the others, each removed with Undo, and how to add another.
 - `settings-accounts`: each Claude account once, by its email, with its plan and the computers that have it; which one the tasks of
-  each computer use; signing in to another, which kamar keeps while the window is closed; and folded, that of the conversations.
+  each computer use; signing in to another, which kamar keeps while the window is closed; and folded, that of the sessions
+  opened from the Claude app.
   It says that one signed in only with a new `signed_in_at` in the answer: one cancelled elsewhere, or lost, is just gone.
 - `settings-computers`: kamar's server and each computer with what it is doing, how many at once, its memory, its pause and its
   problem; where what is new goes, the order, the repositories of each and what waits for one that is off; connecting another,
@@ -66,7 +67,7 @@ saved alone.
 - The gear at the foot of the bar, "Settings" in More on a phone, `Ctrl ,`, or a setting in the search.
 - `/settings/<page>` of before: `language`, `appearance`, `server`, `app`, `chat` and `inbox` open General, `factory` What it does
   alone, `agents` Agents, `notifications` Notifications, `devices` Devices, `computers` Computers, or Claude accounts with
-  `#opt-claude_config` or `#opt-chat-claude_config`, and `github`, `linear` and `errors` their connection.
+  `#opt-claude_config`, and `github`, `linear` and `errors` their connection.
   `/settings/agents?view=week` and `?agent=<id>` open the page of the performance, `/settings/performance`, with that agent
   unfolded, and `brain` that of the brain, `/brain`, at what its `view` was.
 - `/settings/projects`, `/settings/automerge` and `/settings/secrets` open Projects; `/settings/secrets?repo=<source>` and
@@ -92,7 +93,7 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. `$NEW
   'click=[data-row=agents-task-model] button' 'click=[role=menuitemradio]:has-text("Other")' sleep=300
   'fill=[data-row=agents-task-model] input::claude-opus-9' press=Enter 'click=[data-row=pull_decisions-kinds] button >> nth=2'
   'click=[data-section=general]' 'fill=[data-row=strange-zone] input::Europe/Lisbon' press=Enter 'click=[data-fold]'
-  'fill=[data-row=chat-idle] input::45m' press=Enter 'fill=[data-row=generated] textarea::**/a.lock' 'click=[data-settings] header
+  'fill=[data-row=update-machine_hold] input::45m' press=Enter 'fill=[data-row=generated] textarea::**/a.lock' 'click=[data-settings] header
   h1' sleep=600 shot=duration 'goto=/pulls?settings=agents' 'wait=[data-row=rounds]' shot=after`. Then `$V api GET
   /settings/window | jq '[.general, .agents, .auto | .settings[] | select(.changed) | {key, value}]'` has them.
 - **The nine sections.** For each of `general notices devices projects agents auto accounts computers connections`, `"goto=/?settings=$S"

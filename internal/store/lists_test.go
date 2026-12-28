@@ -80,7 +80,6 @@ func TestTheListsOfTasksDoNotReadTheReports(t *testing.T) {
 	}
 	for name, list := range map[string]func() (Task, error){
 		"List":          func() (Task, error) { return one(s.List(10)) },
-		"TasksOfChat":   func() (Task, error) { return one(s.TasksOfChat("c1")) },
 		"Happening":     func() (Task, error) { return one(s.Happening(time.Time{}, 10)) },
 		"OnBoard":       func() (Task, error) { return one(s.OnBoard(time.Time{})) },
 		"FinishedSince": func() (Task, error) { return one(s.FinishedSince(time.Time{})) },

@@ -12,7 +12,7 @@ Start with the first steps in [the README](../README.md#get-started). `kamar <co
 ## Use it
 
 - [Use kamar](usage.md): the queue, scheduled tasks, guards, pull requests, releases, and Claude Code.
-- [The app](app.md): the desktop app, a browser or a phone, notifications, and conversations through the API.
+- [The app](app.md): the desktop app, a browser or a phone, and notifications.
 - [The brain](brain.md): the notes agents get, how they are found, and what keeps them true.
 - [With Codex, OpenCode or Cursor](other-agents.md): the same tools, hooks and skills in another agent.
 

@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"github.com/17tayyy/kamar/internal/agent"
 	"io"
 	"net/http"
 	"os"
@@ -40,14 +39,12 @@ computer's own kamar instead. kamar's plugin for Claude Code brings it; without 
   claude mcp add --scope user kamar -- kamar mcp`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			inChat := os.Getenv(agent.InChat) != ""
 			if !local {
 				if wc, err := loadWorker(); err == nil {
 					c := wc.client()
 					c.HTTP = &http.Client{Timeout: 3 * time.Minute}
 					session := mcp.CleanSession(os.Getenv("CLAUDE_CODE_SESSION_ID"))
 					c.Session = cmp.Or(session, mcp.ConnectionSession())
-					c.Chat = inChat
 					c.ForTask = task
 					var client atomic.Value
 					client.Store("")
@@ -56,11 +53,8 @@ computer's own kamar instead. kamar's plugin for Claude Code brings it; without 
 							client.Store(name)
 						}
 						line = mcp.WithCaptures(line)
-						if inChat {
-							line = mcp.WithFile(line)
-						}
 						answer, err := c.MCP(ctx, line)
-						if err != nil || session == "" || inChat || client.Load() != "" && client.Load() != mcp.ClaudeCode {
+						if err != nil || session == "" || client.Load() != "" && client.Load() != mcp.ClaudeCode {
 							return answer, err
 						}
 						return mcp.RemindWatch(line, answer, func() bool { return watchRunning(session, time.Now()) }), nil
@@ -83,7 +77,7 @@ computer's own kamar instead. kamar's plugin for Claude Code brings it; without 
 			}
 			defer apps.Settle()
 			s := apps.Tools
-			s.Session, s.InChat, s.Task = os.Getenv("CLAUDE_CODE_SESSION_ID"), inChat, task
+			s.Session, s.Task = os.Getenv("CLAUDE_CODE_SESSION_ID"), task
 			s.Watching = func(session string) bool { return watchRunning(session, time.Now()) }
 			return s.Serve(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout())
 		},

@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/store"
@@ -57,24 +56,13 @@ func TestTheFrameCountsWhatWaitsOnTheBoard(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	talk, err := st.AddChat(store.ClaudeChat{Title: "Talk"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	asked := json.RawMessage(`{"kind":"permission","request":"q-1","permission":{}}`)
-	if _, err := st.AddChatEvent(talk.ID, string(chat.Permission), asked, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.DB().Exec(`UPDATE chats SET state = ? WHERE id = ?`, store.ChatWaiting, talk.ID); err != nil {
-		t.Fatal(err)
-	}
 
 	v := k.frame()
 	if v.Waiting != 4 || v.Pulls != 1 {
 		t.Errorf("waiting = %d with %d pull requests, want the question, the OK, the proposal of work and the pull request", v.Waiting, v.Pulls)
 	}
-	// The daily summary counts the same, and the conversation and the task that did not work out.
-	if n := k.s.waitingCount(context.Background()); n != v.Waiting+2 {
+	// The daily summary counts the same, and the task that did not work out.
+	if n := k.s.waitingCount(context.Background()); n != v.Waiting+1 {
 		t.Errorf("the summary counts %d and the frame %d", n, v.Waiting)
 	}
 	// The board shows the very things the frame counts.
@@ -91,12 +79,6 @@ func TestTheFrameCountsWhatWaitsOnTheBoard(t *testing.T) {
 	}
 	if got, key := keys(), "ask:"+asks.ID+":A or B?"; len(got) != v.Waiting || !slices.Contains(got, key) {
 		t.Errorf("the board has %v, want the %d of the frame, %s among them", got, v.Waiting, key)
-	}
-	if code, body := k.do("POST", "/api/inbox/marks", `{"gone":["ask:`+asks.ID+`:A or B?"]}`); code != http.StatusOK {
-		t.Fatalf("marking: %d %s", code, body)
-	}
-	if v := k.frame(); v.Waiting != 3 || len(keys()) != 3 {
-		t.Errorf("with the question taken off, waiting = %d and the board has %v", v.Waiting, keys())
 	}
 }
 
@@ -118,22 +100,12 @@ func TestTheFrameHasTheProjectsAndTheComputersWithWhatRuns(t *testing.T) {
 	desk.pollAccounts()
 	task, _ := k.s.Store.Add(store.Task{Source: "/code/blog", Text: "x", Machine: "desk"})
 	k.s.Store.Start(task.ID)
-	// A conversation takes a slot of its computer, and one that is over does not.
-	for _, runs := range []bool{true, false} {
-		c, err := k.s.Store.AddChat(store.ClaudeChat{Permission: "auto", Machine: "desk", Device: desk.device.ID})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := k.s.Store.SetChatRunning(c.ID, runs); err != nil {
-			t.Fatal(err)
-		}
-	}
 	v := k.frame()
 	if len(v.Projects) != 2 || v.Projects[0].Name != "shop" || v.Projects[0].Running != 2 || len(v.Projects[0].Repos) != 2 ||
 		v.Projects[1].Name != "blog" || v.Projects[1].Running != 1 {
 		t.Errorf("projects = %+v", v.Projects)
 	}
-	if len(v.Computers) != 2 || v.Computers[0] != (frameComputer{Online: true, Slots: 2, Running: 2}) || v.Computers[1] != (frameComputer{Name: "desk", Online: true, Slots: 3, Running: 2}) {
+	if len(v.Computers) != 2 || v.Computers[0] != (frameComputer{Online: true, Slots: 2, Running: 2}) || v.Computers[1] != (frameComputer{Name: "desk", Online: true, Slots: 3, Running: 1}) {
 		t.Errorf("computers = %+v", v.Computers)
 	}
 	if _, err := k.s.Store.PauseMachine("desk", store.MachinePause{}); err != nil {

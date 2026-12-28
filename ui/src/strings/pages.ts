@@ -3,8 +3,6 @@
 export const en = {
   "pages.version": "Version {n}",
   "pages.latest": "latest",
-  "pages.whole": "Open full screen",
-  "pages.close": "Close the page",
   "pages.comments": "Comments",
   "pages.noComments": "No comments yet.",
   "pages.spot": "Where (optional): point at it, or name it",
@@ -12,6 +10,7 @@ export const en = {
   "pages.send": "Comment",
   "pages.sent": "Sent to the agent that published it",
   "pages.kept": "Kept: the agent reads it when it goes on",
+  "pages.alone": "Kept, but nobody receives it: the conversation that made the page is gone",
   "pages.loading": "Loading the page",
   "pages.onAll": "On all of it",
   "pages.point": "Point at it",
@@ -22,8 +21,6 @@ export const en = {
 export const es: Record<keyof typeof en, string> = {
   "pages.version": "Versión {n}",
   "pages.latest": "última",
-  "pages.whole": "Abrir a pantalla completa",
-  "pages.close": "Cerrar la página",
   "pages.comments": "Comentarios",
   "pages.noComments": "Aún no hay comentarios.",
   "pages.spot": "Dónde (opcional): señálalo o nómbralo",
@@ -31,6 +28,7 @@ export const es: Record<keyof typeof en, string> = {
   "pages.send": "Comentar",
   "pages.sent": "Enviado al agente que la publicó",
   "pages.kept": "Guardado: el agente lo leerá al seguir",
+  "pages.alone": "Guardado, pero ya no hay nadie que lo reciba: la conversación que hizo la página ya no existe",
   "pages.loading": "Cargando la página",
   "pages.onAll": "Sobre toda la página",
   "pages.point": "Señalar",

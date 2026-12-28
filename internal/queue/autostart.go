@@ -243,9 +243,6 @@ func (a *Autostart) pass(now time.Time, dry bool) (Look, error) {
 		}
 		on := m.Online(now) || updating[m.Name]
 		used := taken[m.Name]
-		if chats, err := a.Store.RunningChats(m.Device); err == nil {
-			used += len(chats)
-		}
 		free[m.Name], online[m.Name] = m.Slots-used, on
 		look.Slots = append(look.Slots, Slot{Machine: m.Name, Slots: m.Slots, Taken: used, Online: on, Updating: updating[m.Name], Paused: resting[m.Name]})
 	}

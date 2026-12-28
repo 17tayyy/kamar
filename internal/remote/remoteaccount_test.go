@@ -1,8 +1,10 @@
 package remote
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -51,7 +53,7 @@ printf '{"type":"result","subtype":"success","result":"Current session: %s%% use
 // atOnce is the most an order of Settings may take to reach a computer: far less than its polls wait for one.
 const atOnce = 5 * time.Second
 
-// accountsDesk is a computer called desk, connected to a server, that runs no conversation.
+// accountsDesk is a computer called desk, connected to a server.
 type accountsDesk struct {
 	t          *testing.T
 	k          *account.Keeper
@@ -443,4 +445,20 @@ func TestOnlyTheAccountThatRunsTheTasksSetsTheirPlan(t *testing.T) {
 	if who, used := plan(); who != "desk@example.com" || used != 40 {
 		t.Errorf("a task's reading on the computer is %q at %v", who, used)
 	}
+}
+
+func call(t *testing.T, url, token, method, path, body string) (int, string) {
+	t.Helper()
+	req, _ := http.NewRequest(method, url+path, bytes.NewReader([]byte(body)))
+	req.Header.Set("Authorization", "Bearer "+token)
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	data, _ := io.ReadAll(res.Body)
+	return res.StatusCode, string(data)
 }

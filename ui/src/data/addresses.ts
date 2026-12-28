@@ -35,8 +35,8 @@ const parts = (address: string) => {
 };
 
 // waitAt is where what waited for the user under a key opens: a proposal in its panel, a setup in the settings of its
-// project, and the rest in its work or its pull request, which say how they stand when they no longer wait. A conversation
-// has no page.
+// project, and the rest in its work or its pull request, which say how they stand when they no longer wait. One of a
+// conversation of kamar's app, which are gone, has no page.
 export function waitAt(key: string): string | undefined {
   if (key.startsWith("proposal:")) return workAddress("wait:" + key);
   if (key.startsWith("setup:")) return setupAddress("wait:" + key);

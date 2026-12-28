@@ -24,7 +24,6 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/attach"
 	"github.com/17tayyy/kamar/internal/busy"
-	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/desktop"
 	"github.com/17tayyy/kamar/internal/factory"
@@ -75,7 +74,7 @@ type Server struct {
 	Update func() upgrade.Status
 	// Memory, when set, says how the server holds the processes of its tasks to a memory limit.
 	Memory func() MemoryState
-	// Accounts, when set, keeps the conversations of the server itself to the Claude account its settings give them.
+	// Accounts, when set, keeps the tasks of the server itself to the Claude account its settings give them.
 	Accounts *account.Keeper
 	// GitHubAPI is where GitHub's API is, when not where kamar.yaml says, as in tests.
 	GitHubAPI string
@@ -121,8 +120,6 @@ type Server struct {
 	OnPlanned func(ctx context.Context, id string)
 	// Notes, when set, writes the notes of a release, as the factory does.
 	Notes func(ctx context.Context, in factory.ReleaseInput) (factory.ReleaseNotes, error)
-	// Review, when set, prepares the review of the inbox, as the factory does.
-	Review func(ctx context.Context, in factory.ReviewInput) (factory.InboxReview, error)
 	// Now, when set, is the time, as in tests.
 	Now func() time.Time
 	// ReadyWait, when set, is how long a request for work waits for its task to be readied, instead of answerWait.
@@ -132,10 +129,7 @@ type Server struct {
 
 	ctx   context.Context
 	turns sync.WaitGroup
-	// chores are what goes on of the conversations after what started it, such as tidying an archived one's worktree:
-	// ServeListener waits for them before it returns.
-	chores sync.WaitGroup
-	mu     sync.Mutex
+	mu    sync.Mutex
 	// placesMu holds a change of the order of the computers, or of what they take, until it is kept.
 	placesMu sync.Mutex
 	// said are the first sentences of the reports read, by their task and when it ended.
@@ -148,17 +142,15 @@ type Server struct {
 	rereads      sync.WaitGroup
 	detecting    map[string]bool
 	writingNotes writing
-	reviewing    writing
 	joining      joins
 	address      string
-	chats        *chat.Host
-	feeds        map[string]*Hub
 	workerWake   map[string]chan struct{}
-	// workerTakes is what the kamar worker of each paired device says it takes besides what every one does: say, a message
-	// with its files, worktree, a conversation in a worktree of a folder of the user's or from a base of its own,
-	// account, the Claude account of its conversations, and git, reading, committing and pushing a conversation's worktree.
+	// workerTakes is what the kamar worker of each paired device says it takes besides what every one does: account,
+	// the Claude account of its Remote Control, and tasks, that of its tasks.
 	workerTakes map[string][]string
-	// orders are what each paired device is to do about signing in to the account of its conversations, until it takes
+	// closing are when each paired device was last told to close each conversation it still runs, by device.
+	closing map[string]map[string]time.Time
+	// orders are what each paired device is to do about signing in to the account of its Remote Control, until it takes
 	// them, and logins how the last signing in of each computer went, kept only here as they hold Claude's address.
 	orders map[string][]account.Order
 	logins map[string]account.Login
@@ -166,18 +158,6 @@ type Server struct {
 	settledPulls map[string]settledPull
 	// addLogins are how the last signing in of each computer to another account of its own went.
 	addLogins map[string]account.Login
-	// chatTurns are the locks of lockChat, by conversation.
-	chatTurns map[string]*sync.Mutex
-	// tidies are the orders to tidy a conversation's worktree that are not over, by conversation.
-	tidies map[string]tidies
-	drafts drafts
-	// modes are the changes of permission mode Claude Code has not answered yet, by the id of the request.
-	modes sync.Map
-	// fast is how the fast mode of each running conversation's Claude Code stands, by conversation, for those that have one.
-	fast sync.Map
-	// gitWaits are the answers to git commands that requests wait for from the user's computers, by conversation and
-	// request, as "id:request".
-	gitWaits sync.Map
 	// untold is why kamar could not tell each pull request's task to change what it decided alone, by "owner/name#n",
 	// so that trying it again on each pass says it once.
 	untold sync.Map
@@ -214,8 +194,6 @@ func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
 	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second,
 		BaseContext: func(net.Listener) context.Context { return ctx }}
 	go s.watch(ctx, 2*time.Second)
-	s.settleChats()
-	go s.watchChats(ctx, 5*time.Second)
 	go func() {
 		<-ctx.Done()
 		shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -224,7 +202,6 @@ func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
 	}()
 	err := srv.Serve(ln)
 	s.turns.Wait()
-	s.waitChores()
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
@@ -404,40 +381,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/worker/tasks/{id}/inbox", s.workInbox)
 	paired("GET /api/worker/tasks/{id}/gates", s.workGates)
 	paired("GET /api/worker/tasks/{id}/captures/{file}", s.workCapture)
-	paired("POST /api/worker/chats/poll", s.pollWorker(s.chatsAlong))
-	paired("POST /api/worker/chats/{id}/lines", s.workChatLines)
-	paired("POST /api/worker/chats/{id}/ended", s.workChatEnded)
-	paired("GET /api/chats", s.listChats)
-	paired("POST /api/chats", s.createChat)
-	paired("GET /api/chats/commands", s.chatCommands)
-	paired("GET /api/chats/search", s.searchChats)
-	paired("GET /api/chats/models", s.chatModels)
-	paired("GET /api/chats/{id}", s.getChat)
-	paired("GET /api/chats/{id}/events", s.chatStream)
-	paired("GET /api/chats/{id}/files/{file}", s.chatFile)
-	paired("GET /api/chats/{id}/changes", s.getChatChanges)
-	paired("GET /api/chats/{id}/changes/{seq}", s.getTurnChanges)
-	paired("GET /api/chats/{id}/tasks", s.chatTasks)
-	paired("POST /api/chats/{id}/messages", s.sayChat)
-	paired("POST /api/chats/{id}/interrupt", s.interruptChat)
-	paired("POST /api/chats/{id}/queue/{item}/send", s.sendQueuedNow)
-	paired("POST /api/chats/{id}/queue/{item}/remove", s.unqueueChat)
-	paired("POST /api/chats/{id}/permissions/{request}", s.answerChat)
-	paired("POST /api/chats/{id}/close", s.closeChat)
-	paired("POST /api/chats/{id}/continue", s.continueChat)
-	paired("POST /api/chats/{id}/fork", s.forkChat)
-	paired("POST /api/chats/{id}/title", s.renameChat)
-	paired("POST /api/chats/{id}/model", s.modelChat)
-	paired("POST /api/chats/{id}/mode", s.modeChat)
-	paired("POST /api/chats/{id}/fast", s.fastChat)
-	paired("POST /api/chats/{id}/pin", s.pinChat)
-	paired("POST /api/chats/{id}/archive", s.archiveChat)
-	paired("GET /api/chats/{id}/follows", s.chatFollows)
-	paired("POST /api/chats/{id}/follow", s.followFromChat)
-	paired("GET /api/chats/{id}/git", s.chatGit)
-	paired("POST /api/chats/{id}/commit", s.commitChat)
-	paired("POST /api/chats/{id}/pr", s.doing(busy.Publish, s.openChatPull))
-	paired("POST /api/chats/{id}/merge", s.doing(busy.Merge, s.mergeChatPull))
+	paired("POST /api/worker/chats/poll", s.pollWorker)
 	paired("GET /api/releases", s.tool("list_releases", query("repo", "limit", "project")))
 	paired("GET /api/releases/{owner}/{name}/{tag}", s.release)
 	paired("POST /api/releases/notes", s.writeNotes)
@@ -512,9 +456,6 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/proposals/{id}/retry", s.doing(busy.Publish, s.retryProposal))
 
 	paired("POST /api/queue", s.pause)
-	paired("GET /api/inbox/marks", s.inboxMarks)
-	paired("POST /api/inbox/marks", s.markInbox)
-	paired("POST /api/inbox/review", s.reviewInbox)
 	paired("GET /api/settings", s.getSettings)
 	paired("POST /api/settings", s.saveSettings)
 	paired("GET /api/settings/options", s.settingOptions)
@@ -546,7 +487,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/github/created", s.createdGitHub)
 	mux.HandleFunc("GET /api/github/callback", s.callbackGitHub)
 	paired("GET /api/devices", s.devices)
-	paired("GET /api/pages", s.tool("list_pages", query("chat", "task")))
+	paired("GET /api/pages", s.tool("list_pages", query("task")))
 	paired("GET /api/pages/{id}", s.page)
 	paired("POST /api/pages/{id}/comments", s.commentPage)
 	mux.HandleFunc("GET /p/{id}/{version}/{seal}/{file...}", s.pageFile)
@@ -578,22 +519,6 @@ func guard(h http.HandlerFunc) http.Handler {
 				fail(w, http.StatusForbidden, errors.New("this request comes from another site"))
 				return
 			}
-		}
-		h(w, r)
-	})
-}
-
-// guardAudio is guard for a recording: it takes audio, which a page of another site cannot send either without the
-// browser asking kamar first.
-func guardAudio(h http.HandlerFunc) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "audio/") && !strings.HasPrefix(ct, "video/webm") {
-			fail(w, http.StatusUnsupportedMediaType, errors.New("send the recording as audio, such as audio/webm"))
-			return
-		}
-		if !fromHere(r) {
-			fail(w, http.StatusForbidden, errors.New("this request comes from another site"))
-			return
 		}
 		h(w, r)
 	})

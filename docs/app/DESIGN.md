@@ -235,8 +235,8 @@ again.
   Of a work from before kamar wrote down what came of each note, its proposals say it, and with none, whether the brain got
   the note after. A note that another work proposed too says what was decided of it there. One accepted that the brain could
   not take is among those not kept, with why, and so is one whose place on its note a fix or an archive of that note took.
-- One that waits for the user says "Waits for you" and that kamar is told in a conversation whether to keep it: no page
-  decides it. It leads nowhere, and neither does a note that is gone, which has its title. With no notes there is no title, and nothing says that it knew or learned nothing: kamar may not
+- One that waits for the user says "Waits for you" and that kamar is told in a Claude Code session whether to keep it: no
+  page decides it. It leads nowhere, and neither does a note that is gone, which has its title. With no notes there is no title, and nothing says that it knew or learned nothing: kamar may not
   have kept it.
 - What can be done with it is at its foot, by its state, the main one first and in `app-primary`. What cannot be done is
   not there, not even turned off.
@@ -622,7 +622,7 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
 - **Claude accounts.** Each account once, by its email, with the ring of its week and the two bars of the foot, the same
   pieces and colors, and on which computers it is. With no email, each folder is a row. Under them, which one the tasks of
   each computer use, chosen in a list that also has "The one with the most room"; a change counts from their next step, and
-  it says so. The account of the conversations is folded, until the chat goes.
+  it says so. The account of the sessions the user opens from the Claude app is folded.
 - Signing in to another account asks on which computer, as buttons; one that is off, or whose kamar is old, is dimmed and says
   why. How it goes is on `app-soft` in the same row: Claude's page to open, the code, and why it failed, to try again. Closing
   the window does not cut it. The code is not kept on the device. It is said to be done only once kamar says that it ended
@@ -699,7 +699,7 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
 - A ring is an account's week. From 60 % on, it and its bar turn from `app-meter` to `app-on`.
 - At the foot, two accounts share a line when their names fit in it, and else each has its own: a name is not cut.
 - The line across a bar is the time gone of that window. The bar past the line goes faster than the clock.
-- A computer has a square for each slot, full while a task or a conversation takes it, and says it in words: "1 of 3".
+- A computer has a square for each slot, full while a task takes it, and says it in words: "1 of 3".
 
 ## kamar's alerts
 
@@ -752,7 +752,7 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
 - Why a task stopped is said in kamar's own words. The error of a program is not sent: "Falló con un error: está en su
   página".
 - It names the thing and never where it is listed: neither the Inbox nor the board.
-- Pressing it opens that same thing: the task, the pull request, the proposal, the conversation or the guard.
+- Pressing it opens that same thing: the task, the pull request, the proposal or the guard.
 - A pull request tells when it waits for the user and kamar has nothing left to do on it, or after an hour, and then it says
   what it lacks.
 

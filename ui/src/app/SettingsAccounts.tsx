@@ -106,8 +106,8 @@ function TasksOf({ w }: { w: Where }) {
   );
 }
 
-// ChatsOf is which account the conversations of a computer use, until they go.
-export function ChatsOf({ w }: { w: Where }) {
+// ChatsOf is which account the sessions the user opens on a computer from the Claude app use, with Remote Control.
+function ChatsOf({ w }: { w: Where }) {
   const { accounts: a } = w;
   const label = t("set.a.chats.of", { name: whereName(w.name) });
   const chosen = a.chats ?? "";
@@ -284,10 +284,11 @@ export function ClaudeAccounts({ now, fresh }: { now: ComputersNow; fresh: boole
   );
 }
 
-// ChatAccounts are the accounts of the conversations of each of the user's computers, folded beside that of the server.
+// ChatAccounts are the accounts of those sessions on each of the user's computers.
 export const chatWheres = (now: ComputersNow) => wheresOf(now).filter((w) => w.name && w.accounts.known.length);
 export const ChatAccounts = ({ now }: { now: ComputersNow }) => (
   <section className={block}>
+    <h3 className={h3}>{t("set.a.chats")}</h3>
     {chatWheres(now).map((w) => (
       <SetLine id={"chats-" + w.name} key={w.name} label={t("set.a.chats.of", { name: w.name })}>
         <ChatsOf w={w} />

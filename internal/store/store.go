@@ -115,7 +115,7 @@ type Task struct {
 	// Investigates is the issue of an error tracker the task looks into, for a task that ends with its report on it:
 	// what the user decides of the report, kamar does on that issue.
 	Investigates *TrackedError `json:",omitempty"`
-	// Chat is the conversation of the user's with kamar whose agent made it, if one did.
+	// Chat is the conversation of kamar's app that asked for it, if one did, from when the app had them.
 	Chat string `json:",omitempty"`
 	// OwnIssue is the issue of kamar's own the task carries out, by its reference. It is not in Issue, which is Linear's
 	// or GitHub's: both may look the same, and nothing outside kamar knows this one.
@@ -1001,14 +1001,6 @@ func (s *Store) EachSince(since time.Time, do func(Task) error) error {
 		}
 	}
 	return rows.Err()
-}
-
-// TasksOfChat are the tasks the agent of the conversation chat made, the latest first.
-func (s *Store) TasksOfChat(chat string) ([]Task, error) {
-	if chat == "" {
-		return nil, nil
-	}
-	return many(s.read, `SELECT `+lineColumns+` FROM tasks WHERE chat = ? ORDER BY created_at DESC, rowid DESC`, scanLine, chat)
 }
 
 // Happening returns the tasks that run or wait now and those that finished from since on, the newest first. It may

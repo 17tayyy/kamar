@@ -2,12 +2,12 @@
 
 What kamar tells the user on their devices, on a webhook and with the system's notifications: only what needs them, each
 thing once, and each type with a switch of its own. Each is understood without opening kamar, and pressing it opens the
-task, the pull request, the proposal, the conversation or the guard it is about.
+task, the pull request, the proposal or the guard it is about.
 
 ## Sub-features
 
 - `notice-types`: `serious` (an error in production, a secret kamar cut), `question`, `secret`, `pull`, `failed` and
-  `report`, and `start`, `proposals`, `chats`, `other_guards` and `releases`. All are on by default.
+  `report`, and `start`, `proposals`, `other_guards` and `releases`. All are on by default.
 - `notice-switches`: `notify.on.<type>` for each, with a switch of its own in the settings.
 - `notice-pull`: a pull request of a task tells once it waits for the user and kamar has nothing left to do on it, or
   after an hour, saying then what it lacks. One that goes in on its own tells nothing.
@@ -62,8 +62,7 @@ Preconditions:
 - **The search.** In the settings, "Find a setting" with the name of a type leads to its row in Notifications.
 - **Quiet.** In a launch without `--github` and with nothing going on, an open app does not read `/api/status` again: kamar
   looks for news each minute and writes only when there is some. Open it first and see that it did read once: with
-  `--no-web` there may be no app to read anything. Count from two minutes after the last task ended, as the conversations
-  hear of it then.
+  `--no-web` there may be no app to read anything. Count from two minutes after the last task ended.
 
 ## Gotchas
 

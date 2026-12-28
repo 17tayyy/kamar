@@ -84,27 +84,6 @@ func TestATaskForAnyComputerGoesToTheFirstOfTheOrderWithRoom(t *testing.T) {
 	}
 }
 
-func TestATaskForAnyComputerPassesTheOneAConversationJustFilled(t *testing.T) {
-	s, _ := open(t)
-	d := computers(t, s, "desk", "laptop")
-	chat, err := s.AddChat(ClaudeChat{Title: "hi", Machine: "desk", Device: d["desk"]})
-	must(t, err)
-	must(t, s.SetChatRunning(chat.ID, true))
-	task, _ := s.Add(Task{Source: "/src/demo", Text: "one", Machine: AnyMachine})
-	// Its claim, which waited for a task since before the conversation, still asks for one.
-	if got := claims(t, s, "desk", d["desk"]); got != "" {
-		t.Error("the first of the order took a task with its slot taken by a conversation")
-	}
-	if got := claims(t, s, "laptop", d["laptop"]); got != task.ID {
-		t.Errorf("the next of the order claimed %q", got)
-	}
-	must(t, s.SetChatRunning(chat.ID, false))
-	next, _ := s.Add(Task{Source: "/src/demo", Text: "two", Machine: AnyMachine})
-	if got := claims(t, s, "desk", d["desk"]); got != next.ID {
-		t.Errorf("once the conversation ended, the first claimed %q", got)
-	}
-}
-
 func TestAComputerTakesOnlyTheTasksOfItsRepositories(t *testing.T) {
 	s, _ := open(t)
 	d := computers(t, s, "desk", "laptop")
