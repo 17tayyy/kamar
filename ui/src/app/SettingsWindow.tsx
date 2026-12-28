@@ -6,14 +6,14 @@ import { agentsWeek, insideOf, placeAt, whole, type Connection, type Section } f
 import { windowPath, type Catalogued, type SettingNow, type SettingsData } from "~/data/settingsWindow";
 import { Lost } from "~/components/Lost";
 import { toast } from "~/components/Toast";
-import { t } from "~/i18n";
+import { t, tn, type Key } from "~/i18n";
 import { desktop, updateDesktop } from "~/lib/desktop";
 import { typing } from "~/lib/shortcuts";
 import { cn } from "~/lib/utils";
-import { waitsFor } from "~/pages/settings/Others";
 import { Message } from "~/pages/Message";
 import { link, navigate, useAddress, useHash } from "~/router";
 import { setTheme, themes, useTheme } from "~/theme";
+import type { ServerUpdate } from "~/data/work";
 import { ago } from "~/work/format";
 import { anchor } from "~/work/options";
 import { sureNow } from "./askSure";
@@ -31,6 +31,18 @@ import { cameBack, closeSettings, inWindow, openSettings, putBehind, settingsLin
 import { Hidden, Morning, ThisDevice } from "./SettingsNotices";
 import { block, Fold, h3, Read, Says, SetLine, under, useWanted } from "./SettingsRow";
 import { connectionName, hitsOf, rowsOf, sectionGroups, sectionName, wordsOf, type Group, type Hit, type Own, type Row } from "./settingsRows";
+
+// waitsFor is what runs on kamar's server, which an update waits for, in words.
+function waitsFor(here: ServerUpdate["here"]): string {
+  const parts = Object.entries(here || {})
+    .filter(([, n]) => n > 0)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([kind, n]) => {
+      const key = ("update.here." + kind) as Key;
+      return t(key) === key ? `${n} ${kind}` : tn(key, n);
+    });
+  return parts.length ? parts.join(", ") : t("update.here.nothing");
+}
 
 // isUnder says that something else is open over the window, such as a question or the list of a setting: Escape is its.
 function isUnder(box: HTMLElement): boolean {

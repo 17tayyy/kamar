@@ -1,5 +1,5 @@
-// shots.mjs takes every picture of the new app the review looks at: its pages, its panels and its windows, in each size,
-// theme and language, and says in shots.md what it measured in each. verify-kamar shots runs it; see features/new-review.md.
+// shots.mjs takes every picture of the app the review looks at: its pages, its panels and its windows, in each size,
+// theme and language, and says in shots.md what it measured in each. verify-kamar shots runs it; see features/review.md.
 import { createRequire } from "node:module";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -519,7 +519,7 @@ rows.sort(([a], [b]) => a.localeCompare(b));
 const clean = rows.filter(([, found]) => !found.length).map(([file]) => file);
 writeFileSync(
   join(EVID, as + "shots.md"),
-  `# The pictures of the new app\n\n${rows.length - failed.length} taken of ${rows.length}. What was measured is a lead and not a verdict: look at each picture.\n\n` +
+  `# The pictures of the app\n\n${rows.length - failed.length} taken of ${rows.length}. What was measured is a lead and not a verdict: look at each picture.\n\n` +
     rows.filter(([, found]) => found.length).map(([file, found]) => `## ${file}\n\n${found.map((x) => "- " + x).join("\n")}\n`).join("\n") +
     `\n## With nothing to say\n\n${clean.join(", ") || "none"}\n`,
 );

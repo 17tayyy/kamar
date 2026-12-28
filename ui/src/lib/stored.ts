@@ -40,17 +40,6 @@ export function useStored(key: string): string {
 }
 
 export const projectKey = "kamar.project";
-export const chatsViewKey = "kamar.chats.view";
-export const chatsFoldedKey = "kamar.chats.folded";
-// When the user last saw each conversation on this device, and since when this device keeps it.
-export const chatsSeenKey = "kamar.chats.seen";
-export const chatsSinceKey = "kamar.chats.since";
-// The conversation open beside the page.
-export const besideKey = "kamar.chats.beside";
-// What the user chose for their last new conversation.
-export const newChatKey = "kamar.chats.new";
-// The conversations kamar is starting, or did not start.
-export const startsKey = "kamar.chats.starts";
 
 // "list" when the board shows as one.
 export const boardViewKey = "kamar.board.view";
@@ -68,15 +57,5 @@ export function settle() {
     for (const key of Object.keys(localStorage)) if (ofBefore.test(key)) localStorage.removeItem(key);
   } catch {
     // Without the browser's memory there is nothing to take out.
-  }
-}
-
-// names reads a stored list of names.
-export function names(value: string): string[] {
-  try {
-    const list: unknown = JSON.parse(value || "[]");
-    return Array.isArray(list) ? list.filter((x) => typeof x === "string") : [];
-  } catch {
-    return [];
   }
 }

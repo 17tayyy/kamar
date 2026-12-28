@@ -22,8 +22,8 @@ const (
 	UserAdds  = "\n\nThe user adds: "
 )
 
-// intros go before what the user says of the changes of a task and which findings of its reviewer they want fixed, in each
-// language of the app, as review.intro and findings.intro of ui/src/strings/work.ts have them.
+// intros went before what the user said of the changes of a task and which findings of its reviewer they wanted fixed, in
+// each language of the app of before: what it told the tasks it left has them.
 var intros = []string{
 	"Comments on the changes:", "Comentarios sobre los cambios:",
 	"From what the reviewer found, fix these:", "De lo que encontró el revisor, arregla esto:",

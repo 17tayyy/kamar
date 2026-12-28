@@ -275,15 +275,3 @@ function Draft({ pq, q, base, settled }: { pq: PullQuestions; q: PullQuestion; b
     </div>
   );
 }
-
-// PullDecisions are the questions about the decisions of a pull request, one under the other.
-export function PullDecisions({ pq, keys = false }: { pq: PullQuestions; keys?: boolean }) {
-  const first = pq.questions.findIndex((q) => !q.answer || q.answer.choice === "talk");
-  return (
-    <div className="flex flex-col gap-4.5">
-      {pq.questions.map((q, i) => (
-        <PullDecide key={q.id} pq={pq} q={q} keys={keys && i === first} />
-      ))}
-    </div>
-  );
-}

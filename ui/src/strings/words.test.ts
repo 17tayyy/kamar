@@ -14,37 +14,12 @@ import * as pages from "./pages";
 import * as perf from "./perf";
 import * as performance from "./performance";
 import * as prs from "./prs";
-import * as pulls from "./pulls";
 import * as schedules from "./schedules";
 import * as set from "./set";
 import * as settings from "./settings";
-import * as timeline from "./timeline";
-import * as turn from "./turn";
 import * as work from "./work";
 
-const files = [
-  auto,
-  board,
-  brain,
-  computers,
-  connections,
-  detail,
-  frame,
-  history,
-  knows,
-  own,
-  pages,
-  perf,
-  performance,
-  prs,
-  pulls,
-  schedules,
-  set,
-  settings,
-  timeline,
-  turn,
-  work,
-];
+const files = [auto, board, brain, computers, connections, detail, frame, history, knows, own, pages, perf, performance, prs, schedules, set, settings, work];
 
 test("no word is in two files, where the last would change the other's pages", () => {
   for (const lang of ["en", "es"] as const) {

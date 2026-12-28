@@ -272,11 +272,10 @@ const before: [string, string][] = [
   ["app", "/?settings=general"],
 ];
 test("the 22 entries of before have their place", async () => {
-  const { settingsPages } = await import("~/pages/SettingsPage");
   const { settingsMoved } = await import("~/data/settingsAt");
-  const entries = settingsPages().map((p) => p.to);
-  expect(entries).toHaveLength(22);
-  expect(entries.map((to) => [to.slice(to.lastIndexOf("/") + 1), settingsMoved(to) ?? to])).toEqual(before);
+  // Those that were pages of their own keep their address.
+  const own = (name: string) => (name === "schedules" || name === "guards" ? "/" + name : "/settings/" + name);
+  expect(before.map(([name]) => [name, settingsMoved(own(name)) ?? own(name)])).toEqual(before);
 });
 
 test("each setting of kamar's catalog that is in the window opens there by its old address", async () => {

@@ -134,14 +134,15 @@ func TestTheMarksOfAKindNothingMakesAnyLongerGo(t *testing.T) {
 	}
 }
 
-// The kinds the app and the summary make keys of are those that say what stays of their marks.
+// The kinds the server makes keys of and the app reads are those that say what stays of their marks.
 func TestEveryKindOfMarkSaysWhatStaysOfIt(t *testing.T) {
-	made := map[string]bool{}
+	// Only the inbox of before marked these: a page open since then still does, and its marks are kept as long as it said.
+	made := map[string]bool{"notice": true, "alone": true}
 	for path, key := range map[string]string{
-		"../../ui/src/pages/NowPage.tsx": "(?:key: |return )[`\"](\\w+):",
-		"../../ui/src/data/waits.ts":     "key: `(\\w+):",
-		"../api/waits.go":                `(?:keys, |Sprintf\()"(\w+):`,
-		"../api/pulldecisions.go":        `return "(\w+):"`,
+		"../../ui/src/data/whole.ts": `(?:key\.startsWith\("|/\^)(\w+):`,
+		"../../ui/src/data/board.ts": `key: "(\w+):"`,
+		"../api/waits.go":            `(?:i, |Sprintf\()"(\w+):`,
+		"../api/pulldecisions.go":    `return "(\w+):"`,
 	} {
 		src, err := os.ReadFile(path)
 		if err != nil {

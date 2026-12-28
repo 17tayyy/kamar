@@ -6,7 +6,6 @@ import { restRows, type RestRow } from "./restRows";
 import { catalogued, type Catalogued, type SettingNow, type SettingsData } from "~/data/settingsWindow";
 import type { SettingText } from "~/data/work";
 import { locale, t, type Key } from "~/i18n";
-import { settingsPages } from "~/pages/SettingsPage";
 import { anchor, plain } from "~/work/options";
 
 export const sectionGroups: { group: Key; sections: { id: Section; icon: LucideIcon }[] }[] = [
@@ -186,15 +185,15 @@ export interface Hit {
   alike?: boolean;
 }
 
-// The pages of before that are found by their name too, by the section they go with, and the two that are in Automatic.
-const pagesOf: Record<string, Section> = {
-  repos: "projects",
-  secrets: "projects",
-  projects: "projects",
-  automerge: "projects",
-  schedules: "auto",
-  guards: "auto",
-};
+// The pages the settings had before that are found by their name too, by the section they go with, and the two that are in
+// Automatic.
+const pagesOf: { label: Key; to: string; section: Section }[] = [
+  { label: "settings.repos", to: "/settings/repos", section: "projects" },
+  { label: "secrets.title", to: "/settings/secrets", section: "projects" },
+  { label: "nav.schedules", to: "/schedules", section: "auto" },
+  { label: "nav.guards", to: "/guards", section: "auto" },
+  { label: "settings.pageAutomerge", to: "/settings/automerge", section: "projects" },
+];
 
 // The rows of a repository and of its project, by the name each has.
 const repoRows = ["automerge", "protected", "lines", "gates", "setup", "keys", "base", "issues", "linear-team", "linear-project", "computers"] as const;
@@ -221,9 +220,8 @@ export function hitsOf(data: SettingsData | undefined, query: string): Hit[] {
   };
   for (const id of order) look({ key: "section:" + id, label: sectionName(id), says: t("set.section"), section: id });
   for (const id of connections) look({ key: "connection:" + id, label: connectionName(id), says: t("set.section"), section: "connections", place: "connections/" + id });
-  for (const { label, to } of settingsPages()) {
-    const section = pagesOf[to.slice(to.lastIndexOf("/") + 1)];
-    if (!section || label === sectionName(section)) continue;
+  for (const { label: key, to, section } of pagesOf) {
+    const label = t(key);
     if (to.startsWith("/settings/")) look({ key: "section:" + to, label, says: t("set.section"), section, to: settingsMoved(to) ? undefined : to });
     else look({ key: "page:" + to, label, says: t("frame.auto"), section, to });
   }
