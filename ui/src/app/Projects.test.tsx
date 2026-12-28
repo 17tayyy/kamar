@@ -19,7 +19,6 @@ let refuses: { code?: string; data?: unknown; error: string } | "lost" | undefin
 let say: (e: unknown) => void = () => {};
 let found: Found | "failed";
 let phone = false;
-let inbox: Record<string, unknown> = {};
 let root: Root | undefined;
 let box: HTMLElement;
 let act: typeof import("react").act;
@@ -65,14 +64,12 @@ endTimers();
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
-  localStorage.setItem("kamar.app.new", "on");
   now = settingsDouble();
   asked = [];
   sent = [];
   refuses = undefined;
   found = { root: "~", repos: [], github: { state: "ok" } };
   phone = false;
-  inbox = {};
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: phone && query.includes("820"), addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal(
     "EventSource",
@@ -99,7 +96,6 @@ beforeEach(() => {
     if (path === "/settings/found") return found === "failed" ? Response.json({ error: "no home" }, { status: 500 }) : Response.json(found);
     if (path === "/frame")
       return Response.json({ projects: now.projects.projects.map((p) => ({ name: p.name, repos: [], running: 0 })), waiting: 0, pulls: 0, computers: [], accounts: [] });
-    if (path in inbox) return Response.json(inbox[path]);
     return Response.json(path === "/board" ? board : path === "/me" ? {} : []);
   });
 });
@@ -464,43 +460,6 @@ test("what an alert opens is in the window, and a repository that is gone says s
   expect($("[data-settings]")!.textContent).toContain("kamar no longer has gone");
   await click($("[data-to-projects]"));
   expect(all("[data-open-project]")).toHaveLength(2);
-});
-
-test("Adjust in a proposal of the inbox and Open in the alert of a setup lead to their repository in the window", async () => {
-  const when = new Date().toISOString();
-  const theme = "https://github.com/acme/theme";
-  const alert: Alert = {
-    key: "setup:server:" + theme,
-    kind: "setup",
-    name: "acme/theme",
-    repo: "acme/theme",
-    source: theme,
-    fix: "setup",
-    why: "exit status 1",
-    times: 3,
-    since: when,
-    at: when,
-  };
-  inbox = {
-    "/status": { repos: [{ repo: "acme/shop" }, { repo: "acme/theme" }], running: [], waiting_for_user: [], ended_last_day: [], pending_merge: {}, alerts: [alert] },
-    "/inbox/marks": { read: [], gone: [] },
-    "/happened": { tasks_ended: [], releases: [] },
-    "/suggestions": [{ source: shop, repo: "acme/shop", state: "ready", setup: "make deps", gates: [], at: when }],
-  };
-  const press = (words: string) => click(all("main button, main a").find((b) => b.textContent?.trim() === words) ?? null);
-  await open("/inbox?view=waits");
-  await click($(`[data-ib*="${shop}"]`));
-  await press("Adjust");
-  await settle(20);
-  expect($("[data-repo-open]")!.dataset.repoOpen).toBe("acme/shop");
-  expect(at()).toMatch(/^\/\?settings=projects&settings-project=shop/);
-
-  await open("/inbox?view=notices");
-  await click($('[data-ib^="notice:alert:setup:"]'));
-  await press("Open");
-  await settle(20);
-  expect($("[data-repo-open]")!.dataset.repoOpen).toBe("acme/theme");
-  expect(at()).toMatch(/^\/\?settings=projects&settings-project=blog/);
 });
 
 test("two repositories with one name are told by their owner", async () => {

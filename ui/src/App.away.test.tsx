@@ -4,7 +4,6 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { keep, kept } from "./data/kept";
 import { t } from "./i18n";
-import { newAppKey } from "./lib/stored";
 import { navigate } from "./router";
 import { page } from "./version";
 
@@ -32,7 +31,6 @@ beforeEach(() => {
   vi.useFakeTimers();
   localStorage.clear();
   sessionStorage.clear();
-  localStorage.setItem(newAppKey, "on");
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal(
     "EventSource",

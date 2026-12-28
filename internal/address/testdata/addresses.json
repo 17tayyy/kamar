@@ -1,0 +1,13 @@
+{
+  "Task": "/tasks/t1",
+  "Pull": "/pulls/acme/shop/7",
+  "Page": "/pages/p1",
+  "Guard": "/guards?open=g1",
+  "Proposal": "/?work=wait:proposal:7",
+  "Board": "/",
+  "Yesterday": "/tasks?day=yesterday",
+  "NextRelease": "/tasks?filter=to_release",
+  "Notices": "/?settings=notices",
+  "GitHub": "/?settings=connections/github",
+  "Keys": "/?settings=projects&settings-repo=https%3A%2F%2Fgithub.com%2Facme%2Fshop#opt-keys"
+}

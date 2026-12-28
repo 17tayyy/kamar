@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/address"
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
@@ -36,14 +37,14 @@ func (k *kamar) exec(cfg *config.Live, f factory.Factory) queue.Exec {
 	f.Data = k.data
 	f.Address = func() string { return api.PublicAddress(cfg, k.data) }
 	f.Pages = func(id string) []factory.PageLink {
-		address := strings.TrimRight(f.Address(), "/")
+		app := f.Address()
 		ps, err := k.store.Pages("", id)
-		if err != nil || address == "" {
+		if err != nil || app == "" {
 			return nil
 		}
 		links := make([]factory.PageLink, len(ps))
 		for i, p := range ps {
-			links[i] = factory.PageLink{Title: p.Title, URL: mcp.PageURL(address, p.ID)}
+			links[i] = factory.PageLink{Title: p.Title, URL: address.Of(app, address.Page(p.ID))}
 		}
 		return links
 	}

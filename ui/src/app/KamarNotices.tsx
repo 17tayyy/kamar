@@ -30,7 +30,7 @@ export function KamarNotices({ frame }: { frame: FrameData }) {
     <div className="flex flex-col gap-4 px-4 pb-1.5">
       {frame.paused && <Notice does={{ label: t("frame.queue.resume"), run: resume }} name="queue" title={t("frame.queue.title")} what={t("frame.queue.what")} />}
       {frame.alerts?.map((a) => {
-        const { title, what, steps } = alertSays(a, true);
+        const { title, what, steps } = alertSays(a);
         const goes = goesTo(a);
         return (
           <Notice

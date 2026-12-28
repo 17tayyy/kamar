@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/address"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/watch"
@@ -68,7 +69,7 @@ func (s *Server) summarize(ctx context.Context, now time.Time) bool {
 	if len(merged) == 0 && waits == 0 {
 		return false
 	}
-	h := happening{Kind: hSummary, Key: "summary", URL: "/?view=alone", Count: len(merged), Waits: waits}
+	h := happening{Kind: hSummary, Key: "summary", URL: address.Yesterday(), Count: len(merged), Waits: waits}
 	for _, f := range merged {
 		h.Lines = append(h.Lines, s.mergedLine(f))
 	}

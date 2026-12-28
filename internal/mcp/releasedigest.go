@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/address"
 	"github.com/17tayyy/kamar/internal/config"
 )
 
@@ -81,11 +82,9 @@ func (s *Server) ReleaseDigests(ctx context.Context, repoRef string) ([]ReleaseD
 
 func (s *Server) digestOf(v nextReleaseView, r config.Repo) ReleaseDigest {
 	d := ReleaseDigest{Repo: v.Repo, After: v.After, AfterAt: v.AfterAt, Pulls: len(v.Pulls), Numbers: []int{}, Risks: []DigestRisk{},
-		Pending: []string{}, Left: []LeftToDo{}, Page: "/releases/next/" + v.Repo, Notify: r.Release.Notifies(), Holder: v.Holder}
+		Pending: []string{}, Left: []LeftToDo{}, Page: address.NextRelease(), Notify: r.Release.Notifies(), Holder: v.Holder}
 	if s.Address != nil {
-		if a := strings.TrimRight(s.Address(), "/"); a != "" {
-			d.URL = a + d.Page
-		}
+		d.URL = address.Of(s.Address(), d.Page)
 	}
 	for _, p := range v.Pulls {
 		d.Numbers = append(d.Numbers, p.Number)

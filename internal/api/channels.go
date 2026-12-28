@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/address"
 	"github.com/17tayyy/kamar/internal/config"
 )
 
@@ -47,8 +48,8 @@ func (s *Server) hookOf(h happening) hookNotice {
 	if h.Kind == hWaiting || h.Kind == hChatAsk {
 		out.Question = h.Subject
 	}
-	if a := s.Address(); a != "" && h.URL != "" {
-		out.URL = strings.TrimRight(a, "/") + h.URL
+	if h.URL != "" {
+		out.URL = address.Of(s.Address(), h.URL)
 	}
 	lines := []string{n.Title}
 	for _, l := range []string{n.Body, out.Pull, out.URL} {

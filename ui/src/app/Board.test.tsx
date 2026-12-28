@@ -126,7 +126,7 @@ beforeEach(() => {
       if (path === "/presence") return Response.json({});
       sent.push({ path, body: JSON.parse(String(init.body)) });
       await held;
-      return refuse ? Response.json({ error: refuse }, { status: 400 }) : Response.json(path === "/inbox/review" ? answers[path] : { id: "t9" });
+      return refuse ? Response.json({ error: refuse }, { status: 400 }) : Response.json({ id: "t9" });
     }
     const answer = answers[path] ?? answers[path.split("?")[0]] ?? (path.startsWith("/tasks/") && { id: path.slice(7), state: "running", task: "" });
     // The pages of before that a card opens are not what is tried here: they wait for theirs.
@@ -653,71 +653,6 @@ test("the first issue of a project can go first while others are before it", asy
   expect(await menuOf("i2")).toContain("first");
   await click($('[data-project="shop"]'));
   expect(await menuOf("i1")).not.toContain("first");
-});
-
-// withInbox has kamar answer what the inbox reads: nothing waits, and a task failed.
-function withInbox() {
-  const at = new Date().toISOString();
-  Object.assign(answers, {
-    "/status": { repos: [{ repo: "acme/shop" }], running: [], waiting_for_user: [], ended_last_day: [] },
-    "/inbox/marks": { read: [], gone: [] },
-    "/happened": { tasks_ended: [{ id: "t2", state: "failed", why: "It broke", repo: "acme/shop", task: "Dark mode", created: at, ended: at }], releases: [] },
-  });
-  for (const path of ["/pulls", "/decisions", "/chats", "/guards", "/schedules", "/suggestions", "/proposals", "/notices"]) answers[path] = [];
-}
-
-test("the inbox changes its view where it is, and its addresses of before lead to it", async () => {
-  withInbox();
-  history.replaceState(null, "", "/inbox");
-  await open();
-  await settle(20);
-  const address = () => location.pathname + location.search;
-  const view = () => $('[role="tab"][aria-selected="true"]')?.textContent;
-  const tab = (words: string) => [...document.querySelectorAll('[role="tab"]')].find((b) => b.textContent?.includes(words));
-  await click(tab("Notices"));
-  expect([address(), view()?.includes("Notices"), $("[data-board]")]).toEqual(["/inbox?view=notices", true, null]);
-  expect($("main")!.textContent).toContain("Dark mode");
-  await click(tab("Merged"));
-  expect([address(), $("[data-board]")]).toEqual(["/inbox?view=alone", null]);
-
-  // What a notification opens.
-  const { navigate } = await import("~/router");
-  for (const to of ["?view=waits", "?view=notices", "?view=alone", "?type=questions", "?repo=acme%2Fshop"]) {
-    await act(async () => navigate("/"));
-    expect(document.querySelectorAll("[data-board]")).toHaveLength(1);
-    await act(async () => navigate("/" + to));
-    expect([address(), $("[data-board]")]).toEqual(["/inbox" + to, null]);
-  }
-});
-
-test("every way out of the review leads to the inbox, not to the board", async () => {
-  withInbox();
-  const gone = { items: ["pull:acme/shop#9:1:1:open"], title: "Merge it?", summary: "", why: "", unasked: "", facts: [], question: "", options: [], recommended: 1 };
-  const review = (decisions: object[]) => ({ state: "ready", key: "k1", left: 3, review: { decisions, aside: [], written: new Date().toISOString() } });
-  const links = (words: string) => [...document.querySelectorAll("a")].filter((a) => a.textContent === words);
-  const exits = () => [...document.querySelectorAll<HTMLElement>("button")].filter((b) => (b.getAttribute("aria-label") || b.textContent || "").startsWith("Exit"));
-  answers["/inbox/review"] = review([gone]);
-  history.replaceState(null, "", "/review");
-  await open();
-  const { navigate } = await import("~/router");
-  const waysOut: [string, object[], () => unknown][] = [
-    ["Escape", [gone], () => act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })))],
-    ["Exit, on a phone", [gone], () => click(exits()[0])],
-    ["Exit", [gone], () => click(exits()[1])],
-    ["what is left", [gone], () => click(links("and 3 more in the inbox")[0])],
-    ["the end", [gone], () => click(links("Back to the inbox")[0])],
-    ["nothing to review", [], () => click(links("Back to the inbox")[0])],
-  ];
-  const led: Record<string, unknown> = {};
-  for (const [way, decisions, leave] of waysOut) {
-    answers["/inbox/review"] = review(decisions);
-    await act(async () => navigate("/review"));
-    await settle(20);
-    expect($("main")!.textContent).toContain(decisions.length ? "Review done" : "Nothing to review");
-    await leave();
-    led[way] = [location.pathname + location.search, !!$("[data-board]")];
-  }
-  expect(led).toEqual(Object.fromEntries(waysOut.map(([way]) => [way, ["/inbox?view=waits", false]])));
 });
 
 test("with one computer there is nowhere to move a task to", async () => {

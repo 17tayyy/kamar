@@ -98,9 +98,8 @@ afterEach(async () => {
 
 const settle = (ms = 0) => act(() => new Promise<void>((done) => setTimeout(done, ms)));
 
-async function open(app: "new" | "old", at = "/pulls?" + query) {
+async function open(at = "/pulls?" + query) {
   await shut();
-  if (app === "new") localStorage.setItem("kamar.app.new", "on");
   history.replaceState(null, "", at);
   vi.resetModules();
   act = (await import("react")).act;
@@ -119,47 +118,48 @@ async function open(app: "new" | "old", at = "/pulls?" + query) {
 const here = () => location.pathname + location.search;
 
 test("a notification of Windows opens what it is about in the page that is open, and nothing of another site", async () => {
-  for (const app of ["new", "old"] as const) {
-    await open(app);
-    const page = hooks();
-    await act(async () => page.open("/chat/c1?from=notice"));
-    expect(here()).toBe("/chat/c1?from=notice");
-    for (const bad of ["//evil.example.org/x", "/\\evil.example.org", "/\t/evil.example.org", "https://evil.example.org", "chat/c2", ""]) await act(async () => page.open(bad));
-    expect(here()).toBe("/chat/c1?from=notice");
-    localStorage.clear();
-  }
+  await open();
+  const page = hooks();
+  await act(async () => page.open("/schedules?from=notice"));
+  expect(here()).toBe("/schedules?from=notice");
+  for (const bad of ["//evil.example.org/x", "/\\evil.example.org", "/\t/evil.example.org", "https://evil.example.org", "guards", ""]) await act(async () => page.open(bad));
+  expect(here()).toBe("/schedules?from=notice");
+  // One sent before the app changed opens where its address leads now.
+  await act(async () => page.open("/?view=alone"));
+  expect(here()).toBe("/tasks?day=yesterday");
 });
 
 test("an address with a query of its own opens the same with the desktop app's beside it", async () => {
-  await open("new", "/?work=wait:proposal:7&" + query);
+  await open("/?work=wait:proposal:7&" + query);
   expect(location.pathname).toBe("/");
   expect(new URLSearchParams(location.search).get("work")).toBe("wait:proposal:7");
   expect(document.querySelector('[data-deed="create"]')).not.toBeNull();
-  localStorage.clear();
-  await open("old", "/?work=wait:proposal:7&" + query);
-  expect(here()).toBe("/inbox?open=proposal:7");
 });
 
-test("the tray notes an idea in the new app as the key c does, and has a new task in the old one", async () => {
+test("the tray notes an idea as the key c does, also from a desktop app of before, which asks for a new task", async () => {
   const panel = () => document.querySelector('[data-panel="idea"]');
-  await open("new");
-  expect(panel()).toBeNull();
-  await act(async () => hooks().idea!());
-  await settle();
-  expect(location.pathname).toBe("/");
-  expect(panel()).not.toBeNull();
-
+  for (const hook of ["idea", "newTask"] as const) {
+    localStorage.clear();
+    await open();
+    expect(panel()).toBeNull();
+    await act(async () => hooks()[hook]!());
+    await settle();
+    expect(location.pathname, hook).toBe("/");
+    expect(panel(), hook).not.toBeNull();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  }
+  // One with no window opens it with what it asks for in the address.
   localStorage.clear();
-  await open("old");
-  expect(hooks().idea).toBeUndefined();
-  await act(async () => hooks().newTask());
-  expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  await open("/?" + query + "&tray=newTask");
+  await settle();
+  expect(panel()).not.toBeNull();
+  expect(location.search).not.toContain("tray");
 });
 
-test("an idea asked while the new app loads opens once it has", async () => {
+test("an idea asked while the app loads opens once it has", async () => {
   let answer = () => {};
   held = new Promise((done) => (answer = done));
-  await open("new", "/?" + query);
+  await open("/?" + query);
   await act(async () => hooks().idea!());
   expect(document.querySelector('[data-panel="idea"]')).toBeNull();
   await act(async () => answer());
@@ -168,23 +168,19 @@ test("an idea asked while the new app loads opens once it has", async () => {
 });
 
 test("the tray's pause waits for kamar to say whether the queue is paused, and goes once", async () => {
-  for (const app of ["new", "old"] as const) {
-    let answer = () => {};
-    held = new Promise((done) => (answer = done));
-    sent = [];
-    await open(app);
-    await act(async () => hooks().togglePause());
-    await settle();
-    expect(sent).toEqual([]);
-    await act(async () => answer());
-    await settle();
-    expect(sent).toEqual([{ path: "/queue", body: { paused: false } }]);
-    localStorage.clear();
-  }
+  let answer = () => {};
+  held = new Promise((done) => (answer = done));
+  await open();
+  await act(async () => hooks().togglePause());
+  await settle();
+  expect(sent).toEqual([]);
+  await act(async () => answer());
+  await settle();
+  expect(sent).toEqual([{ path: "/queue", body: { paused: false } }]);
 });
 
 test("a desktop app of before opens its window for the pause, which the page does", async () => {
-  await open("new", "/?" + query + "&tray=togglePause");
+  await open("/?" + query + "&tray=togglePause");
   expect(sent).toEqual([{ path: "/queue", body: { paused: false } }]);
   expect(location.search).not.toContain("tray");
 });
@@ -203,7 +199,7 @@ async function notify(key: string, command?: string) {
 
 test("a notification shows once: in the page while the user looks at it, and else by Windows", async () => {
   localStorage.setItem("kamar.notify.open", "1");
-  await open("new");
+  await open();
   const page = performance.timeOrigin;
   expect(said()).toEqual([{ is: true, page, n: 1 }]);
   await notify("In front");
@@ -224,7 +220,7 @@ test("a notification shows once: in the page while the user looks at it, and els
 });
 
 test("Windows shows the notifications while kamar's events do not reach the page in front", async () => {
-  await open("new");
+  await open();
   expect(said().at(-1).is).toBe(true);
   await act(async () => stream.onerror?.());
   expect(said().at(-1).is).toBe(false);
@@ -233,7 +229,7 @@ test("Windows shows the notifications while kamar's events do not reach the page
 });
 
 test("Windows shows the notifications once the login in front of kamar ended, while the user writes", async () => {
-  await open("new", "/?" + query);
+  await open("/?" + query);
   await act(async () => hooks().idea!());
   await settle();
   const idea = document.querySelector<HTMLTextAreaElement>('[data-panel="idea"] textarea')!;

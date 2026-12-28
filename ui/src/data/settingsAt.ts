@@ -143,7 +143,7 @@ export function settingsMoved(address: string): string | undefined {
     const old = hash.slice("#opt-".length);
     const row = switches[old] ?? old;
     const place = placeOfRow(row);
-    return place && settingsOver("/", place, row);
+    if (place) return settingsOver("/", place, row);
   }
   if (!name) return settingsOver("/", whole);
   const asked = new URLSearchParams(search);

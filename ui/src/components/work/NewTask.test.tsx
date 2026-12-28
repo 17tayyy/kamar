@@ -13,11 +13,11 @@ test("connecting GitHub from a new task opens its page with no reload, and close
   await act(async () => root.render(<NewTask repos={["acme/shop"]} />));
   await act(async () => openNewTask());
   await act(() => new Promise<void>((done) => setTimeout(done, 20)));
-  const link = box.querySelector<HTMLAnchorElement>('a[href="/settings/github"]')!;
+  const link = box.querySelector<HTMLAnchorElement>('a[href="/?settings=connections/github"]')!;
   const press = new MouseEvent("click", { bubbles: true, cancelable: true });
   await act(async () => void link.dispatchEvent(press));
-  expect([press.defaultPrevented, location.pathname]).toEqual([true, "/settings/github"]);
-  expect(box.querySelector('a[href="/settings/github"]')).toBeNull();
+  expect([press.defaultPrevented, location.search]).toEqual([true, "?settings=connections/github"]);
+  expect(box.querySelector('a[href="/?settings=connections/github"]')).toBeNull();
   await act(async () => root.unmount());
   box.remove();
 });

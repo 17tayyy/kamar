@@ -65,7 +65,7 @@ func TestTheNextReleaseInShort(t *testing.T) {
 	}
 	d := v.Next[0]
 	if d.Repo != "acme/api" || d.After != "v1.0.0" || d.Pulls != 3 || len(d.Numbers) != 3 || d.Numbers[0] != 4 || d.Numbers[2] != 2 ||
-		!d.Waiting.Equal(inMadrid(18, 9, 0)) || d.Page != "/releases/next/acme/api" || !d.Notify {
+		!d.Waiting.Equal(inMadrid(18, 9, 0)) || d.Page != "/tasks?filter=to_release" || !d.Notify {
 		t.Errorf("the release in short: %s", raw)
 	}
 	if len(d.Risks) != 2 || d.Risks[0].Pull != 3 || d.Risks[0].Level != "high" || d.Risks[1].Pull != 2 || d.Risks[1].What != "Slower search" {
@@ -78,7 +78,7 @@ func TestTheNextReleaseInShort(t *testing.T) {
 	n := happening{Kind: hRelease, URL: d.Page, Subject: releaseWeekly, release: &releaseNotice{d, inMadrid(24, 9, 0), madrid}}
 	es, en := n.notice("es-ES"), n.notice("en")
 	t.Logf("the notice in Spanish: %s\n%s", es.Title, es.Body)
-	if es.Title != "Próxima release · api" || es.URL != "/releases/next/acme/api" || es.Kind != config.NotifyReleases ||
+	if es.Title != "Próxima release · api" || es.URL != "/tasks?filter=to_release" || es.Kind != config.NotifyReleases ||
 		es.Body != "3 PRs desde v1.0.0 (10 nov)\nAlto · #3 Prices may go wrong\nMedio · #2 Slower search\n1 cosa pendiente para el despliegue" {
 		t.Errorf("in Spanish: %+v", es)
 	}
@@ -102,7 +102,7 @@ func TestTheNextReleaseTellsOnceAtEachThreshold(t *testing.T) {
 		t.Fatal("not told past the pull requests")
 	}
 	got := ps.take()
-	if len(got) != 1 || got[0].Title != "3 PRs sin desplegar · api" || got[0].URL != "/releases/next/acme/api" || !strings.HasPrefix(got[0].Body, "3 PRs desde v1.0.0 (10 nov)") {
+	if len(got) != 1 || got[0].Title != "3 PRs sin desplegar · api" || got[0].URL != "/tasks?filter=to_release" || !strings.HasPrefix(got[0].Body, "3 PRs desde v1.0.0 (10 nov)") {
 		t.Fatalf("past the pull requests, the phone got %+v", got)
 	}
 	t.Logf("past the pull requests, the phone got: %+v", got[0])
@@ -154,7 +154,7 @@ func TestAPullWithAHighRiskTellsAsItComesIn(t *testing.T) {
 		t.Fatal("a high risk not told as it came in")
 	}
 	got := ps.take()
-	if len(got) != 1 || got[0].Title != "Riesgo alto en main · api" || got[0].URL != "/releases/next/acme/api" ||
+	if len(got) != 1 || got[0].Title != "Riesgo alto en main · api" || got[0].URL != "/tasks?filter=to_release" ||
 		got[0].Body != "2 PRs desde v1.0.0 (10 nov)\nAlto · #3 Prices may go wrong\nMedio · #2 Slower search" {
 		t.Fatalf("the phone got %+v", got)
 	}

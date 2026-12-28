@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/address"
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
@@ -627,16 +628,16 @@ func (w *Worker) exec(ctx context.Context, ct ClaimedTask) queue.Exec {
 	exec.Factory.Address = func() string { return w.address(ct) }
 	// The pages its agent published are on the server, which its pull request links to.
 	exec.Factory.Pages = func(id string) []factory.PageLink {
-		address := strings.TrimRight(w.address(ct), "/")
+		kamar := w.address(ct)
 		pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
 		pages, err := w.Client.TaskPages(pctx, id)
-		if err != nil || address == "" {
+		if err != nil || kamar == "" {
 			return nil
 		}
 		links := make([]factory.PageLink, len(pages))
 		for i, p := range pages {
-			links[i] = factory.PageLink{Title: p.Title, URL: mcp.PageURL(address, p.ID)}
+			links[i] = factory.PageLink{Title: p.Title, URL: address.Of(kamar, address.Page(p.ID))}
 		}
 		return links
 	}

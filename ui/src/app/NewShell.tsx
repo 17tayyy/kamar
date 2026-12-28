@@ -1,4 +1,4 @@
-import { ChevronDown, Ellipsis, Pencil, PlugZap, Plus, Search as SearchIcon, Settings, Timer, TriangleAlert, Undo2, WifiOff, X } from "lucide-react";
+import { ChevronDown, Ellipsis, Pencil, PlugZap, Plus, Search as SearchIcon, Settings, Timer, TriangleAlert, WifiOff, X } from "lucide-react";
 import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { KamarMark } from "~/components/KamarMark";
 import { Lost } from "~/components/Lost";
@@ -6,31 +6,27 @@ import { PageBoundary } from "~/components/PageBoundary";
 import { Toaster } from "~/components/Toast";
 import { ContextMenuHost } from "~/components/work/ContextMenu";
 import { MoveTask } from "~/components/work/MoveTask";
-import { NewTask } from "~/components/work/NewTask";
 import { StopTask } from "~/components/work/StopTask";
-import { again, often, seldom, useConnected, useLive, useSignedOut } from "~/data/api";
+import { again, often, useConnected, useSignedOut } from "~/data/api";
 import type { FrameData } from "~/data/frame";
 import { useAhead, useKept } from "~/data/kept";
-import type { Loaded } from "~/data/live";
-import type { Chat, Status } from "~/data/types";
 import { useAround } from "~/data/useAround";
 import { t, tn } from "~/i18n";
 import { useShortcuts } from "~/lib/keyboard";
-import { newAppKey, projectKey, store, useStored } from "~/lib/stored";
+import { projectKey, store, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
-import { Message } from "~/pages/Message";
-import { Page } from "~/pages/Page";
+import { Message, NotFound } from "~/pages/Message";
 import { insideOf, settingsMoved, settingsOver, whole as wholeList, withoutSettings } from "~/data/settingsAt";
 import { askOf, brainAddress, brainHome } from "~/data/brainPage";
 import { windowPath } from "~/data/settingsWindow";
-import { link, navigate, query, useAddress, useHash, usePath, useQuery } from "~/router";
+import { link, moved as movedTo, navigate, query, useAddress, useHash, usePath, useQuery } from "~/router";
 import { page as reloadPage } from "~/version";
 import { usePhone } from "~/work/phone";
 import { Choose } from "./Choose";
 import { Idea } from "./Idea";
 import { KamarNotices, noticesIn } from "./KamarNotices";
 import { Loading } from "./Loading";
-import { badge, focus, iconButton, mainButton, menu, notices, plainButton, popRow, row, touchButton } from "./look";
+import { badge, focus, iconButton, mainButton, menu, notices, popRow, row, touchButton } from "./look";
 import { LandSure } from "./LandSure";
 import { appPages, tabs, type AppPage, type Whole } from "./pages";
 import { useNote, type Writing } from "./noting";
@@ -49,22 +45,8 @@ import { tabNamed } from "./WorkParts";
 const empty: FrameData = { projects: [], waiting: 0, pulls: 0, computers: [], accounts: [] };
 // homeOf is the page something is written beside, where it goes.
 const homeOf = (what: Writing) => (what === "teach" ? brainHome : "/");
-const goBefore = () => store(newAppKey, "");
 
 type Pop = "" | "plan" | "alerts" | "more" | "projects";
-
-const noChats: Loaded<Chat[]> = {};
-
-// Before is a page of before inside the new frame, which loads as it always did. Only a conversation needs their list.
-function Before({ path }: { path: string }) {
-  return path === "/chat" || path.startsWith("/chat/") ? <WithChats path={path} /> : <Page chats={noChats} path={path} repos={[]} />;
-}
-
-function WithChats({ path }: { path: string }) {
-  const chats = useLive<Chat[]>("/chats?limit=100", often);
-  const { data } = useLive<Status>("/status", seldom);
-  return <Page chats={chats} path={path} repos={data?.repos || []} />;
-}
 
 function Key({ children }: { children: string }) {
   return (
@@ -133,7 +115,6 @@ interface Parts {
   onIdea: () => void;
   // noting says the panel of an idea is open.
   noting: boolean;
-  // title is that of a page of the new app; one of before has its own.
   title?: string;
 }
 
@@ -189,10 +170,6 @@ function Bar({ frame, pages, path, project, pop, setPop, onSearch, onIdea, notin
         ))}
       </div>
       <div className="flex shrink-0 flex-col gap-0.5 pt-1.5 pb-2 ps-2.5 pe-2">
-        <button className={cn(row, "text-app-mut", focus)} onClick={goBefore} type="button">
-          <Undo2 />
-          <span className="min-w-0 flex-1 truncate">{t("frame.before")}</span>
-        </button>
         {noticesIn(frame) > 0 && (
           <div className="relative">
             {pop === "alerts" && <AlertsPopped frame={frame} />}
@@ -245,7 +222,7 @@ function Bar({ frame, pages, path, project, pop, setPop, onSearch, onIdea, notin
   );
 }
 
-// PageTop heads a page of the new app, with the project it is filtered by.
+// PageTop heads a page, with the project it is filtered by.
 function PageTop({ frame, project, title, children }: Pick<Parts, "frame" | "project" | "title"> & { children?: ReactNode }) {
   return (
     <header className="flex h-app-top shrink-0 items-center gap-2 border-app-line border-b ps-4.5 pe-3">
@@ -390,10 +367,6 @@ function More({ frame, pages, path, setPop }: Pick<Parts, "frame" | "pages" | "p
         <Settings />
         {t("nav.settings")}
       </button>
-      <button className={cn(popRow, focus)} onClick={goBefore} type="button">
-        <Undo2 />
-        {t("frame.before")}
-      </button>
     </div>
   );
 }
@@ -455,7 +428,7 @@ function Popped({ label, phone, wide, children }: { label: string; phone: boolea
   );
 }
 
-// NewShell is the frame of the new app: the bar, or on a phone the top and the tabs, around one page. All it draws
+// NewShell is the frame of the app: the bar, or on a phone the top and the tabs, around one page. All it draws
 // comes in one answer, and it stays while the pages change. away says kamar did not answer as the app opened.
 export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?: boolean }) {
   // On the page itself, as the menus and the windows are drawn out of the frame.
@@ -469,7 +442,9 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   // The window of the settings is over the page, which has its address without it.
   const settings = useQuery("settings");
   const address = withoutSettings(all);
-  const went = settingsMoved(all + hash);
+  // An address of before opens where the table of them says, under the window when it is open.
+  const old = movedTo(address);
+  const went = settingsMoved(all + hash) ?? (old === address ? undefined : old);
   const phone = usePhone();
   const loaded = useKept<FrameData>("/frame", often);
   const frame = loaded.data || empty;
@@ -481,7 +456,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   const [noting, setNoting] = useState<Writing | "">("");
   const page = pages.find((p) => p.has(path));
   const over = (to?: string) => (to && settings ? settingsOver(to, settings, hash.replace(/^#(opt-)?/, ""), insideOf(all)) : to);
-  const moved = went ?? over(page?.whole?.moved?.(address));
+  const moved = over(went ?? page?.whole?.moved?.(address));
   const whole = page?.to === path && !moved ? page.whole : undefined;
   // A work opens beside the page, by the address.
   const work = whole?.useBeside ? query("work") : "";
@@ -548,9 +523,6 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
         <button className={cn(mainButton, focus)} onClick={() => (ended ? reloadPage.reload() : again("/frame"))} type="button">
           {t(ended ? "gate.signIn" : "gate.retry")}
         </button>
-        <button className={cn(plainButton, focus)} onClick={goBefore} type="button">
-          {t("frame.before")}
-        </button>
       </Message>
     );
   // What is shown is old when kamar answers with an error, and not only when it does not answer.
@@ -594,7 +566,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
           <div className={cn("flex min-w-0 flex-1 flex-col overflow-y-auto", full && "hidden")}>
             <PageBoundary at={path}>
               <Suspense fallback={<Loading />}>
-                {whole ? <WholePage frame={frame} key={path} loaded={asked} path={asks!} whole={whole} /> : !went && (page?.whole?.own?.(path) ?? <Before path={path} />)}
+                {whole ? <WholePage frame={frame} key={path} loaded={asked} path={asks!} whole={whole} /> : !moved && (page?.whole?.own?.(path) ?? <NotFound />)}
               </Suspense>
             </PageBoundary>
           </div>
@@ -612,7 +584,6 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
               wide={wide}
             />
           )}
-          {/* A page of before has a panel of its own there, which this one covers. */}
           <Idea noting={noting === "teach" ? "" : noting} onClose={() => setNoting("")} over={!whole} phone={phone} projects={frame.projects} />
           {noting === "teach" && <Teach onClose={() => setNoting("")} phone={phone} projects={frame.projects} />}
         </div>
@@ -633,7 +604,6 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
       {settings && <SettingsWindow at={settings} phone={phone} />}
       <Search onClose={() => setSearching(false)} open={searching} pages={pages} phone={phone} projects={frame.projects} />
       <Choose phone={phone} />
-      <NewTask repos={frame.projects.flatMap((p) => p.repos)} />
       <StopTask />
       <LandSure />
       <Sure />
