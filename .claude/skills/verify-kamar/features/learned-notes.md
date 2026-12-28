@@ -31,15 +31,14 @@ in Summary; open the kept note from there.
 
 Preconditions: a fresh `$V launch` (its kamar.yaml has `learn: false`) and `$V doctor` all `ok`.
 
-- Turn learning on: `$V browse learn-setting goto=/settings/brain 'wait=text=Learn from each task'
-  sleep=400 shot=before 'click=#opt-learn [role=switch]' 'wait=#opt-review_notes [role=switch]:not([disabled])' sleep=400 shot=after`;
+- Turn learning on: `$V browse learn-setting 'goto=/?settings=auto#opt-learn' 'wait=[data-row=learn]'
+  sleep=400 shot=before 'click=[data-row=learn] [role=switch]' sleep=900 shot=after`;
   `$V api GET /settings` then says `"learn":true` and `"review_notes":true`.
 - Queue a task whose agent learns: `$V mcp add-task add_task '{"repo":"verify-kamar-seed/demo","task":"Add a line to
   double.txt [learn]","start":true}'`, then `$V api GET /tasks/<id>` until its state is `done` (seconds).
-- The task's page: `$V browse learned-notes 'goto=/tasks/<id>' 'expect=section[aria-label="Next"]::Open its draft pull request::30' 'expect=[role=tabpanel]::What it learned'
-  'expect=[role=tabpanel]::Kept in your brain' 'expect=[role=tabpanel]::Why: already in the code or the docs' sleep=400 shot=notes
-  'click=[role=tabpanel] a[href^="/settings/brain"]' 'expect=article::A test that counts the lines' sleep=400 shot=note-in-brain`: the
-  kept note opens in Settings › Brain › Notes, on the shelf `demo`.
+- The task: `$V browse learned-notes 'goto=/tasks/<id>' 'wait=[data-learned]' 'click=[data-not-kept]' sleep=400 shot=notes
+  'click=[data-learned] >> nth=0' 'wait=[data-work^="note:"]' sleep=400 shot=note-in-brain`: the kept note opens in its place, on
+  the shelf `demo`, and the dropped one says why.
 - The brain and the proposals: `$V api GET '/memory/note?path=projects/demo/greet-says-hello-twice.md'` answers the
   note, the dropped one's path answers 404, and `$V api GET /proposals` has none for the task.
 - The MCP tools: `$V mcp mcp-get-task get_task '{"id":"<id>"}'` lists both notes with `outcome` `kept` and `dropped`
@@ -50,8 +49,8 @@ Preconditions: a fresh `$V launch` (its kamar.yaml has `learn: false`) and `$V d
   then looks every minute and as soon as something is proposed, so once it is done
   `$V api GET '/memory/note?path=me/answers-without-tables.md'` answers the note in a couple of minutes at most.
   Meanwhile `$V api GET /proposals` is `[]`. `$V api GET /wong/changes` has it `created` by `reviewer`, with its `seq`:
-  `$V api POST /wong/changes/<seq>/undo '{}'`, or in the app `$V browse learned-undo 'goto=/settings/brain?view=history&change=<seq>' 'click=main >> role=button[name="Delete the note"]' sleep=1500 shot=undone`,
-  takes it out of the brain again: a note just created has its undo on the change's page, not in the history's row.
+  `$V api POST /wong/changes/<seq>/undo '{}'`, or in the app `$V browse learned-undo 'goto=/settings/brain?view=history&change=<seq>' 'wait=[data-unfolded=<seq>]' 'click=[data-turn=undo]' sleep=1500 shot=undone`,
+  takes it out of the brain again.
 - What waits and the plan: put proposals in the server's store with `python3 -I`, rows of `proposals` with `state`
   `pending` and an `items` of one `{"kind":"note","shelf":"demo","note":"…","task":"…"}` each, on subjects that differ
   (one whose note says `[drop]` is dropped). With the plan's usage over its limits, sent as the worker does to
@@ -85,8 +84,8 @@ Preconditions: a fresh `$V launch` (its kamar.yaml has `learn: false`) and `$V d
   PY
   ```
 
-  `$V browse reviewer-alert 'goto=/?view=notices' 'click=[data-ib^="notice:alert:notes_reviewer"]' 'expect=aside[aria-label="Quick view"]::The reviewer of the notes stopped' sleep=400 shot=stopped
-  'click=aside[aria-label="Quick view"] >> role=button[name="Try again"]' 'gone=[data-ib^="notice:alert:notes_reviewer"]' sleep=400 shot=cleared`; then
+  `$V browse reviewer-alert goto=/ 'click=button[data-alerts]' 'wait=[data-notice]' sleep=400 shot=stopped
+  'click=[data-notice] [data-does=settle]' sleep=900 shot=cleared`; then
   `$V api GET /status` has no `alerts`.
 
 ## Gotchas

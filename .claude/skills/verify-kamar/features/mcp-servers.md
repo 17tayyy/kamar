@@ -37,7 +37,7 @@ Preconditions:
   gives `T`; `$V cli t-waits -- kamar task $T` says `waiting`, and `$RUN/agent/` has no call. In the app, with
   `NEXT='section[aria-label="Next"]'`:
   `$V browse mcp-secret goto=/tasks/$T "expect=$NEXT::The agent needs the secret TRACKER_TOKEN" "expect=$NEXT::The MCP server tracker of this repository needs it." sleep=400 shot=waits`.
-- **Give it.** In the same journey, `"fill=$NEXT input[type=password]::$(cat $RUN/mcp/token)" "click=$NEXT >> role=button[name=\"Store and go on\"]" "expect=$NEXT::Open its draft pull request::60" sleep=400 shot=given`.
+- **Give it.** In the same journey, `"fill=input[name=secret]::$(cat $RUN/mcp/token)" "click=[data-deed=secret]" "gone=[data-deed=secret]" sleep=400 shot=given`.
 - **The call.** `mcp-server.log` has `initialize`, `tools/list` and `tools/call ... tool=read_error` with
   `authorization=ok` from `verify-kamar-double`; `$RUN/agent/mcp-file-<n>` says the config was in
   `server/data/mcp/<pid>-$T.json`, mode 600, folder 700, outside the worktree, with `mcp__tracker` in `allowed`, and

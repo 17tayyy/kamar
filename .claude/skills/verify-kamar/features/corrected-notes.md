@@ -38,7 +38,7 @@ holds the same way. The app has the buttons for all of it ([brain.md](./brain.md
 
 ## How to get to it (user POV)
 
-At the foot of a note in the new app, through the API, or by asking an agent that uses it. In the app of before, the
+At the foot of a note in the app, through the API, or by asking an agent that uses it. In the app of before, the
 corrections and what was forgotten show in Settings › Brain › History, and what a task could not keep, with its reason,
 in "What it learned" on the task's page.
 
