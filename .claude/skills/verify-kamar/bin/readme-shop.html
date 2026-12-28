@@ -4,60 +4,47 @@
     <meta charset="utf-8" />
     <title>Acme shop</title>
     <style>
+      /* The app shows these photos some 200 px wide and cuts them at the bottom, sooner on a card of the board: few words,
+         large, what matters in the first 72 px and nothing from there to 91. */
       * { box-sizing: border-box; margin: 0; }
-      body { font: 16px/1.35 Inter, sans-serif; color: #24302b; background: #f6f3ec; }
-      header { display: flex; align-items: center; gap: 20px; height: 46px; padding: 0 18px; background: #1f4d3d; color: #fff; }
-      header b { font-size: 21px; letter-spacing: -0.02em; margin-right: auto; }
-      main { display: none; padding: 12px 18px; }
-      h1 { font-size: 22px; letter-spacing: -0.02em; margin-bottom: 8px; }
+      body { font: 15px/16px Inter, sans-serif; color: #24302b; background: #f6f3ec; }
+      header { display: flex; align-items: center; justify-content: space-between; height: 20px; padding: 0 14px; background: #1f4d3d; color: #fff; font-size: 13px; }
+      header b { font-size: 14px; }
+      main { display: none; padding: 2px 14px; }
       [data-at="cart"] #cart, [data-at="empty"] #empty, [data-at="catalogue"] #catalogue { display: block; }
-      .line { display: flex; align-items: center; gap: 12px; height: 50px; padding: 0 14px 0 6px; background: #fff; border-radius: 10px; margin-bottom: 6px; }
-      .line span { flex: 1; }
-      .line small { color: #66736d; font-size: 15px; margin-left: 6px; }
-      .pic { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; }
-      .sum { padding: 9px 14px; background: #fff; border-radius: 10px; }
-      .sum p { display: flex; justify-content: space-between; }
-      .sum .total { font-size: 23px; font-weight: 700; }
-      .button { display: block; margin-top: 8px; padding: 9px; border-radius: 10px; background: #e2703a; color: #fff; font-weight: 700; text-align: center; }
-      .none { padding: 54px 20px; margin-bottom: 8px; background: #fff; border-radius: 10px; text-align: center; font-size: 18px; }
-      .top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-      .top h1 { margin: 0; }
-      .top i { display: inline-block; font-style: normal; padding: 4px 11px; border-radius: 7px; background: #fff; margin-left: 5px; }
+      p { display: flex; align-items: center; justify-content: space-between; }
+      p span { display: flex; align-items: center; gap: 4px; }
+      .total { height: 18px; font-size: 17px; font-weight: 700; }
+      .button { display: block; margin-top: 20px; padding: 6px; border-radius: 7px; background: #c4541f; color: #fff; font-weight: 700; text-align: center; }
+      .none { margin: 6px 0 10px; padding: 16px 0; background: #fff; border-radius: 7px; text-align: center; }
+      .top { height: 26px; }
+      .top i { font-style: normal; font-size: 14px; padding: 0 6px; border-radius: 5px; background: #fff; }
       .top i.on { background: #1f4d3d; color: #fff; font-weight: 700; }
-      .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-      .grid div { background: #fff; border-radius: 10px; padding: 6px 8px; }
-      .grid .pic { width: 100%; height: 52px; margin-bottom: 5px; }
+      .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+      .grid p { height: 24px; padding: 0 5px 0 3px; background: #fff; border-radius: 6px; font-size: 14px; font-weight: 600; }
     </style>
   </head>
   <body>
     <svg width="0" height="0" style="position: absolute">
-      <symbol id="mug" viewBox="0 0 40 40"><path d="M9 11h18v15a5 5 0 0 1-5 5h-8a5 5 0 0 1-5-5z" fill="#3b7f9e" /><path d="M27 15h3a4 4 0 0 1 0 10h-3" fill="none" stroke="#3b7f9e" stroke-width="3" /></symbol>
-      <symbol id="tote" viewBox="0 0 40 40"><path d="M9 15h22l-2 18H11z" fill="#c98a2b" /><path d="M14 18v-6a6 6 0 0 1 12 0v6" fill="none" stroke="#8a5c17" stroke-width="2.5" /></symbol>
-      <symbol id="lamp" viewBox="0 0 40 40"><path d="M14 7h12l5 13H9z" fill="#d9573f" /><path d="M20 20v11M13 32h14" stroke="#5b4a42" stroke-width="3" /></symbol>
+      <symbol id="mug" viewBox="6 6 30 30"><path d="M9 11h18v15a5 5 0 0 1-5 5h-8a5 5 0 0 1-5-5z" fill="#3b7f9e" /><path d="M27 15h3a4 4 0 0 1 0 10h-3" fill="none" stroke="#3b7f9e" stroke-width="3" /></symbol>
+      <symbol id="tote" viewBox="5 4 30 30"><path d="M9 15h22l-2 18H11z" fill="#c98a2b" /><path d="M14 18v-6a6 6 0 0 1 12 0v6" fill="none" stroke="#8a5c17" stroke-width="2.5" /></symbol>
     </svg>
-    <header><b>Acme</b><span>Shop</span><span>Cart</span></header>
+    <header><b>Acme</b><span>Cart</span></header>
     <main id="cart">
-      <h1>Your cart</h1>
-      <div class="line"><div class="pic" style="background: #dcebf1"><svg width="32" height="32"><use href="#mug" /></svg></div><span>Stoneware mug<small>× 2</small></span><b>28.00 €</b></div>
-      <div class="line"><div class="pic" style="background: #f7ead2"><svg width="32" height="32"><use href="#tote" /></svg></div><span>Canvas tote<small>× 1</small></span><b>19.50 €</b></div>
-      <div class="sum">
-        <p><span>Items</span><span>47.50 €</span></p>
-        <p><span>Delivery</span><span>4.90 €</span></p>
-        <p class="total"><span>Total</span><span>52.40 €</span></p>
-        <a class="button">Go to checkout</a>
-      </div>
+      <p><span><svg width="16" height="16"><use href="#mug" /></svg>Mug × 2</span><span>28.00 €</span></p>
+      <p><span>Delivery</span><span>4.90 €</span></p>
+      <p class="total"><span>Total</span><span>32.90 €</span></p>
+      <a class="button">Checkout</a>
     </main>
     <main id="empty">
-      <h1>Your cart</h1>
       <div class="none">Nothing here yet</div>
-      <div class="sum"><p class="total"><span>Total</span><span>0.00 €</span></p></div>
+      <p class="total"><span>Total</span><span>0.00 €</span></p>
     </main>
     <main id="catalogue">
-      <div class="top"><h1>New in</h1><nav><i>1</i><i>2</i><i class="on">3</i></nav></div>
+      <p class="top"><b>New in</b><span><i>1</i><i>2</i><i class="on">3</i></span></p>
       <div class="grid">
-        <div><div class="pic" style="background: #dcebf1"><svg width="44" height="44"><use href="#mug" /></svg></div>Mug <b>14.00 €</b></div>
-        <div><div class="pic" style="background: #f7ead2"><svg width="44" height="44"><use href="#tote" /></svg></div>Tote <b>19.50 €</b></div>
-        <div><div class="pic" style="background: #f8dfd9"><svg width="44" height="44"><use href="#lamp" /></svg></div>Lamp <b>39.00 €</b></div>
+        <p><svg width="18" height="18"><use href="#mug" /></svg>14.00 €</p>
+        <p><svg width="18" height="18"><use href="#tote" /></svg>19.50 €</p>
       </div>
     </main>
   </body>

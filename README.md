@@ -32,7 +32,7 @@ What is running moves on its own, and your phone can tell you when something lan
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/board-phone-dark.webp">
   <source media="(max-width: 600px)" srcset="docs/assets/board-phone-light.webp">
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-dark.webp">
-  <img src="docs/assets/board-light.webp" alt="The board: two tasks running and one queued, a question with two answers to pick from and a pull request waiting for you, and four finished">
+  <img src="docs/assets/board-light.webp" alt="The board, with two tasks running: a question with two answers to pick from and a pull request wait for you, and others finished today">
 </picture>
 
 ### Every change comes with its proof
@@ -44,7 +44,7 @@ the task, next to what the checks printed and what the reviewer found.
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/work-phone-dark.webp">
   <source media="(max-width: 600px)" srcset="docs/assets/work-phone-light.webp">
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/work-dark.webp">
-  <img src="docs/assets/work-light.webp" alt="A finished task: its checks passed, the reviewer approved it in the second round, and two screenshots of the shop's cart show what was asked">
+  <img src="docs/assets/work-light.webp" alt="A finished task: its checks passed, the reviewer approved it in the second round, two screenshots show the shop's cart, and the two points it had to meet are ticked with their proof">
 </picture>
 
 ### The Brain

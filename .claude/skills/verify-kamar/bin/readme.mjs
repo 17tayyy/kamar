@@ -99,7 +99,7 @@ const browser = await chromium.launch({ executablePath: chrome, args: ["--font-r
 async function openApp(look, theme, at, state, size) {
   const app = await serve(state);
   const context = await browser.newContext({
-    viewport: { ...looks[look], ...(!look && size) },
+    viewport: { ...looks[look], ...size },
     deviceScaleFactor: 2,
     colorScheme: theme,
     locale: "en-US",
@@ -129,14 +129,16 @@ const save = (name, image, says = "") => {
   console.log(name.padEnd(26), `${Math.round(image.length / 1024)} KB`.padStart(7), says);
 };
 
+// Each one is as tall as what its description says, and ends between two cards: a phone's is taller, with one thing under
+// another. The work is as wide as its tabs need to end after a whole one.
 const stills = {
-  board: { at: "/", size: { height: 590 } },
-  work: { at: `/?work=${data.total}`, size: { width: 1000, height: 710 } },
-  brain: { at: "/brain", size: { width: 1000, height: 640 } },
+  board: { at: "/", "": { height: 590 }, "-phone": { height: 917 } },
+  work: { at: `/?work=${data.total}`, "": { width: 1024, height: 730 }, "-phone": { height: 825 } },
+  brain: { at: "/brain", "": { width: 1000, height: 640 }, "-phone": { height: 865 } },
 };
 
 async function still(name, look, theme) {
-  const { page, close } = await openApp(look, theme, stills[name].at, { board: data.day, works: data.works }, stills[name].size);
+  const { page, close } = await openApp(look, theme, stills[name].at, { board: data.day, works: data.works }, stills[name][look]);
   if (name === "work") {
     await page.locator("[data-facts]").waitFor();
     if (!look) await page.keyboard.press("f");
@@ -249,7 +251,7 @@ async function drag(page, card, column, shoot, dropped) {
 mkdirSync(out, { recursive: true });
 const shop = await serve({ board: data.day, works: {} });
 const inter = readdirSync(join(dist, "assets")).find((f) => /^inter-latin-wght.*woff2$/.test(f));
-const counter = await browser.newPage({ deviceScaleFactor: 2 });
+const counter = await browser.newPage({ deviceScaleFactor: 4 });
 await counter.goto(shop.base + "/readme-shop.html");
 await counter.addStyleTag({ content: `@font-face { font-family: Inter; font-weight: 100 900; src: url(/assets/${inter}) }` });
 for (const [name, { at, size }] of Object.entries(data.photos)) {

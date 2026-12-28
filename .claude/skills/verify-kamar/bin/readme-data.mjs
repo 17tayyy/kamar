@@ -7,11 +7,12 @@ export const total = "c42a7f10";
 const pager = "b38d20c4";
 const evidence = (task, round, name) => `/api/tasks/${task}/evidence/${round}/${name}`;
 
-// What of the shop is photographed as proof: the page of readme-shop.html, and the size of its window.
+// What of the shop is photographed as proof: the page of readme-shop.html, and the size of its window, close to the one the
+// app shows it at, so that its words are read in the README too.
 export const photos = {
-  "cart-total.png": { at: "cart", size: [460, 365] },
-  "empty-cart.png": { at: "empty", size: [460, 365] },
-  "last-page.png": { at: "catalogue", size: [460, 209] },
+  "cart-total.png": { at: "cart", size: [200, 160] },
+  "empty-cart.png": { at: "empty", size: [200, 160] },
+  "last-page.png": { at: "catalogue", size: [200, 84] },
 };
 
 const shop = { project: "shop", repo: "acme/shop" };
@@ -37,9 +38,9 @@ const asks = {
   key: "question:a91e5b02",
   kind: "question",
   task: "a91e5b02",
-  ...api,
+  ...shop,
   ...kamar,
-  issue: "API-23",
+  issue: "SHO-39",
   machine: "server",
   title: "Export the orders as CSV",
   since: ago(18),
