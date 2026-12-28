@@ -128,6 +128,7 @@ func TestAQuestionInWordsStaysAsItIs(t *testing.T) {
 		"Should the path hold {id}, or {name}, as in `{\"name\": \"x\"}`?",
 		"Should the answer be this?\n{\"ok\": true}\nOr nothing at all? I would pick nothing.",
 		"Should the answer be this?\n{\"names\": [\"adiós\"]}\nOr nothing at all? I would pick nothing.",
+		"Should the answer be this?\n```json\nnull\n```\nOr nothing at all? I would pick nothing.",
 	} {
 		fk := newFake(t)
 		fk.set(t, "says-1", says("Half of it.\nQUESTION FOR THE USER\n"+q))

@@ -265,13 +265,16 @@ func jsonAt(question string) int {
 		if at[0] == 0 || cut || jsonCloses.MatchString(rest) {
 			return at[0]
 		}
-		plain, left, _ := plainJSON(rest[strings.IndexAny(rest, "[{"):])
+		plain, left, _ := plainJSON(fromBracket(rest))
 		if options, _ := listed(plain); len(options) > 1 && lineEnd.MatchString(left) {
 			return at[0]
 		}
 	}
 	return -1
 }
+
+// fromBracket is s from its first brace or bracket on, or whole when it has none.
+func fromBracket(s string) string { return s[max(strings.IndexAny(s, "[{"), 0):] }
 
 // plainJSON is the first object or list s starts with, in the quotes of JSON whatever ones it is written in, and what
 // s has left after it; whole is false when it never closes.
@@ -398,7 +401,7 @@ func inWords(question string) string {
 	after := ""
 	goesOn := func(s string) bool { return meantDecision(s) || jsonLeft.MatchString(s) }
 	words := func(s string) string { return strings.Trim(jsonEnd.ReplaceAllString(s, ""), " \t\r\n`,]") }
-	if _, left, whole := plainJSON(rest[max(strings.IndexAny(rest, "[{"), 0):]); whole && !goesOn(left) {
+	if _, left, whole := plainJSON(fromBracket(rest)); whole && !goesOn(left) {
 		rest, after = strings.TrimSuffix(rest, left), words(left)
 	} else if in, out, ok := strings.Cut(rest, "\n```"); ok && !goesOn(out) {
 		// The fence closes the JSON, also one cut halfway.
@@ -407,7 +410,7 @@ func inWords(question string) string {
 		rest, after = rest[:end+1], words(rest[end+1:])
 	}
 	var plain strings.Builder
-	for left, whole := rest[max(strings.IndexAny(rest, "[{"), 0):], true; whole && left != ""; {
+	for left, whole := fromBracket(rest), true; whole && left != ""; {
 		var one string
 		one, left, whole = plainJSON(left)
 		plain.WriteString(one)
