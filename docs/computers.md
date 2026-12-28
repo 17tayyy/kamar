@@ -1,0 +1,71 @@
+# Your computers
+
+Your computers can run tasks too, with their own Claude, clones and GitHub token, while kamar's server keeps
+everything in sync and runs the rest. On each, `kamar worker connect https://kamar.example.com` asks to be
+paired, which you approve on the server with `kamar pair`, and `kamar worker` runs the tasks meant for that
+computer. Each task says where it runs, the server or one of your computers, and waits for that computer while
+it is off; Settings says where new tasks go. You change it at any moment, on the task's page, with a right
+click on it on the board or with `set_machine`: a task that runs stops and goes back to the queue there, and
+one that waits has its next round there. On another computer a new agent goes on from the task's published
+branch, or from the beginning when nothing of it is published.
+
+## A task for any computer
+
+A task can also be for any computer: the first in the order of Settings, Computers that is on, has a free slot
+and takes its repository runs it, and the task is that computer's from then on. Each computer takes every
+repository until you say which there; none runs tasks of one it does not take, and a new task whose computer
+in Settings does not take its repository is for any of them. Kamar's server takes tasks for any computer once
+you choose its repositories, or every one, or when you have no other.
+
+## Slots and memory
+
+A computer runs the setup and the checks of one task at a time, and gives each task's `pytest -n auto` its
+share of the cores; with `memory: 10G` in its `worker.yaml`, the agents, setups and checks of all its tasks
+share at most that much memory, in a systemd user slice. What goes over it dies, and kamar, out of the slice,
+goes on. Settings, Computers changes how many tasks each computer runs at once and its memory limit, over its
+`worker.yaml`, and its `kamar worker` takes them the next time it asks for work, with no restart. When systemd
+cannot hold a computer's tasks to the limit, as without `loginctl enable-linger` for its user, they run with
+none, and Settings, Computers says why and how to fix it; kamar tries again every minute.
+
+## An account of its own
+
+With `claude_config: ~/.claude-agents` in a computer's `worker.yaml`, its agents, conversations and Remote Control run with the Claude Code
+configuration and login in that folder, as `CLAUDE_CONFIG_DIR`, so they can spend another account's plan than
+the one you use yourself on that computer. With `chat_claude_config: ~/.claude-chats` besides, its
+conversations and Remote Control run with the account in that folder and its tasks with the other, so that
+each spends its own plan; `~/.claude` is Claude Code's own. Settings, Claude accounts sets that folder for
+each computer, over its `worker.yaml`, and for the server (`chat.claude_config` in `kamar.yaml`), and its
+button signs in to the account there: it opens Claude's page and takes the code the page gives, with no
+terminal.
+
+kamar reads the plan's usage of both accounts every 15 minutes, and the interface shows each by its name; only
+that of the tasks holds the queue. A conversation open when the account changes goes over to the new one, in
+its session, once its turn ends and no subagent goes on in its background. With no folder, everything runs
+with the one account.
+
+## The Claude accounts of each computer
+
+In the app, Settings, Claude accounts lists the accounts each computer and kamar's server have signed in to
+(`~/.claude` and each `~/.claude-*` folder with Claude Code's login), with how much of each plan is used and
+when it starts over. One click sends a computer's tasks to another of its accounts and another click its
+conversations, with no restart: a task's round in flight ends with the account it started with, and its next
+step runs with the new one, in the same session. "The one with the most room" has kamar move them on its own
+to the account with the most room left in its plan, and, on a tie, to the one that starts over first; "Sign in
+to another account" signs in there in a folder of its own, which nothing uses until you choose it. The MCP
+tool `set_account` does the same, and for the server so does `claude_config` in `kamar.yaml` (a folder, or
+`auto`). Each computer starts no new task while the plan of the account its tasks spend is at the limit,
+whatever the plans of the others.
+
+## When a computer stops
+
+`kamar worker` also keeps what it says in `~/.local/state/kamar/worker.log`, or under `XDG_STATE_HOME`, on
+Linux, WSL and macOS: when it started and stopped and why, and each task; at 5 MB it starts another and keeps
+the last four beside it. When a computer stops its `kamar worker`, as when it shuts down or restarts or a spot
+instance is taken back (SIGTERM), the tasks it ran go on there by themselves, each in its own session, once it
+is back. A new one whose agent had not started yet starts anew, once; it waits for you instead when its
+planner had already made its task, or when no agent had heard yet what you told it. If an agent had worked
+there and the computer could not say so, as with no network, what it did stays in a local branch,
+`kamar-aside/<task>/<commit>`, which the new agent is told of. Stopping it by hand, with Ctrl-C or Cancel them
+and stop in the desktop app (SIGINT), cancels them. A task the server handed a computer in an answer that
+never got there has not started: it is handed again the next time that computer asks for work, or waits in the
+queue when it has no room for it.
