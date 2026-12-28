@@ -103,7 +103,7 @@ func holdRemotes(ctx context.Context, brain string, wait time.Duration, commits 
 		return h
 	}
 	h.old = old
-	if err := os.MkdirAll(filepath.Dir(saved), 0o700); err == nil {
+	if err = os.MkdirAll(filepath.Dir(saved), 0o700); err == nil {
 		err = os.WriteFile(saved, old, 0o600)
 	}
 	if err != nil {
