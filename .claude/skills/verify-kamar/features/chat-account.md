@@ -39,7 +39,7 @@ Preconditions:
 - **Give it Remote Control.** `$V browse use-for-sessions 'goto=/?settings=accounts' 'click=[data-fold]' 'click=[data-row=chats-verify-worker] button'
   'click=[role=menuitemradio]:has-text("chats@example.com")' sleep=600 shot=sessions`: the row then says that account.
 - **Each with its own.** Within a minute `$RUN/agent/config-remote-control` says `.claude-2`, and another task on the
-  worker still says `.claude-tasks`. `$RUN/worker/data/chat-accounts` has every folder Remote Control ran with.
+  worker still says `.claude-tasks`, the only folder in `$RUN/worker/data/chat-accounts`, which keeps those of tasks.
 - **Both plans.** `$V browse two goto=/ 'click=[data-pop-opens=plan]' 'expect=[data-account="tasks@example.com"]::34'
   'expect=[data-account="chats@example.com"]::12' sleep=400 shot=plan`; `$V api GET /status` has `plan.account` and `chat_plans`. The plan of the
   tasks is that of the computer where the last one started: with that on the server, the foot keeps the seed's 12 % and
