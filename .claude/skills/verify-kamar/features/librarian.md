@@ -110,10 +110,8 @@ a note of state rewritten as a decision that cites `file:demo/greet.sh`, and tha
 ## Gotchas
 
 - The double answers by the prompt's shape, not by what the notes say: it proves kamar's path from the agents'
-  answers to the brain, the proposal and the Inbox, not a real agent's judgement.
-- A proposal that only has notes never shows in the Inbox, not even with `review_notes: false`, though its notice's "Open"
-  leads there: a fault of the app.
-- A second "Run now" right after the first does nothing new: the keys are up to date, the map's notes did not change
+  answers to the brain and the proposal, not a real agent's judgement.
+- A second "Run it now" right after the first does nothing new: the keys are up to date, the map's notes did not change
   and it does not ask again about what it already proposed.
 - The server checks the brain every 30 minutes only while `brain.off` is false; with launch's `brain: {off: true}` the
   check never ran, so there are no notes to review and no fixes in the proposal.
