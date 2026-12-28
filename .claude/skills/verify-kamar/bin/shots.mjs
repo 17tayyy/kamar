@@ -397,7 +397,6 @@ async function take(shot) {
     page.on("pageerror", (e) => errors.push("page error: " + e.message));
     await page.addInitScript(
       ([theme, list]) => {
-        localStorage.setItem("kamar.app.new", "on");
         localStorage.setItem("kamar:theme", theme);
         if (list) localStorage.setItem("kamar.board.view", "list");
         window.verifyMoved = 0;

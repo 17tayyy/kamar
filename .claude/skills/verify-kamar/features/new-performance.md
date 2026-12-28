@@ -29,8 +29,8 @@ and by repository, what slows it down and what it cost. It is drawn from one ans
 
 ## Driving it with verify-kamar
 
-Preconditions: `$V launch` and the new app on, as in [the board](./new-board.md);
-`ON=("goto=/" "click=[role=switch]" "wait=[data-board]")`. The seed has few tasks that ended this week: for figures over five,
+Preconditions: `$V launch`, as in [the board](./new-board.md);
+`ON=("goto=/" "wait=[data-board]")`. The seed has few tasks that ended this week: for figures over five,
 other weeks and other projects, write tasks and their pull requests in `$RUN/server/data/kamar.db` with `python3 -I` and
 start `kamar serve` again, which keeps the measure of those that have none.
 
@@ -61,7 +61,7 @@ start `kamar serve` again, which keeps the measure of those that have none.
   `[data-figure=<what>]`, `[data-may]` and `[data-model]`. In `$V api GET /performance`, the `cost_usd` of `agents` add up to `cost.usd`.
 - **The addresses of before.** `"goto=/settings/performance?tab=weeks" "wait=[data-performance]"`, and
   `"goto=/settings/performance?tab=notes" "wait=[data-list=useful]" "url=/brain?by=useful"`. The line at the foot, `"click=[data-notes]"`, too.
-- **On a phone.** `VK_SIZE=390x844 VK_TOUCH=1`, with `'click=[aria-label="Open the sidebar"]'` before the switch and
+- **On a phone.** `VK_SIZE=390x844 VK_TOUCH=1`, with
   `"click=[data-pop-opens=more]" "click=[data-pop] [data-page=performance]"` to get there. A project is left from the menu its
   name opens: `"click=[data-phone-project]" "click=[data-pop] button:has-text(\"All\")"`.
 - **Beside the mockup.** `VK_LOCALE=es-ES`, at `1440x900` and `390x844`, in `VK_SCHEME=light` and `dark`. The empty page and

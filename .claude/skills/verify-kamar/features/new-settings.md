@@ -77,8 +77,8 @@ saved alone. Today's app keeps its settings as pages, at their own addresses.
 
 ## Driving it with verify-kamar
 
-Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each journey starts in today's app: `$NEW` below is
-`goto=/ 'click=[role=switch]' 'wait=[data-frame=new]'`. `[data-section=<id>]` are the sections, `[data-row=<key>]` the rows, with
+Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. `$NEW` below is
+`goto=/ 'wait=[data-frame=new]'`. `[data-section=<id>]` are the sections, `[data-row=<key>]` the rows, with
 `-` for each `.` of the key, `[data-fold]` the fold and `[data-hit="<key>"]` what the search finds.
 
 - **Over two pages.** `VK_SIZE=1440x900 $V browse settings $NEW goto=/pulls 'click=[data-opens-settings]' 'wait=[data-row=look]'
@@ -221,8 +221,8 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
 - **Nothing found.** `'fill=[aria-label="Find a setting"]::zzz' 'wait=[data-none]' shot=none`.
 - **One request.** `'within=[data-row=rounds]::1000'` at `/pulls?settings=agents` draws it with what the device kept; in the log of the
   browser the only path of `/api/settings` is `/api/settings/window`.
-- **The phone.** The same with `VK_SIZE=390x844 VK_TOUCH=1`, and `'click=[aria-label="Open the sidebar"]'` before the switch of
-  `$NEW`: `'click=[data-pop-opens=more]' 'click=[data-pop] [data-opens-settings]' 'wait=[data-settings=all]' shot=list
+- **The phone.** The same with `VK_SIZE=390x844 VK_TOUCH=1`, after `$NEW`:
+  `'click=[data-pop-opens=more]' 'click=[data-pop] [data-opens-settings]' 'wait=[data-settings=all]' shot=list
   'click=[data-section=agents]' 'wait=[data-row=rounds]' shot=agents 'click=[data-back]' 'wait=[data-settings=all]'`.
 - **From another device.** With the window open at Agents, a field half written and a `sleep=9000`, `$V mcp other set_setting
   '{"key":"rounds","value":7}'` from another terminal: `rounds` says 7 by itself and the field keeps what was being written.

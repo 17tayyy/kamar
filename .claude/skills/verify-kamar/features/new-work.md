@@ -24,7 +24,7 @@ beside [the pull requests](./new-pulls.md), at `/pulls?work=…`, where `J` and 
   that waits to start, `[data-shown="<name>"]` opens a text as its field, `[data-picks="<name>"]` a list and
   `[data-pick="<value>"]` takes one of it; `[data-demoted]` and `[data-unsent-text]` are what it says above.
 - Merging needs a GitHub: `$V launch --github`, or the tests of `ui/src/app/WorkPanel.test.tsx`.
-- `P`, `B` and `A` are the ids of the seeded `done`, `big` and `asks`; `ON="goto=/ click=[role=switch] wait=[data-board]"`.
+- `P`, `B` and `A` are the ids of the seeded `done`, `big` and `asks`; `ON="goto=/ wait=[data-board]"`.
 
 - **A pull request.** `VK_SIZE=1440x900 $V browse open-work $ON "click=[data-card=\"$P\"]" "wait=[data-work=\"$P\"]"
   "click=[data-work-tab=proofs]" "click=[data-work-tab=changes]" "wait=[data-code]" press=f press=f
@@ -53,6 +53,6 @@ beside [the pull requests](./new-pulls.md), at `/pulls?work=…`, where `J` and 
   kamar's, before what the user said in the same round.
 - **Beside the mockup.** `VK_LOCALE=es-ES`, at `1440x900` and `390x844`, in `VK_SCHEME=light` and `dark`: `/?work=$P&in=waiting`,
   its Changes, and `/?work=$A&in=waiting`. One journey at a time, or the dark ones come out light: look at each picture.
-- **A long change on a phone.** `VK_SIZE=390x844 VK_TOUCH=1 $V browse big goto=/ 'click=[aria-label="Open the sidebar"]'
-  click=[role=switch] wait=[data-board] "goto=/?work=$B" "click=[data-work-tab=changes]" "wait=[data-code] [data-op]"
+- **A long change on a phone.** `VK_SIZE=390x844 VK_TOUCH=1 $V browse big goto=/
+  wait=[data-board] "goto=/?work=$B" "click=[data-work-tab=changes]" "wait=[data-code] [data-op]"
   "glide=[data-work-body]::50"`: it took 17 ms a frame.

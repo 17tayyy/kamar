@@ -25,13 +25,13 @@ seven days, what goes at its time and what goes when something happens. It is dr
 
 ## How to get to it (user POV)
 
-- With the new app on, «Automatic» in the bar, or in «More» on a phone.
+- «Automatic» in the bar, or in «More» on a phone.
 - A scheduled task or a guard in the search, or the link of one in a notice.
 
 ## Driving it with verify-kamar
 
-Preconditions: `$V launch` and the new app on, as in [the board](./new-board.md);
-`ON=("goto=/" "click=[role=switch]" "wait=[data-board]")`. The seed has guards but no scheduled task: make one with
+Preconditions: `$V launch`, as in [the board](./new-board.md);
+`ON=("goto=/" "wait=[data-board]")`. The seed has guards but no scheduled task: make one with
 `$V api POST /schedules '{"name":"Review","repo":"verify-kamar-seed/demo","task":"LIST the files","when":"week","days":["mon"],"at":"09:00","start":"ask"}'`,
 whose answer has its id. `$V api GET /auto` has the ids of all.
 
@@ -74,7 +74,7 @@ whose answer has its id. `$V api GET /auto` has the ids of all.
   many." press=Escape press=Escape "gone=[data-new]" "click=[data-new-auto]" "wait=[data-half]" "click=[data-sort=schedule]"
   "expect=[data-new-text]::List the files" "click=[data-deed=make]" "expect=[data-panel=work] h2::List the files"`. The same
   with `[data-sort=watch]`, which needs nothing written.
-- **On a phone.** `VK_SIZE=390x844 VK_TOUCH=1`, with `'click=[aria-label="Open the sidebar"]'` before the switch and
+- **On a phone.** `VK_SIZE=390x844 VK_TOUCH=1`, with
   `"click=[data-pop-opens=more]" "click=[data-pop] [data-page=auto]"` to get there; `"longpress=[data-row=…]"` for the menu.
 - **Beside the mockup.** `VK_LOCALE=es-ES`, at `1440x900` and `390x844`, in `VK_SCHEME=light` and `dark`.
 

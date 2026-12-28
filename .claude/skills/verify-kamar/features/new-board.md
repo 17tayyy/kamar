@@ -31,7 +31,7 @@ per screen on a phone. It comes whole from `GET /api/board`, opens with what the
 Preconditions:
 
 - A fresh launch with `$V doctor` all `ok` and `$V worker` running. Each journey is a new browser: it starts with
-  `ON="goto=/ click=[role=switch] wait=[data-board]"`.
+  `ON="goto=/ wait=[data-board]"`.
 - `A`, `H` and `B` are the ids of the seeded `asks`, `needs_human` and `backlog` (`$V seed`).
 - The handles: `[data-board=columns|list|phone]`, `[data-board-column=ideas|issues|working|waiting|ended]`,
   `[data-card=<task id>]` (its reference while it has no task), `[data-option=<n>]`, `[data-does=<action>]` in the menu,

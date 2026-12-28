@@ -27,8 +27,8 @@ of the bars is pressed. «To release» asks with `filter=to_release&by=repo` and
 
 ## Driving it with verify-kamar
 
-Preconditions: `$V launch` and the new app on, as in [the board](./new-board.md);
-`ON=("goto=/" "click=[role=switch]" "wait=[data-board]")` and `R=verify-kamar-seed/demo`. The seed has the release `v0.2.0`
+Preconditions: `$V launch`, as in [the board](./new-board.md);
+`ON=("goto=/" "wait=[data-board]")` and `R=verify-kamar-seed/demo`. The seed has the release `v0.2.0`
 with its notes, #9 and #10 waiting for the next one with four things left to do, a check that passed when run again, and the
 tasks `first_pass` and `minors`, of yesterday, and `failed` and `needs_human`, of today. `done` is not here: its pull request is
 open, so it is on the board. There is no page: publish one as a task, with
@@ -61,7 +61,7 @@ open, so it is on the board. There is no page: publish one as a task, with
   opens it there.
 - **At all the width.** With a page published by `<minors>`, which is the first row: `"click=[data-row=\"task:<failed>\"]" press=f
   "wait=[data-wide]"`, and `press=k` until `"wait=[data-work^=\"page:\"][data-wide]"`: the page has all the width too.
-- **On a phone.** `VK_SIZE=390x844 VK_TOUCH=1`, with `'click=[aria-label="Open the sidebar"]'` before the switch,
+- **On a phone.** `VK_SIZE=390x844 VK_TOUCH=1`, with
   `"longpress=[data-row=…]"` for the menu, `[data-phone-project]` for the chosen project and `[aria-label="Back"]` to go back.
 - **Beside the mockup.** `VK_LOCALE=es-ES`, at `1440x900` and `390x844`, in `VK_SCHEME=light` and `dark`. To fill the page, to
   empty it or to have a day of 40 works, `"answer=/history::<file>"` before the first `goto` draws the JSON of a file.
