@@ -1,14 +1,16 @@
 # The executor and the core: two plans
 
 Tasks run only with Claude Code, and kamar does much more than its core. The first plan is to run tasks with other
-agents: what the factory asks of Claude Code today, what an agent has to do to take its place, how much of that kamar's
-Agent Client Protocol client (`internal/acp`) covers, what came of trying other agents, and the steps. The second says
+agents: what the factory asks of Claude Code today, what an agent has to do to take its place, how much of that the
+client kamar had for the Agent Client Protocol covers, what came of trying other agents, and the steps. The second says
 what the core is, which modules go around it, how each is turned off, and the steps. Nothing here changes what kamar
 does: that is what the steps are for.
 
-Every statement about what kamar does cites the file and the function that does it. The tests were run on 2026-12-21,
-and again on 2026-12-22, on Linux with OpenCode 1.19.6 and its free models, with no account, and with codex-acp 2.16.1
-(Codex 0.178.0), with no account either.
+Every statement about what kamar does cites the file and the function that does it. That client left kamar with the
+app's conversations, in the commit `b36a25e6`: what is said of `internal/acp` and `internal/chat` cites their files in
+the one before, `aa2d0fdc`. The tests were run on 2026-12-21, and again on 2026-12-22, when kamar still had it, on Linux
+with OpenCode 1.19.6 and its free models, with no account, and with codex-acp 2.16.1 (Codex 0.178.0), with no account
+either.
 
 ## In short
 
@@ -18,9 +20,8 @@ and again on 2026-12-22, on Linux with OpenCode 1.19.6 and its free models, with
 - OpenCode did a small task from end to end over ACP: it fixed the code, ran the tests, committed and said how it
   verified it, in about 35 seconds. Two of its free models gave a review's verdict in the JSON asked for; on the same
   fault, both found it the first time and neither did the other two.
-- It only did so past a bug of kamar's: `acp.Client.Initialize` (`internal/acp/client.go`) sends `clientInfo` without
-  its `version`, and OpenCode 1.19.6 refuses it. The app's conversations open with that same call, so they cannot
-  talk with this version of OpenCode today.
+- It only did so past a bug of that client: `acp.Client.Initialize` (`internal/acp/client.go`) sent `clientInfo` without
+  its `version`, and OpenCode 1.19.6 refuses it.
 - Permissions are the part ACP does not solve. In OpenCode, refusing a permission request ends the turn with no
   answer; a rule in its own configuration refuses the same use and lets the agent go on. Each agent needs its rules
   written in its own configuration.
@@ -29,8 +30,8 @@ and again on 2026-12-22, on Linux with OpenCode 1.19.6 and its free models, with
   another provider possible.
 - The core is from an issue to a reviewed pull request: the queue, the planner, implementing, your tests, the review,
   the trial with evidence, the pull request and following it, the figures, the app and the MCP server.
-- Nine modules go around it, each with a key in a `modules` block of kamar.yaml. Today three of them cannot be turned
-  off, and the brain only in parts. With all of them off, 28 of the 58 tools of the MCP server are left.
+- Eight modules go around it, each with a key in a `modules` block of kamar.yaml. Today two of them cannot be turned
+  off, and the brain only in parts. With all of them off, 40 of the 66 tools of the MCP server are left.
 - A new installation starts with the core alone. One already in use keeps everything on until its user says otherwise.
 
 ## Plan 1: tasks without Claude Code
@@ -54,11 +55,11 @@ the phases of `RunKinds`, which `RunOf` reads back (`internal/factory/runs.go`).
 | Setup proposal | `Factory.DetectSetup` (`internal/factory/detect.go`) | Reads | `detectSchema` | A new one |
 | Brief | `Factory.Brief` (`internal/factory/brief.go`) | Reads | `briefSchema` | A new one |
 
-Five more call `Runner.Run` without `Factory.run`: `Factory.ReleaseNotes` (`internal/factory/release.go`),
-`Factory.ReviewInbox` (`internal/factory/inboxreview.go`) and, through `Strange.run` (`internal/strange/review.go`),
-the brain's three agents: `Strange.fixNote` (`internal/strange/maintain.go`), `Strange.reviewChanges`
-(`internal/strange/review.go`), which goes on once in its session when its run is cut, for the verdicts it had reached,
-and `Strange.ask` (`internal/strange/librarian.go`).
+Five more call `Runner.Run` without `Factory.run`: `Factory.ReleaseNotes` (`internal/factory/release.go`) and, through
+`Strange.run` (`internal/strange/review.go`), the brain's four agents: `Strange.fixNote`
+(`internal/strange/maintain.go`), `Strange.reviewChanges` (`internal/strange/review.go`), which goes on once in its
+session when its run is cut, for the verdicts it had reached, `Strange.ask` (`internal/strange/librarian.go`) and
+`Strange.askRewriting` (`internal/strange/words.go`), which writes again a note the user corrected.
 
 Two more only ask where the plan stands, and make seven. `Runner.AskUsage` (`internal/agent/usage.go`) runs the `/usage`
 command, which spends nothing. `Runner.ReadUsage`, in the same file, which the queue calls while it is paused, runs that
@@ -87,12 +88,12 @@ first and, when its answer cannot be read, makes a real run, the smallest that r
 | The plan's limits | `rate_limit_event`, a 429 or a sentence in the answer; the run waits and goes on in its session | `Result.limited` (`internal/agent/agent.go`), `Factory.run` and `Factory.waitPlan` (`internal/factory/factory.go`) |
 | Pausing the queue | The usage each run reports; while the queue is paused, `/usage`, or a small run with `haiku` when its answer cannot be read. At the limit no task of the backlog starts by itself either | `usageKeeper.event` (`internal/queue/usage.go`), `Worker.readUsage` (`internal/queue/queue.go`), `Runner.ReadUsage` (`internal/agent/usage.go`), `Limits.Wait` (`internal/plan/plan.go`); `Autostart.pass` (`internal/queue/autostart.go`) for the backlog |
 | Knowing the accounts | Every Claude account of a computer, from its configuration folders: who is signed in, by `claude auth status`, and its plan's usage, by `/usage`, read by a loop on the server and on each computer | `Keeper.Run`, `Keeper.read` and `Keeper.usage` (`internal/account/keeper.go`), `Discover` (`internal/account/known.go`), `Identify` (`internal/account/account.go`) |
-| Choosing the account of the tasks | The folder Settings name for each computer or, with `claude_config: auto`, that of its account with the most room left in its plan; the tasks move to it from their next step | `Server.tasksFolderFor` (`internal/api/accounts.go`), `Limits.Roomiest` (`internal/plan/plan.go`), `keepTasksAccount` (`cmd/kamar/chataccount.go`), `Keeper.UseTasks` (`internal/account/keeper.go`) |
+| Choosing the account of the tasks | The folder Settings name for each computer or, with `claude_config: auto`, that of its account with the most room left in its plan; the tasks move to it from their next step | `Server.tasksFolderFor` (`internal/api/accounts.go`), `Limits.Roomiest` (`internal/plan/plan.go`), `keepTasksAccount` (`cmd/kamar/claudeaccounts.go`), `Keeper.UseTasks` (`internal/account/keeper.go`) |
 | Holding a computer | While the plan of that account is at its limit the computer takes no task, whatever the task is: it is asked before looking at which one is next | `Server.holdingFor` (`internal/api/accounts.go`), asked by `Server.claimWork` (`internal/api/worker.go`); on the server, `Server.TasksUsage` (`internal/api/accounts.go`), read by `Worker.hold` (`internal/queue/queue.go`) |
-| Holding what is not a task | At the limit of the account of the server's tasks, whatever another computer spends, wait too: the briefs and the notes of a release; the review, the fixes and the tidying of the brain's notes; and the reading of a repository to propose its setup and gates. The guards that make tasks wait as well, by the usage the store keeps of the tasks | `Server.OwnHeld` (`internal/api/accounts.go`), asked by `watchEvery` (`cmd/kamar/watch.go`), by `Server.DetectMissing` (`internal/api/suggest.go`) and by `Strange.held` (`internal/strange/review.go`), for `Strange.ReviewWaiting` (`internal/strange/review.go`), `Strange.fixNotes` (`internal/strange/maintain.go`) and `Strange.KeepLibrary` (`internal/strange/librarian.go`); `Runner.held` (`internal/guard/guard.go`), asked by `Runner.afterRerun` (`internal/guard/ci.go`) and `Runner.newErrors` (`internal/guard/incidents.go`) |
+| Holding what is not a task | At the limit of the account of the server's tasks, whatever another computer spends, wait too: the briefs and the notes of a release; the review, the fixes, the rewriting and the tidying of the brain's notes; and the reading of a repository to propose its setup and gates. The guards that make tasks wait as well, by the usage the store keeps of the tasks | `Server.OwnHeld` (`internal/api/accounts.go`), asked by `watchEvery` (`cmd/kamar/watch.go`), by `Server.DetectMissing` (`internal/api/suggest.go`) and by `Strange.held` (`internal/strange/review.go`), for `Strange.ReviewWaiting` (`internal/strange/review.go`), `Strange.fixNotes` (`internal/strange/maintain.go`), `Strange.RewriteWaiting` (`internal/strange/words.go`) and `Strange.KeepLibrary` (`internal/strange/librarian.go`); `Runner.held` (`internal/guard/guard.go`), asked by `Runner.afterRerun` (`internal/guard/ci.go`) and `Runner.newErrors` (`internal/guard/incidents.go`) |
 | Model and effort | A Claude model by default, and the efforts Claude Code takes | `DefaultModel`, `Efforts` and `Agents.Check` (`internal/config/agents.go`) |
 | Missing or signed out | Two errors, which leave the task waiting for a person | `ErrNotInstalled`, `ErrSignedOut` and `Unavailable` (`internal/agent/agent.go`), `Factory.Run` (`internal/factory/factory.go`) |
-| The log and the live view | Lines of stream-json, read again to show the task | `Server.taskLog` and `chatEvents` (`internal/api/runs.go`), `strange.Parts` (`internal/strange/strange.go`), `show` (`cmd/kamar/show.go`) |
+| The log and the live view | Lines of stream-json, read again to show the task | `Server.taskLog` and `sessionEvents` (`internal/api/runs.go`), `Reader.Line` (`internal/sessionlog/sessionlog.go`), `strange.Parts` (`internal/strange/strange.go`), `show` (`cmd/kamar/show.go`) |
 | Stopping what was left | A process named `claude` with `-p` is one of kamar's agents | `procs.spared` and `printMode` (`internal/factory/leftovers_linux.go`) |
 | Rules in the prompts | `CLAUDE.md`, `.claude/` and `.claude/skills/` by name | `implementPrompt` and `reviewPrompt` (`internal/factory/prompts.go`), `isCheckFile` (`internal/factory/checks.go`) |
 | Checking the computer | `claude --version` and `claude auth status` | `doctor.claudeFound` and `doctor.claudeSession` (`cmd/kamar/doctor.go`) |
@@ -101,38 +102,41 @@ What does not depend on it: the worktrees, the gates, the evidence and work maps
 (`internal/factory/proofs.go`) and `workOf` (`internal/factory/work.go`) read from the agent's text, and undoing what a
 reviewer changed, which `undoChanges` (`internal/factory/confirm.go`) does from git. They hold whichever agent runs.
 
-### What `internal/acp` covers
+### What kamar's ACP client covered
 
-The app's conversations talk with Codex, OpenCode and Gemini through it: `ACPAgents` names their commands and
-`startACP` starts them (`internal/chat/acphost.go`). The factory does not import it.
+The app's conversations talked with Codex, OpenCode and Gemini through `internal/acp`: `ACPAgents` named their commands
+and `startACP` started them (`internal/chat/acphost.go`). The factory never imported it, and nothing speaks ACP in kamar
+today. The table is of the code of `aa2d0fdc`, for the first step to start from it and not from nothing; what is missing
+is besides bringing it back.
 
-| The factory needs | ACP today | Missing |
+| The factory needs | What the client had | Missing |
 | --- | --- | --- |
-| Launch in a folder, with a clean environment, its own process group and the memory limit | `startACP` (`internal/chat/acphost.go`), with `proc.Command` and `proc.Start` (`internal/proc/confine.go`) and `proc.OwnGroup` (`internal/proc/proc_unix.go`) | It is tied to a conversation: the part that starts the process has to come out of it |
+| Launch in a folder, with a clean environment, its own process group and the memory limit | `startACP` (`internal/chat/acphost.go`), with `proc.Command` and `proc.Start` (`internal/proc/confine.go`) and `proc.OwnGroup` (`internal/proc/proc_unix.go`) | It was tied to a conversation: the part that starts the process has to come out of it |
 | The session's id before the work | `Client.NewSession` (`internal/acp/client.go`) | Nothing |
-| Going on in a session | `Client.LoadSession` (`internal/acp/client.go`), which replays the history | Nothing; the replay has to stay out of the run's log, as `acpChat.update` (`internal/chat/acphost.go`) does |
-| Events | `ACPReader.Update` (`internal/chat/acp.go`) reads them into the same events as Claude Code's | The task's log is read as stream-json only, by `chatEvents` (`internal/api/runs.go`) |
+| Going on in a session | `Client.LoadSession` (`internal/acp/client.go`), which replays the history | Nothing; the replay has to stay out of the run's log, as `acpChat.update` (`internal/chat/acphost.go`) did |
+| Events | `ACPReader.Update` (`internal/chat/acp.go`) read them into the same events as Claude Code's | The task's log is read as stream-json only, by `Reader.Line` (`internal/sessionlog/sessionlog.go`) |
 | Stopping | `Client.Cancel` (`internal/acp/client.go`), and `acpChat.Close` (`internal/chat/acphost.go`) for the process | Nothing |
-| A message while it works | Nothing: `acpChat.run` (`internal/chat/acphost.go`) sends one prompt at a time | Keep it for the next prompt, or cancel and prompt again |
-| MCP servers | `Client.NewSession` (`internal/acp/client.go`) takes servers run by a command | Servers over HTTP: `acp.MCPServer` (`internal/acp/types.go`) has no URL |
-| Model | `Client.SetModel` (`internal/acp/client.go`) | `acp.Session` (`internal/acp/types.go`) reads `models`, which OpenCode no longer sends: its models come in `configOptions` |
+| A message while it works | Nothing: `acpChat.run` (`internal/chat/acphost.go`) sent one prompt at a time | Keep it for the next prompt, or cancel and prompt again |
+| MCP servers | `Client.NewSession` (`internal/acp/client.go`) took servers run by a command | Servers over HTTP: `acp.MCPServer` (`internal/acp/types.go`) had no URL |
+| Model | `Client.SetModel` (`internal/acp/client.go`) | `acp.Session` (`internal/acp/types.go`) read `models`, which OpenCode no longer sends: its models come in `configOptions` |
 | Effort, limit of turns | Nothing | Per agent, or done without |
-| Permissions | `Handlers.Permission` (`internal/acp/client.go`) answers each request | A refusal ends the turn in OpenCode: rules go in the agent's configuration |
+| Permissions | `Handlers.Permission` (`internal/acp/client.go`) answered each request | A refusal ends the turn in OpenCode: rules go in the agent's configuration |
 | Structured answer | Nothing | Ask for a JSON block, check it against the schema, and ask once more when it fails |
-| Tokens and cost | Nothing: `Client.PromptBlocks` (`internal/acp/client.go`) reads only `stopReason`; `ACPReader.Update` (`internal/chat/acp.go`) leaves out `usage_update` | Read both |
+| Tokens and cost | Nothing: `Client.PromptBlocks` (`internal/acp/client.go`) read only `stopReason`; `ACPReader.Update` (`internal/chat/acp.go`) left out `usage_update` | Read both |
 | The plan's limits | Nothing | Per agent; without them, a failed run is a failed run |
-| Signed out | `loginNeeded` (`internal/chat/acphost.go`) reads the error -32000 | Give it as `ErrSignedOut` (`internal/agent/agent.go`) does |
+| Signed out | `loginNeeded` (`internal/chat/acphost.go`) read the error -32000 | Give it as `ErrSignedOut` (`internal/agent/agent.go`) does |
 
 ### What was tried
 
-A probe built on `internal/acp` ran each agent as the factory would run a step: a process per run, a clean environment,
-a home of its own and nobody to answer. The repository was a Go package of one function with a failing test.
+A probe built on `internal/acp`, while kamar had it, ran each agent as the factory would run a step: a process per run,
+a clean environment, a home of its own and nobody to answer. The repository was a Go package of one function with a
+failing test.
 
 #### OpenCode 1.19.6
 
 | Probe | What came of it |
 | --- | --- |
-| `Client.Initialize` (`internal/acp/client.go`) as kamar has it | Refused: `Invalid params (-32602)`, for `clientInfo.version`. The rest ran with a version put in by the probe |
+| `Client.Initialize` (`internal/acp/client.go`) as kamar had it | Refused: `Invalid params (-32602)`, for `clientInfo.version`. The rest ran with a version put in by the probe |
 | Several started at once in a home it never used | Four at once, tried in two new homes: in each, one of them died before it answered, one while it created a table of its database and the other with `database is locked`. Started alone, or once the database was there, all of them answered |
 | The task: fix the function, run the tests, commit, end with a `Verified:` line | Done three times with its default model, `opencode/big-pickle`, in 34, 33 and 36 s and 9, 9 and 10 tool calls: tests pass, one commit with a message that says what changed, the test untouched, the line there. It asked for no permission: by default it runs everything in its folder |
 | Going on in that session from another process | `session/load` replayed the history, and it knew the file and the commit without tools. The answer took 67 s, and 5 s the other two times |
@@ -188,7 +192,7 @@ Whether it can do a task, its permissions, its models and its usage are still to
 ```go
 // Executor runs a step of the factory with a coding agent.
 type Executor interface {
-	// Name is the agent's, as the conversations name their provider: claude, codex, opencode.
+	// Name is the agent's: claude, codex, opencode.
 	Name() string
 	// Can says what the agent does by itself, for the factory to do the rest or refuse the step before it starts.
 	Can() Can
@@ -206,7 +210,7 @@ that may be unknown. What an executor has to hold:
   variables and the agent's login, never another agent's. The factory's settings go in without writing in the worktree.
 - **Following the session.** The id reaches the factory before the work starts. A session goes on by its id from another
   process on the same computer. The log holds the agent's lines with a first one that names the executor, so that the
-  reader picks how to read them; the events shown are those of `internal/chat`.
+  reader picks how to read them; the events shown are those of `internal/sessionlog`.
 - **Permissions.** Two kinds of access, not lists of tools: a writer changes the step's folders and runs commands, never
   `git push`; a reader changes nothing and runs only the commands listed. A refusal goes back to the agent, which goes
   on. An executor that cannot hold an access says so in `Can`, and kamar does not give it that role.
@@ -246,9 +250,12 @@ may reach, `sandbox.network.allowedDomains`, in those same settings. Once step 2
 and gives it in the `Step`, and Claude Code's executor writes it in the settings. Its steps 5 and 7 and step 1 here wait
 for nothing of the other plan.
 
-1. **Have the ACP client open today's OpenCode.** Send `clientInfo.version`, and read the models from `configOptions`
-   when `models` is missing. *Done when* a conversation of the app with OpenCode 1.19.6 answers and its model can be
-   chosen, and a test with an agent that refuses a client with no version fails without the change.
+1. **Bring the ACP client back, and have it open today's OpenCode.** `internal/acp`, the part of `startACP`
+   (`internal/chat/acphost.go`) that starts the process and `ACPReader` (`internal/chat/acp.go`), from `aa2d0fdc` and
+   with nothing of a conversation. It sends `clientInfo.version`, and reads the models from `configOptions` when
+   `models` is missing. *Done when* a test with an agent that speaks ACP opens a session, has its id before the work,
+   reads its updates and its answer, and cancels a turn; one with an agent that refuses a client with no version fails
+   without that change; and OpenCode 1.19.6 answers a prompt through it with a model chosen for it.
 2. **Put the interface in, with Claude Code as its only executor.** `Factory.Runner` and `Strange.Runner` become the
    interface; the tool names, rules and settings move into Claude Code's. *Done when* no file of `internal/factory` or
    `internal/strange` names a tool or a flag of Claude Code, and a test shows that `claude` gets the same arguments as
@@ -295,14 +302,16 @@ for nothing of the other plan.
 
 The core is from an issue to a pull request that passes your tests, with an independent review, a trial with evidence
 and figures. It was chosen on 2026-12-21 over three others: the same with the brain in, with the brain and the
-conversations in, and with neither the planner nor the following of the pull request. Everything else is a module: it
-is there, it can be turned on, and while it is off it launches no agent, asks nothing of GitHub and shows nothing.
+conversations the app had then in, and with neither the planner nor the following of the pull request. Everything else
+is a module: it is there, it can be turned on, and while it is off it launches no agent, asks nothing of GitHub and
+shows nothing.
 
 ### What is core
 
 | Piece | What does it today | What stays to adjust it |
 | --- | --- | --- |
 | The queue and the pause by the plan | `Worker.Run` (`internal/queue/queue.go`), `Limits.Wait` (`internal/plan/plan.go`), `Autostart.Run` (`internal/queue/autostart.go`) | `autostart`; `--agents`, `--pause-5h` and `--pause-week` of `newServeCmd` (`cmd/kamar/serve.go`) |
+| The ideas, and kamar's own issues | `addIdea` and `createIssue` (`internal/mcp/own.go`), `Server.AddIdea` (`internal/api/ownissues.go`) | Nothing |
 | The planner of an issue | `Factory.plan` (`internal/factory/plan.go`) | `linear.plan` and `github.plan`, for the issues of each, read by `Linear.Plans` (`internal/config/config.go`) |
 | Implementing, in rounds | `Factory.runTask` and `Factory.implement` (`internal/factory/factory.go`) | `rounds`, `agents` |
 | Your tests | `Factory.runGates` (`internal/factory/factory.go`); `Server.DetectMissing` (`internal/api/suggest.go`) proposes them for a repository with none | `gates`, `setup`, `deps` and `ready` of the repository |
@@ -312,6 +321,9 @@ is there, it can be turned on, and while it is off it launches no agent, asks no
 | Following it until it merges | `Watcher.Sync` (`internal/watch/watch.go`); `Watcher.Follow`, `Watcher.fixCI` and `Watcher.fixBase` (`internal/watch/follow.go`); `Watcher.checkBases` (`internal/watch/basemoved.go`) | `ci_fix`, `automerge`, `--watch` |
 | The figures | `metrics.Weekly` (`internal/metrics/metrics.go`), given by `getMetrics` (`internal/mcp/metrics.go`), with what mended each pull request after it merged, which `Watcher.AfterMerge` (`internal/watch/aftermerge.go`) counts | Nothing |
 | The app and the MCP server | `Server.ServeListener` and `Server.Handler` (`internal/api/api.go`), `Server.Handle` (`internal/mcp/mcp.go`) | `--listen`, `notify` |
+
+The ideas and kamar's own issues came in after the core was chosen. They go in it as what a task starts from, beside the
+issues of GitHub and Linear, and they launch no agent.
 
 Four things are neither, as they start nothing until the user sets them up, and need no switch: other computers, which
 ask for work with `remote.Worker` (`internal/remote/worker.go`) once connected; Claude Code's Remote Control, which
@@ -333,7 +345,6 @@ One block in `kamar.yaml`, with one key for each module:
 
 ```yaml
 modules:
-  conversations: false
   pages: false
   brain: false
   librarian: false        # needs brain
@@ -346,34 +357,35 @@ modules:
 
 | Module | What it does today | How it is turned off today | What no longer starts when it is off |
 | --- | --- | --- | --- |
-| `conversations` | Talks with an agent from the app: `Server.RunChats` (`internal/api/chats.go`), `chat.Host` (`internal/chat/host.go`), and `remote.Chats.Run` (`internal/remote/chats.go`) on each computer | It cannot. `chat`, `config.Chat` (`internal/config/config.go`), only sets its limits | `Server.settleChats` and `Server.watchChats` (`internal/api/chats.go`), which `Server.ServeListener` (`internal/api/api.go`) starts; the agents of `Host.Start` (`internal/chat/host.go`); the computers' polling; the `/api/chats` routes |
-| `pages` | Keeps the pages an agent publishes for the user to see and comment on: `publishPage`, `listPages` and `pageComments` (`internal/mcp/pages.go`), and `Server.page`, `Server.commentPage` and `Server.pageFile` (`internal/api/pages.go`). `Factory.runTask` (`internal/factory/factory.go`) tells the agent of every task, but one that only reports, of them with `pagesNote`, `Factory.writeMCP` (`internal/factory/mcp.go`) gives it kamar's MCP server for them alone, and its pull request links them with `Factory.pages` (`internal/factory/publish.go`) | It cannot | The three tools, the `/api/pages` and `/p/` routes and the section; `pagesNote` in the prompts, and `kamar mcp` beside the agent of each task, which has no other use; the links in the pull request; and what `Server.instructionsFor` (`internal/mcp/mcp.go`) says of pages to a conversation |
-| `brain` | Gives notes to each task, `Strange.NotesFor`, `Strange.BrainFor` (`internal/strange/learn.go`) and `Strange.DecisionsFor` (`internal/strange/decisions.go`); has it learn, `Factory.learn` (`internal/factory/learn.go`); reviews what it learned, `Factory.reviewNotes` (`internal/factory/notereview.go`) and `Strange.KeepReviewed` (`internal/strange/review.go`); and checks and fixes notes, `Strange.KeepBrain` (`internal/strange/maintain.go`) | In parts: `learn` and `review_notes`, read by `Config.Learns` and `Config.ReviewsNotes` (`internal/config/config.go`), `brain.off` and `prompt_notes.off`. None of them is read by `Strange.NotesFor` (`internal/strange/learn.go`), `Strange.DecisionsFor` nor `Strange.DecisionNotes` (`internal/strange/decisions.go`). Nor does the planner of a task from an issue go without: `Strange.BrainFor` (`internal/strange/learn.go`) gives it its project's notes also with `learn: false`, and `Factory.plan` (`internal/factory/plan.go`) writes them in a folder that `planPromptFor`, in the same file, names in its prompt. `brain.off` stops only `Strange.KeepBrain` (`internal/strange/maintain.go`) and the librarian: with it, `Strange.ReviewWaiting` (`internal/strange/review.go`) still has an agent settle the notes proposed, and writes them | Those loops; the runs of learn, consolidate and notes, three fewer at most for each task; the notes in the prompts, those of the briefs included; the planner's folder of notes, on the server and in what `Server.getReady` (`internal/api/readying.go`) sends a connected computer, with what its prompt says of it and of the brain; the hook of `Factory.fileHookFor` (`internal/factory/filenotes.go`); the sync of `keepBrain` (`cmd/kamar/worker.go`); what `kamar hook` answers of the brain (`cmd/kamar/hook.go`); and the alert of a reviewer of the notes that fails again and again, `Strange.stopReviewer` (`internal/strange/rest.go`), with one raised before, which `Strange.reviewerOff` (`internal/strange/rest.go`) takes away today with `review_notes: false`. In a repository linked with `kamar link` (`newLinkCmd`, `cmd/kamar/link.go`), Claude Code itself reads and writes the brain, as its `autoMemoryDirectory` points there: kamar takes that setting out while the module is off, and Claude Code goes back to its own memory |
+| `pages` | Keeps the pages an agent publishes for the user to see and comment on: `publishPage`, `listPages` and `pageComments` (`internal/mcp/pages.go`), and `Server.page`, `Server.commentPage` and `Server.pageFile` (`internal/api/pages.go`). `Factory.runTask` (`internal/factory/factory.go`) tells the agent of every task, but one that only reports, of them with `pagesNote`, `Factory.writeMCP` (`internal/factory/mcp.go`) gives it kamar's MCP server for them alone, and its pull request links them with `Factory.pages` (`internal/factory/publish.go`) | It cannot | The three tools, the `/api/pages` and `/p/` routes and the page of the app that shows one, `PageWhole` (`ui/src/pages/PagesPage.tsx`); `pagesNote` in the prompts, and `kamar mcp` beside the agent of each task, which has no other use; and the links in the pull request |
+| `brain` | Gives notes to each task, `Strange.NotesFor`, `Strange.BrainFor` (`internal/strange/learn.go`) and `Strange.DecisionsFor` (`internal/strange/decisions.go`); has it learn, `Factory.learn` (`internal/factory/learn.go`); reviews what it learned, `Factory.reviewNotes` (`internal/factory/notereview.go`) and `Strange.KeepReviewed` (`internal/strange/review.go`); checks and fixes notes, `Strange.KeepBrain` (`internal/strange/maintain.go`); and writes again those the user corrects, `Strange.KeepRewritten` (`internal/strange/words.go`) | In parts: `learn` and `review_notes`, read by `Config.Learns` and `Config.ReviewsNotes` (`internal/config/config.go`), `brain.off` and `prompt_notes.off`. None of them is read by `Strange.NotesFor` (`internal/strange/learn.go`), `Strange.DecisionsFor` nor `Strange.DecisionNotes` (`internal/strange/decisions.go`). Nor does the planner of a task from an issue go without: `Strange.BrainFor` (`internal/strange/learn.go`) gives it its project's notes also with `learn: false`, and `Factory.plan` (`internal/factory/plan.go`) writes them in a folder that `planPromptFor`, in the same file, names in its prompt. `brain.off` stops only `Strange.KeepBrain` (`internal/strange/maintain.go`) and the librarian: with it, `Strange.ReviewWaiting` (`internal/strange/review.go`) still has an agent settle the notes proposed, and writes them, and so does `Strange.KeepRewritten` (`internal/strange/words.go`) with those the user corrects | Those loops; the runs of learn, consolidate and notes, three fewer at most for each task; the notes in the prompts, those of the briefs included; the planner's folder of notes, on the server and in what `Server.getReady` (`internal/api/readying.go`) sends a connected computer, with what its prompt says of it and of the brain; the hook of `Factory.fileHookFor` (`internal/factory/filenotes.go`); the sync of `keepBrain` (`cmd/kamar/worker.go`); what `kamar hook` answers of the brain (`cmd/kamar/hook.go`); and the alert of a reviewer of the notes that fails again and again, `Strange.stopReviewer` (`internal/strange/rest.go`), with one raised before, which `Strange.reviewerOff` (`internal/strange/rest.go`) takes away today with `review_notes: false`. In a repository linked with `kamar link` (`newLinkCmd`, `cmd/kamar/link.go`), Claude Code itself reads and writes the brain, as its `autoMemoryDirectory` points there: kamar takes that setting out while the module is off, and Claude Code goes back to its own memory |
 | `librarian` | Tidies the brain once a day: `Strange.KeepLibrary` (`internal/strange/librarian.go`) | `librarian.off`, or `brain.off`: `Strange.LibrarianDue` (`internal/strange/librarian.go`) reads both | That loop and its agents |
-| `briefs` | Explains every pull request, whoever wrote it: `Watcher.BriefNext` (`internal/watch/watch.go`) with `Factory.Brief` (`internal/factory/brief.go`); answers their decisions: `Server.DecideAllAlone` (`internal/api/pulldecisions.go`); and prepares the review of the inbox when asked: `Factory.ReviewInbox` (`internal/factory/inboxreview.go`) | By repository, `briefs: ask`, read by `Automatic` (`internal/watch/watch.go`); and `pull_decisions.mode: off` | Those agents, and the pass over decisions of `watchEvery` and `decideEvery` (`cmd/kamar/watch.go`). `Watcher.Sync` (`internal/watch/watch.go`) goes on, since `Watcher.baseMoved` (`internal/watch/basemoved.go`) needs the files others merged. With `releases` on, nobody looks at the risks of the next release, and no notice tells of a high one: the rules say what kamar says then |
+| `briefs` | Explains every pull request, whoever wrote it: `Watcher.BriefNext` (`internal/watch/watch.go`) with `Factory.Brief` (`internal/factory/brief.go`), and answers their decisions: `Server.DecideAllAlone` (`internal/api/pulldecisions.go`) | By repository, `briefs: ask`, read by `Automatic` (`internal/watch/watch.go`); and `pull_decisions.mode: off` | Those agents, and the pass over decisions of `watchEvery` and `decideEvery` (`cmd/kamar/watch.go`). `Watcher.Sync` (`internal/watch/watch.go`) goes on, since `Watcher.baseMoved` (`internal/watch/basemoved.go`) needs the files others merged. With `releases` on, nobody looks at the risks of the next release, and no notice tells of a high one: the rules say what kamar says then |
 | `releases` | Reads what shipped, `Watcher.releases`, and writes its notes, `Watcher.NotesNext` (`internal/watch/watch.go`); and tells what is not deployed, `Server.releaseNews` (`internal/api/releasenews.go`) | Its notices only: `notify.release`, and `release.notify` of the repository. The notes go by `briefs` | The three, with the fetch of tags in `Watcher.releases` (`internal/watch/watch.go`). `Watcher.ci` (`internal/watch/ci.go`), which asks GitHub for the runs of Actions of the main branch, only if `automations` is off too: the rules say why |
 | `automations` | Scheduled tasks, `Schedules.Run` (`internal/queue/schedules.go`), and guards on CI, error trackers and idle pull requests, `guard.Runner.Run` (`internal/guard/guard.go`) | One by one. The two loops pass even with none | The two loops, and the reads of the error trackers. `Watcher.ci` (`internal/watch/ci.go`), which the guard on CI reads, only if `releases` is off too |
 | `claude_code_mod` | Draws kamar in the Claude Code app: `plugin/hooks/mod.tsx`, written with the plugin's skills and hooks by `writePlugin` (`cmd/kamar/plugin.go`) | Each part in the plugin's options (`userConfig`, `plugin/.claude-plugin/plugin.json`), or without the whole plugin | `kamar plugin install` leaves the mod out and keeps the MCP server and the skills, so no session starts `kamar feed` (`newFeedCmd`, `cmd/kamar/feed.go`). Claude Code 2.1.354 reads a plugin added from a folder, as `installPlugin` (`cmd/kamar/plugin.go`) adds kamar's, right there: with a toy one, a file taken out was gone in the next session with the same version. What counts is that kamar writes the folder again |
 | `desktop_app` | Offers the Windows app: `Server.desktopApp` and `Server.downloadDesktopApp` (`internal/api/api.go`) | It cannot | Nothing runs on the server for it; the app is no longer offered. One already installed goes on |
 
-A module that is off also leaves the MCP server and the app. `Server.offered` (`internal/mcp/mcp.go`) gives the 58
-tools to every session today, whatever is in use; only the agent of a task gets fewer:
+A module that is off also leaves the MCP server and the app. `Server.offered` (`internal/mcp/mcp.go`) gives the 66 tools
+to every session today, whatever is in use; only the agent of a task gets fewer:
 
 | Module | Its tools | How many |
 | --- | --- | --- |
 | `automations` | `list_schedules`, `get_schedule`, `add_schedule`, `edit_schedule`, `switch_schedule`, `run_schedule`, `delete_schedule`, `list_guards`, `get_guard`, `add_guard`, `edit_guard`, `switch_guard`, `delete_guard`, `list_runs`, `investigate_error` | 15 |
 | `releases` | `list_releases`, `get_next_release`, `take_release`, `drop_release`, `check_release_item` | 5 |
-| `conversations` | `chapter`, `next_step`, `show`, `show_file` | 4 |
 | `pages` | `publish_page`, `list_pages`, `get_page_comments` | 3 |
 | `brain` | `search_notes`, `read_note` | 2 |
 | `briefs` | `answer_pull_decision` | 1 |
 
-The core keeps 28:
+The core keeps 40:
 
 - Tasks: `add_task`, `edit_task`, `start_task`, `set_start`, `set_machine`, `cancel_task`, `answer_task`,
   `publish_task`, `list_tasks`, `get_task`, `follow`, `unfollow`, `following` and `list_issues`.
+- Ideas and kamar's own issues: `add_idea`, `list_ideas`, `edit_idea`, `drop_idea`, `create_issue`, `get_issue`,
+  `edit_issue`, `order_issue`, `drop_issue` and `start_issue`.
 - What is going on: `status`, `what_happened`, `list_pulls`, `get_pull`, `get_metrics` and `retry_alert`.
 - Repositories and settings: `list_repos`, `add_repo`, `edit_repo`, `get_settings`, `set_setting` and `set_account`.
+- Computers: `pause_machine` and `resume_machine`.
 - Proposals: `get_proposal` and `decide_proposal`.
 
 Two of them look like a module's and are not. A report proposes issues with the proposals (`Strange.Reported`,
@@ -381,8 +393,9 @@ Two of them look like a module's and are not. A report proposes issues with the 
 request whose base moved (`Watcher.checkFailed` and `Watcher.noComputer`, `internal/watch/basemoved.go`), and that of
 the reviewer of the notes, which goes with `brain` (`Strange.stopReviewer`, `internal/strange/rest.go`).
 
-In the app, `sections` (`ui/src/sections.ts`) always lists six. Now, tasks and pull requests are the core's; schedules
-and guards go with `automations`, and pages with `pages`.
+In the app, `appPages` (`ui/src/app/pages.ts`) always lists six. The board, the pull requests, the history and the
+figures are the core's; what is automatic goes with `automations`, and the brain with `brain`. The pages an agent
+published have no place of their own there: the history opens each one, and that goes with `pages`.
 
 ### Rules
 
@@ -418,7 +431,7 @@ and guards go with `automations`, and pages with `pages`.
   would where kamar worker does not run, the case `newWorkerUpdateCmd` (`cmd/kamar/worker.go`) is there for. That
   session goes on as it started, and the next one has the change. They touch only what kamar wrote, put nothing where it
   was not, and keep what they took out, to put back that alone.
-- **Turning a module off deletes nothing.** Its notes, conversations and schedules are there when it comes back.
+- **Turning a module off deletes nothing.** Its notes, pages and schedules are there when it comes back.
 - **The old switches stay**, to adjust a module that is on. One that turned something off still does.
 - **What needs a module that is off says so.** `librarian` needs `brain`. `automerge: safe` needs `briefs`, because
   `missing` (`internal/watch/automerge.go`) asks for a brief with no new risks. Settings refuses a change that leaves
@@ -448,8 +461,8 @@ and guards go with `automations`, and pages with `pages`.
   - The repository's `briefs` setting still says whose notes are written with nobody asking, as an old switch that
     turned something off still does: those of a private repository, unless it says `ask`, and of a public one only with
     `auto`, since anyone may write there what the agent reads. Its text in Settings says that it is then for the notes
-    alone. The rest are written only when something calls the route of `Server.writeNotes`
-    (`internal/api/releases.go`), as today, which no page of the app does: it has none for the releases.
+    alone. The rest are written only when the user asks for them in the panel of a release, `Release`
+    (`ui/src/app/ThingPanel.tsx`), which calls `Server.writeNotes` (`internal/api/releases.go`), as today.
   - They wait for no brief, and use none written before.
   - The agent gets the title and the description of each pull request, which `releaseTemplate`
     (`internal/factory/release.go`) already falls back to for one with no brief, and is told to give no risks but those
@@ -465,7 +478,8 @@ and guards go with `automations`, and pages with `pages`.
   - No brief is used, not even one written before, and no notice tells of a high risk. With the risks of some pull
     requests and not of others, the list would look whole. What shipped is told without them too: `Server.releaseView`
     (`internal/mcp/tools.go`), for `list_releases` and `what_happened`, and `kamar releases` (`newReleasesCmd`,
-    `cmd/kamar/watch.go`) give today what each pull request does and why, from its brief, and then only its title.
+    `cmd/kamar/watch.go`) give today what each pull request does and why, from its brief, and then only its title. So
+    does the panel of a release in the app, by `Server.release` (`internal/api/releases.go`).
   - kamar says so. `get_next_release`, the `next_releases` of `what_happened` and every notice of a next release say
     that nobody looked at its risks because `briefs` is off, and not an empty list, which reads as no risks. Settings
     says it as the user turns `briefs` off with `releases` on, and kamar as it starts with a kamar.yaml written by hand.
@@ -508,88 +522,83 @@ Each is one task, in this order. None depends on the steps of the first plan. Th
    worker connected to a server shows that it hears of a module turned off in its next request for work, in its next
    task and in the next session of Claude Code, still knows it after starting again with the server away, and takes
    every module as on from a server that does not say.
-3. **Take what the core's pages say of a module away with it.** Before its tools, routes and fields, which those pages
-   read: with the fields taken out first, some would not be drawn at all, and a new installation has the modules off
-   from the first step. This was tried on 2026-12-28, drawing them with made-up answers that lack the fields the sixth
-   step takes out. Without `brief_status`, the list of pull requests and the page of each fail in `BriefGlyph`
-   (`ui/src/components/work/Status.tsx`). Without the `counts` of `learn` and `notes`, the settings of the agents fail
-   in `weekText`, `figures` and `explain` (`ui/src/pages/settings/Agents.tsx`). Others are drawn and say something
-   false: a merged pull request with no `released_in` reads «Not in production yet» (`ui/src/strings/pulls.ts`), with
-   the release as what comes next; the panel of one with no brief, that kamar has not briefed it yet
-   (`ui/src/strings/work.ts`); and the inbox says «no CI» (`ui/src/strings/work.ts`) of repositories that have it, once
-   `status` gives no `ci`.
+3. **Take what the core's pages say of a module away with it.** Before its tools and its fields, as a new installation
+   has the modules off from the first step, and its app would speak of them until the last one. The app draws most of
+   its pages from one answer the server makes for each: `Server.getBoard` (`internal/api/board.go`), `Server.getPrs`
+   (`internal/api/prs.go`), `Server.getHistory` (`internal/api/history.go`), `Server.getPerformance`
+   (`internal/api/performance.go`) and `Server.settingsWindow` (`internal/api/settings_window.go`). The panel of a piece
+   of work comes from `Server.getWork` (`internal/api/work.go`), with what `get_task` and `get_pull` answer in it.
 
-   So every page of the core goes by the modules that are on, which `status` gives since the first step, and not by a
-   field that is missing. It asks for no route of one that is off: today `useInbox` (`ui/src/pages/NowPage.tsx`) reads
-   the decisions and the conversations, and `useSidebar` (`ui/src/data/useSidebar.ts`) the schedules and the guards too.
-   And the settings of a module that is off are not offered, but for the one that turns it on.
-   - `releases`: `Side` (`ui/src/pages/PullPage.tsx`) gives a merged pull request no next step and no line of
-     production, and `AloneQuick` (`ui/src/pages/NowPage.tsx`) no such line either. `Notifications`
-     (`ui/src/pages/settings/Notifications.tsx`) does not offer the notices of a release. In the settings of a
-     repository, `General` (`ui/src/pages/settings/RepoPage.tsx`) offers neither the notice of its next release nor how
-     it reaches production, `Head`, in the same file, does not say it, and the tab of `Deploy`, there too, is not there.
-   - `briefs`: `PullPage` and `Side` (`ui/src/pages/PullPage.tsx`) say nothing of a brief, neither that there is none
-     nor how fresh it is, nor offer to ask for one with `AskBrief`, in the same file. Nor do the rows of `PullRow`
-     (`ui/src/components/work/PullRow.tsx`) nor the panels `PullQuick` and `AloneQuick` (`ui/src/pages/NowPage.tsx`).
-     The title and the description of the pull request take the place of the brief. On the page of a task, `Summary`
-     (`ui/src/pages/TaskPage.tsx`) says what it did by its reviewer's summary, as today with no brief. `Alone`
-     (`ui/src/pages/NowPage.tsx`) lists what a pull request has to meet to merge by itself and takes for met what is not
-     missing, so the brief leaves its list and its count. In the settings of a repository, `AutoMerge`
-     (`ui/src/pages/settings/RepoPage.tsx`) does not list a brief with no new risks among the conditions: it says that
-     merging by itself needs the module, as the rule above does. `General`, in the same file, keeps the `briefs` setting
-     only with `releases` on, for the notes. And `Factory` (`ui/src/pages/settings/Factory.tsx`) offers neither how many
-     briefs a day, nor how long one waits, nor who answers their decisions. The review of the inbox goes with the
-     module: `NowPage` (`ui/src/pages/NowPage.tsx`) has no button to it, its address gives the inbox, and `InboxReview`
-     (`ui/src/pages/settings/Others.tsx`) is not among the settings.
-   - `releases` and `automations`, with both off: `groupsOf` (`ui/src/pages/NowPage.tsx`) does not say «no CI» of any
-     repository, as kamar does not look.
-   - `brain`: `Summary` (`ui/src/pages/TaskPage.tsx`) has nothing of what the task learned, and `Performance`
-     (`ui/src/pages/settings/Performance.tsx`) no tab of the notes.
-   - `automations`: `Trackers` (`ui/src/pages/settings/Connections.tsx`) is not among the settings.
-   - `conversations`: `AccountsOf` (`ui/src/pages/settings/Accounts.tsx`) and `ChatsOf`
-     (`ui/src/pages/settings/Computers.tsx`) do not speak of the account of the conversations, and `CommandPalette`
-     (`ui/src/components/CommandPalette.tsx`) neither finds them nor starts one.
-   - The agents, in the settings: `Agents` (`ui/src/pages/settings/Agents.tsx`) lists none of a module that is off,
-     `briefs` with its own and `notes` with `brain`, and the address of the page of one gives the list; and `AgentRuns`
-     (`ui/src/pages/settings/Factory.tsx`) offers no model nor effort for those two, nor for `fix_notes` with `brain`
-     off nor `librarian` with its own. `learn` stays in both, as the text of a pull request is written with it,
-     `RunDescribe` (`internal/factory/runs.go`): with `brain` off its name and its figures speak of that text, and of no
-     note. `strange` stays in `AgentRuns`, as it also reads a new repository, `RunDetect` (`internal/factory/runs.go`).
+   So a module that is off leaves those answers, and `Server.frame` (`internal/api/frame.go`), which every page has,
+   says which are on, for what the app says by itself when a field is missing. As the code is today, some of it would be
+   false. `Shipping.Of` (`internal/mcp/shipping.go`), which the board, the pull requests, the history and the figures go
+   by, says that what merged after the last release kamar has waits for the next one, and with `releases` off none is
+   recorded: all of it would read «To be released» (`ui/src/strings/prs.ts`) for ever. Of a pull request with no brief,
+   `Facts` (`ui/src/app/WorkParts.tsx`) says that its risk is «Not read yet» (`ui/src/strings/detail.ts`).
 
-   The texts of the settings are not the app's but the server's: `Opt` (`ui/src/pages/settings/Opt.tsx`) shows those of
-   `Options` (`internal/settings/options.go`) and `agentTexts` (`internal/settings/agents.go`), which reach it through
-   `Server.settingOptions` (`internal/api/settings.go`), and `getSettings` (`internal/mcp/settings.go`) gives the same
-   to `get_settings`. So this catalogue says which module each setting is of: with it off, neither the route nor the
-   tool gives the setting, but for the one that turns the module on, and `set_setting` answers which module that is. The
+   - `releases`: `Shipping.Of` (`internal/mcp/shipping.go`) says of every merged pull request that it merged, and no
+     more. So the lines of `lineOf` (`ui/src/app/Prs.tsx`) and the cards of `EndedAs` (`ui/src/app/BoardBits.tsx`) say
+     neither that one is in production nor that it is to be released, and `Filters` (`ui/src/app/History.tsx`) offers
+     neither. In the figures, `performanceWork.time` (`internal/api/performance.go`) counts to the merge and not to
+     production, and `Performance` (`ui/src/strings/perf.ts`) says so. In the settings of a repository, `Rest`
+     (`ui/src/app/ProjectRest.tsx`) has no group of production.
+   - `briefs`: the panel of a pull request has its description in the place of the brief, as `Summary`
+     (`ui/src/app/WorkParts.tsx`) does today with none, and that of a task what its agent said. `Facts`, in the same
+     file, has no risk, `Before` only the pull requests that touch the same files, and `Decisions` nothing; `AskBrief`
+     (`ui/src/app/PullParts.tsx`) does not offer one, `lineOf` (`ui/src/app/Prs.tsx`) has no sentence of it, and no card
+     has a `Risk` (`ui/src/app/BoardBits.tsx`). `inboxReads.waits` (`internal/api/waits.go`) puts no decision of a pull
+     request among what waits for the user. In the settings of a repository, `Alone` (`ui/src/app/Projects.tsx`) does
+     not list a brief with no new risks among the conditions: it says that merging by itself needs the module, as the
+     rule above does; and `Rest` (`ui/src/app/ProjectRest.tsx`) keeps the `briefs` setting only with `releases` on, for
+     the notes.
+   - `brain`: the panel of a task has no `Notes` (`ui/src/app/WorkParts.tsx`), neither those its agent was given nor
+     those it learned; `Search` (`ui/src/app/Search.tsx`) neither looks for notes nor says it does; and
+     `PerformancePage` (`ui/src/app/Performance.tsx`) has no way to whether the notes serve.
+   - `automations`: `Search` (`ui/src/app/Search.tsx`) asks for neither the schedules nor the guards; `Stopped`
+     (`ui/src/app/NewShell.tsx`) counts no guard; and `Connections` (`ui/src/app/SettingsConnections.tsx`) has no
+     `Trackers`, in the same file.
+   - The agents: `historyReads.agentsOf` (`internal/api/performanceagents.go`), which `Agents` (`ui/src/app/Agents.tsx`)
+     draws, has no row of `briefs` with its module off, nor of `notes` with `brain` off, but in a week that paid for
+     them. The settings offer no model nor effort for those two, nor for `fix_notes` with `brain` off nor `librarian`
+     with its own. `learn` stays in both, as the text of a pull request is written with it, `RunDescribe`
+     (`internal/factory/runs.go`): with `brain` off its name and its figures speak of that text, and of no note.
+     `strange` stays in the settings, as it also reads a new repository, `RunDetect` (`internal/factory/runs.go`).
+
+   The texts of the settings are the server's: `rowsOf` (`ui/src/app/settingsRows.ts`) draws those of `Options`
+   (`internal/settings/options.go`) and `agentTexts` (`internal/settings/agents.go`), which `settingsSeen.setting`
+   (`internal/api/settings_window.go`) gives it, and `getSettings` (`internal/mcp/settings.go`) gives the same to
+   `get_settings`. So this catalogue says which module each setting is of: with it off, neither the window nor the tool
+   gives the setting, but for the one that turns the module on, and `set_setting` answers which module that is. The
    settings of the core whose texts speak of modules stay, and name only those that are on, in both languages. They are
-   the model and the effort of `strange`, today of «the review of the inbox, the notes of a release and the reading of a
-   new repository»; those of `learn`, with what a task learned; `strange.language`, with the briefs, the notes and the
-   pages of releases; `strange.zone`, with the librarian and the scheduled tasks; `notify.off`, with the notices of
-   conversations, releases and guards; and `oom_score_adj` and `update.max_hold`, with the conversations.
+   the model and the effort of `strange`, today of «the notes of a release and the reading of a new repository»; those
+   of `learn`, with what a piece of work learned; `strange.language`, with the briefs, the notes and the pages of the
+   releases; `strange.zone`, with the librarian and the scheduled tasks; `notify.off`, with the releases and the guards;
+   `notify.on.question` and `notify.on.pull`, with the decisions of a brief; and `notify.on.report`, with the scheduled
+   tasks and the guards. The texts the app has of its own beside them go the same way, such as the names of the groups
+   of `rowsOf`.
 
-   What already happened keeps its name, whatever is on: the origin of a task, in `Origin`
-   (`ui/src/components/work/Origin.tsx`); the runs of its session, in `TaskSession`
-   (`ui/src/components/work/TaskSession.tsx`); and what each part cost, in `Cost`
-   (`ui/src/pages/settings/Performance.tsx`) and `Runs` (`ui/src/components/work/Runs.tsx`), where those of `learn` and
-   `notes` have a line while a task of those weeks ran them, so that the parts add up to the total.
+   What already happened keeps its name, whatever is on: where a task came from, in `From` (`ui/src/app/WorkParts.tsx`);
+   the runs of its session, in `TaskSession` (`ui/src/components/work/TaskSession.tsx`); the releases, the failures a
+   guard ran again and the times the brain was gone through that the history has, in `eventOf`
+   (`ui/src/app/History.tsx`); and what each part cost, in `Cost` (`ui/src/app/Performance.tsx`), where `costOfWeek`
+   (`internal/api/performance.go`) adds what `learn` and `notes` spent in one part, so that the parts add up to the
+   total.
 
-   *Done when* tests of the app draw every page of the core, the settings of a repository in each of its tabs included,
-   with each module off alone and with all of them off, both with today's answers and without the fields the sixth step
-   takes out, nor the `ci` step 17 does, and in all of them: none fails, and none asks for a route of a module that is
+   *Done when* tests of the server and of the app draw every page of the core, the panel of a pull request and of a
+   task, and the settings of a repository, with what the server answers with each module off alone and with all of them
+   off, and also without the fields the sixth step takes out: none fails, and none asks for a route of a module that is
    off. The tests keep which texts of the app, and of that catalogue in both languages, are of which module, and none of
    a module that is off shows, in the app nor in `get_settings`, but for what the paragraph above keeps and the setting
-   of the notes of a release. That covers, among others: with `releases` off, the page and the panel of a merged pull
-   request, the notices and the settings of a repository; with `briefs` off, the pages of an open and of a merged pull
-   request, with a brief from before and with none, the page of its task, the rows, the panels, the list of `Alone`, the
-   button of the review of the inbox, and the settings of the agents, of a repository, of the factory and of that
-   review; with `brain` off, the page of a task that learned notes, the settings of the agents and the figures, with
-   weeks from before that paid for them; with `librarian` off alone, its model; with `briefs` and `releases` off, the
-   model and the effort of `strange`, which are offered and speak only of reading a new repository; and with `releases`
-   and `automations` off, the inbox with two pull requests of a repository that has CI. And with all on each is as
-   today.
+   of the notes of a release. That covers, among others: with `releases` off, a pull request that merged after the last
+   release recorded, on the board, in its list and in the history, the figures, and the settings of a repository; with
+   `briefs` off, the panels of an open and of a merged pull request, with a brief from before and with none, that of its
+   task, the board with a decision from before, and the settings of the agents and of a repository; with `brain` off,
+   the panel of a task that learned notes, the search and the figures, with weeks from before that paid for them; with
+   `librarian` off alone, its model; and with `briefs` and `releases` off, the model and the effort of `strange`, which
+   are offered and speak only of reading a new repository. And with all on each is as today.
 4. **Take the tools, the routes and the sections of a module away with it.** Those of `desktop_app` too,
    `Server.desktopApp` and `Server.downloadDesktopApp` (`internal/api/api.go`), which is all there is to turn off of it.
-   *Done when* with every module off `tools/list` gives the 28 tools of the core, a tool or a route of one that is off
+   *Done when* with every module off `tools/list` gives the 40 tools of the core, a tool or a route of one that is off
    answers which module to turn on, the app shows no link to it, and Settings does not offer the Windows app; and with
    all on, the list is today's.
 5. **Take the commands of a module away with it.**
@@ -639,9 +648,9 @@ Each is one task, in this order. None depends on the steps of the first plan. Th
      the `counts` and the `latest` (`AgentsOf`, `internal/metrics/agents.go`), which name the notes and today say
      `nothing` of a task that only described its pull request, and the `verdicts` (`ConfigsOf`,
      `internal/metrics/configs.go`). Their runs and what they cost stay.
-   - `librarian` and `conversations`: `librarian_runs` and `chat_plans` of `status`.
+   - `librarian`: `librarian_runs` of `status`.
 
-   What a task says of where it came from, a schedule, a guard or a conversation, stays: it is of the task.
+   What a task says of where it came from, a schedule or a guard, stays: it is of the task.
 
    *Done when*, with what every module kept from before, a guard that was stopped with its alert and an open pull
    request of a task among it: with all of them off the answers of `status`, `what_happened`, `list_pulls`, `get_pull`,
@@ -653,42 +662,41 @@ Each is one task, in this order. None depends on the steps of the first plan. Th
    a note an answer made. And the app draws the pages of the third step with what a server answers in each of those
    cases.
 7. **Take what kamar says of a module to an agent away with it.**
-   - The instructions `Server.instructionsFor` (`internal/mcp/mcp.go`) gives every session. They name tools, and also
-     tell what a module does: that kamar follows every release and «briefs each one», in `instructionsHead`, and how the
-     notes of the brain are settled, in `instructionsTail`, in the same file. So do the descriptions of tools that stay,
-     such as `list_pulls` and `get_pull` (`internal/mcp/tools.go`) of the brief. Each sentence goes with its module.
+   - The instructions `instructionsFor` (`internal/mcp/mcp.go`) gives every session. They name tools, and also tell what
+     a module does: that kamar follows every release, and has decisions of pull requests, in `instructionsHead`, and how
+     the notes of the brain are settled, in `instructionsTail`, in the same file. So do the descriptions of tools that
+     stay, such as `list_pulls` and `get_pull` (`internal/mcp/tools.go`) of the brief. Each sentence goes with its
+     module.
    - The skills of the plugin that serve the core too. `strange` (`plugin/skills/strange/SKILL.md`) names tools of
-     `automations`, `releases` and `brain`, and `investigate-error` (`plugin/skills/investigate-error/SKILL.md`)
-     searches the brain with `kamar note search` and proposes a note. They are the same files whatever is on, so they
-     say it for a session that has the brain or the tool. `maintain-brain` (`plugin/skills/maintain-brain/SKILL.md`) is
-     of the brain alone and leaves with it, in the steps of the plugin and of the skills; until then the commands it
-     uses say which module to turn on.
+     `automations`, `releases` and `brain`; `define-issue` (`plugin/skills/define-issue/SKILL.md`) has the session look
+     in the brain, with `search_notes` or `kamar note search`; and `investigate-error`
+     (`plugin/skills/investigate-error/SKILL.md`) searches it with `kamar note search` and proposes a note. They are the
+     same files whatever is on, so they say it for a session that has the brain or the tool. `maintain-brain`
+     (`plugin/skills/maintain-brain/SKILL.md`) is of the brain alone and leaves with it, in the steps of the plugin and
+     of the skills; until then the commands it uses say which module to turn on.
 
    *Done when* with every module off, the instructions to each kind of client are, whole, those of a text kept in the
-   repository, which speaks of no brief, release, page, conversation, schedule, guard nor note of the brain, and neither
-   do the descriptions of the 28; with all on, the instructions are today's; and with each module off alone, a test
-   finds no name of its tools or commands in the instructions nor in the descriptions of the tools left, nor in those
-   two skills outside what they say of a session that has them.
-8. **Turn off `conversations`.** *Done when* with it off no agent starts for a conversation, on the server or on a
-   connected computer, one that was open closes with a notice that says why, and it goes on once the module is back.
-9. **Turn off `pages`.** *Done when* with it off the prompt of a task says nothing of pages, its agent gets no MCP
+   repository, which speaks of no brief, release, page, schedule, guard nor note of the brain, and neither do the
+   descriptions of the 40; with all on, the instructions are today's; and with each module off alone, a test finds no
+   name of its tools or commands in the instructions nor in the descriptions of the tools left, nor in those three
+   skills outside what they say of a session that has them.
+8. **Turn off `pages`.** *Done when* with it off the prompt of a task says nothing of pages, its agent gets no MCP
    server when its repository has none of its own, and its pull request links none, for a task of the server and for one
-   of a connected computer; a conversation is not told of them; and the pages published before are there, with their
-   comments, once the module is back.
-10. **Turn off `librarian`, and what `brain` does by itself on the server.** The loops of `internal/strange` and their
-    alert. *Done when* no loop of `internal/strange` launches an agent in a day of a test's clock with `brain` off, and
-    only the librarian's does not with `librarian` off; and an alert of the reviewer of the notes from before is gone
-    from `status` and from the app.
-11. **Have a task go without `brain`.** *Done when* a test with a `claude` that counts its runs shows that those of a
+   of a connected computer; and the pages published before are there, with their comments, once the module is back.
+9. **Turn off `librarian`, and what `brain` does by itself on the server.** The loops of `internal/strange` and their
+   alert. *Done when* no loop of `internal/strange` launches an agent in a day of a test's clock with `brain` off, and
+   only the librarian's does not with `librarian` off; and an alert of the reviewer of the notes from before is gone
+   from `status` and from the app.
+10. **Have a task go without `brain`.** *Done when* a test with a `claude` that counts its runs shows that those of a
     task, from its issue to its pull request, are only plan, implement, verify, review and describe, and that its
     prompts carry no notes; the planner gets no folder of notes and its prompt names neither one nor the brain, on the
     server and on a connected computer, also with `learn` on; with the module off the figures give what describe cost by
     its own name, and not as the part of learn, where `costOf` (`internal/metrics/cost.go`) adds it today; and in a task
     that was running, `kamar note search` and the hook still answer from its copy until it ends.
-12. **Turn off what `brain` does by itself on a connected computer.** *Done when*, on one with a copy of the brain, it
+11. **Turn off what `brain` does by itself on a connected computer.** *Done when*, on one with a copy of the brain, it
     neither fetches nor sends notes, its tasks run no learn and get no hook of notes, a session of Claude Code gets
     none, and the copy is there, and syncs, once the module is back.
-13. **Take Claude Code's memory out of the brain while `brain` is off.** In the repositories linked to it, and in the
+12. **Take Claude Code's memory out of the brain while `brain` is off.** In the repositories linked to it, and in the
     user's own settings with `kamar link --global`: kamar takes out the `autoMemoryDirectory` that points to a folder of
     the brain, and only that one, which `kamar link --remove` does not look at today; keeps which it took out; and puts
     those back once the module is on. A session that was open goes on with the brain until it ends.
@@ -705,27 +713,27 @@ Each is one task, in this order. None depends on the steps of the first plan. Th
     brain, and does again once the module is back, while one the user pointed elsewhere or unlinked stays as it was; the
     same with the global link made in `~/.claude` while `claude_config` names another folder; and the same on a
     connected computer where no `kamar worker` runs, once a session has started after each change.
-14. **Have `briefs` work without `brain`.** *Done when*, with `briefs` on, `brain` off and a decision that goes against
+13. **Have `briefs` work without `brain`.** *Done when*, with `briefs` on, `brain` off and a decision that goes against
     a note: the prompt of the brief carries no notes; the question cites none, recommends leaving it and promises no
     note, in the app and by MCP; kamar alone leaves it, with no new round of the task; and an answer, the user's or
     kamar's, is kept and leaves no proposal.
-15. **Turn off `briefs`.** kamar keeps from this step on when it was turned off and when it came back, for step 19.
+14. **Turn off `briefs`.** kamar keeps from this step on when it was turned off and when it came back, for step 18.
     *Done when* with it off nobody's pull request gets a brief nor a decision, and the CI of a task's pull request that
     fails, or its conflict with the base, still sends its agent back; and the two times are kept, also when kamar.yaml
     was changed by hand while kamar was stopped, and with the module off since the start.
-16. **Turn off `automations`.** *Done when* with it off a schedule that was due makes no task, neither then nor all at
+15. **Turn off `automations`.** *Done when* with it off a schedule that was due makes no task, neither then nor all at
     once when the module comes back; no guard looks at anything nor reads an error tracker; and the guard on CI finds a
     main branch that broke while it was off once it is back.
-17. **Turn off `releases`.** *Done when* with it off a pass of the watcher fetches no tags and writes no notes, and no
+16. **Turn off `releases`.** *Done when* with it off a pass of the watcher fetches no tags and writes no notes, and no
     notice of a release goes out. With `automations` on, the pass still asks for the runs of Actions of the main branch
     and the guard on CI finds one that broke, also in a repository with a `release.branch`; with both off it does not
     ask, and `status` gives no `ci`. And a tag that came out with the module off, more than 14 days before it came back,
     is recorded on the first pass, and what it carries does not wait for the next release.
-18. **Write the notes of a release without `briefs`.** *Done when*, with `releases` on and `briefs` off, a release that
+17. **Write the notes of a release without `briefs`.** *Done when*, with `releases` on and `briefs` off, a release that
     just went out in a private repository gets its notes on the first pass, from the titles and descriptions of its pull
     requests and with no run of a brief; and that of a public one, or of one with `briefs: ask`, gets none until the
     route of `Server.writeNotes` (`internal/api/releases.go`) is called.
-19. **Tell of the next release, and of those before, without `briefs`.** *Done when*, with `releases` on, `briefs` off
+18. **Tell of the next release, and of those before, without `briefs`.** *Done when*, with `releases` on, `briefs` off
     and a pull request of the next release that has a brief from before with a high risk: no notice goes out for it; the
     notice of the week, `get_next_release` and `next_releases` say that nobody looked at the risks, give nothing of that
     brief and keep the whole checklist; `list_releases`, the `releases` of `what_happened` and `kamar releases` give the
@@ -735,7 +743,7 @@ Each is one task, in this order. None depends on the steps of the first plan. Th
     named beside what that brief says. No agent starts for either, while one merged a week ago with no brief gets it in
     a private repository, as today, and is named no more. In an installation where `briefs` was never off, with two like
     those, the answers and the notices are the ones of today.
-20. **Write the plugin by the modules.** `writePlugin` (`cmd/kamar/plugin.go`) leaves out the mod with
+19. **Write the plugin by the modules.** `writePlugin` (`cmd/kamar/plugin.go`) leaves out the mod with
     `claude_code_mod` off and the skill `maintain-brain` with `brain` off. The version it gives the plugin is today the
     plugin's own and kamar's, and `pluginStale` (`cmd/kamar/sessionrepo.go`) compares just that, so it would take a
     plugin with the old mod for a good one: the version names the modules left out too, and is today's with none, and
@@ -749,7 +757,7 @@ Each is one task, in this order. None depends on the steps of the first plan. Th
     same once kamar serve starts, when kamar.yaml was changed by hand while it was stopped; and the same on a connected
     computer where no `kamar worker` runs, in the session after the one that finds the change. A computer with no plugin
     of kamar's still has none.
-21. **Write the skills of the other agents by the modules.** Codex, OpenCode and Cursor get them from
+20. **Write the skills of the other agents by the modules.** Codex, OpenCode and Cursor get them from
     `agentSetup.skills` (`cmd/kamar/setup.go`), which writes those kamar carries and leaves there one it no longer does,
     with `kamar setup --remove` too; and nothing runs `kamar setup` again by itself. In this step it leaves out
     `maintain-brain` as well with `brain` off, and takes away every skill with kamar's mark, `skillMark`, that is not to
@@ -771,13 +779,13 @@ Each is one task, in this order. None depends on the steps of the first plan. Th
     for byte, as they were, with none the user had taken out, and there is no new `~/.codex` when Codex was set up with
     a `CODEX_HOME` the service does not have. An agent never set up still has nothing of kamar's, and a skill of the
     user's with one of those names stays.
-22. **Tell it to someone new.** The README explains the core first and each module in a line with its key; the first
+21. **Tell it to someone new.** The README explains the core first and each module in a line with its key; the first
     start of the app asks for a repository and its tests and says what else can be turned on. *Done when* a new
     installation goes from nothing to its first pull request with only the README's first section, and no module on.
-23. **Optional: brief what nobody looked at, and tell of its risks.** Not needed to turn anything off, and it changes
+22. **Optional: brief what nobody looked at, and tell of its risks.** Not needed to turn anything off, and it changes
     what those with everything on have: it launches an agent, on their plan, for pull requests kamar leaves alone today,
     and sends notices it does not send. So it goes in only if the user asks for it, knowing that; without it, the plan
-    is whole with the 22 before.
+    is whole with the 21 before.
     - kamar briefs every pull request that waits for its release and nobody looked at as it merged: those with no brief,
       and those whose brief read another commit than the last one merged, `BriefSHA` against the `HeadSHA` of `Pull`
       (`internal/store/pulls.go`). Today `Watcher.Wanting` (`internal/watch/watch.go`) leaves out the second, and the
@@ -799,7 +807,7 @@ Each is one task, in this order. None depends on the steps of the first plan. Th
       (`internal/store/pulls.go`) does not serve, as it moves with a brief that failed too. What it told before kamar
       kept the commit counts as told of the brief the pull request has then, so an update tells nothing again.
 
-    *Done when* the two pull requests of step 19 get their brief with nobody asking in a private repository, and only
+    *Done when* the two pull requests of step 18 get their brief with nobody asking in a private repository, and only
     when the user asks in a public one, and a high risk of it is told then, once, also when the brief from before had
     one that was told already. When the new brief fails, the one from before is still told beside, and no notice goes
     out again for its risk, nor after an update of kamar for a risk told before it. With nobody asking, no agent starts
