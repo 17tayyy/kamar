@@ -235,6 +235,22 @@ func held(ctx context.Context, data, id, source string) (l Left, from string, ok
 	return l, from, true, err
 }
 
+// heldAlone is held while nothing else of kamar's changes the repository: git fails to read its branches when one goes
+// meanwhile, as another conversation's does with its worktree.
+func heldAlone(data, id, source string) (l Left, ok bool, err error) {
+	look := func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		l, _, ok, err = held(ctx, data, id, source)
+	}
+	if source == "" {
+		look()
+	} else {
+		repo.Locked(sourceDir(data, source), look)
+	}
+	return l, ok, err
+}
+
 // ahead is how many commits the branches given have, those that are there, that no other branch has, in the repository
 // at dir or in origin; with head, those of where dir is now too, which may be on no branch.
 func ahead(ctx context.Context, dir string, head bool, branches ...string) (int, error) {
@@ -273,9 +289,7 @@ func (h *Host) Tidy(id, source string) {
 	if h.InTurn(id) {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	l, _, ok, err := held(ctx, h.Data, id, source)
+	l, ok, err := heldAlone(h.Data, id, source)
 	if !ok {
 		// Its folder may have gone and not its branch, when kamar stopped in between.
 		_ = removeWorktree(h.Data, id, source)
@@ -285,7 +299,7 @@ func (h *Host) Tidy(id, source string) {
 		if !h.closeQuiet(id) {
 			return
 		}
-		if l, _, _, err = held(ctx, h.Data, id, source); err == nil && !l.Any() {
+		if l, _, err = heldAlone(h.Data, id, source); err == nil && !l.Any() {
 			err = removeWorktree(h.Data, id, source)
 		}
 	}

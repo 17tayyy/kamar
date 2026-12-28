@@ -52,7 +52,7 @@ func TestTheIssuesPageListsAndTakesIssues(t *testing.T) {
 		mu.Lock()
 		linearCalls = append(linearCalls, c.Query)
 		mu.Unlock()
-		eng := `{"id":"u1","identifier":"ENG-1","title":"Retry the webhook","description":"It gives up.","url":"https://linear.app/acme/issue/ENG-1",
+		eng := `{"id":"u1","identifier":"ENG-1","title":"Retry the webhook","description":"It gives up in hooks/retry.go.","url":"https://linear.app/acme/issue/ENG-1",
 			"updatedAt":"2026-11-16T10:00:00Z","priority":2,"priorityLabel":"High","team":{"key":"ENG"},"project":null,"state":{"name":"Todo","type":"unstarted"},
 			"assignee":{"name":"Me"},"labels":{"nodes":[]}}`
 		ops := `{"id":"u2","identifier":"OPS-2","title":"Rotate the keys","url":"u","updatedAt":"2026-11-14T10:00:00Z","team":{"key":"OPS"},
@@ -124,8 +124,17 @@ func TestTheIssuesPageListsAndTakesIssues(t *testing.T) {
 		!strings.HasSuffix(task.Text, "Page 2 never shows.") || strings.Contains(task.Text, "Fixes") || len(task.Gates) != 1 {
 		t.Fatalf("taking a GitHub issue: %d %s %+v", code, body, task)
 	}
+	if strings.Contains(body, "overlaps") {
+		t.Errorf("an issue left in the backlog says other work on its files: %s", body)
+	}
+	if err := k.s.Store.SavePull(store.Pull{Repo: "acme/api", Pull: github.Pull{Number: 7, Title: "Retry less", State: "open"},
+		Files: []github.File{{Path: "hooks/retry.go"}}}); err != nil {
+		t.Fatal(err)
+	}
 	if code, body := k.do("POST", "/api/issues/take", `{"ref":"ENG-1","start":true}`); code != 200 || !strings.Contains(body, `"state":"queued"`) {
 		t.Errorf("taking a Linear issue its team's repository takes: %d %s", code, body)
+	} else if !strings.Contains(body, `"overlaps":[{"pull":7,"title":"Retry less","files":["hooks/retry.go"]}]`) {
+		t.Errorf("starting an issue does not say the other work on its files: %s", body)
 	}
 	if c, ok, err := k.s.Store.Cached(linearKey(k.s.Config.Get())); err != nil || !ok || !c.At.IsZero() {
 		t.Errorf("the Linear issues kamar keeps are not to be read again once one is taken: %v %v %v", ok, err, c.At)
@@ -235,5 +244,99 @@ func TestTheLinearIssuesAreTheUsersQueue(t *testing.T) {
 	got = list("")
 	if len(got) != 2 || got["ENG-1"].Creator != "Ann" || got["OPS-1"].Creator != "Dan" {
 		t.Errorf("with no team: %+v", got)
+	}
+}
+
+func TestTheIssuesOfEachRepositoryComeFromWhereItSays(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		one := `{"number":7,"title":"Fix the pager","body":"Page 3 is missing.","state":"open","html_url":"u","user":{"login":"ada"},"updated_at":"2026-12-01T09:00:00Z"}`
+		switch r.URL.Path {
+		case "/repos/acme/api/issues", "/repos/acme/web/issues":
+			w.Write([]byte(`[` + one + `]`))
+		case "/repos/acme/api/issues/7":
+			w.Write([]byte(one))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer gh.Close()
+	lin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"data":{"issues":{"nodes":[{"id":"u1","identifier":"ENG-1","title":"Retry the webhook","url":"u","updatedAt":"2026-12-02T10:00:00Z",
+			"team":{"key":"ENG"},"state":{"name":"Todo","type":"unstarted"},"labels":{"nodes":[]}}]}}}`))
+	}))
+	defer lin.Close()
+	onGitHub := &GitHubIssues{Config: k.s.Config, Access: func(ctx context.Context, source string) (github.Repo, github.Client, error) {
+		r, err := github.Upstream(ctx, source)
+		return r, github.Client{Token: "t", API: gh.URL}, err
+	}}
+	inLinear := LinearIssues{Config: k.s.Config, Key: func() (string, error) { return "lin", nil }, URL: lin.URL}
+	list := func() string {
+		t.Helper()
+		_, body := k.do("GET", "/api/issues", "")
+		var p struct{ Issues []issueView }
+		if err := json.Unmarshal([]byte(body), &p); err != nil {
+			t.Fatalf("%s: %v", body, err)
+		}
+		var refs []string
+		for _, i := range p.Issues {
+			refs = append(refs, i.Ref)
+		}
+		return strings.Join(refs, " ")
+	}
+	const api = "https://github.com/acme/api.git"
+	set := func(repos ...config.Repo) {
+		t.Helper()
+		if err := k.s.Config.Update(func(c *config.Config) error { c.Repos = repos; return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// With no Linear at all, the issues of GitHub are listed and a task is made of one.
+	k.s.Sources = map[string]Source{"issue": onGitHub}
+	set(config.Repo{Source: api, Base: "main"})
+	if got := list(); got != "acme/api#7" {
+		t.Errorf("without Linear: %s", got)
+	}
+	if code, body := k.do("POST", "/api/issues/take", `{"ref":"acme/api#7"}`); code != http.StatusOK {
+		t.Fatalf("taking it: %d %s", code, body)
+	}
+	if task, ok, _ := k.s.Store.ForIssue("acme/api#7"); !ok || task.State != store.Backlog || !task.WantsPR || task.Text != "Fix the pager\n\nPage 3 is missing." {
+		t.Errorf("its task: %+v", task)
+	}
+
+	// With Linear, a repository that says nothing lists both, as before it could say, and one that says, only its own.
+	k.s.Sources["linear"] = inLinear
+	eng := config.LinearRepo{Team: "ENG"}
+	for _, c := range []struct{ issues, want string }{{"", "ENG-1 acme/api#7"}, {config.IssuesLinear, "ENG-1"}, {config.IssuesGitHub, "acme/api#7"}} {
+		set(config.Repo{Source: api, Issues: c.issues, Linear: eng})
+		if got := list(); got != c.want {
+			t.Errorf("with issues %q: %s, not %s", c.issues, got, c.want)
+		}
+	}
+
+	// Neither does the picker offer issues of Linear once every repository says GitHub.
+	for _, c := range []struct {
+		other config.Repo
+		want  int
+	}{{config.Repo{Source: "/code/web", Issues: config.IssuesGitHub}, 0}, {config.Repo{Source: "/code/web"}, 1}} {
+		set(config.Repo{Source: api, Issues: config.IssuesGitHub}, c.other)
+		if got, err := inLinear.List(context.Background(), ""); err != nil || len(got) != c.want {
+			t.Errorf("with the other repository at %q the picker offers %v, %v", c.other.Issues, got, err)
+		}
+	}
+	set(config.Repo{Source: api, Issues: config.IssuesGitHub, Linear: eng})
+
+	// Settings changes it only when the app sends it, and refuses what it does not know.
+	k.do("POST", "/api/settings/repos/update", `{"source":"`+api+`","linear":{"team":"ENG"}}`)
+	if r := k.s.Config.Get().Repos[0]; r.Issues != config.IssuesGitHub {
+		t.Errorf("an app that does not know the setting left it at %q", r.Issues)
+	}
+	if code, body := k.do("POST", "/api/settings/repos/update", `{"source":"`+api+`","issues":"linear","linear":{"team":"ENG"}}`); code != http.StatusOK || k.s.Config.Get().Repos[0].Issues != config.IssuesLinear {
+		t.Errorf("choosing Linear: %d %s", code, body)
+	}
+	if code, _ := k.do("POST", "/api/settings/repos/update", `{"source":"`+api+`","issues":"jira"}`); code != http.StatusBadRequest {
+		t.Errorf("choosing an issue tracker kamar does not know: %d", code)
 	}
 }

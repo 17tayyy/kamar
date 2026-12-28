@@ -216,7 +216,7 @@ func TestStatusSaysWhatIsGoingOn(t *testing.T) {
 	if v.Plan.WeekPause != 0 || v.Plan.FiveHourPause != 0 {
 		t.Errorf("without a pause, the plan = %+v", v.Plan)
 	}
-	s.Pause = plan.Limits{FiveHour: 0.9, SevenDay: 0.9}
+	s.Pause = func() plan.Limits { return plan.Limits{FiveHour: 0.9, SevenDay: 0.9} }
 	callOK(t, s, "status", `{}`, &v)
 	if v.Plan.WeekPause != 90 || v.Plan.FiveHourPause != 90 {
 		t.Errorf("kamar stops at %d %% of the week and %d %% of the five hours", v.Plan.WeekPause, v.Plan.FiveHourPause)
@@ -697,7 +697,7 @@ func TestManyIssuesWithLongBodiesFitWhatASessionReads(t *testing.T) {
 
 func TestStatusSaysTheUsageThatHoldsTheQueueAndWhenItIsReadAgain(t *testing.T) {
 	s, _ := world(t)
-	s.Pause = plan.Limits{FiveHour: 0.9, SevenDay: 0.9}
+	s.Pause = func() plan.Limits { return plan.Limits{FiveHour: 0.9, SevenDay: 0.9} }
 	var v struct {
 		Plan map[string]any `json:"plan"`
 	}
@@ -724,7 +724,7 @@ func TestStatusSaysTheUsageThatHoldsTheQueueAndWhenItIsReadAgain(t *testing.T) {
 
 func TestStatusShowsNoUsageOfAWindowThatStartedOver(t *testing.T) {
 	s, _ := world(t)
-	s.Pause = plan.Limits{FiveHour: 0.9, SevenDay: 0.9}
+	s.Pause = func() plan.Limits { return plan.Limits{FiveHour: 0.9, SevenDay: 0.9} }
 	// The usage of 2 December at 10:22, as kamar had it: read the day before, of a five-hour window that reset since.
 	read := time.Date(2030, 12, 1, 11, 46, 0, 0, time.UTC)
 	week := read.Add(5 * 24 * time.Hour)
@@ -760,7 +760,7 @@ func TestStatusShowsNoUsageOfAWindowThatStartedOver(t *testing.T) {
 
 func TestStatusSaysNoNextReadingNoWorkerWillMake(t *testing.T) {
 	s, _ := world(t)
-	s.Pause = plan.Limits{SevenDay: 0.9}
+	s.Pause = func() plan.Limits { return plan.Limits{SevenDay: 0.9} }
 	s.Store.SetUsage(agent.Usage{Status: "allowed", SevenDay: agent.Window{Utilization: 0.92, ResetsAt: time.Now().Add(48 * time.Hour)}})
 	_, read, _ := s.Store.Usage()
 	var v struct {

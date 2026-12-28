@@ -5,7 +5,7 @@ import type { Accounts, Device, Place, RepoSetting } from "~/data/work";
 
 // kamar, as the settings see it, and what the pages sent it. refuses says which changes it does not take.
 let repos: RepoSetting[];
-let secrets: { name: string; updated: string }[];
+let secrets: { name: string; updated: string; hosts?: string[]; header?: string }[];
 let refuses: (path: string, body: any) => boolean;
 let sent: [string, any][];
 let paired: boolean;
@@ -13,6 +13,7 @@ let problem: string | undefined;
 let places: Place[];
 let devices: Device[];
 let accounts: Accounts | undefined;
+let notice: number;
 let root: Root;
 let pages: typeof import("./SettingsPage") & typeof import("./PairPage") & typeof import("~/components/Toast");
 
@@ -43,6 +44,9 @@ const settings = () => ({
   oom_score_adj: 300,
   automerge: { protected: ["**/migrations/**"], lines: 400 },
   deps: [],
+  github: { web: "https://github.example.com", api: "", label: "kamar", every: "2m", plan: true },
+  keys: { github: { state: "saved" } },
+  github_token_notice: notice,
 });
 
 function answer(path: string, body?: any): unknown {
@@ -52,14 +56,22 @@ function answer(path: string, body?: any): unknown {
     repos = repos.map((r) => (r.source === body.source ? { ...r, ...body } : r));
     return settings();
   }
-  if (page === "/settings") return settings();
+  if (page === "/settings") {
+    notice = body?.github_token_notice ?? notice;
+    return settings();
+  }
   if (page === "/settings/options") {
     const words = { label: "Memory of the server's tasks", desc: "The most they take together" };
-    return [{ key: "memory", page: "computers", en: words, es: words, default: "" }];
+    const days = { label: "Notice before a token expires", desc: "How many days before", unit: "days" };
+    return [
+      { key: "memory", page: "computers", en: words, es: words, default: "" },
+      { key: "github_token_notice", page: "github", en: days, es: days, default: 7 },
+    ];
   }
   if (page === "/secrets" && body) {
+    const { hosts, header } = body.hosts ? body : secrets.find((s) => s.name === body.name) || {};
     secrets = secrets.filter((s) => s.name !== body.name);
-    if (!body.delete) secrets.push({ name: body.name, updated: "2030-03-04T09:00:00Z" });
+    if (!body.delete) secrets.push({ name: body.name, updated: "2030-03-04T09:00:00Z", hosts, header });
     return { name: body.name };
   }
   if (page === "/secrets") return secrets;
@@ -114,6 +126,7 @@ beforeEach(async () => {
   ];
   const at = "2030-03-04T09:00:00Z";
   accounts = undefined;
+  notice = 7;
   devices = [
     { id: "d1", name: "Chrome · Linux", paired: at, seen: at, this: true, notified: false },
     { id: "d2", name: "iPhone", paired: at, seen: at, this: false, notified: true },
@@ -183,6 +196,19 @@ test("a secret goes to its repository, and its value stays in its box until kama
   expect(document.body.innerHTML).not.toContain("s3cret");
 });
 
+test("a secret says whether the agent can read it, and takes hosts without its value", async () => {
+  await show(<pages.SettingsPage page="repos" repo="api" tab="secrets" />);
+  expect(document.body.textContent).toContain("The agent can read it");
+  await press("Hosts of API_TOKEN");
+  await write(field("Hosts it goes to, such as api.example.com (optional)"), "api.example.com, eu.example.com");
+  await write(field("Header (Authorization: Bearer)"), "x-api-key");
+  await press("Save hosts");
+  expect(sent.at(-1)).toEqual(["/secrets", { repo: "/src/api", name: "API_TOKEN", hosts: ["api.example.com", "eu.example.com"], header: "x-api-key" }]);
+  await wait(500);
+  expect(document.body.textContent).toContain("Only to api.example.com, eu.example.com, in x-api-key");
+  expect(document.body.textContent).not.toContain("The agent can read it");
+});
+
 test("a secret leaves the list as it is forgotten, and kamar hears it once there is no undoing it", async () => {
   await show(<pages.SettingsPage page="secrets" />);
   await press("Remove API_TOKEN");
@@ -219,6 +245,27 @@ test("each page of the settings opens from the menu, and each setting from the s
   expect([to("Scheduled"), to("Guards")]).toEqual(["/schedules", "/guards"]);
   await write(field("Search settings"), "memory");
   expect(to("Memory of the server's tasks")).toBe("/settings/computers#opt-memory");
+});
+
+test("how long before a GitHub token expires kamar says so is a number of days beside its tokens", async () => {
+  await show(<pages.SettingsPage page="github" />);
+  const box = () => field("Notice before a token expires");
+  const leave = async (days: string) => {
+    await write(box(), days);
+    await act(async () => box().blur());
+    await wait(500);
+  };
+  expect([box().value, box().type, box().min, box().max]).toEqual(["7", "number", "1", "90"]);
+  expect(document.querySelector("#opt-github_token_notice")!.textContent).toContain("days");
+  await leave("14");
+  expect(sent).toEqual([["/settings", { github_token_notice: 14 }]]);
+  expect(box().value).toBe("14");
+  await leave("400");
+  expect(sent[1]).toEqual(["/settings", { github_token_notice: 90 }]);
+  refuses = (path) => path === "/settings";
+  await leave("3");
+  expect(box().value).toBe("90");
+  expect(says()).toContain("bad gateway");
 });
 
 test("the Claude account of the chats has its place among the computers, with a link to the web of today", async () => {
@@ -371,6 +418,32 @@ test("the tabs of a repository keep what its agents, its checks and its releases
   expect((await keep("agents", "Worktree setup", "cp .env.example .env")).setup).toBe("cp .env.example .env");
   expect((await keep("quality", "Command", "go test ./internal/...")).gates).toEqual(["test=go test ./internal/..."]);
   expect((await keep("deploy", "Sections", "Steps to deploy")).release.sections).toEqual(["Steps to deploy"]);
+});
+
+test("the GitHub page works with the address kamar has", async () => {
+  await show(<pages.SettingsPage page="github" />);
+  const button = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === text)!;
+  await act(async () => button("Change").click());
+  const link = document.querySelector<HTMLAnchorElement>('form a[target="_blank"]')!;
+  expect(link.href).toBe("https://github.example.com/settings/personal-access-tokens/new");
+  const web = document.querySelector<HTMLInputElement>('input[value="https://github.example.com"]')!;
+  expect(web).not.toBeNull();
+});
+
+test("a repository says where its issues come from, and hides its team of Linear when they come from GitHub", async () => {
+  await show(<pages.SettingsPage page="repos" repo="api" />);
+  const from = (label: string) =>
+    [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Where its issues come from"] [role="radio"]')].find((b) => b.textContent === label)!;
+  const picked = (label: string) => from(label).getAttribute("aria-checked");
+  expect(picked("Automatic")).toBe("true");
+  expect(document.querySelector('[aria-label="Team (ENG)"]')).not.toBeNull();
+  await act(async () => from("GitHub").click());
+  expect(picked("GitHub")).toBe("true");
+  expect(document.querySelector('[aria-label="Team (ENG)"]')).toBeNull();
+  await wait(500);
+  await act(async () => from("Automatic").click());
+  await wait(500);
+  expect(sent.map(([, b]) => b.issues)).toEqual(["github", ""]);
 });
 
 test("a device is called as the desktop app says", async () => {

@@ -37,7 +37,7 @@ type checked struct {
 }
 
 // doctor checks what kamar needs on this computer. Claude is the claude binary, Listen where kamar serve listens, OS
-// the system it runs on, GitHubAPI GitHub's API, and Data kamar's data folder.
+// the system it runs on, GitHubAPI GitHub's API when it is not where kamar.yaml says, and Data kamar's data folder.
 type doctor struct {
 	Claude    string
 	Listen    string
@@ -52,8 +52,8 @@ func newDoctorCmd() *cobra.Command {
 		Use:   "doctor",
 		Short: "Check what kamar needs on this computer, and say how to fix what fails",
 		Long: "Check what kamar needs on this computer: Claude Code and its sign-in, git and who commits,\n" +
-			"GitHub and its token, the service manager, kamar's data folder, kamar.yaml and the port\n" +
-			"kamar serve listens on. Each check that fails says how to fix it; a warning is something\n" +
+			"GitHub and its token, the service manager, kamar's data folder, kamar.yaml, the port kamar\n" +
+			"serve listens on and where kamar worker keeps its log. Each check that fails says how to fix it; a warning is something\n" +
 			"kamar works without. The exit status is 1 when a check fails.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -121,7 +121,7 @@ func (d doctor) check(ctx context.Context) []checked {
 	if git {
 		fs = append(fs, gitIdentity(ctx))
 	}
-	fs = append(fs, d.gitHub(ctx), ghFound(ctx), d.service(ctx), d.dataFolder(), configFile(), d.port(ctx))
+	fs = append(fs, d.gitHub(ctx), ghFound(ctx), d.service(ctx), d.dataFolder(), configFile(), d.port(ctx), workerLogKeptAt())
 	return fs
 }
 
@@ -216,6 +216,11 @@ func (d doctor) gitHub(ctx context.Context) checked {
 	path, err := github.TokenFile()
 	if err != nil {
 		f.Status, f.Detail = checkWarn, err.Error()
+		return f
+	}
+	if _, err := config.Load(); err != nil && d.GitHubAPI == "" {
+		f.Status, f.Detail = checkWarn, "not asked: kamar.yaml, which says where GitHub is, cannot be read, and the token is for that GitHub alone"
+		f.Fix = "fix kamar.yaml first, as its own check says, and run kamar doctor again"
 		return f
 	}
 	howTo := "connect GitHub in the app's Settings, or save a fine-grained token with Contents and Pull requests\n" +
@@ -326,6 +331,26 @@ func (d doctor) dataFolder() checked {
 		return f
 	}
 	f.Status, f.Detail = checkOK, d.Data+", which kamar makes the first time it runs"
+	return f
+}
+
+// workerLogKeptAt says where kamar worker keeps its log on this computer, and when it last wrote in it.
+func workerLogKeptAt() checked {
+	f := checked{Name: "kamar worker's log", Status: checkOK}
+	path, err := workerLogFile()
+	if err != nil {
+		f.Status, f.Detail = checkWarn, err.Error()
+		return f
+	}
+	info, err := os.Stat(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		f.Detail = "none yet: kamar worker keeps it in " + path + " once it runs here"
+	case err != nil:
+		f.Status, f.Detail, f.Fix = checkWarn, err.Error(), "make its folder yours: chown -R "+userName()+" "+filepath.Dir(path)
+	default:
+		f.Detail = fmt.Sprintf("%s, last written %s; the ones before it are beside it, as worker.log.1", path, info.ModTime().Format("2006-01-02 15:04"))
+	}
 	return f
 }
 

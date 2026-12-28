@@ -20,6 +20,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/reason"
 )
 
 // State is where a task stands.
@@ -43,15 +44,18 @@ const (
 // proposal of Strange's it was approved from, if any, Report the factory's report once it ran, as JSON, and StopAsked
 // when someone asked to stop it while it ran. A task of a list has no Report, which may take megabytes, but its Outline.
 type Task struct {
-	ID      string
-	Issue   string
-	Source  string
-	Base    string
-	Text    string
-	Gates   []gates.Gate
-	WantsPR bool
-	State   State
-	Report  json.RawMessage
+	ID     string
+	Issue  string
+	Source string
+	Base   string
+	Text   string
+	// Gates are the checks its changes pass: the ones it was given by hand, when OwnGates says so, or else its
+	// repository's as it was made, which stand only for a repository kamar.yaml no longer has: see GatesNow.
+	Gates    []gates.Gate
+	OwnGates bool `json:",omitempty"`
+	WantsPR  bool
+	State    State
+	Report   json.RawMessage
 	// Outline is, on a task of a list, its report with only what lists show of it, in the same shape; Get gives the
 	// whole report.
 	Outline   json.RawMessage `json:"-"`
@@ -115,12 +119,32 @@ type Task struct {
 	Chat string `json:",omitempty"`
 }
 
+// Again is a new task of the backlog that asks what t asks: on its repository, where t runs next, or on any computer
+// when that one no longer takes the repository. What a task asks is copied here alone; how t went, and who made it,
+// stay with t.
+func (s *Store) Again(t Task) Task {
+	return Task{Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, OwnGates: t.OwnGates, WantsPR: t.WantsPR, State: Backlog,
+		Machine: s.HomeOf(t.NextMachine(), t.Source), Placed: t.Placed, ReportOnly: t.ReportOnly, Investigates: t.Investigates}
+}
+
 // Outlined is what lists show of its report: the Outline of a task of a list, or the whole Report of one that Get gave.
 func (t Task) Outlined() json.RawMessage {
 	if len(t.Outline) > 0 {
 		return t.Outline
 	}
 	return t.Report
+}
+
+// GatesNow are the gates the task passes now: its own, when it was given them by hand, or else those repo says its
+// repository has now, or the ones it was made with when repo knows no such repository.
+func (t Task) GatesNow(repo func(source string) ([]gates.Gate, bool)) []gates.Gate {
+	if t.OwnGates || t.ReportOnly || repo == nil {
+		return t.Gates
+	}
+	if gs, ok := repo(t.Source); ok {
+		return gs
+	}
+	return t.Gates
 }
 
 // Moved says whether the task goes on on another computer than the one that has its worktree.
@@ -167,12 +191,17 @@ const readers = 16
 // each other nor for a write, nor make one wait.
 type Store struct {
 	db, read *sql.DB
+	// folder is the one the database is in.
+	folder string
 	// firing keeps two runs of a scheduled task from making a task each at once.
 	firing sync.Mutex
 }
 
 // DB is the database itself, for what keeps tables of its own in it, such as the vault of secrets.
 func (s *Store) DB() *sql.DB { return s.db }
+
+// Folder is kamar's data folder, where the database is.
+func (s *Store) Folder() string { return s.folder }
 
 // migrations are the steps that make the database, one file each in migrations/, applied in the order of their names.
 // A new step is a new file named <YYYYMMDDhhmm>-<what>.sql, the time it was written, whatever the last one is. A
@@ -205,7 +234,7 @@ func Open(path string) (*Store, error) {
 	}
 	read.SetMaxOpenConns(readers)
 	read.SetMaxIdleConns(4)
-	return &Store{db: db, read: read}, nil
+	return &Store{db: db, read: read, folder: filepath.Dir(path)}, nil
 }
 
 func (s *Store) Close() error { return errors.Join(s.read.Close(), s.db.Close()) }
@@ -239,10 +268,10 @@ func (s *Store) Add(t Task) (Task, error) {
 	}
 	for range 5 {
 		t.ID = newID()
-		err = s.db.QueryRow(`INSERT INTO tasks (id, issue, source, base, text, gates, wants_pr, state, created_at, proposal, machine, plan, issue_read, start_mode, after_tasks, schedule, guard, report_only, investigates, chat, placed, position)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, `+place+`) RETURNING position`,
+		err = s.db.QueryRow(`INSERT INTO tasks (id, issue, source, base, text, gates, wants_pr, state, created_at, proposal, machine, plan, issue_read, start_mode, after_tasks, schedule, guard, report_only, investigates, chat, placed, own_gates, position)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, `+place+`) RETURNING position`,
 			t.ID, t.Issue, t.Source, t.Base, t.Text, string(g), t.WantsPR, t.State, stamp(t.Created), t.Proposal, t.Machine, t.Plan, t.IssueRead,
-			t.Start, idList(t.After), t.Schedule, t.Guard, t.ReportOnly, trackedJSON(t.Investigates), t.Chat, t.Placed).Scan(&t.Position)
+			t.Start, idList(t.After), t.Schedule, t.Guard, t.ReportOnly, trackedJSON(t.Investigates), t.Chat, t.Placed, t.OwnGates).Scan(&t.Position)
 		if err == nil || !isUnique(err) {
 			break
 		}
@@ -322,7 +351,7 @@ func (s *Store) Lapse(after time.Duration) (int, error) {
 			}
 			continue
 		}
-		why := fmt.Sprintf("the computer running it, %s, stopped answering at %s", l.machine, l.lease)
+		why := reason.ComputerGoneSince.Text("name", l.machine, "at", l.lease)
 		if ok, err := s.cut(l.id, nil, why, `lease < ? AND stop_asked = ''`, before); err != nil {
 			return n, err
 		} else if ok {
@@ -397,6 +426,9 @@ func (s *Store) Start(id string) error {
 // one that ended because kamar worker was stopped while it ran it, as when its computer shut down, goes on there by
 // itself once that computer is back, or waits for a person, as cutRun says.
 func (s *Store) Finish(id string, state State, report json.RawMessage, failure string) error {
+	if err := s.noteLeaks(id, report); err != nil {
+		return err
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -412,7 +444,7 @@ func (s *Store) Finish(id string, state State, report json.RawMessage, failure s
 			return tx.Commit()
 		}
 	}
-	if state == Cancelled && strings.HasPrefix(failure, WorkerStopped) {
+	if state == Cancelled && reason.Is(failure, reason.WorkerStopped) {
 		// kamar worker was stopped while it ran the task, not by a person: the computer goes on with it once it is back.
 		if ok, err := cutRun(tx, id, report, failure, `stop_asked = '' AND moving = 0`); err != nil {
 			return err
@@ -444,7 +476,7 @@ func (s *Store) Finish(id string, state State, report json.RawMessage, failure s
 	if _, err = tx.Exec(`DELETE FROM live_changes WHERE task = ?`, id); err != nil {
 		return err
 	}
-	if state == Cancelled && strings.HasPrefix(failure, WorkerStoppedByHand) {
+	if state == Cancelled && reason.Is(failure, reason.WorkerStoppedByHand) {
 		// A person stopped kamar worker and the task with it: it keeps that, not a stop of kamar's own.
 		if _, err := tx.Exec(`UPDATE tasks SET stopped = json_object('by', ?, 'machine', machine, 'at', ?, 'reason', ?)
 			WHERE id = ? AND json_extract(stopped, '$.by') = ?`, StopByCLI, now, failure, id, StopByKamar); err != nil {
@@ -484,6 +516,9 @@ const (
 
 // Progress keeps the report so far of a task while it runs, which stays as its report if the run dies.
 func (s *Store) Progress(id string, report json.RawMessage) error {
+	if err := s.noteLeaks(id, report); err != nil {
+		return err
+	}
 	if err := keepPlace(s.db, id, report); err != nil {
 		return err
 	}
@@ -607,6 +642,11 @@ func (s *Store) Leave(id string, from State, report json.RawMessage, why string)
 		NeedsHuman, string(report), why, now, PartPull, now, why, id, from)
 	n, err := rows(res, err)
 	return n > 0, err
+}
+
+// Queued returns the tasks in the queue, oldest first.
+func (s *Store) Queued() ([]Task, error) {
+	return many(s.read, `SELECT `+lineColumns+` FROM tasks WHERE state = ? ORDER BY created_at, rowid`, scanLine, Queued)
 }
 
 // QueuedWith lists the queued tasks whose reply starts with prefix, oldest first.
@@ -745,13 +785,32 @@ func (s *Store) get(id, columns string, scan func(scanner) (Task, error)) (Task,
 	return found[0], nil
 }
 
-// ForIssue returns the latest task of a Linear issue, as a list gives it, and whether it has one.
+// ForIssue returns the latest task of an issue, of Linear or GitHub, whatever case it is written in, as a list gives it,
+// and whether it has one.
 func (s *Store) ForIssue(issue string) (Task, bool, error) {
-	t, err := scanLine(s.read.QueryRow(`SELECT `+lineColumns+` FROM tasks WHERE issue = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`, issue))
+	t, err := scanLine(s.read.QueryRow(`SELECT `+lineColumns+` FROM tasks WHERE issue = ? COLLATE NOCASE ORDER BY created_at DESC, rowid DESC LIMIT 1`, issue))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Task{}, false, nil
 	}
 	return t, err == nil, err
+}
+
+// LatestForIssue is the id of the latest task that comes from an issue, "" when it has none, but for those cancelled
+// with no pull request merged, which the issue does not go on with.
+func (s *Store) LatestForIssue(issue string) (string, error) {
+	var id string
+	err := s.read.QueryRow(`SELECT id FROM tasks WHERE issue = ? AND (state != ? OR EXISTS (SELECT 1 FROM pulls
+			WHERE json_extract(pull, '$.merged') IS NOT NULL AND (task_id = tasks.id OR tasks.pr_url != '' AND json_extract(pull, '$.url') = tasks.pr_url)))
+		ORDER BY created_at DESC, rowid DESC LIMIT 1`, issue, Cancelled).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
+// TasksWithIssue returns every task that comes from an issue, newest first.
+func (s *Store) TasksWithIssue() ([]Task, error) {
+	return many(s.read, `SELECT `+lineColumns+` FROM tasks WHERE issue != '' ORDER BY created_at DESC, rowid DESC`, scanLine)
 }
 
 // List returns the latest tasks, newest first.
@@ -948,7 +1007,7 @@ func (s *Store) UsageReads(since time.Time) ([]UsageRead, error) {
 	return out, rows.Err()
 }
 
-const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal, machine, worker, lease, reply, publish, first_started_at, worked, plan, issue_read, stopped, start_mode, after_tasks, position, demoted, schedule, guard, report_only, investigates, chat, placed, next_machine, moving, ran_on, handed != ''`
+const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal, machine, worker, lease, reply, publish, first_started_at, worked, plan, issue_read, stopped, start_mode, after_tasks, position, demoted, schedule, guard, report_only, investigates, chat, placed, next_machine, moving, ran_on, handed != '', own_gates`
 
 // lineColumns are columns with what lists show of the report in its place, for a list never to read the reports whole.
 var lineColumns = strings.Replace(columns, " report,", ` coalesce((SELECT outline FROM task_outlines WHERE task = tasks.id), ''),`, 1)
@@ -968,7 +1027,7 @@ func scan(row scanner) (Task, error) {
 	var secs int64
 	if err := row.Scan(&t.ID, &t.Issue, &t.Source, &t.Base, &t.Text, &g, &t.WantsPR, &t.State, &report, &t.PRNumber, &t.PRURL, &t.Error,
 		&created, &started, &finished, &stop, &t.Proposal, &t.Machine, &t.Worker, &lease, &t.Reply, &publish, &first, &secs, &t.Plan, &t.IssueRead, &stopped,
-		&t.Start, &after, &t.Position, &demoted, &t.Schedule, &t.Guard, &t.ReportOnly, &investigates, &t.Chat, &t.Placed, &t.Next, &t.Moving, &t.RanOn, &t.Handed); err != nil {
+		&t.Start, &after, &t.Position, &demoted, &t.Schedule, &t.Guard, &t.ReportOnly, &investigates, &t.Chat, &t.Placed, &t.Next, &t.Moving, &t.RanOn, &t.Handed, &t.OwnGates); err != nil {
 		return t, err
 	}
 	if investigates != "" {

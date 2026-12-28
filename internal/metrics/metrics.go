@@ -3,6 +3,7 @@
 package metrics
 
 import (
+	"cmp"
 	"encoding/json"
 	"regexp"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -40,13 +42,6 @@ const (
 	ForUnfinished = "unfinished"
 )
 
-// Prefixes of what kamar itself says to a task's agent to have it go on, by which tasks of before replies were
-// recorded tell who had them go on.
-const (
-	ciFix   = "Kamar: the CI of your pull request"
-	baseFix = "Kamar: the base of your pull request"
-)
-
 // Input is a task as the store has it, with the repository it is on, every time it went on, how many times the user
 // said something to its agent while it worked, and when its pull request merged, zero when it did not or kamar does
 // not know, and whether kamar merged it by itself.
@@ -59,6 +54,8 @@ type Input struct {
 	MergedAlone bool
 	// Learned is what came of the notes it learned for the user's brain.
 	Learned []store.LearnedNote
+	// After is what mended its pull request in the days after it merged, once they passed.
+	After []store.AfterMerge
 }
 
 // Interventions count the times a person stepped in on a task: answering its agent's question, telling it something
@@ -92,6 +89,8 @@ type Task struct {
 	State   string    `json:"state"`
 	// Why is why it ended as it did, when it did not end done, or what went wrong after, such as publishing.
 	Why string `json:"why,omitempty"`
+	// WhyCode is what Why counts as among the summary's whys, of a task that ended short.
+	WhyCode string `json:"why_code,omitempty"`
 	// Ended says it is not in the backlog, queued, running or waiting for an answer: the rates count only the tasks
 	// that ended. One that waits is not done yet, and would leave the rates the moment a person answers it.
 	Ended   bool     `json:"ended"`
@@ -110,6 +109,8 @@ type Task struct {
 	ToMerge *int64 `json:"to_merge_seconds,omitempty"`
 	// MergedAlone says kamar merged its pull request by itself, with no person asking.
 	MergedAlone bool `json:"merged_alone,omitempty"`
+	// AfterMerge is what mended its pull request in the days after it merged, once they passed.
+	AfterMerge []store.AfterMerge `json:"after_merge,omitempty"`
 	// NotesKept are the notes it learned that kamar kept in the brain on its own, and NotesStale those of them a later
 	// check of the brain found out of date.
 	NotesKept  int `json:"notes_kept,omitempty"`
@@ -130,9 +131,22 @@ const (
 	PlanWaited = "waited"
 )
 
-// Why is how many tasks ended in a state for one reason.
+// Mended is how many of some pull requests were mended in the Days after they merged: Fixed by later fixes that changed
+// lines they wrote, Fixes in all, and Reverted.
+type Mended struct {
+	Days      int      `json:"days"`
+	Pulls     int      `json:"pulls"`
+	Fixed     int      `json:"fixed"`
+	FixedRate *float64 `json:"fixed_rate"`
+	Fixes     int      `json:"fixes"`
+	Reverted  int      `json:"reverted"`
+}
+
+// Why is how many tasks ended in a state for one reason: Why is its text as Reason has it, and Code its code, or that
+// text when kamar did not write it.
 type Why struct {
 	State string `json:"state"`
+	Code  string `json:"code"`
 	Why   string `json:"why"`
 	N     int    `json:"n"`
 }
@@ -165,6 +179,9 @@ type Summary struct {
 	Merged     int `json:"merged"`
 	// MergedAlone are the pull requests kamar merged by itself, with no person asking.
 	MergedAlone int `json:"merged_alone"`
+	// AfterMerge is what mended the pull requests whose days after their merge ended in the week, by the days measured,
+	// whenever their tasks were created.
+	AfterMerge []Mended `json:"after_merge,omitempty"`
 	// NotesKept are the notes its tasks learned that kamar kept in the brain on its own, and NotesStale those of them a
 	// later check of the brain found out of date.
 	NotesKept    int    `json:"notes_kept"`
@@ -311,10 +328,10 @@ func Measure(in Input, loc *time.Location) Task {
 		if k < legacy {
 			rd, before := r.Rounds[i], r.Rounds[i-1]
 			switch {
-			case strings.HasPrefix(rd.Told, ciFix), strings.HasPrefix(rd.Told, baseFix):
+			case reason.Tells(rd.Told, reason.CIFailed), reason.Tells(rd.Told, reason.BaseConflicts):
 				m.Interventions.Kamar++
 				byKamar[i] = true
-			case before.Asked != "" || strings.HasPrefix(rd.Told, store.SecretStored):
+			case before.Asked != "" || reason.Tells(rd.Told, reason.SecretStored):
 				m.Interventions.Answered++
 			case before.Cut:
 				m.Interventions.Resumed++
@@ -361,6 +378,10 @@ func Measure(in Input, loc *time.Location) Task {
 	default:
 		m.Why = t.Error
 	}
+	switch t.State {
+	case store.NeedsHuman, store.Failed, store.NotDone:
+		m.WhyCode = codeOf(m.Why)
+	}
 	m.Autonomous = t.State == store.Done && (t.PRURL != "" || !t.WantsPR) && m.Interventions.Total == 0
 
 	start := t.FirstStarted
@@ -380,7 +401,7 @@ func Measure(in Input, loc *time.Location) Task {
 	if !in.Merged.IsZero() && !t.Finished.IsZero() {
 		m.ToMerge = seconds(in.Merged.Sub(t.Finished))
 	}
-	m.MergedAlone = in.MergedAlone
+	m.MergedAlone, m.AfterMerge = in.MergedAlone, in.After
 	for _, n := range in.Learned {
 		if n.Outcome == store.NoteKept {
 			m.NotesKept++
@@ -407,7 +428,7 @@ func reasonOf(rounds []factory.Round, i int, byKamar bool) string {
 	switch {
 	case i == 0:
 		return ForTask
-	case rd.Told != "" && byKamar && strings.HasPrefix(rd.Told, baseFix):
+	case rd.Told != "" && byKamar && reason.Tells(rd.Told, reason.BaseConflicts):
 		return ForBase
 	case rd.Told != "" && byKamar:
 		return ForKamar
@@ -513,6 +534,41 @@ func AddUsageReads(rep *Report, reads []store.UsageRead, loc *time.Location) {
 	}
 }
 
+// Merge is a pull request of a task on a repository, when it merged and what mended it since.
+type Merge struct {
+	Repo  string
+	At    time.Time
+	After []store.AfterMerge
+}
+
+// AddAfterMerge counts what mended the merged pull requests, whenever their tasks were created: each measure in the
+// summaries of the week its days after the merge ended, for all the repositories and for the pull request's.
+func AddAfterMerge(rep *Report, merges []Merge, loc *time.Location) {
+	for _, m := range merges {
+		for _, a := range m.After {
+			week := WeekOf(m.At.AddDate(0, 0, a.Days), loc).Format(time.DateOnly)
+			if a.Unmeasured || !slices.Contains(rep.Weeks, week) {
+				continue
+			}
+			rep.summary("", week).mended(a)
+			rep.summary(m.Repo, week).mended(a)
+		}
+	}
+}
+
+// summary is the summary of a week of the report on a repository, which it adds in its place when no task of that week
+// was on it.
+func (rep *Report) summary(repo, week string) *Summary {
+	i, ok := slices.BinarySearchFunc(rep.Summaries, repo, func(s Summary, repo string) int {
+		// The weeks go from the latest back.
+		return cmp.Or(strings.Compare(week, s.Week), strings.Compare(s.Repo, repo))
+	})
+	if !ok {
+		rep.Summaries = slices.Insert(rep.Summaries, i, Summarize(repo, week, nil))
+	}
+	return &rep.Summaries[i]
+}
+
 // Summarize sums the tasks of a week on a repository.
 func Summarize(repo, week string, tasks []Task) Summary {
 	s := Summary{Repo: repo, Week: week, Tasks: len(tasks), Rounds: map[string]int{}, Whys: []Why{}}
@@ -581,7 +637,7 @@ func Summarize(repo, week string, tasks []Task) Summary {
 		}
 		switch store.State(t.State) {
 		case store.NeedsHuman, store.Failed, store.NotDone:
-			whys[Why{State: t.State, Why: Reason(t.Why)}]++
+			whys[Why{State: t.State, Code: codeOf(t.Why), Why: Reason(t.Why)}]++
 		}
 	}
 	if s.Ended > 0 {
@@ -611,11 +667,35 @@ func Summarize(repo, week string, tasks []Task) Summary {
 	return s
 }
 
+// mended counts what mended one pull request in the days a measures.
+func (s *Summary) mended(a store.AfterMerge) {
+	i := slices.IndexFunc(s.AfterMerge, func(m Mended) bool { return m.Days == a.Days })
+	if i < 0 {
+		i = len(s.AfterMerge)
+		s.AfterMerge = append(s.AfterMerge, Mended{Days: a.Days})
+	}
+	m := &s.AfterMerge[i]
+	m.Pulls++
+	m.Fixes += len(a.Fixes)
+	if len(a.Fixes) > 0 {
+		m.Fixed++
+	}
+	if len(a.Reverts) > 0 {
+		m.Reverted++
+	}
+	m.FixedRate = rate(m.Fixed, m.Pulls)
+	slices.SortFunc(s.AfterMerge, func(a, b Mended) int { return a.Days - b.Days })
+}
+
 var digits = regexp.MustCompile(`\d+`)
 
 // Reason is why a task ended short, without what is particular to that task, for the tasks that ended for the same
-// reason to count together: what comes before its first ": ", with its numbers as N.
+// reason to count together: the text of its code, or, of what kamar did not write, what comes before its first ": ",
+// with its numbers as N.
 func Reason(why string) string {
+	if c := reason.CodeOf(why); c != "" {
+		return c.Common()
+	}
 	why = strings.TrimSpace(firstLine(why))
 	if before, _, ok := strings.Cut(why, ": "); ok {
 		why = before
@@ -624,6 +704,13 @@ func Reason(why string) string {
 		return "unknown"
 	}
 	return digits.ReplaceAllString(why, "N")
+}
+
+func codeOf(why string) string {
+	if c := reason.CodeOf(why); c != "" {
+		return string(c)
+	}
+	return Reason(why)
 }
 
 func rate(n, of int) *float64 {

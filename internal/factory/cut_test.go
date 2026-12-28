@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -160,7 +161,7 @@ func TestWhatADoneTaskWasToldIsNotLostWhenItsComputerStopsBeforeHearingIt(t *tes
 		t.Fatalf("claiming it again: %v, %v", ok, err)
 	}
 	// Its computer shuts down as its run fetches the base, before its agent starts: the run ends with the report it had.
-	if err := s.Finish(task.ID, store.Cancelled, done, store.WorkerStopped+"laptop"); err != nil {
+	if err := s.Finish(task.ID, store.Cancelled, done, reason.WorkerStopped.Text("name", "laptop")); err != nil {
 		t.Fatal(err)
 	}
 	queued, _ := s.Get(task.ID)
@@ -277,7 +278,7 @@ func TestATaskCutRoundAfterRoundStillReachesItsLimit(t *testing.T) {
 		if err == nil || !r.Last().Cut {
 			t.Fatalf("run %d was not cut: %d rounds, %v", run, len(r.Rounds), err)
 		}
-		if err := s.Finish(got.ID, store.Cancelled, report, store.WorkerStopped+"laptop"); err != nil {
+		if err := s.Finish(got.ID, store.Cancelled, report, reason.WorkerStopped.Text("name", "laptop")); err != nil {
 			t.Fatal(err)
 		}
 		if now, _ := s.Get(got.ID); now.State != store.Queued || now.Reply != store.ComputerBack {
@@ -363,6 +364,10 @@ func TestACutLeavesATaskWithTheRoundsItHad(t *testing.T) {
 			run := func(cut int) string {
 				fk := newFake(t)
 				for i, v := range tc.verdicts {
+					if v == "major" {
+						// A finding that comes back would stop the task before its limit.
+						v = newMajor(i + 1)
+					}
 					fk.set(t, fmt.Sprintf("verdict-%d", i+1), v)
 				}
 				for i, s := range tc.says {

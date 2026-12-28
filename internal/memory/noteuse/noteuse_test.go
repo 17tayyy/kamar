@@ -116,6 +116,7 @@ func TestAFindingThatNamesNoNoteRepeatsTheOneItScoresFor(t *testing.T) {
 		"Rounds": []any{map[string]any{"Number": 1, "Review": map[string]any{"findings": []any{
 			map[string]any{"file": "internal/pager/pager.go", "severity": "major", "problem": "The pager sends two pages for one incident", "fix": "deduplicate by incident id"},
 			map[string]any{"file": "README.md", "severity": "minor", "problem": "A typo in the title"},
+			map[string]any{"file": "billing.go", "severity": "minor", "problem": "It rounds twice", "note": "billing", "was": "major", "unconfirmed": "billing.go:4 rounds once"},
 		}}}},
 	}
 	task := finished(t, st, report)

@@ -9,6 +9,9 @@ import (
 	_ "time/tzdata"
 
 	"github.com/spf13/cobra"
+
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/github"
 )
 
 var release = "dev"
@@ -34,6 +37,12 @@ func newRootCmd() *cobra.Command {
 		Version:       release,
 		SilenceUsage:  true,
 		SilenceErrors: true,
+		PersistentPreRun: func(*cobra.Command, []string) {
+			// A kamar.yaml that cannot be read is for the command that needs it to say.
+			if c, err := config.Load(); err == nil {
+				github.Use(c.GitHub.GitHub)
+			}
+		},
 	}
 	root.SetVersionTemplate("kamar {{.Version}}\n")
 	root.AddCommand(&cobra.Command{
@@ -41,7 +50,7 @@ func newRootCmd() *cobra.Command {
 		Short: "Print kamar's version",
 		Args:  cobra.NoArgs,
 		Run:   func(cmd *cobra.Command, _ []string) { fmt.Fprintln(cmd.OutOrStdout(), "kamar", release) },
-	}, newInitCmd(), newDoctorCmd(), newDemoCmd(), newRunCmd(), newAddCmd(), newServeCmd(), newTasksCmd(), newTaskCmd(), newPublishCmd(), newEditCmd(), newCancelCmd(), newLinearCmd(), newSyncCmd(), newWatchCmd(), newFeedCmd(), newPRsCmd(), newPRCmd(), newReleasesCmd(), newMCPCmd(),
+	}, newInitCmd(), newDoctorCmd(), newDemoCmd(), newRunCmd(), newAddCmd(), newServeCmd(), newWatchUpdateCmd(), newTasksCmd(), newTaskCmd(), newPublishCmd(), newEditCmd(), newCancelCmd(), newLinearCmd(), newSyncCmd(), newWatchCmd(), newFeedCmd(), newPRsCmd(), newPRCmd(), newReleasesCmd(), newMCPCmd(),
 		newProposalsCmd(), newApproveCmd(), newRejectCmd(), newPairCmd(), newDevicesCmd(), newPauseCmd(true), newPauseCmd(false), newWorkerCmd(), newStartCmd(), newStartModeCmd(), newSchedulesCmd(), newScheduleCmd(), newGuardsCmd(), newGuardCmd(), newBrainCmd(), newPluginCmd(), newSecretsCmd(), newKeysCmd(),
 		newNoteCmd(home, brain), newCheckCmd(brain), newTagsCmd(brain), newTidyCmd(brain), newPrecheckCmd(home, brain), newLinkCmd(home, brain),
 		newSkillsCmd(home, brain), newHookCmd(home, brain), newSetupCmd(home))

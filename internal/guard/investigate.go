@@ -370,8 +370,8 @@ func (r *Runner) incidentText(t config.ErrorTracker, items []incidentIssue) stri
 		line("The error already has its Linear issue, %s: propose no new issue of Linear for it.\n\n",
 			"El error ya tiene su issue de Linear, %s: no propongas otra issue de Linear para él.\n\n", is.Linear)
 	} else {
-		line("When the fix needs work, propose its issue of Linear as a draft, after ISSUES FOR LINEAR.\n\n",
-			"Si el arreglo necesita trabajo, propone su issue de Linear como borrador, tras ISSUES FOR LINEAR.\n\n")
+		line("When the fix needs work, propose its issue as a draft, after ISSUES FOR LINEAR.\n\n",
+			"Si el arreglo necesita trabajo, propone su issue como borrador, tras ISSUES FOR LINEAR.\n\n")
 	}
 	line("End your reply, after everything else, with the decision on what kamar does with the error, which kamar does once the "+
 		"user picks it, never you: a line that says only QUESTION FOR THE USER, followed by a JSON object of this form: "+

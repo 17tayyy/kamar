@@ -176,8 +176,9 @@ func (s *Server) guardRunView(r store.GuardRun) guardRunView {
 
 // planPercent is the share of the plan at which kamar starts no new task, the lower of its two windows'.
 func (s *Server) planPercent() int {
-	p := s.Pause.FiveHour
-	if w := s.Pause.SevenDay; w > 0 && (p == 0 || w < p) {
+	l := s.Limits()
+	p := l.FiveHour
+	if w := l.SevenDay; w > 0 && (p == 0 || w < p) {
 		p = w
 	}
 	return int(p*100 + 0.5)
@@ -483,8 +484,8 @@ func retryAlert(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 		if _, err := s.guard(ctx, was.Ref); err != nil {
 			return nil, err
 		}
-	} else if was.Repo != "" && !s.inScope(ctx, "", was.Repo) {
-		// One of another project's repositories is not this session's to try again, as alerts does not show it.
+	} else if !s.alertInScope(ctx, *was) {
+		// One of another project's is not this session's to try again, as alerts does not show it.
 		return nil, fmt.Errorf("no alert %q: what it named runs already", a.Key)
 	}
 	if _, err := s.Store.ClearAlert(a.Key); err != nil {
@@ -493,7 +494,27 @@ func retryAlert(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 	return map[string]any{"key": a.Key, "cleared": true}, nil
 }
 
-// alerts are the alerts raised, of the guards and the repositories of the server's project.
+// alertInScope says whether an alert, but a guard's, is of the server's project: of one of its repositories, of a GitHub
+// token of the owner of one of them, or of what every project shares.
+func (s *Server) alertInScope(ctx context.Context, a store.Alert) bool {
+	if a.Repo != "" {
+		return s.inScope(ctx, "", a.Repo)
+	}
+	if a.Kind == store.AlertSecretLeak {
+		return s.inScope(ctx, a.Source, "")
+	}
+	if a.Kind != store.AlertGitHubToken || a.Name == "" || s.Project == "" {
+		return true
+	}
+	for _, r := range s.repos() {
+		if owner, _, ok := strings.Cut(s.repoOf(ctx, r.Source), "/"); ok && strings.EqualFold(owner, a.Name) {
+			return true
+		}
+	}
+	return false
+}
+
+// alerts are the alerts raised, of the guards, the repositories and the tokens of the server's project.
 func (s *Server) alerts(ctx context.Context) ([]store.Alert, error) {
 	all, err := s.Store.Alerts()
 	if err != nil {
@@ -505,7 +526,7 @@ func (s *Server) alerts(ctx context.Context) ([]store.Alert, error) {
 			if _, err := s.guard(ctx, a.Ref); err != nil {
 				continue
 			}
-		} else if a.Repo != "" && !s.inScope(ctx, "", a.Repo) {
+		} else if !s.alertInScope(ctx, a) {
 			continue
 		}
 		if a.Kind == store.AlertNotesReviewer && s.Project != "" {

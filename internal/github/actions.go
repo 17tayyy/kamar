@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/network"
 )
 
@@ -228,7 +229,7 @@ func (c Client) download(ctx context.Context, name, from, accept string, w io.Wr
 
 func (c Client) api() string {
 	if c.API == "" {
-		return "https://api.github.com"
+		return config.GitHubNow().API
 	}
 	return c.API
 }

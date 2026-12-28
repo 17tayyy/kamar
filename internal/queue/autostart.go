@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/store"
@@ -24,10 +25,12 @@ type Autostart struct {
 	// Machine, when set, is where a task with no computer of its own runs, as kamar's settings say now; kamar's
 	// server when it says nothing.
 	Machine func() string
-	Every   time.Duration
-	Say     func(string)
-	now     func() time.Time
-	wait    func(ctx context.Context, d time.Duration)
+	// Overlaps, when set, is the other work on the files of a task it starts, to say as it does.
+	Overlaps func(id string) []factory.Overlap
+	Every    time.Duration
+	Say      func(string)
+	now      func() time.Time
+	wait     func(ctx context.Context, d time.Duration)
 }
 
 // Why a task of the backlog does not start now.
@@ -244,12 +247,27 @@ func (a *Autostart) pass(now time.Time, dry bool) (Look, error) {
 				a.say("starting %s on its own: %v", t.ID, err)
 				o.Now = false
 			} else {
-				a.say("%s starts on its own on %s: %s", t.ID, machineName(o.Machine), firstLine(t.Text))
+				a.say("%s starts on its own on %s: %s%s", t.ID, machineName(o.Machine), firstLine(t.Text), a.overlaps(t.ID))
 			}
 		}
 		look.Tasks = append(look.Tasks, o)
 	}
 	return look, nil
+}
+
+// overlaps says the other work on the files of a task that just started, "" when there is none.
+func (a *Autostart) overlaps(id string) string {
+	if a.Overlaps == nil {
+		return ""
+	}
+	var out []string
+	for _, o := range a.Overlaps(id) {
+		out = append(out, o.String())
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return "; other work touches the files it names or changed already: " + strings.Join(out, "; ")
 }
 
 // StartsAlone says whether the factory working alone starts t, a task of the backlog, on its own once what holds it now

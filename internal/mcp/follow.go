@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/17tayyy/kamar/internal/metrics"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -238,7 +239,7 @@ func (s *Server) short(ctx context.Context, t store.Task) shortView {
 	if len(r.Rounds) == 0 {
 		return v
 	}
-	last := r.Rounds[len(r.Rounds)-1]
+	last := r.Judged()
 	for _, g := range last.Gates {
 		gv := gateView{Name: g.Gate.Name, Passed: g.OK, TimedOut: g.TimedOut, Flaky: g.Flaky, Skipped: g.Skipped, Paths: g.Gate.Paths}
 		if !g.OK {
@@ -249,7 +250,7 @@ func (s *Server) short(ctx context.Context, t store.Task) shortView {
 	if rev := last.Review; rev != nil {
 		v.Verdict = &reviewView{Approved: rev.Approved(), Summary: rev.Summary, Findings: rev.Findings, Problem: rev.Invalid}
 		if rev.Tampered {
-			v.Verdict.Problem = "the reviewer changed files, which kamar undid"
+			v.Verdict.Problem = reason.ReviewerChanged.Text()
 		}
 	}
 	return v

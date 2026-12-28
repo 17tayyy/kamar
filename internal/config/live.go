@@ -19,6 +19,9 @@ type Live struct {
 	c     Config
 	stamp stamp
 	err   error
+	// follows is what Follow was given, and changed what OnChange was.
+	follows func(Update) string
+	changed func(Config)
 }
 
 type stamp struct {
@@ -64,12 +67,22 @@ func (l *Live) Path() string { return l.path }
 // Err says what is wrong.
 func (l *Live) Get() Config {
 	if l == nil {
-		return Config{Linear: Linear{Label: "kamar"}}
+		return Config{Linear: Linear{Label: DefaultLabel}, GitHub: OnGitHub{Linear: Linear{Label: DefaultLabel}}}
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.refresh()
-	return l.c.clone()
+	c := l.c.clone()
+	c.follows = l.follows
+	return c
+}
+
+// Follow tells the config what kamar updates itself from when kamar.yaml leaves update.channel out, which depends on
+// the kamar that runs: channel says it for the update settings it is given.
+func (l *Live) Follow(channel func(Update) string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.follows = channel
 }
 
 // Err is what kept the file from being read the last time it changed, if anything did.
@@ -98,6 +111,22 @@ func (l *Live) refresh() {
 		return
 	}
 	l.c, l.err = c, nil
+	l.tell()
+}
+
+// OnChange has do told of the config, now and each time it changes. It must not ask anything of l.
+func (l *Live) OnChange(do func(Config)) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.refresh()
+	l.changed = do
+	l.tell()
+}
+
+func (l *Live) tell() {
+	if l.changed != nil {
+		l.changed(l.c.clone())
+	}
 }
 
 // Update changes the config with change and keeps it, refusing a change that leaves it one kamar cannot work with.
@@ -126,6 +155,7 @@ func (l *Live) Update(change func(*Config) error) error {
 		l.stamp = stampOf(l.path)
 	}
 	l.c = c
+	l.tell()
 	return nil
 }
 
