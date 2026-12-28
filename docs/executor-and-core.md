@@ -554,7 +554,18 @@ Each is one task, in this order. None depends on the steps of the first plan. Th
      (`ui/src/pages/settings/Factory.tsx`) offers no model nor effort for those two, nor for `fix_notes` with `brain`
      off nor `librarian` with its own. `learn` stays in both, as the text of a pull request is written with it,
      `RunDescribe` (`internal/factory/runs.go`): with `brain` off its name and its figures speak of that text, and of no
-     note.
+     note. `strange` stays in `AgentRuns`, as it also reads a new repository, `RunDetect` (`internal/factory/runs.go`).
+
+   The texts of the settings are not the app's but the server's: `Opt` (`ui/src/pages/settings/Opt.tsx`) shows those of
+   `Options` (`internal/settings/options.go`) and `agentTexts` (`internal/settings/agents.go`), which reach it through
+   `Server.settingOptions` (`internal/api/settings.go`), and `getSettings` (`internal/mcp/settings.go`) gives the same
+   to `get_settings`. So this catalogue says which module each setting is of: with it off, neither the route nor the
+   tool gives the setting, but for the one that turns the module on, and `set_setting` answers which module that is. The
+   settings of the core whose texts speak of modules stay, and name only those that are on, in both languages. They are
+   the model and the effort of `strange`, today of «the review of the inbox, the notes of a release and the reading of a
+   new repository»; those of `learn`, with what a task learned; `strange.language`, with the briefs, the notes and the
+   pages of releases; `strange.zone`, with the librarian and the scheduled tasks; `notify.off`, with the notices of
+   conversations, releases and guards; and `oom_score_adj` and `update.max_hold`, with the conversations.
 
    What already happened keeps its name, whatever is on: the origin of a task, in `Origin`
    (`ui/src/components/work/Origin.tsx`); the runs of its session, in `TaskSession`
@@ -565,15 +576,17 @@ Each is one task, in this order. None depends on the steps of the first plan. Th
    *Done when* tests of the app draw every page of the core, the settings of a repository in each of its tabs included,
    with each module off alone and with all of them off, both with today's answers and without the fields the sixth step
    takes out, nor the `ci` step 17 does, and in all of them: none fails, and none asks for a route of a module that is
-   off. The tests keep which texts of the app are of which module, and none of a module that is off shows, but for what
-   the paragraph above keeps and the setting of the notes of a release. That covers, among others: with `releases` off,
-   the page and the panel of a merged pull request, the notices and the settings of a repository; with `briefs` off, the
-   pages of an open and of a merged pull request, with a brief from before and with none, the page of its task, the
-   rows, the panels, the list of `Alone`, the button of the review of the inbox, and the settings of the agents, of a
-   repository, of the factory and of that review; with `brain` off, the page of a task that learned notes, the settings
-   of the agents and the figures, with weeks from before that paid for them; with `librarian` off alone, its model; and
-   with `releases` and `automations` off, the inbox with two pull requests of a repository that has CI. And with all on
-   each is as today.
+   off. The tests keep which texts of the app, and of that catalogue in both languages, are of which module, and none of
+   a module that is off shows, in the app nor in `get_settings`, but for what the paragraph above keeps and the setting
+   of the notes of a release. That covers, among others: with `releases` off, the page and the panel of a merged pull
+   request, the notices and the settings of a repository; with `briefs` off, the pages of an open and of a merged pull
+   request, with a brief from before and with none, the page of its task, the rows, the panels, the list of `Alone`, the
+   button of the review of the inbox, and the settings of the agents, of a repository, of the factory and of that
+   review; with `brain` off, the page of a task that learned notes, the settings of the agents and the figures, with
+   weeks from before that paid for them; with `librarian` off alone, its model; with `briefs` and `releases` off, the
+   model and the effort of `strange`, which are offered and speak only of reading a new repository; and with `releases`
+   and `automations` off, the inbox with two pull requests of a repository that has CI. And with all on each is as
+   today.
 4. **Take the tools, the routes and the sections of a module away with it.** Those of `desktop_app` too,
    `Server.desktopApp` and `Server.downloadDesktopApp` (`internal/api/api.go`), which is all there is to turn off of it.
    *Done when* with every module off `tools/list` gives the 28 tools of the core, a tool or a route of one that is off
