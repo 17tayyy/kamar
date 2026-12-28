@@ -647,9 +647,11 @@ Each is one task, in this order. None depends on the steps of the first plan. Th
    on, and `set_setting` answers which module that is:
    - `releases`: `notify.on.releases` and those of `notify.release`.
    - `briefs`: those of `pull_decisions`, `brief_wait`, `briefs_per_day` and those of `agents.briefs`.
-   - `brain`: `learn`, `learn_notes`, `review_notes`, those of `brain`, `prompt_notes` and `note_use`, those of
-     `agents.notes` and `agents.fix_notes`, and `strange.model` and `strange.effort`, which are of the brain's agents.
-   - `librarian`: those of `librarian` and of `agents.librarian`.
+   - `brain`: `learn`, `learn_notes`, `review_notes`, those of `brain` but the one below, `prompt_notes` and `note_use`,
+     those of `agents.notes` and `agents.fix_notes`, and `strange.model` and `strange.effort`, which are of the brain's
+     agents.
+   - `librarian`: those of `librarian` and of `agents.librarian`, and `brain.most_read`, which only `Strange.keepShelf`
+     (`internal/strange/librarian.go`) goes by.
    - `automations`: `error_trackers`, `notify.on.start`, which only a scheduled task sends (`newsPass.backlog`,
      `internal/api/news.go`), and `notify.on.other_guards`.
 
@@ -668,6 +670,10 @@ Each is one task, in this order. None depends on the steps of the first plan. Th
    - `notify.on.serious`, with an error in production that is new, comes back or bursts. Only a guard on errors tells of
      one, `happening.typ` (`internal/api/notify.go`), so with `automations` off it speaks only of the key kamar cut, the
      other thing it is for.
+
+   The settings of a module that is on do the same when their text names another: `pull_decisions.mode`, of `briefs`,
+   promises a note of the brain; and, of `brain`, `review_notes` speaks of what was decided on pull requests and of the
+   librarian's fixes, and `strange.model` of the librarian.
 
    *Done when* a test fails for a setting of the catalogue that does not say its module, or that it is the core's, and
    for a text that names a module and does not say which, in either language. With each module off alone, and with all
