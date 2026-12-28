@@ -600,7 +600,8 @@ inside with `make` (it needs Node and pnpm for `ui/`). Links to kamar's pages fr
 such as those of pull requests to a task's evidence, still open their page. Open it from:
 
 - **The desktop app**, in `app/`: a window on that interface with an icon in the tray, built
-  with [Wails](https://wails.io). `make app` builds it for Windows.
+  with [Wails](https://wails.io). `make app` builds it for Windows. It speaks the language of
+  Windows, English or Spanish, and opens where you left it.
 - **A browser or a phone**, at kamar serve's address. On a phone, add it to the home screen; on a
   Mac, open it in Safari and choose File, Add to Dock.
 
@@ -659,6 +660,12 @@ Windows in the tray. It updates itself from kamar's server, which carries the la
 with `make server`; the page downloads it through Access and the app checks its SHA-256 before
 putting it in place. When the app runs tasks on its computer, the update waits for them: kamar
 worker takes no new ones and stops once those it runs end, and only then does the app update.
+
+Once it connected to a server, the app opens on it right away with what the device keeps, whether
+kamar answers or not; Change server… in the tray asks for another. The device keeps it only over
+HTTPS or from a kamar on the same computer. On a computer whose tasks it runs, the notifications of
+Settings, Notifications come from Windows also with its window closed, and pressing one opens what it
+is about; while you look at kamar in the app, only its page shows them.
 
 Your computers can run tasks too, with their own Claude, clones and GitHub token, while kamar's
 server keeps everything in sync and runs the rest. On each, `kamar worker connect

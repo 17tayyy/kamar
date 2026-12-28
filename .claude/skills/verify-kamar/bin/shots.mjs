@@ -63,8 +63,9 @@ const empty = {
   "/brain": (b) => ({ today: b.today, learns: b.learns, notes: 0, used: 0, cards: [], kinds: zero(b.kinds), days: [] }),
   "/performance": (p) => {
     const none = { untouched: { n: 0, of: 0 }, first: { n: 0, of: 0 }, alone: { n: 0, of: 0 }, lead: { n: 0 } };
-    return { ...p, first: p.now, weeks: p.weeks.map((w) => ({ week: w.week, ...none })), before: { week: p.before.week, ...none }, rows: [], cost: { works: 0, parts: [] }, top: [], slow: [] };
+    return { ...p, first: p.now, weeks: p.weeks.map((w) => ({ week: w.week, ...none })), before: { week: p.before.week, ...none }, rows: [], cost: { works: 0, parts: [] }, top: [], slow: [], agents: p.agents.map(({ cost_usd: _, ...a }) => ({ ...a, works: 0, did: {}, latest: [] })) };
   },
+  "/brain/health": (h) => ({ notes: 0, sound: 0, fixed: [], librarian: { ...h.librarian, runs: [] }, idle_weeks: h.idle_weeks, skills: [] }),
   "/frame": (f) => ({ ...f, waiting: 0, pulls: 0, stopped: 0 }),
 };
 
@@ -92,6 +93,27 @@ function long(at, key = "", kind = "") {
   return typeof at === "number" && at > 0 && key in many ? many[key] : at;
 }
 
+// kept is how the brain stands with a check behind it, what was fixed, runs of the librarian and skills, which the seed has not.
+const kept = (h) => ({
+  ...h,
+  at: ago(180),
+  sound: Math.max(0, h.notes - 1),
+  fixed: [
+    { place: "project", project: "demo", path: "projects/demo/greeting-comments-say-hola.md", title: "The comments of the greeting say hola", kind: "decision", at: ago(300), was: [{ ref: "file:demo/greet.sh", message: "changed on 2026-01-05" }] },
+  ],
+  librarian: {
+    ...h.librarian,
+    runs: [
+      { at: ago(420), by: "time", shelves: [{ shelf: "demo", keys: ["a", "b"], archived: ["c"], ops: ["one"] }] },
+      { at: ago(1860), by: "hand", shelves: [{ shelf: "demo", described: ["a"], ops: ["two"] }], undone: ago(1800) },
+    ],
+  },
+  skills: [
+    { name: "release", description: "Prepares a release and its notes", source: "copied into the brain", path: "skills/release/SKILL.md" },
+    { name: "lint", description: "Looks over the style of a change", source: "laptop" },
+  ],
+});
+
 // --- What there is to take.
 
 const pages = {
@@ -102,6 +124,8 @@ const pages = {
   auto: { at: "/schedules", wait: "[data-auto]" },
   brain: { at: "/brain", wait: "[data-app=new] main, [data-list], [data-row]" },
   performance: { at: "/settings/performance", wait: "[data-performance]" },
+  "brain-health": { at: "/brain?view=health", wait: "[data-brain-health-page]", also: ["phone-en"], answers: { "/brain/health": kept } },
+  "performance-agents": { at: "/settings/performance?agent=task", wait: "[data-performance]", also: ["phone-en"] },
 };
 const sections = ["general", "notices", "devices", "projects", "agents", "auto", "accounts", "computers", "connections"];
 
@@ -111,12 +135,12 @@ function shotsOf(ids) {
   const add = (what, name, on, shot) => on.forEach((look) => out.push({ what, name, look, ...shot }));
   const board = { "/board": lively(ids) };
   for (const [name, page] of Object.entries(pages)) {
-    add("page", name, [...every, "mid", "phone-dark"], { ...page, whole: true, answers: board });
+    add("page", name, [...every, "mid", "phone-dark", ...(page.also ?? [])], { ...page, whole: true, answers: { ...board, ...page.answers } });
     add("empty", name + "-empty", every, { ...page, answers: empty });
     add("long", name + "-long", every, {
       ...page,
       whole: true,
-      answers: Object.fromEntries(["/board", "/prs", "/history", "/auto", "/brain", "/performance", "/frame"].map((p) => [p, (real) => long(p === "/board" ? lively(ids)(real) : real, "", p)])),
+      answers: Object.fromEntries(["/board", "/prs", "/history", "/auto", "/brain", "/brain/health", "/performance", "/frame"].map((p) => [p, (real) => long(p === "/board" ? lively(ids)(real) : (page.answers?.[p]?.(real) ?? real), "", p)])),
     });
   }
   // On a phone each column of the board is a screen, and it opens on what ended.
@@ -184,6 +208,14 @@ function shotsOf(ids) {
   const touched = (now) => (Array.isArray(now) ? now.map(touched) : now && typeof now === "object" ? { ...Object.fromEntries(Object.entries(now).map(([k, v]) => [k, touched(v)])), ...("key" in now && "default" in now && { changed: true }) } : now);
   for (const s of ["general", "notices", "agents", "auto", "computers", "connections"]) state("changed-" + s, "/?settings=" + s, { "/settings/window": touched }, { unfold: true });
   state("page-failed", "/tasks",{ "/history": () => undefined }, { wait: "[data-app=new], [data-frame=new]" });
+  state("brain-health-failed", pages["brain-health"].at, { "/brain/health": () => undefined }, { wait: "[data-app=new], [data-frame=new]" });
+  // With all of it on, as it checks and the librarian goes through it.
+  const busy = (h) => ({ ...kept(h), off: undefined, checking: true, librarian: { ...kept(h).librarian, on: true, working: true } });
+  state("brain-health-busy", pages["brain-health"].at, { "/brain/health": busy }, { wait: pages["brain-health"].wait });
+  // A project with open pull requests and no work ended yet.
+  const idle = (a) => (a.agent === "briefs" ? a : { ...a, works: 0, did: {}, cost_usd: undefined, latest: [] });
+  const nothing = (p) => ({ ...p, weeks: p.weeks.map(({ week }) => ({ week, untouched: { n: 0, of: 0 }, first: { n: 0, of: 0 }, alone: { n: 0, of: 0 }, lead: { n: 0 } })), agents: p.agents.map(idle), rows: [], top: [], slow: undefined });
+  state("performance-nothing", "/settings/performance?agent=briefs", { "/performance": nothing }, { wait: "[data-agent-inside=briefs]" });
   state("older-failed", "/pulls", { "/prs": (now) => ({ ...now, more: true, others: [] }), "/prs/merged": () => undefined }, { wait: "[data-older]" });
   // Pages without what goes first in them, whose next thing takes its place.
   const guardsAlone = (a) => ({ ...a, week: a.week.map((d) => ({ ...d, due: [] })), schedules: [] });
@@ -206,11 +238,11 @@ function shotsOf(ids) {
     add("wide", `panel-${name}-wide`, ["light"], { at, wait: "[data-panel=work]", then: [["press", "f"]], open: "[data-wide]", answers: board });
 
   // A row beside a panel is where its title has the least room.
-  for (const name of ["board-list", "prs", "history", "auto", "brain", "performance"])
-    add("beside", name + "-beside", ["light", "mid"], {
+  for (const name of ["board-list", "prs", "history", "auto", "brain", "performance", "brain-health", "performance-agents"])
+    add("beside", name + "-beside", ["light", "mid", ...(pages[name].also ? ["dark"] : [])], {
       ...pages[name],
-      at: { "board-list": work(ids.done), prs: `/pulls?work=${R}/8`, history: "/tasks?work=" + ids.merged, auto: "/schedules?work=watch:" + ids.guard, brain: "/brain?work=note:" + ids.note, performance: "/settings/performance?work=" + ids.merged }[name],
-      answers: board,
+      at: { "board-list": work(ids.done), prs: `/pulls?work=${R}/8`, history: "/tasks?work=" + ids.merged, auto: "/schedules?work=watch:" + ids.guard, brain: "/brain?work=note:" + ids.note, performance: "/settings/performance?work=" + ids.merged, "brain-health": "/brain?view=health&work=note:" + ids.note, "performance-agents": `/settings/performance?agent=task&work=${ids.merged}&in=task` }[name],
+      answers: { ...board, ...pages[name].answers },
     });
   return out.filter((s) => only.test(`${s.name}-${s.look}`));
 }

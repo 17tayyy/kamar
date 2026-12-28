@@ -3566,6 +3566,15 @@ func (s *Server) briefing(ctx context.Context) briefing {
 	return b
 }
 
+// Briefs says how the brief of each of some pull requests stands, by owner/name#number, as list_pulls does.
+func (s *Server) Briefs(ctx context.Context, pulls []store.Pull) map[string]string {
+	b, out := s.briefing(ctx), make(map[string]string, len(pulls))
+	for _, p := range pulls {
+		out[key(p)] = b.status(p)
+	}
+	return out
+}
+
 // status is briefStatus, or "ask" for a pull request that wants a brief kamar does not write on its own, as one
 // of a public repository, until the user asks for it.
 func (b briefing) status(p store.Pull) string {

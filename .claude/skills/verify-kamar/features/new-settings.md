@@ -67,7 +67,8 @@ saved alone. Today's app keeps its settings as pages, at their own addresses.
 - `/settings/<page>` of before: `language`, `appearance`, `server`, `app`, `chat` and `inbox` open General, `factory` What it does
   alone, `agents` Agents, `notifications` Notifications, `devices` Devices, `computers` Computers, or Claude accounts with
   `#opt-claude_config` or `#opt-chat-claude_config`, and `github`, `linear` and `errors` their connection.
-  `/settings/agents?view=week` and `?agent=<id>` are still pages, as are `brain` and `performance`.
+  `/settings/agents?view=week` and `?agent=<id>` open the page of the performance, `/settings/performance`, with that agent
+  unfolded, and `brain` that of the brain, `/brain`, at what its `view` was.
 - `/settings/projects`, `/settings/automerge` and `/settings/secrets` open Projects; `/settings/secrets?repo=<source>` and
   `/settings/repos/<repo>/quality` and `/secrets`, that repository. `/settings/repos` opens the list, and `?open=<source>` and
   `/settings/repos/<repo>` with `general`, `agents` or `deploy`, the repository: `agents` at the command that readies its copy, and

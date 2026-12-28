@@ -12,6 +12,9 @@ and by repository, what slows it down and what it cost. It is drawn from one ans
 - `perf-slow`: up to four rows of what slows kamar down, each with how many works, why, and «See which», which unfolds them in
   its place: eight, «N more», what the row says of each and, under the pull requests, the link to the rule. The row is in the
   address (`slow`), and so is the one an open work was opened from (`in`), whose list `J` and `K` go through.
+- `perf-agents`: a row for each agent, with what it did that week and its cost. «See» unfolds its figures, what it may touch, its
+  model, which leads to its setting, and the last it did. It is in the address (`agent`), where `/settings/agents?agent=<agent>`
+  leads. The summaries of the PRs are only in the week of today, with no cost. With nothing to measure yet they are there too.
 - `perf-table`: by project, or by repository with one chosen, which stays in the address and is taken off with a press, or as
   another project, or none, is chosen.
 - `perf-cost`: the bars, the total, the median, where it goes and the five that cost the most.
@@ -53,6 +56,9 @@ start `kamar serve` again, which keeps the measure of those that have none.
   "wait=[data-slow-works=rounds]" "click=[data-older]"`. The seed has few: for each row, and for more than eight works, write
   tasks whose reports have rounds with `Told`, `Cut`, `Minors`, failed `Gates` and findings, rows in `task_replies` and
   `task_messages`, and for the pull requests in `merge_misses`, or give the answer with `answer=/performance::<file>`.
+- **The agents.** `"click=[data-agent=task] [data-unfold]" "url=/settings/performance?agent=task" "wait=[data-agent-inside=task]"
+  "click=[data-agent=task] [data-row] >> nth=0" "wait=[data-panel=work]" press=j press=Escape`, with `[data-did]`, `[data-cost]`,
+  `[data-figure=<what>]`, `[data-may]` and `[data-model]`. In `$V api GET /performance`, the `cost_usd` of `agents` add up to `cost.usd`.
 - **The addresses of before.** `"goto=/settings/performance?tab=weeks" "wait=[data-performance]"`, and
   `"goto=/settings/performance?tab=notes" "wait=[data-list=useful]" "url=/brain?by=useful"`. The line at the foot, `"click=[data-notes]"`, too.
 - **On a phone.** `VK_SIZE=390x844 VK_TOUCH=1`, with `'click=[aria-label="Open the sidebar"]'` before the switch and

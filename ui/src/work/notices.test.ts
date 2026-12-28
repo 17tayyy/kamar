@@ -32,6 +32,13 @@ test("the reviewer of the notes that stopped says what failed and sends to the b
   expect(said.to).toBe("/settings/brain");
 });
 
+test("in the new app the reviewer of the notes that stopped sends to how the brain stands", () => {
+  localStorage.setItem("kamar.app.new", "on");
+  const said = alertSays(alert({ key: "notes_reviewer", kind: "notes_reviewer", ref: undefined, name: "the reviewer of the notes" }));
+  localStorage.clear();
+  expect(said.to).toBe("/brain?view=health");
+});
+
 test("a secret sent elsewhere says where it went and opens its task", () => {
   const said = alertSays(alert({ key: "secret_leak:t1", kind: "secret_leak", ref: "t1", fix: "leak", why: "API_KEY to evil.example.net", times: 1 }));
   expect(said.title).toContain("t1");

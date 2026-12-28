@@ -5,7 +5,8 @@ import type { FrameData } from "~/data/frame";
 import { moved } from "~/router";
 import { brainPath } from "~/work/notes";
 import { autoMoved } from "~/data/auto";
-import { brainAsks, brainHome } from "~/data/brainPage";
+import { isHealth, type BrainHealth } from "~/data/brainHealth";
+import { brainAsks, brainHome, type BrainPage as BrainNotes } from "~/data/brainPage";
 import { historyAddress, historyPath } from "~/data/history";
 import { performanceLeft, performanceMoved, performancePath } from "~/data/performance";
 import { prsPath } from "~/data/prs";
@@ -15,6 +16,7 @@ import { useAutoBeside } from "./autoView";
 import { boardBeside, type Around, type Beside } from "./beside";
 import { BoardPage, BoardTop } from "./Board";
 import { BrainPage, BrainTop } from "./Brain";
+import { BrainHealthPage } from "./BrainHealth";
 import { useBrainBeside } from "./brainView";
 import { HistoryPage, HistoryTop } from "./History";
 import { useHistoryBeside } from "./historyView";
@@ -145,11 +147,11 @@ export const appPages: AppPage[] = [
     name: "brain",
     to: brainHome,
     icon: Brain,
-    // How it stands and its settings are still in the pages of before.
+    // The addresses of before open it.
     has: (path) => [brainHome, brainPath, "/memory"].some((to) => under(to)(path)),
     whole: {
       path: brainAsks,
-      show: (data, frame) => createElement(BrainPage, { data, frame }),
+      show: (data: BrainNotes | BrainHealth, frame) => (isHealth(data) ? createElement(BrainHealthPage, { data, frame }) : createElement(BrainPage, { data, frame })),
       top: () => createElement(BrainTop),
       phoneTop: "words",
       moved: elsewhere,

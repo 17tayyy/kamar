@@ -218,7 +218,7 @@ test.each([
   expect(asked).not.toContain("/settings");
 });
 
-test.each(["/", "/brain", "/schedules", "/chat", "/settings/performance", "/settings/brain?view=health", "/settings/agents?view=week"])(
+test.each(["/", "/brain", "/schedules", "/chat", "/settings/performance", "/brain?view=health", "/settings/performance?agent=task"])(
   "a setting opens over %s, which stays behind",
   async (page) => {
     await open(page);
@@ -234,15 +234,17 @@ test.each(["/", "/brain", "/schedules", "/chat", "/settings/performance", "/sett
 
 test("what is not in the window keeps its address", async () => {
   const { settingsMoved } = await import("~/data/settingsAt");
-  for (const same of [
-    "/settings/performance?week=2026-10-05",
-    "/settings/brain",
-    "/settings/brain?view=health",
-    "/settings/agents?view=week",
-    "/settings/agents?agent=task",
-    "/pulls",
-  ])
-    expect(settingsMoved(same), same).toBeUndefined();
+  for (const same of ["/settings/performance?week=2026-10-05", "/settings/brain", "/settings/brain?view=health", "/pulls"]) expect(settingsMoved(same), same).toBeUndefined();
+});
+
+test.each([
+  ["/settings/agents?view=week", "/settings/performance"],
+  ["/settings/agents?agent=task", "/settings/performance?agent=task"],
+  ["/settings/agents?agent=notes&view=week", "/settings/performance?agent=notes"],
+  ["/settings/agents?agent=nobody", "/settings/performance"],
+])("how each agent does, which %s had, is in the performance", async (from, to) => {
+  const { settingsMoved } = await import("~/data/settingsAt");
+  expect(settingsMoved(from)).toBe(to);
 });
 
 // The entries the settings had before the window, and where each opens in the new app.

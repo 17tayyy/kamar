@@ -4,8 +4,8 @@ import { isNotes, notesAddress } from "~/data/performance";
 import { locale, t, type Key } from "~/i18n";
 import { newAppKey, stored } from "~/lib/stored";
 
-// The brain is read in the settings: a note by its path, a change by its number, or a note by its name. The new app reads
-// the notes and what changed in them in a page of their own, and leaves here how the brain stands.
+// The brain is read in the settings: a note by its path, a change by its number, or a note by its name. The new app has a
+// page of its own for all of it.
 export const brainPath = "/settings/brain";
 
 const isNew = () => stored(newAppKey) === "on";
@@ -20,6 +20,9 @@ export function changePath(seq: number) {
 
 const changesPath = () => (isNew() ? brainAddress({ view: "changes" }) : brainPath + "?view=history");
 
+// healthPath is where how the brain stands is.
+export const healthPath = (inNew = isNew()) => (inNew ? brainAddress({ view: "health" }) : brainPath + "?view=health");
+
 // brainMoved is where an address of the brain in the web at / opens here.
 export function brainMoved(page: string, search: string): string {
   const q = new URLSearchParams(search);
@@ -32,7 +35,7 @@ export function brainMoved(page: string, search: string): string {
   const part = page.split("/")[2];
   if (part === "history" || (part === "changes" && isNew())) return changesPath();
   const view = { corrections: "health", week: "health", skills: "health" }[part] || "";
-  return view || !isNew() ? brainPath + (view ? "?view=" + view : "") : brainHome;
+  return view ? healthPath() : isNew() ? brainHome : brainPath;
 }
 
 // findPath opens a note by its name, or what a search of it finds when no note has it.
@@ -46,7 +49,7 @@ export function notesMoved(to: string): string {
   if (page === brainPath && isNew()) {
     const q = new URLSearchParams(search);
     if (q.get("view") === "history") return Number(q.get("change")) ? changePath(Number(q.get("change"))) : changesPath();
-    if (q.get("view") !== "notes") return to;
+    if (q.get("view") === "health") return healthPath();
     const [note, find] = [q.get("note"), q.get("find")];
     return note ? notePath(note) : find ? findPath(find) : brainHome;
   }
@@ -56,7 +59,7 @@ export function notesMoved(to: string): string {
   const work = new URLSearchParams(search).get("work") || "";
   if (isNote(work)) return work.endsWith(".md") ? notePath(noteRef(work)) : findPath(noteRef(work));
   const { q, by, view } = askOf(to);
-  if (view) return changesPath();
+  if (view) return view === "health" ? healthPath() : changesPath();
   if (by) return notesAddress;
   return q ? findPath(q) : brainPath;
 }

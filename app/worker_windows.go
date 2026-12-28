@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"github.com/17tayyy/kamar/app/notice"
-	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 	"log"
 	"os"
 	"os/exec"
@@ -16,6 +14,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/app/keeper"
+	"github.com/17tayyy/kamar/app/notice"
 	"github.com/17tayyy/kamar/app/workerfile"
 )
 
@@ -101,10 +100,12 @@ func writeWorkerConfig(server, token, machine string, slots int, keepSlots bool,
 	return nil
 }
 
-// wsl runs kamar worker in WSL, for the keeper.
-type wsl struct{}
+// wsl runs kamar worker in WSL, for the keeper, and hands show the notifications the worker gives the app.
+type wsl struct{ show func(notice.Notice) }
 
-func newKeeper() *keeper.Keeper { return &keeper.Keeper{Host: wsl{}, Log: log.Printf} }
+func newKeeper(show func(notice.Notice)) *keeper.Keeper {
+	return &keeper.Keeper{Host: wsl{show}, Log: log.Printf}
+}
 
 func workerLog() string {
 	dir, err := os.UserCacheDir()
@@ -116,7 +117,7 @@ func workerLog() string {
 
 func (wsl) Ready() string { return workerReady() }
 
-func (wsl) Start() (keeper.Process, error) {
+func (h wsl) Start() (keeper.Process, error) {
 	_ = os.MkdirAll(filepath.Dir(workerLog()), 0o700)
 	out, err := os.OpenFile(workerLog(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
@@ -124,11 +125,7 @@ func (wsl) Start() (keeper.Process, error) {
 	}
 	// With KAMAR_NOTICE_LINES the worker hands its system notifications to the app, which shows them as Kamar.
 	cmd := wslCommand(`KAMAR_NOTICE_LINES=1 exec "$HOME/.local/bin/kamar" worker`)
-	lines := &notice.Writer{W: out, Show: func(n notice.Notice) {
-		if err := notices.SendNotification(notifications.NotificationOptions{ID: n.Key, Title: n.Title, Body: n.Body}); err != nil {
-			log.Printf("showing a notification: %v", err)
-		}
-	}}
+	lines := &notice.Writer{W: out, Show: h.show}
 	cmd.Stdout, cmd.Stderr = lines, out
 	if err := cmd.Start(); err != nil {
 		out.Close()
@@ -176,6 +173,12 @@ func report(line string) (keeper.Report, error) {
 	return r, nil
 }
 
+// tooLong is why a command that took longer than it may was killed.
+type tooLong time.Duration
+
+func (t tooLong) Error() string { return fmt.Sprintf("it took longer than %s", time.Duration(t)) }
+func (tooLong) Timeout() bool   { return true }
+
 // within runs cmd, and kills it when it takes longer than limit.
 func within(cmd *exec.Cmd, limit time.Duration) ([]byte, error) {
 	var out bytes.Buffer
@@ -190,7 +193,7 @@ func within(cmd *exec.Cmd, limit time.Duration) ([]byte, error) {
 		return out.Bytes(), err
 	case <-time.After(limit):
 		_ = cmd.Process.Kill()
-		return out.Bytes(), fmt.Errorf("it took longer than %s", limit)
+		return out.Bytes(), tooLong(limit)
 	}
 }
 
