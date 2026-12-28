@@ -15,10 +15,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -193,13 +195,19 @@ func (w *lineWorld) end(t *testing.T, n int, state store.State, approved time.Ti
 	if !approved.IsZero() {
 		round.Review = &factory.Review{Summary: "Good.", At: approved}
 	}
-	rep := factory.Report{Rounds: []factory.Round{round}, Log: []repo.Made{{SHA: w.rev(fmt.Sprint("b", n))}}}
+	w.finish(t, n, state, "", round)
+}
+
+// finish has the run of the task of pull request n end so with the rounds it has had, at the head of its branch.
+func (w *lineWorld) finish(t *testing.T, n int, state store.State, failure string, rounds ...factory.Round) {
+	t.Helper()
+	rep := factory.Report{Rounds: rounds, Log: []repo.Made{{SHA: w.rev(fmt.Sprint("b", n))}}}
 	rep.Worktree.Dir = "/w"
 	data, err := json.Marshal(rep)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := w.store.Finish(w.tasks[n], state, data, ""); err != nil {
+	if err := w.store.Finish(w.tasks[n], state, data, failure); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -1039,6 +1047,81 @@ func TestOneAskedForInItsTurnWhoseRoundIsTakenBackStillGoesInOnceItRuns(t *testi
 	w.wantAsked(t, "once it is up to date", w.rev("b9"), "", "ready 9")
 }
 
+func TestOneAskedForInItsTurnWhoseRoundIsCutStillGoesInOnceItGoesOn(t *testing.T) {
+	must := func(t *testing.T, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for how, c := range map[string]struct {
+		// cut stops the run, which ends with why, and back lets it go on, on machine, told so.
+		cut           func(s *store.Store, id string) error
+		why           string
+		back          func(s *store.Store) error
+		machine, told string
+	}{
+		"its computer stopped": {why: reason.WorkerStopped.Text("name", "desk"), machine: "desk", told: store.ComputerBack},
+		"its computer was paused": {
+			cut: func(s *store.Store, _ string) error {
+				_, err := s.PauseMachine("desk", store.MachinePause{Stop: true})
+				return err
+			},
+			why:     "its computer was paused",
+			back:    func(s *store.Store) error { _, err := s.ResumeMachine("desk"); return err },
+			machine: "desk", told: store.PausedBack,
+		},
+		"the user moved it": {
+			cut:  func(s *store.Store, id string) error { _, err := s.ChangeMachine(id, ""); return err },
+			why:  "it was moved",
+			told: store.MovedOn,
+		},
+	} {
+		t.Run(how, func(t *testing.T) {
+			w := newAskedWorld(t)
+			w.onDesk(t, 9)
+			w.catchUp(t, 7)
+			w.close(t, 7, true)
+			w.wantLook(t, "once #7 merged", 9)
+			saw := w.rev("b9")
+			// claim has a computer start the task, and says what it is told.
+			claim := func(machine string) string {
+				t.Helper()
+				got, ok, err := w.store.ClaimFor(machine, machine)
+				if err != nil || !ok || got.ID != w.tasks[9] {
+					t.Fatalf("%q claimed %+v, %v, %v", machine, got, ok, err)
+				}
+				return got.Reply
+			}
+			first := factory.Round{Number: 1, Told: claim("desk"), Agent: agent.Result{SessionID: "s1"}, Cut: true}
+			if c.cut != nil {
+				must(t, c.cut(w.store, w.tasks[9]))
+			}
+			w.finish(t, 9, store.Cancelled, c.why, first)
+			w.wantLook(t, "with its round cut", 9)
+			w.wantAsked(t, "with its round cut", saw, "")
+			if c.back != nil {
+				must(t, c.back(w.store))
+			}
+			told := claim(c.machine)
+			if !strings.HasPrefix(told, c.told) {
+				t.Fatalf("it goes on told %q", told)
+			}
+			git(t, w.src, "switch", "--quiet", "b9")
+			git(t, w.src, "merge", "--quiet", "-X", "ours", "-m", "Merge main", "main")
+			w.finish(t, 9, store.Done, "", first, factory.Round{Number: 2, Told: told, Agent: agent.Result{SessionID: "s1"}})
+			w.save(t, 9)
+			w.wantLook(t, "once it is up to date")
+			w.wantAsked(t, "once it is up to date", w.rev("b9"), "", "ready 9")
+			w.save(t, 9)
+			w.look(t)
+			if want := []string{"ready 9", "merge 9 at " + w.rev("b9")}; !slices.Equal(w.did, want) {
+				t.Errorf("GitHub was asked to %v, not %v; kamar said:\n%s", w.did, want, strings.Join(w.said, "\n"))
+			}
+		})
+	}
+}
+
 func TestOneAskedForInItsTurnWaitsForTheUserAgainAfterAnythingElse(t *testing.T) {
 	push := func(t *testing.T, w *lineWorld) {
 		git(t, w.src, "switch", "--quiet", "b9")
@@ -1072,6 +1155,18 @@ func TestOneAskedForInItsTurnWaitsForTheUserAgainAfterAnythingElse(t *testing.T)
 			git(t, w.src, "switch", "--quiet", "b9")
 			git(t, w.src, "commit", "--quiet", "--allow-empty", "-m", "Not seen")
 			w.end(t, 9, store.Done, time.Now())
+			w.save(t, 9)
+		}, StayedMoved, nil},
+		"a later round of its task that was cut and went on": {func(t *testing.T, w *lineWorld) {
+			upToDate(t, w)
+			base := factory.Round{Number: 1, Told: BaseFix + " #9, main, moved on"}
+			if err := w.store.Answer(w.tasks[9], "Call it otherwise"); err != nil {
+				t.Fatal(err)
+			}
+			git(t, w.src, "switch", "--quiet", "b9")
+			git(t, w.src, "commit", "--quiet", "--allow-empty", "-m", "Not seen")
+			w.store.Start(w.tasks[9])
+			w.finish(t, 9, store.Done, "", base, factory.Round{Number: 2, Told: "Call it otherwise", Cut: true}, factory.Round{Number: 3, Told: store.ComputerBack})
 			w.save(t, 9)
 		}, StayedMoved, nil},
 		"a check that fails as it waits":           {func(t *testing.T, w *lineWorld) { w.red[w.rev("b9")] = true }, StayedChecks, nil},

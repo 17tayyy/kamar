@@ -649,14 +649,23 @@ func (w *Watcher) ofRound(name string, p store.Pull, head string) (bool, error) 
 	if json.Unmarshal(t.Report, &rep) != nil || len(rep.Log) == 0 || rep.Log[len(rep.Log)-1].SHA != head {
 		return false, nil
 	}
-	told := ""
-	for _, rd := range rep.Rounds {
-		told = cmp.Or(rd.Told, told)
-	}
-	if !reason.Tells(told, reason.BaseConflicts) && !reason.Tells(told, reason.BaseBroke) {
+	if !toCatchUp(rep.Rounds) {
 		return false, nil
 	}
 	return true, errors.Join(w.Store.SetFlag(AskedInTurn(name, number), head), w.Store.SetFlag(AskedAt(name, number), head))
+}
+
+// toCatchUp says whether the last thing these rounds were told is to bring the pull request up to date with its base. One
+// that goes on after its computer stopped, was paused or was changed may say only that, and the one before what for.
+func toCatchUp(rounds []factory.Round) bool {
+	for _, rd := range slices.Backward(rounds) {
+		if asked := store.AskedIn(rd.Told); len(asked) > 0 {
+			return !slices.ContainsFunc(asked, func(part string) bool {
+				return !reason.Tells(part, reason.BaseConflicts) && !reason.Tells(part, reason.BaseBroke)
+			})
+		}
+	}
+	return false
 }
 
 // inTurn says whether a pull request the user asked to merge while it waited for its turn still has to catch up with its
