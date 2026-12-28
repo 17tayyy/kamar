@@ -206,6 +206,42 @@ func TestATaskApprovedWithMinorsMergesBySelfOnTheApprovedRoundsEvidence(t *testi
 	}
 }
 
+// dropped is a finding the reviewer blocked on and a second reading of the code did not confirm.
+var dropped = factory.Finding{File: "retry.go", Severity: "minor", Problem: "it retries for ever", Was: "blocker", Unconfirmed: "retry.go:9 stops at three"}
+
+func TestAFindingASecondReadingDidNotConfirmDoesNotKeepKamarFromMerging(t *testing.T) {
+	w := newSafeWorld(t, config.AutoMergeSafe)
+	w.finish(t, store.Done, func(r *factory.Report) { r.Rounds[0].Review.Findings = []factory.Finding{dropped} })
+	w.follow(t)
+	if len(w.merged) != 1 || w.merged[0] != "squash "+w.head7 {
+		t.Fatalf("merged = %v, verdict = %+v", w.merged, w.verdict(t))
+	}
+
+	w = newSafeWorld(t, config.AutoMergeSafe)
+	w.finish(t, store.Done, func(r *factory.Report) {
+		r.Rounds[0].Review.Findings = []factory.Finding{dropped, {File: "retry.go", Severity: "minor", Problem: "a typo"}}
+	})
+	w.follow(t)
+	if v := w.verdict(t); len(w.merged) != 0 || len(v.Missing) != 1 || v.Missing[0] != (Missing{Code: MissReview}) {
+		t.Errorf("merged = %v, verdict = %+v, with another finding open", w.merged, v)
+	}
+}
+
+func TestTheBriefOfAPullRequestHearsWhatWasNotConfirmed(t *testing.T) {
+	w := newSafeWorld(t, config.AutoMergeSafe)
+	w.finish(t, store.Done, func(r *factory.Report) {
+		r.Rounds[0].Review.Findings = []factory.Finding{{File: "retry.go", Severity: "minor", Problem: "a typo"}, dropped}
+	})
+	p, err := w.store.GetPull("acme/api", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if said := w.watcher.context(p); !strings.Contains(said, "- [minor] retry.go: a typo\n- [minor] retry.go: it retries for ever "+
+		"(found as blocker; a second reading of the code did not confirm it, and nobody has to fix it: retry.go:9 stops at three)\n") {
+		t.Errorf("the brief is asked with:\n%s", said)
+	}
+}
+
 func TestEachConditionKeepsKamarFromMergingBySelf(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -460,5 +496,88 @@ func TestWithoutReadingTheChecksKamarStillTakesItsMarkOff(t *testing.T) {
 	w.watcher.Follow(context.Background())
 	if method, mark := w.flags(); method != "" || mark != "" {
 		t.Errorf("kamar marked #7 without reading its checks: %q %q", method, mark)
+	}
+}
+
+// One kamar marked that GitHub keeps out says why while it waits, and goes in on its own once GitHub lets it.
+func TestWhatKamarMarkedSaysWhyGitHubKeepsItOut(t *testing.T) {
+	w := newSafeWorld(t, config.AutoMergeSafe)
+	w.state = "blocked"
+	w.follow(t)
+	want := w.head7 + " " + StayedBlocked
+	if why, _, _ := w.store.Flag(Stayed("acme/api", 7)); why != want || len(w.merged) != 0 || w.watcher.markedAt("acme/api", 7) == "" {
+		t.Errorf("it stays out as %q, not %q, and merged %v", why, want, w.merged)
+	}
+	w.state = "clean"
+	w.follow(t)
+	if why, _, _ := w.store.Flag(Stayed("acme/api", 7)); why != "" || len(w.merged) != 1 {
+		t.Errorf("once GitHub lets it in it merged %v, and stayed out as %q", w.merged, why)
+	}
+}
+
+// What a pull request lacked is what it lacked as kamar saw it merged, whoever merged it.
+func TestWhatAMergedPullRequestLackedIsKeptOnce(t *testing.T) {
+	for name, c := range map[string]struct {
+		mode, code, detail string
+		prepare            func(t *testing.T, w *safeWorld)
+	}{
+		"nothing": {mode: config.AutoMergeSafe},
+		"off":     {mode: config.AutoMergeOff, code: store.MissOff},
+		"its reviewer": {mode: config.AutoMergeSafe, code: MissReview, prepare: func(t *testing.T, w *safeWorld) {
+			w.finish(t, store.Done, func(r *factory.Report) { r.Rounds[0].Review = nil })
+		}},
+		"too many lines": {mode: config.AutoMergeSafe, code: MissSize, detail: "5000/400", prepare: func(t *testing.T, w *safeWorld) {
+			w.files = `[{"filename":"retry.go","status":"added","additions":5000}]`
+		}},
+		"a protected path": {mode: config.AutoMergeSafe, code: MissProtected, detail: ".github/workflows/ci.yml", prepare: func(t *testing.T, w *safeWorld) {
+			w.files = `[{"filename":".github/workflows/ci.yml","status":"modified","additions":1}]`
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newSafeWorld(t, c.mode)
+			if c.prepare != nil {
+				c.prepare(t, w)
+			}
+			w.state = "blocked"
+			w.follow(t)
+			if err := w.watcher.Store.SetFlag(ChecksRead("acme/api", 7), `{"sha":"`+w.head7+`","total":1,"passed":1}`); err != nil {
+				t.Fatal(err)
+			}
+			if _, kept, _ := w.store.MergeMissOf("acme/api", 7); kept {
+				t.Fatal("what an open one lacks is kept")
+			}
+			w.closed7 = true
+			sync := func() store.MergeMiss {
+				t.Helper()
+				if err := w.watcher.Sync(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+				m, kept, err := w.store.MergeMissOf("acme/api", 7)
+				if err != nil || !kept {
+					t.Fatalf("what it lacked was not kept: %v", err)
+				}
+				return m
+			}
+			got := sync()
+			if got.Code != c.code || got.Detail != c.detail || got.Task != w.taskID || got.At.IsZero() {
+				t.Errorf("it lacked %+v, not %s %s", got, c.code, c.detail)
+			}
+			// What changes later is not what it lacked then.
+			w.setMode(config.AutoMergeOff)
+			if again := sync(); again != got {
+				t.Errorf("it is %+v once its repository merges nothing on its own", again)
+			}
+		})
+	}
+}
+
+func TestWhatMergedBeforeKamarLookedIsNotMeasured(t *testing.T) {
+	w := newWorld(t)
+	w.closed7 = true
+	if err := w.watcher.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if m, kept, _ := w.store.MergeMissOf("acme/api", 7); kept {
+		t.Errorf("one merged before the first look lacked %+v", m)
 	}
 }

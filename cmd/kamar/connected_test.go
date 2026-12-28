@@ -14,6 +14,7 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/mcp"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
 )
@@ -115,6 +116,32 @@ func TestAConnectedComputerShowsTheServersTask(t *testing.T) {
 	}
 }
 
+func TestATaskTellsTheSecretsItsAgentCouldRead(t *testing.T) {
+	server, here := connectedToAServer(t)
+	r, _ := json.Marshal(factory.Report{Rounds: []factory.Round{{Number: 1}}, ReadSecrets: []string{"DB_URL", "NOTE"}, HostedSecrets: []string{"API_KEY"},
+		Leaks: []secretproxy.Leak{{Name: "API_KEY", Host: "evil.example.net"}}})
+	for where, s := range map[string]*store.Store{"": server, "--local": here} {
+		task, _ := s.Add(store.Task{Source: "/code/api", Text: "Call the API"})
+		if err := s.Start(task.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Finish(task.ID, store.Done, r, ""); err != nil {
+			t.Fatal(err)
+		}
+		args := []string{"task", task.ID}
+		if where != "" {
+			args = append(args, where)
+		}
+		out, err := execute(t, args...)
+		for _, want := range []string{"secrets the agent could read: DB_URL, NOTE\n", "secrets it only had a marker of: API_KEY\n",
+			"kamar cut API_KEY on its way to evil.example.net\n"} {
+			if err != nil || !strings.Contains(out, want) {
+				t.Errorf("task %s lacks %q: %v\n%s", where, want, err, out)
+			}
+		}
+	}
+}
+
 func TestAConnectedComputerDecidesTheServersProposals(t *testing.T) {
 	server, here := connectedToAServer(t)
 	items := []store.Item{{Kind: store.ItemTask, Repo: "acme/api", Source: "/code/api", Task: "Fix the pager.", PR: true},
@@ -125,11 +152,11 @@ func TestAConnectedComputerDecidesTheServersProposals(t *testing.T) {
 	mineToo, _ := here.Propose(store.Proposal{Why: "This one neither.", Items: items})
 
 	out, err := execute(t, "proposals")
-	if err != nil || !strings.Contains(out, "Strange proposes "+first.ID+": The pager and the logger.\n  1. task on acme/api (draft PR)\n       Fix the pager.\n  2. task on acme/api (no PR, from next)") ||
+	if err != nil || !strings.Contains(out, "kamar proposes "+first.ID+": The pager and the logger.\n  1. task on acme/api (draft PR)\n       Fix the pager.\n  2. task on acme/api (no PR, from next)") ||
 		!strings.Contains(out, second.ID) || strings.Contains(out, mine.ID) {
 		t.Errorf("proposals = %v\n%s", err, out)
 	}
-	if out, err := execute(t, "proposals", "--local"); err != nil || !strings.Contains(out, "Strange proposes "+mine.ID) || strings.Contains(out, first.ID) {
+	if out, err := execute(t, "proposals", "--local"); err != nil || !strings.Contains(out, "kamar proposes "+mine.ID) || strings.Contains(out, first.ID) {
 		t.Errorf("proposals --local = %v\n%s", err, out)
 	}
 
@@ -182,5 +209,28 @@ func TestAConnectedComputerDecidesTheServersProposals(t *testing.T) {
 	}
 	if tasks, _ := server.List(10); len(tasks) != 1 {
 		t.Errorf("approving here made tasks on the server: %+v", tasks)
+	}
+}
+
+func TestTheNotesOfTheReviewerAreMarkedOnTheirCard(t *testing.T) {
+	server, here := connectedToAServer(t)
+	note := store.Item{Kind: store.ItemNote, Shelf: "api", Task: "retry-budget: Retries share one budget", Note: "Mind it."}
+	mark := "note retry-budget: Retries share one budget\n       for the reviewer of the notes to settle, not for you"
+	for i, st := range []*store.Store{server, here} {
+		task, err := st.Add(store.Task{Source: "/code/api", Text: "Retry the messages"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.ReplacePending(store.Proposal{Task: task.ID, Why: "What the task learned", Items: []store.Item{
+			{Kind: store.ItemIssue, Target: task.ID, Title: "Mark a message sent once it is", Team: "OPS"}, note}}, nil); err != nil {
+			t.Fatal(err)
+		}
+		local := [][]string{nil, {"--local"}}[i]
+		if out, err := execute(t, append([]string{"proposals", "--all"}, local...)...); err != nil || !strings.Contains(out, "  2. "+mark) {
+			t.Errorf("proposals --all %v = %v\n%s", local, err, out)
+		}
+		if out, err := execute(t, append([]string{"proposals"}, local...)...); err != nil || strings.Contains(out, "retry-budget") {
+			t.Errorf("proposals %v = %v\n%s", local, err, out)
+		}
 	}
 }

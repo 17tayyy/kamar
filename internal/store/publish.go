@@ -2,8 +2,9 @@ package store
 
 import (
 	"fmt"
-	"strings"
 	"time"
+
+	"github.com/17tayyy/kamar/internal/reason"
 )
 
 // Elsewhere is how publishing a task says its pull request is left to Machine, the computer that ran it: its branch is
@@ -63,8 +64,8 @@ func (s *Store) Published(id, failure string) error {
 		_, err := s.db.Exec(`UPDATE tasks SET publish = '' WHERE id = ?`, id)
 		return err
 	}
-	if !strings.HasPrefix(failure, "publishing: ") {
-		failure = "publishing: " + failure
+	if reason.CodeOf(failure) != reason.Publishing {
+		failure = reason.Publishing.With(failure)
 	}
 	_, err := s.db.Exec(`UPDATE tasks SET publish = '', error = ? WHERE id = ? AND state IN (?, ?)`, failure, id, Done, NeedsHuman)
 	return err

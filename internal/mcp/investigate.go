@@ -75,7 +75,6 @@ func investigateError(ctx context.Context, s *Server, args json.RawMessage) (any
 	if a.Start == nil || *a.Start {
 		t.State = store.Queued
 	}
-	t.Chat = s.chat(ctx)
 	added, err := s.Store.Add(t)
 	if err != nil {
 		return nil, err
@@ -164,11 +163,12 @@ func (s *Server) fixTask(ctx context.Context, t store.Task, r factory.Report, no
 	if note = strings.TrimSpace(note); note != "" {
 		text += map[bool]string{false: "\nThe user adds: ", true: "\nEl usuario añade: "}[es] + note + "\n"
 	}
-	wantsPR := s.GitHub == nil || s.GitHub()
-	issue := ""
+	// It runs where t would, and changes the repository where t only reported on it.
+	n := s.Store.Again(t)
+	n.Base, n.Text, n.Gates, n.Issue = rp.Base, text, gates.Parse(rp.Gates), ""
+	n.WantsPR, n.ReportOnly, n.Investigates = s.GitHub == nil || s.GitHub(), false, nil
 	if e.Linear != "" && issueRef.MatchString(e.Linear) {
-		issue = e.Linear
+		n.Issue = e.Linear
 	}
-	return s.Store.Add(store.Task{Source: rp.Source, Base: rp.Base, Text: text, Gates: gates.Parse(rp.Gates), WantsPR: wantsPR,
-		Machine: s.Store.HomeOf(t.NextMachine(), rp.Source), Placed: t.Placed, Issue: issue, State: store.Backlog, Chat: s.chat(ctx)})
+	return s.Store.Add(n)
 }

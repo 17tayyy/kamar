@@ -1,5 +1,5 @@
 import { toast } from "~/components/Toast";
-import { api } from "~/data/api";
+import { api, atLogin } from "~/data/api";
 import { t, tn } from "~/i18n";
 
 // The desktop app opens kamar with ?app=Kamar desktop&v=<its version>. That is kept for the page's life, as the
@@ -90,9 +90,9 @@ export async function updateDesktop(asked?: unknown) {
   updating = true;
   try {
     const res = await fetch("/api/app/windows/download", { credentials: "same-origin", redirect: "manual" });
-    if (res.type === "opaqueredirect") return location.reload();
+    if (atLogin(res)) return;
     if (!res.ok) {
-      toast(t("app.updateFailed"), { sub: res.statusText, kind: "error" });
+      toast(t("app.updateFailed"), { sub: res.statusText || t("gate.unreachableTitle"), kind: "error" });
       return;
     }
     const body = new Uint8Array(await res.arrayBuffer());
@@ -131,13 +131,24 @@ export function updateFailed(why: string) {
   toast(t("app.updateFailed"), { sub: why, kind: "error" });
 }
 
-// Tray is what the desktop app's tray menu asks of the page its window shows.
+let told = 0;
+
+// tellLooking tells the desktop app whether the user is looking at the page and it shows them what kamar tells: the app
+// has Windows show it otherwise. Its messages may arrive in another order, so each says which one it is.
+export function tellLooking(is: boolean) {
+  if (desktop) webview()?.postMessage("kamar:looking:" + JSON.stringify({ is, page: performance.timeOrigin, n: ++told }));
+}
+
+// Tray is what the desktop app asks of the page its window shows: from its tray menu, and to open what a notification of
+// Windows is about. newTask is what a desktop app of before calls to note one.
 export interface Tray {
   newTask: () => void;
   togglePause: () => void;
+  open: (path: string) => void;
+  idea: () => void;
 }
 
-// startTray leaves the hooks the desktop app calls on the page, from its tray menu and about its update.
+// startTray leaves the hooks the desktop app calls on the page, those of tray and about its update.
 export function startTray(tray: Tray) {
   const w = window as unknown as { kamar?: object };
   w.kamar = { ...tray, updateFailed, updateWaits };

@@ -12,6 +12,8 @@ STATE="$RUN/state.env"
 SLICE="kamar_verify_$(basename "$RUN").slice"
 MACHINE="verify-worker"
 AUTHOR="Kamar Verify <verify@kamar.invalid>"
+# DEMO is the repository on GitHub of the demo kamar works on.
+DEMO=verify-kamar-seed/demo
 
 die() { echo "verify-kamar: $*" >&2; exit 1; }
 say() { echo "verify-kamar: $*" >&2; }
@@ -118,12 +120,13 @@ terminal_md() { # terminal_md NAME TITLE CMD... : runs CMD, prints and keeps its
 }
 
 cmd_launch() {
-	local web=1 linear=0 a
+	local web=1 linear=0 github=0 a
 	for a in "$@"; do
 		case "$a" in
 		--no-web) web=0 ;;
 		--linear) linear=1 ;;
-		*) die "launch takes --no-web and --linear" ;;
+		--github) github=1 ;;
+		*) die "launch takes --no-web, --linear and --github" ;;
 		esac
 	done
 	if [ -f "$STATE" ]; then
@@ -143,8 +146,12 @@ cmd_launch() {
 		esac
 	fi
 	local chrome
-	chrome="$(ls -d "$REAL_HOME"/.cache/ms-playwright/chromium-*/chrome-linux*/chrome 2>/dev/null | sort -V | tail -1)"
-	[ -x "$chrome" ] || die "no Chromium in ~/.cache/ms-playwright: the browser recipe needs one"
+	chrome="$(ls -d "$REAL_HOME"/.cache/ms-playwright/chromium-*/chrome-linux*/chrome 2>/dev/null | sort -V | tail -1 || true)"
+	if [ ! -x "$chrome" ]; then
+		[ "$web" = 0 ] || die "no Chromium in ~/.cache/ms-playwright: the browser recipe needs one; launch --no-web goes without it"
+		say "no Chromium in ~/.cache/ms-playwright: only the terminal, the MCP tools and the API can be driven"
+		chrome=""
+	fi
 	mkdir -p "$RUN"/{bin,logs,agent,chrome,tmp} "$RUN"/server/{home,data,brain,tmp} "$RUN"/worker/{home,data,brain,tmp}
 	EVID="$(evidence_dir)"
 	mkdir -p "$EVID"
@@ -176,6 +183,7 @@ cmd_launch() {
 		&& go build -o "$RUN/bin/kamar-seed" ./cmd/kamar-seed) || die "go build failed"
 	cp "$SKILL/bin/claude" "$RUN/bin/claude"
 	cp "$SKILL/bin/linear.py" "$RUN/bin/linear.py"
+	cp "$SKILL/bin/github.py" "$RUN/bin/github.py"
 	cp "$SKILL/bin/mcp-server.py" "$RUN/bin/mcp-server.py"
 
 	local src="$RUN/src/demo"
@@ -185,13 +193,19 @@ cmd_launch() {
 	printf 'sh greet.sh >/dev/null && echo "ok: greet runs"\n' > "$src/test.sh"
 	git -C "$src" add -A
 	git -C "$src" -c user.name="Kamar Verify" -c user.email=verify@kamar.invalid commit -qm "the demo kamar works on"
-	git -C "$src" remote add origin https://github.com/verify-kamar-seed/demo.git
+	local web_at=https://github.com source="$src" watch=0
+	if [ "$github" = 1 ]; then
+		start_github "$src"
+		web_at="$GITHUB_WEB" source="$GITHUB_WEB/$DEMO.git" watch=5s
+	fi
+	git -C "$src" remote add origin "$web_at/$DEMO.git"
 
 	# kamar takes linear.every of 30 seconds at least.
 	mkdir -p "$RUN/server/home/.config/kamar"
 	cat > "$RUN/server/home/.config/kamar/kamar.yaml" <<YAML
+$([ "$github" = 1 ] && printf 'github: {web: "%s"}\n' "$GITHUB_WEB")
 repos:
-  - source: $src
+  - source: $source
     gates: ["test=sh test.sh"]
     automerge: safe
     release:
@@ -213,7 +227,7 @@ YAML
 		set_state LINEAR_API "$LINEAR_API"
 		(umask 077 && printf 'verify-kamar-local-linear' > "$RUN/server/home/.config/kamar/linear-token")
 	fi
-	iso server kamar-seed --data "$RUN/server/data" --repo "$src" --machine "$MACHINE" > "$RUN/seed.json" || die "seeding failed"
+	iso server kamar-seed --data "$RUN/server/data" --repo "$source" --github "$web_at" --machine "$MACHINE" > "$RUN/seed.json" || die "seeding failed"
 	TOKEN="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["token"])' "$RUN/seed.json")"
 	set_state TOKEN "$TOKEN"
 	PORT="$(free_port)"
@@ -222,19 +236,21 @@ YAML
 	set_state CDP_PORT "$CDP_PORT"
 	set_state VERSION "$version"
 
-	ISO_EXEC=1 iso server setsid kamar serve --listen "127.0.0.1:$PORT" --watch 0 --agents 1 --claude "$RUN/bin/claude" --author "$AUTHOR" \
+	ISO_EXEC=1 iso server setsid kamar serve --listen "127.0.0.1:$PORT" --watch "$watch" --agents 1 --claude "$RUN/bin/claude" --author "$AUTHOR" \
 		> "$RUN/logs/server.log" 2>&1 < /dev/null &
 	SERVER_PID=$!
 	set_state SERVER_PID "$SERVER_PID"
-	VERIFY_KAMAR_RUN="$RUN" setsid "$chrome" --headless=new --remote-debugging-port="$CDP_PORT" --remote-debugging-address=127.0.0.1 \
-		--user-data-dir="$RUN/chrome" --no-first-run --no-default-browser-check --disable-gpu --lang=en-US about:blank \
-		> "$RUN/logs/chrome.log" 2>&1 < /dev/null &
-	CHROME_PID=$!
-	set_state CHROME_PID "$CHROME_PID"
+	if [ -n "$chrome" ]; then
+		VERIFY_KAMAR_RUN="$RUN" setsid "$chrome" --headless=new --remote-debugging-port="$CDP_PORT" --remote-debugging-address=127.0.0.1 \
+			--user-data-dir="$RUN/chrome" --no-first-run --no-default-browser-check --disable-gpu --lang=en-US about:blank \
+			> "$RUN/logs/chrome.log" 2>&1 < /dev/null &
+		CHROME_PID=$!
+		set_state CHROME_PID "$CHROME_PID"
+	fi
 	local i
 	for i in $(seq 1 60); do
 		if grep -q "kamar's apps reach it at" "$RUN/logs/server.log" && api GET /status >/dev/null 2>&1 \
-			&& curl -fsS "http://127.0.0.1:$CDP_PORT/json/version" >/dev/null 2>&1; then
+			&& { [ -z "$chrome" ] || curl -fsS "http://127.0.0.1:$CDP_PORT/json/version" >/dev/null 2>&1; }; then
 			break
 		fi
 		alive "$SERVER_PID" || { cat "$RUN/logs/server.log" >&2; die "kamar serve exited"; }
@@ -246,8 +262,126 @@ YAML
 		"$(python3 -c 'import json,sys; print(", ".join(k+"="+v for k,v in json.load(open(sys.argv[1]))["tasks"].items()))' "$RUN/seed.json")" >> "$EVID/log.md"
 	echo "kamar $version ready at http://127.0.0.1:$PORT"
 	[ "$linear" = 1 ] && echo "local Linear at $LINEAR_API, team DEMO, label kamar"
+	[ "$github" = 1 ] && echo "local GitHub at $GITHUB_WEB, with $DEMO"
 	echo "seed: $RUN/seed.json"
 	echo "evidence: $EVID"
+}
+
+# start_github starts the local GitHub with the demo repository of a folder, and gives the server its token.
+start_github() { # start_github FOLDER
+	local bare="$RUN/github/repos/$DEMO.git" key="$RUN/github/key"
+	mkdir -p "$(dirname "$bare")" "$RUN/server/home/.config/kamar"
+	git clone -q --bare "$1" "$bare"
+	git -C "$bare" config http.receivepack true
+	(umask 077 && python3 -c 'import secrets; print("verify-kamar-local-" + secrets.token_hex(16))' > "$key" \
+		&& cp "$key" "$RUN/server/home/.config/kamar/github-token")
+	GITHUB_PORT="$(free_port)"
+	GITHUB_WEB="http://127.0.0.1:$GITHUB_PORT"
+	VERIFY_KAMAR_RUN="$RUN" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null setsid python3 -I "$RUN/bin/github.py" "$RUN/github" "$GITHUB_PORT" "$key" \
+		> "$RUN/logs/github.log" 2>&1 < /dev/null &
+	set_state GITHUB_PID "$!"
+	set_state GITHUB_PORT "$GITHUB_PORT"
+	set_state GITHUB_WEB "$GITHUB_WEB"
+	local _
+	for _ in $(seq 1 50); do
+		on_github GET /api/v3/user >/dev/null 2>&1 && return
+		sleep 0.1
+	done
+	die "the local GitHub did not start: see $RUN/logs/github.log"
+}
+
+# on_github asks the local GitHub with its token, which goes in curl's standard input and never in a command line.
+on_github() { # on_github METHOD PATH [JSON]
+	printf 'header = "Authorization: Bearer %s"\n' "$(cat "$RUN/github/key")" |
+		curl -sS --fail-with-body -K - -X "$1" -H 'Content-Type: application/json' ${3:+--data "$3"} "$GITHUB_WEB$2"
+}
+
+json_of() { python3 -c 'import json,sys; print(json.dumps(dict(a.split("=", 1) for a in sys.argv[1:])))' "$@"; }
+
+cmd_github() { # github check N NAME ENDS [SUMMARY] | run BRANCH NAME ENDS [LOG] | review N EVENT [BODY] | pull USER TITLE [NAME=VALUE…] | pulls | requests
+	load
+	[ -n "${GITHUB_WEB:-}" ] || die "this run has no local GitHub: verify-kamar launch --github"
+	local what="${1:-}"
+	case "$what:${4:-}" in
+	check:success | check:failure | check:pending)
+		on_github POST /_verify/check "$(json_of repo="$DEMO" number="$2" name="$3" conclusion="$4" summary="${5:-}")"; echo ;;
+	run:success | run:failure | run:pending)
+		on_github POST /_verify/run "$(json_of repo="$DEMO" branch="$2" name="$3" conclusion="$4" log="${5:-}")"; echo ;;
+	review:*)
+		[ $# -ge 3 ] || die "verify-kamar github review N APPROVE|REQUEST_CHANGES|COMMENT [BODY]"
+		on_github POST "/api/v3/repos/$DEMO/pulls/$2/reviews" "$(json_of event="$3" body="${4:-}" as=teammate)"; echo ;;
+	pull:*)
+		[ $# -ge 3 ] || die "verify-kamar github pull USER TITLE [draft=1] [needs_review=1] [path=FILE] [words=TEXT] [body=TEXT]"
+		on_github POST /_verify/pull "$(json_of repo="$DEMO" user="$2" title="$3" "${@:4}")"; echo ;;
+	refuse:*) on_github POST /_verify/refuse "$(json_of what="${*:2}")"; echo ;;
+	pulls:*)
+		python3 -c 'import json,sys
+for p in json.load(open(sys.argv[1]))["pulls"]:
+    how = "merged (%s) as %s" % (p["merge_method"], p["merge_commit"][:7]) if p["merged_at"] else p["state"] + (", a draft" if p["draft"] else "")
+    print("#%d %s  %s -> %s at %s: %s" % (p["number"], p["title"], p["head"], p["base"], p["head_sha"][:7], how))' "$RUN/github/state.json" ;;
+	requests:*) cat "$RUN/github/requests.log" ;;
+	*) die "verify-kamar github check N NAME success|failure|pending [SUMMARY], github run BRANCH NAME success|failure|pending [LOG], github review N APPROVE|REQUEST_CHANGES|COMMENT [BODY], github pull USER TITLE [NAME=VALUE…], github refuse [issues] [pulls] [pushes], github pulls, or github requests" ;;
+	esac
+}
+
+# until_true runs a command every second until it succeeds, for up to SECONDS.
+until_true() { # until_true SECONDS WHAT CMD...
+	local left="$1" what="$2"; shift 2
+	until "$@" >/dev/null 2>&1; do
+		left=$((left - 1))
+		[ "$left" -gt 0 ] || { echo "FAIL  $what"; return 1; }
+		sleep 1
+	done
+	echo "ok    $what"
+}
+
+# github_state says whether the pull request of a task, known by its branch, stands so; with no CONDITION it prints its number and head.
+github_state() { # github_state TASK [CONDITION]
+	python3 -c 'import json,sys
+p = next((p for p in json.load(open(sys.argv[1]))["pulls"] if p["head"] == "kamar/" + sys.argv[2]), None)
+if p and len(sys.argv) == 3: print(p["number"], p["head_sha"])
+sys.exit(0 if p and (len(sys.argv) == 3 or eval(sys.argv[3])) else 1)' "$RUN/github/state.json" "$@"
+}
+
+automerge_journey() {
+	local id number base head
+	base="$(git -C "$RUN/github/repos/$DEMO.git" rev-parse main)"
+	echo "== a task with its proof asked for, whose pull request kamar opens"
+	id="$(mcp_call server add_task '{"repo":"demo","task":"Write a line in double.txt\n\nDone when:\n1. double.txt has a line more.","pr":true,"start":true}' \
+		| python3 -c 'import json,re,sys; t=sys.stdin.read(); print(re.search(r"\"id\":\s*\"([^\"]+)\"", t).group(1))')" || return 1
+	echo "task $id"
+	until_true 90 "the local GitHub has its pull request, open and with its branch pushed" github_state "$id" 'p["state"] == "open"' || return 1
+	read -r number head <<<"$(github_state "$id")"
+	cmd_github pulls
+	echo "== its CI runs: kamar waits"
+	cmd_github check "$number" tests pending || return 1
+	until_true 60 "kamar follows #$number, with its brief written" pull_has "$number" 'bool(d.get("brief"))' || return 1
+	sleep 12
+	if github_state "$id" 'p["merged_at"] is None and p["draft"]'; then echo "ok    two passes later #$number is still an open draft"; else echo "FAIL  kamar did not wait for the CI"; return 1; fi
+	echo "== its CI passes: kamar marks it ready and merges it, with nobody asking"
+	cmd_github check "$number" tests success || return 1
+	until_true 90 "the local GitHub merged #$number, squashed, at the commit kamar judged" github_state "$id" "p['merged_at'] and p['merge_method'] == 'squash' and p['head_sha'] == '$head'" || return 1
+	cmd_github pulls
+	until_true 30 "main has the change in one commit" one_ahead "$base" || return 1
+	until_true 60 "kamar shows it merged" pull_has "$number" 'bool(d.get("merged"))' || return 1
+	echo "== what kamar serve said"
+	grep -F "$DEMO#$number" "$RUN/logs/server.log"
+	echo "== what kamar asked of the local GitHub to merge it"
+	grep -E '^[^ ]+ (POST|PUT|PATCH) ' "$RUN/github/requests.log" | grep -vE '_verify|git-upload-pack'
+	grep -qF "merged $DEMO#$number by itself" "$RUN/logs/server.log" && echo "ok    kamar serve says it merged it by itself"
+}
+
+pull_has() { api GET "/pulls/$DEMO/$1" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if eval(sys.argv[1]) else 1)' "$2"; }
+
+one_ahead() { [ "$(git -C "$RUN/github/repos/$DEMO.git" rev-list --count "$1..main")" = 1 ] && git -C "$RUN/github/repos/$DEMO.git" show main:double.txt; }
+
+cmd_automerge() { # automerge : a task's pull request, followed from its opening until kamar merges it by itself
+	load
+	[ -n "${GITHUB_WEB:-}" ] || die "this run has no local GitHub: verify-kamar launch --github"
+	local code=0
+	CMDLINE="verify-kamar automerge" terminal_md automerge "a pull request from its task to its automerge, on the local GitHub" automerge_journey || code=$?
+	printf -- '- %s automerge: %s\n' "$(date +%H:%M:%S)" "$([ "$code" = 0 ] && echo "a task's pull request was opened, followed and merged by kamar itself on the local GitHub" || echo "FAILED, see terminal-automerge.md")" >> "$EVID/log.md"
+	return "$code"
 }
 
 cmd_worker() { # worker [restart]
@@ -297,7 +431,11 @@ cmd_doctor() {
 	fi
 	check "its HOME and data folder are the run's, not the user's" \
 		"has_env $SERVER_PID 'HOME=$RUN/server/home' && has_env $SERVER_PID 'KAMAR_DATA=$RUN/server/data'"
-	check "Chromium (pid $CHROME_PID) answers CDP on port $CDP_PORT" "ours $CHROME_PID && curl -fsS http://127.0.0.1:$CDP_PORT/json/version >/dev/null"
+	if [ -n "${CHROME_PID:-}" ]; then
+		check "Chromium (pid $CHROME_PID) answers CDP on port $CDP_PORT" "ours $CHROME_PID && curl -fsS http://127.0.0.1:$CDP_PORT/json/version >/dev/null"
+	else
+		echo "--    no Chromium on this computer: browse cannot go; the terminal and MCP tools still do"
+	fi
 	if [ -n "${WORKER_PID:-}" ]; then
 		check "kamar worker runs (pid $WORKER_PID), started by this run, with a HOME of its own" \
 			"alive $WORKER_PID && ours $WORKER_PID && has_env $WORKER_PID 'HOME=$RUN/worker/home'"
@@ -306,6 +444,10 @@ cmd_doctor() {
 	if [ -n "${LINEAR_PID:-}" ]; then
 		check "the local Linear (pid $LINEAR_PID) answers, and kamar serve reads Linear there" \
 			"ours $LINEAR_PID && has_env $SERVER_PID 'KAMAR_LINEAR_API=$LINEAR_API' && curl -fsS -X POST --data '{\"query\":\"query { viewer { name } }\"}' '$LINEAR_API' | grep -q Verify"
+	fi
+	if [ -n "${GITHUB_PID:-}" ]; then
+		check "the local GitHub (pid $GITHUB_PID) answers, and kamar serve works with it" \
+			"ours $GITHUB_PID && on_github GET /api/v3/user | grep -q verify && api GET /settings | grep -qF '$GITHUB_WEB'"
 	fi
 	check "the user's own kamar is as it was at launch" "guard_snapshot | diff -q '$RUN/guard-before.txt' - >/dev/null"
 	echo "evidence: $EVID"
@@ -436,18 +578,31 @@ cmd_mcp() { # mcp [--worker] [--session ID] NAME TOOL [JSON]
 		terminal_md "$name" "MCP $tool, on the $role${session:+, as session $session}" mcp_call "$role" "$tool" "$args" "$session"
 }
 
-cmd_browse() { # browse JOURNEY STEP...
+drive() { # drive SCRIPT ARG...: one of bin/'s scripts, with the run's browser and its kamar
+	local script="$1" mods="${VERIFY_KAMAR_NODE:-$REAL_HOME/.cache/verify-kamar/node}"
+	shift
 	load
 	[ "${WEB:-webui}" != none ] || die "this run has no interface (launched with --no-web without a build of this ui/): launch without --no-web"
-	local mods="${VERIFY_KAMAR_NODE:-$REAL_HOME/.cache/verify-kamar/node}"
+	[ -n "${CHROME_PID:-}" ] || die "this run has no Chromium: put Playwright's in ~/.cache/ms-playwright and launch again"
 	if [ ! -d "$mods/node_modules/playwright-core" ]; then
 		say "putting playwright-core in $mods, once"
 		mkdir -p "$mods" && npm install --prefix "$mods" --no-save --silent playwright-core@1.58 >/dev/null || die "npm could not install playwright-core"
 	fi
 	mkdir -p "$RUN/tmp"
 	NODE_PATH="$mods/node_modules" SCRATCH="$RUN/tmp" BASE="http://127.0.0.1:$PORT" CDP="http://127.0.0.1:$CDP_PORT" TOKEN="$TOKEN" EVID="$EVID" \
-		node "$SKILL/bin/browse.mjs" "$@"
+		SEED="$RUN/seed.json" node "$SKILL/bin/$script" "$@"
 }
+
+cmd_browse() { drive browse.mjs "$@"; } # browse JOURNEY STEP...
+
+cmd_shots() { # shots [--list] [--only PATTERN] [--as before]
+	case " $* " in
+	*" --list "*) node "$SKILL/bin/shots.mjs" "$@" ;;
+	*) drive shots.mjs "$@" ;;
+	esac
+}
+
+cmd_readme() { VERIFY_KAMAR_NODE="${VERIFY_KAMAR_NODE:-$REAL_HOME/.cache/verify-kamar/node}" node "$SKILL/bin/readme.mjs" "$@"; } # readme [PATTERN]
 
 cmd_log() {
 	load
@@ -487,7 +642,7 @@ cmd_cleanup() {
 		echo "nothing to clean up in $RUN"
 		return 0
 	fi
-	PORT="" CDP_PORT="" LINEAR_PORT="" SERVER_PID="" CHROME_PID="" WORKER_PID="" LINEAR_PID="" MCP_PID="" MCP_PORT="" EVID=""
+	PORT="" CDP_PORT="" LINEAR_PORT="" SERVER_PID="" CHROME_PID="" WORKER_PID="" LINEAR_PID="" MCP_PID="" MCP_PORT="" GITHUB_PID="" GITHUB_PORT="" EVID=""
 	# shellcheck disable=SC1090
 	[ -f "$STATE" ] && . "$STATE"
 	[ -n "$EVID" ] || EVID="$(evidence_dir)"
@@ -498,6 +653,7 @@ cmd_cleanup() {
 	stop_group "${CHROME_PID:-}"
 	stop_group "${LINEAR_PID:-}"
 	stop_group "${MCP_PID:-}"
+	stop_group "${GITHUB_PID:-}"
 	# A memory limit given to this run's kamar went on its own slice, never the user's kamar.slice: lift it.
 	local xdg="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 	XDG_RUNTIME_DIR="$xdg" systemctl --user revert "$SLICE" >/dev/null 2>&1 || true
@@ -507,7 +663,7 @@ cmd_cleanup() {
 	for p in $(ours_left); do kill -KILL "$p" 2>/dev/null || true; done
 	sleep 0.5
 	left="$(ours_left | tr '\n' ' ')"
-	for port in $PORT $CDP_PORT $LINEAR_PORT $MCP_PORT; do ss -ltnH "sport = :$port" 2>/dev/null | grep -q . && ports="$ports $port"; done
+	for port in $PORT $CDP_PORT $LINEAR_PORT $MCP_PORT $GITHUB_PORT; do ss -ltnH "sport = :$port" 2>/dev/null | grep -q . && ports="$ports $port"; done
 	guard_snapshot > "$RUN/guard-after.txt"
 	[ -f "$RUN/guard-before.txt" ] || cp "$RUN/guard-after.txt" "$RUN/guard-before.txt"
 	diff -u "$RUN/guard-before.txt" "$RUN/guard-after.txt" > "$RUN/guard.diff" || guard=changed
@@ -538,7 +694,7 @@ cmd_cleanup() {
 cmd_help() { sed -n '/^## Helpers/,/^## Gotchas/p' "$SKILL/SKILL.md" | sed '$d'; }
 
 case "${1:-help}" in
-launch | worker | doctor | cli | mcp | browse | log | seed | api | linear | cleanup | help) c="$1"; shift || true; "cmd_$c" "$@" ;;
+launch | worker | doctor | cli | mcp | browse | shots | readme | log | seed | api | linear | github | automerge | cleanup | help) c="$1"; shift || true; "cmd_$c" "$@" ;;
 mcp-server) shift; cmd_mcp_server "$@" ;;
 *) die "unknown command $1: verify-kamar help" ;;
 esac

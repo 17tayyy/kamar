@@ -11,19 +11,22 @@ import {
   Pencil,
   Plug,
   Search,
+  ShieldCheck,
   SquareTerminal,
+  Undo2,
   Wrench,
   X,
   type LucideIcon,
 } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { field, focus, mainButton, prose, severityChip } from "~/app/look";
+import { countText, unconfirmed } from "~/components/work/Findings";
 import { Markdown } from "~/components/work/Markdown";
-import { Tag } from "~/components/work/Status";
-import { Button } from "~/components/ui/button";
 import { act, onTasks } from "~/data/act";
-import { api, useData, useEvents } from "~/data/api";
+import { api, peek, useData, useEvents } from "~/data/api";
+import { logPath } from "~/data/whole";
 import type { Round, TaskView } from "~/data/work";
-import { t, tn, type Key } from "~/i18n";
+import { t, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link } from "~/router";
 import {
@@ -38,11 +41,12 @@ import {
   toolKind,
   toolSubject,
   turnOf,
-  type ChatEvent,
+  type LogEvent,
   type LogStep,
   type RoundEnd,
   type ToolKind,
-} from "~/work/chat";
+} from "~/work/session";
+import { severitySays } from "~/work/format";
 import type { Part, ThreadMessageLike } from "~/work/thread";
 
 interface TaskMessage {
@@ -57,11 +61,16 @@ interface TaskMessage {
 // page is how many messages the session shows at first, and how many more each time.
 const page = 60;
 
-// useLog follows what the agents of a task did: what came since it read last, when kamar says the agent did something
+interface Log {
+  steps: { name: string; from: number; size: number; events: LogEvent[] }[];
+}
+
+// useLog follows what the agents of a task did: what the app has of it already, then what came since it read last, when kamar says the agent did something
 // and, while the task runs, every few seconds.
 function useLog(id: string, running: boolean): LogStep[] | undefined {
-  const [steps, setSteps] = useState<LogStep[]>();
-  const read = useRef<LogStep[]>([]);
+  const [warm] = useState(() => (peek(logPath(id)).data as Log | undefined)?.steps);
+  const [steps, setSteps] = useState<LogStep[] | undefined>(() => warm && mergeLog([], warm));
+  const read = useRef<LogStep[]>(steps ?? []);
   const busy = useRef(false);
   const again = useRef(false);
   const load = useCallback(async () => {
@@ -72,7 +81,7 @@ function useLog(id: string, running: boolean): LogStep[] | undefined {
     busy.current = true;
     const after = read.current.map((s) => "&after=" + encodeURIComponent(s.name + ":" + s.size)).join("");
     try {
-      const r = await api<{ steps: { name: string; from: number; size: number; events: ChatEvent[] }[] }>(`/tasks/${id}/log?events=1${after}`);
+      const r = await api<Log>(logPath(id) + after);
       read.current = mergeLog(read.current, r.steps);
       setSteps(read.current);
     } catch {
@@ -99,9 +108,14 @@ function useLog(id: string, running: boolean): LogStep[] | undefined {
   return steps;
 }
 
+// column has the margins of the panel it is in, for what it says to be in line with the rest.
+const column = "mx-auto w-full max-w-198 px-5 phone:px-4 [[data-wide]_&]:px-9";
+const quietButton = "flex min-h-7 cursor-pointer items-center rounded-app-badge text-app-mut text-app-sm hover:bg-app-hov hover:text-app-fg phone:min-h-app-touch";
+
 // TaskSession is what the agents of a task did and said, round by round, and the box to talk to its agent: while it
 // runs, what the user says reaches it without stopping it; once it ended, it goes on with it.
-export default function TaskSession({ task }: { task: TaskView }) {
+// With quiet the box is left to who shows it.
+export default function TaskSession({ task, quiet }: { task: TaskView; quiet?: boolean }) {
   const running = task.state === "running" || task.state === "stopping";
   const steps = useLog(task.id, running);
   const { data: said } = useData<TaskMessage[]>(`/tasks/${task.id}/messages`);
@@ -118,15 +132,29 @@ export default function TaskSession({ task }: { task: TaskView }) {
     ];
     return taskMessages(task, steps || [], { running, pending, told: waiting.filter((m) => m.sender === "kamar").map((m) => m.text) });
   }, [task, steps, running, said, sent]);
-  const messages = all.slice(-count);
   const byNumber = useMemo(() => new Map((task.rounds || []).map((r) => [r.number, r])), [task.rounds]);
 
   // The thread follows its end while the user is there, and stays where it is while they read above.
   const box = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
+  // What comes takes nothing off the top while the user reads above: what they read would go up with it.
+  const from = useRef(0);
+  const first = Math.max(0, all.length - count);
+  from.current = atEnd.current ? first : Math.min(from.current, first);
+  const messages = all.slice(from.current);
+  // under is how much there was from what the user saw to the end, for the older ones to come over it.
+  const under = useRef<number>(undefined);
   useLayoutEffect(() => {
-    if (box.current && atEnd.current) box.current.scrollTop = box.current.scrollHeight;
-  }, [all]);
+    const el = box.current;
+    if (el && under.current !== undefined) el.scrollTop = el.scrollHeight - under.current;
+    else if (el && atEnd.current) el.scrollTop = el.scrollHeight;
+    under.current = undefined;
+  }, [all, count]);
+  const older = () => {
+    if (box.current) under.current = box.current.scrollHeight - box.current.scrollTop;
+    atEnd.current = false;
+    setCount((n) => n + page);
+  };
 
   async function say(text: string) {
     setSent((s) => [...s, { text, rounds }]);
@@ -140,7 +168,7 @@ export default function TaskSession({ task }: { task: TaskView }) {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col text-app text-app-fg phone:text-[length:inherit]">
       <div
         className="min-h-0 flex-1 overflow-y-auto"
         onScroll={(e) => {
@@ -149,24 +177,24 @@ export default function TaskSession({ task }: { task: TaskView }) {
         }}
         ref={box}
       >
-        <div className="mx-auto flex max-w-3xl flex-col gap-3 px-4 py-5">
-          {all.length > count && (
-            <Button className="self-center" onClick={() => setCount((n) => n + page)} size="sm" variant="ghost-muted">
+        <div className={cn(column, "flex flex-col gap-3 pt-1 pb-5")} data-session="">
+          {from.current > 0 && (
+            <button className={cn(quietButton, "self-center px-2", focus)} onClick={older} type="button">
               {t("common.more")}
-            </Button>
+            </button>
           )}
           {messages.map((m, i) => (
-            <Message key={m.id ?? i} message={m} round={byNumber.get(noteOf(m)?.round ?? -1)} />
+            <Message key={m.id ?? from.current + i} message={m} round={byNumber.get(noteOf(m)?.round ?? -1)} />
           ))}
-          {steps?.length === 0 && !running && rounds === 0 && <p className="text-center text-muted-foreground text-sm">{t("task.noSession")}</p>}
+          {steps?.length === 0 && !running && rounds === 0 && <p className="text-center text-app-mut">{t("task.noSession")}</p>}
         </div>
       </div>
-      <div className="shrink-0 border-t px-4 py-3">
-        <div className="mx-auto max-w-3xl">
+      <div className="shrink-0 border-app-line border-t py-3" hidden={quiet}>
+        <div className={column}>
           {running || task.can_go_on ? (
             <SayBox onSay={say} placeholder={running ? t("tc.sayRunning") : t("tc.sayGoOn")} storeKey={"kamar.say." + task.id} />
           ) : (
-            <p className="text-center text-muted-foreground text-sm">{task.state === "backlog" ? t("tc.notStarted") : task.state === "queued" ? t("tc.queued") : t("tc.ended")}</p>
+            <p className="text-center text-app-mut">{task.state === "backlog" ? t("tc.notStarted") : task.state === "queued" ? t("tc.queued") : t("tc.ended")}</p>
           )}
         </div>
       </div>
@@ -189,10 +217,10 @@ function SayBox({ onSay, placeholder, storeKey }: { onSay: (text: string) => Pro
     if (!(await onSay(body))) write(body);
   }
   return (
-    <div className="flex items-end gap-2 rounded-xl border border-input bg-popover p-1.5 ps-3 focus-within:border-ring dark:bg-input/32">
+    <div className="flex items-end gap-2">
       <textarea
         aria-label={placeholder}
-        className="field-sizing-content max-h-48 min-h-8 flex-1 resize-none bg-transparent py-1.5 text-sm outline-none placeholder:text-muted-foreground"
+        className={cn(field, "field-sizing-content max-h-48 min-h-8 min-w-0 flex-1 py-1.25 phone:min-h-app-touch phone:py-2.25")}
         onChange={(e) => write(e.target.value)}
         onKeyDown={(e) => {
           if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
@@ -203,9 +231,9 @@ function SayBox({ onSay, placeholder, storeKey }: { onSay: (text: string) => Pro
         rows={1}
         value={text}
       />
-      <Button aria-label={t("ask.send")} disabled={!text.trim()} onClick={send} size="icon">
+      <button aria-label={t("ask.send")} className={cn(mainButton, focus)} disabled={!text.trim()} onClick={send} type="button">
         <CornerDownLeft />
-      </Button>
+      </button>
     </div>
   );
 }
@@ -216,10 +244,10 @@ const Message = memo(function Message({ message: m, round }: { message: ThreadMe
     const queued = m.metadata?.custom?.queued;
     return (
       <div className={cn("flex max-w-[85%] flex-col items-end gap-1 self-end", m.metadata?.isOptimistic && "opacity-64")}>
-        <div className="rounded-2xl bg-accent px-3.5 py-2">
-          <Markdown text={m.content.map((p) => (p.type === "text" ? p.text : "")).join("\n")} />
+        <div className="rounded-app-main bg-app-gray-soft px-3.25 py-2">
+          <Markdown className={cn(prose, "text-app-fg")} text={m.content.map((p) => (p.type === "text" ? p.text : "")).join("\n")} />
         </div>
-        {queued ? <span className="text-muted-foreground text-xs">{queued === "way" ? t("tc.onItsWay") : t("tc.late")}</span> : null}
+        {queued ? <span className="text-app-mut text-app-sm">{queued === "way" ? t("tc.onItsWay") : t("tc.late")}</span> : null}
       </div>
     );
   }
@@ -229,17 +257,17 @@ const Message = memo(function Message({ message: m, round }: { message: ThreadMe
       {m.content.map((p, i) => (
         <PartOf key={i} part={p} running={m.status?.type === "running"} thought={turn?.thought[i]} />
       ))}
-      {turn?.error && <p className="text-destructive-foreground text-sm">{turn.error}</p>}
+      {turn?.error && <p className="wrap-anywhere text-app-red">{turn.error}</p>}
     </div>
   );
 });
 
 function PartOf({ part: p, running, thought }: { part: Part; running: boolean; thought?: number }) {
-  if (p.type === "text") return <Markdown text={p.text} />;
+  if (p.type === "text") return <Markdown className={prose} text={p.text} />;
   if (p.type === "reasoning")
     return (
-      <Fold head={<span className="text-muted-foreground">{thought ? t("chat.thought", { n: thought }) : t("chat.thoughtShort")}</span>}>
-        <Markdown className="text-muted-foreground" text={p.text} />
+      <Fold head={<span className="text-app-mut">{thought ? t("session.thought", { n: thought }) : t("session.thoughtShort")}</span>}>
+        <Markdown className={cn(prose, "text-app-mut")} text={p.text} />
       </Fold>
     );
   return <Tool call={p} running={running} />;
@@ -247,12 +275,17 @@ function PartOf({ part: p, running, thought }: { part: Part; running: boolean; t
 
 function Fold({ head, children, open = false }: { head: React.ReactNode; children?: React.ReactNode; open?: boolean }) {
   return (
-    <details className="group min-w-0 rounded-lg text-sm" open={open}>
-      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md px-1.5 py-1 hover:bg-accent/60 [&::-webkit-details-marker]:hidden">
-        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
+    <details className="group min-w-0" open={open}>
+      <summary
+        className={cn(
+          "-mx-1.5 flex min-h-7 cursor-pointer list-none items-center gap-2 rounded-app-badge px-1.5 py-0.75 hover:bg-app-hov phone:min-h-app-touch [&::-webkit-details-marker]:hidden",
+          focus,
+        )}
+      >
+        <ChevronRight className="size-3.5 shrink-0 text-app-mut transition-transform group-open:rotate-90 motion-reduce:transition-none" />
         {head}
       </summary>
-      <div className="mt-1 ms-5 flex min-w-0 flex-col gap-2">{children}</div>
+      <div className="mt-1 mb-1.5 ms-5.5 flex min-w-0 flex-col gap-2">{children}</div>
     </details>
   );
 }
@@ -269,7 +302,7 @@ const icons: Record<ToolKind, LucideIcon> = {
   other: Wrench,
 };
 
-const output = "max-h-96 overflow-auto rounded-lg bg-muted px-3 py-2 font-mono text-xs leading-normal whitespace-pre-wrap wrap-anywhere";
+const output = "max-h-96 overflow-auto rounded-app-row bg-app-soft px-3 py-2 font-mono text-app-fg2 text-app-xs leading-normal whitespace-pre-wrap wrap-anywhere";
 
 // Tool is a call to a tool, folded to its name and what it is about, open to its input and its result.
 function Tool({ call, running }: { call: Extract<Part, { type: "tool-call" }>; running: boolean }) {
@@ -280,7 +313,7 @@ function Tool({ call, running }: { call: Extract<Part, { type: "tool-call" }>; r
   const mcp = mcpName(name);
   if (name === askTool)
     return questionsOf(args).map((q) => (
-      <p className="rounded-lg border px-3 py-2 text-sm" key={q.question}>
+      <p className="rounded-app-card border border-app-line px-3 py-2 wrap-anywhere" key={q.question}>
         {q.question}
       </p>
     ));
@@ -292,35 +325,37 @@ function Tool({ call, running }: { call: Extract<Part, { type: "tool-call" }>; r
     <Fold
       head={
         <>
-          <Icon className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="shrink-0 font-medium">{mcp ? mcp.server + " · " + mcp.tool : name === "Task" || name === "Agent" ? t("chat.subagent") : name}</span>
-          <span className="min-w-0 flex-1 truncate text-muted-foreground">{toolSubject(name, args)}</span>
+          <Icon className="size-3.5 shrink-0 text-app-mut" />
+          <span className="max-w-[60%] shrink-0 truncate font-medium">
+            {mcp ? mcp.server + " · " + mcp.tool : name === "Task" || name === "Agent" ? t("session.subagent") : name}
+          </span>
+          <span className="min-w-0 flex-1 truncate text-app-mut">{toolSubject(name, args)}</span>
           {diff && (
-            <span className="shrink-0 text-xs tabular-nums">
-              <span className="text-success-foreground">+{diff.filter((l) => l.sign === "+").length}</span>{" "}
-              <span className="text-destructive-foreground">−{diff.filter((l) => l.sign === "-").length}</span>
+            <span className="shrink-0 text-app-sm tabular-nums">
+              <span className="text-app-green">+{diff.filter((l) => l.sign === "+").length}</span>{" "}
+              <span className="text-app-red">−{diff.filter((l) => l.sign === "-").length}</span>
             </span>
           )}
           {isError ? (
-            <X className="size-3.5 shrink-0 text-destructive-foreground" />
+            <X className="size-3.5 shrink-0 text-app-red" />
           ) : done ? (
-            <Check className="size-3.5 shrink-0 text-success-foreground" />
+            <Check className="size-3.5 shrink-0 text-app-mut" />
           ) : (
-            running && <span className="size-1.5 shrink-0 animate-status-pulse rounded-full bg-warning" />
+            running && <span className="size-1.5 shrink-0 animate-status-pulse rounded-full bg-app-on motion-reduce:animate-none" />
           )}
         </>
       }
       open={!!isError}
     >
       {to && (
-        <a className="text-sm underline underline-offset-3" {...link(to)}>
-          {t("chat.open")}
+        <a className={cn("self-start underline decoration-app-line2 underline-offset-3", focus)} {...link(to)}>
+          {t("session.open")}
         </a>
       )}
       {diff ? (
         <pre className={output}>
           {diff.slice(0, 400).map((l, i) => (
-            <div className={l.sign === "+" ? "text-success-foreground" : "text-destructive-foreground"} key={i}>
+            <div className={l.sign === "+" ? "text-app-green" : "text-app-red"} key={i}>
               {l.sign} {l.text}
             </div>
           ))}
@@ -328,7 +363,7 @@ function Tool({ call, running }: { call: Extract<Part, { type: "tool-call" }>; r
       ) : (
         Object.keys(args).length > 0 && <pre className={output}>{typeof args.command === "string" ? args.command : JSON.stringify(args, null, 2)}</pre>
       )}
-      {text && (!diff || isError) && <pre className={cn(output, isError && "text-destructive-foreground")}>{text}</pre>}
+      {text && (!diff || isError) && <pre className={cn(output, isError && "text-app-red")}>{text}</pre>}
     </Fold>
   );
 }
@@ -353,19 +388,27 @@ function Note({ message, round }: { message: ThreadMessageLike; round?: Round })
     case "round":
       return (
         <Divider strong>
-          <b className="font-medium text-foreground">{t("task.round", { n: note.round })}</b> · {t(ends[note.end])}
+          <b className="font-medium text-app-fg">{t("task.round", { n: note.round })}</b> · {t(ends[note.end])}
         </Divider>
       );
     case "step":
       return (
         <Divider>
-          {note.step === "review" ? t("tc.reviewer", { n: note.round }) : note.step === "notes" ? t("tc.notes") : note.step === "learn" ? t("tc.learn") : note.step}
+          {note.step === "review"
+            ? t("tc.reviewer", { n: note.round })
+            : note.step === "confirm"
+              ? t("tc.confirm", { n: note.round })
+              : note.step === "notes"
+                ? t("tc.notes")
+                : note.step === "learn"
+                  ? t("tc.learn")
+                  : note.step}
         </Divider>
       );
     case "asked":
       return round?.agent_asked ? <Said text={round.agent_asked} who={t("tc.asks")} /> : null;
     case "kamar":
-      return <Said text={note.text} who={t("tc.kamarTells")} />;
+      return <Said text={note.text} who={t(note.start ? "tc.kamarGoesOn" : "tc.kamarTells")} />;
     case "checks":
       return round?.gates?.length ? <Checks gates={round.gates} /> : null;
     case "verdict":
@@ -376,39 +419,45 @@ function Note({ message, round }: { message: ThreadMessageLike; round?: Round })
 function Divider({ strong, children }: { strong?: boolean; children: React.ReactNode }) {
   return (
     <div
-      className={cn("flex items-center gap-3 text-muted-foreground text-xs before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border", strong && "mt-4")}
+      className={cn(
+        "flex items-center gap-3 text-app-mut text-app-sm before:h-px before:flex-1 before:bg-app-line after:h-px after:flex-1 after:bg-app-line",
+        strong && "mt-4 first:mt-0",
+      )}
     >
-      <span>{children}</span>
+      <span className="min-w-0 text-center wrap-anywhere">{children}</span>
     </div>
   );
 }
 
 function Said({ who, text }: { who: string; text: string }) {
   return (
-    <div className="rounded-xl bg-muted px-4 py-3">
-      <p className="mb-1 font-medium text-sm">{who}</p>
-      <Markdown text={text} />
+    <div className="rounded-app-card bg-app-soft px-3.5 py-3">
+      <p className="mb-1 font-medium">{who}</p>
+      <Markdown className={prose} text={text} />
     </div>
   );
 }
 
+const box = "rounded-app-card border border-app-line bg-app-card shadow-app";
+
 function Checks({ gates }: { gates: NonNullable<Round["gates"]> }) {
   return (
-    <div className="rounded-xl border px-2 py-1.5">
+    <div className={cn(box, "px-3 py-1")} data-session-checks="">
       {gates.map((g) => {
         const head = (
           <>
             {g.skipped ? (
-              <CircleMinus className="size-3.5 shrink-0 text-muted-foreground" />
+              <CircleMinus className="size-3.5 shrink-0 text-app-mut" />
             ) : g.passed ? (
-              <CircleCheck className="size-3.5 shrink-0 text-success-foreground" />
+              <CircleCheck className="size-3.5 shrink-0 text-app-green" />
             ) : (
-              <CircleX className="size-3.5 shrink-0 text-destructive-foreground" />
+              <CircleX className="size-3.5 shrink-0 text-app-red" />
             )}
-            <span className="font-mono text-xs">{g.name}</span>
-            <span className="min-w-0 text-muted-foreground text-xs">
-              {g.skipped ? t("repo.gateSkipped", { paths: (g.paths || []).join(", ") }) : g.passed ? t("tc.passed") : g.timed_out ? t("tc.timedOut") : t("tc.failed")}
+            <span className="min-w-0 flex-1 wrap-anywhere">
+              <span className="font-medium">{g.name}</span>
+              {g.skipped && <span className="block text-app-mut text-app-sm">{t("repo.gateSkipped", { paths: (g.paths || []).join(", ") })}</span>}
             </span>
+            {!g.skipped && <span className="shrink-0 text-app-mut text-app-sm">{g.passed ? t("tc.passed") : g.timed_out ? t("tc.timedOut") : t("tc.failed")}</span>}
           </>
         );
         return g.output ? (
@@ -416,7 +465,7 @@ function Checks({ gates }: { gates: NonNullable<Round["gates"]> }) {
             <pre className={output}>{g.output}</pre>
           </Fold>
         ) : (
-          <div className="flex items-center gap-2 px-1.5 py-1 ps-7 text-sm" key={g.name}>
+          <div className="flex min-h-7 items-center gap-2 py-0.75 ps-5.5" key={g.name}>
             {head}
           </div>
         );
@@ -427,18 +476,22 @@ function Checks({ gates }: { gates: NonNullable<Round["gates"]> }) {
 
 function Verdict({ review: r }: { review: NonNullable<Round["review"]> }) {
   return (
-    <div className="rounded-xl border px-4 py-3 text-sm">
+    <div className={cn(box, "px-3.5 py-3")} data-session-verdict="">
       <p className="flex items-center gap-2 font-medium">
-        {r.approved ? <CircleCheck className="size-4 text-success-foreground" /> : <CircleX className="size-4 text-warning-foreground" />}
+        {r.approved ? <ShieldCheck className="size-4 shrink-0 text-app-green" /> : <Undo2 className="size-4 shrink-0 text-app-amber" />}
         {r.approved ? t("tc.approved") : t("tc.changes")}
       </p>
-      {r.summary && <Markdown className="mt-2" text={r.summary} />}
+      {r.summary && <Markdown className={cn(prose, "mt-1.5")} text={r.summary} />}
       {!!r.findings?.length && (
-        <ul className="mt-2 flex flex-col gap-1.5" aria-label={tn("task.fact.findingsN", r.findings.length)}>
+        <ul aria-label={countText(r.findings)} className="mt-2.5 flex flex-col gap-2">
           {r.findings.map((f, i) => (
-            <li className="wrap-anywhere" key={i}>
-              <Tag color={f.severity === "blocker" ? "red" : f.severity === "major" ? "orange" : undefined}>{t(("severity." + f.severity) as Key)}</Tag> {f.problem}
-              {f.file && <span className="font-mono text-muted-foreground text-xs"> · {f.file}</span>}
+            <li className="flex items-start gap-2.25" key={i}>
+              <span className={severityChip(f.severity)}>{severitySays(f.severity)}</span>
+              <div className="min-w-0 flex-1 wrap-anywhere text-app-fg2">
+                {f.problem}
+                {f.file && <p className="mt-0.5 break-all font-mono text-app-mut text-app-xs">{f.file + (f.line ? ":" + f.line : "")}</p>}
+                {f.unconfirmed && <p className="text-app-mut text-app-sm">{unconfirmed(f)}</p>}
+              </div>
             </li>
           ))}
         </ul>

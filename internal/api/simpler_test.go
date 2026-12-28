@@ -160,9 +160,9 @@ func fakeGitHub(t *testing.T) *httptest.Server {
 		}
 	}))
 	t.Cleanup(gh.Close)
-	was := github.Endpoints
-	github.Endpoints.API, github.Endpoints.Web = gh.URL, gh.URL
-	t.Cleanup(func() { github.Endpoints = was; github.Forget() })
+	was := config.GitHubNow()
+	github.Use(config.GitHub{API: gh.URL, Web: gh.URL})
+	t.Cleanup(func() { github.Use(was); github.Forget() })
 	github.Forget()
 	return gh
 }
@@ -235,13 +235,13 @@ func TestGitHubConnectsWithoutAToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	res.Body.Close()
-	if res.StatusCode != 303 || res.Header.Get("Location") != "/settings/github?github=connected" {
+	if res.StatusCode != 303 || res.Header.Get("Location") != "/?settings=connections/github&github=connected" {
 		t.Fatalf("once the user installed it: %d %s", res.StatusCode, res.Header.Get("Location"))
 	}
 
 	// Installing it on another account from another page comes back to that page, and only to one of kamar's.
 	k.pair()
-	for _, back := range []string{"//evil.example/x", "https://evil.example/x", "/x?y=1"} {
+	for _, back := range []string{"//evil.example/x", "https://evil.example/x", "/x#y"} {
 		if code, _ := k.do("POST", "/api/github/connect", `{"origin":"`+k.url+`","back":"`+back+`"}`); code != 400 {
 			t.Errorf("coming back to %s: %d", back, code)
 		}
@@ -257,6 +257,24 @@ func TestGitHubConnectsWithoutAToken(t *testing.T) {
 	res.Body.Close()
 	if res.StatusCode != 303 || res.Header.Get("Location") != "/settings/github?github=connected" {
 		t.Fatalf("once installed from the new app: %d %s", res.StatusCode, res.Header.Get("Location"))
+	}
+
+	// The window of the settings is in the query of the page behind it.
+	k.pair()
+	if code, body := k.do("POST", "/api/github/connect", `{"origin":"`+k.url+`","back":"/tasks?filter=report&settings=connections/github"}`); code != 200 {
+		t.Fatalf("connecting from the window of the settings: %d %s", code, body)
+	}
+	if code, body := k.do("GET", "/api/github/callback?code=evil", ""); code != 502 || !strings.Contains(html.UnescapeString(body), `href="/tasks?filter=report&settings=connections/github&github=failed"`) {
+		t.Errorf("what did not work has no way back: %d %s", code, body)
+	}
+	k.token = ""
+	req, _ = http.NewRequest("GET", k.url+"/api/github/callback?installation_id=9&setup_action=install", nil)
+	if res, err = k.client.Do(req); err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if to := res.Header.Get("Location"); res.StatusCode != 303 || to != "/tasks?filter=report&settings=connections/github&github=connected" {
+		t.Fatalf("once installed from the window of the settings: %d %s", res.StatusCode, to)
 	}
 
 	k.pair()

@@ -37,7 +37,7 @@ func TestAScheduledTaskThatAsksReachesTheInboxAndThePhone(t *testing.T) {
 	}
 	k.s.lookForNews(context.Background())
 	got := ps.take()
-	if len(got) != 1 || got[0].Title != "¿La arranco? · Upgrade the dependencies" || !strings.Contains(got[0].Body, "Monthly upgrade") {
+	if len(got) != 1 || got[0].Title != "¿Lo arranco? · api" || got[0].Body != "Upgrade the dependencies\nLo ha creado Monthly upgrade y espera tu OK" || got[0].URL != "/tasks/"+ran.Run.Task {
 		t.Fatalf("the phone got %+v", got)
 	}
 	if code, body = k.do("POST", "/api/schedules/"+sc.ID+"/switch", `{"on":false}`); code != 200 || !strings.Contains(body, `"on":false`) {

@@ -20,8 +20,12 @@ import (
 // install it on their account and on the organizations they choose, and kamar then acts as them with a token that
 // lasts hours and that it renews itself. The user creates no token by hand.
 
-// Endpoints are GitHub's addresses, which tests change.
-var Endpoints = struct{ API, Web string }{API: "https://api.github.com", Web: "https://github.com"}
+// Use makes g the GitHub kamar works with, for everything that reaches GitHub from now on.
+func Use(g config.GitHub) {
+	if config.UseGitHub(g) {
+		Forget()
+	}
+}
 
 // App is the app kamar registered for the user on GitHub.
 type App struct {
@@ -33,12 +37,26 @@ type App struct {
 	PEM          string `json:"pem"`
 	HTMLURL      string `json:"html_url"`
 	Owner        string `json:"owner"`
+	// GitHub is the web address of the GitHub it is registered on, which is the only one that knows it.
+	GitHub string `json:"github,omitempty"`
+}
+
+// here says whether the app is on the GitHub kamar works with now. One kept before kamar worked with any other says
+// where it is only in its page.
+func (a App) here() bool {
+	at := a.GitHub
+	if at == "" {
+		if u, err := url.Parse(a.HTMLURL); err == nil && u.Host != "" {
+			at = u.Scheme + "://" + u.Host
+		}
+	}
+	return config.GitHub{Web: at}.Filled().Web == config.GitHubNow().Web
 }
 
 // InstallURL is where the user installs the app on their account or an organization, or changes which repositories
 // it reaches.
 func (a App) InstallURL() string {
-	return strings.TrimSuffix(Endpoints.Web, "/") + "/apps/" + url.PathEscape(a.Slug) + "/installations/new"
+	return config.GitHubNow().Web + "/apps/" + url.PathEscape(a.Slug) + "/installations/new"
 }
 
 // UserToken is how kamar acts as the user through the app: a token that lasts eight hours, and another that renews
@@ -62,7 +80,7 @@ func Manifest(origin, name string) map[string]any {
 	return map[string]any{
 		"name":                     name,
 		"url":                      origin,
-		"description":              "Lets its owner's kamar read pull requests and issues, push branches and open pull requests, as them.",
+		"description":              "Lets its owner's kamar read pull requests and issues, push branches, and open pull requests and issues, as them.",
 		"hook_attributes":          map[string]any{"url": origin + "/api/github/hook", "active": false},
 		"redirect_url":             origin + "/api/github/created",
 		"callback_urls":            []string{origin + "/api/github/callback"},
@@ -71,8 +89,9 @@ func Manifest(origin, name string) map[string]any {
 		"default_permissions": map[string]string{
 			"contents":      "write",
 			"pull_requests": "write",
-			"issues":        "read",
-			"metadata":      "read",
+			// To create the issues of a report the user approved.
+			"issues":   "write",
+			"metadata": "read",
 			// To follow a pull request's CI and fix it when it fails.
 			"checks":   "read",
 			"statuses": "read",
@@ -91,20 +110,33 @@ func configFile(name string) (string, error) {
 	return filepath.Join(dir, name), nil
 }
 
-// ReadApp is the app kamar registered for the user, if it did.
+// ReadApp is the app kamar registered for the user on the GitHub it works with, if it did.
 func ReadApp() (App, bool) {
 	var a App
-	return a, readJSON(appFile, &a) == nil && a.ClientID != "" && a.Slug != ""
+	if readJSON(appFile, &a) != nil || a.ClientID == "" || a.Slug == "" || !a.here() {
+		return App{}, false
+	}
+	return a, true
 }
 
-// ReadUser is how kamar acts as the user, if they connected GitHub.
+// ReadUser is how kamar acts as the user through its app, if they connected GitHub.
 func ReadUser() (UserToken, bool) {
 	var u UserToken
-	return u, readJSON(userFile, &u) == nil && u.Access != ""
+	if _, ok := ReadApp(); !ok || readJSON(userFile, &u) != nil || u.Access == "" {
+		return UserToken{}, false
+	}
+	return u, true
 }
 
-// SaveApp keeps the app kamar registered, readable only by the user.
-func SaveApp(a App) error { return writeJSON(appFile, a) }
+// SaveApp keeps the app kamar registered on the GitHub it works with, readable only by the user, in place of the one
+// it had, whose token goes with it.
+func SaveApp(a App) error {
+	if err := Disconnect(); err != nil {
+		return err
+	}
+	a.GitHub = config.GitHubNow().Web
+	return writeJSON(appFile, a)
+}
 
 // SaveUser keeps how kamar acts as the user, readable only by them.
 func SaveUser(u UserToken) error { return writeJSON(userFile, u) }
@@ -168,7 +200,7 @@ func Convert(ctx context.Context, code string) (App, error) {
 		HTMLURL      string                 `json:"html_url"`
 		Owner        struct{ Login string } `json:"owner"`
 	}
-	c := Client{API: Endpoints.API}
+	c := Client{}
 	status, body, err := c.call(ctx, http.MethodPost, "/app-manifests/"+url.PathEscape(code)+"/conversions", nil, &out)
 	switch {
 	case err != nil:
@@ -189,7 +221,7 @@ func (a App) Exchange(ctx context.Context, code string) (UserToken, error) {
 	if err != nil {
 		return u, err
 	}
-	login, err := Client{Token: u.Access, API: Endpoints.API}.User(ctx)
+	login, err := Client{Token: u.Access}.User(ctx)
 	if err != nil {
 		return u, err
 	}
@@ -203,7 +235,7 @@ func (a App) Exchange(ctx context.Context, code string) (UserToken, error) {
 func (a App) oauth(ctx context.Context, form url.Values) (UserToken, error) {
 	form.Set("client_id", a.ClientID)
 	form.Set("client_secret", a.ClientSecret)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(Endpoints.Web, "/")+"/login/oauth/access_token",
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, config.GitHubNow().Web+"/login/oauth/access_token",
 		strings.NewReader(form.Encode()))
 	if err != nil {
 		return UserToken{}, err
@@ -303,7 +335,7 @@ func lockFile() (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	return lock(path)
+	return config.Lock(path)
 }
 
 // Installation is an account the app is installed on, as the user sees it.
@@ -373,18 +405,26 @@ func (c Client) InstalledRepos(ctx context.Context, installation int64, limit in
 }
 
 // installed remembers, for a while, the accounts the app is installed on, to know which owners the app reaches.
-var installed installedCache
+var installed = installedCache{wait: 10 * time.Second}
 
 type installedCache struct {
+	// wait is how long it waits for GitHub to say, as all that need a token wait behind who asks.
+	wait     time.Duration
 	mu       sync.Mutex
 	accounts []string
 	at       time.Time
+	// failed is why GitHub did not say, and since when, so that not everyone who asks waits for it again.
+	failed   error
+	failedAt time.Time
 }
+
+// failedKept is how long kamar takes GitHub for unable to say where its app is installed before it asks again.
+const failedKept = time.Minute
 
 func (c *installedCache) forget() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.accounts, c.at = nil, time.Time{}
+	c.accounts, c.at, c.failed = nil, time.Time{}, nil
 }
 
 func (c *installedCache) list(ctx context.Context, token string) ([]string, error) {
@@ -393,11 +433,20 @@ func (c *installedCache) list(ctx context.Context, token string) ([]string, erro
 	if c.accounts != nil && time.Since(c.at) < 5*time.Minute {
 		return c.accounts, nil
 	}
-	list, err := Client{Token: token, API: Endpoints.API}.Installations(ctx)
+	if c.failed != nil && time.Since(c.failedAt) < failedKept {
+		return nil, c.failed
+	}
+	asking, cancel := context.WithTimeout(ctx, c.wait)
+	defer cancel()
+	list, err := Client{Token: token}.Installations(asking)
 	if err != nil {
+		// Who left says nothing of GitHub; who ran out of time does.
+		if !errors.Is(ctx.Err(), context.Canceled) {
+			c.failed, c.failedAt = err, time.Now()
+		}
 		return nil, err
 	}
-	c.accounts, c.at = []string{}, time.Now()
+	c.accounts, c.at, c.failed = []string{}, time.Now(), nil
 	for _, i := range list {
 		c.accounts = append(c.accounts, i.Account)
 	}

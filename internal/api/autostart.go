@@ -21,11 +21,12 @@ func (s *Server) autostart() *queue.Autostart {
 	}
 	a := &queue.Autostart{Store: s.Store, Agents: 1}
 	if s.Tools != nil {
-		a.Pause = s.Tools.Pause
+		a.Pause = s.Tools.Limits()
 	}
 	if s.Config != nil {
 		a.Settings = func() config.Autostart { return s.Config.Get().Autostart }
 		a.Machine = func() string { return s.Config.Get().Machine }
+		a.IssueTask, a.HasRepo = s.IssueTask, s.HasRepo
 	}
 	return a
 }

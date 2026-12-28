@@ -31,7 +31,7 @@ const toRound = `1 + CASE WHEN json_valid(report) THEN COALESCE(json_array_lengt
 
 // Replies are every time a task went on, by task, in order.
 func (s *Store) Replies() (map[string][]Reply, error) {
-	all, err := many(s.db, `SELECT task, after, by, at, round FROM task_replies ORDER BY seq`, func(row scanner) (Reply, error) {
+	all, err := many(s.read, `SELECT task, after, by, at, round FROM task_replies ORDER BY seq`, func(row scanner) (Reply, error) {
 		var r Reply
 		var at string
 		err := row.Scan(&r.Task, &r.After, &r.By, &at, &r.Round)
@@ -47,7 +47,7 @@ func (s *Store) Replies() (map[string][]Reply, error) {
 
 // RepliesOf are every time a task went on, in order.
 func (s *Store) RepliesOf(task string) ([]Reply, error) {
-	return many(s.db, `SELECT task, after, by, at, round FROM task_replies WHERE task = ? ORDER BY seq`, func(row scanner) (Reply, error) {
+	return many(s.read, `SELECT task, after, by, at, round FROM task_replies WHERE task = ? ORDER BY seq`, func(row scanner) (Reply, error) {
 		var r Reply
 		var at string
 		err := row.Scan(&r.Task, &r.After, &r.By, &at, &r.Round)
@@ -56,16 +56,25 @@ func (s *Store) RepliesOf(task string) ([]Reply, error) {
 	}, task)
 }
 
+// WentOnByUser is how many times the user had each task go on.
+func (s *Store) WentOnByUser() (map[string]int, error) {
+	return s.countByTask(`SELECT task, count(*) FROM task_replies WHERE by = ? GROUP BY task`, ByUser)
+}
+
 // MessageCounts is how many times the user said something to each task's agent while it worked.
 func (s *Store) MessageCounts() (map[string]int, error) {
+	return s.countByTask(`SELECT task, count(*) FROM task_messages WHERE sender = '' GROUP BY task`)
+}
+
+func (s *Store) countByTask(query string, args ...any) (map[string]int, error) {
 	type count struct {
 		task string
 		n    int
 	}
-	all, err := many(s.db, `SELECT task, count(*) FROM task_messages WHERE sender = '' GROUP BY task`, func(row scanner) (count, error) {
+	all, err := many(s.read, query, func(row scanner) (count, error) {
 		var c count
 		return c, row.Scan(&c.task, &c.n)
-	})
+	}, args...)
 	out := map[string]int{}
 	for _, c := range all {
 		out[c.task] = c.n
@@ -80,7 +89,7 @@ func (s *Store) Merges() (byTask, byURL map[string]time.Time, err error) {
 		task, url string
 		at        time.Time
 	}
-	all, err := many(s.db, `SELECT task_id, pull FROM pulls WHERE json_extract(pull, '$.merged') IS NOT NULL`, func(row scanner) (merge, error) {
+	all, err := many(s.read, `SELECT task_id, pull FROM pulls WHERE json_extract(pull, '$.merged') IS NOT NULL`, func(row scanner) (merge, error) {
 		var m merge
 		var raw string
 		if err := row.Scan(&m.task, &raw); err != nil {

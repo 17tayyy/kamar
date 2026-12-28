@@ -11,6 +11,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 )
 
 // show prints what an agent does as it does it: each tool it uses and the first line of what it says, after prefix.
@@ -60,6 +61,7 @@ func brief(input map[string]any) string {
 	return ""
 }
 
+// report tells how a task went. What the agent said goes in its round, but for a report, which goes once, at the end.
 func report(out io.Writer, r factory.Report) {
 	spent := factory.Spent(&r)
 	fmt.Fprintln(out)
@@ -74,7 +76,8 @@ func report(out io.Writer, r factory.Report) {
 			if a.Denials > 0 {
 				fmt.Fprintf(out, "    %d tool uses were denied\n", a.Denials)
 			}
-			if text := strings.TrimSpace(a.Text); text != "" {
+			asked := rd.Asked != "" || r.Secret != "" && i == len(r.Rounds)-1
+			if text := strings.TrimSpace(a.Text); text != "" && (r.Written == "" || a.IsError || asked) {
 				fmt.Fprintln(out, "    says: "+strings.ReplaceAll(text, "\n", "\n          "))
 			}
 		}
@@ -116,10 +119,15 @@ func report(out io.Writer, r factory.Report) {
 					where = fmt.Sprintf("%s:%d", f.File, f.Line)
 				}
 				fmt.Fprintf(out, "    [%s] %s: %s\n", f.Severity, where, f.Problem)
+				if f.Unconfirmed != "" {
+					fmt.Fprintf(out, "      found as %s; a second reading of the code did not confirm it: %s\n", f.Was, f.Unconfirmed)
+				}
 			}
 		}
 	}
-	if len(r.Commits) > 0 {
+	if r.ReportOnly {
+		written(out, r)
+	} else if len(r.Commits) > 0 {
 		fmt.Fprintln(out, "commits:")
 		for _, c := range r.Commits {
 			fmt.Fprintln(out, "  "+c)
@@ -128,6 +136,7 @@ func report(out io.Writer, r factory.Report) {
 	} else if len(r.Rounds) > 0 {
 		fmt.Fprintln(out, "commits: none")
 	}
+	secretsLines(out, r.ReadSecrets, r.HostedSecrets, r.Leaks)
 	if u := r.Usage(); !u.SevenDay.ResetsAt.IsZero() {
 		fmt.Fprintf(out, "plan at %.0f%% of 5 h and %.0f%% of the week\n", 100*u.FiveHour.Utilization, 100*u.SevenDay.Utilization)
 	}
@@ -150,6 +159,32 @@ func report(out io.Writer, r factory.Report) {
 		fmt.Fprintln(out, "needs a human: "+r.Why)
 	default:
 		fmt.Fprintln(out, "not done: "+r.Why)
+	}
+}
+
+// written tells the report a task ended with, the issues it proposes and what its agent changed all the same.
+func written(out io.Writer, r factory.Report) {
+	if r.Written != "" {
+		fmt.Fprintf(out, "report:\n\n%s\n\n", r.Written)
+	}
+	if len(r.Issues) > 0 {
+		fmt.Fprintf(out, "issues it proposes:\n%s\n", factory.ListIssues(r.Issues))
+	}
+	if len(r.Unpublished) > 0 {
+		fmt.Fprintln(out, "changed all the same, which kamar does not publish: "+strings.Join(r.Unpublished, ", "))
+	}
+}
+
+// secretsLines tells which secrets the agent of a task could read, which it only had a marker of, and the requests cut.
+func secretsLines(out io.Writer, read, hosted []string, leaks []secretproxy.Leak) {
+	if len(read) > 0 {
+		fmt.Fprintln(out, "secrets the agent could read: "+strings.Join(read, ", "))
+	}
+	if len(hosted) > 0 {
+		fmt.Fprintln(out, "secrets it only had a marker of: "+strings.Join(hosted, ", "))
+	}
+	for _, l := range leaks {
+		fmt.Fprintf(out, "kamar cut %s on its way to %s\n", l.Name, l.Host)
 	}
 }
 

@@ -122,8 +122,12 @@ func (w *taskWatch) connect(ctx context.Context, local bool) (changes <-chan str
 	if err != nil {
 		return nil, nil, err
 	}
-	s := &mcp.Server{Store: k.store, Config: cfg, Version: release}
-	w.call = localCall(s, w.session)
+	apps, err := k.local(cfg)
+	if err != nil {
+		k.Close()
+		return nil, nil, err
+	}
+	w.call = localCall(apps.Tools, w.session)
 	return storeChanges(ctx, k.store, 2*time.Second), func() { k.Close() }, nil
 }
 
@@ -186,6 +190,7 @@ type watched struct {
 	Secret      string `json:"secret"`
 	Ended       string `json:"ended"`
 	WantsPR     bool   `json:"wants_pr"`
+	ReportOnly  bool   `json:"report_only"`
 	BackInQueue bool   `json:"back_in_queue"`
 	StartsAlone bool   `json:"starts_alone"`
 	GatesPassed *bool  `json:"gates_passed"`
@@ -660,6 +665,8 @@ func newsLine(t watched) string {
 		switch {
 		case t.PR != "":
 			parts = append(parts, "pull request "+t.PR)
+		case t.ReportOnly:
+			parts = append(parts, "its report is ready")
 		case !t.WantsPR:
 			parts = append(parts, "no pull request")
 		case t.Why != "":

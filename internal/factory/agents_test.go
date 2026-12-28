@@ -136,6 +136,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"x","sessio
 		{"plan-1", config.AgentPlan, "plan", 0}, {"plan-2-paths", config.AgentPlan, "plan", 0},
 		{"implement-1", config.AgentTask, "implement", 1}, {"implement-2-3", config.AgentTask, "implement", 2},
 		{"verify-2", config.AgentTrial, "verify", 2}, {"review-3", config.AgentReviewer, "review", 3},
+		{"review-3-confirm", config.AgentReviewer, "review", 3},
 		{"learn", config.AgentLearn, "learn", 0}, {"learn-consolidate", config.AgentLearn, "learn-consolidate", 0},
 		{"describe", config.AgentLearn, "describe", 0}, {"notes", config.AgentNotes, "notes", 0},
 		{"brief", config.AgentBriefs, "brief", 0}, {"detect", config.AgentStrange, "detect", 0},
@@ -157,10 +158,6 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"x","sessio
 	}
 	if model, effort := ran(); model != "m-strange" || effort != "xhigh" {
 		t.Errorf("the notes of a release ran with %q %q", model, effort)
-	}
-	_, _ = f.ReviewInbox(context.Background(), ReviewInput{Items: []ReviewItem{{ID: "pull:1", Kind: "pull", Title: "t"}}})
-	if model, effort := ran(); model != "m-strange" || effort != "xhigh" {
-		t.Errorf("the review of the inbox ran with %q %q", model, effort)
 	}
 
 	f.Model, f.Effort = "sonnet", "low"

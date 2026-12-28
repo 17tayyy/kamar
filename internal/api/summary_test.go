@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -34,6 +33,7 @@ func summaryKit(t *testing.T) (*kit, *pushService) {
 	}
 	k.s.Config.Update(func(c *config.Config) error {
 		c.Strange.Zone = "Europe/Madrid"
+		c.Notify.Summary = "09:00"
 		return nil
 	})
 	return k, ps
@@ -72,8 +72,8 @@ func TestDailySummary(t *testing.T) {
 		t.Fatal("no summary at its time")
 	}
 	got := ps.take()
-	if len(got) != 1 || got[0].Title != "Entraron solos 2 cambios" || got[0].URL != "/?view=alone" ||
-		got[0].Body != "api#7 · Fix the login\napi#8 · Add a cache\nTe espera 1 cosa en la Bandeja" {
+	if len(got) != 1 || got[0].Title != "Entraron solos 2 cambios" || got[0].URL != "/tasks?day=yesterday" ||
+		got[0].Body != "api#7 · Fix the login\napi#8 · Add a cache\nTe espera 1 cosa" {
 		t.Fatalf("the summary reached the phone as %+v", got)
 	}
 	t.Logf("the phone got: %+v", got[0])
@@ -133,74 +133,41 @@ func TestSummaryTurnedOff(t *testing.T) {
 }
 
 func TestSummaryNotice(t *testing.T) {
-	h := happening{Kind: hSummary, Key: "summary", URL: "/?view=alone", Count: 10, Waits: 3}
+	h := happening{Kind: hSummary, Key: "summary", URL: "/tasks?day=yesterday", Count: 10, Waits: 3}
 	for i := range 10 {
 		h.Lines = append(h.Lines, "api#"+strconv.Itoa(i+1))
 	}
 	en := h.notice("en-GB")
 	if en.Title != "10 changes merged on their own" || en.Kind != "" ||
-		en.Body != "api#1\napi#2\napi#3\napi#4\napi#5\napi#6\napi#7\nand 3 more\n3 things wait for you in the Inbox" {
+		en.Body != "api#1\napi#2\napi#3\napi#4\napi#5\napi#6\napi#7\nand 3 more\n3 things wait for you" {
 		t.Errorf("in English: %+v", en)
 	}
-	if es := (happening{Kind: hSummary, Waits: 2}).notice("es"); es.Title != "Te esperan 2 cosas en la Bandeja" || es.Body != "" {
+	if es := (happening{Kind: hSummary, Waits: 2}).notice("es"); es.Title != "Te esperan 2 cosas" || es.Body != "" {
 		t.Errorf("with only things waiting: %+v", es)
 	}
 }
 
-func TestReleaseWaits(t *testing.T) {
-	k := setup(t)
-	st := k.s.Store
-	shipped, merged := inMadrid(20, 10, 0), inMadrid(21, 10, 0)
-	st.SaveRelease(store.Release{Repo: "o/api", Name: "v1.0.0", At: inMadrid(20, 12, 0), Pulls: []int{5}})
-	st.SavePull(store.Pull{Repo: "o/api", Pull: github.Pull{Number: 5, State: "closed", Merged: &shipped}})
-	if k.s.releaseWaits("o/api") != 0 {
-		t.Fatal("a release waits with nothing merged after the latest one")
-	}
-	st.SavePull(store.Pull{Repo: "o/api", Pull: github.Pull{Number: 6, State: "closed", Merged: &merged}})
-	if k.s.releaseWaits("o/api") != 1 || k.s.releaseWaits("o/web") != 0 {
-		t.Fatal("the next release of o/api does not wait, or one of a repository without releases does")
-	}
-}
-
 func TestSummaryCountsAsTheInbox(t *testing.T) {
-	k, ps := summaryKit(t)
+	k, _ := summaryKit(t)
 	ctx := context.Background()
 	st := k.s.Store
 	finish(t, st, "Pick a name", store.NeedsHuman, false)
-	p, err := st.Propose(store.Proposal{Why: "More tests", Items: []store.Item{{Kind: store.ItemTask, Task: "Test it"}}})
+	_, err := st.Propose(store.Proposal{Why: "More tests", Items: []store.Item{{Kind: store.ItemTask, Task: "Test it"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)
 	repos.SetSuggestion(st, "/code/api", suggestion{State: "ready", Setup: "make", At: at})
-	asks, err := st.Add(store.Task{Source: "/code/api", Text: "Weekly review", State: store.Backlog, Start: store.Ask, Schedule: "s1"})
+	_, err = st.Add(store.Task{Source: "/code/api", Text: "Weekly review", State: store.Backlog, Start: store.Ask, Schedule: "s1"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	// What a release would ship is not in the inbox.
+	merged := inMadrid(21, 10, 0)
+	st.SaveRelease(store.Release{Repo: "api", Name: "v1.0.0", At: inMadrid(20, 12, 0)})
+	st.SavePull(store.Pull{Repo: "api", Pull: github.Pull{Number: 6, State: "closed", Merged: &merged}})
 	if n := k.s.waitingCount(ctx); n != 4 {
 		t.Fatalf("%d wait, not the task that needs the user, the proposal, the setup and the task that waits for the OK", n)
-	}
-	if code, body := k.do("POST", "/api/inbox/marks", `{"gone":["proposal:`+p.ID+`","setup:/code/api:2026-11-25T10:00:00Z","scheduled:`+asks.ID+`"]}`); code != 200 {
-		t.Fatalf("taking them off the inbox: %d %s", code, body)
-	}
-	if n := k.s.waitingCount(ctx); n != 1 {
-		t.Fatalf("%d wait once the user took the proposal and the setup off the inbox", n)
-	}
-	_, body := k.do("GET", "/api/tasks?state=needs_human", "")
-	var tasks []struct {
-		ID    string `json:"id"`
-		Ended string `json:"ended"`
-	}
-	json.Unmarshal([]byte(body), &tasks)
-	if len(tasks) != 1 {
-		t.Fatalf("tasks: %s", body)
-	}
-	k.do("POST", "/api/inbox/marks", `{"gone":["task:`+tasks[0].ID+`:`+tasks[0].Ended+`"]}`)
-	if n := k.s.waitingCount(ctx); n != 0 {
-		t.Fatalf("%d wait once the user took everything off the inbox", n)
-	}
-	if k.s.summarize(ctx, inMadrid(26, 9, 0)) || len(ps.take()) != 0 {
-		t.Fatal("a summary for what the user took off the inbox")
 	}
 }
 

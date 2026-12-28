@@ -27,8 +27,8 @@ const maxArtifact = 2 << 30
 // errBad is a build that will not get better by trying again, such as one whose sums do not match.
 var errBad = errors.New("bad build")
 
-// stage downloads c's build into update/<version> of the data folder, checks every file against its SHA256SUMS and
-// that its kamar says it is of c's version, and returns the folder.
+// stage downloads c into update/<version> of the data folder, checks every file against its SHA256SUMS, whose signature
+// it checks first when c is a release, and that its kamar says it is of c's version, and returns the folder.
 func (u *Updater) stage(ctx context.Context, c *Candidate) (string, error) {
 	root := filepath.Join(u.Data, "update")
 	if err := os.RemoveAll(root); err != nil {
@@ -37,23 +37,14 @@ func (u *Updater) stage(ctx context.Context, c *Candidate) (string, error) {
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return "", err
 	}
-	zipPath := filepath.Join(root, "build.zip")
-	f, err := os.Create(zipPath)
-	if err != nil {
-		return "", err
-	}
-	err = u.download(ctx, c, f)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return "", err
-	}
 	dir := filepath.Join(root, c.Version)
-	if err := unpack(zipPath, dir); err != nil {
+	stage := u.stageBuild
+	if c.files != nil {
+		stage = u.stageRelease
+	}
+	if err := stage(ctx, c, dir); err != nil {
 		return "", err
 	}
-	os.Remove(zipPath)
 	bin := filepath.Join(dir, ServerBinary())
 	if _, err := os.Stat(bin); err != nil {
 		return "", fmt.Errorf("%w: %s has no %s", errBad, c.name(), ServerBinary())
@@ -67,35 +58,66 @@ func (u *Updater) stage(ctx context.Context, c *Candidate) (string, error) {
 	return dir, nil
 }
 
-// download writes c's zip to f with a client asked for now, as the token of the search may have expired since, and
-// asks for another once more when GitHub answers 401.
-func (u *Updater) download(ctx context.Context, c *Candidate, f *os.File) error {
+// stageBuild downloads c's zip and unpacks it in dir.
+func (u *Updater) stageBuild(ctx context.Context, c *Candidate, dir string) error {
+	zipPath := filepath.Join(filepath.Dir(dir), "build.zip")
+	f, err := os.Create(zipPath)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(zipPath)
+	err = u.download(ctx, c, f, func(client github.Client) error {
+		if c.Asset.URL != "" {
+			return client.DownloadAsset(ctx, c.Asset, f, maxArtifact)
+		}
+		return client.DownloadArtifact(ctx, c.Artifact, f, maxArtifact)
+	})
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	return unpack(zipPath, dir)
+}
+
+// download has get write to f, from its start each time withClient calls it.
+func (u *Updater) download(ctx context.Context, c *Candidate, f *os.File, get func(github.Client) error) error {
+	return u.withClient(ctx, c, func(client github.Client) error {
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+		if err := f.Truncate(0); err != nil {
+			return err
+		}
+		return get(client)
+	})
+}
+
+// withClient calls get with a client asked for now, as the token of the search may have expired since, and with
+// another once more when GitHub answers 401.
+func (u *Updater) withClient(ctx context.Context, c *Candidate, get func(github.Client) error) error {
 	var err error
 	for try := 0; try < 2; try++ {
-		if try > 0 {
-			if _, serr := f.Seek(0, io.SeekStart); serr != nil {
-				return serr
-			}
-			if terr := f.Truncate(0); terr != nil {
-				return terr
-			}
-		}
 		var client github.Client
-		client, err = u.Client(ctx, u.Settings(), c.repo)
+		client, err = u.client(ctx, c.repo)
 		if err != nil {
 			return err
 		}
-		if c.Asset.URL != "" {
-			err = client.DownloadAsset(ctx, c.Asset, f, maxArtifact)
-		} else {
-			err = client.DownloadArtifact(ctx, c.Artifact, f, maxArtifact)
-		}
+		err = get(client)
 		var de *github.DownloadError
 		if !errors.As(err, &de) || de.Status != http.StatusUnauthorized {
 			return err
 		}
 	}
 	return err
+}
+
+// client asks for a client that reaches r, with the channel the settings leave out said.
+func (u *Updater) client(ctx context.Context, r github.Repo) (github.Client, error) {
+	s := u.Settings()
+	s.Channel = u.Channel()
+	return u.Client(ctx, s, r)
 }
 
 // ServerBinary is the name of the server's program in a build, for this platform.
@@ -175,8 +197,12 @@ func readSums(f *zip.File) (map[string]string, error) {
 		return nil, err
 	}
 	defer r.Close()
+	return parseSums(io.LimitReader(r, maxSums))
+}
+
+func parseSums(r io.Reader) (map[string]string, error) {
 	sums := map[string]string{}
-	sc := bufio.NewScanner(io.LimitReader(r, 1<<20))
+	sc := bufio.NewScanner(r)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if line == "" {

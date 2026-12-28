@@ -1,8 +1,9 @@
 import { RotateCw, TriangleAlert } from "lucide-react";
 import { Component, type ReactNode } from "react";
-import { Button } from "~/components/ui/button";
+import { focus, mainButton } from "~/app/look";
 import { t } from "~/i18n";
 import { Message } from "~/pages/Message";
+import { cn } from "~/lib/utils";
 import { page } from "~/version";
 
 interface Props {
@@ -28,9 +29,9 @@ export class PageBoundary extends Component<Props, { failed: boolean; at: string
     if (!this.state.failed) return this.props.children;
     return (
       <Message icon={TriangleAlert} text={t("broken.text")} title={t("broken.title")}>
-        <Button onClick={() => page.reload()}>
+        <button className={cn(mainButton, focus)} onClick={() => page.reload()} type="button">
           <RotateCw /> {t("broken.reload")}
-        </Button>
+        </button>
       </Message>
     );
   }

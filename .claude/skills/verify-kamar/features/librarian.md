@@ -2,29 +2,27 @@
 
 Once a day, at `librarian.at`, kamar's librarian keeps every shelf of the brain. On its own, each kind as one change of
 the brain's history, it fills the notes' `keys`, rewrites the description of the notes given often and never read,
-archives the notes nobody touched in `librarian.idle_weeks` weeks (never a preference) and writes the shelf's map into
+archives the notes nobody touched in `librarian.idle_weeks` weeks (never a preference, nor a note the user corrected) and writes the shelf's map into
 its `MEMORY.md`. Merging the notes on one subject, fixing the notes to review and rewriting the notes of state as a
 pitfall or a decision, or archiving them, go to the reviewer of the notes: kamar keeps what it approves and drops the
 rest. Its agents go through all there is to do while the plan is under the limits that pause the queue, and go on once
-it is again. The brain's Corrections page runs it now and undoes what one of its runs wrote. With `review_notes: false`
-those changes wait for the user on one card per shelf instead, and the Inbox's notices tell what it did: this walk
-turns it off first, to see both.
+it is again. The brain's page, at how it stands, runs it now and undoes what one of its runs wrote. With `review_notes: false`
+those changes wait on one proposal per shelf instead: this walk turns it off first, and decides it through the API or
+the MCP tools.
 
 ## Sub-features
 
-- Settings › Brain › Librarian: on, the time of day, weeks unused before archiving.
-- The Corrections page of the brain (`/memory/corrections`): the Librarian section, "Run now", each run's summary
-  by shelf and its "Undo".
-- The Inbox, with `review_notes: false`: a notice per run, under Kamar, "The librarian kept N notes · proposes M changes".
-- The card it proposes, with `review_notes: false`: "Rewrites the note" for a merge and a note of state, "Archives the note" for the notes a merge
-  supersedes.
+- The settings, Agents: the librarian on, the time of day, weeks unused before archiving.
+- The brain, at how it stands (`/brain?view=health`): the librarian, "Run it now", each run's summary by shelf and its
+  "Undo".
+- The proposal, with `review_notes: false`: a rewrite for a merge and for a note of state, an archive for the notes a
+  merge supersedes.
 - The brain: the notes' `keys`, the shelf's `MEMORY.md` with its map between the librarian's marks, the archive, and
-  the history (`/memory/history`), where each kind is one change by `librarian`.
+  the history (`/brain?view=changes`), where a night is one row.
 
 ## How to get to it (user POV)
 
-Open the brain, then Corrections, and press "Run now"; or wait for its time of day. Read what it did in the Inbox and
-on Corrections, approve its card, and undo a run from Corrections.
+Open the brain, press how it stands and "Run it now"; or wait for its time of day. Read there what it did, and undo it.
 
 ## Driving it with verify-kamar
 
@@ -35,7 +33,7 @@ as the librarian double says it", a map of one topic, "The demo", with every not
 a note of state rewritten as a decision that cites `file:demo/greet.sh`, and that each note to review holds.
 
 - Leave the changes to the user: `$V api POST /settings '{"review_notes":false}'`. Left on, the double approves them all:
-  the run says `reviewed` with the notes it changed, and there is no card nor notice.
+  the run says `reviewed` with the notes it changed, and there is no proposal nor notice.
 - An example shelf, `demo`: the app and a computer's push refuse a note on the same subject as another, so write it
   into the server's store, as history, with `python3 -I` (there is no sqlite3), while the server runs:
 
@@ -83,44 +81,38 @@ a note of state rewritten as a decision that cites `file:demo/greet.sh`, and tha
   is to fix. The seed's own notes of `demo` are new: they get keys, not the archive. With launch's `brain: {off:
   true}` the brain was never checked: "Run now" checks it first, as it does whenever the last check is over an hour
   old, so that what it writes never hides a note to review.
-- Run it: `$V browse librarian-run goto=/memory/corrections 'wait=text=Librarian' shot=before 'click=text=Run now'
-  'expect=.librarian::The librarian kept::30' shot=after`. The section lists the run, `demo: keys for …, 1 description
-  rewritten, 1 archived unused, a map of 1 subject, 1 merge proposed, 1 fix proposed, 2 notes of state to rewrite or
-  archive` (the seed's `greetings-on-production` is a note of state too); the counts of keys follow the seed.
+- Run it: `$V browse librarian-run 'goto=/brain?view=health' 'wait=[data-run-now]' sleep=400 shot=before 'click=[data-run-now]'
+  'wait=[data-run]' sleep=400 shot=after`. The section lists the run,
+  `demo: keys for …, 1 description rewritten, 1 archived unused, a map of 1 subject`; the counts of keys follow the seed.
+  What it proposes is only in the run's `ops` and in the proposal.
 - What it wrote: `$V api GET /brain/librarian` gives the run with its `ops`. `$V api GET
   '/memory/note?path=projects/demo/lowercase-greetings.md'` has `keys: [clave de lowercase-greetings, …]` and stays on
-  the shelf unless the card merges it; `old-test-runner` is in `projects/demo/archive/`; the notes on the card have no keys. `$V api GET
+  the shelf unless the proposal merges it; `old-test-runner` is in `projects/demo/archive/`; the notes of the proposal have no keys. `$V api GET
   '/memory/note?path=projects/demo/MEMORY.md'` has `## Map` and `- **The demo** (…): …` between `<!-- kamar's
   librarian writes this map of the shelf's subjects -->` and `<!-- end of the map -->`.
-- The history: `$V browse librarian-history goto=/memory/history 'expect=.scroll::librarian' shot=history`.
-- The Inbox: `$V browse librarian-inbox goto=/ 'click=text=Notices' 'click=text=/The librarian kept \d+ notes/'
-  shot=notice`: the number is the notes it touched on every shelf, keys, descriptions and archived; read it from the run
-  of `GET /brain/librarian` rather than writing it into the step.
-- The card: `$V api GET /proposals` has one with "The librarian went through the shelf demo and proposes merging a
+- The history: `$V browse librarian-history 'goto=/brain?view=changes' 'wait=[data-past=night]' sleep=400 shot=history`.
+- The proposal: `$V api GET /proposals` has one with "The librarian went through the shelf demo and proposes merging a
   group of notes on one subject, fixing 2 notes to review and rewriting or archiving 2 notes of state": the fixes of
   `greeting-punctuation.md` (its link) and the seed's `tests-run-offline.md` (it confused a task), which the double
-  says hold, "Rewrites the note" `greet-prints-hello.md` (with `supersedes: [greet-says-hello]`), "Archives the note"
+  says hold, a rewrite of `greet-prints-hello.md` (with `supersedes: [greet-says-hello]`), the archive of
   `greet-says-hello.md` (after `greet-prints-hello.md`: it goes to the archive only once that one is written in the
-  same approval) and "Rewrites the note" `greeting-rollout.md` and `greetings-on-production.md` as `kind: decision`. Approve it in the Inbox as any card:
-  `$V browse librarian-approve goto=/ 'click=text=/The librarian went through the shelf demo/' 'scroll=.proposal-foot'
-  'click=.proposal-foot .btn.primary' 'expect=body::Proposal approved' sleep=600 shot=approved`: an approved card
-  leaves the Inbox's list, so it never shows "approved" there, and a toast with the card's text says it was approved
-  (so a `gone=` on that text waits in vain). Then
-  `projects/demo/archive/greet-says-hello.md` exists and the notes it rewrote read as the card said.
-- Undo: `$V browse librarian-undo goto=/memory/corrections 'click=.librarian-run >> text=Undo' 'expect=.librarian::you
-  undid what it wrote' shot=undone`; then `old-test-runner.md` is back on the shelf, the notes have no keys and
-  `MEMORY.md` no map, as `$V api GET` shows. Undoing after approving the card fails: a later change rewrote one of the
+  same approval) and a rewrite of `greeting-rollout.md` and `greetings-on-production.md` as `kind: decision`. Approve it
+  with `$V api POST /proposals/<id>/decide '{"keep":[1,2,3,4,5,6]}'`, a number for each of its items: then
+  `projects/demo/archive/greet-says-hello.md` exists and the notes it rewrote read as the proposal said.
+- Undo: `$V browse librarian-undo 'goto=/brain?view=health' 'click=[data-undo]' 'wait=[data-undone]' sleep=400 shot=undone`;
+  then `old-test-runner.md` is back on the shelf, the notes have no keys and
+  `MEMORY.md` no map, as `$V api GET` shows. Undoing after approving the proposal fails: a later change rewrote one of the
   notes; undo before approving, or from a fresh launch. Undoing also writes the shelf's index again from its notes, so
   the notes it brings back are listed even when, as here, they were put in the store without the index.
-- Settings: `$V browse librarian-settings goto=/settings/brain 'expect=.scroll::Librarian' shot=settings`; change
-  "Time of day" and read `librarian.at` back with `$V api GET /settings`.
+- Settings: `$V browse librarian-settings 'goto=/?settings=agents#opt-librarian-at' 'fill=[data-row=librarian-at] input::05:30' press=Enter
+  sleep=1500 shot=settings`; read `librarian.at` back with `$V api GET /settings`.
 
 ## Gotchas
 
 - The double answers by the prompt's shape, not by what the notes say: it proves kamar's path from the agents'
-  answers to the brain, the card and the Inbox, not a real agent's judgement.
-- A second "Run now" right after the first does nothing new: the keys are up to date, the map's notes did not change
+  answers to the brain and the proposal, not a real agent's judgement.
+- A second "Run it now" right after the first does nothing new: the keys are up to date, the map's notes did not change
   and it does not ask again about what it already proposed.
 - The server checks the brain every 30 minutes only while `brain.off` is false; with launch's `brain: {off: true}` the
-  check never ran, so there are no notes to review and no fixes on the card.
+  check never ran, so there are no notes to review and no fixes in the proposal.
 - The run is per shelf: notes the server got from `kamar-seed` on other shelves are kept too.

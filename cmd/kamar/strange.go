@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -15,7 +16,6 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
-	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
 )
@@ -26,13 +26,15 @@ func (k *kamar) strange(cfg *config.Live, claude string) (*strange.Strange, erro
 	if err != nil {
 		return nil, err
 	}
-	exec := k.exec(factory.Factory{})
 	return &strange.Strange{
 		Store:   k.store,
 		Config:  cfg,
 		Data:    data,
 		Runner:  agent.Runner{Binary: claude},
-		Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) },
+		Publish: k.exec(cfg, factory.Factory{}).Publish,
+		// An issue the user approves in the terminal or over MCP is created as one they approve in the apps.
+		LinearKey: linearKey,
+		GitHub:    githubAccess(),
 	}, nil
 }
 
@@ -82,7 +84,7 @@ func answer(line string, n int) ([]int, bool) {
 }
 
 func card(out io.Writer, p store.Proposal) {
-	fmt.Fprintf(out, "\nStrange proposes %s: %s\n", p.ID, p.Why)
+	fmt.Fprintf(out, "\nkamar proposes %s: %s\n", p.ID, p.Why)
 	for i, it := range p.Items {
 		switch it.Kind {
 		case store.ItemTask:
@@ -101,6 +103,22 @@ func card(out io.Writer, p store.Proposal) {
 			fmt.Fprintf(out, "  %d. stop task %s on %s: %s\n", i+1, it.Target, it.Repo, it.Task)
 		case store.ItemPublish:
 			fmt.Fprintf(out, "  %d. open the pull request of task %s on %s: %s\n", i+1, it.Target, it.Repo, it.Task)
+		case store.ItemIssue:
+			fmt.Fprintf(out, "  %d. issue in %s: %s\n", i+1, cmp.Or(it.Team, it.Repo, "no team"), it.Title)
+			for _, line := range strings.Split(it.Body, "\n") {
+				fmt.Fprintln(out, strings.TrimRight("       "+line, " "))
+			}
+			if it.Note != "" {
+				name, description := strange.NoteHead(it)
+				fmt.Fprintf(out, "       with the note %s, kept until the issue closes: %s\n", name, description)
+			}
+		case store.ItemNote:
+			name, description := strange.NoteHead(it)
+			fmt.Fprintf(out, "  %d. note %s: %s\n", i+1, name, description)
+			// The kamar.yaml that says who settles it may be that of the server this computer is connected to.
+			if strange.ForReviewer(config.Config{}, p, it) {
+				fmt.Fprintln(out, "       for the reviewer of the notes to settle, not for you, unless kamar.yaml has review_notes: false")
+			}
 		}
 	}
 }
@@ -130,8 +148,8 @@ func newProposalsCmd() *cobra.Command {
 	var limit int
 	cmd := &cobra.Command{
 		Use:   "proposals",
-		Short: "Show the proposals of Strange's that wait for you",
-		Long: `Show the proposals of Strange's that wait for you.
+		Short: "Show the proposals of kamar's that wait for you",
+		Long: `Show the proposals of kamar's that wait for you.
 
 On a computer connected to a kamar server with kamar worker connect, it shows that server's proposals; --local shows
 this computer's own kamar's instead.`,
@@ -163,6 +181,9 @@ this computer's own kamar's instead.`,
 					return err
 				}
 				ps = slices.DeleteFunc(ps, func(p store.Proposal) bool { return !strange.WaitsForUser(cfg, p) })
+				for i, p := range ps {
+					ps[i] = strange.ForUser(cfg, p)
+				}
 			}
 			ps = ps[:min(len(ps), limit)]
 			showProposals(cmd.OutOrStdout(), ps)
@@ -183,7 +204,11 @@ func showProposals(out io.Writer, ps []store.Proposal) {
 	for _, p := range ps {
 		card(out, p)
 		if p.State == store.Pending {
-			fmt.Fprintf(out, "from conversation %s; kamar approve %s [items], or kamar reject %s\n", p.Conversation, p.ID, p.ID)
+			from := "conversation " + p.Conversation
+			if p.Conversation == "" {
+				from = "task " + p.Task
+			}
+			fmt.Fprintf(out, "from %s; kamar approve %s [items], or kamar reject %s\n", from, p.ID, p.ID)
 			continue
 		}
 		fmt.Fprintf(out, "%s %s:\n", p.State, p.Decided.Local().Format("Mon 2 Jan 15:04"))
@@ -208,9 +233,9 @@ func newApproveCmd() *cobra.Command {
 	var start, local bool
 	cmd := &cobra.Command{
 		Use:   "approve <proposal> [item...]",
-		Short: "Approve a proposal of Strange's, whole or only the items given",
-		Long: "Approve a proposal of Strange's: all of it, or only the items numbered on its card. Its tasks go to\n" +
-			"the backlog, where kamar start starts each, or are queued at once with --start; Strange hears of it in\n" +
+		Short: "Approve a proposal of kamar's, whole or only the items given",
+		Long: "Approve a proposal of kamar's: all of it, or only the items numbered on its card. Its tasks go to\n" +
+			"the backlog, where kamar start starts each, or are queued at once with --start; kamar hears of it in\n" +
 			"the conversation it proposed it in.\n\n" +
 			"On a computer connected to a kamar server with kamar worker connect, it approves a proposal of that server;\n" +
 			"--local approves one of this computer's own kamar instead.",
@@ -262,8 +287,8 @@ func newRejectCmd() *cobra.Command {
 	var local bool
 	cmd := &cobra.Command{
 		Use:   "reject <proposal>",
-		Short: "Reject a proposal of Strange's: nothing of it runs",
-		Long: `Reject a proposal of Strange's: nothing of it runs.
+		Short: "Reject a proposal of kamar's: nothing of it runs",
+		Long: `Reject a proposal of kamar's: nothing of it runs.
 
 On a computer connected to a kamar server with kamar worker connect, it rejects a proposal of that server; --local
 rejects one of this computer's own kamar instead.`,

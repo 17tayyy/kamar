@@ -2,38 +2,41 @@
 
 When a task ends, its agent says of each note of the brain it was given whether it helped, went unused or confused it,
 and why; its reviewer names the note a finding repeats. kamar's server keeps those marks with the tasks that gave each
-note and the sessions that read it, the older the less, as each note's utility. The app shows it on each note and
-marks the notes that confuse, `read_note` gives it, the search moves notes by it, Settings › Performance lists the notes that serve best,
-those that confuse and those given often that nobody uses, and `kamar check` has a note that confused a task to review.
+note and the sessions that read it, the older the less, as each note's utility. The app shows on each note what came of
+it, `read_note` gives its utility, the search moves notes by it, the brain's page lists the most useful notes, those that
+nobody uses and those that fail, and `kamar check` has a note that confused a task to review.
 
 ## Sub-features
 
 - The learn run: the notes the task was given, by path, and the answer's `notes_used`, kept in the report as `Served`.
 - The reviewer: a finding's `note`, the note it repeats.
-- The brain in the app: a note's panel says its utility and, when it confuses, what the task said; the list marks it
-  "Confuses".
-- The MCP tools: `read_note`'s `utility`; `get_metrics` with `brain`, each shelf's `serving`, `confusing` and `ignored`.
-- Settings › Performance › Notes: "The notes that serve best", "Notes that confused a task", "Given to 3 tasks or more and nobody uses
-  them".
+- The brain in the app: a note's panel says in «More details», `[data-more]`, how often it helped, went unused, confused
+  and was read.
+- The MCP tools: `read_note`'s `utility`, with its score and why it confused; `get_metrics` with `brain`, each shelf's
+  `serving`, `confusing` and `ignored`.
+- The brain's page, by `[data-brain-by]`: «The most useful», with how often each helped; «Not used», those no work had lately and
+  those many had and helped none, which leaves out the notes newer than the weeks of `unused_weeks`; and «Failing», with why each
+  confused and the work that says so ([the brain](./brain.md)).
 - `kamar check`: the note that confused a task, `review confused`.
-- Settings › Brain: half-life, ignored after, whether the search favours the notes that serve and by how much.
+- Settings › Agents › The notes of the brain (`note_use` in kamar.yaml): half-life, ignored after, whether utility moves the
+  search and by how much.
 
 ## How to get to it (user POV)
 
-Turn on learning in Settings; let tasks that are given notes run; open a note in the brain, or Settings › Performance › Notes; run
-`kamar check`.
+Turn on learning in Settings; let tasks that are given notes run; open a note in the brain, or the brain's
+page at `/brain?by=useful`; run `kamar check`.
 
 ## Driving it with verify-kamar
 
-Preconditions: a fresh `$V launch` and `$V doctor` all `ok`; learning on: `$V browse learn-on goto=/settings/brain
-'click=#opt-learn input.check' 'wait=#opt-review_notes input.check:not([disabled])'`.
+Preconditions: a fresh `$V launch` and `$V doctor` all `ok`; learning on: `$V browse learn-on 'goto=/?settings=agents#opt-learn'
+'click=[data-row=learn] [role=switch]' sleep=900`.
 
 - Tie the demo to its shelf: a task with `[learn]`, as in learned-notes.md, writes `remotes.yaml`; until then the
   block a task starts with has only the user's preferences, not the shelf's notes.
-- Two notes on the demo's shelf, as history: `$V api POST /memory/note '{"shelf":"demo","content":"---\nname:
-  greet-useful-where\ndescription: greet.sh prints the greeting the demo shows\nkind: pitfall\nscope:
-  project:demo\n---\n\nChange the greeting in greet.sh.\n"}'` and the same for `test-misleading-place` ("test.sh of
-  the greeting lives in scripts/").
+- Two notes on the demo's shelf, as history, each a pitfall, which kamar refuses without `sources`:
+  `$V api POST /memory/note '{"shelf":"demo","content":"---\nname: greet-useful-where\ndescription: greet.sh prints the greeting the demo shows\nkind: pitfall\nscope: project:demo\nsources:\n  - file:demo/greet.sh\n---\n\nChange the greeting in greet.sh.\n"}'`
+  and
+  `$V api POST /memory/note '{"shelf":"demo","content":"---\nname: test-misleading-place\ndescription: test.sh of the greeting lives in scripts/\nkind: pitfall\nscope: project:demo\nsources:\n  - file:demo/test.sh\n---\n\nLook for test.sh in scripts/.\n"}'`.
 - Queue a task given both: `$V mcp add-task add_task '{"repo":"verify-kamar-seed/demo","task":"Change the greeting of
   greet.sh and its test [notes-used] [repeat-note]","start":true}'`, then `$V api GET /tasks/<id>` until `done`. The
   double says the `useful` note helped, the `misleading` one confused it and the rest went unused; its first review
@@ -42,14 +45,14 @@ Preconditions: a fresh `$V launch` and `$V doctor` all `ok`; learning on: `$V br
 - `read_note`: `$V mcp read-helped read_note '{"note":"greet-useful-where"}'` gives `utility` with `helped` and
   `repeated` near 1 and a score above 0; `$V mcp read-confused read_note '{"note":"test-misleading-place"}'` gives
   `confused` 1, the why, the task and a score below 0.
-- The app: `$V browse utility 'goto=/memory?shelf=demo' 'click=text=test-misleading-place' 'expect=.cb-peek::Utility -50'
-  'expect=.cb-peek::The latest task it confused said' shot=confusing 'click=text=greet-useful-where'
-  'expect=.cb-peek::helped 1' shot=helpful`; the list marks the confusing note "Confuses".
-- Performance: `$V browse trust goto=/settings/performance 'click=role=tab[name="Notes"]' 'expect=.cf::The notes that serve
-  best' 'expect=.cf::test-misleading-place' 'scroll=text=Notes that confused a task' shot=notes`; `$V mcp metrics
+- The app: `$V browse utility 'goto=/brain?work=note:projects/demo/test-misleading-place.md' 'expect=[data-panel=work]::It confused it'
+  sleep=400 shot=confusing 'goto=/brain?work=note:projects/demo/greet-useful-where.md' 'expect=[data-panel=work]::It helped' sleep=400 shot=helpful`.
+- The lists: `$V browse trust 'goto=/brain?by=useful' 'wait=[data-list=useful] [data-helped]' sleep=400 shot=useful
+  'goto=/brain?by=failing' 'wait=[data-list=failing] [data-fails=confused]' sleep=400 shot=failing`; `$V mcp metrics
   get_metrics '{"weeks":1,"brain":true}'` lists `serving`, `confusing` and `ignored`.
-- The search: `$V mcp search search_notes '{"query":"the greeting test of greet.sh","shelf":"demo"}'` with Settings ›
-  Brain › "The search favours the notes that serve" on and off: the notes close in score swap.
+- The search: `$V mcp search search_notes '{"query":"the greeting test of greet.sh","shelf":"demo"}'` before and after
+  `$V mcp search-off set_setting '{"key":"note_use.search_off","value":true}'`. The answer has no scores, only the order: the notes close
+  in score, `greet-useful-where` and `greeting-comments-say-hola`, swap.
 - `kamar check`: on a computer connected to the server (`$V worker`, `$V cli --worker sync -- kamar brain sync`), a
   session's end keeps the server's utilities in its brain's `.kamar/utility.json`: run `kamar hook session-end` with
   `{"session_id":"<uuid>","cwd":"/tmp"}` on its stdin, in the worker's environment as `iso` sets it, then `$V cli

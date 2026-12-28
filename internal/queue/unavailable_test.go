@@ -55,15 +55,20 @@ func TestATaskClaudeCodeCannotRunWaitsForTheUser(t *testing.T) {
 // Once the user fixes Claude Code, a task it stopped goes on: from nothing, as it ran no agent, in its own worktree,
 // with what the user said; or, when an earlier round left a session, in that session.
 func TestATaskClaudeCodeStoppedGoesOnOnceFixed(t *testing.T) {
+	const signedOut = `echo '{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login","session_id":"gone","num_turns":1}'; exit 0`
 	for _, c := range []struct {
 		name string
 		// broken is what claude does while it is not fixed, after the rounds before, which work.
 		broken string
 		before int
+		// older is how a kamar of before said why it stopped, when the task is one it left.
+		older string
 	}{
-		{"not installed", "", 0},
-		{"not signed in", `echo '{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login","session_id":"gone","num_turns":1}'; exit 0`, 0},
-		{"signed out after a round", `echo '{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login","session_id":"gone","num_turns":1}'; exit 0`, 1},
+		{"not installed", "", 0, ""},
+		{"not signed in", signedOut, 0, ""},
+		{"signed out after a round", signedOut, 1, ""},
+		{"not installed, said in other words", "", 0, "Claude Code is not installed: install it and try again"},
+		{"not signed in, said in other words", signedOut, 0, "Claude Code is not signed in: sign in and try again"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			state := t.TempDir()
@@ -113,6 +118,19 @@ echo hi > done.txt`)
 			}
 			if got := run(task); got.State != store.NeedsHuman || !agent.Said(got.Error) {
 				t.Fatalf("stopped by Claude Code: %s, %q", got.State, got.Error)
+			}
+			if c.older != "" {
+				// As a kamar that said how to fix it in other words left it.
+				got, _ := s.Get(task.ID)
+				var r factory.Report
+				if err := json.Unmarshal(got.Report, &r); err != nil {
+					t.Fatal(err)
+				}
+				r.Why = c.older
+				data, _ := json.Marshal(r)
+				if ok, err := s.Leave(task.ID, store.NeedsHuman, data, c.older); !ok || err != nil {
+					t.Fatalf("Leave = %v, %v", ok, err)
+				}
 			}
 
 			e.Factory.Runner.Binary = fixed

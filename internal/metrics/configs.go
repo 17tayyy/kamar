@@ -115,6 +115,7 @@ func ConfigsOf(ins []Input, weeks []string, loc *time.Location) []Config {
 					verdict, _ := reviewVerdict(rd.Review)
 					c.Verdicts[verdict]++
 				}
+				ran(AgentReviewer, rd.Review.Confirm)
 			}
 		}
 		ran(AgentLearn, r.Describe)

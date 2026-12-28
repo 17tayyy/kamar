@@ -187,6 +187,9 @@ func TestATaskCutOnAComputerGoesOnOnlyWithWhatItHad(t *testing.T) {
 		if _, body := k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":1}`); !strings.Contains(body, id) {
 			t.Fatalf("the computer got %s", body)
 		}
+		if code, body := k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":1,"running":["`+id+`"]}`); code != http.StatusOK {
+			t.Fatalf("the computer saying it runs it = %d %s", code, body)
+		}
 		if report != "" {
 			if code, body := k.do("POST", "/api/worker/tasks/"+id+"/report", `{"report":`+report+`}`); code != http.StatusOK {
 				t.Fatalf("sending the report so far = %d %s", code, body)
@@ -299,11 +302,46 @@ func TestATaskThatAsksWithADecisionIsNewsWithItsQuestionAndTheRecommended(t *tes
 	if !ok || h.Kind != hWaiting {
 		t.Fatalf("news = %+v, %v", h, ok)
 	}
-	if n := h.notice("es"); n.Title != "A or B?" || n.Body != "Recomendada: B" {
+	if n := h.notice("es"); n.Title != "Un trabajo te pregunta · api" || n.Body != "A or B?\nRecomendada: B" {
 		t.Errorf("notice = %+v", n)
 	}
-	if n := h.notice("en"); n.Title != "A or B?" || n.Body != "Recommended: B" {
+	if n := h.notice("en"); n.Title != "A piece of work asks you · api" || n.Body != "A or B?\nRecommended: B" {
 		t.Errorf("notice = %+v", n)
+	}
+}
+
+// What kamar recommends in a question of its own is said in the language of each device, whichever kamar writes in.
+func TestWhatKamarRecommendsIsSaidInTheLanguageOfTheDevice(t *testing.T) {
+	k := setup(t)
+	for name, tc := range map[string]struct {
+		ask    func(es bool) *factory.Decision
+		en, es string
+	}{
+		"another round": {func(es bool) *factory.Decision { return factory.ReviewerStop(2, "- fix it", es) }, "Another round", "Otra ronda"},
+		"look":          {func(es bool) *factory.Decision { return factory.RepeatStop("a.go:1 it breaks", "- fix it", true, es) }, "Look at it yourself", "Mirarlo tú"},
+		"publish": {func(es bool) *factory.Decision {
+			d := factory.ReviewerStop(2, "- fix it", es)
+			d.Recommended = 2
+			return d
+		}, "Open the PR as it is", "Abrir el PR como está"},
+	} {
+		for _, written := range []bool{false, true} {
+			report, err := json.Marshal(factory.Report{NeedsHuman: true, Why: "the reviewer still finds problems after 2 rounds", Decision: tc.ask(written)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			task := store.Task{ID: "t1", Source: "/code/api", Text: "Add a flag", State: store.NeedsHuman, Report: report}
+			h, ok := k.s.stopNews(task, happening{Key: "t1", Subject: "Add a flag"})
+			if !ok || h.Kind != hNeedsHuman {
+				t.Fatalf("%s: news = %+v, %v", name, h, ok)
+			}
+			if body := h.notice("en").Body; !strings.HasSuffix(body, "\nRecommended: "+tc.en) {
+				t.Errorf("%s, asked in Spanish %v, says in English:\n%s", name, written, body)
+			}
+			if body := h.notice("es").Body; !strings.HasSuffix(body, "\nRecomendada: "+tc.es) {
+				t.Errorf("%s, asked in Spanish %v, says in Spanish:\n%s", name, written, body)
+			}
+		}
 	}
 }
 
@@ -312,7 +350,7 @@ func TestCancellingATaskInItsDecisionFromTheAppKeepsTheDevice(t *testing.T) {
 	k.pair()
 	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Add a flag"})
 	k.s.Store.Start(task.ID)
-	d, _ := json.Marshal(factory.ReviewerStop(2, "A reviewer found these problems:\n- [major] a.go:1: x\n"))
+	d, _ := json.Marshal(factory.ReviewerStop(2, "A reviewer found these problems:\n- [major] a.go:1: x\n", false))
 	report := `{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"NeedsHuman":true,"Why":"the reviewer still finds problems after 2 rounds","Decision":` + string(d) + `}`
 	if err := k.s.Store.Finish(task.ID, store.NeedsHuman, json.RawMessage(report), ""); err != nil {
 		t.Fatal(err)
@@ -333,7 +371,7 @@ func TestCancellingATaskThatWaitsForAPersonFromTheApp(t *testing.T) {
 	for _, state := range []store.State{store.NeedsHuman, store.Waiting} {
 		task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Add a flag"})
 		k.s.Store.Start(task.ID)
-		d, _ := json.Marshal(factory.ReviewerStop(4, "A reviewer found these problems:\n- [major] a.go:1: x\n"))
+		d, _ := json.Marshal(factory.ReviewerStop(4, "A reviewer found these problems:\n- [major] a.go:1: x\n", false))
 		report := `{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"NeedsHuman":true,"Why":"the reviewer still finds problems after 4 rounds","Decision":` + string(d) + `}`
 		if err := k.s.Store.Finish(task.ID, state, json.RawMessage(report), ""); err != nil {
 			t.Fatal(err)

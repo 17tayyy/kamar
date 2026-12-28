@@ -17,13 +17,11 @@ import (
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/term"
 
-	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/remote"
-	"github.com/17tayyy/kamar/internal/repo"
 )
 
 // workerConfig is how this computer reaches kamar's server: its address, this computer's name and token there, how
@@ -41,11 +39,11 @@ type workerConfig struct {
 	// RemoteControl is the folder kamar worker keeps Claude Code's Remote Control running in, for the Claude app to
 	// open sessions on this computer; empty when it is off.
 	RemoteControl string `yaml:"remote_control,omitempty"`
-	// ClaudeConfig is the folder of the Claude Code configuration and login that kamar worker's agents, conversations
-	// and Remote Control use, as CLAUDE_CONFIG_DIR; empty for Claude Code's own.
+	// ClaudeConfig is the folder of the Claude Code configuration and login that kamar worker's agents and Remote
+	// Control use, as CLAUDE_CONFIG_DIR; empty for Claude Code's own.
 	ClaudeConfig string `yaml:"claude_config,omitempty"`
-	// ChatClaudeConfig is the folder the conversations and Remote Control use instead, for them to spend another account
-	// than the tasks; empty for ClaudeConfig's. kamar's Settings may name another.
+	// ChatClaudeConfig is the folder Remote Control uses instead, for the sessions the user opens here from the Claude app
+	// to spend another account than the tasks; empty for ClaudeConfig's. kamar's Settings may name another.
 	ChatClaudeConfig string `yaml:"chat_claude_config,omitempty"`
 }
 
@@ -211,7 +209,7 @@ func keepBrain(ctx context.Context, wc workerConfig, say func(string)) {
 		if unlock, err := lockBrain(ctx, dir, 10*time.Second); err == nil {
 			if st, err := loadBrainState(dir); err == nil {
 				sctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-				_, _, perr := b.pull(sctx, &st)
+				_, perr := b.pull(sctx, &st)
 				if perr == nil {
 					_, perr = b.push(sctx, &st)
 				}
@@ -241,13 +239,38 @@ func newWorkerCmd() *cobra.Command {
 			"included. Connect the computer first with kamar worker connect. Ctrl-C stops it and cancels the tasks it\n" +
 			"runs; SIGTERM, as a shutdown, a restart or its service manager sends, stops it and leaves them cut, to go\n" +
 			"on here once it is back; SIGUSR1, as kamar worker drain sends, has it take no new tasks and stop once\n" +
-			"those it runs end.",
+			"those it runs end. What it says it also keeps in worker.log, in kamar's state folder; kamar doctor says\n" +
+			"where.",
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		RunE: func(cmd *cobra.Command, _ []string) (err error) {
 			wc, err := loadWorker()
 			if err != nil {
 				return err
 			}
+			out := &lockedWriter{w: cmd.OutOrStdout()}
+			log, lerr := openWorkerLog()
+			if lerr != nil {
+				log = nil
+			}
+			defer log.Close()
+			say := func(line string) {
+				fmt.Fprintf(out, "%s %s\n", time.Now().Format("15:04:05"), line)
+				log.Say(line)
+			}
+			if lerr != nil {
+				say("it keeps no log of its own: " + lerr.Error())
+			}
+			log.Say(fmt.Sprintf("kamar worker %s starts, pid %d", release, os.Getpid()))
+			if said := endedBadly(); said != "" {
+				say(said)
+			}
+			why := ""
+			defer func() {
+				if err != nil {
+					why = ": " + err.Error()
+				}
+				log.Say(fmt.Sprintf("kamar worker stops, pid %d%s", os.Getpid(), why))
+			}()
 			var claudeConfig string
 			if wc.ClaudeConfig != "" {
 				if claudeConfig, err = useClaudeConfig(wc.ClaudeConfig); err != nil {
@@ -267,21 +290,19 @@ func newWorkerCmd() *cobra.Command {
 				slots = max(wc.Slots, 1)
 			}
 			f.Env = append(f.Env, factory.PytestWorkers(runtime.NumCPU(), slots))
-			out := &lockedWriter{w: cmd.OutOrStdout()}
-			say := func(line string) { fmt.Fprintf(out, "%s %s\n", time.Now().Format("15:04:05"), line) }
 			if claudeConfig != "" {
 				say("Claude Code runs here with the configuration and login in " + claudeConfig)
 			}
-			accounts := chatAccounts(af.claude, data, func() string { return wc.ChatClaudeConfig }, wc.client().TellAccount, say)
+			accounts := claudeAccounts(af.claude, data, func() string { return wc.ChatClaudeConfig }, wc.client().TellAccount, say)
 			accounts.Kept = filepath.Join(data, "chat-folder.json")
 			accounts.Extra = func() []string { return []string{wc.ClaudeConfig, wc.ChatClaudeConfig} }
 			// The tasks go by the account kamar's Settings named for them the last time, until they say it again.
 			accounts.UseTasks()
 			if folder := accounts.Folder(); folder != "" {
-				say("the conversations and Remote Control run here with the Claude account in " + folder)
+				say("Remote Control runs here with the Claude account in " + folder)
 			}
 			rc := &remoteControl{say: say, account: accounts.Dir, heard: accounts.Heard()}
-			// When memory runs out, the kernel kills the agents, gates and conversations before kamar worker.
+			// When memory runs out, the kernel kills the agents and gates before kamar worker.
 			proc.SetOOMScore(func() int { return config.DefaultOOMScore })
 			if wc.Memory != "" {
 				if _, err := proc.ParseSize(wc.Memory); err != nil {
@@ -296,13 +317,10 @@ func newWorkerCmd() *cobra.Command {
 			w := &remote.Worker{
 				Client: wc.client(), Machine: wc.Machine, Slots: slots, Say: say,
 				Version: release, Platform: runtime.GOOS + "/" + runtime.GOARCH,
-				Exec: queue.Exec{Factory: f, Publisher: publishers(), Steer: true},
-				Identity: func(author string) (repo.Identity, bool) {
-					id, err := identity(author)
-					return id, err == nil
-				},
-				Drain:  drainSignal(),
-				Memory: wc.Memory, MemoryState: mem.state,
+				Exec:     queue.Exec{Factory: f, Publisher: publishers(), Steer: true},
+				Identity: authorIdentity,
+				Drain:    drainSignal(),
+				Memory:   wc.Memory, MemoryState: mem.state,
 				Limit: func(memory string) { mem.set(cmd.Context(), memory) },
 				Running: func(ids []string, draining bool) {
 					if err := (workerState{PID: os.Getpid(), Tasks: ids, Draining: draining}).save(); err != nil {
@@ -325,16 +343,13 @@ func newWorkerCmd() *cobra.Command {
 			go keepBrain(ctx, wc, say)
 			go showNotices(ctx, wc.client(), say)
 			go mem.keep(ctx, nil)
-			talks := &remote.Chats{Client: wc.client(), Host: &chat.Host{Binary: af.claude, Data: data, Account: accounts.Dir, Identity: f.Identity}, Say: say, Account: accounts}
-			accounts.Moved = func(dir string) {
-				talks.Host.Moved(dir)
-				rc.moved(dir)
-			}
+			listener := &remote.Listener{Client: wc.client(), Say: say, Account: accounts}
+			accounts.Moved = rc.moved
 			go accounts.Run(ctx)
-			talked := make(chan struct{})
+			listened := make(chan struct{})
 			go func() {
-				defer close(talked)
-				_ = talks.Run(ctx)
+				defer close(listened)
+				listener.Run(ctx)
 			}()
 			controlled := make(chan struct{})
 			go func() {
@@ -342,9 +357,15 @@ func newWorkerCmd() *cobra.Command {
 				rc.run(ctx)
 			}()
 			err = w.Run(ctx)
+			switch {
+			case errors.Is(context.Cause(ctx), remote.StoppedByHand):
+				why = ", by hand"
+			case ctx.Err() != nil:
+				why = ", as the computer or its service manager asked"
+			}
 			stop()
 			<-controlled
-			<-talked
+			<-listened
 			return err
 		},
 	}
@@ -505,7 +526,7 @@ func newWorkerUpdateCmd() *cobra.Command {
 				return nil
 			}
 			defer unlock()
-			ctx, cancel := context.WithTimeout(cmd.Context(), 10*time.Minute)
+			ctx, cancel := context.WithTimeout(cmd.Context(), updateLimit)
 			defer cancel()
 			exe, err := replaceSelf(ctx, wc.client(), args[0])
 			if err != nil {
@@ -519,7 +540,7 @@ func newWorkerUpdateCmd() *cobra.Command {
 // updateLock keeps two updates of kamar on this computer from running at once, as when two sessions start together.
 func updateLock() (func(), bool) {
 	path := filepath.Join(os.TempDir(), fmt.Sprintf("kamar-update-%d.lock", os.Getuid()))
-	if info, err := os.Stat(path); err == nil && time.Since(info.ModTime()) > 15*time.Minute {
+	if info, err := os.Stat(path); err == nil && time.Since(info.ModTime()) > lockStale {
 		_ = os.Remove(path)
 	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)

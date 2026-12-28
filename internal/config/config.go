@@ -19,12 +19,16 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 )
 
 // Config is kamar.yaml: the repositories kamar works on, how it takes work from Linear, how Strange talks and the
 // digests it writes on its own.
 type Config struct {
-	Linear  Linear   `yaml:"linear,omitempty" json:"linear"`
+	Linear Linear `yaml:"linear,omitempty" json:"linear"`
+	// GitHub is where GitHub is, when it is not github.com, and how kamar takes the issues of the repositories whose
+	// issues are there, as Linear is for those of its teams.
+	GitHub  OnGitHub `yaml:"github,omitempty" json:"github"`
 	Repos   []Repo   `yaml:"repos,omitempty" json:"repos"`
 	Strange Strange  `yaml:"strange,omitempty" json:"strange"`
 	Digests []Digest `yaml:"digests,omitempty" json:"digests"`
@@ -59,9 +63,13 @@ type Config struct {
 	Address string `yaml:"address,omitempty" json:"address"`
 	// Update is whether kamar serve installs the builds of kamar that CI makes on its own.
 	Update Update `yaml:"update,omitempty" json:"update"`
-	// Chat is how the user's conversations with Claude Code run.
-	Chat Chat `yaml:"chat,omitempty" json:"chat"`
-	// OOMScore is the oom_score_adj the agents, gates and conversations kamar serve starts run with, from 1 to 1000,
+	// follows says what kamar updates itself from, as Live.Follow was told.
+	follows func(Update) string
+	// OldChat and OldReview are what kamar.yaml said of the conversations of kamar's app and of the review of the inbox,
+	// which are gone: kamar reads and drops them.
+	OldChat   any `yaml:"chat,omitempty" json:"-"`
+	OldReview any `yaml:"inbox_review,omitempty" json:"-"`
+	// OOMScore is the oom_score_adj the agents and gates kamar serve starts run with, from 1 to 1000,
 	// for the kernel to kill them before kamar serve when memory runs out; 500 unless set, and 0 leaves them as is.
 	OOMScore *int `yaml:"oom_score_adj,omitempty" json:"oom_score_adj"`
 	// Memory, such as 4G, is the most memory the agents, setups and gates of the tasks kamar serve runs take together,
@@ -76,6 +84,9 @@ type Config struct {
 	// BriefsPerDay is how many briefs kamar writes on its own of each such pull request a day, from 1 to
 	// MaxBriefsPerDay; DefaultBriefsPerDay unless set.
 	BriefsPerDay int `yaml:"briefs_per_day,omitempty" json:"briefs_per_day,omitempty"`
+	// GitHubTokenNotice is how many days before a GitHub token of kamar's ends kamar raises an alert, from 1 to
+	// MaxTokenNotice; DefaultTokenNotice unless set.
+	GitHubTokenNotice int `yaml:"github_token_notice,omitempty" json:"github_token_notice,omitempty"`
 	// Diff is how the web shows the changes of a task or a pull request.
 	Diff Diff `yaml:"diff,omitempty" json:"diff"`
 	// Live is how the Changes of a running task follow what its agent changes as it works.
@@ -83,8 +94,6 @@ type Config struct {
 	// ReadyEvery is how often a free computer brings up to date the worktrees it keeps ready, such as 10m;
 	// DefaultReadyEvery when empty.
 	ReadyEvery string `yaml:"ready_every,omitempty" json:"ready_every,omitempty"`
-	// Review is how an agent prepares the review of the inbox.
-	Review InboxReview `yaml:"inbox_review,omitempty" json:"inbox_review"`
 	// PullDecisions is which decisions of pull requests kamar asks the user about.
 	PullDecisions PullDecisions `yaml:"pull_decisions,omitempty" json:"pull_decisions"`
 	// Autostart is whether the factory works alone: which tasks of the backlog start on their own, and where.
@@ -157,23 +166,42 @@ func (e ErrorTracker) Search() string {
 
 var secretNameRE = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 
-func (e ErrorTracker) check() error {
+// TrackerError is what is wrong with an error tracker: which, counting from 1, and which of its fields. Repeats is the
+// one before it with the same name, when that is what is wrong.
+type TrackerError struct {
+	Number  int
+	Field   string
+	Repeats int
+	err     error
+}
+
+func (e *TrackerError) Error() string {
+	if e.Repeats > 0 {
+		return e.err.Error()
+	}
+	return fmt.Sprintf("error_trackers %d: %v", e.Number, e.err)
+}
+
+func (e *TrackerError) Unwrap() error { return e.err }
+
+// check says which field of the tracker is wrong, and why.
+func (e ErrorTracker) check() (field string, err error) {
 	switch {
 	case strings.TrimSpace(e.Name) == "":
-		return errors.New("give it a name")
+		return "name", errors.New("give it a name")
 	case e.Kind != "" && !slices.Contains(TrackerKinds, e.Kind):
-		return fmt.Errorf("kind %q: kamar reads %s", e.Kind, strings.Join(TrackerKinds, ", "))
+		return "kind", fmt.Errorf("kind %q: kamar reads %s", e.Kind, strings.Join(TrackerKinds, ", "))
 	case !strings.HasPrefix(e.URL, "https://") && !strings.HasPrefix(e.URL, "http://"):
-		return fmt.Errorf("url %q: give its address, starting with https://", e.URL)
+		return "url", fmt.Errorf("url %q: give its address, starting with https://", e.URL)
 	case !secretNameRE.MatchString(e.Token):
-		return fmt.Errorf("token %q: give the name of the secret that holds it, such as ERRORS_TOKEN", e.Token)
+		return "token", fmt.Errorf("token %q: give the name of the secret that holds it, such as ERRORS_TOKEN", e.Token)
 	}
 	if e.Every != "" {
 		if d, err := time.ParseDuration(e.Every); err != nil || d < MinTrackerEvery {
-			return fmt.Errorf("every %q: give a duration of at least 1m, such as 5m", e.Every)
+			return "every", fmt.Errorf("every %q: give a duration of at least 1m, such as 5m", e.Every)
 		}
 	}
-	return nil
+	return "", nil
 }
 
 // Tracker is the error tracker called name, and whether there is one.
@@ -241,7 +269,7 @@ func (p PromptNotes) Share() float64 {
 // task received when it scores RepeatScore for the finding's file and words, 100 unless set. A note's utility counts what
 // tasks and sessions did with it, each mark weighing half every HalfLifeWeeks weeks, 8 unless set; the search moves a
 // note's score by its utility, at most SearchWeight of it, 0.2 unless set, or not at all when SearchOff. A note given
-// to IgnoredAfter tasks or more, 3 unless set, that none of them nor any session used counts as ignored.
+// to IgnoredAfter tasks or more, 3 unless set, that it helped none of them counts as ignored, though a session read it.
 type NoteUse struct {
 	UnusedWeeks   int     `yaml:"unused_weeks,omitempty" json:"unused_weeks,omitempty"`
 	RepeatScore   float64 `yaml:"repeat_score,omitempty" json:"repeat_score,omitempty"`
@@ -313,53 +341,20 @@ func (n NoteUse) Ignored() int {
 
 // Autostart is whether the factory works alone: when On, each automatic task of the backlog starts on its own, in the
 // backlog's order, once the tasks it goes after are in, its computer has a free slot and the plan allows it; and the
-// manual ones too when Manual. Linear has the issues kamar takes from Linear come in automatic. Fallback is where an
-// automatic task runs while the computer it is for is off: "server" for kamar's server, the name of another computer,
+// manual ones too when Manual. Linear has the issues kamar takes from Linear come in automatic, and GitHub those it
+// takes from GitHub. Fallback is where an automatic task runs while the computer it is for is off: "server" for kamar's
+// server, the name of another computer,
 // or, left empty, nowhere: it waits for its computer.
 type Autostart struct {
 	On       bool   `yaml:"on,omitempty" json:"on"`
 	Manual   bool   `yaml:"manual,omitempty" json:"manual"`
 	Linear   bool   `yaml:"linear,omitempty" json:"linear"`
+	GitHub   bool   `yaml:"github,omitempty" json:"github"`
 	Fallback string `yaml:"fallback,omitempty" json:"fallback"`
 }
 
 // FallbackServer is the fallback that runs an automatic task on kamar's server while its computer is off.
 const FallbackServer = "server"
-
-// InboxReview is how the review of the inbox puts alike things together and how much of the inbox it reads: Batch is
-// the fewest alike things that go in one decision, Small the most lines a pull request in one changes, Max the most
-// things it reads, and Notices the most notices not yet read it sums up, the newest; the defaults below unless set.
-type InboxReview struct {
-	Batch int `yaml:"batch,omitempty" json:"batch,omitempty"`
-	Small int `yaml:"small_lines,omitempty" json:"small_lines,omitempty"`
-	Max   int `yaml:"max,omitempty" json:"max,omitempty"`
-	// Notices is the most notices not yet read the review sums up, the newest of them.
-	Notices int `yaml:"notices,omitempty" json:"notices,omitempty"`
-}
-
-// What the review of the inbox keeps to unless kamar.yaml says otherwise, and its bounds.
-const (
-	DefaultReviewBatch = 3
-	DefaultReviewSmall = 200
-	DefaultReviewMax   = 40
-	DefaultReviewNotes = 20
-	MaxReviewBatch     = 20
-	MaxReviewSmall     = 5000
-	MaxReviewMax       = 150
-	MaxReviewNotes     = 100
-)
-
-// Filled is the review's settings with the defaults where kamar.yaml says nothing, within their bounds.
-func (r InboxReview) Filled() InboxReview {
-	fill := func(n, def, lo, hi int) int {
-		if n == 0 {
-			return def
-		}
-		return min(max(n, lo), hi)
-	}
-	return InboxReview{Batch: fill(r.Batch, DefaultReviewBatch, 2, MaxReviewBatch), Small: fill(r.Small, DefaultReviewSmall, 1, MaxReviewSmall),
-		Max: fill(r.Max, DefaultReviewMax, 1, MaxReviewMax), Notices: fill(r.Notices, DefaultReviewNotes, 1, MaxReviewNotes)}
-}
 
 // PullDecisions is what kamar does with the decisions a pull request's brief finds, of the kinds in Kinds, product and
 // design unless set: Mode says whether it asks the user, answers each alone with its recommended option, or leaves them.
@@ -535,6 +530,22 @@ const (
 	MaxBriefsPerDay     = 50
 )
 
+// DefaultTokenNotice is how many days before a GitHub token of kamar's ends kamar raises an alert, unless kamar.yaml
+// says otherwise, and MaxTokenNotice the most it may say.
+const (
+	DefaultTokenNotice = 7
+	MaxTokenNotice     = 90
+)
+
+// TokenNotice is how long before a GitHub token of kamar's ends kamar raises an alert.
+func (c Config) TokenNotice() time.Duration {
+	days := c.GitHubTokenNotice
+	if days <= 0 {
+		days = DefaultTokenNotice
+	}
+	return time.Duration(min(days, MaxTokenNotice)) * 24 * time.Hour
+}
+
 // BriefQuiet is how long a pull request no task of kamar's made has to go without a push before kamar briefs it on
 // its own, so that a run of pushes gets one brief and not one each.
 func (c Config) BriefQuiet() time.Duration {
@@ -567,86 +578,20 @@ func (c Config) OOMScoreAdj() int {
 	return min(max(*c.OOMScore, 0), 1000)
 }
 
-// Chat is how the user's conversations with Claude Code run: on one of the user's computers when one has a free
-// slot, or else on kamar's server, in up to ServerSlots at once (2 unless set; 0 is the default too, and a negative
-// number runs none there). Permission is the permission mode a new one starts in, auto unless set; Idle how long one
-// may wait for the user before its Claude Code stops, to start again on the next message, 30m unless set. AttachMB is
-// the most megabytes of files a message may carry, 20 unless set; Dictation off hides the microphone of the box,
-// which only shows where the browser turns speech into text on the device itself.
-type Chat struct {
-	ServerSlots int    `yaml:"server_slots,omitempty" json:"server_slots"`
-	Permission  string `yaml:"permission,omitempty" json:"permission"`
-	Idle        string `yaml:"idle,omitempty" json:"idle"`
-	AttachMB    int    `yaml:"attach_mb,omitempty" json:"attach_mb"`
-	Dictation   *bool  `yaml:"dictation,omitempty" json:"dictation"`
-	// ClaudeConfig is the folder of the Claude Code configuration and login the conversations of kamar's server run with;
-	// empty for those of its tasks.
-	ClaudeConfig string `yaml:"claude_config,omitempty" json:"claude_config"`
-}
-
-// What conversations keep to unless kamar.yaml says otherwise.
-const (
-	DefaultChatSlots      = 2
-	DefaultChatPermission = "auto"
-	DefaultChatIdle       = 30 * time.Minute
-	DefaultChatAttachMB   = 20
-	// MaxChatAttachMB is the most a message may carry, as a computer takes the files of a message with the message.
-	MaxChatAttachMB = 40
-)
-
-// PermissionModes are the permission modes of Claude Code a conversation may run in.
-var PermissionModes = []string{"auto", "manual", "acceptEdits", "plan", "dontAsk", "bypassPermissions"}
-
-// Slots is how many conversations kamar's server runs at once.
-func (c Chat) Slots() int {
-	switch {
-	case c.ServerSlots < 0:
-		return 0
-	case c.ServerSlots == 0:
-		return DefaultChatSlots
-	}
-	return min(c.ServerSlots, 32)
-}
-
-// Mode is the permission mode a new conversation starts in.
-func (c Chat) Mode() string {
-	if slices.Contains(PermissionModes, c.Permission) {
-		return c.Permission
-	}
-	return DefaultChatPermission
-}
-
-// Quiet is how long a conversation's Claude Code waits for the user before it stops.
-func (c Chat) Quiet() time.Duration {
-	if d, err := time.ParseDuration(c.Idle); err == nil && d >= time.Minute {
-		return d
-	}
-	return DefaultChatIdle
-}
-
-// AttachLimit is the most bytes of files a message to a conversation may carry.
-func (c Chat) AttachLimit() int {
-	mb := c.AttachMB
-	if mb <= 0 {
-		mb = DefaultChatAttachMB
-	}
-	return min(mb, MaxChatAttachMB) << 20
-}
-
-// Dictates says whether the box offers dictation where the browser can.
-func (c Chat) Dictates() bool { return c.Dictation == nil || *c.Dictation }
-
-// Update is how kamar serve updates itself: when On, it installs the newest build of Branch of Repo whose CI passed,
-// looking every Every, once nothing runs on the server itself; if something still runs there after Wait, the server
+// Update is how kamar serve updates itself: when On, it installs the newest version of Repo that Channel says, looking
+// every Every, once nothing runs on the server itself; if something still runs there after Wait, the server
 // starts nothing of its own for up to MaxHold, while the user's computers go on. API is
-// GitHub's API, or another address that stands for it, which gets no token.
+// github.com's API, whatever GitHub kamar works with, or another address that stands for it, which gets no token.
 type Update struct {
-	On     bool   `yaml:"on,omitempty" json:"on"`
-	Repo   string `yaml:"repo,omitempty" json:"repo"`
-	Branch string `yaml:"branch,omitempty" json:"branch"`
-	Every  string `yaml:"every,omitempty" json:"every"`
-	Wait   string `yaml:"wait,omitempty" json:"wait"`
-	// MaxHold is the longest kamar keeps its server from starting tasks and conversations while it waits for those
+	On bool `yaml:"on,omitempty" json:"on"`
+	// Channel is UpdateReleases, for the signed releases v* of Repo, or UpdateMain, for the builds of Branch whose CI
+	// passed. Left out, kamar goes on from where the one that runs came, as upgrade.Channel says.
+	Channel string `yaml:"channel,omitempty" json:"channel,omitempty"`
+	Repo    string `yaml:"repo,omitempty" json:"repo"`
+	Branch  string `yaml:"branch,omitempty" json:"branch"`
+	Every   string `yaml:"every,omitempty" json:"every"`
+	Wait    string `yaml:"wait,omitempty" json:"wait"`
+	// MaxHold is the longest kamar keeps its server from starting tasks while it waits for those
 	// that run there to end, to update itself.
 	MaxHold string `yaml:"max_hold,omitempty" json:"max_hold"`
 	// MachineHold is the longest one of the user's computers that runs an older kamar than the server's takes no new
@@ -654,6 +599,12 @@ type Update struct {
 	MachineHold string `yaml:"machine_hold,omitempty" json:"machine_hold"`
 	API         string `yaml:"api,omitempty" json:"api,omitempty"`
 }
+
+// What update.channel takes.
+const (
+	UpdateReleases = "releases"
+	UpdateMain     = "main"
+)
 
 // What kamar serve updates itself from, and how often, unless kamar.yaml says otherwise.
 const (
@@ -825,6 +776,9 @@ type Project struct {
 	Author string `yaml:"author,omitempty" json:"author"`
 }
 
+// IsAuthor says whether author is one git takes for a commit, as "Name <email>".
+func IsAuthor(author string) bool { return authorRE.MatchString(author) }
+
 // InProject is the project a repository belongs to: the one it names, or one of its own, named after it.
 func (r Repo) InProject() string {
 	if r.Project != "" {
@@ -882,6 +836,14 @@ func (c Config) ProjectNamed(name string) Project {
 	return Project{Name: name}
 }
 
+// DropEmpty forgets what the config says of a project that has no repository left: there are no empty projects, and who
+// signed in it must not sign, without a word, in the next one of that name.
+func (c *Config) DropEmpty(name string) {
+	if !slices.Contains(c.ProjectNames(), name) {
+		c.Projects = slices.DeleteFunc(c.Projects, func(p Project) bool { return p.Name == name })
+	}
+}
+
 // Voice is how the apps turn speech into text for Strange: an OpenAI-compatible transcription endpoint at URL and,
 // when set, the shell command that serves it, which kamar serve keeps running. Language is a hint such as es, empty
 // to let the model tell; Send sends what was said as soon as it is written.
@@ -896,9 +858,9 @@ type Voice struct {
 }
 
 // Notify is what kamar tells the user about with a notification, on the devices that take them: everything but
-// the kinds in Off. Contact is who the push services may write to about kamar's notifications; they ask every server
+// what is in Off, which has the types of NoticeTypes and, for all the types of one, the kinds of NotifyKinds. Contact is who the push services may write to about kamar's notifications; they ask every server
 // for one. Summary is the time of day, such as 09:00 where the user is, of the summary of what merged by itself and
-// what waits for the user; SummaryOff with "off", and at DefaultSummary when empty. Release is when kamar tells
+// what waits for the user; none when empty or SummaryOff. Release is when kamar tells
 // about each repository's next release.
 type Notify struct {
 	Off     []string      `yaml:"off,omitempty" json:"off"`
@@ -991,42 +953,130 @@ func (r ReleaseNotify) check() error {
 	return nil
 }
 
+// DefaultSummary is the time the apps give the daily summary as the user turns it on, and SummaryOff says it is off.
 const (
 	DefaultSummary = "09:00"
 	SummaryOff     = "off"
 )
 
-// SummaryAt is the hour and minute of the daily summary, and false when the user turned it off.
+// SummaryAt is the hour and minute of the daily summary, and false unless the user gave it a time.
 func (n Notify) SummaryAt() (hour, minute int, on bool) {
-	at := n.Summary
-	if at == "" {
-		at = DefaultSummary
-	}
-	t, err := time.Parse("15:04", at)
+	t, err := time.Parse("15:04", n.Summary)
 	if err != nil {
 		return 0, 0, false
 	}
 	return t.Hour(), t.Minute(), true
 }
 
-// What kamar can notify about: tasks that finish, work Strange proposes, conversations that ask the user something,
-// guards that went off, digests, and Strange's answers.
+// What kamar can notify about: tasks that finish, work Strange proposes, guards that went off, digests, and Strange's
+// answers.
 const (
 	NotifyGuards    = "guards"
 	NotifyTasks     = "tasks"
 	NotifyProposals = "proposals"
-	NotifyChats     = "chats"
 	NotifyReleases  = "releases"
 	NotifyDigests   = "digests"
 	NotifyReplies   = "replies"
+	// oldNotifyChats was the kind of the conversations of kamar's app, which are gone: kamar reads and drops it.
+	oldNotifyChats = "chats"
 )
 
 // NotifyKinds are the kinds of notifications, in the order the apps show them. Digests and Strange's answers were
-// kinds too, before kamar's chat moved to Claude Code: a kamar.yaml that turns them off still loads.
-var NotifyKinds = []string{NotifyTasks, NotifyProposals, NotifyChats, NotifyReleases, NotifyGuards}
+// kinds too, before the user talked with kamar from Claude Code: a kamar.yaml that turns them off still loads.
+var NotifyKinds = []string{NotifyTasks, NotifyProposals, NotifyReleases, NotifyGuards}
 
-// Wants says whether the user wants notifications of a kind.
-func (n Notify) Wants(kind string) bool { return !slices.Contains(n.Off, kind) }
+// The types of notice, each with a switch of its own. Those of proposals and releases are the kinds of before under the
+// same name.
+const (
+	NoticeSerious  = "serious"      // an error in production, or a secret kamar cut on its way elsewhere
+	NoticeQuestion = "question"     // a task asks, or leaves a decision
+	NoticeSecret   = "secret"       // a task waits for a secret only the user has
+	NoticePull     = "pull"         // a pull request waits for the user's OK
+	NoticeFailed   = "failed"       // a task did not work out
+	NoticeReport   = "report"       // a report is ready, one asked for on its own or of a scheduled task or a guard
+	NoticeStart    = "start"        // a task waits for the user's OK to start
+	NoticeGuards   = "other_guards" // the guards that are not of errors
+)
+
+// NoticeTypes are the types of notice, in the order the apps show them.
+var NoticeTypes = []string{NoticeSerious, NoticeQuestion, NoticeSecret, NoticePull, NoticeFailed, NoticeReport, NoticeStart,
+	NotifyProposals, NoticeGuards, NotifyReleases}
+
+// NoticeKind is the kind of notification of before a type of notice goes with.
+func NoticeKind(typ string) string {
+	switch typ {
+	case NoticeSerious, NoticeGuards:
+		return NotifyGuards
+	case NoticeQuestion, NoticeSecret, NoticePull, NoticeFailed, NoticeReport, NoticeStart:
+		return NotifyTasks
+	}
+	return typ
+}
+
+// Wants says whether the user wants notices of a type.
+func (n Notify) Wants(typ string) bool {
+	return !slices.Contains(n.Off, typ) && !slices.Contains(n.Off, NoticeKind(typ))
+}
+
+// Types says of each type of notice whether it is on.
+func (n Notify) Types() map[string]bool {
+	out := map[string]bool{}
+	for _, t := range NoticeTypes {
+		out[t] = n.Wants(t)
+	}
+	return out
+}
+
+// OffKinds are the kinds of notification with every type off.
+func (n Notify) OffKinds() []string {
+	return slices.DeleteFunc(slices.Clone(NotifyKinds), func(kind string) bool {
+		return slices.ContainsFunc(NoticeTypes, func(t string) bool { return NoticeKind(t) == kind && n.Wants(t) })
+	})
+}
+
+// Switched is n.Off once the user leaves off as the kinds that are off, unless it is nil, and turns each type of on on or
+// off. A kind that is off already stays so and one that is not changes only by coming in off, so that an app that knows
+// the kinds alone, and sends them all each time, turns on no type the user turned off on its own.
+func (n Notify) Switched(off []string, on map[string]bool) ([]string, error) {
+	types := n.Types()
+	if off != nil {
+		for _, k := range off {
+			if !slices.Contains(NotifyKinds, k) && k != NotifyDigests && k != NotifyReplies && k != oldNotifyChats {
+				return nil, fmt.Errorf("notify.off: %q is not a kind of notification; they are %s", k, strings.Join(NotifyKinds, ", "))
+			}
+		}
+		was := n.OffKinds()
+		for t := range types {
+			switch kind := NoticeKind(t); {
+			case slices.Contains(off, kind):
+				types[t] = false
+			case slices.Contains(was, kind):
+				types[t] = true
+			}
+		}
+	}
+	for t, wants := range on {
+		if !slices.Contains(NoticeTypes, t) {
+			return nil, fmt.Errorf("notify.on: %q is not a type of notice; they are %s", t, strings.Join(NoticeTypes, ", "))
+		}
+		types[t] = wants
+	}
+	var out []string
+	for _, k := range NotifyKinds {
+		its := slices.DeleteFunc(slices.Clone(NoticeTypes), func(t string) bool { return NoticeKind(t) != k })
+		quiet := slices.DeleteFunc(slices.Clone(its), func(t string) bool { return types[t] })
+		if len(quiet) == len(its) {
+			quiet = []string{k}
+		}
+		out = append(out, quiet...)
+	}
+	for _, k := range n.Off {
+		if k == NotifyDigests || k == NotifyReplies {
+			out = append(out, k)
+		}
+	}
+	return out, nil
+}
 
 // Strange is how the orchestrator runs: its model and effort, Claude Code's when empty, the language it answers in
 // when the user has not written in one, as with a digest nobody asked for in words, and the user's time zone, such
@@ -1053,7 +1103,11 @@ type Digest struct {
 // Weekdays are the names Days takes.
 var Weekdays = []string{"sun", "mon", "tue", "wed", "thu", "fri", "sat"}
 
-// Linear is how kamar takes issues: the label that hands an issue to kamar, and how often it looks.
+// DefaultLabel is the label that hands an issue to kamar unless kamar.yaml says another.
+const DefaultLabel = "kamar"
+
+// Linear is how kamar takes issues, from Linear or from GitHub: the label that hands an issue to kamar, and how often it
+// looks.
 type Linear struct {
 	Label string `yaml:"label,omitempty" json:"label"`
 	Every string `yaml:"every,omitempty" json:"every"`
@@ -1066,13 +1120,65 @@ type Linear struct {
 // told not to.
 func (l Linear) Plans() bool { return l.Plan == nil || *l.Plan }
 
+// DefaultIssuesEvery is how often kamar looks for labeled issues unless kamar.yaml says.
+const DefaultIssuesEvery = 2 * time.Minute
+
+// Interval is how often kamar looks for labeled issues.
+func (l Linear) Interval() time.Duration {
+	if d, err := time.ParseDuration(l.Every); err == nil {
+		return d
+	}
+	return DefaultIssuesEvery
+}
+
+func (l Linear) check(name string) error {
+	if l.Every == "" {
+		return nil
+	}
+	if d, err := time.ParseDuration(l.Every); err != nil || d < 30*time.Second {
+		return fmt.Errorf("%s.every %q: give a duration of at least 30s, such as 2m", name, l.Every)
+	}
+	return nil
+}
+
+// Where the issues of a repository come from, as Repo.Issues says.
+const (
+	IssuesGitHub = "github"
+	IssuesLinear = "linear"
+)
+
+// IssuesFrom is where the issues of the repository come from: what Issues says or, left out, Linear when it names a team
+// there and GitHub when it does not.
+func (r Repo) IssuesFrom() string {
+	switch {
+	case r.Issues != "":
+		return r.Issues
+	case r.Linear.Team != "":
+		return IssuesLinear
+	}
+	return IssuesGitHub
+}
+
+// AnyFromLinear says whether issues of Linear may be of one of the repositories: they may unless each says GitHub.
+func AnyFromLinear(repos []Repo) bool {
+	return len(repos) == 0 || slices.ContainsFunc(repos, func(r Repo) bool { return r.Issues != IssuesGitHub })
+}
+
+// LinearTeam is the team of Linear whose issues are the repository's, or empty when they come from GitHub.
+func (r Repo) LinearTeam() string {
+	if r.IssuesFrom() != IssuesLinear {
+		return ""
+	}
+	return r.Linear.Team
+}
+
 // Repo is a repository kamar works on: where it is, as a path that may start with ~/ or a URL git can clone, the
 // gates that judge its tasks, and the Linear issues that are its tasks. Each gate is NAME=COMMAND, a bare COMMAND, or
 // NAME[GLOB,GLOB]=COMMAND for one that runs only when a task touches those paths, such as test[backend/**]=make test.
 type Repo struct {
 	Source string `yaml:"source,omitempty" json:"source"`
 	// GitHub is the repository on GitHub, as owner/name, that a repository whose Source is a folder is of: kamar notes
-	// it from the folder's origin when it adds it, and pushes the branches of conversations in the folder only there,
+	// it from the folder's origin when it adds it, and pushes branches of the folder only there,
 	// whatever an agent sets its origin to.
 	GitHub  string   `yaml:"github,omitempty" json:"github,omitempty"`
 	Project string   `yaml:"project,omitempty" json:"project"`
@@ -1090,7 +1196,9 @@ type Repo struct {
 	Deps  []string `yaml:"deps,omitempty" json:"deps"`
 	// Verify says how to try a change end to end in this repository, as a person would, beyond its tests: what to
 	// start and what to look at. The agent does it before it finishes, and says what it saw.
-	Verify  string     `yaml:"verify,omitempty" json:"verify"`
+	Verify string `yaml:"verify,omitempty" json:"verify"`
+	// Issues is where the repository's issues come from: IssuesGitHub or IssuesLinear or, left out, what IssuesFrom says.
+	Issues  string     `yaml:"issues,omitempty" json:"issues"`
 	Linear  LinearRepo `yaml:"linear,omitempty" json:"linear"`
 	Release Release    `yaml:"release,omitempty" json:"release"`
 	// Briefs says when kamar briefs the repository's pull requests: on its own (BriefsAuto), only when the user asks
@@ -1105,6 +1213,9 @@ type Repo struct {
 	AutoMergeLines     int      `yaml:"automerge_lines,omitempty" json:"automerge_lines"`
 	// MCP are the MCP servers the agents of the repository's tasks may use.
 	MCP []MCPServer `yaml:"mcp_servers,omitempty" json:"mcp_servers"`
+	// Secrets are where each secret of the repository that has hosts goes: its tasks get a marker instead of its value,
+	// which kamar puts in only on requests to those hosts. One that is not here reaches them as it is.
+	Secrets []secretproxy.Use `yaml:"secrets,omitempty" json:"secrets,omitempty"`
 	// Fixes, unless false, has the pull request of a task with an issue end its description with "Fixes <issue>", for
 	// GitHub to close it on merge. Off where the issue is linked otherwise, as Linear does by the branch's name.
 	Fixes *bool `yaml:"fixes,omitempty" json:"fixes,omitempty"`
@@ -1113,6 +1224,16 @@ type Repo struct {
 	// for a repository about to be opened, so that nothing it is not meant to show stays in it. What depends on who may
 	// read it or open pull requests in it, such as briefing them on its own, still goes by what GitHub says.
 	Public bool `yaml:"public,omitempty" json:"public,omitempty"`
+}
+
+// SecretUses are where the secrets with hosts of the repository at source go.
+func (c Config) SecretUses(source string) []secretproxy.Use {
+	for _, r := range c.Repos {
+		if r.Source == source {
+			return r.Secrets
+		}
+	}
+	return nil
 }
 
 // MCPServer is an MCP server the agents of a repository's tasks may use: one reached by HTTP at URL (MCPHTTP), or one
@@ -1277,6 +1398,16 @@ const DefaultAutoMergeLines = 400
 var DefaultDeps = []string{"uv.lock", "poetry.lock", "Pipfile.lock", "requirements*.txt", "package-lock.json", "pnpm-lock.yaml",
 	"yarn.lock", "bun.lockb", "go.sum", "Cargo.lock", "Gemfile.lock", "composer.lock"}
 
+// GatesOf are the gates of the repository at source, and whether kamar.yaml has it.
+func (c Config) GatesOf(source string) ([]gates.Gate, bool) {
+	for _, r := range c.Repos {
+		if r.Source == source {
+			return gates.Parse(r.Gates), true
+		}
+	}
+	return nil, false
+}
+
 // KeepsReady says whether computers keep a worktree of the repository ready for its next task: it has a setup, and
 // ready is not off.
 func (r Repo) KeepsReady() bool { return r.Setup != "" && (r.Ready == nil || *r.Ready) }
@@ -1340,13 +1471,21 @@ func (r Release) TagPattern() string {
 func (r Release) Notifies() bool { return r.Notify == nil || *r.Notify }
 
 // ShipsOnMerge says whether the repository r, named owner/name, reaches production with each merge, as its
-// release.on_merge says or, left out, when it is the repository kamar updates itself from.
+// release.on_merge says or, left out, when it is the repository kamar updates itself from, unless it takes only its
+// releases.
 func (c Config) ShipsOnMerge(r Repo, name string) bool {
 	if r.Release.OnMerge != nil {
 		return *r.Release.OnMerge
 	}
 	from, _ := c.Update.From()
-	return name != "" && strings.EqualFold(name, from)
+	if name == "" || !strings.EqualFold(name, from) {
+		return false
+	}
+	channel := c.Update.Channel
+	if c.follows != nil {
+		channel = c.follows(c.Update)
+	}
+	return channel != UpdateReleases
 }
 
 // LinearRepo picks a repository's issues: those of a team, and of one project when Project is set. Started and Review
@@ -1378,7 +1517,7 @@ func Load() (Config, error) {
 
 // LoadFile reads a config file; a missing file is an empty config.
 func LoadFile(path string) (Config, error) {
-	c := Config{Linear: Linear{Label: "kamar"}}
+	c := Config{Linear: Linear{Label: DefaultLabel}, GitHub: OnGitHub{Linear: Linear{Label: DefaultLabel}}}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return c, nil
@@ -1400,10 +1539,14 @@ func LoadFile(path string) (Config, error) {
 	return c, nil
 }
 
-// normalize writes a source in the home folder as a full path, gives the label its default and drops the caps on
-// keeping the brain that kamar.yaml no longer has.
+// normalize writes a source in the home folder as a full path, gives the label its default and drops the settings
+// that kamar.yaml no longer has.
 func (c *Config) normalize() error {
 	c.Brain.OldFixes, c.Librarian.OldNotes = 0, 0
+	c.OldChat, c.OldReview = nil, nil
+	if c.Notify.Off = slices.DeleteFunc(slices.Clone(c.Notify.Off), func(k string) bool { return k == oldNotifyChats }); len(c.Notify.Off) == 0 {
+		c.Notify.Off = nil
+	}
 	for i, r := range c.Repos {
 		c.Repos[i].Source = strings.TrimSpace(r.Source)
 		if rest, ok := strings.CutPrefix(c.Repos[i].Source, "~/"); ok {
@@ -1414,14 +1557,19 @@ func (c *Config) normalize() error {
 			c.Repos[i].Source = filepath.Join(home, rest)
 		}
 	}
-	if strings.TrimSpace(c.Linear.Label) == "" {
-		c.Linear.Label = "kamar"
+	for _, l := range []*Linear{&c.Linear, &c.GitHub.Linear} {
+		if strings.TrimSpace(l.Label) == "" {
+			l.Label = DefaultLabel
+		}
 	}
 	return nil
 }
 
 // check says what makes a config one kamar cannot work with.
 func (c *Config) check() error {
+	if err := c.GitHub.Check(); err != nil {
+		return err
+	}
 	if err := c.Agents.Check(); err != nil {
 		return err
 	}
@@ -1442,6 +1590,9 @@ func (c *Config) check() error {
 	if c.BriefsPerDay < 0 || c.BriefsPerDay > MaxBriefsPerDay {
 		return fmt.Errorf("briefs_per_day goes from 1 to %d", MaxBriefsPerDay)
 	}
+	if c.GitHubTokenNotice < 0 || c.GitHubTokenNotice > MaxTokenNotice {
+		return fmt.Errorf("github_token_notice goes from 1 to %d days", MaxTokenNotice)
+	}
 	seen := map[string]bool{}
 	for i, r := range c.Repos {
 		if r.Source == "" {
@@ -1452,6 +1603,9 @@ func (c *Config) check() error {
 		}
 		if r.AutoMerge != "" && r.AutoMerge != AutoMergeOff && r.AutoMerge != AutoMergeSafe {
 			return fmt.Errorf("%s: automerge %q: say off or safe", r.Source, r.AutoMerge)
+		}
+		if r.Issues != "" && r.Issues != IssuesGitHub && r.Issues != IssuesLinear {
+			return fmt.Errorf("%s: issues %q: say github, linear, or leave it out", r.Source, r.Issues)
 		}
 		if r.AutoMergeLines < 0 {
 			return fmt.Errorf("%s: automerge_lines %d: give how many lines at most, or leave it out", r.Source, r.AutoMergeLines)
@@ -1471,6 +1625,19 @@ func (c *Config) check() error {
 			}
 			servers[m.Name] = true
 		}
+		hosted := map[string]bool{}
+		for i, u := range r.Secrets {
+			if u.Name == "" {
+				return fmt.Errorf("%s: secrets: number %d has no name", r.Source, i+1)
+			}
+			if err := u.Check(); err != nil {
+				return fmt.Errorf("%s: secrets: %s: %w", r.Source, u.Name, err)
+			}
+			if hosted[u.Name] {
+				return fmt.Errorf("%s: secrets: %s is listed twice", r.Source, u.Name)
+			}
+			hosted[u.Name] = true
+		}
 		if seen[r.Source] {
 			return fmt.Errorf("%s is listed twice", r.Source)
 		}
@@ -1483,15 +1650,16 @@ func (c *Config) check() error {
 			return fmt.Errorf("project %d has no name", i+1)
 		case projects[p.Name]:
 			return fmt.Errorf("two projects are named %q", p.Name)
-		case p.Author != "" && !authorRE.MatchString(p.Author):
+		case p.Author != "" && !IsAuthor(p.Author):
 			return fmt.Errorf("project %s: author %q: write it as \"Name <email>\"", p.Name, p.Author)
 		}
 		projects[p.Name] = true
 	}
-	if c.Linear.Every != "" {
-		if d, err := time.ParseDuration(c.Linear.Every); err != nil || d < 30*time.Second {
-			return fmt.Errorf("linear.every %q: give a duration of at least 30s, such as 2m", c.Linear.Every)
-		}
+	if err := c.Linear.check("linear"); err != nil {
+		return err
+	}
+	if err := c.GitHub.check("github"); err != nil {
+		return err
 	}
 	if a := c.Address; a != "" {
 		if u, err := url.Parse(a); err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || strings.Trim(u.Path, "/") != "" {
@@ -1503,6 +1671,12 @@ func (c *Config) check() error {
 	}
 	if r := c.Update.Repo; r != "" && !updateRepoRE.MatchString(r) {
 		return fmt.Errorf("update.repo %q: give a repository on GitHub as owner/name, such as %s", r, DefaultUpdateRepo)
+	}
+	if ch := c.Update.Channel; ch != "" && ch != UpdateReleases && ch != UpdateMain {
+		return fmt.Errorf("update.channel %q: say %s, for the signed releases, or %s, for each build of main", ch, UpdateReleases, UpdateMain)
+	}
+	if c.Update.Channel == UpdateReleases && c.Update.Branch != "" {
+		return fmt.Errorf("update.branch %q: only update.channel %s follows a branch; leave one of the two out", c.Update.Branch, UpdateMain)
 	}
 	if e := c.Update.Every; e != "" {
 		if d, err := time.ParseDuration(e); err != nil || d < time.Minute {
@@ -1521,8 +1695,8 @@ func (c *Config) check() error {
 		return fmt.Errorf("voice.url %q: give the address of a transcription endpoint, starting with http:// or https://", u)
 	}
 	for _, k := range c.Notify.Off {
-		if !slices.Contains(NotifyKinds, k) && k != NotifyDigests && k != NotifyReplies {
-			return fmt.Errorf("notify.off: %q is not a kind of notification; they are %s", k, strings.Join(NotifyKinds, ", "))
+		if !slices.Contains(NotifyKinds, k) && !slices.Contains(NoticeTypes, k) && k != NotifyDigests && k != NotifyReplies {
+			return fmt.Errorf("notify.off: %q is not a kind of notification; they are %s", k, strings.Join(slices.Concat(NotifyKinds, NoticeTypes), ", "))
 		}
 	}
 	if ct := c.Notify.Contact; ct != "" && !strings.HasPrefix(ct, "mailto:") && !strings.HasPrefix(ct, "https://") {
@@ -1533,15 +1707,15 @@ func (c *Config) check() error {
 			return fmt.Errorf("notify.summary %q: give a time of day such as %s, or %s", at, DefaultSummary, SummaryOff)
 		}
 	}
-	trackers := map[string]bool{}
+	trackers := map[string]int{}
 	for i, e := range c.Errors {
-		if err := e.check(); err != nil {
-			return fmt.Errorf("error_trackers %d: %w", i+1, err)
+		if field, err := e.check(); err != nil {
+			return &TrackerError{Number: i + 1, Field: field, err: err}
 		}
-		if trackers[e.Name] {
-			return fmt.Errorf("two error trackers are named %q", e.Name)
+		if n := trackers[e.Name]; n > 0 {
+			return &TrackerError{Number: i + 1, Field: "name", Repeats: n, err: fmt.Errorf("two error trackers are named %q", e.Name)}
 		}
-		trackers[e.Name] = true
+		trackers[e.Name] = i + 1
 	}
 	if u := c.Notify.Webhook.URL; u != "" && !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
 		return fmt.Errorf("notify.webhook.url %q: give an http or https address", u)
@@ -1573,6 +1747,7 @@ func (c Config) clone() Config {
 	for i := range c.Repos {
 		c.Repos[i].Gates = slices.Clone(c.Repos[i].Gates)
 		c.Repos[i].AutoMergeProtected = slices.Clone(c.Repos[i].AutoMergeProtected)
+		c.Repos[i].Secrets = slices.Clone(c.Repos[i].Secrets)
 		c.Repos[i].MCP = slices.Clone(c.Repos[i].MCP)
 		for j, m := range c.Repos[i].MCP {
 			c.Repos[i].MCP[j].Args = slices.Clone(m.Args)

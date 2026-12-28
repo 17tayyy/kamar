@@ -3,6 +3,7 @@
 package metrics
 
 import (
+	"cmp"
 	"encoding/json"
 	"regexp"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -40,13 +42,6 @@ const (
 	ForUnfinished = "unfinished"
 )
 
-// Prefixes of what kamar itself says to a task's agent to have it go on, by which tasks of before replies were
-// recorded tell who had them go on.
-const (
-	ciFix   = "Kamar: the CI of your pull request"
-	baseFix = "Kamar: the base of your pull request"
-)
-
 // Input is a task as the store has it, with the repository it is on, every time it went on, how many times the user
 // said something to its agent while it worked, and when its pull request merged, zero when it did not or kamar does
 // not know, and whether kamar merged it by itself.
@@ -59,6 +54,8 @@ type Input struct {
 	MergedAlone bool
 	// Learned is what came of the notes it learned for the user's brain.
 	Learned []store.LearnedNote
+	// After is what mended its pull request in the days after it merged, once they passed.
+	After []store.AfterMerge
 }
 
 // Interventions count the times a person stepped in on a task: answering its agent's question, telling it something
@@ -92,6 +89,8 @@ type Task struct {
 	State   string    `json:"state"`
 	// Why is why it ended as it did, when it did not end done, or what went wrong after, such as publishing.
 	Why string `json:"why,omitempty"`
+	// WhyCode is what Why counts as among the summary's whys, of a task that ended short.
+	WhyCode string `json:"why_code,omitempty"`
 	// Ended says it is not in the backlog, queued, running or waiting for an answer: the rates count only the tasks
 	// that ended. One that waits is not done yet, and would leave the rates the moment a person answers it.
 	Ended   bool     `json:"ended"`
@@ -110,6 +109,8 @@ type Task struct {
 	ToMerge *int64 `json:"to_merge_seconds,omitempty"`
 	// MergedAlone says kamar merged its pull request by itself, with no person asking.
 	MergedAlone bool `json:"merged_alone,omitempty"`
+	// AfterMerge is what mended its pull request in the days after it merged, once they passed.
+	AfterMerge []store.AfterMerge `json:"after_merge,omitempty"`
 	// NotesKept are the notes it learned that kamar kept in the brain on its own, and NotesStale those of them a later
 	// check of the brain found out of date.
 	NotesKept  int `json:"notes_kept,omitempty"`
@@ -130,9 +131,22 @@ const (
 	PlanWaited = "waited"
 )
 
-// Why is how many tasks ended in a state for one reason.
+// Mended is how many of some pull requests were mended in the Days after they merged: Fixed by later fixes that changed
+// lines they wrote, Fixes in all, and Reverted.
+type Mended struct {
+	Days      int      `json:"days"`
+	Pulls     int      `json:"pulls"`
+	Fixed     int      `json:"fixed"`
+	FixedRate *float64 `json:"fixed_rate"`
+	Fixes     int      `json:"fixes"`
+	Reverted  int      `json:"reverted"`
+}
+
+// Why is how many tasks ended in a state for one reason: Why is its text as Reason has it, and Code its code, or that
+// text when kamar did not write it.
 type Why struct {
 	State string `json:"state"`
+	Code  string `json:"code"`
 	Why   string `json:"why"`
 	N     int    `json:"n"`
 }
@@ -165,6 +179,9 @@ type Summary struct {
 	Merged     int `json:"merged"`
 	// MergedAlone are the pull requests kamar merged by itself, with no person asking.
 	MergedAlone int `json:"merged_alone"`
+	// AfterMerge is what mended the pull requests whose days after their merge ended in the week, by the days measured,
+	// whenever their tasks were created.
+	AfterMerge []Mended `json:"after_merge,omitempty"`
 	// NotesKept are the notes its tasks learned that kamar kept in the brain on its own, and NotesStale those of them a
 	// later check of the brain found out of date.
 	NotesKept    int    `json:"notes_kept"`
@@ -211,6 +228,116 @@ type Report struct {
 	Brain []ShelfUse `json:"brain,omitempty"`
 }
 
+// Lean is a task's report without the long texts that no measure reads: what its runs said, the output of its gates and
+// its diff. Whoever measures many tasks keeps these, not the whole reports, which may be megabytes each. A report that
+// is not one stays as it is.
+func Lean(report json.RawMessage) json.RawMessage {
+	var r factory.Report
+	if len(report) == 0 || json.Unmarshal(report, &r) != nil {
+		return report
+	}
+	quiet := func(runs ...*agent.Result) {
+		for _, run := range runs {
+			if run != nil {
+				run.Text, run.Structured = "", nil
+			}
+		}
+	}
+	quiet(r.Learn, r.Describe, r.NoteReview)
+	if r.Plan != nil {
+		quiet(&r.Plan.Agent)
+	}
+	for i := range r.Rounds {
+		rd := &r.Rounds[i]
+		quiet(&rd.Agent, rd.Trial)
+		rd.Log, rd.Changes = "", nil
+		for k := range rd.Gates {
+			rd.Gates[k].Output = ""
+		}
+		if rd.Review != nil {
+			quiet(&rd.Review.Agent)
+			rd.Review.Log = ""
+		}
+	}
+	r.Log, r.Changes, r.Setup, r.DiffStat, r.Description, r.PRText = nil, nil, nil, "", "", ""
+	lean, err := json.Marshal(r)
+	if err != nil {
+		return report
+	}
+	return lean
+}
+
+// paired is which reply the store kept had a task go on in each of its told rounds, by their index.
+type paired struct {
+	// byKamar are the rounds kamar had it go on in, and before those told before the store kept who did.
+	byKamar map[int]bool
+	// afterCut are the replies, by theirs, that had it go on in the round after one its computer cut.
+	afterCut map[int]bool
+	before   []int
+}
+
+// ByKamar are the rounds, by their index, that kamar and not the user had a task go on in, as the replies the store kept
+// of it say.
+func ByKamar(rounds []factory.Round, replies []store.Reply) map[int]bool {
+	return pair(rounds, replies).byKamar
+}
+
+func pair(rounds []factory.Round, replies []store.Reply) paired {
+	told := []int{}
+	for i, rd := range rounds {
+		if rd.Told != "" && i > 0 {
+			told = append(told, i)
+		}
+	}
+	byKamar := map[int]bool{}
+	// afterCut are the replies the store recorded that had the task go on in the round after one its computer cut.
+	afterCut := map[int]bool{}
+	// A reply the store kept with its round goes with that round, which the last of them told: one that a run cut
+	// before it started, or that only wrote its pull request, never heard, is told no round, and the next goes to the
+	// same. One its round did not hear went to the round before, when that told round heard no other: the round
+	// before it, which Claude Code could not run as it was missing or signed out, is dropped when the task goes on. The
+	// others, kept before it knew their round, go with the told rounds those leave, in order.
+	isTold := func(i int) bool { return i > 0 && i < len(rounds) && rounds[i].Told != "" }
+	heard := map[int]bool{}
+	last := map[int]int{}
+	var older []int
+	for k, rp := range replies {
+		if rp.Round < 1 {
+			older = append(older, k)
+		} else if isTold(rp.Round - 1) {
+			last[rp.Round-1] = k
+		}
+	}
+	for i, k := range last {
+		byKamar[i], heard[i] = replies[k].By == store.ByKamar, true
+	}
+	for k, rp := range replies {
+		if rp.Round < 1 {
+			continue
+		}
+		i := rp.Round - 1
+		if j, ok := last[i]; (!ok || j != k) && isTold(i-1) && !heard[i-1] {
+			i--
+			byKamar[i], heard[i] = rp.By == store.ByKamar, true
+		}
+		if i > 0 && i <= len(rounds) {
+			afterCut[k] = rounds[i-1].Cut
+		}
+	}
+	told = slices.DeleteFunc(told, func(i int) bool { return heard[i] })
+	// The replies the store recorded are the last ones; the rounds told before it recorded them say what they can.
+	legacy := max(len(told)-len(older), 0)
+	for k, i := range told {
+		if k < legacy {
+			byKamar[i] = reason.Tells(rounds[i].Told, reason.CIFailed) || reason.Tells(rounds[i].Told, reason.BaseConflicts)
+			continue
+		}
+		byKamar[i] = replies[older[k-legacy]].By == store.ByKamar
+		afterCut[older[k-legacy]] = rounds[i-1].Cut
+	}
+	return paired{byKamar, afterCut, told[:min(legacy, len(told))]}
+}
+
 // Measure measures one task, with its week in loc.
 func Measure(in Input, loc *time.Location) Task {
 	t := in.Task
@@ -224,68 +351,20 @@ func Measure(in Input, loc *time.Location) Task {
 	m.Rounds = len(r.Rounds)
 	m.Reasons = []string{}
 
-	told := []int{}
-	for i, rd := range r.Rounds {
-		if rd.Told != "" && i > 0 {
-			told = append(told, i)
+	who := pair(r.Rounds, in.Replies)
+	byKamar, afterCut := who.byKamar, who.afterCut
+	for _, i := range who.before {
+		rd, before := r.Rounds[i], r.Rounds[i-1]
+		switch {
+		case byKamar[i]:
+			m.Interventions.Kamar++
+		case before.Asked != "" || reason.Tells(rd.Told, reason.SecretStored):
+			m.Interventions.Answered++
+		case before.Cut:
+			m.Interventions.Resumed++
+		default:
+			m.Interventions.After++
 		}
-	}
-	byKamar := map[int]bool{}
-	// afterCut are the replies the store recorded that had the task go on in the round after one its computer cut.
-	afterCut := map[int]bool{}
-	// A reply the store kept with its round goes with that round, which the last of them told: one that a run cut
-	// before it started, or that only wrote its pull request, never heard, is told no round, and the next goes to the
-	// same. One its round did not hear went to the round before, when that told round heard no other: the round
-	// before it, which Claude Code could not run as it was missing or signed out, is dropped when the task goes on. The
-	// others, kept before it knew their round, go with the told rounds those leave, in order.
-	isTold := func(i int) bool { return i > 0 && i < len(r.Rounds) && r.Rounds[i].Told != "" }
-	heard := map[int]bool{}
-	last := map[int]int{}
-	var older []int
-	for k, rp := range in.Replies {
-		if rp.Round < 1 {
-			older = append(older, k)
-		} else if isTold(rp.Round - 1) {
-			last[rp.Round-1] = k
-		}
-	}
-	for i, k := range last {
-		byKamar[i], heard[i] = in.Replies[k].By == store.ByKamar, true
-	}
-	for k, rp := range in.Replies {
-		if rp.Round < 1 {
-			continue
-		}
-		i := rp.Round - 1
-		if j, ok := last[i]; (!ok || j != k) && isTold(i-1) && !heard[i-1] {
-			i--
-			byKamar[i], heard[i] = rp.By == store.ByKamar, true
-		}
-		if i > 0 && i <= len(r.Rounds) {
-			afterCut[k] = r.Rounds[i-1].Cut
-		}
-	}
-	told = slices.DeleteFunc(told, func(i int) bool { return heard[i] })
-	// The replies the store recorded are the last ones; the rounds told before it recorded them say what they can.
-	legacy := max(len(told)-len(older), 0)
-	for k, i := range told {
-		if k < legacy {
-			rd, before := r.Rounds[i], r.Rounds[i-1]
-			switch {
-			case strings.HasPrefix(rd.Told, ciFix), strings.HasPrefix(rd.Told, baseFix):
-				m.Interventions.Kamar++
-				byKamar[i] = true
-			case before.Asked != "" || strings.HasPrefix(rd.Told, store.SecretStored):
-				m.Interventions.Answered++
-			case before.Cut:
-				m.Interventions.Resumed++
-			default:
-				m.Interventions.After++
-			}
-			continue
-		}
-		byKamar[i] = in.Replies[older[k-legacy]].By == store.ByKamar
-		afterCut[older[k-legacy]] = r.Rounds[i-1].Cut
 	}
 	for k, rp := range in.Replies {
 		switch {
@@ -322,6 +401,10 @@ func Measure(in Input, loc *time.Location) Task {
 	default:
 		m.Why = t.Error
 	}
+	switch t.State {
+	case store.NeedsHuman, store.Failed, store.NotDone:
+		m.WhyCode = codeOf(m.Why)
+	}
 	m.Autonomous = t.State == store.Done && (t.PRURL != "" || !t.WantsPR) && m.Interventions.Total == 0
 
 	start := t.FirstStarted
@@ -341,7 +424,7 @@ func Measure(in Input, loc *time.Location) Task {
 	if !in.Merged.IsZero() && !t.Finished.IsZero() {
 		m.ToMerge = seconds(in.Merged.Sub(t.Finished))
 	}
-	m.MergedAlone = in.MergedAlone
+	m.MergedAlone, m.AfterMerge = in.MergedAlone, in.After
 	for _, n := range in.Learned {
 		if n.Outcome == store.NoteKept {
 			m.NotesKept++
@@ -368,7 +451,7 @@ func reasonOf(rounds []factory.Round, i int, byKamar bool) string {
 	switch {
 	case i == 0:
 		return ForTask
-	case rd.Told != "" && byKamar && strings.HasPrefix(rd.Told, baseFix):
+	case rd.Told != "" && byKamar && reason.Tells(rd.Told, reason.BaseConflicts):
 		return ForBase
 	case rd.Told != "" && byKamar:
 		return ForKamar
@@ -474,6 +557,41 @@ func AddUsageReads(rep *Report, reads []store.UsageRead, loc *time.Location) {
 	}
 }
 
+// Merge is a pull request of a task on a repository, when it merged and what mended it since.
+type Merge struct {
+	Repo  string
+	At    time.Time
+	After []store.AfterMerge
+}
+
+// AddAfterMerge counts what mended the merged pull requests, whenever their tasks were created: each measure in the
+// summaries of the week its days after the merge ended, for all the repositories and for the pull request's.
+func AddAfterMerge(rep *Report, merges []Merge, loc *time.Location) {
+	for _, m := range merges {
+		for _, a := range m.After {
+			week := WeekOf(m.At.AddDate(0, 0, a.Days), loc).Format(time.DateOnly)
+			if a.Unmeasured || !slices.Contains(rep.Weeks, week) {
+				continue
+			}
+			rep.summary("", week).mended(a)
+			rep.summary(m.Repo, week).mended(a)
+		}
+	}
+}
+
+// summary is the summary of a week of the report on a repository, which it adds in its place when no task of that week
+// was on it.
+func (rep *Report) summary(repo, week string) *Summary {
+	i, ok := slices.BinarySearchFunc(rep.Summaries, repo, func(s Summary, repo string) int {
+		// The weeks go from the latest back.
+		return cmp.Or(strings.Compare(week, s.Week), strings.Compare(s.Repo, repo))
+	})
+	if !ok {
+		rep.Summaries = slices.Insert(rep.Summaries, i, Summarize(repo, week, nil))
+	}
+	return &rep.Summaries[i]
+}
+
 // Summarize sums the tasks of a week on a repository.
 func Summarize(repo, week string, tasks []Task) Summary {
 	s := Summary{Repo: repo, Week: week, Tasks: len(tasks), Rounds: map[string]int{}, Whys: []Why{}}
@@ -542,7 +660,7 @@ func Summarize(repo, week string, tasks []Task) Summary {
 		}
 		switch store.State(t.State) {
 		case store.NeedsHuman, store.Failed, store.NotDone:
-			whys[Why{State: t.State, Why: Reason(t.Why)}]++
+			whys[Why{State: t.State, Code: codeOf(t.Why), Why: Reason(t.Why)}]++
 		}
 	}
 	if s.Ended > 0 {
@@ -572,11 +690,35 @@ func Summarize(repo, week string, tasks []Task) Summary {
 	return s
 }
 
+// mended counts what mended one pull request in the days a measures.
+func (s *Summary) mended(a store.AfterMerge) {
+	i := slices.IndexFunc(s.AfterMerge, func(m Mended) bool { return m.Days == a.Days })
+	if i < 0 {
+		i = len(s.AfterMerge)
+		s.AfterMerge = append(s.AfterMerge, Mended{Days: a.Days})
+	}
+	m := &s.AfterMerge[i]
+	m.Pulls++
+	m.Fixes += len(a.Fixes)
+	if len(a.Fixes) > 0 {
+		m.Fixed++
+	}
+	if len(a.Reverts) > 0 {
+		m.Reverted++
+	}
+	m.FixedRate = rate(m.Fixed, m.Pulls)
+	slices.SortFunc(s.AfterMerge, func(a, b Mended) int { return a.Days - b.Days })
+}
+
 var digits = regexp.MustCompile(`\d+`)
 
 // Reason is why a task ended short, without what is particular to that task, for the tasks that ended for the same
-// reason to count together: what comes before its first ": ", with its numbers as N.
+// reason to count together: the text of its code, or, of what kamar did not write, what comes before its first ": ",
+// with its numbers as N.
 func Reason(why string) string {
+	if c := reason.CodeOf(why); c != "" {
+		return c.Common()
+	}
 	why = strings.TrimSpace(firstLine(why))
 	if before, _, ok := strings.Cut(why, ": "); ok {
 		why = before
@@ -585,6 +727,13 @@ func Reason(why string) string {
 		return "unknown"
 	}
 	return digits.ReplaceAllString(why, "N")
+}
+
+func codeOf(why string) string {
+	if c := reason.CodeOf(why); c != "" {
+		return string(c)
+	}
+	return Reason(why)
 }
 
 func rate(n, of int) *float64 {

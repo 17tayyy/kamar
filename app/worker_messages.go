@@ -14,11 +14,13 @@ import (
 // workerMsg is what kamar's page asks of kamar worker here: its state, to have this computer run tasks with the
 // token the server gave for it, or to stop.
 type workerMsg struct {
-	Action       string `json:"action"`
-	Server       string `json:"server"`
-	Token        string `json:"token"`
-	Machine      string `json:"machine"`
-	Slots        int    `json:"slots"`
+	Action  string `json:"action"`
+	Server  string `json:"server"`
+	Token   string `json:"token"`
+	Machine string `json:"machine"`
+	Slots   int    `json:"slots"`
+	// KeepSlots leaves how many tasks at once this computer's worker.yaml says, and Slots is only for one that says none.
+	KeepSlots    bool   `json:"keepSlots"`
 	AccessID     string `json:"accessId"`
 	AccessSecret string `json:"accessSecret"`
 	// Force stops kamar worker even when it runs tasks, which end cancelled.
@@ -66,7 +68,7 @@ func handleWorker(raw string, s *settings, w *keeper.Keeper) (workerState, error
 		default:
 			slots := min(max(m.Slots, 1), 16)
 			id, secret := strings.TrimSpace(m.AccessID), strings.TrimSpace(m.AccessSecret)
-			if err = writeWorkerConfig(s.Server, m.Token, m.Machine, slots, id, secret); err == nil {
+			if err = writeWorkerConfig(s.Server, m.Token, m.Machine, slots, m.KeepSlots, id, secret); err == nil {
 				err = installKamar(s.Server, m.Token, id, secret)
 			}
 			if err == nil {

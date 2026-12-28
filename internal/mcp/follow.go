@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/17tayyy/kamar/internal/metrics"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -54,7 +55,7 @@ func (s *Server) takes(ctx context.Context, fs followSet, t store.Task) bool {
 	switch {
 	case fs.skipped[t.ID]:
 		return false
-	case fs.all || fs.tasks[t.ID] || (t.Issue != "" && fs.issues[strings.ToLower(t.Issue)]):
+	case fs.all || fs.tasks[t.ID] || (t.IssueRef() != "" && fs.issues[strings.ToLower(t.IssueRef())]):
 		return true
 	case len(fs.projects) > 0 && fs.projects[s.Config.Get().ProjectOf(t.Source)]:
 		return true
@@ -87,7 +88,7 @@ func (s *Server) target(ctx context.Context, args json.RawMessage) (store.Follow
 	}
 	switch {
 	case a.Task != "":
-		t, err := s.Store.Get(strings.TrimSpace(a.Task))
+		t, err := s.Store.Glance(strings.TrimSpace(a.Task))
 		if err != nil {
 			return "", "", err
 		}
@@ -149,7 +150,7 @@ func unfollow(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 		if err != nil {
 			return nil, err
 		}
-		if t, err := s.Store.Get(target); err == nil && s.takes(ctx, fs, t) {
+		if t, err := s.Store.Glance(target); err == nil && s.takes(ctx, fs, t) {
 			if err := s.Store.Follow(session, store.FollowSkip, target); err != nil {
 				return nil, err
 			}
@@ -238,7 +239,7 @@ func (s *Server) short(ctx context.Context, t store.Task) shortView {
 	if len(r.Rounds) == 0 {
 		return v
 	}
-	last := r.Rounds[len(r.Rounds)-1]
+	last := r.Judged()
 	for _, g := range last.Gates {
 		gv := gateView{Name: g.Gate.Name, Passed: g.OK, TimedOut: g.TimedOut, Flaky: g.Flaky, Skipped: g.Skipped, Paths: g.Gate.Paths}
 		if !g.OK {
@@ -249,7 +250,7 @@ func (s *Server) short(ctx context.Context, t store.Task) shortView {
 	if rev := last.Review; rev != nil {
 		v.Verdict = &reviewView{Approved: rev.Approved(), Summary: rev.Summary, Findings: rev.Findings, Problem: rev.Invalid}
 		if rev.Tampered {
-			v.Verdict.Problem = "the reviewer changed files, which kamar undid"
+			v.Verdict.Problem = reason.ReviewerChanged.Text()
 		}
 	}
 	return v

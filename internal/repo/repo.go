@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/network"
 	"github.com/17tayyy/kamar/internal/proc"
 )
@@ -32,14 +33,17 @@ type Clone struct {
 const noPush = "DISABLED"
 
 // Sync clones source into dir the first time and fetches it every other, and keeps the clone unable to push. A
-// repository on GitHub is read with token, given to git through the environment, never kept in the clone.
+// repository on GitHub is read with token, given to git through the environment, never kept in the clone nor within
+// reach of its configuration.
 func Sync(ctx context.Context, source, dir, token string) (Clone, error) {
 	c := Clone{Dir: dir, Source: source}
-	var env []string
+	env := append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
 	auth := []string{}
-	if token != "" && strings.HasPrefix(source, "https://github.com/") {
-		env = []string{"KAMAR_PUSH_TOKEN=" + token}
-		auth = []string{"-c", "credential.helper=", "-c", "credential.helper=" + pushHelper}
+	private := token != "" && strings.HasPrefix(source, config.GitHubNow().Web+"/")
+	if private {
+		var given []string
+		auth, given = tokenFor(source, token)
+		env = append(ownEnv(), given...)
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".git")); errors.Is(err, os.ErrNotExist) {
 		if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
@@ -50,7 +54,11 @@ func Sync(ctx context.Context, source, dir, token string) (Clone, error) {
 		}
 	} else if err != nil {
 		return c, err
-	} else if err := reach(ctx, dir, env, append(auth, "fetch", "--quiet", "--prune", "origin")...); err != nil {
+	} else if private {
+		if err := fetchAway(ctx, dir, source, token, []string{"--prune"}, "+refs/heads/*:refs/remotes/origin/*"); err != nil {
+			return c, err
+		}
+	} else if err := reach(ctx, dir, env, "fetch", "--quiet", "--prune", "origin"); err != nil {
 		return c, err
 	}
 	_, err := git(ctx, dir, "remote", "set-url", "--push", "origin", noPush)
@@ -224,6 +232,12 @@ func (c Clone) Has(ctx context.Context, rev string) bool {
 	return err == nil
 }
 
+// HasFile reports whether the branch the clone's origin points HEAD at has a file, or a folder, at path.
+func (c Clone) HasFile(ctx context.Context, path string) bool {
+	_, err := git(ctx, c.Dir, "cat-file", "-e", "refs/remotes/origin/HEAD:"+path)
+	return err == nil
+}
+
 // Resolve is the commit rev names in the clone.
 func (c Clone) Resolve(ctx context.Context, rev string) (string, error) {
 	return git(ctx, c.Dir, "rev-parse", "--verify", "--quiet", rev+"^{commit}")
@@ -317,8 +331,7 @@ func (c Clone) Revert(ctx context.Context, dir, branch, base, commit string, id 
 
 // Fetch brings refs from url into the clone, with token as the password when url asks for one.
 func (c Clone) Fetch(ctx context.Context, url, token string, refspecs ...string) error {
-	args := append([]string{"-c", "credential.helper=", "-c", "credential.helper=" + pushHelper, "fetch", "--quiet", "--no-tags", url}, refspecs...)
-	return reach(ctx, c.Dir, []string{"KAMAR_PUSH_TOKEN=" + token}, args...)
+	return fetchAway(ctx, c.Dir, url, token, []string{"--no-tags"}, refspecs...)
 }
 
 // Worktrees are the clone's worktrees but its own checkout: where each is, and its branch, empty when it has none.
@@ -512,101 +525,6 @@ func pushedRef(branch string) string {
 	return "refs/kamar/pushed/" + branch
 }
 
-// replayingRef marks the rebase Replay started on the branch until it ends: one left, as when kamar's git was stopped
-// halfway through it, is kamar's to undo.
-func replayingRef(branch string) string {
-	return "refs/kamar/replaying/" + branch
-}
-
-// FetchBase brings the tip of base at url into refs/remotes/origin/<base>, for Replay, with token as the password when
-// url asks for one.
-func (w Worktree) FetchBase(ctx context.Context, url, token, base string) error {
-	if out, err := w.remoteGit(ctx, token, "fetch", "--quiet", "--no-tags", url, "+refs/heads/"+base+":refs/remotes/origin/"+base); err != nil {
-		return fmt.Errorf("git fetch %s %s: %v: %s", url, base, err, strings.TrimSpace(out))
-	}
-	return nil
-}
-
-// Replay moves the commits of the worktree's branch after the commit after onto the tip of base FetchBase brought, which
-// has what after had, merged or squashed, so that the branch carries only what came since. A branch that is not after
-// it is left as it is. When the commits do not apply there, when ctx ends before they did, or when the worktree holds
-// changes not committed, the branch stays as it was and Replay says why. The commits it makes are committed as id, or
-// as this computer's git says when it is empty. A rebase of its own it finds left halfway it undoes first.
-func (w Worktree) Replay(ctx context.Context, base, after string, id Identity) error {
-	if err := w.EndReplay(); err != nil {
-		return err
-	}
-	ref := "refs/heads/" + w.Branch
-	head, err := git(ctx, w.Dir, "rev-parse", "--verify", ref+"^{commit}")
-	if err != nil {
-		return err
-	}
-	if _, err := git(ctx, w.Dir, "merge-base", "--is-ancestor", after, head); err != nil {
-		return nil
-	}
-	if dirty, err := w.Dirty(ctx); err != nil || dirty {
-		return fmt.Errorf("the worktree has changes not committed: commit them, or leave them out, before %s goes over %s", w.Branch, base)
-	}
-	if _, err := git(ctx, w.Dir, "update-ref", replayingRef(w.Branch), head); err != nil {
-		return err
-	}
-	var env []string
-	if id.Name != "" && id.Email != "" {
-		env = []string{"GIT_COMMITTER_NAME=" + id.Name, "GIT_COMMITTER_EMAIL=" + id.Email}
-	}
-	_, err = gitEnv(ctx, w.Dir, env, "rebase", "--quiet", "--onto", "refs/remotes/origin/"+base, after, w.Branch)
-	undone := w.EndReplay()
-	switch {
-	case err == nil:
-		return undone
-	case ctx.Err() != nil:
-		err = fmt.Errorf("kamar ran out of time moving the commits of %s after %.7s onto %s, and left the branch as it was: %v", w.Branch, after, base, err)
-	default:
-		err = fmt.Errorf("the commits of %s after %.7s do not apply on %s as it is now: %v", w.Branch, after, base, err)
-	}
-	if undone != nil {
-		return fmt.Errorf("%w; and %v", err, undone)
-	}
-	return err
-}
-
-// EndReplay undoes what is left of a rebase Replay started on the branch, as when kamar's git was stopped halfway
-// through it, which leaves the branch as it was before it. It has a time of its own, as the time of what stopped it may
-// be over.
-func (w Worktree) EndReplay() error {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	marker := replayingRef(w.Branch)
-	if _, err := git(ctx, w.Dir, "rev-parse", "--verify", "--quiet", marker); err != nil {
-		return nil
-	}
-	for _, state := range []string{"rebase-merge", "rebase-apply"} {
-		path, err := git(ctx, w.Dir, "rev-parse", "--git-path", state)
-		if err != nil {
-			return err
-		}
-		if !filepath.IsAbs(path) {
-			path = filepath.Join(w.Dir, path)
-		}
-		if _, err := os.Stat(path); err != nil {
-			continue
-		}
-		if _, err := git(ctx, w.Dir, "rebase", "--abort"); err != nil {
-			return fmt.Errorf("undoing the rebase kamar left halfway in %s: %v", w.Dir, err)
-		}
-		break
-	}
-	_, err := git(ctx, w.Dir, "update-ref", "-d", marker)
-	return err
-}
-
-// ForgetPushed forgets what kamar pushed last of the worktree's branch, so that its next push leases on what the remote
-// has of it, if anything, as when the branch's pull request was merged and its repository may have deleted it.
-func (w Worktree) ForgetPushed(ctx context.Context) error {
-	_, err := git(ctx, w.Dir, "update-ref", "-d", pushedRef(w.Branch))
-	return err
-}
-
 // Push sends the branch to url, where it gets the same name, with token as the password when url asks for one. The
 // branch is the task's alone, so a branch whose agent rebased it is pushed over what it had, but only while url's
 // branch is still the head kamar pushed last from here: that lease keeps whatever somebody else pushed there since.
@@ -614,7 +532,8 @@ func (w Worktree) ForgetPushed(ctx context.Context) error {
 // was once there, as kamar's own pushes left it; otherwise the branch is pushed only when url's is behind it, or not
 // there. When url's branch is not what the lease expects, as when somebody brought it up to date by hand and the agent
 // worked on top, the branch is pushed leasing on url's when it has all of it; when it does not, Push says which commits
-// of url's it lacks.
+// of url's it lacks. Git goes to url from an away of the worktree, whose hooks and configuration the token never
+// reaches. No hook runs, that of Git LFS included, so a branch that brings files of its own is not pushed.
 func (w Worktree) Push(ctx context.Context, url, token string) error {
 	if _, err := os.Stat(w.Dir); err != nil {
 		return fmt.Errorf("git push to %s: the worktree %s is not on this computer: %w", url, w.Dir, err)
@@ -624,31 +543,43 @@ func (w Worktree) Push(ctx context.Context, url, token string) error {
 	if err != nil {
 		return fmt.Errorf("git push to %s: %w", url, err)
 	}
-	args := []string{"push", "--quiet"}
+	a, err := goAway(ctx, w.Dir, url, token)
+	if err != nil {
+		return fmt.Errorf("git push to %s: %w", url, err)
+	}
+	defer a.end()
 	last, err := git(ctx, w.Dir, "rev-parse", "--verify", "--quiet", pushedRef(w.Branch))
 	if err != nil || last == "" {
-		last = w.wasThere(ctx, url, token)
+		last = w.wasThere(ctx, a)
 	}
+	var lease []string
 	if last != "" {
-		args = append(args, "--force-with-lease="+ref+":"+last)
+		lease = []string{"--force-with-lease=" + ref + ":" + last}
 	}
-	out, err := w.remoteGit(ctx, token, append(args, url, head+":"+ref)...)
+	lfs := a.unsentLFS(ctx, w, head, last)
+	if lfs.sure {
+		return lfs.refused(ctx, a, w, head)
+	}
+	out, err := a.push(ctx, head, ref, lease...)
 	if err != nil && ctx.Err() == nil && strings.Contains(out, "[rejected]") {
 		// url's branch is not what kamar pushed last, as when somebody brought it up to date by hand: a branch that
 		// still has all of it is pushed leasing on it, and one that does not says what it lacks.
-		there, lacks, cerr := w.behind(ctx, url, token, head)
+		there, lacks, cerr := a.behind(ctx, w.Branch, head)
 		switch {
 		case cerr != nil:
 			out = fmt.Sprintf("%s (checking %s there: %v)", strings.TrimSpace(out), w.Branch, cerr)
 		case len(lacks) > 0:
 			return fmt.Errorf("git push to %s: %s there has commits the branch lacks: %s", url, w.Branch, strings.Join(lacks, "; "))
 		default:
-			out, err = w.remoteGit(ctx, token, "push", "--quiet", "--force-with-lease="+ref+":"+there, url, head+":"+ref)
+			out, err = a.push(ctx, head, ref, "--force-with-lease="+ref+":"+there)
 		}
 	}
 	if err != nil {
 		if ctx.Err() != nil && !errors.Is(err, context.Cause(ctx)) {
 			err = context.Cause(ctx)
+		}
+		if len(lfs.files) > 0 && strings.Contains(out, lfsUnknown) {
+			return lfs.refused(ctx, a, w, head)
 		}
 		if msg := strings.TrimSpace(out); msg != "" {
 			return fmt.Errorf("git push to %s: %v: %s", url, err, msg)
@@ -661,32 +592,26 @@ func (w Worktree) Push(ctx context.Context, url, token string) error {
 	return nil
 }
 
-// LastPushed is the head of the worktree's branch that kamar pushed last from this repository, or "" when it pushed none.
-func (w Worktree) LastPushed(ctx context.Context) string {
-	sha, err := git(ctx, w.Dir, "rev-parse", "--verify", "--quiet", pushedRef(w.Branch))
-	if err != nil {
-		return ""
-	}
-	return sha
-}
+// shellQuote is s as one word of a shell command.
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 // maxLacks is how many of the commits url's branch has over the local one behind lists, the newest first.
 const maxLacks = 10
 
-// behind fetches url's branch and says the commit it points to and, when head does not have it, the commits it has
-// that head lacks, as a short sha and its subject each.
-func (w Worktree) behind(ctx context.Context, url, token, head string) (string, []string, error) {
-	if out, err := w.remoteGit(ctx, token, "fetch", "--quiet", "--no-tags", url, "refs/heads/"+w.Branch); err != nil {
-		return "", nil, fmt.Errorf("git fetch %s: %v: %s", url, err, strings.TrimSpace(out))
+// behind fetches branch from a's url and says the commit it points to and, when head does not have it, the commits it
+// has that head lacks, as a short sha and its subject each.
+func (a *away) behind(ctx context.Context, branch, head string) (string, []string, error) {
+	if err := a.fetch(ctx, []string{"--no-tags"}, "refs/heads/"+branch); err != nil {
+		return "", nil, err
 	}
-	there, err := git(ctx, w.Dir, "rev-parse", "--verify", "FETCH_HEAD^{commit}")
+	there, err := a.git(ctx, "rev-parse", "--verify", "FETCH_HEAD^{commit}")
 	if err != nil {
 		return "", nil, err
 	}
-	if _, err := git(ctx, w.Dir, "merge-base", "--is-ancestor", there, head); err == nil {
+	if _, err := a.git(ctx, "merge-base", "--is-ancestor", there, head); err == nil {
 		return there, nil, nil
 	}
-	out, err := git(ctx, w.Dir, "log", "--format=%h %s", head+".."+there)
+	out, err := a.git(ctx, "log", "--format=%h %s", head+".."+there)
 	if err != nil {
 		return "", nil, err
 	}
@@ -700,10 +625,10 @@ func (w Worktree) behind(ctx context.Context, url, token, head string) (string, 
 	return there, lacks, nil
 }
 
-// wasThere is the commit url's branch points to, when the local branch once pointed to it too, as its reflog says:
-// the branch as kamar pushed it, and nobody else since. It is empty otherwise, or when url cannot say.
-func (w Worktree) wasThere(ctx context.Context, url, token string) string {
-	out, err := w.remoteGit(ctx, token, "ls-remote", "--heads", url, "refs/heads/"+w.Branch)
+// wasThere is the commit the branch points to where a reaches, when the local branch once pointed to it too, as its
+// reflog says: the branch as kamar pushed it, and nobody else since. It is empty otherwise, or when that cannot be read.
+func (w Worktree) wasThere(ctx context.Context, a *away) string {
+	out, err := a.remote(ctx, "ls-remote", "--heads", a.url, "refs/heads/"+w.Branch)
 	if err != nil {
 		return ""
 	}
@@ -723,23 +648,16 @@ func (w Worktree) wasThere(ctx context.Context, url, token string) string {
 	return there
 }
 
-// remoteGit runs git in the worktree for a command that reaches url, with token as the password when url asks for
-// one, and returns what it printed.
-func (w Worktree) remoteGit(ctx context.Context, token string, args ...string) (string, error) {
-	return remoteGit(ctx, w.Dir, []string{"KAMAR_PUSH_TOKEN=" + token},
-		append([]string{"-c", "credential.helper=", "-c", "credential.helper=" + pushHelper}, args...)...)
-}
-
-// remoteGit runs git in dir, with env added to kamar's own, for a command that reaches another repository, again while
-// the network fails, and returns what it printed the last time.
+// remoteGit runs git in dir, with env as its whole environment, for a command that reaches another repository, again
+// while the network fails, and returns what it printed the last time. LC_ALL=C has to be in env: network.FailedGit
+// reads git's messages in English.
 func remoteGit(ctx context.Context, dir string, env []string, args ...string) (string, error) {
 	var out []byte
 	var err error
 	tries := network.Retry(ctx, func() bool {
 		cmd := exec.CommandContext(ctx, "git", args...)
 		cmd.Dir = dir
-		// network.FailedGit reads git's messages in English.
-		cmd.Env = append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C"), env...)
+		cmd.Env = env
 		// When ctx ends, the process git reaches the network with ends too, and a clone takes its folder away.
 		proc.OwnGroup(cmd)
 		cmd.Cancel = func() error { proc.Terminate(cmd); return nil }
@@ -789,32 +707,6 @@ func gitEnv(ctx context.Context, dir string, env []string, args ...string) (stri
 		return "", fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(errOut.String()))
 	}
 	return strings.TrimSpace(out.String()), nil
-}
-
-// gitRead has read take what git writes as it comes, to its end.
-func gitRead(ctx context.Context, dir string, read func(io.Reader) error, args ...string) error {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	var errOut bytes.Buffer
-	cmd.Stderr = &errOut
-	out, err := cmd.StdoutPipe()
-	if err == nil {
-		err = cmd.Start()
-	}
-	if err != nil {
-		return err
-	}
-	bad := read(out)
-	if bad != nil {
-		cancel()
-	}
-	if err := cmd.Wait(); err != nil && bad == nil {
-		return fmt.Errorf("git %s: %v: %s", args[0], err, strings.TrimSpace(errOut.String()))
-	}
-	return bad
 }
 
 // Branch is a branch of a repository with when its last commit was made and what it says.
@@ -1064,55 +956,6 @@ func (w Worktree) ChangesBetween(ctx context.Context, from, to string, limit int
 		return nil, err
 	}
 	return parseDiff(out, limit), nil
-}
-
-// ChangesUpTo is ChangesBetween for when anything may have changed, such as every file of the dependencies: it gives up to
-// files of them, and how many more there are, and holds no more of git's output than that takes.
-func (w Worktree) ChangesUpTo(ctx context.Context, from, to string, files, limit int) (changes []Change, more int, err error) {
-	total := 0
-	var paths []string
-	err = gitRead(ctx, w.Dir, func(out io.Reader) error {
-		r := bufio.NewReader(out)
-		for {
-			status, err := r.ReadString(0)
-			if err == io.EOF {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			total++
-			names := 1
-			if strings.ContainsAny(status[:1], "RC") {
-				names = 2
-			}
-			for range names {
-				path, err := r.ReadString(0)
-				if err != nil {
-					return err
-				}
-				if total <= files {
-					paths = append(paths, strings.TrimSuffix(path, "\x00"))
-				}
-			}
-		}
-	}, "diff", "--name-status", "-z", "-M", from, to)
-	if err != nil || total == 0 {
-		return nil, 0, err
-	}
-	args := []string{"--literal-pathspecs", "-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "-M", from, to}
-	if total > files {
-		more = total - files
-		args = append(append(args, "--"), paths...)
-	}
-	err = gitRead(ctx, w.Dir, func(out io.Reader) error {
-		changes, err = readDiff(out, limit)
-		return err
-	}, args...)
-	if err != nil {
-		return nil, 0, err
-	}
-	return changes, more, nil
 }
 
 // IgnoreUntracked has git ignore, in this clone's worktrees, the files and folders no one tracks now, such as what a

@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/address"
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
 )
 
@@ -59,7 +61,7 @@ func (f *flows) start(origin, back string) string {
 func (f *flows) back() string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	to, at := "/settings/github", time.Time{}
+	to, at := address.GitHub(), time.Time{}
 	for _, fl := range f.open {
 		if fl.back != "" && fl.started.After(at) && time.Since(fl.started) <= flowLife {
 			to, at = fl.back, fl.started
@@ -68,11 +70,20 @@ func (f *flows) back() string {
 	return to
 }
 
-// ownPage says whether a path names a page of kamar's own, and nothing at another site.
+// ownPage says whether an address names a page of kamar's own, and nothing at another site. It may have a query, as the
+// window of the settings is in it.
 func ownPage(p string) bool {
 	u, err := url.Parse(p)
-	return err == nil && len(p) <= 200 && strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "//") && !strings.ContainsAny(p, "\\\r\n") &&
-		u.Scheme == "" && u.Host == "" && u.RawQuery == "" && u.Fragment == ""
+	return err == nil && len(p) <= 1000 && strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "//") && !strings.ContainsAny(p, "\\\r\n") &&
+		u.Scheme == "" && u.Host == "" && u.Fragment == ""
+}
+
+// cameBack is the page a connection started from, told how it went.
+func cameBack(page, how string) string {
+	if strings.Contains(page, "?") {
+		return page + "&github=" + how
+	}
+	return page + "?github=" + how
 }
 
 func (f *flows) get(state string) (flow, bool) {
@@ -129,7 +140,7 @@ func (s *Server) startGitHub(w http.ResponseWriter, r *http.Request) {
 	fl, ok := s.github.get(state)
 	if !ok {
 		githubPage(w, r, http.StatusGone, said(r, "This link expired: connect GitHub again from kamar's settings.",
-			"Este enlace ha caducado: vuelve a conectar GitHub desde los ajustes de Kamar."), "", "")
+			"Este enlace ha caducado: vuelve a conectar GitHub desde los ajustes de Kamar."), "", "", "")
 		return
 	}
 	if app, ok := github.ReadApp(); ok {
@@ -139,9 +150,9 @@ func (s *Server) startGitHub(w http.ResponseWriter, r *http.Request) {
 	b := make([]byte, 3)
 	_, _ = rand.Read(b)
 	manifest, _ := json.Marshal(github.Manifest(fl.origin, "Kamar "+hex.EncodeToString(b)))
-	action := strings.TrimSuffix(github.Endpoints.Web, "/") + "/settings/apps/new?state=" + url.QueryEscape(state)
+	action := config.GitHubNow().Web + "/settings/apps/new?state=" + url.QueryEscape(state)
 	githubPage(w, r, http.StatusOK, said(r, "GitHub asks you to confirm the app kamar works through, which is yours alone.",
-		"GitHub te pedirá confirmar la app con la que trabaja Kamar, que es solo tuya."), action, string(manifest))
+		"GitHub te pedirá confirmar la app con la que trabaja Kamar, que es solo tuya."), action, string(manifest), "")
 }
 
 // createdGitHub finishes registering kamar's app with the code GitHub gave, and sends the browser on to install it.
@@ -149,7 +160,7 @@ func (s *Server) createdGitHub(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if _, ok := s.github.get(q.Get("state")); !ok {
 		githubPage(w, r, http.StatusGone, said(r, "This link expired: connect GitHub again from kamar's settings.",
-			"Este enlace ha caducado: vuelve a conectar GitHub desde los ajustes de Kamar."), "", "")
+			"Este enlace ha caducado: vuelve a conectar GitHub desde los ajustes de Kamar."), "", "", "")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
@@ -159,7 +170,7 @@ func (s *Server) createdGitHub(w http.ResponseWriter, r *http.Request) {
 		err = github.SaveApp(app)
 	}
 	if err != nil {
-		githubPage(w, r, http.StatusBadGateway, err.Error(), "", "")
+		githubPage(w, r, http.StatusBadGateway, err.Error(), "", "", cameBack(s.github.back(), "failed"))
 		return
 	}
 	http.Redirect(w, r, app.InstallURL(), http.StatusSeeOther)
@@ -171,7 +182,7 @@ func (s *Server) callbackGitHub(w http.ResponseWriter, r *http.Request) {
 	app, ok := github.ReadApp()
 	if !ok {
 		githubPage(w, r, http.StatusNotFound, said(r, "kamar has no app on GitHub yet: connect GitHub from kamar's settings.",
-			"Kamar aún no tiene app en GitHub: conecta GitHub desde los ajustes de Kamar."), "", "")
+			"Kamar aún no tiene app en GitHub: conecta GitHub desde los ajustes de Kamar."), "", "", "")
 		return
 	}
 	if code := r.URL.Query().Get("code"); code != "" {
@@ -182,13 +193,14 @@ func (s *Server) callbackGitHub(w http.ResponseWriter, r *http.Request) {
 			err = github.SaveUser(u)
 		}
 		if err != nil {
-			githubPage(w, r, http.StatusBadGateway, err.Error(), "", "")
+			githubPage(w, r, http.StatusBadGateway, err.Error(), "", "", cameBack(s.github.back(), "failed"))
 			return
 		}
 	}
 	github.Forget()
+	s.stale(gitHubAccounts)
 	s.Hub.Publish(Event{Type: "changed"})
-	http.Redirect(w, r, s.github.back()+"?github=connected", http.StatusSeeOther)
+	http.Redirect(w, r, cameBack(s.github.back(), "connected"), http.StatusSeeOther)
 }
 
 // gitHubState is what the settings show of GitHub: whether kamar's app is registered and connected, as whom, and on
@@ -221,6 +233,7 @@ func (s *Server) disconnectGitHub(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
+	_ = s.Store.ForgetCached(gitHubAccounts)
 	s.Hub.Publish(Event{Type: "changed"})
 	reply(w, http.StatusOK, map[string]any{"connected": false})
 }
@@ -241,7 +254,7 @@ var githubPageTemplate = template.Must(template.New("github").Parse(`<!doctype h
 @media (prefers-color-scheme:dark){:root{--bg:#141413;--fg:#ecebe8;--muted:#9a978f;--btn:#ecebe8;--btnfg:#141413}}
 body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
 main{max-width:420px;padding:24px 16px;text-align:center}
-p{color:var(--muted)}
+p,a{color:var(--muted)}
 button{margin-top:8px;border:0;border-radius:8px;padding:9px 16px;background:var(--btn);color:var(--btnfg);font:inherit;cursor:pointer}
 </style></head>
 <body><main>
@@ -249,11 +262,12 @@ button{margin-top:8px;border:0;border-radius:8px;padding:9px 16px;background:var
 <p>{{.Message}}</p>
 {{if .Action}}<form method="post" action="{{.Action}}"><input type="hidden" name="manifest" value="{{.Manifest}}"><button type="submit">{{.Go}}</button></form>
 <script nonce="{{.Nonce}}">document.forms[0].submit()</script>{{end}}
+{{if .Back}}<p><a href="{{.Back}}">{{.Home}}</a></p>{{end}}
 </main></body></html>`))
 
 // githubPage is a page of kamar's on the way to or from GitHub: what to tell the user, and, when it goes on to GitHub,
-// the form it posts there.
-func githubPage(w http.ResponseWriter, r *http.Request, status int, message, action, manifest string) {
+// the form it posts there. back, when set, is the page of kamar's to go back to.
+func githubPage(w http.ResponseWriter, r *http.Request, status int, message, action, manifest, back string) {
 	if status >= 500 {
 		log.Printf("connecting GitHub: %s", message)
 	}
@@ -262,9 +276,9 @@ func githubPage(w http.ResponseWriter, r *http.Request, status int, message, act
 	nonce := hex.EncodeToString(b)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-"+nonce+"'; form-action https://github.com "+github.Endpoints.Web)
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-"+nonce+"'; form-action "+config.GitHubNow().Web)
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.WriteHeader(status)
 	_ = githubPageTemplate.Execute(w, map[string]string{"Message": message, "Action": action, "Manifest": manifest, "Nonce": nonce,
-		"Go": said(r, "Continue on GitHub", "Seguir en GitHub")})
+		"Back": back, "Home": said(r, "Back to kamar", "Volver a Kamar"), "Go": said(r, "Continue on GitHub", "Seguir en GitHub")})
 }

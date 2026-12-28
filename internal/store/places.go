@@ -32,7 +32,7 @@ func machineOfKey(key string) string {
 // LastRanOn is where the task that started last ran, ServerMachine for kamar's server; empty before any.
 func (s *Store) LastRanOn() (string, error) {
 	var on string
-	err := s.db.QueryRow(`SELECT ran_on FROM tasks WHERE started_at != '' AND ran_on != '' ORDER BY started_at DESC, rowid DESC LIMIT 1`).Scan(&on)
+	err := s.read.QueryRow(`SELECT ran_on FROM tasks WHERE started_at != '' AND ran_on != '' ORDER BY started_at DESC, rowid DESC LIMIT 1`).Scan(&on)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -44,10 +44,14 @@ type Place struct {
 	Name string
 	// Repos are the sources of the repositories whose tasks it takes; nil takes every one.
 	Repos []string
-	// On says it takes tasks now: it is on and is not about to update kamar.
-	On      bool
-	Slots   int
-	Running int
+	// On says it takes tasks now: it is on, not paused, and is not about to update kamar.
+	On bool
+	// Paused says the user paused it: it starts no task, not even its own.
+	Paused bool
+	// Updating says it takes no new tasks until it updates kamar.
+	Updating bool
+	Slots    int
+	Running  int
 	// AnyToo says it runs the tasks of any computer too.
 	AnyToo bool
 	// Stays says its kamar is of before tasks changed computer: it cannot go on with one that another worked on.
@@ -67,11 +71,17 @@ func (p Place) Takes(source string) bool { return p.Repos == nil || slices.Conta
 // serves kamar, and a task that waits for a computer is better than one that fails there.
 func (p Place) TakesAny(source string) bool { return p.AnyToo && p.Takes(source) }
 
+// Follows says whether it can go on with a task that ranOn, as MachineKey names it, has the worktree of, empty for one
+// that never ran, and that anew starts with a new agent.
+func (p Place) Follows(ranOn string, anew bool) bool {
+	return !p.Stays || !anew && (ranOn == "" || ranOn == p.Name)
+}
+
 // Free says whether it can start a task now.
 func (p Place) Free() bool { return p.On && p.Running < p.Slots }
 
-// full says whether one of the user's computers has no slot left, as when a conversation took it while the computer's
-// claim, which counted its slots before, waited for a task. Kamar's server claims only with an agent free.
+// full says whether one of the user's computers has no slot left, as when a check took it while the computer's claim,
+// which counted its slots before, waited for a task. Kamar's server claims only with an agent free.
 func (p Place) full() bool { return p.Name != ServerMachine && p.Running >= p.Slots }
 
 // serverSlots is the flag with how many tasks kamar's server runs at once.
@@ -92,7 +102,7 @@ func (s *Store) Places(now time.Time) ([]Place, error) {
 		name, repos string
 		position    int
 	}
-	rows, err := many(s.db, `SELECT name, repos, position FROM machine_places`, func(row scanner) (setting, error) {
+	rows, err := many(s.read, `SELECT name, repos, position FROM machine_places`, func(row scanner) (setting, error) {
 		var x setting
 		return x, row.Scan(&x.name, &x.repos, &x.position)
 	})
@@ -107,7 +117,7 @@ func (s *Store) Places(now time.Time) ([]Place, error) {
 		machine string
 		n       int
 	}
-	counts, err := many(s.db, `SELECT machine, count(*) FROM tasks WHERE state = ? GROUP BY machine
+	counts, err := many(s.read, `SELECT machine, count(*) FROM tasks WHERE state = ? GROUP BY machine
 		UNION ALL SELECT machine, count(*) FROM merge_checks WHERE done = 0 AND worker != '' GROUP BY machine`, func(row scanner) (count, error) {
 		var c count
 		return c, row.Scan(&c.machine, &c.n)
@@ -119,7 +129,7 @@ func (s *Store) Places(now time.Time) ([]Place, error) {
 	for _, c := range counts {
 		running[c.machine] += c.n
 	}
-	machines, err := many(s.db, `SELECT machine, id, slots, asked_at, updating FROM devices WHERE machine != '' AND (slots > 0 OR updating != 0) ORDER BY machine`,
+	machines, err := many(s.read, `SELECT machine, id, slots, asked_at, updating FROM devices WHERE machine != '' AND (slots > 0 OR updating != 0) ORDER BY machine`,
 		func(row scanner) (Machine, error) {
 			var m Machine
 			var asked string
@@ -132,17 +142,16 @@ func (s *Store) Places(now time.Time) ([]Place, error) {
 	}
 	var out []Place
 	for _, m := range machines {
-		p := Place{Name: m.Name, On: m.Online(now) && !m.Updating, Slots: m.Slots, Running: running[m.Name], AnyToo: true}
-		chats, err := s.RunningChats(m.Device)
-		if err != nil {
-			return nil, err
-		}
-		p.Running += len(chats)
+		p := Place{Name: m.Name, On: m.Online(now) && !m.Updating, Updating: m.UpdatingNow(now), Slots: m.Slots, Running: running[m.Name], AnyToo: true}
 		stays, _, err := s.Flag(StaysWorker(m.Name))
 		if err != nil {
 			return nil, err
 		}
 		p.Stays = stays != ""
+		if _, p.Paused, err = s.MachinePaused(m.Name, now); err != nil {
+			return nil, err
+		}
+		p.On = p.On && !p.Paused
 		out = append(out, p)
 	}
 	server := Place{Name: ServerMachine, On: true, Running: running[""]}
@@ -154,7 +163,7 @@ func (s *Store) Places(now time.Time) ([]Place, error) {
 	if held, _, _, err := s.ServerHeld(); err != nil {
 		return nil, err
 	} else if held {
-		server.On = false
+		server.On, server.Updating = false, true
 	}
 	out = append(out, server)
 	for i := range out {
@@ -282,7 +291,7 @@ func (s *Store) nextFor(machine string, busy []string) (id, queuedOn string, ok 
 		anew                       bool
 	}
 	own := machineOfKey(machine)
-	tasks, err := many(s.db, `SELECT id, source, machine, ran_on, CASE WHEN json_valid(report) THEN json_extract(report, '$.NewAgent') END IS NOT NULL
+	tasks, err := many(s.read, `SELECT id, source, machine, ran_on, CASE WHEN json_valid(report) THEN json_extract(report, '$.NewAgent') END IS NOT NULL
 		FROM tasks WHERE state = ? AND machine IN (?, ?)
 		ORDER BY schedule = '' AND guard = '', created_at, rowid`, func(row scanner) (queued, error) {
 		var q queued
@@ -296,11 +305,14 @@ func (s *Store) nextFor(machine string, busy []string) (id, queuedOn string, ok 
 		return "", "", false, err
 	}
 	at := slices.IndexFunc(places, func(p Place) bool { return p.Name == machine })
+	if at >= 0 && places[at].Paused {
+		return "", "", false, nil
+	}
 	for _, q := range tasks {
 		if slices.Contains(busy, q.id) {
 			continue
 		}
-		follows := func(p Place) bool { return !p.Stays || !q.anew && (q.ranOn == "" || q.ranOn == p.Name) }
+		follows := func(p Place) bool { return p.Follows(q.ranOn, q.anew) }
 		if at >= 0 && (!places[at].Takes(q.source) || !follows(places[at])) {
 			continue
 		}
@@ -316,8 +328,12 @@ func (s *Store) nextFor(machine string, busy []string) (id, queuedOn string, ok 
 }
 
 // claim marks running on machine, as MachineKey names it, the task that runs next there, by the device worker or, with
-// none, by the process pid, or reports there is none.
-func (s *Store) claim(machine, worker string, pid int, busy []string) (Task, bool, error) {
+// none, by the process pid, or reports there is none. With hand, it keeps how the task was, as HandFor says.
+func (s *Store) claim(machine, worker string, pid int, busy []string, hand bool) (Task, bool, error) {
+	handed := `handed = ''`
+	if hand {
+		handed = handing
+	}
 	for {
 		id, on, ok, err := s.nextFor(machine, busy)
 		if err != nil || !ok {
@@ -332,7 +348,7 @@ func (s *Store) claim(machine, worker string, pid int, busy []string) (Task, boo
 		// starts.
 		t, err := scan(s.db.QueryRow(`UPDATE tasks SET state = ?, started_at = ?, pid = ?, worker = ?, lease = ?, machine = ?,
 			reply = CASE WHEN substr(reply, 1, ?) = ? AND ran_on NOT IN ('', ?) THEN ? || substr(reply, ?) ELSE reply END,
-			ran_on = CASE WHEN ran_on = '' THEN ? ELSE ran_on END, `+firstStart+` WHERE id = ? AND state = ? AND machine = ? RETURNING `+columns,
+			ran_on = CASE WHEN ran_on = '' THEN ? ELSE ran_on END, `+firstStart+`, `+handed+` WHERE id = ? AND state = ? AND machine = ? RETURNING `+columns,
 			Running, now, pid, worker, lease, machineOfKey(machine), len(ComputerBack), ComputerBack, machine, MovedOn, len(ComputerBack)+1,
 			machine, now, id, Queued, on))
 		if errors.Is(err, sql.ErrNoRows) {
@@ -345,8 +361,8 @@ func (s *Store) claim(machine, worker string, pid int, busy []string) (Task, boo
 
 // QueuedForAny are the queued tasks any computer may run, in the order they run.
 func (s *Store) QueuedForAny() ([]Task, error) {
-	return many(s.db, `SELECT `+columns+` FROM tasks WHERE state = ? AND machine = ? ORDER BY schedule = '' AND guard = '', created_at, rowid`,
-		scan, Queued, AnyMachine)
+	return many(s.read, `SELECT `+lineColumns+` FROM tasks WHERE state = ? AND machine = ? ORDER BY schedule = '' AND guard = '', created_at, rowid`,
+		scanLine, Queued, AnyMachine)
 }
 
 // MovedOn starts what kamar tells the agent of a task the user moved to another computer while it ran.
@@ -388,10 +404,11 @@ func (s *Store) changeMachine(id, machine string, stop bool) (stopping bool, err
 	next := MachineKey(machine)
 	switch state {
 	case Backlog, Queued:
-		// One that waited for its computer to answer again no longer does.
+		// One that waited for its computer to answer again, or to be resumed, no longer does.
 		_, err = tx.Exec(`UPDATE tasks SET machine = ?, placed = 1, next_machine = '', moved_at = ?,
-			reply = CASE WHEN substr(reply, 1, ?) = ? AND ran_on != ? THEN ? || substr(reply, ?) ELSE reply END WHERE id = ?`,
-			machine, at, len(ComputerBack), ComputerBack, next, MovedOn, len(ComputerBack)+1, id)
+			reply = CASE WHEN ran_on = ? THEN reply WHEN substr(reply, 1, ?) = ? THEN ? || substr(reply, ?)
+				WHEN substr(reply, 1, ?) = ? THEN ? || substr(reply, ?) ELSE reply END WHERE id = ?`,
+			machine, at, next, len(ComputerBack), ComputerBack, MovedOn, len(ComputerBack)+1, len(PausedBack), PausedBack, MovedOn, len(PausedBack)+1, id)
 	case Running:
 		switch {
 		case asked != "" && !moving:
@@ -480,13 +497,15 @@ func requeueMoved(db execer, id string, report json.RawMessage) (bool, error) {
 	case strings.HasPrefix(reply, ComputerBack):
 		// What kamar kept of what it was told before goes on with it.
 		reply = MovedOn + strings.TrimPrefix(reply, ComputerBack)
+	case strings.HasPrefix(reply, PausedBack):
+		reply = MovedOn + strings.TrimPrefix(reply, PausedBack)
 	case reply != "":
 		reply = MovedOn + toldBefore + reply
 	default:
 		reply = MovedOn
 	}
 	now := stamp(time.Now())
-	if _, err := db.Exec(`UPDATE tasks SET state = ?, report = ?, reply = ?, error = '', stop_asked = '', stopped = '', finished_at = '', lease = '', pid = 0, moving = 0,
+	if _, err := db.Exec(`UPDATE tasks SET state = ?, report = ?, reply = ?, error = '', stop_asked = '', stopped = '', finished_at = '', lease = '', handed = '', pid = 0, moving = 0,
 		moved_at = ?, `+worked+`, `+toNext+` WHERE id = ?`, Queued, keep, reply, now, now, id); err != nil {
 		return false, err
 	}

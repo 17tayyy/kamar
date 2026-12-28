@@ -34,25 +34,36 @@ func (s *Server) setSuggestion(source string, sg suggestion) {
 
 // detect has the agent read a repository and keeps what it proposes; one at a time for each repository.
 func (s *Server) detect(ctx context.Context, rp config.Repo) {
+	if s.claimDetect(rp.Source) {
+		s.readClaimed(ctx, rp)
+	}
+}
+
+// claimDetect says a repository is being read from now on, unless it is already or no agent can.
+func (s *Server) claimDetect(source string) bool {
 	if s.Detector == nil {
-		return
+		return false
 	}
 	s.mu.Lock()
 	if s.detecting == nil {
 		s.detecting = map[string]bool{}
 	}
-	if s.detecting[rp.Source] {
+	if s.detecting[source] {
 		s.mu.Unlock()
-		return
+		return false
 	}
-	s.detecting[rp.Source] = true
+	s.detecting[source] = true
 	s.mu.Unlock()
+	s.setSuggestion(source, suggestion{State: "detecting", At: time.Now().UTC()})
+	return true
+}
+
+func (s *Server) readClaimed(ctx context.Context, rp config.Repo) {
 	defer func() {
 		s.mu.Lock()
 		delete(s.detecting, rp.Source)
 		s.mu.Unlock()
 	}()
-	s.setSuggestion(rp.Source, suggestion{State: "detecting", At: time.Now().UTC()})
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
 	got, err := s.Detector(ctx, rp.Source, rp.Base)
@@ -75,7 +86,10 @@ func (s *Server) detectLater(rp config.Repo) {
 	if base == nil {
 		base = context.Background()
 	}
-	go s.detect(base, rp)
+	// It is said to be read before this answers, for who asked to see it at once.
+	if s.claimDetect(rp.Source) {
+		go s.readClaimed(base, rp)
+	}
 }
 
 // DetectMissing has the agent propose, one after another, for each repository with no setup and no gates that it
@@ -154,7 +168,7 @@ func (s *Server) decideSuggestion(w http.ResponseWriter, r *http.Request) {
 	sg, err := repos.Decide(s.Config, s.Store, repos.Decision{Source: in.Source, Action: in.Action, Setup: in.Setup, Gates: in.Gates, Verify: in.Verify})
 	switch {
 	case errors.Is(err, repos.ErrNoSuggestion):
-		fail(w, http.StatusNotFound, err)
+		reply(w, http.StatusNotFound, map[string]any{"error": err.Error(), "code": "no_proposal"})
 		return
 	case err != nil:
 		fail(w, http.StatusBadRequest, err)

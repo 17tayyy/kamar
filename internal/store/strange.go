@@ -85,13 +85,17 @@ const (
 	ItemPublish = "publish"
 	// ItemNote writes a note in the user's brain: a new one on a shelf, or over a note it names by its path.
 	ItemNote = "note"
-	// ItemIssue creates an issue of Linear the report of the task Target proposes, with Title, Body, Team and Labels.
+	// ItemIssue creates an issue the report of the task Target proposes, with Title, Body and Labels: on GitHub, in Repo,
+	// when it is set, and in Linear, in Team, otherwise. Or one in Linear that fixes a defect of the code that task ran
+	// into, with Shelf, Path and Note of the note that works around it: kamar keeps that note only once the user approves
+	// the issue.
 	ItemIssue = "issue"
 )
 
 // Item is one thing a proposal asks for: a task on a repository of kamar.yaml, by its owner/name and its source,
-// made for a Linear issue when Issue is set, or stopping or publishing the task Target. Once decided, Kept says
-// whether the user kept it, Outcome what came of it, and TaskID the task it queued.
+// made for a Linear issue when Issue is set, or stopping or publishing the task Target. On a note, Issue is the one the
+// user approved that fixes what it works around, until which it is kept. Once decided, Kept says whether the user kept
+// it, Outcome what came of it, and TaskID the task it queued.
 type Item struct {
 	Kind    string `json:"kind"`
 	Repo    string `json:"repo,omitempty"`
@@ -119,15 +123,69 @@ type Item struct {
 	// After, on a note it archives, is the note an item before it in the same proposal rewrites to take its place: it
 	// is archived only once that one is written, in the same approval.
 	After string `json:"after,omitempty"`
-	// Mine, on a note, says it keeps what the user decided themselves, in their own words.
-	Mine bool `json:"mine,omitempty"`
+	// Mine, on a note, says it keeps what the user decided themselves, in their own words; Alone, that kamar decided it
+	// for them, and Overturns, that it is the user's and goes against the note it rewrites.
+	Mine      bool `json:"mine,omitempty"`
+	Alone     bool `json:"alone,omitempty"`
+	Overturns bool `json:"overturns,omitempty"`
+	// Given, on a note a task learned, is the version of the brain the task had been given, when kamar kept it: what the
+	// user says of a note while this waits is news to it.
+	Given int64 `json:"given,omitempty"`
+	// NoIssue, on a note, says the user turned down the issue that would fix what it works around, so that the note is
+	// judged on its own.
+	NoIssue bool `json:"no_issue,omitempty"`
 	// Title, Body, Team and Labels are an issue's: its title, its text in Markdown, the key of its Linear team and the
-	// names of its labels. URL is the issue kamar created, once approved.
+	// names of its labels. Files are those the defect it fixes was found in, with or without a note that cites them. URL is
+	// the issue kamar created, once approved.
 	Title  string   `json:"title,omitempty"`
 	Body   string   `json:"body,omitempty"`
 	Team   string   `json:"team,omitempty"`
 	Labels []string `json:"labels,omitempty"`
+	Files  []string `json:"files,omitempty"`
 	URL    string   `json:"url,omitempty"`
+	// Reported, on an issue, says the report of its task, Target, proposes it, and not what the task learned: the next
+	// report of that task takes its place.
+	Reported bool `json:"reported,omitempty"`
+	// Public says anyone will be able to read the issue where it is created, and Made how creating it goes, once approved.
+	Public bool       `json:"public,omitempty"`
+	Made   *IssueMade `json:"made,omitempty"`
+}
+
+// How creating an issue the user approved goes.
+const (
+	IssueWaits    = "waits"
+	IssueCreating = "creating"
+	IssueCreated  = "created"
+	IssueFailed   = "failed"
+	// IssueUnsure is one whose answer was lost: it may be there, so only the user has kamar try it again.
+	IssueUnsure = "unsure"
+)
+
+// Why an issue was not created, or why kamar could not look for one that is unsure, for the app to say it in the user's
+// language: with IssueRefused, Detail is what Linear or GitHub said.
+const (
+	IssueNoTeam   = "no_team"
+	IssueNoLinear = "no_linear"
+	IssueNoGitHub = "no_github"
+	IssueMoved    = "moved"
+	IssueRefused  = "refused"
+	// IssueNoSuchTeam, IssueNotAllowed and IssuesOff are what Linear and GitHub refuse for most, and IssueUnreached that
+	// neither took the request.
+	IssueNoSuchTeam = "no_such_team"
+	IssueNotAllowed = "not_allowed"
+	IssuesOff       = "issues_off"
+	IssueUnreached  = "unreached"
+)
+
+// IssueMade is how creating an issue went: Ref is the one created, and Missing the labels it could not take.
+type IssueMade struct {
+	State   string   `json:"state"`
+	Ref     string   `json:"ref,omitempty"`
+	Why     string   `json:"why,omitempty"`
+	Detail  string   `json:"detail,omitempty"`
+	Missing []string `json:"missing,omitempty"`
+	// Maybe says an answer about it was lost, so kamar looks for it before it creates it.
+	Maybe bool `json:"maybe,omitempty"`
 }
 
 // Proposal is work Strange proposes in a conversation, which runs only once the user approves it. Task is the task
@@ -188,7 +246,7 @@ func scanConversation(row scanner) (Conversation, error) {
 
 // GetConversation returns a conversation by its id, or by the start of it when only one conversation's id starts so.
 func (s *Store) GetConversation(id string) (Conversation, error) {
-	found, err := many(s.db, `SELECT `+conversationColumns+` FROM conversations WHERE id LIKE ? ESCAPE '\' LIMIT 2`, scanConversation, likePrefix(id))
+	found, err := many(s.read, `SELECT `+conversationColumns+` FROM conversations WHERE id LIKE ? ESCAPE '\' LIMIT 2`, scanConversation, likePrefix(id))
 	if err != nil {
 		return Conversation{}, err
 	}
@@ -203,7 +261,7 @@ func (s *Store) GetConversation(id string) (Conversation, error) {
 
 // Conversations returns the latest conversations, the most recently active first.
 func (s *Store) Conversations(limit int) ([]Conversation, error) {
-	return many(s.db, `SELECT `+conversationColumns+` FROM conversations ORDER BY updated_at DESC, rowid DESC LIMIT ?`, scanConversation, limit)
+	return many(s.read, `SELECT `+conversationColumns+` FROM conversations ORDER BY updated_at DESC, rowid DESC LIMIT ?`, scanConversation, limit)
 }
 
 // ConversationQuery picks a page of conversations: those of a project, holding words in their title or messages,
@@ -253,7 +311,7 @@ func (s *Store) ConversationPage(q ConversationQuery) ([]Conversation, error) {
 		limit = 50
 	}
 	args = append(args, limit)
-	return many(s.db, `SELECT `+conversationColumns+` FROM conversations WHERE `+strings.Join(where, " AND ")+` ORDER BY updated_at DESC, id DESC LIMIT ?`, scanConversation, args...)
+	return many(s.read, `SELECT `+conversationColumns+` FROM conversations WHERE `+strings.Join(where, " AND ")+` ORDER BY updated_at DESC, id DESC LIMIT ?`, scanConversation, args...)
 }
 
 // SetPinned keeps a conversation at the top of the list, or lets it go back among the others.
@@ -314,7 +372,7 @@ func (s *Store) SetTitle(id, title string) error {
 // LastDigest is when the latest digest of a name was made, or of any name when name is empty; zero before any.
 func (s *Store) LastDigest(name string) (time.Time, error) {
 	var at sql.NullString
-	err := s.db.QueryRow(`SELECT MAX(created_at) FROM conversations WHERE kind = ? AND (? = '' OR digest = ?)`, Digest, name, name).Scan(&at)
+	err := s.read.QueryRow(`SELECT MAX(created_at) FROM conversations WHERE kind = ? AND (? = '' OR digest = ?)`, Digest, name, name).Scan(&at)
 	return parse(at.String), err
 }
 
@@ -346,7 +404,7 @@ func (s *Store) AddMessage(conversation string, m Message) (Message, error) {
 
 // Messages returns the last messages of a conversation, in order.
 func (s *Store) Messages(conversation string, limit int) ([]Message, error) {
-	msgs, err := many(s.db, `SELECT seq, role, text, at, context, tools, model FROM messages WHERE conversation = ? ORDER BY seq DESC LIMIT ?`,
+	msgs, err := many(s.read, `SELECT seq, role, text, at, context, tools, model FROM messages WHERE conversation = ? ORDER BY seq DESC LIMIT ?`,
 		func(row scanner) (Message, error) {
 			var m Message
 			var at, context, tools string
@@ -389,8 +447,19 @@ var ErrStale = errors.New("changed meanwhile")
 
 // PendingOf returns the proposals of a task that wait for the user, the oldest first.
 func (s *Store) PendingOf(task string) ([]Proposal, error) {
-	return many(s.db, `SELECT `+proposalColumns+` FROM proposals WHERE task = ? AND state = ? ORDER BY created_at, rowid`,
+	return many(s.read, `SELECT `+proposalColumns+` FROM proposals WHERE task = ? AND state = ? ORDER BY created_at, rowid`,
 		scanProposal, task, Pending)
+}
+
+// ProposalsOf returns all the proposals of a task, the newest first.
+func (s *Store) ProposalsOf(task string) ([]Proposal, error) {
+	return many(s.read, `SELECT `+proposalColumns+` FROM proposals WHERE task = ? ORDER BY created_at DESC, rowid DESC`, scanProposal, task)
+}
+
+// ProposalsAfter returns the proposals made after one, of any task, the oldest first.
+func (s *Store) ProposalsAfter(id string) ([]Proposal, error) {
+	return many(s.read, `SELECT `+proposalColumns+` FROM proposals WHERE (created_at, rowid) > (SELECT created_at, rowid FROM proposals WHERE id = ?)
+		ORDER BY created_at, rowid`, scanProposal, id)
 }
 
 // ReplacePending keeps p as the only pending proposal of its task, p.Task, in place of the proposals replaced, which
@@ -605,7 +674,7 @@ func scanProposal(row scanner) (Proposal, error) {
 
 // GetProposal returns a proposal by its id, or by the start of it when only one proposal's id starts so.
 func (s *Store) GetProposal(id string) (Proposal, error) {
-	found, err := many(s.db, `SELECT `+proposalColumns+` FROM proposals WHERE id LIKE ? ESCAPE '\' LIMIT 2`, scanProposal, likePrefix(id))
+	found, err := many(s.read, `SELECT `+proposalColumns+` FROM proposals WHERE id LIKE ? ESCAPE '\' LIMIT 2`, scanProposal, likePrefix(id))
 	if err != nil {
 		return Proposal{}, err
 	}
@@ -621,7 +690,7 @@ func (s *Store) GetProposal(id string) (Proposal, error) {
 // Proposals returns the latest proposals, newest first: of one conversation, or of all when conversation is empty,
 // and only the pending ones when asked.
 func (s *Store) Proposals(conversation string, pendingOnly bool, limit int) ([]Proposal, error) {
-	return many(s.db, `SELECT `+proposalColumns+` FROM proposals WHERE (? = '' OR conversation = ?) AND (? = 0 OR state = ?)
+	return many(s.read, `SELECT `+proposalColumns+` FROM proposals WHERE (? = '' OR conversation = ?) AND (? = 0 OR state = ?)
 		ORDER BY created_at DESC, rowid DESC LIMIT ?`, scanProposal, conversation, conversation, pendingOnly, Pending, limit)
 }
 
@@ -629,6 +698,84 @@ func (s *Store) Proposals(conversation string, pendingOnly bool, limit int) ([]P
 func (s *Store) Decide(id string, state ProposalState) error {
 	res, err := s.db.Exec(`UPDATE proposals SET state = ?, decided_at = ? WHERE id = ? AND state = ?`, state, stamp(time.Now()), id, Pending)
 	return affected(res, err, fmt.Errorf("proposal %s is %w", id, ErrDecided))
+}
+
+// Supersede settles a pending proposal that by takes the place of.
+func (s *Store) Supersede(id, by string) error {
+	res, err := s.db.Exec(`UPDATE proposals SET state = ?, replaced_by = ?, decided_at = ? WHERE id = ? AND state = ?`, Superseded, by, stamp(time.Now()), id, Pending)
+	return affected(res, err, fmt.Errorf("proposal %s is %w", id, ErrDecided))
+}
+
+// Approve settles a pending proposal as approved with the items of keep, by their index, and has its issues wait to be
+// created, all at once: whoever comes second finds it decided.
+func (s *Store) Approve(id string, keep []int) (Proposal, error) {
+	return s.changeProposal(id, func(p *Proposal) error {
+		if p.State != Pending {
+			return fmt.Errorf("proposal %s is %w", id, ErrDecided)
+		}
+		p.State, p.Decided = Approved, time.Now().UTC().Truncate(time.Second)
+		for i := range p.Items {
+			it := &p.Items[i]
+			if it.Kept = slices.Contains(keep, i); it.Kept && it.Kind == ItemIssue {
+				it.Made = &IssueMade{State: IssueWaits}
+			}
+		}
+		return nil
+	})
+}
+
+// ChangeItem changes the item at i of a decided proposal as change does, and leaves the others as they are by then. It
+// says whether change took it.
+func (s *Store) ChangeItem(id string, i int, change func(*Item) bool) (Proposal, bool, error) {
+	took := false
+	p, err := s.changeProposal(id, func(p *Proposal) error {
+		if i < 0 || i >= len(p.Items) {
+			return fmt.Errorf("proposal %s has no item %d", id, i+1)
+		}
+		took = change(&p.Items[i])
+		return nil
+	})
+	return p, took && err == nil, err
+}
+
+func (s *Store) changeProposal(id string, change func(*Proposal) error) (Proposal, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return Proposal{}, err
+	}
+	defer tx.Rollback()
+	p, err := scanProposal(tx.QueryRow(`SELECT `+proposalColumns+` FROM proposals WHERE id = ?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return p, fmt.Errorf("no such proposal: %s", id)
+	}
+	if err != nil {
+		return p, err
+	}
+	if err := change(&p); err != nil {
+		return p, err
+	}
+	items, err := json.Marshal(p.Items)
+	if err != nil {
+		return p, err
+	}
+	decided := ""
+	if !p.Decided.IsZero() {
+		decided = stamp(p.Decided)
+	}
+	if _, err := tx.Exec(`UPDATE proposals SET state = ?, items = ?, decided_at = ? WHERE id = ?`, p.State, string(items), decided, id); err != nil {
+		return p, err
+	}
+	return p, tx.Commit()
+}
+
+// CreatingIssues are the approved proposals with issues still to create, or that were being created.
+func (s *Store) CreatingIssues() ([]Proposal, error) {
+	all, err := many(s.read, `SELECT `+proposalColumns+` FROM proposals WHERE state = ? AND items LIKE '%"made":%' ORDER BY created_at, rowid`, scanProposal, Approved)
+	return slices.DeleteFunc(all, func(p Proposal) bool {
+		return !slices.ContainsFunc(p.Items, func(it Item) bool {
+			return it.Made != nil && (it.Made.State == IssueWaits || it.Made.State == IssueCreating)
+		})
+	}), err
 }
 
 // SetItems keeps what came of a decided proposal's items.
@@ -641,7 +788,12 @@ func (s *Store) SetItems(id string, items []Item) error {
 	return affected(res, err, fmt.Errorf("no such proposal: %s", id))
 }
 
-func many[T any](db *sql.DB, query string, scan func(scanner) (T, error), args ...any) ([]T, error) {
+// queries is the database or a transaction of it.
+type queries interface {
+	Query(query string, args ...any) (*sql.Rows, error)
+}
+
+func many[T any](db queries, query string, scan func(scanner) (T, error), args ...any) ([]T, error) {
 	rows, err := db.Query(query, args...)
 	if err != nil {
 		return nil, err
@@ -658,27 +810,63 @@ func many[T any](db *sql.DB, query string, scan func(scanner) (T, error), args .
 	return out, rows.Err()
 }
 
+// versioned are the tables Version looks at, with the columns of each that say its rows changed: the latest of those of
+// latest, the sum of those of sums, how long those of lengths are in all, and those of each one by one, which have to be
+// short. How many rows it has always counts. A table or a column that is not here changes with no client hearing of it
+// from Version: the test of it lists those.
+var versioned = []struct {
+	table                       string
+	latest, sums, lengths, each []string
+}{
+	{table: "tasks", latest: []string{"created_at", "started_at", "finished_at", "stop_asked", "edited", "moved_at"}, sums: []string{"pr_number"},
+		lengths: []string{"text", "report", "error", "publish", "demoted", "investigates"}, each: []string{"state", "start_mode", "after_tasks", "position"}},
+	{table: "conversations", latest: []string{"updated_at"}},
+	{table: "messages"},
+	{table: "proposals", latest: []string{"decided_at"}, lengths: []string{"items"}},
+	{table: "pulls", latest: []string{"updated_at"}, lengths: []string{"pull", "brief", "brief_sha", "brief_asked"}},
+	{table: "releases", lengths: []string{"pulls", "notes"}},
+	{table: "usage", latest: []string{"updated_at"}},
+	{table: "flags", latest: []string{"updated_at"}},
+	{table: "pull_answers", latest: []string{"at", "posted"}, sums: []string{"dropped"}, lengths: []string{"proposal", "task", "draft"}},
+	{table: "schedules", latest: []string{"updated_at"}},
+	{table: "schedule_runs"},
+	{table: "guards", latest: []string{"updated_at"}},
+	{table: "guard_runs", each: []string{"outcome"}},
+	{table: "task_replies"},
+	{table: "ideas", latest: []string{"edited"}, each: []string{"state", "position"}},
+	{table: "own_issues", latest: []string{"edited"}, lengths: []string{"demoted", "dropped_at"}, each: []string{"start_mode", "position", "task"}},
+	{table: "pages", latest: []string{"updated_at"}},
+	{table: "note_words", sums: []string{"rev"}},
+}
+
+var versionQuery = func() string {
+	var tables []string
+	for _, v := range versioned {
+		parts := []string{"COUNT(*)"}
+		for _, c := range v.latest {
+			parts = append(parts, "COALESCE(MAX("+c+"), '')")
+		}
+		for _, c := range v.sums {
+			parts = append(parts, "COALESCE(SUM("+c+"), 0)")
+		}
+		for _, c := range v.lengths {
+			// In bytes, which SQLite knows without reading the text.
+			parts = append(parts, "COALESCE(SUM(OCTET_LENGTH("+c+")), 0)")
+		}
+		for _, c := range v.each {
+			parts = append(parts, "COALESCE(GROUP_CONCAT("+c+"), '')")
+		}
+		tables = append(tables, "(SELECT "+strings.Join(parts, " || ':' || ")+" FROM "+v.table+")")
+	}
+	return "SELECT " + strings.Join(tables, " || '|' || ")
+}()
+
 // Version changes whenever anything a client shows changes: tasks, conversations, proposals, pull requests,
-// releases, the plan's usage, the scheduled tasks, the guards and who had a task go on, whoever wrote them.
+// releases, the plan's usage, the scheduled tasks, the guards, who had a task go on, the ideas, the issues of kamar's own,
+// the pages published and what the user said of the notes, whoever wrote them.
 func (s *Store) Version() (string, error) {
 	var v string
-	err := s.db.QueryRow(`SELECT
-		(SELECT COUNT(*) || ':' || COALESCE(MAX(created_at), '') || ':' || COALESCE(MAX(started_at), '') || ':' ||
-			COALESCE(MAX(finished_at), '') || ':' || COALESCE(MAX(stop_asked), '') || ':' || COALESCE(SUM(pr_number), 0) || ':' ||
-			COALESCE(MAX(edited), '') || ':' || COALESCE(MAX(moved_at), '') FROM tasks) || '|' ||
-		(SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') FROM conversations) || '|' ||
-		(SELECT COUNT(*) FROM messages) || '|' ||
-		(SELECT COUNT(*) || ':' || COALESCE(MAX(decided_at), '') || ':' || COALESCE(SUM(LENGTH(items)), 0) FROM proposals) || '|' ||
-		(SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') || ':' || COALESCE(SUM(LENGTH(brief_sha)), 0) FROM pulls) || '|' ||
-		(SELECT COUNT(*) FROM releases) || '|' ||
-		(SELECT COALESCE(MAX(updated_at), '') FROM usage) || '|' ||
-		(SELECT COALESCE(MAX(updated_at), '') FROM flags) || '|' ||
-		(SELECT COUNT(*) || ':' || COALESCE(MAX(at), '') || ':' || COALESCE(MAX(posted), '') FROM pull_answers) || '|' ||
-		(SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') FROM schedules) || '|' ||
-		(SELECT COUNT(*) FROM schedule_runs) || '|' ||
-		(SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') FROM guards) || '|' ||
-		(SELECT COUNT(*) FROM guard_runs) || '|' ||
-		(SELECT COUNT(*) FROM task_replies)`).Scan(&v)
+	err := s.read.QueryRow(versionQuery).Scan(&v)
 	return v, err
 }
 
@@ -752,7 +940,7 @@ func (s *Store) ClaimSessionTurn(machine, device string) (SessionTurn, bool, err
 func (s *Store) SessionTurnByID(seq int64) (SessionTurn, error) {
 	var t SessionTurn
 	var created, stop string
-	err := s.db.QueryRow(`SELECT seq, session, message, text, machine, state, device, created_at, stop_asked, action FROM session_turns WHERE seq = ?`, seq).
+	err := s.read.QueryRow(`SELECT seq, session, message, text, machine, state, device, created_at, stop_asked, action FROM session_turns WHERE seq = ?`, seq).
 		Scan(&t.Seq, &t.Session, &t.Message, &t.Text, &t.Machine, &t.State, &t.Device, &created, &stop, &t.Action)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, fmt.Errorf("%w: turn %d", ErrNotFound, seq)
@@ -783,7 +971,7 @@ func (s *Store) StopSessionTurn(session string) (bool, error) {
 // OpenSessionTurn is the turn of a session that waits or runs on a computer, if one does.
 func (s *Store) OpenSessionTurn(session string) (SessionTurn, bool) {
 	var seq int64
-	if s.db.QueryRow(`SELECT seq FROM session_turns WHERE session = ? AND state IN ('queued', 'running') ORDER BY seq DESC LIMIT 1`, session).Scan(&seq) != nil {
+	if s.read.QueryRow(`SELECT seq FROM session_turns WHERE session = ? AND state IN ('queued', 'running') ORDER BY seq DESC LIMIT 1`, session).Scan(&seq) != nil {
 		return SessionTurn{}, false
 	}
 	t, err := s.SessionTurnByID(seq)

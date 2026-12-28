@@ -39,7 +39,8 @@ func TestATaskBackToManualIsToldAndShown(t *testing.T) {
 	}
 	k.s.lookForNews(context.Background())
 	got := ps.take()
-	if len(got) != 1 || got[0].Title != "Vuelve a manual · Use the pager" || !strings.Contains(got[0].Body, first.ID+", que iba antes, acabó cancelada") || got[0].URL != "/tasks/"+second.ID {
+	if len(got) != 1 || got[0].Title != "Vuelve a manual · api" ||
+		got[0].Body != "Use the pager\n«Rename the pager», que iba antes, acabó cancelado: espera a que lo arranques" || got[0].URL != "/tasks/"+second.ID {
 		t.Fatalf("the task back to manual reached the device as %+v", got)
 	}
 	if code, body := k.do("GET", "/api/status", ""); code != 200 || !strings.Contains(body, `"demoted":[{"id":"`+second.ID+`"`) {
@@ -50,14 +51,14 @@ func TestATaskBackToManualIsToldAndShown(t *testing.T) {
 func TestTheFactorySwitchIsASetting(t *testing.T) {
 	k := setup(t)
 	k.pair()
-	if code, body := k.do("GET", "/api/settings", ""); code != 200 || !strings.Contains(body, `"autostart":{"on":false,"manual":false,"linear":false,"fallback":""}`) {
+	if code, body := k.do("GET", "/api/settings", ""); code != 200 || !strings.Contains(body, `"autostart":{"on":false,"manual":false,"linear":false,"github":false,"fallback":""}`) {
 		t.Fatalf("by default: %d %s", code, body)
 	}
-	if code, body := k.do("POST", "/api/settings", `{"autostart":{"on":true,"manual":false,"linear":true,"fallback":"server"}}`); code != 200 ||
-		!strings.Contains(body, `"autostart":{"on":true,"manual":false,"linear":true,"fallback":"server"}`) {
+	if code, body := k.do("POST", "/api/settings", `{"autostart":{"on":true,"manual":false,"linear":true,"github":true,"fallback":"server"}}`); code != 200 ||
+		!strings.Contains(body, `"autostart":{"on":true,"manual":false,"linear":true,"github":true,"fallback":"server"}`) {
 		t.Fatalf("turning it on: %d %s", code, body)
 	}
-	if c := k.s.Config.Get().Autostart; !c.On || !c.Linear || c.Fallback != "server" {
+	if c := k.s.Config.Get().Autostart; !c.On || !c.Linear || !c.GitHub || c.Fallback != "server" {
 		t.Fatalf("kamar.yaml keeps %+v", c)
 	}
 	if code, body := k.do("POST", "/api/settings", `{"autostart":{"on":true,"fallback":"nowhere"}}`); code != 400 {

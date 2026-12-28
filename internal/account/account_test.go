@@ -18,6 +18,7 @@ const fakeClaude = `#!/bin/sh
 dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 case "$1 $2" in
 "auth status")
+	[ ! -f "$dir/busy" ] || { echo "timed out" >&2; exit 1; }
 	[ -f "$dir/who" ] || { echo '{"loggedIn": false}'; exit 1; }
 	echo "{\"loggedIn\": true, \"email\": \"$(cat "$dir/who")\", \"subscriptionType\": \"max\"}" ;;
 "auth login")

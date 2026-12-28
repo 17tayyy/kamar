@@ -27,10 +27,10 @@ var scheduleProps = map[string]any{
 	"at":    str("With week or month, the time of day, as 09:00, in the time zone of kamar's settings."),
 	"every": str("With every, how often: hours or days, such as 6h or 2d."),
 	"start": enum("How each task it makes starts: auto, as an automatic task of the backlog does once the factory works alone, "+
-		"there is room and the plan allows it; or ask, which leaves it in the backlog with a decision in the user's Inbox, to start it or not.", "auto", "ask"),
+		"there is room and the plan allows it; or ask, which leaves it in the backlog and waits for the user on the board, to start it or not.", "auto", "ask"),
 	"machine": str("Where its tasks run: \"server\" for kamar's server, the name of one of the user's computers, or \"any\" for the first of them that can take each; empty for the one kamar's settings give."),
 	"report": boolean("Whether each task it makes ends with its agent's report instead of a change: it only reads the repository, runs no gates " +
-		"and opens no pull request, and the issues of Linear its report proposes wait for the user's approval in the Inbox. Default false."),
+		"and opens no pull request, and the issues its report proposes, in Linear or on GitHub, wait for the user's approval on the board. Default false."),
 	"on": boolean("Whether it runs when it comes due. Default true."),
 }
 
@@ -139,7 +139,7 @@ type runView struct {
 func (s *Server) runView(r store.ScheduleRun) runView {
 	v := runView{At: r.At, By: r.By, Task: r.Task, Skipped: r.Skipped}
 	if r.Task != "" {
-		if t, err := s.Store.Get(r.Task); err == nil {
+		if t, err := s.Store.Glance(r.Task); err == nil {
 			v.State, v.PR, v.PRState = string(t.State), t.PRURL, s.prState(t)
 			if t.State == store.Backlog {
 				v.Start = string(t.Start)
@@ -351,20 +351,26 @@ func editSchedule(ctx context.Context, s *Server, args json.RawMessage) (any, er
 	if err != nil {
 		return nil, err
 	}
-	was := sc.On
-	timing, err := s.apply(ctx, &sc, a)
-	if err != nil {
+	// What it says is looked up before, as a repository's name may take a while and nothing else is written meanwhile.
+	seen := sc
+	if _, err := s.apply(ctx, &seen, a); err != nil {
 		return nil, err
 	}
-	if err := sc.When.Check(); err != nil {
-		return nil, err
-	}
-	if timing || (sc.On && !was) {
-		if err := s.next(&sc); err != nil {
-			return nil, err
+	sc, err = s.Store.ChangeSchedule(sc.ID, func(sc *store.Schedule) error {
+		was := sc.On
+		timing, err := s.apply(ctx, sc, a)
+		if err != nil {
+			return err
 		}
-	}
-	if err := s.Store.UpdateSchedule(sc); err != nil {
+		if err := sc.When.Check(); err != nil {
+			return err
+		}
+		if timing || (sc.On && !was) {
+			return s.next(sc)
+		}
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
 	return s.scheduleView(ctx, sc, 1)

@@ -21,11 +21,12 @@ import (
 
 	"github.com/17tayyy/kamar/internal/access"
 	"github.com/17tayyy/kamar/internal/agent"
-	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/sessionlog"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
 )
@@ -69,6 +70,7 @@ func setup(t *testing.T) *kit {
 	data := t.TempDir()
 	s := &Server{Store: st, Data: data, Config: cfg, Tools: &mcp.Server{Store: st, Config: cfg},
 		Strange: &strange.Strange{Store: st, Config: cfg, Data: data, Runner: agent.Runner{Binary: bin}}}
+	s.Tools.DecideAllAlone = s.DecideAllAlone
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	s.ctx = ctx
@@ -213,14 +215,14 @@ func TestTasksThroughTheAPI(t *testing.T) {
 {"type":"assistant","message":{"content":[{"type":"text","text":"half a li`)
 	f.Close()
 	var events struct {
-		Steps []chatStep
+		Steps []sessionStep
 	}
 	code, body = k.do("GET", "/api/tasks/"+added.ID+"/log?events=1", "")
 	json.Unmarshal([]byte(body), &events)
 	if code != http.StatusOK || len(events.Steps) != 1 {
 		t.Fatalf("events = %d %s", code, body)
 	}
-	kinds := func(es []chat.Event) string {
+	kinds := func(es []sessionlog.Event) string {
 		var out []string
 		for _, e := range es {
 			out = append(out, e.Kind)
@@ -866,6 +868,20 @@ func TestADuplicatedTaskOfReportStillEndsWithItsReport(t *testing.T) {
 	}
 }
 
+func TestACopyOfATaskKeepsWhetherItsGatesAreItsOwn(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	for _, own := range []bool{false, true} {
+		task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Add it", Gates: gates.Parse([]string{"mine= true"}), OwnGates: own})
+		code, body := k.do("POST", "/api/tasks/"+task.ID+"/duplicate", `{}`)
+		var out struct{ ID string }
+		json.Unmarshal([]byte(body), &out)
+		if copied, err := k.s.Store.Get(out.ID); code != http.StatusCreated || err != nil || copied.OwnGates != own || len(copied.Gates) != 1 {
+			t.Errorf("the copy of a task with gates of its own %v = %d %+v, %v", own, code, copied, err)
+		}
+	}
+}
+
 func TestACopyOfATaskGoesWhereItsRepositoryIsTaken(t *testing.T) {
 	k := setup(t)
 	k.pair()
@@ -1009,4 +1025,17 @@ func TestClientOfTrustsOnlyAProxyOnThisMachine(t *testing.T) {
 	if c := clientOf(r); c == a {
 		t.Errorf("another /64 counts as the same origin, %s", c)
 	}
+}
+
+// callInto calls one of kamar's tools and reads its answer into out.
+func (s *Server) callInto(ctx context.Context, tool, args string, out any) error {
+	got, err := s.Tools.Call(ctx, tool, json.RawMessage(args))
+	if err != nil {
+		return err
+	}
+	raw, err := json.Marshal(got)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, out)
 }

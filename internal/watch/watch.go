@@ -18,7 +18,9 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -37,6 +39,9 @@ type Watcher struct {
 	Say     func(string)
 	// Closed, when set, hears of each pull request of a task's that got merged or closed, by the task's id, once.
 	Closed func(ctx context.Context, task string)
+	// Merged, when set, hears of each pull request kamar merges when ready, by "owner/name" and number, before kamar reads
+	// it again from GitHub.
+	Merged func(repo string, number int)
 	// Decisions, when set, are the decision notes of the user's brain for a repository, by "owner/name", which the
 	// briefer compares a change's decisions with.
 	Decisions func(ctx context.Context, repo string) []memory.DecisionNote
@@ -45,8 +50,10 @@ type Watcher struct {
 	// Secrets, when set, are the secrets of a repository, by its source, which the setup and the gates get when kamar
 	// runs them on a pull request merged into its base.
 	Secrets func(source string) map[string]string
-	now     func() time.Time
-	fetch   func(github.Repo) string
+	// Hosted, when set, are those with hosts, which they get a marker of.
+	Hosted func(source string) []secretproxy.Secret
+	now    func() time.Time
+	fetch  func(github.Repo) string
 	// checkMerge, when set, stands for Factory.CheckMerged, as in tests.
 	checkMerge func(context.Context, factory.MergeCheck) (factory.MergeChecked, error)
 	mu         sync.Mutex
@@ -121,6 +128,12 @@ func (w *Watcher) sync(ctx context.Context, r config.Repo) error {
 		if err := w.Store.SavePull(store.Pull{Repo: name, Pull: p, Files: files, TaskID: task}); err != nil {
 			return err
 		}
+		// What merged before kamar last looked is not measured by the limits of now.
+		if task != "" && p.Merged != nil && !last.IsZero() && p.Merged.After(since) {
+			if err := w.keepMiss(r, name, p.Number); err != nil {
+				return err
+			}
+		}
 		if w.Closed != nil && task != "" && !p.Open() && (berr != nil || before.Pull.Open()) {
 			w.Closed(ctx, task)
 		}
@@ -179,8 +192,7 @@ func (w *Watcher) publicTexts(ctx context.Context, gr github.Repo, client github
 		if json.Unmarshal(t.Report, &r) != nil || r.Public {
 			continue
 		}
-		task := factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates}
-		if err := client.EditPR(ctx, gr, p.Pull.Number, w.Factory.PullRequest(r, task, true)); err != nil {
+		if err := client.EditPR(ctx, gr, p.Pull.Number, w.Factory.PullRequest(r, queue.TaskOf(t, w.Config.Get().TaskSettings(t.Source)), true)); err != nil {
 			w.say("%s#%d, of task %s, still says what only made sense in kamar: %v", name, p.Pull.Number, t.ID, err)
 			continue
 		}
@@ -334,7 +346,7 @@ func (w *Watcher) BriefNext(ctx context.Context, n int) (int, error) {
 				continue
 			}
 		}
-		gr, _ := github.ParseRemote("https://github.com/" + p.Repo)
+		gr, _ := github.Named(p.Repo)
 		var before *factory.Brief
 		if old, ok := readBrief(p); ok && old.Good() {
 			before = &old
@@ -619,10 +631,14 @@ func (w *Watcher) context(p store.Pull) string {
 			// The round at the minor findings does not try the change again: the trial of the approved change stands.
 			b.WriteString("\nHow its agent tried the change the reviewer approved, before its round at the minor findings: " + verified + "\n")
 		}
-		if v := last.Review; v != nil && v.Summary != "" {
+		if v := r.Judged().Review; v != nil && v.Summary != "" {
 			b.WriteString("\nWhat its reviewer said: " + v.Summary + "\n")
 			for _, f := range v.Findings {
-				fmt.Fprintf(&b, "- [%s] %s: %s\n", f.Severity, f.File, f.Problem)
+				fmt.Fprintf(&b, "- [%s] %s: %s", f.Severity, f.File, f.Problem)
+				if !f.Open() {
+					fmt.Fprintf(&b, " (found as %s; a second reading of the code did not confirm it, and nobody has to fix it: %s)", f.Was, f.Unconfirmed)
+				}
+				b.WriteString("\n")
 			}
 		}
 	}

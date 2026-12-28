@@ -12,7 +12,7 @@ export function Avatar({ name, size = 18, agent }: { name: string; size?: number
   if (agent) {
     return (
       <span
-        className="inline-flex items-center justify-center flex-none rounded-full font-medium select-none max-md:hidden bg-warning/14 text-warning-foreground"
+        className="inline-flex items-center justify-center flex-none rounded-full font-medium select-none max-md:hidden bg-app-amber-soft text-app-amber"
         style={{ width: size, height: size }}
         title={name}
       >

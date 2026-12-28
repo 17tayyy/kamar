@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
@@ -48,7 +49,7 @@ func TestKamarRefusesAPlanItCannotUse(t *testing.T) {
 			t.Errorf("%s: %q", raw, why)
 		}
 	}
-	if _, why := readPlan(agent.Result{Subtype: "error_max_turns", IsError: true}); why != "the planner stopped: error_max_turns" {
+	if _, why := readPlan(agent.Result{Subtype: "error_max_turns", IsError: true}); why != "it stopped: error_max_turns" {
 		t.Errorf("a planner that stopped: %q", why)
 	}
 }
@@ -91,7 +92,8 @@ func TestAPlannerKamarCannotReadLeavesTheTaskToAPerson(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !r.NeedsHuman || !strings.HasPrefix(r.Why, "the planner") || len(r.Rounds) != 0 || r.Plan == nil || r.Plan.Invalid == "" {
+	if !r.NeedsHuman || reason.CodeOf(r.Why) != reason.PlannerAnswer || len(r.Rounds) != 0 || r.Plan == nil || r.Plan.Invalid == "" ||
+		!strings.HasSuffix(r.Why, ": "+r.Plan.Invalid) {
 		t.Fatalf("report = %+v", r)
 	}
 }

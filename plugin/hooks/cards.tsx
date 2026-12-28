@@ -5,6 +5,7 @@
 //     round's steps and how far along they are;
 //   - a pull request's card under get_pull: its size, its open decisions and the button to go through them;
 //   - one line under status, list_tasks and list_pulls, and nothing under the rest.
+// They go under the call's own row, or under the one line of the group the transcript folds the call into.
 import { atom, read, update } from 'claude-code'
 import type { ElementTable, EngineInterface, RenderSurface } from 'claude-code'
 
@@ -17,6 +18,16 @@ import type { Words } from './words'
 const TOOL = /^mcp__((?:plugin_kamar_)?kamar)__([a-z_]+)$/
 
 export type KamarTool = { server: string; name: string }
+
+// ToolCall is a tool's call as the transcript draws it: in a row of its own or folded into a group's line.
+export type ToolCall = {
+  tool: string
+  input: unknown
+  output?: unknown
+  isRunning: boolean
+  isErrored: boolean
+  isInterrupted: boolean
+}
 
 export function kamarTool(tool: string): KamarTool | null {
   const m = TOOL.exec(tool)
@@ -106,7 +117,6 @@ export function taskOf(input: unknown, answer: unknown, minute = 0): KamarTask |
     phase: str(a.phase),
     started: Number.isFinite(started) ? started : 0,
     machine: str(a.machine),
-    position: num(a.position),
     startsAlone: a.starts_alone === true,
     after: list(a.after).filter((x): x is string => typeof x === 'string'),
     ahead: num(a.queued_ahead),
@@ -174,7 +184,7 @@ export async function readTask($: EngineInterface, id: string, server: string): 
     tracked.delete(id)
   }
   // Only a change is written, so a card redraws when its task moved, or each minute while it runs.
-  const ref = atom({ ...TASK, id }, null as KamarTask | null, { shape: 'task-2' })
+  const ref = atom({ ...TASK, id }, null as KamarTask | null, { shape: 'task-3' })
   if (JSON.stringify(await read($, ref)) !== JSON.stringify(now)) {
     const kept = now
     await update($, ref, () => kept)
@@ -318,7 +328,6 @@ export function where(t: KamarTask, w: Words, now: number): string {
     case 'backlog':
       parts = [
         t.repo,
-        t.position > 0 ? w.place(t.position) : '',
         t.after.length > 0 ? w.after(t.after.map(id => id.slice(0, 8)).join(', ')) : '',
         t.startsAlone ? w.alone : w.byYou,
       ]
@@ -351,6 +360,11 @@ const FRAME = { borderStyle: 'round', borderColor: 'promptBorder', paddingX: 'md
 
 function frame(surface: RenderSurface) {
   return surface === 'mobile' ? {} : FRAME
+}
+
+// keyOf names a card's button, apart from the same button of another card in the same tree when the card has an id.
+function keyOf(button: string, id: string): string {
+  return id ? `${button}-${id}` : button
 }
 
 // steps draws the round of a running task: each step, done, under way or to come, and a bar of how far it is.
@@ -386,8 +400,9 @@ export function steps(ui: ElementTable, t: KamarTask, w: Words) {
 }
 
 // taskCard draws a task's card: its mark, what it asks, where it stands and its state; its steps while it runs; and a
-// button to start it from the backlog, or the link to its pull request.
-export function taskCard(ui: ElementTable, surface: RenderSurface, t: KamarTask, w: Words, now: number, start: () => void) {
+// button to start it from the backlog, or the link to its pull request. id, when given, tells its button from those of the
+// other cards of its group.
+export function taskCard(ui: ElementTable, surface: RenderSurface, t: KamarTask, w: Words, now: number, start: () => void, id = '') {
   const { Box, Text, Button, Link } = ui
   const sub = where(t, w, now)
   const label = w.state[t.state]
@@ -414,7 +429,7 @@ export function taskCard(ui: ElementTable, surface: RenderSurface, t: KamarTask,
       {t.state === 'running' ? steps(ui, t, w) : null}
       {t.state === 'backlog' ? (
         <Box flexDirection="row" gap="md">
-          <Button key="start" label={w.startNow} onPress={start} />
+          <Button key={keyOf('start', id)} label={w.startNow} onPress={start} />
         </Box>
       ) : t.pr ? (
         <Box flexDirection="row" gap="md">
@@ -426,8 +441,8 @@ export function taskCard(ui: ElementTable, surface: RenderSurface, t: KamarTask,
 }
 
 // pullCard draws a pull request's card: its title, size, open decisions and overlaps, the button to go through its
-// decisions and the link to it.
-export function pullCard(ui: ElementTable, surface: RenderSurface, p: Json, w: Words, decide: () => void) {
+// decisions and the link to it. id is as in taskCard.
+export function pullCard(ui: ElementTable, surface: RenderSurface, p: Json, w: Words, decide: () => void, id = '') {
   const { Box, Text, Button, Link } = ui
   const name = str(p.pull).replace(/^[^/]+\//, '')
   const open = list(p.decisions).filter(d => obj(d).open === true).length
@@ -474,7 +489,7 @@ export function pullCard(ui: ElementTable, surface: RenderSurface, p: Json, w: W
         </Box>
       ) : null}
       <Box flexDirection="row" gap="md" alignItems="center">
-        {open > 0 ? <Button key="decide" label={w.decide} variant="primary" onPress={decide} /> : null}
+        {open > 0 ? <Button key={keyOf('decide', id)} label={w.decide} variant="primary" onPress={decide} /> : null}
         {str(p.url) ? <Link href={str(p.url)}>{w.open}</Link> : null}
       </Box>
     </Box>
@@ -513,30 +528,34 @@ export function lineOf(name: string, answer: unknown, w: Words): { line: string;
 // Shown is what goes under a call of a kamar tool: a card, or a line.
 export type Shown = { body: ReturnType<typeof taskCard>; card: boolean }
 
-// cardOf draws what goes under a call of a kamar tool, or null for nothing. Under a task's tool it reads the task again
-// the first time its card is drawn on screen, and from then on while it is queued or runs.
+// cardOf draws what goes under a call of a kamar tool that ended well, or null for nothing. Under a task's tool it reads
+// the task again the first time its card is drawn on screen, and from then on while it is queued or runs.
 export async function cardOf(
   $: EngineInterface,
-  at: KamarTool,
-  input: unknown,
-  output: unknown,
+  call: ToolCall,
   onScreen: boolean,
   ui: ElementTable,
   surface: RenderSurface,
+  id = '',
 ): Promise<Shown | null> {
+  const at = kamarTool(call.tool)
+  if (!at || call.isRunning || call.isErrored || call.isInterrupted) {
+    return null
+  }
   const w = lang.words
-  const answer = payload(output)
+  const answer = payload(call.output)
   if (TASK_TOOLS.has(at.name)) {
-    const said = taskOf(input, answer)
+    const said = taskOf(call.input, answer)
     if (!said) {
       return null
     }
-    const kept = await read($, atom({ ...TASK, id: said.id }, null as KamarTask | null, { shape: 'task-2' }))
+    const kept = await read($, atom({ ...TASK, id: said.id }, null as KamarTask | null, { shape: 'task-3' }))
     const t = kept ?? said
     if (onScreen && (!kept || LIVE.has(kept.state))) {
       track(said.id, at.server)
     }
-    return { body: taskCard(ui, surface, t, w, await $.clock.now(), () => void startNow($, said.id, at.server)), card: true }
+    const start = () => void startNow($, said.id, at.server)
+    return { body: taskCard(ui, surface, t, w, await $.clock.now(), start, id), card: true }
   }
   if (at.name === 'get_pull') {
     const p = obj(answer)
@@ -546,7 +565,7 @@ export async function cardOf(
     const name = str(p.pull).replace(/^[^/]+\//, '')
     const decide = () =>
       $.prompt.submit({ text: w.decideAsk(name), asUser: true, consent: 'Pressed Decide on the card of a pull request of kamar' })
-    return { body: pullCard(ui, surface, p, w, decide), card: true }
+    return { body: pullCard(ui, surface, p, w, decide, id), card: true }
   }
   const l = lineOf(at.name, answer, w)
   if (!l) {
@@ -562,4 +581,24 @@ export async function cardOf(
     </Box>
   )
   return { body, card: false }
+}
+
+// under draws a row of the transcript with what its calls of kamar's tools show below it. On mobile a card shares the
+// row's border, which the app draws as a card under the row.
+export function under(ui: ElementTable, surface: RenderSurface, row: JSX.Element, shown: Shown[]) {
+  const { Box } = ui
+  if (surface === 'mobile' && shown.some(s => s.card)) {
+    return (
+      <Box flexDirection="column" gap="sm" borderStyle="round">
+        {row}
+        {shown.map(s => s.body)}
+      </Box>
+    )
+  }
+  return (
+    <Box flexDirection="column" gap="xs">
+      {row}
+      {shown.map(s => s.body)}
+    </Box>
+  )
 }

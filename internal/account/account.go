@@ -1,5 +1,5 @@
-// Package account keeps the Claude account the conversations and Remote Control of a computer run with apart from the
-// one its tasks run with: each is a folder of Claude Code's configuration and login, as CLAUDE_CONFIG_DIR names it.
+// Package account keeps the Claude account Remote Control runs with on a computer, that of the sessions the user opens
+// there from the Claude app, apart from the one its tasks run with: each is a folder of Claude Code's configuration and login, as CLAUDE_CONFIG_DIR names it.
 package account
 
 import (
@@ -20,7 +20,7 @@ import (
 	"github.com/17tayyy/kamar/internal/proc"
 )
 
-// DefaultFolder is where the account of the conversations goes when the user connects one without naming a folder.
+// DefaultFolder is where the account of Remote Control goes when the user connects one without naming a folder.
 const DefaultFolder = "~/.claude-chats"
 
 // Identity is whose account a folder is signed in to, as Claude Code says it.
@@ -30,8 +30,8 @@ type Identity struct {
 	Plan     string `json:"plan,omitempty"`
 }
 
-// State is how a computer keeps its conversations to an account of their own: the Folder they use, empty when it is
-// that of its tasks, whose each account is, and Problem, why the conversations cannot run with theirs.
+// State is how a computer keeps its Remote Control to an account of its own: the Folder it uses, empty when it is that
+// of its tasks, whose each account is, Remote Control's in Chats, and Problem, why Remote Control cannot run with its own.
 type State struct {
 	Folder  string   `json:"folder,omitempty"`
 	Chats   Identity `json:"chats"`
@@ -47,6 +47,14 @@ type Report struct {
 	TasksUsage *agent.Usage `json:"tasks_usage,omitempty"`
 	Accounts   *Accounts    `json:"accounts,omitempty"`
 	Login      *Login       `json:"login,omitempty"`
+	// Unread are the accounts with a plan whose usage it asked for now and could not read.
+	Unread []Unread `json:"unread,omitempty"`
+}
+
+// Unread is what Claude Code's /usage said of the plan of the account in Folder, which kamar could not read.
+type Unread struct {
+	Folder string `json:"folder"`
+	Said   string `json:"said"`
 }
 
 // Dir is the folder the user wrote as folder, such as ~/.claude-chats, which may not exist yet.
@@ -74,17 +82,8 @@ func tasksDir() string {
 	return dir
 }
 
-// Named is the folder to name in CLAUDE_CONFIG_DIR for a Claude Code to run with the configuration in dir, empty for
-// the one kamar runs with: none when it is Claude Code's own, which goes without the variable.
-func Named(dir string) string {
-	if dir == "" {
-		dir = tasksDir()
-	}
-	if proc.OwnClaudeConfig(dir) {
-		return ""
-	}
-	return dir
-}
+// TasksFolder is the folder of the account kamar's tasks run with here, as the user writes it.
+func TasksFolder() string { return Fold(tasksDir()) }
 
 // Identify asks Claude Code at bin whose account dir is signed in to; dir empty is the one kamar runs with.
 func Identify(ctx context.Context, bin, dir string) (Identity, error) {
@@ -108,13 +107,13 @@ func Identify(ctx context.Context, bin, dir string) (Identity, error) {
 	return Identity{SignedIn: said.LoggedIn, Email: said.Email, Plan: said.Plan}, nil
 }
 
-// usedFile, in kamar's data folder, has the folders the conversations of this computer ever ran with, one a line: the
-// session of one may be in any of them.
+// usedFile, in kamar's data folder, has the folders the agents of this computer ever ran with, one a line: the session of
+// one may be in any of them.
 const usedFile = "chat-accounts"
 
 var usedMu sync.Mutex
 
-// remember keeps that a conversation runs here with dir, and returns every folder they ever ran with.
+// remember keeps that an agent runs here with dir, and returns every folder they ever ran with.
 func remember(data, dir string) ([]string, error) {
 	usedMu.Lock()
 	defer usedMu.Unlock()
@@ -135,7 +134,7 @@ func remember(data, dir string) ([]string, error) {
 	return append(used, dir), errors.Join(err, f.Close())
 }
 
-// CarrySession has the session a conversation or a task goes on in, empty for a new one, be in the folder it now runs
+// CarrySession has the session an agent goes on in, empty for a new one, be in the folder it now runs
 // with, dir, empty for the one kamar's tasks run with: Claude Code keeps sessions in that folder, so one from before the
 // account changed is copied over from the folder that has the latest of it, of all those they ran with here, which it
 // keeps in data, kamar's data folder, and those of Claude Code in the home folder.

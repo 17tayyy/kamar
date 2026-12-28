@@ -3,7 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +16,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/linear"
+	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -113,12 +123,175 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Added done
 		}
 	}
 
+	st, err := store.Open(filepath.Join(os.Getenv("KAMAR_DATA"), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.SavePull(store.Pull{Repo: repo.Name(src), Pull: github.Pull{Number: 7, Title: "Drop it", State: "open"}, Files: []github.File{{Path: "done.txt"}}}); err != nil {
+		t.Fatal(err)
+	}
 	out, err = execute(t, "run", "--repo", src, "--task", "Add done.txt", "--claude", bin, "--author", "Ada <ada@example.com>", "--gate", "false")
+	if !strings.Contains(out, "changed already:\n  #7 Drop it: done.txt\n") {
+		t.Errorf("run does not say the other work on its files:\n%s", out)
+	}
 	if !errors.Is(err, errQuiet) || !strings.Contains(out, "round 2\n") || !strings.Contains(out, "\nneeds a human: the gates still fail after 2 rounds: false\n") {
 		t.Errorf("a failing gate: %v\n%s", err, out)
 	}
 	if _, err := execute(t, "run", "--repo", src); err == nil {
 		t.Error("a run without a task was accepted")
+	}
+}
+
+// reporter is a claude that writes a report proposing an issue, and a reviewer that approves it or, with findings, does not.
+func reporter(t *testing.T, findings string) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "claude")
+	script := `#!/bin/sh
+[ "$1" = auth ] && { echo '{"loggedIn": false}'; exit 1; }
+case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > /dev/null ;; *) cat > /dev/null ;; esac
+case " $* " in *" --json-schema "*) echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"r","structured_output":{"summary":"It holds.","findings":[` + findings + `]}}'; exit 0;; esac
+printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","num_turns":2,"result":"# The pagers\n\nBoth skip the last row.\n\nISSUES FOR LINEAR\n[{\"title\":\"Read the last row\",\"body\":\"Both stop one short.\",\"team\":\"ENG\",\"labels\":[\"bug\"]}]"}'
+`
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return bin
+}
+
+func TestRunOfAReportPrintsItOnceWithItsIssues(t *testing.T) {
+	src := source(t)
+	t.Setenv("KAMAR_DATA", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	run := func(findings string) (string, error) {
+		return execute(t, "run", "--repo", src, "--task", "Compare the two pagers", "--report", "--claude", reporter(t, findings), "--author", "Ada <ada@example.com>")
+	}
+	out, err := run("")
+	if err != nil {
+		t.Fatalf("a report that changes nothing: %v\n%s", err, out)
+	}
+	for _, want := range []string{"\nreport:\n\n# The pagers\n\nBoth skip the last row.\n", "\nissues it proposes:\n1. Read the last row (team ENG) [bug]\n   Both stop one short.\n",
+		"review: approved. It holds.", "\ndone\n"} {
+		if strings.Count(out, want) != 1 {
+			t.Errorf("the output has %q %d times, want once:\n%s", want, strings.Count(out, want), out)
+		}
+	}
+	if n := strings.Count(out, "Both skip the last row."); n != 1 {
+		t.Errorf("the report is there %d times:\n%s", n, out)
+	}
+	for _, not := range []string{"commits:", "committing as", "ISSUES FOR LINEAR", "pull request"} {
+		if strings.Contains(out, not) {
+			t.Errorf("the output has %q:\n%s", not, out)
+		}
+	}
+	// One its reviewer sends back each time fails, and prints the last one alone.
+	out, err = run(`{"file":"report","severity":"major","problem":"It does not say why."}`)
+	if !errors.Is(err, errQuiet) || !strings.Contains(out, "round 2\n") || strings.Count(out, "Both skip the last row.") != 1 || !strings.Contains(out, "\nneeds a human: ") {
+		t.Errorf("a report that is not approved: %v\n%s", err, out)
+	}
+}
+
+func TestAReportThatEndsAskingTellsWhatItsAgentSaid(t *testing.T) {
+	server, here := connectedToAServer(t)
+	said := func(n int, text string) factory.Round {
+		return factory.Round{Number: n, Agent: agent.Result{SessionID: "s", Subtype: "success", Text: text, Turns: 1}}
+	}
+	asks := said(2, "I read both pagers.")
+	asks.Asked = "Which of the two stays?"
+	for name, r := range map[string]factory.Report{
+		"a question":              {Rounds: []factory.Round{said(1, "Both skip a row."), asks}, Question: asks.Asked},
+		"a question in the past":  {Rounds: []factory.Round{said(1, "Both skip a row."), asks, said(3, "Both skip a row.")}},
+		"a secret without a why":  {Rounds: []factory.Round{said(1, "Both skip a row."), said(2, "I read both pagers.")}, Question: "API_KEY", Secret: "API_KEY"},
+		"a run that stopped half": {Rounds: []factory.Round{said(1, "Both skip a row."), {Number: 2, Agent: agent.Result{SessionID: "s", Subtype: "error_max_turns", IsError: true, Text: "I read both pagers."}}}},
+	} {
+		r.ReportOnly, r.Written = true, "Both skip a row."
+		r.Issues = []factory.IssueDraft{{Title: "Read the last row", Body: "Both stop one short.", Team: "ENG"}}
+		raw, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for where, s := range map[string]*store.Store{"": server, "--local": here} {
+			task, _ := s.Add(store.Task{Source: "/code/api", Text: "Compare them", ReportOnly: true})
+			if err := s.Start(task.ID); err != nil {
+				t.Fatal(err)
+			}
+			state := store.NeedsHuman
+			if r.Question != "" {
+				state = store.Waiting
+			}
+			if err := s.Finish(task.ID, state, raw, ""); err != nil {
+				t.Fatal(err)
+			}
+			args := []string{"task", task.ID}
+			if where != "" {
+				args = append(args, where)
+			}
+			out, err := execute(t, args...)
+			for want, n := range map[string]int{"    says: I read both pagers.\n": 1, "says: ": 1, "\nreport:\n\nBoth skip a row.\n": 1,
+				"\nissues it proposes:\n1. Read the last row (team ENG)\n   Both stop one short.\n": 1, "commits:": 0} {
+				if got := strings.Count(out, want); err != nil || got != n {
+					t.Errorf("%s, task %s: %q is there %d times, want %d: %v\n%s", name, where, want, got, n, err, out)
+				}
+			}
+		}
+	}
+}
+
+func TestAReportFromTheQueueEndsDoneWithoutAChange(t *testing.T) {
+	src := source(t)
+	conf := t.TempDir()
+	t.Setenv("KAMAR_DATA", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", conf)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	if err := os.MkdirAll(filepath.Join(conf, "kamar"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// A gate that always fails: no report passes it.
+	if err := os.WriteFile(filepath.Join(conf, "kamar", "kamar.yaml"), []byte("repos:\n  - source: "+src+"\n    gates: [\"false\"]\nbrain: {off: true}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"--pr"}, {"--gate", "true"}} {
+		for _, cmd := range []string{"add", "run"} {
+			_, err := execute(t, append([]string{cmd, "--repo", src, "--task", "x", "--report"}, args...)...)
+			if err == nil || !strings.Contains(err.Error(), "--report and "+args[0]+" do not go together") {
+				t.Errorf("%s --report %s: %v", cmd, args[0], err)
+			}
+		}
+	}
+	out, err := execute(t, "add", "--repo", src, "--task", "Compare them later", "--report", "--backlog")
+	if err != nil || !strings.HasSuffix(out, "to the backlog, started by hand, ends with a report\n") {
+		t.Errorf("add --report --backlog = %q, %v", out, err)
+	}
+	out, err = execute(t, "add", "--repo", src, "--task", "Compare the two pagers", "--report")
+	byHand, ok := strings.CutSuffix(strings.TrimPrefix(out, "queued "), ", ends with a report\n")
+	if err != nil || !ok {
+		t.Fatalf("add --report = %q, %v", out, err)
+	}
+	var added struct{ ID string }
+	if err := json.Unmarshal([]byte(tool(t, "", "add_task", fmt.Sprintf(`{"repo":%q,"task":"Compare the two loggers","start":true,"report":true}`, src))), &added); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := executeUntil(t, added.ID+" done in 1 round", "serve", "--claude", reporter(t, ""), "--author", "Ada <ada@example.com>", "--agents", "1", "--listen", "127.0.0.1:0"); err != nil {
+		t.Fatalf("serve = %v\n%s", err, out)
+	}
+	st, err := store.Open(filepath.Join(os.Getenv("KAMAR_DATA"), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	for _, id := range []string{byHand, added.ID} {
+		task, err := st.Get(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r factory.Report
+		if err := json.Unmarshal(task.Report, &r); err != nil {
+			t.Fatal(err)
+		}
+		if task.State != store.Done || !task.ReportOnly || task.WantsPR || task.PRURL != "" || len(r.Commits) != 0 || len(r.Last().Gates) != 0 ||
+			r.Written != "# The pagers\n\nBoth skip the last row." || len(r.Issues) != 1 {
+			t.Errorf("the task %s ended %s with %+v", id, task.State, r)
+		}
 	}
 }
 
@@ -205,6 +378,49 @@ func TestTheQueueFromTheCommandLine(t *testing.T) {
 	}
 }
 
+func TestATaskAddedWithGatesKeepsThemAndOneWithoutTakesItsRepositorys(t *testing.T) {
+	src := source(t)
+	t.Setenv("KAMAR_DATA", t.TempDir())
+	cfg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	settings := func(gate string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(cfg, "kamar"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(cfg, "kamar", "kamar.yaml"), []byte("repos:\n  - source: "+src+"\n    gates: [\""+gate+"\"]\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin := filepath.Join(t.TempDir(), "claude")
+	script := "#!/bin/sh\n" + `[ "$1" = auth ] && { echo '{"loggedIn": false}'; exit 1; }` + "\n" + `case " $* " in *" stream-json "*" stream-json "*) read -r _ ;; *) cat > /dev/null ;; esac` + "\n" + `case " $* " in *" --json-schema "*) echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"r","structured_output":{"summary":"Looks right.","findings":[]}}'; exit 0;; esac` + "\necho hi > done.txt\n" +
+		`echo '{"type":"result","subtype":"success","is_error":false,"result":"Added it.","session_id":"s","num_turns":2}'` + "\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	settings("old= false")
+	add := func(args ...string) string {
+		t.Helper()
+		out, err := execute(t, append([]string{"add", "--repo", src, "--task", "Add done.txt"}, args...)...)
+		if err != nil {
+			t.Fatalf("add = %q, %v", out, err)
+		}
+		return strings.TrimSpace(strings.TrimPrefix(out, "queued "))
+	}
+	own, plain := add("--gate", "mine=grep -q hi done.txt"), add()
+	settings("new= true")
+	if out, err := executeUntil(t, plain+" done in 1 round", "serve", "--claude", bin, "--author", "Ada <ada@example.com>", "--agents", "1", "--listen", "127.0.0.1:0"); err != nil {
+		t.Fatalf("serve = %v\n%s", err, out)
+	}
+	for id, want := range map[string]string{own: "  ok   mine", plain: "  ok   new"} {
+		out, err := execute(t, "task", id)
+		if err != nil || !strings.Contains(out, want) || strings.Count(out, "  ok   ") != 1 {
+			t.Errorf("task lacks %q, alone: %v\n%s", want, err, out)
+		}
+		t.Logf("%s", out)
+	}
+}
+
 func TestLinearSaysWhatIsMissing(t *testing.T) {
 	t.Setenv("KAMAR_DATA", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -259,7 +475,7 @@ func TestDecidingWhatKamarProposes(t *testing.T) {
 	items := []store.Item{{Kind: store.ItemTask, Repo: "acme/api", Source: "/code/api", Task: "Fix the pager.\nIt pages twice.", PR: true},
 		{Kind: store.ItemTask, Repo: "acme/api", Source: "/code/api", Task: "Bump the logger", Base: "next"}}
 	first, _ := st.Propose(store.Proposal{Why: "The pager and the logger.", Items: items})
-	if out, err := execute(t, "proposals"); err != nil || !strings.Contains(out, "Strange proposes "+first.ID+": The pager and the logger.\n  1. task on acme/api (draft PR)\n       Fix the pager.\n       It pages twice.\n  2. task on acme/api (no PR, from next)") {
+	if out, err := execute(t, "proposals"); err != nil || !strings.Contains(out, "kamar proposes "+first.ID+": The pager and the logger.\n  1. task on acme/api (draft PR)\n       Fix the pager.\n       It pages twice.\n  2. task on acme/api (no PR, from next)") {
 		t.Errorf("proposals = %v\n%s", err, out)
 	}
 	if out, err := execute(t, "approve", first.ID, "1"); err != nil || !strings.Contains(out, "  1. put in the backlog as task ") || !strings.Contains(out, "  2. dropped") {
@@ -291,6 +507,90 @@ func TestDecidingWhatKamarProposes(t *testing.T) {
 	}
 	if _, err := execute(t, "start", tasks[1].ID); err == nil || !strings.Contains(err.Error(), "not in the backlog") {
 		t.Errorf("starting it twice: %v", err)
+	}
+}
+
+func TestAnIssueApprovedInTheTerminalIsCreatedInLinear(t *testing.T) {
+	conf, data := t.TempDir(), t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", conf)
+	t.Setenv("KAMAR_DATA", data)
+	if err := os.MkdirAll(filepath.Join(conf, "kamar"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(conf, "kamar", "linear-token"), []byte("lin_key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		switch {
+		case r.Header.Get("Authorization") != "lin_key":
+			w.WriteHeader(http.StatusUnauthorized)
+		case strings.Contains(string(body), "issueCreate"):
+			io.WriteString(w, `{"data":{"issueCreate":{"success":true,"issue":{"id":"u1","identifier":"OPS-1","title":"t","url":"https://linear.example/OPS-1","team":{"key":"OPS"},"state":{"name":"Backlog"}}}}}`)
+		default:
+			io.WriteString(w, `{"data":{"teams":{"nodes":[{"id":"team-ops","labels":{"nodes":[]}}]},"issueLabels":{"nodes":[]}}}`)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv(linear.EndpointEnv, srv.URL)
+	st, err := store.Open(filepath.Join(data, "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := st.Propose(store.Proposal{Why: "A defect of the code.", Items: []store.Item{{Kind: store.ItemIssue, Team: "OPS", Title: "Mark a message sent once it is", Body: "log.go marks it when it queues it."}}})
+	st.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := execute(t, "approve", p.ID, "1"); err != nil || !strings.Contains(out, "  1. created OPS-1") {
+		t.Errorf("approve = %v\n%s", err, out)
+	}
+}
+
+func TestStartingATaskSaysTheOtherWorkOnItsFiles(t *testing.T) {
+	data := t.TempDir()
+	t.Setenv("KAMAR_DATA", data)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	st, err := store.Open(filepath.Join(data, "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	src := "https://github.com/acme/api.git"
+	if err := st.SavePull(store.Pull{Repo: "acme/api", Pull: github.Pull{Number: 7, Title: "Page once", State: "open"},
+		Files: []github.File{{Path: "internal/pager.go"}}}); err != nil {
+		t.Fatal(err)
+	}
+	add := func(text string) store.Task {
+		task, err := st.Add(store.Task{Source: src, Text: text, State: store.Backlog})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return task
+	}
+	warned, quiet := add("Rework internal/pager.go"), add("Rework internal/log.go")
+	want := "other work touches the files it names or changed already:\n  #7 Page once: internal/pager.go\n"
+	if out, err := execute(t, "start", warned.ID); err != nil || !strings.HasSuffix(out, "queued to run on kamar's server\n"+want) {
+		t.Errorf("start = %v\n%s", err, out)
+	}
+	if out, err := execute(t, "start", quiet.ID); err != nil || strings.Contains(out, "other work") {
+		t.Errorf("start of one on its own files = %v\n%s", err, out)
+	}
+	if out, err := execute(t, "add", "--repo", src, "--task", "Split internal/pager.go"); err != nil ||
+		!strings.HasSuffix(out, "\n"+strings.Replace(want, "  #7", "  task "+warned.ID+" (queued) Rework internal/pager.go: internal/pager.go\n  #7", 1)) {
+		t.Errorf("add = %v\n%s", err, out)
+	}
+	// One that starts on its own says it as it is added.
+	if out, err := execute(t, "add", "--repo", src, "--start", "auto", "--task", "Tidy internal/log.go"); err != nil ||
+		!strings.Contains(out, "other work") || !strings.Contains(out, "task "+quiet.ID+" (queued)") {
+		t.Errorf("add --start auto = %v\n%s", err, out)
+	}
+	if out, err := execute(t, "add", "--repo", src, "--start", "auto", "--after", quiet.ID, "--task", "Tidy internal/log.go"); err != nil ||
+		!strings.Contains(out, "after "+quiet.ID) || strings.Contains(out, "other work") {
+		t.Errorf("add --start auto --after = %v\n%s", err, out)
+	}
+	if out, err := execute(t, "add", "--repo", src, "--backlog", "--task", "Tidy internal/log.go"); err != nil || strings.Contains(out, "other work") {
+		t.Errorf("add --backlog = %v\n%s", err, out)
 	}
 }
 

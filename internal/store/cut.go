@@ -8,17 +8,11 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/17tayyy/kamar/internal/reason"
 )
-
-// WorkerStopped starts why a task's run ends when kamar worker, which ran it, is stopped while it runs, as by SIGTERM
-// when its computer shuts down or restarts, or when the cloud takes the machine back: its round in flight is cut, and
-// the computer that comes back goes on with it.
-const WorkerStopped = "kamar worker was stopped on "
-
-// WorkerStoppedByHand starts why a task's run ends when a person stops kamar worker and the tasks it runs with it, as
-// Ctrl-C does, or the desktop app's Cancel them and stop: the task ends cancelled, stopped from kamar's command line on
-// that computer, not by kamar on its own.
-const WorkerStoppedByHand = "kamar worker was stopped by hand on "
 
 // ComputerBack is what kamar tells a task's agent as it goes on after the computer running it stopped answering.
 const ComputerBack = "Kamar: the computer running you stopped answering before your last run finished, and it answers again. " +
@@ -100,13 +94,13 @@ func (c cutReport) untouched() bool {
 }
 
 // SecretStored starts what kamar tells a task that waited for a secret once the user stored it.
-const SecretStored = "Kamar: the user stored the secret "
+var SecretStored = reason.SecretStored.Text()
 
 // saidByPerson says whether what a cut run never heard, as unfinished has it, is something a person said, which a task
 // that starts anew would lose, and not only kamar telling it that the user moved it or stored its secret.
 func saidByPerson(unheard string) bool {
 	said := strings.TrimPrefix(strings.TrimPrefix(unheard, MovedOn), toldBefore)
-	return said != "" && !strings.HasPrefix(said, SecretStored)
+	return said != "" && !reason.Tells(said, reason.SecretStored)
 }
 
 // planReady is the factory's PlanReady, the verdict of a planner that made its task.
@@ -121,7 +115,7 @@ func startedAnew(last Reply) bool {
 // unfinished is what the cut run was to go on with, reply, when none of its rounds from the one it went on to, round as
 // Reply.Round counts it, heard it, as when it was cut before its agent started: the user's answer, or what kamar told
 // it, which the run that goes on is told again, so that it is not lost. Of a reply kamar gave as it had the task go on
-// before, it is what kamar kept in it so.
+// before, after a cut or a pause, it is what kamar kept in it so.
 func (c cutReport) unfinished(reply string, round int) string {
 	said := strings.TrimSpace(reply)
 	if said == "" {
@@ -133,7 +127,7 @@ func (c cutReport) unfinished(reply string, round int) string {
 			return ""
 		}
 	}
-	if strings.HasPrefix(said, ComputerBack) {
+	if strings.HasPrefix(said, ComputerBack) || strings.HasPrefix(said, PausedBack) {
 		_, kept, _ := strings.Cut(said, strings.TrimSpace(toldBefore))
 		return strings.TrimSpace(kept)
 	}
@@ -149,7 +143,7 @@ func (c cutReport) unfinished(reply string, round int) string {
 // no report nor reply, to start as a new one would; once, as startedAnew says. With no report, as its computer stopped
 // answering, it keeps its lease, as that run may go on there: StillRuns has it run again. One that cannot waits for a
 // person with a decision, saying why. It reports whether the task was still running so.
-func cutRun(tx execer, id string, report json.RawMessage, why, still string, args ...any) (bool, error) {
+func (s *Store) cutRun(tx execer, id string, report json.RawMessage, why, still string, args ...any) (bool, error) {
 	var had, reply, machine, ranOn string
 	err := tx.QueryRow(`SELECT report, reply, machine, ran_on FROM tasks WHERE id = ? AND state = ? AND worker != '' AND `+still,
 		append([]any{id, Running}, args...)...).Scan(&had, &reply, &machine, &ranOn)
@@ -184,7 +178,7 @@ func cutRun(tx execer, id string, report json.RawMessage, why, still string, arg
 	}
 	// queue has the task go back to the queue there, told reply, with set, SQL with its args, for its report and lease.
 	queue := func(reply, set string, args ...any) (bool, error) {
-		res, err := tx.Exec(`UPDATE tasks SET state = ?, reply = ?, error = '', stop_asked = '', stopped = '', finished_at = '', `+worked+`,
+		res, err := tx.Exec(`UPDATE tasks SET state = ?, reply = ?, error = '', stop_asked = '', stopped = '', finished_at = '', handed = '', `+worked+`,
 			`+set+`, `+toNext+` WHERE id = ? AND state = ?`,
 			slices.Concat([]any{Queued, reply, now}, args, []any{id, Running})...)
 		if n, err := rows(res, err); err != nil || n == 0 {
@@ -206,16 +200,23 @@ func cutRun(tx execer, id string, report json.RawMessage, why, still string, arg
 	}
 	res, err := tx.Exec(`UPDATE tasks SET state = ?, error = ?, finished_at = ?, reply = '', stopped = `+kamarStop+`, `+worked+`,
 		report = ?, `+keepsWorktree+` WHERE id = ? AND state = ?`,
-		NeedsHuman, why, now, PartWorker, now, why, now, waitsForPerson(report, why, machine, c, unheard), id, Running)
+		NeedsHuman, why, now, PartWorker, now, why, now, waitsForPerson(report, why, machine, c, unheard, s.writing()), id, Running)
 	n, err := rows(res, err)
-	return n > 0, err
+	if err != nil || n == 0 {
+		return false, err
+	}
+	return true, keepCost(tx, id)
 }
 
 // StillRuns has a task kamar queued to start anew, as the computer running it stopped answering, run there again as it
 // did, once that computer, by the device worker, says that run goes on or how it went: nothing of it is lost, and it
 // has not started anew. It reports whether it was so: not once the task started again, somebody stopped it or moved it
-// to another computer, or the run said it was stopped.
+// to another computer, or the run said it was stopped. One kamar queued again as its computer had not said it got it
+// runs there the same.
 func (s *Store) StillRuns(id, worker string) (bool, error) {
+	if ok, err := s.stillHas(id, worker); err != nil || ok {
+		return ok, err
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return false, err
@@ -250,12 +251,12 @@ func (s *Store) StillRuns(id, worker string) (bool, error) {
 // person with a decision instead: on how it goes on in its session on machine, when its agent left one there, with
 // unheard, what it was to go on with and never heard. As the factory's own decisions, it has no Question: its agent
 // asked nothing.
-func waitsForPerson(report json.RawMessage, why, machine string, c cutReport, unheard string) string {
+func waitsForPerson(report json.RawMessage, why, machine string, c cutReport, unheard string, w Writing) string {
 	r := map[string]json.RawMessage{}
 	if json.Unmarshal(report, &r) != nil || r == nil {
 		r = map[string]json.RawMessage{}
 	}
-	for k, v := range map[string]any{"NeedsHuman": true, "Why": why, "Decision": cutStop(why, machine, c, unheard)} {
+	for k, v := range map[string]any{"NeedsHuman": true, "Why": why, "Decision": cutStop(why, machine, c, unheard, w)} {
 		r[k], _ = json.Marshal(v)
 	}
 	delete(r, wentOn)
@@ -279,7 +280,7 @@ func (t Task) TakenBack() bool {
 // who cancels it or has it go on, or once kamar queued it again, the run that ended says nothing; but for one queued to
 // start anew, which StillRuns has run again.
 func HeardLate(t Task, state State, failure string) bool {
-	return t.TakenBack() && (state != Cancelled || strings.HasPrefix(failure, WorkerStoppedByHand))
+	return t.TakenBack() && (state != Cancelled || reason.Is(failure, reason.WorkerStoppedByHand))
 }
 
 // cutDecision is a decision of kamar's own, as factory.Decision reads it, for a task its computer cut that cannot go
@@ -302,43 +303,132 @@ type cutOption struct {
 // has it go on where it was.
 const CutGoOn = "Go on with what you were doing, from where you were, and end as you were asked to."
 
+// LostWorktree says, in a report's Lost, that the worktree in dir is gone from the computer that ran the task.
+func LostWorktree(dir string) string { return lostWorktree + dir + lostGone }
+
+const (
+	lostWorktree = "its worktree, "
+	lostGone     = ", is gone from the computer that ran it"
+	// LostNoWorktree says, in a report's Lost, that the computer that ran the task has no worktree of it.
+	LostNoWorktree = "it has no worktree on the computer that ran it"
+)
+
+// lostWords is what a report's Lost says, in Spanish when es says so; as it is when kamar does not write it now.
+func lostWords(lost string, es bool) string {
+	if !es {
+		return lost
+	}
+	if lost == LostNoWorktree {
+		return "no tiene worktree en el ordenador que lo ejecutaba"
+	}
+	dir, ok := strings.CutPrefix(lost, lostWorktree)
+	if dir, gone := strings.CutSuffix(dir, lostGone); ok && gone {
+		return "su worktree, " + dir + ", ya no está en el ordenador que lo ejecutaba"
+	}
+	return lost
+}
+
+// Writing is how kamar writes to the user: in Spanish, or in English, and with the times of Zone, UTC when nil.
+type Writing struct {
+	Spanish bool
+	Zone    *time.Location
+}
+
+func (w Writing) pick(en, es string) string {
+	if w.Spanish {
+		return es
+	}
+	return en
+}
+
+// why says a reason of kamar's to the user, or as it is when it is none.
+func (w Writing) why(why string) string {
+	said := reason.Words(why, w.Spanish, func(at string) string {
+		when, err := time.Parse(time.RFC3339, at)
+		if err != nil {
+			return at
+		}
+		zone := w.Zone
+		if zone == nil {
+			zone = time.UTC
+		}
+		return when.In(zone).Format("2006-01-02 15:04")
+	})
+	if said == "" {
+		return why
+	}
+	return said
+}
+
+// sentence is why as a sentence starts, unless it starts with a name: kamar's, or that of the computer.
+func sentence(why, machine string) string {
+	if strings.HasPrefix(why, "kamar") || machine != "" && strings.HasPrefix(why, machine) {
+		return why
+	}
+	first, n := utf8.DecodeRuneInString(why)
+	if n == 0 {
+		return why
+	}
+	return string(unicode.ToUpper(first)) + why[n:]
+}
+
+// writing is how kamar writes now, in English when nobody said.
+func (s *Store) writing() Writing {
+	if s.Writes == nil {
+		return Writing{}
+	}
+	return s.Writes()
+}
+
 // cutStop is the decision of a task cut for why on machine, c as kamar reads its report, that cannot go on by itself:
 // cut again in the round kamar had go on, which a person may have go on in its session, told again unheard, what it
-// was to go on with and never heard; or with nothing to go on from, which says what it was told so.
-func cutStop(why, machine string, c cutReport, unheard string) cutDecision {
-	where := "its computer"
-	if machine != "" {
-		where = machine
+// was to go on with and never heard; or with nothing to go on from, which says what it was told so. It is written as w
+// says, but for what its agent hears.
+func cutStop(why, machine string, c cutReport, unheard string, w Writing) cutDecision {
+	why = w.why(why)
+	if w.Spanish {
+		why = sentence(why, machine)
 	}
-	look := cutOption{Label: "I'll look at it myself", Effect: "The task waits as it is; its agent goes on only with what you tell it.", Do: "look"}
-	cancel := cutOption{Label: "Cancel the task", Effect: "The task ends cancelled, with its worktree and branch left as they are.", Do: "cancel"}
+	where := w.pick("its computer", "su ordenador")
+	if machine != "" {
+		where = clipRunes(machine, 80)
+	}
+	look := cutOption{Label: w.pick("I'll look at it myself", "Lo miro yo"),
+		Effect: w.pick("The work waits as it is; its agent goes on only with what you tell it.", "El trabajo espera como está; su agente solo sigue con lo que tú le digas."), Do: "look"}
+	cancel := cutOption{Label: w.pick("Cancel the work", "Cancelar el trabajo"),
+		Effect: w.pick("The work ends cancelled, with its worktree and branch left as they are.", "El trabajo acaba cancelado, y su worktree y su rama se quedan como están."), Do: "cancel"}
 	told, say := "", CutGoOn
 	if unheard != "" {
-		told = " It had not heard what it was told last: " + clipRunes(unheard, 200)
+		told = w.pick(" It had not heard what it was told last: ", " No había oído lo último que se le dijo: ") + clipRunes(strings.Join(strings.Fields(unheard), " "), 200)
 		say += toldBefore + unheard
 	}
 	switch {
 	case !c.session():
 		return cutDecision{
-			Question:    "The computer running it stopped before its agent started, so kamar has nothing to have it go on from. What now?",
+			Question: w.pick("The computer running it stopped before its agent started, so kamar has nothing to have it go on from. What now?",
+				"El ordenador que lo ejecutaba se paró antes de que empezara su agente, así que kamar no tiene desde dónde seguir. ¿Qué hacemos?"),
 			Context:     clipRunes(why+"."+told, 400),
 			Options:     []cutOption{look, cancel},
 			Recommended: 1,
 		}
 	case c.Lost != "":
 		return cutDecision{
-			Question:    "The computer running it stopped, and what its agent did there is gone. What now?",
-			Context:     clipRunes(why+"; "+c.Lost+", so going on with it takes a new task."+told, 400),
+			Question: w.pick("The computer running it stopped, and what its agent did there is gone. What now?",
+				"El ordenador que lo ejecutaba se paró, y lo que hizo allí su agente ya no está. ¿Qué hacemos?"),
+			Context:     clipRunes(why+"; "+lostWords(c.Lost, w.Spanish)+w.pick(", so going on with it takes new work.", ", así que para seguir hace falta un trabajo nuevo.")+told, 400),
 			Options:     []cutOption{look, cancel},
 			Recommended: 1,
 		}
 	}
 	return cutDecision{
-		Question: "The computer running it stopped again in the round kamar had go on by itself. How does the task go on?",
-		Context:  clipRunes(why+". kamar has a task go on by itself once a round; what its agent did is still on "+where+"."+told, 400),
+		Question: w.pick("The computer running it stopped again in the round kamar had go on by itself. How does the work go on?",
+			"El ordenador que lo ejecutaba se volvió a parar en la ronda con la que kamar ya había seguido solo. ¿Cómo sigue el trabajo?"),
+		Context: clipRunes(why+w.pick(". kamar has work go on by itself once a round; what its agent did is still on ",
+			". kamar sigue solo con un trabajo una vez por ronda; lo que hizo su agente sigue en ")+where+"."+told, 400),
 		Options: []cutOption{
-			{Label: "Go on where it was", Effect: fmt.Sprintf("Its agent goes on in its session on %s once that computer answers again.", where),
-				Do: "go_on", Say: say},
+			{Label: w.pick("Go on where it was", "Seguir donde estaba"),
+				Effect: fmt.Sprintf(w.pick("Its agent goes on in its session on %s once that computer answers again.", "Su agente sigue en su sesión en %s cuando ese ordenador vuelva a responder."), where),
+				Do:     "go_on", Say: say},
 			look,
 			cancel,
 		},

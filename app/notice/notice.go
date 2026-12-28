@@ -7,16 +7,20 @@ import (
 	"io"
 	"strings"
 	"sync"
+
+	"github.com/17tayyy/kamar/app/shell"
 )
 
 // Prefix starts the line of a notification on kamar worker's output; the rest of the line is the notification as JSON.
 const Prefix = "kamar-notice "
 
-// Notice is a system notification kamar worker hands the app.
+// Notice is a system notification kamar worker hands the app. Path is where in kamar what it is about is: none from a
+// worker of before, or when it is not one of kamar's.
 type Notice struct {
 	Title string `json:"title"`
 	Body  string `json:"body"`
 	Key   string `json:"key"`
+	Path  string `json:"path,omitempty"`
 }
 
 // Line is n as kamar worker writes it.
@@ -48,6 +52,9 @@ func (w *Writer) Write(p []byte) (int, error) {
 		if raw, ok := strings.CutPrefix(line, Prefix); ok {
 			var n Notice
 			if json.Unmarshal([]byte(raw), &n) == nil && n.Title != "" {
+				if !shell.Own(n.Path) {
+					n.Path = ""
+				}
 				shown = append(shown, n)
 			}
 		}

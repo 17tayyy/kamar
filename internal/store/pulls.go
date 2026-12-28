@@ -45,7 +45,7 @@ func (s *Store) SetVisibility(repo string, public bool) error {
 // TaskOnBranch is the id of the latest task whose report has its worktree on branch, or "" when none has.
 func (s *Store) TaskOnBranch(branch string) (string, error) {
 	var id string
-	err := s.db.QueryRow(`SELECT id FROM tasks WHERE CASE WHEN json_valid(report) THEN json_extract(report, '$.Worktree.Branch') END = ?
+	err := s.read.QueryRow(`SELECT id FROM tasks WHERE CASE WHEN json_valid(report) THEN json_extract(report, '$.Worktree.Branch') END = ?
 		ORDER BY created_at DESC LIMIT 1`, branch).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
@@ -55,7 +55,7 @@ func (s *Store) TaskOnBranch(branch string) (string, error) {
 
 // Visibilities says, by "owner/name", which repositories are "public" and which "private", as far as kamar knows.
 func (s *Store) Visibilities() (map[string]string, error) {
-	rows, err := s.db.Query(`SELECT repo, visibility FROM synced WHERE visibility != ''`)
+	rows, err := s.read.Query(`SELECT repo, visibility FROM synced WHERE visibility != ''`)
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +99,7 @@ func (s *Store) SetBrief(repo string, number int, sha string, brief json.RawMess
 
 // GetPull returns one pull request.
 func (s *Store) GetPull(repo string, number int) (Pull, error) {
-	p, err := scanPull(s.db.QueryRow(`SELECT `+pullColumns+` FROM pulls WHERE repo = ? AND number = ?`, repo, number))
+	p, err := scanPull(s.read.QueryRow(`SELECT `+pullColumns+` FROM pulls WHERE repo = ? AND number = ?`, repo, number))
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, fmt.Errorf("%w: %s#%d", ErrNotFound, repo, number)
 	}
@@ -109,7 +109,7 @@ func (s *Store) GetPull(repo string, number int) (Pull, error) {
 // Pulls returns the pull requests kamar follows, of one repository or of all when repo is empty, the most recently
 // updated first; open only, when asked.
 func (s *Store) Pulls(repo string, openOnly bool, limit int) ([]Pull, error) {
-	rows, err := s.db.Query(`SELECT `+pullColumns+` FROM pulls WHERE (? = '' OR repo = ?) ORDER BY updated_at DESC LIMIT ?`, repo, repo, limit*4+50)
+	rows, err := s.read.Query(`SELECT `+pullColumns+` FROM pulls WHERE (? = '' OR repo = ?) ORDER BY updated_at DESC LIMIT ?`, repo, repo, limit*4+50)
 	if err != nil {
 		return nil, err
 	}
@@ -127,11 +127,70 @@ func (s *Store) Pulls(repo string, openOnly bool, limit int) ([]Pull, error) {
 	return out, rows.Err()
 }
 
+// OpenPulls returns the open pull requests of a repository, by number.
+func (s *Store) OpenPulls(repo string) ([]Pull, error) {
+	return many(s.read, `SELECT `+pullColumns+` FROM pulls WHERE repo = ? AND json_extract(pull, '$.state') = 'open' ORDER BY number`, scanPull, repo)
+}
+
+// EveryOpenPull returns the open pull requests of every repository, the most recently updated first.
+func (s *Store) EveryOpenPull() ([]Pull, error) {
+	return many(s.read, `SELECT `+pullColumns+` FROM pulls WHERE json_extract(pull, '$.state') = 'open' ORDER BY updated_at DESC`, scanPull)
+}
+
+// ClosedPulls returns the pull requests closed without merging, the most recently updated first.
+func (s *Store) ClosedPulls() ([]Pull, error) {
+	return many(s.read, `SELECT `+pullColumns+` FROM pulls WHERE json_extract(pull, '$.state') != 'open' AND json_extract(pull, '$.merged') IS NULL
+		ORDER BY updated_at DESC`, scanPull)
+}
+
+// MergedAt is a merged pull request in the order they went in.
+type MergedAt struct {
+	At     time.Time
+	Repo   string
+	Number int
+}
+
+// MergedPulls returns up to limit of the pull requests merged before one, or of all without it, the last to go in first.
+func (s *Store) MergedPulls(before MergedAt, limit int) ([]Pull, error) {
+	const at = `julianday(json_extract(pull, '$.merged'))`
+	where, args := `json_extract(pull, '$.merged') IS NOT NULL`, []any{}
+	if !before.At.IsZero() {
+		where += ` AND (` + at + `, repo, number) < (julianday(?), ?, ?)`
+		args = append(args, before.At.UTC().Format(time.RFC3339Nano), before.Repo, before.Number)
+	}
+	return many(s.read, `SELECT `+pullColumns+` FROM pulls WHERE `+where+` ORDER BY `+at+` DESC, repo DESC, number DESC LIMIT ?`, scanPull, append(args, limit)...)
+}
+
+// PullNames returns the repositories and the authors of the pull requests kamar keeps, in order.
+func (s *Store) PullNames() (repos, authors []string, err error) {
+	name := func(row scanner) (string, error) {
+		var n string
+		return n, row.Scan(&n)
+	}
+	if repos, err = many(s.read, `SELECT DISTINCT repo FROM pulls ORDER BY lower(repo)`, name); err != nil {
+		return nil, nil, err
+	}
+	authors, err = many(s.read, `SELECT DISTINCT json_extract(pull, '$.author') AS author FROM pulls WHERE author != '' ORDER BY lower(author)`, name)
+	return repos, authors, err
+}
+
+// TaskPullAuthor is who signs the pull requests of kamar's tasks, by the last one; empty when there is none.
+func (s *Store) TaskPullAuthor() (string, error) {
+	var author string
+	// The last one is found first, for the rest not to be read as JSON.
+	err := s.read.QueryRow(`SELECT coalesce(json_extract(pull, '$.author'), '') FROM pulls
+		WHERE rowid = (SELECT rowid FROM pulls WHERE task_id != '' ORDER BY updated_at DESC LIMIT 1)`).Scan(&author)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return author, err
+}
+
 // PullsSince returns the pull requests that are open, or were opened, merged or updated from since on, the most
 // recently updated first. It may also return a few of a moment before since: who reads them compares the times.
 func (s *Store) PullsSince(since time.Time, limit int) ([]Pull, error) {
 	at := fromStamp(since)
-	rows, err := s.db.Query(`SELECT `+pullColumns+` FROM pulls WHERE json_extract(pull, '$.state') = 'open' OR updated_at >= ?
+	rows, err := s.read.Query(`SELECT `+pullColumns+` FROM pulls WHERE json_extract(pull, '$.state') = 'open' OR updated_at >= ?
 		OR julianday(json_extract(pull, '$.created')) >= julianday(?) OR julianday(json_extract(pull, '$.merged')) >= julianday(?)
 		ORDER BY updated_at DESC LIMIT ?`, at, at, at, limit)
 	if err != nil {
@@ -185,7 +244,7 @@ func (s *Store) ReleasesSince(since time.Time, limit int) ([]Release, error) {
 }
 
 func (s *Store) releases(repo, since string, limit int) ([]Release, error) {
-	rows, err := s.db.Query(`SELECT repo, name, sha, at, pulls, notes FROM releases WHERE (? = '' OR repo = ?) AND at >= ?
+	rows, err := s.read.Query(`SELECT repo, name, sha, at, pulls, notes FROM releases WHERE (? = '' OR repo = ?) AND at >= ?
 		ORDER BY at DESC, name DESC LIMIT ?`, repo, repo, since, limit)
 	if err != nil {
 		return nil, err
@@ -204,7 +263,7 @@ func (s *Store) releases(repo, since string, limit int) ([]Release, error) {
 
 // GetRelease returns one release of a repository, by its name.
 func (s *Store) GetRelease(repo, name string) (Release, error) {
-	r, err := scanRelease(s.db.QueryRow(`SELECT repo, name, sha, at, pulls, notes FROM releases WHERE repo = ? AND name = ?`, repo, name))
+	r, err := scanRelease(s.read.QueryRow(`SELECT repo, name, sha, at, pulls, notes FROM releases WHERE repo = ? AND name = ?`, repo, name))
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, fmt.Errorf("%w: release %s of %s", ErrNotFound, name, repo)
 	}
@@ -233,7 +292,7 @@ func (s *Store) SetReleaseNotes(repo, name string, notes json.RawMessage) error 
 // Synced is when kamar last read a repository's pull requests; zero before the first time.
 func (s *Store) Synced(repo string) (time.Time, error) {
 	var at string
-	err := s.db.QueryRow(`SELECT at FROM synced WHERE repo = ?`, repo).Scan(&at)
+	err := s.read.QueryRow(`SELECT at FROM synced WHERE repo = ?`, repo).Scan(&at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return time.Time{}, nil
 	}

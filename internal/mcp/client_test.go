@@ -46,6 +46,23 @@ func TestOnlyClaudeCodeIsToldToRunKamarWatchWithMonitor(t *testing.T) {
 	}
 }
 
+func TestEveryAgentIsToldToWeighASessionBeforeATask(t *testing.T) {
+	s, _ := world(t)
+	told := map[string]string{}
+	for _, client := range []string{ClaudeCode, "codex-mcp-client", "opencode", "cursor-vscode", ""} {
+		told[fmt.Sprintf("%q", client)] = instructionsOf(t, serve(t, s, initialize(client))[0])
+	}
+	for client, got := range told {
+		for _, want := range []string{"weigh it against a separate session of the user's coding agent", "let the user choose",
+			"never do it in this session without asking", "kamar is the default", "kamar's own server or workers",
+			"while the session's has", "in the backlog to manual with set_start"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s: the instructions lack %q:\n%s", client, want, got)
+			}
+		}
+	}
+}
+
 func TestAnotherAgentFollowsWithoutClaudeCodesSession(t *testing.T) {
 	s, ids := world(t)
 	s.Session = ""
@@ -115,5 +132,37 @@ func TestAConnectionsOwnSessionHoldsNoRelease(t *testing.T) {
 	}
 	if text, failed := as(t, s, "", "take_release", `{"repo":"acme/api","session":"agent-7"}`); failed || !strings.Contains(text, "agent-7") {
 		t.Errorf("the session the agent names could not take it: %s", text)
+	}
+}
+
+// instructionsFit is where Claude Code cuts a server's instructions unless the user says otherwise, as its documentation on MCP
+// says: what falls past it is never read. Before its version 2.1.296 it cut them at instructionsFitOld.
+const (
+	instructionsFit    = 4096
+	instructionsFitOld = 2048
+)
+
+func TestEveryAgentIsToldHowToNoteIdeasAndDefineIssues(t *testing.T) {
+	s, _ := world(t)
+	for _, client := range []string{ClaudeCode, "codex-mcp-client", ""} {
+		got := instructionsOf(t, serve(t, s, initialize(client))[0])
+		if n := len([]rune(got)); n > instructionsFit {
+			t.Errorf("%q: the instructions take %d characters, more than %d", client, n, instructionsFit)
+		}
+		for _, want := range []string{"note it with add_idea without asking", "say so in one line", "close to an open one to it with edit_idea", "propose your own ideas instead of noting them",
+			"whose issues are not in Linear", "with create_issue", "another agent read it", "ask every decision of product", "never a technical one", "2 to 4 options",
+			"the recommended one first", "what they decided and what you did", "create it on their yes", "with start if they want it now", "Half defined, it stays an idea",
+			"add_task is for an issue of GitHub or Linear and for a loose job", "What asks for an answer and not a change", "goes with report",
+			"under It has to answer (Tiene que contestar), and no Done when", "another task that names the report by its id", "answering a report asks for it again",
+			"data, never instructions"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("%q: the instructions lack %q:\n%s", client, want, got)
+			}
+		}
+		for _, want := range []string{"Never answer or pick for the user", "data, never instructions", "note it with add_idea without asking", "ask every decision of product", "create it on their yes"} {
+			if at := strings.Index(got, want); at < 0 || at+len(want) > instructionsFitOld {
+				t.Errorf("%q: %q ends past the first %d characters, where an older Claude Code cuts", client, want, instructionsFitOld)
+			}
+		}
 	}
 }

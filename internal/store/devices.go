@@ -50,7 +50,7 @@ func (s *Store) StartPairing(name string) (Pairing, error) {
 		return Pairing{}, err
 	}
 	var waiting int
-	if err := s.db.QueryRow(`SELECT count(*) FROM pairings WHERE token = ''`).Scan(&waiting); err != nil {
+	if err := s.read.QueryRow(`SELECT count(*) FROM pairings WHERE token = ''`).Scan(&waiting); err != nil {
 		return Pairing{}, err
 	}
 	if waiting >= MaxWaiting {
@@ -89,7 +89,7 @@ func (s *Store) pairing(given string) (Pairing, string, error) {
 	}
 	var p Pairing
 	var created, token string
-	err := s.db.QueryRow(`SELECT id, code, name, created_at, token FROM pairings WHERE code = ?`, c).Scan(&p.ID, &p.Code, &p.Name, &created, &token)
+	err := s.read.QueryRow(`SELECT id, code, name, created_at, token FROM pairings WHERE code = ?`, c).Scan(&p.ID, &p.Code, &p.Name, &created, &token)
 	p.Created = parse(created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, "", fmt.Errorf("no device waits with the code %s", given)
@@ -128,7 +128,7 @@ func (s *Store) ApprovePairing(given string) (Device, error) {
 // ClaimPairing gives a paired device its token, once: ErrPending until the user approves it.
 func (s *Store) ClaimPairing(id string) (string, error) {
 	var created, token string
-	err := s.db.QueryRow(`SELECT created_at, token FROM pairings WHERE id = ?`, id).Scan(&created, &token)
+	err := s.read.QueryRow(`SELECT created_at, token FROM pairings WHERE id = ?`, id).Scan(&created, &token)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return "", errors.New("no such pairing: start again")
@@ -148,7 +148,7 @@ func (s *Store) ClaimPairing(id string) (string, error) {
 func (s *Store) DeviceByToken(token string) (Device, error) {
 	var d Device
 	var created, seen string
-	err := s.db.QueryRow(`SELECT id, name, created_at, seen_at FROM devices WHERE token_hash = ?`, hash(token)).Scan(&d.ID, &d.Name, &created, &seen)
+	err := s.read.QueryRow(`SELECT id, name, created_at, seen_at FROM devices WHERE token_hash = ?`, hash(token)).Scan(&d.ID, &d.Name, &created, &seen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, errors.New("no device holds this token")
 	}
@@ -165,7 +165,7 @@ func (s *Store) DeviceByToken(token string) (Device, error) {
 
 // Devices returns the paired devices, the latest paired first.
 func (s *Store) Devices() ([]Device, error) {
-	return many(s.db, `SELECT id, name, created_at, seen_at FROM devices ORDER BY created_at DESC, rowid DESC`, func(row scanner) (Device, error) {
+	return many(s.read, `SELECT id, name, created_at, seen_at FROM devices ORDER BY created_at DESC, rowid DESC`, func(row scanner) (Device, error) {
 		var d Device
 		var created, seen string
 		err := row.Scan(&d.ID, &d.Name, &created, &seen)
@@ -174,14 +174,29 @@ func (s *Store) Devices() ([]Device, error) {
 	})
 }
 
-// RemoveDevice unpairs a device: its token stops working, and it gets no more notifications.
+// RemoveDevice unpairs a device: its token stops working, and it gets no more notifications. What kamar stopped on the
+// computer it was goes too.
 func (s *Store) RemoveDevice(id string) error {
+	machine, err := s.machineOfDevice(id)
+	if err != nil {
+		return err
+	}
 	res, err := s.db.Exec(`DELETE FROM devices WHERE id = ?`, id)
 	if err := affected(res, err, fmt.Errorf("no such device: %s", id)); err != nil {
 		return err
 	}
 	_, err = s.db.Exec(`DELETE FROM subscriptions WHERE device = ?`, id)
-	return err
+	return errors.Join(err, s.dropAlertsOn(machine))
+}
+
+// machineOfDevice is the name of the computer a paired device is, empty when it is none.
+func (s *Store) machineOfDevice(id string) (string, error) {
+	var machine string
+	err := s.db.QueryRow(`SELECT machine FROM devices WHERE id = ?`, id).Scan(&machine)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return machine, err
 }
 
 func secret(n int) string {
@@ -241,8 +256,13 @@ const UpdateGone = 10 * time.Minute
 const MachineGone = time.Minute
 
 // SetMachine records that the paired device is kamar on the computer called name, running up to slots tasks at once,
-// and that it just asked for work. A computer's name belongs to one device: another that took it gives it up.
+// and that it just asked for work. A computer's name belongs to one device: another that took it gives it up. What kamar
+// stopped on it under another name goes with that name.
 func (s *Store) SetMachine(device, name string, slots int) error {
+	was, err := s.machineOfDevice(device)
+	if err != nil {
+		return err
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -255,7 +275,10 @@ func (s *Store) SetMachine(device, name string, slots int) error {
 	if err := affected(res, err, fmt.Errorf("no such device: %s", device)); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil || was == name {
+		return err
+	}
+	return s.dropAlertsOn(was)
 }
 
 // SetMachineVersion records the version of kamar the paired device runs.
@@ -283,7 +306,7 @@ func (s *Store) Outdated(device, version string, now time.Time) (time.Time, erro
 		return time.Time{}, err
 	}
 	var at string
-	if err := s.db.QueryRow(`SELECT outdated_at FROM devices WHERE id = ?`, device).Scan(&at); err != nil {
+	if err := s.read.QueryRow(`SELECT outdated_at FROM devices WHERE id = ?`, device).Scan(&at); err != nil {
 		return time.Time{}, err
 	}
 	return parse(at), nil
@@ -314,39 +337,104 @@ func (s *Store) SetMachineMemory(device, memory string) (bool, error) {
 }
 
 // MachineSettings are how a computer of the user's runs tasks as Settings say, over its worker.yaml: how many at once,
-// and the most memory they take together, such as 10G, or none when empty.
+// and the most memory they take together, such as 10G, or none when empty. OwnSlots and OwnMemory say that Settings say
+// nothing of that one, which stays as its worker.yaml says.
 type MachineSettings struct {
-	Slots  int    `json:"slots"`
-	Memory string `json:"memory"`
+	Slots     int    `json:"slots"`
+	Memory    string `json:"memory"`
+	OwnSlots  bool   `json:"own_slots,omitempty"`
+	OwnMemory bool   `json:"own_memory,omitempty"`
+}
+
+// Over is ms with what it says nothing of as slots and memory, which are how the computer runs tasks now.
+func (ms MachineSettings) Over(slots int, memory string) MachineSettings {
+	if ms.OwnSlots {
+		ms.Slots = slots
+	}
+	if ms.OwnMemory {
+		ms.Memory = memory
+	}
+	return ms
 }
 
 // MachineSettingsOf returns what Settings say of the computer called name, if they say anything.
 func (s *Store) MachineSettingsOf(name string) (MachineSettings, bool, error) {
 	var ms MachineSettings
-	err := s.db.QueryRow(`SELECT slots, memory FROM machine_settings WHERE name = ?`, name).Scan(&ms.Slots, &ms.Memory)
+	err := s.read.QueryRow(`SELECT slots, memory, own_slots, own_memory FROM machine_settings WHERE name = ?`, name).
+		Scan(&ms.Slots, &ms.Memory, &ms.OwnSlots, &ms.OwnMemory)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ms, false, nil
 	}
 	return ms, err == nil, err
 }
 
-// SetMachineSettings keeps what Settings say of the computer called name.
-func (s *Store) SetMachineSettings(name string, ms MachineSettings) error {
-	_, err := s.db.Exec(`INSERT INTO machine_settings (name, slots, memory) VALUES (?, ?, ?)
-		ON CONFLICT(name) DO UPDATE SET slots = excluded.slots, memory = excluded.memory`, name, ms.Slots, ms.Memory)
+// ChangeMachineSettings keeps only what comes, slots or memory, of what Settings say of the computer called name. The
+// other stays as they said it or, when they said nothing, as its worker.yaml does.
+func (s *Store) ChangeMachineSettings(name string, slots *int, memory *string) error {
+	ms := MachineSettings{OwnSlots: slots == nil, OwnMemory: memory == nil}
+	if slots != nil {
+		ms.Slots = *slots
+	}
+	if memory != nil {
+		ms.Memory = *memory
+	}
+	_, err := s.db.Exec(`INSERT INTO machine_settings (name, slots, memory, own_slots, own_memory) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(name) DO UPDATE SET
+			slots = CASE WHEN excluded.own_slots THEN slots ELSE excluded.slots END, own_slots = own_slots AND excluded.own_slots,
+			memory = CASE WHEN excluded.own_memory THEN memory ELSE excluded.memory END, own_memory = own_memory AND excluded.own_memory`,
+		name, ms.Slots, ms.Memory, ms.OwnSlots, ms.OwnMemory)
 	return err
 }
 
 // ForgetMachineSettings drops what Settings say of the computer called name, which then runs tasks as its worker.yaml
-// says.
+// says. Until it was told so and asks again, how it runs them is what was forgotten: GoingBack says it.
 func (s *Store) ForgetMachineSettings(name string) error {
-	_, err := s.db.Exec(`DELETE FROM machine_settings WHERE name = ?`, name)
+	res, err := s.db.Exec(`DELETE FROM machine_settings WHERE name = ?`, name)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return err
+	}
+	return s.SetFlag(goingBack(name), newID())
+}
+
+// goingBack is the flag that keeps, by computer, that what Settings said of it was forgotten: an id of that time until
+// the computer is told, and told until it asks again.
+func goingBack(machine string) string { return "going-back:" + machine }
+
+const toldBack = "told"
+
+// GoingBack says whether the computer called name has yet to say how it runs tasks by its own worker.yaml, since what
+// Settings said of it was forgotten; untold is the time it was, for ToldBack, while the computer was not told.
+func (s *Store) GoingBack(name string) (going bool, untold string, err error) {
+	v, _, err := s.Flag(goingBack(name))
+	if v == toldBack {
+		return true, "", err
+	}
+	return v != "", v, err
+}
+
+// ToldBack keeps that the computer called name was told what was forgotten at untold, unless more was since.
+func (s *Store) ToldBack(name, untold string) error {
+	_, err := s.db.Exec(`UPDATE flags SET value = ?, updated_at = ? WHERE name = ? AND value = ?`, toldBack, stamp(time.Now()), goingBack(name), untold)
 	return err
+}
+
+// WentBack keeps that the computer called name, told already, asked again: what it says now is its own. It reports
+// whether that changed.
+func (s *Store) WentBack(name string) (bool, error) {
+	res, err := s.db.Exec(`UPDATE flags SET value = '', updated_at = ? WHERE name = ? AND value = ?`, stamp(time.Now()), goingBack(name), toldBack)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
 // Machines returns the user's computers that run tasks, by name.
 func (s *Store) Machines() ([]Machine, error) {
-	return many(s.db, `SELECT machine, id, slots, worked_at, version, updating, memory FROM devices WHERE machine != '' ORDER BY machine`, func(row scanner) (Machine, error) {
+	return many(s.read, `SELECT machine, id, slots, worked_at, version, updating, memory FROM devices WHERE machine != '' ORDER BY machine`, func(row scanner) (Machine, error) {
 		var m Machine
 		var seen string
 		err := row.Scan(&m.Name, &m.Device, &m.Slots, &seen, &m.Version, &m.Updating, &m.Memory)

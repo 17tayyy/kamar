@@ -137,3 +137,67 @@ func TestProposalsAreShortInTheStatusAndDecidedOnlyAsTold(t *testing.T) {
 		t.Error("decided a proposal twice")
 	}
 }
+
+func TestAnIssueShowsTheNoteThatGoesWithIt(t *testing.T) {
+	s, ids := world(t)
+	note := learnedNote(t, "sent-is-queued", "A message marked sent was only queued", "BODY-OF-SENT")
+	p, err := s.Store.Propose(store.Proposal{Why: "A defect", Items: []store.Item{{Kind: store.ItemIssue, Target: ids["done"], Title: "Mark a message sent once it is",
+		Body: "It is marked when it is queued.", Team: "OPS", Shelf: note.Shelf, Note: note.Note}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for whole, says := range map[string]string{"false": "", "true": "A message marked sent was only queued"} {
+		var v statusView
+		callOK(t, s, "status", `{"whole":`+whole+`}`, &v)
+		if len(v.Proposals) != 1 {
+			t.Fatalf("proposals waiting = %+v", v.Proposals)
+		}
+		it := v.Proposals[0].Items[0]
+		if it.Kind != store.ItemIssue || it.Title != "Mark a message sent once it is" || it.Team != "OPS" || it.WithNote == nil ||
+			*it.WithNote != (withNote{Name: "sent-is-queued", Description: says, Shelf: "me"}) {
+			t.Errorf("status whole=%s shows the issue as %+v, with the note %+v", whole, it, it.WithNote)
+		}
+	}
+	if text, _ := call(t, s, "status", `{"whole":true}`); strings.Contains(text, "BODY-OF-SENT") {
+		t.Errorf("status carries the text of the note:\n%s", text)
+	}
+	var got proposalView
+	callOK(t, s, "get_proposal", `{"id":"`+p.ID+`"}`, &got)
+	if it := got.Items[0]; it.Title != "Mark a message sent once it is" || it.Body != "It is marked when it is queued." || !strings.Contains(it.Note, "BODY-OF-SENT") {
+		t.Errorf("get_proposal shows %+v", it)
+	}
+}
+
+func TestTheOneProposalOfATaskShowsTheUserOnlyWhatTheyDecide(t *testing.T) {
+	s, ids := world(t)
+	note := learnedNote(t, "sent-is-queued", "A message marked sent was only queued", "BODY-OF-SENT")
+	p, err := s.Store.ReplacePending(store.Proposal{Task: ids["done"], Why: "What task learned", Items: []store.Item{
+		{Kind: store.ItemIssue, Target: ids["done"], Title: "Mark a message sent once it is", Team: "OPS", Shelf: note.Shelf, Note: note.Note},
+		{Kind: store.ItemTask, Target: ids["done"], Task: "A lint that fails on a bare retry"},
+		learnedNote(t, "retry-budget", "Retries share one budget", "BODY-OF-RETRY")}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v statusView
+	callOK(t, s, "status", `{}`, &v)
+	if len(v.Proposals) != 1 || len(v.Proposals[0].Items) != 2 || v.Proposals[0].Items[0].WithNote == nil || v.Proposals[0].Items[1].N != 2 {
+		t.Errorf("status shows what waits as %+v", v.Proposals)
+	}
+	var got proposalView
+	callOK(t, s, "get_proposal", `{"id":"`+p.ID+`"}`, &got)
+	if len(got.Items) != 3 || !strings.Contains(got.Items[0].Note, "BODY-OF-SENT") || !strings.Contains(got.Items[2].Note, "BODY-OF-RETRY") {
+		t.Errorf("get_proposal shows %+v", got.Items)
+	}
+	if got.Items[0].ForReviewer || got.Items[1].ForReviewer || !got.Items[2].ForReviewer {
+		t.Errorf("get_proposal does not mark the reviewer's note alone: %+v", got.Items)
+	}
+	s.Decide = (&strange.Strange{Store: s.Store, Config: s.Config}).Decide
+	if text, failed := call(t, s, "decide_proposal", `{"id":"`+p.ID+`","decision":"approve","items":[3]}`); !failed || !strings.Contains(text, "its reviewer settles") {
+		t.Errorf("approving only the reviewer's note: %s", text)
+	}
+	leavesNotes(s)
+	callOK(t, s, "status", `{}`, &v)
+	if len(v.Proposals) != 1 || len(v.Proposals[0].Items) != 3 {
+		t.Errorf("with review_notes off status shows what waits as %+v", v.Proposals)
+	}
+}

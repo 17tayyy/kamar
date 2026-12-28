@@ -71,7 +71,7 @@ func (s *Store) AskMergeCheck(task, machine string, ask json.RawMessage, mark st
 
 // MergeCheckOf is the check of a task's pull request left to a computer, waiting, running or ended, when there is one.
 func (s *Store) MergeCheckOf(task string) (MergeCheck, bool, error) {
-	c, err := scanMergeCheck(s.db.QueryRow(`SELECT `+mergeCheckColumns+` FROM merge_checks WHERE task = ?`, task))
+	c, err := scanMergeCheck(s.read.QueryRow(`SELECT `+mergeCheckColumns+` FROM merge_checks WHERE task = ?`, task))
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, false, nil
 	}
@@ -93,7 +93,7 @@ func (s *Store) DropMergeCheckOf(task string) error {
 
 // MergeCheckTasks are the tasks whose pull requests have a check left to a computer.
 func (s *Store) MergeCheckTasks() ([]string, error) {
-	return many(s.db, `SELECT task FROM merge_checks ORDER BY id`, func(row scanner) (string, error) {
+	return many(s.read, `SELECT task FROM merge_checks ORDER BY id`, func(row scanner) (string, error) {
 		var task string
 		return task, row.Scan(&task)
 	})

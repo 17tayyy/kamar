@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -210,27 +211,87 @@ func pathInBranch(cited, worktree string) string {
 	return strings.TrimPrefix(name, "./")
 }
 
+// differs says the reply gave a work map or a list of what the change removes that says something else than those the
+// last review of rounds read, which may be all a finding asks for: another point done or not done, or another thing
+// removed. The agent writes both again each round, so the lines it cites and its reasons do not count.
+func (w workSaid) differs(rounds []Round, points []string) bool {
+	var read Round
+	for _, rd := range rounds {
+		if rd.Review != nil && rd.Work != nil {
+			read = rd
+		}
+	}
+	if read.Work == nil {
+		return w.Map != nil || w.listed()
+	}
+	done := func(p WorkPoint) bool { return p.NotDone == "" && len(p.Where) > 0 }
+	if w.Map != nil {
+		for i := range points {
+			if i >= len(read.Work) || done(w.Map[i+1]) != done(read.Work[i]) {
+				return true
+			}
+		}
+	}
+	return w.listed() && !slices.Equal(things(w.Removes), things(read.Removes))
+}
+
+// moreShortcuts says an agent declares more shortcuts in said than the last review of rounds read, which may be all a
+// finding asks for. It words them anew each round, so only how many they are counts.
+func moreShortcuts(rounds []Round, said string) bool {
+	read := ""
+	for _, rd := range rounds {
+		if rd.Review != nil {
+			read = rd.Shortcuts
+		}
+	}
+	return countShortcuts(said) > countShortcuts(read)
+}
+
+func countShortcuts(said string) int {
+	n := 0
+	for _, s := range strings.Split(said, ";") {
+		if !noShortcuts(s) {
+			n++
+		}
+	}
+	return n
+}
+
+// things are what a list of removals names, in order and once each, without why: "- thing: why".
+func things(removes []string) []string {
+	var out []string
+	for _, r := range removes {
+		name, _, _ := strings.Cut(r, ": ")
+		out = append(out, plain(strings.Trim(strings.ReplaceAll(name, "`", ""), " *_.:")))
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
 // undone is what a round's work map and its list of what the change removes lack: each point the map does not cover,
 // each file:line it cites that is not a line the branch's diff adds or changes, which leaves its point not done, and
-// the list when the agent gave none.
-func undone(work []WorkPoint, listed bool, changed map[string][]repo.Lines) []string {
+// the list when the agent gave none; in Spanish when es says so.
+func undone(work []WorkPoint, listed bool, changed map[string][]repo.Lines, es bool) []string {
 	var lacks []string
 	for i, p := range work {
 		if p.NotDone != "" {
 			continue
 		}
 		if len(p.Where) == 0 {
-			lacks = append(lacks, fmt.Sprintf("what to do, point %d, %q: the map says neither where your change does it, as file:line, nor why you did not", i+1, p.Point))
+			lacks = append(lacks, fmt.Sprintf(pick(es, "what to do, point %d, %q: the map says neither where your change does it, as file:line, nor why you did not",
+				"qué hacer, punto %d, %q: el mapa no dice dónde lo hace el cambio, como archivo:línea, ni por qué no se hizo"), i+1, p.Point))
 			continue
 		}
 		for _, w := range p.Where {
 			if !inDiff(w, changed) {
-				lacks = append(lacks, fmt.Sprintf("what to do, point %d, %q: %s is not a line the branch's diff adds or changes, so the point counts as not done", i+1, p.Point, w))
+				lacks = append(lacks, fmt.Sprintf(pick(es, "what to do, point %d, %q: %s is not a line the branch's diff adds or changes, so the point counts as not done",
+					"qué hacer, punto %d, %q: %s no es una línea que el diff de la rama añada o cambie, así que el punto cuenta como no hecho"), i+1, p.Point, w))
 			}
 		}
 	}
 	if !listed {
-		lacks = append(lacks, "what your change removes: the reply has no "+removedMarker+" list, with each thing it removes that existed and why, or \"- nothing\"")
+		lacks = append(lacks, pick(es, "what your change removes: the reply has no "+removedMarker+" list, with each thing it removes that existed and why, or \"- nothing\"",
+			"lo que quita el cambio: la respuesta no trae la lista "+removedMarker+", con cada cosa que existía y quita, y por qué, o «- nothing»"))
 	}
 	return lacks
 }

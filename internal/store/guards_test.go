@@ -32,8 +32,7 @@ func TestAGuardSaysWhatItNeeds(t *testing.T) {
 	if got, err = s.AddGuard(ci); err != nil || got.Cap != DefaultCICap || strings.Join(got.Repos, ",") != "/a,/b" {
 		t.Fatalf("ci = %+v, %v", got, err)
 	}
-	got.Name, got.On = "Main", false
-	if err := s.UpdateGuard(got); err != nil {
+	if _, err := s.ChangeGuard(got.ID, func(g *Guard) error { g.Name, g.On = "Main", false; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if back, err := s.GetGuard("main"); err != nil || back.On || back.ID != got.ID || !back.Watches("/a") || back.Watches("/c") {

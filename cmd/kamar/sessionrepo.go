@@ -16,7 +16,9 @@ import (
 	"github.com/17tayyy/wong/memory/hook"
 	"github.com/spf13/cobra"
 
+	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/remote"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 	"github.com/17tayyy/kamar/plugin"
 )
 
@@ -88,7 +90,7 @@ func describeRepo(info remote.SessionRepo, reached bool) string {
 			fmt.Fprintf(&b, "kamar keeps secrets for it (%s), which this session could not get. ", strings.Join(names, ", "))
 		}
 	}
-	b.WriteString("When you need a secret it lacks, ask the user to add it in kamar (Settings, Repositories, Secrets), " +
+	b.WriteString("When you need a secret it lacks, ask the user to add it in kamar (Settings, Projects, Keys), " +
 		"never to paste it into this conversation.\n")
 	return b.String()
 }
@@ -329,17 +331,65 @@ func describeRepos(dir string, repos []folderRepo) string {
 	return b.String()
 }
 
+// forTask says whether kamar runs for a task's agent, setup or gates rather than for the user, by what only their
+// environment has.
+func forTask() bool {
+	return slices.ContainsFunc(os.Environ(), func(kv string) bool {
+		k, v, _ := strings.Cut(kv, "=")
+		return v != "" && slices.Contains([]string{factory.EvidenceEnv, "KAMAR_WORKTREE", "KAMAR_TASK"}, k) ||
+			strings.HasPrefix(v, secretproxy.MarkerPrefix)
+	})
+}
+
+// mayChange refuses a task a change to the secrets of a repository that has any with hosts.
+func mayChange(ctx context.Context, k keeper, repo string) error {
+	if !forTask() {
+		return nil
+	}
+	hosts, err := k.HasHosts(ctx, repo)
+	if err != nil {
+		return err
+	}
+	if hosts {
+		return fmt.Errorf("a task does not change the secrets of %s, as some go only to their hosts: ask the user to", repo)
+	}
+	return nil
+}
+
+// inWorktree says whether dir is in one of the worktrees kamar makes.
+func inWorktree(dir string) bool {
+	data, err := dataDir()
+	if err != nil {
+		return false
+	}
+	real := func(p string) string {
+		p, _ = filepath.Abs(p)
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			return r
+		}
+		return p
+	}
+	at := real(dir)
+	for _, sub := range []string{"worktrees", "checks"} {
+		if rel, err := filepath.Rel(real(filepath.Join(data, sub)), at); err == nil && rel != "." && filepath.IsLocal(rel) {
+			return true
+		}
+	}
+	return false
+}
+
 func newSecretsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "secrets",
 		Short: "The secrets kamar keeps for a repository",
 	}
-	cmd.AddCommand(newSecretSetCmd(), newSecretListCmd(), newSecretRemoveCmd(), &cobra.Command{
+	cmd.AddCommand(newSecretSetCmd(), newSecretHostsCmd(), newSecretListCmd(), newSecretRemoveCmd(), &cobra.Command{
 		Use:   "env [folder]",
 		Short: `Print shell lines that load a repository's secrets, to run as eval "$(kamar secrets env)"`,
 		Long: "Print shell lines that load the secrets kamar keeps for the repository a folder is in, the current one when\n" +
 			"none is given, so that `eval \"$(kamar secrets env)\" && <command>` runs a command with them and nobody\n" +
-			"sees their values. Only the user's computers, connected to kamar's server, get them.",
+			"sees their values. Only the user's computers, connected to kamar's server, get them. In a task, it leaves out\n" +
+			"those with hosts, which its environment has a marker of.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir := "."
@@ -368,6 +418,11 @@ func newSecretsCmd() *cobra.Command {
 				names = append(names, name)
 			}
 			slices.Sort(names)
+			if len(info.Hosted) > 0 && (forTask() || inWorktree(".") || inWorktree(dir)) {
+				names = slices.DeleteFunc(names, func(name string) bool { return slices.Contains(info.Hosted, name) })
+				fmt.Fprintf(cmd.ErrOrStderr(), "kamar: a task gets no value of %s: its environment has a marker, which kamar swaps on requests to their hosts\n",
+					strings.Join(info.Hosted, ", "))
+			}
 			for _, name := range names {
 				fmt.Fprintf(cmd.OutOrStdout(), "export %s=%s\n", name, shellQuote(info.Secrets[name]))
 			}

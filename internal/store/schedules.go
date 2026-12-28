@@ -46,6 +46,9 @@ const (
 	ByHand = "hand"
 )
 
+// SkippedBefore is how the reason of a run that made no task starts when the task before it had not ended.
+const SkippedBefore = "its task before, "
+
 // ErrNoSchedule marks a scheduled task the store does not have.
 var ErrNoSchedule = fmt.Errorf("%w: no such scheduled task", ErrNotFound)
 
@@ -113,18 +116,48 @@ func (s *Store) AddSchedule(sc Schedule) (Schedule, error) {
 	return sc, err
 }
 
-// UpdateSchedule changes all a scheduled task says but its id and when it was made.
-func (s *Store) UpdateSchedule(sc Schedule) error {
-	if err := sc.check(); err != nil {
+// ChangeSchedule has change put on a scheduled task, as it is now, what changes of it, and keeps it: all but its id and
+// when it was made. Two at once are kept both, as neither reads it while the other changes it. change may read the store
+// and not write in it.
+func (s *Store) ChangeSchedule(id string, change func(*Schedule) error) (Schedule, error) {
+	var sc Schedule
+	err := s.changing(`UPDATE schedules SET id = id WHERE id = ?`, id, ErrNoSchedule, func(tx *sql.Tx) (err error) {
+		if sc, err = scanSchedule(tx.QueryRow(`SELECT `+scheduleColumns+` FROM schedules WHERE id = ?`, id)); err != nil {
+			return err
+		}
+		if err := change(&sc); err != nil {
+			return err
+		}
+		if err := sc.check(); err != nil {
+			return err
+		}
+		timing, err := json.Marshal(sc.When)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(`UPDATE schedules SET name = ?, source = ?, text = ?, timing = ?, start_mode = ?, machine = ?, report = ?, enabled = ?, next_at = ?, updated_at = ?
+			WHERE id = ?`, sc.Name, sc.Source, sc.Text, string(timing), sc.Start, sc.Machine, sc.Report, sc.On, stampOrNone(sc.Next), stamp(time.Now()), id)
 		return err
-	}
-	timing, err := json.Marshal(sc.When)
+	})
+	return sc, err
+}
+
+// changing runs change in a transaction that holds the row lock names from its start, for what it reads of the row to be
+// what it writes over, whoever else writes, in another process too.
+func (s *Store) changing(lock, id string, none error, change func(*sql.Tx) error) error {
+	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
-	res, err := s.db.Exec(`UPDATE schedules SET name = ?, source = ?, text = ?, timing = ?, start_mode = ?, machine = ?, report = ?, enabled = ?, next_at = ?, updated_at = ?
-		WHERE id = ?`, sc.Name, sc.Source, sc.Text, string(timing), sc.Start, sc.Machine, sc.Report, sc.On, stampOrNone(sc.Next), stamp(time.Now()), sc.ID)
-	return affected(res, err, fmt.Errorf("%w: %s", ErrNoSchedule, sc.ID))
+	defer tx.Rollback()
+	res, err := tx.Exec(lock, id)
+	if err := affected(res, err, fmt.Errorf("%w: %s", none, id)); err != nil {
+		return err
+	}
+	if err := change(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // SetScheduleNext keeps when a scheduled task comes due next.
@@ -139,12 +172,12 @@ func (s *Store) GetSchedule(ref string) (Schedule, error) {
 	if ref == "" {
 		return Schedule{}, ErrNoSchedule
 	}
-	found, err := many(s.db, `SELECT `+scheduleColumns+` FROM schedules WHERE id LIKE ? ESCAPE '\' LIMIT 2`, scanSchedule, likePrefix(ref))
+	found, err := many(s.read, `SELECT `+scheduleColumns+` FROM schedules WHERE id LIKE ? ESCAPE '\' LIMIT 2`, scanSchedule, likePrefix(ref))
 	if err != nil {
 		return Schedule{}, err
 	}
 	if len(found) == 0 {
-		found, err = many(s.db, `SELECT `+scheduleColumns+` FROM schedules WHERE lower(name) = lower(?) LIMIT 2`, scanSchedule, ref)
+		found, err = many(s.read, `SELECT `+scheduleColumns+` FROM schedules WHERE lower(name) = lower(?) LIMIT 2`, scanSchedule, ref)
 		if err != nil {
 			return Schedule{}, err
 		}
@@ -160,12 +193,12 @@ func (s *Store) GetSchedule(ref string) (Schedule, error) {
 
 // Schedules returns every scheduled task, the oldest first.
 func (s *Store) Schedules() ([]Schedule, error) {
-	return many(s.db, `SELECT `+scheduleColumns+` FROM schedules ORDER BY created_at, rowid`, scanSchedule)
+	return many(s.read, `SELECT `+scheduleColumns+` FROM schedules ORDER BY created_at, rowid`, scanSchedule)
 }
 
 // DueSchedules returns the scheduled tasks that are on and came due at now or before.
 func (s *Store) DueSchedules(now time.Time) ([]Schedule, error) {
-	return many(s.db, `SELECT `+scheduleColumns+` FROM schedules WHERE enabled = 1 AND next_at != '' AND next_at <= ? ORDER BY next_at, rowid`,
+	return many(s.read, `SELECT `+scheduleColumns+` FROM schedules WHERE enabled = 1 AND next_at != '' AND next_at <= ? ORDER BY next_at, rowid`,
 		scanSchedule, stamp(now))
 }
 
@@ -199,13 +232,13 @@ func (s *Store) FireSchedule(id string, at time.Time, by string, task func(Sched
 	}
 	run := ScheduleRun{Schedule: sc.ID, At: at.UTC().Truncate(time.Second), By: by}
 	var last string
-	err = s.db.QueryRow(`SELECT task FROM schedule_runs WHERE schedule = ? AND task != '' ORDER BY seq DESC LIMIT 1`, sc.ID).Scan(&last)
+	err = s.read.QueryRow(`SELECT task FROM schedule_runs WHERE schedule = ? AND task != '' ORDER BY seq DESC LIMIT 1`, sc.ID).Scan(&last)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return run, err
 	}
 	if last != "" {
-		if t, err := s.Get(last); err == nil && !Ended(t.State) {
-			run.Skipped = fmt.Sprintf("its task before, %s, is %s still", t.ID, strings.ReplaceAll(string(t.State), "_", " "))
+		if t, err := s.Glance(last); err == nil && !Ended(t.State) {
+			run.Skipped = fmt.Sprintf(SkippedBefore+"%s, is %s still", t.ID, strings.ReplaceAll(string(t.State), "_", " "))
 		}
 	}
 	if run.Skipped == "" {
@@ -237,12 +270,22 @@ func scanScheduleRun(row scanner) (ScheduleRun, error) {
 
 // ScheduleRuns returns the latest runs of a scheduled task, newest first.
 func (s *Store) ScheduleRuns(id string, limit int) ([]ScheduleRun, error) {
-	return many(s.db, `SELECT `+scheduleRunColumns+` FROM schedule_runs WHERE schedule = ? ORDER BY seq DESC LIMIT ?`, scanScheduleRun, id, limit)
+	return many(s.read, `SELECT `+scheduleRunColumns+` FROM schedule_runs WHERE schedule = ? ORDER BY seq DESC LIMIT ?`, scanScheduleRun, id, limit)
+}
+
+// ScheduledBy says who had a scheduled task make this one, ByHand when the user did; empty when none made it.
+func (s *Store) ScheduledBy(task string) (string, error) {
+	var by string
+	err := s.read.QueryRow(`SELECT by FROM schedule_runs WHERE task = ? ORDER BY seq LIMIT 1`, task).Scan(&by)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return by, err
 }
 
 // Asking returns the tasks of the backlog that wait for the user's OK to start, the oldest first.
 func (s *Store) Asking() ([]Task, error) {
-	return many(s.db, `SELECT `+columns+` FROM tasks WHERE state = ? AND start_mode = ? ORDER BY created_at, rowid`, scan, Backlog, Ask)
+	return many(s.read, `SELECT `+lineColumns+` FROM tasks WHERE state = ? AND start_mode = ? ORDER BY created_at, rowid`, scanLine, Backlog, Ask)
 }
 
 func stampOrNone(t time.Time) string {

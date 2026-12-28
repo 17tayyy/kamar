@@ -52,6 +52,25 @@ func setup(t *testing.T) (*Strange, string) {
 	return s, runs
 }
 
+func TestATaskStartedFromAProposalSaysTheOtherWorkOnItsFiles(t *testing.T) {
+	s, _ := setup(t)
+	p, _ := s.Store.Propose(store.Proposal{Why: "w", Items: []store.Item{
+		{Kind: store.ItemTask, Repo: "acme/api", Source: "/code/api", Task: "Fix internal/pager.go"},
+		{Kind: store.ItemTask, Repo: "acme/api", Source: "/code/api", Task: "Split internal/pager.go"},
+	}})
+	got, err := s.Decide(context.Background(), p.ID, []int{1, 2}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, second := got.Items[0], got.Items[1]
+	if first.Outcome != "queued as task "+first.TaskID {
+		t.Errorf("the first = %q", first.Outcome)
+	}
+	if want := "queued as task " + second.TaskID + "; other work touches the files it names: task " + first.TaskID + " (queued) Fix internal/pager.go: internal/pager.go"; second.Outcome != want {
+		t.Errorf("the second = %q, want %q", second.Outcome, want)
+	}
+}
+
 func TestDecidingAProposal(t *testing.T) {
 	s, _ := setup(t)
 	running, _ := s.Store.Add(store.Task{Source: "/code/api", Text: "Old run"})
@@ -114,6 +133,24 @@ func TestDecidingAProposal(t *testing.T) {
 	other, _ := s.Store.Propose(store.Proposal{Why: "w", Items: []store.Item{{Kind: store.ItemStop, Target: running.ID}}})
 	if got, err := s.Decide(context.Background(), other.ID, nil, true); err != nil || got.State != store.Rejected || got.Items[0].Kept {
 		t.Errorf("rejecting = %+v, %v", got, err)
+	}
+}
+
+func TestATaskProposedForAnIssueOfKamarsOwnSaysItDoesNotNameIt(t *testing.T) {
+	s, _ := setup(t)
+	own, err := s.Store.AddOwnIssue(store.OwnIssue{Title: "x", Project: "api", Source: "/code/api"}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, start := range []bool{true, false} {
+		p, _ := s.Store.Propose(store.Proposal{Why: "w", Items: []store.Item{{Kind: store.ItemTask, Repo: "acme/api", Source: "/code/api", Task: "Fix the pager", Issue: own.Ref}}})
+		got, err := s.Decide(t.Context(), p.ID, []int{1}, start)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if task, err := s.Store.Get(got.Items[0].TaskID); err != nil || task.Issue != "" || !strings.Contains(got.Items[0].Outcome, "does not name "+own.Ref) {
+			t.Errorf("started %v, the task is %+v, %v, and the outcome %q", start, task, err, got.Items[0].Outcome)
+		}
 	}
 }
 

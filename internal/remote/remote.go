@@ -27,9 +27,10 @@ import (
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/mcp"
-	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/queue"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -43,105 +44,16 @@ type Client struct {
 	HTTP         *http.Client
 	// Session is the Claude Code session the requests come from, when they do.
 	Session string
-	// Chat says that session is the agent of a conversation of kamar's app.
-	Chat bool
 	// ForTask, when set, is the task whose agent makes the requests, which gets the tools of its pages alone.
 	ForTask string
 }
 
-// Claimed is what the server hands a computer that asks for work: tasks to start, with who their commits are by when
-// their project says, and running ones to stop.
-type Claimed struct {
-	Tasks []ClaimedTask `json:"tasks"`
-	Stop  []string      `json:"stop"`
-	// Clean are tasks this computer ran whose pull requests are merged or closed, whose worktrees can go.
-	Clean []struct {
-		ID     string `json:"id"`
-		Source string `json:"source"`
-	} `json:"clean"`
-	// Publish are tasks this computer ran whose branches it pushes, opening their pull requests, with no agent.
-	Publish []ClaimedTask `json:"publish"`
-	// Checks are pull requests of tasks this computer ran to check merged into their bases, with no agent, each in
-	// one of its slots; StopChecks those it runs that are no longer its to run.
-	Checks     []ClaimedCheck `json:"checks"`
-	StopChecks []int64        `json:"stop_checks"`
-	// Version and Platform are the server's kamar, which a computer on the same platform runs too.
-	Version  string `json:"version"`
-	Platform string `json:"platform"`
-	// Platforms are the systems the server has its kamar for, its own among them.
-	Platforms []string `json:"platforms"`
-	// Ready, when this computer asked for it, are the repositories it keeps a worktree ready for; nil when it did not
-	// ask or the server does not know of them.
-	Ready []factory.ReadyRepo `json:"ready"`
-	// ReadyEvery is how often kamar's settings say a free computer brings up to date the worktrees it keeps ready.
-	ReadyEvery time.Duration `json:"ready_every"`
-	// Updating says the server hands this computer no new tasks for now, for it to end those it runs and update.
-	Updating bool `json:"updating"`
-	// Settings, when set, are how many tasks this computer runs at once and the most memory they take, as the user
-	// set them in kamar's Settings, over worker.yaml; nil when Settings say nothing of it, or from a server of before.
-	Settings *store.MachineSettings `json:"settings,omitempty"`
-}
-
-// ClaimedTask is a task the server hands this computer, with who its commits are by when its project says, the
-// GitHub token to work with, the language kamar writes in for the user, what the user's brain says for it, and
-// whether its agent says at the end what it learned.
-type ClaimedTask struct {
-	Task     store.Task `json:"task"`
-	Author   string     `json:"author"`
-	GitHub   string     `json:"github"`
-	Language string     `json:"language"`
-	Notes    string     `json:"notes"`
-	// NotePaths are the notes of the brain Notes names, by path.
-	NotePaths []string `json:"note_paths,omitempty"`
-	Learn     bool     `json:"learn"`
-	// Agents are the model and effort each agent of the task runs with, as the server's kamar.yaml says; nil from a
-	// server of before, whose tasks run with kamar's defaults.
-	Agents *config.Agents `json:"agents,omitempty"`
-	// Rounds is the most rounds of the task before it needs a person, as the server's kamar.yaml says; 0 from a server
-	// of before, whose tasks take kamar's default. The worker's --rounds goes over it.
-	Rounds int `json:"rounds,omitempty"`
-	// LearnNotes is the most notes its agent proposes from what it learned.
-	LearnNotes int `json:"learn_notes,omitempty"`
-	// ReviewNotes says whether a reviewer judges the notes its agent learns, against Brain: the notes of its project
-	// and those that wait for the user, by path.
-	ReviewNotes bool              `json:"review_notes"`
-	Brain       map[string]string `json:"brain"`
-	// Preferences are the user's own notes, by path, which only its learning weighs a preference against.
-	Preferences map[string]string `json:"preferences,omitempty"`
-	Setup       string            `json:"setup"`
-	Secrets     map[string]string `json:"secrets"`
-	Verify      string            `json:"verify"`
-	Address     string            `json:"address"`
-	// MCP are the repository's MCP servers, which the task's agent may use, with the secrets they name in Secrets.
-	MCP []config.MCPServer `json:"mcp_servers"`
-	// NoFixes keeps "Fixes <issue>" out of the task's pull request, as its repository says.
-	NoFixes bool `json:"no_fixes,omitempty"`
-	// Public says its repository is marked public, so that what kamar writes in it is for anyone to read whatever
-	// GitHub says.
-	Public bool `json:"public,omitempty"`
-	// Shelves are the shelves of the brain of the task's repository, whose notes in Brain reach its agent on each file
-	// it reads or changes.
-	Shelves []string `json:"shelves"`
-	// Decisions are the decision notes of the task's project, by path, which reach its agent and its reviewer.
-	Decisions map[string]string `json:"decisions"`
-	// ShelfNotes are the notes of its repository's shelves and the user's preferences, by path, which its agent hears of on
-	// each file it reads or changes and searches.
-	ShelfNotes map[string]memory.NoteCopy `json:"shelf_notes"`
-	// NotesRepo is the name of the folder the notes cite the files of the task's repository by.
-	NotesRepo string `json:"notes_repo"`
-	// LiveEvery is how often this computer sends what the task's worktree changes while it runs, when that changed,
-	// and LiveLimit the most bytes of diffs that carries; it does not when LiveEvery is 0.
-	LiveEvery time.Duration `json:"live_every"`
-	LiveLimit int           `json:"live_limit"`
-}
-
-// ClaimedCheck is a check of the pull request of a task this computer ran, merged into its base as it is now, which it
-// runs with its own clone and memory limit and whose outcome it sends back by its id.
-type ClaimedCheck struct {
-	ID    int64              `json:"id"`
-	Task  string             `json:"task"`
-	Check factory.MergeCheck `json:"check"`
-}
+// What the server hands a computer that asks for work is one type on both, so that what the server adds reaches it.
+type (
+	Claimed      = api.Claimed
+	ClaimedTask  = api.ClaimedTask
+	ClaimedCheck = api.ClaimedCheck
+)
 
 // ErrOffset is how AppendLog says the server's copy of a log is at another offset, which it returns.
 var ErrOffset = errors.New("the server's log is at another offset")
@@ -166,9 +78,6 @@ func (c Client) sign(req *http.Request) {
 	if c.Session != "" {
 		req.Header.Set(mcp.SessionHeader, c.Session)
 	}
-	if c.Chat {
-		req.Header.Set(mcp.ChatHeader, "1")
-	}
 	if c.ForTask != "" {
 		req.Header.Set(mcp.TaskHeader, c.ForTask)
 	}
@@ -188,7 +97,6 @@ func (c Client) do(ctx context.Context, method, path, ctype string, body []byte,
 		return 0, err
 	}
 	defer res.Body.Close()
-	// The files of a message to a conversation come in the answer to a poll, whole.
 	data, err := io.ReadAll(io.LimitReader(res.Body, 64<<20))
 	if err != nil {
 		return res.StatusCode, err
@@ -265,6 +173,38 @@ func (c Client) Claim(ctx context.Context, a Ask) (Claimed, error) {
 	return out, err
 }
 
+// PauseMachine pauses the computer called machine on the server, stopping the tasks it runs or not, until until, or
+// until it is resumed when that is zero; ResumeMachine ends its pause. Both return what kamar says of it.
+func (c Client) PauseMachine(ctx context.Context, machine string, stop bool, until time.Time) (string, error) {
+	in := map[string]any{"machine": machine, "stop": stop}
+	if !until.IsZero() {
+		in["until"] = until.Format(time.RFC3339)
+	}
+	return c.machineNote(ctx, "/api/machines/pause", in)
+}
+
+func (c Client) ResumeMachine(ctx context.Context, machine string) (string, error) {
+	return c.machineNote(ctx, "/api/machines/resume", map[string]any{"machine": machine})
+}
+
+func (c Client) machineNote(ctx context.Context, path string, in any) (string, error) {
+	var out struct {
+		Note string `json:"note"`
+	}
+	err := c.post(ctx, path, in, &out)
+	return out.Note, err
+}
+
+// TellSetup tells the server how the setup of a worktree this computer keeps ready goes.
+func (c Client) TellSetup(ctx context.Context, r factory.SetupReport) error {
+	return c.post(ctx, "/api/worker/setup", r, nil)
+}
+
+// ReadyCut tells the server of the requests kamar cut here while it made a worktree of one of its repositories ready.
+func (c Client) ReadyCut(ctx context.Context, source string, leaks []secretproxy.Leak) error {
+	return c.post(ctx, "/api/worker/ready-cut", map[string]any{"source": source, "leaks": leaks}, nil)
+}
+
 // ErrGone is how the client says the server dropped what it asked about.
 var ErrGone = errors.New("the server dropped it")
 
@@ -282,6 +222,8 @@ type BrainChange struct {
 	Path    string `json:"path"`
 	Sha     string `json:"sha"`
 	Content []byte `json:"content"`
+	// Said is the change with which the user corrected the note or had it forgotten, 0 when they did not.
+	Said int64 `json:"said"`
 }
 
 // BrainUpload is a file of the brain this computer changed, over the version it last had of it.
@@ -306,6 +248,19 @@ func (c Client) BrainChanges(ctx context.Context, since int64) (BrainPage, error
 	var out BrainPage
 	_, err := c.do(ctx, http.MethodGet, "/api/brain/changes?since="+strconv.FormatInt(since, 10), "", nil, &out)
 	return out, err
+}
+
+// BrainVersion asks for what a file of the brain said at a version, none when the server does not have it, or is too old
+// to be asked.
+func (c Client) BrainVersion(ctx context.Context, path, sha string) ([]byte, error) {
+	var out struct {
+		Content []byte `json:"content"`
+	}
+	code, err := c.do(ctx, http.MethodGet, "/api/brain/version?"+url.Values{"path": {path}, "sha": {sha}}.Encode(), "", nil, &out)
+	if code == http.StatusNotFound {
+		return nil, nil
+	}
+	return out.Content, err
 }
 
 // BrainPush sends what this computer changed in its copy of the brain.
@@ -395,6 +350,40 @@ func (c Client) TaskPages(ctx context.Context, task string) ([]store.Page, error
 	}
 	_, err := c.do(ctx, http.MethodGet, "/api/pages?task="+url.QueryEscape(task), "", nil, &out)
 	return out.Pages, err
+}
+
+// TaskOverlaps is the other work on the files a task this computer ran touches, as the server knows it; with public, the
+// open pull requests alone.
+func (c Client) TaskOverlaps(ctx context.Context, task string, public bool) ([]factory.Overlap, error) {
+	var out struct {
+		Overlaps []factory.Overlap `json:"overlaps"`
+	}
+	path := "/api/worker/tasks/" + url.PathEscape(task) + "/overlaps"
+	if public {
+		path += "?public=1"
+	}
+	_, err := c.do(ctx, http.MethodGet, path, "", nil, &out)
+	return out.Overlaps, err
+}
+
+// TaskCapture reads a capture of a task from the server.
+func (c Client) TaskCapture(ctx context.Context, task, id string) (io.ReadCloser, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(c.Server, "/")+"/api/worker/tasks/"+url.PathEscape(task)+"/captures/"+url.PathEscape(id), nil)
+	if err != nil {
+		return nil, err
+	}
+	c.sign(req)
+	hc := c.client()
+	hc.Timeout = 5 * time.Minute
+	res, err := hc.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if res.StatusCode != http.StatusOK {
+		res.Body.Close()
+		return nil, fmt.Errorf("the server answered %s", res.Status)
+	}
+	return res.Body, nil
 }
 
 // Download writes the server's own kamar to path, checked against the sum the server gives, and returns its version.
@@ -598,13 +587,18 @@ func (r Recorder) Checked(id int64, result *factory.MergeChecked, failure string
 	})
 }
 
+// StopAsked says whether someone asked to stop the task, with queue.ErrPaused when it was the pause of this computer.
 func (r Recorder) StopAsked(id string) (bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	var out struct {
-		Stop bool `json:"stop"`
+		Stop   bool `json:"stop"`
+		Paused bool `json:"paused"`
 	}
 	_, err := r.Client.do(ctx, http.MethodGet, "/api/worker/tasks/"+url.PathEscape(id)+"/stop", "", nil, &out)
+	if err == nil && out.Paused {
+		return true, queue.ErrPaused
+	}
 	return out.Stop, err
 }
 
@@ -618,20 +612,40 @@ func (r Recorder) TakeMessages(id string) ([]string, error) {
 	return out.Messages, err
 }
 
+// TaskGates are the gates a task this computer runs passes now, asked for until ctx ends.
+func (r Recorder) TaskGates(ctx context.Context, id string) ([]gates.Gate, error) {
+	var out struct {
+		Gates []gates.Gate `json:"gates"`
+	}
+	err := r.retryIn(ctx, func(ctx context.Context) (int, error) {
+		return r.Client.do(ctx, http.MethodGet, "/api/worker/tasks/"+url.PathEscape(id)+"/gates", "", nil, &out)
+	})
+	return out.Gates, err
+}
+
 // retry runs call until it works, for about two minutes, waiting longer each time, while the server cannot be
 // reached or fails; an answer that refuses the call is final.
 func (r Recorder) retry(call func(ctx context.Context) (int, error)) error {
+	return r.retryIn(context.Background(), call)
+}
+
+// retryIn is retry that gives up once ctx ends.
+func (r Recorder) retryIn(ctx context.Context, call func(ctx context.Context) (int, error)) error {
 	wait := r.firstWait()
 	var err error
 	for range 7 {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		var status int
-		status, err = call(ctx)
+		status, err = call(cctx)
 		cancel()
 		if err == nil || refused(status) {
 			return err
 		}
-		time.Sleep(wait)
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(wait):
+		}
 		wait *= 2
 	}
 	return err
@@ -694,6 +708,8 @@ type SessionRepo struct {
 	Setup   string            `json:"setup"`
 	Gates   []string          `json:"gates"`
 	Secrets map[string]string `json:"secrets"`
+	// Hosted are the names of the secrets with hosts, which a task's agent is not to get this way.
+	Hosted []string `json:"hosted"`
 	// PromptNotes is how many notes each message of the user brings to a session, as the server's kamar.yaml says.
 	PromptNotes config.PromptNotes `json:"prompt_notes"`
 }

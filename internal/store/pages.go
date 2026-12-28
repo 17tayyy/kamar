@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// Page is a page an agent of a conversation or of a task published: an HTML file with the files it loads, kept in
-// versions. Chat or Task says where it came from; Version is its latest.
+// Page is a page the agent of a task published: an HTML file with the files it loads, kept in versions. Task says where
+// it came from, or Chat, for one from when kamar's app had conversations; Version is its latest.
 type Page struct {
 	ID      string    `json:"id"`
 	Title   string    `json:"title"`
@@ -56,8 +56,8 @@ func CleanPagePath(p string) (string, error) {
 }
 
 // PublishPage keeps a new version of a page with its files, which must hold index.html: a new page when id is empty,
-// of the conversation or the task it came from, or the next version of the page id names.
-func (s *Store) PublishPage(id, title, chat, task string, files map[string][]byte) (Page, error) {
+// of the task it came from, or the next version of the page id names.
+func (s *Store) PublishPage(id, title, task string, files map[string][]byte) (Page, error) {
 	if _, ok := files[PageIndex]; !ok {
 		return Page{}, fmt.Errorf("a page needs its %s", PageIndex)
 	}
@@ -82,8 +82,8 @@ func (s *Store) PublishPage(id, title, chat, task string, files map[string][]byt
 			return Page{}, errors.New("a new page needs a title")
 		}
 		id = newID()
-		if _, err := tx.Exec(`INSERT INTO pages (id, title, chat, task, version, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)`,
-			id, strings.TrimSpace(title), chat, task, now, now); err != nil {
+		if _, err := tx.Exec(`INSERT INTO pages (id, title, task, version, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)`,
+			id, strings.TrimSpace(title), task, now, now); err != nil {
 			return Page{}, err
 		}
 	} else {
@@ -129,18 +129,18 @@ func scanPage(row interface{ Scan(...any) error }) (Page, error) {
 
 // GetPage is the page id names.
 func (s *Store) GetPage(id string) (Page, error) {
-	p, err := scanPage(s.db.QueryRow(`SELECT `+pageColumns+` FROM pages WHERE id = ?`, id))
+	p, err := scanPage(s.read.QueryRow(`SELECT `+pageColumns+` FROM pages WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Page{}, fmt.Errorf("%w %s", ErrNoPage, id)
 	}
 	return p, err
 }
 
-// Pages are the pages kamar keeps, the most recently published first: all of them, or those of a conversation or of a
-// task when chat or task names one.
-func (s *Store) Pages(chat, task string) ([]Page, error) {
-	query := `SELECT ` + pageColumns + ` FROM pages WHERE (? = '' OR chat = ?) AND (? = '' OR task = ?) ORDER BY updated_at DESC`
-	rows, err := s.db.Query(query, chat, chat, task, task)
+// Pages are the pages kamar keeps, the most recently published first: all of them, or those of a task when task names
+// one.
+func (s *Store) Pages(task string) ([]Page, error) {
+	query := `SELECT ` + pageColumns + ` FROM pages WHERE ? = '' OR task = ? ORDER BY updated_at DESC`
+	rows, err := s.read.Query(query, task, task)
 	if err != nil {
 		return nil, err
 	}
@@ -156,10 +156,23 @@ func (s *Store) Pages(chat, task string) ([]Page, error) {
 	return out, rows.Err()
 }
 
+// PageChat is the title and the repository of the conversation of kamar's app the page p came from, both empty when it
+// came from none: all that kamar still reads of the conversations it had.
+func (s *Store) PageChat(p Page) (title, repo string, err error) {
+	if p.Chat == "" {
+		return "", "", nil
+	}
+	err = s.read.QueryRow(`SELECT title, repo FROM chats WHERE id = ?`, p.Chat).Scan(&title, &repo)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", nil
+	}
+	return title, repo, err
+}
+
 // PageFile is a file of a version of a page, or ErrNoPage when it has none by that path.
 func (s *Store) PageFile(id string, version int, name string) ([]byte, error) {
 	var b []byte
-	err := s.db.QueryRow(`SELECT data FROM page_files WHERE page = ? AND version = ? AND path = ?`, id, version, name).Scan(&b)
+	err := s.read.QueryRow(`SELECT data FROM page_files WHERE page = ? AND version = ? AND path = ?`, id, version, name).Scan(&b)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w file %s in version %d of %s", ErrNoPage, name, version, id)
 	}
@@ -168,7 +181,7 @@ func (s *Store) PageFile(id string, version int, name string) ([]byte, error) {
 
 // PageFiles are the paths of the files of a version of a page.
 func (s *Store) PageFiles(id string, version int) ([]string, error) {
-	rows, err := s.db.Query(`SELECT path FROM page_files WHERE page = ? AND version = ? ORDER BY path`, id, version)
+	rows, err := s.read.Query(`SELECT path FROM page_files WHERE page = ? AND version = ? ORDER BY path`, id, version)
 	if err != nil {
 		return nil, err
 	}
@@ -209,7 +222,7 @@ func (s *Store) CommentPage(id string, version int, spot, text string) (PageComm
 
 // PageComments are what the user said of a page, the oldest first.
 func (s *Store) PageComments(id string) ([]PageComment, error) {
-	rows, err := s.db.Query(`SELECT id, page, version, spot, text, created_at FROM page_comments WHERE page = ? ORDER BY id`, id)
+	rows, err := s.read.Query(`SELECT id, page, version, spot, text, created_at FROM page_comments WHERE page = ? ORDER BY id`, id)
 	if err != nil {
 		return nil, err
 	}

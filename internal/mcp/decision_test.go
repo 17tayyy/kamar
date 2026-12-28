@@ -111,6 +111,40 @@ func TestAnsweringAnOptionReachesTheAgent(t *testing.T) {
 	}
 }
 
+func TestWhatTheUserPicksIsKeptAsWhatTheyAsked(t *testing.T) {
+	s, _ := world(t)
+	for _, tc := range []struct {
+		state    store.State
+		decision factory.Decision
+		note     string
+		want     string
+	}{
+		{store.Waiting, farewell, "", "adiós"},
+		{store.Waiting, farewell, `Keep it lower case.\nAll of it.`, "Keep it lower case."},
+		{store.NeedsHuman, reviewerStop, "", "Another round with what the reviewer asks"},
+		{store.NeedsHuman, reviewerStop, "Mind the tests.", "Mind the tests."},
+	} {
+		id := waitingOn(t, s, tc.state, tc.decision, "")
+		var out map[string]any
+		callOK(t, s, "answer_task", `{"id":"`+id+`","option":1,"note":"`+tc.note+`"}`, &out)
+		got, _ := s.Store.Get(id)
+		report, _ := json.Marshal(factory.Report{Rounds: []factory.Round{{Number: 1}, {Number: 2, Told: got.Reply}}})
+		if err := s.Store.Start(id); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Store.Finish(id, store.Done, report, ""); err != nil {
+			t.Fatal(err)
+		}
+		m, err := s.Store.Measures([]string{id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rounds := m[id].Rounds; len(rounds) != 2 || rounds[1].Why != store.WhyUser || rounds[1].Said != tc.want {
+			t.Errorf("picking %q with the note %q is kept as %+v, not %q", tc.decision.Options[0].Label, tc.note, rounds, tc.want)
+		}
+	}
+}
+
 func TestAnsweringAnOptionThatDoesNotFit(t *testing.T) {
 	s, ids := world(t)
 	id := waitingOn(t, s, store.Waiting, farewell, "")
@@ -220,5 +254,48 @@ func TestATasksReviewNamesTheDecisionsItWasJudgedAgainst(t *testing.T) {
 	callOK(t, s, "get_task", `{"id":"`+task.ID+`"}`, &out)
 	if len(out.Rounds) != 1 || strings.Join(out.Rounds[0].Review.Decisions, ",") != "greetings-stay-lowercase" {
 		t.Errorf("get_task = %+v", out)
+	}
+}
+
+func TestATaskWhoseLastRoundChangedNothingSaysWhichReviewStands(t *testing.T) {
+	s, _ := world(t)
+	review := &factory.Review{Findings: []factory.Finding{{File: "a.go", Severity: "major", Problem: "a nil map"}}}
+	for _, c := range []struct {
+		last factory.Round
+		want int
+	}{{factory.Round{Number: 2}, 1}, {factory.Round{Number: 2, Review: review}, 0}} {
+		task, _ := s.Store.Add(store.Task{Source: src, Text: "Greet twice"})
+		s.Store.Start(task.ID)
+		report, _ := json.Marshal(factory.Report{NeedsHuman: true, Rounds: []factory.Round{{Number: 1, Review: review}, c.last}})
+		s.Store.Finish(task.ID, store.NeedsHuman, report, "")
+		var out struct {
+			JudgedRound int `json:"judged_round"`
+		}
+		callOK(t, s, "get_task", `{"id":"`+task.ID+`"}`, &out)
+		if out.JudgedRound != c.want {
+			t.Errorf("with the last round %+v, the round judged is %d, not %d", c.last, out.JudgedRound, c.want)
+		}
+		var short struct {
+			Verdict struct {
+				Findings []factory.Finding `json:"findings"`
+			} `json:"verdict"`
+			Review *struct {
+				Approved bool `json:"approved"`
+			} `json:"review"`
+		}
+		callOK(t, s, "get_task", `{"id":"`+task.ID+`","short":true}`, &short)
+		if len(short.Verdict.Findings) != 1 || short.Review == nil || short.Review.Approved {
+			t.Errorf("with the last round %+v, its line and its short view say %+v", c.last, short)
+		}
+		var list []struct {
+			ID     string `json:"id"`
+			Review *struct {
+				Approved bool `json:"approved"`
+			} `json:"review"`
+		}
+		callOK(t, s, "list_tasks", `{}`, &list)
+		if len(list) == 0 || list[0].ID != task.ID || list[0].Review == nil || list[0].Review.Approved {
+			t.Errorf("with the last round %+v, the list says %+v", c.last, list)
+		}
 	}
 }

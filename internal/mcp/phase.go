@@ -5,18 +5,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
+
+	"github.com/17tayyy/kamar/internal/factory"
 )
 
-// phases are what a running task's round goes through, in order: getting ready (its worktree and, when it has one,
-// its plan), the agent at work, the gates, the agent trying its change, and the review.
-var phases = []string{"setup", "work", "gates", "try", "review"}
-
-// phaseOf says what a running task does now, and on which round, from the newest run in its log folder: plan-*,
-// implement-<round>[-<n>], verify-<round>, review-<round>, and learn and notes after the last review. An implementing
-// run that already has its result means the gates run.
-func phaseOf(data, id string) (phase string, round int) {
+// newestRun is the log of the newest run in a task's log folder, empty before the first.
+func newestRun(data, id string) string {
 	files, _ := filepath.Glob(filepath.Join(data, "runs", id, "*.jsonl"))
 	var newest string
 	var mod int64
@@ -25,25 +20,29 @@ func phaseOf(data, id string) (phase string, round int) {
 			newest, mod = f, info.ModTime().UnixNano()
 		}
 	}
-	if newest == "" {
-		return "setup", 0
+	return newest
+}
+
+// phaseOf says what a running task does now, and on which round, from the newest run in its log folder, as
+// factory.RunKinds places it. An implementing run that already has its result means the gates run.
+func phaseOf(data, id string) (phase string, round int) { return phaseIn(newestRun(data, id)) }
+
+func phaseIn(newest string) (phase string, round int) {
+	run, kind, round, ok := factory.RunOf(strings.TrimSuffix(filepath.Base(newest), ".jsonl"))
+	switch {
+	case !ok || kind.Step == "":
+		return factory.StepSetup, 0
+	case run == factory.RunImplement && ended(newest):
+		return factory.StepGates, round
 	}
-	parts := strings.Split(strings.TrimSuffix(filepath.Base(newest), ".jsonl"), "-")
-	if len(parts) > 1 {
-		round, _ = strconv.Atoi(parts[1])
-	}
-	switch parts[0] {
-	case "implement":
-		if ended(newest) {
-			return "gates", round
-		}
-		return "work", round
-	case "verify":
-		return "try", round
-	case "review", "learn", "notes":
-		return "review", round
-	}
-	return "setup", 0
+	return kind.Step, round
+}
+
+// Phase is phaseOf for the rest of kamar, such as the board of its app, with the log of the run it says so from.
+func Phase(data, id string) (phase string, round int, log string) {
+	log = newestRun(data, id)
+	phase, round = phaseIn(log)
+	return phase, round, log
 }
 
 // ended says whether a run's log ends with the agent's result.

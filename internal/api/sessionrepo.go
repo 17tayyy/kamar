@@ -19,6 +19,8 @@ type SessionRepo struct {
 	Setup   string            `json:"setup,omitempty"`
 	Gates   []string          `json:"gates"`
 	Secrets map[string]string `json:"secrets,omitempty"`
+	// Hosted are the names of those with hosts, which a task's agent is not to get this way.
+	Hosted []string `json:"hosted,omitempty"`
 	// PromptNotes is how many notes each message of the user brings to the session, from what score and how close to
 	// the best one, as kamar.yaml says.
 	PromptNotes config.PromptNotes `json:"prompt_notes"`
@@ -52,6 +54,9 @@ func (s *Server) sessionRepo(w http.ResponseWriter, r *http.Request) {
 	}
 	if machine {
 		out.Secrets = s.secretsFor(rp.Source)
+		for _, u := range s.Config.Get().SecretUses(rp.Source) {
+			out.Hosted = append(out.Hosted, u.Name)
+		}
 	}
 	reply(w, http.StatusOK, out)
 }

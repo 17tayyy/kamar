@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 
+	"github.com/17tayyy/kamar/internal/address"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -17,16 +17,16 @@ func init() {
 			Name:  "publish_page",
 			Title: "Publish a page in kamar",
 			Description: "Publish a page for the user to see in kamar: an HTML file, index.html, with the files it loads " +
-				"(CSS, JS, images) by paths relative to it. Without id it makes a new page, of this conversation or, with " +
-				"task, of that task; with the id of a page it publishes its next version, and the earlier ones stay. It " +
+				"(CSS, JS, images) by paths relative to it. Without id it makes a new page, of the task " +
+				"in task; with the id of a page it publishes its next version, and the earlier ones stay. It " +
 				"gives back the page's address in kamar, where the user sees it, private to those who sign in to kamar, " +
-				"and comments on it: each comment reaches the conversation or the task that published it, with its version " +
+				"and comments on it: each comment reaches the task that published it, with its version " +
 				"and its spot. The page runs isolated: it reaches no network and nothing of kamar's, so it carries all it " +
 				"needs in its files.",
 			InputSchema: object([]string{"files"}, map[string]any{
 				"id":    str("The page to publish a new version of; without it, a new page."),
 				"title": str("Its title, which a new page needs; for a new version, only when it changes."),
-				"task":  str("The kamar task whose agent publishes it, by its id, when it is not a conversation's."),
+				"task":  str("The kamar task whose agent publishes it, by its id."),
 				"files": map[string]any{"type": "array", "description": "The page's files, index.html among them.",
 					"items": object([]string{"path"}, map[string]any{
 						"path":   str("Its path within the page, such as index.html or img/logo.png."),
@@ -41,9 +41,8 @@ func init() {
 			Name:  "list_pages",
 			Title: "List the published pages",
 			Description: "The pages agents published in kamar, the most recently published first, each with the " +
-				"conversation or the task it came from, its latest version and its address.",
+				"task it came from, its latest version and its address.",
 			InputSchema: object(nil, map[string]any{
-				"chat": str("Only the pages of this conversation."),
 				"task": str("Only the pages of this task."),
 			}),
 			Annotations: readOnly,
@@ -67,26 +66,24 @@ func init() {
 type pageView struct {
 	store.Page
 	URL string `json:"url"`
-	// From is the title of the conversation or the task the page came from.
+	// From is the title of the task the page came from, or of the conversation of kamar's app it is of, from before.
 	From string `json:"from,omitempty"`
 }
 
 func (s *Server) pageView(p store.Page) pageView {
-	address := ""
+	v := pageView{Page: p, URL: address.Page(p.ID)}
 	if s.Address != nil {
-		address = strings.TrimRight(s.Address(), "/")
+		if from := address.Of(s.Address(), v.URL); from != "" {
+			v.URL = from
+		}
 	}
-	v := pageView{Page: p, URL: PageURL(address, p.ID)}
-	if c, err := s.Store.GetChat(p.Chat); p.Chat != "" && err == nil {
-		v.From = c.Title
-	} else if t, err := s.Store.Get(p.Task); p.Task != "" && err == nil {
+	if title, _, err := s.Store.PageChat(p); err == nil && title != "" {
+		v.From = title
+	} else if t, err := s.Store.Glance(p.Task); p.Task != "" && err == nil {
 		v.From = clip(firstLine(t.Text), 120)
 	}
 	return v
 }
-
-// PageURL is where the user sees a page in kamar's app.
-func PageURL(address, id string) string { return address + "/pages/" + id }
 
 func publishPage(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	var in struct {
@@ -124,7 +121,7 @@ func publishPage(ctx context.Context, s *Server, args json.RawMessage) (any, err
 			return nil, fmt.Errorf("%s needs its content in text or in base64, one of them", name)
 		}
 	}
-	chat, task := "", ""
+	task := ""
 	if own := s.task(ctx); own != "" {
 		if in.Task != "" && in.Task != own {
 			return nil, errors.New("a task's agent publishes the pages of its own task alone")
@@ -137,18 +134,16 @@ func publishPage(ctx context.Context, s *Server, args json.RawMessage) (any, err
 		}
 	}
 	if in.ID == "" {
-		if in.Task != "" {
-			t, err := s.Store.Get(in.Task)
-			if err != nil {
-				return nil, err
-			}
-			task = t.ID
-		} else if chat = s.chat(ctx); chat == "" {
-			return nil, errors.New("only the agent of a conversation of kamar's app or of a kamar task publishes pages: " +
-				"name the task in task")
+		if in.Task == "" {
+			return nil, errors.New("only the agent of a kamar task publishes pages: name the task in task")
 		}
+		t, err := s.Store.Glance(in.Task)
+		if err != nil {
+			return nil, err
+		}
+		task = t.ID
 	}
-	p, err := s.Store.PublishPage(in.ID, in.Title, chat, task, files)
+	p, err := s.Store.PublishPage(in.ID, in.Title, task, files)
 	if err != nil {
 		return nil, err
 	}
@@ -157,13 +152,12 @@ func publishPage(ctx context.Context, s *Server, args json.RawMessage) (any, err
 
 func listPages(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	var in struct {
-		Chat string `json:"chat"`
 		Task string `json:"task"`
 	}
 	if err := decode(args, &in); err != nil {
 		return nil, err
 	}
-	ps, err := s.Store.Pages(in.Chat, in.Task)
+	ps, err := s.Store.Pages(in.Task)
 	if err != nil {
 		return nil, err
 	}

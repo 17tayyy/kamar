@@ -3,6 +3,7 @@ package strange
 import (
 	"context"
 	"fmt"
+	"log"
 	"path"
 	"slices"
 	"strings"
@@ -26,7 +27,8 @@ func (s *Strange) pullSource(name string) string {
 			return r.Source
 		}
 	}
-	return "https://github.com/" + name + ".git"
+	r, _ := github.Named(name)
+	return r.CloneURL()
 }
 
 // pullShelves are the shelves of the brain of the repository "owner/name", with the one where what is learned on it
@@ -86,7 +88,8 @@ func (d Decided) Contradicts() bool { return d.Cites != nil && d.Against != d.Ch
 // question cited a decision of the brain, it proposes rewriting that note rather than writing a second one: with what
 // they decided now when it goes against it, or with the pull request among its sources when it keeps to it. A new
 // note is named after what the decision is about; when the shelf has one of that name, it proposes rewriting it. It
-// returns the proposal's id.
+// returns the proposal's id, or none when the note would bring back one the user had forgotten, or when kamar decided it
+// alone and it would write over one they corrected.
 func (s *Strange) ProposeDecision(ctx context.Context, d Decided) (string, error) {
 	p := d.Pull
 	es := s.speaksSpanish()
@@ -108,6 +111,14 @@ func (s *Strange) ProposeDecision(ctx context.Context, d Decided) (string, error
 	if err != nil {
 		return "", err
 	}
+	if err := s.brain().MayWrite(notePath(it), []byte(it.Note)); err != nil {
+		log.Printf("the decision on %s#%d is not proposed for the brain: %v", p.Repo, p.Pull.Number, err)
+		return "", nil
+	}
+	if w, err := s.Store.WordsOn(it.Path); it.Path != "" && d.ByKamar && (err != nil || w != nil) {
+		log.Printf("what kamar decided alone on %s#%d is not proposed for the brain: the user corrected %s", p.Repo, p.Pull.Number, it.Path)
+		return "", err
+	}
 	why := fmt.Sprintf("What you decided on pull request %s#%d (%s), to keep in your brain.", p.Repo, p.Pull.Number, clip(p.Pull.Title, 80))
 	if es {
 		why = fmt.Sprintf("Lo que decidiste en el PR %s#%d (%s), para guardarlo en tu cerebro.", p.Repo, p.Pull.Number, clip(p.Pull.Title, 80))
@@ -118,7 +129,7 @@ func (s *Strange) ProposeDecision(ctx context.Context, d Decided) (string, error
 			why = fmt.Sprintf("Lo que kamar decidió sola, con la opción recomendada, en el PR %s#%d (%s); puedes cambiarlo allí.", p.Repo, p.Pull.Number, clip(p.Pull.Title, 80))
 		}
 	}
-	it.Mine = true
+	it.Mine, it.Alone, it.Overturns = true, d.ByKamar, !d.ByKamar && d.Contradicts()
 	made, err := s.propose(store.Proposal{Why: why, Items: []store.Item{it}})
 	if err != nil {
 		return "", err

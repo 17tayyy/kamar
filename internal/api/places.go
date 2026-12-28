@@ -7,7 +7,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -31,7 +30,7 @@ func (s *Server) places(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []placeView{}
 	for _, p := range places {
-		v := placeView{Name: p.Name, Repos: p.Repos, Any: p.AnyToo, Stays: p.Stays}
+		v := placeOf(p)
 		for _, source := range p.Repos {
 			v.Names = append(v.Names, repoName(r.Context(), source))
 		}
@@ -40,13 +39,20 @@ func (s *Server) places(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, out)
 }
 
+func placeOf(p store.Place) placeView {
+	return placeView{Name: p.Name, Repos: p.Repos, Any: p.AnyToo, Stays: p.Stays}
+}
+
 // setMachineRepos keeps which repositories' tasks one of the user's computers, or kamar's server, takes: null for every
-// one, which for kamar's server leaves out those of any computer unless any says it takes them too.
+// one, which for kamar's server leaves out those of any computer unless any says it takes them too. add and drop change
+// only those of what it takes then, so that two changes at once are both kept.
 func (s *Server) setMachineRepos(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Name  string   `json:"name"`
 		Repos []string `json:"repos"`
 		Any   bool     `json:"any"`
+		Add   []string `json:"add"`
+		Drop  []string `json:"drop"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -56,10 +62,37 @@ func (s *Server) setMachineRepos(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, err)
 		return
 	}
-	for _, source := range in.Repos {
-		if s.Config == nil || !slices.ContainsFunc(s.Config.Get().Repos, func(rp config.Repo) bool { return rp.Source == source }) {
+	var every []string
+	if s.Config != nil {
+		for _, rp := range s.Config.Get().Repos {
+			every = append(every, rp.Source)
+		}
+	}
+	for _, source := range slices.Concat(in.Repos, in.Add) {
+		if !slices.Contains(every, source) {
 			fail(w, http.StatusBadRequest, fmt.Errorf("%s is not one of kamar's repositories", source))
 			return
+		}
+	}
+	s.placesMu.Lock()
+	defer s.placesMu.Unlock()
+	if len(in.Add)+len(in.Drop) > 0 {
+		places, err := s.Store.Places(time.Now())
+		if err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
+		has := []string{}
+		if i := slices.IndexFunc(places, func(p store.Place) bool { return p.Name == in.Name }); i >= 0 && places[i].Repos != nil {
+			has = slices.Clone(places[i].Repos)
+		} else if i >= 0 && places[i].AnyToo {
+			has = every
+		}
+		in.Repos = []string{}
+		for _, source := range every {
+			if (slices.Contains(has, source) || slices.Contains(in.Add, source)) && !slices.Contains(in.Drop, source) {
+				in.Repos = append(in.Repos, source)
+			}
 		}
 	}
 	save := func() error { return s.Store.SetMachineRepos(in.Name, in.Repos) }
@@ -74,22 +107,47 @@ func (s *Server) setMachineRepos(w http.ResponseWriter, r *http.Request) {
 	s.places(w, r)
 }
 
-// setMachineOrder keeps the order in which the computers take the tasks of any computer, kamar's server among them.
+// setMachineOrder keeps the order in which the computers take the tasks of any computer, kamar's server among them: that
+// of names, or the one there is then with move so many places further, back when by is negative, so that two moves at
+// once are both kept.
 func (s *Server) setMachineOrder(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Names []string `json:"names"`
+		Move  string   `json:"move"`
+		By    int      `json:"by"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	if len(in.Names) == 0 {
+	if len(in.Names) == 0 && in.Move == "" {
 		fail(w, http.StatusBadRequest, errors.New("say the computers in names, the first to take a task first"))
 		return
 	}
-	if err := s.knownPlaces(in.Names...); err != nil {
+	known := in.Names
+	if in.Move != "" {
+		known = []string{in.Move}
+	}
+	if err := s.knownPlaces(known...); err != nil {
 		fail(w, http.StatusNotFound, err)
 		return
+	}
+	s.placesMu.Lock()
+	defer s.placesMu.Unlock()
+	if in.Move != "" {
+		places, err := s.Store.Places(time.Now())
+		if err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
+		in.Names = nil
+		for _, p := range places {
+			in.Names = append(in.Names, p.Name)
+		}
+		if from := slices.Index(in.Names, in.Move); from >= 0 {
+			to := min(max(from+in.By, 0), len(in.Names)-1)
+			in.Names = slices.Insert(slices.Delete(in.Names, from, from+1), to, in.Move)
+		}
 	}
 	if err := s.Store.SetMachineOrder(in.Names); err != nil {
 		fail(w, http.StatusInternalServerError, err)

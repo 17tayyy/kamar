@@ -16,11 +16,15 @@ var ErrNoUsage = errors.New("claude said nothing of the plan's usage")
 
 // ReadUsage asks Claude Code where the plan stands, from dir, a folder of no repository, without working on anything:
 // first with its /usage command, which spends nothing; when its answer cannot be read, with the smallest run that
-// reports a rate limit event. The result is that of the run that said the usage, for what it cost.
+// reports a rate limit event, unless Unread says not to. The result is that of the run that said the usage, for what it
+// cost.
 func (r Runner) ReadUsage(ctx context.Context, dir string) (Usage, Result, error) {
 	u, res, err := r.AskUsage(ctx, dir)
 	if !errors.Is(err, ErrNoUsage) {
 		return u, res, err
+	}
+	if r.Unread != nil && !r.Unread(res.Text) {
+		return Usage{}, res, ErrNoUsage
 	}
 	r.OnEvent = nil
 	spec := usageSpec(dir)
@@ -95,7 +99,8 @@ func parseUsage(text string, now time.Time) (Usage, bool) {
 }
 
 // resetTime reads when /usage says a window starts over, such as "Nov 28, 1:59am" or "2pm", in the time zone it names:
-// the soonest such time from a day before now on.
+// the soonest such time from a day before now on, or the one of the year it says, as in "Jan 2, 2027, 1am", which it
+// adds when that is not this one.
 func resetTime(when, zone string, now time.Time) (time.Time, bool) {
 	loc := time.Local
 	if zone != "" {
@@ -105,6 +110,11 @@ func resetTime(when, zone string, now time.Time) (time.Time, bool) {
 	}
 	now = now.In(loc)
 	when = strings.ToLower(strings.TrimSpace(when))
+	for _, layout := range []string{"Jan 2, 2006, 3:04pm", "Jan 2, 2006, 3pm", "Jan 2 2006, 3:04pm", "Jan 2 2006, 3pm"} {
+		if t, err := time.ParseInLocation(layout, when, loc); err == nil {
+			return t, true
+		}
+	}
 	for _, layout := range []string{"Jan 2, 3:04pm", "Jan 2, 3pm", "Jan 2 3:04pm", "Jan 2 3pm"} {
 		if t, err := time.ParseInLocation(layout, when, loc); err == nil {
 			t = time.Date(now.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), 0, 0, loc)

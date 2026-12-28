@@ -14,21 +14,20 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/17tayyy/kamar/internal/agent"
-	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
-	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/watch"
 )
 
-// taskFlags say what a task is: the repository, what to do, the gates and whether it wants a pull request.
+// taskFlags say what a task is: the repository, what to do, the gates and whether it wants a pull request or ends with a
+// report.
 type taskFlags struct {
 	source, base, text, textFile string
 	gates                        []string
-	pr                           bool
+	pr, report                   bool
 }
 
 func (f *taskFlags) bind(cmd *cobra.Command) {
@@ -38,11 +37,18 @@ func (f *taskFlags) bind(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&f.base, "base", "", "the branch to start from (default: the repository's default branch)")
 	cmd.Flags().StringArrayVar(&f.gates, "gate", nil, "a check to run after the agent, NAME=COMMAND or COMMAND (repeatable)")
 	cmd.Flags().BoolVar(&f.pr, "pr", false, "push a done task's branch and open a draft pull request on GitHub")
+	cmd.Flags().BoolVar(&f.report, "report", false, "end with the agent's report, not with a change: it only reads the repository; not with --pr nor --gate")
 	_ = cmd.MarkFlagRequired("repo")
 	cmd.MarkFlagsMutuallyExclusive("task", "task-file")
 }
 
 func (f *taskFlags) task() (store.Task, error) {
+	switch {
+	case f.report && f.pr:
+		return store.Task{}, errors.New("--report and --pr do not go together: a report changes nothing, so it opens no pull request")
+	case f.report && len(f.gates) > 0:
+		return store.Task{}, errors.New("--report and --gate do not go together: a report changes nothing, so it runs no gates")
+	}
 	text := f.text
 	if f.textFile != "" {
 		data, err := os.ReadFile(f.textFile)
@@ -54,7 +60,7 @@ func (f *taskFlags) task() (store.Task, error) {
 	if strings.TrimSpace(text) == "" {
 		return store.Task{}, errors.New("say what to do with --task or --task-file")
 	}
-	return store.Task{Source: f.source, Base: f.base, Text: text, Gates: gates.Parse(f.gates), WantsPR: f.pr}, nil
+	return store.Task{Source: f.source, Base: f.base, Text: text, Gates: gates.Parse(f.gates), OwnGates: len(f.gates) > 0, WantsPR: f.pr, ReportOnly: f.report}, nil
 }
 
 // agentFlags say how agents run: their model, effort and limits, and who their commits are by.
@@ -119,6 +125,8 @@ func (f *agentFlags) factory(data string, onEvent func(agent.Event)) (factory.Fa
 type kamar struct {
 	data  string
 	store *store.Store
+	// say, when set, hears what goes wrong in what kamar does on its own.
+	say func(string)
 }
 
 func open() (*kamar, error) {
@@ -134,40 +142,6 @@ func open() (*kamar, error) {
 }
 
 func (k *kamar) Close() error { return k.store.Close() }
-
-func (k *kamar) exec(f factory.Factory) queue.Exec {
-	return queue.Exec{Store: k.store, Factory: f, Publisher: publishers(), FixesFor: fixesFor, PublicFor: publicFor}
-}
-
-// fixesFor says whether the pull request of a task of source with an issue says "Fixes <issue>", as kamar.yaml says
-// now: unless its repository turns it off.
-func fixesFor(source string) bool {
-	c, err := config.Load()
-	if err != nil {
-		return true
-	}
-	for _, rp := range c.Repos {
-		if rp.Source == source {
-			return rp.LinksFixes()
-		}
-	}
-	return true
-}
-
-// publicFor says whether kamar.yaml marks the repository of source public now, so that what kamar writes in it is for
-// anyone to read whatever GitHub says.
-func publicFor(source string) bool {
-	c, err := config.Load()
-	if err != nil {
-		return false
-	}
-	for _, rp := range c.Repos {
-		if rp.Source == source {
-			return rp.Public
-		}
-	}
-	return false
-}
 
 // githubAccess is how kamar reaches GitHub: its token, read each time so that one saved in the apps counts at once,
 // and the repository each source stands for, which each token is checked to reach and write to once a run.

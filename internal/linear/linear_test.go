@@ -126,6 +126,36 @@ func TestOpenIssues(t *testing.T) {
 	}
 }
 
+func TestOpenIssuesAreFoundByReferenceAndByLooseWords(t *testing.T) {
+	c, calls := fakeLinear(t, map[string]string{"issues(": `{"data":{"issues":{"nodes":[]}}}`})
+	for _, x := range []struct {
+		term, filter string
+		vars         map[string]any
+	}{
+		{"pager night", "and: [{title: {containsIgnoreCase: $term}}, {title: {containsIgnoreCase: $term2}}]", map[string]any{"term": "pager", "term2": "night"}},
+		{"eng-41", "and: [{or: [{title: {containsIgnoreCase: $term}}, {number: {eq: $number}, team: {key: {eqIgnoreCase: $team}}}]}]",
+			map[string]any{"term": "eng-41", "number": 41.0, "team": "eng"}},
+		{"pager 41", "and: [{title: {containsIgnoreCase: $term}}, {or: [{title: {containsIgnoreCase: $term2}}, {number: {eq: $number2}}]}]",
+			map[string]any{"term": "pager", "term2": "41", "number2": 41.0}},
+	} {
+		if _, err := c.Open(context.Background(), []string{"ENG"}, x.term, 20); err != nil {
+			t.Fatal(err)
+		}
+		q := (*calls)[len(*calls)-1]
+		if !strings.Contains(q.Query, x.filter) {
+			t.Errorf("%q asks %s", x.term, q.Query)
+		}
+		for name, want := range x.vars {
+			if q.Variables[name] != want || !strings.Contains(q.Query, "$"+name+": ") {
+				t.Errorf("%q sends %s = %v, not %v", x.term, name, q.Variables[name], want)
+			}
+		}
+	}
+	if _, err := c.Open(context.Background(), nil, "  ", 20); err != nil || strings.Contains((*calls)[3].Query, "and: [") {
+		t.Errorf("with no words it asks %s, %v", (*calls)[3].Query, err)
+	}
+}
+
 func TestCommentsComeOldestFirst(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"data":{"issue":{"comments":{"nodes":[
@@ -170,6 +200,21 @@ func TestCreate(t *testing.T) {
 	if in["teamId"] != "team-1" || in["title"] != "Expire the cache" || in["description"] != "It grows." ||
 		!reflect.DeepEqual(in["labelIds"], []any{"l-bug", "l-prod"}) {
 		t.Errorf("created with %v", in)
+	}
+}
+
+func TestTitled(t *testing.T) {
+	node := `{"id":"u9","identifier":"OPS-9","title":"Expire the cache","url":"https://linear.app/acme/issue/OPS-9","team":{"key":"OPS"},"state":{"name":"Backlog"}}`
+	c, calls := fakeLinear(t, map[string]string{
+		"createdAt": `{"data":{"issues":{"nodes":[` + strings.NewReplacer("OPS-9", "OPS-8", "the cache", "the caches").Replace(node) + `,` + node + `]}}}`,
+	})
+	since := time.Date(2026, 11, 10, 9, 0, 0, 0, time.FixedZone("CET", 3600))
+	found, err := c.Titled(context.Background(), "OPS", "Expire the cache", since)
+	if err != nil || len(found) != 1 || found[0].Identifier != "OPS-9" || found[0].URL == "" {
+		t.Fatalf("found %+v, %v", found, err)
+	}
+	if v := (*calls)[0].Variables; v["team"] != "OPS" || v["title"] != "Expire the cache" || v["since"] != "2026-11-10T08:00:00Z" {
+		t.Errorf("asked with %v", v)
 	}
 }
 
