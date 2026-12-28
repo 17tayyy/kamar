@@ -655,6 +655,82 @@ test("the first issue of a project can go first while others are before it", asy
   expect(await menuOf("i1")).not.toContain("first");
 });
 
+const dialog = () => $('[role="dialog"]');
+const inDialog = (words: string) => [...dialog()!.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === words);
+const option = (words: string) => [...dialog()!.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((b) => b.textContent!.startsWith(words))!;
+
+test("stopping asks over the board, Escape closes what it asks, and it can be asked again when kamar did not stop it", async () => {
+  await open();
+  await choose("r1", "stop");
+  expect([location.pathname + location.search, !!dialog()]).toEqual(["/", true]);
+  (document.activeElement as HTMLElement).blur();
+  await act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  expect([dialog(), sent]).toEqual([null, []]);
+
+  refuse = "it just ended";
+  await choose("r1", "stop");
+  await click($("[data-deed=stop-sure]"));
+  await settle();
+  expect(alerts()).toContain("it just ended");
+  expect(await menuOf("r1")).toContain("stop");
+});
+
+test("where a work runs is changed over the board, which says what that does", async () => {
+  let line = { id: "r1", state: "waiting", task: "Search with typos", repo: "acme/shop", machine: "desk", placed: true, worked_on: "desk", rounds: [] as object[] };
+  const computer = (name: string) => ({ name, slots: 1, online: true, running: 0, waiting: 0 });
+  Object.assign(answers, {
+    "/tasks/r1": line,
+    "/machines": ["desk", "laptop", "shelf"].map(computer),
+    "/machines/places": ["desk", "laptop", "shelf", "server"].map((name) => ({ name, repos: null, names: name === "shelf" ? ["acme/web"] : null, any: name !== "server" })),
+  });
+  const { again } = await open().then(() => import("~/data/api"));
+  const now = async (more: object) => {
+    line = { ...line, ...more };
+    answers["/tasks/r1"] = line;
+    await act(async () => again("/tasks/r1"));
+    await settle(20);
+  };
+  await choose("r1", "move");
+  await settle(20);
+  // One that does not take its repository cannot be picked.
+  expect(option("shelf").disabled).toBe(true);
+  await click(option("laptop"));
+  expect(dialog()!.textContent).toContain("Nothing of it is published, so on another computer it starts from the beginning; what it did so far stays on: desk.");
+  await now({ rounds: [{ number: 1, machine: "laptop" }] });
+  expect(dialog()!.textContent).toContain("on laptop it goes on from what it did there before; what it did since stays on: desk.");
+  // One that runs meanwhile stops first, and the dialog asks for that.
+  expect(inDialog("Change")).toBeTruthy();
+  await now({ state: "running", started: ago(5) });
+  expect(inDialog("Change")).toBeUndefined();
+  await click(inDialog("Stop and change"));
+  expect(sent).toEqual([{ path: "/tasks/r1/machine", body: { machine: "laptop", stop: true } }]);
+  expect(dialog()).toBeNull();
+});
+
+test("what kamar says as it happens reaches the board that is open, with nothing to press", async () => {
+  type Stream = { onmessage?: (m: { data: string }) => void; onopen?: () => void };
+  const streams: Stream[] = [];
+  vi.stubGlobal(
+    "EventSource",
+    class {
+      constructor() {
+        streams.push(this as Stream);
+      }
+      close() {}
+    },
+  );
+  await open();
+  await act(async () => (await import("~/data/api")).startLive());
+  const say = (e: object) => act(async () => streams[0].onmessage!({ data: JSON.stringify(e) }));
+  await say({ type: "agent", data: { task: "r1", kind: "tool", tool: "Bash", detail: "pnpm test" } });
+  expect(card("r1").querySelector("[data-doing]")?.textContent).toBe("Runspnpm test");
+  answers["/board"] = { ...board, working: [], ended: [{ ...board.working[0], kind: "production", state: "done", ended: new Date().toISOString() }] };
+  await say({ type: "changed" });
+  for (let i = 0; i < 100 && cards("working").length; i++) await settle(20);
+  expect([cards("working"), cards("ended")]).toEqual([[], ["r1"]]);
+  expect(streams).toHaveLength(1);
+});
+
 test("with one computer there is nowhere to move a task to", async () => {
   answers["/frame"] = { ...frame, computers: frame.computers.slice(0, 1) };
   await open();

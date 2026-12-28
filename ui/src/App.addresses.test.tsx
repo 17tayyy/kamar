@@ -26,7 +26,7 @@ const opens: Record<string, () => boolean> = {
   Yesterday: () => at() === "/tasks?day=yesterday" && has('[data-page="history"][aria-current="page"]'),
   NextRelease: () => at() === "/tasks?filter=to_release" && has('[data-page="history"][aria-current="page"]'),
   Notices: () => settings("notices"),
-  GitHub: () => settings("connections") && has('[data-connection="github"]'),
+  GitHub: () => at() === "/?settings=connections/github" && document.querySelector("[data-settings] h1")?.textContent === "GitHub",
   Keys: () => settings("projects") && at().includes("settings-repo="),
 };
 
@@ -37,7 +37,9 @@ const answers: Record<string, unknown> = {
   "/prs": { yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] },
   "/history": { days: [] },
   "/settings/window": settingsDouble(),
-  "/work/t1": { task: { id: "t1", state: "running", task: "A job", asked: "A job", repo: "acme/shop", source: "", created: "2026-01-01T00:00:00Z", started: "2026-01-01T00:00:00Z" } },
+  "/work/t1": {
+    task: { id: "t1", state: "running", task: "A job", asked: "A job", repo: "acme/shop", source: "", created: "2026-01-01T00:00:00Z", started: "2026-01-01T00:00:00Z" },
+  },
   "/proposals/7": { id: "7", state: "pending", why: "Issues", items: [{ kind: "issue", title: "Trim the logs" }], created: "2026-01-01T00:00:00Z" },
   "/pages/p1": {
     page: { id: "p1", title: "Plan", version: 1, updated: "2026-12-17T12:00:00Z" },

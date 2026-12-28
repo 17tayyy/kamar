@@ -8,17 +8,17 @@ import { page } from "./version";
 
 // The session of a work comes apart from the rest of the app; here its file does not load, as one of the build kamar ran
 // before it updated itself.
-vi.mock("./components/work/TaskSession", () => ({
-  get default() {
-    throw new Error("Failed to fetch dynamically imported module");
-  },
-}));
+vi.mock("./components/work/TaskSession", () => {
+  throw new Error("Failed to fetch dynamically imported module");
+});
 
 const answers: Record<string, unknown> = {
   "/me": {},
   "/frame": { projects: [], waiting: 0, pulls: 0, computers: [], accounts: [] },
   "/board": { ideas: [], issues: [], working: [], waiting: [], ended: [], ended_yesterday: 0, github: { state: "ok" }, linear: { state: "none" } },
-  "/work/a1": { task: { id: "a1", state: "running", task: "A job", asked: "A job", repo: "acme/shop", source: "", created: "2026-01-01T00:00:00Z", started: "2026-01-01T00:00:00Z" } },
+  "/work/a1": {
+    task: { id: "a1", state: "running", task: "A job", asked: "A job", repo: "acme/shop", source: "", created: "2026-01-01T00:00:00Z", started: "2026-01-01T00:00:00Z" },
+  },
   "/prs": { yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] },
 };
 
@@ -35,7 +35,7 @@ test("a part whose file does not load says so and offers to load the app again, 
   // React says what the page threw, which is what this test makes it do.
   vi.spyOn(console, "error").mockImplementation(() => {});
   const reload = vi.spyOn(page, "reload").mockImplementation(() => {});
-  navigate("/?work=a1&tab=talk");
+  navigate("/?work=a1&tab=session");
   const box = document.body.appendChild(document.createElement("div"));
   const root = createRoot(box);
   await act(async () => root.render(<App />));

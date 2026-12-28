@@ -54,10 +54,10 @@ test("nothing of the app leads to a page of before, but for the table of where t
   const leads = [...under(join(process.cwd(), "src/app")), ...under(join(process.cwd(), "src/data")), join(process.cwd(), "src/work/notices.ts")]
     .filter((file) => !file.endsWith("addresses.ts"))
     .flatMap((file) =>
-    readFileSync(file, "utf8")
-      .split("\n")
-      .filter((line) => /\/inbox|inboxPath|view=(waits|notices|alone)/.test(line) && !stays.some((s) => s.test(line)))
-      .map((line) => `${file}: ${line.trim()}`),
-  );
+      readFileSync(file, "utf8")
+        .split("\n")
+        .filter((line) => /\/inbox|inboxPath|view=(waits|notices|alone)/.test(line) && !stays.some((s) => s.test(line)))
+        .map((line) => `${file}: ${line.trim()}`),
+    );
   expect(leads).toEqual([]);
 });
