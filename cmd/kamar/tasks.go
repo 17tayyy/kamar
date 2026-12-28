@@ -75,7 +75,7 @@ computer's own kamar's instead.`,
 				if t.PRNumber > 0 {
 					pr = fmt.Sprintf("#%d", t.PRNumber)
 				}
-				rows = append(rows, taskRow{t.ID, string(t.State), t.Created, repo.Name(t.Source), t.Issue, t.Text, pr})
+				rows = append(rows, taskRow{t.ID, string(t.State), t.Created, repo.Name(t.Source), t.IssueRef(), t.Text, pr})
 			}
 			return listTasks(out, rows)
 		},
@@ -260,7 +260,10 @@ func newCancelCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "cancel <id>",
 		Short: "Take a queued task out of the queue, stop a running one, or drop one that waits for a person",
-		Args:  cobra.ExactArgs(1),
+		Long: `Take a queued task out of the queue, stop a running one, or drop one that waits for a person. One that has
+ended cannot be cancelled, but for one that failed or was not done and has an issue of kamar's own under way,
+which is then open again.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			k, err := open()
 			if err != nil {
@@ -542,7 +545,7 @@ computer's own kamar's.`,
 	cmd.Flags().BoolVar(&manual, "manual", false, "leave it for you to start")
 	cmd.Flags().StringSliceVar(&after, "after", nil, "the tasks it goes after, by id, instead of the ones it had")
 	cmd.Flags().BoolVar(&none, "no-after", false, "have it go after no task")
-	cmd.Flags().IntVar(&position, "position", 1, "its place in the backlog, from 1 for the first")
+	cmd.Flags().IntVar(&position, "position", 1, "its place in the backlog, from 1 for the first, counting the issues of kamar's own that wait there too")
 	cmd.Flags().BoolVar(&local, "local", false, "change a task of this computer's kamar, even when it is connected to a server")
 	return cmd
 }
@@ -558,8 +561,8 @@ func describe(out io.Writer, t store.Task) {
 		base = "its default branch"
 	}
 	fmt.Fprintf(out, "repo: %s, from %s\n", t.Source, base)
-	if t.Issue != "" {
-		fmt.Fprintln(out, "issue: "+t.Issue)
+	if t.IssueRef() != "" {
+		fmt.Fprintln(out, "issue: "+t.IssueRef())
 	}
 	when := "queued " + t.Created.Local().Format("Mon 2 Jan 15:04")
 	if !t.Started.IsZero() {
@@ -624,7 +627,7 @@ func describeRemote(out io.Writer, t remote.TaskDetail) {
 	if t.Branch != "" {
 		fmt.Fprintf(out, "task %s on %s, from %s\n", t.ID, t.Branch, base)
 	}
-	for _, rd := range t.Rounds {
+	for i, rd := range t.Rounds {
 		fmt.Fprintf(out, "round %d\n", rd.Number)
 		if rd.Turns > 0 || rd.AgentSaid != "" {
 			how := fmt.Sprintf("%d turns", rd.Turns)
@@ -632,7 +635,8 @@ func describeRemote(out io.Writer, t remote.TaskDetail) {
 				how = rd.AgentStopped + " in " + how
 			}
 			fmt.Fprintln(out, "  agent: "+how)
-			if rd.AgentSaid != "" {
+			asked := rd.AgentAsked != "" || t.Secret != "" && i == len(t.Rounds)-1
+			if rd.AgentSaid != "" && (t.Report == "" || rd.AgentStopped != "" || asked) {
 				fmt.Fprintln(out, "    says: "+strings.ReplaceAll(rd.AgentSaid, "\n", "\n          "))
 			}
 		}
@@ -675,7 +679,9 @@ func describeRemote(out io.Writer, t remote.TaskDetail) {
 			}
 		}
 	}
-	if len(t.Commits) > 0 {
+	if t.ReportOnly {
+		written(out, factory.Report{Written: t.Report, Issues: t.Issues, Unpublished: t.Unpublished})
+	} else if len(t.Commits) > 0 {
 		fmt.Fprintln(out, "commits:")
 		for _, c := range t.Commits {
 			fmt.Fprintln(out, "  "+c)
@@ -710,11 +716,20 @@ func newPauseCmd(pause bool) *cobra.Command {
 		use, short = "pause", "Stop queued tasks from starting; the running ones go on"
 	}
 	var status bool
+	var machine machinePause
 	cmd := &cobra.Command{
 		Use:   use,
 		Short: short,
-		Args:  cobra.NoArgs,
+		Long: short + ".\n\nWith --machine, only for one of your computers, the others and kamar's server going on. On a computer connected\n" +
+			"to a kamar server with kamar worker connect, it goes to that server.",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if cmd.Flags().Changed("machine") {
+				return machine.run(cmd, pause)
+			}
+			if machine.stop || machine.lasts != "" || machine.until != "" {
+				return errors.New("--now, --for and --until are of the pause of a computer: say which with --machine")
+			}
 			k, err := open()
 			if err != nil {
 				return err
@@ -747,8 +762,14 @@ func newPauseCmd(pause bool) *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().StringVar(&machine.name, "machine", "", "only this computer of yours, by the name kamar gives it")
 	if pause {
+		cmd.Flags().BoolVar(&machine.stop, "now", false, "with --machine, stop the tasks it runs now, to go on where they were once it is resumed; without it they end first")
+		cmd.Flags().StringVar(&machine.lasts, "for", "", "with --machine, how long the pause lasts, such as 1h or 90m")
+		cmd.Flags().StringVar(&machine.until, "until", "", "with --machine, when the pause ends: tomorrow, at 8:00, or a time such as 18:30")
+		cmd.MarkFlagsMutuallyExclusive("for", "until")
 		cmd.Flags().BoolVar(&status, "status", false, "only say whether the queue is paused: \"paused since <time>\" or \"not paused\"")
+		cmd.MarkFlagsMutuallyExclusive("machine", "status")
 	}
 	return cmd
 }

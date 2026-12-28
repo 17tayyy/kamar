@@ -159,10 +159,6 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"x","sessio
 	if model, effort := ran(); model != "m-strange" || effort != "xhigh" {
 		t.Errorf("the notes of a release ran with %q %q", model, effort)
 	}
-	_, _ = f.ReviewInbox(context.Background(), ReviewInput{Items: []ReviewItem{{ID: "pull:1", Kind: "pull", Title: "t"}}})
-	if model, effort := ran(); model != "m-strange" || effort != "xhigh" {
-		t.Errorf("the review of the inbox ran with %q %q", model, effort)
-	}
 
 	f.Model, f.Effort = "sonnet", "low"
 	if _, _, err := f.run(context.Background(), Task{}, "x", "review-1", agent.Spec{Prompt: "go"}, repo.Worktree{Dir: t.TempDir()}); err != nil {

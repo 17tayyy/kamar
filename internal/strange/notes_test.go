@@ -1,6 +1,7 @@
 package strange
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"slices"
@@ -162,9 +163,13 @@ func TestWithTheSettingOffEveryNoteWaitsForTheUser(t *testing.T) {
 		t.Errorf("the notes that wait = %v, want every new one, as before the reviewer", names)
 	}
 	got := learnedOf(t, s, task.ID)
-	if len(got) != 3 {
+	if len(got) != 4 {
 		t.Errorf("what came of the notes was not kept for the task's page: %+v", got)
 	}
+	if n := got["deploy"]; n.Outcome != store.NoteDropped || n.Reason != "ya-en-cerebro" || n.Path != "projects/api/deploy.md" {
+		t.Errorf("the note whose name the brain has = %+v", n)
+	}
+	delete(got, "deploy")
 	for name, n := range got {
 		if n.Outcome != store.NoteWaiting || n.Proposal != ps[0].ID {
 			t.Errorf("%s = %+v, want waiting on %s", name, n, ps[0].ID)
@@ -264,6 +269,23 @@ func TestWhatTheUserDecidesOfTheNotesThatWaitedIsKept(t *testing.T) {
 	}
 }
 
+func TestAnUpdateOfAnotherNoteTheUserApprovedWaitsNoMore(t *testing.T) {
+	s, _ := setup(t)
+	task := reviewed(t, s, almost, "", false)
+	ps, _ := s.Store.PendingOf(task.ID)
+	if len(ps) != 1 || len(ps[0].Items) != 1 {
+		t.Fatalf("what waits: %+v", ps)
+	}
+	if _, err := s.Decide(context.Background(), ps[0].ID, []int{1}, false); err != nil {
+		t.Fatal(err)
+	}
+	for name, n := range learnedOf(t, s, task.ID) {
+		if n.Outcome != store.NoteAccepted || n.Path != ps[0].Items[0].Path {
+			t.Errorf("%s, which updates %s, = %+v", name, ps[0].Items[0].Path, n)
+		}
+	}
+}
+
 func TestANoteThatWaitedAndKamarKeptLaterLeavesTheProposal(t *testing.T) {
 	s, _ := setup(t)
 	ctx := context.Background()
@@ -286,6 +308,71 @@ func TestANoteThatWaitedAndKamarKeptLaterLeavesTheProposal(t *testing.T) {
 	ps, _ := s.Store.PendingOf(other.ID)
 	if len(ps) != 1 || len(ps[0].Items) != 1 || !strings.Contains(ps[0].Items[0].Note, "i18n-trap") {
 		t.Errorf("what still waits should be only the note the brain lacks: %+v", ps)
+	}
+}
+
+func TestAChangeTheReviewerTurnedDownIsNotProposedAgain(t *testing.T) {
+	s, state := librarianFixture(t, config.Config{})
+	ctx := context.Background()
+	task := reviewed(t, s, deployAgain, keepDeploy, false)
+	if n := learnedOf(t, s, task.ID)["deploy"]; n.Outcome != store.NoteWaiting || n.Path != "projects/api/deploy.md" {
+		t.Fatalf("the change = %+v", n)
+	}
+	// The same reason and the same path as a note nobody judged.
+	say(t, state, "review", map[string]any{"verdicts": []map[string]any{{"n": 1, "keep": false, "reason": "ya-en-cerebro", "why": "deploy says it"}}})
+	if n, err := s.ReviewWaiting(ctx, reviewBatch); n != 1 || err != nil {
+		t.Fatalf("ReviewWaiting = %d, %v", n, err)
+	}
+	s.Learned(ctx, task.ID)
+	if n := learnedOf(t, s, task.ID)["deploy"]; n.Outcome != store.NoteDropped || n.Reason != "ya-en-cerebro" || n.Why != "deploy says it" || n.Path != "projects/api/deploy.md" {
+		t.Errorf("the change, once the task goes on = %+v", n)
+	}
+	if ps, _ := s.Store.PendingOf(task.ID); len(ps) != 0 {
+		t.Errorf("the change turned down waits again: %+v", ps)
+	}
+	if f, _ := s.Store.BrainFile("projects/api/deploy.md"); string(f.Content) != deployNote {
+		t.Errorf("the note changed:\n%s", f.Content)
+	}
+}
+
+func TestANoteNobodyJudgedWithTheNameOfOneOfTheBrainIsSaidNotKept(t *testing.T) {
+	s, _ := setup(t)
+	ctx := context.Background()
+	for _, off := range []bool{true, false} {
+		task := reviewed(t, s, deployAgain+","+i18nTrap, "", off)
+		if n := learnedOf(t, s, task.ID)["deploy"]; n.Outcome != store.NoteDropped || n.Reason != "ya-en-cerebro" || n.Path != "projects/api/deploy.md" || n.Why == "" {
+			t.Errorf("with the review off %v, the note whose name is taken = %+v", off, n)
+		}
+		if ps, _ := s.Store.PendingOf(task.ID); len(ps) != 1 || len(ps[0].Items) != 1 || !strings.Contains(ps[0].Items[0].Note, "i18n-trap") {
+			t.Errorf("with the review off %v, what waits: %+v", off, ps)
+		}
+	}
+	if f, _ := s.Store.BrainFile("projects/api/deploy.md"); string(f.Content) != deployNote {
+		t.Errorf("the note of the brain changed:\n%s", f.Content)
+	}
+
+	// Judged when the task goes on, it waits as a change to the one the brain has, and what the user says of it stays.
+	task := reviewed(t, s, deployAgain, "", false)
+	s.Store.Finish(task.ID, store.Done, json.RawMessage(`{"Learned":[`+deployAgain+`],"NoteVerdicts":[`+keepDeploy+`]}`), "")
+	s.Learned(ctx, task.ID)
+	if n := learnedOf(t, s, task.ID)["deploy"]; n.Outcome != store.NoteWaiting || n.Reason != store.WaitsChange {
+		t.Fatalf("the note, judged later = %+v", n)
+	}
+	s.Store.Finish(task.ID, store.Done, json.RawMessage(`{"Learned":[`+deployAgain+`]}`), "")
+	s.Learned(ctx, task.ID)
+	if n := learnedOf(t, s, task.ID)["deploy"]; n.Outcome != store.NoteWaiting {
+		t.Errorf("the change that waits, once the task goes on = %+v", n)
+	}
+	ps, _ := s.Store.PendingOf(task.ID)
+	if len(ps) != 1 {
+		t.Fatalf("what waits: %+v", ps)
+	}
+	if _, err := s.Decide(ctx, ps[0].ID, []int{1}, false); err != nil {
+		t.Fatal(err)
+	}
+	s.Learned(ctx, task.ID)
+	if n := learnedOf(t, s, task.ID)["deploy"]; n.Outcome != store.NoteAccepted {
+		t.Errorf("the change the user approved, once the task goes on = %+v", n)
 	}
 }
 
@@ -383,6 +470,152 @@ func TestAChangeToANoteNobodyJudgedWaitsAsAChangeToIt(t *testing.T) {
 	}
 	if got := learnedOf(t, s2, task.ID)["tag-deploys"]; got.Reason != store.WaitsChange || got.Path != "projects/api/deploy.md" {
 		t.Errorf("what came of the lesson = %+v", got)
+	}
+}
+
+func TestAnApprovedChangeTheBrainDoesNotTakeIsNotKeptAndSaysWhy(t *testing.T) {
+	s, _ := setup(t)
+	task := reviewed(t, s, updated, "", false)
+	ps, _ := s.Store.PendingOf(task.ID)
+	if len(ps) != 1 || len(ps[0].Items) != 1 {
+		t.Fatalf("what waits for the user: %+v", ps)
+	}
+	f, _ := s.Store.BrainFile("projects/api/deploy.md")
+	s.Store.PutBrain(f.Path, []byte(strings.Replace(string(f.Content), "Tags.", "Tags, by hand.", 1)), f.Sha, "pc", "push")
+	if _, err := s.Decide(context.Background(), ps[0].ID, []int{1}, false); err != nil {
+		t.Fatal(err)
+	}
+	n := learnedOf(t, s, task.ID)["deploy"]
+	if n.Outcome != store.NoteDropped || n.Reason != store.FailsChecks || n.Why != "the note changed since this was proposed" {
+		t.Errorf("the change the user approved and the brain did not take = %+v", n)
+	}
+	// It is not lost: when the task ends again it waits once more, over the note as it is now.
+	s.Learned(context.Background(), task.ID)
+	f, _ = s.Store.BrainFile("projects/api/deploy.md")
+	if ps, _ := s.Store.PendingOf(task.ID); len(ps) != 1 || len(ps[0].Items) != 1 || ps[0].Items[0].Path != f.Path || ps[0].Items[0].Sha != f.Sha {
+		t.Errorf("what waits once the task ends again: %+v", ps)
+	}
+	if n := learnedOf(t, s, task.ID)["deploy"]; n.Outcome != store.NoteWaiting || n.Unjudged {
+		t.Errorf("the change, once the task ends again = %+v", n)
+	}
+}
+
+func TestAProposalNoTaskLearnedTakesThePlaceOfWhatOneDid(t *testing.T) {
+	fixed := strings.Replace(deployNote, "Tags.", "Tags, from main.", 1)
+	for name, c := range map[string]struct {
+		item    store.Item
+		keep    []int
+		outcome string
+	}{
+		"an approved fix":         {store.Item{Note: fixed, Task: "Tags, from main"}, []int{1}, "rewrote the note projects/api/deploy.md"},
+		"a fix turned down":       {store.Item{Note: fixed, Task: "Tags, from main"}, nil, ""},
+		"an archive turned down":  {store.Item{Archive: true, Task: "Nobody needs it"}, nil, ""},
+		"an archive not done":     {store.Item{Archive: true, Task: "Nobody needs it", Sha: "of-before"}, []int{1}, "not written: "},
+		"an archive of the note":  {store.Item{Archive: true, Task: "Nobody needs it"}, []int{1}, "archived the note projects/api/deploy.md"},
+		"one that still waits":    {store.Item{Note: fixed, Task: "Tags, from main"}, []int{-1}, ""},
+		"another work's, archive": {store.Item{Archive: true, Task: "deploy: merged"}, nil, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := setup(t)
+			task := reviewed(t, s, updated, "", false)
+			if ps, _ := s.Store.PendingOf(task.ID); len(ps) != 1 || len(ps[0].Items) != 1 {
+				t.Fatalf("what waits for the user: %+v", ps)
+			}
+			f, _ := s.Store.BrainFile("projects/api/deploy.md")
+			it := c.item
+			it.Kind, it.Path, it.Sha = store.ItemNote, f.Path, cmp.Or(it.Sha, f.Sha)
+			if it.Note == "" {
+				it.Note = string(f.Content)
+			}
+			by := store.Proposal{Why: "Kamar checked a note", Items: []store.Item{it}}
+			if name == "another work's, archive" {
+				by.Task = "0ther"
+			}
+			p, err := s.propose(by)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ps, _ := s.Store.PendingOf(task.ID); len(ps) != 0 {
+				t.Fatalf("the change of the task still waits: %+v", ps)
+			}
+			if !slices.Contains(c.keep, -1) {
+				if p, err = s.Decide(context.Background(), p.ID, c.keep, false); err != nil || !strings.HasPrefix(p.Items[0].Outcome, c.outcome) {
+					t.Fatalf("decided = %+v, %v", p, err)
+				}
+			}
+			n, err := ProposedNote(s.Store, task.ID, learnedOf(t, s, task.ID)["deploy"], nil)
+			if err != nil || n == nil || n.Outcome != store.NoteDropped || n.Reason != store.Replaced || n.Why == "" || n.Path != "" {
+				t.Errorf("what came of the change = %+v, %v", n, err)
+			}
+		})
+	}
+}
+
+func TestAChangeProposedAgainSaysNothingOfTheTimeBefore(t *testing.T) {
+	const queue = `{"name":"queue","description":"The queue holds two hundred","kind":"pitfall","body":"Two hundred.",` +
+		`"sources":["file:api/queue.go"],"action":"update","target":"projects/api/queue.md","why":"it is two hundred now"}`
+	edit := func(s *Strange, p, from, to string) {
+		f, _ := s.Store.BrainFile(p)
+		s.Store.PutBrain(p, []byte(strings.Replace(string(f.Content), from, to, 1)), f.Sha, "pc", "push")
+	}
+	for name, before := range map[string]func(*testing.T, *Strange, store.Proposal){
+		"approved and not written": func(t *testing.T, s *Strange, p store.Proposal) {
+			edit(s, "projects/api/deploy.md", "Tags.", "Tags, by hand.")
+			edit(s, "projects/api/queue.md", "A hundred.", "A hundred, by hand.")
+			p, err := s.Decide(context.Background(), p.ID, []int{1, 2}, false)
+			if err != nil || !strings.HasPrefix(p.Items[0].Outcome, "not written") || !strings.HasPrefix(p.Items[1].Outcome, "not written") {
+				t.Fatalf("decided = %+v, %v", p, err)
+			}
+		},
+		"a fix took their place": func(t *testing.T, s *Strange, p store.Proposal) {
+			by := store.Proposal{Why: "Kamar checked two notes"}
+			for _, it := range p.Items {
+				f, _ := s.Store.BrainFile(it.Path)
+				by.Items = append(by.Items, store.Item{Kind: store.ItemNote, Path: f.Path, Sha: f.Sha, Note: string(f.Content), Task: "It holds"})
+			}
+			if _, err := s.propose(by); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := setup(t)
+			ctx := context.Background()
+			s.Store.PutBrain("projects/api/queue.md", []byte("---\nname: queue\ndescription: The queue holds a hundred\nkind: pitfall\nscope: project:api\n---\n\nA hundred.\n"), "", "pc", "push")
+			task := reviewed(t, s, updated+","+queue, "", false)
+			ps, _ := s.Store.PendingOf(task.ID)
+			if len(ps) != 1 || len(ps[0].Items) != 2 {
+				t.Fatalf("what waits for the user: %+v", ps)
+			}
+			before(t, s, ps[0])
+			s.Learned(ctx, task.ID)
+			if ps, _ = s.Store.PendingOf(task.ID); len(ps) != 1 || len(ps[0].Items) != 2 {
+				t.Fatalf("what waits once the task ends again: %+v", ps)
+			}
+			// Another task takes one of the two, which leaves no trace on the proposal of this one.
+			other := reviewed(t, s, updated, "", false)
+			if ps, _ = s.Store.PendingOf(task.ID); len(ps) != 1 || len(ps[0].Items) != 1 {
+				t.Fatalf("what the other task left: %+v", ps)
+			}
+			took, _ := s.Store.PendingOf(other.ID)
+			if len(took) != 1 {
+				t.Fatalf("what the other task proposed: %+v", took)
+			}
+			says := func(name, outcome, proposal string) {
+				t.Helper()
+				n, err := ProposedNote(s.Store, task.ID, learnedOf(t, s, task.ID)[name], nil)
+				if err != nil || n == nil || n.Outcome != outcome || n.Reason != "" || n.Proposal != proposal {
+					t.Errorf("what came of %s = %+v, %v; want it %s", name, n, err, outcome)
+				}
+			}
+			says("deploy", store.NoteWaiting, took[0].ID)
+			says("queue", store.NoteWaiting, ps[0].ID)
+			if _, err := s.Decide(ctx, took[0].ID, []int{1}, false); err != nil {
+				t.Fatal(err)
+			}
+			says("deploy", store.NoteAccepted, "")
+			says("queue", store.NoteWaiting, ps[0].ID)
+		})
 	}
 }
 

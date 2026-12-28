@@ -1,0 +1,77 @@
+# The history
+
+The page at `/tasks`: what ended and what happened, by day, under the bars of the last two weeks. It is
+drawn from one answer, `GET /api/history`; the days before come from `GET /api/history?before=…` on going down, or as a day
+of the bars is pressed. «To release» asks with `filter=to_release&by=repo` and is by repository.
+
+## Sub-features
+
+- `history-days`: each day with its heading and its rows: works, pull requests with no task, pages, and in quieter rows
+  the releases, the checks that passed when run again and the brain put in order. The robots' go in one row that unfolds.
+- `history-bars`: a day pressed is gone to, with the filter as it is; one with nothing says so in its place.
+- `history-filters`: in production, to release, did not work out, reports and cancelled, each only with something in it.
+- `history-open`: a row opens at the right; `J` and `K` pass by the whole list, bringing the days before near its end. A
+  release has its notes, its pull requests and «Write the notes» when it has none; a page has its versions and comments, and
+  opens whole. `F` gives a work all the width, and what `J` and `K` pass to keeps it.
+- `history-to-release`: the latest version, since when the next one waits, its pull requests and what is left to do, which
+  is marked as done.
+- `history-menu`: right click or a long press on a work: open its pull request on GitHub, copy the link, duplicate it and
+  delete it, which asks first.
+- `history-moved`: `/tasks/<id>` opens here once it ended and on the board until then; `/pages` is the reports and
+  `/pages/<id>` the page whole; `/releases/<owner>/<name>/<tag>` opens the release here and `/releases/next/…` «To release».
+
+## How to get to it (user POV)
+
+- «History» in the bar, or its tab on a phone.
+- «N finished yesterday», under Finished on the board, or a link to a task, a page or a release.
+
+## Driving it with verify-kamar
+
+Preconditions: `$V launch`, as in [the board](./board.md);
+`ON=("goto=/" "wait=[data-board]")` and `R=verify-kamar-seed/demo`. The seed has the release `v0.2.0`
+with its notes, #9 and #10 waiting for the next one with four things left to do, a check that passed when run again, and the
+tasks `first_pass` and `minors`, of yesterday, and `failed` and `needs_human`, of today. `done` is not here: its pull request is
+open, so it is on the board. There is no page: publish one as a task, with
+`$V mcp page publish_page '{"title":"…","task":"<minors>","files":[{"path":"index.html","text":"…"}]}'`, whose answer has its id.
+
+- The handles: `[data-history]`; `[data-bar=<day>]`, a day as `2026-01-31`; `[data-history-filter=all|production|to_release|failed|report|cancelled]`;
+  `[data-day=<day>]`, with `[data-none]` when it has nothing; `[data-row="task:<id>"]`, `[data-row="pull:<owner>/<name>#<n>"]`,
+  `[data-row="page:<id>"]`, `[data-row="release:<owner>/<name>@<tag>"]`, `[data-row="guard:<n>"]` and `[data-row="brain:<time>"]`;
+  `[data-panel=work]` and `[data-work="<id>"]` for what is open; `[data-release-pull=<n>]`, `[data-notes]` and `[data-deed=write]`
+  in a release; `[data-release="<owner>/<name>"]` and `[data-todo]` in «To release»; `[data-filter-button]`, `[data-filter]` and
+  `[data-unfilter]`; `[data-does=github|link|duplicate|delete]` in a menu, and `[data-confirm]` with `[data-deed=sure]`.
+- **One request.** `$V browse history "${ON[@]}" "click=[data-page=history]" "wait=[data-history] [data-row]"`: of the page,
+  the server is only asked for `/api/history`.
+- **A day, a work and the next.** `"click=[data-bar=\"<yesterday>\"]" "click=[data-row=\"task:<first_pass>\"]"
+  "wait=[data-work=\"<first_pass>\"]" press=k "wait=[data-work=\"<minors>\"]" press=j press=Escape "gone=[data-panel=work]"`.
+  The header of the page, with its filter, stays in sight after a day is pressed.
+- **A release and one of its pull requests.** `"click=[data-row=\"release:$R@v0.2.0\"]" "expect=[data-notes]::A test script"
+  "click=[data-release-pull=\"6\"]" "wait=[data-work=\"$R/6\"]" press=Escape "wait=[data-notes]"`: closing it goes back to the
+  release.
+- **What did not work out.** `"click=[data-history-filter=failed]" "wait=[data-row=\"task:<failed>\"]"
+  "gone=[data-row^=release]"`; a bar pressed then keeps the filter.
+- **Something left to do.** `"click=[data-history-filter=to_release]" "wait=[data-release=\"$R\"]" "click=[data-todo] >> nth=0"`:
+  it goes at once, and `$V api GET "/history?filter=to_release&by=repo"` has one less. `Undo`, within 5 s, brings it back.
+- **A report.** With a page published, `"click=[data-history-filter=report]" "click=[data-row^=\"page:\"]"
+  "wait=[data-panel=work] iframe"`, and `press=f` opens it whole at `/pages/<id>`.
+- **Delete.** `"rclick=[data-row=\"task:<failed>\"]" "click=[data-does=delete]" "wait=[data-confirm]" "click=[data-deed=sure]"
+  "gone=[data-row=\"task:<failed>\"]"`; `$V api GET /tasks/<failed>` answers 404.
+- **The addresses of before.** `"goto=/tasks/<first_pass>"`, `"goto=/tasks/<asks>"`, which goes to the board,
+  `"goto=/releases/$R/v0.2.0"` and `"goto=/releases/next/$R"`. `?tab=proofs`, `rounds`, `changes` or `session` after a task
+  opens it there.
+- **At all the width.** With a page published by `<minors>`, which is the first row: `"click=[data-row=\"task:<failed>\"]" press=f
+  "wait=[data-wide]"`, and `press=k` until `"wait=[data-work^=\"page:\"][data-wide]"`: the page has all the width too.
+- **On a phone.** `VK_SIZE=390x844 VK_TOUCH=1`, with
+  `"longpress=[data-row=…]"` for the menu, `[data-phone-project]` for the chosen project and `[aria-label="Back"]` to go back.
+- **Beside the mockup.** `VK_LOCALE=es-ES`, at `1440x900` and `390x844`, in `VK_SCHEME=light` and `dark`. To fill the page, to
+  empty it or to have a day of 40 works, `"answer=/history::<file>"` before the first `goto` draws the JSON of a file.
+
+## Gotchas
+
+- The bars and the numbers of the filters are of the last two weeks; «To release» counts all that waits, whenever it merged.
+- The days are those of the user's zone in kamar's settings, not the browser's.
+- The heading of a day counts its works whatever the filter, and neither the pages nor what only happened.
+- `$V api` and the page say a task is gone at once, but a deleted one whose pull request merged leaves that in its place.
+- The seed has a guard's row but none of the brain's: `ui/src/app/History.test.tsx` has it, and what the server answers is in
+  `internal/api/history_test.go`.
+- Take the dark screenshots one journey at a time: several at once came out light.

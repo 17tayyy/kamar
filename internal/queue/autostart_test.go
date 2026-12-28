@@ -3,6 +3,7 @@ package queue
 import (
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -173,6 +174,25 @@ func TestTaskAfterOneDoneWithoutPullRequestStarts(t *testing.T) {
 	pass(t, a, fakeNow)
 	if got := stateOf(t, s, second.ID).State; got != store.Queued {
 		t.Fatalf("after a task done that wanted no pull request the second is %s", got)
+	}
+}
+
+func TestTaskAfterAReportStartsOnceTheReportIsDone(t *testing.T) {
+	set := config.Autostart{On: true}
+	s, a := autostart(t, &set)
+	report, err := s.Add(store.Task{Source: "/src", Text: "compare them", ReportOnly: true, State: store.Backlog})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := backlogTask(t, s, "second", store.Auto, report.ID)
+	pass(t, a, fakeNow)
+	if got := stateOf(t, s, second.ID).State; got != store.Backlog {
+		t.Fatalf("before the report is done the second is %s", got)
+	}
+	end(t, s, report.ID, store.Done)
+	pass(t, a, fakeNow.Add(time.Minute))
+	if got := stateOf(t, s, second.ID).State; got != store.Queued {
+		t.Fatalf("after the report is done the second is %s", got)
 	}
 }
 
@@ -600,5 +620,129 @@ func TestATaskThatStartsOnItsOwnSaysTheOtherWorkOnItsFiles(t *testing.T) {
 		quiet.ID + " starts on its own on kamar's server: Tidy apart.go"}
 	if !slices.Equal(said, want) {
 		t.Errorf("it said %q, want %q", said, want)
+	}
+}
+
+func TestTaskForAPausedComputerWaitsForItAndGoesToNoFallback(t *testing.T) {
+	set := config.Autostart{On: true, Fallback: config.FallbackServer}
+	s, a := autostart(t, &set)
+	a.Agents = 1
+	for _, name := range []string{"desk", "laptop"} {
+		d, _, err := s.AddDevice(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SetMachine(d.ID, name, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ms, _ := s.Machines()
+	seen := ms[0].Seen
+	if _, err := s.PauseMachine("desk", store.MachinePause{}); err != nil {
+		t.Fatal(err)
+	}
+	add := func(text, machine string) store.Task {
+		task, err := s.Add(store.Task{Source: "/src", Text: text, State: store.Backlog, Start: store.Auto, Machine: machine})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return task
+	}
+	own := add("own", "desk")
+	// On, and off, as when the user pauses it and shuts it down.
+	for _, at := range []time.Time{seen.Add(time.Second), seen.Add(time.Hour)} {
+		look := pass(t, a, at)
+		if got := stateOf(t, s, own.ID); got.State != store.Backlog || look.Tasks[0].Waits != WaitsResume || look.Tasks[0].Machine != "desk" {
+			t.Fatalf("with the computer paused, %s after: %s, %+v", at.Sub(seen), got.State, look.Tasks)
+		}
+		if look.Slots[1].Machine != "desk" || !look.Slots[1].Paused || look.Slots[2].Paused {
+			t.Fatalf("the slots: %+v", look.Slots)
+		}
+	}
+	// Nor is a paused one the fallback of another that is off.
+	set.Fallback = "desk"
+	if where, ok := a.where("laptop", "desk", map[string]bool{"desk": true}, map[string]bool{"desk": true}); where != "laptop" || ok {
+		t.Errorf("a task of the laptop, off, goes to %q, %v", where, ok)
+	}
+	anyone := add("any", store.AnyMachine)
+	pass(t, a, seen.Add(time.Second))
+	if got := stateOf(t, s, anyone.ID); got.State != store.Queued {
+		t.Errorf("a task of any computer, with the laptop free, is %s", got.State)
+	}
+	if _, err := s.Cancel(anyone.ID, store.Stop{By: store.StopByUser}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ResumeMachine("desk"); err != nil {
+		t.Fatal(err)
+	}
+	pass(t, a, seen.Add(time.Second))
+	if got := stateOf(t, s, own.ID); got.State != store.Queued || got.Machine != "desk" {
+		t.Errorf("once resumed: %s on %q", got.State, got.Machine)
+	}
+}
+
+func TestTaskForAnyComputerSaysWhyNoneCanTakeIt(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		// desk and laptop are how each is, off if it says nothing else: on, paused or updating, and whether it takes only
+		// another repository.
+		desk, laptop, want string
+	}{
+		{"all off", "off", "off", WaitsMachine},
+		{"all paused", "paused", "paused", WaitsResume},
+		{"all updating", "updating", "updating", WaitsUpdate},
+		{"one paused and one off", "off", "paused", WaitsResume},
+		{"one updating and one off", "updating", "off", WaitsUpdate},
+		{"one updating and one paused", "paused", "updating", WaitsUpdate},
+		{"one that updates and stays paused, and one off", "paused updating", "off", WaitsUpdate},
+		{"all on, and none takes the repository", "on other", "on other", WaitsRepo},
+		{"one on that does not take it, and one off", "off", "on other", WaitsRepo},
+		{"one on that does not take it, and one paused", "paused", "on other", WaitsRepo},
+		{"one on that does not take it, and one updating", "updating", "on other", WaitsUpdate},
+		{"one updating that does not take it, and one off", "off", "updating other", WaitsRepo},
+		{"one paused that does not take it, and one off", "off", "paused other", WaitsResume},
+		{"all off, and one does not take it", "off", "off other", WaitsMachine},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, a := autostart(t, &config.Autostart{On: true})
+			// Late enough for one that only stopped asking to be off, and not for one that updates.
+			now := time.Now().Add(store.MachineGone + time.Second)
+			for name, is := range map[string]string{"desk": c.desk, "laptop": c.laptop} {
+				d, _, err := s.AddDevice(name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := s.SetMachine(d.ID, name, 1); err != nil {
+					t.Fatal(err)
+				}
+				if strings.Contains(is, "paused") {
+					if _, err := s.PauseMachine(name, store.MachinePause{}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if strings.Contains(is, "updating") {
+					if _, err := s.SetUpdating(d.ID, true); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if strings.Contains(is, "other") {
+					if err := s.SetMachineRepos(name, []string{"/other"}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if strings.HasPrefix(is, "on") {
+					if _, err := s.DB().Exec(`UPDATE devices SET asked_at = ? WHERE id = ?`, now.UTC().Format(time.RFC3339), d.ID); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if _, err := s.Add(store.Task{Source: "/src", Text: "any", State: store.Backlog, Start: store.Auto, Machine: store.AnyMachine}); err != nil {
+				t.Fatal(err)
+			}
+			look := pass(t, a, now)
+			if got := look.Tasks[0]; got.Now || got.Waits != c.want || got.Machine != store.AnyMachine {
+				t.Errorf("it waits for %q on %q, not for %q", got.Waits, got.Machine, c.want)
+			}
+		})
 	}
 }

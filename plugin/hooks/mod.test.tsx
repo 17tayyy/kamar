@@ -114,13 +114,6 @@ test('a session nobody attends runs no feed', async ($, on) => {
   expect(seen.argv).toEqual([])
 })
 
-test('a conversation of kamar\'s app runs no feed', async ($, on) => {
-  const { seen, clock } = world(on, [waits], { HOME: '/home/u', KAMAR_CHAT: '1' })
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await clock.settle()
-  expect(seen.argv).toEqual([])
-})
-
 test('with the band off there is no band', { options: { band: false } }, async ($, on) => {
   on('ui.render', ($, e) => {
     const { Text } = $.ui.resolve(e)

@@ -10,3 +10,4 @@
 /internal/desktop/Kamar.exe
 /internal/desktop/version.txt
 /build/
+__pycache__/

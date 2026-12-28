@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { cn } from "~/lib/utils";
 
 // A light highlighter for diff lines: keywords, strings, comments and numbers, by the file's extension, line by line
 // and without a library, which is all a review needs to read code at a glance.
@@ -90,10 +89,7 @@ export function highlight(text: string, lang?: Lang): ReactNode {
     if (str || num || (word && lang.keywords.has(word))) {
       if (at > last) out.push(code.slice(last, at));
       out.push(
-        <span
-          key={k++}
-          className={cn(str ? "text-[color-mix(in_oklch,_var(--success-foreground)_80%,_var(--foreground))]" : num ? "text-warning-foreground" : "text-merged-foreground")}
-        >
+        <span key={k++} className={str ? "text-app-green" : num ? "text-app-amber" : "text-app-violet"}>
           {whole}
         </span>,
       );
@@ -103,7 +99,7 @@ export function highlight(text: string, lang?: Lang): ReactNode {
   if (last < code.length) out.push(code.slice(last));
   if (comment)
     out.push(
-      <span key={k++} className="text-muted-foreground italic">
+      <span key={k++} className="text-app-mut italic">
         {comment}
       </span>,
     );

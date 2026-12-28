@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -82,5 +83,68 @@ func TestTheAppsChangeWhatEachComputerTakesAndTheirOrder(t *testing.T) {
 		if err := checkMachineName(name); err == nil || !strings.Contains(err.Error(), "cannot be called") {
 			t.Errorf("a computer called %s: %v", name, err)
 		}
+	}
+}
+
+func TestTheAppPausesAComputerAndTheListSaysSo(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	st := k.s.Store
+	for _, name := range []string{"desk", "laptop"} {
+		d, _, err := st.AddDevice(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.SetMachine(d.ID, name, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list := func() map[string]*store.MachinePause {
+		t.Helper()
+		code, got := k.do("GET", "/api/machines", "")
+		var ms []machineView
+		if err := json.Unmarshal([]byte(got), &ms); err != nil || code != http.StatusOK {
+			t.Fatalf("the computers = %d %s", code, got)
+		}
+		out := map[string]*store.MachinePause{}
+		for _, m := range ms {
+			out[m.Name] = m.Paused
+		}
+		return out
+	}
+	if code, got := k.do("POST", "/api/machines/pause", `{"machine":"desk","stop":true,"for":"1h"}`); code != http.StatusOK {
+		t.Fatalf("pausing = %d %s", code, got)
+	}
+	if ms := list(); ms["desk"] == nil || !ms["desk"].Stop || ms["desk"].Until.IsZero() || ms["laptop"] != nil {
+		t.Errorf("paused, the computers say %+v", ms)
+	}
+	if code, got := k.do("POST", "/api/machines/resume", `{"machine":"desk"}`); code != http.StatusOK {
+		t.Fatalf("resuming = %d %s", code, got)
+	}
+	if ms := list(); ms["desk"] != nil {
+		t.Errorf("resumed, the desk says %+v", ms["desk"])
+	}
+}
+
+// Nothing is written as the time of a pause is over, and the apps hear of it all the same.
+func TestTheAppsHearThatAPauseEndedByItself(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	d, _, err := k.s.Store.AddDevice("desk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := k.s.Store.SetMachine(d.ID, "desk", 1); err != nil {
+		t.Fatal(err)
+	}
+	until := time.Now().Add(1500 * time.Millisecond)
+	if _, err := k.s.Store.PauseMachine("desk", store.MachinePause{Until: until}); err != nil {
+		t.Fatal(err)
+	}
+	next := k.openStream("/api/events")
+	go k.s.watch(k.s.ctx, 20*time.Millisecond)
+	next(func(e Event) bool { return e.Type == "changed" && !time.Now().Before(until) })
+	if _, list := k.do("GET", "/api/machines", ""); strings.Contains(list, `"paused"`) {
+		t.Errorf("the computers are %s", list)
 	}
 }

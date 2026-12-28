@@ -116,7 +116,8 @@ func (s *Server) weeklyDue(now time.Time, rn config.ReleaseNotify, loc *time.Loc
 func (s *Server) releaseReason(d mcp.ReleaseDigest, rn config.ReleaseNotify, now time.Time, weekly bool) (string, bool) {
 	key := releaseToldFlag + strings.ToLower(d.Repo)
 	var st releaseTold
-	if kept, _, err := s.Store.Flag(key); err == nil && kept != "" {
+	kept, _, err := s.Store.Flag(key)
+	if err == nil && kept != "" {
 		_ = json.Unmarshal([]byte(kept), &st)
 	}
 	if st.After != d.After {
@@ -143,7 +144,8 @@ func (s *Server) releaseReason(d mcp.ReleaseDigest, rn config.ReleaseNotify, now
 	if weekly && d.Pulls > 0 {
 		reasons = append(reasons, releaseWeekly)
 	}
-	if data, err := json.Marshal(st); err == nil {
+	// Written only when it changes, as each write has the open apps read again.
+	if data, err := json.Marshal(st); err == nil && string(data) != kept {
 		if err := s.Store.SetFlag(key, string(data)); err != nil {
 			log.Printf("next release: %v", err)
 		}

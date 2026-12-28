@@ -100,7 +100,7 @@ func TestTheChangesBetweenTwoSnapshotsNameEachFileAsItIs(t *testing.T) {
 	}
 }
 
-func TestTheChangesPastTheLimitsAreOnlyCounted(t *testing.T) {
+func TestTheDiffsPastTheLimitAreLeftOut(t *testing.T) {
 	ctx := context.Background()
 	dir := source(t)
 	w := Worktree{Dir: dir}
@@ -147,25 +147,10 @@ func TestTheChangesPastTheLimitsAreOnlyCounted(t *testing.T) {
 		return out
 	}
 	want := []string{"added *.txt +1-0 1 hunks", "added a big.txt +4000-0", "added b long.txt +2-0", "renamed c new.txt +2-1 2 hunks"}
-	changes, more, err := w.ChangesUpTo(ctx, before, after, 4, 100<<10)
-	if err != nil || more != 0 || !slices.Equal(brief(changes), want) {
-		t.Errorf("changes = %q and %d more, %v; want %q", brief(changes), more, err, want)
+	if changes, err := w.ChangesBetween(ctx, before, after, 100<<10); err != nil || !slices.Equal(brief(changes), want) {
+		t.Errorf("changes = %q, %v; want %q", brief(changes), err, want)
 	}
-	if all, err := w.ChangesBetween(ctx, before, after, 100<<10); err != nil || !slices.Equal(brief(all), want) {
-		t.Errorf("between them = %q, %v", brief(all), err)
-	}
-
-	for i := range 500 {
-		write(fmt.Sprintf("deps/%03d.js", i), "x\n")
-	}
-	changes, more, err = w.ChangesUpTo(ctx, before, snap(), 10, 100<<10)
-	if err != nil || len(changes) != 10 || more != 494 || !slices.Equal(brief(changes[:4]), want) || changes[9].Path != "deps/005.js" {
-		t.Errorf("of 504 files it gave %q and %d more, %v", brief(changes), more, err)
-	}
-	if changes, more, err := w.ChangesUpTo(ctx, after, after, 10, 1); err != nil || len(changes) != 0 || more != 0 {
-		t.Errorf("with nothing changed it gave %v and %d more, %v", changes, more, err)
-	}
-	if _, _, err := w.ChangesUpTo(ctx, before, "0123456789012345678901234567890123456789", 10, 1); err == nil {
+	if _, err := w.ChangesBetween(ctx, before, "0123456789012345678901234567890123456789", 1); err == nil {
 		t.Error("with a tree that is not there it gave no error")
 	}
 }
