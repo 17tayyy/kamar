@@ -38,7 +38,8 @@ type block struct {
 var (
 	// itemRE is the start of an item of a list or a row of a table, which say something on their own.
 	itemRE = regexp.MustCompile(`^\s*(?:[-*+]\s|\d+[.)]\s|\|)`)
-	// titleRE is the title of a section, boldRE a line that is all in bold, which is one too, and fenceRE the line that starts or ends a piece of code, which is kept whole.
+	// titleRE is the title of a section, boldRE a line that is all in bold, which is one too, and fenceRE the line that
+	// starts or ends a piece of code, which is kept whole.
 	titleRE = regexp.MustCompile(`^(#{1,6})\s`)
 	boldRE  = regexp.MustCompile(`^(?:\*{2,3}[^*]+\*{2,3}|_{2,3}[^_]+_{2,3})[:.]?\s*$`)
 	fenceRE = regexp.MustCompile("^\\s*(?:```|~~~)")
@@ -103,8 +104,8 @@ func sectionOf(body string) section {
 	return under("", lines, levels)
 }
 
-// levelOf is the level of the title a line is, right after another when titled, or 0: one all in bold that no prose is before heads what comes up to the next,
-// and so does one that ends in a colon alone in its paragraph, unless a list or code comes next, all that it heads then.
+// levelOf is the level of the title a line is, right after another when titled, or 0. A line all in bold with no prose
+// before it is one too, and so is one that ends in a colon, alone in its paragraph, unless a list or code comes next.
 func levelOf(lines []string, i int, titled bool) int {
 	if m := titleRE.FindStringSubmatch(lines[i]); m != nil {
 		return len(m[1])
@@ -426,10 +427,8 @@ func redoneBody(was, now, to []block, about string, apart bool) []block {
 	}
 }
 
-// redoneBlocks is redone for blocks both may have changed. One that change wrote again is done again part by part on what
-// now has in its place. When both wrote the same prose again it comes after the rest, without the items now has or took out
-// under the same heading. What change added comes after the rest too, a list with what heads it: what is above it when now
-// has that elsewhere, or about when nothing is, not to go on with what is there.
+// redoneBlocks is redone for blocks both may have changed. What cannot go in its place comes after the rest, with what heads
+// it, or about when nothing does.
 func redoneBlocks(was, now, to []block, about string, apart, after bool) []block {
 	lists := slices.ContainsFunc(to, func(b block) bool { return b.first() >= 0 })
 	if apart = apart && lists && len(now) > 0 && about != ""; apart {
@@ -520,7 +519,9 @@ func redoneBlocks(was, now, to []block, about string, apart, after bool) []block
 				before[at[k]] = append(before[at[k]], x)
 				continue
 			}
-		} else if k := slices.IndexFunc(now, func(o block) bool { return o.first() >= 0 && slices.Equal(o.above, x.above) }); k >= 0 && len(x.above) > 0 {
+		} else if k := slices.IndexFunc(now, func(o block) bool {
+			return o.first() >= 0 && slices.Equal(o.above, x.above)
+		}); k >= 0 && len(x.above) > 0 {
 			next[k] = append(next[k], x)
 			continue
 		}
@@ -590,7 +591,8 @@ func closest(bs []block, b block, except []block, renamed bool) int {
 		switch {
 		case b.first() < 0 && o.first() < 0 && !renamed && !slices.Equal(o.above, b.above):
 			continue
-		case b.first() >= 0 && o.first() < 0 && slices.ContainsFunc(bs, func(l block) bool { return l.first() >= 0 && slices.Contains(l.above, o.text) }):
+		case b.first() >= 0 && o.first() < 0 &&
+			slices.ContainsFunc(bs, func(l block) bool { return l.first() >= 0 && slices.Contains(l.above, o.text) }):
 			continue
 		case b.first() < 0 || o.first() < 0:
 		case o.heading() == b.heading():

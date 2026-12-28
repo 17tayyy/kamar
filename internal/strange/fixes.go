@@ -102,9 +102,8 @@ func (s *Strange) issueOf(t store.Task, head, was store.Item, v verdict) store.I
 	return it
 }
 
-// reviewedDefect is the issue for a change the reviewer of the notes says works around a defect of the code: a note a
-// task learned, whose repository has a Linear team, unless the user decided on that issue before: open is then the one they
-// approved with no note, which this one is kept until. was is the note as it waited.
+// reviewedDefect is the issue for a change the reviewer of the notes says works around a defect of the code, or open, the
+// one the user approved for it with no note, which this one is kept until. was is the note as it waited.
 func (s *Strange) reviewedDefect(ctx context.Context, p store.Proposal, c []store.Item, was store.Item, v verdict) (issue *store.Item, open string) {
 	head := c[0]
 	if p.Task == "" || len(c) != 1 || head.Archive || head.Rename != "" || head.NoIssue || head.Issue != "" || onMe(c) || s.mine(head) {
@@ -147,10 +146,8 @@ func saysUntil(n *note.Note, issue string) bool {
 	return slices.ContainsFunc(issueLines(issue), func(line string) bool { return strings.Contains(n.Body, line) })
 }
 
-// stillUntil is content, a change to the note now, with the issues that note is kept until, which a task that did not read
-// it leaves out: without them the note would outlive its defect, and the defect be proposed again. A note that was to go
-// whole with an issue, and now says something else, goes with it no longer, though the change repeats the line that says so,
-// nor does it with one the change brings to it.
+// stillUntil is content, a change to the note now, with the issues now is kept until: a task that did not read them leaves
+// them out, and the note would outlive its defect. It takes no issue the change brings, nor one the whole note went with.
 func stillUntil(now, content []byte) string {
 	was, err := note.Parse(now)
 	if err != nil {
@@ -306,11 +303,8 @@ type withNote struct {
 	path  string
 }
 
-// notesOfIssues settles the notes that went with the issues of a proposal the user decided, those whose issue was made
-// by its index. The notes of the rest, whose issue the user turned down or Linear did not take, go to the reviewer of the
-// notes, as any other a task learned, one for each note of the brain with what all of them change in it. One that changes
-// nothing in the brain, as when the brain had the note, is left as it is. unjudged are the notes of the proposal that go
-// with none, which wait for that reviewer too.
+// notesOfIssues settles the notes of the issues in made, by their index, or, with none, those of the issues turned down,
+// which go to the reviewer of the notes with unjudged, one change for each note of the brain.
 func (s *Strange) notesOfIssues(ctx context.Context, p store.Proposal, made map[int]withNote, unjudged []store.Item) {
 	var t store.Task
 	var left []store.Item
@@ -450,10 +444,8 @@ func stillTold(before []store.Item, it store.Item) int {
 	return n
 }
 
-// settledWithIssue keeps what came of a note a task learned once the user decided on its issue, on proposal: written at
-// path, waiting for the reviewer of the notes on waits, or, with neither, left as the brain has it. into is the note of the
-// brain it goes into, which may be one like it, for the task to find it by once it is settled. When the task learned
-// several for one note, it settles the one that comes after as many as after says, in the order of their issues.
+// settledWithIssue keeps what came of the note of an issue: written at path, waiting on the proposal waits, or left as the
+// brain has it, at into. Of several the task learned for one note, it settles the one that comes after as many as after.
 func (s *Strange) settledWithIssue(task, proposal string, was store.Item, path, into, waits string, after int) {
 	notes, err := s.Store.LearnedOf(task)
 	if err != nil {
@@ -510,14 +502,13 @@ func (s *Strange) waitsWithIssue(p store.Proposal, was store.Item) {
 // inBrainAlready is why a note is not written: the brain has it.
 const inBrainAlready = "ya-en-cerebro"
 
-// Checks proposes, once a task ended, the tasks that turn into a check the mistakes its agent says agents repeat and the
-// notes its reviewer's findings repeated: a note that did not keep the mistake from happening again needs more than a
-// note. Each is proposed once, a note's for all the tasks that repeat it, and one its agent says unless another like it
-// waits, is under way or was turned down; none is made before the user approves it. They go on the task's one proposal.
+// Checks proposes, on the task's one proposal, a task that adds a check for each mistake its agent says agents repeat and
+// each note its reviewer's findings repeated, once.
 func (s *Strange) Checks(ctx context.Context, id string) {
 	cfg := s.Config.Get()
 	t, err := s.Store.Get(id)
-	if err != nil || len(t.Report) == 0 || !cfg.Learns() || !slices.ContainsFunc(cfg.Repos, func(r config.Repo) bool { return r.Source == t.Source }) {
+	known := slices.ContainsFunc(cfg.Repos, func(r config.Repo) bool { return r.Source == t.Source })
+	if err != nil || len(t.Report) == 0 || !cfg.Learns() || !known {
 		return
 	}
 	var r struct {
@@ -547,14 +538,17 @@ func (s *Strange) Checks(ctx context.Context, id string) {
 			return
 		}
 		if path != "" {
-			if fixes, err := s.Store.FixesOf(checkKey(path, name)); err != nil || len(fixes) > 0 || slices.ContainsFunc(items, func(it store.Item) bool { return it.Path == path }) {
+			fixes, err := s.Store.FixesOf(checkKey(path, name))
+			if err != nil || len(fixes) > 0 || slices.ContainsFunc(items, func(it store.Item) bool { return it.Path == path }) {
 				return
 			}
 		} else if s.checkProposed(t.Source, text) {
 			return
 		}
 		shelf, _ := memory.ShelfOf(path)
-		items = append(items, store.Item{Kind: store.ItemTask, Target: t.ID, Repo: name, Source: t.Source, Task: text, PR: true, Path: path, Shelf: shelf})
+		items = append(items, store.Item{
+			Kind: store.ItemTask, Target: t.ID, Repo: name, Source: t.Source, Task: text, PR: true, Path: path, Shelf: shelf,
+		})
 		keys = append(keys, key)
 	}
 	var received []string
@@ -614,7 +608,8 @@ func (s *Strange) checkProposed(source, text string) bool {
 			if p.State != store.Approved || !it.Kept {
 				return true
 			}
-			if t, err := s.Store.Get(it.TaskID); err == nil && !slices.Contains([]store.State{store.Done, store.NotDone, store.Failed, store.Cancelled}, t.State) {
+			ended := []store.State{store.Done, store.NotDone, store.Failed, store.Cancelled}
+			if t, err := s.Store.Get(it.TaskID); err == nil && !slices.Contains(ended, t.State) {
 				return true
 			}
 		}

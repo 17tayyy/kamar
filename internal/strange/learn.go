@@ -171,20 +171,8 @@ func (s *Strange) linkShelf(ctx context.Context, source, shelf string) {
 // the note the brain has was seen to already.
 var noIssueAfter = []string{"falsa", "obsoleta", store.UserCorrected, inBrainAlready}
 
-// Learned settles the notes a task's agent proposed from what it learned, each checked as the brain checks a note an
-// agent writes. One the agent weighed against the brain and found the brain has, one that tells how work stands, and
-// one that does not pass the checks are not written, nor is one nobody judged that takes the name of a note the brain
-// has. One that rewrites a note of the brain, as learning decided or because it is on the subject of one, is a change to
-// that note. When kamar.yaml has a reviewer judge them and it
-// judged a new note of the project, or a change learning decided or that adds to a note on its subject, worth keeping,
-// kamar writes it in the brain on its own; one it dropped is not written. The rest go on a proposal, which the
-// reviewer of the notes settles soon after unless kamar.yaml leaves it to the user: the user's preferences, a note
-// judged worth keeping that takes the name of one the brain has, and what nobody reviewed.
-// A note that works around a defect of the repository's code goes with the issue that fixes it, which waits for the user.
-// A task has one proposal waiting at most: a new one takes the place of the one before, with the items of both, the
-// newer text of the notes named the same. What came of each note is kept, for the task's page.
-// What the user said holds over all of it: a note they corrected is not rewritten by a task given the brain before, nor
-// superseded, and what they had forgotten is not kept again.
+// Learned settles the notes a task learned: each is written, dropped, or put on the task's one proposal, a defect of the
+// code as the issue that fixes it, with its note. What the user corrected or had forgotten holds over all of it.
 func (s *Strange) Learned(ctx context.Context, id string) {
 	t, err := s.Store.Get(id)
 	if err != nil || len(t.Report) == 0 {
@@ -637,9 +625,8 @@ func (s *Strange) rewrite(it *store.Item, ln *store.LearnedNote, p string, conte
 	}
 }
 
-// proposeLearned proposes the notes a task learned that wait and the issues of the defects it ran into, on the task's
-// one proposal, and returns its id, empty when it proposed none. Those that waited and are denied now wait no more. Unless
-// linked, the notes tie the task's repository to project in remotes.yaml.
+// proposeLearned puts notes and issues on the task's one proposal and returns its id, "" when it proposed none. Those
+// denied wait no more. Unless linked, the notes tie the task's repository to project in remotes.yaml.
 func (s *Strange) proposeLearned(ctx context.Context, t store.Task, notes, issues, denied []store.Item, project string, linked bool) string {
 	isDenied := func(it store.Item) bool {
 		return slices.ContainsFunc(denied, func(d store.Item) bool { return reflect.DeepEqual(d, it) })
@@ -655,11 +642,8 @@ func (s *Strange) proposeLearned(ctx context.Context, t store.Task, notes, issue
 	return made
 }
 
-// proposeFor puts items on the one proposal of a task that waits, with what waits on it already, and returns its id, ""
-// when it could not. It is a new proposal, which supersedes the one before: nobody approves by its number an item they
-// did not see. The notes go last, so that no other item changes its number when the reviewer of the notes settles them.
-// An issue of what the task learned takes the place, and the words, of the one that waits for the same defect with no note,
-// on the task's proposal or on that of another task.
+// proposeFor puts items on a new proposal of the task, which supersedes the one that waits and carries what it had: nobody
+// approves by its number an item they did not see. The notes go last, so that settling them changes no other number.
 func (s *Strange) proposeFor(ctx context.Context, t store.Task, items []store.Item, over func(store.Item) bool) string {
 	ps, err := s.Store.Proposals("", true, 1000)
 	if err != nil {
@@ -1074,9 +1058,9 @@ func (s *Strange) withHome(source string, tied []string) []string {
 }
 
 // BrainFor is the brain the notes a task learns are weighed and judged against, when kamar.yaml has tasks learn, and
-// the one the planner of a task from an issue reads, whatever kamar.yaml says: the notes of the shelves of its project,
-// by path, and under waiting/ the new notes for them that wait, those that go with an issue too. The user's own notes, in me/, are never
-// in it: the planner and the reviewer of the notes read what an issue or a repository says.
+// the one the planner of a task from an issue reads: the notes of the shelves of its project, by path, and under waiting/
+// the new ones for them that wait, those that go with an issue too. The user's own, in me/, are never in it: the planner
+// and the reviewer of the notes read what an issue or a repository says.
 func (s *Strange) BrainFor(ctx context.Context, t store.Task) map[string]string {
 	if c := s.Config.Get(); !c.Learns() && !t.Plan {
 		return nil

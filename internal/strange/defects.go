@@ -157,7 +157,8 @@ func (s *Strange) issueWaiting(t store.Task, d defect, noted bool) string {
 	}
 	for _, p := range ps {
 		if slices.ContainsFunc(p.Items, func(it store.Item) bool {
-			return it.Kind == store.ItemIssue && it.Source == t.Source && !(it.Reported && it.Target == t.ID) && !(noted && it.Note == "") && s.defectIn(it).same(d)
+			return it.Kind == store.ItemIssue && it.Source == t.Source && !(it.Reported && it.Target == t.ID) &&
+				!(noted && it.Note == "") && s.defectIn(it).same(d)
 		}) {
 			return p.ID
 		}
@@ -210,18 +211,13 @@ func (s *Strange) decidedIssues(items []store.Item, created map[int]withNote) {
 	}
 }
 
-// decided says whether the user decided already on the issue of a defect of the repository at source: they turned it
-// down, or approved it and a note of the brain is still kept until it closes. One approved with no note to say so is told
-// by openWithoutNote.
+// decided says whether the user turned the issue of a defect down, or approved it and a note is still kept until it closes.
 func (s *Strange) decided(source string, d defect) bool {
 	return s.decidedOn(source, d, func(o defect) bool { return o.Issue == "" || s.keptUntil(o.Issue) })
 }
 
-// openWithoutNote is the issue the user approved for a defect of the repository at source when no note was ever kept until
-// it closes, as when a report proposed it, or "", as when a note waits for another issue of that defect to close: the note a
-// task learns of it is to be. Once that issue closed the defect is back, and is one to propose, as it is when Linear cannot
-// be asked: a defect proposed twice costs the user a no, and a note kept until an issue that closed before silences it for
-// good.
+// openWithoutNote is the issue the user approved for a defect that no note is kept until, or "". It is "" too when Linear
+// cannot be asked: a defect proposed twice costs the user a no, a note tied to a closed issue silences it for good.
 func (s *Strange) openWithoutNote(ctx context.Context, source string, d defect) string {
 	issue := ""
 	if s.issueOpen(source, d) {

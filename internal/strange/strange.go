@@ -122,7 +122,8 @@ func (s *Strange) Settle(ctx context.Context, id string, keep []int, start bool)
 		left[i] = ForReviewer(s.Config.Get(), p, it)
 	}
 	if len(keep) > 0 && !slices.ContainsFunc(keep, func(n int) bool { return !left[n-1] }) {
-		return p, fmt.Errorf("item %d of proposal %s is a note its reviewer settles, not the user: approve others, or reject the proposal, which leaves the note to that reviewer", keep[0], p.ID)
+		return p, fmt.Errorf("item %d of proposal %s is a note its reviewer settles, not the user: approve others, "+
+			"or reject the proposal, which leaves the note to that reviewer", keep[0], p.ID)
 	}
 	state := store.Rejected
 	if len(keep) > 0 {

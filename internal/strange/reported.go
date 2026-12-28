@@ -18,12 +18,8 @@ import (
 	"github.com/17tayyy/kamar/internal/store"
 )
 
-// Reported proposes, once a task that ends with its report is done, the issues its report proposes, on the task's one
-// proposal, each an item the user approves or not in the Inbox: none is created before. An issue goes where those of the
-// task's repository come from, its team in Linear or the repository itself on GitHub, unless it names another team of
-// Linear. When the task ran again, those of its earlier report that still wait leave, for the new ones or for none. The issue of a defect that waits already, that the user approved
-// and is still open, or that the task proposed with what it learned, is left out: approving both would create it twice.
-// That of what the task learned, while it waits, takes the words of the report.
+// Reported proposes, on the task's one proposal, the issues of its report in place of those of its earlier one. It leaves
+// out that of a defect that waits, or that the user approved and is open: approving both would create it twice.
 func (s *Strange) Reported(ctx context.Context, id string) {
 	t, err := s.Store.Get(id)
 	if err != nil || !t.ReportOnly || t.State != store.Done || len(t.Report) == 0 {
@@ -123,7 +119,9 @@ func (s *Strange) reportsApart(task string) []string {
 	}
 	var ids []string
 	for _, p := range ps {
-		if p.Task == "" && slices.ContainsFunc(p.Items, func(it store.Item) bool { return it.Kind == store.ItemIssue && it.Target == task && it.Note == "" }) {
+		if p.Task == "" && slices.ContainsFunc(p.Items, func(it store.Item) bool {
+			return it.Kind == store.ItemIssue && it.Target == task && it.Note == ""
+		}) {
 			ids = append(ids, p.ID)
 		}
 	}
