@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/address"
 	"github.com/17tayyy/kamar/internal/config"
 )
 
@@ -23,12 +24,20 @@ type ReleaseDigest struct {
 	Risks   []DigestRisk `json:"risks"`
 	// Pending is what is left to do on deploying, as the checklist of get_next_release says it.
 	Pending []string `json:"pending"`
+	// Left is the same with the item each is checked by.
+	Left []LeftToDo `json:"-"`
 	// Page is where kamar's app shows the next release, and URL the same from anywhere, when kamar knows its address.
 	Page string `json:"page"`
 	URL  string `json:"url,omitempty"`
 	// Notify says kamar tells the user about it on its own, as the repository's release.notify says.
 	Notify bool        `json:"notify"`
 	Holder *holderView `json:"holder,omitempty"`
+}
+
+// LeftToDo is something left to do on deploying, and the item check_release_item takes for it.
+type LeftToDo struct {
+	Item string `json:"item"`
+	What string `json:"what"`
 }
 
 // DigestRisk is a medium or high risk of a pull request of the next release.
@@ -53,6 +62,11 @@ func (s *Server) ReleaseDigests(ctx context.Context, repoRef string) ([]ReleaseD
 		if (repoRef != "" && !refers(repoRef, r.Source, name)) || c.ShipsOnMerge(r, name) {
 			continue
 		}
+		if latest, err := s.Store.LatestRelease(name); err != nil {
+			return nil, err
+		} else if latest == "" {
+			continue
+		}
 		v, err := s.nextRelease(ctx, r.Source)
 		if err != nil {
 			log.Printf("next release of %s: %v", name, err)
@@ -68,11 +82,9 @@ func (s *Server) ReleaseDigests(ctx context.Context, repoRef string) ([]ReleaseD
 
 func (s *Server) digestOf(v nextReleaseView, r config.Repo) ReleaseDigest {
 	d := ReleaseDigest{Repo: v.Repo, After: v.After, AfterAt: v.AfterAt, Pulls: len(v.Pulls), Numbers: []int{}, Risks: []DigestRisk{},
-		Pending: []string{}, Page: "/releases/next/" + v.Repo, Notify: r.Release.Notifies(), Holder: v.Holder}
+		Pending: []string{}, Left: []LeftToDo{}, Page: address.NextRelease(), Notify: r.Release.Notifies(), Holder: v.Holder}
 	if s.Address != nil {
-		if a := strings.TrimRight(s.Address(), "/"); a != "" {
-			d.URL = a + d.Page
-		}
+		d.URL = address.Of(s.Address(), d.Page)
 	}
 	for _, p := range v.Pulls {
 		d.Numbers = append(d.Numbers, p.Number)
@@ -98,6 +110,7 @@ func (s *Server) digestOf(v nextReleaseView, r config.Repo) ReleaseDigest {
 	for _, c := range v.Checklist {
 		if c.Done == nil {
 			d.Pending = append(d.Pending, c.What)
+			d.Left = append(d.Left, LeftToDo{Item: c.Item, What: c.What})
 		}
 	}
 	return d

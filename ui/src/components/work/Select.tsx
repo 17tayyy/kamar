@@ -18,8 +18,10 @@ export function Select({
   label,
   align = "left",
   className,
+  popup,
   disabled,
   icon,
+  finalFocus,
 }: {
   value: string;
   options: SelectOption[];
@@ -27,22 +29,26 @@ export function Select({
   label?: string;
   align?: "left" | "right";
   className?: string;
+  // popup is the look of its list, when it is not that of the pages of before.
+  popup?: string;
   disabled?: boolean;
   icon?: ReactNode;
+  // finalFocus says whether the focus goes back to it as its list closes: always, when it says nothing.
+  finalFocus?: () => boolean;
 }) {
   return (
     <Menu>
       <MenuTrigger disabled={disabled} render={<Button aria-label={label} className={cn("min-w-0 max-w-64 justify-between font-normal", className)} variant="outline" />}>
         {icon}
         <span className="truncate">{options.find((o) => o.value === value)?.label ?? value}</span>
-        <ChevronDown className="text-muted-foreground" />
+        <ChevronDown className="text-app-mut" />
       </MenuTrigger>
-      <MenuPopup align={align === "right" ? "end" : "start"}>
+      <MenuPopup align={align === "right" ? "end" : "start"} className={popup} finalFocus={finalFocus}>
         <MenuRadioGroup onValueChange={(v) => onChange(String(v))} value={value}>
           {options.map((o) => (
             <MenuRadioItem key={o.value} value={o.value}>
               <span className="min-w-0 truncate">{o.label}</span>
-              {o.hint && <span className="ms-auto ps-3 text-muted-foreground text-xs tabular-nums">{o.hint}</span>}
+              {o.hint && <span className="ms-auto ps-3 text-app-mut text-app-sm tabular-nums">{o.hint}</span>}
             </MenuRadioItem>
           ))}
         </MenuRadioGroup>

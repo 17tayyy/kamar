@@ -4,7 +4,10 @@ package web
 
 import (
 	"bytes"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
+	"encoding/json"
 	"html"
 	"io/fs"
 	"net/http"
@@ -21,6 +24,9 @@ var policy string
 // oldBase is where the interface was served while it took the place of the first one; links and installed apps of
 // that time still use it.
 const oldBase = "/next"
+
+// workerFile is the service worker, which kamar serves saying the version and the files of the interface.
+const workerFile = "sw.js"
 
 // Handler serves the interface at /, its page saying the version of kamar given, and sends what is under /next/ to the
 // same page without it. Built without the interface, it serves a page that says how to build it.
@@ -54,7 +60,8 @@ func handler(files fs.FS, version string) http.Handler {
 func pages(files fs.FS, version string) http.Handler {
 	server := http.FileServerFS(files)
 	csp := strings.TrimSpace(policy)
-	page := stamped(files, version)
+	names, build := contents(files, version)
+	page, worker := stamped(files, version, build), stampedWorker(files, version, build, names)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", csp)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -69,6 +76,11 @@ func pages(files fs.FS, version string) http.Handler {
 			http.ServeContent(w, r, "index.html", time.Time{}, bytes.NewReader(page))
 			return
 		}
+		if name == workerFile {
+			w.Header().Set("Cache-Control", "no-cache")
+			http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(worker))
+			return
+		}
 		if strings.HasPrefix(name, "assets/") {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		} else {
@@ -78,15 +90,57 @@ func pages(files fs.FS, version string) http.Handler {
 	})
 }
 
+// contents are the files the interface is made of besides its page and its service worker, and an id of them all in this
+// version of kamar: another version, or another build of the same one, has another.
+func contents(files fs.FS, version string) (names []string, build string) {
+	names = []string{}
+	sum := sha256.New()
+	sum.Write([]byte(version))
+	_ = fs.WalkDir(files, ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(files, name)
+		if err != nil {
+			return err
+		}
+		of := sha256.Sum256(data)
+		sum.Write([]byte("\x00" + name + "\x00"))
+		sum.Write(of[:])
+		if name != "index.html" && name != workerFile {
+			names = append(names, "/"+name)
+		}
+		return nil
+	})
+	return names, hex.EncodeToString(sum.Sum(nil))[:16]
+}
+
 // stamped is the page of the interface saying the version of the kamar that serves it, whose files are those of the
-// same build: the app compares it with the version kamar's events say, and loads again once kamar updated itself.
-func stamped(files fs.FS, version string) []byte {
+// same build: the app compares it with the version kamar's events say, and loads again once kamar updated itself. The
+// build tells it from another one of the same version.
+func stamped(files fs.FS, version, build string) []byte {
 	page, err := fs.ReadFile(files, "index.html")
 	if err != nil {
 		return []byte(missing)
 	}
-	return bytes.Replace(page, []byte(`<meta name="kamar-version" content="dev" />`),
+	page = bytes.Replace(page, []byte(`<meta name="kamar-version" content="dev" />`),
 		[]byte(`<meta name="kamar-version" content="`+html.EscapeString(version)+`" />`), 1)
+	return bytes.Replace(page, []byte(`<meta name="kamar-build" content="" />`),
+		[]byte(`<meta name="kamar-build" content="`+build+`" />`), 1)
+}
+
+// stampedWorker is the service worker with what it keeps on the device: the files of this build. One of a kamar without
+// a version stays as it is, which keeps none.
+func stampedWorker(files fs.FS, version, build string, names []string) []byte {
+	worker, err := fs.ReadFile(files, workerFile)
+	if err != nil || version == "" || version == "dev" {
+		return worker
+	}
+	kept, err := json.Marshal(map[string]any{"version": version, "build": build, "files": names})
+	if err != nil {
+		return worker
+	}
+	return bytes.Replace(worker, []byte(`const kamar = { version: "dev", build: "", files: [] };`), []byte("const kamar = "+string(kept)+";"), 1)
 }
 
 const missing = `<!doctype html><meta charset="utf-8"><title>kamar</title>

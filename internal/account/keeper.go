@@ -19,8 +19,7 @@ import (
 // ReadEvery is how often a computer reads whose each of its accounts is and the plan's usage of each.
 const ReadEvery = 15 * time.Minute
 
-// Keeper keeps the conversations and Remote Control of this computer to the account its settings give them, and its
-// tasks to the one kamar's Settings give them, tells kamar's server of every account it knows, whose it is and how
+// Keeper keeps the Remote Control of this computer to the account its settings give it, and its tasks to the one kamar's Settings give them, tells kamar's server of every account it knows, whose it is and how
 // much of its plan is used, and signs in to one when the user asks.
 type Keeper struct {
 	// Bin is Claude Code's command, and Data kamar's data folder here.
@@ -35,8 +34,8 @@ type Keeper struct {
 	Tell func(ctx context.Context, r Report) error
 	// SignedIn, when set, readies the folder of an account the user just signed in to.
 	SignedIn func(ctx context.Context, dir string)
-	// Moved, when set, hears that the account of the conversations may be another now, for what runs with the one before
-	// to leave it; dir, when not empty, is a folder the user just signed in to, perhaps with another account than it had.
+	// Moved, when set, hears that the account of Remote Control may be another now, for what runs with the one before to
+	// leave it; dir, when not empty, is a folder the user just signed in to, perhaps with another account than it had.
 	Moved func(dir string)
 	Say   func(string)
 	// Every is how often the plan's usage is read; ReadEvery when zero. Look is how often it looks for a change of the
@@ -69,7 +68,7 @@ type Keeper struct {
 	readings map[string]reading
 }
 
-// Heard closes once kamar's Settings said which account the conversations here use, or that they name none.
+// Heard closes once kamar's Settings said which account Remote Control uses here, or that they name none.
 func (k *Keeper) Heard() <-chan struct{} {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -83,7 +82,7 @@ func (k *Keeper) hearing() chan struct{} {
 	return k.heard
 }
 
-// Settle has the conversations use the folder kamar's Settings name for this computer, over its own when set is not nil.
+// Settle has Remote Control use the folder kamar's Settings name for this computer, over its own when set is not nil.
 func (k *Keeper) Settle(set *string) {
 	k.mu.Lock()
 	k.recall()
@@ -101,14 +100,14 @@ func (k *Keeper) Settle(set *string) {
 	}
 	k.mu.Unlock()
 	if err != nil {
-		k.say("keeping which Claude account the conversations use here: " + err.Error())
+		k.say("keeping which Claude account Remote Control uses here: " + err.Error())
 	}
 	if !same {
 		k.Wake()
 	}
 }
 
-// settled is what Kept has: the folders kamar's Settings name for the conversations and the tasks of this computer,
+// settled is what Kept has: the folders kamar's Settings name for the Remote Control and the tasks of this computer,
 // null when they leave them to its own.
 type settled struct {
 	Folder *string  `json:"folder"`
@@ -198,7 +197,7 @@ func (k *Keeper) UseTasks() {
 
 func sameFolder(a, b *string) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
 
-// keep writes Kept whole or not at all, so that one cut short never leaves the conversations to the other account.
+// keep writes Kept whole or not at all, so that one cut short never leaves Remote Control to the other account.
 func (k *Keeper) keep() error {
 	raw, err := json.Marshal(settled{Folder: k.set, Tasks: k.tasks, Added: k.added})
 	if err != nil {
@@ -231,7 +230,7 @@ func (k *Keeper) waker() chan struct{} {
 	return k.wake
 }
 
-// Folder is the folder the conversations use as the settings write it, empty for the account of the tasks.
+// Folder is the folder Remote Control uses as the settings write it, empty for the account of the tasks.
 func (k *Keeper) Folder() string {
 	k.mu.Lock()
 	k.recall()
@@ -246,8 +245,8 @@ func (k *Keeper) Folder() string {
 	return k.Own()
 }
 
-// Dir is the folder the conversations use, empty for the account of the tasks. A folder that is not there is an error:
-// the conversations never go to the other account for it.
+// Dir is the folder Remote Control uses, empty for the account of the tasks. A folder that is not there is an error:
+// Remote Control never goes to the other account for it.
 func (k *Keeper) Dir() (string, error) {
 	folder := k.Folder()
 	if folder == "" {
@@ -255,10 +254,10 @@ func (k *Keeper) Dir() (string, error) {
 	}
 	dir, err := Dir(folder)
 	if err != nil {
-		return "", fmt.Errorf("the Claude configuration of the conversations: %w", err)
+		return "", fmt.Errorf("the Claude configuration of Remote Control: %w", err)
 	}
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-		return "", fmt.Errorf("the Claude configuration of the conversations: %s is not a folder", dir)
+		return "", fmt.Errorf("the Claude configuration of Remote Control: %s is not a folder", dir)
 	}
 	return dir, nil
 }
@@ -287,7 +286,7 @@ func (k *Keeper) Run(ctx context.Context) {
 					failed = 0
 				} else {
 					if failed++; failed == 2 && ctx.Err() == nil {
-						k.say("telling kamar's server of the account of the conversations: " + err.Error())
+						k.say("telling kamar's server of the accounts here: " + err.Error())
 					}
 					retry = min(2*retry, time.Minute)
 					next = time.Now().Add(retry)
@@ -309,7 +308,7 @@ type reading struct {
 	at    time.Time
 }
 
-// read is what this computer tells of its accounts, with the conversations' in folder. The plan's usage of an account
+// read is what this computer tells of its accounts, with Remote Control's in folder. The plan's usage of an account
 // read less than every ago is not read again, as when only which account runs what changed.
 func (k *Keeper) read(ctx context.Context, folder string, every time.Duration) Report {
 	st := &State{Folder: folder}
@@ -432,7 +431,7 @@ func (k *Keeper) usage(ctx context.Context, dir string) (*agent.Usage, *string) 
 		if _, said := k.silent[dir]; !said {
 			whose := "the tasks"
 			if dir != "" {
-				whose = "the conversations, in " + dir
+				whose = "the account in " + dir
 			}
 			k.say("Claude Code's /usage says nothing kamar can read of the plan of " + whose + ": kamar shows no new data of it")
 		}
@@ -510,7 +509,7 @@ func (k *Keeper) start(ctx context.Context, o Order, before *signIn) {
 		return
 	}
 	if dir == tasksDir() {
-		fail(errors.New(folder + " holds the account of the tasks here: name another folder for the conversations"))
+		fail(errors.New(folder + " holds the account of the tasks here: name another folder for Remote Control"))
 		return
 	}
 	s, err := startSignIn(ctx, k.bin(), dir, folder, func(l Login) {

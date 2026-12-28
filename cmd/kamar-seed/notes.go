@@ -12,7 +12,7 @@ import (
 )
 
 // seedNotes has the brain's notes serve the seeded tasks as Trust measures it: a few more notes on the repository's
-// shelf and a preference, the notes some tasks of the week received and what their agents said of them, a finding its
+// shelf, two of them of two months ago, and a preference, the notes some tasks of the week received and what their agents said of them, a finding its
 // reviewer said repeats one of them, and the notes the user's sessions read, each with how it reached them.
 func seedNotes(s *store.Store, got *Seeded, source string, now time.Time) error {
 	shelf := repo.Name(source)
@@ -32,6 +32,16 @@ func seedNotes(s *store.Store, got *Seeded, source string, now time.Time) error 
 	}
 	for p, content := range files {
 		if _, err := s.PutBrain(p, []byte(content), "", "kamar-seed", "seed"); err != nil {
+			return err
+		}
+	}
+	// These two are old enough to count as unused.
+	old := now.AddDate(0, 0, -60).UTC().Format(time.RFC3339)
+	for _, p := range []string{dir + "releases-go-by-tags.md", dir + "old-greeting-was-bash.md"} {
+		if _, err := s.DB().Exec(`UPDATE brain_history SET at = ? WHERE path = ?`, old, p); err != nil {
+			return err
+		}
+		if _, err := s.DB().Exec(`UPDATE brain_files SET updated_at = ? WHERE path = ?`, old, p); err != nil {
 			return err
 		}
 	}

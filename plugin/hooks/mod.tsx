@@ -125,10 +125,9 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
     await chooseWords($)
-    // Only a session a person attends: never the agents kamar runs, nor its own app's conversations, which kamar
-    // tells by itself.
+    // Only a session a person attends: never the agents kamar runs.
     const env = await $.process.hookEnv()
-    const attended = env.CLAUDE_CODE_SESSION_ATTENDED === '1' && !(await $.env.get('KAMAR_CHAT'))
+    const attended = env.CLAUDE_CODE_SESSION_ATTENDED === '1'
     if ((notices || band) && attended) {
       void follow($, notices, env).catch(() => {})
     }

@@ -28,6 +28,7 @@ type Task struct {
 	Machine    string     `json:"machine"`
 	Publishing bool       `json:"publishing"`
 	Question   string     `json:"question"`
+	Secret     string     `json:"secret"`
 	Start      string     `json:"start"`
 	After      []string   `json:"after"`
 }
@@ -42,6 +43,12 @@ type TaskDetail struct {
 	Commits []string    `json:"commits"`
 	Changes string      `json:"changes"`
 	Rounds  []TaskRound `json:"rounds"`
+	// ReportOnly says the task ends with its agent's report instead of a change: Report is that report, Issues the issues it
+	// proposes and Unpublished what its agent changed all the same.
+	ReportOnly  bool                 `json:"report_only"`
+	Report      string               `json:"report"`
+	Issues      []factory.IssueDraft `json:"issues"`
+	Unpublished []string             `json:"unpublished"`
 	// SecretsRead, SecretsHosted and SecretLeaks are as ReadSecrets, HostedSecrets and Leaks of the task's report.
 	SecretsRead   []string           `json:"secrets_read"`
 	SecretsHosted []string           `json:"secrets_hosted"`
@@ -53,6 +60,7 @@ type TaskRound struct {
 	Number       int    `json:"number"`
 	AgentSaid    string `json:"agent_said"`
 	AgentStopped string `json:"agent_stopped"`
+	AgentAsked   string `json:"agent_asked"`
 	Turns        int    `json:"turns"`
 	Committed    bool   `json:"committed_by_kamar"`
 	Gates        []struct {

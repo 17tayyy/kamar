@@ -25,14 +25,14 @@ var ClosingDoes = []string{DoFix, DoComment, DoResolve, DoResolveNext, DoSilence
 // closingEffects are what kamar does with each, as the decision tells the user, whatever the agent wrote, in English and
 // in Spanish.
 var closingEffects = map[string][2]string{
-	DoFix: {"kamar makes the task that fixes it, with this report, in the backlog, tied to the error's Linear issue if it has one.",
-		"kamar crea la tarea que lo arregla, con este informe, en el backlog, ligada a la issue de Linear del error si la tiene."},
+	DoFix: {"kamar makes the work that fixes it, with this report, in the backlog, tied to the error's Linear issue if it has one.",
+		"kamar crea el trabajo que lo arregla, con este informe, en el backlog, ligado a la issue de Linear del error si la tiene."},
 	DoComment: {"kamar leaves this report as a comment on the error in the tracker, and on its Linear issue if it has one.",
 		"kamar deja este informe como comentario en el error del tracker, y en su issue de Linear si la tiene."},
 	DoResolve:     {"kamar marks the error resolved in the tracker.", "kamar marca el error como resuelto en el tracker."},
 	DoResolveNext: {"kamar marks the error resolved in the next release in the tracker.", "kamar marca el error como resuelto en la próxima release en el tracker."},
 	DoSilence:     {"kamar silences the error in the tracker.", "kamar silencia el error en el tracker."},
-	DoNothing:     {"kamar does nothing more: the report stays on the task.", "kamar no hace nada más: el informe se queda en la tarea."},
+	DoNothing:     {"kamar does nothing more: the report stays on the work.", "kamar no hace nada más: el informe se queda en el trabajo."},
 }
 
 // Spanish says whether language, as kamar's settings give it, is Spanish: the one language besides English kamar
@@ -115,7 +115,7 @@ func defaultClosing(es bool) *Decision {
 	return &Decision{
 		Question: pick(es, "What does kamar do with this error?", "¿Qué hace kamar con este error?"),
 		Context:  pick(es, "The report did not say; read it before you pick.", "El informe no lo dijo; léelo antes de elegir."),
-		Options: []Option{opt("Make the task that fixes it", "Crear la tarea que lo arregla", DoFix),
+		Options: []Option{opt("Make the work that fixes it", "Crear el trabajo que lo arregla", DoFix),
 			opt("Comment the report on the error", "Comentar el informe en el error", DoComment),
 			opt("Nothing more", "Nada más", DoNothing)},
 		Recommended: 3,

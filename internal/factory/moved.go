@@ -3,12 +3,14 @@ package factory
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/store"
 )
 
 // MovedOn starts what kamar, not the user, tells a task to go on with once the user moved it to another computer while
@@ -68,7 +70,7 @@ func (t Task) back() Task {
 	r := *p.NewAgent.Left
 	r.Rounds = slices.Clone(p.Rounds[:min(p.NewAgent.After, len(p.Rounds))])
 	if _, err := os.Stat(r.Worktree.Dir); err != nil && r.Lost == "" {
-		r.Lost = "its worktree, " + r.Worktree.Dir + ", is gone from the computer that ran it"
+		r.Lost = store.LostWorktree(r.Worktree.Dir)
 	}
 	t.Reply = t.newAgent().told()
 	t.Moved, t.Prior = false, &r
@@ -77,13 +79,27 @@ func (t Task) back() Task {
 
 // startsHere says whether a task that ran before starts on this computer with a new agent: another one has its worktree
 // and its session, its worktree is gone, or the new agent it was to start with, or the one it had before the user moved
-// it, and back, left no session to go on in.
+// it, and back, or paused its computer, left no session to go on in.
 func (t Task) startsHere() bool {
 	p := t.Prior
 	if p == nil || t.Moved || p.Lost != "" {
 		return p != nil
 	}
-	return (p.NewAgent != nil || strings.HasPrefix(t.Reply, MovedOn)) && !p.began()
+	return (p.NewAgent != nil || strings.HasPrefix(t.Reply, MovedOn) || strings.HasPrefix(t.Reply, PausedBack)) && !p.began()
+}
+
+// GoesOn says whether a task goes on with the agent it had, which reads what it is told and not the notes again, rather
+// than with one that starts, as a new task's does.
+func GoesOn(t store.Task) bool {
+	var prior *Report
+	if t.Reply == "" || json.Unmarshal(t.Report, &prior) != nil || prior == nil {
+		return false
+	}
+	ft := Task{Plan: t.Plan, Reply: t.Reply, Prior: prior, Moved: t.Moved()}
+	if p, ok := unblocked(prior); ok && p.Session() == "" {
+		return false
+	}
+	return !ft.startsHere() && !replans(ft)
 }
 
 // LeftSession is Session, but for one of a round Claude Code could not run, which has nothing in it to go on from.

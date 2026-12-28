@@ -284,7 +284,7 @@ func (w *Watcher) checkFailed(name string, p store.Pull, err error) {
 		w.say("checking %s#%d on its moved base: %v; keeping that it failed too many times: %v", name, p.Pull.Number, err, rerr)
 		return
 	}
-	w.say("checking %s#%d on its moved base failed %d times in a row: kamar stops trying it, and it waits to merge, until you see to it in the Inbox: %v",
+	w.say("checking %s#%d on its moved base failed %d times in a row: kamar stops trying it, and it waits to merge, until you see to it in its app: %v",
 		name, p.Pull.Number, times, err)
 }
 

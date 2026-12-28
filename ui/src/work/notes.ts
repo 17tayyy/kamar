@@ -1,46 +1,54 @@
-import type { NoteUtility } from "~/data/brain";
+import { brainAddress, brainHome, changeWork, noteWork } from "~/data/brainPage";
+import { isNotes } from "~/data/performance";
 import { locale, t, type Key } from "~/i18n";
 
-// The brain is read in the settings: a note by its path, a change by its number, or a note by its name.
+// brainPath is where the settings of before had the brain, which has a page of its own.
 export const brainPath = "/settings/brain";
 
-export function notePath(path: string) {
-  return brainPath + "?view=notes&note=" + encodeURIComponent(path);
-}
+export const notePath = (path: string) => brainAddress({}, { work: noteWork(path) });
+export const changePath = (seq: number) => brainAddress({ view: "changes" }, { work: changeWork(seq), change: seq });
+const changesPath = () => brainAddress({ view: "changes" });
 
-export function changePath(seq: number) {
-  return brainPath + "?view=history&change=" + seq;
-}
+// healthPath is where how the brain stands is.
+export const healthPath = () => brainAddress({ view: "health" });
 
-// brainMoved is where an address of the brain in the web at / opens here.
+// brainMoved is where an address of the brain in kamar's first web opens. A note by its name is one more note.
 export function brainMoved(page: string, search: string): string {
   const q = new URLSearchParams(search);
-  const note = q.get("note");
-  const find = q.get("find");
+  const note = q.get("note") || q.get("find");
   if (note) return notePath(note);
-  if (find) return brainPath + "?view=notes&find=" + encodeURIComponent(find);
   const change = /^\/memory\/changes\/(\d+)$/.exec(page)?.[1];
   if (change) return changePath(Number(change));
-  const view = { history: "history", corrections: "health", week: "health", skills: "health" }[page.split("/")[2]] || "";
-  return brainPath + (view ? "?view=" + view : "");
+  const part = page.split("/")[2];
+  if (part === "history" || part === "changes") return changesPath();
+  return ["corrections", "week", "skills"].includes(part) ? healthPath() : brainHome;
 }
 
-export function shelfName(id: string) {
-  return id === "me" ? t("memory.me") : id;
+// notesMoved is where an address of the brain in the settings of before opens.
+export function notesMoved(to: string): string {
+  const [page, search = ""] = to.split("#")[0].split("?");
+  if (page !== brainPath) return to;
+  const q = new URLSearchParams(search);
+  if (q.get("view") === "history") return Number(q.get("change")) ? changePath(Number(q.get("change"))) : changesPath();
+  if (q.get("view") === "health") return healthPath();
+  const note = q.get("note") || q.get("find");
+  return note ? notePath(note) : brainHome;
 }
 
-export function kindName(kind: string) {
-  const key = ("memory.kind." + kind) as Key;
-  const said = t(key);
-  return said === key ? kind : said;
+// servingMoved is where the tab of how the notes serve opens, which is in the lists of the brain's page.
+export const servingMoved = (to: string) => (isNotes(to.split("#")[0]) ? brainAddress({ by: "useful" }) : to);
+
+// reasonName is why a note a task learned was not kept or waits, in words. One this version does not know is said as
+// kamar sent it.
+export function reasonName(reason: string, why = ""): string {
+  const key = ("learned.reason." + reason) as Key;
+  const name = t(key);
+  return name === key ? why || reason : name;
 }
 
-// linked turns the brain's [[name]] links into links to those notes.
-export function linked(body: string) {
-  return body.replace(
-    /\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]/g,
-    (_, name: string, label?: string) => `[${label || name}](${brainPath}?view=notes&find=${encodeURIComponent(name.trim())})`,
-  );
+// linked turns the brain's [[name]] links into links to those notes, at where to says.
+export function linked(body: string, to = notePath) {
+  return body.replace(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]/g, (_, name: string, label?: string) => `[${label || name}](${to(name.trim())})`);
 }
 
 // findingText says what a check of the brain found, in the user's language when it knows how.
@@ -62,10 +70,4 @@ export function findingText(m: string): string {
 export function day(iso: string) {
   const d = new Date(iso);
   return d.toLocaleDateString(locale, { day: "numeric", month: "short", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
-}
-
-// uses says what tasks and sessions did with a note, the older the less, in a line.
-export function uses(u: NoteUtility): string {
-  const said = (["helped", "confused", "unused", "repeated", "read", "shown"] as const).filter((k) => u[k] >= 0.05);
-  return said.map((k) => t(`cb.use.${k}`, { n: Math.round(u[k] * 10) / 10 })).join(" · ");
 }

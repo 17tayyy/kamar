@@ -1,0 +1,794 @@
+import { CornerDownLeft, FileQuestion, GitMerge, GitPullRequest, KeyRound, LoaderCircle, PlugZap, RotateCcw, Trash2, Undo2 } from "lucide-react";
+import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { PageBoundary } from "~/components/PageBoundary";
+import { stopTask } from "~/components/work/StopTask";
+import { toast } from "~/components/Toast";
+import { duplicateTask } from "~/data/act";
+import { again, answers, load, peek, useData } from "~/data/api";
+import { isAuto, type Auto } from "~/data/auto";
+import { goesIn, type Board, type BoardIssue, type BoardWait, type BoardWork, type Placed } from "~/data/board";
+import { setDraft, useDraft } from "~/data/drafts";
+import { backFrom, isNote, tabbed } from "~/data/brainPage";
+import { projectOf, type FrameData } from "~/data/frame";
+import { isThing } from "~/data/history";
+import { taskOf, type IdeaView, type IssueView } from "~/data/own";
+import { workHere } from "~/data/prs";
+import { codePath, itemOf, logPath, workOf, workPath, type Work } from "~/data/whole";
+import type { ProposalView } from "~/data/proposals";
+import type { PullQuestion } from "~/data/work";
+import { t } from "~/i18n";
+import { useShortcuts } from "~/lib/keyboard";
+import { cn } from "~/lib/utils";
+import { navigate, query } from "~/router";
+import { plain as unmarked } from "~/work/fold";
+import { ago } from "~/work/format";
+import { AutoPanel } from "./AutoPanel";
+import { isPlace, onBoard, type Around, type Beside, type Place } from "./beside";
+import { Clock, Lines, MachineOf, Ref } from "./BoardBits";
+import { answerText, answerWith, publishAgain, tryAgain, type Action } from "./boardActions";
+import { Code } from "./Code";
+import { Answered } from "./Editable";
+import { ItemPanel } from "./ItemPanel";
+import { Loading } from "./Loading";
+import { ask, hold, land, surely, type Sure } from "./land";
+import { focus, headline, mainButton as main, plainButton as plain } from "./look";
+import { NotePanel } from "./NotePanel";
+import { dropWait } from "./waitActions";
+import { Demoted, Unsent, WaitRail, WaitText } from "./WaitParts";
+import type { Whole } from "./pages";
+import { leaveField, PanelTop, useFocusBack } from "./PanelTop";
+import { ThingPanel, type Unanswered } from "./ThingPanel";
+import { AskBrief, OnGitHub, Talk } from "./PullParts";
+import { pullStanding, StateIcon, taskStanding, type Standing } from "./StateIcon";
+import {
+  askChanges,
+  asksOf,
+  changesKey,
+  choicesOf,
+  decide,
+  deedsOf,
+  goesInOf,
+  giveSecret,
+  goWithout,
+  inWords,
+  lackOf,
+  nextOf,
+  optionsOf,
+  pullActions,
+  start,
+  targetOf,
+  tell,
+  waitOf,
+  type Deed,
+} from "./workActions";
+import { Ask, field, H3, Notes, Proofs, Rail, Rounds, Secret, Summary, tabsOf, Unread, type Choose, type Tab } from "./WorkParts";
+
+// The session loads apart, so as not to weigh on the rest of the app.
+const session = () => import("~/components/work/TaskSession");
+const TaskSession = lazy(session);
+
+const itemStanding: Record<string, Standing | undefined> = { idea: { state: "idea", place: "ideas" }, issue: { state: "issue", place: "issues" } };
+
+interface Props {
+  id: string;
+  // beside is what the page it opens on gives it, and reviewing says the user goes through what waits.
+  beside: Beside;
+  reviewing: boolean;
+  // first is the tab it opens at.
+  first?: Tab;
+  frame: FrameData;
+  phone: boolean;
+  wide: boolean;
+  setWide: (wide: boolean) => void;
+}
+
+// OpenWork is the panel with what its page gives it, by the project of the bar and what the address says.
+export function OpenWork({
+  data,
+  failed,
+  use,
+  around,
+  ...rest
+}: Omit<Props, "beside" | "id" | "frame"> & { data: unknown; failed?: Unanswered; use: NonNullable<Whole["useBeside"]>; around: Around }) {
+  const useBeside = use;
+  const own = useBeside(data as never, around);
+  // From a note to its work and from a work to a note, closing goes back to the other, on every page.
+  const back = backFrom(around.address);
+  const beside = back ? { ...own, closed: back } : own;
+  if (isNote(around.id))
+    return <NotePanel address={around.address} beside={beside} frame={around.frame} id={around.id} phone={rest.phone} setWide={rest.setWide} wide={rest.wide} />;
+  if (isThing(around.id))
+    return <ThingPanel address={around.address} beside={beside} failed={failed} id={around.id} key={around.id} phone={rest.phone} setWide={rest.setWide} wide={rest.wide} />;
+  if (isAuto(around.id))
+    return <AutoPanel beside={beside} data={data as Auto | undefined} failed={failed} id={around.id} phone={rest.phone} setWide={rest.setWide} wide={rest.wide} />;
+  return <WorkPanel {...rest} beside={beside} frame={around.frame} id={around.id} />;
+}
+
+// WorkPanel is a piece of work, open at the right of a page, on all of it or on all of a phone: drawn whole from one
+// answer, with its code and its session asked for behind it.
+export function WorkPanel({ id, beside: { page, known, at: found, list, review, address, closed, seen }, reviewing, first = "summary", frame, phone, wide, setWide }: Props) {
+  const item = useMemo(() => itemOf(id), [id]);
+  const path = workPath(id);
+  const { data, error, status } = useData<Work | IdeaView | IssueView | ProposalView>(path);
+  const work = item ? undefined : (data as Work | undefined);
+  const view = item && (data as IdeaView | IssueView | ProposalView | undefined);
+  // An issue with a task is that task's work by now, wherever it lives.
+  const runs = view && "ref" in view ? taskOf(view)?.id : undefined;
+  useEffect(() => {
+    if (runs) navigate(workHere(runs), true);
+  }, [runs]);
+  const waits = work?.task?.state === "backlog" ? work.task : undefined;
+  // The field of what it has to do stays under the user while they write, also when the work starts meanwhile.
+  const [writes, setWrites] = useState<string>();
+  const words = waits ?? (work?.task && work.task.id === writes ? work.task : undefined);
+  // The board is what knows of an idea or an issue on any page, and of what a work can go behind: the others have only work.
+  const { data: board, error: unread } = useData<Board>(item || waits ? "/board" : null);
+  const place = found ?? (item && onBoard(board, id, frame));
+  const placed = place?.placed;
+  const [tab, setTab] = useState<Tab>(first);
+  const body = useRef<HTMLDivElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
+
+  const at = list.findIndex((p) => isPlace(p, id));
+  const open = (p: Place) => navigate(address(p, reviewing), true);
+  const step = (by: number) => {
+    const to = at < 0 ? undefined : list[at + by];
+    if (to) open(to);
+  };
+  const close = () => navigate(closed);
+
+  // Going through what waits, each one decided gives way to the next, whether the user decided it here or it left by itself.
+  // decided are those kamar took, which may still wait: a pull request is there until kamar reads it again from GitHub.
+  const decided = useRef(new Set<string>());
+  const was = useRef(0);
+  const waiting = reviewing ? review : [];
+  const here = waiting.findIndex((p) => isPlace(p, id));
+  if (here >= 0) was.current = here;
+  // Of what is open, something else may still wait, such as merging it once its decisions are settled: with nothing else
+  // left, that is what comes next.
+  const pass = (more = false) => {
+    const left = (from: number) => waiting.slice(from).find((p) => !isPlace(p, id) && !decided.current.has(p.id));
+    const to = left(here < 0 ? was.current : here + 1) ?? left(0);
+    if (to) return open(to);
+    if (more) return;
+    toast(t("detail.reviewed"));
+    close();
+  };
+  const gone = reviewing && known && here < 0;
+  useEffect(() => {
+    if (gone) pass();
+  }, [gone, id]);
+  // done follows what the user decided: the next one, or the page again. It may come once they passed to another.
+  const shown = useRef<string>(undefined);
+  useLayoutEffect(() => {
+    shown.current = id;
+    return () => {
+      shown.current = undefined;
+    };
+  }, [id]);
+  const done = (taken = false) => {
+    if (taken) decided.current.add(place?.id ?? id);
+    if (shown.current !== id) return;
+    if (reviewing) pass();
+    else close();
+  };
+
+  useEffect(() => setTab(first), [id, first]);
+  // In braces: a browser whose scrollTo gives a promise would have React take it for the effect's cleanup.
+  useEffect(() => {
+    body.current?.scrollTo?.(0, 0);
+  }, [id, tab]);
+  // The page makes room for the panel: what is open comes back into sight.
+  useEffect(() => {
+    if (wide || phone || !known) return;
+    const card = document.querySelector(seen);
+    card?.closest("[data-board-column]")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    card?.scrollIntoView?.({ block: "nearest" });
+  }, [id, wide, phone, known, seen]);
+  const near = [list[at - 1], list[at + 1]].map((p) => (p && at >= 0 && !isThing(p.id) && !isNote(p.id) && workPath(p.id)) || "").join(" ");
+  const code = work && tabsOf(work).some((x) => x.tab === "changes") ? codePath(work) : undefined;
+  const log = work?.task?.started ? logPath(work.task.id) : undefined;
+  const drawn = !!data || path === null;
+  // What GitHub has of its pull request comes the last.
+  const [behindIn, setBehindIn] = useState("");
+  // Those beside it come first, so that passing to them shows no wait; then its code and its session.
+  useEffect(() => {
+    if (!drawn) return;
+    let left = false;
+    void (async () => {
+      await Promise.all(near.split(" ").filter(Boolean).map(load));
+      if (left) return;
+      if (log) void session();
+      for (const path of [code, log]) if (path && !left) await load(path);
+      if (!left) setBehindIn(id);
+    })();
+    return () => {
+      left = true;
+    };
+  }, [drawn, near, code, log, id]);
+
+  const behind = placed?.column === "issues" && placed.card.starts === "after" ? placed.card.after : undefined;
+  const deeds = work ? deedsOf(work, !!behind) : [];
+  // Once the last decision that waited is settled, what waits next takes its place; opened to look at, it stays.
+  const settled = (talked = false) => {
+    const waits = waiting.flatMap(({ placed: p }) => (p?.column === "waiting" && workOf(p) === id ? [p.card] : []));
+    if (!waits.some((w) => w.decisions) || shown.current !== id) return;
+    if (talked) decided.current.add(id);
+    pass(!talked && waits.some((w) => w.kind !== "decisions"));
+  };
+  const choose = (q: PullQuestion, i: number) => {
+    const o = choicesOf(work!.decisions!, q)[i];
+    // Without its decisions, one that goes in on its own waits for nobody.
+    const still = (card: BoardWait) => card.kind !== "decisions" && !goesIn({ ...card, decisions: undefined });
+    const alone = !(peek("/board").data as Board | undefined)?.waiting.some((card) => still(card) && workOf({ column: "waiting", card }) === id);
+    if (o && decide(work!.decisions!, q, o, alone)) settled(o.do === "talk");
+  };
+  const tabs = work ? tabsOf(work) : [];
+  // One the address names changes with it, for coming back from a note to be at the same.
+  const turnTo = (to: Tab) => {
+    if (query("tab")) navigate(tabbed(location.pathname + location.search, to), true);
+    setTab(to);
+  };
+  const now = tabs.some((x) => x.tab === tab) ? tab : "summary";
+  // Where they do not all fit, as on a phone, the open one is in the middle, so that those beside it are seen.
+  useEffect(() => {
+    const open = strip.current?.querySelector('[aria-selected="true"]')?.getBoundingClientRect();
+    if (!strip.current || !open) return;
+    const all = strip.current.getBoundingClientRect();
+    strip.current.scrollLeft += open.left + open.width / 2 - all.left - all.width / 2;
+  }, [id, now, tabs.length]);
+  // pick takes an option of what the Summary asks, which is where they are seen.
+  const pick = (i: number) => {
+    if (!work || now !== "summary") return;
+    const task = work.task;
+    if (!isAsked(work)) {
+      const q = nextOf(work.decisions);
+      return q && choose(q, i);
+    }
+    const o = task && optionsOf(task)[i];
+    if (!o || o.off) return;
+    answerWith({ ...waitOf(task), no_agent: !task.can_go_on }, o);
+    if (o.does !== "look") done();
+  };
+  useShortcuts([
+    { keys: "j", run: () => step(1) },
+    { keys: "k", run: () => step(-1) },
+    { keys: "f", run: () => !phone && setWide(!wide) },
+    { keys: "escape", run: close },
+    ...[0, 1, 2, 3].map((i) => ({ keys: String(i + 1), run: () => pick(i) })),
+  ]);
+  useFocusBack();
+
+  const repo = work?.task?.repo ?? work?.pull?.pull.split("#")[0];
+  const named = place?.project || (repo ? projectOf(frame.projects, repo) : "");
+  const read = work?.task ? taskStanding(work.task) : work?.pull ? pullStanding({ ...work.pull, own: work.own }) : item && itemStanding[item.is];
+  // A card of the board does not know that a pull request with no task is the user's own.
+  const standing: Standing | undefined = !place || (place.standing?.state === "other" && read?.state === "review") ? read : place.standing;
+  const column = standing && ({ ideas: "ideas", issues: "issues", running: "working", waiting: "waiting", done: "ended" } as const)[standing.place];
+  const where = place?.where ?? (page !== "board" && !item ? t(`frame.${page}`) : column && t(`board.${column}`));
+  const openWork = (to: string) => navigate(workHere(to), true);
+  // What an idea or an issue becomes opens in its place, and one dropped leaves it.
+  const follows = (a: Action): Action => ({
+    ...a,
+    run: async () => {
+      const to = await a.run();
+      if (shown.current !== id) return;
+      if (a.does === "drop") done();
+      else if (item && typeof to === "string") openWork(to);
+    },
+  });
+  // The foot has the merge.
+  const actions = [...(place?.actions?.() ?? []), ...(work ? pullActions(work, !!place) : [])].filter((a) => a.does !== "open" && a.does !== "merge").map(follows);
+  const full = wide && !phone;
+  return (
+    <aside
+      aria-label={unmarked(work?.task?.task ?? work?.pull?.title ?? placed?.card.title ?? place?.title ?? "") || t("detail.data")}
+      className={cn(
+        "flex min-w-0 flex-col bg-app-bg text-app text-app-fg",
+        phone ? "fixed inset-0 z-40 text-[15px]" : full ? "flex-1" : "w-app-aside shrink-0 border-app-line border-s",
+      )}
+      data-panel="work"
+      data-wide={full || undefined}
+      data-work={id}
+      onKeyDown={leaveField}
+    >
+      <PanelTop
+        actions={actions}
+        at={at}
+        close={close}
+        n={list.length}
+        page={page}
+        phone={phone}
+        setWide={setWide}
+        standing={standing}
+        step={step}
+        where={
+          <>
+            <span className="min-w-0 truncate">{where}</span>
+            {reviewing && <span className="truncate font-normal text-app-sm">· {t("detail.reviewing")}</span>}
+          </>
+        }
+        wide={wide}
+      />
+      {!data && error ? (
+        <Failed path={status === 404 ? undefined : path!} why={status === 404 ? t(item?.is === "wait" ? "own.wait.gone" : "detail.gone") : error} />
+      ) : item && (view || placed) ? (
+        <Answered.Provider value={answers(path, view)}>
+          <ItemPanel board={board} done={done} frame={frame} full={full} item={item} key={id} open={openWork} phone={phone} placed={placed} reviewing={reviewing} view={view} />
+        </Answered.Provider>
+      ) : item?.is === "wait" && !path && board ? (
+        // Only the board has a setup that waits: once it is decided, nothing else is to come.
+        <Failed why={t("own.wait.gone")} />
+      ) : item?.is === "wait" && !path && unread ? (
+        <Failed path="/board" why={unread} />
+      ) : !work && !place ? (
+        <Loading />
+      ) : (
+        <div className={cn("flex min-h-0 flex-1", now === "session" ? "flex-col" : "overflow-y-auto", full && now !== "session" && "items-start")} data-work-body="" ref={body}>
+          <div className={cn("min-w-0 px-5 pt-1.5 pb-2.5 phone:px-4", full && "mx-auto w-full max-w-198 px-9 pt-7.5", now === "session" ? "shrink-0 pb-0" : "flex-1")}>
+            <Head title={place?.title} work={work} />
+            {tabs.length > 1 && (
+              <div className="mt-3.5 mb-4 flex gap-4.5 overflow-x-auto border-app-line border-b [scrollbar-width:none]" ref={strip} role="tablist">
+                {tabs.map((x) => (
+                  <button
+                    aria-selected={x.tab === now}
+                    className={cn(
+                      "-mb-px flex h-8.5 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap border-transparent border-b-2 font-medium text-app-mut hover:text-app-fg aria-selected:border-app-fg aria-selected:text-app-fg phone:h-app-touch",
+                      focus,
+                    )}
+                    data-work-tab={x.tab}
+                    key={x.tab}
+                    onClick={() => turnTo(x.tab)}
+                    role="tab"
+                    type="button"
+                  >
+                    {t(`detail.tab.${x.tab}`)}
+                    {!!x.n && <span className="text-app-mut text-app-xs tabular-nums">{x.n}</span>}
+                  </button>
+                ))}
+              </div>
+            )}
+            {work?.task && now !== "session" && (
+              <>
+                {!words && <Unsent task={work.task} />}
+                {waits && <Demoted board={board} task={waits} />}
+              </>
+            )}
+            {work && now !== "session" && (
+              <Body
+                github={behindIn === id}
+                behind={behind}
+                card={cardOf(work, placed)}
+                choose={choose}
+                done={done}
+                go={turnTo}
+                id={id}
+                pick={pick}
+                settled={() => settled()}
+                tab={now}
+                todo={
+                  words && (
+                    <Answered.Provider value={answers(path, data)}>
+                      <WaitText key={words.id} task={words} writes={(now) => setWrites(now ? words.id : undefined)} />
+                    </Answered.Provider>
+                  )
+                }
+                work={work}
+              />
+            )}
+            {work && !full && now === "summary" && (
+              <div className="pb-5">
+                <H3>{t("detail.data")}</H3>
+                <Rail
+                  project={named}
+                  state={standing && <State closed={!work.task && work.pull?.state === "closed"} standing={standing} />}
+                  waits={waits && <WaitRail board={board} frame={frame} task={waits} />}
+                  work={work}
+                />
+              </div>
+            )}
+          </div>
+          {work?.task && now === "session" && (
+            <PageBoundary at={id}>
+              <Suspense fallback={<Loading />}>
+                <TaskSession quiet task={work.task} />
+              </Suspense>
+            </PageBoundary>
+          )}
+          {work && full && now !== "session" && (
+            <div className="sticky top-0 min-h-full w-72 shrink-0 border-app-line border-s px-5.5 py-5 [&>h3]:mt-1.5">
+              <H3>{t("detail.data")}</H3>
+              <Rail
+                project={named}
+                state={standing && <State closed={!work.task && work.pull?.state === "closed"} standing={standing} />}
+                waits={waits && <WaitRail board={board} frame={frame} task={waits} />}
+                work={work}
+              />
+            </div>
+          )}
+        </div>
+      )}
+      {work && deeds.length > 0 && <Foot deeds={deeds} done={done} full={full} key={id} reviewing={reviewing} work={work} />}
+    </aside>
+  );
+}
+
+function State({ standing, closed }: { standing: Standing; closed?: boolean }) {
+  return (
+    <>
+      <StateIcon standing={standing} />
+      {t(closed ? "board.closed" : standing.state === "running" ? `frame.phase.${standing.phase || "setup"}` : `frame.state.${standing.state}`)}
+    </>
+  );
+}
+
+// cardOf is a running task as its card, for what the board and the panel show the same.
+const cardOf = ({ task }: Work, placed?: Placed): BoardWork =>
+  placed?.column === "working"
+    ? { ...placed.card, state: task?.state === "stopping" ? "stopping" : placed.card.state, phase: task?.phase ?? placed.card.phase }
+    : { task: task?.id, title: task?.task || "", state: task?.state === "stopping" ? "stopping" : "running", phase: task?.phase, additions: 0, deletions: 0 };
+
+// Failed says why there is nothing to show. path is what to ask for again; without it, what was open is there no more.
+function Failed({ path, why }: { path?: string; why: string }) {
+  const Icon = path ? PlugZap : FileQuestion;
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-app-mut" role="alert">
+      <Icon className="size-5" />
+      <p>{path ? <Unread why={why} /> : why}</p>
+      {path && (
+        <button className={cn(plain, focus)} onClick={() => again(path)} type="button">
+          {t("gate.retry")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Head({ work, title: named = "" }: { work?: Work; title?: string }) {
+  const { task, pull } = work ?? {};
+  const asks = task && isAsked({ task });
+  const title = (task && asks && (task.secret ? t("detail.secretTitle") : (asksOf(task)?.question ?? task.question))) || task?.task || pull?.title || named;
+  const since = task?.ended ?? pull?.created;
+  return (
+    <>
+      <h2 className={cn("mb-1.75", headline)}>{unmarked(title)}</h2>
+      <div className="mb-3 flex flex-wrap items-center gap-x-3.25 gap-y-1.5 text-app-mut text-app-sm">
+        {pull && (
+          <span className="flex items-center gap-1.25">
+            <GitPullRequest className="size-3.25" />
+            PR {pull.pull.split("#")[1]}
+          </span>
+        )}
+        {task?.issue && <Ref card={{ title: "", issue: task.issue, issue_kind: task.issue_kind }} />}
+        {!task && pull && <span>{pull.author}</span>}
+        {task && <MachineOf always machine={task.machine || "server"} />}
+        {task?.state === "running" ? <Clock since={task.started} /> : since && <span>{ago(since)}</span>}
+        {pull && <Lines added={pull.additions} taken={pull.deletions} />}
+      </div>
+    </>
+  );
+}
+
+interface BodyProps {
+  id: string;
+  // github says what GitHub has of its pull request can be asked for.
+  github: boolean;
+  work: Work;
+  tab: Tab;
+  card: BoardWork;
+  // behind are the works it starts after.
+  behind?: BoardIssue["after"];
+  go: (tab: Tab) => void;
+  pick: (i: number) => void;
+  done: (taken?: boolean) => void;
+  choose: Choose;
+  settled: () => void;
+  todo?: ReactNode;
+}
+
+// isAsked says whether a task waits for an answer or a key, which its Summary asks for in place of the rest.
+const isAsked = ({ task }: Work) => !!task && (task.state === "waiting" || !!asksOf(task));
+
+function Body({ id, github, work, tab, card, behind, todo, go, pick, done, choose, settled }: BodyProps) {
+  const { task, pull } = work;
+  if (tab === "talk" && pull) return <Talk key={pull.pull} own={!!task || !!work.own} pull={pull} />;
+  if (tab === "proofs" && task) return <Proofs task={task} />;
+  if (tab === "rounds" && task) return <Rounds task={task} />;
+  if (tab === "changes") return <Code key={codePath(work)} path={codePath(work)!} running={task?.state === "running"} />;
+  if (task && isAsked(work))
+    return (
+      <>
+        {task.state === "waiting" && task.secret ? <Key done={done} key={task.id} task={task} /> : <Ask pick={pick} task={task} />}
+        {work.notes && <Notes notes={work.notes} />}
+      </>
+    );
+  return (
+    <>
+      <Summary behind={behind} card={card} choose={choose} go={go} settled={settled} todo={todo} work={work} />
+      {pull && (pull.state === "open" || pull.state === "draft") && (
+        <>
+          <AskBrief id={id} pull={pull} />
+          {github && <OnGitHub pull={pull} />}
+        </>
+      )}
+    </>
+  );
+}
+
+// The key a task lacks is written in the panel and saved from its foot, and forgotten as it leaves: only these two hold it.
+const secretForm = "work-secret";
+
+function Key({ task, done }: { task: NonNullable<Work["task"]>; done: (taken?: boolean) => void }) {
+  const [value, setValue] = useState("");
+  const busy = useRef(false);
+  const save = async () => {
+    if (!value.trim() || busy.current) return;
+    busy.current = true;
+    // It stays in its field until kamar has it: one it did not take is not to be pasted again.
+    if (await giveSecret(task, value)) {
+      setValue("");
+      done(true);
+    }
+    busy.current = false;
+  };
+  return (
+    <form
+      id={secretForm}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+    >
+      <Secret set={setValue} task={task} value={value} />
+    </form>
+  );
+}
+
+// Foot is what can be done with the work as it stands, always in sight.
+function Foot({ work, deeds, full, reviewing, done }: { work: Work; deeds: Deed[]; full: boolean; reviewing: boolean; done: (taken?: boolean) => void }) {
+  const { task } = work;
+  const [asking, setAsking] = useState(false);
+  const [sure, setSure] = useState<Sure>();
+  const [busy, setBusy] = useState(false);
+  const key = changesKey(work);
+  const text = useDraft(key);
+  const has = (d: Deed) => deeds.includes(d);
+  const run = async (what: () => Promise<unknown>, then?: () => void) => {
+    if (busy) return;
+    setBusy(true);
+    if (await what()) then?.();
+    setBusy(false);
+  };
+  // The foot leaves as the merge shows, and a yes it takes then is asked for in a window.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+  const doMerge = (yes = false) =>
+    run(
+      async () => {
+        const on = targetOf(work);
+        const out = await land(on, yes);
+        if (typeof out === "object") {
+          if (here.current) setSure(out);
+          else ask({ on, why: out });
+        }
+        return out === "merged" || (out === "waits" && reviewing);
+      },
+      () => done(true),
+    );
+  const row = cn("flex items-center gap-2 [&>button]:flex-1", full && "justify-end [&>button]:min-w-30 [&>button]:flex-none");
+  // Buttons whose words do not fit in equal parts of a phone's width take what each needs, in two lines if they must.
+  const uneven = !full && "flex-wrap [&>button]:flex-[1_0_auto]";
+  const write = (hint: string, send: () => void) => ({
+    "aria-label": hint,
+    onChange: (e: { target: { value: string } }) => setDraft(key, e.target.value),
+    onKeyDown: (e: KeyboardEvent) => {
+      if (e.key !== "Enter" || e.nativeEvent.isComposing || !(e.metaKey || e.ctrlKey)) return;
+      e.preventDefault();
+      send();
+    },
+    placeholder: hint,
+    value: text,
+  });
+  const sendChanges = () =>
+    run(
+      () => askChanges(work),
+      () => {
+        setAsking(false);
+        done(true);
+      },
+    );
+
+  let shown: ReactNode;
+  if (sure)
+    shown = (
+      <div data-confirm="" role="alert">
+        <p className="mb-2 wrap-anywhere">{surely(sure)}</p>
+        <div className={cn(row, uneven)}>
+          <button className={cn(main, focus)} data-deed="sure" disabled={busy} onClick={() => void doMerge(true)} type="button">
+            <GitMerge />
+            {t("detail.mergeAnyway")}
+          </button>
+          <button className={cn(plain, focus)} onClick={() => setSure(undefined)} type="button">
+            {t("common.cancel")}
+          </button>
+        </div>
+      </div>
+    );
+  else if (asking && has("changes"))
+    shown = (
+      <>
+        <textarea autoFocus className={cn(field, "mb-2")} rows={3} {...write(t("detail.changesHint"), () => void sendChanges())} />
+        <div className={row}>
+          <button className={cn(main, focus)} data-deed="send" disabled={busy || !text.trim()} onClick={() => void sendChanges()} type="button">
+            {t("detail.changesSend")}
+          </button>
+          <button className={cn(plain, focus)} onClick={() => setAsking(false)} type="button">
+            {t("common.cancel")}
+          </button>
+        </div>
+      </>
+    );
+  else if (has("tell"))
+    shown = (
+      <div className={cn("flex items-end gap-2", full && "mx-auto max-w-198")}>
+        <textarea
+          className={cn(field, "field-sizing-content max-h-32 min-h-8 min-w-0 flex-1 py-1.25 phone:min-h-app-touch phone:py-2.25")}
+          rows={1}
+          {...write(t("detail.tellHint"), () => void run(() => tell(task!)))}
+        />
+        <button className={cn(plain, focus)} data-deed="tell" disabled={busy || !text.trim()} onClick={() => void run(() => tell(task!))} type="button">
+          {t("detail.tell")}
+        </button>
+        <button className={cn(plain, "text-app-red", focus)} data-deed="stop" onClick={() => stopTask(task!)} type="button">
+          {t("detail.stop")}
+        </button>
+      </div>
+    );
+  else {
+    const look = (d: Deed) => cn(d === deeds[0] ? main : plain, focus);
+    const buttons: Record<Deed, () => ReactNode> = {
+      tell: () => null,
+      start: () => (
+        <button className={look("start")} data-deed="start" disabled={busy} onClick={() => void run(() => start(task!))} type="button">
+          {t("detail.start")}
+        </button>
+      ),
+      stop: () => (
+        <button className={cn(plain, focus)} data-deed="stop" onClick={() => stopTask(task!)} type="button">
+          {t("detail.unqueue")}
+        </button>
+      ),
+      answer: () =>
+        inWords(task!) && (
+          <button
+            className={look("answer")}
+            data-deed="answer"
+            disabled={!text.trim()}
+            onClick={() => {
+              answerText(waitOf(task!));
+              done();
+            }}
+            type="button"
+          >
+            <CornerDownLeft />
+            {t("detail.answer")}
+          </button>
+        ),
+      secret: () => (
+        <button className={look("secret")} data-deed="secret" form={secretForm} type="submit">
+          <KeyRound />
+          {t("detail.secret")}
+        </button>
+      ),
+      without: () => (
+        <button
+          className={look("without")}
+          data-deed="without"
+          onClick={() => {
+            goWithout(task!);
+            done();
+          }}
+          type="button"
+        >
+          {t("detail.without")}
+        </button>
+      ),
+      merge: () => (
+        <button className={look("merge")} data-deed="merge" disabled={busy} onClick={() => void doMerge()} type="button">
+          {busy ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <GitMerge />}
+          {t("detail.merge")}
+        </button>
+      ),
+      hold: () => (
+        <button className={cn(plain, focus)} data-deed="hold" disabled={busy} onClick={() => void run(() => hold(work.pull!))} type="button">
+          {t("prs.hold")}
+        </button>
+      ),
+      changes: () => (
+        <button className={look("changes")} data-deed="changes" onClick={() => setAsking(true)} type="button">
+          {t("detail.changes")}
+        </button>
+      ),
+      publish: () => (
+        <button className={look("publish")} data-deed="publish" disabled={busy || task!.publishing} onClick={() => void run(() => publishAgain(lackOf(task!)))} type="button">
+          {busy ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <GitPullRequest />}
+          {t(task!.unpushed ? "board.menu.push" : "board.menu.publish")}
+        </button>
+      ),
+      resume: () => (
+        <button
+          className={look("resume")}
+          data-deed="resume"
+          disabled={busy}
+          onClick={() =>
+            void run(async () => {
+              const took = await tryAgain(task!.id, task!.task, text.trim() || (task!.unpushed ? t("board.goOnPush") : undefined));
+              if (took) setDraft(key, "");
+              return took;
+            })
+          }
+          type="button"
+        >
+          <Undo2 />
+          {t(task!.unpushed ? "board.menu.goOn" : "detail.resume")}
+        </button>
+      ),
+      anew: () => (
+        <button
+          className={look("anew")}
+          data-deed="anew"
+          disabled={busy}
+          onClick={() =>
+            void run(async () => {
+              const id = await duplicateTask(task!, true);
+              if (id && here.current) navigate(workHere(id), true);
+            })
+          }
+          type="button"
+        >
+          <RotateCcw />
+          {t("board.menu.anew")}
+        </button>
+      ),
+      drop: () => (
+        <button
+          className={cn(plain, focus)}
+          data-deed="drop"
+          onClick={() => {
+            dropWait(task!);
+            done(true);
+          }}
+          type="button"
+        >
+          <Trash2 />
+          {t("own.drop")}
+        </button>
+      ),
+    };
+    const drawn = deeds.map((d) => [d, buttons[d]()] as const).filter(([, b]) => b);
+    if (!drawn.length) return null;
+    // Three of them do not fit side by side on a phone, nor the long words of publishing in half of it.
+    shown = (
+      <div className={cn(row, (drawn.length > 2 || has("publish")) && uneven)}>
+        {drawn.map(([d, b]) => (
+          <Fragment key={d}>{b}</Fragment>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <footer className="shrink-0 border-app-line border-t px-5 py-2.75 phone:px-4 phone:pt-2.5 phone:pb-[calc(12px+env(safe-area-inset-bottom))]" data-foot="">
+      {!sure && !asking && (has("hold") || has("merge")) && goesInOf(work) && (
+        <p className={cn("mb-2 text-app-mut text-app-sm", full && "text-end")} role="status">
+          {goesInOf(work)}
+        </p>
+      )}
+      {shown}
+    </footer>
+  );
+}

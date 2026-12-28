@@ -12,8 +12,3 @@ export function tabOf(tab: string, part: string): TaskTab {
   if (tab === "review" || (!tab && part)) return oldParts[part] || "summary";
   return (taskTabs as string[]).includes(tab) ? (tab as TaskTab) : "summary";
 }
-
-// taskPath is the address of a task's page with one of its tabs open.
-export function taskPath(id: string, tab: TaskTab = "summary"): string {
-  return "/tasks/" + id + (tab === "summary" ? "" : "?tab=" + tab);
-}

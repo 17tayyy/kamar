@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -66,6 +67,47 @@ type Snapshot struct {
 	graph *graph.Graph
 	// before, when set, is the brain before the writes the snapshot already holds, whose tags are those in use.
 	before *Snapshot
+	// parsed are the notes read from the files, by their version, to read each once.
+	parsed map[string]parsedNote
+}
+
+type parsedNote struct {
+	note *note.Note
+	err  error
+	// links are the names its text links to, once linked says they were read.
+	links  []string
+	linked bool
+}
+
+// parse is the note of a file, which is shared: nobody changes it. A file that is not in the brain yet has no version to
+// keep its note by.
+func (sn *Snapshot) parse(f store.BrainFile) (*note.Note, error) {
+	if f.Sha == "" {
+		return note.Parse(f.Content)
+	}
+	p, ok := sn.parsed[f.Sha]
+	if !ok {
+		p.note, p.err = note.Parse(f.Content)
+		sn.parsed[f.Sha] = p
+	}
+	return p.note, p.err
+}
+
+// linksOf are the names the text of a file's note links to, read once for each version as parse reads the note.
+func (sn *Snapshot) linksOf(f store.BrainFile, n *note.Note) []string {
+	p := sn.parsed[f.Sha]
+	if p.linked {
+		return p.links
+	}
+	var names []string
+	for _, m := range note.WikiLinkRE.FindAllStringSubmatch(note.WithoutCode(n.Description+"\n"+n.Body), -1) {
+		names = append(names, m[1])
+	}
+	if f.Sha != "" {
+		p.links, p.linked = names, true
+		sn.parsed[f.Sha] = p
+	}
+	return names
 }
 
 // Snapshot reads the brain's files as they are now.
@@ -77,8 +119,29 @@ func (b Brain) Snapshot() (*Snapshot, error) {
 	return snapshotOf(files), nil
 }
 
+// SnapshotAfter is Snapshot reading only the notes that last, which may be nil, did not have as they are.
+func (b Brain) SnapshotAfter(last *Snapshot) (*Snapshot, error) {
+	files, err := b.Store.BrainFiles()
+	if err != nil {
+		return nil, err
+	}
+	parsed := map[string]parsedNote{}
+	if last != nil {
+		for _, f := range files {
+			if p, ok := last.parsed[f.Sha]; ok {
+				parsed[f.Sha] = p
+			}
+		}
+	}
+	return snapshotWith(files, parsed), nil
+}
+
 func snapshotOf(files []store.BrainFile) *Snapshot {
-	sn := &Snapshot{Files: map[string]store.BrainFile{}, names: map[string]string{}}
+	return snapshotWith(files, map[string]parsedNote{})
+}
+
+func snapshotWith(files []store.BrainFile, parsed map[string]parsedNote) *Snapshot {
+	sn := &Snapshot{Files: map[string]store.BrainFile{}, names: map[string]string{}, parsed: parsed}
 	var archived []store.BrainFile
 	for _, f := range files {
 		sn.Files[f.Path] = f
@@ -89,14 +152,14 @@ func snapshotOf(files []store.BrainFile) *Snapshot {
 			archived = append(archived, f)
 			continue
 		}
-		if n, err := note.Parse(f.Content); err == nil {
+		if n, err := sn.parse(f); err == nil {
 			sn.names[n.Name] = f.Path
 		}
 		sn.names[strings.TrimSuffix(path.Base(f.Path), ".md")] = f.Path
 	}
 	for _, f := range archived {
 		names := []string{strings.TrimSuffix(path.Base(f.Path), ".md")}
-		if n, err := note.Parse(f.Content); err == nil {
+		if n, err := sn.parse(f); err == nil {
 			names = append(names, n.Name)
 		}
 		for _, name := range names {
@@ -179,7 +242,7 @@ func (sn *Snapshot) Graph() *graph.Graph {
 			if !IsNote(p) {
 				continue
 			}
-			n, err := note.Parse(sn.Files[p].Content)
+			n, err := sn.parse(sn.Files[p])
 			if err != nil {
 				continue
 			}
@@ -372,7 +435,13 @@ func secretsIn(n *note.Note) error {
 
 // commit writes the files as one operation.
 func (b Brain) commit(machine, op string, ws []store.BrainWrite) error {
-	conflicts, err := b.Store.ApplyBrain(ws, machine, op)
+	apply := b.Store.ApplyBrain
+	if b.back != nil {
+		apply = func(ws []store.BrainWrite, machine, op string) ([]string, error) {
+			return b.Store.ApplyBrainHeld(ws, machine, op, b.back.path, b.back.held)
+		}
+	}
+	conflicts, err := apply(ws, machine, op)
 	if err != nil {
 		return err
 	}
@@ -757,7 +826,14 @@ func (b Brain) Changes(seq int64) ([]store.BrainChange, error) {
 
 // Latest says whether every version a change wrote is still its file's latest, so that it can be undone. The index of a
 // shelf, which every change of its notes writes again, may be behind when the change wrote notes: it is made from them.
+// A correction can be once an agent wrote the note again, and a note's being forgotten though those that linked to it changed.
 func (b Brain) Latest(vs []store.BrainChange) bool {
+	if len(vs) > 0 {
+		if w := b.saidBy(vs[0].Op); w != nil {
+			f, err := b.Store.BrainFile(w.Path)
+			return w.Kind == store.Forgotten || err == nil && b.asCorrected(*w, f)
+		}
+	}
 	notes := slices.ContainsFunc(vs, func(v store.BrainChange) bool { return IsNote(v.Path) })
 	for _, v := range vs {
 		if notes && path.Base(v.Path) == Index {
@@ -772,14 +848,26 @@ func (b Brain) Latest(vs []store.BrainChange) bool {
 
 // Undo reverts a change, its whole operation when it was one, as a new operation: each file goes back to the
 // version before it, or away when the change made it. A later change to any of them stops it, but for a shelf's index,
-// which is made again from the notes as they are left.
+// which is made again from the notes as they are left. A correction of the user's goes back with its rewriting, and a note
+// they had forgotten comes back as Recover does; undoing that has the correction hold again, and the note forgotten.
 func (b Brain) Undo(seq int64, machine string) (string, error) {
 	vs, err := b.Changes(seq)
 	if err != nil {
 		return "", err
 	}
+	if w := b.saidBy(vs[0].Op); w != nil {
+		if w.Kind == store.Forgotten {
+			return b.recover(machine, *w)
+		}
+		return b.undoCorrection(machine, *w)
+	}
 	if !b.Latest(vs) {
 		return "", refuse(ErrNotLatest, "A later change replaced part of this, so it was not undone. Restore the versions you want from the history.")
+	}
+	if kind, _, _ := strings.Cut(vs[0].Op, ":"); kind == OpRecover {
+		// The note itself is the first its operation writes.
+		_, op, err := b.Forget(machine, slices.MinFunc(vs, func(x, y store.BrainChange) int { return cmp.Compare(x.Seq, y.Seq) }).Path)
+		return op, err
 	}
 	var ws []store.BrainWrite
 	var behind []string

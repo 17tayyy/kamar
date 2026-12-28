@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// Page is a page an agent of a conversation or of a task published: an HTML file with the files it loads, kept in
-// versions. Chat or Task says where it came from; Version is its latest.
+// Page is a page the agent of a task published: an HTML file with the files it loads, kept in versions. Task says where
+// it came from, or Chat, for one from when kamar's app had conversations; Version is its latest.
 type Page struct {
 	ID      string    `json:"id"`
 	Title   string    `json:"title"`
@@ -56,8 +56,8 @@ func CleanPagePath(p string) (string, error) {
 }
 
 // PublishPage keeps a new version of a page with its files, which must hold index.html: a new page when id is empty,
-// of the conversation or the task it came from, or the next version of the page id names.
-func (s *Store) PublishPage(id, title, chat, task string, files map[string][]byte) (Page, error) {
+// of the task it came from, or the next version of the page id names.
+func (s *Store) PublishPage(id, title, task string, files map[string][]byte) (Page, error) {
 	if _, ok := files[PageIndex]; !ok {
 		return Page{}, fmt.Errorf("a page needs its %s", PageIndex)
 	}
@@ -82,8 +82,8 @@ func (s *Store) PublishPage(id, title, chat, task string, files map[string][]byt
 			return Page{}, errors.New("a new page needs a title")
 		}
 		id = newID()
-		if _, err := tx.Exec(`INSERT INTO pages (id, title, chat, task, version, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)`,
-			id, strings.TrimSpace(title), chat, task, now, now); err != nil {
+		if _, err := tx.Exec(`INSERT INTO pages (id, title, task, version, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)`,
+			id, strings.TrimSpace(title), task, now, now); err != nil {
 			return Page{}, err
 		}
 	} else {
@@ -136,11 +136,11 @@ func (s *Store) GetPage(id string) (Page, error) {
 	return p, err
 }
 
-// Pages are the pages kamar keeps, the most recently published first: all of them, or those of a conversation or of a
-// task when chat or task names one.
-func (s *Store) Pages(chat, task string) ([]Page, error) {
-	query := `SELECT ` + pageColumns + ` FROM pages WHERE (? = '' OR chat = ?) AND (? = '' OR task = ?) ORDER BY updated_at DESC`
-	rows, err := s.read.Query(query, chat, chat, task, task)
+// Pages are the pages kamar keeps, the most recently published first: all of them, or those of a task when task names
+// one.
+func (s *Store) Pages(task string) ([]Page, error) {
+	query := `SELECT ` + pageColumns + ` FROM pages WHERE ? = '' OR task = ? ORDER BY updated_at DESC`
+	rows, err := s.read.Query(query, task, task)
 	if err != nil {
 		return nil, err
 	}
@@ -154,6 +154,19 @@ func (s *Store) Pages(chat, task string) ([]Page, error) {
 		out = append(out, p)
 	}
 	return out, rows.Err()
+}
+
+// PageChat is the title and the repository of the conversation of kamar's app the page p came from, both empty when it
+// came from none: all that kamar still reads of the conversations it had.
+func (s *Store) PageChat(p Page) (title, repo string, err error) {
+	if p.Chat == "" {
+		return "", "", nil
+	}
+	err = s.read.QueryRow(`SELECT title, repo FROM chats WHERE id = ?`, p.Chat).Scan(&title, &repo)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", nil
+	}
+	return title, repo, err
 }
 
 // PageFile is a file of a version of a page, or ErrNoPage when it has none by that path.

@@ -21,19 +21,21 @@ import (
 const takesTasks = "tasks"
 
 // accountsView are the Claude accounts of a computer, or of kamar's server: Tasks is what Settings name for its tasks,
-// a folder or account.MostRoom, none when they leave them to the computer, and Chats the folder they name for its
-// conversations, empty while they go with the account of the tasks; Next the folder its tasks go to from their next step, and InUse the one they run with now, as the computer said at Told. Takes says kamar there can be told to
-// move them, and Login is how signing in to another account goes there.
+// a folder or account.MostRoom, none when they leave them to the computer, and Chats the folder they name for the
+// Remote Control of a computer, empty while it goes with the account of the tasks; Next the folder its tasks go to from
+// their next step, and InUse the one they run with now, as the computer said at Told. Takes says kamar there can be told to
+// move them, Login is how signing in to another account goes there, and SignedInAt when the last one ended well.
 type accountsView struct {
-	Tasks   *string        `json:"tasks,omitempty"`
-	Chats   string         `json:"chats,omitempty"`
-	Next    string         `json:"next,omitempty"`
-	InUse   string         `json:"in_use,omitempty"`
-	Known   []knownView    `json:"known"`
-	Problem string         `json:"problem,omitempty"`
-	Takes   bool           `json:"takes"`
-	Login   *account.Login `json:"login,omitempty"`
-	Told    *time.Time     `json:"told,omitempty"`
+	Tasks      *string        `json:"tasks,omitempty"`
+	Chats      string         `json:"chats,omitempty"`
+	Next       string         `json:"next,omitempty"`
+	InUse      string         `json:"in_use,omitempty"`
+	Known      []knownView    `json:"known"`
+	Problem    string         `json:"problem,omitempty"`
+	Takes      bool           `json:"takes"`
+	Login      *account.Login `json:"login,omitempty"`
+	SignedInAt *time.Time     `json:"signed_in_at,omitempty"`
+	Told       *time.Time     `json:"told,omitempty"`
 }
 
 // knownView is one account a computer knows, with its plan's usage by kamar's latest reading of it, wherever it read it.
@@ -69,10 +71,9 @@ func (s *Server) planOf(u agent.Usage, read, now time.Time) *accountPlan {
 		}
 		return &t
 	}
-	pct := func(f float64) int { return int(f*100 + 0.5) }
 	p := s.limits()
-	v := &accountPlan{FiveHour: pct(u.FiveHour.Utilization), FiveHourResets: when(u.FiveHour.ResetsAt), Week: pct(u.SevenDay.Utilization),
-		WeekResets: when(u.SevenDay.ResetsAt), AsOf: when(read), Stale: now.Sub(read) > time.Hour, FiveHourPause: pct(p.FiveHour), WeekPause: pct(p.SevenDay)}
+	v := &accountPlan{FiveHour: percentOf(u.FiveHour.Utilization), FiveHourResets: when(u.FiveHour.ResetsAt), Week: percentOf(u.SevenDay.Utilization),
+		WeekResets: when(u.SevenDay.ResetsAt), AsOf: when(read), Stale: now.Sub(read) > time.Hour, FiveHourPause: percentOf(p.FiveHour), WeekPause: percentOf(p.SevenDay)}
 	if !u.FiveHour.ResetsAt.IsZero() && !now.Before(u.FiveHour.ResetsAt) {
 		v.FiveHour, v.FiveHourResets, v.FiveHourStartedOver = 0, nil, true
 	}
@@ -84,6 +85,8 @@ func (s *Server) planOf(u agent.Usage, read, now time.Time) *accountPlan {
 	}
 	return v
 }
+
+func percentOf(share float64) int { return int(share*100 + 0.5) }
 
 // limits is the share of each window of the plan at which kamar starts no new task.
 func (s *Server) limits() plan.Limits {
@@ -104,9 +107,7 @@ func (s *Server) accountsOf(machine, device string) *accountsView {
 	if !a.Told.IsZero() {
 		v.Told = &a.Told
 	}
-	if machine == "" && s.Config != nil {
-		v.Chats = s.Config.Get().Chat.ClaudeConfig
-	} else if c, err := s.Store.ChatAccountOf(machine); machine != "" && err == nil {
+	if c, err := s.Store.ChatAccountOf(machine); machine != "" && err == nil {
 		v.Chats = c.State.Folder
 		if c.Folder != nil {
 			v.Chats = *c.Folder
@@ -127,14 +128,16 @@ func (s *Server) accountsOf(machine, device string) *accountsView {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if l, ok := s.addLogins[machine]; ok && l.Stage != account.Done && time.Since(l.At) < account.LoginLife+time.Minute {
+	if l, ok := s.addLogins[machine]; ok && l.Stage == account.Done {
+		v.SignedInAt = &l.At
+	} else if ok && time.Since(l.At) < account.LoginLife+time.Minute {
 		v.Login = &l
 	}
 	return v
 }
 
 // movesTasks says whether the computer called machine, kamar's server when empty, can be told to move its tasks to
-// another account: its kamar says so as it asks for conversations, or told kamar of its accounts, which only one that
+// another account: its kamar says so as it asks for its accounts, or told kamar of its accounts, which only one that
 // can does.
 func (s *Server) movesTasks(machine, device string, a store.MachineAccounts) bool {
 	if machine == "" {
@@ -170,13 +173,22 @@ func (s *Server) namedTasks(machine string, a store.MachineAccounts) *string {
 // name it: with account.MostRoom, the account of the computer's with the most room left in its plan, by kamar's latest
 // reading of each. Nil leaves them to the computer, as when Settings name none or no account has a reading yet.
 func (s *Server) tasksFolderFor(machine string) *string {
-	a, err := s.Store.MachineAccountsOf(machine)
+	folder, err := s.tasksFolder(machine)
 	if err != nil {
 		return nil
 	}
+	return folder
+}
+
+// tasksFolder is tasksFolderFor for who has to tell that Settings name no folder from that kamar could not read it.
+func (s *Server) tasksFolder(machine string) (*string, error) {
+	a, err := s.Store.MachineAccountsOf(machine)
+	if err != nil {
+		return nil, err
+	}
 	named := s.namedTasks(machine, a)
 	if named == nil || *named != account.MostRoom {
-		return named
+		return named, nil
 	}
 	known := slices.Clone(a.Accounts.Known)
 	// The one in use goes first, so that it stays while another is no roomier.
@@ -195,14 +207,18 @@ func (s *Server) tasksFolderFor(machine string) *string {
 		if !k.SignedIn || k.Email == "" {
 			continue
 		}
-		if u, read, err := s.Store.AccountUsage(k.Email); err == nil && !read.IsZero() {
+		u, read, err := s.Store.AccountUsage(k.Email)
+		if err != nil {
+			return nil, err
+		}
+		if !read.IsZero() {
 			folders, us = append(folders, k.Folder), append(us, u)
 		}
 	}
 	if i := s.limits().Roomiest(us, s.now()); i >= 0 {
-		return &folders[i]
+		return &folders[i], nil
 	}
-	return nil
+	return nil, nil
 }
 
 // holdingFor says whether the computer called machine, kamar's server when empty, starts no new task for now: the queue
@@ -247,9 +263,7 @@ func (s *Server) TasksUsage() (agent.Usage, time.Time, error) {
 // its Settings name for the next step, so it moves the tasks there first: an agent that starts now runs with the account
 // whose plan this looked at, not with the one before, which may be the full one.
 func (s *Server) OwnHeld() string {
-	if s.Accounts != nil {
-		s.Accounts.SettleTasks(s.tasksFolderFor(""))
-	}
+	s.SettleOwnTasks()
 	u, _, err := s.TasksUsage()
 	if err != nil {
 		return ""
@@ -258,9 +272,16 @@ func (s *Server) OwnHeld() string {
 	return why
 }
 
-// TasksFolder is the folder the tasks of kamar's server go to from their next step, as its Settings name it; nil for
-// the one kamar serve started with.
-func (s *Server) TasksFolder() *string { return s.tasksFolderFor("") }
+// SettleOwnTasks has the tasks of kamar's server run, from their next step, with the account its Settings name, or with
+// the one kamar serve started with when they name none. While kamar cannot tell which, they stay with the one they have.
+func (s *Server) SettleOwnTasks() {
+	if s.Accounts == nil {
+		return
+	}
+	if folder, err := s.tasksFolder(""); err == nil {
+		s.Accounts.SettleTasks(folder)
+	}
+}
 
 // tasksUsage is the plan's usage of the account the tasks of machine go to from their next step, and when it was read,
 // when kamar knows whose it is and has read it.
@@ -286,14 +307,18 @@ func (s *Server) tasksUsage(machine, device string) (agent.Usage, time.Time, boo
 	return u, read, err == nil && !read.IsZero()
 }
 
-// SetAccounts has the tasks and the conversations of the computer called machine, kamar's server when empty, run with
+// SetAccounts has the tasks and the Remote Control of the computer called machine, kamar's server when empty, run with
 // the accounts in tasks and chats, each when not nil: a folder of an account the computer knows, account.MostRoom for
-// the tasks to go to the one with the most room, or empty to leave them to the computer, or the conversations to the
-// account of the tasks. Its tasks move from their next step on, and its conversations once their turn ends.
+// the tasks to go to the one with the most room, or empty to leave them to the computer, or Remote Control to
+// the account of the tasks. Its tasks move from their next step on, and its Remote Control starts again. Kamar's server
+// has only tasks.
 func (s *Server) SetAccounts(machine string, tasks, chats *string) (*accountsView, error) {
 	m, err := s.accountsMachine(machine)
 	if err != nil {
 		return nil, err
+	}
+	if machine == "" && chats != nil {
+		return nil, errNoRemoteControl
 	}
 	a, err := s.Store.MachineAccountsOf(machine)
 	if err != nil {
@@ -335,9 +360,7 @@ func (s *Server) SetAccounts(machine string, tasks, chats *string) (*accountsVie
 		}
 	}
 	if machine == "" {
-		if s.Accounts != nil {
-			s.Accounts.SettleTasks(s.tasksFolderFor(""))
-		}
+		s.SettleOwnTasks()
 	} else {
 		s.wakeWorker(m.Device)
 	}
@@ -376,7 +399,7 @@ func (s *Server) nameTasksFolder(machine, folder string) error {
 	return s.Store.SetTasksFolder(machine, &folder)
 }
 
-// setAccounts has a computer's tasks, or its conversations, run with another of its accounts, as Settings say.
+// setAccounts has a computer's tasks, or its Remote Control, run with another of its accounts, as Settings say.
 func (s *Server) setAccounts(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Name  string  `json:"name"`

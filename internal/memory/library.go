@@ -42,7 +42,7 @@ func (sn *Snapshot) Library() []Entry {
 		}
 		shelf, archived := ShelfOf(p)
 		e := Entry{Path: p, Shelf: shelf, Archived: archived, Name: strings.TrimSuffix(path.Base(p), ".md"), Written: f.Updated, Sha: f.Sha}
-		n, err := note.Parse(f.Content)
+		n, err := sn.parse(f)
 		if err != nil {
 			e.Error = err.Error()
 			n = &note.Note{Name: e.Name, Body: string(f.Content)}
@@ -63,11 +63,7 @@ func (sn *Snapshot) Library() []Entry {
 	}
 	for i := range out {
 		e := &out[i]
-		var names []string
-		for _, m := range note.WikiLinkRE.FindAllStringSubmatch(note.WithoutCode(e.Note.Description+"\n"+e.Note.Body), -1) {
-			names = append(names, m[1])
-		}
-		for _, name := range slices.Concat(names, e.Note.Supersedes) {
+		for _, name := range slices.Concat(sn.linksOf(sn.Files[e.Path], e.Note), e.Note.Supersedes) {
 			target, ok := sn.Resolve(name)
 			if !ok || target == e.Path || slices.Contains(e.Links, target) {
 				continue

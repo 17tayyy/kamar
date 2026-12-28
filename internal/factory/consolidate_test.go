@@ -30,7 +30,8 @@ func TestALessonAlmostLikeANoteIsProposedAsAnUpdateOfIt(t *testing.T) {
 	f.Learn = func() bool { return true }
 	brain := map[string]string{"projects/demo/webhook-retries.md": retries, "projects/demo/csv-exports.md": exports,
 		"waiting/webhooks-again.md": strings.ReplaceAll(retries, "webhook-retries", "webhooks-again")}
-	r, err := f.Run(context.Background(), Task{Source: src, Text: "Add work.txt", Brain: brain})
+	words := map[string]string{"projects/demo/webhook-retries.md": "It is three days.\n", "projects/demo/archive/webhook-limits.md": "There is no limit."}
+	r, err := f.Run(context.Background(), Task{Source: src, Text: "Add work.txt", Brain: brain, NoteWords: words})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,6 +40,10 @@ func TestALessonAlmostLikeANoteIsProposedAsAnUpdateOfIt(t *testing.T) {
 	if !strings.Contains(weigh, "## Your note webhooks-retry") || !strings.Contains(weigh, "### projects/demo/webhook-retries.md") ||
 		strings.Contains(weigh, "waiting/") || !strings.Contains(fk.get(t, "args-4"), "--resume\nimpl-1\n") {
 		t.Errorf("the run that weighs the lessons was told:\n%s", weigh)
+	}
+	if _, archive, _ := strings.Cut(weigh, "## What the user said of notes now in the archive"); !strings.Contains(archive, "The note at projects/demo/archive/webhook-limits.md: There is no limit.") ||
+		strings.Contains(archive, "It is three days.") || strings.Count(weigh, "It is three days.") != 1 {
+		t.Errorf("what the user said of the notes, beside each, and apart of those in the archive:\n%s", weigh)
 	}
 	if len(r.Learned) != 2 {
 		t.Fatalf("learned = %+v", r.Learned)
@@ -137,6 +142,25 @@ func TestOnlyLearningGetsTheUsersOwnNotes(t *testing.T) {
 	for i := 1; i <= 5; i++ {
 		if i != 4 && strings.Contains(fk.get(t, fmt.Sprintf("prompt-%d", i)), "PRIVATE-PREFERENCE") {
 			t.Errorf("run %d got the user's own notes", i)
+		}
+	}
+}
+
+func TestANoteTheAgentIsNotShownWholeIsNotWrittenAgain(t *testing.T) {
+	sized := func(size int) string {
+		head := "---\nname: webhook-retries\ndescription: Webhook retries\nkind: pitfall\nscope: project:demo\n---\n\nWebhook retries.\n"
+		return head + strings.Repeat("x", size-len(head))
+	}
+	lessons := []memory.Lesson{{Name: "webhooks", Description: "Webhook retries wait", Kind: "pitfall", Body: "Webhook retries wait."}}
+	answer := "```json\n" + `{"decisions":[{"name":"webhooks","action":"update","target":"projects/demo/webhook-retries.md","note":{"name":"webhook-retries",` +
+		`"description":"Both","kind":"pitfall","body":"Both."},"why":"same"}]}` + "\n```"
+	for size, action := range map[int]string{memory.WholeNote: memory.Update, memory.WholeNote + 1: ""} {
+		closer := closestNotes(map[string]string{"projects/demo/webhook-retries.md": sized(size)}, lessons, "demo")
+		if len(closer[0]) != 1 {
+			t.Fatalf("the closest notes = %+v", closer)
+		}
+		if got := decided(answer, lessons, closer); got[0].Action != action {
+			t.Errorf("a note of %d bytes: the lesson is %q, want %q", size, got[0].Action, action)
 		}
 	}
 }
