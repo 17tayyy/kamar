@@ -545,7 +545,8 @@ type prWords struct {
 	overlaps, atWork, atWorkOn, more string
 	// sinceApproved says the reviewer read only what changed since a commit it had approved, and afterApproved goes
 	// before what the agent says of its rounds since, which kept the trial of that commit.
-	sinceApproved, afterApproved string
+	// triedApart goes before what it says of a trial of only what changed since that commit, after that of the whole.
+	sinceApproved, afterApproved, triedApart string
 }
 
 var english = prWords{"Needs a human", "What the agent says", "Review", "No findings.", "Checks", "passed", "failed",
@@ -561,7 +562,8 @@ var english = prWords{"Needs a human", "What the agent says", "Review", "No find
 	"Shortcuts the agent declares",
 	"Other work on the same files", "kamar task %s, at work (%s)", "#%d, which kamar task %s goes on with", "%d more",
 	"The reviewer had approved the change at commit %s, and read only what changed since.",
-	"Of what changed since, which needed no new trial:"}
+	"Of what changed since, which needed no new trial:",
+	"What changed since was tried on its own:"}
 
 var spanish = prWords{"Necesita a una persona", "Lo que dice el agente", "Revisión", "Sin hallazgos.", "Comprobaciones", "pasa", "falla",
 	"1 ronda", "%d rondas", "Trabajo de kamar %s, rama %s desde %s, en %s.", "inestable: falló una vez y pasó al repetirla",
@@ -576,7 +578,8 @@ var spanish = prWords{"Necesita a una persona", "Lo que dice el agente", "Revisi
 	"Atajos que declara el agente",
 	"Otro trabajo en los mismos ficheros", "la tarea de kamar %s, en marcha (%s)", "#%d, con el que sigue la tarea de kamar %s", "%d más",
 	"El revisor ya había aprobado el cambio en el commit %s, y leyó solo lo que cambió desde entonces.",
-	"De lo que cambió después, que no hacía falta probar otra vez:"}
+	"De lo que cambió después, que no hacía falta probar otra vez:",
+	"Lo que cambió después se probó aparte:"}
 
 // wordsFor are the words of a pull request in the user's language, when kamar has them, or else in English.
 func wordsFor(language string) prWords {
@@ -655,7 +658,11 @@ func prBody(r Report, t Task, language, kamar string, pages []PageLink, overlaps
 		b.WriteString("\n## " + w.agentSays + "\n\n" + nested(summary) + "\n")
 	}
 	if verified != "" {
-		b.WriteString("\n## " + w.verified + "\n\n" + nested(verified) + "\n")
+		b.WriteString("\n## " + w.verified + "\n\n")
+		if before := r.earlierTrials(r.standsOn(r.judgedAt())); len(before) > 0 {
+			b.WriteString(nested(strings.Join(before, "\n\n")) + "\n\n" + w.triedApart + " ")
+		}
+		b.WriteString(nested(verified) + "\n")
 		if since != "" {
 			after := w.afterMinors
 			if i := r.approvedRound(); slices.ContainsFunc(r.Rounds[i+1:], func(rd Round) bool { return rd.Kept > 0 }) {

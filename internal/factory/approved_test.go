@@ -410,6 +410,26 @@ func TestAnotherRoundOfAChangeThatCameBackKeepsToWhatChanged(t *testing.T) {
 	}
 }
 
+func TestATrialOfOnlyWhatChangedAddsToTheOneOfTheApprovedChange(t *testing.T) {
+	c := approvedOnce(t)
+	c.works(t, "echo x > sum.go; git add .; git commit --quiet -m fix")
+	c.goOn(t, ciFailed)
+	for language, want := range map[string]string{
+		"":        "## Verified\n\nsummed by hand.\n\nWhat changed since was tried on its own: summed again.\n",
+		"español": "\n\nsummed by hand.\n\nLo que cambió después se probó aparte: summed again.\n",
+	} {
+		if body := prBody(c.r, c.task, language, "", nil); !strings.Contains(body, want) {
+			t.Errorf("the pull request says:\n%s", body)
+		}
+	}
+	// The one that comes back again stands on both, for its reviewer too.
+	c.calls = c.count(t)
+	c.works(t, "echo t > list_test.go; git add .; git commit --quiet -m again")
+	if prompt := c.goOn(t, ciFailed); !strings.Contains(prompt, "stands, since nothing that runs changed in it since: summed by hand.\nsummed again.\n") {
+		t.Errorf("the reviewer was told of the trials as:\n%s", prompt)
+	}
+}
+
 func TestAChangeThatComesBackTwiceStandsOnItsLastTrial(t *testing.T) {
 	c := approvedOnce(t)
 	c.works(t, "echo t > list_test.go; git add .; git commit --quiet -m fix")

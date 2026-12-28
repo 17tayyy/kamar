@@ -1490,7 +1490,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			var approved string
 			if round.Minors {
 				// How the agent tried the change the reviewer approved, before its rounds at the minor findings.
-				approved, _ = r.Verified()
+				if approved, _ = r.Verified(); approved != "" {
+					approved = strings.Join(append(r.earlierTrials(r.standsOn(len(r.Rounds)-1)), approved), "\n")
+				}
 			}
 			last, reply := replied(append(slices.Clone(r.Rounds), round), r.NewAgent)
 			if scope != nil && (last == nil || last.Approved() && last.Head == scope.review.Head) {

@@ -126,6 +126,20 @@ func (r Report) TrialStands(at int) bool {
 	return kept > 0 && kept <= at && r.Rounds[kept-1].Tried
 }
 
+// earlierTrials is what the agent says of the trials that the one of the round at an index adds to, the oldest first:
+// that one tried only what changed since an approval, and the trial of the approved change stands for the rest.
+func (r Report) earlierTrials(at int) []string {
+	var said []string
+	for at >= 0 && r.Rounds[at].Tried && r.Rounds[at].Review != nil {
+		at = r.standsOn(approvedIn(r.Rounds[:at], r.Rounds[at].Review.Since))
+		if at >= 0 && r.Rounds[at].Tried && r.Rounds[at].Verified != "" {
+			said = append(said, r.Rounds[at].Verified)
+		}
+	}
+	slices.Reverse(said)
+	return said
+}
+
 // approvedSince is what changed since v approved the change, for its reviewer and its trial to be only at that. Nil when
 // the change is to be read whole again: its commit is no longer in the branch, what came from the base cannot be told
 // apart, or more lines changed since than the approved change had.
@@ -142,6 +156,9 @@ func (f Factory) approvedSince(ctx context.Context, r Report, v Review) *approve
 		return nil
 	}
 	tried := r.Rounds[at]
+	if before := r.earlierTrials(at); tried.Verified != "" {
+		tried.Verified = strings.Join(append(before, tried.Verified), "\n")
+	}
 	return &approved{review: v, tried: tried, at: at, evidence: EvidenceDir(f.Data, r.ID, tried.Number), since: s}
 }
 
