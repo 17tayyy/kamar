@@ -505,12 +505,55 @@ Each is one task, in this order. None depends on the steps of the first plan. Th
    worker connected to a server shows that it hears of a module turned off in its next request for work, in its next
    task and in the next session of Claude Code, still knows it after starting again with the server away, and takes
    every module as on from a server that does not say.
-3. **Take the tools, the routes and the sections of a module away with it.** Those of `desktop_app` too,
+3. **Take what the core's pages say of a module away with it.** Before its tools, routes and fields, which those pages
+   read: with the fields taken out first, some would not be drawn at all, and a new installation has the modules off
+   from the first step. This was tried on 2026-12-28, drawing them with made-up answers that lack the fields the sixth
+   step takes out. Without `brief_status`, the list of pull requests and the page of each fail in `BriefGlyph`
+   (`ui/src/components/work/Status.tsx`). Without the `counts` of `learn` and `notes`, the settings of the agents fail
+   in `weekText`, `figures` and `explain` (`ui/src/pages/settings/Agents.tsx`). Others are drawn and say something
+   false: a merged pull request with no `released_in` reads «Not in production yet» (`ui/src/strings/pulls.ts`), with
+   the release as what comes next, and the panel of one with no brief, that kamar has not briefed it yet
+   (`ui/src/strings/work.ts`).
+
+   So every page of the core goes by the modules that are on, which `status` gives since the first step, and not by a
+   field that is missing. It asks for no route of one that is off: today `useInbox` (`ui/src/pages/NowPage.tsx`) reads
+   the decisions and the conversations, and `useSidebar` (`ui/src/data/useSidebar.ts`) the schedules and the guards too.
+   And the settings of a module that is off are not offered, but for the one that turns it on.
+   - `releases`: `Side` (`ui/src/pages/PullPage.tsx`) gives a merged pull request no next step and no line of
+     production, and `AloneQuick` (`ui/src/pages/NowPage.tsx`) no such line either. `Notifications`
+     (`ui/src/pages/settings/Notifications.tsx`) does not offer the notices of a release. In the settings of a
+     repository, `General` (`ui/src/pages/settings/RepoPage.tsx`) offers neither the notice of its next release nor how
+     it reaches production, `Head`, in the same file, does not say it, and the tab of `Deploy`, there too, is not there.
+   - `briefs`: `PullPage` and `Side` (`ui/src/pages/PullPage.tsx`) say nothing of a brief, neither that there is none
+     nor how fresh it is, nor offer to ask for one with `AskBrief`, in the same file. Nor do the rows of `PullRow`
+     (`ui/src/components/work/PullRow.tsx`) nor the panels `PullQuick` and `AloneQuick` (`ui/src/pages/NowPage.tsx`).
+     The title and the description of the pull request take the place of the brief. `Alone`
+     (`ui/src/pages/NowPage.tsx`) lists what a pull request has to meet to merge by itself and takes for met what is not
+     missing, so the brief leaves its list and its count. In the settings of a repository, `AutoMerge`
+     (`ui/src/pages/settings/RepoPage.tsx`) does not list a brief with no new risks among the conditions: it says that
+     merging by itself needs the module, as the rule above does. `General`, in the same file, keeps the `briefs` setting
+     only with `releases` on, for the notes. And `Factory` (`ui/src/pages/settings/Factory.tsx`) offers neither how many
+     briefs a day, nor how long one waits, nor who answers their decisions.
+   - `brain`: `Performance` (`ui/src/pages/settings/Performance.tsx`) has no tab of the notes.
+   - `briefs` and `brain`, in the settings of the agents: `Agents` (`ui/src/pages/settings/Agents.tsx`) lists no agent
+     of a module that is off, `briefs` with the first and `learn` and `notes` with the second, and the address of the
+     page of one gives the list. What they cost before stays in the week's total. Nor does `AgentRuns`
+     (`ui/src/pages/settings/Factory.tsx`) offer their model and effort.
+
+   *Done when* tests of the app draw every page of the core, the settings of a repository in each of its tabs included,
+   with each module off alone and with all of them off, both with today's answers and without the fields the sixth step
+   takes out, and in all of them: none fails, and none asks for a route of a module that is off. With `releases` off,
+   the page and the panel of a merged pull request, the notices and the settings of a repository have no word of a
+   release nor of production. With `briefs` off, the pages of an open and of a merged pull request, with a brief from
+   before and with none, the rows, the panels, the list of `Alone`, and the settings of the agents, of a repository and
+   of the factory have none of a brief, but for the setting of the notes. With `brain` off, the settings of the agents
+   and the figures have none of a note. And with all on each is as today.
+4. **Take the tools, the routes and the sections of a module away with it.** Those of `desktop_app` too,
    `Server.desktopApp` and `Server.downloadDesktopApp` (`internal/api/api.go`), which is all there is to turn off of it.
    *Done when* with every module off `tools/list` gives the 28 tools of the core, a tool or a route of one that is off
    answers which module to turn on, the app shows no link to it, and Settings does not offer the Windows app; and with
    all on, the list is today's.
-4. **Take the commands of a module away with it.**
+5. **Take the commands of a module away with it.**
    - Those of `automations`, `kamar schedules`, `schedule`, `guards` and `guard`; of `releases`, `kamar releases`; and
      of `brain`, `kamar note`, `check`, `tags`, `tidy`, `link`, `skills` and `brain`. They answer which module to turn
      on, with two exceptions. Three go on with `brain` off: `kamar note search` and `kamar note show`, when `--brain`
@@ -529,7 +572,7 @@ Each is one task, in this order. None depends on the steps of the first plan. Th
    runs `kamar precheck` goes through with nothing printed, also when it touches a file a note of the brain cites;
    `kamar sync` launches no `claude` and reads no tags; and `kamar prs` and `kamar pr` say nothing of the brief of a
    pull request that has one, nor send to `kamar sync` for one that has not.
-5. **Take the fields of a module out of what the core's tools answer.** In `status` and `whatHappened`
+6. **Take the fields of a module out of what the core's tools answer.** In `status` and `whatHappened`
    (`internal/mcp/tools.go`) for `status` and `what_happened`, `getTask` (`internal/mcp/tools.go`), `getMetrics`
    (`internal/mcp/metrics.go`), and `list_pulls` and `get_pull`. The fields of a module that is off are not there,
    rather than empty, which reads as nothing to tell:
@@ -568,26 +611,8 @@ Each is one task, in this order. None depends on the steps of the first plan. Th
    still there; with `briefs` off kamar marks no pull request to be merged by itself, and one the user marked merges
    when it is ready; and with `brain` off and `briefs` on, no answer has the name of a note the tasks were given,
    learned or repeated, nor of one that a brief from before says a decision goes against or follows, nor the proposal of
-   a note an answer made.
-6. **Take what the core's pages say of a module away with it.** Without those fields they would say something false: a
-   merged pull request with no `released_in` reads «Not in production yet» (`ui/src/strings/pulls.ts`), with the release
-   as what comes next, and one with no brief, that kamar has not briefed it yet (`ui/src/strings/work.ts`). So they go
-   by the modules that are on, which `status` gives since the first step, and not by a field that is missing.
-   - `releases`: `Side` (`ui/src/pages/PullPage.tsx`) gives a merged pull request no next step and no line of
-     production, `AloneQuick` (`ui/src/pages/NowPage.tsx`) no such line either, and `Notifications`
-     (`ui/src/pages/settings/Notifications.tsx`) does not offer the notices of a release.
-   - `briefs`: `PullPage` and `Side` (`ui/src/pages/PullPage.tsx`) say nothing of a brief, neither that there is none
-     nor how fresh it is, nor offer to ask for one with `AskBrief`, in the same file. Nor do the rows of `PullRow`
-     (`ui/src/components/work/PullRow.tsx`), the panels `PullQuick` and `AloneQuick` (`ui/src/pages/NowPage.tsx`), nor
-     `weekText`, `figures` and `Briefs` (`ui/src/pages/settings/Agents.tsx`), which would call every brief fresh. The
-     title and the description of the pull request take the place of the brief. And `Alone` (`ui/src/pages/NowPage.tsx`)
-     lists what a pull request has to meet to merge by itself and takes for met what is not missing, so the brief leaves
-     its list and its count.
-
-   *Done when* tests of the app show that, with `releases` off, the page and the panel of a merged pull request have no
-   word of a release nor of production, and the settings none of its notices; that, with `briefs` off, the pages of an
-   open and of a merged one, with a brief from before and with none, the rows, the panels, the list of `Alone` and the
-   settings of the agents have none of a brief; and that with both on each is as today.
+   a note an answer made. And the app draws the pages of the third step with what a server answers in each of those
+   cases.
 7. **Take what kamar says of a module to an agent away with it.**
    - The instructions `Server.instructionsFor` (`internal/mcp/mcp.go`) gives every session. They name tools, and also
      tell what a module does: that kamar follows every release and «briefs each one», in `instructionsHead`, and how the
