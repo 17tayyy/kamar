@@ -210,6 +210,9 @@ test('each mark of the panel is a letter on the terminal and a drawing elsewhere
       const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, placement }, surface })
       const letters = (await ui.findAll({ type: 'Text' })).map(t => t.text).filter(t => /^[○◐✓!✕–⎇›⌄]$/.test(t))
       expect(letters).toEqual(surface === 'terminal' ? [...marks] : [])
+      // Each letter is in a box of its own that does not shrink, so it keeps its column in a long row.
+      const kept = (await ui.findAll({ type: 'Box' })).filter(b => b.props.flexShrink === 0 && /^[○◐✓!✕–⎇›⌄]$/.test(b.text))
+      expect(kept.length).toBe(letters.length)
       expect((await ui.findAll({ type: 'Svg' })).length).toBe(surface === 'terminal' ? 0 : marks.length)
       await ui.unmount()
     }

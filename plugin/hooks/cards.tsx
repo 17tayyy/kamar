@@ -279,7 +279,12 @@ export function mark(ui: ElementTable, m: Mark, size = 16) {
     return <ui.Svg source={svg(m, size)} alt="" />
   }
   const [letter, color] = LETTER[m]
-  return <ui.Text color={color}>{letter}</ui.Text>
+  // The box keeps the letter's column in a row too long for its place, which would shrink it to nothing.
+  return (
+    <ui.Box flexShrink={0}>
+      <ui.Text color={color}>{letter}</ui.Text>
+    </ui.Box>
+  )
 }
 
 export function markOf(state: string): Mark {

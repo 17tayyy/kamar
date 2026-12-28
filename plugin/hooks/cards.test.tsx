@@ -297,6 +297,9 @@ test('each mark of the cards is a letter on the terminal and a drawing elsewhere
       await clock.settle()
       const letters = (await ui.findAll({ type: 'Text' })).filter(t => /^[○◐✓!✕–⎇]$/.test(t.text)).map(t => [t.text, t.props.color])
       expect(letters).toEqual(surface === 'terminal' ? marks : [])
+      // Each letter is in a box of its own that does not shrink, so it keeps its column in a long row.
+      const kept = (await ui.findAll({ type: 'Box' })).filter(b => b.props.flexShrink === 0 && /^[○◐✓!✕–⎇]$/.test(b.text))
+      expect(kept.length).toBe(letters.length)
       expect((await ui.findAll({ type: 'Svg' })).length).toBe(surface === 'terminal' ? 0 : marks.length)
       await ui.unmount()
     }
