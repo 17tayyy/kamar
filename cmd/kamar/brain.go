@@ -88,7 +88,8 @@ func loadBrainState(brain string) (brainState, error) {
 }
 
 // lockBrain keeps two syncs of a brain folder, such as a session's hook and kamar worker's, from running at once: it
-// waits up to wait for the other one, and takes over the lock of a sync that died.
+// waits up to wait for the other one, and takes over the lock of a sync that died. What a session's end that was cut
+// left out of remotes.yaml is put back before anything reads it.
 func lockBrain(ctx context.Context, brain string, wait time.Duration) (unlock func(), err error) {
 	p, err := statePath(brain)
 	if err != nil {
@@ -103,6 +104,9 @@ func lockBrain(ctx context.Context, brain string, wait time.Duration) (unlock fu
 		f, err := os.OpenFile(lock, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err == nil {
 			f.Close()
+			if err := mendRemotes(brain); err != nil {
+				fmt.Fprintln(os.Stderr, "kamar:", err)
+			}
 			return func() { os.Remove(lock) }, nil
 		}
 		if !errors.Is(err, fs.ErrExist) {

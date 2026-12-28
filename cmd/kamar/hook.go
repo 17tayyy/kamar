@@ -21,7 +21,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/17tayyy/kamar/internal/config"
-	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -167,11 +166,12 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 				return nil
 			}
 			dropSecrets(in.SessionID)
-			restore := memory.KeepAlso(*brain)
+			remotes := holdRemotes(cmd.Context(), *brain, 5*time.Second, true)
+			defer remotes.release()
 			if srv != nil {
-				srv.beforePush = restore
+				srv.held, srv.beforePush = remotes.held(), remotes.restore
 			}
-			if err := errors.Join(hook.SessionEnd(cmd.Context(), in, env), restore()); err != nil {
+			if err := errors.Join(hook.SessionEnd(cmd.Context(), in, env), remotes.restore()); err != nil {
 				fmt.Fprintln(warn, "kamar hook:", err)
 			}
 			return nil
@@ -192,7 +192,9 @@ type hookServer struct {
 	sync brainSync
 	// wait is how long a sync waits for another one of the same brain, such as kamar worker's, to finish.
 	wait time.Duration
-	// beforePush, when set, runs before the brain goes up.
+	// held says that this run holds the brain already.
+	held bool
+	// beforePush, when set, runs before the brain goes up, and before any wait for it.
 	beforePush func() error
 }
 
@@ -216,12 +218,12 @@ func (h *hookServer) Pull(ctx context.Context) (conflicts []string, aside string
 }
 
 func (h *hookServer) Push(ctx context.Context) error {
-	return h.locked(ctx, func(st *brainState) error {
-		if h.beforePush != nil {
-			if err := h.beforePush(); err != nil {
-				return err
-			}
+	if h.beforePush != nil {
+		if err := h.beforePush(); err != nil {
+			return err
 		}
+	}
+	return h.locked(ctx, func(st *brainState) error {
 		_, err := h.sync.push(ctx, st)
 		return err
 	})
@@ -234,11 +236,13 @@ func (h *hookServer) locked(ctx context.Context, step func(*brainState) error) e
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	unlock, err := lockBrain(ctx, h.sync.dir, h.wait)
-	if err != nil {
-		return err
+	if !h.held {
+		unlock, err := lockBrain(ctx, h.sync.dir, h.wait)
+		if err != nil {
+			return err
+		}
+		defer unlock()
 	}
-	defer unlock()
 	st, err := loadBrainState(h.sync.dir)
 	if err != nil {
 		return err

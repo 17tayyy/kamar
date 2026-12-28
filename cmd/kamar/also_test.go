@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/17tayyy/wong/memory/repos"
+
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
@@ -114,8 +116,129 @@ func TestTheEndOfASessionAndLinkingKeepAlso(t *testing.T) {
 	if out, err := executeIn(t, "", "link", "--project", "store"); err != nil {
 		t.Fatalf("link: %v\n%s", err, out)
 	}
-	if got, _ := os.ReadFile(filepath.Join(brain, "remotes.yaml")); !strings.Contains(string(got), "- storefronts\n") {
+	if got, _ := os.ReadFile(filepath.Join(brain, "remotes.yaml")); !strings.Contains(string(got), "project: store\n") ||
+		!strings.Contains(string(got), "also: [storefronts, missing]\n") {
 		t.Errorf("remotes.yaml after linking:\n%s", got)
+	}
+}
+
+// brainGit runs git in a brain and gives what it says.
+func brainGit(t *testing.T, brain string, args ...string) string {
+	t.Helper()
+	out, err := exec.Command("git", append([]string{"-C", brain, "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func TestTheEndOfASessionCommitsRemotesWithAlso(t *testing.T) {
+	for name, followed := range map[string]bool{"a brain git follows whole": true, "remotes.yaml still out of git": false} {
+		t.Run(name, func(t *testing.T) {
+			for k, v := range map[string]string{"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"} {
+				t.Setenv(k, v)
+			}
+			repo, brain := sharedWorld(t, shopRemotes)
+			brainGit(t, brain, "init", "--quiet")
+			if followed {
+				brainGit(t, brain, "add", "-A")
+				brainGit(t, brain, "commit", "--quiet", "-m", "start")
+			}
+			end := func(session string) {
+				t.Helper()
+				if out, err := executeIn(t, `{"session_id":"`+session+`","cwd":"`+repo+`"}`, "hook", "session-end"); err != nil || out != "" {
+					t.Fatalf("session end: %v\n%s", err, out)
+				}
+				if got := brainGit(t, brain, "show", "HEAD:remotes.yaml"); got != strings.TrimSpace(shopRemotes) {
+					t.Errorf("remotes.yaml in git after %s:\n%s", session, got)
+				}
+				if got := brainGit(t, brain, "status", "--porcelain"); got != "" {
+					t.Errorf("git has changes left after %s:\n%s", session, got)
+				}
+			}
+			os.WriteFile(filepath.Join(brain, "projects", "shop", "new.md"), []byte(strings.ReplaceAll(fontsNote, "font-licences", "new")), 0o644)
+			end("s1")
+			if got := brainGit(t, brain, "log", "-3", "--format=%s", "--", "projects/shop/new.md"); got != "session s1 in shop" {
+				t.Errorf("the session's note was committed by %q", got)
+			}
+			before := brainGit(t, brain, "rev-list", "--count", "HEAD")
+			end("s2")
+			if got := brainGit(t, brain, "rev-list", "--count", "HEAD"); got != before {
+				t.Errorf("a session that changed nothing left %s commits, not %s", got, before)
+			}
+			if followed {
+				if got := brainGit(t, brain, "log", "--format=%s", "--", "remotes.yaml"); got != "start" {
+					t.Errorf("remotes.yaml was committed again as it was: %s", got)
+				}
+			}
+		})
+	}
+}
+
+// strip writes a brain's remotes.yaml as wong does.
+func strip(t *testing.T, brain string) {
+	t.Helper()
+	if err := repos.WriteRemotes(brain, repos.Registry{}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(brain, "remotes.yaml")); strings.Contains(string(got), "also") {
+		t.Fatalf("wong keeps also now, and kamar has nothing to put back:\n%s", got)
+	}
+}
+
+func TestAlsoOutlivesARunThatIsCut(t *testing.T) {
+	repo, brain := sharedWorld(t, shopRemotes)
+	remotes := func() string {
+		got, _ := os.ReadFile(filepath.Join(brain, "remotes.yaml"))
+		return string(got)
+	}
+	cut := func() {
+		h := holdRemotes(t.Context(), brain, 0, true)
+		if !h.held() {
+			t.Fatal("nothing else holds the brain, and it could not be held")
+		}
+		strip(t, brain)
+		h.release()
+	}
+	cut()
+	if _, err := executeIn(t, `{"session_id":"s2","cwd":"`+repo+`"}`, "hook", "session-end"); err != nil || remotes() != shopRemotes {
+		t.Errorf("after the session that followed: %v\n%s", err, remotes())
+	}
+	cut()
+	unlock, err := lockBrain(t.Context(), brain, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock()
+	if remotes() != shopRemotes {
+		t.Errorf("a sync would send remotes.yaml as the cut run left it:\n%s", remotes())
+	}
+	// Once put back, it is the user's again: what they take out stays out.
+	const alone = "acme/shop:\n  project: shop\n  dir: shop\n"
+	os.WriteFile(filepath.Join(brain, "remotes.yaml"), []byte(alone), 0o644)
+	if _, err := executeIn(t, `{"session_id":"s3","cwd":"`+repo+`"}`, "hook", "session-end"); err != nil || remotes() != alone {
+		t.Errorf("an also the user took out came back: %v\n%s", err, remotes())
+	}
+}
+
+func TestTwoSessionsThatEndAtOnceKeepAlso(t *testing.T) {
+	_, brain := sharedWorld(t, shopRemotes)
+	first := holdRemotes(t.Context(), brain, 0, true)
+	strip(t, brain)
+	second := holdRemotes(t.Context(), brain, 0, true)
+	if second.held() {
+		t.Fatal("two runs hold the brain")
+	}
+	// The first ends, and only then does the second one write.
+	for i, h := range []*heldRemotes{first, second} {
+		strip(t, brain)
+		if err := h.restore(); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := os.ReadFile(filepath.Join(brain, "remotes.yaml")); string(got) != shopRemotes {
+			t.Errorf("after run %d of 2:\n%s", i+1, got)
+		}
+		h.release()
 	}
 }
 

@@ -11,13 +11,12 @@ import (
 	"slices"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/17tayyy/wong/memory/link"
 	"github.com/17tayyy/wong/memory/note"
 	"github.com/17tayyy/wong/memory/repos"
 	"github.com/spf13/cobra"
-
-	"github.com/17tayyy/kamar/internal/memory"
 )
 
 type linkTarget struct {
@@ -82,8 +81,9 @@ func newLinkCmd(home string, brain *string) *cobra.Command {
 				if err := reg.Save(path); err != nil {
 					return err
 				}
-				restore := memory.KeepAlso(*brain)
-				if err := errors.Join(repos.WriteRemotes(*brain, reg), restore()); err != nil {
+				remotes := holdRemotes(cmd.Context(), *brain, 10*time.Second, false)
+				defer remotes.release()
+				if err := errors.Join(repos.WriteRemotes(*brain, reg), remotes.restore()); err != nil {
 					return err
 				}
 			}

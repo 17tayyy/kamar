@@ -1,14 +1,18 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/17tayyy/wong/memory/hook"
 	"github.com/17tayyy/wong/memory/link"
@@ -55,6 +59,166 @@ func sharedRepos(ctx context.Context, brain string, reg repos.Registry) []repos.
 		}
 	}
 	return out
+}
+
+// heldRemotes keeps the also of each repository of a brain's remotes.yaml while wong writes the file, which keeps only
+// their project and folder.
+type heldRemotes struct {
+	brain  string
+	old    []byte
+	unlock func()
+	// commits says that wong commits the brain after writing, when it is a git repository.
+	commits bool
+}
+
+// holdRemotes holds the brain, so that no other sync, session or link reads or sends its remotes.yaml without what
+// wong drops, and keeps the file as it was, here and in this computer's state, where whoever holds the brain next
+// finds it if this run is cut. It waits up to wait for the brain, and goes on without it: the copy in the state is
+// enough for another run to put back what this one had. When wong commits, its commit leaves the file out, and restore
+// commits it alone if it changed. Call restore once wong wrote, and release at the end.
+func holdRemotes(ctx context.Context, brain string, wait time.Duration, commits bool) *heldRemotes {
+	h := &heldRemotes{brain: brain, commits: commits && ownGit(brain)}
+	if _, err := os.Stat(brain); err != nil {
+		return h
+	}
+	var err error
+	if h.unlock, err = lockBrain(ctx, brain, wait); err != nil {
+		h.unlock = nil
+	}
+	saved, err := savedRemotes(brain)
+	if err != nil {
+		return h
+	}
+	cut, _ := os.ReadFile(saved)
+	old, err := os.ReadFile(filepath.Join(brain, memory.RemotesFile))
+	if err != nil {
+		return h
+	}
+	if cut != nil {
+		if whole, err := memory.KeepAlso(old, cut); err == nil {
+			old = whole
+		}
+	}
+	if !memory.HasAlso(old) {
+		return h
+	}
+	h.old = old
+	if err := os.MkdirAll(filepath.Dir(saved), 0o700); err == nil {
+		err = os.WriteFile(saved, old, 0o600)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "kamar:", err)
+	}
+	if h.commits {
+		// Git refuses for a file it does not follow yet: that commit takes it as wong left it, and restore's mends it.
+		_, _ = gitOut(brain, "update-index", "--skip-worktree", "--", memory.RemotesFile)
+	}
+	return h
+}
+
+// held says whether this run holds the brain.
+func (h *heldRemotes) held() bool { return h.unlock != nil }
+
+// restore puts back the also wong dropped, once.
+func (h *heldRemotes) restore() error {
+	if h.old == nil {
+		return nil
+	}
+	if err := putAlsoBack(h.brain, h.old); err != nil {
+		return err
+	}
+	h.old = nil
+	var err error
+	if h.commits {
+		err = commitRemotes(h.brain)
+	}
+	if h.held() {
+		err = errors.Join(err, forgetRemotes(h.brain))
+	}
+	return err
+}
+
+func (h *heldRemotes) release() {
+	if h.held() {
+		h.unlock()
+	}
+}
+
+// savedRemotes is where this computer keeps a brain's remotes.yaml while wong writes it.
+func savedRemotes(brain string) (string, error) {
+	p, err := statePath(brain)
+	return p + ".remotes", err
+}
+
+func forgetRemotes(brain string) error {
+	saved, err := savedRemotes(brain)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(saved); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// mendRemotes puts back what a run that was cut between wong's writing and its own restore left out of remotes.yaml.
+// Only who holds the brain calls it.
+func mendRemotes(brain string) error {
+	saved, err := savedRemotes(brain)
+	if err != nil {
+		return err
+	}
+	old, err := os.ReadFile(saved)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err == nil && memory.HasAlso(old) {
+		err = putAlsoBack(brain, old)
+	}
+	if err != nil {
+		return err
+	}
+	if ownGit(brain) {
+		if flag, _ := gitOut(brain, "ls-files", "-v", "--", memory.RemotesFile); strings.HasPrefix(flag, "S") {
+			err = commitRemotes(brain)
+		}
+	}
+	return errors.Join(err, forgetRemotes(brain))
+}
+
+// ownGit says whether a brain is a git repository of its own, which wong commits at the end of each session.
+func ownGit(brain string) bool {
+	top, err := gitOut(brain, "rev-parse", "--show-toplevel")
+	return err == nil && top == filepath.Clean(brain)
+}
+
+// commitRemotes has git see the brain's remotes.yaml again, and commits it when it is not as in the last commit.
+func commitRemotes(brain string) error {
+	_, _ = gitOut(brain, "update-index", "--no-skip-worktree", "--", memory.RemotesFile)
+	if status, err := gitOut(brain, "status", "--porcelain", "--", memory.RemotesFile); err != nil || status == "" {
+		return err
+	}
+	if _, err := gitOut(brain, "add", "--", memory.RemotesFile); err != nil {
+		return err
+	}
+	_, err := gitOut(brain, "commit", "-q", "-m", "the project of each repository", "--", memory.RemotesFile)
+	return err
+}
+
+func putAlsoBack(brain string, old []byte) error {
+	path := filepath.Join(brain, memory.RemotesFile)
+	now, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	whole, err := memory.KeepAlso(now, old)
+	if err != nil || bytes.Equal(whole, now) {
+		return err
+	}
+	return os.WriteFile(path, whole, 0o644)
 }
 
 // fileNotes is hook.FileNotes with the notes of the shelves the file's repository shares with others after those of

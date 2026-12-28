@@ -1,17 +1,15 @@
 package memory
 
 import (
-	"errors"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/17tayyy/wong/memory/repos"
 )
 
 const sharing = "# mine\nacme/web:\n  project: web\n  dir: web\n  also: [common, design]\nacme/api:\n  project: api\n  dir: api\n"
+
+// slip is a remotes.yaml whose first also is neither a name nor a list.
+const slip = "acme/web:\n  project: web\n  dir: web\n  also:\n    design:\nacme/api:\n  project: api\n  dir: api\n  also: [common]\n"
 
 func TestARepositoryReadsTheShelvesItSharesAfterItsProjects(t *testing.T) {
 	for name, c := range map[string]struct {
@@ -25,6 +23,8 @@ func TestARepositoryReadsTheShelvesItSharesAfterItsProjects(t *testing.T) {
 		"a name alone":                                 {"acme/web:\n  project: web\n  also: common\n", []string{"acme/web"}, []string{"web", "common"}},
 		"an empty list":                                {"acme/web:\n  project: web\n  also:\n", []string{"acme/web"}, []string{"web"}},
 		"never me nor its own nor what names no shelf": {"acme/web:\n  project: web\n  also: [me, web, ../me, '', common, common]\n", []string{"acme/web"}, []string{"web", "common"}},
+		"a slip in the also of one repository":         {slip, []string{"acme/web", "acme/api"}, []string{"web", "api", "common"}},
+		"a slip in one name of the list":               {"acme/web:\n  project: web\n  also: [common, {design: }]\n", []string{"acme/web"}, []string{"web", "common"}},
 	} {
 		b := brain(t)
 		if _, err := b.Store.PutBrain(RemotesFile, []byte(c.remotes), "", "pc", "push"); err != nil {
@@ -54,47 +54,28 @@ func TestAddingARepositoryKeepsWhatTheOthersShare(t *testing.T) {
 }
 
 func TestWhatWongWritesKeepsAlso(t *testing.T) {
-	for name, c := range map[string]struct {
-		change func(repos.Remotes)
-		want   string
-	}{
-		"nothing new": {func(repos.Remotes) {}, sharing},
-		"a repository more": {func(r repos.Remotes) { r["acme/app"] = repos.Remote{Project: "app", Dir: "app"} },
-			"acme/api:\n  project: api\n  dir: api\nacme/app:\n  project: app\n  dir: app\nacme/web:\n  project: web\n  dir: web\n  also: [common, design]\n"},
-		"another folder": {func(r repos.Remotes) { r["acme/web"] = repos.Remote{Project: "web", Dir: "site"} },
-			"acme/api:\n  project: api\n  dir: api\nacme/web:\n  project: web\n  dir: site\n  also: [common, design]\n"},
+	const more = "acme/app:\n  project: app\n  dir: app\n"
+	const anchored = "acme/api:\n  project: api\n  dir: api\n  also: &all [common]\nacme/web:\n  project: web\n  dir: web\n  also: *all\n"
+	for name, c := range map[string]struct{ old, now, want string }{
+		"nothing new": {sharing, "acme/api:\n  project: api\n  dir: api\nacme/web:\n  project: web\n  dir: web\n", sharing},
+		"a repository more": {sharing, "acme/api:\n  project: api\n  dir: api\n" + more + "acme/web:\n  project: web\n  dir: web\n",
+			"acme/api:\n  project: api\n  dir: api\n" + more + "acme/web:\n  project: web\n  dir: web\n  also: [common, design]\n"},
+		"another folder": {sharing, "acme/web:\n  project: web\n  dir: site\n", "acme/web:\n  project: web\n  dir: site\n  also: [common, design]\n"},
+		"a slip, as it was written": {slip, more + "acme/api:\n  project: api\n  dir: api\nacme/web:\n  project: web\n  dir: web\n",
+			"acme/api:\n  project: api\n  dir: api\n  also: [common]\n" + more + "acme/web:\n  project: web\n  dir: web\n  also:\n    design:\n"},
+		"a reference to what is gone": {anchored, "acme/web:\n  project: web\n  dir: web\n", "acme/web:\n  project: web\n  dir: web\n  also: [common]\n"},
+		"nothing shared":              {more, more, more},
+		"what another wrote since":    {sharing, "acme/web:\n  project: web\n  dir: web\n  also: [other]\n", "acme/web:\n  project: web\n  dir: web\n  also: [other]\n"},
 	} {
-		dir := t.TempDir()
-		path := filepath.Join(dir, RemotesFile)
-		os.WriteFile(path, []byte(sharing), 0o644)
-		restore := KeepAlso(dir)
-		r, err := repos.ParseRemotes([]byte(sharing))
-		if err != nil {
-			t.Fatal(err)
+		got, err := KeepAlso([]byte(c.now), []byte(c.old))
+		if err != nil || string(got) != c.want {
+			t.Errorf("%s: %v\n%s\nwant\n%s", name, err, got, c.want)
 		}
-		c.change(r)
-		var b strings.Builder
-		for _, repo := range []string{"acme/api", "acme/app", "acme/web"} {
-			if rm, ok := r[repo]; ok {
-				b.WriteString(repo + ":\n  project: " + rm.Project + "\n  dir: " + rm.Dir + "\n")
-			}
-		}
-		os.WriteFile(path, []byte(b.String()), 0o644)
-		for range 2 {
-			if err := restore(); err != nil {
-				t.Fatal(err)
-			}
-		}
-		got, _ := os.ReadFile(path)
-		if strings.ReplaceAll(string(got), "also:\n    - common\n    - design\n", "also: [common, design]\n") != c.want {
-			t.Errorf("%s:\n%s\nwant\n%s", name, got, c.want)
+		if again, err := KeepAlso(got, []byte(c.old)); err != nil || string(again) != string(got) {
+			t.Errorf("%s, put back twice: %v\n%s", name, err, again)
 		}
 	}
-	empty := t.TempDir()
-	if err := KeepAlso(empty)(); err != nil {
-		t.Errorf("a brain with no %s: %v", RemotesFile, err)
-	}
-	if _, err := os.Stat(filepath.Join(empty, RemotesFile)); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("keeping also made the file: %v", err)
+	if HasAlso([]byte(more)) || !HasAlso([]byte(slip)) {
+		t.Error("HasAlso does not tell a file with also from one without it")
 	}
 }

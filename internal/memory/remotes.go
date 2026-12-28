@@ -3,11 +3,11 @@ package memory
 import (
 	"bytes"
 	"errors"
-	"io/fs"
-	"os"
-	"path/filepath"
+	"fmt"
+	"log"
 	"slices"
 	"strings"
+	"sync"
 
 	wongmemory "github.com/17tayyy/wong/memory"
 	"go.yaml.in/yaml/v3"
@@ -25,22 +25,32 @@ type Remote struct {
 	Also    names  `yaml:"also,omitempty"`
 }
 
-// names is a list of names, which a person may also write as a single one.
+// names is a list of names, which a person may also write as a single one. What is written there and is neither is left
+// out, with a line in the log, so that a slip in one repository does not lose what the file says of the rest.
 type names []string
 
 func (n *names) UnmarshalYAML(v *yaml.Node) error {
-	if v.Kind == yaml.ScalarNode {
-		var one string
-		if err := v.Decode(&one); err != nil {
-			return err
-		}
-		if *n = nil; one != "" {
-			*n = names{one}
-		}
-		return nil
+	*n = nil
+	items := []*yaml.Node{v}
+	if v.Kind == yaml.SequenceNode {
+		items = v.Content
 	}
-	return v.Decode((*[]string)(n))
+	for _, item := range items {
+		var one string
+		if err := item.Decode(&one); err != nil {
+			said := fmt.Sprintf("%s: line %d of also is not the name of a project: left out", RemotesFile, item.Line)
+			if _, before := warned.LoadOrStore(said, true); !before {
+				log.Print(said)
+			}
+		} else if one != "" {
+			*n = append(*n, one)
+		}
+	}
+	return nil
 }
+
+// warned are the lines the log already has: remotes.yaml is read at every step of a task and a session.
+var warned sync.Map
 
 // Equal says whether two repositories are known the same.
 func (r Remote) Equal(o Remote) bool {
@@ -90,58 +100,73 @@ func Sharing(content []byte) []string {
 	return slices.Compact(out)
 }
 
-// KeepAlso reads the remotes.yaml of a brain folder before wong writes it, which keeps only the project and the folder
-// of each repository, and returns what puts back the also each had, to call once it did. A file wong left saying the
-// same is put back as it was.
-func KeepAlso(brain string) (restore func() error) {
-	path := filepath.Join(brain, RemotesFile)
-	old, err := os.ReadFile(path)
-	var before map[string]Remote
-	if err != nil || yaml.Unmarshal(old, &before) != nil {
-		return func() error { return nil }
+// written is a repository of a remotes.yaml with its also as the user wrote it, whether or not it reads as names.
+type written struct {
+	Project string    `yaml:"project"`
+	Dir     string    `yaml:"dir"`
+	Also    yaml.Node `yaml:"also,omitempty"`
+}
+
+// HasAlso says whether a remotes.yaml gives any repository an also.
+func HasAlso(content []byte) bool {
+	var remotes map[string]written
+	if yaml.Unmarshal(content, &remotes) != nil {
+		return false
 	}
-	also := map[string]names{}
+	for _, rm := range remotes {
+		if !rm.Also.IsZero() {
+			return true
+		}
+	}
+	return false
+}
+
+// KeepAlso is now, the remotes.yaml wong left, which keeps only the project and the folder of each repository, with the
+// also each had in old, as it was written: old itself when now says the same but for that.
+func KeepAlso(now, old []byte) ([]byte, error) {
+	var after, before map[string]written
+	if err := errors.Join(yaml.Unmarshal(now, &after), yaml.Unmarshal(old, &before)); err != nil {
+		return nil, fmt.Errorf("%s: %w", RemotesFile, err)
+	}
+	also := map[string]*yaml.Node{}
 	for name, rm := range before {
-		if len(rm.Also) > 0 {
-			also[strings.ToLower(name)] = rm.Also
+		if !rm.Also.IsZero() {
+			also[strings.ToLower(name)] = plain(&rm.Also)
 		}
 	}
-	return func() error {
-		if len(also) == 0 {
-			return nil
+	added, same := false, len(after) == len(before)
+	for name, rm := range after {
+		was, ok := before[name]
+		same = same && ok && rm.Also.IsZero() && rm.Project == was.Project && rm.Dir == was.Dir
+		if had := also[strings.ToLower(name)]; had != nil && rm.Also.IsZero() {
+			rm.Also, added = *had, true
+			after[name] = rm
 		}
-		now, err := os.ReadFile(path)
-		if errors.Is(err, fs.ErrNotExist) || bytes.Equal(now, old) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		var after map[string]Remote
-		if err := yaml.Unmarshal(now, &after); err != nil {
-			return err
-		}
-		same := len(after) == len(before)
-		for name, rm := range after {
-			if len(rm.Also) == 0 {
-				rm.Also = also[strings.ToLower(name)]
-				after[name] = rm
-			}
-			same = same && rm.Equal(before[name])
-		}
-		content := old
-		if !same {
-			var buf bytes.Buffer
-			enc := yaml.NewEncoder(&buf)
-			enc.SetIndent(2)
-			if err := errors.Join(enc.Encode(after), enc.Close()); err != nil {
-				return err
-			}
-			content = buf.Bytes()
-		}
-		if bytes.Equal(now, content) {
-			return nil
-		}
-		return os.WriteFile(path, content, 0o644)
 	}
+	switch {
+	case !added:
+		return now, nil
+	case same:
+		return old, nil
+	}
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := errors.Join(enc.Encode(after), enc.Close()); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// plain is a value without anchors nor references to them, which may be gone from the file it goes to.
+func plain(n *yaml.Node) *yaml.Node {
+	if n.Kind == yaml.AliasNode {
+		return plain(n.Alias)
+	}
+	out := *n
+	out.Anchor, out.Content = "", nil
+	for _, c := range n.Content {
+		out.Content = append(out.Content, plain(c))
+	}
+	return &out
 }
