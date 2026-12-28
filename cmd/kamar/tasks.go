@@ -16,6 +16,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/remote"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
@@ -395,13 +396,24 @@ func newStartCmd() *cobra.Command {
 	return cmd
 }
 
+// tellBack says that a task is back in the backlog and, with alone, that the factory starts it again on its own.
+func tellBack(out io.Writer, id string, after []string, alone bool) {
+	if alone {
+		fmt.Fprintf(out, "%s is back in the backlog, but %s again: the factory working alone takes manual tasks too (autostart.manual)\n",
+			id, startsText(store.Auto, after))
+		return
+	}
+	fmt.Fprintf(out, "%s is back in the backlog, %s\n", id, startsText(store.Manual, after))
+}
+
 func newUnqueueCmd() *cobra.Command {
 	var local bool
 	cmd := &cobra.Command{
 		Use:   "unqueue <id>",
 		Short: "Put a queued task that has not started back in the backlog, instead of cancelling it",
 		Long: `Put a queued task that has not started back in the backlog, first and started by hand. It keeps its id, what
-it asks, its computer and the tasks it goes after. One that has started already is stopped with kamar cancel.
+it asks, its computer and the tasks it goes after. One that has started already is stopped with kamar cancel. While
+autostart.on and autostart.manual of kamar.yaml are on, the factory starts it again on its own, and the command says so.
 
 On a computer connected to a kamar server with kamar worker connect, it changes that server's task; --local this
 computer's own kamar's.`,
@@ -413,8 +425,12 @@ computer's own kamar's.`,
 				if err != nil {
 					return err
 				}
-				fmt.Fprintf(out, "%s is back in the backlog, %s\n", t.ID, startsText(store.Manual, t.After))
+				tellBack(out, t.ID, t.After, t.StartsAlone)
 				return nil
+			}
+			cfg, err := config.Open("")
+			if err != nil {
+				return err
 			}
 			k, err := open()
 			if err != nil {
@@ -428,7 +444,9 @@ computer's own kamar's.`,
 			if err := k.store.BackToBacklog(t.ID); err != nil {
 				return err
 			}
-			fmt.Fprintf(out, "%s is back in the backlog, %s\n", t.ID, startsText(store.Manual, t.After))
+			t.State, t.Start = store.Backlog, store.Manual
+			auto := queue.Autostart{Store: k.store, Settings: func() config.Autostart { return cfg.Get().Autostart }}
+			tellBack(out, t.ID, t.After, auto.StartsAlone(t))
 			return nil
 		},
 	}

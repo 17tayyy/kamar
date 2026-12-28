@@ -30,6 +30,8 @@ type Task struct {
 	Question   string     `json:"question"`
 	Start      string     `json:"start"`
 	After      []string   `json:"after"`
+	// StartsAlone says the factory working alone starts it from the backlog on its own.
+	StartsAlone bool `json:"starts_alone"`
 }
 
 // TaskDetail is a task whole as kamar's server tells it: what it asked for and each round of its agent.
