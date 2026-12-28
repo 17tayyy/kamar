@@ -2,7 +2,6 @@ import { FileQuestion, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { focus, plainButton } from "~/app/look";
 import { t } from "~/i18n";
-import { newAppKey, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
 import { link } from "~/router";
 
@@ -21,11 +20,10 @@ export function Message({ icon: Icon, title, text, children }: { icon: LucideIco
 }
 
 export function NotFound() {
-  const isNew = useStored(newAppKey) === "on";
   return (
     <Message icon={FileQuestion} text={t("page.notFoundText")} title={t("page.notFound")}>
       <a className={cn(plainButton, focus)} {...link("/")}>
-        {t(isNew ? "page.board" : "page.home")}
+        {t("page.board")}
       </a>
     </Message>
   );

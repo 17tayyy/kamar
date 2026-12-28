@@ -471,7 +471,7 @@ func TestDecidingWhatKamarProposes(t *testing.T) {
 	items := []store.Item{{Kind: store.ItemTask, Repo: "acme/api", Source: "/code/api", Task: "Fix the pager.\nIt pages twice.", PR: true},
 		{Kind: store.ItemTask, Repo: "acme/api", Source: "/code/api", Task: "Bump the logger", Base: "next"}}
 	first, _ := st.Propose(store.Proposal{Why: "The pager and the logger.", Items: items})
-	if out, err := execute(t, "proposals"); err != nil || !strings.Contains(out, "Strange proposes "+first.ID+": The pager and the logger.\n  1. task on acme/api (draft PR)\n       Fix the pager.\n       It pages twice.\n  2. task on acme/api (no PR, from next)") {
+	if out, err := execute(t, "proposals"); err != nil || !strings.Contains(out, "kamar proposes "+first.ID+": The pager and the logger.\n  1. task on acme/api (draft PR)\n       Fix the pager.\n       It pages twice.\n  2. task on acme/api (no PR, from next)") {
 		t.Errorf("proposals = %v\n%s", err, out)
 	}
 	if out, err := execute(t, "approve", first.ID, "1"); err != nil || !strings.Contains(out, "  1. put in the backlog as task ") || !strings.Contains(out, "  2. dropped") {

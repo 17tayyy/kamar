@@ -73,7 +73,7 @@ func TestDailySummary(t *testing.T) {
 		t.Fatal("no summary at its time")
 	}
 	got := ps.take()
-	if len(got) != 1 || got[0].Title != "Entraron solos 2 cambios" || got[0].URL != "/?view=alone" ||
+	if len(got) != 1 || got[0].Title != "Entraron solos 2 cambios" || got[0].URL != "/tasks?day=yesterday" ||
 		got[0].Body != "api#7 · Fix the login\napi#8 · Add a cache\nTe espera 1 cosa" {
 		t.Fatalf("the summary reached the phone as %+v", got)
 	}
@@ -134,7 +134,7 @@ func TestSummaryTurnedOff(t *testing.T) {
 }
 
 func TestSummaryNotice(t *testing.T) {
-	h := happening{Kind: hSummary, Key: "summary", URL: "/?view=alone", Count: 10, Waits: 3}
+	h := happening{Kind: hSummary, Key: "summary", URL: "/tasks?day=yesterday", Count: 10, Waits: 3}
 	for i := range 10 {
 		h.Lines = append(h.Lines, "api#"+strconv.Itoa(i+1))
 	}

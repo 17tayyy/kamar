@@ -2,12 +2,11 @@ import { Brain, Gauge, GitPullRequest, History, Repeat, SquareKanban, type Lucid
 import { createElement, type ReactNode } from "react";
 import { seldom } from "~/data/api";
 import type { FrameData } from "~/data/frame";
-import { moved } from "~/router";
-import { brainPath } from "~/work/notes";
 import { autoMoved } from "~/data/auto";
 import { isHealth, type BrainHealth } from "~/data/brainHealth";
 import { brainAsks, brainHome, type BrainPage as BrainNotes } from "~/data/brainPage";
-import { historyAddress, historyPath } from "~/data/history";
+import { historyPath } from "~/data/history";
+import { PageWhole } from "~/pages/PagesPage";
 import { performanceLeft, performanceMoved, performancePath } from "~/data/performance";
 import { prsPath } from "~/data/prs";
 import { setupAddress } from "~/data/whole";
@@ -26,8 +25,7 @@ import { usePerformanceBeside } from "./performanceView";
 import { PrsPage, PrsTop } from "./Prs";
 import { usePrsBeside } from "./prsView";
 
-// AppPage is a page of the new app. One that is made has whole: the one path it asks kamar for, and how it shows what
-// that answers. Until then, its address opens the page of before inside the new frame.
+// AppPage is a page of the app. whole is the one path it asks kamar for, and how it shows what that answers.
 export interface AppPage {
   name: "board" | "pulls" | "history" | "auto" | "brain" | "performance";
   to: string;
@@ -47,26 +45,17 @@ export interface Whole {
   top?: (data: never) => ReactNode;
   // With "words" it takes most of that of a phone, where the chosen project is only its mark.
   phoneTop?: boolean | "words";
-  // moved is where an address opens that the page of before had with what follows its path.
+  // moved is where an address of the page opens that it no longer shows itself.
   moved?: (address: string) => string | undefined;
   // left is its address without what only goes with the project of the bar, once another is chosen.
   left?: (address: string) => string | undefined;
-  // own is what the page draws itself at an address under its own, where the page of before is drawn if it draws nothing.
+  // own is what the page draws at an address under its own; at one where it draws nothing, there is no such page.
   own?: (path: string) => ReactNode;
   // useBeside is what a work open beside the page takes from it; without it, none opens there.
   useBeside?: (data: never, around: Around) => Beside;
 }
 
-// elsewhere is where an address of a page opens by now, when that is another.
-const elsewhere = (address: string) => {
-  const to = moved(address);
-  return to === address ? undefined : to;
-};
-
 const under = (to: string) => (path: string) => path === to || path.startsWith(to + "/");
-
-// inboxOf is where a view of the inbox opens, which was at / and which notifications and links still open there.
-const inboxOf = (address: string) => (/^\/\?(.*&)?(view|type|repo|show)=/.test(address) ? "/inbox" + address.slice(1) : undefined);
 
 // setupLink is where a notice of a setup opens. From the list beside a card, or as the user goes through what waits, it
 // stays there.
@@ -82,18 +71,18 @@ function pullOf(address: string) {
   return `/pulls?work=${id}` + (new URLSearchParams(rest).get("tab") === "changes" ? "&tab=changes" : "");
 }
 
-// The six pages, in the bar's order, at the addresses the app of before has for the same things.
+// The six pages, in the bar's order. ~/data/addresses says where the other addresses kamar had open.
 export const appPages: AppPage[] = [
   {
     name: "board",
     to: "/",
     icon: SquareKanban,
-    has: (path) => ["/", "/review", "/inbox"].includes(path),
+    has: (path) => path === "/",
     whole: {
       path: "/board",
       show: (data, frame) => createElement(BoardPage, { data, frame }),
       top: (data) => createElement(BoardTop, { data }),
-      moved: (address) => setupLink(address) ?? inboxOf(address),
+      moved: setupLink,
       useBeside: boardBeside,
     },
   },
@@ -121,10 +110,9 @@ export const appPages: AppPage[] = [
       show: (data, frame) => createElement(HistoryPage, { data, frame }),
       top: () => createElement(HistoryTop),
       phoneTop: true,
-      moved: (address) => (/^\/pages\/?(\?|$)/.test(address) ? historyAddress({ filter: "report" }) : undefined),
       own: (path) => {
-        const [, id] = /^\/tasks\/([^/]+)$/.exec(path) || [];
-        return id && createElement(OpenTask, { id, key: id });
+        const [, of, id] = /^\/(tasks|pages)\/([^/]+)$/.exec(path) || [];
+        return id && createElement(of === "pages" ? PageWhole : OpenTask, { id, key: id });
       },
       useBeside: useHistoryBeside,
     },
@@ -147,14 +135,12 @@ export const appPages: AppPage[] = [
     name: "brain",
     to: brainHome,
     icon: Brain,
-    // The addresses of before open it.
-    has: (path) => [brainHome, brainPath, "/memory"].some((to) => under(to)(path)),
+    has: (path) => path === brainHome,
     whole: {
       path: brainAsks,
       show: (data: BrainNotes | BrainHealth, frame) => (isHealth(data) ? createElement(BrainHealthPage, { data, frame }) : createElement(BrainPage, { data, frame })),
       top: () => createElement(BrainTop),
       phoneTop: "words",
-      moved: elsewhere,
       useBeside: useBrainBeside,
     },
   },
@@ -162,12 +148,12 @@ export const appPages: AppPage[] = [
     name: "performance",
     to: "/settings/performance",
     icon: Gauge,
-    has: under("/settings/performance"),
+    has: (path) => path === "/settings/performance",
     whole: {
       path: performancePath,
       pace: seldom,
       show: (data, frame) => createElement(PerformancePage, { data, frame }),
-      moved: (address) => performanceMoved(address) ?? elsewhere(address),
+      moved: performanceMoved,
       left: performanceLeft,
       useBeside: usePerformanceBeside,
     },

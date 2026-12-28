@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { HistoryRow } from "~/data/history";
-import { figureOf, performanceAddress, performanceMoved, type Performance, type Week } from "~/data/performance";
+import { figureOf, performanceMoved, type Performance, type Week } from "~/data/performance";
 
 type Root = import("react-dom/client").Root;
 
@@ -130,7 +130,6 @@ const settle = (ms = 0) => act(() => new Promise<void>((done) => setTimeout(done
 
 async function open(address = page) {
   await close();
-  localStorage.setItem("kamar.app.new", "on");
   history.replaceState(null, "", address);
   vi.resetModules();
   act = (await import("react")).act;
@@ -410,14 +409,10 @@ test("the addresses of before open here, and that of the notes in the lists of t
   expect(moved("/metrics")).toBe(page);
 });
 
-test("a link of an open work stays on the page, and the app of before opens its own", async () => {
+test("a link of an open work stays on the page", async () => {
   history.replaceState(null, "", page + "?week=2026-12-14&repo=acme/shop&work=t1");
   const { workHere } = await import("~/data/prs");
-  const { pageOf } = await import("~/data/whole");
   expect(workHere("acme/shop/7")).toBe(page + "?week=2026-12-14&repo=acme/shop&work=acme/shop/7");
-  expect(pageOf(performanceAddress({ week: "2026-12-14" }, "t1"))).toBe("/tasks/t1");
-  expect(pageOf(performanceAddress({}, "acme/shop/7"))).toBe("/pulls/acme/shop/7");
-  expect(pageOf(page)).toBeUndefined();
 });
 
 test("a goal is met by what is shown of it, in 24 hours or less for what an issue takes", () => {

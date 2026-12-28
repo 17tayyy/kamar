@@ -142,3 +142,19 @@ test("the new app calls it work, and in Spanish trabajo: a task is only a schedu
   expect(said("en", /\btasks?\b/i)).toEqual([]);
   expect(said("es", /\btareas?\b/i)).toEqual([]);
 });
+
+// The names the app of before gave its pages and its agent. In Spanish the tray of the system is a «bandeja» too, in
+// lower case.
+const ofBefore = {
+  en: /\bInbox\b|\bthe inbox\b|\bStrange\b|(Trust|Factory) ›|Settings › (Repositories|Agents)|\bold (app|one)\b/,
+  es: /\bBandeja\b|\bla bandeja de kamar\b|\bStrange\b|(Confianza|Fábrica) ›|Ajustes › (Repositorios|Agentes)|\b(app|la) de antes\b/,
+};
+
+test("nothing the new app shows names a page of the app of before", () => {
+  const shown = shownIn(filesOfNewApp().join("\n"));
+  for (const lang of ["en", "es"] as const) {
+    const named = files.flatMap((of) => Object.entries(of[lang] as Record<string, string>)).filter(([, says]) => ofBefore[lang].test(says));
+    // The review of the inbox keeps its settings, under this heading, until it goes from the server.
+    expect(named.map(([key]) => key).filter(shown)).toEqual(["set.g.review"]);
+  }
+});

@@ -1,15 +1,6 @@
 import { expect, test } from "vitest";
 import { onTasks } from "./act";
-import { itemOf, pageOf, workAddress, workPath, type Work } from "./whole";
-
-test("the address of a work opens its page in the app of before", () => {
-  expect(pageOf(workAddress("a1", "waiting", true))).toBe("/tasks/a1");
-  expect(pageOf(workAddress("acme/shop/7"))).toBe("/pulls/acme/shop/7");
-  expect(pageOf("/?view=waits")).toBeUndefined();
-  expect(pageOf("/tasks?work=a1")).toBe("/tasks/a1");
-  expect(pageOf("/tasks?work=page:p1")).toBe("/pages/p1");
-  expect(pageOf("/tasks?tab=mine")).toBeUndefined();
-});
+import { itemOf, workAddress, workPath, type Work } from "./whole";
 
 test("a change of a task shows in the work that is open too", () => {
   const work = { task: { id: "a1", state: "waiting" } } as Work;
@@ -18,7 +9,7 @@ test("a change of a task shows in the work that is open too", () => {
   expect(change("/work/b2", { task: { id: "b2" } })).toEqual({ task: { id: "b2" } });
 });
 
-test("an idea, an issue of each source and what is decided in the inbox have an address of their own", () => {
+test("an idea, an issue of each source and a proposal have an address of their own", () => {
   const ref = "acme/shop#7";
   const address = workAddress("issue:github:" + ref, "issues");
   expect(new URL(address, "http://kamar").searchParams.get("work")).toBe("issue:github:" + ref);
@@ -32,5 +23,4 @@ test("an idea, an issue of each source and what is decided in the inbox have an 
     null,
     "/work/a1",
   ]);
-  expect([pageOf("/?work=idea:d1"), pageOf("/?work=wait:setup:x"), pageOf("/?work=wait:proposal:p1")]).toEqual(["/tasks", "/inbox?open=setup:x", "/inbox?open=proposal:p1"]);
 });

@@ -4,13 +4,11 @@ import { expect, test, vi } from "vitest";
 import { App } from "./App";
 import { keep } from "./data/kept";
 import { t } from "./i18n";
-import { newAppKey } from "./lib/stored";
 import { navigate } from "./router";
 
 // Apart from the other tests of the app without kamar, as what the app was answered stays for the whole file.
 test("without kamar, no page nor what opens beside it goes on loading for ever", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  localStorage.setItem(newAppKey, "on");
   keep("/frame", { projects: [], waiting: 0, pulls: 0, computers: [], accounts: [] });
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal("fetch", async () => new Response("", { status: 502, statusText: "" }));

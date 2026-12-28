@@ -235,7 +235,7 @@ func TestGitHubConnectsWithoutAToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	res.Body.Close()
-	if res.StatusCode != 303 || res.Header.Get("Location") != "/settings/github?github=connected" {
+	if res.StatusCode != 303 || res.Header.Get("Location") != "/?settings=connections/github&github=connected" {
 		t.Fatalf("once the user installed it: %d %s", res.StatusCode, res.Header.Get("Location"))
 	}
 

@@ -26,7 +26,6 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
   sessionStorage.clear();
-  localStorage.setItem("kamar.app.new", "on");
   [asked, sent, refuses, slow] = [[], [], {}, 0];
   now = settingsDouble();
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));

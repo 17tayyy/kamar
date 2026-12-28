@@ -126,7 +126,7 @@ beforeEach(() => {
       if (path === "/presence") return Response.json({});
       sent.push({ path, body: JSON.parse(String(init.body)) });
       await held;
-      return refuse ? Response.json({ error: refuse }, { status: 400 }) : Response.json(path === "/inbox/review" ? answers[path] : { id: "t9" });
+      return refuse ? Response.json({ error: refuse }, { status: 400 }) : Response.json({ id: "t9" });
     }
     const answer = answers[path] ?? answers[path.split("?")[0]] ?? (path.startsWith("/tasks/") && { id: path.slice(7), state: "running", task: "" });
     // The pages of before that a card opens are not what is tried here: they wait for theirs.
@@ -655,69 +655,80 @@ test("the first issue of a project can go first while others are before it", asy
   expect(await menuOf("i1")).not.toContain("first");
 });
 
-// withInbox has kamar answer what the inbox reads: nothing waits, and a task failed.
-function withInbox() {
-  const at = new Date().toISOString();
-  Object.assign(answers, {
-    "/status": { repos: [{ repo: "acme/shop" }], running: [], waiting_for_user: [], ended_last_day: [] },
-    "/inbox/marks": { read: [], gone: [] },
-    "/happened": { tasks_ended: [{ id: "t2", state: "failed", why: "It broke", repo: "acme/shop", task: "Dark mode", created: at, ended: at }], releases: [] },
-  });
-  for (const path of ["/pulls", "/decisions", "/chats", "/guards", "/schedules", "/suggestions", "/proposals", "/notices"]) answers[path] = [];
-}
+const dialog = () => $('[role="dialog"]');
+const inDialog = (words: string) => [...dialog()!.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === words);
+const option = (words: string) => [...dialog()!.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((b) => b.textContent!.startsWith(words))!;
 
-test("the inbox changes its view where it is, and its addresses of before lead to it", async () => {
-  withInbox();
-  history.replaceState(null, "", "/inbox");
+test("stopping asks over the board, Escape closes what it asks, and it can be asked again when kamar did not stop it", async () => {
   await open();
-  await settle(20);
-  const address = () => location.pathname + location.search;
-  const view = () => $('[role="tab"][aria-selected="true"]')?.textContent;
-  const tab = (words: string) => [...document.querySelectorAll('[role="tab"]')].find((b) => b.textContent?.includes(words));
-  await click(tab("Notices"));
-  expect([address(), view()?.includes("Notices"), $("[data-board]")]).toEqual(["/inbox?view=notices", true, null]);
-  expect($("main")!.textContent).toContain("Dark mode");
-  await click(tab("Merged"));
-  expect([address(), $("[data-board]")]).toEqual(["/inbox?view=alone", null]);
+  await choose("r1", "stop");
+  expect([location.pathname + location.search, !!dialog()]).toEqual(["/", true]);
+  (document.activeElement as HTMLElement).blur();
+  await act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  expect([dialog(), sent]).toEqual([null, []]);
 
-  // What a notification opens.
-  const { navigate } = await import("~/router");
-  for (const to of ["?view=waits", "?view=notices", "?view=alone", "?type=questions", "?repo=acme%2Fshop"]) {
-    await act(async () => navigate("/"));
-    expect(document.querySelectorAll("[data-board]")).toHaveLength(1);
-    await act(async () => navigate("/" + to));
-    expect([address(), $("[data-board]")]).toEqual(["/inbox" + to, null]);
-  }
+  refuse = "it just ended";
+  await choose("r1", "stop");
+  await click($("[data-deed=stop-sure]"));
+  await settle();
+  expect(alerts()).toContain("it just ended");
+  expect(await menuOf("r1")).toContain("stop");
 });
 
-test("every way out of the review leads to the inbox, not to the board", async () => {
-  withInbox();
-  const gone = { items: ["pull:acme/shop#9:1:1:open"], title: "Merge it?", summary: "", why: "", unasked: "", facts: [], question: "", options: [], recommended: 1 };
-  const review = (decisions: object[]) => ({ state: "ready", key: "k1", left: 3, review: { decisions, aside: [], written: new Date().toISOString() } });
-  const links = (words: string) => [...document.querySelectorAll("a")].filter((a) => a.textContent === words);
-  const exits = () => [...document.querySelectorAll<HTMLElement>("button")].filter((b) => (b.getAttribute("aria-label") || b.textContent || "").startsWith("Exit"));
-  answers["/inbox/review"] = review([gone]);
-  history.replaceState(null, "", "/review");
-  await open();
-  const { navigate } = await import("~/router");
-  const waysOut: [string, object[], () => unknown][] = [
-    ["Escape", [gone], () => act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })))],
-    ["Exit, on a phone", [gone], () => click(exits()[0])],
-    ["Exit", [gone], () => click(exits()[1])],
-    ["what is left", [gone], () => click(links("and 3 more in the inbox")[0])],
-    ["the end", [gone], () => click(links("Back to the inbox")[0])],
-    ["nothing to review", [], () => click(links("Back to the inbox")[0])],
-  ];
-  const led: Record<string, unknown> = {};
-  for (const [way, decisions, leave] of waysOut) {
-    answers["/inbox/review"] = review(decisions);
-    await act(async () => navigate("/review"));
+test("where a work runs is changed over the board, which says what that does", async () => {
+  let line = { id: "r1", state: "waiting", task: "Search with typos", repo: "acme/shop", machine: "desk", placed: true, worked_on: "desk", rounds: [] as object[] };
+  const computer = (name: string) => ({ name, slots: 1, online: true, running: 0, waiting: 0 });
+  Object.assign(answers, {
+    "/tasks/r1": line,
+    "/machines": ["desk", "laptop", "shelf"].map(computer),
+    "/machines/places": ["desk", "laptop", "shelf", "server"].map((name) => ({ name, repos: null, names: name === "shelf" ? ["acme/web"] : null, any: name !== "server" })),
+  });
+  const { again } = await open().then(() => import("~/data/api"));
+  const now = async (more: object) => {
+    line = { ...line, ...more };
+    answers["/tasks/r1"] = line;
+    await act(async () => again("/tasks/r1"));
     await settle(20);
-    expect($("main")!.textContent).toContain(decisions.length ? "Review done" : "Nothing to review");
-    await leave();
-    led[way] = [location.pathname + location.search, !!$("[data-board]")];
-  }
-  expect(led).toEqual(Object.fromEntries(waysOut.map(([way]) => [way, ["/inbox?view=waits", false]])));
+  };
+  await choose("r1", "move");
+  await settle(20);
+  // One that does not take its repository cannot be picked.
+  expect(option("shelf").disabled).toBe(true);
+  await click(option("laptop"));
+  expect(dialog()!.textContent).toContain("Nothing of it is published, so on another computer it starts from the beginning; what it did so far stays on: desk.");
+  await now({ rounds: [{ number: 1, machine: "laptop" }] });
+  expect(dialog()!.textContent).toContain("on laptop it goes on from what it did there before; what it did since stays on: desk.");
+  // One that runs meanwhile stops first, and the dialog asks for that.
+  expect(inDialog("Change")).toBeTruthy();
+  await now({ state: "running", started: ago(5) });
+  expect(inDialog("Change")).toBeUndefined();
+  await click(inDialog("Stop and change"));
+  expect(sent).toEqual([{ path: "/tasks/r1/machine", body: { machine: "laptop", stop: true } }]);
+  expect(dialog()).toBeNull();
+});
+
+test("what kamar says as it happens reaches the board that is open, with nothing to press", async () => {
+  type Stream = { onmessage?: (m: { data: string }) => void; onopen?: () => void };
+  const streams: Stream[] = [];
+  vi.stubGlobal(
+    "EventSource",
+    class {
+      constructor() {
+        streams.push(this as Stream);
+      }
+      close() {}
+    },
+  );
+  await open();
+  await act(async () => (await import("~/data/api")).startLive());
+  const say = (e: object) => act(async () => streams[0].onmessage!({ data: JSON.stringify(e) }));
+  await say({ type: "agent", data: { task: "r1", kind: "tool", tool: "Bash", detail: "pnpm test" } });
+  expect(card("r1").querySelector("[data-doing]")?.textContent).toBe("Runspnpm test");
+  answers["/board"] = { ...board, working: [], ended: [{ ...board.working[0], kind: "production", state: "done", ended: new Date().toISOString() }] };
+  await say({ type: "changed" });
+  for (let i = 0; i < 100 && cards("working").length; i++) await settle(20);
+  expect([cards("working"), cards("ended")]).toEqual([[], ["r1"]]);
+  expect(streams).toHaveLength(1);
 });
 
 test("with one computer there is nowhere to move a task to", async () => {

@@ -72,13 +72,13 @@ saved alone. Today's app keeps its settings as pages, at their own addresses.
 - `/settings/projects`, `/settings/automerge` and `/settings/secrets` open Projects; `/settings/secrets?repo=<source>` and
   `/settings/repos/<repo>/quality` and `/secrets`, that repository. `/settings/repos` opens the list, and `?open=<source>` and
   `/settings/repos/<repo>` with `general`, `agents` or `deploy`, the repository: `agents` at the command that readies its copy, and
-  `deploy` at the sections it shows, in the fold. "Adjust" in a proposal of today's Inbox leads there too.
+  `deploy` at the sections it shows, in the fold. `/settings/schedules` and `/settings/guards` are «Automatic».
 - `set_setting` and `get_settings` from Claude Code change and read the same ones, and `edit_repo` those of a repository.
 
 ## Driving it with verify-kamar
 
-Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each journey starts in today's app: `$NEW` below is
-`goto=/ 'click=[role=switch]' 'wait=[data-frame=new]'`. `[data-section=<id>]` are the sections, `[data-row=<key>]` the rows, with
+Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. `$NEW` below is
+`goto=/ 'wait=[data-frame=new]'`. `[data-section=<id>]` are the sections, `[data-row=<key>]` the rows, with
 `-` for each `.` of the key, `[data-fold]` the fold and `[data-hit="<key>"]` what the search finds.
 
 - **Over two pages.** `VK_SIZE=1440x900 $V browse settings $NEW goto=/pulls 'click=[data-opens-settings]' 'wait=[data-row=look]'
@@ -145,12 +145,11 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
   sleep=7000`: it is only gone from `kamar.yaml` once the time to undo it is over. With `launch --github` the list has those of
   GitHub too. With no `repos:` in `kamar.yaml` the section is how to add the first one.
 - **From the Board and an alert.** Added so, `<folder>` has a proposal at once, which waits in the Board: `$V browse
-  settings-from-board $NEW 'click=[data-card]:has-text("<name>")' 'click=[data-deed=inbox]' 'click=[data-ib]:has-text("<name>")'
-  sleep=500 shot=inbox 'click=button:has-text("Adjust")' 'wait=[data-settings] [data-project-open=<name>]'
+  settings-from-board $NEW 'click=[data-card]:has-text("<name>")' 'wait=[data-settings] [data-project-open=<name>]'
   'wait=[data-note=proposal] [data-part=gates]' sleep=600 shot=window`. For the alert of a setup that always fails, write in the
   table `flags` of `$RUN/server/data/kamar.db`, as in the recipe of the guards, `alert:setup:server:<source>` with the JSON of a
-  `store.Alert` of kind `setup`; then `'goto=/inbox?view=notices' 'click=[data-ib^="notice:alert:setup:"]' sleep=500 shot=notice
-  'click=a:has-text("Open"):visible' 'wait=[data-settings] [data-project-open=<project>]'`.
+  `store.Alert` of kind `setup`; then `goto=/ 'click=button[data-alerts]' 'wait=[data-notice]' sleep=400 shot=alert
+  'click=[data-notice]:has-text("<name>") [data-goes]' 'wait=[data-settings] [data-project-open=<project>]'`.
 - **Who signs goes with the project.** In the project of `<folder>`, `'fill=[aria-label="Who signs the commits"]::Ada
   <ada@example.com>' press=Enter`, take the repository out, wait for the time to undo it and add it again: the field is empty and
   `kamar.yaml` has no `ada@example.com`. The same when its only repository is moved with "Project it belongs
@@ -221,8 +220,8 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
 - **Nothing found.** `'fill=[aria-label="Find a setting"]::zzz' 'wait=[data-none]' shot=none`.
 - **One request.** `'within=[data-row=rounds]::1000'` at `/pulls?settings=agents` draws it with what the device kept; in the log of the
   browser the only path of `/api/settings` is `/api/settings/window`.
-- **The phone.** The same with `VK_SIZE=390x844 VK_TOUCH=1`, and `'click=[aria-label="Open the sidebar"]'` before the switch of
-  `$NEW`: `'click=[data-pop-opens=more]' 'click=[data-pop] [data-opens-settings]' 'wait=[data-settings=all]' shot=list
+- **The phone.** The same with `VK_SIZE=390x844 VK_TOUCH=1`, after `$NEW`:
+  `'click=[data-pop-opens=more]' 'click=[data-pop] [data-opens-settings]' 'wait=[data-settings=all]' shot=list
   'click=[data-section=agents]' 'wait=[data-row=rounds]' shot=agents 'click=[data-back]' 'wait=[data-settings=all]'`.
 - **From another device.** With the window open at Agents, a field half written and a `sleep=9000`, `$V mcp other set_setting
   '{"key":"rounds","value":7}'` from another terminal: `rounds` says 7 by itself and the field keeps what was being written.
@@ -251,17 +250,16 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. Each 
   (`UPDATE cached SET at = '2026-01-01T00:00:00Z' WHERE key LIKE 'whose:%'` in `$RUN/server/data/kamar.db`): the window
   answers the same, as fast. `kill -CONT` both, and `at` is new a second later; the open apps hear `changed` only when whose
   the key is changed.
-- **Today's page.** `$V browse settings-today goto=/settings/factory 'wait=#opt-rounds input' sleep=400 shot=factory
-  'fill=#opt-rounds input::6' press=Tab sleep=1200 shot=changed goto=/settings/brain sleep=400 shot=brain`, and again with
-  `VK_SIZE=390x844 VK_TOUCH=1`: they show what was saved, and what is changed there is in `get_settings`.
+- **The addresses of before.** `$V browse settings-before goto=/settings/factory 'wait=[data-settings=auto]'
+  'goto=/settings/agents#opt-rounds' 'wait=[data-settings=agents] [data-row=rounds]' sleep=400 shot=agents
+  'fill=[data-row=rounds] input::6' press=Tab sleep=1200 shot=changed goto=/settings/brain 'wait=[data-brain]' url=/brain`, and
+  again with `VK_SIZE=390x844 VK_TOUCH=1`: what is changed there is in `get_settings`.
 
 ## Gotchas
 
 - How each check went, the default branch, the checks of the files and whether a repository is there come as last known: the first
   answer of a run has none of them, and the window fills in by itself a moment later.
 - `$V mcp` on the server is a kamar of its own that writes the same `kamar.yaml`: the open apps hear of it in some seconds.
-- Today's page reads the settings again at most every 20 seconds, and saves a whole block as it last read it: what an agent
-  changes in that block meanwhile is lost there, and typing the number the page still shows saves nothing.
 - `value` is what is saved, so it is empty where kamar.yaml says nothing, as in `linear.every`; `default` is beside it.
 - In this answer the secret an error tracker reads with is `secret_name`; for `set_setting` it is still `token`.
 - `.notices` has no `notify.off`, as each type has its switch, and the value of `notify.webhook.url` is only its server.

@@ -76,9 +76,8 @@ afterEach(async () => {
 });
 
 // open loads the app afresh, as the browser does with a page.
-async function open(isNew = true, at = "/pulls") {
+async function open(at = "/pulls") {
   vi.resetModules();
-  localStorage.setItem("kamar.app.new", isNew ? "on" : "");
   history.replaceState(null, "", at);
   const [{ act }, { createRoot }, { App }, { page }, { t }] = await Promise.all([
     import("react"),
@@ -114,16 +113,15 @@ const ends = () => {
   Stream.last.lose();
 };
 
-for (const isNew of [true, false])
-  test(`with the app ${isNew ? "" : "of before "}open and nothing touched, a login that ends is gone to once`, async () => {
-    const { reload, settle, box, t } = await open(isNew);
-    expect(box.textContent).not.toContain(t("live.signedOut"));
-    ends();
-    await settle();
-    expect(reload).toHaveBeenCalledTimes(1);
-    await settle(10 * 60_000);
-    expect(reload).toHaveBeenCalledTimes(1);
-  });
+test("with the app open and nothing touched, a login that ends is gone to once", async () => {
+  const { reload, settle, box, t } = await open();
+  expect(box.textContent).not.toContain(t("live.signedOut"));
+  ends();
+  await settle();
+  expect(reload).toHaveBeenCalledTimes(1);
+  await settle(10 * 60_000);
+  expect(reload).toHaveBeenCalledTimes(1);
+});
 
 test("a window nobody looks at goes to the login once the user is back to it", async () => {
   const { reload, settle, comeBack } = await open();
@@ -212,7 +210,7 @@ async function answer() {
 }
 
 test("an answer sent is back in its box when the user goes to the login while it can be undone", async () => {
-  const { reload, settle, press } = await open(true, asking);
+  const { reload, settle, press } = await open(asking);
   await write("Those with children");
   ends();
   await settle(1_000);
@@ -224,12 +222,12 @@ test("an answer sent is back in its box when the user goes to the login while it
   await shut();
 
   login = false;
-  await open(true, asking);
+  await open(asking);
   expect(field().value).toBe("Those with children");
 });
 
 test("a login found out to have ended by what the user sends, with kamar's events still coming, is gone to at once", async () => {
-  const { reload, settle } = await open(true, asking);
+  const { reload, settle } = await open(asking);
   await write("Those with children");
   login = true;
   await answer();
@@ -241,12 +239,12 @@ test("a login found out to have ended by what the user sends, with kamar's event
   await shut();
 
   login = false;
-  await open(true, asking);
+  await open(asking);
   expect(field().value).toBe("Those with children");
 });
 
 test("with kamar's events still coming, a login that ended is looked at until it is back, or the user is done writing", async () => {
-  const { reload, settle, box, t } = await open(true, asking);
+  const { reload, settle, box, t } = await open(asking);
   const { api } = await import("./data/api");
   const { act } = await import("react");
   const finds = async () => {
@@ -273,7 +271,7 @@ test("with kamar's events still coming, a login that ended is looked at until it
 });
 
 test("an answer half written is not lost when the login ends: not with the focus elsewhere, nor sent, nor on the way", async () => {
-  const { reload, settle, box, t } = await open(true, asking);
+  const { reload, settle, box, t } = await open(asking);
   const { act } = await import("react");
   await write("Those with children");
   ends();
@@ -292,6 +290,6 @@ test("an answer half written is not lost when the login ends: not with the focus
   await shut();
 
   login = false;
-  await open(true, asking);
+  await open(asking);
   expect(field().value).toBe("Those with children");
 });

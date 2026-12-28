@@ -214,7 +214,7 @@ var tools = []tool{
 			"base": str("The branch to start from; default the one kamar.yaml gives, or the repository's default branch."),
 			"pr":   map[string]any{"type": "boolean", "description": "Open a draft pull request once it is done. Default true when kamar reaches GitHub, false when it does not or with report."},
 			"report": boolean("Whether it ends with its agent's report instead of a change: it only reads the repository, runs no gates " +
-				"and opens no pull request, and the issues its report proposes, in Linear or on GitHub, wait for the user's approval in the Inbox. " +
+				"and opens no pull request, and the issues its report proposes, in Linear or on GitHub, wait for the user's approval on the board. " +
 				"It takes neither pr nor issue: name the issue it is about in its text. Default false."),
 			"machine": str("Where it runs: \"server\" for kamar's server, the name of one of the user's computers, which " +
 				"runs it when it is on, or \"any\" for the first of them, in the user's order, that is on, has a free slot and " +
@@ -1413,7 +1413,7 @@ type taskView struct {
 	// Notes are the notes its agent learned for the user's brain, and what came of each.
 	Notes []learnedView `json:"notes,omitempty"`
 	// ReportOnly says the task ends with its agent's report instead of a change; Report is that report, Issues the issues
-	// of Linear it proposes, which wait for the user in the Inbox, and Unpublished the files its agent changed all the
+	// of Linear it proposes, which wait for the user on the board, and Unpublished the files its agent changed all the
 	// same, which kamar does not publish.
 	ReportOnly  bool                 `json:"report_only,omitempty"`
 	Report      string               `json:"report,omitempty"`

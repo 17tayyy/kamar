@@ -1,8 +1,5 @@
 // The words of the new app's frame.
 export const en = {
-  "frame.new": "New app",
-  "frame.newHint": "Use the new app on this device",
-  "frame.before": "Back to the old one",
   "frame.board": "Board",
   "frame.pulls": "PRs",
   "frame.history": "History",
@@ -92,9 +89,6 @@ export const en = {
 };
 
 export const es: Record<keyof typeof en, string> = {
-  "frame.new": "App nueva",
-  "frame.newHint": "Usar la app nueva en este dispositivo",
-  "frame.before": "Volver a la de antes",
   "frame.board": "Tablero",
   "frame.pulls": "PRs",
   "frame.history": "Historial",

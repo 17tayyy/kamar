@@ -138,7 +138,7 @@ func (r *Runner) Pass(ctx context.Context, now time.Time) error {
 				return aerr
 			}
 			if stopped {
-				err = fmt.Errorf("%w; it failed too many times in a row, so kamar stops it until you see to it in the Inbox", err)
+				err = fmt.Errorf("%w; it failed too many times in a row, so kamar stops it until you see to it in its app", err)
 			}
 			errs = append(errs, fmt.Errorf("guard %s: %w", g.Name, err))
 		} else {
