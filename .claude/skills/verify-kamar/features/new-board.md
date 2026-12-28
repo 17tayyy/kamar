@@ -19,11 +19,11 @@ per screen on a phone. It comes whole from `GET /api/board`, opens with what the
 - `board-by-hand`: a task that failed, with a pull request opened by hand from its branch, is what went in the day that merges, as in
   [the history](./new-history.md), and leaves the board the next.
 - `board-yesterday`: under Finished, «N finished yesterday» opens that day of [the history](./new-history.md).
-- `board-inbox`: the inbox of before is at `/inbox`, and its views at `/?view=…` lead there.
+- `board-inbox`: the addresses of the inbox of before, `/inbox` and `/?view=…`, lead here, or to what they opened.
 
 ## How to get to it (user POV)
 
-- «New app» at the foot of today's sidebar, and «Board» in the bar. `docs/app/maqueta.html` is its mockup.
+- It is where kamar opens, and «Board» in the bar. `docs/app/maqueta.html` is its mockup.
 - Pressing a card opens its [work](./new-work.md) beside the board.
 
 ## Driving it with verify-kamar
@@ -65,8 +65,8 @@ Preconditions:
 - **The menu.** `"rclick=[data-card=\"$B\"]" "wait=[data-does=start]" "gone=[data-does=stop]" press=Escape`.
 - **A press anywhere.** `"click=[data-card=\"$H\"]" "wait=[data-work=\"$H\"]"` presses the middle of the card, over what it says
   under its title; only its buttons, options and field are apart.
-- **The inbox.** `"goto=/?view=notices" "url=/inbox"` is what a notification opens, and `"click=[role=tab] >> nth=0"
-  "url=/inbox"` stays in it.
+- **The inbox of before.** `"goto=/?view=notices" "wait=[data-board]" "url=/"` is what an old notification opens, and
+  `"goto=/inbox?open=ask:$A" "wait=[data-work=\"$A\"]"` one of a question.
 - **The issues of a report.** With `--linear` and `--github`, `$V mcp report add_task '{"repo":"demo","task":"Say what it lacks
   [issues]","report":true,"start":true}'` proposes five in Linear, `P` in `$V api GET /proposals`. At `/?work=wait:proposal:$P`,
   `[data-issue] input` leaves one out, `[data-deed=create]` creates the rest, four seconds each, and `[data-stands]` and

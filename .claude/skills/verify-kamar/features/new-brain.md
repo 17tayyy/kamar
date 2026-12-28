@@ -33,8 +33,7 @@ note, which opens beside any page of the new app, from another, `GET /api/brain/
   the skills of the computers. It is of all of the brain.
 - `brain-moved`: `/settings/brain?view=notes`, with `note=` or `find=`, and `/memory` open here in the new app, and so do
   `/settings/brain?view=history`, with `change=` or not, and `/memory/changes/<seq>`, at what has changed, and
-  `/settings/brain?view=health` and `/memory/week`, at how it stands; `/brain` opens Settings › Brain in the app of before, with
-  `view=changes` at its history.
+  `/settings/brain?view=health` and `/memory/week`, at how it stands.
 
 ## How to get to it (user POV)
 

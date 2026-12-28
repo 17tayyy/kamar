@@ -58,6 +58,8 @@ const table: [string, string][] = [
   ["/settings/repos", "/?settings=projects"],
   ["/settings/repos/%2Fsrc%2Fshop/secrets", "/?settings=projects&settings-repo=%2Fsrc%2Fshop#opt-keys"],
   ["/settings/routines", "/schedules"],
+  ["/settings/schedules", "/schedules"],
+  ["/settings/guards", "/guards"],
   ["/metrics", "/settings/performance"],
   // The brain, which has a page of its own.
   ["/settings/brain", "/brain"],

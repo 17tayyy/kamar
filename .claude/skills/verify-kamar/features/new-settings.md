@@ -72,7 +72,7 @@ saved alone. Today's app keeps its settings as pages, at their own addresses.
 - `/settings/projects`, `/settings/automerge` and `/settings/secrets` open Projects; `/settings/secrets?repo=<source>` and
   `/settings/repos/<repo>/quality` and `/secrets`, that repository. `/settings/repos` opens the list, and `?open=<source>` and
   `/settings/repos/<repo>` with `general`, `agents` or `deploy`, the repository: `agents` at the command that readies its copy, and
-  `deploy` at the sections it shows, in the fold. "Adjust" in a proposal of today's Inbox leads there too.
+  `deploy` at the sections it shows, in the fold. `/settings/schedules` and `/settings/guards` are «Automatic».
 - `set_setting` and `get_settings` from Claude Code change and read the same ones, and `edit_repo` those of a repository.
 
 ## Driving it with verify-kamar
@@ -145,12 +145,11 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. `$NEW
   sleep=7000`: it is only gone from `kamar.yaml` once the time to undo it is over. With `launch --github` the list has those of
   GitHub too. With no `repos:` in `kamar.yaml` the section is how to add the first one.
 - **From the Board and an alert.** Added so, `<folder>` has a proposal at once, which waits in the Board: `$V browse
-  settings-from-board $NEW 'click=[data-card]:has-text("<name>")' 'click=[data-deed=inbox]' 'click=[data-ib]:has-text("<name>")'
-  sleep=500 shot=inbox 'click=button:has-text("Adjust")' 'wait=[data-settings] [data-project-open=<name>]'
+  settings-from-board $NEW 'click=[data-card]:has-text("<name>")' 'wait=[data-settings] [data-project-open=<name>]'
   'wait=[data-note=proposal] [data-part=gates]' sleep=600 shot=window`. For the alert of a setup that always fails, write in the
   table `flags` of `$RUN/server/data/kamar.db`, as in the recipe of the guards, `alert:setup:server:<source>` with the JSON of a
-  `store.Alert` of kind `setup`; then `'goto=/inbox?view=notices' 'click=[data-ib^="notice:alert:setup:"]' sleep=500 shot=notice
-  'click=a:has-text("Open"):visible' 'wait=[data-settings] [data-project-open=<project>]'`.
+  `store.Alert` of kind `setup`; then `goto=/ 'click=button[data-alerts]' 'wait=[data-notice]' sleep=400 shot=alert
+  'click=[data-notice]:has-text("<name>") [data-goes]' 'wait=[data-settings] [data-project-open=<project>]'`.
 - **Who signs goes with the project.** In the project of `<folder>`, `'fill=[aria-label="Who signs the commits"]::Ada
   <ada@example.com>' press=Enter`, take the repository out, wait for the time to undo it and add it again: the field is empty and
   `kamar.yaml` has no `ada@example.com`. The same when its only repository is moved with "Project it belongs

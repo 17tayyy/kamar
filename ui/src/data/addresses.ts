@@ -15,6 +15,9 @@ const pagesMoved: Record<string, string> = {
   "/settings/keys": "/settings/github",
   "/settings/review": "/settings/inbox",
   "/settings/routines": "/schedules",
+  // Two sections of the settings of before were pages already.
+  "/settings/schedules": "/schedules",
+  "/settings/guards": "/guards",
 };
 
 // plain is a part of a path as it was before it was written in one.
