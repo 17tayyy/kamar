@@ -11,8 +11,7 @@ import (
 )
 
 // inboxReads is what the inbox reads of kamar to know what waits for the user, as its API gives it: the status, the
-// open pull requests, the decisions of pull requests, the setups proposed and the conversations. The app counts the
-// same in ui/src/data/waits.ts, and testdata/waits.json holds the two to the same keys.
+// open pull requests, the decisions of pull requests, the setups proposed and the conversations.
 type inboxReads struct {
 	Status      statusRead      `json:"status"`
 	Open        []pullRead      `json:"open"`
