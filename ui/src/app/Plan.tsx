@@ -86,7 +86,7 @@ export function Plan({ accounts, computers, now = Date.now() }: { accounts: Fram
             <span className="min-w-0 max-w-full grow truncate font-semibold text-app" title={a.email}>
               {accountName(a)}
             </span>
-            <span className="shrink-0 text-app-mut text-app-sm phone:text-app">{t(a.tasks ? "frame.byTasks" : a.chats ? "frame.byChats" : "frame.bySessions")}</span>
+            <span className="min-w-0 text-app-mut text-app-sm phone:text-app">{t(a.tasks ? "frame.byTasks" : a.chats ? "frame.byChats" : "frame.bySessions")}</span>
           </h2>
           <Usage now={now} usage={a.usage} />
         </section>
