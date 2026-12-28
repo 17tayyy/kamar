@@ -33,7 +33,7 @@ Preconditions:
   `$V cli t-asks -- kamar task $T` on the server says `waiting`. In the app:
   `$V browse worker-task "goto=/?work=$T" "expect=[data-panel=work]::Should double.txt say yes or no?" sleep=400 shot=asks`.
 - **Answer and go on.** Continue that journey with `"fill=[data-panel=work] textarea::Yes, write it." "click=[data-deed=answer]"
-  "expect=[data-board-column=ended] [data-card=\"$T\"]::Done::90" "goto=/?work=$T&tab=rounds" "expect=[data-work-body]::Yes, write it." sleep=400 shot=rounds`.
+  "expect=[data-board-column=ended] [data-card=\"$T\"]::Done::90" "goto=/?work=$T&tab=session" "expect=[data-work-body]::Yes, write it." sleep=400 shot=session`.
   The worker log says `T started` again; round 2 is in the same worktree, `$RUN/worker/data/worktrees/$T`, whose
   `git log` has the double's commit.
 - **The server's record.** `$V cli t-done -- kamar task $T` shows two rounds, `ok   test`, `review: approved`, and the
