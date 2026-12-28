@@ -94,7 +94,7 @@ func describeGuard(out io.Writer, g guardLine) {
 		fmt.Fprintf(out, "  cannot look: %s\n", g.Problem)
 	}
 	if g.Stopped != nil {
-		fmt.Fprintf(out, "  stopped: it failed %d times in a row since %s; once you fix it, edit it or turn it off and on to try again\n",
+		fmt.Fprintf(out, "  stopped: it failed %d times in a row since %s; once you fix it, turn it off and on to try again\n",
 			g.Stopped.Times, g.Stopped.Since.Local().Format("Jan 2 15:04"))
 	}
 	if g.Last != nil && len(g.Runs) == 0 {
@@ -154,8 +154,8 @@ func (f *guardFlags) add(cmd *cobra.Command, adding bool) {
 	cmd.Flags().StringVar(&f.source, "source", "", "with errors, the error tracker of kamar.yaml it reads")
 	cmd.Flags().IntVar(&f.days, "days", 0, "with stale_pulls, the days without activity before it tells")
 	cmd.Flags().BoolVar(&f.auto, "auto", false, "make tasks that start on its own")
-	cmd.Flags().BoolVar(&f.ask, "ask", false, "make tasks that wait for your OK in the Inbox")
-	cmd.Flags().BoolVar(&f.notify, "notify", false, "only tell you, in the Inbox and by push")
+	cmd.Flags().BoolVar(&f.ask, "ask", false, "make tasks that wait for your OK on the board")
+	cmd.Flags().BoolVar(&f.notify, "notify", false, "only tell you, by push")
 	cmd.Flags().StringVar(&f.machine, "machine", "", `where its tasks run: "server", one of your computers, or "any" of them; empty for the one of the settings`)
 	cmd.Flags().BoolVar(&f.off, "off", false, "keep it off until you turn it on")
 	cmd.MarkFlagsMutuallyExclusive("auto", "ask", "notify")
@@ -202,7 +202,7 @@ func newGuardCmd() *cobra.Command {
   errors       a new error in an error tracker of kamar.yaml: a task that investigates it without changing
                anything and ends with its report and a decision on what kamar does with the error, waiting
                for your OK unless you say otherwise. kamar guard investigate does the same with any issue.
-  stale_pulls  an open pull request of someone else's sits idle for some days: it tells you in the Inbox with
+  stale_pulls  an open pull request of someone else's sits idle for some days: it tells you with
                kamar's brief of it.
 
 Each goes off once for the same thing, makes as many tasks a day in each repository as its cap at most, and makes

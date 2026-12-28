@@ -1,6 +1,9 @@
 package metrics
 
 import (
+	"encoding/json"
+	"errors"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -265,5 +268,36 @@ func TestReadingsOfThePlansUsageCountApartFromAnyTask(t *testing.T) {
 	}
 	if repo.UsageReads != 0 {
 		t.Errorf("a repository's summary counts %d readings", repo.UsageReads)
+	}
+}
+
+// What the store keeps of a task that ends is what its report costs here.
+func TestTheStoreKeepsWhatATaskCosts(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	session := func(id string, usd float64) agent.Result {
+		return agent.Result{SessionID: id, Subtype: "success", CostUSD: usd}
+	}
+	of := func(id string, usd float64) *agent.Result { r := session(id, usd); return &r }
+	report, err := json.Marshal(factory.Report{Plan: &factory.Plan{Agent: session("p", 0.1)}, Rounds: []factory.Round{
+		{Number: 1, Agent: session("a", 2), Trial: of("a", 2.4), Review: &factory.Review{Agent: session("r", 0.3), Confirm: of("r", 0.35)}},
+		{Number: 2, Agent: session("a", 2.2), Review: &factory.Review{Agent: session("", 0.3)}},
+		{Number: 3, Agent: session("a", 3), Trial: of("b", 0.7)}}, Describe: of("a", 3.1), Learn: of("a", 3.3), NoteReview: of("n", 0.05)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := st.Add(store.Task{Source: "a", Text: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(st.Start(task.ID), st.Finish(task.ID, store.Done, report, "")); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := st.Costs([]string{task.ID})
+	if want := CostOf(Input{Task: store.Task{Report: report}}).USD; err != nil || want == 0 || kept[task.ID] != want {
+		t.Errorf("the store keeps %v, not %v (%v)", kept, want, err)
 	}
 }

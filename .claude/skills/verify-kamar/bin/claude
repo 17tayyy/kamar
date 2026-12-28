@@ -15,13 +15,15 @@
 # double.txt for every point, and says it removes nothing. As the planner of an issue, it makes a task with two
 # points of when it is done, or, when the issue says [unclear], asks which name greet.sh greets; once the user answers,
 # going on in its session, it makes the task. When the task says [plan-limit], the plan's limit stops its first
-# implementing run in a worktree halfway, and the run told the plan freed finishes it. As the reviewer of the inbox, it
-# decides what the prompt lists, as a person would, with the small pull requests of one author in a batch. Given
+# implementing run in a worktree halfway, and the run told the plan freed finishes it. Given
 # --mcp-config, as the agent of a task whose repository has MCP servers, it first calls the first tool of each HTTP one
 # with the headers the config gives, and keeps in agent/ where the config was, its mode, the --allowedTools and what the
 # tool answered. As kamar's librarian it gives keys and descriptions, a map, merges, a rewrite of a note of state and
-# fixes that hold (features/librarian.md). As the agent of a task that ends with its report, it writes a report and
-# commits nothing; told [issue], it proposes a Linear issue, and told [touch], it leaves a file changed once.
+# fixes that hold (features/librarian.md). Asked to rewrite a note the user corrected, it writes their words as the
+# note's, and to order one they taught, it gives it a title or says which note is of the same
+# (features/corrected-notes.md). As the agent of a task that ends with its report, it writes a report and
+# commits nothing; told [issue], it proposes an issue, told [issues], five, whose texts have the local Linear take its
+# time, refuse one and lose the answer of another, and told [touch], it leaves a file changed once.
 # Each folder of configuration is an account of its own (features/chat-account.md): its file double-account says whose,
 # and double-used the percent of its plan /usage answers with; claude auth login takes any code but bad. Each run keeps
 # the CLAUDE_CONFIG_DIR it got in agent/config-<n>, none when it got none.
@@ -83,243 +85,6 @@ for name, s in cfg["mcpServers"].items():
     print("mcp__%s__%s -> %s" % (name, tool, out["result"]["content"][0]["text"]))
 PY
 fi
-# A conversation of the user's (--permission-prompts host) stays alive, reading stream-json a line at a time, and
-# answers each message by a word in it: LIST runs ls with Bash, SKILL loads a skill as Claude Code does, ASK asks the permission to touch chat-made.txt and does
-# what the answer says, QUESTION asks with AskUserQuestion which file to start with and says what was chosen, SLOW writes a little and waits, which an interrupt stops, TOUR thinks, uses Bash, Read, Grep,
-# Edit and one of kamar's tools and answers in markdown, DELEGATE has a subagent write delegated.txt and adds a line to greet.sh, APART leaves one in the
-# background, which adds a line to apart.txt every two seconds until there is a file called apart-ends in the run's agent/, STREAM writes an answer over about twenty seconds,
-# SHOWCASE does a whole turn to look at, with the tasks and the pull request it is given, and streams its answer; a message
-# with files attached or mentions reads each file where kamar says it is and each task with get_task, and says what it
-# got; anything else gets "Hello".
-case " $* " in
-*" --permission-prompts host "*)
-	session=$(cat /proc/sys/kernel/random/uuid 2>/dev/null || echo "double-chat-$n")
-	prev=; for a in "$@"; do [ "$prev" = "--resume" ] && session="$a"; prev="$a"; done
-	emit() { printf '%s\n' "$1"; }
-	say() { emit '{"type":"stream_event","session_id":"'$session'","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"'"$1"'"}}}'
-		emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"text","text":"'"$1"'"}]}}'; }
-	kept() { emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"text","text":"'"$1"'"}]}}'; }
-	ended() { emit '{"type":"result","subtype":"'"${1:-success}"'","is_error":false,"result":"","session_id":"'$session'","num_turns":1,"total_cost_usd":0.01}'; }
-	tool() { emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"tool_use","id":"'$1'","name":"Bash","input":{"command":"'"$2"'"}}]}}'; }
-	output() { emit '{"type":"user","session_id":"'$session'","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"'$1'","content":"'"$2"'","is_error":'${3:-false}'}]}}'; }
-	started= left=
-	while IFS= read -r line; do
-		printf '%s\n' "$line" >> "$S/chat-$n"
-		case "$line" in *'"type":"user"'*) ;; *) continue ;; esac
-		[ -n "$started" ] || { emit '{"type":"system","subtype":"init","session_id":"'$session'","model":"verify-kamar-double"}'; started=1; }
-		case "$line" in
-		*'Files the user attached'*|*'<kamar-mentions>'*)
-			# Files and mentions: it reads each file attached where kamar says it is, counts the images it was shown,
-			# reads each task mentioned with kamar's get_task, and says what it got.
-			printf '%s' "$line" | python3 -c '
-import json, re, sys
-line = json.loads(sys.stdin.read())
-s = sys.argv[1]
-content = line["message"]["content"]
-images = [b for b in content if b.get("type") == "image"]
-text = "".join(b.get("text", "") for b in content if b.get("type") == "text")
-out = lambda e: print(json.dumps(dict(e, session_id=s)), flush=True)
-call = lambda i, name, args: out({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": i, "name": name, "input": args}]}})
-back = lambda i, r: out({"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": i, "content": r, "is_error": False}]}})
-said = []
-for k, path in enumerate(re.findall(r"^- (/\S+) \(", text, re.M)):
-    call("t-file-%d" % k, "Read", {"file_path": path})
-    try:
-        data = open(path, "rb").read()
-        back("t-file-%d" % k, "[image]" if data[:4] == b"\x89PNG" or data[:3] == b"\xff\xd8\xff" else data[:300].decode("utf-8", "replace"))
-        said.append("read %s (%d bytes)" % (path.rsplit("/", 1)[-1], len(data)))
-    except OSError as e:
-        back("t-file-%d" % k, str(e))
-for k, task in enumerate(re.findall(r"^- task \"([^\"]+)\"", text, re.M)):
-    call("t-task-%d" % k, "mcp__plugin_kamar_kamar__get_task", {"id": task})
-    back("t-task-%d" % k, json.dumps({"id": task}))
-    said.append("read task %s with get_task" % task)
-answer = "I was shown %d image(s), " % len(images) + ", ".join(said) + "."
-out({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": answer}]}})
-out({"type": "result", "subtype": "success", "is_error": False, "result": "", "num_turns": 1, "total_cost_usd": 0.02})
-' "$session" ;;
-		*LIST*) tool t-ls ls; output t-ls "$(ls | tr '\n' ' ')"; say "Those are the files in $(pwd)."; ended ;;
-		*SKILL*)
-			# As Claude Code 2.1.327 loads a skill: its result, then its instructions and a reminder as messages of the
-			# user's that it marks isSynthetic and isMeta.
-			emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"tool_use","id":"t-skill","name":"Skill","input":{"skill":"greet"}}]}}'
-			emit '{"type":"user","session_id":"'$session'","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t-skill","content":"Launching skill: greet"}]}}'
-			emit '{"type":"user","session_id":"'$session'","parent_tool_use_id":null,"isSynthetic":true,"message":{"role":"user","content":[{"type":"text","text":"Base directory for this skill: '"$PWD"'/.claude/skills/greet\n\n# Greet\n\nSay hello to the user in one short sentence."}]}}'
-			emit '{"type":"user","session_id":"'$session'","parent_tool_use_id":null,"isMeta":true,"message":{"role":"user","content":"<system-reminder>A reminder Claude Code adds.</system-reminder>"}}'
-			say "Hello! The greet skill says hi."; ended ;;
-		*QUESTION*)
-			q='{"questions":[{"question":"Which file should I start with?","header":"Start","options":[{"label":"README.md (Recommended)","description":"Short, and the first thing people read"},{"label":"greet.sh","description":"The script: changing it needs a test"},{"label":"Neither","description":"Leave the repository as it is"}],"multiSelect":false}]}'
-			emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"tool_use","id":"t-ask","name":"AskUserQuestion","input":'"$q"'}]}}'
-			emit '{"type":"control_request","request_id":"ask-'$n'","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":'"$q"',"tool_use_id":"t-ask","requires_user_interaction":true}}'
-			IFS= read -r answer; printf '%s\n' "$answer" >> "$S/chat-$n"
-			chose=$(printf '%s' "$answer" | sed -n 's/.*"answers":{"[^"]*":"\([^"]*\)".*/\1/p')
-			case "$answer" in
-			*'"behavior":"allow"'*)
-				output t-ask "Your questions have been answered: Which file should I start with?=$chose. You can now continue with these answers in mind."
-				printf '%s\n' "$chose" > chat-chosen.txt
-				say "You chose $chose: I start with that." ;;
-			*) output t-ask "The user declined to answer." true; say "Then I wait for you." ;;
-			esac
-			ended ;;
-		*ASK*)
-			emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"tool_use","id":"t-touch","name":"Bash","input":{"command":"touch chat-made.txt","description":"Make chat-made.txt to try the permissions"}}]}}'
-			emit '{"type":"control_request","request_id":"perm-'$n'","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"touch chat-made.txt","description":"Make chat-made.txt to try the permissions"},"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"touch chat-made.txt"}],"behavior":"allow","destination":"localSettings"}],"tool_use_id":"t-touch"}}'
-			IFS= read -r answer; printf '%s\n' "$answer" >> "$S/chat-$n"
-			said=$(printf '%s' "$answer" | sed -n 's/.*"message":"\([^"]*\)".*/\1/p')
-			case "$answer" in
-			*'"behavior":"allow"'*) touch chat-made.txt; output t-touch ""; say "Made chat-made.txt." ;;
-			*) output t-touch "The user denied this. $said" true; say "I left it, as you said: $said" ;;
-			esac
-			ended ;;
-		*TOUR*)
-			# A turn with a bit of everything: it thinks, runs a command, reads, searches, edits, calls kamar and answers
-			# in markdown, written a little at a time.
-			js() { python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))'; }
-			call() { emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"tool_use","id":"'$1'","name":"'$2'","input":'"$3"'}]}}'; }
-			back() { emit '{"type":"user","session_id":"'$session'","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"'$1'","content":'"$2"',"is_error":false}]}}'; }
-			emit '{"type":"stream_event","session_id":"'$session'","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"The user wants a look at the repository. "}}}'
-			sleep 2
-			emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"thinking","thinking":"The user wants a look at the repository. I will list it, read greet.sh, look for where it says hello and make the greeting friendlier."}]}}'
-			call t-ls Bash '{"command":"ls -la","description":"List the files"}'; sleep 1; back t-ls "$(ls -la | js)"
-			call t-read Read '{"file_path":"'"$PWD"'/greet.sh"}'; back t-read "$(cat greet.sh 2>/dev/null | js)"
-			call t-grep Grep '{"pattern":"hello","path":"."}'; back t-grep "$(grep -rn hello . 2>/dev/null | head -5 | js)"
-			call t-edit Edit '{"file_path":"'"$PWD"'/greet.sh","old_string":"echo \"hello $1\"","new_string":"name=${1:-world}\necho \"hello, $name\""}'; back t-edit '"The file was updated."'
-			task=$(python3 -c 'import json,sys; print(list(json.load(open(sys.argv[1]))["tasks"].values())[0])' "$RUN/seed.json" 2>/dev/null)
-			call t-kamar mcp__plugin_kamar_kamar__get_task '{"id":"'"$task"'"}'; back t-kamar "$(printf '{"id":"%s"}' "$task" | js)"
-			for part in "**greet.sh** greets whoever comes first, and now says " "\`hello, world\` when nobody is named.\\n\\n" "1. It takes the name from \`\$1\`.\\n" "2. Without one, it falls back to \`world\`.\\n\\n" "| file | change |\\n|---|---|\\n| greet.sh | +2 −1 |"; do
-				emit '{"type":"stream_event","session_id":"'$session'","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"'"$part"'"}}}'
-				sleep 0.4
-			done
-			kept "**greet.sh** greets whoever comes first, and now says \`hello, world\` when nobody is named.\\n\\n1. It takes the name from \`\$1\`.\\n2. Without one, it falls back to \`world\`.\\n\\n| file | change |\\n|---|---|\\n| greet.sh | +2 −1 |"
-			emit '{"type":"result","subtype":"success","is_error":false,"result":"","session_id":"'$session'","num_turns":1,"total_cost_usd":0.42}' ;;
-		*DELEGATE*)
-			# As Claude Code 2.1.350 runs a subagent: what it does comes with the call that launched it in
-			# parent_tool_use_id. The subagent writes delegated.txt, and the agent itself adds a line to greet.sh.
-			under() { emit '{"type":"'$1'","session_id":"'$session'","parent_tool_use_id":"t-agent","message":{"role":"'$1'","content":['"$2"']}}'; }
-			emit '{"type":"assistant","session_id":"'$session'","parent_tool_use_id":null,"message":{"role":"assistant","content":[{"type":"tool_use","id":"t-agent","name":"Agent","input":{"description":"Write delegated.txt","subagent_type":"general-purpose","prompt":"Write delegated.txt with Bash"}}]}}'
-			under user '{"type":"text","text":"Write delegated.txt with Bash"}'
-			under assistant '{"type":"text","text":"I will write it with Bash."}'
-			under assistant '{"type":"tool_use","id":"t-under","name":"Bash","input":{"command":"echo delegated >> delegated.txt","description":"Write delegated.txt"}}'
-			sleep 1
-			echo delegated >> delegated.txt
-			under user '{"type":"tool_result","tool_use_id":"t-under","content":"","is_error":false}'
-			under assistant '{"type":"text","text":"Wrote delegated.txt."}'
-			output t-agent "Wrote delegated.txt."
-			tool t-line "echo '# reviewed' >> greet.sh"; echo '# reviewed' >> greet.sh; output t-line ""
-			say "The subagent wrote delegated.txt, and I added a line to greet.sh."; ended ;;
-		*APART*)
-			# As Claude Code 2.1.350 leaves a subagent in the background: the result of its call says it was launched, what
-			# it does comes after the turn too, and Claude Code starts a turn by itself once it ends.
-			apart() { emit '{"type":"'$1'","session_id":"'$session'","parent_tool_use_id":"t-apart","message":{"role":"'$1'","content":['"$2"']}}'; }
-			emit '{"type":"assistant","session_id":"'$session'","parent_tool_use_id":null,"message":{"role":"assistant","content":[{"type":"tool_use","id":"t-apart","name":"Agent","input":{"description":"Write apart.txt","subagent_type":"general-purpose","prompt":"Write apart.txt, a line at a time","run_in_background":true}}]}}'
-			emit '{"type":"system","subtype":"task_started","session_id":"'$session'","tool_use_id":"t-apart","task_type":"local_agent","is_backgrounded":true}'
-			output t-apart "Async agent launched successfully."
-			say "The subagent goes on in the background."; ended
-			(
-				i=0
-				while [ ! -e "$S/apart-ends" ]; do
-					sleep 2; i=$((i + 1)); echo "step $i" >> apart.txt
-					apart assistant '{"type":"text","text":"Wrote step '$i' of apart.txt."}'
-				done
-				emit '{"type":"system","subtype":"task_notification","session_id":"'$session'","tool_use_id":"t-apart","status":"completed","summary":"Wrote '$i' steps."}'
-				emit '{"type":"system","subtype":"init","session_id":"'$session'","model":"verify-kamar-double"}'
-				say "The subagent ended, after $i steps."; ended
-			) &
-			left=$! ;;
-		*SHOWCASE*)
-			# A turn to look at the thread with: it thinks, reads, searches, runs the tests and edits greet.sh, shows the
-			# tasks and the pull request the message names (running=<id> done=<id> pull=<repo>#<n>), and answers in
-			# markdown a few words at a time, with a pause between each, as Claude Code streams a long answer.
-			printf '%s' "$line" | python3 -c '
-import json, re, subprocess, sys, time
-line = json.loads(sys.stdin.read())
-s = sys.argv[1]
-content = line["message"]["content"]
-text = content if isinstance(content, str) else "".join(b.get("text", "") for b in content if b.get("type") == "text")
-out = lambda e: print(json.dumps(dict(e, session_id=s)), flush=True)
-said = lambda block: out({"type": "assistant", "message": {"role": "assistant", "content": [block]}})
-delta = lambda d: out({"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": d}})
-def call(i, name, args, result, pause=0.6):
-    said({"type": "tool_use", "id": i, "name": name, "input": args})
-    time.sleep(pause)
-    out({"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": i, "content": result, "is_error": False}]}})
-def run(cmd):
-    return subprocess.run(cmd, shell=True, capture_output=True, text=True).stdout
-def stream(words, pause):
-    for k in range(0, len(words), 3):
-        delta({"type": "text_delta", "text": "".join(words[k:k + 3])})
-        time.sleep(pause)
-    said({"type": "text", "text": "".join(words)})
-arg = lambda k: (re.search(k + r"=(\S+)", text) or [None, ""])[1]
-thought = "The user wants greet.sh to greet whoever is named, and the world when nobody is. I will read it and its test first, then change it and run the tests."
-for k in range(0, len(thought), 24):
-    delta({"type": "thinking_delta", "thinking": thought[k:k + 24]})
-    time.sleep(0.1)
-said({"type": "thinking", "thinking": thought})
-out({"type": "system", "subtype": "session_title", "title": "Greet whoever is named"})
-call("t-read-1", "Read", {"file_path": "greet.sh"}, run("cat greet.sh"))
-call("t-read-2", "Read", {"file_path": "test.sh"}, run("cat test.sh"))
-call("t-grep", "Grep", {"pattern": "hello", "path": "."}, run("grep -rn hello --exclude-dir=.git . | head -5"))
-stream(re.findall(r"\S+\s*", "The greeting is hard-coded. I will take the name from the first argument and fall back to the world. "), 0.15)
-open("greet.sh", "w").write("name=${1:-world}\necho \"hello, $name\"\necho\necho hello again\n")
-call("t-edit", "Edit", {"file_path": "greet.sh", "old_string": "echo hello", "new_string": "name=${1:-world}\necho \"hello, $name\""}, "The file greet.sh has been updated.")
-call("t-test", "Bash", {"command": "sh test.sh", "description": "Run the tests"}, run("sh test.sh 2>&1") or "ok", 1.5)
-if arg("running"):
-    call("t-running", "mcp__plugin_kamar_kamar__get_task", {"id": arg("running")}, json.dumps({"id": arg("running")}))
-if arg("done"):
-    call("t-done", "mcp__plugin_kamar_kamar__get_task", {"id": arg("done")}, json.dumps({"id": arg("done")}))
-if arg("pull"):
-    repo, n = arg("pull").rsplit("#", 1)
-    call("t-pull", "mcp__plugin_kamar_kamar__get_pull", {"repo": repo, "number": int(n)}, json.dumps({"pull": arg("pull")}))
-answer = """## What changed
-
-**greet.sh** now greets whoever is named, and the world when nobody is. The tests pass.
-
-- It takes the name from `$1`.
-- Without one, it falls back to `world`, so `sh greet.sh` says `hello, world`.
-- The task that greets in Spanish is still running, and the one that ended needs nothing from you.
-
-```sh
-name=${1:-world}
-echo "hello, $name"
-```
-
-| file | change |
-|---|---|
-| greet.sh | +2 −1 |
-
-> The pull request above is the one that brought the test in; it is open and its checks are green.
-
-If you want, I can make it greet in Spanish too once that task lands, or add a test for a name with spaces in it."""
-stream(re.findall(r"\S+\s*", answer), 0.25)
-out({"type": "result", "subtype": "success", "is_error": False, "result": "", "num_turns": 1, "total_cost_usd": 0.18, "usage": {"input_tokens": 41200, "output_tokens": 1830, "cache_read_input_tokens": 104000}})
-' "$session" ;;
-		*STREAM*)
-			# A long answer, written over about twenty seconds, to reload the page or open another in the middle of.
-			all=
-			for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-				emit '{"type":"stream_event","session_id":"'$session'","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Part '$i' of a long answer. "}}}'
-				all="${all}Part $i of a long answer. "
-				sleep 1
-			done
-			kept "$all"; ended ;;
-		*SLOW*)
-			emit '{"type":"stream_event","session_id":"'$session'","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Working on it"}}}'
-			IFS= read -r next; printf '%s\n' "$next" >> "$S/chat-$n"
-			case "$next" in
-			*'"interrupt"'*)
-				id=$(printf '%s' "$next" | sed 's/.*"request_id":"\([^"]*\)".*/\1/')
-				emit '{"type":"control_response","response":{"subtype":"success","request_id":"'$id'","response":{}}}'
-				emit '{"type":"user","session_id":"'$session'","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}}'
-				ended error_during_execution ;;
-			*) say "Done slowly."; ended ;;
-			esac ;;
-		*) say "Hello"; ended ;;
-		esac
-	done
-	[ -z "$left" ] || kill "$left" 2>/dev/null
-	exit 0 ;;
-esac
 case " $* " in
 *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > "$S/prompt-$n" ;;
 *) cat > "$S/prompt-$n" ;;
@@ -369,6 +134,12 @@ if grep -q "usage limit stopped your last run" "$S/prompt-$n" && [ -f "$S/limite
 	cp "$S/prompt-$(cat "$S/limited-$wt")" "$S/prompt-$n"
 fi
 result() { printf '{"type":"result","subtype":"success","is_error":false,"result":"%s","session_id":"double-%s","num_turns":1%s}\n' "$1" "$(basename "$PWD")" "$2"; }
+# Reading a repository to propose how to set it up, which only its schema tells apart, it takes a moment and proposes the demo's.
+if grep -q '"required":\["setup","gates","verify","notes"\]' "$S/args-$n"; then
+	sleep 2
+	result "proposed" ',"structured_output":{"setup":"sh setup.sh","verify":"Run sh greet.sh and read what it says.","gates":[{"name":"test","command":"sh test.sh","why":"The README runs it."},{"name":"greets","command":"sh greet.sh","why":"It has to say hello."}],"notes":"From the README of the demo."}'
+	exit 0
+fi
 grep -q '\[learn\]' "$S/prompt-$n" && touch "$S/learn-$wt"
 grep -q '\[learn-preference\]' "$S/prompt-$n" && touch "$S/prefers-$wt"
 grep -q '\[notes-used\]' "$S/prompt-$n" && touch "$S/notes-used-$wt"
@@ -442,77 +213,6 @@ if grep -q "you turn the issue into its task" "$S/prompt-$n" || grep -q "The use
 	fi
 	exit 0
 fi
-if grep -q "Prepare a review of the inbox" "$S/prompt-$n"; then
-	# As the reviewer of the inbox it decides what the prompt lists, in Spanish: the questions first with the task's own
-	# options, then releases, proposals and pull requests, three or more small ones of one author in a batch; and it
-	# puts each notice aside.
-	review=$(awk '
-	function esc(x) { gsub(/\\/, "\\\\", x); gsub(/"/, "\\\"", x); return x }
-	function opt(label, effect, does, answer, draft) { return "{\"label\":\"" esc(label) "\",\"effect\":\"" esc(effect) "\",\"does\":\"" does "\",\"answer\":" (answer + 0) ",\"draft\":\"" esc(draft) "\"}" }
-	function dec(ids, title, summary, why, unasked, facts, question, opts, rec) {
-		return "{\"items\":[" ids "],\"title\":\"" esc(title) "\",\"summary\":\"" esc(summary) "\",\"why\":\"" esc(why) "\",\"unasked\":\"" esc(unasked) "\",\"facts\":[" facts "],\"question\":\"" esc(question) "\",\"options\":[" opts "],\"recommended\":" rec "}"
-	}
-	/^\[[^]]+\] [a-z]+/ {
-		n++; id[n] = substr($0, 2, index($0, "] ") - 2); rest = substr($0, index($0, "] ") + 2)
-		kind[n] = rest; sub(/ .*/, "", kind[n]); sub(/:$/, "", kind[n])
-		t = rest; sub(/^[^"]*"/, "", t); sub(/".*/, "", t); title[n] = t
-		a = rest; if (a ~ /, by /) { sub(/.*, by /, "", a); sub(/,.*/, "", a); author[n] = a }
-		mine[n] = rest ~ /opened by one of kamar/; draft[n] = rest ~ /, a draft/
-		r = rest; sub(/^[a-z]+ in /, "", r); sub(/:.*/, "", r); repo[n] = r
-		next
-	}
-	n && /^[0-9]+ lines changed/ { lines[n] = $1 + 0; next }
-	n && /^High risks:/ { high[n] = 1; next }
-	n && /^It asks: / { q = $0; sub(/^It asks: /, "", q); ask[n] = q; next }
-	n && /^Its options:/ {
-		o = $0; sub(/^Its options: /, "", o)
-		if (o ~ /\(its asker would pick [0-9]+\)/) { p = o; sub(/.*would pick /, "", p); sub(/\).*/, "", p); picked[n] = p + 0; sub(/ \(its asker.*/, "", o) }
-		k = split(o, parts, / ?[0-9]+\. /); c = 0
-		for (j = 1; j <= k; j++) if (parts[j] != "") { c++; optl[n, c] = parts[j] }
-		nopts[n] = c; next
-	}
-	/^And kamar tells them this/ { notices = 1; next }
-	notices && /^- \(/ {
-		nk = $0; sub(/^- \(/, "", nk); sub(/\).*/, "", nk); tx = $0; sub(/^- \([^)]*\) /, "", tx); sub(/, [0-9]+[mhd] ago$/, "", tx)
-		ak = nk == "alone" ? "alone" : nk == "run" ? "running" : nk == "release" ? "shipped" : (nk == "failed" || nk == "stopped") ? "error" : "other"
-		if (na < 6) { na++; aside[na] = "{\"text\":\"" esc(tx) "\",\"kind\":\"" ak "\"}" }
-		next
-	}
-	/^Prepare a review/ { notices = 0 }
-	END {
-		out = ""
-		for (i = 1; i <= n; i++) if (kind[i] == "ask" || kind[i] == "task") {
-			opts = ""; rec = 1
-			if (nopts[i] > 0) {
-				for (j = 1; j <= nopts[i] && j <= 3; j++) { l = optl[i, j]; e = ""; if (index(l, ": ")) { e = substr(l, index(l, ": ") + 2); l = substr(l, 1, index(l, ": ") - 1) }
-					opts = opts (opts ? "," : "") opt(l, e, "answer", j, ""); if (j == picked[i]) rec = j }
-			} else opts = opt("Contestar", "Escribes la respuesta para su agente.", "reply", 0, "")
-			opts = opts "," opt("Dejarlo para luego", "Sigue esperando en la Bandeja.", "later", 0, "")
-			out = out (out ? "," : "") dec("\"" esc(id[i]) "\"", title[i], "La tarea se paró a preguntar: " ask[i], "Su agente no sigue hasta que contestes.", "", "", ask[i], opts, rec)
-		}
-		for (i = 1; i <= n; i++) if (kind[i] == "release")
-			out = out (out ? "," : "") dec("\"" esc(id[i]) "\"", "Próxima release de " repo[i], "Hay PRs mergeados que aún no han salido.", "Sacarla es cosa tuya.", "", "{\"text\":\"CI en verde\",\"tone\":\"good\"}", "¿La preparas?", opt("Prepararla yo", "Te quedas la release para sacarla.", "prepare", 0, "") "," opt("Verla", "Abre la próxima release.", "look", 0, "") "," opt("Dejarlo para luego", "Sigue esperando.", "later", 0, ""), 1)
-		for (i = 1; i <= n; i++) if (kind[i] == "proposal")
-			out = out (out ? "," : "") dec("\"" esc(id[i]) "\"", title[i], "Propone guardar una nota en el cerebro.", "Lo que entra en el cerebro lo apruebas tú.", "", "", "¿La guardo?", opt("Aprobar", "La nota entra en el cerebro.", "approve", 0, "") "," opt("Rechazar", "No se guarda nada.", "reject", 0, "") "," opt("Dejarlo para luego", "Sigue esperando.", "later", 0, ""), 1)
-		for (i = 1; i <= n; i++) if (kind[i] == "pull" && !mine[i] && !draft[i] && !high[i] && lines[i] <= 200 && author[i] != "") count[author[i]]++
-		for (i = 1; i <= n; i++) if (kind[i] == "pull" && !mine[i] && !draft[i] && !high[i] && lines[i] <= 200 && count[author[i]] >= 3 && !(author[i] in done)) {
-			done[author[i]] = 1; ids = ""; m = 0
-			for (j = 1; j <= n; j++) if (kind[j] == "pull" && author[j] == author[i] && !mine[j] && !draft[j] && !high[j] && lines[j] <= 200) { ids = ids (ids ? "," : "") "\"" esc(id[j]) "\""; m++; batched[j] = 1 }
-			out = out (out ? "," : "") dec(ids, "Arreglos pequeños de " author[i], m " PRs de pocas líneas, sin riesgos altos.", "Son de otra persona: no entran solos.", "", "{\"text\":\"Sin riesgos altos\",\"tone\":\"good\"},{\"text\":\"CI sin correr\",\"tone\":\"bad\"}", "¿Los mergeo los " m "?", opt("Mergear los " m, "Entran en main y salen en la próxima release.", "merge", 0, "") "," opt("Uno a uno", "Te los enseño por separado, cada uno con su pregunta.", "split", 0, "") "," opt("Pedir cambios a " author[i], "Borrador de comentario; solo se publica con tu OK.", "changes", 0, "Gracias por los arreglos. Antes de mergearlos, ¿puedes añadir una línea al README?") "," opt("Para luego", "Vuelven a la Bandeja como estaban.", "later", 0, ""), 1)
-		}
-		for (i = 1; i <= n; i++) if (kind[i] == "pull" && !batched[i]) {
-			if (draft[i]) opts = opt("Abrirlo", "Es un borrador: míralo en su página.", "look", 0, "") "," opt("Dejarlo para luego", "Sigue esperando.", "later", 0, "")
-			else opts = opt("Mergear", "Entra en main ahora.", "merge", 0, "") "," opt("Pedir cambios", mine[i] ? "Escribes qué cambiar y la tarea hace otra ronda." : "Borrador de comentario; solo se publica con tu OK.", "changes", 0, mine[i] ? "" : "Gracias. Antes de mergear, ¿puedes explicar el cambio en la descripción?") "," opt("Dejarlo para luego", "Vuelve a la Bandeja tal como estaba.", "later", 0, "")
-			out = out (out ? "," : "") dec("\"" esc(id[i]) "\"", title[i], mine[i] ? "Lo hizo una tarea de kamar." : "Un cambio de " author[i] ".", draft[i] ? "Aún es un borrador." : mine[i] ? "No cumple todo para entrar solo." : "Es de otra persona: no entra solo.", mine[i] ? "Eligió el texto del saludo." : "", "{\"text\":\"" lines[i] " líneas\",\"tone\":\"good\"}", draft[i] ? "¿Lo abres?" : "¿Lo mergeo?", opts, 1)
-		}
-		for (i = 1; i <= n; i++) if (kind[i] == "setup")
-			out = out (out ? "," : "") dec("\"" esc(id[i]) "\"", title[i], "Un agente propone cómo preparar y comprobar el repo.", "Cambia kamar.yaml.", "", "", "¿La aplico?", opt("Aplicar", "kamar se queda con su configuración.", "apply", 0, "") "," opt("Dejarlo para luego", "Sigue esperando.", "later", 0, ""), 1)
-		as = ""; for (i = 1; i <= na; i++) as = as (as ? "," : "") aside[i]
-		printf "{\"decisions\":[%s],\"aside\":[%s]}", out, as
-	}' "$S/prompt-$n")
-	result "reviewed the inbox" ',"structured_output":'"$review"
-	exit 0
-fi
 # As kamar's librarian it answers each of its asks from the notes the prompt gives: keys and a description for each
 # note, a map of one topic with every note, the notes on one subject merged into the first, a note of state rewritten
 # as a decision citing greet.sh, and that a note to review holds.
@@ -541,6 +241,41 @@ if grep -q "The note below tells how work stood" "$S/prompt-$n"; then
 	rewritten=$(awk '/^<note path=/{on=1; next} /^<\/note>$/{on=0} on' "$S/prompt-$n" |
 		awk '/^---$/{d++; if (d==2) print "sources:\n  - file:demo/greet.sh"} {if ($0 ~ /^kind:/) print "kind: decision"; else print}')
 	result "rewrote" ',"structured_output":{"verdict":"rewrite","note":"'"$(printf '%s' "$rewritten" | jsonstr)"'","summary":"The librarian double keeps it as a decision that cites greet.sh."}'
+	exit 0
+fi
+# Asked to put in order a note the user taught, it answers that it is of the same as the first note it was given whose text
+# has the first line of their words, whatever its case, and else gives it that line as its title, kind decision and the tag
+# taught. [unclear] in the words and agent/hold do as in a correction.
+if grep -q "The user taught their brain something" "$S/prompt-$n"; then
+	while [ -f "$S/hold" ]; do sleep 0.2; done
+	said=$(awk '/^<user>$/{on=1; next} /^<\/user>$/{exit} on' "$S/prompt-$n")
+	if printf '%s' "$said" | grep -q '\[unclear\]'; then
+		result "unclear" ',"structured_output":{"verdict":"unclear","why":"The double cannot tell what the words mean."}'
+		exit 0
+	fi
+	first=$(printf '%s\n' "$said" | awk 'NF{print; exit}' | cut -c1-120 | sed 's/[.]$//')
+	same=$(FIRST="$first" awk '/^<note path="/{p=$0; sub(/^<note path="/, "", p); sub(/">$/, "", p); next} /^<\/note>$/{p=""} p != "" && index(tolower($0), tolower(ENVIRON["FIRST"])){print p; exit}' "$S/prompt-$n")
+	if [ -n "$same" ]; then
+		result "same" ',"structured_output":{"verdict":"same","note":"'"$same"'"}'
+		exit 0
+	fi
+	line=$(printf '%s' "$first" | sed 's/\\/\\\\/g;s/"/\\"/g;s/\t/\\t/g')
+	result "ordered" ',"structured_output":{"verdict":"ordered","description":"'"$line"'","body":"'"$(printf '%s\n\nPut in order by the agent double.\n' "$said" | jsonstr)"'","kind":"decision","tags":["taught"]}'
+	exit 0
+fi
+# Asked to rewrite a note the user corrected, it says their words as the note's, over the text it had; when the words
+# say [unclear] it cannot tell what they mean, and while agent/hold exists it does not answer.
+if grep -q "The user corrected a note of their brain" "$S/prompt-$n"; then
+	while [ -f "$S/hold" ]; do sleep 0.2; done
+	said=$(awk '/^What the user said of it:/{on=1; next} on && NF' "$S/prompt-$n" | sed 's/^<[a-z]*>//;s/<\/[a-z]*>$//' | awk NF)
+	if printf '%s' "$said" | grep -q '\[unclear\]'; then
+		result "unclear" ',"structured_output":{"verdict":"unclear","why":"The double cannot tell what the words mean."}'
+		exit 0
+	fi
+	# jsonstr escapes nothing in a text of one line: the description is escaped here.
+	line=$(printf '%s\n' "$said" | head -n 1 | cut -c1-120 | sed 's/\\/\\\\/g;s/"/\\"/g;s/\t/\\t/g')
+	body=$(printf '%s\n\nWritten again by the agent double.\n' "$said")
+	result "rewritten" ',"structured_output":{"verdict":"rewritten","description":"'"$line"'","body":"'"$(printf '%s' "$body" | jsonstr)"'","kind":"pitfall","tags":["corrected"]}'
 	exit 0
 fi
 if grep -q "found what follows" "$S/prompt-$n"; then
@@ -589,11 +324,27 @@ if grep -q "ends with your report" "$S/prompt-$n"; then
 	if grep -q '\[issue\]' "$S/prompt-$n"; then
 		said="$said"'\n\nISSUES FOR LINEAR\n[{\"title\":\"Test what greet.sh prints\",\"body\":\"test.sh only checks that greet.sh runs.\\n\\nDone when test.sh fails if the greeting changes.\",\"labels\":[\"bug\",\"tests\"]}]'
 	fi
+	if grep -q '\[issues\]' "$S/prompt-$n"; then
+		one() { printf '{\\"title\\":\\"%s\\",\\"body\\":\\"%s\\",\\"labels\\":[%s]}' "$1" "$2" "$3"; }
+		said="$said"'\n\nISSUES FOR LINEAR\n['"$(one "Test what greet.sh prints" 'test.sh only checks that greet.sh runs. [slow]\\n\\nDone when test.sh fails if the greeting changes.' '\"bug\",\"tests\"'),$(one "Greet by name" 'greet.sh greets nobody in particular. [slow] [refused]' '\"tests\"'),$(one "Say goodbye too" 'greet.sh ends without a word. [slow] [lost]' ''),$(one "Drop the empty line" 'greet.sh prints an empty line between its greetings. [slow]' '\"polish\"'),$(one "Explain greet.sh in a README" 'There is no README. [slow]' '')"']'
+	fi
 	result "$said"
 	exit 0
 fi
 if [ -n "$KAMAR_EVIDENCE" ]; then
 	{ echo "\$ sh test.sh"; sh test.sh 2>&1; echo "exit $?"; } > "$KAMAR_EVIDENCE/double-test-$n.txt"
+fi
+# A task that comes with captures says in its prompt where they are: it opens each and says what it read, in agent/ and
+# in its evidence (features/ideas-and-issues.md). The prompt may be a line of stream-json, with its line ends escaped.
+if grep -q 'The task comes with these files' "$S/prompt-$n"; then
+	sed 's/\\n/\n/g' "$S/prompt-$n" | sed -n '/^The task comes with these files/,/^They are outside the repository/s/^- \(\/.*\)$/\1/p' | while IFS= read -r f; do
+		if [ -r "$f" ]; then
+			echo "read $f: $(wc -c < "$f") bytes, $(file -b --mime-type "$f"), sha256 $(sha256sum < "$f" | cut -d' ' -f1)"
+		else
+			echo "could not read $f"
+		fi
+	done > "$S/captures-$n"
+	[ -z "$KAMAR_EVIDENCE" ] || cp "$S/captures-$n" "$KAMAR_EVIDENCE/double-captures-$n.txt"
 fi
 asked="$S/asked-$(basename "$PWD")"
 if grep -q '\[ask\]' "$S/prompt-$n" && [ ! -f "$asked" ]; then

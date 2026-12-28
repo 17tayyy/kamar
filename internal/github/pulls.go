@@ -25,6 +25,8 @@ type Pull struct {
 	Created     time.Time  `json:"created"`
 	Updated     time.Time  `json:"updated"`
 	Merged      *time.Time `json:"merged,omitempty"`
+	// Closed is when it closed, merged or not; nil for one kamar has not read since it keeps it.
+	Closed *time.Time `json:"closed,omitempty"`
 }
 
 // Open reports whether the pull request still waits to be merged or closed.
@@ -62,6 +64,7 @@ type apiPull struct {
 	Created     time.Time  `json:"created_at"`
 	Updated     time.Time  `json:"updated_at"`
 	Merged      *time.Time `json:"merged_at"`
+	Closed      *time.Time `json:"closed_at"`
 }
 
 // Pulls lists a repository's pull requests updated since a time, open and closed, newest first, up to limit.
@@ -83,7 +86,7 @@ func (c Client) Pulls(ctx context.Context, r Repo, since time.Time, limit int) (
 			}
 			pulls = append(pulls, Pull{Number: a.Number, Title: a.Title, Body: a.Body, Author: a.User.Login, State: a.State, Draft: a.Draft,
 				Head: a.Head.Ref, HeadSHA: a.Head.SHA, Base: a.Base.Ref, BaseSHA: a.Base.SHA, URL: a.URL, MergeCommit: a.MergeCommit,
-				Created: a.Created, Updated: a.Updated, Merged: a.Merged})
+				Created: a.Created, Updated: a.Updated, Merged: a.Merged, Closed: a.Closed})
 		}
 		if len(batch) < 100 {
 			return pulls, nil

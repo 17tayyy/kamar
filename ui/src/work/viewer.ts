@@ -10,11 +10,6 @@ export function sequence(files: EvidenceFile[] | undefined): Media[] {
   return (files || []).filter((f): f is Media => f.kind === "image" || f.kind === "video");
 }
 
-// at is where the viewer opens to show name, or -1 when the round did not keep it as a photo or a video.
-export function at(seq: Media[], name: string): number {
-  return seq.findIndex((f) => f.name === name);
-}
-
 // pointed is the photos and videos of seq a point of when the task is done gives as its proof, in the order it gives them.
 export function pointed(seq: Media[], files: string[] | undefined): Media[] {
   const kept = new Map(seq.map((f) => [f.name, f]));

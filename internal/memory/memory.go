@@ -43,6 +43,14 @@ type Brain struct {
 	Use *config.NoteUse
 	// Doubts, when set, says why a note last written then is to review as it reaches a task: empty when it is not.
 	Doubts func(n *note.Note, written time.Time) string
+	// back, when set, is the note that what it writes takes back to an older version.
+	back *backTo
+}
+
+// backTo is a note that goes back to a version, by where it is: held is the correction that held at that version, or 0.
+type backTo struct {
+	path string
+	held int64
 }
 
 // Shelf is where notes live: the user's own, me, or a project's, with how many notes it has and has archived.

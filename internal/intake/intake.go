@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/address"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
@@ -269,8 +270,8 @@ func (l *Linear) Planned(ctx context.Context, id string) {
 // page is where the user opens a task, as the end of a sentence, or what to run when kamar has no address.
 func (l *Linear) page(id string) string {
 	if l.Address != nil {
-		if a := strings.TrimRight(strings.TrimSpace(l.Address()), "/"); a != "" {
-			return ": " + a + "/tasks/" + id
+		if page := address.Of(l.Address(), address.Task(id)); page != "" {
+			return ": " + page
 		}
 	}
 	return ", as `kamar task " + id + "` shows"

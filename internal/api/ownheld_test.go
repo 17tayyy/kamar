@@ -122,3 +122,46 @@ func TestTheServersAgentsRunWithTheAccountWhosePlanLetsThem(t *testing.T) {
 		}
 	}
 }
+
+// TestTheServersTasksStayWithTheirAccountWhileKamarCannotTellWhichHasTheMostRoom: they go to the account with the most
+// room, and kamar then fails to read the plans of the accounts.
+func TestTheServersTasksStayWithTheirAccountWhileKamarCannotTellWhichHasTheMostRoom(t *testing.T) {
+	k := setup(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	first, roomy := filepath.Join(home, ".claude-first"), filepath.Join(home, ".claude-roomy")
+	for _, dir := range []string{first, roomy} {
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", first)
+	k.s.Accounts = &account.Keeper{Data: t.TempDir(), Own: func() string { return "" }, Say: func(string) {}}
+	k.serverTells("~/.claude-first", signedIn("~/.claude-first", "server@example.com", used(0.60, 48*time.Hour)),
+		signedIn("~/.claude-roomy", "spare@example.com", used(0.10, 48*time.Hour)))
+	auto := account.MostRoom
+	if _, err := k.s.SetAccounts("", &auto, nil); err != nil {
+		t.Fatal(err)
+	}
+	if with := os.Getenv("CLAUDE_CONFIG_DIR"); with != roomy {
+		t.Fatalf("with the account with the most room the tasks run with %s", with)
+	}
+
+	if _, err := k.s.Store.DB().Exec(`ALTER TABLE account_usage RENAME TO away`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.s.tasksFolder(""); err == nil {
+		t.Fatal("kamar still reads the plans of the accounts")
+	}
+	for what, settle := range map[string]func(){
+		"on its own":                 k.s.SettleOwnTasks,
+		"before an agent of its own": func() { k.s.OwnHeld() },
+		"as Settings are changed":    func() { k.s.SetAccounts("", &auto, nil) },
+	} {
+		settle()
+		if with := os.Getenv("CLAUDE_CONFIG_DIR"); with != roomy {
+			t.Errorf("settled %s, the tasks went from %s to %s", what, roomy, with)
+			t.Setenv("CLAUDE_CONFIG_DIR", roomy)
+		}
+	}
+}

@@ -162,11 +162,11 @@ func (f *scheduleFlags) add(cmd *cobra.Command) {
 	cmd.Flags().IntVar(&f.monthly, "monthly", 0, "each month on this day, from 1 to 31")
 	cmd.Flags().StringVar(&f.at, "at", "", "with --weekly or --monthly, the time of day, as 09:00, in the time zone of kamar's settings")
 	cmd.Flags().StringVar(&f.every, "every", "", "every so many hours or days, as 6h or 2d")
-	cmd.Flags().BoolVar(&f.ask, "ask", false, "leave each task it makes waiting for your OK in the Inbox")
+	cmd.Flags().BoolVar(&f.ask, "ask", false, "leave each task it makes waiting for your OK on the board")
 	cmd.Flags().BoolVar(&f.auto, "auto", false, "have each task it makes start on its own, as an automatic task of the backlog does")
 	cmd.Flags().StringVar(&f.machine, "machine", "", `where its tasks run: "server", one of your computers, or "any" of them; empty for the one of the settings`)
 	cmd.Flags().BoolVar(&f.report, "report", false, "have each task it makes end with its agent's report, without gates nor a pull request; "+
-		"the issues it proposes wait for your OK in the Inbox (--report=false undoes it)")
+		"the issues it proposes wait for your OK on the board (--report=false undoes it)")
 	cmd.Flags().BoolVar(&f.off, "off", false, "keep it off until you turn it on")
 	cmd.MarkFlagsMutuallyExclusive("weekly", "monthly", "every")
 	cmd.MarkFlagsMutuallyExclusive("ask", "auto")
@@ -212,7 +212,7 @@ func newScheduleCmd() *cobra.Command {
 		Short: "Make, change, run or remove a scheduled task",
 		Long: `A scheduled task has kamar make a task on its own each time it comes due: each week on some days at a time,
 each month on a day at a time, or every so many hours or days, in the time zone of kamar's settings. Its task goes
-first in the backlog, and starts as an automatic task does or waits for your OK in the Inbox. While the task it made
+first in the backlog, and starts as an automatic task does or waits for your OK on the board. While the task it made
 last has not ended it makes none, and after kamar's server was off it runs once.
 
 On a computer connected to a kamar server with kamar worker connect, these change that server's scheduled tasks;

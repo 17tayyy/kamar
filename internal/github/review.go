@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -118,28 +119,11 @@ func (c Client) orApp(ctx context.Context, r Repo) (Client, bool) {
 	return Client{Token: app, API: c.API}, true
 }
 
-// Checks lists the check runs and commit statuses of a commit. The statuses it cannot read it leaves out.
+// Checks lists the check runs and commit statuses of a commit, every page of them up to checkPages. The statuses it
+// cannot read it leaves out.
 func (c Client) Checks(ctx context.Context, r Repo, sha string) ([]Check, error) {
-	out, _, err := c.checks(ctx, r, sha)
-	return out, err
-}
-
-// AllChecks lists them as Checks does, but fails when it cannot read the statuses either, for what must not miss one
-// that failed, such as a merge.
-func (c Client) AllChecks(ctx context.Context, r Repo, sha string) ([]Check, error) {
-	out, unread, err := c.checks(ctx, r, sha)
-	if err == nil {
-		err = unread
-	}
-	return out, err
-}
-
-// checks lists the check runs and commit statuses of a commit, every page of them, and says why it could not read the
-// statuses, or all of them.
-func (c Client) checks(ctx context.Context, r Repo, sha string) ([]Check, error, error) {
 	out := []Check{}
-	var unread error
-	for page, seen := 1, 0; ; page++ {
+	for page, seen := 1, 0; page <= checkPages; page++ {
 		var runs struct {
 			TotalCount int `json:"total_count"`
 			CheckRuns  []struct {
@@ -159,15 +143,15 @@ func (c Client) checks(ctx context.Context, r Repo, sha string) ([]Check, error,
 		path := fmt.Sprintf("/repos/%s/commits/%s/check-runs?per_page=100&page=%d", r, sha, page)
 		status, body, err := c.call(ctx, http.MethodGet, path, nil, &runs)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if status == http.StatusForbidden && page == 1 {
 			if app, ok := c.orApp(ctx, r); ok {
-				return app.checks(ctx, r, sha)
+				return app.Checks(ctx, r, sha)
 			}
 		}
 		if status != http.StatusOK {
-			return nil, nil, fmt.Errorf("github: reading the checks of %s@%s: %d %s", r, sha, status, strings.TrimSpace(body))
+			return nil, fmt.Errorf("github: reading the checks of %s@%s: %d %s", r, sha, status, strings.TrimSpace(body))
 		}
 		for _, cr := range runs.CheckRuns {
 			at := cr.CompletedAt
@@ -181,16 +165,10 @@ func (c Client) checks(ctx context.Context, r Repo, sha string) ([]Check, error,
 		if len(runs.CheckRuns) == 0 || seen >= runs.TotalCount {
 			break
 		}
-		if page == checkPages {
-			unread = fmt.Errorf("github: %s@%s has %d check runs, more than the %d kamar reads", r, sha, runs.TotalCount, seen)
-			break
-		}
 	}
-	failed := false
-	for page, seen := 1, 0; ; page++ {
+	for page, seen := 1, 0; page <= checkPages; page++ {
 		var combined struct {
-			State      string `json:"state"`
-			TotalCount int    `json:"total_count"`
+			TotalCount int `json:"total_count"`
 			Statuses   []struct {
 				Context   string    `json:"context"`
 				State     string    `json:"state"`
@@ -199,12 +177,8 @@ func (c Client) checks(ctx context.Context, r Repo, sha string) ([]Check, error,
 			} `json:"statuses"`
 		}
 		path := fmt.Sprintf("/repos/%s/commits/%s/status?per_page=100&page=%d", r, sha, page)
-		status, body, err := c.call(ctx, http.MethodGet, path, nil, &combined)
-		switch {
-		case err != nil:
-			return out, err, nil
-		case status != http.StatusOK:
-			return out, fmt.Errorf("github: reading the statuses of %s@%s: %d %s", r, sha, status, strings.TrimSpace(body)), nil
+		if status, _, err := c.call(ctx, http.MethodGet, path, nil, &combined); err != nil || status != http.StatusOK {
+			break
 		}
 		for _, st := range combined.Statuses {
 			ck := Check{Name: st.Context, Status: "completed", URL: st.TargetURL, At: st.UpdatedAt}
@@ -215,26 +189,15 @@ func (c Client) checks(ctx context.Context, r Repo, sha string) ([]Check, error,
 				ck.Conclusion = "success"
 			default:
 				ck.Conclusion = "failure"
-				failed = true
 			}
 			out = append(out, ck)
 		}
 		seen += len(combined.Statuses)
 		if len(combined.Statuses) == 0 || seen >= combined.TotalCount {
-			// GitHub sums them up too: a failure it counts that kamar did not read is one kamar cannot leave out.
-			if (combined.State == "failure" || combined.State == "error") && !failed && unread == nil {
-				unread = fmt.Errorf("github: a status of %s@%s failed that kamar did not read", r, sha)
-			}
-			break
-		}
-		if page == checkPages {
-			if unread == nil {
-				unread = fmt.Errorf("github: %s@%s has %d statuses, more than the %d kamar reads", r, sha, combined.TotalCount, seen)
-			}
 			break
 		}
 	}
-	return out, unread, nil
+	return out, nil
 }
 
 // Review is a review of a pull request.
@@ -346,24 +309,50 @@ func (c Client) Ready(ctx context.Context, r Repo, number int) error {
 	if err != nil {
 		return err
 	}
-	q := map[string]any{"query": `mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { isDraft } } }`,
-		"variables": map[string]string{"id": st.NodeID}}
+	return c.graph(ctx, fmt.Sprintf("marking %s#%d ready", r, number), st.NodeID,
+		`mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { isDraft } } }`, nil)
+}
+
+// Draft makes a pull request a draft again, by its node.
+func (c Client) Draft(ctx context.Context, r Repo, number int, node string) error {
+	return c.graph(ctx, fmt.Sprintf("making %s#%d a draft", r, number), node,
+		`mutation($id: ID!) { convertPullRequestToDraft(input: {pullRequestId: $id}) { pullRequest { isDraft } } }`, nil)
+}
+
+// ReviewDecision is what the reviews of a pull request amount to, by its node: APPROVED, CHANGES_REQUESTED or
+// REVIEW_REQUIRED, or nothing where its branch asks for none.
+func (c Client) ReviewDecision(ctx context.Context, node string) (string, error) {
 	var out struct {
+		Node struct {
+			ReviewDecision string `json:"reviewDecision"`
+		} `json:"node"`
+	}
+	err := c.graph(ctx, "reading the reviews it needs", node, `query($id: ID!) { node(id: $id) { ... on PullRequest { reviewDecision } } }`, &out)
+	return out.Node.ReviewDecision, err
+}
+
+// graph asks GraphQL about the node id, and reads the data it answers into data when there is one.
+func (c Client) graph(ctx context.Context, what, id, query string, data any) error {
+	var out struct {
+		Data   json.RawMessage `json:"data"`
 		Errors []struct {
 			Message string `json:"message"`
 		} `json:"errors"`
 	}
-	status, body, err := c.call(ctx, http.MethodPost, "/graphql", q, &out)
+	status, body, err := c.call(ctx, http.MethodPost, "/graphql", map[string]any{"query": query, "variables": map[string]string{"id": id}}, &out)
 	if err != nil {
 		return err
 	}
 	if status != http.StatusOK {
-		return fmt.Errorf("github: marking %s#%d ready: %d %s", r, number, status, message(body))
+		return fmt.Errorf("github: %s: %d %s", what, status, message(body))
 	}
 	if len(out.Errors) > 0 {
-		return fmt.Errorf("github: marking %s#%d ready: %s", r, number, out.Errors[0].Message)
+		return fmt.Errorf("github: %s: %s", what, out.Errors[0].Message)
 	}
-	return nil
+	if data == nil || len(out.Data) == 0 {
+		return nil
+	}
+	return json.Unmarshal(out.Data, data)
 }
 
 // Review leaves a review on a pull request: APPROVE, REQUEST_CHANGES or COMMENT, with a body.
@@ -396,6 +385,11 @@ func (c Client) Comment(ctx context.Context, r Repo, number int, text string) er
 
 // message is what GitHub says in an error's body, short.
 func message(body string) string {
+	// The name of a check comes between quotes of its own.
+	var said struct{ Message string }
+	if json.Unmarshal([]byte(body), &said) == nil && said.Message != "" {
+		return said.Message
+	}
 	if i := strings.Index(body, `"message":"`); i >= 0 {
 		rest := body[i+len(`"message":"`):]
 		if j := strings.Index(rest, `"`); j >= 0 {

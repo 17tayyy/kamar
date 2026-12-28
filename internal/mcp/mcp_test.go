@@ -300,6 +300,49 @@ func TestQueueingWorkOnlyForKamarsRepositories(t *testing.T) {
 	}
 }
 
+func TestAddTaskOfReportMakesATaskWithNoGatesNorPullRequest(t *testing.T) {
+	s, _ := world(t)
+	for _, c := range []struct{ more, note string }{
+		{`"start":true`, "serve runs it"},
+		{`"start_mode":"auto"`, "starts on its own"},
+		{`"pr":false`, "waits in the backlog"},
+	} {
+		var added struct {
+			ID, Note   string
+			ReportOnly bool `json:"report_only"`
+		}
+		callOK(t, s, "add_task", `{"repo":"api","task":"Compare the two pagers","report":true,`+c.more+`}`, &added)
+		task, err := s.Store.Get(added.ID)
+		if err != nil || !task.ReportOnly || task.WantsPR || len(task.Gates) != 0 || task.Text != "Compare the two pagers" {
+			t.Errorf("with %s the task is %+v, %v", c.more, task, err)
+		}
+		if !added.ReportOnly || !strings.Contains(added.Note, "ends with its agent's report") || !strings.Contains(added.Note, c.note) {
+			t.Errorf("with %s add_task says %+v", c.more, added)
+		}
+	}
+	before, _ := s.Store.List(100)
+	for more, want := range map[string]string{
+		`"pr":true`:            "a report opens no pull request",
+		`"issue":"ENG-1"`:      "name ENG-1 in the task's text",
+		`"issue":"acme/api#7"`: "a report does not carry out an issue",
+	} {
+		if text, failed := call(t, s, "add_task", `{"repo":"api","task":"Compare them","report":true,`+more+`}`); !failed || !strings.Contains(text, want) {
+			t.Errorf("a report with %s: %q, want %q", more, text, want)
+		}
+	}
+	if after, _ := s.Store.List(100); len(after) != len(before) {
+		t.Errorf("a report that was refused left a task: %d, then %d", len(before), len(after))
+	}
+	var plain struct {
+		ID, Note   string
+		ReportOnly bool `json:"report_only"`
+	}
+	callOK(t, s, "add_task", `{"repo":"api","task":"Review this and tell me"}`, &plain)
+	if task, _ := s.Store.Get(plain.ID); task.ReportOnly || !task.WantsPR || len(task.Gates) != 1 || plain.ReportOnly || strings.Contains(plain.Note, "report") {
+		t.Errorf("a task that says nothing of a report = %+v, %+v", task, plain)
+	}
+}
+
 // Without GitHub there is nowhere to open a pull request: a task that does not say wants none, and one that asks for
 // it keeps what it asked.
 func TestATaskWantsNoPullRequestWithoutGitHub(t *testing.T) {
@@ -364,7 +407,7 @@ func TestCancellingATaskThatWaitsForAPerson(t *testing.T) {
 	for _, state := range []store.State{store.NeedsHuman, store.Waiting} {
 		task, _ := s.Store.Add(store.Task{Source: src, Text: "Make it " + string(state)})
 		s.Store.Start(task.ID)
-		d, _ := json.Marshal(factory.ReviewerStop(4, "A reviewer found these problems:\n- [major] a.go:1: x\n"))
+		d, _ := json.Marshal(factory.ReviewerStop(4, "A reviewer found these problems:\n- [major] a.go:1: x\n", false))
 		report := `{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"NeedsHuman":true,"Why":"the reviewer still finds problems after 4 rounds","Decision":` + string(d) + `}`
 		if err := s.Store.Finish(task.ID, state, json.RawMessage(report), ""); err != nil {
 			t.Fatal(err)

@@ -80,10 +80,21 @@ func init() {
 
 type userKey struct{}
 type machineKey struct{}
+type kamarKey struct{}
 
 // AsUser marks a request as the user's own, from kamar's app, on the device named, rather than a session's.
 func AsUser(ctx context.Context, device string) context.Context {
 	return context.WithValue(WithMachine(ctx, device), userKey{}, true)
+}
+
+// AsKamar marks a request as kamar's own, with nobody asking for it: a task it has go on is not one the user did.
+func AsKamar(ctx context.Context) context.Context {
+	return context.WithValue(ctx, kamarKey{}, true)
+}
+
+func byKamar(ctx context.Context) bool {
+	alone, _ := ctx.Value(kamarKey{}).(bool)
+	return alone
 }
 
 // WithMachine names the computer a request comes from.
@@ -245,9 +256,76 @@ func (s *Server) branchOf(ctx context.Context, r config.Repo) string {
 	}
 	dir := repo.CloneDir(s.Data, r.Source)
 	if _, err := os.Stat(dir); err != nil {
-		return ""
+		// kamar clones a repository on its first task there: until then, one on this computer says it itself.
+		if !repo.IsCheckout(r.Source) {
+			return ""
+		}
+		dir = r.Source
 	}
-	return repo.DefaultBranchOf(ctx, dir)
+	s.mu.Lock()
+	b, ok := s.branches[dir]
+	s.mu.Unlock()
+	if ok && s.clock().Sub(b.read) < branchKept {
+		return b.name
+	}
+	b = mainBranch{name: repo.DefaultBranchOf(ctx, dir), read: s.clock()}
+	if ctx.Err() != nil {
+		return b.name
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.branches == nil {
+		s.branches = map[string]mainBranch{}
+	}
+	s.branches[dir] = b
+	return b.name
+}
+
+// mainBranch is the main branch of a clone, as git said it when it was read.
+type mainBranch struct {
+	name string
+	read time.Time
+}
+
+// branchKept is how long the main branch of a clone is taken from the last time git said it.
+const branchKept = 10 * time.Minute
+
+// sinceRelease are the pull requests of a repository that no release of rels, its releases with the newest first, carries
+// yet, as NextPulls picks them, with their texts if whole. It reads only those merged since the newest.
+func (s *Server) sinceRelease(name, branch string, rels []store.Release, whole bool) ([]store.Pull, error) {
+	if len(rels) == 0 {
+		pulls, err := s.Store.Pulls(name, false, 5000)
+		return NextPulls(pulls, rels, branch), err
+	}
+	refs := make([]store.PullRef, len(rels[0].Pulls))
+	for i, n := range rels[0].Pulls {
+		refs[i] = store.PullRef{Repo: name, Number: n}
+	}
+	last, err := s.Store.PullsNamed(refs)
+	if err != nil {
+		return nil, err
+	}
+	pulls, err := s.Store.PullsMergedSince(name, carriedUpTo(last, rels[0]), whole)
+	if err != nil {
+		return nil, err
+	}
+	// Those of the newest release tell NextPulls what came after it, and are in no next one.
+	return NextPulls(append(last, pulls...), rels, branch), nil
+}
+
+// carriedUpTo is when the last pull request a release carried merged, of pulls, or when the release was made when it
+// carried none of them.
+func carriedUpTo(pulls []store.Pull, r store.Release) time.Time {
+	var last time.Time
+	for _, p := range pulls {
+		if slices.Contains(r.Pulls, p.Pull.Number) && p.Pull.Merged != nil && p.Pull.Merged.After(last) {
+			last = *p.Pull.Merged
+		}
+	}
+	if last.IsZero() {
+		return r.At
+	}
+	return last
 }
 
 // NextPulls are the pull requests merged into branch, any branch when empty, that no release carries yet and that
@@ -262,17 +340,7 @@ func NextPulls(pulls []store.Pull, releases []store.Release, branch string) []st
 	}
 	var after time.Time
 	if len(releases) > 0 {
-		latest := releases[0]
-		after = latest.At
-		var last time.Time
-		for _, p := range pulls {
-			if slices.Contains(latest.Pulls, p.Pull.Number) && p.Pull.Merged != nil && p.Pull.Merged.After(last) {
-				last = *p.Pull.Merged
-			}
-		}
-		if !last.IsZero() {
-			after = last
-		}
+		after = carriedUpTo(pulls, releases[0])
 	}
 	var out []store.Pull
 	for _, p := range pulls {
@@ -474,23 +542,32 @@ func (s *Server) nextRelease(ctx context.Context, ref string) (nextReleaseView, 
 		}
 		return d
 	}
-	pulls, err := s.Store.Pulls(name, false, 5000)
+	pulls, err := s.sinceRelease(name, v.Branch, rels, true)
 	if err != nil {
 		return v, err
 	}
-	for _, p := range NextPulls(pulls, rels, v.Branch) {
-		np := nextPull{Number: p.Pull.Number, Title: p.Pull.Title, Author: p.Pull.Author, URL: p.Pull.URL, Task: p.TaskID, Merged: at(*p.Pull.Merged)}
+	var ids []string
+	for _, p := range pulls {
+		if p.TaskID != "" {
+			ids = append(ids, p.TaskID)
+		}
+	}
+	tasks, err := s.Store.TasksNamed(ids)
+	if err != nil {
+		return v, err
+	}
+	issues := make(map[string]string, len(tasks))
+	for _, t := range tasks {
+		issues[t.ID] = t.Issue
+	}
+	for _, p := range pulls {
+		np := nextPull{Number: p.Pull.Number, Title: p.Pull.Title, Author: p.Pull.Author, URL: p.Pull.URL, Task: p.TaskID, Issue: issues[p.TaskID], Merged: at(*p.Pull.Merged)}
 		if b, ok := brief(p); ok && b.Error == "" {
 			np.Summary, np.Why, np.Risks, np.Check = b.Summary, b.Why, b.Risks, b.Check
 			for _, c := range b.Changes {
 				if a := strings.TrimSpace(c.Area); a != "" && !slices.Contains(np.Areas, a) {
 					np.Areas = append(np.Areas, a)
 				}
-			}
-		}
-		if p.TaskID != "" {
-			if t, err := s.Store.Glance(p.TaskID); err == nil {
-				np.Issue = t.Issue
 			}
 		}
 		for _, sec := range Sections(p.Pull.Body, r.Release.Sections) {

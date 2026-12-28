@@ -21,7 +21,6 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/busy"
-	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
@@ -119,11 +118,11 @@ func newServeCmd() *cobra.Command {
 				return err
 			}
 			cfg.OnChange(func(c config.Config) { github.Use(c.GitHub.GitHub) })
-			// The branches of conversations in a folder go only to the repository on GitHub kamar noted of it.
+			// The branches of a folder go only to the repository on GitHub kamar noted of it.
 			if _, err := repos.NoteGitHub(cfg); err != nil {
 				say("noting the repositories on GitHub of kamar's folders: " + err.Error())
 			}
-			// When memory runs out, the kernel kills the agents, gates and conversations before kamar serve.
+			// When memory runs out, the kernel kills the agents and gates before kamar serve.
 			proc.SetOOMScore(func() int { return cfg.Get().OOMScoreAdj() })
 			e := k.exec(cfg, f)
 			e.Steer = true
@@ -161,10 +160,12 @@ func newServeCmd() *cobra.Command {
 				in.Finished(ctx, id)
 				st.Learned(ctx, id)
 				st.Reported(ctx, id)
+				st.Checks(ctx, id)
 			}
 			w.Exec.NotesFor = st.NotesFor
 			w.Exec.BrainFor = st.BrainFor
 			w.Exec.PreferencesFor = st.PreferencesFor
+			w.Exec.NoteWordsFor = st.NoteWordsFor
 			w.Exec.ShelvesFor = st.ShelvesFor
 			w.Exec.DecisionsFor = st.DecisionsFor
 			w.Exec.ShelfNotesFor = st.ShelfNotesFor
@@ -186,8 +187,8 @@ func newServeCmd() *cobra.Command {
 			apps.OnFinish, apps.OnStart, apps.NotesFor, apps.BrainFor = w.Exec.OnFinish, w.Exec.OnStart, st.NotesFor, st.BrainFor
 			apps.OnPlanned, apps.IssueFor = w.Exec.OnPlanned, w.Exec.IssueFor
 			apps.ShelvesFor, apps.DecisionsFor, apps.PreferencesFor = st.ShelvesFor, st.DecisionsFor, st.PreferencesFor
-			apps.ShelfNotesFor = st.ShelfNotesFor
-			accounts := chatAccounts(af.claude, k.data, func() string { return cfg.Get().Chat.ClaudeConfig },
+			apps.ShelfNotesFor, apps.NoteWordsFor = st.ShelfNotesFor, st.NoteWordsFor
+			accounts := claudeAccounts(af.claude, k.data, nil,
 				func(_ context.Context, r account.Report) ([]string, error) {
 					if err := apps.KeepAccount("", r); err != nil {
 						return nil, err
@@ -201,7 +202,7 @@ func newServeCmd() *cobra.Command {
 				return nil
 			}
 			apps.Accounts = accounts
-			accounts.SettleTasks(apps.TasksFolder())
+			apps.SettleOwnTasks()
 			w.Usage = apps.TasksUsage
 			w.ReadUsage = func(ctx context.Context) (agent.Usage, agent.Result, error) {
 				ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
@@ -209,12 +210,8 @@ func newServeCmd() *cobra.Command {
 				return apps.ReadUsage(ctx, f.Runner, filepath.Join(k.data, "usage"))
 			}
 			w.Blind = apps.UsageBlind
-			chats := &chat.Host{Binary: af.claude, Data: k.data, Account: accounts.Dir, Identity: f.Identity}
-			accounts.Moved = chats.Moved
-			apps.RunChats(chats)
-			here.chats, apps.Work = chats, here.work
-			defer chats.CloseAll()
-			wt := &watch.Watcher{Store: k.store, Factory: f, Config: cfg, GitHub: githubAccess(), Say: say, Closed: apps.PullClosed, Decisions: st.DecisionNotes,
+			apps.Work = here.work
+			wt := &watch.Watcher{Store: k.store, Factory: f, Config: cfg, GitHub: githubAccess(), Say: say, Closed: apps.PullClosed, Merged: apps.PullMerged, Decisions: st.DecisionNotes,
 				Briefed: apps.DecideAlone, Secrets: w.Exec.SecretsFor, Hosted: w.Exec.HostedFor, Work: here.work}
 			w.Stale, apps.Stale = wt.Stale, wt.Stale
 			// A round that brought its pull request up to date while it was merged is done before anything hears it ended.
@@ -225,7 +222,7 @@ func newServeCmd() *cobra.Command {
 			}
 			w.Exec.OnFinish, apps.OnFinish = settled, settled
 			apps.Revert = wt.Revert
-			apps.Notes, apps.Review = f.ReleaseNotes, f.ReviewInbox
+			apps.Notes = f.ReleaseNotes
 			guards := &guard.Runner{Store: k.store, Config: cfg.Get, GitHub: guard.GitHub(wt.GitHub), Pause: w.Pause, Say: say,
 				Secrets: k.secretsFor, Linear: commentOnLinear}
 			apps.Tools.Errors = guards
@@ -240,9 +237,9 @@ func newServeCmd() *cobra.Command {
 			}
 			apps.Memory = mem.state
 			auto := &queue.Autostart{Store: k.store, Settings: func() config.Autostart { return cfg.Get().Autostart }, Pause: w.Pause,
-				Agents: max(agents, 1), Say: say, Machine: func() string { return cfg.Get().Machine },
+				Agents: max(agents, 1), Say: say, Machine: func() string { return cfg.Get().Machine }, IssueTask: apps.IssueTask, HasRepo: apps.HasRepo,
 				Overlaps: func(id string) []factory.Overlap { return k.overlaps(id, watch.OverlapsAtStart) }}
-			apps.Autostart = auto
+			apps.Autostart, apps.Slots = auto, max(agents, 1)
 			apps.Holding = func() bool {
 				u, _, err := k.store.Usage()
 				if err != nil {
@@ -331,8 +328,12 @@ func newServeCmd() *cobra.Command {
 				up.Run(ctx)
 			}()
 			go up.Confirm(ctx, func(ctx context.Context) error { return answers(ctx, ln) })
-			st.LinearKey = linearKey
 			st.Held = apps.OwnHeld
+			go func() {
+				if err := st.ResumeIssues(ctx); err != nil {
+					fmt.Fprintln(cmd.ErrOrStderr(), "creating the issues left halfway:", err)
+				}
+			}()
 			kept := make(chan struct{})
 			go func() {
 				defer close(kept)
@@ -342,6 +343,11 @@ func newServeCmd() *cobra.Command {
 			go func() {
 				defer close(reviewed)
 				st.KeepReviewed(ctx, 2*time.Minute, time.Minute)
+			}()
+			rewritten := make(chan struct{})
+			go func() {
+				defer close(rewritten)
+				st.KeepRewritten(ctx, time.Minute)
 			}()
 			shelved := make(chan struct{})
 			go func() {
@@ -378,7 +384,7 @@ func newServeCmd() *cobra.Command {
 			accounted := make(chan struct{})
 			go func() {
 				defer close(accounted)
-				go keepTasksAccount(ctx, accounts, apps.TasksFolder)
+				go keepTasksAccount(ctx, apps.SettleOwnTasks)
 				go apps.KeepTokens(ctx, say)
 				accounts.Run(ctx)
 			}()
@@ -400,6 +406,7 @@ func newServeCmd() *cobra.Command {
 			wt.Wait()
 			<-kept
 			<-reviewed
+			<-rewritten
 			<-shelved
 			<-readied
 			<-alone
@@ -605,11 +612,10 @@ func answers(ctx context.Context, ln net.Listener) error {
 }
 
 // storeQueue is kamar's queue, for its updates: what runs on kamar's server itself are its own tasks and
-// conversations, and what work counts.
+// what work counts.
 type storeQueue struct {
-	s     *store.Store
-	work  *busy.Work
-	chats *chat.Host
+	s    *store.Store
+	work *busy.Work
 }
 
 func (q *storeQueue) Here() (map[string]int, error) {
@@ -623,11 +629,6 @@ func (q *storeQueue) Here() (map[string]int, error) {
 	}
 	if n > 0 {
 		here[upgrade.Tasks] = n
-	}
-	if q.chats != nil {
-		if n := q.chats.Busy(); n > 0 {
-			here[upgrade.Chats] = n
-		}
 	}
 	return here, nil
 }

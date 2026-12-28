@@ -1,14 +1,14 @@
-import { Crosshair, Maximize2, X } from "lucide-react";
+import { Crosshair } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Button } from "~/components/ui/button";
+import { field, focus, mainButton, plainButton } from "~/app/look";
 import { api, useData } from "~/data/api";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
-import { navigate } from "~/router";
 
 export interface Page {
   id: string;
   title: string;
+  // chat is the conversation of kamar's app it came from, which are gone.
   chat?: string;
   task?: string;
   version: number;
@@ -41,9 +41,7 @@ export function sealEnds(frame: string): number {
 }
 
 // PageView is a page an agent published, in a sandboxed frame of its own, with its versions and the user's comments.
-// beside says it is in the panel of a conversation shown beside another, whose button that closes the split takes the
-// top right.
-export function PageView({ id, onClose, whole, beside }: { id: string; onClose?: () => void; whole?: boolean; beside?: boolean }) {
+export function PageView({ id }: { id: string }) {
   const loaded = useData<Whole>(`/pages/${id}`);
   const [picked, setPicked] = useState(0);
   const [spot, setSpot] = useState("");
@@ -54,6 +52,7 @@ export function PageView({ id, onClose, whole, beside }: { id: string; onClose?:
   // often, and a newer address would load the frame anew.
   const frames = useRef(new Map<number, string>());
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const saidRef = useRef<HTMLSpanElement>(null);
   const [pointing, setPointing] = useState(false);
   // The page names the spot the user clicked once asked to, as kamar's script in it does; only its own frame counts.
   useEffect(() => {
@@ -66,6 +65,11 @@ export function PageView({ id, onClose, whole, beside }: { id: string; onClose?:
     addEventListener("message", heard);
     return () => removeEventListener("message", heard);
   }, []);
+  // What became of a comment stays in sight as the list above it grows.
+  const comments = loaded.data?.comments.length;
+  useEffect(() => {
+    if (said && comments) saidRef.current?.scrollIntoView({ block: "nearest" });
+  }, [said, comments]);
   const point = () => {
     const on = !pointing;
     setPointing(on);
@@ -74,7 +78,7 @@ export function PageView({ id, onClose, whole, beside }: { id: string; onClose?:
   const w = loaded.data;
   if (!w) {
     return (
-      <p className="p-6 text-muted-foreground text-sm" role="status">
+      <p className="p-6 text-app text-app-mut" role="status">
         {loaded.error ? String(loaded.error) : t("pages.loading")}
       </p>
     );
@@ -88,7 +92,7 @@ export function PageView({ id, onClose, whole, beside }: { id: string; onClose?:
     setSending(true);
     try {
       const r = await api<{ not_told?: string }>(`/pages/${id}/comments`, { version: shown.version, spot, text });
-      setSaid(t(r.not_told ? "pages.kept" : "pages.sent"));
+      setSaid(t(!r.not_told ? "pages.sent" : w.page.chat ? "pages.alone" : "pages.kept"));
       setText("");
       setSpot("");
       loaded.reload();
@@ -100,11 +104,11 @@ export function PageView({ id, onClose, whole, beside }: { id: string; onClose?:
   };
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-slot="page-view">
-      <header className={cn("flex h-12 shrink-0 items-center gap-2 border-b px-4", beside && "pe-12")}>
-        <h2 className="min-w-0 flex-1 truncate font-medium text-sm">{w.page.title}</h2>
+      <header className="flex h-12 shrink-0 items-center gap-2 border-app-line border-b px-5 phone:px-4">
+        <h2 className="min-w-0 flex-1 truncate font-semibold text-app phone:text-app-touch">{w.page.title}</h2>
         <select
           aria-label={t("pages.version", { n: shown.version })}
-          className="h-7 rounded-md border bg-background px-2 text-xs"
+          className={cn("h-7 rounded-app-badge border border-app-line bg-app-card px-2 text-app-sm phone:h-app-touch", focus)}
           onChange={(e) => setPicked(Number(e.target.value))}
           value={shown.version}
         >
@@ -115,16 +119,6 @@ export function PageView({ id, onClose, whole, beside }: { id: string; onClose?:
             </option>
           ))}
         </select>
-        {!whole && (
-          <Button aria-label={t("pages.whole")} onClick={() => navigate(`/pages/${id}`)} size="icon-sm" title={t("pages.whole")} variant="ghost-muted">
-            <Maximize2 />
-          </Button>
-        )}
-        {onClose && (
-          <Button aria-label={t("pages.close")} onClick={onClose} size="icon-sm" title={t("pages.close")} variant="ghost-muted">
-            <X />
-          </Button>
-        )}
       </header>
       <iframe
         className="min-h-0 w-full flex-1 border-0 bg-white"
@@ -136,16 +130,16 @@ export function PageView({ id, onClose, whole, beside }: { id: string; onClose?:
         src={frame}
         title={w.page.title}
       />
-      <section className="max-h-72 shrink-0 overflow-y-auto border-t px-4 py-3 text-sm">
-        <h3 className="mb-2 font-medium text-muted-foreground text-xs">{t("pages.comments")}</h3>
-        {!w.comments.length && <p className="mb-2 text-muted-foreground text-xs">{t("pages.noComments")}</p>}
+      <section className="max-h-72 shrink-0 overflow-y-auto border-app-line border-t px-5 py-3 text-app text-app-fg phone:px-4">
+        <h3 className="mb-2 font-semibold text-app-sm phone:text-app-touch">{t("pages.comments")}</h3>
+        {!w.comments.length && <p className="mb-2 text-app-mut">{t("pages.noComments")}</p>}
         <ul className="mb-3 flex flex-col gap-1.5">
           {w.comments.map((c) => (
-            <li className="rounded-md bg-muted px-2.5 py-1.5 text-xs" key={c.id}>
-              <span className="text-muted-foreground">
+            <li className="rounded-app-row bg-app-soft px-2.75 py-2" key={c.id}>
+              <span className="text-app-mut text-app-sm">
                 {t("pages.version", { n: c.version })} · {c.spot || t("pages.onAll")}
               </span>
-              <p className="whitespace-pre-wrap">{c.text}</p>
+              <p className="whitespace-pre-wrap wrap-anywhere">{c.text}</p>
             </li>
           ))}
         </ul>
@@ -153,29 +147,30 @@ export function PageView({ id, onClose, whole, beside }: { id: string; onClose?:
           <div className="flex gap-2">
             <input
               aria-label={t("pages.spot")}
-              className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs"
+              className={cn(field, "h-8 min-w-0 flex-1 py-0 phone:h-app-touch")}
               onChange={(e) => setSpot(e.target.value)}
               placeholder={t("pages.spot")}
               value={spot}
             />
-            <Button aria-pressed={pointing} data-slot="point" onClick={point} size="sm" title={t("pages.pointHint")} variant="outline">
+            <button
+              aria-pressed={pointing}
+              className={cn(plainButton, "aria-pressed:bg-app-sel", focus)}
+              data-slot="point"
+              onClick={point}
+              title={t("pages.pointHint")}
+              type="button"
+            >
               <Crosshair />
               {t(pointing ? "pages.pointing" : "pages.point")}
-            </Button>
+            </button>
           </div>
-          <textarea
-            aria-label={t("pages.say")}
-            className="min-h-16 rounded-md border bg-background px-2 py-1.5 text-xs"
-            onChange={(e) => setText(e.target.value)}
-            placeholder={t("pages.say")}
-            value={text}
-          />
+          <textarea aria-label={t("pages.say")} className={field} rows={3} onChange={(e) => setText(e.target.value)} placeholder={t("pages.say")} value={text} />
           <div className="flex items-center gap-3">
-            <Button disabled={sending || !text.trim()} onClick={() => void send()} size="sm">
+            <button className={cn(mainButton, focus)} disabled={sending || !text.trim()} onClick={() => void send()} type="button">
               {t("pages.send")}
-            </Button>
+            </button>
             {said && (
-              <span className="text-muted-foreground text-xs" role="status">
+              <span className="min-w-0 scroll-mb-4 wrap-anywhere text-app-mut text-app-sm" ref={saidRef} role="status">
                 {said}
               </span>
             )}

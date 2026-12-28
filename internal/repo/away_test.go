@@ -127,35 +127,6 @@ func TestAPushRefusedForWhatSomebodyPushedIsOutOfReachOfTheWorktreeToo(t *testin
 	})
 }
 
-func TestTheBaseAReplayMovesToIsFetchedOutOfReachOfTheWorktree(t *testing.T) {
-	both(t, func(t *testing.T, onGitHub bool) {
-		ctx := context.Background()
-		c, w, bare, address := trapped(t, onGitHub)
-		merged := run(t, w.Dir, "git", "rev-parse", "HEAD")
-		commitIn(t, w.Dir, "more.txt")
-		// main squashed the first commit.
-		other := filepath.Join(t.TempDir(), "other")
-		run(t, bare, "git", "clone", "--quiet", "--branch", "main", bare, other)
-		tip := commitIn(t, other, "task.txt")
-		run(t, other, "git", "push", "--quiet", "origin", "main")
-		trap := repotest.Set(t, w.Dir, address)
-		err := w.FetchBase(ctx, address, pushToken, "main")
-		if err != nil {
-			t.Errorf("FetchBase = %v", err)
-		}
-		if got := run(t, w.Dir, "git", "rev-parse", "refs/remotes/origin/main"); got != tip {
-			t.Errorf("origin/main is at %s, not at %s", got, tip)
-		}
-		trap.Check(t, pushToken, says(err), c.Dir, w.Dir, os.Getenv("TMPDIR"))
-		if err := w.Replay(ctx, "main", merged, Identity{Name: "Ada", Email: "ada@example.com"}); err != nil {
-			t.Errorf("Replay = %v", err)
-		}
-		if got := run(t, w.Dir, "git", "log", "--format=%s", "refs/remotes/origin/main..kamar/t1"); got != "add more.txt" {
-			t.Errorf("over main the branch has %q", got)
-		}
-	})
-}
-
 func TestACloneIsFetchedOutOfReachOfTheConfigurationItsWorktreesShare(t *testing.T) {
 	ctx := context.Background()
 	c, w, bare, address := trapped(t, true)
@@ -251,7 +222,7 @@ func TestABranchOfAShallowFolderIsPushed(t *testing.T) {
 	}
 	tip := commitIn(t, src, "third.txt")
 	run(t, src, "git", "push", "--quiet", bare, "main")
-	if err := w.FetchBase(ctx, bare, "", "main"); err != nil {
+	if err := (Clone{Dir: folder}).Fetch(ctx, bare, "", "+refs/heads/main:refs/remotes/origin/main"); err != nil {
 		t.Fatal(err)
 	}
 	if got := run(t, w.Dir, "git", "log", "-1", "--format=%H", "refs/remotes/origin/main"); got != tip {
@@ -294,8 +265,8 @@ func TestABranchOfAPartialCloneIsPushedAndItsBaseFetched(t *testing.T) {
 		change(2)
 		run(t, folder, "git", "fetch", "--quiet", "origin")
 		tip := change(3)
-		if err := w.FetchBase(ctx, address, pushToken, "main"); err != nil {
-			t.Fatalf("FetchBase = %v", err)
+		if err := (Clone{Dir: folder}).Fetch(ctx, address, pushToken, "+refs/heads/main:refs/remotes/origin/main"); err != nil {
+			t.Fatalf("Fetch = %v", err)
 		}
 		if got := run(t, w.Dir, "git", "rev-parse", "refs/remotes/origin/main"); got != tip {
 			t.Errorf("origin/main is at %s, not at %s", got, tip)
