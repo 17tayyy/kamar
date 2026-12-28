@@ -9,7 +9,7 @@ to go on or what to change.
 - `ask-board` shows the waiting question in its card, with its options.
 - `ask-panel` shows the question in the task beside the board, with the options and the field to answer it.
 - `answer-send` sends the answer: the task is queued again, where it ran, and once the next round runs the answer
-  shows in Rounds as what the user told the agent.
+  shows in Session as what the user told the agent.
 - `go-on` tells a stopped or done task how to go on, from the same box.
 - `answer-mcp` answers with the MCP tool `answer_task`.
 
@@ -52,11 +52,12 @@ Preconditions:
 - A seeded task has a report but no worktree: once answered it is queued, taken where it ran, and fails with
   `the task's worktree is gone`. That is kamar's answer for a removed worktree, not a fault of the journey; the full
   round trip, answer included, is [the worker journey](./worker-end-to-end.md)'s.
-- The answer shows in Rounds only once the next round ran, attached to that round.
+- The answer shows in Session, `/?work=<id>&tab=session`, only once the next round ran, at the start of that round.
 - Each of these journeys spends the seeded task it answers: pick an option, answer in words and answer by MCP need a
   waiting task each, so launch again between them or use a task of the worker journey.
 - Going on with the seeded `needs_human` task races the server: it runs with `--agents 1` and nothing else queued, so
   the task is `queued` for well under a second and then `failed`. Do not assert `queued`; read the server log.
 - The double asks only when the task's text has `[ask]`, once per worktree.
 - The send button stays disabled until the box has text; `Control+Enter` in the box sends too.
-- Answering an `asks` task with no worker running leaves it queued for `verify-worker`, which the page says.
+- Answering an `asks` task with no worker running leaves it queued for `verify-worker`, which its card on the
+  board says.

@@ -26,7 +26,8 @@ holds the same way. The app has the buttons for all of it ([brain.md](./brain.md
   preference takes something in, and not with `audience: sessions`: the rest of `me` reaches no task.
 - What the user said of a note: `GET /api/wong/words?path=<path>`, or every note's without `path`: the words, when, and
   for a correction `waiting` (with `held` when it is for the plan), `rewriting`, `done` or `failed` (with `why`).
-- What a task learned against it: dropped with the reason `corregida` or `olvidada`, on the task's page. A note merged
+- What a task learned against it: dropped with the reason `corregida` or `olvidada`, in «What it has learned» of the
+  task beside the board. A note merged
   with the forgotten one counts as bringing it back. So it goes too when the user corrects the note while what the task
   learned waits for the reviewer of the notes, a change to it or a new note on its subject, also when the task goes on
   after and says the same again.

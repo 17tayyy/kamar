@@ -6,7 +6,7 @@ plan is full, and once the plan frees the same run goes on in its session, in th
 
 ## Sub-features
 
-- `plan-wait` has the task, still running, say «Waiting for the plan until 15:00» on its card in Work and on its page.
+- `plan-wait` has the task, still running, say «Waits for the plan until 15:00» on its card of the board and beside it.
 - `plan-usage` has the plan's usage reach the server as soon as the run is stopped, from the server or a worker.
 - `plan-goes-on` has the same round go on in its session once the plan frees, and the task end done in one round.
 

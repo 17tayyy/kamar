@@ -7,7 +7,7 @@ computer and ends done; then its pull request is opened from the computer that r
 ## Sub-features
 
 - `worker-connect` connects a computer with the command the server gives, and the server lists it online.
-- `worker-claim` has the worker take a task meant for it, and the task page say where it runs.
+- `worker-claim` has the worker take a task meant for it, and the task, beside the board, say where it runs.
 - `worker-ask` has the task wait for the user with the agent's question.
 - `worker-resume` has the answer reach the same worktree on the worker, for a second round.
 - `worker-done` ends the task done, with gates passed and the review approved, as the server records.
@@ -16,9 +16,11 @@ computer and ends done; then its pull request is opened from the computer that r
 
 ## How to get to it (user POV)
 
-- Settings, Computers, to connect a computer; then `kamar worker` on it.
-- A new task, or a task's Start, with the computer chosen in the machine picker; `add_task` with `machine`.
-- The task's page, to follow it and answer.
+- Settings › Computers, to connect a computer; then `kamar worker` on it.
+- An issue of kamar's own, opened beside the board (`/?work=issue:kamar:<ref>`), with the computer chosen in its list
+  `[data-picks="Computer"]` before it starts; «Move to another computer», `[data-does=move]`, in the menu of a card; or
+  `add_task` with `machine`.
+- The task beside the board, `/?work=<id>`, to follow it and answer.
 - `kamar worker drain` on the computer.
 
 ## Driving it with verify-kamar

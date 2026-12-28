@@ -10,7 +10,8 @@ nobody uses and those that fail, and `kamar check` has a note that confused a ta
 
 - The learn run: the notes the task was given, by path, and the answer's `notes_used`, kept in the report as `Served`.
 - The reviewer: a finding's `note`, the note it repeats.
-- The brain in the app: a note's page says in Use how often it helped, went unused, confused and was read.
+- The brain in the app: a note's panel says in «More details», `[data-more]`, how often it helped, went unused, confused
+  and was read.
 - The MCP tools: `read_note`'s `utility`, with its score and why it confused; `get_metrics` with `brain`, each shelf's
   `serving`, `confusing` and `ignored`.
 - The brain's page, by `[data-brain-by]`: «The most useful», with how often each helped; «Not used», those no work had lately and
@@ -22,8 +23,8 @@ nobody uses and those that fail, and `kamar check` has a note that confused a ta
 
 ## How to get to it (user POV)
 
-Turn on learning in Settings; let tasks that are given notes run; open a note in the brain, or its page at
-`/brain?by=useful`; run `kamar check`.
+Turn on learning in Settings; let tasks that are given notes run; open a note in the brain, or the brain's
+page at `/brain?by=useful`; run `kamar check`.
 
 ## Driving it with verify-kamar
 
