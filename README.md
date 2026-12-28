@@ -66,14 +66,14 @@ kamar demo
 ```
 
 Check that this computer has what kamar needs. What fails says how to fix it; a warning is something kamar works
-without, as GitHub until you connect it:
+without, such as GitHub until you connect it:
 
 ```sh
 kamar doctor
 ```
 
-Add a repository of yours. kamar reads its files, proposes the checks that will judge each change, and saves them once
-you say yes. Run them there once, to see that they pass:
+Add a repository of yours. kamar reads its files, proposes how to set up a copy and the checks that will judge each
+change, and saves them once you say yes. It does not run them: run each check there yourself, to see that it passes:
 
 ```sh
 kamar init ~/code/shop

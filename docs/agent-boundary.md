@@ -19,7 +19,8 @@ bubblewrap directly where the model would not run the command.
   bubblewrap and socat on the computer, per-task caches for the toolchains, and Write and Edit permission rules with
   paths, because the sandbox only covers the Bash tool.
 - A secret that names its hosts in `kamar.yaml` no longer reaches the task: it gets a marker, and a proxy of kamar's
-  puts the value in. The others still arrive in the environment ([Secrets the agent cannot read](security.md#secrets-the-agent-cannot-read)).
+  puts the value in. The others still arrive in the environment
+  ([Secrets the agent cannot read](security.md#secrets-the-agent-cannot-read)).
 - The sandbox does not cover the gates and the setup, which kamar runs itself on code the agent wrote, with the
   task's secrets and full network.
 - Docker does not fit in the sandbox. Opening the Docker socket to it gives the agent the whole computer: a folder
