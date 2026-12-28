@@ -53,16 +53,16 @@ test("what the user did asks at once also for a list that waits for its pace", a
 });
 
 test("what nothing shows is not asked for", async () => {
-  const { live, asked } = kamar({ "/chats": [] });
-  const stop = live.watch("/chats", 2_000, () => {});
+  const { live, asked } = kamar({ "/tasks": [] });
+  const stop = live.watch("/tasks", 2_000, () => {});
   await vi.advanceTimersByTimeAsync(0);
   live.take({ type: "changed" });
   stop();
   live.take({ type: "changed" });
   await vi.advanceTimersByTimeAsync(60_000);
-  expect(asked("/chats")).toBe(1);
-  live.watch("/chats", 2_000, () => {});
-  expect(asked("/chats")).toBe(2);
+  expect(asked("/tasks")).toBe(1);
+  live.watch("/tasks", 2_000, () => {});
+  expect(asked("/tasks")).toBe(2);
 });
 
 test("a hidden page asks for nothing until it is seen again", async () => {
@@ -96,24 +96,6 @@ test("an answer that says the same wakes nobody", async () => {
   live.take({ type: "changed" });
   await vi.advanceTimersByTimeAsync(5_000);
   expect(changed).toHaveBeenCalledTimes(2);
-});
-
-test("the tool a chat uses changes its row without a request", async () => {
-  const { live, asked } = kamar({
-    "/chats?limit=100": [
-      { id: "a", tool: "Read" },
-      { id: "b", tool: "" },
-    ],
-  });
-  live.watch("/chats?limit=100", 2_000, () => {});
-  await vi.advanceTimersByTimeAsync(0);
-  live.take({ type: "chat", data: { id: "a", tool: "Bash" } });
-  expect(live.get("/chats?limit=100").data).toEqual([
-    { id: "a", tool: "Bash" },
-    { id: "b", tool: "" },
-  ]);
-  await vi.advanceTimersByTimeAsync(60_000);
-  expect(asked("/chats?limit=100")).toBe(1);
 });
 
 test("a failure keeps what was shown, says why and tries again", async () => {

@@ -665,7 +665,7 @@ test("the search finds the issues of GitHub and Linear too, each as its task whe
   };
   await look("box");
   const hits = [...document.querySelectorAll('[role="option"]')];
-  expect(hits.slice(0, 3).map((o) => o.textContent)).toEqual(["A box takenblog · Running", "Inbox: the most it readsSettings · General", "A search boxIssue acme/blog#57"]);
+  expect(hits.slice(0, 3).map((o) => o.textContent)).toEqual(["A box takenblog · Running", "A search boxIssue acme/blog#57", "Box the feesIssue BAN-9"]);
   await click(hits.find((o) => o.textContent === "Box the feesIssue BAN-9"));
   expect(location.search).toBe("?work=issue:linear:BAN-9");
   answers["/tasks"] = [];
@@ -678,22 +678,22 @@ test("the row chosen in the search stays under the Enter when Linear answers lat
   Object.assign(answers, { "/search": { items: [] }, "/tasks": [], "/pulls": [], "/memory/notes": [], "/schedules": [], "/guards": [] });
   delete answers["/search?kind=linear&q=inbox"];
   let answer = () => {};
-  const late = new Promise<Response>((done) => (answer = () => done(Response.json({ items: [{ kind: "linear", ref: "BAN-9", title: "An inbox for the fees", state: "Todo" }] }))));
+  const late = new Promise<Response>((done) => (answer = () => done(Response.json({ items: [{ kind: "linear", ref: "BAN-9", title: "Files for the fees", state: "Todo" }] }))));
   const now = fetch;
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => (url.includes("kind=linear") ? late : now(url, init)));
   await open();
   await key("/");
   const field = $('[role="combobox"]')!;
-  await type(field, "inbox");
+  await type(field, "files");
   await settle(200);
   const rows = () => [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent + (o.getAttribute("aria-selected") === "true" ? " <" : ""));
   const before = rows();
-  expect(before[0]).toMatch(/^Inbox.* <$/);
+  expect(before[0]).toMatch(/^Files that come closed.* <$/);
   await act(async () => answer());
   await settle();
-  expect(rows()).toEqual([...before, "An inbox for the feesIssue BAN-9"]);
+  expect(rows()).toEqual([...before, "Files for the feesIssue BAN-9"]);
   await act(async () => void field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
-  expect(location.pathname + location.search + location.hash).toBe("/?settings=general#opt-inbox_review-max");
+  expect(location.pathname + location.search + location.hash).toBe("/?settings=general#opt-generated");
 });
 
 test("a phone has the ideas in a tab of their own, whose menu opens with a long press", async () => {

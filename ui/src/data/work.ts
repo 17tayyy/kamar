@@ -75,7 +75,7 @@ export interface TaskLine {
   scheduled?: { id: string; name?: string };
   // guard is the guard that made it, when one did.
   guard?: { id: string; name?: string };
-  // chat is the conversation whose agent made it, if one did.
+  // chat is the conversation of kamar's app, which are gone, whose agent made it, if one did.
   chat?: string;
 }
 
@@ -292,15 +292,15 @@ export interface Machine {
   settings?: { slots: number; memory: string; own_slots?: boolean; own_memory?: boolean };
   // going_back says that what Settings said was forgotten and it has yet to say how it runs by its own file.
   going_back?: boolean;
-  // chats is the Claude account its conversations run with; folder is empty while it is that of its tasks.
+  // chats is the Claude account the sessions the user opens on it from the Claude app run with; folder is empty while it is that of its tasks.
   chats?: { folder?: string; signed_in: boolean; email?: string; problem?: string; takes: boolean };
-  // accounts are the Claude accounts it has signed in to, and which its tasks and conversations run with.
+  // accounts are the Claude accounts it has signed in to, and which its tasks and those sessions run with.
   accounts?: Accounts;
 }
 
 // Accounts are the Claude accounts of a computer, or of kamar's server: tasks is what Settings name for its tasks, a
 // folder or "auto" for the one with the most room, none when they leave them to the computer; chats the folder they
-// name for its conversations, empty while they go with the account of the tasks; next the folder its tasks go to from
+// name for the sessions the user opens there from the Claude app, empty while they go with the account of the tasks; next the folder its tasks go to from
 // their next step, and in_use the one they run with now. takes says kamar there can be told to move them, and login
 // is how signing in to another account goes there.
 export interface Accounts {
@@ -827,9 +827,7 @@ export interface Part {
 }
 
 export interface LiveEvent {
-  // chat says the tool a conversation's Claude Code uses now, in data, without anything else changing; inbox-review
-  // that the review of the inbox with the key in data is kept.
-  type: "hello" | "changed" | "board" | "agent" | "notify" | "chat" | "inbox-review";
+  type: "hello" | "changed" | "board" | "agent" | "notify";
   data?: any;
 }
 

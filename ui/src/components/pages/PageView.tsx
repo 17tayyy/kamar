@@ -9,6 +9,7 @@ import { navigate } from "~/router";
 export interface Page {
   id: string;
   title: string;
+  // chat is the conversation of kamar's app it came from, which are gone.
   chat?: string;
   task?: string;
   version: number;
@@ -88,7 +89,7 @@ export function PageView({ id, onClose, whole, beside }: { id: string; onClose?:
     setSending(true);
     try {
       const r = await api<{ not_told?: string }>(`/pages/${id}/comments`, { version: shown.version, spot, text });
-      setSaid(t(r.not_told ? "pages.kept" : "pages.sent"));
+      setSaid(t(!r.not_told ? "pages.sent" : w.page.chat ? "pages.alone" : "pages.kept"));
       setText("");
       setSpot("");
       loaded.reload();

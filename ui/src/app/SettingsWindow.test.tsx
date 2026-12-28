@@ -193,7 +193,6 @@ test.each([
   ["/settings/notifications#opt-notify-off-tasks", "/?settings=notices#opt-notify-on-question"],
   ["/settings/notifications#opt-notify-off-guards", "/?settings=notices#opt-notify-on-other_guards"],
   ["/settings/notifications#opt-notify-off-proposals", "/?settings=notices#opt-notify-on-proposals"],
-  ["/settings/notifications#opt-notify-off-chats", "/?settings=notices#opt-notify-on-chats"],
   ["/settings/notifications#opt-notify-off-releases", "/?settings=notices#opt-notify-on-releases"],
   ["/settings/devices", "/?settings=devices"],
   ["/settings/github", "/?settings=connections/github"],
@@ -311,8 +310,8 @@ test("a reload leaves the window as it was over the page, with its filter and it
 
 test("the search finds each setting by its name or its phrase, the folded ones too, and projects and keys by their name", async () => {
   await open("/pulls?settings=auto");
-  await find("stops after");
-  expect(hits()).toEqual(["chat.idle"]);
+  await find("waits for its work to end");
+  expect(hits()).toEqual(["update.machine_hold"]);
   await find("whose diff");
   expect(hits()).toEqual(["generated"]);
   await find("payments_key");
@@ -344,12 +343,12 @@ test("the search finds each setting by its name or its phrase, the folded ones t
 test("the search of the app finds them too, and opens them over the page", async () => {
   await open("/pulls");
   await key("/");
-  await type($<HTMLInputElement>('[role="combobox"]')!, "stops after");
+  await type($<HTMLInputElement>('[role="combobox"]')!, "waits for its work to end");
   await settle(220);
-  await click(all('[role="option"]').find((o) => o.textContent!.includes("Stops after"))!);
+  await click(all('[role="option"]').find((o) => o.textContent!.includes("Waits for its work"))!);
   await settle(20);
-  expect(at()).toBe("/pulls?settings=general#opt-chat-idle");
-  expect($('[data-row="chat-idle"]')!.dataset.marked).toBe("");
+  expect(at()).toBe("/pulls?settings=general#opt-update-machine_hold");
+  expect($('[data-row="update-machine_hold"]')!.dataset.marked).toBe("");
 });
 
 test("a section that is pressed, or a setting the search of the app opens, takes the place of what was found", async () => {
@@ -368,12 +367,12 @@ test("a section that is pressed, or a setting the search of the app opens, takes
   const fromTheApp = async () => {
     await find("theme");
     await key("k", document.activeElement!, { ctrlKey: true });
-    await type($<HTMLInputElement>('[role="combobox"]')!, "stops after");
+    await type($<HTMLInputElement>('[role="combobox"]')!, "waits for its work to end");
     await settle(220);
-    await click(all('[role="option"]').find((o) => o.textContent!.includes("Stops after"))!);
+    await click(all('[role="option"]').find((o) => o.textContent!.includes("Waits for its work"))!);
     await settle(20);
-    expect([heading(), hits(), at()]).toEqual(["General", [], "/pulls?settings=general#opt-chat-idle"]);
-    expect($('[data-row="chat-idle"]')!.dataset.marked).toBe("");
+    expect([heading(), hits(), at()]).toEqual(["General", [], "/pulls?settings=general#opt-update-machine_hold"]);
+    expect($('[data-row="update-machine_hold"]')!.dataset.marked).toBe("");
   };
   await fromTheApp();
   await fromTheApp();
@@ -426,11 +425,11 @@ test("what a setting came with is said as its list says it", async () => {
 
 test("a fold says how many settings it has and how many are not as kamar comes", async () => {
   await open("/?settings=general");
-  expect($("[data-fold]")!.textContent).toContain("5 settings · 1 changed");
+  expect($("[data-fold]")!.textContent).toContain("2 settings · 1 changed");
   expect($('[data-row="file"]')).toBeNull();
   await click($("[data-fold]"));
   expect($('[data-row="file"]')!.textContent).toContain("~/.config/kamar/kamar.yaml");
-  expect($('[data-row="chat-idle"] [data-says="default"]')!.textContent).toBe("As kamar comes: 30m");
+  expect($('[data-row="update-machine_hold"] [data-says="default"]')!.textContent).toBe("As kamar comes: 30m");
   await click($('[data-section="auto"]'));
   expect($("[data-fold]")!.textContent).toContain("1 setting · all as kamar comes");
   expect($('[data-row="pauses"]')!.textContent).toContain("90 % of five hours · 80 % of the week");

@@ -479,6 +479,7 @@ test("one that is off says as its own only what is not set here, which counts on
 });
 
 test("where what is new goes, and what is automatic while its computer is off, are chosen there", async () => {
+  now.computers.machines[0].accounts!.known.push(teamAccount);
   await open("/?settings=computers");
   expect($(`${row("machine")} button`)!.textContent).toBe("Any with room");
   await choose("machine", "desk");
@@ -491,9 +492,9 @@ test("where what is new goes, and what is automatic while its computer is off, a
   expect(all("[data-folded] [data-row]").map((r) => r.dataset.row)).toEqual(["memory", "ready_every", "oom_score_adj"]);
   await click('[data-section="accounts"]');
   await click("[data-fold]");
-  expect(all("[data-folded] [data-row]").map((r) => r.dataset.row)).toEqual(["chat-claude_config", "chats-desk"]);
-  await choose("chat-claude_config", "team@example.com");
-  expect(said("/machines/accounts")).toEqual([{ name: "", chats: "~/.claude-team" }]);
+  expect(all("[data-folded] [data-row]").map((r) => r.dataset.row)).toEqual(["chats-desk"]);
+  await choose("chats-desk", "team@example.com");
+  expect(said("/machines/accounts")).toEqual([{ name: "desk", chats: "~/.claude-team" }]);
 });
 
 test("with only the server there is no order, and another can be connected", async () => {
@@ -516,10 +517,9 @@ test("the addresses of before and an alert open their section, with the accounts
     return at();
   };
   expect(await opens("/settings/computers#opt-claude_config")).toBe("/?settings=accounts#opt-claude_config");
-  expect(await opens("/settings/computers#opt-chat-claude_config")).toBe("/?settings=accounts#opt-chat-claude_config");
-  // What is folded opens for the one that is asked for.
-  expect($(row("chat-claude_config"))).not.toBeNull();
   expect(await opens("/settings/computers#opt-memory")).toBe("/?settings=computers#opt-memory");
+  // What is folded opens for the one that is asked for.
+  expect($(row("memory"))).not.toBeNull();
   expect(await opens("/settings/factory#opt-autostart-fallback")).toBe("/?settings=computers#opt-autostart-fallback");
 });
 

@@ -126,7 +126,6 @@ export class Live {
   take(e: LiveEvent) {
     if (e.type === "changed") this.changed();
     else if (e.type === "board") this.boardMoved();
-    else if (e.type === "chat") this.tool(e.data as { id?: string; tool?: string } | undefined);
   }
 
   // changed marks every list as old. With now, as after the events stopped for a while, none waits for its pace.
@@ -197,20 +196,6 @@ export class Live {
     }
     list.loading = false;
     if (list.stale) this.plan(path, list);
-  }
-
-  // tool puts the tool a conversation uses now in the lists that have it, which changes nothing else of them.
-  private tool(now?: { id?: string; tool?: string }) {
-    if (!now?.id) return;
-    for (const [path, list] of this.lists) {
-      if (!path.startsWith("/chats") || !Array.isArray(list.state.data)) continue;
-      const chats = list.state.data as { id: string; tool?: string }[];
-      if (!chats.some((c) => c.id === now.id && c.tool !== now.tool)) continue;
-      const data = chats.map((c) => (c.id === now.id ? { ...c, tool: now.tool } : c));
-      list.text = textOf(data);
-      list.answered = data;
-      this.set(list, { ...list.state, data });
-    }
   }
 
   private set(list: List, state: Loaded) {

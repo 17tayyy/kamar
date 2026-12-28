@@ -22,7 +22,7 @@ check them with `kamar tasks` there and deploy with `FORCE=1`.
 
 ## Memory
 
-On the server, the agents and conversations run with `oom_score_adj: 500`, so that when memory runs out the
+On the server, the agents run with `oom_score_adj: 500`, so that when memory runs out the
 kernel kills them before kamar serve, and so do they on your computers. With `memory: 4G` in `kamar.yaml`, or
 in Settings, Computers, the agents, setups and checks of the server's tasks share at most that much, in the
 slice of the systemd user manager of kamar's user, which `sudo loginctl enable-linger <user>` keeps running
@@ -49,16 +49,16 @@ Either way it installs only what comes after the version that runs. A release do
 for Windows, which a server on `main` offers. `repo`, `branch` (of the builds), `every` and `wait` change
 where and how often it looks.
 
-It waits only for what a restart of `kamar serve` cuts: the tasks and the conversations that run on the server
-itself, and what the server is doing, such as a merge, a publication or a summary. The tasks of your computers
-go on there while it restarts and report to it once it answers, so they hold nothing, and your computers keep
-taking tasks all along. When something still runs on the server after `wait` (30m by default), the server
-starts no task or conversation of its own, saying why, for up to `max_hold` (15m by default, also in Settings,
-General); past that it goes on, and the update waits until nothing runs there. It cuts nothing. The `status`
-tool of `kamar mcp` says which version waits, for what, and since when the server is held. Then it downloads
-the new version, checks it against its `SHA256SUMS` and that its kamar says the version expected, puts `dist/`
-in the data folder and the new kamar in place of its own program, keeping the one before as `<program>.prev`,
-and runs it in its stead. The new kamar lets the server start its own tasks again once it answers.
+It waits only for what a restart of `kamar serve` cuts: the tasks that run on the server itself, and what
+the server is doing, such as a merge, a publication or a summary. The tasks of your computers go on there
+while it restarts and report to it once it answers, so they hold nothing, and your computers keep taking
+tasks all along. When something still runs on the server after `wait` (30m by default), the server starts no
+task of its own, saying why, for up to `max_hold` (15m by default, also in Settings, General); past that it
+goes on, and the update waits until nothing runs there. It cuts nothing. The `status` tool of `kamar mcp`
+says which version waits, for what, and since when the server is held. Then it downloads the new version,
+checks it against its `SHA256SUMS` and that its kamar says the version expected, puts `dist/` in the data
+folder and the new kamar in place of its own program, keeping the one before as `<program>.prev`, and runs
+it in its stead. The new kamar lets the server start its own tasks again once it answers.
 
 Your computers follow it. One whose kamar is older than the server's, on a system the server has kamar for,
 takes no new tasks, also on the first time it asks after starting: it ends those it runs, updates and goes on.

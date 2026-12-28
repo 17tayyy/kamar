@@ -96,7 +96,7 @@ export function choiceName(key: string, value: string): string {
   if (key === "notify.release.day") return value === "off" ? t("notify.releaseNever") : dayName(value, "long");
   if (key === "pull_decisions.kinds") return named("pd.kind." + value, value);
   if (/^agents\..+\.effort$/.test(key)) return named("effort." + value, value);
-  return key === "chat.permission" ? named("chat.mode." + value, value) : value;
+  return value;
 }
 
 // valueName is how the list of a setting says one of its values.

@@ -103,11 +103,12 @@ export function settingsDouble(): SettingsData {
       settings: [
         one("strange.language", "text", "", "Language kamar writes in", "The language of what kamar writes for you.", { max: 40 }),
         one("strange.zone", "text", "Europe/Madrid", "Time zone", "The time zone of the hours you set.", { form: "zone" }),
-        one("chat.idle", "duration", "45m", "Stops after", "How long Claude Code waits for you. Your next message starts it.", { folded, default: "30m", min: "1m" }),
-        one("chat.permission", "one_of", "auto", "Permissions of a new conversation", "The mode it starts with.", { folded, options: ["auto", "manual", "plan"] }),
-        one("chat.dictation", "yes_no", true, "Dictation", "A microphone to say the message.", { folded }),
+        one("update.machine_hold", "duration", "45m", "Waits for its work", "How long a computer waits for its work to end before it updates.", {
+          folded,
+          default: "30m",
+          min: "1m",
+        }),
         one("generated", "list", ["**/go.sum"], "Files that come closed", "The globs of the files whose diff comes closed.", { folded, max: 200 }),
-        one("inbox_review.max", "number", 40, "Inbox: the most it reads", "What is past it stays out.", { folded, whole: true, min: 1, max: 150 }),
       ],
       update: { version: "v1.4.0", on: true, channel: "releases", repo: "acme/kamar", branch: "main", max_hold: "15m" },
       windows: { version: "1.4.0" },
@@ -222,10 +223,7 @@ export function settingsDouble(): SettingsData {
     },
     accounts: {
       folded_changed: 0,
-      settings: [
-        one("claude_config", "text", "", "Claude account of the server's tasks", "The folder they run with.", { form: "folder", options: ["auto"] }),
-        one("chat.claude_config", "text", "", "Claude account of the server's chats", "The folder the conversations run with.", { folded, form: "folder" }),
-      ],
+      settings: [one("claude_config", "text", "", "Claude account of the server's tasks", "The folder they run with.", { form: "folder", options: ["auto"] })],
     },
     computers: computersDouble(),
   };

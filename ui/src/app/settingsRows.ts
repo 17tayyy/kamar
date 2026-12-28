@@ -97,8 +97,6 @@ const folds: Record<Catalogued, [Key | undefined, string[]][]> = {
   general: [
     ["set.g.changes", ["fold_lines", "generated", "live_changes."]],
     ["set.g.updates", ["update."]],
-    ["set.g.chat", ["chat."]],
-    ["set.g.review", ["inbox_review."]],
     ["set.g.file", ["file"]],
   ],
   agents: [
@@ -112,7 +110,7 @@ const folds: Record<Catalogued, [Key | undefined, string[]][]> = {
     ["set.g.elsewhere", ["notify.webhook.", "notify.desktop."]],
     ["set.g.contact", ["notify.contact"]],
   ],
-  accounts: [["set.a.chats", ["chat.claude_config"]]],
+  accounts: [],
   computers: [
     ["set.g.server", ["memory"]],
     ["set.g.fine", ["ready_every", "oom_score_adj"]],

@@ -23,7 +23,7 @@ import { focus, iconButton, mainButton, plainButton, row as barRow, touchButton 
 import { ProjectMark } from "./ProjectMark";
 import { choiceName, Control, isWide, valueName } from "./SettingsFields";
 import { Projects, projectOpen } from "./Projects";
-import { ChatAccounts, ChatsOf, chatWheres, ClaudeAccounts } from "./SettingsAccounts";
+import { ChatAccounts, chatWheres, ClaudeAccounts } from "./SettingsAccounts";
 import { Connect, Machines, OneComputer, Order } from "./SettingsComputers";
 import { Connections, GitHub, Linear, Trackers } from "./SettingsConnections";
 import { Devices } from "./SettingsDevices";
@@ -325,7 +325,7 @@ function Top({ now, connection }: { now: SettingsData["connections"]; connection
 function SectionRows({ data, section, connection, fresh, seek }: { data: SettingsData; section: Catalogued; connection?: Connection; fresh: boolean; seek: number }) {
   const { groups, folded } = section === "connections" && !connection ? { groups: [], folded: [] } : rowsOf(data, section, connection);
   const hidden = folded.flatMap((g) => g.rows).flatMap((r) => r.setting ?? []);
-  // The account of the conversations of each computer goes folded with that of the server.
+  // The account of the sessions the user opens on each computer from the Claude app goes folded.
   const chats = section === "accounts" ? chatWheres(data.computers) : [];
   const n = hidden.length + chats.length;
   const changed = hidden.filter((s) => s.changed).length + chats.filter((w) => w.accounts.chats).length;
@@ -346,7 +346,7 @@ function SectionRows({ data, section, connection, fresh, seek }: { data: Setting
           <Connect />
         </>
       )}
-      {folded.length > 0 && (
+      {folded.length + chats.length > 0 && (
         <Fold changed={changed} n={n} open={open} setOpen={setOpen}>
           {folded.map((g) => (
             <Rows data={data} group={g} key={g.title ?? ""} section={section} />
@@ -403,8 +403,6 @@ function SetRow({ row, data, section }: { row: Row; data: SettingsData; section:
   const wide = isWide(s);
   const off = !!s && needs[s.key]?.(data) === false;
   const [from, name] = (s && sources[s.key]) || [];
-  const server = data.computers.server.accounts;
-  const chatsOfServer = s?.key === "chat.claude_config" && server?.known.length ? { name: "", online: true, accounts: server } : undefined;
   const missing = from && (section === "agents" || section === "auto") && data[section].sources[from].state === "missing";
   return (
     <SetLine
@@ -436,8 +434,6 @@ function SetRow({ row, data, section }: { row: Row; data: SettingsData; section:
         <Hidden label={row.label} s={s} secret={data.notices.settings.find((o) => o.key === "notify.webhook.secret")} />
       ) : s.computers ? (
         <OneComputer now={data.computers} s={s} />
-      ) : chatsOfServer ? (
-        <ChatsOf w={chatsOfServer} />
       ) : (
         <Control s={s} />
       )}
