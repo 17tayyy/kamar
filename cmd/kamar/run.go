@@ -178,7 +178,7 @@ func startsText(start store.Start, after []string) string {
 	case store.Auto:
 		how = "starting on its own"
 	case store.Ask:
-		how = "waiting for your OK in the Inbox"
+		how = "waiting for your OK on the board"
 	}
 	if len(after) > 0 {
 		how += " after " + strings.Join(after, ", ")

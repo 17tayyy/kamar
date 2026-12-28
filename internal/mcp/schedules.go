@@ -27,10 +27,10 @@ var scheduleProps = map[string]any{
 	"at":    str("With week or month, the time of day, as 09:00, in the time zone of kamar's settings."),
 	"every": str("With every, how often: hours or days, such as 6h or 2d."),
 	"start": enum("How each task it makes starts: auto, as an automatic task of the backlog does once the factory works alone, "+
-		"there is room and the plan allows it; or ask, which leaves it in the backlog with a decision in the user's Inbox, to start it or not.", "auto", "ask"),
+		"there is room and the plan allows it; or ask, which leaves it in the backlog and waits for the user on the board, to start it or not.", "auto", "ask"),
 	"machine": str("Where its tasks run: \"server\" for kamar's server, the name of one of the user's computers, or \"any\" for the first of them that can take each; empty for the one kamar's settings give."),
 	"report": boolean("Whether each task it makes ends with its agent's report instead of a change: it only reads the repository, runs no gates " +
-		"and opens no pull request, and the issues its report proposes, in Linear or on GitHub, wait for the user's approval in the Inbox. Default false."),
+		"and opens no pull request, and the issues its report proposes, in Linear or on GitHub, wait for the user's approval on the board. Default false."),
 	"on": boolean("Whether it runs when it comes due. Default true."),
 }
 

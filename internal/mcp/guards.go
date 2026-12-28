@@ -23,7 +23,7 @@ var guardProps = map[string]any{
 	"repos": list("The repositories it looks at, as owner/name; none for every repository of kamar's. An errors guard takes one, " +
 		"the repository the tasks of its errors work on, whose secrets hold the tracker's token."),
 	"start": enum("What it does: auto makes a task that starts as an automatic task of the backlog does; ask makes one that waits for the "+
-		"user's OK in the Inbox; notify only tells, in the Inbox and by push. A ci guard runs the failed jobs again once before it makes a task, "+
+		"user's OK on the board; notify only tells, by push. A ci guard runs the failed jobs again once before it makes a task, "+
 		"unless it only tells. A stale_pulls guard only tells.", "auto", "ask", "notify"),
 	"cap": integer(fmt.Sprintf("The most tasks it makes a day in each repository, from 1 to %d; past it, a ci guard tells with no task, and an errors "+
 		"guard keeps what comes for when the cap allows. Default 1 for ci and 3 for errors.", store.MaxGuardCap)),
@@ -67,7 +67,7 @@ func init() {
 			Description: "Have kamar act on its own when something happens: the CI of main going red (it runs the failed jobs again once, " +
 				"and makes the task to fix it if they fail again), an error in an error tracker that is new, came back after it was resolved, or bursts (a task that investigates it without changing anything and ends with its report and a decision on what kamar does with it; " +
 				"new errors first seen within minutes of each other are one incident, which one task investigates), " +
-				"or someone else's pull request sitting idle (a notice in the Inbox with kamar's brief). Each goes off once for the same thing. Only when the user asks.",
+				"or someone else's pull request sitting idle (a notice with kamar's brief). Each goes off once for the same thing. Only when the user asks.",
 			InputSchema: object([]string{"name", "kind"}, guardProps),
 			Annotations: writes,
 			run:         addGuard,
@@ -456,7 +456,7 @@ func deleteGuard(ctx context.Context, s *Server, args json.RawMessage) (any, err
 	return map[string]any{"id": g.ID, "removed": true}, nil
 }
 
-// guardNotice is a time a guard went off in the last week, as the Inbox tells it.
+// guardNotice is a time a guard went off in the last week, as the user is told of it.
 type guardNotice struct {
 	guardRunView
 	Guard string `json:"guard"`

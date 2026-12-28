@@ -193,7 +193,7 @@ func TestNotifyingTheUser(t *testing.T) {
 	events := next(func(e Event) bool { return e.Type == "notify" })
 	last := events[len(events)-1]
 	data, _ := json.Marshal(last.Data)
-	if !strings.Contains(string(data), `"title":"Strange proposes 2 pieces of work"`) || !strings.Contains(string(data), `"body":"The cache is slow"`) ||
+	if !strings.Contains(string(data), `"title":"kamar proposes 2 pieces of work"`) || !strings.Contains(string(data), `"body":"The cache is slow"`) ||
 		!strings.Contains(string(data), `"looking":true`) || !strings.Contains(string(data), `"url":"/?work=wait:proposal:`) {
 		t.Errorf("the app heard %s", data)
 	}
@@ -213,7 +213,7 @@ func TestNotifyingTheUser(t *testing.T) {
 	k.s.Store.Propose(store.Proposal{Why: "## Notes\n\n**Two** notes [learned](https://x).", Items: []store.Item{{Kind: store.ItemTask, Task: "Write it"}}})
 	k.s.lookForNews(ctx)
 	got = ps.take()
-	if len(got) != 1 || got[0].Title != "Strange propone un trabajo" || got[0].Body != "Notes Two notes learned." {
+	if len(got) != 1 || got[0].Title != "kamar propone un trabajo" || got[0].Body != "Notes Two notes learned." {
 		t.Fatalf("with tasks off, the device got %+v", got)
 	}
 

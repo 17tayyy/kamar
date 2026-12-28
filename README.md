@@ -166,7 +166,7 @@ notify:
   main or done with no pull request, its computer has a free slot and the plan is below
   `--pause-5h` and `--pause-week`; the backlog's order, which you drag in Work, says which
   goes first, and if a task it goes after fails or is cancelled it goes back to manual and
-  the Inbox tells you. `kamar add --start auto --after <id>` makes one, and
+  kamar tells you. `kamar add --start auto --after <id>` makes one, and
   `kamar start-mode <id>` changes one already in the backlog, and `kamar edit <id> --task` what
   it asks. `kamar start <id>`
   starts one, `kamar add` queues a task at once, `kamar tasks` and `kamar task <id>` show how
@@ -185,12 +185,12 @@ notify:
 - Work that repeats can be scheduled: each week on some days at a time, each month on a day
   at a time, or every so many hours or days, in the time zone of Settings. Each time it
   comes due kamar makes its task first in the backlog, and first in the queue once started;
-  it starts on its own as an automatic task does, or waits for your OK in the Inbox. While
+  it starts on its own as an automatic task does, or waits for your OK on the board. While
   the task it made last has not ended it makes none and its history says so, and after the
   server was off it runs once, not once for each time it missed. One of report (`--report`)
   makes tasks that only read: no gates and no pull request, the reviewer judges the report,
   what the agent changed in the repository stays unpublished and the task says so, and the
-  issues the report proposes wait in the Inbox, each created only once you approve it: in
+  issues the report proposes wait on the board, each created only once you approve it: in
   Linear, in its team or else the repository's `linear.team`, or on GitHub, in the
   repository. Scheduled tasks live in kamar's database: Work, Scheduled, in the app; `kamar schedules` and
   `kamar schedule add|edit|on|off|run|show|rm` at a terminal; and the `*_schedule` tools of
@@ -205,9 +205,9 @@ notify:
   the task that fixes it, the report as a comment on it, a state in the tracker, or nothing.
   `kamar guard investigate <tracker> <issue>`, or the `investigate_error` tool, does the same
   with any issue of a tracker, past ones too; and an open pull request of someone else's that sits idle
-  for some days reaches the Inbox with kamar's brief. Each goes off once for the same thing,
+  for some days reaches you with kamar's brief. Each goes off once for the same thing,
   makes as many tasks a day in each repository as its cap at most and none while the plan is
-  over kamar's threshold, and tells you in the Inbox and by push. They live with the
+  over kamar's threshold, and tells you by push. They live with the
   scheduled tasks: Work, Scheduled and watches, in the app; `kamar guards` and
   `kamar guard add|edit|on|off|show|rm`; and the `*_guard` tools of `kamar mcp`. Error
   trackers go in `kamar.yaml`, or in Settings, Error trackers; kamar asks them every few
@@ -228,7 +228,7 @@ notify:
   ```
 
   A guard that fails three times in a row over an hour, such as one whose tracker does not take
-  its token, stops trying: the Inbox tells what failed and what to do, and it looks again once
+  its token, stops trying: the app tells what failed and what to do, and it looks again once
   you try it again there, change its tracker or its repositories, or turn it off and on.
   So does other work kamar does on its own: the setup of the worktree a computer keeps ready,
   after three failures in a row whatever its base brings, until you try it again or change the
@@ -464,7 +464,7 @@ notify:
   or Settings, turns it off.
 - What kamar proposes on its own waits for you in the app, or with `kamar proposals`,
   `kamar approve` and `kamar reject`. The brain is the exception: it is for kamar's agents, and
-  nothing of it waits for you, nor is in the Inbox, the notices, the daily summary or what
+  nothing of it waits for you, nor is on the board, the notices, the daily summary or what
   `status` says waits. A reviewer that only reads settles all that is proposed for it: the notes
   a task learned and its changes to notes you have, your preferences and what you decided on
   pull requests, and the fixes and rewrites of the librarian and of the check. It checks each
@@ -475,7 +475,7 @@ notify:
   until none is left. When a run of its fails, or judges nothing, it waits before the next one,
   longer each time, and a change it could not judge in three runs of its own is dropped too, saying
   so. When it drops several so in a row, with a verdict on none in between, or its runs fail
-  whatever the change, it stops with a notice in the Inbox until you have it try again. Each note
+  whatever the change, it stops with a notice in the app until you have it try again. Each note
   has one change waiting at most, the newest, whatever proposed it. `kamar proposals --all` lists
   what waits for the reviewer too, to decide by hand; `review_notes: false` in kamar.yaml has
   everything wait for you.
@@ -520,7 +520,7 @@ What it protects:
   `kamar secrets` command run by a task changes its secrets or their hosts, and the rules of its
   agent deny it those commands.
 - A request that carries the marker to any other host is cut. The task says so, and so does an
-  alert in the Inbox: something tried to take the secret out. So does one of the setup of a
+  alert in the app: something tried to take the secret out. So does one of the setup of a
   worktree kamar makes ready before any task.
 - A task says which secrets its agent could read, and which it only had a marker of.
 
@@ -753,7 +753,7 @@ with `?subagents=1`, and the tasks of kamar a conversation makes are listed at
 A conversation runs on one of your computers when one has a free slot, where it takes that slot,
 or else on the server, in up to `chat.server_slots` at once (2 by default). It starts in the permission mode `chat.permission` says (`auto` by default), asks
 you each permission Claude Code would ask, and its questions (AskUserQuestion) as a choice of
-options, in the chat and in the Inbox, with a notification unless `notify.on.chats` is off; kamar
+options, in the app, with a notification unless `notify.on.chats` is off; kamar
 never answers one for you. It stops its Claude Code after `chat.idle` (30m)
 waiting for you, to go on in the same session with your next message. You choose its `model` and
 `effort` when it starts, and change them later (`POST /api/chats/{id}/model`), from Claude's next
