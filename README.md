@@ -27,7 +27,7 @@ or `kamar serve`, below, take tasks on it. None of this needs Linear, Tailscale 
 Cloudflare: they are for later, if you want them.
 
 You talk to kamar from Claude Code, in its desktop app, a terminal or on your phone: kamar's
-plugin gives any session its tools and Strange, the orchestrator, who reads what is going on
+plugin gives any session its tools and the `strange` skill, which reads what is going on
 and hands ready work to the factory. The factory runs several Claude Code agents in parallel,
 each in its own git worktree, judges each change with your checks and a reviewer agent, and
 every piece of work ends in a draft pull request that kamar follows to the merge. Kamar's own
