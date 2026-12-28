@@ -2,21 +2,21 @@
 
 When a task ends, its agent proposes notes for the user's brain with what it learned. A reviewer of the notes, in a
 session of its own that only reads, judges each note of the project against the task's worktree and the brain: kamar
-writes the ones it keeps in the brain on its own, and the ones it drops show their reason on the task's page. The
-user's preferences for all their projects, what they decided on pull requests and a note that takes the name of one the
-brain has go on a proposal that the same reviewer settles within a minute, while the plan is under the limits that pause
-the queue: none of it reaches the Inbox, the notices, the daily summary or `status`. What it approves is a change of the
-brain's history by `reviewer` that Settings › Brain › History undoes. With `review_notes: false` all of it stays in
+writes the ones it keeps in the brain on its own, and the ones it drops show their reason in the task's work, beside the
+board. The user's preferences for all their projects, what they decided on pull requests and a note that takes the name of
+one the brain has go on a proposal that the same reviewer settles within a minute, while the plan is under the limits that
+pause the queue: none of it reaches the board, the notices, the daily summary or `status`. What it approves is a change by
+`reviewer` that «What has changed», in the brain's page, undoes. With `review_notes: false` all of it stays in
 `GET /proposals` until the user decides, but a note that takes the name of one the brain has: nobody judged it, so it is
 not kept, with the reason `ya-en-cerebro` and the path of the one there is. What goes against a note the user corrected,
 or tells again one they had forgotten, is dropped with that reason ([corrected notes](./corrected-notes.md)).
 
 ## Sub-features
 
-- The setting: Settings › Brain › How it works, "Learn from each task" and, under it, the one that keeps what tasks learn
+- The setting: Settings › Agents › What they learn, `[data-row=learn]` and, under it, the one that keeps what tasks learn
   without asking (`review_notes` in kamar.yaml, on unless false).
-- The task's page, in its Summary tab: the block "What it learned", each note with "Kept in your brain" (a link to the
-  note in Settings › Brain), "Dropped" with "Why: …", or "kamar is reviewing it".
+- The task's work, in its Summary tab: «What it has learned», with the kept notes, each a link that opens it in its place,
+  and those it has not kept, folded, each with why.
 - The brain: the kept note on the project's shelf, with no proposal waiting for it.
 - The proposals: `GET /proposals` has those that wait for the user, and `GET /proposals?all=1` every one, with those that
   wait for the reviewer and those it settled, each item with what came of it.
@@ -24,8 +24,8 @@ or tells again one they had forgotten, is dropped with that reason ([corrected n
 
 ## How to get to it (user POV)
 
-Settings › Brain, turn on "Learn from each task"; queue a task; once it ends, open its page and read "What it learned"
-in Summary; open the kept note from there.
+Settings › Agents, under "What they learn", turn on learning; queue a task; once it ends, open it from the board and read
+«What it has learned» in Summary; open the kept note from there.
 
 ## Driving it with verify-kamar
 
@@ -65,7 +65,8 @@ Preconditions: a fresh `$V launch` (its kamar.yaml has `learn: false`) and `$V d
   that run then go one in each. One that gets no verdict goes again before the next, and the third run of its own drops
   it: its proposal is `superseded` and says so, and the next change goes at the next look, within a minute. With two that say `[cut]` and no other,
   both are dropped so and no alert is left. With three or more and no other, the third dropped leaves an alert
-  `notes_reviewer` in `status`, which Now shows under Notices and "Try again" clears.
+  `notes_reviewer` in `status`, which «kamar's alerts», at the foot of the bar and in «More» on a phone, shows and "Try
+  again" clears.
   To skip a wait, turn `review_notes` off with `$V api POST /settings '{"review_notes":false}'`, give the reviewer a minute to look, and
   turn it on again: the next run goes at its next look, a minute later, and the change keeps the runs it had. That also
   forgets how many were dropped in a row, so the alert only comes with the waits whole, over an hour of them, as the
@@ -95,5 +96,6 @@ Preconditions: a fresh `$V launch` (its kamar.yaml has `learn: false`) and `$V d
 - The shelf is the one remotes.yaml ties to the demo's GitHub name, or, when none does, one named after the
   repository's project, `demo`, which kamar then ties in remotes.yaml.
 - `learn: false` in the launch's kamar.yaml leaves every task without notes: turn it on first.
-- The learning settings are in Settings › Brain, `/settings/brain`, whose views are in the address (`?view=history`,
-  `health` or `notes`). How many notes kamar kept on its own is only in `get_metrics`: the app has no figure for it.
+- The learning settings are in Settings › Agents, `/?settings=agents`, and the notes in the brain's page, `/brain`: the
+  addresses of before, `/settings/brain?view=history`, `health` or `notes`, lead to its parts ([the brain](./brain.md)).
+  How many notes kamar kept on its own is only in `get_metrics`: the app has no figure for it.

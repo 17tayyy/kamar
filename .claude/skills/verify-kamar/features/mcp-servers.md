@@ -7,7 +7,7 @@ outside the worktree, that goes once the run ends.
 
 ## Sub-features
 
-- `mcp-settings` adds an HTTP or stdio server in Settings, Repositories, the repository, Agents, and kamar.yaml keeps it.
+- `mcp-settings` adds an HTTP or stdio server in Settings › Projects › the project, and kamar.yaml keeps it.
 - `mcp-waits` has a task whose server names a missing secret wait for it, before any agent runs.
 - `mcp-call` has the agent of the task, on the server and on the worker, call a tool of the server with the secret.
 - `mcp-no-leak` keeps the secret out of the runs' logs, reports, evidence and kamar.yaml, and the config out of the
@@ -15,8 +15,8 @@ outside the worktree, that goes once the run ends.
 
 ## How to get to it (user POV)
 
-- Settings, Repositories, the repository, Agents, MCP servers; or `mcp_servers` under the repository in kamar.yaml.
-- The task's page, which asks for the secret.
+- Settings › Projects › the project, MCP servers; or `mcp_servers` under the repository in kamar.yaml.
+- The task's work, beside the board, which asks for the secret.
 
 ## Driving it with verify-kamar
 

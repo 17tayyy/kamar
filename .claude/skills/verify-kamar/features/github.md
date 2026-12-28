@@ -17,8 +17,8 @@ kamar works with a GitHub at another address, as a company's GitHub Enterprise i
 ## How to get to it (user POV)
 
 - A task with a pull request, on a repository with `automerge: safe`; its page and the pull request's.
-- Settings, GitHub, for the address.
-- Work, Scheduled and watches, for a guard of the CI.
+- Settings › Connections › GitHub, for the address.
+- «Automatic», in the bar, for a guard of the CI.
 
 ## Driving it with verify-kamar
 

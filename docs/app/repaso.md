@@ -3,7 +3,7 @@
 What was wrong in each page, panel and window, and what was done about it. The rules are those of [`DESIGN.md`](DESIGN.md).
 What was decided to do later is at the end.
 
-The pictures come from `verify-kamar shots` (`.claude/skills/verify-kamar/features/new-review.md`), and are named here as it
+The pictures come from `verify-kamar shots` (`.claude/skills/verify-kamar/features/review.md`), and are named here as it
 names them; the one of before has `before-` in front. They are evidence of a change and are not kept in the repository.
 
 **How far this goes.** The code of each screen was read against `DESIGN.md`, and 284 pictures of before and of after, each
