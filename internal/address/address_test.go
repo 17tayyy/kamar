@@ -86,7 +86,9 @@ var others = map[string][]string{
 	"internal/remote/remote.go": {"/inbox"},
 }
 
-func TestNoAddressOfTheAppIsWrittenElsewhere(t *testing.T) {
+// everyText goes over the texts of the code of the server and the terminal, those of the tests aside.
+func everyText(t *testing.T, see func(name string, line int, text string)) {
+	t.Helper()
 	root := filepath.Join("..", "..")
 	read := 0
 	for _, dir := range []string{"internal", "cmd"} {
@@ -98,10 +100,6 @@ func TestNoAddressOfTheAppIsWrittenElsewhere(t *testing.T) {
 				return nil
 			}
 			name, _ := filepath.Rel(root, path)
-			name = filepath.ToSlash(name)
-			if name == "internal/address/address.go" {
-				return nil
-			}
 			set := token.NewFileSet()
 			file, err := parser.ParseFile(set, path, nil, 0)
 			if err != nil {
@@ -109,12 +107,10 @@ func TestNoAddressOfTheAppIsWrittenElsewhere(t *testing.T) {
 			}
 			read++
 			ast.Inspect(file, func(n ast.Node) bool {
-				lit, ok := n.(*ast.BasicLit)
-				if !ok || lit.Kind != token.STRING {
-					return true
-				}
-				if s, err := strconv.Unquote(lit.Value); err == nil && ofTheApp.MatchString(s) && !slices.Contains(others[name], s) {
-					t.Errorf("%s:%d writes %q: build it in internal/address", name, set.Position(lit.Pos()).Line, s)
+				if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+					if s, err := strconv.Unquote(lit.Value); err == nil {
+						see(filepath.ToSlash(name), set.Position(lit.Pos()).Line, s)
+					}
 				}
 				return true
 			})
@@ -127,4 +123,31 @@ func TestNoAddressOfTheAppIsWrittenElsewhere(t *testing.T) {
 	if read < 100 {
 		t.Fatalf("it read %d files", read)
 	}
+}
+
+func TestNoAddressOfTheAppIsWrittenElsewhere(t *testing.T) {
+	everyText(t, func(name string, line int, s string) {
+		if name != "internal/address/address.go" && ofTheApp.MatchString(s) && !slices.Contains(others[name], s) {
+			t.Errorf("%s:%d writes %q: build it in internal/address", name, line, s)
+		}
+	})
+}
+
+// ofBefore are the names the app of before gave its pages, as a text says them, and its agent, but for the author of a
+// change of the brain.
+var ofBefore = regexp.MustCompile(`(?i)bandeja|\b(the|your|its|an) inbox\b|(trust|confianza|factory|fábrica) ›|(settings|ajustes)( ›|,) (repositor|github|linear|agentes de|factory|fábrica|brain|cerebro|chat)|\bstrange (proposes|propone|asks|hears|te|will|is)\b|\b(tell|ask|de|a|by) strange\b`)
+
+// The review of the inbox and its marks stay in the server until they go from it whole.
+var ofTheReview = []string{"internal/factory/inboxreview.go", "internal/api/inboxreview.go", "internal/store/marks.go"}
+
+// What a tool answers, a refusal or a notice is read by the user too, as the help and the descriptions are.
+func TestNoTextOfTheServerNamesAPageOfBefore(t *testing.T) {
+	everyText(t, func(name string, line int, s string) {
+		if slices.Contains(ofTheReview, name) || strings.HasPrefix(name, "internal/settings/") && regexp.MustCompile(`(?i)(inbox review|review of the inbox|the inbox, the rest stay out|repaso)`).MatchString(s) {
+			return
+		}
+		if m := ofBefore.FindString(s); m != "" {
+			t.Errorf("%s:%d names %q: %s", name, line, m, s)
+		}
+	})
 }
