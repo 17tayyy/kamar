@@ -12,7 +12,8 @@ func init() {
 		Name:  "set_account",
 		Title: "Choose the Claude account of a computer's tasks or Remote Control",
 		Description: "Choose which of a computer's Claude accounts its tasks run with, or the sessions the user opens on it from the " +
-			"Claude app, with Remote Control, as Settings › Claude accounts in kamar's app does. A computer knows the accounts it has signed in to, each in a folder such as ~/.claude or " +
+			"Claude app, with Remote Control, as Settings › Claude accounts in kamar's app does. A computer knows the " +
+			"accounts it has signed in to, each in a folder such as ~/.claude or " +
 			"~/.claude-work; the answer lists them, whose each is and where its plan stands, five hours and week with when " +
 			"each starts over. The tasks move from their next step, with no restart and without cutting what runs; Remote " +
 			"Control starts again with its own. With neither tasks nor chats it only lists the accounts. Before changing " +
