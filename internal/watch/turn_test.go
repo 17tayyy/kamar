@@ -493,12 +493,122 @@ func TestTheOneTheUserAsksToMergeGoesNextOnceTheRoundEnds(t *testing.T) {
 	w.wantLine(t, 7, 9, 8)
 	w.catchUp(t, 7)
 	w.wantLook(t, "once the round of #7 ended", 9)
-	w.wantLine(t, 9, 8)
+	// #7, up to date, gets the turn back before #8 has it.
+	if got := w.waits(t, 8); got == nil || got.Behind != 7 || got.Turn != 9 {
+		t.Errorf("#8 waits %+v, not behind #7 with the turn of #9", got)
+	}
 	if first, _ := GoFirst(w.store, "acme/api", 9); first {
 		t.Error("#9 goes first with the turn already")
 	}
 	if first, err := GoFirst(w.store, "acme/api", 77); first || err != nil {
 		t.Errorf("a pull request kamar does not follow goes first: %v %v", first, err)
+	}
+}
+
+// newPassedWorld is a lineWorld where #9, which the user asked to merge, goes before #7, up to date and with the turn.
+func newPassedWorld(t *testing.T) *lineWorld {
+	t.Helper()
+	w := newLineWorld(t, 7, 8, 9, 10)
+	w.wantLook(t, "once #1 merged", 7)
+	w.catchUp(t, 7)
+	w.wantLook(t, "with #7 up to date and not merged")
+	w.goFirst(t, 9)
+	w.wantLook(t, "once the user asked to merge #9", 9)
+	return w
+}
+
+func (w *lineWorld) goFirst(t *testing.T, n int) {
+	t.Helper()
+	if first, err := GoFirst(w.store, "acme/api", n); err != nil || !first {
+		t.Fatalf("#%d does not go first: %v %v", n, first, err)
+	}
+}
+
+// settle has the agent of pull request n leave what its base says, so that merging it conflicts with no other.
+func (w *lineWorld) settle(t *testing.T, n int) {
+	t.Helper()
+	git(t, w.src, "switch", "--quiet", fmt.Sprint("b", n))
+	git(t, w.src, "merge", "--quiet", "-X", "theirs", "-m", "Merge "+w.bases[n], w.bases[n])
+	w.end(t, n, store.Done, time.Now().UTC())
+	w.save(t, n)
+}
+
+func TestOneUpToDateGetsTheTurnBackOnceTheOneTheUserPutBeforeItEnds(t *testing.T) {
+	ends := map[string]func(*testing.T, *lineWorld){
+		"merged": func(t *testing.T, w *lineWorld) {
+			w.settle(t, 9)
+			w.wantLook(t, "with #9 up to date and not merged")
+			w.close(t, 9, true)
+		},
+		"closed":        func(t *testing.T, w *lineWorld) { w.settle(t, 9); w.close(t, 9, false) },
+		"stopped short": func(t *testing.T, w *lineWorld) { w.end(t, 9, store.NeedsHuman, time.Time{}) },
+	}
+	for how, end := range ends {
+		for _, again := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, restarted %v", how, again), func(t *testing.T) {
+				w := newPassedWorld(t)
+				// #8 goes on once #7 does, not once #9 does.
+				for n, want := range map[int]Waiting{8: {Base: "main", Behind: 7, Turn: 9}, 10: {Base: "main", Behind: 8, Turn: 9}} {
+					if got := w.waits(t, n); got == nil || *got != want {
+						t.Errorf("#%d waits %+v, not %+v", n, got, want)
+					}
+				}
+				if again {
+					w.start(t)
+				}
+				end(t, w)
+				w.wantLook(t, "with #9 "+how+" and #7 up to date and not merged")
+				w.wantLine(t, 7, 8, 10)
+				w.wantLook(t, "looking again")
+				w.close(t, 7, true)
+				w.wantLook(t, "once #7 merged", 8)
+				w.wantLine(t, 8, 10)
+				if replies, _ := w.store.RepliesOf(w.tasks[7]); len(replies) != 1 {
+					t.Errorf("the task of #7 went on %d times, not once", len(replies))
+				}
+			})
+		}
+	}
+}
+
+func TestTheTurnGoesBackToTheLastOnePassedFirst(t *testing.T) {
+	w := newPassedWorld(t)
+	w.settle(t, 9)
+	w.goFirst(t, 10)
+	w.wantLook(t, "once the user asked to merge #10 too", 10)
+	if got := w.waits(t, 8); got == nil || got.Behind != 7 || got.Turn != 10 {
+		t.Errorf("#8 waits %+v", got)
+	}
+	w.settle(t, 10)
+	w.close(t, 10, true)
+	w.wantLook(t, "once #10 merged, with #9 and #7 up to date")
+	if turn, _, _ := w.store.Flag(BaseTurn("acme/api", "main")); turn != "9 7" {
+		t.Errorf("the turn is %q", turn)
+	}
+	w.close(t, 9, true)
+	w.wantLook(t, "once #9 merged, with #7 up to date")
+	w.wantLine(t, 7, 8)
+	w.close(t, 7, true)
+	w.wantLook(t, "once #7 merged", 8)
+}
+
+func TestTheTurnDoesNotGoBackToOneThatNoLongerWaitsToBeMerged(t *testing.T) {
+	for how, leave := range map[string]func(*testing.T, *lineWorld){
+		"closed":        func(t *testing.T, w *lineWorld) { w.close(t, 7, false) },
+		"stopped short": func(t *testing.T, w *lineWorld) { w.end(t, 7, store.NeedsHuman, time.Time{}) },
+		// Approved last, it goes after the others.
+		"conflicting again": func(t *testing.T, w *lineWorld) { w.mergeOther(t, 20) },
+	} {
+		t.Run(how, func(t *testing.T) {
+			w := newPassedWorld(t)
+			leave(t, w)
+			w.wantLook(t, "while #9 catches up", 9)
+			w.end(t, 9, store.NeedsHuman, time.Time{})
+			w.wantLook(t, "once #9 stopped, with #7 "+how, 8)
+			if turn, _, _ := w.store.Flag(BaseTurn("acme/api", "main")); turn != "8" {
+				t.Errorf("the turn is %q", turn)
+			}
+		})
 	}
 }
 
@@ -705,7 +815,8 @@ func TestATaskWhoseComputerIsOffKeepsNobodyBehind(t *testing.T) {
 			t.Fatalf("#9 does not go first: %v %v", first, err)
 		}
 		w.catchUp(t, 7)
-		w.wantLook(t, "once the round of #7 ended", 9)
+		w.close(t, 7, true)
+		w.wantLook(t, "once #7 merged", 9)
 		desk(false)
 		w.wantLook(t, "once the computer of #9 is off", 8)
 		w.wantLine(t, 8, 9)
@@ -717,6 +828,22 @@ func TestATaskWhoseComputerIsOffKeepsNobodyBehind(t *testing.T) {
 		if first, _, _ := w.store.Flag(BaseFirst("acme/api", 9)); first != "" {
 			t.Errorf("#9 still goes first once its round ran: %q", first)
 		}
+	})
+	t.Run("asked to merge before one up to date", func(t *testing.T) {
+		w := newLineWorld(t, 7, 8, 9)
+		desk := w.onDesk(t, 9)
+		w.wantLook(t, "once #1 merged", 7)
+		w.catchUp(t, 7)
+		w.goFirst(t, 9)
+		w.wantLook(t, "once the user asked to merge #9", 9)
+		desk(false)
+		w.wantLook(t, "with the computer of #9 off, and #7 up to date and not merged")
+		w.wantLine(t, 7, 8, 9)
+		desk(true)
+		w.wantLook(t, "with the computer of #9 on again", 9)
+		w.end(t, 9, store.NeedsHuman, time.Time{})
+		w.wantLook(t, "once #9 stopped, with #7 up to date and not merged")
+		w.wantLine(t, 7, 8)
 	})
 	t.Run("off while it runs", func(t *testing.T) {
 		w := newLineWorld(t, 7, 8)

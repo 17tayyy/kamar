@@ -23,7 +23,7 @@ import (
 // only once the one before is merged or closed, or its task stops short, since each merge would undo what the others
 // did meanwhile. Each repository and base has its own turn, kept in the store.
 
-// BaseTurn is the flag that keeps, by repository and base, the number of the pull request whose turn it is to catch up.
+// BaseTurn is the flag that keeps, by repository and base, whose turn it is to catch up, as a baseTurn.
 func BaseTurn(name, base string) string { return "base-turn:" + name + "@" + base }
 
 // baseWaits starts the flags that keep, by pull request, what it has to catch up with, as a lagging.
@@ -36,6 +36,47 @@ func BaseWait(name string, number int) string { return fmt.Sprintf("%s%s#%d", ba
 // BaseFirst is the flag that keeps when the user asked to merge a pull request that waited for its turn, which puts it
 // first in the line until its round begins.
 func BaseFirst(name string, number int) string { return fmt.Sprintf("base-first:%s#%d", name, number) }
+
+// baseTurn is whose turn it is to catch up with a base: the number of the pull request that has it, none with 0, and
+// those it goes back to, the last one passed first. These had it, up to date, when one the user asked to merge went
+// before them.
+type baseTurn struct {
+	has  int
+	owed []int
+}
+
+func (b baseTurn) String() string {
+	if b.has == 0 && len(b.owed) == 0 {
+		return ""
+	}
+	s := strconv.Itoa(b.has)
+	for _, n := range b.owed {
+		s += " " + strconv.Itoa(n)
+	}
+	return s
+}
+
+func turnOf(flag string) baseTurn {
+	var b baseTurn
+	for i, f := range strings.Fields(flag) {
+		n, _ := strconv.Atoi(f)
+		if i == 0 {
+			b.has = n
+		} else if n != 0 {
+			b.owed = append(b.owed, n)
+		}
+	}
+	return b
+}
+
+// without is b once a pull request has no turn, nor gets it back.
+func (b baseTurn) without(number int) baseTurn {
+	if b.has == number {
+		b.has = 0
+	}
+	b.owed = slices.DeleteFunc(slices.Clone(b.owed), func(n int) bool { return n == number })
+	return b
+}
 
 // What a round to bring a pull request up to date was for.
 const (
@@ -349,7 +390,7 @@ func (a inLine) before(b inLine) int {
 // giveTurn has the agent of the pull request whose turn it is bring it up to date with the base, and keeps behind which
 // one each of the others waits. The turn passes on once the pull request that has it is no longer open or its task
 // stopped short, to one the user asked to merge once no round runs, or to one that can go on now while the computer
-// its round waits for is off.
+// its round waits for is off. One that was up to date when another the user asked for went before it gets it back.
 func (w *Watcher) giveTurn(ctx context.Context, r config.Repo, client github.Client, gr github.Repo, base string) error {
 	w.turns.Lock()
 	defer w.turns.Unlock()
@@ -362,12 +403,15 @@ func (w *Watcher) giveTurn(ctx context.Context, r config.Repo, client github.Cli
 	if err != nil {
 		return err
 	}
-	had, _ := strconv.Atoi(raw)
+	kept := turnOf(raw)
+	had := kept.has
 	machines, err := w.Store.Machines()
 	if err != nil {
 		return err
 	}
 	turn, atWork, running := 0, false, 0
+	// Those that could have the turn back, and whether each is at work.
+	could := map[int]bool{}
 	queued := map[int]inLine{}
 	var line []inLine
 	for _, p := range pulls {
@@ -379,8 +423,12 @@ func (w *Watcher) giveTurn(ctx context.Context, r config.Repo, client github.Cli
 			continue
 		}
 		busy := t.State == store.Queued || t.State == store.Running
-		if p.Pull.Number == had && (busy || t.State == store.Done && !w.didNothing(p, t)) {
-			turn, atWork = had, busy
+		if busy || t.State == store.Done && !w.didNothing(p, t) {
+			if p.Pull.Number == had {
+				turn, atWork = had, busy
+			} else if slices.Contains(kept.owed, p.Pull.Number) {
+				could[p.Pull.Number] = busy
+			}
 		}
 		if p.Pull.Number == had && t.State != store.Queued {
 			// Its round began: what the user asked for is done. One still in the queue may be taken back.
@@ -426,11 +474,30 @@ func (w *Watcher) giveTurn(ctx context.Context, r config.Repo, client github.Cli
 			slices.SortFunc(line, inLine.before)
 		}
 	}
+	waits := func(number int) bool {
+		return slices.ContainsFunc(line, func(l inLine) bool { return l.pull.Pull.Number == number })
+	}
+	var owed []int
+	for _, n := range kept.owed {
+		busy, ok := could[n]
+		_, stuck := queued[n]
+		switch {
+		case !ok || n == turn || waits(n):
+			// It is closed, stopped short, or has to catch up again.
+		case turn == 0 && !stuck:
+			turn, atWork = n, busy
+		default:
+			owed = append(owed, n)
+		}
+	}
 	if !atWork && len(line) > 0 {
 		next := nextOf(line, turn)
 		if next.task.ID != "" && !w.unsure(name, next) {
 			if err := w.goOnWithBase(ctx, r, client, gr, next); err != nil {
 				return err
+			}
+			if turn != 0 && !waits(turn) {
+				owed = append([]int{turn}, owed...)
 			}
 			turn = next.pull.Pull.Number
 			if err := w.keepBehind(name, turn, nil); err != nil {
@@ -438,12 +505,8 @@ func (w *Watcher) giveTurn(ctx context.Context, r config.Repo, client github.Cli
 			}
 		}
 	}
-	if turn != had {
-		value := ""
-		if turn != 0 {
-			value = strconv.Itoa(turn)
-		}
-		if err := w.Store.SetFlag(BaseTurn(name, base), value); err != nil {
+	if now := (baseTurn{turn, owed}).String(); now != raw {
+		if err := w.Store.SetFlag(BaseTurn(name, base), now); err != nil {
 			return err
 		}
 	}
@@ -452,6 +515,15 @@ func (w *Watcher) giveTurn(ctx context.Context, r config.Repo, client github.Cli
 		number := l.pull.Pull.Number
 		if number == turn {
 			continue
+		}
+		if turn != 0 && (l.first == "" || l.off) {
+			// Those that get the turn back go before it.
+			for _, n := range owed {
+				if _, stuck := queued[n]; !stuck {
+					before = n
+				}
+			}
+			owed = nil
 		}
 		waited := l.Behind != 0
 		l.Behind, l.Turn, l.Computer = before, turn, ""
@@ -538,7 +610,7 @@ func (w *Watcher) takeBack(name string, l inLine) (*lagging, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	if err := w.Store.SetFlag(turn, ""); err != nil {
+	if err := w.Store.SetFlag(turn, turnOf(had).without(p.Pull.Number).String()); err != nil {
 		return nil, false, err
 	}
 	back, err := w.Store.TakeBack(t.ID, t.Reply, try.finished)
@@ -625,14 +697,18 @@ func (w *Watcher) goOnWithBase(ctx context.Context, r config.Repo, client github
 	return nil
 }
 
-// release takes the turn of a base from a pull request, when it has it.
+// release takes the turn of a base from a pull request, when it has it or was to get it back.
 func (w *Watcher) release(name, base string, number int) error {
 	w.turns.Lock()
 	defer w.turns.Unlock()
-	if had, _, err := w.Store.Flag(BaseTurn(name, base)); err != nil || had != strconv.Itoa(number) {
+	had, _, err := w.Store.Flag(BaseTurn(name, base))
+	if err != nil {
 		return err
 	}
-	return w.Store.SetFlag(BaseTurn(name, base), "")
+	if left := turnOf(had).without(number).String(); left != had {
+		return w.Store.SetFlag(BaseTurn(name, base), left)
+	}
+	return nil
 }
 
 // brokenBy keeps, once the gates of a pull request ran on it merged into its base, that the base breaks it, with b, or
