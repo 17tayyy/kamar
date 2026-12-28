@@ -135,6 +135,8 @@ beforeEach(() => {
     }
     asked.push(path);
     const answer = answers[path] ?? answers[path.split("?")[0]];
+    // A number is the status of a failure.
+    if (typeof answer === "number") return Response.json({ error: "bad gateway" }, { status: answer });
     return answer ? Response.json(answer) : new Promise(() => {});
   });
 });
@@ -359,6 +361,75 @@ test("a question is answered in words too, and the first Escape only leaves the 
   await act(async () => deed("answer")!.click());
   await act(async () => void vi.advanceTimersByTime(5_100));
   expect(sent).toEqual([{ path: "/tasks/w1/answer", body: { answer: "Those with children" } }]);
+});
+
+test("what was written to answer in words is back when kamar does not take it", async () => {
+  await open("/?work=w1&in=waiting");
+  await type(panel()!.querySelector("textarea"), "Those with children");
+  vi.useFakeTimers();
+  const wait = () => act(async () => void (await vi.advanceTimersByTimeAsync(5_100)));
+  refuse = "the task is gone";
+  await act(async () => deed("answer")!.click());
+  expect(panel()).toBeNull();
+  await wait();
+  expect(document.body.textContent).toContain("the task is gone");
+  const { navigate } = await import("~/router");
+  await act(async () => navigate("/?work=w1&in=waiting"));
+  await wait();
+  expect(panel()!.querySelector("textarea")!.value).toBe("Those with children");
+});
+
+test("what was written to answer in words goes once an option answers, and stays while kamar does not take it", async () => {
+  await open("/?work=w1&in=waiting");
+  const { navigate } = await import("~/router");
+  const box = () => panel()!.querySelector("textarea")!;
+  await type(box(), "For the first one");
+  vi.useFakeTimers();
+  const pick = async () => {
+    await act(async () => $('[data-option="1"]')!.click());
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5_100)));
+    await act(async () => navigate("/?work=w1&in=waiting"));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(50)));
+  };
+  refuse = "the task is gone";
+  await pick();
+  expect(box().value).toBe("For the first one");
+  refuse = "";
+  await pick();
+  expect(sent).toHaveLength(2);
+  expect(box().value).toBe("");
+});
+
+test("noting an idea over a question, its options take no keys", async () => {
+  await open("/?work=w1&in=waiting");
+  await key("c");
+  expect($('[data-panel="idea"]')).toBeTruthy();
+  await key("1", document.activeElement!);
+  (document.activeElement as HTMLElement).blur();
+  await key("1");
+  expect(document.body.textContent).not.toContain("Answered");
+  expect(sent).toEqual([]);
+});
+
+test("only kamar saying there is no such work takes it away: another failure is tried again, or leaves what there was", async () => {
+  const again = () => [...panel()!.querySelectorAll("button")].filter((b) => b.textContent === "Try again");
+  answers["/work/x9"] = 404;
+  await open("/?work=x9");
+  expect(panel()!.textContent).toContain("kamar no longer has this work");
+  expect(again()).toHaveLength(0);
+  await act(async () => root!.unmount());
+  answers["/work/x9"] = 502;
+  await open("/?work=x9");
+  expect(panel()!.textContent).not.toContain("no longer has this work");
+  expect(again()).toHaveLength(1);
+  answers["/work/x9"] = works.w1;
+  await click(again()[0]);
+  expect(panel()!.textContent).toContain("Who first?");
+  answers["/work/x9"] = 502;
+  const live = await import("~/data/api");
+  await act(async () => live.again("/work/x9"));
+  await settle(20);
+  expect(panel()!.textContent).toContain("Who first?");
 });
 
 test("a key goes to the secrets and is nowhere else, and one kamar refuses stays in its field", async () => {
@@ -639,6 +710,20 @@ test("each state has its deeds at the foot, and they go to kamar", async () => {
   await type($("[data-foot] textarea"), "In red");
   await click(deed("send"));
   expect(sent.at(-1)).toEqual({ path: "/tasks/d1/answer", body: { answer: "In red" } });
+});
+
+test("the box to ask for changes closes once they are sent, and stays with what was written when kamar does not take them", async () => {
+  await open("/?work=d1");
+  const box = () => $("[data-foot] textarea") as HTMLTextAreaElement | null;
+  await click(deed("changes"));
+  await type(box(), "Shorter");
+  refuse = "the task is gone";
+  await click(deed("send"));
+  expect(box()!.value).toBe("Shorter");
+  refuse = "";
+  await click(deed("send"));
+  expect(sent.map((s) => s.body)).toEqual([{ answer: "Shorter" }, { answer: "Shorter" }]);
+  expect(box()).toBeNull();
 });
 
 test("one that is no longer on the board has its project's name all the same", async () => {
