@@ -29,7 +29,7 @@ func sharedWorld(t *testing.T, remotes string) (repo, brain string) {
 	if out, err := exec.Command("git", "-C", repo, "remote", "add", "origin", "git@github.com:acme/shop.git").CombinedOutput(); err != nil {
 		t.Fatalf("git remote: %v\n%s", err, out)
 	}
-	files := map[string]string{"projects/storefronts/font-licences.md": fontsNote,
+	files := map[string]string{"projects/storefronts/font-licences.md": fontsNote, "projects/storefronts/MEMORY.md": "- index\n",
 		"projects/shop/fonts-cache.md": "---\nname: fonts-cache\ndescription: The fonts are cached for a year\nkind: decision\nscope: project:shop\nsources:\n  - file:shop/web/fonts.css\n---\n\nBody.\n",
 		"remotes.yaml":                 remotes}
 	// The search scores a note by how rare its words are on its shelf, so the shelf has others.
@@ -78,6 +78,9 @@ func TestASessionGetsTheNotesOfTheShelvesItsRepositoryShares(t *testing.T) {
 			start, err := executeIn(t, `{"session_id":"s3","cwd":"`+repo+`"}`, "hook", "session-start")
 			if err != nil || strings.Contains(start, "~/.wong/projects/storefronts/MEMORY.md") != c.want {
 				t.Errorf("at the start, want the shared shelf %v: %v\n%s", c.want, err, start)
+			}
+			if strings.Contains(start, "projects/missing") {
+				t.Errorf("the session hears of a shelf the brain does not have:\n%s", start)
 			}
 		})
 	}

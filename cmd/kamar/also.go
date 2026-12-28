@@ -126,7 +126,7 @@ func promptNotes(ctx context.Context, in hook.Input, env hook.Env, pick hook.Pic
 }
 
 // sharedShelves tells a session that starts which shelves its repository shares with others, whose notes reach it as it
-// touches files or the user writes, and where they are.
+// touches files or the user writes, and where they are; those the brain does not have are left out.
 func sharedShelves(ctx context.Context, in hook.Input, env hook.Env) string {
 	dir := in.Cwd
 	if out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--show-toplevel").Output(); err == nil {
@@ -134,7 +134,7 @@ func sharedShelves(ctx context.Context, in hook.Input, env hook.Env) string {
 	}
 	var b strings.Builder
 	for _, reg := range sharedRepos(ctx, env.Brain, env.Repos) {
-		if shelf := reg.ProjectOf(repos.InMain(dir)); shelf != "" {
+		if shelf := reg.ProjectOf(repos.InMain(dir)); shelf != "" && fileExists(filepath.Join(env.Brain, "projects", shelf, memory.Index)) {
 			fmt.Fprintf(&b, "kamar: this repository also reads the notes of the brain's project %q, which it shares with others. Its index is %s: "+
 				"read it when your task may bear on them. What you learn here goes in this repository's own project.\n",
 				shelf, link.MemoryDir(env.Brain, env.Home, "projects/"+shelf+"/"+memory.Index))
