@@ -165,6 +165,13 @@ func (c Client) SetStart(ctx context.Context, id string, start *string, after *[
 	return out, err
 }
 
+// Unqueue puts a queued task of kamar's server that has not started back in its backlog.
+func (c Client) Unqueue(ctx context.Context, id string) (Task, error) {
+	var out Task
+	err := c.post(ctx, "/api/tasks/"+url.PathEscape(id)+"/unqueue", map[string]any{}, &out)
+	return out, err
+}
+
 // Edit rewrites what a task of kamar's server's backlog asks, by its whole id.
 func (c Client) Edit(ctx context.Context, id, text string) error {
 	return c.post(ctx, "/api/tasks/"+url.PathEscape(id)+"/edit", map[string]any{"text": text}, nil)

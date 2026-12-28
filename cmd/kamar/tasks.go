@@ -395,6 +395,47 @@ func newStartCmd() *cobra.Command {
 	return cmd
 }
 
+func newUnqueueCmd() *cobra.Command {
+	var local bool
+	cmd := &cobra.Command{
+		Use:   "unqueue <id>",
+		Short: "Put a queued task that has not started back in the backlog, instead of cancelling it",
+		Long: `Put a queued task that has not started back in the backlog, first and started by hand. It keeps its id, what
+it asks, its computer and the tasks it goes after. One that has started already is stopped with kamar cancel.
+
+On a computer connected to a kamar server with kamar worker connect, it changes that server's task; --local this
+computer's own kamar's.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			out := cmd.OutOrStdout()
+			if c, ok := connected(local); ok {
+				t, err := c.Unqueue(cmd.Context(), args[0])
+				if err != nil {
+					return err
+				}
+				fmt.Fprintf(out, "%s is back in the backlog, %s\n", t.ID, startsText(store.Manual, t.After))
+				return nil
+			}
+			k, err := open()
+			if err != nil {
+				return err
+			}
+			defer k.Close()
+			t, err := k.store.Get(args[0])
+			if err != nil {
+				return err
+			}
+			if err := k.store.BackToBacklog(t.ID); err != nil {
+				return err
+			}
+			fmt.Fprintf(out, "%s is back in the backlog, %s\n", t.ID, startsText(store.Manual, t.After))
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&local, "local", false, "change a task of this computer's kamar, even when it is connected to a server")
+	return cmd
+}
+
 func newStartModeCmd() *cobra.Command {
 	var auto, manual, none, local bool
 	var after []string

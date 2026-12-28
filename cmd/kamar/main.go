@@ -51,7 +51,7 @@ func newRootCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 		Run:   func(cmd *cobra.Command, _ []string) { fmt.Fprintln(cmd.OutOrStdout(), "kamar", release) },
 	}, newInitCmd(), newDoctorCmd(), newDemoCmd(), newRunCmd(), newAddCmd(), newServeCmd(), newWatchUpdateCmd(), newTasksCmd(), newTaskCmd(), newPublishCmd(), newEditCmd(), newCancelCmd(), newLinearCmd(), newSyncCmd(), newWatchCmd(), newFeedCmd(), newPRsCmd(), newPRCmd(), newReleasesCmd(), newMCPCmd(),
-		newProposalsCmd(), newApproveCmd(), newRejectCmd(), newPairCmd(), newDevicesCmd(), newPauseCmd(true), newPauseCmd(false), newWorkerCmd(), newStartCmd(), newStartModeCmd(), newSchedulesCmd(), newScheduleCmd(), newGuardsCmd(), newGuardCmd(), newBrainCmd(), newPluginCmd(), newSecretsCmd(), newKeysCmd(),
+		newProposalsCmd(), newApproveCmd(), newRejectCmd(), newPairCmd(), newDevicesCmd(), newPauseCmd(true), newPauseCmd(false), newWorkerCmd(), newStartCmd(), newUnqueueCmd(), newStartModeCmd(), newSchedulesCmd(), newScheduleCmd(), newGuardsCmd(), newGuardCmd(), newBrainCmd(), newPluginCmd(), newSecretsCmd(), newKeysCmd(),
 		newNoteCmd(home, brain), newCheckCmd(brain), newTagsCmd(brain), newTidyCmd(brain), newPrecheckCmd(home, brain), newLinkCmd(home, brain),
 		newSkillsCmd(home, brain), newHookCmd(home, brain), newSetupCmd(home))
 	return root

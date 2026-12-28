@@ -61,8 +61,8 @@ kamar suits it better when:
   `add_guard`).
 
 When work goes to a session and kamar already has a task for it, see that kamar does not do it too: in the backlog, set
-the task to manual with `set_start` (`start_mode: manual`); already queued or running, where `set_start` refuses it,
-tell the user and offer to stop it with `cancel_task`.
+the task to manual with `set_start` (`start_mode: manual`); already queued, offer to put it back in the backlog with
+`unqueue_task`; already running, tell the user and offer to stop it with `cancel_task`.
 
 ## Hand work to kamar
 
@@ -102,9 +102,10 @@ Point a task at the plugin's recipes when it fits: `kamar:create-verification-sk
 and its feature map true after the app changed, and `kamar:correct` to turn a mistake agents keep repeating into a
 rule that blocks it.
 
-Show the user the task and add it with `add_task` once they agree: `issue` set when it comes from one, `start: true`
-when they want it running now (otherwise it waits in the backlog). Each task runs agents on the user's Claude plan:
-mind it when queueing many at once.
+Show the user the task and add it with `add_task` once they agree, with `issue` set when it comes from one. Agreeing
+that a task be created is not asking for it to start: leave `start` out, so that it waits in the backlog, and set
+`start: true` only when the user says to start it, as with "start it" or "do it now". When in doubt, add it to the
+backlog and ask whether to start it. Each task runs agents on the user's Claude plan: mind it when queueing many at once.
 
 ## Follow what you hand over
 
@@ -159,6 +160,8 @@ any coding agent; how it hears of its tasks depends on which:
 - `publish_task` opens the pull request of a task that has none; it pushes to GitHub, so only when the user asks.
 - `edit_task` changes what a task of the backlog asks and keeps its id: show the user the new text and edit it once
   they agree, instead of cancelling it and adding another.
+- `unqueue_task` puts a queued task that has not started back in the backlog, manual and with the same id, when the user
+  did not want it started yet: use it instead of cancelling it and adding another. One that has started is refused.
 - `cancel_task` stops a task, when the user asks; pass their reason in `reason` when they gave one.
 
 ## How you answer

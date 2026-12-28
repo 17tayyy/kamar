@@ -279,6 +279,16 @@ var tools = []tool{
 		run:         startTask,
 	},
 	{
+		Name:  "unqueue_task",
+		Title: "Put a queued task back in the backlog",
+		Description: "Take a task that has not started yet out of the queue and put it back in the backlog, first and manual, instead " +
+			"of cancelling it, as when it was queued by mistake. It keeps its id, what it asks, its computer and the tasks it goes " +
+			"after. One that has started already is refused: cancel_task stops it. Only when the user asks.",
+		InputSchema: object([]string{"id"}, map[string]any{"id": str(taskArg)}),
+		Annotations: writes,
+		run:         unqueueTask,
+	},
+	{
 		Name:  "set_start",
 		Title: "Say how a task of the backlog starts",
 		Description: "Change how a task that waits in the backlog starts, the tasks it goes after, or its place in the " +
@@ -1747,6 +1757,36 @@ func startTask(ctx context.Context, s *Server, args json.RawMessage) (any, error
 		return nil, err
 	}
 	return s.warned(ctx, t, watch.OverlapsAtStart, map[string]any{"id": t.ID, "state": store.Queued, "machine": machine, "note": "get_task " + t.ID + " says how it goes" + s.updating(machine)}), nil
+}
+
+func unqueueTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
+	var a struct {
+		ID string `json:"id"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	t, err := s.Store.Get(a.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !s.inScope(ctx, t.Source, "") {
+		return nil, fmt.Errorf("%w: %s", store.ErrNotFound, a.ID)
+	}
+	if err := s.Store.BackToBacklog(t.ID); err != nil {
+		return nil, err
+	}
+	if t, err = s.Store.Get(t.ID); err != nil {
+		return nil, err
+	}
+	out := struct {
+		taskLine
+		Note string `json:"note"`
+	}{s.taskLine(ctx, t), "it waits first in the backlog until the user starts it, from the app or with start_task " + t.ID}
+	if out.StartsAlone {
+		out.Note = "it waits first in the backlog, but the factory working alone takes manual tasks too (autostart.manual), so it starts again on its own: tell the user"
+	}
+	return out, nil
 }
 
 func setStart(ctx context.Context, s *Server, args json.RawMessage) (any, error) {

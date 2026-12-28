@@ -211,3 +211,28 @@ func TestAConnectedComputerDecidesTheServersProposals(t *testing.T) {
 		t.Errorf("approving here made tasks on the server: %+v", tasks)
 	}
 }
+
+func TestAQueuedTaskGoesBackToTheBacklogFromTheCommandLine(t *testing.T) {
+	server, here := connectedToAServer(t)
+	for name, c := range map[string]struct {
+		store *store.Store
+		flags []string
+	}{"the server's": {server, nil}, "this computer's": {here, []string{"--local"}}} {
+		t.Run(name, func(t *testing.T) {
+			first, _ := c.store.Add(store.Task{Source: "/code/api", Text: "First", State: store.Backlog})
+			task, _ := c.store.Add(store.Task{Source: "/code/api", Text: "Second", Machine: "laptop", After: []string{first.ID}})
+			args := append([]string{"unqueue", task.ID[:6]}, c.flags...)
+			if out, err := execute(t, args...); err != nil || out != task.ID+" is back in the backlog, started by hand after "+first.ID+"\n" {
+				t.Fatalf("unqueue = %q, %v", out, err)
+			}
+			if got, _ := c.store.Get(task.ID); got.State != store.Backlog || got.Machine != "laptop" || got.Text != "Second" {
+				t.Errorf("the task is %+v", got)
+			}
+			c.store.Begin(task.ID, "laptop")
+			c.store.Start(task.ID)
+			if _, err := execute(t, args...); err == nil || !strings.Contains(err.Error(), "has already started: to stop it, cancel it") {
+				t.Errorf("one that runs: %v", err)
+			}
+		})
+	}
+}
