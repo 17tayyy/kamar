@@ -11,6 +11,7 @@ import { desktop, openOutside } from "~/lib/desktop";
 import { cn } from "~/lib/utils";
 import { link } from "~/router";
 import { alertSays, tryAgain } from "~/work/notices";
+import { Whole } from "./KamarNotices";
 import { choices, focus, mainButton } from "./look";
 import { SecretForm } from "./SecretForm";
 import { Do, Line, Mark } from "./SettingsBits";
@@ -412,11 +413,12 @@ function TrackerLine({ tracker: e, kinds }: { tracker: Tracker; kinds: string[] 
   let alerts: ReactNode;
   if (e.alerts.length)
     alerts = e.alerts.map((a) => {
-      const { title, what, steps, to } = alertSays(a);
+      const { title, what, whole, steps, to } = alertSays(a);
       return (
         <div className="grid gap-1.5 wrap-anywhere rounded-app-row bg-app-red-soft px-3 py-2.5 text-app-sm not-first:mt-2" data-alert={a.fix} key={a.key} role="status">
           <strong className="font-semibold text-app-red">{title}</strong>
           <span>{what}</span>
+          {whole && <Whole text={whole} />}
           <ol className="list-decimal ps-4.5">
             {steps.map((s) => (
               <li key={s}>{s}</li>

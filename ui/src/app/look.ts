@@ -20,7 +20,7 @@ export const headline = "text-pretty font-semibold text-lg leading-[1.32] tracki
 
 // menu is what can be done with something, over the page, and the rows in it.
 export const menu =
-  "fixed z-[130] flex max-h-[70vh] min-w-55 flex-col overflow-auto rounded-app-main border border-app-line bg-app-card p-1 text-app text-app-fg shadow-app-pop [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-app-mut phone:[&_svg]:size-4.5 " +
+  "fixed z-[130] flex max-h-[70vh] min-w-55 max-w-[calc(100vw-16px)] flex-col overflow-auto rounded-app-main border border-app-line bg-app-card p-1 text-app text-app-fg shadow-app-pop [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-app-mut phone:[&_svg]:size-4.5 " +
   "[&_[role^=menuitem]]:flex [&_[role^=menuitem]]:h-app-row [&_[role^=menuitem]]:w-full [&_[role^=menuitem]]:cursor-pointer [&_[role^=menuitem]]:items-center [&_[role^=menuitem]]:gap-2.25 [&_[role^=menuitem]]:rounded-app-badge [&_[role^=menuitem]]:px-2 [&_[role^=menuitem]]:text-start [&_[role^=menuitem]]:font-medium [&_[role^=menuitem]]:outline-none [&_[role^=menuitem]]:hover:bg-app-hov [&_[role^=menuitem]]:focus-visible:bg-app-hov phone:[&_[role^=menuitem]]:h-app-touch phone:[&_[role^=menuitem]]:gap-3 phone:[&_[role^=menuitem]]:text-app-touch";
 
 // choices is the list that a field of a few choices opens, with the look of a menu.

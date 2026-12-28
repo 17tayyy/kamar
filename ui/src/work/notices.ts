@@ -54,10 +54,34 @@ function stepSays(fix: Placed | AlertFix, vars?: Record<string, string>): string
   return text.replace("{place}", where?.says ?? "");
 }
 
+// longest is how much of what failed an alert tells before it leaves the rest for who asks for it.
+const longest = 140;
+
+// startOf is a text in one line, up to a word near the longest, and whether that is not all of it.
+function startOf(text: string): [string, boolean] {
+  const line = text.replace(/\s+/g, " ").trim();
+  if (line.length <= longest) return [line, false];
+  return [line.slice(0, longest + 1).replace(/[\s.,:;·]+\S*$/, "") + "…", true];
+}
+
+interface Said {
+  title: string;
+  detail?: string;
+  what: string;
+  // whole is all of what failed as it came, when what has only its start.
+  whole?: string;
+  steps: string[];
+  to: string;
+}
+
 // alertSays is what an alert of something kamar stopped tells: its title, what happened, what to do step by step, and
-// where in the app to do it. Its detail, when there is one, goes beside the title in
-// place of the last error.
-export function alertSays(a: Alert): { title: string; detail?: string; what: string; steps: string[]; to: string } {
+// where in the app to do it. Its detail, when there is one, goes beside the title in place of the last error.
+export function alertSays(a: Alert): Said {
+  const [why, more] = startOf(a.why);
+  return { ...saysOf({ ...a, why }), whole: more ? a.why.trim() : undefined };
+}
+
+function saysOf(a: Alert): Said {
   const [repo, number] = (a.name || "").split("#");
   const pull = repo && number ? `/pulls/${repo}/${number}` : "/pulls";
   if (a.kind === "merge_check") {

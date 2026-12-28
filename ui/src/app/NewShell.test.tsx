@@ -317,6 +317,17 @@ test("the plan's panel says which computer is paused, once it runs nothing", asy
   }
 });
 
+test("what the foot opens ends under the top of the window, however much the foot holds", async () => {
+  await open();
+  const rects = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(() => ({ top: 610, left: 0, width: 0 }) as DOMRect);
+  await click($('[data-pop-opens="plan"]'));
+  expect($("[data-pop]")!.style.maxHeight).toBe("594px");
+  rects.mockImplementation(() => ({ top: 300, left: 0, width: 0 }) as DOMRect);
+  await act(async () => void window.dispatchEvent(new Event("resize")));
+  expect($("[data-pop]")!.style.maxHeight).toBe("284px");
+  rects.mockRestore();
+});
+
 test("the foot opens the plan, which closes with another press, with Escape and with a press outside", async () => {
   await open();
   const foot = () => $('[data-pop-opens="plan"]')!;

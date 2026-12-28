@@ -70,6 +70,16 @@ test("a /usage kamar cannot read says on which computer and of which account", (
   expect(alertSays(alert(usage)).what).toContain("spends no run");
 });
 
+test("an alert tells the start of a long failure, and gives all of it as it came apart", () => {
+  const why = "You are using your subscription\n\nCurrent session: 16% used\n" + "Last 24h · 209 requests · 80 sessions\n".repeat(20);
+  const said = alertSays(alert({ key: "plan_usage:desk:~/.claude", kind: "plan_usage", ref: undefined, name: "~/.claude", fix: "claude", why }));
+  expect(said.what).toContain("You are using your subscription Current session: 16% used");
+  expect(said.what).toMatch(/…$/);
+  expect(said.what.length).toBeLessThan(520);
+  expect(said.whole).toBe(why.trim());
+  expect(alertSays(alert({ why: "it failed" })).whole).toBeUndefined();
+});
+
 test("a GitHub token about to expire says whose and, once it did, that it expired", () => {
   const token = { key: "github_token:github-token-acme", kind: "github_token", name: "acme", fix: "renew", why: "" } as const;
   const soon = alertSays(alert({ ...token, ref: new Date(Date.now() + 3 * 86_400_000).toISOString() }));
