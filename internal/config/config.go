@@ -1544,7 +1544,9 @@ func LoadFile(path string) (Config, error) {
 func (c *Config) normalize() error {
 	c.Brain.OldFixes, c.Librarian.OldNotes = 0, 0
 	c.OldChat, c.OldReview = nil, nil
-	c.Notify.Off = slices.DeleteFunc(slices.Clone(c.Notify.Off), func(k string) bool { return k == oldNotifyChats })
+	if c.Notify.Off = slices.DeleteFunc(slices.Clone(c.Notify.Off), func(k string) bool { return k == oldNotifyChats }); len(c.Notify.Off) == 0 {
+		c.Notify.Off = nil
+	}
 	for i, r := range c.Repos {
 		c.Repos[i].Source = strings.TrimSpace(r.Source)
 		if rest, ok := strings.CutPrefix(c.Repos[i].Source, "~/"); ok {
