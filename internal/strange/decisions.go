@@ -73,6 +73,8 @@ type Decided struct {
 	Against  bool
 	// ByKamar says kamar answered it alone with the recommended option.
 	ByKamar bool
+	// overrules is the decision of a shelf the repository shares with others that this one takes the place of in it.
+	overrules *memory.DecisionNote
 }
 
 // Contradicts says whether what the user decided goes against the decision of their brain the question cited: they
@@ -85,7 +87,7 @@ func (d Decided) Contradicts() bool { return d.Cites != nil && d.Against != d.Ch
 // they decided now when it goes against it, or with the pull request among its sources when it keeps to it. A new
 // note is named after what the decision is about; when the shelf has one of that name, it proposes rewriting it. A
 // decision of a shelf the repository shares with others stays as it is: what goes against it is a new note of the
-// project's, and what keeps to it proposes nothing. It returns the proposal's id, empty when it proposed none.
+// project's, which says it takes its place there, and what keeps to it proposes nothing. It returns the proposal's id, empty when it proposed none.
 func (s *Strange) ProposeDecision(ctx context.Context, d Decided) (string, error) {
 	p := d.Pull
 	if d.Cites != nil {
@@ -94,7 +96,7 @@ func (s *Strange) ProposeDecision(ctx context.Context, d Decided) (string, error
 			if !d.Contradicts() {
 				return "", nil
 			}
-			d.Cites = nil
+			d.overrules, d.Cites = d.Cites, nil
 		}
 	}
 	es := s.speaksSpanish()
@@ -153,6 +155,13 @@ func (s *Strange) newDecision(ctx context.Context, d Decided, es bool) (store.It
 			body += "\nWhy: " + why + "\n"
 		}
 	}
+	if o := d.overrules; o != nil {
+		if es {
+			body += fmt.Sprintf("\nEn este proyecto deja de valer la decisión común [[%s]]: %s\n", noteStem(o.Path), o.Description)
+		} else {
+			body += fmt.Sprintf("\nIn this project it takes the place of the shared decision [[%s]]: %s\n", noteStem(o.Path), o.Description)
+		}
+	}
 	var sources []string
 	if p.Pull.URL != "" {
 		sources = []string{p.Pull.URL}
@@ -172,6 +181,10 @@ func (s *Strange) newDecision(ctx context.Context, d Decided, es bool) (store.It
 	if shelf == "" {
 		shelf = "me"
 	}
+	if o := d.overrules; o != nil && strings.EqualFold(name, noteStem(o.Path)) {
+		// A name of its own, or the note would say that it replaces itself.
+		name += "-" + shelf
+	}
 	l := memory.Lesson{Name: name, Description: clip(desc, 200), Kind: "decision", Body: body,
 		Sources: sources, AppliesTo: files, Tags: []string{"decisions"}}
 	shelf, content, err := l.Note(shelf)
@@ -179,11 +192,12 @@ func (s *Strange) newDecision(ctx context.Context, d Decided, es bool) (store.It
 		return store.Item{}, err
 	}
 	stem, _ := memory.Stem(name)
-	it := store.Item{Kind: store.ItemNote, Shelf: shelf, Note: string(content), Task: stem + ": " + l.Description}
+	it := store.Item{Kind: store.ItemNote, Shelf: shelf, Task: stem + ": " + l.Description}
 	folder, _ := wongmemory.Folder(shelf)
 	if f, err := s.Store.BrainFile(folder + "/" + stem + ".md"); err == nil {
 		it.Path, it.Sha = f.Path, f.Sha
-		return it, nil
+		it.Note, err = d.superseding(content, f.Content)
+		return it, err
 	}
 	broken := brokenName(d.subject())
 	if f, err := s.Store.BrainFile(folder + "/" + broken + ".md"); err == nil {
@@ -192,10 +206,40 @@ func (s *Strange) newDecision(ctx context.Context, d Decided, es bool) (store.It
 		if _, content, err = l.Note(shelf); err != nil {
 			return store.Item{}, err
 		}
-		it.Path, it.Sha, it.Note, it.Rename = f.Path, f.Sha, string(content), stem
+		it.Path, it.Sha, it.Rename = f.Path, f.Sha, stem
+		it.Note, err = d.superseding(content, f.Content)
+		return it, err
 	}
-	return it, nil
+	it.Note, err = d.superseding(content, nil)
+	return it, err
 }
+
+// superseding is the note of a decision with the notes it takes the place of: those the version it writes over did,
+// and the shared decision it overrules.
+func (d Decided) superseding(content, over []byte) (string, error) {
+	var names []string
+	if was, err := note.Parse(over); err == nil {
+		names = slices.Clone(was.Supersedes)
+	}
+	if d.overrules != nil {
+		if name := noteStem(d.overrules.Path); !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return string(content), nil
+	}
+	n, err := note.Parse(content)
+	if err != nil {
+		return "", err
+	}
+	n.Supersedes = names
+	content, err = n.Marshal()
+	return string(content), err
+}
+
+// noteStem is the file name of the note at p, which links reach it by.
+func noteStem(p string) string { return strings.TrimSuffix(path.Base(p), ".md") }
 
 func (d Decided) subject() string {
 	if d.Subject != "" {

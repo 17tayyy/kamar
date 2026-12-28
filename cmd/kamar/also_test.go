@@ -242,6 +242,18 @@ func TestTwoSessionsThatEndAtOnceKeepAlso(t *testing.T) {
 	}
 }
 
+func TestTidyLeavesASharedNoteAProjectTookThePlaceOf(t *testing.T) {
+	_, brain := sharedWorld(t, shopRemotes)
+	for name, old := range map[string]string{"no-licences": "font-licences", "fonts-no-cache": "fonts-cache"} {
+		note := "---\nname: " + name + "\ndescription: The fonts of the shop\nkind: decision\nscope: project:shop\nsupersedes: [" + old + "]\n---\n\nBody.\n"
+		os.WriteFile(filepath.Join(brain, "projects", "shop", name+".md"), []byte(note), 0o644)
+	}
+	out := mustRun(t, "--brain", brain, "tidy")
+	if !strings.Contains(out, "projects/shop/fonts-cache.md (superseded by projects/shop/fonts-no-cache.md)") || strings.Contains(out, "font-licences.md (superseded") {
+		t.Errorf("tidy would archive a note other projects read, or not one its own shelf replaced:\n%s", out)
+	}
+}
+
 func TestATasksAgentHearsOfTheNotesOfASharedShelf(t *testing.T) {
 	state, _ := runTaskOn(t, func(ft *factory.Task) {
 		ft.Shelves = []string{"acme", "otro", "missing"}

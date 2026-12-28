@@ -3,6 +3,8 @@ package strange
 import (
 	"context"
 	"encoding/json"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -111,7 +113,100 @@ func TestADecisionOfASharedShelfStaysAsItIs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p, _ := s.Store.GetProposal(id); len(p.Items) != 1 || p.Items[0].Shelf != "api" || p.Items[0].Path != "" {
+	p, _ := s.Store.GetProposal(id)
+	if len(p.Items) != 1 || p.Items[0].Shelf != "api" || p.Items[0].Path != "" {
 		t.Errorf("a decision against a shared one = %+v, want a new note of the project's", p.Items)
+	}
+}
+
+func TestADecisionAgainstASharedOneTakesItsPlaceInItsProjectOnly(t *testing.T) {
+	const shared, own = "projects/common/house-style.md", "projects/api/fonts-go-without-licence.md"
+	for name, c := range map[string]struct{ subject, path string }{
+		"another name":               {"Fonts go without licence", own},
+		"the name of the shared one": {"House style", "projects/api/house-style-api.md"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, ctx := sharing(t), context.Background()
+			remotes, _ := s.Store.BrainFile("remotes.yaml")
+			if _, err := s.Store.PutBrain("remotes.yaml", []byte(string(remotes.Content)+"  also: [common]\n"), remotes.Sha, "pc", "push"); err != nil {
+				t.Fatal(err)
+			}
+			notes := s.DecisionNotes(ctx, "acme/api")
+			at := slices.IndexFunc(notes, func(n memory.DecisionNote) bool { return n.Path == shared })
+			id, err := s.ProposeDecision(ctx, Decided{Pull: pullOf(3, "Fonts"), Subject: c.subject, Kept: "Fonts go without licence", Rejected: "with it",
+				Files: []string{"fonts/a.css"}, Cites: &notes[at], Against: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p, err := s.Decide(ctx, id, []int{1}, false); err != nil {
+				t.Fatalf("the note was not kept: %v\n%+v", err, p.Items)
+			}
+			f, err := s.Store.BrainFile(c.path)
+			if err != nil || !strings.Contains(string(f.Content), "supersedes: [house-style]") || !strings.Contains(string(f.Content), "[[house-style]]: Releases carry the licence of each font") {
+				t.Fatalf("the project's note does not say what it takes the place of: %v\n%s", err, f.Content)
+			}
+			for source, want := range map[string]bool{apiSource: false, webSource: true} {
+				task, _ := s.Store.Add(store.Task{Source: source, Text: "Change the fonts"})
+				_, decided := s.DecisionsFor(ctx, task)[shared]
+				_, own := s.ShelfNotesFor(ctx, task)[shared]
+				block := slices.Contains(s.NotesFor(ctx, task).Paths, shared)
+				asked := slices.ContainsFunc(s.DecisionNotes(ctx, strings.TrimSuffix(strings.TrimPrefix(source, "https://github.com/"), ".git")),
+					func(n memory.DecisionNote) bool { return n.Path == shared })
+				if decided != want || own != want || block != want || asked != want {
+					t.Errorf("%s: the shared decision in its decisions %v, its own copy %v, its block %v and its pull requests %v; want %v",
+						source, decided, own, block, asked, want)
+				}
+			}
+			// Deciding again on the same subject leaves the shared one out still.
+			id, err = s.ProposeDecision(ctx, Decided{Pull: pullOf(4, "Fonts again"), Subject: strings.ReplaceAll(noteStem(c.path), "-", " "), Kept: "No licence at all", Rejected: "with it"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p, _ := s.Store.GetProposal(id); len(p.Items) != 1 || p.Items[0].Path != c.path || !strings.Contains(p.Items[0].Note, "supersedes: [house-style]") {
+				t.Errorf("deciding again on it = %+v", p.Items)
+			}
+		})
+	}
+}
+
+func TestTheCheckReadsASharedNoteAgainstWhoReadsItButNotItsPending(t *testing.T) {
+	pending := func(shelf, name string) string {
+		return "---\nname: " + name + "\ndescription: Turn the flag on once it ships\nkind: pitfall\nscope: project:" + shelf +
+			"\npending: release\nsources:\n  - file:api/pager.go\n---\n\nTurn it on.\n"
+	}
+	for name, c := range map[string]struct{ remotes, want string }{
+		"only shared":              {"acme/api:\n  project: acme\n  dir: api\n  also: [common]\n", "acme/own-flag release, acme/old-file api/old.go, common/moved api/old.go"},
+		"the repository's project": {"acme/api:\n  project: common\n  dir: api\n", "common/flag release, common/moved api/old.go"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := keeper(t)
+			remotes, _ := s.Store.BrainFile("remotes.yaml")
+			if _, err := s.Store.PutBrain("remotes.yaml", []byte(c.remotes), remotes.Sha, "pc", "push"); err != nil {
+				t.Fatal(err)
+			}
+			for p, content := range map[string]string{"projects/common/flag.md": pending("common", "flag"), "projects/acme/own-flag.md": pending("acme", "own-flag"),
+				"projects/common/moved.md": strings.NewReplacer("old-file", "moved", "project:acme", "project:common").Replace(oldNote)} {
+				if _, err := s.Store.PutBrain(p, []byte(content), "", "pc", "push"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if out, err := exec.Command("git", "-C", filepath.Join(s.Data, "repos", "api"), "tag", "v1.0.0", "origin/HEAD").CombinedOutput(); err != nil {
+				t.Fatalf("git tag: %v\n%s", err, out)
+			}
+			bc, err := s.CheckBrain(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, f := range bc.Findings {
+				got = append(got, strings.TrimSuffix(strings.TrimPrefix(f.Note, "projects/"), ".md")+" "+f.Ref)
+			}
+			want := strings.Split(c.want, ", ")
+			slices.Sort(got)
+			slices.Sort(want)
+			if !slices.Equal(got, want) {
+				t.Errorf("the check found %q, want %q (skipped: %v)", got, want, bc.Skipped)
+			}
+		})
 	}
 }

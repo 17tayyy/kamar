@@ -585,7 +585,7 @@ func (s *Strange) reviewChanges(ctx context.Context, changes [][]store.Item) (ma
 	if err := os.MkdirAll(brain, 0o700); err != nil {
 		return nil, err
 	}
-	repos := s.brainRepos(ctx)
+	repos, _ := s.brainRepos(ctx)
 	var clones []string
 	var text strings.Builder
 	for i, c := range changes {

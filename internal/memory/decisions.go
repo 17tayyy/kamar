@@ -1,11 +1,15 @@
 package memory
 
 import (
+	"path"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/17tayyy/wong/memory/graph"
 	"github.com/17tayyy/wong/memory/note"
+
+	"github.com/17tayyy/kamar/internal/store"
 )
 
 // DecisionNote is a note of kind decision of the brain: what the user decided for a project, where it is kept, and the
@@ -19,16 +23,53 @@ type DecisionNote struct {
 	Content     string   `json:"-"`
 }
 
-// Decisions are the decision notes of these shelves that are not archived, by path.
+// Overruled are the decisions of the shelves a project shares with others that a decision of its own, on the first of
+// shelves, takes the place of for its repositories, by path. The others that read those shelves still go by them.
+func Overruled(files []store.BrainFile, shelves []string) map[string]bool {
+	if len(shelves) < 2 {
+		return nil
+	}
+	replaced := map[string]bool{}
+	shared := map[string][]string{}
+	for _, f := range files {
+		shelf, archived := ShelfOf(f.Path)
+		if archived || !IsNote(f.Path) || !slices.Contains(shelves, shelf) {
+			continue
+		}
+		n, err := note.Parse(f.Content)
+		if err != nil || n.Kind != note.Decision {
+			continue
+		}
+		if shelf != shelves[0] {
+			stem := strings.TrimSuffix(path.Base(f.Path), ".md")
+			shared[f.Path] = []string{strings.ToLower(n.Name), strings.ToLower(stem)}
+			continue
+		}
+		for _, name := range n.Supersedes {
+			replaced[strings.ToLower(name)] = true
+		}
+	}
+	out := map[string]bool{}
+	for p, names := range shared {
+		if slices.ContainsFunc(names, func(name string) bool { return replaced[name] }) {
+			out[p] = true
+		}
+	}
+	return out
+}
+
+// Decisions are the decision notes of these shelves that are not archived, by path, but those of a shared one that a
+// decision of the project's own, the first of shelves, takes the place of.
 func (b Brain) Decisions(shelves []string) []DecisionNote {
 	files, err := b.Store.BrainFiles()
 	if err != nil {
 		return nil
 	}
+	overruled := Overruled(files, shelves)
 	var out []DecisionNote
 	for _, f := range files {
 		shelf, archived := ShelfOf(f.Path)
-		if archived || !IsNote(f.Path) || !slices.Contains(shelves, shelf) {
+		if archived || !IsNote(f.Path) || !slices.Contains(shelves, shelf) || overruled[f.Path] {
 			continue
 		}
 		if d, ok := DecisionOf(f.Path, f.Content); ok {
