@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/17tayyy/wong/memory/repos"
@@ -150,51 +151,92 @@ func TestATasksAgentHearsWhichOfTwoDecisionsRules(t *testing.T) {
 	}
 }
 
-func TestTheEndOfASessionHoldsTheBrainOnlyForAlso(t *testing.T) {
-	const alone = "acme/shop:\n  project: shop\n  dir: shop\n"
-	for name, c := range map[string]struct {
-		remotes string
-		held    bool
-	}{"with also": {shopRemotes, true}, "without it": {alone, false}} {
+const aloneRemotes = "acme/shop:\n  project: shop\n  dir: shop\n"
+
+// endOnServer ends sessions of repo connected to a server, which calls asked before it answers each request.
+func endOnServer(t *testing.T, repo string, asked func(path string)) (st *store.Store, end func(session string)) {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	conf := config.Fixed(config.Config{})
+	kamar := (&api.Server{Store: st, Data: t.TempDir(), Config: conf, Strange: &strange.Strange{Store: st, Config: conf}}).Handler()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked(r.URL.Path)
+		kamar.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	_, token, _ := st.AddDevice("desk (worker)")
+	cfg, _ := config.Dir()
+	os.WriteFile(filepath.Join(cfg, "worker.yaml"), []byte("server: "+srv.URL+"\nmachine: desk\nslots: 1\ntoken: "+token+"\n"), 0o600)
+	return st, func(session string) {
+		t.Helper()
+		if out, err := executeIn(t, `{"session_id":"`+session+`","cwd":"`+repo+`"}`, "hook", "session-end"); err != nil || out != "" {
+			t.Fatalf("session end: %v\n%s", err, out)
+		}
+	}
+}
+
+func TestTheEndOfASessionHoldsTheBrainOnlyToWriteAndSendIt(t *testing.T) {
+	for name, remotes := range map[string]string{"with also": shopRemotes, "without it": aloneRemotes} {
 		t.Run(name, func(t *testing.T) {
-			repo, brain := sharedWorld(t, c.remotes)
-			st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer st.Close()
+			repo, brain := sharedWorld(t, remotes)
 			state, err := statePath(brain)
 			if err != nil {
 				t.Fatal(err)
 			}
-			conf := config.Fixed(config.Config{})
-			kamar := (&api.Server{Store: st, Data: t.TempDir(), Config: conf, Strange: &strange.Strange{Store: st, Config: conf}}).Handler()
+			var mu sync.Mutex
 			held := map[string]bool{}
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				held[r.URL.Path] = fileExists(state + ".lock")
-				kamar.ServeHTTP(w, r)
-			}))
-			defer srv.Close()
-			_, token, _ := st.AddDevice("desk (worker)")
-			cfg, _ := config.Dir()
-			os.WriteFile(filepath.Join(cfg, "worker.yaml"), []byte("server: "+srv.URL+"\nmachine: desk\nslots: 1\ntoken: "+token+"\n"), 0o600)
-			if out, err := executeIn(t, `{"session_id":"s1","cwd":"`+repo+`"}`, "hook", "session-end"); err != nil || out != "" {
-				t.Fatalf("session end: %v\n%s", err, out)
+			_, end := endOnServer(t, repo, func(path string) {
+				mu.Lock()
+				defer mu.Unlock()
+				held[path] = fileExists(state + ".lock")
+			})
+			end("s1")
+			if got, asked := held["/api/brain/utility"]; !asked || got {
+				t.Errorf("the brain is held while the server says the utility of the notes: %v", held)
 			}
-			const asks, sends = "/api/brain/utility", "/api/brain/push"
-			if got, asked := held[asks]; !asked || got != c.held {
-				t.Errorf("while the server answers %s the brain is held %v, want %v (requests: %v)", asks, got, c.held, held)
-			}
-			if !held[sends] {
+			if !held["/api/brain/push"] {
 				t.Errorf("the brain goes up without being held: %v", held)
 			}
-			if got, _ := os.ReadFile(filepath.Join(brain, "remotes.yaml")); string(got) != c.remotes {
+			if got, _ := os.ReadFile(filepath.Join(brain, "remotes.yaml")); string(got) != remotes {
 				t.Errorf("remotes.yaml after the session:\n%s", got)
 			}
 			if fileExists(state + ".lock") {
 				t.Error("the session's end left the brain held")
 			}
 		})
+	}
+}
+
+func TestTheEndOfASessionKeepsAnAlsoThatArrivesMeanwhile(t *testing.T) {
+	repo, brain := sharedWorld(t, aloneRemotes)
+	arrives := false
+	st, end := endOnServer(t, repo, func(path string) {
+		if arrives && path == "/api/brain/utility" {
+			// Another sync of this computer, such as kamar worker's, brings what was written on another one.
+			if _, _, err := serverOf(brain).Pull(t.Context()); err != nil {
+				t.Errorf("the other sync: %v", err)
+			}
+		}
+	})
+	end("s1")
+	f, err := st.BrainFile("remotes.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.PutBrain("remotes.yaml", []byte(shopRemotes), f.Sha, "laptop", "push"); err != nil {
+		t.Fatal(err)
+	}
+	arrives = true
+	end("s2")
+	if got, _ := os.ReadFile(filepath.Join(brain, "remotes.yaml")); string(got) != shopRemotes {
+		t.Errorf("remotes.yaml here:\n%s", got)
+	}
+	if f, err := st.BrainFile("remotes.yaml"); err != nil || string(f.Content) != shopRemotes {
+		t.Errorf("remotes.yaml on the server: %v\n%s", err, f.Content)
 	}
 }
 

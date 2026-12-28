@@ -166,15 +166,23 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 				return nil
 			}
 			dropSecrets(in.SessionID)
-			started := time.Now()
-			remotes := holdRemotes(cmd.Context(), *brain, 5*time.Second, true)
-			defer remotes.release()
-			if srv != nil {
-				srv.held, srv.beforePush = remotes.held(), remotes.restore
-				// The agent cuts this hook at 20 seconds: the wait for the brain above is part of the one to send it.
-				srv.wait -= time.Since(started)
+			remotes := &heldRemotes{}
+			hold := func() { remotes = holdRemotes(cmd.Context(), *brain, 5*time.Second, true) }
+			if srv == nil {
+				hold()
+			} else {
+				srv.beforeWrite = func() {
+					started := time.Now()
+					hold()
+					srv.held = remotes.held()
+					// The agent cuts this hook at 20 seconds: this wait for the brain is part of the one to send it.
+					srv.wait -= time.Since(started)
+				}
+				srv.beforePush = func() error { return remotes.restore() }
 			}
-			if err := errors.Join(hook.SessionEnd(cmd.Context(), in, env), remotes.restore()); err != nil {
+			defer func() { remotes.release() }()
+			err = hook.SessionEnd(cmd.Context(), in, env)
+			if err = errors.Join(err, remotes.restore()); err != nil {
 				fmt.Fprintln(warn, "kamar hook:", err)
 			}
 			return nil
@@ -197,6 +205,9 @@ type hookServer struct {
 	wait time.Duration
 	// held says that this run holds the brain already.
 	held bool
+	// beforeWrite, when set, runs once the server answered the utility of the notes, the last thing the end of a
+	// session asks before it writes the brain, so that nobody waits for the brain while the server answers.
+	beforeWrite func()
 	// beforePush, when set, runs before the brain goes up, and before any wait for it.
 	beforePush func() error
 }
@@ -263,6 +274,9 @@ func (h *hookServer) NoteReads(ctx context.Context, reads []hook.Read) error {
 
 // NoteUtility is the utility of the notes of the brain, as kamar's server keeps it.
 func (h *hookServer) NoteUtility(ctx context.Context) (search.Utilities, error) {
+	if h.beforeWrite != nil {
+		defer h.beforeWrite()
+	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	return h.sync.client.NoteUtility(ctx)
