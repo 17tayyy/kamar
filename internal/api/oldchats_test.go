@@ -13,7 +13,7 @@ import (
 )
 
 // oldChats leaves in the store what the conversations of kamar's app and the marks of its inbox left before they went: a
-// conversation that waits and runs, its page page0001, and everything of keys marked read and gone.
+// conversation that waits and runs, its page page0091, and everything of keys marked read and gone.
 func (k *kit) oldChats(keys []string) {
 	k.t.Helper()
 	at := time.Now().UTC().Format(time.RFC3339)
@@ -21,7 +21,7 @@ func (k *kit) oldChats(keys []string) {
 		listSource, at, at)
 	k.exec(`INSERT INTO chat_events (chat, seq, kind, data, at) VALUES ('c1', 1, 'permission', '{"kind":"permission","request":"r1","permission":{}}', ?)`, at)
 	k.exec(`INSERT INTO chat_queue (chat, text, created_at) VALUES ('c1', 'and one more', ?)`, at)
-	k.exec(`INSERT INTO pages (id, title, task, chat, version, created_at, updated_at) VALUES ('page0001', 'The plan', '', 'c1', 1, ?, ?)`, at, at)
+	k.exec(`INSERT INTO pages (id, title, task, chat, version, created_at, updated_at) VALUES ('page0091', 'The plan', '', 'c1', 1, ?, ?)`, at, at)
 	for _, key := range keys {
 		k.exec(`INSERT INTO inbox_marks (key, read, gone, at) VALUES (?, 1, 1, ?)`, key, at)
 	}
@@ -52,7 +52,7 @@ func TestWhatTheConversationsLeftChangesNothingElse(t *testing.T) {
 	if got := k.s.waitingCount(t.Context()); got != counted {
 		t.Errorf("the summary counts %d, want %d", got, counted)
 	}
-	for _, path := range []string{"/api/status", "/api/tasks", "/api/machines", "/api/settings", "/api/pages", "/api/pages/page0001"} {
+	for _, path := range []string{"/api/status", "/api/tasks", "/api/machines", "/api/settings", "/api/pages", "/api/pages/page0091"} {
 		if code, body := k.do("GET", path, ""); code != http.StatusOK {
 			t.Errorf("%s = %d %s", path, code, body)
 		}
@@ -71,11 +71,11 @@ func TestWhatTheConversationsLeftChangesNothingElse(t *testing.T) {
 func TestACommentOnThePageOfAConversationIsKeptAndSaysNobodyGetsIt(t *testing.T) {
 	k := setupLists(t)
 	k.oldChats(nil)
-	code, body := k.do("POST", "/api/pages/page0001/comments", `{"version":1,"text":"bigger"}`)
+	code, body := k.do("POST", "/api/pages/page0091/comments", `{"version":1,"text":"bigger"}`)
 	if code != http.StatusCreated || !strings.Contains(body, "nobody receives the comment") {
 		t.Errorf("commenting = %d %s", code, body)
 	}
-	if cs, err := k.s.Store.PageComments("page0001"); err != nil || len(cs) != 1 || cs[0].Text != "bigger" {
+	if cs, err := k.s.Store.PageComments("page0091"); err != nil || len(cs) != 1 || cs[0].Text != "bigger" {
 		t.Errorf("the comments = %+v, %v", cs, err)
 	}
 }
@@ -108,6 +108,7 @@ func TestAWorkerOfBeforeClosesItsConversationsAndStillGetsItsAccounts(t *testing
 	if got, _ := poll(`["c2"]`); !slices.Equal(got, []chatClose{{"c2", "close"}}) {
 		t.Errorf("with one still open it is told %+v", got)
 	}
+	desk.tell("~/.claude", signedIn("~/.claude", "me@example.com", nil), signedIn("~/.claude-work", "work@example.com", nil))
 	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "x", Machine: "desk"})
 	if body := desk.claim("desk", 1, nil); !strings.Contains(body, task.ID) {
 		t.Errorf("with a conversation of before open, its claim is %s", body)

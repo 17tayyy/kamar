@@ -27,8 +27,7 @@ const (
 	AgentFixNotes = "fix_notes"
 	// AgentBriefs is the agent that writes the brief of a pull request.
 	AgentBriefs = "briefs"
-	// AgentStrange is Strange's own agents: the review of the inbox, the notes of a release and the reading of a new
-	// repository.
+	// AgentStrange is Strange's own agents: the notes of a release and the reading of a new repository.
 	AgentStrange = "strange"
 )
 

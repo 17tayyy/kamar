@@ -3,7 +3,6 @@ package mcp
 import (
 	"encoding/json"
 	"regexp"
-	"strings"
 	"testing"
 )
 
@@ -21,9 +20,7 @@ func TestNoToolNamesAPageOfBefore(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The settings of the inbox's review stay in the server, under the name of their page.
-		inputs := strings.Replace(string(schema), `,"inbox"]`, "]", 1)
-		for _, says := range []string{tool.Title, tool.Description, inputs} {
+		for _, says := range []string{tool.Title, tool.Description, string(schema)} {
 			if m := ofBefore.FindString(says); m != "" {
 				t.Errorf("%s names %q: %s", tool.Name, m, says)
 			}

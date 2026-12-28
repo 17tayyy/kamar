@@ -128,8 +128,8 @@ const (
 )
 
 // boardWait is a work that waits for the user, once however many things it waits for: with a question it is that, and
-// Pull its pull request; a pull request with decisions to settle has them in Decisions. Key is the one the inbox marks
-// the first of them with.
+// Pull its pull request; a pull request with decisions to settle has them in Decisions. Key is that of the first
+// of them.
 type boardWait struct {
 	boardCard
 	Key  string `json:"key"`

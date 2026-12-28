@@ -137,15 +137,9 @@ func TestNoAddressOfTheAppIsWrittenElsewhere(t *testing.T) {
 // change of the brain.
 var ofBefore = regexp.MustCompile(`(?i)bandeja|\b(the|your|its|an) inbox\b|(trust|confianza|factory|fábrica) ›|(settings|ajustes)( ›|,) (repositor|github|linear|agentes de|factory|fábrica|brain|cerebro|chat)|\bstrange (proposes|propone|asks|hears|te|will|is)\b|\b(tell|ask|de|a|by) strange\b`)
 
-// The review of the inbox and its marks stay in the server until they go from it whole.
-var ofTheReview = []string{"internal/factory/inboxreview.go", "internal/api/inboxreview.go", "internal/store/marks.go"}
-
 // What a tool answers, a refusal or a notice is read by the user too, as the help and the descriptions are.
 func TestNoTextOfTheServerNamesAPageOfBefore(t *testing.T) {
 	everyText(t, func(name string, line int, s string) {
-		if slices.Contains(ofTheReview, name) || strings.HasPrefix(name, "internal/settings/") && regexp.MustCompile(`(?i)(inbox review|review of the inbox|the inbox, the rest stay out|repaso)`).MatchString(s) {
-			return
-		}
 		if m := ofBefore.FindString(s); m != "" {
 			t.Errorf("%s:%d names %q: %s", name, line, m, s)
 		}

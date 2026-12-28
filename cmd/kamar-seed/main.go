@@ -44,8 +44,8 @@ type Seeded struct {
 	// left for it.
 	Next []int  `json:"next"`
 	Note string `json:"note"`
-	// Small are the small pull requests of one author the review of the inbox puts in a batch, and Proposal the
-	// proposal to keep a note in the brain that waits for the user.
+	// Small are the small pull requests of one author, and Proposal the proposal to keep a note in the brain that waits
+	// for the user.
 	Small    []int  `json:"small"`
 	Proposal string `json:"proposal"`
 	// Decision is the brain's decision note that someone else's pull request, #8, goes against.
@@ -316,8 +316,8 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 	return got, s.SetSynced(name, now)
 }
 
-// seedReview adds what the review of the inbox puts together and decides besides the rest: three small pull requests
-// of one author, with briefs and no high risks, and a proposal to keep a note in the brain.
+// seedReview adds what waits for the user besides the rest: three small pull requests of one author, with briefs and no
+// high risks, and a proposal to keep a note in the brain.
 func seedReview(s *store.Store, got *Seeded, now time.Time) error {
 	name := got.Repo
 	for i, p := range []struct{ title, summary, file string }{
