@@ -150,7 +150,7 @@ func TestNotifyingTheUser(t *testing.T) {
 	if code, body := k.do("POST", "/api/push/test", "{}"); code != 200 || !strings.Contains(body, `"sent":1`) {
 		t.Fatalf("a test: %d %s", code, body)
 	}
-	if got := ps.take(); len(got) != 1 || got[0].Title != "kamar te avisará aquí" || got[0].URL != "/settings" {
+	if got := ps.take(); len(got) != 1 || got[0].Title != "kamar te avisará aquí" || got[0].URL != "/?settings=notices" {
 		t.Fatalf("the test reached the device as %+v", got)
 	}
 

@@ -8,9 +8,11 @@ import { page } from "./version";
 
 // The session of a work comes apart from the rest of the app; here its file does not load, as one of the build kamar ran
 // before it updated itself.
-vi.mock("./components/work/TaskSession", () => {
-  throw new Error("Failed to fetch dynamically imported module");
-});
+vi.mock("./components/work/TaskSession", () => ({
+  default: () => {
+    throw new Error("Failed to fetch dynamically imported module");
+  },
+}));
 
 const answers: Record<string, unknown> = {
   "/me": {},
