@@ -19,7 +19,7 @@ and a reviewer agent judge every change before you see it. It stops you only whe
 ### A board of what waits for you
 
 The board has one column for what needs you: a question from an agent, a missing key, a pull request to review.
-Everything else moves on its own, and your phone can tell you when something lands there.
+What is running moves on its own, and your phone can tell you when something lands there.
 
 ### Every change comes with its proof
 
@@ -65,21 +65,21 @@ none of your Claude plan:
 kamar demo
 ```
 
-Check that this computer has what kamar needs. Each line that fails says how to fix it, and GitHub can wait until the
-end:
+Check that this computer has what kamar needs. What fails says how to fix it; a warning is something kamar works
+without, as GitHub until you connect it:
 
 ```sh
 kamar doctor
 ```
 
-Add a repository of yours. kamar reads its files, proposes the checks that will judge each change, and asks before it
-saves them:
+Add a repository of yours. kamar reads its files, proposes the checks that will judge each change, and saves them once
+you say yes. Run them there once, to see that they pass:
 
 ```sh
 kamar init ~/code/shop
 ```
 
-Leave kamar running, with its app at <http://127.0.0.1:7473>:
+Leave kamar running, with its app at <http://127.0.0.1:7473>. It stays in that terminal until you press Ctrl-C:
 
 ```sh
 kamar serve
@@ -104,15 +104,15 @@ Fixed code takes each task through these steps, and an agent only does the part 
 flowchart TD
     issue([An issue]) --> plan[A planner turns it into a task]
     written([A task you write]) --> agent
-    plan --> agent[An agent makes the change<br>in its own copy of the repository]
-    agent --> checks{Your checks}
+    plan --> agent[An agent makes the change in its own copy of the repository]
+    agent --> checks[Your checks run]
     checks -- one fails --> agent
-    checks -- all pass --> trial[The agent tries it end to end,<br>if the repository says how]
-    trial --> review{A reviewer agent<br>reads the change}
+    checks -- all pass --> trial[The agent tries it end to end, if the repository says how]
+    trial --> review[A reviewer agent reads the change]
     review -- finds a problem --> agent
     review -- approves --> pull[Draft pull request]
-    pull --> follow[kamar follows it<br>until it is merged]
-    follow -- CI fails or the base moves --> agent
+    pull --> follow[kamar follows it until it is merged]
+    follow -- CI fails or it conflicts --> agent
 ```
 
 If two rounds are not enough, the task waits for you and says why. You can change that number, and
@@ -139,4 +139,4 @@ kamar is starting out: expect things to change. It is used every day on Linux an
 
 ## License
 
-See [LICENSE](LICENSE). [NOTICE](NOTICE) lists what kamar adapts from others, each with its license.
+kamar's license is in [LICENSE](LICENSE), and [NOTICE](NOTICE) lists what it adapts from others.
