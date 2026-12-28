@@ -270,6 +270,18 @@ func TestAnIssueWhoseAnswerWasLostIsFoundInLinearWithItsNote(t *testing.T) {
 				if err != nil || statesOf(got) != "unsure" || len(created()) != 1 {
 					t.Fatalf("while Linear cannot be asked for it: %q, %v, created %v", statesOf(got), err, created())
 				}
+				if it := got.Items[0]; it.Made.Why != store.IssueUnreached || !strings.HasPrefix(it.Outcome, "maybe created: kamar could not look for it in Linear: linear: ") {
+					t.Errorf("why it could not be looked for = %+v, %q", it.Made, it.Outcome)
+				}
+				key := s.LinearKey
+				s.LinearKey = nil
+				if got, err = s.WaitAgain(p.ID, []int{1}); err == nil {
+					got, err = s.CreateIssues(context.Background(), got)
+				}
+				s.LinearKey = key
+				if it := got.Items[0]; err != nil || statesOf(got) != "unsure" || it.Made.Why != store.IssueNoLinear || it.Outcome != "maybe created: kamar could not look for it in Linear: this kamar has no Linear key" {
+					t.Errorf("without a key, why it could not be looked for = %+v, %q, %v", it.Made, it.Outcome, err)
+				}
 				reached = true
 				if got, err = s.WaitAgain(p.ID, []int{1}); err == nil {
 					got, err = s.CreateIssues(context.Background(), got)

@@ -161,8 +161,8 @@ const (
 	IssueUnsure = "unsure"
 )
 
-// Why an issue was not created, for the app to say it in the user's language: with IssueRefused, Detail is what Linear or
-// GitHub said.
+// Why an issue was not created, or why kamar could not look for one that is unsure, for the app to say it in the user's
+// language: with IssueRefused, Detail is what Linear or GitHub said.
 const (
 	IssueNoTeam   = "no_team"
 	IssueNoLinear = "no_linear"

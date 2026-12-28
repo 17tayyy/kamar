@@ -196,7 +196,9 @@ func (s *Strange) createOrFind(ctx context.Context, p store.Proposal, i int, may
 	if maybe {
 		made, url, err := s.inLinear(ctx, p, i)
 		if err != nil {
-			return store.IssueMade{State: store.IssueUnsure, Detail: err.Error()}, ""
+			made = notCreated(err)
+			made.State = store.IssueUnsure
+			return made, ""
 		}
 		if made.Ref != "" {
 			return made, url
@@ -223,7 +225,7 @@ func (s *Strange) inLinear(ctx context.Context, p store.Proposal, i int) (store.
 	}
 	key := s.linearKey()
 	if key == "" {
-		return store.IssueMade{}, "", errors.New("this kamar has no Linear key to look for it with")
+		return store.IssueMade{}, "", errNoLinearKey
 	}
 	found, err := linear.Client{Key: key}.Titled(ctx, it.Team, it.Title, p.Decided.Add(-clocksApart))
 	if err != nil {
@@ -342,16 +344,22 @@ func outcomeOf(m store.IssueMade) string {
 		return "created " + m.Ref
 	case m.State == store.IssueUnsure && m.Detail == "":
 		return "maybe created: kamar stopped before it had an answer"
+	case m.State == store.IssueUnsure && m.Why != "":
+		return "maybe created: kamar could not look for it in Linear: " + m.Detail
 	case m.State == store.IssueUnsure:
 		return "maybe created: the answer was lost: " + m.Detail
 	}
 	return "not created: " + m.Detail
 }
 
+var errNoLinearKey = errors.New("this kamar has no Linear key")
+
 // notCreated is why an issue was not created, as err says it.
 func notCreated(err error) store.IssueMade {
 	m := store.IssueMade{State: store.IssueFailed, Why: store.IssueRefused, Detail: err.Error()}
 	switch {
+	case errors.Is(err, errNoLinearKey):
+		m.Why = store.IssueNoLinear
 	case errors.As(err, new(network.Unsure)):
 		m.State, m.Why = store.IssueUnsure, ""
 	case errors.Is(err, linear.ErrNoTeam):
@@ -380,7 +388,7 @@ func (s *Strange) createIssue(ctx context.Context, it store.Item) (store.IssueMa
 	}
 	key := s.linearKey()
 	if key == "" {
-		return failedFor(store.IssueNoLinear, "this kamar has no Linear key"), ""
+		return notCreated(errNoLinearKey), ""
 	}
 	i, missing, err := linear.Client{Key: key}.Create(ctx, it.Team, it.Title, it.Body, it.Labels)
 	if err != nil {
