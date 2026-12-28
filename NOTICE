@@ -11,9 +11,9 @@ T3 Code
 Each file below was adapted from T3 Code and says so on its first line. The primitives keep only the variants kamar
 uses, without T3 Code's runtime; the theme keeps its light and dark tokens, with kamar's black and white main button.
 
-  ui/src/index.css                         the theme's tokens, and the glass surfaces of menus and dialogs
+  ui/src/index.css                         the theme's tokens
   ui/src/lib/utils.ts                      how class names are merged
-  ui/src/lib/shortcuts.ts                  keyboard shortcuts where the last one bound wins, and their labels
+  ui/src/lib/shortcuts.ts                  keyboard shortcuts where the last one bound wins
   ui/src/components/ui/button.tsx          and the other primitives of apps/web/src/components/ui:
   ui/src/components/ui/kbd.tsx
   ui/src/components/ui/menu.tsx
