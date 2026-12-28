@@ -531,15 +531,16 @@ Each is one task, in this order. None depends on the steps of the first plan. Th
    - `briefs`: `PullPage` and `Side` (`ui/src/pages/PullPage.tsx`) say nothing of a brief, neither that there is none
      nor how fresh it is, nor offer to ask for one with `AskBrief`, in the same file. Nor do the rows of `PullRow`
      (`ui/src/components/work/PullRow.tsx`) nor the panels `PullQuick` and `AloneQuick` (`ui/src/pages/NowPage.tsx`).
-     The title and the description of the pull request take the place of the brief. `Alone`
+     The title and the description of the pull request take the place of the brief. On the page of a task, `Summary`
+     (`ui/src/pages/TaskPage.tsx`) says what it did by its reviewer's summary, as today with no brief. `Alone`
      (`ui/src/pages/NowPage.tsx`) lists what a pull request has to meet to merge by itself and takes for met what is not
      missing, so the brief leaves its list and its count. In the settings of a repository, `AutoMerge`
      (`ui/src/pages/settings/RepoPage.tsx`) does not list a brief with no new risks among the conditions: it says that
      merging by itself needs the module, as the rule above does. `General`, in the same file, keeps the `briefs` setting
      only with `releases` on, for the notes. And `Factory` (`ui/src/pages/settings/Factory.tsx`) offers neither how many
-     briefs a day, nor how long one waits, nor who answers their decisions.
-     The review of the inbox goes with the module: `NowPage` (`ui/src/pages/NowPage.tsx`) has no button to it, its
-     address gives the inbox, and `InboxReview` (`ui/src/pages/settings/Others.tsx`) is not among the settings.
+     briefs a day, nor how long one waits, nor who answers their decisions. The review of the inbox goes with the
+     module: `NowPage` (`ui/src/pages/NowPage.tsx`) has no button to it, its address gives the inbox, and `InboxReview`
+     (`ui/src/pages/settings/Others.tsx`) is not among the settings.
    - `releases` and `automations`, with both off: `groupsOf` (`ui/src/pages/NowPage.tsx`) does not say «no CI» of any
      repository, as kamar does not look.
    - `brain`: `Summary` (`ui/src/pages/TaskPage.tsx`) has nothing of what the task learned, and `Performance`
