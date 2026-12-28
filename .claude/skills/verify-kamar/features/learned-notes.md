@@ -55,10 +55,12 @@ Preconditions: a fresh `$V launch` (its kamar.yaml has `learn: false`) and `$V d
   `pending` and an `items` of one `{"kind":"note","shelf":"demo","note":"…","task":"…"}` each, on subjects that differ
   (one whose note says `[drop]` is dropped). With the plan's usage over its limits, sent as the worker does to
   `/api/worker/usage`, `GET /proposals?all=1` keeps them all `pending`; once it is under, they go 5 a run until none is.
-  That is while the server has no account of its own signed in, as at launch. With one (`double-account` and
-  `double-used` in `$RUN/server/home/.claude`, as chat-account.md does for the worker), the reviewer goes by that one's
-  plan, whatever the worker's says. `$V api POST /machines/accounts '{"name":"","tasks":"~/.claude"}'` has the server read it at once. From
-  then on `$V api POST /worker/usage` counts as the server's own: for the worker's, write its `double-used` and `$V worker restart`.
+  That is while the server has no account of its own signed in, as at launch. With one, the reviewer goes by that one's
+  plan, whatever the worker's says. Sign the server in with `$V api POST /machines/accounts/login '{"name":"","do":"start"}'` and, a
+  second later, the same with `{"name":"","do":"code","code":"good"}`: it goes to `~/.claude-2`, with 12 % of its plan used. Then
+  `$V api POST /machines/accounts '{"name":"","tasks":"~/.claude-2"}'`, refused for a folder nobody signed in to, has the server run with
+  it. Once `$V api GET /status` says that 12 %, `$V api POST /worker/usage` counts as the server's own: its `double-used` is read again only
+  15 minutes later. For the worker's, write its `double-used` and `$V worker restart`.
 - A reviewer that runs out of turns: the double does at the first change whose note says `[cut]`. With it third, the
   run gives the verdicts of the two before it and the next one starts with it; with nothing before it the run fails,
   `$RUN/logs/server.log` says when it tries again, 10 minutes later and then twice as long each time, and the changes of
