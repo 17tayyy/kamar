@@ -1,15 +1,15 @@
 # Releases
 
 What reached production, repository by repository: each release with the pull requests it was the first to carry and
-why each was made, and kamar's notes on a release as a whole. The app has no page for it: it is read from the terminal
-and from Claude Code, and `/releases` and its pages lead to Pull requests.
+why each was made, and kamar's notes on a release as a whole. It is read from the terminal, from Claude Code and, in the
+app, in [the history](./history.md).
 
 ## Sub-features
 
 - `releases-cli` lists them with `kamar releases`.
 - `releases-mcp` lists them with `list_releases`, with each release's pull requests and notes.
-- `releases-gone-from-app`: `/releases`, `/releases/<owner>/<name>/<tag>` and `/releases/next/<owner>/<name>` open
-  `/pulls`. With the new app on they open in [its history](./new-history.md).
+- `releases-in-the-history`: `/releases/<owner>/<name>/<tag>` and `/releases/next/<owner>/<name>` open in
+  [the history](./history.md).
 
 ## How to get to it (user POV)
 
@@ -25,7 +25,7 @@ Preconditions:
 - **Terminal.** `$V cli releases -- kamar releases` prints `verify-kamar-seed/demo v0.2.0` with `#6 Add the test
   script (teammate)` and its why.
 - **MCP.** `$V mcp releases list_releases '{"repo":"demo"}'` returns v0.2.0 with pull request 6.
-- **Gone from the app.** `$V browse releases-gone goto=/releases url=/pulls "wait=section[aria-label=\"Waiting for your merge\"]" "goto=/releases/verify-kamar-seed/demo/v0.2.0" url=/pulls sleep=400 shot=redirect`.
+- **In the app.** `$V browse release-page "goto=/releases/verify-kamar-seed/demo/v0.2.0" "expect=[data-notes]::A test script" sleep=400 shot=release`.
 
 ## Gotchas
 

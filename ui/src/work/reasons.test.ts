@@ -1,8 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, expect, test, vi } from "vitest";
-import type { MetricsTask } from "~/data/metrics";
 import { en, es } from "~/strings/work";
-import { filtered } from "./goals";
 import list from "./reasons.json";
 import { reasonsOf } from "./reasons";
 
@@ -56,16 +54,6 @@ test("a reason is said in the app's language, with what is particular to the tas
   expect(whysText("gates", "the gates still fail after N rounds")).toBe("las comprobaciones siguen fallando tras N rondas");
   expect(whysText("It broke", "It broke")).toBe("It broke");
   expect(stopText({ state: "cancelled", why: "stopped on request" })).toBe(stopText({ state: "cancelled" }));
-});
-
-test("the tasks of a cause are those the metrics count with its code, whatever their text says", () => {
-  const tasks = [
-    { id: "a", state: "needs_human", why: "the gates still fail after 3 rounds: lint", why_code: "gates" },
-    { id: "b", state: "needs_human", why: "the checks do not pass: test", why_code: "gates" },
-    { id: "c", state: "failed", why: "the gates still fail after 3 rounds", why_code: "gates" },
-    { id: "d", state: "needs_human", why: "the gates still fail after 3 rounds", why_code: "reviewer" },
-  ] as MetricsTask[];
-  expect(filtered(tasks, { kind: "why", code: "gates", why: "", state: "needs_human" }).map((x) => x.id)).toEqual(["a", "b"]);
 });
 
 test("the app reads a reason whose text changed, and the text it had before", async () => {

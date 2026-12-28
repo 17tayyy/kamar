@@ -11,5 +11,3 @@
 /internal/desktop/version.txt
 /build/
 __pycache__/
-# The old name of readme-pictures.md: where case is ignored, it is the index beside it, README.md.
-/.claude/skills/verify-kamar/features/readme.md

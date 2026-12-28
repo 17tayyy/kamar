@@ -1,7 +1,7 @@
 import { ChevronRight, FileText, FlaskConical, GraduationCap, Hammer, ListChecks, ScanEye, StickyNote, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
-import { modelName } from "~/components/chat/ModelPicker";
+import { modelName } from "~/work/models";
 import { closeMenu, contextMenu } from "~/components/work/ContextMenu";
 import type { FrameData } from "~/data/frame";
 import { idOf, isRow } from "~/data/history";

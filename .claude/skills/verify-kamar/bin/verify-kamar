@@ -335,7 +335,13 @@ until_true() { # until_true SECONDS WHAT CMD...
 	echo "ok    $what"
 }
 
-github_state() { python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); p=s["pulls"][-1] if s["pulls"] else None; sys.exit(0 if p and eval(sys.argv[2]) else 1)' "$RUN/github/state.json" "$1"; }
+# github_state says whether the pull request of a task, known by its branch, stands so; with no CONDITION it prints its number and head.
+github_state() { # github_state TASK [CONDITION]
+	python3 -c 'import json,sys
+p = next((p for p in json.load(open(sys.argv[1]))["pulls"] if p["head"] == "kamar/" + sys.argv[2]), None)
+if p and len(sys.argv) == 3: print(p["number"], p["head_sha"])
+sys.exit(0 if p and (len(sys.argv) == 3 or eval(sys.argv[3])) else 1)' "$RUN/github/state.json" "$@"
+}
 
 automerge_journey() {
 	local id number base head
@@ -344,18 +350,17 @@ automerge_journey() {
 	id="$(mcp_call server add_task '{"repo":"demo","task":"Write a line in double.txt\n\nDone when:\n1. double.txt has a line more.","pr":true,"start":true}' \
 		| python3 -c 'import json,re,sys; t=sys.stdin.read(); print(re.search(r"\"id\":\s*\"([^\"]+)\"", t).group(1))')" || return 1
 	echo "task $id"
-	until_true 90 "the local GitHub has its pull request, open and with its branch pushed" github_state 'p["state"] == "open"' || return 1
-	number="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["pulls"][-1]["number"])' "$RUN/github/state.json")"
-	head="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["pulls"][-1]["head_sha"])' "$RUN/github/state.json")"
+	until_true 90 "the local GitHub has its pull request, open and with its branch pushed" github_state "$id" 'p["state"] == "open"' || return 1
+	read -r number head <<<"$(github_state "$id")"
 	cmd_github pulls
 	echo "== its CI runs: kamar waits"
 	cmd_github check "$number" tests pending || return 1
 	until_true 60 "kamar follows #$number, with its brief written" pull_has "$number" 'bool(d.get("brief"))' || return 1
 	sleep 12
-	if github_state 'p["merged_at"] is None and p["draft"]'; then echo "ok    two passes later #$number is still an open draft"; else echo "FAIL  kamar did not wait for the CI"; return 1; fi
+	if github_state "$id" 'p["merged_at"] is None and p["draft"]'; then echo "ok    two passes later #$number is still an open draft"; else echo "FAIL  kamar did not wait for the CI"; return 1; fi
 	echo "== its CI passes: kamar marks it ready and merges it, with nobody asking"
 	cmd_github check "$number" tests success || return 1
-	until_true 90 "the local GitHub merged #$number, squashed, at the commit kamar judged" github_state "p['merged_at'] and p['merge_method'] == 'squash' and p['head_sha'] == '$head'" || return 1
+	until_true 90 "the local GitHub merged #$number, squashed, at the commit kamar judged" github_state "$id" "p['merged_at'] and p['merge_method'] == 'squash' and p['head_sha'] == '$head'" || return 1
 	cmd_github pulls
 	until_true 30 "main has the change in one commit" one_ahead "$base" || return 1
 	until_true 60 "kamar shows it merged" pull_has "$number" 'bool(d.get("merged"))' || return 1

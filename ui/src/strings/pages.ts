@@ -1,10 +1,6 @@
 // The words of the pages agents publish.
 
 export const en = {
-  "pages.title": "Pages",
-  "pages.empty": "No agent has published a page yet.",
-  "pages.ofChat": "From the conversation {title}",
-  "pages.ofTask": "From the task {title}",
   "pages.version": "Version {n}",
   "pages.latest": "latest",
   "pages.whole": "Open full screen",
@@ -18,17 +14,12 @@ export const en = {
   "pages.kept": "Kept: the agent reads it when it goes on",
   "pages.loading": "Loading the page",
   "pages.onAll": "On all of it",
-  "pages.commentOn": "On the page {title}",
   "pages.point": "Point at it",
   "pages.pointing": "Click on the page…",
   "pages.pointHint": "Click a spot of the page to comment on it",
 };
 
 export const es: Record<keyof typeof en, string> = {
-  "pages.title": "Páginas",
-  "pages.empty": "Ningún agente ha publicado una página todavía.",
-  "pages.ofChat": "De la conversación {title}",
-  "pages.ofTask": "De la tarea {title}",
   "pages.version": "Versión {n}",
   "pages.latest": "última",
   "pages.whole": "Abrir a pantalla completa",
@@ -42,7 +33,6 @@ export const es: Record<keyof typeof en, string> = {
   "pages.kept": "Guardado: el agente lo leerá al seguir",
   "pages.loading": "Cargando la página",
   "pages.onAll": "Sobre toda la página",
-  "pages.commentOn": "Sobre la página {title}",
   "pages.point": "Señalar",
   "pages.pointing": "Haz clic en la página…",
   "pages.pointHint": "Haz clic en un sitio de la página para comentarlo",

@@ -1,13 +1,13 @@
-# The design of the new app
+# The design of the app
 
-What the new app looks like and how it speaks. This file rules. The mockup, [`maqueta.html`](maqueta.html), is where it
+What the app looks like and how it speaks. This file rules. The mockup, [`maqueta.html`](maqueta.html), is where it
 came from: open it in a browser and touch it, and where the two do not say the same, it is as said here. Its data is made
 up and its code is not to be copied. [`repaso.md`](repaso.md) has what the last look at every screen found, and what is
 left for later.
 
 The values live in `ui/src/index.css`, once: a component names them with utilities (`bg-app-card`, `text-app-mut`,
-`h-app-row`) and never writes a color or one of these measures itself. The tokens start with `app` while the app of
-before keeps its own. A new value goes in both places; a test holds the colors below to that file.
+`h-app-row`) and never writes a color or one of these measures itself. Its tokens start with `app`. A new value
+goes in both places; a test holds the colors below to that file.
 
 ## Colors
 
@@ -121,8 +121,8 @@ beside it. What leaves is in the panel or under the pointer. Each page says belo
 A page in 544 px or less has the margin of a phone, 16 px and not 32, so that its titles have the rest.
 
 A menu, and the list a field of a few choices opens, is a card with `shadow-app-pop` and rows of 30 px, 44 px on a phone,
-with nothing seen through it. A notice of what was done is a card too, with the corners of one. What the new app shares with
-the pages of before takes its look from `ui/src/app/look.ts`, and none of its colors.
+with nothing seen through it. A notice of what was done is a card too, with the corners of one. The pieces out of
+`ui/src/app/` take their look from `ui/src/app/look.ts`.
 
 Text an agent wrote has the size of what is around it. What is 0 is not said where it adds nothing, as what runs in the
 header of the board.
@@ -253,7 +253,7 @@ again.
   own still goes in once GitHub lets it: its row and its foot say when, and it can be merged now or taken off.
 - Merging asks first only when the risk is high or a check is red, and says which. When it cannot be, for its conflicts or
   a review GitHub asks for, it says why and leaves nothing half done.
-- "Go through them", over what waits, opens it one at a time on the whole page; what is decided gives way to the next.
+- "Review", over what waits, opens it one at a time on the whole page; what is decided gives way to the next.
 - A line of code wraps. A long change is drawn in blocks as they come near.
 - One that waits to start is changed in its panel, as an issue of kamar's own is: what it has to do where it is read, and
   beside it its computer, how it starts and what it goes behind, works or issues of kamar's own. One that waits for the
@@ -265,9 +265,8 @@ again.
   written to stop it is kept until it stops, also when the window closes.
 - Its Session has the edges of the rest of the panel. While it runs, what comes does not move what is being read: it
   follows the end only when the user is there. A step, with what it changed, and what a check printed open with a press.
-- The pieces it shares with the pages of before, its windows, its Session, its files and the questions of its pull request,
-  take the look from `look.ts`, and `design.test.ts` fails if the one of before comes back to them. Writing a new task is
-  the only window that still has it.
+- Its windows, its Session, its files and the questions of its pull request take the look from `look.ts`, and
+  `design.test.ts` fails if one of them draws itself another way.
 
 ## An idea and an issue
 
@@ -297,7 +296,7 @@ again.
 - "Create" is done at once and "Discard" can be undone for 5 s. The proposal no longer waits as soon as it is decided, and its
   issues are created after, one by one in sight. The panel stays, and says of each its link or why it was not created; "Try
   again" creates only those. One whose answer was lost may be there: it says so, and has a button of its own.
-  In "Go through them" what is next takes its place, and a notice says what came of the issues.
+  In "Review" what is next takes its place, and a notice says what came of the issues.
 - One decided on another device, or replaced by that of a new round, says so, and leads to the new one.
 - A proposal of anything else is read, and can only be discarded.
 - The setup kamar proposes for a repository opens in Settings, Projects, with the proposal or why there is none. Only in "Go
@@ -319,7 +318,7 @@ again.
   address, shows a dot while it is on and is taken off with one press. The closed ones say how many there are, and more of
   them come on a press.
 - Undoing one shows on its row and beside it while kamar makes the pull request that undoes it, and goes back if it cannot.
-- "Go through them" passes only by the first group, and `J` and `K` by the whole list as it is seen.
+- "Review" passes only by the first group, and `J` and `K` by the whole list as it is seen.
 
 ## The history
 
@@ -720,8 +719,7 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
 - With nothing kept, kamar's mark turns in the place of the whole page, after 150 ms so that it does not flash.
 - When kamar does not answer, or answers with an error, what is shown stays, and a line on top says that it may be old.
 - With nothing to show, it says that it did not load in the words of the app, and the error under it as it came.
-- When the frame has nothing to show and kamar answers with an error, a message says why, with a way to try again and one
-  to go back to the old app.
+- When the frame has nothing to show and kamar answers with an error, a message says why, with a way to try again.
 
 ## Words
 

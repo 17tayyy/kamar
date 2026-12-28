@@ -241,8 +241,7 @@ keeps each call's prompt and arguments in `$RUN/agent/`:
   `$RUN/agent/mcp-file-<n>` and `mcp-call-<n>` (features/mcp-servers.md).
 - run as a conversation of the user's (`--permission-prompts host`), it stays alive and answers each message by a word
   in it: `LIST` runs `ls` with Bash, `ASK` asks the permission to `touch chat-made.txt`, `QUESTION` asks with AskUserQuestion which
-  file to start with, `SLOW` waits for an interrupt
-  (features/chat-conversations.md).
+  file to start with, `SLOW` waits for an interrupt.
 
 It proves kamar's pipeline (claim, worktree, rounds, gates, review, report, between server and worker), not an agent's
 work. Without `--github` nothing stands for GitHub: the isolated kamar has no token, so publishing a pull request stops at
@@ -304,7 +303,7 @@ The guard compares, from before launch to cleanup, the names, sizes and modifica
 - `verify-kamar doctor` says whether the instance is worth driving.
 - `verify-kamar browse <journey> <step>...` drives the web over CDP and records it.
 - `verify-kamar shots [--list] [--only <pattern>] [--as before]` takes every screen of the new app, or those of the
-  pattern, and says in `shots.md` what it measured in each (features/new-review.md).
+  pattern, and says in `shots.md` what it measured in each (features/review.md).
 - `verify-kamar readme [<pattern>]` makes the README's pictures and its recording again, with no launch (features/readme-pictures.md).
 - `verify-kamar cli [--worker] <name> -- kamar <args>` runs a kamar command as the server or the worker.
 - `verify-kamar mcp [--worker] [--session <id>] <name> <tool> '<json>'` calls an MCP tool of kamar mcp.
@@ -341,6 +340,6 @@ The guard compares, from before launch to cleanup, the names, sizes and modifica
   fails with `the task's worktree is gone`, as any task whose worktree was removed. For a real round trip, make a
   task with `[ask]` on the worker (features/worker-end-to-end.md).
 - The worker's claim for work waits on the server up to 25 seconds, and a task queued meanwhile can wait that long: after an action the worker takes, give `expect` the
-  time, such as `'expect=section[aria-label="Next"]::Open its draft pull request::90'`.
+  time, such as `"expect=[data-board-column=ended] [data-card=\"$T\"]::Done::90"`.
 - kamar refuses a `linear.every` under 30 seconds and does not start: a labeled issue takes up to about a minute to
   show in the backlog.

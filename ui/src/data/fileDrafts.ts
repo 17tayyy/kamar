@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ofThisPage, type Attached } from "~/chat/files";
+import { ofThisPage, type Attached } from "~/data/files";
 import { store } from "~/lib/stored";
 import { arrive, giveBackAll, leave } from "./onItsWay";
 

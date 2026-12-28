@@ -37,8 +37,6 @@ Preconditions: none. It needs no launch, and takes nothing of one that runs: it 
 - What a page asks for behind and no picture shows, such as the other pages of the bar, is answered 404 and listed at the end.
 - The app shows a photo of the shop some 200 px wide, and cut: the shop is photographed at that width, so its letters are as
   large as the app's. A wider window makes them too small to read in the README.
-- On the board, the head of «Waits for you» takes two lines in any window under some 1600 px, as its column is narrower than
-  260 px there. It is the app's, and a picture that wide could not be read.
 - The page's clock is set, so the hours are the same every day. A step waits for its counters to tick.
 - Headless Chromium does not draw the card that is dragged: the script moves a copy of it.
 - `playwright-core` and `sharp` go together in `~/.cache/verify-kamar/node`: npm would take out the one it is not asked for.
