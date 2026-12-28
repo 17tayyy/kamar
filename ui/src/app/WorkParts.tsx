@@ -623,7 +623,8 @@ function Learned({ notes }: { notes: WroteNote[] }) {
   const [kept, out] = [notes.filter((n) => !isOut(n)), notes.filter(isOut)];
   if (!notes.length) return null;
   const tagOf = (n: WroteNote) => {
-    if (n.outcome === "waiting") return n.for_user ? <span className="text-app-amber">{t("knows.work.waits")}</span> : t("learned.waiting");
+    if (n.outcome === "waiting")
+      return n.for_user ? <span className="text-app-amber">{t("knows.work.waits")}</span> : t(n.reason === "defecto" ? "learned.withIssue" : "learned.waiting");
     if (n.outcome === "approved" || n.outcome === "proposed") return t(`learned.${n.outcome}`);
     return n.changed ? t("knows.work.changed") : undefined;
   };

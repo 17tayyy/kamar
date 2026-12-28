@@ -71,7 +71,8 @@ Preconditions:
   [issues]","report":true,"start":true}'` proposes five in Linear, `P` in `$V api GET /proposals`. At `/?work=wait:proposal:$P`,
   `[data-issue] input` leaves one out, `[data-deed=create]` creates the rest, four seconds each, and `[data-stands]` and
   `[data-issue=created|failed|unsure|left]` say what came of each: the first time, Linear refuses the second and loses the
-  answer of the third. Close the page after the first: `$RUN/linear/created.jsonl` still gets the others, each once, and
+  answer of the third, which kamar then finds there by its title: `unsure` is only for one it cannot ask Linear for, or one of
+  GitHub. Close the page after the first: `$RUN/linear/created.jsonl` still gets the others, each once, and
   `[data-deed=retry]` creates only the one refused. A repository with no team in kamar.yaml has them on GitHub, which
   `$V github refuse issues` has say no; with `public: true`, `[data-public]` says who will read them.
 - **A work with no pull request.** After `$V github refuse pulls`, or `refuse pushes`, a task with `"pr":true` ends in Finished as

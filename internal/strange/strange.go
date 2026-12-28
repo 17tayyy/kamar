@@ -3,10 +3,12 @@
 package strange
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"slices"
 	"strings"
 	"sync"
@@ -85,6 +87,9 @@ func (s *Strange) local() time.Time {
 	return now.Local()
 }
 
+// LeftToReviewer is what came of a note that was not the user's to decide.
+const LeftToReviewer = "left to the reviewer of the notes"
+
 // Decide settles a proposal as the user decided it: the items numbered in keep, counting from 1, run, and the rest
 // do not; with none kept, it is rejected.
 func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool) (store.Proposal, error) {
@@ -112,6 +117,14 @@ func (s *Strange) Settle(ctx context.Context, id string, keep []int, start bool)
 			return p, fmt.Errorf("proposal %s has items 1 to %d, not %d", p.ID, len(p.Items), n)
 		}
 	}
+	left := map[int]bool{}
+	for i, it := range p.Items {
+		left[i] = ForReviewer(s.Config.Get(), p, it)
+	}
+	if len(keep) > 0 && !slices.ContainsFunc(keep, func(n int) bool { return !left[n-1] }) {
+		return p, fmt.Errorf("item %d of proposal %s is a note its reviewer settles, not the user: approve others, "+
+			"or reject the proposal, which leaves the note to that reviewer", keep[0], p.ID)
+	}
 	state := store.Rejected
 	if len(keep) > 0 {
 		state = store.Approved
@@ -133,8 +146,15 @@ func (s *Strange) Settle(ctx context.Context, id string, keep []int, start bool)
 		}
 	}
 	written := map[string]bool{}
+	var unjudged []store.Item
 	for i := range p.Items {
 		it := &p.Items[i]
+		if left[i] {
+			it.Kept = false
+			unjudged = append(unjudged, *it)
+			it.Outcome = LeftToReviewer
+			continue
+		}
 		if it.Kept = slices.Contains(keep, i+1); !it.Kept {
 			continue
 		}
@@ -143,6 +163,9 @@ func (s *Strange) Settle(ctx context.Context, id string, keep []int, start bool)
 			continue
 		}
 		if it.Kind == store.ItemIssue {
+			continue
+		}
+		if it.Kind == store.ItemNote && s.proposedAgain(ctx, p, it) {
 			continue
 		}
 		it.Outcome, it.TaskID = s.do(ctx, p.ID, *it, start)
@@ -159,8 +182,78 @@ func (s *Strange) Settle(ctx context.Context, id string, keep []int, start bool)
 			return p, err
 		}
 	}
-	s.decidedLearned(p)
+	if len(unjudged) == 0 {
+		s.decidedLearned(p)
+	}
+	s.decidedIssues(p.Items, nil)
+	s.notesOfIssues(ctx, p, nil, unjudged)
 	return p, nil
+}
+
+// proposedAgain has the user decide on the defect a note they approve works around, when the issue it was to be kept until
+// closed while it waited, and says whether it did: the note goes then with the issue it proposes, or with the one approved
+// along with it. Otherwise it is one to write. When Linear cannot say, the note is written as the user approved it.
+func (s *Strange) proposedAgain(ctx context.Context, p store.Proposal, it *store.Item) bool {
+	closed, err := s.notOpen(ctx, s.toBeUntil(p, *it, p.Items))
+	if err != nil {
+		log.Printf("asking Linear whether the issue the note at %s is kept until is open: %v", notePath(*it), err)
+	}
+	if len(closed) == 0 {
+		return false
+	}
+	was := *it
+	*it = s.without(*it, closed)
+	v := verdict{Issue: s.approvedAs(p.Task, closed[0])}
+	issue, open := s.reviewedDefect(ctx, p, []store.Item{*it}, *it, v)
+	// One the same proposal has an issue for, as when the task learned or reported it again, is decided with it.
+	if t, err := s.Store.Get(p.Task); err == nil {
+		found := s.defectIn(s.issueOf(t, *it, *it, v))
+		for i, o := range p.Items {
+			if o.Kind != store.ItemIssue || o.Source != t.Source || !s.defectIn(o).same(found) {
+				continue
+			}
+			if o.Kept && o.Repo == "" {
+				it.Outcome = s.joinIssue(p, i, was, *it)
+				return true
+			}
+			issue = nil
+		}
+	}
+	if issue != nil {
+		j := judged{items: []store.Item{*it}, asked: was, judged: true, reason: memory.Defect, issue: issue}
+		if s.withIssue(ctx, &j, p.Task) {
+			why := cmp.Or(j.why, "its defect is proposed again, with it, on proposal "+j.proposal)
+			it.Outcome = "not written: " + closed[0] + " closed while it waited, and " + why
+			s.reviewedLearned(p.Task, []judged{j})
+			return true
+		}
+	}
+	if open != "" {
+		if content, err := s.linked(*it, open); err == nil {
+			it.Note, it.Issue = content, open
+		}
+	}
+	return false
+}
+
+// joinIssue has a note the user approved go with the issue at i of the same proposal, still to be created, which fixes what
+// the note works around, and says what came of it. was is the note as it waited.
+func (s *Strange) joinIssue(p store.Proposal, i int, was, it store.Item) string {
+	_, took, err := s.Store.ChangeItem(p.ID, i, func(o *store.Item) bool {
+		if o.Note != "" || o.Made == nil || o.Made.State != store.IssueWaits {
+			return false
+		}
+		o.Shelf, o.Path, o.Sha, o.Note = it.Shelf, it.Path, it.Sha, it.Note
+		return true
+	})
+	if err != nil {
+		return "not written: " + err.Error()
+	}
+	if !took {
+		return fmt.Sprintf("not written: item %d, which fixes what it works around, has its note", i+1)
+	}
+	s.waitsWithIssue(p, was)
+	return fmt.Sprintf("goes with item %d, which fixes what it works around", i+1)
 }
 
 // do carries out an approved item and says what came of it, with the task it made: in the backlog, or queued when
@@ -261,6 +354,7 @@ func (s *Strange) do(ctx context.Context, proposal string, it store.Item, start 
 			if _, err := b.Save(it.Path, []byte(it.Note), base, "Strange"); err != nil {
 				return "not written: " + err.Error(), ""
 			}
+			s.tied(it.Path, it.Note)
 			if it.Rename != "" {
 				to, _, err := b.RenameNote("Strange", it.Path, it.Rename)
 				if err != nil {
@@ -274,6 +368,7 @@ func (s *Strange) do(ctx context.Context, proposal string, it store.Item, start 
 		if err != nil {
 			return "not written: " + err.Error(), ""
 		}
+		s.tied(p, it.Note)
 		return "wrote the note " + p, ""
 	}
 	return "not done: kamar does not know " + it.Kind, ""

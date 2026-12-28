@@ -123,3 +123,40 @@ func TestVerdictsKeepOnePerNoteWithAReasonTheyMayGive(t *testing.T) {
 		t.Errorf("verdictsIn = %+v, want %+v", got, want)
 	}
 }
+
+func TestLearnOffersAFixBeforeANote(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	fk.set(t, "learned", `{"checks":[{"title":" A lint for work.txt ","body":"It was rewritten twice.","note":"work"},{"title":"","body":"No title."},{"title":"No body"}],"notes":[`+
+		`{"name":"work-lies","description":"work.txt says done too early","kind":"pitfall","body":"Read the log.","defect":{"title":"Say done once it is","body":"work.txt says it first."}},`+
+		`{"name":"no-mocks","description":"The user wants no mocks","kind":"preference","body":"Real services.","everywhere":true,"defect":{"title":"Not one","body":"x"}},`+
+		`{"name":"work-file","description":"work.txt only grows","kind":"pitfall","body":"Append.","defect":{"title":" ","body":"x"}}]}`)
+	fk.set(t, "verdicts", `{"verdicts":[{"name":"work-lies","keep":false,"reason":"defecto","why":"It does.","issue":{"title":"Say done last","body":"It says it first."}},`+
+		`{"name":"work-file","keep":true,"why":"True.","issue":{"title":"Not asked","body":"x"}}]}`)
+	f := fk.factory(t, false)
+	f.Learn = func() bool { return true }
+	f.ReviewNotes = func() bool { return true }
+	r, err := f.Run(context.Background(), Task{Source: src, Text: "Add work.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []memory.Fix{{Title: "A lint for work.txt", Body: "It was rewritten twice.", Note: "work"}}; !slices.Equal(r.Checks, want) {
+		t.Errorf("checks = %+v, want %+v", r.Checks, want)
+	}
+	if len(r.Learned) != 3 || r.Learned[0].Defect == nil || r.Learned[0].Defect.Title != "Say done once it is" || r.Learned[1].Defect != nil || r.Learned[2].Defect != nil {
+		t.Errorf("learned = %+v", r.Learned)
+	}
+	if len(r.NoteVerdicts) != 2 || r.NoteVerdicts[0].Reason != memory.Defect || r.NoteVerdicts[0].Issue == nil || r.NoteVerdicts[0].Issue.Title != "Say done last" || r.NoteVerdicts[1].Issue != nil {
+		t.Errorf("verdicts = %+v", r.NoteVerdicts)
+	}
+	learn, review := fk.get(t, "prompt-3"), fk.get(t, "prompt-4")
+	if check, note := strings.Index(learn, "a check, in checks"), strings.Index(learn, "3. A note, for what fits neither"); check < 0 || note < check || !strings.Contains(learn, `"defect"`) {
+		t.Errorf("learn is not told to offer a fix first:\n%s", learn)
+	}
+	if !strings.Contains(learn, "A limit of something outside it that this task met for the first time is no such mistake") {
+		t.Errorf("learn is not told that an outside limit goes in a note:\n%s", learn)
+	}
+	if !strings.Contains(review, "- defecto: ") {
+		t.Errorf("the reviewer of the notes is not told of defects:\n%s", review)
+	}
+}

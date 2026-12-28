@@ -160,6 +160,7 @@ func newServeCmd() *cobra.Command {
 				in.Finished(ctx, id)
 				st.Learned(ctx, id)
 				st.Reported(ctx, id)
+				st.Checks(ctx, id)
 			}
 			w.Exec.NotesFor = st.NotesFor
 			w.Exec.BrainFor = st.BrainFor
@@ -327,7 +328,6 @@ func newServeCmd() *cobra.Command {
 				up.Run(ctx)
 			}()
 			go up.Confirm(ctx, func(ctx context.Context) error { return answers(ctx, ln) })
-			st.LinearKey = linearKey
 			st.Held = apps.OwnHeld
 			go func() {
 				if err := st.ResumeIssues(ctx); err != nil {
