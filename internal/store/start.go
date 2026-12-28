@@ -172,8 +172,8 @@ var ErrStarted = errors.New("already started: to stop it, cancel it")
 // stop.
 func (s *Store) BackToBacklog(id string) error {
 	res, err := s.db.Exec(`UPDATE tasks SET state = ?, start_mode = ?, placed = 1, demoted = '', lease = '', handed = '',
-		position = (SELECT coalesce(min(position), 1) - 1 FROM tasks WHERE state = ?)
-		WHERE id = ? AND state = ? AND started_at = '' AND first_started_at = ''`, Backlog, Manual, Backlog, id, Queued)
+		position = `+firstPlace+`
+		WHERE id = ? AND state = ? AND started_at = '' AND first_started_at = ''`, Backlog, Manual, id, Queued)
 	if n, err := rows(res, err); err != nil || n > 0 {
 		return err
 	}

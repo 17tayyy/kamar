@@ -74,6 +74,26 @@ func TestAQueuedTaskGoesBackToTheBacklogWithAllItHad(t *testing.T) {
 	}
 }
 
+func TestATaskPutBackGoesAheadOfTheOpenIssuesToo(t *testing.T) {
+	s, _ := open(t)
+	_, err := s.Add(Task{Source: "/src", Text: "waits", State: Backlog})
+	must(t, err)
+	task, err := s.Add(Task{Source: "/src", Text: "back"})
+	must(t, err)
+	ownIssue(t, s, OwnIssue{Title: "urgent", Priority: 1})
+	ownIssue(t, s, OwnIssue{Title: "high", Priority: 2})
+	must(t, s.BackToBacklog(task.ID))
+	if at, err := s.PlaceOf(task.ID); at != 0 || err != nil {
+		t.Errorf("the task put back is at %d of %s, %v", at, waitingOrder(t, s), err)
+	}
+	must(t, s.Begin(task.ID, ServerMachine))
+	must(t, s.Move("BLO-2", 0))
+	must(t, s.BackToBacklog(task.ID))
+	if got := waitingOrder(t, s); got != "back BLO-2 BLO-1 waits" {
+		t.Errorf("put back again, they are %s", got)
+	}
+}
+
 func TestOnlyAQueuedTaskThatNeverStartedGoesBackToTheBacklog(t *testing.T) {
 	for name, c := range map[string]struct {
 		to      func(s *Store, id string)
