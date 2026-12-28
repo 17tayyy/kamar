@@ -489,7 +489,10 @@ and guards go with `automations`, and pages with `pages`.
   went. The next release reads it, in `Server.nextRelease` (`internal/mcp/nextrelease.go`), and so does the guard on
   CI, `Runner.ciOf` (`internal/guard/ci.go`), which sees nothing without it; `status` (`internal/mcp/tools.go`) shows it
   as the `ci` of each repository. It goes on with `releases` or `automations` on. With both off kamar does not ask, and
-  `status` has no `ci`, not even the last one kept.
+  `status` has no `ci`, not even the last one kept. With `releases` off it reads every repository, whatever its
+  `release` says in kamar.yaml: `Watcher.Sync` (`internal/watch/watch.go`) skips today one with a `release.branch` that
+  does not ship on each merge, where the guard sees nothing, and that setting is of a module that is off, so Settings
+  does not offer it then.
 - **Nothing changes with everything on.** An installation in use updates and has the same agents, notices, answers and
   pages as before each step, the last one apart. Each step has a test of it, beside those of its own *Done when*.
 
@@ -512,8 +515,9 @@ Each is one task, in this order. None depends on the steps of the first plan. Th
    (`ui/src/components/work/Status.tsx`). Without the `counts` of `learn` and `notes`, the settings of the agents fail
    in `weekText`, `figures` and `explain` (`ui/src/pages/settings/Agents.tsx`). Others are drawn and say something
    false: a merged pull request with no `released_in` reads «Not in production yet» (`ui/src/strings/pulls.ts`), with
-   the release as what comes next, and the panel of one with no brief, that kamar has not briefed it yet
-   (`ui/src/strings/work.ts`).
+   the release as what comes next; the panel of one with no brief, that kamar has not briefed it yet
+   (`ui/src/strings/work.ts`); and the inbox says «no CI» (`ui/src/strings/work.ts`) of repositories that have it, once
+   `status` gives no `ci`.
 
    So every page of the core goes by the modules that are on, which `status` gives since the first step, and not by a
    field that is missing. It asks for no route of one that is off: today `useInbox` (`ui/src/pages/NowPage.tsx`) reads
@@ -534,20 +538,41 @@ Each is one task, in this order. None depends on the steps of the first plan. Th
      merging by itself needs the module, as the rule above does. `General`, in the same file, keeps the `briefs` setting
      only with `releases` on, for the notes. And `Factory` (`ui/src/pages/settings/Factory.tsx`) offers neither how many
      briefs a day, nor how long one waits, nor who answers their decisions.
-   - `brain`: `Performance` (`ui/src/pages/settings/Performance.tsx`) has no tab of the notes.
-   - `briefs` and `brain`, in the settings of the agents: `Agents` (`ui/src/pages/settings/Agents.tsx`) lists no agent
-     of a module that is off, `briefs` with the first and `learn` and `notes` with the second, and the address of the
-     page of one gives the list. What they cost before stays in the week's total. Nor does `AgentRuns`
-     (`ui/src/pages/settings/Factory.tsx`) offer their model and effort.
+     The review of the inbox goes with the module: `NowPage` (`ui/src/pages/NowPage.tsx`) has no button to it, its
+     address gives the inbox, and `InboxReview` (`ui/src/pages/settings/Others.tsx`) is not among the settings.
+   - `releases` and `automations`, with both off: `groupsOf` (`ui/src/pages/NowPage.tsx`) does not say «no CI» of any
+     repository, as kamar does not look.
+   - `brain`: `Summary` (`ui/src/pages/TaskPage.tsx`) has nothing of what the task learned, and `Performance`
+     (`ui/src/pages/settings/Performance.tsx`) no tab of the notes.
+   - `automations`: `Trackers` (`ui/src/pages/settings/Connections.tsx`) is not among the settings.
+   - `conversations`: `AccountsOf` (`ui/src/pages/settings/Accounts.tsx`) and `ChatsOf`
+     (`ui/src/pages/settings/Computers.tsx`) do not speak of the account of the conversations, and `CommandPalette`
+     (`ui/src/components/CommandPalette.tsx`) neither finds them nor starts one.
+   - The agents, in the settings: `Agents` (`ui/src/pages/settings/Agents.tsx`) lists none of a module that is off,
+     `briefs` with its own and `notes` with `brain`, and the address of the page of one gives the list; and `AgentRuns`
+     (`ui/src/pages/settings/Factory.tsx`) offers no model nor effort for those two, nor for `fix_notes` with `brain`
+     off nor `librarian` with its own. `learn` stays in both, as the text of a pull request is written with it,
+     `RunDescribe` (`internal/factory/runs.go`): with `brain` off its name and its figures speak of that text, and of no
+     note.
+
+   What already happened keeps its name, whatever is on: the origin of a task, in `Origin`
+   (`ui/src/components/work/Origin.tsx`); the runs of its session, in `TaskSession`
+   (`ui/src/components/work/TaskSession.tsx`); and what each part cost, in `Cost`
+   (`ui/src/pages/settings/Performance.tsx`) and `Runs` (`ui/src/components/work/Runs.tsx`), where those of `learn` and
+   `notes` have a line while a task of those weeks ran them, so that the parts add up to the total.
 
    *Done when* tests of the app draw every page of the core, the settings of a repository in each of its tabs included,
    with each module off alone and with all of them off, both with today's answers and without the fields the sixth step
-   takes out, and in all of them: none fails, and none asks for a route of a module that is off. With `releases` off,
-   the page and the panel of a merged pull request, the notices and the settings of a repository have no word of a
-   release nor of production. With `briefs` off, the pages of an open and of a merged pull request, with a brief from
-   before and with none, the rows, the panels, the list of `Alone`, and the settings of the agents, of a repository and
-   of the factory have none of a brief, but for the setting of the notes. With `brain` off, the settings of the agents
-   and the figures have none of a note. And with all on each is as today.
+   takes out, nor the `ci` step 17 does, and in all of them: none fails, and none asks for a route of a module that is
+   off. The tests keep which texts of the app are of which module, and none of a module that is off shows, but for what
+   the paragraph above keeps and the setting of the notes of a release. That covers, among others: with `releases` off,
+   the page and the panel of a merged pull request, the notices and the settings of a repository; with `briefs` off, the
+   pages of an open and of a merged pull request, with a brief from before and with none, the page of its task, the
+   rows, the panels, the list of `Alone`, the button of the review of the inbox, and the settings of the agents, of a
+   repository, of the factory and of that review; with `brain` off, the page of a task that learned notes, the settings
+   of the agents and the figures, with weeks from before that paid for them; with `librarian` off alone, its model; and
+   with `releases` and `automations` off, the inbox with two pull requests of a repository that has CI. And with all on
+   each is as today.
 4. **Take the tools, the routes and the sections of a module away with it.** Those of `desktop_app` too,
    `Server.desktopApp` and `Server.downloadDesktopApp` (`internal/api/api.go`), which is all there is to turn off of it.
    *Done when* with every module off `tools/list` gives the 28 tools of the core, a tool or a route of one that is off
@@ -576,8 +601,8 @@ Each is one task, in this order. None depends on the steps of the first plan. Th
    (`internal/mcp/tools.go`) for `status` and `what_happened`, `getTask` (`internal/mcp/tools.go`), `getMetrics`
    (`internal/mcp/metrics.go`), and `list_pulls` and `get_pull`. The fields of a module that is off are not there,
    rather than empty, which reads as nothing to tell:
-   - `releases`: `latest_releases` and `releases_held` of `status`, `releases` and `next_releases` of `what_happened`,
-     and the release each pull request went out in.
+   - `releases`: `latest_releases`, `releases_held` and the `on_merge` of each repository in `status`, `releases` and
+     `next_releases` of `what_happened`, and the release each pull request went out in.
    - `briefs`: `without_fresh_brief`, and of each pull request its brief, how fresh it is and its decisions. Nor is
      there the `brief` that `missing` (`internal/watch/automerge.go`) puts today in the `automerge` of each open pull
      request of a task whose brief did not read its last commit, whatever the repository's `automerge` says. Only the
@@ -679,9 +704,9 @@ Each is one task, in this order. None depends on the steps of the first plan. Th
     main branch that broke while it was off once it is back.
 17. **Turn off `releases`.** *Done when* with it off a pass of the watcher fetches no tags and writes no notes, and no
     notice of a release goes out. With `automations` on, the pass still asks for the runs of Actions of the main branch
-    and the guard on CI finds one that broke; with both off it does not ask, and `status` gives no `ci`. And a tag that
-    came out with the module off, more than 14 days before it came back, is recorded on the first pass, and what it
-    carries does not wait for the next release.
+    and the guard on CI finds one that broke, also in a repository with a `release.branch`; with both off it does not
+    ask, and `status` gives no `ci`. And a tag that came out with the module off, more than 14 days before it came back,
+    is recorded on the first pass, and what it carries does not wait for the next release.
 18. **Write the notes of a release without `briefs`.** *Done when*, with `releases` on and `briefs` off, a release that
     just went out in a private repository gets its notes on the first pass, from the titles and descriptions of its pull
     requests and with no run of a brief; and that of a public one, or of one with `briefs: ask`, gets none until the
