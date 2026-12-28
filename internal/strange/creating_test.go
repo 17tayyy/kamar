@@ -3,8 +3,10 @@ package strange
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -22,9 +24,20 @@ func linearThat(t *testing.T, on func(title string, w http.ResponseWriter) (crea
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var c struct {
 			Query     string
-			Variables struct{ Input struct{ Title string } }
+			Variables struct {
+				Title string
+				Input struct{ Title string }
+			}
 		}
 		json.NewDecoder(r.Body).Decode(&c)
+		if strings.Contains(c.Query, "createdAt: {gte") {
+			if on("look for "+c.Variables.Title, w) {
+				mu.Lock()
+				defer mu.Unlock()
+				w.Write([]byte(`{"data":{"issues":{"nodes":[` + named(titles, c.Variables.Title) + `]}}}`))
+			}
+			return
+		}
 		if strings.Contains(c.Query, "teams(") {
 			w.Write([]byte(`{"data":{"teams":{"nodes":[{"id":"team-ops","labels":{"nodes":[]}}]},"issueLabels":{"nodes":[]}}}`))
 			return
@@ -35,8 +48,9 @@ func linearThat(t *testing.T, on func(title string, w http.ResponseWriter) (crea
 		}
 		mu.Lock()
 		titles = append(titles, title)
+		n := len(titles)
 		mu.Unlock()
-		w.Write([]byte(`{"data":{"issueCreate":{"success":true,"issue":{"id":"u1","identifier":"OPS-1","title":"t","url":"https://linear.example/OPS-1","team":{"key":"OPS"},"state":{"name":"Backlog"}}}}}`))
+		w.Write([]byte(`{"data":{"issueCreate":{"success":true,"issue":` + issueNamed(n, title) + `}}}`))
 	}))
 	t.Cleanup(srv.Close)
 	t.Setenv(linear.EndpointEnv, srv.URL)
@@ -45,6 +59,21 @@ func linearThat(t *testing.T, on func(title string, w http.ResponseWriter) (crea
 		defer mu.Unlock()
 		return append([]string(nil), titles...)
 	}
+}
+
+// issueNamed is the nth issue created, as Linear answers it, and named those of titles called title.
+func issueNamed(n int, title string) string {
+	return fmt.Sprintf(`{"id":"u%[1]d","identifier":"OPS-%[1]d","title":%[2]q,"url":"https://linear.example/OPS-%[1]d","team":{"key":"OPS"},"state":{"name":"Backlog"}}`, n, title)
+}
+
+func named(titles []string, title string) string {
+	var out []string
+	for i, t := range titles {
+		if t == title {
+			out = append(out, issueNamed(i+1, t))
+		}
+	}
+	return strings.Join(out, ",")
 }
 
 func proposed(t *testing.T, s *Strange, titles ...string) store.Proposal {
@@ -200,5 +229,98 @@ func TestAProposalOfANewRoundSaysWhichTookItsPlace(t *testing.T) {
 	was, _ := s.Store.GetProposal(old.ID)
 	if len(ps) != 1 || was.State != store.Superseded || was.ReplacedBy != ps[0].ID {
 		t.Errorf("the one before is %s, replaced by %q; waiting: %+v", was.State, was.ReplacedBy, ps)
+	}
+}
+
+// cut takes a request to Linear and loses its answer.
+func cut(w http.ResponseWriter) {
+	conn, _, _ := w.(http.Hijacker).Hijack()
+	conn.Close()
+}
+
+func TestAnIssueWhoseAnswerWasLostIsFoundInLinearWithItsNote(t *testing.T) {
+	const look = "look for " + sentTitle
+	for _, c := range []struct {
+		name, first string
+		// reached says whether Linear answers when it is asked for the issue.
+		reached bool
+	}{{"at once", "created", true}, {"tried again, once Linear answers", "unsure", false}} {
+		t.Run(c.name, func(t *testing.T) {
+			s, _, _ := withDefects(t, "OPS")
+			reached := c.reached
+			created := linearThat(t, func(title string, w http.ResponseWriter) bool {
+				if title == sentTitle || title == look && !reached {
+					cut(w)
+				}
+				return title != look || reached
+			})
+			task := ends(t, s, learnedReport(sentIsQueued, agreeSent))
+			p, _ := pendingOne(t, s)
+			got, err := s.Decide(context.Background(), p.ID, []int{1}, false)
+			if err != nil || statesOf(got) != c.first {
+				t.Fatalf("states %q, %+v, %v", statesOf(got), got.Items, err)
+			}
+			if !c.reached {
+				if inBrain(s, sentPath) {
+					t.Error("the note is kept with an issue nobody knows of")
+				}
+				if got, err = s.WaitAgain(p.ID, []int{1}); err == nil {
+					got, err = s.CreateIssues(context.Background(), got)
+				}
+				if err != nil || statesOf(got) != "unsure" || len(created()) != 1 {
+					t.Fatalf("while Linear cannot be asked for it: %q, %v, created %v", statesOf(got), err, created())
+				}
+				if it := got.Items[0]; it.Made.Why != store.IssueUnreached || !strings.HasPrefix(it.Outcome, "maybe created: kamar could not look for it in Linear: linear: ") {
+					t.Errorf("why it could not be looked for = %+v, %q", it.Made, it.Outcome)
+				}
+				key := s.LinearKey
+				s.LinearKey = nil
+				if got, err = s.WaitAgain(p.ID, []int{1}); err == nil {
+					got, err = s.CreateIssues(context.Background(), got)
+				}
+				s.LinearKey = key
+				if it := got.Items[0]; err != nil || statesOf(got) != "unsure" || it.Made.Why != store.IssueNoLinear || it.Outcome != "maybe created: kamar could not look for it in Linear: this kamar has no Linear key" {
+					t.Errorf("without a key, why it could not be looked for = %+v, %q, %v", it.Made, it.Outcome, err)
+				}
+				reached = true
+				if got, err = s.WaitAgain(p.ID, []int{1}); err == nil {
+					got, err = s.CreateIssues(context.Background(), got)
+				}
+			}
+			if it := got.Items[0]; err != nil || it.Made.State != store.IssueCreated || it.Made.Ref != "OPS-1" || it.URL == "" || it.Outcome != "created OPS-1; wrote the note "+sentPath {
+				t.Fatalf("the issue Linear had = %+v, %v", it, err)
+			}
+			if n := parsed(t, s.Store, sentPath); len(created()) != 1 || !slices.Contains(n.Sources, "linear:OPS-1") {
+				t.Errorf("created %v, the sources of the note %v", created(), n.Sources)
+			}
+			if n := learnedOf(t, s, task.ID)["sent-is-queued"]; n.Outcome != store.NoteAccepted {
+				t.Errorf("what came of the note = %+v", n)
+			}
+		})
+	}
+}
+
+func TestAKamarThatStoppedFindsInLinearTheIssueItWasCreating(t *testing.T) {
+	s, _, _ := withDefects(t, "OPS")
+	created := linearThat(t, func(string, http.ResponseWriter) bool { return true })
+	ends(t, s, learnedReport(sentIsQueued, agreeSent))
+	p, it := pendingOne(t, s)
+	if _, err := s.Store.Approve(p.ID, []int{0}); err != nil {
+		t.Fatal(err)
+	}
+	// It stops with the issue in Linear and nothing kept of it.
+	p, _, err := s.Store.ChangeItem(p.ID, 0, func(it *store.Item) bool { it.Made = &store.IssueMade{State: store.IssueCreating}; return true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if made, _ := s.createIssue(context.Background(), it); made.State != store.IssueCreated {
+		t.Fatalf("made = %+v", made)
+	}
+	if err := s.ResumeIssues(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	now, _ := s.Store.GetProposal(p.ID)
+	if statesOf(now) != "created" || len(created()) != 1 || !slices.Contains(parsed(t, s.Store, sentPath).Sources, "linear:OPS-1") {
+		t.Errorf("states %q, created %v", statesOf(now), created())
 	}
 }

@@ -18,19 +18,28 @@ export interface IssueMade {
 export interface ProposalView extends Omit<Proposal, "items" | "state"> {
   state: "pending" | "approved" | "rejected" | "superseded";
   replaced_by?: string;
-  // report is the work whose report proposes the issues, and report_of what it was asked for.
+  // task is the work that proposes it as it ended.
+  task?: string;
+  // report is the work whose report proposes the issues, or that learned what it has, and report_of what it was asked for.
   report?: string;
   report_of?: string;
   items: ProposedItem[];
 }
 
-export type ProposedItem = Item & { made?: IssueMade; public?: boolean };
+export type ProposedItem = Item & { made?: IssueMade; public?: boolean; reported?: boolean };
 
 export const proposalPath = (id: string) => "/proposals/" + id;
 export const proposalWork = (id: string) => "wait:proposal:" + id;
 
-// onlyIssues says whether all a proposal has are issues to create, which is what the panel can have kamar do.
+// onlyIssues says whether all a proposal has are issues to create.
 export const onlyIssues = (p: ProposalView) => p.items.length > 0 && p.items.every((i) => i.kind === "issue");
+
+// onlyNotes says whether all it has are changes to the brain, which wait for the user when they review the notes themselves.
+export const onlyNotes = (p: ProposalView) => p.items.length > 0 && p.items.every((i) => i.kind === "note");
+
+// ofTask says whether a task proposes it, as the issues of its report or what fixes its mistakes: the user picks what of
+// it kamar does. What is of before can only be read and discarded.
+export const ofTask = (p: ProposalView) => onlyIssues(p) || (!!p.task && p.items.length > 0);
 
 // isPublic says whether anyone will read an issue. A proposal of before said it only in its text.
 export const isPublic = (p: ProposalView, i: ProposedItem) => !!i.public || (!!i.repo && /( is public| es público): /.test(p.why));
@@ -56,16 +65,32 @@ export function whyNot(i: ProposedItem): string {
   return why in whys ? t(whys[why], { place, repo: i.repo ?? "", team: i.team ?? "" }) : t("prop.why.refused", { place, why: detail.replace(/^(linear|github): /, "") });
 }
 
+// whyUnsure is what is known of an issue that may be there: that its answer was lost, or why kamar could not look for it.
+export function whyUnsure(i: ProposedItem): string {
+  if (i.repo) return t("prop.unsure", { place: "GitHub" });
+  const { why, detail = "" } = i.made ?? {};
+  if (!why) return t("prop.unsureLinear");
+  return t("prop.notLooked", { why: why in whys ? whyNot(i) : t("prop.why.said", { why: detail.replace(/^linear: /, "") }) });
+}
+
 const states = (p: ProposalView, state: IssueMade["state"]) => p.items.filter((i) => i.made?.state === state).length;
 export const failedOf = (p: ProposalView) => states(p, "failed");
 
-// summaryOf says in a line what came of the issues of a proposal.
+// notes are the accepted changes to the brain that were done, or those that were not, as when a note changed meanwhile.
+// One that goes with its issue is neither: the issue says what comes of it.
+const notes = (p: ProposalView, done: boolean) =>
+  p.items.filter((i) => i.kind === "note" && i.kept && (done ? /^(wrote|rewrote|archived) / : /^not /).test(i.outcome ?? "")).length;
+
+// summaryOf says in a line what came of a proposal.
 export const summaryOf = (p: ProposalView) =>
   [
     [states(p, "created"), "prop.n.created"] as const,
     [states(p, "failed"), "prop.n.failed"] as const,
     [states(p, "unsure"), "prop.n.unsure"] as const,
     [states(p, "waits") + states(p, "creating"), "prop.n.creating"] as const,
+    [p.items.filter((i) => i.kept && i.task_id).length, "prop.n.queued"] as const,
+    [notes(p, true), "prop.n.saved"] as const,
+    [notes(p, false), "prop.n.unsaved"] as const,
   ]
     .filter(([n]) => n)
     .map(([n, key]) => tn(key, n))
@@ -81,12 +106,12 @@ const offBoard =
   (path, data) =>
     path.split("?")[0] === "/board" ? { ...(data as Board), waiting: (data as Board).waiting.filter((w) => w.key !== `proposal:${id}`) } : data;
 
-const waits = (i: ProposedItem): ProposedItem => ({ ...i, kept: true, made: { state: "waits" } });
+const waits = (i: ProposedItem): ProposedItem => ({ ...i, kept: true, made: i.kind === "issue" ? { state: "waits" } : undefined });
 
-// said tells what came of the issues where the panel is not there to say it.
+// said tells what came of it where the panel is not there to say it.
 function said(p: ProposalView, open?: () => void) {
-  const bad = failedOf(p) + states(p, "unsure") > 0;
-  toast(summaryOf(p), { kind: bad ? "error" : "ok", ms: 8_000, sub: p.report_of, open });
+  const bad = failedOf(p) + states(p, "unsure") + notes(p, false) > 0;
+  toast(summaryOf(p) || t("prop.approved"), { kind: bad ? "error" : "ok", ms: 8_000, sub: p.report_of, open });
 }
 
 // whenMade gives a decided proposal once kamar has none of its issues left to create.
@@ -122,8 +147,8 @@ async function thenRead(id: string, took: Promise<boolean>) {
   return ok;
 }
 
-// createIssues has kamar create the issues at keep, counting from 0. tell has a notice say what came of them.
-export const createIssues = (p: ProposalView, keep: number[], tell?: () => void) =>
+// approve has kamar do the items at keep, counting from 0. tell has a notice say what came of them.
+export const approve = (p: ProposalView, keep: number[], tell?: () => void) =>
   thenRead(
     p.id,
     act(

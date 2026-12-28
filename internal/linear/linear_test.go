@@ -203,6 +203,21 @@ func TestCreate(t *testing.T) {
 	}
 }
 
+func TestTitled(t *testing.T) {
+	node := `{"id":"u9","identifier":"OPS-9","title":"Expire the cache","url":"https://linear.app/acme/issue/OPS-9","team":{"key":"OPS"},"state":{"name":"Backlog"}}`
+	c, calls := fakeLinear(t, map[string]string{
+		"createdAt": `{"data":{"issues":{"nodes":[` + strings.NewReplacer("OPS-9", "OPS-8", "the cache", "the caches").Replace(node) + `,` + node + `]}}}`,
+	})
+	since := time.Date(2026, 11, 10, 9, 0, 0, 0, time.FixedZone("CET", 3600))
+	found, err := c.Titled(context.Background(), "OPS", "Expire the cache", since)
+	if err != nil || len(found) != 1 || found[0].Identifier != "OPS-9" || found[0].URL == "" {
+		t.Fatalf("found %+v, %v", found, err)
+	}
+	if v := (*calls)[0].Variables; v["team"] != "OPS" || v["title"] != "Expire the cache" || v["since"] != "2026-11-10T08:00:00Z" {
+		t.Errorf("asked with %v", v)
+	}
+}
+
 func TestCreateInATeamLinearDoesNotHave(t *testing.T) {
 	c, calls := fakeLinear(t, map[string]string{"teams(": `{"data":{"teams":{"nodes":[]},"issueLabels":{"nodes":[]}}}`})
 	if _, _, err := c.Create(context.Background(), "NOPE", "x", "", nil); err == nil || !strings.Contains(err.Error(), "no team NOPE") {
