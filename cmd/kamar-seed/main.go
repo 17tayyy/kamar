@@ -44,8 +44,8 @@ type Seeded struct {
 	// left for it.
 	Next []int  `json:"next"`
 	Note string `json:"note"`
-	// Small are the small pull requests of one author the review of the inbox puts in a batch, and Proposal the
-	// proposal to keep a note in the brain that waits for the user.
+	// Small are the small pull requests of one author, and Proposal the proposal to keep a note in the brain that waits
+	// for the user.
 	Small    []int  `json:"small"`
 	Proposal string `json:"proposal"`
 	// Decision is the brain's decision note that someone else's pull request, #8, goes against.
@@ -185,7 +185,7 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 		}, Recommended: 1}
 	question := farewell.Text()
 	asks := factory.Report{Question: question, Decision: &farewell, Rounds: []factory.Round{{Number: 1, Asked: question,
-		Agent: agent.Result{Text: "Two ways to say goodbye fit.\n\nQUESTION FOR THE USER\n" + question, Turns: 4, SessionID: "seed-asks"}}}}
+		Agent: agent.Result{Text: "Two ways to say goodbye fit.", Turns: 4, SessionID: "seed-asks"}}}}
 	if err := ended("asks", "Say goodbye in Spanish too", machine, store.Waiting, asks, ""); err != nil {
 		return got, err
 	}
@@ -199,7 +199,7 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 			Review: &factory.Review{Summary: "UTC is not the user's zone either.", Agent: paid(agent.Result{Subtype: "success", Turns: 5}, 0.44),
 				Findings: []factory.Finding{{File: "greet.sh", Line: 2, Severity: "blocker", Problem: "UTC is not the user's time zone", Fix: "read TZ"}}}},
 	}}
-	human.Decision = factory.ReviewerStop(2, "A reviewer who read your change found these problems:\n- [blocker] greet.sh:2: UTC is not the user's time zone Fix: read TZ\n")
+	human.Decision = factory.ReviewerStop(2, "A reviewer who read your change found these problems:\n- [blocker] greet.sh:2: UTC is not the user's time zone Fix: read TZ\n", false)
 	if err := ended("needs_human", "Greet with today's date", "", store.NeedsHuman, human, blocked); err != nil {
 		return got, err
 	}
@@ -316,8 +316,8 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 	return got, s.SetSynced(name, now)
 }
 
-// seedReview adds what the review of the inbox puts together and decides besides the rest: three small pull requests
-// of one author, with briefs and no high risks, and a proposal to keep a note in the brain.
+// seedReview adds what waits for the user besides the rest: three small pull requests of one author, with briefs and no
+// high risks, and a proposal to keep a note in the brain.
 func seedReview(s *store.Store, got *Seeded, now time.Time) error {
 	name := got.Repo
 	for i, p := range []struct{ title, summary, file string }{
@@ -577,7 +577,7 @@ func seedTrust(s *store.Store, got *Seeded, data, source string, now time.Time) 
 		return err
 	}
 	question := "Should it say ciao or buongiorno?"
-	asked := factory.Round{Number: 1, Asked: question, Agent: said("QUESTION FOR THE USER\n"+question, 0.46)}
+	asked := factory.Round{Number: 1, Asked: question, Agent: said("Two greetings fit in Italian.", 0.46)}
 	answered, err := run("answered", "Greet in Italian", 20*time.Hour, 25*time.Minute,
 		step{state: store.Waiting, rounds: []factory.Round{asked}},
 		step{state: store.Done, reply: "ciao", rounds: []factory.Round{asked,

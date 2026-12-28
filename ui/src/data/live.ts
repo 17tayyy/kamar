@@ -61,6 +61,19 @@ export class Live {
     return this.lists.get(path)?.state ?? none;
   }
 
+  // answers says whether this is what kamar last answered to a path, with nothing over it that the user did since.
+  answers(path: string, data: unknown): boolean {
+    return data !== undefined && this.lists.get(path)?.answered === data;
+  }
+
+  // loaded is what the paths of a page have answered, whatever their parameters, the last one asked for first.
+  loaded(page: string): unknown[] {
+    return [...this.lists]
+      .filter(([path, list]) => path.split("?")[0].startsWith(page) && list.state.data !== undefined)
+      .sort(([, a], [, b]) => b.seen - a.seen)
+      .map(([, list]) => list.state.data);
+  }
+
   // watch keeps a path loaded, asking for it again at most once per pace, until the function it returns is called.
   watch(path: string, pace: number, changed: () => void): () => void {
     let list = this.lists.get(path);
@@ -112,16 +125,36 @@ export class Live {
   // take applies an event of kamar's.
   take(e: LiveEvent) {
     if (e.type === "changed") this.changed();
-    else if (e.type === "chat") this.tool(e.data as { id?: string; tool?: string } | undefined);
+    else if (e.type === "board") this.boardMoved();
   }
 
   // changed marks every list as old. With now, as after the events stopped for a while, none waits for its pace.
   changed(now = false) {
     for (const [path, list] of this.lists) {
       list.stale = true;
-      if (now) list.asked = -Infinity;
+      if (now) {
+        list.asked = -Infinity;
+        // One that already waits for its pace would go on waiting.
+        clearTimeout(list.timer);
+        list.timer = undefined;
+      }
       this.plan(path, list);
     }
+  }
+
+  // boardMoved marks as old only the board, the pull requests and what is open of them, which move every few seconds while something runs.
+  private boardMoved() {
+    for (const [path, list] of this.lists) {
+      if (!["/board", "/prs"].includes(path.split("?")[0]) && !path.startsWith("/work/")) continue;
+      list.stale = true;
+      this.plan(path, list);
+    }
+  }
+
+  // again asks for a path the app shows now, whatever its pace.
+  again(path: string) {
+    const list = this.lists.get(path);
+    if (list?.watchers.size && !list.loading) void this.load(path, list);
   }
 
   // shown asks for what changed while the page was hidden.
@@ -163,20 +196,6 @@ export class Live {
     }
     list.loading = false;
     if (list.stale) this.plan(path, list);
-  }
-
-  // tool puts the tool a conversation uses now in the lists that have it, which changes nothing else of them.
-  private tool(now?: { id?: string; tool?: string }) {
-    if (!now?.id) return;
-    for (const [path, list] of this.lists) {
-      if (!path.startsWith("/chats") || !Array.isArray(list.state.data)) continue;
-      const chats = list.state.data as { id: string; tool?: string }[];
-      if (!chats.some((c) => c.id === now.id && c.tool !== now.tool)) continue;
-      const data = chats.map((c) => (c.id === now.id ? { ...c, tool: now.tool } : c));
-      list.text = textOf(data);
-      list.answered = data;
-      this.set(list, { ...list.state, data });
-    }
   }
 
   private set(list: List, state: Loaded) {

@@ -30,7 +30,7 @@ const (
 const LoginLife = 10 * time.Minute
 
 // Login is how signing in to an account goes: Folder is where it is kept, URL Claude's page that gives the code, and
-// Error why it failed. For is AddAccount for another account of the computer's, empty for that of its conversations.
+// Error why it failed. For is AddAccount for another account of the computer's, empty for that of its Remote Control.
 type Login struct {
 	Stage  string    `json:"stage"`
 	For    string    `json:"for,omitempty"`
@@ -41,7 +41,7 @@ type Login struct {
 }
 
 // AddAccount is what a Login or an Order is for when it signs in to another account of the computer's, which nothing
-// uses until the user chooses it, instead of to that of its conversations.
+// uses until the user chooses it, instead of to that of its Remote Control.
 const AddAccount = "add"
 
 // Order is what a computer is to do about signing in: start it, in Folder, give Claude Code the code of its page, or

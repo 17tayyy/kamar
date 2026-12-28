@@ -49,7 +49,7 @@ func (f Factory) confirm(ctx context.Context, t Task, id string, w repo.Worktree
 	}
 	res, log, err := f.run(ctx, t, id, runName(RunReview, n, "confirm"), agent.Spec{
 		Prompt: confirmPrompt(w, t.Text, v.Findings, blocking, j) + f.writeIn("Write each why in %s."),
-		Tools:  reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: confirmSchema, Dirs: j.dirs,
+		Tools:  reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: confirmSchema, Dirs: t.withCaptures(j.dirs),
 		MaxTurns: confirmTurns, Trusted: true,
 	}, w)
 	v.Confirm, v.ConfirmLog = &res, log

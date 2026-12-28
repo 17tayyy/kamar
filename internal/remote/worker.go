@@ -16,12 +16,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/address"
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
-	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/reason"
@@ -126,11 +126,14 @@ func (w *Worker) Run(ctx context.Context) error {
 	// The worktrees kept ready are made while the worker is free, and stop when it stops or drains.
 	readyCtx, stopReady := context.WithCancel(ctx)
 	defer stopReady()
+	stopPreparing := func() {}
 	var readied time.Time
 	var preparing atomic.Bool
 	askReady := false
 	// held says the server hands no new tasks for now, for kamar here to update first.
 	held := false
+	// paused says the user paused this computer.
+	paused := false
 	// own is how this computer runs tasks as it was started, and set how it runs them now, as Settings may say.
 	own := store.MachineSettings{Slots: w.Slots, Memory: w.Memory}
 	set := own
@@ -201,15 +204,26 @@ func (w *Worker) Run(ctx context.Context) error {
 			w.say("takes no new tasks until kamar here is updated to the server's version, " + c.Version + ": " + waitingFor(ids))
 		}
 		held = c.Updating
+		if now := c.Paused != nil; now != paused {
+			if paused = now; now {
+				w.say("the user paused this computer: it starts no task until it is resumed")
+				stopPreparing()
+			} else {
+				w.say("this computer is resumed: it takes tasks again")
+			}
+		}
 		idle := len(ids) == 0 && len(c.Tasks) == 0 && len(c.Publish) == 0 && publishing.Load() == 0 && len(checks) == 0 &&
 			len(c.Checks) == 0
 		if askReady {
 			readied = w.clock()
 			if c.Ready != nil && idle && !draining.Load() && !w.outdated(c) && preparing.CompareAndSwap(false, true) {
 				wg.Add(1)
+				pctx, stop := context.WithCancel(readyCtx)
+				stopPreparing = stop
 				go func(repos []factory.ReadyRepo) {
 					defer wg.Done()
 					defer preparing.Store(false)
+					defer stop()
 					f := w.Exec.Factory
 					f.OnReadyCut = func(source string, leaks []secretproxy.Leak) {
 						// Told even when the setup stopped because a task came in.
@@ -219,7 +233,7 @@ func (w *Worker) Run(ctx context.Context) error {
 							w.say("telling the server of a request cut while making a worktree ready: " + err.Error())
 						}
 					}
-					f.KeepReady(readyCtx, repos, w.Client.TellSetup, w.say)
+					f.KeepReady(pctx, repos, w.Client.TellSetup, w.say)
 				}(c.Ready)
 			}
 		}
@@ -240,7 +254,11 @@ func (w *Worker) Run(ctx context.Context) error {
 		mu.Lock()
 		for _, id := range c.Stop {
 			if cancel, ok := running[id]; ok {
-				cancel(queue.ErrStopped)
+				if slices.Contains(c.Pausing, id) {
+					cancel(queue.ErrPaused)
+				} else {
+					cancel(queue.ErrStopped)
+				}
 			}
 		}
 		for _, id := range c.StopChecks {
@@ -371,12 +389,20 @@ func (w *Worker) Run(ctx context.Context) error {
 
 // settle has the worker run tasks as Settings now say, over own, how it was started, when that is not how it runs
 // them already, as set: how many at once, from the next claim on, and the most memory they take, from the next
-// process on. It returns how it runs them then.
+// process on. What Settings say nothing of goes as own does, whatever they send for it: that is how the server last heard
+// it runs, for a kamar of before this. It returns how it runs them then.
 func (w *Worker) settle(settings *store.MachineSettings, own, set store.MachineSettings) store.MachineSettings {
 	want, from := own, "as it was started"
 	if settings != nil {
 		want, from = *settings, "as kamar's Settings say"
 		want.Slots = min(max(want.Slots, 1), 32)
+		if settings.OwnSlots {
+			want.Slots = own.Slots
+		}
+		if settings.OwnMemory {
+			want.Memory = own.Memory
+		}
+		want.OwnSlots, want.OwnMemory = false, false
 	}
 	if want == set {
 		return set
@@ -594,22 +620,23 @@ func (w *Worker) exec(ctx context.Context, ct ClaimedTask) queue.Exec {
 	}
 	exec.BrainFor = func(context.Context, store.Task) map[string]string { return ct.Brain }
 	exec.PreferencesFor = func(context.Context, store.Task) map[string]string { return ct.Preferences }
+	exec.NoteWordsFor = func(context.Context, store.Task) map[string]string { return ct.NoteWords }
 	exec.ShelvesFor = func(context.Context, store.Task) []string { return ct.Shelves }
 	exec.DecisionsFor = func(context.Context, store.Task) map[string]string { return ct.Decisions }
 	exec.ShelfNotesFor = func(context.Context, store.Task) map[string]memory.NoteCopy { return ct.ShelfNotes }
 	exec.Factory.Address = func() string { return w.address(ct) }
 	// The pages its agent published are on the server, which its pull request links to.
 	exec.Factory.Pages = func(id string) []factory.PageLink {
-		address := strings.TrimRight(w.address(ct), "/")
+		kamar := w.address(ct)
 		pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
 		pages, err := w.Client.TaskPages(pctx, id)
-		if err != nil || address == "" {
+		if err != nil || kamar == "" {
 			return nil
 		}
 		links := make([]factory.PageLink, len(pages))
 		for i, p := range pages {
-			links[i] = factory.PageLink{Title: p.Title, URL: mcp.PageURL(address, p.ID)}
+			links[i] = factory.PageLink{Title: p.Title, URL: address.Of(kamar, address.Page(p.ID))}
 		}
 		return links
 	}
@@ -620,6 +647,7 @@ func (w *Worker) exec(ctx context.Context, ct ClaimedTask) queue.Exec {
 		overlaps, _ := w.Client.TaskOverlaps(octx, id, public)
 		return overlaps
 	}
+	exec.CaptureFor = w.Client.TaskCapture
 	exec.GitHubIssuesFor = func(string) bool { return ct.GitHubIssues }
 	if token != "" {
 		// The server's tokens may last less than the task, so each use asks for a fresh one.

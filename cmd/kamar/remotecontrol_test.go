@@ -151,7 +151,7 @@ func TestARemoteControlAnEarlierWorkerLeftIsStoppedFirst(t *testing.T) {
 	stopLeftover()
 }
 
-func TestRemoteControlRunsWithTheAccountOfTheConversations(t *testing.T) {
+func TestRemoteControlRunsWithItsOwnAccount(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
@@ -234,5 +234,93 @@ func TestRemoteControlStartsOnceSettingsSaidItsAccount(t *testing.T) {
 	<-ended
 	if got := ran(); got != chats {
 		t.Errorf("it ran with %q, not once with %q", got, chats)
+	}
+}
+
+func TestRemoteControlNeverRunsWithAnotherAccountWhileItsOwnIsMissing(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
+	tasks := filepath.Join(home, ".claude-tasks")
+	os.Mkdir(tasks, 0o700)
+	t.Setenv("CLAUDE_CONFIG_DIR", tasks)
+	if state, err := brainStateDir(); err != nil {
+		t.Fatal(err)
+	} else if err := os.MkdirAll(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path, err := workerFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.MkdirAll(filepath.Dir(path), 0o700)
+	os.WriteFile(path, []byte("server: https://kamar.example.com\ntoken: t\nremote_control: "+home+"\n"), 0o600)
+	bin := filepath.Join(home, "bin")
+	os.Mkdir(bin, 0o700)
+	os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\nexec sleep 60\n"), 0o700)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	missing := "~/missing"
+	accounts := &account.Keeper{}
+	accounts.Settle(&missing)
+
+	for _, running := range []bool{false, true} {
+		said := make(chan string, 10)
+		rc := &remoteControl{say: func(line string) { t.Log(line); said <- line }, account: accounts.Dir, heard: accounts.Heard()}
+		var exited chan struct{}
+		if running {
+			// It ran with the account of the tasks until Settings named the one that is not there.
+			t.Cleanup(rc.stop)
+			rc.start(home, "")
+			if line := <-said; !strings.HasPrefix(line, "Remote Control runs in ") {
+				t.Fatalf("it did not start: %s", line)
+			}
+			exited = rc.exited
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		ended := make(chan struct{})
+		go func() {
+			defer close(ended)
+			rc.run(ctx)
+		}()
+		select {
+		case line := <-said:
+			if !strings.HasPrefix(line, "Remote Control does not run: ") || !strings.Contains(line, "missing is not a folder") {
+				t.Errorf("running before: %v; with its account missing it said %q", running, line)
+			}
+		case <-time.After(10 * time.Second):
+			t.Errorf("running before: %v; with its account missing it said nothing", running)
+		}
+		if running {
+			select {
+			case <-exited:
+			case <-time.After(10 * time.Second):
+				t.Error("it still runs with the account of the tasks")
+			}
+		}
+		cancel()
+		<-ended
+		for len(said) > 0 {
+			if line := <-said; strings.HasPrefix(line, "Remote Control runs in ") {
+				t.Errorf("running before: %v; it started with another account: %s", running, line)
+			}
+		}
+	}
+}
+
+// A worker.yaml with every setting kamar ever wrote there starts, that of the account the conversations had among them,
+// which is Remote Control's.
+func TestAWorkerYamlOfBeforeStillStarts(t *testing.T) {
+	cfg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	os.Mkdir(filepath.Join(cfg, "kamar"), 0o700)
+	of := "server: https://kamar.example.com\nmachine: desk\nslots: 2\nmemory: 10G\ntoken: t\naccess_id: i\naccess_secret: s\n" +
+		"remote_control: /home/me\nclaude_config: ~/.claude-agents\nchat_claude_config: ~/.claude-chats\n"
+	if err := os.WriteFile(filepath.Join(cfg, "kamar", "worker.yaml"), []byte(of), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wc, err := loadWorker()
+	if err != nil || wc.Slots != 2 || wc.ClaudeConfig != "~/.claude-agents" || wc.ChatClaudeConfig != "~/.claude-chats" || wc.RemoteControl != "/home/me" {
+		t.Errorf("it reads %+v, %v", wc, err)
 	}
 }

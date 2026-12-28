@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/17tayyy/kamar/internal/agent/chattest"
 	"github.com/17tayyy/kamar/internal/busy"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -14,16 +13,11 @@ import (
 func TestTheUsersComputersTakeTasksWhileTheServerIsHeld(t *testing.T) {
 	k := setup(t)
 	k.pair()
-	k.chats()
 	if err := k.s.Store.HoldServer("kamar waits for 1 task to end to update itself to bbbbbbb"); err != nil {
 		t.Fatal(err)
 	}
 	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "x", Machine: "desk"})
-	code, body := k.do("POST", "/api/chats", `{"where":"server"}`)
-	if code != http.StatusConflict || !strings.Contains(body, "starts no conversation now") {
-		t.Errorf("a conversation on the held server = %d %s", code, body)
-	}
-	_, body = k.do("POST", "/api/machines/connect", `{"name":"desk"}`)
+	_, body := k.do("POST", "/api/machines/connect", `{"name":"desk"}`)
 	var got struct{ Token string }
 	json.Unmarshal([]byte(body), &got)
 	k.token = got.Token
@@ -55,27 +49,5 @@ func TestWhatTheServerDoesItselfIsCounted(t *testing.T) {
 	<-finished
 	if got := k.s.Work.Now(); len(got) != 0 {
 		t.Errorf("once it merged: %v", got)
-	}
-}
-
-func TestAConversationOnTheHeldServerTakesNoNewTurn(t *testing.T) {
-	k := setup(t)
-	k.pair()
-	dir := k.chats()
-	c := k.newChat(`{"where":"server","text":"hi"}`)
-	k.waitChat(c.ID, "the first turn", turns(1))
-	if err := k.s.Store.HoldServer("kamar waits for 1 task to end to update itself to bbbbbbb"); err != nil {
-		t.Fatal(err)
-	}
-	code, body := k.do("POST", "/api/chats/"+c.ID+"/messages", `{"text":"one more"}`)
-	if code != http.StatusConflict || !strings.Contains(body, "takes no new message") || !strings.Contains(body, "update itself") {
-		t.Errorf("a new turn on the held server = %d %s", code, body)
-	}
-	if strings.Contains(chattest.Read(t, dir, "stdin"), "one more") {
-		t.Error("the message reached the conversation's Claude Code")
-	}
-	k.s.Store.HoldServer("")
-	if code, body := k.do("POST", "/api/chats/"+c.ID+"/messages", `{"text":"one more"}`); code != http.StatusAccepted {
-		t.Errorf("once the server goes on = %d %s", code, body)
 	}
 }

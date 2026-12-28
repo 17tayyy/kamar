@@ -11,6 +11,13 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/network"
+)
+
+// Why GitHub creates no issue in a repository.
+var (
+	ErrMayNotCreate = errors.New("github: the token may not create issues")
+	ErrIssuesOff    = errors.New("has its issues turned off")
 )
 
 // Issue is an issue of a repository: what it says, whose it is, its labels and where it stands.
@@ -147,16 +154,23 @@ func (c Client) CreateIssue(ctx context.Context, r Repo, title, text string, lab
 	var a apiIssue
 	status, body, err := c.callOnce(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/issues", r), map[string]any{"title": title, "body": text, "labels": known}, &a)
 	if err != nil {
+		if !network.Unsent(err) {
+			err = network.Unsure{Err: err}
+		}
 		return Issue{}, nil, err
 	}
 	switch status {
 	case http.StatusCreated:
 	case http.StatusForbidden, http.StatusNotFound:
-		return Issue{}, nil, fmt.Errorf("github: the token may not create issues in %s: give it Issues, read and write, under its Repository permissions", r)
+		return Issue{}, nil, fmt.Errorf("%w in %s: give it Issues, read and write, under its Repository permissions", ErrMayNotCreate, r)
 	case http.StatusGone:
-		return Issue{}, nil, fmt.Errorf("github: %s has its issues turned off", r)
+		return Issue{}, nil, fmt.Errorf("github: %s %w", r, ErrIssuesOff)
 	default:
-		return Issue{}, nil, fmt.Errorf("github: creating an issue in %s: %d %s", r, status, strings.TrimSpace(body))
+		err := fmt.Errorf("github: creating an issue in %s: %d %s", r, status, strings.TrimSpace(body))
+		if status >= http.StatusInternalServerError {
+			return Issue{}, nil, network.Unsure{Err: err}
+		}
+		return Issue{}, nil, err
 	}
 	i := a.issue()
 	// GitHub drops the labels of an issue made by someone who may not set them, and says nothing.

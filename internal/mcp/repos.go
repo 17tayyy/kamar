@@ -36,7 +36,7 @@ func init() {
 		tool{
 			Name:  "add_repo",
 			Title: "Add a repository to kamar",
-			Description: "Add a repository to kamar, as Settings › Repositories in its app does and with the same checks: a GitHub " +
+			Description: "Add a repository to kamar, as Settings › Projects in its app does and with the same checks: a GitHub " +
 				"repository, as owner/name or its URL, which kamar's GitHub access must reach, or the folder of a git checkout " +
 				"on the computer kamar's server runs on. It goes to a project of its owner's or folder's, and an agent then " +
 				"reads it and proposes its setup and gates, which list_repos shows and edit_repo accepts; when the answer says proposing is false, none comes yet. Before calling it, " +
@@ -52,7 +52,7 @@ func init() {
 		tool{
 			Name:  "edit_repo",
 			Title: "Change a repository's settings",
-			Description: "Change a repository's gates, setup, base branch, project or whether it is marked public, as Settings › Repositories in kamar's app does " +
+			Description: "Change a repository's gates, setup, base branch, project or whether it is marked public, as Settings › Projects in kamar's app does " +
 				"and with the same checks, or accept or dismiss the setup and gates kamar's agent proposed for it. Only what " +
 				"you pass changes: the rest of its settings stay as they are. Before calling it, show the user the repository, " +
 				"each setting as it is now and as it will be, and change it only once they agree; never on your own. It " +
@@ -93,7 +93,7 @@ type repoProposal struct {
 	Notes  string              `json:"notes,omitempty"`
 	Error  string              `json:"error,omitempty"`
 	// Blocked says Claude Code could not read the repository, not installed or not signed in, as Error says with how to
-	// fix it; the proposal waits for the user in the inbox.
+	// fix it; the proposal waits for the user on the board.
 	Blocked bool `json:"blocked,omitempty"`
 }
 

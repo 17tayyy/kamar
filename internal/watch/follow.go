@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -41,6 +42,42 @@ var BaseFix = reason.BaseConflicts.Text()
 // AutoMerge is the flag that says a pull request is to be merged when ready, by how: merge, squash or rebase.
 func AutoMerge(name string, number int) string { return fmt.Sprintf("automerge:%s#%d", name, number) }
 
+// AskedAt is the flag that keeps the commit the user saw as they asked to merge a pull request once its checks pass. With
+// another commit at its head, a check that fails or anything else GitHub does not let it in for, their mark comes off, and
+// it waits for them again. With another commit the flag stays, and says so until they decide again.
+func AskedAt(name string, number int) string { return fmt.Sprintf("automerge-at:%s#%d", name, number) }
+
+// Stayed is the flag that keeps why a pull request to merge when ready did not go in: the commit it was at and one of the
+// codes below. One the user asked to merge keeps it until they decide again, and one kamar marked until it can go in.
+func Stayed(name string, number int) string {
+	return fmt.Sprintf("automerge-stayed:%s#%d", name, number)
+}
+
+// Why a pull request to merge when ready stayed out.
+const (
+	StayedMoved     = "moved"     // another commit came, which the flag AskedAt says
+	StayedChecks    = "checks"    // a check failed
+	StayedStale     = "stale"     // its gates fail on its base as it is now
+	StayedConflicts = "conflicts" // it conflicts with its base
+	StayedReview    = "review"    // GitHub asks for a review
+	StayedBehind    = "behind"    // GitHub wants it up to date with its base
+	StayedBlocked   = "blocked"   // GitHub does not let it in for something else
+)
+
+// Readied is the flag that says a pull request was a draft until kamar marked it ready to merge it as the user asked.
+func Readied(name string, number int) string {
+	return fmt.Sprintf("automerge-readied:%s#%d", name, number)
+}
+
+// ReadiedAwaits is the value of Readied when GitHub waits for checks that this starts and has yet to list them.
+const ReadiedAwaits = "awaits"
+
+// Unasked takes off what the user asked of a pull request with AutoMerge.
+func Unasked(s *store.Store, name string, number int) error {
+	return errors.Join(s.SetFlag(AutoMerge(name, number), ""), s.SetFlag(AskedAt(name, number), ""), s.SetFlag(Stayed(name, number), ""),
+		s.SetFlag(Readied(name, number), ""))
+}
+
 // Follow looks at the open pull requests of kamar's tasks and the ones to merge when ready.
 func (w *Watcher) Follow(ctx context.Context) error {
 	var errs []string
@@ -73,6 +110,12 @@ func (w *Watcher) Follow(ctx context.Context) error {
 		}
 		for _, p := range pulls {
 			method, _, _ := w.Store.Flag(AutoMerge(name, p.Pull.Number))
+			if method != "" {
+				if method, err = w.stillAsked(ctx, client, gr, p, method); err != nil {
+					errs = append(errs, fmt.Sprintf("%s#%d: %v", name, p.Pull.Number, err))
+					continue
+				}
+			}
 			auto := w.automerging(r, name, p)
 			if (p.TaskID == "" || !(fixes || auto)) && method == "" {
 				continue
@@ -100,6 +143,8 @@ func (w *Watcher) Follow(ctx context.Context) error {
 					errs = append(errs, fmt.Sprintf("%s#%d: %v", name, p.Pull.Number, err))
 					continue
 				}
+			} else if err := KeepChecks(w.Store, name, p.Pull.Number, CheckedOf(p.Pull.HeadSHA, checks)); err != nil {
+				errs = append(errs, fmt.Sprintf("%s#%d: %v", name, p.Pull.Number, err))
 			}
 			pending, failed := false, []github.Check{}
 			for _, c := range checks {
@@ -108,6 +153,12 @@ func (w *Watcher) Follow(ctx context.Context) error {
 					pending = true
 				case c.Failed():
 					failed = append(failed, c)
+				}
+			}
+			if at, _, _ := w.Store.Flag(AskedAt(name, p.Pull.Number)); at != "" && method != "" && len(failed) > 0 {
+				if err := w.stays(ctx, client, gr, p.Pull.Number, p.Pull.HeadSHA, StayedChecks, failed[0].Name+" failed"); err != nil {
+					errs = append(errs, fmt.Sprintf("%s#%d: %v", name, p.Pull.Number, err))
+					continue
 				}
 			}
 			switch {
@@ -119,7 +170,7 @@ func (w *Watcher) Follow(ctx context.Context) error {
 					}
 				}
 			case method != "":
-				if err := w.mergeWhenReady(ctx, client, gr, p, method); err != nil {
+				if err := w.mergeWhenReady(ctx, client, gr, p, method, checks); err != nil {
 					errs = append(errs, fmt.Sprintf("%s#%d: %v", name, p.Pull.Number, err))
 				}
 			}
@@ -129,6 +180,18 @@ func (w *Watcher) Follow(ctx context.Context) error {
 		return fmt.Errorf("following pull requests: %s", strings.Join(errs, "; "))
 	}
 	return nil
+}
+
+// ciFixFlag keeps how many times a task went on with its failed CI and the head it last did for, and ciNotRunFlag the
+// head and the checks of a CI that could not start.
+func ciFixFlag(id string) string    { return "cifix:" + id }
+func ciNotRunFlag(id string) string { return "cinotrun:" + id }
+
+// ciTries reads the flag of ciFixFlag: how many times the task went on, and whether it may again for the CI at head.
+func ciTries(flag, head string) (int, bool) {
+	tries, sha, _ := strings.Cut(flag, " ")
+	n, _ := strconv.Atoi(tries)
+	return n, sha != head && n < CIFixes
 }
 
 // fixCI has a done task's agent go on with what failed in its pull request's CI, once for each head and CIFixes times
@@ -142,11 +205,10 @@ func (w *Watcher) fixCI(ctx context.Context, client github.Client, gr github.Rep
 	if json.Unmarshal(t.Report, &rep) != nil || rep.Worktree.Dir == "" {
 		return nil
 	}
-	key := "cifix:" + t.ID
+	key := ciFixFlag(t.ID)
 	last, _, _ := w.Store.Flag(key)
-	tries, sha, _ := strings.Cut(last, " ")
-	n, _ := strconv.Atoi(tries)
-	if sha == p.Pull.HeadSHA || n >= CIFixes {
+	n, left := ciTries(last, p.Pull.HeadSHA)
+	if !left {
 		return nil
 	}
 	// A rerun gives its checks new ids: the same failed checks on the same head were classified already.
@@ -154,7 +216,7 @@ func (w *Watcher) fixCI(ctx context.Context, client github.Client, gr github.Rep
 	for _, c := range failed {
 		ids = append(ids, strconv.FormatInt(c.ID, 10))
 	}
-	told := "cinotrun:" + t.ID
+	told := ciNotRunFlag(t.ID)
 	seen := strings.Join(ids, " ")
 	if was, _, _ := w.Store.Flag(told); was == seen {
 		return nil
@@ -587,43 +649,147 @@ func NotStarted(c github.Check, notes []github.Annotation) string {
 	return ""
 }
 
-// mergeWhenReady marks a draft ready once its checks pass, and merges it when GitHub says nothing blocks it.
-func (w *Watcher) mergeWhenReady(ctx context.Context, client github.Client, gr github.Repo, p store.Pull, method string) error {
-	if p.Pull.Draft {
-		return client.Ready(ctx, gr, p.Pull.Number)
+// stillAsked is how the user wants a pull request merged once ready, and empty once its head is not the commit they saw as
+// they asked: nobody has seen the one there is now.
+func (w *Watcher) stillAsked(ctx context.Context, client github.Client, gr github.Repo, p store.Pull, method string) (string, error) {
+	at, _, _ := w.Store.Flag(AskedAt(gr.String(), p.Pull.Number))
+	if at == "" || at == p.Pull.HeadSHA {
+		return method, nil
 	}
+	// What kamar keeps may be of before they asked.
+	st, err := client.PullState(ctx, gr, p.Pull.Number)
+	if err != nil || at == st.HeadSHA {
+		return "", err
+	}
+	return "", w.moved(ctx, client, gr, p.Pull.Number)
+}
+
+// moved takes off the mark of a pull request that got another commit since the user asked to merge it.
+func (w *Watcher) moved(ctx context.Context, client github.Client, gr github.Repo, number int) error {
+	if err := DraftAgain(ctx, w.Store, client, gr, number); err != nil {
+		return err
+	}
+	w.say("%s#%d is not merged as asked: another commit came since", gr, number)
+	return w.Store.SetFlag(AutoMerge(gr.String(), number), "")
+}
+
+// stays takes off the mark of a pull request that cannot go in as the user asked, and keeps why.
+func (w *Watcher) stays(ctx context.Context, client github.Client, gr github.Repo, number int, sha, why, detail string) error {
+	if err := DraftAgain(ctx, w.Store, client, gr, number); err != nil {
+		return err
+	}
+	name := gr.String()
+	w.say("%s#%d is not merged as asked: %s", name, number, detail)
+	return errors.Join(Unasked(w.Store, name, number), w.Store.SetFlag(Stayed(name, number), sha+" "+why))
+}
+
+// DraftAgain makes a draft again of a pull request that kamar marked ready to merge it, now that it is not to be merged
+// so. It goes before its mark comes off: when GitHub does not answer nothing changes, and it can be done again.
+func DraftAgain(ctx context.Context, s *store.Store, client github.Client, gr github.Repo, number int) error {
+	readied, _, err := s.Flag(Readied(gr.String(), number))
+	if err != nil || readied == "" {
+		return err
+	}
+	st, err := client.PullState(ctx, gr, number)
+	if err != nil {
+		return err
+	}
+	if st.State == "open" && !st.Merged && !st.Draft {
+		if err := client.Draft(ctx, gr, number, st.NodeID); err != nil {
+			return err
+		}
+	}
+	return s.SetFlag(Readied(gr.String(), number), "")
+}
+
+// blockedFor is how long GitHub may say a pull request is blocked after its checks end, until it counts them.
+const blockedFor = 2 * time.Minute
+
+// keptOut is why a pull request to merge when ready cannot go in now that its checks passed, with what to say of it;
+// nothing when it can, or GitHub has yet to say.
+// awaits says GitHub has yet to list the checks it waits for.
+func (w *Watcher) keptOut(ctx context.Context, client github.Client, st github.State, base string, checks []github.Check, awaits bool) (why, detail string) {
+	if st.Mergeable != nil && !*st.Mergeable || st.MergeableState == "dirty" {
+		return StayedConflicts, "it conflicts with its base"
+	}
+	if base == "stale" {
+		return StayedStale, "its gates fail on it merged into its base as it is now"
+	}
+	if review, err := client.ReviewDecision(ctx, st.NodeID); err == nil && (review == "REVIEW_REQUIRED" || review == "CHANGES_REQUESTED") {
+		return StayedReview, "GitHub asks for a review that approves it"
+	}
+	switch {
+	case st.Draft:
+	case st.MergeableState == "behind":
+		return StayedBehind, "it is behind its base"
+	case st.MergeableState == "blocked" && !awaits && !slices.ContainsFunc(checks, func(c github.Check) bool { return time.Since(c.At) < blockedFor }):
+		return StayedBlocked, "GitHub says it is blocked"
+	}
+	return "", ""
+}
+
+// mergeWhenReady marks a draft ready once its checks pass, and merges it when GitHub says nothing blocks it. What the
+// user asked to merge and cannot go in stays out, with why.
+func (w *Watcher) mergeWhenReady(ctx context.Context, client github.Client, gr github.Repo, p store.Pull, method string, checks []github.Check) error {
 	st, err := client.PullState(ctx, gr, p.Pull.Number)
 	if err != nil {
 		return err
 	}
 	if st.Merged || st.State != "open" {
-		return w.Store.SetFlag(AutoMerge(gr.String(), p.Pull.Number), "")
+		return Unasked(w.Store, gr.String(), p.Pull.Number)
 	}
-	if st.Draft {
-		return client.Ready(ctx, gr, p.Pull.Number)
+	asked, _, _ := w.Store.Flag(AskedAt(gr.String(), p.Pull.Number))
+	if asked != "" && asked != st.HeadSHA {
+		return w.moved(ctx, client, gr, p.Pull.Number)
+	}
+	base := baseState(w.Store, store.Pull{Repo: gr.String(), Pull: github.Pull{Number: p.Pull.Number, HeadSHA: st.HeadSHA}})
+	readied, at, _ := w.Store.Flag(Readied(gr.String(), p.Pull.Number))
+	why, detail := w.keptOut(ctx, client, st, base, checks, readied == ReadiedAwaits && time.Since(at) < blockedFor)
+	if asked != "" && why != "" {
+		return w.stays(ctx, client, gr, p.Pull.Number, st.HeadSHA, why, detail)
+	}
+	// Any other mark stays on, and says why it waits until GitHub lets it in.
+	if why != "" {
+		why = st.HeadSHA + " " + why
+	}
+	if was, _, _ := w.Store.Flag(Stayed(gr.String(), p.Pull.Number)); was != why {
+		if err := w.Store.SetFlag(Stayed(gr.String(), p.Pull.Number), why); err != nil {
+			return err
+		}
+	}
+	if p.Pull.Draft || st.Draft {
+		if err := client.Ready(ctx, gr, p.Pull.Number); err != nil || asked == "" || !st.Draft {
+			return err
+		}
+		return w.Store.SetFlag(Readied(gr.String(), p.Pull.Number), "yes")
 	}
 	switch st.MergeableState {
 	case "clean", "unstable", "has_hooks":
 	default:
-		// Blocked by a review, behind its base or with conflicts: kamar waits, and the pull request's page says why.
+		// Blocked by a review, behind its base or with conflicts, or GitHub has yet to say: kamar waits, and the pull
+		// request's page says why.
 		return nil
 	}
 	if at := w.markedAt(gr.String(), p.Pull.Number); at != "" && at != st.HeadSHA {
 		// Kamar merges on its own only the commit it judged.
 		return nil
 	}
-	if base := baseState(w.Store, store.Pull{Repo: gr.String(), Pull: github.Pull{Number: p.Pull.Number, HeadSHA: st.HeadSHA}}); base != "" {
+	if base != "" {
 		// Its checks passed on a base that has moved since: its gates fail on the base as it is now, or kamar has yet to
 		// run them so.
 		return nil
 	}
 	if err := client.Merge(ctx, gr, p.Pull.Number, method, st.HeadSHA); err != nil {
+		// Another merge into its base at that moment is no reason: it goes in the next time.
+		if asked != "" && strings.Contains(err.Error(), ": 405 ") && !strings.Contains(err.Error(), "Base branch was modified") {
+			return w.stays(ctx, client, gr, p.Pull.Number, st.HeadSHA, StayedBlocked, err.Error())
+		}
 		return err
 	}
 	if err := w.merged(gr.String(), p); err != nil {
 		return err
 	}
-	return w.Store.SetFlag(AutoMerge(gr.String(), p.Pull.Number), "")
+	return Unasked(w.Store, gr.String(), p.Pull.Number)
 }
 
 func short(sha string) string {

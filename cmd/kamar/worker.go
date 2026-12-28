@@ -17,7 +17,6 @@ import (
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/term"
 
-	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/proc"
@@ -40,11 +39,11 @@ type workerConfig struct {
 	// RemoteControl is the folder kamar worker keeps Claude Code's Remote Control running in, for the Claude app to
 	// open sessions on this computer; empty when it is off.
 	RemoteControl string `yaml:"remote_control,omitempty"`
-	// ClaudeConfig is the folder of the Claude Code configuration and login that kamar worker's agents, conversations
-	// and Remote Control use, as CLAUDE_CONFIG_DIR; empty for Claude Code's own.
+	// ClaudeConfig is the folder of the Claude Code configuration and login that kamar worker's agents and Remote
+	// Control use, as CLAUDE_CONFIG_DIR; empty for Claude Code's own.
 	ClaudeConfig string `yaml:"claude_config,omitempty"`
-	// ChatClaudeConfig is the folder the conversations and Remote Control use instead, for them to spend another account
-	// than the tasks; empty for ClaudeConfig's. kamar's Settings may name another.
+	// ChatClaudeConfig is the folder Remote Control uses instead, for the sessions the user opens here from the Claude app
+	// to spend another account than the tasks; empty for ClaudeConfig's. kamar's Settings may name another.
 	ChatClaudeConfig string `yaml:"chat_claude_config,omitempty"`
 }
 
@@ -210,7 +209,7 @@ func keepBrain(ctx context.Context, wc workerConfig, say func(string)) {
 		if unlock, err := lockBrain(ctx, dir, 10*time.Second); err == nil {
 			if st, err := loadBrainState(dir); err == nil {
 				sctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-				_, _, perr := b.pull(sctx, &st)
+				_, perr := b.pull(sctx, &st)
 				if perr == nil {
 					_, perr = b.push(sctx, &st)
 				}
@@ -294,16 +293,16 @@ func newWorkerCmd() *cobra.Command {
 			if claudeConfig != "" {
 				say("Claude Code runs here with the configuration and login in " + claudeConfig)
 			}
-			accounts := chatAccounts(af.claude, data, func() string { return wc.ChatClaudeConfig }, wc.client().TellAccount, say)
+			accounts := claudeAccounts(af.claude, data, func() string { return wc.ChatClaudeConfig }, wc.client().TellAccount, say)
 			accounts.Kept = filepath.Join(data, "chat-folder.json")
 			accounts.Extra = func() []string { return []string{wc.ClaudeConfig, wc.ChatClaudeConfig} }
 			// The tasks go by the account kamar's Settings named for them the last time, until they say it again.
 			accounts.UseTasks()
 			if folder := accounts.Folder(); folder != "" {
-				say("the conversations and Remote Control run here with the Claude account in " + folder)
+				say("Remote Control runs here with the Claude account in " + folder)
 			}
 			rc := &remoteControl{say: say, account: accounts.Dir, heard: accounts.Heard()}
-			// When memory runs out, the kernel kills the agents, gates and conversations before kamar worker.
+			// When memory runs out, the kernel kills the agents and gates before kamar worker.
 			proc.SetOOMScore(func() int { return config.DefaultOOMScore })
 			if wc.Memory != "" {
 				if _, err := proc.ParseSize(wc.Memory); err != nil {
@@ -344,16 +343,13 @@ func newWorkerCmd() *cobra.Command {
 			go keepBrain(ctx, wc, say)
 			go showNotices(ctx, wc.client(), say)
 			go mem.keep(ctx, nil)
-			talks := &remote.Chats{Client: wc.client(), Host: &chat.Host{Binary: af.claude, Data: data, Account: accounts.Dir, Identity: f.Identity}, Say: say, Account: accounts}
-			accounts.Moved = func(dir string) {
-				talks.Host.Moved(dir)
-				rc.moved(dir)
-			}
+			listener := &remote.Listener{Client: wc.client(), Say: say, Account: accounts}
+			accounts.Moved = rc.moved
 			go accounts.Run(ctx)
-			talked := make(chan struct{})
+			listened := make(chan struct{})
 			go func() {
-				defer close(talked)
-				_ = talks.Run(ctx)
+				defer close(listened)
+				listener.Run(ctx)
 			}()
 			controlled := make(chan struct{})
 			go func() {
@@ -369,7 +365,7 @@ func newWorkerCmd() *cobra.Command {
 			}
 			stop()
 			<-controlled
-			<-talked
+			<-listened
 			return err
 		},
 	}

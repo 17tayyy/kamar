@@ -119,6 +119,11 @@ Steps run in order and stop at the first that fails, which leaves `<journey>-fai
 | `click=<selector>` | clicks the first match |
 | `rclick=<selector>` | right-clicks it, to open its context menu |
 | `longpress=<selector>` | touches it for 0.7 s, as a long press on a phone; needs `VK_TOUCH=1` |
+| `drag=<selector>::<selector>` | drags the first onto the second, with the mouse |
+| `swipe=<selector>::left` / `::right` | passes a finger across it; needs `VK_TOUCH=1` |
+| `answer=<path>::<file>` | from here on, that path of the API answers the JSON of the file, such as `/board::/tmp/empty.json`; only for the looks of data the seed has not |
+| `within=<CSS selector>::<ms>` | opens the page again with what the device kept, the API's answers held until then, and fails if the element takes longer to be drawn; says how long it took |
+| `glide=<selector>::<ms>` | scrolls it down for 2 s and fails if a frame takes longer; says the middle and the longest |
 | `fill=<selector>::<text>` | types into a field |
 | `press=<key>` | presses a key, such as `Escape` or `Control+Enter` |
 | `expect=<selector>::<text>[::<seconds>]` | waits up to 10 s, or the seconds given, for the element's text to contain the text, else fails |
@@ -128,10 +133,10 @@ Steps run in order and stop at the first that fails, which leaves `<journey>-fai
 | `sleep=<ms>` | waits; only before a screenshot of something animated |
 
 Selectors are Playwright's: CSS, `text=…`, `role=button[name="Start"]`. Use the stable handles: routes (`/`,
-`/tasks`, `/tasks/<id>`, `/tasks/<id>?tab=proofs|reviewer|rounds|changes|session`, `/pulls`,
-`/pulls/<owner>/<name>/<n>`, `/chat`, `/chat/<id>`, `/schedules`, `/guards`, `/pages`, `/settings/<page>`,
-`/settings/brain`), links by `href` (`a[href="/tasks/<id>"]`), `h1`, `main`, roles with their names, visible text
-(`main >> text=Proofs` for a task's tab) and the `data-*` attributes of [features/new-interface.md](features/new-interface.md).
+`/tasks`, `/tasks/<id>`, `/tasks/<id>?tab=proofs|rounds|changes|session`, `/pulls`,
+`/pulls/<owner>/<name>/<n>`, `/schedules`, `/guards`, `/pages/<id>`, `/brain`, `/settings/performance`, `/?settings=<section>`),
+`h1`, `main`, roles with their names, visible text and the `data-*` attributes each file of [features/](features/README.md)
+says, such as `[data-work="<id>"]` for a work and `[data-work-tab=proofs]` for its tab.
 The classes are Tailwind's and say nothing. Assert text in English: the interface follows the browser's language.
 
 To compare with a mockup, `VK_SIZE=1440x900`, `VK_SCHEME=dark` and `VK_LOCALE=es-ES` before `$V browse` change the
@@ -193,7 +198,9 @@ $V github check 101 tests pending                  # a check on the head of #101
 $V github check 101 tests failure "what failed"    # with a summary, also as an annotation
 $V github review 101 APPROVE "Good."               # a review by somebody else: APPROVE, REQUEST_CHANGES or COMMENT
 $V github run main ci failure "the log"            # a run of Actions on a branch
+$V github pull ana "Say good evening" draft=1      # a pull request by somebody else, also with needs_review=1
 $V github pulls                                    # the pull requests it has, and how each one stands
+$V github refuse issues pulls pushes               # answers 403 to new issues, pull requests or pushes; alone, to none
 $V github requests                                 # every request it got, with its answer
 $V automerge                                       # a task's pull request, from its opening until kamar merges it alone
 ```
@@ -224,15 +231,14 @@ keeps each call's prompt and arguments in `$RUN/agent/`:
   those notes it keeps the first and drops the second as `ya-en-docs`. If the task's text says `[notes-used]`, it also
   says a note it was given whose name has `useful` helped, one with `misleading` confused it and the rest went unused;
   with `[repeat-note]`, its first review gives a minor finding that names the `useful` note, or else the first it was
-  given (features/note-utility.md).
+  given (features/note-utility.md);
+- asked to rewrite a note the user corrected, it writes their words as the note's, or, with `[unclear]` in them, says it
+  cannot tell what they mean; asked to put in order one the user taught, it gives it its first line as a title, or says
+  that it is of the same as a note that has that line (features/corrected-notes.md).
 
 - given `--mcp-config`, as the agent of a task whose repository has MCP servers, it first calls the first tool of each
   HTTP one with the config's headers, and keeps where the config was, its mode, the `--allowedTools` and the answer in
   `$RUN/agent/mcp-file-<n>` and `mcp-call-<n>` (features/mcp-servers.md).
-- run as a conversation of the user's (`--permission-prompts host`), it stays alive and answers each message by a word
-  in it: `LIST` runs `ls` with Bash, `ASK` asks the permission to `touch chat-made.txt`, `QUESTION` asks with AskUserQuestion which
-  file to start with, `SLOW` waits for an interrupt
-  (features/chat-conversations.md).
 
 It proves kamar's pipeline (claim, worktree, rounds, gates, review, report, between server and worker), not an agent's
 work. Without `--github` nothing stands for GitHub: the isolated kamar has no token, so publishing a pull request stops at
@@ -293,13 +299,16 @@ The guard compares, from before launch to cleanup, the names, sizes and modifica
   it and starts it again.
 - `verify-kamar doctor` says whether the instance is worth driving.
 - `verify-kamar browse <journey> <step>...` drives the web over CDP and records it.
+- `verify-kamar shots [--list] [--only <pattern>] [--as before]` takes every screen of the new app, or those of the
+  pattern, and says in `shots.md` what it measured in each (features/review.md).
+- `verify-kamar readme [<pattern>]` makes the README's pictures and its recording again, with no launch (features/readme-pictures.md).
 - `verify-kamar cli [--worker] <name> -- kamar <args>` runs a kamar command as the server or the worker.
 - `verify-kamar mcp [--worker] [--session <id>] <name> <tool> '<json>'` calls an MCP tool of kamar mcp.
 - `verify-kamar api <METHOD> <path> [json]` reads the API as the browser's device.
 - `verify-kamar linear issue <ID> <title> <description>` puts an issue labeled `kamar` in the local Linear,
   `verify-kamar linear comment <ID> <body>` comments on it, and `verify-kamar linear comments` prints what kamar wrote
   on its issues.
-- `verify-kamar github check|run|review|pulls|requests` does on the local GitHub what a CI or a person would, and says how it
+- `verify-kamar github check|run|review|pull|pulls|requests` does on the local GitHub what a CI or a person would, and says how it
   stands; `verify-kamar automerge` follows a task's pull request there until kamar merges it by itself.
 - `verify-kamar mcp-server` starts a local MCP server over HTTP, `mcp-server.py`, whose token is in `$RUN/mcp/token`
   and whose log of requests, without it, goes to the evidence; `verify-kamar mcp-server check` says where the token
@@ -307,7 +316,7 @@ The guard compares, from before launch to cleanup, the names, sizes and modifica
 - `verify-kamar seed` prints what kamar-seed made: the token, the task ids by kind, the repository, pulls and release.
 - `verify-kamar log "<line>"` adds a line to log.md.
 - `verify-kamar cleanup` stops everything the run started and keeps the evidence.
-- `browse.mjs` is what `browse` runs, `claude` is the agent double, `linear.py` the local Linear, `github.py` the local GitHub and `mcp-server.py` the
+- `browse.mjs` is what `browse` runs, `shots.mjs` what `shots` runs, `claude` is the agent double, `linear.py` the local Linear, `github.py` the local GitHub and `mcp-server.py` the
   test MCP server. None is run by hand.
 
 ## Gotchas
@@ -328,6 +337,6 @@ The guard compares, from before launch to cleanup, the names, sizes and modifica
   fails with `the task's worktree is gone`, as any task whose worktree was removed. For a real round trip, make a
   task with `[ask]` on the worker (features/worker-end-to-end.md).
 - The worker's claim for work waits on the server up to 25 seconds, and a task queued meanwhile can wait that long: after an action the worker takes, give `expect` the
-  time, such as `'expect=section[aria-label="Next"]::Open its draft pull request::90'`.
+  time, such as `"expect=[data-board-column=ended] [data-card=\"$T\"]::Done::90"`.
 - kamar refuses a `linear.every` under 30 seconds and does not start: a labeled issue takes up to about a minute to
   show in the backlog.

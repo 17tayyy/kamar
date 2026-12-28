@@ -120,7 +120,7 @@ var onlyInServe = []string{"Update", "Started", "Detect"}
 
 // ofTheSession are what kamar mcp says of the session it serves, and what is left unset unless a test or a project's
 // scope says it.
-var ofTheSession = []string{"Session", "InChat", "Task", "Watching", "Project", "PublishWait"}
+var ofTheSession = []string{"Session", "Task", "Watching", "Project", "PublishWait"}
 
 // A field added to mcp.Server has to be given in apps, for kamar serve and kamar mcp alike, or said here to be of one.
 func TestTheLocalMCPServerIsGivenAllItsToolsTake(t *testing.T) {

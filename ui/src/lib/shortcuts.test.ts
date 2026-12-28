@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { chordOf, keyLabels, Shortcuts } from "./shortcuts";
+import { chordOf, Shortcuts } from "./shortcuts";
 
 function press(key: string, more: Partial<KeyboardEvent> = {}) {
   return { key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, target: null, isComposing: false, defaultPrevented: false, preventDefault: vi.fn(), ...more };
@@ -60,11 +60,8 @@ test("what a page binds wins while it is open", () => {
   bind("e");
 });
 
-test("keys are written the same whatever the keyboard, and named as it names them", () => {
+test("keys are written the same whatever the keyboard", () => {
   expect(chordOf(press("K", { ctrlKey: true, shiftKey: true }))).toBe("mod+shift+k");
   expect(chordOf(press("?", { shiftKey: true }))).toBe("?");
   expect(chordOf(press("Shift", { shiftKey: true }))).toBe("");
-  expect(keyLabels("mod+k", true)).toEqual(["⌘", "K"]);
-  expect(keyLabels("mod+k", false)).toEqual(["Ctrl", "K"]);
-  expect(keyLabels("g t", false)).toEqual(["G", "T"]);
 });

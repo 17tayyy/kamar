@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"net/http"
@@ -78,7 +79,9 @@ func TestTheWorkerUsesTheNotifierOfSettings(t *testing.T) {
 
 func TestTheWorkerHandsItsNotificationsToTheApp(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A server of before does not say where in kamar it is.
 		fmt.Fprint(w, "data: {\"type\":\"desktop\",\"data\":{\"title\":\"Vuelve a manual · Añade la opción\",\"body\":\"¿Sí?\",\"key\":\"task:3\"}}\n\n")
+		fmt.Fprint(w, "data: {\"type\":\"desktop\",\"data\":{\"title\":\"Kamar proposes\",\"body\":\"\",\"key\":\"proposal:7\",\"path\":\"/?work=wait:proposal:7\"}}\n\n")
 		w.(http.Flusher).Flush()
 		<-r.Context().Done()
 	}))
@@ -95,19 +98,24 @@ func TestTheWorkerHandsItsNotificationsToTheApp(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go showNotices(ctx, remote.Client{Server: srv.URL}, func(string) {})
-	got := make(chan string, 1)
+	lines := make(chan string)
 	go func() {
-		b := make([]byte, 4096)
-		n, _ := r.Read(b)
-		got <- string(b[:n])
-	}()
-	select {
-	case line := <-got:
-		want := `kamar-notice {"body":"¿Sí?","key":"task:3","title":"Vuelve a manual · Añade la opción"}` + "\n"
-		if line != want {
-			t.Fatalf("the worker wrote %q, not %q", line, want)
+		out := bufio.NewScanner(r)
+		for out.Scan() {
+			lines <- out.Text()
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the worker handed the app nothing")
+	}()
+	for _, want := range []string{
+		`kamar-notice {"body":"¿Sí?","key":"task:3","title":"Vuelve a manual · Añade la opción"}`,
+		`kamar-notice {"body":"","key":"proposal:7","path":"/?work=wait:proposal:7","title":"Kamar proposes"}`,
+	} {
+		select {
+		case line := <-lines:
+			if line != want {
+				t.Fatalf("the worker wrote %q, not %q", line, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("the worker handed the app nothing")
+		}
 	}
 }
