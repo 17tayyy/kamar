@@ -1018,12 +1018,13 @@ func (s *Store) Happening(since time.Time, limit int) ([]Task, error) {
 		ORDER BY created_at DESC, rowid DESC LIMIT ?`, scanLine, Running, Queued, fromStamp(since), limit)
 }
 
-// OnBoard returns the tasks that are not over, those that did not make it and those with a pull request open, whenever
-// that was, and those that ended from since on, the oldest first.
+// OnBoard returns the tasks that are not over, those that did not make it, those with a pull request open and those whose
+// pull request could not be opened, whenever that was, and those that ended from since on, the oldest first.
 func (s *Store) OnBoard(since time.Time) ([]Task, error) {
 	return many(s.read, `SELECT `+lineColumns+` FROM tasks WHERE state IN (?, ?, ?, ?, ?, ?, ?) OR finished_at >= ?
-		OR id IN (SELECT task_id FROM pulls WHERE task_id != '' AND json_extract(pull, '$.state') = 'open') ORDER BY created_at, rowid`,
-		scanLine, Backlog, Queued, Running, Waiting, NeedsHuman, NotDone, Failed, stamp(since))
+		OR id IN (SELECT task_id FROM pulls WHERE task_id != '' AND json_extract(pull, '$.state') = 'open')
+		OR (state = ? AND pr_url = '' AND instr(error, ?) > 0) ORDER BY created_at, rowid`,
+		scanLine, Backlog, Queued, Running, Waiting, NeedsHuman, NotDone, Failed, stamp(since), Done, reason.Publishing.Text())
 }
 
 // IssuesWithTask are the issues that have a task, whatever came of it, in lower case.

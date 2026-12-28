@@ -472,6 +472,8 @@ export interface TaskView extends TaskLine {
   secret_leaks?: { name: string; host: string; at: string }[];
   // unpushed says the task needs a person because kamar could not push its branch: publishing it pushes it again.
   unpushed?: boolean;
+  // unopened says GitHub failed as kamar opened its pull request, which it lacks: publishing it opens it.
+  unopened?: boolean;
 }
 
 export interface IssueDraft {

@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -18,10 +19,14 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/network"
 )
 
 // Endpoint is Linear's GraphQL API.
 const Endpoint = "https://api.linear.app/graphql"
+
+// ErrNoTeam says Linear has no team of the key given.
+var ErrNoTeam = errors.New("linear: there is no team")
 
 // EndpointEnv, when set in kamar's environment, is the address that stands for Linear's API, such as a local Linear
 // to try kamar against without the user's.
@@ -300,6 +305,15 @@ func (c Client) MoveTo(ctx context.Context, issue string, state State) error {
 }
 
 func (c Client) query(ctx context.Context, query string, vars map[string]any, out any) error {
+	err := c.ask(ctx, query, vars, out)
+	if u := (network.Unsure{}); errors.As(err, &u) {
+		return u.Err
+	}
+	return err
+}
+
+// ask is query for what changes something: its error is network.Unsure when Linear may have done it.
+func (c Client) ask(ctx context.Context, query string, vars map[string]any, out any) error {
 	body, err := json.Marshal(map[string]any{"query": query, "variables": vars})
 	if err != nil {
 		return err
@@ -320,27 +334,43 @@ func (c Client) query(ctx context.Context, query string, vars map[string]any, ou
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
-		return fmt.Errorf("linear: %w", err)
+		if network.Unsent(err) {
+			return fmt.Errorf("linear: %w", err)
+		}
+		return network.Unsure{Err: fmt.Errorf("linear: %w", err)}
 	}
 	defer resp.Body.Close()
+	unsure := func(err error) error {
+		if resp.StatusCode/100 == 4 {
+			return err
+		}
+		return network.Unsure{Err: err}
+	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
-		return fmt.Errorf("linear: %w", err)
+		return unsure(fmt.Errorf("linear: %w", err))
 	}
 	var envelope struct {
 		Data   json.RawMessage
 		Errors []struct{ Message string }
 	}
 	if err := json.Unmarshal(data, &envelope); err != nil {
-		return fmt.Errorf("linear: %s: %s", resp.Status, strings.TrimSpace(string(data)))
+		return unsure(fmt.Errorf("linear: %s: %s", resp.Status, strings.TrimSpace(string(data))))
 	}
 	if len(envelope.Errors) > 0 {
-		return fmt.Errorf("linear: %s", envelope.Errors[0].Message)
+		err := fmt.Errorf("linear: %s", envelope.Errors[0].Message)
+		if resp.StatusCode >= http.StatusInternalServerError {
+			return unsure(err)
+		}
+		return err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("linear: %s", resp.Status)
+		return unsure(fmt.Errorf("linear: %s", resp.Status))
 	}
-	return json.Unmarshal(envelope.Data, out)
+	if err := json.Unmarshal(envelope.Data, out); err != nil {
+		return unsure(err)
+	}
+	return nil
 }
 
 // reference is a word that may name an issue, as ENG-12 does, or its number alone.
@@ -549,7 +579,7 @@ func (c Client) Create(ctx context.Context, team, title, body string, labels []s
 		return Issue{}, nil, err
 	}
 	if len(found.Teams.Nodes) == 0 {
-		return Issue{}, nil, fmt.Errorf("linear: there is no team %s", team)
+		return Issue{}, nil, fmt.Errorf("%w %s", ErrNoTeam, team)
 	}
 	known := slices.Concat(found.Teams.Nodes[0].Labels.Nodes, found.IssueLabels.Nodes)
 	ids, missing := []string{}, []string(nil)
@@ -570,7 +600,7 @@ func (c Client) Create(ctx context.Context, team, title, body string, labels []s
 			Issue   *issueNode
 		}
 	}
-	if err := c.query(ctx, createMutation, map[string]any{"input": input}, &out); err != nil {
+	if err := c.ask(ctx, createMutation, map[string]any{"input": input}, &out); err != nil {
 		return Issue{}, missing, err
 	}
 	if !out.IssueCreate.Success || out.IssueCreate.Issue == nil {

@@ -71,6 +71,12 @@ func Unsent(err error) bool {
 	return errors.As(err, new(*net.DNSError)) || errors.As(err, &op) && op.Op == "dial"
 }
 
+// Unsure is the error of a request that changes something and whose answer was lost: what it asked for may be done.
+type Unsure struct{ Err error }
+
+func (u Unsure) Error() string { return u.Err.Error() }
+func (u Unsure) Unwrap() error { return u.Err }
+
 // FailedStatus says whether an answer over HTTP with status is the server's passing trouble, which counts as the
 // network's: any 5xx, or 429.
 func FailedStatus(status int) bool {

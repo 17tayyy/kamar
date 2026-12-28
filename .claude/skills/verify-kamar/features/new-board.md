@@ -67,6 +67,19 @@ Preconditions:
   under its title; only its buttons, options and field are apart.
 - **The inbox.** `"goto=/?view=notices" "url=/inbox"` is what a notification opens, and `"click=[role=tab] >> nth=0"
   "url=/inbox"` stays in it.
+- **The issues of a report.** With `--linear` and `--github`, `$V mcp report add_task '{"repo":"demo","task":"Say what it lacks
+  [issues]","report":true,"start":true}'` proposes five in Linear, `P` in `$V api GET /proposals`. At `/?work=wait:proposal:$P`,
+  `[data-issue] input` leaves one out, `[data-deed=create]` creates the rest, four seconds each, and `[data-stands]` and
+  `[data-issue=created|failed|unsure|left]` say what came of each: the first time, Linear refuses the second and loses the
+  answer of the third. Close the page after the first: `$RUN/linear/created.jsonl` still gets the others, each once, and
+  `[data-deed=retry]` creates only the one refused. A repository with no team in kamar.yaml has them on GitHub, which
+  `$V github refuse issues` has say no; with `public: true`, `[data-public]` says who will read them.
+- **A work with no pull request.** After `$V github refuse pulls`, or `refuse pushes`, a task with `"pr":true` ends in Finished as
+  «Did not work out», with its reason and `[data-does=publish]`; `$V github refuse` alone lets it through, and
+  `[data-does=leave]` in its menu takes it off. Try it with `"machine":"verify-worker"` too, on and off.
+- **kamar's alerts.** `$V cli pause -- kamar pause` puts the queue in `button[data-alerts]`, under More on a phone. The others are
+  rows of `flags` in `$RUN/server/data/kamar.db`, `alert:<key>` with the JSON of `store.Alert`. In each `[data-notice]`,
+  `[data-does=settle]` is its button and `[data-goes]` its place.
 - **The list.** `'click=role=button[name="List"]' "wait=[data-board=list]" sleep=200 shot=list "click=[data-project=<name>]"`.
 - **For any computer.** With `$V worker`, pause it (`$V api POST /machines/pause '{"machine":"verify-worker"}'`), add a task with
   `"machine":"any"` (`$V api POST /tasks`), which goes to the backlog, and start it (`$V api POST /tasks/<id>/start '{}'`): its card

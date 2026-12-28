@@ -1,4 +1,4 @@
-import { ChevronDown, Ellipsis, Pencil, PlugZap, Plus, Search as SearchIcon, Settings, Timer, Undo2, WifiOff, X } from "lucide-react";
+import { ChevronDown, Ellipsis, Pencil, PlugZap, Plus, Search as SearchIcon, Settings, Timer, TriangleAlert, Undo2, WifiOff, X } from "lucide-react";
 import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { KamarMark } from "~/components/KamarMark";
 import { Lost } from "~/components/Lost";
@@ -28,6 +28,7 @@ import { page as reloadPage } from "~/version";
 import { usePhone } from "~/work/phone";
 import { Choose } from "./Choose";
 import { Idea } from "./Idea";
+import { KamarNotices, noticesIn } from "./KamarNotices";
 import { Loading } from "./Loading";
 import { badge, focus, iconButton, mainButton, menu, notices, plainButton, popRow, row, touchButton } from "./look";
 import { LandSure } from "./LandSure";
@@ -50,7 +51,7 @@ const empty: FrameData = { projects: [], waiting: 0, pulls: 0, computers: [], ac
 const homeOf = (what: Writing) => (what === "teach" ? brainHome : "/");
 const goBefore = () => store(newAppKey, "");
 
-type Pop = "" | "plan" | "more" | "projects";
+type Pop = "" | "plan" | "alerts" | "more" | "projects";
 
 const noChats: Loaded<Chat[]> = {};
 
@@ -93,6 +94,19 @@ function Stopped({ n = 0, className }: { n?: number; className: string }) {
     <span className={cn("absolute", className)} data-stopped="" title={tn("auto.stopped.mark", n)}>
       <i aria-hidden="true" className="block size-1.75 rounded-full bg-app-chart-red ring-2 ring-app-side" />
       <span className="sr-only">{tn("auto.stopped.mark", n)}</span>
+    </span>
+  );
+}
+
+// MoreMarks marks the tab of what a phone has under More while something in it stopped.
+function MoreMarks({ frame }: { frame: FrameData }) {
+  const n = noticesIn(frame);
+  const says = [n && tn("frame.alerts", n), frame.stopped && tn("auto.stopped.mark", frame.stopped)].filter(Boolean).join(" · ");
+  if (!says) return null;
+  return (
+    <span className="absolute start-[calc(50%+8px)] top-2" data-alerts={n || undefined} data-stopped={frame.stopped ? "" : undefined} title={says}>
+      <i aria-hidden="true" className={cn("block size-1.75 rounded-full ring-2 ring-app-side", frame.stopped ? "bg-app-chart-red" : "bg-app-amber")} />
+      <span className="sr-only">{says}</span>
     </span>
   );
 }
@@ -179,6 +193,19 @@ function Bar({ frame, pages, path, project, pop, setPop, onSearch, onIdea, notin
           <Undo2 />
           <span className="min-w-0 flex-1 truncate">{t("frame.before")}</span>
         </button>
+        {noticesIn(frame) > 0 && (
+          <div className="relative">
+            {pop === "alerts" && <AlertsPopped frame={frame} />}
+            <button className={cn(row, "aria-expanded:bg-app-hov", focus)} data-alerts={noticesIn(frame)} type="button" {...toggles(pop, "alerts", setPop)}>
+              <TriangleAlert className="text-app-amber!" />
+              <span className="min-w-0 flex-1 truncate">{t("frame.alerts.title")}</span>
+              <span aria-hidden="true" className="shrink-0 font-medium text-app-mut text-app-xs tabular-nums">
+                {noticesIn(frame)}
+              </span>
+              <span className="sr-only">{tn("frame.alerts", noticesIn(frame))}</span>
+            </button>
+          </div>
+        )}
         <div className="relative flex items-end gap-0.5">
           {pop === "plan" && <PlanPopped frame={frame} />}
           <button
@@ -315,7 +342,7 @@ function Tabs({ frame, pages, path, pop, setPop }: Parts) {
         <button aria-current={under.some((p) => p.has(path)) ? "page" : undefined} className={cn(tab, focus)} type="button" {...toggles(pop, "more", setPop)}>
           <Ellipsis />
           {t("frame.more")}
-          <Stopped className="start-[calc(50%+8px)] top-2" n={frame.stopped} />
+          <MoreMarks frame={frame} />
         </button>
       </div>
     </nav>
@@ -336,6 +363,16 @@ function More({ frame, pages, path, setPop }: Pick<Parts, "frame" | "pages" | "p
           </a>
         ))}
       <hr className="my-1 border-app-line" />
+      {noticesIn(frame) > 0 && (
+        <button className={cn(popRow, focus)} data-alerts={noticesIn(frame)} onClick={() => setPop("alerts")} type="button">
+          <TriangleAlert className="text-app-amber!" />
+          <span className="min-w-0 flex-1 truncate">{t("frame.alerts.title")}</span>
+          <span aria-hidden="true" className="shrink-0 text-app-mut tabular-nums">
+            {noticesIn(frame)}
+          </span>
+          <span className="sr-only">{tn("frame.alerts", noticesIn(frame))}</span>
+        </button>
+      )}
       <button className={cn(popRow, focus)} onClick={() => setPop("plan")} type="button">
         <Timer />
         {t("frame.planShort")}
@@ -389,6 +426,14 @@ function PlanPopped({ frame, phone = false }: { frame: FrameData; phone?: boolea
   return (
     <Popped label={t("frame.plan")} phone={phone} wide>
       <Plan accounts={frame.accounts} computers={frame.computers} />
+    </Popped>
+  );
+}
+
+function AlertsPopped({ frame, phone = false }: { frame: FrameData; phone?: boolean }) {
+  return (
+    <Popped label={t("frame.alerts.title")} phone={phone} wide>
+      <KamarNotices frame={frame} />
     </Popped>
   );
 }
@@ -470,6 +515,8 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   useAhead([...pages.flatMap((p) => (p.whole && p.whole !== whole ? [pathOf(p.whole, "")] : [])), windowPath], loaded.fresh);
   usePop(!!pop, () => setPop(""));
   useEffect(() => setPop(""), [path, phone, settings]);
+  const calm = !noticesIn(frame);
+  useEffect(() => setPop((now) => (calm && now === "alerts" ? "" : now)), [calm]);
   // An idea is noted beside the board, where it goes, and what is taught beside the brain: leaving the page closes its panel.
   useEffect(() => setNoting((now) => (now && path !== homeOf(now) ? "" : now)), [path]);
   const search = () => {
@@ -572,6 +619,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
       </main>
       {phone && <Tabs {...parts} />}
       {pop === "plan" && phone && <PlanPopped frame={frame} phone />}
+      {pop === "alerts" && phone && noticesIn(frame) > 0 && <AlertsPopped frame={frame} phone />}
       {pop === "more" && phone && (
         <Popped label={t("frame.more")} phone>
           <More {...parts} />

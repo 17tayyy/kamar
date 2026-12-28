@@ -6,6 +6,7 @@ import { type Tone } from "~/components/work/Chip";
 import { act } from "~/data/act";
 import { type Words } from "~/work/librarian";
 import { newAppKey, stored } from "~/lib/stored";
+import type { Change } from "~/data/live";
 import type { Inside } from "~/data/settingsAt";
 
 // guardNoticeText is the title and detail of a time a guard went off, as the Inbox tells it.
@@ -50,13 +51,16 @@ export interface Where {
   inside?: Inside;
 }
 
-type Place = "errors" | "github" | "keys" | "projects";
+type Place = "errors" | "github" | "keys" | "projects" | "computers" | "agents";
 
 const placeOf = (place: Place, source?: string): Where => {
   const says = (...names: Key[]) => ["nav.settings" as const, ...names].map((k) => t(k)).join(" › ");
   const inside = source ? { repo: source } : undefined;
   if (place === "keys") return { says: says("set.s.projects", "set.p.keys"), section: "projects", row: inside && "keys", inside };
   if (place === "projects") return { says: says("set.s.projects"), section: "projects", inside };
+  if (place === "computers") return { says: says("set.s.computers"), section: place };
+  // What reviews the notes is among what the agents do.
+  if (place === "agents") return { says: says("set.s.agents"), section: place, row: "review_notes" };
   return { says: says("set.s.connections", `set.c.${place}`), section: "connections/" + place };
 };
 
@@ -179,12 +183,39 @@ export function alertSays(a: Alert, inNew = isNew()): { title: string; detail?: 
   };
 }
 
+// goesTo is where in the new app what an alert asks for is done, by its name: a place of the settings, or an address.
+export function goesTo(a: Alert): { says: string; where?: Where; to?: string } | undefined {
+  const at = (place: Place, source?: string) => {
+    const where = placeOf(place, source);
+    return { says: where.says, where };
+  };
+  switch (a.kind) {
+    case "merge_check": {
+      const [repo, number] = (a.name || "").split("#");
+      return { says: t("alert.goes.pull"), to: "/pulls" + (repo && number ? `?work=${repo}/${number}` : "") };
+    }
+    case "no_computer":
+    case "plan_usage":
+      return at("computers");
+    case "notes_reviewer":
+      return at("agents");
+    case "setup":
+      return at("projects", a.source);
+    case "github_token":
+      return at("github");
+    case "secret_leak":
+      return a.ref ? { says: t("alert.goes.work"), to: "/tasks/" + a.ref } : at("keys", a.source);
+    case "guard":
+      return { says: t("alert.goes.guard"), to: "/guards" + (a.ref ? "?open=" + a.ref : "") };
+  }
+}
+
 // tryAgain has kamar try again what it stopped, and says so.
-export function tryAgain(a: Alert) {
-  if (a.kind === "secret_leak") return act(() => retryAlert(a.key), { says: t("alert.leak.seenSaid") });
-  if (a.kind === "setup" || a.kind === "plan_usage" || a.kind === "github_token") return act(() => retryAlert(a.key), { says: t("alert.retriedLater") });
+export function tryAgain(a: Alert, change?: Change) {
+  if (a.kind === "secret_leak") return act(() => retryAlert(a.key), { change, says: t("alert.leak.seenSaid") });
+  if (a.kind === "setup" || a.kind === "plan_usage" || a.kind === "github_token") return act(() => retryAlert(a.key), { change, says: t("alert.retriedLater") });
   const name = a.kind === "notes_reviewer" ? t("alert.notesReviewer.name") : a.name || "";
-  return act(() => retryAlert(a.key), { says: t("alert.retried", { name }) });
+  return act(() => retryAlert(a.key), { change, says: t("alert.retried", { name }) });
 }
 
 // librarianWords say the librarian's summary in the user's language.

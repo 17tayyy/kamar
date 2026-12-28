@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """A local Linear for the isolated kamar: it answers the GraphQL queries kamar makes from DIR/issues.json and keeps
-the comments kamar writes in DIR/comments.jsonl and the issues it creates in DIR/created.jsonl. Usage: linear.py DIR PORT."""
+the comments kamar writes in DIR/comments.jsonl and the issues it creates in DIR/created.jsonl. A new issue takes four
+seconds when its text says [slow]; the first time, it is refused with [refused], and created with its answer lost with
+[lost]. Usage: linear.py DIR PORT."""
 import json
 import os
 import sys
@@ -37,6 +39,15 @@ def has(i, word, team, number):
     return word.lower() in i["title"].lower() or number == int(n) and (team or key).lower() == key.lower()
 
 
+def first_time(word, text):
+    """Whether an issue whose text says a word comes for the first time."""
+    at = f"{DIR}/{word}.seen"
+    if f"[{word}]" not in text or os.path.exists(at):
+        return False
+    open(at, "w").close()
+    return True
+
+
 def answer(q, v):
     if "viewer" in q:
         return {"viewer": {"name": VIEWER}}
@@ -45,6 +56,10 @@ def answer(q, v):
         return {"teams": {"nodes": [{"id": "team-" + v["team"], "labels": {"nodes": labels}}]}, "issueLabels": {"nodes": []}}
     if "issueCreate" in q:
         i = v["input"]
+        if "[slow]" in i.get("description", ""):
+            time.sleep(4)
+        if first_time("refused", i.get("description", "")):
+            return None
         all_issues = issues()
         team = i["teamId"].removeprefix("team-")
         made = {"identifier": "%s-%d" % (team, 100 + len(all_issues)), "title": i["title"], "description": i.get("description", ""),
@@ -52,6 +67,8 @@ def answer(q, v):
         save(all_issues + [made])
         with open(f"{DIR}/created.jsonl", "a") as f:
             f.write(json.dumps(made) + "\n")
+        if first_time("lost", made["description"]):
+            raise ConnectionAbortedError("the answer of this issue is lost")
         return {"issueCreate": {"success": True, "issue": node(made)}}
     if "teams(" in q:
         return {"teams": {"nodes": [{"key": k} for k in sorted({i["identifier"].split("-")[0] for i in issues()})]}}
@@ -94,7 +111,11 @@ def answer(q, v):
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
-        data = answer(body.get("query", ""), body.get("variables") or {})
+        try:
+            data = answer(body.get("query", ""), body.get("variables") or {})
+        except ConnectionAbortedError:
+            self.close_connection = True
+            return
         out = {"data": data} if data is not None else {"errors": [{"message": "Entity not found"}]}
         raw = json.dumps(out).encode()
         self.send_response(200)

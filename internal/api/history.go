@@ -715,6 +715,8 @@ func (h *historyReads) work(t store.Task, p store.Pull, followed bool) (historyR
 			r.Kind = historyCancelled
 		case t.ReportOnly:
 			r.Kind = historyReport
+		case h.Tools.Lacks(t) != "":
+			r.Kind = historyFailed
 		default:
 			r.Kind = historyDone
 		}

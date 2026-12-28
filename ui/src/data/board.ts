@@ -125,6 +125,9 @@ export interface BoardEnded extends BoardCard {
   why?: string;
   why_code?: string;
   can_go_on?: boolean;
+  // lacks is what kamar could not publish of it: its pull request or its branch. publishing says its computer does it.
+  lacks?: "pull" | "branch";
+  publishing?: boolean;
   rounds?: number;
   worked?: number;
   pull?: string;
@@ -296,6 +299,12 @@ export const oneLess: Change = (path, data) => {
 
 // answeredOne is oneLess for a question, whose task may still wait with its pull request, unless that goes in on its own.
 export const answeredOne = (wait?: Pick<BoardWait, "kind" | "pull">): Change => (wait?.pull && !wait.pull.auto && wait.kind !== "pull" ? (_, data) => data : oneLess);
+
+// onEnded changes the card of a task that ended, or takes it off when to gives nothing.
+export const onEnded =
+  (task: string, to: (card: BoardEnded) => BoardEnded | undefined): Change =>
+  (path, data) =>
+    path.split("?")[0] === "/board" ? { ...(data as Board), ended: (data as Board).ended.flatMap((c) => (c.task === task ? (to(c) ?? []) : c)) } : data;
 
 export const both =
   (...changes: Change[]): Change =>

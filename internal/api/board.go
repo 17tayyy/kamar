@@ -207,7 +207,11 @@ type boardEnded struct {
 	WhyCode reason.Code `json:"why_code,omitempty"`
 	// CanGoOn says whether one that did not make it can go on with what the user says.
 	CanGoOn bool `json:"can_go_on,omitempty"`
-	Rounds  int  `json:"rounds,omitempty"`
+	// Lacks is what kamar could not publish of one: pull, its pull request, or branch, its branch. Publishing says it is
+	// left to its computer to publish, once that is on.
+	Lacks      string `json:"lacks,omitempty"`
+	Publishing bool   `json:"publishing,omitempty"`
+	Rounds     int    `json:"rounds,omitempty"`
 	// Worked is how many seconds it worked.
 	Worked int64  `json:"worked,omitempty"`
 	Pull   string `json:"pull,omitempty"`
@@ -777,6 +781,10 @@ func (b boardReads) ended(today time.Time, h *historyReads) ([]boardEnded, error
 	if err != nil {
 		return nil, err
 	}
+	left, err := b.Store.FlagsWith(leftFlag)
+	if err != nil {
+		return nil, err
+	}
 	shipped := func(p store.Pull) bool { return h.shipping.Of(p) == mcp.ShippedProduction }
 	out := []boardEnded{}
 	add := func(c boardEnded, at time.Time) {
@@ -799,7 +807,14 @@ func (b boardReads) ended(today time.Time, h *historyReads) ([]boardEnded, error
 		if of.followed {
 			c.Pull, c.URL = pullKeyOf(p.Repo, p.Pull.Number), p.Pull.URL
 		}
+		if !of.followed || t.State != store.Done {
+			c.Lacks, c.Publishing = b.Tools.Lacks(t), t.Publishing
+		}
 		switch {
+		case c.Lacks != "" && left[t.ID] == endOf(t) && !wentIn(t, p):
+			continue
+		case c.Lacks != "" && !wentIn(t, p) && b.has(card.Repo):
+			c.Kind, c.CanGoOn = endedFailed, mcp.GoesOn(t)
 		case t.State != store.Done && !b.has(card.Repo), t.State == store.Done && b.waits[t.ID]:
 			continue
 		case t.State != store.Done && !wentIn(t, p):
@@ -832,6 +847,34 @@ func (b boardReads) ended(today time.Time, h *historyReads) ([]boardEnded, error
 	}
 	slices.SortStableFunc(out, func(x, y boardEnded) int { return moments(y.Ended).Compare(moments(x.Ended)) })
 	return out, nil
+}
+
+// leftFlag is where the store has the tasks with no pull request that the user left as they are, by their id, with the
+// end they left them at: one that goes on and ends so again is news.
+const leftFlag = "left:"
+
+func endOf(t store.Task) string { return t.Finished.UTC().Format(time.RFC3339) }
+
+// leaveTask takes a task whose pull request could not be opened off the board, and leaves it where the rest are.
+func (s *Server) leaveTask(w http.ResponseWriter, r *http.Request) {
+	t, err := s.Store.Get(r.PathValue("id"))
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		fail(w, http.StatusNotFound, err)
+		return
+	case err != nil:
+		fail(w, http.StatusInternalServerError, err)
+		return
+	case s.Tools.Lacks(t) == "":
+		fail(w, http.StatusConflict, fmt.Errorf("task %s lacks no pull request", t.ID))
+		return
+	}
+	if err := s.Store.SetFlag(leftFlag+t.ID, endOf(t)); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusOK, map[string]any{"id": t.ID})
 }
 
 func pullKeyOf(repo string, number int) string { return fmt.Sprintf("%s#%d", repo, number) }

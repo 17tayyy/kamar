@@ -23,7 +23,8 @@
 # fixes that hold (features/librarian.md). Asked to rewrite a note the user corrected, it writes their words as the
 # note's, and to order one they taught, it gives it a title or says which note is of the same
 # (features/corrected-notes.md). As the agent of a task that ends with its report, it writes a report and
-# commits nothing; told [issue], it proposes a Linear issue, and told [touch], it leaves a file changed once.
+# commits nothing; told [issue], it proposes an issue, told [issues], five, whose texts have the local Linear take its
+# time, refuse one and lose the answer of another, and told [touch], it leaves a file changed once.
 # Each folder of configuration is an account of its own (features/chat-account.md): its file double-account says whose,
 # and double-used the percent of its plan /usage answers with; claude auth login takes any code but bad. Each run keeps
 # the CLAUDE_CONFIG_DIR it got in agent/config-<n>, none when it got none.
@@ -631,6 +632,10 @@ if grep -q "ends with your report" "$S/prompt-$n"; then
 	fi
 	if grep -q '\[issue\]' "$S/prompt-$n"; then
 		said="$said"'\n\nISSUES FOR LINEAR\n[{\"title\":\"Test what greet.sh prints\",\"body\":\"test.sh only checks that greet.sh runs.\\n\\nDone when test.sh fails if the greeting changes.\",\"labels\":[\"bug\",\"tests\"]}]'
+	fi
+	if grep -q '\[issues\]' "$S/prompt-$n"; then
+		one() { printf '{\\"title\\":\\"%s\\",\\"body\\":\\"%s\\",\\"labels\\":[%s]}' "$1" "$2" "$3"; }
+		said="$said"'\n\nISSUES FOR LINEAR\n['"$(one "Test what greet.sh prints" 'test.sh only checks that greet.sh runs. [slow]\\n\\nDone when test.sh fails if the greeting changes.' '\"bug\",\"tests\"'),$(one "Greet by name" 'greet.sh greets nobody in particular. [slow] [refused]' '\"tests\"'),$(one "Say goodbye too" 'greet.sh ends without a word. [slow] [lost]' ''),$(one "Drop the empty line" 'greet.sh prints an empty line between its greetings. [slow]' '\"polish\"'),$(one "Explain greet.sh in a README" 'There is no README. [slow]' '')"']'
 	fi
 	result "$said"
 	exit 0

@@ -346,6 +346,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/guards/{id}/switch", s.tool("switch_guard", pathAnd("id")))
 	paired("POST /api/guards/{id}/delete", s.tool("delete_guard", pathAndMaybe("id")))
 	paired("POST /api/alerts/retry", s.tool("retry_alert", body))
+	paired("POST /api/tasks/{id}/leave", s.leaveTask)
 	paired("POST /api/tasks/{id}/publish", s.doing(busy.Publish, s.tool("publish_task", path("id"))))
 	paired("POST /api/tasks/{id}/answer", s.tool("answer_task", pathAnd("id")))
 	paired("GET /api/pulls", s.tool("list_pulls", query("repo", "state", "limit", "project", "author", "q", "after")))
@@ -507,7 +508,8 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/session/repo", s.sessionRepo)
 	paired("GET /api/proposals", s.proposals)
 	paired("GET /api/proposals/{id}", s.proposal)
-	paired("POST /api/proposals/{id}/decide", s.decide)
+	paired("POST /api/proposals/{id}/decide", s.doing(busy.Publish, s.decide))
+	paired("POST /api/proposals/{id}/retry", s.doing(busy.Publish, s.retryProposal))
 
 	paired("POST /api/queue", s.pause)
 	paired("GET /api/inbox/marks", s.inboxMarks)

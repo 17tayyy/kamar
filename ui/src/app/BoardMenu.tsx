@@ -1,5 +1,6 @@
 import {
   ArrowUpToLine,
+  Check,
   CircleDot,
   CircleSlash,
   Copy,
@@ -29,6 +30,8 @@ const icons: Record<Does, LucideIcon> = {
   first: ArrowUpToLine,
   again: RotateCcw,
   anew: RotateCcw,
+  publish: GitPullRequest,
+  leave: Check,
   move: Monitor,
   merge: GitMerge,
   hold: CircleSlash,
