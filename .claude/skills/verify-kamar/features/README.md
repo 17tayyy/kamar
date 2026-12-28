@@ -9,7 +9,7 @@ then use the matching feature file as the recipe. Keep it true as kamar changes 
 - The seed of that launch: `$V seed` gives the ids of the tasks `done`, `asks`, `needs_human`, `failed` and `backlog`,
   the repository `verify-kamar-seed/demo`, the pull requests 6, 7 and 8, the release `v0.2.0`, and after it the
   merged pull requests 9 and 10 and a note of the brain left for the next release; `small`, the open pull requests 21
-  to 23 of one author, and `proposal`, a proposal to keep a note in the brain, for the review of the inbox.
+  to 23 of one author, and `proposal`, a proposal to keep a note in the brain.
 - The worker, `verify-worker`, only for the features that say so: `$V worker`.
 - Never drive a kamar this run did not start, and never the user's.
 
@@ -50,7 +50,7 @@ labeled bullets pairing each action with its exact command and what proves it) a
 - [GitHub](./github.md): with `launch --github`, a task's pull request opened on a local GitHub, its CI followed and fixed, and its
   automerge; and the address of GitHub in kamar.yaml and Settings.
 - [The decisions of a pull request](./pull-decisions.md): a brief's product and design decisions as questions, on the
-  pull request's page and in the inbox; the note proposed, the draft comment that waits for the user's OK, and the
+  pull request beside the board; the note proposed, the draft comment that waits for the user's OK, and the
   reviewer of a later task told the decision.
 - [Releases](./releases.md): what reached production and a release's notes, from the terminal and Claude Code.
 - [The next release](./next-release.md): what the next release carries and leaves to do on deploying, who holds it,
@@ -65,7 +65,7 @@ labeled bullets pairing each action with its exact command and what proves it) a
   reviewer says a finding repeats, kept as each note's utility, on the note in the app, in `read_note`, in Settings › Performance and in
   `kamar check`.
 - [The librarian](./librarian.md): what kamar's librarian does to a shelf of the brain on its own (keys, descriptions,
-  archiving what nobody used, the map) and undoes, in Settings › Brain › Health and in the Inbox, and what it proposes
+  archiving what nobody used, the map) and undoes, in the brain's page, at how it stands, and what it proposes
   (merges, fixes, notes of state), through the API.
 - [Notes the user corrects and forgets](./corrected-notes.md): the user's words in a note at once and an agent that
   writes it again, undoing it, forgetting a note and recovering it, teaching one, and a computer that had it changed,

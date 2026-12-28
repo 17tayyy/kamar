@@ -2,7 +2,7 @@
 
 A pull request's brief lists the choices it made that nobody asked for, each with the alternative it did not take and
 whether it is about the product, the design or only technical. Those of product and design come as questions, on the
-pull request's page and in the inbox, grouped by pull request: leave it, change it to the alternative, or talk it
+pull request beside the board, grouped by pull request: leave it, change it to the alternative, or talk it
 over. The recommended answer is "Change it" when the decision goes against a decision note of the user's brain, which
 the question cites, and "Leave it" otherwise. What the user decides becomes a note of kind decision of the project, with
 the pull request as its source, which the reviewer of the notes settles without asking them; changing a decision of someone else's pull request drafts a review
@@ -11,7 +11,7 @@ on with a round that changes it. Each task's reviewer is then told the decision 
 
 `pull_decisions.mode` says who answers. `recommended`, the default, has kamar answer each decision alone with its
 recommended option as soon as a brief brings it, and on start for the open pull requests already briefed, the seeded
-ones too: the inbox shows no decisions, save the draft of a comment on someone else's pull request, which still waits
+ones too: the board shows no decisions, save the draft of a comment on someone else's pull request, which still waits
 for the user's OK; the pull request's page shows each answer as kamar's, with a button for the other option. `ask`
 is the questions described here, and `off` leaves them as text in the brief. To try the questions, choose "Ask me"
 in Settings, then delete kamar's answers from the run's database (`DELETE FROM pull_answers WHERE by_kamar = 1`):
