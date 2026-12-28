@@ -48,6 +48,9 @@ Preconditions:
 
 - The worker's claim for work waits on the server up to 25 seconds, and a task queued meanwhile can wait that long: an `expect` right after answering needs `::90`; with
   the default 10 s the journey fails while the task goes on fine (seen 2026-11-18).
+- With `--github` the task opens its pull request as it ends, and its card goes on from «Finished» to «Waits for you» in
+  seconds: walk the answer in a launch without it, or expect `[data-board-column=waiting] [data-card="$T"]` instead. Another
+  task merged meanwhile, as that of `$V automerge`, writes the same `double.txt`, and this one then ends in a conflict.
 - The worker log, not the page, says the moment a round starts.
 - `kamar publish` on the worker answers `no such task`: its own data folder has no tasks; the task is the server's.
 - The double asks once per worktree: a duplicated task asks again, an answered one does not.
