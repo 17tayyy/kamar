@@ -1,6 +1,7 @@
 package factory
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -127,7 +128,8 @@ var (
 // said of the last one's findings; when the task went on since, with no commit to read from, it reads the whole change
 // again. Whatever the reviewer changes in the worktree is undone. What it finds that blocks is confirmed before it
 // counts: see confirm. The round at the minor findings of an approved change is not tried again: approved is how the
-// agent tried the change the reviewer approved, which stands for it. With since, a change that was approved and came back
+// agent tried the change the reviewer approved, which stands for it, as it does beside a trial of only what changed since,
+// its TriedSince. With since, a change that was approved and came back
 // is judged only by what changed since.
 func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree, last *Review, lastAt, reply string, said []string, round Round, approved string, since *approved) (Review, error) {
 	n, verified := round.Number, round.Verified
@@ -178,6 +180,10 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 			given += "Of what it changed since, the agent says: " + verified + "\n"
 		}
 		given += "When what changed since could break something that neither the checks nor that trial reach, say so as a finding.\n"
+	case round.TriedSince != "":
+		given += "\nThe agent says it tried the change as approved at commit " + round.TriedSince + " this way: " + cmp.Or(approved, "it did not say how") +
+			"\nIts last trial was not of the whole change, only of what changed since. It says of it: " + cmp.Or(verified, "it did not say how") +
+			"\nWhen the change as it is now could break something that neither the checks nor those two trials reach, say so as a finding.\n"
 	case verified != "":
 		given += "\nThe agent says it tried the change this way: " + verified + "\nWhen the change could break something that " +
 			"neither the checks nor that trial reach, say so as a finding.\n"

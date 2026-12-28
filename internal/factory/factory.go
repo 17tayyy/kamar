@@ -308,6 +308,9 @@ type Round struct {
 	Evidence  []EvidenceFile `json:",omitempty"`
 	Dropped   []string       `json:",omitempty"`
 	Flattened []string       `json:",omitempty"`
+	// TriedSince is the commit approved before that the trial went on from, when it was only of what changed since: the
+	// trial of the approved change stands for the rest.
+	TriedSince string `json:",omitempty"`
 	// Cut says the round was cut short before it ended, as when the kamar running it stopped; its agent goes on in
 	// its session.
 	Cut bool `json:",omitempty"`
@@ -964,11 +967,14 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	t.public = r.Public
 	minorsHad = slices.ContainsFunc(r.Rounds, func(rd Round) bool { return rd.Minors })
 	// plain says the user only had the task do another round, with nothing of their own for the reviewer to hear.
-	plain := false
+	plain, unheard := false, ""
 	if t.Prior != nil {
 		if picked, adds := t.Prior.anotherRound(t.Reply); picked {
-			// The round is at what stopped the task, as if it had not stopped.
-			plain = !adds
+			// The round is at what stopped the task, as if it had not stopped. What its agent never heard goes in the
+			// option too, and may be the user's.
+			_, unheard, _ = strings.Cut(t.Reply, unfinishedBefore)
+			_, users := comesBack(unheard)
+			plain = !adds && !users
 			if head, herr := r.Worktree.Head(ctx); herr == nil {
 				reviewed, owed, feedback = t.Prior.owes(head)
 			}
@@ -1010,7 +1016,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		case startsHere:
 			back = r.approvedBefore(r.NewAgent.Told...)
 		case plain:
-			back = r.approvedBefore()
+			back = r.approvedBefore(unheard)
 		default:
 			back = r.approvedBefore(t.Reply)
 		}
@@ -1335,6 +1341,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			lastInbox = false
 			inFlight = nil
 			round.Tried, round.Trial, round.TriedAt = true, &trial, time.Now().UTC()
+			if tries != nil {
+				round.TriedSince = tries.review.Head
+			}
 			keep(&round)
 			if terr != nil {
 				round.Cut = cutShort(ctx)
@@ -1488,6 +1497,10 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			review, rerr = f.reviewReport(ctx, t, r.ID, r, reviewed, told, round)
 		} else {
 			var approved string
+			if scope == nil && round.TriedSince != "" {
+				// Its trial changed so much that the change is read whole again, but it was only of what changed since.
+				approved = strings.Join(Report{Rounds: append(slices.Clone(r.Rounds), round)}.earlierTrials(len(r.Rounds)), "\n")
+			}
 			if round.Minors {
 				// How the agent tried the change the reviewer approved, before its rounds at the minor findings.
 				if approved, _ = r.Verified(); approved != "" {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/reason"
+	"github.com/17tayyy/kamar/internal/store"
 )
 
 // What kamar tells the agent of a pull request that comes back, as the watcher starts it.
@@ -20,6 +21,24 @@ var (
 	conflicted = reason.BaseConflicts.Text() + " #7, main, moved on and the pull request conflicts with it on commit abc1234."
 	broken     = reason.BaseBroke.Text() + ": #7, main, moved on, and your pull request fails its gates merged into it."
 )
+
+// stored is what a task that waited for a secret is told once the user stored it, and wentOn the option of a task its
+// computer cut that has its agent go on, told again what follows, which it never heard.
+var (
+	stored = store.SecretStored + "API_KEY. It is in your environment as $API_KEY. Go on with the task."
+	wentOn = store.CutGoOn + "\n\n" + unfinishedBefore + "\n\n"
+)
+
+// cameBackAnd is c in the round its CI had it go on with, which was cut, or asked something, before any review.
+func (c *cameBack) cameBackAnd(cut bool) {
+	c.r.Rounds = append(c.r.Rounds, Round{Number: 2, Told: ciFailed, Approved: c.at, Agent: c.r.Rounds[0].Agent, Cut: cut})
+}
+
+// stopped has c wait for the user with the option of going on, as say has it.
+func (c *cameBack) stopped(say string) {
+	c.r.NeedsHuman = true
+	c.r.Decision = &Decision{Question: "What now?", Recommended: 1, Options: []Option{{Label: "Go on where it was", Do: DoGoOn, Say: say}, {Label: "Leave it", Do: DoLook}}}
+}
 
 // listTask is a task on list.go, which the base has with the lines a to f.
 const listTask = "Add the sum and the mean.\n\n## Done when\n\n- It sums."
@@ -280,6 +299,13 @@ func TestAChangeThatComesBackIsReviewedWholeWhenItsApprovalIsNoStart(t *testing.
 		{name: "the last review did not approve it", told: ciFailed, works: fix, before: func(c *cameBack) {
 			c.r.Rounds[0].Review.Findings = []Finding{{File: "list.go", Severity: "major", Problem: "wrong"}}
 		}},
+		{name: "the user asked for changes once they stored its secret", told: stored + "\n\nThe user also says:\nAdd the median too.", works: fix,
+			before: func(c *cameBack) { c.cameBackAnd(false) }},
+		{name: "the user asked for changes it never heard", told: store.UserChose + "Go on where it was\n\n" + wentOn + "Add the median too.", works: fix,
+			before: func(c *cameBack) {
+				c.cameBackAnd(true)
+				c.stopped(wentOn + "Add the median too.")
+			}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := approvedOnce(t)
@@ -390,6 +416,30 @@ func TestARoundThatCameBackAndWasCutGoesOnFromTheApproval(t *testing.T) {
 	}
 }
 
+func TestWhatIsNotTheUsersLeavesTheApprovalStanding(t *testing.T) {
+	for name, told := range map[string]string{
+		"its secret is stored":           stored,
+		"it goes on":                     store.UserChose + "Go on where it was\n\n" + store.CutGoOn,
+		"it goes on, told its CI again":  store.UserChose + "Go on where it was\n\n" + wentOn + ciFailed,
+		"it goes on, its secret unheard": store.UserChose + "Go on where it was\n\n" + wentOn + stored,
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := approvedOnce(t)
+			c.cameBackAnd(true)
+			if _, say, ok := strings.Cut(told, "Go on where it was\n\n"); ok {
+				c.stopped(say)
+			}
+			c.works(t, "echo t > list_test.go; git add .; git commit --quiet -m fix")
+			if prompt := c.goOn(t, told); !strings.Contains(prompt, "approved it at commit "+c.at) {
+				t.Errorf("the reviewer was asked as:\n%s", prompt)
+			}
+			if last := c.r.Last(); last.Kept != 1 || last.Review.Since != c.at {
+				t.Errorf("the round = %+v", last)
+			}
+		})
+	}
+}
+
 func TestAnotherRoundOfAChangeThatCameBackKeepsToWhatChanged(t *testing.T) {
 	c := approvedOnce(t)
 	c.f.Limits.Rounds = 1
@@ -430,6 +480,29 @@ func TestATrialOfOnlyWhatChangedAddsToTheOneOfTheApprovedChange(t *testing.T) {
 	}
 }
 
+func TestATrialOfOnlyWhatChangedSaysSoWhenItHasTheChangeReadWhole(t *testing.T) {
+	c := approvedOnce(t)
+	c.fk.set(t, "implementer", `S="`+c.fk.state+`"
+if grep -q "Now try it end to end" "$S/prompt-$(cat "$S/count")"; then
+	echo summed > "$KAMAR_EVIDENCE/log.md"; printf '1\n2\n3\n4\n' > sum.go; git add .; git commit --quiet -m more; exit
+fi
+echo x > sum.go; git add .; git commit --quiet -m fix
+`)
+	prompt := c.goOn(t, ciFailed)
+	if trial := c.fk.get(t, "prompt-"+strconv.Itoa(c.calls+2)); !strings.Contains(trial, "Try only what is affected by what changed since") {
+		t.Fatalf("the trial was asked as:\n%s", trial)
+	}
+	if last := c.r.Last(); !wholeAgain(prompt) || last.Review.Since != "" || last.TriedSince != c.at {
+		t.Errorf("the round = %+v; its reviewer was asked as:\n%s", last, prompt)
+	}
+	if !strings.Contains(prompt, "as approved at commit "+c.at+" this way: summed by hand.\nIts last trial was not of the whole change, only of what changed since. It says of it: summed again.\n") {
+		t.Errorf("the reviewer was told of the trials as:\n%s", prompt)
+	}
+	if body := prBody(c.r, c.task, "", "", nil); !strings.Contains(body, "## Verified\n\nsummed by hand.\n\nWhat changed since was tried on its own: summed again.\n") {
+		t.Errorf("the pull request says:\n%s", body)
+	}
+}
+
 func TestAChangeThatComesBackTwiceStandsOnItsLastTrial(t *testing.T) {
 	c := approvedOnce(t)
 	c.works(t, "echo t > list_test.go; git add .; git commit --quiet -m fix")
@@ -457,6 +530,8 @@ func TestWhichFilesMayRun(t *testing.T) {
 		"requirements.txt": true, "docs/notes.txt": false, "plugin/skills/x/SKILL.md": true, "CLAUDE.md": true, "LICENSE": false,
 		"cmd/test/main.go": true, "app/tests/page.tsx": true, "web/e2e/server.js": true, "web/e2e/login.spec.ts": false, "e2e/login.js": false,
 		"internal/x/testdata/in.json": false, "ui/src/__tests__/setup.ts": false,
+		"src/content/blog/post.md": true, "internal/assistant/system.md": true, "content/docs/start.md": true, "AGENTS.md": true, "web/SKILL.md": true,
+		"NOTES.md": false, "docs/a/guide.md": false, "web/README.md": false, "web/CHANGELOG.md": false, "plugin/skills/x/README.md": true,
 		"Makefile": true, ".env": true, "strings/es.json": true, ".github/workflows/ci.yml": true,
 	} {
 		if got := mayRun(file); got != want {

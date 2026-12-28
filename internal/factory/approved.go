@@ -38,8 +38,12 @@ func comesBack(told string) (back, users bool) {
 		told = strings.TrimSpace(before)
 	}
 	switch {
-	case told == "" || reason.Tells(told, reason.SecretStored):
+	case told == "":
 		return false, false
+	case reason.Tells(told, reason.SecretStored):
+		// It is a paragraph, and what follows the user's.
+		_, more, _ := strings.Cut(told, "\n\n")
+		return false, strings.TrimSpace(more) != ""
 	case reason.Tells(told, reason.CIFailed), reason.Tells(told, reason.BaseConflicts), reason.Tells(told, reason.BaseBroke):
 		return true, false
 	}
@@ -130,9 +134,9 @@ func (r Report) TrialStands(at int) bool {
 // that one tried only what changed since an approval, and the trial of the approved change stands for the rest.
 func (r Report) earlierTrials(at int) []string {
 	var said []string
-	for at >= 0 && r.Rounds[at].Tried && r.Rounds[at].Review != nil {
-		at = r.standsOn(approvedIn(r.Rounds[:at], r.Rounds[at].Review.Since))
-		if at >= 0 && r.Rounds[at].Tried && r.Rounds[at].Verified != "" {
+	for at >= 0 && r.Rounds[at].TriedSince != "" {
+		at = r.standsOn(approvedIn(r.Rounds[:at], r.Rounds[at].TriedSince))
+		if at >= 0 && r.Rounds[at].Verified != "" {
 			said = append(said, r.Rounds[at].Verified)
 		}
 	}
@@ -190,7 +194,8 @@ func (a approved) stands(verify string) bool {
 	return (verify == "" || a.tried.Tried) && len(a.affected()) == 0
 }
 
-// mayRun says whether a file may be part of what runs. Only a test and a text for people to read are known not to be.
+// mayRun says whether a file may be part of what runs. Only a test and a text for people to read are known not to be: a
+// Markdown elsewhere may be a page of a site, or what a program gives an agent.
 func mayRun(file string) bool {
 	lower := strings.ToLower(file)
 	dirs := strings.Split(path.Dir(lower), "/")
@@ -211,9 +216,12 @@ func mayRun(file string) bool {
 		}
 	case ".md", ".markdown", ".rst", ".adoc":
 		// An agent runs on those of its skills and its prompts.
-		return base == "claude.md" || base == "agents.md" || slices.ContainsFunc(dirs, func(d string) bool {
+		if base == "claude.md" || base == "agents.md" || base == "skill.md" || slices.ContainsFunc(dirs, func(d string) bool {
 			return slices.Contains([]string{".claude", "skills", "prompts", "agents", "commands", "templates"}, d)
-		})
+		}) {
+			return true
+		}
+		return dirs[0] != "." && dirs[0] != "docs" && stem != "readme" && stem != "changelog"
 	case ".txt", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".pdf":
 		return dirs[0] != "docs"
 	case "":
