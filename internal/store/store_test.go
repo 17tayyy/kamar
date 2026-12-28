@@ -13,6 +13,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/reason"
 )
 
 func open(t *testing.T) (*Store, string) {
@@ -292,6 +293,67 @@ func TestTasksOnTheUsersComputers(t *testing.T) {
 	}
 	if ms, _ := s.Machines(); len(ms) != 1 || ms[0].Version != "abc1234" {
 		t.Errorf("machines after saying its version = %+v", ms)
+	}
+}
+
+func TestWhatTheUserAddsGoesInTheAnswerATaskHasNotStartedOn(t *testing.T) {
+	s, _ := open(t)
+	task, _ := s.Add(Task{Source: "a", Text: "x"})
+	add := func(when string, want bool) {
+		t.Helper()
+		if got, err := s.AddToAnswer(task.ID, "and C"); err != nil || got != want {
+			t.Errorf("adding to it %s = %v, %v", when, got, err)
+		}
+	}
+	add("before it ever ran", false)
+	s.Start(task.ID)
+	add("while it runs", false)
+	s.Finish(task.ID, Done, []byte(`{}`), "")
+	add("once done", false)
+	if err := s.GoOnForKamar(task.ID, "its CI failed"); err != nil {
+		t.Fatal(err)
+	}
+	add("when kamar had it go on", false)
+	s.Start(task.ID)
+	s.Finish(task.ID, Done, []byte(`{}`), "")
+	if err := s.Answer(task.ID, "B"); err != nil {
+		t.Fatal(err)
+	}
+	add("when the user had it go on", true)
+	if got, _ := s.Get(task.ID); got.State != Queued || !strings.HasPrefix(got.Reply, "B\n") || !strings.HasSuffix(got.Reply, "and C") {
+		t.Errorf("the task = %s, told %q", got.State, got.Reply)
+	}
+
+	s.Start(task.ID)
+	s.Finish(task.ID, Done, []byte(`{}`), "")
+	if err := s.GoOnForKamar(task.ID, reason.DecisionsAgainst.Text()+"decisions it made"); err != nil {
+		t.Fatal(err)
+	}
+	add("when kamar wants its decisions changed", true)
+	if all, _ := s.RepliesOf(task.ID); len(all) != 3 || all[0].By != ByKamar || all[2].By != ByUser {
+		t.Errorf("once the user added to what kamar told it, its replies are %+v", all)
+	}
+}
+
+func TestWhatTheUserAddsToARoundKamarDecidedAloneMakesItTheirs(t *testing.T) {
+	s, _ := open(t)
+	task, _ := s.Add(Task{Source: "a", Text: "x"})
+	s.Start(task.ID)
+	s.Finish(task.ID, Done, []byte(`{}`), "")
+	if err := s.GoOnForKamar(task.ID, DecidedAlone+"\n\nChange it to: lowercase"); err != nil {
+		t.Fatal(err)
+	}
+	if gone, err := s.WentOnByUser(); err != nil || gone[task.ID] != 0 {
+		t.Fatalf("the user had it go on %d times, %v; want none", gone[task.ID], err)
+	}
+	if added, err := s.AddToAnswer(task.ID, "and C"); err != nil || !added {
+		t.Fatalf("adding to it = %v, %v", added, err)
+	}
+	if got, _ := s.Get(task.ID); !strings.HasPrefix(got.Reply, DecidedAlone) || !strings.HasSuffix(got.Reply, "The user also says:\nand C") {
+		t.Errorf("it was told %q", got.Reply)
+	}
+	if gone, _ := s.WentOnByUser(); gone[task.ID] != 1 {
+		t.Errorf("with what the user added, they had it go on %d times, want 1", gone[task.ID])
 	}
 }
 

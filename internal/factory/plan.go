@@ -13,6 +13,7 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/store"
 )
 
 // What the planner makes of an issue.
@@ -82,19 +83,21 @@ const planSchema = `{"type":"object","additionalProperties":false,"required":["v
 	`"out":{"type":"array","items":{"type":"string"}},"decided":{"type":"array","items":{"type":"string"}},` +
 	`"questions":{"type":"array","items":{"type":"string"}},"done_in":{"type":"string"}}}`
 
+type planPoint struct {
+	Point string `json:"point"`
+	Proof string `json:"proof"`
+}
+
 // planAnswer is the planner's structured answer.
 type planAnswer struct {
-	Verdict  string   `json:"verdict"`
-	Why      string   `json:"why"`
-	What     []string `json:"what"`
-	DoneWhen []struct {
-		Point string `json:"point"`
-		Proof string `json:"proof"`
-	} `json:"done_when"`
-	Out       []string `json:"out"`
-	Decided   []string `json:"decided"`
-	Questions []string `json:"questions"`
-	DoneIn    string   `json:"done_in"`
+	Verdict   string      `json:"verdict"`
+	Why       string      `json:"why"`
+	What      []string    `json:"what"`
+	DoneWhen  []planPoint `json:"done_when"`
+	Out       []string    `json:"out"`
+	Decided   []string    `json:"decided"`
+	Questions []string    `json:"questions"`
+	DoneIn    string      `json:"done_in"`
 }
 
 const planPrompt = `An issue was handed to kamar, which has an agent make the change it asks in this repository. Before that agent starts, you turn the issue into its task, or say why it cannot start yet. You only read: you change nothing, and you have no network.
@@ -283,23 +286,33 @@ func clean(items []string) []string {
 	return out
 }
 
-// planWords are the headings of a planned task, in one language.
-type planWords struct{ why, what, done, proof, out, decided, none string }
+// planWords are the headings of a planned task, in one language, and who took a decision of an issue of kamar's own.
+type planWords struct{ why, what, done, proof, out, decided, none, byPerson, byAgent string }
 
 var (
-	planEnglish = planWords{"Why", "What to do", "Done when", "Proof", "Out", "Decided", "Nothing."}
-	planSpanish = planWords{"Por qué", "Qué hacer", "Hecho cuando", "Prueba", "Fuera", "Decidido", "Nada."}
+	planEnglish = planWords{"Why", "What to do", "Done when", "Proof", "Out", "Decided", "Nothing.", "decided by the user", "decided by the agent"}
+	planSpanish = planWords{"Por qué", "Qué hacer", "Hecho cuando", "Prueba", "Fuera", "Decidido", "Nada.", "lo decidió la persona", "lo decidió el agente"}
 )
+
+func planWordsFor(language string) planWords {
+	if wordsFor(language) == spanish {
+		return planSpanish
+	}
+	return planEnglish
+}
 
 // planText is the task the planner's answer makes, under the issue's title, in five sections.
 func planText(title string, a planAnswer, language string) string {
-	w := planEnglish
-	if wordsFor(language) == spanish {
-		w = planSpanish
-	}
+	return strings.TrimSpace(strings.TrimSpace(title) + "\n\n" + planSections(a, planWordsFor(language), true))
+}
+
+// planSections are the five sections of a task; those with nothing say so when all of them go, or else are left out.
+func planSections(a planAnswer, w planWords, all bool) string {
 	var b strings.Builder
-	b.WriteString(strings.TrimSpace(title) + "\n\n")
 	section := func(name string, items []string) {
+		if len(items) == 0 && !all {
+			return
+		}
 		b.WriteString("\n**" + name + "**\n")
 		if len(items) == 0 {
 			b.WriteString(w.none + "\n")
@@ -308,7 +321,9 @@ func planText(title string, a planAnswer, language string) string {
 			b.WriteString("- " + oneLine(it) + "\n")
 		}
 	}
-	b.WriteString("**" + w.why + "**\n" + a.Why + "\n")
+	if a.Why != "" || all {
+		b.WriteString("**" + w.why + "**\n" + a.Why + "\n")
+	}
 	section(w.what, a.What)
 	var done []string
 	for _, d := range a.DoneWhen {
@@ -318,6 +333,32 @@ func planText(title string, a planAnswer, language string) string {
 	section(w.out, a.Out)
 	section(w.decided, a.Decided)
 	return strings.TrimSpace(b.String())
+}
+
+// IssueText is what an issue of kamar's own asks, without its title: its definition as the planner writes a task's or, while it is
+// not whole, what the user wrote and what there is of it.
+func IssueText(i store.OwnIssue, language string) string {
+	w, d := planWordsFor(language), i.Definition
+	a := planAnswer{Why: d.Why, What: d.What, Out: d.Out}
+	for _, p := range d.DoneWhen {
+		a.DoneWhen = append(a.DoneWhen, planPoint{Point: p.Point, Proof: p.Proof})
+	}
+	for _, k := range d.Decided {
+		by := w.byAgent
+		if k.By == store.ByPerson {
+			by = w.byPerson
+		}
+		a.Decided = append(a.Decided, strings.TrimRight(oneLine(k.What), ". ")+" ("+by+")")
+	}
+	if d.Whole() {
+		return planSections(a, w, true)
+	}
+	return strings.TrimSpace(strings.TrimSpace(i.Text) + "\n\n" + planSections(a, w, false))
+}
+
+// IssueTask is the text of the task that carries an issue of kamar's own out.
+func IssueTask(i store.OwnIssue, language string) string {
+	return strings.TrimSpace(oneLine(i.Title) + "\n\n" + IssueText(i, language))
 }
 
 // oneLine keeps an item of a list on its line, for the points of when a task is done to read as one each.

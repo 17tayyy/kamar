@@ -136,6 +136,24 @@ func TestDecidingAProposal(t *testing.T) {
 	}
 }
 
+func TestATaskProposedForAnIssueOfKamarsOwnSaysItDoesNotNameIt(t *testing.T) {
+	s, _ := setup(t)
+	own, err := s.Store.AddOwnIssue(store.OwnIssue{Title: "x", Project: "api", Source: "/code/api"}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, start := range []bool{true, false} {
+		p, _ := s.Store.Propose(store.Proposal{Why: "w", Items: []store.Item{{Kind: store.ItemTask, Repo: "acme/api", Source: "/code/api", Task: "Fix the pager", Issue: own.Ref}}})
+		got, err := s.Decide(t.Context(), p.ID, []int{1}, start)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if task, err := s.Store.Get(got.Items[0].TaskID); err != nil || task.Issue != "" || !strings.Contains(got.Items[0].Outcome, "does not name "+own.Ref) {
+			t.Errorf("started %v, the task is %+v, %v, and the outcome %q", start, task, err, got.Items[0].Outcome)
+		}
+	}
+}
+
 func TestWhatATaskLearnedWaitsForTheUser(t *testing.T) {
 	s, _ := setup(t)
 	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: "https://github.com/acme/api.git", Project: "acme"}},

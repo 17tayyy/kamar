@@ -25,3 +25,11 @@ func TestWhatWaitsForTheUserIsWhatTheAppCounts(t *testing.T) {
 		t.Errorf("what waits is\n%s\nnot\n%s", strings.Join(got, "\n"), strings.Join(in.Keys, "\n"))
 	}
 }
+
+func (in inboxReads) keys() []string {
+	var keys []string
+	for _, w := range in.waits() {
+		keys = append(keys, w.key)
+	}
+	return keys
+}

@@ -67,6 +67,19 @@ func TestConnectingWithoutWorkerYAMLCreatesIt(t *testing.T) {
 	}
 }
 
+func TestConnectingAgainKeepsTheTasksAtOnceOfWorkerYAMLWhenAsked(t *testing.T) {
+	again := Connection{Server: "s", Machine: "m", Token: "new", Slots: 3, KeepSlots: true}
+	for old, want := range map[string]int{"slots: 5\ntoken: old\n": 5, "token: old\n": 3, "": 3} {
+		data, err := Merge([]byte(old), again)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := read(t, data); got["slots"] != want || got["token"] != "new" {
+			t.Errorf("from %q worker.yaml is\n%s", old, data)
+		}
+	}
+}
+
 func TestABrokenWorkerYAMLIsNotWrittenOver(t *testing.T) {
 	if _, err := Merge([]byte("memory: [10G\n"), Connection{Server: "s", Machine: "m", Token: "t", Slots: 1}); err == nil {
 		t.Error("it merged into a worker.yaml it could not read")

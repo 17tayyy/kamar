@@ -180,6 +180,12 @@
     "reasons": [{ "code": "workerStoppedByHand", "args": { "name": "desk" } }]
   },
   {
+    "text": "its computer, desk, was paused",
+    "counts": "computerPaused",
+    "part": "pause",
+    "reasons": [{ "code": "computerPaused", "args": { "name": "desk" } }]
+  },
+  {
     "text": "kamar stopped while it ran: it updated itself to v2",
     "counts": "restarted",
     "part": "restart",

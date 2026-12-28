@@ -48,12 +48,13 @@ func TestTheFactoryMakesNoRunItDoesNotKnow(t *testing.T) {
 }
 
 func TestTheAppShowsTheStepsOfTheFactory(t *testing.T) {
-	const board = "../../ui/src/pages/TasksPage.tsx"
-	src, err := os.ReadFile(board)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := `const phases = ["` + strings.Join(Steps, `", "`) + `"] as const;`; !strings.Contains(string(src), want) {
-		t.Errorf("%s does not have the steps of the factory: %s", board, want)
+	for _, file := range []string{"../../ui/src/app/BoardBits.tsx", "../../ui/src/app/StateIcon.tsx"} {
+		src, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := `const phases = ["` + strings.Join(Steps, `", "`) + `"] as const;`; !strings.Contains(string(src), want) {
+			t.Errorf("%s does not have the steps of the factory: %s", file, want)
+		}
 	}
 }

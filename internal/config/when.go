@@ -91,6 +91,18 @@ func (w When) interval() (interval, error) {
 	return interval{}, bad
 }
 
+// Interval is how long apart a When that comes every so often comes, a day being 24 hours; the others say an error.
+func (w When) Interval() (time.Duration, error) {
+	if w.Kind != WhenEvery {
+		return 0, fmt.Errorf("%s comes at a time of day", w)
+	}
+	iv, err := w.interval()
+	if iv.days {
+		iv.n *= 24
+	}
+	return time.Duration(iv.n) * time.Hour, err
+}
+
 // Next is the first time after now that w comes due, in loc. For one that comes every so often it counts from last,
 // the time it was due before, keeping its pace; from now when last is zero. A day of the month past a month's last day
 // comes due on its last, and a time of day the clock skips when it moves forward, on the time it reads then.

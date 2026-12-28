@@ -8,7 +8,7 @@
     {
       "name": "kamar",
       "source": "./plugin",
-      "description": "kamar in Claude Code: Strange to hand work to kamar's agents and follow it, and wong's brain as Claude Code's memory."
+      "description": "kamar in Claude Code: hand work to kamar's agents and follow it, and have wong's brain as Claude Code's memory."
     }
   ]
 }

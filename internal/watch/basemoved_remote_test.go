@@ -397,7 +397,7 @@ func TestACheckTheComputerCannotRunAgainAndAgainStopsWithAnAlert(t *testing.T) {
 	if m.merges != 0 {
 		t.Errorf("kamar merged #7, never checked: %d times", m.merges)
 	}
-	if !strings.Contains(strings.Join(*m.said, "\n"), "failed 2 times in a row: kamar stops trying it, and it waits to merge, until you see to it in the Inbox") {
+	if !strings.Contains(strings.Join(*m.said, "\n"), "failed 2 times in a row: kamar stops trying it, and it waits to merge, until you see to it in its app") {
 		t.Errorf("kamar does not say it stops:\n%s", strings.Join(*m.said, "\n"))
 	}
 	// The user tries it again: it is asked again, and runs.
