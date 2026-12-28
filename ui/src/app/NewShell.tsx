@@ -411,17 +411,30 @@ function AlertsPopped({ frame, phone = false }: { frame: FrameData; phone?: bool
   );
 }
 
+// Popped is what a button of the foot opens over it, or at the foot of a phone. It takes at most what there is from the
+// top of the window to its button, which depends on how much the foot holds, and scrolls inside.
 function Popped({ label, phone, wide, children }: { label: string; phone: boolean; wide?: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState<number>();
+  useLayoutEffect(() => {
+    if (phone) return;
+    const measure = () => setRoom(Math.floor(ref.current!.parentElement!.getBoundingClientRect().top) - 16);
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  });
   return (
     <div
       aria-label={label}
       className={cn(
         "z-40 animate-app-pop overflow-y-auto rounded-app-main border border-app-line bg-app-card text-app text-app-fg shadow-app-pop motion-reduce:animate-none",
-        phone ? "fixed inset-x-2 bottom-[calc(8px+env(safe-area-inset-bottom))] max-h-[80dvh]" : "absolute start-0 bottom-full mb-2 max-h-[calc(100dvh-76px)] w-app-panel",
+        phone ? "fixed inset-x-2 bottom-[calc(8px+env(safe-area-inset-bottom))] max-h-[80dvh]" : "absolute start-0 bottom-full mb-2 w-app-panel overscroll-contain",
         wide && "pt-3.5 pb-2",
       )}
       data-pop=""
+      ref={ref}
       role="region"
+      style={phone ? undefined : { maxHeight: room }}
     >
       {children}
     </div>

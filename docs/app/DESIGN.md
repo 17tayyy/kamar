@@ -263,6 +263,8 @@ again.
   of the panel, under "It started before this was saved", to tell it to its agent once it runs or leave it.
 - Stopping it and moving it ask in a window 440 px wide, from the foot on a phone, with the main button first. The reason
   written to stop it is kept until it stops, also when the window closes.
+- Each point of "Done when" has at its right one button for its captures and one for its texts, with how many when there is
+  more than one: a point may have dozens. The captures open in the viewer, and the texts in a list.
 - Its Session has the edges of the rest of the panel. While it runs, what comes does not move what is being read: it
   follows the end only when the user is there. A step, with what it changed, and what a check printed open with a press.
 - Its windows, its Session, its files and the questions of its pull request take the look from `look.ts`, and
@@ -707,6 +709,8 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
   with how many they are. On a phone it is under More, whose tab has a dot. With nothing to tell, there is no line.
 - It opens as the plan does. Each says what happened, what to do and where, with a link there, and has one button: "Try it
   again", "I have seen it" for a key, or "Resume" for the queue.
+- It never goes over the top of the window, whatever the foot holds under it: it scrolls inside. Of a long failure an alert
+  says the start, and "See all of it" opens the rest as it came.
 - They are not work: they are neither in Waits for you nor in its number. Those of the guards and the error trackers are in
   Automatic and in Connections.
 - A new sort of alert needs its words in `alertSays` and its place in `goesTo`: a test reads the sorts from the Go code.
