@@ -9,7 +9,7 @@ beside [the pull requests](./pulls.md), at `/pulls?work=…`, where `J` and `K` 
 - `work-open`: a card opens it; `F` gives it the whole page, `J` and `K` pass along its column, `Esc` closes it.
 - `work-tabs`: Summary, Proofs, Rounds, Changes, Conversation and Session, only those with something.
 - `work-foot`: what can be done with it, by its state.
-- `work-review`: «Go through them», over what waits, opens it one at a time; what is decided gives way to the next.
+- `work-review`: «Review», over what waits, opens it one at a time; what is decided gives way to the next.
 - `work-secret`: the key a task lacks, written in its field.
 - `work-code`: a change of thousands of lines, drawn in blocks as they come near. The seeded `big` has one.
 - `work-waits`: one that waits to start has its text, computer, start and what it goes behind changed in it, and is discarded.

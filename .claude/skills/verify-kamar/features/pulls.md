@@ -10,7 +10,7 @@ pressing `[data-older]` while the closed ones are shown under them.
   with, and the merged ones. A group with nothing is not there.
 - `pulls-open`: a row opens its work beside the list, as [a work beside the board](./work.md); `J` and `K` go through
   the whole list as it is seen. An address of before, `/pulls/<owner>/<name>/<n>`, opens it here too.
-- `pulls-review`: «Go through them», over those that wait, opens each on the whole page; there `J` and `K` stay in the group.
+- `pulls-review`: «Review», over those that wait, opens each on the whole page; there `J` and `K` stay in the group.
 - `pulls-merge`: one button, «Merge». A draft goes in with one press; one whose checks run is left to go in once they
   pass, and that can be taken off.
 - `pulls-talk`: the Conversation tab: read it, comment, approve and ask for changes.

@@ -1,6 +1,6 @@
 // The words of a piece of work, open beside the board of the new app.
 export const en = {
-  "detail.review": "Go through them",
+  "detail.review": "Review",
   "detail.reviewing": "going through them",
   "detail.reviewed": "Nothing else waits for you",
   "detail.at": "{n} of {of}",

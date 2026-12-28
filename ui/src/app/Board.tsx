@@ -177,7 +177,7 @@ function Columns({ board, setting }: Whole) {
               <span aria-hidden="true">
                 <StateIcon standing={headed[column]} />
               </span>
-              <h2 className="font-semibold text-app">{t(`board.${column}`)}</h2>
+              <h2 className="whitespace-nowrap font-semibold text-app">{t(`board.${column}`)}</h2>
               {n[column] > 0 && <span className="text-app-mut text-app-sm tabular-nums">{n[column]}</span>}
               <span className="flex-1" />
               {column === "waiting" && <Review board={board} />}
