@@ -169,30 +169,68 @@ func TestAnOldTaskIsToldOnceItIsFollowedByItsIDThoughALookKeptItQuiet(t *testing
 	}
 }
 
-func TestATaskBackInTheQueueBeforeItWasFollowedIsNotTold(t *testing.T) {
+func TestATaskOfAnIssueOfKamarIsToldSinceTheIssueIsFollowed(t *testing.T) {
 	st := watchWorld(t)
-	task, err := st.Add(store.Task{Source: "/code/api", Text: "Make two files", Machine: "desk"})
+	issue, err := st.AddOwnIssue(store.OwnIssue{Title: "Page the orders", Project: "shop"}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, err := st.ClaimFor("desk", "dev-desk"); !ok || err != nil {
-		t.Fatalf("the desk claimed nothing: %v", err)
-	}
-	if err := st.Progress(task.ID, json.RawMessage(`{"Worktree":{"Dir":"/w/x"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"},"Cut":true}]}`)); err != nil {
+	task, err := st.Add(store.Task{Source: "/code/api", OwnIssue: issue.Ref, Text: "Page the orders"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if n, err := st.Lapse(-time.Second); n != 1 || err != nil {
-		t.Fatalf("Lapse = %d, %v", n, err)
-	}
-	tool(t, "since", "follow", `{"repo":"api"}`)
+	tool(t, "since", "follow", `{"issue":"`+issue.Ref+`"}`)
 	backdate(t, st, 2*time.Hour, `UPDATE follows SET created_at = ? WHERE session = 'since'`)
-	backdate(t, st, time.Hour, `UPDATE task_replies SET at = ? WHERE task = ?`, task.ID)
-	tool(t, "late", "follow", `{"repo":"api"}`)
-	if out, _ := watchAs(t, "since"); !strings.HasPrefix(out, "kamar task "+task.ID+" queued again (api)") {
-		t.Errorf("a session that followed the repository by then hears %q", out)
+	finish(t, st, task.ID, store.Failed, factory.Report{}, "it broke")
+	backdate(t, st, time.Hour, `UPDATE tasks SET finished_at = ? WHERE id = ?`, task.ID)
+	tool(t, "late", "follow", `{"issue":"`+issue.Ref+`"}`)
+	if out, _ := watchAs(t, "since"); out != "kamar task "+task.ID+" failed (api): it broke\n" {
+		t.Errorf("a session that followed the issue by then hears %q", out)
 	}
 	if out, _ := watchAs(t, "late"); out != "" {
-		t.Errorf("a session that followed the repository later hears %q", out)
+		t.Errorf("a session that followed the issue later hears %q", out)
+	}
+}
+
+func TestATaskBackInTheQueueBeforeItWasFollowedIsNotTold(t *testing.T) {
+	for _, computer := range []string{"off", "paused"} {
+		t.Run(computer, func(t *testing.T) {
+			st := watchWorld(t)
+			d, _, err := st.AddDevice("desk")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := st.SetMachine(d.ID, "desk", 1); err != nil {
+				t.Fatal(err)
+			}
+			task, err := st.Add(store.Task{Source: "/code/api", Text: "Make two files", Machine: "desk"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok, err := st.ClaimFor("desk", d.ID); !ok || err != nil {
+				t.Fatalf("the desk claimed nothing: %v", err)
+			}
+			if err := st.Progress(task.ID, json.RawMessage(`{"Worktree":{"Dir":"/w/x"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"},"Cut":true}]}`)); err != nil {
+				t.Fatal(err)
+			}
+			if n, err := st.Lapse(-time.Second); n != 1 || err != nil {
+				t.Fatalf("Lapse = %d, %v", n, err)
+			}
+			if computer == "paused" {
+				tool(t, "since", "pause_machine", `{"machine":"desk"}`)
+			}
+			tool(t, "since", "follow", `{"repo":"api"}`)
+			backdate(t, st, 2*time.Hour, `UPDATE follows SET created_at = ? WHERE session = 'since'`)
+			backdate(t, st, time.Hour, `UPDATE task_replies SET at = ? WHERE task = ?`, task.ID)
+			tool(t, "late", "follow", `{"repo":"api"}`)
+			out, _ := watchAs(t, "since")
+			if !strings.HasPrefix(out, "kamar task "+task.ID+" queued again (api)") || strings.Contains(out, "is paused") != (computer == "paused") {
+				t.Errorf("a session that followed the repository by then hears %q", out)
+			}
+			if out, _ := watchAs(t, "late"); out != "" {
+				t.Errorf("a session that followed the repository later hears %q", out)
+			}
+		})
 	}
 }
 

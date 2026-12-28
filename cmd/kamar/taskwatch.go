@@ -195,6 +195,7 @@ type watched struct {
 	Secret      string `json:"secret"`
 	Ended       string `json:"ended"`
 	WantsPR     bool   `json:"wants_pr"`
+	ReportOnly  bool   `json:"report_only"`
 	BackInQueue bool   `json:"back_in_queue"`
 	QueuedAgain string `json:"queued_again,omitempty"`
 	StartsAlone bool   `json:"starts_alone"`
@@ -693,6 +694,8 @@ func newsLine(t watched) string {
 		switch {
 		case t.PR != "":
 			parts = append(parts, "pull request "+t.PR)
+		case t.ReportOnly:
+			parts = append(parts, "its report is ready")
 		case !t.WantsPR:
 			parts = append(parts, "no pull request")
 		case t.Why != "":

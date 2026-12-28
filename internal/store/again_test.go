@@ -26,6 +26,11 @@ func TestEachFieldOfATaskReachesTheOneThatAsksItAgain(t *testing.T) {
 		}
 	}
 	asked := s.Again(everyfield.Full[Task]())
+	own, err := s.AddOwnIssue(OwnIssue{Title: "One", Project: "api"}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked.OwnIssue = own.Ref
 	added, err := s.Add(asked)
 	if err != nil {
 		t.Fatal(err)

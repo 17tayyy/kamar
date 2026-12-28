@@ -77,8 +77,8 @@ func (s *Server) followedSince(ctx context.Context, fs followSet, t store.Task) 
 	if fs.all != nil {
 		add(*fs.all, true)
 	}
-	if t.Issue != "" {
-		at, ok := fs.issues[strings.ToLower(t.Issue)]
+	if ref := t.IssueRef(); ref != "" {
+		at, ok := fs.issues[strings.ToLower(ref)]
 		add(at, ok)
 	}
 	if len(fs.projects) > 0 {

@@ -101,7 +101,7 @@ func ask(d factory.BriefDecision, cites *memory.DecisionNote, against, ours bool
 		Options: []factory.Option{
 			{Label: "Leave it as it is", Effect: "kamar proposes a note for your brain that keeps this decision for the project.", Do: DoKeep},
 			{Label: clipRunes("Change it to "+d.Instead, 60), Effect: change, Do: DoChange},
-			{Label: "Talk it over", Effect: "It stays open in the inbox, and nothing is proposed yet.", Do: DoTalk},
+			{Label: "Talk it over", Effect: "It stays open on the board, and nothing is proposed yet.", Do: DoTalk},
 		},
 		Recommended: OptionKeep,
 	}

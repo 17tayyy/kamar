@@ -54,6 +54,25 @@ func TestWhatIsSlowToReadIsKeptAndReadAgainInTheBackground(t *testing.T) {
 	}
 }
 
+func TestWhoWaitsForWhatWasNeverReadTriesAgainEachTime(t *testing.T) {
+	k := setup(t)
+	reads := 0
+	read := func(context.Context) ([]byte, error) {
+		if reads++; reads < 3 {
+			return nil, errors.New("linear is down")
+		}
+		return []byte("one"), nil
+	}
+	for range 2 {
+		if got, err := k.s.keep(context.Background(), "issues:x", time.Minute, read); err == nil || err.Error() != "linear is down" {
+			t.Errorf("while it fails = %q, %v", got, err)
+		}
+	}
+	if got, err := k.s.keep(context.Background(), "issues:x", time.Minute, read); err != nil || string(got) != "one" {
+		t.Errorf("once it answers = %q, %v", got, err)
+	}
+}
+
 func waitFor(t *testing.T, what string, ok func() bool) {
 	t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
