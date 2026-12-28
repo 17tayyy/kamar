@@ -73,8 +73,8 @@ type Event struct {
 	// Background says, in a call's result, that the subagent it launched goes on until its SubagentEnd.
 	Background bool `json:"background,omitempty"`
 	// Permission is what the agent asks to do, by its id in Request.
-	Permission *agent.PermissionAsked `json:"permission,omitempty"`
-	Request    string                 `json:"request,omitempty"`
+	Permission *PermissionAsked `json:"permission,omitempty"`
+	Request    string           `json:"request,omitempty"`
 	// CostUSD is what the session cost up to the end of the turn, and Tokens what the turn used.
 	CostUSD float64       `json:"cost_usd,omitempty"`
 	Tokens  *agent.Tokens `json:"tokens,omitempty"`
@@ -94,17 +94,7 @@ type Subagent struct {
 
 // Read is what a line of Claude Code's output says.
 type Read struct {
-	Events    []Event
-	SessionID string
-	Model     string
-	// Fast is how Claude Code says its fast mode stands, on, off or cooldown, in the lines that say it: empty in the rest,
-	// and from a Claude Code without fast mode.
-	Fast string
-	// Starts says a turn starts: Claude Code says so first in each, also in one it starts by itself, as when a command it
-	// left in the background ends.
-	Starts bool
-	// Title is the one Claude Code gave the session, when the line gives it.
-	Title string
+	Events []Event
 }
 
 // MaxOutput is the most of a tool's output kamar keeps.
@@ -125,25 +115,12 @@ type Reader struct {
 	stopped bool
 }
 
-// NewReader reads on the output of a Claude Code whose earlier lines another Reader read, which left background, the
-// calls of the subagents still in the background, each with its Parent.
-func NewReader(background map[string]string) *Reader {
-	return &Reader{background: background}
-}
-
-// Background says whether a subagent goes on in the background.
-func (rd *Reader) Background() bool { return len(rd.background) > 0 }
-
 // Line reads the next line of Claude Code's output.
 func (rd *Reader) Line(line []byte) Read {
 	var r Read
 	var head struct {
-		Type      string `json:"type"`
-		Subtype   string `json:"subtype"`
-		SessionID string `json:"session_id"`
-		Model     string `json:"model"`
-		Fast      string `json:"fast_mode_state"`
-		Title     string `json:"title"`
+		Type    string `json:"type"`
+		Subtype string `json:"subtype"`
 		// Synthetic and Meta mark a message Claude Code adds as the user's, not one the user wrote.
 		Synthetic bool `json:"isSynthetic"`
 		Meta      bool `json:"isMeta"`
@@ -174,9 +151,6 @@ func (rd *Reader) Line(line []byte) Read {
 	}
 	switch head.Type {
 	case "system":
-		if head.Subtype == "init" {
-			r.Starts, r.SessionID, r.Model, r.Fast = true, head.SessionID, head.Model, head.Fast
-		}
 		switch {
 		case head.Subtype == "task_started" && head.TaskType == "local_agent" && head.Backgrounded:
 			rd.leaves(head.ToolUseID, rd.parents[head.ToolUseID])
@@ -185,9 +159,6 @@ func (rd *Reader) Line(line []byte) Read {
 				delete(rd.background, head.ToolUseID)
 				add(Event{Kind: SubagentEnd, ToolID: head.ToolUseID, Parent: by, Text: Clip(head.Summary, MaxOutput), IsError: head.Status != "completed"})
 			}
-		}
-		if strings.Contains(head.Subtype, "title") && strings.TrimSpace(head.Title) != "" {
-			r.Title = strings.TrimSpace(head.Title)
 		}
 	case "stream_event":
 		var e struct {
@@ -215,16 +186,8 @@ func (rd *Reader) Line(line []byte) Read {
 			Message struct {
 				Content json.RawMessage `json:"content"`
 			} `json:"message"`
-			// LocalCommand is the command of Claude Code's own this is the output of.
-			LocalCommand struct {
-				Command string `json:"command"`
-			} `json:"local_command_run"`
 		}
 		if json.Unmarshal(line, &e) != nil {
-			break
-		}
-		if e.LocalCommand.Command == "model" {
-			// The model changed, as kamar asked: the conversation says which one it has.
 			break
 		}
 		var blocks []struct {
@@ -302,11 +265,10 @@ func (rd *Reader) Line(line []byte) Read {
 			}
 		}
 	case "control_request":
-		if p, ok := agent.AskedPermission(line); ok {
+		if p, ok := askedPermission(line); ok {
 			add(Event{Kind: Permission, Request: p.ID, Tool: p.Tool, ToolKind: toolKind(p.Tool), ToolID: p.ToolUseID, Parent: rd.parents[p.ToolUseID], Permission: &p})
 		}
 	case "result":
-		r.Fast = head.Fast
 		var e struct {
 			Subtype    string `json:"subtype"`
 			IsError    bool   `json:"is_error"`

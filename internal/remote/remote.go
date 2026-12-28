@@ -44,8 +44,6 @@ type Client struct {
 	HTTP         *http.Client
 	// Session is the Claude Code session the requests come from, when they do.
 	Session string
-	// Chat says that session is the agent of a conversation of kamar's app.
-	Chat bool
 	// ForTask, when set, is the task whose agent makes the requests, which gets the tools of its pages alone.
 	ForTask string
 }
@@ -80,9 +78,6 @@ func (c Client) sign(req *http.Request) {
 	if c.Session != "" {
 		req.Header.Set(mcp.SessionHeader, c.Session)
 	}
-	if c.Chat {
-		req.Header.Set(mcp.ChatHeader, "1")
-	}
 	if c.ForTask != "" {
 		req.Header.Set(mcp.TaskHeader, c.ForTask)
 	}
@@ -102,7 +97,6 @@ func (c Client) do(ctx context.Context, method, path, ctype string, body []byte,
 		return 0, err
 	}
 	defer res.Body.Close()
-	// The files of a message to a conversation come in the answer to a poll, whole.
 	data, err := io.ReadAll(io.LimitReader(res.Body, 64<<20))
 	if err != nil {
 		return res.StatusCode, err

@@ -38,7 +38,6 @@ type Change struct {
 	BPerDay *int                   `json:"briefs_per_day"`
 	TokenN  *int                   `json:"github_token_notice"`
 	Brain   *BrainView             `json:"brain"`
-	Chat    *ChatView              `json:"chat"`
 	OOM     *int                   `json:"oom_score_adj"`
 	Memory  *string                `json:"memory"`
 	Claude  *string                `json:"claude_config"`
@@ -50,7 +49,6 @@ type Change struct {
 	Library *LibrarianView         `json:"librarian"`
 	Ready   *int                   `json:"ready_every"`
 	Decide  *PullDecisionsChange   `json:"pull_decisions"`
-	Inbox   *config.InboxReview    `json:"inbox_review"`
 	Alone   *config.Autostart      `json:"autostart"`
 	Errors  *[]config.ErrorTracker `json:"error_trackers"`
 	Update  *UpdateIn              `json:"update"`
@@ -186,22 +184,6 @@ func (in *Change) check(was config.Config, machine Machines) error {
 			return fmt.Errorf("%q is not a time zone, such as Europe/Madrid", in.Strange.Zone)
 		}
 	}
-	if in.Chat != nil {
-		if in.Chat.Permission != "" && !slices.Contains(config.PermissionModes, in.Chat.Permission) {
-			return fmt.Errorf("%q is no permission mode: say one of %s", in.Chat.Permission, strings.Join(config.PermissionModes, ", "))
-		}
-		if d, err := time.ParseDuration(in.Chat.Idle); in.Chat.Idle != "" && (err != nil || d < time.Minute) {
-			return fmt.Errorf("%q is no time of a minute or more, such as 30m", in.Chat.Idle)
-		}
-		if in.Chat.AttachMB < 0 || in.Chat.AttachMB > config.MaxChatAttachMB {
-			return fmt.Errorf("a message carries 1 to %d MB of files", config.MaxChatAttachMB)
-		}
-		if f := in.Chat.ClaudeConfig; f != nil && strings.TrimSpace(*f) != "" {
-			if _, err := account.Dir(*f); err != nil {
-				return err
-			}
-		}
-	}
 	if l := in.Live; l != nil && (time.Duration(l.Every)*time.Second < config.MinLiveEvery || time.Duration(l.Every)*time.Second > config.MaxLiveEvery || l.MaxMB < 1 || l.MaxMB > config.MaxLiveMB) {
 		return fmt.Errorf("live changes go every %d to %d seconds, with 1 to %d MB of diffs",
 			int(config.MinLiveEvery/time.Second), int(config.MaxLiveEvery/time.Second), config.MaxLiveMB)
@@ -242,10 +224,6 @@ func (in *Change) check(was config.Config, machine Machines) error {
 	if n := in.Ready; n != nil && (time.Duration(*n)*time.Minute < config.MinReadyEvery || time.Duration(*n)*time.Minute > config.MaxReadyEvery) {
 		return fmt.Errorf("worktrees kept ready are looked at every %d to %d minutes",
 			int(config.MinReadyEvery/time.Minute), int(config.MaxReadyEvery/time.Minute))
-	}
-	if rv := in.Inbox; rv != nil && (rv.Batch < 2 || rv.Batch > config.MaxReviewBatch || rv.Small < 1 || rv.Small > config.MaxReviewSmall || rv.Max < 1 || rv.Max > config.MaxReviewMax || rv.Notices < 1 || rv.Notices > config.MaxReviewNotes) {
-		return fmt.Errorf("the inbox review puts 2 to %d things in a batch, of pull requests of 1 to %d lines, reads 1 to %d things and sums up 1 to %d notices",
-			config.MaxReviewBatch, config.MaxReviewSmall, config.MaxReviewMax, config.MaxReviewNotes)
 	}
 	if d := in.Decide; d != nil {
 		for _, k := range d.Kinds {
@@ -364,33 +342,6 @@ func (in Change) apply(c *config.Config) {
 			c.Diff.FoldLines = 0
 		}
 	}
-	if in.Chat != nil {
-		was := c.Chat
-		slots := in.Chat.ServerSlots
-		if slots == 0 {
-			slots = -1
-		}
-		if slots == config.DefaultChatSlots {
-			slots = 0
-		}
-		c.Chat = config.Chat{ServerSlots: min(slots, 32), Permission: in.Chat.Permission, Idle: strings.TrimSpace(in.Chat.Idle)}
-		switch in.Chat.AttachMB {
-		case 0:
-			c.Chat.AttachMB = was.AttachMB
-		case config.DefaultChatAttachMB:
-		default:
-			c.Chat.AttachMB = in.Chat.AttachMB
-		}
-		switch {
-		case in.Chat.Dictation == nil:
-			c.Chat.Dictation = was.Dictation
-		case !*in.Chat.Dictation:
-			c.Chat.Dictation = in.Chat.Dictation
-		}
-		if c.Chat.ClaudeConfig = was.ClaudeConfig; in.Chat.ClaudeConfig != nil {
-			c.Chat.ClaudeConfig = strings.TrimSpace(*in.Chat.ClaudeConfig)
-		}
-	}
 	if u := in.Update; u != nil && u.MaxHold != nil {
 		c.Update.MaxHold = *u.MaxHold
 		if d, err := time.ParseDuration(*u.MaxHold); err == nil && d == config.DefaultUpdateHold {
@@ -437,22 +388,6 @@ func (in Change) apply(c *config.Config) {
 		c.OOMScore = in.OOM
 		if *in.OOM == config.DefaultOOMScore {
 			c.OOMScore = nil
-		}
-	}
-	if rv := in.Inbox; rv != nil {
-		def := config.InboxReview{}.Filled()
-		c.Review = config.InboxReview{}
-		if rv.Batch != def.Batch {
-			c.Review.Batch = rv.Batch
-		}
-		if rv.Small != def.Small {
-			c.Review.Small = rv.Small
-		}
-		if rv.Max != def.Max {
-			c.Review.Max = rv.Max
-		}
-		if rv.Notices != def.Notices {
-			c.Review.Notices = rv.Notices
 		}
 	}
 	if n := in.Ready; n != nil {

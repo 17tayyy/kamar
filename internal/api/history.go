@@ -123,7 +123,8 @@ type historyRow struct {
 	Bot bool `json:"bot,omitempty"`
 	// Pulls are those of a row of robots.
 	Pulls []historyRow `json:"pulls,omitempty"`
-	// Page is the page an agent published, with its latest version, and Chat the conversation it is of.
+	// Page is the page an agent published, with its latest version, and Chat the conversation of kamar's app it is of, from
+	// when the app had them.
 	Page    string `json:"page,omitempty"`
 	Version int    `json:"version,omitempty"`
 	Chat    string `json:"chat,omitempty"`
@@ -246,7 +247,7 @@ func (s *Server) historyReads(ctx context.Context, project string, shipping *mcp
 // more reads what the history tells beyond the works.
 func (h *historyReads) more() error {
 	var err error
-	if h.pages, err = h.Store.Pages("", ""); err != nil {
+	if h.pages, err = h.Store.Pages(""); err != nil {
 		return err
 	}
 	guards, err := h.Store.Guards()
@@ -800,11 +801,8 @@ func (h *historyReads) published(from, to time.Time) ([]historyRow, error) {
 	var out []historyRow
 	for _, p := range pages {
 		source := sources[p.Task]
-		if p.Chat != "" {
-			// A conversation no longer there leaves its page with no project.
-			if c, err := h.Store.GetChat(p.Chat); err == nil {
-				source = c.Repo
-			}
+		if _, repo, err := h.Store.PageChat(p); err == nil && repo != "" {
+			source = repo
 		}
 		r := historyRow{Key: "page:" + p.ID, Type: rowPage, Kind: historyReport, At: p.Updated, Page: p.ID, Version: p.Version, Chat: p.Chat,
 			boardCard: boardCard{Task: p.Task, Title: p.Title}}

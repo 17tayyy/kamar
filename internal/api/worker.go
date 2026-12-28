@@ -321,13 +321,8 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	// The computer's conversations and checks take its slots as its tasks do.
-	chats, err := s.Store.RunningChats(d.ID)
-	if err != nil {
-		fail(w, http.StatusInternalServerError, err)
-		return
-	}
-	busy := len(in.Running) - len(stop) + len(chats) + len(in.Checks) - len(stopChecks)
+	// The computer's checks take its slots as its tasks do.
+	busy := len(in.Running) - len(stop) + len(in.Checks) - len(stopChecks)
 	free := in.Slots - busy
 	held, err := s.holdOutdated(d.ID, in.Version, in.Platform, in.Updates, busy)
 	if err != nil {
@@ -1089,7 +1084,7 @@ type machineView struct {
 	// GoingBack says that what Settings said was forgotten and the computer has yet to say how it runs by its own file:
 	// what is not in Settings is still what was forgotten.
 	GoingBack bool `json:"going_back,omitempty"`
-	// Chats is the Claude account its conversations run with, and Accounts every Claude account it knows, with the one
+	// Chats is the Claude account its Remote Control runs with, and Accounts every Claude account it knows, with the one
 	// its tasks run with.
 	Chats    *chatAccountView `json:"chats,omitempty"`
 	Accounts *accountsView    `json:"accounts,omitempty"`
@@ -1239,14 +1234,14 @@ func (s *Server) forgetMachine(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{})
 }
 
-// serverMemory says how kamar's server holds the processes of its tasks to the memory limit its settings give, and the
-// Claude account its conversations run with.
+// serverMemory says how kamar's server holds the processes of its tasks to the memory limit its settings give, and its
+// Claude accounts.
 func (s *Server) serverMemory(w http.ResponseWriter, r *http.Request) {
 	var ms MemoryState
 	if s.Memory != nil {
 		ms = s.Memory()
 	}
-	reply(w, http.StatusOK, map[string]any{"memory": ms, "chats": s.chatAccountOf("", ""), "accounts": s.accountsOf("", "")})
+	reply(w, http.StatusOK, map[string]any{"memory": ms, "accounts": s.accountsOf("", "")})
 }
 
 // connectMachine pairs kamar on the computer of the device that asks, such as the desktop app, so that the computer

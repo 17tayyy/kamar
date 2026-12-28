@@ -332,34 +332,15 @@ update: {repo: acme/own}
 	}
 }
 
-func TestConversationsAndTheOOMScoreHaveDefaultsForAnyone(t *testing.T) {
-	var c Config
-	if c.Chat.Slots() != 2 || c.Chat.Mode() != "auto" || c.Chat.Quiet() != 30*time.Minute || c.OOMScoreAdj() != 500 {
-		t.Errorf("defaults: %d %s %s %d", c.Chat.Slots(), c.Chat.Mode(), c.Chat.Quiet(), c.OOMScoreAdj())
-	}
+func TestTheOOMScoreHasADefaultForAnyone(t *testing.T) {
 	none, high := 0, 2000
-	c = Config{Chat: Chat{ServerSlots: -1, Permission: "plan", Idle: "2h"}, OOMScore: &none}
-	if c.Chat.Slots() != 0 || c.Chat.Mode() != "plan" || c.Chat.Quiet() != 2*time.Hour || c.OOMScoreAdj() != 0 {
-		t.Errorf("set: %d %s %s %d", c.Chat.Slots(), c.Chat.Mode(), c.Chat.Quiet(), c.OOMScoreAdj())
-	}
-	c = Config{Chat: Chat{ServerSlots: 4, Permission: "whatever", Idle: "5s"}, OOMScore: &high}
-	if c.Chat.Slots() != 4 || c.Chat.Mode() != "auto" || c.Chat.Quiet() != 30*time.Minute || c.OOMScoreAdj() != 1000 {
-		t.Errorf("out of range: %d %s %s %d", c.Chat.Slots(), c.Chat.Mode(), c.Chat.Quiet(), c.OOMScoreAdj())
-	}
-}
-
-func TestAttachmentsAndDictationHaveDefaultsForAnyone(t *testing.T) {
-	var c Chat
-	if c.AttachLimit() != 20<<20 || !c.Dictates() {
-		t.Errorf("defaults: %d %v", c.AttachLimit(), c.Dictates())
-	}
-	off := false
-	c = Chat{AttachMB: 5, Dictation: &off}
-	if c.AttachLimit() != 5<<20 || c.Dictates() {
-		t.Errorf("set: %d %v", c.AttachLimit(), c.Dictates())
-	}
-	if c = (Chat{AttachMB: 500}); c.AttachLimit() != MaxChatAttachMB<<20 {
-		t.Errorf("too much: %d", c.AttachLimit())
+	for _, c := range []struct {
+		set  *int
+		want int
+	}{{nil, 500}, {&none, 0}, {&high, 1000}} {
+		if got := (Config{OOMScore: c.set}).OOMScoreAdj(); got != c.want {
+			t.Errorf("oom_score_adj %v is %d, want %d", c.set, got, c.want)
+		}
 	}
 }
 

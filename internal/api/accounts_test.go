@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -294,4 +295,37 @@ func TestAPollNeverLeavesOutTheAccountOfTheTasks(t *testing.T) {
 	if code, body := desk.do("POST", "/api/worker/chats/poll", `{"running":[],"takes":["account","tasks"]}`); code != http.StatusInternalServerError {
 		t.Errorf("a poll kamar cannot read the folder for = %d %s", code, body)
 	}
+}
+
+// worker is a computer connected to the kit's server, which it reaches with its own token.
+type worker struct {
+	k      *kit
+	device store.Device
+	token  string
+}
+
+func (k *kit) worker(name string, slots int) *worker {
+	k.t.Helper()
+	d, token, err := k.s.Store.AddDevice(name + " (worker)")
+	if err != nil {
+		k.t.Fatal(err)
+	}
+	w := &worker{k: k, device: d, token: token}
+	w.claim(name, slots, nil)
+	return w
+}
+
+func (w *worker) do(method, path, body string) (int, string) {
+	w.k.t.Helper()
+	return w.k.do(method, path, body, "Authorization", "Bearer "+w.token)
+}
+
+func (w *worker) claim(name string, slots int, running []string) string {
+	w.k.t.Helper()
+	r, _ := json.Marshal(running)
+	if running == nil {
+		r = []byte("[]")
+	}
+	_, body := w.do("POST", "/api/worker/claim", fmt.Sprintf(`{"machine":%q,"slots":%d,"running":%s}`, name, slots, r))
+	return body
 }

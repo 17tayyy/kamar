@@ -92,7 +92,7 @@ func (s *Server) sources() map[string]Source {
 	return all
 }
 
-// candidates is the search over what a conversation can take: of one kind, or a few of each with kind "all".
+// candidates is the search of the app over what kamar knows: of one kind, or a few of each with kind "all".
 func (s *Server) candidates(w http.ResponseWriter, r *http.Request) {
 	kind, q := r.URL.Query().Get("kind"), strings.TrimSpace(r.URL.Query().Get("q"))
 	keep := s.inProject(r.Context(), r.URL.Query().Get("project"))

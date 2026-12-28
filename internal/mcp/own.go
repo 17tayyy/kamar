@@ -30,7 +30,7 @@ type Own interface {
 	Issue(ctx context.Context, ref string) (any, error)
 	AddIssue(ctx context.Context, idea string, in IssueChange) (store.OwnIssue, error)
 	EditIssue(ctx context.Context, ref string, in IssueChange) (store.OwnIssue, error)
-	StartIssue(ctx context.Context, ref, repo string, machine *string, chat string) (store.Task, []factory.Overlap, error)
+	StartIssue(ctx context.Context, ref, repo string, machine *string) (store.Task, []factory.Overlap, error)
 }
 
 // IdeaChange is what changes of an idea: what it leaves out stays as it is.
@@ -880,7 +880,7 @@ func startIssue(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 
 // startOwn starts an issue of kamar's own, whose task the session follows from then on.
 func (s *Server) startOwn(ctx context.Context, own Own, ref, repo string, machine *string) (map[string]any, error) {
-	t, overlaps, err := own.StartIssue(ctx, ref, repo, machine, s.chat(ctx))
+	t, overlaps, err := own.StartIssue(ctx, ref, repo, machine)
 	if t.ID == "" {
 		return nil, err
 	}

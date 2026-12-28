@@ -621,19 +621,15 @@ func (b boardReads) queueWaits(look queue.Look, all []store.Task) (map[string]st
 	return out, nil
 }
 
-// waiting is what the inbox counts that waits for the user, but for the conversations, which have their own place, and
-// the tasks that need a person, which did not make it and are with those that ended.
+// waiting is what waits for the user, but for the tasks that need a person, which did not make it and are with those
+// that ended.
 func (b boardReads) waiting(all []store.Task) ([]boardWait, error) {
 	in, err := b.readInbox(b.ctx, b.project, b.now, all, b.pulls)
 	if err != nil {
 		return nil, err
 	}
-	marks, err := b.Store.Marks()
-	if err != nil {
-		return nil, err
-	}
 	out := []boardWait{}
-	mine := slices.DeleteFunc(in.left(marks.Gone), func(w wait) bool { return w.kind == waitTask || w.kind == waitChat })
+	mine := slices.DeleteFunc(in.waits(), func(w wait) bool { return w.kind == waitTask })
 	for _, work := range in.byWork(mine) {
 		// A pull request is what its decisions are of.
 		first := work[0]

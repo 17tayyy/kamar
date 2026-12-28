@@ -20,7 +20,7 @@ func TestAComputerWorksWithTheGitHubOfItsServer(t *testing.T) {
 	if err != nil || got.GitHubAt == nil || *got.GitHubAt != (config.GitHub{Web: "https://github.example.com", API: "https://github.example.com/api/v3"}) {
 		t.Fatalf("the server says GitHub is at %+v, %v", got.GitHubAt, err)
 	}
-	orders, err := Client{Server: url, Token: token}.Orders(t.Context(), nil, nil, nil, nil, 0)
+	orders, err := Client{Server: url, Token: token}.Orders(t.Context(), nil, nil, 0)
 	if err != nil || orders.GitHubAt == nil || *orders.GitHubAt != *got.GitHubAt {
 		t.Errorf("with its accounts, the server says GitHub is at %+v, %v", orders.GitHubAt, err)
 	}

@@ -33,8 +33,7 @@ type happening struct {
 	Kind string
 	Key  string
 	URL  string
-	// Repo is the short name of the repository it is about, or the title of a conversation that asks something, and Project
-	// the project it is in.
+	// Repo is the short name of the repository it is about, and Project the project it is in.
 	Repo    string
 	Project string
 	Subject string
@@ -75,10 +74,6 @@ const (
 	hAsk        = "ask"
 	hTest       = "test"
 	hSummary    = "summary"
-	// hChatAsk and hChatPermission are a conversation with Claude Code that waits for the user: for an answer to its
-	// question, or for a permission.
-	hChatAsk        = "chat_ask"
-	hChatPermission = "chat_permission"
 	// hDemoted is an automatic task of the backlog that went back to manual, as a task it went after ended without
 	// getting in.
 	hDemoted = "demoted"
@@ -118,8 +113,6 @@ func (h happening) typ() string {
 		return config.NoticeStart
 	case hProposal, hAsk:
 		return config.NotifyProposals
-	case hChatAsk, hChatPermission:
-		return config.NotifyChats
 	case hRelease:
 		return config.NotifyReleases
 	}
@@ -131,7 +124,7 @@ func (h happening) group() string { return config.NoticeKind(h.typ()) }
 
 func (h happening) urgent() bool {
 	switch h.Kind {
-	case hNeedsHuman, hWaiting, hProposal, hAsk, hChatAsk, hChatPermission, hScheduled, hLeak:
+	case hNeedsHuman, hWaiting, hProposal, hAsk, hScheduled, hLeak:
 		return true
 	case hGuard:
 		return h.Outcome == store.GuardTask || h.Outcome == store.GuardBilling || h.Outcome == guardAsk
@@ -173,8 +166,7 @@ var noticeTitles = map[string]map[string]string{
 		hSummary + "merged": "%d changes merged on their own", hSummary + "merged1": "1 change merged on its own",
 		hSummary + "waits": "%d things wait for you", hSummary + "waits1": "1 thing waits for you",
 		hSummary + "more": "and %d more",
-		hChatPermission:   "Claude asks your permission · %s", hChatPermission + "untitled": "Claude asks your permission",
-		hDemoted: "Back to manual · %s", hDemoted + "body": "«%s», which it goes after, ended %s: it waits for you to start it",
+		hDemoted:          "Back to manual · %s", hDemoted + "body": "«%s», which it goes after, ended %s: it waits for you to start it",
 		hScheduled: "Start it? · %s", hScheduled + "body": "%s made it, and it waits for your OK",
 		hGuard + ":ci": "Main is red · %s", hGuard + ":ci:billing": "GitHub did not start the CI · %s",
 		hGuard + ":errors": "New error in production · %s", hGuard + ":stale_pulls": "Pull request without activity · %s",
@@ -203,8 +195,7 @@ var noticeTitles = map[string]map[string]string{
 		hSummary + "merged": "Entraron solos %d cambios", hSummary + "merged1": "Entró solo 1 cambio",
 		hSummary + "waits": "Te esperan %d cosas", hSummary + "waits1": "Te espera 1 cosa",
 		hSummary + "more": "y %d más",
-		hChatPermission:   "Claude te pide permiso · %s", hChatPermission + "untitled": "Claude te pide permiso",
-		hDemoted: "Vuelve a manual · %s", hDemoted + "body": "«%s», que iba antes, acabó %s: espera a que lo arranques",
+		hDemoted:          "Vuelve a manual · %s", hDemoted + "body": "«%s», que iba antes, acabó %s: espera a que lo arranques",
 		hScheduled: "¿Lo arranco? · %s", hScheduled + "body": "Lo ha creado %s y espera tu OK",
 		hGuard + ":ci": "CI de main en rojo · %s", hGuard + ":ci:billing": "GitHub no arrancó el CI · %s",
 		hGuard + ":errors": "Error nuevo en producción · %s", hGuard + ":stale_pulls": "PR sin actividad · %s",
@@ -280,14 +271,6 @@ func (h happening) notice(lang string) notice {
 			}
 			n.Title, n.Body = fmt.Sprintf(t["secret"], h.where()), what
 		}
-	case hChatAsk:
-		n.Title, n.Body = h.Subject, lines(placed(h.Project, h.Repo), recommended)
-	case hChatPermission:
-		n.Title = t[hChatPermission+"untitled"]
-		if h.Repo != "" {
-			n.Title = fmt.Sprintf(t[hChatPermission], h.Repo)
-		}
-		n.Body = placed(h.Project, h.Subject)
 	case hDemoted:
 		n.Title = fmt.Sprintf(t[h.Kind], h.where())
 		n.Body = lines(h.Subject, fmt.Sprintf(t[hDemoted+"body"], h.Detail, endedAs(lang, h.Recommended)))
@@ -356,7 +339,7 @@ func (h happening) why(lang string) string {
 	return clip(string(unicode.ToUpper(first))+said[size:], 240)
 }
 
-// taskNews is what a conversation that follows a task hears as it finishes, if anything: not a task the user stopped, nor
+// taskNews is how a task finished, if there is anything to tell: not a task the user stopped, nor
 // one whose pull request is about to open. A task that asks the user something is told with its question.
 func taskNews(t store.Task, now time.Time) (happening, bool) {
 	h := happening{Key: stopKey(t), URL: address.Task(t.ID), Repo: repo.Name(t.Source),

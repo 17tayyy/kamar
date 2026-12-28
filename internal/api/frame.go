@@ -44,7 +44,7 @@ type frameComputer struct {
 }
 
 // frameAccount is a Claude account by its name, the shortest part of its email that tells it from the others, with what
-// spends it: Tasks, kamar's, and Chats, its conversations. Usage is missing until kamar reads it.
+// spends it: Tasks, kamar's, and Chats, the sessions the user opens from the Claude app. Usage is missing until kamar reads it.
 type frameAccount struct {
 	Name  string       `json:"name"`
 	Email string       `json:"email,omitempty"`
@@ -108,7 +108,7 @@ func (s *Server) frameOf(ctx context.Context) (frameView, error) {
 		return v, err
 	}
 	now := s.now()
-	// What takes a slot is what the queue counts: a computer's conversations too, and not only its tasks.
+	// What takes a slot is what the queue counts: a computer's checks too, and not only its tasks.
 	places, err := s.Store.Places(now)
 	if err != nil {
 		return v, err
@@ -157,8 +157,8 @@ func (s *Server) repoName(ctx context.Context, source string) string {
 	return s.Tools.RepoOf(ctx, source)
 }
 
-// boardWaits is what waits for the user on the board: what waitingCount counts, but for the conversations and the tasks
-// that did not work out, which the board shows without asking for anything; and by work, each once. open are the pull
+// boardWaits is what waits for the user on the board: what waitingCount counts, but for the tasks that did not work
+// out, which the board shows without asking for anything; and by work, each once. open are the pull
 // requests it speaks of.
 func (s *Server) boardWaits(ctx context.Context) (waits [][]wait, open []pullRead, err error) {
 	if s.Config == nil || s.Tools == nil {
@@ -168,11 +168,7 @@ func (s *Server) boardWaits(ctx context.Context) (waits [][]wait, open []pullRea
 	if err != nil {
 		return nil, nil, err
 	}
-	marks, err := s.Store.Marks()
-	if err != nil {
-		return nil, nil, err
-	}
-	left := slices.DeleteFunc(in.left(marks.Gone), func(w wait) bool { return w.kind == waitTask || w.kind == waitChat })
+	left := slices.DeleteFunc(in.waits(), func(w wait) bool { return w.kind == waitTask })
 	return in.byWork(left), in.Open, nil
 }
 

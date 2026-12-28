@@ -5,6 +5,13 @@ import (
 	"time"
 )
 
+func nano(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
+
+func parseNano(s string) time.Time {
+	t, _ := time.Parse(time.RFC3339Nano, s)
+	return t
+}
+
 // endedAt is when a pull request merged, or else closed, as the index pulls_ended has it. One kamar read before it kept
 // when they close has when it last changed.
 const endedAt = `julianday(COALESCE(json_extract(pull, '$.merged'), json_extract(pull, '$.closed'), updated_at))`

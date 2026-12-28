@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -10,12 +9,11 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/account"
-	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
-// chatAccountView is the Claude account the conversations and Remote Control of a computer, or of kamar's server, run
-// with: Named is the folder Settings name, none when they leave it to the computer, and Folder the one in use, empty
+// chatAccountView is the Claude account Remote Control runs with on a computer, that of the sessions the user opens there
+// from the Claude app: Named is the folder Settings name, none when they leave it to the computer, and Folder the one in use, empty
 // while it is that of the tasks. Takes says kamar there can be told to use or sign in to another.
 type chatAccountView struct {
 	Named    *string `json:"named,omitempty"`
@@ -29,19 +27,14 @@ type chatAccountView struct {
 	Login *account.Login `json:"login,omitempty"`
 }
 
-// chatAccountOf is the view of the account of the computer called machine, kamar's server when empty.
+// chatAccountOf is the view of the account of the computer called machine.
 func (s *Server) chatAccountOf(machine, device string) *chatAccountView {
 	a, err := s.Store.ChatAccountOf(machine)
 	if err != nil {
 		return nil
 	}
 	v := &chatAccountView{Named: a.Folder, Folder: a.State.Folder, SignedIn: a.State.Chats.SignedIn, Email: a.State.Chats.Email,
-		Plan: a.State.Chats.Plan, Problem: a.State.Problem}
-	if machine == "" {
-		v.Takes = s.Accounts != nil
-	} else {
-		v.Takes = s.deviceTakes(device, takesAccount)
-	}
+		Plan: a.State.Chats.Plan, Problem: a.State.Problem, Takes: s.deviceTakes(device, takesAccount)}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if l, ok := s.logins[machine]; ok && l.Stage != account.Done && time.Since(l.At) < account.LoginLife+time.Minute {
@@ -113,7 +106,7 @@ func (s *Server) tasksMoved(machine string) bool {
 
 // spendsForTasks says whether the account of the tasks on the computer called machine, kamar's server when empty, is the
 // one kamar's tasks spend: that of the computer where the last task started, there or as the same account on another,
-// which only a computer whose conversations have an account of their own tells. Before any task, any is.
+// which each computer tells. Before any task, any is.
 func (s *Server) spendsForTasks(machine string) (bool, error) {
 	last, err := s.Store.LastRanOn()
 	if err != nil || last == "" || last == store.MachineKey(machine) {
@@ -147,24 +140,11 @@ func (s *Server) setLogin(machine string, l *account.Login) {
 	s.logins[machine] = *l
 }
 
-// nameChatFolder has the conversations of a computer, or of kamar's server, use the account in folder; nil leaves the
-// computer to its worker.yaml. A conversation open now goes over to it, in its session, once its turn ends.
+// nameChatFolder has Remote Control on a computer use the account in folder; nil leaves the computer to its worker.yaml.
+// Kamar's server runs none.
 func (s *Server) nameChatFolder(machine string, folder *string) error {
 	if machine == "" {
-		name := ""
-		if folder != nil {
-			name = *folder
-		}
-		if s.Config == nil {
-			return errors.New("kamar has no settings here")
-		}
-		if err := s.Config.Update(func(c *config.Config) error { c.Chat.ClaudeConfig = name; return nil }); err != nil {
-			return err
-		}
-		if s.Accounts != nil {
-			s.Accounts.Wake()
-		}
-		return nil
+		return errNoRemoteControl
 	}
 	if err := s.Store.SetChatFolder(machine, folder); err != nil {
 		return err
@@ -175,12 +155,14 @@ func (s *Server) nameChatFolder(machine string, folder *string) error {
 	return nil
 }
 
-// accountMachine is the computer a request about the account of the conversations names, with its paired device; the
-// empty name is kamar's server.
+var errNoRemoteControl = errors.New("kamar's server runs no Remote Control: only your computers have an account for it")
+
+// accountMachine is the computer a request about its accounts names, with its paired device; the empty name is kamar's
+// server.
 func (s *Server) accountMachine(name string) (store.Machine, error) {
 	if name == "" {
 		if s.Accounts == nil {
-			return store.Machine{}, errors.New("kamar's server runs no conversations")
+			return store.Machine{}, errors.New("kamar's server keeps no Claude accounts here")
 		}
 		return store.Machine{}, nil
 	}
@@ -191,7 +173,15 @@ func (s *Server) accountMachine(name string) (store.Machine, error) {
 	return m, nil
 }
 
-// setChatAccount keeps the folder of the Claude account the conversations of a computer run with, as Settings say:
+// remoteControlled is the computer a request about the account of its Remote Control names, never kamar's server.
+func (s *Server) remoteControlled(name string) (store.Machine, error) {
+	if name == "" {
+		return store.Machine{}, errNoRemoteControl
+	}
+	return s.accountMachine(name)
+}
+
+// setChatAccount keeps the folder of the Claude account Remote Control runs with on a computer, as Settings say:
 // empty for the one of its tasks, null for what its worker.yaml says.
 func (s *Server) setChatAccount(w http.ResponseWriter, r *http.Request) {
 	var in struct {
@@ -202,7 +192,7 @@ func (s *Server) setChatAccount(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	m, err := s.accountMachine(in.Name)
+	m, err := s.remoteControlled(in.Name)
 	if err != nil {
 		fail(w, http.StatusNotFound, err)
 		return
@@ -225,7 +215,7 @@ func (s *Server) setChatAccount(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, s.chatAccountOf(in.Name, m.Device))
 }
 
-// loginChatAccount signs a computer, or kamar's server, in to the Claude account of its conversations: start has
+// loginChatAccount signs a computer in to the Claude account of its Remote Control: start has
 // Claude Code there give the address of Claude's page, code gives it the code of that page, and cancel stops it.
 func (s *Server) loginChatAccount(w http.ResponseWriter, r *http.Request) {
 	var in struct {
@@ -237,16 +227,16 @@ func (s *Server) loginChatAccount(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	m, err := s.accountMachine(in.Name)
+	m, err := s.remoteControlled(in.Name)
 	if err != nil {
 		fail(w, http.StatusNotFound, err)
 		return
 	}
-	if in.Name != "" && !m.Online(time.Now()) {
+	if !m.Online(time.Now()) {
 		fail(w, http.StatusConflict, fmt.Errorf("%s is off: turn it on to connect its account", in.Name))
 		return
 	}
-	if in.Name != "" && !s.deviceTakes(m.Device, takesAccount) {
+	if !s.deviceTakes(m.Device, takesAccount) {
 		fail(w, http.StatusConflict, fmt.Errorf("%s has to update kamar first", in.Name))
 		return
 	}
@@ -261,9 +251,6 @@ func (s *Server) loginChatAccount(w http.ResponseWriter, r *http.Request) {
 		o.Folder = a.State.Folder
 		if a.Folder != nil {
 			o.Folder = *a.Folder
-		}
-		if in.Name == "" {
-			o.Folder = s.Config.Get().Chat.ClaudeConfig
 		}
 		s.setLogin(in.Name, &account.Login{Stage: account.Opening, Folder: o.Folder, At: time.Now()})
 	case "code":
@@ -287,21 +274,13 @@ func (s *Server) loginChatAccount(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, fmt.Errorf("do is start, code or cancel, not %q", in.Do))
 		return
 	}
-	if in.Name == "" {
-		ctx := s.ctx
-		if ctx == nil {
-			ctx = context.Background()
-		}
-		s.Accounts.Do(ctx, o)
-	} else {
-		s.mu.Lock()
-		if s.orders == nil {
-			s.orders = map[string][]account.Order{}
-		}
-		s.orders[m.Device] = append(s.orders[m.Device], o)
-		s.mu.Unlock()
-		s.wakeWorker(m.Device)
+	s.mu.Lock()
+	if s.orders == nil {
+		s.orders = map[string][]account.Order{}
 	}
+	s.orders[m.Device] = append(s.orders[m.Device], o)
+	s.mu.Unlock()
+	s.wakeWorker(m.Device)
 	s.Hub.Publish(Event{Type: "changed"})
 	reply(w, http.StatusOK, s.chatAccountOf(in.Name, m.Device))
 }

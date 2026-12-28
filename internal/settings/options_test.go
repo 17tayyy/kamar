@@ -218,7 +218,7 @@ func TestWhatKamarRefusesSaysWhyWithACode(t *testing.T) {
 		{"librarian.at", `"25:00"`, RefusedType, `{"type":"time"}`},
 		{"notify.summary", `"noon"`, RefusedType, `{"options":["off"],"type":"time"}`},
 		{"notify.summary", `9`, RefusedType, `{"options":["off"],"type":"time"}`},
-		{"chat.idle", `"a while"`, RefusedType, `{"type":"duration"}`},
+		{"update.machine_hold", `"a while"`, RefusedType, `{"type":"duration"}`},
 		{"rounds", `11`, RefusedLimits, `{"max":10,"min":1}`},
 		{"prompt_notes.best_share", `0.05`, RefusedLimits, `{"max":1,"min":0.1}`},
 		{"update.max_hold", `"25h"`, RefusedLimits, `{"max":"24h","min":"0s"}`},
@@ -226,12 +226,11 @@ func TestWhatKamarRefusesSaysWhyWithACode(t *testing.T) {
 		{"memory", `"100M"`, RefusedLimits, `{"min":"512M"}`},
 		{"agents.task.model", `"` + strings.Repeat("x", config.MaxModel+1) + `"`, RefusedLimits, `{"max":80}`},
 		{"generated", string(long), RefusedLimits, `{"max":200}`},
-		{"chat.permission", `"anything"`, RefusedOptions, `{"options":["auto","manual","acceptEdits","plan","dontAsk","bypassPermissions"]}`},
 		{"pull_decisions.mode", `"maybe"`, RefusedOptions, `{"options":["recommended","ask","off"]}`},
 		{"agents.task.effort", `"huge"`, RefusedOptions, `{"options":["low","medium","high","xhigh","max"]}`},
 		{"pull_decisions.kinds", `["product","legal"]`, RefusedOptions, `{"options":["product","design","technical"],"value":"legal"}`},
 		{"pull_decisions.kinds", `[]`, RefusedEmpty, `null`},
-		{"notify.off", `["tasks","mail"]`, RefusedOptions, `{"options":["tasks","proposals","chats","releases","guards"],"value":"mail"}`},
+		{"notify.off", `["tasks","mail"]`, RefusedOptions, `{"options":["tasks","proposals","releases","guards"],"value":"mail"}`},
 		{"notify.on.pull", `"yes"`, RefusedType, `{"type":"yes_no"}`},
 		{"notify.on.mail", `false`, RefusedUnknown, `null`},
 		{"strange.zone", `"Mars/Olympus"`, RefusedForm, `{"form":"zone"}`},
@@ -271,14 +270,13 @@ func TestWhatKamarRefusesSaysWhyWithACode(t *testing.T) {
 }
 
 func TestASettingIsNotRefusedForAnotherThatWasWrongAlready(t *testing.T) {
-	const byHand = "autostart:\n  fallback: attic\nstrange:\n  zone: Mars/Olympus\nchat:\n  claude_config: work\n"
+	const byHand = "autostart:\n  fallback: attic\nstrange:\n  zone: Mars/Olympus\n"
 	for _, c := range []struct{ key, value, line string }{
 		{"autostart.on", `true`, "  on: true\n"},
 		{"autostart.manual", `true`, "  manual: true\n"},
 		{"autostart.linear", `true`, "  linear: true\n"},
 		{"autostart.github", `true`, "  github: true\n"},
 		{"strange.language", `"español"`, "  language: español\n"},
-		{"chat.idle", `"45m"`, "  idle: 45m\n"},
 	} {
 		live, path := over(t, byHand)
 		_, after, err := Set(live, c.key, json.RawMessage(c.value), noComputers)
@@ -293,8 +291,6 @@ func TestASettingIsNotRefusedForAnotherThatWasWrongAlready(t *testing.T) {
 	for _, c := range []struct{ key, value, code string }{
 		{"autostart.fallback", `"cellar"`, RefusedComputer},
 		{"strange.zone", `"Venus"`, RefusedForm},
-		{"chat.idle", `"10s"`, RefusedLimits},
-		{"chat.permission", `"anything"`, RefusedOptions},
 	} {
 		live, path := over(t, byHand)
 		_, _, err := Set(live, c.key, json.RawMessage(c.value), noComputers)
@@ -311,11 +307,10 @@ func TestASettingSavedWritesNothingElse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	texts := map[string]string{"memory": "4G", "claude_config": "~/.claude-work", "chat.claude_config": "~/.claude-work", "github.web": "https://github.example.com",
+	texts := map[string]string{"memory": "4G", "claude_config": "~/.claude-work", "github.web": "https://github.example.com",
 		"github.api": "https://github.example.com/api/v3", "notify.webhook.url": "https://hooks.example.com", "notify.contact": "mailto:me@example.com",
 		"strange.zone": "Europe/Madrid"}
-	// Saying these as kamar comes with them has always written it, and so does turning off a summary that had its time.
-	said := map[string]string{"chat.permission": "chat:\n  permission: auto\n", "chat.idle": "chat:\n  idle: 30m\n"}
+	// Turning off a summary that had its time has always written it.
 	saidFirst := map[string]string{"notify.summary": "notify:\n  summary: \"off\"\n"}
 	for _, o := range Options {
 		other := "learn: false\n"
@@ -381,7 +376,7 @@ func TestASettingSavedWritesNothingElse(t *testing.T) {
 			t.Errorf("%s back to %s: %v", o.Key, back, err)
 			continue
 		}
-		if yaml, _ := os.ReadFile(path); string(yaml) != saidFirst[o.Key]+other+said[o.Key] {
+		if yaml, _ := os.ReadFile(path); string(yaml) != saidFirst[o.Key]+other {
 			t.Errorf("%s to %s and back leaves in kamar.yaml:\n%s\nit had, once changed:\n%s", o.Key, to, yaml, changed)
 		}
 	}
@@ -389,7 +384,7 @@ func TestASettingSavedWritesNothingElse(t *testing.T) {
 
 func TestWhatIsWrittenByHandStaysThoughItIsHowKamarComes(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "kamar.yaml")
-	byHand := "prompt_notes:\n  max: 5 # as it comes, on purpose\n  min_score: 8\nchat:\n  permission: auto # so it stays\n  idle: 30m\n"
+	byHand := "prompt_notes:\n  max: 5 # as it comes, on purpose\n  min_score: 8\nupdate:\n  max_hold: 6h # so it stays\n  machine_hold: 30m\n"
 	if err := os.WriteFile(path, []byte(byHand), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -397,12 +392,12 @@ func TestWhatIsWrittenByHandStaysThoughItIsHowKamarComes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for key, value := range map[string]string{"prompt_notes.min_score": `9`, "chat.idle": `"45m"`} {
+	for key, value := range map[string]string{"prompt_notes.min_score": `9`, "update.machine_hold": `"45m"`} {
 		if _, _, err := Set(live, key, json.RawMessage(value), noComputers); err != nil {
 			t.Fatal(err)
 		}
 	}
-	want := strings.NewReplacer("min_score: 8", "min_score: 9", "idle: 30m", "idle: 45m").Replace(byHand)
+	want := strings.NewReplacer("min_score: 8", "min_score: 9", "machine_hold: 30m", "machine_hold: 45m").Replace(byHand)
 	if yaml, _ := os.ReadFile(path); string(yaml) != want {
 		t.Errorf("kamar.yaml is\n%s\nnot\n%s", yaml, want)
 	}
@@ -576,7 +571,7 @@ func TestTwoKamarsOnAComputerSavingAtOnceKeepBoth(t *testing.T) {
 	for n := 1; n <= 50; n++ {
 		n := n%9 + 1
 		var wg sync.WaitGroup
-		for i, key := range []string{"prompt_notes.max", "inbox_review.notices"} {
+		for i, key := range []string{"prompt_notes.max", "rounds"} {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
@@ -587,8 +582,8 @@ func TestTwoKamarsOnAComputerSavingAtOnceKeepBoth(t *testing.T) {
 		}
 		wg.Wait()
 		for i, live := range kamars {
-			if c := live.Get(); c.PromptNotes.Most() != n || c.Review.Filled().Notices != n {
-				t.Fatalf("both saving %d, the kamar %d has %d and %d", n, i, c.PromptNotes.Most(), c.Review.Filled().Notices)
+			if c := live.Get(); c.PromptNotes.Most() != n || c.ReviewRounds() != n {
+				t.Fatalf("both saving %d, the kamar %d has %d and %d", n, i, c.PromptNotes.Most(), c.ReviewRounds())
 			}
 		}
 	}

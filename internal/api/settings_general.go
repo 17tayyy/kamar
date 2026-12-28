@@ -6,8 +6,7 @@ import (
 	"github.com/17tayyy/kamar/internal/upgrade"
 )
 
-// generalView is the language and the time zone and, folded, how changes look, kamar's updates, the chat and the review
-// of the Inbox; with the version that runs and the desktop app this kamar carries.
+// generalView is the language and the time zone and, folded, how changes look and kamar's updates; with the version that runs and the desktop app this kamar carries.
 type generalView struct {
 	sectionView
 	// Update is the version that runs, and how kamar's updates of itself went.

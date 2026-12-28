@@ -36,9 +36,6 @@ func TestNoTextNamesAPageOfBefore(t *testing.T) {
 	help(newRootCmd())
 	options := 0
 	for _, o := range settings.Options {
-		if o.Page == settings.PageInbox || o.Page == settings.PageChat {
-			continue
-		}
 		options++
 		says("the setting "+o.Key, o.En.Label, o.En.Desc, o.En.Says, o.En.Default, o.Es.Label, o.Es.Desc, o.Es.Says, o.Es.Default)
 	}

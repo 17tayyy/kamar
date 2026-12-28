@@ -75,12 +75,11 @@ type newsPass struct {
 	// stays are the keys to keep for as long as what they name is there, and all says to forget none.
 	stays map[string]bool
 	all   bool
-	// tell are the notices to give, and hear what the conversations that follow a task hear of it.
-	tell, hear []happening
+	// tell are the notices to give.
+	tell []happening
 }
 
-// lookForNews tells the user what happened since kamar last looked, once each thing, and the conversations that follow a
-// task how it stopped.
+// lookForNews tells the user what happened since kamar last looked, once each thing.
 func (s *Server) lookForNews(ctx context.Context) {
 	s.news.pass.Lock()
 	defer s.news.pass.Unlock()
@@ -103,10 +102,6 @@ func (s *Server) lookForNews(ctx context.Context) {
 	}
 	for _, h := range n.tell {
 		s.tell(ctx, h)
-	}
-	// Waking a conversation may start its agent, which the notifications do not wait for.
-	for _, h := range n.hear {
-		s.wakeChats(ctx, h)
 	}
 }
 
@@ -179,8 +174,7 @@ func (n *newsPass) keep() error {
 	return n.Store.SetFlag(newsFlag, string(data))
 }
 
-// tasks finds the tasks that stopped. The conversations hear of each; the user only of those that need them or left
-// something to read, as the pull request of one that ended well is told on its own.
+// tasks finds the tasks that stopped. The user hears only of those that need them or left something to read, as the pull request of one that ended well is told on its own.
 func (n *newsPass) tasks(since time.Time) {
 	tasks, err := n.Store.FinishedSince(since)
 	if err != nil {
@@ -188,17 +182,13 @@ func (n *newsPass) tasks(since time.Time) {
 	}
 	for _, t := range tasks {
 		h, ok := taskNews(t, n.now)
-		// One that needs the user is told at once, while the conversations wait for its pull request.
+		// One that needs the user is told at once, without waiting for its pull request.
 		if (ok || t.State == store.NeedsHuman) && n.fresh(h.Key) && !n.first {
 			if h, ok := n.stopNews(t, h); ok {
 				n.tell = append(n.tell, h)
 			}
 		}
-		if !ok || !n.fresh("heard:"+h.Key) || n.first {
-			continue
-		}
-		n.hear = append(n.hear, h)
-		if h.Kind == hPull {
+		if ok && h.Kind == hPull && n.fresh("heard:"+h.Key) && !n.first {
 			n.news.unread[t.ID] = n.now
 		}
 	}
@@ -216,7 +206,7 @@ func (n *newsPass) tasks(since time.Time) {
 	}
 }
 
-// stopNews is what the user is told of a task that stopped, h as the conversations hear it, if anything.
+// stopNews is what the user is told of a task that stopped, h as taskNews says it, if anything.
 func (s *Server) stopNews(t store.Task, h happening) (happening, bool) {
 	h.Project, h.Outcome, h.Why = s.projectOf(t.Source), string(t.State), t.Error
 	h.loc = s.zone()

@@ -37,9 +37,7 @@ type Values struct {
 	Brain BrainView `json:"brain"`
 	// ReadyEvery is how often, in minutes, a free computer brings up to date the worktrees it keeps ready.
 	ReadyEvery int `json:"ready_every"`
-	// Chat is how the conversations with Claude Code run.
-	Chat ChatView `json:"chat"`
-	// OOMScore is the oom_score_adj of the agents and conversations kamar serve starts.
+	// OOMScore is the oom_score_adj of the agents kamar serve starts.
 	OOMScore int `json:"oom_score_adj"`
 	// Memory, such as 4G, is the most memory the tasks kamar's server runs take together, empty for no limit.
 	Memory string `json:"memory"`
@@ -58,8 +56,6 @@ type Values struct {
 	NoteUse NoteUseView `json:"note_use"`
 	// Librarian is how the librarian keeps the brain each day.
 	Librarian LibrarianView `json:"librarian"`
-	// InboxReview is how the review of the inbox puts alike things together.
-	InboxReview config.InboxReview `json:"inbox_review"`
 	// PullDecisions is what kamar does with the decisions of pull requests, and of which kinds, of all there are.
 	PullDecisions PullDecisionsView `json:"pull_decisions"`
 	// Autostart is whether the factory works alone, which tasks it starts on its own and where while their computer is off.
@@ -121,18 +117,6 @@ type NoteUseView struct {
 	SearchWeight  float64 `json:"search_weight"`
 	SearchOff     bool    `json:"search_off"`
 	IgnoredAfter  int     `json:"ignored_after"`
-}
-
-// ChatView is how the conversations with Claude Code run, and the permission modes there are.
-type ChatView struct {
-	ServerSlots int    `json:"server_slots"`
-	Permission  string `json:"permission"`
-	Idle        string `json:"idle"`
-	AttachMB    int    `json:"attach_mb"`
-	Dictation   *bool  `json:"dictation"`
-	// ClaudeConfig is the folder of the Claude account of the server's conversations, empty for that of its tasks.
-	ClaudeConfig *string  `json:"claude_config"`
-	Modes        []string `json:"modes"`
 }
 
 // LibrarianView is how the librarian keeps the brain each day.
@@ -202,16 +186,14 @@ func Of(c config.Config) Values {
 		ReadyEvery: int(c.ReadyInterval() / time.Minute),
 		Notify: NotifyView{Notify: c.Notify, On: c.Notify.Types(), Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact,
 			Release: releaseNotifyOf(c.Notify.Release), Webhook: WebhookView{URL: c.Notify.Webhook.URL, Signed: c.Notify.Webhook.Secret != ""}},
-		Chat: ChatView{ServerSlots: c.Chat.Slots(), Permission: c.Chat.Mode(), Idle: short(c.Chat.Quiet().String()), AttachMB: c.Chat.AttachLimit() >> 20,
-			Dictation: new(c.Chat.Dictates()), ClaudeConfig: new(c.Chat.ClaudeConfig), Modes: config.PermissionModes},
 		OOMScore: c.OOMScoreAdj(), Memory: c.Memory, ClaudeConfig: c.ClaudeConfig, FoldLines: c.Diff.Folds(), Generated: c.Diff.Closed(),
 		PromptNotes: PromptNotesView{On: !c.PromptNotes.Off, Max: config.PromptNotes{Max: c.PromptNotes.Max}.Most(), MinScore: c.PromptNotes.Score(),
 			BestShare: c.PromptNotes.Share()},
 		NoteUse: NoteUseView{UnusedWeeks: c.NoteUse.Weeks(), RepeatScore: c.NoteUse.Score(), HalfLifeWeeks: c.NoteUse.HalfLife(),
 			SearchWeight: config.NoteUse{SearchWeight: c.NoteUse.SearchWeight}.Weight(), SearchOff: c.NoteUse.SearchOff, IgnoredAfter: c.NoteUse.Ignored()},
-		Live:        LiveView{On: !c.Live.Off, Every: int(config.LiveChanges{Every: c.Live.Every}.Interval() / time.Second), MaxMB: c.Live.Limit() >> 20},
-		Librarian:   LibrarianView{On: !c.Librarian.Off, At: c.Librarian.Time(), IdleWeeks: c.Librarian.Idle()},
-		InboxReview: c.Review.Filled(), Autostart: c.Autostart, ErrorTrackers: slices.Clone(c.Errors), TrackerKinds: config.TrackerKinds,
+		Live:      LiveView{On: !c.Live.Off, Every: int(config.LiveChanges{Every: c.Live.Every}.Interval() / time.Second), MaxMB: c.Live.Limit() >> 20},
+		Librarian: LibrarianView{On: !c.Librarian.Off, At: c.Librarian.Time(), IdleWeeks: c.Librarian.Idle()},
+		Autostart: c.Autostart, ErrorTrackers: slices.Clone(c.Errors), TrackerKinds: config.TrackerKinds,
 		PullDecisions: PullDecisionsView{Mode: c.PullDecisions.Decide(), On: c.PullDecisions.Decide() != config.DecideOff,
 			Kinds: config.PullDecisions{Kinds: c.PullDecisions.Kinds}.Asked(), All: config.DecisionKinds, Modes: config.DecideModes},
 		Agents: c.AgentRuns()}

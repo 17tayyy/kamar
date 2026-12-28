@@ -738,7 +738,7 @@ func (s *Server) startIssue(w http.ResponseWriter, r *http.Request) {
 
 // startOwn has an issue of kamar's own carried out, on the computer the user picked, or its own.
 func (s *Server) startOwn(w http.ResponseWriter, r *http.Request, ref, name string, on *string) {
-	t, overlaps, err := s.StartIssue(r.Context(), ref, name, on, "")
+	t, overlaps, err := s.StartIssue(r.Context(), ref, name, on)
 	if err != nil && t.ID == "" {
 		ownFail(w, err)
 		return
@@ -750,9 +750,8 @@ func (s *Server) startOwn(w http.ResponseWriter, r *http.Request, ref, name stri
 }
 
 // StartIssue makes the task that carries an open issue of kamar's own out, in the repository of its project called name, or
-// its own, on the computer on names, or its own, and for the conversation chat when one asked for it. It gives the other work
-// on the files the task is to touch; an error with a task is only of reading that.
-func (s *Server) StartIssue(ctx context.Context, ref, name string, on *string, chat string) (store.Task, []factory.Overlap, error) {
+// its own, on the computer on names, or its own. It gives the other work on the files the task is to touch; an error with a task is only of reading that.
+func (s *Server) StartIssue(ctx context.Context, ref, name string, on *string) (store.Task, []factory.Overlap, error) {
 	s.FollowProjects()
 	i, err := s.Store.GetOwnIssue(ref)
 	if err != nil {
@@ -784,7 +783,6 @@ func (s *Server) StartIssue(ctx context.Context, ref, name string, on *string, c
 	if err != nil {
 		return store.Task{}, nil, err
 	}
-	t.Chat = chat
 	if t, err = s.Store.StartOwnIssue(i, t); err != nil {
 		return store.Task{}, nil, err
 	}

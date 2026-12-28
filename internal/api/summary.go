@@ -91,8 +91,7 @@ func (s *Server) mergedLine(f store.FlagAt) string {
 	return short
 }
 
-// waitingCount is how many things wait for the user in the inbox, as inboxReads counts them, less those the user took
-// off it.
+// waitingCount is how many things wait for the user, as inboxReads counts them.
 func (s *Server) waitingCount(ctx context.Context) int {
 	if s.Tools == nil {
 		return 0
@@ -102,11 +101,7 @@ func (s *Server) waitingCount(ctx context.Context) int {
 		log.Printf("summary: %v", err)
 		return 0
 	}
-	marks, err := s.Store.Marks()
-	if err != nil {
-		log.Printf("summary: %v", err)
-	}
-	return len(in.left(marks.Gone))
+	return len(in.waits())
 }
 
 func (s *Server) inboxNow(ctx context.Context, now time.Time) (inboxReads, error) {
@@ -180,29 +175,10 @@ func (s *Server) readInbox(ctx context.Context, project string, now time.Time, t
 		}
 		in.Open = append(in.Open, read)
 	}
-	in.Chats = s.chatsWaiting()
 	if decided, err := s.decisionsOf(ctx, pulls, true); err == nil {
 		in.Decisions = decided
 	}
 	return in, nil
-}
-
-// chatsWaiting are the conversations that ask the user something, each with the first thing it asks.
-func (s *Server) chatsWaiting() []chatRead {
-	cs, err := s.Store.Chats(500)
-	if err != nil {
-		return nil
-	}
-	var out []chatRead
-	for _, c := range cs {
-		if c.State != store.ChatWaiting {
-			continue
-		}
-		if pending, err := s.pendingAsks(c.ID); err == nil && len(pending) > 0 {
-			out = append(out, chatRead{ID: c.ID, State: string(c.State), Asks: &askRead{Request: pending[0].Request}})
-		}
-	}
-	return out
 }
 
 // summaryNotice is the summary as a device shows it, in its language.

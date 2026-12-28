@@ -37,7 +37,7 @@ func (k *kamar) exec(cfg *config.Live, f factory.Factory) queue.Exec {
 	f.Address = func() string { return api.PublicAddress(cfg, k.data) }
 	f.Pages = func(id string) []factory.PageLink {
 		app := f.Address()
-		ps, err := k.store.Pages("", id)
+		ps, err := k.store.Pages(id)
 		if err != nil || app == "" {
 			return nil
 		}

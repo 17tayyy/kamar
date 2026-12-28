@@ -47,7 +47,6 @@ const (
 	PageFactory   = "factory"
 	PageComputers = "computers"
 	PageServer    = "server"
-	PageChat      = "chat"
 	PageBrain     = "brain"
 	PageGitHub    = "github"
 	PageLinear    = "linear"
@@ -55,7 +54,6 @@ const (
 	PageNotify    = "notifications"
 	PageLanguage  = "language"
 	PageLooks     = "appearance"
-	PageInbox     = "inbox"
 )
 
 // The sections of the settings of the new app that options are on.
@@ -162,54 +160,27 @@ var Options = []Option{
 	{Key: "oom_score_adj", Page: PageComputers, Advanced: true,
 		Section: SectionComputers, Folded: true, Takes: whole(0, 1000),
 		En: Text{Label: "Kill agents first when memory runs out",
-			Desc: "The oom_score_adj, from 0 to 1000, of the agents, checks and conversations kamar starts: the higher, the sooner Linux kills them, and not kamar itself, when the computer runs out of memory. 0 leaves them as any other program."},
+			Desc: "The oom_score_adj, from 0 to 1000, of the agents and checks kamar starts: the higher, the sooner Linux kills them, and not kamar itself, when the computer runs out of memory. 0 leaves them as any other program."},
 		Es: Text{Label: "Matar antes a los agentes si falta memoria",
-			Desc: "El oom_score_adj, de 0 a 1000, de los agentes, comprobaciones y conversaciones que arranca kamar: cuanto más alto, antes los mata Linux, y no a kamar, cuando el ordenador se queda sin memoria. Con 0 son un programa más."}},
+			Desc: "El oom_score_adj, de 0 a 1000, de los agentes y comprobaciones que arranca kamar: cuanto más alto, antes los mata Linux, y no a kamar, cuando el ordenador se queda sin memoria. Con 0 son un programa más."}},
 	{Key: "update.max_hold", Page: PageServer,
 		Section: SectionGeneral, Folded: true, Takes: lasts("0s", "24h"),
 		En: Text{Label: "Longest hold for an update",
-			Desc: "While a new version waits, the server starts no work or conversation of its own for up to this long, such as 15m, so that it can update; your computers go on. Past it, the server goes on and updates once nothing runs there."},
+			Desc: "While a new version waits, the server starts no work of its own for up to this long, such as 15m, so that it can update; your computers go on. Past it, the server goes on and updates once nothing runs there."},
 		Es: Text{Label: "Retención máxima por una actualización",
-			Desc: "Mientras espera una versión nueva, el servidor no empieza trabajos ni conversaciones propias durante como mucho este tiempo, por ejemplo 15m, para poder actualizarse; tus ordenadores siguen. Pasado ese tiempo, sigue y se actualiza cuando no quede nada en él."}},
+			Desc: "Mientras espera una versión nueva, el servidor no empieza trabajos propios durante como mucho este tiempo, por ejemplo 15m, para poder actualizarse; tus ordenadores siguen. Pasado ese tiempo, sigue y se actualiza cuando no quede nada en él."}},
 	{Key: "update.machine_hold", Page: PageServer,
 		Section: SectionGeneral, Folded: true, Takes: lasts("0s", "24h"),
 		En: Text{Label: "Longest wait for a computer to update",
 			Desc: "A computer of yours with an older kamar than the server's takes no new work for up to this long, such as 1h, to update first. Past it, it takes work again and updates once it is free."},
 		Es: Text{Label: "Espera máxima para actualizar un ordenador",
 			Desc: "Un ordenador tuyo con un kamar más viejo que el del servidor no coge trabajos nuevos durante como mucho este tiempo, por ejemplo 1h, para actualizarse antes. Pasado ese tiempo, vuelve a cogerlos y se actualiza en cuanto se quede libre."}},
-	{Key: "chat.server_slots", Page: PageChat,
-		Section: SectionGeneral, Folded: true, Takes: whole(0, config.MaxChatSlots),
-		En: Text{Label: "Conversations on the server", Desc: "How many conversations run at once on kamar's server when none of your computers has room. 0 runs none there."},
-		Es: Text{Label: "Conversaciones en el servidor", Desc: "Cuántas conversaciones corren a la vez en el servidor de kamar cuando ningún ordenador tuyo tiene hueco. Con 0 no corre ninguna allí."}},
-	{Key: "chat.permission", Page: PageChat,
-		Section: SectionGeneral, Folded: true, Takes: oneOf(config.PermissionModes...),
-		En: Text{Label: "Permissions of a new conversation", Desc: "The permission mode a new conversation starts in; each one can choose another."},
-		Es: Text{Label: "Permisos de una conversación nueva", Desc: "El modo de permisos con el que empieza una conversación nueva; cada una puede elegir otro."}},
-	{Key: "chat.idle", Page: PageChat,
-		Section: SectionGeneral, Folded: true, Takes: lasts("1m", ""),
-		En: Text{Label: "Stops after", Desc: "How long Claude Code waits for you before it stops, such as 30m or 2h; your next message starts it again where it was."},
-		Es: Text{Label: "Se para tras", Desc: "Cuánto te espera Claude Code antes de pararse, por ejemplo 30m o 2h; tu siguiente mensaje lo arranca donde estaba."}},
-	{Key: "chat.attach_mb", Page: PageChat,
-		Section: SectionGeneral, Folded: true, Takes: whole(1, config.MaxChatAttachMB),
-		En: Text{Label: "Files a message carries", Unit: "MB", Desc: "The most megabytes of files a message may carry, from 1 to 40. kamar keeps a copy of each until the conversation is closed."},
-		Es: Text{Label: "Archivos por mensaje", Unit: "MB", Desc: "Los megas de archivos que puede llevar un mensaje, de 1 a 40. kamar guarda una copia de cada uno hasta que se cierra la conversación."}},
-	{Key: "chat.dictation", Page: PageChat,
-		Section: SectionGeneral, Folded: true, Takes: yesNo(),
-		En: Text{Label: "Dictation", Desc: "A microphone in the message box, only where the browser turns speech into text on the device itself: no audio leaves it."},
-		Es: Text{Label: "Dictado", Desc: "Un micrófono en la caja del mensaje, solo donde el navegador pasa la voz a texto en el propio dispositivo: el audio no sale de él."}},
-
 	{Key: "claude_config", Page: PageComputers,
 		Section: SectionAccounts, Takes: Takes{Kind: KindText, Form: FormFolder, Options: []string{account.MostRoom}},
 		En: Text{Label: "Claude account of the server's work", Says: "The account, and so the plan, the server's work goes with", Default: "the one kamar started with",
 			Desc: "The folder of the Claude Code configuration and login the work on kamar's server runs with, such as ~/.claude-work, or auto for whichever of its accounts has the most room left in its plan. A change takes from the next step of each piece of work; what runs goes on."},
 		Es: Text{Label: "Cuenta de Claude de los trabajos del servidor", Says: "Con qué cuenta, y por tanto con qué plan, trabajan los trabajos del servidor", Default: "con la que arrancó kamar",
 			Desc: "La carpeta con la configuración y el login de Claude Code que usan los trabajos del servidor de kamar, por ejemplo ~/.claude-work, o auto para la de sus cuentas que tenga más margen en su plan. Un cambio vale desde el siguiente paso de cada trabajo; lo que está en marcha sigue."}},
-	{Key: "chat.claude_config", Page: PageComputers,
-		Section: SectionAccounts, Folded: true, Takes: Takes{Kind: KindText, Form: FormFolder},
-		En: Text{Label: "Claude account of the server's chats", Default: "the one of its work",
-			Desc: "The folder of the Claude Code configuration and login the conversations on kamar's server run with, such as ~/.claude-chats, so that they spend another plan than its work; empty for the account of its work."},
-		Es: Text{Label: "Cuenta de Claude de los chats del servidor", Default: "la de sus trabajos",
-			Desc: "La carpeta con la configuración y el login de Claude Code que usan las conversaciones del servidor de kamar, por ejemplo ~/.claude-chats, para que gasten otro plan que sus trabajos; vacía, usan la cuenta de sus trabajos."}},
 
 	// What it knows: the brain.
 	{Key: "learn", Page: PageBrain,
@@ -374,8 +345,8 @@ var Options = []Option{
 	// You.
 	{Key: "notify.off", Page: PageNotify,
 		Section: SectionNotices, Takes: listOf(config.NotifyKinds...),
-		En: Text{Label: "Notices turned off", Desc: "The kinds of notice kamar does not send you, of work, proposals, conversations, releases and guards.", Default: "None: all on"},
-		Es: Text{Label: "Avisos apagados", Desc: "Los tipos de aviso que kamar no te manda, de trabajos, propuestas, conversaciones, releases y guardias.", Default: "Ninguno: todos encendidos"}},
+		En: Text{Label: "Notices turned off", Desc: "The kinds of notice kamar does not send you, of work, proposals, releases and guards.", Default: "None: all on"},
+		Es: Text{Label: "Avisos apagados", Desc: "Los tipos de aviso que kamar no te manda, de trabajos, propuestas, releases y guardias.", Default: "Ninguno: todos encendidos"}},
 	{Key: "notify.on.serious", Page: PageNotify,
 		Section: SectionNotices, Takes: yesNo(),
 		En: Text{Label: "Something serious", Says: "An error in production that is new, back or soaring, or a key kamar cut off", Desc: "An error in production that is new, comes back or bursts, and a secret kamar cut because it was going where it should not."},
@@ -408,10 +379,6 @@ var Options = []Option{
 		Section: SectionNotices, Folded: true, Takes: yesNo(),
 		En: Text{Label: "Proposals", Desc: "Work kamar proposes, which waits for your go-ahead."},
 		Es: Text{Label: "Propuestas", Desc: "Trabajo que propone kamar y espera tu visto bueno."}},
-	{Key: "notify.on.chats", Page: PageNotify,
-		Section: SectionNotices, Folded: true, Takes: yesNo(),
-		En: Text{Label: "Conversations that ask", Desc: "A permission or a question of Claude's in a conversation."},
-		Es: Text{Label: "Conversaciones que preguntan", Desc: "Un permiso o una pregunta de Claude en una conversación."}},
 	{Key: "notify.on.other_guards", Page: PageNotify,
 		Section: SectionNotices, Folded: true, Takes: yesNo(),
 		En: Text{Label: "The other guards", Desc: "The CI of main in red, an idle pull request."},
@@ -484,22 +451,6 @@ var Options = []Option{
 		Es: Text{Label: "Zona horaria", Says: "La de las horas que pones, como la del resumen del día",
 			Desc:    "La zona horaria de las horas que pones, como la del resumen, la del bibliotecario o la de una programada, por ejemplo Europe/Madrid.",
 			Default: "La de tu navegador, la primera vez que abres kamar"}},
-	{Key: "inbox_review.batch", Page: PageInbox,
-		Section: SectionGeneral, Folded: true, Takes: whole(2, config.MaxReviewBatch),
-		En: Text{Label: "Fewest alike things in a batch", Desc: "The review of the Inbox puts this many alike things or more in one decision; below it, each gets its own."},
-		Es: Text{Label: "Mínimo de cosas parecidas para un lote", Desc: "El repaso de la Bandeja junta en una decisión estas cosas parecidas o más; por debajo, cada una lleva la suya."}},
-	{Key: "inbox_review.small_lines", Page: PageInbox,
-		Section: SectionGeneral, Folded: true, Takes: whole(1, config.MaxReviewSmall),
-		En: Text{Label: "Most lines of a pull request in a batch", Unit: "lines", Desc: "A larger pull request, or one with high risks, gets its own decision."},
-		Es: Text{Label: "Máximo de líneas de un PR en un lote", Unit: "líneas", Desc: "Un pull request más grande, o con riesgos altos, lleva su propia decisión."}},
-	{Key: "inbox_review.max", Page: PageInbox,
-		Section: SectionGeneral, Folded: true, Takes: whole(1, config.MaxReviewMax),
-		En: Text{Label: "Most things it reads", Desc: "With more waiting in the Inbox, the rest stay out of the review."},
-		Es: Text{Label: "Máximo de cosas que lee", Desc: "Si te esperan más en la Bandeja, las demás se quedan fuera del repaso."}},
-	{Key: "inbox_review.notices", Page: PageInbox,
-		Section: SectionGeneral, Folded: true, Takes: whole(1, config.MaxReviewNotes),
-		En: Text{Label: "Most notices it sums up", Desc: "Of the notices you have not read, the newest this many go in the review."},
-		Es: Text{Label: "Máximo de avisos que resume", Desc: "De los avisos que no has leído, entran en el repaso estos, los más nuevos."}},
 	{Key: "fold_lines", Page: PageLooks, Advanced: true,
 		Section: SectionGeneral, Folded: true, Takes: whole(0, maxFoldLines),
 		En: Text{Label: "Fold files longer than", Unit: "lines", Desc: "A file whose diff is longer comes folded, behind a button that shows it; 0 folds none."},

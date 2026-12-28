@@ -8,16 +8,16 @@ import (
 	"github.com/17tayyy/kamar/internal/account"
 )
 
-// chatAccounts keeps the conversations of this computer to the Claude account own names, or the one kamar's Settings
-// do, telling kamar's server of it with tell, which gives the folders of the accounts whose plan is not to be read.
-func chatAccounts(claude, data string, own func() string, tell func(context.Context, account.Report) ([]string, error), say func(string)) *account.Keeper {
+// claudeAccounts keeps the Claude accounts of this computer, with its Remote Control on the one own names or kamar's
+// Settings do, telling kamar's server of it with tell, which gives the folders of the accounts whose plan is not to be read.
+func claudeAccounts(claude, data string, own func() string, tell func(context.Context, account.Report) ([]string, error), say func(string)) *account.Keeper {
 	if claude == "" {
 		claude = claudeCommand()
 	}
 	k := &account.Keeper{Bin: claude, Data: data, Own: own, Say: say,
 		SignedIn: func(ctx context.Context, dir string) {
 			if err := installPlugin(ctx, io.Discard, dir); err != nil {
-				say("the account of the conversations has no plugin of kamar's: " + err.Error())
+				say("the Claude account just signed in to has no plugin of kamar's: " + err.Error())
 			}
 		}}
 	k.Tell = func(ctx context.Context, r account.Report) error {

@@ -45,11 +45,11 @@ func TestWhatASubagentAndASkillDidGoesWithTheCallThatStartedIt(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("the log reads as\n%q, not\n%q", got, want)
 	}
-	if !rd.Background() {
+	if !(len(rd.background) > 0) {
 		t.Error("the subagent is not in the background")
 	}
-	if got := read(rd, `{"type":"system","subtype":"task_notification","tool_use_id":"a-1","status":"completed","summary":"found it"}`); !slices.Equal(got, []string{"subagent_end|a-1|||found it"}) || rd.Background() {
-		t.Errorf("once it ended the log reads as %q, in the background %v", got, rd.Background())
+	if got := read(rd, `{"type":"system","subtype":"task_notification","tool_use_id":"a-1","status":"completed","summary":"found it"}`); !slices.Equal(got, []string{"subagent_end|a-1|||found it"}) || (len(rd.background) > 0) {
+		t.Errorf("once it ended the log reads as %q, in the background %v", got, (len(rd.background) > 0))
 	}
 }
 

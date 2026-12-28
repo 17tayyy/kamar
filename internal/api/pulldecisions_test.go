@@ -921,7 +921,7 @@ func TestACommentOnThePageOfATaskIsKeptAsWhatTheUserAsked(t *testing.T) {
 	for _, spot := range []string{"", "#total"} {
 		task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Draw the plan"})
 		k.s.Store.Start(task.ID)
-		page, err := k.s.Store.PublishPage("", "The plan: a draft", "", task.ID, map[string][]byte{"index.html": []byte("x")})
+		page, err := k.s.Store.PublishPage("", "The plan: a draft", task.ID, map[string][]byte{"index.html": []byte("x")})
 		if err != nil {
 			t.Fatal(err)
 		}

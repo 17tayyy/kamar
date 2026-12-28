@@ -65,9 +65,11 @@ type Config struct {
 	Update Update `yaml:"update,omitempty" json:"update"`
 	// follows says what kamar updates itself from, as Live.Follow was told.
 	follows func(Update) string
-	// Chat is how the user's conversations with Claude Code run.
-	Chat Chat `yaml:"chat,omitempty" json:"chat"`
-	// OOMScore is the oom_score_adj the agents, gates and conversations kamar serve starts run with, from 1 to 1000,
+	// OldChat and OldReview are what kamar.yaml said of the conversations of kamar's app and of the review of the inbox,
+	// which are gone: kamar reads and drops them.
+	OldChat   any `yaml:"chat,omitempty" json:"-"`
+	OldReview any `yaml:"inbox_review,omitempty" json:"-"`
+	// OOMScore is the oom_score_adj the agents and gates kamar serve starts run with, from 1 to 1000,
 	// for the kernel to kill them before kamar serve when memory runs out; 500 unless set, and 0 leaves them as is.
 	OOMScore *int `yaml:"oom_score_adj,omitempty" json:"oom_score_adj"`
 	// Memory, such as 4G, is the most memory the agents, setups and gates of the tasks kamar serve runs take together,
@@ -92,8 +94,6 @@ type Config struct {
 	// ReadyEvery is how often a free computer brings up to date the worktrees it keeps ready, such as 10m;
 	// DefaultReadyEvery when empty.
 	ReadyEvery string `yaml:"ready_every,omitempty" json:"ready_every,omitempty"`
-	// Review is how an agent prepares the review of the inbox.
-	Review InboxReview `yaml:"inbox_review,omitempty" json:"inbox_review"`
 	// PullDecisions is which decisions of pull requests kamar asks the user about.
 	PullDecisions PullDecisions `yaml:"pull_decisions,omitempty" json:"pull_decisions"`
 	// Autostart is whether the factory works alone: which tasks of the backlog start on their own, and where.
@@ -356,41 +356,6 @@ type Autostart struct {
 // FallbackServer is the fallback that runs an automatic task on kamar's server while its computer is off.
 const FallbackServer = "server"
 
-// InboxReview is how the review of the inbox puts alike things together and how much of the inbox it reads: Batch is
-// the fewest alike things that go in one decision, Small the most lines a pull request in one changes, Max the most
-// things it reads, and Notices the most notices not yet read it sums up, the newest; the defaults below unless set.
-type InboxReview struct {
-	Batch int `yaml:"batch,omitempty" json:"batch,omitempty"`
-	Small int `yaml:"small_lines,omitempty" json:"small_lines,omitempty"`
-	Max   int `yaml:"max,omitempty" json:"max,omitempty"`
-	// Notices is the most notices not yet read the review sums up, the newest of them.
-	Notices int `yaml:"notices,omitempty" json:"notices,omitempty"`
-}
-
-// What the review of the inbox keeps to unless kamar.yaml says otherwise, and its bounds.
-const (
-	DefaultReviewBatch = 3
-	DefaultReviewSmall = 200
-	DefaultReviewMax   = 40
-	DefaultReviewNotes = 20
-	MaxReviewBatch     = 20
-	MaxReviewSmall     = 5000
-	MaxReviewMax       = 150
-	MaxReviewNotes     = 100
-)
-
-// Filled is the review's settings with the defaults where kamar.yaml says nothing, within their bounds.
-func (r InboxReview) Filled() InboxReview {
-	fill := func(n, def, lo, hi int) int {
-		if n == 0 {
-			return def
-		}
-		return min(max(n, lo), hi)
-	}
-	return InboxReview{Batch: fill(r.Batch, DefaultReviewBatch, 2, MaxReviewBatch), Small: fill(r.Small, DefaultReviewSmall, 1, MaxReviewSmall),
-		Max: fill(r.Max, DefaultReviewMax, 1, MaxReviewMax), Notices: fill(r.Notices, DefaultReviewNotes, 1, MaxReviewNotes)}
-}
-
 // PullDecisions is what kamar does with the decisions a pull request's brief finds, of the kinds in Kinds, product and
 // design unless set: Mode says whether it asks the user, answers each alone with its recommended option, or leaves them.
 // Off, from before there were modes, is DecideOff.
@@ -613,77 +578,6 @@ func (c Config) OOMScoreAdj() int {
 	return min(max(*c.OOMScore, 0), 1000)
 }
 
-// Chat is how the user's conversations with Claude Code run: on one of the user's computers when one has a free
-// slot, or else on kamar's server, in up to ServerSlots at once (2 unless set; 0 is the default too, and a negative
-// number runs none there). Permission is the permission mode a new one starts in, auto unless set; Idle how long one
-// may wait for the user before its Claude Code stops, to start again on the next message, 30m unless set. AttachMB is
-// the most megabytes of files a message may carry, 20 unless set; Dictation off hides the microphone of the box,
-// which only shows where the browser turns speech into text on the device itself.
-type Chat struct {
-	ServerSlots int    `yaml:"server_slots,omitempty" json:"server_slots"`
-	Permission  string `yaml:"permission,omitempty" json:"permission"`
-	Idle        string `yaml:"idle,omitempty" json:"idle"`
-	AttachMB    int    `yaml:"attach_mb,omitempty" json:"attach_mb"`
-	Dictation   *bool  `yaml:"dictation,omitempty" json:"dictation"`
-	// ClaudeConfig is the folder of the Claude Code configuration and login the conversations of kamar's server run with;
-	// empty for those of its tasks.
-	ClaudeConfig string `yaml:"claude_config,omitempty" json:"claude_config"`
-}
-
-// What conversations keep to unless kamar.yaml says otherwise.
-const (
-	DefaultChatSlots      = 2
-	DefaultChatPermission = "auto"
-	DefaultChatIdle       = 30 * time.Minute
-	DefaultChatAttachMB   = 20
-	// MaxChatAttachMB is the most a message may carry, as a computer takes the files of a message with the message.
-	MaxChatAttachMB = 40
-	// MaxChatSlots is the most conversations kamar's server runs at once.
-	MaxChatSlots = 32
-)
-
-// PermissionModes are the permission modes of Claude Code a conversation may run in.
-var PermissionModes = []string{"auto", "manual", "acceptEdits", "plan", "dontAsk", "bypassPermissions"}
-
-// Slots is how many conversations kamar's server runs at once.
-func (c Chat) Slots() int {
-	switch {
-	case c.ServerSlots < 0:
-		return 0
-	case c.ServerSlots == 0:
-		return DefaultChatSlots
-	}
-	return min(c.ServerSlots, MaxChatSlots)
-}
-
-// Mode is the permission mode a new conversation starts in.
-func (c Chat) Mode() string {
-	if slices.Contains(PermissionModes, c.Permission) {
-		return c.Permission
-	}
-	return DefaultChatPermission
-}
-
-// Quiet is how long a conversation's Claude Code waits for the user before it stops.
-func (c Chat) Quiet() time.Duration {
-	if d, err := time.ParseDuration(c.Idle); err == nil && d >= time.Minute {
-		return d
-	}
-	return DefaultChatIdle
-}
-
-// AttachLimit is the most bytes of files a message to a conversation may carry.
-func (c Chat) AttachLimit() int {
-	mb := c.AttachMB
-	if mb <= 0 {
-		mb = DefaultChatAttachMB
-	}
-	return min(mb, MaxChatAttachMB) << 20
-}
-
-// Dictates says whether the box offers dictation where the browser can.
-func (c Chat) Dictates() bool { return c.Dictation == nil || *c.Dictation }
-
 // Update is how kamar serve updates itself: when On, it installs the newest version of Repo that Channel says, looking
 // every Every, once nothing runs on the server itself; if something still runs there after Wait, the server
 // starts nothing of its own for up to MaxHold, while the user's computers go on. API is
@@ -697,7 +591,7 @@ type Update struct {
 	Branch  string `yaml:"branch,omitempty" json:"branch"`
 	Every   string `yaml:"every,omitempty" json:"every"`
 	Wait    string `yaml:"wait,omitempty" json:"wait"`
-	// MaxHold is the longest kamar keeps its server from starting tasks and conversations while it waits for those
+	// MaxHold is the longest kamar keeps its server from starting tasks while it waits for those
 	// that run there to end, to update itself.
 	MaxHold string `yaml:"max_hold,omitempty" json:"max_hold"`
 	// MachineHold is the longest one of the user's computers that runs an older kamar than the server's takes no new
@@ -1074,24 +968,25 @@ func (n Notify) SummaryAt() (hour, minute int, on bool) {
 	return t.Hour(), t.Minute(), true
 }
 
-// What kamar can notify about: tasks that finish, work Strange proposes, conversations that ask the user something,
-// guards that went off, digests, and Strange's answers.
+// What kamar can notify about: tasks that finish, work Strange proposes, guards that went off, digests, and Strange's
+// answers.
 const (
 	NotifyGuards    = "guards"
 	NotifyTasks     = "tasks"
 	NotifyProposals = "proposals"
-	NotifyChats     = "chats"
 	NotifyReleases  = "releases"
 	NotifyDigests   = "digests"
 	NotifyReplies   = "replies"
+	// oldNotifyChats was the kind of the conversations of kamar's app, which are gone: kamar reads and drops it.
+	oldNotifyChats = "chats"
 )
 
 // NotifyKinds are the kinds of notifications, in the order the apps show them. Digests and Strange's answers were
-// kinds too, before kamar's chat moved to Claude Code: a kamar.yaml that turns them off still loads.
-var NotifyKinds = []string{NotifyTasks, NotifyProposals, NotifyChats, NotifyReleases, NotifyGuards}
+// kinds too, before the user talked with kamar from Claude Code: a kamar.yaml that turns them off still loads.
+var NotifyKinds = []string{NotifyTasks, NotifyProposals, NotifyReleases, NotifyGuards}
 
-// The types of notice, each with a switch of its own. Those of proposals, conversations and releases are the kinds of
-// before under the same name.
+// The types of notice, each with a switch of its own. Those of proposals and releases are the kinds of before under the
+// same name.
 const (
 	NoticeSerious  = "serious"      // an error in production, or a secret kamar cut on its way elsewhere
 	NoticeQuestion = "question"     // a task asks, or leaves a decision
@@ -1105,7 +1000,7 @@ const (
 
 // NoticeTypes are the types of notice, in the order the apps show them.
 var NoticeTypes = []string{NoticeSerious, NoticeQuestion, NoticeSecret, NoticePull, NoticeFailed, NoticeReport, NoticeStart,
-	NotifyProposals, NotifyChats, NoticeGuards, NotifyReleases}
+	NotifyProposals, NoticeGuards, NotifyReleases}
 
 // NoticeKind is the kind of notification of before a type of notice goes with.
 func NoticeKind(typ string) string {
@@ -1146,7 +1041,7 @@ func (n Notify) Switched(off []string, on map[string]bool) ([]string, error) {
 	types := n.Types()
 	if off != nil {
 		for _, k := range off {
-			if !slices.Contains(NotifyKinds, k) && k != NotifyDigests && k != NotifyReplies {
+			if !slices.Contains(NotifyKinds, k) && k != NotifyDigests && k != NotifyReplies && k != oldNotifyChats {
 				return nil, fmt.Errorf("notify.off: %q is not a kind of notification; they are %s", k, strings.Join(NotifyKinds, ", "))
 			}
 		}
@@ -1283,7 +1178,7 @@ func (r Repo) LinearTeam() string {
 type Repo struct {
 	Source string `yaml:"source,omitempty" json:"source"`
 	// GitHub is the repository on GitHub, as owner/name, that a repository whose Source is a folder is of: kamar notes
-	// it from the folder's origin when it adds it, and pushes the branches of conversations in the folder only there,
+	// it from the folder's origin when it adds it, and pushes branches of the folder only there,
 	// whatever an agent sets its origin to.
 	GitHub  string   `yaml:"github,omitempty" json:"github,omitempty"`
 	Project string   `yaml:"project,omitempty" json:"project"`
@@ -1644,10 +1539,12 @@ func LoadFile(path string) (Config, error) {
 	return c, nil
 }
 
-// normalize writes a source in the home folder as a full path, gives the label its default and drops the caps on
-// keeping the brain that kamar.yaml no longer has.
+// normalize writes a source in the home folder as a full path, gives the label its default and drops the settings
+// that kamar.yaml no longer has.
 func (c *Config) normalize() error {
 	c.Brain.OldFixes, c.Librarian.OldNotes = 0, 0
+	c.OldChat, c.OldReview = nil, nil
+	c.Notify.Off = slices.DeleteFunc(slices.Clone(c.Notify.Off), func(k string) bool { return k == oldNotifyChats })
 	for i, r := range c.Repos {
 		c.Repos[i].Source = strings.TrimSpace(r.Source)
 		if rest, ok := strings.CutPrefix(c.Repos[i].Source, "~/"); ok {

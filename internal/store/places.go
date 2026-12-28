@@ -80,8 +80,8 @@ func (p Place) Follows(ranOn string, anew bool) bool {
 // Free says whether it can start a task now.
 func (p Place) Free() bool { return p.On && p.Running < p.Slots }
 
-// full says whether one of the user's computers has no slot left, as when a conversation took it while the computer's
-// claim, which counted its slots before, waited for a task. Kamar's server claims only with an agent free.
+// full says whether one of the user's computers has no slot left, as when a check took it while the computer's claim,
+// which counted its slots before, waited for a task. Kamar's server claims only with an agent free.
 func (p Place) full() bool { return p.Name != ServerMachine && p.Running >= p.Slots }
 
 // serverSlots is the flag with how many tasks kamar's server runs at once.
@@ -143,11 +143,6 @@ func (s *Store) Places(now time.Time) ([]Place, error) {
 	var out []Place
 	for _, m := range machines {
 		p := Place{Name: m.Name, On: m.Online(now) && !m.Updating, Updating: m.UpdatingNow(now), Slots: m.Slots, Running: running[m.Name], AnyToo: true}
-		chats, err := s.RunningChats(m.Device)
-		if err != nil {
-			return nil, err
-		}
-		p.Running += len(chats)
 		stays, _, err := s.Flag(StaysWorker(m.Name))
 		if err != nil {
 			return nil, err
