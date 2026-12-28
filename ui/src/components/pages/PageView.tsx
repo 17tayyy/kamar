@@ -55,6 +55,7 @@ export function PageView({ id, onClose, whole, beside }: { id: string; onClose?:
   // often, and a newer address would load the frame anew.
   const frames = useRef(new Map<number, string>());
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const saidRef = useRef<HTMLSpanElement>(null);
   const [pointing, setPointing] = useState(false);
   // The page names the spot the user clicked once asked to, as kamar's script in it does; only its own frame counts.
   useEffect(() => {
@@ -67,6 +68,11 @@ export function PageView({ id, onClose, whole, beside }: { id: string; onClose?:
     addEventListener("message", heard);
     return () => removeEventListener("message", heard);
   }, []);
+  // What became of a comment stays in sight as the list above it grows.
+  const comments = loaded.data?.comments.length;
+  useEffect(() => {
+    if (said && comments) saidRef.current?.scrollIntoView({ block: "nearest" });
+  }, [said, comments]);
   const point = () => {
     const on = !pointing;
     setPointing(on);
@@ -177,7 +183,7 @@ export function PageView({ id, onClose, whole, beside }: { id: string; onClose?:
               {t("pages.send")}
             </button>
             {said && (
-              <span className="min-w-0 wrap-anywhere text-app-mut text-app-sm" role="status">
+              <span className="min-w-0 scroll-mb-4 wrap-anywhere text-app-mut text-app-sm" ref={saidRef} role="status">
                 {said}
               </span>
             )}
