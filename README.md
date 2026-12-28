@@ -365,6 +365,22 @@ notify:
   learn, from a copy of the notes of its repository's shelves and your preferences, which its prompt
   says how to search with `kamar note search --brain <copy>` and read with `kamar note show`.
   The block of notes a task's prompt begins with says how many it left out for room.
+- The brain's `remotes.yaml` says which project each repository belongs to. `kamar link` and
+  kamar's server add the entries; by hand, `also` names other projects of the brain whose notes
+  the repository reads too, such as one that several repositories share:
+
+  ```yaml
+  acme/shop:
+    project: shop
+    dir: shop
+    also: [storefronts]
+  ```
+
+  Their notes reach its tasks and its sessions as those of `project` do: on a file, with a message,
+  in a task's block and in its copy to search; a session hears of them when it starts. They are
+  only read: what a task learns or you decide on a pull request goes to `project`. `also` is a flat
+  list: the `also` of those projects' own repositories adds nothing. A name the brain does not have
+  is left out.
 - A note one of whose `sources` files changed in git after its `verified` date, or after it was
   last written when it has none, comes marked "to review: <file> changed on <date>" wherever
   it reaches an agent: on a file, with a message or in a task's block. `kamar check` lists it

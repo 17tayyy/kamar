@@ -65,7 +65,8 @@ type Task struct {
 	// Preferences are the user's own notes, those of me/ by path, which only learning weighs a preference the task
 	// learned against: no other run of the task, nor its planner, gets them.
 	Preferences map[string]string
-	// Shelves are the shelves of the brain of the task's repository: the notes of t.ShelfNotes, t.Brain and
+	// Shelves are the shelves of the brain of the task's repository, that of its project first, the only one what the
+	// task learns changes, and then those it shares with other repositories: the notes of t.ShelfNotes, t.Brain and
 	// t.Decisions on them that cite or apply to a file reach its agent as it reads or changes it, and it can search them.
 	Shelves []string
 	// ShelfNotes are the notes of the brain the task's agent reads on its own, by path, whatever kamar.yaml says of

@@ -45,7 +45,12 @@ const (
 type near struct {
 	path, content string
 	n             *note.Note
+	// shared says it is on a shelf the task's repository shares with others, whose notes a task does not change.
+	shared bool
 }
+
+// sharedMark goes with the path of a note the agent may not have a lesson change.
+const sharedMark = " (shared with other repositories: never a target nor superseded; add only what it does not say, or none)"
 
 // closestNotes are, for each lesson, the notes of the brain kamar's search finds closest to it in brain, by path, at
 // most closest of them: of the task's shelves for a lesson of its project, and of me/ for a preference of the user's.
@@ -59,7 +64,7 @@ func closestNotes(brain map[string]string, lessons []memory.Lesson, repoName str
 			continue
 		}
 		if n, err := note.Parse([]byte(brain[p])); err == nil {
-			notes = append(notes, near{p, brain[p], n})
+			notes = append(notes, near{path: p, content: brain[p], n: n})
 		}
 	}
 	out := make([][]near, len(lessons))
@@ -108,6 +113,12 @@ func (f Factory) consolidate(ctx context.Context, t Task, id, session, evidence 
 		}
 	}
 	closer := closestNotes(brain, lessons, repo.Name(t.Source))
+	for i := range closer {
+		for j, x := range closer[i] {
+			shelf, _ := memory.ShelfOf(x.path)
+			closer[i][j].shared = shelf != "me" && len(t.Shelves) > 0 && shelf != t.Shelves[0]
+		}
+	}
 	var b strings.Builder
 	for i, l := range lessons {
 		if len(closer[i]) == 0 {
@@ -120,7 +131,11 @@ func (f Factory) consolidate(ctx context.Context, t Task, id, session, evidence 
 			if len(content) > shownNote {
 				content = clipText(content, shownNote) + "\n(cut short)"
 			}
-			fmt.Fprintf(&b, "\n### %s\n%s\n", x.path, strings.TrimSpace(content))
+			mark := ""
+			if x.shared {
+				mark = sharedMark
+			}
+			fmt.Fprintf(&b, "\n### %s%s\n%s\n", x.path, mark, strings.TrimSpace(content))
 		}
 	}
 	if b.Len() == 0 || session == "" {
@@ -164,7 +179,7 @@ type decision struct {
 }
 
 // decided reads the consolidating run's decisions into the lessons: one for each lesson by its name, whose target, and
-// the notes it supersedes, are among the notes closest to it.
+// the notes it supersedes, are among the notes closest to it. One that would change a shared note is added as proposed.
 func decided(text string, lessons []memory.Lesson, closer [][]near) []memory.Lesson {
 	var out struct {
 		Decisions []decision `json:"decisions"`
@@ -190,6 +205,10 @@ func decided(text string, lessons []memory.Lesson, closer [][]near) []memory.Les
 			}
 		case memory.Update, memory.Merge:
 			x, ok := nearAt(closer[i], d.Target)
+			if ok && x.shared {
+				lessons[i].Action, lessons[i].Why = memory.Add, why
+				continue
+			}
 			if !ok || d.Note == nil || strings.TrimSpace(d.Note.Body) == "" || !slices.Contains(lessonKinds, d.Note.Kind) {
 				continue
 			}
@@ -202,7 +221,7 @@ func decided(text string, lessons []memory.Lesson, closer [][]near) []memory.Les
 			v.Supersedes = nil
 			if d.Action == memory.Merge {
 				for _, s := range d.Supersedes {
-					if o, ok := nearAt(closer[i], s); ok && o.path != x.path && !slices.Contains(v.Supersedes, o.n.Name) {
+					if o, ok := nearAt(closer[i], s); ok && !o.shared && o.path != x.path && !slices.Contains(v.Supersedes, o.n.Name) {
 						v.Supersedes = append(v.Supersedes, o.n.Name)
 					}
 				}

@@ -418,31 +418,13 @@ func (b Brain) Restore(seq int64, machine string) (string, error) {
 	return v.Sha, nil
 }
 
-// ShelvesOf are the shelves of the projects that repositories belong to, by owner/name, as the brain's remotes.yaml
-// maps them, each once and in the order of the repositories.
-// Remote is a repository as the brain knows it: the shelf of its project, and the name of the folder the user keeps
-// it in, which its notes cite its files by.
-type Remote struct {
-	Project string `yaml:"project"`
-	Dir     string `yaml:"dir"`
-}
-
 // RemoteOf is what the brain knows of the repository owner/name.
 func (b Brain) RemoteOf(repo string) (Remote, bool) {
-	f, err := b.Store.BrainFile("remotes.yaml")
+	f, err := b.Store.BrainFile(RemotesFile)
 	if err != nil {
 		return Remote{}, false
 	}
-	var remotes map[string]Remote
-	if yaml.Unmarshal(f.Content, &remotes) != nil {
-		return Remote{}, false
-	}
-	for name, rm := range remotes {
-		if strings.EqualFold(name, repo) {
-			return rm, true
-		}
-	}
-	return Remote{}, false
+	return RemoteIn(f.Content, repo)
 }
 
 // AddRemote adds the repository owner/name to remotes.yaml, after the entries it has, which stay as they are; it
@@ -451,7 +433,7 @@ func (b Brain) AddRemote(repo string, rm Remote, machine string) (bool, error) {
 	for range 3 {
 		var old []byte
 		base := ""
-		f, err := b.Store.BrainFile("remotes.yaml")
+		f, err := b.Store.BrainFile(RemotesFile)
 		if err == nil {
 			old, base = f.Content, f.Sha
 		} else if !errors.Is(err, store.ErrNotFound) {
@@ -479,33 +461,42 @@ func (b Brain) AddRemote(repo string, rm Remote, machine string) (bool, error) {
 		enc.Close()
 		content = buf.Bytes()
 		var after map[string]Remote
-		if yaml.Unmarshal(content, &after) != nil || len(after) != len(before)+1 || after[repo] != rm {
+		if yaml.Unmarshal(content, &after) != nil || len(after) != len(before)+1 || !after[repo].Equal(rm) {
 			return false, fmt.Errorf("remotes.yaml: %s cannot be added after what the file has", repo)
 		}
-		if _, err := b.Store.PutBrain("remotes.yaml", content, base, machine, store.NewOp("link")); !errors.Is(err, store.ErrConflict) {
+		if _, err := b.Store.PutBrain(RemotesFile, content, base, machine, store.NewOp("link")); !errors.Is(err, store.ErrConflict) {
 			return err == nil, err
 		}
 	}
 	return false, fmt.Errorf("remotes.yaml: %w", store.ErrConflict)
 }
 
+// ShelvesOf are the shelves whose notes repositories read, by owner/name, as the brain's remotes.yaml maps them, each
+// once: those of their projects first, in the order of the repositories, and then those they share with others.
 func (b Brain) ShelvesOf(repos []string) []string {
-	f, err := b.Store.BrainFile("remotes.yaml")
+	f, err := b.Store.BrainFile(RemotesFile)
 	if err != nil {
 		return nil
 	}
-	var remotes map[string]struct {
-		Project string `yaml:"project"`
-	}
+	var remotes map[string]Remote
 	if yaml.Unmarshal(f.Content, &remotes) != nil {
 		return nil
 	}
-	var out []string
+	var out, shared []string
 	for _, r := range repos {
 		for name, rm := range remotes {
-			if strings.EqualFold(name, r) && rm.Project != "" && !slices.Contains(out, rm.Project) {
+			if !strings.EqualFold(name, r) {
+				continue
+			}
+			if rm.Project != "" && !slices.Contains(out, rm.Project) {
 				out = append(out, rm.Project)
 			}
+			shared = append(shared, rm.Shared()...)
+		}
+	}
+	for _, shelf := range shared {
+		if !slices.Contains(out, shelf) {
+			out = append(out, shelf)
 		}
 	}
 	return out

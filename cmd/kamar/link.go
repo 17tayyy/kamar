@@ -16,6 +16,8 @@ import (
 	"github.com/17tayyy/wong/memory/note"
 	"github.com/17tayyy/wong/memory/repos"
 	"github.com/spf13/cobra"
+
+	"github.com/17tayyy/kamar/internal/memory"
 )
 
 type linkTarget struct {
@@ -35,7 +37,14 @@ func newLinkCmd(home string, brain *string) *cobra.Command {
 			"--project or from the repos linked before. --global sets me/ as the\n" +
 			"memory of every folder that is not linked. Restart open sessions to pick it up.\n\n" +
 			"It also adds each linked repo's GitHub origin to the brain's remotes.yaml, so that\n" +
-			"kamar's server knows which project each repository is and checks the notes against it.",
+			"kamar's server knows which project each repository is and checks the notes against it.\n" +
+			"In that file, `also` lists other projects of the brain whose notes a repository reads too,\n" +
+			"such as one that several share. It is written by hand, and linking keeps it:\n\n" +
+			"  acme/shop:\n" +
+			"    project: shop\n" +
+			"    dir: shop\n" +
+			"    also: [storefronts]\n\n" +
+			"What sessions and tasks learn still goes to project.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			out := cmd.OutOrStdout()
@@ -73,7 +82,8 @@ func newLinkCmd(home string, brain *string) *cobra.Command {
 				if err := reg.Save(path); err != nil {
 					return err
 				}
-				if err := repos.WriteRemotes(*brain, reg); err != nil {
+				restore := memory.KeepAlso(*brain)
+				if err := errors.Join(repos.WriteRemotes(*brain, reg), restore()); err != nil {
 					return err
 				}
 			}

@@ -35,10 +35,7 @@ func (s *Strange) pullSource(name string) string {
 func (s *Strange) pullShelves(ctx context.Context, name string) (shelves []string, home string) {
 	shelves = memory.Brain{Store: s.Store}.ShelvesOf([]string{name})
 	home, _ = s.shelfFor(ctx, s.pullSource(name))
-	if !slices.Contains(shelves, home) {
-		shelves = append(shelves, home)
-	}
-	return slices.DeleteFunc(shelves, func(shelf string) bool { return shelf == "me" }), home
+	return slices.DeleteFunc(ownFirst(home, shelves), func(shelf string) bool { return shelf == "me" }), home
 }
 
 // DecisionNotes are the decisions the user's brain keeps for the project of the repository "owner/name".
@@ -86,10 +83,20 @@ func (d Decided) Contradicts() bool { return d.Cites != nil && d.Against != d.Ch
 // project's shelf, with the pull request as its source, for the reviewer of the notes to settle soon. When the
 // question cited a decision of the brain, it proposes rewriting that note rather than writing a second one: with what
 // they decided now when it goes against it, or with the pull request among its sources when it keeps to it. A new
-// note is named after what the decision is about; when the shelf has one of that name, it proposes rewriting it. It
-// returns the proposal's id.
+// note is named after what the decision is about; when the shelf has one of that name, it proposes rewriting it. A
+// decision of a shelf the repository shares with others stays as it is: what goes against it is a new note of the
+// project's, and what keeps to it proposes nothing. It returns the proposal's id, empty when it proposed none.
 func (s *Strange) ProposeDecision(ctx context.Context, d Decided) (string, error) {
 	p := d.Pull
+	if d.Cites != nil {
+		_, home := s.pullShelves(ctx, p.Repo)
+		if shelf, _ := memory.ShelfOf(d.Cites.Path); shelf != home {
+			if !d.Contradicts() {
+				return "", nil
+			}
+			d.Cites = nil
+		}
+	}
 	es := s.speaksSpanish()
 	if d.ByKamar {
 		// Only what stays true: the note lives on after the user looks at it and leaves it, and nothing rewrites it.

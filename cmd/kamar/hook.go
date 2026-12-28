@@ -21,6 +21,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -113,7 +114,7 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 				var notes string
 				if env.Repos, _, err = repos.LoadDefault(); err == nil {
 					in.SessionID = session
-					notes = hook.PromptNotes(in, env, promptPick())
+					notes = promptNotes(cmd.Context(), in, env, promptPick())
 				}
 				lines := <-tasks
 				if notes != "" {
@@ -133,7 +134,7 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 			}
 			switch args[0] {
 			case "pre-tool-use":
-				fmt.Fprint(cmd.OutOrStdout(), hook.FileNotes(in, env))
+				fmt.Fprint(cmd.OutOrStdout(), fileNotes(cmd.Context(), in, env))
 				return nil
 			case "post-tool-use":
 				fmt.Fprint(cmd.OutOrStdout(), hook.NoteWritten(in, env))
@@ -142,9 +143,13 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 			if t := linearTracker(); t != nil {
 				env.Tracker = t
 			}
-			if srv := serverOf(*brain); srv != nil {
+			env.Repo = func(ctx context.Context, in hook.Input) string { return sharedShelves(ctx, in, env) }
+			srv := serverOf(*brain)
+			if srv != nil {
 				env.Server = srv
-				env.Repo = func(ctx context.Context, in hook.Input) string { return sessionRepo(ctx, in, hook.Agent(agent)) }
+				env.Repo = func(ctx context.Context, in hook.Input) string {
+					return sessionRepo(ctx, in, hook.Agent(agent)) + sharedShelves(ctx, in, env)
+				}
 			} else if db, ok := localStore(); ok {
 				env.Reads = localReads{db: db}
 			}
@@ -162,7 +167,11 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 				return nil
 			}
 			dropSecrets(in.SessionID)
-			if err := hook.SessionEnd(cmd.Context(), in, env); err != nil {
+			restore := memory.KeepAlso(*brain)
+			if srv != nil {
+				srv.beforePush = restore
+			}
+			if err := errors.Join(hook.SessionEnd(cmd.Context(), in, env), restore()); err != nil {
 				fmt.Fprintln(warn, "kamar hook:", err)
 			}
 			return nil
@@ -183,6 +192,8 @@ type hookServer struct {
 	sync brainSync
 	// wait is how long a sync waits for another one of the same brain, such as kamar worker's, to finish.
 	wait time.Duration
+	// beforePush, when set, runs before the brain goes up.
+	beforePush func() error
 }
 
 // serverOf is kamar's server for a brain folder, or nil when this computer is not connected to one.
@@ -206,6 +217,11 @@ func (h *hookServer) Pull(ctx context.Context) (conflicts []string, aside string
 
 func (h *hookServer) Push(ctx context.Context) error {
 	return h.locked(ctx, func(st *brainState) error {
+		if h.beforePush != nil {
+			if err := h.beforePush(); err != nil {
+				return err
+			}
+		}
 		_, err := h.sync.push(ctx, st)
 		return err
 	})
