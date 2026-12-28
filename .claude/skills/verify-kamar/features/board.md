@@ -89,7 +89,9 @@ Preconditions:
   minute later, «All the computers are off».
 - **The phone.** With `VK_SIZE=390x844 VK_TOUCH=1`: `"wait=[data-tab=ended][aria-selected=true]" shot=ended
   "swipe=[data-board=phone]::right" "wait=[data-tab=waiting][aria-selected=true]" "click=[data-tab=issues]"
-  "wait=[data-tab=issues][aria-selected=true]" "longpress=[data-board-column=issues] [data-card]" "wait=[data-does]" shot=menu`.
+  "wait=[data-tab=issues][aria-selected=true]" sleep=600 "longpress=[data-board-column=issues] [data-card]" "wait=[data-does=move]"
+  shot=menu`. The column takes a moment to slide in, and what is held before then is not the card; a plain `[data-does]` is also a
+  button of the cards that did not work out.
 - **How fast it is.** 6 that run, 6 that wait and 30 that ended, opened with what the device kept:
 
   ```sh
