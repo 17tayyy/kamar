@@ -267,6 +267,10 @@ const jobs = ["light", "dark"].flatMap((theme) =>
   ]),
 );
 const left = jobs.filter(([name]) => only.test(name)).sort(([a], [b]) => b.startsWith("demo") - a.startsWith("demo"));
+if (!left.length) {
+  console.error(`no picture is called like ${only}; there are ${jobs.map(([name]) => name).join(", ")}`);
+  process.exitCode = 1;
+}
 await Promise.all(
   Array.from({ length: 4 }, async () => {
     for (let job = left.shift(); job; job = left.shift()) await job[1]();
