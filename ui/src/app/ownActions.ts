@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { dismiss, toast } from "~/components/Toast";
 import { anyMachine, PlaceIcon, placeName } from "~/components/work/MachinePicker";
-import type { Attached } from "~/chat/files";
+import type { Attached } from "~/data/files";
 import { act, undoable } from "~/data/act";
 import { api, peek } from "~/data/api";
 import { both, ideaFirst, made, noted, onIdea, onOwn, ownFirst, startsOnce, withoutIdea, type After, type BoardIdea, type BoardIssue } from "~/data/board";

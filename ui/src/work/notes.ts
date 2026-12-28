@@ -1,4 +1,3 @@
-import type { NoteUtility } from "~/data/brain";
 import { brainAddress, brainHome, changeWork, noteWork } from "~/data/brainPage";
 import { isNotes } from "~/data/performance";
 import { locale, t, type Key } from "~/i18n";
@@ -47,16 +46,6 @@ export function reasonName(reason: string, why = ""): string {
   return name === key ? why || reason : name;
 }
 
-export function shelfName(id: string) {
-  return id === "me" ? t("memory.me") : id;
-}
-
-export function kindName(kind: string) {
-  const key = ("memory.kind." + kind) as Key;
-  const said = t(key);
-  return said === key ? kind : said;
-}
-
 // linked turns the brain's [[name]] links into links to those notes, at where to says.
 export function linked(body: string, to = notePath) {
   return body.replace(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]/g, (_, name: string, label?: string) => `[${label || name}](${to(name.trim())})`);
@@ -81,10 +70,4 @@ export function findingText(m: string): string {
 export function day(iso: string) {
   const d = new Date(iso);
   return d.toLocaleDateString(locale, { day: "numeric", month: "short", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
-}
-
-// uses says what tasks and sessions did with a note, the older the less, in a line.
-export function uses(u: NoteUtility): string {
-  const said = (["helped", "confused", "unused", "repeated", "read", "shown"] as const).filter((k) => u[k] >= 0.05);
-  return said.map((k) => t(`cb.use.${k}`, { n: Math.round(u[k] * 10) / 10 })).join(" · ");
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
-import { modelName, models } from "~/components/chat/ModelPicker";
+import { modelName, models } from "~/work/models";
 import { Select, type SelectOption } from "~/components/work/Select";
 import type { SettingNow } from "~/data/settingsWindow";
 import { t, type Key } from "~/i18n";

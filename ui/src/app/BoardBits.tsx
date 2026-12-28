@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { PlaceIcon, placeName } from "~/components/work/MachinePicker";
-import { useTick } from "~/components/work/TaskRow";
+import { useTick } from "~/lib/useTick";
 import type { BoardCard, BoardEnded, BoardIdea, BoardIssue, BoardPull, BoardWait, BoardWork, Placed } from "~/data/board";
 import { locale, t, tn, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";

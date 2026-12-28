@@ -113,12 +113,6 @@ const live = new Live((path) => ask(t("gate.away"), path));
 export const often = 2_000;
 export const seldom = 20_000;
 
-// useLive is what a path of the API answers, kept up to date.
-export function useLive<T>(path: string, pace: number): Loaded<T> {
-  const watch = useCallback((changed: () => void) => live.watch(path, pace, changed), [path, pace]);
-  return useSyncExternalStore(watch, () => live.get(path)) as Loaded<T>;
-}
-
 const nothing: Loaded = {};
 
 // useData is useLive for a path that may not be known yet.

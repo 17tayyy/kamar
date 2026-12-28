@@ -3,7 +3,7 @@ import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { closeMenu, openMenu } from "~/components/work/ContextMenu";
 import { Markdown } from "~/components/work/Markdown";
 import { PlaceIcon, placeName } from "~/components/work/MachinePicker";
-import type { Attached } from "~/chat/files";
+import type { Attached } from "~/data/files";
 import { afterKey, type After, type Board, type BoardIssue, type Placed } from "~/data/board";
 import { draftOf, draftsUnder, lasting, send, setAside, setDraft, useDraftsUnder } from "~/data/drafts";
 import { isFromBefore, removeFiles, sendFiles, useKeptFiles } from "~/data/fileDrafts";
