@@ -8,7 +8,7 @@ test("DESIGN.md has the colors of index.css, in light and dark", () => {
   const [light, dark] = css.split("color-scheme: dark;");
   const colors = (part: string) => new Map([...part.matchAll(/^ +--(app-[a-z0-9-]+): ([^;]+);/gm)].map(([, name, value]) => [name, value]));
   const [inLight, inDark] = [colors(light), colors(dark)];
-  const wanted = [...inLight].filter(([name]) => !name.startsWith("app-scrollbar")).map(([name, value]) => [name, value, inDark.get(name) ?? value]);
+  const wanted = [...inLight].map(([name, value]) => [name, value, inDark.get(name) ?? value]);
   const said = [...design.matchAll(/^\| `(app-[a-z0-9-]+)` \| `([^`]+)` \| `([^`]+)` \|/gm)].map((m) => m.slice(1, 4));
   expect(said.length).toBeGreaterThan(30);
   expect(said).toEqual(wanted);
@@ -41,7 +41,7 @@ test("the new app takes no color of the one before", () => {
 
 const others = import.meta.glob("../{components,pages}/**/*.tsx", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 
-// shared are the pieces of the pages of before that the new app draws. NewTask is another, the only one left as it was.
+// shared are the pieces of the app that are out of its folder.
 const shared = [
   ...["KamarMark", "Lost", "PageBoundary", "Toast", "pages/PageView"],
   ...["ContextMenu", "Evidence", "HiddenSecret", "highlight", "MachinePicker", "Markdown", "MoveTask", "People", "PullDecision", "Select", "StopTask", "TaskSession", "Viewer"].map(
@@ -49,8 +49,8 @@ const shared = [
   ),
 ].map((name) => `../components/${name}.tsx`);
 
-// notDrawnAgain are the rest it takes something to draw from: NewTask, as said, and the mark of GitHub, which has no look.
-const notDrawnAgain = ["work/NewTask", "work/RepoChooser"];
+// noLook are the rest it takes something to draw from: the mark of GitHub.
+const noLook = ["work/RepoChooser"];
 
 const before = [
   // Its colors, with a class or as a variable.
@@ -67,13 +67,13 @@ test.each([...shared, "../pages/Message.tsx"])("%s has nothing of the look of be
   expect(before.flatMap((look) => others[file].match(look) ?? [])).toEqual([]);
 });
 
-test("what the new app draws of the pages of before is one of those held to its look", () => {
+test("what the app draws from out of its folder is one of those held to its look", () => {
   const drawn = Object.entries(files)
     .filter(([file]) => !file.includes(".test."))
     .flatMap(([, text]) => [...text.matchAll(/import (?:\{([^}]+)\}|\w+) from "~\/components\/([\w/]+)";/g)])
     .filter(([, names, from]) => !from.startsWith("ui/") && (names ?? "Default").split(",").some((n) => /^\s*[A-Z][a-z]\w*\s*$/.test(n)))
     .map(([, , from]) => `../components/${from}.tsx`);
-  const known = [...shared, ...notDrawnAgain.map((name) => `../components/${name}.tsx`)];
+  const known = [...shared, ...noLook.map((name) => `../components/${name}.tsx`)];
   expect([...new Set(drawn)].filter((file) => !known.includes(file))).toEqual([]);
 });
 

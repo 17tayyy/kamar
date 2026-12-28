@@ -2,7 +2,7 @@ import { Camera, FileText, ImagePlus, X } from "lucide-react";
 import { useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 import { toast } from "~/components/Toast";
 import { Viewer } from "~/components/work/Viewer";
-import { attach, type Attached } from "~/chat/files";
+import { attach, type Attached } from "~/data/files";
 import { captureURL, type Capture } from "~/data/own";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";

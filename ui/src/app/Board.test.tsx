@@ -523,8 +523,6 @@ test.each([
   const said = [...card("q1").querySelectorAll("span")].find((e) => e.textContent === words)!;
   // It ends in what tells one from another, so the card does not cut it.
   expect(said.className).not.toContain("truncate");
-  const { whenText } = await import("~/components/work/StartPanel");
-  expect(whenText({ task: "q1", auto: true, now: false, machine: "any", waits }, "auto")).toBe(words);
   const { es } = await import("~/strings/board");
   expect(es[`board.queued.any.${waits}`]).toBe(inSpanish);
   // In a row the words name the computers already, and the room is for its title.

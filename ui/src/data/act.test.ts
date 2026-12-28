@@ -9,7 +9,7 @@ const { api, live, said } = vi.hoisted(() => ({
 }));
 vi.mock("./api", () => ({ api, apply: (c: import("./live").Change) => live.now.apply(c), changed: () => live.now.changed(true) }));
 vi.mock("~/components/Toast", () => ({ toast: (text: string, o: { kind?: string; undo?: () => void } = {}) => said.push({ text, ...o }), dismiss: () => {} }));
-const { act, below, deleteTasks, duplicateTask, moved, onTasks, sayOverlaps, startTask, undoable } = await import("./act");
+const { act, below, duplicateTask, moved, onTasks, sayOverlaps, undoable } = await import("./act");
 
 const task = (id: string, state: string, more = {}) => ({ id, state, ...more }) as TaskLine;
 let server: TaskLine[];
@@ -61,22 +61,6 @@ test("an action kamar does not take goes back, and says why", async () => {
   ]);
 });
 
-test("starting a task says the other work on its files, when there is some", async () => {
-  api.mockResolvedValueOnce({ id: "a" });
-  await startTask(server[0]);
-  expect(said).toEqual([]);
-  api.mockResolvedValueOnce({
-    id: "a",
-    overlaps: [
-      { pull: 7, title: "Page once", files: ["pager.go"] },
-      { task: "b", title: "Log it", files: ["pager.go"] },
-      { task: "c", title: "Page twice", queued: true, files: ["pager.go"] },
-    ],
-  });
-  expect(await startTask(server[0])).toBe(true);
-  expect(said.map((s) => [s.kind, s.sub])).toEqual([["info", "#7 Page once, b Log it, c Page twice (queued)"]]);
-});
-
 test("trying a task again says the other work on its files, and a copy left in the backlog does not", async () => {
   api.mockResolvedValueOnce({ id: "c", overlaps: [{ pull: 7, title: "Page once", files: ["pager.go"] }] });
   await duplicateTask({ id: "a", task: "Page" }, true);
@@ -94,6 +78,18 @@ test("a copy of a task and the other work on its files are said without marks", 
   expect(new Set(said.map((s) => s.sub))).toEqual(new Set(["Read main from task_replies", "#7 Page main once"]));
 });
 
+test("the other work on the files of a task is a pull request by its number, or a task by its name and whether it is queued", () => {
+  sayOverlaps({ state: "queued", overlaps: undefined });
+  expect(said).toEqual([]);
+  const overlaps = [
+    { pull: 7, title: "Page once" },
+    { task: "b", title: "Log it" },
+    { task: "c", title: "Page twice", queued: true },
+  ];
+  sayOverlaps({ state: "queued", overlaps });
+  expect(said.map((s) => [s.kind, s.sub])).toEqual([["info", "#7 Page once, b Log it, c Page twice (queued)"]]);
+});
+
 test("the other work on the files of a task left in the backlog does not say it started", () => {
   const overlaps = [{ pull: 7, title: "Page once" }];
   sayOverlaps({ state: "queued", overlaps });
@@ -102,22 +98,6 @@ test("the other work on the files of a task left in the backlog does not say it 
     ["Started, but other work touches the same files", "#7 Page once"],
     ["Other work touches the same files", "#7 Page once"],
   ]);
-});
-
-test("what is deleted goes at once, and comes back when the user undoes it", async () => {
-  deleteTasks(["a"], "Deleting a");
-  expect(states()).toEqual(["b:running"]);
-  (said[0] as unknown as { undo: () => void }).undo();
-  expect(states()).toEqual(["a:backlog", "b:running"]);
-  await vi.advanceTimersByTimeAsync(6_000);
-  expect(api).not.toHaveBeenCalled();
-
-  api.mockResolvedValue({});
-  deleteTasks(["a"], "Deleting a");
-  server = server.slice(1);
-  await vi.advanceTimersByTimeAsync(8_000);
-  expect(api).toHaveBeenCalledWith("/tasks/a/delete", {});
-  expect(states()).toEqual(["b:running"]);
 });
 
 test("what is held waits as it shows, and then starts its time again, is dropped or stays undone", async () => {

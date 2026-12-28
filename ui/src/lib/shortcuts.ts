@@ -13,10 +13,6 @@ type KeyEvent = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "
 // How long the second key of a shortcut of two may take.
 const sequenceMs = 900;
 
-export function isMac(platform = navigator.platform): boolean {
-  return /mac|iphone|ipad/i.test(platform);
-}
-
 // chordOf is a key press as shortcuts write it, empty for a modifier alone. Shift counts only with a letter: in "?" or
 // "/" it is part of how the keyboard writes the key.
 export function chordOf(e: Pick<KeyEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">): string {
@@ -27,12 +23,6 @@ export function chordOf(e: Pick<KeyEvent, "key" | "metaKey" | "ctrlKey" | "altKe
   if (e.altKey) parts.push("alt");
   if (e.shiftKey && /^[a-z]$/.test(key)) parts.push("shift");
   return [...parts, key].join("+");
-}
-
-// keyLabels are the keys of a shortcut as the keyboard names them.
-export function keyLabels(keys: string, mac = isMac()): string[] {
-  const named: Record<string, string> = { mod: mac ? "⌘" : "Ctrl", alt: mac ? "⌥" : "Alt", shift: mac ? "⇧" : "Shift", escape: "Esc" };
-  return keys.split(/[ +]/).map((k) => named[k] ?? k.toUpperCase());
 }
 
 // typing says whether what is written goes to this element.

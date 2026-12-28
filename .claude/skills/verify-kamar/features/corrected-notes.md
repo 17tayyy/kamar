@@ -6,8 +6,7 @@ nothing for the user to approve. Undoing the correction brings the note back as 
 against those words: not a task that started before, nor the reviewer of the notes, nor the librarian, which never
 archives the note. A note the user forgets leaves the brain with the links others had to it, and is not learned again
 by that name or another, until the user recovers it. The user may also teach kamar something, which is a note at once and
-holds the same way. The new app has the buttons for all of it but recovering ([new-brain.md](./new-brain.md)); this is
-the API under them.
+holds the same way. The app has the buttons for all of it ([brain.md](./brain.md)); this is the API under them.
 
 ## Sub-features
 
@@ -27,7 +26,8 @@ the API under them.
   preference takes something in, and not with `audience: sessions`: the rest of `me` reaches no task.
 - What the user said of a note: `GET /api/wong/words?path=<path>`, or every note's without `path`: the words, when, and
   for a correction `waiting` (with `held` when it is for the plan), `rewriting`, `done` or `failed` (with `why`).
-- What a task learned against it: dropped with the reason `corregida` or `olvidada`, on the task's page. A note merged
+- What a task learned against it: dropped with the reason `corregida` or `olvidada`, in «What it has learned» of the
+  task beside the board. A note merged
   with the forgotten one counts as bringing it back. So it goes too when the user corrects the note while what the task
   learned waits for the reviewer of the notes, a change to it or a new note on its subject, also when the task goes on
   after and says the same again.
@@ -39,9 +39,9 @@ the API under them.
 
 ## How to get to it (user POV)
 
-At the foot of a note in the new app, through the API, or by asking an agent that uses it. In the app of before, the
-corrections and what was forgotten show in Settings › Brain › History, and what a task could not keep, with its reason,
-in "What it learned" on the task's page.
+At the foot of a note in the app, through the API, or by asking an agent that uses it. The corrections and what was
+forgotten show in the brain, in «What has changed», and what a task could not keep, with its reason, in «What it has
+learned» of the task.
 
 ## Driving it with verify-kamar
 

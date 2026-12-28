@@ -8,9 +8,7 @@ task, the pull request, the proposal, the conversation or the guard it is about.
 
 - `notice-types`: `serious` (an error in production, a secret kamar cut), `question`, `secret`, `pull`, `failed` and
   `report`, and `start`, `proposals`, `chats`, `other_guards` and `releases`. All are on by default.
-- `notice-switches`: `notify.on.<type>` for each. The app at `/` switches them by kind (`tasks` is `question`, `secret`,
-  `pull`, `failed`, `report` and `start`; `guards` is `serious` and `other_guards`), and a kind is on if one of its
-  types is.
+- `notice-switches`: `notify.on.<type>` for each, with a switch of its own in the settings.
 - `notice-pull`: a pull request of a task tells once it waits for the user and kamar has nothing left to do on it, or
   after an hour, saying then what it lacks. One that goes in on its own tells nothing.
 - `notice-once`: nothing is told twice, nor after a restart; what happened while kamar was off, up to a day before, is
@@ -20,7 +18,7 @@ task, the pull request, the proposal, the conversation or the guard it is about.
 
 ## How to get to it (user POV)
 
-- Settings › Notifications (`/settings/notifications`), where each device turns them on, with the switch of each kind,
+- Settings › Notifications (`/?settings=notices`), where each device turns them on, with the switch of each type,
   the summary, the webhook and the system's.
 - The search of Settings: each type is found by its name and leads to the row of its switch.
 - Pressing a notification.
@@ -57,13 +55,11 @@ Preconditions:
   runs says nothing; the double never reads it, so once that ends it gets its own, and tells then.
 - **One off.** `$V api POST /settings '{"notify":{"on":{"question":false}}}'` and another `[ask]`: the webhook gets nothing
   of it, and still gets the next of another type.
-- **The switches.** `$V browse notices-switches goto=/settings/notifications "click=#opt-notify-off-tasks >> role=switch"
-  sleep=900 shot=off`: with one type off its kind is still on; pressing it turns all of them off, and `$V api GET
-  /settings` says so in `notify.on`.
+- **The switches.** `$V browse notices-switches "goto=/?settings=notices" "click=[data-row=notify-on-report] [role=switch]"
+  sleep=900 shot=off`, and `$V api GET /settings` says so in `notify.on`. The rest is in [settings.md](./settings.md).
 - **Pressing one.** In a page in sight a notice shows for 7 seconds with Open, which leads to its task, pull request,
-  proposal or guard. With the app closed, a proposal's is `goto=/?work=wait:proposal:<id>`, in both apps.
-- **The search.** In `/settings`, looking for the name of a type leads to `/settings/notifications#opt-notify-off-tasks`
-  or its kind's.
+  proposal or guard. With the app closed, a proposal's is `goto=/?work=wait:proposal:<id>`.
+- **The search.** In the settings, "Find a setting" with the name of a type leads to its row in Notifications.
 - **Quiet.** In a launch without `--github` and with nothing going on, an open app does not read `/api/status` again: kamar
   looks for news each minute and writes only when there is some. Open it first and see that it did read once: with
   `--no-web` there may be no app to read anything. Count from two minutes after the last task ended, as the conversations
@@ -79,4 +75,10 @@ Preconditions:
 - A page kept open to catch the notices loses its dark scheme once a `$V browse` joins the same browser: set
   `localStorage["kamar:theme"]` to `dark` in it instead.
 - While a page of kamar is in sight, the devices keep quiet; the webhook does not.
-- A device's own push needs `ServiceWorker.deliverPushMessage`, as [the interface](./new-interface.md) says.
+- No step presses a notification: with a page at `/`, which registers `/sw.js` by itself once notifications are on,
+  send the push with `ServiceWorker.deliverPushMessage` of CDP, its `data` as `internal/api/notify.go` writes it, and
+  dispatch a `notificationclick` in that service worker from playwright, standing in for `WindowClient.prototype.focus`,
+  which needs a real press. Give the context `grantPermissions(["notifications"])` first, or nothing shows.
+- The run's Chromium has no push service. To have kamar serve send for real, give the page a subscription to an https
+  server of this computer by standing in for `PushManager.prototype.subscribe` and `getSubscription`, and start kamar
+  serve again with `SSL_CERT_FILE` at its certificate. kamar sends nothing while a page is looked at: hide it first.

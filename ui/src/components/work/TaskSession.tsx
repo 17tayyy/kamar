@@ -45,7 +45,7 @@ import {
   type LogStep,
   type RoundEnd,
   type ToolKind,
-} from "~/work/chat";
+} from "~/work/session";
 import { severitySays } from "~/work/format";
 import type { Part, ThreadMessageLike } from "~/work/thread";
 

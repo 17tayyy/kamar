@@ -159,11 +159,6 @@ export function below(id: string, list: { id: string }[]): Place | undefined {
   return at >= 0 && at + 1 < list.length ? { below: list[at + 1].id } : undefined;
 }
 
-// place puts a task of the backlog somewhere else in it.
-export function place(id: string, to: Place) {
-  return act(() => api(`/tasks/${id}/start-mode`, typeof to === "string" ? { move: to } : to), { change: moved(id, to) });
-}
-
 // moved is the backlog with a task in another place.
 export function moved(id: string, to: Place): Change {
   return (path, data) => {
@@ -237,14 +232,4 @@ export function sayOverlaps({ overlaps, state }: { overlaps?: Overlap[]; state?:
 // begin asks kamar to start a task of the backlog, and says which other work touches its files.
 export async function begin(id: string, machine?: string) {
   sayOverlaps(await api<{ overlaps?: Overlap[] }>(`/tasks/${id}/start`, machine ? { machine } : {}));
-}
-
-// startTask queues a task of the backlog.
-export function startTask(task: TaskLine, machine?: string) {
-  return act(() => begin(task.id, machine), { change: onTasks([task.id], (t) => ({ ...t, state: "queued" })) });
-}
-
-// deleteTasks takes tasks out of sight at once, and deletes them once there is no undoing it.
-export function deleteTasks(ids: string[], says: string, undone?: () => void) {
-  undoable(says, () => Promise.all(ids.map((id) => api(`/tasks/${id}/delete`, {}))), { change: onTasks(ids, () => undefined), undone });
 }

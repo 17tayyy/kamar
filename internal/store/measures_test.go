@@ -4,9 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -122,21 +120,6 @@ func TestWhatKamarPutsInWordsIsKeptByWhatTheUserAsked(t *testing.T) {
 		if rd := m.Rounds[2]; rd.Why != WhyDecisions || rd.Said != want {
 			t.Errorf("of %q, after what kamar decided alone, it keeps %q for %q, not %q", told, rd.Said, rd.Why, want)
 		}
-	}
-}
-
-// The app writes these before what the user says.
-func TestTheIntrosAreThoseOfTheApp(t *testing.T) {
-	texts, err := os.ReadFile("../../ui/src/strings/work.ts")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var app []string
-	for _, m := range regexp.MustCompile(`"(?:review|findings)\.intro": "(.+)",`).FindAllSubmatch(texts, -1) {
-		app = append(app, string(m[1]))
-	}
-	if slices.Sort(app); len(app) == 0 || !slices.Equal(app, slices.Sorted(slices.Values(intros))) {
-		t.Errorf("the app writes %q and not %q", app, intros)
 	}
 }
 
