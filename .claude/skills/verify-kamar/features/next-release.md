@@ -19,8 +19,8 @@ the release while preparing it; another that tries gets told who holds it and si
   answers that there is no release to prepare. kamar's repository takes the version kamar runs (`main.release`, so
   the launch's `VERSION`), since its update installed it or since kamar serve started; another repository takes the
   newest commit of its main branch whose CI passed (`ci.green`, which kamar reads from GitHub: with `launch --github`).
-- The app has no page for it since the redesign of December 2026: `/releases/next/<owner>/<name>` opens `/pulls`, or
-  «To release» in [the history](./new-history.md) with the new app on, and the Inbox makes no release wait nor notice.
+- In the app, `/releases/next/<owner>/<name>` opens «To release» in [the history](./history.md), and the board makes no
+  release wait nor notice.
 
 ## How to get to it (user POV)
 

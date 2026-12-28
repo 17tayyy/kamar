@@ -6,8 +6,7 @@ nothing for the user to approve. Undoing the correction brings the note back as 
 against those words: not a task that started before, nor the reviewer of the notes, nor the librarian, which never
 archives the note. A note the user forgets leaves the brain with the links others had to it, and is not learned again
 by that name or another, until the user recovers it. The user may also teach kamar something, which is a note at once and
-holds the same way. The new app has the buttons for all of it but recovering ([new-brain.md](./new-brain.md)); this is
-the API under them.
+holds the same way. The app has the buttons for all of it ([brain.md](./brain.md)); this is the API under them.
 
 ## Sub-features
 
