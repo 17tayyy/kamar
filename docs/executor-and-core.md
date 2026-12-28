@@ -566,7 +566,9 @@ Each is one task, in this order. None depends on the steps of the first plan. Th
      them. The settings offer no model nor effort for those two, nor for `fix_notes` with `brain` off nor `librarian`
      with its own. `learn` stays in both, as the text of a pull request is written with it, `RunDescribe`
      (`internal/factory/runs.go`): with `brain` off its name and its figures speak of that text, and of no note.
-     `strange` stays in the settings, as it also reads a new repository, `RunDetect` (`internal/factory/runs.go`).
+     `agents.strange.model` and `agents.strange.effort` stay in the settings, as that agent also reads a new repository,
+     `RunDetect` (`internal/factory/runs.go`). `strange.model` and `strange.effort` (`internal/settings/options.go`) are
+     other settings, of the brain's agents, and go with `brain`.
 
    The texts of the settings are the server's: `rowsOf` (`ui/src/app/settingsRows.ts`) draws those of `Options`
    (`internal/settings/options.go`) and `agentTexts` (`internal/settings/agents.go`), which `settingsSeen.setting`
@@ -574,11 +576,12 @@ Each is one task, in this order. None depends on the steps of the first plan. Th
    `get_settings`. So this catalogue says which module each setting is of: with it off, neither the window nor the tool
    gives the setting, but for the one that turns the module on, and `set_setting` answers which module that is. The
    settings of the core whose texts speak of modules stay, and name only those that are on, in both languages. They are
-   the model and the effort of `strange`, today of «the notes of a release and the reading of a new repository»; those
-   of `learn`, with what a piece of work learned; `strange.language`, with the briefs, the notes and the pages of the
-   releases; `strange.zone`, with the librarian and the scheduled tasks; `notify.off`, with the releases and the guards;
-   `notify.on.pull`, with the decisions of a brief; and `notify.on.report`, with the scheduled tasks and the guards. The
-   texts the app has of its own beside them go the same way, such as the names of the groups of `rowsOf`.
+   `agents.strange.model` and `agents.strange.effort`, today of «the notes of a release and the reading of a new
+   repository»; those of `agents.learn`, with what a piece of work learned; `strange.language`, with the briefs, the
+   notes and the pages of the releases; `strange.zone`, with the librarian and the scheduled tasks; `notify.off`, with
+   the releases and the guards; `notify.on.pull`, with the decisions of a brief; and `notify.on.report`, with the
+   scheduled tasks and the guards. The texts the app has of its own beside them go the same way, such as the names of
+   the groups of `rowsOf`.
 
    What already happened keeps its name, whatever is on: where a task came from, in `From` (`ui/src/app/WorkParts.tsx`);
    the runs of its session, in `TaskSession` (`ui/src/components/work/TaskSession.tsx`); the releases, the failures a
@@ -597,8 +600,9 @@ Each is one task, in this order. None depends on the steps of the first plan. Th
    `briefs` off, the panels of an open and of a merged pull request, with a brief from before and with none, that of its
    task, the board with a decision from before, and the settings of the agents and of a repository; with `brain` off,
    the panel of a task that learned notes, the search and the figures, with weeks from before that paid for them; with
-   `librarian` off alone, its model; and with `briefs` and `releases` off, the model and the effort of `strange`, which
-   are offered and speak only of reading a new repository. And with all on each is as today.
+   `librarian` off alone, its model; and with `briefs` and `releases` off, `agents.strange.model` and
+   `agents.strange.effort`, which are offered and speak only of reading a new repository. And with all on each is as
+   today.
 4. **Take the tools, the routes and the sections of a module away with it.** Those of `desktop_app` too,
    `Server.desktopApp` and `Server.downloadDesktopApp` (`internal/api/api.go`), which is all there is to turn off of it.
    *Done when* with every module off `tools/list` gives the 40 tools of the core, a tool or a route of one that is off
