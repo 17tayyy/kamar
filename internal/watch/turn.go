@@ -26,7 +26,7 @@ import (
 // BaseTurn is the flag that keeps, by repository and base, the number of the pull request whose turn it is to catch up.
 func BaseTurn(name, base string) string { return "base-turn:" + name + "@" + base }
 
-// baseWaits starts the flags that keep, by pull request, what it has to catch up with, as a behind.
+// baseWaits starts the flags that keep, by pull request, what it has to catch up with, as a lagging.
 const baseWaits = "base-wait:"
 
 // BaseWait is the flag that keeps what a pull request has to catch up with, from when kamar sees it until its task
@@ -54,8 +54,8 @@ type Waiting struct {
 	Computer string `json:"computer,omitempty"`
 }
 
-// behind is a pull request that has to catch up, with what its task is told once its turn comes.
-type behind struct {
+// lagging is a pull request that has to catch up, with what its task is told once its turn comes.
+type lagging struct {
 	Waiting
 	Head string `json:"head"`
 	// Tip is the base's head: as GitHub has it when they conflict, and the one the gates failed on when it breaks.
@@ -97,19 +97,19 @@ func GoFirst(s *store.Store, name string, number int) (bool, error) {
 }
 
 // placedAs has b wait where was did, until the turn is given again.
-func (b *behind) placedAs(was behind) {
+func (b *lagging) placedAs(was lagging) {
 	b.Behind, b.Turn, b.Computer = was.Behind, was.Turn, was.Computer
 }
 
-func behindOf(s *store.Store, name string, number int) (behind, bool) {
+func behindOf(s *store.Store, name string, number int) (lagging, bool) {
 	raw, _, _ := s.Flag(BaseWait(name, number))
-	var b behind
+	var b lagging
 	return b, raw != "" && json.Unmarshal([]byte(raw), &b) == nil
 }
 
 // keepBehind keeps b as what a pull request has to catch up with, or that it has nothing to with nil. It writes only
 // what changes, with turns held.
-func (w *Watcher) keepBehind(name string, number int, b *behind) error {
+func (w *Watcher) keepBehind(name string, number int, b *lagging) error {
 	raw := ""
 	if b != nil {
 		data, err := json.Marshal(b)
@@ -176,7 +176,7 @@ func (w *Watcher) catchUp(ctx context.Context, r config.Repo, client github.Clie
 // the same conflict there, waits for the user instead.
 func (w *Watcher) lookAtBase(ctx context.Context, r config.Repo, client github.Client, gr github.Repo, p store.Pull) error {
 	name, number := gr.String(), p.Pull.Number
-	keep := func(b *behind) error {
+	keep := func(b *lagging) error {
 		w.turns.Lock()
 		defer w.turns.Unlock()
 		if was, ok := behindOf(w.Store, name, number); ok && b != nil {
@@ -269,7 +269,7 @@ func (w *Watcher) lookAtBase(ctx context.Context, r config.Repo, client github.C
 		w.say("%s#%d conflicts with %s again: task %s waits for you", repo.Name(t.Source), number, p.Pull.Base, t.ID)
 		return keep(nil)
 	}
-	return keep(&behind{Waiting: Waiting{Base: p.Pull.Base}, Head: st.HeadSHA, Tip: st.BaseSHA})
+	return keep(&lagging{Waiting: Waiting{Base: p.Pull.Base}, Head: st.HeadSHA, Tip: st.BaseSHA})
 }
 
 // checkAgain has the gates of a pull request run again on it merged into its base, for the merges since then: what they
@@ -316,7 +316,7 @@ func (w *Watcher) settled(ctx context.Context, r config.Repo, gr github.Repo, to
 type inLine struct {
 	pull store.Pull
 	task store.Task
-	behind
+	lagging
 	// first is when the user asked to merge it, alone that kamar merges it with nobody asking once it is up to date,
 	// approved that its reviewer approved it and since when.
 	first    string
@@ -458,7 +458,7 @@ func (w *Watcher) giveTurn(ctx context.Context, r config.Repo, client github.Cli
 		if l.off {
 			l.Computer = l.task.NextMachine()
 		}
-		if err := w.keepBehind(name, number, &l.behind); err != nil {
+		if err := w.keepBehind(name, number, &l.lagging); err != nil {
 			return err
 		}
 		if !waited && before != 0 {
@@ -503,7 +503,7 @@ func (w *Watcher) off(machines []store.Machine, t store.Task) bool {
 // asked for is taken back with its try, and it keeps and returns what the pull request has to catch up with, to wait in
 // the line again; one the user asked for stays in the queue. It says whether the turn passes on: not when the round began
 // meanwhile.
-func (w *Watcher) takeBack(name string, l inLine) (*behind, bool, error) {
+func (w *Watcher) takeBack(name string, l inLine) (*lagging, bool, error) {
 	p, t := l.pull, l.task
 	breaks := reason.Tells(t.Reply, reason.BaseBroke)
 	if !breaks && !reason.Tells(t.Reply, reason.BaseConflicts) {
@@ -517,7 +517,7 @@ func (w *Watcher) takeBack(name string, l inLine) (*behind, bool, error) {
 		// Queued before kamar kept when it had ended.
 		return nil, true, nil
 	}
-	b := behind{Waiting: Waiting{Base: p.Pull.Base, Breaks: breaks}, Head: head, Tip: tip}
+	b := lagging{Waiting: Waiting{Base: p.Pull.Base, Breaks: breaks}, Head: head, Tip: tip}
 	if breaks {
 		// Which merge broke it is no longer kept: any since it was opened may have.
 		b.Reply, b.Since = t.Reply, p.Pull.Created
@@ -572,8 +572,8 @@ func (w *Watcher) unsure(name string, l inLine) bool {
 }
 
 // placeOf is a pull request with what orders it in the line.
-func (w *Watcher) placeOf(r config.Repo, name string, p store.Pull, t store.Task, b behind, off bool) inLine {
-	l := inLine{pull: p, task: t, behind: b, since: t.Finished, off: off}
+func (w *Watcher) placeOf(r config.Repo, name string, p store.Pull, t store.Task, b lagging, off bool) inLine {
+	l := inLine{pull: p, task: t, lagging: b, since: t.Finished, off: off}
 	l.first, _, _ = w.Store.Flag(BaseFirst(name, p.Pull.Number))
 	var rep factory.Report
 	if json.Unmarshal(t.Outlined(), &rep) == nil {
@@ -637,7 +637,7 @@ func (w *Watcher) release(name, base string, number int) error {
 
 // brokenBy keeps, once the gates of a pull request ran on it merged into its base, that the base breaks it, with b, or
 // that it does not, with nil: then a round that was to fix it did, and what breaks it next is new.
-func (w *Watcher) brokenBy(name string, p store.Pull, b *behind) error {
+func (w *Watcher) brokenBy(name string, p store.Pull, b *lagging) error {
 	w.turns.Lock()
 	defer w.turns.Unlock()
 	was, waited := behindOf(w.Store, name, p.Pull.Number)

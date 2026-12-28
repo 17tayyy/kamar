@@ -27,6 +27,13 @@ func (h *Hub) Publish(e Event) {
 	}
 }
 
+// heard says whether anyone listens.
+func (h *Hub) heard() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.subs) > 0
+}
+
 // Subscribe listens for events until stop is called.
 func (h *Hub) Subscribe() (events <-chan Event, stop func()) {
 	c := make(chan Event, 256)

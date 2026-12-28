@@ -56,6 +56,34 @@ func TestSeedFillsAnEmptyDataFolder(t *testing.T) {
 			}
 		}
 	}
+	// The factory keeps a question apart from what the agent said before it, or the app shows it twice.
+	all, err := s.List(1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked := 0
+	for _, line := range all {
+		task, err := s.Get(line.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r factory.Report
+		if len(task.Report) == 0 || json.Unmarshal(task.Report, &r) != nil {
+			continue
+		}
+		for _, rd := range r.Rounds {
+			if rd.Asked == "" {
+				continue
+			}
+			asked++
+			if strings.Contains(rd.Agent.Text, "QUESTION FOR THE USER") || strings.Contains(rd.Agent.Text, rd.Asked) {
+				t.Errorf("round %d of %s says its question again in what its agent said: %q", rd.Number, task.ID, rd.Agent.Text)
+			}
+		}
+	}
+	if asked < 2 {
+		t.Errorf("%d seeded rounds ask something, want the one that waits and the one answered", asked)
+	}
 	if asks, _ := s.Get(got.Tasks["asks"]); asks.Machine != "laptop" {
 		t.Errorf("the task that asks ran on %q", asks.Machine)
 	}
@@ -355,7 +383,7 @@ func TestTheSeededNotesServeAsTrustMeasuresThem(t *testing.T) {
 	}
 	demo := rep.Brain[0]
 	if demo.Tasks != 5 || len(demo.Received) != 3 || demo.Received[0].Path != got.Decision || demo.Received[0].Tasks != 5 ||
-		len(demo.Unused) != 3 || len(demo.Repeated) != 1 || demo.Repeated[0].Task != got.Tasks["minors"] ||
+		len(demo.Unused) != 2 || len(demo.Repeated) != 1 || demo.Repeated[0].Task != got.Tasks["minors"] ||
 		demo.Reads.Total != 8 || demo.Reads.Prompted != 3 || !demo.Repeated[0].Named {
 		t.Errorf("the shelf demo = %+v", demo)
 	}

@@ -37,18 +37,12 @@
     { "source": "/src/web2", "repo": "acme/web", "state": "failed", "at": "2026-11-20T12:00:00Z" },
     { "source": "/src/web3", "repo": "acme/web", "state": "detecting", "at": "2026-11-20T12:00:00Z" }
   ],
-  "chats": [
-    { "id": "c1", "state": "waiting", "asks": { "request": "r1" } },
-    { "id": "c2", "state": "waiting" },
-    { "id": "c3", "state": "answering" }
-  ],
   "keys": [
     "ask:t1:Which one?",
     "ask:t2:API_KEY",
     "task:t3:2026-11-20T10:00:00Z",
     "scheduled:t7",
     "proposal:p1",
-    "chat:c1:r1",
     "decisions:acme/api#8:q1,q2",
     "setup:/src/api:2026-11-20T10:00:00Z",
     "setup:/src/web:2026-11-20T11:00:00Z",

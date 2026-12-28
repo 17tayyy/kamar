@@ -43,12 +43,12 @@ func init() {
 			"and of the tasks it ran in, how many ended, were approved at the first round (first_pass) and their rounds. With " +
 			"brain, whether the notes of the user's brain serve, by shelf: the notes most tasks of the weeks received " +
 			"(in the block their prompt began with or from the hook on files), those no task received in the last " +
-			"unused_weeks weeks, the findings of the reviewer that repeat a note their task had received (a sign the note " +
+			"unused_weeks weeks, but the newer ones and those only for the user's sessions, the findings of the reviewer that repeat a note their task had received (a sign the note " +
 			"does not do and a rule should), and of the notes the user's sessions read, how each had reached the session: " +
 			"the hook of the user's messages (prompt), the hook on files (file), a search (search), the shelf's index " +
 			"(index) or none of these (other). And each note's utility, what tasks and sessions did with it, the older the " +
 			"less (half every half_life_weeks): the notes that serve best (serving), those a task said confused it lately " +
-			"(confusing, with why), and those given to ignored_after tasks or more that nobody read or used (ignored). " +
+			"(confusing, with why), and those given to ignored_after tasks or more that helped none of them, though a session may have read them (ignored). " +
 			"It archives nothing: it is for deciding.",
 		InputSchema: object(nil, map[string]any{
 			"project": str(projArg),
@@ -231,10 +231,48 @@ func (s *Server) brainUse(ctx context.Context, ins []metrics.Input, repo string,
 			}
 		}
 	}
-	utility, err := noteuse.Load(s.Store, use, now)
+	versions, err := memory.Brain{Store: s.Store}.NoteVersions(0)
 	if err != nil {
 		return nil, err
 	}
-	return metrics.BrainUse(ins, metrics.BrainIn{Files: files, Reads: reads, Shelves: shelves, Since: since, Now: now,
-		UnusedWeeks: use.Weeks(), RepeatScore: use.Score(), Utility: utility, IgnoredAfter: use.Ignored()}), nil
+	lives := memory.LivesOf(versions)
+	utility, marks, err := s.served(lives, use, now)
+	if err != nil {
+		return nil, err
+	}
+	lately, err := metrics.Lately(s.Store, lives, metrics.UnusedSince(now, use.Weeks()), now)
+	if err != nil {
+		return nil, err
+	}
+	return metrics.BrainUse(ins, metrics.BrainIn{Files: files, Reads: reads, Shelves: shelves, Since: since, Now: now, Lives: lives, Lately: lately,
+		UnusedWeeks: use.Weeks(), RepeatScore: use.Score(), Utility: utility, Marks: marks, IgnoredAfter: use.Ignored()}), nil
+}
+
+// served is the utility of the notes that are in the brain and the marks the tasks left on them, those left where a note
+// was before counting for where it is now.
+func (s *Server) served(lives *memory.Lives, use config.NoteUse, now time.Time) (map[string]*noteuse.Utility, map[string][]store.NoteMark, error) {
+	if err := noteuse.Refresh(s.Store, use.Score()); err != nil {
+		return nil, nil, err
+	}
+	marks, err := s.Store.NoteMarks(time.Time{})
+	if err != nil {
+		return nil, nil, err
+	}
+	reads, err := s.Store.NoteReads(noteuse.Since(now, use.HalfLife()))
+	if err != nil {
+		return nil, nil, err
+	}
+	of := map[string][]store.NoteMark{}
+	for i, m := range marks {
+		if life := lives.At(m.Path, m.At); life != nil && !life.Gone {
+			marks[i].Path = life.Path
+			of[life.Path] = append(of[life.Path], marks[i])
+		}
+	}
+	for i, r := range reads {
+		if life := lives.At(r.Path, r.At); life != nil && !life.Gone {
+			reads[i].Path = life.Path
+		}
+	}
+	return noteuse.Of(marks, reads, now, use.HalfLife()), of, nil
 }

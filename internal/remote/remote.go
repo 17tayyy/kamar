@@ -44,8 +44,6 @@ type Client struct {
 	HTTP         *http.Client
 	// Session is the Claude Code session the requests come from, when they do.
 	Session string
-	// Chat says that session is the agent of a conversation of kamar's app.
-	Chat bool
 	// ForTask, when set, is the task whose agent makes the requests, which gets the tools of its pages alone.
 	ForTask string
 }
@@ -80,9 +78,6 @@ func (c Client) sign(req *http.Request) {
 	if c.Session != "" {
 		req.Header.Set(mcp.SessionHeader, c.Session)
 	}
-	if c.Chat {
-		req.Header.Set(mcp.ChatHeader, "1")
-	}
 	if c.ForTask != "" {
 		req.Header.Set(mcp.TaskHeader, c.ForTask)
 	}
@@ -102,7 +97,6 @@ func (c Client) do(ctx context.Context, method, path, ctype string, body []byte,
 		return 0, err
 	}
 	defer res.Body.Close()
-	// The files of a message to a conversation come in the answer to a poll, whole.
 	data, err := io.ReadAll(io.LimitReader(res.Body, 64<<20))
 	if err != nil {
 		return res.StatusCode, err
@@ -179,6 +173,33 @@ func (c Client) Claim(ctx context.Context, a Ask) (Claimed, error) {
 	return out, err
 }
 
+// PauseMachine pauses the computer called machine on the server, stopping the tasks it runs or not, until until, or
+// until it is resumed when that is zero; ResumeMachine ends its pause. Both return what kamar says of it.
+func (c Client) PauseMachine(ctx context.Context, machine string, stop bool, until time.Time) (string, error) {
+	in := map[string]any{"machine": machine, "stop": stop}
+	if !until.IsZero() {
+		in["until"] = until.Format(time.RFC3339)
+	}
+	return c.machineNote(ctx, "/api/machines/pause", in)
+}
+
+func (c Client) ResumeMachine(ctx context.Context, machine string) (string, error) {
+	return c.machineNote(ctx, "/api/machines/resume", map[string]any{"machine": machine})
+}
+
+func (c Client) machineNote(ctx context.Context, path string, in any) (string, error) {
+	var out struct {
+		Note string `json:"note"`
+	}
+	err := c.post(ctx, path, in, &out)
+	return out.Note, err
+}
+
+// TellSetup tells the server how the setup of a worktree this computer keeps ready goes.
+func (c Client) TellSetup(ctx context.Context, r factory.SetupReport) error {
+	return c.post(ctx, "/api/worker/setup", r, nil)
+}
+
 // ReadyCut tells the server of the requests kamar cut here while it made a worktree of one of its repositories ready.
 func (c Client) ReadyCut(ctx context.Context, source string, leaks []secretproxy.Leak) error {
 	return c.post(ctx, "/api/worker/ready-cut", map[string]any{"source": source, "leaks": leaks}, nil)
@@ -201,6 +222,8 @@ type BrainChange struct {
 	Path    string `json:"path"`
 	Sha     string `json:"sha"`
 	Content []byte `json:"content"`
+	// Said is the change with which the user corrected the note or had it forgotten, 0 when they did not.
+	Said int64 `json:"said"`
 }
 
 // BrainUpload is a file of the brain this computer changed, over the version it last had of it.
@@ -225,6 +248,19 @@ func (c Client) BrainChanges(ctx context.Context, since int64) (BrainPage, error
 	var out BrainPage
 	_, err := c.do(ctx, http.MethodGet, "/api/brain/changes?since="+strconv.FormatInt(since, 10), "", nil, &out)
 	return out, err
+}
+
+// BrainVersion asks for what a file of the brain said at a version, none when the server does not have it, or is too old
+// to be asked.
+func (c Client) BrainVersion(ctx context.Context, path, sha string) ([]byte, error) {
+	var out struct {
+		Content []byte `json:"content"`
+	}
+	code, err := c.do(ctx, http.MethodGet, "/api/brain/version?"+url.Values{"path": {path}, "sha": {sha}}.Encode(), "", nil, &out)
+	if code == http.StatusNotFound {
+		return nil, nil
+	}
+	return out.Content, err
 }
 
 // BrainPush sends what this computer changed in its copy of the brain.
@@ -328,6 +364,26 @@ func (c Client) TaskOverlaps(ctx context.Context, task string, public bool) ([]f
 	}
 	_, err := c.do(ctx, http.MethodGet, path, "", nil, &out)
 	return out.Overlaps, err
+}
+
+// TaskCapture reads a capture of a task from the server.
+func (c Client) TaskCapture(ctx context.Context, task, id string) (io.ReadCloser, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(c.Server, "/")+"/api/worker/tasks/"+url.PathEscape(task)+"/captures/"+url.PathEscape(id), nil)
+	if err != nil {
+		return nil, err
+	}
+	c.sign(req)
+	hc := c.client()
+	hc.Timeout = 5 * time.Minute
+	res, err := hc.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if res.StatusCode != http.StatusOK {
+		res.Body.Close()
+		return nil, fmt.Errorf("the server answered %s", res.Status)
+	}
+	return res.Body, nil
 }
 
 // Download writes the server's own kamar to path, checked against the sum the server gives, and returns its version.
@@ -531,13 +587,18 @@ func (r Recorder) Checked(id int64, result *factory.MergeChecked, failure string
 	})
 }
 
+// StopAsked says whether someone asked to stop the task, with queue.ErrPaused when it was the pause of this computer.
 func (r Recorder) StopAsked(id string) (bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	var out struct {
-		Stop bool `json:"stop"`
+		Stop   bool `json:"stop"`
+		Paused bool `json:"paused"`
 	}
 	_, err := r.Client.do(ctx, http.MethodGet, "/api/worker/tasks/"+url.PathEscape(id)+"/stop", "", nil, &out)
+	if err == nil && out.Paused {
+		return true, queue.ErrPaused
+	}
 	return out.Stop, err
 }
 

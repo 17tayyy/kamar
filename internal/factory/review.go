@@ -36,7 +36,10 @@ func (f Finding) Blocks() bool { return f.Severity == "blocker" || f.Severity ==
 
 // lacking is what a round still lacks, for why a task stopped: ": " and the first of it in a line, cut short, with how
 // many more; nothing when it lacks nothing.
-func lacking(items []string) string {
+func lacking(items []string) string { return lackingIn(items, false) }
+
+// lackingIn is lacking in Spanish when es says so, as items are.
+func lackingIn(items []string, es bool) string {
 	if len(items) == 0 {
 		return ""
 	}
@@ -45,7 +48,7 @@ func lacking(items []string) string {
 		first = string(r[:160]) + "…"
 	}
 	if len(items) > 1 {
-		first += fmt.Sprintf(" (and %d more)", len(items)-1)
+		first += fmt.Sprintf(pick(es, " (and %d more)", " (y %d más)"), len(items)-1)
 	}
 	return ": " + first
 }
@@ -173,7 +176,7 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 		given += "\nThe agent did not say how it tried the change beyond the checks. When the change could break something the " +
 			"checks do not reach, say so as a finding.\n"
 	}
-	given += shortcutsPrompt(round.Shortcuts)
+	given += shortcutsPrompt(round.Shortcuts) + t.capturesNote()
 	var dirs []string
 	dir := EvidenceDir(f.Data, id, n)
 	if round.Tried {
@@ -190,7 +193,7 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 		v.Decisions = append(v.Decisions, d.Name)
 	}
 	v.Agent, v.Log, err = f.run(ctx, t, id, runName(RunReview, n), agent.Spec{
-		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: reviewSchema, Dirs: dirs,
+		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: reviewSchema, Dirs: t.withCaptures(dirs),
 		Trusted: true,
 	}, w)
 	tampered, rerr := undoChanges(ctx, w, head)

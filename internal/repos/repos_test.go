@@ -57,3 +57,25 @@ func TestAFolderIsKeptWithTheRepositoryOnGitHubItsOriginWasOf(t *testing.T) {
 		t.Errorf("NoteGitHub again = %v, %v", noted, err)
 	}
 }
+
+func TestARepositoryMovedLeavesNoEmptyProject(t *testing.T) {
+	c := config.Config{
+		Repos:    []config.Repo{{Source: "/code/api"}, {Source: "/code/web"}, {Source: "/code/shop", Project: "web"}},
+		Projects: []config.Project{{Name: "api", Author: "Ada <ada@example.com>"}, {Name: "web", Author: "Bo <bo@example.com>"}},
+	}
+	move := func(source, to string) {
+		t.Helper()
+		if err := (Edit{Source: source, Project: &to}).Apply(&c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	move("/code/api", "api")
+	move("/code/shop", "shop")
+	if len(c.Projects) != 2 {
+		t.Errorf("each still has a repository, and the projects are %+v", c.Projects)
+	}
+	move("/code/api", "web")
+	if len(c.Projects) != 1 || c.Projects[0].Name != "web" {
+		t.Errorf("api has none left, and the projects are %+v", c.Projects)
+	}
+}

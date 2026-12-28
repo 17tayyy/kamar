@@ -3,35 +3,46 @@ package api
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/repos"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 // inboxReads is what the inbox reads of kamar to know what waits for the user, as its API gives it: the status, the
-// open pull requests, the decisions of pull requests, the setups proposed and the conversations. The app counts the
-// same in ui/src/data/waits.ts, and testdata/waits.json holds the two to the same keys.
+// open pull requests, the decisions of pull requests and the setups proposed.
 type inboxReads struct {
 	Status      statusRead      `json:"status"`
 	Open        []pullRead      `json:"open"`
 	Decisions   []pullQuestions `json:"decisions"`
 	Suggestions []setupRead     `json:"suggestions"`
-	Chats       []chatRead      `json:"chats"`
 }
 
 type statusRead struct {
-	Waiting   []taskRead `json:"waiting_for_user"`
-	Ended     []taskRead `json:"ended_last_day"`
-	Asking    []taskRead `json:"asking_ok"`
-	Proposals []struct {
-		ID    string `json:"id"`
-		Items []struct {
-			Kind string `json:"kind"`
-		} `json:"items"`
-	} `json:"proposals_waiting"`
-	Repos []struct {
-		Repo string `json:"repo"`
-	} `json:"repos"`
+	Waiting   []taskRead     `json:"waiting_for_user"`
+	Ended     []taskRead     `json:"ended_last_day"`
+	Asking    []taskRead     `json:"asking_ok"`
+	Proposals []proposalRead `json:"proposals_waiting"`
+	Repos     []repoRead     `json:"repos"`
+}
+
+type repoRead struct {
+	Repo string `json:"repo"`
+}
+
+type proposalRead struct {
+	ID    string     `json:"id"`
+	Items []itemRead `json:"items"`
+	// why and at, and what each item says, are only for the board.
+	why string
+	at  time.Time
+}
+
+type itemRead struct {
+	Kind string `json:"kind"`
+	repo string
+	task string
 }
 
 type taskRead struct {
@@ -49,7 +60,9 @@ type pullRead struct {
 	Additions int    `json:"additions"`
 	Deletions int    `json:"deletions"`
 	// WaitsTurn is set while kamar has yet to have its task bring it up to date with its base: it is not the user's.
-	WaitsTurn *struct{} `json:"waits_turn"`
+	WaitsTurn *watch.Waiting `json:"waits_turn"`
+	// task is the one that opened it, only for the board.
+	task string
 }
 
 type setupRead struct {
@@ -60,71 +73,128 @@ type setupRead struct {
 	At      string `json:"at"`
 }
 
-type chatRead struct {
-	ID    string   `json:"id"`
-	State string   `json:"state"`
-	Asks  *askRead `json:"asks"`
+// wait is one thing that waits for the user: its key, its kind, and where it is in what
+// inboxReads has of that kind.
+type wait struct {
+	key  string
+	kind waitKind
+	at   int
 }
 
-type askRead struct {
-	Request string `json:"request"`
+type waitKind string
+
+const (
+	waitAsk       waitKind = "ask"
+	waitTask      waitKind = "task"
+	waitScheduled waitKind = "scheduled"
+	waitProposal  waitKind = "proposal"
+	waitDecisions waitKind = "decisions"
+	waitSetup     waitKind = "setup"
+	waitPull      waitKind = "pull"
+)
+
+// workOf is the work a wait is of: its task, or a pull request no task of kamar's opened; none for a proposal or a setup.
+func (in inboxReads) workOf(w wait) string {
+	task, pull := "", ""
+	switch w.kind {
+	case waitAsk:
+		task = in.Status.Waiting[w.at].ID
+	case waitScheduled:
+		task = in.Status.Asking[w.at].ID
+	case waitDecisions:
+		task, pull = in.Decisions[w.at].Task, in.Decisions[w.at].Pull
+	case waitPull:
+		task, pull = in.Open[w.at].task, in.Open[w.at].Pull
+	}
+	if task != "" {
+		return task
+	}
+	return strings.ToLower(pull)
 }
 
-// keys are the inbox's keys of what waits for the user, those the user marks it with.
-func (in inboxReads) keys() []string {
+// byWork puts together what waits of the same work, such as a question and the pull request of its task: the board has
+// it in one card, and the frame counts it once.
+func (in inboxReads) byWork(all []wait) [][]wait {
+	var out [][]wait
+	at := map[string]int{}
+	for _, w := range all {
+		work := in.workOf(w)
+		if i, ok := at[work]; ok && work != "" {
+			out[i] = append(out[i], w)
+			continue
+		}
+		at[work] = len(out)
+		out = append(out, []wait{w})
+	}
+	return out
+}
+
+func (in inboxReads) waits() []wait {
 	known := map[string]bool{}
 	for _, r := range in.Status.Repos {
 		known[strings.ToLower(r.Repo)] = true
 	}
 	kept := func(name string) bool { return name == "" || known[strings.ToLower(name)] }
-	var keys []string
-	for _, t := range in.Status.Waiting {
+	var out []wait
+	add := func(kind waitKind, at int, key string) { out = append(out, wait{key, kind, at}) }
+	for i, t := range in.Status.Waiting {
 		if t.State == string(store.Waiting) && kept(t.Repo) {
 			what := t.Question
 			if what == "" {
 				what = t.Secret
 			}
-			keys = append(keys, "ask:"+t.ID+":"+what)
+			add(waitAsk, i, "ask:"+t.ID+":"+what)
 		}
 	}
-	for _, t := range in.Status.Ended {
+	for i, t := range in.Status.Ended {
 		if t.State == string(store.NeedsHuman) && kept(t.Repo) {
-			keys = append(keys, "task:"+t.ID+":"+t.Ended)
+			add(waitTask, i, "task:"+t.ID+":"+t.Ended)
 		}
 	}
-	for _, t := range in.Status.Asking {
+	for i, t := range in.Status.Asking {
 		if kept(t.Repo) {
-			keys = append(keys, "scheduled:"+t.ID)
+			add(waitScheduled, i, "scheduled:"+t.ID)
 		}
 	}
-	for _, p := range in.Status.Proposals {
+	for i, p := range in.Status.Proposals {
 		// One that only has notes for the brain is kamar's to decide.
 		for _, it := range p.Items {
 			if it.Kind != store.ItemNote {
-				keys = append(keys, "proposal:"+p.ID)
+				add(waitProposal, i, "proposal:"+p.ID)
 				break
 			}
 		}
 	}
-	for _, c := range in.Chats {
-		if c.State == string(store.ChatWaiting) && c.Asks != nil {
-			keys = append(keys, "chat:"+c.ID+":"+c.Asks.Request)
-		}
-	}
-	for _, pq := range in.Decisions {
+	for i, pq := range in.Decisions {
 		if kept(pq.Repo) {
-			keys = append(keys, decisionsKey(pq))
+			add(waitDecisions, i, decisionsKey(pq))
 		}
 	}
-	for _, sg := range in.Suggestions {
+	for i, sg := range in.Suggestions {
 		if (repos.Suggestion{State: sg.State, Blocked: sg.Blocked}).Waits() && kept(sg.Repo) {
-			keys = append(keys, "setup:"+sg.Source+":"+sg.At)
+			add(waitSetup, i, "setup:"+sg.Source+":"+sg.At)
 		}
 	}
-	for _, p := range in.Open {
+	for i, p := range in.Open {
 		if name, _, _ := strings.Cut(p.Pull, "#"); kept(name) && p.WaitsTurn == nil {
-			keys = append(keys, fmt.Sprintf("pull:%s:%d:%d:%s", p.Pull, p.Additions, p.Deletions, p.State))
+			add(waitPull, i, p.key())
 		}
 	}
-	return keys
+	return out
+}
+
+func (p pullRead) key() string {
+	return fmt.Sprintf("pull:%s:%d:%d:%s", p.Pull, p.Additions, p.Deletions, p.State)
+}
+
+// turns are the pull requests that wait for their turn to catch up with their base, and not for the user: the board has
+// them under those that do.
+func (in inboxReads) turns() []wait {
+	var out []wait
+	for i, p := range in.Open {
+		if p.WaitsTurn != nil {
+			out = append(out, wait{p.key(), waitPull, i})
+		}
+	}
+	return out
 }

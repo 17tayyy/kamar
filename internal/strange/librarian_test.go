@@ -34,7 +34,10 @@ grep -q "look like they are on one subject" "$S/prompt-$n" && kind=merge
 grep -q "The note below tells how work stood" "$S/prompt-$n" && kind=state
 grep -q "found what follows" "$S/prompt-$n" && kind=fix
 grep -q "Kamar proposes the changes below" "$S/prompt-$n" && kind=review
+grep -q "The user corrected a note of their brain" "$S/prompt-$n" && kind=rewrite
+grep -q "The user taught their brain something" "$S/prompt-$n" && kind=order
 echo $kind >> "$S/kinds"
+while [ -f "$S/hold" ]; do sleep 0.05; done
 if [ ! -f "$S/answer-$kind" ]; then
   printf '%s\n' '{"type":"result","subtype":"error","is_error":true,"result":"no answer","session_id":"k"}'
   exit 0

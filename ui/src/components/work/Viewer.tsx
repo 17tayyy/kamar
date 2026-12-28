@@ -238,7 +238,7 @@ export function Viewer({ items, start, url, onClose }: { items: Media[]; start: 
       style={{ "--vw-fade": fade } as CSSProperties}
     >
       <div className="flex items-center gap-2 h-13 pr-2.5 pl-4 py-0 flex-none max-md:pr-1 max-md:pl-3.5 max-md:py-0">
-        <div className="flex items-baseline gap-2.5 min-w-0 flex-1 text-sm" aria-live="polite">
+        <div className="flex items-baseline gap-2.5 min-w-0 flex-1 text-app" aria-live="polite">
           <span className="flex-none tabular-nums font-medium">
             {i + 1} / {n}
           </span>
@@ -247,7 +247,7 @@ export function Viewer({ items, start, url, onClose }: { items: Media[]; start: 
           </span>
         </div>
         <a
-          className="inline-flex items-center gap-1.5 h-8 px-2.5 py-0 rounded-lg text-[rgb(244_244_245_/_0.82)] text-xs no-underline hover:bg-[rgb(255_255_255_/_0.1)] hover:text-[#fff] focus-visible:[outline-offset:1px] max-md:[&_span]:hidden max-md:w-10 max-md:h-10 max-md:justify-center max-md:p-0"
+          className="inline-flex items-center gap-1.5 h-8 px-2.5 py-0 rounded-app-row text-[rgb(244_244_245_/_0.82)] text-app-sm no-underline hover:bg-[rgb(255_255_255_/_0.1)] hover:text-[#fff] focus-visible:[outline-offset:1px] max-md:[&_span]:hidden max-md:w-10 max-md:h-10 max-md:justify-center max-md:p-0"
           href={src}
           target="_blank"
           rel="noreferrer"
@@ -258,7 +258,7 @@ export function Viewer({ items, start, url, onClose }: { items: Media[]; start: 
           <span>{t("viewer.original")}</span>
         </a>
         <button
-          className="inline-grid [place-items:center] w-9 h-9 flex-none p-0 border-0 rounded-lg bg-transparent text-[rgb(244_244_245_/_0.82)] hover:enabled:bg-[rgb(255_255_255_/_0.1)] hover:enabled:text-[#fff] focus-visible:[outline-offset:1px] max-md:w-10 max-md:h-10"
+          className="inline-grid [place-items:center] w-9 h-9 flex-none p-0 border-0 rounded-app-row bg-transparent text-[rgb(244_244_245_/_0.82)] hover:enabled:bg-[rgb(255_255_255_/_0.1)] hover:enabled:text-[#fff] focus-visible:[outline-offset:1px] max-md:w-10 max-md:h-10"
           data-close
           aria-label={t("common.close")}
           title={t("common.close")}
@@ -276,7 +276,7 @@ export function Viewer({ items, start, url, onClose }: { items: Media[]; start: 
         onPointerCancel={onUp}
       >
         <div
-          className="flex items-center justify-center w-full h-full [&_img]:block [&_img]:max-w-full [&_img]:max-h-full [&_img]:rounded-md [&_img]:cursor-default max-md:[&_img]:rounded-none"
+          className="flex items-center justify-center w-full h-full [&_img]:block [&_img]:max-w-full [&_img]:max-h-full [&_img]:rounded-app-badge [&_img]:cursor-default max-md:[&_img]:rounded-none"
           key={file.name}
           style={{ transform }}
         >
