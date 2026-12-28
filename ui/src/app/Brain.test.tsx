@@ -644,7 +644,7 @@ test("a work that ended, a report too, says what it learned, what it did not kee
     expect(lines("[data-learned]")).toEqual([
       "How it worksMonday",
       "How you like itShortIt changed it",
-      "Blue is betterTell kamar in a conversation whether to keep itWaits for you",
+      "Blue is betterTell kamar in a Claude Code session whether to keep itWaits for you",
     ]);
     // No page decides one that waits for the user.
     expect(all("[data-learned]").map((n) => n.getAttribute("href"))).toEqual([`/?work=note:${monday.path}&of=t1`, `/?work=note:${short.path}&of=t1`, null]);
