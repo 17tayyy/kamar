@@ -8,9 +8,7 @@ task, the pull request, the proposal, the conversation or the guard it is about.
 
 - `notice-types`: `serious` (an error in production, a secret kamar cut), `question`, `secret`, `pull`, `failed` and
   `report`, and `start`, `proposals`, `chats`, `other_guards` and `releases`. All are on by default.
-- `notice-switches`: `notify.on.<type>` for each. The app at `/` switches them by kind (`tasks` is `question`, `secret`,
-  `pull`, `failed`, `report` and `start`; `guards` is `serious` and `other_guards`), and a kind is on if one of its
-  types is.
+- `notice-switches`: `notify.on.<type>` for each, with a switch of its own in the settings.
 - `notice-pull`: a pull request of a task tells once it waits for the user and kamar has nothing left to do on it, or
   after an hour, saying then what it lacks. One that goes in on its own tells nothing.
 - `notice-once`: nothing is told twice, nor after a restart; what happened while kamar was off, up to a day before, is
@@ -20,7 +18,7 @@ task, the pull request, the proposal, the conversation or the guard it is about.
 
 ## How to get to it (user POV)
 
-- Settings › Notifications (`/settings/notifications`), where each device turns them on, with the switch of each kind,
+- Settings › Notifications (`/?settings=notices`), where each device turns them on, with the switch of each type,
   the summary, the webhook and the system's.
 - The search of Settings: each type is found by its name and leads to the row of its switch.
 - Pressing a notification.

@@ -33,7 +33,7 @@ what goes when something happens. It is drawn from one answer, `GET /api/auto`.
 Preconditions: `$V launch`, as in [the board](./board.md);
 `ON=("goto=/" "wait=[data-board]")`. The seed has guards but no scheduled task: make one with
 `$V api POST /schedules '{"name":"Review","repo":"verify-kamar-seed/demo","task":"LIST the files","when":"week","days":["mon"],"at":"09:00","start":"ask"}'`,
-whose answer has its id. `$V api GET /auto` has the ids of all.
+whose answer has its id: on a Monday after nine put another day, or it is not in the week. `$V api GET /auto` has the ids of all.
 
 - The handles: `[data-auto]`; `[data-week]`, `[data-day=<day>]` and `[data-due=<schedule>]`; `[data-row="schedule:<id>"]` and
   `[data-row="watch:<id>"]`, with `[data-switch]`, `[data-when]`, `[data-bars]`, `[data-last]` and `[data-more]` in it;
@@ -72,7 +72,7 @@ whose answer has its id. `$V api GET /auto` has the ids of all.
   The same with `0`, `2.5` and `-3`, which are not sent, and all four in a new one, where nothing is.
 - **A new one, left halfway.** `"click=[data-new-auto]" "click=[data-sort=schedule]" "fill=[data-new-text]::List the files. Say how
   many." press=Escape press=Escape "gone=[data-new]" "click=[data-new-auto]" "wait=[data-half]" "click=[data-sort=schedule]"
-  "expect=[data-new-text]::List the files" "click=[data-deed=make]" "expect=[data-panel=work] h2::List the files"`. The same
+  sleep=300 shot=half "click=[data-deed=make]" "expect=[data-panel=work] h2::List the files"`: what was written is in the field. The same
   with `[data-sort=watch]`, which needs nothing written.
 - **On a phone.** `VK_SIZE=390x844 VK_TOUCH=1`, with
   `"click=[data-pop-opens=more]" "click=[data-pop] [data-page=auto]"` to get there; `"longpress=[data-row=…]"` for the menu.

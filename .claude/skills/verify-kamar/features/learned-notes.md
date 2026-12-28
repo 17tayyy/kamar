@@ -31,7 +31,7 @@ in Summary; open the kept note from there.
 
 Preconditions: a fresh `$V launch` (its kamar.yaml has `learn: false`) and `$V doctor` all `ok`.
 
-- Turn learning on: `$V browse learn-setting 'goto=/?settings=auto#opt-learn' 'wait=[data-row=learn]'
+- Turn learning on: `$V browse learn-setting 'goto=/?settings=agents#opt-learn' 'wait=[data-row=learn]'
   sleep=400 shot=before 'click=[data-row=learn] [role=switch]' sleep=900 shot=after`;
   `$V api GET /settings` then says `"learn":true` and `"review_notes":true`.
 - Queue a task whose agent learns: `$V mcp add-task add_task '{"repo":"verify-kamar-seed/demo","task":"Add a line to

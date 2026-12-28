@@ -12,7 +12,7 @@ the MCP tools.
 
 ## Sub-features
 
-- The settings, What it does alone: the librarian on, the time of day, weeks unused before archiving.
+- The settings, Agents: the librarian on, the time of day, weeks unused before archiving.
 - The brain, at how it stands (`/brain?view=health`): the librarian, "Run it now", each run's summary by shelf and its
   "Undo".
 - The proposal, with `review_notes: false`: a rewrite for a merge and for a note of state, an archive for the notes a
@@ -104,7 +104,7 @@ a note of state rewritten as a decision that cites `file:demo/greet.sh`, and tha
   `MEMORY.md` no map, as `$V api GET` shows. Undoing after approving the proposal fails: a later change rewrote one of the
   notes; undo before approving, or from a fresh launch. Undoing also writes the shelf's index again from its notes, so
   the notes it brings back are listed even when, as here, they were put in the store without the index.
-- Settings: `$V browse librarian-settings 'goto=/?settings=auto#opt-librarian-at' 'fill=[data-row=librarian-at] input::05:30' press=Enter
+- Settings: `$V browse librarian-settings 'goto=/?settings=agents#opt-librarian-at' 'fill=[data-row=librarian-at] input::05:30' press=Enter
   sleep=1500 shot=settings`; read `librarian.at` back with `$V api GET /settings`.
 
 ## Gotchas

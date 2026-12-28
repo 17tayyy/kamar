@@ -27,7 +27,7 @@ Turn on learning in Settings; let tasks that are given notes run; open a note in
 
 ## Driving it with verify-kamar
 
-Preconditions: a fresh `$V launch` and `$V doctor` all `ok`; learning on: `$V browse learn-on 'goto=/?settings=auto#opt-learn'
+Preconditions: a fresh `$V launch` and `$V doctor` all `ok`; learning on: `$V browse learn-on 'goto=/?settings=agents#opt-learn'
 'click=[data-row=learn] [role=switch]' sleep=900`.
 
 - Tie the demo to its shelf: a task with `[learn]`, as in learned-notes.md, writes `remotes.yaml`; until then the

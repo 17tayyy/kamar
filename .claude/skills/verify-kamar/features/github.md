@@ -51,7 +51,7 @@ Preconditions:
   request on the local GitHub, whose address only the server has in its kamar.yaml.
 - **Merged by the user.** From the app or its API, at the commit they read: [pulls.md](./pulls.md).
 - **A release.** The CI of main and a new tag, for the next release: [next-release.md](./next-release.md).
-- **The address.** `$V browse github-address "goto=/?settings=connections/github" "expect=[data-settings]::Address of GitHub" sleep=400 shot=address`; changing it
+- **The address.** `$V browse github-address "goto=/?settings=connections/github" "click=[data-fold]" "expect=[data-row=github-web]::Address of GitHub" sleep=400 shot=address`; changing it
   answers that kamar is connected, as does `$V mcp move-github set_setting '{"key":"github.web","value":"https://github.example.com"}'`.
 - **What kamar asked.** `$V github requests` lists every request, with its answer and never the token.
 

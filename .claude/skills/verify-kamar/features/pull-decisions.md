@@ -23,7 +23,7 @@ switching alone leaves the seeded ones answered.
 - The board: a card per pull request with decisions that wait, or with a comment that waits for the user's OK.
 - The answer: the proposal of the note (`GET /proposals/<id>`, with what came of it once settled), the draft with "Publish on GitHub" and "Drop it", or the
   task that goes on.
-- The setting: Settings, Working alone (`/settings/factory`), "Decisions of pull requests" (recommended, ask, off)
+- The setting: Settings, Agents (`/?settings=agents`), "Decisions of pull requests" (recommended, ask, off)
   and "Which decisions" (`pull_decisions` in kamar.yaml).
 - The reviewer: a new task's review prompt lists the decision notes its change touches, and `get_task`'s review names
   them in `decisions`.
@@ -44,7 +44,7 @@ deleted, as told above; the first two bullets do both.
 - As kamar's: `$V browse decided-alone 'goto=/?work=verify-kamar-seed/demo/8'
   'expect=[data-panel=work]::kamar decided it with the recommended option' sleep=400 shot=by-kamar`, before anything else:
   each answer says kamar gave it, with a button for the other option.
-- Ask me: `$V browse ask-me 'goto=/?settings=auto' 'click=[data-row=pull_decisions-mode] button' 'click=role=menuitemradio[name=/^Ask me/]'
+- Ask me: `$V browse ask-me 'goto=/?settings=agents' 'click=[data-row=pull_decisions-mode] button' 'click=role=menuitemradio[name=/^Ask me/]'
   'expect=[data-row=pull_decisions-mode]::Ask me' sleep=400 shot=ask`, then the `DELETE` above on the run's database.
 - The questions: `$V browse pull-decisions 'goto=/?work=verify-kamar-seed/demo/8' 'wait=[data-decision]'
   'expect=[data-panel=work]::greetings-stay-lowercase' sleep=400 shot=before`. Each question is a `[data-decision=<id>]` with
@@ -56,7 +56,7 @@ deleted, as told above; the first two bullets do both.
   `greetings-stay-lowercase` with `https://github.com/verify-kamar-seed/demo/pull/8` added to its sources, `pending` until
   the reviewer settles it, a couple of minutes after the launch at most: then its item is `kept`, with its `outcome`, and
   `$V api GET /wong/changes` has the change by `reviewer`, to undo with `POST /wong/changes/<seq>/undo`.
-- The board: `$V browse decisions-board goto=/ 'click=[data-board-column=waiting] [data-card*="demo/8"]'
+- The board: `$V browse decisions-board goto=/ 'click=[data-board-column=waiting] [data-card*="demo#8"] [data-title]'
   'expect=[data-panel=work]::Review comment, waiting for your OK' sleep=400 shot=board` shows the draft beside it.
 - Publishing stops at GitHub: "Publish on GitHub" answers `github: connect GitHub in kamar's settings` (the isolated
   kamar has no token), and the answer keeps no `posted`: nothing left the computer.

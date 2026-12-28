@@ -38,9 +38,9 @@ holds the same way. The app has the buttons for all of it ([brain.md](./brain.md
 
 ## How to get to it (user POV)
 
-At the foot of a note in the app, through the API, or by asking an agent that uses it. In the app of before, the
-corrections and what was forgotten show in Settings › Brain › History, and what a task could not keep, with its reason,
-in "What it learned" on the task's page.
+At the foot of a note in the app, through the API, or by asking an agent that uses it. The corrections and what was
+forgotten show in the brain, in «What has changed», and what a task could not keep, with its reason, in «What it has
+learned» of the task.
 
 ## Driving it with verify-kamar
 
