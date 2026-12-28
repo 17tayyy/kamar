@@ -57,7 +57,7 @@ Preconditions: a fresh `$V launch` (its kamar.yaml has `learn: false`) and `$V d
   `/api/worker/usage`, `GET /proposals?all=1` keeps them all `pending`; once it is under, they go 5 a run until none is.
   That is while the server has no account of its own signed in, as at launch. With one (`double-account` and
   `double-used` in `$RUN/server/home/.claude`, as chat-account.md does for the worker), the reviewer goes by that one's
-  plan, whatever the worker's says. `$V api POST /machines/chats '{"name":"","folder":"~/.claude"}'` has the server read it at once. From
+  plan, whatever the worker's says. `$V api POST /machines/accounts '{"name":"","tasks":"~/.claude"}'` has the server read it at once. From
   then on `$V api POST /worker/usage` counts as the server's own: for the worker's, write its `double-used` and `$V worker restart`.
 - A reviewer that runs out of turns: the double does at the first change whose note says `[cut]`. With it third, the
   run gives the verdicts of the two before it and the next one starts with it; with nothing before it the run fails,

@@ -102,5 +102,5 @@ labeled bullets pairing each action with its exact command and what proves it) a
 - [A look at every screen](./review.md): each page, panel and window in its sizes, themes and languages,
   empty and with long texts, taken in one go with `verify-kamar shots` to be looked at one by one.
 - [The pictures of the README](./readme-pictures.md): the board, a work, the brain and the recording, made with `verify-kamar readme`.
-- [The Claude account of the chats](./chat-account.md): a computer whose conversations and Remote Control run with
-  another Claude account than its tasks, connected with a button in Settings, and the plan of each at the bar's foot.
+- [The Claude account of Remote Control](./chat-account.md): a computer whose sessions opened from the Claude app run
+  with another Claude account than its tasks, connected with a button in Settings, and the plan of each at the bar's foot.
