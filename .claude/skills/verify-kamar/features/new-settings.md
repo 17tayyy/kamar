@@ -250,17 +250,16 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. `$NEW
   (`UPDATE cached SET at = '2026-01-01T00:00:00Z' WHERE key LIKE 'whose:%'` in `$RUN/server/data/kamar.db`): the window
   answers the same, as fast. `kill -CONT` both, and `at` is new a second later; the open apps hear `changed` only when whose
   the key is changed.
-- **Today's page.** `$V browse settings-today goto=/settings/factory 'wait=#opt-rounds input' sleep=400 shot=factory
-  'fill=#opt-rounds input::6' press=Tab sleep=1200 shot=changed goto=/settings/brain sleep=400 shot=brain`, and again with
-  `VK_SIZE=390x844 VK_TOUCH=1`: they show what was saved, and what is changed there is in `get_settings`.
+- **The addresses of before.** `$V browse settings-before goto=/settings/factory 'wait=[data-settings=auto]'
+  'goto=/settings/agents#opt-rounds' 'wait=[data-settings=agents] [data-row=rounds]' sleep=400 shot=agents
+  'fill=[data-row=rounds] input::6' press=Tab sleep=1200 shot=changed goto=/settings/brain 'wait=[data-brain]' url=/brain`, and
+  again with `VK_SIZE=390x844 VK_TOUCH=1`: what is changed there is in `get_settings`.
 
 ## Gotchas
 
 - How each check went, the default branch, the checks of the files and whether a repository is there come as last known: the first
   answer of a run has none of them, and the window fills in by itself a moment later.
 - `$V mcp` on the server is a kamar of its own that writes the same `kamar.yaml`: the open apps hear of it in some seconds.
-- Today's page reads the settings again at most every 20 seconds, and saves a whole block as it last read it: what an agent
-  changes in that block meanwhile is lost there, and typing the number the page still shows saves nothing.
 - `value` is what is saved, so it is empty where kamar.yaml says nothing, as in `linear.every`; `default` is beside it.
 - In this answer the secret an error tracker reads with is `secret_name`; for `set_setting` it is still `token`.
 - `.notices` has no `notify.off`, as each type has its switch, and the value of `notify.webhook.url` is only its server.
