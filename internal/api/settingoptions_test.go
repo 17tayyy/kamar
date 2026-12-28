@@ -15,7 +15,7 @@ import (
 
 // notOptions are the parts of /api/settings that are no setting of kamar's own: what kamar says of itself, the
 // repositories and projects, which have their own pages, and the choices the apps offer.
-var notOptions = []string{"notify.webhook.signed", "file", "problem", "projects", "repos", "keys", "automerge", "deps", "tracker_kinds", "chat.modes",
+var notOptions = []string{"notify.webhook.signed", "file", "problem", "projects", "repos", "keys", "automerge", "deps", "tracker_kinds",
 	"notify.kinds", "notify.default_contact", "notify.ready", "pull_decisions.all", "pull_decisions.modes", "update"}
 
 // leaves are the paths of the values of a JSON object, as prompt_notes.max; a list is one value.

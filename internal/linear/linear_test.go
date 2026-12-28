@@ -126,6 +126,36 @@ func TestOpenIssues(t *testing.T) {
 	}
 }
 
+func TestOpenIssuesAreFoundByReferenceAndByLooseWords(t *testing.T) {
+	c, calls := fakeLinear(t, map[string]string{"issues(": `{"data":{"issues":{"nodes":[]}}}`})
+	for _, x := range []struct {
+		term, filter string
+		vars         map[string]any
+	}{
+		{"pager night", "and: [{title: {containsIgnoreCase: $term}}, {title: {containsIgnoreCase: $term2}}]", map[string]any{"term": "pager", "term2": "night"}},
+		{"eng-41", "and: [{or: [{title: {containsIgnoreCase: $term}}, {number: {eq: $number}, team: {key: {eqIgnoreCase: $team}}}]}]",
+			map[string]any{"term": "eng-41", "number": 41.0, "team": "eng"}},
+		{"pager 41", "and: [{title: {containsIgnoreCase: $term}}, {or: [{title: {containsIgnoreCase: $term2}}, {number: {eq: $number2}}]}]",
+			map[string]any{"term": "pager", "term2": "41", "number2": 41.0}},
+	} {
+		if _, err := c.Open(context.Background(), []string{"ENG"}, x.term, 20); err != nil {
+			t.Fatal(err)
+		}
+		q := (*calls)[len(*calls)-1]
+		if !strings.Contains(q.Query, x.filter) {
+			t.Errorf("%q asks %s", x.term, q.Query)
+		}
+		for name, want := range x.vars {
+			if q.Variables[name] != want || !strings.Contains(q.Query, "$"+name+": ") {
+				t.Errorf("%q sends %s = %v, not %v", x.term, name, q.Variables[name], want)
+			}
+		}
+	}
+	if _, err := c.Open(context.Background(), nil, "  ", 20); err != nil || strings.Contains((*calls)[3].Query, "and: [") {
+		t.Errorf("with no words it asks %s, %v", (*calls)[3].Query, err)
+	}
+}
+
 func TestCommentsComeOldestFirst(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"data":{"issue":{"comments":{"nodes":[

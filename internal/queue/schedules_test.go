@@ -209,8 +209,7 @@ func TestScheduledTaskOfReportMakesATaskWithoutGatesNorPullRequest(t *testing.T)
 	s, sch := scheduler(t)
 	due := time.Date(2030, 3, 4, 9, 0, 0, 0, time.UTC)
 	sc := schedule(t, s, store.Auto, true, due)
-	sc.Report = true
-	if err := s.UpdateSchedule(sc); err != nil {
+	if _, err := s.ChangeSchedule(sc.ID, func(sc *store.Schedule) error { sc.Report = true; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.GetSchedule(sc.ID); !got.Report {

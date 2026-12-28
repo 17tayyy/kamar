@@ -61,3 +61,61 @@ func TestTasksSayHowTheyStartAndChangeIt(t *testing.T) {
 		t.Errorf("the store keeps %s after %v", task.Start, task.After)
 	}
 }
+
+func TestATaskOfTheBacklogMovesAmongTheIssuesOfKamarToo(t *testing.T) {
+	s, _ := world(t)
+	var a, b struct{ ID string }
+	callOK(t, s, "add_task", `{"repo":"api","task":"A"}`, &a)
+	callOK(t, s, "add_task", `{"repo":"api","task":"B"}`, &b)
+	issue, err := s.Store.AddOwnIssue(store.OwnIssue{Title: "x", Project: "Bloom"}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]string{a.ID: "A", b.ID: "B", issue.Ref: "issue"}
+	order := func() string {
+		t.Helper()
+		out := make([]string, len(names))
+		for key, name := range names {
+			at, err := s.Store.PlaceOf(key)
+			if err != nil || at < 0 {
+				t.Fatalf("%s is at %d, %v", name, at, err)
+			}
+			out[at] = name
+		}
+		return strings.Join(out, " ")
+	}
+	if err := s.Store.Move(issue.Ref, 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct{ args, want string }{
+		{fmt.Sprintf(`{"id":%q,"before":%q}`, b.ID, a.ID), "issue B A"},
+		{fmt.Sprintf(`{"id":%q,"move":"top"}`, a.ID), "A issue B"},
+		{fmt.Sprintf(`{"id":%q,"move":"down"}`, a.ID), "issue A B"},
+		{fmt.Sprintf(`{"id":%q,"position":1}`, b.ID), "B issue A"},
+		{fmt.Sprintf(`{"id":%q,"move":"up"}`, a.ID), "B A issue"},
+		{fmt.Sprintf(`{"id":%q,"move":"up"}`, b.ID), "B A issue"},
+		{fmt.Sprintf(`{"id":%q,"move":"bottom"}`, b.ID), "A issue B"},
+		{fmt.Sprintf(`{"id":%q,"before":%q}`, a.ID, b.ID), "issue A B"},
+		{fmt.Sprintf(`{"id":%q,"below":%q}`, a.ID, b.ID), "issue B A"},
+		{fmt.Sprintf(`{"id":%q,"move":"top"}`, a.ID), "A issue B"},
+		{fmt.Sprintf(`{"id":%q,"below":%q}`, b.ID, a.ID), "A B issue"},
+		{fmt.Sprintf(`{"id":%q,"below":%q}`, b.ID, a.ID), "A B issue"},
+	} {
+		callOK(t, s, "set_start", step.args, &struct{}{})
+		if got := order(); got != step.want {
+			t.Errorf("after set_start %s the order is %s, want %s", step.args, got, step.want)
+		}
+	}
+	if text, failed := call(t, s, "set_start", fmt.Sprintf(`{"id":%q,"before":%q}`, a.ID, a.ID)); !failed || !strings.Contains(text, "not in the backlog") {
+		t.Errorf("a task before itself: %q", text)
+	}
+	if text, failed := call(t, s, "set_start", fmt.Sprintf(`{"id":%q,"below":%q}`, a.ID, a.ID)); !failed || !strings.Contains(text, "not in the backlog") {
+		t.Errorf("a task below itself: %q", text)
+	}
+	if text, failed := call(t, s, "set_start", fmt.Sprintf(`{"id":%q,"before":%q,"below":%q}`, a.ID, b.ID, b.ID)); !failed || !strings.Contains(text, "not both") {
+		t.Errorf("a task before and below another: %q", text)
+	}
+	if got := order(); got != "A B issue" {
+		t.Errorf("once refused the order is %s", got)
+	}
+}

@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/17tayyy/kamar/internal/chat"
+	"github.com/17tayyy/kamar/internal/sessionlog"
 )
 
 func TestASkillsInstructionsGoWithItsCallWhenTheLogIsReadInParts(t *testing.T) {
@@ -17,11 +17,11 @@ func TestASkillsInstructionsGoWithItsCallWhenTheLogIsReadInParts(t *testing.T) {
 	if err := os.WriteFile(path, []byte(head+tail), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	st, err := chatEvents(path, int64(len(head)))
+	st, err := sessionEvents(path, int64(len(head)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(st.Events) != 1 || st.Events[0].Kind != chat.ToolDetail || st.Events[0].ToolID != "s-1" || st.Events[0].Text != "# Greet" {
+	if len(st.Events) != 1 || st.Events[0].Kind != sessionlog.ToolDetail || st.Events[0].ToolID != "s-1" || st.Events[0].Text != "# Greet" {
 		t.Errorf("read from the instructions on: %+v", st.Events)
 	}
 }

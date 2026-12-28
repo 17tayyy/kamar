@@ -27,10 +27,10 @@ type approved struct {
 
 // comesBack says whether what a task is told to go on with is kamar's, because its pull request conflicts with its
 // base, its base breaks it or its CI fails, and whether it has something of the user's. It is neither when it only says
-// that its computer is back, that the user moved it or that they stored its secret.
+// that its computer is back, that the user paused it, moved it or stored its secret.
 func comesBack(told string) (back, users bool) {
 	told = strings.TrimSpace(told)
-	for strings.HasPrefix(told, ComputerBack) || strings.HasPrefix(told, MovedOn) {
+	for isBack(told) || strings.HasPrefix(told, MovedOn) {
 		_, before, ok := strings.Cut(told, unfinishedBefore)
 		if !ok {
 			return false, false

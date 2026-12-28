@@ -10,8 +10,8 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 )
 
-// ChatAccount is the Claude account the conversations of a computer of the user's run with, kamar's server when
-// Machine is empty: Folder is the one Settings name for it, nil when they name none, and State what the computer last
+// ChatAccount is the Claude account Remote Control runs with on a computer of the user's, kamar's server when Machine is
+// empty, which has none of its own: Folder is the one Settings name for it, nil when they name none, and State what the computer last
 // said of it, with the plan's usage of that account and when it was read.
 type ChatAccount struct {
 	Machine string
@@ -61,7 +61,7 @@ func scanChatAccount(row scanner) (ChatAccount, error) {
 	return a, nil
 }
 
-// SetChatFolder keeps the folder Settings name for the conversations of the computer called machine, nil for none,
+// SetChatFolder keeps the folder Settings name for the Remote Control of the computer called machine, nil for none,
 // which leaves it to its worker.yaml.
 func (s *Store) SetChatFolder(machine string, folder *string) error {
 	name := ""
@@ -73,7 +73,7 @@ func (s *Store) SetChatFolder(machine string, folder *string) error {
 	return err
 }
 
-// SetChatAccount keeps what the computer called machine says of the account of its conversations, with the plan's usage
+// SetChatAccount keeps what the computer called machine says of the account of its Remote Control, with the plan's usage
 // of that account when it read it. The usage it had stays while the account is the same.
 func (s *Store) SetChatAccount(machine string, st account.State, u *agent.Usage, at time.Time) error {
 	data, err := json.Marshal(st)

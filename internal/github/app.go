@@ -335,7 +335,7 @@ func lockFile() (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	return lock(path)
+	return config.Lock(path)
 }
 
 // Installation is an account the app is installed on, as the user sees it.

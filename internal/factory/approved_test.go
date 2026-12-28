@@ -302,7 +302,7 @@ func TestAChangeThatComesBackIsReviewedWholeWhenItsApprovalIsNoStart(t *testing.
 }
 
 func TestWhatTheUserAsksWhileItWorksCountsWhenItsRunDies(t *testing.T) {
-	for name, told := range map[string]string{"its computer is back": ComputerBack + ". Go on.", "its CI fails": ciFailed} {
+	for name, told := range map[string]string{"its computer is back": ComputerBack + ". Go on.", "its computer is resumed": PausedBack + ". Go on.", "its CI fails": ciFailed} {
 		t.Run(name, func(t *testing.T) {
 			c := approvedOnce(t)
 			state := c.fk.state
@@ -366,19 +366,27 @@ func TestANewTaskIsReviewedWhole(t *testing.T) {
 }
 
 func TestARoundThatCameBackAndWasCutGoesOnFromTheApproval(t *testing.T) {
-	c := approvedOnce(t)
-	c.works(t, "echo t > list_test.go; git add .; git commit --quiet -m fix")
-	c.goOn(t, ciFailed)
-	last := &c.r.Rounds[1]
-	last.Cut, last.Review = true, nil
-	c.calls = c.count(t)
-	c.works(t, "true")
-	prompt := c.goOn(t, ComputerBack+". Go on.")
-	if !strings.Contains(prompt, "approved it at commit "+c.at) || !strings.Contains(readSince(t, c, prompt), "list_test.go") {
-		t.Errorf("the reviewer was asked as:\n%s", prompt)
-	}
-	if got := c.r.Last(); !c.r.Done() || got.Kept != 1 || got.Review.Since != c.at || c.trials(t) != 1 {
-		t.Errorf("tried in %d runs; the round = %+v", c.trials(t), got)
+	for name, back := range map[string]string{
+		"its computer is back":                       ComputerBack + ". Go on.",
+		"its computer is resumed":                    PausedBack + ". Go on.",
+		"its computer is resumed, told its CI again": PausedBack + ".\n\n" + unfinishedBefore + "\n\n" + ciFailed,
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := approvedOnce(t)
+			c.works(t, "echo t > list_test.go; git add .; git commit --quiet -m fix")
+			c.goOn(t, ciFailed)
+			last := &c.r.Rounds[1]
+			last.Cut, last.Review = true, nil
+			c.calls = c.count(t)
+			c.works(t, "true")
+			prompt := c.goOn(t, back)
+			if !strings.Contains(prompt, "approved it at commit "+c.at) || !strings.Contains(readSince(t, c, prompt), "list_test.go") {
+				t.Errorf("the reviewer was asked as:\n%s", prompt)
+			}
+			if got := c.r.Last(); !c.r.Done() || got.Kept != 1 || got.Review.Since != c.at || c.trials(t) != 1 {
+				t.Errorf("tried in %d runs; the round = %+v", c.trials(t), got)
+			}
+		})
 	}
 }
 

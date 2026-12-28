@@ -195,7 +195,9 @@ func (e Edit) Apply(c *config.Config) error {
 	rp := &c.Repos[i]
 	if e.Project != nil {
 		if p := strings.TrimSpace(*e.Project); p != "" {
+			was := rp.InProject()
 			rp.Project = p
+			c.DropEmpty(was)
 		}
 	}
 	if e.Base != nil {

@@ -22,11 +22,12 @@ import (
 	"github.com/17tayyy/kamar/internal/watch"
 )
 
-// taskFlags say what a task is: the repository, what to do, the gates and whether it wants a pull request.
+// taskFlags say what a task is: the repository, what to do, the gates and whether it wants a pull request or ends with a
+// report.
 type taskFlags struct {
 	source, base, text, textFile string
 	gates                        []string
-	pr                           bool
+	pr, report                   bool
 }
 
 func (f *taskFlags) bind(cmd *cobra.Command) {
@@ -36,11 +37,18 @@ func (f *taskFlags) bind(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&f.base, "base", "", "the branch to start from (default: the repository's default branch)")
 	cmd.Flags().StringArrayVar(&f.gates, "gate", nil, "a check to run after the agent, NAME=COMMAND or COMMAND (repeatable)")
 	cmd.Flags().BoolVar(&f.pr, "pr", false, "push a done task's branch and open a draft pull request on GitHub")
+	cmd.Flags().BoolVar(&f.report, "report", false, "end with the agent's report, not with a change: it only reads the repository; not with --pr nor --gate")
 	_ = cmd.MarkFlagRequired("repo")
 	cmd.MarkFlagsMutuallyExclusive("task", "task-file")
 }
 
 func (f *taskFlags) task() (store.Task, error) {
+	switch {
+	case f.report && f.pr:
+		return store.Task{}, errors.New("--report and --pr do not go together: a report changes nothing, so it opens no pull request")
+	case f.report && len(f.gates) > 0:
+		return store.Task{}, errors.New("--report and --gate do not go together: a report changes nothing, so it runs no gates")
+	}
 	text := f.text
 	if f.textFile != "" {
 		data, err := os.ReadFile(f.textFile)
@@ -52,7 +60,7 @@ func (f *taskFlags) task() (store.Task, error) {
 	if strings.TrimSpace(text) == "" {
 		return store.Task{}, errors.New("say what to do with --task or --task-file")
 	}
-	return store.Task{Source: f.source, Base: f.base, Text: text, Gates: gates.Parse(f.gates), OwnGates: len(f.gates) > 0, WantsPR: f.pr}, nil
+	return store.Task{Source: f.source, Base: f.base, Text: text, Gates: gates.Parse(f.gates), OwnGates: len(f.gates) > 0, WantsPR: f.pr, ReportOnly: f.report}, nil
 }
 
 // agentFlags say how agents run: their model, effort and limits, and who their commits are by.
