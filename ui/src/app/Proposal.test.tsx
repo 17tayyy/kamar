@@ -236,6 +236,15 @@ test("what a task learned to fix is accepted item by item, with the note that go
   expect($('[data-queued="t2"]')!.textContent).toBe("In the backlog: see the work");
 });
 
+test("an issue turned down no longer says that agents get its note", async () => {
+  answers["/proposals/p1"] = proposal({ task: "t1", items: [{ ...items[1], note: "Look at the provider." }] });
+  await open("/?work=wait:proposal:p1");
+  expect($("[data-note]")).not.toBeNull();
+  await press('[data-deed="discard"]');
+  expect($("[data-stands]")!.dataset.stands).toBe("rejected");
+  expect([$("[data-note]"), $("[data-unfold-note]")]).toEqual([null, null]);
+});
+
 test("going through what waits, deciding passes to the next and a notice says what came of the issues", async () => {
   takes["/proposals/p1/decide"] = () => Response.json(proposal({ state: "approved", items: items.map((i) => ({ ...i, kept: true, made: { state: "created" } })) }));
   await open("/?work=wait:proposal:p1&in=waiting&review=1");
