@@ -6,14 +6,16 @@ import type { TaskView } from "~/data/work";
 import TaskSession from "./TaskSession";
 
 let said: { seq: number; text: string; at: string }[] = [];
+let steps: object[] = [];
 let root: Root;
 let box: HTMLElement;
 
 beforeEach(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   said = Array.from({ length: 70 }, (_, i) => ({ seq: i, text: `said ${i}.`, at: "" }));
+  steps = [];
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
-  vi.stubGlobal("fetch", async (url: string) => Response.json(url.includes("/messages") ? said : { steps: [] }));
+  vi.stubGlobal("fetch", async (url: string) => Response.json(url.includes("/messages") ? said : { steps }));
   box = document.body.appendChild(document.createElement("div"));
   root = createRoot(box);
   const task = { id: "r1", task: "A job", state: "running", can_go_on: true } as TaskView;
@@ -54,4 +56,20 @@ test("what comes takes nothing off the top of a session while the user reads abo
   await come(90);
   expect([has(29), has(30), has(89)]).toEqual([false, true, true]);
   expect(thread().parentElement!.scrollTop).toBe(1_000);
+});
+
+test("the session counts apart the findings a second reading did not confirm, and lists them all", async () => {
+  const dropped = { severity: "minor", was: "blocker", unconfirmed: "a.go:3 checks it", file: "a.go", problem: "A nil map." };
+  const minor = { severity: "minor", file: "b.go", problem: "A typo." };
+  const reviews = [[dropped], [dropped, minor], [minor]];
+  said = [];
+  steps = reviews.map((_, i) => ({ name: `review-${i + 1}`, from: 0, size: 1, events: [] }));
+  const rounds = reviews.map((findings, i) => ({ number: i + 1, turns: 9, ended: "2026-01-01T10:02:00Z", review: { approved: true, summary: "Fine.", findings } }));
+  const task = { id: "d1", task: "A job", state: "done", ended: "2026-01-01T11:00:00Z", rounds } as unknown as TaskView;
+  await act(async () => root.render(<TaskSession key="d1" task={task} />));
+  await settle();
+  const lists = [...thread().querySelectorAll("ul[aria-label]")];
+  expect(lists.map((l) => l.getAttribute("aria-label"))).toEqual(["1 not confirmed", "1 finding unresolved · 1 not confirmed", "1 finding unresolved"]);
+  expect(lists.map((l) => l.children.length)).toEqual([1, 2, 1]);
+  expect(lists[0].textContent).toContain("did not confirm it: a.go:3 checks it");
 });

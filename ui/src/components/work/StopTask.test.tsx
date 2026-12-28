@@ -2,7 +2,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { setDraft } from "~/data/drafts";
-import { StopTask, stopTask } from "./StopTask";
+import { StopTask, stopTask, stopTasks } from "./StopTask";
 
 const task = { id: "r1", task: "Search with typos", state: "running" } as const;
 let sent: { path: string; body: unknown }[] = [];
@@ -72,4 +72,26 @@ test("the reason comes back to its field when kamar does not stop it", async () 
   await act(async () => {});
   await ask();
   expect(field()?.value).toBe("Not needed");
+});
+
+test("one that waits for a person or for an answer is cancelled, in words of its own", async () => {
+  for (const state of ["needs_human", "waiting"] as const) {
+    sent = [];
+    await act(async () => stopTask({ ...task, id: state, state }));
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(dialog.getAttribute("aria-label"), state).toBe("Cancel the work");
+    expect([...dialog.querySelectorAll("button")].map((b) => b.textContent)).toContain("Keep it");
+    await write("Not worth it");
+    await act(async () => document.querySelector<HTMLElement>('[data-deed="stop-sure"]')!.click());
+    expect(sent, state).toEqual([{ path: `/tasks/${state}/cancel`, body: { reason: "Not worth it" } }]);
+  }
+});
+
+test("several are stopped together, with one reason", async () => {
+  await act(async () => stopTasks([task, { ...task, id: "w1", state: "waiting" }]));
+  expect(document.querySelector('[role="dialog"]')!.getAttribute("aria-label")).toBe("Stop 2 pieces of work");
+  await write("Not now");
+  await act(async () => document.querySelector<HTMLElement>('[data-deed="stop-sure"]')!.click());
+  expect(sent.map((s) => s.path)).toEqual(["/tasks/r1/cancel", "/tasks/w1/cancel"]);
+  expect(sent.map((s) => s.body)).toEqual([{ reason: "Not now" }, { reason: "Not now" }]);
 });

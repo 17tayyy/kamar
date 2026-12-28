@@ -358,6 +358,15 @@ test("devices are this one and the others, without the computers, and one is rem
   expect(toasts()).toContain("copy it by hand");
 });
 
+test("signing out here waits for its time to undo", async () => {
+  await open("/?settings=devices");
+  await click(row("device-d1") + " [data-do=leave]");
+  expect(toasts()).toContain("This device will stop being paired");
+  await undo();
+  await settle(5_200);
+  expect(sent).toEqual([]);
+}, 15_000);
+
 test("what is removed goes once there is no undoing it, and comes back when kamar refuses", async () => {
   now.connections.linear = { state: "saved", who: "Ada" };
   now.devices.devices.push({ id: "d3", name: "Tablet", paired: "2026-10-01T10:00:00Z", seen: "2026-10-04T10:00:00Z", this: false, notified: false });
