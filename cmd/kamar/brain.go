@@ -660,8 +660,8 @@ func newBrainEvalCmd() *cobra.Command {
 			"for each case and in total, how many of those came among the first " + strconv.Itoa(wongmemory.EvalTop) + " notes and at what place the\n" +
 			"first of them came. It searches as the hook of each message does, on this computer's copy of the\n" +
 			"brain (~/.wong, or WONG_BRAIN, or --dir). Without a file it reads brain-eval.yaml in kamar's config\n" +
-			"folder, so that your cases, which name your notes, stay out of any repository. The README says the\n" +
-			"format.",
+			"folder, so that your cases, which name your notes, stay out of any repository. The format is in\n" +
+			"https://github.com/17tayyy/kamar/blob/main/docs/brain.md#measuring-the-search",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if dir == "" {

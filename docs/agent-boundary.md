@@ -19,7 +19,7 @@ bubblewrap directly where the model would not run the command.
   bubblewrap and socat on the computer, per-task caches for the toolchains, and Write and Edit permission rules with
   paths, because the sandbox only covers the Bash tool.
 - A secret that names its hosts in `kamar.yaml` no longer reaches the task: it gets a marker, and a proxy of kamar's
-  puts the value in. The others still arrive in the environment (the README, "Secrets the agent cannot read").
+  puts the value in. The others still arrive in the environment ([Secrets the agent cannot read](security.md#secrets-the-agent-cannot-read)).
 - The sandbox does not cover the gates and the setup, which kamar runs itself on code the agent wrote, with the
   task's secrets and full network.
 - Docker does not fit in the sandbox. Opening the Docker socket to it gives the agent the whole computer: a folder
@@ -136,8 +136,8 @@ And two things that are not agents but run the agents' code:
 | Gates | `Factory.runGates` (`internal/factory/factory.go`), `gates.RunEnv` and `run` (`internal/gates/gates.go`) | `sh -c` as the user, with `proc.CleanEnv`, `Factory.Env` and the task's secrets, full network: they run the tests the agent wrote |
 | Setup | `Factory.setup` (`factory.go`), `Factory.readySetup` (`ready.go`), `gates.Setup` | Same, before the agent runs |
 
-The README says agents never hold a token that writes to GitHub. That holds for their environment (`pushHelper`),
-not for their files: `~/.config/kamar/github-token` is readable.
+Agents hold no token that writes to GitHub in their environment (`pushHelper`), but they do in their files:
+`~/.config/kamar/github-token` is readable. [Security](security.md#what-an-agent-can-reach) says so to who uses kamar.
 
 ## What can go wrong
 
