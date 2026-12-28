@@ -336,8 +336,9 @@ What else `newServeCmd` (`cmd/kamar/serve.go`) and `newWorkerCmd` (`cmd/kamar/wo
 and is core with them: `Keeper.Run` (`internal/account/keeper.go`) reads the plans the queue holds by, `keepReady`
 (`cmd/kamar/serve.go`) has worktrees ready for the next task, `memoryLimit.keep` (`cmd/kamar/memlimit.go`) holds the
 agents to their memory, `showNotices` (`cmd/kamar/workernotify.go`) shows kamar's notices on a computer,
-`Server.KeepTokens` (`internal/api/tokenexpiry.go`) warns of a GitHub token that is about to expire, and `compareIssues`
-(`cmd/kamar/serve.go`) looks for tasks that no longer agree with their issue.
+`Server.KeepTokens` (`internal/api/tokenexpiry.go`) warns of a GitHub token that is about to expire, `compareIssues`
+(`cmd/kamar/serve.go`) looks for tasks that no longer agree with their issue, and `Strange.ResumeIssues`
+(`internal/strange/reported.go`) goes on with the issues a stop left half created.
 
 ### What is a module, and how it is turned off
 
@@ -434,8 +435,8 @@ published have no place of their own there: the history opens each one, and that
 - **Turning a module off deletes nothing.** Its notes, pages and schedules are there when it comes back.
 - **The old switches stay**, to adjust a module that is on. One that turned something off still does.
 - **What needs a module that is off says so.** `librarian` needs `brain`. `automerge: safe` needs `briefs`, because
-  `missing` (`internal/watch/automerge.go`) asks for a brief with no new risks. Settings refuses a change that leaves
-  such a pair, and kamar says so as it starts with one written by hand, rather than never merging in silence.
+  `Lacks` (`internal/watch/automerge.go`) asks for a brief with no new risks. Settings refuses a change that leaves such
+  a pair, and kamar says so as it starts with one written by hand, rather than never merging in silence.
 - **`briefs` works without `brain`, and then neither reads nor proposes notes.** Today both happen whatever `brain.off`
   says. The decision notes of the project, `Strange.DecisionNotes` (`internal/strange/decisions.go`), reach the brief's
   agent by `Watcher.decisions` (`internal/watch/watch.go`), to say which one each decision goes against, and the
@@ -539,18 +540,21 @@ Each is one task, in this order. None depends on the steps of the first plan. Th
    - `releases`: `Shipping.Of` (`internal/mcp/shipping.go`) says of every merged pull request that it merged, and no
      more. So the lines of `lineOf` (`ui/src/app/Prs.tsx`) and the cards of `EndedAs` (`ui/src/app/BoardBits.tsx`) say
      neither that one is in production nor that it is to be released, and `Filters` (`ui/src/app/History.tsx`) offers
-     neither. In the figures, `performanceWork.time` (`internal/api/performance.go`) counts to the merge and not to
-     production, and `Performance` (`ui/src/strings/perf.ts`) says so. In the settings of a repository, `Rest`
+     neither. Nor does a card say «Merged, not released» (`ui/src/strings/board.ts`), as it does today of all that
+     merged and is not in production, but that it merged. In the figures, `performanceWork.time`
+     (`internal/api/performance.go`) counts to the merge and not to production, and the name of that figure, «From issue
+     to production» (`ui/src/strings/perf.ts`), says so. In the settings of a repository, `Rest`
      (`ui/src/app/ProjectRest.tsx`) has no group of production.
    - `briefs`: the panel of a pull request has its description in the place of the brief, as `Summary`
      (`ui/src/app/WorkParts.tsx`) does today with none, and that of a task what its agent said. `Facts`, in the same
      file, has no risk, `Before` only the pull requests that touch the same files, and `Decisions` nothing; `AskBrief`
      (`ui/src/app/PullParts.tsx`) does not offer one, `lineOf` (`ui/src/app/Prs.tsx`) has no sentence of it, and no card
-     has a `Risk` (`ui/src/app/BoardBits.tsx`). `inboxReads.waits` (`internal/api/waits.go`) puts no decision of a pull
-     request among what waits for the user. In the settings of a repository, `Alone` (`ui/src/app/Projects.tsx`) does
-     not list a brief with no new risks among the conditions: it says that merging by itself needs the module, as the
-     rule above does; and `Rest` (`ui/src/app/ProjectRest.tsx`) keeps the `briefs` setting only with `releases` on, for
-     the notes.
+     has a `Risk` (`ui/src/app/BoardBits.tsx`). What a pull request lacks to merge by itself, which `missOf`
+     (`ui/src/app/Prs.tsx`) puts in words in the list and in the figures, is the module and not its brief.
+     `inboxReads.waits` (`internal/api/waits.go`) puts no decision of a pull request among what waits for the user. In
+     the settings of a repository, `Alone` (`ui/src/app/Projects.tsx`) does not list a brief with no new risks among the
+     conditions: it says that merging by itself needs the module, as the rule above does; and `Rest`
+     (`ui/src/app/ProjectRest.tsx`) keeps the `briefs` setting only with `releases` on, for the notes.
    - `brain`: the panel of a task has no `Notes` (`ui/src/app/WorkParts.tsx`), neither those its agent was given nor
      those it learned; `Search` (`ui/src/app/Search.tsx`) neither looks for notes nor says it does; and
      `PerformancePage` (`ui/src/app/Performance.tsx`) has no way to whether the notes serve.
@@ -573,9 +577,8 @@ Each is one task, in this order. None depends on the steps of the first plan. Th
    the model and the effort of `strange`, today of «the notes of a release and the reading of a new repository»; those
    of `learn`, with what a piece of work learned; `strange.language`, with the briefs, the notes and the pages of the
    releases; `strange.zone`, with the librarian and the scheduled tasks; `notify.off`, with the releases and the guards;
-   `notify.on.question` and `notify.on.pull`, with the decisions of a brief; and `notify.on.report`, with the scheduled
-   tasks and the guards. The texts the app has of its own beside them go the same way, such as the names of the groups
-   of `rowsOf`.
+   `notify.on.pull`, with the decisions of a brief; and `notify.on.report`, with the scheduled tasks and the guards. The
+   texts the app has of its own beside them go the same way, such as the names of the groups of `rowsOf`.
 
    What already happened keeps its name, whatever is on: where a task came from, in `From` (`ui/src/app/WorkParts.tsx`);
    the runs of its session, in `TaskSession` (`ui/src/components/work/TaskSession.tsx`); the releases, the failures a
@@ -627,7 +630,7 @@ Each is one task, in this order. None depends on the steps of the first plan. Th
    - `releases`: `latest_releases`, `releases_held` and the `on_merge` of each repository in `status`, `releases` and
      `next_releases` of `what_happened`, and the release each pull request went out in.
    - `briefs`: `without_fresh_brief`, and of each pull request its brief, how fresh it is and its decisions. Nor is
-     there the `brief` that `missing` (`internal/watch/automerge.go`) puts today in the `automerge` of each open pull
+     there the `brief` that `Lacks` (`internal/watch/automerge.go`) puts today in the `automerge` of each open pull
      request of a task whose brief did not read its last commit, whatever the repository's `automerge` says. Only the
      answer changes: `Assess` (`internal/watch/automerge.go`) finds none ready while `briefs` is off, so that with
      `automerge: safe` written by hand nothing merges with no brief, and `automerge` says that it waits for the module.
@@ -781,7 +784,8 @@ Each is one task, in this order. None depends on the steps of the first plan. Th
     user's with one of those names stays.
 21. **Tell it to someone new.** The README explains the core first and each module in a line with its key; the first
     start of the app asks for a repository and its tests and says what else can be turned on. *Done when* a new
-    installation goes from nothing to its first pull request with only the README's first section, and no module on.
+    installation goes from nothing to its first pull request with only what the README says under «Get started», and no
+    module on.
 22. **Optional: brief what nobody looked at, and tell of its risks.** Not needed to turn anything off, and it changes
     what those with everything on have: it launches an agent, on their plan, for pull requests kamar leaves alone today,
     and sends notices it does not send. So it goes in only if the user asks for it, knowing that; without it, the plan
