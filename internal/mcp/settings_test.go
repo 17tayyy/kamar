@@ -53,9 +53,9 @@ func TestGetSettingsSaysWhatEachDoesItsValueAndDefault(t *testing.T) {
 		t.Errorf("get_settings librarian = %+v", found.Settings)
 	}
 	var page struct{ Settings []settingView }
-	callOK(t, s, "get_settings", `{"page":"chat"}`, &page)
-	if len(page.Settings) != 5 || page.Settings[0].Key != "chat.server_slots" {
-		t.Errorf("the page chat = %+v", page.Settings)
+	callOK(t, s, "get_settings", `{"page":"linear"}`, &page)
+	if len(page.Settings) != 3 || page.Settings[0].Key != "linear.label" {
+		t.Errorf("the page linear = %+v", page.Settings)
 	}
 	if text, failed := call(t, s, "get_settings", `{"query":"zebra"}`); !failed || !strings.Contains(text, "no setting") {
 		t.Errorf("a query nothing matches: %q", text)
@@ -145,26 +145,25 @@ func TestSetSettingChangesOneAsSettingsDoes(t *testing.T) {
 
 	was := live.Get()
 	for args, want := range map[string]string{
-		`{"key":"prompt_notes.max","value":50}`:        "a message brings 1 to",
-		`{"key":"learn","value":"yes"}`:                "learn",
-		`{"key":"machine","value":"nowhere"}`:          "no computer named",
-		`{"key":"chat.permission","value":"anything"}`: "no permission mode",
-		`{"key":"librarian.at","value":"25:00"}`:       "write a time of day",
-		`{"key":"pull_decisions.kinds","value":[]}`:    "at least one kind",
-		`{"key":"update.machine_hold","value":"3d"}`:   "0 to 24h",
-		`{"key":"rounds","value":0}`:                   "rounds goes from 1 to",
-		`{"key":"brief_wait","value":0}`:               "brief_wait goes from 1 to",
-		`{"key":"briefs_per_day","value":51}`:          "briefs_per_day goes from 1 to",
-		`{"key":"github_token_notice","value":0}`:      "github_token_notice goes from 1 to",
-		`{"key":"no_such","value":1}`:                  "no setting",
-		`{"key":"repos","value":[]}`:                   "no setting",
-		`{"key":"learn"}`:                              "new value",
+		`{"key":"prompt_notes.max","value":50}`:      "a message brings 1 to",
+		`{"key":"learn","value":"yes"}`:              "learn",
+		`{"key":"machine","value":"nowhere"}`:        "no computer named",
+		`{"key":"librarian.at","value":"25:00"}`:     "write a time of day",
+		`{"key":"pull_decisions.kinds","value":[]}`:  "at least one kind",
+		`{"key":"update.machine_hold","value":"3d"}`: "0 to 24h",
+		`{"key":"rounds","value":0}`:                 "rounds goes from 1 to",
+		`{"key":"brief_wait","value":0}`:             "brief_wait goes from 1 to",
+		`{"key":"briefs_per_day","value":51}`:        "briefs_per_day goes from 1 to",
+		`{"key":"github_token_notice","value":0}`:    "github_token_notice goes from 1 to",
+		`{"key":"no_such","value":1}`:                "no setting",
+		`{"key":"repos","value":[]}`:                 "no setting",
+		`{"key":"learn"}`:                            "new value",
 	} {
 		if text, failed := call(t, s, "set_setting", args); !failed || !strings.Contains(text, want) {
 			t.Errorf("set_setting %s: %q, want %q", args, text, want)
 		}
 	}
-	if now := live.Get(); now.PromptNotes != was.PromptNotes || now.Machine != was.Machine || now.Librarian != was.Librarian || now.Chat.Permission != was.Chat.Permission {
+	if now := live.Get(); now.PromptNotes != was.PromptNotes || now.Machine != was.Machine || now.Librarian != was.Librarian {
 		t.Errorf("a refused change changed kamar.yaml: %+v", now)
 	}
 	if !s.Writes("set_setting") {

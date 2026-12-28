@@ -1,85 +1,90 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { changed } from "~/data/api";
+import { again } from "~/data/api";
 import type { TaskView } from "~/data/work";
-import { takeAgentEvent, useAgentParts } from "~/work/agents";
 import TaskSession from "./TaskSession";
 
-const at = (s: number) => new Date(Date.UTC(2026, 11, 22, 9, 0, s)).toISOString();
+let said: { seq: number; text: string; at: string }[] = [];
+let steps: object[] = [];
 let root: Root;
+let box: HTMLElement;
 
-beforeEach(() => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  document.body.innerHTML = "<div></div>";
-  root = createRoot(document.body.firstElementChild!);
+beforeEach(async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  said = Array.from({ length: 70 }, (_, i) => ({ seq: i, text: `said ${i}.`, at: "" }));
+  steps = [];
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal("fetch", async (url: string) => Response.json(url.includes("/messages") ? said : { steps }));
+  box = document.body.appendChild(document.createElement("div"));
+  root = createRoot(box);
+  const task = { id: "r1", task: "A job", state: "running", can_go_on: true } as TaskView;
+  await act(async () => root.render(<TaskSession task={task} />));
+  await settle();
 });
-afterEach(() => {
-  act(() => root.unmount());
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  box.remove();
   vi.unstubAllGlobals();
-  vi.useRealTimers();
 });
 
-test("the session of a task that runs has its times and what the agent is writing", async () => {
+const settle = () => act(() => new Promise<void>((done) => setTimeout(done, 20)));
+const thread = () => box.querySelector<HTMLElement>("[data-session]")!;
+const has = (n: number) => thread().textContent!.includes(`said ${n}.`);
+const come = async (upTo: number) => {
+  said = Array.from({ length: upTo }, (_, i) => ({ seq: i, text: `said ${i}.`, at: "" }));
+  await act(async () => again("/tasks/r1/messages"));
+  await settle();
+};
+const scrollTo = (top: number) => {
+  const el = thread().parentElement!;
+  Object.defineProperty(el, "scrollHeight", { configurable: true, value: 1_000 });
+  Object.defineProperty(el, "clientHeight", { configurable: true, value: 100 });
+  el.scrollTop = top;
+  return act(async () => void el.dispatchEvent(new Event("scroll", { bubbles: true })));
+};
+
+test("what comes takes nothing off the top of a session while the user reads above, nor moves it", async () => {
+  expect([has(9), has(10), has(69)]).toEqual([false, true, true]);
+  await scrollTo(200);
+  await come(80);
+  expect([has(10), has(79)]).toEqual([true, true]);
+  expect(thread().parentElement!.scrollTop).toBe(200);
+  // At its end it follows what comes, and has the last ones only.
+  await scrollTo(900);
+  await come(90);
+  expect([has(29), has(30), has(89)]).toEqual([false, true, true]);
+  expect(thread().parentElement!.scrollTop).toBe(1_000);
+});
+
+test("the session counts apart the findings a second reading did not confirm, and lists them all", async () => {
+  const dropped = { severity: "minor", was: "blocker", unconfirmed: "a.go:3 checks it", file: "a.go", problem: "A nil map." };
+  const minor = { severity: "minor", file: "b.go", problem: "A typo." };
+  const reviews = [[dropped], [dropped, minor], [minor]];
+  said = [];
+  steps = reviews.map((_, i) => ({ name: `review-${i + 1}`, from: 0, size: 1, events: [] }));
+  const rounds = reviews.map((findings, i) => ({ number: i + 1, turns: 9, ended: "2026-01-01T10:02:00Z", review: { approved: true, summary: "Fine.", findings } }));
+  const task = { id: "d1", task: "A job", state: "done", ended: "2026-01-01T11:00:00Z", rounds } as unknown as TaskView;
+  await act(async () => root.render(<TaskSession key="d1" task={task} />));
+  await settle();
+  const lists = [...thread().querySelectorAll("ul[aria-label]")];
+  expect(lists.map((l) => l.getAttribute("aria-label"))).toEqual(["1 not confirmed", "1 finding unresolved · 1 not confirmed", "1 finding unresolved"]);
+  expect(lists.map((l) => l.children.length)).toEqual([1, 2, 1]);
+  expect(lists[0].textContent).toContain("did not confirm it: a.go:3 checks it");
+});
+
+test("the session says how long the agent thought, in seconds, and only that it did when it was no time", async () => {
+  const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 10, 0, s)).toISOString();
+  said = [];
   const events = [
-    { kind: "tool_use", at: at(0), tool: "Bash", tool_id: "b", input: { command: "sh test.sh" } },
-    { kind: "tool_result", at: at(7), tool_id: "b", text: "ok" },
-    { kind: "thinking", at: at(10), text: "It passes" },
+    { seq: 1, kind: "text", text: "I look at it.", at: at(0) },
+    { seq: 2, kind: "thinking", text: "Where is it?", at: at(12) },
+    { seq: 3, kind: "thinking", text: "Here.", at: at(12) },
   ];
-  const steps = [{ name: "implement-1", from: 0, size: 90, events, draft: [{ kind: "delta", at: at(11), block: "text", text: "The greeting now" }] }];
-  vi.stubGlobal("fetch", async (path: string) => Response.json(path.includes("/log") ? { steps } : []));
-  await act(async () => root.render(<TaskSession task={{ id: "a", asked: "Greet", state: "running" } as TaskView} />));
-  await vi.waitFor(() => expect(document.body.textContent).toContain("The greeting now"));
-  const text = document.body.textContent!;
-  expect(text).toMatch(/sh test\.sh7 s/);
-  expect(text).toMatch(/(Thought for|Ha pensado) 3 s/);
-  expect(document.querySelector("time")?.dateTime).toBe(at(0));
-});
-
-test("a turn with nothing to show has no time on its own", async () => {
-  const says = (name: string, ...events: object[]) => ({ name, from: 0, size: 90, events });
-  const end = { kind: "turn_end", at: at(30), subtype: "success" };
-  const steps = [
-    says("implement-1", { kind: "text", at: at(0), text: "Done." }, end),
-    says("review-1", { kind: "tool_use", at: at(20), tool: "StructuredOutput", tool_id: "o", input: {} }, { kind: "tool_result", at: at(21), tool_id: "o", text: "ok" }, end),
-    says("describe", { kind: "cost", at: at(25), cost_usd: 0 }, end),
-  ];
-  vi.stubGlobal("fetch", async (path: string) => Response.json(path.includes("/log") ? { steps } : []));
-  await act(async () => root.render(<TaskSession task={{ id: "bare", asked: "Greet", state: "done" } as TaskView} />));
-  await vi.waitFor(() => expect(document.body.textContent).toContain("Done."));
-  expect(document.body.textContent).toContain("describe");
-  expect([...document.querySelectorAll("time")].map((t) => t.dateTime)).toEqual([at(0)]);
-});
-
-test("what the user says stays on the session until the log has it, also once the agent read it", async () => {
-  vi.useFakeTimers();
-  const said = { kind: "user", at: at(12), text: "In Spanish" };
-  const writes = { kind: "delta", at: at(11), block: "text", text: "The greeting now" };
-  let messages = [{ seq: 1, text: "In Spanish", at: at(10) }] as object[];
-  let step: object = { from: 0, size: 90, events: [{ kind: "text", at: at(5), text: "First." }], draft: [writes] };
-  vi.stubGlobal("fetch", async (path: string) => Response.json(path.includes("/log") ? { steps: [{ name: "implement-1", ...step }] } : messages));
-  const looks = async () => {
-    await act(async () => {
-      changed();
-      await vi.advanceTimersByTimeAsync(3_000);
-    });
-    const text = document.body.textContent!;
-    return [text.split("In Spanish").length - 1, /On its way|De camino/.test(text)];
-  };
-  await act(async () => root.render(<TaskSession task={{ id: "said", asked: "Greet", state: "running", started: at(0) } as TaskView} />));
-  expect(await looks()).toEqual([1, true]);
-  messages = [{ seq: 1, text: "In Spanish", at: at(10), delivered: at(12) }];
-  expect(await looks()).toEqual([1, false]);
-  step = { from: 90, size: 90, events: [], draft: [said, writes] };
-  expect(await looks()).toEqual([1, false]);
-  step = { from: 90, size: 200, events: [said, { kind: "text", at: at(14), text: "Hola." }] };
-  expect(await looks()).toEqual([1, false]);
-});
-
-test("what an agent did last is not lost to what it is writing", () => {
-  const Did = () => useAgentParts("a").map((p) => p.tool || p.kind);
-  takeAgentEvent({ type: "agent", data: { task: "a", kind: "tool", tool: "Bash" } });
-  for (let i = 0; i < 500; i++) takeAgentEvent({ type: "agent", data: { task: "a", kind: "delta", text: "and " } });
-  act(() => root.render(<Did />));
-  expect(document.body.textContent).toBe("Bash");
+  steps = [{ name: "implement-1", from: 0, size: 1, events }];
+  const task = { id: "t1", task: "A job", state: "done", ended: at(20), rounds: [{ number: 1, turns: 1, ended: at(20) }] } as unknown as TaskView;
+  await act(async () => root.render(<TaskSession key="t1" task={task} />));
+  await settle();
+  expect([...thread().querySelectorAll("summary")].map((s) => s.textContent)).toEqual(expect.arrayContaining(["Thought for 12 s", "Thought"]));
 });

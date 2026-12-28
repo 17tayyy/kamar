@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/17tayyy/kamar/internal/chat"
+	"github.com/17tayyy/kamar/internal/sessionlog"
 )
 
 func TestASkillsInstructionsGoWithItsCallWhenTheLogIsReadInParts(t *testing.T) {
@@ -19,11 +19,11 @@ func TestASkillsInstructionsGoWithItsCallWhenTheLogIsReadInParts(t *testing.T) {
 	if err := os.WriteFile(path, []byte(head+tail), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	st, err := chatEvents(path, int64(len(head)))
+	st, err := sessionEvents(path, int64(len(head)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(st.Events) != 1 || st.Events[0].Kind != chat.ToolDetail || st.Events[0].ToolID != "s-1" || st.Events[0].Text != "# Greet" {
+	if len(st.Events) != 1 || st.Events[0].Kind != sessionlog.ToolDetail || st.Events[0].ToolID != "s-1" || st.Events[0].Text != "# Greet" {
 		t.Errorf("read from the instructions on: %+v", st.Events)
 	}
 }
@@ -52,22 +52,22 @@ func TestALogSaysWhenEachEventCameAndWhatTheAgentIsWriting(t *testing.T) {
 	old := "{" + message("An old line") + "}\n"
 	first := old + line(1, message("Reading it"))
 	write(first + delta(2, "The gree"))
-	st, err := chatEvents(path, 0)
+	st, err := sessionEvents(path, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(st.Events) != 2 || !st.Events[0].At.IsZero() || st.Events[1].At.Format(time.TimeOnly) != "09:00:01" {
 		t.Errorf("events = %+v", st.Events)
 	}
-	if st.Size != int64(len(first)) || len(st.Draft) != 1 || st.Draft[0].Text != "The gree" || st.Draft[0].Block != chat.Text {
+	if st.Size != int64(len(first)) || len(st.Draft) != 1 || st.Draft[0].Text != "The gree" || st.Draft[0].Block != sessionlog.Text {
 		t.Errorf("read up to %d of %d, with the draft %+v", st.Size, len(first), st.Draft)
 	}
 	write(delta(3, "ting says "))
-	if st, _ = chatEvents(path, st.Size); len(st.Events) != 0 || len(st.Draft) != 1 || st.Draft[0].Text != "The greeting says " || st.Size != int64(len(first)) {
+	if st, _ = sessionEvents(path, st.Size); len(st.Events) != 0 || len(st.Draft) != 1 || st.Draft[0].Text != "The greeting says " || st.Size != int64(len(first)) {
 		t.Errorf("as it grows: %+v", st)
 	}
 	write(line(4, message("The greeting says hola")))
-	if st, _ = chatEvents(path, st.Size); len(st.Events) != 1 || st.Events[0].Text != "The greeting says hola" || st.Draft != nil {
+	if st, _ = sessionEvents(path, st.Size); len(st.Events) != 1 || st.Events[0].Text != "The greeting says hola" || st.Draft != nil {
 		t.Errorf("once whole: %+v", st)
 	}
 	if info, _ := os.Stat(path); st.Size != info.Size() {
@@ -89,12 +89,12 @@ func TestWhatTheUserSaysWhileTheAgentWritesIsGivenOnce(t *testing.T) {
 		if err := os.WriteFile(path, []byte(log), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		st, err := chatEvents(path, from)
+		st, err := sessionEvents(path, from)
 		if err != nil {
 			t.Fatal(err)
 		}
 		from = st.Size
-		texts := func(es []chat.Event) (s string) {
+		texts := func(es []sessionlog.Event) (s string) {
 			for _, e := range es {
 				s += e.Kind + ":" + e.Text + "|"
 			}

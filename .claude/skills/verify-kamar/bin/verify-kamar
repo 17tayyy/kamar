@@ -298,7 +298,7 @@ on_github() { # on_github METHOD PATH [JSON]
 
 json_of() { python3 -c 'import json,sys; print(json.dumps(dict(a.split("=", 1) for a in sys.argv[1:])))' "$@"; }
 
-cmd_github() { # github check N NAME ENDS [SUMMARY] | run BRANCH NAME ENDS [LOG] | review N EVENT [BODY] | pulls | requests
+cmd_github() { # github check N NAME ENDS [SUMMARY] | run BRANCH NAME ENDS [LOG] | review N EVENT [BODY] | pull USER TITLE [NAME=VALUE…] | pulls | requests
 	load
 	[ -n "${GITHUB_WEB:-}" ] || die "this run has no local GitHub: verify-kamar launch --github"
 	local what="${1:-}"
@@ -310,13 +310,17 @@ cmd_github() { # github check N NAME ENDS [SUMMARY] | run BRANCH NAME ENDS [LOG]
 	review:*)
 		[ $# -ge 3 ] || die "verify-kamar github review N APPROVE|REQUEST_CHANGES|COMMENT [BODY]"
 		on_github POST "/api/v3/repos/$DEMO/pulls/$2/reviews" "$(json_of event="$3" body="${4:-}" as=teammate)"; echo ;;
+	pull:*)
+		[ $# -ge 3 ] || die "verify-kamar github pull USER TITLE [draft=1] [needs_review=1] [path=FILE] [words=TEXT] [body=TEXT]"
+		on_github POST /_verify/pull "$(json_of repo="$DEMO" user="$2" title="$3" "${@:4}")"; echo ;;
+	refuse:*) on_github POST /_verify/refuse "$(json_of what="${*:2}")"; echo ;;
 	pulls:*)
 		python3 -c 'import json,sys
 for p in json.load(open(sys.argv[1]))["pulls"]:
     how = "merged (%s) as %s" % (p["merge_method"], p["merge_commit"][:7]) if p["merged_at"] else p["state"] + (", a draft" if p["draft"] else "")
     print("#%d %s  %s -> %s at %s: %s" % (p["number"], p["title"], p["head"], p["base"], p["head_sha"][:7], how))' "$RUN/github/state.json" ;;
 	requests:*) cat "$RUN/github/requests.log" ;;
-	*) die "verify-kamar github check N NAME success|failure|pending [SUMMARY], github run BRANCH NAME success|failure|pending [LOG], github review N APPROVE|REQUEST_CHANGES|COMMENT [BODY], github pulls, or github requests" ;;
+	*) die "verify-kamar github check N NAME success|failure|pending [SUMMARY], github run BRANCH NAME success|failure|pending [LOG], github review N APPROVE|REQUEST_CHANGES|COMMENT [BODY], github pull USER TITLE [NAME=VALUE…], github refuse [issues] [pulls] [pushes], github pulls, or github requests" ;;
 	esac
 }
 
@@ -331,7 +335,13 @@ until_true() { # until_true SECONDS WHAT CMD...
 	echo "ok    $what"
 }
 
-github_state() { python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); p=s["pulls"][-1] if s["pulls"] else None; sys.exit(0 if p and eval(sys.argv[2]) else 1)' "$RUN/github/state.json" "$1"; }
+# github_state says whether the pull request of a task, known by its branch, stands so; with no CONDITION it prints its number and head.
+github_state() { # github_state TASK [CONDITION]
+	python3 -c 'import json,sys
+p = next((p for p in json.load(open(sys.argv[1]))["pulls"] if p["head"] == "kamar/" + sys.argv[2]), None)
+if p and len(sys.argv) == 3: print(p["number"], p["head_sha"])
+sys.exit(0 if p and (len(sys.argv) == 3 or eval(sys.argv[3])) else 1)' "$RUN/github/state.json" "$@"
+}
 
 automerge_journey() {
 	local id number base head
@@ -340,18 +350,17 @@ automerge_journey() {
 	id="$(mcp_call server add_task '{"repo":"demo","task":"Write a line in double.txt\n\nDone when:\n1. double.txt has a line more.","pr":true,"start":true}' \
 		| python3 -c 'import json,re,sys; t=sys.stdin.read(); print(re.search(r"\"id\":\s*\"([^\"]+)\"", t).group(1))')" || return 1
 	echo "task $id"
-	until_true 90 "the local GitHub has its pull request, open and with its branch pushed" github_state 'p["state"] == "open"' || return 1
-	number="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["pulls"][-1]["number"])' "$RUN/github/state.json")"
-	head="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["pulls"][-1]["head_sha"])' "$RUN/github/state.json")"
+	until_true 90 "the local GitHub has its pull request, open and with its branch pushed" github_state "$id" 'p["state"] == "open"' || return 1
+	read -r number head <<<"$(github_state "$id")"
 	cmd_github pulls
 	echo "== its CI runs: kamar waits"
 	cmd_github check "$number" tests pending || return 1
 	until_true 60 "kamar follows #$number, with its brief written" pull_has "$number" 'bool(d.get("brief"))' || return 1
 	sleep 12
-	if github_state 'p["merged_at"] is None and p["draft"]'; then echo "ok    two passes later #$number is still an open draft"; else echo "FAIL  kamar did not wait for the CI"; return 1; fi
+	if github_state "$id" 'p["merged_at"] is None and p["draft"]'; then echo "ok    two passes later #$number is still an open draft"; else echo "FAIL  kamar did not wait for the CI"; return 1; fi
 	echo "== its CI passes: kamar marks it ready and merges it, with nobody asking"
 	cmd_github check "$number" tests success || return 1
-	until_true 90 "the local GitHub merged #$number, squashed, at the commit kamar judged" github_state "p['merged_at'] and p['merge_method'] == 'squash' and p['head_sha'] == '$head'" || return 1
+	until_true 90 "the local GitHub merged #$number, squashed, at the commit kamar judged" github_state "$id" "p['merged_at'] and p['merge_method'] == 'squash' and p['head_sha'] == '$head'" || return 1
 	cmd_github pulls
 	until_true 30 "main has the change in one commit" one_ahead "$base" || return 1
 	until_true 60 "kamar shows it merged" pull_has "$number" 'bool(d.get("merged"))' || return 1
@@ -569,19 +578,31 @@ cmd_mcp() { # mcp [--worker] [--session ID] NAME TOOL [JSON]
 		terminal_md "$name" "MCP $tool, on the $role${session:+, as session $session}" mcp_call "$role" "$tool" "$args" "$session"
 }
 
-cmd_browse() { # browse JOURNEY STEP...
+drive() { # drive SCRIPT ARG...: one of bin/'s scripts, with the run's browser and its kamar
+	local script="$1" mods="${VERIFY_KAMAR_NODE:-$REAL_HOME/.cache/verify-kamar/node}"
+	shift
 	load
 	[ "${WEB:-webui}" != none ] || die "this run has no interface (launched with --no-web without a build of this ui/): launch without --no-web"
 	[ -n "${CHROME_PID:-}" ] || die "this run has no Chromium: put Playwright's in ~/.cache/ms-playwright and launch again"
-	local mods="${VERIFY_KAMAR_NODE:-$REAL_HOME/.cache/verify-kamar/node}"
 	if [ ! -d "$mods/node_modules/playwright-core" ]; then
 		say "putting playwright-core in $mods, once"
 		mkdir -p "$mods" && npm install --prefix "$mods" --no-save --silent playwright-core@1.58 >/dev/null || die "npm could not install playwright-core"
 	fi
 	mkdir -p "$RUN/tmp"
 	NODE_PATH="$mods/node_modules" SCRATCH="$RUN/tmp" BASE="http://127.0.0.1:$PORT" CDP="http://127.0.0.1:$CDP_PORT" TOKEN="$TOKEN" EVID="$EVID" \
-		node "$SKILL/bin/browse.mjs" "$@"
+		SEED="$RUN/seed.json" node "$SKILL/bin/$script" "$@"
 }
+
+cmd_browse() { drive browse.mjs "$@"; } # browse JOURNEY STEP...
+
+cmd_shots() { # shots [--list] [--only PATTERN] [--as before]
+	case " $* " in
+	*" --list "*) node "$SKILL/bin/shots.mjs" "$@" ;;
+	*) drive shots.mjs "$@" ;;
+	esac
+}
+
+cmd_readme() { VERIFY_KAMAR_NODE="${VERIFY_KAMAR_NODE:-$REAL_HOME/.cache/verify-kamar/node}" node "$SKILL/bin/readme.mjs" "$@"; } # readme [PATTERN]
 
 cmd_log() {
 	load
@@ -673,7 +694,7 @@ cmd_cleanup() {
 cmd_help() { sed -n '/^## Helpers/,/^## Gotchas/p' "$SKILL/SKILL.md" | sed '$d'; }
 
 case "${1:-help}" in
-launch | worker | doctor | cli | mcp | browse | log | seed | api | linear | github | automerge | cleanup | help) c="$1"; shift || true; "cmd_$c" "$@" ;;
+launch | worker | doctor | cli | mcp | browse | shots | readme | log | seed | api | linear | github | automerge | cleanup | help) c="$1"; shift || true; "cmd_$c" "$@" ;;
 mcp-server) shift; cmd_mcp_server "$@" ;;
 *) die "unknown command $1: verify-kamar help" ;;
 esac

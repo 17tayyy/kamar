@@ -23,7 +23,7 @@ func TestAPageIsServedApartFromKamarAndItsCommentsReachItsTask(t *testing.T) {
 	if _, _, err := k.s.Store.Claim(); err != nil {
 		t.Fatal(err)
 	}
-	p, err := k.s.Store.PublishPage("", "Plan", "", task.ID, map[string][]byte{"index.html": []byte("<script>fetch('/api/me')</script>"),
+	p, err := k.s.Store.PublishPage("", "Plan", task.ID, map[string][]byte{"index.html": []byte("<script>fetch('/api/me')</script>"),
 		"css/site.css": []byte("p{}")})
 	if err != nil {
 		t.Fatal(err)

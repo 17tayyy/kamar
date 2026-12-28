@@ -13,13 +13,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/address"
 	"github.com/17tayyy/kamar/internal/config"
 )
 
-// hookNotice is a notice as the webhook gets it: enough to understand it without opening kamar.
+// hookNotice is a notice as the webhook gets it: enough to understand it without opening kamar. Type is the one its
+// switch in the settings goes by.
 type hookNotice struct {
 	Kind     string `json:"kind"`
 	Group    string `json:"group"`
+	Type     string `json:"type,omitempty"`
 	Key      string `json:"key"`
 	Repo     string `json:"repo,omitempty"`
 	Title    string `json:"title"`
@@ -40,13 +43,13 @@ func (s *Server) hookOf(h happening) hookNotice {
 		lang = s.Config.Get().Strange.Language
 	}
 	n := h.notice(lang)
-	out := hookNotice{Kind: h.Kind, Group: h.group(), Key: h.Key, Repo: h.Repo, Title: n.Title, Body: n.Body, Task: h.Task, Pull: h.Pull,
+	out := hookNotice{Kind: h.Kind, Group: h.group(), Type: h.typ(), Key: h.Key, Repo: h.Repo, Title: n.Title, Body: n.Body, Task: h.Task, Pull: h.Pull,
 		Urgent: h.urgent()}
-	if h.Kind == hWaiting || h.Kind == hChatAsk {
+	if h.Kind == hWaiting {
 		out.Question = h.Subject
 	}
-	if a := s.Address(); a != "" && h.URL != "" {
-		out.URL = strings.TrimRight(a, "/") + h.URL
+	if h.URL != "" {
+		out.URL = address.Of(s.Address(), h.URL)
 	}
 	lines := []string{n.Title}
 	for _, l := range []string{n.Body, out.Pull, out.URL} {
@@ -70,7 +73,7 @@ func (s *Server) tellChannels(ctx context.Context, h happening, want config.Noti
 	k := s.hookOf(h)
 	if want.Desktop.On {
 		title, body := desktopText(k)
-		s.Hub.Publish(Event{Type: "desktop", Data: desktopNotice{Title: title, Body: body, Key: k.Key, Command: want.Desktop.Command}})
+		s.Hub.Publish(Event{Type: "desktop", Data: desktopNotice{Title: title, Body: body, Key: k.Key, Path: h.URL, Command: want.Desktop.Command}})
 	}
 	if want.Webhook.URL != "" {
 		s.news.out.Add(1)
@@ -83,11 +86,13 @@ func (s *Server) tellChannels(ctx context.Context, h happening, want config.Noti
 	}
 }
 
-// desktopNotice is a system notification on its way to the workers, with the notifier of Settings, if any.
+// desktopNotice is a system notification on its way to the workers, with the notifier of Settings, if any. Path is what
+// it is about in kamar, for the desktop app to open it.
 type desktopNotice struct {
 	Title   string `json:"title"`
 	Body    string `json:"body"`
 	Key     string `json:"key"`
+	Path    string `json:"path,omitempty"`
 	Command string `json:"command,omitempty"`
 }
 

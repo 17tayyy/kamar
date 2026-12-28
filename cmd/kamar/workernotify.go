@@ -26,7 +26,7 @@ func showNotices(ctx context.Context, c remote.Client, say func(string)) {
 			if kind != "desktop" {
 				return
 			}
-			var n struct{ Title, Body, Key, Command string }
+			var n struct{ Title, Body, Key, Path, Command string }
 			if json.Unmarshal(data, &n) != nil || n.Title == "" || seen[n.Key] {
 				return
 			}
@@ -39,7 +39,11 @@ func showNotices(ctx context.Context, c remote.Client, say func(string)) {
 				command = local
 			}
 			if command == "" && toApp {
-				line, _ := json.Marshal(map[string]string{"title": n.Title, "body": n.Body, "key": n.Key})
+				said := map[string]string{"title": n.Title, "body": n.Body, "key": n.Key}
+				if n.Path != "" {
+					said["path"] = n.Path
+				}
+				line, _ := json.Marshal(said)
 				fmt.Fprintln(os.Stdout, noticePrefix+string(line))
 				return
 			}

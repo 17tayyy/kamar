@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
-	"github.com/17tayyy/kamar/internal/chat"
+	"github.com/17tayyy/kamar/internal/sessionlog"
 	"github.com/17tayyy/kamar/internal/strange"
 )
 
@@ -104,20 +104,20 @@ type step struct {
 	Parts []part `json:"parts"`
 }
 
-// chatStep is a run of an agent of a task as the events of a conversation, read from From up to Size of its log. Draft
-// is what the agent is writing after them, whole: Size stays before it, for each read to give it whole again. What the
-// user said meanwhile goes first in Draft, not in Events, which only give what a later read does not give again.
-type chatStep struct {
-	Name   string       `json:"name"`
-	From   int64        `json:"from"`
-	Size   int64        `json:"size"`
-	Events []chat.Event `json:"events"`
-	Draft  []chat.Event `json:"draft,omitempty"`
+// sessionStep is a run of an agent of a task as the events of its session, read from From up to Size of its log. Draft is
+// what the agent is writing after them, whole: Size stays before it, for each read to give it whole again. What the user
+// said meanwhile goes first in Draft, not in Events, which only give what a later read does not give again.
+type sessionStep struct {
+	Name   string             `json:"name"`
+	From   int64              `json:"from"`
+	Size   int64              `json:"size"`
+	Events []sessionlog.Event `json:"events"`
+	Draft  []sessionlog.Event `json:"draft,omitempty"`
 }
 
 // taskLog is what the agents of a task did, step by step, as their runs were logged. With events, it is each run as
-// the events of a conversation, which the apps show as the chat does, and each after=<step>:<offset> says where the
-// app already read that run up to, to get only what came after.
+// the events of its session, and each after=<step>:<offset> says where the app already read that run up to, to get only
+// what came after.
 func (s *Server) taskLog(w http.ResponseWriter, r *http.Request) {
 	t, err := s.Store.Get(r.PathValue("id"))
 	if err != nil {
@@ -144,9 +144,9 @@ func (s *Server) taskLog(w http.ResponseWriter, r *http.Request) {
 				read[name] = n
 			}
 		}
-		steps := []chatStep{}
+		steps := []sessionStep{}
 		for _, rn := range runs {
-			if st, err := chatEvents(rn.path, read[strings.TrimSuffix(filepath.Base(rn.path), ".jsonl")]); err == nil {
+			if st, err := sessionEvents(rn.path, read[strings.TrimSuffix(filepath.Base(rn.path), ".jsonl")]); err == nil {
 				steps = append(steps, st)
 			}
 		}
@@ -184,9 +184,56 @@ func (s *Server) taskLog(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"task": t.ID, "steps": steps})
 }
 
+// doingNow is the last tool the agent of a run used, as an agent event says it, read from the end of the run's log; nil
+// before the first, once the run gave its result, or when what came after is longer than any tool's answer.
+func doingNow(log string) *part {
+	f, err := os.Open(log)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil
+	}
+	for _, most := range []int64{64 << 10, 1 << 20} {
+		from := max(info.Size()-most, 0)
+		b := make([]byte, info.Size()-from)
+		n, _ := f.ReadAt(b, from)
+		lines := bytes.Split(b[:n], []byte("\n"))
+		if from > 0 {
+			// It starts halfway through a line.
+			lines = lines[1:]
+		}
+		for _, line := range slices.Backward(lines) {
+			if !bytes.Contains(line, []byte(`"tool_use"`)) && !bytes.Contains(line, []byte(`"type":"result"`)) {
+				continue
+			}
+			var head struct {
+				Type string `json:"type"`
+			}
+			if json.Unmarshal(line, &head) != nil {
+				continue
+			}
+			if head.Type == "result" {
+				return nil
+			}
+			for _, p := range slices.Backward(parts(agent.Event{Type: head.Type, Raw: line})) {
+				if p.Kind == "tool" {
+					return &p
+				}
+			}
+		}
+		if from == 0 {
+			return nil
+		}
+	}
+	return nil
+}
+
 // primeReader has rd read what it needs of the lines of a log before the part read now: the calls to Skill, and the
 // latest line, which may be the result of the call whose instructions come first in the part.
-func primeReader(rd *chat.Reader, before io.Reader) {
+func primeReader(rd *sessionlog.Reader, before io.Reader) {
 	br := bufio.NewReaderSize(before, 64<<10)
 	var prev []byte
 	for {
@@ -206,10 +253,10 @@ func primeReader(rd *chat.Reader, before io.Reader) {
 	}
 }
 
-// chatEvents reads the log of a run from offset on as the events of a conversation, up to its last whole line. An
+// sessionEvents reads the log of a run from offset on as the events of its session, up to its last whole line. An
 // offset past its end reads it again from the start.
-func chatEvents(path string, offset int64) (chatStep, error) {
-	st := chatStep{Name: strings.TrimSuffix(filepath.Base(path), ".jsonl"), Events: []chat.Event{}}
+func sessionEvents(path string, offset int64) (sessionStep, error) {
+	st := sessionStep{Name: strings.TrimSuffix(filepath.Base(path), ".jsonl"), Events: []sessionlog.Event{}}
 	f, err := os.Open(path)
 	if err != nil {
 		return st, err
@@ -224,12 +271,12 @@ func chatEvents(path string, offset int64) (chatStep, error) {
 		return st, err
 	}
 	st.From, st.Size = offset, offset
-	var rd chat.Reader
+	var rd sessionlog.Reader
 	primeReader(&rd, io.NewSectionReader(f, 0, offset))
 	br := bufio.NewReaderSize(f, 64<<10)
 	var beforeDraft int64
 	// said is what the user said since the draft started.
-	var said []chat.Event
+	var said []sessionlog.Event
 	for {
 		line, err := br.ReadBytes('\n')
 		if err != nil {
@@ -249,7 +296,7 @@ func chatEvents(path string, offset int64) (chatStep, error) {
 			continue
 		}
 		if head.Type == "kamar_user" {
-			e := chat.Event{Kind: chat.User, Text: head.Text, At: head.At}
+			e := sessionlog.Event{Kind: sessionlog.User, Text: head.Text, At: head.At}
 			if len(st.Draft) > 0 {
 				said = append(said, e)
 			} else {
@@ -261,9 +308,8 @@ func chatEvents(path string, offset int64) (chatStep, error) {
 			e.At = head.Came
 			n := len(st.Draft)
 			switch {
-			case e.Kept():
+			case e.Kind != sessionlog.Delta:
 				st.Events, st.Draft, said = append(append(st.Events, said...), e), nil, nil
-			case e.Kind != chat.Delta:
 			case n > 0 && st.Draft[n-1].Block == e.Block:
 				st.Draft[n-1].Text += e.Text
 			default:

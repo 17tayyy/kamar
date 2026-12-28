@@ -178,26 +178,3 @@ func TestAShortTaskSaysOnlyWhereItStands(t *testing.T) {
 		t.Errorf("a done task in short = %+v", line)
 	}
 }
-
-func TestATaskIsOfTheConversationWhoseAgentMakesIt(t *testing.T) {
-	s, _ := world(t)
-	c, err := s.Store.AddChat(store.ClaudeChat{Title: "the pager"})
-	if err == nil {
-		err = s.Store.SetChatSession(c.ID, "session-a", "")
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	for session, want := range map[string]string{"session-a": c.ID, "session-b": "", "": ""} {
-		var added struct{ ID string }
-		asOK(t, s, session, "add_task", `{"repo":"api","task":"Add a pager"}`, &added)
-		if got, err := s.Store.Get(added.ID); err != nil || got.Chat != want {
-			t.Errorf("the task of the session %q is of the conversation %q, %v; want %q", session, got.Chat, err, want)
-		}
-	}
-	var lines []taskLine
-	asOK(t, s, "", "list_tasks", `{"chat":"`+c.ID+`"}`, &lines)
-	if len(lines) != 1 || lines[0].Chat != c.ID {
-		t.Errorf("its tasks = %+v", lines)
-	}
-}

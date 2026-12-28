@@ -267,6 +267,77 @@ func Lean(report json.RawMessage) json.RawMessage {
 	return lean
 }
 
+// paired is which reply the store kept had a task go on in each of its told rounds, by their index.
+type paired struct {
+	// byKamar are the rounds kamar had it go on in, and before those told before the store kept who did.
+	byKamar map[int]bool
+	// afterCut are the replies, by theirs, that had it go on in the round after one its computer cut.
+	afterCut map[int]bool
+	before   []int
+}
+
+// ByKamar are the rounds, by their index, that kamar and not the user had a task go on in, as the replies the store kept
+// of it say.
+func ByKamar(rounds []factory.Round, replies []store.Reply) map[int]bool {
+	return pair(rounds, replies).byKamar
+}
+
+func pair(rounds []factory.Round, replies []store.Reply) paired {
+	told := []int{}
+	for i, rd := range rounds {
+		if rd.Told != "" && i > 0 {
+			told = append(told, i)
+		}
+	}
+	byKamar := map[int]bool{}
+	// afterCut are the replies the store recorded that had the task go on in the round after one its computer cut.
+	afterCut := map[int]bool{}
+	// A reply the store kept with its round goes with that round, which the last of them told: one that a run cut
+	// before it started, or that only wrote its pull request, never heard, is told no round, and the next goes to the
+	// same. One its round did not hear went to the round before, when that told round heard no other: the round
+	// before it, which Claude Code could not run as it was missing or signed out, is dropped when the task goes on. The
+	// others, kept before it knew their round, go with the told rounds those leave, in order.
+	isTold := func(i int) bool { return i > 0 && i < len(rounds) && rounds[i].Told != "" }
+	heard := map[int]bool{}
+	last := map[int]int{}
+	var older []int
+	for k, rp := range replies {
+		if rp.Round < 1 {
+			older = append(older, k)
+		} else if isTold(rp.Round - 1) {
+			last[rp.Round-1] = k
+		}
+	}
+	for i, k := range last {
+		byKamar[i], heard[i] = replies[k].By == store.ByKamar, true
+	}
+	for k, rp := range replies {
+		if rp.Round < 1 {
+			continue
+		}
+		i := rp.Round - 1
+		if j, ok := last[i]; (!ok || j != k) && isTold(i-1) && !heard[i-1] {
+			i--
+			byKamar[i], heard[i] = rp.By == store.ByKamar, true
+		}
+		if i > 0 && i <= len(rounds) {
+			afterCut[k] = rounds[i-1].Cut
+		}
+	}
+	told = slices.DeleteFunc(told, func(i int) bool { return heard[i] })
+	// The replies the store recorded are the last ones; the rounds told before it recorded them say what they can.
+	legacy := max(len(told)-len(older), 0)
+	for k, i := range told {
+		if k < legacy {
+			byKamar[i] = reason.Tells(rounds[i].Told, reason.CIFailed) || reason.Tells(rounds[i].Told, reason.BaseConflicts)
+			continue
+		}
+		byKamar[i] = replies[older[k-legacy]].By == store.ByKamar
+		afterCut[older[k-legacy]] = rounds[i-1].Cut
+	}
+	return paired{byKamar, afterCut, told[:min(legacy, len(told))]}
+}
+
 // Measure measures one task, with its week in loc.
 func Measure(in Input, loc *time.Location) Task {
 	t := in.Task
@@ -280,68 +351,20 @@ func Measure(in Input, loc *time.Location) Task {
 	m.Rounds = len(r.Rounds)
 	m.Reasons = []string{}
 
-	told := []int{}
-	for i, rd := range r.Rounds {
-		if rd.Told != "" && i > 0 {
-			told = append(told, i)
+	who := pair(r.Rounds, in.Replies)
+	byKamar, afterCut := who.byKamar, who.afterCut
+	for _, i := range who.before {
+		rd, before := r.Rounds[i], r.Rounds[i-1]
+		switch {
+		case byKamar[i]:
+			m.Interventions.Kamar++
+		case before.Asked != "" || reason.Tells(rd.Told, reason.SecretStored):
+			m.Interventions.Answered++
+		case before.Cut:
+			m.Interventions.Resumed++
+		default:
+			m.Interventions.After++
 		}
-	}
-	byKamar := map[int]bool{}
-	// afterCut are the replies the store recorded that had the task go on in the round after one its computer cut.
-	afterCut := map[int]bool{}
-	// A reply the store kept with its round goes with that round, which the last of them told: one that a run cut
-	// before it started, or that only wrote its pull request, never heard, is told no round, and the next goes to the
-	// same. One its round did not hear went to the round before, when that told round heard no other: the round
-	// before it, which Claude Code could not run as it was missing or signed out, is dropped when the task goes on. The
-	// others, kept before it knew their round, go with the told rounds those leave, in order.
-	isTold := func(i int) bool { return i > 0 && i < len(r.Rounds) && r.Rounds[i].Told != "" }
-	heard := map[int]bool{}
-	last := map[int]int{}
-	var older []int
-	for k, rp := range in.Replies {
-		if rp.Round < 1 {
-			older = append(older, k)
-		} else if isTold(rp.Round - 1) {
-			last[rp.Round-1] = k
-		}
-	}
-	for i, k := range last {
-		byKamar[i], heard[i] = in.Replies[k].By == store.ByKamar, true
-	}
-	for k, rp := range in.Replies {
-		if rp.Round < 1 {
-			continue
-		}
-		i := rp.Round - 1
-		if j, ok := last[i]; (!ok || j != k) && isTold(i-1) && !heard[i-1] {
-			i--
-			byKamar[i], heard[i] = rp.By == store.ByKamar, true
-		}
-		if i > 0 && i <= len(r.Rounds) {
-			afterCut[k] = r.Rounds[i-1].Cut
-		}
-	}
-	told = slices.DeleteFunc(told, func(i int) bool { return heard[i] })
-	// The replies the store recorded are the last ones; the rounds told before it recorded them say what they can.
-	legacy := max(len(told)-len(older), 0)
-	for k, i := range told {
-		if k < legacy {
-			rd, before := r.Rounds[i], r.Rounds[i-1]
-			switch {
-			case reason.Tells(rd.Told, reason.CIFailed), reason.Tells(rd.Told, reason.BaseConflicts):
-				m.Interventions.Kamar++
-				byKamar[i] = true
-			case before.Asked != "" || reason.Tells(rd.Told, reason.SecretStored):
-				m.Interventions.Answered++
-			case before.Cut:
-				m.Interventions.Resumed++
-			default:
-				m.Interventions.After++
-			}
-			continue
-		}
-		byKamar[i] = in.Replies[older[k-legacy]].By == store.ByKamar
-		afterCut[older[k-legacy]] = r.Rounds[i-1].Cut
 	}
 	for k, rp := range in.Replies {
 		switch {

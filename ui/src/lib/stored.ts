@@ -39,26 +39,23 @@ export function useStored(key: string): string {
   );
 }
 
-// The web at / keeps the project under the same key, so both show the same one.
 export const projectKey = "kamar.project";
-export const chatsViewKey = "kamar.chats.view";
-export const chatsFoldedKey = "kamar.chats.folded";
-// When the user last saw each conversation on this device, and since when this device keeps it.
-export const chatsSeenKey = "kamar.chats.seen";
-export const chatsSinceKey = "kamar.chats.since";
-// The conversation open beside the page.
-export const besideKey = "kamar.chats.beside";
-// What the user chose for their last new conversation.
-export const newChatKey = "kamar.chats.new";
-// The conversations kamar is starting, or did not start.
-export const startsKey = "kamar.chats.starts";
 
-// names reads a stored list of names.
-export function names(value: string): string[] {
+// "list" when the board shows as one.
+export const boardViewKey = "kamar.board.view";
+
+// What this device remembers for the kamar before this one, which had two apps and opens the one this says: "on" for this.
+const newAppKey = "kamar.app.new";
+// What the app of before kept that nothing reads any more. The drafts of the works go under other keys.
+const ofBefore = /^kamar\.(chats\.|tasks\.view$|draft\.|shown$|editor$)/;
+
+// settle leaves on this device what the kamar before this one needs to open this same app, were it to be put back, and
+// takes out what only the app of before used.
+export function settle() {
+  store(newAppKey, "on");
   try {
-    const list: unknown = JSON.parse(value || "[]");
-    return Array.isArray(list) ? list.filter((x) => typeof x === "string") : [];
+    for (const key of Object.keys(localStorage)) if (ofBefore.test(key)) localStorage.removeItem(key);
   } catch {
-    return [];
+    // Without the browser's memory there is nothing to take out.
   }
 }

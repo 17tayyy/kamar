@@ -156,8 +156,7 @@ func (s *Store) BranchCIOf(repo string) (BranchCI, bool, error) {
 	return ci, true, nil
 }
 
-// HoldServer has kamar's server start no task or conversation of its own while why is not empty, as while it waits
-// to update itself; the user's computers go on taking theirs. An empty why lets the server go on.
+// HoldServer has kamar's server start no task of its own while why is not empty, as while it waits to update itself; the user's computers go on taking theirs. An empty why lets the server go on.
 func (s *Store) HoldServer(why string) error { return s.SetFlag(serverHold, why) }
 
 // ServerHeld says whether kamar's server starts nothing of its own now, since when, and why.
@@ -170,3 +169,11 @@ func (s *Store) ServerHeld() (bool, time.Time, string, error) {
 }
 
 const serverHold = "server_hold"
+
+// RunningHere is how many tasks run on kamar's server itself, which stopping kamar serve cuts; those of the user's
+// computers go on there.
+func (s *Store) RunningHere() (int, error) {
+	var n int
+	err := s.read.QueryRow(`SELECT COUNT(*) FROM tasks WHERE worker = '' AND state = ?`, Running).Scan(&n)
+	return n, err
+}

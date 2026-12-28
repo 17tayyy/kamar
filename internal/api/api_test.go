@@ -21,12 +21,12 @@ import (
 
 	"github.com/17tayyy/kamar/internal/access"
 	"github.com/17tayyy/kamar/internal/agent"
-	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/sessionlog"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
 )
@@ -70,6 +70,7 @@ func setup(t *testing.T) *kit {
 	data := t.TempDir()
 	s := &Server{Store: st, Data: data, Config: cfg, Tools: &mcp.Server{Store: st, Config: cfg},
 		Strange: &strange.Strange{Store: st, Config: cfg, Data: data, Runner: agent.Runner{Binary: bin}}}
+	s.Tools.DecideAllAlone = s.DecideAllAlone
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	s.ctx = ctx
@@ -214,14 +215,14 @@ func TestTasksThroughTheAPI(t *testing.T) {
 {"type":"assistant","message":{"content":[{"type":"text","text":"half a li`)
 	f.Close()
 	var events struct {
-		Steps []chatStep
+		Steps []sessionStep
 	}
 	code, body = k.do("GET", "/api/tasks/"+added.ID+"/log?events=1", "")
 	json.Unmarshal([]byte(body), &events)
 	if code != http.StatusOK || len(events.Steps) != 1 {
 		t.Fatalf("events = %d %s", code, body)
 	}
-	kinds := func(es []chat.Event) string {
+	kinds := func(es []sessionlog.Event) string {
 		var out []string
 		for _, e := range es {
 			out = append(out, e.Kind)
@@ -1057,4 +1058,17 @@ func TestClientOfTrustsOnlyAProxyOnThisMachine(t *testing.T) {
 	if c := clientOf(r); c == a {
 		t.Errorf("another /64 counts as the same origin, %s", c)
 	}
+}
+
+// callInto calls one of kamar's tools and reads its answer into out.
+func (s *Server) callInto(ctx context.Context, tool, args string, out any) error {
+	got, err := s.Tools.Call(ctx, tool, json.RawMessage(args))
+	if err != nil {
+		return err
+	}
+	raw, err := json.Marshal(got)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, out)
 }

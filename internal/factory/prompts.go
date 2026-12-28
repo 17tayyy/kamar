@@ -232,7 +232,7 @@ func minorPrompt(w repo.Worktree, findings string) (string, error) {
 }
 
 func replyPrompt(w repo.Worktree, reply string, answered, cut bool) (string, error) {
-	if strings.HasPrefix(reply, ComputerBack) {
+	if isBack(reply) {
 		return execute(computerBackTemplate, map[string]any{"Branch": w.Branch, "Reply": strings.TrimSpace(reply)})
 	}
 	return execute(replyTemplate, map[string]any{"Branch": w.Branch, "Reply": strings.TrimSpace(reply), "Answered": answered, "Cut": cut})
@@ -241,6 +241,15 @@ func replyPrompt(w repo.Worktree, reply string, answered, cut bool) (string, err
 // ComputerBack starts what kamar, not the user, tells a task to go on with once the computer running it, which stopped
 // answering mid-run, answers again; the store's reply is this.
 const ComputerBack = "Kamar: the computer running you stopped answering before your last run finished"
+
+// PausedBack starts what kamar tells a task to go on with once the user resumed the computer running it, whose pause
+// stopped it; the store's reply starts with this.
+const PausedBack = "Kamar: the user paused the computer running you before your last run finished"
+
+// isBack says whether reply is kamar's, having a task go on where its computer, or the pause of it, cut it.
+func isBack(reply string) bool {
+	return strings.HasPrefix(reply, ComputerBack) || strings.HasPrefix(reply, PausedBack)
+}
 
 // unfinishedBefore is how kamar tells a task's agent again, as it goes on after its computer stopped or on another computer,
 // what it was to go on with and had not finished.

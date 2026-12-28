@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -157,7 +158,7 @@ func TestSigningInToAnotherAccountNamesItForNothing(t *testing.T) {
 		}
 	}
 	if a, err := k.s.Store.ChatAccountOf("workstation"); err != nil || a.Folder != nil {
-		t.Errorf("the new account went to the conversations: %+v", a)
+		t.Errorf("the new account went to Remote Control: %+v", a)
 	}
 	if a, err := k.s.Store.MachineAccountsOf("workstation"); err != nil || a.Tasks != nil {
 		t.Errorf("the new account went to the tasks: %+v", a)
@@ -269,4 +270,62 @@ func TestALimitReachedWithTheAccountTheTasksLeftIsThatAccounts(t *testing.T) {
 	if u, _, _ := k.s.Store.AccountUsage("me@example.com"); u.SevenDay.Utilization != 0.35 {
 		t.Errorf("the usage of a worker of before: %+v", u)
 	}
+}
+
+func TestAPollNeverLeavesOutTheAccountOfTheTasks(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	desk := k.worker("workstation", 1)
+	desk.pollAccounts()
+	desk.tell("~/.claude-work", signedIn("~/.claude-work", "work@example.com", nil), signedIn("~/.claude", "me@example.com", nil))
+	if code, body := k.do("POST", "/api/machines/accounts", `{"name":"workstation","tasks":"~/.claude"}`); code != http.StatusOK {
+		t.Fatalf("picking the account = %d %s", code, body)
+	}
+	// Whatever a kamar worker says it takes, an answer without the folder has one from before go back to the account it
+	// started with.
+	for _, takes := range []string{`["account","tasks"]`, `["say","worktree","account"]`, `[]`} {
+		if code, body := desk.do("POST", "/api/worker/chats/poll", `{"running":[],"takes":`+takes+`}`); code != http.StatusOK || !strings.Contains(body, `"tasks_folder":"~/.claude"`) {
+			t.Errorf("a poll of one that takes %s = %d %s", takes, code, body)
+		}
+	}
+	// And so would one that says none because kamar could not read it.
+	if _, err := k.s.Store.DB().Exec(`ALTER TABLE machine_accounts RENAME TO away`); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := desk.do("POST", "/api/worker/chats/poll", `{"running":[],"takes":["account","tasks"]}`); code != http.StatusInternalServerError {
+		t.Errorf("a poll kamar cannot read the folder for = %d %s", code, body)
+	}
+}
+
+// worker is a computer connected to the kit's server, which it reaches with its own token.
+type worker struct {
+	k      *kit
+	device store.Device
+	token  string
+}
+
+func (k *kit) worker(name string, slots int) *worker {
+	k.t.Helper()
+	d, token, err := k.s.Store.AddDevice(name + " (worker)")
+	if err != nil {
+		k.t.Fatal(err)
+	}
+	w := &worker{k: k, device: d, token: token}
+	w.claim(name, slots, nil)
+	return w
+}
+
+func (w *worker) do(method, path, body string) (int, string) {
+	w.k.t.Helper()
+	return w.k.do(method, path, body, "Authorization", "Bearer "+w.token)
+}
+
+func (w *worker) claim(name string, slots int, running []string) string {
+	w.k.t.Helper()
+	r, _ := json.Marshal(running)
+	if running == nil {
+		r = []byte("[]")
+	}
+	_, body := w.do("POST", "/api/worker/claim", fmt.Sprintf(`{"machine":%q,"slots":%d,"running":%s}`, name, slots, r))
+	return body
 }

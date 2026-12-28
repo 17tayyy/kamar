@@ -384,7 +384,7 @@ func TestAReviewerThatStillFindsProblemsStopsWithADecision(t *testing.T) {
 	for _, o := range d.Options {
 		labels, does = append(labels, o.Label), append(does, o.Do)
 	}
-	if strings.Join(labels, "|") != "Another round with what the reviewer asks|Open the PR as it is|I'll look at it myself|Cancel the task" ||
+	if strings.Join(labels, "|") != "Another round with what the reviewer asks|Open the PR as it is|I'll look at it myself|Cancel the work" ||
 		strings.Join(does, "|") != "go_on|publish|look|cancel" || d.Recommended != 1 || d.Valid() != nil {
 		t.Fatalf("decision = %+v", d)
 	}
@@ -421,7 +421,7 @@ func TestGatesThatStillFailStopWithADecision(t *testing.T) {
 	for _, o := range d.Options {
 		labels = append(labels, o.Label)
 	}
-	if strings.Join(labels, "|") != "Another round to fix lint|I'll look at it myself|Cancel the task" || d.Recommended != 1 || d.Valid() != nil {
+	if strings.Join(labels, "|") != "Another round to fix lint|I'll look at it myself|Cancel the work" || d.Recommended != 1 || d.Valid() != nil {
 		t.Fatalf("decision = %+v", d)
 	}
 	if say := d.Chosen(1, ""); !strings.Contains(say, "- lint (`echo bad style; false`), exit 1") || !strings.Contains(say, "bad style") || strings.Contains(say, "- file") {

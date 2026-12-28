@@ -209,7 +209,8 @@ func leftInRepo(ctx context.Context, w repo.Worktree) ([]string, error) {
 	return paths, nil
 }
 
-func listIssues(drafts []IssueDraft) string {
+// ListIssues writes the issues a report proposes as a numbered list, each with its team, its labels and its text.
+func ListIssues(drafts []IssueDraft) string {
 	var b strings.Builder
 	for i, d := range drafts {
 		fmt.Fprintf(&b, "%d. %s", i+1, d.Title)
@@ -250,7 +251,7 @@ func (f Factory) reviewReport(ctx context.Context, t Task, id string, r Report, 
 		found = numberFindings(last.Findings)
 	}
 	data := map[string]any{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(t.Text),
-		"Report": r.Written, "Issues": listIssues(r.Issues), "Left": left, "Last": found,
+		"Report": r.Written, "Issues": ListIssues(r.Issues), "Left": left, "Last": found,
 		"Investigates": t.Investigates, "Closing": closing, "Dropped": r.closingDropped}
 	prompt, err := execute(reportReviewTemplate, data)
 	if err != nil {
@@ -284,7 +285,7 @@ func (f Factory) reviewReport(ctx context.Context, t Task, id string, r Report, 
 	prompt += extra + f.writeIn("Write the summary and the findings in %s.")
 	var v Review
 	v.Agent, v.Log, err = f.run(ctx, t, id, runName(RunReview, round.Number), agent.Spec{
-		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: reviewSchema, Dirs: dirs,
+		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: reviewSchema, Dirs: t.withCaptures(dirs),
 		Trusted: true,
 	}, w)
 	tampered := func() (bool, error) {

@@ -235,7 +235,7 @@ func TestTheMapNamesTheFilesAsTheEvidenceKeepsThem(t *testing.T) {
 	if want := []string{"go-test.txt", "before-run.txt", "after-run-2.txt", "gone/x.txt"}; !slices.Equal(got[0].Files, want) {
 		t.Errorf("files = %q, want %q", got[0].Files, want)
 	}
-	if lacks := unproven(got, rd, dir); len(lacks) != 1 || !strings.HasSuffix(lacks[0], "gone/x.txt is not in this round's evidence") {
+	if lacks := unproven(got, rd, dir, false); len(lacks) != 1 || !strings.HasSuffix(lacks[0], "gone/x.txt is not in this round's evidence") {
 		t.Errorf("unproven = %q", lacks)
 	}
 }

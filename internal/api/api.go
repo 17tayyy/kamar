@@ -22,8 +22,8 @@ import (
 	"github.com/17tayyy/kamar/internal/access"
 	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/attach"
 	"github.com/17tayyy/kamar/internal/busy"
-	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/desktop"
 	"github.com/17tayyy/kamar/internal/factory"
@@ -68,11 +68,13 @@ type Server struct {
 	Access *access.Verifier
 	// Version is this kamar's, which the user's computers run too: they update themselves to it.
 	Version string
+	// Slots is how many agents kamar's server runs at once, 0 when it runs none.
+	Slots int
 	// Update, when set, says what version runs and how kamar's updates of itself went.
 	Update func() upgrade.Status
 	// Memory, when set, says how the server holds the processes of its tasks to a memory limit.
 	Memory func() MemoryState
-	// Accounts, when set, keeps the conversations of the server itself to the Claude account its settings give them.
+	// Accounts, when set, keeps the tasks of the server itself to the Claude account its settings give them.
 	Accounts *account.Keeper
 	// GitHubAPI is where GitHub's API is, when not where kamar.yaml says, as in tests.
 	GitHubAPI string
@@ -102,6 +104,8 @@ type Server struct {
 	// PreferencesFor, when set, are the user's own notes, which only the learning of a computer's task weighs what it
 	// learned against, as the queue's does.
 	PreferencesFor func(ctx context.Context, t store.Task) map[string]string
+	// NoteWordsFor, when set, is what the user said of the notes they corrected, as the queue's is.
+	NoteWordsFor func(ctx context.Context, t store.Task) map[string]string
 	// ShelvesFor, when set, are the shelves of the brain of a computer's task's repository, as the queue's are.
 	ShelvesFor func(ctx context.Context, t store.Task) []string
 	// DecisionsFor, when set, are the decision notes of a computer's task's project, as the queue's are.
@@ -116,8 +120,6 @@ type Server struct {
 	OnPlanned func(ctx context.Context, id string)
 	// Notes, when set, writes the notes of a release, as the factory does.
 	Notes func(ctx context.Context, in factory.ReleaseInput) (factory.ReleaseNotes, error)
-	// Review, when set, prepares the review of the inbox, as the factory does.
-	Review func(ctx context.Context, in factory.ReviewInput) (factory.InboxReview, error)
 	// Now, when set, is the time, as in tests.
 	Now func() time.Time
 	// ReadyWait, when set, is how long a request for work waits for its task to be readied, instead of answerWait.
@@ -127,49 +129,39 @@ type Server struct {
 
 	ctx   context.Context
 	turns sync.WaitGroup
-	// chores are what goes on of the conversations after what started it, such as tidying an archived one's worktree:
-	// ServeListener waits for them before it returns.
-	chores       sync.WaitGroup
-	mu           sync.Mutex
+	mu    sync.Mutex
+	// placesMu holds a change of the order of the computers, or of what they take, until it is kept.
+	placesMu sync.Mutex
+	// said are the first sentences of the reports read, by their task and when it ended.
+	said         map[string]string
 	whos         whoCache
+	brainKept    brainKept
 	news         news
 	github       flows
 	rereading    map[string]bool
 	rereads      sync.WaitGroup
 	detecting    map[string]bool
 	writingNotes writing
-	reviewing    writing
 	joining      joins
 	address      string
-	chats        *chat.Host
-	feeds        map[string]*Hub
-	chatWake     map[string]chan struct{}
-	// chatTakes is what the kamar worker of each paired device says it takes besides what every one does: say, a message
-	// with its files, worktree, a conversation in a worktree of a folder of the user's or from a base of its own,
-	// account, the Claude account of its conversations, and git, reading, committing and pushing a conversation's worktree.
-	chatTakes map[string][]string
-	// orders are what each paired device is to do about signing in to the account of its conversations, until it takes
+	workerWake   map[string]chan struct{}
+	// workerTakes is what the kamar worker of each paired device says it takes besides what every one does: account,
+	// the Claude account of its Remote Control, and tasks, that of its tasks.
+	workerTakes map[string][]string
+	// closing are when each paired device was last told to close each conversation it still runs, by device.
+	closing map[string]map[string]time.Time
+	// orders are what each paired device is to do about signing in to the account of its Remote Control, until it takes
 	// them, and logins how the last signing in of each computer went, kept only here as they hold Claude's address.
 	orders map[string][]account.Order
 	logins map[string]account.Login
+	// settledPulls is what the user just did on pull requests, by pullKeyOf, until kamar reads them again.
+	settledPulls map[string]settledPull
 	// addLogins are how the last signing in of each computer to another account of its own went.
 	addLogins map[string]account.Login
-	// chatTurns are the locks of lockChat, by conversation.
-	chatTurns map[string]*sync.Mutex
 	// merges are the locks of the repositories the user merges in, by name.
 	merges sync.Map
 	// writes is when the apps were last told that the agent of each task is writing, by task.
 	writes sync.Map
-	// tidies are the orders to tidy a conversation's worktree that are not over, by conversation.
-	tidies map[string]tidies
-	drafts drafts
-	// modes are the changes of permission mode Claude Code has not answered yet, by the id of the request.
-	modes sync.Map
-	// fast is how the fast mode of each running conversation's Claude Code stands, by conversation, for those that have one.
-	fast sync.Map
-	// gitWaits are the answers to git commands that requests wait for from the user's computers, by conversation and
-	// request, as "id:request".
-	gitWaits sync.Map
 	// untold is why kamar could not tell each pull request's task to change what it decided alone, by "owner/name#n",
 	// so that trying it again on each pass says it once.
 	untold sync.Map
@@ -179,6 +171,9 @@ type Server struct {
 	readyings map[string]*readying
 	// shelving says the librarian goes through the brain now, as the user asked.
 	shelving atomic.Bool
+	// checking says that kamar checks the brain now, as the user asked, and checkFailed why it could not the last time.
+	checking    atomic.Bool
+	checkFailed atomic.Pointer[checkFailure]
 }
 
 const cookie = "kamar_token"
@@ -203,8 +198,6 @@ func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
 	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second,
 		BaseContext: func(net.Listener) context.Context { return ctx }}
 	go s.watch(ctx, 2*time.Second)
-	s.settleChats()
-	go s.watchChats(ctx, 5*time.Second)
 	go func() {
 		<-ctx.Done()
 		shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -213,7 +206,6 @@ func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
 	}()
 	err := srv.Serve(ln)
 	s.turns.Wait()
-	s.waitChores()
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
@@ -224,8 +216,11 @@ func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
 // would want to know.
 func (s *Server) watch(ctx context.Context, every time.Duration) {
 	last, _ := s.Store.Version()
+	byOthers := s.Config.ByOthers()
+	board := ""
 	var lapsed, summed, released time.Time
 	s.lookForNews(ctx)
+	looked := time.Now()
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
@@ -248,11 +243,25 @@ func (s *Server) watch(ctx context.Context, every time.Duration) {
 			released = time.Now()
 			s.releaseNews(ctx, released)
 		}
+		if n, err := s.Store.EndPauses(time.Now()); err == nil && n > 0 {
+			s.Hub.Publish(Event{Type: "changed"})
+		}
 		if v, err := s.Store.Version(); err == nil && v != last {
 			last = v
 			s.Hub.Publish(Event{Type: "changed"})
 			s.lookForNews(ctx)
+			looked = time.Now()
+		} else if time.Since(looked) > time.Minute {
+			// Neither a setting nor the hour move the version, and either may make something news.
+			looked = time.Now()
+			s.lookForNews(ctx)
 		}
+		// What this kamar saves of its settings, whoever saved it tells.
+		if n := s.Config.ByOthers(); n != byOthers {
+			byOthers = n
+			s.Hub.Publish(Event{Type: "changed"})
+		}
+		board = s.hearBoard(board)
 	}
 }
 
@@ -273,8 +282,18 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/push/unsubscribe", s.unsubscribe)
 	paired("POST /api/push/test", s.testPush)
 
+	paired("GET /api/frame", s.frame)
 	// The app reads the status whole: the status tool gives it in short to a Claude Code session.
 	paired("GET /api/status", s.tool("status", whole(query("project"))))
+	paired("GET /api/board", s.getBoard)
+	paired("GET /api/prs", s.getPrs)
+	paired("GET /api/prs/merged", s.getMergedPrs)
+	paired("GET /api/history", s.getHistory)
+	paired("GET /api/auto", s.getAuto)
+	paired("GET /api/performance", s.getPerformance)
+	paired("GET /api/history/to-release", s.getHistoryToRelease)
+	paired("GET /api/work/{id}", s.getWork)
+	paired("GET /api/work/{owner}/{name}/{number}", s.getPullWork)
 	paired("GET /api/happened", s.tool("what_happened", query("since", "repo", "project", "whole")))
 	paired("GET /api/metrics", s.tool("get_metrics", query("weeks", "repo", "project", "tasks", "agents", "brain")))
 	paired("GET /api/tasks", s.tool("list_tasks", query("state", "repo", "limit", "project", "q", "after")))
@@ -308,6 +327,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/guards/{id}/switch", s.tool("switch_guard", pathAnd("id")))
 	paired("POST /api/guards/{id}/delete", s.tool("delete_guard", pathAndMaybe("id")))
 	paired("POST /api/alerts/retry", s.tool("retry_alert", body))
+	paired("POST /api/tasks/{id}/leave", s.leaveTask)
 	paired("POST /api/tasks/{id}/publish", s.doing(busy.Publish, s.tool("publish_task", path("id"))))
 	paired("POST /api/tasks/{id}/answer", s.tool("answer_task", pathAnd("id")))
 	paired("GET /api/pulls", s.tool("list_pulls", query("repo", "state", "limit", "project", "author", "q", "after")))
@@ -329,6 +349,8 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/machines/order", s.setMachineOrder)
 	paired("POST /api/machines/settings", s.setMachine)
 	paired("POST /api/machines/settings/forget", s.forgetMachine)
+	paired("POST /api/machines/pause", s.tool("pause_machine", body))
+	paired("POST /api/machines/resume", s.tool("resume_machine", body))
 	paired("GET /api/machines/server", s.serverMemory)
 	paired("POST /api/machines/chats", s.setChatAccount)
 	paired("POST /api/machines/chats/login", s.loginChatAccount)
@@ -362,40 +384,8 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/worker/checks/{id}", s.workChecked)
 	paired("POST /api/worker/tasks/{id}/inbox", s.workInbox)
 	paired("GET /api/worker/tasks/{id}/gates", s.workGates)
-	paired("POST /api/worker/chats/poll", s.pollChats)
-	paired("POST /api/worker/chats/{id}/lines", s.workChatLines)
-	paired("POST /api/worker/chats/{id}/ended", s.workChatEnded)
-	paired("GET /api/chats", s.listChats)
-	paired("POST /api/chats", s.createChat)
-	paired("GET /api/chats/commands", s.chatCommands)
-	paired("GET /api/chats/search", s.searchChats)
-	paired("GET /api/chats/models", s.chatModels)
-	paired("GET /api/chats/{id}", s.getChat)
-	paired("GET /api/chats/{id}/events", s.chatStream)
-	paired("GET /api/chats/{id}/files/{file}", s.chatFile)
-	paired("GET /api/chats/{id}/changes", s.getChatChanges)
-	paired("GET /api/chats/{id}/changes/{seq}", s.getTurnChanges)
-	paired("GET /api/chats/{id}/tasks", s.chatTasks)
-	paired("POST /api/chats/{id}/messages", s.sayChat)
-	paired("POST /api/chats/{id}/interrupt", s.interruptChat)
-	paired("POST /api/chats/{id}/queue/{item}/send", s.sendQueuedNow)
-	paired("POST /api/chats/{id}/queue/{item}/remove", s.unqueueChat)
-	paired("POST /api/chats/{id}/permissions/{request}", s.answerChat)
-	paired("POST /api/chats/{id}/close", s.closeChat)
-	paired("POST /api/chats/{id}/continue", s.continueChat)
-	paired("POST /api/chats/{id}/fork", s.forkChat)
-	paired("POST /api/chats/{id}/title", s.renameChat)
-	paired("POST /api/chats/{id}/model", s.modelChat)
-	paired("POST /api/chats/{id}/mode", s.modeChat)
-	paired("POST /api/chats/{id}/fast", s.fastChat)
-	paired("POST /api/chats/{id}/pin", s.pinChat)
-	paired("POST /api/chats/{id}/archive", s.archiveChat)
-	paired("GET /api/chats/{id}/follows", s.chatFollows)
-	paired("POST /api/chats/{id}/follow", s.followFromChat)
-	paired("GET /api/chats/{id}/git", s.chatGit)
-	paired("POST /api/chats/{id}/commit", s.commitChat)
-	paired("POST /api/chats/{id}/pr", s.doing(busy.Publish, s.openChatPull))
-	paired("POST /api/chats/{id}/merge", s.doing(busy.Merge, s.mergeChatPull))
+	paired("GET /api/worker/tasks/{id}/captures/{file}", s.workCapture)
+	paired("POST /api/worker/chats/poll", s.pollWorker)
 	paired("GET /api/releases", s.tool("list_releases", query("repo", "limit", "project")))
 	paired("GET /api/releases/{owner}/{name}/{tag}", s.release)
 	paired("POST /api/releases/notes", s.writeNotes)
@@ -404,6 +394,23 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/next/{owner}/{name}/drop", s.tool("drop_release", repoPath))
 	paired("POST /api/next/{owner}/{name}/check", s.tool("check_release_item", repoPathAnd))
 	paired("GET /api/issues", s.listIssues)
+	paired("GET /api/issues/one", s.oneIssue)
+	paired("GET /api/search", s.candidates)
+	paired("POST /api/issues", s.addIssue)
+	paired("POST /api/issues/order", s.orderIssues)
+	paired("POST /api/issues/{ref}", s.editIssue)
+	paired("POST /api/issues/{ref}/drop", s.dropIssue)
+	paired("POST /api/issues/{ref}/restore", s.restoreIssue)
+	paired("POST /api/issues/{ref}/start", s.startIssue)
+	paired("GET /api/ideas", s.listIdeas)
+	paired("POST /api/ideas", s.addIdea)
+	paired("GET /api/ideas/{id}", s.oneIdea)
+	paired("POST /api/ideas/{id}", s.editIdea)
+	paired("POST /api/ideas/{id}/order", s.orderIdea)
+	paired("POST /api/ideas/{id}/drop", s.dropIdea)
+	paired("POST /api/ideas/{id}/restore", s.restoreIdea)
+	paired("POST /api/ideas/{id}/issue", s.ideaToIssue)
+	paired("GET /api/captures/{file}", s.capture)
 	paired("GET /api/memory", s.memoryShelves)
 	paired("GET /api/memory/notes", s.memoryNotes)
 	paired("GET /api/memory/note", s.memoryNote)
@@ -419,12 +426,20 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/wong/changes/{seq}/undo", s.undoChange)
 	paired("POST /api/wong/changes/{seq}/restore", s.restoreChange)
 	paired("POST /api/wong/notes/{op}", s.noteOp)
+	paired("GET /api/wong/words", s.noteWords)
 	paired("POST /api/wong/ops/{op}/undo", s.undoOp)
 	paired("GET /api/wong/week", s.wongWeek)
 	paired("GET /api/wong/skills", s.wongSkills)
 	paired("GET /api/wong/skill", s.wongSkill)
 	paired("GET /api/wong/export", s.wongExport)
+	paired("GET /api/brain", s.getBrain)
+	paired("GET /api/brain/health", s.getBrainHealth)
+	paired("POST /api/brain/health/check", s.checkNow)
+	paired("GET /api/brain/note", s.getBrainNote)
+	paired("GET /api/brain/change/{seq}", s.getBrainChange)
+	paired("POST /api/brain/change/{seq}/{how}", s.turnBack)
 	paired("GET /api/brain/changes", s.brainChanges)
+	paired("GET /api/brain/version", s.brainVersion)
 	paired("GET /api/brain/upkeep", s.brainUpkeep)
 	paired("POST /api/brain/check", s.checkBrain)
 	paired("POST /api/brain/linear", s.brainLinear)
@@ -441,19 +456,25 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/session/repo", s.sessionRepo)
 	paired("GET /api/proposals", s.proposals)
 	paired("GET /api/proposals/{id}", s.proposal)
-	paired("POST /api/proposals/{id}/decide", s.decide)
+	paired("POST /api/proposals/{id}/decide", s.doing(busy.Publish, s.decide))
+	paired("POST /api/proposals/{id}/retry", s.doing(busy.Publish, s.retryProposal))
 
 	paired("POST /api/queue", s.pause)
-	paired("GET /api/inbox/marks", s.inboxMarks)
-	paired("POST /api/inbox/marks", s.markInbox)
-	paired("POST /api/inbox/review", s.reviewInbox)
 	paired("GET /api/settings", s.getSettings)
 	paired("POST /api/settings", s.saveSettings)
 	paired("GET /api/settings/options", s.settingOptions)
+	paired("GET /api/settings/window", s.settingsWindow)
+	paired("POST /api/settings/one", s.saveSetting)
+	paired("POST /api/settings/tracker", s.saveTracker)
+	paired("POST /api/settings/repo", s.saveRepoPart)
+	paired("POST /api/settings/project", s.saveProjectPart)
+	paired("POST /api/settings/key", s.saveKeyPart)
 	paired("GET /api/settings/found", s.found)
 	paired("POST /api/settings/repos", s.addRepos)
+	paired("POST /api/settings/repos/add", s.addReposNow)
 	paired("POST /api/settings/repos/update", s.updateRepo)
 	paired("POST /api/settings/repos/remove", s.removeRepo)
+	paired("POST /api/settings/repos/drop", s.removeRepoNow)
 	paired("POST /api/settings/repos/detect", s.detectRepo)
 	paired("POST /api/settings/repos/suggestion", s.decideSuggestion)
 	paired("GET /api/suggestions", s.suggestions)
@@ -470,7 +491,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/github/created", s.createdGitHub)
 	mux.HandleFunc("GET /api/github/callback", s.callbackGitHub)
 	paired("GET /api/devices", s.devices)
-	paired("GET /api/pages", s.tool("list_pages", query("chat", "task")))
+	paired("GET /api/pages", s.tool("list_pages", query("task")))
 	paired("GET /api/pages/{id}", s.page)
 	paired("POST /api/pages/{id}/comments", s.commentPage)
 	mux.HandleFunc("GET /p/{id}/{version}/{seal}/{file...}", s.pageFile)
@@ -502,22 +523,6 @@ func guard(h http.HandlerFunc) http.Handler {
 				fail(w, http.StatusForbidden, errors.New("this request comes from another site"))
 				return
 			}
-		}
-		h(w, r)
-	})
-}
-
-// guardAudio is guard for a recording: it takes audio, which a page of another site cannot send either without the
-// browser asking kamar first.
-func guardAudio(h http.HandlerFunc) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "audio/") && !strings.HasPrefix(ct, "video/webm") {
-			fail(w, http.StatusUnsupportedMediaType, errors.New("send the recording as audio, such as audio/webm"))
-			return
-		}
-		if !fromHere(r) {
-			fail(w, http.StatusForbidden, errors.New("this request comes from another site"))
-			return
 		}
 		h(w, r)
 	})
@@ -934,6 +939,18 @@ func fail(w http.ResponseWriter, status int, err error) {
 }
 
 func jsonBytes(v any) ([]byte, error) { return json.Marshal(v) }
+
+// serveKept gives the file attach.Keep kept in dir as id, or missing when there is none.
+func serveKept(w http.ResponseWriter, r *http.Request, dir, id string, missing error) {
+	switch err := attach.Serve(w, r, dir, id); {
+	case errors.Is(err, attach.ErrName):
+		fail(w, http.StatusBadRequest, err)
+	case errors.Is(err, attach.ErrNone):
+		fail(w, http.StatusNotFound, missing)
+	case err != nil:
+		fail(w, http.StatusInternalServerError, err)
+	}
+}
 
 func clip(s string, n int) string {
 	if r := []rune(s); len(r) > n {

@@ -55,7 +55,7 @@ func (s *Server) takes(ctx context.Context, fs followSet, t store.Task) bool {
 	switch {
 	case fs.skipped[t.ID]:
 		return false
-	case fs.all || fs.tasks[t.ID] || (t.Issue != "" && fs.issues[strings.ToLower(t.Issue)]):
+	case fs.all || fs.tasks[t.ID] || (t.IssueRef() != "" && fs.issues[strings.ToLower(t.IssueRef())]):
 		return true
 	case len(fs.projects) > 0 && fs.projects[s.Config.Get().ProjectOf(t.Source)]:
 		return true

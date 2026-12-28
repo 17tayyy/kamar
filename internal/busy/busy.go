@@ -7,7 +7,7 @@ import (
 	"sync"
 )
 
-// What kamar serve does itself besides its tasks and conversations.
+// What kamar serve does itself besides its tasks.
 const (
 	Merge   = "merge"
 	Publish = "publish"

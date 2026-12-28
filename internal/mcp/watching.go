@@ -11,10 +11,10 @@ const WatchReminder = "This session has no kamar watch running: start kamar watc
 	"timeout it allows and again whenever it times out, so that you hear when its tasks end, wait for the user or stop."
 
 // remindsWatch are the tools after which the session has a task to hear of.
-var remindsWatch = []string{"add_task", "start_task", "answer_task", "follow", "investigate_error"}
+var remindsWatch = []string{"add_task", "start_task", "answer_task", "follow", "investigate_error", "start_issue"}
 
 // remindsWithTask are the tools that hand a task over only sometimes: when their result names it in task.
-var remindsWithTask = []string{"answer_pull_decision"}
+var remindsWithTask = []string{"answer_pull_decision", "create_issue"}
 
 // reminds says whether the tool, which gave back text, handed a task over to the session.
 func reminds(tool, text string) bool {
