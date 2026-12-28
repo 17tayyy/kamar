@@ -21,6 +21,8 @@ const (
 	landWaits = "waits"
 	// landNext says it goes next to catch up with its base, and is merged on its own once it is ready.
 	landNext = "next"
+	// landFirst says it goes next too, and waits for the user then: a check failed on the commit they saw.
+	landFirst = "first"
 )
 
 // refusal is why a pull request is not merged, by its code for the app to say it: conflicts, review, closed, moved, when
@@ -43,7 +45,8 @@ type landing struct {
 }
 
 // land merges a pull request, a draft too: it marks it ready and merges it in one go. While its checks run it leaves it
-// to be merged once they pass, and one that waits for its turn to catch up with its base goes next and is left so too.
+// to be merged once they pass, and one that waits for its turn to catch up with its base goes next and is left so too,
+// at the commit the round to bring it up to date pushes, unless a check failed.
 // What cannot be merged stays as it was, with why.
 func (s *Server) land(ctx context.Context, c github.Client, repo github.Repo, number int, in landing) (string, error) {
 	st, err := c.PullState(ctx, repo, number)
@@ -86,8 +89,10 @@ func (s *Server) land(ctx context.Context, c github.Client, repo github.Repo, nu
 	}
 	if waits {
 		if next, err := watch.GoFirst(s.Store, repo.String(), number); err != nil || next {
-			// Its commit is to be the one kamar brings it up to date with, not the one they saw.
-			return landNext, errors.Join(err, s.whenReady(repo, number, in.method, ""))
+			if err != nil || read.Failed > 0 {
+				return landFirst, err
+			}
+			return landNext, errors.Join(s.whenReady(repo, number, in.method, st.HeadSHA), s.Store.SetFlag(watch.AskedInTurn(repo.String(), number), st.HeadSHA))
 		}
 	}
 	if read.Pending > 0 && read.Failed == 0 {
@@ -166,8 +171,7 @@ func (s *Server) sureOf(repo github.Repo, number int, checks []github.Check) *re
 	return why
 }
 
-// whenReady leaves a pull request to be merged once its checks pass, as the user asked, at the commit they saw, or at
-// whichever it is at then without one. One kamar
+// whenReady leaves a pull request to be merged once its checks pass, as the user asked, at the commit they saw. One kamar
 // marked ready the time before is still to be a draft again if it does not go in.
 func (s *Server) whenReady(repo github.Repo, number int, method, sha string) error {
 	return errors.Join(s.Store.SetFlag(watch.Stayed(repo.String(), number), ""), s.Store.SetFlag(watch.ByKamar(repo.String(), number), ""),

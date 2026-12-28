@@ -31,7 +31,7 @@ export interface Sure {
   red: string[];
 }
 
-export type Landed = "merged" | "waits" | "refused" | Sure;
+export type Landed = "merged" | "waits" | "first" | "refused" | Sure;
 
 function method() {
   try {
@@ -50,8 +50,8 @@ const whyNot = (e: Error) => {
 };
 
 // land merges a pull request, draft or not, or leaves it to be merged once its checks pass, or once it catches up with its
-// base when it waits for its turn to. It shows at once, and goes
-// back with the reason when it cannot be. With a high risk or a check in red it changes nothing and says so.
+// base when it waits for its turn to; one of these with a failed check only goes next. It shows at once, and goes back
+// with the reason when it cannot be. With a high risk or a check in red it changes nothing and says so.
 export async function land(on: Target, sure = false): Promise<Landed> {
   const quiet = !sure && !!on.unsure;
   if (!sure && !quiet && (on.high || on.red?.length)) return { high: !!on.high, red: on.red ?? [] };
@@ -61,6 +61,12 @@ export async function land(on: Target, sure = false): Promise<Landed> {
   const said = quiet ? undefined : toast(says(guess, !!on.turn), { sub: unmarked(on.title) });
   try {
     const { done } = await api<{ done?: string }>(actPath(on.pull), { action: "land", method: method(), sha: on.sha, ...(sure && { sure }) });
+    if (done === "first") {
+      pending?.undo();
+      if (said !== undefined) dismiss(said);
+      toast(t("prs.turn.firstRed"), { sub: unmarked(on.title) });
+      return "first";
+    }
     const next = done === "next";
     const what = next || done === "waits" ? "waits" : "merged";
     if (pending && what === guess && next === !!on.turn) pending.done();

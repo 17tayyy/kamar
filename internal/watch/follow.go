@@ -48,6 +48,15 @@ func AutoMerge(name string, number int) string { return fmt.Sprintf("automerge:%
 // it waits for them again. With another commit the flag stays, and says so until they decide again.
 func AskedAt(name string, number int) string { return fmt.Sprintf("automerge-at:%s#%d", name, number) }
 
+// AskedInTurn is the flag that says the user asked to merge a pull request while it waited for its turn to catch up with
+// its base: the commit they saw, which they knew was to change, and then roundBegan once the round that brings it up to
+// date begins. The commit that round pushes takes the place in AskedAt of the one they saw, and no other does.
+func AskedInTurn(name string, number int) string {
+	return fmt.Sprintf("automerge-turn:%s#%d", name, number)
+}
+
+const roundBegan = " began"
+
 // Stayed is the flag that keeps why a pull request to merge when ready did not go in: the commit it was at and one of the
 // codes below. One the user asked to merge keeps it until they decide again, and one kamar marked until it can go in.
 func Stayed(name string, number int) string {
@@ -76,7 +85,7 @@ const ReadiedAwaits = "awaits"
 // Unasked takes off what the user asked of a pull request with AutoMerge.
 func Unasked(s *store.Store, name string, number int) error {
 	return errors.Join(s.SetFlag(AutoMerge(name, number), ""), s.SetFlag(AskedAt(name, number), ""), s.SetFlag(Stayed(name, number), ""),
-		s.SetFlag(Readied(name, number), ""))
+		s.SetFlag(Readied(name, number), ""), s.SetFlag(AskedInTurn(name, number), ""))
 }
 
 // Follow looks at the open pull requests of kamar's tasks and the ones to merge when ready.
@@ -108,6 +117,12 @@ func (w *Watcher) Follow(ctx context.Context) error {
 		pulls, err := w.Store.Pulls(name, true, 200)
 		if err != nil {
 			return err
+		}
+		for _, p := range pulls {
+			// Before catching up again, which may begin another round.
+			if err := w.roundEnded(ctx, client, gr, p); err != nil {
+				errs = append(errs, fmt.Sprintf("%s#%d: %v", name, p.Pull.Number, err))
+			}
 		}
 		errs = append(errs, w.catchUp(ctx, r, client, gr, pulls, fixes)...)
 		for _, p := range pulls {
@@ -592,7 +607,78 @@ func (w *Watcher) stillAsked(ctx context.Context, client github.Client, gr githu
 	if err != nil || at == st.HeadSHA {
 		return "", err
 	}
+	if is, err := w.ofRound(gr.String(), p, st.HeadSHA); err != nil || is {
+		return "", err
+	}
 	return "", w.moved(ctx, client, gr, p.Pull.Number)
+}
+
+// roundEnded looks, for a pull request the user asked to merge while it waited for its turn, whether the round to bring
+// it up to date pushed its commit: what they asked is of that one then.
+func (w *Watcher) roundEnded(ctx context.Context, client github.Client, gr github.Repo, p store.Pull) error {
+	in, _, err := w.Store.Flag(AskedInTurn(gr.String(), p.Pull.Number))
+	if err != nil || !strings.HasSuffix(in, roundBegan) {
+		return err
+	}
+	st, err := client.PullState(ctx, gr, p.Pull.Number)
+	if err != nil {
+		return err
+	}
+	_, err = w.ofRound(gr.String(), p, st.HeadSHA)
+	return err
+}
+
+// ofRound says whether head is the commit that the round to bring a pull request up to date pushed, for one the user
+// asked to merge while it waited for its turn, and has what they asked be of it: the last one of its task's branch, when
+// that round is the last thing its task was told. Kamar pushes once the task is done.
+func (w *Watcher) ofRound(name string, p store.Pull, head string) (bool, error) {
+	number := p.Pull.Number
+	in, _, err := w.Store.Flag(AskedInTurn(name, number))
+	if err != nil || p.TaskID == "" {
+		return false, err
+	}
+	at, began := strings.CutSuffix(in, roundBegan)
+	if asked, _, _ := w.Store.Flag(AskedAt(name, number)); !began || asked != at || head == at {
+		return false, nil
+	}
+	t, err := w.Store.Get(p.TaskID)
+	if err != nil || t.State != store.Done {
+		return false, err
+	}
+	var rep factory.Report
+	if json.Unmarshal(t.Report, &rep) != nil || len(rep.Log) == 0 || rep.Log[len(rep.Log)-1].SHA != head {
+		return false, nil
+	}
+	told := ""
+	for _, rd := range rep.Rounds {
+		told = cmp.Or(rd.Told, told)
+	}
+	if !reason.Tells(told, reason.BaseConflicts) && !reason.Tells(told, reason.BaseBroke) {
+		return false, nil
+	}
+	return true, errors.Join(w.Store.SetFlag(AskedInTurn(name, number), head), w.Store.SetFlag(AskedAt(name, number), head))
+}
+
+// inTurn says whether a pull request the user asked to merge while it waited for its turn still has to catch up with its
+// base at head: it waits for its turn, or the round to bring it up to date runs or has just ended.
+func (w *Watcher) inTurn(name string, p store.Pull, head string) bool {
+	in, _, _ := w.Store.Flag(AskedInTurn(name, p.Pull.Number))
+	at, began := strings.CutSuffix(in, roundBegan)
+	if at != head || p.TaskID == "" {
+		return false
+	}
+	t, err := w.Store.Glance(p.TaskID)
+	if err != nil {
+		return false
+	}
+	if _, waits := behindOf(w.Store, name, p.Pull.Number); waits && t.State == store.Done {
+		return true
+	}
+	last, _, _ := w.Store.Flag(baseFixFlag(p.TaskID))
+	if !began || !strings.HasPrefix(tryOf(last).pair, head+" ") {
+		return false
+	}
+	return t.State == store.Queued || t.State == store.Running || t.State == store.Done && w.clock().Sub(t.Finished) < baseSettle
 }
 
 // moved takes off the mark of a pull request that got another commit since the user asked to merge it.
@@ -601,7 +687,8 @@ func (w *Watcher) moved(ctx context.Context, client github.Client, gr github.Rep
 		return err
 	}
 	w.say("%s#%d is not merged as asked: another commit came since", gr, number)
-	return w.Store.SetFlag(AutoMerge(gr.String(), number), "")
+	return errors.Join(w.Store.SetFlag(AutoMerge(gr.String(), number), ""), w.Store.SetFlag(AskedInTurn(gr.String(), number), ""),
+		w.Store.SetFlag(BaseFirst(gr.String(), number), ""))
 }
 
 // stays takes off the mark of a pull request that cannot go in as the user asked, and keeps why.
@@ -611,7 +698,7 @@ func (w *Watcher) stays(ctx context.Context, client github.Client, gr github.Rep
 	}
 	name := gr.String()
 	w.say("%s#%d is not merged as asked: %s", name, number, detail)
-	return errors.Join(Unasked(w.Store, name, number), w.Store.SetFlag(Stayed(name, number), sha+" "+why))
+	return errors.Join(Unasked(w.Store, name, number), w.Store.SetFlag(BaseFirst(name, number), ""), w.Store.SetFlag(Stayed(name, number), sha+" "+why))
 }
 
 // DraftAgain makes a draft again of a pull request that kamar marked ready to merge it, now that it is not to be merged
@@ -671,7 +758,13 @@ func (w *Watcher) mergeWhenReady(ctx context.Context, client github.Client, gr g
 	}
 	asked, _, _ := w.Store.Flag(AskedAt(gr.String(), p.Pull.Number))
 	if asked != "" && asked != st.HeadSHA {
+		if is, err := w.ofRound(gr.String(), p, st.HeadSHA); err != nil || is {
+			return err
+		}
 		return w.moved(ctx, client, gr, p.Pull.Number)
+	}
+	if asked != "" && w.inTurn(gr.String(), p, st.HeadSHA) {
+		return nil
 	}
 	base := baseState(w.Store, store.Pull{Repo: gr.String(), Pull: github.Pull{Number: p.Pull.Number, HeadSHA: st.HeadSHA}})
 	readied, at, _ := w.Store.Flag(Readied(gr.String(), p.Pull.Number))

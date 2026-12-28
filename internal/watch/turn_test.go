@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -34,15 +36,20 @@ type lineWorld struct {
 	bases   map[int]string
 	// unknown are the pull requests GitHub is still working out.
 	unknown map[int]bool
-	merged  int
-	said    []string
+	// drafts are the ones that are a draft, red those whose check failed at a commit, and did what GitHub was asked to do.
+	drafts map[int]bool
+	red    map[string]bool
+	did    []string
+	merged int
+	said   []string
 }
 
 // newLineWorld opens pull requests by these numbers, each of a done task approved an hour after the one before, and
 // then has someone else's #1 merge into main, which conflicts with all of them.
 func newLineWorld(t *testing.T, numbers ...int) *lineWorld {
 	t.Helper()
-	w := &lineWorld{src: t.TempDir(), db: filepath.Join(t.TempDir(), "kamar.db"), tasks: map[int]string{}, bases: map[int]string{}, unknown: map[int]bool{}}
+	w := &lineWorld{src: t.TempDir(), db: filepath.Join(t.TempDir(), "kamar.db"), tasks: map[int]string{}, bases: map[int]string{}, unknown: map[int]bool{},
+		drafts: map[int]bool{}, red: map[string]bool{}}
 	git(t, w.src, "init", "--quiet", "--initial-branch=main")
 	w.write(t, "shared.go", "package api\n")
 	git(t, w.src, "add", ".")
@@ -52,9 +59,25 @@ func newLineWorld(t *testing.T, numbers ...int) *lineWorld {
 		var n int
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/check-runs"):
-			rw.Write([]byte(`{"check_runs":[]}`))
+			sha := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/repos/acme/api/commits/"), "/check-runs")
+			fmt.Fprintf(rw, `{"check_runs":[{"id":1,"name":"test","status":"completed","conclusion":%q}]}`, map[bool]string{false: "success", true: "failure"}[w.red[sha]])
 		case strings.HasSuffix(r.URL.Path, "/status"):
 			rw.Write([]byte(`{"statuses":[]}`))
+		case r.URL.Path == "/graphql":
+			body, _ := io.ReadAll(r.Body)
+			_, id, _ := strings.Cut(string(body), "PR_")
+			fmt.Sscanf(id, "%d", &n)
+			if draft := strings.Contains(string(body), "convertPullRequestToDraft"); draft || strings.Contains(string(body), "markPullRequestReadyForReview") {
+				w.drafts[n] = draft
+				w.did = append(w.did, fmt.Sprintf("%s %d", map[bool]string{false: "ready", true: "draft"}[draft], n))
+			}
+			rw.Write([]byte(`{"data":{}}`))
+		case strings.HasSuffix(r.URL.Path, "/merge"):
+			var in struct{ SHA string }
+			json.NewDecoder(r.Body).Decode(&in)
+			fmt.Sscanf(r.URL.Path, "/repos/acme/api/pulls/%d/merge", &n)
+			w.did = append(w.did, fmt.Sprintf("merge %d at %s", n, in.SHA))
+			rw.Write([]byte(`{"merged":true}`))
 		default:
 			if _, err := fmt.Sscanf(r.URL.Path, "/repos/acme/api/pulls/%d", &n); err != nil {
 				http.NotFound(rw, r)
@@ -71,8 +94,11 @@ func newLineWorld(t *testing.T, numbers ...int) *lineWorld {
 			} else if w.conflicts(p) {
 				mergeable, state = "false", "dirty"
 			}
-			fmt.Fprintf(rw, `{"state":%q,"draft":false,"merged":%v,"mergeable":%s,"mergeable_state":%q,"head":{"sha":%q},"base":{"ref":%q,"sha":%q}}`,
-				p.Pull.State, p.Pull.Merged != nil, mergeable, state, p.Pull.HeadSHA, p.Pull.Base, w.rev(p.Pull.Base))
+			if w.drafts[n] && state == "clean" {
+				state = "draft"
+			}
+			fmt.Fprintf(rw, `{"node_id":"PR_%d","state":%q,"draft":%v,"merged":%v,"mergeable":%s,"mergeable_state":%q,"head":{"sha":%q},"base":{"ref":%q,"sha":%q}}`,
+				n, p.Pull.State, w.drafts[n], p.Pull.Merged != nil, mergeable, state, p.Pull.HeadSHA, p.Pull.Base, w.rev(p.Pull.Base))
 		}
 	}))
 	t.Cleanup(api.Close)
@@ -150,7 +176,7 @@ func (w *lineWorld) save(t *testing.T, n int) {
 	at := time.Now().UTC()
 	if err := w.store.SavePull(store.Pull{Repo: "acme/api", TaskID: w.tasks[n], Files: []github.File{{Path: "shared.go", Status: "modified"}},
 		Pull: github.Pull{Number: n, Title: fmt.Sprintf("Change %d", n), State: "open", Head: fmt.Sprint("b", n), HeadSHA: head, Base: w.bases[n],
-			Created: at, Updated: at}}); err != nil {
+			Draft: w.drafts[n], Created: at, Updated: at}}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -158,12 +184,16 @@ func (w *lineWorld) save(t *testing.T, n int) {
 // end has the run of the task of pull request n end so, with the reviewer's approval at a time when there is one.
 func (w *lineWorld) end(t *testing.T, n int, state store.State, approved time.Time) {
 	t.Helper()
+	task, err := w.store.Get(w.tasks[n])
+	if err != nil {
+		t.Fatal(err)
+	}
 	w.store.Start(w.tasks[n])
-	round := factory.Round{Number: 1}
+	round := factory.Round{Number: 1, Told: task.Reply}
 	if !approved.IsZero() {
 		round.Review = &factory.Review{Summary: "Good.", At: approved}
 	}
-	rep := factory.Report{Rounds: []factory.Round{round}}
+	rep := factory.Report{Rounds: []factory.Round{round}, Log: []repo.Made{{SHA: w.rev(fmt.Sprint("b", n))}}}
 	rep.Worktree.Dir = "/w"
 	data, err := json.Marshal(rep)
 	if err != nil {
@@ -919,4 +949,157 @@ func TestOneTakenBackStillWaitsWhenTheNextCannotGoOn(t *testing.T) {
 	desk(true)
 	w.catchUp(t, 15)
 	w.wantLook(t, "with the computer of #12, asked to merge first, on again and #15 not merged", 12, 14)
+}
+
+// newAskedWorld is a lineWorld with #7 catching up and #9, a draft, that the user asked to merge as it waits for its turn.
+func newAskedWorld(t *testing.T) *lineWorld {
+	t.Helper()
+	w := newLineWorld(t, 7, 8, 9)
+	w.drafts[9] = true
+	w.save(t, 9)
+	w.wantLook(t, "once #1 merged", 7)
+	w.goFirst(t, 9)
+	for key, value := range map[string]string{AutoMerge("acme/api", 9): "squash", AskedAt("acme/api", 9): w.rev("b9"), AskedInTurn("acme/api", 9): w.rev("b9")} {
+		w.store.SetFlag(key, value)
+	}
+	w.wantLook(t, "while #7 catches up", 7)
+	w.wantAsked(t, "while it waits for its turn", w.rev("b9"), "")
+	return w
+}
+
+// wantAsked says that #9 is still to be merged as the user asked at a commit, none when it no longer is, for a reason.
+func (w *lineWorld) wantAsked(t *testing.T, when, at, stayed string, did ...string) {
+	t.Helper()
+	method, _, _ := w.store.Flag(AutoMerge("acme/api", 9))
+	asked, _, _ := w.store.Flag(AskedAt("acme/api", 9))
+	why, _, _ := w.store.Flag(Stayed("acme/api", 9))
+	in, _, _ := w.store.Flag(AskedInTurn("acme/api", 9))
+	first, _, _ := w.store.Flag(BaseFirst("acme/api", 9))
+	if _, why, _ = strings.Cut(why, " "); why == "" && method == "" && asked != "" {
+		why = StayedMoved
+	}
+	if (method != "") != (at != "") || at != "" && asked != at || at == "" && in+first != "" || why != stayed || !slices.Equal(w.did, did) {
+		t.Fatalf("%s, #9 is to be merged as %q at %q, not at %q, in its turn %q %q, and stayed out for %q; GitHub was asked to %v; kamar said:\n%s",
+			when, method, asked, at, in, first, why, w.did, strings.Join(w.said, "\n"))
+	}
+}
+
+func TestOneAskedForInItsTurnGoesInAtTheCommitThatBringsItUpToDate(t *testing.T) {
+	w := newAskedWorld(t)
+	w.catchUp(t, 7)
+	w.close(t, 7, true)
+	w.wantLook(t, "once #7 merged", 9)
+	saw := w.rev("b9")
+	w.wantAsked(t, "as it catches up", saw, "")
+	w.start(t)
+	// It ends, and GitHub has yet to have what it did.
+	git(t, w.src, "switch", "--quiet", "b9")
+	git(t, w.src, "merge", "--quiet", "-X", "ours", "-m", "Merge main", "main")
+	w.end(t, 9, store.Done, time.Now())
+	w.wantLook(t, "with nothing pushed yet")
+	w.wantAsked(t, "with nothing pushed yet", saw, "")
+	w.save(t, 9)
+	w.wantLook(t, "once it is up to date")
+	w.wantAsked(t, "once it is up to date", w.rev("b9"), "", "ready 9")
+	w.save(t, 9)
+	w.look(t)
+	if want := []string{"ready 9", "merge 9 at " + w.rev("b9")}; !slices.Equal(w.did, want) {
+		t.Errorf("GitHub was asked to %v, not %v; kamar said:\n%s", w.did, want, strings.Join(w.said, "\n"))
+	}
+}
+
+func TestOneAskedForInItsTurnThatConflictsAgainGoesOnCatchingUp(t *testing.T) {
+	w := newAskedWorld(t)
+	w.catchUp(t, 7)
+	w.close(t, 7, true)
+	w.wantLook(t, "once #7 merged", 9)
+	w.catchUp(t, 9)
+	w.mergeOther(t, 20)
+	w.wantLook(t, "with another merge that conflicts with it", 9)
+	w.wantAsked(t, "as it catches up again", w.rev("b9"), "")
+	w.catchUp(t, 9)
+	w.wantLook(t, "once it is up to date")
+	w.wantAsked(t, "once it is up to date", w.rev("b9"), "", "ready 9")
+}
+
+func TestOneAskedForInItsTurnWhoseRoundIsTakenBackStillGoesInOnceItRuns(t *testing.T) {
+	w := newAskedWorld(t)
+	desk := w.onDesk(t, 9)
+	w.catchUp(t, 7)
+	w.close(t, 7, true)
+	w.wantLook(t, "once #7 merged", 9)
+	desk(false)
+	w.wantLook(t, "once the computer of #9 is off", 8)
+	w.wantAsked(t, "with its computer off", w.rev("b9"), "")
+	desk(true)
+	w.catchUp(t, 8)
+	w.wantLook(t, "with the computer of #9 on again", 9)
+	w.catchUp(t, 9)
+	w.wantLook(t, "once it is up to date")
+	w.wantAsked(t, "once it is up to date", w.rev("b9"), "", "ready 9")
+}
+
+func TestOneAskedForInItsTurnWaitsForTheUserAgainAfterAnythingElse(t *testing.T) {
+	push := func(t *testing.T, w *lineWorld) {
+		git(t, w.src, "switch", "--quiet", "b9")
+		git(t, w.src, "commit", "--quiet", "--allow-empty", "-m", "Not seen")
+		w.save(t, 9)
+	}
+	upToDate := func(t *testing.T, w *lineWorld) {
+		w.catchUp(t, 7)
+		w.close(t, 7, true)
+		w.wantLook(t, "once #7 merged", 9)
+		w.catchUp(t, 9)
+	}
+	for how, c := range map[string]struct {
+		do     func(*testing.T, *lineWorld)
+		stayed string
+		did    []string
+	}{
+		"somebody else's commit as it waits": {push, StayedMoved, nil},
+		"somebody else's commit as its round runs": {func(t *testing.T, w *lineWorld) {
+			w.catchUp(t, 7)
+			w.close(t, 7, true)
+			w.wantLook(t, "once #7 merged", 9)
+			push(t, w)
+		}, StayedMoved, nil},
+		"somebody else's commit over that of its round": {func(t *testing.T, w *lineWorld) { upToDate(t, w); push(t, w) }, StayedMoved, nil},
+		"a later round of its task, as it is up to date": {func(t *testing.T, w *lineWorld) {
+			upToDate(t, w)
+			if err := w.store.Answer(w.tasks[9], "Call it otherwise"); err != nil {
+				t.Fatal(err)
+			}
+			git(t, w.src, "switch", "--quiet", "b9")
+			git(t, w.src, "commit", "--quiet", "--allow-empty", "-m", "Not seen")
+			w.end(t, 9, store.Done, time.Now())
+			w.save(t, 9)
+		}, StayedMoved, nil},
+		"a check that fails as it waits":           {func(t *testing.T, w *lineWorld) { w.red[w.rev("b9")] = true }, StayedChecks, nil},
+		"a check that fails once it is up to date": {func(t *testing.T, w *lineWorld) { upToDate(t, w); w.red[w.rev("b9")] = true }, StayedChecks, nil},
+		"a check that fails once kamar marked it ready": {func(t *testing.T, w *lineWorld) {
+			upToDate(t, w)
+			w.look(t)
+			w.save(t, 9)
+			w.red[w.rev("b9")] = true
+		}, StayedChecks, []string{"ready 9", "draft 9"}},
+		"a round that needs a person": {func(t *testing.T, w *lineWorld) {
+			w.catchUp(t, 7)
+			w.close(t, 7, true)
+			w.wantLook(t, "once #7 merged", 9)
+			w.end(t, 9, store.NeedsHuman, time.Time{})
+		}, StayedConflicts, nil},
+	} {
+		t.Run(how, func(t *testing.T) {
+			w := newAskedWorld(t)
+			c.do(t, w)
+			w.look(t)
+			w.wantAsked(t, "after "+how, "", c.stayed, c.did...)
+			// Nor does it go in later.
+			clear(w.red)
+			w.look(t)
+			if !slices.Equal(w.did, c.did) {
+				t.Errorf("later, GitHub was asked to %v", w.did)
+			}
+		})
+	}
 }

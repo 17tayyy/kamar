@@ -245,9 +245,9 @@ type prReads struct {
 	me string
 	// repos are kamar's, by their names in lower case.
 	repos map[string]config.Repo
-	// checked, auto, askedAt, stayed and byKamar are flags of the pull requests, by pullKeyOf, and alone the ones kamar
-	// merged by itself.
-	checked, auto, askedAt, stayed, byKamar map[string]string
+	// checked, auto, askedAt, inTurn, stayed and byKamar are flags of the pull requests, by pullKeyOf, and alone the ones
+	// kamar merged by itself.
+	checked, auto, askedAt, inTurn, stayed, byKamar map[string]string
 	// behind are those that have to catch up with their base.
 	behind       map[string]string
 	stale, moved map[string]string
@@ -276,7 +276,7 @@ func (s *Server) prReads(ctx context.Context, project string, f prFilter) (*prRe
 		b.projects[strings.ToLower(s.Tools.RepoOf(ctx, rp.Source))] = rp.InProject()
 	}
 	var alone map[string]string
-	for prefix, into := range map[string]*map[string]string{watch.ChecksRead("", 0): &b.checked, watch.AutoMerge("", 0): &b.auto, watch.AskedAt("", 0): &b.askedAt, watch.ByKamar("", 0): &b.byKamar,
+	for prefix, into := range map[string]*map[string]string{watch.ChecksRead("", 0): &b.checked, watch.AutoMerge("", 0): &b.auto, watch.AskedAt("", 0): &b.askedAt, watch.AskedInTurn("", 0): &b.inTurn, watch.ByKamar("", 0): &b.byKamar,
 		watch.StaleChecks("", 0): &b.stale, watch.BasePending("", 0): &b.moved, watch.Stayed("", 0): &b.stayed, watch.BaseWait("", 0): &b.behind,
 		watch.MergedAlone: &alone, watch.Undoing: &b.undo, watch.Undone: &b.undone} {
 		flags, err := s.Store.FlagsWith(strings.TrimSuffix(prefix, "#0"))
@@ -544,7 +544,8 @@ func (b *prReads) row(p store.Pull) (prRow, *store.Task) {
 	}
 	// With a check in red it is not merged on its own, whoever asked, nor at a commit the user did not see.
 	at := b.askedAt[key]
-	moved := at != "" && at != p.Pull.HeadSHA
+	// The round that brings one up to date pushes another, which kamar takes for the one they saw as it follows it next.
+	moved := at != "" && at != p.Pull.HeadSHA && !strings.HasPrefix(b.inTurn[key], at+" ")
 	if sha, why, _ := strings.Cut(b.stayed[key], " "); moved {
 		r.Stayed = watch.StayedMoved
 	} else if sha == p.Pull.HeadSHA {

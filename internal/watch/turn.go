@@ -617,6 +617,12 @@ func (w *Watcher) takeBack(name string, l inLine) (*lagging, bool, error) {
 	if err != nil || !back {
 		return nil, false, errors.Join(err, w.Store.SetFlag(turn, had), w.Store.SetFlag(key, last), w.keepBehind(name, p.Pull.Number, nil))
 	}
+	asked := AskedInTurn(name, p.Pull.Number)
+	if at, _, _ := w.Store.Flag(asked); at != "" {
+		if err := w.Store.SetFlag(asked, strings.TrimSuffix(at, roundBegan)); err != nil {
+			return nil, false, err
+		}
+	}
 	w.say("%s#%d's task %s waits for %s, which is off: its turn to catch up with %s passes on", name, p.Pull.Number, t.ID, t.Machine, p.Pull.Base)
 	return &b, true, nil
 }
@@ -692,6 +698,12 @@ func (w *Watcher) goOnWithBase(ctx context.Context, r config.Repo, client github
 	// Going on empties when the task ended: if its pull request settles before it runs, it gets it back.
 	if err := w.Store.SetFlag(key, next.String()); err != nil {
 		return err
+	}
+	asked := AskedInTurn(p.Repo, p.Pull.Number)
+	if at, _, _ := w.Store.Flag(asked); at != "" && at == l.Head {
+		if err := w.Store.SetFlag(asked, at+roundBegan); err != nil {
+			return err
+		}
 	}
 	w.say("%s#%d %s %s: task %s goes on to bring it up to date (%d of %d)", repo.Name(t.Source), p.Pull.Number, how, p.Pull.Base, t.ID, n+1, BaseFixes)
 	return nil

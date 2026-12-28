@@ -664,6 +664,15 @@ test("one that waits for its turn is not the user's, says behind which one, and 
   expect(inGroup("working")).toContain("t1");
   expect($("[data-foot]")?.textContent).not.toContain("on its own");
   expect(pullsInBar()).toBe(before);
+
+  // With a check that failed it goes next, and not in on its own.
+  reply = () => Response.json({ done: "first" });
+  await click(deed("merge"));
+  await settle(20);
+  expect(document.body.textContent).toContain("It goes next, and then waits for you: a check failed, so it does not go in on its own");
+  expect(inGroup("working")).toContain("t1");
+  expect(deed("merge")?.textContent).toBe("Merge");
+  expect(pullsInBar()).toBe(before);
 });
 
 test("one that waits for its turn says that its computer is off", async () => {
