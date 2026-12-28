@@ -113,5 +113,6 @@ labeled bullets pairing each action with its exact command and what proves it) a
   changed and turning it back, and the old addresses that lead there.
 - [A look at every screen of the new app](./new-review.md): each page, panel and window in its sizes, themes and languages,
   empty and with long texts, taken in one go with `verify-kamar shots` to be looked at one by one.
+- [The pictures of the README](./readme.md): the board, a work, the brain and the recording, made with `verify-kamar readme`.
 - [The Claude account of the chats](./chat-account.md): a computer whose conversations and Remote Control run with
   another Claude account than its tasks, connected with a button in Settings, and the plan of each at the sidebar's foot.

@@ -597,6 +597,8 @@ cmd_shots() { # shots [--list] [--only PATTERN] [--as before]
 	esac
 }
 
+cmd_readme() { VERIFY_KAMAR_NODE="${VERIFY_KAMAR_NODE:-$REAL_HOME/.cache/verify-kamar/node}" node "$SKILL/bin/readme.mjs" "$@"; } # readme [PATTERN]
+
 cmd_log() {
 	load
 	printf -- '- %s %s\n' "$(date +%H:%M:%S)" "$*" >> "$EVID/log.md"
@@ -687,7 +689,7 @@ cmd_cleanup() {
 cmd_help() { sed -n '/^## Helpers/,/^## Gotchas/p' "$SKILL/SKILL.md" | sed '$d'; }
 
 case "${1:-help}" in
-launch | worker | doctor | cli | mcp | browse | shots | log | seed | api | linear | github | automerge | cleanup | help) c="$1"; shift || true; "cmd_$c" "$@" ;;
+launch | worker | doctor | cli | mcp | browse | shots | readme | log | seed | api | linear | github | automerge | cleanup | help) c="$1"; shift || true; "cmd_$c" "$@" ;;
 mcp-server) shift; cmd_mcp_server "$@" ;;
 *) die "unknown command $1: verify-kamar help" ;;
 esac
