@@ -302,8 +302,9 @@ The guard compares, from before launch to cleanup, the names, sizes and modifica
   it and starts it again.
 - `verify-kamar doctor` says whether the instance is worth driving.
 - `verify-kamar browse <journey> <step>...` drives the web over CDP and records it.
-- `verify-kamar shots [--list] [--only <pattern>] [--as before]` takes every screen of the app, or those of the
+- `verify-kamar shots [--list] [--only <pattern>] [--as before]` takes every screen of the new app, or those of the
   pattern, and says in `shots.md` what it measured in each (features/review.md).
+- `verify-kamar readme [<pattern>]` makes the README's pictures and its recording again, with no launch (features/readme-pictures.md).
 - `verify-kamar cli [--worker] <name> -- kamar <args>` runs a kamar command as the server or the worker.
 - `verify-kamar mcp [--worker] [--session <id>] <name> <tool> '<json>'` calls an MCP tool of kamar mcp.
 - `verify-kamar api <METHOD> <path> [json]` reads the API as the browser's device.

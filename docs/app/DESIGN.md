@@ -253,7 +253,7 @@ again.
   own still goes in once GitHub lets it: its row and its foot say when, and it can be merged now or taken off.
 - Merging asks first only when the risk is high or a check is red, and says which. When it cannot be, for its conflicts or
   a review GitHub asks for, it says why and leaves nothing half done.
-- "Go through them", over what waits, opens it one at a time on the whole page; what is decided gives way to the next.
+- "Review", over what waits, opens it one at a time on the whole page; what is decided gives way to the next.
 - A line of code wraps. A long change is drawn in blocks as they come near.
 - One that waits to start is changed in its panel, as an issue of kamar's own is: what it has to do where it is read, and
   beside it its computer, how it starts and what it goes behind, works or issues of kamar's own. One that waits for the
@@ -296,7 +296,7 @@ again.
 - "Create" is done at once and "Discard" can be undone for 5 s. The proposal no longer waits as soon as it is decided, and its
   issues are created after, one by one in sight. The panel stays, and says of each its link or why it was not created; "Try
   again" creates only those. One whose answer was lost may be there: it says so, and has a button of its own.
-  In "Go through them" what is next takes its place, and a notice says what came of the issues.
+  In "Review" what is next takes its place, and a notice says what came of the issues.
 - One decided on another device, or replaced by that of a new round, says so, and leads to the new one.
 - A proposal of anything else is read, and can only be discarded.
 - The setup kamar proposes for a repository opens in Settings, Projects, with the proposal or why there is none. Only in "Go
@@ -318,7 +318,7 @@ again.
   address, shows a dot while it is on and is taken off with one press. The closed ones say how many there are, and more of
   them come on a press.
 - Undoing one shows on its row and beside it while kamar makes the pull request that undoes it, and goes back if it cannot.
-- "Go through them" passes only by the first group, and `J` and `K` by the whole list as it is seen.
+- "Review" passes only by the first group, and `J` and `K` by the whole list as it is seen.
 
 ## The history
 

@@ -11,6 +11,13 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/17tayyy/kamar" alt="License"></a>
 </p>
 
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/demo-phone-dark.webp">
+  <source media="(max-width: 600px)" srcset="docs/assets/demo-phone-light.webp">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/demo-dark.webp">
+  <img src="docs/assets/demo-light.webp" alt="A recording of kamar's app: an issue starts from the board, an agent works on it, the reviewer sends it back once and then approves it, and its pull request waits on the board with a screenshot">
+</picture>
+
 kamar runs Claude Code agents in parallel on your own computers, each in its own copy of the repository. Your checks
 and a reviewer agent judge every change before you see it. It stops you only when there is something for you to decide.
 
@@ -21,16 +28,37 @@ and a reviewer agent judge every change before you see it. It stops you only whe
 The board has one column for what needs you: a question from an agent, a missing key, a pull request to review.
 What is running moves on its own, and your phone can tell you when something lands there.
 
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/board-phone-dark.webp">
+  <source media="(max-width: 600px)" srcset="docs/assets/board-phone-light.webp">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-dark.webp">
+  <img src="docs/assets/board-light.webp" alt="The board, with two tasks running: a question with two answers to pick from and a pull request wait for you, and others finished today">
+</picture>
+
 ### Every change comes with its proof
 
 A task says when it is done, and its agent has to show each point: a test run, a screenshot, a video. They stay with
 the task, next to what the checks printed and what the reviewer found.
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/work-phone-dark.webp">
+  <source media="(max-width: 600px)" srcset="docs/assets/work-phone-light.webp">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/work-dark.webp">
+  <img src="docs/assets/work-light.webp" alt="A finished task: its checks passed, the reviewer approved it in the second round, two screenshots show the shop's cart, and the two points it had to meet are ticked with their proof">
+</picture>
 
 ### The Brain
 
 Agents leave notes on what they learned about your code and how you like things done, and the next ones get those that
 bear on the files they touch. kamar checks the notes against the code they cite, and corrects those that no longer
 hold.
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/brain-phone-dark.webp">
+  <source media="(max-width: 600px)" srcset="docs/assets/brain-phone-light.webp">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brain-dark.webp">
+  <img src="docs/assets/brain-light.webp" alt="The Brain: how many notes there are about you and about each project, and the latest ones, such as that prices are kept in cents">
+</picture>
 
 ### You talk to it from Claude Code
 
