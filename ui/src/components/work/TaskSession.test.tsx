@@ -73,3 +73,18 @@ test("the session counts apart the findings a second reading did not confirm, an
   expect(lists.map((l) => l.children.length)).toEqual([1, 2, 1]);
   expect(lists[0].textContent).toContain("did not confirm it: a.go:3 checks it");
 });
+
+test("the session says how long the agent thought, in seconds, and only that it did when it was no time", async () => {
+  const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 10, 0, s)).toISOString();
+  said = [];
+  const events = [
+    { seq: 1, kind: "text", text: "I look at it.", at: at(0) },
+    { seq: 2, kind: "thinking", text: "Where is it?", at: at(12) },
+    { seq: 3, kind: "thinking", text: "Here.", at: at(12) },
+  ];
+  steps = [{ name: "implement-1", from: 0, size: 1, events }];
+  const task = { id: "t1", task: "A job", state: "done", ended: at(20), rounds: [{ number: 1, turns: 1, ended: at(20) }] } as unknown as TaskView;
+  await act(async () => root.render(<TaskSession key="t1" task={task} />));
+  await settle();
+  expect([...thread().querySelectorAll("summary")].map((s) => s.textContent)).toEqual(expect.arrayContaining(["Thought for 12 s", "Thought"]));
+});
