@@ -148,13 +148,15 @@ func TestADecisionAgainstASharedOneTakesItsPlaceInItsProjectOnly(t *testing.T) {
 			for source, want := range map[string]bool{apiSource: false, webSource: true} {
 				task, _ := s.Store.Add(store.Task{Source: source, Text: "Change the fonts"})
 				_, decided := s.DecisionsFor(ctx, task)[shared]
-				_, own := s.ShelfNotesFor(ctx, task)[shared]
+				_, copied := s.ShelfNotesFor(ctx, task)[shared]
 				block := slices.Contains(s.NotesFor(ctx, task).Paths, shared)
 				asked := slices.ContainsFunc(s.DecisionNotes(ctx, strings.TrimSuffix(strings.TrimPrefix(source, "https://github.com/"), ".git")),
 					func(n memory.DecisionNote) bool { return n.Path == shared })
-				if decided != want || own != want || block != want || asked != want {
-					t.Errorf("%s: the shared decision in its decisions %v, its own copy %v, its block %v and its pull requests %v; want %v",
-						source, decided, own, block, asked, want)
+				if decided != want || block != want || asked != want {
+					t.Errorf("%s: the shared decision in its decisions %v, its block %v and its pull requests %v; want %v", source, decided, block, asked, want)
+				}
+				if !copied {
+					t.Errorf("%s: the copy of the notes lacks the shared decision, which the project's links to", source)
 				}
 			}
 			// Deciding again on the same subject leaves the shared one out still.

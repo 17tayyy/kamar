@@ -95,7 +95,7 @@ func (s *Strange) notesRepo(ctx context.Context, source string) string {
 // ShelfNotesFor are the notes a task's agent reads on its own, by path, whatever kamar.yaml says of learning: those
 // of the shelves of its repository, which reach it on each file they cite or apply to, and the user's preferences, the
 // only notes of me/ a task gets, each with when it was last written; nil when its repository has no shelf. A shared
-// decision that one of its project takes the place of is not among them.
+// decision that one of its project takes the place of is among them, as the project's links to it: the hook marks it.
 func (s *Strange) ShelfNotesFor(ctx context.Context, t store.Task) map[string]memory.NoteCopy {
 	shelves := s.ShelvesFor(ctx, t)
 	if len(shelves) == 0 {
@@ -106,10 +106,9 @@ func (s *Strange) ShelfNotesFor(ctx context.Context, t store.Task) map[string]me
 		return nil
 	}
 	out := map[string]memory.NoteCopy{}
-	overruled := memory.Overruled(files, shelves)
 	for _, f := range files {
 		shelf, archived := memory.ShelfOf(f.Path)
-		if !memory.IsNote(f.Path) || archived || shelf != "me" && !slices.Contains(shelves, shelf) || overruled[f.Path] != "" {
+		if !memory.IsNote(f.Path) || archived || shelf != "me" && !slices.Contains(shelves, shelf) {
 			continue
 		}
 		if shelf == "me" {

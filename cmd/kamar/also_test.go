@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -108,6 +109,92 @@ func TestASessionHearsWhichOfTwoDecisionsRules(t *testing.T) {
 		"scope: project:shop\nsupersedes: [font-licences]\napplies_to: [web/fonts.css]\n---\n\nBody.\n"), 0o644)
 	if got := answers("after"); strings.Count(got, marked) != 2 {
 		t.Errorf("on the file and on the message, want the shared decision marked:\n%s", got)
+	}
+}
+
+func TestATasksAgentHearsWhichOfTwoDecisionsRules(t *testing.T) {
+	files := map[string]string{
+		"remotes.yaml": "acme/api:\n  project: acme\n  dir: api\n  also: [common]\n",
+		"projects/common/charges-round-down.md": "---\nname: charges-round-down\ndescription: Every charge rounds down\nkind: decision\nscope: project:common\n" +
+			"sources: [file:api/internal/pay/charge.go]\napplies_to: [internal/pay/**]\n---\n\nBody.\n",
+		"projects/acme/charges-round-up.md": "---\nname: charges-round-up\ndescription: The charges of the API round up\nkind: decision\nscope: project:acme\n" +
+			"sources: [file:api/internal/pay/charge.go]\nsupersedes: [charges-round-down]\napplies_to: [internal/pay/**]\n---\n\n" +
+			"In this project it takes the place of the shared decision [[charges-round-down]].\n",
+	}
+	for name, learn := range map[string]bool{"with learn on": true, "with learn off": false} {
+		t.Run(name, func(t *testing.T) {
+			st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer st.Close()
+			for p, content := range files {
+				if _, err := st.PutBrain(p, []byte(content), "", "pc", "push"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s, ctx := &strange.Strange{Store: st, Config: config.Fixed(config.Config{Learn: &learn})}, t.Context()
+			task := store.Task{Source: "https://github.com/acme/api.git", Text: "Edit charge.go"}
+			state, _ := runTaskOn(t, func(ft *factory.Task) {
+				ft.Shelves, ft.RepoName = s.ShelvesFor(ctx, task), "api"
+				ft.Brain, ft.Decisions, ft.ShelfNotes = s.BrainFor(ctx, task), s.DecisionsFor(ctx, task), s.ShelfNotesFor(ctx, task)
+			})
+			got := readState(t, state, "hook-1-1")
+			if !strings.Contains(got, "charges-round-down.md), superseded in this project by charges-round-up") || strings.Count(got, "superseded") != 1 {
+				t.Errorf("want the project's decision, and the shared one marked with it:\n%s", got)
+			}
+			if strings.Contains(got, "does not exist") {
+				t.Errorf("the project's decision comes as if its link were broken:\n%s", got)
+			}
+		})
+	}
+}
+
+func TestTheEndOfASessionHoldsTheBrainOnlyForAlso(t *testing.T) {
+	const alone = "acme/shop:\n  project: shop\n  dir: shop\n"
+	for name, c := range map[string]struct {
+		remotes string
+		held    bool
+	}{"with also": {shopRemotes, true}, "without it": {alone, false}} {
+		t.Run(name, func(t *testing.T) {
+			repo, brain := sharedWorld(t, c.remotes)
+			st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer st.Close()
+			state, err := statePath(brain)
+			if err != nil {
+				t.Fatal(err)
+			}
+			conf := config.Fixed(config.Config{})
+			kamar := (&api.Server{Store: st, Data: t.TempDir(), Config: conf, Strange: &strange.Strange{Store: st, Config: conf}}).Handler()
+			held := map[string]bool{}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				held[r.URL.Path] = fileExists(state + ".lock")
+				kamar.ServeHTTP(w, r)
+			}))
+			defer srv.Close()
+			_, token, _ := st.AddDevice("desk (worker)")
+			cfg, _ := config.Dir()
+			os.WriteFile(filepath.Join(cfg, "worker.yaml"), []byte("server: "+srv.URL+"\nmachine: desk\nslots: 1\ntoken: "+token+"\n"), 0o600)
+			if out, err := executeIn(t, `{"session_id":"s1","cwd":"`+repo+`"}`, "hook", "session-end"); err != nil || out != "" {
+				t.Fatalf("session end: %v\n%s", err, out)
+			}
+			const asks, sends = "/api/brain/utility", "/api/brain/push"
+			if got, asked := held[asks]; !asked || got != c.held {
+				t.Errorf("while the server answers %s the brain is held %v, want %v (requests: %v)", asks, got, c.held, held)
+			}
+			if !held[sends] {
+				t.Errorf("the brain goes up without being held: %v", held)
+			}
+			if got, _ := os.ReadFile(filepath.Join(brain, "remotes.yaml")); string(got) != c.remotes {
+				t.Errorf("remotes.yaml after the session:\n%s", got)
+			}
+			if fileExists(state + ".lock") {
+				t.Error("the session's end left the brain held")
+			}
+		})
 	}
 }
 

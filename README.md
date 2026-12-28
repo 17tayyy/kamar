@@ -379,13 +379,14 @@ notify:
   Their notes reach its tasks and its sessions as those of `project` do: on a file, with a message,
   in a task's block and in its copy to search; a session hears of them when it starts. They are
   only read: what a task learns or you decide on a pull request goes to `project`. When you decide
-  against a shared decision, the project's note says so and takes its place there; the others that
-  read it keep it. The check of the brain reads a shared note against the repositories that read it,
-  but does not say that its `pending` is due: the next release of each one lists it. `also` is a flat
-  list: the `also` of those projects' own repositories adds nothing. A name the brain does not have
-  is left out, and so is what is neither a name nor a list, with a line in the log. The end of a
-  session and `kamar link` keep each `also` as you wrote it. In a brain that is a git repository,
-  the session's commit leaves `remotes.yaml` out, and a commit of its own takes it when it changed.
+  against a shared decision, the project's note says so and takes its place there: on a file, the
+  shared one comes marked as superseded. The others that read it keep it. The check of the brain
+  reads a shared note against the repositories that read it, but does not say that its `pending` is
+  due: the next release of each one lists it. `also` is a flat list: the `also` of those projects'
+  own repositories adds nothing. A name the brain does not have is left out, and so is what is
+  neither a name nor a list, with a line in the log. The end of a session and `kamar link` keep
+  each `also` as you wrote it. In a brain that is a git repository, the session's commit leaves
+  `remotes.yaml` out, and a commit of its own takes it when it changed.
 - A note one of whose `sources` files changed in git after its `verified` date, or after it was
   last written when it has none, comes marked "to review: <file> changed on <date>" wherever
   it reaches an agent: on a file, with a message or in a task's block. `kamar check` lists it

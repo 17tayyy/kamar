@@ -83,8 +83,9 @@ type heldRemotes struct {
 // finds it if this run is cut. It waits up to wait for the brain, and goes on without it: the copy in the state is
 // enough for another run to put back what this one had. When wong commits, its commit leaves the file out, and restore
 // commits it alone if it changed. Call restore once wong wrote, and release at the end.
+// It lets go of the brain at once when no repository has an also, as there is nothing to put back.
 func holdRemotes(ctx context.Context, brain string, wait time.Duration, commits bool) *heldRemotes {
-	h := &heldRemotes{brain: brain, commits: commits && ownGit(brain)}
+	h := &heldRemotes{brain: brain}
 	if _, err := os.Stat(brain); err != nil {
 		return h
 	}
@@ -94,22 +95,20 @@ func holdRemotes(ctx context.Context, brain string, wait time.Duration, commits 
 	}
 	saved, err := savedRemotes(brain)
 	if err != nil {
+		h.release()
 		return h
 	}
-	cut, _ := os.ReadFile(saved)
-	old, err := os.ReadFile(filepath.Join(brain, memory.RemotesFile))
-	if err != nil {
-		return h
-	}
-	if cut != nil {
+	old, _ := os.ReadFile(filepath.Join(brain, memory.RemotesFile))
+	if cut, err := os.ReadFile(saved); err == nil {
 		if whole, err := memory.KeepAlso(old, cut); err == nil {
 			old = whole
 		}
 	}
 	if !memory.HasAlso(old) {
+		h.release()
 		return h
 	}
-	h.old = old
+	h.old, h.commits = old, commits && ownGit(brain)
 	if err = os.MkdirAll(filepath.Dir(saved), 0o700); err == nil {
 		err = os.WriteFile(saved, old, 0o600)
 	}
@@ -148,6 +147,7 @@ func (h *heldRemotes) restore() error {
 func (h *heldRemotes) release() {
 	if h.held() {
 		h.unlock()
+		h.unlock = nil
 	}
 }
 
@@ -237,6 +237,19 @@ func fileNotes(ctx context.Context, in hook.Input, env hook.Env) string {
 		answers = append(answers, s.mark(hook.FileNotes(in, env), env))
 	}
 	return joinAnswers(env.Agent, answers)
+}
+
+// taskNotes is hook.TaskNotes, whose first shelf is the project's own, with the decisions of the others that one of the
+// project's takes the place of marked so.
+func taskNotes(in hook.Input, brain, dir, name string, shelves []string) string {
+	answer := hook.TaskNotes(in, brain, dir, name, shelves)
+	home, _ := os.UserHomeDir()
+	for i, shelf := range shelves {
+		if i > 0 {
+			answer = sharedShelf{project: shelves[0], shelf: shelf}.mark(answer, hook.Env{Brain: brain, Home: home})
+		}
+	}
+	return answer
 }
 
 // mark says, in what a hook answers with the shelf's notes, which of its decisions one of the project's own takes the

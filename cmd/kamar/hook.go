@@ -95,7 +95,7 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 				return nil
 			}
 			if args[0] == "task-notes" {
-				fmt.Fprint(cmd.OutOrStdout(), hook.TaskNotes(in, *brain, repoDir, repoName, shelves))
+				fmt.Fprint(cmd.OutOrStdout(), taskNotes(in, *brain, repoDir, repoName, shelves))
 				return nil
 			}
 			if in.CursorVersion != "" && hook.Agent(agent) == hook.Claude {
@@ -166,12 +166,13 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 				return nil
 			}
 			dropSecrets(in.SessionID)
+			started := time.Now()
 			remotes := holdRemotes(cmd.Context(), *brain, 5*time.Second, true)
 			defer remotes.release()
 			if srv != nil {
 				srv.held, srv.beforePush = remotes.held(), remotes.restore
-				// The agent cuts this hook at 20 seconds, and some went waiting for the brain already.
-				srv.wait -= 5 * time.Second
+				// The agent cuts this hook at 20 seconds: the wait for the brain above is part of the one to send it.
+				srv.wait -= time.Since(started)
 			}
 			if err := errors.Join(hook.SessionEnd(cmd.Context(), in, env), remotes.restore()); err != nil {
 				fmt.Fprintln(warn, "kamar hook:", err)
