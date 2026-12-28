@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/17tayyy/kamar/internal/gates"
@@ -150,7 +151,14 @@ func readDecision(question string) (*Decision, error) {
 		Recommended json.RawMessage `json:"recommended"`
 	}
 	var wrong *json.UnmarshalTypeError
-	if err := json.Unmarshal([]byte(raw[start:end+1]), &in); errors.As(err, &wrong) {
+	err := json.Unmarshal([]byte(raw[start:end+1]), &in)
+	if err != nil && !errors.As(err, &wrong) {
+		// Its quotes may be all that is wrong with it.
+		if plain, _, _ := plainJSON(raw[start:]); json.Valid([]byte(plain)) {
+			err = json.Unmarshal([]byte(plain), &in)
+		}
+	}
+	if errors.As(err, &wrong) {
 		return nil, fmt.Errorf("its JSON does not read: %s is a %s, not what kamar takes there", cmp.Or(strings.Trim(wrong.Field, "."), "it"), wrong.Value)
 	} else if err != nil {
 		return nil, fmt.Errorf("its JSON does not read: %w", err)
@@ -213,15 +221,27 @@ var (
 	jsonCloses  = regexp.MustCompile("[}\\]][\\s`\"”]*$")
 	// decisionSaid is what a decision's JSON says in words, even when it does not read or was cut halfway.
 	decisionSaid = regexp.MustCompile(`(?i)"(question|context|label|effect)"\s*:\s*"((?:[^"\\]|\\.)*)`)
-	// decisionOptions is where its options start, and optionPiece what they are made of: a brace, a bracket, or a string,
-	// followed by a colon when it is a key.
+	// decisionOptions is where its options start, listStart where a list of any key does, and optionPiece what they are
+	// made of: a brace, a bracket, or a string, followed by a colon when it is a key.
 	decisionOptions = regexp.MustCompile(`(?i)"options"\s*:\s*[\[{]`)
+	listStart       = regexp.MustCompile(`^\s*\[|"\s*:\s*\[`)
 	optionPiece     = regexp.MustCompile(`[{}\[\]]|"((?:[^"\\]|\\.)*)"?(\s*:)?`)
 
 	decisionPick = regexp.MustCompile(`(?i)"recommended"\s*:\s*\[?\s*(\d)`)
 	jsonStart    = regexp.MustCompile("(?i)(```\\w*\\s*)?[\"“]?([\\[{][\\s\\[{]*" + jsonQuote + "|\\{\\s*" + jsonKey + ")")
 	// jsonEnd is what closes the list and the text a decision's JSON may be in.
 	jsonEnd = regexp.MustCompile(`^([\s\]]*\])?["”]`)
+	// anySaid is a text of any key.
+	anySaid = regexp.MustCompile(`"\s*:\s*"((?:[^"\\]|\\.)*)`)
+	// lineEnd is what follows JSON that has its lines for itself.
+	lineEnd = regexp.MustCompile("^[\"”]?[ \\t\\r`]*(\\n|$)")
+	// The pieces plainJSON looks for: a quote, a comment, a key without quotes, one escape, and what follows a quote
+	// that closes its text.
+	anyQuote   = regexp.MustCompile(jsonQuote)
+	anyComment = regexp.MustCompile(`^(//[^\n]*|/\*(?s:.*?)\*/)`)
+	bareKey    = regexp.MustCompile(`^([\p{L}\p{N}_$-]+)\s*:`)
+	oneEscape  = regexp.MustCompile(`(?s)\\([^u])`)
+	quoteEnds  = regexp.MustCompile(`^\s*([,:}\]]|$)`)
 	// jsonLeft is JSON left in what follows a decision's.
 	jsonLeft = regexp.MustCompile(`^[\s\]]*,|[\[{]\s*["{\[]|"\s*:\s*["\[{]`)
 )
@@ -232,8 +252,9 @@ func meantDecision(question string) bool {
 }
 
 // jsonAt is where a question has JSON as a decision's goes, whatever its keys and however they are written: at its
-// start, where any brace but a placeholder's counts, or from a line on to its end, also cut halfway. It is -1 when it has
-// none: JSON with words after it may be an example in a question in words.
+// start, where any brace but a placeholder's counts, or from a line on to its end, also cut halfway, or in lines of its
+// own with a list of options. It is -1 when it has none: other JSON with words after it may be an example in a question
+// in words.
 func jsonAt(question string) int {
 	for _, at := range jsonOpens.FindAllStringIndex(question, -1) {
 		rest, opened := question[at[0]:], question[at[1]-1:]
@@ -244,8 +265,99 @@ func jsonAt(question string) int {
 		if at[0] == 0 || cut || jsonCloses.MatchString(rest) {
 			return at[0]
 		}
+		plain, left, _ := plainJSON(rest[strings.IndexAny(rest, "[{"):])
+		if options, _ := listed(plain); len(options) > 1 && lineEnd.MatchString(left) {
+			return at[0]
+		}
 	}
 	return -1
+}
+
+// plainJSON is the first object or list s starts with, in the quotes of JSON whatever ones it is written in, and what
+// s has left after it; whole is false when it never closes.
+func plainJSON(s string) (plain, left string, whole bool) {
+	for range 3 {
+		if !strings.HasPrefix(anyQuote.FindString(s), `\`) {
+			break
+		}
+		s = oneEscape.ReplaceAllStringFunc(s, func(e string) string {
+			return cmp.Or(map[string]string{`\n`: "\n", `\r`: "\r", `\t`: "\t"}[e], e[1:])
+		})
+	}
+	var b strings.Builder
+	depth, last := 0, ' '
+	for i := 0; i < len(s); {
+		rest := s[i:]
+		r, n := utf8.DecodeRuneInString(rest)
+		if said := anyComment.FindString(rest); said != "" {
+			i += len(said)
+			continue
+		}
+		if key := bareKey.FindStringSubmatch(rest); key != nil && (last == '{' || last == ',') {
+			b.WriteString(`"` + key[1] + `"`)
+			i, last = i+len(key[1]), '"'
+			continue
+		}
+		if strings.ContainsRune(`"“”'‘’`, r) {
+			text, size := plainText(rest)
+			b.WriteString(text)
+			i, last = i+size, '"'
+			continue
+		}
+		b.WriteRune(r)
+		i += n
+		switch r {
+		case '{', '[':
+			depth++
+		case '}', ']':
+			if depth--; depth <= 0 {
+				return b.String(), s[i:], true
+			}
+		}
+		if !unicode.IsSpace(r) {
+			last = r
+		}
+	}
+	return b.String(), "", false
+}
+
+// plainText is the text s starts with, in the quotes of JSON, and how much of s it takes. A quote that is not JSON's
+// closes it only where a text of JSON ends, since it may be an apostrophe; one never closed is left so.
+func plainText(s string) (string, int) {
+	open, i := utf8.DecodeRuneInString(s)
+	alike := `"`
+	if open != '"' {
+		if alike = `"“”`; strings.ContainsRune(`'‘’`, open) {
+			alike = `'‘’`
+		}
+	}
+	var b strings.Builder
+	b.WriteByte('"')
+	for i < len(s) {
+		r, n := utf8.DecodeRuneInString(s[i:])
+		i += n
+		switch {
+		case r == '\\' && i < len(s):
+			next, n := utf8.DecodeRuneInString(s[i:])
+			i += n
+			if !strings.ContainsRune(`'‘’“”`, next) {
+				b.WriteRune(r)
+			}
+			b.WriteRune(next)
+		case strings.ContainsRune(alike, r) && (open == '"' || quoteEnds.MatchString(s[i:])):
+			b.WriteByte('"')
+			return b.String(), i
+		case r == '"':
+			b.WriteString(`\"`)
+		case r == '\n':
+			b.WriteString(`\n`)
+		case r == '\t':
+			b.WriteString(`\t`)
+		case r != '\r':
+			b.WriteRune(r)
+		}
+	}
+	return b.String(), i
 }
 
 // salvaged is what the user gets of a decision its agent wrote wrong twice: the decision cut to its limits when its
@@ -285,12 +397,22 @@ func inWords(question string) string {
 	before, rest := strings.TrimSpace(question[:start]), question[start:]
 	after := ""
 	goesOn := func(s string) bool { return meantDecision(s) || jsonLeft.MatchString(s) }
-	if in, out, ok := strings.Cut(rest, "\n```"); ok && !goesOn(out) {
+	words := func(s string) string { return strings.Trim(jsonEnd.ReplaceAllString(s, ""), " \t\r\n`,]") }
+	if _, left, whole := plainJSON(rest[max(strings.IndexAny(rest, "[{"), 0):]); whole && !goesOn(left) {
+		rest, after = strings.TrimSuffix(rest, left), words(left)
+	} else if in, out, ok := strings.Cut(rest, "\n```"); ok && !goesOn(out) {
 		// The fence closes the JSON, also one cut halfway.
 		rest, after = in, strings.TrimSpace(out)
 	} else if end := strings.LastIndex(rest, "}"); end >= 0 && !goesOn(rest[end+1:]) {
-		after = strings.Trim(jsonEnd.ReplaceAllString(rest[end+1:], ""), " \t\r\n`,]")
+		rest, after = rest[:end+1], words(rest[end+1:])
 	}
+	var plain strings.Builder
+	for left, whole := rest[max(strings.IndexAny(rest, "[{"), 0):], true; whole && left != ""; {
+		var one string
+		one, left, whole = plainJSON(left)
+		plain.WriteString(one)
+	}
+	rest = plain.String()
 	var d Decision
 	for _, m := range decisionSaid.FindAllStringSubmatch(rest, -1) {
 		said := unquoted(m[2])
@@ -311,6 +433,17 @@ func inWords(question string) string {
 	if all := optionsSaid(rest); len(all) >= len(d.Options) {
 		d.Options = all
 	}
+	if len(d.Options) == 0 {
+		// With keys of its own, its first list is its options, and the texts before it what it asks.
+		options, at := listed(rest)
+		var said []string
+		for _, m := range anySaid.FindAllStringSubmatch(rest[:at], -1) {
+			said = append(said, unquoted(m[1]))
+		}
+		if d.Options = options; d.Question == "" && len(said) > 0 {
+			d.Question, d.Context = said[0], strings.Join(said[1:], "\n")
+		}
+	}
 	if len(d.Options) == 0 && before+d.Question+after != "" {
 		after = strings.TrimSpace("kamar could not read any options in it: what the agent wrote, whole, is in its session.\n\n" + after)
 	}
@@ -329,16 +462,32 @@ func inWords(question string) string {
 	return strings.Join(out, "\n\n")
 }
 
-// optionsSaid is the options of a decision's JSON that gives them in another form than kamar's: each a string, or an
-// object whose label is its "label", or else its first string, and the rest the effect.
+// optionsSaid is the options of a decision's JSON that gives them in another form than kamar's.
 func optionsSaid(raw string) []Option {
 	at := decisionOptions.FindStringIndex(raw)
 	if at == nil {
 		return nil
 	}
+	return optionsIn(raw[at[1]:])
+}
+
+// listed is the options of JSON with keys of its own: its first list, or itself when it is one, of two things or more,
+// and where it starts, which is the end of raw when it has none.
+func listed(raw string) ([]Option, int) {
+	for _, at := range listStart.FindAllStringIndex(raw, -1) {
+		if options := optionsIn(raw[at[1]:]); len(options) > 1 {
+			return options, at[0]
+		}
+	}
+	return nil, len(raw)
+}
+
+// optionsIn is the options of a list, or of an object by their names, given from after its bracket: each a string, or an
+// object whose label is its "label", or else its first string, and the rest the effect.
+func optionsIn(raw string) []Option {
 	var out []Option
 	depth, key := 1, ""
-	for _, m := range optionPiece.FindAllStringSubmatch(raw[at[1]:], -1) {
+	for _, m := range optionPiece.FindAllStringSubmatch(raw, -1) {
 		said := unquoted(m[1])
 		switch {
 		case m[0] == "{" || m[0] == "[":

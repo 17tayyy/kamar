@@ -3,6 +3,7 @@ package factory
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -126,6 +127,7 @@ func TestAQuestionInWordsStaysAsItIs(t *testing.T) {
 		"Should the function be this?\n```go\nfunc id() int\n{\n\treturn 1\n}\n```",
 		"Should the path hold {id}, or {name}, as in `{\"name\": \"x\"}`?",
 		"Should the answer be this?\n{\"ok\": true}\nOr nothing at all? I would pick nothing.",
+		"Should the answer be this?\n{\"names\": [\"adiós\"]}\nOr nothing at all? I would pick nothing.",
 	} {
 		fk := newFake(t)
 		fk.set(t, "says-1", says("Half of it.\nQUESTION FOR THE USER\n"+q))
@@ -221,38 +223,37 @@ func TestADecisionWrittenWrongTwiceStillReachesTheUserWithoutItsJSON(t *testing.
 		{"options kamar cannot read", `{"question": "Which?", "options": [1, 2], "recommended": 1}`, false, []string{"Which?", "could not read any options", "in its session"}},
 		{"no words in it", `{"options": []}`, false, []string{"its session has it"}},
 		{"keys of its own", `{"pregunta": "Which?", "opciones": [{"etiqueta": "A", "efecto": "a"}, {"etiqueta": "B"}], "recomendada": 1}`,
-			false, []string{"its session has it"}},
+			false, []string{"Which?\n\n1. A: a\n2. B"}},
 		{"keys of its own, in a fence", "```json\n{\"pregunta\": \"Which?\", \"opciones\": [\"A\", \"B\"]}\n```\nI would wait.",
-			false, []string{"in its session", "I would wait."}},
+			false, []string{"Which?\n\n1. A\n2. B\n\nI would wait."}},
 		{"keys of its own, after some words", "Which farewell?\n\n{\"pregunta\": \"Which?\", \"opciones\": [\"A\", \"B\"]}",
-			false, []string{"Which farewell?", "in its session"}},
-		{"keys of its own, cut halfway", `{"pregunta": "Which?", "opciones": [{"etiqueta": "A"}, {"etiqueta": "B`, false, []string{"its session has it"}},
-		{"a list of them", `[{"opcion": "A"}, {"opcion": "B"}]`, false, []string{"its session has it"}},
-		{"a list of them, after some words", "Which farewell?\n[{\"opcion\": \"A\"}, {\"opcion\": \"B\"}]", false, []string{"Which farewell?", "in its session"}},
-		{"a list of texts in a fence, after some words", "Which farewell?\n```json\n[\"A\", \"B\"]\n```", false, []string{"Which farewell?", "in its session"}},
-		{"keys without quotes", `{question: "Which?", options: [{label: "A"}, {label: "B"}], recommended: 1}`, false, []string{"its session has it"}},
+			false, []string{"Which farewell?\n\nWhich?\n\n1. A\n2. B"}},
+		{"keys of its own, cut halfway", `{"pregunta": "Which?", "opciones": [{"etiqueta": "A"}, {"etiqueta": "B`, false, []string{"Which?\n\n1. A\n2. B"}},
+		{"a list of them", `[{"opcion": "A"}, {"opcion": "B"}]`, false, []string{"1. A\n2. B"}},
+		{"a list of them, after some words", "Which farewell?\n[{\"opcion\": \"A\"}, {\"opcion\": \"B\"}]", false, []string{"Which farewell?\n\n1. A\n2. B"}},
+		{"a list of texts in a fence, after some words", "Which farewell?\n```json\n[\"A\", \"B\"]\n```", false, []string{"Which farewell?\n\n1. A\n2. B"}},
 		{"keys without quotes, after some words", "Which farewell?\n```\n{question: \"Which?\", options: [{label: \"A\"}, {label: \"B\"}]}\n```",
-			false, []string{"Which farewell?", "in its session"}},
-		{"quotes escaped", strings.ReplaceAll(goodDecision, `"`, `\"`), false, []string{"its session has it"}},
-		{"quotes escaped, as a JSON text", `"` + strings.ReplaceAll(goodDecision, `"`, `\"`) + `"`, false, []string{"its session has it"}},
-		{"curly quotes", `{“question”: “Which?”, “options”: [{“label”: “A”}, {“label”: “B”}], “recommended”: 1}`, false, []string{"its session has it"}},
-		{"quotes escaped, as a JSON text between words", `Which farewell? "` + says(goodDecision) + `" I would wait.`,
-			false, []string{"Which farewell?\n\nkamar could not", "in its session.\n\nI would wait."}},
-		{"single quotes, in the line of some words", `Which farewell? ` + strings.ReplaceAll(goodDecision, `"`, `'`), false, []string{"Which farewell?\n\nkamar could not", "in its session"}},
+			false, []string{"Which farewell?\n\nWhich?\n\n1. A\n2. B"}},
 		{"keys without quotes in a fence between words", "Which farewell?\n```json\n{question: \"Which?\", options: [{label: \"A\"}, {label: \"B\"}]}\n```\nI would wait.",
-			false, []string{"Which farewell?\n\nkamar could not", "in its session.\n\nI would wait."}},
+			false, []string{"Which farewell?\n\nWhich?\n\n1. A\n2. B\n\nI would wait."}},
 		{"curly quotes, after some words in its line", `Which farewell? {“question”: “Which?”, “options”: [{“label”: “A”}, {“label”: “B”}]}`,
-			false, []string{"Which farewell?", "in its session"}},
-		{"a fence that starts with a comment", "```json\n// The two that fit.\n{pregunta: \"Which?\", opciones: [\"A\", \"B\"]}\n```", false, []string{"its session has it"}},
+			false, []string{"Which farewell?\n\nWhich?\n\n1. A\n2. B"}},
+		{"a fence that starts with a comment", "```json\n// The two that fit.\n{pregunta: \"Which?\", opciones: [\"A\", \"B\"]}\n```", false, []string{"Which?\n\n1. A\n2. B"}},
 		{"a comment after its brace, after some words", "Which farewell?\n{ // It's one of two.\n  /* By name. */\n  pregunta: \"Which?\", opciones: [\"A\", \"B\"]}",
-			false, []string{"Which farewell?", "in its session"}},
-		{"a fence with a list of lists", "```json\n[[\"A\", \"a\"], [\"B\", \"b\"]]\n```", false, []string{"its session has it"}},
+			false, []string{"Which farewell?\n\nWhich?\n\n1. A\n2. B"}},
+		{"a fence with a list of lists", "```json\n[[\"A\", \"a\"], [\"B\", \"b\"]]\n```", false, []string{"1. A: a\n2. B: b"}},
 		{"keys of its own, cut halfway after some words", "Which farewell?\n{\"pregunta\": \"Which?\", \"opciones\": [{\"etiqueta\": \"A\"}, {\"etiqueta\": \"B",
-			false, []string{"Which farewell?", "in its session"}},
-		{"a list with words after it", `["A", "B"], by {name} or not`, false, []string{"in its session"}},
+			false, []string{"Which farewell?\n\nWhich?\n\n1. A\n2. B"}},
+		{"a list with words after it", `["A", "B"], by {name} or not`, false, []string{"1. A\n2. B"}},
 		{"a fence with no keys", "```json\n{A, B}\n```", false, []string{"its session has it"}},
 		{"an empty object", "{}", false, []string{"its session has it"}},
-		{"keys in single quotes", `{'question': 'Which?', 'options': [{'label': 'A'}, {'label': 'B'}]}`, false, []string{"its session has it"}},
+		{"keys in single quotes", `{'question': 'Which?', 'options': [{'label': 'A'}, {'label': 'B'}]}`, false, []string{"Which?\n\n1. A\n2. B"}},
+		{"keys of its own, between words", "Which farewell?\n{\"pregunta\": \"Which?\", \"contexto\": \"Both fit.\", \"opciones\": [{\"etiqueta\": \"A\"}, {\"etiqueta\": \"B\"}]}\nI would wait.",
+			false, []string{"Which farewell?\n\nWhich?\nBoth fit.\n\n1. A\n2. B\n\nI would wait."}},
+		{"keys of its own with no list", `{"pregunta": "A or B?"}`, false, []string{"A or B?", "could not read any options", "in its session"}},
+		{"single quotes and an apostrophe, none recommended", `{'question': 'Say "it's" or not?', 'options': [{'label': 'It's', 'effect': 'As we say it.'}, {'label': 'It is'}]}`,
+			false, []string{"Say \"it's\" or not?\n\n1. It's: As we say it.\n2. It is"}},
+		{"single quotes, over a limit", strings.ReplaceAll(effect, `"`, `'`), true, []string{"Which one goes first?", "1. The list (recommended): It changes", "2. The page: It waits."}},
 		{"keys in capitals, over a limit", strings.NewReplacer("question", "Question", "label", "LABEL", "effect", "Effect", "options", "OPTIONS").Replace(effect),
 			true, []string{"Which one goes first?", "1. The list (recommended): It changes", "2. The page: It waits."}},
 		{"keys in capitals, a brace short", `{"Question": "Which?", "Options": [{"Effect": "a", "Label": "A"}, {"Label": "B"}], "Recommended": 2`,
@@ -285,33 +286,59 @@ func TestADecisionWrittenWrongTwiceStillReachesTheUserWithoutItsJSON(t *testing.
 	}
 }
 
+func TestADecisionReadsWhateverQuotesItIsWrittenIn(t *testing.T) {
+	want, err := decisionOf(goodDecision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for quotes, written := range inOtherQuotes(goodDecision) {
+		for _, q := range []string{written, "Which farewell? " + written + " I would wait.", "Which farewell?\n```json\n" + written + "\n```\nI would wait."} {
+			if d, err := decisionOf(q); err != nil || !reflect.DeepEqual(d, want) {
+				t.Errorf("with %s quotes: %+v, %v, from:\n%s", quotes, d, err, q)
+			}
+		}
+	}
+	spoken := `{'question': 'Say "it's" or it\'s not?', 'options': [{'label': 'It's', 'effect': 'a, b'}, {'label': 'No'}], 'recommended': 1}`
+	if d, err := decisionOf(spoken); err != nil || d.Question != `Say "it's" or it's not?` || d.Options[0].Label != "It's" || d.Options[0].Effect != "a, b" {
+		t.Errorf("with apostrophes in single quotes: %+v, %v", d, err)
+	}
+}
+
+// inOtherQuotes is js as an agent may write it, by the quotes it has.
+func inOtherQuotes(js string) map[string]string {
+	return map[string]string{
+		"straight": js,
+		"escaped":  strings.ReplaceAll(js, `"`, `\"`),
+		"a text":   `"` + says(js) + `"`,
+		"curly":    regexp.MustCompile(`"([^"]*)"`).ReplaceAllString(js, "“$1”"),
+		"single":   strings.ReplaceAll(js, `"`, `'`),
+		"no":       regexp.MustCompile(`"(\w+)":`).ReplaceAllString(js, "$1:"),
+	}
+}
+
 func TestNoJSONOfAQuestionReachesTheUserHoweverItIsWritten(t *testing.T) {
 	own := `{"pregunta": "Which?", "opciones": [{"etiqueta": "A", "efecto": "a"}, {"etiqueta": "B", "efecto": "b"}], "recomendada": 1}`
-	key := regexp.MustCompile(`"(\w+)":`)
 	for _, js := range []string{goodDecision, own, "[" + own + "]", `[{"opcion": "A"}, {"opcion": "B"}]`, `["A", "B"]`, `[["A", "a"], ["B", "b"]]`} {
-		for quotes, written := range map[string]string{
-			"straight": js,
-			"escaped":  strings.ReplaceAll(js, `"`, `\"`),
-			"a text":   `"` + says(js) + `"`,
-			"curly":    regexp.MustCompile(`"([^"]*)"`).ReplaceAllString(js, "“$1”"),
-			"single":   strings.ReplaceAll(js, `"`, `'`),
-			"no":       key.ReplaceAllString(js, "$1:"),
-		} {
+		for quotes, written := range inOtherQuotes(js) {
 			cut := string([]rune(written)[:len([]rune(written))*2/3])
 			var anywhere []string
 			if js == goodDecision {
 				// With kamar's keys it is a decision wherever it is.
 				anywhere = []string{"Which farewell? " + written, "Which farewell? " + written + " I would wait.", "Which farewell? " + cut,
-					"Which farewell?\n```json\n" + written + "\n```\nI would wait.", "Which farewell?\n" + written + "\nI would wait."}
+					"Which farewell?\n" + written + " I would wait."}
 			}
 			for _, q := range append(anywhere,
 				written, "```json\n"+written+"\n```", "```\n"+written+"\n```", "```json5\n// The two that fit.\n"+written+"\n```",
 				"json\n"+written+"\n```", "Which farewell?\n"+written, "Which farewell?\n\n```json\n"+written+"\n```\n",
-				written+"\nI would wait.", cut, "Which farewell?\n"+cut) {
+				written+"\nI would wait.", "Which farewell?\n"+written+"\nI would wait.", "Which farewell?\n```json\n"+written+"\n```\nI would wait.", cut, "Which farewell?\n"+cut) {
 				if !meantDecision(q) {
 					t.Errorf("with %s quotes, taken as words:\n%s", quotes, q)
 				}
-				noJSON(t, "with "+quotes+" quotes, "+q, inWords(q))
+				said := inWords(q)
+				noJSON(t, "with "+quotes+" quotes, "+q, said)
+				if strings.Contains(q, written) && !strings.Contains(said, "\n2. ") && !strings.HasPrefix(said, "1. ") {
+					t.Errorf("with %s quotes, its options are lost:\n%s\nfrom:\n%s", quotes, said, q)
+				}
 			}
 		}
 	}
