@@ -710,7 +710,8 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
   of settings has another title than those in it.
 - Numbers carry their noun when they stand alone: "3 things wait for you".
 - Sentence case, no full stop in labels and buttons, no exclamation marks, no emoji.
-- Every text is in English and Spanish, in `ui/src/strings/`.
+- Every text is in English and Spanish, in `ui/src/strings/`. What the app of Windows says by itself, in the tray and before
+  it reaches kamar, is in `app/words`, with the same words, in the language of Windows.
 - A title or a question goes without the marks of Markdown, with `plain` of `ui/src/work/fold.ts`, wherever it is only read.
   What is edited is the text as it was written, and so is what two titles are compared by.
 - How much a finding matters is said in words, the same in the rounds and in the session; one the app does not know, as it

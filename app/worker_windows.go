@@ -173,6 +173,12 @@ func report(line string) (keeper.Report, error) {
 	return r, nil
 }
 
+// tooLong is why a command that took longer than it may was killed.
+type tooLong time.Duration
+
+func (t tooLong) Error() string { return fmt.Sprintf("it took longer than %s", time.Duration(t)) }
+func (tooLong) Timeout() bool   { return true }
+
 // within runs cmd, and kills it when it takes longer than limit.
 func within(cmd *exec.Cmd, limit time.Duration) ([]byte, error) {
 	var out bytes.Buffer
@@ -187,7 +193,7 @@ func within(cmd *exec.Cmd, limit time.Duration) ([]byte, error) {
 		return out.Bytes(), err
 	case <-time.After(limit):
 		_ = cmd.Process.Kill()
-		return out.Bytes(), fmt.Errorf("it took longer than %s", limit)
+		return out.Bytes(), tooLong(limit)
 	}
 }
 
