@@ -65,8 +65,8 @@ none of your Claude plan:
 kamar demo
 ```
 
-Check that this computer has what kamar needs. What fails says how to fix it; a warning is something kamar works
-without, such as GitHub until you connect it:
+Check that this computer has what kamar needs, and fix what fails, as it says, before you go on. A warning is something
+kamar works without, such as GitHub until you connect it:
 
 ```sh
 kamar doctor
