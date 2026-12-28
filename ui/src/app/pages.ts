@@ -10,6 +10,7 @@ import { brainAsks, brainHome, type BrainPage as BrainNotes } from "~/data/brain
 import { historyAddress, historyPath } from "~/data/history";
 import { performanceLeft, performanceMoved, performancePath } from "~/data/performance";
 import { prsPath } from "~/data/prs";
+import { setupAddress } from "~/data/whole";
 import { AutoPage, AutoTop } from "./Auto";
 import { useAutoBeside } from "./autoView";
 import { boardBeside, type Around, type Beside } from "./beside";
@@ -67,6 +68,13 @@ const under = (to: string) => (path: string) => path === to || path.startsWith(t
 // inboxOf is where a view of the inbox opens, which was at / and which notifications and links still open there.
 const inboxOf = (address: string) => (/^\/\?(.*&)?(view|type|repo|show)=/.test(address) ? "/inbox" + address.slice(1) : undefined);
 
+// setupLink is where a notice of a setup opens. From the list beside a card, or as the user goes through what waits, it
+// stays there.
+function setupLink(address: string) {
+  const q = new URLSearchParams(address.split("?")[1]);
+  return q.get("in") || q.get("review") ? undefined : setupAddress(q.get("work") ?? "");
+}
+
 // pullOf is where the address of a pull request opens, which had a page of its own.
 function pullOf(address: string) {
   const [, id, rest = ""] = /^\/pulls\/([^/?]+\/[^/?]+\/\d+)\/?(\?.*)?$/.exec(address) || [];
@@ -85,7 +93,7 @@ export const appPages: AppPage[] = [
       path: "/board",
       show: (data, frame) => createElement(BoardPage, { data, frame }),
       top: (data) => createElement(BoardTop, { data }),
-      moved: inboxOf,
+      moved: (address) => setupLink(address) ?? inboxOf(address),
       useBeside: boardBeside,
     },
   },

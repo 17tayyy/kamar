@@ -1,4 +1,4 @@
-import { Check, CircleDot, CornerDownLeft, Ellipsis, KeyRound, Play, RotateCcw, Square } from "lucide-react";
+import { Check, CircleDot, CornerDownLeft, Ellipsis, GitPullRequest, KeyRound, Play, RotateCcw, Square } from "lucide-react";
 import { useState, type DragEvent, type ReactNode } from "react";
 import { closeMenu, contextMenu, openMenu } from "~/components/work/ContextMenu";
 import { needsAgent } from "~/components/work/Decision";
@@ -9,6 +9,7 @@ import { t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link, useQuery } from "~/router";
 import { plain as unmarked } from "~/work/fold";
+import { whyText } from "~/work/format";
 import {
   Alone,
   Clock,
@@ -36,7 +37,7 @@ import {
   Undefined,
   WaitsSince,
 } from "./BoardBits";
-import { actionsOf, addressOf, answerText, answerWith, isAway, startScheduled, type Action, type Around } from "./boardActions";
+import { actionsOf, addressOf, answerText, answerWith, isAway, publishAgain, publishingSays, startScheduled, type Action, type Around } from "./boardActions";
 import { BoardMenu } from "./BoardMenu";
 import { focus } from "./look";
 import { ProjectMark } from "./ProjectMark";
@@ -146,6 +147,7 @@ export function Card({ placed, setting, drag }: { placed: Placed; setting: Setti
       {placed.column === "issues" && <IssueFoot issue={placed.card} />}
       {placed.column === "working" && <WorkFoot work={placed.card} />}
       {placed.column === "waiting" && <WaitFoot wait={placed.card} />}
+      {placed.column === "ended" && placed.card.lacks && <Lacks ended={placed.card} setting={setting} />}
       {placed.column === "ended" && <EndedFoot ended={placed.card} />}
       {!setting.phone && actions.length > 0 && (
         <span className="absolute end-1.25 top-1.25 z-2 flex gap-px rounded-app-row border border-app-line bg-app-card p-px opacity-0 shadow-app focus-within:opacity-100 group-hover:opacity-100">
@@ -257,7 +259,7 @@ function WaitFoot({ wait }: { wait: BoardWait }) {
       <p className={foot}>
         {wait.kind === "decisions"
           ? tn("board.decisions", wait.decisions?.questions.length || 0, { number: wait.decisions?.number || "" })
-          : t(`board.${wait.kind as "proposal" | "setup"}`)}
+          : t(wait.setup === "failed" ? "board.setupFailed" : `board.${wait.kind as "proposal" | "setup"}`)}
       </p>
     );
   return (
@@ -349,6 +351,29 @@ function Words({ wait }: { wait: BoardWait }) {
         <CornerDownLeft className="size-3.5" />
       </button>
     </form>
+  );
+}
+
+// Lacks is why a work has no pull request, and what gives it one.
+function Lacks({ ended, setting }: { ended: BoardEnded; setting: Setting }) {
+  const says = ended.publishing && publishingSays(ended.machine, setting.frame.computers);
+  return (
+    <>
+      <p className="line-clamp-3 wrap-anywhere text-app-fg2 text-app-sm phone:text-app" data-why="">
+        {whyText(ended.why)}
+      </p>
+      {says && (
+        <p className="text-app-mut text-app-sm phone:text-app" data-publishing="">
+          {says}
+        </p>
+      )}
+      {!ended.publishing && (
+        <button className={cn(option, over, focus)} data-does="publish" onClick={() => void publishAgain(ended)} type="button">
+          <GitPullRequest className="size-3 shrink-0" />
+          {t(ended.lacks === "branch" ? "board.menu.push" : "board.menu.publish")}
+        </button>
+      )}
+    </>
   );
 }
 

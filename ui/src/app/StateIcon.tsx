@@ -16,7 +16,7 @@ export interface Standing {
 const phases = ["setup", "work", "gates", "try", "review"] as const;
 type Phase = (typeof phases)[number];
 
-export function taskStanding(task: Pick<TaskLine, "state" | "start" | "secret" | "phase" | "report_only" | "pr_state">): Standing {
+export function taskStanding(task: Pick<TaskLine, "state" | "start" | "secret" | "phase" | "report_only" | "pr_state"> & { unopened?: boolean }): Standing {
   switch (task.state) {
     case "backlog":
       return task.start === "ask" ? { state: "asks", place: "waiting" } : { state: "issue", place: "issues" };
@@ -28,6 +28,7 @@ export function taskStanding(task: Pick<TaskLine, "state" | "start" | "secret" |
     case "waiting":
       return { state: task.secret ? "key" : "asks", place: "waiting" };
     case "done":
+      if (task.unopened) return { state: "failed", place: "done" };
       if (task.report_only) return { state: "report", place: "done" };
       if (task.pr_state === "merged") return { state: "merged", place: "done" };
       if (task.pr_state === "closed") return { state: "failed", place: "done" };

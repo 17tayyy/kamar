@@ -200,6 +200,7 @@ $V github review 101 APPROVE "Good."               # a review by somebody else: 
 $V github run main ci failure "the log"            # a run of Actions on a branch
 $V github pull ana "Say good evening" draft=1      # a pull request by somebody else, also with needs_review=1
 $V github pulls                                    # the pull requests it has, and how each one stands
+$V github refuse issues pulls pushes               # answers 403 to new issues, pull requests or pushes; alone, to none
 $V github requests                                 # every request it got, with its answer
 $V automerge                                       # a task's pull request, from its opening until kamar merges it alone
 ```

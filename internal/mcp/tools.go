@@ -642,7 +642,7 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	l := taskLine{ID: t.ID, State: state, Repo: s.repoOf(ctx, t.Source), Issue: t.IssueRef(), IssueKind: t.IssueKind(), Task: clip(firstLine(t.Text), 120),
 		PR: t.PRURL, WantsPR: t.WantsPR, Created: at(t.Created), Started: at(t.Started), Ended: at(t.Finished), Machine: t.Machine,
 		Placed: t.Placed, NextMachine: t.Next, WorkedOn: workedOn(t), Moving: t.Moving,
-		Publishing: t.Publishing && t.PRURL == "", Stopped: t.Stopped, Start: string(t.Start), After: t.After, Demoted: t.Demoted,
+		Publishing: t.Publishing && (t.PRURL == "" || t.State == store.NeedsHuman), Stopped: t.Stopped, Start: string(t.Start), After: t.After, Demoted: t.Demoted,
 		ReportOnly: t.ReportOnly, Chat: t.Chat}
 	if l.Start == "" {
 		l.Start = string(store.Manual)
@@ -1430,6 +1430,41 @@ type taskView struct {
 	SecretLeaks   []secretproxy.Leak `json:"secret_leaks,omitempty"`
 	// Unpushed says the task needs a person because kamar could not push its branch: publish_task pushes it again.
 	Unpushed bool `json:"unpushed,omitempty"`
+	// Unopened says GitHub failed as kamar opened its pull request, which it lacks: publish_task opens it.
+	Unopened bool `json:"unopened,omitempty"`
+}
+
+// What a task that ended lacks because kamar could not publish it.
+const (
+	LacksPull   = "pull"
+	LacksBranch = "branch"
+)
+
+// Lacks is what a task that ended lacks on GitHub and publish_task gives it: its pull request, or its branch when kamar
+// could not push it; nothing for one that lacks neither.
+func (s *Server) Lacks(t store.Task) string {
+	opening := reason.Is(t.Error, reason.Publishing)
+	if t.State == store.Done && opening && t.PRURL == "" {
+		return LacksPull
+	}
+	if t.State != store.NeedsHuman || !opening && !reason.Is(t.Error, reason.UpdatingPull) {
+		return ""
+	}
+	if len(t.Report) == 0 {
+		// A list has no report, and only it says whether the push failed.
+		whole, err := s.Store.Get(t.ID)
+		if err != nil {
+			return ""
+		}
+		t = whole
+	}
+	switch r, _ := report(t); {
+	case r.Unpushed != nil:
+		return LacksBranch
+	case opening && t.PRURL == "":
+		return LacksPull
+	}
+	return ""
 }
 
 // learnedView is a note a task learned and what came of it: kept, written in the brain at path by kamar on its own
@@ -1640,6 +1675,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	v.SecretsRead, v.SecretsHosted, v.SecretLeaks = r.ReadSecrets, r.HostedSecrets, r.Leaks
 	// A task cancelled after its push failed has no branch to push again.
 	v.Unpushed = r.Unpushed != nil && t.State == store.NeedsHuman
+	v.Unopened = s.Lacks(t) == LacksPull
 	var byKamar map[int]bool
 	if replies, err := s.Store.RepliesOf(t.ID); err == nil {
 		byKamar = metrics.ByKamar(r.Rounds, replies)
@@ -2505,7 +2541,7 @@ func publishTask(ctx context.Context, s *Server, args json.RawMessage) (any, err
 	pr, err := s.Publish(ctx, t)
 	var away store.Elsewhere
 	if errors.As(err, &away) {
-		return s.publishedElsewhere(ctx, t.ID, away.Machine)
+		return s.publishedElsewhere(ctx, t, away.Machine)
 	}
 	if err != nil {
 		return nil, err
@@ -2516,21 +2552,27 @@ func publishTask(ctx context.Context, s *Server, args json.RawMessage) (any, err
 // publishWait is how long publish_task waits for a computer that is on to open the pull request of a task it ran.
 const publishWait = time.Minute
 
-// publishedElsewhere waits a while for the computer that ran a task to open its pull request, when that computer is
-// on, and says how it stands: open, failed, or to be opened once that computer is on.
-func (s *Server) publishedElsewhere(ctx context.Context, id, machine string) (any, error) {
+// publishedElsewhere waits a while for the computer that ran a task to open its pull request, or to push its branch when
+// t, the task as it was before it was asked to, had one already, when that computer is on. It says how that stands: done,
+// failed, or to be done once that computer is on.
+func (s *Server) publishedElsewhere(ctx context.Context, t store.Task, machine string) (any, error) {
 	on := false
 	if ms, err := s.Store.Machines(); err == nil {
 		for _, m := range ms {
 			on = on || m.Name == machine && m.Online(s.clock())
 		}
 	}
+	id, had := t.ID, t.PRURL != ""
+	does, failed, tells := "opens the pull request", "open its pull request", "get_task "+id+" says when it is open"
+	if had {
+		does, failed, tells = "updates its pull request", "update its pull request", "get_task "+id+" says unpushed while it is not"
+	}
 	pending := map[string]any{"id": id, "machine": machine, "publishing": true,
-		"note": "its branch is on " + machine + ", which is off: " + machine + " pushes it and opens the pull request once it is on; get_task " + id + " says when it is open"}
+		"note": "its branch is on " + machine + ", which is off: " + machine + " pushes it and " + does + " once it is on; " + tells}
 	if !on {
 		return pending, nil
 	}
-	pending["note"] = machine + " pushes its branch and opens the pull request; get_task " + id + " says when it is open"
+	pending["note"] = machine + " pushes its branch and " + does + "; " + tells
 	wait := s.PublishWait
 	if wait <= 0 {
 		wait = publishWait
@@ -2547,13 +2589,19 @@ func (s *Server) publishedElsewhere(ctx context.Context, id, machine string) (an
 		case <-tick.C:
 		}
 		t, err := s.Store.Get(id)
-		switch {
-		case err != nil:
+		if err != nil {
 			return nil, err
-		case t.PRURL != "":
+		}
+		if had && t.Publishing {
+			continue
+		}
+		// A pull request there already says nothing of the push: only the report does, which keeps the mark of one that failed.
+		r, _ := report(t)
+		switch {
+		case t.PRURL != "" && (!had || r.Unpushed == nil):
 			return map[string]any{"id": t.ID, "pr": t.PRNumber, "url": t.PRURL, "machine": machine}, nil
 		case !t.Publishing:
-			return nil, fmt.Errorf("task %s: %s could not open its pull request: %s", id, machine, t.Error)
+			return nil, fmt.Errorf("task %s: %s could not %s: %s", id, machine, failed, t.Error)
 		}
 	}
 }

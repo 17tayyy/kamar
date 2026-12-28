@@ -103,6 +103,7 @@ const issue: IssueView = {
 let sent: { path: string; body: unknown }[] = [];
 let asked: string[] = [];
 let answers: Record<string, unknown> = {};
+const proposal = { id: "x1", state: "pending", why: "Issues", items: [{ kind: "issue", title: "Trim the logs", team: "OPS" }], created: at };
 let refuse = "";
 // hang has kamar take what it is sent and never say so.
 let hang = false;
@@ -137,7 +138,15 @@ beforeEach(() => {
   refuse = "";
   hang = false;
   phone = false;
-  answers = { "/me": {}, "/frame": frame, "/board": board, "/ideas/d1": idea, "/issues/one?ref=SHO-4&kind=kamar": issue, "/settings/window": settingsDouble() };
+  answers = {
+    "/me": {},
+    "/frame": frame,
+    "/board": board,
+    "/ideas/d1": idea,
+    "/issues/one?ref=SHO-4&kind=kamar": issue,
+    "/proposals/x1": proposal,
+    "/settings/window": settingsDouble(),
+  };
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: phone && query.includes("820"), addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal(
     "EventSource",
@@ -401,6 +410,10 @@ for (const [what, id] of [
     test(`a ${what} that waits no more says so at ${page}, and does not load for ever`, async () => {
       answers["/history"] = past;
       answers["/prs"] = { yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] };
+      const now = fetch;
+      vi.stubGlobal("fetch", async (url: string, init?: RequestInit) =>
+        url.endsWith("/proposals/gone") ? Response.json({ error: "no such proposal: gone" }, { status: 404 }) : now(url, init),
+      );
       await open(`${page}?work=${id}`);
       await settle(30);
       expect(panel()!.querySelector('[role="alert"]')!.textContent).toBe("It no longer waits for you: it is decided, or kamar took it back.");
@@ -408,11 +421,11 @@ for (const [what, id] of [
       expect([location.pathname + location.search, panel()]).toEqual([page, null]);
     });
 
-test("a proposal says why it does not open while the board cannot be read, and opens once it can", async () => {
+test("a proposal says why it does not open while kamar cannot be reached, and opens once it can", async () => {
   answers["/prs"] = { yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] };
   const now = fetch;
   let down = true;
-  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => (down && url.endsWith("/board") ? Promise.reject(new Error("the network is down")) : now(url, init)));
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => (down && /\/(board|proposals\/x1)$/.test(url) ? Promise.reject(new Error("the network is down")) : now(url, init)));
   await open("/pulls?work=wait:proposal:x1");
   await settle(30);
   expect(panel()!.querySelector('[role="alert"]')!.textContent).toContain("This needs kamar to answer");
@@ -566,13 +579,13 @@ test("an issue dragged to Running while it is open leaves no way to start it twi
   expect(sent).toHaveLength(2);
 });
 
-test("a proposal opens too, and says what it is and where it is decided", async () => {
+test("a proposal opens too, and is decided there", async () => {
   await open();
   await click(card("proposal:x1").querySelector("a"));
   await settle();
   expect(panel()!.textContent).toContain("Trim the logs");
-  expect(panel()!.textContent).toContain("kamar proposes this work");
-  expect(panel()!.querySelector('a[data-deed="inbox"]')).not.toBeNull();
+  expect(panel()!.querySelector('[data-deed="create"]')!.textContent).toBe("Create the issue");
+  expect(panel()!.querySelector('a[href*="inbox"]')).toBeNull();
 });
 
 test("the plus of each column opens its own, and an issue written there is created with its capture", async () => {
@@ -968,7 +981,7 @@ test("an issue that was discarded is brought back from where it is read", async 
   expect(alerts()).toContain("its project is gone");
 });
 
-test("the board comes whole in one request, and so does each idea and each issue", async () => {
+test("the board comes whole in one request, and so does each idea, each issue and each proposal", async () => {
   await open();
   const of = (words: RegExp) => asked.filter((p) => words.test(p));
   expect(of(/^\/(board|ideas|issues|captures)/)).toEqual(["/board"]);
@@ -981,7 +994,7 @@ test("the board comes whole in one request, and so does each idea and each issue
   expect(asked.every((p) => p.startsWith("/issues/one?ref="))).toBe(true);
   await click(card("proposal:x1").querySelector("a"));
   await settle();
-  expect(of(/x1/)).toEqual([]);
+  expect(of(/x1/)).toEqual(["/proposals/x1"]);
 });
 
 test("creating an issue from the panel of ideas asks for the repository, which stays in sight once chosen", async () => {

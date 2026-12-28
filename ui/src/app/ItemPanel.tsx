@@ -1,4 +1,4 @@
-import { ArrowUpRight, Check, Clock as ClockIcon, FolderGit2, Hand, Inbox, Pencil, Play, Plus, Terminal, Trash2, Undo2, X, Zap } from "lucide-react";
+import { ArrowUpRight, Check, Clock as ClockIcon, FolderGit2, Hand, Pencil, Play, Plus, Terminal, Trash2, Undo2, X, Zap } from "lucide-react";
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { closeMenu, openMenu } from "~/components/work/ContextMenu";
 import { Markdown } from "~/components/work/Markdown";
@@ -10,7 +10,8 @@ import { isFromBefore, removeFiles, sendFiles, useKeptFiles } from "~/data/fileD
 import type { FrameData } from "~/data/frame";
 import { firstLine, isDefined, taskOf, type Capture, type Decided, type Definition, type IdeaView, type IssueView, type Point } from "~/data/own";
 import { workHere } from "~/data/prs";
-import { ideaWork, issueWork, type Item } from "~/data/whole";
+import type { ProposalView } from "~/data/proposals";
+import { ideaWork, issueWork, setupOf, type Item } from "~/data/whole";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link } from "~/router";
@@ -39,6 +40,7 @@ import {
 } from "./ownActions";
 import { usePressed } from "./pressed";
 import { ProjectMark } from "./ProjectMark";
+import { ProposalPanel, SetupWait } from "./ProposalPanel";
 import { StateIcon } from "./StateIcon";
 import { Datum, H3, prose } from "./WorkParts";
 
@@ -52,7 +54,7 @@ const said = cn(prose, "py-0.5 [&_p]:whitespace-pre-line");
 export interface ItemProps {
   item: Item;
   // view is all kamar has of it, and placed its card, which is there before.
-  view?: IdeaView | IssueView;
+  view?: IdeaView | IssueView | ProposalView;
   placed?: Placed;
   board?: Board;
   frame: FrameData;
@@ -60,14 +62,19 @@ export interface ItemProps {
   phone: boolean;
   // open shows another work in its place, and done leaves it.
   open: (work: string) => void;
-  done: () => void;
+  done: (taken?: boolean) => void;
+  // reviewing says the user goes through what waits.
+  reviewing: boolean;
 }
 
 // ItemPanel is what is open beside the board and is no work yet: an idea, an issue with no task, or something that is
-// decided in the inbox.
+// waits to be decided.
 export function ItemPanel(props: ItemProps) {
   const { item, view, placed, full } = props;
-  if (item.is === "wait") return <Wait full={full} placed={placed} />;
+  if (item.is === "wait") {
+    if (setupOf(item.key)) return <SetupWait full={full} of={item.key} placed={placed} />;
+    if (view) return <ProposalPanel done={props.done} full={full} open={props.open} p={view as ProposalView} reviewing={props.reviewing} />;
+  }
   if (!view)
     return (
       <Sheet full={full}>
@@ -87,7 +94,7 @@ interface SheetProps {
   children: ReactNode;
 }
 
-function Sheet({ full, rail, foot, onFiles, children }: SheetProps) {
+export function Sheet({ full, rail, foot, onFiles, children }: SheetProps) {
   const { over, takes } = useFiles(onFiles);
   const presses = usePressed();
   return (
@@ -123,7 +130,7 @@ function Sheet({ full, rail, foot, onFiles, children }: SheetProps) {
   );
 }
 
-const Meta = ({ children }: { children: ReactNode }) => (
+export const Meta = ({ children }: { children: ReactNode }) => (
   <div className="mb-3 flex flex-wrap items-center gap-x-3.25 gap-y-1.5 text-app-mut text-app-sm [&_svg]:size-3.25">{children}</div>
 );
 
@@ -1006,32 +1013,6 @@ function Theirs({ issue, placed, frame, full, open }: ItemProps & { issue: Issue
           ))}
         </>
       )}
-    </Sheet>
-  );
-}
-
-// Wait is a proposal or a setup, which are read and decided in the inbox.
-function Wait({ placed, full }: { placed?: Placed; full: boolean }) {
-  if (placed?.column !== "waiting") return <Sheet full={full}>{null}</Sheet>;
-  const { card } = placed;
-  const kind = card.kind === "setup" ? "setup" : "proposal";
-  return (
-    <Sheet
-      foot={
-        <a className={main} data-deed="inbox" {...link("/inbox?view=waits")}>
-          <Inbox />
-          {t("own.wait.open")}
-        </a>
-      }
-      full={full}
-    >
-      <h2 className={cn("mb-1.75", headline)}>{unmarked(card.title)}</h2>
-      <Meta>
-        <span>{t(`board.${kind}`)}</span>
-        {card.repo && card.repo !== card.title && <span>{card.repo}</span>}
-        {card.since && <span>{ago(card.since)}</span>}
-      </Meta>
-      <p className={prose}>{t(`own.wait.${kind}`)}</p>
     </Sheet>
   );
 }

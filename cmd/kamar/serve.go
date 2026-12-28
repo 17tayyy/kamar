@@ -334,6 +334,11 @@ func newServeCmd() *cobra.Command {
 			go up.Confirm(ctx, func(ctx context.Context) error { return answers(ctx, ln) })
 			st.LinearKey = linearKey
 			st.Held = apps.OwnHeld
+			go func() {
+				if err := st.ResumeIssues(ctx); err != nil {
+					fmt.Fprintln(cmd.ErrOrStderr(), "creating the issues left halfway:", err)
+				}
+			}()
 			kept := make(chan struct{})
 			go func() {
 				defer close(kept)

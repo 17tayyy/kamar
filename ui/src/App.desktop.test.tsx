@@ -6,6 +6,7 @@ const frame = { projects: [], waiting: 0, pulls: 0, computers: [], accounts: [],
 const status = { running: [], waiting_for_user: [], ended_last_day: [], repos: [], queue_paused_since: "2026-01-01T00:00:00Z" };
 const board = { ideas: [], issues: [], working: [], waiting: [], ended: [], ended_yesterday: 0, github: { state: "ok" }, linear: { state: "none" } };
 const prs = { yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] };
+const proposal = { id: "7", state: "pending", why: "Issues", items: [{ kind: "issue", title: "Trim the logs" }], created: "2026-01-01T00:00:00Z" };
 const query = "app=Kamar+desktop&v=dev";
 
 interface Hooks {
@@ -66,7 +67,16 @@ beforeEach(() => {
       close() {}
     },
   );
-  const answers: Record<string, unknown> = { "/me": {}, "/frame": frame, "/status": status, "/board": board, "/prs": prs, "/inbox/marks": {}, "/history": { days: [] } };
+  const answers: Record<string, unknown> = {
+    "/me": {},
+    "/frame": frame,
+    "/status": status,
+    "/board": board,
+    "/prs": prs,
+    "/inbox/marks": {},
+    "/history": { days: [] },
+    "/proposals/7": proposal,
+  };
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (login) return { type: "opaqueredirect", status: 0 };
     const path = url.replace("/api", "").split("?")[0];
@@ -124,6 +134,7 @@ test("an address with a query of its own opens the same with the desktop app's b
   await open("new", "/?work=wait:proposal:7&" + query);
   expect(location.pathname).toBe("/");
   expect(new URLSearchParams(location.search).get("work")).toBe("wait:proposal:7");
+  expect(document.querySelector('[data-deed="create"]')).not.toBeNull();
   localStorage.clear();
   await open("old", "/?work=wait:proposal:7&" + query);
   expect(here()).toBe("/inbox?open=proposal:7");

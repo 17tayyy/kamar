@@ -135,6 +135,44 @@ type Item struct {
 	Team   string   `json:"team,omitempty"`
 	Labels []string `json:"labels,omitempty"`
 	URL    string   `json:"url,omitempty"`
+	// Public says anyone will be able to read the issue where it is created, and Made how creating it goes, once approved.
+	Public bool       `json:"public,omitempty"`
+	Made   *IssueMade `json:"made,omitempty"`
+}
+
+// How creating an issue the user approved goes.
+const (
+	IssueWaits    = "waits"
+	IssueCreating = "creating"
+	IssueCreated  = "created"
+	IssueFailed   = "failed"
+	// IssueUnsure is one whose answer was lost: it may be there, so only the user has kamar create it again.
+	IssueUnsure = "unsure"
+)
+
+// Why an issue was not created, for the app to say it in the user's language: with IssueRefused, Detail is what Linear or
+// GitHub said.
+const (
+	IssueNoTeam   = "no_team"
+	IssueNoLinear = "no_linear"
+	IssueNoGitHub = "no_github"
+	IssueMoved    = "moved"
+	IssueRefused  = "refused"
+	// IssueNoSuchTeam, IssueNotAllowed and IssuesOff are what Linear and GitHub refuse for most, and IssueUnreached that
+	// neither took the request.
+	IssueNoSuchTeam = "no_such_team"
+	IssueNotAllowed = "not_allowed"
+	IssuesOff       = "issues_off"
+	IssueUnreached  = "unreached"
+)
+
+// IssueMade is how creating an issue went: Ref is the one created, and Missing the labels it could not take.
+type IssueMade struct {
+	State   string   `json:"state"`
+	Ref     string   `json:"ref,omitempty"`
+	Why     string   `json:"why,omitempty"`
+	Detail  string   `json:"detail,omitempty"`
+	Missing []string `json:"missing,omitempty"`
 }
 
 // Proposal is work Strange proposes in a conversation, which runs only once the user approves it. Task is the task
@@ -647,6 +685,84 @@ func (s *Store) Proposals(conversation string, pendingOnly bool, limit int) ([]P
 func (s *Store) Decide(id string, state ProposalState) error {
 	res, err := s.db.Exec(`UPDATE proposals SET state = ?, decided_at = ? WHERE id = ? AND state = ?`, state, stamp(time.Now()), id, Pending)
 	return affected(res, err, fmt.Errorf("proposal %s is %w", id, ErrDecided))
+}
+
+// Supersede settles a pending proposal that by takes the place of.
+func (s *Store) Supersede(id, by string) error {
+	res, err := s.db.Exec(`UPDATE proposals SET state = ?, replaced_by = ?, decided_at = ? WHERE id = ? AND state = ?`, Superseded, by, stamp(time.Now()), id, Pending)
+	return affected(res, err, fmt.Errorf("proposal %s is %w", id, ErrDecided))
+}
+
+// Approve settles a pending proposal as approved with the items of keep, by their index, and has its issues wait to be
+// created, all at once: whoever comes second finds it decided.
+func (s *Store) Approve(id string, keep []int) (Proposal, error) {
+	return s.changeProposal(id, func(p *Proposal) error {
+		if p.State != Pending {
+			return fmt.Errorf("proposal %s is %w", id, ErrDecided)
+		}
+		p.State, p.Decided = Approved, time.Now().UTC().Truncate(time.Second)
+		for i := range p.Items {
+			it := &p.Items[i]
+			if it.Kept = slices.Contains(keep, i); it.Kept && it.Kind == ItemIssue {
+				it.Made = &IssueMade{State: IssueWaits}
+			}
+		}
+		return nil
+	})
+}
+
+// ChangeItem changes the item at i of a decided proposal as change does, and leaves the others as they are by then. It
+// says whether change took it.
+func (s *Store) ChangeItem(id string, i int, change func(*Item) bool) (Proposal, bool, error) {
+	took := false
+	p, err := s.changeProposal(id, func(p *Proposal) error {
+		if i < 0 || i >= len(p.Items) {
+			return fmt.Errorf("proposal %s has no item %d", id, i+1)
+		}
+		took = change(&p.Items[i])
+		return nil
+	})
+	return p, took && err == nil, err
+}
+
+func (s *Store) changeProposal(id string, change func(*Proposal) error) (Proposal, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return Proposal{}, err
+	}
+	defer tx.Rollback()
+	p, err := scanProposal(tx.QueryRow(`SELECT `+proposalColumns+` FROM proposals WHERE id = ?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return p, fmt.Errorf("no such proposal: %s", id)
+	}
+	if err != nil {
+		return p, err
+	}
+	if err := change(&p); err != nil {
+		return p, err
+	}
+	items, err := json.Marshal(p.Items)
+	if err != nil {
+		return p, err
+	}
+	decided := ""
+	if !p.Decided.IsZero() {
+		decided = stamp(p.Decided)
+	}
+	if _, err := tx.Exec(`UPDATE proposals SET state = ?, items = ?, decided_at = ? WHERE id = ?`, p.State, string(items), decided, id); err != nil {
+		return p, err
+	}
+	return p, tx.Commit()
+}
+
+// CreatingIssues are the approved proposals with issues still to create, or that were being created.
+func (s *Store) CreatingIssues() ([]Proposal, error) {
+	all, err := many(s.read, `SELECT `+proposalColumns+` FROM proposals WHERE state = ? AND items LIKE '%"made":%' ORDER BY created_at, rowid`, scanProposal, Approved)
+	return slices.DeleteFunc(all, func(p Proposal) bool {
+		return !slices.ContainsFunc(p.Items, func(it Item) bool {
+			return it.Made != nil && (it.Made.State == IssueWaits || it.Made.State == IssueCreating)
+		})
+	}), err
 }
 
 // SetItems keeps what came of a decided proposal's items.

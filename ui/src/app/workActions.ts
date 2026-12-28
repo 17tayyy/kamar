@@ -11,10 +11,10 @@ import { drafted, type Decision, type PullQuestion, type PullQuestions, type Tas
 import { t, type Key } from "~/i18n";
 import { checkState, type Activity } from "~/components/work/PullActivity";
 import { plain as unmarked } from "~/work/fold";
-import type { Action } from "./boardActions";
+import type { Action, Lacking } from "./boardActions";
 import { close, reopen, revert, type Sure, type Target } from "./land";
 
-export type Deed = "start" | "tell" | "stop" | "answer" | "secret" | "without" | "merge" | "hold" | "changes" | "resume" | "anew" | "drop";
+export type Deed = "start" | "tell" | "stop" | "answer" | "secret" | "without" | "merge" | "hold" | "changes" | "publish" | "resume" | "anew" | "drop";
 
 // asksOf is the question a task waits on: its agent's, or that of one of kamar's own stops.
 export const asksOf = (task?: TaskView): Decision | undefined => (task && (task.state === "waiting" || task.state === "needs_human") ? task.decision : undefined);
@@ -22,6 +22,7 @@ export const asksOf = (task?: TaskView): Decision | undefined => (task && (task.
 // deedsOf are what can be done with a work as it stands, the main one first. One behind another does not start.
 export function deedsOf({ task, pull, auto, marked, own }: Work, behind = false): Deed[] {
   const merge: Deed[] = pull?.state !== "open" && pull?.state !== "draft" ? [] : auto ? ["hold"] : marked ? ["merge", "hold"] : ["merge"];
+  const lacks: Deed[] = pull?.state !== "merged" && (task?.unopened || task?.unpushed) ? ["publish"] : [];
   // GitHub takes no review of one's own pull request.
   if (!task) return merge.length && !own ? [...merge, "changes"] : merge;
   switch (task.state) {
@@ -35,16 +36,17 @@ export function deedsOf({ task, pull, auto, marked, own }: Work, behind = false)
       if (task.secret) return task.can_go_on ? ["secret", "without"] : ["secret"];
       return task.decision || task.can_go_on ? ["answer"] : [];
     case "done":
+      if (task.unopened) return task.can_go_on ? ["publish", "changes"] : ["publish"];
       // Its agent goes on until its pull request is merged or closed, and with none at all too.
       return task.can_go_on && (merge.length || !pull) ? [...merge, "changes"] : merge;
     case "needs_human":
     case "not_done":
     case "failed":
     case "cancelled":
-      if (asksOf(task)) return ["answer", ...merge];
-      if (task.can_go_on) return [...merge, "resume"];
+      if (asksOf(task)) return ["answer", ...lacks, ...merge];
+      if (task.can_go_on) return [...lacks, ...merge, "resume"];
       // What got in is not done again, though its task did not end well.
-      return pull?.state === "merged" ? [] : [...merge, "anew"];
+      return pull?.state === "merged" ? [] : [...lacks, ...merge, "anew"];
     default:
       return [];
   }
@@ -58,6 +60,9 @@ export function goesInOf({ auto, stayed, marked }: Pick<Work, "auto" | "stayed" 
 
 // undoneOf says which pull request undoes a merged one, or that kamar is making it.
 export const undoneOf = ({ reverted_by: n, undoing }: { reverted_by?: number; undoing?: boolean }) => (n ? t("prs.undone", { n }) : undoing ? t("prs.undoing") : "");
+
+// lackOf is a task whose pull request or branch kamar could not publish, as its card says it.
+export const lackOf = (task: TaskView): Lacking => ({ task: task.id, title: task.task, machine: task.machine, lacks: task.unpushed ? "branch" : "pull" });
 
 // optionsOf are the options of a question, the recommended one first, which is the order their numbers follow.
 export function optionsOf(task: TaskView) {

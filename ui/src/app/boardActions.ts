@@ -4,12 +4,12 @@ import { movable, moveTask } from "~/components/work/MoveTask";
 import { stopTask } from "~/components/work/StopTask";
 import { toast } from "~/components/Toast";
 import { act, answered, begin, duplicateTask, moved, onTasks, sayOverlaps, undoable, type Overlap } from "~/data/act";
-import { api } from "~/data/api";
-import { answeredOne, both, lineOf, taken, type BoardIssue, type BoardOption, type BoardWait, type Placed } from "~/data/board";
+import { api, peek } from "~/data/api";
+import { answeredOne, both, lineOf, onEnded, taken, type BoardEnded, type BoardIssue, type BoardOption, type BoardWait, type Placed } from "~/data/board";
 import { draftOf, send as sendDraft } from "~/data/drafts";
-import type { FrameData, FrameProject } from "~/data/frame";
+import type { FrameComputer, FrameData, FrameProject } from "~/data/frame";
 import { workHere } from "~/data/prs";
-import { issueWork, workAddress, workOf } from "~/data/whole";
+import { issueWork, setupAddress, workAddress, workOf } from "~/data/whole";
 import { t, type Key } from "~/i18n";
 import { navigate } from "~/router";
 import { plain as unmarked } from "~/work/fold";
@@ -20,7 +20,7 @@ import { dropWait } from "./waitActions";
 // addressOf is where a card opens: beside the board, or the pull request itself where nothing of kamar's has it.
 export function addressOf(p: Placed): string | undefined {
   const id = workOf(p);
-  if (id) return workAddress(id, p.column);
+  if (id) return setupAddress(id) ?? workAddress(id, p.column);
   return p.column === "ended" ? p.card.url : undefined;
 }
 
@@ -107,6 +107,43 @@ export function tryAgain(id: string, title: string, answer = t("board.again")) {
   });
 }
 
+export type Lacking = Pick<BoardEnded, "task" | "title" | "machine" | "lacks">;
+
+// publishingSays is what becomes of a pull request its computer is to open: now, or once that is on or connected again.
+// computers are those of the frame, kamar's server always among them: with none it has not loaded, and nothing is said.
+export function publishingSays(machine: string | undefined, computers: FrameComputer[] = []): string | undefined {
+  if (!machine || machine === "server") return t("board.publishing");
+  if (!computers.length) return undefined;
+  const its = computers.find((c) => c.name === machine);
+  if (its?.online) return t("board.publishing");
+  return t(its ? "board.publishLater" : "board.publishAway", { machine });
+}
+
+// publishAgain has kamar open the pull request it could not, or push the branch, on the computer that has it.
+export function publishAgain({ task: id = "", title, lacks }: Lacking) {
+  const sub = unmarked(title);
+  return act(
+    async () => {
+      const took = await api<{ publishing?: boolean; machine?: string }>(`/tasks/${id}/publish`, {});
+      if (!took.publishing) return void toast(t(lacks === "branch" ? "board.pushed" : "board.published"), { sub });
+      // kamar may have waited a minute for that computer: what counts is how it is by now.
+      const says = publishingSays(took.machine, (peek("/frame").data as FrameData | undefined)?.computers);
+      if (says) toast(says, { kind: "info", ms: 8_000, sub });
+    },
+    {
+      change: both(
+        onEnded(id, (c) => ({ ...c, publishing: true })),
+        onTasks([id], (x) => ({ ...x, publishing: true })),
+      ),
+      sub,
+    },
+  );
+}
+
+// leaveIt takes a work with no pull request off the board, and leaves it in the history.
+export const leaveIt = ({ task: id = "", title }: Lacking) =>
+  undoable(t("board.leftSaid"), () => api(`/tasks/${id}/leave`, {}), { change: onEnded(id, () => undefined), sub: unmarked(title) });
+
 function putFirst(id: string, title: string) {
   return act(() => api(`/tasks/${id}/start-mode`, { move: "top" }), { change: moved(id, "top"), says: t("board.isFirst"), sub: unmarked(title) });
 }
@@ -123,6 +160,8 @@ export type Does =
   | "start"
   | "first"
   | "again"
+  | "publish"
+  | "leave"
   | "anew"
   | "move"
   | "merge"
@@ -177,8 +216,13 @@ export function actionsOf(p: Placed, { frame, first }: Around): Action[] {
     if (own && computers > 1) out.push({ does: "move", label: "board.menu.move", run: () => moveOwn(own, frame.computers) });
   }
   if (p.column === "waiting" && p.card.kind === "scheduled") out.push({ does: "start", label: "board.menu.start", run: () => startScheduled(p.card) });
-  if (p.column === "ended" && p.card.kind === "failed" && p.card.can_go_on && line) out.push({ does: "again", label: "board.menu.again", run: () => tryAgain(line.id, line.task) });
-  if (p.column === "ended" && p.card.kind === "failed" && !p.card.can_go_on && line) out.push({ does: "anew", label: "board.menu.anew", run: () => duplicateTask(line, true) });
+  const lacks = p.column === "ended" && p.card.lacks ? p.card : undefined;
+  if (lacks && !lacks.publishing) out.push({ does: "publish", label: lacks.lacks === "branch" ? "board.menu.push" : "board.menu.publish", run: () => publishAgain(lacks) });
+  // A work that is done and only lacks its pull request has nothing to go on with, nor to start again.
+  const unfinished = p.column === "ended" && p.card.kind === "failed" && !(lacks?.lacks === "pull" && lacks.state === "done") ? p.card : undefined;
+  if (lacks?.lacks === "branch" && lacks.can_go_on && line) out.push({ does: "again", label: "board.menu.goOn", run: () => tryAgain(line.id, line.task, t("board.goOnPush")) });
+  else if (unfinished?.can_go_on && line) out.push({ does: "again", label: "board.menu.again", run: () => tryAgain(line.id, line.task) });
+  if (unfinished && !unfinished.can_go_on && line) out.push({ does: "anew", label: "board.menu.anew", run: () => duplicateTask(line, true) });
   if (p.column === "waiting" && p.card.kind === "pull" && p.card.pull) {
     const { pull, head_sha: sha, risk, auto, pending, red } = p.card.pull;
     const { title } = p.card;
@@ -189,6 +233,7 @@ export function actionsOf(p: Placed, { frame, first }: Around): Action[] {
   if (to) out.push({ does: "link", label: "board.menu.link", run: () => copyAddress(to) });
   if (line && (line.state === "running" || line.state === "queued" || line.state === "waiting"))
     out.push({ does: "stop", label: line.state === "queued" ? "board.menu.unqueue" : "board.menu.stop", run: () => stopTask(line) });
+  if (lacks) out.push({ does: "leave", label: "board.menu.leave", run: () => leaveIt(lacks) });
   if (p.column === "ideas") out.push({ does: "drop", label: "own.drop", run: () => dropIdea(p.card) });
   if (own) out.push({ does: "drop", label: "own.drop", run: () => dropIssue(own) });
   if (line?.state === "backlog") out.push({ does: "drop", label: "own.drop", run: () => dropWait({ ...line, start: p.column === "waiting" ? "ask" : undefined }) });

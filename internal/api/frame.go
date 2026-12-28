@@ -21,6 +21,8 @@ type frameView struct {
 	Computers []frameComputer `json:"computers"`
 	Accounts  []frameAccount  `json:"accounts"`
 	Paused    bool            `json:"paused,omitempty"`
+	// Alerts are what kamar stopped trying, or cut, but for the guards, which their own page tells.
+	Alerts []store.Alert `json:"alerts,omitempty"`
 }
 
 type frameProject struct {
@@ -139,6 +141,11 @@ func (s *Server) frameOf(ctx context.Context) (frameView, error) {
 	if v.Stopped, err = s.stoppedGuards(); err != nil {
 		return v, err
 	}
+	alerts, err := s.Store.Alerts()
+	if err != nil {
+		return v, err
+	}
+	v.Alerts = slices.DeleteFunc(alerts, func(a store.Alert) bool { return a.Kind == store.AlertGuard })
 	v.Paused, _, err = s.Store.Paused()
 	return v, err
 }

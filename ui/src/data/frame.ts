@@ -1,3 +1,4 @@
+import type { Alert } from "./work";
 import { shortRepo } from "~/work/format";
 
 export interface FrameProject {
@@ -18,7 +19,9 @@ export interface FrameData {
   stopped?: number;
   computers: FrameComputer[];
   accounts: FrameAccount[];
+  // paused is the queue, and alerts what else kamar stopped or cut, but for the guards.
   paused?: boolean;
+  alerts?: Alert[];
 }
 
 export interface FrameComputer {
