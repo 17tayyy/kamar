@@ -56,16 +56,25 @@ func (s *Store) RepliesOf(task string) ([]Reply, error) {
 	}, task)
 }
 
+// WentOnByUser is how many times the user had each task go on.
+func (s *Store) WentOnByUser() (map[string]int, error) {
+	return s.countByTask(`SELECT task, count(*) FROM task_replies WHERE by = ? GROUP BY task`, ByUser)
+}
+
 // MessageCounts is how many times the user said something to each task's agent while it worked.
 func (s *Store) MessageCounts() (map[string]int, error) {
+	return s.countByTask(`SELECT task, count(*) FROM task_messages WHERE sender = '' GROUP BY task`)
+}
+
+func (s *Store) countByTask(query string, args ...any) (map[string]int, error) {
 	type count struct {
 		task string
 		n    int
 	}
-	all, err := many(s.read, `SELECT task, count(*) FROM task_messages WHERE sender = '' GROUP BY task`, func(row scanner) (count, error) {
+	all, err := many(s.read, query, func(row scanner) (count, error) {
 		var c count
 		return c, row.Scan(&c.task, &c.n)
-	})
+	}, args...)
 	out := map[string]int{}
 	for _, c := range all {
 		out[c.task] = c.n

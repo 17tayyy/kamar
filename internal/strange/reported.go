@@ -8,11 +8,13 @@ import (
 	"log"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/linear"
+	"github.com/17tayyy/kamar/internal/network"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -43,6 +45,7 @@ func (s *Strange) Reported(ctx context.Context, id string) {
 	if gr, err := github.Upstream(ctx, t.Source); err == nil && rp.IssuesFrom() == config.IssuesGitHub {
 		onGitHub = gr.String()
 	}
+	public := sync.OnceValue(func() bool { return s.readByAnyone(ctx, rp, t.Source) })
 	learned := s.learnedWaiting(t.ID)
 	var items []store.Item
 	said, gone := map[int]bool{}, map[string]bool{}
@@ -50,7 +53,7 @@ func (s *Strange) Reported(ctx context.Context, id string) {
 		it := store.Item{Kind: store.ItemIssue, Target: t.ID, Source: t.Source, Title: d.Title, Body: d.Body, Labels: d.Labels, Reported: true}
 		// A team the report names counts unless the user chose GitHub, or has no Linear.
 		if onGitHub != "" && (d.Team == "" || rp.Issues == config.IssuesGitHub || s.linearKey() == "") {
-			it.Repo = onGitHub
+			it.Repo, it.Public = onGitHub, public()
 		} else if it.Team = strings.ToUpper(d.Team); it.Team == "" {
 			it.Team = rp.LinearTeam()
 		}
@@ -153,50 +156,194 @@ func (s *Strange) linearKey() string {
 	return key
 }
 
-// createIssue creates an issue the user approved, on GitHub or in Linear, and says what came of it, with its address and,
-// once created in Linear, its id there.
-func (s *Strange) createIssue(ctx context.Context, it store.Item) (said, url, id string) {
+// CreateIssues creates the issues of a decided proposal that wait for it, and keeps each as soon as it is there. It
+// takes one before it asks for it, so that nobody else does too. Once ctx is over it ends the one it has, and the others
+// go on waiting, for ResumeIssues.
+func (s *Strange) CreateIssues(ctx context.Context, p store.Proposal) (store.Proposal, error) {
+	for i := range p.Items {
+		if ctx.Err() != nil {
+			return p, nil
+		}
+		if m := p.Items[i].Made; m == nil || m.State != store.IssueWaits {
+			continue
+		}
+		at := fmt.Sprintf("%s:%d", p.ID, i)
+		s.creating.Store(at, true)
+		now, took, err := s.Store.ChangeItem(p.ID, i, func(it *store.Item) bool {
+			if it.Made == nil || it.Made.State != store.IssueWaits {
+				return false
+			}
+			it.Made = &store.IssueMade{State: store.IssueCreating}
+			return true
+		})
+		if err == nil && took {
+			made, url := s.createIssue(context.WithoutCancel(ctx), now.Items[i])
+			n, said := s.noteOfMade(context.WithoutCancel(ctx), now.Items[i], made)
+			if now, _, err = s.Store.ChangeItem(p.ID, i, func(it *store.Item) bool {
+				it.Made, it.URL, it.Outcome = &made, url, outcomeOf(made)+said
+				return true
+			}); err == nil && n.issue != "" {
+				s.decidedIssues(now.Items, map[int]withNote{i: n})
+				s.notesOfIssues(context.WithoutCancel(ctx), now, map[int]withNote{i: n}, nil)
+				if n.path != "" {
+					s.catchUp(now.Items[i].Target, n.path)
+				}
+			}
+		}
+		s.creating.Delete(at)
+		if err != nil {
+			return p, err
+		}
+		p = now
+	}
+	return p, nil
+}
+
+// noteOfMade writes the note that goes with an issue just created in Linear, kept until it closes, and says what came of
+// it, to follow what came of the issue. One not created keeps its note, for when the user has it created again.
+func (s *Strange) noteOfMade(ctx context.Context, it store.Item, made store.IssueMade) (withNote, string) {
+	if made.State != store.IssueCreated || it.Repo != "" {
+		return withNote{}, ""
+	}
+	if it.Note == "" {
+		return withNote{issue: made.Ref}, ""
+	}
+	n, said := s.keepWithIssue(ctx, it, made.Ref)
+	return n, "; " + said
+}
+
+// WaitAgain has the issues of an approved proposal that were not created wait again for CreateIssues: those numbered in
+// items, counting from 1, or, with none, all but those whose answer was lost, which may be there and only the user has
+// created again.
+func (s *Strange) WaitAgain(id string, items []int) (store.Proposal, error) {
+	p, err := s.Store.GetProposal(id)
+	if err != nil {
+		return p, err
+	}
+	for _, n := range items {
+		if n < 1 || n > len(p.Items) {
+			return p, fmt.Errorf("proposal %s has items 1 to %d, not %d", p.ID, len(p.Items), n)
+		}
+	}
+	for i := range p.Items {
+		named := slices.Contains(items, i+1)
+		if !named && len(items) > 0 {
+			continue
+		}
+		if p, _, err = s.Store.ChangeItem(p.ID, i, func(it *store.Item) bool {
+			if it.Made == nil || it.Made.State != store.IssueFailed && !(named && it.Made.State == store.IssueUnsure) {
+				return false
+			}
+			it.Made, it.Outcome = &store.IssueMade{State: store.IssueWaits}, ""
+			return true
+		}); err != nil {
+			return p, err
+		}
+	}
+	return p, nil
+}
+
+// ResumeIssues goes on with the issues a kamar that stopped halfway left: it creates those it had not asked for yet, and
+// leaves for the user the one it was creating, which may be there.
+func (s *Strange) ResumeIssues(ctx context.Context) error {
+	ps, err := s.Store.CreatingIssues()
+	if err != nil {
+		return err
+	}
+	for _, p := range ps {
+		for i := range p.Items {
+			if _, mine := s.creating.Load(fmt.Sprintf("%s:%d", p.ID, i)); mine {
+				continue
+			}
+			if p, _, err = s.Store.ChangeItem(p.ID, i, func(it *store.Item) bool {
+				if it.Made == nil || it.Made.State != store.IssueCreating {
+					return false
+				}
+				it.Made = &store.IssueMade{State: store.IssueUnsure}
+				it.Outcome = outcomeOf(*it.Made)
+				return true
+			}); err != nil {
+				return err
+			}
+		}
+		if _, err := s.CreateIssues(ctx, p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// outcomeOf says in words how creating an issue went, for a terminal and the tools.
+func outcomeOf(m store.IssueMade) string {
+	switch {
+	case m.State == store.IssueCreated && len(m.Missing) > 0:
+		return "created " + m.Ref + ", without the labels it could not have: " + strings.Join(m.Missing, ", ")
+	case m.State == store.IssueCreated:
+		return "created " + m.Ref
+	case m.State == store.IssueUnsure && m.Detail == "":
+		return "maybe created: kamar stopped before it had an answer"
+	case m.State == store.IssueUnsure:
+		return "maybe created: the answer was lost: " + m.Detail
+	}
+	return "not created: " + m.Detail
+}
+
+// notCreated is why an issue was not created, as err says it.
+func notCreated(err error) store.IssueMade {
+	m := store.IssueMade{State: store.IssueFailed, Why: store.IssueRefused, Detail: err.Error()}
+	switch {
+	case errors.As(err, new(network.Unsure)):
+		m.State, m.Why = store.IssueUnsure, ""
+	case errors.Is(err, linear.ErrNoTeam):
+		m.Why = store.IssueNoSuchTeam
+	case errors.Is(err, github.ErrMayNotCreate):
+		m.Why = store.IssueNotAllowed
+	case errors.Is(err, github.ErrIssuesOff):
+		m.Why = store.IssuesOff
+	case network.Failed(err):
+		m.Why = store.IssueUnreached
+	}
+	return m
+}
+
+func failedFor(why, detail string) store.IssueMade {
+	return store.IssueMade{State: store.IssueFailed, Why: why, Detail: detail}
+}
+
+// createIssue creates an issue the user approved, on GitHub or in Linear, and says how it went, with its address.
+func (s *Strange) createIssue(ctx context.Context, it store.Item) (store.IssueMade, string) {
 	if it.Repo != "" {
-		said, url = s.createOnGitHub(ctx, it)
-		return said, url, ""
+		return s.createOnGitHub(ctx, it)
 	}
 	if strings.TrimSpace(it.Team) == "" {
-		return "not created: it names no team, and its repository has none in kamar.yaml", "", ""
+		return failedFor(store.IssueNoTeam, "it names no team, and its repository has none in kamar.yaml"), ""
 	}
 	key := s.linearKey()
 	if key == "" {
-		return "not created: this kamar has no Linear key", "", ""
+		return failedFor(store.IssueNoLinear, "this kamar has no Linear key"), ""
 	}
 	i, missing, err := linear.Client{Key: key}.Create(ctx, it.Team, it.Title, it.Body, it.Labels)
 	if err != nil {
-		return "not created: " + err.Error(), "", ""
+		return notCreated(err), ""
 	}
-	out := "created " + i.Identifier
-	if len(missing) > 0 {
-		out += ", without the labels Linear does not have: " + strings.Join(missing, ", ")
-	}
-	return out, i.URL, i.Identifier
+	return store.IssueMade{State: store.IssueCreated, Ref: i.Identifier, Missing: missing}, i.URL
 }
 
 // createOnGitHub creates an issue in the repository the user saw when they approved it.
-func (s *Strange) createOnGitHub(ctx context.Context, it store.Item) (string, string) {
+func (s *Strange) createOnGitHub(ctx context.Context, it store.Item) (store.IssueMade, string) {
 	if s.GitHub == nil {
-		return "not created: this kamar has no access to GitHub", ""
+		return failedFor(store.IssueNoGitHub, "this kamar has no access to GitHub"), ""
 	}
 	r, c, err := s.GitHub(ctx, it.Source)
 	if err != nil {
-		return "not created: " + err.Error(), ""
+		return failedFor(store.IssueNoGitHub, err.Error()), ""
 	}
 	if !strings.EqualFold(r.String(), it.Repo) {
-		return fmt.Sprintf("not created: the repository is now %s, not %s", r, it.Repo), ""
+		return failedFor(store.IssueMoved, fmt.Sprintf("the repository is now %s, not %s", r, it.Repo)), ""
 	}
 	i, missing, err := c.CreateIssue(ctx, r, it.Title, it.Body, it.Labels)
 	if err != nil {
-		return "not created: " + err.Error(), ""
+		return notCreated(err), ""
 	}
-	out := fmt.Sprintf("created %s#%d", r, i.Number)
-	if len(missing) > 0 {
-		out += ", without the labels GitHub does not have or let kamar set: " + strings.Join(missing, ", ")
-	}
-	return out, i.URL
+	return store.IssueMade{State: store.IssueCreated, Ref: fmt.Sprintf("%s#%d", r, i.Number), Missing: missing}, i.URL
 }

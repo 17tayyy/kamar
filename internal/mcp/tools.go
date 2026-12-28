@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"path"
 	"regexp"
 	"slices"
@@ -201,12 +202,20 @@ var tools = []tool{
 			"not the conversation: what to change, why, and how to tell it is done. Before adding it, ask the user the " +
 			"decisions of product and design its agent would otherwise take alone, one per question, each with 2 to 4 " +
 			"options and the recommended one first, and write what they answer in a Decided section of the task, which " +
-			"its agent follows. Only when the user asked for this work: each task runs agents on their Claude plan.",
+			"its agent follows. For an issue of GitHub or Linear and for a loose job: what is defined with the user in a project whose " +
+			"issues are not in Linear goes in create_issue. What asks for an answer and not a change, such as to review, investigate or " +
+			"compare something or to say how it stands, goes with report: its text gives the questions it has to answer in a section " +
+			"headed It has to answer (Tiene que contestar), and none headed Done when, under which kamar asks its agent for a file of " +
+			"evidence for each point. What is to change after goes in another task, which names the report by its id: answering a " +
+			"report asks for the report again. Only when the user asked for this work: each task runs agents on their Claude plan.",
 		InputSchema: object([]string{"repo", "task"}, map[string]any{
 			"repo": str(repoArg + " It must be one of kamar's repositories."),
 			"task": str("What to do."),
 			"base": str("The branch to start from; default the one kamar.yaml gives, or the repository's default branch."),
-			"pr":   map[string]any{"type": "boolean", "description": "Open a draft pull request once it is done. Default true when kamar reaches GitHub, false when it does not."},
+			"pr":   map[string]any{"type": "boolean", "description": "Open a draft pull request once it is done. Default true when kamar reaches GitHub, false when it does not or with report."},
+			"report": boolean("Whether it ends with its agent's report instead of a change: it only reads the repository, runs no gates " +
+				"and opens no pull request, and the issues its report proposes, in Linear or on GitHub, wait for the user's approval on the board. " +
+				"It takes neither pr nor issue: name the issue it is about in its text. Default false."),
 			"machine": str("Where it runs: \"server\" for kamar's server, the name of one of the user's computers, which " +
 				"runs it when it is on, or \"any\" for the first of them, in the user's order, that is on, has a free slot and " +
 				"takes the repository. Default the one kamar's settings give. set_machine changes it later."),
@@ -214,6 +223,8 @@ var tools = []tool{
 				"and the user starts it when they want, from the app or with start_task."},
 			"issue": str("For a task made from an issue: its Linear identifier, such as ENG-123, or the GitHub issue as " +
 				"owner/name#123. Its pull request names the issue, which links them."),
+			"kind": enum("The issue's kind, as list_issues gives it: needed only for one of Linear when kamar keeps one of its own called the same.",
+				"linear", "github"),
 			"start_mode": enum(startArg, "manual", "auto"),
 			"after":      list(afterArg),
 		}),
@@ -288,9 +299,10 @@ var tools = []tool{
 			"id":         str(taskArg),
 			"start_mode": enum(startArg, "manual", "auto"),
 			"after":      list(afterArg + " Give it to change them; an empty list goes after none."),
-			"position":   integer("Its new place in the backlog, from 1 for the first; leave it out to keep its place."),
+			"position":   integer("Its new place in the backlog, from 1 for the first, counting the issues of kamar's own that wait there too; leave it out to keep its place."),
 			"move":       enum("Move it in the backlog: to the top, one place up, one place down, or to the bottom.", "top", "up", "down", "bottom"),
-			"before":     str("Move it in the backlog just before this other task of the backlog, by its id."),
+			"before":     str("Move it in the backlog just before this other task of the backlog, by its id, or open issue of kamar's own, by its reference."),
+			"below":      str("Move it in the backlog just below this other task or issue; it does not wait for it, as with after."),
 		}),
 		Annotations: idempotent,
 		run:         setStart,
@@ -313,7 +325,8 @@ var tools = []tool{
 		Title: "Cancel or stop a task",
 		Description: "Take a queued task out of the queue, stop a running one, or drop one that waits for a person or for the user's answer: " +
 			"a running task's agent is stopped within seconds, and the task ends cancelled, with what it did so far left in its worktree and branch. " +
-			"The task keeps who stopped it, when, and the reason, if given. A task that has ended cannot be cancelled.",
+			"The task keeps who stopped it, when, and the reason, if given. A task that has ended cannot be cancelled, " +
+			"but for one that failed or was not done and has an issue of kamar's own under way, which is then open again.",
 		InputSchema: object([]string{"id"}, map[string]any{
 			"id":     str(taskArg),
 			"reason": str("Why it is stopped, in the user's words, when they said; optional."),
@@ -353,7 +366,8 @@ var tools = []tool{
 			"review comment that goes to GitHub only once the user says so in kamar. Show the decision's options as they " +
 			"are, the recommended one first and marked so. Only the user's own choice and words, when they ask you to " +
 			"pass them on: never pick for the user, not even the recommended option. A decision kamar answered alone " +
-			"with the recommended option (by_kamar) may still be answered otherwise once, as the user says.",
+			"with the recommended option (by_kamar) may still be answered otherwise once, as the user says. The setting " +
+			"pull_decisions.mode says whether kamar answers alone or asks the user: name it when they want that otherwise.",
 		InputSchema: object([]string{"number", "id", "option"}, map[string]any{
 			"repo":   str(repoArg + " It may be left out when kamar follows one repository."),
 			"number": integer("The pull request's number."),
@@ -463,7 +477,8 @@ var tools = []tool{
 		Title: "List the open issues",
 		Description: "The open issues of kamar's repositories, the most recently updated first: on GitHub, all of them; " +
 			"in Linear, of the teams kamar.yaml ties to the repositories, those assigned to the user or to nobody (the ones " +
-			"assigned to someone else are that person's), or, when kamar.yaml ties no team, those assigned to the user. " +
+			"assigned to someone else are that person's), or, when kamar.yaml ties no team, those assigned to the user; and " +
+			"those kept in kamar itself, whose kind is kamar: read those whole with get_issue and start them with start_issue, not with add_task. " +
 			"Each with its reference (ENG-123 or owner/name#12), title, an excerpt of its body, state, labels, priority, " +
 			"who created it (creator) and who it is assigned to, the repository it belongs to, and the kamar task it " +
 			"already has, if any. Read them to choose what to hand to kamar; read the one you are going to hand whole with " +
@@ -505,8 +520,10 @@ type taskLine struct {
 	State string `json:"state"`
 	Repo  string `json:"repo"`
 	Issue string `json:"issue,omitempty"`
-	Task  string `json:"task"`
-	PR    string `json:"pr,omitempty"`
+	// IssueKind is the source of Issue: kamar, github or linear.
+	IssueKind string `json:"issue_kind,omitempty"`
+	Task      string `json:"task"`
+	PR        string `json:"pr,omitempty"`
 	// WantsPR says kamar opens a pull request for it once it is done.
 	WantsPR bool `json:"wants_pr,omitempty"`
 	// PRState is where its pull request stands, as kamar last read it: open, draft, merged or closed.
@@ -532,7 +549,7 @@ type taskLine struct {
 	// WorkedOn is the computer that has what it did so far, "server" for kamar's server; empty while it did nothing.
 	WorkedOn string `json:"worked_on,omitempty"`
 	Moving   bool   `json:"moving,omitempty"`
-	// Chat is the user's conversation in kamar whose agent made it, if one did.
+	// Chat is the conversation of kamar's app that asked for it, if one did, from when the app had them.
 	Chat string `json:"chat,omitempty"`
 	// Publishing says its pull request waits for that computer, which has its branch, to open it once it is on.
 	Publishing bool `json:"publishing,omitempty"`
@@ -624,10 +641,10 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 		state = "stopping"
 	}
 	r, ok := outline(t)
-	l := taskLine{ID: t.ID, State: state, Repo: s.repoOf(ctx, t.Source), Issue: t.Issue, Task: clip(firstLine(t.Text), 120),
+	l := taskLine{ID: t.ID, State: state, Repo: s.repoOf(ctx, t.Source), Issue: t.IssueRef(), IssueKind: t.IssueKind(), Task: clip(firstLine(t.Text), 120),
 		PR: t.PRURL, WantsPR: t.WantsPR, Created: at(t.Created), Started: at(t.Started), Ended: at(t.Finished), Machine: t.Machine,
 		Placed: t.Placed, NextMachine: t.Next, WorkedOn: workedOn(t), Moving: t.Moving,
-		Publishing: t.Publishing && t.PRURL == "", Stopped: t.Stopped, Start: string(t.Start), After: t.After, Demoted: t.Demoted,
+		Publishing: t.Publishing && (t.PRURL == "" || t.State == store.NeedsHuman), Stopped: t.Stopped, Start: string(t.Start), After: t.After, Demoted: t.Demoted,
 		ReportOnly: t.ReportOnly, Chat: t.Chat}
 	if l.Start == "" {
 		l.Start = string(store.Manual)
@@ -648,11 +665,18 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	if t.State == store.Backlog {
 		l.Position = t.Position
 	}
+	l.BackInQueue = t.State == store.Queued && strings.HasPrefix(t.Reply, store.ComputerBack) && !t.Moved()
 	if t.State == store.Done {
 		l.Why = t.Error
-	} else if t.State == store.Queued && strings.HasPrefix(t.Reply, store.ComputerBack) && !t.Moved() {
+	} else if s.waitsForPause(t) {
+		l.Why = t.Machine + " is paused: it starts there once it is resumed"
+		if t.PausedInQueue() {
+			l.Why = t.Machine + " is paused, which stopped it: it goes on there, in its session, once it is resumed"
+		} else if l.BackInQueue {
+			l.Why = t.Machine + ", which stopped answering while it ran it, is paused: it goes on there, in its session, once it is resumed"
+		}
+	} else if l.BackInQueue {
 		l.Why = "the computer running it, " + t.Machine + ", stopped answering: it goes on in its session once that computer answers again"
-		l.BackInQueue = true
 	} else if v := s.staysWorker(t); v != "" {
 		l.Why = "kamar on " + t.Machine + " (" + v + ") is too old to go on with a task another computer worked on: it waits until kamar is updated there"
 	} else {
@@ -733,6 +757,8 @@ type statusView struct {
 	// Demoted are the automatic tasks of the backlog that went back to manual in the last week, as one they went after
 	// ended without getting in.
 	Demoted []taskLine `json:"demoted,omitempty"`
+	// PausedComputers are the user's computers they paused, which start no task until they are resumed.
+	PausedComputers []pausedLine `json:"paused_computers,omitempty"`
 	// Asking are the tasks scheduled tasks and guards made that wait for the user's OK to start.
 	Asking []taskLine `json:"asking_ok,omitempty"`
 	// Guarded are the times the guards went off in the last week, newest first.
@@ -747,8 +773,8 @@ type statusView struct {
 	Releases  []releaseLine  `json:"latest_releases"`
 	Held      []heldLine     `json:"releases_held,omitempty"`
 	Plan      *planView      `json:"plan,omitempty"`
-	// ChatPlans are the plans of the accounts the user's conversations run with, when they are not that of the tasks,
-	// which is Plan, the only one that holds the queue.
+	// ChatPlans are the plans of the accounts the user's computers run Remote Control with, when they are not that of the
+	// tasks, which is Plan, the only one that holds the queue.
 	ChatPlans []*planView `json:"chat_plans,omitempty"`
 	Repos     []repoView  `json:"repos"`
 	Paused    *time.Time  `json:"queue_paused_since,omitempty"`
@@ -871,24 +897,40 @@ func shortItem(i int, it store.Item) itemLine {
 	return l
 }
 
-// waiting are the latest proposals that wait for the user: not those of the brain, which the reviewer of the notes
-// settles, unless kamar.yaml leaves them to the user.
+// waiting are the proposals of proposalsWaiting as status gives them.
 func (s *Server) waiting(ctx context.Context) ([]proposalLine, error) {
-	ps, err := s.Store.Proposals("", true, 100000)
+	ps, err := s.proposalsWaiting(ctx)
 	var out []proposalLine
 	for _, p := range ps {
-		if len(out) == 50 {
-			break
-		}
-		if !strange.WaitsForUser(s.Config.Get(), p) || !s.proposalInScope(ctx, p) {
-			continue
-		}
-		p = strange.ForUser(s.Config.Get(), p)
 		l := proposalLine{ID: p.ID, Conversation: p.Conversation, Task: p.Task, Why: p.Why, Created: at(p.Created), Items: []itemLine{}}
 		for i, it := range p.Items {
 			l.Items = append(l.Items, shortItem(i, it))
 		}
 		out = append(out, l)
+	}
+	return out, err
+}
+
+// ProposalsWaiting are the proposals that wait for the user as status gives them, of a project when one is named.
+func (s *Server) ProposalsWaiting(ctx context.Context, project string) ([]store.Proposal, error) {
+	if project != "" {
+		s = s.scoped(project)
+	}
+	return s.proposalsWaiting(ctx)
+}
+
+// proposalsWaiting are the latest proposals that wait for the user: not those of the brain, which the reviewer of the
+// notes settles, unless kamar.yaml leaves them to the user.
+func (s *Server) proposalsWaiting(ctx context.Context) ([]store.Proposal, error) {
+	ps, err := s.Store.Proposals("", true, 100000)
+	var out []store.Proposal
+	for _, p := range ps {
+		if len(out) == 50 {
+			break
+		}
+		if strange.WaitsForUser(s.Config.Get(), p) && s.proposalInScope(ctx, p) {
+			out = append(out, strange.ForUser(s.Config.Get(), p))
+		}
 	}
 	return out, err
 }
@@ -932,7 +974,7 @@ type heldLine struct {
 }
 
 type planView struct {
-	// Account is whose plan it is, when the conversations have an account of their own.
+	// Account is whose plan it is, when Remote Control has an account of its own.
 	Account string `json:"account,omitempty"`
 	// NoData says kamar could not read how much of it is used, so that its percents say nothing.
 	NoData         bool       `json:"no_data,omitempty"`
@@ -993,8 +1035,8 @@ func (s *Server) planView(u agent.Usage, read time.Time) *planView {
 	return v
 }
 
-// chatPlans are the plans of the accounts of the conversations, each once though several computers use it, by its latest
-// reading, and whether the conversations have an account of their own anywhere.
+// chatPlans are the plans of the accounts of Remote Control, each once though several computers use it, by its latest
+// reading, and whether Remote Control has an account of its own anywhere.
 func (s *Server) chatPlans() ([]*planView, bool) {
 	as, err := s.Store.ChatAccounts()
 	if err != nil {
@@ -1061,6 +1103,10 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	if paused, since, err := s.Store.Paused(); err == nil && paused {
 		v.Paused = at(since)
 		v.PausedWhy, _ = s.Store.PausedWhy()
+	}
+	var err error
+	if v.PausedComputers, err = s.pausedComputers(); err != nil {
+		return nil, err
 	}
 	if s.Update != nil {
 		if u := s.Update(); u.Waiting != "" {
@@ -1270,8 +1316,6 @@ func listTasks(ctx context.Context, s *Server, args json.RawMessage) (any, error
 		Query    string `json:"q"`
 		After    string `json:"after"`
 		Followed bool   `json:"followed"`
-		// Chat is for kamar's app, which lists the tasks a conversation made.
-		Chat string `json:"chat"`
 	}
 	if err := decode(args, &a); err != nil {
 		return nil, err
@@ -1283,13 +1327,7 @@ func listTasks(ctx context.Context, s *Server, args json.RawMessage) (any, error
 			return nil, err
 		}
 	}
-	var tasks []store.Task
-	var err error
-	if a.Chat != "" {
-		tasks, err = s.Store.TasksOfChat(a.Chat)
-	} else {
-		tasks, err = s.Store.List(5000)
-	}
+	tasks, err := s.Store.List(5000)
 	if err != nil {
 		return nil, err
 	}
@@ -1319,7 +1357,7 @@ func listTasks(ctx context.Context, s *Server, args json.RawMessage) (any, error
 			continue
 		}
 		if len(words) > 0 {
-			text := strings.ToLower(t.ID + " " + t.Text + " " + t.Issue)
+			text := strings.ToLower(t.ID + " " + t.Text + " " + t.IssueRef())
 			if slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(text, w) }) {
 				continue
 			}
@@ -1392,7 +1430,7 @@ type taskView struct {
 	// Notes are the notes its agent learned for the user's brain, and what came of each.
 	Notes []learnedView `json:"notes,omitempty"`
 	// ReportOnly says the task ends with its agent's report instead of a change; Report is that report, Issues the issues
-	// of Linear it proposes, which wait for the user in the Inbox, and Unpublished the files its agent changed all the
+	// of Linear it proposes, which wait for the user on the board, and Unpublished the files its agent changed all the
 	// same, which kamar does not publish.
 	ReportOnly  bool                 `json:"report_only,omitempty"`
 	Report      string               `json:"report,omitempty"`
@@ -1409,6 +1447,41 @@ type taskView struct {
 	SecretLeaks   []secretproxy.Leak `json:"secret_leaks,omitempty"`
 	// Unpushed says the task needs a person because kamar could not push its branch: publish_task pushes it again.
 	Unpushed bool `json:"unpushed,omitempty"`
+	// Unopened says GitHub failed as kamar opened its pull request, which it lacks: publish_task opens it.
+	Unopened bool `json:"unopened,omitempty"`
+}
+
+// What a task that ended lacks because kamar could not publish it.
+const (
+	LacksPull   = "pull"
+	LacksBranch = "branch"
+)
+
+// Lacks is what a task that ended lacks on GitHub and publish_task gives it: its pull request, or its branch when kamar
+// could not push it; nothing for one that lacks neither.
+func (s *Server) Lacks(t store.Task) string {
+	opening := reason.Is(t.Error, reason.Publishing)
+	if t.State == store.Done && opening && t.PRURL == "" {
+		return LacksPull
+	}
+	if t.State != store.NeedsHuman || !opening && !reason.Is(t.Error, reason.UpdatingPull) {
+		return ""
+	}
+	if len(t.Report) == 0 {
+		// A list has no report, and only it says whether the push failed.
+		whole, err := s.Store.Get(t.ID)
+		if err != nil {
+			return ""
+		}
+		t = whole
+	}
+	switch r, _ := report(t); {
+	case r.Unpushed != nil:
+		return LacksBranch
+	case opening && t.PRURL == "":
+		return LacksPull
+	}
+	return ""
 }
 
 // learnedView is a note a task learned and what came of it: kept, written in the brain at path by kamar on its own
@@ -1464,6 +1537,21 @@ func (s *Server) learned(t store.Task, r factory.Report) []learnedView {
 	return out
 }
 
+// said is what kamar and what the user told the agent that started a round, of told.
+func said(told string, byKamar bool) (kamar, user string) {
+	for _, v := range store.Voices(told, byKamar) {
+		to := &user
+		if v.By == store.ByKamar {
+			to = &kamar
+		}
+		if *to != "" {
+			*to += "\n\n"
+		}
+		*to += v.Text
+	}
+	return kamar, user
+}
+
 type roundView struct {
 	Number int `json:"number"`
 	// Machine is the computer that ran it, "server" for kamar's server.
@@ -1474,7 +1562,9 @@ type roundView struct {
 	CommittedByKamar bool        `json:"committed_by_kamar,omitempty"`
 	Gates            []gateView  `json:"gates,omitempty"`
 	Review           *reviewView `json:"review,omitempty"`
-	// UserSaid is what the user told the agent that started the round, and AgentAsked what it asked the user at its end.
+	// KamarSaid is what kamar itself told the agent that started the round, as that its CI failed, and UserSaid what the
+	// user did, which may come after it; AgentAsked is what it asked the user at its end.
+	KamarSaid  string `json:"kamar_said,omitempty"`
 	UserSaid   string `json:"user_said,omitempty"`
 	AgentAsked string `json:"agent_asked,omitempty"`
 	// Verified is what the agent says it ran to try its change end to end, and what it saw.
@@ -1602,7 +1692,10 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	v.SecretsRead, v.SecretsHosted, v.SecretLeaks = r.ReadSecrets, r.HostedSecrets, r.Leaks
 	// A task cancelled after its push failed has no branch to push again.
 	v.Unpushed = r.Unpushed != nil && t.State == store.NeedsHuman
+	v.Unopened = s.Lacks(t) == LacksPull
+	var byKamar map[int]bool
 	if replies, err := s.Store.RepliesOf(t.ID); err == nil {
+		byKamar = metrics.ByKamar(r.Rounds, replies)
 		if c := metrics.CostOf(metrics.Input{Task: t, Replies: replies}); len(c.Parts) > 0 {
 			v.Cost, v.CostNote = &c, metrics.CostNote
 		}
@@ -1617,9 +1710,10 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	if n := r.Judged().Number; n != r.Last().Number {
 		v.JudgedRound = n
 	}
-	for _, rd := range r.Rounds {
+	for i, rd := range r.Rounds {
+		byItself, byUser := said(rd.Told, byKamar[i])
 		rv := roundView{Number: rd.Number, Machine: rd.Machine, AgentSaid: strings.TrimSpace(rd.Agent.Text), Turns: rd.Agent.Turns, CommittedByKamar: rd.CommittedBy,
-			UserSaid: rd.Told, AgentAsked: rd.Asked, Verified: rd.Verified, Tried: rd.Tried, EvidenceDropped: rd.Dropped, EvidenceFlattened: rd.Flattened,
+			KamarSaid: byItself, UserSaid: byUser, AgentAsked: rd.Asked, Verified: rd.Verified, Tried: rd.Tried, EvidenceDropped: rd.Dropped, EvidenceFlattened: rd.Flattened,
 			Cut: rd.Cut && t.State != store.Running, Proofs: rd.Proofs, Unproven: rd.Unproven,
 			Work: rd.Work, Removes: rd.Removes, RemovesNothing: rd.RemovesNothing, Undone: rd.Undone,
 			Started: at(rd.Started), Worked: at(rd.Worked), TriedAt: at(rd.TriedAt), Ended: at(rd.Ended)}
@@ -1654,9 +1748,11 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		Task    string   `json:"task"`
 		Base    string   `json:"base"`
 		PR      *bool    `json:"pr"`
+		Report  bool     `json:"report"`
 		Machine *string  `json:"machine"`
 		Start   bool     `json:"start"`
 		Issue   string   `json:"issue"`
+		Kind    string   `json:"kind"`
 		Mode    string   `json:"start_mode"`
 		After   []string `json:"after"`
 	}
@@ -1670,8 +1766,17 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	if strings.TrimSpace(a.Task) == "" {
 		return nil, errors.New("say what to do in task")
 	}
+	if a.Report && a.PR != nil && *a.PR {
+		return nil, errors.New("a report opens no pull request: its task changes nothing; leave out pr, or report if the task is to change code")
+	}
+	if a.Report && a.Issue != "" {
+		return nil, fmt.Errorf("a report does not carry out an issue: name %s in the task's text and leave out issue, or leave out report if the task is to do it", a.Issue)
+	}
 	if a.Issue != "" && !issueRef.MatchString(a.Issue) {
 		return nil, fmt.Errorf("issue is a Linear identifier, such as ENG-123, or a GitHub issue as owner/name#123, not %q", a.Issue)
+	}
+	if a.Kind != "linear" && s.Store.IsOwn(a.Issue) {
+		return nil, fmt.Errorf("kamar keeps an issue of its own called %s, which start_issue starts; if you mean the one Linear calls the same, say it with kind linear", a.Issue)
 	}
 	machine := s.Config.Get().Machine
 	if a.Machine != nil {
@@ -1694,8 +1799,12 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	if a.PR == nil && s.GitHub != nil && !s.GitHub() {
 		wantsPR = false
 	}
-	t, err := s.Store.Add(store.Task{Source: r.Source, Base: base, Text: strings.TrimSpace(a.Task), Gates: gates.Parse(r.Gates),
-		WantsPR: wantsPR, Machine: machine, Placed: true, Issue: a.Issue, Start: mode, After: a.After, Chat: s.chat(ctx),
+	checks := gates.Parse(r.Gates)
+	if a.Report {
+		wantsPR, checks = false, nil
+	}
+	t, err := s.Store.Add(store.Task{Source: r.Source, Base: base, Text: strings.TrimSpace(a.Task), Gates: checks,
+		WantsPR: wantsPR, ReportOnly: a.Report, Machine: machine, Placed: true, Issue: a.Issue, Start: mode, After: a.After,
 		State: map[bool]store.State{true: store.Queued, false: store.Backlog}[a.Start]})
 	if err != nil {
 		return nil, err
@@ -1713,21 +1822,28 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 			}
 		}
 	}
+	out := map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source)}
+	ends := ""
+	if t.ReportOnly {
+		out["report_only"], ends = true, "it ends with its agent's report, with no change nor pull request; "
+	}
 	if !a.Start && t.Start == store.Auto {
 		// Nobody is there to read the overlaps when it starts.
-		return s.warned(ctx, t, watch.OverlapsInTurn, map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "start_mode": t.Start, "after": t.After,
-			"note": "it starts on its own once the factory works alone and what it goes after is in; the user can start it before, from the app or with start_task " + t.ID}), nil
+		out["start_mode"], out["after"] = t.Start, t.After
+		out["note"] = ends + "it starts on its own once the factory works alone and what it goes after is in; the user can start it before, from the app or with start_task " + t.ID
+		return s.warned(ctx, t, watch.OverlapsInTurn, out), nil
 	}
 	if !a.Start {
-		return map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "after": t.After,
-			"note": "it waits in the backlog until the user starts it, from the app or with start_task " + t.ID}, nil
+		out["after"] = t.After
+		out["note"] = ends + "it waits in the backlog until the user starts it, from the app or with start_task " + t.ID
+		return out, nil
 	}
 	runs := "kamar serve runs it when an agent is free"
 	if t.Machine == store.AnyMachine {
 		runs = "the first computer that can take it runs it"
 	}
-	return s.warned(ctx, t, watch.OverlapsAtStart, map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "queued_ahead": ahead,
-		"note": runs + "; get_task " + t.ID + " says how it goes" + s.updating(t.Machine)}), nil
+	out["queued_ahead"], out["note"] = ahead, ends+runs+"; get_task "+t.ID+" says how it goes"+s.updating(t.Machine)
+	return s.warned(ctx, t, watch.OverlapsAtStart, out), nil
 }
 
 // warned is out, the answer to starting a task or to adding one that starts on its own, with the other work on the files
@@ -1737,10 +1853,11 @@ func (s *Server) warned(ctx context.Context, t store.Task, of func(*store.Store,
 	if err != nil || len(overlaps) == 0 {
 		return out
 	}
-	out["overlaps"] = overlaps
-	out["warning"] = "other work touches the files this task names or changed already: tell the user, who may rather have it go after that"
+	out["overlaps"], out["warning"] = overlaps, overlapsWarning
 	return out
 }
+
+const overlapsWarning = "other work touches the files this task names or changed already: tell the user, who may rather have it go after that"
 
 func startTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	var a struct {
@@ -1777,15 +1894,16 @@ func startTask(ctx context.Context, s *Server, args json.RawMessage) (any, error
 
 func setStart(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	var a struct {
-		ID       string    `json:"id"`
-		Mode     *string   `json:"start_mode"`
-		After    *[]string `json:"after"`
-		Position *int      `json:"position"`
-		Move     string    `json:"move"`
-		Before   string    `json:"before"`
+		ID    string    `json:"id"`
+		Mode  *string   `json:"start_mode"`
+		After *[]string `json:"after"`
+		place
 	}
 	if err := decode(args, &a); err != nil {
 		return nil, err
+	}
+	if a.Before != "" && a.Below != "" {
+		return nil, errBothSides
 	}
 	t, err := s.Store.Get(a.ID)
 	if err != nil {
@@ -1811,40 +1929,8 @@ func setStart(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 			return nil, err
 		}
 	}
-	if a.Move != "" || a.Before != "" {
-		backlog, err := s.Store.Backlog()
-		if err != nil {
-			return nil, err
-		}
-		var others []string
-		at := 0
-		for _, b := range backlog {
-			if b.ID == t.ID {
-				at = len(others)
-			} else {
-				others = append(others, b.ID)
-			}
-		}
-		place := map[string]int{"top": 0, "up": at - 1, "down": at + 1, "bottom": len(others)}
-		to, ok := place[a.Move]
-		if a.Before != "" {
-			before, err := s.Store.Get(a.Before)
-			if err != nil {
-				return nil, err
-			}
-			if to, ok = slices.Index(others, before.ID), true; to < 0 {
-				return nil, fmt.Errorf("task %s is not in the backlog", before.ID)
-			}
-		}
-		if !ok {
-			return nil, fmt.Errorf("move %q: say top, up, down or bottom", a.Move)
-		}
-		a.Position = new(to + 1)
-	}
-	if a.Position != nil {
-		if err := s.Store.Move(t.ID, *a.Position-1); err != nil {
-			return nil, err
-		}
+	if _, err := s.move(t.ID, a.place); err != nil {
+		return nil, err
 	}
 	if t, err = s.Store.Get(t.ID); err != nil {
 		return nil, err
@@ -1852,7 +1938,63 @@ func setStart(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 	return s.taskLine(ctx, t), nil
 }
 
-// updating is what to say of a task for machine while that computer updates kamar, when it does: the task waits in its
+// place is where a call moves what waits to start: a task of the backlog or an open issue of kamar's own.
+type place struct {
+	Position *int   `json:"position"`
+	Move     string `json:"move"`
+	Before   string `json:"before"`
+	Below    string `json:"below"`
+}
+
+var errBothSides = errors.New("say the one it goes before or the one it goes below, not both")
+
+// move puts key, a task by its id or an issue by its reference, where to says among all that waits, and says whether to says a place.
+func (s *Server) move(key string, to place) (bool, error) {
+	if to.Before != "" && to.Below != "" {
+		return false, errBothSides
+	}
+	beside := cmp.Or(to.Before, to.Below)
+	if to.Move != "" || beside != "" {
+		at, err := s.Store.PlaceOf(key)
+		if err != nil {
+			return false, err
+		}
+		index, ok := map[string]int{"top": 0, "up": at - 1, "down": at + 1, "bottom": math.MaxInt - 1}[to.Move]
+		if beside != "" {
+			other, isOwn := store.OwnRef(beside)
+			if !isOwn {
+				t, err := s.Store.Get(beside)
+				if err != nil {
+					return false, err
+				}
+				other = t.ID
+			}
+			if index, err = s.Store.PlaceOf(other); err != nil {
+				return false, err
+			}
+			if index < 0 || other == key {
+				return false, fmt.Errorf("%s is not in the backlog, or is the one to move", other)
+			}
+			// Taking it from ahead of the other leaves that one place up.
+			if ok = true; at < index {
+				index--
+			}
+			if to.Below != "" {
+				index++
+			}
+		}
+		if !ok {
+			return false, fmt.Errorf("move %q: say top, up, down or bottom", to.Move)
+		}
+		to.Position = new(index + 1)
+	}
+	if to.Position == nil {
+		return false, nil
+	}
+	return true, s.Store.Move(key, *to.Position-1)
+}
+
+// updating is what to say of a task for machine while that computer is paused or updates kamar, when it does: the task waits in its
 // queue until then.
 func (s *Server) updating(machine string) string {
 	if machine == "" {
@@ -1862,12 +2004,24 @@ func (s *Server) updating(machine string) string {
 	if err != nil {
 		return ""
 	}
+	if _, paused, err := s.Store.MachinePaused(machine, s.clock()); err == nil && paused {
+		return "; " + machine + " is paused, so it starts no task: this one waits in its queue until it is resumed"
+	}
 	for _, m := range ms {
 		if m.Name == machine && m.UpdatingNow(time.Now()) {
 			return "; " + m.Name + " is updating kamar, so it takes no new tasks for now: this one waits in its queue and starts there once it is updated"
 		}
 	}
 	return ""
+}
+
+// waitsForPause says whether a queued task waits for its computer, which the user paused.
+func (s *Server) waitsForPause(t store.Task) bool {
+	if t.State != store.Queued || t.Machine == "" || t.Machine == store.AnyMachine {
+		return false
+	}
+	_, paused, err := s.Store.MachinePaused(t.Machine, s.clock())
+	return err == nil && paused
 }
 
 // staysWorker is the version of kamar on the computer a queued task moved to, when it is of before tasks changed
@@ -2094,7 +2248,7 @@ func answerTask(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 		return s.choose(ctx, t, r, a.Option, a.Note)
 	}
 	if t.State == store.Running {
-		return s.sayTo(t, a.Answer)
+		return s.sayTo(ctx, t, a.Answer)
 	}
 	return s.goOn(ctx, t, r, a.Answer)
 }
@@ -2143,22 +2297,39 @@ func (s *Server) choose(ctx context.Context, t store.Task, r factory.Report, n i
 	return nil, fmt.Errorf("option %d of task %s does what kamar does not know: %s", n, t.ID, o.Do)
 }
 
-// sayTo passes what the user says to the agent of a running task, which reads it as it works, without stopping it.
-func (s *Server) sayTo(t store.Task, say string) (any, error) {
-	m, err := s.Store.SayToTask(t.ID, say)
-	if err != nil {
-		return nil, err
+// sayTo passes what the user says, or kamar itself when AsKamar says so, to the agent of a running task, which reads it as
+// it works, without stopping it.
+func (s *Server) sayTo(ctx context.Context, t store.Task, say string) (any, error) {
+	var seq int64
+	if byKamar(ctx) {
+		var told bool
+		var err error
+		if seq, told, err = s.Store.TellTaskForKamar(t.ID, say); err != nil {
+			return nil, err
+		} else if !told {
+			return nil, fmt.Errorf("%w: task %s ended meanwhile", store.ErrBusy, t.ID)
+		}
+	} else {
+		m, err := s.Store.SayToTask(t.ID, say)
+		if err != nil {
+			return nil, err
+		}
+		seq = m.Seq
 	}
-	return map[string]any{"id": t.ID, "state": store.Running, "message": m.Seq,
+	return map[string]any{"id": t.ID, "state": store.Running, "message": seq,
 		"note": "its agent reads it as it works, and goes on with it in mind"}, nil
 }
 
-// goOn has the agent of a task go on with what the user says.
+// goOn has the agent of a task go on with what the user says, or kamar itself when AsKamar says so.
 func (s *Server) goOn(ctx context.Context, t store.Task, r factory.Report, say string) (any, error) {
 	if err := canGoOn(t, r, s.prState(t)); err != nil {
 		return nil, err
 	}
-	if err := s.Store.Answer(t.ID, say); err != nil {
+	answer := s.Store.Answer
+	if byKamar(ctx) {
+		answer = s.Store.GoOnForKamar
+	}
+	if err := answer(t.ID, say); err != nil {
 		return nil, err
 	}
 	t, err := s.Store.Get(t.ID)
@@ -2183,6 +2354,13 @@ func (s *Server) goOn(ctx context.Context, t store.Task, r factory.Report, say s
 // off before it said anything, does where the user moved it.
 func goesOn(t store.Task, r factory.Report, ok bool, prState string) bool {
 	return (ok || t.Next != "") && canGoOn(t, r, prState) == nil
+}
+
+// GoesOn says whether the agent of a task that waits for an answer or ended short can go on, as answer_task takes it, from
+// what lists have of its report.
+func GoesOn(t store.Task) bool {
+	r, ok := outline(t)
+	return goesOn(t, r, ok, "")
 }
 
 // canGoOn says why the agent of a task cannot go on with what the user says, or nothing when it can: the task ended
@@ -2382,7 +2560,7 @@ func publishTask(ctx context.Context, s *Server, args json.RawMessage) (any, err
 	pr, err := s.Publish(ctx, t)
 	var away store.Elsewhere
 	if errors.As(err, &away) {
-		return s.publishedElsewhere(ctx, t.ID, away.Machine)
+		return s.publishedElsewhere(ctx, t, away.Machine)
 	}
 	if err != nil {
 		return nil, err
@@ -2393,21 +2571,27 @@ func publishTask(ctx context.Context, s *Server, args json.RawMessage) (any, err
 // publishWait is how long publish_task waits for a computer that is on to open the pull request of a task it ran.
 const publishWait = time.Minute
 
-// publishedElsewhere waits a while for the computer that ran a task to open its pull request, when that computer is
-// on, and says how it stands: open, failed, or to be opened once that computer is on.
-func (s *Server) publishedElsewhere(ctx context.Context, id, machine string) (any, error) {
+// publishedElsewhere waits a while for the computer that ran a task to open its pull request, or to push its branch when
+// t, the task as it was before it was asked to, had one already, when that computer is on. It says how that stands: done,
+// failed, or to be done once that computer is on.
+func (s *Server) publishedElsewhere(ctx context.Context, t store.Task, machine string) (any, error) {
 	on := false
 	if ms, err := s.Store.Machines(); err == nil {
 		for _, m := range ms {
 			on = on || m.Name == machine && m.Online(s.clock())
 		}
 	}
+	id, had := t.ID, t.PRURL != ""
+	does, failed, tells := "opens the pull request", "open its pull request", "get_task "+id+" says when it is open"
+	if had {
+		does, failed, tells = "updates its pull request", "update its pull request", "get_task "+id+" says unpushed while it is not"
+	}
 	pending := map[string]any{"id": id, "machine": machine, "publishing": true,
-		"note": "its branch is on " + machine + ", which is off: " + machine + " pushes it and opens the pull request once it is on; get_task " + id + " says when it is open"}
+		"note": "its branch is on " + machine + ", which is off: " + machine + " pushes it and " + does + " once it is on; " + tells}
 	if !on {
 		return pending, nil
 	}
-	pending["note"] = machine + " pushes its branch and opens the pull request; get_task " + id + " says when it is open"
+	pending["note"] = machine + " pushes its branch and " + does + "; " + tells
 	wait := s.PublishWait
 	if wait <= 0 {
 		wait = publishWait
@@ -2424,13 +2608,19 @@ func (s *Server) publishedElsewhere(ctx context.Context, id, machine string) (an
 		case <-tick.C:
 		}
 		t, err := s.Store.Get(id)
-		switch {
-		case err != nil:
+		if err != nil {
 			return nil, err
-		case t.PRURL != "":
+		}
+		if had && t.Publishing {
+			continue
+		}
+		// A pull request there already says nothing of the push: only the report does, which keeps the mark of one that failed.
+		r, _ := report(t)
+		switch {
+		case t.PRURL != "" && (!had || r.Unpushed == nil):
 			return map[string]any{"id": t.ID, "pr": t.PRNumber, "url": t.PRURL, "machine": machine}, nil
 		case !t.Publishing:
-			return nil, fmt.Errorf("task %s: %s could not open its pull request: %s", id, machine, t.Error)
+			return nil, fmt.Errorf("task %s: %s could not %s: %s", id, machine, failed, t.Error)
 		}
 	}
 }
@@ -3395,6 +3585,15 @@ func (s *Server) briefing(ctx context.Context) briefing {
 	return b
 }
 
+// Briefs says how the brief of each of some pull requests stands, by owner/name#number, as list_pulls does.
+func (s *Server) Briefs(ctx context.Context, pulls []store.Pull) map[string]string {
+	b, out := s.briefing(ctx), make(map[string]string, len(pulls))
+	for _, p := range pulls {
+		out[key(p)] = b.status(p)
+	}
+	return out
+}
+
 // status is briefStatus, or "ask" for a pull request that wants a brief kamar does not write on its own, as one
 // of a public repository, until the user asks for it.
 func (b briefing) status(p store.Pull) string {
@@ -3529,10 +3728,9 @@ func listIssues(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 			}
 			delete(i, "url")
 		}
-		// The reference already says where the issue is and whether it is GitHub's or Linear's, and the state's name
-		// what its kind says: the web wants them, a session reading many issues does not; nor the address of each,
-		// which comes with the issue read whole.
-		delete(i, "kind")
+		// The reference already says where the issue is, and the state's name what its type says: the web wants them, a
+		// session reading many issues does not; nor the address of each, which comes with the issue read whole. The kind
+		// stays: one of kamar's own is called as one of Linear's.
 		delete(i, "where")
 		delete(i, "state_type")
 		out = append(out, i)

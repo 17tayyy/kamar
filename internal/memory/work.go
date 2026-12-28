@@ -9,6 +9,8 @@ import (
 	wongmemory "github.com/17tayyy/wong/memory"
 	"github.com/17tayyy/wong/memory/note"
 	"go.yaml.in/yaml/v3"
+
+	"github.com/17tayyy/kamar/internal/store"
 )
 
 // What the brain tells kamar's agents: before a task, what the user prefers and what the project's notes say; after
@@ -168,6 +170,26 @@ func forSessions(n *note.Note) bool {
 	return false
 }
 
+// startOrder are the kinds of the notes a task starts with, in the order they come.
+var startOrder = map[note.Kind]int{note.Pitfall: 0, note.Preference: 1, note.Decision: 2}
+
+// StartsWork says whether the note at path p is one a task may start with, those of its project's shelves, and whether
+// every task is, whatever its project: a preference of the user's own.
+func StartsWork(p string, n *note.Note) (everyone, starts bool) {
+	shelf, archived := ShelfOf(p)
+	if _, ok := startOrder[n.Kind]; !ok || archived || SessionsOnly(p, n) {
+		return false, false
+	}
+	return shelf == "me" && n.Kind == note.Preference, true
+}
+
+// ReachesFiles says whether an agent gets the note at path p as it touches the files it cites or applies to: one of a
+// project's shelf, whatever its kind.
+func ReachesFiles(p string) bool {
+	shelf, archived := ShelfOf(p)
+	return shelf != "" && shelf != "me" && !archived
+}
+
 // workNotes are the user's preferences that hold everywhere, but those only for the user's sessions, with those about
 // how code is written first; and the pitfalls, preferences and decisions of these shelves: those about the
 // repository's files first, then those about no files, then those about the project's other repositories, and within
@@ -178,7 +200,6 @@ func (b Brain) workNotes(shelves []string, repo string) (everywhere, project []*
 		return nil, nil, nil, nil
 	}
 	paths, written = map[*note.Note]string{}, map[*note.Note]time.Time{}
-	order := map[note.Kind]int{"pitfall": 0, "preference": 1, "decision": 2}
 	type found struct {
 		n     *note.Note
 		about int
@@ -193,13 +214,13 @@ func (b Brain) workNotes(shelves []string, repo string) (everywhere, project []*
 		if err != nil {
 			continue
 		}
-		if _, ok := order[n.Kind]; !ok {
+		everyone, starts := StartsWork(f.Path, n)
+		if !starts {
 			continue
 		}
 		paths[n], written[n] = f.Path, f.Updated
 		switch {
-		case SessionsOnly(f.Path, n):
-		case shelf == "me" && n.Kind == "preference":
+		case everyone:
 			mine = append(mine, found{n: n})
 		case slices.Contains(shelves, shelf):
 			theirs = append(theirs, found{n: n, about: aboutRepo(n, repo)})
@@ -209,7 +230,7 @@ func (b Brain) workNotes(shelves []string, repo string) (everywhere, project []*
 		if a.about != b.about {
 			return a.about - b.about
 		}
-		return order[a.n.Kind] - order[b.n.Kind]
+		return startOrder[a.n.Kind] - startOrder[b.n.Kind]
 	})
 	slices.SortStableFunc(mine, func(a, b found) int { return forCode(b.n) - forCode(a.n) })
 	for _, f := range mine {
@@ -335,7 +356,7 @@ type NoteVerdict struct {
 // DropReasons are why the reviewer of a task's notes drops one: it no longer holds once the change merges, the code
 // says otherwise, the brain, the repository's docs or another note of the task or waiting for the user already says
 // it, it is not worth keeping, it tells how work stands, or it works around a defect of the code.
-var DropReasons = []string{"obsoleta", "falsa", "ya-en-cerebro", "ya-en-docs", "trivial", "repetida", Stated, Defect}
+var DropReasons = []string{"obsoleta", "falsa", "ya-en-cerebro", "ya-en-docs", "trivial", "repetida", Stated, store.UserCorrected, Defect}
 
 // Stated is why a note that tells how work stands is dropped: that lives in the issue tracker, git and kamar.
 const Stated = "estado"

@@ -22,10 +22,19 @@ const set = (v: Open) => {
 
 export const closeMenu = () => set(null);
 
+// openMenu opens a menu under a button, for who does not right-click or long-press.
+export function openMenu(button: HTMLElement, render: Render) {
+  const at = button.getBoundingClientRect();
+  set({ x: at.left, y: at.bottom + 4, render, el: button });
+}
+
 // press is the long press under way on a touch screen, and swallow says the click that ends it opened a menu
 // instead of following the link.
 let press: { x: number; y: number; timer: number } | null = null;
 let swallow = false;
+
+// near says a finger is still where it pressed, give or take what it trembles.
+const near = (at: { clientX: number; clientY: number }, from: { x: number; y: number }) => Math.hypot(at.clientX - from.x, at.clientY - from.y) <= 10;
 
 const stopPress = () => {
   if (press) window.clearTimeout(press.timer);
@@ -70,7 +79,7 @@ export function contextMenu(render: Render | null | undefined, { touch = true }:
     },
     onTouchMove: (e: React.TouchEvent) => {
       const t = e.touches[0];
-      if (press && t && Math.hypot(t.clientX - press.x, t.clientY - press.y) > 10) stopPress();
+      if (press && t && !near(t, press)) stopPress();
     },
     onTouchEnd: stopPress,
     onTouchCancel: stopPress,
@@ -83,8 +92,8 @@ export function contextMenu(render: Render | null | undefined, { touch = true }:
   };
 }
 
-// ContextMenuHost shows the menu that is open, once for the whole app.
-export function ContextMenuHost() {
+// ContextMenuHost shows the menu that is open, once for the whole app, with the look of the app it is in.
+export function ContextMenuHost({ look }: { look?: string }) {
   const open = useSyncExternalStore(subscribe, () => current);
   const ref = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ left: number; top: number } | null>(null);
@@ -98,8 +107,9 @@ export function ContextMenuHost() {
   useEffect(() => {
     if (!open) return;
     const away = (e: Event) => {
-      // The mouse events some browsers send when a long press ends land on what was pressed: they do not close it.
-      if (e.type === "mousedown" && swallow && open.el?.contains(e.target as Node)) return;
+      // The mouse events some browsers send when a long press ends land on what was pressed, or on what is there by
+      // then if the page moved under the finger: they do not close it.
+      if (swallow && e instanceof MouseEvent && e.type === "mousedown" && (open.el?.contains(e.target as Node) || near(e, open))) return;
       if (!ref.current?.contains(e.target as Node)) closeMenu();
     };
     const esc = (e: KeyboardEvent) => {
@@ -126,7 +136,7 @@ export function ContextMenuHost() {
   return (
     <div
       ref={ref}
-      className="top-8 flex flex-col max-h-[70vh] overflow-auto p-1 bg-popover shadow-lg border dropdown-glass fixed z-[130] min-w-48 rounded-lg [&_[role=menuitem]]:flex [&_[role=menuitem]]:min-h-8 [&_[role=menuitem]]:w-full [&_[role=menuitem]]:cursor-pointer [&_[role=menuitem]]:items-center [&_[role=menuitem]]:gap-2 [&_[role=menuitem]]:rounded-sm [&_[role=menuitem]]:px-2 [&_[role=menuitem]]:text-start [&_[role=menuitem]]:text-sm [&_[role=menuitem]]:outline-none [&_[role=menuitem]:hover]:bg-accent [&_[role=menuitem]:focus-visible]:bg-accent [&_svg]:text-muted-foreground"
+      className={look}
       role="menu"
       style={at ? { left: at.left, top: at.top } : { left: open.x, top: open.y, visibility: "hidden" }}
       onContextMenu={(e) => e.preventDefault()}

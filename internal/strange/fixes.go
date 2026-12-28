@@ -328,10 +328,13 @@ func (s *Strange) notesOfIssues(ctx context.Context, p store.Proposal, made map[
 		was        store.Item
 		path, into string
 		waits      bool
+		after      int
 	}
 	var all []settled
 	for i, it := range p.Items {
-		if it.Kind != store.ItemIssue || it.Note == "" {
+		n, ok := made[i]
+		// Those approved are settled as each is created.
+		if it.Kind != store.ItemIssue || it.Note == "" || ok != it.Kept || len(made) > 0 && !ok {
 			continue
 		}
 		// The issues of a proposal that carry a note are all of one task.
@@ -342,7 +345,6 @@ func (s *Strange) notesOfIssues(ctx context.Context, p store.Proposal, made map[
 				return
 			}
 		}
-		n, ok := made[i]
 		if !ok {
 			n.note = s.onLatest(noteOf(it))
 			n.note.NoIssue = true
@@ -351,7 +353,7 @@ func (s *Strange) notesOfIssues(ctx context.Context, p store.Proposal, made map[
 		if waits {
 			left = s.together(left, n.note)
 		}
-		all = append(all, settled{noteOf(it), n.path, n.note.Path, waits})
+		all = append(all, settled{noteOf(it), n.path, n.note.Path, waits, stillTold(p.Items[:i], it)})
 	}
 	if len(all)+len(left) == 0 {
 		return
@@ -369,17 +371,47 @@ func (s *Strange) notesOfIssues(ctx context.Context, p store.Proposal, made map[
 	}
 	waits := ""
 	if len(left) > 0 {
-		waits = s.proposeLearned(ctx, t, left, nil, project, known)
+		waits = s.proposeLearned(ctx, t, left, nil, nil, project, known)
 	}
 	for _, n := range all {
 		on := ""
 		if n.waits {
 			on = waits
 		}
-		s.settledWithIssue(t.ID, p.ID, n.was, n.path, n.into, on)
+		s.settledWithIssue(t.ID, p.ID, n.was, n.path, n.into, on, n.after)
 	}
 	if waits != "" {
-		s.waitOn(t.ID, []string{p.ID}, waits)
+		s.waitOn(t.ID, []string{p.ID}, waits, memory.Defect)
+	}
+}
+
+// catchUp brings the changes to the note at path that still wait on the task's proposal up to what it says now, which the
+// note of an issue just changed.
+func (s *Strange) catchUp(task, path string) {
+	ps, err := s.Store.PendingOf(task)
+	if err != nil {
+		log.Printf("bringing up to date what waits for %s: %v", path, err)
+		return
+	}
+	for _, p := range ps {
+		for i, it := range p.Items {
+			if it.Kind != store.ItemNote || it.Archive || it.Path != path {
+				continue
+			}
+			latest := s.onLatest(it)
+			if latest.Note == "" {
+				continue
+			}
+			if _, _, err := s.Store.ChangeItem(p.ID, i, func(now *store.Item) bool {
+				same := now.Note == it.Note && now.Sha == it.Sha
+				if same {
+					now.Note, now.Sha = latest.Note, latest.Sha
+				}
+				return same
+			}); err != nil {
+				log.Printf("bringing up to date what waits for %s: %v", path, err)
+			}
+		}
 	}
 }
 
@@ -404,11 +436,25 @@ func (s *Strange) together(items []store.Item, it store.Item) []store.Item {
 	return items
 }
 
+// stillTold is how many of the approved issues before one, not created yet, have a note under the same name as its own.
+func stillTold(before []store.Item, it store.Item) int {
+	name, _ := NoteHead(noteOf(it))
+	n := 0
+	for _, o := range before {
+		other, _ := NoteHead(noteOf(o))
+		if o.Kind == store.ItemIssue && o.Kept && o.Note != "" && o.Made != nil && o.Made.State != store.IssueCreated &&
+			(other == name || o.Path != "" && o.Path == it.Path) {
+			n++
+		}
+	}
+	return n
+}
+
 // settledWithIssue keeps what came of a note a task learned once the user decided on its issue, on proposal: written at
 // path, waiting for the reviewer of the notes on waits, or, with neither, left as the brain has it. into is the note of the
 // brain it goes into, which may be one like it, for the task to find it by once it is settled. When the task learned
-// several for one note, each call settles the next, in the order of their issues.
-func (s *Strange) settledWithIssue(task, proposal string, was store.Item, path, into, waits string) {
+// several for one note, it settles the one that comes after as many as after says, in the order of their issues.
+func (s *Strange) settledWithIssue(task, proposal string, was store.Item, path, into, waits string, after int) {
 	notes, err := s.Store.LearnedOf(task)
 	if err != nil {
 		return
@@ -416,7 +462,12 @@ func (s *Strange) settledWithIssue(task, proposal string, was store.Item, path, 
 	name, _ := NoteHead(was)
 	stem, _ := memory.Stem(name)
 	i := slices.IndexFunc(notes, func(n store.LearnedNote) bool {
-		return n.Outcome == store.NoteWaiting && n.Reason == memory.Defect && n.Proposal == proposal && (n.Path != "" && n.Path == was.Path || n.Name == stem)
+		its := n.Outcome == store.NoteWaiting && n.Reason == memory.Defect && n.Proposal == proposal &&
+			(n.Path != "" && n.Path == was.Path || n.Name == stem)
+		if its {
+			after--
+		}
+		return its && after < 0
 	})
 	if i < 0 {
 		return
@@ -435,6 +486,24 @@ func (s *Strange) settledWithIssue(task, proposal string, was store.Item, path, 
 	}
 	if err := s.Store.SetLearned(task, notes); err != nil {
 		log.Printf("keeping what came of the notes task %s learned: %v", task, err)
+	}
+}
+
+// waitsWithIssue keeps that a note a task learned, which waited on p, waits now with the issue of p that has it.
+func (s *Strange) waitsWithIssue(p store.Proposal, was store.Item) {
+	notes, err := s.Store.LearnedOf(p.Task)
+	if err != nil {
+		return
+	}
+	name, _ := NoteHead(was)
+	stem, _ := memory.Stem(name)
+	for i, n := range notes {
+		if n.Outcome == store.NoteWaiting && n.Proposal == p.ID && (n.Path != "" && n.Path == was.Path || n.Name == stem) {
+			notes[i].Reason = memory.Defect
+		}
+	}
+	if err := s.Store.SetLearned(p.Task, notes); err != nil {
+		log.Printf("keeping what came of the notes task %s learned: %v", p.Task, err)
 	}
 }
 
@@ -511,7 +580,7 @@ func (s *Strange) Checks(ctx context.Context, id string) {
 	if len(items) == 0 {
 		return
 	}
-	p := s.proposeFor(ctx, t, items)
+	p := s.proposeFor(ctx, t, items, never)
 	if p == "" {
 		return
 	}

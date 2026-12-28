@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/17tayyy/kamar/internal/address"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/repo"
 )
@@ -599,9 +600,9 @@ var githubIssue = regexp.MustCompile(`^[\w.-]+/[\w.-]+#[0-9]+$`)
 // prBody is the text of a task's pull request: the repository's template for pull requests as its agent filled it, or
 // else the description its agent wrote of the branch as it stands, with the task below it, or the task alone when the
 // agent wrote none, as for a task done before kamar asked for one; and, unless its repository says not to, the line
-// that links its issue, of Linear or GitHub, when it has one. Its evidence stays in kamar, which address links to: the
+// that links its issue, of Linear or GitHub, when it has one. Its evidence stays in kamar, whose address the link to it takes: the
 // pull request carries only what the agent says it verified.
-func prBody(r Report, t Task, language, address string, pages []PageLink, overlaps ...Overlap) string {
+func prBody(r Report, t Task, language, kamar string, pages []PageLink, overlaps ...Overlap) string {
 	w := wordsFor(language)
 	var b strings.Builder
 	task := strings.TrimSpace(t.Text)
@@ -618,6 +619,10 @@ func prBody(r Report, t Task, language, address string, pages []PageLink, overla
 	if issue := strings.TrimSpace(t.Issue); !t.NoFixes && (linearIssue.MatchString(issue) || githubIssue.MatchString(issue)) && trailerOf(head) == "" &&
 		!(withTask && trailerOf(task) != "") {
 		b.WriteString("\nFixes " + issue + "\n")
+	}
+	if t.OwnIssue != "" {
+		// Nothing outside kamar closes it.
+		b.WriteString("\nIssue: " + t.OwnIssue + "\n")
 	}
 	if withTask {
 		b.WriteString("\n## " + w.task + "\n\n" + nested(task) + "\n")
@@ -700,8 +705,8 @@ func prBody(r Report, t Task, language, address string, pages []PageLink, overla
 		rounds = fmt.Sprintf(w.rounds, len(r.Rounds))
 	}
 	fmt.Fprintf(&b, "\n"+w.footer+"\n", r.ID, r.Worktree.Branch, strings.TrimPrefix(r.Worktree.Base, "origin/"), rounds)
-	if address != "" {
-		fmt.Fprintf(&b, "\n"+w.page+"\n", address+"/tasks/"+r.ID)
+	if page := address.Of(kamar, address.Task(r.ID)); page != "" {
+		fmt.Fprintf(&b, "\n"+w.page+"\n", page)
 	}
 	if len(pages) > 0 {
 		links := make([]string, len(pages))
@@ -770,8 +775,8 @@ func (f Factory) RevertPR(u Undone, head, base string, public bool) github.PR {
 	}
 	if u.Task != "" {
 		task := fmt.Sprintf(w.task, u.Task)
-		if address := f.address(); address != "" {
-			task += ": " + address + "/tasks/" + u.Task
+		if page := address.Of(f.address(), address.Task(u.Task)); page != "" {
+			task += ": " + page
 		}
 		b.WriteString("\n" + task + "\n")
 	}

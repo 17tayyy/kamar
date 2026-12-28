@@ -319,17 +319,63 @@ func TestTurningTheIssueDownLeavesItsNoteToTheReviewer(t *testing.T) {
 	}
 }
 
-func TestANoteWhoseIssueLinearDoesNotTakeIsLeftToTheReviewer(t *testing.T) {
+func TestADefectWhoseNoteIsNotWorthKeepingProposesItsIssueAlone(t *testing.T) {
+	for _, c := range []struct {
+		reason string
+		issue  bool
+	}{{"ya-en-docs", true}, {"trivial", true}, {"repetida", true}, {"estado", true}, {"falsa", false}, {"obsoleta", false}} {
+		t.Run(c.reason, func(t *testing.T) {
+			s, _, created := withDefects(t, "OPS")
+			task := ends(t, s, learnedReport(sentIsQueued, `{"name":"sent-is-queued","keep":false,"reason":"`+c.reason+`","why":"README.md says it."}`))
+			if n := learnedOf(t, s, task.ID)["sent-is-queued"]; n.Outcome != store.NoteDropped || n.Reason != c.reason {
+				t.Errorf("what came of the note = %+v", n)
+			}
+			if !c.issue {
+				if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 0 {
+					t.Errorf("a defect the code denies is proposed: %+v", ps)
+				}
+				return
+			}
+			p, it := pendingOne(t, s)
+			if it.Kind != store.ItemIssue || it.Title != sentTitle || it.Team != "OPS" || it.Note != "" || len(*created) != 0 {
+				t.Errorf("the issue proposed: %+v", it)
+			}
+			got, err := s.Decide(context.Background(), p.ID, []int{1}, false)
+			if err != nil || len(*created) != 1 || inBrain(s, sentPath) {
+				t.Errorf("approving it: %+v, %v, issues %v", got.Items, err, *created)
+			}
+		})
+	}
+}
+
+func TestANoteWhoseIssueLinearDoesNotTakeIsKeptOnceItIsTriedAgain(t *testing.T) {
 	s, _, _ := withDefects(t, "OPS")
-	ends(t, s, learnedReport(sentIsQueued, agreeSent))
+	task := ends(t, s, learnedReport(sentIsQueued, agreeSent))
+	key := s.LinearKey
 	s.LinearKey = nil
 	p, _ := pendingOne(t, s)
 	got, err := s.Decide(context.Background(), p.ID, []int{1}, false)
-	if err != nil || got.Items[0].Outcome != "not created: this kamar has no Linear key" {
+	if err != nil || got.Items[0].Outcome != "not created: this kamar has no Linear key" || got.Items[0].Note == "" {
 		t.Fatalf("items = %+v, %v", got.Items, err)
 	}
-	if _, it := pendingOne(t, s); it.Kind != store.ItemNote || !it.NoIssue || inBrain(s, sentPath) {
-		t.Errorf("what is left to the reviewer: %+v", it)
+	if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 0 || inBrain(s, sentPath) {
+		t.Errorf("the note goes on without its issue: %+v", ps)
+	}
+	if n := learnedOf(t, s, task.ID)["sent-is-queued"]; n.Outcome != store.NoteWaiting || n.Reason != memory.Defect {
+		t.Errorf("what came of the note meanwhile = %+v", n)
+	}
+	s.LinearKey = key
+	if got, err = s.WaitAgain(p.ID, nil); err == nil {
+		got, err = s.CreateIssues(context.Background(), got)
+	}
+	if err != nil || !strings.HasSuffix(got.Items[0].Outcome, "; wrote the note "+sentPath) {
+		t.Fatalf("trying it again: %+v, %v", got.Items, err)
+	}
+	if n := parsed(t, s.Store, sentPath); !slices.Contains(n.Sources, "linear:OPS-1") {
+		t.Errorf("sources = %v", n.Sources)
+	}
+	if n := learnedOf(t, s, task.ID)["sent-is-queued"]; n.Outcome != store.NoteAccepted || n.Path != sentPath {
+		t.Errorf("what came of the note = %+v", n)
 	}
 }
 

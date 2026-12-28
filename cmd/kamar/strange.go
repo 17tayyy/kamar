@@ -84,7 +84,7 @@ func answer(line string, n int) ([]int, bool) {
 }
 
 func card(out io.Writer, p store.Proposal) {
-	fmt.Fprintf(out, "\nStrange proposes %s: %s\n", p.ID, p.Why)
+	fmt.Fprintf(out, "\nkamar proposes %s: %s\n", p.ID, p.Why)
 	for i, it := range p.Items {
 		switch it.Kind {
 		case store.ItemTask:
@@ -148,8 +148,8 @@ func newProposalsCmd() *cobra.Command {
 	var limit int
 	cmd := &cobra.Command{
 		Use:   "proposals",
-		Short: "Show the proposals of Strange's that wait for you",
-		Long: `Show the proposals of Strange's that wait for you.
+		Short: "Show the proposals of kamar's that wait for you",
+		Long: `Show the proposals of kamar's that wait for you.
 
 On a computer connected to a kamar server with kamar worker connect, it shows that server's proposals; --local shows
 this computer's own kamar's instead.`,
@@ -229,9 +229,9 @@ func newApproveCmd() *cobra.Command {
 	var start, local bool
 	cmd := &cobra.Command{
 		Use:   "approve <proposal> [item...]",
-		Short: "Approve a proposal of Strange's, whole or only the items given",
-		Long: "Approve a proposal of Strange's: all of it, or only the items numbered on its card. Its tasks go to\n" +
-			"the backlog, where kamar start starts each, or are queued at once with --start; Strange hears of it in\n" +
+		Short: "Approve a proposal of kamar's, whole or only the items given",
+		Long: "Approve a proposal of kamar's: all of it, or only the items numbered on its card. Its tasks go to\n" +
+			"the backlog, where kamar start starts each, or are queued at once with --start; kamar hears of it in\n" +
 			"the conversation it proposed it in.\n\n" +
 			"On a computer connected to a kamar server with kamar worker connect, it approves a proposal of that server;\n" +
 			"--local approves one of this computer's own kamar instead.",
@@ -283,8 +283,8 @@ func newRejectCmd() *cobra.Command {
 	var local bool
 	cmd := &cobra.Command{
 		Use:   "reject <proposal>",
-		Short: "Reject a proposal of Strange's: nothing of it runs",
-		Long: `Reject a proposal of Strange's: nothing of it runs.
+		Short: "Reject a proposal of kamar's: nothing of it runs",
+		Long: `Reject a proposal of kamar's: nothing of it runs.
 
 On a computer connected to a kamar server with kamar worker connect, it rejects a proposal of that server; --local
 rejects one of this computer's own kamar instead.`,

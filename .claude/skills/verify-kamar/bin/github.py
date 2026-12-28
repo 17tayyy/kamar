@@ -75,7 +75,7 @@ def fork_of(pull):
 
 def shown(pull):
     out = {"number": pull["number"], "node_id": "PR_%d" % pull["number"], "title": pull["title"], "body": pull["body"],
-           "user": {"login": LOGIN}, "state": pull["state"], "draft": pull["draft"], "merged": bool(pull["merged_at"]),
+           "user": {"login": pull.get("user", LOGIN)}, "state": pull["state"], "draft": pull["draft"], "merged": bool(pull["merged_at"]),
            "head": {"ref": pull["head"], "sha": pull["head_sha"]}, "base": {"ref": pull["base"], "sha": base_of(pull)},
            "html_url": "%s/%s/pull/%d" % (WEB, pull["repo"], pull["number"]), "merge_commit_sha": pull["merge_commit"],
            "created_at": pull["created_at"], "updated_at": pull["updated_at"], "merged_at": pull["merged_at"]}
@@ -109,11 +109,21 @@ def commits_of(pull):
     return out
 
 
+def decision(pull):
+    """What its reviews amount to: nothing, unless somebody made it need one."""
+    if not pull.get("needs_review"):
+        return None
+    last = [r["state"] for r in pull["reviews"] if r["state"] in ("APPROVED", "CHANGES_REQUESTED")][-1:]
+    return last[0] if last else "REVIEW_REQUIRED"
+
+
 def merge(state, pull, body):
     if pull["state"] != "open" or pull["merged_at"]:
         return 405, {"message": "Pull Request is not mergeable"}
     if pull["draft"]:
         return 405, {"message": "Pull Request is still a draft"}
+    if decision(pull) not in (None, "APPROVED"):
+        return 405, {"message": "At least 1 approving review is required by reviewers with write access."}
     if body.get("sha") and body["sha"] != pull["head_sha"]:
         return 409, {"message": "Head branch was modified. Review and try the merge again."}
     repo, base, head = pull["repo"], base_of(pull), pull["head_sha"]
@@ -153,11 +163,14 @@ def api(method, path, query, body):
     if (method, path) == ("POST", "/graphql"):
         number = int(str(body.get("variables", {}).get("id", "PR_0")).split("_")[1])
         pull = next((p for p in state["pulls"] if p["number"] == number), None)
-        if "markPullRequestReadyForReview" not in body.get("query", "") or pull is None:
+        asked = next((q for q in ("markPullRequestReadyForReview", "convertPullRequestToDraft", "reviewDecision") if q in body.get("query", "")), None)
+        if asked is None or pull is None:
             return 200, {"errors": [{"message": "the local GitHub does not know that query"}]}
-        pull["draft"], pull["updated_at"] = False, now()
+        if asked == "reviewDecision":
+            return 200, {"data": {"node": {"reviewDecision": decision(pull)}}}
+        pull["draft"], pull["updated_at"] = asked == "convertPullRequestToDraft", now()
         keep(state)
-        return 200, {"data": {"markPullRequestReadyForReview": {"pullRequest": {"isDraft": False}}}}
+        return 200, {"data": {asked: {"pullRequest": {"isDraft": pull["draft"]}}}}
 
     m = re.match(r"/repos/([\w.-]+/[\w.-]+)(/.*)?$", path)
     if not m or not os.path.isdir(os.path.join(FOLDER, "repos", m[1] + ".git")):
@@ -167,6 +180,8 @@ def api(method, path, query, body):
     if rest == "":
         return 200, {"full_name": repo, "private": True, "visibility": "private", "default_branch": "main", "permissions": {"push": True}}
     if rest == "/pulls" and method == "POST":
+        if "pulls" in state.get("refuses", []):
+            return 403, {"message": "Resource not accessible by personal access token"}
         head = tip(repo, body["head"])
         if not head or not tip(repo, body["base"]):
             return 422, {"message": "Validation Failed: head or base is no branch of the repository"}
@@ -213,6 +228,19 @@ def api(method, path, query, body):
             return 200, pull["reviews"][-1]
     if rest == "/issues" and method == "GET":
         return 200, []
+    m = re.match(r"/labels/(.+)$", rest)
+    if m:
+        return (200, {"name": m[1]}) if m[1] in ("bug", "tests") else (404, {"message": "Not Found"})
+    if rest == "/issues" and method == "POST":
+        # Its issues are counted apart from its pull requests.
+        if "issues" in state.get("refuses", []):
+            return 403, {"message": "Resource not accessible by personal access token"}
+        issue = {"number": 500 + len(state.setdefault("issues", [])), "title": body["title"], "body": body.get("body", ""), "state": "open",
+                 "labels": [{"name": n} for n in body.get("labels", [])], "user": {"login": LOGIN}, "created_at": now(), "updated_at": now()}
+        issue["html_url"] = "%s/%s/issues/%d" % (WEB, repo, issue["number"])
+        state["issues"].append({**issue, "repo": repo})
+        keep(state)
+        return 201, issue
     m = re.match(r"/issues/(\d+)/comments$", rest)
     if m:
         pull = next((p for p in state["pulls"] if p["repo"] == repo and p["number"] == int(m[1])), None)
@@ -270,8 +298,30 @@ def api(method, path, query, body):
 def person(what, body):
     """What somebody, or a CI, does on GitHub."""
     state = load()
+    if what == "refuse":
+        state["refuses"] = body["what"].split()
+        keep(state)
+        return 200, {"message": "refuses " + (body["what"] or "nothing")}
     repo = body["repo"]
     state["next"] += 1
+    if what == "pull":
+        # A pull request of somebody, with one file of theirs on a branch of its own.
+        number = max([p["number"] for p in state["pulls"]], default=100) + 1
+        path, words, head = body.get("path", "note-%d.txt" % number), body.get("words", body["title"] + "\n"), "theirs-%d" % number
+        index = os.path.join(FOLDER, "index-%d" % number)
+        blob = subprocess.run(["git", "-C", os.path.join(FOLDER, "repos", repo + ".git"), "hash-object", "-w", "--stdin"], input=words, capture_output=True, text=True, check=True).stdout.strip()
+        git(repo, "read-tree", tip(repo, "main"), env={"GIT_INDEX_FILE": index})
+        git(repo, "update-index", "--add", "--cacheinfo", "100644,%s,%s" % (blob, path), env={"GIT_INDEX_FILE": index})
+        tree = git(repo, "write-tree", env={"GIT_INDEX_FILE": index})
+        os.remove(index)
+        who = {"GIT_AUTHOR_NAME": body["user"], "GIT_AUTHOR_EMAIL": "verify@kamar.invalid", "GIT_COMMITTER_NAME": body["user"], "GIT_COMMITTER_EMAIL": "verify@kamar.invalid"}
+        sha = git(repo, "commit-tree", tree, "-p", tip(repo, "main"), "-m", body["title"], env=who)
+        git(repo, "update-ref", "refs/heads/" + head, sha)
+        state["pulls"].append({"repo": repo, "number": number, "title": body["title"], "body": body.get("body", ""), "user": body["user"], "head": head, "head_sha": sha,
+                               "base": "main", "draft": body.get("draft") == "1", "needs_review": body.get("needs_review") == "1", "state": "open", "merged_at": None,
+                               "merge_commit": None, "created_at": now(), "updated_at": now(), "reviews": [], "comments": [], "line_comments": []})
+        keep(state)
+        return 200, {"message": "#%d of %s" % (number, body["user"])}
     if what == "check":
         pull = next((p for p in state["pulls"] if p["repo"] == repo and p["number"] == int(body["number"])), None)
         if pull is None:
@@ -368,6 +418,8 @@ class Handler(BaseHTTPRequestHandler):
             for pull in state["pulls"]:
                 if path.startswith("/%s.git/" % pull["repo"]):
                     fresh(state, pull)
+        if "git-receive-pack" in path + query and "pushes" in state.get("refuses", []):
+            return self.answer(403, "Permission to push denied.")
         env = {**os.environ, "GIT_PROJECT_ROOT": os.path.join(FOLDER, "repos"), "GIT_HTTP_EXPORT_ALL": "1", "REQUEST_METHOD": self.command,
                "PATH_INFO": path, "QUERY_STRING": query, "CONTENT_TYPE": self.headers.get("Content-Type", ""), "CONTENT_LENGTH": str(len(data)),
                "REMOTE_USER": LOGIN, "REMOTE_ADDR": "127.0.0.1", "HTTP_CONTENT_ENCODING": self.headers.get("Content-Encoding", ""),

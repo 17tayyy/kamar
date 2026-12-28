@@ -337,34 +337,99 @@ func (s *Store) SetMachineMemory(device, memory string) (bool, error) {
 }
 
 // MachineSettings are how a computer of the user's runs tasks as Settings say, over its worker.yaml: how many at once,
-// and the most memory they take together, such as 10G, or none when empty.
+// and the most memory they take together, such as 10G, or none when empty. OwnSlots and OwnMemory say that Settings say
+// nothing of that one, which stays as its worker.yaml says.
 type MachineSettings struct {
-	Slots  int    `json:"slots"`
-	Memory string `json:"memory"`
+	Slots     int    `json:"slots"`
+	Memory    string `json:"memory"`
+	OwnSlots  bool   `json:"own_slots,omitempty"`
+	OwnMemory bool   `json:"own_memory,omitempty"`
+}
+
+// Over is ms with what it says nothing of as slots and memory, which are how the computer runs tasks now.
+func (ms MachineSettings) Over(slots int, memory string) MachineSettings {
+	if ms.OwnSlots {
+		ms.Slots = slots
+	}
+	if ms.OwnMemory {
+		ms.Memory = memory
+	}
+	return ms
 }
 
 // MachineSettingsOf returns what Settings say of the computer called name, if they say anything.
 func (s *Store) MachineSettingsOf(name string) (MachineSettings, bool, error) {
 	var ms MachineSettings
-	err := s.read.QueryRow(`SELECT slots, memory FROM machine_settings WHERE name = ?`, name).Scan(&ms.Slots, &ms.Memory)
+	err := s.read.QueryRow(`SELECT slots, memory, own_slots, own_memory FROM machine_settings WHERE name = ?`, name).
+		Scan(&ms.Slots, &ms.Memory, &ms.OwnSlots, &ms.OwnMemory)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ms, false, nil
 	}
 	return ms, err == nil, err
 }
 
-// SetMachineSettings keeps what Settings say of the computer called name.
-func (s *Store) SetMachineSettings(name string, ms MachineSettings) error {
-	_, err := s.db.Exec(`INSERT INTO machine_settings (name, slots, memory) VALUES (?, ?, ?)
-		ON CONFLICT(name) DO UPDATE SET slots = excluded.slots, memory = excluded.memory`, name, ms.Slots, ms.Memory)
+// ChangeMachineSettings keeps only what comes, slots or memory, of what Settings say of the computer called name. The
+// other stays as they said it or, when they said nothing, as its worker.yaml does.
+func (s *Store) ChangeMachineSettings(name string, slots *int, memory *string) error {
+	ms := MachineSettings{OwnSlots: slots == nil, OwnMemory: memory == nil}
+	if slots != nil {
+		ms.Slots = *slots
+	}
+	if memory != nil {
+		ms.Memory = *memory
+	}
+	_, err := s.db.Exec(`INSERT INTO machine_settings (name, slots, memory, own_slots, own_memory) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(name) DO UPDATE SET
+			slots = CASE WHEN excluded.own_slots THEN slots ELSE excluded.slots END, own_slots = own_slots AND excluded.own_slots,
+			memory = CASE WHEN excluded.own_memory THEN memory ELSE excluded.memory END, own_memory = own_memory AND excluded.own_memory`,
+		name, ms.Slots, ms.Memory, ms.OwnSlots, ms.OwnMemory)
 	return err
 }
 
 // ForgetMachineSettings drops what Settings say of the computer called name, which then runs tasks as its worker.yaml
-// says.
+// says. Until it was told so and asks again, how it runs them is what was forgotten: GoingBack says it.
 func (s *Store) ForgetMachineSettings(name string) error {
-	_, err := s.db.Exec(`DELETE FROM machine_settings WHERE name = ?`, name)
+	res, err := s.db.Exec(`DELETE FROM machine_settings WHERE name = ?`, name)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return err
+	}
+	return s.SetFlag(goingBack(name), newID())
+}
+
+// goingBack is the flag that keeps, by computer, that what Settings said of it was forgotten: an id of that time until
+// the computer is told, and told until it asks again.
+func goingBack(machine string) string { return "going-back:" + machine }
+
+const toldBack = "told"
+
+// GoingBack says whether the computer called name has yet to say how it runs tasks by its own worker.yaml, since what
+// Settings said of it was forgotten; untold is the time it was, for ToldBack, while the computer was not told.
+func (s *Store) GoingBack(name string) (going bool, untold string, err error) {
+	v, _, err := s.Flag(goingBack(name))
+	if v == toldBack {
+		return true, "", err
+	}
+	return v != "", v, err
+}
+
+// ToldBack keeps that the computer called name was told what was forgotten at untold, unless more was since.
+func (s *Store) ToldBack(name, untold string) error {
+	_, err := s.db.Exec(`UPDATE flags SET value = ?, updated_at = ? WHERE name = ? AND value = ?`, toldBack, stamp(time.Now()), goingBack(name), untold)
 	return err
+}
+
+// WentBack keeps that the computer called name, told already, asked again: what it says now is its own. It reports
+// whether that changed.
+func (s *Store) WentBack(name string) (bool, error) {
+	res, err := s.db.Exec(`UPDATE flags SET value = '', updated_at = ? WHERE name = ? AND value = ?`, stamp(time.Now()), goingBack(name), toldBack)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
 // Machines returns the user's computers that run tasks, by name.

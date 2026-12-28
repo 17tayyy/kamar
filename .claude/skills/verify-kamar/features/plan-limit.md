@@ -6,14 +6,13 @@ plan is full, and once the plan frees the same run goes on in its session, in th
 
 ## Sub-features
 
-- `plan-wait` has the task, still running, say «Waiting for the plan until 15:00» on its card in Work and on its page.
+- `plan-wait` has the task, still running, say «Waits for the plan until 15:00» on its card of the board and beside it.
 - `plan-usage` has the plan's usage reach the server as soon as the run is stopped, from the server or a worker.
 - `plan-goes-on` has the same round go on in its session once the plan frees, and the task end done in one round.
 
 ## How to get to it (user POV)
 
-- Work, `/tasks`: the running task's card says it waits for the plan instead of its phase.
-- The task's page, `/tasks/<id>`: an orange chip over its title.
+- The board, `/`: the running task's card says it waits for the plan instead of its phase, and the task beside it too.
 - `get_task` and `list_tasks`: `plan_until` while it waits.
 
 ## Driving it with verify-kamar
@@ -27,10 +26,10 @@ Preconditions:
 
 - **Queue it.** `$V mcp add-limited add_task '{"repo":"demo","task":"Write double.txt [plan-limit]\n\nThe plan runs out halfway.","start":true}'`
   returns its id, `T` (add `"machine":"verify-worker"` and `--worker` to run it on the worker).
-- **It waits.** `$V browse plan-wait goto=/tasks "expect=main::Waiting for the plan until::20" sleep=400 shot=card goto=/tasks/$T "expect=main::Waiting for the plan until" sleep=400 shot=page`;
+- **It waits.** `$V browse plan-wait goto=/ "expect=[data-card=\"$T\"]::Waits for the plan until::20" sleep=400 shot=card "goto=/?work=$T" "wait=[data-work=\"$T\"]" sleep=400 shot=panel`;
   `$V mcp plan-waiting get_task "{\"id\":\"$T\"}"` says `"state":"running"` and `plan_until`, and
   `$V api GET /api/status` (or `kamar status`) has the plan at 100 % of the five-hour window: nothing else starts.
-- **It goes on.** After the wait, `$V browse plan-done goto=/tasks/$T 'expect=section[aria-label="Next"]::Open its draft pull request::120' sleep=400 shot=done`;
+- **It goes on.** After the wait, `$V browse plan-done goto=/ "expect=[data-board-column=ended] [data-card=\"$T\"]::Done::120" sleep=400 shot=done`;
   `$V cli plan-task -- kamar task $T` shows one round, approved. In `$RUN/agent/`, the run after the stopped one has
   `--resume` and `double-<worktree>` in its `args-<n>`, and `prompt-<n>.told` says the plan's usage limit stopped it.
 
@@ -39,4 +38,5 @@ Preconditions:
 - The wait is real: the factory sleeps until the time the double said, so the journey takes that long.
 - The double stops a worktree's first implementing run only once: a task that goes on later is not stopped again.
 - The plan's usage the double reports stays at 100 % until the plan is read again or the seed's time passes, so
-  other tasks queued meanwhile wait for the plan too.
+  other tasks queued meanwhile wait for the plan too. While it holds the queue kamar asks `/usage` every 15 minutes, and the
+  double answers with the lines of `$RUN/usage.txt`, as Claude Code writes them, or 5 % and 10 % without that file.

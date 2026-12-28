@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -32,6 +33,20 @@ const (
 // agent writes, which Why says.
 const FailsChecks = "checks"
 
+// NoteTooLong is why kamar drops a new version of a note too long for the agents to be shown it whole.
+const NoteTooLong = "larga"
+
+// Why kamar does not keep what a task learned for what the user said: the note it changes is one they corrected since the
+// task was given the brain, or it says again what they had forgotten.
+const (
+	UserCorrected = "corregida"
+	UserForgot    = "olvidada"
+)
+
+// Replaced is why a note a task learned is not kept when a proposal on the same note that no task learned, such as a fix
+// or an archive of it, took its place while it waited.
+const Replaced = "replaced"
+
 // LearnedNote is what came of a note a task learned: kept in the brain at Path, dropped for Reason, or waiting for
 // the user on Proposal, Reason saying why; Why is the reviewer's line on it. Stale is when kamar's check of the brain
 // first found a note it kept on its own out of date.
@@ -46,6 +61,9 @@ type LearnedNote struct {
 	Proposal    string    `json:"proposal,omitempty"`
 	At          time.Time `json:"at"`
 	Stale       time.Time `json:"stale,omitzero"`
+	// Unjudged says that it was dropped with nobody judging it not worth keeping, because the brain had a note of its name
+	// or could not take it once the user approved it: when its task ends again it may still go in or be proposed.
+	Unjudged bool `json:"unjudged,omitempty"`
 }
 
 // learnedFlag is the flag that keeps what came of the notes of a task, after its id.
@@ -115,4 +133,27 @@ func (s *Store) AddFixes(of string, fixes ...string) error {
 		return err
 	}
 	return s.SetFlag(fixesFlag+of, string(data))
+}
+
+// LearnedIn is what came of the notes the tasks of ids learned, by task.
+func (s *Store) LearnedIn(ids []string) (map[string][]LearnedNote, error) {
+	type kept struct {
+		task  string
+		notes []LearnedNote
+	}
+	found, err := many(s.read, `SELECT f.name, f.value FROM json_each(?) t CROSS JOIN flags f ON f.name = ? || t.value WHERE f.value != ''`, func(row scanner) (kept, error) {
+		var name, value string
+		if err := row.Scan(&name, &value); err != nil {
+			return kept{}, err
+		}
+		k := kept{task: strings.TrimPrefix(name, learnedFlag)}
+		// One that does not parse is of no use, and Learned leaves it out too.
+		_ = json.Unmarshal([]byte(value), &k.notes)
+		return k, nil
+	}, jsonList(ids), learnedFlag)
+	out := make(map[string][]LearnedNote, len(found))
+	for _, k := range found {
+		out[k.task] = k.notes
+	}
+	return out, err
 }

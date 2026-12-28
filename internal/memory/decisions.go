@@ -6,6 +6,8 @@ import (
 
 	"github.com/17tayyy/wong/memory/graph"
 	"github.com/17tayyy/wong/memory/note"
+
+	"github.com/17tayyy/kamar/internal/memory/lead"
 )
 
 // DecisionNote is a note of kind decision of the brain: what the user decided for a project, where it is kept, and the
@@ -62,18 +64,31 @@ var issueLineRE = regexp.MustCompile(`(?m)^(?:Delete this note once \S+ is close
 // SaysIssue says whether a paragraph of a note is the line that says when it goes, which heads nothing that comes after.
 func SaysIssue(paragraph string) bool { return issueLineRE.MatchString(paragraph) }
 
-// own is a note with only its own words in its body, without those kamar writes the same in many: a decision with only
-// what was decided, and a note kept with its issue without the line that says so.
+var decidedOnRE = regexp.MustCompile(`(?m)^(?:Decided on reviewing|Decidido al repasar) (\S+) \(`)
+
+// DecidedOn are the addresses of the pull requests a note says it was decided on, as package strange writes it. Those it
+// was only confirmed on are not among them.
+func DecidedOn(n *note.Note) []string {
+	var out []string
+	for _, m := range decidedOnRE.FindAllStringSubmatch(n.Body, -1) {
+		out = append(out, m[1])
+	}
+	return out
+}
+
+// own is a note with only its own words, without those kamar writes the same in many: a decision with only what was
+// decided, and a note kept with its issue without the line that says so.
 func own(n graph.Note) graph.Note {
-	body := issueLineRE.ReplaceAllString(n.Body, "")
+	description, body := lead.RE.ReplaceAllString(n.Description, ""), lead.RE.ReplaceAllString(n.Body, "")
+	body = issueLineRE.ReplaceAllString(body, "")
 	if n.Kind == note.Decision {
 		body = pullWordsRE.ReplaceAllString(body, "")
 	}
-	if body == n.Body {
+	if description == n.Description && body == n.Body {
 		return n
 	}
 	bare := *n.Note
-	bare.Body = body
+	bare.Description, bare.Body = description, body
 	return graph.Note{Path: n.Path, Note: &bare}
 }
 

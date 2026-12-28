@@ -48,7 +48,12 @@ type Strange struct {
 	rest     rest
 	soonOnce sync.Once
 	soonC    chan struct{}
-	marks    noteMarks
+	// rewriteC has KeepRewritten look at the notes the user corrected at once.
+	rewriteOnce sync.Once
+	rewriteC    chan struct{}
+	marks       noteMarks
+	// creating are the issues this kamar is creating now, by their proposal and place in it.
+	creating sync.Map
 }
 
 // settings are Claude Code's for Strange's agents: no memory of the user's own.
@@ -82,9 +87,21 @@ func (s *Strange) local() time.Time {
 	return now.Local()
 }
 
+// LeftToReviewer is what came of a note that was not the user's to decide.
+const LeftToReviewer = "left to the reviewer of the notes"
+
 // Decide settles a proposal as the user decided it: the items numbered in keep, counting from 1, run, and the rest
 // do not; with none kept, it is rejected.
 func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool) (store.Proposal, error) {
+	p, err := s.Settle(ctx, id, keep, start)
+	if err != nil {
+		return p, err
+	}
+	return s.CreateIssues(context.WithoutCancel(ctx), p)
+}
+
+// Settle is Decide, with the issues approved left waiting for CreateIssues, which may take long.
+func (s *Strange) Settle(ctx context.Context, id string, keep []int, start bool) (store.Proposal, error) {
 	p, err := s.Store.GetProposal(id)
 	if err != nil {
 		return p, err
@@ -111,18 +128,30 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool)
 	if len(keep) > 0 {
 		state = store.Approved
 	}
-	if err := s.Store.Decide(p.ID, state); err != nil {
-		return p, err
+	// What the user approved is done whether or not they wait for it, as on a phone that loses its connection.
+	ctx = context.WithoutCancel(ctx)
+	if state == store.Rejected {
+		if err := s.Store.Decide(p.ID, state); err != nil {
+			return p, err
+		}
+		p.State = state
+	} else {
+		var at []int
+		for _, n := range keep {
+			at = append(at, n-1)
+		}
+		if p, err = s.Store.Approve(p.ID, at); err != nil {
+			return p, err
+		}
 	}
-	p.State = state
 	written := map[string]bool{}
-	withIssue := map[int]withNote{}
 	var unjudged []store.Item
 	for i := range p.Items {
 		it := &p.Items[i]
 		if left[i] {
+			it.Kept = false
 			unjudged = append(unjudged, *it)
-			it.Outcome = "left to the reviewer of the notes"
+			it.Outcome = LeftToReviewer
 			continue
 		}
 		if it.Kept = slices.Contains(keep, i+1); !it.Kept {
@@ -133,19 +162,9 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool)
 			continue
 		}
 		if it.Kind == store.ItemIssue {
-			var issue string
-			if it.Outcome, it.URL, issue = s.createIssue(ctx, *it); issue == "" {
-				continue
-			}
-			withIssue[i] = withNote{issue: issue}
-			if it.Note != "" {
-				var said string
-				withIssue[i], said = s.keepWithIssue(ctx, *it, issue)
-				it.Outcome += "; " + said
-			}
 			continue
 		}
-		if it.Kind == store.ItemNote && s.proposedAgain(ctx, p, it, withIssue) {
+		if it.Kind == store.ItemNote && s.proposedAgain(ctx, p, it) {
 			continue
 		}
 		it.Outcome, it.TaskID = s.do(ctx, p.ID, *it, start)
@@ -153,22 +172,27 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool)
 			written[it.Path] = true
 		}
 	}
-	if err := s.Store.SetItems(p.ID, p.Items); err != nil {
-		return p, err
+	// The issues stay as the store has them: a retry may have begun to create them by now.
+	for i, it := range p.Items {
+		if it.Kind == store.ItemIssue {
+			continue
+		}
+		if p, _, err = s.Store.ChangeItem(p.ID, i, func(now *store.Item) bool { *now = it; return true }); err != nil {
+			return p, err
+		}
 	}
 	if len(unjudged) == 0 {
 		s.decidedLearned(p)
 	}
-	s.decidedIssues(p.Items, withIssue)
-	s.notesOfIssues(ctx, p, withIssue, unjudged)
+	s.decidedIssues(p.Items, nil)
+	s.notesOfIssues(ctx, p, nil, unjudged)
 	return p, nil
 }
 
 // proposedAgain has the user decide on the defect a note they approve works around, when the issue it was to be kept until
-// closed while it waited, and says whether it did: the note goes then with the issue it proposes. Otherwise it is one to
-// write, kept until another issue of that defect closes when one is open, such as that of one of made, the issues of the
-// same proposal created by their index, or on its own. When Linear cannot say, the note is written as the user approved it.
-func (s *Strange) proposedAgain(ctx context.Context, p store.Proposal, it *store.Item, made map[int]withNote) bool {
+// closed while it waited, and says whether it did: the note goes then with the issue it proposes, or with the one approved
+// along with it. Otherwise it is one to write. When Linear cannot say, the note is written as the user approved it.
+func (s *Strange) proposedAgain(ctx context.Context, p store.Proposal, it *store.Item) bool {
 	closed, err := s.notOpen(ctx, s.toBeUntil(p, *it, p.Items))
 	if err != nil {
 		log.Printf("asking Linear whether the issue the note at %s is kept until is open: %v", notePath(*it), err)
@@ -187,14 +211,15 @@ func (s *Strange) proposedAgain(ctx context.Context, p store.Proposal, it *store
 			if o.Kind != store.ItemIssue || o.Source != t.Source || !s.defectIn(o).same(found) {
 				continue
 			}
-			issue = nil
-			if n, ok := made[i]; ok {
-				open = n.issue
+			if o.Kept && o.Repo == "" {
+				it.Outcome = s.joinIssue(p, i, was, *it)
+				return true
 			}
+			issue = nil
 		}
 	}
 	if issue != nil {
-		j := judged{items: []store.Item{*it}, was: was, judged: true, reason: memory.Defect, issue: issue}
+		j := judged{items: []store.Item{*it}, asked: was, judged: true, reason: memory.Defect, issue: issue}
 		if s.withIssue(ctx, &j, p.Task) {
 			why := cmp.Or(j.why, "its defect is proposed again, with it, on proposal "+j.proposal)
 			it.Outcome = "not written: " + closed[0] + " closed while it waited, and " + why
@@ -208,6 +233,26 @@ func (s *Strange) proposedAgain(ctx context.Context, p store.Proposal, it *store
 		}
 	}
 	return false
+}
+
+// joinIssue has a note the user approved go with the issue at i of the same proposal, still to be created, which fixes what
+// the note works around, and says what came of it. was is the note as it waited.
+func (s *Strange) joinIssue(p store.Proposal, i int, was, it store.Item) string {
+	_, took, err := s.Store.ChangeItem(p.ID, i, func(o *store.Item) bool {
+		if o.Note != "" || o.Made == nil || o.Made.State != store.IssueWaits {
+			return false
+		}
+		o.Shelf, o.Path, o.Sha, o.Note = it.Shelf, it.Path, it.Sha, it.Note
+		return true
+	})
+	if err != nil {
+		return "not written: " + err.Error()
+	}
+	if !took {
+		return fmt.Sprintf("not written: item %d, which fixes what it works around, has its note", i+1)
+	}
+	s.waitsWithIssue(p, was)
+	return fmt.Sprintf("goes with item %d, which fixes what it works around", i+1)
 }
 
 // do carries out an approved item and says what came of it, with the task it made: in the backlog, or queued when
@@ -230,7 +275,13 @@ func (s *Strange) do(ctx context.Context, proposal string, it store.Item, start 
 		if start {
 			state = store.Queued
 		}
-		t, err := s.Store.Add(store.Task{Source: r.Source, Base: base, Text: text, Issue: it.Issue, Gates: gates.Parse(r.Gates), WantsPR: it.PR, Proposal: proposal,
+		issue, left := it.Issue, ""
+		if s.Store.IsOwn(issue) {
+			// It would pass for Linear's: an issue of kamar's own makes its task itself.
+			left = "; it does not name " + issue + ", as kamar keeps an issue of its own called so"
+			issue = ""
+		}
+		t, err := s.Store.Add(store.Task{Source: r.Source, Base: base, Text: text, Issue: issue, Gates: gates.Parse(r.Gates), WantsPR: it.PR, Proposal: proposal,
 			Machine: s.Store.HomeOf(s.Config.Get().Machine, r.Source), Placed: true, State: state})
 		if err != nil {
 			return "not made: " + err.Error(), ""
@@ -244,9 +295,9 @@ func (s *Strange) do(ctx context.Context, proposal string, it store.Item, start 
 				}
 				said += "; other work touches the files it names: " + strings.Join(lines, "; ")
 			}
-			return said, t.ID
+			return said + left, t.ID
 		}
-		return "put in the backlog as task " + t.ID + ", which the user starts when they want", t.ID
+		return "put in the backlog as task " + t.ID + ", which the user starts when they want" + left, t.ID
 	case store.ItemStop:
 		by, ok := store.StopperOf(ctx)
 		if !ok {
