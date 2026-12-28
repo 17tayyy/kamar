@@ -675,14 +675,14 @@ func TestASecretKamarCutIsToldOnceUntilTheUserTakesItOff(t *testing.T) {
 	if err := k.s.Store.RaiseReadyLeaks(listSource, "api", []secretproxy.Leak{{Name: "BILLING_KEY", Host: "paste.example.org", At: now}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := k.look(ps, now.Add(7*time.Minute)); len(got) != 1 || got[0].URL != "/settings/repos/"+url.PathEscape(listSource)+"/secrets" || !strings.Contains(got[0].Body, "La mandó la preparación del repositorio") {
+	if got := k.look(ps, now.Add(7*time.Minute)); len(got) != 1 || got[0].URL != "/?settings=projects&settings-repo="+url.QueryEscape(listSource)+"#opt-keys" || !strings.Contains(got[0].Body, "La mandó la preparación del repositorio") {
 		t.Errorf("one the setup sent told %+v", got)
 	}
 	// Another of the same name is told by its own address, as the name alone says neither.
 	if err := k.s.Store.RaiseReadyLeaks("https://github.com/other/api", "api", []secretproxy.Leak{{Name: "BILLING_KEY", Host: "paste.example.org", At: now}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := k.look(ps, now.Add(8*time.Minute)); len(got) != 1 || got[0].URL != "/settings/repos/https:%2F%2Fgithub.com%2Fother%2Fapi/secrets" {
+	if got := k.look(ps, now.Add(8*time.Minute)); len(got) != 1 || got[0].URL != "/?settings=projects&settings-repo=https%3A%2F%2Fgithub.com%2Fother%2Fapi#opt-keys" {
 		t.Errorf("one of another repository of that name told %+v", got)
 	}
 }
