@@ -3,8 +3,6 @@
 export const en = {
   "pages.version": "Version {n}",
   "pages.latest": "latest",
-  "pages.whole": "Open full screen",
-  "pages.close": "Close the page",
   "pages.comments": "Comments",
   "pages.noComments": "No comments yet.",
   "pages.spot": "Where (optional): point at it, or name it",
@@ -23,8 +21,6 @@ export const en = {
 export const es: Record<keyof typeof en, string> = {
   "pages.version": "Versión {n}",
   "pages.latest": "última",
-  "pages.whole": "Abrir a pantalla completa",
-  "pages.close": "Cerrar la página",
   "pages.comments": "Comentarios",
   "pages.noComments": "Aún no hay comentarios.",
   "pages.spot": "Dónde (opcional): señálalo o nómbralo",

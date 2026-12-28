@@ -1,10 +1,9 @@
-import { Crosshair, Maximize2, X } from "lucide-react";
+import { Crosshair } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { field, focus, iconButton, mainButton, plainButton } from "~/app/look";
+import { field, focus, mainButton, plainButton } from "~/app/look";
 import { api, useData } from "~/data/api";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
-import { navigate } from "~/router";
 
 export interface Page {
   id: string;
@@ -42,9 +41,7 @@ export function sealEnds(frame: string): number {
 }
 
 // PageView is a page an agent published, in a sandboxed frame of its own, with its versions and the user's comments.
-// beside says it is in the panel of a conversation shown beside another, whose button that closes the split takes the
-// top right.
-export function PageView({ id, onClose, whole, beside }: { id: string; onClose?: () => void; whole?: boolean; beside?: boolean }) {
+export function PageView({ id }: { id: string }) {
   const loaded = useData<Whole>(`/pages/${id}`);
   const [picked, setPicked] = useState(0);
   const [spot, setSpot] = useState("");
@@ -107,7 +104,7 @@ export function PageView({ id, onClose, whole, beside }: { id: string; onClose?:
   };
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-slot="page-view">
-      <header className={cn("flex h-12 shrink-0 items-center gap-2 border-app-line border-b px-5 phone:px-4", beside && "pe-12")}>
+      <header className="flex h-12 shrink-0 items-center gap-2 border-app-line border-b px-5 phone:px-4">
         <h2 className="min-w-0 flex-1 truncate font-semibold text-app phone:text-app-touch">{w.page.title}</h2>
         <select
           aria-label={t("pages.version", { n: shown.version })}
@@ -122,16 +119,6 @@ export function PageView({ id, onClose, whole, beside }: { id: string; onClose?:
             </option>
           ))}
         </select>
-        {!whole && (
-          <button aria-label={t("pages.whole")} className={cn(iconButton, focus)} onClick={() => navigate(`/pages/${id}`)} title={t("pages.whole")} type="button">
-            <Maximize2 />
-          </button>
-        )}
-        {onClose && (
-          <button aria-label={t("pages.close")} className={cn(iconButton, focus)} onClick={onClose} title={t("pages.close")} type="button">
-            <X />
-          </button>
-        )}
       </header>
       <iframe
         className="min-h-0 w-full flex-1 border-0 bg-white"

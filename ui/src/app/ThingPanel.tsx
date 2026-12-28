@@ -103,7 +103,7 @@ export function ThingPanel({ id, failed, beside: { page, known, at: place, list,
               {t("history.whole")}
             </a>
           )}
-          <PageView id={rest} key={rest} whole />
+          <PageView id={rest} key={rest} />
         </>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto">

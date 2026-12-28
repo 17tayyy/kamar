@@ -41,7 +41,7 @@ import {
   toolKind,
   toolSubject,
   turnOf,
-  type ChatEvent,
+  type LogEvent,
   type LogStep,
   type RoundEnd,
   type ToolKind,
@@ -62,7 +62,7 @@ interface TaskMessage {
 const page = 60;
 
 interface Log {
-  steps: { name: string; from: number; size: number; events: ChatEvent[] }[];
+  steps: { name: string; from: number; size: number; events: LogEvent[] }[];
 }
 
 // useLog follows what the agents of a task did: what the app has of it already, then what came since it read last, when kamar says the agent did something
