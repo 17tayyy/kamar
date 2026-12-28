@@ -61,9 +61,14 @@ format.
 
 ## Whether the notes serve
 
-`get_metrics`, asked for the brain, says whether the notes serve, by shelf: those most tasks received, in the
-block their prompt began with or as they touched a file; those no task received in `note_use.unused_weeks` (4)
-weeks; the reviewer's findings that repeat a note their task had received, as the reviewer says or scoring
+The app's Brain page can list the notes by how they serve, and Performance leads there. "The most useful" has
+those that helped a task, by how many they helped; "Not used", those no task received in
+`note_use.unused_weeks` (4) weeks and those given to `note_use.ignored_after` (3) tasks or more that helped
+none; and "Failing", those that confused a task or that its reviewer had to repeat, with which task and why.
+
+`get_metrics`, asked for the brain, has the detail by shelf: those most tasks received, in the block their
+prompt began with or as they touched a file; those no task received in `note_use.unused_weeks` (4) weeks; the
+reviewer's findings that repeat a note their task had received, as the reviewer says or scoring
 `note_use.repeat_score` (100) for the finding's file and words, a sign that a rule should block it; and how
 the notes your sessions read reached them: with your message, on touching a file, searching or from the index.
 A session keeps only which notes it read and how, never what you said. Only [the librarian](#the-librarian)
@@ -72,8 +77,8 @@ archives on its own.
 Each note has a utility, kept by kamar's server: how many tasks were given it, how many times your sessions
 read it, and how many tasks said, as they ended, that it helped, went unused or confused them, or whose
 reviewer found it repeated. Each mark weighs half after `note_use.half_life_weeks` (8) weeks. The app shows it
-on each note and `read_note` gives it; `get_metrics` lists the notes that serve best, those that confused a
-task, and those given to `note_use.ignored_after` (3) tasks or more that helped none of them, even if your
+on each note and `read_note` gives it; `get_metrics` also lists the notes that serve best, those that confused
+a task, and those given to `note_use.ignored_after` (3) tasks or more that helped none of them, even if your
 sessions read them, but for those newer than `note_use.unused_weeks` (4) weeks and those only for your
 sessions. The search moves each note by its utility, at most `note_use.search_weight` (0.2) of its score, or
 not at all with `note_use.search_off: true`; your computers keep the latest utilities at each session's end. A

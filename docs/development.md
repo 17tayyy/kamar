@@ -45,7 +45,9 @@ prereleases and deletes the older ones with their tags; they are not releases, a
 the latest release, never takes them. It is on the repository's Releases page, or with the GitHub CLI:
 
 ```sh
-gh release download build-<version> --pattern 'kamar-*.zip' unzip kamar-<version>.zip sha256sum -c SHA256SUMS
+gh release download build-<version> --pattern 'kamar-*.zip'
+unzip kamar-<version>.zip
+sha256sum -c SHA256SUMS
 chmod +x kamar-linux-amd64 dist/*
 ```
 
