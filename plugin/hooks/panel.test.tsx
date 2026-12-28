@@ -197,6 +197,25 @@ test('Now shows what waits with the answer right there, then what runs and the P
   await ui.unmount()
 })
 
+test('each mark of the panel is a letter on the terminal and a drawing elsewhere', async ($, on) => {
+  const { clock } = world(on)
+  await $.session.start(start)
+  await clock.settle()
+  // What waits, what runs, the three pull requests, and what was done with its chevron; minimized, what waits.
+  for (const { placement, marks } of [
+    { placement: 'dock', marks: ['!', '!', '◐', '◐', '⎇', '⎇', '⎇', '✓', '›'] },
+    { placement: 'widget', marks: ['!'] },
+  ] as const) {
+    for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
+      const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, placement }, surface })
+      const letters = (await ui.findAll({ type: 'Text' })).map(t => t.text).filter(t => /^[○◐✓!✕–⎇›⌄]$/.test(t))
+      expect(letters).toEqual(surface === 'terminal' ? [...marks] : [])
+      expect((await ui.findAll({ type: 'Svg' })).length).toBe(surface === 'terminal' ? 0 : marks.length)
+      await ui.unmount()
+    }
+  }
+})
+
 test('the PRs list the three newest, and all of them on asking', async ($, on) => {
   const { seen, clock } = world(on)
   await $.session.start(start)

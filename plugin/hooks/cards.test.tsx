@@ -270,6 +270,39 @@ test('under the line of a folded group goes the card or the line of each of its 
   }
 })
 
+test('each mark of the cards is a letter on the terminal and a drawing elsewhere', async ($, on) => {
+  const tasks: Record<string, object> = {
+    done: { id: 'done', state: 'done', task: 'Fix the pager', repo: 'api' },
+    waiting: { id: 'waiting', state: 'waiting', task: 'Fix the docs', repo: 'web', question: 'Which ones?' },
+    failed: { id: 'failed', state: 'failed', task: 'Fix the feed', repo: 'blog' },
+    running: { id: 'running', state: 'running', task: 'Fix the cache', repo: 'api', phase: 'work', round: 1 },
+  }
+  const { clock } = world(on, { get_task: args => tasks[String(args.id)] })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const read = (id: string) => call('get_task', { id }, tasks[id])
+  const cases = [
+    { drawn: read('done'), marks: [['✓', 'success']] },
+    { drawn: read('waiting'), marks: [['!', 'warning']] },
+    { drawn: read('failed'), marks: [['✕', 'error']] },
+    // The running task's own mark, then those of its five steps.
+    { drawn: read('running'), marks: [['◐', 'claude'], ['✓', 'success'], ['◐', 'claude'], ['○', 'subtle'], ['○', 'subtle'], ['○', 'subtle']] },
+    { drawn: call('get_pull', { number: 7 }, { pull: 'acme/api#7', title: 'Keep the page', state: 'open' }), marks: [['⎇', 'success']] },
+    { drawn: call('status', {}, { waiting_for_user: [{ id: 'a' }], running: [] }), marks: [['!', 'warning']] },
+    { drawn: call('list_pulls', {}, []), marks: [['✓', 'success']] },
+    { drawn: group([read('done'), read('waiting')]), marks: [['✓', 'success'], ['!', 'warning']] },
+  ]
+  for (const { drawn, marks } of cases) {
+    for (const surface of SURFACES) {
+      const ui = await $.ui.mount({ ...drawn, surface })
+      await clock.settle()
+      const letters = (await ui.findAll({ type: 'Text' })).filter(t => /^[○◐✓!✕–⎇]$/.test(t.text)).map(t => [t.text, t.props.color])
+      expect(letters).toEqual(surface === 'terminal' ? marks : [])
+      expect((await ui.findAll({ type: 'Svg' })).length).toBe(surface === 'terminal' ? 0 : marks.length)
+      await ui.unmount()
+    }
+  }
+})
+
 test('unfolded, a group leaves the cards to the rows of its calls', async ($, on) => {
   engineRow(on)
   const { seen, clock } = world(on, { get_task: () => ({ id: 't1', state: 'done', task: 'Fix the pager', repo: 'api' }) })

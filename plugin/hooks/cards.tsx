@@ -225,6 +225,16 @@ export async function startNow($: EngineInterface, id: string, server: string): 
   await readTask($, id, server)
 }
 
+// drawable is a surface's table with no Svg on the terminal, which draws nothing for one: the engine fills each table
+// with the elements of every surface, so the table alone does not say it.
+export function drawable(ui: ElementTable, surface: RenderSurface): ElementTable {
+  if (surface !== 'terminal' || !('Svg' in ui)) {
+    return ui
+  }
+  const { Svg: _, ...rest } = ui
+  return rest as ElementTable<'terminal'>
+}
+
 // The marks of a task's state, and of a pull request, drawn as an Svg where the surface has one and as a letter on the
 // terminal.
 type Mark = 'queued' | 'running' | 'done' | 'waiting' | 'stopped' | 'cancelled' | 'pull'
