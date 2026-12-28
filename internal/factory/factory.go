@@ -416,6 +416,9 @@ type Report struct {
 	// Scan is what kamar found in the branch the last time it checked it before pushing it, for its pull request to
 	// say: see CheckPatch.
 	Scan *PatchScan `json:",omitempty"`
+	// Weakened is what the branch takes away from its tests, as CheckTests found it once its last round ended, for
+	// its pull request, its review and automerge to say.
+	Weakened *Weakened `json:",omitempty"`
 	// Closing is the decision on what kamar does with the error a report investigates, as its agent last gave it,
 	// until the report is approved and it becomes the task's Decision; Closed is what kamar did once the user picked,
 	// and ClosedFailed what of it failed, when part of it went and part did not.

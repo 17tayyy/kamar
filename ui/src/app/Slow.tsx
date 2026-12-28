@@ -46,12 +46,15 @@ function lackOf({ lacked, repo = "" }: SlowWork): string {
   return lacked.code === "off" ? t("perf.slow.offIn", { repo: shortRepo(repo) }) : lower(missOf(lacked));
 }
 
-// lackKey is the group of a pull request by what it lacked: those of a repository that merges none go by it, and a path or
-// a number of lines is of each.
+// ofEach are what a pull request lacks with a detail that is only its own: a path, a number of lines or a test.
+const ofEach = ["protected", "size", "tests"] as const;
+
+// lackKey is the group of a pull request by what it lacked: those of a repository that merges none go by it, and those of
+// ofEach by what they lacked alone.
 function lackKey({ lacked, repo = "" }: SlowWork): string {
   if (!lacked) return "unknown";
   if (lacked.code === "off") return "off " + repo;
-  return lacked.code === "protected" || lacked.code === "size" ? lacked.code : `${lacked.code} ${lacked.detail ?? ""}`;
+  return ofEach.find((code) => code === lacked.code) ?? `${lacked.code} ${lacked.detail ?? ""}`;
 }
 
 const failOf = (w: SlowWork) => whyWords(w.why) || t("perf.slow.other");
@@ -105,7 +108,8 @@ function whyOf({ row, works }: SlowRow, off?: boolean): string {
         .map(([key, of]) => {
           const [first] = of;
           if (first.lacked?.code === "off") return t("perf.slow.offAt", { n: of.length, repo: shortRepo(first.repo ?? "") });
-          return each(of.length, of.length > 1 && (key === "protected" || key === "size") ? t(`perf.slow.${key}`) : lackOf(first));
+          const shared = ofEach.find((code) => code === key);
+          return each(of.length, of.length > 1 && shared ? t(`perf.slow.${shared}`) : lackOf(first));
         })
         .join(" · ");
     case "failed":

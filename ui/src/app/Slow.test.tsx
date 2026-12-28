@@ -423,6 +423,14 @@ test("with merging alone off in all that is shown the row says so, and one work 
   expect(owns("pulls")).toEqual(["it is off in shop"]);
 });
 
+test("the pull requests that weaken tests are one reason, and each says which", async () => {
+  const weakens = (id: string, detail: string) => work(id, { lacked: { code: "tests", detail } });
+  answers["/performance"] = performance([{ row: "pulls", works: [weakens("p1", "test removed: cart_test.go: TestAdd"), weakens("p2", "test file deleted: sum.test.ts")] }]);
+  await open(page + "?slow=pulls");
+  expect(says("pulls", "why")).toBe("In 2, it weakens tests");
+  expect(owns("pulls")).toEqual(["it weakens tests: test removed: cart_test.go: TestAdd", "it weakens tests: test file deleted: sum.test.ts"]);
+});
+
 test("on a phone what is of each work goes under its title with its project, and the cost is left out", async () => {
   phone = true;
   await open(page + "?slow=user");
