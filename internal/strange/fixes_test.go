@@ -348,6 +348,34 @@ func TestADefectWhoseNoteIsNotWorthKeepingProposesItsIssueAlone(t *testing.T) {
 	}
 }
 
+func TestADefectItsReviewerDeniesIsNotProposedWhateverDropsItsNote(t *testing.T) {
+	state := strings.NewReplacer("Look at the provider for what went out.", "The fix is sin desplegar.", `"file:api/log.go"`, "").Replace(sentIsQueued)
+	for _, c := range []struct{ name, note, reason, outcome string }{
+		{"a note of how work stands", state, "falsa", memory.Stated},
+		{"a note the user had forgotten", sentIsQueued, "obsoleta", store.UserForgot},
+	} {
+		for _, reason := range []string{c.reason, "ya-en-docs"} {
+			t.Run(c.name+", "+reason, func(t *testing.T) {
+				s, _, _ := withDefects(t, "OPS")
+				if c.outcome == store.UserForgot {
+					putNote(t, s.Store, sentPath, strings.ReplaceAll(logNote, "log-notes", "sent-is-queued"))
+					if _, _, err := s.ForgetNote("phone", sentPath); err != nil {
+						t.Fatal(err)
+					}
+				}
+				task := ends(t, s, learnedReport(c.note, `{"name":"sent-is-queued","keep":false,"reason":"`+reason+`","why":"log.go says so."}`))
+				if n := learnedOf(t, s, task.ID)["sent-is-queued"]; n.Outcome != store.NoteDropped || n.Reason != c.outcome {
+					t.Fatalf("what came of the note = %+v", n)
+				}
+				ps, _ := s.Store.Proposals("", true, 10)
+				if proposed := len(ps) == 1; proposed != (reason == "ya-en-docs") {
+					t.Errorf("what waits = %+v", ps)
+				}
+			})
+		}
+	}
+}
+
 func TestANoteWhoseIssueLinearDoesNotTakeIsKeptOnceItIsTriedAgain(t *testing.T) {
 	s, _, _ := withDefects(t, "OPS")
 	task := ends(t, s, learnedReport(sentIsQueued, agreeSent))

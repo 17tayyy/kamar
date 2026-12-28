@@ -167,9 +167,12 @@ func (s *Strange) linkShelf(ctx context.Context, source, shelf string) {
 	}
 }
 
-// noIssueAfter are why a note is dropped that leave its defect without an issue: there is none, the user says otherwise, or
-// the note the brain has was seen to already.
-var noIssueAfter = []string{"falsa", "obsoleta", store.UserCorrected, inBrainAlready}
+// noIssueAfter are why a note is dropped that leave its defect without an issue: the user says otherwise, or the note the
+// brain has was seen to already. noDefect are those of its reviewer that deny the defect too, whatever drops the note.
+var (
+	noIssueAfter = []string{store.UserCorrected, inBrainAlready}
+	noDefect     = []string{"falsa", "obsoleta"}
+)
 
 // Learned settles the notes a task learned: each is written, dropped, or put on the task's one proposal, a defect of the
 // code as the issue that fixes it, with its note. What the user corrected or had forgotten holds over all of it.
@@ -513,7 +516,8 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 				wait()
 			}
 		}
-		if withIssue && ln.Outcome == store.NoteDropped && waiting == "" && !slices.Contains(noIssueAfter, ln.Reason) {
+		denies := judged && !v.Keep && slices.Contains(noDefect, v.Reason)
+		if withIssue && ln.Outcome == store.NoteDropped && waiting == "" && !denies && !slices.Contains(noIssueAfter, ln.Reason) {
 			it.Note, it.Path, it.Sha = "", "", ""
 			alone = append(alone, func() {
 				if !slices.ContainsFunc(issues, func(o store.Item) bool { return s.defectIn(o).same(found) }) {
