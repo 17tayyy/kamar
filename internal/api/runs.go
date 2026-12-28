@@ -21,7 +21,8 @@ import (
 )
 
 // part is one step of what an agent or Strange does: what it says, or a tool it uses and on what.
-// A delta is a piece of text as it is written, which the apps show until the whole text comes.
+// A delta is a piece of text as it is written, which the apps show until the whole text comes; that of a task's agent
+// comes without its text, which is in the run's log.
 type part struct {
 	Task         string         `json:"task,omitempty"`
 	Conversation string         `json:"conversation,omitempty"`

@@ -158,6 +158,8 @@ type Server struct {
 	chatTurns map[string]*sync.Mutex
 	// merges are the locks of the repositories the user merges in, by name.
 	merges sync.Map
+	// writes is when the apps were last told that the agent of each task is writing, by task.
+	writes sync.Map
 	// tidies are the orders to tidy a conversation's worktree that are not over, by conversation.
 	tidies map[string]tidies
 	drafts drafts
@@ -758,9 +760,18 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// Agent publishes what a running agent of a task does.
+// Agent publishes what a running agent of a task does. Of what it is writing it only says that it writes, once a second
+// at most: the apps that show it read it from its log, and the rest have no use for it.
 func (s *Server) Agent(task string, e agent.Event) {
 	for _, p := range parts(e) {
+		if p.Kind == "delta" {
+			now := time.Now()
+			if last, ok := s.writes.Load(task); ok && now.Sub(last.(time.Time)) < time.Second {
+				continue
+			}
+			s.writes.Store(task, now)
+			p.Text = ""
+		}
 		p.Task = task
 		s.Hub.Publish(Event{Type: "agent", Data: p})
 	}
