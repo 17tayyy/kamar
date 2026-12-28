@@ -34,9 +34,6 @@ func Guard(id string) string { return "/guards?open=" + id }
 // Proposal is something kamar proposes, for the user to decide it.
 func Proposal(id string) string { return "/?work=wait:proposal:" + id }
 
-// Board is where all that waits for the user is.
-func Board() string { return "/" }
-
 // Yesterday is what ended the day before, which the summary of the morning tells of.
 func Yesterday() string { return "/tasks?day=yesterday" }
 

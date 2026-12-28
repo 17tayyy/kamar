@@ -22,7 +22,6 @@ var written = map[string]string{
 	"Page":        Page("p1"),
 	"Guard":       Guard("g1"),
 	"Proposal":    Proposal("7"),
-	"Board":       Board(),
 	"Yesterday":   Yesterday(),
 	"NextRelease": NextRelease(),
 	"Notices":     Notices(),
@@ -65,7 +64,7 @@ func TestTheAppIsToldOfEveryAddress(t *testing.T) {
 func TestOf(t *testing.T) {
 	for _, c := range [][3]string{
 		{"https://kamar.example.org", Task("t1"), "https://kamar.example.org/tasks/t1"},
-		{" https://kamar.example.org/ ", Board(), "https://kamar.example.org/"},
+		{" https://kamar.example.org/ ", "/", "https://kamar.example.org/"},
 		{"", Task("t1"), ""},
 		{" ", Task("t1"), ""},
 	} {

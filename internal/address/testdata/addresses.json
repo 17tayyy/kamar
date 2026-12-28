@@ -4,7 +4,6 @@
   "Page": "/pages/p1",
   "Guard": "/guards?open=g1",
   "Proposal": "/?work=wait:proposal:7",
-  "Board": "/",
   "Yesterday": "/tasks?day=yesterday",
   "NextRelease": "/tasks?filter=to_release",
   "Notices": "/?settings=notices",
