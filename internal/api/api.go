@@ -524,22 +524,6 @@ func guard(h http.HandlerFunc) http.Handler {
 	})
 }
 
-// guardAudio is guard for a recording: it takes audio, which a page of another site cannot send either without the
-// browser asking kamar first.
-func guardAudio(h http.HandlerFunc) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "audio/") && !strings.HasPrefix(ct, "video/webm") {
-			fail(w, http.StatusUnsupportedMediaType, errors.New("send the recording as audio, such as audio/webm"))
-			return
-		}
-		if !fromHere(r) {
-			fail(w, http.StatusForbidden, errors.New("this request comes from another site"))
-			return
-		}
-		h(w, r)
-	})
-}
-
 // fromHere says whether a request comes from kamar's own pages: it names no origin, or kamar's, as the browser
 // reached it, directly or through a proxy on this machine that serves kamar over HTTPS, such as tailscale serve.
 func fromHere(r *http.Request) bool {
