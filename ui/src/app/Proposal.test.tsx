@@ -206,11 +206,13 @@ test("what a task learned to fix is accepted item by item, with the note that go
     { kind: "task", repo: "acme/shop", task: "Add a lint for loose retries\n\nIts text" },
     { kind: "task", repo: "acme/shop", task: "Add a test of the queue" },
   ];
-  answers["/proposals/p1"] = proposal({ task: "t1", items: fixes });
+  answers["/proposals/p1"] = proposal({ task: "t1", why: "What task t1 learned", items: fixes });
   await open("/?work=wait:proposal:p1");
   expect(all("h2").map((h) => h.textContent)).toContain("3 things to fix");
   expect(all("[data-where]").map((w) => w.textContent)).toEqual(["Linear · OPS", "Work that adds a check", "Work that adds a check"]);
   expect(all("[data-note]").map((n) => n.textContent)).toEqual(["Your agents get a note that works around it until the issue is closed."]);
+  expect(document.body.textContent).not.toContain("What task t1 learned");
+  expect(all("[data-issue]")[2].querySelector("[data-unfold]")).toBeNull();
   await press("[data-unfold-note]");
   expect($("[data-note] strong")!.textContent).toBe("queued");
   expect($("[data-note]")!.textContent).not.toContain("name:");
@@ -230,8 +232,8 @@ test("what a task learned to fix is accepted item by item, with the note that go
   answers["/proposals/p1"] = done;
   await act(async () => answer(Response.json(done)));
   await settle(50);
-  expect($("[data-stands]")!.textContent).toBe("1 created · 1 queued");
-  expect($('[data-queued="t2"]')!.textContent).toBe("Queued: see the work");
+  expect($("[data-stands]")!.textContent).toBe("1 created · 1 in the backlog");
+  expect($('[data-queued="t2"]')!.textContent).toBe("In the backlog: see the work");
 });
 
 test("going through what waits, deciding passes to the next and a notice says what came of the issues", async () => {

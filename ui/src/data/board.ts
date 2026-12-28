@@ -95,6 +95,8 @@ export interface BoardWait extends BoardCard {
   pull?: BoardPull;
   decisions?: PullQuestions;
   proposal?: string;
+  // more is how many things a proposal has beside the one its title says.
+  more?: number;
   setup?: string;
 }
 

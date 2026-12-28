@@ -146,7 +146,9 @@ type boardWait struct {
 	Pull      *boardPull     `json:"pull,omitempty"`
 	Decisions *pullQuestions `json:"decisions,omitempty"`
 	Proposal  string         `json:"proposal,omitempty"`
-	Setup     string         `json:"setup,omitempty"`
+	// More is how many things a proposal has beside the one its title says.
+	More  int    `json:"more,omitempty"`
+	Setup string `json:"setup,omitempty"`
 }
 
 // boardOption is an option of a question, by the number answer_task takes.
@@ -674,8 +676,8 @@ func (b boardReads) wait(in inboxReads, w wait) boardWait {
 			if it.Kind == store.ItemNote {
 				continue
 			}
-			if c.Repo = it.repo; it.task != "" {
-				c.Title = firstLine(it.task, 120)
+			if c.Repo = it.repo; it.says != "" {
+				c.Title, c.More = firstLine(it.says, 120), len(p.Items)-1
 			}
 			break
 		}

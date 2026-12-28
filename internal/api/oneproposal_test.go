@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -32,5 +33,26 @@ func TestTheOneProposalOfATaskListsOnlyWhatTheUserDecides(t *testing.T) {
 	}
 	if h := proposalNews(k.s.forUser(p)); h.Count != 1 {
 		t.Errorf("the notice says %d items wait", h.Count)
+	}
+}
+
+func TestTheCardOfWhatATaskLearnedSaysWhatItProposesAndWhere(t *testing.T) {
+	k := setupLists(t)
+	issue := store.Item{Kind: store.ItemIssue, Source: listSource, Title: "Mark a message sent once it is", Team: "OPS"}
+	check := store.Item{Kind: store.ItemTask, Source: listSource, Repo: "acme/api", Task: "Add a lint for loose retries\n\nIts text"}
+	for _, p := range []store.Proposal{
+		{Task: "00000001", Why: "What it learned", Items: []store.Item{issue}},
+		{Task: "00000002", Why: "What it learned", Items: []store.Item{check, issue}},
+	} {
+		if _, err := k.s.Store.Propose(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	says := func(c boardWait) string { return fmt.Sprintf("%s:%s:%s:+%d", c.Kind, c.Repo, c.Title, c.More) }
+	got := titles(k.board("").Waiting, says)
+	for _, want := range []string{"proposal:acme/api:Mark a message sent once it is:+0", "proposal:acme/api:Add a lint for loose retries:+1"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("what waits is %s, without %s", got, want)
+		}
 	}
 }

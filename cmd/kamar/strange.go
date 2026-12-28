@@ -204,7 +204,11 @@ func showProposals(out io.Writer, ps []store.Proposal) {
 	for _, p := range ps {
 		card(out, p)
 		if p.State == store.Pending {
-			fmt.Fprintf(out, "from conversation %s; kamar approve %s [items], or kamar reject %s\n", p.Conversation, p.ID, p.ID)
+			from := "conversation " + p.Conversation
+			if p.Conversation == "" {
+				from = "task " + p.Task
+			}
+			fmt.Fprintf(out, "from %s; kamar approve %s [items], or kamar reject %s\n", from, p.ID, p.ID)
 			continue
 		}
 		fmt.Fprintf(out, "%s %s:\n", p.State, p.Decided.Local().Format("Mon 2 Jan 15:04"))

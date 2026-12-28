@@ -110,7 +110,7 @@ export function ProposalPanel({ p, full, reviewing, done, open }: Props) {
         <span>{ago(p.created)}</span>
       </Meta>
       <Stands p={p} open={open} />
-      {!issues && <Markdown className={prose} text={p.why} />}
+      {!decides && <Markdown className={prose} text={p.why} />}
       {pending && decides && anyone.length > 0 && (
         <p className="mb-3 flex gap-2 rounded-app-card bg-app-amber-soft px-3.5 py-2.5 text-app-amber" data-public={anyone.join(",")} role="note">
           <Globe className="mt-0.5 size-3.5 shrink-0" />
@@ -160,7 +160,8 @@ function ItemRow({ p, item, pick, retry }: RowProps) {
   const [unfolded, setUnfolded] = useState(false);
   const [noted, setNoted] = useState(false);
   const title = unmarked(item.title || item.task?.split("\n")[0] || item.path || item.target || "");
-  const text = item.kind === "issue" ? item.body : item.task || item.note;
+  // The first line of a task is its title, above.
+  const text = item.kind === "issue" ? item.body : item.task ? item.task.split("\n").slice(1).join("\n").trim() : item.note;
   const withNote = item.kind === "issue" && item.note;
   return (
     <li className={cn(box, "px-3.5 py-3", pick && !pick.on && "opacity-60")} data-issue={item.made?.state ?? (p.state === "pending" ? "asked" : "left")}>
