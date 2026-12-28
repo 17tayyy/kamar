@@ -1,5 +1,5 @@
 // readme.mjs makes the README's pictures and its recording in docs/assets, from the built app and the answers of
-// readme-data.mjs, with no kamar running. verify-kamar readme runs it; see features/readme.md.
+// readme-data.mjs, with no kamar running. verify-kamar readme runs it; see features/readme-pictures.md.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
