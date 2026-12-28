@@ -24,12 +24,13 @@ type DecisionNote struct {
 }
 
 // Overruled are the decisions of the shelves a project shares with others that a decision of its own, on the first of
-// shelves, takes the place of for its repositories, by path. The others that read those shelves still go by them.
-func Overruled(files []store.BrainFile, shelves []string) map[string]bool {
+// shelves, takes the place of for its repositories, by path, with the name of the one that does. The others that read
+// those shelves still go by them.
+func Overruled(files []store.BrainFile, shelves []string) map[string]string {
 	if len(shelves) < 2 {
 		return nil
 	}
-	replaced := map[string]bool{}
+	replaced := map[string]string{}
 	shared := map[string][]string{}
 	for _, f := range files {
 		shelf, archived := ShelfOf(f.Path)
@@ -46,13 +47,15 @@ func Overruled(files []store.BrainFile, shelves []string) map[string]bool {
 			continue
 		}
 		for _, name := range n.Supersedes {
-			replaced[strings.ToLower(name)] = true
+			replaced[strings.ToLower(name)] = n.Name
 		}
 	}
-	out := map[string]bool{}
+	out := map[string]string{}
 	for p, names := range shared {
-		if slices.ContainsFunc(names, func(name string) bool { return replaced[name] }) {
-			out[p] = true
+		for _, name := range names {
+			if by := replaced[name]; by != "" {
+				out[p] = by
+			}
 		}
 	}
 	return out
@@ -69,7 +72,7 @@ func (b Brain) Decisions(shelves []string) []DecisionNote {
 	var out []DecisionNote
 	for _, f := range files {
 		shelf, archived := ShelfOf(f.Path)
-		if archived || !IsNote(f.Path) || !slices.Contains(shelves, shelf) || overruled[f.Path] {
+		if archived || !IsNote(f.Path) || !slices.Contains(shelves, shelf) || overruled[f.Path] != "" {
 			continue
 		}
 		if d, ok := DecisionOf(f.Path, f.Content); ok {

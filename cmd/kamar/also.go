@@ -20,21 +20,28 @@ import (
 
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/store"
 )
 
 // maxCursorContext is the most Cursor takes from a hook: it drops any longer context whole.
 const maxCursorContext = 10000
 
-// sharedRepos are the shelves the linked repositories of reg read besides their project's, as the also of the brain's
-// remotes.yaml says: a registry for each, with the folders of the repositories that read it, for the hooks to answer
-// with its notes as they do with a project's.
-func sharedRepos(ctx context.Context, brain string, reg repos.Registry) []repos.Registry {
+// sharedShelf is a shelf the linked repositories of a project read besides the project's, with their folders on it, for
+// the hooks to answer with its notes as they do with a project's.
+type sharedShelf struct {
+	project, shelf string
+	repos          repos.Registry
+}
+
+// sharedRepos are the shelves the linked repositories of reg share with others, as the also of the brain's
+// remotes.yaml says, by the project of those that read each.
+func sharedRepos(ctx context.Context, brain string, reg repos.Registry) []sharedShelf {
 	content, err := os.ReadFile(filepath.Join(brain, memory.RemotesFile))
 	if err != nil {
 		return nil
 	}
 	projects := memory.Sharing(content)
-	var out []repos.Registry
+	var out []sharedShelf
 	for _, project := range projects {
 		for _, dir := range reg[project] {
 			origin := originOf(ctx, dir)
@@ -50,11 +57,11 @@ func sharedRepos(ctx context.Context, brain string, reg repos.Registry) []repos.
 				if shelf == project {
 					continue
 				}
-				i := slices.IndexFunc(out, func(r repos.Registry) bool { return r[shelf] != nil })
+				i := slices.IndexFunc(out, func(s sharedShelf) bool { return s.project == project && s.shelf == shelf })
 				if i < 0 {
-					i, out = len(out), append(out, repos.Registry{})
+					i, out = len(out), append(out, sharedShelf{project: project, shelf: shelf, repos: repos.Registry{}})
 				}
-				out[i].Add(shelf, dir)
+				out[i].repos.Add(shelf, dir)
 			}
 		}
 	}
@@ -225,11 +232,33 @@ func putAlsoBack(brain string, old []byte) error {
 // its project.
 func fileNotes(ctx context.Context, in hook.Input, env hook.Env) string {
 	answers := []string{hook.FileNotes(in, env)}
-	for _, reg := range sharedRepos(ctx, env.Brain, env.Repos) {
-		env.Repos = reg
-		answers = append(answers, hook.FileNotes(in, env))
+	for _, s := range sharedRepos(ctx, env.Brain, env.Repos) {
+		env.Repos = s.repos
+		answers = append(answers, s.mark(hook.FileNotes(in, env), env))
 	}
 	return joinAnswers(env.Agent, answers)
+}
+
+// mark says, in what a hook answers with the shelf's notes, which of its decisions one of the project's own takes the
+// place of.
+func (s sharedShelf) mark(answer string, env hook.Env) string {
+	if answer == "" || answer == "{}" {
+		return answer
+	}
+	var files []store.BrainFile
+	for _, shelf := range []string{s.project, s.shelf} {
+		notes, _ := filepath.Glob(filepath.Join(env.Brain, "projects", shelf, "*.md"))
+		for _, p := range notes {
+			if content, err := os.ReadFile(p); err == nil {
+				files = append(files, store.BrainFile{Path: "projects/" + shelf + "/" + filepath.Base(p), Content: content})
+			}
+		}
+	}
+	for p, by := range memory.Overruled(files, []string{s.project, s.shelf}) {
+		at := "(" + link.MemoryDir(env.Brain, env.Home, p) + ")"
+		answer = strings.ReplaceAll(answer, at, at+", superseded in this project by "+by)
+	}
+	return answer
 }
 
 // joinAnswers is one answer of the hook on files with the context of all of them, in the agent's format.
@@ -279,9 +308,12 @@ func promptNotes(ctx context.Context, in hook.Input, env hook.Env, pick hook.Pic
 		return ""
 	}
 	var blocks []string
-	for _, reg := range append([]repos.Registry{env.Repos}, sharedRepos(ctx, env.Brain, env.Repos)...) {
-		env.Repos = reg
+	for _, s := range append([]sharedShelf{{repos: env.Repos}}, sharedRepos(ctx, env.Brain, env.Repos)...) {
+		env.Repos = s.repos
 		if notes := hook.PromptNotes(in, env, pick); notes != "" {
+			if s.shelf != "" {
+				notes = s.mark(notes, env)
+			}
 			blocks = append(blocks, notes)
 			pick.Max -= strings.Count(notes, "\n- ")
 		}
@@ -297,8 +329,8 @@ func sharedShelves(ctx context.Context, in hook.Input, env hook.Env) string {
 		dir = strings.TrimSpace(string(out))
 	}
 	var b strings.Builder
-	for _, reg := range sharedRepos(ctx, env.Brain, env.Repos) {
-		if shelf := reg.ProjectOf(repos.InMain(dir)); shelf != "" && fileExists(filepath.Join(env.Brain, "projects", shelf, memory.Index)) {
+	for _, s := range sharedRepos(ctx, env.Brain, env.Repos) {
+		if shelf := s.repos.ProjectOf(repos.InMain(dir)); shelf != "" && fileExists(filepath.Join(env.Brain, "projects", shelf, memory.Index)) {
 			fmt.Fprintf(&b, "kamar: this repository also reads the notes of the brain's project %q, which it shares with others. Its index is %s: "+
 				"read it when your task may bear on them. What you learn here goes in this repository's own project.\n",
 				shelf, link.MemoryDir(env.Brain, env.Home, "projects/"+shelf+"/"+memory.Index))

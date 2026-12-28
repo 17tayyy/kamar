@@ -88,6 +88,29 @@ func TestASessionGetsTheNotesOfTheShelvesItsRepositoryShares(t *testing.T) {
 	}
 }
 
+func TestASessionHearsWhichOfTwoDecisionsRules(t *testing.T) {
+	repo, brain := sharedWorld(t, shopRemotes)
+	os.WriteFile(filepath.Join(brain, "projects", "storefronts", "font-licences.md"), []byte(strings.Replace(fontsNote, "kind: pitfall", "kind: decision", 1)), 0o644)
+	const marked = "projects/storefronts/font-licences.md), superseded in this project by no-licences"
+	answers := func(session string) string {
+		t.Helper()
+		in, _ := json.Marshal(map[string]any{"session_id": session, "cwd": repo, "tool_name": "Edit", "tool_input": map[string]string{"file_path": filepath.Join(repo, "web", "fonts.css")}})
+		onFile, err := executeIn(t, string(in), "hook", "pre-tool-use")
+		if err != nil || !json.Valid([]byte(onFile)) {
+			t.Fatalf("on a file: %v\n%s", err, onFile)
+		}
+		return onFile + "\n" + say(t, repo, session+"-says", "which licences do the fonts need?")
+	}
+	if got := answers("before"); strings.Count(got, "font-licences") < 2 || strings.Contains(got, "superseded") {
+		t.Errorf("with no decision of the project's own:\n%s", got)
+	}
+	os.WriteFile(filepath.Join(brain, "projects", "shop", "no-licences.md"), []byte("---\nname: no-licences\ndescription: The fonts of the shop go alone\nkind: decision\n"+
+		"scope: project:shop\nsupersedes: [font-licences]\napplies_to: [web/fonts.css]\n---\n\nBody.\n"), 0o644)
+	if got := answers("after"); strings.Count(got, marked) != 2 {
+		t.Errorf("on the file and on the message, want the shared decision marked:\n%s", got)
+	}
+}
+
 func TestTheEndOfASessionAndLinkingKeepAlso(t *testing.T) {
 	repo, brain := sharedWorld(t, shopRemotes)
 	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))

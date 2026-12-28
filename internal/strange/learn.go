@@ -109,7 +109,7 @@ func (s *Strange) ShelfNotesFor(ctx context.Context, t store.Task) map[string]me
 	overruled := memory.Overruled(files, shelves)
 	for _, f := range files {
 		shelf, archived := memory.ShelfOf(f.Path)
-		if !memory.IsNote(f.Path) || archived || shelf != "me" && !slices.Contains(shelves, shelf) || overruled[f.Path] {
+		if !memory.IsNote(f.Path) || archived || shelf != "me" && !slices.Contains(shelves, shelf) || overruled[f.Path] != "" {
 			continue
 		}
 		if shelf == "me" {

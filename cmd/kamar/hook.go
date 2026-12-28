@@ -170,6 +170,8 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 			defer remotes.release()
 			if srv != nil {
 				srv.held, srv.beforePush = remotes.held(), remotes.restore
+				// The agent cuts this hook at 20 seconds, and some went waiting for the brain already.
+				srv.wait -= 5 * time.Second
 			}
 			if err := errors.Join(hook.SessionEnd(cmd.Context(), in, env), remotes.restore()); err != nil {
 				fmt.Fprintln(warn, "kamar hook:", err)

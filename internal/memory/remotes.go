@@ -38,7 +38,7 @@ func (n *names) UnmarshalYAML(v *yaml.Node) error {
 	for _, item := range items {
 		var one string
 		if err := item.Decode(&one); err != nil {
-			said := fmt.Sprintf("%s: line %d of also is not the name of a project: left out", RemotesFile, item.Line)
+			said := fmt.Sprintf("%s: line %d, in an also, is not the name of a project: left out", RemotesFile, item.Line)
 			if _, before := warned.LoadOrStore(said, true); !before {
 				log.Print(said)
 			}
