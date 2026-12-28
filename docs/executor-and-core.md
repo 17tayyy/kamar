@@ -280,7 +280,7 @@ pointer, nil when the agent does not say it.
 
 | Today, in `internal/agent/agent.go` | In the interface |
 | --- | --- |
-| `Tools`, `Allowed` and `Denied` of `Spec`: the names of Claude Code's tools and its rules | `Access`, `Commands` and `Denied`. With no tool in `Tools`, as in the four agents of the brain and in `Factory.ReleaseNotes` (`internal/factory/release.go`), it is `Answers` |
+| `Tools`, `Allowed` and `Denied` of `Spec`: the names of Claude Code's tools and its rules | `Access`, `Commands` and `Denied`. With no tool in `Tools` it is `Answers`: so are `Factory.ReleaseNotes` (`internal/factory/release.go`) and three of the four agents of the brain. The fourth, `Strange.reviewChanges` (`internal/strange/review.go`), reads the code its notes are about, and answers with no tool only when it goes on after a cut |
 | `OnEvent` of `Runner`, which `Factory.run` (`internal/factory/factory.go`) puts in on each run; `sessionStarted`, in the same file, takes the session's id out of it, and `usageKeeper.event` (`internal/queue/usage.go`) the plan's usage | `OnEvent`, `OnSession` and `OnUsage` of `Step`. `Factory.run` goes on hiding the task's secrets, in `Log` and in the `Raw` of each event |
 | `Resume` of `Spec` | `Session` |
 | `MCPConfig` of `Spec`, the file `Factory.writeMCP` (`internal/factory/mcp.go`) writes | `MCP`, which each executor writes as its agent takes it |
@@ -293,7 +293,7 @@ What the factory asks of `Can`, and what it does without:
 
 | Field | Which roles need it | Without it |
 | --- | --- | --- |
-| `Access` | `Writes`: implement and trial, and learn, consolidate and describe, which go on in their session. `Reads`: plan, review, second reading, review of notes, setup proposal and brief. `Answers`: the notes of a release and the brain's four agents | kamar does not give it the role |
+| `Access` | `Writes`: implement and trial, and learn, consolidate and describe, which go on in their session. `Reads`: plan, review, second reading, review of notes, setup proposal, brief and `Strange.reviewChanges` (`internal/strange/review.go`). `Answers`: the notes of a release and the brain's other three agents | kamar does not give it the role |
 | `Resume` | Plan, which goes on with the user's answers, and those of the task's session | kamar does not give it the role. `Strange.reviewChanges` (`internal/strange/review.go`) has no need of it: it would then ask in a new session for the verdicts a run that was cut had not given |
 | `MCP` | The writers, for the types of server the task's repository has | The task does not start, and says which server the agent does not take |
 | `FileNotes` | None | The agent looks for them itself, with the command `Factory.searchNote` (`internal/factory/filenotes.go`) gives it |
@@ -360,10 +360,13 @@ settings. Its steps 5 and 7 and step 1 here wait for nothing of the other plan.
    Code's, whose `Can` has it all. *Done when* no file of `internal/factory` or `internal/strange` names a tool or a
    flag of Claude Code; a test shows that `claude` gets the same arguments as right before this step, with what steps 1,
    2 and 6 of the agents' boundary brought, and step 4 if it was done, in each run of the table above and in the seven
-   outside it, their models and system prompts included; and one with an executor of the test's own shows that the task
-   keeps the session `OnSession` gave when the run dies right after, that what `OnEvent` gives reaches the live view
-   while the run goes on, with the task's secrets hidden, and that a role whose `Access` or `Resume` its `Can` lacks is
-   refused before it runs.
+   outside it, their models and system prompts included, but for what a `Step` does not tell apart in the brain's four
+   agents: they get the settings of a run on code nobody vouched for, `untrustedSettings`
+   (`internal/factory/factory.go`), and every reader gets the `Grep` and `Glob` that only `Strange.reviewChanges`
+   (`internal/strange/review.go`) has today, and it the rule against `git push`; and one with an executor of the test's
+   own shows that the task keeps the session `OnSession` gave when the run dies right after, that what `OnEvent` gives
+   reaches the live view while the run goes on, with the task's secrets hidden, and that a role whose `Access` or
+   `Resume` its `Can` lacks is refused before it runs.
 3. **Read a run's log by its executor.** *Done when* `Server.taskLog` shows a recorded log of ACP updates with its text,
    its tools and their results, the live view shows the same from the events of a run that goes on, and the logs of
    before read the same.
