@@ -235,8 +235,8 @@ again.
   Of a work from before kamar wrote down what came of each note, its proposals say it, and with none, whether the brain got
   the note after. A note that another work proposed too says what was decided of it there. One accepted that the brain could
   not take is among those not kept, with why, and so is one whose place on its note a fix or an archive of that note took.
-- One that waits for the user says "Waits for you" and that kamar is told in a conversation whether to keep it: no page
-  decides it. It leads nowhere, and neither does a note that is gone, which has its title. With no notes there is no title, and nothing says that it knew or learned nothing: kamar may not
+- One that waits for the user says "Waits for you" and that kamar is told in a Claude Code session whether to keep it: no
+  page decides it. It leads nowhere, and neither does a note that is gone, which has its title. With no notes there is no title, and nothing says that it knew or learned nothing: kamar may not
   have kept it.
 - What can be done with it is at its foot, by its state, the main one first and in `app-primary`. What cannot be done is
   not there, not even turned off.

@@ -75,8 +75,6 @@ export interface TaskLine {
   scheduled?: { id: string; name?: string };
   // guard is the guard that made it, when one did.
   guard?: { id: string; name?: string };
-  // chat is the conversation of kamar's app, which are gone, whose agent made it, if one did.
-  chat?: string;
 }
 
 // StartMode is how a task of the backlog starts; ask is one a scheduled task made that waits for the user's OK.

@@ -50,8 +50,8 @@ test("a page left keeps no stream open, and has one again when Back brings it", 
 });
 
 test("an answer that fails says its status", async () => {
-  vi.stubGlobal("fetch", async () => Response.json({ error: "there is no such conversation" }, { status: 404 }));
-  await expect(api("/chats/gone")).rejects.toMatchObject({ status: 404, message: "there is no such conversation" });
+  vi.stubGlobal("fetch", async () => Response.json({ error: "there is no such task" }, { status: 404 }));
+  await expect(api("/tasks/gone")).rejects.toMatchObject({ status: 404, message: "there is no such task" });
 });
 
 test("an answer without words says that kamar does not answer, and never nothing", async () => {

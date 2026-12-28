@@ -158,7 +158,7 @@ func TestSigningInToAnotherAccountNamesItForNothing(t *testing.T) {
 		}
 	}
 	if a, err := k.s.Store.ChatAccountOf("workstation"); err != nil || a.Folder != nil {
-		t.Errorf("the new account went to the conversations: %+v", a)
+		t.Errorf("the new account went to Remote Control: %+v", a)
 	}
 	if a, err := k.s.Store.MachineAccountsOf("workstation"); err != nil || a.Tasks != nil {
 		t.Errorf("the new account went to the tasks: %+v", a)
