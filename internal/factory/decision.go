@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -153,6 +154,9 @@ func decisionJSON(question string) ([]byte, error) {
 	if more || decisionKey.MatchString(before) || meantDecision(left) || meantDecision(after) {
 		return nil, errors.New("it has more JSON besides its first object, and kamar takes one decision at a time: ask only the one you need first")
 	}
+	if each, _ := apart(object); len(each) > 1 {
+		return nil, errors.New("its JSON holds more than one decision, and kamar takes one at a time: ask only the one you need first")
+	}
 	return []byte(object), nil
 }
 
@@ -234,22 +238,21 @@ var (
 	// placeholder is a brace of words, not of JSON, such as {id} or {{id}}.
 	placeholder = regexp.MustCompile("^\\{\\{?[^{}\\[\\]\"“”'‘’:]+\\}")
 	jsonCloses  = regexp.MustCompile("[}\\]][\\s`\"”]*$")
-	// decisionSaid is what a decision's JSON says in words, even when it does not read or was cut halfway.
-	decisionSaid = regexp.MustCompile(`(?i)"(question|context|label|effect)"\s*:\s*"((?:[^"\\]|\\.)*)`)
+	// labelSaid is the label or the effect of an option, even when its JSON does not read or was cut halfway.
+	labelSaid = regexp.MustCompile(`(?i)"(label|effect)"\s*:\s*"((?:[^"\\]|\\.)*)`)
 	// decisionOptions is where its options start, listStart where a list of any key does, and optionPiece what they are
 	// made of: a brace, a bracket, or a string, followed by a colon when it is a key.
 	decisionOptions = regexp.MustCompile(`(?i)"options"\s*:\s*[\[{]`)
 	listStart       = regexp.MustCompile(`^\s*\[|"(?:[^"\\]|\\.)*"\s*:\s*\[`)
 	optionPiece     = regexp.MustCompile(`[{}\[\]]|"((?:[^"\\]|\\.)*)"?(\s*:)?`)
 
-	decisionPick = regexp.MustCompile(`(?i)"recommended"\s*:\s*\[?\s*(\d)`)
+	// decisionPick is the option a decision recommends, by its number or its label.
+	decisionPick = regexp.MustCompile(`(?i)"recommended"\s*:\s*\[?\s*(\d+|"(?:[^"\\]|\\.)*")`)
 	jsonStart    = regexp.MustCompile("(?i)(```\\w*\\s*)?[\"“]?([\\[{][\\s\\[{]*" + jsonQuote + "|\\{\\s*" + jsonKey + ")")
 	// jsonEnd is what closes the list and the text a decision's JSON may be in.
 	jsonEnd = regexp.MustCompile(`^([\s\]]*\])?["”]`)
-	// decisionAsks is the key of what a decision asks, anySaid a text with its key, whatever it is, and anyText any text.
-	decisionAsks = regexp.MustCompile(`(?i)"question"\s*:`)
-	anySaid      = regexp.MustCompile(`"(?:[^"\\]|\\.)*"\s*:\s*"((?:[^"\\]|\\.)*)"?`)
-	anyText      = regexp.MustCompile(`"(?:[^"\\]|\\.)*"?`)
+	// anySaid is a text with its key, whatever it is.
+	anySaid = regexp.MustCompile(`"((?:[^"\\]|\\.)*)"\s*:\s*"((?:[^"\\]|\\.)*)"?`)
 	// lineEnd is what follows JSON that has its lines for itself.
 	lineEnd = regexp.MustCompile("^[\"”]?[ \\t\\r`]*(\\n|$)")
 	// The pieces plainJSON looks for: a quote, a comment, a key without quotes, one escape, and what follows a quote
@@ -458,7 +461,8 @@ func inWords(question string) string {
 }
 
 // decisionsIn is the JSON of what an agent asked, in the quotes of JSON: that of each decision when it has several with
-// kamar's keys, in a list or one after another, and otherwise all of it as one. lost says there were words in between.
+// kamar's keys, one after another or in a list or an object, and otherwise all of it as one. lost says there was more
+// around them.
 func decisionsIn(raw string) (all []string, lost bool) {
 	for left, whole := raw, true; whole && left != ""; {
 		if at := len(left) - len(fromBracket(left)); !decisionKey.MatchString(left[:at]) {
@@ -469,76 +473,137 @@ func decisionsIn(raw string) (all []string, lost bool) {
 		one, left, whole = plainJSON(left)
 		all = append(all, one)
 	}
-	asks := 0
+	var each []string
+	several, more := 0, false
 	for _, one := range all {
-		if decisionAsks.MatchString(one) {
-			asks++
+		held, around := apart(one)
+		if several += len(held); len(held) == 0 {
+			held, around = []string{one}, ""
 		}
+		each, more = append(each, held...), more || !wordless(around)
 	}
-	if asks > 1 {
-		return all, lost
-	}
-	if len(all) == 1 && strings.HasPrefix(all[0], "[") && len(decisionAsks.FindAllStringIndex(all[0], 2)) > 1 {
-		if each, between := decisionsIn(strings.TrimLeft(all[0], "[ \t\r\n")); len(each) > 1 {
-			return each, between
-		}
+	if several > 1 {
+		return each, lost || more
 	}
 	return []string{strings.Join(all, "")}, lost
 }
 
-// saidIn is what a decision's JSON says, whether it reads or not and whatever its keys, and whether that is all it says.
-func saidIn(raw string) (d Decision, all bool) {
-	for _, m := range decisionSaid.FindAllStringSubmatch(raw, -1) {
-		said := unquoted(m[2])
-		last := len(d.Options) - 1
-		switch {
-		case said == "":
-		case strings.EqualFold(m[1], "question"):
-			d.Question = said
-		case strings.EqualFold(m[1], "context"):
-			d.Context = said
-		case strings.EqualFold(m[1], "label"):
-			d.Options = append(d.Options, Option{Label: said})
-		case last >= 0:
-			d.Options[last].Effect = said
+// apart is each object of JSON that has a question or options under kamar's keys, in the order they start and without
+// those inside it, and the JSON left around them.
+func apart(raw string) (each []string, around string) {
+	type object struct {
+		n    int // Its place among all the objects.
+		asks bool
+		text string
+	}
+	held, count := map[int]string{}, 0
+	open := []object{{}}
+	closes := func() {
+		in, last := &open[len(open)-2], open[len(open)-1]
+		if last.asks {
+			held[last.n], last.text = last.text, "{}"
+		}
+		in.text += last.text
+		open = open[:len(open)-1]
+	}
+	from := 0
+	for _, m := range optionPiece.FindAllStringSubmatchIndex(raw, -1) {
+		piece := raw[m[0]:m[1]]
+		open[len(open)-1].text += raw[from:m[0]]
+		if from = m[1]; piece == "{" {
+			count++
+			open = append(open, object{n: count})
+		}
+		in := &open[len(open)-1]
+		in.text += piece
+		if m[4] >= 0 && slices.Contains([]string{"question", "options"}, strings.ToLower(raw[m[2]:m[3]])) {
+			in.asks = true
+		}
+		if piece == "}" && len(open) > 1 {
+			closes()
 		}
 	}
-	if m := decisionPick.FindStringSubmatch(raw); m != nil {
-		d.Recommended, _ = strconv.Atoi(m[1])
+	open[len(open)-1].text += raw[from:]
+	for len(open) > 1 {
+		closes()
 	}
-	// Read one by one, options of any form come whole, each with its own effect.
-	if each := optionsSaid(raw); len(each) >= len(d.Options) {
-		d.Options = each
+	for _, n := range slices.Sorted(maps.Keys(held)) {
+		each = append(each, held[n])
 	}
-	if len(d.Options) > 0 {
-		return d, true
+	return each, open[0].text
+}
+
+// wordless says whether JSON has nothing but keys, brackets and what is empty.
+func wordless(js string) bool {
+	for _, m := range optionPiece.FindAllStringSubmatch(js, -1) {
+		if m[2] == "" && unquoted(m[1]) != "" {
+			return false
+		}
 	}
-	// With keys of its own, a list is its options, and the texts around it what it asks.
-	options, start, end := listed(raw)
+	return strings.Trim(strings.ReplaceAll(optionPiece.ReplaceAllString(js, ""), "null", ""), " \t\r\n,:") == ""
+}
+
+// saidIn is what a decision's JSON says, whether it reads or not and whatever its keys, and whether that is all it says.
+func saidIn(raw string) (d Decision, all bool) {
+	options, start, end := optionsSaid(raw)
 	d.Options = options
 	around := raw[:start] + raw[end:]
+	if m := decisionPick.FindStringSubmatch(around); m != nil {
+		pick := unquoted(strings.Trim(m[1], `"`))
+		n, err := strconv.Atoi(pick)
+		if err != nil {
+			n = 1 + slices.IndexFunc(options, func(o Option) bool { return o.Label == pick })
+		}
+		if n > 0 && n <= len(options) {
+			d.Recommended, around = n, strings.Replace(around, m[0], "", 1)
+		}
+	}
 	var more []string
 	for _, m := range anySaid.FindAllStringSubmatch(around, -1) {
-		switch said := unquoted(m[1]); {
-		case said == "" || said == d.Question || said == d.Context:
-		case d.Question == "":
+		key, said := strings.ToLower(m[1]), unquoted(m[2])
+		switch {
+		case said == "":
+		case key == "question" && d.Question == "":
 			d.Question = said
-		default:
+		case key == "context" && d.Context == "":
+			d.Context = said
+		case start < end || key != "label" && key != "effect":
 			more = append(more, said)
 		}
 	}
+	// With keys of its own, the first text around the options is what it asks.
+	if d.Question == "" && len(more) > 0 {
+		d.Question, more = more[0], more[1:]
+	}
 	d.Context = strings.TrimSpace(d.Context + "\n" + strings.Join(more, "\n"))
-	left := anySaid.ReplaceAllString(around, "") + anyText.ReplaceAllString(raw[start:end], "")
-	return d, strings.Trim(left, " \t\r\n{}[],:") == ""
+	return d, wordless(anySaid.ReplaceAllString(around, "")) && wordless(optionPiece.ReplaceAllString(raw[start:end], ""))
 }
 
-// optionsSaid is the options of a decision's JSON that gives them in another form than kamar's.
-func optionsSaid(raw string) []Option {
-	at := decisionOptions.FindStringIndex(raw)
-	if at == nil {
-		return nil
+// optionsSaid is the options of a decision's JSON, and where they start and end: those under kamar's key, or else its
+// list, or else, with both ends at the end of raw, its labels and effects wherever they are.
+func optionsSaid(raw string) (options []Option, start, end int) {
+	if at := decisionOptions.FindStringIndex(raw); at != nil {
+		each, n := optionsIn(raw[at[1]:])
+		options, start, end = each, at[0], at[1]+n
 	}
-	return optionsIn(raw[at[1]:])
+	if len(options) == 0 {
+		options, start, end = listed(raw)
+	}
+	var labels []Option
+	for _, m := range labelSaid.FindAllStringSubmatch(raw, -1) {
+		if said := unquoted(m[2]); said == "" {
+			continue
+		} else if strings.EqualFold(m[1], "label") {
+			labels = append(labels, Option{Label: said})
+		} else if len(labels) > 0 {
+			labels[len(labels)-1].Effect = said
+		}
+	}
+	// Read one by one, options of any form come whole, each with its own effect.
+	if len(labels) > len(options) {
+		return labels, len(raw), len(raw)
+	}
+	return options, start, end
 }
 
 // listed is the options of JSON with keys of its own: its first list of two objects or more, or else of two things or
@@ -550,9 +615,8 @@ func listed(raw string) (options []Option, start, end int) {
 		if options != nil && !objects {
 			continue
 		}
-		if each := optionsIn(raw[at[1]:]); len(each) > 1 {
-			_, left, _ := plainJSON(raw[at[1]-1:])
-			if options, start, end = each, at[0], len(raw)-len(left); objects {
+		if each, n := optionsIn(raw[at[1]:]); len(each) > 1 {
+			if options, start, end = each, at[0], at[1]+n; objects {
 				break
 			}
 		}
@@ -560,28 +624,31 @@ func listed(raw string) (options []Option, start, end int) {
 	return options, start, end
 }
 
-// optionsIn is the options of a list, or of an object by their names, given from after its bracket: each a string, or an
-// object whose label is its "label", or else its first string, and the rest the effect.
-func optionsIn(raw string) []Option {
+// optionsIn is the options of a list, or of an object by their names, given from after its bracket, and how much of raw
+// they take: each a string, or an object whose label is its "label", or else its first string, and the rest the effect.
+func optionsIn(raw string) ([]Option, int) {
 	var out []Option
 	depth, key := 1, ""
-	for _, m := range optionPiece.FindAllStringSubmatch(raw, -1) {
-		said := unquoted(m[1])
+	for _, at := range optionPiece.FindAllStringSubmatchIndex(raw, -1) {
+		piece, said := raw[at[0]:at[1]], ""
+		if at[2] >= 0 {
+			said = unquoted(raw[at[2]:at[3]])
+		}
 		switch {
-		case m[0] == "{" || m[0] == "[":
+		case piece == "{" || piece == "[":
 			if depth++; depth == 2 {
 				out = append(out, Option{Label: key})
 				key = ""
 			}
-		case m[0] == "}" || m[0] == "]":
+		case piece == "}" || piece == "]":
 			key = ""
 			if depth--; depth == 0 {
-				return labelled(out)
+				return labelled(out), at[1]
 			}
-		case m[2] != "":
+		case at[4] >= 0:
 			if key = said; depth == 1 && slices.Contains([]string{"question", "context", "recommended"}, strings.ToLower(key)) {
 				// The options were never closed: this is the decision's again.
-				return labelled(out)
+				return labelled(out), at[0]
 			}
 		case said == "":
 		case depth == 1 && key != "":
@@ -602,7 +669,7 @@ func optionsIn(raw string) []Option {
 			}
 		}
 	}
-	return labelled(out)
+	return labelled(out), len(raw)
 }
 
 // labelled is the options that say something.

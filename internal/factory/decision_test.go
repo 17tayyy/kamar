@@ -70,6 +70,8 @@ func TestABadDecisionIsRefusedAndSaysWhy(t *testing.T) {
 		{"two, the second cut halfway", goodDecision + "\n" + secondDecision[:40], "one decision at a time"},
 		{"two in a fence each", "```json\n" + goodDecision + "\n```\nAnd then:\n```json\n" + secondDecision + "\n```", "one decision at a time"},
 		{"two, the second in a fence", goodDecision + "\n```json\n" + secondDecision + "\n```", "one decision at a time"},
+		{"two in an object", `{"decisions": [` + goodDecision + ", " + secondDecision + "]}", "more than one decision"},
+		{"one inside another", strings.TrimSuffix(goodDecision, "}") + `, "then": ` + secondDecision + "}", "more than one decision"},
 	} {
 		d, err := decisionOf(tc.in)
 		if err == nil || !strings.Contains(err.Error(), tc.why) {
@@ -306,6 +308,43 @@ func TestADecisionWrittenWrongTwiceStillReachesTheUserWithoutItsJSON(t *testing.
 			if err := d.Valid(); err != nil || len(d.Options) != 2 {
 				t.Errorf("%s: the decision given, %+v, is not good: %v", tc.name, d, err)
 			}
+		}
+	}
+}
+
+func TestTheUserReadsAllThatADecisionSaysOrThatSomethingIsMissing(t *testing.T) {
+	const which, where = `{"question": "Which?", "options": [{"label": "A", "effect": "a"}, {"label": "B"}], "recommended": 1}`,
+		`{"question": "Where?", "options": [{"label": "C"}, {"label": "D"}], "recommended": 2}`
+	const both, missing = "Which?\n\n1. A (recommended): a\n2. B\n\nWhere?\n\n1. C\n2. D (recommended)",
+		"\n\nkamar does not show all of it here: what the agent wrote, whole, is in its session."
+	for _, tc := range []struct{ name, q, want string }{
+		{"a question with a key of its own", `{"pregunta": "Which?", "options": [{"label": "A"}, {"label": "B"}]}`, "Which?\n\n1. A\n2. B"},
+		{"a question with a key of its own, after the options", `{"options": [{"label": "A"}, {"label": "B"}], "recommended": 2, "pregunta": "Which?", "contexto": "Both fit."}`,
+			"Which?\nBoth fit.\n\n1. A\n2. B (recommended)"},
+		{"no question at all", `{"options": [{"label": "A"}, {"label": "B"}]}`, "1. A\n2. B"},
+		{"another text", `{"question": "Which?", "note": "It is urgent.", "options": ["A", "B"]}`, "Which?\nIt is urgent.\n\n1. A\n2. B"},
+		{"a context in an option", `{"question": "Which?", "context": "Both fit.", "options": [{"label": "A", "context": "Shorter."}, {"label": "B"}]}`,
+			"Which?\nBoth fit.\n\n1. A: Shorter.\n2. B"},
+		{"nothing else but empty keys", `{"question": "Which?", "context": null, "files": [], "note": "", "options": ["A", "B"]}`, "Which?\n\n1. A\n2. B"},
+		{"another list", `{"question": "Which?", "options": ["A", "B"], "files": ["a.go", "b.go"]}`, "Which?\n\n1. A\n2. B" + missing},
+		{"a number in an option", `{"question": "Which?", "options": [{"label": "A", "days": 3}, {"label": "B"}]}`, "Which?\n\n1. A\n2. B" + missing},
+		{"one recommended by its label", `{"question": "Which?", "options": ["A", "B"], "recommended": "B"}`, "Which?\n\n1. A\n2. B (recommended)"},
+		{"one recommended that is none of them", `{"question": "Which?", "options": ["A", "B"], "recommended": 12}`, "Which?\n\n1. A\n2. B" + missing},
+		{"two recommended", `{"question": "Which?", "options": ["A", "B"], "recommended": [1, 2]}`, "Which?\n\n1. A (recommended)\n2. B" + missing},
+		{"labels in a list of its own key", `{"question": "Which?", "choices": [{"label": "A", "effect": "a"}, {"name": "B"}]}`, "Which?\n\n1. A: a\n2. B"},
+		{"labels with no list", `{"question": "Which?", "one": {"label": "A", "effect": "a"}, "other": {"label": "B"}}`, "Which?\n\n1. A: a\n2. B"},
+		{"two decisions in an object", `{"decisions": [` + which + ", " + where + "]}", both},
+		{"two decisions in an object, cut halfway", `{"decisions": [` + which + ", " + where[:strings.Index(where, "}")], "Which?\n\n1. A (recommended): a\n2. B\n\nWhere?\n\n1. C"},
+		{"two decisions under a key each", `{"first": ` + which + `, "second": ` + where + "}", both},
+		{"one decision inside another", strings.TrimSuffix(which, "}") + `, "then": ` + where + "}", both},
+		{"two decisions in an object that says more", `{"title": "Two things", "decisions": [` + which + ", " + where + "]}", both + missing},
+		{"two decisions in a list with words", "[" + which + `, "It is for later", ` + where + "]", both + missing},
+		{"two decisions in an object, with questions in a key of its own", strings.ReplaceAll(`{"decisions": [`+which+", "+where+"]}", "question", "pregunta"), both},
+		{"two decisions in an object, with words around it", "Two things.\n```json\n{\"decisions\": [" + which + ", " + where + "]}\n```\nI would wait.", "Two things.\n\n" + both + "\n\nI would wait."},
+		{"one decision in an object", `{"decision": ` + which + "}", "Which?\n\n1. A (recommended): a\n2. B"},
+	} {
+		if d, said := salvaged(tc.q); d != nil || said != tc.want {
+			t.Errorf("%s: decision %+v, and the user reads:\n%s\n\nnot:\n%s", tc.name, d, said, tc.want)
 		}
 	}
 }
