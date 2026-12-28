@@ -265,6 +265,28 @@ test("its tabs change where scrolling gives a promise", async () => {
   }
 });
 
+test("a point with many files keeps its text, with one button for its pictures and one for its texts", async () => {
+  const pictures = Array.from({ length: 14 }, (_, i) => `cart-${i + 1}.png`);
+  const texts = ["one.txt", "two.txt"];
+  const left = [...pictures.map((name) => ({ name, kind: "image", size: 1, url: "" })), ...texts.map((name) => ({ name, kind: "log", size: 1, url: "" }))];
+  const rounds = [{ ...round, evidence: left, proofs: [{ point: "The cart stays", files: [...pictures, ...texts] }] }];
+  answers["/work/w3"] = { ...works.w3, task: { ...works.w3.task, rounds } };
+  await open("/?work=w3");
+  const files = panel()!.querySelector("[data-proof-files]")!;
+  expect([...files.children].map((c) => [c.getAttribute("aria-label"), c.textContent])).toEqual([
+    ["See its 14 captures", "14"],
+    ["See its 2 texts", "2"],
+  ]);
+  await click(files.children[1]);
+  expect([...document.querySelectorAll('[role="menuitem"]')].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+    ["one.txt", "/api/tasks/w3/evidence/1/one.txt"],
+    ["two.txt", "/api/tasks/w3/evidence/1/two.txt"],
+  ]);
+  await key("Escape");
+  await click(files.children[0]);
+  expect($('[role="dialog"]')?.textContent).toContain("1 / 14");
+});
+
 test("F gives it the whole page and Escape closes it, and on a phone it takes all of it", async () => {
   await open("/?work=w3");
   expect(panel()?.dataset.wide).toBeUndefined();

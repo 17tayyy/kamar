@@ -41,7 +41,8 @@ type proposalRead struct {
 type itemRead struct {
 	Kind string `json:"kind"`
 	repo string
-	task string
+	// says is the task it is, or the title of the issue of a defect a task learned.
+	says string
 }
 
 type taskRead struct {

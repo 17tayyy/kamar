@@ -508,7 +508,8 @@ export interface Item {
   assumed?: string;
   // archive, on a note, moves it into its shelf's archive instead of writing it.
   archive?: boolean;
-  // title, body, team and labels are an issue of Linear's, which kamar creates at url once approved.
+  // title, body, team and labels are an issue of Linear's, which kamar creates at url once approved; its note, if any,
+  // works around the defect the issue fixes, and is kept only with it.
   title?: string;
   body?: string;
   team?: string;

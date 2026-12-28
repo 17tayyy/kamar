@@ -259,7 +259,9 @@ function WaitFoot({ wait }: { wait: BoardWait }) {
       <p className={foot}>
         {wait.kind === "decisions"
           ? tn("board.decisions", wait.decisions?.questions.length || 0, { number: wait.decisions?.number || "" })
-          : t(wait.setup === "failed" ? "board.setupFailed" : `board.${wait.kind as "proposal" | "setup"}`)}
+          : wait.more
+            ? tn("board.proposalMore", wait.more)
+            : t(wait.setup === "failed" ? "board.setupFailed" : `board.${wait.kind as "proposal" | "setup"}`)}
       </p>
     );
   return (

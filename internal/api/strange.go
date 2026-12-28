@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/busy"
@@ -19,34 +20,38 @@ import (
 type proposalView struct {
 	ID           string       `json:"id"`
 	Conversation string       `json:"conversation"`
+	Task         string       `json:"task,omitempty"`
 	Why          string       `json:"why"`
 	State        string       `json:"state"`
 	ReplacedBy   string       `json:"replaced_by,omitempty"`
 	Items        []store.Item `json:"items"`
 	Created      time.Time    `json:"created"`
 	Decided      *time.Time   `json:"decided,omitempty"`
-	// Report is the task whose report proposes its issues, and ReportOf what that task was asked for.
+	// Report is the task whose report proposes its issues, or that learned what it has, and ReportOf what it was asked for.
 	Report   string `json:"report,omitempty"`
 	ReportOf string `json:"report_of,omitempty"`
 }
 
-// shown is a proposal as its own page shows it, with the report it comes from.
+// shown is a proposal as its own page shows it, with the report it comes from and without what is not the user's to
+// decide, which comes last.
 func (s *Server) shown(p store.Proposal) proposalView {
+	p.Items = slices.DeleteFunc(slices.Clone(s.forUser(p).Items), func(it store.Item) bool { return it.Outcome == strange.LeftToReviewer })
 	v := proposalOf(p)
-	for _, it := range p.Items {
-		if it.Kind != store.ItemIssue || it.Target == "" {
-			continue
-		}
-		if t, err := s.Store.Glance(it.Target); err == nil {
-			v.Report, v.ReportOf = t.ID, firstLine(t.Text, 120)
-		}
-		break
+	from := p.Task
+	if i := slices.IndexFunc(p.Items, func(it store.Item) bool { return it.Reported && it.Target != "" }); i >= 0 {
+		from = p.Items[i].Target
+	}
+	if from == "" {
+		return v
+	}
+	if t, err := s.Store.Glance(from); err == nil {
+		v.Report, v.ReportOf = t.ID, firstLine(t.Text, 120)
 	}
 	return v
 }
 
 func proposalOf(p store.Proposal) proposalView {
-	v := proposalView{ID: p.ID, Conversation: p.Conversation, Why: p.Why, State: string(p.State), ReplacedBy: p.ReplacedBy,
+	v := proposalView{ID: p.ID, Conversation: p.Conversation, Task: p.Task, Why: p.Why, State: string(p.State), ReplacedBy: p.ReplacedBy,
 		Items: p.Items, Created: p.Created}
 	if v.Items == nil {
 		v.Items = []store.Item{}
@@ -58,12 +63,16 @@ func proposalOf(p store.Proposal) proposalView {
 }
 
 // waitsForUser says whether a proposal that waits does so for the user, rather than for the reviewer of the notes.
-func (s *Server) waitsForUser(p store.Proposal) bool {
-	var c config.Config
-	if s.Config != nil {
-		c = s.Config.Get()
+func (s *Server) waitsForUser(p store.Proposal) bool { return strange.WaitsForUser(s.config(), p) }
+
+// forUser is a proposal that waits for the user with what is theirs to decide.
+func (s *Server) forUser(p store.Proposal) store.Proposal { return strange.ForUser(s.config(), p) }
+
+func (s *Server) config() config.Config {
+	if s.Config == nil {
+		return config.Config{}
 	}
-	return strange.WaitsForUser(c, p)
+	return s.Config.Get()
 }
 
 // proposals are the latest that wait for the user, or, with all, every one, those decided and those of the brain that
@@ -81,8 +90,10 @@ func (s *Server) proposals(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []proposalView{}
 	for _, p := range ps {
-		if all || s.waitsForUser(p) && len(out) < 100 {
+		if all {
 			out = append(out, proposalOf(p))
+		} else if s.waitsForUser(p) && len(out) < 100 {
+			out = append(out, proposalOf(s.forUser(p)))
 		}
 	}
 	reply(w, http.StatusOK, out)
