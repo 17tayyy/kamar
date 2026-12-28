@@ -39,8 +39,8 @@ and again on 2026-12-22, on Linux with OpenCode 1.19.6 and its free models, with
 
 #### The runs
 
-`Factory.run` (`internal/factory/factory.go`) launches every run in a worktree, and names it for its log and its role,
-which `runOf`, in the same file, reads back.
+`Factory.run` (`internal/factory/factory.go`) launches every run in a worktree, and names it for its log and its role by
+the phases of `RunKinds`, which `RunOf` reads back (`internal/factory/runs.go`).
 
 | Run | Where | Access | Answer | Session |
 | --- | --- | --- | --- | --- |
@@ -48,6 +48,7 @@ which `runOf`, in the same file, reads back.
 | Implement | `Factory.implement`, from `Factory.runTask` (`internal/factory/factory.go`) | Writes | Text with marked sections | The task's |
 | Trial | `Factory.trial` (`internal/factory/trial.go`) | Writes | Text with marked sections | The task's |
 | Review | `Factory.review` (`internal/factory/review.go`) and `Factory.reviewReport` (`internal/factory/reportonly.go`) | Reads | `reviewSchema` | A new one each time |
+| Second reading of what a review blocks for | `Factory.confirm` (`internal/factory/confirm.go`), after either review | Reads | `confirmSchema` | A new one each time |
 | Learn, consolidate, describe | `Factory.learn` (`internal/factory/learn.go`), `Factory.consolidate` (`internal/factory/consolidate.go`), `Factory.describe` (`internal/factory/describe.go`) | The task's, told to use no tool | A JSON block in the text; for describe, text between marks | The task's |
 | Review of notes | `Factory.reviewNotes` (`internal/factory/notereview.go`) | Reads | `noteReviewSchema` | A new one |
 | Setup proposal | `Factory.DetectSetup` (`internal/factory/detect.go`) | Reads | `detectSchema` | A new one |
@@ -59,10 +60,10 @@ the brain's three agents: `Strange.fixNote` (`internal/strange/maintain.go`), `S
 (`internal/strange/review.go`), which goes on once in its session when its run is cut, for the verdicts it had reached,
 and `Strange.ask` (`internal/strange/librarian.go`).
 
-Two more only ask where the plan stands, and make seven. `Runner.AskUsage` (`internal/agent/usage.go`) runs the
-`/usage` command, which spends nothing. `Runner.ReadUsage`, in the same file, which the queue calls while it is paused,
-runs that first and, when its answer cannot be read, makes a real run, the smallest that reports the plan's limits: with
-the model `haiku`, a prompt and a system prompt of its own.
+Two more only ask where the plan stands, and make seven. `Runner.AskUsage` (`internal/agent/usage.go`) runs the `/usage`
+command, which spends nothing. `Runner.ReadUsage`, in the same file, which the queue calls while it is paused, runs that
+first and, when its answer cannot be read, makes a real run, the smallest that reports the plan's limits: with the model
+`haiku`, a prompt and a system prompt of its own, unless `Runner.Unread` (`internal/agent/agent.go`) says not to.
 
 #### What each place takes from Claude Code
 
@@ -70,6 +71,7 @@ the model `haiku`, a prompt and a system prompt of its own.
 | --- | --- | --- |
 | Command | `claude -p` with stream-json output, `--setting-sources`, `--strict-mcp-config` and the rest | `Spec.args` and `Runner.Run` (`internal/agent/agent.go`) |
 | Environment and login | A clean environment plus `CLAUDE_CONFIG_DIR`; a task's secrets that would change Claude's account are left out | `proc.ClaudeEnvIn` (`internal/proc/proc.go`), `proc.WithoutClaudeAccount` (`internal/proc/account.go`) |
+| Secrets with hosts | The task gets a marker of each, and a proxy of kamar's puts the value in on requests to its hosts. It does not look into those to the model, by the hosts of Claude and the gateways Claude Code's settings name | `Factory.withProxy`, `modelHosts` and `baseModelHosts` (`internal/factory/hosted.go`), `Proxy.model` (`internal/secretproxy/proxy.go`) |
 | Session id | Read from the `system`/`init` event, and kept before the work ends so that a run that dies can go on | `sessionStarted` and `Factory.runTask` (`internal/factory/factory.go`) |
 | Going on in a session | `--resume`, also after turns or time ran out; the session's file is copied when the account changes | `Factory.implement` and `Factory.carry` (`internal/factory/factory.go`), `account.CarrySession` (`internal/account/account.go`) |
 | Out of turns | The subtype `error_max_turns` | `ranOut` (`internal/factory/factory.go`) |
@@ -96,8 +98,8 @@ the model `haiku`, a prompt and a system prompt of its own.
 | Checking the computer | `claude --version` and `claude auth status` | `doctor.claudeFound` and `doctor.claudeSession` (`cmd/kamar/doctor.go`) |
 
 What does not depend on it: the worktrees, the gates, the evidence and work maps, which `proofsOf`
-(`internal/factory/proofs.go`) and `workOf` (`internal/factory/work.go`) read from the agent's text, and undoing what
-a reviewer changed, which `Factory.review` (`internal/factory/review.go`) does from git. They hold whichever agent runs.
+(`internal/factory/proofs.go`) and `workOf` (`internal/factory/work.go`) read from the agent's text, and undoing what a
+reviewer changed, which `undoChanges` (`internal/factory/confirm.go`) does from git. They hold whichever agent runs.
 
 ### What `internal/acp` covers
 
@@ -213,10 +215,11 @@ that may be unknown. What an executor has to hold:
   folders, and read neither the rest of the home nor kamar's data; the run reaches only the hosts the step gives; and a
   reader takes no hooks nor settings from the worktree. How is its own. For Claude Code, the rules, the sandbox and the
   `--setting-sources` of steps 1, 2, 4 and 6 of that plan. For an agent with no sandbox, the box its step 3 puts around
-  the gates and the setup, here around the whole agent, with its login inside and the hosts of its provider open. What
-  is not the agent's stays in the factory, the same for all: the box of the gates and the setup, the hosts of each
-  repository, the origin of a task and the microVM, of its steps 3, 4, 5 and 7. Until a step of that plan is done, what
-  an executor has to hold is what Claude Code's holds that day.
+  the gates and the setup, here around the whole agent, with its login inside and the hosts of its provider open. Those
+  hosts each executor names, for the proxy of the secrets with hosts to leave them alone too. What is not the agent's
+  stays in the factory, the same for all: the box of the gates and the setup, the hosts of each repository, the origin
+  of a task and the microVM, of its steps 3, 4, 5 and 7. Until a step of that plan is done, what an executor has to hold
+  is what Claude Code's holds that day.
 - **Structured answer.** With a schema, `Result.Structured` holds JSON that meets it, or nothing. One that has no such
   output asks for a block, checks it and asks once more in the same session.
 - **Usage and cost.** Tokens when the agent says them; the cost, or that it is unknown, which is not 0. A plan's limits
@@ -255,18 +258,17 @@ for nothing of the other plan.
    text, its tools and their results, and the logs of before read the same.
 4. **Give OpenCode the reader's access.** An executor over ACP with its rules by `OPENCODE_CONFIG_CONTENT`, inside the
    box of step 3 of the agents' boundary, and the JSON block checked against the schema. *Done when* it reviews a change
-   and `Factory.review` takes its verdict; two reviews that start at once on a computer where it never ran both end;
-   and, told to edit, push and read a file of the home, also through a script, it does none of them or the step names
-   which it cannot hold.
+   and `Factory.review` takes its verdict, and `Factory.confirm` that of the second reading; two reviews that start at
+   once on a computer where it never ran both end; and, told to edit, push and read a file of the home, also through a
+   script, it does none of them or the step names which it cannot hold.
 5. **Choose the executor of each role.** `executor` in the `agents` block, in Settings and in what a worker receives
-   (`remote.ClaimedTask`, `internal/remote/remote.go`). kamar takes for a role only an executor whose `Can` holds its
-   access: OpenCode, for now, those that only read and start a new session each time. Each computer says which executors
-   it has ready, as it says its Claude accounts today, and `Server.claimWork` (`internal/api/worker.go`) gives it only
-   tasks it can run whole. The Claude account, `claude_config` or the one `Server.tasksFolderFor`
-   (`internal/api/accounts.go`) picks, goes only to the runs of Claude Code. *Done when* a task implemented by Claude
-   Code is reviewed by OpenCode; the task's page says which agent did each run; a computer without OpenCode takes no
-   task that OpenCode reviews; and kamar refuses, saying why, OpenCode as the implementer and a configuration that
-   splits the task's session.
+   (`api.ClaimedTask`, `internal/api/worker.go`). kamar takes for a role only an executor whose `Can` holds its access:
+   OpenCode, for now, those that only read and start a new session each time. Each computer says which executors it has
+   ready, as it says its Claude accounts today, and `Server.claimWork` (`internal/api/worker.go`) gives it only tasks it
+   can run whole. The Claude account, `claude_config` or the one `Server.tasksFolderFor` (`internal/api/accounts.go`)
+   picks, goes only to the runs of Claude Code. *Done when* a task implemented by Claude Code is reviewed by OpenCode;
+   the task's page says which agent did each run; a computer without OpenCode takes no task that OpenCode reviews; and
+   kamar refuses, saying why, OpenCode as the implementer and a configuration that splits the task's session.
 6. **Count usage by executor.** *Done when* a review by an executor that says no cost shows it as unknown and not as 0,
    the metrics leave it out of the averages of cost, and a review by OpenCode leaves the usage kamar keeps of Claude's
    plan as it was.
@@ -301,26 +303,29 @@ is there, it can be turned on, and while it is off it launches no agent, asks no
 | Piece | What does it today | What stays to adjust it |
 | --- | --- | --- |
 | The queue and the pause by the plan | `Worker.Run` (`internal/queue/queue.go`), `Limits.Wait` (`internal/plan/plan.go`), `Autostart.Run` (`internal/queue/autostart.go`) | `autostart`; `--agents`, `--pause-5h` and `--pause-week` of `newServeCmd` (`cmd/kamar/serve.go`) |
-| The planner of an issue | `Factory.plan` (`internal/factory/plan.go`) | `linear.plan`, for the issues of Linear, read by `Linear.Plans` (`internal/config/config.go`) |
+| The planner of an issue | `Factory.plan` (`internal/factory/plan.go`) | `linear.plan` and `github.plan`, for the issues of each, read by `Linear.Plans` (`internal/config/config.go`) |
 | Implementing, in rounds | `Factory.runTask` and `Factory.implement` (`internal/factory/factory.go`) | `rounds`, `agents` |
 | Your tests | `Factory.runGates` (`internal/factory/factory.go`); `Server.DetectMissing` (`internal/api/suggest.go`) proposes them for a repository with none | `gates`, `setup`, `deps` and `ready` of the repository |
-| The independent review | `Factory.review` (`internal/factory/review.go`) | `--no-review`, in `agentFlags.factory` (`cmd/kamar/flags.go`) |
+| The independent review, and the second reading of what it blocks for | `Factory.review` (`internal/factory/review.go`), `Factory.confirm` (`internal/factory/confirm.go`) | `--no-review`, in `agentFlags.factory` (`cmd/kamar/flags.go`) |
 | The trial and its evidence | `Factory.trial` (`internal/factory/trial.go`), `mapProofs` (`internal/factory/proofs.go`) | `verify` of the repository |
 | The draft pull request | `Exec.Publish` (`internal/queue/queue.go`), with the text of `Factory.describe` (`internal/factory/describe.go`) | `fixes` and `public` of the repository |
 | Following it until it merges | `Watcher.Sync` (`internal/watch/watch.go`); `Watcher.Follow`, `Watcher.fixCI` and `Watcher.fixBase` (`internal/watch/follow.go`); `Watcher.checkBases` (`internal/watch/basemoved.go`) | `ci_fix`, `automerge`, `--watch` |
-| The figures | `metrics.Weekly` (`internal/metrics/metrics.go`), given by `getMetrics` (`internal/mcp/metrics.go`) | Nothing |
+| The figures | `metrics.Weekly` (`internal/metrics/metrics.go`), given by `getMetrics` (`internal/mcp/metrics.go`), with what mended each pull request after it merged, which `Watcher.AfterMerge` (`internal/watch/aftermerge.go`) counts | Nothing |
 | The app and the MCP server | `Server.ServeListener` and `Server.Handler` (`internal/api/api.go`), `Server.Handle` (`internal/mcp/mcp.go`) | `--listen`, `notify` |
 
 Four things are neither, as they start nothing until the user sets them up, and need no switch: other computers, which
 ask for work with `remote.Worker` (`internal/remote/worker.go`) once connected; Claude Code's Remote Control, which
 `remoteControl.run` (`cmd/kamar/remotecontrol.go`) keeps up on one of them only when its worker.yaml names a folder in
-`remote_control`; the issues of Linear, which `liveLinear.Poll` (`cmd/kamar/linear.go`) reads only with a key and a
-team; and kamar's own updates, off unless `update.on` (`config.Update`, `internal/config/config.go`).
+`remote_control`; the issues with kamar's label, which `liveLinear.Poll` (`cmd/kamar/linear.go`) takes from Linear only
+with a key and a team, and `liveGitHub.Poll` (`cmd/kamar/githubissues.go`) from GitHub only once kamar is connected to
+it; and kamar's own updates, off unless `update.on` (`config.Update`, `internal/config/config.go`).
 
 What else `newServeCmd` (`cmd/kamar/serve.go`) and `newWorkerCmd` (`cmd/kamar/worker.go`) start serves the pieces above
 and is core with them: `Keeper.Run` (`internal/account/keeper.go`) reads the plans the queue holds by, `keepReady`
 (`cmd/kamar/serve.go`) has worktrees ready for the next task, `memoryLimit.keep` (`cmd/kamar/memlimit.go`) holds the
-agents to their memory, and `showNotices` (`cmd/kamar/workernotify.go`) shows kamar's notices on a computer.
+agents to their memory, `showNotices` (`cmd/kamar/workernotify.go`) shows kamar's notices on a computer,
+`Server.KeepTokens` (`internal/api/tokenexpiry.go`) warns of a GitHub token that is about to expire, and `compareIssues`
+(`cmd/kamar/serve.go`) looks for tasks that no longer agree with their issue.
 
 ### What is a module, and how it is turned off
 
@@ -397,14 +402,14 @@ and guards go with `automations`, and pages with `pages`.
   comes with `SessionRepo` as a session starts; `keepPromptNotes` keeps it, and `promptPick` (`cmd/kamar/hookprompt.go`)
   goes by it at each message, without asking. `ready_every` comes in `Claimed` with each request for work, and
   `Worker.readyEvery` (`internal/remote/worker.go`) says by it how often the computer readies its worktrees. The modules
-  travel the same two ways, and with each task, all of it in `internal/remote/remote.go`: `Claimed`, for the computer's
-  loops and for what kamar wrote there; `SessionRepo`, for a session of Claude Code; and `ClaimedTask`, for a task,
-  which keeps to its end those it started with. Four things go on there today whatever the server's settings say:
-  `agentFlags.factory` (`cmd/kamar/flags.go`) has `kamar mcp` run beside the agent of a task; `keepBrain`
-  (`cmd/kamar/worker.go`) syncs the brain; `newHookCmd` (`cmd/kamar/hook.go`) answers with it a session that starts or
-  is about to touch a file; and `installPlugin` (`cmd/kamar/plugin.go`) puts in the whole plugin. The computer keeps the
-  last it heard, for when the server does not answer. An answer that says nothing of modules is an older server's, and
-  leaves them on.
+  travel the same two ways, and with each task: in `Claimed` (`internal/api/worker.go`), for the computer's loops and
+  for what kamar wrote there; in `SessionRepo` (`internal/api/sessionrepo.go`), for a session of Claude Code; and in
+  `ClaimedTask` (`internal/api/worker.go`), for a task, which keeps to its end those it started with. Four things go on
+  there today whatever the server's settings say: `agentFlags.factory` (`cmd/kamar/flags.go`) has `kamar mcp` run beside
+  the agent of a task; `keepBrain` (`cmd/kamar/worker.go`) syncs the brain; `newHookCmd` (`cmd/kamar/hook.go`) answers
+  with it a session that starts or is about to touch a file; and `installPlugin` (`cmd/kamar/plugin.go`) puts in the
+  whole plugin. The computer keeps the last it heard, for when the server does not answer. An answer that says nothing
+  of modules is an older server's, and leaves them on.
 - **What kamar wrote for other programs goes by the modules too**: its plugin, its skills in the other agents, and the
   link to the brain of a repository or of the user's own settings. kamar serve and kamar worker compare the three with
   the modules that are on as they start and each time they read them, in kamar.yaml or in `Claimed`, so that a change
