@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
@@ -167,32 +168,89 @@ func (s *Strange) CreateIssues(ctx context.Context, p store.Proposal) (store.Pro
 		}
 		at := fmt.Sprintf("%s:%d", p.ID, i)
 		s.creating.Store(at, true)
+		maybe := false
 		now, took, err := s.Store.ChangeItem(p.ID, i, func(it *store.Item) bool {
 			if it.Made == nil || it.Made.State != store.IssueWaits {
 				return false
 			}
+			maybe = it.Made.Maybe
 			it.Made = &store.IssueMade{State: store.IssueCreating}
 			return true
 		})
 		if err == nil && took {
-			made, url := s.createIssue(context.WithoutCancel(ctx), now.Items[i])
-			n, said := s.noteOfMade(context.WithoutCancel(ctx), now.Items[i], made)
-			if now, _, err = s.Store.ChangeItem(p.ID, i, func(it *store.Item) bool {
-				it.Made, it.URL, it.Outcome = &made, url, outcomeOf(made)+said
-				return true
-			}); err == nil && n.issue != "" {
-				s.decidedIssues(now.Items, map[int]withNote{i: n})
-				s.notesOfIssues(context.WithoutCancel(ctx), now, map[int]withNote{i: n}, nil)
-				if n.path != "" {
-					s.catchUp(now.Items[i].Target, n.path)
-				}
-			}
+			made, url := s.createOrFind(context.WithoutCancel(ctx), now, i, maybe)
+			now, err = s.keepMade(context.WithoutCancel(ctx), now, i, made, url)
 		}
 		s.creating.Delete(at)
 		if err != nil {
 			return p, err
 		}
 		p = now
+	}
+	return p, nil
+}
+
+// createOrFind creates the issue of an item of a decided proposal, unless Linear has it from a time its answer was lost:
+// it looks for it when maybe says that happened before, and when it happens now.
+func (s *Strange) createOrFind(ctx context.Context, p store.Proposal, i int, maybe bool) (store.IssueMade, string) {
+	if maybe {
+		made, url, err := s.inLinear(ctx, p, i)
+		if err != nil {
+			return store.IssueMade{State: store.IssueUnsure, Detail: err.Error()}, ""
+		}
+		if made.Ref != "" {
+			return made, url
+		}
+	}
+	made, url := s.createIssue(ctx, p.Items[i])
+	if made.State == store.IssueUnsure {
+		if found, at, err := s.inLinear(ctx, p, i); err == nil && found.Ref != "" {
+			return found, at
+		}
+	}
+	return made, url
+}
+
+// clocksApart is how far apart the clocks of kamar and Linear may be.
+const clocksApart = 5 * time.Minute
+
+// inLinear is the issue of an item of a decided proposal as Linear has it, by its team and title and created since the user
+// decided, or one with no Ref when it is not there. It does not look on GitHub.
+func (s *Strange) inLinear(ctx context.Context, p store.Proposal, i int) (store.IssueMade, string, error) {
+	it := p.Items[i]
+	if it.Repo != "" {
+		return store.IssueMade{}, "", nil
+	}
+	key := s.linearKey()
+	if key == "" {
+		return store.IssueMade{}, "", errors.New("this kamar has no Linear key to look for it with")
+	}
+	found, err := linear.Client{Key: key}.Titled(ctx, it.Team, it.Title, p.Decided.Add(-clocksApart))
+	if err != nil {
+		return store.IssueMade{}, "", err
+	}
+	for _, f := range found {
+		if !slices.ContainsFunc(p.Items, func(o store.Item) bool { return o.Made != nil && o.Made.Ref == f.Identifier }) {
+			return store.IssueMade{State: store.IssueCreated, Ref: f.Identifier}, f.URL, nil
+		}
+	}
+	return store.IssueMade{}, "", nil
+}
+
+// keepMade keeps how creating the issue of an item went, with its note, which waited for it.
+func (s *Strange) keepMade(ctx context.Context, p store.Proposal, i int, made store.IssueMade, url string) (store.Proposal, error) {
+	n, said := s.noteOfMade(ctx, p.Items[i], made)
+	p, _, err := s.Store.ChangeItem(p.ID, i, func(it *store.Item) bool {
+		it.Made, it.URL, it.Outcome = &made, url, outcomeOf(made)+said
+		return true
+	})
+	if err != nil || n.issue == "" {
+		return p, err
+	}
+	s.decidedIssues(p.Items, map[int]withNote{i: n})
+	s.notesOfIssues(ctx, p, map[int]withNote{i: n}, nil)
+	if n.path != "" {
+		s.catchUp(p.Items[i].Target, n.path)
 	}
 	return p, nil
 }
@@ -212,7 +270,7 @@ func (s *Strange) noteOfMade(ctx context.Context, it store.Item, made store.Issu
 
 // WaitAgain has the issues of an approved proposal that were not created wait again for CreateIssues: those numbered in
 // items, counting from 1, or, with none, all but those whose answer was lost, which may be there and only the user has
-// created again.
+// tried again.
 func (s *Strange) WaitAgain(id string, items []int) (store.Proposal, error) {
 	p, err := s.Store.GetProposal(id)
 	if err != nil {
@@ -232,7 +290,7 @@ func (s *Strange) WaitAgain(id string, items []int) (store.Proposal, error) {
 			if it.Made == nil || it.Made.State != store.IssueFailed && !(named && it.Made.State == store.IssueUnsure) {
 				return false
 			}
-			it.Made, it.Outcome = &store.IssueMade{State: store.IssueWaits}, ""
+			it.Made, it.Outcome = &store.IssueMade{State: store.IssueWaits, Maybe: it.Made.State == store.IssueUnsure}, ""
 			return true
 		}); err != nil {
 			return p, err
@@ -242,7 +300,7 @@ func (s *Strange) WaitAgain(id string, items []int) (store.Proposal, error) {
 }
 
 // ResumeIssues goes on with the issues a kamar that stopped halfway left: it creates those it had not asked for yet, and
-// leaves for the user the one it was creating, which may be there.
+// leaves for the user the one it was creating, which may be there, unless it finds it in Linear.
 func (s *Strange) ResumeIssues(ctx context.Context) error {
 	ps, err := s.Store.CreatingIssues()
 	if err != nil {
@@ -253,14 +311,18 @@ func (s *Strange) ResumeIssues(ctx context.Context) error {
 			if _, mine := s.creating.Load(fmt.Sprintf("%s:%d", p.ID, i)); mine {
 				continue
 			}
-			if p, _, err = s.Store.ChangeItem(p.ID, i, func(it *store.Item) bool {
-				if it.Made == nil || it.Made.State != store.IssueCreating {
-					return false
-				}
-				it.Made = &store.IssueMade{State: store.IssueUnsure}
-				it.Outcome = outcomeOf(*it.Made)
-				return true
-			}); err != nil {
+			// Whoever had it keeps how it went before it lets it go, so this reads it after.
+			if p, err = s.Store.GetProposal(p.ID); err != nil {
+				return err
+			}
+			if m := p.Items[i].Made; m == nil || m.State != store.IssueCreating {
+				continue
+			}
+			made, url, err := s.inLinear(ctx, p, i)
+			if err != nil || made.Ref == "" {
+				made = store.IssueMade{State: store.IssueUnsure}
+			}
+			if p, err = s.keepMade(ctx, p, i, made, url); err != nil {
 				return err
 			}
 		}

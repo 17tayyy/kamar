@@ -131,8 +131,8 @@ type Item struct {
 	// Given, on a note a task learned, is the version of the brain the task had been given, when kamar kept it: what the
 	// user says of a note while this waits is news to it.
 	Given int64 `json:"given,omitempty"`
-	// NoIssue, on a note, says the user turned down the issue that would fix what it works around, or Linear did not take
-	// it, so that the note is judged on its own.
+	// NoIssue, on a note, says the user turned down the issue that would fix what it works around, so that the note is
+	// judged on its own.
 	NoIssue bool `json:"no_issue,omitempty"`
 	// Title, Body, Team and Labels are an issue's: its title, its text in Markdown, the key of its Linear team and the
 	// names of its labels. Files are those the defect it fixes was found in, with or without a note that cites them. URL is
@@ -157,7 +157,7 @@ const (
 	IssueCreating = "creating"
 	IssueCreated  = "created"
 	IssueFailed   = "failed"
-	// IssueUnsure is one whose answer was lost: it may be there, so only the user has kamar create it again.
+	// IssueUnsure is one whose answer was lost: it may be there, so only the user has kamar try it again.
 	IssueUnsure = "unsure"
 )
 
@@ -184,6 +184,8 @@ type IssueMade struct {
 	Why     string   `json:"why,omitempty"`
 	Detail  string   `json:"detail,omitempty"`
 	Missing []string `json:"missing,omitempty"`
+	// Maybe says an answer about it was lost, so kamar looks for it before it creates it.
+	Maybe bool `json:"maybe,omitempty"`
 }
 
 // Proposal is work Strange proposes in a conversation, which runs only once the user approves it. Task is the task
