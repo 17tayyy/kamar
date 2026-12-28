@@ -15,6 +15,8 @@ const goodDecision = `{"question": "Should the farewell say adiós or hasta lueg
  "options": [{"label": "adiós", "effect": "Short and formal, like the greeting."},
   {"label": "hasta luego", "effect": "Friendlier; the README example changes too."}], "recommended": 1}`
 
+const secondDecision = `{"question": "Where does it go?", "options": [{"label": "First"}, {"label": "Last"}], "recommended": 2}`
+
 func TestADecisionReadsFromTheAgentsQuestion(t *testing.T) {
 	d, err := decisionOf("```json\n" + goodDecision + "\n```")
 	if err != nil {
@@ -62,6 +64,12 @@ func TestABadDecisionIsRefusedAndSaysWhy(t *testing.T) {
 		{"options in plain texts", `{"question": "Which?", "options": ["A", "B"], "recommended": 1}`, "is a string, not what kamar takes there"},
 		{"JSON that does not read", `{"question": "A or B?", "options": [{"label": "A"},]}`, "does not read"},
 		{"keys of its own", `{"pregunta": "A or B?", "opciones": [{"etiqueta": "A"}, {"etiqueta": "B"}], "recomendada": 1}`, "under those names"},
+		{"two in a row", goodDecision + "\n" + secondDecision, "one decision at a time"},
+		{"two in a list", "[" + goodDecision + ", " + secondDecision + "]", "one decision at a time"},
+		{"two in single quotes", strings.ReplaceAll(goodDecision+"\n"+secondDecision, `"`, `'`), "one decision at a time"},
+		{"two, the second cut halfway", goodDecision + "\n" + secondDecision[:40], "one decision at a time"},
+		{"two in a fence each", "```json\n" + goodDecision + "\n```\nAnd then:\n```json\n" + secondDecision + "\n```", "one decision at a time"},
+		{"two, the second in a fence", goodDecision + "\n```json\n" + secondDecision + "\n```", "one decision at a time"},
 	} {
 		d, err := decisionOf(tc.in)
 		if err == nil || !strings.Contains(err.Error(), tc.why) {
@@ -255,6 +263,18 @@ func TestADecisionWrittenWrongTwiceStillReachesTheUserWithoutItsJSON(t *testing.
 		{"single quotes and an apostrophe, none recommended", `{'question': 'Say "it's" or not?', 'options': [{'label': 'It's', 'effect': 'As we say it.'}, {'label': 'It is'}]}`,
 			false, []string{"Say \"it's\" or not?\n\n1. It's: As we say it.\n2. It is"}},
 		{"single quotes, over a limit", strings.ReplaceAll(effect, `"`, `'`), true, []string{"Which one goes first?", "1. The list (recommended): It changes", "2. The page: It waits."}},
+		{"two decisions in a row", goodDecision + "\n" + secondDecision, false, []string{"Should the farewell say adiós or hasta luego?\nBoth fit the greeting; the README shows one.\n\n1. adiós (recommended): Short and formal, like the greeting.\n2. hasta luego: Friendlier; the README example changes too.\n\nWhere does it go?\n\n1. First\n2. Last (recommended)"}},
+		{"two decisions in a list", "[" + goodDecision + ", " + secondDecision + "]", false, []string{"Should the farewell say adiós or hasta luego?\nBoth fit the greeting; the README shows one.\n\n1. adiós (recommended): Short and formal, like the greeting.\n2. hasta luego: Friendlier; the README example changes too.\n\nWhere does it go?\n\n1. First\n2. Last (recommended)"}},
+		{"two decisions in a fence each, with words between them", "```json\n" + goodDecision + "\n```\nIt's for later:\n```json\n" + secondDecision + "\n```\nI would wait.",
+			false, []string{"Should the farewell say adiós or hasta luego?\nBoth fit the greeting; the README shows one.\n\n1. adiós (recommended): Short and formal, like the greeting.\n2. hasta luego: Friendlier; the README example changes too.\n\nWhere does it go?\n\n1. First\n2. Last (recommended)", "does not show all of it", "in its session", "I would wait."}},
+		{"keys of its own, asking after the options", `{"opciones": ["A", "B"], "pregunta": "Which?", "contexto": "Both fit."}`, false, []string{"Which?\nBoth fit.\n\n1. A\n2. B"}},
+		{"keys of its own and another list", `{"pregunta": "Which?", "ficheros": ["a.go", "b.go"], "opciones": [{"etiqueta": "A"}, {"etiqueta": "B"}]}`,
+			false, []string{"Which?\n\n1. A\n2. B\n\nkamar does not show all of it", "in its session"}},
+		{"keys of its own and another list, both of texts", `{"pregunta": "Which?", "ficheros": ["a.go", "b.go"], "opciones": ["A", "B"]}`,
+			false, []string{"Which?", "does not show all of it", "in its session"}},
+		{"keys of its own that recommend one", `{"pregunta": "Which?", "opciones": ["A", "B"], "recomendada": 2}`, false, []string{"1. A\n2. B\n\nkamar does not show all of it"}},
+		{"two decisions with keys of their own", `{"pregunta": "Which?", "opciones": ["A", "B"]}` + "\n" + `{"pregunta": "Where?", "opciones": ["C", "D"]}`,
+			false, []string{"Which?\nWhere?\n\n1. A\n2. B\n\nkamar does not show all of it"}},
 		{"keys in capitals, over a limit", strings.NewReplacer("question", "Question", "label", "LABEL", "effect", "Effect", "options", "OPTIONS").Replace(effect),
 			true, []string{"Which one goes first?", "1. The list (recommended): It changes", "2. The page: It waits."}},
 		{"keys in capitals, a brace short", `{"Question": "Which?", "Options": [{"Effect": "a", "Label": "A"}, {"Label": "B"}], "Recommended": 2`,
@@ -271,6 +291,9 @@ func TestADecisionWrittenWrongTwiceStillReachesTheUserWithoutItsJSON(t *testing.
 			t.Errorf("%s: decision %+v, rounds %+v", tc.name, r.Decision, r.Rounds)
 		}
 		noJSON(t, tc.name, r.Question)
+		if tc.name == "keys of its own, asking after the options" && strings.Contains(r.Question, "its session") {
+			t.Errorf("%s: it says something is missing:\n%s", tc.name, r.Question)
+		}
 		if strings.Contains(r.Question, "3. ") && tc.name != "five options" {
 			t.Errorf("%s: it has an option nobody wrote:\n%s", tc.name, r.Question)
 		}

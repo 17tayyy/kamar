@@ -130,15 +130,36 @@ func decisionOf(question string) (*Decision, error) {
 	return d, nil
 }
 
-// readDecision is the decision an agent's question holds as a JSON object, whatever its limits.
-func readDecision(question string) (*Decision, error) {
-	raw := question
-	if _, after, ok := strings.Cut(raw, "```json"); ok {
-		raw, _, _ = strings.Cut(after, "```")
+// decisionJSON is the JSON object an agent's question holds, in the quotes of JSON whatever ones it is written in, or why
+// it holds none or holds more than one decision, of which the user would only see the first.
+func decisionJSON(question string) ([]byte, error) {
+	before, raw, after := "", question, ""
+	if out, in, ok := strings.Cut(raw, "```json"); ok {
+		before = out
+		raw, after, _ = strings.Cut(in, "```")
 	}
 	start, end := strings.Index(raw, "{"), strings.LastIndex(raw, "}")
 	if start < 0 || end < start {
 		return nil, errors.New("it has no JSON object")
+	}
+	object, left, more := raw[start:end+1], raw[end+1:], false
+	if !json.Valid([]byte(object)) {
+		// Its quotes may be all that is wrong with it, or what comes after it.
+		if plain, rest, _ := plainJSON(raw[start:]); json.Valid([]byte(plain)) {
+			object, left, more = plain, rest, jsonLeft.MatchString(rest)
+		}
+	}
+	if more || decisionKey.MatchString(before) || meantDecision(left) || meantDecision(after) {
+		return nil, errors.New("it has more JSON besides its first object, and kamar takes one decision at a time: ask only the one you need first")
+	}
+	return []byte(object), nil
+}
+
+// readDecision is the decision an agent's question holds as a JSON object, whatever its limits.
+func readDecision(question string) (*Decision, error) {
+	raw, err := decisionJSON(question)
+	if err != nil {
+		return nil, err
 	}
 	var in struct {
 		Question string `json:"question"`
@@ -151,14 +172,7 @@ func readDecision(question string) (*Decision, error) {
 		Recommended json.RawMessage `json:"recommended"`
 	}
 	var wrong *json.UnmarshalTypeError
-	err := json.Unmarshal([]byte(raw[start:end+1]), &in)
-	if err != nil && !errors.As(err, &wrong) {
-		// Its quotes may be all that is wrong with it.
-		if plain, _, _ := plainJSON(raw[start:]); json.Valid([]byte(plain)) {
-			err = json.Unmarshal([]byte(plain), &in)
-		}
-	}
-	if errors.As(err, &wrong) {
+	if err := json.Unmarshal(raw, &in); errors.As(err, &wrong) {
 		return nil, fmt.Errorf("its JSON does not read: %s is a %s, not what kamar takes there", cmp.Or(strings.Trim(wrong.Field, "."), "it"), wrong.Value)
 	} else if err != nil {
 		return nil, fmt.Errorf("its JSON does not read: %w", err)
@@ -224,15 +238,17 @@ var (
 	// decisionOptions is where its options start, listStart where a list of any key does, and optionPiece what they are
 	// made of: a brace, a bracket, or a string, followed by a colon when it is a key.
 	decisionOptions = regexp.MustCompile(`(?i)"options"\s*:\s*[\[{]`)
-	listStart       = regexp.MustCompile(`^\s*\[|"\s*:\s*\[`)
+	listStart       = regexp.MustCompile(`^\s*\[|"(?:[^"\\]|\\.)*"\s*:\s*\[`)
 	optionPiece     = regexp.MustCompile(`[{}\[\]]|"((?:[^"\\]|\\.)*)"?(\s*:)?`)
 
 	decisionPick = regexp.MustCompile(`(?i)"recommended"\s*:\s*\[?\s*(\d)`)
 	jsonStart    = regexp.MustCompile("(?i)(```\\w*\\s*)?[\"“]?([\\[{][\\s\\[{]*" + jsonQuote + "|\\{\\s*" + jsonKey + ")")
 	// jsonEnd is what closes the list and the text a decision's JSON may be in.
 	jsonEnd = regexp.MustCompile(`^([\s\]]*\])?["”]`)
-	// anySaid is a text of any key.
-	anySaid = regexp.MustCompile(`"\s*:\s*"((?:[^"\\]|\\.)*)`)
+	// decisionAsks is the key of what a decision asks, anySaid a text with its key, whatever it is, and anyText any text.
+	decisionAsks = regexp.MustCompile(`(?i)"question"\s*:`)
+	anySaid      = regexp.MustCompile(`"(?:[^"\\]|\\.)*"\s*:\s*"((?:[^"\\]|\\.)*)"?`)
+	anyText      = regexp.MustCompile(`"(?:[^"\\]|\\.)*"?`)
 	// lineEnd is what follows JSON that has its lines for itself.
 	lineEnd = regexp.MustCompile("^[\"”]?[ \\t\\r`]*(\\n|$)")
 	// The pieces plainJSON looks for: a quote, a comment, a key without quotes, one escape, and what follows a quote
@@ -242,6 +258,7 @@ var (
 	bareKey    = regexp.MustCompile(`^([\p{L}\p{N}_$-]+)\s*:`)
 	oneEscape  = regexp.MustCompile(`(?s)\\([^u])`)
 	quoteEnds  = regexp.MustCompile(`^\s*([,:}\]]|$)`)
+	fence      = regexp.MustCompile("```\\w*")
 	// jsonLeft is JSON left in what follows a decision's.
 	jsonLeft = regexp.MustCompile(`^[\s\]]*,|[\[{]\s*["{\[]|"\s*:\s*["\[{]`)
 )
@@ -266,7 +283,7 @@ func jsonAt(question string) int {
 			return at[0]
 		}
 		plain, left, _ := plainJSON(fromBracket(rest))
-		if options, _ := listed(plain); len(options) > 1 && lineEnd.MatchString(left) {
+		if options, _, _ := listed(plain); len(options) > 1 && lineEnd.MatchString(left) {
 			return at[0]
 		}
 	}
@@ -401,23 +418,76 @@ func inWords(question string) string {
 	after := ""
 	goesOn := func(s string) bool { return meantDecision(s) || jsonLeft.MatchString(s) }
 	words := func(s string) string { return strings.Trim(jsonEnd.ReplaceAllString(s, ""), " \t\r\n`,]") }
-	if _, left, whole := plainJSON(fromBracket(rest)); whole && !goesOn(left) {
-		rest, after = strings.TrimSuffix(rest, left), words(left)
+	if one, left, whole := plainJSON(fromBracket(rest)); whole && !goesOn(left) {
+		rest, after = one, words(left)
 	} else if in, out, ok := strings.Cut(rest, "\n```"); ok && !goesOn(out) {
 		// The fence closes the JSON, also one cut halfway.
 		rest, after = in, strings.TrimSpace(out)
 	} else if end := strings.LastIndex(rest, "}"); end >= 0 && !goesOn(rest[end+1:]) {
 		rest, after = rest[:end+1], words(rest[end+1:])
 	}
-	var plain strings.Builder
-	for left, whole := fromBracket(rest), true; whole && left != ""; {
+	all, lost := decisionsIn(rest)
+	var asked []string
+	options := 0
+	for _, one := range all {
+		d, whole := saidIn(one)
+		lost = lost || !whole
+		options += len(d.Options)
+		if text := strings.TrimSpace(d.Text()); text != "" {
+			asked = append(asked, text)
+		}
+	}
+	switch {
+	case before+after == "" && len(asked) == 0:
+	case options == 0:
+		after = strings.TrimSpace("kamar could not read any options in it: what the agent wrote, whole, is in its session.\n\n" + after)
+	case lost:
+		after = strings.TrimSpace("kamar does not show all of it here: what the agent wrote, whole, is in its session.\n\n" + after)
+	}
+	var out []string
+	for _, part := range append(append([]string{before}, asked...), after) {
+		if part != "" {
+			out = append(out, part)
+		}
+	}
+	if len(out) == 0 {
+		return "The agent asked something kamar could not read: its session has it."
+	}
+	return strings.Join(out, "\n\n")
+}
+
+// decisionsIn is the JSON of what an agent asked, in the quotes of JSON: that of each decision when it has several with
+// kamar's keys, in a list or one after another, and otherwise all of it as one. lost says there were words in between.
+func decisionsIn(raw string) (all []string, lost bool) {
+	for left, whole := raw, true; whole && left != ""; {
+		if at := len(left) - len(fromBracket(left)); !decisionKey.MatchString(left[:at]) {
+			lost = lost || len(all) > 0 && strings.ContainsFunc(fence.ReplaceAllString(left[:at], ""), unicode.IsLetter)
+			left = left[at:]
+		}
 		var one string
 		one, left, whole = plainJSON(left)
-		plain.WriteString(one)
+		all = append(all, one)
 	}
-	rest = plain.String()
-	var d Decision
-	for _, m := range decisionSaid.FindAllStringSubmatch(rest, -1) {
+	asks := 0
+	for _, one := range all {
+		if decisionAsks.MatchString(one) {
+			asks++
+		}
+	}
+	if asks > 1 {
+		return all, lost
+	}
+	if len(all) == 1 && strings.HasPrefix(all[0], "[") && len(decisionAsks.FindAllStringIndex(all[0], 2)) > 1 {
+		if each, between := decisionsIn(strings.TrimLeft(all[0], "[ \t\r\n")); len(each) > 1 {
+			return each, between
+		}
+	}
+	return []string{strings.Join(all, "")}, lost
+}
+
+// saidIn is what a decision's JSON says, whether it reads or not and whatever its keys, and whether that is all it says.
+func saidIn(raw string) (d Decision, all bool) {
+	for _, m := range decisionSaid.FindAllStringSubmatch(raw, -1) {
 		said := unquoted(m[2])
 		last := len(d.Options) - 1
 		switch {
@@ -432,37 +502,33 @@ func inWords(question string) string {
 			d.Options[last].Effect = said
 		}
 	}
-	// Read one by one, options of any form come whole, each with its own effect.
-	if all := optionsSaid(rest); len(all) >= len(d.Options) {
-		d.Options = all
-	}
-	if len(d.Options) == 0 {
-		// With keys of its own, its first list is its options, and the texts before it what it asks.
-		options, at := listed(rest)
-		var said []string
-		for _, m := range anySaid.FindAllStringSubmatch(rest[:at], -1) {
-			said = append(said, unquoted(m[1]))
-		}
-		if d.Options = options; d.Question == "" && len(said) > 0 {
-			d.Question, d.Context = said[0], strings.Join(said[1:], "\n")
-		}
-	}
-	if len(d.Options) == 0 && before+d.Question+after != "" {
-		after = strings.TrimSpace("kamar could not read any options in it: what the agent wrote, whole, is in its session.\n\n" + after)
-	}
-	if m := decisionPick.FindStringSubmatch(rest); m != nil {
+	if m := decisionPick.FindStringSubmatch(raw); m != nil {
 		d.Recommended, _ = strconv.Atoi(m[1])
 	}
-	var out []string
-	for _, part := range []string{before, strings.TrimSpace(d.Text()), after} {
-		if part != "" {
-			out = append(out, part)
+	// Read one by one, options of any form come whole, each with its own effect.
+	if each := optionsSaid(raw); len(each) >= len(d.Options) {
+		d.Options = each
+	}
+	if len(d.Options) > 0 {
+		return d, true
+	}
+	// With keys of its own, a list is its options, and the texts around it what it asks.
+	options, start, end := listed(raw)
+	d.Options = options
+	around := raw[:start] + raw[end:]
+	var more []string
+	for _, m := range anySaid.FindAllStringSubmatch(around, -1) {
+		switch said := unquoted(m[1]); {
+		case said == "" || said == d.Question || said == d.Context:
+		case d.Question == "":
+			d.Question = said
+		default:
+			more = append(more, said)
 		}
 	}
-	if len(out) == 0 {
-		return "The agent asked something kamar could not read: its session has it."
-	}
-	return strings.Join(out, "\n\n")
+	d.Context = strings.TrimSpace(d.Context + "\n" + strings.Join(more, "\n"))
+	left := anySaid.ReplaceAllString(around, "") + anyText.ReplaceAllString(raw[start:end], "")
+	return d, strings.Trim(left, " \t\r\n{}[],:") == ""
 }
 
 // optionsSaid is the options of a decision's JSON that gives them in another form than kamar's.
@@ -474,15 +540,23 @@ func optionsSaid(raw string) []Option {
 	return optionsIn(raw[at[1]:])
 }
 
-// listed is the options of JSON with keys of its own: its first list, or itself when it is one, of two things or more,
-// and where it starts, which is the end of raw when it has none.
-func listed(raw string) ([]Option, int) {
+// listed is the options of JSON with keys of its own: its first list of two objects or more, or else of two things or
+// more, or itself when it is one, and where it starts and ends, both the end of raw when it has none.
+func listed(raw string) (options []Option, start, end int) {
+	start, end = len(raw), len(raw)
 	for _, at := range listStart.FindAllStringIndex(raw, -1) {
-		if options := optionsIn(raw[at[1]:]); len(options) > 1 {
-			return options, at[0]
+		objects := strings.HasPrefix(strings.TrimLeft(raw[at[1]:], " \t\r\n"), "{")
+		if options != nil && !objects {
+			continue
+		}
+		if each := optionsIn(raw[at[1]:]); len(each) > 1 {
+			_, left, _ := plainJSON(raw[at[1]-1:])
+			if options, start, end = each, at[0], len(raw)-len(left); objects {
+				break
+			}
 		}
 	}
-	return nil, len(raw)
+	return options, start, end
 }
 
 // optionsIn is the options of a list, or of an object by their names, given from after its bracket: each a string, or an

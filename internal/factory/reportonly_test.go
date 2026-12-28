@@ -272,6 +272,9 @@ func TestClosingDecisionsTakeOnlyWhatKamarDoes(t *testing.T) {
 			t.Errorf("%s read as %+v", bad, d)
 		}
 	}
+	if d, err := closingOf(`{'question': 'Q?', 'options': [{'label': 'Fix', 'do': 'fix'}, {'label': 'Comment', 'do': 'comment'}], 'recommended': 1}`, false); err != nil || d.Options[0].Do != DoFix {
+		t.Errorf("in single quotes: %+v, %v", d, err)
+	}
 	d, err := closingOf(`{"question": "Q?", "options": [{"label": "Fix", "do": "FIX"}, {"label": "Comment", "do": "comment"}], "recommended": 2}`, false)
 	if err != nil || len(d.Options) != 3 || d.Options[0].Do != DoFix || d.Options[2].Do != DoNothing || d.Recommended != 2 || !d.Options[1].Closes() {
 		t.Errorf("closing = %+v, %v", d, err)

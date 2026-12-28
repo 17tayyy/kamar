@@ -69,17 +69,16 @@ func closingOf(question string, es bool) (*Decision, error) {
 	if err != nil {
 		return nil, err
 	}
-	raw := question
-	if _, after, ok := strings.Cut(raw, "```json"); ok {
-		raw, _, _ = strings.Cut(after, "```")
+	raw, err := decisionJSON(question)
+	if err != nil {
+		return nil, err
 	}
-	start, end := strings.Index(raw, "{"), strings.LastIndex(raw, "}")
 	var in struct {
 		Options []struct {
 			Do string `json:"do"`
 		} `json:"options"`
 	}
-	if err := json.Unmarshal([]byte(raw[start:end+1]), &in); err != nil {
+	if err := json.Unmarshal(raw, &in); err != nil {
 		return nil, err
 	}
 	var seen []string
