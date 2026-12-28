@@ -191,16 +191,20 @@ test("one decided on another device says so, and one a new round replaced leads 
   expect([location.search, !!$('[data-deed="create"]')]).toEqual(["?work=wait:proposal:p2", true]);
 });
 
-test("discarding can be undone before kamar hears of it", async () => {
-  await open("/?work=wait:proposal:p1");
-  await press('[data-deed="discard"]');
-  expect([sent, $("[data-stands]")!.dataset.stands]).toEqual([[], "rejected"]);
+const undo = async () => {
   await act(async () =>
     all("button")
       .find((b) => b.textContent!.trim().startsWith("Undo"))!
       .click(),
   );
   await settle();
+};
+
+test("discarding can be undone before kamar hears of it", async () => {
+  await open("/?work=wait:proposal:p1");
+  await press('[data-deed="discard"]');
+  expect([sent, $("[data-stands]")!.dataset.stands]).toEqual([[], "rejected"]);
+  await undo();
   expect([sent, !!$('[data-deed="create"]')]).toEqual([[], true]);
 });
 
@@ -314,6 +318,8 @@ test("an issue turned down no longer says that agents get its note", async () =>
   await press('[data-deed="discard"]');
   expect($("[data-stands]")!.dataset.stands).toBe("rejected");
   expect([$("[data-note]"), $("[data-unfold-note]")]).toEqual([null, null]);
+  // Left on its way, it would reach kamar in the middle of another test.
+  await undo();
 });
 
 test("going through what waits, deciding passes to the next and a notice says what came of the issues", async () => {
