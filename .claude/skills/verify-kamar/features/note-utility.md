@@ -44,16 +44,13 @@ Preconditions: a fresh `$V launch` and `$V doctor` all `ok`; learning on: `$V br
 - `read_note`: `$V mcp read-helped read_note '{"note":"greet-useful-where"}'` gives `utility` with `helped` and
   `repeated` near 1 and a score above 0; `$V mcp read-confused read_note '{"note":"test-misleading-place"}'` gives
   `confused` 1, the why, the task and a score below 0.
-- The app: `$V browse utility 'goto=/settings/brain?view=notes&note=projects/demo/test-misleading-place.md' 'expect=article::confused 1'
-  sleep=400 shot=confusing 'goto=/settings/brain?view=notes&note=projects/demo/greet-useful-where.md' 'expect=article::helped 1' sleep=400 shot=helpful`:
-  the note's facts have a line, Use, with what came of it.
-- Performance: `$V browse trust 'goto=/settings/performance?tab=notes' 'expect=[role=tab][aria-selected=true]::Notes' 'expect=main::The notes that serve best'
-  'expect=main::Given to 3 tasks or more and they helped none' 'expect=main::test-misleading-place' 'expect=main::it says test.sh is in scripts/, but it is at the root'
-  'scroll=text=Notes that confused a task' sleep=400 shot=notes`; `$V mcp metrics
+- The app: `$V browse utility 'goto=/brain?work=note:projects/demo/test-misleading-place.md' 'expect=[data-panel=work]::It confused it'
+  sleep=400 shot=confusing 'goto=/brain?work=note:projects/demo/greet-useful-where.md' 'expect=[data-panel=work]::It helped' sleep=400 shot=helpful`.
+- The lists: `$V browse trust 'goto=/brain?by=useful' 'wait=[data-list=useful] [data-helped]' sleep=400 shot=useful
+  'goto=/brain?by=failing' 'wait=[data-list=failing] [data-fails=confused]' sleep=400 shot=failing`; `$V mcp metrics
   get_metrics '{"weeks":1,"brain":true}'` lists `serving`, `confusing` and `ignored`.
-- The search: `$V mcp search search_notes '{"query":"the greeting test of greet.sh","shelf":"demo"}'` before and after "Leave utility out of the
-  search", in the Advanced of Settings › Brain: `$V browse search-off goto=/settings/brain 'click=main >> summary:has-text("Advanced")'
-  'click=#opt-note_use-search_off [role=switch]' sleep=1000 shot=off`. The answer has no scores, only the order: the notes close
+- The search: `$V mcp search search_notes '{"query":"the greeting test of greet.sh","shelf":"demo"}'` before and after
+  `$V mcp search-off set_setting '{"key":"note_use.search_off","value":true}'`. The answer has no scores, only the order: the notes close
   in score, `greet-useful-where` and `greeting-comments-say-hola`, swap.
 - `kamar check`: on a computer connected to the server (`$V worker`, `$V cli --worker sync -- kamar brain sync`), a
   session's end keeps the server's utilities in its brain's `.kamar/utility.json`: run `kamar hook session-end` with
