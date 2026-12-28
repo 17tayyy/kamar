@@ -62,3 +62,23 @@ func (s *Store) ProposedSince(since time.Time) ([]Proposal, error) {
 	return many(s.read, `SELECT `+proposalColumns+` FROM proposals WHERE created_at >= ? ORDER BY created_at, rowid`,
 		scanProposal, stamp(since))
 }
+
+// Said is a message and the conversation it is in.
+type Said struct {
+	Conversation Conversation
+	Message      Message
+}
+
+// SaidSince returns what role said at or after since, in every conversation, the earliest first.
+func (s *Store) SaidSince(role string, since time.Time) ([]Said, error) {
+	return many(s.read, `SELECT c.id, c.kind, c.digest, c.title, c.project, m.seq, m.text, m.at FROM messages m
+		JOIN conversations c ON c.id = m.conversation WHERE m.role = ? AND m.at >= ? ORDER BY m.at, m.seq`,
+		func(row scanner) (Said, error) {
+			var x Said
+			var at string
+			err := row.Scan(&x.Conversation.ID, &x.Conversation.Kind, &x.Conversation.Digest, &x.Conversation.Title,
+				&x.Conversation.Project, &x.Message.Seq, &x.Message.Text, &at)
+			x.Message.Role, x.Message.At = role, parse(at)
+			return x, err
+		}, role, stamp(since))
+}
