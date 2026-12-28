@@ -15,6 +15,8 @@ pressing `[data-older]` while the closed ones are shown under them.
   pass, and that can be taken off.
 - `pulls-talk`: the Conversation tab: read it, comment, approve and ask for changes.
 - `pulls-filter`: words, repository, author and those closed without merging, in all that kamar keeps.
+- `pulls-terminal`: the open ones with their briefs in `kamar prs`, and one whole in `kamar pr <owner/name#n>`.
+- `pulls-mcp`: the same from a session, with `list_pulls` and `get_pull`.
 - `pulls-menu`: right click or a long press: merge, or keep out one that goes in on its own, open on GitHub and copy the
   link. Close and reopen are in the menu of the panel.
 
@@ -93,6 +95,11 @@ $V mcp add-draft add_task '{"repo":"demo","task":"Say good night","pr":true,"sta
   the days before does the same: give the merged one an older `merged_at` in `$RUN/github/state.json` and go down to its day.
 - **Released.** `git -C $RUN/github/repos/$R.git tag v0.3.0 main`: once `$V mcp releases list_releases '{"repo":"demo"}'` has
   it, the merged rows say `In production`. One merged after it says `To be released`, as the board and `GET /api/history` do.
+- **The brief.** The seeded #7 has one: `"goto=/pulls/$R/7" "expect=[data-work-body]::Greets in Spanish"
+  "expect=[data-work-body]::Touches the same files as PR 8"`. One kamar has not read says `Not read yet` under Risk.
+- **In the terminal and from a session.** `$V cli prs -- kamar prs` lists #7 with its summary and `touches the same files as #8`;
+  `$V cli pr-7 -- kamar pr $R#7` has its brief whole, with why, the changes, the risks and what to look at; and
+  `$V mcp get-pull get_pull '{"repo":"demo","number":7}'` the same with the id of its task, as `list_pulls` has it among the open ones.
 - **An address of before.** `"goto=/pulls/$R/106?tab=changes" "wait=[data-work-tab=changes][aria-selected=true]"
   "wait=[data-code]"`.
 - **On a phone.** `VK_SIZE=390x844 VK_TOUCH=1`, with
