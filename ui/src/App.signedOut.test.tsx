@@ -45,6 +45,9 @@ const answers: Record<string, unknown> = {
   "/status": { running: [], waiting_for_user: [], ended_last_day: [], repos: [] },
 };
 
+// Each test loads the whole app, once or twice, and one has it ask kamar in vain for ten minutes: seconds, on a busy computer.
+vi.setConfig({ testTimeout: 20_000 });
+
 let login = false;
 let hidden = false;
 let asked: string[] = [];

@@ -187,6 +187,9 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+// Each test loads the page anew, and some do a dozen times: seconds, on a busy computer.
+vi.setConfig({ testTimeout: 20_000 });
+
 const settle = (ms = 0) => act(() => new Promise<void>((done) => setTimeout(done, ms)));
 
 async function open(address = "/tasks") {

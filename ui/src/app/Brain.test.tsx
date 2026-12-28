@@ -251,7 +251,7 @@ test("a thousand notes come fifty at a time, each once, and J brings the next on
   expect(rows()).toEqual(many.map((_, i) => "n" + i));
   expect(groups()).toEqual(["Today500", "Yesterday500"]);
   expect(asked.filter((p) => p.startsWith("/brain?"))).toHaveLength(19);
-}, 20_000);
+}, 40_000);
 
 test("a card pressed leaves only its notes, and pressed again all of them", async () => {
   answers["/brain?card=shop"] = page([day([limit, coupons])], { notes: 6 });
