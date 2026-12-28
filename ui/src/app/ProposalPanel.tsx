@@ -16,6 +16,7 @@ import {
   summaryOf,
   whereOf,
   whyNot,
+  whyUnsure,
   type ProposalView,
   type ProposedItem,
 } from "~/data/proposals";
@@ -163,8 +164,9 @@ function ItemRow({ p, item, pick, retry }: RowProps) {
   const [unfolded, setUnfolded] = useState(false);
   const [noted, setNoted] = useState(false);
   const title = unmarked(item.title || item.task?.split("\n")[0] || item.path || item.target || "");
-  // The first line of a task is its title, above.
-  const text = item.kind === "issue" ? item.body : item.kind === "note" && item.note ? noteBody(item.note) : item.task?.split("\n").slice(1).join("\n").trim();
+  // The first line of a task is its title, above. In a note, the rest is of the fix of what it works around.
+  const rest = item.task?.split("\n").slice(1).join("\n").trim();
+  const text = item.kind === "issue" ? item.body : item.kind === "note" && item.note ? [rest, noteBody(item.note)].filter(Boolean).join("\n\n") : rest;
   // Turned down, the issue takes its note with it: whether it is kept is no longer the user's to decide.
   const withNote = item.kind === "issue" && (p.state === "pending" || item.kept) && item.note;
   return (
@@ -277,7 +279,7 @@ function Came({ item, retry }: { item: ProposedItem; retry: () => void }) {
     <div className={cn(came, "text-app-amber")}>
       <CircleHelp />
       <span className="min-w-0 wrap-anywhere">
-        {item.repo ? t("prop.unsure", { place: "GitHub" }) : t("prop.unsureLinear")}
+        {whyUnsure(item)}
         <button className={cn(smallButton, "mt-2 text-app-fg", focus)} data-deed="retry-one" onClick={retry} type="button">
           <RotateCcw />
           {t(item.repo ? "prop.retryOne" : "prop.lookOne")}

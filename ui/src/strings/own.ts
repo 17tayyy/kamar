@@ -114,6 +114,7 @@ export const en = {
   "prop.missing": "Without the labels it could not have: {labels}",
   "prop.unsure": "It may be there: the answer of {place} was lost. Look there before you create it again.",
   "prop.unsureLinear": "It may be there: the answer of Linear was lost. kamar looks for it there before it creates it again.",
+  "prop.notLooked": "It may be there, and kamar could not look for it. {why}",
   "prop.retryOne": "Create it again",
   "prop.lookOne": "Look for it or create it",
   "prop.retry": "Try the {n} left again",
@@ -141,6 +142,7 @@ export const en = {
   "prop.why.issues_off": "{repo} has its issues turned off.",
   "prop.why.unreached": "{place} could not be reached.",
   "prop.why.refused": "{place} did not take it: {why}",
+  "prop.why.said": "Linear said: {why}",
   "prop.setupOpen": "Open it in Settings",
   "prop.setupFailed": "kamar could not read this repository to propose how to set it up. Settings says why.",
 };
@@ -260,6 +262,7 @@ export const es: Record<keyof typeof en, string> = {
   "prop.missing": "Sin las etiquetas que no se pudieron poner: {labels}",
   "prop.unsure": "Puede que esté creada: se perdió la respuesta de {place}. Míralo allí antes de volver a crearla.",
   "prop.unsureLinear": "Puede que esté creada: se perdió la respuesta de Linear. kamar la busca allí antes de volver a crearla.",
+  "prop.notLooked": "Puede que esté creada, y no se pudo buscar. {why}",
   "prop.retryOne": "Volver a crearla",
   "prop.lookOne": "Buscarla o crearla",
   "prop.retry": "Volver a intentar las {n} que faltan",
@@ -287,6 +290,7 @@ export const es: Record<keyof typeof en, string> = {
   "prop.why.issues_off": "{repo} tiene las issues desactivadas.",
   "prop.why.unreached": "No se pudo llegar a {place}.",
   "prop.why.refused": "{place} no la aceptó: {why}",
+  "prop.why.said": "Linear dijo: {why}",
   "prop.setupOpen": "Abrirla en Ajustes",
   "prop.setupFailed": "kamar no ha podido leer este repositorio para proponer cómo prepararlo. En Ajustes está el motivo.",
 };

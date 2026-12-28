@@ -65,11 +65,21 @@ export function whyNot(i: ProposedItem): string {
   return why in whys ? t(whys[why], { place, repo: i.repo ?? "", team: i.team ?? "" }) : t("prop.why.refused", { place, why: detail.replace(/^(linear|github): /, "") });
 }
 
+// whyUnsure is what is known of an issue that may be there: that its answer was lost, or why kamar could not look for it.
+export function whyUnsure(i: ProposedItem): string {
+  if (i.repo) return t("prop.unsure", { place: "GitHub" });
+  const { why, detail = "" } = i.made ?? {};
+  if (!why) return t("prop.unsureLinear");
+  return t("prop.notLooked", { why: why in whys ? whyNot(i) : t("prop.why.said", { why: detail.replace(/^linear: /, "") }) });
+}
+
 const states = (p: ProposalView, state: IssueMade["state"]) => p.items.filter((i) => i.made?.state === state).length;
 export const failedOf = (p: ProposalView) => states(p, "failed");
 
 // notes are the accepted changes to the brain that were done, or those that were not, as when a note changed meanwhile.
-const notes = (p: ProposalView, done: boolean) => p.items.filter((i) => i.kind === "note" && i.kept && i.outcome && /^(wrote|rewrote|archived) /.test(i.outcome) === done).length;
+// One that goes with its issue is neither: the issue says what comes of it.
+const notes = (p: ProposalView, done: boolean) =>
+  p.items.filter((i) => i.kind === "note" && i.kept && (done ? /^(wrote|rewrote|archived) / : /^not /).test(i.outcome ?? "")).length;
 
 // summaryOf says in a line what came of a proposal.
 export const summaryOf = (p: ProposalView) =>

@@ -152,6 +152,17 @@ test("the issues of a report are decided in the panel, which stays to say what c
   expect(sent[1]).toEqual({ path: "/proposals/p1/retry", body: { items: [], soon: true } });
 });
 
+test.each([
+  ["no_linear", "this kamar has no Linear key", "kamar has no key of Linear."],
+  ["unreached", "linear: connection refused", "Linear could not be reached."],
+  ["refused", "linear: HTTP 502", "Linear said: HTTP 502"],
+])("one kamar could not look for says why: %s", async (why, detail, says) => {
+  answers["/proposals/p1"] = proposal({ state: "approved", items: [{ ...items[1], kept: true, made: { state: "unsure", why, detail } }] });
+  await open("/?work=wait:proposal:p1");
+  expect($('[data-issue="unsure"]')!.textContent).toContain(`It may be there, and kamar could not look for it. ${says}`);
+  expect($('[data-deed="retry-one"]')!.textContent).toBe("Look for it or create it");
+});
+
 test("one whose answer was lost is not tried again with the rest, only by hand", async () => {
   answers["/proposals/p1"] = proposal({ state: "approved", items: [{ ...items[1], kept: true, made: { state: "unsure" } }] });
   await open("/?work=wait:proposal:p1");
@@ -265,6 +276,35 @@ test("going through what waits, a notice says that the notes were saved", async 
   await press('[data-deed="create"]');
   await settle(50);
   expect(document.body.textContent).toContain("2 notes saved");
+});
+
+test("a note that goes with its approved issue is not said to be left unsaved", async () => {
+  const both = proposal({ task: "t1", why: "What task t1 learned", items: [items[1], note("queue", "queue is short")] });
+  answers["/proposals/p1"] = both;
+  const done = {
+    ...both,
+    state: "approved" as const,
+    items: [
+      { ...both.items[0], kept: true, made: { state: "created" as const, ref: "OPS-1" } },
+      { ...both.items[1], kept: true, outcome: "goes with item 1, which fixes what it works around" },
+    ],
+  };
+  takes["/proposals/p1/decide"] = () => Response.json(done);
+  await open("/?work=wait:proposal:p1&in=waiting&review=1");
+  await press('[data-deed="create"]');
+  await settle(50);
+  expect(document.body.textContent).toContain("1 created");
+  expect(document.body.textContent).not.toContain("not saved");
+  expect($('[role="alert"]')).toBeNull();
+});
+
+test("a note says the whole fix of what it works around, besides its text", async () => {
+  const queue = note("queue", "queue is short");
+  answers["/proposals/p1"] = { ...learned, items: [{ ...queue, task: `${queue.task} The fix: Make it longer. Raise its limit.\n\nThen drop the wait in the sender.` }] };
+  await open("/?work=wait:proposal:p1");
+  await press("[data-unfold]");
+  const said = $("[data-issue]")!.textContent!;
+  expect([said.includes("Then drop the wait in the sender."), said.includes("The queue is short.")]).toEqual([true, true]);
 });
 
 test("an issue turned down no longer says that agents get its note", async () => {
