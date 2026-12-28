@@ -576,7 +576,7 @@ function Foot({ work, deeds, full, reviewing, done }: { work: Work; deeds: Deed[
         if (typeof out === "object") {
           if (here.current) setSure(out);
           else ask({ on, why: out });
-        }
+        } else if (out !== "refused" && here.current) setSure(undefined);
         return out === "merged" || (out === "waits" && reviewing);
       },
       () => done(true),

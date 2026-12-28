@@ -53,12 +53,12 @@ export function deedsOf({ task, pull, auto, marked, own }: Work, behind = false)
   }
 }
 
-// goesInOf says whether a pull request goes in on its own, and when, or why it did not, or behind which one it waits for
+// goesInOf says whether a pull request goes in on its own, and when, or why it did not, and behind which one it waits for
 // its turn to catch up with its base; nothing when none is so.
 export function goesInOf({ auto, stayed, marked, waits_turn }: Pick<Work, "auto" | "stayed" | "marked"> & { waits_turn?: WaitsTurn }): string {
-  if (waits_turn) return [turnText(waits_turn), auto && t("prs.turn.then")].filter(Boolean).join(". ");
-  if (auto) return t("prs.waits");
-  return stayed ? t(`prs.${marked ? "marked" : "stayed"}.${stayed}` as Key) : "";
+  const why = !auto && stayed ? t(`prs.${marked ? "marked" : "stayed"}.${stayed}` as Key) : "";
+  if (waits_turn) return [why, turnText(waits_turn), auto && t("prs.turn.then")].filter(Boolean).join(". ");
+  return auto ? t("prs.waits") : why;
 }
 
 // undoneOf says which pull request undoes a merged one, or that kamar is making it.

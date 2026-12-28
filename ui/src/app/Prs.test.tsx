@@ -675,6 +675,34 @@ test("one that waits for its turn is not the user's, says behind which one, and 
   expect(pullsInBar()).toBe(before);
 });
 
+test("one that waits for its turn says why what the user asked of it is off, and goes next in red once they say yes", async () => {
+  const waits_turn = { base: "main", behind: 7, turn: 5 };
+  const all = page();
+  const [one] = all.yours.splice(0, 1);
+  all.working.push({ ...one, waits_turn, stayed: "checks" });
+  answers["/prs"] = all;
+  const work = answers["/work/t1"] as { pull: object };
+  answers["/work/t1"] = { ...work, counts: undefined, stayed: "checks", pull: { ...work.pull, waits_turn } };
+  await open("/pulls?work=t1");
+  still();
+  const says = "It did not go in: a check failed. It conflicts with main: kamar has its agent bring it up to date in its turn, behind PR 7";
+  expect(line("t1")).toBe("1 · It did not go in: a check failed · Behind PR 7 to catch up with main");
+  expect($('[data-pr="t1"] [data-line]')?.title).toBe(says);
+  expect($("[data-foot]")?.textContent).toContain(says);
+
+  reply = () => Response.json({ error: "sure", code: "sure", red: ["lint"], high: false }, { status: 409 });
+  await click(deed("merge"));
+  await settle(20);
+  expect($("[data-confirm]")?.textContent).toContain("lint");
+  reply = () => Response.json({ done: "first" });
+  await click(deed("sure"));
+  await settle(20);
+  expect(document.body.textContent).toContain("It goes next, and then waits for you: a check failed, so it does not go in on its own");
+  expect($("[data-confirm]")).toBeNull();
+  expect(deed("merge")?.textContent).toBe("Merge");
+  expect($("[data-foot]")?.textContent).toContain(says);
+});
+
 test("one that waits for its turn says that its computer is off", async () => {
   const { lineOf } = await import("./Prs");
   const { goesInOf } = await import("./workActions");

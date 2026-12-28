@@ -40,7 +40,8 @@ export function lineOf(r: PrRow, phone = false): string {
   if (r.task_state === "waiting") return t("prs.asks");
   if (r.task_state === "stopping") return t("prs.stopping");
   if (r.task_state) return [t(`board.doing.${r.phase || "setup"}`), r.round && t("prs.round", { n: r.round })].filter(Boolean).join(" · ");
-  if (r.waits_turn) return turnText(r.waits_turn, true);
+  // That what the user asked of one is off comes before its turn.
+  if (r.waits_turn) return [goesInOf({ stayed: r.stayed }), turnText(r.waits_turn, true)].filter(Boolean).join(" · ");
   const goesIn = goesInOf(r);
   if (goesIn) return goesIn;
   if (r.stopped === "cancelled") return t("prs.cancelled");
