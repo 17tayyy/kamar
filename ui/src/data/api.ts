@@ -115,7 +115,7 @@ export const seldom = 20_000;
 
 const nothing: Loaded = {};
 
-// useData is useLive for a path that may not be known yet.
+// useData is what a path of the API answers, kept up to date; the path may not be known yet.
 export function useData<T>(path: string | null, pace = often): Loaded<T> & { reload: () => void } {
   const watch = useCallback((changed: () => void) => (path ? live.watch(path, pace, changed) : () => {}), [path, pace]);
   const loaded = useSyncExternalStore(watch, () => (path ? live.get(path) : nothing)) as Loaded<T>;
