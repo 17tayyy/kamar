@@ -196,6 +196,17 @@ func (b brainSync) pull(ctx context.Context, st *brainState) (did pulled, err er
 		knew := st.Cursor
 		st.Knew = &knew
 	}
+	// The notes that are empty here come back before any index is written again, which would leave them out.
+	back, left, err := b.refill(ctx, st)
+	defer func() {
+		for _, rel := range back {
+			b.sayBack(st, rel)
+		}
+	}()
+	if err != nil {
+		return did, err
+	}
+	shelvesOf(back, shelves)
 	for {
 		page, err := b.client.BrainChanges(ctx, st.Cursor)
 		if err != nil {
@@ -239,11 +250,12 @@ func (b brainSync) pull(ctx context.Context, st *brainState) (did pulled, err er
 				st.Files[c.Path] = c.Sha
 			case c.Sha == known:
 			case here == known || rerr == nil && emptied(known, local):
-				if here != known {
-					b.say(fmt.Sprintf("%s had text and is empty here: kamar's comes down again", c.Path))
-				}
 				if err := b.take(st, c); err != nil {
 					return did, err
+				}
+				if here != known {
+					back = append(back, c.Path)
+					delete(left, c.Path)
 				}
 				did.applied++
 				if _, archived := memory.ShelfOf(c.Path); memory.IsNote(c.Path) && !archived {
@@ -290,10 +302,8 @@ func (b brainSync) pull(ctx context.Context, st *brainState) (did pulled, err er
 		st.Cursor = page.Cursor
 		if !page.More {
 			// The notes that came down may leave a shelf's index behind, as one written by hand or by an older kamar.
-			for _, folder := range slices.Sorted(maps.Keys(shelves)) {
-				if err := brain.Reindex(filepath.Join(b.dir, filepath.FromSlash(folder))); err != nil {
-					return did, err
-				}
+			if err := b.reindex(shelves, left); err != nil {
+				return did, err
 			}
 			st.Knew = nil
 			return did, nil
@@ -451,9 +461,9 @@ func emptied(known string, local []byte) bool {
 	return known != "" && known != store.Sha(nil) && len(bytes.TrimSpace(local)) == 0
 }
 
-// refill brings down again kamar's copy of each file that had text and is empty here, for it not to go up empty, and
-// returns those kamar has no copy of to give.
-func (b brainSync) refill(ctx context.Context, st *brainState) (left map[string]bool, err error) {
+// refill brings down again kamar's copy of each file that had text and is empty here, for it not to go up empty nor
+// leave its shelf's index. It returns those that came back, and those left empty, which kamar has no copy of to give.
+func (b brainSync) refill(ctx context.Context, st *brainState) (back []string, left map[string]bool, err error) {
 	left = map[string]bool{}
 	for _, rel := range slices.Sorted(maps.Keys(st.Files)) {
 		if !syncedFile(rel) {
@@ -464,30 +474,75 @@ func (b brainSync) refill(ctx context.Context, st *brainState) (left map[string]
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		} else if err != nil {
-			return nil, err
+			return back, nil, err
 		}
 		known := st.Files[rel]
-		if store.Sha(local) == known || !emptied(known, local) {
+		if !emptied(known, local) || store.Sha(local) == known {
 			continue
 		}
 		was, err := b.client.BrainVersion(ctx, rel, known)
 		if err != nil {
-			return nil, fmt.Errorf("%s had text and is empty here, and kamar's does not come down: %w", rel, err)
+			return back, nil, fmt.Errorf("%s had text and is empty here, and kamar's does not come down: %w", rel, err)
+		}
+		// What someone wrote in it while kamar's was on its way stays, and one deleted meanwhile stays deleted.
+		if local, err = os.ReadFile(full); err != nil || !emptied(known, local) {
+			continue
 		}
 		if store.Sha(was) != known {
 			left[rel] = true
-			b.say(fmt.Sprintf("%s had text and is empty here: it does not go up, and kamar has no copy of it to bring down", rel))
 			continue
 		}
 		if len(bytes.TrimSpace(was)) == 0 {
 			continue
 		}
 		if err := b.replace(full, was); err != nil {
-			return nil, fmt.Errorf("%s had text and is empty here, and kamar's cannot be written: %w", rel, err)
+			return back, nil, fmt.Errorf("%s had text and is empty here, and kamar's cannot be written: %w", rel, err)
 		}
-		b.say(fmt.Sprintf("%s had text and was empty here: it did not go up, and kamar's came down again", rel))
+		back = append(back, rel)
 	}
-	return left, nil
+	return back, left, nil
+}
+
+// sayBack says what became of a file that had text and was empty here.
+func (b brainSync) sayBack(st *brainState, rel string) {
+	if st.Files[rel] == "" {
+		b.say(fmt.Sprintf("%s had text and was empty here, and it is gone from kamar: it goes from here too", rel))
+		return
+	}
+	b.say(fmt.Sprintf("%s had text and was empty here: it did not go up, and kamar's came down again", rel))
+}
+
+// shelvesOf adds to shelves the one of each note in notes that its index lists.
+func shelvesOf(notes []string, shelves map[string]bool) {
+	for _, rel := range notes {
+		if _, archived := memory.ShelfOf(rel); memory.IsNote(rel) && !archived {
+			shelves[path.Dir(rel)] = true
+		}
+	}
+}
+
+// waits says whether the index of a folder stays as it is because one of its notes is left empty here: written again
+// without that note, it would lose the note on every computer.
+func waits(folder string, left map[string]bool) bool {
+	for rel := range left {
+		if memory.IsNote(rel) && path.Dir(rel) == folder {
+			return true
+		}
+	}
+	return false
+}
+
+// reindex writes again the index of each of the shelves, but those that wait for a note left empty.
+func (b brainSync) reindex(shelves, left map[string]bool) error {
+	for _, folder := range slices.Sorted(maps.Keys(shelves)) {
+		if waits(folder, left) {
+			continue
+		}
+		if err := brain.Reindex(filepath.Join(b.dir, filepath.FromSlash(folder))); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // keepAside keeps the copy that gave way of a file that changed here and on kamar, next to the state, for the user to
@@ -511,12 +566,21 @@ func (b brainSync) push(ctx context.Context, st *brainState) (sent int, err erro
 	if st.TooLarge == nil {
 		st.TooLarge = map[string]string{}
 	}
-	empty, err := b.refill(ctx, st)
+	back, left, err := b.refill(ctx, st)
+	for _, rel := range back {
+		b.sayBack(st, rel)
+	}
 	if err != nil {
 		return 0, err
 	}
-	if err := b.reindexChanged(st, empty); err != nil {
+	for _, rel := range slices.Sorted(maps.Keys(left)) {
+		b.say(fmt.Sprintf("%s had text and is empty here: neither it nor its shelf's index goes up, and kamar has no copy of it to bring down", rel))
+	}
+	if err := b.reindexChanged(st, back, left); err != nil {
 		return 0, err
+	}
+	stays := func(rel string) bool {
+		return left[rel] || path.Base(rel) == memory.Index && waits(path.Dir(rel), left)
 	}
 	var uploads []remote.BrainUpload
 	seen := map[string]bool{}
@@ -540,7 +604,7 @@ func (b brainSync) push(ctx context.Context, st *brainState) (sent int, err erro
 			return err
 		}
 		seen[rel] = true
-		if empty[rel] {
+		if stays(rel) {
 			return nil
 		}
 		if local, _ := note.KeptLocal(data); local {
@@ -571,7 +635,7 @@ func (b brainSync) push(ctx context.Context, st *brainState) (sent int, err erro
 		}
 	}
 	for rel, sha := range st.Files {
-		if !seen[rel] && sha != "" && syncedFile(rel) {
+		if !seen[rel] && sha != "" && syncedFile(rel) && !stays(rel) {
 			uploads = append(uploads, remote.BrainUpload{Path: rel, Base: sha, Removed: true})
 		}
 	}
@@ -609,13 +673,15 @@ func (b brainSync) push(ctx context.Context, st *brainState) (sent int, err erro
 }
 
 // reindexChanged writes again the index of each shelf where a note changed here since the last sync, as one Claude
-// Code's memory wrote, or one deleted or moved by hand, before it goes up. Those in empty lost their text, and do not count.
-func (b brainSync) reindexChanged(st *brainState, empty map[string]bool) error {
+// Code's memory wrote, or one deleted or moved by hand, before it goes up, and of each one with a note in back, which was
+// empty and has its text again. Those in left are still empty, and their shelves wait.
+func (b brainSync) reindexChanged(st *brainState, back []string, left map[string]bool) error {
 	folders, err := brain.Folders(b.dir)
 	if err != nil {
 		return err
 	}
 	shelves := map[string]bool{}
+	shelvesOf(back, shelves)
 	seen := map[string]bool{}
 	for _, folder := range folders {
 		paths, err := filepath.Glob(filepath.Join(b.dir, folder, "*.md"))
@@ -632,7 +698,7 @@ func (b brainSync) reindexChanged(st *brainState, empty map[string]bool) error {
 			if err != nil {
 				return err
 			}
-			if store.Sha(data) != st.Files[rel] && !empty[rel] {
+			if store.Sha(data) != st.Files[rel] {
 				shelves[filepath.ToSlash(folder)] = true
 			}
 		}
@@ -642,12 +708,7 @@ func (b brainSync) reindexChanged(st *brainState, empty map[string]bool) error {
 			shelves[path.Dir(rel)] = true
 		}
 	}
-	for _, folder := range slices.Sorted(maps.Keys(shelves)) {
-		if err := brain.Reindex(filepath.Join(b.dir, filepath.FromSlash(folder))); err != nil {
-			return err
-		}
-	}
-	return nil
+	return b.reindex(shelves, left)
 }
 
 // tooLarge keeps a file the server takes no copy of on this computer, and says so once for each version of it.
