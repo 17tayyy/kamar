@@ -1,44 +1,47 @@
-import { ArrowDownWideNarrow, Bot, Check, ChevronDown, ChevronRight, Plus, Search, User } from "lucide-react";
+import { ArrowDownWideNarrow, Bot, Check, ChevronDown, ChevronRight, Plus, Search, User, Waypoints } from "lucide-react";
 import { closeMenu, openMenu } from "~/components/work/ContextMenu";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { often } from "~/data/api";
 import {
   askOf,
   brainAddress,
   cardAsked,
   countOf,
+  isVault,
   kindOf,
   kinds,
   lists,
-  noteWork,
+  listsOf,
+  nameOf,
+  noteIn,
   openOver,
+  vaultAsks,
   type BrainAsk,
   type BrainCard,
   type BrainPage as BrainData,
   type BrainRow,
+  type BrainVault,
   type By,
   type NoteFail,
 } from "~/data/brainPage";
 import type { FrameData } from "~/data/frame";
+import { useKept } from "~/data/kept";
 import { locale, t, tn } from "~/i18n";
 import { projectKey, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
 import { link, navigate, query, useAddress, useQuery } from "~/router";
-import { usePhone } from "~/work/phone";
-import { groupsOf, kindLook, loadMore, rowAddress, unfoldArchived, useRows } from "./brainView";
+import { useMedium, usePhone } from "~/work/phone";
+import { BrainGraph } from "./BrainGraph";
+import { foldFolder, graphOver, kindLook, loadMore, rowAddress, showGraph, unfoldArchived, useFolders, useGraphOver, useRows, type Folder } from "./brainView";
 import { Past } from "./Past";
 import { useHold } from "./historyView";
 import { settingsLink } from "./settingsNav";
-import { focus, plainButton } from "./look";
+import { focus, iconButton, plainButton, rise, smallButton, touchButton } from "./look";
 import { note } from "./noting";
 import { Older } from "./Older";
 import { ProjectMark } from "./ProjectMark";
 
 export const box = "overflow-hidden rounded-app-card border border-app-line bg-app-card shadow-app";
-const pill = cn(
-  "flex h-6.75 shrink-0 cursor-pointer items-center gap-1.75 whitespace-nowrap rounded-app-row px-2.25 font-medium text-app-mut hover:text-app-fg aria-pressed:bg-app-sel aria-pressed:text-app-fg phone:h-app-touch phone:px-3 phone:text-app-touch",
-  focus,
-  "focus-visible:-outline-offset-2",
-);
 export const heading = "mt-7 mb-2.25 flex items-center gap-2 font-semibold text-app phone:text-app-touch";
 const longDay = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
@@ -70,7 +73,7 @@ export function Whose({ of, frame, named }: { of: Pick<BrainRow, "place" | "proj
 const go = (ask: BrainAsk) => navigate(brainAddress(ask, { work: query("work"), of: new URLSearchParams(location.search).getAll("of") }), true);
 
 // Words is the search. What is written waits a moment before it is asked for.
-function Words({ data, q = "" }: { data: BrainData; q?: string }) {
+function Words({ q = "" }: { q?: string }) {
   const [words, setWords] = useState(q);
   const sent = useRef(q);
   useEffect(() => {
@@ -88,13 +91,12 @@ function Words({ data, q = "" }: { data: BrainData; q?: string }) {
     sent.current = q;
     setWords(q);
   }, [q]);
-  const since = data.since ? t("knows.since", { day: longDay.format(new Date(data.since + "T00:00:00Z")) }) : t("knows.sinceNone");
   return (
     <div
-      className="flex h-9.5 items-center gap-2.25 rounded-app-card border border-app-line bg-app-card px-3 shadow-app focus-within:border-app-mut phone:h-app-touch"
+      className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-app-row border border-app-line bg-app-card px-2.5 focus-within:border-app-mut phone:h-app-touch"
       role="search"
     >
-      <Search aria-hidden="true" className="size-4 shrink-0 text-app-mut" />
+      <Search aria-hidden="true" className="size-3.5 shrink-0 text-app-mut" />
       <input
         aria-label={t("knows.search")}
         className="h-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-app-mut phone:text-base"
@@ -109,11 +111,6 @@ function Words({ data, q = "" }: { data: BrainData; q?: string }) {
         type="search"
         value={words}
       />
-      {data.notes > 0 && (
-        <span className="shrink-0 whitespace-nowrap text-app-mut text-app-xs tabular-nums phone:hidden @max-[480px]:hidden" data-brain-count="" title={since}>
-          {tn("knows.notes", data.notes)} · {tn("knows.used", data.used)}
-        </span>
-      )}
     </div>
   );
 }
@@ -124,87 +121,164 @@ const kindsSay = (of: BrainCard["kinds"]) =>
     .map((k) => `${t(`knows.${k}`)}: ${countOf(of, k)}`)
     .join("\n");
 
-function Card({ card: c, on, press, frame }: { card: BrainCard; on: boolean; press: () => void; frame: FrameData }) {
+// Kinds turns on and off the notes of each type, in the folders and in the graph. With all of them off they are all back.
+function Kinds({ ask, of }: { ask: BrainAsk; of: BrainCard["kinds"] }) {
+  const on = ask.only ?? [...kinds];
+  const turn = (k: (typeof kinds)[number]) => go({ ...ask, only: kinds.filter((x) => (x === k ? !on.includes(x) : on.includes(x))) });
   return (
-    <button
-      aria-pressed={on}
-      className={cn(
-        "flex min-w-0 cursor-pointer flex-col gap-1.5 rounded-app-card border border-app-line bg-app-card px-3 py-2.5 text-start shadow-app hover:border-app-line2 aria-pressed:border-app-fg phone:w-55 phone:shrink-0",
-        focus,
-      )}
-      data-card={cardAsked(c)}
-      onClick={press}
-      type="button"
-    >
-      <span className="flex w-full min-w-0 items-center gap-2 font-medium">
-        <Whose frame={frame} named of={c} />
-        <span className="min-w-0 flex-1 truncate">{placeName(c)}</span>
-        <span className="font-normal text-app-mut text-app-sm tabular-nums">{c.notes}</span>
-      </span>
-      <span className="line-clamp-3 w-full flex-1 text-app-mut text-app-xs">{c.about?.join(", ")}</span>
-      <span className="flex h-1 w-full gap-0.5 overflow-hidden rounded-full" data-kinds="" title={kindsSay(c.kinds)}>
-        {kinds.map((k) => countOf(c.kinds, k) > 0 && <i className={cn("opacity-75", kindLook[k].bar)} key={k} style={{ flex: countOf(c.kinds, k) }} />)}
-      </span>
-      <span className="sr-only">{kindsSay(c.kinds)}</span>
-    </button>
+    <div aria-label={t("knows.filters")} className="flex gap-1" role="group">
+      {kinds.map((k) => {
+        const { icon: Icon, color } = kindLook[k];
+        return (
+          <button
+            aria-label={`${t(`knows.${k}`)}: ${countOf(of, k)}`}
+            aria-pressed={on.includes(k)}
+            className={cn(
+              "flex h-6.5 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.25 rounded-app-badge border border-app-line font-medium text-app-fg2 text-app-xs tabular-nums hover:bg-app-hov aria-[pressed=false]:border-transparent aria-[pressed=false]:opacity-42 phone:h-app-touch phone:text-app-sm",
+              focus,
+            )}
+            data-brain-kind={k}
+            key={k}
+            onClick={() => turn(k)}
+            title={t(`knows.${k}`)}
+            type="button"
+          >
+            <Icon aria-hidden="true" className={cn("size-3.5 shrink-0", color)} />
+            {countOf(of, k)}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
-function Row({ row: r, frame, data }: { row: BrainRow; frame: FrameData; data?: BrainData }) {
+interface Named {
+  path: string;
+  title: string;
+  short?: string;
+  kind: BrainRow["kind"];
+  used?: number;
+}
+
+const rowLook = cn(
+  "flex w-full min-w-0 items-center gap-2 rounded-app-row px-2 text-app-fg2 hover:bg-app-hov aria-[current=true]:bg-app-sel aria-[current=true]:text-app-fg",
+  focus,
+  "focus-visible:-outline-offset-2",
+);
+
+// Item is a note by its short name, whose sentence is read over it. More goes at its end, and why, under it.
+function Item({ note: r, more, why, inside }: { note: Named; more?: ReactNode; why?: ReactNode; inside?: boolean }) {
   const address = useAddress();
-  const work = useQuery("work");
+  const open = noteIn(address) === r.path;
   const kind = kindOf(r.kind);
   const { icon: Icon, color } = kindLook[kind];
-  const used = r.used ? tn("knows.usedBy", r.used) : t("knows.usedBy.none");
   return (
     <a
-      aria-current={work === noteWork(r.path) || undefined}
-      className={cn(
-        "flex w-full min-w-0 items-center gap-2.5 border-app-line border-b px-3.5 py-1.75 last:border-b-0 hover:bg-app-hov aria-[current=true]:bg-app-sel phone:min-h-13 phone:items-start phone:px-3.25 phone:py-2.75",
-        focus,
-        "focus-visible:-outline-offset-2",
-      )}
+      aria-current={open || undefined}
+      className={cn(rowLook, inside && "ps-7", why ? "items-start py-1.25" : "h-app-row phone:h-app-touch")}
       data-kind={kind}
       data-row={r.path}
+      title={r.used ? `${r.title}\n${tn("knows.usedBy", r.used)}` : r.title}
       {...link(rowAddress(r, address))}
     >
-      <span className="shrink-0 phone:mt-1" title={t(`knows.${kind}`)}>
-        <Icon aria-hidden="true" className={cn("size-3.5", color)} />
-        <span className="sr-only">{t(`knows.${kind}`)}</span>
-      </span>
+      <Icon aria-hidden="true" className={cn("size-3.5 shrink-0", why ? "mt-0.5" : "", color)} />
+      <span className="sr-only">{t(`knows.${kind}`)}</span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-medium phone:line-clamp-2 phone:whitespace-normal phone:text-app-touch" data-title="">
-          {r.title}
+        <span className="block truncate phone:text-app-touch" data-title="">
+          {nameOf(r)}
         </span>
-        {r.unused && data ? (
-          <span className="block wrap-anywhere text-app-mut text-app-sm" data-unused={r.unused}>
-            {whyUnused(r, data)}
-          </span>
-        ) : (
-          r.says && !r.fails && <span className="block truncate text-app-mut text-app-sm">{r.says}</span>
-        )}
+        {why}
       </span>
-      <span className="flex shrink-0 items-center gap-2.5 phone:mt-0.5">
-        {r.helped ? (
-          <span
-            className="text-app-fg2 text-app-sm tabular-nums not-phone:@max-[480px]:after:content-[attr(data-helped)]"
-            data-helped={r.helped}
-            title={tn("knows.helped", r.helped)}
-          >
-            <span className="not-phone:@max-[480px]:sr-only">{tn("knows.helped", r.helped)}</span>
-          </span>
-        ) : (
-          r.used > 0 && (
-            <span className="flex items-center gap-1 text-app-mut text-app-sm tabular-nums" data-used={r.used} title={used}>
-              <Bot aria-hidden="true" className="size-3.5" />
+      {more && <span className="flex shrink-0 items-center gap-2">{more}</span>}
+    </a>
+  );
+}
+
+// Row is a note in what a search or a list gives, with whose it is and why it is there.
+function Row({ row: r, frame, data }: { row: BrainRow; frame: FrameData; data?: BrainData }) {
+  const why = r.unused && data && (
+    <span className="block wrap-anywhere text-app-mut text-app-sm" data-unused={r.unused}>
+      {whyUnused(r, data)}
+    </span>
+  );
+  const used = r.used ? tn("knows.usedBy", r.used) : "";
+  return (
+    <Item
+      more={
+        <>
+          {!r.helped && r.used > 0 && (
+            <span className="flex items-center gap-1 text-app-mut text-app-xs tabular-nums" data-used={r.used} title={used}>
+              <Bot aria-hidden="true" className="size-3" />
               <span aria-hidden="true">{r.used}</span>
               <span className="sr-only">{used}</span>
             </span>
-          )
-        )}
-        <Whose frame={frame} of={r} />
-      </span>
-    </a>
+          )}
+          <Whose frame={frame} of={r} />
+        </>
+      }
+      note={r}
+      why={
+        r.helped ? (
+          <span className="block text-app-mut text-app-sm" data-helped={r.helped}>
+            {t("knows.said.why", { said: t("knows.said.helped"), why: tn("knows.helped", r.helped) })}
+          </span>
+        ) : (
+          why
+        )
+      }
+    />
+  );
+}
+
+// inFolder is how many notes of a folder are drawn at first, and with each more.
+const inFolder = 100;
+
+function FolderRows({ folder: f }: { folder: Folder }) {
+  const [n, setN] = useState(inFolder);
+  return (
+    <>
+      {f.notes.slice(0, n).map((x) => (
+        <Item inside key={x.path} note={x} />
+      ))}
+      {f.notes.length > n && <Older asks={false} bringing="" load={() => setN(n + inFolder)} n={n} />}
+    </>
+  );
+}
+
+// Folders are the notes by whose they are: the user's own, those of each project and the others, folded until the user
+// unfolds them on this device.
+function Folders({ folders, frame }: { folders: Folder[]; frame: FrameData }) {
+  return (
+    <div data-folders="">
+      {folders.map((f) => (
+        <section data-folder={f.key} key={f.key}>
+          <button
+            aria-expanded={f.open}
+            className={cn(
+              "flex h-app-row w-full min-w-0 cursor-pointer items-center gap-2 rounded-app-row px-2 text-start font-medium hover:bg-app-hov phone:h-app-touch phone:text-app-touch",
+              focus,
+              "focus-visible:-outline-offset-2",
+            )}
+            onClick={() => foldFolder(f.key, !f.open)}
+            title={[f.card.about?.join(", "), kindsSay(f.card.kinds)].filter(Boolean).join("\n")}
+            type="button"
+          >
+            <ChevronRight
+              aria-hidden="true"
+              className={cn("size-3 shrink-0 text-app-mut transition-transform duration-280 ease-app motion-reduce:transition-none", f.open && "rotate-90")}
+            />
+            <Whose frame={frame} named of={f.card} />
+            <span className="min-w-0 flex-1 truncate">{placeName(f.card)}</span>
+            <span className="shrink-0 font-normal text-app-mut text-app-xs tabular-nums">{f.notes.length}</span>
+          </button>
+          {f.open && (
+            <div className={rise}>
+              <FolderRows folder={f} />
+            </div>
+          )}
+        </section>
+      ))}
+    </div>
   );
 }
 
@@ -220,7 +294,7 @@ function Fail({ fail: f }: { fail: NoteFail }) {
   const address = useAddress();
   const said = t(`knows.said.${f.how}`);
   return (
-    <div className="-mt-1 pr-3.5 pb-2 pl-9.5 text-app-mut text-app-sm phone:pr-3.25 phone:pb-1 phone:pl-9.25" data-fails={f.how}>
+    <div className="pr-2 pb-2 pl-7.5 text-app-mut text-app-sm" data-fails={f.how}>
       <p className="wrap-anywhere">{f.why ? t("knows.said.why", { said, why: f.why }) : said}</p>
       {f.gone ? (
         <p className="mt-0.5">{t("knows.task.gone")}</p>
@@ -242,17 +316,17 @@ function Fail({ fail: f }: { fail: NoteFail }) {
 function Listed({ by, data, rows, frame }: { by: By; data: BrainData; rows: BrainRow[]; frame: FrameData }) {
   return (
     <section data-list={by}>
-      <h2 className={cn(heading, "mb-0.5")}>
+      <h2 className={cn(heading, "mt-2 mb-0.5 px-2")}>
         {t(`knows.by.${by}`)}
         <span className="font-normal text-app-mut tabular-nums">{data.notes}</span>
       </h2>
-      <p className="mb-2.25 text-app-mut text-app-sm" data-counted={data.since ?? ""}>
+      <p className="mb-2 px-2 text-app-mut text-app-sm" data-counted={data.since ?? ""}>
         {[t(`knows.by.${by}.hint`), data.since ? t("knows.by.since", { day: longDay.format(new Date(data.since + "T00:00:00Z")) }) : t("knows.by.sinceNone")].join(" ")}
       </p>
       {rows.length > 0 ? (
-        <div className={box}>
+        <div>
           {rows.map((r) => (
-            <div className="border-app-line border-b last:border-b-0 [&>a]:border-b-0" key={r.path}>
+            <div key={r.path}>
               <Row data={data} frame={frame} row={r} />
               {r.fails && <Fail fail={r.fails} />}
             </div>
@@ -265,14 +339,22 @@ function Listed({ by, data, rows, frame }: { by: By; data: BrainData; rows: Brai
   );
 }
 
-// LookedAt is the button that chooses what the notes are looked at by. Where the page is narrow, as on a phone or beside a
-// panel, it is its icon alone, in sight however far the filter goes.
-function LookedAt({ by, pick }: { by?: By; pick: (by?: By) => void }) {
-  const name = (x?: By) => t(x ? `knows.by.${x}` : "knows.by.recent");
+type Looks = By | "changes";
+
+// LookedAt is the button beside the search that puts a list in the place of the folders: the most useful notes, those not
+// used, those that fail or what has changed.
+function LookedAt({ ask }: { ask: BrainAsk }) {
+  const now: Looks | undefined = ask.view === "changes" ? "changes" : ask.by;
+  const name = (x?: Looks) => t(x === "changes" ? "knows.changes" : x ? `knows.by.${x}` : "knows.by.recent");
+  const pick = (x?: Looks) => {
+    // The words search the notes, and not what has changed.
+    if (x === "changes") go({ only: ask.only, about: ask.about, view: "changes" });
+    else go({ ...ask, view: undefined, by: x });
+  };
   const choices = () =>
-    [undefined, ...lists].map((x) => (
+    [undefined, ...lists, "changes" as const].map((x) => (
       <button
-        aria-checked={x === by}
+        aria-checked={x === now}
         className="whitespace-nowrap"
         data-by-choice={x ?? "recent"}
         key={x ?? "recent"}
@@ -283,27 +365,56 @@ function LookedAt({ by, pick }: { by?: By; pick: (by?: By) => void }) {
         role="menuitemradio"
         type="button"
       >
-        <Check aria-hidden="true" className={cn(x !== by && "invisible")} size={14} /> {name(x)}
+        <Check aria-hidden="true" className={cn(x !== now && "invisible")} size={14} /> {name(x)}
       </button>
     ));
   return (
     <button
       aria-haspopup="menu"
-      aria-label={t("knows.by", { by: name(by) })}
-      className={cn(pill, by && "text-app-fg", "@max-[840px]:sticky @max-[840px]:right-0 @max-[840px]:z-1 @max-[840px]:bg-app-bg")}
-      data-brain-by={by ?? "recent"}
+      aria-label={t("knows.by", { by: name(now) })}
+      className={cn(iconButton, "size-8 border border-app-line phone:size-app-touch", now && "bg-app-sel text-app-fg", focus)}
+      data-brain-by={now ?? "recent"}
       onClick={(e) => openMenu(e.currentTarget, choices)}
+      title={name(now)}
       type="button"
     >
-      <ArrowDownWideNarrow aria-hidden="true" className="size-3.5 phone:size-4.5" />
-      <span className="@max-[840px]:hidden">{name(by)}</span>
-      <ChevronDown aria-hidden="true" className="size-3.5 @max-[840px]:hidden" />
+      <ArrowDownWideNarrow aria-hidden="true" />
+    </button>
+  );
+}
+
+// Where chooses whose notes a list has, all of them or those of a folder, and takes off the folder an address asks for.
+function Where({ ask, cards }: { ask: BrainAsk; cards: BrainCard[] }) {
+  const now = cards.find((c) => cardAsked(c) === ask.about);
+  const choices = () =>
+    [undefined, ...cards].map((c) => {
+      const about = c && cardAsked(c);
+      return (
+        <button
+          aria-checked={about === ask.about}
+          data-about-choice={about ?? "all"}
+          key={about ?? "all"}
+          onClick={() => {
+            closeMenu();
+            go({ ...ask, about });
+          }}
+          role="menuitemradio"
+          type="button"
+        >
+          <Check aria-hidden="true" className={cn(about !== ask.about && "invisible")} size={14} /> {c ? placeName(c) : t("knows.about.all")}
+        </button>
+      );
+    });
+  return (
+    <button aria-haspopup="menu" className={cn(smallButton, "w-fit", focus)} data-about={ask.about ?? "all"} onClick={(e) => openMenu(e.currentTarget, choices)} type="button">
+      <span className="min-w-0 truncate">{now ? placeName(now) : t("knows.about.all")}</span>
+      <ChevronDown aria-hidden="true" />
     </button>
   );
 }
 
 const Rows = ({ rows, frame }: { rows: BrainRow[]; frame: FrameData }) => (
-  <div className={box}>
+  <div>
     {rows.map((r) => (
       <Row frame={frame} key={r.path} row={r} />
     ))}
@@ -326,172 +437,205 @@ const Learns = () => (
   </>
 );
 
-// BrainTop is the button to teach it something, at the right of the title.
+// BrainTop is the button to teach it something, at the right of the title, and where there is no room for the graph, the
+// one that opens it.
 export function BrainTop() {
+  const phone = usePhone();
+  const medium = useMedium();
+  const over = useGraphOver();
+  const address = useAddress();
+  const hides = askOf(address).view !== "health" && (phone || (medium && !!query("work")));
   return (
-    <button
-      className={cn(plainButton, "relative ms-auto h-7 shrink-0 px-2.5 text-app after:absolute after:-inset-1 phone:h-9! phone:px-2.5", focus)}
-      data-teach=""
-      onClick={() => note("teach")}
-      type="button"
-    >
-      <Plus className="phone:hidden" />
-      {t("knows.teach")}
-    </button>
+    <span className="ms-auto flex shrink-0 items-center gap-1">
+      {hides && (
+        <button
+          aria-label={t(over ? "knows.graph.hide" : "knows.graph.show")}
+          aria-pressed={over}
+          className={cn(phone ? touchButton : iconButton, "aria-pressed:bg-app-sel aria-pressed:text-app-fg", focus)}
+          data-graph-button=""
+          onClick={() => showGraph(!over)}
+          title={t(over ? "knows.graph.hide" : "knows.graph.show")}
+          type="button"
+        >
+          <Waypoints />
+        </button>
+      )}
+      <button
+        className={cn(plainButton, "relative h-7 shrink-0 px-2.5 text-app after:absolute after:-inset-1 phone:h-9! phone:px-2.5", focus)}
+        data-teach=""
+        onClick={() => note("teach")}
+        type="button"
+      >
+        <Plus className="phone:hidden" />
+        {t("knows.teach")}
+      </button>
+    </span>
   );
 }
 
-// BrainPage is what kamar knows, to search and read: whose the notes are, of what type and the notes by day, drawn whole
-// from one answer.
-export function BrainPage({ data, frame }: { data: BrainData; frame: FrameData }) {
+// BrainPage is what kamar knows, to go through as a vault: its folders, or what takes their place, and its graph, with
+// the note that is open between them.
+export function BrainPage({ data, frame }: { data: BrainData | BrainVault; frame: FrameData }) {
   const project = useStored(projectKey);
   const phone = usePhone();
+  const medium = useMedium();
   const address = useAddress();
+  const work = useQuery("work");
+  const over = useGraphOver();
   const ask = askOf(address);
-  const listed = useRows(data, address, project);
-  const { days, found, archived } = listed;
-  const page = useRef<HTMLDivElement>(null);
-  const scrolled = useHold(page, listed.past ?? found ?? days, listed.of);
-  // A card is of the whole brain: with a project in the bar there are none.
+  const vaultPath = vaultAsks(project);
+  const all = useKept<BrainVault>(vaultPath, often).data;
+  const vault = all ?? (isVault(data) ? data : undefined);
+  const page = isVault(data) ? undefined : data;
+  const listed = useRows(page, address, project);
+  const { found, archived } = listed;
+  const scroller = useRef<HTMLDivElement>(null);
+  const scrolled = useHold(scroller, listed.past ?? found ?? [], listed.of);
+  // A folder is of the whole brain: with a project in the bar there is only its own.
   const stray = !!project && !!ask.about;
   useEffect(() => {
     if (stray) go({ ...askOf(location.search), about: undefined });
   }, [stray]);
-  // What has changed is at the end of the filter: where that does not fit, as beside a panel, it stays in sight while on.
-  const filters = useRef<HTMLDivElement>(null);
-  const past = !!listed.past;
+  // Beside a note there is no room for both: what is opened is what is seen.
   useEffect(() => {
-    const el = filters.current;
-    if (!past || !el) return;
-    const toEnd = () => {
-      el.scrollLeft = el.scrollWidth;
-    };
-    toEnd();
-    if (typeof ResizeObserver === "undefined") return;
-    const sizes = new ResizeObserver(toEnd);
-    // Its types too: they take more room as their counts grow.
-    for (const x of [el, ...el.children]) sizes.observe(x);
-    return () => sizes.disconnect();
-  }, [past]);
-  const none = !data.cards.length && !ask.q;
-  const groups = groupsOf(days, data.today, listed.more);
-  const all = kinds.reduce((n, k) => n + countOf(data.kinds, k), 0);
-  const [own] = project ? data.cards : [];
+    if (!phone && graphOver()) showGraph(false);
+  }, [work, phone]);
+  useEffect(() => () => showGraph(false), []);
+  const folders = useFolders(vault, ask);
+  const list = listsOf(ask);
+  const says = page ?? vault;
+  const none = vault ? !vault.notes && !ask.q : !!page && !page.cards.length && !ask.q;
+  const [own] = project && says ? says.cards : [];
+  const names = useMemo(() => new Map(vault?.items.map((x) => [x.path, x])), [vault]);
+  const matches = useDeferredValue(list && !listed.past ? (page?.matches ?? found?.map((r) => r.path)) : undefined);
+  const beside = !!work && !phone;
+  const hidden = phone ? !over : medium && beside && !over;
   return (
-    <div
-      // relative: what only a screen reader reads is out of the flow, and would make the frame around scroll too.
-      className="@container relative flex min-h-0 flex-1 flex-col overflow-y-auto text-app [overflow-anchor:none]"
-      data-brain=""
-      onScroll={scrolled}
-      ref={page}
-    >
-      <div className="@container mx-auto w-full max-w-270 px-8 @max-[544px]:px-4 pt-6.5 pb-10 phone:px-4 phone:pt-1">
-        <Words data={data} q={ask.q} />
-        {project
-          ? // Its mark alone would say nothing: the header already names the project.
-            !!own?.about?.length && (
-              <p className="mt-3.5 flex items-center gap-2 text-app-fg2" data-own="">
-                <Whose frame={frame} of={own} />
-                <span className="min-w-0">{own.about.join(", ")}</span>
-              </p>
-            )
-          : data.cards.length > 0 && (
-              // relative, as above: else what a card says to a screen reader makes a phone's page scroll sideways.
-              <div className={phone ? "relative -mx-4 mt-3.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none]" : "mt-3.5"}>
-                <div aria-label={t("knows.cards")} className={phone ? "flex w-max gap-2.5" : "grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-2.5"} role="group">
-                  {data.cards.map((c) => {
-                    const about = cardAsked(c);
-                    const on = ask.about === about;
-                    return <Card card={c} frame={frame} key={about} on={on} press={() => go({ ...ask, about: on ? undefined : about })} />;
-                  })}
-                </div>
-              </div>
-            )}
-        {(!none || listed.past) && (
-          // At the right of the filter, what the list is looked at by and what has changed.
-          <div className="-mx-2.25 mt-5 -mb-2 flex items-center gap-2 overflow-x-auto phone:-mx-3 [scrollbar-width:none]" data-brain-filters="" ref={filters}>
-            <div aria-label={t("knows.filters")} className="flex gap-px" role="group">
-              {([undefined, ...kinds] as const).map((k) => (
-                <button aria-pressed={ask.kind === k} className={pill} data-brain-kind={k ?? "all"} key={k ?? "all"} onClick={() => go({ ...ask, kind: k })} type="button">
-                  {t(k ? `knows.${k}` : "knows.all")}
-                  <span className="text-app-sm tabular-nums">{k ? countOf(data.kinds, k) : all}</span>
-                </button>
-              ))}
-            </div>
-            <span className="flex-1" />
-            <LookedAt by={ask.by} pick={(by) => go({ ...ask, view: undefined, by })} />
-            <button
-              aria-pressed={ask.view === "changes"}
-              className={pill}
-              data-brain-changes=""
-              onClick={() => go(ask.view ? { ...ask, view: undefined } : { kind: ask.kind, about: ask.about, view: "changes" })}
-              type="button"
-            >
-              {t("knows.changes")}
-            </button>
+    <>
+      <div className={cn("flex min-h-0 min-w-0 flex-col text-app", phone ? "flex-1" : "w-72 shrink-0 border-app-line border-e", rise)} data-vault-side="">
+        <div className="flex shrink-0 flex-col gap-2 px-2.5 pt-2.5 pb-2 phone:px-4 phone:pt-1">
+          <div className="flex items-center gap-1.5">
+            <Words q={ask.q} />
+            <LookedAt ask={ask} />
           </div>
-        )}
-        {listed.past ? (
-          <Past days={listed.past} frame={frame} today={data.today}>
-            {!listed.past.length && !listed.more && <Nothing>{t("knows.past.none")}</Nothing>}
-            {listed.more && <Older asks={false} bringing={listed.bringing} load={() => loadMore(data, address, project)} n={listed.past.flatMap((d) => d.rows).length} />}
-          </Past>
-        ) : none ? (
-          <Nothing hint={data.learns ? t("knows.emptyLearns") : <Learns />}>{t("knows.empty")}</Nothing>
-        ) : (
-          <>
-            {data.by && <Listed by={data.by} data={data} frame={frame} rows={found ?? []} />}
-            {data.by
-              ? null
-              : found
-                ? found.length > 0 && (
-                    <div className="mt-6" data-found="">
-                      <Rows frame={frame} rows={found} />
-                    </div>
-                  )
-                : groups.map((g) => (
-                    <section data-group={g.key} key={g.key}>
-                      <h2 className={heading}>
-                        {g.name}
-                        {g.notes !== undefined && <span className="font-normal text-app-mut tabular-nums">{g.notes}</span>}
-                      </h2>
-                      <Rows frame={frame} rows={g.rows} />
-                    </section>
-                  ))}
-            {!data.by && !(found ?? groups).length && !listed.more && <Nothing>{t("knows.none")}</Nothing>}
-            {listed.more && <Older asks={false} bringing={listed.bringing} load={() => loadMore(data, address, project)} n={(found ?? groups.flatMap((g) => g.rows)).length} />}
-            {!!archived?.notes && !listed.more && (
-              <section data-archived="">
-                <button
-                  aria-expanded={archived.unfolded}
-                  className={cn("mt-6 mb-2 flex min-h-7 cursor-pointer items-center gap-1.5 font-semibold phone:min-h-app-touch phone:text-app-touch", focus)}
-                  onClick={() => unfoldArchived(listed.of)}
-                  type="button"
-                >
-                  <ChevronRight aria-hidden="true" className={cn("size-3.5 text-app-mut", archived.unfolded && "rotate-90")} />
-                  {t("knows.archived")}
-                  <span className="font-normal text-app-mut tabular-nums">{archived.notes}</span>
-                </button>
-                {archived.unfolded && (
+          {!none && says && <Kinds ask={ask} of={says.kinds} />}
+          {!project && (list || !!ask.about) && !!(vault ?? says)?.cards.length && <Where ask={ask} cards={(vault ?? says)!.cards} />}
+          {!!own?.about?.length && (
+            <p className="flex items-center gap-2 px-1 text-app-mut text-app-sm" data-own="">
+              <Whose frame={frame} of={own} />
+              <span className="min-w-0 truncate">{own.about.join(", ")}</span>
+            </p>
+          )}
+        </div>
+        <div
+          // relative: what only a screen reader reads is out of the flow, and would make the frame around scroll too.
+          className="@container relative min-h-0 flex-1 overflow-y-auto px-1.5 pb-4 [overflow-anchor:none] phone:px-2"
+          data-brain=""
+          onScroll={scrolled}
+          ref={scroller}
+        >
+          {none && !listed.past ? (
+            <Nothing hint={says?.learns ? t("knows.emptyLearns") : <Learns />}>{t("knows.empty")}</Nothing>
+          ) : !list ? (
+            <Folders folders={folders} frame={frame} />
+          ) : (
+            page && (
+              <div className={rise} data-list-of={listed.past ? "changes" : (page.by ?? "words")} key={listed.of ? listed.of.split("&")[0] : undefined}>
+                {listed.past ? (
+                  <Past days={listed.past} frame={frame} names={names} today={page.today}>
+                    {!listed.past.length && !listed.more && <Nothing>{t("knows.past.none")}</Nothing>}
+                    {listed.more && <Older asks={false} bringing={listed.bringing} load={() => loadMore(page, address, project)} n={listed.past.flatMap((d) => d.rows).length} />}
+                  </Past>
+                ) : (
                   <>
-                    <Rows frame={frame} rows={archived.rows} />
-                    {archived.more && <Older asks={false} bringing={archived.bringing} load={() => loadMore(data, address, project, true)} n={archived.rows.length} />}
+                    {page.by ? (
+                      <Listed by={page.by} data={page} frame={frame} rows={found ?? []} />
+                    ) : (
+                      !!found?.length && (
+                        <div data-found="">
+                          <Rows frame={frame} rows={found} />
+                        </div>
+                      )
+                    )}
+                    {!page.by && !found?.length && !listed.more && <Nothing>{t("knows.none")}</Nothing>}
+                    {listed.more && <Older asks={false} bringing={listed.bringing} load={() => loadMore(page, address, project)} n={found?.length ?? 0} />}
+                    {!!archived?.notes && !listed.more && (
+                      <section data-archived="">
+                        <button
+                          aria-expanded={archived.unfolded}
+                          className={cn(
+                            "mt-3 mb-1 flex h-app-row w-full cursor-pointer items-center gap-1.5 rounded-app-row px-2 font-semibold hover:bg-app-hov phone:h-app-touch phone:text-app-touch",
+                            focus,
+                          )}
+                          onClick={() => unfoldArchived(listed.of)}
+                          type="button"
+                        >
+                          <ChevronRight aria-hidden="true" className={cn("size-3.5 text-app-mut", archived.unfolded && "rotate-90")} />
+                          {t("knows.archived")}
+                          <span className="font-normal text-app-mut tabular-nums">{archived.notes}</span>
+                        </button>
+                        {archived.unfolded && (
+                          <>
+                            <Rows frame={frame} rows={archived.rows} />
+                            {archived.more && <Older asks={false} bringing={archived.bringing} load={() => loadMore(page, address, project, true)} n={archived.rows.length} />}
+                          </>
+                        )}
+                      </section>
+                    )}
                   </>
                 )}
-              </section>
-            )}
-          </>
-        )}
-        <p className="mt-10 text-center text-app-sm">
+              </div>
+            )
+          )}
+        </div>
+        <div className="flex shrink-0 flex-col gap-0.5 border-app-line border-t px-3.5 py-2 text-app-sm phone:px-4">
+          {!!says?.notes && <Counts data={says} />}
           <a
-            className={cn("inline-flex items-center text-app-mut hover:text-app-fg phone:min-h-app-touch", focus)}
+            className={cn("w-fit text-app-mut hover:text-app-fg phone:flex phone:min-h-app-touch phone:items-center", focus)}
             data-brain-health=""
             {...link(brainAddress({ view: "health" }))}
           >
             {t("knows.how.link")}
           </a>
-        </p>
+        </div>
       </div>
-    </div>
+      <div
+        className={cn(
+          "min-h-0 min-w-0 bg-app-bg",
+          rise,
+          phone || (medium && beside) ? "absolute inset-y-0 end-0 z-10" : "relative order-1",
+          phone ? "start-0" : medium && beside ? "start-72" : beside ? "w-[36%] min-w-80 max-w-135 shrink-0 border-app-line border-s" : "flex-1",
+          hidden && "hidden",
+        )}
+        data-graph-side={hidden ? "hidden" : beside ? "beside" : "whole"}
+      >
+        {vault && !none && !hidden && (
+          <BrainGraph
+            about={ask.about}
+            found={matches}
+            only={ask.only}
+            open={noteIn(address)}
+            openNote={(path) => {
+              if (!phone) showGraph(false);
+              navigate(rowAddress({ path }, address));
+            }}
+            // Going back to all of it leaves the note.
+            whole={() => work && navigate(brainAddress(ask))}
+            vault={vault}
+          >
+            {phone && <Kinds ask={ask} of={vault.kinds} />}
+          </BrainGraph>
+        )}
+      </div>
+    </>
+  );
+}
+
+function Counts({ data }: { data: Pick<BrainData, "notes" | "used" | "since"> }) {
+  const since = data.since ? t("knows.since", { day: longDay.format(new Date(data.since + "T00:00:00Z")) }) : t("knows.sinceNone");
+  return (
+    <span className="text-app-mut tabular-nums" data-brain-count="" title={since}>
+      {tn("knows.notes", data.notes)} · {tn("knows.used", data.used)}
+    </span>
   );
 }

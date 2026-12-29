@@ -14,6 +14,7 @@ import {
   type BrainCard,
   type BrainPage,
   type BrainRow,
+  type BrainVault,
   type NoteGone,
   type NoteWhole,
   type NoteWords,
@@ -93,10 +94,28 @@ export const rewriteAgain = ({ path, title }: Pick<NoteWhole, "path" | "title">)
     sub: title,
   });
 
+function withoutItem(vault: BrainVault, path: string): BrainVault {
+  const at = vault.items.findIndex((x) => x.path === path);
+  if (at < 0) return vault;
+  const gone = vault.items[at];
+  const less = <T extends BrainPage["kinds"]>(kinds: T): T => ({ ...kinds, [gone.kind]: kinds[gone.kind] - 1 });
+  const after = (i: number) => (i > at ? i - 1 : i);
+  return {
+    ...vault,
+    notes: vault.notes - 1,
+    kinds: less(vault.kinds),
+    // An empty folder stays until kamar answers: the notes say theirs by its place.
+    cards: vault.cards.map((c, i) => (gone.in.includes(i) ? { ...c, notes: c.notes - 1, kinds: less(c.kinds) } : c)),
+    items: vault.items.filter((_, i) => i !== at),
+    links: vault.links.filter((l) => !l.includes(at)).map(([a, b]) => [after(a), after(b)]),
+  };
+}
+
 // withoutNote takes a note out of the lists of the brain, and out of what they count.
 export const withoutNote =
   (path: string): Change =>
   (asked, data) => {
+    if (asked.split("?")[0] === "/brain/vault") return withoutItem(data as BrainVault, path);
     if (asked.split("?")[0] !== "/brain") return data;
     const page = data as BrainPage;
     const rest = (rows: BrainRow[]) => rows.filter((r) => r.path !== path);
@@ -112,6 +131,7 @@ export const withoutNote =
       kinds: less(page.kinds),
       cards: page.cards.flatMap((c) => (!isOf(c) ? c : c.notes > 1 ? { ...c, notes: c.notes - 1, kinds: less(c.kinds) } : [])),
       rows: page.rows && rest(page.rows),
+      matches: page.matches?.filter((p) => p !== path),
       days: page.days?.flatMap((d) => (!d.rows.some((r) => r.path === path) ? d : d.notes > 1 ? { ...d, notes: d.notes - 1, rows: rest(d.rows) } : [])),
     };
   };

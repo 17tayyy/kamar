@@ -8,17 +8,25 @@ import {
   changeOf,
   noteWork,
   openOver,
-  type BrainDay,
+  cardAsked,
+  isVault,
+  kindOf,
+  noteIn,
+  type BrainAsk,
+  type BrainCard,
   type BrainPage,
   type BrainRow,
+  type BrainVault,
   type Kind,
   type PastDay,
   type PastRow,
+  type VaultNote,
 } from "~/data/brainPage";
 import { isHealth, type BrainHealth } from "~/data/brainHealth";
 import type { Loaded } from "~/data/live";
 import { locale, t } from "~/i18n";
 import { isPlace, type Around, type Beside, type Place } from "./beside";
+import { brainOpenKey, store, stored, useStored } from "~/lib/stored";
 import { copyAddress } from "./boardActions";
 import { useWatched } from "./useWatched";
 
@@ -28,6 +36,45 @@ export const kindLook: Record<Kind, { icon: LucideIcon; color: string; bar: stri
   preference: { icon: Palette, color: "text-app-blue", bar: "bg-app-blue" },
   how: { icon: BookOpen, color: "text-app-green", bar: "bg-app-green" },
 };
+
+// graphOver says the graph is over the rest of the page, where there is no room for it beside.
+let isOver = false;
+export const graphOver = () => isOver;
+export function showGraph(on: boolean) {
+  if (isOver === on) return;
+  isOver = on;
+  watchers.forEach((w) => w());
+}
+export const useGraphOver = () => useSyncExternalStore(watch, graphOver);
+
+export interface Folder {
+  key: string;
+  card: BrainCard;
+  notes: VaultNote[];
+  open: boolean;
+}
+
+const openIn = (kept: string) => kept.split("\n").filter(Boolean);
+export function foldFolder(key: string, open: boolean) {
+  const rest = openIn(stored(brainOpenKey)).filter((k) => k !== key);
+  store(brainOpenKey, (open ? [...rest, key] : rest).join("\n"));
+}
+
+// foldersOf are the folders with the notes of the types that are on, the latest first. The one the address asks for goes
+// alone and unfolded.
+export function foldersOf(vault: BrainVault | undefined, { only, about }: BrainAsk, kept: string): Folder[] {
+  if (!vault) return [];
+  const open = openIn(kept);
+  const folders = vault.cards.map((card): Folder => ({ key: cardAsked(card), card, notes: [], open: about === cardAsked(card) || open.includes(cardAsked(card)) }));
+  for (const x of vault.items) if (!only || only.includes(kindOf(x.kind))) for (const i of x.in) folders[i].notes.push(x);
+  return folders.filter((f) => f.notes.length && (!about || f.key === about));
+}
+
+export function useFolders(vault: BrainVault | undefined, { only, about }: BrainAsk): Folder[] {
+  const kept = useStored(brainOpenKey);
+  const on = only?.join();
+  return useMemo(() => foldersOf(vault, { only, about }, kept), [vault, on, about, kept]);
+}
 
 // What the page has besides its answer: how many times more rows were asked for, of what, and whether the archived ones
 // are unfolded.
@@ -75,8 +122,7 @@ function afterOf(next: string | undefined, n: number, address: string, project: 
 export interface Listed {
   // of is what the rows are of: the page with its filter and its project, or nothing while that comes.
   of: string;
-  // days are the rows by day, without words, and found those that answer some.
-  days: BrainDay[];
+  // found are those that answer some words, or those of a list.
   found?: BrainRow[];
   // past is what changed, by day, in the place of both.
   past?: PastDay[];
@@ -86,20 +132,8 @@ export interface Listed {
 }
 
 // once leaves each note where it comes first: one that changes as the user goes down is in two of the answers.
-function once(rows: BrainRow[], seen = new Set<string>()) {
+function once<T extends { path: string }>(rows: T[], seen = new Set<string>()): T[] {
   return rows.filter((r) => !seen.has(r.path) && seen.add(r.path));
-}
-
-function joined(pages: BrainDay[]): BrainDay[] {
-  const all = new Map<string, BrainDay>();
-  const seen = new Set<string>();
-  for (const d of pages) {
-    const key = d.day ?? "";
-    const rows = once(d.rows, seen);
-    const was = all.get(key);
-    all.set(key, was ? { ...was, rows: [...was.rows, ...rows] } : { ...d, rows });
-  }
-  return [...all.values()].filter((d) => d.rows.length);
 }
 
 // pastJoined are the days of what changed, each line where it comes first: a night that goes on is in two of the answers.
@@ -127,11 +161,10 @@ export function useRows(data: BrainPage | undefined, address: string, project: s
     redraw,
   );
   // When the first rows change, those after them are asked for from another place: what was shown stays until they come.
-  const had = useRef<{ key: string; days: BrainDay[]; past: PastDay[]; rows: BrainRow[]; archived: BrainRow[] }>({ key: "", days: [], past: [], rows: [], archived: [] });
+  const had = useRef<{ key: string; past: PastDay[]; rows: BrainRow[]; archived: BrainRow[] }>({ key: "", past: [], rows: [], archived: [] });
   const shown = useMemo(() => {
     const kept = had.current.key === key ? had.current : undefined;
     return {
-      days: joined([...(data?.days ?? []), ...live.pages.flatMap((p) => p.days ?? []), ...((live.state && kept?.days) || [])]),
       past: pastJoined([...(data?.past ?? []), ...live.pages.flatMap((p) => p.past ?? []), ...((live.state && kept?.past) || [])]),
       rows: once([...(data?.rows ?? []), ...live.pages.flatMap((p) => p.rows ?? []), ...((live.state && kept?.rows) || [])]),
       archived: once([...(data?.archived?.rows ?? []), ...archived.pages.flatMap((p) => p.archived?.rows ?? []), ...((archived.state && kept?.archived) || [])]),
@@ -142,7 +175,6 @@ export function useRows(data: BrainPage | undefined, address: string, project: s
   }, [own, key, shown, live.state, archived.state]);
   return {
     of: own ? key : "",
-    days: shown.days,
     found: data?.rows && shown.rows,
     past: data?.past && shown.past,
     more: asked.more ? live.more : !!next,
@@ -164,14 +196,6 @@ export function loadMore(data: BrainPage, address: string, project: string, arch
   const { paths, state } = afterOf(archived ? data.archived?.next : data.next, n, address, project, archived);
   if (state === "failed") again(paths.at(-1)!);
   else if (!state) set({ ...now, [archived ? "archivedMore" : "more"]: n + 1 });
-}
-
-export interface Group {
-  key: string;
-  name: string;
-  // notes is how many it has, once all of them are known.
-  notes?: number;
-  rows: BrainRow[];
 }
 
 const dayMs = 86_400_000;
@@ -196,19 +220,6 @@ function groupOf(day: string | undefined, today: string): { key: string; name: s
   return { key: day.slice(0, 7), name: says.charAt(0).toUpperCase() + says.slice(1) };
 }
 
-// groupsOf are the days as the page names them, by which one is today for kamar. Of the last group shown more days may
-// come.
-export function groupsOf(days: BrainDay[], today: string, more: boolean): Group[] {
-  const all: Group[] = [];
-  for (const d of days) {
-    const { key, name } = groupOf(d.day, today);
-    const last = all.at(-1);
-    if (last?.key === key) all[all.length - 1] = { ...last, notes: last.notes! + d.notes, rows: [...last.rows, ...d.rows] };
-    else all.push({ key, name, notes: d.notes, rows: d.rows });
-  }
-  return all.map((g, i) => (more && i === all.length - 1 && !["today", "yesterday", "before"].includes(g.key) ? { ...g, notes: undefined } : g));
-}
-
 // pastDayName is a day of what changed as its heading says it.
 export function pastDayName(day: string, today: string): string {
   const { key, name } = groupOf(day, today);
@@ -227,16 +238,24 @@ export function placeAt(list: Place[], id: string, address: string): number {
 }
 
 // useBrainBeside is the brain as the page something opens beside: J and K go through the notes as they are seen.
-export function useBrainBeside(answer: BrainPage | BrainHealth | undefined, { id, project, address }: Around): Beside {
+export function useBrainBeside(answer: BrainPage | BrainVault | BrainHealth | undefined, { id, project, address }: Around): Beside {
   const health = isHealth(answer) ? answer : undefined;
-  const data = health ? undefined : (answer as BrainPage | undefined);
-  const { days, found, past, more, bringing, archived } = useRows(data, address, project);
-  const rows = [...(found ?? days.flatMap((d) => d.rows)), ...(archived?.unfolded ? archived.rows : [])];
-  const list: Place[] = health
-    ? health.fixed.map((n) => ({ id: noteWork(n.path), title: n.title, project: n.project }))
-    : past
-      ? past.flatMap((d) => d.rows).flatMap((r) => (r.path ? [{ id: noteWork(r.path), title: r.title ?? "", project: r.project, change: r.seq }] : []))
-      : rows.map((r) => ({ id: noteWork(r.path), title: r.title, project: r.project }));
+  const vault = isVault(answer) ? answer : undefined;
+  const data = health || vault ? undefined : (answer as BrainPage | undefined);
+  const folders = useFolders(vault, askOf(address));
+  const { found, past, more, bringing, archived } = useRows(data, address, project);
+  const rows = [...(found ?? []), ...(archived?.unfolded ? archived.rows : [])];
+  // In the folders, the notes of those unfolded or, for one that is in none of them, those of its folder.
+  const seen = once(folders.filter((f) => f.open).flatMap((f) => f.notes));
+  const open = noteIn(address);
+  const here = seen.some((x) => x.path === open) ? seen : (folders.find((f) => f.notes.some((x) => x.path === open))?.notes ?? []);
+  const list: Place[] = vault
+    ? here.map((x) => ({ id: noteWork(x.path), title: x.title }))
+    : health
+      ? health.fixed.map((n) => ({ id: noteWork(n.path), title: n.title, project: n.project }))
+      : past
+        ? past.flatMap((d) => d.rows).flatMap((r) => (r.path ? [{ id: noteWork(r.path), title: r.title ?? "", project: r.project, change: r.seq }] : []))
+        : rows.map((r) => ({ id: noteWork(r.path), title: r.title, project: r.project }));
   const at = placeAt(list, id, address);
   // The rows after come as the user nears the last one: where the list is not seen, going down it does not bring them.
   const live = found?.length ?? list.length;
@@ -249,7 +268,7 @@ export function useBrainBeside(answer: BrainPage | BrainHealth | undefined, { id
     known: !!answer,
     at: list[at],
     list,
-    total: health ? list.length : past ? data?.changes : data && data.notes + (archived?.unfolded ? archived.notes : 0),
+    total: health || vault ? list.length : past ? data?.changes : data && data.notes + (archived?.unfolded ? archived.notes : 0),
     review: [],
     address: (p) => brainAddress(askOf(address), { work: p.id, change: p.change }),
     closed: brainAddress(askOf(address)),

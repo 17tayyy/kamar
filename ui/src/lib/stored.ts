@@ -47,6 +47,9 @@ export const boardViewKey = "kamar.board.view";
 // boardShutKey are the groups of the board's list that are folded.
 export const boardShutKey = "kamar.board.shut";
 
+// brainOpenKey are the folders of the brain that are unfolded, one a line.
+export const brainOpenKey = "kamar.brain.open";
+
 // What this device remembers for the kamar before this one, which had two apps and opens the one this says: "on" for this.
 const newAppKey = "kamar.app.new";
 // What the app of before kept that nothing reads any more. The drafts of the works go under other keys.

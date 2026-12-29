@@ -13,6 +13,8 @@ export interface BrainPage {
   kinds: Record<ApiKind, number>;
   days?: BrainDay[];
   rows?: BrainRow[];
+  // matches are the paths of all the notes that answer the words, also those still to bring.
+  matches?: string[];
   next?: string;
   // by is the list the rows are of, and weeks how many without a piece of work that had it leave a note unused.
   by?: By;
@@ -23,6 +25,25 @@ export interface BrainPage {
   // changes are how many of those are of one note, also the ones still to bring.
   changes?: number;
 }
+
+// BrainVault is all the brain, for the folders and the graph: every live note, the latest first, with the places in cards of
+// the folders it is in, and links, the pairs of items that are tied. internal/api/brainvault.go says what each field is.
+export interface BrainVault extends Pick<BrainPage, "today" | "learns" | "notes" | "used" | "since" | "cards" | "kinds"> {
+  vault: true;
+  items: VaultNote[];
+  links: [number, number][];
+}
+
+export interface VaultNote {
+  path: string;
+  title: string;
+  short?: string;
+  kind: ApiKind;
+  used?: number;
+  in: number[];
+}
+
+export const isVault = (data: unknown): data is BrainVault => !!data && typeof data === "object" && "vault" in data;
 
 export interface PastDay {
   day: string;
@@ -96,6 +117,8 @@ export interface BrainRow extends BrainPlace {
   path: string;
   shelf: string;
   title: string;
+  // short is the name Claude gave it, in a few words, once it has one.
+  short?: string;
   says?: string;
   kind: ApiKind;
   day?: string;
@@ -193,7 +216,7 @@ export interface NoteWhole extends BrainRow {
   changes: NoteChange[];
   checked?: string;
   findings?: { severity: "stale" | "review"; ref: string; message: string }[];
-  around: { path: string; title: string; kind: ApiKind; how: "superseded_by" | "supersedes" | "links" | "mentions" | "related"; archived?: boolean }[];
+  around: { path: string; title: string; short?: string; kind: ApiKind; how: "superseded_by" | "supersedes" | "links" | "mentions" | "related"; archived?: boolean }[];
 }
 
 export interface NoteGone extends BrainPlace {
@@ -217,15 +240,31 @@ export type Kind = (typeof kinds)[number];
 export const kindOf = (kind: ApiKind): Kind => (kind === "other" ? "how" : kind);
 export const countOf = (of: Record<ApiKind, number>, kind: Kind) => of[kind === "how" ? "other" : kind];
 
+// nameWords is how many words a short name has at most, and so what stands for it.
+export const nameWords = 6;
+
+// nameOf is what a note goes by in a list or in the graph: its short name or, until it has one, how its sentence begins.
+export function nameOf({ short, title = "" }: { short?: string; title?: string }): string {
+  if (short) return short;
+  const words = title.trim().split(/\s+/);
+  return words.length <= nameWords
+    ? words.join(" ")
+    : words
+        .slice(0, nameWords)
+        .join(" ")
+        .replace(/[\s,;:.([«"“—-]+$/, "") + "…";
+}
+
 // lists are what the notes may be looked at by, besides the latest first.
 export const lists = ["useful", "unused", "failing"] as const;
 export type By = (typeof lists)[number];
 
-// What the page shows lives in its address: q, the words, kind, about, its card, by, its list, view, which is changes for
+// What the page shows lives in its address: q, the words, kind, the types that are on, about, its folder, by, its list, view, which is changes for
 // what has changed in the place of the notes and health for how the brain stands, and work, what is open, with change, the one of its changes that is unfolded.
 export interface BrainAsk {
   q?: string;
-  kind?: Kind;
+  // only are the types that are on, none for all of them.
+  only?: Kind[];
   // about is me, other or a project.
   about?: string;
   // by is none for the latest first.
@@ -239,19 +278,28 @@ const queryOf = (address: string) => new URLSearchParams(address.split("?")[1] ?
 export function askOf(address: string): BrainAsk {
   const all = queryOf(address);
   if (all.get("view") === "health") return { view: "health" };
-  const [q, kind, about, by] = [all.get("q"), all.get("kind") as Kind, all.get("about"), all.get("by") as By];
-  const filter = { ...(kinds.includes(kind) && { kind }), ...(about && { about }) };
+  const only = kinds.filter((k) => all.get("kind")?.split(",").includes(k));
+  const [q, about, by] = [all.get("q"), all.get("about"), all.get("by") as By];
+  const filter = { ...(only.length > 0 && only.length < kinds.length && { only }), ...(about && { about }) };
   if (all.get("view") === "changes") return { ...filter, view: "changes" };
   return { ...(q && { q }), ...filter, ...(lists.includes(by) && { by }) };
 }
 
-const written = (all: URLSearchParams) => all.toString().replaceAll("%2F", "/").replaceAll("%3A", ":").replaceAll("%40", "@");
+const written = (all: URLSearchParams) => all.toString().replaceAll("%2F", "/").replaceAll("%3A", ":").replaceAll("%40", "@").replaceAll("%2C", ",");
 
 export const brainHome = "/brain";
 
 export function brainAddress(ask: BrainAsk = {}, { work, of = [], change }: { work?: string; of?: string[]; change?: number } = {}) {
   const all = new URLSearchParams(
-    Object.entries({ view: ask.view, q: ask.q, kind: ask.kind, about: ask.about, by: ask.by, work, change: change && String(change) }).filter(([, v]) => v) as [string, string][],
+    Object.entries({
+      view: ask.view,
+      q: ask.q,
+      kind: ask.only && ask.only.length < kinds.length ? ask.only.join(",") : undefined,
+      about: ask.about,
+      by: ask.by,
+      work,
+      change: change && String(change),
+    }).filter(([, v]) => v) as [string, string][],
   );
   for (const from of of) all.append("of", from);
   const text = written(all);
@@ -261,14 +309,25 @@ export function brainAddress(ask: BrainAsk = {}, { work, of = [], change }: { wo
 // cardAsked is the value about has for a card.
 export const cardAsked = (c: BrainPlace) => (c.place === "others" ? "other" : (c.project ?? "me"));
 
-// brainAsks is the one request the page is drawn from, or that of the rows after some. With a project in the bar there
-// are no cards.
+// vaultAsks is the request of all the brain, or of a project.
+export const vaultAsks = (project: string) => "/brain/vault" + (project && "?project=" + encodeURIComponent(project));
+
+// listsOf says whether a list takes the place of the folders: what some words find, a list or what has changed.
+export const listsOf = ({ q, by, view }: BrainAsk) => !!q || !!by || view === "changes";
+
+// brainAsks is what the page asks for: all the brain, or the list in the place of its folders, or its rows after some. With
+// a project in the bar there are no cards.
 export function brainAsks(address: string, project: string, after = "", archived = false) {
-  const { q, kind, about, by, view } = askOf(address);
+  const ask = askOf(address);
+  const { q, only, about, by, view } = ask;
   if (view === "health") return healthAsks;
+  if (!listsOf(ask)) return vaultAsks(project);
   const card = project ? "" : about === "other" ? "others" : about;
   const all = new URLSearchParams(
-    Object.entries({ view, q, kind: kind === "how" ? "other" : kind, card, project, by, after, archived: archived && "1" }).filter(([, v]) => v) as [string, string][],
+    Object.entries({ view, q, kind: only?.map((k) => (k === "how" ? "other" : k)).join(","), card, project, by, after, archived: archived && "1" }).filter(([, v]) => v) as [
+      string,
+      string,
+    ][],
   ).toString();
   return "/brain" + (all && "?" + all);
 }
@@ -325,6 +384,13 @@ export function backFrom(address: string): string | undefined {
   const [last, ...rest] = fromsOf(all);
   if (!last || !(isNote(last) || isNote(all.get("work") || "") || rest.length)) return undefined;
   return placed(address, last, rest);
+}
+
+// noteIn is the note an address has open, also under the work opened from it.
+export function noteIn(address: string): string | undefined {
+  const all = queryOf(address);
+  const open = [all.get("work") ?? "", ...fromsOf(all)].find(isNote);
+  return open && noteRef(open);
 }
 
 // tabbed is the same address with another tab of the work that is open.

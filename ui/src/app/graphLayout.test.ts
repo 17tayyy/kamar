@@ -1,0 +1,66 @@
+import { expect, test } from "vitest";
+import { layoutOf } from "./graphLayout";
+
+// brain is a brain of n notes, almost half with no links, where some have many.
+export function brain(n: number, ties: number): [number, number][] {
+  const linked = Math.floor(n * 0.55);
+  const seen = new Set<string>();
+  const out: [number, number][] = [];
+  for (let i = 0; out.length < ties; i++) {
+    const a = (i * 7919) % linked;
+    const b = Math.floor((((i * 104729) % 1000) / 1000) ** 2 * linked);
+    const key = Math.min(a, b) + " " + Math.max(a, b);
+    if (a === b || seen.has(key)) continue;
+    seen.add(key);
+    out.push([a, b]);
+  }
+  return out;
+}
+
+test("the linked notes stay together and those with no links go around them", () => {
+  const links = brain(300, 400);
+  const l = layoutOf(300, links);
+  l.settle();
+  const far = (i: number) => Math.hypot(l.x[i], l.y[i]);
+  for (let i = 0; i < 300; i++) {
+    expect(Number.isFinite(far(i))).toBe(true);
+    if (l.near[i]) expect(far(i)).toBeLessThanOrEqual(l.reach() + 0.001);
+    else expect(far(i)).toBeGreaterThan(l.reach() + 20);
+  }
+  const gap = ([a, b]: [number, number]) => Math.hypot(l.x[a] - l.x[b], l.y[a] - l.y[b]);
+  const mean = (all: number[]) => all.reduce((n, x) => n + x, 0) / all.length;
+  expect(mean(links.map(gap))).toBeLessThan(0.7 * mean(links.map(([a], i) => gap([a, links[(i + 57) % links.length][1]]))));
+});
+
+test("no two linked notes end in the same spot", () => {
+  const l = layoutOf(120, brain(120, 150));
+  l.settle();
+  const spots = new Set(Array.from(l.x, (x, i) => Math.round(x) + "," + Math.round(l.y[i])));
+  expect(spots.size).toBeGreaterThan(115);
+});
+
+test("the same notes come out in the same place, and one more leaves the others about where they were", () => {
+  const links = brain(200, 260);
+  const [a, b] = [layoutOf(200, links), layoutOf(200, links)];
+  a.settle();
+  b.settle();
+  expect([...a.x]).toEqual([...b.x]);
+  const more = layoutOf(201, [...links, [0, 200]], (i) => (i < 200 && a.near[i] ? { x: a.x[i], y: a.y[i] } : undefined));
+  more.settle();
+  const moved = Array.from({ length: 110 }, (_, i) => (a.near[i] ? Math.hypot(more.x[i] - a.x[i], more.y[i] - a.y[i]) : 0));
+  expect(moved.reduce((n, x) => n + x, 0) / moved.length).toBeLessThan(a.reach() / 4);
+});
+
+test("a brain of 1,500 notes and 3,000 links settles in far less than comparing every pair would take", () => {
+  const l = layoutOf(1500, brain(1500, 3000));
+  const from = performance.now();
+  l.settle();
+  const took = performance.now() - from;
+  console.log(`1,500 notes and 3,000 links settle in ${took.toFixed(0)} ms`);
+  expect(took).toBeLessThan(4000);
+});
+
+test("with no notes, or none linked, there is nothing to wait for", () => {
+  expect(layoutOf(0, []).step()).toBe(false);
+  expect(layoutOf(5, []).step()).toBe(false);
+});
