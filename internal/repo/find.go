@@ -3,7 +3,9 @@ package repo
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -153,4 +155,54 @@ func Gates(dir string) []string {
 		}
 	}
 	return out
+}
+
+// File is a file of a commit: its path, the hash git gives its content, and its size in bytes.
+type File struct {
+	Path string
+	Hash string
+	Size int64
+}
+
+// Latest is the commit of a repository's default branch at dir, as its origin has it or, of a checkout of the user's own,
+// as it is there.
+func Latest(ctx context.Context, dir string, own bool) (string, error) {
+	branch := DefaultBranchOf(ctx, dir)
+	refs := []string{"refs/remotes/origin/" + branch, "refs/heads/" + branch}
+	if own {
+		slices.Reverse(refs)
+	}
+	for _, ref := range refs {
+		if commit, err := git(ctx, dir, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err == nil {
+			return commit, nil
+		}
+	}
+	return "", fmt.Errorf("%s has no commit in %s", dir, branch)
+}
+
+// Files are the files a commit has, without links and submodules.
+func Files(ctx context.Context, dir, commit string) ([]File, error) {
+	out, err := git(ctx, dir, "ls-tree", "-r", "-l", "-z", "--full-tree", commit)
+	if err != nil {
+		return nil, err
+	}
+	var files []File
+	for _, line := range strings.Split(out, "\x00") {
+		data, path, ok := strings.Cut(line, "\t")
+		f := strings.Fields(data)
+		if !ok || len(f) != 4 || f[1] != "blob" || !strings.HasPrefix(f[0], "100") {
+			continue
+		}
+		size, _ := strconv.ParseInt(f[3], 10, 64)
+		files = append(files, File{Path: path, Hash: f[2], Size: size})
+	}
+	return files, nil
+}
+
+// Content is what a file of a commit has, by its hash. What a partial clone lacks is not asked of its origin.
+func Content(ctx context.Context, dir, hash string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "git", "cat-file", "blob", hash)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1")
+	return cmd.Output()
 }

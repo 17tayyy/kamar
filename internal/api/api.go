@@ -94,6 +94,8 @@ type Server struct {
 	// Detector, when set, has an agent read a repository and propose its setup and gates.
 	Detector  func(ctx context.Context, source, base string) (factory.RepoSetup, error)
 	Publisher func(ctx context.Context, source string) (factory.Publisher, error)
+	// Drawer, when set, has an agent draw logos for a project.
+	Drawer func(ctx context.Context, in factory.LogoAsk) ([]string, error)
 	// WakeWatcher, when set, has the watcher look at the pull requests now rather than on its next pass.
 	WakeWatcher func()
 	// Revert, when set, opens the pull request that undoes one kamar merged by itself, with the user's reason.
@@ -150,6 +152,7 @@ type Server struct {
 	rereading    map[string]bool
 	rereads      sync.WaitGroup
 	detecting    map[string]bool
+	drawing      map[string]bool
 	writingNotes writing
 	joining      joins
 	address      string
@@ -479,6 +482,10 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/settings/repo", s.saveRepoPart)
 	paired("POST /api/settings/project", s.saveProjectPart)
 	paired("POST /api/settings/key", s.saveKeyPart)
+	paired("GET /api/settings/logo", s.getLogo)
+	paired("POST /api/settings/logo", s.setLogo)
+	paired("POST /api/settings/logo/draw", s.drawLogos)
+	paired("GET /api/logos/{file}", s.logoFile)
 	paired("GET /api/settings/found", s.found)
 	paired("POST /api/settings/repos", s.addRepos)
 	paired("POST /api/settings/repos/add", s.addReposNow)

@@ -529,15 +529,9 @@ func (s *Server) changeProject(in projectChange) error {
 		if author != "" && !config.IsAuthor(author) {
 			return no("author", fmt.Sprintf("author %q: write it as \"Name <email>\"", author), nil)
 		}
-		i := slices.IndexFunc(c.Projects, func(p config.Project) bool { return p.Name == name })
-		switch {
-		case i < 0 && author != "":
-			c.Projects = append(c.Projects, config.Project{Name: name, Author: author})
-		case i >= 0 && author == "":
-			c.Projects = slices.Delete(c.Projects, i, i+1)
-		case i >= 0:
-			c.Projects[i].Author = author
-		}
+		p := c.ProjectNamed(name)
+		p.Author = author
+		c.SetProject(p)
 		return nil
 	})
 	if err == nil && name != in.Name {

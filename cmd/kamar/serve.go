@@ -227,7 +227,7 @@ func newServeCmd() *cobra.Command {
 				Secrets: k.secretsFor, Linear: commentOnLinear}
 			apps.Tools.Errors = guards
 			apps.Worktrees, apps.Publisher = f, w.Exec.Publisher
-			apps.Detector = f.DetectSetup
+			apps.Detector, apps.Drawer = f.DetectSetup, f.DrawLogos
 			apps.Update = up.Status
 			apps.Program, apps.HasProgram, apps.BringProgram = up.Program, up.HasProgram, up.BringProgram
 			// The agents, setups and gates of the server's tasks take at most the memory kamar.yaml gives them, out of
@@ -369,6 +369,7 @@ func newServeCmd() *cobra.Command {
 				}
 				apps.DetectMissing(ctx)
 			}()
+			go apps.KeepLogos(ctx, time.Minute)
 			alone := make(chan struct{})
 			go func() {
 				defer close(alone)

@@ -22,6 +22,7 @@ goes in both places; a test holds the colors below to that file.
 | `app-mut` | `#64646d` | `#9a9aa3` | Muted text and icons |
 | `app-line` | `#e6e6e9` | `#262629` | Borders and rules |
 | `app-line2` | `#d3d3d8` | `#3a3a3e` | A border under the pointer, or dashed |
+| `app-ring` | `rgb(0 0 0 / 12%)` | `rgb(255 255 255 / 16%)` | The edge of a logo, over it |
 | `app-soft` | `#f5f5f6` | `#1c1c1e` | Quiet surfaces: code, headers of a list |
 | `app-side` | `#f6f6f7` | `#070708` | The bar and what is behind the page |
 | `app-hov` | `rgb(24 24 27 / 4.5%)` | `rgb(255 255 255 / 5.5%)` | Under the pointer |
@@ -96,7 +97,7 @@ The type is Inter. Names and headings weigh 500 or 600, the rest 400. Numbers th
 | `app-top-phone` | 52 px | The top of a phone |
 | `app-tabs` | 54 px | The tabs of a phone |
 | `app-touch` | 44 px | The least height of what is pressed on a phone |
-| `rounded-app-mark` | 4.5 px | A project's initial, a key and the box of what is marked as done |
+| `rounded-app-mark` | 4.5 px | A project's logo or initial, a key and the box of what is marked as done |
 | `rounded-app-badge` | 6 px | Counts, chips, icon buttons and the bar of a day |
 | `rounded-app-row` | 7 px | Rows, buttons and fields |
 | `rounded-app-card` | 9 px | Cards and boxes |
@@ -178,8 +179,31 @@ The five phases are Prepare, Build, Check, Try and Review: Preparar, Programar, 
 
 The other icons are Lucide's, 16 px in the bar and 20 px in the tabs of a phone. A page keeps its icon everywhere: Inbox
 `inbox`, Board `square-kanban`, PRs `git-pull-request`, History `history`, Automatic `repeat`, Brain `brain`, Performance `gauge`. The
-plan is `timer`. A project is its initial, in the soft color of its place in the list: violet, blue, green, amber and
-again.
+plan is `timer`.
+
+## The logo of a project
+
+- A project is its logo wherever it is named: `ProjectMark`, 16 px, and 28 px where it heads two lines. One with none is its
+  initial, in the soft color of its place in the list: violet, blue, green, amber and again. All the projects are `layers`.
+- The logo is whole and centered in its square. One that is transparent or of a single color has a plate behind it, which
+  kamar picks once, by what the image shows: `app-plate`, white, or `app-plate-dark` for a light one. The plate does not
+  change with the theme, and a hairline of `app-ring` marks its edge in both. A logo that does not fill its square goes
+  inside its plate with some room around; the icon of an app, which fills it but for its corners, takes all of it.
+- It comes from the repositories of the project, by itself: the icon of the app, the favicon or the logo of the README, the
+  squarest and then the largest of all of them. The icons that come with a template, the long ones, the badges and the logos
+  of others, such as that of Apple beside a way to sign in, do not count. When none has one, Claude draws one, once for each
+  project, and it stays until the user changes it. When Claude cannot, it is the initial.
+- It changes with "Change logo", in the menu of the project in the bar, in that of the list of projects on a phone, with a
+  long press, and beside its name in the settings. The window has "From the repository", off and with "It has no icon" when
+  there is none, "Upload one" and "The letter", and under them "Have Claude draw it", with a field for what the user wants
+  and four drawings, "Option 1" to "Option 4". Each is a tile with the logo over its name, and the edge of the one the project
+  has is thicker. What is pressed is the logo at once, with nothing to save. Drawing again changes the four and not the
+  logo: a drawing that is the logo stays after the new ones, picked, in the same row. The one Claude drew by itself is there
+  too.
+- The window says when the plan of the tasks is stopped, with its button off, and when a drawing failed, with why. The
+  drawings of before stay.
+- What Claude draws is flat: a background of one color, one mark of one to four shapes and two or three colors, to be
+  understood at 16 px.
 
 ## The bar
 
