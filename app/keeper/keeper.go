@@ -104,14 +104,34 @@ func (k *Keeper) Start() {
 }
 
 // Renew is Start once this computer's connection changed: a kamar worker that runs here on its own still has the one of
-// before, so it stops once its tasks end, and the keeper runs one with the new connection.
+// before, which the server no longer takes, so it is stopped, as kamar worker join does. Its tasks are cut, to go on here
+// with the new connection.
 func (k *Keeper) Renew() {
-	if k.isAlone() {
-		if _, err := k.Host.Drain(); err != nil {
-			k.log("asking the kamar worker that runs on its own to stop once its tasks end: %v", err)
+	old := k.isAlone()
+	k.Start()
+	k.mu.Lock()
+	old, exited := old && k.proc != nil && k.alone, k.exited
+	k.mu.Unlock()
+	if !old {
+		return
+	}
+	every := 2 * time.Second
+	if k.Again > 0 {
+		every = min(every, k.Again)
+	}
+	said := ""
+	for {
+		// One that starts does not yet say which its process is: it is asked again until it ends.
+		if err := k.Host.Terminate(false); err != nil && err.Error() != said {
+			said = err.Error()
+			k.log("stopping the kamar worker that runs with the connection of before: %v", err)
+		}
+		select {
+		case <-exited:
+			return
+		case <-time.After(every):
 		}
 	}
-	k.Start()
 }
 
 // isAlone says whether a kamar worker runs here that the keeper did not start.
@@ -408,9 +428,9 @@ func (k *Keeper) Stop(force bool) error {
 	return nil
 }
 
-// Shutdown stops kamar worker as the app quits, for good, but one that runs on its own. The tasks it runs are cut, to go on here once the app runs
-// kamar worker again: the app quits as well when Windows shuts down or restarts, which it cannot tell from its user
-// quitting it, and neither says to cancel them.
+// Shutdown stops kamar worker as the app quits, for good, but one that runs on its own. The tasks it runs are cut, to go
+// on here once the app runs kamar worker again: the app quits as well when Windows shuts down or restarts, which it
+// cannot tell from its user quitting it, and neither says to cancel them.
 func (k *Keeper) Shutdown() {
 	k.mu.Lock()
 	k.want = false

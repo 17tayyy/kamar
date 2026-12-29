@@ -2,6 +2,7 @@ package keeper
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -28,6 +29,8 @@ type worker struct {
 	noFollow bool
 	// outrun, when set, is that a service starts one while the keeper starts its own, which fails once it closes.
 	outrun chan struct{}
+	// starting is how many times more it is asked to stop in vain, as it does not say yet which its process is.
+	starting int
 }
 
 func (w *worker) Ready() string { return "" }
@@ -85,6 +88,10 @@ func (w *worker) Terminate(cancel bool) error {
 		w.asked = append(w.asked, "cancel")
 	} else {
 		w.asked = append(w.asked, "terminate")
+	}
+	if w.starting > 0 {
+		w.starting--
+		return nil
 	}
 	w.stop()
 	return nil
@@ -450,15 +457,71 @@ func TestTheAppRunsKamarWorkerOnceTheOneOnItsOwnEnds(t *testing.T) {
 	defer k.Shutdown()
 	k.Start()
 	within(t, "nothing follows it", w.isFollowed)
-	// Connected again, the one that runs has the connection of before: it ends its task and stops.
-	k.Renew()
-	if !slices.Contains(w.said(), "drain") || w.starts() != 0 {
-		t.Fatalf("with a new connection, the app asked %v and started %d", w.said(), w.starts())
-	}
-	w.end()
+	w.left(t)
+	w.mu.Lock()
+	w.stop()
+	w.mu.Unlock()
 	within(t, "once it ended, the app did not run kamar worker", func() bool { on, _, _, _ := k.State(); return on })
 	if _, problem, _, _ := k.State(); problem != "" || w.starts() != 1 {
 		t.Errorf("the app started kamar worker %d times: %q", w.starts(), problem)
+	}
+}
+
+// The server no longer takes the connection of the one that runs: what its task ended with would be lost, and one the
+// app only asked once, as it starts, would run on with it for good.
+func TestWithANewConnectionTheAppStopsTheKamarWorkerOfTheOldOne(t *testing.T) {
+	for name, c := range map[string]struct{ tasks, starting int }{
+		"with a task under way": {tasks: 1},
+		"as it starts":          {starting: 3},
+	} {
+		for _, follows := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, followed before %v", name, follows), func(t *testing.T) {
+				w := alone(c.tasks)
+				w.starting = c.starting
+				k := &Keeper{Host: w, Grace: time.Second, Again: 10 * time.Millisecond}
+				defer k.Shutdown()
+				if follows {
+					k.Start()
+					within(t, "nothing follows it", w.isFollowed)
+				}
+				renewed := make(chan struct{})
+				go func() { k.Renew(); close(renewed) }()
+				within(t, "the app did not run kamar worker with the new connection", func() bool { on, _, _, _ := k.State(); return on })
+				select {
+				case <-renewed:
+				case <-time.After(5 * time.Second):
+					t.Fatal("the app goes on stopping it")
+				}
+				time.Sleep(50 * time.Millisecond)
+				var stops int
+				for _, asked := range w.said() {
+					switch asked {
+					case "terminate":
+						stops++
+					case "cancel", "drain", "kill":
+						t.Errorf("the app asked it to %s", asked)
+					}
+				}
+				if on, problem, _, _ := k.State(); !on || problem != "" || stops != c.starting+1 || w.starts() != 1 {
+					t.Errorf("it asked to stop %d times and started %d: running %v, %q", stops, w.starts(), on, problem)
+				}
+			})
+		}
+	}
+}
+
+func TestQuittingTheAppEndsItsAskingTheOldKamarWorkerToStop(t *testing.T) {
+	w := alone(1)
+	w.starting = 1 << 30
+	k := &Keeper{Host: w, Grace: time.Second, Again: 10 * time.Millisecond}
+	renewed := make(chan struct{})
+	go func() { k.Renew(); close(renewed) }()
+	within(t, "the app does not stop it", func() bool { return slices.Contains(w.said(), "terminate") })
+	k.Shutdown()
+	select {
+	case <-renewed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the app quit, and goes on stopping it")
 	}
 }
 
