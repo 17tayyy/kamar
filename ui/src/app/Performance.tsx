@@ -173,11 +173,11 @@ function Cost({ data }: { data: Performance }) {
           </dl>
           <h3 className="mt-5 mb-2 font-semibold text-app-sm phone:text-app-touch">{t("perf.parts")}</h3>
           <ul className={box}>
-            {parts.map((p) => (
+            {parts.map((p, place) => (
               <li
                 className="flex min-h-9 items-center gap-3 border-app-line border-b px-3.5 py-1.5 tabular-nums last:border-b-0 phone:min-h-app-touch phone:px-3 not-phone:@max-[480px]:gap-2"
                 data-part={p.part}
-                key={p.part}
+                key={place}
               >
                 <span className="min-w-0 flex-1">{t(`perf.part.${p.part}`)}</span>
                 <span aria-hidden="true" className="h-1.5 w-[28%] shrink-0 overflow-hidden rounded-full bg-app-track phone:hidden @max-[480px]:hidden">

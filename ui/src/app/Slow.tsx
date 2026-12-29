@@ -293,8 +293,9 @@ export function Slow({ rows, data, frame }: { rows: SlowRow[]; data: Performance
         <h2 className={cardTitle}>{t("perf.slow")}</h2>
         {rows.length ? (
           <div className="mt-2 flex flex-col gap-1">
-            {rows.map((r) => (
-              <Row key={r.row} most={most} off={data.alone_off} row={r} />
+            {rows.map((r, place) => (
+              // By its place, so that its bar glides to another week's and does not draw itself again as the order changes.
+              <Row key={place} most={most} off={data.alone_off} row={r} />
             ))}
           </div>
         ) : (

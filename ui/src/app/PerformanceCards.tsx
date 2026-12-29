@@ -257,7 +257,8 @@ export function Steps({ data }: { data: Performance }) {
   );
 }
 
-// ProjectCosts is what the works of the week cost by project, or by repository, the most first. One pressed is chosen.
+// ProjectCosts is what the works of the week cost by project, or by repository, the most first. One pressed is chosen. Each
+// line is of its place and not of its project: moved to another, its bar would draw itself again instead of gliding.
 export function ProjectCosts({ data, frame }: { data: Performance; frame: FrameData }) {
   const rows = data.rows.filter((r) => r.cost_usd).sort((x, y) => Number(!!x.gone) - Number(!!y.gone) || y.cost_usd! - x.cost_usd!);
   if (!data.by || !rows.length) return null;
@@ -266,7 +267,7 @@ export function ProjectCosts({ data, frame }: { data: Performance; frame: FrameD
     <section className={cn(card, "h-full")} data-cost-by={data.by}>
       <h3 className={cardTitle}>{t(`perf.costBy.${data.by}`)}</h3>
       <ul className="mt-2 grid grid-cols-[minmax(0,auto)_minmax(30%,1fr)_auto] gap-x-3">
-        {rows.map((r) => {
+        {rows.map((r, place) => {
           const name = r.gone ? t("perf.gone") : data.by === "repo" ? shortRepo(r.name!) : r.name!;
           const at = frame.projects.findIndex((p) => p.name === r.name);
           const chosen = !!data.repo && r.name === data.repo;
@@ -286,7 +287,7 @@ export function ProjectCosts({ data, frame }: { data: Performance; frame: FrameD
           );
           const line = "col-span-3 -mx-1.5 grid min-h-7.75 min-w-0 grid-cols-subgrid items-center rounded-app-badge px-1.5 text-start tabular-nums phone:min-h-app-touch";
           return (
-            <li className="contents" data-cost-of={r.gone ? "gone" : r.name} key={r.gone ? "gone" : r.name}>
+            <li className="contents" data-cost-of={r.gone ? "gone" : r.name} key={`${data.by} ${place}`}>
               {r.gone ? (
                 <span className={cn(line, "text-app-mut")}>{shown}</span>
               ) : (

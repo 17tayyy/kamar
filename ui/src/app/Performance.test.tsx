@@ -533,18 +533,33 @@ test("another week changes every figure, what slows it down, the steps and the c
 test("the curves and the bars draw themselves by the transitions of the app, which do nothing with reduced motion", async () => {
   const { draws, grows } = await import("./look");
   for (const look of [draws, grows]) expect(look).toContain("motion-reduce:animate-none");
-  answers["/performance"] = performance({ slow: [{ row: "failed", works: [row("s1", 1)] }] });
+  const [failed, user] = [
+    { row: "failed" as const, works: [row("s1", 1), row("s2", 2)] },
+    { row: "user" as const, works: [row("s3", 3)] },
+  ];
+  answers["/performance"] = performance({ slow: [failed, user] });
   await open();
   const curves = all("[data-line]").map((l) => l.querySelector("[data-run]")!.closest("svg")!);
-  const bars = all("[data-slow] i, [data-cost-of] i");
+  const lying = () => all("[data-slow] i, [data-cost-of] i, [data-part] i");
+  const bars = lying();
   expect(curves).toHaveLength(5);
   expect(bars.length).toBeGreaterThan(1);
   for (const el of [...curves, ...bars]) expect(el.getAttribute("class")).toContain(draws);
   for (const el of all("[data-step] i, [data-bar] i")) expect(el.className).toContain(grows);
-  // Another week does not draw them again: they are the same ones.
-  answers["/performance?week=2026-12-14"] = performance({ week: "2026-12-14", slow: [{ row: "failed", works: [row("s1", 1)] }] });
+  // Another week does not draw them again, not even where it goes in another order: they are the same ones, each in its place.
+  const { rows, cost } = performance();
+  const costs = rows.map((r) => ({ ...r, cost_usd: r.name === "blog" ? 90 : r.cost_usd }));
+  answers["/performance?week=2026-12-14"] = performance({
+    week: "2026-12-14",
+    slow: [{ ...user, works: [row("s3", 3), row("s4", 4), row("s5", 5)] }, failed],
+    rows: costs,
+    cost: { ...cost, parts: [...cost.parts].reverse().map((p, i) => ({ ...p, usd: 50 - i })) },
+  });
+  const order = () => all("[data-slow], [data-cost-of], [data-part]").map((el) => el.dataset.slow ?? el.dataset.costOf ?? el.dataset.part);
+  const before = order();
   await click($("[data-older]"));
   await settle(20);
   expect(all("[data-line]").map((l) => l.querySelector("[data-run]")!.closest("svg")!)).toEqual(curves);
-  expect(all("[data-slow] i, [data-cost-of] i")).toEqual(bars);
+  expect(order()).not.toEqual(before);
+  expect(lying().map((el, i) => el === bars[i])).toEqual(bars.map(() => true));
 });
