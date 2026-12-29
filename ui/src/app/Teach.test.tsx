@@ -425,7 +425,7 @@ test("a forgotten note goes without asking, and comes back if the user regrets i
   await click($("[data-forget]"));
   expect(panel()).toBeNull();
   expect($(`[data-row="${limit.path}"]`)).toBeNull();
-  expect($('[data-brain-kind="pitfall"]')!.textContent).toContain("1");
+  expect($('[data-brain-kind="pitfall"]')!.getAttribute("aria-label")).toContain("1");
   expect(document.body.textContent).toContain("Forgotten");
   expect(sent).toEqual([]);
   await click([...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Undo")));
