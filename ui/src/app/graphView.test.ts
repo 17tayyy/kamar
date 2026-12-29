@@ -336,7 +336,7 @@ test("a type that goes, with the whole graph looked at and a note open, does not
 test.each([
   [390, 680, 58, 144],
   [950, 840, 42, 96],
-])("in %i by %i px the buttons at the corner cover no name and, with all of the graph seen, no note", (width, height, w, h) => {
+])("in %i by %i px what is over the graph covers no name and, with all of it seen, its buttons cover no note", (width, height, w, h) => {
   vi.useFakeTimers();
   const drawnAt: { left: number; right: number; y: number }[] = [];
   let dots: { x: number; y: number }[] = [];
@@ -353,7 +353,8 @@ test.each([
     () => true,
     () => {},
   );
-  [view.low, view.corner] = [100, { w, h }];
+  const foot = [14, height - 100, 330, height - 12];
+  [view.low, view.foot, view.corner] = [100, [foot], { w, h }];
   view.measure();
   const laid = laidOf(many, ties, shapeOf(width, height - 100));
   laid.layout.settle();
@@ -368,6 +369,12 @@ test.each([
   view.draw(true);
   expect(covered()[0]).toBeGreaterThan(0);
   expect(covered()[1]).toBe(0);
+  // Nor under the types, at the foot.
+  view.pan(0, 320);
+  view.draw(true);
+  const [left, top, right, bottom] = foot;
+  expect(dots.filter((d) => d.x > left && d.x < right && d.y > top && d.y < bottom).length).toBeGreaterThan(5);
+  expect(drawnAt.filter((n) => n.right > left && n.left < right && n.y + 14 > top && n.y < bottom)).toEqual([]);
   view.end();
 });
 

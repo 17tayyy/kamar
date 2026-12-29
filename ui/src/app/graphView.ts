@@ -89,8 +89,10 @@ export class GraphView {
   // all says that it looks at the whole graph, and of the note that was open then.
   private all = true;
   private of?: string;
-  // low is how much of the room is covered at its foot, and corner what its buttons cover at the top right.
+  // low is how much of the room is covered at its foot, foot where each of the types is there, by its left, top, right and
+  // bottom, and corner what its buttons cover at the top right.
   low = 0;
+  foot: number[][] = [];
   corner = { w: 0, h: 0 };
   // shown says it has drawn a graph: one that changes while it is laid out is still the first.
   private shown = false;
@@ -348,10 +350,11 @@ export class GraphView {
     }
 
     // The names: those lit, or those with most links, as many as there is room for, under their point or over it. Only the
-    // open one and, with none lit, the first of a group may hide others. The buttons at the corner have their room taken.
+    // open one and, with none lit, the first of a group may hide others. What covers it has its room taken.
     const some = Math.round(Math.min(140, 60 * Math.max(0.6, k) ** 0.8, (box.w * box.h) / 11000));
     const { corner } = this;
-    const taken = [[box.w - corner.w, 0, box.w, corner.h]];
+    const covered = [[box.w - corner.w, 0, box.w, corner.h], ...this.foot];
+    const taken = [...covered];
     ctx.font = `500 11px ${getComputedStyle(this.canvas).fontFamily || "sans-serif"}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
@@ -364,7 +367,7 @@ export class GraphView {
       return n;
     };
     for (const i of drawn) {
-      if (taken.length > some) break;
+      if (taken.length >= some + covered.length) break;
       const { text, w } = this.say(ctx, laid.notes[i].name, i === center);
       // One by the edge goes in whole.
       const x0 = px(i) > 0 && px(i) < box.w ? Math.max(w / 2 + 6, Math.min(box.w - w / 2 - 6, px(i))) : px(i);
@@ -372,7 +375,7 @@ export class GraphView {
       const over = (top: number, its: number[][]) => its.some(([l, t, r, b]) => left < r && left + w + 6 > l && top < b && top + 14 > t);
       const spots = [py(i) + this.size(i) + 3, py(i) - this.size(i) - 16]
         .filter((top) => i === center || !over(top, taken))
-        .map((top) => ({ top, hidden: hides(left, top, w + 6) + (over(top, taken.slice(0, 1)) ? 1e3 : 0) }));
+        .map((top) => ({ top, hidden: hides(left, top, w + 6) + (over(top, covered) ? 1e3 : 0) }));
       const best = spots.sort((a, b) => a.hidden - b.hidden)[0];
       if (!best || (best.hidden && i !== center && (lit || !this.heads.has(i)))) continue;
       taken.push([left, best.top, left + w + 6, best.top + 14]);

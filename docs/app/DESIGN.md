@@ -478,7 +478,7 @@ again.
   under the search, each with its number.
 - At the top right of the graph, together and one under another, are nearer, farther and fit, with `plus`, `minus` and `maximize`. Fit sees
   all of the graph in the room it has, also with a note open, and goes on so until another note opens. The graph steps aside from them only as much as
-  it takes for them to cover no note, and no name goes under them.
+  it takes for them to cover no note, and no name goes under them, nor under the types.
 
 - In the graph each note is a point of the color of its type, larger the more links it has. The notes that link most among
   themselves make a group, and each group has a place of its own with clear room around it: with 1,500 notes it still reads as

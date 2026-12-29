@@ -44,6 +44,11 @@ export function BrainGraph({ vault, only, about, found, open, openNote, children
   const measure = () => {
     const [now, over] = [view.current!, zoom.current!];
     now.low = foot.current?.offsetHeight ?? 0;
+    const at = canvas.current!.getBoundingClientRect();
+    now.foot = [...(foot.current?.querySelectorAll("button") ?? [])].map((b) => {
+      const r = b.getBoundingClientRect();
+      return [r.left - at.left, r.top - at.top, r.right - at.left, r.bottom - at.top];
+    });
     now.corner = { w: canvas.current!.offsetWidth - over.offsetLeft, h: over.offsetTop + over.offsetHeight };
     now.measure();
   };
