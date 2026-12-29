@@ -373,7 +373,10 @@ func TestThePerformanceReadsNoWholeReport(t *testing.T) {
 	at := historyNow.Add(-time.Hour)
 	k.endedWork("00000001", store.Done, at, goodRound(1)+`,{"Agent":{"CostUSD":2},"Told":"Make it blue"}`, pr("acme/web", 1))
 	k.closed("acme/web", 1, "00000001", "kamar", "main", at)
-	k.endedWork("00000002", store.Failed, at, goodRound(1), nil)
+	k.endedWork("00000002", store.Failed, at, `{"Agent":{"CostUSD":1,"Duration":60000000000}}`, nil)
+	if v := k.performance(""); v.Steps == nil || v.Steps.Build != 60 {
+		t.Errorf("with the whole reports, the steps are %+v", v.Steps)
+	}
 	_, want := k.do("GET", "/api/performance", "")
 	k.exec(`ALTER TABLE tasks RENAME COLUMN report TO gone`)
 	if code, got := k.do("GET", "/api/performance", ""); code != http.StatusOK || got != want {
