@@ -3,7 +3,7 @@ import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { often, useData } from "~/data/api";
 import type { FrameData } from "~/data/frame";
 import { logoPath, type LogoNow } from "~/data/logos";
-import { t, type Key } from "~/i18n";
+import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { askLogo, logoAsked, watchLogo } from "./askLogo";
 import { Layer } from "./Layer";
@@ -141,7 +141,7 @@ function Drawn({ project, at, data: { drawn, held, draws, logo } }: { project: s
       : drawing
         ? t("logo.drawing")
         : drawn.state === "failed"
-          ? t(("logo.failed" + (drawn.why ? "." + drawn.why : "")) as Key)
+          ? t(drawn.why ? `logo.failed.${drawn.why}` : "logo.failed")
           : t("logo.spends");
   const warns = held || drawn.state === "failed";
   return (

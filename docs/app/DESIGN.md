@@ -22,6 +22,7 @@ goes in both places; a test holds the colors below to that file.
 | `app-mut` | `#64646d` | `#9a9aa3` | Muted text and icons |
 | `app-line` | `#e6e6e9` | `#262629` | Borders and rules |
 | `app-line2` | `#d3d3d8` | `#3a3a3e` | A border under the pointer, or dashed |
+| `app-ring` | `rgb(0 0 0 / 12%)` | `rgb(255 255 255 / 16%)` | The edge of a logo, over it |
 | `app-soft` | `#f5f5f6` | `#1c1c1e` | Quiet surfaces: code, headers of a list |
 | `app-side` | `#f6f6f7` | `#070708` | The bar and what is behind the page |
 | `app-hov` | `rgb(24 24 27 / 4.5%)` | `rgb(255 255 255 / 5.5%)` | Under the pointer |
