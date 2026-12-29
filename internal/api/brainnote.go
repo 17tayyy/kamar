@@ -204,6 +204,7 @@ type brainChange struct {
 type brainAround struct {
 	Path     string `json:"path"`
 	Title    string `json:"title"`
+	Short    string `json:"short,omitempty"`
 	Kind     string `json:"kind"`
 	How      string `json:"how"`
 	Archived bool   `json:"archived,omitempty"`
@@ -520,7 +521,7 @@ func (r *brainReads) around(k *keptNote) []brainAround {
 	add := func(how string, paths []string) {
 		for _, p := range paths {
 			if o := r.notes[p]; o != nil && o != k && !slices.ContainsFunc(out, func(a brainAround) bool { return a.Path == p }) {
-				out = append(out, brainAround{Path: p, Title: o.title, Kind: o.kind, How: how, Archived: o.archived})
+				out = append(out, brainAround{Path: p, Title: o.title, Short: r.short[p].Name, Kind: o.kind, How: how, Archived: o.archived})
 			}
 		}
 	}

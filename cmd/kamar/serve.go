@@ -349,6 +349,11 @@ func newServeCmd() *cobra.Command {
 				defer close(rewritten)
 				st.KeepRewritten(ctx, time.Minute)
 			}()
+			named := make(chan struct{})
+			go func() {
+				defer close(named)
+				st.KeepNamed(ctx, time.Minute)
+			}()
 			shelved := make(chan struct{})
 			go func() {
 				defer close(shelved)
@@ -407,6 +412,7 @@ func newServeCmd() *cobra.Command {
 			<-kept
 			<-reviewed
 			<-rewritten
+			<-named
 			<-shelved
 			<-readied
 			<-alone
