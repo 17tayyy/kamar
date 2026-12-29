@@ -507,7 +507,10 @@ plan is `timer`.
   the search when something says it.
 - A note goes by a short name everywhere in the page: two to six words Claude writes once, and again when the note shares
   less than half of its words with what it said then. The note never has it in its text. Until it has one it goes by the
-  first six words of its sentence, with "…". The whole sentence is under the pointer, in the lists and in the graph, and heads the open note.
+  first six words of its sentence, with "…". The whole sentence is under the pointer, in the lists and in the graph.
+- An open note has that name as its title, and its whole sentence under it, with the look of its text, as its first
+  paragraph. With no name yet the title is the whole sentence, and so it is when both say the same: it is never there
+  twice. A note that is gone has them the same way while kamar has its name, which it lets go the next time it names the notes.
 - The search is first, "What does it know about…?". Its results take the place of the folders, the one that answers best
   first and the archived ones folded at the end, and light up in the graph, also those still to come in the list.
 - At the foot are how many notes there are and how many times work had them, with since when that is counted under the pointer.
@@ -559,7 +562,7 @@ plan is `timer`.
 - A row has the icon of its type and its name, and in a list or a search also how many pieces of work had it and whose it is.
   In a folder that number is under the pointer. With none, there is no 0. What comes in meanwhile does not move the row being read.
 - On any other page a note opens at the right, where a work does, at `work=note:` and its path. It has whose it is, its type, its
-  sentence, its text, "Linked with", the files it comes out with, where it comes from, the work that used it, five at first and those that have
+  name, its sentence, its text, "Linked with", the files it comes out with, where it comes from, the work that used it, five at first and those that have
   it now before the others, how many times the user's sessions read it, and its changes, each of which unfolds with what it
   did. What else is known of it is folded in "More details", the only place with the name of its file:
   among it, how the sessions that read it came to it, and the notes that are much alike, as they share
@@ -575,15 +578,15 @@ plan is `timer`.
   it says that.
 - The field takes the focus only when the user goes to it. One open by itself, for what was left in it, leaves J and K to the
   panel, and the keyboard of a phone down.
-- Meanwhile the title and the text are those of before, also in the search, where a note that is gone is named and in the
+- Meanwhile the title, the sentence and the text are those of before, also in the search, where a note that is gone is named and in the
   questions of a pull request that cite it. What kamar puts in front of them is for the agents, and is only in the Markdown
   of "More details". The comment kamar drafts for the author of that pull request does not give it as the reason.
-- A corrected note says under its title "You corrected it on December 3", which unfolds what was said, with "Undo".
+- A corrected note says under its title and its sentence "You corrected it on December 3", which unfolds what was said, with "Undo".
 - "Forget it" takes the note out without asking, with "Forgotten" and "Undo" for five seconds, and the panel closes or goes
   back to what was under it. Nothing says that the agents no longer have it: until those seconds pass, they do.
 - "Teach it something", at the right of the title and only "Teach" on a phone, where the graph has its button beside it,
   opens a panel with a field and "What it is about": "About you" or a project, the one of the bar at first. It and the panel of an idea are never open at once. Saved, the note opens in its place,
-  as it was written, with its first sentence as its title. Until an agent puts it in order it says how that goes, in the words
+  as it was written, with its first sentence as its title until it has a name. Until an agent puts it in order it says how that goes, in the words
   of a correction. If kamar already had a note of the same, the panel passes to that one, corrected, which becomes a
   preference if it was of a type no work starts with. About the user, only their preferences take something in: what else
   kamar knows of them goes to no work, and stays so.

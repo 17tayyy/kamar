@@ -2,7 +2,22 @@ import { ChevronRight, File, FileQuestion, GitPullRequest, LaptopMinimal, Loader
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Markdown } from "~/components/work/Markdown";
 import { again, load, useData } from "~/data/api";
-import { brainAddress, isNote, kindOf, nameOf, noteAsks, noteRef, noteWork, openOver, renamed, isChange, type NoteGone, type NoteTask, type NoteWhole } from "~/data/brainPage";
+import {
+  brainAddress,
+  headOf,
+  isNote,
+  kindOf,
+  nameOf,
+  noteAsks,
+  noteRef,
+  noteWork,
+  openOver,
+  renamed,
+  isChange,
+  type NoteGone,
+  type NoteTask,
+  type NoteWhole,
+} from "~/data/brainPage";
 import { moveDraft, setDraft, useDraft } from "~/data/drafts";
 import type { FrameData } from "~/data/frame";
 import { pullWork } from "~/data/whole";
@@ -123,7 +138,7 @@ export function NotePanel({ id, beside: { page, known, at: place, list, total, a
   }, [drawn, near]);
   return (
     <aside
-      aria-label={data?.title ?? place?.title ?? t("knows.note")}
+      aria-label={data ? headOf(data).name : (place?.title ?? t("knows.note"))}
       className={cn("flex min-w-0 flex-col bg-app-bg text-app text-app-fg", aside(phone, full))}
       data-panel="work"
       data-split={(split && !phone) || undefined}
@@ -238,7 +253,20 @@ function Missing({ never, name, path, why }: { never: boolean; name: string; pat
   );
 }
 
-const Title = ({ children }: { children: string }) => <h2 className={cn("mb-1.75", headline)}>{children}</h2>;
+// Head is the name a note goes by, as in the folders and in the graph, and its sentence whole under it, as the text.
+function Head({ of }: { of: NoteWhole | NoteGone }) {
+  const { name, sentence } = headOf(of);
+  return (
+    <>
+      <h2 className={cn("mb-1.75", headline)}>{name}</h2>
+      {sentence && (
+        <p className="mb-2 text-app-fg2 wrap-anywhere has-[+.bg-app-soft]:mb-3.5" data-sentence="">
+          {sentence}
+        </p>
+      )}
+    </>
+  );
+}
 
 interface FixProps {
   text: string;
@@ -378,7 +406,7 @@ function Gone({ note: n, address, frame, written, teach }: { note: NoteGone; add
         <Whose frame={frame} named of={n} />
         {placeName(n)}
       </p>
-      <Title>{n.title}</Title>
+      <Head of={n} />
       {written.trim() && (
         <div className="mb-3.5 rounded-app-card bg-app-soft px-3 py-2.5" data-gone-written="" role="status">
           <p className="font-medium">{t("knows.fix.gone")}</p>
@@ -427,7 +455,7 @@ function Note({ note: n, address, frame, fix }: { note: NoteWhole; address: stri
         </span>
         {n.archived && <span>{t("knows.isArchived")}</span>}
       </p>
-      <Title>{n.title}</Title>
+      <Head of={n} />
       <Said key={n.words?.at} note={n} />
       <div data-body="">
         <Markdown className="text-[length:inherit] text-app-fg2 [&_strong]:text-app-fg" text={linked(n.body, (name) => noteHere(name, address))} />
