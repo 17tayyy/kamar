@@ -361,7 +361,7 @@ export function layoutOf(n: number, links: [number, number][], { from, about = (
     return Math.sqrt(r);
   }
 
-  // around scatters those with no links in the room the groups leave, from the middle out, each by those of its folder.
+  // around scatters those with no links in the room the groups leave, each by those of its folder.
   function around() {
     const folders = new Map<number, { left: number[]; x: number; y: number }>();
     for (const i of alone) {
@@ -389,11 +389,20 @@ export function layoutOf(n: number, links: [number, number][], { from, about = (
       }
       if (spots.length === alone.length) break;
     }
-    for (const [px, py] of spots) {
-      const nearest = [...folders.values()].filter((f) => f.left.length).sort((a, b) => Math.hypot(a.x - px, a.y - py) - Math.hypot(b.x - px, b.y - py))[0];
-      const i = nearest.left.shift()!;
-      [x[i], y[i]] = [px, py];
-    }
+    // Each folder takes by turns the nearest spot that is left.
+    const free = new Set(spots.keys());
+    const turns = [...folders.values()].map(({ left, x: fx, y: fy }) => {
+      const far = spots.map(([px, py]) => Math.hypot(px - fx, py - fy));
+      return { left, near: [...spots.keys()].sort((a, b) => far[a] - far[b]), at: 0 };
+    });
+    for (let k = 0; free.size; k++)
+      for (const turn of turns) {
+        if (k >= turn.left.length) continue;
+        while (!free.has(turn.near[turn.at])) turn.at++;
+        const spot = turn.near[turn.at];
+        free.delete(spot);
+        [x[turn.left[k]], y[turn.left[k]]] = spots[spot];
+      }
   }
   if (!tied.length) around();
 
