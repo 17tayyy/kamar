@@ -774,13 +774,61 @@ func (l Librarian) Idle() int {
 // by, as "Name <email>". Logo is the one the user picked for it, or an agent drew: LogoRepo, LogoLetter or the id of an
 // image kamar keeps; empty while nobody picked, that of its repositories. LogoDrawn says an agent was already asked for
 // one because its repositories have none, which is done once for each project; and LogoKey is what those drawn for it are
-// kept by, its own whatever its name and its repositories come to be.
+// kept by, its own whatever its name and its repositories come to be. ReviewsOf are the people, by their GitHub logins,
+// whose open pull requests in any of its repositories kamar reviews on its own; none by default.
 type Project struct {
 	Name      string `yaml:"name" json:"name"`
 	Author    string `yaml:"author,omitempty" json:"author"`
 	Logo      string `yaml:"logo,omitempty" json:"logo,omitempty"`
 	LogoDrawn bool   `yaml:"logo_drawn,omitempty" json:"logo_drawn,omitempty"`
 	LogoKey   string `yaml:"logo_key,omitempty" json:"logo_key,omitempty"`
+
+	ReviewsOf []string `yaml:"reviews_of,omitempty,flow" json:"reviews_of,omitempty"`
+}
+
+// says tells whether the config says something of the project beyond its name.
+func (p Project) says() bool {
+	return p.Author != "" || p.Logo != "" || p.LogoDrawn || p.LogoKey != "" || len(p.ReviewsOf) > 0
+}
+
+var loginRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$`)
+
+// knownBots are the apps that open pull requests whose names people write without GitHub's [bot].
+var knownBots = []string{"dependabot", "renovate", "github-actions"}
+
+// CheckReviewed says why kamar cannot review the pull requests of the GitHub login, if it cannot: it is no login, or it
+// is a bot's.
+func CheckReviewed(login string) error {
+	name := strings.ToLower(login)
+	switch {
+	case strings.HasSuffix(name, "[bot]") || slices.Contains(knownBots, name):
+		return fmt.Errorf("%s is a bot: kamar reviews only the pull requests of people", login)
+	case !loginRE.MatchString(login):
+		return fmt.Errorf("%q is not a GitHub login, such as octocat", login)
+	}
+	return nil
+}
+
+// Reviewed are the GitHub logins given as a project keeps them: trimmed, without a leading @, each once whatever its
+// case, and none when none is left. It fails on one kamar cannot review.
+func Reviewed(logins []string) ([]string, error) {
+	var out []string
+	for _, l := range logins {
+		l = strings.TrimPrefix(strings.TrimSpace(l), "@")
+		if l == "" || slices.ContainsFunc(out, func(o string) bool { return strings.EqualFold(o, l) }) {
+			continue
+		}
+		if err := CheckReviewed(l); err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, nil
+}
+
+// ReviewsPullsOf says whether kamar reviews the pull requests the GitHub login opens in the repository at source.
+func (c Config) ReviewsPullsOf(source, login string) bool {
+	return login != "" && slices.ContainsFunc(c.ProjectNamed(c.ProjectOf(source)).ReviewsOf, func(o string) bool { return strings.EqualFold(o, login) })
 }
 
 // The logos of a project that are no image kamar keeps: that of its repositories, or its initial.
@@ -853,7 +901,7 @@ func (c Config) ProjectNamed(name string) Project {
 func (c *Config) SetProject(p Project) {
 	i := slices.IndexFunc(c.Projects, func(o Project) bool { return o.Name == p.Name })
 	switch {
-	case p == Project{Name: p.Name}:
+	case !p.says():
 		if i >= 0 {
 			c.Projects = slices.Delete(c.Projects, i, i+1)
 		}
@@ -1681,6 +1729,11 @@ func (c *Config) check() error {
 		case p.Author != "" && !IsAuthor(p.Author):
 			return fmt.Errorf("project %s: author %q: write it as \"Name <email>\"", p.Name, p.Author)
 		}
+		for _, l := range p.ReviewsOf {
+			if err := CheckReviewed(l); err != nil {
+				return fmt.Errorf("project %s: reviews_of: %w", p.Name, err)
+			}
+		}
 		projects[p.Name] = true
 	}
 	if err := c.Linear.check("linear"); err != nil {
@@ -1784,6 +1837,9 @@ func (c Config) clone() Config {
 		}
 	}
 	c.Projects = slices.Clone(c.Projects)
+	for i := range c.Projects {
+		c.Projects[i].ReviewsOf = slices.Clone(c.Projects[i].ReviewsOf)
+	}
 	c.Notify.Off = slices.Clone(c.Notify.Off)
 	c.Errors = slices.Clone(c.Errors)
 	c.Digests = slices.Clone(c.Digests)

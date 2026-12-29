@@ -40,6 +40,8 @@ type projectNow struct {
 	Name   string    `json:"name"`
 	Author string    `json:"author"`
 	Repos  []repoNow `json:"repos"`
+	// ReviewsOf are the people, by their GitHub logins, whose pull requests kamar reviews in its repositories.
+	ReviewsOf []string `json:"reviews_of"`
 }
 
 type repoNow struct {
@@ -130,7 +132,8 @@ func (s *Server) projectsSection(seen settingsSeen) projectsView {
 		v.Problem = err.Error()
 	}
 	for _, name := range seen.config.ProjectNames() {
-		p := projectNow{Name: name, Author: seen.config.ProjectNamed(name).Author, Repos: []repoNow{}}
+		is := seen.config.ProjectNamed(name)
+		p := projectNow{Name: name, Author: is.Author, Repos: []repoNow{}, ReviewsOf: append([]string{}, is.ReviewsOf...)}
 		for _, r := range seen.config.ReposOf(name) {
 			rn, err := s.repoNow(seen.config, r, last[r.Source], places, seenAs)
 			if err != nil {
@@ -479,11 +482,13 @@ func (s *Server) saveProjectPart(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"name": in.name()})
 }
 
-// projectChange renames a project, moving its repositories, digests and conversations, or sets who its commits are by.
+// projectChange renames a project, moving its repositories, digests and conversations, or sets who its commits are by or
+// the people whose pull requests kamar reviews, whole.
 type projectChange struct {
-	Name   string  `json:"name"`
-	Rename string  `json:"rename"`
-	Author *string `json:"author"`
+	Name      string    `json:"name"`
+	Rename    string    `json:"rename"`
+	Author    *string   `json:"author"`
+	ReviewsOf *[]string `json:"reviews_of"`
 }
 
 func (in projectChange) name() string {
@@ -522,15 +527,21 @@ func (s *Server) changeProject(in projectChange) error {
 				}
 			}
 		}
-		if in.Author == nil {
-			return nil
-		}
-		author := strings.TrimSpace(*in.Author)
-		if author != "" && !config.IsAuthor(author) {
-			return no("author", fmt.Sprintf("author %q: write it as \"Name <email>\"", author), nil)
-		}
 		p := c.ProjectNamed(name)
-		p.Author = author
+		if in.Author != nil {
+			author := strings.TrimSpace(*in.Author)
+			if author != "" && !config.IsAuthor(author) {
+				return no("author", fmt.Sprintf("author %q: write it as \"Name <email>\"", author), nil)
+			}
+			p.Author = author
+		}
+		if in.ReviewsOf != nil {
+			logins, err := config.Reviewed(*in.ReviewsOf)
+			if err != nil {
+				return no("reviews_of", err.Error(), nil)
+			}
+			p.ReviewsOf = logins
+		}
 		c.SetProject(p)
 		return nil
 	})

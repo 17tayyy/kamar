@@ -75,6 +75,8 @@ type projectView struct {
 	Name   string   `json:"name"`
 	Author string   `json:"author"`
 	Repos  []string `json:"repos"`
+	// ReviewsOf are the people, by their GitHub logins, whose pull requests kamar reviews in its repositories.
+	ReviewsOf []string `json:"reviews_of"`
 }
 
 type settingsView struct {
@@ -112,7 +114,8 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 	v.Notify.Ready = s.PushKeys != nil
 	v.Projects = []projectView{}
 	for _, name := range c.ProjectNames() {
-		pv := projectView{Name: name, Author: c.ProjectNamed(name).Author, Repos: []string{}}
+		p := c.ProjectNamed(name)
+		pv := projectView{Name: name, Author: p.Author, Repos: []string{}, ReviewsOf: append([]string{}, p.ReviewsOf...)}
 		for _, r := range c.ReposOf(name) {
 			pv.Repos = append(pv.Repos, repo.Name(r.Source))
 		}
