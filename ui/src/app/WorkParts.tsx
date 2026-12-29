@@ -9,6 +9,7 @@ import {
   FileText,
   GitBranch,
   GitPullRequest,
+  History,
   Layers,
   Repeat,
   ShieldCheck,
@@ -23,6 +24,7 @@ import {
 import { useState, type ReactNode } from "react";
 import { closeMenu, openMenu } from "~/components/work/ContextMenu";
 import { Evidence } from "~/components/work/Evidence";
+import { sinceText } from "~/components/work/Findings";
 import { PlaceIcon, placeName } from "~/components/work/MachinePicker";
 import { Markdown } from "~/components/work/Markdown";
 import { PullDecide } from "~/components/work/PullDecision";
@@ -856,6 +858,12 @@ export function Rounds({ task }: { task: TaskView }) {
                   <span className="shrink-0 text-app-mut text-app-xs">{tn("detail.round.checks", r.gates.length)}</span>
                 </div>
               )}
+              {r.trial_stands && r.review?.since && (
+                <div className={item}>
+                  <History className="size-4 shrink-0 text-app-mut" />
+                  <span className="min-w-0 flex-1">{t("detail.round.stands", { sha: r.review.since.slice(0, 7) })}</span>
+                </div>
+              )}
               {r.review?.findings?.map((f, i) => (
                 <div className={cn(item, "items-start")} key={i}>
                   <span className={severityChip(f.severity)}>{severitySays(f.severity)}</span>
@@ -868,7 +876,10 @@ export function Rounds({ task }: { task: TaskView }) {
               {r.review && (
                 <div className={cn(item, "items-start")}>
                   {r.review.approved ? <ShieldCheck className="mt-0.5 size-4 shrink-0 text-app-green" /> : <Undo2 className="mt-0.5 size-4 shrink-0 text-app-amber" />}
-                  <Markdown className={cn(prose, "min-w-0 flex-1")} text={r.review.summary || t(r.review.approved ? "detail.round.fine" : "detail.round.returned")} />
+                  <div className="min-w-0 flex-1">
+                    <Markdown className={prose} text={r.review.summary || t(r.review.approved ? "detail.round.fine" : "detail.round.returned")} />
+                    {r.review.since && <p className="mt-0.5 text-app-mut text-app-xs">{sinceText(r.review)}</p>}
+                  </div>
                 </div>
               )}
             </div>

@@ -1627,7 +1627,10 @@ type roundView struct {
 	Verified string `json:"verified,omitempty"`
 	// Tried says the agent had a turn to try its change end to end; Evidence is what it left to show it, and
 	// EvidenceDropped what kamar did not keep of it, and why, and EvidenceFlattened what it moved out of a subfolder or renamed.
-	Tried             bool           `json:"tried,omitempty"`
+	Tried bool `json:"tried,omitempty"`
+	// TrialStands says nothing that may run changed since the commit in Review's Since, so that the trial of then stands;
+	// not when there was none.
+	TrialStands       bool           `json:"trial_stands,omitempty"`
 	Evidence          []evidenceView `json:"evidence,omitempty"`
 	EvidenceDropped   []string       `json:"evidence_dropped,omitempty"`
 	EvidenceFlattened []string       `json:"evidence_flattened,omitempty"`
@@ -1700,6 +1703,8 @@ type reviewView struct {
 	At       *time.Time        `json:"at,omitempty"`
 	// Decisions are the decisions of the user's brain the reviewer judged the change against.
 	Decisions []string `json:"decisions,omitempty"`
+	// Since is the commit an earlier review had approved, when this one judged only what changed since.
+	Since string `json:"since,omitempty"`
 }
 
 // resumeOf is how to go on with a task's agent in Claude Code by hand: in its worktree, with its latest session, on
@@ -1769,7 +1774,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	for i, rd := range r.Rounds {
 		byItself, byUser := said(rd.Told, byKamar[i])
 		rv := roundView{Number: rd.Number, Machine: rd.Machine, AgentSaid: strings.TrimSpace(rd.Agent.Text), Turns: rd.Agent.Turns, CommittedByKamar: rd.CommittedBy,
-			KamarSaid: byItself, UserSaid: byUser, AgentAsked: rd.Asked, Verified: rd.Verified, Tried: rd.Tried, EvidenceDropped: rd.Dropped, EvidenceFlattened: rd.Flattened,
+			KamarSaid: byItself, UserSaid: byUser, AgentAsked: rd.Asked, Verified: rd.Verified, Tried: rd.Tried, TrialStands: r.TrialStands(i), EvidenceDropped: rd.Dropped, EvidenceFlattened: rd.Flattened,
 			Cut: rd.Cut && t.State != store.Running, Proofs: rd.Proofs, Unproven: rd.Unproven,
 			Work: rd.Work, Removes: rd.Removes, RemovesNothing: rd.RemovesNothing, Undone: rd.Undone,
 			Started: at(rd.Started), Worked: at(rd.Worked), TriedAt: at(rd.TriedAt), Ended: at(rd.Ended)}
@@ -1787,7 +1792,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 			rv.Gates = append(rv.Gates, gv)
 		}
 		if rev := rd.Review; rev != nil {
-			rv.Review = &reviewView{Approved: rev.Approved(), Summary: rev.Summary, Findings: rev.Findings, Problem: rev.Invalid, At: at(rev.At), Decisions: rev.Decisions}
+			rv.Review = &reviewView{Approved: rev.Approved(), Summary: rev.Summary, Findings: rev.Findings, Problem: rev.Invalid, At: at(rev.At), Decisions: rev.Decisions, Since: rev.Since}
 			if rev.Tampered {
 				rv.Review.Problem = reason.ReviewerChanged.Text()
 			}

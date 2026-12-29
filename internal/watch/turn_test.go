@@ -1238,3 +1238,68 @@ func TestOneAskedForInItsTurnWaitsForTheUserAgainAfterAnythingElse(t *testing.T)
 		})
 	}
 }
+
+// agentOf is a factory whose agent makes the change of pull request n at first and brings it up to date with main from
+// then on, and whose reviewer approves it and keeps what it is told in the file it returns.
+func (w *lineWorld) agentOf(t *testing.T, n int) (factory.Factory, string) {
+	t.Helper()
+	dir := t.TempDir()
+	bin, told := filepath.Join(dir, "claude"), filepath.Join(dir, "told")
+	script := fmt.Sprintf(`#!/bin/sh
+case " $* " in *" --input-format stream-json "*) IFS= read -r p ;; *) p=$(cat) ;; esac
+said='"result":"Did it."'
+case $p in
+*"You are reviewing a change"*) printf '%%s\n' "$p" > %q; said='"result":"Read.","structured_output":{"summary":"It is right.","findings":[]}' ;;
+*"write the pull request's description"*) ;;
+*) if git merge-base --is-ancestor origin/b%[2]d HEAD; then git merge --quiet -X ours -m "Merge main" origin/main; else git reset --quiet --hard origin/b%[2]d; fi ;;
+esac
+echo '{"type":"result","subtype":"success","is_error":false,"session_id":"a","num_turns":1,'"$said"'}'
+`, told, n)
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f := w.watcher.Factory
+	f.Runner, f.Review, f.Identity = agent.Runner{Binary: bin}, true, repo.Identity{Name: "Ada", Email: "ada@example.com"}
+	return f, told
+}
+
+// What kamar tells a task as its turn comes has its reviewer read only what changed since it approved the change, whatever
+// merged while it waited.
+func TestOneThatCatchesUpInItsTurnIsReviewedOnlyByWhatChanged(t *testing.T) {
+	for n, world := range map[int]func(*testing.T) *lineWorld{
+		8: func(t *testing.T) *lineWorld {
+			w := newLineWorld(t, 7, 8)
+			w.wantLook(t, "once #1 merged", 7)
+			return w
+		},
+		12: func(t *testing.T) *lineWorld { w, _ := newBrokenWorld(t); return w },
+	} {
+		t.Run(map[int]string{8: "for a conflict", 12: "for what its base breaks"}[n], func(t *testing.T) {
+			w := world(t)
+			f, told := w.agentOf(t, n)
+			task := factory.Task{Source: w.src, Base: "main", Text: "Change it"}
+			rep, err := f.Run(context.Background(), task)
+			approved := w.rev(fmt.Sprint("b", n))
+			if err != nil || !rep.Done() || rep.Last().Review.Head != approved {
+				t.Fatalf("report = %+v, %v", rep, err)
+			}
+			w.catchUp(t, 7)
+			w.close(t, 7, true)
+			w.wantLook(t, "once #7 merged", n)
+			on, err := w.store.Get(w.tasks[n])
+			if err != nil {
+				t.Fatal(err)
+			}
+			task.Prior, task.Reply = &rep, on.Reply
+			if rep, err = f.Run(context.Background(), task); err != nil || !rep.Done() || len(rep.Rounds) != 2 {
+				t.Fatalf("report = %+v, %v", rep, err)
+			}
+			if last := rep.Last(); last.Approved != approved || last.Review.Since != approved || last.Review.Head == approved {
+				t.Errorf("its round = %+v, reviewed as %+v", last, last.Review)
+			}
+			if said, _ := os.ReadFile(told); !strings.Contains(string(said), "approved it at commit "+approved) || !strings.Contains(string(said), "up to "+w.rev("main")) {
+				t.Errorf("its reviewer is told:\n%s", said)
+			}
+		})
+	}
+}

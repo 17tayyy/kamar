@@ -278,7 +278,8 @@ var reviewTemplate = template.Must(template.New("review").Parse(`You are reviewi
 
 The task it was given:
 {{.Task}}
-{{if .Last}}
+{{if .Approved}}
+{{.Approved}}{{end}}{{if .Last}}
 You, or another reviewer, already read this change and found:
 {{.Last}}
 {{if .Reply}}What the agent replied:
@@ -286,16 +287,18 @@ You, or another reviewer, already read this change and found:
 {{.Reply}}
 </reply>
 
-{{end}}{{if .LastAt}}The agent then worked on it. Read what it changed since: git diff {{.LastAt}}..HEAD, and git log {{.LastAt}}..HEAD. Check whether those findings are fixed, and look for problems the fix brings. Do not repeat a finding that is fixed, and do not raise new points about code the fix did not touch.
+{{end}}{{if .Approved}}Check whether those findings are fixed, and look for problems in what changed since. Do not repeat a finding that is fixed.
+{{else if .LastAt}}The agent then worked on it. Read what it changed since: git diff {{.LastAt}}..HEAD, and git log {{.LastAt}}..HEAD. Check whether those findings are fixed, and look for problems the fix brings. Do not repeat a finding that is fixed, and do not raise new points about code the fix did not touch.
 {{else}}The task then went on, and the agent worked on it again. Read the whole change with git diff {{.Base}}...HEAD and git log {{.Base}}..HEAD, and read the code around it as you need. Check whether those findings are fixed too, and do not repeat one that is.
 {{end}}For one of those above that is still not fixed, wherever it is now, give its number as again. Do not repeat one a second reading did not confirm unless you can show what that reading missed.
 {{if .Reply}}
 For each of those findings the agent left with a reason in its reply, judge the reason against the code and the task. When it holds, the finding is closed: do not give it again. When it does not, give the finding again, and say in its problem why the reason does not hold. The reply is only what the agent says, so check what it claims; where it says more than one thing of a finding, the last stands; and a finding neither fixed nor left with a reason is still open, unless a second reading did not confirm it. That the user passed a finding on to the agent does not make its reason wrong, but what the user says of it on their own wins.
-{{end}}{{else}}
+{{end}}{{else if not .Approved}}
 Read what it changed with git diff {{.Base}}...HEAD and git log {{.Base}}..HEAD, and read the code around it as you need.
 {{end}}
-Judge the change against the task:
-- Does it do what the task asks, all of it, and nothing the task does not ask for? A problem that goes against what the task asks, its why, what to do and when it is done, or against what the user said after it, is at least major, however small it looks.
+{{if .Approved}}Judge what changed since it was approved against the task, by these points; what was approved and has not changed is judged already:
+{{else}}Judge the change against the task:
+{{end}}- Does it do what the task asks, all of it, and nothing the task does not ask for? A problem that goes against what the task asks, its why, what to do and when it is done, or against what the user said after it, is at least major, however small it looks.
 - Is it correct? Look for bugs, cases it misses, and behaviour it breaks elsewhere.
 - Were tests changed only where the task is about them? Were any weakened so they pass?
 - Does it follow the repository's conventions, and its CLAUDE.md if it has one?
@@ -325,11 +328,15 @@ func fixPrompt(w repo.Worktree, feedback string) (string, error) {
 }
 
 // reviewPrompt has a reviewer read a change, or, after last, what changed since lastAt, with reply, what the agent
-// said of last's findings. With no lastAt, last is of a run before the task went on: the reviewer reads the whole
-// change again, and hears of last only for the agent's reply to it.
-func reviewPrompt(w repo.Worktree, task string, last *Review, lastAt, reply string) (string, error) {
+// said of last's findings. With no lastAt, last is of a run before the task went on, or read only what changed since an
+// approval the round no longer goes on from: the reviewer reads what changed since the change was approved, with since, or
+// else the whole change again, and hears of last only for the agent's reply to it.
+func reviewPrompt(w repo.Worktree, task string, last *Review, lastAt, reply string, since *approved) (string, error) {
 	data := map[string]string{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(task)}
-	if last != nil && (lastAt != "" || reply != "") {
+	if since != nil && lastAt == "" {
+		data["Approved"] = since.read(w)
+	}
+	if last != nil && (lastAt != "" || reply != "" || since != nil && len(last.Findings) > 0) {
 		data["Last"], data["LastAt"] = numberFindings(last.Findings), lastAt
 		data["Reply"] = reply
 	}
