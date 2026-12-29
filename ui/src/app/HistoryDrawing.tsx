@@ -26,13 +26,15 @@ const Legend = ({ color, children }: { color: string; children: string }) => (
 );
 
 // Bars are the last two weeks, those of the project of the bar when there is one. A day pressed is the one chosen. They go
-// sideways where they do not fit, from the last ones.
+// sideways where they do not fit, from the last ones or from where the one chosen is seen.
 export function Bars({ bars, day }: { bars: HistoryHead[]; day: string }) {
   const most = Math.max(...bars.map((b) => b.works), 1);
   const high = (n: number) => `${(n / most) * 64}px`;
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    box.current!.scrollLeft = box.current!.scrollWidth;
+    const el = box.current!;
+    const pressed = el.querySelector<HTMLElement>('[aria-pressed="true"]');
+    el.scrollLeft = pressed ? pressed.offsetLeft - (el.clientWidth - pressed.offsetWidth) / 2 : el.scrollWidth;
   }, []);
   return (
     <section className="px-4.5 pt-4 phone:px-4 phone:pt-1" data-bars="">
@@ -107,7 +109,7 @@ export function Figures({ head: d }: { head: HistoryHead }) {
   return (
     <dl className="mt-2 flex flex-wrap gap-x-8 gap-y-2.5" data-figures="">
       <Figure is={d.works} name="works" says={tn("history.sum.works", d.works)} />
-      <Figure is={d.failed} name="failed" red={d.failed > 0} says={t("history.sum.failed")} />
+      <Figure is={d.failed} name="failed" red={d.failed > 0} says={tn("history.sum.failed", d.failed)} />
       {(d.cost_usd !== undefined || unknown) && (
         <Figure
           is={d.cost_usd === undefined ? "–" : usd(d.cost_usd)}
@@ -145,7 +147,8 @@ export function Drawing({ strips, day, today, frame }: { strips: HistoryStrip[];
   const first = Math.min(...strips.map((s) => s.from));
   useLayoutEffect(() => {
     const el = box.current!;
-    el.scrollLeft = (first / dayMinutes) * el.scrollWidth - 16;
+    // From the hour written before the first strip, for it not to be cut.
+    el.scrollLeft = (Math.floor(first / 180) * 180 * el.scrollWidth) / dayMinutes;
   }, [day, first]);
   const names = frame.projects.map((p) => p.name);
   const projects = drawnBy(strips, names);

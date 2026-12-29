@@ -446,6 +446,21 @@ test("forty works in a day are each in the drawing with no two over each other, 
   }
 });
 
+test("on a phone the bars come in with the one chosen in sight, and the drawing from an hour written", async () => {
+  phone = true;
+  const sizes = { scrollWidth: 728, clientWidth: 358, offsetWidth: 52 };
+  for (const [name, value] of Object.entries(sizes)) vi.spyOn(HTMLElement.prototype, name as "scrollWidth", "get").mockReturnValue(value);
+  vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) {
+    return this.dataset.bar ? [...this.parentElement!.children].indexOf(this) * 52 : 0;
+  });
+  const { [dayAgo(8)]: _, ...rest } = drawn();
+  answers["/history"] = { ...first(), drawn: { ...rest, [dayAgo(8)]: [strip("t9", 400, 460)] } };
+  await open("/tasks?day=" + dayAgo(8));
+  expect($("[data-bars] .overflow-x-auto")!.scrollLeft).toBe(5 * 52 - 153);
+  expect($("[data-drawing] .overflow-x-auto")!.scrollLeft).toBe(182);
+  vi.restoreAllMocks();
+});
+
 test("a day whose costs are not known says so, and never 0", async () => {
   answers["/history"] = { ...first(), days: [day(0, [work("t1", 0)], { unpriced: 1 })] };
   await open();

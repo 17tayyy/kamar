@@ -112,7 +112,7 @@ interface RowProps {
 }
 
 const When = ({ at }: { at: string }) => (
-  <time className="min-w-9.5 shrink-0 text-end text-app-mut text-app-sm tabular-nums" dateTime={at} title={whenIs(at)}>
+  <time className="min-w-14.5 phone:min-w-9.5 shrink-0 text-end text-app-mut text-app-sm tabular-nums" dateTime={at} title={whenIs(at)}>
     {hour.format(new Date(at))}
   </time>
 );
