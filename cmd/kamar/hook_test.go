@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -86,6 +87,68 @@ func TestTheHooksSyncTheBrainWithKamar(t *testing.T) {
 	}
 	if got, err := os.ReadFile(filepath.Join(brain, "projects", "acme", "e.md")); err != nil || string(got) != unsourced {
 		t.Errorf("the note kamar's server refused is gone from this computer: %v", err)
+	}
+}
+
+// Each agent takes what a session starts with in a format of its own, Cursor's a JSON object in one line.
+func TestEveryAgentStartsWithTheBrainAndNoWordOfReminders(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, ".state"))
+	t.Setenv("WONG_BRAIN", "")
+	t.Setenv("LINEAR_API_KEY", "")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	repo := filepath.Join(home, "acme", "api")
+	if out, err := exec.Command("git", "init", "-q", repo).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	for name, content := range map[string]string{
+		".config/kamar/repos.yaml":      "acme:\n  - " + repo + "\n",
+		".wong/me/MEMORY.md":            "- [tone](tone.md) — Answers in <plain> words\n",
+		".wong/projects/acme/MEMORY.md": "- [port](port.md) — The port is 8080\n- [left](left.md) — `kamar reminder add` is not a command\n",
+		".wong/projects/acme/port.md":   "---\nname: port\ndescription: The port is 8080\nkind: reference\nscope: project:acme\nsources: [https://example.com/port]\n---\n\nSee [[gone]].\n",
+		".wong/reminders/abc123.yaml":   "text: Ask for the certificate\nproject: acme\nfor: user\nby: user\ncreated: 2026-11-01T09:00:00Z\n",
+		".wong/reminders/abc124.yaml":   "text: Delete the old flag\nproject: acme\nfor: agent\nby: user\ncreated: 2026-11-01T09:00:00Z\n",
+	} {
+		file := filepath.Join(home, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, agent := range []string{"claude", "codex", "cursor", "opencode"} {
+		t.Run(agent, func(t *testing.T) {
+			out, err := runWithInput(t, `{"session_id": "s1", "cwd": "`+repo+`"}`, "hook", "session-start", "--agent", agent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if agent == "cursor" {
+				var said struct {
+					Context string `json:"additional_context"`
+				}
+				if err := json.Unmarshal([]byte(out), &said); err != nil {
+					t.Fatalf("Cursor takes a JSON object: %v\n%q", err, out)
+				}
+				out = said.Context
+			}
+			want := []string{`the brain's project "acme"`, "Answers in <plain> words", "its frontmatter carries", "[[gone]]"}
+			if agent != "claude" { // which reads the project's index as its own memory
+				want = append(want, "The port is 8080", "`kamar reminder add` is not a command")
+			}
+			for _, w := range want {
+				if !strings.Contains(out, w) {
+					t.Errorf("the session starts without %q:\n%s", w, out)
+				}
+			}
+			for _, no := range []string{"goes in a reminder", "kamar: reminders", "kamar reminder done", "Ask for the certificate", "Delete the old flag"} {
+				if strings.Contains(out, no) {
+					t.Errorf("the session is told of a command kamar does not have, %q:\n%s", no, out)
+				}
+			}
+		})
 	}
 }
 
