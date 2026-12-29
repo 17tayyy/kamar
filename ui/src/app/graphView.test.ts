@@ -157,3 +157,24 @@ test("an open note with many links is looked at near enough to read them, and no
   for (const n of names.slice(1)) for (const d of lit) expect(Math.abs(d.x - n.x) < n.w / 2 && d.y > n.y && d.y < n.y + 12).toBe(false);
   view.end();
 });
+
+test("what a search found says its name wherever there is room, however many are together", () => {
+  vi.useFakeTimers();
+  const names: string[] = [];
+  const canvas = document.createElement("canvas");
+  const pen: Record<string, unknown> = { clearRect: () => (names.length = 0), measureText: (s: string) => ({ width: s.length * 6 }), fillText: (s: string) => names.push(s) };
+  canvas.getContext = (() => new Proxy(pen, { get: (all, what: string) => all[what] ?? (() => {}), set: () => true })) as never;
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 950, height: 840 }) as DOMRect;
+  const view = new GraphView(canvas, () => true, { ready: () => {}, touched: () => {} });
+  view.measure();
+  const laid = laidOf(many, ties, view.wide());
+  laid.layout.settle();
+  // Those of a subject answer best, and after them come others with no links.
+  const loose = [700, 760, 820, 880, 940, 1000, 1060, 1120, 1180, 1240];
+  view.set({ shows: () => true, open: -1, found: new Set([...Array.from({ length: each }, (_, k) => k), ...Array.from({ length: each }, (_, k) => each + k), ...loose]) });
+  view.show(laid);
+  vi.runAllTimers();
+  view.draw(true);
+  expect(loose.filter((i) => names.includes(many[i].name)).length).toBeGreaterThan(6);
+  view.end();
+});

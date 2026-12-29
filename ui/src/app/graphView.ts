@@ -318,26 +318,23 @@ export class GraphView {
       ctx.stroke();
     }
 
-    // The names: those lit, or those with most links, as many as there is room for. The first of a group goes under its
-    // point or over it, where it hides fewer others, and the rest only where they hide none.
+    // The names: those lit, or those with most links, as many as there is room for, under their point or over it. Only the
+    // open one and, with none lit, the first of a group may hide others.
     const some = Math.round(Math.min(140, 60 * Math.max(0.6, k) ** 0.8, (box.w * box.h) / 11000));
-    const first = center >= 0 ? [center, ...laid.beside[center].slice(0, 24)] : look.found ? [...look.found].slice(0, 24) : [];
     const taken: [number, number, number, number][] = [];
     ctx.font = `500 11px ${getComputedStyle(this.canvas).fontFamily || "sans-serif"}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
     ctx.lineJoin = "round";
-    const there = (i: number) => look.shows(i) && seen(i);
-    const drawn = (lit ? first : laid.ranked).filter(there);
-    const points = lit ? [...lit].filter(there) : drawn;
-    const [dotX, dotY] = [Float64Array.from(points, px), Float64Array.from(points, py)];
+    const drawn = (lit ? [...lit] : laid.ranked).filter((i) => look.shows(i) && seen(i));
+    const [dotX, dotY] = [Float64Array.from(drawn, px), Float64Array.from(drawn, py)];
     const hides = (l: number, t: number, w: number) => {
       let n = 0;
       for (let j = 0; j < dotX.length; j++) if (dotX[j] > l - 3 && dotX[j] < l + w + 3 && dotY[j] > t - 4 && dotY[j] < t + 17) n++;
       return n;
     };
     for (const i of drawn) {
-      if (!lit && taken.length >= some) break;
+      if (taken.length >= some) break;
       const { text, w } = this.say(ctx, laid.notes[i].name, i === center);
       // One by the edge goes in whole.
       const x0 = px(i) > 0 && px(i) < box.w ? Math.max(w / 2 + 6, Math.min(box.w - w / 2 - 6, px(i))) : px(i);
@@ -346,7 +343,6 @@ export class GraphView {
       const under = py(i) + this.size(i) + 3;
       const spots = [under, py(i) - this.size(i) - 16].filter(free).map((top) => ({ top, hidden: hides(left, top, w + 6) }));
       const best = spots.sort((a, b) => a.hidden - b.hidden)[0];
-      // The open one always says its name, and the first of a group when none is lit.
       if (!best || (best.hidden && i !== center && (lit || !laid.heads.has(i)))) continue;
       taken.push([left, best.top, left + w + 6, best.top + 14]);
       ctx.globalAlpha = 1;
