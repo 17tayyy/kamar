@@ -268,13 +268,14 @@ type report struct {
 	}
 }
 
-// Finding is what Marks reads of a finding of a task's reviewer: where, what and what would fix it, and the note it
-// said the finding repeats, by name or path, when it said one.
+// Finding is what Marks reads of a finding of a task's reviewer: where, how grave, what and what would fix it, and the
+// note it said the finding repeats, by name or path, when it said one.
 type Finding struct {
-	File    string `json:"file"`
-	Problem string `json:"problem"`
-	Fix     string `json:"fix"`
-	Note    string `json:"note"`
+	File     string `json:"file"`
+	Severity string `json:"severity"`
+	Problem  string `json:"problem"`
+	Fix      string `json:"fix"`
+	Note     string `json:"note"`
 	// Unconfirmed is why a second reading showed the finding wrong, when one did: it repeats no note.
 	Unconfirmed string `json:"unconfirmed"`
 }
@@ -283,17 +284,8 @@ type Finding struct {
 // said of each, and the notes its reviewer's findings repeated, each once: those the reviewer named, and for a
 // finding that named none, the note brain finds it repeats from score on.
 func Marks(t store.Task, brain *Brain, score float64) []store.NoteMark {
-	var r report
-	if len(t.Report) == 0 || json.Unmarshal(t.Report, &r) != nil || r.Received == nil {
-		return nil
-	}
-	received := slices.Concat(r.Received.Block, r.Received.Files)
-	slices.Sort(received)
-	received = slices.Compact(received)
-	at := t.Finished
-	if at.IsZero() {
-		at = t.Created
-	}
+	r, received := reportOf(t)
+	at := endOf(t)
 	var out []store.NoteMark
 	for _, p := range received {
 		out = append(out, store.NoteMark{Task: t.ID, At: at, Path: p, Kind: Shown})
@@ -307,7 +299,53 @@ func Marks(t store.Task, brain *Brain, score float64) []store.NoteMark {
 		out = append(out, store.NoteMark{Task: t.ID, At: at, Path: s.Path, Kind: s.Verdict, Why: clip(s.Why)})
 	}
 	repo := path.Base(t.Source)
-	repeated := map[string]bool{}
+	return append(out, repeated(t, r, func(f Finding) string {
+		p := Named(f.Note, received, brain)
+		if p == "" && f.Note == "" && brain != nil {
+			p, _ = brain.Repeats(f, repo, received, score)
+		}
+		return p
+	})...)
+}
+
+// Warned are the notes a task was given that warned of a mistake its reviewer found, each once: those the reviewer
+// named. One that only shares words with a finding may be on the same subject, or written later from that finding. A
+// minor finding on a decision is no mistake: it is how the reviewer says that the task asks to change the decision.
+func Warned(t store.Task, brain *Brain) []store.NoteMark {
+	r, received := reportOf(t)
+	return repeated(t, r, func(f Finding) string {
+		p := Named(f.Note, received, brain)
+		if n := brain.notes[p]; n == nil || n.Kind == note.Decision && f.Severity == "minor" {
+			return ""
+		}
+		return p
+	})
+}
+
+// reportOf is what a task's report says of the notes it was given, and their paths, each once; none for a report that
+// keeps no notes.
+func reportOf(t store.Task) (report, []string) {
+	var r report
+	if len(t.Report) == 0 || json.Unmarshal(t.Report, &r) != nil || r.Received == nil {
+		return report{}, nil
+	}
+	received := slices.Concat(r.Received.Block, r.Received.Files)
+	slices.Sort(received)
+	return r, slices.Compact(received)
+}
+
+// endOf is when a task ended, or when it was made while it has not.
+func endOf(t store.Task) time.Time {
+	if t.Finished.IsZero() {
+		return t.Created
+	}
+	return t.Finished
+}
+
+// repeated are the marks of the notes the findings of a task's reviewer repeat, each once, as repeats says of each
+// finding that a second reading did not show wrong.
+func repeated(t store.Task, r report, repeats func(Finding) string) []store.NoteMark {
+	var out []store.NoteMark
 	for _, rd := range r.Rounds {
 		if rd.Review == nil {
 			continue
@@ -316,15 +354,11 @@ func Marks(t store.Task, brain *Brain, score float64) []store.NoteMark {
 			if f.Unconfirmed != "" {
 				continue
 			}
-			p := Named(f.Note, received, brain)
-			if p == "" && f.Note == "" && brain != nil {
-				p, _ = brain.Repeats(f, repo, received, score)
-			}
-			if p == "" || repeated[p] {
+			p := repeats(f)
+			if p == "" || slices.ContainsFunc(out, func(m store.NoteMark) bool { return m.Path == p }) {
 				continue
 			}
-			repeated[p] = true
-			out = append(out, store.NoteMark{Task: t.ID, At: at, Path: p, Kind: Repeated, Why: clip(firstLine(f.Problem))})
+			out = append(out, store.NoteMark{Task: t.ID, At: endOf(t), Path: p, Kind: Repeated, Why: clip(firstLine(f.Problem))})
 		}
 	}
 	return out
