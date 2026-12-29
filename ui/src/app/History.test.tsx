@@ -448,6 +448,30 @@ test("forty works in a day are each in the drawing with no two over each other, 
   }
 });
 
+test("on a phone each strip has at least 24 px for a finger, that no other shares", async () => {
+  phone = true;
+  const short = [0, 20, 21, 60, 700, 705, 1400, 1430, 1439].map((from, i) => strip("s" + i, from, from + 1));
+  answers["/history"] = { ...first(), drawn: { [dayAgo(0)]: [...short, strip("long", 100, 400)] } };
+  await open();
+  // The drawing is 640 px wide at its narrowest, and the room of a strip is said by its own width.
+  const rooms = all("[data-strip]").map((s) => {
+    const [from, wide] = [parseFloat(s.style.insetInlineStart), parseFloat(/([\d.]+)%/.exec(s.style.width)![1])];
+    const room = s.querySelector<HTMLElement>("[data-touch]")!.style;
+    const start = from + (parseFloat(room.insetInlineStart) * wide) / 100;
+    return { line: s.dataset.line, start, end: start + (parseFloat(room.width) * wide) / 100, from, to: from + wide };
+  });
+  expect(rooms).toHaveLength(10);
+  for (const a of rooms) {
+    expect(((a.end - a.start) / 100) * 640).toBeGreaterThanOrEqual(23.99);
+    expect([a.start > -0.01, a.start <= a.from + 0.01, a.end >= a.to - 0.01, a.end < 100.01]).toEqual([true, true, true, true]);
+    for (const b of rooms) if (a !== b && a.line === b.line) expect(a.end <= b.start + 0.01 || b.end <= a.start + 0.01).toBe(true);
+  }
+  // With a pointer the strip is enough.
+  phone = false;
+  await open();
+  expect($("[data-touch]")).toBeNull();
+});
+
 test("on a phone the bars come in with the one chosen in sight, and the drawing from an hour written", async () => {
   phone = true;
   const sizes = { scrollWidth: 728, clientWidth: 358, offsetWidth: 52 };
@@ -635,6 +659,19 @@ test("a release opens its pull requests with what each does, and its notes are o
   expect(at()).toBe("/tasks?work=release:acme/shop@v5.2");
 });
 
+test("what opens from a release or from another work keeps the day chosen, and so does closing it", async () => {
+  const chosen = dayAgo(1);
+  await open("/tasks?day=" + chosen);
+  await click(rowOf("release:acme/shop@v5.2"));
+  await click($('[data-release-pull="5"]'));
+  expect([at(), chosenDay()]).toEqual([`/tasks?day=${chosen}&work=t5&of=release:acme/shop@v5.2`, chosen]);
+  await key("Escape");
+  expect([at(), chosenDay()]).toEqual([`/tasks?day=${chosen}&work=release:acme/shop@v5.2`, chosen]);
+  const { workHere } = await import("~/data/prs");
+  history.replaceState(null, "", `/tasks?filter=failed&day=${chosen}&work=t3`);
+  expect(workHere("acme/shop/7")).toBe(`/tasks?filter=failed&day=${chosen}&work=acme/shop/7`);
+});
+
 test("a release with its notes shows them, and one that could not be written says why", async () => {
   answers["/releases/acme/shop/v5.2"] = {
     ...release,
@@ -767,6 +804,39 @@ test("the filter of the header takes words and a repository, on a phone too, and
   expect($("[data-empty]")?.textContent).toBe("Nothing with this filter");
   await click($("[data-unfilter]"));
   expect(at()).toBe("/tasks?filter=failed");
+});
+
+test("words and a repository keep the day chosen, dim its strips and say when there is more after it", async () => {
+  const chosen = dayAgo(1);
+  const dimmed = { [chosen]: [strip("t5", 1380, 1440, { after: true, off: true })] };
+  answers["/history?q=cart"] = { bars: bars(), counts, days: [day(0, [today()[0]])], drawn: dimmed };
+  answers["/history?q=cart&repo=acme%2Fshop"] = { bars: bars(), counts, days: [day(2, [work("t7", 2)])], drawn: dimmed };
+  const seen = () => [at(), chosenDay(), all("[data-strip][data-off]").length];
+  await open("/tasks?day=" + chosen);
+  expect($("[data-later]")).toBeNull();
+  await click($("[data-filter-button]"));
+  const field = $("[data-filter] input") as HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "cart");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await settle(400);
+  expect(seen()).toEqual([`/tasks?q=cart&day=${chosen}`, chosen, 1]);
+  expect($("[data-later]")?.textContent).toBe("There is more after this day. The latest: Today");
+  const select = $("[data-filter] select") as HTMLSelectElement;
+  await act(async () => {
+    select.value = "acme/shop";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await settle(20);
+  expect(seen()).toEqual([`/tasks?q=cart&repo=acme/shop&day=${chosen}`, chosen, 1]);
+  expect($("[data-later]")).toBeNull();
+  await click($("[data-unfilter]"));
+  expect(seen()).toEqual([`/tasks?day=${chosen}`, chosen, 0]);
+  // The line goes to the last day with something.
+  await open(`/tasks?q=cart&day=${chosen}`);
+  await click($("[data-later]"));
+  expect([at(), chosenDay()]).toEqual([`/tasks?q=cart&day=${dayAgo(0)}`, dayAgo(0)]);
 });
 
 test("the addresses of before open here, on the board or whole", async () => {
@@ -925,4 +995,30 @@ test("the page asks again as kamar changes, and has what ended meanwhile", async
   await act(async () => told.forEach((hear) => hear({ data: JSON.stringify({ type: "changed" }) })));
   await settle(2_300);
   expect(rowOf("task:t9")).not.toBeNull();
+});
+
+test("the new day that comes at midnight does not move who reads further down, and one chosen is seen from its top", async () => {
+  await open();
+  const { startLive } = await import("~/data/api");
+  startLive();
+  // jsdom lays nothing out: each row is 40 px high, and what a day says over its rows 100.
+  const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const list = this.closest<HTMLElement>("[data-history]");
+    if (!list || this === list) return { top: 0, bottom: 600 } as DOMRect;
+    const before = (what: string) => [...list.querySelectorAll(what)].filter((x) => x !== this && x.compareDocumentPosition(this) & Node.DOCUMENT_POSITION_FOLLOWING).length;
+    const top = before("[data-row]") * 40 + before("[data-day]") * 100 - list.scrollTop;
+    return { top, bottom: top + 40 } as DOMRect;
+  });
+  const list = $("[data-history]")!;
+  list.scrollTop = 190;
+  await act(async () => void list.dispatchEvent(new Event("scroll")));
+  const next = dayAgo(-1);
+  answers["/history"] = { ...first(), bars: [...bars().slice(1), { day: next, works: 0, alone: 0, failed: 0 }] };
+  await act(async () => told.forEach((hear) => hear({ data: JSON.stringify({ type: "changed" }) })));
+  await settle(2_300);
+  expect([chosenDay(), days()[1]]).toEqual([next, dayAgo(0)]);
+  expect(list.scrollTop).toBe(290);
+  await click($(`[data-choose="${dayAgo(1)}"]`));
+  expect([chosenDay(), list.scrollTop]).toEqual([dayAgo(1), 0]);
+  rect.mockRestore();
 });

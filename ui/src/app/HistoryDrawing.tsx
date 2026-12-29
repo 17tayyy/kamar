@@ -7,7 +7,7 @@ import { link, useAddress, useQuery } from "~/router";
 import { plain as unmarked } from "~/work/fold";
 import { usd } from "~/work/format";
 import { usePhone } from "~/work/phone";
-import { chooseDay, dateOf, dayMinutes, dayName, drawnBy, least, standingOfKind } from "./historyView";
+import { chooseDay, dateOf, dayMinutes, dayName, drawnBy, least, spanOf, standingOfKind, touch } from "./historyView";
 import { focus, glide, rise } from "./look";
 import { ProjectMark } from "./ProjectMark";
 import { StateIcon } from "./StateIcon";
@@ -172,7 +172,7 @@ export function Drawing({ strips, day, today, frame }: { strips: HistoryStrip[];
   }, [day, first]);
   useInSight(box, '[aria-current="true"]', `${day} ${first} ${work}`);
   const names = frame.projects.map((p) => p.name);
-  const projects = drawnBy(strips, names);
+  const projects = drawnBy(strips, names, phone ? touch : least);
   const line = phone ? 30 : 21;
   const tall = (lines: number) => ({ height: lines * line + 9 });
   const said = over && strips.includes(over) ? over : undefined;
@@ -214,7 +214,9 @@ export function Drawing({ strips, day, today, frame }: { strips: HistoryStrip[];
               {projects.map((p) => (
                 <div className="relative border-app-line/60 border-t" data-drawn={p.name} key={p.name} style={tall(p.lines)}>
                   {p.strips.map(({ strip: s, line: n }) => {
-                    const from = Math.min(s.from, dayMinutes - least);
+                    const { from, to } = spanOf(s, least);
+                    const room = spanOf(s, touch);
+                    const ofStrip = (minutes: number) => `${(minutes / (to - from)) * 100}%`;
                     const says = `${unmarked(s.title)} · ${p.name} · ${t(`history.kind.${s.kind}`)} · ${whenOf(s, today)}`;
                     return (
                       <a
@@ -240,12 +242,21 @@ export function Drawing({ strips, day, today, frame }: { strips: HistoryStrip[];
                         onMouseLeave={() => setOver(undefined)}
                         style={{
                           insetInlineStart: `${part(from)}%`,
-                          width: `calc(${part(Math.max(s.to - from, least))}% - 1px)`,
+                          width: `calc(${part(to - from)}% - 1px)`,
                           top: n * line + 5,
                           height: line - 4,
                         }}
                         {...link(historyAddress(filterOf(address), { day: dayOf(address), work: s.task }))}
-                      />
+                      >
+                        {phone && (
+                          <i
+                            aria-hidden="true"
+                            className="absolute -inset-y-0.5"
+                            data-touch=""
+                            style={{ insetInlineStart: ofStrip(room.from - from), width: ofStrip(room.to - room.from) }}
+                          />
+                        )}
+                      </a>
                     );
                   })}
                 </div>

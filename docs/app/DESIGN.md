@@ -387,14 +387,16 @@ again.
   other. One that goes past midnight is cut, with no corners on that side, in both days, and counts only in its own.
 - A strip has the color of its part of a bar, and `app-mut` one cancelled, which is there only in its filter. The line over
   the drawing says which one is under the pointer, when it went and, if it counts in another day, in which. A press opens it.
-  It is 17 px high, 26 px on a phone: less than what is pressed there, since each has its row under it.
+  It is 17 px high. On a phone it is 26 px, and a finger has at least 24 by 30 px around it that no other shares: less than
+  the rest there, for a full day to be seen without going down it. One of another day has its row in that day.
 - The pull requests of others, the robots', the pages and the releases have no strip: they are in the list.
 - The bars and the strips come in with `rise` of `look.ts`, and with reduced motion they are there from the start.
 - Up to 728 px wide the bars go sideways, from the last ones or with the one chosen in sight, and up to 640 px so does the
   drawing, from the hour before its first strip, with the marks of the projects still at its side. When a work opens beside
   and leaves them less room, the day chosen and the strip of that work stay in sight.
 - A filter is there only with something in it, or while it is on. The figures and the heading of a day count all its work,
-  whatever the filter. A kind keeps the day chosen and dims the strips it leaves out; words look in all the days, from today.
+  whatever the filter. A kind, words and a repository keep the day chosen and dim the strips they leave out. When they find
+  something after that day, a line over it says so and goes to the last day with it.
 - A row has the look of those of the board in a list: one line 34 px high, with how it ended, whether it went in alone, its
   rounds, its lines, what it took, what it cost, its project and the hour. A phone keeps its two lines. The heading of a day
   before stays at the top while its rows go by, and pressing it chooses that day.
@@ -404,7 +406,7 @@ again.
   is blank, never 0. A phone has the title, the project, how it ended, what it took and the hour. Up to 760 px wide, as beside
   a panel, a row leaves out its rounds, its lines, what it took and what it cost, and up to 600 px how it ended is only its icon.
 - Every row opens at the right of the page: a work or a pull request as on the board, a release with its notes and its pull
-  requests, a page with its versions and comments, or what happened. The day chosen stays. `J` and `K` pass by all of them,
+  requests, a page with its versions and comments, or what happened. The day chosen stays, also with what is opened from there. `J` and `K` pass by all of them,
   bringing the days before as the last one comes near; going back past the first of the day chosen chooses the one after. What
   has all the width gives it to the next one. A pull request opened from a release goes
   back to it on closing.
@@ -412,7 +414,8 @@ again.
 - "To release" goes by repository in the place of the days, with no drawing, and a day pressed goes to what merged in it: the latest version, since when the next one waits, its pull
   requests and what is left to do, marked as done with a press and undone for 5 s.
 - The filter of the header is that of the pull requests, with words and a repository.
-- What ends while it is open comes in by itself. Once the user has gone down, the row being read stays where it is.
+- What ends while it is open comes in by itself. Once the user has gone down, the row being read stays where it is, also as
+  a new day comes at midnight.
 - Deleting a work asks first, in a window: it cannot be undone.
 - On a phone, a page with its title at the top has the chosen project beside it, which opens the list of projects.
 

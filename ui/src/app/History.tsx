@@ -1,4 +1,4 @@
-import { Bot, Brain, Check, ChevronRight, Package, ShieldCheck, type LucideIcon } from "lucide-react";
+import { ArrowUp, Bot, Brain, Check, ChevronRight, Package, ShieldCheck, type LucideIcon } from "lucide-react";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { closeMenu, contextMenu } from "~/components/work/ContextMenu";
 import { dismiss, toast } from "~/components/Toast";
@@ -6,6 +6,7 @@ import { act } from "~/data/act";
 import { api } from "~/data/api";
 import type { FrameData } from "~/data/frame";
 import {
+  dayOf,
   filterOf,
   filters,
   historyAddress,
@@ -318,10 +319,9 @@ function Chosen({ head: d, rows, strips, today, frame, none }: ChosenProps) {
   );
 }
 
-// go changes the filter. A kind keeps the day chosen, whose drawing it dims; words look in all the days, from today, and what
-// waits for a release has none.
-function go(filter: Filter, day?: string) {
-  navigate(historyAddress(filter, { day: filter.filter === "to_release" ? undefined : day, work: query("work"), on: query("on") }), true);
+// go changes the filter and keeps the day chosen, whose drawing it dims. What waits for a release has none.
+function go(filter: Filter) {
+  navigate(historyAddress(filter, { day: filter.filter === "to_release" ? undefined : query("day"), work: query("work"), on: query("on") }), true);
 }
 
 function Filters({ counts, filter }: { counts: NonNullable<History["counts"]>; filter: Filter }) {
@@ -340,7 +340,7 @@ function Filters({ counts, filter }: { counts: NonNullable<History["counts"]>; f
             )}
             data-history-filter={f || "all"}
             key={f || "all"}
-            onClick={() => go({ ...filter, filter: f }, query("day"))}
+            onClick={() => go({ ...filter, filter: f })}
             type="button"
           >
             {t(f ? `history.filter.${f}` : "history.all")}
@@ -432,11 +432,13 @@ export function HistoryPage({ data, frame }: { data: History; frame: FrameData }
   const filter = filterOf(address);
   const { filtering, went } = useView();
   const { of, days, more, bringing, reached, chosen, one, drawn } = useDays(data, address, project);
+  const day = dayIn(data, address);
+  // asked is the day as the address says it: the one shown also changes by itself, at midnight, and that moves nothing.
+  const asked = dayOf(address);
   const page = useRef<HTMLDivElement>(null);
-  const scrolled = useHold(page, data.releases ?? days, `${of} ${chosen}`);
+  const scrolled = useHold(page, data.releases ?? days, `${of} ${asked}`);
   const bars = data.bars ?? [];
   const today = todayOf(data);
-  const day = dayIn(data, address);
   // What waits for a release goes by repository: a day pressed is gone to by the first that merged in it.
   const waited = day && data.releases?.flatMap((r) => r.rows).find((r) => r.day === day);
   const work = useQuery("work");
@@ -444,15 +446,16 @@ export function HistoryPage({ data, frame }: { data: History; frame: FrameData }
 
   // It goes to what waits once it is here, and only once: neither what comes later nor what opens beside it moves the page.
   // Another day chosen is seen from its top, if that had gone by.
-  const there = useRef({ day: "", chosen, went });
+  const there = useRef({ asked: "", went });
   useLayoutEffect(() => {
     const was = there.current;
-    there.current = { day, chosen, went };
+    there.current = { asked, went };
     const el = page.current!;
     if (data.releases) {
-      if (waited && (went !== was.went || (day !== was.day && !work))) el.querySelector(`[data-row="${waited.key}"]`)?.scrollIntoView?.({ block: "center" });
-    } else if (chosen !== was.chosen && (el.querySelector("[data-chosen]")?.getBoundingClientRect().top ?? 0) < el.getBoundingClientRect().top) el.scrollTop = 0;
-  }, [day, chosen, went, work, waited, data.releases]);
+      if (waited && (went !== was.went || (asked !== was.asked && !work))) el.querySelector(`[data-row="${waited.key}"]`)?.scrollIntoView?.({ block: "center" });
+    } else if ((asked !== was.asked || went !== was.went) && (el.querySelector("[data-chosen]")?.getBoundingClientRect().top ?? 0) < el.getBoundingClientRect().top)
+      el.scrollTop = 0;
+  }, [asked, went, work, waited, data.releases]);
 
   const brought = days.find((d) => d.day === chosen) ?? one;
   const barred = bars.find((b) => b.day === chosen);
@@ -462,6 +465,8 @@ export function HistoryPage({ data, frame }: { data: History; frame: FrameData }
   const empty = !days.length && !more;
   const shown = !empty || !!day || !!barred?.works || strips.length > 0;
   const none = empty && !day ? "" : t(narrowed ? "history.noneDayFilter" : strips.length ? "history.noneEnded" : "history.noneDay");
+  // later is the last day after the one chosen in which the filter finds something: it is not in the page.
+  const later = narrowed && reached ? days.find((d) => d.day > chosen && d.rows.length > 0)?.day : undefined;
   const repos = frame.projects.filter((p) => !project || p.name === project).flatMap((p) => p.repos);
   return (
     <div
@@ -489,6 +494,21 @@ export function HistoryPage({ data, frame }: { data: History; frame: FrameData }
           </>
         ) : (
           <>
+            {later && (
+              <button
+                className={cn(
+                  "flex min-h-8.25 w-full cursor-pointer items-center gap-1.75 border-app-line border-b px-4.5 text-app-mut hover:text-app-fg phone:min-h-app-touch phone:px-4",
+                  focus,
+                  "focus-visible:-outline-offset-2",
+                )}
+                data-later={later}
+                onClick={() => chooseDay(later)}
+                type="button"
+              >
+                <ArrowUp className="size-3.5" />
+                {t("history.later", { day: dayName(later, today) })}
+              </button>
+            )}
             {shown && (
               <Chosen
                 frame={frame}

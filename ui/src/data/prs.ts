@@ -4,7 +4,7 @@ import { loaded, peek } from "./api";
 import { workFrom } from "./auto";
 import { goesIn, type Board, type BoardWait } from "./board";
 import type { FrameData } from "./frame";
-import { filterOf as historyFilter, historyAddress } from "./history";
+import { dayOf, filterOf as historyFilter, historyAddress } from "./history";
 import type { Change } from "./live";
 import { performanceAddress, viewOf } from "./performance";
 import type { AutoMerge, TaskLine, TaskState, WaitsTurn } from "./work";
@@ -120,7 +120,7 @@ export const moreClosed = (filter: Filter, work?: string) => prsAddress({ ...fil
 // workHere opens a work beside the page the user is at.
 export function workHere(id: string) {
   if (location.pathname === inboxHome) return workAddress(id, "waiting");
-  if (location.pathname === "/tasks") return historyAddress(historyFilter(location.search), { work: id });
+  if (location.pathname === "/tasks") return historyAddress(historyFilter(location.search), { day: dayOf(location.search), work: id });
   if (location.pathname === "/schedules") return workFrom(id, location.search);
   if (location.pathname === "/settings/performance") return performanceAddress(viewOf(location.search), id);
   if (location.pathname === brainHome) return brainAddress(askOf(location.search), { work: id, of: new URLSearchParams(location.search).getAll("of") });

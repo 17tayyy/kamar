@@ -176,21 +176,29 @@ export interface DrawnProject {
 }
 
 export const dayMinutes = 1_440;
-// least is how many minutes a strip takes at least, for the shortest ones to be seen and pressed.
+// least is how many minutes a strip takes at least, for the shortest ones to be seen. touch is how many it has for a finger
+// to press it: 24 px of the narrowest drawing.
 export const least = 14;
+export const touch = 54;
 
-// drawnBy puts the strips of a day by project, in the order of the bar.
-export function drawnBy(strips: HistoryStrip[], order: string[]): DrawnProject[] {
+// spanOf is from when to when a strip goes, with at least so many minutes and inside its day.
+export function spanOf(s: HistoryStrip, room: number) {
+  const from = Math.min(s.from, dayMinutes - room);
+  return { from, to: Math.max(s.to, from + room) };
+}
+
+// drawnBy puts the strips of a day by project, in the order of the bar, each with its room to itself.
+export function drawnBy(strips: HistoryStrip[], order: string[], room = least): DrawnProject[] {
   const out = new Map<string, DrawnProject & { ends: number[] }>();
   const place = (name: string) => (order.includes(name) ? order.indexOf(name) : order.length);
   for (const strip of [...strips].sort((x, y) => x.from - y.from || y.to - x.to)) {
     const name = strip.project || shortRepo(strip.repo || "");
     const all = out.get(name) ?? { name, strips: [], lines: 0, ends: [] };
     out.set(name, all);
-    const from = Math.min(strip.from, dayMinutes - least);
+    const { from, to } = spanOf(strip, room);
     const free = all.ends.findIndex((end) => end <= from);
     const line = free < 0 ? all.ends.length : free;
-    all.ends[line] = Math.max(strip.to, from + least);
+    all.ends[line] = to;
     all.strips.push({ strip, line });
     all.lines = all.ends.length;
   }
