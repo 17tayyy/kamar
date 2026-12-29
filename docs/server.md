@@ -31,7 +31,8 @@ for a service.
 ## The disk
 
 The server watches the disk of its data folder as [each computer](computers.md#the-disk) does its own, and with
-little left cleans Go's build cache.
+little left cleans Go's build cache. With no room it starts none of its own tasks nor checks until there is again;
+kamar itself, its web and your other computers go on.
 
 ## It updates itself
 

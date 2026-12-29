@@ -13,6 +13,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/disk"
+	"github.com/17tayyy/kamar/internal/store"
 )
 
 const (
@@ -65,6 +66,18 @@ func (r *diskRoom) none() bool {
 		return r.took(now)
 	} else {
 		return now != nil && now.None()
+	}
+}
+
+// judge has st say, of each measure of the disk of kamar's server, whether it has no room for new work.
+func (r *diskRoom) judge(st *store.Store) {
+	r.took = func(now *disk.Space) bool {
+		none, changed, err := st.SetRoom(store.ServerMachine, now)
+		r.saying(err)
+		if changed && r.changed != nil {
+			r.changed()
+		}
+		return none
 	}
 }
 

@@ -22,7 +22,6 @@ import (
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/busy"
 	"github.com/17tayyy/kamar/internal/config"
-	"github.com/17tayyy/kamar/internal/disk"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/guard"
@@ -239,14 +238,7 @@ func newServeCmd() *cobra.Command {
 			}
 			apps.Memory = mem.state
 			room := &diskRoom{data: k.data, say: say, changed: func() { apps.Hub.Publish(api.Event{Type: "changed"}) }}
-			room.took = func(now *disk.Space) bool {
-				none, changed, err := k.store.SetRoom(store.ServerMachine, now)
-				room.saying(err)
-				if changed {
-					room.changed()
-				}
-				return none
-			}
+			room.judge(k.store)
 			apps.Disk = room.shown
 			w.NoRoom, wt.NoRoom, f.NoRoom = room.none, room.none, room.none
 			auto := &queue.Autostart{Store: k.store, Settings: func() config.Autostart { return cfg.Get().Autostart }, Pause: w.Pause,
