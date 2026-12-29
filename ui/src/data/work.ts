@@ -15,6 +15,17 @@ export interface Stopped {
   proposal?: string;
 }
 
+// WaitsTurn is how a pull request that conflicts with its base, or that its base breaks without conflicting, waits for
+// its turn to catch up: turn is the one whose turn it is, and behind the one just before it. computer is the one its task
+// goes on on, when it is off: the others go before it until it is back.
+export interface WaitsTurn {
+  base: string;
+  breaks?: boolean;
+  behind: number;
+  turn?: number;
+  computer?: string;
+}
+
 export interface TaskLine {
   id: string;
   state: TaskState;
@@ -386,6 +397,8 @@ export interface Round {
   agent_asked?: string;
   verified?: string;
   tried?: boolean;
+  // trial_stands says nothing that may run changed since the commit in review's since, so that the trial of then stands.
+  trial_stands?: boolean;
   evidence?: EvidenceFile[];
   evidence_dropped?: string[];
   evidence_flattened?: string[];
@@ -400,7 +413,7 @@ export interface Round {
   undone?: string[];
   // skipped, with paths, says the gate did not run because the change touched none of its paths.
   gates?: { name: string; passed: boolean; timed_out?: boolean; output?: string; flaky?: boolean; skipped?: string; paths?: string[] }[];
-  review?: { approved: boolean; summary: string; findings?: Finding[]; problem?: string; at?: string };
+  review?: { approved: boolean; summary: string; findings?: Finding[]; problem?: string; at?: string; since?: string };
   // started, worked, tried_at and ended are when the round started, its agent finished, its trial did and it ended.
   started?: string;
   worked?: string;
@@ -508,7 +521,8 @@ export interface Item {
   assumed?: string;
   // archive, on a note, moves it into its shelf's archive instead of writing it.
   archive?: boolean;
-  // title, body, team and labels are an issue of Linear's, which kamar creates at url once approved.
+  // title, body, team and labels are an issue of Linear's, which kamar creates at url once approved; its note, if any,
+  // works around the defect the issue fixes, and is kept only with it.
   title?: string;
   body?: string;
   team?: string;
@@ -554,6 +568,8 @@ export interface PullLine {
   brief?: BriefLine;
   // automerge, on an open pull request of one of kamar's tasks, says whether kamar merges it by itself.
   automerge?: AutoMerge;
+  // waits_turn, on an open one of a task, says it waits for its turn to catch up with its base.
+  waits_turn?: WaitsTurn;
   // merged_alone, on a merged one, says kamar merged it by itself, with nobody asking.
   merged_alone?: boolean;
   // reverted_by, on one kamar merged by itself, is the number of the pull request that undoes it; reverts, on that

@@ -192,11 +192,16 @@ func (rd measuredRound) tried() string {
 	if !rd.Tried && rd.Trial == nil {
 		return ""
 	}
-	said := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(rd.Verified), "Verified:"))
-	if said == "" || strings.HasPrefix(strings.ToLower(said), "not run") {
+	if NotRun(strings.TrimPrefix(strings.TrimSpace(rd.Verified), "Verified:")) {
 		return TrialNotRun
 	}
 	return TrialTried
+}
+
+// NotRun says whether what an agent says after "Verified:" is that it did not try its change, or nothing.
+func NotRun(verified string) bool {
+	said := strings.ToLower(strings.TrimSpace(verified))
+	return said == "" || strings.HasPrefix(said, "not run")
 }
 
 // reviewed is what the reviewer of a round said of it; empty when none looked at it.

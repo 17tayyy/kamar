@@ -74,6 +74,17 @@ test("the session counts apart the findings a second reading did not confirm, an
   expect(lists[0].textContent).toContain("did not confirm it: a.go:3 checks it");
 });
 
+test("the session says when a review read only what changed since an approval", async () => {
+  said = [];
+  steps = [1, 2].map((n) => ({ name: `review-${n}`, from: 0, size: 1, events: [] }));
+  const rounds = [undefined, "1234567890"].map((since, i) => ({ number: i + 1, turns: 9, ended: "2026-01-01T10:02:00Z", review: { approved: true, summary: "Fine.", since } }));
+  const task = { id: "s1", task: "A job", state: "done", ended: "2026-01-01T11:00:00Z", rounds } as unknown as TaskView;
+  await act(async () => root.render(<TaskSession key="s1" task={task} />));
+  await settle();
+  const says = [...thread().querySelectorAll("[data-session-verdict]")].map((v) => v.textContent!.includes("It read only what changed since 1234567, approved before"));
+  expect(says).toEqual([false, true]);
+});
+
 test("the session says how long the agent thought, in seconds, and only that it did when it was no time", async () => {
   const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 10, 0, s)).toISOString();
   said = [];

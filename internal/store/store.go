@@ -299,6 +299,9 @@ func (s *Store) Add(t Task) (Task, error) {
 	return added, err
 }
 
+// firstPlace is the place ahead of every task and every issue of kamar's own, which are in one order.
+const firstPlace = `(SELECT min(coalesce((SELECT min(position) FROM tasks), 1), coalesce((SELECT min(position) FROM own_issues), 1)) - 1)`
+
 // insert keeps a new task, along with what with does once it is in.
 func (s *Store) insert(t Task, with func(tx *sql.Tx, id string) error) (Task, error) {
 	g, err := json.Marshal(nonNil(t.Gates))
@@ -325,7 +328,7 @@ func (s *Store) insert(t Task, with func(tx *sql.Tx, id string) error) (Task, er
 	// The issues of kamar's own are in the same order.
 	place := `(SELECT max(coalesce((SELECT max(position) FROM tasks), 0), coalesce((SELECT max(position) FROM own_issues), 0)) + 1)`
 	if t.Schedule != "" || t.Guard != "" {
-		place = `(SELECT min(coalesce((SELECT min(position) FROM tasks), 1), coalesce((SELECT min(position) FROM own_issues), 1)) - 1)`
+		place = firstPlace
 	}
 	tx, err := s.db.Begin()
 	if err != nil {

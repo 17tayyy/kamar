@@ -113,6 +113,12 @@ func report(out io.Writer, r factory.Report) {
 			default:
 				fmt.Fprintln(out, "  review: changes asked. "+v.Summary)
 			}
+			if v.Since != "" {
+				fmt.Fprintf(out, "    it read only what changed since %.7s, which was approved before\n", v.Since)
+				if r.TrialStands(i) {
+					fmt.Fprintf(out, "    nothing that may run changed since: the trial of round %d stands\n", rd.Kept)
+				}
+			}
 			for _, f := range v.Findings {
 				where := f.File
 				if f.Line > 0 {

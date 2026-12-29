@@ -54,6 +54,16 @@ func DecisionOf(path string, content []byte) (DecisionNote, bool) {
 var pullWordsRE = regexp.MustCompile(`(?m)^(?:(?:Decided|Confirmed) on reviewing \S* \(".*?"\)\.|(?:Decidido|Confirmado) al repasar \S* \(«.*?»\)\.)|` +
 	`^(?:It stays|Turned down|Why|It said before|Se queda|Descartado|Por qué|Antes decía):`)
 
+// issueLineRE is the line that ends a note kept until the issue that fixes what it works around closes, as package
+// strange writes it, the same in every such note but for its issue.
+var issueLineRE = regexp.MustCompile(`(?m)^(?:Delete this note once \S+ is closed: it only works around the defect that issue fixes\.|` +
+	`Once \S+ is closed, delete what this note says of the defect that issue fixes\.|` +
+	`Esta nota se borra al cerrarse \S+: solo esquiva el defecto que arregla esa issue\.|` +
+	`Al cerrarse \S+ se borra lo que esta nota dice del defecto que arregla esa issue\.)$`)
+
+// SaysIssue says whether a paragraph of a note is the line that says when it goes, which heads nothing that comes after.
+func SaysIssue(paragraph string) bool { return issueLineRE.MatchString(paragraph) }
+
 var decidedOnRE = regexp.MustCompile(`(?m)^(?:Decided on reviewing|Decidido al repasar) (\S+) \(`)
 
 // DecidedOn are the addresses of the pull requests a note says it was decided on, as package strange writes it. Those it
@@ -66,30 +76,31 @@ func DecidedOn(n *note.Note) []string {
 	return out
 }
 
-// decided is a decision note with only what was decided in its body, and any other note as it is.
-func decided(n graph.Note) graph.Note {
-	if lead.RE.MatchString(n.Description + "\n" + n.Body) {
-		bare := *n.Note
-		bare.Description, bare.Body = lead.RE.ReplaceAllString(n.Description, ""), lead.RE.ReplaceAllString(n.Body, "")
-		n = graph.Note{Path: n.Path, Note: &bare}
+// own is a note with only its own words, without those kamar writes the same in many: a decision with only what was
+// decided, and a note kept with its issue without the line that says so.
+func own(n graph.Note) graph.Note {
+	description, body := lead.RE.ReplaceAllString(n.Description, ""), lead.RE.ReplaceAllString(n.Body, "")
+	body = issueLineRE.ReplaceAllString(body, "")
+	if n.Kind == note.Decision {
+		body = pullWordsRE.ReplaceAllString(body, "")
 	}
-	if n.Kind != note.Decision {
+	if description == n.Description && body == n.Body {
 		return n
 	}
 	bare := *n.Note
-	bare.Body = pullWordsRE.ReplaceAllString(n.Body, "")
+	bare.Description, bare.Body = description, body
 	return graph.Note{Path: n.Path, Note: &bare}
 }
 
-// Similar returns the notes of g that look like the same subject as n, with decisions compared by what was decided and
-// not by the words the notes of every pull request's decision share.
+// Similar returns the notes of g that look like the same subject as n, compared by their own words and not by those
+// kamar writes the same in the notes of every pull request's decision, or in those kept until an issue closes.
 func Similar(g *graph.Graph, n graph.Note) []graph.Note {
 	whole := map[string]graph.Note{}
 	notes := make([]graph.Note, len(g.Notes))
 	for i, o := range g.Notes {
-		whole[o.Path], notes[i] = o, decided(o)
+		whole[o.Path], notes[i] = o, own(o)
 	}
-	similar := graph.New(notes).Similar(decided(n))
+	similar := graph.New(notes).Similar(own(n))
 	for i, o := range similar {
 		similar[i] = whole[o.Path]
 	}

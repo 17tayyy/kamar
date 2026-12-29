@@ -22,7 +22,7 @@ import { behind, startIssue } from "./boardActions";
 import { Captures, take, useFiles } from "./Captures";
 import type { Choice } from "./Choose";
 import { Add, Answered, Editable, EditablePoint, isField, Unsaved, useWritten } from "./Editable";
-import { focus, headline } from "./look";
+import { focus, headline, roomyBody, roomySide, roomyText, splitFoot } from "./look";
 import {
   dropCapture,
   dropIdea,
@@ -100,12 +100,12 @@ export function Sheet({ full, rail, foot, onFiles, children }: SheetProps) {
   return (
     <>
       <div
-        className={cn("flex min-h-0 flex-1 overflow-y-auto", full && "items-start", over && "bg-app-soft outline outline-app-line2 -outline-offset-4")}
+        className={cn("flex min-h-0 flex-1 overflow-y-auto", full && roomyBody, over && "bg-app-soft outline outline-app-line2 -outline-offset-4")}
         data-work-body=""
         {...presses}
         {...takes}
       >
-        <div className={cn("min-w-0 flex-1 px-5 pt-1.5 pb-2.5 phone:px-4", full && "mx-auto w-full max-w-198 px-9 pt-7.5")}>
+        <div className={cn("min-w-0 flex-1 px-5 pt-1.5 pb-2.5 phone:px-4", full && roomyText)}>
           {children}
           {rail && !full && (
             <div className="pb-5">
@@ -115,14 +115,14 @@ export function Sheet({ full, rail, foot, onFiles, children }: SheetProps) {
           )}
         </div>
         {rail && full && (
-          <div className="sticky top-0 min-h-full w-72 shrink-0 border-app-line border-s px-5.5 py-5 [&>h3]:mt-1.5">
+          <div className={roomySide}>
             <H3>{t("detail.data")}</H3>
             {rail}
           </div>
         )}
       </div>
       {foot && (
-        <footer className="shrink-0 border-app-line border-t px-5 py-2.75 phone:px-4 phone:pt-2.5 phone:pb-[calc(12px+env(safe-area-inset-bottom))]" data-foot="">
+        <footer className={cn("shrink-0 border-app-line border-t px-5 py-2.75 phone:px-4 phone:pt-2.5 phone:pb-[calc(12px+env(safe-area-inset-bottom))]", splitFoot)} data-foot="">
           <div className={cn("flex items-center gap-2", full && "justify-end [&>*]:min-w-30 [&>*]:flex-none")}>{foot}</div>
         </footer>
       )}

@@ -31,6 +31,8 @@ type Task struct {
 	Secret     string     `json:"secret"`
 	Start      string     `json:"start"`
 	After      []string   `json:"after"`
+	// StartsAlone says the factory working alone starts it from the backlog on its own.
+	StartsAlone bool `json:"starts_alone"`
 }
 
 // TaskDetail is a task whole as kamar's server tells it: what it asked for and each round of its agent.
@@ -99,6 +101,7 @@ func (c Client) Task(ctx context.Context, id string) (TaskDetail, error) {
 type proposal struct {
 	ID           string       `json:"id"`
 	Conversation string       `json:"conversation"`
+	Task         string       `json:"task"`
 	Why          string       `json:"why"`
 	State        string       `json:"state"`
 	ReplacedBy   string       `json:"replaced_by"`
@@ -108,7 +111,7 @@ type proposal struct {
 }
 
 func (p proposal) proposal() store.Proposal {
-	out := store.Proposal{ID: p.ID, Conversation: p.Conversation, Why: p.Why, State: store.ProposalState(p.State),
+	out := store.Proposal{ID: p.ID, Conversation: p.Conversation, Task: p.Task, Why: p.Why, State: store.ProposalState(p.State),
 		ReplacedBy: p.ReplacedBy, Items: p.Items, Created: p.Created}
 	if p.Decided != nil {
 		out.Decided = *p.Decided
@@ -170,6 +173,13 @@ func (c Client) SetStart(ctx context.Context, id string, start *string, after *[
 	}
 	var out Task
 	_, err = c.do(ctx, http.MethodPost, "/api/tasks/"+url.PathEscape(id)+"/start-mode", "application/json", body, &out)
+	return out, err
+}
+
+// Unqueue puts a queued task of kamar's server that has not started back in its backlog.
+func (c Client) Unqueue(ctx context.Context, id string) (Task, error) {
+	var out Task
+	err := c.post(ctx, "/api/tasks/"+url.PathEscape(id)+"/unqueue", map[string]any{}, &out)
 	return out, err
 }
 

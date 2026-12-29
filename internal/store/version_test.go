@@ -128,6 +128,8 @@ func TestTheVersionChangesWithWhatKamarDoesToATask(t *testing.T) {
 			return err
 		}},
 		{"starts a task alone", func() error { return s.Begin(first, "") }},
+		{"puts it back in the backlog", func() error { return s.BackToBacklog(first) }},
+		{"starts it again", func() error { return s.Begin(first, "") }},
 		{"runs it", func() error { return s.Start(first) }},
 		{"rewrites it as its planner made it", func() error { return s.SetPlanned(first, "first, with its points") }},
 		{"goes on to its next round", func() error { return s.Progress(first, json.RawMessage(`{"Rounds":[{"Number":1}]}`)) }},

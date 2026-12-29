@@ -74,6 +74,8 @@ type prRow struct {
 	Stayed string `json:"stayed,omitempty"`
 	// Marked says that, for all that Stayed says, it is still merged on its own once GitHub lets it in.
 	Marked bool `json:"marked,omitempty"`
+	// WaitsTurn is how it waits for its turn to catch up with its base, with nothing for the user to do.
+	WaitsTurn *watch.Waiting `json:"waits_turn,omitempty"`
 	// Draft says one that is closed was a draft, as it is again once it is reopened.
 	Draft bool `json:"draft,omitempty"`
 	// Mine says the user opened it, and Robot that a robot did.
@@ -134,7 +136,7 @@ func groupOf(r prRow, t *store.Task) prGroup {
 	switch {
 	case t != nil && goesOn(t.State):
 		return groupWorking
-	case r.Auto != "":
+	case r.Auto != "" || r.WaitsTurn != nil:
 		return groupWorking
 	case r.Task != "" || r.Reverts != 0 || r.Mine:
 		return groupYours
@@ -243,11 +245,13 @@ type prReads struct {
 	me string
 	// repos are kamar's, by their names in lower case.
 	repos map[string]config.Repo
-	// checked, auto, askedAt, stayed and byKamar are flags of the pull requests, by pullKeyOf, and alone the ones kamar
-	// merged by itself.
-	checked, auto, askedAt, stayed, byKamar map[string]string
-	stale, moved                            map[string]string
-	alone                                   map[string]bool
+	// checked, auto, askedAt, inTurn, stayed and byKamar are flags of the pull requests, by pullKeyOf, and alone the ones
+	// kamar merged by itself.
+	checked, auto, askedAt, inTurn, stayed, byKamar map[string]string
+	// behind are those that have to catch up with their base.
+	behind       map[string]string
+	stale, moved map[string]string
+	alone        map[string]bool
 	// justDone are the pull requests the user merged, closed or opened again and kamar still keeps as they were, as they
 	// are now.
 	justDone     []store.Pull
@@ -272,8 +276,8 @@ func (s *Server) prReads(ctx context.Context, project string, f prFilter) (*prRe
 		b.projects[strings.ToLower(s.Tools.RepoOf(ctx, rp.Source))] = rp.InProject()
 	}
 	var alone map[string]string
-	for prefix, into := range map[string]*map[string]string{watch.ChecksRead("", 0): &b.checked, watch.AutoMerge("", 0): &b.auto, watch.AskedAt("", 0): &b.askedAt, watch.ByKamar("", 0): &b.byKamar,
-		watch.StaleChecks("", 0): &b.stale, watch.BasePending("", 0): &b.moved, watch.Stayed("", 0): &b.stayed,
+	for prefix, into := range map[string]*map[string]string{watch.ChecksRead("", 0): &b.checked, watch.AutoMerge("", 0): &b.auto, watch.AskedAt("", 0): &b.askedAt, watch.AskedInTurn("", 0): &b.inTurn, watch.ByKamar("", 0): &b.byKamar,
+		watch.StaleChecks("", 0): &b.stale, watch.BasePending("", 0): &b.moved, watch.Stayed("", 0): &b.stayed, watch.BaseWait("", 0): &b.behind,
 		watch.MergedAlone: &alone, watch.Undoing: &b.undo, watch.Undone: &b.undone} {
 		flags, err := s.Store.FlagsWith(strings.TrimSuffix(prefix, "#0"))
 		if err != nil {
@@ -535,16 +539,21 @@ func (b *prReads) row(p store.Pull) (prRow, *store.Task) {
 	if raw := b.checked[key]; raw != "" && json.Unmarshal([]byte(raw), &read) == nil && read.SHA == p.Pull.HeadSHA {
 		r.Red, r.Pending = read.Failed > 0, read.Pending > 0
 	}
+	if b.behind[key] != "" {
+		r.WaitsTurn = watch.WaitsTurn(b.Store, p)
+	}
 	// With a check in red it is not merged on its own, whoever asked, nor at a commit the user did not see.
 	at := b.askedAt[key]
-	moved := at != "" && at != p.Pull.HeadSHA
+	// The round that brings one up to date pushes another, which kamar takes for the one they saw as it follows it next.
+	moved := at != "" && at != p.Pull.HeadSHA && !strings.HasPrefix(b.inTurn[key], at+" ")
 	if sha, why, _ := strings.Cut(b.stayed[key], " "); moved {
 		r.Stayed = watch.StayedMoved
 	} else if sha == p.Pull.HeadSHA {
 		r.Stayed = why
 	}
-	// Kamar's own mark stays on whatever GitHub says, and one a check left out goes in once that check passes.
-	kept := !moved && r.Stayed != "" && r.Stayed != watch.StayedChecks
+	// Kamar's own mark stays on whatever GitHub says, and one a check left out goes in once that check passes. One that
+	// waits for its turn says so instead.
+	kept := !moved && r.Stayed != "" && r.Stayed != watch.StayedChecks && r.WaitsTurn == nil
 	switch {
 	case b.auto[key] == "" || moved:
 	case kept:

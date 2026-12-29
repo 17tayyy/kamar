@@ -318,7 +318,7 @@ func (n *newsPass) proposals(since time.Time) {
 	}
 	for _, p := range props {
 		if p.State == store.Pending && n.waitsForUser(p) {
-			h := proposalNews(p)
+			h := proposalNews(n.forUser(p))
 			for _, it := range p.Items {
 				if name := firstOf(it.Source, it.Repo); name != "" {
 					h.Project = n.projectOf(name)

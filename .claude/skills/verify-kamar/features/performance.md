@@ -30,7 +30,7 @@ and by repository, what slows it down and what it cost. It is drawn from one ans
 ## Driving it with verify-kamar
 
 Preconditions: `$V launch`, as in [the board](./board.md);
-`ON=("goto=/" "wait=[data-board]")`. The seed has few tasks that ended this week: for figures over five,
+`ON=("goto=/" "wait=[data-inbox]")`. The seed has few tasks that ended this week: for figures over five,
 other weeks and other projects, write tasks and their pull requests in `$RUN/server/data/kamar.db` with `python3 -I` and
 start `kamar serve` again, which keeps the measure of those that have none.
 

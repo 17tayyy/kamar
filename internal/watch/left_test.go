@@ -49,6 +49,8 @@ func TestWhatKamarHasLeftToDoOnAPullRequest(t *testing.T) {
 		{name: "green at a commit somebody else pushed", flags: map[string]string{checks: green}, log: `[{"SHA":"old"},{"SHA":"def"}]`, want: LeftNothing},
 		{name: "a clash just worked on", flags: map[string]string{checks: green, basefix: "1 abc def"}, want: LeftConflict},
 		{name: "a clash worked on a while ago", flags: map[string]string{checks: green, basefix: "1 abc def"}, ended: 2 * conflictSeen, want: LeftNothing},
+		{name: "a clash that waits for its turn", flags: map[string]string{checks: green, BaseWait("acme/api", 7): `{"base":"main","behind":6}`}, want: LeftConflict},
+		{name: "a clash that waits for its turn, in red", flags: map[string]string{checks: red, BaseWait("acme/api", 7): `{"base":"main","behind":6}`}, want: LeftConflict},
 		{name: "nobody looks at its checks", noFix: true, want: LeftNothing},
 		{name: "undoes another", undo: true, want: LeftNothing},
 	} {

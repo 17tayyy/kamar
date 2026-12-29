@@ -568,7 +568,7 @@ test("the addresses of before open here, on the board or whole", async () => {
   expect(at()).toBe("/tasks?work=t1");
   expect(panel()?.dataset.work).toBe("t1");
   await open("/tasks/r1");
-  expect(at()).toBe("/?work=r1");
+  expect(at()).toBe("/board?work=r1");
   await open("/tasks/gone");
   expect(at()).toBe("/tasks?work=gone");
   await open("/pages/p1");
@@ -584,16 +584,28 @@ test("the addresses of before open here, on the board or whole", async () => {
   expect($('[data-release="acme/shop"]')).not.toBeNull();
 });
 
-test("the address of a task keeps the tab it says, and that of a release every sign of its name", async () => {
+// reviewed is the answer for a task with a round to show in its tabs, and chosen the tab its panel has open.
+const reviewed = () => {
   const gate = { name: "test", ok: true, output: "" };
-  answers["/work/t1"] = { task: { ...view(today()[0]).task, rounds: [{ number: 1, gates: [gate], review: { verdict: "approve", findings: [] } }] } };
-  const chosen = () => panel()?.querySelector('[role="tab"][aria-selected="true"]')?.textContent;
+  return { task: { ...view(today()[0]).task, rounds: [{ number: 1, gates: [gate], review: { verdict: "approve", findings: [] } }] } };
+};
+const chosen = () => panel()?.querySelector('[role="tab"][aria-selected="true"]')?.textContent;
+
+test("the address of a task keeps the tab it says", async () => {
+  answers["/work/t1"] = reviewed();
   await open("/tasks/t1?tab=proofs");
   expect(at()).toBe("/tasks?work=t1&tab=proofs");
   expect(chosen()).toContain("Proofs");
   await open("/tasks/t1?tab=reviewer");
   expect(chosen()).toContain("Rounds");
-  // The links of before the tabs name a part of the page.
+  await open("/tasks/t1?tab=talk");
+  expect(at()).toBe("/tasks?work=t1&tab=talk");
+  await open("/tasks/r1?tab=session");
+  expect(at()).toBe("/board?work=r1&tab=session");
+});
+
+test("the links of before the tabs, which name a part of the page, open the tab that has it", async () => {
+  answers["/work/t1"] = reviewed();
   for (const [part, tab, says] of [
     ["pruebas", "proofs", "Proofs"],
     ["revisor", "rounds", "Rounds"],
@@ -605,14 +617,17 @@ test("the address of a task keeps the tab it says, and that of a release every s
   }
   await open("/tasks/t1?part=pruebas");
   expect(at()).toBe("/tasks?work=t1&tab=proofs");
-  await open("/tasks/t1?tab=talk");
-  expect(at()).toBe("/tasks?work=t1&tab=talk");
+});
+
+test("the address of a task opens it with no tab when it says one there is not", async () => {
+  answers["/work/t1"] = reviewed();
   for (const search of ["tab=none", "tab=summary", "tab=review&part=resumen", "tab=review"]) {
     await open("/tasks/t1?" + search);
     expect(at()).toBe("/tasks?work=t1");
   }
-  await open("/tasks/r1?tab=session");
-  expect(at()).toBe("/?work=r1&tab=session");
+});
+
+test("the address of a release keeps every sign of its name", async () => {
   answers["/releases/acme/shop/v1.0%2Bb1"] = { ...release, name: "v1.0+b1" };
   await open("/releases/acme/shop/v1.0+b1");
   expect(panel()?.textContent).toContain("v1.0+b1");

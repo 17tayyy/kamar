@@ -13,19 +13,18 @@ import {
   Search,
   ShieldCheck,
   Terminal,
-  Timer,
   Zap,
   type LucideIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { PlaceIcon, placeName } from "~/components/work/MachinePicker";
 import { useTick } from "~/lib/useTick";
-import type { BoardCard, BoardEnded, BoardIdea, BoardIssue, BoardPull, BoardWait, BoardWork, Placed } from "~/data/board";
+import { asks, type BoardCard, type BoardEnded, type BoardIdea, type BoardIssue, type BoardPull, type BoardWait, type BoardWork, type Placed } from "~/data/board";
 import { locale, t, tn, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { useAgentParts } from "~/work/agents";
 import { plain as unmarked } from "~/work/fold";
-import { at, clock, took, whyText } from "~/work/format";
+import { at, clock, whyText } from "~/work/format";
 import { behind } from "./boardActions";
 import { toneOf } from "./labels";
 import { SourceMark, sourceOf } from "./SourceMark";
@@ -157,14 +156,6 @@ export function Files({ n }: { n?: number }) {
   );
 }
 
-export function NotedAt({ idea }: { idea: BoardIdea }) {
-  return (
-    <time className="shrink-0 tabular-nums" dateTime={idea.at} title={at(idea.at)}>
-      {ago(idea.at)}
-    </time>
-  );
-}
-
 // Undefined says that nobody has defined an issue of kamar's own yet.
 export const isUndefined = (issue: BoardIssue) => issue.kind === "kamar" && !issue.task && !issue.defined;
 
@@ -196,16 +187,6 @@ export function Rounds({ n }: { n?: number }) {
   );
 }
 
-export function Took({ seconds }: { seconds?: number }) {
-  if (!seconds) return null;
-  return (
-    <span className={cn(bit, "tabular-nums")} title={t("board.took")}>
-      <Timer />
-      {took(seconds)}
-    </span>
-  );
-}
-
 export function Alone({ issue }: { issue: BoardIssue }) {
   if (issue.starts !== "alone") return null;
   return (
@@ -231,8 +212,18 @@ export function hintOf(p: Placed): string | undefined {
   return (p.column === "ended" && p.card.kind === "failed" && whyText(p.card.why)) || undefined;
 }
 
+// Asks says that a work halfway waits for the user, who answers it in the inbox.
+export function Asks({ wait }: { wait: BoardWait }) {
+  if (!asks(wait)) return null;
+  return (
+    <span className="shrink-0 rounded-app-badge bg-app-amber-soft px-1.5 py-px font-medium text-app-amber text-app-xs" data-asks={wait.kind}>
+      {t(wait.kind === "secret" ? "frame.state.key" : "frame.state.asks")}
+    </span>
+  );
+}
+
 // noneTakes is why no computer takes a task that any may run.
-export const noneTakes = (work: BoardWork) => (work.machine === "any" && anyWaits.find((w) => w === work.waits)) || undefined;
+const noneTakes = (work: BoardWork) => (work.machine === "any" && anyWaits.find((w) => w === work.waits)) || undefined;
 
 export function QueuedFor({ work, className }: { work: BoardWork; className?: string }) {
   const none = noneTakes(work);
@@ -261,8 +252,8 @@ const tools: Record<string, [LucideIcon, Key]> = {
 const phaseIcons: Record<Phase, LucideIcon> = { setup: LoaderCircle, work: Cog, gates: FlaskConical, try: Terminal, review: ShieldCheck };
 
 // Doing is what a task does now: the last tool its agent used, from the events, or from the board until one comes. While
-// no agent works, as with the checks, it is its phase.
-export function Doing({ work, className }: { work: BoardWork; className?: string }) {
+// no agent works, as with the checks, it is its phase. With bare it has no icon, as beside that of its state.
+export function Doing({ work, className, bare }: { work: BoardWork; className?: string; bare?: boolean }) {
   const parts = useAgentParts(work.task || "");
   const phase = work.phase || "setup";
   const last = phase === "gates" ? undefined : (parts.findLast((p) => p.kind === "tool") ?? work.doing);
@@ -272,8 +263,8 @@ export function Doing({ work, className }: { work: BoardWork; className?: string
   return (
     <span className={cn("flex min-w-0 items-center overflow-hidden", className)} data-doing="">
       <span className="flex min-w-0 animate-app-up items-center gap-1.5 motion-reduce:animate-none" key={idle || says + (last?.detail || "")}>
-        <Icon className="size-3 shrink-0 text-app-on" />
-        <span className="shrink-0 font-medium">{idle || says}</span>
+        {!bare && <Icon className="size-3 shrink-0 text-app-on" />}
+        <span className="shrink-0">{idle || says}</span>
         {!idle && last?.detail && <span className="min-w-0 truncate font-mono text-app-mut">{last.detail}</span>}
       </span>
     </span>
@@ -303,7 +294,9 @@ const colors: Record<BoardEnded["kind"], string> = {
   done: "text-app-green",
 };
 
-export function EndedAs({ kind }: { kind: BoardEnded["kind"] }) {
+// EndedAs is how a work ended, or with doing what is being done about it.
+export function EndedAs({ kind, doing }: { kind: BoardEnded["kind"]; doing?: string }) {
+  if (doing) return <span className="min-w-0 truncate">{doing}</span>;
   const says: Key = kind === "closed" || kind === "merged" ? `board.${kind}` : `frame.state.${kind}`;
   return <span className={cn("min-w-0 truncate font-medium", colors[kind])}>{t(says)}</span>;
 }
@@ -314,7 +307,16 @@ const units = { minute: unit("minute", "short"), hour: unit("hour", "short"), da
 
 const now = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(0, "second");
 
-// ago is how long since then, as "now", "24 min", "3 h" and "2 days".
+// Ago is how long since then, as "now", "24 min", "3 h" and "2 days".
+export function Ago({ when }: { when?: string }) {
+  if (!when) return null;
+  return (
+    <time className="shrink-0 whitespace-nowrap tabular-nums" dateTime={when} title={at(when)}>
+      {ago(when)}
+    </time>
+  );
+}
+
 function ago(when: string): string {
   const minutes = Math.max(0, (Date.now() - new Date(when).getTime()) / 60_000);
   if (minutes < 0.5) return now;
@@ -333,10 +335,8 @@ export function EndedAt({ when }: { when?: string }) {
   );
 }
 
-export function WaitsSince({ wait }: { wait: BoardWait }) {
-  return wait.since ? (
-    <time className="shrink-0 tabular-nums" dateTime={wait.since} title={at(wait.since)}>
-      {ago(wait.since)}
-    </time>
-  ) : null;
+// Lasts is how long something has been running, to the minute.
+export function Lasts({ since }: { since?: string }) {
+  useTick(!!since);
+  return <Ago when={since} />;
 }

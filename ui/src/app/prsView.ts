@@ -117,12 +117,20 @@ export function standingOfRow(r: PrRow): Standing {
 // actionsOfRow are what the menu of a row has: only what can be done.
 export function actionsOfRow(r: PrRow): Action[] {
   const out: Action[] = [];
-  if (r.pull && (r.state === "open" || r.state === "draft") && !r.task_state && !r.auto)
+  if (r.pull && (r.state === "open" || r.state === "draft") && !r.task_state && (!r.auto || r.waits_turn))
     out.push({
       does: "merge",
-      label: "detail.merge",
+      label: r.auto ? "prs.turn.next" : "detail.merge",
       run: () =>
-        landFrom({ pull: r.pull!, title: r.title, sha: r.head_sha, high: r.risk === "high", unsure: r.red || (!!r.checks && r.checks.passed < r.checks.of), pending: r.pending }),
+        landFrom({
+          pull: r.pull!,
+          title: r.title,
+          sha: r.head_sha,
+          high: r.risk === "high",
+          unsure: r.red || (!!r.checks && r.checks.passed < r.checks.of),
+          pending: r.pending,
+          turn: r.waits_turn,
+        }),
     });
   if (r.pull && r.auto && !r.task_state) out.push({ does: "hold", label: "prs.hold", run: () => hold({ pull: r.pull!, title: r.title }) });
   if (r.url) out.push({ does: "github", label: "prs.github", run: () => window.open(r.url, "_blank", "noopener") });

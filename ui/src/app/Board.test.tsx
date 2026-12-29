@@ -85,7 +85,7 @@ const board: Board = {
   ],
   ended: [
     { ...shop, task: "e1", title: "One PDF a quarter", kind: "production", state: "done", ended: new Date().toISOString(), worked: 2280 },
-    { ...blog, task: "e2", title: "Stock from the warehouse", kind: "failed", state: "needs_human", ended: ago(4000), why: "It reads 100 an hour", can_go_on: true },
+    { ...blog, task: "e2", title: "Stock from the warehouse", kind: "failed", state: "needs_human", ended: ago(0), why: "It reads 100 an hour", can_go_on: true },
   ],
   ended_yesterday: 30,
   yesterday_by: { shop: 21, blog: 9 },
@@ -133,7 +133,8 @@ beforeEach(() => {
     return answer ? Response.json(answer) : new Promise(() => {});
   });
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void (copied = text) } });
-  history.replaceState(null, "", "/");
+  history.replaceState(null, "", "/board");
+  localStorage.setItem("kamar.board.view", "columns");
 });
 
 afterEach(async () => {
@@ -198,33 +199,30 @@ function hold() {
 
 test("the board shows its columns with all a card says", async () => {
   await open();
-  expect([...document.querySelectorAll("[data-board-column]")].map((c) => (c as HTMLElement).dataset.boardColumn)).toEqual(["ideas", "issues", "working", "waiting", "ended"]);
+  expect([...document.querySelectorAll("[data-board-column]")].map((c) => (c as HTMLElement).dataset.boardColumn)).toEqual(["ideas", "issues", "working", "ended"]);
   expect(cards("issues")).toEqual(["i1", "i2", "acme/blog#57"]);
-  expect(cards("working")).toEqual(["r1", "q1"]);
-  expect(cards("waiting")).toEqual(["w1", "w2", "w3", "p1"]);
+  // What asks is under way too, and the rest of what waits is in the inbox, as is what did not work out before today.
+  expect(cards("working")).toEqual(["r1", "w1", "w2", "q1"]);
   expect(cards("ended")).toEqual(["e1", "e2"]);
-  expect($('[data-slot="board-summary"]')?.textContent).toBe("1 running · 4 wait for you");
-  for (const words of ["SHO-4", "Coupons that expire", "prices", "Ready"]) expect(card("i1").textContent).toContain(words);
+  expect($('[data-slot="board-summary"]')?.textContent).toBe("1 running · 1 queued");
+  for (const words of ["SHO-4", "Coupons that expire", "prices"]) expect(card("i1").textContent).toContain(words);
   expect(card("i2").textContent).toContain("Behind another");
   expect(card("acme/blog#57").textContent).toContain("#57");
-  for (const words of ["shop", "SHO-2", "18:0", "Edits", "search/like.ts", "Build", "round 2", "+140", "−9", "Server"]) expect(card("r1").textContent).toContain(words);
+  for (const words of ["shop", "SHO-2", "18 min", "Edits", "search/like.ts", "+140", "−9"]) expect(card("r1").textContent).toContain(words);
   expect(card("r1").querySelector("[data-steps]")?.getAttribute("aria-label")).toBe("Phase 2 of 5: Build");
   expect(card("q1").textContent).toContain("Waits for a slot on desk");
-  expect(card("w1").textContent).toContain("Who hears first?");
-  expect(card("w1").textContent).toContain("recommended");
-  for (const words of ["2 rounds", "+240", "−20"]) expect(card("p1").textContent).toContain(words);
-  expect(card("p1").querySelector("img")?.getAttribute("src")).toBe("/api/tasks/p1/evidence/2/cart.png");
-  expect(card("p1").querySelector('[data-risk="medium"]')?.getAttribute("aria-label")).toBe("Medium risk");
-  for (const words of ["In production", "38 min"]) expect(card("e1").textContent).toContain(words);
+  for (const words of ["Waiting list", "Asks you"]) expect(card("w1").textContent).toContain(words);
+  expect(card("w1").querySelector("a")?.getAttribute("href")).toBe("/?work=w1&in=waiting");
+  expect(card("e1").textContent).toContain("In production");
   expect(card("e2").textContent).toContain("Did not work out");
   expect(card("e2").title).toBe("It reads 100 an hour");
   expect(card("i2").title).toBe("Starts once this ends: Search with typos");
-  expect(card("e2").querySelector("time")?.textContent).toBe("3 days");
+  expect(card("e2").querySelector("time")?.textContent).toMatch(/^\d+:\d\d/);
   expect(card("w1").querySelector("time")?.textContent).toBe("24 min");
   expect(card("w2").querySelector("time")?.textContent).toBe("now");
 });
 
-test("a title and a question show without marks, and with the names they have whole", async () => {
+test("a title shows without marks, and with the names it has whole", async () => {
   const [ci, reads] = ["Fix the CI of `main` in **shop**", "Read KAMAR_RELEASE_TEST_TOKEN from task_replies"];
   answers["/board"] = {
     ...board,
@@ -232,11 +230,10 @@ test("a title and a question show without marks, and with the names they have wh
       { ...board.working[0], title: ci },
       { ...board.working[1], title: reads },
     ],
-    waiting: [{ ...board.waiting[0], question: "Keep `task_replies` as it is?" }],
   };
   await open();
   const title = (id: string) => card(id).querySelector("[data-title]")?.textContent;
-  expect([title("r1"), title("q1"), title("w1")]).toEqual(["Fix the CI of main in shop", reads, "Keep task_replies as it is?"]);
+  expect([title("r1"), title("q1")]).toEqual(["Fix the CI of main in shop", reads]);
 });
 
 test("what the menu of a card opens and says has its title without marks", async () => {
@@ -245,7 +242,6 @@ test("what the menu of a card opens and says has its title without marks", async
     ...board,
     issues: board.issues.map((i) => ({ ...i, title: marks })),
     working: board.working.map((w) => ({ ...w, title: marks })),
-    waiting: board.waiting.map((w) => (w.task === "w1" ? { ...w, title: marks, options: [{ option: 1, label: "Keep `main`" }] } : w)),
     ended: board.ended.map((e) => ({ ...e, title: marks })),
   };
   answers["/tasks/r1"] = { id: "r1", state: "running", task: marks, repo: "acme/shop" };
@@ -266,8 +262,6 @@ test("what the menu of a card opens and says has its title without marks", async
   expect(says()).toEqual([true, false]);
   await choose("e2", "again");
   expect(says()).toEqual([true, false]);
-  await click(card("w1").querySelector('[data-option="1"]'));
-  expect([said().includes("Keep main"), said().includes("`")]).toEqual([true, false]);
 });
 
 test("a card says what its agent does as the events come, and its phase while no agent works", async () => {
@@ -284,11 +278,12 @@ test("the list says the same, and the project of the bar filters both", async ()
   await open();
   await click(button("List"));
   expect($("[data-board]")?.dataset.board).toBe("list");
-  expect([...document.querySelectorAll("[data-card]")]).toHaveLength(11);
-  for (const words of ["Search with typos", "Edits", "SHO-2", "Build", "round 2", "+140", "Server"]) expect(card("r1").textContent).toContain(words);
+  expect([...document.querySelectorAll<HTMLElement>("[data-card]")].map((c) => c.dataset.card)).toEqual(["r1", "w1", "w2", "q1", "i1", "i2", "acme/blog#57", "e1", "e2"]);
+  for (const words of ["Search with typos", "Edits", "SHO-2", "+140"]) expect(card("r1").textContent).toContain(words);
+  expect(card("r1").querySelector("[data-steps]")?.getAttribute("aria-label")).toBe("Phase 2 of 5: Build");
   expect(await menuOf("r1")).toEqual(["open", "move", "link", "stop"]);
   await click($('[data-project="shop"]'));
-  expect([...document.querySelectorAll<HTMLElement>("[data-card]")].map((c) => c.dataset.card)).toEqual(["e1", "w1", "p1", "r1", "i1"]);
+  expect([...document.querySelectorAll<HTMLElement>("[data-card]")].map((c) => c.dataset.card)).toEqual(["r1", "w1", "i1", "e1"]);
   await click(button("Columns"));
   expect(cards("issues")).toEqual(["i1"]);
   expect($('[data-slot="yesterday"]')?.textContent).toBe("21 finished yesterday");
@@ -299,13 +294,13 @@ test("an issue dragged to Running starts at once, and goes back with the reason 
   const answer = hold();
   expect(await drag("i1", "working")).toBe(true);
   expect(cards("issues")).toEqual(["i2", "acme/blog#57"]);
-  expect(cards("working")).toEqual(["r1", "q1", "i1"]);
+  expect(cards("working")).toEqual(["r1", "w1", "w2", "q1", "i1"]);
   expect(sent).toEqual([{ path: "/tasks/i1/start", body: {} }]);
   refuse = "the plan is over";
   await answer();
   await settle();
   expect(cards("issues")).toEqual(["i1", "i2", "acme/blog#57"]);
-  expect(cards("working")).toEqual(["r1", "q1"]);
+  expect(cards("working")).toEqual(["r1", "w1", "w2", "q1"]);
   expect(alerts()).toContain("the plan is over");
 });
 
@@ -323,7 +318,7 @@ test("an issue with no task yet starts from its menu, or stays when kamar refuse
   await open();
   const answer = hold();
   await choose("acme/blog#57", "start");
-  expect(cards("working")).toEqual(["r1", "q1", "acme/blog#57"]);
+  expect(cards("working")).toEqual(["r1", "w1", "w2", "q1", "acme/blog#57"]);
   expect(sent).toEqual([{ path: "/issues/take", body: { ref: "acme/blog#57", kind: "github", repo: "acme/blog", start: true } }]);
   refuse = "the issue is closed";
   await answer();
@@ -332,68 +327,12 @@ test("an issue with no task yet starts from its menu, or stays when kamar refuse
   expect(alerts()).toContain("the issue is closed");
 });
 
-test("a question answered leaves its column at once, comes back when undone, and is sent once there is no undoing it", async () => {
-  await open();
-  vi.useFakeTimers();
-  const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
-  await click(card("w1").querySelector('[data-option="2"]'));
-  expect(cards("waiting")).toEqual(["w2", "w3", "p1"]);
-  expect(cards("working")).toEqual(["r1", "q1", "w1"]);
-  expect($('[data-page="board"]')?.textContent).toContain("3");
-  await click(button("Undo"));
-  await wait(6_000);
-  expect(cards("waiting")).toEqual(["w1", "w2", "w3", "p1"]);
-  expect($('[data-page="board"]')?.textContent).toContain("4");
-  expect(sent).toEqual([]);
-
-  await click(card("w1").querySelector('[data-option="1"]'));
-  await wait(4_000);
-  expect(sent).toEqual([]);
-  answers["/board"] = { ...board, waiting: board.waiting.slice(1) };
-  await wait(2_000);
-  expect(sent).toEqual([{ path: "/tasks/w1/answer", body: { option: 1 } }]);
-  expect(cards("waiting")).toEqual(["w2", "w3", "p1"]);
-});
-
-test("a question kamar does not take the answer of comes back, with what was written", async () => {
-  await open();
-  vi.useFakeTimers();
-  const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
-  refuse = "the task is gone";
-  await click(card("w1").querySelector('[data-option="1"]'));
-  await wait(5_100);
-  expect(sent).toHaveLength(1);
-  expect(cards("waiting")).toContain("w1");
-  expect(alerts()).toContain("the task is gone");
-
-  const { setDraft } = await import("~/data/drafts");
-  await act(async () => setDraft("w2", "Blue"));
-  await act(async () => card("w2").querySelector("form")!.requestSubmit());
-  expect(cards("waiting")).not.toContain("w2");
-  await wait(5_100);
-  expect(sent[1]).toEqual({ path: "/tasks/w2/answer", body: { answer: "Blue" } });
-  expect(card("w2").querySelector("input")?.value).toBe("Blue");
-});
-
-test("a task that asks whether to start starts from its card, or comes back", async () => {
-  await open();
-  const answer = hold();
-  await click(card("w3").querySelector("button"));
-  expect(cards("working")).toContain("w3");
-  expect(sent).toEqual([{ path: "/tasks/w3/start", body: {} }]);
-  refuse = "no room";
-  await answer();
-  await settle();
-  expect(cards("waiting")).toContain("w3");
-  expect(alerts()).toContain("no room");
-});
-
 test("one that did not work out goes on at once, or stays with the reason", async () => {
   await open();
   const answer = hold();
   await choose("e2", "again");
   expect(cards("ended")).toEqual(["e1"]);
-  expect(cards("working")).toEqual(["r1", "q1", "e2"]);
+  expect(cards("working")).toEqual(["r1", "w1", "w2", "q1", "e2"]);
   expect(sent[0].path).toBe("/tasks/e2/answer");
   expect((sent[0].body as { answer: string }).answer).toContain("Try it again");
   refuse = "its worktree is gone";
@@ -434,11 +373,11 @@ test("stopping a task and taking one out of the queue show at once, or go back",
   await choose("q1", "stop");
   await click($("[data-deed=stop-sure]"));
   expect(sent[1].path).toBe("/tasks/q1/cancel");
-  expect(cards("working")).toEqual(["r1"]);
+  expect(cards("working")).toEqual(["r1", "w1", "w2"]);
   refuse = "it just started";
   await answer();
   await settle();
-  expect(cards("working")).toEqual(["r1", "q1"]);
+  expect(cards("working")).toEqual(["r1", "w1", "w2", "q1"]);
 });
 
 test("one of the queue has no dashes while it is open, under the edge of the one chosen", async () => {
@@ -473,37 +412,13 @@ test("the menu has only what can be done with each card", async () => {
   expect(await menuOf("i2")).toEqual(["open", "first", "move", "link", "drop"]);
   expect(await menuOf("acme/blog#57")).toEqual(["open", "start", "link"]);
   expect(await menuOf("r1")).toEqual(["open", "move", "link", "stop"]);
-  expect(await menuOf("p1")).toEqual(["open", "merge", "link"]);
   expect(await menuOf("e1")).toEqual(["open", "link"]);
-  expect(await menuOf("e2")).toEqual(["open", "again", "move", "link"]);
+  expect(await menuOf("e2")).toEqual(["open", "again", "move", "link", "leave"]);
   await choose("e1", "link");
   await settle();
-  expect(copied).toBe(location.origin + "/?work=e1&in=ended");
-  await click(card("p1").querySelector("a"));
-  expect(location.pathname + location.search).toBe("/?work=p1&in=waiting");
-});
-
-const inBar = () => $('[data-page="pulls"] [title]')?.textContent;
-
-test("a pull request is merged from its card's menu, and comes back with the reason when it cannot be", async () => {
-  await open();
-  const answer = hold();
-  refuse = "GitHub is down";
-  await choose("p1", "merge");
-  expect(sent).toEqual([{ path: "/pulls/acme/shop/214/act", body: { action: "land", method: "squash", sha: "abc" } }]);
-  expect(cards("waiting")).not.toContain("p1");
-  expect(inBar()).toBeFalsy();
-  await answer();
-  await settle();
-  expect(cards("waiting")).toContain("p1");
-  expect(inBar()).toBe("1");
-  expect(alerts()).toContain("GitHub is down");
-
-  refuse = "";
-  delete answers["/board"];
-  await choose("p1", "merge");
-  await settle();
-  expect(cards("waiting")).not.toContain("p1");
+  expect(copied).toBe(location.origin + "/board?work=e1&in=ended");
+  await click(card("w1").querySelector("a"));
+  expect(location.pathname + location.search).toBe("/?work=w1&in=waiting");
 });
 
 test("one that waits for a paused computer says so", async () => {
@@ -525,111 +440,49 @@ test.each([
   expect(said.className).not.toContain("truncate");
   const { es } = await import("~/strings/board");
   expect(es[`board.queued.any.${waits}`]).toBe(inSpanish);
-  // In a row the words name the computers already, and the room is for its title.
   await click(button("List"));
   expect(card("q1").textContent).toContain(words);
-  expect(card("q1").querySelector(".sr-only")!.textContent).toBe("Any computer");
 });
 
-test("one left to go in on its own waits for nobody on the board, and can be taken off from its menu", async () => {
-  await open();
-  const waits = () => column("waiting").querySelector("header")!.textContent;
-  const bar = () => document.querySelector('[data-page="board"]')!.textContent;
-  expect(waits()).toContain("4");
+test("one left to go in on its own is under way on the board, out of the inbox, and can be taken off from its menu", async () => {
   const one = board.waiting.find((w) => w.pull)!;
-  const left = { ...board, waiting: board.waiting.map((w) => (w === one ? { ...w, pull: { ...w.pull!, auto: "user" as const } } : w)) };
-  answers["/board"] = left;
-  answers["/frame"] = { ...frame, waiting: 3, pulls: 1 };
-  vi.stubGlobal(
-    "fetch",
-    ((ask) => async (url: string, init?: RequestInit) => (url.endsWith("/act") && !String(init?.body).includes("hold") ? Response.json({ done: "waits" }) : ask(url, init)))(fetch),
-  );
-  await choose("p1", "merge");
-  await settle(20);
+  answers["/board"] = { ...board, waiting: board.waiting.map((w) => (w === one ? { ...w, pull: { ...w.pull!, auto: "user" as const } } : w)) };
+  await open();
+  const inbox = () => document.querySelector('[data-page="inbox"]')!.textContent;
+  expect(cards("working")).toEqual(["r1", "w1", "w2", "q1", "p1"]);
   expect(card("p1").textContent).toContain("Goes in on its own once its checks end");
-  expect(column("waiting").textContent).toContain("kamar goes on with them");
-  expect(waits()).toContain("3");
-  expect(bar()).toContain("3");
+  expect(inbox()).toContain("4");
   expect(await menuOf("p1")).toEqual(["open", "hold", "link"]);
   // In the list it is said beside the title, out of the facts, which have no room for it.
-  await act(async () => $('[title="List"]')!.click());
+  await click(button("List"));
   expect(card("p1").querySelector("h3")!.nextElementSibling!.textContent).toBe("Goes in on its own once its checks end");
   expect(card("p1").querySelector("[data-facts]")!.textContent).not.toContain("Goes in on its own");
-  await act(async () => $('[title="Columns"]')!.click());
   // What the user does shows before kamar answers.
   delete answers["/board"];
   delete answers["/frame"];
   await choose("p1", "hold");
   expect(sent.at(-1)).toEqual({ path: "/pulls/acme/shop/214/act", body: { action: "hold" } });
-  expect(card("p1").textContent).not.toContain("Goes in on its own");
-  expect(waits()).toContain("4");
-  expect(bar()).toContain("4");
+  expect(cards("working")).not.toContain("p1");
+  expect(inbox()).toContain("5");
 });
 
-test("the number of the pull requests stays when one it does not have is merged", async () => {
-  const card = board.waiting.at(-1)!;
-  answers["/board"] = { ...board, waiting: [{ ...card, task: undefined, issue: undefined, pull: { ...card.pull!, author: "dependabot[bot]", counts: undefined } }] };
+test("one that waits for its turn is under way on the board, out of the inbox, and says behind which one", async () => {
+  const waits_turn = { base: "main", behind: 7 };
+  answers["/board"] = { ...board, waiting: board.waiting.map((w) => (w.pull ? { ...w, pull: { ...w.pull, counts: undefined, waits_turn } } : w)) };
+  answers["/frame"] = { ...frame, waiting: 3, pulls: 1 };
   await open();
-  delete answers["/board"];
-  delete answers["/frame"];
-  await choose("pull:acme/shop#214", "merge");
-  await settle();
-  expect(cards("waiting")).toEqual([]);
-  expect(inBar()).toBe("1");
-});
-
-test("one with a high risk is asked about before it is merged from its card's menu", async () => {
-  const card = board.waiting.at(-1)!;
-  answers["/board"] = { ...board, waiting: [{ ...card, pull: { ...card.pull!, risk: "high" } }] };
-  await open();
-  await choose("p1", "merge");
-  expect(sent).toEqual([]);
-  expect($("[data-confirm]")).toBeTruthy();
-  await click($('[data-deed="sure"]'));
-  await settle();
-  expect(sent).toEqual([{ path: "/pulls/acme/shop/214/act", body: { action: "land", method: "squash", sha: "abc", sure: true } }]);
-});
-
-test("one whose agent cannot go on is not tried again, and its question takes only what does not reach the agent", async () => {
-  const [asks, inWords] = board.waiting;
-  const options = [
-    { option: 1, label: "Go on", does: "go_on" },
-    { option: 2, label: "The first of the list" },
-    { option: 3, label: "Cancel the task", does: "cancel" },
-  ];
-  answers["/board"] = {
-    ...board,
-    waiting: [
-      { ...asks, options, no_agent: true },
-      { ...inWords, no_agent: true },
-    ],
-    ended: [{ ...board.ended[1], can_go_on: undefined }],
-  };
-  await open();
-  expect(await menuOf("e2")).toEqual(["open", "anew", "move", "link"]);
-  const picks = [...card("w1").querySelectorAll<HTMLButtonElement>("[data-option]")];
-  expect(picks.map((b) => b.disabled)).toEqual([true, true, false]);
-  for (const id of ["w1", "w2"]) expect(card(id).textContent).toContain("Its agent cannot go on from where it was");
-  expect(card("w2").querySelector("input")).toBeNull();
-  await click(picks[0]);
-  expect(cards("waiting")).toEqual(["w1", "w2"]);
-  await click(picks[2]);
-  expect(cards("waiting")).toEqual(["w2"]);
-});
-
-test("the decisions of a pull request and the pull request itself are two cards, whatever comes in over them", async () => {
-  const said = vi.spyOn(console, "error").mockImplementation(() => {});
-  const pull = board.waiting[3];
-  const decisions = { ...shop, key: "decisions:acme/shop#214", kind: "decisions" as const, task: "p1", title: "Two decisions of the cart" };
-  answers["/board"] = { ...board, waiting: [decisions, pull] };
-  await open();
-  expect(cards("waiting")).toEqual(["p1", "p1"]);
-  const { apply } = await import("~/data/api");
-  await act(async () => void apply((path, data) => (path === "/board" ? { ...(data as Board), waiting: [board.waiting[0], decisions, pull] } : data)));
-  expect(cards("waiting")).toEqual(["w1", "p1", "p1"]);
-  expect([...column("waiting").querySelectorAll("[data-title]")].map((x) => x.textContent)).toEqual(["Who hears first?", decisions.title, pull.title]);
-  expect(said.mock.calls.filter(([what]) => String(what).includes("same key"))).toEqual([]);
-  said.mockRestore();
+  const says = "It conflicts with main: kamar has its agent bring it up to date in its turn, behind PR 7";
+  expect(cards("working")).toEqual(["r1", "w1", "w2", "q1", "p1"]);
+  expect(document.querySelector('[data-page="inbox"]')!.textContent).toContain("4");
+  expect(card("p1").textContent).toContain(says);
+  expect(await menuOf("p1")).toEqual(["open", "merge", "link"]);
+  await click(button("List"));
+  expect(card("p1").querySelector("h3")!.nextElementSibling!.textContent).toBe(says);
+  // Beside the board its panel names the group it is in, and not that it waits for the user.
+  await click(card("p1").querySelector("a"));
+  const panel = document.querySelector('[data-panel="work"] header')!.textContent;
+  expect(panel).toContain("Running");
+  expect(panel).not.toContain("Waits for you");
 });
 
 test("the link of a card covers all of it but what can be pressed by itself", async () => {
@@ -660,7 +513,7 @@ const option = (words: string) => [...dialog()!.querySelectorAll<HTMLButtonEleme
 test("stopping asks over the board, Escape closes what it asks, and it can be asked again when kamar did not stop it", async () => {
   await open();
   await choose("r1", "stop");
-  expect([location.pathname + location.search, !!dialog()]).toEqual(["/", true]);
+  expect([location.pathname + location.search, !!dialog()]).toEqual(["/board", true]);
   (document.activeElement as HTMLElement).blur();
   await act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
   expect([dialog(), sent]).toEqual([null, []]);
@@ -722,7 +575,7 @@ test("what kamar says as it happens reaches the board that is open, with nothing
   const say = (e: object) => act(async () => streams[0].onmessage!({ data: JSON.stringify(e) }));
   await say({ type: "agent", data: { task: "r1", kind: "tool", tool: "Bash", detail: "pnpm test" } });
   expect(card("r1").querySelector("[data-doing]")?.textContent).toBe("Runspnpm test");
-  answers["/board"] = { ...board, working: [], ended: [{ ...board.working[0], kind: "production", state: "done", ended: new Date().toISOString() }] };
+  answers["/board"] = { ...board, working: [], waiting: [], ended: [{ ...board.working[0], kind: "production", state: "done", ended: new Date().toISOString() }] };
   await say({ type: "changed" });
   for (let i = 0; i < 100 && cards("working").length; i++) await settle(20);
   expect([cards("working"), cards("ended")]).toEqual([[], ["r1"]]);
@@ -742,23 +595,32 @@ test("what finished yesterday leads to that day of the history", async () => {
   expect(location.pathname + location.search).toBe("/tasks?day=yesterday");
 });
 
-test("a phone has a column per screen and opens on what ended, under what waits", async () => {
+test("a phone has the list too, and one button goes to the columns and back", async () => {
   phone = true;
-  const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(390);
+  localStorage.clear();
   await open();
-  expect($("[data-board]")?.dataset.board).toBe("phone");
-  expect($('[aria-selected="true"]')?.dataset.tab).toBe("ended");
-  const scroller = column("ended").parentElement!;
-  expect(scroller.scrollLeft).toBe(4 * 390);
-  expect(cards("ended")).toEqual(["w1", "w2", "w3", "p1", "e1", "e2"]);
-  expect(column("ended").textContent).toContain("4 wait for you");
-  scroller.scrollLeft = 2 * 390;
-  await act(async () => void scroller.dispatchEvent(new Event("scroll", { bubbles: true })));
-  await settle(80);
-  expect($('[aria-selected="true"]')?.dataset.tab).toBe("working");
-  await click($('[data-tab="issues"]'));
-  expect($('[aria-selected="true"]')?.dataset.tab).toBe("issues");
-  width.mockRestore();
+  expect($("[data-board]")?.dataset.board).toBe("list");
+  await click(button("Columns"));
+  expect($("[data-board]")?.dataset.board).toBe("columns");
+  await click(button("List"));
+  expect($("[data-board]")?.dataset.board).toBe("list");
+});
+
+test("a group of the list folds, out of reach of the keyboard, and stays so on this device", async () => {
+  localStorage.clear();
+  await open();
+  const head = (name: string) => column(name).querySelector<HTMLButtonElement>("h2 button")!;
+  const fold = (name: string) => column(name).querySelector<HTMLElement>("[data-fold]")!;
+  expect([head("issues").getAttribute("aria-expanded"), head("issues").textContent]).toEqual(["true", "Issues3"]);
+  await click(head("issues"));
+  expect([head("issues").getAttribute("aria-expanded"), fold("issues").dataset.fold, fold("issues").hasAttribute("inert")]).toEqual(["false", "shut", true]);
+  expect(fold("working").hasAttribute("inert")).toBe(false);
+  await act(async () => root!.unmount());
+  box.remove();
+  await open();
+  expect(head("issues").getAttribute("aria-expanded")).toBe("false");
+  await click(head("issues"));
+  expect(fold("issues").hasAttribute("inert")).toBe(false);
 });
 
 test("a long press opens the menu on a phone", async () => {
@@ -768,7 +630,7 @@ test("a long press opens the menu on a phone", async () => {
   const touch = Object.assign(new Event("touchstart", { bubbles: true }), { touches: [{ clientX: 5, clientY: 5 }] });
   await act(async () => void card("e2").dispatchEvent(touch));
   await act(async () => void (await vi.advanceTimersByTimeAsync(500)));
-  expect([...document.querySelectorAll<HTMLElement>("[data-does]")].map((b) => b.dataset.does)).toEqual(["open", "again", "move", "link"]);
+  expect([...document.querySelectorAll<HTMLElement>("[data-does]")].map((b) => b.dataset.does)).toEqual(["open", "again", "move", "link", "leave"]);
 });
 
 test("the menu of a long press stays when the list moves under the finger, and closes with a touch elsewhere", async () => {
@@ -793,10 +655,10 @@ test("a long column draws more as the user goes down it, with no button", async 
   answers["/board"] = { ...board, ended: Array.from({ length: 130 }, (_, i) => ({ ...board.ended[0], task: "n" + i })) };
   const height = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(4_000);
   await open();
-  expect(cards("ended")).toHaveLength(40);
+  expect(cards("ended")).toHaveLength(60);
   expect($('[data-slot="yesterday"]')).toBeNull();
   const scroller = $('[data-scrolls="ended"]')!;
-  for (const n of [80, 120, 130]) {
+  for (const n of [120, 130]) {
     scroller.scrollTop = 3_500;
     // What it adds makes it longer, so its end is out of sight again.
     await act(async () => {
@@ -825,13 +687,12 @@ test("an empty board says so in each column, and why the issues could not be rea
     ideas: "No ideas",
     issues: "No issues",
     working: "Nothing running",
-    waiting: "Nothing waits for you",
     ended: "Nothing has finished today",
   }))
     expect(column(name).textContent).toContain(words);
   expect(column("issues").textContent).toContain("The issues of GitHub could not be read: bad token");
   // With nothing running, the header does not count it.
-  expect($('[data-slot="board-summary"]')?.textContent).toBe("Nothing waits for you");
+  expect($('[data-slot="board-summary"]')?.textContent).toBe("Nothing running");
 });
 
 test("the board opens whole with what the device kept, before kamar answers", async () => {
@@ -846,5 +707,5 @@ test("the board opens whole with what the device kept, before kamar answers", as
 
   vi.stubGlobal("fetch", () => new Promise(() => {}));
   await open();
-  expect([cards("working"), cards("waiting"), cards("ended")].map((c) => c.length)).toEqual([6, 6, 30]);
+  expect([cards("working"), cards("ended")].map((c) => c.length)).toEqual([12, 30]);
 });

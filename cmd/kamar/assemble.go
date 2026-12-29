@@ -117,6 +117,5 @@ func (k *kamar) local(cfg *config.Live) (*api.Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	st.GitHub = githubAccess()
 	return k.apps(cfg, k.exec(cfg, factory.Factory{}), st), nil
 }

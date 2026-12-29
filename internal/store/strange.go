@@ -86,13 +86,16 @@ const (
 	// ItemNote writes a note in the user's brain: a new one on a shelf, or over a note it names by its path.
 	ItemNote = "note"
 	// ItemIssue creates an issue the report of the task Target proposes, with Title, Body and Labels: on GitHub, in Repo,
-	// when it is set, and in Linear, in Team, otherwise.
+	// when it is set, and in Linear, in Team, otherwise. Or one in Linear that fixes a defect of the code that task ran
+	// into, with Shelf, Path and Note of the note that works around it: kamar keeps that note only once the user approves
+	// the issue.
 	ItemIssue = "issue"
 )
 
 // Item is one thing a proposal asks for: a task on a repository of kamar.yaml, by its owner/name and its source,
-// made for a Linear issue when Issue is set, or stopping or publishing the task Target. Once decided, Kept says
-// whether the user kept it, Outcome what came of it, and TaskID the task it queued.
+// made for a Linear issue when Issue is set, or stopping or publishing the task Target. On a note, Issue is the one the
+// user approved that fixes what it works around, until which it is kept. Once decided, Kept says whether the user kept
+// it, Outcome what came of it, and TaskID the task it queued.
 type Item struct {
 	Kind    string `json:"kind"`
 	Repo    string `json:"repo,omitempty"`
@@ -128,13 +131,21 @@ type Item struct {
 	// Given, on a note a task learned, is the version of the brain the task had been given, when kamar kept it: what the
 	// user says of a note while this waits is news to it.
 	Given int64 `json:"given,omitempty"`
+	// NoIssue, on a note, says the user turned down the issue that would fix what it works around, so that the note is
+	// judged on its own.
+	NoIssue bool `json:"no_issue,omitempty"`
 	// Title, Body, Team and Labels are an issue's: its title, its text in Markdown, the key of its Linear team and the
-	// names of its labels. URL is the issue kamar created, once approved.
+	// names of its labels. Files are those the defect it fixes was found in, with or without a note that cites them. URL is
+	// the issue kamar created, once approved.
 	Title  string   `json:"title,omitempty"`
 	Body   string   `json:"body,omitempty"`
 	Team   string   `json:"team,omitempty"`
 	Labels []string `json:"labels,omitempty"`
+	Files  []string `json:"files,omitempty"`
 	URL    string   `json:"url,omitempty"`
+	// Reported, on an issue, says the report of its task, Target, proposes it, and not what the task learned: the next
+	// report of that task takes its place.
+	Reported bool `json:"reported,omitempty"`
 	// Public says anyone will be able to read the issue where it is created, and Made how creating it goes, once approved.
 	Public bool       `json:"public,omitempty"`
 	Made   *IssueMade `json:"made,omitempty"`
@@ -146,12 +157,12 @@ const (
 	IssueCreating = "creating"
 	IssueCreated  = "created"
 	IssueFailed   = "failed"
-	// IssueUnsure is one whose answer was lost: it may be there, so only the user has kamar create it again.
+	// IssueUnsure is one whose answer was lost: it may be there, so only the user has kamar try it again.
 	IssueUnsure = "unsure"
 )
 
-// Why an issue was not created, for the app to say it in the user's language: with IssueRefused, Detail is what Linear or
-// GitHub said.
+// Why an issue was not created, or why kamar could not look for one that is unsure, for the app to say it in the user's
+// language: with IssueRefused, Detail is what Linear or GitHub said.
 const (
 	IssueNoTeam   = "no_team"
 	IssueNoLinear = "no_linear"
@@ -173,6 +184,8 @@ type IssueMade struct {
 	Why     string   `json:"why,omitempty"`
 	Detail  string   `json:"detail,omitempty"`
 	Missing []string `json:"missing,omitempty"`
+	// Maybe says an answer about it was lost, so kamar looks for it before it creates it.
+	Maybe bool `json:"maybe,omitempty"`
 }
 
 // Proposal is work Strange proposes in a conversation, which runs only once the user approves it. Task is the task
@@ -679,6 +692,11 @@ func (s *Store) GetProposal(id string) (Proposal, error) {
 func (s *Store) Proposals(conversation string, pendingOnly bool, limit int) ([]Proposal, error) {
 	return many(s.read, `SELECT `+proposalColumns+` FROM proposals WHERE (? = '' OR conversation = ?) AND (? = 0 OR state = ?)
 		ORDER BY created_at DESC, rowid DESC LIMIT ?`, scanProposal, conversation, conversation, pendingOnly, Pending, limit)
+}
+
+// ProposalsDecidedSince are the proposals settled from since on, the latest first.
+func (s *Store) ProposalsDecidedSince(since time.Time) ([]Proposal, error) {
+	return many(s.read, `SELECT `+proposalColumns+` FROM proposals WHERE decided_at >= ? ORDER BY decided_at DESC, rowid DESC`, scanProposal, fromStamp(since))
 }
 
 // Decide settles a pending proposal as approved or rejected, so that only one decision ever takes it.

@@ -309,6 +309,7 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/tasks/{id}/messages", s.taskMessages)
 	paired("POST /api/tasks/{id}/cancel", s.tool("cancel_task", pathAndMaybe("id")))
 	paired("POST /api/tasks/{id}/start", s.tool("start_task", pathAnd("id")))
+	paired("POST /api/tasks/{id}/unqueue", s.tool("unqueue_task", path("id")))
 	paired("POST /api/tasks/{id}/machine", s.tool("set_machine", pathAnd("id")))
 	paired("POST /api/tasks/{id}/start-mode", s.tool("set_start", pathAnd("id")))
 	paired("GET /api/autostart", s.autostartNow)
@@ -816,7 +817,7 @@ func (s *Server) toolAs(who caller, name string, args func(*http.Request) (map[s
 		switch {
 		case errors.Is(err, store.ErrNotFound) || errors.Is(err, mcp.ErrUnknownTool):
 			fail(w, http.StatusNotFound, err)
-		case errors.As(err, new(store.HeldError)):
+		case errors.As(err, new(store.HeldError)) || errors.Is(err, store.ErrStarted):
 			fail(w, http.StatusConflict, err)
 		case err != nil:
 			fail(w, http.StatusBadRequest, err)
