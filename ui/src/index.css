@@ -386,9 +386,3 @@
 ::view-transition-new(root) {
   animation-duration: 180ms;
 }
-
-[data-found] {
-  border-radius: var(--radius-lg);
-  background-color: color-mix(in oklab, var(--color-info) 10%, transparent);
-  transition: background-color 0.6s;
-}

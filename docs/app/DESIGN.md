@@ -521,8 +521,8 @@ again.
 - A corrected note says under its title "You corrected it on December 3", which unfolds what was said, with "Undo".
 - "Forget it" takes the note out without asking, with "Forgotten" and "Undo" for five seconds, and the panel closes or goes
   back to what was under it. Nothing says that the agents no longer have it: until those seconds pass, they do.
-- "Teach it something", at the right of the title, opens a panel with a field and "What it is about": "About you" or a
-  project, the one of the bar at first. It and the panel of an idea are never open at once. Saved, the note opens in its place,
+- "Teach it something", at the right of the title and only "Teach" on a phone, where the graph has its button beside it,
+  opens a panel with a field and "What it is about": "About you" or a project, the one of the bar at first. It and the panel of an idea are never open at once. Saved, the note opens in its place,
   as it was written, with its first sentence as its title. Until an agent puts it in order it says how that goes, in the words
   of a correction. If kamar already had a note of the same, the panel passes to that one, corrected, which becomes a
   preference if it was of a type no work starts with. About the user, only their preferences take something in: what else

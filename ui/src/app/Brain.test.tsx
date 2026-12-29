@@ -668,6 +668,7 @@ test("on a phone the folders take the screen, the graph has its button and a not
   expect($('[data-pop] [data-page="brain"]')!.getAttribute("href")).toBe("/brain");
   await key("Escape");
   // The folders take the screen, and the graph has its button at the top.
+  expect([$("[data-teach]")!.textContent, $("[data-teach]")!.getAttribute("aria-label")]).toEqual(["Teach", "Teach it something"]);
   expect([rows().length, graph()]).toEqual([5, "hidden"]);
   await click($("[data-graph-button]"));
   expect([graph(), $("[data-graph]")!.dataset.graph]).toEqual(["whole", "5"]);

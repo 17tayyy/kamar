@@ -104,11 +104,13 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
   "url=/brain?work=note:projects/demo/locale-falls-back.md" "click=[data-graph-all]" "gone=[data-panel=work]" "wait=[data-graph-side=whole]"`. Reloaded, the folder is still unfolded.
 - **The short names.** The agents' double names each note after the first three words of its sentence, a minute after they are pushed at most:
   until then `[data-row]` begins as its sentence. `$V api GET /brain/vault` has `short` in each item.
-- **The sizes.** `VK_SIZE=1500x900`, the three parts; `1100x800`, `"click=[data-row] >> nth=0" "wait=[data-graph-side=hidden]" "click=[data-graph-button]"
+- **The sizes.** `VK_SIZE=1500x900`, the three parts; `1100x800`, `"click=[data-row] >> nth=0" "gone=canvas[data-graph-ready]" "click=[data-graph-button]"
   "wait=[data-graph-side=beside]"`; and `390x844` with `VK_TOUCH=1`, `"click=[data-graph-button]" "wait=canvas[data-graph-ready]"`.
-- **A large brain.** 1,500 notes and 3,000 links, pushed as above in uploads of a few hundred: from the click on `[data-page=brain]`
-  to `canvas[data-graph-ready]` there is less than a second, and dragging the canvas with the mouse, with the time of each
-  `requestAnimationFrame` written down meanwhile, goes at 50 frames a second or more.
+- **A large brain.** 1,500 notes and 3,000 links. Pushed, most stay out, for the checks of the brain want sources, links to notes that
+  exist and a subject of its own in each: write them in the `brain_files` and `brain_history` of `$RUN/server/data/kamar.db`, as
+  `internal/api/brainspeed_test.go` does. From the click on `[data-page=brain]` to `canvas[data-graph-ready]` there is less than a
+  second, and so from loading `/brain`, also while the notes are being named; and dragging the canvas with the mouse, with the time
+  of each `requestAnimationFrame` written down meanwhile, goes at 50 frames a second or more.
 - **How it stands.** `"click=[data-brain-health]" "wait=[data-brain-health-page]"`, with `[data-sound]`, its `[data-value]`,
   `[data-checked]` and `[data-failed]`; `[data-fixed] [data-row="<path>"]`; `[data-librarian]`, its `[data-when]`,
   `[data-run=<when>]` and `[data-undo]`; `[data-skill=<name>]` and `[data-skill-text]`. `"click=[data-check]"`, then leave with

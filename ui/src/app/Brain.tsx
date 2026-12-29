@@ -461,13 +461,14 @@ export function BrainTop() {
         </button>
       )}
       <button
+        aria-label={t("knows.teach")}
         className={cn(plainButton, "relative h-7 shrink-0 px-2.5 text-app after:absolute after:-inset-1 phone:h-9! phone:px-2.5", focus)}
         data-teach=""
         onClick={() => note("teach")}
         type="button"
       >
         <Plus className="phone:hidden" />
-        {t("knows.teach")}
+        {t(phone ? "knows.teach.short" : "knows.teach")}
       </button>
     </span>
   );
