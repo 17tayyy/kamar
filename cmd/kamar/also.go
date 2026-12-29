@@ -96,12 +96,13 @@ func holdRemotes(ctx context.Context, brain string, wait time.Duration, commits 
 	if err != nil {
 		return h
 	}
-	old, _ := os.ReadFile(filepath.Join(brain, memory.RemotesFile))
+	// Without the brain, what a run that was cut left out is still to be put back, before wong reads the file.
 	if cut, err := os.ReadFile(saved); err == nil {
-		if whole, err := memory.KeepAlso(old, cut); err == nil {
-			old = whole
+		if err := putAlsoBack(brain, cut); err != nil {
+			fmt.Fprintln(os.Stderr, "kamar:", err)
 		}
 	}
+	old, _ := os.ReadFile(filepath.Join(brain, memory.RemotesFile))
 	if !memory.HasAlso(old) {
 		return h
 	}

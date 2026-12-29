@@ -65,6 +65,7 @@ func TestWhatWongWritesKeepsAlso(t *testing.T) {
 			"acme/api:\n  project: api\n  dir: api\n  also: [common]\n" + more + "acme/web:\n  project: web\n  dir: web\n  also:\n    design:\n"},
 		"a reference to what is gone": {anchored, "acme/web:\n  project: web\n  dir: web\n", "acme/web:\n  project: web\n  dir: web\n  also: [common]\n"},
 		"nothing shared":              {more, more, more},
+		"cut as it wrote":             {sharing, "", sharing},
 		"what another wrote since":    {sharing, "acme/web:\n  project: web\n  dir: web\n  also: [other]\n", "acme/web:\n  project: web\n  dir: web\n  also: [other]\n"},
 	} {
 		got, err := KeepAlso([]byte(c.now), []byte(c.old))

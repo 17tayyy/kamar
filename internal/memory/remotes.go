@@ -122,8 +122,12 @@ func HasAlso(content []byte) bool {
 }
 
 // KeepAlso is now, the remotes.yaml wong left, which keeps only the project and the folder of each repository, with the
-// also each had in old, as it was written: old itself when now says the same but for that.
+// also each had in old, as it was written: old itself when now says the same but for that, or is empty, which wong only
+// leaves when it is cut as it writes.
 func KeepAlso(now, old []byte) ([]byte, error) {
+	if len(bytes.TrimSpace(now)) == 0 {
+		return old, nil
+	}
 	var after, before map[string]written
 	if err := errors.Join(yaml.Unmarshal(now, &after), yaml.Unmarshal(old, &before)); err != nil {
 		return nil, fmt.Errorf("%s: %w", RemotesFile, err)

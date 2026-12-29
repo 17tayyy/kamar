@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,10 +14,12 @@ import (
 	"testing"
 
 	"github.com/17tayyy/wong/memory/repos"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
 )
@@ -370,6 +373,39 @@ func TestAlsoOutlivesARunThatIsCut(t *testing.T) {
 	os.WriteFile(filepath.Join(brain, "remotes.yaml"), []byte(alone), 0o644)
 	if _, err := executeIn(t, `{"session_id":"s3","cwd":"`+repo+`"}`, "hook", "session-end"); err != nil || remotes() != alone {
 		t.Errorf("an also the user took out came back: %v\n%s", err, remotes())
+	}
+}
+
+func TestARunCutAsItWritesLosesNoRepository(t *testing.T) {
+	const both = shopRemotes + "acme/tools:\n  also: [storefronts]\n"
+	for name, alive := range map[string]bool{"once the brain is free": false, "while its lock is still there": true} {
+		t.Run(name, func(t *testing.T) {
+			repo, brain := sharedWorld(t, both)
+			path := filepath.Join(brain, "remotes.yaml")
+			cut := holdRemotes(t.Context(), brain, 0, true)
+			if err := os.Truncate(path, 0); err != nil {
+				t.Fatal(err)
+			}
+			if !alive {
+				cut.release()
+			}
+			next := holdRemotes(t.Context(), brain, 0, true)
+			if next.held() == alive {
+				t.Fatalf("the next run holds the brain: %v", next.held())
+			}
+			if err := repos.WriteRemotes(brain, repos.Registry{"shop": {repo}}); err != nil {
+				t.Fatal(err)
+			}
+			if err := next.restore(); err != nil {
+				t.Fatal(err)
+			}
+			next.release()
+			var got, want map[string]memory.Remote
+			content, _ := os.ReadFile(path)
+			if yaml.Unmarshal([]byte(both), &want) != nil || yaml.Unmarshal(content, &got) != nil || !maps.EqualFunc(got, want, memory.Remote.Equal) {
+				t.Errorf("remotes.yaml after the run that followed:\n%s", content)
+			}
+		})
 	}
 }
 
