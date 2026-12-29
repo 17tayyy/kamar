@@ -132,7 +132,7 @@ Steps run in order and stop at the first that fails, which leaves `<journey>-fai
 | `shot=<name>` | keeps a screenshot as `<journey>-<name>.png` |
 | `sleep=<ms>` | waits; only before a screenshot of something animated |
 
-Selectors are Playwright's: CSS, `text=…`, `role=button[name="Start"]`. Use the stable handles: routes (`/`,
+Selectors are Playwright's: CSS, `text=…`, `role=button[name="Start"]`. Use the stable handles: routes (`/`, the inbox, `/board`,
 `/tasks`, `/tasks/<id>`, `/tasks/<id>?tab=proofs|rounds|changes|session`, `/pulls`,
 `/pulls/<owner>/<name>/<n>`, `/schedules`, `/guards`, `/pages/<id>`, `/brain`, `/settings/performance`, `/?settings=<section>`),
 `h1`, `main`, roles with their names, visible text and the `data-*` attributes each file of [features/](features/README.md)

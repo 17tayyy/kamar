@@ -106,6 +106,29 @@ func TestManualTaskStartsOnlyWhenManualOnesArePulled(t *testing.T) {
 	}
 }
 
+func TestTaskPutBackInTheBacklogDoesNotStartOnItsOwn(t *testing.T) {
+	set := config.Autostart{On: true}
+	s, a := autostart(t, &set)
+	a.Agents = 4
+	task := backlogTask(t, s, "queued by mistake", store.Auto)
+	pass(t, a, fakeNow)
+	if got := stateOf(t, s, task.ID).State; got != store.Queued {
+		t.Fatalf("the automatic task is %s", got)
+	}
+	if err := s.BackToBacklog(task.ID); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 3 {
+		look := pass(t, a, fakeNow.Add(time.Duration(i+1)*time.Minute))
+		if got := stateOf(t, s, task.ID); got.State != store.Backlog || got.Start != store.Manual || look.Tasks[0].Waits != WaitsManual {
+			t.Fatalf("put back in the backlog, the task is %s, %s, and waits for %q", got.State, got.Start, look.Tasks[0].Waits)
+		}
+	}
+	if _, ok, err := s.Claim(); ok || err != nil {
+		t.Fatalf("the queue still gives it: %v %v", ok, err)
+	}
+}
+
 func TestTaskAfterAnotherStartsOnceThatOneIsInMain(t *testing.T) {
 	set := config.Autostart{On: true}
 	s, a := autostart(t, &set)

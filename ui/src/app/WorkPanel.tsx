@@ -13,7 +13,7 @@ import { projectOf, type FrameData } from "~/data/frame";
 import { isThing } from "~/data/history";
 import { taskOf, type IdeaView, type IssueView } from "~/data/own";
 import { workHere } from "~/data/prs";
-import { codePath, itemOf, logPath, workOf, workPath, type Work } from "~/data/whole";
+import { codePath, inboxHome, itemOf, logPath, workOf, workPath, type Work } from "~/data/whole";
 import type { ProposalView } from "~/data/proposals";
 import type { PullQuestion } from "~/data/work";
 import { t } from "~/i18n";
@@ -25,14 +25,16 @@ import { ago } from "~/work/format";
 import { AutoPanel } from "./AutoPanel";
 import { isPlace, onBoard, type Around, type Beside, type Place } from "./beside";
 import { Clock, Lines, MachineOf, Ref } from "./BoardBits";
-import { answerText, answerWith, publishAgain, tryAgain, type Action } from "./boardActions";
+import { answerText, answerWith, leaveIt, publishAgain, tryAgain, type Action } from "./boardActions";
 import { Code } from "./Code";
 import { Answered } from "./Editable";
 import { ItemPanel } from "./ItemPanel";
 import { Loading } from "./Loading";
 import { ask, hold, land, surely, type Sure } from "./land";
-import { focus, headline, mainButton as main, plainButton as plain } from "./look";
+import { settle } from "./inboxView";
+import { aside, focus, headline, mainButton as main, plainButton as plain, rise, roomyBody, roomySide, roomyText, splitFoot } from "./look";
 import { NotePanel } from "./NotePanel";
+import { ProjectMark } from "./ProjectMark";
 import { dropWait } from "./waitActions";
 import { Demoted, Unsent, WaitRail, WaitText } from "./WaitParts";
 import type { Whole } from "./pages";
@@ -106,7 +108,16 @@ export function OpenWork({
 
 // WorkPanel is a piece of work, open at the right of a page, on all of it or on all of a phone: drawn whole from one
 // answer, with its code and its session asked for behind it.
-export function WorkPanel({ id, beside: { page, known, at: found, list, review, address, closed, seen }, reviewing, first = "summary", frame, phone, wide, setWide }: Props) {
+export function WorkPanel({
+  id,
+  beside: { page, known, at: found, list, review, address, closed, seen, split: beside },
+  reviewing,
+  first = "summary",
+  frame,
+  phone,
+  wide,
+  setWide,
+}: Props) {
   const item = useMemo(() => itemOf(id), [id]);
   const path = workPath(id);
   const { data, error, status } = useData<Work | IdeaView | IssueView | ProposalView>(path);
@@ -136,25 +147,30 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
     if (to) open(to);
   };
   const close = () => navigate(closed);
+  const split = !!beside && !phone;
+  // Beside the list of the inbox there is always something open, unless it was opened from a note, which comes back.
+  const stays = split && closed === inboxHome;
 
   // Going through what waits, each one decided gives way to the next, whether the user decided it here or it left by itself.
   // decided are those kamar took, which may still wait: a pull request is there until kamar reads it again from GitHub.
   const decided = useRef(new Set<string>());
-  const was = useRef(0);
+  const was = useRef<{ id: string; at: number }>(undefined);
   const waiting = reviewing ? review : [];
   const here = waiting.findIndex((p) => isPlace(p, id));
-  if (here >= 0) was.current = here;
+  if (here >= 0) was.current = { id, at: here };
   // Of what is open, something else may still wait, such as merging it once its decisions are settled: with nothing else
   // left, that is what comes next.
   const pass = (more = false) => {
     const left = (from: number) => waiting.slice(from).find((p) => !isPlace(p, id) && !decided.current.has(p.id));
-    const to = left(here < 0 ? was.current : here + 1) ?? left(0);
+    const to = left(here < 0 ? (was.current?.at ?? 0) : here + 1) ?? left(0);
     if (to) return open(to);
     if (more) return;
-    toast(t("detail.reviewed"));
+    // The inbox says by itself that nothing is left in it.
+    if (page !== "inbox") toast(t("detail.reviewed"));
     close();
   };
-  const gone = reviewing && known && here < 0;
+  // What was not in the inbox as it opened there, as something settled today, is there to be read.
+  const gone = reviewing && known && here < 0 && (page !== "inbox" || was.current?.id === id);
   useEffect(() => {
     if (gone) pass();
   }, [gone, id]);
@@ -167,7 +183,10 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
     };
   }, [id]);
   const done = (taken = false) => {
-    if (taken) decided.current.add(place?.id ?? id);
+    if (taken) {
+      decided.current.add(place?.id ?? id);
+      if (page === "inbox") settle(place?.id ?? id);
+    }
     if (shown.current !== id) return;
     if (reviewing) pass();
     else close();
@@ -208,20 +227,25 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
   }, [drawn, near, code, log, id]);
 
   const behind = placed?.column === "issues" && placed.card.starts === "after" ? placed.card.after : undefined;
-  const deeds = work ? deedsOf(work, !!behind) : [];
+  // What did not work out is left as it is from where it waits for the user to see it.
+  const leaves = placed?.column === "ended" && placed.card.kind === "failed" && !placed.card.publishing;
+  const deeds: Deed[] = work ? [...deedsOf(work, !!behind), ...(leaves ? (["leave"] as const) : [])] : [];
   // Once the last decision that waited is settled, what waits next takes its place; opened to look at, it stays.
-  const settled = (talked = false) => {
+  // With taken kamar has it already, though the board may say for a while that it waits.
+  const settled = ({ talked = false, taken = false } = {}) => {
     const waits = waiting.flatMap(({ placed: p }) => (p?.column === "waiting" && workOf(p) === id ? [p.card] : []));
     if (!waits.some((w) => w.decisions) || shown.current !== id) return;
+    const more = !talked && waits.some((w) => w.kind !== "decisions");
     if (talked) decided.current.add(id);
-    pass(!talked && waits.some((w) => w.kind !== "decisions"));
+    if (taken && !more && page === "inbox") settle(id);
+    pass(more);
   };
   const choose = (q: PullQuestion, i: number) => {
     const o = choicesOf(work!.decisions!, q)[i];
     // Without its decisions, one that goes in on its own waits for nobody.
     const still = (card: BoardWait) => card.kind !== "decisions" && !goesIn({ ...card, decisions: undefined });
     const alone = !(peek("/board").data as Board | undefined)?.waiting.some((card) => still(card) && workOf({ column: "waiting", card }) === id);
-    if (o && decide(work!.decisions!, q, o, alone)) settled(o.do === "talk");
+    if (o && decide(work!.decisions!, q, o, alone)) settled({ talked: o.do === "talk" });
   };
   const tabs = work ? tabsOf(work) : [];
   // One the address names changes with it, for coming back from a note to be at the same.
@@ -253,8 +277,8 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
   useShortcuts([
     { keys: "j", run: () => step(1) },
     { keys: "k", run: () => step(-1) },
-    { keys: "f", run: () => !phone && setWide(!wide) },
-    { keys: "escape", run: close },
+    { keys: "f", run: () => !phone && !split && setWide(!wide) },
+    { keys: "escape", run: () => !stays && close() },
     ...[0, 1, 2, 3].map((i) => ({ keys: String(i + 1), run: () => pick(i) })),
   ]);
   useFocusBack();
@@ -265,7 +289,8 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
   // A card of the board does not know that a pull request with no task is the user's own.
   const standing: Standing | undefined = !place || (place.standing?.state === "other" && read?.state === "review") ? read : place.standing;
   const column = standing && ({ ideas: "ideas", issues: "issues", running: "working", waiting: "waiting", done: "ended" } as const)[standing.place];
-  const where = place?.where ?? (page !== "board" && !item ? t(`frame.${page}`) : column && t(`board.${column}`));
+  const own = standing?.state === "review" && place?.standing?.state === "other" ? t("frame.state.review") : undefined;
+  const where = own ?? place?.where ?? (page !== "board" && page !== "inbox" && !item ? t(`frame.${page}`) : column && t(`board.${column}`));
   const openWork = (to: string) => navigate(workHere(to), true);
   // What an idea or an issue becomes opens in its place, and one dropped leaves it.
   const follows = (a: Action): Action => ({
@@ -278,16 +303,16 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
     },
   });
   // The foot has the merge.
-  const actions = [...(place?.actions?.() ?? []), ...(work ? pullActions(work, !!place) : [])].filter((a) => a.does !== "open" && a.does !== "merge").map(follows);
-  const full = wide && !phone;
+  const actions = [...(place?.actions?.() ?? []), ...(work ? pullActions(work, !!place) : [])]
+    .filter((a) => a.does !== "open" && a.does !== "merge" && a.does !== "leave")
+    .map(follows);
+  const full = (wide || split) && !phone;
   return (
     <aside
       aria-label={unmarked(work?.task?.task ?? work?.pull?.title ?? placed?.card.title ?? place?.title ?? "") || t("detail.data")}
-      className={cn(
-        "flex min-w-0 flex-col bg-app-bg text-app text-app-fg",
-        phone ? "fixed inset-0 z-40 text-[15px]" : full ? "flex-1" : "w-app-aside shrink-0 border-app-line border-s",
-      )}
+      className={cn("flex min-w-0 flex-col bg-app-bg text-app text-app-fg", aside(phone, full))}
       data-panel="work"
+      data-split={split || undefined}
       data-wide={full || undefined}
       data-work={id}
       onKeyDown={leaveField}
@@ -300,12 +325,30 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
         page={page}
         phone={phone}
         setWide={setWide}
-        standing={standing}
+        split={split}
+        standing={split ? undefined : standing}
+        stays={stays}
         step={step}
         where={
           <>
-            <span className="min-w-0 truncate">{where}</span>
-            {reviewing && <span className="truncate font-normal text-app-sm">· {t("detail.reviewing")}</span>}
+            {split && named && (
+              <span className="flex min-w-0 items-center gap-1.75 text-app-fg2">
+                <ProjectMark
+                  at={Math.max(
+                    0,
+                    frame.projects.findIndex((p) => p.name === named),
+                  )}
+                  name={named}
+                />
+                <span className="min-w-0 truncate">{named}</span>
+              </span>
+            )}
+            {split ? (
+              <span className={cn("shrink-0 rounded-app-badge px-1.5 py-px text-app-xs", toneOf(standing))}>{where}</span>
+            ) : (
+              <span className="min-w-0 truncate">{where}</span>
+            )}
+            {reviewing && page !== "inbox" && <span className="truncate font-normal text-app-sm">· {t("detail.reviewing")}</span>}
           </>
         }
         wide={wide}
@@ -324,8 +367,8 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
       ) : !work && !place ? (
         <Loading />
       ) : (
-        <div className={cn("flex min-h-0 flex-1", now === "session" ? "flex-col" : "overflow-y-auto", full && now !== "session" && "items-start")} data-work-body="" ref={body}>
-          <div className={cn("min-w-0 px-5 pt-1.5 pb-2.5 phone:px-4", full && "mx-auto w-full max-w-198 px-9 pt-7.5", now === "session" ? "shrink-0 pb-0" : "flex-1")}>
+        <div className={cn("flex min-h-0 flex-1", now === "session" ? "flex-col" : "overflow-y-auto", full && now !== "session" && roomyBody)} data-work-body="" ref={body}>
+          <div className={cn("min-w-0 px-5 pt-1.5 pb-2.5 phone:px-4", now === "session" ? "shrink-0 pb-0" : "flex-1", full && roomyText, rise)} key={id}>
             <Head title={place?.title} work={work} />
             {tabs.length > 1 && (
               <div className="mt-3.5 mb-4 flex gap-4.5 overflow-x-auto border-app-line border-b [scrollbar-width:none]" ref={strip} role="tablist">
@@ -364,7 +407,7 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
                 go={turnTo}
                 id={id}
                 pick={pick}
-                settled={() => settled()}
+                settled={(taken) => settled({ taken })}
                 tab={now}
                 todo={
                   words && (
@@ -396,7 +439,7 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
             </PageBoundary>
           )}
           {work && full && now !== "session" && (
-            <div className="sticky top-0 min-h-full w-72 shrink-0 border-app-line border-s px-5.5 py-5 [&>h3]:mt-1.5">
+            <div className={roomySide}>
               <H3>{t("detail.data")}</H3>
               <Rail
                 project={named}
@@ -411,6 +454,15 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
       {work && deeds.length > 0 && <Foot deeds={deeds} done={done} full={full} key={id} reviewing={reviewing} work={work} />}
     </aside>
   );
+}
+
+// toneOf is the color of the words that say how what is open stands.
+function toneOf(standing?: Standing): string {
+  if (standing?.state === "asks" || standing?.state === "key") return "bg-app-amber-soft text-app-amber";
+  if (standing?.state === "review" || standing?.state === "done") return "bg-app-green-soft text-app-green";
+  if (standing?.state === "failed") return "bg-app-red-soft text-app-red";
+  if (standing?.state === "merged" || standing?.state === "production") return "bg-app-violet-soft text-app-violet";
+  return "bg-app-gray-soft text-app-fg2";
 }
 
 function State({ standing, closed }: { standing: Standing; closed?: boolean }) {
@@ -482,7 +534,7 @@ interface BodyProps {
   pick: (i: number) => void;
   done: (taken?: boolean) => void;
   choose: Choose;
-  settled: () => void;
+  settled: (taken: boolean) => void;
   todo?: ReactNode;
 }
 
@@ -756,6 +808,19 @@ function Foot({ work, deeds, full, reviewing, done }: { work: Work; deeds: Deed[
           {t("board.menu.anew")}
         </button>
       ),
+      leave: () => (
+        <button
+          className={cn(plain, focus)}
+          data-deed="leave"
+          onClick={() => {
+            leaveIt({ task: task!.id, title: task!.task });
+            done();
+          }}
+          type="button"
+        >
+          {t("board.menu.leave")}
+        </button>
+      ),
       drop: () => (
         <button
           className={cn(plain, focus)}
@@ -783,7 +848,7 @@ function Foot({ work, deeds, full, reviewing, done }: { work: Work; deeds: Deed[
     );
   }
   return (
-    <footer className="shrink-0 border-app-line border-t px-5 py-2.75 phone:px-4 phone:pt-2.5 phone:pb-[calc(12px+env(safe-area-inset-bottom))]" data-foot="">
+    <footer className={cn("shrink-0 border-app-line border-t px-5 py-2.75 phone:px-4 phone:pt-2.5 phone:pb-[calc(12px+env(safe-area-inset-bottom))]", splitFoot)} data-foot="">
       {!sure && !asking && (has("hold") || has("merge")) && goesIn && (
         <p className={cn("mb-2 text-app-mut text-app-sm", full && "text-end")} role="status">
           {goesIn}

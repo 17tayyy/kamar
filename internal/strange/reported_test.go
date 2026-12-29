@@ -3,6 +3,7 @@ package strange
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,7 +20,8 @@ import (
 
 func init() { network.Waits = []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond} }
 
-// fakeLinear is a Linear that has the team OPS with the label bug, and keeps the issues it is asked to create.
+// fakeLinear is a Linear that has the team OPS with the label bug, and keeps the issues it is asked to create, open but
+// for those with a state, such as completed.
 func fakeLinear(t *testing.T) *[]map[string]any {
 	t.Helper()
 	var mu sync.Mutex
@@ -34,8 +36,23 @@ func fakeLinear(t *testing.T) *[]map[string]any {
 		case strings.Contains(c.Query, "issueCreate"):
 			mu.Lock()
 			created = append(created, c.Variables["input"].(map[string]any))
+			id := fmt.Sprintf("OPS-%d", len(created))
 			mu.Unlock()
-			w.Write([]byte(`{"data":{"issueCreate":{"success":true,"issue":{"id":"u1","identifier":"OPS-1","title":"t","url":"https://linear.example/OPS-1","team":{"key":"OPS"},"state":{"name":"Backlog"}}}}}`))
+			w.Write([]byte(strings.ReplaceAll(`{"data":{"issueCreate":{"success":true,"issue":{"id":"u1","identifier":"OPS-1","title":"t","url":"https://linear.example/OPS-1","team":{"key":"OPS"},"state":{"name":"Backlog"}}}}}`, "OPS-1", id)))
+		case strings.Contains(c.Query, "completedAt"):
+			mu.Lock()
+			defer mu.Unlock()
+			var nodes []map[string]any
+			for _, n := range c.Variables["numbers"].([]any) {
+				if i := int(n.(float64)); i <= len(created) {
+					state, closed := "backlog", any(nil)
+					if s, ok := created[i-1]["state"].(string); ok {
+						state, closed = s, "2026-12-01T10:00:00Z"
+					}
+					nodes = append(nodes, map[string]any{"identifier": fmt.Sprintf("OPS-%d", i), "completedAt": closed, "state": map[string]string{"name": state, "type": state}})
+				}
+			}
+			json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"issues": map[string]any{"nodes": nodes}}})
 		case strings.Contains(c.Query, "teams("):
 			w.Write([]byte(`{"data":{"teams":{"nodes":[{"id":"team-ops","labels":{"nodes":[{"id":"l-bug","name":"bug"}]}}]},"issueLabels":{"nodes":[]}}}`))
 		default:

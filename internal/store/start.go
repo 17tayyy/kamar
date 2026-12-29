@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -160,6 +161,35 @@ func (s *Store) Demote(id string, d Demotion) (bool, error) {
 	res, err := s.db.Exec(`UPDATE tasks SET start_mode = ?, demoted = ? WHERE id = ? AND state = ? AND start_mode = ?`, Manual, string(data), id, Backlog, Auto)
 	n, err := rows(res, err)
 	return n > 0, err
+}
+
+// ErrStarted marks a task that has started already, too late to take back out of the queue.
+var ErrStarted = errors.New("already started: to stop it, cancel it")
+
+// BackToBacklog undoes Begin on a task that waits in the queue and never started: it waits first in the backlog again,
+// for the user to start it, on the computer it was queued for and with all it had. It fails with ErrStarted once a
+// computer took it. A run of it on a computer that never said it got the task is no longer the task's, and is told to
+// stop.
+func (s *Store) BackToBacklog(id string) error {
+	res, err := s.db.Exec(`UPDATE tasks SET state = ?, start_mode = ?, placed = 1, demoted = '', lease = '', handed = '',
+		position = `+firstPlace+`
+		WHERE id = ? AND state = ? AND started_at = '' AND first_started_at = ''`, Backlog, Manual, id, Queued)
+	if n, err := rows(res, err); err != nil || n > 0 {
+		return err
+	}
+	var state State
+	err = s.read.QueryRow(`SELECT state FROM tasks WHERE id = ?`, id).Scan(&state)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return fmt.Errorf("%w: %s", ErrNotFound, id)
+	case err != nil:
+		return err
+	case state == Backlog:
+		return fmt.Errorf("task %s is in the backlog already", id)
+	case state == Queued || state == Running:
+		return fmt.Errorf("task %s has %w", id, ErrStarted)
+	}
+	return fmt.Errorf("task %s is %s: only a queued task that has not started goes back to the backlog", id, strings.ReplaceAll(string(state), "_", " "))
 }
 
 // DemotedSince returns the tasks of the backlog that went back to manual from since on, newest first.

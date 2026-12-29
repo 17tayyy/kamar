@@ -178,6 +178,9 @@ test("what a row says when kamar would merge it and something is missing, or it 
   const { lineOf } = await import("./Prs");
   expect(lineOf(pr(1, { task: "a", misses: { code: "checks", detail: "failed" }, summary: "Never this" }))).toMatch(/^Not merged on its own: \S/);
   expect(lineOf(pr(1, { task: "a", misses: { code: "size", detail: "500/300" } }))).toContain("500");
+  expect(lineOf(pr(1, { task: "a", misses: { code: "tests", detail: "test removed: cart_test.go: TestAdd" } }))).toBe(
+    "Not merged on its own: it weakens tests: test removed: cart_test.go: TestAdd",
+  );
   expect(lineOf(pr(1, { task: "a", stopped: "failed", why: "It ran out of rounds" }))).toBe("Did not work out: it ran out of rounds");
   expect(lineOf(pr(1, { task: "a", task_state: "queued" }))).toBe("In the queue, to go on");
   expect(lineOf(pr(1, { reverts: 9 }))).toBe("Undoes PR 9");

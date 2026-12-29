@@ -16,7 +16,7 @@ import type { Beside } from "./beside";
 import { placeName, Whose } from "./Brain";
 import { kindLook, noteActions, noteHere, placeAt } from "./brainView";
 import { Loading } from "./Loading";
-import { focus, headline, mainButton, plainButton } from "./look";
+import { aside, focus, headline, mainButton, plainButton, roomyText, splitFoot } from "./look";
 import { Changes } from "./NoteChanges";
 import { backTo, correctNote, fixKey, forgetNote, recoverNote, rewriteAgain, teachInstead, undoCorrection } from "./noteSaid";
 import { leaveField, PanelTop, useFocusBack } from "./PanelTop";
@@ -35,7 +35,7 @@ interface Props {
 }
 
 // NotePanel is a note of the brain, open beside any page: drawn whole from one answer.
-export function NotePanel({ id, beside: { page, known, at: place, list, total, address: to, closed, seen }, address, frame, phone, wide, setWide }: Props) {
+export function NotePanel({ id, beside: { page, known, at: place, list, total, address: to, closed, seen, split }, address, frame, phone, wide, setWide }: Props) {
   // asks says whether the user opened or closed the field of each note, which is open too while it has something written.
   const [asks, setAsks] = useState<Record<string, boolean | undefined>>({});
   // held is the note whose field the user went to. One open by itself, for what was left in it, takes no key from them.
@@ -97,18 +97,18 @@ export function NotePanel({ id, beside: { page, known, at: place, list, total, a
   const at = placeAt(list, id, address);
   const foot = cn(
     "flex shrink-0 gap-2 border-app-line border-t px-5 py-2.75 phone:px-4 phone:pt-2.5 phone:pb-[calc(12px+env(safe-area-inset-bottom))]",
-    wide && !phone && "justify-end [&>*]:min-w-30 [&>*]:flex-none",
+    (wide || split) && !phone && cn("justify-end [&>*]:min-w-30 [&>*]:flex-none", splitFoot),
   );
   const step = (by: number) => {
     const next = at < 0 ? undefined : list[at + by];
     if (next) navigate(to(next, false), true);
   };
   const close = () => navigate(closed);
-  const full = wide && !phone;
+  const full = (wide || !!split) && !phone;
   useShortcuts([
     { keys: "j", run: () => step(1) },
     { keys: "k", run: () => step(-1) },
-    { keys: "f", run: () => !phone && setWide(!wide) },
+    { keys: "f", run: () => !phone && !split && setWide(!wide) },
     { keys: "escape", run: close },
   ]);
   useEffect(() => {
@@ -124,11 +124,9 @@ export function NotePanel({ id, beside: { page, known, at: place, list, total, a
   return (
     <aside
       aria-label={data?.title ?? place?.title ?? t("knows.note")}
-      className={cn(
-        "flex min-w-0 flex-col bg-app-bg text-app text-app-fg",
-        phone ? "fixed inset-0 z-40 text-[15px]" : full ? "flex-1" : "w-app-aside shrink-0 border-app-line border-s",
-      )}
+      className={cn("flex min-w-0 flex-col bg-app-bg text-app text-app-fg", aside(phone, full))}
       data-panel="work"
+      data-split={(split && !phone) || undefined}
       data-wide={full || undefined}
       data-work={id}
       onKeyDown={leaveField}
@@ -141,12 +139,13 @@ export function NotePanel({ id, beside: { page, known, at: place, list, total, a
         page={page}
         phone={phone}
         setWide={setWide}
+        split={split && !phone}
         step={step}
         where={t("knows.note")}
         wide={wide}
       />
       <div className="min-h-0 flex-1 overflow-y-auto" key={id}>
-        <div className={cn("relative flex min-h-full min-w-0 flex-col px-5 pt-1.5 pb-7 phone:px-4", full && "mx-auto w-full max-w-198 px-9 pt-7.5")}>
+        <div className={cn("relative flex min-h-full min-w-0 flex-col px-5 pt-1.5 pb-7 phone:px-4", full && roomyText)}>
           {data?.gone ? (
             <Gone address={address} frame={frame} note={data} teach={() => teachInstead(data, draft)} written={written} />
           ) : data ? (

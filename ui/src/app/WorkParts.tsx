@@ -21,6 +21,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { closeMenu, openMenu } from "~/components/work/ContextMenu";
 import { Evidence } from "~/components/work/Evidence";
 import { PlaceIcon, placeName } from "~/components/work/MachinePicker";
 import { Markdown } from "~/components/work/Markdown";
@@ -157,12 +158,13 @@ export type Choose = (q: PullQuestion, i: number) => void;
 
 // Decisions are those a pull request took without asking: each one waits with its options, as a question does, or says
 // what the user answered.
-function Decisions({ pq, choose, settled }: { pq: PullQuestions; choose: Choose; settled: () => void }) {
+function Decisions({ pq, choose, settled }: { pq: PullQuestions; choose: Choose; settled: (taken: boolean) => void }) {
   const next = nextOf(pq);
   const open = unsettled(pq);
-  // What kamar decided or drafted is settled once none of them waits: the other choice may leave a comment to check.
+  // What kamar decided or drafted is settled once none of them waits: the other choice may leave a comment to check, and
+  // can be undone, while what is made of a comment kamar has already.
   const after = (q: PullQuestion) => (choice?: Parameters<typeof chosen>[2]) =>
-    (choice ? pending(chosen(pq, q.id, choice)) : pending(pq).filter((x) => x !== q)).length || settled();
+    (choice ? pending(chosen(pq, q.id, choice)) : pending(pq).filter((x) => x !== q)).length || settled(!choice);
   return (
     <div className="flex flex-col gap-4.5">
       {pq.questions.map((q) =>
@@ -454,33 +456,49 @@ function Looks({ task, round }: { task: string; round: Round }) {
   );
 }
 
-// ProofFiles are the files that show a point: a picture opens in the viewer, and a text in its own tab.
+// ProofFiles are the files that show a point, by sort and with how many there are, since a point may have dozens: the
+// pictures open in the viewer, which goes through them, and a text in its own tab, chosen from a list when there are more.
 function ProofFiles({ task, round, files }: { task: string; round: Round; files?: string[] }) {
-  const [open, setOpen] = useState<number>();
-  const left = (round.evidence || []).filter((f) => files?.includes(f.name));
+  const [open, setOpen] = useState(false);
   const url = evidenceURL(task, round.number);
   const media = pointed(sequence(round.evidence), files);
+  const logs = (round.evidence || []).filter((f) => f.kind === "log" && files?.includes(f.name));
+  if (!media.length && !logs.length) return null;
+  const look = cn(
+    "flex h-6 min-w-6 cursor-pointer items-center justify-center gap-1 rounded-app-badge px-1 text-app-mut text-app-xs tabular-nums hover:bg-app-hov hover:text-app-fg phone:h-app-touch phone:min-w-app-touch [&>svg]:size-3.5",
+    focus,
+  );
+  const names = (n: number, one: string, more: "detail.seePictures" | "detail.seeTexts") => (n === 1 ? one : t(more, { n }));
+  const seen = media.length > 0 && names(media.length, media[0].name, "detail.seePictures");
+  const read = logs.length > 0 && names(logs.length, logs[0].name, "detail.seeTexts");
+  const Seen = kinds[media.every((f) => f.kind === "video") ? "video" : "image"];
+  const list = () =>
+    logs.map((f) => (
+      <a href={url(f.name)} key={f.name} onClick={closeMenu} rel="noreferrer" role="menuitem" target="_blank">
+        <Terminal />
+        <span className="min-w-0 max-w-90 truncate">{f.name}</span>
+      </a>
+    ));
   return (
-    <span className="flex shrink-0 gap-1">
-      {left.map((f) => {
-        const Icon = kinds[f.kind];
-        const look = cn(
-          "grid size-6 cursor-pointer place-items-center rounded-app-badge text-app-mut hover:bg-app-hov hover:text-app-fg phone:size-app-touch [&>svg]:size-3.5",
-          focus,
-        );
-        if (f.kind === "log")
-          return (
-            <a aria-label={f.name} className={look} href={url(f.name)} key={f.name} rel="noreferrer" target="_blank" title={f.name}>
-              <Icon />
-            </a>
-          );
-        return (
-          <button aria-label={f.name} className={look} key={f.name} onClick={() => setOpen(media.findIndex((m) => m.name === f.name))} title={f.name} type="button">
-            <Icon />
-          </button>
-        );
-      })}
-      {open !== undefined && open >= 0 && <Viewer items={media} onClose={() => setOpen(undefined)} start={open} url={url} />}
+    <span className="flex shrink-0 gap-0.5" data-proof-files="">
+      {seen && (
+        <button aria-label={seen} className={look} onClick={() => setOpen(true)} title={seen} type="button">
+          <Seen />
+          {media.length > 1 && media.length}
+        </button>
+      )}
+      {read && logs.length === 1 && (
+        <a aria-label={read} className={look} href={url(logs[0].name)} rel="noreferrer" target="_blank" title={read}>
+          <Terminal />
+        </a>
+      )}
+      {read && logs.length > 1 && (
+        <button aria-haspopup="menu" aria-label={read} className={look} onClick={(e) => openMenu(e.currentTarget, list)} title={read} type="button">
+          <Terminal />
+          {logs.length}
+        </button>
+      )}
+      {open && <Viewer items={media} onClose={() => setOpen(false)} start={0} url={url} />}
     </span>
   );
 }
@@ -545,7 +563,7 @@ interface SummaryProps {
   todo?: ReactNode;
   go: (tab: Tab) => void;
   choose: Choose;
-  settled: () => void;
+  settled: (taken: boolean) => void;
 }
 
 // NoteLine is a note of the brain in a work, which opens over it. One that is no longer there leads nowhere.
@@ -606,7 +624,8 @@ function Learned({ notes }: { notes: WroteNote[] }) {
   const [kept, out] = [notes.filter((n) => !isOut(n)), notes.filter(isOut)];
   if (!notes.length) return null;
   const tagOf = (n: WroteNote) => {
-    if (n.outcome === "waiting") return n.for_user ? <span className="text-app-amber">{t("knows.work.waits")}</span> : t("learned.waiting");
+    if (n.outcome === "waiting")
+      return n.for_user ? <span className="text-app-amber">{t("knows.work.waits")}</span> : t(n.reason === "defecto" ? "learned.withIssue" : "learned.waiting");
     if (n.outcome === "approved" || n.outcome === "proposed") return t(`learned.${n.outcome}`);
     return n.changed ? t("knows.work.changed") : undefined;
   };

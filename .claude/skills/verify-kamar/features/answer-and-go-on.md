@@ -15,7 +15,7 @@ to go on or what to change.
 
 ## How to get to it (user POV)
 
-- The board, at `/`: the card of the task that asks, and the task beside it, `/?work=<id>`.
+- The inbox, at `/`: the row of the task that asks, and the task beside it, `/?work=<id>`.
 - `answer_task` from a Claude Code session.
 
 ## Driving it with verify-kamar
@@ -27,12 +27,13 @@ Preconditions:
 - `A` holds the id of the seeded `asks` task, and `H` that of `needs_human` (`$V seed`).
 - For a real round trip, a task made by [the worker journey](./worker-end-to-end.md) that waits for an answer.
 
-- **The question on the board.** `$V browse ask-board goto=/ "expect=[data-card=\"$A\"]::adiós" sleep=400 shot=board`: one
-  `[data-option=<n>]` for each option.
+- **The question in the inbox.** `$V browse ask-inbox goto=/ "expect=[data-inbox] [data-card=\"$A\"]::adiós" "wait=[data-work=\"$A\"]" sleep=400
+  shot=inbox`: it is the first, so it is open from the start, with one `[data-option=<n>]` for each option. On the board,
+  `goto=/board "wait=[data-card=\"$A\"] [data-asks]"`.
 - **The question beside it.** `$V browse answer "goto=/?work=$A" "expect=[data-panel=work]::Should the farewell say adiós or hasta luego?" sleep=400 shot=asks`.
 - **Pick an option.** Continue the same journey with `"click=[data-panel=work] [data-option=\"2\"]"` (or `press=2`) and
   `sleep=6000`: a pick waits 5 s behind a toast with «Undo» before it is sent.
-  The card leaves Waits for you at once and comes back if the toast is undone.
+  The row leaves the inbox at once and comes back if the toast is undone.
 - **Answer in words.** `"goto=/?work=$A" "fill=[data-panel=work] textarea::adiós" "click=[data-deed=answer]" sleep=6000`.
 - **The reviewer's stop.** `$V browse stop "goto=/?work=$H" "wait=[data-panel=work] [data-option]" sleep=400 shot=stop`:
   four options. The seed's is in English, whatever the settings say. One kamar asks while it runs is in

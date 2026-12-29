@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -23,10 +24,16 @@ import (
 // the server's store and this computer's.
 func connectedToAServer(t *testing.T) (server, here *store.Store) {
 	t.Helper()
+	return connectedWith(t, config.Autostart{})
+}
+
+// connectedWith is connectedToAServer with a server whose factory works alone as auto says.
+func connectedWith(t *testing.T, auto config.Autostart) (server, here *store.Store) {
+	t.Helper()
 	path := workerHome(t)
 	data := t.TempDir()
 	t.Setenv("KAMAR_DATA", data)
-	conf := config.Fixed(config.Config{Repos: []config.Repo{{Source: "/code/api", Gates: []string{"go test ./..."}}}})
+	conf := config.Fixed(config.Config{Repos: []config.Repo{{Source: "/code/api", Gates: []string{"go test ./..."}}}, Autostart: auto})
 	server, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -209,5 +216,89 @@ func TestAConnectedComputerDecidesTheServersProposals(t *testing.T) {
 	}
 	if tasks, _ := server.List(10); len(tasks) != 1 {
 		t.Errorf("approving here made tasks on the server: %+v", tasks)
+	}
+}
+
+func TestAQueuedTaskGoesBackToTheBacklogFromTheCommandLine(t *testing.T) {
+	server, here := connectedToAServer(t)
+	for name, c := range map[string]struct {
+		store *store.Store
+		flags []string
+	}{"the server's": {server, nil}, "this computer's": {here, []string{"--local"}}} {
+		t.Run(name, func(t *testing.T) {
+			first, _ := c.store.Add(store.Task{Source: "/code/api", Text: "First", State: store.Backlog})
+			task, _ := c.store.Add(store.Task{Source: "/code/api", Text: "Second", Machine: "laptop", After: []string{first.ID}})
+			args := append([]string{"unqueue", task.ID[:6]}, c.flags...)
+			if out, err := execute(t, args...); err != nil || out != task.ID+" is back in the backlog, started by hand after "+first.ID+"\n" {
+				t.Fatalf("unqueue = %q, %v", out, err)
+			}
+			if got, _ := c.store.Get(task.ID); got.State != store.Backlog || got.Machine != "laptop" || got.Text != "Second" {
+				t.Errorf("the task is %+v", got)
+			}
+			c.store.Begin(task.ID, "laptop")
+			c.store.Start(task.ID)
+			if _, err := execute(t, args...); err == nil || !strings.Contains(err.Error(), "has already started: to stop it, cancel it") {
+				t.Errorf("one that runs: %v", err)
+			}
+		})
+	}
+}
+
+// TestUnqueueSaysWhenTheFactoryStartsTheTaskAgain has the factory working alone take the manual tasks too, on the server
+// and then only on this computer: who puts a task back is told that it starts again, where it does.
+func TestUnqueueSaysWhenTheFactoryStartsTheTaskAgain(t *testing.T) {
+	const again = " is back in the backlog, but starting on its own again: the factory working alone takes manual tasks too (autostart.manual)\n"
+	const byHand = " is back in the backlog, started by hand\n"
+	for name, c := range map[string]struct {
+		server, here         config.Autostart
+		saysServer, saysHere string
+	}{
+		"the server's factory":          {server: config.Autostart{On: true, Manual: true}, saysServer: again, saysHere: byHand},
+		"this computer's factory":       {here: config.Autostart{On: true, Manual: true}, saysServer: byHand, saysHere: again},
+		"only the automatic ones":       {server: config.Autostart{On: true}, here: config.Autostart{On: true}, saysServer: byHand, saysHere: byHand},
+		"the factory not working alone": {server: config.Autostart{Manual: true}, here: config.Autostart{Manual: true}, saysServer: byHand, saysHere: byHand},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server, here := connectedWith(t, c.server)
+			dir, err := config.Dir()
+			if err != nil {
+				t.Fatal(err)
+			}
+			yaml := fmt.Sprintf("repos:\n  - source: /code/api\nautostart:\n  on: %v\n  manual: %v\n", c.here.On, c.here.Manual)
+			if err := os.WriteFile(filepath.Join(dir, "kamar.yaml"), []byte(yaml), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			there, _ := server.Add(store.Task{Source: "/code/api", Text: "On the server"})
+			if out, err := execute(t, "unqueue", there.ID); err != nil || out != there.ID+c.saysServer {
+				t.Errorf("unqueue = %q, %v", out, err)
+			}
+			local, _ := here.Add(store.Task{Source: "/code/api", Text: "On this computer"})
+			if out, err := execute(t, "unqueue", "--local", local.ID); err != nil || out != local.ID+c.saysHere {
+				t.Errorf("unqueue --local = %q, %v", out, err)
+			}
+		})
+	}
+}
+
+func TestTheNotesOfTheReviewerAreMarkedOnTheirCard(t *testing.T) {
+	server, here := connectedToAServer(t)
+	note := store.Item{Kind: store.ItemNote, Shelf: "api", Task: "retry-budget: Retries share one budget", Note: "Mind it."}
+	mark := "note retry-budget: Retries share one budget\n       for the reviewer of the notes to settle, not for you"
+	for i, st := range []*store.Store{server, here} {
+		task, err := st.Add(store.Task{Source: "/code/api", Text: "Retry the messages"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.ReplacePending(store.Proposal{Task: task.ID, Why: "What the task learned", Items: []store.Item{
+			{Kind: store.ItemIssue, Target: task.ID, Title: "Mark a message sent once it is", Team: "OPS"}, note}}, nil); err != nil {
+			t.Fatal(err)
+		}
+		local := [][]string{nil, {"--local"}}[i]
+		if out, err := execute(t, append([]string{"proposals", "--all"}, local...)...); err != nil || !strings.Contains(out, "  2. "+mark) {
+			t.Errorf("proposals --all %v = %v\n%s", local, err, out)
+		}
+		if out, err := execute(t, append([]string{"proposals"}, local...)...); err != nil || strings.Contains(out, "retry-budget") {
+			t.Errorf("proposals %v = %v\n%s", local, err, out)
+		}
 	}
 }

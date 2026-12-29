@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -59,6 +60,47 @@ func TestTasksSayHowTheyStartAndChangeIt(t *testing.T) {
 	}
 	if task, _ := s.Store.Get(second.ID); task.Start != store.Manual || len(task.After) != 0 {
 		t.Errorf("the store keeps %s after %v", task.Start, task.After)
+	}
+}
+
+func TestAQueuedTaskIsPutBackInTheBacklog(t *testing.T) {
+	s, _ := world(t)
+	var first, task struct{ ID string }
+	callOK(t, s, "add_task", `{"repo":"api","task":"First"}`, &first)
+	callOK(t, s, "add_task", fmt.Sprintf(`{"repo":"api","task":"Second","machine":"server","start":true,"after":[%q]}`, first.ID), &task)
+	var got struct {
+		taskLine
+		Note string
+	}
+	callOK(t, s, "unqueue_task", fmt.Sprintf(`{"id":%q}`, task.ID[:6]), &got)
+	if got.ID != task.ID || got.State != "backlog" || got.Start != "manual" || !slices.Equal(got.After, []string{first.ID}) || !strings.Contains(got.Note, "until the user starts it") {
+		t.Fatalf("unqueue_task = %+v", got)
+	}
+	if backlog, _ := s.Store.Backlog(); backlog[0].ID != task.ID || backlog[0].Text != "Second" {
+		t.Errorf("the backlog is %v", backlog)
+	}
+	callOK(t, s, "start_task", fmt.Sprintf(`{"id":%q}`, task.ID), &task)
+	if err := s.Store.Start(task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if text, failed := call(t, s, "unqueue_task", fmt.Sprintf(`{"id":%q}`, task.ID)); !failed || !strings.Contains(text, "has already started: to stop it, cancel it") {
+		t.Errorf("a task that runs: %q", text)
+	}
+	if text, failed := call(t, s, "unqueue_task", `{"id":"nope"}`); !failed || !strings.Contains(text, "no such task") {
+		t.Errorf("no task: %q", text)
+	}
+}
+
+// TestPuttingATaskBackSaysWhenItStartsAgain has the factory take the manual tasks too: the one put back starts again.
+func TestPuttingATaskBackSaysWhenItStartsAgain(t *testing.T) {
+	s, ids := world(t)
+	c := s.Config.Get()
+	c.Autostart.On, c.Autostart.Manual = true, true
+	s.Config = config.Fixed(c)
+	var got struct{ Note string }
+	callOK(t, s, "unqueue_task", fmt.Sprintf(`{"id":%q}`, ids["queued"]), &got)
+	if !strings.Contains(got.Note, "autostart.manual") {
+		t.Errorf("unqueue_task = %+v", got)
 	}
 }
 

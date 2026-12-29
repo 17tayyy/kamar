@@ -6,7 +6,30 @@ export const iconButton = "grid size-7 shrink-0 cursor-pointer place-items-cente
 
 export const touchButton = "grid size-app-touch shrink-0 cursor-pointer place-items-center rounded-app-row text-app-mut active:bg-app-hov [&>svg]:size-4.75";
 
-export const badge = "grid h-4.25 min-w-4.75 shrink-0 place-items-center rounded-app-badge bg-app-green-soft px-1.25 font-semibold text-2xs text-app-green tabular-nums";
+export const badge = "grid h-4.25 min-w-4.75 shrink-0 place-items-center rounded-app-badge bg-app-primary px-1.25 font-semibold text-2xs text-app-primary-fg tabular-nums";
+
+// What moves in the app moves in one way, by the animations of index.css, and not at all for who asks for less of it. rise
+// is for a page or what is new in the place of something else, and glide for what goes from a place to another.
+const still = " motion-reduce:animate-none";
+export const rise = "animate-app-in" + still;
+export const enters = "animate-app-enter" + still;
+export const leaves = "pointer-events-none animate-app-leave" + still;
+export const glide = "transition-all duration-280 ease-app motion-reduce:transition-none";
+
+// aside is where what is open goes: over all of a phone, in all the room the page leaves it, or beside the page.
+export const aside = (phone: boolean, full: boolean) =>
+  phone ? "fixed inset-0 z-40 text-[15px] animate-app-over" + still : full ? "@container flex-1" : "w-app-aside shrink-0 border-app-line border-s animate-app-side" + still;
+
+// Beside a list, a text starts where the top over it does, and ends where its foot does if it has nothing at its side.
+export const splitText = "[[data-split]_&]:mx-0 @max-[860px]:[[data-split]_&]:max-w-none";
+export const splitFoot = "[[data-split]_&]:px-9";
+
+// With all the room, what is open has its data at its side, and under it where they do not fit beside.
+export const roomyBody = "items-start @max-[860px]:flex-col";
+export const roomyText = "mx-auto w-full max-w-198 px-9 pt-7.5 @max-[860px]:flex-none [[data-split]_&]:pt-3 " + splitText;
+export const roomySide =
+  "sticky top-0 min-h-full w-72 shrink-0 border-app-line border-s px-5.5 py-5 [&>h3]:mt-1.5 @max-[860px]:static @max-[860px]:mx-auto @max-[860px]:min-h-0 @max-[860px]:w-full @max-[860px]:max-w-198 @max-[860px]:border-0 @max-[860px]:px-9 @max-[860px]:pt-0 " +
+  splitText;
 
 // box holds the rows of a list of a page, and heading goes over it.
 export const box = "overflow-hidden rounded-app-card border border-app-line bg-app-card shadow-app";
@@ -20,7 +43,7 @@ export const headline = "text-pretty font-semibold text-lg leading-[1.32] tracki
 
 // menu is what can be done with something, over the page, and the rows in it.
 export const menu =
-  "fixed z-[130] flex max-h-[70vh] min-w-55 flex-col overflow-auto rounded-app-main border border-app-line bg-app-card p-1 text-app text-app-fg shadow-app-pop [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-app-mut phone:[&_svg]:size-4.5 " +
+  "fixed z-[130] flex max-h-[70vh] min-w-55 max-w-[calc(100vw-16px)] flex-col overflow-auto rounded-app-main border border-app-line bg-app-card p-1 text-app text-app-fg shadow-app-pop [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-app-mut phone:[&_svg]:size-4.5 " +
   "[&_[role^=menuitem]]:flex [&_[role^=menuitem]]:h-app-row [&_[role^=menuitem]]:w-full [&_[role^=menuitem]]:cursor-pointer [&_[role^=menuitem]]:items-center [&_[role^=menuitem]]:gap-2.25 [&_[role^=menuitem]]:rounded-app-badge [&_[role^=menuitem]]:px-2 [&_[role^=menuitem]]:text-start [&_[role^=menuitem]]:font-medium [&_[role^=menuitem]]:outline-none [&_[role^=menuitem]]:hover:bg-app-hov [&_[role^=menuitem]]:focus-visible:bg-app-hov phone:[&_[role^=menuitem]]:h-app-touch phone:[&_[role^=menuitem]]:gap-3 phone:[&_[role^=menuitem]]:text-app-touch";
 
 // choices is the list that a field of a few choices opens, with the look of a menu.

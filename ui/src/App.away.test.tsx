@@ -15,7 +15,8 @@ let root: Root;
 let box: HTMLElement;
 
 const silent = () => new Response("", { status: 502, statusText: "" });
-const works = (path: string) => Response.json({ "/frame": frame, "/prs": prs }[path.split("?")[0]] ?? (path === "/me" ? {} : []));
+const board = { ideas: [], issues: [], working: [], waiting: [], ended: [], ended_yesterday: 0, github: { state: "ok" }, linear: { state: "none" } };
+const works = (path: string) => Response.json({ "/frame": frame, "/prs": prs, "/board": board }[path.split("?")[0]] ?? (path === "/me" ? {} : []));
 const settle = (ms = 30) => act(() => vi.advanceTimersByTimeAsync(ms));
 
 async function open(address: string) {

@@ -16,6 +16,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/remote"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
@@ -395,6 +396,64 @@ func newStartCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&on, "on", "", "the computer to run it on (default: kamar's server)")
+	return cmd
+}
+
+// tellBack says that a task is back in the backlog and, with alone, that the factory starts it again on its own.
+func tellBack(out io.Writer, id string, after []string, alone bool) {
+	if alone {
+		fmt.Fprintf(out, "%s is back in the backlog, but %s again: the factory working alone takes manual tasks too (autostart.manual)\n",
+			id, startsText(store.Auto, after))
+		return
+	}
+	fmt.Fprintf(out, "%s is back in the backlog, %s\n", id, startsText(store.Manual, after))
+}
+
+func newUnqueueCmd() *cobra.Command {
+	var local bool
+	cmd := &cobra.Command{
+		Use:   "unqueue <id>",
+		Short: "Put a queued task that has not started back in the backlog, instead of cancelling it",
+		Long: `Put a queued task that has not started back in the backlog, first and started by hand. It keeps its id, what
+it asks, its computer and the tasks it goes after. One that has started already is stopped with kamar cancel. While
+autostart.on and autostart.manual of kamar.yaml are on, the factory starts it again on its own, and the command says so.
+
+On a computer connected to a kamar server with kamar worker connect, it changes that server's task; --local this
+computer's own kamar's.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			out := cmd.OutOrStdout()
+			if c, ok := connected(local); ok {
+				t, err := c.Unqueue(cmd.Context(), args[0])
+				if err != nil {
+					return err
+				}
+				tellBack(out, t.ID, t.After, t.StartsAlone)
+				return nil
+			}
+			cfg, err := config.Open("")
+			if err != nil {
+				return err
+			}
+			k, err := open()
+			if err != nil {
+				return err
+			}
+			defer k.Close()
+			t, err := k.store.Get(args[0])
+			if err != nil {
+				return err
+			}
+			if err := k.store.BackToBacklog(t.ID); err != nil {
+				return err
+			}
+			t.State, t.Start = store.Backlog, store.Manual
+			auto := queue.Autostart{Store: k.store, Settings: func() config.Autostart { return cfg.Get().Autostart }}
+			tellBack(out, t.ID, t.After, auto.StartsAlone(t))
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&local, "local", false, "change a task of this computer's kamar, even when it is connected to a server")
 	return cmd
 }
 

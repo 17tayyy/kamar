@@ -42,7 +42,8 @@ type proposalRead struct {
 type itemRead struct {
 	Kind string `json:"kind"`
 	repo string
-	task string
+	// says is the task it is, or the title of the issue of a defect a task learned.
+	says string
 }
 
 type taskRead struct {
@@ -188,7 +189,7 @@ func (p pullRead) key() string {
 }
 
 // turns are the pull requests that wait for their turn to catch up with their base, and not for the user: the board has
-// them under those that do.
+// them under way.
 func (in inboxReads) turns() []wait {
 	var out []wait
 	for i, p := range in.Open {
