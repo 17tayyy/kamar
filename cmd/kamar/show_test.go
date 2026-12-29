@@ -11,7 +11,7 @@ import (
 func TestTheReportSaysWhenAReviewReadOnlyWhatChangedSinceAnApproval(t *testing.T) {
 	var out bytes.Buffer
 	r := factory.Report{Rounds: []factory.Round{
-		{Number: 1, Tried: true, Review: &factory.Review{Summary: "Does it."}},
+		{Number: 1, Tried: true, Verified: "summed by hand.", Review: &factory.Review{Summary: "Does it."}},
 		{Number: 2, Kept: 1, Review: &factory.Review{Summary: "Only a test changed.", Since: "1234567890"}},
 	}}
 	report(&out, r)

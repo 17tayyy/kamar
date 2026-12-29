@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -386,11 +387,36 @@ func TestWhatTheUserAsksWhileItWorksCountsWhenItsRunDies(t *testing.T) {
 }
 
 func TestATrialStandsOnlyWhenThereWasOne(t *testing.T) {
-	r := Report{Rounds: []Round{{Number: 1, Tried: true}, {Number: 2, Kept: 1}, {Number: 3}, {Number: 4, Kept: 3}}}
-	for at, want := range []bool{false, true, false, false} {
+	r := Report{Rounds: []Round{{Number: 1, Tried: true, Verified: "summed by hand."}, {Number: 2, Kept: 1}, {Number: 3}, {Number: 4, Kept: 3},
+		{Number: 5, Tried: true, Verified: "Not run: the port was taken."}, {Number: 6, Kept: 5}, {Number: 7, Tried: true}, {Number: 8, Kept: 7}}}
+	for at, want := range []bool{false, true, false, false, false, false, false, false} {
 		if got := r.TrialStands(at); got != want {
 			t.Errorf("the trial stands for round %d = %v", at+1, got)
 		}
+	}
+}
+
+func TestAnApprovedChangeItsAgentDidNotTryIsTriedWhole(t *testing.T) {
+	c := approvedOnce(t)
+	for name, verified := range map[string]string{"it says so": "not run: the port was taken.", "it does not say": ""} {
+		t.Run(name, func(t *testing.T) {
+			c := *c
+			c.r.Rounds = slices.Clone(c.r.Rounds)
+			c.r.Rounds[0].Verified = verified
+			trials := c.trials(t)
+			c.calls = c.count(t)
+			c.works(t, "echo t >> list_test.go; git add .; git commit --quiet -m fix")
+			prompt := c.goOn(t, ciFailed)
+			if last := c.r.Last(); last.Kept > 0 || !last.Tried || last.TriedSince != "" || last.Review.Since != c.at || c.trials(t) != trials+1 {
+				t.Errorf("tried in %d runs; the round = %+v", c.trials(t)-trials, last)
+			}
+			if trial := c.fk.get(t, "prompt-"+strconv.Itoa(c.calls+2)); strings.Contains(trial, "was tried whole") {
+				t.Errorf("the trial was asked as:\n%s", trial)
+			}
+			if strings.Contains(prompt, "it tried the change as approved") || !strings.Contains(prompt, "The agent says it tried the change this way: summed again.") {
+				t.Errorf("the reviewer was told of the trial as:\n%s", prompt)
+			}
+		})
 	}
 }
 
@@ -470,6 +496,53 @@ func TestAnotherRoundOfAChangeThatCameBackKeepsToWhatChanged(t *testing.T) {
 	}
 	if got := c.r.Last(); !c.r.Done() || got.Review.Since != c.at {
 		t.Errorf("the round = %+v", got)
+	}
+}
+
+func TestALaterRoundOfAChangeThatCameBackIsReviewedWholeOnceItsApprovalIsNoStart(t *testing.T) {
+	for _, tc := range []struct {
+		name, verdict, second string
+		says                  bool
+	}{
+		{name: "more changed than was approved", verdict: "major", second: `printf '1\n2\n3\n' > sum.go`},
+		{name: "the user asked for changes", verdict: "major", second: "echo y > sum.go", says: true},
+		{name: "the user asked for changes at its minor findings", verdict: "minor", second: "echo y > sum.go", says: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := approvedOnce(t)
+			second, heard := filepath.Join(c.fk.state, "second"), filepath.Join(c.fk.state, "heard")
+			wait := ""
+			if tc.says {
+				wait = `touch "$S/second"; until [ -f "$S/heard" ]; do sleep 0.05; done; `
+				c.task.Inbox = func() []string {
+					if _, err := os.Stat(second); err != nil {
+						return nil
+					}
+					if _, err := os.Stat(heard); err == nil || os.WriteFile(heard, nil, 0o644) != nil {
+						return nil
+					}
+					return []string{"Add the median too."}
+				}
+			}
+			c.works(t, `if [ -f sum.go ]; then `+wait+tc.second+`; else echo x > sum.go; fi; git add .; git commit --quiet -m fix`)
+			c.fk.set(t, "verdict-2", tc.verdict)
+			if first := c.goOn(t, ciFailed); !strings.Contains(first, "approved it at commit "+c.at) {
+				t.Fatalf("its first reviewer was asked as:\n%s", first)
+			}
+			var prompt string
+			for n := c.calls + 1; n <= c.count(t); n++ {
+				if p := c.fk.get(t, "prompt-"+strconv.Itoa(n)); strings.Contains(p, "You are reviewing a change") {
+					prompt = p
+				}
+			}
+			if !strings.Contains(prompt, "Read the whole change with git diff origin/main...HEAD") || !strings.Contains(prompt, "the "+tc.verdict+" problem") ||
+				strings.Contains(prompt, "do not raise new points") || strings.Contains(prompt, "approved it at commit") {
+				t.Errorf("the reviewer was asked as:\n%s", prompt)
+			}
+			if last := c.r.Last(); !c.r.Done() || len(c.r.Rounds) != 3 || c.r.Rounds[1].Review.Since != c.at || last.Review.Since != "" || last.Kept > 0 {
+				t.Errorf("report = %+v", c.r)
+			}
+		})
 	}
 }
 

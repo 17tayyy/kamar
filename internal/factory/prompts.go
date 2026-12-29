@@ -328,9 +328,9 @@ func fixPrompt(w repo.Worktree, feedback string) (string, error) {
 }
 
 // reviewPrompt has a reviewer read a change, or, after last, what changed since lastAt, with reply, what the agent
-// said of last's findings. With no lastAt, last is of a run before the task went on: the reviewer reads what changed
-// since the change was approved, with since, or else the whole change again, and hears of last only for the agent's
-// reply to it.
+// said of last's findings. With no lastAt, last is of a run before the task went on, or read only what changed since an
+// approval the round no longer goes on from: the reviewer reads what changed since the change was approved, with since, or
+// else the whole change again, and hears of last only for the agent's reply to it.
 func reviewPrompt(w repo.Worktree, task string, last *Review, lastAt, reply string, since *approved) (string, error) {
 	data := map[string]string{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(task)}
 	if since != nil && lastAt == "" {

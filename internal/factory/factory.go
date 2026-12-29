@@ -2,6 +2,7 @@
 package factory
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -1340,7 +1341,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		if gates.Passed(round.Gates) && t.Verify != "" && session != "" && !t.ReportOnly && !round.Minors && round.Kept == 0 {
 			inFlight = &round
 			tries := scope
-			if scope != nil && !scope.tried.Tried {
+			if scope != nil && !scope.wasTried(t.Verify) {
 				// The approved change was never tried: there is no trial to add to.
 				tries = nil
 			}
@@ -1518,11 +1519,17 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			if scope != nil && (last == nil || last.Approved() && last.Head == scope.review.Head) {
 				last = &scope.review
 			}
-			review, rerr = f.review(ctx, t, r.ID, r.Worktree, last, reviewedAt, reply, told, round, approved, scope)
+			lastAt := reviewedAt
+			if last != nil && scope == nil && (!round.Minors || back == nil) && r.lastReview().Since != "" {
+				// The review before was only of what changed since the approval, which this one no longer goes on from: it
+				// reads the change whole, and hears of those findings.
+				lastAt, reply = "", cmp.Or(reply, "It said nothing of them.")
+			}
+			review, rerr = f.review(ctx, t, r.ID, r.Worktree, last, lastAt, reply, told, round, approved, scope)
 			switch {
 			case scope != nil:
 				review.Since = scope.review.Head
-			case round.Minors:
+			case round.Minors && back != nil:
 				review.Since = r.lastReview().Since
 			default:
 				// It read the change whole, or on from a review that did: that one is where the next round goes on from.

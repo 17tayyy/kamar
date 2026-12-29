@@ -10,6 +10,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/store"
 )
 
 // approved is the change as its reviewer had approved it before kamar had the task go on, because its pull request
@@ -18,8 +19,9 @@ import (
 type approved struct {
 	review Review
 	// tried is the round whose trial, evidence and maps stood for the change then, at its index, and evidence the folder
-	// with them.
+	// with them. ran says its agent tried the change, and did not only have a turn to.
 	tried    Round
+	ran      bool
 	at       int
 	evidence string
 	since    repo.Since
@@ -127,7 +129,7 @@ func (r Report) standsOn(at int) int {
 // round may keep the evidence and the maps of one that had no trial, where the repository does not say how to try it.
 func (r Report) TrialStands(at int) bool {
 	kept := r.Rounds[at].Kept
-	return kept > 0 && kept <= at && r.Rounds[kept-1].Tried
+	return kept > 0 && kept <= at && r.Rounds[kept-1].Tried && !store.NotRun(r.Rounds[kept-1].Verified)
 }
 
 // earlierTrials is what the agent says of the trials that the one of the round at an index adds to, the oldest first:
@@ -159,11 +161,11 @@ func (f Factory) approvedSince(ctx context.Context, r Report, v Review) *approve
 	if at = r.standsOn(at); at < 0 {
 		return nil
 	}
-	tried := r.Rounds[at]
+	tried, ran := r.Rounds[at], !store.NotRun(r.Rounds[at].Verified)
 	if before := r.earlierTrials(at); tried.Verified != "" {
 		tried.Verified = strings.Join(append(before, tried.Verified), "\n")
 	}
-	return &approved{review: v, tried: tried, at: at, evidence: EvidenceDir(f.Data, r.ID, tried.Number), since: s}
+	return &approved{review: v, tried: tried, ran: ran, at: at, evidence: EvidenceDir(f.Data, r.ID, tried.Number), since: s}
 }
 
 // affected are the files that may run and are not as they were tried: those the agent changed since, and those of the
@@ -188,10 +190,13 @@ func (a approved) affected() []string {
 	return files
 }
 
+// wasTried says the agent tried the approved change, in its turn to when the repository says how, with verify.
+func (a approved) wasTried(verify string) bool { return a.ran && (verify == "" || a.tried.Tried) }
+
 // stands says the trial of the approved change is still good: there was one, when the repository says how to try it, and
 // nothing that may run changed since.
 func (a approved) stands(verify string) bool {
-	return (verify == "" || a.tried.Tried) && len(a.affected()) == 0
+	return (verify == "" || a.wasTried(verify)) && len(a.affected()) == 0
 }
 
 // mayRun says whether a file may be part of what runs. Only a test and a text for people to read are known not to be: a

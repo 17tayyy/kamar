@@ -178,7 +178,7 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 		}
 	}
 	switch {
-	case since != nil && (since.tried.Tried || t.Verify == "" && since.tried.Verified != ""):
+	case since != nil && since.wasTried(t.Verify):
 		given += since.verified(round.Kept > 0, verified)
 	case round.Minors && approved != "":
 		given += "\nThe agent says it tried the change as approved this way, and that trial stands for what changed since: " + approved + "\n"
