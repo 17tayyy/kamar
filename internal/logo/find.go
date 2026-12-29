@@ -76,7 +76,7 @@ func In(ctx context.Context, dir, commit, name string) (Found, bool, error) {
 		return data
 	}
 	of := namesOf(name)
-	inReadme := readmeLogos(files, read, of)
+	inReadme := readmeLogos(files, read, name)
 	type candidate struct {
 		repo.File
 		rank Rank
@@ -170,11 +170,11 @@ func kindOf(file string, of []string) (kind int, variant bool) {
 	if ext != ".svg" {
 		called = platformImage.ReplaceAllString(called, "-appicon-")
 	}
-	c := saidBy(called, of)
-	if c.other {
+	kind, variant, other := saidBy(called, of)
+	if other {
 		return 0, false
 	}
-	return c.kind, c.variant
+	return kind, variant
 }
 
 // namesOf are the words that name a project, also written as one.
@@ -183,26 +183,19 @@ func namesOf(name string) []string {
 	return append(of, strings.Join(of, ""))
 }
 
-// calling is what a text calls an image: what kind of logo, whether a variant, and whether of the project or of another.
-type calling struct {
-	kind                int
-	variant, own, other bool
-}
-
-func saidBy(text string, of []string) (c calling) {
+// saidBy is what a text calls an image: what kind of logo, whether a variant, and whether of something these words do not name.
+func saidBy(text string, of []string) (kind int, variant, other bool) {
 	for _, w := range words(strings.ToLower(text)) {
 		switch {
 		case mainWords[w] > 0:
-			c.kind = max(c.kind, mainWords[w])
+			kind = max(kind, mainWords[w])
 		case variants[w]:
-			c.variant = true
-		case slices.Contains(of, w):
-			c.own = true
-		case !plainWord[w] && !sizeWord.MatchString(w):
-			c.other = true
+			variant = true
+		case !plainWord[w] && !sizeWord.MatchString(w) && !slices.Contains(of, w):
+			other = true
 		}
 	}
-	return c
+	return kind, variant, other
 }
 
 func words(s string) []string {
@@ -250,32 +243,48 @@ func titled(text string) string {
 	return titleRest.Split(text, 2)[0]
 }
 
+// whose says whether a text has the whole of one of the names of a project, and whether it names anything else: with only a
+// word of it, as Slack in "Slack notifier", it names something else.
+func whose(text string, names []string) (own, other bool) {
+	bare := func(s string) []string { return words(strings.ToLower(smallWord.ReplaceAllString(s, " "))) }
+	said, of := bare(text), []string{}
+	for _, name := range names {
+		all := bare(name)
+		one := strings.Join(all, "")
+		if one != "" && (slices.Contains(said, one) || !slices.ContainsFunc(all, func(w string) bool { return !slices.Contains(said, w) })) {
+			own, of = true, append(append(of, all...), one)
+		}
+	}
+	_, _, other = saidBy(strings.Join(said, " "), of)
+	return own, other
+}
+
 // ofReadme says that a README shows a file as the logo of its project: its text, its name or its folder say it is one. At the
 // top of the README the first two are enough. Past it, where it shows what it works with, and for one that only its folder
 // says, as it may have those of others, the image names the project and nothing else, or nothing at all.
-func ofReadme(alt, file string, of []string, top bool) bool {
+func ofReadme(alt, file string, names []string, top bool) bool {
 	base := strings.TrimSuffix(path.Base(file), path.Ext(file))
 	said := saysLogo.MatchString(alt + " " + base)
 	if !said && !saysLogo.MatchString(path.Dir(file)) || saysBadge.MatchString(alt+" "+file) {
 		return false
 	}
-	byText, byName := saidBy(smallWord.ReplaceAllString(alt, " "), of), saidBy(base, of)
-	return said && top || byText.own && !byText.other || byName.own && !byName.other ||
-		(said || top) && !byText.other && !byName.other
+	ownText, otherText := whose(alt, names)
+	ownName, otherName := whose(base, names)
+	return said && top || ownText && !otherText || ownName && !otherName || (said || top) && !otherText && !otherName
 }
 
 // readmeLogos are the files of the repository its README shows as its logo. Its top goes up to the second heading.
-func readmeLogos(files []repo.File, read func(repo.File) []byte, of []string) map[string]bool {
+func readmeLogos(files []repo.File, read func(repo.File) []byte, name string) map[string]bool {
 	out := map[string]bool{}
 	i := slices.IndexFunc(files, func(f repo.File) bool { return readmeName.MatchString(f.Path) && f.Size < mostBytes })
 	if i < 0 {
 		return out
 	}
 	text := string(read(files[i]))
-	top := len(text)
+	names, top := []string{name}, len(text)
 	h := heading.FindAllStringIndex(text, 2)
 	if len(h) > 0 {
-		of = slices.Concat(of, namesOf(titled(strings.TrimSpace(text[h[0][0]:]))))
+		names = append(names, titled(strings.TrimSpace(text[h[0][0]:])))
 	}
 	if len(h) == 2 {
 		top = h[1][0]
@@ -296,7 +305,7 @@ func readmeLogos(files []repo.File, read func(repo.File) []byte, of []string) ma
 				return
 			}
 		}
-		if ofReadme(html.UnescapeString(alt), file, of, at < top) {
+		if ofReadme(html.UnescapeString(alt), file, names, at < top) {
 			out[file] = true
 		}
 	}

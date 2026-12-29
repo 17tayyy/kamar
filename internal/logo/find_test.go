@@ -101,6 +101,11 @@ func TestTheLogoOfARepository(t *testing.T) {
 		"not another's that says icon":          {map[string][]byte{"README.md": readmeWith("![icon](docs/icons/docker.svg)"), "docs/icons/docker.svg": []byte(shape), "public/favicon.ico": icon(t, 48, 48)}, "public/favicon.ico"},
 		"nor that says logo in its tag":         {map[string][]byte{"README.md": readmeWith(`<img alt="The logo" src="docs/icons/docker.svg">`), "docs/icons/docker.svg": []byte(shape), "public/favicon.ico": icon(t, 48, 48)}, "public/favicon.ico"},
 		"nor with a file of the two":            {map[string][]byte{"README.md": readmeWith("![logo](docs/icons/shop-docker.svg)"), "docs/icons/shop-docker.svg": []byte(shape), "public/favicon.ico": icon(t, 48, 48)}, "public/favicon.ico"},
+		"not of a word of its title":            {map[string][]byte{"README.md": []byte("# Slack notifier\n\n## Works with\n\n![Slack](docs/icons/slack.svg)"), "docs/icons/slack.svg": []byte(shape), "public/favicon.ico": icon(t, 48, 48)}, "public/favicon.ico"},
+		"nor when it says logo":                 {map[string][]byte{"README.md": []byte("# Slack notifier for teams\n\n## Works with\n\n![Slack logo](docs/slack.svg) ![logo](docs/icons/slack.svg)"), "docs/slack.svg": []byte(shape), "docs/icons/slack.svg": []byte(shape), "public/favicon.ico": icon(t, 48, 48)}, "public/favicon.ico"},
+		"nor under its title":                   {map[string][]byte{"README.md": []byte("# Slack notifier\n\n![Slack](docs/icons/slack.svg)"), "docs/icons/slack.svg": []byte(shape), "public/favicon.ico": icon(t, 48, 48)}, "public/favicon.ico"},
+		"of its whole title":                    {map[string][]byte{"README.md": []byte("# The Slack notifier\n\n## Works with\n\n![Slack notifier](docs/logos/bell.svg)"), "docs/logos/bell.svg": []byte(shape), "public/favicon.ico": icon(t, 48, 48)}, "docs/logos/bell.svg"},
+		"of its title as one word":              {map[string][]byte{"README.md": []byte("# Slack notifier\n\n## Works with\n\n![](docs/logos/slacknotifier-dark.svg)"), "docs/logos/slacknotifier-dark.svg": []byte(shape)}, "docs/logos/slacknotifier-dark.svg"},
 		"not that of its tests":                 {map[string][]byte{"testdata/logo.svg": []byte(shape), "node_modules/x/logo.svg": []byte(shape)}, ""},
 		"none":                                  {map[string][]byte{"main.go": []byte("package main")}, ""},
 	} {
