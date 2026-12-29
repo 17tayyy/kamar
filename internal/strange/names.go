@@ -2,6 +2,7 @@ package strange
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -201,11 +202,12 @@ func (s *Strange) NameNotes(ctx context.Context) (int, error) {
 	}
 	var names []store.NoteName
 	for i, n := range all {
-		seq, err := s.Store.BrainLatest(n.entry.Path)
-		if err != nil {
+		// The name is of the text that was asked about: the note may have changed while the answer came.
+		was, err := s.Store.BrainAs(n.entry.Path, n.entry.Sha)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return 0, err
 		}
-		name := store.NoteName{Path: n.entry.Path, Name: given[i+1], Seq: seq, Sha: n.entry.Sha}
+		name := store.NoteName{Path: n.entry.Path, Name: given[i+1], Seq: was.Seq, Sha: n.entry.Sha}
 		if name.Name == "" {
 			name.Tries = n.tries + 1
 		}

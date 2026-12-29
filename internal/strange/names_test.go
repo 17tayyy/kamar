@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/store"
@@ -98,6 +99,51 @@ func TestANoteIsNamedOnceAndAgainOnlyWhenItChangesALot(t *testing.T) {
 	edit(pager, "---\nname: pager-retries\ndescription: Nobody uses that beeper since January\nkind: pitfall\nscope: project:acme\nsources:\n  - file:api/pager.go\n---\n\nAlerts go to chat.\n")
 	if n := name(givenName{1, "Alerts in the chat"}); n != 1 || namesOf(t, s.Store)[pager] != "Alerts in the chat" {
 		t.Fatalf("a large change named %d notes: %v", n, namesOf(t, s.Store))
+	}
+}
+
+func TestANoteThatChangesWhileItIsNamedIsNamedAgain(t *testing.T) {
+	s, state := librarianFixture(t, config.Config{})
+	const p = "projects/acme/pager-retries.md"
+	putNote(t, s.Store, p, pagerNote)
+	say(t, state, "names", map[string]any{"names": []givenName{{1, "The pager retries"}}})
+	hold := filepath.Join(state, "hold")
+	if err := os.WriteFile(hold, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	named := make(chan error, 1)
+	go func() {
+		_, err := s.NameNotes(context.Background())
+		named <- err
+	}()
+	for i := 0; ; i++ {
+		if _, err := os.Stat(filepath.Join(state, "kinds")); err == nil {
+			break
+		} else if i > 200 {
+			t.Fatal("no agent was asked for the name")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	f, err := s.Store.BrainFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := "---\nname: pager-retries\ndescription: Nobody uses that beeper since January\nkind: pitfall\nscope: project:acme\nsources:\n  - file:api/pager.go\n---\n\nAlerts go to chat.\n"
+	if _, err := s.Store.PutBrain(p, []byte(after), f.Sha, "PC", "edit"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(hold); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-named; err != nil {
+		t.Fatal(err)
+	}
+	say(t, state, "names", map[string]any{"names": []givenName{{1, "Alerts in the chat"}}})
+	if n, err := s.NameNotes(context.Background()); n != 1 || err != nil {
+		t.Fatalf("the note as it is now was asked about %d times: %v", n, err)
+	}
+	if got := namesOf(t, s.Store)[p]; got != "Alerts in the chat" {
+		t.Fatalf("it kept the name of the text before: %q", got)
 	}
 }
 
