@@ -19,6 +19,9 @@ const (
 	Wait   = Run + `worker wait`
 )
 
+// Hold runs until its input ends, and does nothing.
+const Hold = `exec cat >/dev/null`
+
 // Signal sends sig, a number, to the kamar worker that runs in WSL, which keeps its pid in worker.json.
 func Signal(sig string) string {
 	return `p=$(sed -n 's/.*"pid":\([0-9][0-9]*\).*/\1/p' "${XDG_STATE_HOME:-$HOME/.local/state}/kamar/worker.json" 2>/dev/null); ` +

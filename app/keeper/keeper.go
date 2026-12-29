@@ -20,6 +20,8 @@ type Host interface {
 	// Follow starts a process that ends well once the kamar worker running here does, whoever started it. On Windows it
 	// keeps WSL on meanwhile, which Windows turns off when nothing it started runs there, whatever services do.
 	Follow() (Process, error)
+	// Hold starts a process that only keeps WSL on, until it is killed or the app ends.
+	Hold() (Process, error)
 	// State is what kamar worker running here says of itself, as kamar worker state prints it.
 	State() (Report, error)
 	// Drain has it take no new tasks and stop once those it runs end, as kamar worker drain does.
@@ -85,6 +87,8 @@ type Keeper struct {
 	exited  chan struct{}
 	since   time.Time
 	problem string
+	// awaits is until when the keeper looks for a kamar worker that starts on its own; zero when it does not look.
+	awaits time.Time
 	// draining says the keeper waits for kamar worker to stop and then runs then; asked, that kamar worker took the
 	// drain, and waiting, how many tasks it last said it runs.
 	draining bool
@@ -175,7 +179,15 @@ func (k *Keeper) launch() {
 	// One may run on its own where the keeper's cannot, as with a Claude Code only the shell that joined finds.
 	if why != "" && !alone {
 		k.problem = why
-		go k.retry(time.Minute)
+		if err != nil {
+			go k.retry(time.Minute)
+			return
+		}
+		looks := !k.awaits.IsZero()
+		k.awaits = time.Now().Add(awaitFor)
+		if !looks {
+			go k.await()
+		}
 		return
 	}
 	var p Process
@@ -226,6 +238,45 @@ func (k *Keeper) launch() {
 		}
 		k.retry(wait)
 	}()
+}
+
+// awaitFor is how long the keeper looks for a kamar worker that starts on its own: for longer than the 30s after which
+// systemd starts again one that stopped, as one that made way for a new connection.
+const awaitFor = time.Minute
+
+// await looks every few seconds, where the keeper cannot run its own kamar worker, for one that starts on its own, and
+// follows it. It keeps WSL on meanwhile: off, its service would not get to start it. With none, it looks again later.
+func (k *Keeper) await() {
+	p, err := k.Host.Hold()
+	if err != nil {
+		k.log("keeping WSL on until kamar worker starts there: %v", err)
+	} else {
+		defer func() {
+			_ = p.Kill()
+			_ = p.Wait()
+		}()
+	}
+	every := 5 * time.Second
+	if k.Again > 0 {
+		every = min(every, k.Again)
+	}
+	for {
+		time.Sleep(every)
+		r, err := k.Host.State()
+		found := err == nil && r.Running
+		k.mu.Lock()
+		if off := !k.want || k.proc != nil || k.draining; off || found || time.Now().After(k.awaits) {
+			k.awaits = time.Time{}
+			if found && !off {
+				k.launch()
+			} else if !off {
+				go k.retry(time.Minute)
+			}
+			k.mu.Unlock()
+			return
+		}
+		k.mu.Unlock()
+	}
 }
 
 // outrun is what follows the kamar worker that made the keeper's end as it started, by starting first, as a service that

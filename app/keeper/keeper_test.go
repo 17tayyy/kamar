@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/17tayyy/kamar/app/words"
@@ -57,6 +58,10 @@ func (w *worker) Follow() (Process, error) {
 	}
 	w.follows = append(w.follows, f)
 	return f, nil
+}
+
+func (w *worker) Hold() (Process, error) {
+	return &follow{w: w, cut: make(chan struct{})}, nil
 }
 
 func (w *worker) State() (Report, error) {
@@ -528,6 +533,224 @@ func TestTheAppFollowsAKamarWorkerWhereItCannotRunItsOwn(t *testing.T) {
 	if !slices.Contains(w.said(), "terminate") || w.starts() != 0 {
 		t.Errorf("with a new connection, the app asked %v and started %d", w.said(), w.starts())
 	}
+}
+
+// windows is a computer whose WSL turns off 15s after the last wsl.exe ends, and the kamar worker of its service with it.
+// The service starts it 8s after WSL turns on, and 30s after it ends. The app cannot run its own there.
+type windows struct {
+	mu      sync.Mutex
+	service bool
+	on      bool
+	// open is how many wsl.exe run, and offs how many times WSL turned off.
+	open, offs  int
+	idle, start *time.Timer
+	// worker closes as the kamar worker of the service ends; nil when none runs.
+	worker chan struct{}
+}
+
+// wsl is a wsl.exe that starts, and turns WSL on; the lock is held.
+func (w *windows) wsl() {
+	if !w.on {
+		w.on = true
+		w.starts(8 * time.Second)
+	}
+	w.rests()
+}
+
+func (w *windows) rests() {
+	if w.idle != nil {
+		w.idle.Stop()
+	}
+	if w.open > 0 {
+		return
+	}
+	w.idle = time.AfterFunc(15*time.Second, func() {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		if w.open > 0 {
+			return
+		}
+		w.on = false
+		w.offs++
+		w.ends()
+		if w.start != nil {
+			w.start.Stop()
+		}
+	})
+}
+
+func (w *windows) starts(after time.Duration) {
+	if !w.service {
+		return
+	}
+	w.start = time.AfterFunc(after, func() {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		w.worker = make(chan struct{})
+	})
+}
+
+func (w *windows) ends() {
+	if w.worker != nil {
+		close(w.worker)
+		w.worker = nil
+	}
+}
+
+func (w *windows) Ready() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.wsl()
+	return "Claude Code is not installed in WSL"
+}
+
+func (w *windows) Start() (Process, error) {
+	return nil, errors.New("Claude Code is not installed in WSL")
+}
+
+func (w *windows) State() (Report, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.wsl()
+	return Report{Running: w.worker != nil}, nil
+}
+
+func (w *windows) Drain() (Report, error) { return w.State() }
+
+func (w *windows) Terminate(bool) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.wsl()
+	if w.worker != nil {
+		w.ends()
+		w.starts(30 * time.Second)
+	}
+	return nil
+}
+
+func (w *windows) Follow() (Process, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.wsl()
+	if w.worker == nil {
+		return nil, errors.New("none runs")
+	}
+	w.open++
+	return &wslExe{w: w, ends: w.worker, cut: make(chan struct{})}, nil
+}
+
+func (w *windows) Hold() (Process, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.wsl()
+	w.open++
+	return &wslExe{w: w, cut: make(chan struct{})}, nil
+}
+
+type wslExe struct {
+	w         *windows
+	ends, cut chan struct{}
+}
+
+func (p *wslExe) Wait() error {
+	select {
+	case <-p.ends:
+	case <-p.cut:
+	}
+	p.w.mu.Lock()
+	defer p.w.mu.Unlock()
+	p.w.open--
+	p.w.rests()
+	return nil
+}
+
+func (p *wslExe) Kill() error { close(p.cut); return nil }
+
+func (w *windows) is() (runs bool, open, offs int) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.worker != nil, w.open, w.offs
+}
+
+// Only the service finds Claude Code: until it starts kamar worker nothing runs in WSL, which would turn off before.
+func TestTheAppKeepsWSLOnUntilTheServiceStartsKamarWorker(t *testing.T) {
+	for name, does := range map[string]func(*Keeper, *windows){
+		"the computer connects again": func(k *Keeper, w *windows) {
+			_, _ = w.State()
+			time.Sleep(10 * time.Second)
+			if runs, _, _ := w.is(); !runs {
+				t.Fatal("the service runs none")
+			}
+			if err := k.MakeWay(); err != nil {
+				t.Error(err)
+			}
+			k.Renew()
+		},
+		"the app starts, with WSL off": func(k *Keeper, _ *windows) { k.Start() },
+		"the one it follows fails": func(k *Keeper, w *windows) {
+			k.Start()
+			time.Sleep(time.Minute)
+			_ = w.Terminate(false)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				w := &windows{service: true}
+				k := &Keeper{Host: w}
+				does(k, w)
+				for _, later := range []time.Duration{45 * time.Second, time.Hour} {
+					time.Sleep(later)
+					runs, open, offs := w.is()
+					if _, problem, _, _ := k.State(); !runs || open != 1 || offs != 0 || problem != ErrAlone.Error() {
+						t.Errorf("%s later it runs: %v; %d wsl.exe run, WSL turned off %d times, and the app says %q", later, runs, open, offs, problem)
+					}
+				}
+				k.Shutdown()
+				time.Sleep(2 * time.Minute)
+				if _, open, _ := w.is(); open != 0 {
+					t.Errorf("the app quit, and %d wsl.exe run", open)
+				}
+			})
+		})
+	}
+}
+
+func TestWithNoServiceTheAppLetsWSLTurnOffAndLooksAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := &windows{}
+		k := &Keeper{Host: w}
+		k.Start()
+		time.Sleep(50 * time.Second)
+		k.Start()
+		if _, open, offs := w.is(); open != 1 || offs != 0 {
+			t.Errorf("as it looks for one, %d wsl.exe run and WSL turned off %d times", open, offs)
+		}
+		time.Sleep(90 * time.Second)
+		if _, open, offs := w.is(); open != 0 || offs != 1 {
+			t.Errorf("with none, %d wsl.exe run and WSL turned off %d times", open, offs)
+		}
+		w.mu.Lock()
+		w.service = true
+		w.mu.Unlock()
+		time.Sleep(2 * time.Minute)
+		if runs, open, _ := w.is(); !runs || open != 1 {
+			t.Errorf("with a service since, it runs: %v, and %d wsl.exe", runs, open)
+		}
+		k.Shutdown()
+		time.Sleep(2 * time.Minute)
+
+		w = &windows{}
+		k = &Keeper{Host: w}
+		k.Start()
+		time.Sleep(time.Second)
+		if err := k.Stop(false); err != nil {
+			t.Error(err)
+		}
+		time.Sleep(5 * time.Second)
+		if _, open, _ := w.is(); open != 0 {
+			t.Errorf("the user stopped using the computer, and %d wsl.exe run", open)
+		}
+	})
 }
 
 func TestTheKamarWorkerOnItsOwnMakesWayForANewConnection(t *testing.T) {

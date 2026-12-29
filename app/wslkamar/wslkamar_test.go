@@ -65,6 +65,35 @@ func TestTheAppFindsKamarWhereverItIs(t *testing.T) {
 	says(kamar)
 }
 
+// What keeps WSL on is not to stay there once the app ends, whose input it has.
+func TestHoldRunsUntilItsInputEnds(t *testing.T) {
+	p := exec.Command("bash", "-c", Hold)
+	in, err := p.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Start(); err != nil {
+		t.Skip("no bash here")
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- p.Wait() }()
+	select {
+	case err := <-ended:
+		t.Fatalf("it ended at once: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	in.Close()
+	select {
+	case err := <-ended:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(5 * time.Second):
+		_ = p.Process.Kill()
+		t.Error("its input ended, and it goes on")
+	}
+}
+
 func TestSignalReachesOnlyKamarWorker(t *testing.T) {
 	if _, err := os.Stat("/proc/self/cmdline"); err != nil {
 		t.Skip("no /proc here, which WSL has")

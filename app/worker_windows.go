@@ -149,9 +149,14 @@ func (h wsl) Start() (keeper.Process, error) {
 	return wslProcess{cmd, out}, nil
 }
 
-// Follow runs kamar worker wait, whose wsl.exe keeps WSL on. It ends too when its input does, as when the app ends.
-func (wsl) Follow() (keeper.Process, error) {
-	cmd := wslCommand(wslkamar.Wait)
+// Follow runs kamar worker wait, whose wsl.exe keeps WSL on.
+func (wsl) Follow() (keeper.Process, error) { return whileTheAppRuns(wslkamar.Wait) }
+
+func (wsl) Hold() (keeper.Process, error) { return whileTheAppRuns(wslkamar.Hold) }
+
+// whileTheAppRuns starts a line that ends too when its input does, as when the app ends.
+func whileTheAppRuns(line string) (keeper.Process, error) {
+	cmd := wslCommand(line)
 	if _, err := cmd.StdinPipe(); err != nil {
 		return nil, err
 	}

@@ -20,6 +20,7 @@ var errNotHere = errors.New("running tasks here is for Windows")
 func (nowhere) Ready() string                   { return errNotHere.Error() }
 func (nowhere) Start() (keeper.Process, error)  { return nil, errNotHere }
 func (nowhere) Follow() (keeper.Process, error) { return nil, errNotHere }
+func (nowhere) Hold() (keeper.Process, error)   { return nil, errNotHere }
 func (nowhere) State() (keeper.Report, error)   { return keeper.Report{}, errNotHere }
 func (nowhere) Drain() (keeper.Report, error)   { return keeper.Report{}, errNotHere }
 func (nowhere) Terminate(bool) error            { return nil }
