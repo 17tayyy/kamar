@@ -20,7 +20,7 @@ Only one `kamar worker` runs on a computer at a time: the desktop app leaves the
 keeps WSL on while it does, and starts its own once that one ends. Without the app, Windows turns WSL off, and
 the service with it, soon after its last window closes. *Use this computer for work*, in the app, proposes the
 name WSL joined with; it connects the computer again, so it stops the one that runs, whose tasks go on with the
-new connection.
+new connection. So does joining again with a command.
 
 A server that runs a release has the kamar of every system: it downloads the others from that same release,
 whose signature it checks, the first time one is needed, into `releases/` of its data folder. When it cannot,

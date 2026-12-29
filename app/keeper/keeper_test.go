@@ -530,6 +530,27 @@ func TestTheAppFollowsAKamarWorkerWhereItCannotRunItsOwn(t *testing.T) {
 	}
 }
 
+func TestTheKamarWorkerOnItsOwnMakesWayForANewConnection(t *testing.T) {
+	w := alone(1)
+	w.starting = 2
+	k := &Keeper{Host: w, Grace: time.Second, Again: 10 * time.Millisecond}
+	if err := k.MakeWay(); err != nil || k.isAlone() {
+		t.Errorf("it runs still: %v", err)
+	}
+	if said := w.said(); slices.Contains(said, "cancel") || !slices.Contains(said, "terminate") || w.starts() != 0 {
+		t.Errorf("the app asked %v and started %d", said, w.starts())
+	}
+	if err := k.MakeWay(); err != nil {
+		t.Errorf("with none: %v", err)
+	}
+	w = alone(1)
+	w.starting = 1 << 30
+	k = &Keeper{Host: w, Grace: 50 * time.Millisecond, Again: 10 * time.Millisecond}
+	if err := k.MakeWay(); err == nil {
+		t.Error("one that does not stop, and the app does not say so")
+	}
+}
+
 func TestQuittingTheAppEndsItsAskingTheOldKamarWorkerToStop(t *testing.T) {
 	w := alone(1)
 	w.starting = 1 << 30

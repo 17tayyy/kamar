@@ -60,6 +60,9 @@ export function useThisComputer(): Here | undefined {
     keep: () => setCancels(0),
     start: (name, slots, keepSlots, accessId, accessSecret) =>
       void run(async () => {
+        // The server drops the connection of the one that runs there on its own, which first has to say that its work is
+        // cut, to go on there. An app of before cannot stop it, and connects all the same.
+        await askWorker({ action: "makeWay" }, 60_000).catch(() => undefined);
         const got = await api<{ token: string; access_id?: string; access_secret?: string }>("/machines/connect", { name });
         const r = await askWorker({
           action: "enable",

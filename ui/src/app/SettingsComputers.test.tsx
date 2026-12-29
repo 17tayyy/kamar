@@ -601,6 +601,22 @@ test("a computer that joined from a terminal is proposed with the name it joined
   expect(posted.at(-1)).toMatchObject({ action: "enable", machine: "desk" });
 });
 
+test("what runs there on its own stops before the server drops its connection, for its work to go on", async () => {
+  const state = { enabled: false, machine: "desk", hostname: "desk-pc", running: false };
+  const order: unknown[] = [];
+  const posted = inDesktopApp(() => {
+    order.push([posted.at(-1)!.action, said("/machines/connect").length]);
+    return { state };
+  });
+  await open("/?settings=computers");
+  order.length = 0;
+  await click(row("computer-desk") + " [data-do=this-on]", 30);
+  expect(order).toEqual([
+    ["makeWay", 0],
+    ["enable", 1],
+  ]);
+});
+
 test.each([
   ["en-US", "It works on its own in WSL, and has not reached kamar yet.", "It still works on its own in WSL. To stop that service there:"],
   ["es-ES", "Trabaja por su cuenta en WSL, y aún no ha llegado a kamar.", "Sigue trabajando por su cuenta en WSL. Para parar allí ese servicio:"],

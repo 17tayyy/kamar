@@ -12,7 +12,7 @@ import (
 )
 
 // workerMsg is what kamar's page asks of kamar worker here: its state, to have this computer run tasks with the
-// token the server gave for it, or to stop.
+// token the server gave for it, for one that runs on its own to make way before it asks for that token, or to stop.
 type workerMsg struct {
 	Action  string `json:"action"`
 	Server  string `json:"server"`
@@ -63,6 +63,8 @@ func handleWorker(raw string, s *settings, w *keeper.Keeper) (workerState, error
 		if m.Joined && !s.Worker {
 			joined = joinedAs(s.Server)
 		}
+	case "makeWay":
+		err = w.MakeWay()
 	case "enable":
 		m.Machine = strings.TrimSpace(m.Machine)
 		switch {

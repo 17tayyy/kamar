@@ -103,9 +103,30 @@ func (k *Keeper) Start() {
 	}
 }
 
+// MakeWay stops the kamar worker that runs here on its own, before this computer connects again: the server drops its
+// connection then, and only until then takes from it that its tasks are cut, to go on here. It waits for it to end.
+func (k *Keeper) MakeWay() error {
+	limit, every := 40*time.Second, time.Second
+	if k.Grace > 0 {
+		limit = k.Grace
+	}
+	if k.Again > 0 {
+		every = min(every, k.Again)
+	}
+	for end := time.Now().Add(limit); k.isAlone(); time.Sleep(every) {
+		if time.Now().After(end) {
+			return fmt.Errorf("the kamar worker that runs here on its own did not stop within %s", limit)
+		}
+		if err := k.Host.Terminate(false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Renew is Start once this computer's connection changed: a kamar worker that runs here on its own still has the one of
-// before, which the server no longer takes, so it is stopped, as kamar worker join does. Its tasks are cut, to go on here
-// with the new connection.
+// before, as one that started after MakeWay or could not be stopped then, which the server no longer takes, so it is
+// stopped.
 func (k *Keeper) Renew() {
 	old := k.isAlone()
 	k.Start()
