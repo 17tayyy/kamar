@@ -408,3 +408,26 @@ test("a room that is measured while the graph is laid out does not take it from 
   expect([laid.done, view.under(300, 300, 1)]).toEqual([true, 0]);
   view.end();
 });
+
+test("a project chosen has its graph laid out for its notes alone, and one note more does not lay all of them out anew", () => {
+  const whole = laidOf(many, ties, 1.2);
+  whole.layout.settle();
+  // With one more, the others start from where they were.
+  expect(laidOf([...many, { ...many[0], path: "one-more" }], [...ties, [many.length, 0]], 1.2).anew).toBe(false);
+
+  // Of each subject the project has a third.
+  const its = many.flatMap((_, i) => (i % 3 ? [] : [i]));
+  const place = new Map(its.map((i, k) => [i, k]));
+  const between = ties.flatMap(([a, b]): [number, number][] => (place.has(a) && place.has(b) ? [[place.get(a)!, place.get(b)!]] : []));
+  const project = its.map((i) => many[i]);
+  const { layout: l, anew } = laidOf(project, between, 1.2);
+  l.settle();
+  expect(anew).toBe(true);
+  // Those with no links go among the groups, and not in a ball in the middle of them.
+  const size = (at: Float64Array, linked: boolean) => {
+    const all = project.flatMap((_, i) => (l.near[i] > 0 === linked ? [at[i]] : []));
+    return Math.max(...all) - Math.min(...all);
+  };
+  expect(size(l.x, false) / size(l.x, true)).toBeGreaterThan(0.8);
+  expect(size(l.y, false) / size(l.y, true)).toBeGreaterThan(0.8);
+});

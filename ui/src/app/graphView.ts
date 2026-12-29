@@ -26,9 +26,11 @@ interface Laid {
   links: [number, number][];
   layout: Layout;
   beside: number[][];
-  // most are the linked notes, the most linked first, and wide the shape of the room they were laid out for.
+  // most are the linked notes, the most linked first, wide the shape of the room they were laid out for, and anew says that
+  // none took the place it had before.
   most: number[];
   wide: number;
+  anew: boolean;
   done: boolean;
 }
 
@@ -45,12 +47,14 @@ const alike = (a: number, b: number) => Math.abs(Math.log(a / b)) < 0.3;
 // size, and keeps the shape it had.
 export const shapeOf = (w: number, h: number, was = 1) => (w > 0 && h > 0 ? Math.min(1.8, Math.max(0.55, w / h)) : was);
 
-// laidOf lays the notes out for a room this many times wider than high, all of them anew in one of another shape.
+// laidOf lays the notes out for a room this many times wider than high, all of them anew in one of another shape or when
+// many come or go: with a project chosen, its groups would be left as far apart as they were among all the others.
 export function laidOf(notes: GraphNote[], links: [number, number][], wide = 1): Laid {
   const key = notes.map((n) => n.path).join("\n") + "\n" + links.join(" ");
-  const was = last && alike(last.wide, wide) ? last : undefined;
-  if (was?.key === key) return (last = { ...was, notes });
-  const at = new Map(was?.notes.map((n, i) => [n.path, i]));
+  if (last?.key === key && alike(last.wide, wide)) return (last = { ...last, notes, anew: false });
+  const at = new Map(last?.notes.map((n, i) => [n.path, i]));
+  const stay = notes.filter((n) => at.has(n.path)).length;
+  const was = last && alike(last.wide, wide) && at.size + notes.length - 2 * stay <= Math.max(5, notes.length / 5) ? last : undefined;
   const layout = layoutOf(notes.length, links, {
     from: (i) => {
       const old = at.get(notes[i].path);
@@ -65,7 +69,7 @@ export function laidOf(notes: GraphNote[], links: [number, number][], wide = 1):
     beside[b].push(a);
   }
   const most = notes.flatMap((_, i) => (layout.near[i] ? [i] : [])).sort((a, b) => layout.near[b] - layout.near[a]);
-  return (last = { key, notes, links, layout, beside, most, wide, done: false });
+  return (last = { key, notes, links, layout, beside, most, wide, anew: !was, done: false });
 }
 
 const radius = (near: number) => 2.7 + 1.45 * Math.sqrt(near);
@@ -120,8 +124,8 @@ export class GraphView {
   // show has it draw these notes, once they are laid out: a few milliseconds at a time, so that the page never waits.
   show(laid: Laid) {
     if (this.laid === laid) return;
-    // Where the user was looking is nowhere once all is laid out for another shape.
-    if (!this.suits(laid.wide)) this.touched = false;
+    // Where the user was looking is nowhere once all is laid out anew.
+    if (laid.anew) this.touched = false;
     this.laid = laid;
     this.rank();
     this.hover = -1;
