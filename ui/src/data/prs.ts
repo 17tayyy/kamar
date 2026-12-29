@@ -8,7 +8,7 @@ import { filterOf as historyFilter, historyAddress } from "./history";
 import type { Change } from "./live";
 import { performanceAddress, viewOf } from "./performance";
 import type { AutoMerge, TaskLine, TaskState } from "./work";
-import { pullWork, workAddress, type Work } from "./whole";
+import { inboxHome, pullWork, workAddress, type Work } from "./whole";
 
 // The page of the pull requests of the new app, as GET /prs answers it whole. internal/api/prs.go says what each field is.
 export interface Prs {
@@ -117,6 +117,7 @@ export const moreClosed = (filter: Filter, work?: string) => prsAddress({ ...fil
 
 // workHere opens a work beside the page the user is at.
 export function workHere(id: string) {
+  if (location.pathname === inboxHome) return workAddress(id, "waiting");
   if (location.pathname === "/tasks") return historyAddress(historyFilter(location.search), { work: id });
   if (location.pathname === "/schedules") return workFrom(id, location.search);
   if (location.pathname === "/settings/performance") return performanceAddress(viewOf(location.search), id);

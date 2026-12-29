@@ -18,8 +18,9 @@ const waits = {
 }
 
 // world stands for the engine beneath kamar's mod: a session whose kamar feed writes lines, and what the mod did with
-// them. The feed's child ends after its lines, and the mod's wait before running it again is held by the clock.
-function world(on: On, lines: object[], env: Record<string, string> = { HOME: '/home/u', LANG: 'es_ES.UTF-8' }, attended = '1') {
+// them. The feed's child ends after its lines, and the mod's wait before running it again is held by the clock. The
+// first prompts the mod submits, as many as refused, fail.
+function world(on: On, lines: object[], env: Record<string, string> = { HOME: '/home/u', LANG: 'es_ES.UTF-8' }, attended = '1', refused = 0) {
   const seen = { argv: [] as string[][], toasts: [] as string[], told: [] as { text: string; asUser?: boolean }[], commands: [] as string[] }
   const clock = mock.clock(on)
   mock.env(on, env)
@@ -52,6 +53,9 @@ function world(on: On, lines: object[], env: Record<string, string> = { HOME: '/
   on('ui.panes', () => ({ value: isOpen ? [{ id: 'kamar', title: 'kamar', isShown: true, isFocused: false, isPlaced: true }] : [] }))
   on('mcp.call', () => ({ value: { content: [{ type: 'text', text: 'no kamar here' }], isError: true } }))
   on('prompt.submit', (_, e) => {
+    if (refused-- > 0) {
+      throw new Error('the session takes no prompt now')
+    }
     seen.told.push({ text: e.text })
     return { text: e.text }
   })
@@ -68,6 +72,43 @@ test('a task of the session that waits shows a toast and tells Claude its line',
   expect(seen.told.map(t => t.text)).toEqual([waits.line])
 })
 
+// failed is a line of kamar feed for a task that failed, with more news of the same look after it, if it says so.
+const failed = (id: string, more?: number) => ({
+  kind: 'news',
+  line: `kamar task ${id} failed (api): it broke`,
+  task: { id, state: 'failed', repo: 'api', task: `Fix ${id}`, pr: '', secret: '', back_in_queue: false },
+  ...(more ? { more } : {}),
+})
+
+for (const { what, lines, told } of [
+  { what: 'three news of one look reach Claude in one message', lines: [failed('a', 2), failed('b', 1), failed('c')], told: [['a', 'b', 'c']] },
+  { what: 'news of two looks reach Claude in a message each', lines: [failed('a', 1), failed('b'), failed('c')], told: [['a', 'b'], ['c']] },
+  { what: 'news of a kamar that does not say how many are left reach Claude one by one', lines: [failed('a'), failed('b')], told: [['a'], ['b']] },
+  { what: 'news of a feed cut halfway through a look reach Claude all the same', lines: [failed('a', 2), failed('b', 1)], told: [['a', 'b']] },
+]) {
+  test(what, async ($, on) => {
+    const { seen, clock } = world(on, lines)
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    await clock.settle()
+
+    expect(seen.told.map(t => t.text)).toEqual(told.map(ids => ids.map(id => failed(id).line).join('\n')))
+    expect(seen.toasts.length).toBe(lines.length)
+  })
+}
+
+test('a feed cut halfway through a look runs again though its news did not reach Claude', async ($, on) => {
+  const { seen, clock } = world(on, [failed('a', 2)], undefined, '1', 1)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await clock.settle()
+  expect(seen.argv.length).toBe(1)
+  expect(seen.told).toEqual([])
+
+  await clock.advance(1000)
+  await clock.settle()
+  expect(seen.argv.length).toBe(2)
+  expect(seen.told.map(t => t.text)).toEqual([failed('a').line])
+})
+
 test('the band says what waits and runs, on every surface, and without the panel its button asks Claude', { options: { panel: false } }, async ($, on) => {
   const { seen, clock } = world(on, [{ kind: 'counts', waiting: 2, running: 3 }])
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
@@ -76,6 +117,9 @@ test('the band says what waits and runs, on every surface, and without the panel
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     const ui = await $.ui.mount({ ...BAND, surface })
     expect((await ui.find({ type: 'Text', text: /2 te esperan/ }))?.text).toContain('3 en marcha')
+    // Its mark is a letter on the terminal, which draws no Svg, and a drawing elsewhere.
+    expect((await ui.find({ type: 'Text', text: '!' }))?.props.color).toBe(surface === 'terminal' ? 'warning' : undefined)
+    expect((await ui.findAll({ type: 'Svg' })).length).toBe(surface === 'terminal' ? 0 : 1)
     await ui.unmount()
   }
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })

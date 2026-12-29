@@ -28,23 +28,23 @@ Preconditions:
 
 - A fresh launch with `$V doctor` all `ok`. Each journey is a new browser.
 
-- **The addresses of before.** `goto=/inbox wait='[data-board]' url=/ goto='/?view=alone' url='/tasks?day=yesterday' goto=/pages
+- **The addresses of before.** `goto=/inbox wait='[data-inbox]' url=/ goto='/?view=alone' url='/tasks?day=yesterday' goto=/pages
   url='/tasks?filter=report' goto=/settings/brain url=/brain`.
 - **The frame.** `VK_SIZE=1440x900 VK_LOCALE=es-ES $V browse app goto=/ wait='[data-frame=new]'
-  sleep=400 shot=frame`; again with `VK_SCHEME=dark`. `[data-page=board]` and the like are the pages,
-  `[data-project=<name>]` the projects.
+  sleep=400 shot=frame`; again with `VK_SCHEME=dark`. `[data-page=inbox]` and the like are the pages,
+  `[data-project=<name>]` the projects, and `[data-under-way] [data-live=<id>]` what runs or asks right now.
 - **The plan.** `click='[data-pop-opens=plan]' wait='[data-pop]' sleep=200 shot=plan press=Escape gone='[data-pop]'`:
   the seed has one account with 88 % of the week.
 - **The search.** `press=/ wait='[role=combobox]' sleep=200 shot=search fill='[role=combobox]::greet'
   expect='[role=listbox]::Greet in Spanish'`.
 - **An idea.** `press=c wait='[data-panel=idea]' shot=idea fill='[data-panel=idea] textarea::Say hello in Welsh'
   click='[data-note=idea]'`, and `$V api GET /board` has it in `ideas`.
-- **What kamar stopped.** `$V api POST /queue '{"paused":true}'`, then `$V browse app-paused goto=/ 'wait=[data-board]'
+- **What kamar stopped.** `$V api POST /queue '{"paused":true}'`, then `$V browse app-paused goto=/ 'wait=[data-inbox]'
   'click=button[data-alerts]' 'wait=[data-notice=queue]' sleep=300 shot=paused 'click=[data-notice=queue] [data-does=settle]'
   'gone=[data-notice=queue]'`: the queue goes on, and `$V api GET /frame` no longer has `paused`.
-- **One scrollbar.** `VK_SIZE=1000x420`, light and `VK_SCHEME=dark`, for everything to scroll: `goto=/
-  wait='[data-app=new] [data-board=columns]' sleep=400 shot=board click='role=button[name="List"]' wait='[data-board=list]' sleep=200
-  shot=list goto='/?settings=agents' wait='[data-row=rounds]' sleep=400 shot=settings press=Escape press=/ wait='[role=combobox]'
+- **One scrollbar.** `VK_SIZE=1000x420`, light and `VK_SCHEME=dark`, for everything to scroll: `goto=/board
+  wait='[data-app=new] [data-board=list]' sleep=400 shot=list click='[data-board-view=columns]' wait='[data-board=columns]' sleep=400
+  shot=board goto='/?settings=agents' wait='[data-row=rounds]' sleep=400 shot=settings press=Escape press=/ wait='[role=combobox]'
   fill='[role=combobox]::e' sleep=400 shot=search`, and a task with `?work=<id>&tab=session` for the Session tab.
 - **An address there is not.** `goto=/nowhere 'expect=main::Go to the Board'`.
 - **The phone.** The same with `VK_SIZE=390x844 VK_TOUCH=1`, and `click='[data-pop-opens=more]'` for what has no tab.

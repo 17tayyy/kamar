@@ -9,6 +9,8 @@ export interface Board {
   working: BoardWork[];
   waiting: BoardWait[];
   ended: BoardEnded[];
+  // resolved is what the user settled today, the latest first. A kamar of before does not say it.
+  resolved?: BoardResolved[];
   ended_yesterday: number;
   yesterday_by?: Record<string, number>;
   github: { state: string; problem?: string };
@@ -61,6 +63,18 @@ export interface BoardIssue extends BoardCard {
   after?: After[];
   waits?: string;
   until?: string;
+  at?: string;
+}
+
+// BoardResolved is something that waited for the user and was settled today.
+export interface BoardResolved {
+  title: string;
+  project?: string;
+  task?: string;
+  pull?: string;
+  proposal?: string;
+  how: "merged" | "answered" | "changes" | "again" | "approved" | "dropped" | "left";
+  at: string;
 }
 
 export interface BoardWork extends BoardCard {
@@ -150,9 +164,45 @@ export type Column = Placed["column"];
 // One whose work asks for something else waits for that.
 export const goesIn = (w: BoardWait) => !!w.pull?.auto && w.kind === "pull" && !w.decisions;
 export const waitsFor = (board: Board) => board.waiting.filter((w) => !goesIn(w));
-// cardsOf are the cards of a column in the order they are seen.
-export const cardsOf = (board: Board, column: Column) =>
-  (column === "waiting" ? [...waitsFor(board), ...board.waiting.filter(goesIn)] : board[column]).map((card) => ({ column, card }) as Placed);
+// cardsOf are the cards of a column of the board's answer, as it came.
+export const cardsOf = (board: Board, column: Column) => board[column].map((card) => ({ column, card }) as Placed);
+
+// asks says whether what waits is a work halfway, which goes on once the user answers it or gives it its key.
+export const asks = (w: BoardWait) => !!w.task && (w.kind === "question" || w.kind === "secret");
+
+const dayOf = (when?: string) => (when ? new Date(when).toDateString() : "");
+
+// groups are those the board shows, in the order of its list, and shownIn what is in each, in the order it is seen. Under
+// way are what runs, what asks the user, what is in the queue and the pull requests that go in on their own. What waits for
+// the user is in the inbox alone, and so is what did not work out on another day, until its pull request is being opened.
+export const groups = ["working", "issues", "ideas", "ended"] as const;
+export type Group = (typeof groups)[number];
+
+export function shownIn(board: Board, group: Group): Placed[] {
+  if (group === "ended") {
+    const today = dayOf(new Date().toISOString());
+    return cardsOf(board, "ended").filter((p) => p.column === "ended" && (p.card.kind !== "failed" || p.card.publishing || dayOf(p.card.ended) === today));
+  }
+  if (group !== "working") return cardsOf(board, group);
+  const [work, wait] = [cardsOf(board, "working"), cardsOf(board, "waiting")];
+  const queued = (p: Placed) => p.column === "working" && p.card.state === "queued";
+  return [
+    ...work.filter((p) => !queued(p)),
+    ...wait.filter((p) => p.column === "waiting" && asks(p.card)),
+    ...work.filter(queued),
+    ...wait.filter((p) => p.column === "waiting" && goesIn(p.card)),
+  ];
+}
+
+// inboxOf is what the user has to settle, the latest first: what waits for them and what did not work out, once for each
+// work. What kamar is publishing by itself waits for nobody.
+export function inboxOf(board: Board): Placed[] {
+  const waits: Placed[] = waitsFor(board).map((card) => ({ column: "waiting", card }));
+  const works = new Set(waits.map((p) => p.card.task).filter(Boolean));
+  const failed: Placed[] = board.ended.filter((c) => c.kind === "failed" && !c.publishing && !works.has(c.task)).map((card) => ({ column: "ended", card }));
+  const at = (p: Placed) => Date.parse((p.column === "waiting" ? p.card.since : p.column === "ended" ? p.card.ended : undefined) ?? "") || 0;
+  return [...waits, ...failed].sort((x, y) => at(y) - at(x));
+}
 
 // ofTask says whether a card is where its task stands: a pull request that waits only names the task that opened it.
 const ofTask = (p: Placed) => p.column !== "waiting" || p.card.kind === "question" || p.card.kind === "secret" || p.card.kind === "scheduled";
@@ -319,6 +369,7 @@ export function ofProject(board: Board, project: string): Board {
   const of = <T extends BoardCard>(cards: T[]) => cards.filter((c) => c.project === project);
   return {
     ...board,
+    resolved: board.resolved?.filter((r) => r.project === project),
     ideas: of(board.ideas),
     issues: of(board.issues),
     working: of(board.working),

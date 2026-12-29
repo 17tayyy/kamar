@@ -1,15 +1,15 @@
-# A work beside the board
+# A work, open beside a page
 
-A task with its pull request, or someone else's pull request, open at the right of the board, at
-`/?work=<task id>` or `/?work=<owner>/<name>/<number>`. It is drawn from one answer, `GET /api/work/…`. It opens the same
-beside [the pull requests](./pulls.md), at `/pulls?work=…`, where `J` and `K` pass along that list.
+A task with its pull request, or someone else's pull request, open at the right of [the inbox](./inbox.md), at
+`/?work=<task id>` or `/?work=<owner>/<name>/<number>`, or of [the board](./board.md), at `/board?work=…`. It is drawn from one
+answer, `GET /api/work/…`. It opens the same beside [the pull requests](./pulls.md), at `/pulls?work=…`, where `J` and `K` pass along that list.
 
 ## Sub-features
 
-- `work-open`: a card opens it; `F` gives it the whole page, `J` and `K` pass along its column, `Esc` closes it.
+- `work-open`: a card opens it; `F` gives it the whole page, but in the inbox, `J` and `K` pass along its list, `Esc` closes it.
 - `work-tabs`: Summary, Proofs, Rounds, Changes, Conversation and Session, only those with something.
 - `work-foot`: what can be done with it, by its state.
-- `work-review`: «Review», over what waits, opens it one at a time; what is decided gives way to the next.
+- `work-review`: «Review», over the pull requests that wait, opens them one at a time; what is decided gives way to the next.
 - `work-secret`: the key a task lacks, written in its field.
 - `work-code`: a change of thousands of lines, drawn in blocks as they come near. The seeded `big` has one.
 - `work-waits`: one that waits to start has its text, computer, start and what it goes behind changed in it, and is discarded.
@@ -21,19 +21,19 @@ beside [the pull requests](./pulls.md), at `/pulls?work=…`, where `J` and `K` 
 
 ## Driving it with verify-kamar
 
-- It opens as the board does: see [the board](./board.md).
+- It opens as the inbox and the board do: see [the inbox](./inbox.md).
 - The handles: `[data-panel=work]`, with `data-work` and `data-wide`; `[data-work-tab=summary|proofs|rounds|changes|talk|session]`;
   `[data-option=<n>]`; `[data-deed=start|tell|stop|answer|secret|without|merge|sure|hold|changes|send|resume|anew|drop]`; `[data-decision=<id>]`; `[data-confirm]`;
-  `[data-file="<path>"]`; `[data-slot=review]`. In its windows, `[data-deed=stop-sure]` and `[data-deed=move-sure]`. In one
+  `[data-file="<path>"]`; `[data-review]`. In its windows, `[data-deed=stop-sure]` and `[data-deed=move-sure]`. In one
   that waits to start, `[data-shown="<name>"]` opens a text as its field, `[data-picks="<name>"]` a list and
   `[data-pick="<value>"]` takes one of it; `[data-demoted]` and `[data-unsent-text]` are what it says above.
 - Merging needs a GitHub: `$V launch --github`, or the tests of `ui/src/app/WorkPanel.test.tsx`.
-- `P`, `B` and `A` are the ids of the seeded `done`, `big` and `asks`; `ON="goto=/ wait=[data-board]"`.
+- `P`, `B` and `A` are the ids of the seeded `done`, `big` and `asks`; `ON="goto=/ wait=[data-inbox]"`.
 
 - **A pull request.** `VK_SIZE=1440x900 $V browse open-work $ON "click=[data-card=\"$P\"]" "wait=[data-work=\"$P\"]"
-  "click=[data-work-tab=proofs]" "click=[data-work-tab=changes]" "wait=[data-code]" press=f press=f
+  "click=[data-work-tab=proofs]" "click=[data-work-tab=changes]" "wait=[data-code]"
   "click=[data-deed=changes]" "fill=[data-foot] textarea::Say it in capitals" "click=[data-deed=send]"
-  "gone=[data-panel=work]"`. The seeded task has no worktree, so it then fails with `the task's worktree is gone`: that is
+  "gone=[data-work=\"$P\"]"`. The seeded task has no worktree, so it then fails with `the task's worktree is gone`: that is
   the change reaching kamar.
 - **The viewer.** The seeded `alone`, `G`, left four pictures and a video, `greeting-3-run.webm`. With
   `VIEW='role=dialog[name="Evidence viewer"]'`: `$V browse evidence-viewer $ON "goto=/?work=$G&tab=proofs"
@@ -52,8 +52,9 @@ beside [the pull requests](./pulls.md), at `/pulls?work=…`, where `J` and `K` 
   and the draft pull request #7.
 - **From a session.** `$V mcp list-tasks list_tasks '{"state":"needs_human"}'` gives the seeded `needs_human` alone, and
   `$V mcp get-task get_task "{\"id\":\"$P\"}"` has `"state":"done"`, two rounds and two files of evidence with their `url`.
-- **Going through what waits.** `$V browse review $ON "click=[data-slot=review]" "wait=[data-work=\"$A\"]" press=1
-  "gone=[data-work=\"$A\"]"`. A number answers at once, and the toast undoes it for 5 seconds.
+- **Going through what waits.** `$V browse review $ON "wait=[data-work=\"$A\"]" press=1 "gone=[data-work=\"$A\"]"`: the next
+  opens by itself. A number answers at once, and the toast undoes it for 5 seconds. For the pull requests alone, `goto=/pulls
+  "click=[data-review]"`.
 - **A key.** The agent double never lacks one: after launch, have the run's own copy, `$RUN/bin/claude`, answer
   `SECRET FOR THE USER` and a name to a task that says `[secret]`, beside its branch for `[ask]`. Then
   `"fill=input[name=secret]::demo-value" "click=[data-deed=secret]"`, and the value is in nothing under `$RUN/agent` or
@@ -75,5 +76,5 @@ beside [the pull requests](./pulls.md), at `/pulls?work=…`, where `J` and `K` 
 - **Beside the mockup.** `VK_LOCALE=es-ES`, at `1440x900` and `390x844`, in `VK_SCHEME=light` and `dark`: `/?work=$P&in=waiting`,
   its Changes, and `/?work=$A&in=waiting`. One journey at a time, or the dark ones come out light: look at each picture.
 - **A long change on a phone.** `VK_SIZE=390x844 VK_TOUCH=1 $V browse big goto=/
-  wait=[data-board] "goto=/?work=$B" "click=[data-work-tab=changes]" "wait=[data-code] [data-op]"
+  wait=[data-inbox] "goto=/?work=$B" "click=[data-work-tab=changes]" "wait=[data-code] [data-op]"
   "glide=[data-work-body]::50"`: it took 17 ms a frame.

@@ -158,12 +158,13 @@ export type Choose = (q: PullQuestion, i: number) => void;
 
 // Decisions are those a pull request took without asking: each one waits with its options, as a question does, or says
 // what the user answered.
-function Decisions({ pq, choose, settled }: { pq: PullQuestions; choose: Choose; settled: () => void }) {
+function Decisions({ pq, choose, settled }: { pq: PullQuestions; choose: Choose; settled: (taken: boolean) => void }) {
   const next = nextOf(pq);
   const open = unsettled(pq);
-  // What kamar decided or drafted is settled once none of them waits: the other choice may leave a comment to check.
+  // What kamar decided or drafted is settled once none of them waits: the other choice may leave a comment to check, and
+  // can be undone, while what is made of a comment kamar has already.
   const after = (q: PullQuestion) => (choice?: Parameters<typeof chosen>[2]) =>
-    (choice ? pending(chosen(pq, q.id, choice)) : pending(pq).filter((x) => x !== q)).length || settled();
+    (choice ? pending(chosen(pq, q.id, choice)) : pending(pq).filter((x) => x !== q)).length || settled(!choice);
   return (
     <div className="flex flex-col gap-4.5">
       {pq.questions.map((q) =>
@@ -468,8 +469,8 @@ function ProofFiles({ task, round, files }: { task: string; round: Round; files?
     focus,
   );
   const names = (n: number, one: string, more: "detail.seePictures" | "detail.seeTexts") => (n === 1 ? one : t(more, { n }));
-  const seen = media.length && names(media.length, media[0].name, "detail.seePictures");
-  const read = logs.length && names(logs.length, logs[0].name, "detail.seeTexts");
+  const seen = media.length > 0 && names(media.length, media[0].name, "detail.seePictures");
+  const read = logs.length > 0 && names(logs.length, logs[0].name, "detail.seeTexts");
   const Seen = kinds[media.every((f) => f.kind === "video") ? "video" : "image"];
   const list = () =>
     logs.map((f) => (
@@ -562,7 +563,7 @@ interface SummaryProps {
   todo?: ReactNode;
   go: (tab: Tab) => void;
   choose: Choose;
-  settled: () => void;
+  settled: (taken: boolean) => void;
 }
 
 // NoteLine is a note of the brain in a work, which opens over it. One that is no longer there leads nowhere.

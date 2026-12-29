@@ -5,11 +5,10 @@ What was found the last time, and what was left as a question, is in `docs/app/r
 
 ## Sub-features
 
-- `review-pages`: the board in columns and in a list, the pull requests, the history, what is automatic, the brain, how it
+- `review-pages`: the inbox, the board as a list and in columns, the pull requests, the history, what is automatic, the brain, how it
   stands (`brain-health`), the performance and its agents (`performance-agents`), in Spanish: 1440×900 and 390×844 in light
   and dark, and 1024×720 in light, and those two also in English on a phone. Each also with nothing in it
-  (`-empty`), and with titles of 200 letters, numbers of five digits and long names of projects (`-long`). On a phone the
-  board is a screen for each column: `board-ideas`, `board-issues`, `board-working` and `board-waiting`.
+  (`-empty`), and with titles of 200 letters, numbers of five digits and long names of projects (`-long`).
 - `review-states`: what the seed never has, in Spanish at both sizes and in English on a phone (`state-`): a guard that
   stopped, a note that could not be fixed, an account that did not sign in, the proposal for a project ready and failed, a
   connection with an error, GitHub opened to connect it from the desktop app, the notices of this device on and off, how the
@@ -20,13 +19,13 @@ What was found the last time, and what was left as a question, is in `docs/app/r
 - `review-panels`: an idea, an issue, a work under way, one that asks, one that lacks a key, a pull request to review with
   each of its tabs, one that did not work out, a merged one, someone else's, a note, a scheduled task and a guard, also in
   English on a phone.
-- `review-wide`: a pull request, an issue, a note, a scheduled task and a guard over the whole page (`-wide`).
+- `review-wide`: an idea, an issue, a note, a scheduled task and a guard over the whole page (`-wide`).
 - `review-windows`: the search, noting an idea, a new scheduled task, a new guard, the use of the plan and a work's menu.
 - `review-beside`: each list beside an open panel (`-beside`), at 1440 and at 1024, where a row has the least room.
 
 ## How to get to it (user POV)
 
-- They are the screens of the app, each where its own file says: [the frame](./app.md), [the board](./board.md),
+- They are the screens of the app, each where its own file says: [the frame](./app.md), [the inbox](./inbox.md), [the board](./board.md),
   [a work](./work.md), [the pull requests](./pulls.md), [the history](./history.md),
   [what is automatic](./auto.md), [the brain](./brain.md), [the performance](./performance.md) and
   [the settings](./settings.md).

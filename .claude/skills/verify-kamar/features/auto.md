@@ -31,7 +31,7 @@ what goes when something happens. It is drawn from one answer, `GET /api/auto`.
 ## Driving it with verify-kamar
 
 Preconditions: `$V launch`, as in [the board](./board.md);
-`ON=("goto=/" "wait=[data-board]")`. The seed has guards but no scheduled task: make one with
+`ON=("goto=/" "wait=[data-inbox]")`. The seed has guards but no scheduled task: make one with
 `$V api POST /schedules '{"name":"Review","repo":"verify-kamar-seed/demo","task":"LIST the files","when":"week","days":["mon"],"at":"09:00","start":"ask"}'`,
 whose answer has its id: on a Monday after nine put another day, or it is not in the week. `$V api GET /auto` has the ids of all.
 

@@ -22,7 +22,7 @@ export function Message({ icon: Icon, title, text, children }: { icon: LucideIco
 export function NotFound() {
   return (
     <Message icon={FileQuestion} text={t("page.notFoundText")} title={t("page.notFound")}>
-      <a className={cn(plainButton, focus)} {...link("/")}>
+      <a className={cn(plainButton, focus)} {...link("/board")}>
         {t("page.board")}
       </a>
     </Message>

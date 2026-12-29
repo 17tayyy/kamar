@@ -1,4 +1,4 @@
-import { Brain, Gauge, GitPullRequest, History, Repeat, SquareKanban, type LucideIcon } from "lucide-react";
+import { Brain, Gauge, GitPullRequest, History, Inbox, Repeat, SquareKanban, type LucideIcon } from "lucide-react";
 import { createElement, type ReactNode } from "react";
 import { seldom } from "~/data/api";
 import type { FrameData } from "~/data/frame";
@@ -9,7 +9,7 @@ import { historyPath } from "~/data/history";
 import { PageWhole } from "~/pages/PagesPage";
 import { performanceLeft, performanceMoved, performancePath } from "~/data/performance";
 import { prsPath } from "~/data/prs";
-import { setupAddress } from "~/data/whole";
+import { boardHome, inboxHome, setupAddress } from "~/data/whole";
 import { AutoPage, AutoTop } from "./Auto";
 import { useAutoBeside } from "./autoView";
 import { boardBeside, type Around, type Beside } from "./beside";
@@ -19,6 +19,8 @@ import { BrainHealthPage } from "./BrainHealth";
 import { useBrainBeside } from "./brainView";
 import { HistoryPage, HistoryTop } from "./History";
 import { useHistoryBeside } from "./historyView";
+import { InboxPage, InboxTop } from "./Inbox";
+import { firstIn, useInboxBeside } from "./inboxView";
 import { OpenTask } from "./OpenTask";
 import { PerformancePage } from "./Performance";
 import { usePerformanceBeside } from "./performanceView";
@@ -27,7 +29,7 @@ import { usePrsBeside } from "./prsView";
 
 // AppPage is a page of the app. whole is the one path it asks kamar for, and how it shows what that answers.
 export interface AppPage {
-  name: "board" | "pulls" | "history" | "auto" | "brain" | "performance";
+  name: "inbox" | "board" | "pulls" | "history" | "auto" | "brain" | "performance";
   to: string;
   icon: LucideIcon;
   // has says which other addresses are of the page.
@@ -53,6 +55,8 @@ export interface Whole {
   own?: (path: string) => ReactNode;
   // useBeside is what a work open beside the page takes from it; without it, none opens there.
   useBeside?: (data: never, around: Around) => Beside;
+  // first is what a page that is a list with what is open at its side opens by itself, where there is room for both.
+  first?: (data: never, project: string) => string | undefined;
 }
 
 const under = (to: string) => (path: string) => path === to || path.startsWith(to + "/");
@@ -71,18 +75,32 @@ function pullOf(address: string) {
   return `/pulls?work=${id}` + (new URLSearchParams(rest).get("tab") === "changes" ? "&tab=changes" : "");
 }
 
-// The six pages, in the bar's order. ~/data/addresses says where the other addresses kamar had open.
+// The pages, in the bar's order. ~/data/addresses says where the other addresses kamar had open.
 export const appPages: AppPage[] = [
   {
+    name: "inbox",
+    to: inboxHome,
+    icon: Inbox,
+    has: (path) => path === inboxHome,
+    whole: {
+      path: "/board",
+      show: (data, frame) => createElement(InboxPage, { data, frame }),
+      top: (data) => createElement(InboxTop, { data }),
+      moved: setupLink,
+      useBeside: useInboxBeside,
+      first: firstIn,
+    },
+  },
+  {
     name: "board",
-    to: "/",
+    to: boardHome,
     icon: SquareKanban,
-    has: (path) => path === "/",
+    has: (path) => path === boardHome,
     whole: {
       path: "/board",
       show: (data, frame) => createElement(BoardPage, { data, frame }),
       top: (data) => createElement(BoardTop, { data }),
-      moved: setupLink,
+      phoneTop: true,
       useBeside: boardBeside,
     },
   },
@@ -161,4 +179,4 @@ export const appPages: AppPage[] = [
 ];
 
 // On a phone these have a tab at the foot, and the others are under More.
-export const tabs: AppPage["name"][] = ["board", "pulls", "history", "brain"];
+export const tabs: AppPage["name"][] = ["inbox", "board", "pulls", "history"];

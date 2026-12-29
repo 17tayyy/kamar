@@ -41,8 +41,11 @@ export function useStored(key: string): string {
 
 export const projectKey = "kamar.project";
 
-// "list" when the board shows as one.
+// "columns" when the board shows in them: a device that had chosen the list has it anyway.
 export const boardViewKey = "kamar.board.view";
+
+// boardShutKey are the groups of the board's list that are folded.
+export const boardShutKey = "kamar.board.shut";
 
 // What this device remembers for the kamar before this one, which had two apps and opens the one this says: "on" for this.
 const newAppKey = "kamar.app.new";

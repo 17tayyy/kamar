@@ -62,7 +62,7 @@ test("a device pairs once its code is approved, and the app opens where it was g
   expect(says()).toContain("Paired");
   await wait(1_500);
   expect(document.querySelector('[data-frame="new"]')).not.toBeNull();
-  expect(document.querySelector("[data-board]")).not.toBeNull();
+  expect(document.querySelector("[data-inbox]")).not.toBeNull();
   expect(location.pathname + location.search).toBe("/");
 });
 
