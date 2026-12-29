@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"maps"
@@ -211,6 +212,22 @@ func (n *newsPass) tasks(since time.Time) {
 	}
 }
 
+// isIn says whether a task that ended short went in with its own pull request, for all kamar keeps of that.
+func (s *Server) isIn(t store.Task) (bool, error) {
+	ref, ok := pullAt(t.PRURL)
+	if !ok {
+		return false, nil
+	}
+	p, err := s.Store.GetPull(ref.Repo, ref.Number)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	of, err := s.pairOf(t, p)
+	return of.in, err
+}
+
 // stopNews is what the user is told of a task that stopped, h as taskNews says it, if anything.
 func (s *Server) stopNews(t store.Task, h happening) (happening, bool) {
 	h.Project, h.Outcome, h.Why = s.projectOf(t.Source), string(t.State), t.Error
@@ -220,6 +237,11 @@ func (s *Server) stopNews(t store.Task, h happening) (happening, bool) {
 	case store.Waiting:
 		h.Secret = r.Secret
 	case store.Failed, store.NotDone, store.NeedsHuman:
+		if in, err := s.isIn(t); err != nil {
+			log.Printf("notifications: %v", err)
+		} else if in {
+			return h, false
+		}
 		h.URL = address.Task(t.ID)
 		if h.Why == "" {
 			h.Why = r.Why

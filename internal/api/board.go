@@ -214,6 +214,8 @@ type boardEnded struct {
 	Ended   *time.Time  `json:"ended"`
 	Why     string      `json:"why,omitempty"`
 	WhyCode reason.Code `json:"why_code,omitempty"`
+	// AfterMerge says that its pull request went in, and what did not make it came after.
+	AfterMerge bool `json:"after_merge,omitempty"`
 	// CanGoOn says whether one that did not make it can go on with what the user says.
 	CanGoOn bool `json:"can_go_on,omitempty"`
 	// Lacks is what kamar could not publish of one: pull, its pull request, or branch, its branch. Publishing says it is
@@ -822,14 +824,14 @@ func (b boardReads) ended(today time.Time, h *historyReads) ([]boardEnded, error
 			c.Lacks, c.Publishing = b.Tools.Lacks(t), t.Publishing
 		}
 		switch {
-		case (c.Lacks != "" || t.State != store.Done) && left[t.ID] == endOf(t) && !wentIn(t, p):
+		case (c.Lacks != "" || t.State != store.Done) && left[t.ID] == endOf(t) && !of.in:
 			continue
-		case c.Lacks != "" && !wentIn(t, p) && b.has(card.Repo):
-			c.Kind, c.CanGoOn = endedFailed, mcp.GoesOn(t)
+		case c.Lacks != "" && !of.in && b.has(card.Repo):
+			c.Kind, c.CanGoOn, c.AfterMerge = endedFailed, mcp.GoesOn(t), of.endedAfter()
 		case t.State != store.Done && !b.has(card.Repo), t.State == store.Done && b.waits[t.ID]:
 			continue
-		case t.State != store.Done && !wentIn(t, p):
-			c.Kind, c.CanGoOn = endedFailed, mcp.GoesOn(t)
+		case t.State != store.Done && !of.in:
+			c.Kind, c.CanGoOn, c.AfterMerge = endedFailed, mcp.GoesOn(t), of.endedAfter()
 		case p.Pull.Merged != nil:
 			c.Kind, at = endedMerged, *p.Pull.Merged
 			if shipped(p) {

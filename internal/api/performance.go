@@ -385,7 +385,7 @@ func (h *historyReads) measured(weeks []time.Time) ([]performanceWork, error) {
 	}
 	var out []performanceWork
 	for _, p := range paired {
-		row, ends := h.work(p.task, p.pull, p.followed)
+		row, ends := h.work(p)
 		if !ends {
 			continue
 		}

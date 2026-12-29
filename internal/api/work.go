@@ -11,6 +11,7 @@ import (
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 // workView is a piece of work whole, for one request to open it: a task with its rounds, their evidence, its pull
@@ -36,6 +37,8 @@ type workView struct {
 	Stayed string `json:"stayed,omitempty"`
 	Marked bool   `json:"marked,omitempty"`
 	Counts bool   `json:"counts,omitempty"`
+	// WentIn says that the task went in with its pull request, though it ended without making it.
+	WentIn bool `json:"went_in,omitempty"`
 }
 
 type workLines struct {
@@ -119,6 +122,13 @@ func (s *Server) workOfTask(ctx context.Context, id string) (workView, error) {
 	}
 	if err != nil {
 		return v, err
+	}
+	if watch.Short(t.State) {
+		of, err := s.pairOf(t, p)
+		if err != nil {
+			return v, err
+		}
+		v.WentIn = of.in
 	}
 	return v, s.addPull(ctx, &v, p)
 }
