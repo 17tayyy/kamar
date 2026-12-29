@@ -75,3 +75,25 @@ test("with no notes, or none linked, there is nothing to wait for", () => {
   expect(layoutOf(0, []).step()).toBe(false);
   expect(layoutOf(5, []).step()).toBe(false);
 });
+
+test("with only a part of the notes left where they were, those with no links go around that part", () => {
+  const links: [number, number][] = [];
+  for (let s = 0; s < 20; s++) for (let k = 1; k < 10; k++) links.push([s * 10, s * 10 + k]);
+  const whole = layoutOf(200, links);
+  whole.settle();
+  // The four groups farthest to the right stay, with forty more that have no links.
+  const right = Array.from({ length: 20 }, (_, s) => s).sort((a, b) => whole.x[b * 10] - whole.x[a * 10]);
+  const kept = right.slice(0, 4).flatMap((s) => Array.from({ length: 10 }, (_, k) => s * 10 + k));
+  const part = layoutOf(
+    80,
+    Array.from({ length: 36 }, (_, i): [number, number] => [Math.floor(i / 9) * 10, Math.floor(i / 9) * 10 + (i % 9) + 1]),
+    {
+      from: (i) => (i < 40 ? { x: whole.x[kept[i]], y: whole.y[kept[i]] } : undefined),
+    },
+  );
+  part.settle();
+  const middle = (from: number, to: number) => [part.x, part.y].map((at) => at.slice(from, to).reduce((n, v) => n + v, 0) / (to - from));
+  const [a, b] = [middle(0, 40), middle(40, 80)];
+  expect(Math.hypot(...a)).toBeGreaterThan(200);
+  expect(Math.hypot(a[0] - b[0], a[1] - b[1])).toBeLessThan(120);
+});

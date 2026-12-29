@@ -374,7 +374,8 @@ export function layoutOf(n: number, links: [number, number][], { from, about = (
       for (const i of its) [at.x, at.y] = [at.x + x[i] / its.length, at.y + y[i] / its.length];
     }
     // As far from each other as they can be without going out of the groups.
-    const far = 0.82 * reach();
+    const [mx, my] = [x, y].map((at) => tied.reduce((n, i) => n + at[i], 0) / Math.max(1, tied.length));
+    const far = 0.82 * tied.reduce((n, i) => Math.max(n, Math.hypot(x[i] - mx, y[i] - my)), 0);
     let spots: [number, number][] = [];
     for (const apart of [34, 30, 26, 23, 20, 17, 14]) {
       spots = [];
@@ -383,8 +384,8 @@ export function layoutOf(n: number, links: [number, number][], { from, about = (
         if (r > far && apart > 14) break;
         const out = r / (c ** 4 + d ** 4) ** 0.25;
         // A little out of line, so that they read as a cloud and not as a drawing.
-        const px = (out * c + 0.5 * apart * Math.sin(k * 7.3)) * Math.sqrt(wide);
-        const py = (out * d + 0.5 * apart * Math.sin(k * 3.7)) / Math.sqrt(wide);
+        const px = mx + (out * c + 0.5 * apart * Math.sin(k * 7.3)) * Math.sqrt(wide);
+        const py = my + (out * d + 0.5 * apart * Math.sin(k * 3.7)) / Math.sqrt(wide);
         if (!groups.some((_, g) => Math.hypot(px - cx[g], py - cy[g]) < cr[g] + 24)) spots.push([px, py]);
       }
       if (spots.length === alone.length) break;
