@@ -14,6 +14,7 @@ import (
 // lives on in the pull request and GitHub's branch.
 func (f Factory) Cleanup(ctx context.Context, source, id string) error {
 	_ = os.RemoveAll(TaskBrainDir(f.Data, id))
+	_ = os.RemoveAll(CapturesDir(f.Data, id))
 	dropMCP(f.Data, id)
 	return f.dropFolders(ctx, source, id, append(branchesOf(id), asideOf(id)+"*")...)
 }

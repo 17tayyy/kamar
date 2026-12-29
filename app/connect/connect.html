@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="{{.Lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kamar</title>
+<style>
+  /* The tokens of docs/app/DESIGN.md that this page needs; a test holds them to it. */
+  :root {
+    color-scheme: light;
+    --app-bg: #fff;
+    --app-card: #fff;
+    --app-fg: #18181b;
+    --app-mut: #64646d;
+    --app-line: #e6e6e9;
+    --app-soft: #f5f5f6;
+    --app-red: #b91c1c;
+    --app-red-soft: #fdeaea;
+    --app-on: #ee9a34;
+    --app-primary: #18181b;
+    --app-primary-fg: #fff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --app-bg: #0e0e0f;
+      --app-card: #161617;
+      --app-fg: #f1f1f3;
+      --app-mut: #9a9aa3;
+      --app-line: #262629;
+      --app-soft: #1c1c1e;
+      --app-red: #f98080;
+      --app-red-soft: #371616;
+      --app-on: #f0a03c;
+      --app-primary: #f4f4f5;
+      --app-primary-fg: #18181b;
+    }
+  }
+  @font-face { font-family: "Inter Variable"; font-weight: 100 900; font-display: block; src: url("/inter.woff2") format("woff2-variations"); }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; padding: max(24px, 24vh) 24px 24px; background: var(--app-bg); color: var(--app-fg);
+    font: 13px/1.5 "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+  }
+  main { width: 100%; max-width: 360px; margin: 0 auto; }
+  svg { display: block; width: 48px; height: 48px; }
+  h1 { margin: 20px 0 0; font-size: 18px; font-weight: 600; line-height: 1.32; letter-spacing: -.016em; }
+  p { margin: 6px 0 0; color: var(--app-mut); text-wrap: pretty; }
+  code { padding: 1px 5px; border-radius: 4.5px; background: var(--app-soft); color: var(--app-fg); font: 12px ui-monospace, "Cascadia Code", Consolas, monospace; white-space: nowrap; }
+  label { display: block; margin: 24px 0 6px; font-weight: 500; }
+  input, button { width: 100%; height: 32px; border-radius: 7px; font: inherit; }
+  input { padding: 0 11px; border: 1px solid var(--app-line); background: var(--app-card); color: var(--app-fg); outline: none; }
+  input:focus { border-color: var(--app-mut); }
+  button {
+    display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 8px; padding: 0 12px; border: 0;
+    background: var(--app-primary); color: var(--app-primary-fg); font-weight: 500; cursor: pointer;
+  }
+  button:hover { opacity: .88; }
+  button:disabled { opacity: .42; cursor: default; }
+  button:focus-visible { outline: 2px solid var(--app-on); outline-offset: 1px; }
+  [aria-busy="true"] button::before {
+    content: ""; width: 14px; height: 14px; border: 1.6px solid; border-right-color: transparent; border-radius: 50%; animation: turn .8s linear infinite;
+  }
+  @keyframes turn { to { transform: rotate(1turn); } }
+  @media (prefers-reduced-motion: reduce) { [aria-busy="true"] button::before { animation: none; } }
+  #error { margin: 12px 0 0; padding: 8px 12px; border-radius: 7px; background: var(--app-red-soft); color: var(--app-red); font-size: 12px; overflow-wrap: anywhere; }
+  @media (max-width: 820px) {
+    input, button { height: 44px; }
+    input { font-size: 16px; }
+    button { font-size: 15.5px; }
+    #error { font-size: 13px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#141414"/><path d="M50 33L50 40A10 10 0 0 1 40 50L24 50A10 10 0 0 1 14 40L14 24A10 10 0 0 1 24 14L31 14L31 20L24 20A4 4 0 0 0 20 24L20 40A4 4 0 0 0 24 44L40 44A4 4 0 0 0 44 40L44 33Z" fill="#f4f4f5"/><path d="M33 14L40 14A10 10 0 0 1 50 24L50 31L44 31L44 24A4 4 0 0 0 40 20L33 20Z" fill="#e8743b"/></svg>
+  <h1>{{.Title}}</h1>
+  <p>{{.Before}}<code>kamar serve</code>{{.After}}</p>
+  <form id="form" novalidate>
+    <label for="server">{{.Address}}</label>
+    <input id="server" value="{{.Server}}" aria-describedby="error" autocomplete="off" autocapitalize="off" spellcheck="false" autofocus>
+    <button id="go">{{.Yes}}</button>
+  </form>
+  <p id="error" role="alert" hidden></p>
+</main>
+<script>
+  const words = {{.Words}};
+  const [form, server, go, error] = ["form", "server", "go", "error"].map((id) => document.getElementById(id));
+  const connect = go.textContent;
+
+  // The app knows kamar's page by its origin, which only the browser gives for a name such as one with an ñ. What is no
+  // address goes as it is, for the app to say so.
+  const origin = (written) => {
+    try {
+      const url = new URL(written.includes("://") ? written : "http://" + written.trim());
+      if (/^https?:$/.test(url.protocol)) return url.origin;
+    } catch {}
+    return written;
+  };
+
+  const busy = (is) => {
+    form.setAttribute("aria-busy", is);
+    go.disabled = server.readOnly = is;
+    go.textContent = is ? words.connecting : connect;
+  };
+
+  const fail = (problem) => {
+    busy(false);
+    const say = words[problem.error] ?? words.app;
+    error.textContent = say.replace(/\{(server|status)\}/g, (_, name) => problem[name] ?? "");
+    error.hidden = false;
+    server.setAttribute("aria-invalid", "true");
+    server.focus();
+  };
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    error.hidden = true;
+    server.removeAttribute("aria-invalid");
+    busy(true);
+    try {
+      const res = await fetch("/shell/connect", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ server: origin(server.value) }) });
+      const said = await res.json();
+      // Once connected it stays busy: the app takes the window to kamar.
+      if (!res.ok) fail(said);
+    } catch {
+      fail({ error: "app" });
+    }
+  });
+</script>
+</body>
+</html>

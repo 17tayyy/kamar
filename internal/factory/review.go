@@ -36,7 +36,10 @@ func (f Finding) Blocks() bool { return f.Severity == "blocker" || f.Severity ==
 
 // lacking is what a round still lacks, for why a task stopped: ": " and the first of it in a line, cut short, with how
 // many more; nothing when it lacks nothing.
-func lacking(items []string) string {
+func lacking(items []string) string { return lackingIn(items, false) }
+
+// lackingIn is lacking in Spanish when es says so, as items are.
+func lackingIn(items []string, es bool) string {
 	if len(items) == 0 {
 		return ""
 	}
@@ -45,7 +48,7 @@ func lacking(items []string) string {
 		first = string(r[:160]) + "…"
 	}
 	if len(items) > 1 {
-		first += fmt.Sprintf(" (and %d more)", len(items)-1)
+		first += fmt.Sprintf(pick(es, " (and %d more)", " (y %d más)"), len(items)-1)
 	}
 	return ": " + first
 }
@@ -159,6 +162,7 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 			"change must be what the task asks for. Tests may be added or made stricter; one weakened, skipped or deleted, or a " +
 			"check loosened, so that the change passes, is a blocker.\n"
 	}
+	prompt += weakenedPrompt(ctx, w)
 	switch {
 	case round.Minors && approved != "":
 		given += "\nThe agent says it tried the change as approved this way, and that trial stands for what changed since: " + approved + "\n"
@@ -173,7 +177,7 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 		given += "\nThe agent did not say how it tried the change beyond the checks. When the change could break something the " +
 			"checks do not reach, say so as a finding.\n"
 	}
-	given += shortcutsPrompt(round.Shortcuts)
+	given += shortcutsPrompt(round.Shortcuts) + t.capturesNote()
 	var dirs []string
 	dir := EvidenceDir(f.Data, id, n)
 	if round.Tried {
@@ -190,7 +194,7 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 		v.Decisions = append(v.Decisions, d.Name)
 	}
 	v.Agent, v.Log, err = f.run(ctx, t, id, runName(RunReview, n), agent.Spec{
-		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: reviewSchema, Dirs: dirs,
+		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: reviewSchema, Dirs: t.withCaptures(dirs),
 		Trusted: true,
 	}, w)
 	tampered, rerr := undoChanges(ctx, w, head)
@@ -220,6 +224,18 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 	}
 	err = f.confirm(ctx, t, id, w, &v, n, subject{given: given, dirs: dirs, tampered: func() (bool, error) { return undoChanges(ctx, w, head) }})
 	return v, err
+}
+
+// weakenedPrompt is the part of a reviewer's prompt on the tests the change weakens, as kamar finds them in its diff
+// over its base, or nothing when it weakens none.
+func weakenedPrompt(ctx context.Context, w repo.Worktree) string {
+	weak, err := WeakenedTests(ctx, w.Dir, w.Base)
+	if err != nil || !weak.Any() {
+		return ""
+	}
+	return "\nkamar read the change's diff over " + w.Base + " and found that it weakens these tests:\n- " +
+		strings.Join(weak.Lines(), "\n- ") + "\nEach of them the task must ask for: one it does not ask for is a blocker, " +
+		"on its file. kamar never merges this change by itself, whatever you say.\n"
 }
 
 // evidencePrompt is the part of a reviewer's prompt on the evidence the agent left while working and trying its

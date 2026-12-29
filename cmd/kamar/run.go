@@ -19,7 +19,7 @@ func newRunCmd() *cobra.Command {
 	var af agentFlags
 	cmd := &cobra.Command{
 		Use:   "run --repo <path-or-url> --task <text>",
-		Short: "Run one task now: an agent makes the change on a branch and the gates judge it",
+		Short: "Run one task now: an agent makes the change on a branch and the gates judge it, or writes a report",
 		Long: "Run one task now: an agent makes the change on a branch of its own and the gates judge it.\n\n" +
 			"kamar keeps its own clone of the repository, which cannot push, and works in a worktree of\n" +
 			"it, so your checkout is never touched. The agent is Claude Code, apart from your own\n" +
@@ -30,6 +30,11 @@ func newRunCmd() *cobra.Command {
 			"On a repository kamar.yaml has, it runs as kamar serve would: with its setup, MCP servers,\n" +
 			"secrets and way to try a change, and in the language kamar writes in for you.\n" +
 			"The exit status is 0 only when the agent finished, left commits and every gate passed.\n\n" +
+			"With --report, the task ends with its agent's report and not with a change: the agent only reads the\n" +
+			"repository, no gate runs, the reviewer judges the report, and kamar prints it with the issues it\n" +
+			"proposes, which it does not create. The exit status is then 0 only when the agent finished, wrote its\n" +
+			"report and the reviewer, unless --no-review leaves it out, approved it. It goes with neither --pr nor\n" +
+			"--gate.\n\n" +
 			"With --pr, a done task's branch is pushed to the repository's GitHub origin and gets a\n" +
 			"draft pull request, with the token in ~/.config/kamar/github-token: a fine-grained token\n" +
 			"with access to the repositories kamar works on, Contents and Pull requests set to read and\n" +
@@ -41,7 +46,7 @@ func newRunCmd() *cobra.Command {
 				return err
 			}
 			// Only the gates it is given judge it, none when it is given none.
-			t.OwnGates = true
+			t.OwnGates = !t.ReportOnly
 			k, err := open()
 			if err != nil {
 				return err
@@ -73,7 +78,11 @@ func newRunCmd() *cobra.Command {
 			if err := k.store.Start(t.ID); err != nil {
 				return err
 			}
-			fmt.Fprintf(out, "kamar: task %s; the agent is working, committing as %s <%s>; Ctrl-C stops it\n", t.ID, f.Identity.Name, f.Identity.Email)
+			as := fmt.Sprintf(", committing as %s <%s>", f.Identity.Name, f.Identity.Email)
+			if t.ReportOnly {
+				as = ""
+			}
+			fmt.Fprintf(out, "kamar: task %s; the agent is working%s; Ctrl-C stops it\n", t.ID, as)
 			warnOverlaps(out, k.overlaps(t.ID, watch.OverlapsAtStart))
 			r, err := e.Run(ctx, t, nil)
 			report(out, r)
@@ -106,6 +115,9 @@ func newAddCmd() *cobra.Command {
 			"kamar run's: what to do, on which repository, the gates, and --pr for a draft pull request.\n" +
 			"With --gate, the task keeps those gates; without it, each of its rounds passes the gates its\n" +
 			"repository has in kamar.yaml as the round starts.\n\n" +
+			"With --report, it ends with its agent's report and not with a change, with no gates nor a pull request:\n" +
+			"kamar task <id> prints the report. What asks for an answer, such as to review or compare something, goes\n" +
+			"so, with the questions it has to answer in its text.\n\n" +
 			"--backlog leaves it in the backlog instead, for the user to start. --start auto, or --after with the\n" +
 			"tasks it goes after, leave it there too: an automatic task starts on its own once the factory works\n" +
 			"alone, which autostart.on of kamar.yaml turns on, the tasks it goes after are in and there is room.",
@@ -135,15 +147,19 @@ func newAddCmd() *cobra.Command {
 			if t, err = k.store.Add(t); err != nil {
 				return err
 			}
+			ends := ""
+			if t.ReportOnly {
+				ends = ", ends with a report"
+			}
 			if t.State == store.Backlog {
-				fmt.Fprintf(cmd.OutOrStdout(), "added %s to the backlog, %s\n", t.ID, startsText(t.Start, t.After))
+				fmt.Fprintf(cmd.OutOrStdout(), "added %s to the backlog, %s%s\n", t.ID, startsText(t.Start, t.After), ends)
 				if t.Start == store.Auto {
 					// Nobody is there to read it when it starts.
 					warnOverlaps(cmd.OutOrStdout(), k.overlaps(t.ID, watch.OverlapsInTurn))
 				}
 				return nil
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "queued %s\n", t.ID)
+			fmt.Fprintf(cmd.OutOrStdout(), "queued %s%s\n", t.ID, ends)
 			warnOverlaps(cmd.OutOrStdout(), k.overlaps(t.ID, watch.OverlapsAtStart))
 			return nil
 		},
@@ -162,7 +178,7 @@ func startsText(start store.Start, after []string) string {
 	case store.Auto:
 		how = "starting on its own"
 	case store.Ask:
-		how = "waiting for your OK in the Inbox"
+		how = "waiting for your OK on the board"
 	}
 	if len(after) > 0 {
 		how += " after " + strings.Join(after, ", ")

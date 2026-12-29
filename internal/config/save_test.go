@@ -28,10 +28,10 @@ strange:
   model: opus   # the best one
   zone: "Europe/Madrid"
 
-# Conversations.
-chat:
-  idle: 10m
-  server_slots: 2
+# Updates.
+update:
+  wait: 10m
+  max_hold: 20m
 
 brain:
   off: false   # it keeps the notes
@@ -54,7 +54,7 @@ func TestSavingChangesOnlyTheLinesThatChange(t *testing.T) {
 			c.Repos[0].AutoMerge = AutoMergeSafe
 			c.Repos[0].Gates = append(c.Repos[0].Gates, "lint=make lint")
 		},
-		func(c *Config) { c.Chat.Idle = "30m" },
+		func(c *Config) { c.Update.Wait = "30m" },
 	}
 	for _, step := range steps {
 		if err := l.Update(func(c *Config) error { step(c); return nil }); err != nil {
@@ -65,14 +65,14 @@ func TestSavingChangesOnlyTheLinesThatChange(t *testing.T) {
 		"  zone: \"Europe/Madrid\"\n", "  language: Spanish\n  zone: \"America/Bogota\"\n",
 		"gates: [\"test=go test ./...\", \"go vet ./...\"]", "gates: [\"test=go test ./...\", \"go vet ./...\", \"lint=make lint\"]",
 		"automerge: off", "automerge: safe",
-		"idle: 10m", "idle: 30m",
+		"wait: 10m", "wait: 30m",
 	).Replace(handWritten)
 	data, _ := os.ReadFile(path)
 	if string(data) != want {
 		t.Errorf("kamar.yaml =\n%s\nwant\n%s", data, want)
 	}
 	c := l.Get()
-	if c.Strange.Language != "Spanish" || c.Strange.Zone != "America/Bogota" || !c.Repos[0].MergesSafe() || len(c.Repos[0].Gates) != 3 || c.Chat.Idle != "30m" {
+	if c.Strange.Language != "Spanish" || c.Strange.Zone != "America/Bogota" || !c.Repos[0].MergesSafe() || len(c.Repos[0].Gates) != 3 || c.Update.Wait != "30m" {
 		t.Errorf("after the changes: %+v", c)
 	}
 }
@@ -89,7 +89,7 @@ func TestSavingAddsAndTakesOutWhereTheyGo(t *testing.T) {
 	}
 	err = l.Update(func(c *Config) error {
 		c.Repos = append(c.Repos[1:], Repo{Source: "/home/user/code/docs", Gates: []string{"make check"}})
-		c.Chat.ServerSlots = 0
+		c.Update.MaxHold = ""
 		c.Strange.Model = ""
 		c.Rounds = 3
 		return nil
@@ -111,9 +111,9 @@ repos:
 strange:
   zone: "Europe/Madrid"
 
-# Conversations.
-chat:
-  idle: 10m
+# Updates.
+update:
+  wait: 10m
 rounds: 3
 
 brain:
@@ -178,7 +178,7 @@ func TestSavingTakesOutAFalseThatMeantSomething(t *testing.T) {
 }
 
 func TestWritingTheFileAnewKeepsItAsItWasAndSaysSo(t *testing.T) {
-	content := "# My settings.\n{chat: {idle: 10m}}\n"
+	content := "# My settings.\n{update: {wait: 10m}}\n"
 	path := write(t, content)
 	var said strings.Builder
 	log.SetOutput(&said)
@@ -187,10 +187,10 @@ func TestWritingTheFileAnewKeepsItAsItWasAndSaysSo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := l.Update(func(c *Config) error { c.Chat.Idle = "30m"; return nil }); err != nil {
+	if err := l.Update(func(c *Config) error { c.Update.Wait = "30m"; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if data, _ := os.ReadFile(path); !strings.Contains(string(data), "idle: 30m") || strings.Contains(string(data), "My settings") {
+	if data, _ := os.ReadFile(path); !strings.Contains(string(data), "wait: 30m") || strings.Contains(string(data), "My settings") {
 		t.Errorf("kamar.yaml =\n%s", data)
 	}
 	if data, _ := os.ReadFile(path + ".bak"); string(data) != content {
@@ -202,15 +202,49 @@ func TestWritingTheFileAnewKeepsItAsItWasAndSaysSo(t *testing.T) {
 }
 
 func TestEditingInPlaceLeavesNoCopy(t *testing.T) {
-	path := write(t, "# My settings.\nchat:\n  idle: 10m\n")
+	path := write(t, "# My settings.\nupdate:\n  wait: 10m\n")
 	l, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := l.Update(func(c *Config) error { c.Chat.Idle = "30m"; return nil }); err != nil {
+	if err := l.Update(func(c *Config) error { c.Update.Wait = "30m"; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path + ".bak"); err == nil {
 		t.Error("kamar.yaml.bak was written for a change made in place")
+	}
+}
+
+// What kamar.yaml set for the conversations of kamar's app and the review of the inbox, which are gone, is read and
+// dropped: kamar starts, and the next setting saved leaves it out.
+func TestTheSettingsThatWentAreReadAndNoLongerWritten(t *testing.T) {
+	path := write(t, `# By hand.
+rounds: 3
+chat:
+  server_slots: 4
+  permission: plan
+  idle: 2h
+  attach_mb: 30
+  dictation: false
+  claude_config: ~/.claude-chats
+inbox_review:
+  batch: 4
+  small_lines: 300
+  max: 60
+  notices: 10
+notify:
+  off: [chats, releases]
+learn: false
+`)
+	l, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Update(func(c *Config) error { c.Rounds = 4; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	want := "# By hand.\nrounds: 4\nnotify:\n  off: [releases]\nlearn: false\n"
+	if data, _ := os.ReadFile(path); string(data) != want {
+		t.Errorf("kamar.yaml =\n%s\nwant\n%s", data, want)
 	}
 }

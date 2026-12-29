@@ -2,7 +2,7 @@
 
 A pull request's brief lists the choices it made that nobody asked for, each with the alternative it did not take and
 whether it is about the product, the design or only technical. Those of product and design come as questions, on the
-pull request's page and in the inbox, grouped by pull request: leave it, change it to the alternative, or talk it
+pull request beside the board, grouped by pull request: leave it, change it to the alternative, or talk it
 over. The recommended answer is "Change it" when the decision goes against a decision note of the user's brain, which
 the question cites, and "Leave it" otherwise. What the user decides becomes a note of kind decision of the project, with
 the pull request as its source, which the reviewer of the notes settles without asking them; changing a decision of someone else's pull request drafts a review
@@ -11,28 +11,26 @@ on with a round that changes it. Each task's reviewer is then told the decision 
 
 `pull_decisions.mode` says who answers. `recommended`, the default, has kamar answer each decision alone with its
 recommended option as soon as a brief brings it, and on start for the open pull requests already briefed, the seeded
-ones too: the inbox shows no decisions, save the draft of a comment on someone else's pull request, which still waits
-for the user's OK; the pull request's page shows each answer as kamar's, with a button for the other option. `ask`
+ones too: the board shows no decisions, save the draft of a comment on someone else's pull request, which still waits
+for the user's OK; the pull request's panel shows each answer as kamar's, with a button for the other option. `ask`
 is the questions described here, and `off` leaves them as text in the brief. To try the questions, choose "Ask me"
 in Settings, then delete kamar's answers from the run's database (`DELETE FROM pull_answers WHERE by_kamar = 1`):
 switching alone leaves the seeded ones answered.
 
 ## Sub-features
 
-- The pull request's page: "Decisions to settle", one question per product or design decision, under "Why"; the
-  technical ones stay in "Decided without asking" as text.
-- The inbox: a row per pull request with decisions that wait ("N decisions to settle", "a comment waits for your OK"),
-  and its quick view with the same questions.
+- The pull request beside the board: one question per product or design decision; the technical ones stay as text.
+- The board: a card per pull request with decisions that wait, or with a comment that waits for the user's OK.
 - The answer: the proposal of the note (`GET /proposals/<id>`, with what came of it once settled), the draft with "Publish on GitHub" and "Drop it", or the
   task that goes on.
-- The setting: Settings, Working alone (`/settings/factory`), "Decisions of pull requests" (recommended, ask, off)
+- The setting: Settings › Agents (`/?settings=agents`), "Decisions of pull requests" (recommended, ask, off)
   and "Which decisions" (`pull_decisions` in kamar.yaml).
 - The reviewer: a new task's review prompt lists the decision notes its change touches, and `get_task`'s review names
   them in `decisions`.
 
 ## How to get to it (user POV)
 
-Open the inbox, pick the row of #8's decisions, or open `/pulls/verify-kamar-seed/demo/8`; answer a question; read
+Open the board, press the card of #8, or open `/pulls/verify-kamar-seed/demo/8`; answer a question; read
 the draft, edit it if needed and publish it; find the note in the brain's history; queue a task that touches the file
 the note applies to and read its review.
 
@@ -43,27 +41,23 @@ decision against the brain's `greetings-stay-lowercase` (`$V seed` says its path
 technical one. With the default mode kamar answers them on start, so the questions need "Ask me" first and its answers
 deleted, as told above; the first two bullets do both.
 
-- As kamar's: `$V browse decided-alone 'goto=/pulls/verify-kamar-seed/demo/8?part=decisiones'
-  'expect=#fd-decisiones::kamar decided it with the recommended option' sleep=400 shot=by-kamar`, before anything else:
+- As kamar's: `$V browse decided-alone 'goto=/?work=verify-kamar-seed/demo/8'
+  'expect=[data-panel=work]::kamar decided it with the recommended option' sleep=400 shot=by-kamar`, before anything else:
   each answer says kamar gave it, with a button for the other option.
-- Ask me: `$V browse ask-me goto=/settings/factory 'click=#opt-pull_decisions-mode button' 'click=role=menuitemradio[name=/^Ask me/]'
-  'expect=#opt-pull_decisions-mode::Ask me' sleep=400 shot=ask`, then the `DELETE` above on the run's database.
-- The questions: `$V browse pull-decisions goto=/pulls/verify-kamar-seed/demo/8 'expect=#fd-decisiones::Decisions to settle'
-  'expect=#fd-decisiones::It goes against your decision «greetings-stay-lowercase»' sleep=400 shot=before`; the block is
-  open while a decision waits. Each question is a `[role=group]` named after its decision: the first one recommends
-  "Change it to lowercase, as now", the second "Leave it as it is".
-- Change it: `… 'click=[role=group][aria-label="The greeting is written in uppercase."] button:has-text("Change it to lowercase, as now")'
-  sleep=6000 'expect=#fd-decisiones::Review comment, waiting for your OK' sleep=400 shot=draft`;
+- Ask me: `$V browse ask-me 'goto=/?settings=agents' 'click=[data-row=pull_decisions-mode] button' 'click=role=menuitemradio[name=/^Ask me/]'
+  'expect=[data-row=pull_decisions-mode]::Ask me' sleep=400 shot=ask`, then the `DELETE` above on the run's database.
+- The questions: `$V browse pull-decisions 'goto=/?work=verify-kamar-seed/demo/8' 'wait=[data-decision]'
+  'expect=[data-panel=work]::greetings-stay-lowercase' sleep=400 shot=before`. Each question is a `[data-decision=<id>]` with
+  its `[data-option=<n>]`: the first one recommends "Change it to lowercase, as now", the second "Leave it as it is".
+- Change it: `… 'click=[data-decision] [data-option]:has-text("Change it to lowercase, as now")'
+  sleep=6000 'expect=[data-panel=work]::Review comment, waiting for your OK' sleep=400 shot=draft`;
   `$V api GET /pulls/verify-kamar-seed/demo/8/decisions` says the answer's `draft` and
   `proposal`, with no `posted`; `$V api GET /proposals` is `[]`, and `$V api GET /proposals/<proposal>` has a rewrite of
   `greetings-stay-lowercase` with `https://github.com/verify-kamar-seed/demo/pull/8` added to its sources, `pending` until
   the reviewer settles it, a couple of minutes after the launch at most: then its item is `kept`, with its `outcome`, and
   `$V api GET /wong/changes` has the change by `reviewer`, to undo with `POST /wong/changes/<seq>/undo`.
-- The inbox: `$V browse decisions-inbox goto=/
-  'expect=[data-ib^="decisions:verify-kamar-seed/demo#8:"]::a comment waits for your OK'
-  'click=[data-ib^="decisions:verify-kamar-seed/demo#8:"]'
-  'expect=aside[aria-label="Quick view"]::Review comment, waiting for your OK' sleep=400 shot=inbox` shows the draft in the
-  quick view.
+- The board: `$V browse decisions-board goto=/ 'click=[data-board-column=waiting] [data-card*="demo#8"] [data-title]'
+  'expect=[data-panel=work]::Review comment, waiting for your OK' sleep=400 shot=board` shows the draft beside it.
 - Publishing stops at GitHub: "Publish on GitHub" answers `github: connect GitHub in kamar's settings` (the isolated
   kamar has no token), and the answer keeps no `posted`: nothing left the computer.
 - The reviewer of a task: `$V api POST /proposals/<id>/decide '{"keep":[1]}'` keeps the note at once, by hand. A review

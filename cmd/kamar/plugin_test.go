@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -9,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/17tayyy/kamar/internal/mcp"
 )
 
 func TestKamarCarriesItsPluginForClaudeCode(t *testing.T) {
@@ -238,5 +241,52 @@ func TestInstallingThePluginSaysWhereKamarIs(t *testing.T) {
 	}
 	if _, err := os.Stat(file); err == nil {
 		t.Error("the kamar a task runs says it is the user's")
+	}
+}
+
+// The skills that hand work to kamar name only tools it serves, and define-issue all those of ideas and issues.
+func TestTheSkillsNameToolsKamarServes(t *testing.T) {
+	answer, err := (&mcp.Server{}).Handle(context.Background(), []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var listed struct {
+		Result struct {
+			Tools []struct{ Name string }
+		}
+	}
+	if err := json.Unmarshal(answer, &listed); err != nil {
+		t.Fatal(err)
+	}
+	var served []string
+	for _, tool := range listed.Result.Tools {
+		served = append(served, tool.Name)
+	}
+	verbs := regexp.MustCompile("`((?:add|list|get|edit|create|order|drop|start|set|cancel|answer|publish|search|read|take|check)_[a-z_]+)`")
+	// Arguments of a tool, called as one.
+	arguments := []string{"start_mode"}
+	named := map[string][]string{}
+	for _, name := range []string{"define-issue", "strange"} {
+		data, err := os.ReadFile(filepath.Join("..", "..", "plugin", "skills", name, "SKILL.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(string(data), "---\nname: "+name+"\ndescription: ") {
+			t.Errorf("%s has no frontmatter with its name and a description", name)
+		}
+		for _, m := range verbs.FindAllStringSubmatch(string(data), -1) {
+			named[name] = append(named[name], m[1])
+			if !slices.Contains(served, m[1]) && !slices.Contains(arguments, m[1]) {
+				t.Errorf("%s names %s, which kamar does not serve", name, m[1])
+			}
+		}
+	}
+	for _, tool := range []string{"add_idea", "list_ideas", "edit_idea", "drop_idea", "create_issue", "get_issue", "edit_issue", "order_issue", "drop_issue", "start_issue", "add_task"} {
+		if !slices.Contains(named["define-issue"], tool) {
+			t.Errorf("define-issue does not say when to use %s", tool)
+		}
+	}
+	if !slices.Contains(named["strange"], "create_issue") {
+		t.Error("strange does not send what the user wants defined to create_issue")
 	}
 }

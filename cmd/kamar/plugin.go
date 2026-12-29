@@ -27,7 +27,7 @@ func newPluginCmd() *cobra.Command {
 		Use:   "install",
 		Short: "Install kamar's plugin for Claude Code on this computer, or bring it up to date",
 		Long: "Install kamar's plugin for Claude Code on this computer, or bring it up to date: kamar's tools and\n" +
-			"Strange in every session, and the brain as Claude Code's memory. It writes the plugin this kamar carries in\n" +
+			"kamar's skills in every session, and the brain as Claude Code's memory. It writes the plugin this kamar carries in\n" +
 			"kamar's data folder and has Claude Code take it, when Claude Code's command is here.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -86,7 +86,7 @@ func writePlugin(dir string) error {
 		"name":  "kamar",
 		"owner": map[string]string{"name": "kamar"},
 		"plugins": []map[string]string{{"name": "kamar", "source": "./kamar",
-			"description": "kamar in Claude Code: Strange to hand work to kamar's agents and follow it, and wong's brain as Claude Code's memory."}},
+			"description": "kamar in Claude Code: hand work to kamar's agents and follow it, and have wong's brain as Claude Code's memory."}},
 	}
 	data, err := json.MarshalIndent(market, "", "  ")
 	if err != nil {
@@ -175,6 +175,6 @@ func installPlugin(ctx context.Context, out io.Writer, configDir string) error {
 	if msg, err := run("plugin", "update", "kamar@kamar", "--scope", "user"); err != nil && !strings.Contains(msg, "up to date") {
 		fmt.Fprintln(out, "updating kamar's plugin:", msg)
 	}
-	fmt.Fprintln(out, "kamar's plugin is in Claude Code: new sessions have kamar's tools, Strange and the brain.")
+	fmt.Fprintln(out, "kamar's plugin is in Claude Code: new sessions have kamar's tools, its skills and the brain.")
 	return nil
 }

@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/17tayyy/kamar/app/words"
 )
 
 // worker is kamar worker as a test runs it: it runs tasks until they end, stops once they end when drained, and
@@ -560,19 +562,24 @@ func TestAnUpdateWaitsForAKamarWorkerThatStartedBeforeItsOwn(t *testing.T) {
 }
 
 func TestQuittingSaysWhatBecomesOfTheTasks(t *testing.T) {
-	const goesOn = "Quitting Kamar does not stop it, but it goes on only while WSL is on"
+	const (
+		goesOn = "in a kamar worker that runs without the app. If you quit, "
+		sigue  = "en un kamar worker que corre sin la app. Si sales, "
+	)
 	for name, c := range map[string]struct {
 		w               *worker
+		lang            words.Lang
 		message, button string
 	}{
-		"its own":                      {&worker{tasks: 2}, "kamar worker is running 2 tasks here. Quitting Kamar stops it, and cancels them.", "Quit and cancel them"},
-		"its own, with a task":         {&worker{tasks: 1}, "kamar worker is running a task here. Quitting Kamar stops it, and cancels it.", "Quit and cancel it"},
-		"its own, that cannot say":     {&worker{noState: true}, "kamar worker may be running tasks here, and cannot say. Quitting Kamar stops it, and cancels any it runs.", "Quit and cancel them"},
-		"its own, with none":           {&worker{}, "", ""},
-		"on its own":                   {alone(2), "kamar worker is running 2 tasks here on its own, as a service or in a terminal. " + goesOn, "Quit Kamar"},
-		"on its own, with a task":      {alone(1), "kamar worker is running a task here on its own, as a service or in a terminal. " + goesOn, "Quit Kamar"},
-		"on its own, with none":        {alone(0), "", ""},
-		"on its own, and says nothing": {alone(1), "kamar worker may be running tasks here on its own, as a service or in a terminal. " + goesOn, "Quit Kamar"},
+		"its own":                      {&worker{tasks: 2}, words.English, "This computer has 2 pieces of work under way. If you quit, they stop and are cancelled.", "Quit and cancel them"},
+		"its own, with a task":         {&worker{tasks: 1}, words.English, "This computer has a piece of work under way. If you quit, it stops and is cancelled.", "Quit and cancel it"},
+		"its own, that cannot say":     {&worker{noState: true}, words.English, "Kamar cannot tell whether this computer has work under way. If you quit, any it has stops and is cancelled.", "Quit anyway"},
+		"its own, with none":           {&worker{}, words.English, "", ""},
+		"on its own":                   {alone(2), words.English, "This computer has 2 pieces of work under way, " + goesOn + "they go on only while WSL is on", "Quit Kamar"},
+		"on its own, with a task":      {alone(1), words.English, "This computer has a piece of work under way, " + goesOn + "it goes on only while WSL is on", "Quit Kamar"},
+		"on its own, with none":        {alone(0), words.English, "", ""},
+		"on its own, and says nothing": {alone(1), words.English, "Kamar cannot tell whether this computer has work under way, " + goesOn + "any it has goes on only while WSL is on", "Quit Kamar"},
+		"on its own, in Spanish":       {alone(2), words.Spanish, "Este ordenador tiene 2 trabajos en marcha, " + sigue + "siguen solo mientras WSL esté encendido", "Salir de Kamar"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			k := &Keeper{Host: c.w, Grace: time.Second}
@@ -583,7 +590,7 @@ func TestQuittingSaysWhatBecomesOfTheTasks(t *testing.T) {
 				c.w.noState = true
 				c.w.mu.Unlock()
 			}
-			message, button := k.Quitting()
+			message, button := k.Quitting(c.lang)
 			if button != c.button || !strings.HasPrefix(message, c.message) || c.message == "" && message != "" {
 				t.Errorf("the app says %q, and %q quits", message, button)
 			}

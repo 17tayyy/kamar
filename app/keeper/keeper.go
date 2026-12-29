@@ -5,8 +5,11 @@ package keeper
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"sync"
 	"time"
+
+	"github.com/17tayyy/kamar/app/words"
 )
 
 // Host runs kamar worker: on Windows, in WSL.
@@ -469,9 +472,9 @@ func (k *Keeper) Tasks() (int, error) {
 	return r.Tasks, nil
 }
 
-// Quitting is what to tell the user before the app quits, of the tasks kamar worker runs here, and what the button that
-// quits says; nothing when it runs none.
-func (k *Keeper) Quitting() (message, button string) {
+// Quitting is what to tell the user in lang before the app quits, of the tasks kamar worker runs here, and what the
+// button that quits says; nothing when it runs none.
+func (k *Keeper) Quitting(lang words.Lang) (message, button string) {
 	n, err := k.Tasks()
 	if err == nil && n == 0 {
 		return "", ""
@@ -479,23 +482,20 @@ func (k *Keeper) Quitting() (message, button string) {
 	k.mu.Lock()
 	alone := k.proc != nil && k.alone
 	k.mu.Unlock()
-	what, them := tasks(n), "them"
-	if n == 1 {
-		what, them = "a task", "it"
+	one, many, unknown := words.QuitOne, words.QuitMany, words.QuitUnknown
+	cancelOne, cancelMany, anyway := words.CancelOne, words.CancelMany, words.QuitAnyway
+	if alone {
+		// Quitting cancels nothing of it.
+		one, many, unknown = words.QuitAloneOne, words.QuitAloneMany, words.QuitAloneUnknown
+		cancelOne, cancelMany, anyway = words.Quit, words.Quit, words.Quit
 	}
 	switch {
-	case alone:
-		runs := "is running " + what
-		if err != nil {
-			runs = "may be running tasks"
-		}
-		return "kamar worker " + runs + " here on its own, as a service or in a terminal. Quitting Kamar does not stop it, but it goes on " +
-			"only while WSL is on: if Windows turns WSL off, as it does soon after its last window closes, what it runs is cut, " +
-			"and goes on once it is back.", "Quit Kamar"
 	case err != nil:
-		return "kamar worker may be running tasks here, and cannot say. Quitting Kamar stops it, and cancels any it runs.", "Quit and cancel them"
+		return lang.Say(unknown), lang.Say(anyway)
+	case n == 1:
+		return lang.Say(one), lang.Say(cancelOne)
 	}
-	return "kamar worker is running " + what + " here. Quitting Kamar stops it, and cancels " + them + ".", "Quit and cancel " + them
+	return lang.Say(many, "n", strconv.Itoa(n)), lang.Say(cancelMany)
 }
 
 // State is what the page shows of kamar worker here: whether it runs, what keeps it from running, and, when the

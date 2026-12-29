@@ -1,0 +1,772 @@
+# The design of the app
+
+What the app looks like and how it speaks. This file rules. The mockup, [`maqueta.html`](maqueta.html), is where it
+came from: open it in a browser and touch it, and where the two do not say the same, it is as said here. Its data is made
+up and its code is not to be copied. [`repaso.md`](repaso.md) has what the last look at every screen found, and what is
+left for later.
+
+The values live in `ui/src/index.css`, once: a component names them with utilities (`bg-app-card`, `text-app-mut`,
+`h-app-row`) and never writes a color or one of these measures itself. Its tokens start with `app`. A new value
+goes in both places; a test holds the colors below to that file.
+
+## Colors
+
+`data-theme` on the page is always `light` or `dark`, whichever is shown.
+
+| Token | Light | Dark | For |
+| --- | --- | --- | --- |
+| `app-bg` | `#fff` | `#0e0e0f` | The page |
+| `app-card` | `#fff` | `#161617` | Cards, windows and panels |
+| `app-fg` | `#18181b` | `#f1f1f3` | Text |
+| `app-fg2` | `#43434b` | `#cfcfd4` | Text of the bar and of what goes second |
+| `app-mut` | `#64646d` | `#9a9aa3` | Muted text and icons |
+| `app-line` | `#e6e6e9` | `#262629` | Borders and rules |
+| `app-line2` | `#d3d3d8` | `#3a3a3e` | A border under the pointer, or dashed |
+| `app-soft` | `#f5f5f6` | `#1c1c1e` | Quiet surfaces: code, headers of a list |
+| `app-side` | `#f6f6f7` | `#070708` | The bar and what is behind the page |
+| `app-hov` | `rgb(24 24 27 / 4.5%)` | `rgb(255 255 255 / 5.5%)` | Under the pointer |
+| `app-sel` | `rgb(24 24 27 / 8.5%)` | `rgb(255 255 255 / 10%)` | The one chosen |
+| `app-track` | `#e8e8eb` | `#2c2c30` | The empty part of a ring, a bar or a slot |
+| `app-amber` | `#9f4a08` | `#fbbf24` | Waits for an answer or a key |
+| `app-amber-soft` | `#fdf1df` | `#31240c` | Its background |
+| `app-green` | `#047857` | `#34d399` | Waits for a review; what is added |
+| `app-green-soft` | `#e2f6ee` | `#0d2b21` | Its background |
+| `app-violet` | `#6d28d9` | `#b79bfb` | In: merged or in production |
+| `app-violet-soft` | `#f0eafe` | `#251c3f` | Its background |
+| `app-blue` | `#1d4ed8` | `#7fb0fd` | A report |
+| `app-blue-soft` | `#e8f0fe` | `#142345` | Its background |
+| `app-red` | `#b91c1c` | `#f98080` | Did not work out; what is taken out |
+| `app-red-soft` | `#fdeaea` | `#371616` | Its background |
+| `app-gray-soft` | `#f0f0f2` | `#242427` | The background of a neutral chip |
+| `app-on` | `#ee9a34` | `#f0a03c` | Running now, the focus, and a window of the plan from 60 % |
+| `app-on-dim` | `#f6cf9b` | `#7a5316` | The phases already done |
+| `app-meter` | `#8d8d97` | `#8d8d97` | The used part of a window of the plan |
+| `app-chart` | `#7c4fe0` | `#8b6be8` | Bars and lines of a chart |
+| `app-chart-red` | `#e5484d` | `#e5484d` | What did not work out, in a chart |
+| `app-chart-green` | `#149a6b` | `#22a878` | What went well, in a chart |
+| `app-primary` | `#18181b` | `#f4f4f5` | The main button |
+| `app-primary-fg` | `#fff` | `#18181b` | Its text |
+| `app-veil` | `rgb(24 24 27 / 28%)` | `rgb(0 0 0 / 55%)` | Behind a window |
+| `app-mark` | `#e8743b` | `#e8743b` | The quarter of kamar's mark |
+| `app-linear` | `#5e6ad2` | `#5e6ad2` | Linear's mark, beside the reference of its issues |
+| `app-shadow` | `rgb(0 0 0 / 13%)` | `rgb(0 0 0 / 60%)` | The shadow of what floats |
+| `app-shadow-soft` | `rgb(0 0 0 / 4.5%)` | `rgb(0 0 0 / 35%)` | The shadow of a card |
+
+- `app-mut` and `app-amber` have 4.5 or more of contrast in light also on `app-soft` and on `app-sel`.
+- A color says a state, never decorates. What needs nothing from the user is gray.
+- Text on a soft background takes the color of the same name: `text-app-amber` on `bg-app-amber-soft`.
+- The main button is `app-primary`: black on light, white on dark. Orange is for what runs, not for buttons.
+- No block is marked with a colored strip on its side.
+- Text that has to be read is not dimmed with opacity over its color, least of all `app-mut`, which has just the contrast it
+  needs. What cannot be pressed now is the exception.
+- What is chosen or open, a row too, is on `app-sel`, and what is under the pointer on `app-hov`.
+- A chip that says no state is `app-fg2` on `app-gray-soft`.
+
+## Sizes
+
+| Token | Size | For |
+| --- | --- | --- |
+| `text-app` | 13 px | The text of the app |
+| `text-app-sm` | 12 px | What goes with it: whose, when, where |
+| `text-app-xs` | 11.5 px | Counts, headings of the bar, chips |
+| `text-2xs` | 11 px | The foot of the bar, the tabs of a phone |
+| `text-app-2xs` | 10.5 px | Keys and a project's initial |
+| `text-app-touch` | 15.5 px | Rows of a menu or a list and the heading of every section, on a phone |
+| `text-app-title` | 21 px, weight 650 | The title of a page at the top of a phone |
+| `text-app-project` | 20 px, weight 650 | The project at the top of a phone, where the board has it |
+
+The title of what is open beside a page is 18 px, weight 600, and 22 px when it takes the whole page, whatever it is: a
+work, an idea, an issue, a note, a scheduled task, a guard or a release. The heading of a group in a list is 13 px, weight
+600, with its number at 12 px in `app-mut`.
+
+The type is Inter. Names and headings weigh 500 or 600, the rest 400. Numbers that change are `tabular-nums`. A field is
+16 px on a phone, or the browser zooms into it.
+
+## Spaces and shapes
+
+| Token | Size | For |
+| --- | --- | --- |
+| `app-side` | 252 px | The width of the bar |
+| `app-row` | 30 px | A row of the bar |
+| `app-top` | 46 px | The header of a page: its title and, beside it, the project it is filtered by |
+| `app-panel` | 330 px | The panel of the plan |
+| `app-aside` | 540 px, and at most 48 % of the window | The panel at the right of the page, such as that of an idea |
+| `app-dialog` | 600 px | A window, such as the search |
+| `app-settings` | 920 px | The window of the settings, 660 px high |
+| `app-top-phone` | 52 px | The top of a phone |
+| `app-tabs` | 54 px | The tabs of a phone |
+| `app-touch` | 44 px | The least height of what is pressed on a phone |
+| `rounded-app-mark` | 4.5 px | A project's initial, a key and the box of what is marked as done |
+| `rounded-app-badge` | 6 px | Counts, chips, icon buttons and the bar of a day |
+| `rounded-app-row` | 7 px | Rows, buttons and fields |
+| `rounded-app-card` | 9 px | Cards and boxes |
+| `rounded-app-main` | 11 px | The page, what opens over it, a menu too, and a column of the board |
+| `rounded-app-dialog` | 13 px | A window |
+| `rounded-app-sheet` | 16 px | A window on a phone, at its two upper corners |
+
+A corner is always one of these, which a test holds.
+
+On a computer the page is a card 8 px away from the window's edge, with the bar behind it. Up to 820 px wide it is a
+phone (`phone:`, and `usePhone` in code): no bar, no border, the tabs at the foot, and what opens comes from the foot.
+Nothing scrolls sideways at 390 px but a row made for it, such as the board's columns.
+
+What scrolls has a thin bar in `app-track` over nothing, said once in `ui/src/index.css` for all that is under
+`data-app="new"`, which is on the page itself: a menu, a list and a window are drawn out of the frame, and the pages of
+before have it too inside it. No component says its own; it only hides the one of a row of tabs or filters, or of a
+column of the board, with `[scrollbar-width:none]`.
+
+The title of a row never goes: what goes with it leaves first as the list narrows, and in the board's list the title
+keeps at least 40 % of the row. It goes by the width of the list and not by the window's, since a panel may be open
+beside it. What leaves is in the panel or under the pointer. Each page says below what leaves and when.
+A page in 544 px or less has the margin of a phone, 16 px and not 32, so that its titles have the rest.
+
+A menu, and the list a field of a few choices opens, is a card with `shadow-app-pop` and rows of 30 px, 44 px on a phone,
+with nothing seen through it. A notice of what was done is a card too, with the corners of one. The pieces out of
+`ui/src/app/` take their look from `ui/src/app/look.ts`.
+
+Text an agent wrote has the size of what is around it. What is 0 is not said where it adds nothing, as what runs in the
+header of the board.
+
+A list with nothing says so in a box with a dashed border of `app-line2`, in `app-mut`.
+
+Motion is short: 120 ms for what opens. What repeats says that something runs. With reduced motion, nothing moves.
+
+What is written or read beside the page opens in a panel at its right, `app-aside` wide, and its row in the bar stays
+marked. "Note an idea" goes to the board and opens there, and so does the "+" of Ideas and of Issues, each with its own. The panel takes its room from the page, but it covers a page of
+before, which has a panel of its own there. While it is open the page's own keys do nothing, wherever the focus is. On a
+phone it takes the whole screen, with an arrow to go back.
+
+## State icons
+
+Drawn on a 14 × 14 box, 14 px in a list: a ring of radius 6 and stroke 1.6, or a full disc of radius 7 with its sign cut
+out in `app-card`. A ring is something to come or halfway; a disc is settled or asks for something. Each has its words
+as its `aria-label`, since no state is told by color alone.
+
+| State | Drawing | Color | English | Spanish |
+| --- | --- | --- | --- | --- |
+| Idea | Ring in dashes of 2.1 and 1.67 | `app-mut` | Idea | Idea |
+| Issue | Ring | `app-mut` | Issue | Issue |
+| Queued | Ring in dots of 1.2 and 1.9 | `app-on` | Queued | En cola |
+| Running | Ring, with a pie as full as the phases gone of the five | `app-on` | Its phase | Su fase |
+| Asks | Disc with a question mark | `app-amber` | Asks you | Te pregunta |
+| Needs a key | Disc with a key | `app-amber` | A key is missing | Falta una clave |
+| To review | Ring with a full pie | `app-green` | PR to review | PR por revisar |
+| Someone else's PR | Ring with a dot of radius 2.6 | `app-green` | Someone else's PR | PR de otra persona |
+| Merged | Ring with a tick | `app-violet` | Merged, not released | Mergeado, sin publicar |
+| Done, with no PR or one kamar does not follow | Ring with a tick | `app-green` | Done | Hecho |
+| In production | Disc with a tick | `app-violet` | In production | En producción |
+| Did not work out | Disc with a cross | `app-red` | Did not work out | No ha salido |
+| Cancelled | Disc with a line across | `app-mut` | Cancelled | Cancelado |
+| Report | Disc with three lines | `app-blue` | Report | Informe |
+
+Where kamar does not say whether a merged one is out, as in the search, it is only Merged: Mergeado.
+
+A pull request the user opened, or one that undoes another, is to review too, and has no reviewer.
+
+The five phases are Prepare, Build, Check, Try and Review: Preparar, Programar, Comprobar, Probar and Revisar.
+
+The other icons are Lucide's, 16 px in the bar and 20 px in the tabs of a phone. A page keeps its icon everywhere: Board
+`square-kanban`, PRs `git-pull-request`, History `history`, Automatic `repeat`, Brain `brain`, Performance `gauge`. The
+plan is `timer`. A project is its initial, in the soft color of its place in the list: violet, blue, green, amber and
+again.
+
+## The board
+
+- Five columns: Ideas, Issues, Running, Waits for you and Finished. Finished has what ended today, and what did not work
+  out until the user resumes it or drops it.
+- Each column is at least 230 px wide, so that the five fit beside the bar at 1440 px. On a smaller window they go sideways.
+- Ideas has what the user noted and is not work yet. Issues has kamar's own, those of GitHub and Linear with no work, and
+  the work that has not started.
+- The cards of the five are the same, and a row of the list says the same as its card.
+- In the list, up to 760 px wide a row leaves out what the agent is doing, its round, its reference, its label and its
+  steps, and up to 600 px, as with a panel open on a small window, all but its icon, its title, its project and when. That a
+  pull request goes in on its own is said beside its title, and leaves with the rest.
+- An idea says where it came from, how long ago, its project if it has one and how many captures it has.
+- An issue has the mark of where it lives: kamar, GitHub or Linear. One of kamar's own that nobody has defined says "Not
+  defined" where the others say "Ready", and can start all the same.
+- A label is in a border of `app-line`, with a dot whose color comes from its name: the same name has the same color
+  everywhere.
+- A work that waits for two things, such as its review and its decisions, is one card that says both, and counts once.
+- An idea dragged to Issues becomes one, and an issue dragged to Running starts. What kamar cannot know, such as the
+  project of an idea with none or the repository of a project with several, it asks in a window with the choices, and
+  with only one there it does not ask.
+- Discarding is for ideas, issues of kamar's own and works that wait to start, in Issues or scheduled and waiting for the
+  user's OK. It asks nothing first: it can be undone for 5 s. A discarded idea or issue is found and brought back in the
+  search; a work is not, and is cancelled only once that time is over. If another waits for it, the notice names it, stays
+  8 s, and that other one starts when the user says. One that started meanwhile is not stopped: it comes back and says so.
+- A work that did not work out has "Try again" where its agent can go on, and "Start over", «Empezar de nuevo», where it
+  cannot: another work that asks the same, from scratch. The one before stays where it is. One the user stopped or
+  discarded, which is not on the board, has it in its panel. One whose pull request got in all the same does not.
+- What is pressed or dropped changes at once. If kamar refuses it, it goes back to its place and a notice says why. An
+  answer can be undone for 5 s.
+- A menu has only what can be done with that card. An issue behind another does not start: it stays and says which one.
+- A work whose pull request could not be opened, or whose branch could not be pushed, is in Finished among what did not work
+  out, whatever day it ended, with why and "Open the PR again" or "Push the branch again". Its menu has "Leave it like this",
+  which takes it off the board and not off the history, and "Go on" when it was the branch: with a key in it, it never goes
+  up. One a person has to look at for something else too keeps its "Try again" or "Start over" beside them. With its computer
+  off, it says that it will do it once that is on; with one that is no longer connected to kamar, once it connects. Only with
+  that computer on does it say that kamar is on it. When only the text of an open pull request could not be updated, it does
+  not count.
+- A pull request that goes in on its own waits for nobody: it is at the end of Waits for you, under "kamar goes on with
+  them", out of its number, and its menu takes it off. With a decision or a question of its work, it waits for that.
+- A long column draws more as the user goes down it, with no button.
+- On a phone each column takes the screen. It opens on Finished, with what waits for the user on top.
+
+## A work
+
+- A task and its pull request are one work, which opens at the right of the page the user is at, `app-aside` wide, with
+  `?work=` and its id, or `owner/name/number` for someone else's pull request. The page gives it its list, its name and
+  its address: the board that of its column, and the pull requests all of theirs. `F` gives it the whole page; a phone always does.
+  On the whole page its foot goes across, with its buttons at the end, whatever it is.
+  Its card is outlined in `app-fg` and its column comes into sight.
+- It is drawn whole from one answer. Its code and its session are asked for behind it, and so are the works beside it in
+  its column, so that passing to them shows no wait.
+- Its tabs are Summary, Proofs, Rounds, Changes, Conversation and Session, and only those with something come out.
+  Where they do not all fit, the open one is in the middle of its row.
+- The Conversation is that of the pull request on GitHub: read it, comment, approve and ask for changes. One's own takes
+  neither of the last two, and in one of kamar "Request changes" goes to its agent. What is written is kept until sent.
+- Its Summary ends with the notes of the brain in it, each with the icon of its type and its title, which open in the same
+  place. "What it already knew" has those its agent was given, five at first and "See the others". While it goes on it says
+  "so far", since those of the files it touches are known only once it ends. A work that asks something or lacks a key has
+  them under that.
+- Once it ends, a report too, "What it has learned" goes before them: the notes it wrote, with "It changed it" on one the
+  brain had, and folded, "2 it has not kept", each with why in words, or as kamar sent it when the app does not know the
+  reason. Then, of those it knew, the ones that helped go first, and after them the ones that confused it, with why.
+  Of a work from before kamar wrote down what came of each note, its proposals say it, and with none, whether the brain got
+  the note after. A note that another work proposed too says what was decided of it there. One accepted that the brain could
+  not take is among those not kept, with why, and so is one whose place on its note a fix or an archive of that note took.
+- One that waits for the user says "Waits for you" and that kamar is told in a Claude Code session whether to keep it: no
+  page decides it. It leads nowhere, and neither does a note that is gone, which has its title. With no notes there is no title, and nothing says that it knew or learned nothing: kamar may not
+  have kept it.
+- What can be done with it is at its foot, by its state, the main one first and in `app-primary`. What cannot be done is
+  not there, not even turned off.
+- A question says what the work is, what has happened and what each option does, the recommended one first. So does each
+  decision a pull request took without asking, until the user settles it. One changed in someone else's pull request
+  leaves a comment to check, and is settled once the user publishes it or drops it.
+- A key is written in its field and goes to the secrets. The app neither keeps it nor shows it again. The agent can also go
+  on without it.
+- One button merges, "Merge", on the foot and in the menus. A draft is marked ready and merged with that press. One whose
+  checks still run goes in once they pass: its foot and its row say so, and it can be taken off.
+- Only the commit the user saw goes in. If another comes while it waits, a check fails, or GitHub does not let it in once
+  they pass, for its conflicts, a review or its base, it goes back to its group with "Merge" again and says why it did not
+  go in. A draft kamar marked ready for it is a draft again, also when the user takes it off. One kamar is to merge on its
+  own still goes in once GitHub lets it: its row and its foot say when, and it can be merged now or taken off.
+- Merging asks first only when the risk is high or a check is red, and says which. When it cannot be, for its conflicts or
+  a review GitHub asks for, it says why and leaves nothing half done.
+- "Review", over what waits, opens it one at a time on the whole page; what is decided gives way to the next.
+- A line of code wraps. A long change is drawn in blocks as they come near.
+- One that waits to start is changed in its panel, as an issue of kamar's own is: what it has to do where it is read, and
+  beside it its computer, how it starts and what it goes behind, works or issues of kamar's own. One that waits for the
+  user's OK does not say what it goes behind: that would take the OK away. If what it went behind did not get in, a box in
+  `app-soft` says which one, and that it waits for the user.
+- If it starts while the user writes, a notice says that it is running, or in the queue, and what was written is at the top
+  of the panel, under "It started before this was saved", to tell it to its agent once it runs or leave it.
+- Stopping it and moving it ask in a window 440 px wide, from the foot on a phone, with the main button first. The reason
+  written to stop it is kept until it stops, also when the window closes.
+- Each point of "Done when" has at its right one button for its captures and one for its texts, with how many when there is
+  more than one: a point may have dozens. The captures open in the viewer, and the texts in a list.
+- Its Session has the edges of the rest of the panel. While it runs, what comes does not move what is being read: it
+  follows the end only when the user is there. A step, with what it changed, and what a check printed open with a press.
+- Its windows, its Session, its files and the questions of its pull request take the look from `look.ts`, and
+  `design.test.ts` fails if one of them draws itself another way.
+
+## An idea and an issue
+
+- They open where a work does, beside the page the user is at: `work=idea:` with the id or `work=issue:` with the source and
+  the reference, drawn whole from one answer. What they lead to opens beside that page too.
+- An idea is its text and its captures, with its project and where it came from beside. Its foot has "Make it an issue"
+  and "Discard".
+- An issue of kamar's own reads from top to bottom: its title, why, what changes, when it is done, each point with how it
+  is checked, what is left out and what is decided, what the user said apart from what the agent decided. Under it, what
+  was written at first and the captures. Beside it, its priority, labels, project, repository, computer, whether it starts
+  by itself, what it goes behind and the idea it comes from. Its foot starts it.
+- All of it is edited where it is read: a press opens the text as a field, and leaving the field saves it. What kamar does
+  not take comes back to its field, marked "Not saved yet".
+- What the user writes and the captures they give stay on the device until kamar has them, also with the app closed while
+  they were on their way. What was not taken is where it was written, marked, and is sent again or left with a press.
+  What kamar did take is not marked, nor what another open tab is still sending. Of a text or a point changed twice, only
+  the last one comes back.
+- An idea or an issue that kamar does not take opens its panel again, and an issue created opens by itself, for who does
+  nothing else on the board. Who is on another page, reads something else, searches or writes stays there: the notice
+  has an "Open" that leads to it, as the one of an idea noted does.
+- Undoing something taken out brings back only that, beside what was written since.
+- An issue of GitHub or Linear opens in the same place, only to read, with the link to where it lives and its start. Its
+  project and its repository are kamar's, the same its card has. One that has its task opens as that task's work.
+- What kamar proposes is decided there too. The issues of a report say which report they come from, and each where it would
+  be created, its labels and, folded, its text. All come marked: "Create the 5" and "Discard". When anyone will be able to
+  read some of them, it says so on `app-amber-soft` before they are created.
+- "Create" is done at once and "Discard" can be undone for 5 s. The proposal no longer waits as soon as it is decided, and its
+  issues are created after, one by one in sight. The panel stays, and says of each its link or why it was not created; "Try
+  again" creates only those. One whose answer was lost may be there: it says so, and has a button of its own.
+  In "Review" what is next takes its place, and a notice says what came of the issues.
+- One decided on another device, or replaced by that of a new round, says so, and leads to the new one.
+- A proposal of anything else is read, and can only be discarded.
+- The setup kamar proposes for a repository opens in Settings, Projects, with the proposal or why there is none. Only in "Go
+  through them" it has a panel, which leads there.
+- A capture is pasted, dropped, chosen or, on a phone, taken with the camera.
+
+## The pull requests
+
+- Each one is in one group, in this order, and a group with nothing is not there: those that wait for the user's OK, other
+  people's, those kamar goes on with and the merged ones. The drafts of other people go last, and the robots' in one line.
+- A row says one thing: what it lacks to go in on its own, or else the first sentence of its brief, or else who opened it.
+  On a phone it takes one line and is cut, so a merged one says first whether it is out and then how it went in.
+- Up to 600 px wide, as with one open, a row leaves out its lines, its risk, what it overlaps with and the checks that pass.
+  Those that do not pass stay, as their icon.
+- The merged ones of today and yesterday go together, with how many they are. The days before come on going down, under
+  the name of the day, or on a press while the closed ones are under them, and are kept up to date as the rest. It never
+  says that the user merged one, only that a person did.
+- The filter is a button at the right of the header, on a phone too. It looks in all that kamar keeps, lives in the
+  address, shows a dot while it is on and is taken off with one press. The closed ones say how many there are, and more of
+  them come on a press.
+- Undoing one shows on its row and beside it while kamar makes the pull request that undoes it, and goes back if it cannot.
+- "Review" passes only by the first group, and `J` and `K` by the whole list as it is seen.
+
+## The history
+
+- It is drawn from one answer: the last two weeks in bars, the filters with their numbers and the days with their rows.
+  More days come on going down.
+- The bars are of the chosen project, when there is one. A day pressed is gone to, with the filter as it is, bringing the
+  days until it; one with nothing says so in its place. With little room, every other day has its date under its bar.
+- A filter is there only with something in it, or while it is on. The heading of a day counts all its work, whatever the
+  filter.
+- A row is what ended: a piece of work, a pull request with no task, or a page. What only happened, a release, a check that
+  passed when run again or the brain put in order, is a quieter row. The robots' go in one that unfolds.
+- A cost is in US$ and says, under the pointer, that it is an estimate: with the plan it is not paid. One kamar does not know
+  is blank, never 0. A phone has the title, the project, how it ended, what it took and the hour. Up to 480 px wide beside a
+  panel, how it ended is only its icon, and one in four days has its date under its bar.
+- Every row opens at the right of the page: a work or a pull request as on the board, a release with its notes and its pull
+  requests, a page with its versions and comments, or what happened. `J` and `K` pass by all of them, bringing the days before
+  as the last one comes near, and what has all the width gives it to the next one. A pull request opened from a release goes
+  back to it on closing.
+- The notes of a release are written only on a press, "Write the notes", since they use the plan.
+- "To release" goes by repository in the place of the days: the latest version, since when the next one waits, its pull
+  requests and what is left to do, marked as done with a press and undone for 5 s.
+- The filter of the header is that of the pull requests, with words and a repository.
+- What ends while it is open comes in by itself. Once the user has gone down, the row being read stays where it is.
+- Deleting a work asks first, in a window: it cannot be undone.
+- On a phone, a page with its title at the top has the chosen project beside it, which opens the list of projects.
+
+## What is automatic
+
+- It is drawn from one answer: the next seven days, "At its time", the scheduled tasks, and "When something happens", the
+  guards. The days and the hours are those of kamar's zone. At midnight today is the new day.
+- The week has what comes due each day, with its hour. What already went today says how. What goes round in less than a day
+  is there once a day, "every 6 h". What is off is not there, nor what was done by hand. With nothing on, there is no week.
+- A row has its switch, pressed without opening it, its name, its projects or "all", "Asks you" or "Only tells" when it does
+  not start on its own, and when it goes or what sets it off.
+- Its last twelve times are bars, the latest at the right, and say how many of each under the pointer: `app-chart-green` went
+  well, `app-mut` at 40 % had nothing to do, `app-on` was a one-off failure, `app-blue` is under way and `app-chart-red` did
+  not work out.
+- How a time went is said by what happened, the first sentence of its report or its pull request, and never by its task's id.
+  Why one did not work out is said only in kamar's own words: the error of a program, as it came, is in its work.
+- A guard kamar stopped says so in its row, in the place of what sets it off, and the icon of the page has a red dot,
+  whichever the project; on a phone, "More" and its row have it. One that could not look this time says it with no dot.
+  Open, it says what to do and where, by the name that place has in these settings, and pressing the place goes there.
+- One opens at the right of the page, where a work does: its name, its switch and its next time, then what it says, and its
+  last thirty times. Each opens its work in the same place, and closing that goes back. A long text comes cut, with "See it
+  whole".
+- All it says is changed there, with no button to save: a button or a day as it is pressed, and a text, an hour or a number
+  as its field is left. Each change is sent alone, so two at once are kept both, and those of one field go in their order.
+  The next time is seen as soon as when it goes changes.
+- A guard is changed the same way, but for its kind. "All of them" is chosen apart: neither the last repository nor the last
+  day of a week can be taken out, and pressing it says so. A stopped guard is tried again when its error tracker or its
+  repositories change, and not when its name does.
+- What kamar does not accept is as it was, and a notice says why in the user's words. So is a number that is not a whole one
+  from 1, which is not sent, and in a new one also a number past the most there can be. A text it did not take, or anything
+  written while kamar did not answer, stays in its field marked "Not saved yet". What cannot be empty has again what it had.
+- "New" opens in the same place, at `work=new`. It asks first when it has to act, at its time or when something happens, and
+  then has the same fields under it with what is usual already there, at `work=schedule:new` and `work=watch:new`: Mondays
+  at 9:00, on its own, a pull request and the computer of the settings, or what kamar gives each kind of guard. Its hint for
+  the name is the one it gets when nobody says: the first sentence of what it does, or its kind.
+- It is not there until "Create it" is pressed, and then it is what is open. What was written of each sort stays on the
+  device until then, also with the panel or the app closed, and "New" says which was left half written.
+- "Do it now" says what came of it. While its task has not ended, how that is takes the place of the button and leads to it.
+- Deleting one is undone for some seconds, so it does not ask first.
+- With little room, as with one open, the names leave the week and how the last time went is left to the panel, and up to 480 px
+  wide so are the bars, and the week goes sideways, each day as wide as its hour needs. A phone has the switch, the name,
+  its projects, "Asks you" or "Only tells" and when, and its week goes sideways too. In the panel, each name goes over its
+  field. In its header, the chosen project is only its mark.
+
+## The brain
+
+- It is what kamar knows, to search and read, at `/brain`. It is drawn from one answer, and a note from another; more notes
+  come on going down. Nothing in it waits for the user: no notice, no number in the bar and nothing to approve.
+- The search is first, "What does it know about…?", with how many notes there are and how many times work had them, and
+  since when that is counted under the pointer. A phone has the search alone.
+- The cards are "About you", the projects and "Other": how many notes, what they are about and a bar with how many of each
+  type. One pressed leaves only its notes, and again, all. With a project in the bar there are none, only its mark and what
+  it is about, and neither when nothing says what that is. The cards and the filter always have their own numbers, whichever is
+  chosen.
+- The types are the same everywhere, each with its icon and its color:
+
+| Type | Icon | Color | English | Spanish |
+| --- | --- | --- | --- | --- |
+| `pitfall` | `triangle-alert` | `app-amber` | Watch out | Ojo con esto |
+| `decision` | `scale` | `app-violet` | Decisions | Decisiones |
+| `preference` | `palette` | `app-blue` | How you like it | Cómo te gusta |
+| `how` | `book-open` | `app-green` | How it works | Cómo funciona |
+
+- The notes go by day: Today, Yesterday, This week, Last week, then by month, and at the end Before, those whose day nobody
+  knows. A week begins on Monday. A heading says how many it has once all of them are known. A search has no days: the one
+  that answers best goes first, and the archived ones are folded at the end.
+- A button at the right of the filter, with `arrow-down-wide-narrow`, chooses what the notes are looked at by: "Latest first",
+  by day; "The most useful", by how many pieces of work each helped, which its row says; "Not used", those no work has had
+  in the weeks of the settings and those many had that helped none; and "Failing", those that confused a piece of work or
+  that its reviewer had to say again. A note may be in both of these. Where the page is narrow, on a phone or beside a panel,
+  it is its icon alone, in sight however far the filter goes.
+- Each of the three lists goes with the project, the card, the type and the words, and says since when it counts, the same
+  day as "used". It only tells: nothing in it archives or asks.
+- A row of "Not used" says which of the two happens to it and how many times the user's sessions read it, in the place of its
+  first sentence. One of "Failing" has the last time it failed: why, and its work under it, which opens beside the page. A
+  note is there once however many times it failed.
+- A note newer than those weeks, or only for the user's sessions, is not among those not used, for either reason. That the
+  user's sessions read a note does not take it out: its row says how many times they did. What the works said of a note goes
+  with it when it is renamed or moved.
+- A row has the icon of its type, its title, the first sentence of what it says, how many pieces of work had it and whose it
+  is. Up to 480 px wide beside a panel, how many it helped is the number alone. With none, there is no 0. What comes in
+  meanwhile does not move the row being read.
+- A note opens at the right of any page, where a work does, at `work=note:` and its path. It has whose it is, its type, its
+  title, its text, the files it comes out with, where it comes from, the work that used it, five at first and those that have
+  it now before the others, how many times the user's sessions read it, and its changes, each of which unfolds with what it
+  did. What else is known of it is folded in "More details", the only place with the name of its file:
+  among it, how the sessions that read it came to it, and the notes around it, each with how it stands to this one, "It
+  replaces this one", and whether it is archived.
+- At the foot of a note, always in sight, two buttons: "This is not so", with `pencil`, and "Forget it", with `trash-2`. An
+  archived note has them too.
+- "This is not so" opens "What is wrong?" under the text, and the foot becomes "Correct it" and "Cancel". Once pressed, what
+  was said is on `app-soft` over the text of always, with how it goes: "Writing it again…"; "It will write it again once there
+  is plan. The agents already read what you said."; or "It could not write it again", with "Try again". "Undo" is in all
+  three, and brings the note back as it was. The new note comes in by itself. If what the agent wrote is undone in the history,
+  it says that.
+- The field takes the focus only when the user goes to it. One open by itself, for what was left in it, leaves J and K to the
+  panel, and the keyboard of a phone down.
+- Meanwhile the title and the text are those of before, also in the search, where a note that is gone is named and in the
+  questions of a pull request that cite it. What kamar puts in front of them is for the agents, and is only in the Markdown
+  of "More details". The comment kamar drafts for the author of that pull request does not give it as the reason.
+- A corrected note says under its title "You corrected it on December 3", which unfolds what was said, with "Undo".
+- "Forget it" takes the note out without asking, with "Forgotten" and "Undo" for five seconds, and the panel closes or goes
+  back to what was under it. Nothing says that the agents no longer have it: until those seconds pass, they do.
+- "Teach it something", at the right of the title, opens a panel with a field and "What it is about": "About you" or a
+  project, the one of the bar at first. It and the panel of an idea are never open at once. Saved, the note opens in its place,
+  as it was written, with its first sentence as its title. Until an agent puts it in order it says how that goes, in the words
+  of a correction. If kamar already had a note of the same, the panel passes to that one, corrected, which becomes a
+  preference if it was of a type no work starts with. About the user, only their preferences take something in: what else
+  kamar knows of them goes to no work, and stays so.
+- What it is about, once chosen, stays with what is written and not saved. With nothing written it is forgotten on closing.
+- Where a taught note comes from is "You taught it", with `user`.
+- Something that looks like a password or a key is not saved anywhere, which the panel says in words under the field. It stays
+  in its field only while the app is open, and not on this device.
+- What is written and not saved stays in its field on this device, also when it closes, and follows a note that takes another
+  path, before what was written of the one it goes into. If somebody deleted the note meanwhile, the panel says so, with what
+  was written and "Teach it instead", which is about what the note was.
+- When kamar does not take what was said and its panel is no longer open, a notice says why, and "Open" goes back to the field.
+- A decision kamar took alone says so: "kamar decided it on its own in PR 209".
+- A note leads to its work and a work to the notes it left, in the same place, and closing goes back to the other, also when
+  the note was opened from that same work, and to the review when the user was going through what waits. A link to
+  another note takes its place. When the path of a note is another by now, the address is put right with no step back.
+- All of the page is in its address: `q`, the words; `kind`, `pitfall`, `decision`, `preference` or `how`; `about`, the card,
+  `me`, a project or `other`; `by`, what the list is looked at by, `useful`, `unused` or `failing`; `view=changes`, what has
+  changed, and `view=health`, how it stands; `work`; and `change`, the number of the one unfolded in the note.
+  `/settings/performance?tab=notes` opens `by=useful`, `/settings/brain?view=history` and the addresses of the first web open
+  `view=changes`, and one with a change opens its note with it unfolded.
+- At the end, a quiet line, "How it stands and how it is kept in order", leads to that view.
+
+### What has changed
+
+- "What has changed", at the right of the filter, puts what happened to the notes in the place of the notes, with the search
+  and the cards as they are, and pressed again takes it away. It goes with the project, the card and the type. Words in the
+  search look for notes, so they leave it. Where the filter does not fit, it goes to its end, so that the button is in
+  sight while it is on.
+- It goes by day, the last one first: Today, Yesterday and then the date. More comes on going down. It has no notice, no
+  number and no mark of what is new, and when there is nothing it says "Nothing has changed yet".
+- A row has the icon of what happened, the title of the note, what happened and who did it, whose the note is and the hour.
+  Who is the title of the work, the session with its computer, "the reviewer", "the pass of the night" or "you":
+
+| What happened | Icon | Color | English | Spanish |
+| --- | --- | --- | --- | --- |
+| A work, a session or the user brought it | `plus` | `app-green` | Learned, Written down, Taught | Aprendida, Apuntada, Enseñada |
+| The user said it was not so | `pencil` | `app-blue` | Corrected | Corregida |
+| Somebody wrote it again | `layers` | `app-violet` | Changed | Cambiada |
+| It is out of the brain | `trash-2` | `app-red` | Forgotten, Deleted | Olvidada, Borrada |
+| It is back | `undo-2` | `app-green` | Recovered | Recuperada |
+| A change was turned back | `undo-2` | `app-mut` | Undone, Back to an older version | Deshecha, Vuelta a una versión de antes |
+| It went in the archive or came out | `archive`, `archive-restore` | `app-amber` | Archived, Taken out of the archive | Archivada, Sacada del archivo |
+| It has another place or name | `arrow-right-left`, `pencil` | `app-mut` | Moved, Given another name | Movida, Con otro nombre |
+| The pass of the night | `moon` | `app-mut` | Put 14 notes in order | Ordenó 14 notas |
+| The first upload of a computer | `upload` | `app-mut` | 340 notes uploaded from laptop | Subió 340 notas desde laptop |
+
+- Two notes made one are two rows: the one that changed, and the one archived, which says where what it said is now.
+- What only changes the index of a shelf or the map of a repository is not there.
+- A night is one row, which opens its detail in the history while that keeps it. After that it unfolds in its place, on
+  `app-soft`, with the notes it touched. So does undoing several notes at once. An upload does not open.
+- A row opens its note at the right with that change unfolded, and J and K go from one change to the next. Unfolded, a change
+  shows line by line what it took out, on `app-red-soft` with "−", and what it put in, on `app-green-soft` with "+", with two
+  lines around each and the rest folded in "12 lines the same". The signs are read out as words.
+- The last change of a note has "Undo", and those before, "Go back to this one", which gives the note the text and the name
+  it had then, and leaves it on its shelf or in the archive. Neither asks first: what they do is one more change, with its own
+  "Undo". A change that can no longer be undone has no button. Undone from its note, a change of several notes is undone in
+  that one alone, but for a name, which goes back with the links of the others to it.
+- A note that only linked to one that was forgotten, came back or has another name does not say that of itself: among its
+  changes, it changed what it says or a link.
+- Undoing a correction, or going back to before it, takes away what the user said, and stops the writing under way. Back at a
+  version, the note has the correction it had then, if any, whatever its name or shelf now, and undoing that brings the last
+  one back.
+- When the note changes just as a button is pressed, nothing is undone: a notice says so and the new change shows.
+  When another note has by now the name to go back to, the notice says that instead.
+- The panel counts all the changes that are of one note, "7 of 86", also those the list has not brought yet.
+- A note that is gone has its panel too, with since when, what it said, its changes, and "Bring it back", with `undo-2`,
+  its one button.
+
+### How it stands
+
+- `/brain?view=health` takes the place of the notes, with "The notes" to go back. It is drawn from one answer, is of all of
+  the brain whatever project the bar has, which its heading says when one is chosen, and has no search, card or type.
+- First, how many notes agree with what they cite, "38 of 41", when that was looked at and "Check now". Before the first
+  check it is "– of 41". When kamar does not check them on its own it says so, with a link to turn that on, and it can still
+  be asked for. A check that did not finish says why, in `app-red`, until another one does.
+- "Check now" and "Run it now" go on in kamar when the page closes. While they do, their button turns off and says so, also
+  for who comes back or looks from another device.
+- "Fixed by kamar in the last 7 days" has a row for each note, with the icon of its type, what was wrong in it, whose it is
+  and when. It opens in its panel, and J and K go through them.
+- The librarian says what it does, when it comes and the next time, or that it is due, and its last seven runs, with what it did
+  on each shelf. One that wrote something has "Undo", and says "Undone" after. Off, it says so, and can still be run. With the
+  check of the notes off it does not come either: it says that this is why, and its link leads to that setting.
+- The skills of the computers say their name, what they do and where they come from. One with a copy in the brain unfolds it
+  in its place, on `app-soft`, to be read. The rest do not open.
+- A part with nothing says so in a dashed box. The settings of all this are in the window of the settings: the view only
+  leads there, at its end.
+- `/settings/brain` and the addresses of the first web open the page of the brain, and those of its health, its week and its
+  skills open this view. So does the notice that the reviewer of the notes stopped.
+
+## The performance
+
+- It is drawn from one answer, a week at a time: that of today on opening, "so far", with arrows to those before and one
+  press to come back. The week is in the address, and the charts have eight, up to today's or up to the chosen one when it
+  is older. While another comes, what there is stays.
+- A piece of work counts in the week it ended, by the same rule as the history. What was cancelled, or closed on purpose,
+  only counts in the cost.
+- "How much kamar does without you" has four figures: without you stepping in, 85 %; right the first time, 70 %; PRs that go
+  in alone, 80 %; and from issue to production, 24 h or less, with the stretch that takes the longest. Each says of how many
+  it comes, the week before, and "On target", in `app-green` with a tick, or its goal.
+- Under each, its line in `app-chart` with the goal in dashes of `app-line2`. A week pressed on it is chosen; on a phone only
+  the bars of the cost are pressed, since a week of a line is too narrow for a finger.
+- With fewer than five it says "3 of 4" and no goal, and its point is hollow. A week with nothing is a gap, never a 0.
+- "PRs that go in alone" says "Off" only when no repository in sight has it on and none went in alone.
+- "What slows it down", between the figures and the projects, has up to four rows, the one with most works first: those that
+  needed another round, those the user stepped in on, the PRs that did not go in alone and what did not work out. Each says
+  how many, why in words and "See which". The number is of works and is that of those it unfolds; one may be in two rows, or
+  count in two reasons, and nothing says they add up. There are no percentages or goals here.
+- Pressed, a row unfolds its works in its place, on `app-soft`, and says "Close". One is unfolded at a time, and it is in the
+  address. Eight show, and "3 more" brings the rest. Each has its icon, its title, what the row says of it, its project and
+  its cost; on a phone, or with a work open beside, what the row says goes under the title, and a phone leaves out the cost.
+- A round only the user asked for is not in "another round" but in "you stepped in". What a PR lacked is said in the words of
+  the page of the PRs, by the first thing it lacked as it merged. Those of a repository where merging alone is off go
+  together, by its name, and those kamar kept nothing of are last, as "it is not known". The end of that row leads to the
+  rule. A reason kamar has no words for is "another reason": the whole error is in the work. One that several works share is
+  said without what is of each, as "the checks still fail", and each work says its own: "the checks still fail after 3 rounds".
+- With no row it says "Nothing has slowed kamar down this week"; a week with no work has no section. As the week, the project
+  or the repository changes, the row stays unfolded if there still is one, and else it goes from the address.
+- "The agents", after "What slows it down", has a row for each: prepare, build, try, review, learn, notes and the summaries of
+  the PRs, always in that order. Each has its icon, what it did that week in few words and its cost, "–" when there is none.
+  One that did nothing is there and says so, and so does one that only worked on what was cancelled, which costs but does
+  not count. They are there too when there is nothing to measure yet, under the box that says so.
+- Pressed, "See" unfolds it in its place, on `app-soft`, one at a time and in the address, `agent`. Inside are its three
+  figures, what it may touch in a sentence, the model and the effort it runs with now, which lead to their setting, and the
+  last five things it did, each with what it did there. They open at the right.
+- The numbers are of the works that ended in the week, as in the rest of the page, and the costs of all of them add up to the
+  total. What the summaries cost has no date: their row is only in the week of today, with the open PRs and no cost.
+- `/settings/agents?agent=<agent>` opens the page with that one unfolded and in sight, and `?view=week` opens the page.
+- An open work is marked, and goes on with J and K, in the list it was opened from, which the address says too.
+- "By project" chooses a project in the bar when one is pressed. With one chosen it goes by repository, and is not there when
+  it has only one. A repository pressed stays in the address, marked beside the week with a cross that takes it off, and goes
+  as another project, or none, is chosen. Those kamar no longer has are together, last.
+- The estimated cost has the eight weeks in bars, the total and the median of the chosen one, where it goes in eight parts at
+  most, and the five that cost the most, which open at the right as in the history and have its menu, without deleting.
+  Reading how the plan is used is apart, in a line, with no project chosen.
+- A phone leaves out of the table "right the first time" and the cost, and puts the figures two by two. So does the table up
+  to 480 px wide, beside a panel, where every other week has its date and the parts of the cost have no bar.
+- At the foot, a line leads to whether the notes of the brain serve: the most useful ones, in the page of the brain.
+
+## The settings
+
+A window over the page the user is at, which keeps its filter and what is open in it: the address is that of the page
+with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
+
+- On a computer the sections are at the left, on `app-side`, 214 px wide, and one is always open. On a phone it takes the
+  whole screen: first the list, and each section over it, with an arrow to go back.
+- The nine sections go in three groups: You (General, Notifications, Devices), The work (Projects, Agents, What it does
+  alone) and Where (Claude accounts, Computers, Connections).
+- A setting is a row: its name, one sentence in `app-mut` and its control at the right, under them on a phone when it does
+  not fit. A list of lines goes under them, as wide as the row. The sentence is its own in kamar's catalog, of 90
+  letters at most: what it changes, as one would say it. A folded one has the first that kamar says of it.
+- One that is not as kamar comes says what it comes with, by the name its list gives it. One that does nothing while another is off is dimmed.
+- The control is a switch, a list to choose from, the few kinds to press or a field. A model is chosen among the usual
+  ones, and "Other…" gives the field to write it; left with nothing written, it is the list again.
+- A press is saved at once, and what is written once its field is left, also by closing the window. The first `Esc` in a
+  field leaves it as it was, and the next one closes the window.
+- What kamar does not take goes back to how it was, and a notice says why in the language of the app.
+- What hardly anyone touches is folded at the end of its section, by groups. The fold says how many there are and how many
+  are not as kamar comes.
+- "Find a setting" has the results in the place of the section, by section: each its name and its sentence. Pressing one
+  opens its section, unfolds it and marks its row with `app-sel` for a moment. The search of the app finds them too. A
+  section or a setting that is asked for, in either, takes the place of the results and empties the field.
+- What is no setting, such as a device, a key or an error tracker, is a row as well: its name with a mark of how it is, a
+  sentence and its buttons at the right. What is written in it opens under it. Removing is undone from its notice, and so
+  is what a setting keeps and never shows whole, as the webhook and its secret. What is written anew meanwhile takes its
+  place once kamar takes it; refused, the old one is on its way out again, with its notice.
+- **Notifications.** On top, whether this device gets them, with what can be done: turn them on, try one or turn them off.
+  When it cannot, it says why and what to do, with no button. Then "At once", a switch for each of the six types; "Once a
+  day", the morning summary, whose hour shows while it is on; and that the other devices keep quiet while the user looks at
+  kamar, which is only read. The rest is folded.
+- **Devices.** This one first. How to add another is always there, with the address to copy. The computers that work for kamar
+  are in Computers.
+- **Claude accounts.** Each account once, by its email, with the ring of its week and the two bars of the foot, the same
+  pieces and colors, and on which computers it is. With no email, each folder is a row. Under them, which one the tasks of
+  each computer use, chosen in a list that also has "The one with the most room"; a change counts from their next step, and
+  it says so. The account of the sessions the user opens from the Claude app is folded.
+- Signing in to another account asks on which computer, as buttons; one that is off, or whose kamar is old, is dimmed and says
+  why. How it goes is on `app-soft` in the same row: Claude's page to open, the code, and why it failed, to try again. Closing
+  the window does not cut it. The code is not kept on the device. It is said to be done only once kamar says that it ended
+  well.
+- **Computers.** kamar's server first, whose tasks at once are only read, and one row for each computer: its name, a mark of
+  how it is, green only for one that is on, what it is doing and, under it, how many at once and the memory at most, each
+  saved alone. It says which of the two were set there and which go by its own file. Once what was set is forgotten, the two are
+  empty and it says that it goes back to its own file, until the computer answers. One that is off says that what is not set
+  there is the last it said, and that what is set there counts once it is on, and one only for the user's sessions, that it
+  takes no tasks. A problem with its memory goes on `app-amber-soft`, with the command that fixes it.
+- Pausing opens under the row, on `app-soft`: a while, until a time or until it is started, and whether what it is doing ends or
+  stops. Paused, the row says until when, and the button starts it again. A paused one is not one that is off, which is said
+  beside what happens with what is automatic. In place of a zero in how many at once, a computer is paused.
+- Then where what is new goes, the order of the computers, with two arrows in each, and the repositories each takes. "No
+  repository", "Every repository" and nobody having said it are three sentences; for the server, the last is that it takes only
+  what is sent to it. With only the server there is no order.
+- To remove a computer says first what it is doing and how many wait for it, and its notice undoes it. In the desktop app, what it
+  says of its own computer is in the row of that computer, also stopped, to have it work again there with the tasks at once of
+  its own file, or another number written there; set in the settings, that number is not asked. It has a row of its own only
+  while it is not in the list.
+- **Connections.** One row each for GitHub, Linear and the error trackers, with how it is: green when it works, red when
+  something is wrong, neutral when it is not connected or kamar does not know yet. With keys only for some owners, GitHub's
+  is as one that works; how each is, it says inside. Pressing one opens it inside, at `settings=connections/<name>`, with an
+  arrow to go back.
+- An error tracker never says that it works: kamar only knows when a guard fails to read it, and then its row has that alert on
+  `app-red-soft`, with what to do. It is saved whole, with a button, as half of one is of no use, and it says before saving
+  which guards a new name leaves without it.
+- A key is never shown, nor the address of the webhook, of which only the server is said. To change one it is written again,
+  and what is written is not kept on the device. Another key of GitHub starts by whose it is, and never takes the place of
+  one there is: that one is changed in its row.
+- Projects has one in each row: its mark, its name, its repositories in mono, how many checks they pass and, at the right,
+  whether what is theirs goes in alone, "goes in alone in 1 of 2" when not all do; without checks nothing does. What is
+  wrong with a repository, or a proposal that waits, goes under it in `app-amber`. One an agent is still reading for, or
+  could not make, waits for nobody: only the repository says it, on top, the first in `app-mut`.
+- A project opens in the place of the list, with its mark and its name on top and an arrow to go back. With several
+  repositories, the first thing is which one, as few names to press. Then, in this order: the proposal of an agent when
+  there is one, Go in alone, Checks, Keys, Work, once for all of them the name of the project and who signs its commits,
+  the fold and, last, taking the repository out. The address adds `settings-project=<name>` and
+  `settings-repo=<owner/name>`, or its source when two have that name.
+- The fold of a repository is that of the other sections, with four groups: The repository, The working copy, MCP servers
+  and Production. The project counts among its settings and never among the changed ones, as no project is the one it
+  comes with. What does nothing without the command that readies the copy is dimmed, and says so. With each merge shipping
+  there is no next release: telling about it goes, and the sections and the files it shows are dimmed.
+- A list of lines, such as the files that make the copy again, sends what was added and what was taken out. Emptied, those
+  files are the ones kamar comes with again, and a notice says it.
+- A proposal goes on `app-soft` with each part beside what there is, or under it on a phone: the command that readies the
+  copy, how to try it and the checks. A check that would be lost says so in `app-amber` where it is, and all of them are
+  named over the buttons. "Change it first" makes fields of what is proposed. It stays as it was left when kamar does not
+  take it. With none, one is asked for in the fold, whose row stays and says how it goes: that it is being prepared, that
+  it is on top, with a button that goes to it, or that it could not be made.
+- Of an MCP server only the names of its headers or variables are shown. One is changed by writing it whole again, and
+  those that are not written stay. A key it names that the repository does not have is said in `app-amber`. How it is
+  reached, by its address or with a command, is chosen when it is added.
+- "Add" shows, under the list, a field for an address and the repositories kamar finds, to press one or several. It asks
+  GitHub, so only once it is pressed. Adding one opens it, and adding several leaves the list. With no project yet that is
+  the whole section, and a button looks for them. What kamar does not take stays written, with why under it on
+  `app-red-soft`.
+- To take a repository out says before what goes with it: which keys are forgotten, which stay, and its project when it is
+  the only one. It asks nothing, as the notice undoes it. A project left without repositories, by this or by moving the
+  last one, takes who signs in it along: the next one of that name starts with nobody. Both rows name them before.
+- A check, a key and an MCP server have two buttons in sight, to change them and to take them out, 44 px each on a phone.
+  To change them unfolds their fields under their row. A new one, the value of a key and the headers or variables of a
+  server have a button to save, as an error tracker has; half written, they go with the window.
+- The value of a key is never shown. It stays in its field when kamar does not take it, and is not written on the device.
+  Taking a key out of a project asks first, as its value cannot be seen again.
+- Under the addresses of a key it says who gets its value without them, the agents, and with them, nobody. To leave without
+  addresses a key that had them asks first, as its field may be empty only to write another.
+- "Find a setting" has the settings of each project, by their name and that of the project, and says of which it is. The
+  search of the app has them only when the project is named.
+- A mistake in `kamar.yaml` is said at the top of the window, over all of it, on `app-red-soft`.
+
+## The plan
+
+- A ring is an account's week. From 60 % on, it and its bar turn from `app-meter` to `app-on`.
+- At the foot, two accounts share a line when their names fit in it, and else each has its own: a name is not cut.
+- The line across a bar is the time gone of that window. The bar past the line goes faster than the clock.
+- A computer has a square for each slot, full while a task takes it, and says it in words: "1 of 3".
+
+## kamar's alerts
+
+- What kamar stopped trying, a key it cut and the queue when it is paused are one line at the foot of the bar, over the plan,
+  with how many they are. On a phone it is under More, whose tab has a dot. With nothing to tell, there is no line.
+- It opens as the plan does. Each says what happened, what to do and where, with a link there, and has one button: "Try it
+  again", "I have seen it" for a key, or "Resume" for the queue.
+- It never goes over the top of the window, whatever the foot holds under it: it scrolls inside. Of a long failure an alert
+  says the start, and "See all of it" opens the rest as it came.
+- They are not work: they are neither in Waits for you nor in its number. Those of the guards and the error trackers are in
+  Automatic and in Connections.
+- A new sort of alert needs its words in `alertSays` and its place in `goesTo`: a test reads the sorts from the Go code.
+
+## Loading
+
+- A page asks kamar for one thing and is drawn whole: no skeleton, and no part that comes later.
+- It opens with what the device kept of the last answer and changes by itself once kamar answers.
+- The first one waits for the typeface, 0.4 s at most, so that nothing moves as its letters arrive.
+- With nothing kept, kamar's mark turns in the place of the whole page, after 150 ms so that it does not flash.
+- When kamar does not answer, or answers with an error, what is shown stays, and a line on top says that it may be old.
+- With nothing to show, it says that it did not load in the words of the app, and the error under it as it came.
+- When the frame has nothing to show and kamar answers with an error, a message says why, with a way to try again.
+
+## Words
+
+- Short, and as the user would say it: "Te espera", not "Pending"; "No ha salido", not "Failed".
+- Of the thing and not of the machine: what happened, and then what can be done about it.
+- A button says what it does, "Save the idea", and what follows says it is done, "Noted in Ideas".
+- One thing has one word. What an agent does is work, «un trabajo», a piece of work where it is counted, and a task,
+  «tarea», is only a scheduled one, «tarea programada». Doing again what did not work is "Try again", «Volver a intentarlo». What kamar passes over a
+  change are its checks, «comprobaciones», never gates. Turning on and off are «Encender» and «Apagar».
+  kamar is written in lower case, also at the start of a sentence, but for its app of Windows and the name the app is installed with, which are Kamar.
+- A setting names its choices as its list does, «de bajo a máximo» and «nunca», and not as `kamar.yaml` writes them. A group
+  of settings has another title than those in it.
+- Numbers carry their noun when they stand alone: "3 things wait for you".
+- Sentence case, no full stop in labels and buttons, no exclamation marks, no emoji.
+- Every text is in English and Spanish, in `ui/src/strings/`. What the app of Windows says by itself, in the tray and before
+  it reaches kamar, is in `app/words`, with the same words, in the language of Windows.
+- A title or a question goes without the marks of Markdown, with `plain` of `ui/src/work/fold.ts`, wherever it is only read.
+  What is edited is the text as it was written, and so is what two titles are compared by.
+- How much a finding matters is said in words, the same in the rounds and in the session; one the app does not know, as it
+  comes.
+- What kamar asks on its own is asked in the language it writes in, and is saved so: the app does not translate it.
+- What kamar told an agent on its own is a note of kamar's in the session, never a message of the user's. When it is not
+  known who said it, it is the user's.
+
+## The notices
+
+- One tells only what needs the user, once: what ends well is on the board, and says nothing.
+- It is understood without opening kamar. The title says what happened and in which project, "No ha salido · web"; the
+  body, what it is about, why, and what is recommended, "Recomendada: Dejarlo así", each on its own line.
+- Why a task stopped is said in kamar's own words. The error of a program is not sent: "Falló con un error: está en su
+  página".
+- It names the thing and never where it is listed: neither the Inbox nor the board.
+- Pressing it opens that same thing: the task, the pull request, the proposal or the guard.
+- A pull request tells when it waits for the user and kamar has nothing left to do on it, or after an hour, and then it says
+  what it lacks.
+
+## Keys
+
+`/` searches, `C` notes an idea and `Esc` closes what is open. `Ctrl K` also searches and `Ctrl ,` opens the settings.
+In the search, what comes later, as the issues of GitHub and Linear do, goes last: the chosen row does not move.
+
+With a work open, `J` and `K` pass to the next and the previous of its column, or of the list of the pull requests, the
+history, what is automatic, the brain or what cost the most, `F` gives it the whole page and back, and `1` to `4` pick an
+option of what its Summary asks. In a field, the first `Esc` leaves it.
+
+What is open over something else takes `Esc` for itself: a question or a list over the settings closes, and they stay.

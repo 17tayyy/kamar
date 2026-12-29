@@ -90,7 +90,7 @@ func describeRepo(info remote.SessionRepo, reached bool) string {
 			fmt.Fprintf(&b, "kamar keeps secrets for it (%s), which this session could not get. ", strings.Join(names, ", "))
 		}
 	}
-	b.WriteString("When you need a secret it lacks, ask the user to add it in kamar (Settings, Repositories, Secrets), " +
+	b.WriteString("When you need a secret it lacks, ask the user to add it in kamar (Settings, Projects, Keys), " +
 		"never to paste it into this conversation.\n")
 	return b.String()
 }

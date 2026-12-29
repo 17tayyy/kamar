@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"github.com/17tayyy/kamar/app/notice"
-	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 	"log"
 	"os"
 	"os/exec"
@@ -16,6 +14,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/app/keeper"
+	"github.com/17tayyy/kamar/app/notice"
 	"github.com/17tayyy/kamar/app/workerfile"
 	"github.com/17tayyy/kamar/app/wslkamar"
 )
@@ -82,13 +81,14 @@ func installKamar(server, token, accessID, accessSecret string) error {
 }
 
 // writeWorkerConfig writes kamar worker's settings in WSL, readable only by the user: the server, this computer's
-// name, token and tasks at once, and the Access service token, keeping what else worker.yaml had, such as memory.
-func writeWorkerConfig(server, token, machine string, slots int, accessID, accessSecret string) error {
+// name, token and tasks at once, and the Access service token, keeping what else worker.yaml had, such as memory, and
+// with keepSlots its tasks at once.
+func writeWorkerConfig(server, token, machine string, slots int, keepSlots bool, accessID, accessSecret string) error {
 	old, err := wslCommand(`f="${XDG_CONFIG_HOME:-$HOME/.config}/kamar/worker.yaml"; [ ! -e "$f" ] || cat "$f"`).Output()
 	if err != nil {
 		return fmt.Errorf("reading kamar worker's settings in WSL: %v", err)
 	}
-	data, err := workerfile.Merge(old, workerfile.Connection{Server: server, Machine: machine, Token: token, Slots: slots,
+	data, err := workerfile.Merge(old, workerfile.Connection{Server: server, Machine: machine, Token: token, Slots: slots, KeepSlots: keepSlots,
 		AccessID: accessID, AccessSecret: accessSecret})
 	if err != nil {
 		return fmt.Errorf("kamar worker's settings in WSL, worker.yaml: %v", err)
@@ -101,10 +101,12 @@ func writeWorkerConfig(server, token, machine string, slots int, accessID, acces
 	return nil
 }
 
-// wsl runs kamar worker in WSL, for the keeper.
-type wsl struct{}
+// wsl runs kamar worker in WSL, for the keeper, and hands show the notifications the worker gives the app.
+type wsl struct{ show func(notice.Notice) }
 
-func newKeeper() *keeper.Keeper { return &keeper.Keeper{Host: wsl{}, Log: log.Printf} }
+func newKeeper(show func(notice.Notice)) *keeper.Keeper {
+	return &keeper.Keeper{Host: wsl{show}, Log: log.Printf}
+}
 
 func workerLog() string {
 	dir, err := os.UserCacheDir()
@@ -116,18 +118,14 @@ func workerLog() string {
 
 func (wsl) Ready() string { return workerReady() }
 
-func (wsl) Start() (keeper.Process, error) {
+func (h wsl) Start() (keeper.Process, error) {
 	_ = os.MkdirAll(filepath.Dir(workerLog()), 0o700)
 	out, err := os.OpenFile(workerLog(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return nil, err
 	}
 	cmd := wslCommand(wslkamar.Worker)
-	lines := &notice.Writer{W: out, Show: func(n notice.Notice) {
-		if err := notices.SendNotification(notifications.NotificationOptions{ID: n.Key, Title: n.Title, Body: n.Body}); err != nil {
-			log.Printf("showing a notification: %v", err)
-		}
-	}}
+	lines := &notice.Writer{W: out, Show: h.show}
 	cmd.Stdout, cmd.Stderr = lines, out
 	if err := cmd.Start(); err != nil {
 		out.Close()
@@ -166,6 +164,12 @@ func (wsl) Terminate(cancel bool) error {
 	return err
 }
 
+// runKamar runs a line of kamar's in WSL and returns what it says.
+func runKamar(line string) (string, error) {
+	out, err := within(wslCommand(line), 40*time.Second)
+	return strings.TrimSpace(string(out)), err
+}
+
 // report runs a kamar worker command that prints its report, as the last line of what it says.
 func report(line string) (keeper.Report, error) {
 	var r keeper.Report
@@ -181,6 +185,12 @@ func report(line string) (keeper.Report, error) {
 	return r, nil
 }
 
+// tooLong is why a command that took longer than it may was killed.
+type tooLong time.Duration
+
+func (t tooLong) Error() string { return fmt.Sprintf("it took longer than %s", time.Duration(t)) }
+func (tooLong) Timeout() bool   { return true }
+
 // within runs cmd, and kills it when it takes longer than limit.
 func within(cmd *exec.Cmd, limit time.Duration) ([]byte, error) {
 	var out bytes.Buffer
@@ -195,7 +205,7 @@ func within(cmd *exec.Cmd, limit time.Duration) ([]byte, error) {
 		return out.Bytes(), err
 	case <-time.After(limit):
 		_ = cmd.Process.Kill()
-		return out.Bytes(), fmt.Errorf("it took longer than %s", limit)
+		return out.Bytes(), tooLong(limit)
 	}
 }
 

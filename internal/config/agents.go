@@ -27,8 +27,7 @@ const (
 	AgentFixNotes = "fix_notes"
 	// AgentBriefs is the agent that writes the brief of a pull request.
 	AgentBriefs = "briefs"
-	// AgentStrange is Strange's own agents: the review of the inbox, the notes of a release and the reading of a new
-	// repository.
+	// AgentStrange is Strange's own agents: the notes of a release and the reading of a new repository.
 	AgentStrange = "strange"
 )
 
@@ -38,6 +37,9 @@ var AgentNames = []string{AgentPlan, AgentTask, AgentTrial, AgentReviewer, Agent
 // DefaultModel is the model every agent runs with unless kamar.yaml says otherwise: what they all ran with before kamar
 // chose it.
 const DefaultModel = "claude-opus-5-5"
+
+// MaxModel is how long the name of a model may be.
+const MaxModel = 80
 
 // The efforts Claude Code takes, from least to most.
 var Efforts = []string{"low", "medium", "high", "xhigh", "max"}
@@ -139,7 +141,7 @@ func (a Agents) Of(name string) AgentRun {
 func (a Agents) Check() error {
 	for _, name := range AgentNames {
 		r := *a.at(name)
-		if m := r.Model; len(m) > 80 || strings.ContainsFunc(m, func(c rune) bool { return c <= ' ' || c == 0x7f }) {
+		if m := r.Model; len(m) > MaxModel || strings.ContainsFunc(m, func(c rune) bool { return c <= ' ' || c == 0x7f }) {
 			return fmt.Errorf("agents: %s: model %q: say one such as opus, sonnet or %s", name, m, DefaultModel)
 		}
 		if r.Effort != "" && !slices.Contains(Efforts, r.Effort) {
