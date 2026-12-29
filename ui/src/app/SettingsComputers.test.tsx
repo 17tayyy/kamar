@@ -465,9 +465,12 @@ test("each computer and the server say the room left on their disk, and little o
     computerDouble("old"),
   ];
   await open("/?settings=computers");
-  expect($(row("server") + " [data-says=disk]")!.textContent).toBe("Free on its disk: 34 GB of 147 GB");
+  // A figure stays with its unit.
+  const words = (name: string, at: string) => $(row(name) + " " + at)!.textContent!.replace(/(\d)\u00a0GB/g, "$1 GB");
+  expect($(row("server") + " [data-says=disk]")!.textContent).toContain("34\u00a0GB");
+  expect(words("server", "[data-says=disk]")).toBe("Free on its disk: 34 GB of 147 GB");
   expect($(row("server") + " [data-problem=disk]")).toBeNull();
-  const low = (name: string) => $(row("computer-" + name) + " [data-problem=disk]")!.textContent;
+  const low = (name: string) => words("computer-" + name, "[data-problem=disk]");
   expect(low("desk")).toContain("Little room on its disk: 12 GB of 147 GB");
   expect(low("desk")).toContain("Go's build cache");
   expect(low("shed")).toContain("less than 1 GB of 4 GB");

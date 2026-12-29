@@ -97,7 +97,7 @@ function Server({ s }: { s: ServerNow }) {
         <>
           <Busy doing={s.doing} waiting={s.waiting} />
           <Says>{t("set.m.slots.server.says")}</Says>
-          <Disk disk={s.disk} />
+          {!s.disk?.low && <Disk disk={s.disk} />}
           <MemoryProblem memory={s.memory} who={t("set.a.server")} />
         </>
       }
@@ -108,7 +108,9 @@ function Server({ s }: { s: ServerNow }) {
           <Mark tone="good">{t("set.m.always")}</Mark>
         </>
       }
-    />
+    >
+      {s.disk?.low && <Disk disk={s.disk} />}
+    </Line>
   );
 }
 
@@ -276,7 +278,7 @@ function Computer({ m, here, needsAccess }: { m: ComputerNow; here?: Here; needs
           {works ? <Busy doing={m.doing} waiting={m.waiting} /> : <Says name="sessions">{[t("set.m.sessions"), seen].filter(Boolean).join(" · ")}</Says>}
           {works && !m.online && <Says name="last">{[seen, ...lastSaid(m)].filter(Boolean).join(". ")}</Says>}
           {here?.state?.enabled && <ThisDoes here={here} online={m.online} />}
-          <Disk disk={m.disk} off={!m.online} />
+          {!m.disk?.low && <Disk disk={m.disk} off={!m.online} />}
         </>
       }
       title={
@@ -289,6 +291,7 @@ function Computer({ m, here, needsAccess }: { m: ComputerNow; here?: Here; needs
       }
     >
       {works && <Runs m={m} />}
+      {m.disk?.low && <Disk disk={m.disk} off={!m.online} />}
       <MemoryProblem memory={m.memory} who={m.name} />
       {here && !here.state?.enabled && (
         <div className="mt-2.5">
