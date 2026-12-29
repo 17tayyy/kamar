@@ -29,6 +29,8 @@ type frameProject struct {
 	Name    string   `json:"name"`
 	Repos   []string `json:"repos"`
 	Running int      `json:"running"`
+	// Logo is the id of the image it is told by, missing for its initial.
+	Logo string `json:"logo,omitempty"`
 	// Linear says its ideas and issues go in its team of Linear, and not in kamar.
 	Linear bool `json:"linear,omitempty"`
 }
@@ -69,14 +71,14 @@ func (s *Server) frameOf(ctx context.Context) (frameView, error) {
 		return v, err
 	}
 	if s.Config != nil {
-		at := map[string]int{}
-		for _, rp := range s.Config.Get().Repos {
+		at, c := map[string]int{}, s.Config.Get()
+		for _, rp := range c.Repos {
 			name := rp.InProject()
 			i, ok := at[name]
 			if !ok {
 				i = len(v.Projects)
 				at[name] = i
-				v.Projects = append(v.Projects, frameProject{Name: name, Repos: []string{}})
+				v.Projects = append(v.Projects, frameProject{Name: name, Repos: []string{}, Logo: s.logoOf(c, name)})
 			}
 			p := &v.Projects[i]
 			p.Repos = append(p.Repos, s.repoName(ctx, rp.Source))

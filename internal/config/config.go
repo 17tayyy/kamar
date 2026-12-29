@@ -770,11 +770,19 @@ func (l Librarian) Idle() int {
 
 // Project is a group of repositories, such as a product with a backend and a frontend: kamar's apps show one at a
 // time, and Strange keeps to one in a conversation about it. Author, when set, is who the commits of its tasks are
-// by, as "Name <email>".
+// by, as "Name <email>". Logo is the one the user picked for it, or an agent drew: LogoRepo, LogoLetter or the id of an
+// image kamar keeps; empty while nobody picked, that of its repositories.
 type Project struct {
 	Name   string `yaml:"name" json:"name"`
 	Author string `yaml:"author,omitempty" json:"author"`
+	Logo   string `yaml:"logo,omitempty" json:"logo,omitempty"`
 }
+
+// The logos of a project that are no image kamar keeps: that of its repositories, or its initial.
+const (
+	LogoRepo   = "repo"
+	LogoLetter = "letter"
+)
 
 // IsAuthor says whether author is one git takes for a commit, as "Name <email>".
 func IsAuthor(author string) bool { return authorRE.MatchString(author) }
@@ -834,6 +842,21 @@ func (c Config) ProjectNamed(name string) Project {
 		}
 	}
 	return Project{Name: name}
+}
+
+// SetProject keeps what the config says of a project beyond its repositories, or forgets it when it says nothing.
+func (c *Config) SetProject(p Project) {
+	i := slices.IndexFunc(c.Projects, func(o Project) bool { return o.Name == p.Name })
+	switch {
+	case p == Project{Name: p.Name}:
+		if i >= 0 {
+			c.Projects = slices.Delete(c.Projects, i, i+1)
+		}
+	case i < 0:
+		c.Projects = append(c.Projects, p)
+	default:
+		c.Projects[i] = p
+	}
 }
 
 // DropEmpty forgets what the config says of a project that has no repository left: there are no empty projects, and who
