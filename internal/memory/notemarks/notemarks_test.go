@@ -1,4 +1,4 @@
-package noteuse
+package notemarks
 
 import (
 	"encoding/json"
@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/17tayyy/wong/memory/noteuse"
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/store"
@@ -18,10 +20,10 @@ func TestOlderMarksWeighLess(t *testing.T) {
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
 	p := "projects/demo/a.md"
 	marks := []store.NoteMark{
-		{Task: "t1", At: now, Path: p, Kind: Helped},
-		{Task: "t2", At: now.AddDate(0, 0, -7*8), Path: p, Kind: Helped},
-		{Task: "t3", At: now.AddDate(0, 0, -7*16), Path: p, Kind: Confused, Why: "old"},
-		{Task: "t4", At: now.AddDate(0, 0, -7*4), Path: p, Kind: Confused, Why: "newer"},
+		{Task: "t1", At: now, Path: p, Kind: noteuse.Helped},
+		{Task: "t2", At: now.AddDate(0, 0, -7*8), Path: p, Kind: noteuse.Helped},
+		{Task: "t3", At: now.AddDate(0, 0, -7*16), Path: p, Kind: noteuse.Confused, Why: "old"},
+		{Task: "t4", At: now.AddDate(0, 0, -7*4), Path: p, Kind: noteuse.Confused, Why: "newer"},
 	}
 	reads := []store.NoteRead{{At: now, Path: p, Via: "search"}}
 	u := Of(marks, reads, now, 8)[p]
@@ -46,9 +48,9 @@ func TestAShownNoteNobodyUsesIsIgnored(t *testing.T) {
 	now := time.Now()
 	var marks []store.NoteMark
 	for _, task := range []string{"a", "b", "c"} {
-		marks = append(marks, store.NoteMark{Task: task, At: now, Path: "x.md", Kind: Shown}, store.NoteMark{Task: task, At: now, Path: "y.md", Kind: Shown})
+		marks = append(marks, store.NoteMark{Task: task, At: now, Path: "x.md", Kind: noteuse.Shown}, store.NoteMark{Task: task, At: now, Path: "y.md", Kind: noteuse.Shown})
 	}
-	marks = append(marks, store.NoteMark{Task: "c", At: now, Path: "y.md", Kind: Helped})
+	marks = append(marks, store.NoteMark{Task: "c", At: now, Path: "y.md", Kind: noteuse.Helped})
 	of := Of(marks, nil, now, 8)
 	if !of["x.md"].Ignored(3) || of["x.md"].Ignored(4) || of["y.md"].Ignored(3) {
 		t.Errorf("ignored: x %+v, y %+v", of["x.md"], of["y.md"])
@@ -201,7 +203,7 @@ func TestAFindingRepeatsItsNoteHoweverSmallTheShelf(t *testing.T) {
 
 func TestUtilitiesNameTheNotesThatConfuse(t *testing.T) {
 	now := time.Now()
-	of := Of([]store.NoteMark{{At: now, Path: "a.md", Kind: Confused, Why: "wrong"}, {At: now, Path: "b.md", Kind: Helped}}, nil, now, 8)
+	of := Of([]store.NoteMark{{At: now, Path: "a.md", Kind: noteuse.Confused, Why: "wrong"}, {At: now, Path: "b.md", Kind: noteuse.Helped}}, nil, now, 8)
 	u := Utilities(of, config.NoteUse{SearchWeight: 0.3})
 	if u.Weight != 0.3 || u.Confused["a.md"] != "wrong" || len(u.Confused) != 1 || u.Notes["b.md"] <= 0 || u.Notes["a.md"] >= 0 {
 		t.Errorf("utilities = %+v", u)
@@ -229,7 +231,7 @@ func TestLoadMakesTheUtilityAgainOnlyWhenMarksOrReadsChange(t *testing.T) {
 	}
 	defer st.Close()
 	now := time.Now()
-	if err := st.SetNoteMarks("t1", []store.NoteMark{{At: now, Path: "a.md", Kind: Helped}}); err != nil {
+	if err := st.SetNoteMarks("t1", []store.NoteMark{{At: now, Path: "a.md", Kind: noteuse.Helped}}); err != nil {
 		t.Fatal(err)
 	}
 	first, err := Load(st, config.NoteUse{}, now)
@@ -247,7 +249,7 @@ func TestLoadMakesTheUtilityAgainOnlyWhenMarksOrReadsChange(t *testing.T) {
 	if read["a.md"].Read < 0.99 {
 		t.Errorf("a new read did not reach the utility: %+v", read["a.md"])
 	}
-	if err := st.SetNoteMarks("t2", []store.NoteMark{{At: now, Path: "a.md", Kind: Confused}}); err != nil {
+	if err := st.SetNoteMarks("t2", []store.NoteMark{{At: now, Path: "a.md", Kind: noteuse.Confused}}); err != nil {
 		t.Fatal(err)
 	}
 	if marked, _ := Load(st, config.NoteUse{}, now); marked["a.md"].Confused < 0.99 {

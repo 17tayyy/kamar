@@ -10,8 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/wong/memory/noteuse"
+
 	"github.com/17tayyy/kamar/internal/config"
-	"github.com/17tayyy/kamar/internal/memory/noteuse"
+	"github.com/17tayyy/kamar/internal/memory/notemarks"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -84,7 +86,7 @@ func TestWhatLearnAndTheReviewerSayOfTheNotesReachTheirUtility(t *testing.T) {
 	if err := st.Finish(task.ID, store.Done, data, ""); err != nil {
 		t.Fatal(err)
 	}
-	of, err := noteuse.Load(st, config.NoteUse{}, time.Now())
+	of, err := notemarks.Load(st, config.NoteUse{}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

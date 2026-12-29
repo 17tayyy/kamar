@@ -3,7 +3,7 @@ module github.com/17tayyy/kamar
 go 1.27.3
 
 require (
-	github.com/17tayyy/wong v1.0.6-0.20261206190345-0c37cd6ed354
+	github.com/17tayyy/wong v1.1.1-0.20261229132050-8261046d127f
 	github.com/mattn/go-isatty v0.0.24
 	github.com/sigstore/protobuf-specs v0.5.3-0.20261112181914-a84bc5ff572a
 	github.com/sigstore/sigstore-go v1.4.2

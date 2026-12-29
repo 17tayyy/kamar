@@ -24,7 +24,7 @@ import (
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/linear"
 	"github.com/17tayyy/kamar/internal/memory"
-	"github.com/17tayyy/kamar/internal/memory/noteuse"
+	"github.com/17tayyy/kamar/internal/memory/notemarks"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -112,8 +112,8 @@ func (s *Strange) CheckBrain(ctx context.Context) (BrainCheck, error) {
 		use = s.Config.Get().NoteUse
 	}
 	confused := map[string]string{}
-	if of, err := noteuse.Load(s.Store, use, s.clock()); err == nil {
-		confused = noteuse.Utilities(of, use).Confused
+	if of, err := notemarks.Load(s.Store, use, s.clock()); err == nil {
+		confused = notemarks.Utilities(of, use).Confused
 	}
 	rep, err := check.Run(ctx, check.Options{Brain: dir, Repos: s.brainRepos(ctx), Tracker: tracker, Ref: "origin/HEAD", Confused: confused})
 	if err != nil {

@@ -9,7 +9,7 @@ import (
 	"github.com/17tayyy/wong/memory/hook"
 
 	"github.com/17tayyy/kamar/internal/config"
-	"github.com/17tayyy/kamar/internal/memory/noteuse"
+	"github.com/17tayyy/kamar/internal/memory/notemarks"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -48,10 +48,10 @@ func (s *Server) noteUtility(w http.ResponseWriter, r *http.Request) {
 	if s.Config != nil {
 		use = s.Config.Get().NoteUse
 	}
-	of, err := noteuse.Load(s.Store, use, time.Now())
+	of, err := notemarks.Load(s.Store, use, time.Now())
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	reply(w, http.StatusOK, noteuse.Utilities(of, use))
+	reply(w, http.StatusOK, notemarks.Utilities(of, use))
 }

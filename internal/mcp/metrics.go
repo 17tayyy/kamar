@@ -7,9 +7,11 @@ import (
 	"slices"
 	"time"
 
+	"github.com/17tayyy/wong/memory/noteuse"
+
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/memory"
-	"github.com/17tayyy/kamar/internal/memory/noteuse"
+	"github.com/17tayyy/kamar/internal/memory/notemarks"
 	"github.com/17tayyy/kamar/internal/metrics"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/watch"
@@ -251,7 +253,7 @@ func (s *Server) brainUse(ctx context.Context, ins []metrics.Input, repo string,
 // served is the utility of the notes that are in the brain and the marks the tasks left on them, those left where a note
 // was before counting for where it is now.
 func (s *Server) served(lives *memory.Lives, use config.NoteUse, now time.Time) (map[string]*noteuse.Utility, map[string][]store.NoteMark, error) {
-	if err := noteuse.Refresh(s.Store, use.Score()); err != nil {
+	if err := notemarks.Refresh(s.Store, use.Score()); err != nil {
 		return nil, nil, err
 	}
 	marks, err := s.Store.NoteMarks(time.Time{})
@@ -274,5 +276,5 @@ func (s *Server) served(lives *memory.Lives, use config.NoteUse, now time.Time) 
 			reads[i].Path = life.Path
 		}
 	}
-	return noteuse.Of(marks, reads, now, use.HalfLife()), of, nil
+	return notemarks.Of(marks, reads, now, use.HalfLife()), of, nil
 }

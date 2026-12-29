@@ -61,6 +61,9 @@ func TestTheHooksSyncTheBrainWithKamar(t *testing.T) {
 		!strings.Contains(out, "- projects/acme/c.md: acme/api/old.go deleted or moved in abc1234") {
 		t.Fatalf("session start: %v\n%s", err, out)
 	}
+	if strings.Contains(out, "kamar reminder") {
+		t.Errorf("the session is told of a command kamar does not have:\n%s", out)
+	}
 	if got, err := os.ReadFile(filepath.Join(brain, "projects", "acme", "c.md")); err != nil || string(got) != note("c") {
 		t.Errorf("the session start did not bring down what kamar has: %v", err)
 	}
