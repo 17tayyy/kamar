@@ -49,9 +49,23 @@ func TestTheBoardHasWhatTheUserSettledToday(t *testing.T) {
 		k.exec(`UPDATE proposals SET state = ?, decided_at = ? WHERE id = ?`, state, stamp(ago(7+i)), p.ID)
 	}
 
+	// Two that did not make it left as they are, one of them before it ended so again, and two dropped, one of which asked.
+	for i, id := range []string{"00000007", "00000008"} {
+		k.ended(id, store.Failed, ago(12+i), nil)
+		if err := st.SetFlag(leftFlag+id, stamp(ago(12))); err != nil {
+			t.Fatal(err)
+		}
+		k.exec(`UPDATE flags SET updated_at = ? WHERE name = ?`, stamp(ago(9)), leftFlag+id)
+	}
+	for i, report := range []string{`{"Question": "Which one?"}`, `{}`} {
+		id := []string{"00000009", "00000010"}[i]
+		k.ended(id, store.Cancelled, ago(10), nil)
+		k.exec(`UPDATE tasks SET report = ?, stopped = ? WHERE id = ?`, report, `{"by": "user", "at": "`+stamp(ago(10))+`"}`, id)
+	}
+
 	v := k.board("")
 	got := titles(v.Resolved, func(r boardResolved) string { return r.Title + ":" + r.How })
-	if want := "Pull 11:merged, Do number 4:answered, Do number 5:changes, Fix it:approved, Slow search:dropped"; got != want {
+	if want := "Pull 11:merged, Do number 4:answered, Do number 5:changes, Fix it:approved, Slow search:dropped, Do number 7:left, Do number 9:dropped"; got != want {
 		t.Fatalf("what the user settled is\n%s\nnot\n%s", got, want)
 	}
 	if r := v.Resolved[0]; r.Task != "00000001" || r.Pull != "acme/api#11" || r.Project != "api" || !r.At.Equal(ago(1)) {

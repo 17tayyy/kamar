@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/watch"
 )
@@ -18,10 +19,11 @@ const (
 	resolvedAgain    = "again"
 	resolvedApproved = "approved"
 	resolvedDropped  = "dropped"
+	resolvedLeft     = "left"
 )
 
 // boardResolved is something that waited for the user and was settled today: a pull request a person merged,
-// a task they had go on, the decisions of a pull request they settled, or a proposal they decided.
+// a task they had go on, dropped or left as it is, the decisions of a pull request they settled, or a proposal they decided.
 type boardResolved struct {
 	Title    string    `json:"title"`
 	Project  string    `json:"project,omitempty"`
@@ -49,16 +51,21 @@ func (b boardReads) resolved(today time.Time) ([]boardResolved, error) {
 			add(boardResolved{Title: p.Pull.Title, Task: p.TaskID, Pull: pullKeyOf(p.Repo, p.Pull.Number), How: resolvedMerged, At: *p.Pull.Merged}, p.Repo)
 		}
 	}
+	taskOf := func(id string) (store.Task, bool) {
+		if t, ok := b.byID[id]; ok {
+			return t, true
+		}
+		t, err := b.Store.Glance(id)
+		return t, err == nil
+	}
 	replies, err := b.Store.RepliesSince(today)
 	if err != nil {
 		return nil, err
 	}
 	for _, r := range replies {
-		t, ok := b.byID[r.Task]
+		t, ok := taskOf(r.Task)
 		if !ok {
-			if t, err = b.Store.Glance(r.Task); err != nil {
-				continue
-			}
+			continue
 		}
 		how := resolvedAgain
 		switch r.After {
@@ -68,6 +75,20 @@ func (b boardReads) resolved(today time.Time) ([]boardResolved, error) {
 			how = resolvedChanges
 		}
 		add(boardResolved{Title: firstLine(t.Text, 120), Task: t.ID, How: how, At: r.At}, b.Tools.RepoOf(b.ctx, t.Source))
+	}
+	left, err := b.Store.FlagsBetween(leftFlag, today, today.AddDate(0, 0, 1))
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range left {
+		if t, ok := taskOf(f.Name); ok && f.Value == endOf(t) {
+			add(boardResolved{Title: firstLine(t.Text, 120), Task: t.ID, How: resolvedLeft, At: f.At}, b.Tools.RepoOf(b.ctx, t.Source))
+		}
+	}
+	for _, t := range b.byID {
+		if by := t.Stopped; t.State == store.Cancelled && by != nil && by.By == store.StopByUser && !by.At.Before(today) && asked(outlineOf(t)) {
+			add(boardResolved{Title: firstLine(t.Text, 120), Task: t.ID, How: resolvedDropped, At: by.At}, b.Tools.RepoOf(b.ctx, t.Source))
+		}
 	}
 	answers, err := b.Store.PullAnswers("", 0)
 	if err != nil {
@@ -110,3 +131,6 @@ func (b boardReads) resolved(today time.Time) ([]boardResolved, error) {
 	})
 	return out[:min(len(out), resolvedMost)], nil
 }
+
+// asked says whether a task ended asking something of the user, or for a secret it lacks.
+func asked(r factory.Report) bool { return r.Question != "" || r.Secret != "" || r.Decision != nil }
