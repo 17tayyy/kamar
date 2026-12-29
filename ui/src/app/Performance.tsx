@@ -228,12 +228,28 @@ function TopRow({ row: r, data, frame }: { row: HistoryRow; data: Performance; f
 }
 
 // Weeks says which week the page shows, with what takes it to another, and the repository it is of, which a press takes off.
+// On a phone what comes back to today's goes beside the title, in a line as high with it as without it, since beside the
+// arrows there is no room: the curve would go down under the finger that chooses a week.
 function Weeks({ data }: { data: Performance }) {
   const asked = askedWeek(data, useAddress());
+  const phone = usePhone();
   const arrow = cn(iconButton, "disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent phone:size-app-touch", focus);
+  const back = asked !== data.now && (
+    <button
+      className={cn("h-7 cursor-pointer rounded-app-badge px-2 font-medium text-app-mut text-app-sm hover:bg-app-hov hover:text-app-fg phone:h-app-touch", focus)}
+      data-this-week=""
+      onClick={() => goTo(data, data.now)}
+      type="button"
+    >
+      {t("perf.thisWeek")}
+    </button>
+  );
   return (
     <div className="mb-2.25 flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1">
-      <h2 className="font-semibold phone:w-full phone:text-app-touch">{t("perf.title")}</h2>
+      <div className="flex items-center justify-between gap-x-2 phone:min-h-app-touch phone:w-full">
+        <h2 className="font-semibold phone:text-app-touch">{t("perf.title")}</h2>
+        {phone && back}
+      </div>
       <span className="text-app-mut" data-shown={data.week} role="status">
         {weekName(data.week, data.now)}
       </span>
@@ -253,16 +269,7 @@ function Weeks({ data }: { data: Performance }) {
         </button>
       )}
       <span className="flex-1" />
-      {asked !== data.now && (
-        <button
-          className={cn("h-7 cursor-pointer rounded-app-badge px-2 font-medium text-app-mut text-app-sm hover:bg-app-hov hover:text-app-fg phone:h-app-touch", focus)}
-          data-this-week=""
-          onClick={() => goTo(data, data.now)}
-          type="button"
-        >
-          {t("perf.thisWeek")}
-        </button>
-      )}
+      {!phone && back}
       <span className="flex">
         <button aria-label={t("perf.older")} className={arrow} data-older="" disabled={asked <= data.first} onClick={() => step(data, -1)} title={t("perf.older")} type="button">
           <ChevronLeft />

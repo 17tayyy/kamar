@@ -385,8 +385,12 @@ test("on a phone the large curve and the cost choose a week, not the small lines
   answers["/performance?week=2026-11-30"] = performance({ week: "2026-11-30" });
   await open();
   expect($('[data-line="first"] button')).toBeNull();
+  const title = $("[data-performance] h2")!.parentElement!;
+  expect(title.className).toContain("phone:min-h-app-touch");
   await click($('[data-line="untouched"] [data-week="2026-11-30"]'));
   expect(at()).toBe(page + "?week=2026-11-30");
+  // What comes back goes in the line of the title, which was as high without it, and so the curve stays where it was pressed.
+  expect(title.contains($("[data-this-week]"))).toBe(true);
   await click($('[data-bar="2026-12-21"]'));
   expect(at()).toBe(page);
   expect($('[data-of-row="shop"]')!.children).toHaveLength(4);

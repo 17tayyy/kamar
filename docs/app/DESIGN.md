@@ -617,7 +617,8 @@ again.
 
 - It is drawn from one answer, a week at a time: that of today on opening, "so far", with arrows to those before and one
   press to come back. The week is in the address, and the charts have eight, up to today's or up to the chosen one when it
-  is older. While another comes, what there is stays.
+  is older. While another comes, what there is stays. On a phone the press to come back goes beside the title, in a line that
+  is always as high, so that the curve stays under the finger that chose the week.
 - A piece of work counts in the week it ended, by the same rule as the history. What was cancelled, or closed on purpose,
   only counts in the cost.
 - It goes in cards, 12 px apart, in three columns. First, two of them wide, the one figure that says how kamar does: the work
