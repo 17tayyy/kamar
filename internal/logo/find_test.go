@@ -50,6 +50,11 @@ func icon(t *testing.T, w, h int) []byte {
 	return pngOf(t, img)
 }
 
+// readmeWith is a README with this under its title, and something else it works with.
+func readmeWith(image string) []byte {
+	return []byte("# Shop\n\nSells hats.\n\n## Works with\n\n" + image + "\n")
+}
+
 const shape = `<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="12" fill="#a03"/></svg>`
 
 // viteOld is the logo Vite started its projects with for years, cut to what tells it.
@@ -69,8 +74,26 @@ func TestTheLogoOfARepository(t *testing.T) {
 		"not a long one":                               {map[string][]byte{"logo.png": icon(t, 240, 60)}, ""},
 		"not a badge":                                  {map[string][]byte{"README.md": []byte("![logo badge](docs/build.svg)"), "docs/build.svg": []byte(shape)}, ""},
 		"not the logo of something else":               {map[string][]byte{"src/icons/logo-github.svg": []byte(shape), "web/google-icon.svg": []byte(shape)}, ""},
-		"not that of its tests":                        {map[string][]byte{"testdata/logo.svg": []byte(shape), "node_modules/x/logo.svg": []byte(shape)}, ""},
-		"none":                                         {map[string][]byte{"main.go": []byte("package main")}, ""},
+		"not Apple's, X's nor Chrome's": {map[string][]byte{
+			"public/favicon.ico": icon(t, 48, 48), "src/apple-logo.svg": []byte(shape), "src/x-logo.svg": []byte(shape), "src/android-logo.svg": []byte(shape),
+			"src/chrome-icon.svg": []byte(shape), "src/apple-icon.svg": []byte(shape), "src/logo-x.png": icon(t, 256, 256), "src/apple-logo.png": icon(t, 256, 256),
+			"src/android-icon.png": icon(t, 256, 256), "src/mac-logo.png": icon(t, 256, 256), "src/ios-icon.svg": []byte(shape),
+		}, "public/favicon.ico"},
+		"nor with nothing else":                 {map[string][]byte{"src/apple-logo.svg": []byte(shape), "src/x-logo.svg": []byte(shape)}, ""},
+		"the icon of the app for Apple":         {map[string][]byte{"public/favicon.ico": icon(t, 48, 48), "public/apple-touch-icon.png": icon(t, 180, 180)}, "public/apple-touch-icon.png"},
+		"with its size":                         {map[string][]byte{"public/favicon.ico": icon(t, 48, 48), "public/apple-touch-icon-180x180-precomposed.png": icon(t, 180, 180)}, "public/apple-touch-icon-180x180-precomposed.png"},
+		"as a page has it":                      {map[string][]byte{"public/favicon.ico": icon(t, 48, 48), "app/apple-icon.png": icon(t, 180, 180)}, "app/apple-icon.png"},
+		"for Android":                           {map[string][]byte{"public/favicon.ico": icon(t, 48, 48), "public/android-chrome-192x192.png": icon(t, 192, 192)}, "public/android-chrome-192x192.png"},
+		"for Android, by its size":              {map[string][]byte{"public/favicon.ico": icon(t, 48, 48), "public/android-icon-192x192.png": icon(t, 192, 192)}, "public/android-icon-192x192.png"},
+		"for a computer":                        {map[string][]byte{"public/favicon.ico": icon(t, 48, 48), "build/icon-mac.png": icon(t, 512, 512)}, "build/icon-mac.png"},
+		"not one in a folder of icons":          {map[string][]byte{"README.md": readmeWith("![Docker](docs/icons/docker.svg)"), "docs/icons/docker.svg": []byte(shape), "public/favicon.ico": icon(t, 48, 48)}, "public/favicon.ico"},
+		"nor by its tag":                        {map[string][]byte{"README.md": readmeWith(`<img class="icon" src="docs/logos/docker.svg" alt="Docker">`), "docs/logos/docker.svg": []byte(shape), "public/favicon.ico": icon(t, 48, 48)}, "public/favicon.ico"},
+		"not the logo of what it works with":    {map[string][]byte{"README.md": readmeWith("![Docker logo](docs/docker.svg) ![](docs/slack-logo.svg)"), "docs/docker.svg": []byte(shape), "docs/slack-logo.svg": []byte(shape), "public/favicon.ico": icon(t, 48, 48)}, "public/favicon.ico"},
+		"its own under another heading":         {map[string][]byte{"README.md": readmeWith("![The logo of Shop](docs/art/hat.svg)"), "docs/art/hat.svg": []byte(shape), "public/favicon.ico": icon(t, 48, 48)}, "docs/art/hat.svg"},
+		"that of its README by its file":        {map[string][]byte{"README.md": []byte("<h1><img src='docs/hats-logo.svg' alt='Hats &amp; more'></h1>\n\n## Install"), "docs/hats-logo.svg": []byte(shape)}, "docs/hats-logo.svg"},
+		"that of its README by a name it lacks": {map[string][]byte{"README.md": []byte("# Shop\n![Hats and more logo](docs/art/hat.svg)\n## Install"), "docs/art/hat.svg": []byte(shape)}, "docs/art/hat.svg"},
+		"not that of its tests":                 {map[string][]byte{"testdata/logo.svg": []byte(shape), "node_modules/x/logo.svg": []byte(shape)}, ""},
+		"none":                                  {map[string][]byte{"main.go": []byte("package main")}, ""},
 	} {
 		dir, commit := repoWith(t, c.files)
 		found, ok, err := In(t.Context(), dir, commit, "shop")

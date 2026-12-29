@@ -74,7 +74,7 @@ func In(ctx context.Context, dir, commit, name string) (Found, bool, error) {
 		data, _ := repo.Content(ctx, dir, f.Hash)
 		return data
 	}
-	inReadme := readmeLogos(files, read)
+	inReadme := readmeLogos(files, read, name)
 	type candidate struct {
 		repo.File
 		rank Rank
@@ -140,8 +140,12 @@ var (
 	mainWords = map[string]int{"icon": 3, "appicon": 3, "launcher": 3, "pwa": 3, "favicon": 2, "logo": 1, "logomark": 1, "brandmark": 1}
 	variants  = set("dark white mono monochrome small tray maskable foreground background inverted notification")
 	sizeWord  = regexp.MustCompile(`^\d+(x\d+)?$`)
-	// plain are the words that go in the name of a logo without saying it is of anything else.
-	plainWord = set("app apple touch precomposed android chrome web manifest any main mark light color colour square round symbol large big full brand ic default source master ios mac win x")
+	// plainWord are the words that go in the name of a logo without saying it is of anything else.
+	plainWord = set("app touch precomposed web manifest any main mark light color colour square round symbol large big full brand ic default source master")
+	// platformIcon and platformImage are what the icon of an app is called for a platform, by the words of its name, the second
+	// only when it is not an SVG. Anywhere else the platform is what the logo is of, as in apple-logo.svg.
+	platformIcon  = regexp.MustCompile(`-(apple-touch-icon|android-chrome)-`)
+	platformImage = regexp.MustCompile(`-((apple|ios|mac|win)-(app-)?icon|icon-(ios|mac|win)|android-icon-\d+x\d+)-`)
 )
 
 // kindOf says what logo a file is by its name, and 0 when it is none: one that names something else, as logo-github.svg, is
@@ -159,18 +163,32 @@ func kindOf(file, name string) (kind int, variant bool) {
 	if strings.HasSuffix(path.Dir(low), ".appiconset") {
 		return 3, false
 	}
+	called := "-" + strings.Join(words(strings.TrimSuffix(path.Base(low), ext)), "-") + "-"
+	called = platformIcon.ReplaceAllString(called, "-appicon-")
+	if ext != ".svg" {
+		called = platformImage.ReplaceAllString(called, "-appicon-")
+	}
+	kind, variant, other := saidBy(called, name)
+	if other {
+		return 0, false
+	}
+	return kind, variant
+}
+
+// saidBy is what a text calls an image: what kind of logo, whether a variant, and whether of something other than name.
+func saidBy(text, name string) (kind int, variant, other bool) {
 	of := words(strings.ToLower(name))
-	for _, w := range words(strings.TrimSuffix(path.Base(low), ext)) {
+	for _, w := range words(strings.ToLower(text)) {
 		switch {
 		case mainWords[w] > 0:
 			kind = max(kind, mainWords[w])
 		case variants[w]:
 			variant = true
 		case !plainWord[w] && !sizeWord.MatchString(w) && !slices.Contains(of, w):
-			return 0, false
+			other = true
 		}
 	}
-	return kind, variant
+	return kind, variant, other
 }
 
 func words(s string) []string {
@@ -182,6 +200,9 @@ var (
 	mdImage    = regexp.MustCompile(`!\[([^\]]*)\]\(\s*<?([^)\s>]+)`)
 	htmlImage  = regexp.MustCompile(`(?is)<img\s[^>]*>`)
 	imageSrc   = regexp.MustCompile(`(?is)\ssrc\s*=\s*["']([^"']+)["']`)
+	imageAlt   = regexp.MustCompile(`(?is)\salt\s*=\s*(?:"([^"]*)"|'([^']*)')`)
+	heading    = regexp.MustCompile(`(?im)^ {0,3}#{1,6}\s|<h[1-6][\s>]`)
+	smallWord  = regexp.MustCompile(`(?i)\b(the|a|of|for|our|project|official)\b|['’]s\b`)
 	saysLogo   = regexp.MustCompile(`(?i)logo|icon`)
 	saysBadge  = regexp.MustCompile(`(?i)badge|shield|status|coverage`)
 )
@@ -201,20 +222,32 @@ func Readme(ctx context.Context, dir, commit string) string {
 	return ""
 }
 
-// readmeLogos are the files of the repository its README shows as its logo, by what it calls them.
-func readmeLogos(files []repo.File, read func(repo.File) []byte) map[string]bool {
+// readmeLogos are the files of the repository its README shows as its logo, by its text or the name of the file. Past the
+// second heading, where a README shows what it works with, the logo has to be of nothing else.
+func readmeLogos(files []repo.File, read func(repo.File) []byte, name string) map[string]bool {
 	out := map[string]bool{}
 	i := slices.IndexFunc(files, func(f repo.File) bool { return readmeName.MatchString(f.Path) && f.Size < mostBytes })
 	if i < 0 {
 		return out
 	}
 	text := string(read(files[i]))
-	add := func(says, src string) {
-		if !saysLogo.MatchString(says+" "+src) || saysBadge.MatchString(says+" "+src) {
-			return
-		}
+	top := len(text)
+	if h := heading.FindAllStringIndex(text, 2); len(h) == 2 {
+		top = h[1][0]
+	}
+	add := func(at int, alt, src string) {
 		src, _, _ = strings.Cut(src, "?")
 		src, _, _ = strings.Cut(src, "#")
+		says := smallWord.ReplaceAllString(alt, " ")
+		if !saysLogo.MatchString(says) {
+			says = strings.TrimSuffix(path.Base(src), path.Ext(src))
+		}
+		if !saysLogo.MatchString(says) || saysBadge.MatchString(alt+" "+src) {
+			return
+		}
+		if _, _, other := saidBy(says, name); other && at >= top {
+			return
+		}
 		if !strings.Contains(src, "://") {
 			out[strings.TrimPrefix(path.Clean("/"+src), "/")] = true
 			return
@@ -230,12 +263,16 @@ func readmeLogos(files []repo.File, read func(repo.File) []byte) map[string]bool
 			out[long] = true
 		}
 	}
-	for _, m := range mdImage.FindAllStringSubmatch(text, -1) {
-		add(m[1], m[2])
+	for _, m := range mdImage.FindAllStringSubmatchIndex(text, -1) {
+		add(m[0], text[m[2]:m[3]], text[m[4]:m[5]])
 	}
-	for _, tag := range htmlImage.FindAllString(text, -1) {
-		if m := imageSrc.FindStringSubmatch(tag); m != nil {
-			add(tag, m[1])
+	for _, m := range htmlImage.FindAllStringIndex(text, -1) {
+		tag, alt := text[m[0]:m[1]], ""
+		if a := imageAlt.FindStringSubmatch(tag); a != nil {
+			alt = a[1] + a[2]
+		}
+		if src := imageSrc.FindStringSubmatch(tag); src != nil {
+			add(m[0], alt, src[1])
 		}
 	}
 	return out
