@@ -34,11 +34,12 @@ type frameProject struct {
 }
 
 // frameComputer is kamar's server, with no name, or one of the user's computers. Slots is 0 when kamar does not know, and
-// Running is how many are taken; Paused says the user paused it.
+// Running is how many are taken; Paused says the user paused it, and NoRoom that its disk has no room for new work.
 type frameComputer struct {
 	Name    string `json:"name"`
 	Online  bool   `json:"online"`
 	Paused  bool   `json:"paused,omitempty"`
+	NoRoom  bool   `json:"no_room,omitempty"`
 	Slots   int    `json:"slots"`
 	Running int    `json:"running"`
 }
@@ -125,14 +126,19 @@ func (s *Server) frameOf(ctx context.Context) (frameView, error) {
 		}
 		return n
 	}
-	v.Computers = append(v.Computers, frameComputer{Online: true, Slots: s.Slots, Running: taken("")})
+	rooms, err := s.Store.NoRooms()
+	if err != nil {
+		return v, err
+	}
+	noRoom := func(name string) bool { _, none := rooms[store.MachineKey(name)]; return none }
+	v.Computers = append(v.Computers, frameComputer{Online: true, NoRoom: noRoom(""), Slots: s.Slots, Running: taken("")})
 	for _, m := range machines {
 		if n := taken(m.Name); m.Worker() || n > 0 {
 			_, paused, err := s.Store.MachinePaused(m.Name, now)
 			if err != nil {
 				return v, err
 			}
-			v.Computers = append(v.Computers, frameComputer{Name: m.Name, Online: m.Online(now), Paused: paused, Slots: m.Slots, Running: n})
+			v.Computers = append(v.Computers, frameComputer{Name: m.Name, Online: m.Online(now), Paused: paused, NoRoom: noRoom(m.Name), Slots: m.Slots, Running: n})
 		}
 	}
 	if v.Accounts, err = s.frameAccounts(machines, now); err != nil {

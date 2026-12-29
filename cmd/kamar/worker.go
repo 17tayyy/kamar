@@ -330,6 +330,7 @@ func newWorkerCmd() *cobra.Command {
 				mem.set(cmd.Context(), wc.Memory)
 			}
 			room := &diskRoom{data: data, say: say}
+			f.NoRoom = room.none
 			update := selfUpdate(wc.client(), rc.pause, rc.resume)
 			w := &remote.Worker{
 				Client: wc.client(), Machine: wc.Machine, Slots: slots, Say: say,

@@ -717,6 +717,10 @@ function Publishing({ machine }: { machine?: string }) {
   );
 }
 
+// noRoom says whether a work in the queue waits for room on the disk of a computer.
+const noRoom = (task: { why_code?: string }) => ["computerNoRoom", "serverNoRoom", "anyNoRoom"].includes(task.why_code || "");
+const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1) + ".";
+
 // Summary is what matters of a work where it stands.
 export function Summary({ work, card, behind, todo, go, choose, settled }: SummaryProps) {
   const { task, pull, decisions } = work;
@@ -728,7 +732,11 @@ export function Summary({ work, card, behind, todo, go, choose, settled }: Summa
   return (
     <>
       {(task?.state === "running" || task?.state === "stopping") && <Now card={card} toSession={() => go("session")} work={work} />}
-      {task?.state === "queued" && <p className={cn(box, "mb-3.5 px-3.5 py-3 text-app-mut")}>{t("detail.queued")}</p>}
+      {task?.state === "queued" && (
+        <p className={cn(box, "mb-3.5 px-3.5 py-3 text-app-mut")} data-queued-why={noRoom(task) ? "room" : undefined}>
+          {noRoom(task) ? sentence(whyText(task.why)) : t("detail.queued")}
+        </p>
+      )}
       {task?.unopened && task.state === "done" && (
         <div className={cn(box, "mb-3 px-3.5 py-3")} data-why="">
           <div className="font-medium">{t("detail.why")}</div>

@@ -347,6 +347,11 @@ export const en = {
     "Its work was done on {machine}, which checks it merged into its base as it is now, and it waits to merge until it is checked. No computer called {machine} is connected to kamar now: it was renamed or removed.",
   "alert.fix.computer": "Connect {machine} again in Settings › Computers, under that name.",
   "alert.server": "kamar's server",
+  "alert.noRoom.title": "No room on the disk of {where}",
+  "alert.noRoom.and": " and ",
+  "alert.noRoom.what": "{free} of {total} left, so it starts no more work. What it runs goes on until it ends, and the pull requests of what is done open.",
+  "alert.fix.room": "Free some room there: delete what you do not need, or give it a larger disk.",
+  "alert.noRoom.then": "With {enough} free it starts work again and this notice goes, by themselves.",
   "alert.setup.title": "The setup of {name} always fails on {where}",
   "alert.setup.what":
     "Getting a worktree ready on {where} failed {n} times in a row since {since}, so kamar stopped trying it there, whatever its base brings, until you see to it. Each piece of work still runs its own. The last error: {why}",
@@ -682,6 +687,11 @@ export const es: Record<keyof typeof en, string> = {
     "Su trabajo corrió en {machine}, que es quien lo comprueba unido a su base tal como está, y no se mergea hasta comprobarlo. Ahora no hay ningún ordenador llamado {machine} conectado a kamar: se renombró o se quitó.",
   "alert.fix.computer": "Vuelve a conectar {machine} en Ajustes › Ordenadores, con ese nombre.",
   "alert.server": "el servidor de kamar",
+  "alert.noRoom.title": "Sin sitio en el disco: {where}",
+  "alert.noRoom.and": " y ",
+  "alert.noRoom.what": "Quedan {free} de {total}, así que no empieza más trabajos. Lo que ya hace sigue hasta acabar, y los PRs de lo terminado se abren.",
+  "alert.fix.room": "Libera sitio ahí: borra lo que no necesites o ponle un disco más grande.",
+  "alert.noRoom.then": "Con {enough} libres vuelve a empezar trabajos y este aviso se quita, sin que hagas nada.",
   "alert.setup.title": "El setup de {name} falla siempre en {where}",
   "alert.setup.what":
     "Preparar un worktree en {where} falló {n} veces seguidas desde {since}, así que kamar ha dejado de intentarlo ahí, traiga lo que traiga su base, hasta que lo mires. Cada trabajo sigue corriendo el suyo. El último error: {why}",

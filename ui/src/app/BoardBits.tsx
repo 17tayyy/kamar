@@ -230,8 +230,8 @@ export function QueuedFor({ work, className }: { work: BoardWork; className?: st
   const waits = none ? (`board.queued.any.${none}` as const) : work.waits && waitsKnown.has(work.waits) ? (`board.queued.${work.waits}` as Key) : "board.queued.start";
   return <span className={cn("min-w-0", className)}>{t(waits, { name: placeName(placeOf(work.machine)) })}</span>;
 }
-const anyWaits = ["machine_off", "machine_updating", "machine_paused", "machine_repo"] as const;
-const waitsKnown = new Set(["slot", "plan", "paused", "machine_off", "machine_updating", "machine_paused", "machine_repo"]);
+const anyWaits = ["machine_off", "machine_updating", "machine_paused", "machine_no_room", "machine_repo"] as const;
+const waitsKnown = new Set(["slot", "plan", "paused", "machine_off", "machine_updating", "machine_paused", "machine_no_room", "machine_repo"]);
 
 const tools: Record<string, [LucideIcon, Key]> = {
   Read: [Eye, "board.tool.read"],

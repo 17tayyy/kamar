@@ -218,6 +218,17 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 	} else if changed {
 		s.Hub.Publish(Event{Type: "changed"})
 	}
+	if in.Disk != nil && !in.Disk.Valid() {
+		in.Disk = nil
+	}
+	// By what it has just said, not by what was kept, which a full disk of the server may not take.
+	noRoom, changed, err := s.Store.SetRoom(in.Machine, in.Disk)
+	if err != nil {
+		log.Printf("the disk of %s: %v", in.Machine, err)
+	}
+	if changed {
+		s.Hub.Publish(Event{Type: "changed"})
+	}
 	if changed, err := s.Store.WentBack(in.Machine); err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
@@ -313,7 +324,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		ms = ms.Over(capacity, limit)
 		out.Settings = &ms
 	}
-	if in.Ready && len(in.Running) == 0 && !paused {
+	if in.Ready && len(in.Running) == 0 && !paused && !noRoom {
 		if out.Ready, err = s.ReadyRepos(r.Context(), in.Machine, true); err != nil {
 			fail(w, http.StatusInternalServerError, err)
 			return
@@ -339,7 +350,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out.Updating = held || in.Draining
-	changed, err := s.Store.SetUpdating(d.ID, out.Updating)
+	changed, err = s.Store.SetUpdating(d.ID, out.Updating)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
@@ -347,7 +358,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 	if changed {
 		s.Hub.Publish(Event{Type: "changed"})
 	}
-	if held || paused {
+	if held || paused || noRoom {
 		free = 0
 	}
 	deadline := time.Now().Add(time.Duration(min(max(in.Wait, 0), 25)) * time.Second)
@@ -1175,6 +1186,9 @@ func (s *Server) machineNow(m store.Machine, asks store.Device, now time.Time) m
 	v.GoingBack, _, _ = s.Store.GoingBack(m.Name)
 	if p, ok, err := s.Store.MachinePaused(m.Name, now); err == nil && ok {
 		v.Paused = &p
+	}
+	if r, err := s.Store.NoRoomOn(m.Name); err == nil && r != nil && v.Disk != nil {
+		v.Disk.stops(*r)
 	}
 	v.Chats = s.chatAccountOf(m.Name, m.Device)
 	v.Accounts = s.accountsOf(m.Name, m.Device)

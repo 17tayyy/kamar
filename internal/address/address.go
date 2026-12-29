@@ -46,6 +46,9 @@ func Notices() string { return "/?settings=notices" }
 // GitHub is the connection with GitHub, in the settings.
 func GitHub() string { return "/?settings=connections/github" }
 
+// Computers is where the app shows the user's computers.
+func Computers() string { return "/?settings=computers" }
+
 // Keys are the keys of a repository, by its source, in the settings of its project.
 func Keys(source string) string {
 	return "/?settings=projects&settings-repo=" + url.QueryEscape(source) + "#opt-keys"

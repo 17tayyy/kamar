@@ -121,6 +121,24 @@
     },
     { "code": "computerPaused", "part": "pause", "text": "its computer, {name}, was paused", "es": "se pausó su ordenador, {name}" },
     {
+      "code": "computerNoRoom",
+      "part": "room",
+      "text": "the disk of {name} has no room for new work: it starts there by itself once it has",
+      "es": "no queda sitio en el disco de {name}: empezará ahí solo en cuanto lo haya"
+    },
+    {
+      "code": "serverNoRoom",
+      "part": "room",
+      "text": "the disk of kamar's server has no room for new work: it starts there by itself once it has",
+      "es": "no queda sitio en el disco del servidor de kamar: empezará ahí solo en cuanto lo haya"
+    },
+    {
+      "code": "anyNoRoom",
+      "part": "room",
+      "text": "no computer can take it for now, as the disk of one has no room for new work: it starts by itself once one can",
+      "es": "ningún ordenador puede cogerlo por ahora, porque en el disco de alguno no queda sitio: empezará solo en cuanto uno pueda"
+    },
+    {
       "code": "updated",
       "as": "restarted",
       "part": "restart",

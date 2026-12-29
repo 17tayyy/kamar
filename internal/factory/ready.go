@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/disk"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/secretproxy"
@@ -363,6 +364,10 @@ func (f Factory) Prepare(ctx context.Context, rr ReadyRepo) (string, error) {
 		if r := []rune(out); len(r) > 500 {
 			out = "…" + string(r[len(r)-500:])
 		}
+		if f.noRoom() || disk.SaysFull(o.Output) {
+			// It says nothing of the setup, which is tried again once there is room.
+			return "", fmt.Errorf("its setup failed for want of room on the disk, which does not count: %s", out)
+		}
 		now := time.Now().UTC()
 		if failed.Times == 0 {
 			failed.Since = now
@@ -481,13 +486,15 @@ func taken(data, dir string) bool {
 	return err == nil
 }
 
+func (f Factory) noRoom() bool { return f.NoRoom != nil && f.NoRoom() }
+
 // KeepReady prunes the worktrees kept ready on this computer to those of repos, and then, one repository after
-// another and while no task runs here, makes ready or brings up to date the worktree of each. say hears what it did, and
+// another and while no task runs here and its disk has room, makes ready or brings up to date the worktree of each. say hears what it did, and
 // tell, when set, takes to kamar's server which setups stop being tried, and which go well again.
 func (f Factory) KeepReady(ctx context.Context, repos []ReadyRepo, tell func(context.Context, SetupReport) error, say func(string)) {
 	f.PruneReady(ctx, repos)
 	for _, rr := range repos {
-		if ctx.Err() != nil || Busy() {
+		if ctx.Err() != nil || Busy() || f.noRoom() {
 			return
 		}
 		did, err := f.Prepare(ctx, rr)

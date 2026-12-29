@@ -1,5 +1,6 @@
 import { retryAlert, type Alert, type AlertFix } from "~/data/work";
 import { t, tn, type Key } from "~/i18n";
+import { diskSize } from "~/work/disk";
 import { at as clockAt, shortRepo } from "~/work/format";
 import { healthPath } from "~/work/notes";
 import { act } from "~/data/act";
@@ -145,6 +146,16 @@ function saysOf(a: Alert): Said {
       to: "/settings/github",
     };
   }
+  if (a.kind === "no_room") {
+    const names = [where, ...(a.also ?? [])].join(t("alert.noRoom.and"));
+    const { free = 0, total = 0, enough = 0 } = a.disk ?? {};
+    return {
+      title: t("alert.noRoom.title", { where: names }),
+      what: t("alert.noRoom.what", { free: diskSize(free), total: diskSize(total) }),
+      steps: [t("alert.fix.room"), t("alert.noRoom.then", { enough: diskSize(enough) })],
+      to: "/settings/computers",
+    };
+  }
   const guard = "/guards" + (a.ref ? "?open=" + a.ref : "");
   // Without its repository the list of them is the page, as the secrets of another would take the token.
   const secrets = a.source ? "/settings/secrets?repo=" + encodeURIComponent(a.source) : "/settings/repos";
@@ -169,6 +180,7 @@ export function goesTo(a: Alert): { says: string; where?: Where; to?: string } |
       return { says: t("alert.goes.pull"), to: "/pulls" + (repo && number ? `?work=${repo}/${number}` : "") };
     }
     case "no_computer":
+    case "no_room":
     case "plan_usage":
       return at("computers");
     case "notes_reviewer":

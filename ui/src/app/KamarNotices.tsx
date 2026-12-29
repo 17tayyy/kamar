@@ -34,7 +34,7 @@ export function KamarNotices({ frame }: { frame: FrameData }) {
         const goes = goesTo(a);
         return (
           <Notice
-            does={{ label: t(a.kind === "secret_leak" ? "frame.alert.seen" : "frame.alert.again"), run: () => retry(a) }}
+            does={a.kind === "no_room" ? undefined : { label: t(a.kind === "secret_leak" ? "frame.alert.seen" : "frame.alert.again"), run: () => retry(a) }}
             key={a.key}
             name={a.key}
             steps={steps}
@@ -82,7 +82,8 @@ interface NoticeProps {
   what: string;
   whole?: string;
   steps?: string[];
-  does: { label: string; run: () => Promise<unknown> };
+  // does is its button, none when it goes on its own.
+  does?: { label: string; run: () => Promise<unknown> };
   children?: ReactNode;
 }
 
@@ -90,7 +91,7 @@ function Notice({ name, title, what, whole, steps, does, children }: NoticeProps
   const [busy, setBusy] = useState(false);
   const press = async () => {
     setBusy(true);
-    await does.run();
+    await does?.run();
     setBusy(false);
   };
   return (
@@ -111,9 +112,11 @@ function Notice({ name, title, what, whole, steps, does, children }: NoticeProps
         </ol>
       )}
       <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-app-sm phone:text-app">
-        <button className={cn(smallButton, focus)} data-does="settle" disabled={busy} onClick={() => void press()} type="button">
-          {does.label}
-        </button>
+        {does && (
+          <button className={cn(smallButton, focus)} data-does="settle" disabled={busy} onClick={() => void press()} type="button">
+            {does.label}
+          </button>
+        )}
         {children}
       </div>
     </section>

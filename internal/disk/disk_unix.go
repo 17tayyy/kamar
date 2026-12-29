@@ -4,6 +4,7 @@ package disk
 
 import (
 	"os"
+	"strconv"
 	"syscall"
 )
 
@@ -15,6 +16,16 @@ func of(dir string) (Space, error) {
 	block := int64(st.Bsize)
 	// Bavail, unlike Bfree, leaves out the blocks kept for root.
 	return Space{Total: int64(st.Blocks) * block, Free: int64(st.Bavail) * block}, nil
+}
+
+// idOf tells the disk dir is on by the computer, since it started, and the device; empty when it cannot.
+func idOf(dir string) string {
+	var in syscall.Stat_t
+	boot := bootOf()
+	if boot == "" || syscall.Stat(dir, &in) != nil {
+		return ""
+	}
+	return digest(boot, strconv.FormatUint(uint64(in.Dev), 10))
 }
 
 // Same says whether two folders are on the same disk.

@@ -44,10 +44,12 @@ type Place struct {
 	Name string
 	// Repos are the sources of the repositories whose tasks it takes; nil takes every one.
 	Repos []string
-	// On says it takes tasks now: it is on, not paused, and is not about to update kamar.
+	// On says it takes tasks now: it is on, not paused, has room on its disk, and is not about to update kamar.
 	On bool
 	// Paused says the user paused it: it starts no task, not even its own.
 	Paused bool
+	// NoRoom says it is on with no room on its disk for new work: it starts no task until it has it, not even its own.
+	NoRoom bool
 	// Updating says it takes no new tasks until it updates kamar.
 	Updating bool
 	Slots    int
@@ -140,6 +142,10 @@ func (s *Store) Places(now time.Time) ([]Place, error) {
 	if err != nil {
 		return nil, err
 	}
+	rooms, err := s.NoRooms()
+	if err != nil {
+		return nil, err
+	}
 	var out []Place
 	for _, m := range machines {
 		p := Place{Name: m.Name, On: m.Online(now) && !m.Updating, Updating: m.UpdatingNow(now), Slots: m.Slots, Running: running[m.Name], AnyToo: true}
@@ -151,7 +157,9 @@ func (s *Store) Places(now time.Time) ([]Place, error) {
 		if _, p.Paused, err = s.MachinePaused(m.Name, now); err != nil {
 			return nil, err
 		}
-		p.On = p.On && !p.Paused
+		_, none := rooms[m.Name]
+		p.NoRoom = none && m.Online(now)
+		p.On = p.On && !p.Paused && !p.NoRoom
 		out = append(out, p)
 	}
 	server := Place{Name: ServerMachine, On: true, Running: running[""]}
@@ -164,6 +172,9 @@ func (s *Store) Places(now time.Time) ([]Place, error) {
 		return nil, err
 	} else if held {
 		server.On, server.Updating = false, true
+	}
+	if _, none := rooms[ServerMachine]; none {
+		server.On, server.NoRoom = false, true
 	}
 	out = append(out, server)
 	for i := range out {
@@ -305,7 +316,7 @@ func (s *Store) nextFor(machine string, busy []string) (id, queuedOn string, ok 
 		return "", "", false, err
 	}
 	at := slices.IndexFunc(places, func(p Place) bool { return p.Name == machine })
-	if at >= 0 && places[at].Paused {
+	if at >= 0 && (places[at].Paused || places[at].NoRoom) {
 		return "", "", false, nil
 	}
 	for _, q := range tasks {

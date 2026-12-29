@@ -58,6 +58,9 @@ type happening struct {
 	Cause   string
 	// release is, in a notice of a repository's next release, the release in short; Subject says why it tells.
 	release *releaseNotice
+	// Computers are, for a disk with no room, those on it, store.ServerMachine for kamar's server, and Disk what is left.
+	Computers []string
+	Disk      *store.AlertDisk
 	// Task and Pull are the id of the task it is about and its pull request, for the channels outside the apps.
 	Task string
 	Pull string
@@ -86,6 +89,8 @@ const (
 	hRelease = "release"
 	// hLeak is a secret kamar cut because it was on its way to a host that is not the secret's.
 	hLeak = "leak"
+	// hNoRoom is a computer that gets no more work as its disk has no room.
+	hNoRoom = "no_room"
 )
 
 // typ is the type of notice a happening is, each with a switch of its own; empty for one that has none.
@@ -105,7 +110,7 @@ func (h happening) typ() string {
 		return config.NoticeQuestion
 	case hPull:
 		return config.NoticePull
-	case hNeedsHuman, hFailed, hDemoted:
+	case hNeedsHuman, hFailed, hDemoted, hNoRoom:
 		return config.NoticeFailed
 	case hDone:
 		return config.NoticeReport
@@ -124,7 +129,7 @@ func (h happening) group() string { return config.NoticeKind(h.typ()) }
 
 func (h happening) urgent() bool {
 	switch h.Kind {
-	case hNeedsHuman, hWaiting, hProposal, hAsk, hScheduled, hLeak:
+	case hNeedsHuman, hWaiting, hProposal, hAsk, hScheduled, hLeak, hNoRoom:
 		return true
 	case hGuard:
 		return h.Outcome == store.GuardTask || h.Outcome == store.GuardBilling || h.Outcome == guardAsk
@@ -159,6 +164,8 @@ var noticeTitles = map[string]map[string]string{
 		hWaiting:                          "A piece of work asks you · %s", hWaiting + "rec": "Recommended: %s", "secret": "A secret is missing · %s",
 		"do:" + watch.DoKeep: "Leave it as it is", "do:" + watch.DoChange: "Change it to %s", "do:" + watch.DoTalk: "Talk it over",
 		"do:" + factory.DoGoOn: "Another round", "do:" + factory.DoPublish: "Open the PR as it is", "do:" + factory.DoLook: "Look at it yourself",
+		hNoRoom: "No room on the disk · %s", hNoRoom + "server": "kamar's server", hNoRoom + "and": " and ",
+		hNoRoom + "body": "%s of %s left: it starts no work until there are %s free", hNoRoom + "rec": "Free some room there: kamar goes on by itself",
 		hLeak: "kamar cut a secret · %s", hLeak + "what": "It was going where it should not: %s", hLeak + "task": "Sent by the work «%s»",
 		hLeak + "setup": "Sent by the setup of the repository", hLeak + "rec": "See what sent it and, unless you expected it, change the secret",
 		hProposal: "kamar proposes a piece of work", hProposal + "s": "kamar proposes %d pieces of work", hAsk: "kamar asks for your go-ahead",
@@ -188,6 +195,8 @@ var noticeTitles = map[string]map[string]string{
 		hWaiting:                          "Un trabajo te pregunta · %s", hWaiting + "rec": "Recomendada: %s", "secret": "Falta una clave · %s",
 		"do:" + watch.DoKeep: "Dejarlo así", "do:" + watch.DoChange: "Cambiarlo a %s", "do:" + watch.DoTalk: "Hablarlo",
 		"do:" + factory.DoGoOn: "Otra ronda", "do:" + factory.DoPublish: "Abrir el PR como está", "do:" + factory.DoLook: "Mirarlo tú",
+		hNoRoom: "Sin sitio en el disco · %s", hNoRoom + "server": "Servidor de kamar", hNoRoom + "and": " y ",
+		hNoRoom + "body": "Quedan %s de %s: no empieza trabajos hasta que haya %s libres", hNoRoom + "rec": "Libera sitio ahí: kamar sigue solo",
 		hLeak: "kamar ha cortado una clave · %s", hLeak + "what": "Iba a donde no debía: %s", hLeak + "task": "La mandó el trabajo «%s»",
 		hLeak + "setup": "La mandó la preparación del repositorio", hLeak + "rec": "Mira qué la mandó y, si no lo esperabas, cámbiala",
 		hProposal: "kamar propone un trabajo", hProposal + "s": "kamar propone %d trabajos", hAsk: "kamar te pide el visto bueno",
@@ -278,6 +287,15 @@ func (h happening) notice(lang string) notice {
 		n.Title, n.Body = fmt.Sprintf(t[h.Kind], h.where()), lines(h.Subject, fmt.Sprintf(t[hScheduled+"body"], h.Detail))
 	case hGuard:
 		n.Title, n.Body = h.guardNotice(t)
+	case hNoRoom:
+		names := make([]string, len(h.Computers))
+		for i, name := range h.Computers {
+			if names[i] = name; name == store.ServerMachine {
+				names[i] = t[hNoRoom+"server"]
+			}
+		}
+		n.Title = fmt.Sprintf(t[hNoRoom], strings.Join(names, t[hNoRoom+"and"]))
+		n.Body = lines(fmt.Sprintf(t[hNoRoom+"body"], inGB(h.Disk.Free, lang), inGB(h.Disk.Total, lang), inGB(h.Disk.Enough, lang)), t[hNoRoom+"rec"])
 	case hLeak:
 		sent := t[hLeak+"setup"]
 		if h.Task != "" {
@@ -317,6 +335,15 @@ func (h happening) notice(lang string) notice {
 		n.Title = t[h.Kind]
 	}
 	return n
+}
+
+// inGB is an amount of a disk in GB, as lang writes it.
+func inGB(bytes int64, lang string) string {
+	n := strings.TrimSuffix(strconv.FormatFloat(float64(bytes)/(1<<30), 'f', 1, 64), ".0")
+	if lang == "es" {
+		n = strings.Replace(n, ".", ",", 1)
+	}
+	return n + " GB"
 }
 
 // why is the reason a task stopped short, in lang: only what kamar says of it, as the rest may be a program's error.

@@ -8,6 +8,7 @@ import type { SettingNow } from "~/data/settingsWindow";
 import type { DiskNow, MemoryState, Place } from "~/data/work";
 import { locale, t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
+import { diskSize } from "~/work/disk";
 import { ago, at } from "~/work/format";
 import { Segs } from "./AutoFields";
 import { forgetRuns, move, pause, removeComputer, resume, saveRuns, takeAll, takeRepo } from "./computersSave";
@@ -73,16 +74,32 @@ const gb = 1024 ** 3;
 // Disk is the room left on a computer's disk, which stands out when it is little; off says it is the last it said.
 function Disk({ disk, off }: { disk?: DiskNow; off?: boolean }) {
   if (!disk) return null;
+  if (disk.none) {
+    const said = { free: diskSize(disk.free), total: diskSize(disk.total) };
+    return (
+      <DiskProblem kind="no-room" says={t(off ? "set.m.disk.none.last" : "set.m.disk.none", said)}>
+        {t("set.m.disk.none.says", { enough: diskSize(disk.enough ?? 0) })}
+      </DiskProblem>
+    );
+  }
   const whole = (n: number) => n.toLocaleString(locale);
   const free = disk.free < gb ? t("set.m.disk.under") : t("set.m.disk.gb", { n: whole(Math.floor(disk.free / gb)) });
   const words = t(`set.m.disk${disk.low ? ".low" : ""}${off ? ".last" : ""}`, { free, total: t("set.m.disk.gb", { n: whole(Math.round(disk.total / gb)) }) });
   if (!disk.low) return <Says name="disk">{words}</Says>;
   return (
-    <div className="mt-2.5 flex gap-2 rounded-app-row bg-app-amber-soft px-3 py-2.5 text-app-sm phone:text-app" data-problem="disk" role="note">
+    <DiskProblem kind="disk" says={words}>
+      {!off && t("set.m.disk.cleans")}
+    </DiskProblem>
+  );
+}
+
+function DiskProblem({ kind, says, children }: { kind: "disk" | "no-room"; says: string; children?: ReactNode }) {
+  return (
+    <div className="mt-2.5 flex gap-2 rounded-app-row bg-app-amber-soft px-3 py-2.5 text-app-sm phone:text-app" data-problem={kind} role="note">
       <TriangleAlert className="mt-0.5 size-4 shrink-0 text-app-amber" />
       <div className="min-w-0 flex-1">
-        <p className="wrap-anywhere font-medium text-app-amber">{words}</p>
-        {!off && <p className="text-app-fg2">{t("set.m.disk.cleans")}</p>}
+        <p className="wrap-anywhere font-medium text-app-amber">{says}</p>
+        {children && <p className="text-app-fg2">{children}</p>}
       </div>
     </div>
   );
@@ -105,7 +122,7 @@ function Server({ s }: { s: ServerNow }) {
         <>
           <Cloud className="size-4 text-app-mut" />
           {t("computers.server")}
-          <Mark tone="good">{t("set.m.always")}</Mark>
+          {s.disk?.none ? <Mark>{t("set.m.noRoom")}</Mark> : <Mark tone="good">{t("set.m.always")}</Mark>}
         </>
       }
     >
@@ -117,6 +134,7 @@ function Server({ s }: { s: ServerNow }) {
 function State({ m }: { m: ComputerNow }) {
   if (m.paused) return <Mark>{t("set.m.paused")}</Mark>;
   if (m.updating) return <Mark>{t("set.m.updating")}</Mark>;
+  if (m.online && m.disk?.none) return <Mark>{t("set.m.noRoom")}</Mark>;
   return m.online ? <Mark tone="good">{t("set.m.on")}</Mark> : <Mark>{t("set.m.off")}</Mark>;
 }
 
@@ -261,7 +279,7 @@ function Computer({ m, here, needsAccess }: { m: ComputerNow; here?: Here; needs
       end={
         works &&
         (m.paused ? (
-          <Do name="resume" run={() => void resume(m.name)}>
+          <Do name="resume" run={() => void resume(m)}>
             {t("set.m.resume")}
           </Do>
         ) : (

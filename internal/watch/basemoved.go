@@ -376,6 +376,9 @@ func (w *Watcher) checkMerged(ctx context.Context, r config.Repo, client github.
 			return upTo, false, err
 		}
 		touched = slices.DeleteFunc(slices.Clone(touched), func(m store.Pull) bool { return m.Pull.Merged.After(upTo) })
+	} else if w.NoRoom != nil && w.NoRoom() {
+		// The next look asks for it again, until there is room.
+		return upTo, false, nil
 	} else {
 		check := w.Factory.CheckMerged
 		if w.checkMerge != nil {
