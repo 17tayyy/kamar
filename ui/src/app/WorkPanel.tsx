@@ -1,4 +1,4 @@
-import { CornerDownLeft, FileQuestion, GitMerge, GitPullRequest, KeyRound, LoaderCircle, PlugZap, RotateCcw, Trash2, Undo2 } from "lucide-react";
+import { CirclePlus, CornerDownLeft, FileQuestion, GitMerge, GitPullRequest, KeyRound, LoaderCircle, PlugZap, RotateCcw, Trash2, Undo2 } from "lucide-react";
 import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { PageBoundary } from "~/components/PageBoundary";
 import { GitHubMark } from "~/components/work/RepoChooser";
@@ -10,7 +10,7 @@ import { isAuto, type Auto } from "~/data/auto";
 import { goesIn, type Board, type BoardIssue, type BoardWait, type BoardWork, type Placed } from "~/data/board";
 import { setDraft, useDraft } from "~/data/drafts";
 import { backFrom, isNote, tabbed } from "~/data/brainPage";
-import { projectOf, repoName, type FrameData } from "~/data/frame";
+import { projectOf, repoName, type FrameData, type FrameProject } from "~/data/frame";
 import { isThing } from "~/data/history";
 import { taskOf, type IdeaView, type IssueView } from "~/data/own";
 import { workHere } from "~/data/prs";
@@ -42,6 +42,8 @@ import type { Whole } from "./pages";
 import { leaveField, PanelTop, useFocusBack } from "./PanelTop";
 import { ThingPanel, type Unanswered } from "./ThingPanel";
 import { AskBrief, OnGitHub, Talk } from "./PullParts";
+import { noteWith } from "./noting";
+import { askedAfter, labelOf } from "./short";
 import { pullStanding, StateIcon, taskStanding, type Standing } from "./StateIcon";
 import {
   askChanges,
@@ -286,7 +288,7 @@ export function WorkPanel({
 
   const repo = work?.task?.repo ?? work?.pull?.pull.split("#")[0];
   const named = place?.project || (repo ? projectOf(frame.projects, repo) : "");
-  const read = work?.task ? taskStanding(work.task) : work?.pull ? pullStanding({ ...work.pull, own: work.own }) : item && itemStanding[item.is];
+  const read = work?.task ? taskStanding(work.task, work.went_in) : work?.pull ? pullStanding({ ...work.pull, own: work.own }) : item && itemStanding[item.is];
   // A card of the board does not know that a pull request with no task is the user's own.
   const standing: Standing | undefined = !place || (place.standing?.state === "other" && read?.state === "review") ? read : place.standing;
   const column = standing && ({ ideas: "ideas", issues: "issues", running: "working", waiting: "waiting", done: "ended" } as const)[standing.place];
@@ -405,6 +407,7 @@ export function WorkPanel({
                 behind={behind}
                 card={cardOf(work, placed)}
                 choose={choose}
+                deeds={deeds}
                 done={done}
                 go={turnTo}
                 id={id}
@@ -455,7 +458,7 @@ export function WorkPanel({
           )}
         </div>
       )}
-      {work && deeds.length > 0 && <Foot deeds={deeds} done={done} full={full} key={id} reviewing={reviewing} work={work} />}
+      {work && deeds.length > 0 && <Foot deeds={deeds} done={done} full={full} key={id} project={frame.projects.find((p) => p.name === named)} reviewing={reviewing} work={work} />}
     </aside>
   );
 }
@@ -545,6 +548,7 @@ interface BodyProps {
   // github says what GitHub has of its pull request can be asked for.
   github: boolean;
   work: Work;
+  deeds: Deed[];
   tab: Tab;
   card: BoardWork;
   // behind are the works it starts after.
@@ -560,7 +564,7 @@ interface BodyProps {
 // isAsked says whether a task waits for an answer or a key, which its Summary asks for in place of the rest.
 const isAsked = ({ task }: Work) => !!task && (task.state === "waiting" || !!asksOf(task));
 
-function Body({ id, github, work, tab, card, behind, todo, go, pick, done, choose, settled }: BodyProps) {
+function Body({ id, github, work, deeds, tab, card, behind, todo, go, pick, done, choose, settled }: BodyProps) {
   const { task, pull } = work;
   if (tab === "talk" && pull) return <Talk key={pull.pull} own={!!task || !!work.own} pull={pull} />;
   if (tab === "proofs" && task) return <Proofs task={task} />;
@@ -575,7 +579,7 @@ function Body({ id, github, work, tab, card, behind, todo, go, pick, done, choos
     );
   return (
     <>
-      <Summary behind={behind} card={card} choose={choose} go={go} settled={settled} todo={todo} work={work} />
+      <Summary behind={behind} card={card} choose={choose} deeds={deeds} go={go} settled={settled} todo={todo} work={work} />
       {pull && (pull.state === "open" || pull.state === "draft") && (
         <>
           <AskBrief id={id} pull={pull} />
@@ -615,8 +619,18 @@ function Key({ task, done }: { task: NonNullable<Work["task"]>; done: (taken?: b
   );
 }
 
+interface FootProps {
+  work: Work;
+  deeds: Deed[];
+  // project is the one of the work, when kamar knows it.
+  project?: FrameProject;
+  full: boolean;
+  reviewing: boolean;
+  done: (taken?: boolean) => void;
+}
+
 // Foot is what can be done with the work as it stands, always in sight.
-function Foot({ work, deeds, full, reviewing, done }: { work: Work; deeds: Deed[]; full: boolean; reviewing: boolean; done: (taken?: boolean) => void }) {
+function Foot({ work, deeds, project, full, reviewing, done }: FootProps) {
   const { task } = work;
   const [asking, setAsking] = useState(false);
   const [sure, setSure] = useState<Sure>();
@@ -773,7 +787,7 @@ function Foot({ work, deeds, full, reviewing, done }: { work: Work; deeds: Deed[
       merge: () => (
         <button className={look("merge")} data-deed="merge" disabled={busy} onClick={() => void doMerge()} type="button">
           {busy ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <GitMerge />}
-          {t(work.auto ? "prs.turn.next" : "detail.merge")}
+          {labelOf("merge", work.task ?? {}, !!work.auto)}
         </button>
       ),
       hold: () => (
@@ -789,7 +803,7 @@ function Foot({ work, deeds, full, reviewing, done }: { work: Work; deeds: Deed[
       publish: () => (
         <button className={look("publish")} data-deed="publish" disabled={busy || task!.publishing} onClick={() => void run(() => publishAgain(lackOf(task!)))} type="button">
           {busy ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <GitPullRequest />}
-          {t(task!.unpushed ? "board.menu.push" : "board.menu.publish")}
+          {labelOf("publish", task!)}
         </button>
       ),
       resume: () => (
@@ -807,7 +821,7 @@ function Foot({ work, deeds, full, reviewing, done }: { work: Work; deeds: Deed[
           type="button"
         >
           <Undo2 />
-          {t(task!.unpushed ? "board.menu.goOn" : "detail.resume")}
+          {labelOf("resume", task!)}
         </button>
       ),
       anew: () => (
@@ -824,7 +838,13 @@ function Foot({ work, deeds, full, reviewing, done }: { work: Work; deeds: Deed[
           type="button"
         >
           <RotateCcw />
-          {t("board.menu.anew")}
+          {labelOf("anew", task!)}
+        </button>
+      ),
+      apart: () => (
+        <button className={look("apart")} data-deed="apart" onClick={() => noteWith(askedAfter(task!), project?.name ?? "", !project || !!project.linear)} type="button">
+          <CirclePlus />
+          {labelOf("apart", task!)}
         </button>
       ),
       leave: () => (
@@ -837,7 +857,7 @@ function Foot({ work, deeds, full, reviewing, done }: { work: Work; deeds: Deed[
           }}
           type="button"
         >
-          {t("board.menu.leave")}
+          {labelOf("leave", task!)}
         </button>
       ),
       drop: () => (
@@ -857,9 +877,9 @@ function Foot({ work, deeds, full, reviewing, done }: { work: Work; deeds: Deed[
     };
     const drawn = deeds.map((d) => [d, buttons[d]()] as const).filter(([, b]) => b);
     if (!drawn.length) return null;
-    // Three of them do not fit side by side on a phone, nor the long words of publishing in half of it.
+    // Three of them do not fit side by side on a phone, nor the long words of publishing or of leaving it in half of it.
     shown = (
-      <div className={cn(row, (drawn.length > 2 || has("publish")) && uneven)}>
+      <div className={cn(row, (drawn.length > 2 || has("publish") || has("leave")) && uneven)}>
         {drawn.map(([d, b]) => (
           <Fragment key={d}>{b}</Fragment>
         ))}

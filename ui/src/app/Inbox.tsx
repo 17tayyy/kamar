@@ -10,7 +10,7 @@ import { cn } from "~/lib/utils";
 import { link, useQuery } from "~/router";
 import { plain as unmarked } from "~/work/fold";
 import { usePhone } from "~/work/phone";
-import { Ago, EndedAt, hintOf, standingOf, titleOf } from "./BoardBits";
+import { Ago, EndedAt, standingOf, titleOf } from "./BoardBits";
 import { actionsOf } from "./boardActions";
 import { cover, keyOf, nameOf } from "./BoardCard";
 import { BoardMenu } from "./BoardMenu";
@@ -102,7 +102,7 @@ function Row({ placed, isOpen, places, frame }: RowProps) {
       className="relative isolate grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-2.5 rounded-app-row bg-(--app-over) px-2.5 py-2 transition-colors duration-150 [--app-over:transparent] hover:[--app-over:var(--app-hov)] has-[[data-title]:focus-visible]:outline-2 has-[[data-title]:focus-visible]:outline-app-on has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-app-on aria-[current=true]:[--app-over:var(--app-sel)] phone:py-3"
       data-card={nameOf(placed)}
       data-kind={placed.column === "waiting" ? placed.card.kind : "failed"}
-      title={hintOf(placed) ?? repo}
+      title={placed.column === "ended" ? more : repo}
       {...contextMenu(actions.length ? () => <BoardMenu actions={actions} close={closeMenu} /> : null)}
     >
       <span className="relative mt-0.5" title={card.project}>

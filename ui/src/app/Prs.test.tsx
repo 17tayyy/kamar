@@ -181,7 +181,10 @@ test("what a row says when kamar would merge it and something is missing, or it 
   expect(lineOf(pr(1, { task: "a", misses: { code: "tests", detail: "test removed: cart_test.go: TestAdd" } }))).toBe(
     "Not merged on its own: it weakens tests: test removed: cart_test.go: TestAdd",
   );
-  expect(lineOf(pr(1, { task: "a", stopped: "failed", why: "It ran out of rounds" }))).toBe("Did not work out: it ran out of rounds");
+  expect(lineOf(pr(1, { task: "a", stopped: "failed", why: "the gates still fail after 3 rounds: lint" }))).toBe("Did not work out: the checks still fail after 3 rounds: lint");
+  // The error of a program is in what opens, and not in a row.
+  expect(lineOf(pr(1, { task: "a", stopped: "failed", why: "the agent did not finish: exit status 137" }))).toBe("Did not work out: the agent did not finish");
+  expect(lineOf(pr(1, { task: "a", stopped: "failed", why: "fork/exec /srv/x: permission denied" }))).toBe("Did not work out: it stopped on an error");
   expect(lineOf(pr(1, { task: "a", task_state: "queued" }))).toBe("In the queue, to go on");
   expect(lineOf(pr(1, { reverts: 9 }))).toBe("Undoes PR 9");
   // One at work again says so, though it was left to go in on its own.

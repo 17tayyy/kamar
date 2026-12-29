@@ -1,17 +1,31 @@
 {
   "reasons": [
-    { "code": "noChanges", "part": "agent", "text": "the agent left no changes", "es": "el agente no dejó cambios" },
-    { "code": "noReport", "part": "agent", "text": "the agent wrote no report", "es": "el agente no escribió el informe" },
+    { "code": "noChanges", "part": "agent", "text": "the agent left no changes", "es": "el agente terminó sin cambiar nada", "en": "the agent finished without changing anything" },
+    {
+      "code": "noReport",
+      "part": "agent",
+      "text": "the agent wrote no report",
+      "es": "el agente terminó sin escribir el informe",
+      "en": "the agent finished without writing its report"
+    },
     { "code": "agentStoppedRound", "as": "agentStopped", "part": "agent", "text": "the agent stopped: {what}, in round {n}", "es": "el agente se paró en la ronda {n}" },
     { "code": "agentStopped", "part": "agent", "text": "the agent stopped", "es": "el agente se paró", "detail": true },
     { "code": "agentFailed", "part": "agent", "text": "the agent did not finish", "es": "el agente no terminó", "detail": true },
     { "code": "trialFailed", "part": "agent", "text": "the agent did not finish trying its change", "es": "el agente no terminó de probar su cambio", "detail": true },
-    { "code": "plannerFailed", "part": "factory", "text": "the planner did not finish", "es": "el planificador no terminó", "detail": true },
+    {
+      "code": "plannerFailed",
+      "part": "factory",
+      "text": "the planner did not finish",
+      "es": "el planificador no terminó de definir el trabajo",
+      "en": "the planner did not finish defining the work",
+      "detail": true
+    },
     {
       "code": "plannerAnswer",
       "part": "factory",
       "text": "the planner gave no answer kamar can use",
-      "es": "el planificador no dio una respuesta que kamar pueda usar",
+      "es": "el planificador no dejó bien definido el trabajo",
+      "en": "the planner did not leave the work well defined",
       "detail": true,
       "was": [
         "the planner stopped",
@@ -24,24 +38,30 @@
         "the planner gave no verdict kamar knows"
       ]
     },
-    { "code": "setupFailed", "part": "factory", "text": "the setup of its worktree failed", "es": "falló la preparación de su worktree" },
+    {
+      "code": "setupFailed",
+      "part": "factory",
+      "text": "the setup of its worktree failed",
+      "es": "no se pudo preparar su copia del repositorio",
+      "en": "its copy of the repository could not be prepared"
+    },
     {
       "code": "worktreeGone",
       "part": "factory",
       "text": "the task's worktree is gone from this computer, so a new task is the way",
-      "es": "su worktree ya no está en el ordenador donde se ejecutó, así que hace falta un trabajo nuevo",
-      "en": "its worktree is gone from the computer it ran on, so new work is the way",
+      "es": "ya no está la carpeta en la que trabajaba su agente",
+      "en": "the folder its agent worked in is gone",
       "detail": true
     },
     {
       "code": "noWorktree",
       "part": "factory",
       "text": "the task has no worktree to go on in, so a new task is the way",
-      "es": "no tiene worktree en el que seguir, así que hace falta un trabajo nuevo",
-      "en": "it has no worktree to go on in, so new work is the way",
+      "es": "se paró antes de tener una carpeta en la que trabajar",
+      "en": "it stopped before it had a folder to work in",
       "was": ["the task has no worktree to go on in", "the task has no worktree to start again in, so a new task is the way"]
     },
-    { "code": "noSession", "part": "factory", "text": "the task's agent left no session to go on in", "es": "su agente no dejó sesión en la que seguir" },
+    { "code": "noSession", "part": "factory", "text": "the task's agent left no session to go on in", "es": "su agente no llegó a empezar", "en": "its agent never got to start" },
     { "code": "gates", "part": "gates", "text": "the gates still fail after {n} rounds", "es": "las comprobaciones siguen fallando tras {n} rondas", "detail": true },
     {
       "code": "gatesUnchanged",
@@ -54,28 +74,32 @@
       "code": "proofs",
       "part": "reviewer",
       "text": "the evidence map still lacks proofs after {n} rounds",
-      "es": "al mapa de pruebas le siguen faltando pruebas tras {n} rondas",
+      "es": "tras {n} rondas siguen faltando pruebas de que funciona",
+      "en": "after {n} rounds there are still proofs missing that it works",
       "detail": true
     },
     {
       "code": "proofsUnchanged",
       "part": "reviewer",
       "text": "the evidence map still lacks proofs and the last round added none",
-      "es": "al mapa de pruebas le siguen faltando pruebas y la última ronda no añadió ninguna",
+      "es": "siguen faltando pruebas de que funciona y la última ronda no añadió ninguna",
+      "en": "there are still proofs missing that it works, and the last round added none",
       "detail": true
     },
     {
       "code": "workMap",
       "part": "reviewer",
       "text": "the work map still lacks points after {n} rounds",
-      "es": "al mapa de trabajo le siguen faltando puntos tras {n} rondas",
+      "es": "tras {n} rondas quedan puntos del encargo sin hacer",
+      "en": "after {n} rounds there are points of the request still to do",
       "detail": true
     },
     {
       "code": "workMapUnchanged",
       "part": "reviewer",
       "text": "the work map still lacks points and the last round added none",
-      "es": "al mapa de trabajo le siguen faltando puntos y la última ronda no añadió ninguno",
+      "es": "quedan puntos del encargo sin hacer y la última ronda no añadió ninguno",
+      "en": "there are points of the request still to do, and the last round added none",
       "detail": true
     },
     {
@@ -101,7 +125,14 @@
     },
     { "code": "reviewerChanged", "part": "reviewer", "text": "the reviewer changed files, which kamar undid", "es": "el revisor cambió archivos y kamar los deshizo" },
     { "code": "reviewerChangedFiles", "part": "reviewer", "text": "the reviewer changed files", "es": "el revisor cambió archivos" },
-    { "code": "noVerdict", "part": "reviewer", "text": "the reviewer gave no verdict", "es": "el revisor no dio veredicto", "detail": true },
+    {
+      "code": "noVerdict",
+      "part": "reviewer",
+      "text": "the reviewer gave no verdict",
+      "es": "el revisor no llegó a decir si el cambio está bien",
+      "en": "the reviewer never said whether the change is right",
+      "detail": true
+    },
     { "code": "reviewerFailed", "part": "reviewer", "text": "the reviewer did not finish", "es": "el revisor no terminó", "detail": true },
     {
       "code": "computerGoneSince",
@@ -111,13 +142,13 @@
       "es": "{name} no responde desde {at}"
     },
     { "code": "computerGone", "part": "worker", "text": "the computer running it stopped answering", "es": "el ordenador que lo ejecutaba dejó de responder" },
-    { "code": "workerStopped", "part": "worker", "text": "kamar worker was stopped on {name}", "es": "se paró kamar worker en {name}" },
+    { "code": "workerStopped", "part": "worker", "text": "kamar worker was stopped on {name}", "es": "se paró kamar en {name}", "en": "kamar was stopped on {name}" },
     {
       "code": "workerStoppedByHand",
       "part": "worker",
       "text": "kamar worker was stopped by hand on {name}, and its tasks with it",
-      "es": "se paró a mano kamar worker en {name}, y sus trabajos con él",
-      "en": "kamar worker was stopped by hand on {name}, and its work with it"
+      "es": "se paró a mano kamar en {name}, y sus trabajos con él",
+      "en": "kamar was stopped by hand on {name}, and its work with it"
     },
     { "code": "computerPaused", "part": "pause", "text": "its computer, {name}, was paused", "es": "se pausó su ordenador, {name}" },
     {
@@ -151,25 +182,29 @@
       "code": "conflicts",
       "part": "pull",
       "text": "its pull request #{n} still conflicts with {base} after kamar had its agent bring it up to date {times} times",
-      "es": "el #{n} seguía chocando con {base} tras {times} puestas al día"
+      "es": "su PR {n} sigue chocando con {base} tras ponerlo al día {times} veces",
+      "en": "its PR {n} still conflicts with {base} after {times} updates"
     },
     {
       "code": "conflictsStill",
       "part": "pull",
       "text": "its pull request #{n} still conflicts with {base}: its agent did not bring it up to date",
-      "es": "el #{n} sigue chocando con {base}: su agente no lo puso al día"
+      "es": "su PR {n} sigue chocando con {base}: su agente no lo puso al día",
+      "en": "its PR {n} still conflicts with {base}: its agent did not bring it up to date"
     },
     {
       "code": "failsMerged",
       "part": "pull",
       "text": "its pull request #{n} still fails its gates merged into {base} after kamar had its agent bring it up to date with its base {times} times",
-      "es": "el #{n} seguía sin pasar sus comprobaciones unido a {base} tras {times} puestas al día"
+      "es": "su PR {n} sigue sin pasar las comprobaciones unido a {base}, tras ponerlo al día {times} veces",
+      "en": "its PR {n} still fails its checks merged into {base} after {times} updates"
     },
     {
       "code": "baseBroken",
       "part": "pull",
       "text": "its pull request #{n} was merged while its agent fixed what {base} broke in it",
-      "es": "el #{n} se mergeó mientras su agente arreglaba lo que {base} rompía en él",
+      "es": "su PR {n} se mergeó mientras su agente arreglaba lo que fallaba al unirlo a {base}",
+      "en": "its PR {n} was merged while its agent fixed what failed on merging it into {base}",
       "detail": true
     },
     {
@@ -195,7 +230,7 @@
       "part": "publish",
       "text": "publishing",
       "en": "its pull request could not be opened",
-      "es": "no se pudo abrir su pull request",
+      "es": "no se pudo abrir su PR",
       "detail": true,
       "joins": true
     },
@@ -203,8 +238,8 @@
       "code": "updatingPull",
       "part": "publish",
       "text": "updating its pull request",
-      "en": "its pull request could not be updated",
-      "es": "no se pudo actualizar su pull request",
+      "en": "the change could not be pushed to its pull request",
+      "es": "no se pudo subir el cambio a su PR",
       "detail": true,
       "joins": true
     }

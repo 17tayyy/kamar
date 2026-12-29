@@ -266,11 +266,13 @@ func TestEachThingIsOnTheDayItMergedOrElseEnded(t *testing.T) {
 	// It went on, and failed yesterday: once, by its last end.
 	k.addRaw("00000004", store.Failed, "", day(6), nil)
 	k.exec(`UPDATE tasks SET finished_at = ? WHERE id = '00000004'`, day(1).Format(time.RFC3339))
-	// These went on after their pull request merged, and did not make it: the day they last ended, not the one it merged.
+	// These went on with what the user asked after their pull request merged, and did not make it: the day they last ended, not
+	// the one it merged.
 	for number, state := range map[int]store.State{5: store.Failed, 6: store.NeedsHuman, 7: store.NotDone} {
 		id := fmt.Sprintf("%08d", number)
 		k.ended(id, state, day(1), pr("acme/api", number))
 		k.closed("acme/api", number, id, "kamar", "main", day(3))
+		k.replied(id, store.Failed, store.ByUser, 2, day(2).Format(time.RFC3339))
 	}
 	// And these did not make it, and their pull request merged days after: the day it merged.
 	for number, state := range map[int]store.State{8: store.Failed, 9: store.NotDone} {
@@ -415,8 +417,9 @@ func TestATaskThatFailedAndWasMergedAfterWentIn(t *testing.T) {
 		k.ended(id, state, yesterday.AddDate(0, 0, -3), more)
 		k.closed("acme/api", number, id, "kamar", "main", yesterday.Add(-time.Duration(number)*time.Minute))
 	}
-	// This one went on after it merged, and failed.
+	// This one went on with what the user asked after it merged, and failed.
 	k.ended("00000005", store.Failed, yesterday, pr("acme/api", 5))
+	k.replied("00000005", store.Failed, store.ByUser, 2, yesterday.Add(-time.Hour).Format(time.RFC3339))
 	k.closed("acme/api", 5, "00000005", "kamar", "main", yesterday.AddDate(0, 0, -2))
 	says := func(kind string) {
 		t.Helper()
@@ -942,8 +945,9 @@ func TestATaskWithSeveralPullRequestsIsOneWork(t *testing.T) {
 	k.ended("00000003", store.Done, yesterday, pr("acme/api", 3))
 	k.closed("acme/api", 2, "00000003", "kamar", "main", yesterday.Add(-time.Hour))
 	k.closed("acme/api", 3, "00000003", "kamar", "main", yesterday)
-	// It failed after its pull request merged, which waits for the release all the same.
+	// What the user asked after its pull request merged failed, and that waits for the release all the same.
 	k.ended("00000004", store.Failed, historyNow, pr("acme/api", 4))
+	k.replied("00000004", store.Failed, store.ByUser, 2, historyNow.Add(-time.Hour).Format(time.RFC3339))
 	k.closed("acme/api", 4, "", "kamar", "main", yesterday.Add(-2*time.Hour))
 	v := k.history("?day=2026-12-21")
 	if got, want := keysOf(v.Days), "task:00000003=to_release"; got != want || v.Days[0].Works != 1 {

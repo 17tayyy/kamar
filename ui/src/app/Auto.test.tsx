@@ -530,7 +530,7 @@ test("why a time did not work out is said in kamar's own words, in the reader's 
     "No salió",
     "No salió: el agente no terminó",
     "No salió: las comprobaciones siguen fallando tras 3 rondas: lint, test",
-    "No salió: no se pudo actualizar su pull request",
+    "No salió: no se pudo subir el cambio a su PR",
     "No salió",
   ]);
   expect(rowOf("schedule:s1")!.querySelector("[data-last]")?.textContent).toContain("No salió");

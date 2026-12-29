@@ -8,7 +8,6 @@ import { projectKey, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
 import { link, navigate, useAddress, useQuery } from "~/router";
 import { plain as unmarked } from "~/work/fold";
-import { whyText } from "~/work/format";
 import { usePhone } from "~/work/phone";
 import { turnText } from "~/work/pull";
 import { Clock, EndedAt, Lines, Risk } from "./BoardBits";
@@ -18,6 +17,7 @@ import { focus, reviewLink } from "./look";
 import { Older } from "./Older";
 import { ProjectMark } from "./ProjectMark";
 import { actionsOfRow, loadOlder, showBots, showFilter, useShown, useView } from "./prsView";
+import { shortOf } from "./short";
 import { WithRepo } from "./WithRepo";
 import { goesInOf, undoneOf } from "./workActions";
 
@@ -46,10 +46,7 @@ export function lineOf(r: PrRow, phone = false): string {
   const goesIn = goesInOf(r);
   if (goesIn) return goesIn;
   if (r.stopped === "cancelled") return t("prs.cancelled");
-  if (r.stopped) {
-    const why = whyText(r.why);
-    return why ? t("prs.failed", { why: lower(why) }) : t("prs.failedOnly");
-  }
+  if (r.stopped) return r.why ? t("prs.failed", { why: lower(shortOf(r.why, null).says) }) : t("prs.failedOnly");
   if (r.misses) return t("prs.notAlone", { why: lower(missOf(r.misses)) });
   if (r.summary) return r.summary;
   if (r.reverts) return t("prs.undoes", { n: r.reverts });

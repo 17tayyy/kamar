@@ -43,11 +43,11 @@ test("a reason is said in the app's language, with what is particular to the tas
   expect(whyText("the gates still fail after 3 rounds: lint, test")).toBe("las comprobaciones siguen fallando tras 3 rondas: lint, test");
   expect(whyText("the agent stopped: error_max_turns, in round 2")).toBe("el agente se paró en la ronda 2: error_max_turns");
   expect(whyText("the agent stopped: error_max_turns")).toBe("el agente se paró: error_max_turns");
-  expect(whyText("the planner gave no answer kamar can use: it ended without one")).toBe("el planificador no dio una respuesta que kamar pueda usar: it ended without one");
-  expect(whyText("the planner stopped: error_max_turns")).toBe("el planificador no dio una respuesta que kamar pueda usar: error_max_turns");
+  expect(whyText("the planner gave no answer kamar can use: it ended without one")).toBe("el planificador no dejó bien definido el trabajo: it ended without one");
+  expect(whyText("the planner stopped: error_max_turns")).toBe("el planificador no dejó bien definido el trabajo: error_max_turns");
   expect(whyText("the MCP server docs of this repository needs this secret")).toBe("Lo necesita el servidor MCP docs de este repositorio.");
   expect(whyText("the reviewer changed files, which kamar undid; publishing: github is down")).toBe(
-    "el revisor cambió archivos y kamar los deshizo; no se pudo abrir su pull request: github is down",
+    "el revisor cambió archivos y kamar los deshizo; no se pudo abrir su PR: github is down",
   );
   expect(whyText("It broke: badly")).toBe("It broke: badly");
   expect(whyText()).toBe("");

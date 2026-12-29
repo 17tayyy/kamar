@@ -1,6 +1,7 @@
 package store
 
 import (
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -64,6 +65,61 @@ func TestATaskKeepsWhenItFirstRanHowLongItWorkedAndWhoHadItGoOn(t *testing.T) {
 	}
 	if of, err := s.RepliesOf(task.ID); err != nil || !slices.Equal(of, r) {
 		t.Errorf("RepliesOf = %+v, %v", of, err)
+	}
+}
+
+func TestWhoATaskLastWentOnFor(t *testing.T) {
+	s, _ := open(t)
+	const early, later, last = "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z", "2026-12-20T12:00:00Z"
+	type step struct {
+		after State
+		by    string
+		at    string
+	}
+	want := map[string]bool{}
+	for name, c := range map[string]struct {
+		went []step
+		told string
+		want bool
+	}{
+		"nobody":                                {},
+		"the user":                              {went: []step{{NeedsHuman, ByUser, early}}, want: true},
+		"kamar":                                 {went: []step{{Done, ByKamar, early}}},
+		"kamar once done with what was asked":   {went: []step{{Waiting, ByUser, early}, {Done, ByKamar, later}}},
+		"kamar after a cut of what was asked":   {went: []step{{Failed, ByUser, early}, {Running, ByKamar, later}}, want: true},
+		"kamar after a cut of its own":          {went: []step{{Done, ByKamar, early}, {Running, ByKamar, later}}},
+		"the user, after kamar":                 {went: []step{{Done, ByKamar, early}, {Failed, ByUser, later}}, want: true},
+		"the user, while kamar had it at work":  {went: []step{{Done, ByKamar, early}}, told: later, want: true},
+		"kamar, after the user told it at work": {went: []step{{Done, ByKamar, last}}, told: later},
+	} {
+		task, err := s.Add(Task{Source: "a", Text: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range c.went {
+			if _, err := s.db.Exec(`INSERT INTO task_replies (task, after, by, at, round) VALUES (?, ?, ?, ?, 2)`, task.ID, r.after, r.by, r.at); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if c.told != "" {
+			if _, err := s.db.Exec(`INSERT INTO task_messages (task, text, at) VALUES (?, 'the other table', ?)`, task.ID, c.told); err != nil {
+				t.Fatal(err)
+			}
+		}
+		want[task.ID] = c.want
+	}
+	asked, err := s.AskedLast(slices.Collect(maps.Keys(want)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, w := range want {
+		if asked[id] != w {
+			task, _ := s.Get(id)
+			t.Errorf("last for %s: asked by the user is %t, not %t", task.Text, asked[id], w)
+		}
+	}
+	if some, err := s.AskedLast(nil); err != nil || len(some) != 0 {
+		t.Errorf("of no task it says %v, %v", some, err)
 	}
 }
 

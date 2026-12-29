@@ -21,6 +21,8 @@ export interface Work {
   stayed?: Stayed;
   marked?: boolean;
   counts?: boolean;
+  // went_in says that the task went in with its pull request, though it ended without making it.
+  went_in?: boolean;
 }
 
 // WorkNotes are the notes of the brain in a task: those its agent was given, the ones that helped it first, and those it
