@@ -197,8 +197,13 @@ func TestARepositoryInANewProjectGetsALogoDrawnForIt(t *testing.T) {
 			for range 2 {
 				k.s.drawMissing(t.Context())
 			}
-			if got := k.logos()[project]; ran.Load() != runs || strings.HasPrefix(got, "drawn-") == breaks {
+			got := k.logos()[project]
+			if ran.Load() != runs || strings.HasPrefix(got, "drawn-") == breaks {
 				t.Errorf("%s: for %s the agent ran %d times, not %d, and the logo is %q", name, project, ran.Load(), runs, got)
+			}
+			// Its window offers what was drawn for it, and nothing of the project its repository was in.
+			if d := k.logoWindow(project).Drawn; !breaks && !slices.Equal(d.Logos, []string{got}) || breaks && len(d.Logos) > 0 {
+				t.Errorf("%s: the window of %s offers %v, and its logo is %q", name, project, d.Logos, got)
 			}
 		}
 		change := func(path, body string) {
@@ -221,6 +226,97 @@ func TestARepositoryInANewProjectGetsALogoDrawnForIt(t *testing.T) {
 			t.Fatal(err)
 		}
 		pass("hats", 3)
+	}
+}
+
+// The repositories of a project come and go while its logo is drawn, which is still its own, and the only one.
+func TestALogoIsDrawnOnceThoughTheRepositoriesChangeMeanwhile(t *testing.T) {
+	bare := map[string]string{"main.go": "package main"}
+	for name, c := range map[string]struct {
+		meanwhile func(k *kit, one, other string)
+		// project has the drawing, and runs is how many there are once each project has its own.
+		project string
+		runs    int32
+	}{
+		"one more": {func(k *kit, _, other string) {
+			k.do("POST", "/api/settings/repo", `{"source":"`+other+`","project":"shop"}`)
+		}, "shop", 1},
+		"the first dropped": {func(k *kit, one, other string) {
+			k.do("POST", "/api/settings/repo", `{"source":"`+other+`","project":"shop"}`)
+			k.do("POST", "/api/settings/repos/drop", `{"source":"`+one+`"}`)
+		}, "shop", 1},
+		"the first in a project of its own": {func(k *kit, one, other string) {
+			k.do("POST", "/api/settings/repo", `{"source":"`+other+`","project":"shop"}`)
+			k.do("POST", "/api/settings/repo", `{"source":"`+one+`","project":"hats"}`)
+		}, "shop", 2},
+		"another name, and one more": {func(k *kit, _, other string) {
+			k.do("POST", "/api/settings/project", `{"name":"shop","rename":"store"}`)
+			k.do("POST", "/api/settings/repo", `{"source":"`+other+`","project":"store"}`)
+		}, "store", 1},
+		"all of it in a new project": {func(k *kit, one, other string) {
+			k.do("POST", "/api/settings/repo", `{"source":"`+one+`","project":"hats"}`)
+			k.do("POST", "/api/settings/repo", `{"source":"`+other+`","project":"hats"}`)
+		}, "hats", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			k := setup(t)
+			k.pair()
+			one, other := filepath.Join(t.TempDir(), "one"), filepath.Join(t.TempDir(), "other")
+			commitFiles(t, one, bare)
+			commitFiles(t, other, bare)
+			// The other is not known to have no logo until it is in a project with the first.
+			if err := k.s.Config.Update(func(c *config.Config) error {
+				c.Repos, c.Projects = []config.Repo{{Source: one, Project: "shop"}, {Source: other, Project: "spare"}}, []config.Project{{Name: "spare", Logo: config.LogoLetter}}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			look := func() {
+				waitFor(t, "kamar to look in the repositories", func() bool { _, all := k.s.foundLogo(k.s.Config.Get(), ""); return all })
+			}
+			look()
+			ran := k.draws()
+			draws, first := k.s.Drawer, []string{}
+			k.s.Drawer = func(ctx context.Context, in factory.LogoAsk) ([]string, error) {
+				out, err := draws(ctx, in)
+				if ran.Load() == 1 {
+					c.meanwhile(k, one, other)
+					first = out
+				}
+				return out, err
+			}
+			for range 3 {
+				look()
+				k.s.drawMissing(t.Context())
+			}
+			got := k.logoWindow(c.project)
+			if ran.Load() != c.runs || got.From != "drawn" || !slices.Equal(got.Drawn.Logos, []string{got.Logo}) {
+				t.Fatalf("the agent ran %d times, not %d, and %s has %+v, of %v", ran.Load(), c.runs, c.project, got, k.logos())
+			}
+			if _, body := k.do("GET", "/api/logos/"+got.Logo, ""); !strings.Contains(first[0], body[strings.Index(body, "<circle"):strings.Index(body, "></circle>")]) {
+				t.Errorf("%s has not the one that was being drawn: %s", c.project, body)
+			}
+		})
+	}
+}
+
+func TestAProjectKeepsItsDrawingsWithoutItsFirstRepository(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	at := k.withRepos(map[string]map[string]string{"one": {"main.go": "package main"}, "other": {"main.go": "package main"}})
+	for _, dir := range at {
+		k.do("POST", "/api/settings/repo", `{"source":"`+dir+`","project":"shop"}`)
+	}
+	k.draws()
+	k.do("POST", "/api/settings/logo/draw", `{"project":"shop","wish":"a hat"}`)
+	waitFor(t, "the drawings", func() bool { return k.logoWindow("shop").Drawn.State == "ready" })
+	was, first := k.logoWindow("shop").Drawn, k.s.Config.Get().ReposOf("shop")[0].Source
+	k.do("POST", "/api/settings/repo", `{"source":"`+first+`","project":"hats"}`)
+	if now := k.logoWindow("shop").Drawn; len(was.Logos) != 4 || !slices.Equal(now.Logos, was.Logos) || now.Wish != "a hat" {
+		t.Errorf("without its first repository the window offers %+v, and before %+v", now, was)
+	}
+	if now := k.logoWindow("hats").Drawn; len(now.Logos) > 0 || now.Wish != "" {
+		t.Errorf("the project that repository went to has the drawings of the other: %+v", now)
 	}
 }
 

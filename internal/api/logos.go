@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -225,17 +226,41 @@ func (s *Server) uploaded(data []byte) (string, error) {
 	return logo.Save(s.logosDir(), logo.Mine, l)
 }
 
-// drawnKey is what the drawings of a project are kept by: its first repository, as another project may take its name.
-func drawnKey(c config.Config, project string) string {
-	if of := c.ReposOf(project); project != "" && len(of) > 0 {
-		return "logos-drawn:" + of[0].Source
+// logoKey is what the drawings of a project are kept by, made for it the first time.
+func (s *Server) logoKey(project string) (key string, err error) {
+	if key = s.Config.Get().ProjectNamed(project).LogoKey; key != "" {
+		return key, nil
 	}
-	return ""
+	return key, s.Config.Update(func(c *config.Config) error {
+		if !slices.Contains(c.ProjectNames(), project) {
+			return projectGone(project)
+		}
+		p := c.ProjectNamed(project)
+		if p.LogoKey == "" {
+			p.LogoKey = strings.ToLower(rand.Text())
+			c.SetProject(p)
+		}
+		key = p.LogoKey
+		return nil
+	})
+}
+
+// drawnIn is the project whose drawings are kept by key, whatever became of its name and its repositories meanwhile.
+func drawnIn(c config.Config, key string) (config.Project, bool) {
+	for _, name := range c.ProjectNames() {
+		if p := c.ProjectNamed(name); p.LogoKey == key {
+			return p, true
+		}
+	}
+	return config.Project{}, false
 }
 
 func (s *Server) drawnFor(c config.Config, project string) (d drawnLogos) {
-	key := drawnKey(c, project)
-	if kept, ok, _ := s.Store.Cached(key); ok {
+	key := c.ProjectNamed(project).LogoKey
+	if key == "" {
+		return d
+	}
+	if kept, ok, _ := s.Store.Cached("logos-drawn:" + key); ok {
 		_ = json.Unmarshal(kept.Value, &d)
 	}
 	s.mu.Lock()
@@ -261,7 +286,7 @@ func withPicked(drawn []string, picked string) []string {
 func (s *Server) keepDrawn(key string, d drawnLogos) {
 	value, err := json.Marshal(d)
 	if err == nil {
-		err = s.Store.SetCached(key, store.Cached{Value: value, At: time.Now().UTC()})
+		err = s.Store.SetCached("logos-drawn:"+key, store.Cached{Value: value, At: time.Now().UTC()})
 	}
 	if err != nil {
 		log.Printf("keeping the logos drawn: %v", err)
@@ -300,10 +325,8 @@ func (s *Server) drawLogos(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	c := s.Config.Get()
-	key := drawnKey(c, in.Project)
 	switch {
-	case key == "":
+	case !slices.Contains(s.Config.Get().ProjectNames(), in.Project):
 		refuseChange(w, projectGone(in.Project))
 		return
 	case s.Drawer == nil:
@@ -314,14 +337,19 @@ func (s *Server) drawLogos(w http.ResponseWriter, r *http.Request) {
 		refuseChange(w, no("logo_held", why, nil))
 		return
 	}
+	key, err := s.logoKey(in.Project)
+	if err != nil {
+		refuseChange(w, err)
+		return
+	}
 	if s.claimDrawing(key) {
 		base := s.ctx
 		if base == nil {
 			base = context.Background()
 		}
+		c := s.Config.Get()
 		was := s.drawnFor(c, in.Project)
 		wish := clip(strings.TrimSpace(in.Wish), 500)
-		source := c.ReposOf(in.Project)[0].Source
 		go func() {
 			defer s.drawingDone(key)
 			ids, err := s.draw(base, c, in.Project, wish, logosAsked)
@@ -330,9 +358,10 @@ func (s *Server) drawLogos(w http.ResponseWriter, r *http.Request) {
 				// The ones of before stay, for the user to have something to choose.
 				d = drawnLogos{State: "failed", Wish: wish, Logos: was.Logos, Error: err.Error(), Why: whyNotDrawn(err)}
 			}
-			now := s.Config.Get()
-			d.Logos = withPicked(d.Logos, now.ProjectNamed(now.ProjectOf(source)).Logo)
-			s.keepDrawn(key, d)
+			if p, ok := drawnIn(s.Config.Get(), key); ok {
+				d.Logos = withPicked(d.Logos, p.Logo)
+				s.keepDrawn(key, d)
+			}
 		}()
 		s.Hub.Publish(Event{Type: "changed"})
 	}
@@ -418,10 +447,14 @@ func (s *Server) drawMissing(ctx context.Context) (wait time.Duration) {
 	if s.Config == nil {
 		return 0
 	}
-	c := s.Config.Get()
-	for _, name := range c.ProjectNames() {
+	for _, name := range s.Config.Get().ProjectNames() {
 		if ctx.Err() != nil {
 			return 0
+		}
+		// The projects may have changed while another's was drawn.
+		c := s.Config.Get()
+		if !slices.Contains(c.ProjectNames(), name) {
+			continue
 		}
 		found, all := s.foundLogo(c, name)
 		if p := c.ProjectNamed(name); found != "" || !all || s.Drawer == nil || p.Logo != "" || p.LogoDrawn {
@@ -430,10 +463,16 @@ func (s *Server) drawMissing(ctx context.Context) (wait time.Duration) {
 		if paused, _, err := s.Store.Paused(); paused || err != nil || s.OwnHeld() != "" {
 			return 0
 		}
-		key, was := drawnKey(c, name), s.drawnFor(c, name)
+		key, err := s.logoKey(name)
+		if err != nil {
+			// With no way to say it was drawn, it would be drawn at each pass.
+			log.Printf("the logo of %s: %v", name, err)
+			return time.Hour
+		}
 		if !s.claimDrawing(key) {
 			continue
 		}
+		was := s.drawnFor(s.Config.Get(), name)
 		ids, err := s.draw(ctx, c, name, "", 1)
 		if ctx.Err() != nil || whyNotDrawn(err) != "" {
 			// It was not for the agent to say: it is tried again once one can run.
@@ -445,21 +484,25 @@ func (s *Server) drawMissing(ctx context.Context) (wait time.Duration) {
 		} else {
 			s.keepDrawn(key, drawnLogos{State: "ready", Wish: was.Wish, Logos: withPicked(was.Logos, ids[0])})
 		}
-		of := sourcesOf(c, name)
-		if err := s.Config.Update(func(c *config.Config) error {
-			// Its name may have changed meanwhile. With other repositories it is another project, to be looked at anew.
-			p := c.ProjectNamed(c.ProjectOf(of[0]))
-			if !slices.Equal(sourcesOf(*c, p.Name), of) {
-				return nil
+		if err := s.Config.Update(func(now *config.Config) error {
+			p, ok := drawnIn(*now, key)
+			if !ok {
+				// All its repositories left it: the one they went to has the drawing, unless it was there before.
+				p = now.ProjectNamed(now.ProjectOf(c.ReposOf(name)[0].Source))
+				if p.Name == "" || slices.Contains(c.ProjectNames(), p.Name) {
+					return nil
+				}
+				if p.LogoKey == "" {
+					p.LogoKey = key
+				}
 			}
 			// The user may have picked one while it was drawn.
 			if p.LogoDrawn = true; p.Logo == "" && len(ids) > 0 {
 				p.Logo = ids[0]
 			}
-			c.SetProject(p)
+			now.SetProject(p)
 			return nil
 		}); err != nil {
-			// With no way to say it was drawn, it would be drawn at each pass.
 			log.Printf("the logo of %s: %v", name, err)
 			wait = time.Hour
 		}
@@ -469,11 +512,4 @@ func (s *Server) drawMissing(ctx context.Context) (wait time.Duration) {
 		}
 	}
 	return 0
-}
-
-func sourcesOf(c config.Config, project string) (out []string) {
-	for _, r := range c.ReposOf(project) {
-		out = append(out, r.Source)
-	}
-	return out
 }
