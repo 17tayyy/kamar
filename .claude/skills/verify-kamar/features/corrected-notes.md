@@ -96,6 +96,11 @@ note at `rewriting`.
   `/wong/words` has the words at the new path, and an agent still writes the note if it had not. So it goes with a note
   whose `name:` was not its file's, and when its text changes too; renamed so before the computer knew that the user had
   it forgotten, it does not go up, and is kept aside.
+- A note that lost its text there, as a full disk leaves it: once synced, `: > $RUN/worker/brain/<path>` and `$V cli --worker
+  emptied -- kamar brain sync`. It says that the note had text and was empty, and that kamar's came down again; the file has its text,
+  `$V api GET '/memory/note?path=<path>'` is as it was, and nothing went up. With another note of its shelf corrected through
+  the API before that sync, the shelf's `MEMORY.md` still lists the one that was empty, there and on kamar. Deleted on kamar
+  meanwhile, the file goes, and the sync says so. With the file deleted there instead, the note goes from kamar too.
 - A session that ends only sends up: forget a note through the API, rename it in the worker's brain folder and end one,
   `echo '{"session_id":"s1","cwd":"/tmp"}' | $V cli --worker end -- kamar hook session-end`. Nothing of it reaches kamar, the
   file stays there, and the next `kamar brain sync` keeps it aside. So it is with a corrected note, and with one that an

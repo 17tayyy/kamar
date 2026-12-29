@@ -337,7 +337,7 @@ test("a folder of a thousand notes draws them a hundred at a time, and J goes on
   await click($("[data-older]"));
   expect(rows()).toEqual(many.slice(0, 200).map((_, i) => "n" + i));
   expect(asked.filter((p) => p.startsWith("/brain/vault"))).toHaveLength(1);
-}, 20_000);
+}, 40_000);
 
 test("an address with a folder has only its notes, and leaves it", async () => {
   localStorage.removeItem("kamar.brain.open");

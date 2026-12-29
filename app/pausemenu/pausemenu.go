@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/17tayyy/kamar/app/words"
+	"github.com/17tayyy/kamar/app/wslkamar"
 )
 
 // Choice is an item of the menu: how long the pause lasts and what becomes of the work under way, with the arguments of
@@ -37,11 +38,17 @@ func Choices() []Choice {
 func Pause(machine string, c Choice) string { return line("pause", machine, c.Args) }
 func Resume(machine string) string          { return line("resume", machine, nil) }
 
-// Paused is the notification that machine is paused as c says, and Resumed the one that its pause ended.
+// Paused is the notification that machine is paused as c says.
 func Paused(lang words.Lang, machine string, c Choice) (title, body string) {
 	return lang.Say(words.Paused, "name", machine), lang.Say(c.lasts) + "\n" + lang.Say(c.then)
 }
-func Resumed(lang words.Lang, machine string) (title, body string) {
+
+// Resumed is the notification that the pause of machine ended, given what kamar printed: that it gets no work yet, when its
+// disk has no room.
+func Resumed(lang words.Lang, machine, out string) (title, body string) {
+	if strings.Contains(out, "its disk has no room") {
+		return lang.Say(words.StartedNoRoom, "name", machine), lang.Say(words.NoRoomHere)
+	}
 	return lang.Say(words.Started, "name", machine), ""
 }
 
@@ -71,5 +78,5 @@ func line(command, machine string, args []string) string {
 	for i, w := range words {
 		words[i] = "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"
 	}
-	return `exec "$HOME/.local/bin/kamar" ` + strings.Join(words, " ")
+	return wslkamar.Run + strings.Join(words, " ")
 }

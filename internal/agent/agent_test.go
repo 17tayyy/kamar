@@ -3,9 +3,11 @@ package agent
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -83,8 +85,18 @@ func TestRunReportsTheResultAndEveryEvent(t *testing.T) {
 	if want := []string{"system", "assistant", "rate_limit_event", "user", "result"}; !slices.Equal(types, want) {
 		t.Errorf("events = %v", types)
 	}
-	if log.String() != stream {
+	came := regexp.MustCompile(`(?m)^\{"kamar_at":"([^"]+)",`)
+	if came.ReplaceAllString(log.String(), "{") != stream {
 		t.Errorf("the log does not hold the stream as it came:\n%s", log.String())
+	}
+	times := came.FindAllStringSubmatch(log.String(), -1)
+	if len(times) != len(types) {
+		t.Errorf("%d of the log's %d lines say when they came:\n%s", len(times), len(types), log.String())
+	}
+	for _, m := range times {
+		if at, err := time.Parse(time.RFC3339, m[1]); err != nil || time.Since(at) > time.Minute || time.Since(at) < 0 {
+			t.Errorf("a line came at %s: %v", m[1], err)
+		}
 	}
 	args := strings.Split(strings.TrimSpace(read(t, filepath.Join(dir, "args"))), "\n")
 	for _, pair := range [][2]string{{"--output-format", "stream-json"}, {"--setting-sources", "project"}, {"--permission-mode", "dontAsk"},
@@ -274,5 +286,42 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","sessi
 	}
 	if !strings.Contains(log.String(), `"type":"kamar_user"`) || !strings.Contains(log.String(), `"text":"Also add BANANA."`) {
 		t.Errorf("the log lacks what the user said:\n%s", log.String())
+	}
+}
+
+func TestWhatTheAgentIsWritingComesInAFewPiecesCutBetweenWords(t *testing.T) {
+	now := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
+	delta := func(kind, text, parent string) []byte {
+		line, _ := json.Marshal(map[string]any{"type": "stream_event", "uuid": "u", "parent_tool_use_id": parent, "event": map[string]any{
+			"type": "content_block_delta", "index": 0, "delta": map[string]string{"type": kind + "_delta", kind: text}}})
+		return line
+	}
+	var p pieces
+	var said []string
+	take := func(line []byte) {
+		if out := p.join(line, now); len(out) > 0 {
+			said = append(said, strings.TrimSpace(string(out)))
+		}
+		now = now.Add(100 * time.Millisecond)
+	}
+	take([]byte(`{"type":"stream_event","event":{"type":"content_block_start"}}`))
+	for _, w := range []string{"The ", "key is sk", "_li", "ve_ab", "c123 ", "and ", "it works", " well"} {
+		take(delta("text", w, ""))
+	}
+	take(delta("text", "a subagent's ", "tool-1"))
+	take([]byte(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{"}}}`))
+	whole := `{"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"text","text":"The key is sk_live_abc123 and it works well"}]}}`
+	take([]byte(whole))
+	now = now.Add(time.Second)
+	take(delta("thinking", "Next ", ""))
+	piece := func(kind, text string) string {
+		return `{"event":{"delta":{"` + map[string]string{"text": `text":"` + text + `","type":"text_delta"`, "thinking": `thinking":"` + text + `","type":"thinking_delta"`}[kind] +
+			`},"type":"content_block_delta"},"type":"stream_event"}`
+	}
+	now = now.Add(time.Second)
+	take(delta("text", "https://db.test/?user=1&key=<b2> ", ""))
+	want := []string{piece("text", "The "), piece("text", "key is sk_live_abc123 and "), whole, piece("thinking", "Next "), piece("text", "https://db.test/?user=1&key=<b2> ")}
+	if !slices.Equal(said, want) {
+		t.Errorf("the run gave:\n%s\nwant:\n%s", strings.Join(said, "\n"), strings.Join(want, "\n"))
 	}
 }

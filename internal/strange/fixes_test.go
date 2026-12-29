@@ -6,11 +6,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/wong/memory/note"
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -133,6 +135,49 @@ func TestAFindingThatRepeatsANoteProposesItsCheckOnce(t *testing.T) {
 	ends(t, s, report)
 	if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 0 {
 		t.Errorf("the check the user turned down was proposed again: %+v", ps)
+	}
+}
+
+func TestOnlyANoteThatWarnedOfTheMistakeHasItsCheckProposed(t *testing.T) {
+	const (
+		tryAgents = "---\nname: try-other-agents\ndescription: How to try the hooks and the skills in another agent with no account\nkind: reference\nscope: project:api\n---\n\n" +
+			"Run setup for the agent with a home of its own and a free model: setup writes the skills and the hooks there, and an agent already installed keeps its settings.\n"
+		requeued = "---\nname: requeued-starts-alone\ndescription: A job sent back to the backlog starts alone again when manual jobs do\nkind: pitfall\nscope: project:api\n---\n\n" +
+			"The terminal says that the job waits in the backlog, and the queue starts it again in seconds. Whatever sends a job back has to say that it will start alone.\n"
+		weeks = "---\nname: week-replaces-the-address\ndescription: The cards of the projects show their total, also in a search\nkind: decision\nscope: project:api\n---\n\nDecided by the user.\n"
+		loop  = "---\nname: loop-state-is-lost\ndescription: What the loop keeps in variables is lost when a job cut short goes on\nkind: pitfall\nscope: project:api\n---\n\nKeep it in the report.\n"
+	)
+	for _, c := range []struct {
+		name, note, content, finding string
+		proposed                     bool
+	}{
+		{"on the same subject, and says nothing of the mistake", "try-other-agents", tryAgents,
+			`"severity":"minor","problem":"Setup only writes the skills it has and never deletes one already installed, so in another agent the skill stays there","fix":"Say who deletes the skill of the other agents"`, false},
+		{"written from the finding itself", "requeued-starts-alone", requeued,
+			`"severity":"major","problem":"The terminal always says that the job waits in the backlog, but the queue starts it again in seconds when manual jobs start alone","fix":"Say that the job will start alone again"`, false},
+		{"a decision the task asks to change", "week-replaces-the-address", weeks,
+			`"severity":"minor","problem":"The cards count only what the search finds: the task asks for it, and the decision no longer holds","note":"week-replaces-the-address"`, false},
+		{"a decision the change goes against", "week-replaces-the-address", weeks,
+			`"severity":"major","problem":"The cards count only what the search finds, against what the user decided","note":"week-replaces-the-address"`, true},
+		{"a pitfall the change fell in", "loop-state-is-lost", loop,
+			`"severity":"minor","problem":"What the user asked is forgotten when the computer stops before the round ends","note":"loop-state-is-lost"`, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, _, _ := withDefects(t, "")
+			cfg := s.Config.Get()
+			cfg.NoteUse.RepeatScore = config.MinRepeatScore
+			s.Config = config.Fixed(cfg)
+			path := "projects/api/" + c.note + ".md"
+			putNote(t, s.Store, path, c.content)
+			ends(t, s, `{"Received":{"block":["`+path+`"]},"Rounds":[{"Number":1,"Review":{"findings":[{"file":"cmd/run.go",`+c.finding+`}]}}]}`)
+			if ps, _ := s.Store.Proposals("", true, 10); (len(ps) == 1) != c.proposed {
+				t.Errorf("what waits for the user = %+v, want its check: %v", ps, c.proposed)
+			}
+			// How the notes are used counts the same: it also takes what only the words say.
+			if of, err := noteuse.Load(s.Store, cfg.NoteUse, time.Now()); err != nil || of[path] == nil || of[path].Repeated == 0 {
+				t.Errorf("the use of the note = %+v, %v, want it repeated", of[path], err)
+			}
+		})
 	}
 }
 

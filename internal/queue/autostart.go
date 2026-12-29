@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -52,7 +53,9 @@ const (
 	WaitsUpdate = "machine_updating"
 	// WaitsResume is a computer the user paused, which starts no task until it is resumed.
 	WaitsResume = "machine_paused"
-	WaitsSlot   = "slot"
+	// WaitsRoom is a computer whose disk has no room for new work, which starts no task until it has it.
+	WaitsRoom = "machine_no_room"
+	WaitsSlot = "slot"
 	// WaitsRepo is a computer that does not take the tasks of the repository, as Settings say.
 	WaitsRepo = "machine_repo"
 	// WaitsNoRepo is an issue nobody said the repository of, or of one that is no longer kamar's.
@@ -62,10 +65,11 @@ const (
 
 // WaitsForAny is what a task of the repository at source that any computer may run waits for while none of places can take
 // it: that one updates, WaitsUpdate, paused or not; that one takes the repository, WaitsRepo, when one is on and does not;
-// that the user resumes one, WaitsResume; or that one is on, WaitsMachine. One that is on and cannot go on with a task that
+// that one that takes it has room on its disk, WaitsRoom; that the user resumes one, WaitsResume; or that one is on,
+// WaitsMachine. One that is on and cannot go on with a task that
 // ranOn, unless anew, as Place.Follows says, has to update too.
 func WaitsForAny(places []store.Place, source, ranOn string, anew bool) string {
-	var other, paused bool
+	var other, paused, full bool
 	for _, p := range places {
 		switch takes := p.TakesAny(source); {
 		case !p.AnyToo:
@@ -73,13 +77,17 @@ func WaitsForAny(places []store.Place, source, ranOn string, anew bool) string {
 			return WaitsUpdate
 		case p.Paused:
 			paused = true
-		case !takes && (p.On || p.Updating):
+		case takes && p.NoRoom:
+			full = true
+		case !takes && (p.On || p.Updating || p.NoRoom):
 			other = true
 		}
 	}
 	switch {
 	case other:
 		return WaitsRepo
+	case full:
+		return WaitsRoom
 	case paused:
 		return WaitsResume
 	}
@@ -228,7 +236,7 @@ func (a *Autostart) pass(now time.Time, dry bool) (Look, error) {
 	}
 	free := map[string]int{"": max(a.Agents, 1) - taken[""]}
 	online := map[string]bool{"": true}
-	updating, resting := map[string]bool{}, map[string]bool{}
+	updating, resting, full := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	look.Slots = append(look.Slots, Slot{Machine: "", Slots: max(a.Agents, 1), Taken: taken[""], Online: true})
 	if held, _, _, err := a.Store.ServerHeld(); err == nil && held {
 		free[""] = 0
@@ -249,6 +257,16 @@ func (a *Autostart) pass(now time.Time, dry bool) (Look, error) {
 	places, err := a.Store.Places(now)
 	if err != nil {
 		return look, err
+	}
+	// closed are those that are no fallback of another: paused, or with no room.
+	closed := maps.Clone(resting)
+	for _, p := range places {
+		if m := p.Name; p.NoRoom {
+			if m == store.ServerMachine {
+				m = ""
+			}
+			full[m], closed[m], free[m] = true, true, 0
+		}
 	}
 	// first is the computer that would take now a task of any of them from source, and whether any of those that take it
 	// is on.
@@ -354,7 +372,7 @@ func (a *Autostart) pass(now time.Time, dry bool) (Look, error) {
 			if machine == "" && !w.placed && a.Machine != nil {
 				machine = a.Store.HomeOf(a.Machine(), w.source)
 			}
-			where, ok := a.where(machine, set.Fallback, online, resting)
+			where, ok := a.where(machine, set.Fallback, online, closed)
 			o.Machine = where
 			slot = where
 			room := free[where] > 0
@@ -376,6 +394,8 @@ func (a *Autostart) pass(now time.Time, dry bool) (Look, error) {
 				o.Waits = WaitsRepo
 			case resting[where]:
 				o.Waits = WaitsResume
+			case full[where]:
+				o.Waits = WaitsRoom
 			case updating[where]:
 				o.Waits = WaitsUpdate
 			case !room:
@@ -550,6 +570,7 @@ func (a *Autostart) in(t store.Task, found bool) (in, bad bool) {
 
 // where is the computer a task for machine runs on, and whether it is on: its own, or the fallback while it is off. A
 // task for one the user paused, on or off, waits for it, and goes to no fallback; nor is a paused one a fallback.
+// One that is on with no room on its disk goes as a paused one.
 func (a *Autostart) where(machine, fallback string, online, resting map[string]bool) (string, bool) {
 	if online[machine] || resting[machine] || machine == store.AnyMachine {
 		return machine, true

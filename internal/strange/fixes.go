@@ -503,7 +503,7 @@ func (s *Strange) waitsWithIssue(p store.Proposal, was store.Item) {
 const inBrainAlready = "ya-en-cerebro"
 
 // Checks proposes, on the task's one proposal, a task that adds a check for each mistake its agent says agents repeat and
-// each note its reviewer's findings repeated, once.
+// each note that warned of what its reviewer found, once.
 func (s *Strange) Checks(ctx context.Context, id string) {
 	cfg := s.Config.Get()
 	t, err := s.Store.Get(id)
@@ -560,10 +560,7 @@ func (s *Strange) Checks(ctx context.Context, id string) {
 			add("check:"+c.Title, c.Title+"\n\n"+c.Body, noteuse.Named(c.Note, received, brain))
 		}
 	}
-	for _, m := range noteuse.Marks(t, brain, cfg.NoteUse.Score()) {
-		if m.Kind != noteuse.Repeated {
-			continue
-		}
+	for _, m := range noteuse.Warned(t, brain) {
 		f, err := s.Store.BrainFile(m.Path)
 		if err != nil {
 			continue

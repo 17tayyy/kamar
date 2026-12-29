@@ -3,7 +3,7 @@ import { t as say } from "~/i18n";
 import { navigate } from "~/router";
 import { plain as unmarked } from "~/work/fold";
 import { hold } from "~/version";
-import { api, apply, changed } from "./api";
+import { api, apply, changed, outlive } from "./api";
 import { anew, withOrder, withTasks, type Board } from "./board";
 import { withTasks as withoutRows, type History } from "./history";
 import type { Change } from "./live";
@@ -50,10 +50,11 @@ export interface Held {
 
 // undoable does it once the time to undo it is over: what it changes shows at once, and comes back when the user undoes
 // it or kamar does not take it. undone runs in both cases. It gives back how to hold it, still changed on screen, which
-// gives nothing once it is done or undone.
+// gives nothing once it is done or undone. When the page goes away first, it does it then, unless it is held: run gets
+// true, and only what it asks kamar at once is sent.
 export function undoable(
   says: string,
-  run: () => Promise<unknown>,
+  run: (leaving: boolean) => Promise<unknown>,
   { change, sub, undone, ms = 5000 }: Omit<Said, "failed"> & { undone?: () => void; ms?: number } = {},
 ): () => Held | undefined {
   const pending = change && apply(change);
@@ -67,10 +68,11 @@ export function undoable(
   let holders = 0;
   let stop = () => {};
   const start = () => {
-    const timer = window.setTimeout(async () => {
+    const go = async (leaving: boolean) => {
       over = true;
+      window.removeEventListener("pagehide", leave);
       try {
-        await run();
+        await (leaving ? outlive(() => run(true)) : run(false));
         release();
         if (pending) pending.done();
         else changed();
@@ -78,7 +80,13 @@ export function undoable(
         back();
         toast((e as Error).message, { kind: "error", sub });
       }
-    }, ms);
+    };
+    const leave = () => {
+      stop();
+      void go(true);
+    };
+    const timer = window.setTimeout(() => void go(false), ms);
+    window.addEventListener("pagehide", leave);
     const undo = () => {
       if (over) return;
       over = true;
@@ -88,6 +96,7 @@ export function undoable(
     const id = toast(says, { sub, kind: "info", ms, undo });
     stop = () => {
       window.clearTimeout(timer);
+      window.removeEventListener("pagehide", leave);
       dismiss(id);
     };
   };

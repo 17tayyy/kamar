@@ -69,9 +69,9 @@ none; and "Failing", those that confused a task or that its reviewer had to repe
 `get_metrics`, asked for the brain, has the detail by shelf: those most tasks received, in the block their
 prompt began with or as they touched a file; those no task received in `note_use.unused_weeks` (4) weeks; the
 reviewer's findings that repeat a note their task had received, as the reviewer says or scoring
-`note_use.repeat_score` (100) for the finding's file and words, a sign that a rule should block it; and how
-the notes your sessions read reached them: with your message, on touching a file, searching or from the index.
-A session keeps only which notes it read and how, never what you said. Only [the librarian](#the-librarian)
+`note_use.repeat_score` (100) for the finding's file and words, however few notes the shelf has, a sign that a
+rule should block it; and how the notes your sessions read reached them: with your message, on touching a file,
+searching or from the index. A session keeps only which notes it read and how, never what you said. Only [the librarian](#the-librarian)
 archives on its own.
 
 Each note has a utility, kept by kamar's server: how many tasks were given it, how many times your sessions
@@ -133,8 +133,8 @@ A note only reminds of a mistake, so a task that ends offers a fix first, and no
 approve it:
 
 - A mistake agents repeat becomes a task that adds a check: a lint, a test, a hook or a rule of `REVIEW.md`.
-  So does, once, a note that a finding of the reviewer repeats. One like another that waits, is under way or
-  you turned down is not proposed again.
+  So does, once, a note that the reviewer names as having warned of what it found, but for a decision that the
+  task itself asks to change. One like another that waits, is under way or you turned down is not proposed again.
 - A defect of the repository's own code becomes an issue in its Linear team, with the note that works around
   it. Approve the issue and the note is written as the issue is created, also when it takes a second try, with
   the issue in its `sources` and a line that says what goes once it closes. Turn it down and the reviewer

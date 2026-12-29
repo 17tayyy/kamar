@@ -106,6 +106,11 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 			if args[0] == "user-prompt-submit" && hook.Agent(agent) != hook.Claude {
 				return nil
 			}
+			if args[0] == "session-start" && hook.Agent(agent) == hook.Claude {
+				if err := givePath(); err != nil {
+					fmt.Fprintln(warn, "kamar hook: putting kamar on the PATH of the session:", err)
+				}
+			}
 			env := hook.Env{Agent: hook.Agent(agent), Brain: *brain, Home: home}
 			if args[0] == "user-prompt-submit" {
 				tasks := make(chan []string, 1)

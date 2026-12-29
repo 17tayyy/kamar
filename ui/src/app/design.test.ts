@@ -101,7 +101,7 @@ test("beside something open, the week goes sideways before what it says goes out
 });
 
 test("beside something open on a small window, a page has the margin of a phone and leaves the rest to its titles", () => {
-  for (const name of ["Auto", "History", "Performance"]) {
+  for (const name of ["Auto", "Performance"]) {
     const page = files[`./${name}.tsx`];
     // The margin goes by the width of what the page is in, and what is in the page by that of the page.
     expect(page, name).toContain('className="@container relative flex min-h-0 flex-1 flex-col overflow-y-auto');
@@ -116,6 +116,15 @@ test("the curve of what glides on a canvas is that of the page", async () => {
   expect([glideEase(0) < 0.001, glideEase(1)]).toEqual([true, 1]);
   // At a fifth of the time it is already past half of the way.
   expect(glideEase(0.2)).toBeGreaterThan(0.55);
+});
+
+test("the history takes all the width, with the margin of the rows of the board", () => {
+  const [row, page, drawing] = ["BoardRow", "History", "HistoryDrawing"].map((name) => files[`./${name}.tsx`]);
+  expect(page).toContain("@container relative flex min-h-0 flex-1 flex-col overflow-y-auto");
+  expect(page).not.toContain("max-w-270");
+  for (const text of [row, page, drawing]) expect(text).toMatch(/\bpx-4\.5 [^"]*phone:px-4\b/);
+  // What does not fit goes sideways.
+  expect(drawing.match(/min-w-(182|160)\b/g)).toEqual(["min-w-182", "min-w-160"]);
 });
 
 test("on a phone, the headings of the sections are as large as the rows under them", () => {

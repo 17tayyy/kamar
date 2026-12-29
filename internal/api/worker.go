@@ -22,6 +22,7 @@ import (
 	"github.com/17tayyy/kamar/internal/access"
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/disk"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
@@ -175,6 +176,8 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		Ready bool `json:"ready"`
 		// Memory is how it holds its tasks to a memory limit; an older kamar does not say.
 		Memory *MemoryState `json:"memory"`
+		// Disk is the disk its kamar keeps its data on; an older kamar does not say.
+		Disk *disk.Space `json:"disk"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -207,6 +210,23 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	} else if changed {
+		s.Hub.Publish(Event{Type: "changed"})
+	}
+	if changed, err := s.keepDisk(d.ID, in.Disk); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	} else if changed {
+		s.Hub.Publish(Event{Type: "changed"})
+	}
+	if in.Disk != nil && !in.Disk.Valid() {
+		in.Disk = nil
+	}
+	// By what it has just said, not by what was kept, which a full disk of the server may not take.
+	noRoom, changed, err := s.Store.SetRoom(in.Machine, in.Disk)
+	if err != nil {
+		log.Printf("the disk of %s: %v", in.Machine, err)
+	}
+	if changed {
 		s.Hub.Publish(Event{Type: "changed"})
 	}
 	if changed, err := s.Store.WentBack(in.Machine); err != nil {
@@ -304,7 +324,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		ms = ms.Over(capacity, limit)
 		out.Settings = &ms
 	}
-	if in.Ready && len(in.Running) == 0 && !paused {
+	if in.Ready && len(in.Running) == 0 && !paused && !noRoom {
 		if out.Ready, err = s.ReadyRepos(r.Context(), in.Machine, true); err != nil {
 			fail(w, http.StatusInternalServerError, err)
 			return
@@ -330,7 +350,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out.Updating = held || in.Draining
-	changed, err := s.Store.SetUpdating(d.ID, out.Updating)
+	changed, err = s.Store.SetUpdating(d.ID, out.Updating)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
@@ -338,7 +358,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 	if changed {
 		s.Hub.Publish(Event{Type: "changed"})
 	}
-	if held || paused {
+	if held || paused || noRoom {
 		free = 0
 	}
 	deadline := time.Now().Add(time.Duration(min(max(in.Wait, 0), 25)) * time.Second)
@@ -581,13 +601,20 @@ func (s *Server) holdOutdated(device, version, platform string, updates bool, bu
 	return now.Sub(since) < hold || busy <= 0, nil
 }
 
-// outdated says whether a computer that runs version of kamar on platform could run the server's instead.
+// outdated says whether a computer that runs version of kamar on platform could run the server's instead. When the
+// server has yet to bring that one from its release, it does so meanwhile, and the computer updates once it is here.
 func (s *Server) outdated(version, platform string) bool {
 	version = strings.TrimSpace(version)
 	if s.Version == "" || s.Version == "dev" || version == "" || version == "dev" || version == s.Version {
 		return false
 	}
-	return slices.Contains(s.platforms(), platform)
+	if slices.Contains(s.platforms(), platform) {
+		return true
+	}
+	if s.BringProgram != nil {
+		s.BringProgram(platform)
+	}
+	return false
 }
 
 func (s *Server) now() time.Time {
@@ -1081,6 +1108,8 @@ type machineView struct {
 	// it runs tasks, when they say anything.
 	Memory   *MemoryState           `json:"memory,omitempty"`
 	Settings *store.MachineSettings `json:"settings,omitempty"`
+	// Disk is its disk as it last said, none when it did not say.
+	Disk *diskView `json:"disk,omitempty"`
 	// GoingBack says that what Settings said was forgotten and the computer has yet to say how it runs by its own file:
 	// what is not in Settings is still what was forgotten.
 	GoingBack bool `json:"going_back,omitempty"`
@@ -1137,7 +1166,8 @@ func (s *Server) machines(w http.ResponseWriter, r *http.Request) {
 
 // machineNow is one of the user's computers as it is now, without its tasks, for the device that asks.
 func (s *Server) machineNow(m store.Machine, asks store.Device, now time.Time) machineView {
-	v := machineView{Name: m.Name, Slots: m.Slots, Online: m.Online(now), Updating: m.UpdatingNow(now), Worker: m.Worker(), This: m.Device == asks.ID}
+	v := machineView{Name: m.Name, Slots: m.Slots, Online: m.Online(now), Updating: m.UpdatingNow(now), Worker: m.Worker(), This: m.Device == asks.ID,
+		Disk: diskViewOf(diskSaid(m.Disk))}
 	if !m.Seen.IsZero() {
 		seen := m.Seen
 		v.Seen = &seen
@@ -1156,6 +1186,9 @@ func (s *Server) machineNow(m store.Machine, asks store.Device, now time.Time) m
 	v.GoingBack, _, _ = s.Store.GoingBack(m.Name)
 	if p, ok, err := s.Store.MachinePaused(m.Name, now); err == nil && ok {
 		v.Paused = &p
+	}
+	if r, err := s.Store.NoRoomOn(m.Name); err == nil && r != nil && v.Disk != nil {
+		v.Disk.stops(*r)
 	}
 	v.Chats = s.chatAccountOf(m.Name, m.Device)
 	v.Accounts = s.accountsOf(m.Name, m.Device)
@@ -1381,9 +1414,12 @@ func writePrivate(path string, data []byte) error {
 const platform = runtime.GOOS + "/" + runtime.GOARCH
 
 // workerBinary gives a computer the kamar for its platform, this kamar's own program when it runs the same one: kamar
-// on Linux serves it to kamar in WSL, and kamar for macOS from its dist folder, so that none needs updating by hand.
+// on Linux serves it to kamar in WSL, and kamar for macOS from its dist folder or its release, so that none needs updating
+// by hand.
 func (s *Server) workerBinary(w http.ResponseWriter, r *http.Request) {
-	s.serveKamar(w, r.URL.Query().Get("platform"))
+	if status, err := s.serveKamar(w, r); err != nil {
+		fail(w, status, err)
+	}
 }
 
 // workGitHub is a fresh GitHub token for the repository of a task the computer that asks runs, which it asks for

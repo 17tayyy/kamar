@@ -58,11 +58,15 @@ function send(s: SettingNow, value: unknown) {
     api("/settings/one", { key: s.key, value }).catch((e) => {
       throw new Error(whyNot(s, e));
     });
-  const sent = (last.get(s.key) ?? Promise.resolve()).then(run);
-  last.set(
-    s.key,
-    sent.catch(() => {}),
-  );
+  // With nothing before it on its way it goes at once, for what is sent as the page goes away to reach kamar.
+  const before = last.get(s.key);
+  const sent = before ? before.then(run) : run();
+  const over: Promise<unknown> = sent
+    .catch(() => {})
+    .then(() => {
+      if (last.get(s.key) === over) last.delete(s.key);
+    });
+  last.set(s.key, over);
   return sent;
 }
 

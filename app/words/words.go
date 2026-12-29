@@ -49,6 +49,9 @@ const (
 	QuitOne
 	QuitMany
 	QuitUnknown
+	QuitAloneOne
+	QuitAloneMany
+	QuitAloneUnknown
 	CancelOne
 	CancelMany
 	QuitAnyway
@@ -68,6 +71,8 @@ const (
 	LetsEnd
 	StopsNow
 	Started
+	StartedNoRoom
+	NoRoomHere
 
 	// The connect page.
 	ConnectTitle
@@ -108,6 +113,12 @@ var texts = [count]text{
 		"Este ordenador tiene {n} trabajos en marcha. Si sales, se paran y quedan cancelados."},
 	QuitUnknown: {"Kamar cannot tell whether this computer has work under way. If you quit, any it has stops and is cancelled.",
 		"Kamar no puede saber si este ordenador tiene trabajos en marcha. Si sales, los que tenga se paran y quedan cancelados."},
+	QuitAloneOne: {"This computer has a piece of work under way, in a kamar worker that runs without the app. If you quit, it goes on only while WSL is on: Windows turns WSL off soon after its last window closes. The work is then cut, and goes on once WSL is back.",
+		"Este ordenador tiene un trabajo en marcha, en un kamar worker que corre sin la app. Si sales, sigue solo mientras WSL esté encendido: Windows lo apaga poco después de cerrar su última ventana. Entonces el trabajo se corta, y sigue cuando WSL vuelve."},
+	QuitAloneMany: {"This computer has {n} pieces of work under way, in a kamar worker that runs without the app. If you quit, they go on only while WSL is on: Windows turns WSL off soon after its last window closes. The work is then cut, and goes on once WSL is back.",
+		"Este ordenador tiene {n} trabajos en marcha, en un kamar worker que corre sin la app. Si sales, siguen solo mientras WSL esté encendido: Windows lo apaga poco después de cerrar su última ventana. Entonces los trabajos se cortan, y siguen cuando WSL vuelve."},
+	QuitAloneUnknown: {"Kamar cannot tell whether this computer has work under way, in a kamar worker that runs without the app. If you quit, any it has goes on only while WSL is on: Windows turns WSL off soon after its last window closes. The work is then cut, and goes on once WSL is back.",
+		"Kamar no puede saber si este ordenador tiene trabajos en marcha, en un kamar worker que corre sin la app. Si sales, los que tenga siguen solo mientras WSL esté encendido: Windows lo apaga poco después de cerrar su última ventana. Entonces los trabajos se cortan, y siguen cuando WSL vuelve."},
 	CancelOne:  {"Quit and cancel it", "Salir y cancelarlo"},
 	CancelMany: {"Quit and cancel them", "Salir y cancelarlos"},
 	QuitAnyway: {"Quit anyway", "Salir de todas formas"},
@@ -128,6 +139,8 @@ var texts = [count]text{
 	LetsEnd:        {"Whatever it is doing goes on until it ends", "Lo que esté haciendo sigue hasta que acabe"},
 	StopsNow:       {"Whatever it was doing stops, and later goes on where it was", "Lo que estuviera haciendo se para, y sigue después donde estaba"},
 	Started:        {"{name} takes work again", "{name} vuelve a coger trabajos"},
+	StartedNoRoom:  {"{name} is no longer paused, but still takes no work", "{name} ya no está en pausa, pero sigue sin coger trabajos"},
+	NoRoomHere:     {"Its disk has no room. Free some and it goes on by itself.", "No queda sitio en su disco. Libera sitio y seguirá solo."},
 
 	ConnectTitle: {"Connect to kamar", "Conectar con kamar"},
 	ConnectLead: {"Write the address your kamar is at. If it is not running, start it with {command}.",

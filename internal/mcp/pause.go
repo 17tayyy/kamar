@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -166,7 +168,49 @@ func resumeMachine(_ context.Context, s *Server, args json.RawMessage) (any, err
 	if !was {
 		note = name + " was not paused"
 	}
+	room, err := s.Store.NoRoomOn(name)
+	if err != nil {
+		return nil, err
+	}
+	if room != nil {
+		if was {
+			note = name + " is no longer paused"
+		}
+		note += ", but it still starts no task, as its disk has no room: " + room.Left()
+	}
 	return machineState{Machine: name, Note: note}, nil
+}
+
+// placeName is what kamar calls a computer, as a task keeps it.
+func placeName(machine string) string {
+	if machine == "" || machine == store.ServerMachine {
+		return "kamar's server"
+	}
+	return machine
+}
+
+// noRoomLine is a computer whose disk has no room for new work, as status says it.
+type noRoomLine struct {
+	Machine string    `json:"machine"`
+	Since   time.Time `json:"since"`
+	Free    int64     `json:"free_bytes"`
+	Total   int64     `json:"total_bytes"`
+	Enough  int64     `json:"resumes_with_bytes"`
+	Says    string    `json:"says"`
+}
+
+// withoutRoom are the computers whose disks have no room for new work now, kamar's server among them.
+func (s *Server) withoutRoom() ([]noRoomLine, error) {
+	rooms, err := s.Store.NoRooms()
+	if err != nil {
+		return nil, err
+	}
+	var out []noRoomLine
+	for _, name := range slices.Sorted(maps.Keys(rooms)) {
+		r := rooms[name]
+		out = append(out, noRoomLine{Machine: name, Since: r.Since, Free: r.Disk.Free, Total: r.Disk.Total, Enough: r.Disk.Enough(), Says: r.Left()})
+	}
+	return out, nil
 }
 
 // pausedLine is a computer the user paused, as status says it.

@@ -31,6 +31,16 @@ type Alert struct {
 	Times   int       `json:"times"`
 	Since   time.Time `json:"since"`
 	At      time.Time `json:"at"`
+	// Also are, for a disk with no room, the other computers on it, and Disk how much is left.
+	Also []string   `json:"also,omitempty"`
+	Disk *AlertDisk `json:"disk,omitempty"`
+}
+
+// AlertDisk is a disk with no room for new work, in bytes: Enough is what has to be free for the computer to get it again.
+type AlertDisk struct {
+	Total  int64 `json:"total"`
+	Free   int64 `json:"free"`
+	Enough int64 `json:"enough"`
 }
 
 // The sorts of alert: a guard that failed again and again; the check of a pull request on its moved base that could
@@ -40,7 +50,7 @@ type Alert struct {
 // /usage of Claude Code, which kamar can no longer read for the account in the folder Name on a computer; a token of
 // GitHub's, the owner Name's when it says one, about to expire at Ref, in RFC 3339; and a task, its Ref, or with none the
 // setup of a repository, that tried to send a secret to a host that is not the secret's, which kamar cut, until the
-// user has seen it.
+// user has seen it; and a computer with no room on its disk for new work, which goes on its own once it has it.
 const (
 	AlertGuard         = "guard"
 	AlertMergeCheck    = "merge_check"
@@ -50,6 +60,7 @@ const (
 	AlertPlanUsage     = "plan_usage"
 	AlertGitHubToken   = "github_token"
 	AlertSecretLeak    = "secret_leak"
+	AlertNoRoom        = "no_room"
 )
 
 const alertFlag = "alert:"
@@ -98,6 +109,11 @@ func (s *Store) Alerts() ([]Alert, error) {
 			out = append(out, a)
 		}
 	}
+	rooms, err := s.roomAlerts()
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, rooms...)
 	slices.SortFunc(out, func(a, b Alert) int { return b.At.Compare(a.At) })
 	return out, nil
 }
@@ -163,6 +179,9 @@ func (s *Store) dropAlertsOn(machine string) error {
 	}
 	ms, err := s.Machines()
 	if err != nil || slices.ContainsFunc(ms, func(m Machine) bool { return m.Name == machine }) {
+		return err
+	}
+	if err := s.forgetRoom(machine); err != nil {
 		return err
 	}
 	all, err := s.Alerts()

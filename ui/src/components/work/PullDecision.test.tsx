@@ -4,6 +4,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { PullQuestion, PullQuestions } from "~/data/work";
 
 const sent: string[] = [];
+// lost is what was sent and never reached kamar, while away.
+const lost: string[] = [];
+let away = false;
 const q = {
   id: "d1",
   decision: { what: "Keep the old address", instead: "take it out" },
@@ -33,9 +36,11 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers();
   sessionStorage.clear();
-  sent.length = 0;
+  sent.length = lost.length = 0;
+  away = false;
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
-    if (init?.method === "POST") sent.push(`${url} ${init.body}`);
+    if (init?.method === "POST") (away ? lost : sent).push(`${url} ${init.body}`);
+    if (away) throw new TypeError("Failed to fetch");
     return Response.json({});
   });
 });
@@ -55,9 +60,12 @@ test("the reason of a decision is in its box again when the page goes before kam
   await press(0);
   await act(() => vi.advanceTimersByTimeAsync(2_000));
   expect(sent).toEqual([]);
+  away = true;
   window.dispatchEvent(new Event("pagehide"));
   vi.clearAllTimers();
   await shut();
+  expect(lost).toEqual(['/api/pulls/acme/shop/7/decisions/d1 {"option":1,"note":"Others link to it"}']);
+  away = false;
 
   await open();
   expect(area()!.value).toBe("Others link to it");

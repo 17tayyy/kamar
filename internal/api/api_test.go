@@ -355,6 +355,39 @@ func TestClientsHearWhenSomethingChanges(t *testing.T) {
 	}
 }
 
+func TestClientsHearThatAnAgentWritesAndNotWhat(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	next := k.openStream("/api/events")
+	started := time.Now()
+	for range 20 {
+		for _, task := range []string{"a1", "b2"} {
+			k.s.Agent(task, agent.Event{Type: "stream_event", Raw: json.RawMessage(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"The greeting "}}}`)})
+		}
+	}
+	k.s.Agent("a1", agent.Event{Type: "assistant", Raw: json.RawMessage(`{"type":"assistant","message":{"content":[{"type":"text","text":"The greeting is done"}]}}`)})
+	most := 1 + int(time.Since(started)/time.Second)
+	writes := map[any]int{}
+	next(func(e Event) bool {
+		if e.Type != "agent" {
+			return false
+		}
+		step := e.Data.(map[string]any)
+		if step["kind"] == "delta" {
+			writes[step["task"]]++
+			if step["text"] != nil {
+				t.Errorf("a client hears what the agent is writing: %+v", step)
+			}
+		}
+		return step["text"] == "The greeting is done"
+	})
+	for _, task := range []string{"a1", "b2"} {
+		if n := writes[task]; n < 1 || n > most {
+			t.Errorf("clients hear %d times that the agent of %s writes, want 1 to %d", n, task, most)
+		}
+	}
+}
+
 type stubSource struct{}
 
 func (stubSource) List(_ context.Context, q string) ([]Candidate, error) {

@@ -15,6 +15,8 @@ user is in [the inbox](./inbox.md). It comes whole from `GET /api/board`, opens 
 - `board-any`: one for any computer, when none can take it, says that they update, or that no available one takes its repository when
   one is on and does not, or that all are paused or off, or that all are off; the same before it starts, in how it starts, as in the
   queue. One for a computer of its own says how that one is.
+- `board-room`: one whose computer has no room on its disk waits and says so, here, on its page, in the notices of kamar and in
+  Settings, Computers; it starts by itself once there is room.
 - `board-by-hand`: a task that failed, with a pull request opened by hand from its branch, is what went in the day that merges, as in
   [the history](./history.md), and leaves the board the next.
 - `board-yesterday`: under Finished today, «N finished yesterday» opens that day of [the history](./history.md).
@@ -77,6 +79,33 @@ Preconditions:
   (`$V api POST /machines/repos '{"name":"verify-worker","repos":[]}'`) and resume it: «No available computer takes this
   repository». Stop the worker by its `WORKER_PID` and only then give it every one back (`"repos":null`), or it takes the task: a
   minute later, «All the computers are off».
+- **A disk with no room, and room again.** With `$V worker`, and a web server of this run's own as the webhook
+  ([notices.md](./notices.md)). `$V disk worker 147G 5G`: kamar there cleans Go's cache first, and a minute later `$V mcp room-none
+  status '{}'` has `verify-worker` in `computers_without_room`, with what is left. `$V mcp room-add add_task
+  '{"repo":"demo","task":"Greet from the worker","machine":"verify-worker","start":true}'` gives `R`, which waits:
+
+  ```sh
+  VK_SIZE=1440x900 $V browse room-none $ON "expect=[data-card=\"$R\"]::has no room on its disk" shot=board \
+    "goto=/board?work=$R" "expect=[data-queued-why=room]::The disk of verify-worker has no room" sleep=400 shot=task \
+    goto=/ "click=button[data-alerts]" "expect=[data-notice^=\"no_room:\"]::5 GB of 147 GB left" \
+    "gone=[data-notice^=\"no_room:\"] [data-does=settle]" sleep=400 shot=notice \
+    "goto=/?settings=computers" "expect=[data-row=computer-verify-worker] [data-problem=no-room]::12 GB free" sleep=400 shot=settings
+  ```
+
+  The webhook got one POST of the `kind` `no_room`. `$V disk worker 147G 10G` and half a minute more: nothing changes but what is
+  left. `$V worker restart` tells nothing again. Then `$V disk worker 147G 60G` and, with nothing pressed and a minute later:
+  `VK_SIZE=1440x900 $V browse room-again "goto=/board?work=$R" "wait=[data-work=\"$R\"]" "gone=[data-queued-why=room]" sleep=400
+  shot=started goto=/ "wait=[data-inbox]" "gone=button[data-alerts]" sleep=400 shot=no-notice`, and `$V api GET /tasks/$R` says it
+  started.
+- **No room and a pause.** `$V disk worker 147G 5G`, and a minute later `$V mcp room-pause pause_machine
+  '{"machine":"verify-worker"}'` and `resume_machine` with the same: it answers that it still starts no task and why, as Settings
+  does on `[data-row=computer-verify-worker] [data-do=resume]`. Pause it again and `$V disk worker 147G 60G`: the notice goes, and
+  it stays paused.
+- **The server with no room.** `$V disk server 500G 5G` and a task with `"machine":"server"` wait the same, with «kamar's server»
+  in the notice, and the web goes on. `$V disk server 500G 300G` starts it.
+- **The server and a worker on one disk.** `ln -sfn $RUN/server/disk $RUN/worker/disk` and `$V disk server 500G 5G`: within a minute
+  there is one `[data-notice^="no_room:"]`, of «kamar's server and verify-worker», and the webhook got one POST. The next `$V disk
+  worker` parts them again.
 - **The phone.** With `VK_SIZE=390x844 VK_TOUCH=1`: `$ON shot=list "longpress=[data-board-column=issues] [data-card]"
   "wait=[data-does=move]" shot=menu press=Escape "click=[data-board-view=columns]" "wait=[data-board=columns]" sleep=400
   "swipe=[data-board=columns]::left" sleep=600 shot=columns`.

@@ -26,6 +26,7 @@ type serverView struct {
 	Doing    []doingView   `json:"doing"`
 	Waiting  int           `json:"waiting"`
 	Memory   MemoryState   `json:"memory"`
+	Disk     *diskView     `json:"disk,omitempty"`
 	Accounts *accountsView `json:"accounts,omitempty"`
 }
 
@@ -76,6 +77,17 @@ func (s *Server) computersSection(ctx context.Context, seen settingsSeen) (compu
 	v.Server = serverView{Slots: s.Slots, Doing: doing(""), Waiting: waiting[""], Accounts: s.accountsOf("", "")}
 	if s.Memory != nil {
 		v.Server.Memory = s.Memory()
+	}
+	if s.Disk != nil {
+		v.Server.Disk = diskViewOf(s.Disk())
+	}
+	if r, err := s.Store.NoRoomOn(store.ServerMachine); err != nil {
+		return v, err
+	} else if r != nil {
+		if v.Server.Disk == nil {
+			v.Server.Disk = &diskView{}
+		}
+		v.Server.Disk.stops(*r)
 	}
 	asks := ctx.Value(deviceKey{}).(store.Device)
 	for _, m := range machines {

@@ -44,6 +44,8 @@ Preconditions:
     name `production` and `"kind":"other"`, and the seed's guard of errors with `"start":"auto"`. It looks each minute.
   - `report`: `add_schedule` with `"report":true` and `"at"` two minutes away, with `autostart.on`. One run by hand gives
     none.
+  - `failed` too, urgent and once for each time a computer runs out of room: `$V disk worker 147G 5G`
+    ([board.md](./board.md)).
   - `secret`, the last, as every task of `demo` waits for it after: an MCP server that lacks its secret
     ([mcp-servers.md](./mcp-servers.md)).
 - **What ends well.** A task with a "Done when" and a CI that fails: kamar fixes it, `success` on its new head has it

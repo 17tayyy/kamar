@@ -229,6 +229,9 @@ type Store struct {
 	folder string
 	// firing keeps two runs of a scheduled task from making a task each at once.
 	firing sync.Mutex
+	// unkept is what SetRoom could not keep in the database, by the computer's name, nil for one with room again.
+	unkept map[string]*NoRoom
+	room   sync.Mutex
 	// Writes, when set as kamar starts, is how it writes to the user, read each time, for the questions the store asks.
 	Writes func() Writing
 }

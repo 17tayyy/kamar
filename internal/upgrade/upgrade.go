@@ -66,8 +66,13 @@ type Updater struct {
 	// FirstStart is how long the first start of a new version may take to serve before Watch goes back.
 	FirstStart time.Duration
 
-	mu      sync.Mutex
-	said    map[string]bool
+	// programs holds one download of Program's at a time.
+	programs sync.Mutex
+
+	mu   sync.Mutex
+	said map[string]bool
+	// brought is when BringProgram last tried each system.
+	brought map[string]time.Time
 	waiting string
 	since   time.Time
 	here    map[string]int
@@ -200,7 +205,7 @@ func (u *Updater) Check(ctx context.Context) (*Candidate, error) {
 	name, branch := s.From()
 	owner, repoName, _ := strings.Cut(name, "/")
 	r := github.Repo{Owner: owner, Name: repoName}
-	c, err := u.client(ctx, r)
+	c, err := u.client(ctx, r, from == config.UpdateReleases)
 	if err != nil {
 		return nil, err
 	}

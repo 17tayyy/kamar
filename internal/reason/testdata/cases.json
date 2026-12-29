@@ -186,6 +186,24 @@
     "reasons": [{ "code": "computerPaused", "args": { "name": "desk" } }]
   },
   {
+    "text": "the disk of desk has no room for new work: it starts there by itself once it has",
+    "counts": "computerNoRoom",
+    "part": "room",
+    "reasons": [{ "code": "computerNoRoom", "args": { "name": "desk" } }]
+  },
+  {
+    "text": "the disk of kamar's server has no room for new work: it starts there by itself once it has",
+    "counts": "serverNoRoom",
+    "part": "room",
+    "reasons": [{ "code": "serverNoRoom" }]
+  },
+  {
+    "text": "no computer can take it for now, as the disk of one has no room for new work: it starts by itself once one can",
+    "counts": "anyNoRoom",
+    "part": "room",
+    "reasons": [{ "code": "anyNoRoom" }]
+  },
+  {
     "text": "kamar stopped while it ran: it updated itself to v2",
     "counts": "restarted",
     "part": "restart",

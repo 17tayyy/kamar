@@ -94,11 +94,14 @@ async function take($: EngineInterface, raw: string, news: string[]) {
   }
 }
 
+// KAMAR runs the kamar of this computer, wherever it is, as kamar.sh does for the hooks.
+export const KAMAR =
+  'k=$(cat "${XDG_STATE_HOME:-$HOME/.local/state}/kamar/program" 2>/dev/null); [ -f "$k" ] && [ -x "$k" ] || k=$(command -v kamar) || k=$HOME/.local/bin/kamar; exec "$k" "$@"'
+
 // follow runs kamar feed for the session as long as the mod is loaded, and runs it again when it ends, waiting
 // longer each time it ends at once, as when this computer's kamar is too old to have it.
 async function follow($: EngineInterface, notices: boolean, env: Record<string, string>) {
-  const home = await $.env.get('HOME')
-  const argv = [home ? `${home}/.local/bin/kamar` : 'kamar', 'feed', ...(notices ? [] : ['--counts'])]
+  const argv = ['/bin/sh', '-c', KAMAR, 'kamar', 'feed', ...(notices ? [] : ['--counts'])]
   let wait = 1000
   for (;;) {
     const began = await $.clock.now()

@@ -266,7 +266,8 @@ func (p PromptNotes) Share() float64 {
 
 // NoteUse is how Trust measures whether the notes of the brain serve, and how much that moves the search: a note no
 // task received in UnusedWeeks weeks, 4 unless set, counts as unused, and a finding of the reviewer repeats a note the
-// task received when it scores RepeatScore for the finding's file and words, 100 unless set. A note's utility counts what
+// task received when it scores RepeatScore for the finding's file and words, 100 unless set, on the scale of a shelf of
+// 170 notes, which the scores of a smaller one are taken to. A note's utility counts what
 // tasks and sessions did with it, each mark weighing half every HalfLifeWeeks weeks, 8 unless set; the search moves a
 // note's score by its utility, at most SearchWeight of it, 0.2 unless set, or not at all when SearchOff. A note given
 // to IgnoredAfter tasks or more, 3 unless set, that it helped none of them counts as ignored, though a session read it.

@@ -455,6 +455,54 @@ test("one that is off, one paused, one with an old kamar and one only for sessio
   expect(all("[data-on]:disabled").map((b) => b.dataset.on)).toEqual(["attic", "old"]);
 });
 
+test("a computer with no room for new work says so, also as it is started again", async () => {
+  const gb = 1024 ** 3;
+  const none = { total: 147 * gb, free: 5.28 * gb, low: true, none: true, enough: 12 * gb };
+  now.computers.server.disk = none;
+  now.computers.machines = [
+    computerDouble("desk", { disk: none, paused: { since: "2030-03-04T09:00:00Z" } }),
+    computerDouble("laptop", { disk: none }),
+    computerDouble("attic", { online: false, disk: none }),
+  ];
+  await open("/?settings=computers");
+  const words = (name: string) => $(row(name) + " [data-problem=no-room]")!.textContent!.replace(/\u00a0/g, " ");
+  for (const name of ["server", "computer-laptop"]) {
+    expect(says(name)).toContain("No room");
+    expect(words(name)).toContain("No room for new work on its disk: 5.2 GB of 147 GB left");
+    expect(words(name)).toContain("with 12 GB free it starts work again by itself");
+  }
+  expect(words("computer-attic")).toContain("the last it said");
+  await click(row("computer-desk") + " [data-do=resume]");
+  expect(said("/machines/resume")).toEqual([{ machine: "desk" }]);
+  expect(document.body.textContent).toContain("desk is no longer paused, but it still starts no work");
+  expect(document.body.textContent!.replace(/\u00a0/g, " ")).toContain("Its disk has no room: 5.2 GB left, and it needs 12 GB");
+});
+
+test("each computer and the server say the room left on their disk, and little of it stands out", async () => {
+  const gb = 1024 ** 3;
+  now.computers.server.disk = { total: 147 * gb, free: 34.9 * gb };
+  now.computers.machines = [
+    computerDouble("desk", { disk: { total: 147 * gb, free: 12.4 * gb, low: true } }),
+    computerDouble("shed", { disk: { total: 4 * gb, free: 0.2 * gb, low: true } }),
+    computerDouble("attic", { online: false, disk: { total: 2000 * gb, free: 19 * gb, low: true } }),
+    computerDouble("old"),
+  ];
+  await open("/?settings=computers");
+  // A figure stays with its unit.
+  const words = (name: string, at: string) => $(row(name) + " " + at)!.textContent!.replace(/(\d)\u00a0GB/g, "$1 GB");
+  expect($(row("server") + " [data-says=disk]")!.textContent).toContain("34\u00a0GB");
+  expect(words("server", "[data-says=disk]")).toBe("Free on its disk: 34 GB of 147 GB");
+  expect($(row("server") + " [data-problem=disk]")).toBeNull();
+  const low = (name: string) => words("computer-" + name, "[data-problem=disk]");
+  expect(low("desk")).toContain("Little room on its disk: 12 GB of 147 GB");
+  expect(low("desk")).toContain("Go's build cache");
+  expect(low("shed")).toContain("less than 1 GB of 4 GB");
+  expect(low("attic")).toBe("Little room on its disk, the last it said: 19 GB of 2,000 GB");
+  // One with an older kamar says nothing of its disk, and the rest is the same.
+  expect(says("computer-old")).not.toContain("disk");
+  expect(says("computer-old")).toContain("Doing nothing now");
+});
+
 test("one that is off says as its own only what is not set here, which counts once it is on", async () => {
   const off = (name: string, settings?: ComputersNow["machines"][number]["settings"], going_back?: boolean) => computerDouble(name, { online: false, settings, going_back });
   now.computers.machines = [
@@ -588,4 +636,51 @@ test("in the desktop app its computer has it in its row, and one that does not w
   await open("/?settings=computers");
   expect(says("computer-desk")).not.toContain("This computer");
   expect($<HTMLInputElement>(row("this") + ' [aria-label="Name"]')!.value).toBe("desk-pc");
+});
+
+test("a computer that joined from a terminal is proposed with the name it joined with", async () => {
+  const state = { enabled: false, machine: "", hostname: "desk-pc", running: false };
+  // The name is in WSL, which the app reads only when asked to.
+  const posted = inDesktopApp(() => ({ state: posted.at(-1)!.joined ? { ...state, machine: "desk" } : state }));
+  await open("/?settings=computers");
+  await vi.waitFor(() => expect(says("computer-desk")).toContain("This computer"));
+  expect($(row("this"))).toBeNull();
+  await click(row("computer-desk") + " [data-do=this-on]", 30);
+  expect(posted.at(-1)).toMatchObject({ action: "enable", machine: "desk" });
+});
+
+test("what runs there on its own stops before the server drops its connection, for its work to go on", async () => {
+  const state = { enabled: false, machine: "desk", hostname: "desk-pc", running: false };
+  const order: unknown[] = [];
+  const posted = inDesktopApp(() => {
+    order.push([posted.at(-1)!.action, said("/machines/connect").length]);
+    return { state };
+  });
+  await open("/?settings=computers");
+  order.length = 0;
+  await click(row("computer-desk") + " [data-do=this-on]", 30);
+  expect(order).toEqual([
+    ["makeWay", 0],
+    ["enable", 1],
+  ]);
+});
+
+test.each([
+  ["en-US", "It works on its own in WSL, and has not reached kamar yet.", "It still works on its own in WSL. To stop that service there:"],
+  ["es-ES", "Trabaja por su cuenta en WSL, y aún no ha llegado a kamar.", "Sigue trabajando por su cuenta en WSL. Para parar allí ese servicio:"],
+])("one that works on its own as a service is told of in the language of the page, not as an error: %s", async (language, alone, goesOn) => {
+  const reads = vi.spyOn(navigator, "language", "get").mockReturnValue(language);
+  const state = { enabled: true, machine: "desk", hostname: "desk-pc", running: false, alone: true };
+  let answer: object = { state };
+  const posted = inDesktopApp(() => answer);
+  now.computers.machines[0] = computerDouble("desk", { online: false });
+  await open("/?settings=computers");
+  // While the app uses the computer it knows its name, and has no need to start WSL to read it.
+  expect(posted.every((m) => !m.joined)).toBe(true);
+  expect(says("computer-desk")).toContain(alone);
+  answer = { state: { ...state, enabled: false } };
+  await click(row("computer-desk") + " [data-do=this-off]", 30);
+  expect($(row("computer-desk") + " [data-says=goes-on]")?.textContent).toBe(goesOn + " systemctl --user disable --now kamar-worker");
+  expect($(row("computer-desk") + " [data-says=wrong]")).toBeNull();
+  reads.mockRestore();
 });

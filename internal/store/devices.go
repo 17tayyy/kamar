@@ -236,6 +236,8 @@ type Machine struct {
 	Updating bool
 	// Memory is how its kamar worker said it holds its tasks to a memory limit, as JSON; empty when it did not say.
 	Memory string
+	// Disk is the size of its disk and the room left on it, as JSON, as its kamar worker said; empty when it did not say.
+	Disk string
 }
 
 // Worker says whether a kamar worker runs on the machine, as one updating does though it takes no tasks for now.
@@ -336,6 +338,19 @@ func (s *Store) SetMachineMemory(device, memory string) (bool, error) {
 	return n > 0, err
 }
 
+// MachineDisk is what was last recorded of the disk of the paired device's kamar worker, as JSON.
+func (s *Store) MachineDisk(device string) (string, error) {
+	var disk string
+	err := s.read.QueryRow(`SELECT disk FROM devices WHERE id = ?`, device).Scan(&disk)
+	return disk, err
+}
+
+// SetMachineDisk records the disk of the paired device's kamar worker, as JSON, or that it says nothing of it when empty.
+func (s *Store) SetMachineDisk(device, disk string) error {
+	_, err := s.db.Exec(`UPDATE devices SET disk = ? WHERE id = ?`, disk, device)
+	return err
+}
+
 // MachineSettings are how a computer of the user's runs tasks as Settings say, over its worker.yaml: how many at once,
 // and the most memory they take together, such as 10G, or none when empty. OwnSlots and OwnMemory say that Settings say
 // nothing of that one, which stays as its worker.yaml says.
@@ -434,10 +449,10 @@ func (s *Store) WentBack(name string) (bool, error) {
 
 // Machines returns the user's computers that run tasks, by name.
 func (s *Store) Machines() ([]Machine, error) {
-	return many(s.read, `SELECT machine, id, slots, worked_at, version, updating, memory FROM devices WHERE machine != '' ORDER BY machine`, func(row scanner) (Machine, error) {
+	return many(s.read, `SELECT machine, id, slots, worked_at, version, updating, memory, disk FROM devices WHERE machine != '' ORDER BY machine`, func(row scanner) (Machine, error) {
 		var m Machine
 		var seen string
-		err := row.Scan(&m.Name, &m.Device, &m.Slots, &seen, &m.Version, &m.Updating, &m.Memory)
+		err := row.Scan(&m.Name, &m.Device, &m.Slots, &seen, &m.Version, &m.Updating, &m.Memory, &m.Disk)
 		m.Seen = parse(seen)
 		return m, err
 	})

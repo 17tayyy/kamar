@@ -129,6 +129,17 @@ func TestTheVersionChangesWithWhatClientsShow(t *testing.T) {
 	if again, _ := s.Version(); again != v3 {
 		t.Errorf("the version changed with nothing new: %q, %q", v3, again)
 	}
+	// What the user says to a task's agent shows as on its way until the agent reads it.
+	if _, err := s.SayToTask(task.ID, "In Spanish"); err != nil {
+		t.Fatal(err)
+	}
+	v4, _ := s.Version()
+	if texts, err := s.TakeMessages(task.ID); err != nil || len(texts) != 1 {
+		t.Fatalf("TakeMessages = %v, %v", texts, err)
+	}
+	if v5, _ := s.Version(); v3 == v4 || v4 == v5 {
+		t.Errorf("versions as the agent is told something and reads it = %q %q %q", v3, v4, v5)
+	}
 }
 
 func TestConversationsPageSearchPinArchiveAndDelete(t *testing.T) {

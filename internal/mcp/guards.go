@@ -502,6 +502,9 @@ func retryAlert(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 	if err != nil {
 		return nil, err
 	}
+	if was == nil && strings.HasPrefix(a.Key, store.AlertNoRoom+":") {
+		return nil, errors.New("nothing to try again: the alert goes on its own once there is room on the disk")
+	}
 	if was == nil {
 		return nil, fmt.Errorf("no alert %q: what it named runs already", a.Key)
 	}

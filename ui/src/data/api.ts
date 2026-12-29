@@ -13,6 +13,18 @@ export class ApiError extends Error {
   }
 }
 
+let outliving = false;
+
+// outlive has what run asks kamar at once reach it even when the page goes away before the answer.
+export function outlive<T>(run: () => T): T {
+  outliving = true;
+  try {
+    return run();
+  } finally {
+    outliving = false;
+  }
+}
+
 // signedOut is the status of what the login in front of kamar kept from it, once it ended there: the device is still
 // paired with kamar, which did not refuse anything.
 export const signedOut = 511;
@@ -91,6 +103,7 @@ async function request<T>(silent: string, path: string, body?: unknown): Promise
     body: body === undefined ? undefined : JSON.stringify(body),
     credentials: "same-origin",
     redirect: "manual",
+    ...(outliving && { keepalive: true }),
   }).catch((e) => {
     // The browser says why in words of its own.
     throw new Error(silent, { cause: e });

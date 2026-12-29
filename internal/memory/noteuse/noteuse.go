@@ -11,6 +11,7 @@ import (
 	"hash/fnv"
 	"math"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -267,13 +268,14 @@ type report struct {
 	}
 }
 
-// Finding is what Marks reads of a finding of a task's reviewer: where, what and what would fix it, and the note it
-// said the finding repeats, by name or path, when it said one.
+// Finding is what Marks reads of a finding of a task's reviewer: where, how grave, what and what would fix it, and the
+// note it said the finding repeats, by name or path, when it said one.
 type Finding struct {
-	File    string `json:"file"`
-	Problem string `json:"problem"`
-	Fix     string `json:"fix"`
-	Note    string `json:"note"`
+	File     string `json:"file"`
+	Severity string `json:"severity"`
+	Problem  string `json:"problem"`
+	Fix      string `json:"fix"`
+	Note     string `json:"note"`
 	// Unconfirmed is why a second reading showed the finding wrong, when one did: it repeats no note.
 	Unconfirmed string `json:"unconfirmed"`
 }
@@ -282,17 +284,8 @@ type Finding struct {
 // said of each, and the notes its reviewer's findings repeated, each once: those the reviewer named, and for a
 // finding that named none, the note brain finds it repeats from score on.
 func Marks(t store.Task, brain *Brain, score float64) []store.NoteMark {
-	var r report
-	if len(t.Report) == 0 || json.Unmarshal(t.Report, &r) != nil || r.Received == nil {
-		return nil
-	}
-	received := slices.Concat(r.Received.Block, r.Received.Files)
-	slices.Sort(received)
-	received = slices.Compact(received)
-	at := t.Finished
-	if at.IsZero() {
-		at = t.Created
-	}
+	r, received := reportOf(t)
+	at := endOf(t)
 	var out []store.NoteMark
 	for _, p := range received {
 		out = append(out, store.NoteMark{Task: t.ID, At: at, Path: p, Kind: Shown})
@@ -306,7 +299,53 @@ func Marks(t store.Task, brain *Brain, score float64) []store.NoteMark {
 		out = append(out, store.NoteMark{Task: t.ID, At: at, Path: s.Path, Kind: s.Verdict, Why: clip(s.Why)})
 	}
 	repo := path.Base(t.Source)
-	repeated := map[string]bool{}
+	return append(out, repeated(t, r, func(f Finding) string {
+		p := Named(f.Note, received, brain)
+		if p == "" && f.Note == "" && brain != nil {
+			p, _ = brain.Repeats(f, repo, received, score)
+		}
+		return p
+	})...)
+}
+
+// Warned are the notes a task was given that warned of a mistake its reviewer found, each once: those the reviewer
+// named. One that only shares words with a finding may be on the same subject, or written later from that finding. A
+// minor finding on a decision is no mistake: it is how the reviewer says that the task asks to change the decision.
+func Warned(t store.Task, brain *Brain) []store.NoteMark {
+	r, received := reportOf(t)
+	return repeated(t, r, func(f Finding) string {
+		p := Named(f.Note, received, brain)
+		if n := brain.notes[p]; n == nil || n.Kind == note.Decision && f.Severity == "minor" {
+			return ""
+		}
+		return p
+	})
+}
+
+// reportOf is what a task's report says of the notes it was given, and their paths, each once; none for a report that
+// keeps no notes.
+func reportOf(t store.Task) (report, []string) {
+	var r report
+	if len(t.Report) == 0 || json.Unmarshal(t.Report, &r) != nil || r.Received == nil {
+		return report{}, nil
+	}
+	received := slices.Concat(r.Received.Block, r.Received.Files)
+	slices.Sort(received)
+	return r, slices.Compact(received)
+}
+
+// endOf is when a task ended, or when it was made while it has not.
+func endOf(t store.Task) time.Time {
+	if t.Finished.IsZero() {
+		return t.Created
+	}
+	return t.Finished
+}
+
+// repeated are the marks of the notes the findings of a task's reviewer repeat, each once, as repeats says of each
+// finding that a second reading did not show wrong.
+func repeated(t store.Task, r report, repeats func(Finding) string) []store.NoteMark {
+	var out []store.NoteMark
 	for _, rd := range r.Rounds {
 		if rd.Review == nil {
 			continue
@@ -315,15 +354,11 @@ func Marks(t store.Task, brain *Brain, score float64) []store.NoteMark {
 			if f.Unconfirmed != "" {
 				continue
 			}
-			p := Named(f.Note, received, brain)
-			if p == "" && f.Note == "" && brain != nil {
-				p, _ = brain.Repeats(f, repo, received, score)
-			}
-			if p == "" || repeated[p] {
+			p := repeats(f)
+			if p == "" || slices.ContainsFunc(out, func(m store.NoteMark) bool { return m.Path == p }) {
 				continue
 			}
-			repeated[p] = true
-			out = append(out, store.NoteMark{Task: t.ID, At: at, Path: p, Kind: Repeated, Why: clip(firstLine(f.Problem))})
+			out = append(out, store.NoteMark{Task: t.ID, At: endOf(t), Path: p, Kind: Repeated, Why: clip(firstLine(f.Problem))})
 		}
 	}
 	return out
@@ -370,11 +405,42 @@ func NewBrain(files []store.BrainFile) *Brain {
 	return b
 }
 
+// The shelf repeat_score was measured on, and the share of a shelf's other notes that hold a word of one of its notes.
+const (
+	measuredShelf = 170
+	sharedWord    = 0.05
+)
+
+// onMeasured is what a score for the words of a finding on a shelf of n notes is multiplied by to be on the scale of the
+// shelf repeat_score was measured on. BM25 counts a word by how rare it is, and in a small shelf none is: a finding that
+// says a note again scores 30 in a shelf of two and 114 in one of 170. A larger shelf hardly moves it, and stays as it is.
+func onMeasured(n int) float64 {
+	rarity := func(n float64) float64 { return math.Log((n + 1) / (1.5 + sharedWord*(n-1))) }
+	return rarity(measuredShelf) / rarity(float64(min(max(n, 1), measuredShelf)))
+}
+
+// A piece of a text that may name a file or a folder, as the search reads them, and a file's name in it.
+var (
+	pathPiece = regexp.MustCompile(`[\p{L}\p{N}_.\-/*~]+`)
+	fileName  = regexp.MustCompile(`[^.]\.[A-Za-z][A-Za-z0-9]{0,5}[.\-]*$`)
+)
+
+// withoutPaths is text without the files and folders it names.
+func withoutPaths(text string) string {
+	return pathPiece.ReplaceAllStringFunc(text, func(piece string) string {
+		if strings.Contains(piece, "/") || fileName.MatchString(piece) {
+			return " "
+		}
+		return piece
+	})
+}
+
 // Repeats is the note of received a finding repeats, with its score: ranked against the notes of its shelf, by the
-// finding's file and words, it scores at least score, and some of it for the words alone, not only for the file. The
-// best such note, or none.
+// finding's file and words, on the scale of the shelf score was measured on, it scores at least score, and some of it
+// for the words alone, not only for the files it names. The best such note, or none.
 func (b *Brain) Repeats(f Finding, repo string, received []string, score float64) (string, float64) {
-	words := strings.TrimSpace(f.Problem + " " + f.Fix)
+	text := f.Problem + " " + f.Fix
+	words := strings.TrimSpace(withoutPaths(text))
 	if words == "" {
 		return "", 0
 	}
@@ -394,12 +460,15 @@ func (b *Brain) Repeats(f Finding, repo string, received []string, score float64
 		}
 		ix := search.Notes(set)
 		alone := ix.Scores(search.Query{Text: words, Repo: repo})
-		with := ix.Scores(search.Query{Text: f.File + " " + words, Repo: repo})
+		with := ix.Scores(search.Query{Text: f.File + " " + text, Repo: repo})
+		scale := onMeasured(len(paths))
 		for i, p := range paths {
-			if with[i] < score || alone[i] <= 0 || !slices.Contains(received, p) || with[i] <= bestScore {
+			// Only the words' part grows: what the files add is mostly points that no shelf changes.
+			sc := alone[i]*scale + with[i] - alone[i]
+			if sc < score || alone[i] <= 0 || !slices.Contains(received, p) || sc <= bestScore {
 				continue
 			}
-			best, bestScore = p, with[i]
+			best, bestScore = p, sc
 		}
 	}
 	return best, bestScore

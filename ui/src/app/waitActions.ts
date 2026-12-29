@@ -68,11 +68,13 @@ export function editWait({ id, task }: Pick<Waiting, "id" | "task">, { text, sta
 export function dropWait({ id, task, start }: Waiting) {
   const behind = ((peek("/board").data as Board | undefined)?.issues ?? []).filter((i) => i.after?.some((a) => a.task === id));
   const left = behind.map((i) => unmarked(i.title)).join(", ");
-  const run = async () => {
-    // Cancelling stops one that runs, which is not what the user asked.
-    const { state } = await api<TaskLine>("/tasks/" + id);
-    if (state === "cancelled") return;
-    if (state !== "backlog") throw new Error(t(state === "queued" ? "detail.wait.notDroppedQueued" : "detail.wait.notDropped"));
+  const run = async (leaving: boolean) => {
+    // Cancelling stops one that runs, which is not what the user asked. As the page goes away there is no time to look.
+    if (!leaving) {
+      const { state } = await api<TaskLine>("/tasks/" + id);
+      if (state === "cancelled") return;
+      if (state !== "backlog") throw new Error(t(state === "queued" ? "detail.wait.notDroppedQueued" : "detail.wait.notDropped"));
+    }
     await api(`/tasks/${id}/cancel`, { reason: "" });
   };
   undoable(t("detail.wait.dropped"), run, {

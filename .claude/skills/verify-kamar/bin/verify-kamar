@@ -56,7 +56,7 @@ iso() {
 		HOME="$h" USER="${USER:-verify}" LOGNAME="${LOGNAME:-verify}" SHELL=/bin/sh \
 		LANG=C.UTF-8 TERM="${TERM:-xterm-256color}" \
 		XDG_CONFIG_HOME="$h/.config" XDG_DATA_HOME="$h/.local/share" XDG_STATE_HOME="$h/.local/state" XDG_CACHE_HOME="$h/.cache" \
-		KAMAR_DATA="$RUN/$role/data" WONG_BRAIN="$RUN/$role/brain" TMPDIR="$RUN/$role/tmp" \
+		KAMAR_DATA="$RUN/$role/data" WONG_BRAIN="$RUN/$role/brain" TMPDIR="$RUN/$role/tmp" KAMAR_DISK="$RUN/$role/disk" \
 		GIT_CONFIG_NOSYSTEM=1 VERIFY_KAMAR_RUN="$RUN" KAMAR_SLICE="$SLICE" ${LINEAR_API:+KAMAR_LINEAR_API="$LINEAR_API"} \
 		"$@"
 }
@@ -153,6 +153,7 @@ cmd_launch() {
 		chrome=""
 	fi
 	mkdir -p "$RUN"/{bin,logs,agent,chrome,tmp} "$RUN"/server/{home,data,brain,tmp} "$RUN"/worker/{home,data,brain,tmp}
+	echo "500G 300G" | tee "$RUN/server/disk" > "$RUN/worker/disk"
 	EVID="$(evidence_dir)"
 	mkdir -p "$EVID"
 	: > "$STATE"
@@ -413,6 +414,39 @@ cmd_worker() { # worker [restart]
 		sleep 0.5
 	done
 	die "kamar worker did not connect in 20 s: see $RUN/logs/worker.log"
+}
+
+role_of() { case "${1:-}" in server | worker) ;; *) die "say which computer: server or worker" ;; esac; }
+
+cmd_disk() { # disk server|worker SIZE LEFT : the made-up disk a computer of the run says it has, such as 147G 12G
+	load
+	role_of "${1:-}"
+	[ $# = 3 ] || die "verify-kamar disk server|worker SIZE LEFT, such as 147G 12G"
+	echo "$2 $3" > "$RUN/$1/disk.new"
+	mv "$RUN/$1/disk.new" "$RUN/$1/disk"
+	echo "the $1's disk is of $2 with $3 left: its kamar looks every 15 s, and the worker says so as it next asks for work, within 25 s"
+}
+
+cmd_gocache() { # gocache server|worker [fill] : what Go's build cache of a computer of the run has, or makes it up first
+	load
+	role_of "${1:-}"
+	local dir="$RUN/$1/home/.cache/go-build" now old
+	if [ "${2:-}" = fill ]; then
+		# kamar asks go where its cache is.
+		ln -sf "$(readlink -f "$(command -v go)")" "$RUN/bin/go"
+		now="$(printf '2%.0s' $(seq 62))" old="$(printf '1%.0s' $(seq 62))"
+		mkdir -p "$dir/0a/0a$old-d" "$dir/0a/0a$now-d" "$dir/7b" "$dir/fuzz/example.com"
+		echo "This directory holds cached build artifacts from the Go build system." > "$dir/README"
+		head -c 40M /dev/zero > "$dir/7b/7b$old-d"
+		head -c 20M /dev/zero > "$dir/0a/0a$old-d/tool"
+		head -c 10M /dev/zero | tee "$dir/7b/7b$now-d" > "$dir/0a/0a$now-d/tool"
+		echo v1 | tee "$dir/7b/7b$old-a" "$dir/7b/7b$now-a" "$dir/7b/notes.txt" > "$dir/fuzz/example.com/input"
+		touch -d "25 hours ago" "$dir/7b/7b$old-d" "$dir/7b/7b$old-a" "$dir/0a/0a$old-d" "$dir/7b/notes.txt" "$dir/fuzz/example.com/input"
+		touch -d "23 hours ago" "$dir/7b/7b$now-d" "$dir/7b/7b$now-a" "$dir/0a/0a$now-d"
+	fi
+	[ -d "$dir" ] || die "the $1 has no build cache of Go: verify-kamar gocache $1 fill"
+	echo "$dir, $(du -sh --apparent-size "$dir" | cut -f1)"
+	(cd "$dir" && find . -mindepth 1 \( -path './??/*' -prune -o -type f \) -printf '%TY-%Tm-%Td %TH:%TM  %y  %P\n' | sort -k4)
 }
 
 cmd_doctor() {
@@ -694,7 +728,7 @@ cmd_cleanup() {
 cmd_help() { sed -n '/^## Helpers/,/^## Gotchas/p' "$SKILL/SKILL.md" | sed '$d'; }
 
 case "${1:-help}" in
-launch | worker | doctor | cli | mcp | browse | shots | readme | log | seed | api | linear | github | automerge | cleanup | help) c="$1"; shift || true; "cmd_$c" "$@" ;;
+launch | worker | disk | gocache | doctor | cli | mcp | browse | shots | readme | log | seed | api | linear | github | automerge | cleanup | help) c="$1"; shift || true; "cmd_$c" "$@" ;;
 mcp-server) shift; cmd_mcp_server "$@" ;;
 *) die "unknown command $1: verify-kamar help" ;;
 esac

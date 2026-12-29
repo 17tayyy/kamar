@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -127,6 +128,9 @@ func installPlugin(ctx context.Context, out io.Writer, configDir string) error {
 	if err := writePlugin(dir); err != nil {
 		return err
 	}
+	if err := rememberProgram(); err != nil {
+		return fmt.Errorf("saying where kamar is, for its plugin: %w", err)
+	}
 	claude := claudeCommand()
 	if claude == "" {
 		fmt.Fprintf(out, "kamar's plugin is in %s. Claude Code's command is not on this computer: in Claude Code, add it with\n"+
@@ -140,7 +144,16 @@ func installPlugin(ctx context.Context, out io.Writer, configDir string) error {
 		if configDir != "" {
 			cmd.Env = proc.WithClaudeConfig(os.Environ(), configDir)
 		}
+		// What it leaves running may keep its output open, and is not waited for: how it ended itself is what counts.
+		cmd.WaitDelay = time.Second
 		b, err := cmd.CombinedOutput()
+		if errors.Is(err, exec.ErrWaitDelay) {
+			err = nil
+		}
+		// Cut, it says nothing.
+		if err != nil && ctx.Err() != nil {
+			return ctx.Err().Error(), ctx.Err()
+		}
 		return strings.TrimSpace(string(b)), err
 	}
 	var markets []struct {
@@ -171,6 +184,9 @@ func installPlugin(ctx context.Context, out io.Writer, configDir string) error {
 	}
 	if msg, err := run("plugin", "update", "kamar@kamar", "--scope", "user"); err != nil && !strings.Contains(msg, "up to date") {
 		fmt.Fprintln(out, "updating kamar's plugin:", msg)
+	}
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return ctx.Err()
 	}
 	fmt.Fprintln(out, "kamar's plugin is in Claude Code: new sessions have kamar's tools, its skills and the brain.")
 	return nil

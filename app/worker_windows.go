@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -16,6 +17,7 @@ import (
 	"github.com/17tayyy/kamar/app/keeper"
 	"github.com/17tayyy/kamar/app/notice"
 	"github.com/17tayyy/kamar/app/workerfile"
+	"github.com/17tayyy/kamar/app/wslkamar"
 )
 
 // The app can have this computer run tasks for kamar: it keeps kamar worker running in WSL, where the user's Claude,
@@ -35,8 +37,8 @@ func workerReady() string {
 	if err := wslCommand("true").Run(); err != nil {
 		return "WSL is not available on this computer"
 	}
-	if err := wslCommand(`test -x "$HOME/.local/bin/kamar"`).Run(); err != nil {
-		return "kamar is not installed in WSL, at ~/.local/bin/kamar"
+	if err := wslCommand(wslkamar.Installed).Run(); err != nil {
+		return "kamar is not installed in WSL"
 	}
 	if err := wslCommand(`command -v claude >/dev/null`).Run(); err != nil {
 		return "Claude Code is not installed in WSL: install it there and sign in with claude"
@@ -62,7 +64,7 @@ mv "$tmp" "$HOME/.local/bin/kamar"`
 // installKamar puts the server's kamar in WSL when it is not there, so that a new computer needs nothing by hand
 // but Claude Code.
 func installKamar(server, token, accessID, accessSecret string) error {
-	if wslCommand(`test -x "$HOME/.local/bin/kamar"`).Run() == nil {
+	if wslCommand(wslkamar.Installed).Run() == nil {
 		return nil
 	}
 	var conf bytes.Buffer
@@ -79,11 +81,25 @@ func installKamar(server, token, accessID, accessSecret string) error {
 	return nil
 }
 
+// readWorkerYAML prints kamar worker's settings in WSL, or nothing when it has none.
+const readWorkerYAML = `f="${XDG_CONFIG_HOME:-$HOME/.config}/kamar/worker.yaml"; [ ! -e "$f" ] || cat "$f"`
+
+// joinedAs is the name WSL joined server with, or nothing when it did not, or cannot be asked.
+func joinedAs(server string) string {
+	cmd := wslCommand(readWorkerYAML)
+	cmd.Stderr = io.Discard
+	out, err := within(cmd, 10*time.Second)
+	if err != nil {
+		return ""
+	}
+	return workerfile.Machine(out, server)
+}
+
 // writeWorkerConfig writes kamar worker's settings in WSL, readable only by the user: the server, this computer's
 // name, token and tasks at once, and the Access service token, keeping what else worker.yaml had, such as memory, and
 // with keepSlots its tasks at once.
 func writeWorkerConfig(server, token, machine string, slots int, keepSlots bool, accessID, accessSecret string) error {
-	old, err := wslCommand(`f="${XDG_CONFIG_HOME:-$HOME/.config}/kamar/worker.yaml"; [ ! -e "$f" ] || cat "$f"`).Output()
+	old, err := wslCommand(readWorkerYAML).Output()
 	if err != nil {
 		return fmt.Errorf("reading kamar worker's settings in WSL: %v", err)
 	}
@@ -123,8 +139,7 @@ func (h wsl) Start() (keeper.Process, error) {
 	if err != nil {
 		return nil, err
 	}
-	// With KAMAR_NOTICE_LINES the worker hands its system notifications to the app, which shows them as Kamar.
-	cmd := wslCommand(`KAMAR_NOTICE_LINES=1 exec "$HOME/.local/bin/kamar" worker`)
+	cmd := wslCommand(wslkamar.Worker)
 	lines := &notice.Writer{W: out, Show: h.show}
 	cmd.Stdout, cmd.Stderr = lines, out
 	if err := cmd.Start(); err != nil {
@@ -134,11 +149,28 @@ func (h wsl) Start() (keeper.Process, error) {
 	return wslProcess{cmd, out}, nil
 }
 
+// Follow runs kamar worker wait, whose wsl.exe keeps WSL on.
+func (wsl) Follow() (keeper.Process, error) { return whileTheAppRuns(wslkamar.Wait) }
+
+func (wsl) Hold() (keeper.Process, error) { return whileTheAppRuns(wslkamar.Hold) }
+
+// whileTheAppRuns starts a line that ends too when its input does, as when the app ends.
+func whileTheAppRuns(line string) (keeper.Process, error) {
+	cmd := wslCommand(line)
+	if _, err := cmd.StdinPipe(); err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	return wslProcess{cmd: cmd}, nil
+}
+
 func (wsl) State() (keeper.Report, error) {
-	return report(`exec "$HOME/.local/bin/kamar" worker state`)
+	return report(wslkamar.State)
 }
 func (wsl) Drain() (keeper.Report, error) {
-	return report(`exec "$HOME/.local/bin/kamar" worker drain`)
+	return report(wslkamar.Drain)
 }
 
 // Terminate stops kamar worker in WSL: with SIGINT, signal 2, when cancel says the user cancels its tasks, as Ctrl-C
@@ -148,7 +180,7 @@ func (wsl) Terminate(cancel bool) error {
 	if cancel {
 		sig = "2"
 	}
-	_, err := within(wslCommand(`pkill -`+sig+` -f "$HOME/.local/bin/kamar worker"; true`), 10*time.Second)
+	_, err := within(wslCommand(wslkamar.Signal(sig)), 10*time.Second)
 	return err
 }
 
@@ -182,7 +214,10 @@ func (tooLong) Timeout() bool   { return true }
 // within runs cmd, and kills it when it takes longer than limit.
 func within(cmd *exec.Cmd, limit time.Duration) ([]byte, error) {
 	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
+	cmd.Stdout = &out
+	if cmd.Stderr == nil {
+		cmd.Stderr = &out
+	}
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
@@ -204,7 +239,9 @@ type wslProcess struct {
 
 func (p wslProcess) Wait() error {
 	err := p.cmd.Wait()
-	p.out.Close()
+	if p.out != nil {
+		p.out.Close()
+	}
 	return err
 }
 

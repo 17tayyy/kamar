@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -91,13 +92,20 @@ func (s signer) sign(who string, data []byte) []byte {
 // releaseFiles are the files of the release tag, as release.yml publishes them, signed by who.
 func releaseFiles(s signer, tag, who string) map[string][]byte {
 	files := map[string][]byte{}
-	sums := "# kamar " + tag + "\n"
 	for _, p := range Platforms {
 		name := "kamar-" + strings.Replace(p, "/", "-", 1)
 		files[name] = []byte(name + " " + tag)
 		if name == ServerBinary() {
 			files[name] = script(tag)
 		}
+	}
+	return signedFiles(s, tag, who, files)
+}
+
+// signedFiles adds to the programs of the release tag their sums, signed by who.
+func signedFiles(s signer, tag, who string, files map[string][]byte) map[string][]byte {
+	sums := "# kamar " + tag + "\n"
+	for _, name := range slices.Sorted(maps.Keys(files)) {
 		h := sha256.Sum256(files[name])
 		sums += hex.EncodeToString(h[:]) + "  " + name + "\n"
 	}
@@ -130,6 +138,23 @@ func newReleaseRig(t *testing.T) (*rig, signer, *Updater) {
 	u := r.updater("v1.0.0")
 	u.trusted = s.trusted
 	return r, s, u
+}
+
+// ServerOfARelease is kamar serve at the release v1.0.0 as install.sh leaves it, with its own kamar alone, for the tests
+// that join a computer to it. mac is the kamar for a Mac of that release and planted, when not empty, what GitHub gives
+// in its place. It also says how many files it downloaded.
+func ServerOfARelease(t *testing.T, mac, planted string) (*Updater, func() int) {
+	t.Helper()
+	r, s, u := newReleaseRig(t)
+	if err := os.RemoveAll(filepath.Join(r.data, "dist")); err != nil {
+		t.Fatal(err)
+	}
+	files := signedFiles(s, "v1.0.0", workflow+"tags/v1.0.0", map[string][]byte{ServerBinary(): script("v1.0.0"), "kamar-darwin-arm64": []byte(mac)})
+	if planted != "" {
+		files["kamar-darwin-arm64"] = []byte(planted)
+	}
+	r.gh.publish(3, "v1.0.0", false, files)
+	return u, r.gh.downloads
 }
 
 func TestInstallsTheNewestSignedRelease(t *testing.T) {
