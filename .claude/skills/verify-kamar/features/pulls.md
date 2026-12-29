@@ -41,7 +41,8 @@ $V mcp add-draft add_task '{"repo":"demo","task":"Say good night","pr":true,"sta
 ```
 
 - The handles: `[data-prs]`; `[data-group=yours|others|working|merged|closed]`; `[data-pr="<task id>"]` or
-  `[data-pr="<owner>/<name>/<n>"]`, with `[data-line]` for its sentence; `[data-bots]`; `[data-review]`; `[data-day]`;
+  `[data-pr="<owner>/<name>/<n>"]`, with `[data-line]` for its sentence and `[data-repo]` for its repository, only where its
+  project has several ([the inbox](./inbox.md) says how to have them); `[data-bots]`; `[data-review]`; `[data-day]`;
   `[data-older]`; `[data-filter-button]`, `[data-filter]` and `[data-unfilter]`; `[data-does=merge|hold|github|link]` in a menu;
   `[data-panel=work] header [aria-haspopup=menu]` for the menu of the panel, with `[data-does=close|reopen]`;
   `[data-work-tab=talk]` and `[data-talk-does=comment|approve|changes]`; `[data-deed=merge|hold|sure]`; `[data-confirm]`;

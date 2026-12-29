@@ -1,6 +1,7 @@
 import { CornerDownLeft, FileQuestion, GitMerge, GitPullRequest, KeyRound, LoaderCircle, PlugZap, RotateCcw, Trash2, Undo2 } from "lucide-react";
 import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { PageBoundary } from "~/components/PageBoundary";
+import { GitHubMark } from "~/components/work/RepoChooser";
 import { stopTask } from "~/components/work/StopTask";
 import { toast } from "~/components/Toast";
 import { duplicateTask } from "~/data/act";
@@ -9,11 +10,11 @@ import { isAuto, type Auto } from "~/data/auto";
 import { goesIn, type Board, type BoardIssue, type BoardWait, type BoardWork, type Placed } from "~/data/board";
 import { setDraft, useDraft } from "~/data/drafts";
 import { backFrom, isNote, tabbed } from "~/data/brainPage";
-import { projectOf, type FrameData } from "~/data/frame";
+import { projectOf, repoName, type FrameData } from "~/data/frame";
 import { isThing } from "~/data/history";
 import { taskOf, type IdeaView, type IssueView } from "~/data/own";
 import { workHere } from "~/data/prs";
-import { codePath, inboxHome, itemOf, logPath, workOf, workPath, type Work } from "~/data/whole";
+import { codePath, inboxHome, itemOf, logPath, pullOf, workOf, workPath, type Work } from "~/data/whole";
 import type { ProposalView } from "~/data/proposals";
 import type { PullQuestion } from "~/data/work";
 import { t } from "~/i18n";
@@ -32,7 +33,7 @@ import { ItemPanel } from "./ItemPanel";
 import { Loading } from "./Loading";
 import { ask, hold, land, surely, type Sure } from "./land";
 import { settle } from "./inboxView";
-import { aside, focus, headline, mainButton as main, plainButton as plain, rise, roomyBody, roomySide, roomyText, splitFoot } from "./look";
+import { aside, focus, headline, mainButton as main, plainButton as plain, rise, roomyBody, roomySide, roomyText, smallButton, splitFoot } from "./look";
 import { NotePanel } from "./NotePanel";
 import { ProjectMark } from "./ProjectMark";
 import { dropWait } from "./waitActions";
@@ -303,7 +304,8 @@ export function WorkPanel({
     },
   });
   // The foot has the merge.
-  const actions = [...(place?.actions?.() ?? []), ...(work ? pullActions(work, !!place) : [])]
+  const ofPlace = place?.actions?.() ?? [];
+  const actions = [...ofPlace, ...(work ? pullActions(work) : []).filter((a) => !ofPlace.some((o) => o.does === a.does))]
     .filter((a) => a.does !== "open" && a.does !== "merge" && a.does !== "leave")
     .map(follows);
   const full = (wide || split) && !phone;
@@ -369,7 +371,7 @@ export function WorkPanel({
       ) : (
         <div className={cn("flex min-h-0 flex-1", now === "session" ? "flex-col" : "overflow-y-auto", full && now !== "session" && roomyBody)} data-work-body="" ref={body}>
           <div className={cn("min-w-0 px-5 pt-1.5 pb-2.5 phone:px-4", now === "session" ? "shrink-0 pb-0" : "flex-1", full && roomyText, rise)} key={id}>
-            <Head title={place?.title} work={work} />
+            <Head phone={phone} projects={frame.projects} title={place?.title} work={work} />
             {tabs.length > 1 && (
               <div className="mt-3.5 mb-4 flex gap-4.5 overflow-x-auto border-app-line border-b [scrollbar-width:none]" ref={strip} role="tablist">
                 {tabs.map((x) => (
@@ -424,6 +426,7 @@ export function WorkPanel({
                 <H3>{t("detail.data")}</H3>
                 <Rail
                   project={named}
+                  projects={frame.projects}
                   state={standing && <State closed={!work.task && work.pull?.state === "closed"} standing={standing} />}
                   waits={waits && <WaitRail board={board} frame={frame} task={waits} />}
                   work={work}
@@ -443,6 +446,7 @@ export function WorkPanel({
               <H3>{t("detail.data")}</H3>
               <Rail
                 project={named}
+                projects={frame.projects}
                 state={standing && <State closed={!work.task && work.pull?.state === "closed"} standing={standing} />}
                 waits={waits && <WaitRail board={board} frame={frame} task={waits} />}
                 work={work}
@@ -496,26 +500,41 @@ function Failed({ path, why }: { path?: string; why: string }) {
   );
 }
 
-function Head({ work, title: named = "" }: { work?: Work; title?: string }) {
+function Head({ work, title: named = "", projects, phone }: { work?: Work; title?: string; projects: FrameData["projects"]; phone: boolean }) {
   const { task, pull } = work ?? {};
+  const on = work && pullOf(work);
   const asks = task && isAsked({ task });
   const title = (task && asks && (task.secret ? t("detail.secretTitle") : (asksOf(task)?.question ?? task.question))) || task?.task || pull?.title || named;
   const since = task?.ended ?? pull?.created;
   return (
     <>
       <h2 className={cn("mb-1.75", headline)}>{unmarked(title)}</h2>
-      <div className="mb-3 flex flex-wrap items-center gap-x-3.25 gap-y-1.5 text-app-mut text-app-sm">
-        {pull && (
-          <span className="flex items-center gap-1.25">
-            <GitPullRequest className="size-3.25" />
-            PR {pull.pull.split("#")[1]}
-          </span>
+      <div className="mb-3 flex items-center gap-3">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3.25 gap-y-1.5 text-app-mut text-app-sm">
+          {on && (
+            <span className="flex min-w-0 max-w-full items-center gap-1.25" data-pull-of="">
+              <GitPullRequest className="size-3.25 shrink-0" />
+              <span className="flex min-w-0">
+                <span className="min-w-0 truncate" data-repo="" title={on.repo}>
+                  {repoName(projects, on.repo)}
+                </span>
+                <span className="shrink-0 whitespace-pre"> · PR {on.number}</span>
+              </span>
+            </span>
+          )}
+          {task?.issue && <Ref card={{ title: "", issue: task.issue, issue_kind: task.issue_kind }} />}
+          {!task && pull && <span>{pull.author}</span>}
+          {task && <MachineOf always machine={task.machine || "server"} />}
+          {task?.state === "running" ? <Clock since={task.started} /> : since && <span>{ago(since)}</span>}
+          {pull && <Lines added={pull.additions} taken={pull.deletions} />}
+        </div>
+        {on?.url && (
+          <a aria-label={t("prs.github")} className={cn(smallButton, "shrink-0", focus)} data-on-github="" href={on.url} rel="noreferrer" target="_blank">
+            <GitHubMark />
+            {/* On a phone what is beside it needs the room. */}
+            {phone ? "GitHub" : t("prs.github")}
+          </a>
         )}
-        {task?.issue && <Ref card={{ title: "", issue: task.issue, issue_kind: task.issue_kind }} />}
-        {!task && pull && <span>{pull.author}</span>}
-        {task && <MachineOf always machine={task.machine || "server"} />}
-        {task?.state === "running" ? <Clock since={task.started} /> : since && <span>{ago(since)}</span>}
-        {pull && <Lines added={pull.additions} taken={pull.deletions} />}
       </div>
     </>
   );

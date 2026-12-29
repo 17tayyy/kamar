@@ -459,7 +459,7 @@ test("one left to go in on its own is under way on the board, out of the inbox, 
   expect(cards("working")).toEqual(["r1", "w1", "w2", "q1", "p1"]);
   expect(card("p1").textContent).toContain("Goes in on its own once its checks end");
   expect(inbox()).toContain("4");
-  expect(await menuOf("p1")).toEqual(["open", "hold", "link"]);
+  expect(await menuOf("p1")).toEqual(["open", "hold", "github", "link"]);
   // In the list it is said beside the title, out of the facts, which have no room for it.
   await click(button("List"));
   expect(card("p1").querySelector("h3")!.nextElementSibling!.textContent).toBe("Goes in on its own once its checks end");
@@ -482,7 +482,7 @@ test("one that waits for its turn is under way on the board, out of the inbox, a
   expect(cards("working")).toEqual(["r1", "w1", "w2", "q1", "p1"]);
   expect(document.querySelector('[data-page="inbox"]')!.textContent).toContain("4");
   expect(card("p1").textContent).toContain(says);
-  expect(await menuOf("p1")).toEqual(["open", "merge", "link"]);
+  expect(await menuOf("p1")).toEqual(["open", "merge", "github", "link"]);
   await click(button("List"));
   expect(card("p1").querySelector("h3")!.nextElementSibling!.textContent).toBe(says);
   // Beside the board its panel names the group it is in, and not that it waits for the user.

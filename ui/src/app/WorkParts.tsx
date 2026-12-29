@@ -33,10 +33,10 @@ import { autoAddress } from "~/data/auto";
 import type { BoardIssue, BoardPull, BoardWork } from "~/data/board";
 import { useData } from "~/data/api";
 import { setDraft, useDraft } from "~/data/drafts";
-import type { FrameData } from "~/data/frame";
+import { repoName, type FrameData } from "~/data/frame";
 import { kindOf, noteWork, openOver } from "~/data/brainPage";
 import { workHere } from "~/data/prs";
-import { issueWork, type Work, type WorkNote, type WorkNotes, type WroteNote } from "~/data/whole";
+import { issueWork, pullOf, type Work, type WorkNote, type WorkNotes, type WroteNote } from "~/data/whole";
 import { type EvidenceFile, type PullQuestion, type PullQuestions, type Risk as BriefRisk, type Round, type TaskView } from "~/data/work";
 import { t, tn, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -927,7 +927,10 @@ function From({ is, of }: { is: "schedule" | "watch"; of: { id: string; name?: s
 
 // Rail is what a work is: under the rest, or at its right on the whole screen.
 // waits is what is changed of one that waits to start, in the place of where it runs.
-export function Rail({ work: { task, pull }, project, state, waits }: { work: Work; project: string; state: ReactNode; waits?: ReactNode }) {
+export function Rail({ work, projects, project, state, waits }: { work: Work; projects: FrameData["projects"]; project: string; state: ReactNode; waits?: ReactNode }) {
+  const { task, pull } = work;
+  const on = pullOf(work);
+  const repo = task?.repo || on?.repo;
   const branch = pull?.head || task?.branch;
   const issue = task?.issue;
   return (
@@ -943,17 +946,24 @@ export function Rail({ work: { task, pull }, project, state, waits }: { work: Wo
       <Datum label={t("detail.project")}>
         <span className="truncate">{project}</span>
       </Datum>
+      {repo && (
+        <Datum label={t("prs.repo")}>
+          <span className="min-w-0 py-1 wrap-anywhere" data-repo="" title={repo}>
+            {repoName(projects, repo)}
+          </span>
+        </Datum>
+      )}
       {issue && (
         <Datum label={t("detail.issue")}>
           <SourceMark kind={sourceOf(issue, task.issue_kind)} />
           <span className="truncate">{issue}</span>
         </Datum>
       )}
-      {pull && (
+      {on && (
         <Datum label="PR">
           <GitPullRequest />
-          <a className={cn("underline decoration-app-line2 underline-offset-3", focus)} href={pull.url} rel="noreferrer" target="_blank">
-            {pull.pull.split("#")[1]}
+          <a className={cn("underline decoration-app-line2 underline-offset-3", focus)} href={on.url} rel="noreferrer" target="_blank">
+            {on.number}
           </a>
         </Datum>
       )}

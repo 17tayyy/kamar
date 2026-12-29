@@ -22,7 +22,7 @@ import { locale, t } from "~/i18n";
 import { navigate, query } from "~/router";
 import { plain as unmarked } from "~/work/fold";
 import { shortRepo } from "~/work/format";
-import { copyAddress, type Action } from "./boardActions";
+import { copyAddress, onGitHub, type Action } from "./boardActions";
 import { isPlace, type Around, type Beside, type Place } from "./beside";
 import { useWatched } from "./useWatched";
 import type { Standing } from "./StateIcon";
@@ -232,7 +232,7 @@ function deleteWork(r: HistoryRow) {
 export function actionsOfRow(r: HistoryRow, day?: string): Action[] {
   const out: Action[] = [];
   const id = idOf(r);
-  if (r.url && (r.type === "work" || r.type === "pull")) out.push({ does: "github", label: "prs.github", run: () => window.open(r.url, "_blank", "noopener") });
+  if (r.url && (r.type === "work" || r.type === "pull")) out.push(onGitHub(r.url));
   if (id) out.push({ does: "link", label: "board.menu.link", run: () => copyAddress(historyAddress({}, { work: id, day: dayOfThing(r, day) })) });
   if (r.type !== "work") return out;
   out.push({ does: "duplicate", label: "history.menu.duplicate", run: () => duplicateTask({ id: r.task!, task: r.title }, false) });

@@ -2,7 +2,7 @@ import { CheckCheck } from "lucide-react";
 import { useMemo } from "react";
 import { closeMenu, contextMenu } from "~/components/work/ContextMenu";
 import { ofProject, type Board, type BoardResolved, type Placed } from "~/data/board";
-import type { FrameData } from "~/data/frame";
+import { repoApart, type FrameData } from "~/data/frame";
 import { workAddress, workOf } from "~/data/whole";
 import { t, tn } from "~/i18n";
 import { projectKey, useStored } from "~/lib/stored";
@@ -19,6 +19,7 @@ import { enters, focus, leaves, rise } from "./look";
 import { ProjectMark } from "./ProjectMark";
 import { StateIcon } from "./StateIcon";
 import { useLeaving } from "./useLeaving";
+import { WithRepo } from "./WithRepo";
 
 const useShown = (data: Board) => {
   const project = useStored(projectKey);
@@ -90,6 +91,8 @@ function Row({ placed, isOpen, places, frame }: RowProps) {
   const work = workOf(placed);
   const title = titleOf(placed);
   const more = moreOf(placed);
+  // The link covers what is in the row, so the whole name of the repository goes on all of it.
+  const repo = placed.column === "waiting" && (placed.card.pull || placed.card.decisions) && repoApart(frame.projects, card.repo) ? card.repo : undefined;
   // It is opened by pressing it.
   const actions = actionsOf(placed, { frame, first: false }).filter((a) => a.does !== "open");
   const at = Math.max(0, places.indexOf(card.project ?? ""));
@@ -99,7 +102,7 @@ function Row({ placed, isOpen, places, frame }: RowProps) {
       className="relative isolate grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-2.5 rounded-app-row bg-(--app-over) px-2.5 py-2 transition-colors duration-150 [--app-over:transparent] hover:[--app-over:var(--app-hov)] has-[[data-title]:focus-visible]:outline-2 has-[[data-title]:focus-visible]:outline-app-on has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-app-on aria-[current=true]:[--app-over:var(--app-sel)] phone:py-3"
       data-card={nameOf(placed)}
       data-kind={placed.column === "waiting" ? placed.card.kind : "failed"}
-      title={hintOf(placed)}
+      title={hintOf(placed) ?? repo}
       {...contextMenu(actions.length ? () => <BoardMenu actions={actions} close={closeMenu} /> : null)}
     >
       <span className="relative mt-0.5" title={card.project}>
@@ -115,7 +118,11 @@ function Row({ placed, isOpen, places, frame }: RowProps) {
             <span data-title="">{title}</span>
           </a>
         </h3>
-        <p className="truncate text-app-mut text-app-sm phone:text-app">{more === title ? whereOf(placed) : more}</p>
+        <p className="text-app-mut text-app-sm phone:text-app">
+          <WithRepo projects={frame.projects} repo={repo}>
+            <span className="truncate">{more === title ? whereOf(placed) : more}</span>
+          </WithRepo>
+        </p>
       </span>
       <span className="pt-px text-app-mut text-app-xs phone:text-app-sm">
         <Ago when={placed.column === "waiting" ? placed.card.since : placed.column === "ended" ? placed.card.ended : undefined} />

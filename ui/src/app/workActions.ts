@@ -6,13 +6,13 @@ import { api, apply, peek } from "~/data/api";
 import { both, oneLess, type Board, type BoardWait } from "~/data/board";
 import { draftOf, send as sendDraft } from "~/data/drafts";
 import type { Change } from "~/data/live";
-import { pullWork, type Work } from "~/data/whole";
+import { pullOf, pullWork, type Work } from "~/data/whole";
 import { drafted, type Decision, type PullQuestion, type PullQuestions, type TaskView, type WaitsTurn } from "~/data/work";
 import { t, type Key } from "~/i18n";
 import { checkState, type Activity } from "~/components/work/PullActivity";
 import { plain as unmarked } from "~/work/fold";
 import { turnText } from "~/work/pull";
-import type { Action, Lacking } from "./boardActions";
+import { onGitHub, type Action, type Lacking } from "./boardActions";
 import { close, reopen, revert, type Sure, type Target } from "./land";
 
 export type Deed = "start" | "tell" | "stop" | "answer" | "secret" | "without" | "merge" | "hold" | "changes" | "publish" | "resume" | "anew" | "leave" | "drop";
@@ -228,13 +228,13 @@ export function targetOf(work: Work): Target {
   };
 }
 
-// pullActions are what the menu of a work has for its pull request, besides what can be done from its foot. One that its
-// page does not list has no other way to GitHub.
-export function pullActions({ pull, task }: Work, listed = true): Action[] {
-  if (!pull) return [];
+// pullActions are what the menu of a work has for its pull request, besides what can be done from its foot.
+export function pullActions(work: Work): Action[] {
+  const { pull, task } = work;
+  const url = pullOf(work)?.url;
+  const out: Action[] = url ? [onGitHub(url)] : [];
+  if (!pull) return out;
   const on = { pull: pull.pull, title: pull.title };
-  const out: Action[] = [];
-  if (!listed && pull.url) out.push({ does: "github", label: "prs.github", run: () => window.open(pull.url, "_blank", "noopener") });
   const busy = task && ["running", "stopping", "queued"].includes(task.state);
   if ((pull.state === "open" || pull.state === "draft") && !busy) out.push({ does: "close", label: "prs.closeIt", run: () => close(on) });
   if (pull.state === "closed") out.push({ does: "reopen", label: "prs.reopen", run: () => reopen(on) });

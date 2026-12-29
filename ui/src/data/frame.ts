@@ -54,6 +54,14 @@ export interface FrameAccount {
 // projectOf is the name of the project a repository is in, or its own when it is in none.
 export const projectOf = (projects: FrameData["projects"], repo: string) => projects.find((p) => p.repos.includes(repo))?.name || shortRepo(repo);
 
+const known = (projects: FrameData["projects"]) => projects.flatMap((p) => p.repos);
+
+// repoName is a repository in short, with its owner only where another of them has the same name.
+export const repoName = (projects: FrameData["projects"], repo: string) => (known(projects).some((r) => r !== repo && shortRepo(r) === shortRepo(repo)) ? repo : shortRepo(repo));
+
+// repoApart is that name where its project does not say it already, as the only one it has.
+export const repoApart = (projects: FrameData["projects"], repo = "") => (repo && projects.find((p) => p.repos.includes(repo))?.repos.length !== 1 ? repoName(projects, repo) : "");
+
 const hour = 3_600_000;
 export const fiveHours = 5 * hour;
 export const week = 7 * 24 * hour;
