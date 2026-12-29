@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/17tayyy/kamar/app/words"
+	"github.com/17tayyy/kamar/app/wslkamar"
 )
 
 // Choice is an item of the menu: how long the pause lasts and what becomes of the work under way, with the arguments of
@@ -71,5 +72,5 @@ func line(command, machine string, args []string) string {
 	for i, w := range words {
 		words[i] = "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"
 	}
-	return `exec "$HOME/.local/bin/kamar" ` + strings.Join(words, " ")
+	return wslkamar.Run + strings.Join(words, " ")
 }

@@ -18,16 +18,22 @@ func TestTheMenuPausesThisComputerEachWayAndResumesIt(t *testing.T) {
 		t.Skip("the lines are for a shell, in WSL")
 	}
 	home := t.TempDir()
-	bin := filepath.Join(home, ".local", "bin")
-	if err := os.MkdirAll(bin, 0o755); err != nil {
-		t.Fatal(err)
+	// kamar is where it said it is, in a folder that is not on the PATH.
+	bin, state := filepath.Join(home, "my tools"), filepath.Join(home, ".local", "state", "kamar")
+	for _, dir := range []string{bin, state} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := os.WriteFile(filepath.Join(bin, "kamar"), []byte("#!/bin/sh\nprintf '%s|' \"$@\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(state, "program"), []byte(filepath.Join(bin, "kamar")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	run := func(line string) string {
 		cmd := exec.Command("sh", "-c", line)
-		cmd.Env = []string{"HOME=" + home, "PATH=" + os.Getenv("PATH")}
+		cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%s: %v %s", line, err, out)

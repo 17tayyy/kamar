@@ -1,7 +1,12 @@
 # With Codex, OpenCode or Cursor
 
-Claude Code takes kamar from its plugin (`kamar plugin install`). For another agent, used on its own or inside
-an app that runs it, one command writes kamar into that agent's user configuration:
+Claude Code takes kamar from its plugin (`kamar plugin install`). The plugin runs the kamar that installed it, or
+that ran `kamar worker` last, in whatever folder it is, which kamar keeps in `~/.local/state/kamar/program`;
+else the one on your `PATH`, or in `~/.local/bin`. It also puts that kamar's folder at the end of the `PATH` of
+each session's commands.
+
+For another agent, used on its own or inside an app that runs it, one command writes kamar into that agent's
+user configuration:
 
 ```sh
 kamar setup --agent codex      # or opencode, or cursor

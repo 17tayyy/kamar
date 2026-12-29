@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -410,19 +409,13 @@ func main() {
 	menu.AddSeparator()
 	menu.Add(lang.Say(words.Quit)).OnClick(func(*application.Context) {
 		go func() {
-			n, err := hands.Tasks()
-			if err == nil && n == 0 {
+			message, button := hands.Quitting(lang)
+			if message == "" {
 				quit(app, 20*time.Second)
 				return
 			}
-			message, cancel := lang.Say(words.QuitUnknown), lang.Say(words.QuitAnyway)
-			if err == nil && n == 1 {
-				message, cancel = lang.Say(words.QuitOne), lang.Say(words.CancelOne)
-			} else if err == nil {
-				message, cancel = lang.Say(words.QuitMany, "n", strconv.Itoa(n)), lang.Say(words.CancelMany)
-			}
 			d := app.Dialog.Question().SetTitle(lang.Say(words.Quit)).SetMessage(message)
-			d.AddButton(cancel).OnClick(func() { quit(app, 20*time.Second) })
+			d.AddButton(button).OnClick(func() { quit(app, 20*time.Second) })
 			d.SetDefaultButton(d.AddButton(lang.Say(words.Stay)).SetAsCancel())
 			d.Show()
 		}()

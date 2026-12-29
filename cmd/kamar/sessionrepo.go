@@ -112,6 +112,21 @@ func secretsFile(session string) string {
 	return filepath.Join(secretsDir(), "secrets-"+sessionIDChars.ReplaceAllString(session, "")+".sh")
 }
 
+// givePath has the commands a Claude Code session runs find this kamar, as kamar's skills and its MCP server ask it to
+// run kamar watch and kamar note: its folder goes last on their PATH, unless it is there already.
+func givePath() error {
+	envFile := os.Getenv("CLAUDE_ENV_FILE")
+	if envFile == "" {
+		return nil
+	}
+	exe, err := programPath()
+	if err != nil {
+		return err
+	}
+	dir := shellQuote(filepath.Dir(exe))
+	return appendLine(envFile, `case ":$PATH:" in *:`+dir+`:*) ;; *) export PATH="$PATH":`+dir+` ;; esac`)
+}
+
 // giveSecrets writes a session's secrets where only the user can read them and has Claude Code's shell load them
 // before each command, through the file CLAUDE_ENV_FILE names; it drops the files of sessions gone for two days.
 func giveSecrets(session string, secrets map[string]string) error {
@@ -146,12 +161,16 @@ func giveSecrets(session string, secrets map[string]string) error {
 	if err := os.WriteFile(path, []byte(b.String()), 0o600); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(envFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	return appendLine(envFile, fmt.Sprintf("[ -r %[1]s ] && . %[1]s", shellQuote(path)))
+}
+
+func appendLine(path, line string) error {
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	_, err = fmt.Fprintf(f, "[ -r %[1]s ] && . %[1]s\n", shellQuote(path))
+	_, err = fmt.Fprintln(f, line)
 	return err
 }
 
@@ -322,9 +341,13 @@ func describeRepos(dir string, repos []folderRepo) string {
 		}
 	}
 	if len(secrets) > 0 {
+		kamar := "kamar"
+		if exe, err := programPath(); err == nil {
+			kamar = shellQuote(exe)
+		}
 		fmt.Fprintf(&b, "Secrets kamar keeps for them (%s) are not in your environment: run a command that needs them as "+
-			"`eval \"$(\"$HOME/.local/bin/kamar\" secrets env <folder>)\" && <command>`, which loads them without showing them. "+
-			"Never print, echo or log their values. ", strings.Join(secrets, "; "))
+			"`eval \"$(%s secrets env <folder>)\" && <command>`, which loads them without showing them. "+
+			"Never print, echo or log their values. ", strings.Join(secrets, "; "), kamar)
 	}
 	b.WriteString("When you need a secret a repository lacks, ask the user to add it in kamar's app or with " +
 		"`kamar secrets set` in a terminal, never in this conversation.\n")

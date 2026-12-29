@@ -3,10 +3,13 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -24,8 +27,9 @@ func TestKamarCarriesItsPluginForClaudeCode(t *testing.T) {
 	for file, want := range map[string]string{
 		".claude-plugin/marketplace.json":      `"source": "./kamar"`,
 		"kamar/.claude-plugin/plugin.json":     `-abc1234"`,
-		"kamar/hooks/hooks.json":               `$HOME/.local/bin/kamar\" hook session-start`,
-		"kamar/.mcp.json":                      `${HOME}/.local/bin/kamar`,
+		"kamar/hooks/hooks.json":               `"sh \"${CLAUDE_PLUGIN_ROOT}/hooks/kamar.sh\" hook session-start"`,
+		"kamar/.mcp.json":                      `"${CLAUDE_PLUGIN_ROOT}/hooks/kamar.sh"`,
+		"kamar/hooks/kamar.sh":                 `exec "$k" "$@"`,
 		"kamar/skills/strange/SKILL.md":        "name: strange",
 		"kamar/skills/maintain-brain/SKILL.md": "maintain-brain",
 	} {
@@ -127,6 +131,182 @@ func TestThePluginRunsTheFileHookOnEveryToolThatTouchesAFile(t *testing.T) {
 		return
 	}
 	t.Fatal("the plugin has no pre-tool-use hook")
+}
+
+// What the hooks, the MCP server and the mod run finds kamar in any folder, and none of them names one of its own.
+func TestThePluginFindsKamarWhereverItIs(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh here")
+	}
+	hooks := filepath.Join("..", "..", "plugin", "hooks")
+	mod, err := os.ReadFile(filepath.Join(hooks, "mod.tsx"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inMod := regexp.MustCompile(`(?m)^export const KAMAR =\n  '([^'\\]+)'$`).FindSubmatch(mod)
+	if inMod == nil {
+		t.Fatal("mod.tsx has no KAMAR")
+	}
+	install := func(dir string) string {
+		t.Helper()
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, "kamar")
+		if err := os.WriteFile(path, []byte("#!/bin/sh\necho \"$0:$*\"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	for name, run := range map[string][]string{
+		"kamar.sh": {filepath.Join(hooks, "kamar.sh")},
+		"mod.tsx":  {"-c", string(inMod[1]), "kamar"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home, onPath, state := t.TempDir(), t.TempDir(), t.TempDir()
+			said := func(env ...string) string {
+				t.Helper()
+				cmd := exec.Command(sh, append(slices.Clone(run), "hook", "a b")...)
+				cmd.Env = append([]string{"HOME=" + home, "PATH=" + onPath + ":/usr/bin:/bin"}, env...)
+				out, _ := cmd.CombinedOutput()
+				return strings.TrimSpace(string(out))
+			}
+			byDefault := install(filepath.Join(home, ".local", "bin"))
+			if got := said(); got != byDefault+":hook a b" {
+				t.Errorf("with kamar in ~/.local/bin alone, it runs %q", got)
+			}
+			inPath := install(onPath)
+			if got := said(); got != inPath+":hook a b" {
+				t.Errorf("with kamar on the PATH, it runs %q", got)
+			}
+			elsewhere := install(filepath.Join(t.TempDir(), "my tools"))
+			for _, file := range []string{filepath.Join(home, ".local", "state", "kamar", "program"), filepath.Join(state, "kamar", "program")} {
+				if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(file, []byte(elsewhere+"\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := said(); got != elsewhere+":hook a b" {
+				t.Errorf("with kamar where it said it is, it runs %q", got)
+			}
+			if got := said("XDG_STATE_HOME=" + state); got != elsewhere+":hook a b" {
+				t.Errorf("with XDG_STATE_HOME, it runs %q", got)
+			}
+			if err := os.Remove(elsewhere); err != nil {
+				t.Fatal(err)
+			}
+			if got := said(); got != inPath+":hook a b" {
+				t.Errorf("with the kamar that said where it is gone, it runs %q", got)
+			}
+		})
+	}
+	for _, file := range []string{"hooks.json", "mod.tsx", filepath.Join("..", ".mcp.json")} {
+		data, err := os.ReadFile(filepath.Join(hooks, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := strings.Count(string(data), ".local/bin/kamar"); file != "mod.tsx" && n > 0 || n > 1 {
+			t.Errorf("%s names the folder of kamar", file)
+		}
+	}
+}
+
+func TestInstallingThePluginSaysWhereKamarIs(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_STATE_HOME", "")
+	t.Setenv("KAMAR_DATA", filepath.Join(home, "data"))
+	t.Setenv("PATH", t.TempDir())
+	for _, k := range []string{"KAMAR_EVIDENCE", "KAMAR_WORKTREE", "KAMAR_TASK"} {
+		t.Setenv(k, "")
+	}
+	if _, err := execute(t, "plugin", "install"); err != nil {
+		t.Fatal(err)
+	}
+	exe, err := programPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(home, ".local", "state", "kamar", "program")
+	if got, err := os.ReadFile(file); err != nil || strings.TrimSpace(string(got)) != exe {
+		t.Errorf("program = %q %v, want %s", got, err, exe)
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KAMAR_TASK", "t1")
+	if _, err := execute(t, "plugin", "install"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(file); err == nil {
+		t.Error("the kamar a task runs says it is the user's")
+	}
+}
+
+// Claude Code may leave something running with its output open, as it ends: how it ended says whether it did what it was
+// asked.
+func TestThePluginInstallsWhateverClaudeCodeLeavesRunning(t *testing.T) {
+	for name, c := range map[string]struct {
+		// markets are those Claude Code has, install how it ends installing the plugin, and leaves the commands, as a
+		// pattern of the shell, that leave something running.
+		markets, install, leaves string
+		asked                    []string
+		says, fails              string
+	}{
+		"a first time": {
+			markets: "[]", install: "exit 0", leaves: "*",
+			asked: []string{"marketplace list", "marketplace add", "install", "update"},
+			says:  "kamar's plugin is in Claude Code",
+		},
+		"with a marketplace of kamar's in another folder": {
+			markets: `[{"name":"kamar","path":"/opt/kamar"}]`, install: "exit 0", leaves: "*list*",
+			asked: []string{"marketplace list", "marketplace update", "install", "update"},
+			says:  "Claude Code takes kamar's plugin from /opt/kamar already",
+		},
+		"when it fails": {
+			markets: "[]", install: "echo no such plugin; exit 1", leaves: "*install*",
+			asked: []string{"marketplace list", "marketplace add", "install"},
+			fails: "installing kamar's plugin: no such plugin",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newJoinWorld(t)
+			left := filepath.Join(w.home, "left")
+			w.command("claude", `case "$*" in `+c.leaves+`) /bin/sleep 60 & echo $! >>'`+left+`' ;; esac
+case "$*" in *list*) echo '`+c.markets+`' ;; "plugin install"*) `+c.install+` ;; esac`)
+			t.Cleanup(func() {
+				b, _ := os.ReadFile(left)
+				for _, f := range strings.Fields(string(b)) {
+					if pid, err := strconv.Atoi(f); err == nil {
+						_ = endWorker(pid)
+					}
+				}
+			})
+			out, err := execute(t, "plugin", "install")
+			if said := fmt.Sprint(err); c.fails == "" && err != nil || c.fails != "" && said != c.fails {
+				t.Errorf("installing = %v, want %q", err, c.fails)
+			}
+			if !strings.Contains(out, c.says) || strings.Contains(out, "updating kamar's") {
+				t.Errorf("installing says\n%s", out)
+			}
+			var asked []string
+			for line := range strings.Lines(w.asked()) {
+				words := strings.Fields(line)
+				if n := 3; len(words) >= n {
+					if words[2] == "marketplace" {
+						n = 4
+					}
+					asked = append(asked, strings.Join(words[2:n], " "))
+				}
+			}
+			if !slices.Equal(asked, c.asked) {
+				t.Errorf("Claude Code was asked %q, want %q", asked, c.asked)
+			}
+		})
+	}
 }
 
 // The skills that hand work to kamar name only tools it serves, and define-issue all those of ideas and issues.

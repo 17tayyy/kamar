@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
 )
 
@@ -100,7 +101,7 @@ func (u *Updater) withClient(ctx context.Context, c *Candidate, get func(github.
 	var err error
 	for try := 0; try < 2; try++ {
 		var client github.Client
-		client, err = u.client(ctx, c.repo)
+		client, err = u.client(ctx, c.repo, c.files != nil)
 		if err != nil {
 			return err
 		}
@@ -113,10 +114,14 @@ func (u *Updater) withClient(ctx context.Context, c *Candidate, get func(github.
 	return err
 }
 
-// client asks for a client that reaches r, with the channel the settings leave out said.
-func (u *Updater) client(ctx context.Context, r github.Repo) (github.Client, error) {
+// client asks for a client that reaches r, with the channel the settings leave out said, or that of the releases when it
+// is for one.
+func (u *Updater) client(ctx context.Context, r github.Repo, release bool) (github.Client, error) {
 	s := u.Settings()
 	s.Channel = u.Channel()
+	if release {
+		s.Channel = config.UpdateReleases
+	}
 	return u.Client(ctx, s, r)
 }
 

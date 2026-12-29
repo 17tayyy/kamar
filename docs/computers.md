@@ -9,6 +9,23 @@ click on it on the board or with `set_machine`: a task that runs stops and goes 
 one that waits has its next round there. On another computer a new agent goes on from the task's published
 branch, or from the beginning when nothing of it is published.
 
+## Connect one with a command
+
+The command that Settings, Computers gives does it all at once, on Linux, WSL or macOS: it brings the kamar for
+that system, in `~/.local/bin` or in `KAMAR_INSTALL_DIR`, with its plugin for Claude Code, connects the
+computer and leaves `kamar worker` running as a service, `kamar-worker.service` of your systemd or
+`dev.kamar.worker` of launchd; where it cannot, it says the command that starts it.
+
+Only one `kamar worker` runs on a computer at a time: the desktop app leaves the one that already runs in WSL,
+keeps WSL on while it does, and starts its own once that one ends. Without the app, Windows turns WSL off, and
+the service with it, soon after its last window closes. *Use this computer for work*, in the app, proposes the
+name WSL joined with; it connects the computer again, so it stops the one that runs, whose tasks go on with the
+new connection. So does joining again with a command.
+
+A server that runs a release has the kamar of every system: it downloads the others from that same release,
+whose signature it checks, the first time one is needed, into `releases/` of its data folder. When it cannot,
+it says why, and your computers of that system stay on the kamar they have.
+
 ## A task for any computer
 
 A task can also be for any computer: the first in the order of Settings, Computers that is on, has a free slot

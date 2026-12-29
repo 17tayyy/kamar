@@ -192,6 +192,8 @@ export interface WorkerState {
   hostname: string;
   running: boolean;
   problem?: string;
+  // alone says that one the app did not start runs there, as a service: the app does not stop it.
+  alone?: boolean;
   tasks?: number;
   updating?: boolean;
   updateWaits?: number;

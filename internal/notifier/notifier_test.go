@@ -34,7 +34,7 @@ func TestWSLHandsTheNoticeToWindows(t *testing.T) {
 		t.Errorf("WSLENV is %q", got)
 	}
 	t.Setenv("WSL_DISTRO_NAME", "Ubuntu")
-	if !inWSL() {
+	if !InWSL() {
 		t.Error("WSL_DISTRO_NAME set and not in WSL")
 	}
 }

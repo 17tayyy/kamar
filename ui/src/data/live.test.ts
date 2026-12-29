@@ -112,6 +112,24 @@ test("a failure keeps what was shown, says why and tries again", async () => {
   expect(live.get("/status")).toEqual({ data: { running: [] } });
 });
 
+test("a failure that repeats draws nothing again, and who waits for the answer hears of it", async () => {
+  const answers: Record<string, unknown> = { "/status": new Error("down") };
+  const { live, asked } = kamar(answers);
+  const changed = vi.fn();
+  live.watch("/status", 2_000, changed);
+  await vi.advanceTimersByTimeAsync(0);
+  const failed = live.get("/status");
+  expect(failed).toEqual({ error: "down" });
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(asked("/status")).toBe(6);
+  expect(live.get("/status")).toBe(failed);
+  expect(changed).toHaveBeenCalledTimes(6);
+
+  answers["/status"] = new Error("gone");
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(live.get("/status")).toEqual({ error: "gone" });
+});
+
 test("what is shown is what kamar answered only with nothing of the user's over it", async () => {
   const { live } = kamar({ "/issue": { why: "old" }, "/board": {} });
   live.watch("/issue", 2_000, () => {});

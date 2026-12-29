@@ -73,6 +73,12 @@ type Server struct {
 	Slots int
 	// Update, when set, says what version runs and how kamar's updates of itself went.
 	Update func() upgrade.Status
+	// Program, when set, finds the kamar of this version for a system kamar's server does not run on; without it, only
+	// the dist folder has them.
+	Program func(ctx context.Context, platform string) (string, error)
+	// HasProgram, set with Program, says whether that kamar is here already, and BringProgram has it brought meanwhile.
+	HasProgram   func(platform string) bool
+	BringProgram func(platform string)
 	// Memory, when set, says how the server holds the processes of its tasks to a memory limit.
 	Memory func() MemoryState
 	// Disk, when set, is the disk the server's kamar keeps its data on, or nil when it cannot tell.

@@ -590,13 +590,20 @@ func (s *Server) holdOutdated(device, version, platform string, updates bool, bu
 	return now.Sub(since) < hold || busy <= 0, nil
 }
 
-// outdated says whether a computer that runs version of kamar on platform could run the server's instead.
+// outdated says whether a computer that runs version of kamar on platform could run the server's instead. When the
+// server has yet to bring that one from its release, it does so meanwhile, and the computer updates once it is here.
 func (s *Server) outdated(version, platform string) bool {
 	version = strings.TrimSpace(version)
 	if s.Version == "" || s.Version == "dev" || version == "" || version == "dev" || version == s.Version {
 		return false
 	}
-	return slices.Contains(s.platforms(), platform)
+	if slices.Contains(s.platforms(), platform) {
+		return true
+	}
+	if s.BringProgram != nil {
+		s.BringProgram(platform)
+	}
+	return false
 }
 
 func (s *Server) now() time.Time {
@@ -1393,9 +1400,12 @@ func writePrivate(path string, data []byte) error {
 const platform = runtime.GOOS + "/" + runtime.GOARCH
 
 // workerBinary gives a computer the kamar for its platform, this kamar's own program when it runs the same one: kamar
-// on Linux serves it to kamar in WSL, and kamar for macOS from its dist folder, so that none needs updating by hand.
+// on Linux serves it to kamar in WSL, and kamar for macOS from its dist folder or its release, so that none needs updating
+// by hand.
 func (s *Server) workerBinary(w http.ResponseWriter, r *http.Request) {
-	s.serveKamar(w, r.URL.Query().Get("platform"))
+	if status, err := s.serveKamar(w, r); err != nil {
+		fail(w, status, err)
+	}
 }
 
 // workGitHub is a fresh GitHub token for the repository of a task the computer that asks runs, which it asks for

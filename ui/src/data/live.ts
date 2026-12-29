@@ -192,7 +192,10 @@ export class Live {
       this.applied = this.applied.filter((a) => a.settled === undefined || [...this.lists.values()].some((l) => l.seen >= 0 && l.seen < a.settled!));
     } catch (e) {
       list.stale = true;
-      this.set(list, { data: list.state.data, error: (e as Error).message, status: (e as { status?: number }).status });
+      const { data, error, status } = list.state;
+      const failed: Loaded = { data, error: (e as Error).message, status: (e as { status?: number }).status };
+      // With no connection each list fails the same every pace: the same state draws nothing again.
+      this.set(list, failed.error === error && failed.status === status ? list.state : failed);
     }
     list.loading = false;
     if (list.stale) this.plan(path, list);

@@ -88,3 +88,21 @@ func TestABrokenWorkerYAMLIsNotWrittenOver(t *testing.T) {
 		t.Error("it merged into a worker.yaml that is a list")
 	}
 }
+
+// Joined from a terminal, the app does not know its name: proposing another would add a second computer to the list.
+func TestTheNameThisComputerJoinedWithIsThatOfItsServer(t *testing.T) {
+	joined, err := Merge(nil, Connection{Server: "https://kamar.example.com/", Machine: "laptop", Token: "kamar_t", Slots: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct{ data, server, want string }{
+		"its server":                {string(joined), "https://Kamar.example.com", "laptop"},
+		"another server":            {string(joined), "https://other.example.com", ""},
+		"no worker.yaml":            {"", "https://kamar.example.com", ""},
+		"a worker.yaml not to read": {"server: [", "https://kamar.example.com", ""},
+	} {
+		if got := Machine([]byte(c.data), c.server); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
