@@ -22,6 +22,7 @@ import (
 	"github.com/17tayyy/kamar/internal/access"
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/disk"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
@@ -175,6 +176,8 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		Ready bool `json:"ready"`
 		// Memory is how it holds its tasks to a memory limit; an older kamar does not say.
 		Memory *MemoryState `json:"memory"`
+		// Disk is the disk its kamar keeps its data on; an older kamar does not say.
+		Disk *disk.Space `json:"disk"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -204,6 +207,12 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		memory = string(data)
 	}
 	if changed, err := s.Store.SetMachineMemory(d.ID, memory); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	} else if changed {
+		s.Hub.Publish(Event{Type: "changed"})
+	}
+	if changed, err := s.keepDisk(d.ID, in.Disk); err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	} else if changed {
@@ -1081,6 +1090,8 @@ type machineView struct {
 	// it runs tasks, when they say anything.
 	Memory   *MemoryState           `json:"memory,omitempty"`
 	Settings *store.MachineSettings `json:"settings,omitempty"`
+	// Disk is its disk as it last said, none when it did not say.
+	Disk *diskView `json:"disk,omitempty"`
 	// GoingBack says that what Settings said was forgotten and the computer has yet to say how it runs by its own file:
 	// what is not in Settings is still what was forgotten.
 	GoingBack bool `json:"going_back,omitempty"`
@@ -1137,7 +1148,8 @@ func (s *Server) machines(w http.ResponseWriter, r *http.Request) {
 
 // machineNow is one of the user's computers as it is now, without its tasks, for the device that asks.
 func (s *Server) machineNow(m store.Machine, asks store.Device, now time.Time) machineView {
-	v := machineView{Name: m.Name, Slots: m.Slots, Online: m.Online(now), Updating: m.UpdatingNow(now), Worker: m.Worker(), This: m.Device == asks.ID}
+	v := machineView{Name: m.Name, Slots: m.Slots, Online: m.Online(now), Updating: m.UpdatingNow(now), Worker: m.Worker(), This: m.Device == asks.ID,
+		Disk: diskViewOf(diskSaid(m.Disk))}
 	if !m.Seen.IsZero() {
 		seen := m.Seen
 		v.Seen = &seen

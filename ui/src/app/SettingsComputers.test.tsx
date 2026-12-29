@@ -455,6 +455,31 @@ test("one that is off, one paused, one with an old kamar and one only for sessio
   expect(all("[data-on]:disabled").map((b) => b.dataset.on)).toEqual(["attic", "old"]);
 });
 
+test("each computer and the server say the room left on their disk, and little of it stands out", async () => {
+  const gb = 1024 ** 3;
+  now.computers.server.disk = { total: 147 * gb, free: 34.9 * gb };
+  now.computers.machines = [
+    computerDouble("desk", { disk: { total: 147 * gb, free: 12.4 * gb, low: true } }),
+    computerDouble("shed", { disk: { total: 4 * gb, free: 0.2 * gb, low: true } }),
+    computerDouble("attic", { online: false, disk: { total: 2000 * gb, free: 19 * gb, low: true } }),
+    computerDouble("old"),
+  ];
+  await open("/?settings=computers");
+  // A figure stays with its unit.
+  const words = (name: string, at: string) => $(row(name) + " " + at)!.textContent!.replace(/(\d)\u00a0GB/g, "$1 GB");
+  expect($(row("server") + " [data-says=disk]")!.textContent).toContain("34\u00a0GB");
+  expect(words("server", "[data-says=disk]")).toBe("Free on its disk: 34 GB of 147 GB");
+  expect($(row("server") + " [data-problem=disk]")).toBeNull();
+  const low = (name: string) => words("computer-" + name, "[data-problem=disk]");
+  expect(low("desk")).toContain("Little room on its disk: 12 GB of 147 GB");
+  expect(low("desk")).toContain("Go's build cache");
+  expect(low("shed")).toContain("less than 1 GB of 4 GB");
+  expect(low("attic")).toBe("Little room on its disk, the last it said: 19 GB of 2,000 GB");
+  // One with an older kamar says nothing of its disk, and the rest is the same.
+  expect(says("computer-old")).not.toContain("disk");
+  expect(says("computer-old")).toContain("Doing nothing now");
+});
+
 test("one that is off says as its own only what is not set here, which counts once it is on", async () => {
   const off = (name: string, settings?: ComputersNow["machines"][number]["settings"], going_back?: boolean) => computerDouble(name, { online: false, settings, going_back });
   now.computers.machines = [

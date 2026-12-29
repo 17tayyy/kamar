@@ -5,7 +5,7 @@ import { Select } from "~/components/work/Select";
 import { api } from "~/data/api";
 import { memoryOK, pauseEnds, runsAs, serverPlace, takesOf, takesWork, type ComputerNow, type ComputersNow, type Doing, type Lasts, type ServerNow } from "~/data/computers";
 import type { SettingNow } from "~/data/settingsWindow";
-import type { MemoryState, Place } from "~/data/work";
+import type { DiskNow, MemoryState, Place } from "~/data/work";
 import { locale, t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { ago, at } from "~/work/format";
@@ -68,6 +68,26 @@ function MemoryProblem({ memory, who }: { memory?: MemoryState; who: string }) {
   );
 }
 
+const gb = 1024 ** 3;
+
+// Disk is the room left on a computer's disk, which stands out when it is little; off says it is the last it said.
+function Disk({ disk, off }: { disk?: DiskNow; off?: boolean }) {
+  if (!disk) return null;
+  const whole = (n: number) => n.toLocaleString(locale);
+  const free = disk.free < gb ? t("set.m.disk.under") : t("set.m.disk.gb", { n: whole(Math.floor(disk.free / gb)) });
+  const words = t(`set.m.disk${disk.low ? ".low" : ""}${off ? ".last" : ""}`, { free, total: t("set.m.disk.gb", { n: whole(Math.round(disk.total / gb)) }) });
+  if (!disk.low) return <Says name="disk">{words}</Says>;
+  return (
+    <div className="mt-2.5 flex gap-2 rounded-app-row bg-app-amber-soft px-3 py-2.5 text-app-sm phone:text-app" data-problem="disk" role="note">
+      <TriangleAlert className="mt-0.5 size-4 shrink-0 text-app-amber" />
+      <div className="min-w-0 flex-1">
+        <p className="wrap-anywhere font-medium text-app-amber">{words}</p>
+        {!off && <p className="text-app-fg2">{t("set.m.disk.cleans")}</p>}
+      </div>
+    </div>
+  );
+}
+
 function Server({ s }: { s: ServerNow }) {
   return (
     <Line
@@ -77,6 +97,7 @@ function Server({ s }: { s: ServerNow }) {
         <>
           <Busy doing={s.doing} waiting={s.waiting} />
           <Says>{t("set.m.slots.server.says")}</Says>
+          {!s.disk?.low && <Disk disk={s.disk} />}
           <MemoryProblem memory={s.memory} who={t("set.a.server")} />
         </>
       }
@@ -87,7 +108,9 @@ function Server({ s }: { s: ServerNow }) {
           <Mark tone="good">{t("set.m.always")}</Mark>
         </>
       }
-    />
+    >
+      {s.disk?.low && <Disk disk={s.disk} />}
+    </Line>
   );
 }
 
@@ -255,6 +278,7 @@ function Computer({ m, here, needsAccess }: { m: ComputerNow; here?: Here; needs
           {works ? <Busy doing={m.doing} waiting={m.waiting} /> : <Says name="sessions">{[t("set.m.sessions"), seen].filter(Boolean).join(" · ")}</Says>}
           {works && !m.online && <Says name="last">{[seen, ...lastSaid(m)].filter(Boolean).join(". ")}</Says>}
           {here?.state?.enabled && <ThisDoes here={here} online={m.online} />}
+          {!m.disk?.low && <Disk disk={m.disk} off={!m.online} />}
         </>
       }
       title={
@@ -267,6 +291,7 @@ function Computer({ m, here, needsAccess }: { m: ComputerNow; here?: Here; needs
       }
     >
       {works && <Runs m={m} />}
+      {m.disk?.low && <Disk disk={m.disk} off={!m.online} />}
       <MemoryProblem memory={m.memory} who={m.name} />
       {here && !here.state?.enabled && (
         <div className="mt-2.5">

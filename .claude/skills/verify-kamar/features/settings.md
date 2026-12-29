@@ -28,6 +28,9 @@ saved alone.
   problem; where what is new goes, the order, the repositories of each and what waits for one that is off; connecting another,
   removing one with Undo and going back to its own file; and folded, the memory of the server and the fine tuning. One that is
   off says as its own only what is not set there, and what is set there counts once it is on.
+- `settings-disk`: in each computer and the server, the room left on the disk of kamar's data folder, `disk` in the answer, in whole
+  GB; under 20 GB or 15% of it, whichever is less, it stands out (`[data-problem=disk]`, with `low`), and kamar there removes from Go's
+  build cache what was not used for over a day, once an hour at most. One with a kamar of before says nothing of it.
 - `settings-runs`: `POST /api/machines/settings` changes only what comes of `slots` and `memory`: what Settings say nothing of goes
   by the computer's own file, `own_slots` or `own_memory` in the answer. An empty `memory` is no limit. After
   `/machines/settings/forget`, `going_back` says that the computer has yet to answer how it runs by that file: a few seconds when
@@ -202,6 +205,21 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. `$NEW
   'click=[data-row=place-server] [data-do=up]' sleep=400 shot=order 'click=[data-row=computer-verify-worker] [data-do=remove]' sleep=200
   shot=removing 'click=[data-do=remove-now]' sleep=300 shot=removed sleep=6000`. Before the last step, `$V api GET /settings/window |
   jq '.computers | {machines, places}'` has 2 at once with `own_memory`, and the server first.
+- **The disk, with room and with little.** With the worker, `EVID` from the run's state file, and a made-up disk and cache: `$V disk worker 147G 60G`, `$V disk server
+  500G 300G`, `$V gocache worker fill | tee $EVID/gocache-before.txt` and, 40 seconds later, `VK_SIZE=1440x900 $V browse
+  settings-disk-room $NEW 'goto=/pulls?settings=computers' 'expect=[data-row=computer-verify-worker] [data-says=disk]::60 GB of 147 GB'
+  'expect=[data-row=server] [data-says=disk]::300 GB of 500 GB' sleep=400 shot=room`. Then `$V disk worker 147G 12G` with the window
+  open: `VK_SIZE=1440x900 $V browse settings-disk-low $NEW 'goto=/pulls?settings=computers' 'wait=[data-row=computer-verify-worker]
+  [data-problem=disk]' 'expect=[data-row=computer-verify-worker] [data-problem=disk]::12 GB of 147 GB' sleep=400 shot=low`. `$V
+  gocache worker | tee $EVID/gocache-after.txt` has lost the three pieces of 25 hours ago, one of them a folder, and keeps those of 23
+  hours, `notes.txt` and `fuzz/`; and `grep "little room" $RUN/logs/worker.log` says once that it freed 60.0 MB. `$V gocache worker
+  fill` again and a minute more: nothing goes until the hour is over, also after `$V worker restart`. The server does the same with
+  `server` in the place of `worker`, in `$RUN/logs/server.log`. In Spanish, with `VK_LOCALE=es-ES`, and with `VK_SIZE=390x844
+  VK_TOUCH=1`: the note takes the whole row, and no figure is parted from its GB. A minute after the worker is stopped, its row says
+  "the last it said". With a worker of a kamar from before, built with `-X main.release=dev` for it not to update itself, its row
+  has neither `[data-says=disk]` nor `[data-problem=disk]`.
+- **A disk that barely moves.** With `curl -sN -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$PORT/api/events"` open in another
+  terminal, `$V disk worker 147G 60.4G` and, half a minute later, `60.8G` send no `changed`; `57G` sends one.
 - **Connections.** With `launch --linear`: `'goto=/pulls?settings=connections' 'wait=[data-connection=linear]' shot=connections
   'click=[data-connection=linear]' 'click=[data-row=key-linear] [data-do=write]' 'fill=[data-row=key-linear] input::<the key of the
   local Linear>' 'click=[data-row=key-linear] [data-save]' sleep=800 shot=linear 'click=[data-row=key-linear] [data-do=remove]'
@@ -273,5 +291,8 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. `$NEW
   its `worker.yaml` deleted and `$V worker`, and keeps what was set here by its name.
 - A bad `memory` in `worker.yaml` keeps the worker from starting: the look of its problem goes with `answer=/settings/window::<file>`,
   the real answer with `{"limit":"6G","problem":{"kind":"manager","user":"ada"}}` as the `memory` of the computer.
+- The disk of each computer of a run is made up, in `$RUN/<server or worker>/disk`, which its kamar reads through `KAMAR_DISK`; without
+  that file it says nothing of its disk, as a kamar of before. The hour between two cleanings is kept in `go-cache-cleaned`, in its
+  data folder: remove it to clean again.
 - `expect` does not read what a field says: look at it in the screenshot or ask `$V api`.
 - The frame asks for the window ahead of time, once, after the page: it is there before the gear is pressed.

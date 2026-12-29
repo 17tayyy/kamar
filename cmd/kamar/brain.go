@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -170,6 +171,8 @@ type brainSync struct {
 	client remote.Client
 	dir    string
 	say    func(string)
+	// write is os.WriteFile, unless a test says otherwise.
+	write func(name string, data []byte, perm os.FileMode) error
 }
 
 // pulled is what a pull did: how many files it brought down, the conflicts, which changed on both sides and stay as they
@@ -193,6 +196,17 @@ func (b brainSync) pull(ctx context.Context, st *brainState) (did pulled, err er
 		knew := st.Cursor
 		st.Knew = &knew
 	}
+	// The notes that are empty here come back before any index is written again, which would leave them out.
+	back, left, err := b.refill(ctx, st)
+	defer func() {
+		for _, rel := range back {
+			b.sayBack(st, rel)
+		}
+	}()
+	if err != nil {
+		return did, err
+	}
+	shelvesOf(back, shelves)
 	for {
 		page, err := b.client.BrainChanges(ctx, st.Cursor)
 		if err != nil {
@@ -235,9 +249,13 @@ func (b brainSync) pull(ctx context.Context, st *brainState) (did pulled, err er
 			case here == c.Sha:
 				st.Files[c.Path] = c.Sha
 			case c.Sha == known:
-			case here == known:
+			case here == known || rerr == nil && emptied(known, local):
 				if err := b.take(st, c); err != nil {
 					return did, err
+				}
+				if here != known {
+					back = append(back, c.Path)
+					delete(left, c.Path)
 				}
 				did.applied++
 				if _, archived := memory.ShelfOf(c.Path); memory.IsNote(c.Path) && !archived {
@@ -284,10 +302,8 @@ func (b brainSync) pull(ctx context.Context, st *brainState) (did pulled, err er
 		st.Cursor = page.Cursor
 		if !page.More {
 			// The notes that came down may leave a shelf's index behind, as one written by hand or by an older kamar.
-			for _, folder := range slices.Sorted(maps.Keys(shelves)) {
-				if err := brain.Reindex(filepath.Join(b.dir, filepath.FromSlash(folder))); err != nil {
-					return did, err
-				}
+			if err := b.reindex(shelves, left); err != nil {
+				return did, err
 			}
 			st.Knew = nil
 			return did, nil
@@ -368,7 +384,7 @@ func (b brainSync) dropArchived(rel string) error {
 	if text == "" {
 		return os.Remove(index)
 	}
-	return os.WriteFile(index, []byte(text), 0o644)
+	return b.replace(index, []byte(text))
 }
 
 // likeAnother says whether the new file at to is more like another note that went from here than like the one that was
@@ -405,10 +421,127 @@ func (b brainSync) take(st *brainState, c remote.BrainChange) error {
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(full, c.Content, 0o644); err != nil {
+	if err := b.replace(full, c.Content); err != nil {
 		return err
 	}
 	st.Files[c.Path] = c.Sha
+	return nil
+}
+
+// replace writes a file of the brain apart, and puts it in the place of the one there was only once it is whole, so that
+// a full disk leaves that one as it was. What is half written starts with a dot, which no sync takes.
+func (b brainSync) replace(full string, data []byte) error {
+	// A link stays one, and the file it leads to changes.
+	if real, err := filepath.EvalSymlinks(full); err == nil {
+		full = real
+	}
+	mode := os.FileMode(0o644)
+	if info, err := os.Stat(full); err == nil {
+		mode = info.Mode().Perm()
+	}
+	write := b.write
+	if write == nil {
+		write = os.WriteFile
+	}
+	apart := filepath.Join(filepath.Dir(full), "."+filepath.Base(full)+".new")
+	_ = os.Remove(apart)
+	err := write(apart, data, mode)
+	if err == nil {
+		err = os.Rename(apart, full)
+	}
+	if err != nil {
+		_ = os.Remove(apart)
+	}
+	return err
+}
+
+// emptied says whether a file that had text at the version both sides had, known, has none here now, as a disk that
+// filled up while it was written leaves it.
+func emptied(known string, local []byte) bool {
+	return known != "" && known != store.Sha(nil) && len(bytes.TrimSpace(local)) == 0
+}
+
+// refill brings down again kamar's copy of each file that had text and is empty here, for it not to go up empty nor
+// leave its shelf's index. It returns those that came back, and those left empty, which kamar has no copy of to give.
+func (b brainSync) refill(ctx context.Context, st *brainState) (back []string, left map[string]bool, err error) {
+	left = map[string]bool{}
+	for _, rel := range slices.Sorted(maps.Keys(st.Files)) {
+		if !syncedFile(rel) {
+			continue
+		}
+		full := filepath.Join(b.dir, filepath.FromSlash(rel))
+		local, err := os.ReadFile(full)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return back, nil, err
+		}
+		known := st.Files[rel]
+		if !emptied(known, local) || store.Sha(local) == known {
+			continue
+		}
+		was, err := b.client.BrainVersion(ctx, rel, known)
+		if err != nil {
+			return back, nil, fmt.Errorf("%s had text and is empty here, and kamar's does not come down: %w", rel, err)
+		}
+		// What someone wrote in it while kamar's was on its way stays, and one deleted meanwhile stays deleted.
+		if local, err = os.ReadFile(full); err != nil || !emptied(known, local) {
+			continue
+		}
+		if store.Sha(was) != known {
+			left[rel] = true
+			continue
+		}
+		if len(bytes.TrimSpace(was)) == 0 {
+			continue
+		}
+		if err := b.replace(full, was); err != nil {
+			return back, nil, fmt.Errorf("%s had text and is empty here, and kamar's cannot be written: %w", rel, err)
+		}
+		back = append(back, rel)
+	}
+	return back, left, nil
+}
+
+// sayBack says what became of a file that had text and was empty here.
+func (b brainSync) sayBack(st *brainState, rel string) {
+	if st.Files[rel] == "" {
+		b.say(fmt.Sprintf("%s had text and was empty here, and it is gone from kamar: it goes from here too", rel))
+		return
+	}
+	b.say(fmt.Sprintf("%s had text and was empty here: it did not go up, and kamar's came down again", rel))
+}
+
+// shelvesOf adds to shelves the one of each note in notes that its index lists.
+func shelvesOf(notes []string, shelves map[string]bool) {
+	for _, rel := range notes {
+		if _, archived := memory.ShelfOf(rel); memory.IsNote(rel) && !archived {
+			shelves[path.Dir(rel)] = true
+		}
+	}
+}
+
+// waits says whether the index of a folder stays as it is because one of its notes is left empty here: written again
+// without that note, it would lose the note on every computer.
+func waits(folder string, left map[string]bool) bool {
+	for rel := range left {
+		if memory.IsNote(rel) && path.Dir(rel) == folder {
+			return true
+		}
+	}
+	return false
+}
+
+// reindex writes again the index of each of the shelves, but those that wait for a note left empty.
+func (b brainSync) reindex(shelves, left map[string]bool) error {
+	for _, folder := range slices.Sorted(maps.Keys(shelves)) {
+		if waits(folder, left) {
+			continue
+		}
+		if err := brain.Reindex(filepath.Join(b.dir, filepath.FromSlash(folder))); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -428,13 +561,26 @@ func (b brainSync) keepAside(rel string, content []byte) error {
 
 // push sends up what changed here since the last sync: new and changed files over the version both last had, and
 // files gone here as removed. Notes kept local, files that look like they hold a secret, and files too large for the
-// server, stay here.
+// server, stay here, and one that lost its text comes down again.
 func (b brainSync) push(ctx context.Context, st *brainState) (sent int, err error) {
 	if st.TooLarge == nil {
 		st.TooLarge = map[string]string{}
 	}
-	if err := b.reindexChanged(st); err != nil {
+	back, left, err := b.refill(ctx, st)
+	for _, rel := range back {
+		b.sayBack(st, rel)
+	}
+	if err != nil {
 		return 0, err
+	}
+	for _, rel := range slices.Sorted(maps.Keys(left)) {
+		b.say(fmt.Sprintf("%s had text and is empty here: neither it nor its shelf's index goes up, and kamar has no copy of it to bring down", rel))
+	}
+	if err := b.reindexChanged(st, back, left); err != nil {
+		return 0, err
+	}
+	stays := func(rel string) bool {
+		return left[rel] || path.Base(rel) == memory.Index && waits(path.Dir(rel), left)
 	}
 	var uploads []remote.BrainUpload
 	seen := map[string]bool{}
@@ -458,6 +604,9 @@ func (b brainSync) push(ctx context.Context, st *brainState) (sent int, err erro
 			return err
 		}
 		seen[rel] = true
+		if stays(rel) {
+			return nil
+		}
 		if local, _ := note.KeptLocal(data); local {
 			return nil
 		}
@@ -486,7 +635,7 @@ func (b brainSync) push(ctx context.Context, st *brainState) (sent int, err erro
 		}
 	}
 	for rel, sha := range st.Files {
-		if !seen[rel] && sha != "" && syncedFile(rel) {
+		if !seen[rel] && sha != "" && syncedFile(rel) && !stays(rel) {
 			uploads = append(uploads, remote.BrainUpload{Path: rel, Base: sha, Removed: true})
 		}
 	}
@@ -524,13 +673,15 @@ func (b brainSync) push(ctx context.Context, st *brainState) (sent int, err erro
 }
 
 // reindexChanged writes again the index of each shelf where a note changed here since the last sync, as one Claude
-// Code's memory wrote, or one deleted or moved by hand, before it goes up.
-func (b brainSync) reindexChanged(st *brainState) error {
+// Code's memory wrote, or one deleted or moved by hand, before it goes up, and of each one with a note in back, which was
+// empty and has its text again. Those in left are still empty, and their shelves wait.
+func (b brainSync) reindexChanged(st *brainState, back []string, left map[string]bool) error {
 	folders, err := brain.Folders(b.dir)
 	if err != nil {
 		return err
 	}
 	shelves := map[string]bool{}
+	shelvesOf(back, shelves)
 	seen := map[string]bool{}
 	for _, folder := range folders {
 		paths, err := filepath.Glob(filepath.Join(b.dir, folder, "*.md"))
@@ -557,12 +708,7 @@ func (b brainSync) reindexChanged(st *brainState) error {
 			shelves[path.Dir(rel)] = true
 		}
 	}
-	for _, folder := range slices.Sorted(maps.Keys(shelves)) {
-		if err := brain.Reindex(filepath.Join(b.dir, filepath.FromSlash(folder))); err != nil {
-			return err
-		}
-	}
-	return nil
+	return b.reindex(shelves, left)
 }
 
 // tooLarge keeps a file the server takes no copy of on this computer, and says so once for each version of it.
@@ -588,7 +734,8 @@ func newBrainCmd() *cobra.Command {
 			"copy, a folder of notes Claude Code reads (~/.wong, or WONG_BRAIN, or --dir). A file that changed on\n" +
 			"both sides stays as it is here and goes up, and kamar's copy is kept aside in kamar's state folder, and\n" +
 			"in kamar's history of the file. But a note you corrected on kamar, or had it forget, that had changed\n" +
-			"here before this computer knew stays as kamar has it, and the copy kept aside is this computer's. It\n" +
+			"here before this computer knew stays as kamar has it, and the copy kept aside is this computer's. A file\n" +
+			"that had text and is empty here, as a full disk leaves one, does not go up: kamar's comes down again. It\n" +
 			"reaches the server as kamar worker does, with this computer's connection.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {

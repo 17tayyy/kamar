@@ -1,5 +1,5 @@
 import type { SectionNow } from "./settingsWindow";
-import type { Accounts, KnownAccount, Machine, MemoryState, Place } from "./work";
+import type { Accounts, DiskNow, KnownAccount, Machine, MemoryState, Place } from "./work";
 
 // What Claude accounts and Computers show, in the answer of the settings. internal/api/settings_computers.go says what each
 // field is. The computer with no name is kamar's server.
@@ -20,6 +20,7 @@ export interface ServerNow {
   doing: Doing[];
   waiting: number;
   memory: MemoryState;
+  disk?: DiskNow;
   accounts?: Accounts;
 }
 

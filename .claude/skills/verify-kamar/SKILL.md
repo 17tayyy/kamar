@@ -297,6 +297,9 @@ The guard compares, from before launch to cleanup, the names, sizes and modifica
   also a local Linear that kamar serve takes labeled issues from, and with `--github` a local GitHub it works with.
 - `verify-kamar worker` connects and starts a kamar worker, `verify-worker`, to it; `verify-kamar worker restart` stops
   it and starts it again.
+- `verify-kamar disk server|worker <size> <left>` changes the made-up disk that computer says it has, 500G with 300G left at
+  launch; `verify-kamar gocache server|worker [fill]` lists its Go build cache, or makes up one with old and new pieces
+  (features/settings.md).
 - `verify-kamar doctor` says whether the instance is worth driving.
 - `verify-kamar browse <journey> <step>...` drives the web over CDP and records it.
 - `verify-kamar shots [--list] [--only <pattern>] [--as before]` takes every screen of the new app, or those of the

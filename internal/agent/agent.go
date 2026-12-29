@@ -551,7 +551,7 @@ func DependencyCaches(dir string) []string {
 	if err != nil {
 		return nil
 	}
-	goMod := goEnv(dir, "GOMODCACHE")
+	goMod := GoEnv(dir, "GOMODCACHE")
 	if goMod == "" {
 		gopath := filepath.Join(home, "go")
 		if p := filepath.SplitList(os.Getenv("GOPATH")); len(p) > 0 && p[0] != "" {
@@ -670,15 +670,15 @@ func goRoot(dir string) string {
 	if root := filepath.Dir(filepath.Dir(bin)); isRoot(root) {
 		return root
 	}
-	if root := goEnv(dir, "GOROOT"); isRoot(root) {
+	if root := GoEnv(dir, "GOROOT"); isRoot(root) {
 		return root
 	}
 	return ""
 }
 
-// goEnv is the variable as the environment has it, or else what go env says of it in dir, which also holds what go
+// GoEnv is the variable as the environment has it, or else what go env says of it in dir, which also holds what go
 // env -w set.
-func goEnv(dir, name string) string {
+func GoEnv(dir, name string) string {
 	if v := os.Getenv(name); v != "" {
 		return v
 	}

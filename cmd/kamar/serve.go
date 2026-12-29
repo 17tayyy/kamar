@@ -236,6 +236,8 @@ func newServeCmd() *cobra.Command {
 				mem.set(cmd.Context(), limit)
 			}
 			apps.Memory = mem.state
+			room := &diskRoom{data: k.data, say: say, changed: func() { apps.Hub.Publish(api.Event{Type: "changed"}) }}
+			apps.Disk = room.shown
 			auto := &queue.Autostart{Store: k.store, Settings: func() config.Autostart { return cfg.Get().Autostart }, Pause: w.Pause,
 				Agents: max(agents, 1), Say: say, Machine: func() string { return cfg.Get().Machine }, IssueTask: apps.IssueTask, HasRepo: apps.HasRepo,
 				Overlaps: func(id string) []factory.Overlap { return k.overlaps(id, watch.OverlapsAtStart) }}
@@ -261,6 +263,7 @@ func newServeCmd() *cobra.Command {
 			defer stop()
 			next.stopWhenTold(stop)
 			go mem.keep(ctx, func() string { return cfg.Get().Memory })
+			go room.keep(ctx)
 			say(fmt.Sprintf("serving the queue with up to %d agents at once, committing as %s <%s>; Ctrl-C stops it",
 				max(agents, 1), f.Identity.Name, f.Identity.Email))
 			say(fmt.Sprintf("kamar's settings live in %s: the apps change them, and so can you by hand", cfg.Path()))
