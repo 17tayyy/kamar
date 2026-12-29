@@ -1,10 +1,10 @@
-import { ChevronDown, Ellipsis, Pencil, PlugZap, Plus, Search as SearchIcon, Settings, Timer, TriangleAlert, WifiOff, X } from "lucide-react";
-import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronDown, Ellipsis, Image, Pencil, PlugZap, Plus, Search as SearchIcon, Settings, Timer, TriangleAlert, WifiOff, X } from "lucide-react";
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { KamarMark } from "~/components/KamarMark";
 import { Lost } from "~/components/Lost";
 import { PageBoundary } from "~/components/PageBoundary";
 import { Toaster } from "~/components/Toast";
-import { ContextMenuHost } from "~/components/work/ContextMenu";
+import { contextMenu, ContextMenuHost } from "~/components/work/ContextMenu";
 import { MoveTask } from "~/components/work/MoveTask";
 import { StopTask } from "~/components/work/StopTask";
 import { again, often, seldom, useConnected, useSignedOut } from "~/data/api";
@@ -25,6 +25,7 @@ import { link, moved as movedTo, navigate, query, useAddress, useHash, usePath, 
 import { page as reloadPage } from "~/version";
 import { plain as unmarked } from "~/work/fold";
 import { usePhone } from "~/work/phone";
+import { askLogo } from "./askLogo";
 import { Choose } from "./Choose";
 import { Idea } from "./Idea";
 import { KamarNotices, noticesIn } from "./KamarNotices";
@@ -35,11 +36,12 @@ import { addressOf } from "./boardActions";
 import { keyOf, useIsOpen } from "./BoardCard";
 import { badge, focus, iconButton, mainButton, menu, notices, popRow, rise, row, touchButton } from "./look";
 import { LandSure } from "./LandSure";
+import { LogoWindow } from "./LogoWindow";
 import { appPages, tabs, type AppPage, type Whole } from "./pages";
 import { useNote, type Writing } from "./noting";
 import { accountName, Plan, Ring } from "./Plan";
 import { Pill } from "./Pill";
-import { ProjectMark } from "./ProjectMark";
+import { Logos, ProjectMark } from "./ProjectMark";
 import { Search } from "./Search";
 import { openSettings } from "./settingsNav";
 import { SettingsWindow } from "./SettingsWindow";
@@ -54,6 +56,22 @@ import { tabNamed } from "./WorkParts";
 const empty: FrameData = { projects: [], waiting: 0, pulls: 0, computers: [], accounts: [] };
 // homeOf is the page something is written beside, where it goes.
 const homeOf = (what: Writing) => (what === "teach" ? brainHome : boardHome);
+
+// projectMenu is what can be done with a project of the list.
+const projectMenu = (name: string) => (close: () => void) => (
+  <button
+    className="whitespace-nowrap"
+    data-does="logo"
+    onClick={() => {
+      close();
+      askLogo(name);
+    }}
+    role="menuitem"
+    type="button"
+  >
+    <Image size={14} /> {t("logo.change")}
+  </button>
+);
 
 type Pop = "" | "plan" | "alerts" | "more" | "projects";
 
@@ -230,7 +248,15 @@ function Bar({ frame, waiting, works, pages, path, project, pop, setPop, onSearc
           <span className="min-w-0 flex-1 truncate">{t("frame.all")}</span>
         </button>
         {frame.projects.map((p, i) => (
-          <button aria-pressed={project === p.name} className={cn(row, focus)} data-project={p.name} key={p.name} onClick={() => store(projectKey, p.name)} type="button">
+          <button
+            aria-pressed={project === p.name}
+            className={cn(row, focus)}
+            data-project={p.name}
+            key={p.name}
+            onClick={() => store(projectKey, p.name)}
+            type="button"
+            {...contextMenu(projectMenu(p.name))}
+          >
             <ProjectMark at={i} name={p.name} />
             <span className="min-w-0 flex-1 truncate">{p.name}</span>
             <Running n={p.running} />
@@ -453,6 +479,7 @@ function Projects({ frame, project, setPop }: Pick<Parts, "frame" | "project" | 
             setPop("");
           }}
           type="button"
+          {...contextMenu(name ? projectMenu(name) : null)}
         >
           <ProjectMark at={i - 1} name={name} />
           <span className="min-w-0 flex-1 truncate">{name || t("frame.all")}</span>
@@ -512,7 +539,22 @@ function Popped({ label, phone, wide, children }: { label: string; phone: boolea
 
 // NewShell is the frame of the app: the bar, or on a phone the top and the tabs, around one page. All it draws
 // comes in one answer, and it stays while the pages change. away says kamar did not answer as the app opened.
-export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?: boolean }) {
+export function NewShell(props: ShellProps) {
+  const projects = useKept<FrameData>("/frame", often).data?.projects;
+  const logos = useMemo(() => Object.fromEntries((projects ?? []).map((p) => [p.name, p.logo])), [projects]);
+  return (
+    <Logos.Provider value={logos}>
+      <Shell {...props} />
+    </Logos.Provider>
+  );
+}
+
+interface ShellProps {
+  pages?: AppPage[];
+  away?: boolean;
+}
+
+function Shell({ pages = appPages, away }: ShellProps) {
   // On the page itself, as the menus and the windows are drawn out of the frame.
   useLayoutEffect(() => {
     document.documentElement.dataset.app = "new";
@@ -705,6 +747,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
       {settings && <SettingsWindow at={settings} phone={phone} />}
       <Search onClose={() => setSearching(false)} open={searching} pages={pages} phone={phone} projects={frame.projects} />
       <Choose phone={phone} />
+      <LogoWindow phone={phone} projects={frame.projects} />
       <StopTask />
       <LandSure />
       <Sure />

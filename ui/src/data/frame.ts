@@ -5,6 +5,8 @@ export interface FrameProject {
   name: string;
   repos: string[];
   running: number;
+  // logo is the id of its image, missing for its initial.
+  logo?: string;
   // linear says its ideas and issues go in Linear, and not in kamar.
   linear?: boolean;
 }

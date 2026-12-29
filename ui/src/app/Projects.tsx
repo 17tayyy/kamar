@@ -15,6 +15,7 @@ import { Loading } from "./Loading";
 import { focus, plainButton } from "./look";
 import { Checks } from "./ProjectChecks";
 import { Keys } from "./ProjectKeys";
+import { askLogo } from "./askLogo";
 import { ProjectMark } from "./ProjectMark";
 import { Proposal } from "./ProjectProposal";
 import { Remove, Rest } from "./ProjectRest";
@@ -181,6 +182,10 @@ function Project({ data, project, r, seek }: { data: SettingsData; project: Proj
       <Work data={data} r={r} />
       <Part title={t("set.p.whole")}>
         <SetLine id="name" label={t("set.p.name")} says={<Says>{t("set.p.nameSays")}</Says>}>
+          <button className={cn(plainButton, focus)} data-deed="logo" onClick={() => askLogo(project.name)} type="button">
+            <ProjectMark at={projects.indexOf(project)} name={project.name} />
+            {t("logo.change")}
+          </button>
           <Written
             className="w-52"
             label={t("set.p.name")}

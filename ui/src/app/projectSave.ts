@@ -1,7 +1,9 @@
 import { toast } from "~/components/Toast";
 import { act, undoable } from "~/data/act";
 import { api, ApiError, apply } from "~/data/api";
+import { base64 } from "~/data/files";
 import type { Change } from "~/data/live";
+import { mostLogo, onDrawing, onLogo } from "~/data/logos";
 import {
   gateOf,
   onAdded,
@@ -113,3 +115,16 @@ export async function renameProject(name: string, rename: string) {
   if (!took && chosen && ["", rename].includes(stored(projectKey))) store(projectKey, name);
   return took;
 }
+
+// pickLogo has a project told by the logo of its repositories, by one Claude drew or by its initial.
+export const pickLogo = (project: string, from: "repo" | "drawn" | "letter", logo?: string) =>
+  send("logo " + project, "/settings/logo", { project, pick: from === "drawn" ? logo : from }, onLogo(project, from, logo), t("logo.change"));
+
+export async function uploadLogo(project: string, file: File) {
+  if (file.size > mostLogo) return refused(t("set.p.no.logo_big"), file.name);
+  const data = await base64(file).catch(() => "");
+  if (!data) return refused(t("set.p.no.logo_type"), file.name);
+  await act(() => told("/settings/logo", { project, data }), { sub: file.name });
+}
+
+export const drawLogos = (project: string, wish: string) => act(() => told("/settings/logo/draw", { project, wish }), { change: onDrawing(project, wish), sub: t("logo.draw") });

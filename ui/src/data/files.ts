@@ -30,7 +30,7 @@ export function nameOf(file: { name: string; type: string }, taken: string[]): s
   }
 }
 
-function base64(file: Blob): Promise<string> {
+export function base64(file: Blob): Promise<string> {
   return new Promise((done, failed) => {
     const reader = new FileReader();
     reader.onload = () => done(String(reader.result).replace(/^[^,]*,?/, ""));

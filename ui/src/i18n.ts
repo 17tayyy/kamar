@@ -8,6 +8,7 @@ import { en as autoEn, es as autoEs } from "./strings/auto";
 import { en as historyEn, es as historyEs } from "./strings/history";
 import { en as inboxEn, es as inboxEs } from "./strings/inbox";
 import { en as knowsEn, es as knowsEs } from "./strings/knows";
+import { en as logoEn, es as logoEs } from "./strings/logo";
 import { en as ownEn, es as ownEs } from "./strings/own";
 import { en as performanceEn, es as performanceEs } from "./strings/performance";
 import { en as perfEn, es as perfEs } from "./strings/perf";
@@ -25,6 +26,7 @@ const en = {
   ...connectionsEn,
   ...boardEn,
   ...ownEn,
+  ...logoEn,
   ...detailEn,
   ...frameEn,
   ...autoEn,
@@ -86,6 +88,7 @@ const es: Record<Key, string> = {
   ...connectionsEs,
   ...boardEs,
   ...ownEs,
+  ...logoEs,
   ...detailEs,
   ...frameEs,
   ...autoEs,
