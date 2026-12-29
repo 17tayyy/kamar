@@ -116,7 +116,9 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
   a main note with ten to forty that link to it and among themselves, and one link in seven to another subject; then nine large
   subjects with almost half of the links across; then links at random; and then the links of a real brain. Whole, in light, dark
   and on a phone, the notes make groups with clear room around each and
-  its main note named, no name is over another or cut by the edge, and those with no links make no ring.
+  its main note named, no name is over another or cut by the edge, and those with no links make no ring. The same with
+  `"click=[data-project=demo]"` after seeing it whole, whose groups are near each other and not scattered as among all the others, and
+  with all of them again.
 - **The room of the graph.** At `1440x900`, `"goto=/brain?work=note:<path>" "wait=[data-graph-side=beside] canvas[data-graph-ready]" "click=[data-graph-all]"
   "wait=[data-graph-side=whole]" sleep=900 shot=whole`: it fills the room as when coming in by `/brain`, and is not a tall column. With the large
   brain, which takes several turns to lay out, a `shot` before that press has the note in the middle, and so has the first press on
