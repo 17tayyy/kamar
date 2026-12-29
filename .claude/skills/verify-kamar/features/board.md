@@ -103,6 +103,9 @@ Preconditions:
   it stays paused.
 - **The server with no room.** `$V disk server 500G 5G` and a task with `"machine":"server"` wait the same, with «kamar's server»
   in the notice, and the web goes on. `$V disk server 500G 300G` starts it.
+- **The server and a worker on one disk.** `ln -sfn $RUN/server/disk $RUN/worker/disk` and `$V disk server 500G 5G`: within a minute
+  there is one `[data-notice^="no_room:"]`, of «kamar's server and verify-worker», and the webhook got one POST. The next `$V disk
+  worker` parts them again.
 - **The phone.** With `VK_SIZE=390x844 VK_TOUCH=1`: `$ON shot=list "longpress=[data-board-column=issues] [data-card]"
   "wait=[data-does=move]" shot=menu press=Escape "click=[data-board-view=columns]" "wait=[data-board=columns]" sleep=400
   "swipe=[data-board=columns]::left" sleep=600 shot=columns`.
