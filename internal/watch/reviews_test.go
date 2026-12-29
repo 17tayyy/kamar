@@ -23,7 +23,7 @@ type asked struct {
 	number                         int
 	author, head, sha, base, state string
 	draft                          bool
-	updated                        time.Time
+	updated, merged                time.Time
 }
 
 // reviewWorld is a world whose GitHub has the pull requests and checks a test gives it, and fails the test on whatever
@@ -52,9 +52,13 @@ func newReviewWorld(t *testing.T) *reviewWorld {
 			var out []string
 			// As GitHub does, the most recently updated first: kamar stops reading at the first older than it asked for.
 			for _, p := range slices.SortedStableFunc(slices.Values(w.pulls), func(a, b *asked) int { return b.updated.Compare(a.updated) }) {
+				merged := "null"
+				if !p.merged.IsZero() {
+					merged = fmt.Sprintf("%q", p.merged.Format(time.RFC3339))
+				}
 				out = append(out, fmt.Sprintf(`{"number":%d,"title":"Pull %d","body":"Closes #3","user":{"login":%q},"state":%q,"draft":%v,`+
-					`"head":{"ref":%q,"sha":%q},"base":{"ref":%q,"sha":%q},"html_url":"u","created_at":%q,"updated_at":%q}`, p.number, p.number, p.author,
-					p.state, p.draft, p.head, p.sha, p.base, w.base, w.updated.UTC().Add(time.Duration(p.number)*time.Second).Format(time.RFC3339), p.updated.Format(time.RFC3339)))
+					`"head":{"ref":%q,"sha":%q},"base":{"ref":%q,"sha":%q},"html_url":"u","created_at":%q,"updated_at":%q,"merged_at":%s}`, p.number, p.number, p.author,
+					p.state, p.draft, p.head, p.sha, p.base, w.base, w.updated.UTC().Add(time.Duration(p.number)*time.Second).Format(time.RFC3339), p.updated.Format(time.RFC3339), merged))
 			}
 			fmt.Fprintf(rw, "[%s]", strings.Join(out, ","))
 		case slices.ContainsFunc(w.pulls, func(p *asked) bool { return strings.HasSuffix(path, fmt.Sprint("/pulls/", p.number)) }):
@@ -518,10 +522,10 @@ func TestTheWatcherGoesOnWhileAReviewRuns(t *testing.T) {
 	if p, err := w.store.GetPull("acme/api", 9); err != nil || !p.Pull.Open() {
 		t.Errorf("another pull request is not followed meanwhile: %+v, %v", p, err)
 	}
-	w.pulls[1].state, w.pulls[1].updated = "closed", w.now
+	w.pulls[1].state, w.pulls[1].updated, w.pulls[1].merged = "closed", w.now, w.now
 	w.pass(time.Minute)
-	if p, err := w.store.GetPull("acme/api", 9); err != nil || p.Pull.Open() {
-		t.Errorf("another pull request ended and kamar did not see it: %+v, %v", p, err)
+	if p, err := w.store.GetPull("acme/api", 9); err != nil || p.Pull.Merged == nil {
+		t.Errorf("another pull request was merged and kamar did not see it: %+v, %v", p, err)
 	}
 	w.want(8, ReviewRunning, "")
 	if err := os.WriteFile(gate, nil, 0o644); err != nil {
