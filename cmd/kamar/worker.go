@@ -526,7 +526,14 @@ func newWorkerJoinCmd() *cobra.Command {
 				return failed(err)
 			}
 			fmt.Fprintf(out, "kamar: this computer is %q on kamar at %s\n", wc.Machine, server)
-			if err := installPlugin(ctx, out, ""); err != nil {
+			err = installPlugin(ctx, out, "")
+			if ctx.Err() != nil {
+				exe := shellWord(programOrName())
+				fmt.Fprintf(out, "kamar: what is left is kamar's plugin for Claude Code, with\n  %s plugin install\n"+
+					"kamar: and kamar worker, unless a service of before starts it again within a minute, with\n  %s worker\n", exe, exe)
+				return failed(errors.New("interrupted, with this computer already joined"))
+			}
+			if err != nil {
 				fmt.Fprintln(out, "kamar:", err)
 			}
 			stop()

@@ -44,14 +44,8 @@ func serviceEnv(exe, home string) [][2]string {
 // startWorker leaves kamar worker running on this computer, as a service that starts with it, or says the command that
 // starts it when there can be none.
 func startWorker(ctx context.Context, out io.Writer) {
-	exe, err := programPath()
-	if err != nil {
-		exe = "kamar"
-	}
-	byHand := exe
-	if strings.ContainsAny(exe, " '\"$\\") {
-		byHand = shellQuote(exe)
-	}
+	exe := programOrName()
+	byHand := shellWord(exe)
 	if s, running := readWorkerState(); running && !serviceRuns(ctx, s.PID) {
 		fmt.Fprintf(out, "kamar: kamar worker runs here already, on its own (process %d): stop it and start it again for it to use this connection, with\n  %s worker\n", s.PID, byHand)
 		return
@@ -77,6 +71,23 @@ func startWorker(ctx context.Context, out io.Writer) {
 		fmt.Fprintln(out, "kamar: this is WSL, which Windows turns off soon after its last window closes, and kamar worker with it: "+
 			"to keep both on, choose Use this computer for work in Settings, Computers of kamar's app for Windows"+as)
 	}
+}
+
+// programOrName is where this kamar is or, when that cannot be known, its name.
+func programOrName() string {
+	exe, err := programPath()
+	if err != nil {
+		return "kamar"
+	}
+	return exe
+}
+
+// shellWord is exe as a person writes it in a shell.
+func shellWord(exe string) string {
+	if strings.ContainsAny(exe, " '\"$\\") {
+		return shellQuote(exe)
+	}
+	return exe
 }
 
 // serviceOS is the system whose services run kamar worker: this computer's, but in the tests.

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -143,7 +144,12 @@ func installPlugin(ctx context.Context, out io.Writer, configDir string) error {
 		if configDir != "" {
 			cmd.Env = proc.WithClaudeConfig(os.Environ(), configDir)
 		}
+		// Cut, it may leave a process that keeps its output open, and says nothing.
+		cmd.WaitDelay = time.Second
 		b, err := cmd.CombinedOutput()
+		if err != nil && ctx.Err() != nil {
+			return ctx.Err().Error(), ctx.Err()
+		}
 		return strings.TrimSpace(string(b)), err
 	}
 	var markets []struct {
@@ -174,6 +180,9 @@ func installPlugin(ctx context.Context, out io.Writer, configDir string) error {
 	}
 	if msg, err := run("plugin", "update", "kamar@kamar", "--scope", "user"); err != nil && !strings.Contains(msg, "up to date") {
 		fmt.Fprintln(out, "updating kamar's plugin:", msg)
+	}
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return ctx.Err()
 	}
 	fmt.Fprintln(out, "kamar's plugin is in Claude Code: new sessions have kamar's tools, its skills and the brain.")
 	return nil

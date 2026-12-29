@@ -354,6 +354,82 @@ func TestJoiningAMacAgainLeavesItsServiceWhileAnotherKamarWorkerRuns(t *testing.
 	}
 }
 
+// Who interrupts the join as the plugin installs does not get a service they did not have, and hears what is left.
+func TestJoiningInterruptedAsThePluginInstallsStopsThere(t *testing.T) {
+	interrupted := func(t *testing.T, w *joinWorld, at string) {
+		t.Helper()
+		markets, left := "[]", filepath.Join(w.home, "left")
+		if at != "marketplace add" {
+			markets = `[{"name":"kamar"}]`
+		}
+		// What Claude Code runs may outlive it, with its output open.
+		w.command("claude", `case "$*" in *list*) echo '`+markets+`' ;; "plugin `+at+`"*) /bin/sleep 60 & echo $! >'`+left+`'; wait ;; esac`)
+		t.Cleanup(func() {
+			var pid int
+			if b, err := os.ReadFile(left); err != nil {
+				t.Error(err)
+			} else if _, err := fmt.Sscan(string(b), &pid); err != nil {
+				t.Error(err)
+			} else {
+				_ = endWorker(pid)
+			}
+		})
+		joined := make(chan struct{})
+		go func() {
+			for {
+				if b, _ := os.ReadFile(left); len(b) > 0 {
+					break
+				}
+				select {
+				case <-joined:
+					return
+				case <-time.After(5 * time.Millisecond):
+				}
+			}
+			// As Ctrl-C does, once joining listens to it.
+			if p, err := os.FindProcess(os.Getpid()); err != nil || p.Signal(os.Interrupt) != nil {
+				t.Error("it could not be interrupted")
+			}
+		}()
+		start := time.Now()
+		out, err := execute(t, "worker", "join", w.server, "code")
+		close(joined)
+		if err == nil || err.Error() != "interrupted, with this computer already joined" || time.Since(start) > 30*time.Second {
+			t.Errorf("after %v, joining = %v", time.Since(start), err)
+		}
+		exe, _ := programPath()
+		for _, want := range []string{"\n  " + exe + " plugin install\n", "\n  " + exe + " worker\n"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("joining does not say %q:\n%s", want, out)
+			}
+		}
+		for _, not := range []string{"adding kamar's plugin", "plugin is in Claude Code", "runs now"} {
+			if strings.Contains(out, not) {
+				t.Errorf("joining says %q:\n%s", not, out)
+			}
+		}
+		if _, got := workerYAML(t); got["machine"] != "laptop" {
+			t.Errorf("worker.yaml = %v", got)
+		}
+	}
+	for _, at := range []string{"marketplace add", "marketplace update", "install", "update"} {
+		t.Run("a first time, at "+at, func(t *testing.T) {
+			w := newJoinWorld(t)
+			w.systemd(w.unit(), fmt.Sprint(os.Getpid()))
+			interrupted(t, w, at)
+			if _, err := os.Stat(w.unit()); err == nil || strings.Contains(w.asked(), "enable") {
+				t.Errorf("it made a service:\n%s", w.asked())
+			}
+		})
+	}
+	t.Run("again, on a Mac", func(t *testing.T) {
+		w := newJoinWorld(t)
+		runs := w.launchd()
+		interrupted(t, w, "marketplace add")
+		w.running(runs)
+	})
+}
+
 // On a new computer git may not know who commits, and kamar worker stops as it starts: joining says so, and not that it
 // runs.
 func TestJoiningSaysWhyKamarWorkerDoesNotStayRunning(t *testing.T) {
