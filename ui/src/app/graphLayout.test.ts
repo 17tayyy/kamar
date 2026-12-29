@@ -22,10 +22,12 @@ test("the linked notes stay together and those with no links go around them", ()
   const l = layoutOf(300, links);
   l.settle();
   const far = (i: number) => Math.hypot(l.x[i], l.y[i]);
+  const linked = Array.from(l.near, (n, i) => (n ? i : -1)).filter((i) => i >= 0);
   for (let i = 0; i < 300; i++) {
     expect(Number.isFinite(far(i))).toBe(true);
     if (l.near[i]) expect(far(i)).toBeLessThanOrEqual(l.reach() + 0.001);
-    else expect(far(i)).toBeGreaterThan(l.reach() + 20);
+    // None is among the notes of a group.
+    else expect(Math.min(...linked.map((j) => Math.hypot(l.x[i] - l.x[j], l.y[i] - l.y[j])))).toBeGreaterThan(20);
   }
   const gap = ([a, b]: [number, number]) => Math.hypot(l.x[a] - l.x[b], l.y[a] - l.y[b]);
   const mean = (all: number[]) => all.reduce((n, x) => n + x, 0) / all.length;
@@ -54,7 +56,7 @@ test("the same notes come out in the same place, and one more leaves the others 
   a.settle();
   b.settle();
   expect([...a.x]).toEqual([...b.x]);
-  const more = layoutOf(201, [...links, [0, 200]], (i) => (i < 200 && a.near[i] ? { x: a.x[i], y: a.y[i] } : undefined));
+  const more = layoutOf(201, [...links, [0, 200]], { from: (i) => (i < 200 && a.near[i] ? { x: a.x[i], y: a.y[i] } : undefined) });
   more.settle();
   const moved = Array.from({ length: 110 }, (_, i) => (a.near[i] ? Math.hypot(more.x[i] - a.x[i], more.y[i] - a.y[i]) : 0));
   expect(moved.reduce((n, x) => n + x, 0) / moved.length).toBeLessThan(a.reach() / 4);

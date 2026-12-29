@@ -1,12 +1,14 @@
-// The layout of the brain's graph: links pull, notes push each other apart, and a weak gravity keeps it all together. Far
-// notes push as one, by a tree of squares, so that a step of thousands of notes does not compare each with every other.
-// Those with no links take no part: they go around, in rings.
+// The layout of the brain's graph. The notes that link most among themselves are a group, and each group has a place of its
+// own, with room around it, so that thousands of notes read as a map and not as a ball. In a group links pull, notes push
+// each other apart, and a weak gravity keeps it together. Far notes push as one, by a tree of squares, so that a step does
+// not compare each with every other. Those with no links take no part: they are scattered around the groups.
 
 export interface Layout {
-  // x and y are where each note is, and near how many links it has.
+  // x and y are where each note is, near how many links it has and group which group it is in.
   x: Float64Array;
   y: Float64Array;
   near: Uint32Array;
+  group: Int32Array;
   // reach is how far from the middle the linked notes get.
   reach: () => number;
   // step moves the notes once, and says whether they still move.
@@ -15,17 +17,102 @@ export interface Layout {
   settle: () => void;
 }
 
+export interface Known {
+  // from is where a note was drawn before, about its folder, and wide how much wider than high the room is.
+  from?: (i: number) => { x: number; y: number } | undefined;
+  about?: (i: number) => number;
+  wide?: number;
+}
+
 const golden = Math.PI * (3 - Math.sqrt(5));
-const long = 34;
-const push = 95;
+const long = 36;
+const push = 115;
 const theta2 = 0.9;
-// Notes push each other less the farther they are, and from here on nothing, or a few linked only to each other would end
-// far from all the rest.
-const pushed = 600;
+// Notes push each other less the farther they are, and from here on nothing.
+const pushed = 300;
+const inward = 0.09;
 const cooling = 0.025;
 const still = 0.012;
+// gap is the room between two groups, and fine how small they are: more of it, more groups.
+const gap = 52;
+const fine = 1.6;
+// One of fewer notes than these goes with another it is linked to.
+const few = 5;
 
-export function layoutOf(n: number, links: [number, number][], from?: (i: number) => { x: number; y: number } | undefined): Layout {
+// groupsOf finds the groups: each note goes to the one it has most links with for its size, and then each group does the
+// same as if it were a note, until none moves.
+function groupsOf(n: number, links: [number, number][], about: (i: number) => number): Int32Array {
+  let of = Int32Array.from({ length: n }, (_, i) => i);
+  // A link out of the folder ties less.
+  let ties = links.map(([a, b]): [number, number, number] => [a, b, about(a) === about(b) ? 1 : 0.4]);
+  let size = n;
+  while (true) {
+    const beside: [number, number][][] = Array.from({ length: size }, () => []);
+    const has = new Float64Array(size);
+    let all = 0;
+    for (const [a, b, w] of ties) {
+      has[a] += w;
+      has[b] += w;
+      all += 2 * w;
+      if (a === b) continue;
+      beside[a].push([b, w]);
+      beside[b].push([a, w]);
+    }
+    const group = Int32Array.from({ length: size }, (_, i) => i);
+    const sum = has.slice();
+    let moved = false;
+    for (let [round, some] = [0, true]; some && round < 20; round++) {
+      some = false;
+      for (let i = 0; i < size; i++) {
+        const mine = group[i];
+        const to = new Map([[mine, 0]]);
+        for (const [j, w] of beside[i]) to.set(group[j], (to.get(group[j]) ?? 0) + w);
+        sum[mine] -= has[i];
+        const gain = (g: number) => to.get(g)! - (fine * has[i] * sum[g]) / all;
+        let [best, most] = [mine, gain(mine)];
+        for (const g of to.keys()) if (gain(g) > most + 1e-9) [best, most] = [g, gain(g)];
+        sum[best] += has[i];
+        if (best !== mine) [group[i], some, moved] = [best, true, true];
+      }
+    }
+    const numbers = new Map<number, number>();
+    for (const g of group) if (!numbers.has(g)) numbers.set(g, numbers.size);
+    of = of.map((g) => numbers.get(group[g])!);
+    if (!moved) return of;
+    const joined = new Map<number, [number, number, number]>();
+    for (const [a, b, w] of ties) {
+      const [p, q] = [numbers.get(group[a])!, numbers.get(group[b])!].sort((x, y) => x - y);
+      const was = joined.get(p * size + q);
+      if (was) was[2] += w;
+      else joined.set(p * size + q, [p, q, w]);
+    }
+    ties = [...joined.values()];
+    size = numbers.size;
+  }
+}
+
+// whole has a few notes that were left on their own join the group they have most links with.
+function whole(of: Int32Array, links: [number, number][]) {
+  const linked = new Set(links.flat());
+  while (true) {
+    const size = new Map<number, number>();
+    for (const i of linked) size.set(of[i], (size.get(of[i]) ?? 0) + 1);
+    const to = new Map<number, Map<number, number>>();
+    for (const [a, b] of links)
+      for (const [p, q] of [
+        [of[a], of[b]],
+        [of[b], of[a]],
+      ])
+        if (p !== q && size.get(p)! < few) to.set(p, (to.get(p) ?? new Map<number, number>()).set(q, (to.get(p)?.get(q) ?? 0) + 1));
+    // One at a time, the smallest first, for two may want each other.
+    const [least] = [...to.keys()].sort((a, b) => size.get(a)! - size.get(b)! || a - b);
+    if (least === undefined) return of;
+    const [best] = [...to.get(least)!].sort(([a, n], [b, m]) => m - n || size.get(a)! - size.get(b)! || a - b)[0];
+    for (const i of linked) if (of[i] === least) of[i] = best;
+  }
+}
+
+export function layoutOf(n: number, links: [number, number][], { from, about = () => 0, wide = 1 }: Known = {}): Layout {
   const [x, y, vx, vy] = [new Float64Array(n), new Float64Array(n), new Float64Array(n), new Float64Array(n)];
   const near = new Uint32Array(n);
   for (const [a, b] of links) {
@@ -35,19 +122,107 @@ export function layoutOf(n: number, links: [number, number][], from?: (i: number
   const tied: number[] = [];
   const alone: number[] = [];
   for (let i = 0; i < n; i++) (near[i] ? tied : alone).push(i);
-  // The most linked begin in the middle.
-  let placed = 0;
-  [...tied]
-    .sort((a, b) => near[b] - near[a])
-    .forEach((i, k) => {
-      const was = from?.(i);
-      if (was) placed++;
-      const r = 13 * Math.sqrt(k + 0.5);
-      x[i] = was ? was.x : r * Math.cos(k * golden);
-      y[i] = was ? was.y : r * Math.sin(k * golden);
-    });
+
+  const group = whole(groupsOf(n, links, about), links);
+  const members = new Map<number, number[]>();
+  for (const i of tied) members.set(group[i], [...(members.get(group[i]) ?? []), i]);
+  // The largest group first, and in each the most linked.
+  const groups = [...members.values()].sort((a, b) => b.length - a.length);
+  groups.forEach((all, g) => {
+    all.sort((a, b) => near[b] - near[a]);
+    for (const i of all) group[i] = g;
+  });
+  for (const i of alone) group[i] = -1;
+  const [cx, cy, cr] = [new Float64Array(groups.length), new Float64Array(groups.length), new Float64Array(groups.length)];
+  const between = new Map<number, number>();
+  for (const [a, b] of links) {
+    const [p, q] = [Math.min(group[a], group[b]), Math.max(group[a], group[b])];
+    if (p !== q) between.set(p * groups.length + q, (between.get(p * groups.length + q) ?? 0) + 1);
+  }
+
+  const old = tied.map((i) => from?.(i));
+  const placed = old.filter(Boolean).length;
+  const again = tied.length > 0 && placed / tied.length > 0.8;
   // One that was already drawn only makes room for what is new.
-  let heat = tied.length && placed / tied.length > 0.8 ? 0.12 : 1;
+  let heat = again ? 0.12 : 1;
+  if (again) {
+    old.forEach((was, k) => was && ([x[tied[k]], y[tied[k]]] = [was.x, was.y]));
+    for (const all of groups) {
+      const known = all.filter((i) => from!(i));
+      const mean = (at: Float64Array) => known.reduce((s, i) => s + at[i], 0) / Math.max(1, known.length);
+      const [mx, my] = [mean(x), mean(y)];
+      all.forEach((i, k) => {
+        if (!from!(i)) [x[i], y[i]] = [mx + 20 * Math.cos(k * golden), my + 20 * Math.sin(k * golden)];
+      });
+    }
+  } else {
+    let before = 0;
+    groups.forEach((all, g) => {
+      cr[g] = 34 * Math.sqrt(all.length);
+      const r = 1.3 * Math.sqrt(before);
+      before += (cr[g] + gap / 2) ** 2;
+      [cx[g], cy[g]] = g ? [r * Math.cos(g * golden), r * Math.sin(g * golden)] : [0, 0];
+    });
+    for (let k = 0; k < 200; k++) spread(1 - k / 200, (g, dx, dy) => ([cx[g], cy[g]] = [cx[g] + dx, cy[g] + dy]));
+    groups.forEach((all, g) =>
+      all.forEach((i, k) => {
+        const r = 28 * Math.sqrt(k);
+        [x[i], y[i]] = [cx[g] + r * Math.cos(k * golden), cy[g] + r * Math.sin(k * golden)];
+      }),
+    );
+  }
+
+  // spread moves the groups: those that share links come nearer, all go to the middle and none is over another.
+  function spread(warm: number, move: (g: number, dx: number, dy: number) => void) {
+    const m = groups.length;
+    const [sx, sy] = [new Float64Array(m), new Float64Array(m)];
+    for (let g = 0; g < m; g++) {
+      // Less towards the corners, which fills the room better than a circle.
+      const [h, v] = [(cx[g] / wide) ** 2, cy[g] ** 2];
+      sx[g] = (-cx[g] * 0.1 * warm * h) / (h + v || 1) / wide;
+      sy[g] = ((-cy[g] * 0.1 * warm * v) / (h + v || 1)) * wide;
+    }
+    for (const [key, w] of between) {
+      const [p, q] = [Math.floor(key / m), key % m];
+      const [dx, dy] = [cx[q] - cx[p], cy[q] - cy[p]];
+      const d = Math.hypot(dx, dy) || 1;
+      const pull = (Math.max(0, d - cr[p] - cr[q] - gap) / d) * 0.06 * warm * Math.min(1, w / 8);
+      const share = groups[p].length / (groups[p].length + groups[q].length);
+      sx[p] += dx * pull * (1 - share);
+      sy[p] += dy * pull * (1 - share);
+      sx[q] -= dx * pull * share;
+      sy[q] -= dy * pull * share;
+    }
+    for (let p = 0; p < m; p++)
+      for (let q = p + 1; q < m; q++) {
+        const [dx, dy] = [cx[q] - cx[p] || 1e-3, cy[q] - cy[p] || 1e-3];
+        const d = Math.hypot(dx, dy);
+        const over = cr[p] + cr[q] + gap - d;
+        if (over <= 0) continue;
+        const share = groups[p].length / (groups[p].length + groups[q].length);
+        sx[p] -= (dx / d) * over * 0.7 * (1 - share);
+        sy[p] -= (dy / d) * over * 0.7 * (1 - share);
+        sx[q] += (dx / d) * over * 0.7 * share;
+        sy[q] += (dy / d) * over * 0.7 * share;
+      }
+    for (let g = 0; g < m; g++) move(g, sx[g], sy[g]);
+  }
+
+  // middles finds where each group is and how much room it takes.
+  function middles() {
+    groups.forEach((all, g) => {
+      let [sx, sy, far] = [0, 0, 0];
+      for (const i of all) [sx, sy] = [sx + x[i], sy + y[i]];
+      [cx[g], cy[g]] = [sx / all.length, sy / all.length];
+      for (const i of all) far = Math.max(far, (x[i] - cx[g]) ** 2 + (y[i] - cy[g]) ** 2);
+      cr[g] = Math.sqrt(far) + 8;
+    });
+  }
+  const carry = (g: number, dx: number, dy: number) => {
+    cx[g] += dx;
+    cy[g] += dy;
+    for (const i of groups[g]) [x[i], y[i]] = [x[i] + dx, y[i] + dy];
+  };
 
   // The tree: each square has its four parts in kids, the notes in it as mass and their middle.
   const room = Math.max(64, tied.length * 8);
@@ -150,10 +325,12 @@ export function layoutOf(n: number, links: [number, number][], from?: (i: number
   function step() {
     if (heat < still || !tied.length) return false;
     for (const [a, b] of links) {
+      // A link to another group only leans the note towards it.
+      const same = group[a] === group[b] ? 1 : 0.01;
       const dx = x[b] + vx[b] - x[a] - vx[a] || 1e-6;
       const dy = y[b] + vy[b] - y[a] - vy[a] || 1e-6;
       const d = Math.hypot(dx, dy);
-      const pull = (((d - long) / d) * heat) / Math.min(near[a], near[b]);
+      const pull = (((d - long) / d) * heat * same) / Math.min(near[a], near[b]);
       const share = near[a] / (near[a] + near[b]);
       vx[b] -= dx * pull * share;
       vy[b] -= dy * pull * share;
@@ -161,48 +338,62 @@ export function layoutOf(n: number, links: [number, number][], from?: (i: number
       vy[a] += dy * pull * (1 - share);
     }
     apart(plant());
+    middles();
     for (const i of tied) {
-      vx[i] = (vx[i] - x[i] * 0.045 * heat) * 0.6;
-      vy[i] = (vy[i] - y[i] * 0.045 * heat) * 0.6;
+      const g = group[i];
+      vx[i] = (vx[i] - (x[i] - cx[g]) * inward * heat) * 0.6;
+      vy[i] = (vy[i] - (y[i] - cy[g]) * inward * heat) * 0.6;
       x[i] += vx[i];
       y[i] += vy[i];
     }
+    middles();
+    spread(heat, carry);
     heat -= heat * cooling;
+    if (heat >= still) return true;
+    for (let k = 0; k < 60; k++) spread(0, carry);
     around();
-    return heat >= still;
+    return false;
   }
 
-  let far = 0;
   function reach() {
     let r = 0;
     for (const i of tied) r = Math.max(r, x[i] * x[i] + y[i] * y[i]);
     return Math.sqrt(r);
   }
 
-  // around puts those with no links in rings, out of the reach of the others.
+  // around scatters those with no links in the room the groups leave, from the middle out, each by those of its folder.
   function around() {
-    far = reach();
-    let [r, k] = [far + 34, 0];
-    while (k < alone.length) {
-      const fits = Math.max(6, Math.floor((2 * Math.PI * r) / 13));
-      const here = Math.min(fits, alone.length - k);
-      for (let j = 0; j < here; j++, k++) {
-        const turn = (j / here) * 2 * Math.PI + r;
-        // A little out of line, so that they read as a cloud and not as a drawing.
-        const out = r + 4 * Math.sin(k * 7.3);
-        x[alone[k]] = out * Math.cos(turn);
-        y[alone[k]] = out * Math.sin(turn);
-      }
-      r += 14;
+    const folders = new Map<number, { left: number[]; x: number; y: number }>();
+    for (const i of alone) {
+      const f = folders.get(about(i));
+      if (f) f.left.push(i);
+      else folders.set(about(i), { left: [i], x: 0, y: 0 });
+    }
+    for (const [f, at] of folders) {
+      const its = tied.filter((i) => about(i) === f);
+      for (const i of its) [at.x, at.y] = [at.x + x[i] / its.length, at.y + y[i] / its.length];
+    }
+    for (let [k, left] = [0, alone.length]; left; k++) {
+      const [c, d] = [Math.cos(k * golden), Math.sin(k * golden)];
+      const r = (16 * Math.sqrt(k + 0.5)) / (c ** 4 + d ** 4) ** 0.25;
+      // A little out of line, so that they read as a cloud and not as a drawing.
+      const px = (r * c + 10 * Math.sin(k * 7.3)) * Math.sqrt(wide);
+      const py = (r * d + 10 * Math.sin(k * 3.7)) / Math.sqrt(wide);
+      if (groups.some((_, g) => Math.hypot(px - cx[g], py - cy[g]) < cr[g] + 14)) continue;
+      const nearest = [...folders.values()].filter((f) => f.left.length).sort((a, b) => Math.hypot(a.x - px, a.y - py) - Math.hypot(b.x - px, b.y - py))[0];
+      const i = nearest.left.shift()!;
+      [x[i], y[i]] = [px, py];
+      left--;
     }
   }
-  around();
+  if (!tied.length) around();
 
   return {
     x,
     y,
     near,
-    reach: () => far,
+    group,
+    reach,
     step,
     settle: () => {
       while (step());

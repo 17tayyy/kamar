@@ -475,10 +475,14 @@ again.
 - The four go under the search, each with its icon, its color and how many there are. Pressed, one goes out of the folders,
   of the lists and of the graph, and is dimmed; pressed again it is back. With all of them out, all are back.
 
-- In the graph each note is a point of the color of its type, larger the more links it has, and those with most links have
-  their name, more of them the nearer it is looked at, with none over another. Those with no links, which are almost half, go
-  around the others at 34 %. It is dragged, brought nearer and farther with the wheel, two fingers or its two buttons,
-  and stays where the user leaves it. Pointing at a note lights its links and dims the rest, and pressing it opens it.
+- In the graph each note is a point of the color of its type, larger the more links it has. The notes that link most among
+  themselves make a group, and each group has a place of its own with clear room around it: with 1,500 notes it still reads as
+  a map of subjects, never as a ball. The links inside a group are drawn whole and those between groups at 30 %. The graph
+  takes the shape of the room it is first drawn in. Those with no links, which are almost half, are smaller and at 34 %,
+  scattered around the groups and near those of their folder, never in a ring.
+- The most linked note of each group says its name, under its point or over it, where it hides fewer others. The rest say it
+  where it hides none, more of them the nearer it is looked at. No name is over another.
+- It is dragged, brought nearer and farther with the wheel, two fingers or its two buttons, and stays where the user leaves it. Pointing at a note lights its links and dims the rest, and pressing it opens it.
 - The graph shows once it is laid out, coming up as any page does, and goes to a note with the curve and the time of `glide`. With reduced
   motion it goes at once. A note that comes in makes room for itself, and the others stay about where they were.
 - The folders say all the graph does, for who does not see it: the canvas has a name that says so, and takes no focus.

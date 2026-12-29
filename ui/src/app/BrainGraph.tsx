@@ -29,7 +29,7 @@ export function BrainGraph({ vault, only, about, found, open, openNote, whole, c
   const [ready, setReady] = useState(false);
   const [touched, setTouched] = useState(false);
   const [over, setOver] = useState(-1);
-  const notes = useMemo(() => vault.items.map((x) => ({ path: x.path, name: nameOf(x), title: x.title, kind: kindOf(x.kind) })), [vault]);
+  const notes = useMemo(() => vault.items.map((x) => ({ path: x.path, name: nameOf(x), title: x.title, kind: kindOf(x.kind), folder: x.in[0] })), [vault]);
   const places = useMemo(() => new Map(notes.map((n, i) => [n.path, i])), [notes]);
   const at = places.get(open ?? "") ?? -1;
   const on = only?.join();
@@ -70,7 +70,7 @@ export function BrainGraph({ vault, only, about, found, open, openNote, whole, c
   useEffect(() => {
     view.current!.set(look);
     view.current!.measure();
-    view.current!.show(laidOf(notes, vault.links));
+    view.current!.show(laidOf(notes, vault.links, view.current!.wide()));
   }, [look, notes, vault.links]);
   // Another note, or none, moves what is looked at: from where it was to the note, in the room there is now.
   const aimed = useRef(at);

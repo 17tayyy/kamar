@@ -9,6 +9,8 @@ export interface GraphNote {
   name: string;
   title: string;
   kind: Kind;
+  // folder is the number of its first one.
+  folder?: number;
 }
 
 export interface GraphLook {
@@ -24,8 +26,9 @@ interface Laid {
   links: [number, number][];
   layout: Layout;
   beside: number[][];
-  // ranked are the linked notes, the most linked first, which get their name first.
+  // ranked are the linked notes in the order they get their name: the most linked of each group, and then of all.
   ranked: number[];
+  heads: Set<number>;
   done: boolean;
 }
 
@@ -35,7 +38,8 @@ const kindsDrawn = Object.keys(tokens) as Kind[];
 // The last graph laid out: coming back to the page finds it as it was, and a note more only makes room for itself.
 let last: Laid | undefined;
 
-export function laidOf(notes: GraphNote[], links: [number, number][]): Laid {
+// laidOf lays the notes out for a room this many times wider than high.
+export function laidOf(notes: GraphNote[], links: [number, number][], wide = 1): Laid {
   const key = notes.map((n) => n.path).join("\n") + "\n" + links.join(" ");
   if (last?.key === key) {
     last = { ...last, notes };
@@ -43,17 +47,24 @@ export function laidOf(notes: GraphNote[], links: [number, number][]): Laid {
   }
   const was = last;
   const at = new Map(was?.notes.map((n, i) => [n.path, i]));
-  const layout = layoutOf(notes.length, links, (i) => {
-    const old = at.get(notes[i].path);
-    return was && old !== undefined && was.layout.near[old] ? { x: was.layout.x[old], y: was.layout.y[old] } : undefined;
+  const layout = layoutOf(notes.length, links, {
+    from: (i) => {
+      const old = at.get(notes[i].path);
+      return was && old !== undefined && was.layout.near[old] ? { x: was.layout.x[old], y: was.layout.y[old] } : undefined;
+    },
+    about: (i) => notes[i].folder ?? -1,
+    wide,
   });
   const beside: number[][] = notes.map(() => []);
   for (const [a, b] of links) {
     beside[a].push(b);
     beside[b].push(a);
   }
-  const ranked = notes.flatMap((_, i) => (layout.near[i] ? [i] : [])).sort((a, b) => layout.near[b] - layout.near[a]);
-  last = { key, notes, links, layout, beside, ranked, done: false };
+  const most = notes.flatMap((_, i) => (layout.near[i] ? [i] : [])).sort((a, b) => layout.near[b] - layout.near[a]);
+  const of = new Map<number, number>();
+  for (const i of most) if (!of.has(layout.group[i])) of.set(layout.group[i], i);
+  const heads = new Set([...of].sort(([a], [b]) => a - b).map(([, i]) => i));
+  last = { key, notes, links, layout, beside, ranked: [...new Set([...heads, ...most])], heads, done: false };
   return last;
 }
 
@@ -138,6 +149,11 @@ export class GraphView {
     this.draw(true);
   }
 
+  // wide is how many times wider than high the room is, within what a graph can take the shape of.
+  wide() {
+    return this.box.w ? Math.min(1.8, Math.max(0.55, this.box.w / this.box.h)) : 1;
+  }
+
   // aim looks at the open note with those linked to it or, with none open, at all of the graph.
   aim(glides = true) {
     this.touched = false;
@@ -148,7 +164,7 @@ export class GraphView {
     let to: { x: number; y: number; k: number };
     if (open >= 0) {
       const far = laid.beside[open].reduce((d, i) => Math.max(d, Math.hypot(x[i] - x[open], y[i] - y[open])), 0);
-      to = { x: x[open], y: y[open], k: Math.min(2, Math.max(0.5, Math.min(box.w, box.h) / 2 / (far + 46))) };
+      to = { x: x[open], y: y[open], k: Math.min(2, Math.max(0.8, Math.min(box.w, box.h) / 2 / (far + 46))) };
     } else {
       let [l, t, r, b] = [Infinity, Infinity, -Infinity, -Infinity];
       for (let i = 0; i < laid.notes.length; i++) {
@@ -261,7 +277,10 @@ export class GraphView {
       ctx.stroke();
     };
     const strong = (a: number, b: number) => a === center || b === center;
-    lines((a, b) => !strong(a, b), colors.line, lit ? 0.3 : 0.85);
+    // Those from a group to another are fainter, or they would hide the groups.
+    const { group } = laid.layout;
+    lines((a, b) => !strong(a, b) && group[a] === group[b], colors.line, lit ? 0.3 : 1);
+    lines((a, b) => !strong(a, b) && group[a] !== group[b], colors.line, lit ? 0.1 : 0.3);
     if (center >= 0) lines(strong, colors.mut, 0.9);
 
     const seen = (i: number) => px(i) > -20 && px(i) < box.w + 20 && py(i) > -20 && py(i) < box.h + 20;
@@ -295,28 +314,40 @@ export class GraphView {
       ctx.stroke();
     }
 
-    // The names: those lit first, and then those with most links, as many as there is room for.
-    const some = Math.round(Math.min(120, 14 * Math.max(0.6, k) ** 2.2));
+    // The names: those lit, or those with most links, as many as there is room for. The first of a group goes under its
+    // point or over it, where it hides fewer others, and the rest only where they hide none.
+    const some = Math.round(Math.min(140, 60 * Math.max(0.6, k) ** 0.8));
     const first = center >= 0 ? [center, ...laid.beside[center].slice(0, 24)] : look.found ? [...look.found].slice(0, 24) : [];
     const taken: [number, number, number, number][] = [];
     ctx.font = `500 11px ${getComputedStyle(this.canvas).fontFamily || "sans-serif"}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
     ctx.lineJoin = "round";
-    for (const i of lit ? first : laid.ranked.slice(0, some)) {
-      if (!look.shows(i) || !seen(i)) continue;
+    const drawn = (lit ? first : laid.ranked).filter((i) => look.shows(i) && seen(i));
+    const [dotX, dotY] = [Float64Array.from(drawn, px), Float64Array.from(drawn, py)];
+    const hides = (l: number, t: number, w: number) => {
+      let n = 0;
+      for (let j = 0; j < dotX.length; j++) if (dotX[j] > l && dotX[j] < l + w && dotY[j] > t - 2 && dotY[j] < t + 15) n++;
+      return n;
+    };
+    for (const i of drawn) {
+      if (!lit && taken.length >= some) break;
       const { name } = laid.notes[i];
       let w = this.widths.get(name);
       if (w === undefined) this.widths.set(name, (w = ctx.measureText(name).width));
-      const [left, top] = [px(i) - w / 2 - 3, py(i) + this.size(i) + 3];
-      if (i !== center && taken.some(([l, t, r, b]) => left < r && left + w + 6 > l && top < b && top + 14 > t)) continue;
-      taken.push([left, top, left + w + 6, top + 14]);
+      const left = px(i) - w / 2 - 3;
+      const free = (top: number) => i === center || !taken.some(([l, t, r, b]) => left < r && left + w + 6 > l && top < b && top + 14 > t);
+      const under = py(i) + this.size(i) + 3;
+      const spots = (lit ? [under] : [under, py(i) - this.size(i) - 16]).filter(free).map((top) => ({ top, hidden: lit ? 0 : hides(left, top, w + 6) }));
+      const best = spots.sort((a, b) => a.hidden - b.hidden)[0];
+      if (!best || (best.hidden && !laid.heads.has(i))) continue;
+      taken.push([left, best.top, left + w + 6, best.top + 14]);
       ctx.globalAlpha = 1;
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 4;
       ctx.strokeStyle = colors.bg;
-      ctx.strokeText(name, px(i), top);
+      ctx.strokeText(name, px(i), best.top);
       ctx.fillStyle = i === center ? colors.fg : colors.fg2;
-      ctx.fillText(name, px(i), top);
+      ctx.fillText(name, px(i), best.top);
     }
     ctx.globalAlpha = 1;
   }

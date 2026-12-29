@@ -51,3 +51,61 @@ test("the room changing as a note opens does not cut the way to it short", () =>
   expect(view.under(250, 300, 1)).toBe(0);
   view.end();
 });
+
+// subjects is a brain of 1,300 notes in 34 subjects: a main note in each, those that hang from it and some links between
+// subjects. The other half has no links.
+const each = 20;
+const [many, ties] = (() => {
+  const all: GraphNote[] = Array.from({ length: 1300 }, (_, i) => ({ path: "n" + i, name: `Subject ${i} by its name`, title: "", kind: "how", folder: i % 5 }));
+  const links: [number, number][] = [];
+  for (let s = 0; s < 34; s++)
+    for (let k = 1; k < each; k++) {
+      links.push([s * each, s * each + k], [s * each + k, s * each + ((k * 7) % (each - 1)) + 1]);
+      if (k % 3 === 0) links.push([s * each + k, ((s * 5 + k) % 34) * each]);
+    }
+  return [all, links.filter(([a, b]) => a !== b)];
+})();
+
+test("with 1,300 notes each subject is a group of its own, with room around it", () => {
+  const { layout: l } = laidOf(many, ties, 1.2);
+  l.settle();
+  const places = many.map((_, i) => i);
+  const linked = places.filter((i) => l.near[i]);
+  // Nearly all the notes of a subject are together, and no two subjects are.
+  const groups = new Set<number>();
+  for (let s = 0; s < 34; s++) {
+    const its = Array.from({ length: each }, (_, k) => l.group[s * each + k]);
+    const most = Math.max(...its.map((g) => its.filter((h) => h === g).length));
+    expect(most).toBeGreaterThan(0.8 * each);
+    groups.add(its.find((g) => its.filter((h) => h === g).length === most)!);
+  }
+  expect(groups.size).toBeGreaterThan(30);
+  // Two notes of different groups are never as near as two linked ones.
+  let nearest = Infinity;
+  for (const i of linked) for (const j of linked) if (l.group[i] !== l.group[j]) nearest = Math.min(nearest, Math.hypot(l.x[i] - l.x[j], l.y[i] - l.y[j]));
+  expect(nearest).toBeGreaterThan(50);
+  // They take the shape of the room and not that of a ring: a good part of those with no links is among the groups.
+  const alone = places.filter((i) => !l.near[i]);
+  expect(alone.filter((i) => Math.hypot(l.x[i], l.y[i]) < l.reach()).length).toBeGreaterThan(alone.length / 3);
+});
+
+test("with 1,300 notes the groups say their name, and no name is over another", () => {
+  vi.useFakeTimers();
+  const names: { x: number; y: number; w: number }[] = [];
+  const canvas = document.createElement("canvas");
+  const pen: Record<string, unknown> = { clearRect: () => (names.length = 0), measureText: (s: string) => ({ width: s.length * 6 }) };
+  pen.fillText = (s: string, x: number, y: number) => names.push({ x, y, w: s.length * 6 });
+  canvas.getContext = (() => new Proxy(pen, { get: (all, what: string) => all[what] ?? (() => {}), set: () => true })) as never;
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 950, height: 840 }) as DOMRect;
+  const view = new GraphView(canvas, () => true, { ready: () => {}, touched: () => {} });
+  view.measure();
+  const laid = laidOf(many, ties, view.wide());
+  laid.layout.settle();
+  view.show(laid);
+  vi.runAllTimers();
+  view.draw(true);
+  expect(laid.heads.size).toBeGreaterThan(25);
+  expect(names.length).toBeGreaterThan(laid.heads.size * 0.8);
+  for (const a of names) for (const b of names) if (a !== b) expect(Math.abs(a.x - b.x) >= (a.w + b.w) / 2 || Math.abs(a.y - b.y) >= 11).toBe(true);
+  view.end();
+});
