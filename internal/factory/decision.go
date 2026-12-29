@@ -253,8 +253,8 @@ var (
 	jsonEnd = regexp.MustCompile(`^([\s\]]*\])?["”]`)
 	// anySaid is a text with its key, whatever it is.
 	anySaid = regexp.MustCompile(`"((?:[^"\\]|\\.)*)"\s*:\s*"((?:[^"\\]|\\.)*)"?`)
-	// lineEnd is what follows JSON that has its lines for itself.
-	lineEnd = regexp.MustCompile("^[\"”]?[ \\t\\r`]*(\\n|$)")
+	// restBlank is what follows JSON that has its lines for itself.
+	restBlank = regexp.MustCompile("^[\"”]?[ \\t\\r`]*(\\n|$)")
 	// The pieces plainJSON looks for: a quote, a comment, a key without quotes, one escape, and what follows a quote
 	// that closes its text.
 	anyQuote   = regexp.MustCompile(jsonQuote)
@@ -287,7 +287,7 @@ func jsonAt(question string) int {
 			return at[0]
 		}
 		plain, left, _ := plainJSON(fromBracket(rest))
-		if options, _, _ := listed(plain); len(options) > 1 && lineEnd.MatchString(left) {
+		if options, _, _ := listed(plain); len(options) > 1 && restBlank.MatchString(left) {
 			return at[0]
 		}
 	}
