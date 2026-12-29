@@ -16,7 +16,8 @@ day before the bars that the filter leaves with nothing. «To release» asks wit
 - `history-drawing`: a line for each project and a strip for each task of kamar's, from its first start to its end. Those at
   once go one under the other, one past midnight is cut in both days, and a filter dims those it leaves out. «To release»
   has none.
-- `history-filters`: in production, to release, did not work out, reports and cancelled, each only with something in it.
+- `history-filters`: in production, to release, did not work out, reports and cancelled, each only with something in it. A
+  filter, the words and the repository keep the day chosen, and a line over it goes to what they find after that day.
 - `history-open`: a row opens at the right; `J` and `K` pass by the whole list, bringing the days before near its end. A
   release has its notes, its pull requests and «Write the notes» when it has none; a page has its versions and comments, and
   opens whole. `F` gives a work all the width, and what `J` and `K` pass to keeps it.
@@ -45,7 +46,8 @@ open, so it is on the board. There is no page: publish one as a task, with
 - The handles: `[data-history]`; `[data-bar=<day>]`, a day as `2026-01-31`, with `[aria-pressed=true]` on the one chosen;
   `[data-chosen]` for the day chosen, which has its `data-day` too, and in it `[data-figure=works|failed|cost|alone]`,
   `[data-drawing]`, `[data-drawn=<project>]`, `[data-strip=<id>]` with `[data-off]` when dimmed, and `[data-over]`, which says
-  the one under the pointer; `[data-choose=<day>]`, the heading of a day before; `[data-history-filter=all|production|to_release|failed|report|cancelled]`;
+  the one under the pointer; `[data-touch]` in a strip, its room for a finger on a phone; `[data-later=<day>]`, the line to what
+  a filter finds after the day chosen; `[data-choose=<day>]`, the heading of a day before; `[data-history-filter=all|production|to_release|failed|report|cancelled]`;
   `[data-day=<day>]`, with `[data-none]` when it has nothing; `[data-row="task:<id>"]`, `[data-row="pull:<owner>/<name>#<n>"]`,
   `[data-row="page:<id>"]`, `[data-row="release:<owner>/<name>@<tag>"]`, `[data-row="guard:<n>"]` and `[data-row="brain:<time>"]`;
   `[data-panel=work]` and `[data-work="<id>"]` for what is open; `[data-release-pull=<n>]`, `[data-notes]` and `[data-deed=write]`
@@ -62,7 +64,7 @@ open, so it is on the board. There is no page: publish one as a task, with
   The header of the page, with its filter, stays in sight after a day is pressed.
 - **A release and one of its pull requests.** `"click=[data-row=\"release:$R@v0.2.0\"]" "expect=[data-notes]::A test script"
   "click=[data-release-pull=\"6\"]" "wait=[data-work=\"$R/6\"]" press=Escape "wait=[data-notes]"`: closing it goes back to the
-  release.
+  release, and the day chosen is the same all along.
 - **What did not work out.** `"click=[data-history-filter=failed]" "wait=[data-row=\"task:<failed>\"]"
   "gone=[data-row^=release]"`; a bar pressed then keeps the filter, and a filter pressed keeps the day.
 - **Something left to do.** `"click=[data-history-filter=to_release]" "wait=[data-release=\"$R\"]" "click=[data-todo] >> nth=0"`:
