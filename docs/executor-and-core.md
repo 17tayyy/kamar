@@ -734,12 +734,15 @@ the module's shows, but for what already happened, as the rule above says. With 
    - In the settings of a repository, `Alone` (`ui/src/app/Projects.tsx`) does not list a brief with no new risks among
      the conditions: it says that merging by itself needs the module, as the rule above does; and `Rest`
      (`ui/src/app/ProjectRest.tsx`) keeps the `briefs` setting only with `releases` on, for the notes.
-   - In the figures, `historyReads.agentsOf` (`internal/api/performanceagents.go`), which `Agents`
-     (`ui/src/app/Agents.tsx`) draws, has no row of `briefs`, but in a week that paid for it.
+   - In the figures, the row of `briefs` is gone, in every week. Today `historyReads.agentsOf`
+     (`internal/api/performanceagents.go`), whose rows `Agents` (`ui/src/app/Agents.tsx`) draws, gives it only in the
+     week of today, for the pull requests open now, and with no cost: `Brief` (`internal/factory/brief.go`) has no date,
+     so what one cost is of no week.
 
    *Done when* the pages hold without `briefs`, with the panels of an open and of a merged pull request, with a brief
-   from before and with none, that of its task, the board with a decision from before, and a week that paid for briefs
-   among them; and the settings of a repository offer `briefs` with `releases` on and not with both off.
+   from before and with none, that of its task, the board with a decision from before, and the figures of the week of
+   today and of one before, with a pull request still open that has a brief, among them; and the settings of a
+   repository offer `briefs` with `releases` on and not with both off.
 6. **Take `brain` and `librarian` out of the core's pages.**
    - The panel of a task has no `Notes` (`ui/src/app/WorkParts.tsx`), neither those its agent was given nor those it
      learned; and that of a proposal, `ProposalPanel` (`ui/src/app/ProposalPanel.tsx`), shows none, also when it goes
