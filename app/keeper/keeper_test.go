@@ -31,9 +31,11 @@ type worker struct {
 	outrun chan struct{}
 	// starting is how many times more it is asked to stop in vain, as it does not say yet which its process is.
 	starting int
+	// notReady is why the app cannot run its own.
+	notReady string
 }
 
-func (w *worker) Ready() string { return "" }
+func (w *worker) Ready() string { return w.notReady }
 
 func (w *worker) Start() (Process, error) {
 	w.mu.Lock()
@@ -507,6 +509,24 @@ func TestWithANewConnectionTheAppStopsTheKamarWorkerOfTheOldOne(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// The shell of the app may not find Claude Code when the service, which has the PATH of the one that joined, does.
+func TestTheAppFollowsAKamarWorkerWhereItCannotRunItsOwn(t *testing.T) {
+	w := alone(1)
+	w.notReady = "Claude Code is not installed in WSL"
+	k := &Keeper{Host: w, Grace: time.Second, Again: 10 * time.Millisecond}
+	defer k.Shutdown()
+	k.Start()
+	within(t, "nothing follows it", w.isFollowed)
+	if _, problem, _, _ := k.State(); problem != ErrAlone.Error() {
+		t.Errorf("the app says %q", problem)
+	}
+	k.Renew()
+	within(t, "it ended, and the app does not say why it runs none", func() bool { _, problem, _, _ := k.State(); return problem == w.notReady })
+	if !slices.Contains(w.said(), "terminate") || w.starts() != 0 {
+		t.Errorf("with a new connection, the app asked %v and started %d", w.said(), w.starts())
 	}
 }
 

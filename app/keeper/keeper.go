@@ -148,13 +148,15 @@ func (k *Keeper) isAlone() bool {
 
 // launch starts kamar worker once or, when one runs here on its own, follows it until it ends; the lock is held.
 func (k *Keeper) launch() {
-	if why := k.Host.Ready(); why != "" {
+	why := k.Host.Ready()
+	r, err := k.Host.State()
+	alone := err == nil && r.Running
+	// One may run on its own where the keeper's cannot, as with a Claude Code only the shell that joined finds.
+	if why != "" && !alone {
 		k.problem = why
 		go k.retry(time.Minute)
 		return
 	}
-	r, err := k.Host.State()
-	alone := err == nil && r.Running
 	var p Process
 	problem := ""
 	if alone {
