@@ -162,6 +162,7 @@ kamar is starting out: expect things to change. It is used every day on Linux an
 - [Your computers](docs/computers.md) and [the server](docs/server.md)
 - [With Codex, OpenCode or Cursor](docs/other-agents.md)
 - [Security](docs/security.md)
+- [Tasks with other agents, and kamar's core and modules](docs/executor-and-core.md): two plans, not done yet
 
 [The index](docs/README.md) has the rest.
 
