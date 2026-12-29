@@ -218,6 +218,7 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
   `{"vault":true,"today":"2026-01-31","learns":true,"notes":0,"used":0,"cards":[],"kinds":{"pitfall":0,"decision":0,"preference":0,"other":0},"items":[],"links":[]}`.
   The seed has no subjects on its cards: for how those look, `answer=/brain/vault::<file>` too, with the JSON of
   `$V api GET "/brain/vault?project=demo"` given an `about` in its card, `["Prices","The cart"]`, and `"click=[data-project=demo]" "wait=[data-own]"`.
+  A phone chooses the project in the board: `goto=/board "click=button[aria-expanded]:has-text(\"Todos\")" "click=button[aria-pressed=false]:has-text(\"demo\")" goto=/brain`.
 - **The page, as the server answers it.** `$V api GET /brain | python3 -m json.tool`: a card `me`, one of the project `demo` and one `others`, with
   `queue-order`; `notes` is what `kinds` adds up to and what the cards do; `since` is the day of the first task that was given one; the rows
   are under today, but the two of the seed of two months ago.
