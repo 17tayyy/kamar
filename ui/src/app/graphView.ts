@@ -80,7 +80,8 @@ export class GraphView {
   private frame = 0;
   private gliding?: { from: { x: number; y: number; k: number }; to: { x: number; y: number; k: number }; since: number };
   private colors: Record<string, string> = {};
-  private widths = new Map<string, number>();
+  // said is how each name is written in the room there is, and how wide.
+  private said = new Map<string, { text: string; w: number }>();
   private timer = 0;
   // shown says it has drawn a graph: one that changes while it is laid out is still the first.
   private shown = false;
@@ -143,6 +144,7 @@ export class GraphView {
       this.at.y += (r.top + r.height / 2 - was.top - was.h / 2) / this.at.k;
     }
     this.box = { left: r.left, top: r.top, w: r.width, h: r.height };
+    this.said.clear();
     const dense = Math.min(2, window.devicePixelRatio || 1);
     this.canvas.width = Math.round(r.width * dense);
     this.canvas.height = Math.round(r.height * dense);
@@ -316,7 +318,7 @@ export class GraphView {
 
     // The names: those lit, or those with most links, as many as there is room for. The first of a group goes under its
     // point or over it, where it hides fewer others, and the rest only where they hide none.
-    const some = Math.round(Math.min(140, 60 * Math.max(0.6, k) ** 0.8));
+    const some = Math.round(Math.min(140, 60 * Math.max(0.6, k) ** 0.8, (box.w * box.h) / 11000));
     const first = center >= 0 ? [center, ...laid.beside[center].slice(0, 24)] : look.found ? [...look.found].slice(0, 24) : [];
     const taken: [number, number, number, number][] = [];
     ctx.font = `500 11px ${getComputedStyle(this.canvas).fontFamily || "sans-serif"}`;
@@ -332,10 +334,10 @@ export class GraphView {
     };
     for (const i of drawn) {
       if (!lit && taken.length >= some) break;
-      const { name } = laid.notes[i];
-      let w = this.widths.get(name);
-      if (w === undefined) this.widths.set(name, (w = ctx.measureText(name).width));
-      const left = px(i) - w / 2 - 3;
+      const { text, w } = this.say(ctx, laid.notes[i].name, i === center);
+      // One by the edge goes in whole.
+      const x0 = px(i) > 0 && px(i) < box.w ? Math.max(w / 2 + 6, Math.min(box.w - w / 2 - 6, px(i))) : px(i);
+      const left = x0 - w / 2 - 3;
       const free = (top: number) => i === center || !taken.some(([l, t, r, b]) => left < r && left + w + 6 > l && top < b && top + 14 > t);
       const under = py(i) + this.size(i) + 3;
       const spots = (lit ? [under] : [under, py(i) - this.size(i) - 16]).filter(free).map((top) => ({ top, hidden: lit ? 0 : hides(left, top, w + 6) }));
@@ -345,11 +347,28 @@ export class GraphView {
       ctx.globalAlpha = 1;
       ctx.lineWidth = 4;
       ctx.strokeStyle = colors.bg;
-      ctx.strokeText(name, px(i), best.top);
+      ctx.strokeText(text, x0, best.top);
       ctx.fillStyle = i === center ? colors.fg : colors.fg2;
-      ctx.fillText(name, px(i), best.top);
+      ctx.fillText(text, x0, best.top);
     }
     ctx.globalAlpha = 1;
+  }
+
+  // say writes a name whole or, when it would take too much of the room, as many of its first words as fit.
+  private say(ctx: CanvasRenderingContext2D, name: string, whole: boolean) {
+    const key = (whole ? "+" : "-") + name;
+    let said = this.said.get(key);
+    if (!said) {
+      const most = whole ? this.box.w - 12 : Math.max(140, this.box.w * 0.18);
+      const words = name.split(" ");
+      let text = name;
+      while (words.length > 1 && ctx.measureText(text).width > most) {
+        words.pop();
+        text = words.join(" ") + "…";
+      }
+      this.said.set(key, (said = { text, w: ctx.measureText(text).width }));
+    }
+    return said;
   }
 
   end() {

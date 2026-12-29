@@ -84,19 +84,22 @@ test("with 1,300 notes each subject is a group of its own, with room around it",
   let nearest = Infinity;
   for (const i of linked) for (const j of linked) if (l.group[i] !== l.group[j]) nearest = Math.min(nearest, Math.hypot(l.x[i] - l.x[j], l.y[i] - l.y[j]));
   expect(nearest).toBeGreaterThan(50);
-  // They take the shape of the room and not that of a ring: a good part of those with no links is among the groups.
+  // They take the shape of the room and not that of a ring: most of those with no links are among the groups.
   const alone = places.filter((i) => !l.near[i]);
-  expect(alone.filter((i) => Math.hypot(l.x[i], l.y[i]) < l.reach()).length).toBeGreaterThan(alone.length / 3);
+  expect(alone.filter((i) => Math.hypot(l.x[i], l.y[i]) < l.reach()).length).toBeGreaterThan(0.8 * alone.length);
 });
 
-test("with 1,300 notes the groups say their name, and no name is over another", () => {
+test.each([
+  [950, 840, 25],
+  [390, 680, 15],
+])("with 1,300 notes in %i by %i px the groups say their name, none over another nor cut by the edge", (width, height, least) => {
   vi.useFakeTimers();
   const names: { x: number; y: number; w: number }[] = [];
   const canvas = document.createElement("canvas");
   const pen: Record<string, unknown> = { clearRect: () => (names.length = 0), measureText: (s: string) => ({ width: s.length * 6 }) };
   pen.fillText = (s: string, x: number, y: number) => names.push({ x, y, w: s.length * 6 });
   canvas.getContext = (() => new Proxy(pen, { get: (all, what: string) => all[what] ?? (() => {}), set: () => true })) as never;
-  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 950, height: 840 }) as DOMRect;
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width, height }) as DOMRect;
   const view = new GraphView(canvas, () => true, { ready: () => {}, touched: () => {} });
   view.measure();
   const laid = laidOf(many, ties, view.wide());
@@ -105,7 +108,8 @@ test("with 1,300 notes the groups say their name, and no name is over another", 
   vi.runAllTimers();
   view.draw(true);
   expect(laid.heads.size).toBeGreaterThan(25);
-  expect(names.length).toBeGreaterThan(laid.heads.size * 0.8);
+  expect(names.length).toBeGreaterThan(least);
+  for (const a of names) expect(a.x - a.w / 2 >= 0 && a.x + a.w / 2 <= width).toBe(true);
   for (const a of names) for (const b of names) if (a !== b) expect(Math.abs(a.x - b.x) >= (a.w + b.w) / 2 || Math.abs(a.y - b.y) >= 11).toBe(true);
   view.end();
 });

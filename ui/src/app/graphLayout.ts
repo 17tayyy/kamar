@@ -34,7 +34,7 @@ const inward = 0.09;
 const cooling = 0.025;
 const still = 0.012;
 // gap is the room between two groups, and fine how small they are: more of it, more groups.
-const gap = 52;
+const gap = 72;
 const fine = 1.6;
 // One of fewer notes than these goes with another it is linked to.
 const few = 5;
@@ -373,17 +373,26 @@ export function layoutOf(n: number, links: [number, number][], { from, about = (
       const its = tied.filter((i) => about(i) === f);
       for (const i of its) [at.x, at.y] = [at.x + x[i] / its.length, at.y + y[i] / its.length];
     }
-    for (let [k, left] = [0, alone.length]; left; k++) {
-      const [c, d] = [Math.cos(k * golden), Math.sin(k * golden)];
-      const r = (16 * Math.sqrt(k + 0.5)) / (c ** 4 + d ** 4) ** 0.25;
-      // A little out of line, so that they read as a cloud and not as a drawing.
-      const px = (r * c + 10 * Math.sin(k * 7.3)) * Math.sqrt(wide);
-      const py = (r * d + 10 * Math.sin(k * 3.7)) / Math.sqrt(wide);
-      if (groups.some((_, g) => Math.hypot(px - cx[g], py - cy[g]) < cr[g] + 14)) continue;
+    // As far from each other as they can be without going out of the groups.
+    const far = 0.82 * reach();
+    let spots: [number, number][] = [];
+    for (const apart of [34, 30, 26, 23, 20, 17, 14]) {
+      spots = [];
+      for (let k = 0; spots.length < alone.length; k++) {
+        const [c, d, r] = [Math.cos(k * golden), Math.sin(k * golden), apart * Math.sqrt(k + 0.5)];
+        if (r > far && apart > 14) break;
+        const out = r / (c ** 4 + d ** 4) ** 0.25;
+        // A little out of line, so that they read as a cloud and not as a drawing.
+        const px = (out * c + 0.5 * apart * Math.sin(k * 7.3)) * Math.sqrt(wide);
+        const py = (out * d + 0.5 * apart * Math.sin(k * 3.7)) / Math.sqrt(wide);
+        if (!groups.some((_, g) => Math.hypot(px - cx[g], py - cy[g]) < cr[g] + 24)) spots.push([px, py]);
+      }
+      if (spots.length === alone.length) break;
+    }
+    for (const [px, py] of spots) {
       const nearest = [...folders.values()].filter((f) => f.left.length).sort((a, b) => Math.hypot(a.x - px, a.y - py) - Math.hypot(b.x - px, b.y - py))[0];
       const i = nearest.left.shift()!;
       [x[i], y[i]] = [px, py];
-      left--;
     }
   }
   if (!tied.length) around();
