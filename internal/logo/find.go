@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	_ "embed"
+	"html"
 	"path"
 	"regexp"
 	"slices"
@@ -74,14 +75,15 @@ func In(ctx context.Context, dir, commit, name string) (Found, bool, error) {
 		data, _ := repo.Content(ctx, dir, f.Hash)
 		return data
 	}
-	inReadme := readmeLogos(files, read, name)
+	of := namesOf(name)
+	inReadme := readmeLogos(files, read, of)
 	type candidate struct {
 		repo.File
 		rank Rank
 	}
 	var all []candidate
 	for _, f := range files {
-		kind, variant := kindOf(f.Path, name)
+		kind, variant := kindOf(f.Path, of)
 		if kind == 0 && inReadme[f.Path] {
 			kind = 1
 		}
@@ -148,9 +150,9 @@ var (
 	platformImage = regexp.MustCompile(`-((apple|ios|mac|win)-(app-)?icon|icon-(ios|mac|win)|android-icon-\d+x\d+)-`)
 )
 
-// kindOf says what logo a file is by its name, and 0 when it is none: one that names something else, as logo-github.svg, is
-// of what it names.
-func kindOf(file, name string) (kind int, variant bool) {
+// kindOf says what logo a file of a project is by its name, and 0 when it is none: one that names something else, as
+// logo-github.svg, is of what it names.
+func kindOf(file string, of []string) (kind int, variant bool) {
 	low := strings.ToLower(file)
 	ext := path.Ext(low)
 	if !imageExt[ext] {
@@ -168,27 +170,39 @@ func kindOf(file, name string) (kind int, variant bool) {
 	if ext != ".svg" {
 		called = platformImage.ReplaceAllString(called, "-appicon-")
 	}
-	kind, variant, other := saidBy(called, name)
-	if other {
+	c := saidBy(called, of)
+	if c.other {
 		return 0, false
 	}
-	return kind, variant
+	return c.kind, c.variant
 }
 
-// saidBy is what a text calls an image: what kind of logo, whether a variant, and whether of something other than name.
-func saidBy(text, name string) (kind int, variant, other bool) {
+// namesOf are the words that name a project, also written as one.
+func namesOf(name string) []string {
 	of := words(strings.ToLower(name))
+	return append(of, strings.Join(of, ""))
+}
+
+// calling is what a text calls an image: what kind of logo, whether a variant, and whether of the project or of another.
+type calling struct {
+	kind                int
+	variant, own, other bool
+}
+
+func saidBy(text string, of []string) (c calling) {
 	for _, w := range words(strings.ToLower(text)) {
 		switch {
 		case mainWords[w] > 0:
-			kind = max(kind, mainWords[w])
+			c.kind = max(c.kind, mainWords[w])
 		case variants[w]:
-			variant = true
-		case !plainWord[w] && !sizeWord.MatchString(w) && !slices.Contains(of, w):
-			other = true
+			c.variant = true
+		case slices.Contains(of, w):
+			c.own = true
+		case !plainWord[w] && !sizeWord.MatchString(w):
+			c.other = true
 		}
 	}
-	return kind, variant, other
+	return c
 }
 
 func words(s string) []string {
@@ -203,8 +217,11 @@ var (
 	imageAlt   = regexp.MustCompile(`(?is)\salt\s*=\s*(?:"([^"]*)"|'([^']*)')`)
 	heading    = regexp.MustCompile(`(?im)^ {0,3}#{1,6}\s|<h[1-6][\s>]`)
 	smallWord  = regexp.MustCompile(`(?i)\b(the|a|of|for|our|project|official)\b|['’]s\b`)
-	saysLogo   = regexp.MustCompile(`(?i)logo|icon`)
-	saysBadge  = regexp.MustCompile(`(?i)badge|shield|status|coverage`)
+	htmlTag    = regexp.MustCompile(`<[^>]*>`)
+	// titleRest is where the name in a title ends and what it does starts, which may name others.
+	titleRest = regexp.MustCompile(`(?i)[:|,(–—]|\s-\s|\s(for|with|in|on|by|to)\s`)
+	saysLogo  = regexp.MustCompile(`(?i)logo|icon`)
+	saysBadge = regexp.MustCompile(`(?i)badge|shield|status|coverage`)
 )
 
 // Readme is what the README at the root of a commit says.
@@ -222,9 +239,33 @@ func Readme(ctx context.Context, dir, commit string) string {
 	return ""
 }
 
-// readmeLogos are the files of the repository its README shows as its logo, by its text or the name of the file. Past the
-// second heading, where a README shows what it works with, the logo has to be of nothing else.
-func readmeLogos(files []repo.File, read func(repo.File) []byte, name string) map[string]bool {
+// titled is the name a README gives in its first heading, which is how text starts.
+func titled(text string) string {
+	end := "\n"
+	if text[0] == '<' {
+		end = "</h"
+	}
+	text, _, _ = strings.Cut(strings.ToLower(text), end)
+	text = html.UnescapeString(htmlTag.ReplaceAllString(mdImage.ReplaceAllString(text, " "), " "))
+	return titleRest.Split(text, 2)[0]
+}
+
+// ofReadme says that a README shows a file as the logo of its project: its text, its name or its folder say it is one. At the
+// top of the README the first two are enough. Past it, where it shows what it works with, and for one that only its folder
+// says, as it may have those of others, the image names the project and nothing else, or nothing at all.
+func ofReadme(alt, file string, of []string, top bool) bool {
+	base := strings.TrimSuffix(path.Base(file), path.Ext(file))
+	said := saysLogo.MatchString(alt + " " + base)
+	if !said && !saysLogo.MatchString(path.Dir(file)) || saysBadge.MatchString(alt+" "+file) {
+		return false
+	}
+	byText, byName := saidBy(smallWord.ReplaceAllString(alt, " "), of), saidBy(base, of)
+	return said && top || byText.own && !byText.other || byName.own && !byName.other ||
+		(said || top) && !byText.other && !byName.other
+}
+
+// readmeLogos are the files of the repository its README shows as its logo. Its top goes up to the second heading.
+func readmeLogos(files []repo.File, read func(repo.File) []byte, of []string) map[string]bool {
 	out := map[string]bool{}
 	i := slices.IndexFunc(files, func(f repo.File) bool { return readmeName.MatchString(f.Path) && f.Size < mostBytes })
 	if i < 0 {
@@ -232,35 +273,31 @@ func readmeLogos(files []repo.File, read func(repo.File) []byte, name string) ma
 	}
 	text := string(read(files[i]))
 	top := len(text)
-	if h := heading.FindAllStringIndex(text, 2); len(h) == 2 {
+	h := heading.FindAllStringIndex(text, 2)
+	if len(h) > 0 {
+		of = slices.Concat(of, namesOf(titled(strings.TrimSpace(text[h[0][0]:]))))
+	}
+	if len(h) == 2 {
 		top = h[1][0]
 	}
 	add := func(at int, alt, src string) {
 		src, _, _ = strings.Cut(src, "?")
 		src, _, _ = strings.Cut(src, "#")
-		says := smallWord.ReplaceAllString(alt, " ")
-		if !saysLogo.MatchString(says) {
-			says = strings.TrimSuffix(path.Base(src), path.Ext(src))
-		}
-		if !saysLogo.MatchString(says) || saysBadge.MatchString(alt+" "+src) {
-			return
-		}
-		if _, _, other := saidBy(says, name); other && at >= top {
-			return
-		}
-		if !strings.Contains(src, "://") {
-			out[strings.TrimPrefix(path.Clean("/"+src), "/")] = true
-			return
-		}
-		// A whole address of a file of the repository ends in its path.
-		long := ""
-		for _, f := range files {
-			if len(f.Path) > len(long) && strings.HasSuffix(src, "/"+f.Path) {
-				long = f.Path
+		file := strings.TrimPrefix(path.Clean("/"+src), "/")
+		if strings.Contains(src, "://") {
+			// A whole address of a file of the repository ends in its path.
+			file = ""
+			for _, f := range files {
+				if len(f.Path) > len(file) && strings.HasSuffix(src, "/"+f.Path) {
+					file = f.Path
+				}
+			}
+			if !strings.Contains(file, "/") {
+				return
 			}
 		}
-		if strings.Contains(long, "/") {
-			out[long] = true
+		if ofReadme(html.UnescapeString(alt), file, of, at < top) {
+			out[file] = true
 		}
 	}
 	for _, m := range mdImage.FindAllStringSubmatchIndex(text, -1) {

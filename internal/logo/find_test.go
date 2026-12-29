@@ -92,6 +92,15 @@ func TestTheLogoOfARepository(t *testing.T) {
 		"its own under another heading":         {map[string][]byte{"README.md": readmeWith("![The logo of Shop](docs/art/hat.svg)"), "docs/art/hat.svg": []byte(shape), "public/favicon.ico": icon(t, 48, 48)}, "docs/art/hat.svg"},
 		"that of its README by its file":        {map[string][]byte{"README.md": []byte("<h1><img src='docs/hats-logo.svg' alt='Hats &amp; more'></h1>\n\n## Install"), "docs/hats-logo.svg": []byte(shape)}, "docs/hats-logo.svg"},
 		"that of its README by a name it lacks": {map[string][]byte{"README.md": []byte("# Shop\n![Hats and more logo](docs/art/hat.svg)\n## Install"), "docs/art/hat.svg": []byte(shape)}, "docs/art/hat.svg"},
+		"its own in a folder of logos":          {map[string][]byte{"README.md": []byte("# Shop\n\n![Shop](assets/logo/shop.svg)\n\n## Install"), "assets/logo/shop.svg": []byte(shape)}, "assets/logo/shop.svg"},
+		"by its text alone":                     {map[string][]byte{"README.md": readmeWith("![Shop](assets/logo/hat.svg)"), "assets/logo/hat.svg": []byte(shape)}, "assets/logo/hat.svg"},
+		"by its file alone":                     {map[string][]byte{"README.md": readmeWith("![Hats and more](assets/icons/shop-dark.svg)"), "assets/icons/shop-dark.svg": []byte(shape)}, "assets/icons/shop-dark.svg"},
+		"with nothing but its folder":           {map[string][]byte{"README.md": []byte("<img src='assets/logo/light.svg'>\n\n# Shop"), "assets/logo/light.svg": []byte(shape)}, "assets/logo/light.svg"},
+		"by the name its README has":            {map[string][]byte{"README.md": []byte("<h1 align='center'>\n<img src='x.png'> Hats &amp; more: sold with Docker</h1>\n<img src='assets/logo/hats.svg' alt='Hats &amp; more'>\n<img src='docs/icons/docker.svg' alt='Docker'>"), "assets/logo/hats.svg": []byte(shape), "docs/icons/docker.svg": []byte(shape)}, "assets/logo/hats.svg"},
+		"not another's under its title":         {map[string][]byte{"README.md": []byte("# Shop\n\n![Docker](docs/icons/docker.svg)"), "docs/icons/docker.svg": []byte(shape), "public/favicon.ico": icon(t, 48, 48)}, "public/favicon.ico"},
+		"not another's that says icon":          {map[string][]byte{"README.md": readmeWith("![icon](docs/icons/docker.svg)"), "docs/icons/docker.svg": []byte(shape), "public/favicon.ico": icon(t, 48, 48)}, "public/favicon.ico"},
+		"nor that says logo in its tag":         {map[string][]byte{"README.md": readmeWith(`<img alt="The logo" src="docs/icons/docker.svg">`), "docs/icons/docker.svg": []byte(shape), "public/favicon.ico": icon(t, 48, 48)}, "public/favicon.ico"},
+		"nor with a file of the two":            {map[string][]byte{"README.md": readmeWith("![logo](docs/icons/shop-docker.svg)"), "docs/icons/shop-docker.svg": []byte(shape), "public/favicon.ico": icon(t, 48, 48)}, "public/favicon.ico"},
 		"not that of its tests":                 {map[string][]byte{"testdata/logo.svg": []byte(shape), "node_modules/x/logo.svg": []byte(shape)}, ""},
 		"none":                                  {map[string][]byte{"main.go": []byte("package main")}, ""},
 	} {
@@ -99,6 +108,15 @@ func TestTheLogoOfARepository(t *testing.T) {
 		found, ok, err := In(t.Context(), dir, commit, "shop")
 		if err != nil || ok != (c.want != "") || found.Path != c.want {
 			t.Errorf("%s: %q, %v, %v", name, found.Path, ok, err)
+		}
+	}
+}
+
+func TestTheNameOfAProjectIsAlsoWrittenAsOneWord(t *testing.T) {
+	of := namesOf("My-Shop")
+	for file, want := range map[string]int{"myshop-logo.svg": 1, "my-shop-logo.svg": 1, "logo-shop.svg": 1, "bookshop-logo.svg": 0} {
+		if kind, _ := kindOf(file, of); kind != want {
+			t.Errorf("%s is %d", file, kind)
 		}
 	}
 }
