@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -143,11 +144,21 @@ func TestJoiningLeavesKamarWorkerRunningAsAService(t *testing.T) {
 }
 
 func TestJoiningInWSLSaysThatWindowsTurnsItOff(t *testing.T) {
+	ui, err := os.ReadFile(filepath.Join("..", "..", "ui", "src", "strings", "connections.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	button := regexp.MustCompile(`"where\.thisOn": "([^"]+)"`).FindSubmatch(ui)
+	if button == nil {
+		t.Fatal("the interface has no button to use this computer")
+	}
 	w := newJoinWorld(t)
 	w.systemd(w.unit(), fmt.Sprint(os.Getpid()))
 	t.Setenv("WSL_DISTRO_NAME", "Ubuntu")
 	if out := w.join(); !strings.Contains(out, "kamar worker runs now") || !strings.Contains(out, "Windows turns off soon after its last window closes") {
 		t.Errorf("joining says %q", out)
+	} else if !strings.Contains(out, "choose "+string(button[1])+" in Settings, Computers") {
+		t.Errorf("the app's button is %q, and joining says %q", button[1], out)
 	}
 }
 

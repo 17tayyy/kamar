@@ -69,7 +69,7 @@ func startWorker(ctx context.Context, out io.Writer) {
 	fmt.Fprintln(out, "kamar:", said)
 	if notifier.InWSL() {
 		fmt.Fprintln(out, "kamar: this is WSL, which Windows turns off soon after its last window closes, and kamar worker with it: "+
-			"to keep both on, choose Use this computer for tasks in Settings, Computers of kamar's app for Windows")
+			"to keep both on, choose Use this computer for work in Settings, Computers of kamar's app for Windows")
 	}
 }
 
