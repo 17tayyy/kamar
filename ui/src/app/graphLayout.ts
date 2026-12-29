@@ -140,6 +140,8 @@ export function layoutOf(n: number, links: [number, number][], { from, about = (
     if (p !== q) between.set(p * groups.length + q, (between.get(p * groups.length + q) ?? 0) + 1);
   }
 
+  // The groups hold each other up, and take the shape of the room only when they are drawn to more than that.
+  const lean = wide ** 2;
   const old = tied.map((i) => from?.(i));
   const placed = old.filter(Boolean).length;
   const again = tied.length > 0 && placed / tied.length > 0.8;
@@ -161,7 +163,7 @@ export function layoutOf(n: number, links: [number, number][], { from, about = (
       cr[g] = 34 * Math.sqrt(all.length);
       const r = 1.3 * Math.sqrt(before);
       before += (cr[g] + gap / 2) ** 2;
-      [cx[g], cy[g]] = g ? [r * Math.cos(g * golden), r * Math.sin(g * golden)] : [0, 0];
+      [cx[g], cy[g]] = g ? [r * Math.cos(g * golden) * Math.sqrt(wide), (r * Math.sin(g * golden)) / Math.sqrt(wide)] : [0, 0];
     });
     for (let k = 0; k < 200; k++) spread(1 - k / 200, (g, dx, dy) => ([cx[g], cy[g]] = [cx[g] + dx, cy[g] + dy]));
     groups.forEach((all, g) =>
@@ -178,9 +180,9 @@ export function layoutOf(n: number, links: [number, number][], { from, about = (
     const [sx, sy] = [new Float64Array(m), new Float64Array(m)];
     for (let g = 0; g < m; g++) {
       // Less towards the corners, which fills the room better than a circle.
-      const [h, v] = [(cx[g] / wide) ** 2, cy[g] ** 2];
-      sx[g] = (-cx[g] * 0.1 * warm * h) / (h + v || 1) / wide;
-      sy[g] = ((-cy[g] * 0.1 * warm * v) / (h + v || 1)) * wide;
+      const [h, v] = [(cx[g] / lean) ** 2, cy[g] ** 2];
+      sx[g] = (-cx[g] * 0.1 * warm * h) / (h + v || 1) / lean;
+      sy[g] = ((-cy[g] * 0.1 * warm * v) / (h + v || 1)) * lean;
     }
     for (const [key, w] of between) {
       const [p, q] = [Math.floor(key / m), key % m];

@@ -129,3 +129,20 @@ test.each([
   for (const i of linked) for (const j of linked) if (l.group[i] !== l.group[j]) nearest = Math.min(nearest, Math.hypot(l.x[i] - l.x[j], l.y[i] - l.y[j]));
   expect(nearest).toBeGreaterThan(50);
 });
+
+test.each([0.55, 0.65, 0.85, 1.4, 1.8])("in a room %f times wider than high, the groups take its shape and leave no strip for those with no links", (wide) => {
+  // Forty subjects of twenty notes, a link in six to another, and as many notes with none.
+  const links: [number, number][] = [];
+  for (let i = 40; i < 800; i++) {
+    links.push([i, i % 40]);
+    if (i % 6 === 0) links.push([i, (i * 7) % 40]);
+  }
+  const l = layoutOf(1500, links, { wide });
+  l.settle();
+  const shape = (its: number[]) => {
+    const size = (at: Float64Array) => Math.max(...its.map((i) => at[i])) - Math.min(...its.map((i) => at[i]));
+    return size(l.x) / size(l.y);
+  };
+  const linked = Array.from({ length: 1500 }, (_, i) => i).filter((i) => l.near[i]);
+  expect(Math.abs(Math.log(shape(linked) / wide))).toBeLessThan(0.17);
+});
