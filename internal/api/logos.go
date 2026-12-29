@@ -231,7 +231,7 @@ func (s *Server) logoKey(project string) (key string, err error) {
 	if key = s.Config.Get().ProjectNamed(project).LogoKey; key != "" {
 		return key, nil
 	}
-	return key, s.Config.Update(func(c *config.Config) error {
+	err = s.Config.Update(func(c *config.Config) error {
 		if !slices.Contains(c.ProjectNames(), project) {
 			return projectGone(project)
 		}
@@ -243,6 +243,7 @@ func (s *Server) logoKey(project string) (key string, err error) {
 		key = p.LogoKey
 		return nil
 	})
+	return key, err
 }
 
 // drawnIn is the project whose drawings are kept by key, whatever became of its name and its repositories meanwhile.

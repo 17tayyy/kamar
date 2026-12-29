@@ -433,24 +433,28 @@ func (l *svgLook) dab(i int, c color.NRGBA, known bool, p paint, alpha float64) 
 	}
 }
 
-// stencil is how much of each point is seen through a clip or, by how light it is, through a mask.
+// stencil is how much of each point is seen through a clip or through a mask, by how light it is or, when it says so, by how
+// solid. What kamar cannot read of a mask lets it be seen.
 func (l *svgLook) stencil(n *node, m matrix, p paint, deep int) []float64 {
-	if l.work > mostWork {
+	if l.work > mostWork || l.whole {
 		return p.clip
 	}
+	l.cut = true
 	was, shapes, seen := l.dots, l.shapes, l.seen
 	l.dots = make([]dot, grid*grid)
 	l.work += grid * grid
 	in := bare(m, p.view)
 	in.clips = n.name == "clipPath"
-	in.inherit(l.own(n))
+	own := l.own(n)
+	in.inherit(own)
 	for _, c := range n.in {
 		l.walk(c, in, deep+1, false)
 	}
+	light := n.name == "mask" && own["mask-type"] != "alpha"
 	out := make([]float64, grid*grid)
 	for i, d := range l.dots {
-		if out[i] = d.a; n.name == "mask" {
-			out[i] = (0.299*d.r + 0.587*d.g + 0.114*d.b) / 255
+		if out[i] = d.a; light {
+			out[i] = (0.299*d.r+0.587*d.g+0.114*d.b)/255 + d.unread
 		}
 		if p.clip != nil {
 			out[i] *= p.clip[i]

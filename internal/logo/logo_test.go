@@ -154,6 +154,41 @@ func TestThePlateOfAnSVGIsForWhatEachColorTakes(t *testing.T) {
 	}
 }
 
+// A clip is the shapes it has, whatever they are painted with, and a mask may go by how solid it is: as the programs that draw
+// logos write them.
+func TestThePlateOfAnSVGIsForWhatItsClipsAndMasksLetSee(t *testing.T) {
+	const bird = `<path fill="#fff" d="M4 20C2 8 10 2 16 3s8 9 4 17z"/><circle cx="10" cy="9" r="1"/><circle cx="15" cy="9" r="1"/>`
+	const tile = `<rect width="24" height="24" fill="#123"/><circle cx="12" cy="12" r="6" fill="#fff"/>`
+	const corner = `<path fill="#fff" d="M4 0h16v6H4z"/><path d="M0 7h24v17H0z"/>`
+	clip := func(in, rest string) string {
+		return `<style>.n{fill:none}.c{clip-path:url(#c)}</style><clipPath id="c">` + in + `</clipPath><g class="c">` + rest + `</g>`
+	}
+	alpha := func(in, rest string) string {
+		return `<mask id="m" style="mask-type:alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">` + in + `</mask><g mask="url(#m)">` + rest + `</g>`
+	}
+	const whole, top = `<rect class="n" width="24" height="24"/>`, `d="M0 0h24v6H0z"`
+	for name, c := range map[string]struct {
+		svg  string
+		want Plate
+	}{
+		"white, in a clip with no fill":             {clip(whole, bird), DarkIn},
+		"one that fills it, in a clip with no fill": {clip(whole, tile), None},
+		"through a clip with no fill":               {clip(`<path fill="none" `+top+`/>`, corner), DarkIn},
+		"through one that is transparent":           {clip(`<path fill="transparent" opacity="0" fill-opacity="0" `+top+`/>`, corner), DarkIn},
+		"through one of a use":                      {`<defs><path id="a" style="fill:none" ` + top + `/></defs>` + clip(`<use xlink:href="#a"/>`, corner), DarkIn},
+		"through one whose stroke does not count":   {clip(`<path fill="none" stroke="#000" stroke-width="40" `+top+`/>`, corner), DarkIn},
+		"white, in a black mask of alpha":           {alpha(`<path d="M0 0h24v24H0z"/>`, bird), DarkIn},
+		"one that fills it, in a mask of alpha":     {alpha(`<path fill="#000" d="M0 0h24v24H0z"/>`, tile), None},
+		"through a mask of alpha":                   {alpha(`<path fill="#D9D9D9" `+top+`/>`, corner), DarkIn},
+		"through a mask that cannot be read":        {`<mask id="m"><path fill="oklch(1 0 0)" ` + top + `/></mask><g mask="url(#m)">` + corner + `</g>`, DarkIn},
+		"all of it hidden":                          {`<mask id="m"/><g mask="url(#m)">` + bird + `</g>`, DarkIn},
+	} {
+		if l, err := Read([]byte(`<svg viewBox="0 0 24 24">` + c.svg + `</svg>`)); err != nil || l.Plate != c.want {
+			t.Errorf("%s: %q, %v, want %q", name, l.Plate, err, c.want)
+		}
+	}
+}
+
 // What an SVG says to paint is as much as it wants, and what kamar does of it is not.
 func TestAnSVGThatPaintsAGreatDealIsReadSoon(t *testing.T) {
 	long := strings.Repeat("M0 0L24 24T9 9A1 2 3 0 1 5 5", 30000)

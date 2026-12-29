@@ -36,6 +36,8 @@ type svgLook struct {
 	// shapes is how many leave something, and seen the colors they have.
 	shapes int
 	seen   []color.NRGBA
+	// cut says it has clips or masks, and whole that it is painted without them, as with them nothing of it is seen.
+	cut, whole bool
 	// steps, work and pixels are how much was read of it, painted, and read of the images inside.
 	steps, work, pixels int
 }
@@ -58,7 +60,8 @@ type paint struct {
 	at        point
 	view, use [2]float64
 	m         matrix
-	// clip is how much is seen of each point, all of it when nil, and clips says a clip is what is painted.
+	// clip is how much is seen of each point, all of it when nil, and clips says a clip is what is painted: it is its shapes,
+	// whatever they are painted with.
 	clip  []float64
 	clips bool
 }
@@ -104,8 +107,15 @@ func (p paint) length(s string, whole float64) float64 {
 var unseen = set("defs symbol clipPath mask pattern marker linearGradient radialGradient filter")
 
 func (l *svgLook) see(root *node) {
-	l.dots, l.images = make([]dot, grid*grid), map[*node]image.Image{}
-	l.walk(root, bare(matrix{grid / l.w, 0, 0, grid / l.h, -l.x * grid / l.w, -l.y * grid / l.h}, [2]float64{l.w, l.h}), 0, false)
+	l.images = map[*node]image.Image{}
+	l.dots = make([]dot, grid*grid)
+	all := bare(matrix{grid / l.w, 0, 0, grid / l.h, -l.x * grid / l.w, -l.y * grid / l.h}, [2]float64{l.w, l.h})
+	l.walk(root, all, 0, false)
+	if l.cut && !slices.ContainsFunc(l.dots, func(d dot) bool { return d.a >= 0.25 }) {
+		// A logo is there to be seen: kamar does not read well what hides all of it.
+		l.whole, l.steps = true, 0
+		l.walk(root, all, 0, false)
+	}
 }
 
 func (l *svgLook) walk(n *node, p paint, deep int, used bool) {
@@ -113,6 +123,10 @@ func (l *svgLook) walk(n *node, p paint, deep int, used bool) {
 		return
 	}
 	own := l.own(n)
+	if p.clips {
+		delete(own, "opacity")
+		delete(own, "mask")
+	}
 	if own["display"] == "none" || own["visibility"] == "hidden" || part(own["opacity"]) < 0.1 {
 		return
 	}
@@ -203,6 +217,12 @@ func part(s string) float64 {
 }
 
 func (l *svgLook) shape(n *node, own map[string]string, p paint, deep int) {
+	if p.clips {
+		if n.name == "image" {
+			return
+		}
+		p.fill, p.stroke, p.fillAlpha, p.fillRule = "black", "none", 1, p.clipRule
+	}
 	if n.name == "image" {
 		l.shapes++
 		l.picture(n, own, p)
@@ -231,11 +251,7 @@ func (l *svgLook) shape(n *node, own map[string]string, p paint, deep int) {
 		points += len(one.at)
 	}
 	if filled || written {
-		rule := p.fillRule
-		if p.clips {
-			rule = p.clipRule
-		}
-		in := l.cover(lines, p.m, rule == "evenodd", false)
+		in := l.cover(lines, p.m, p.fillRule == "evenodd", false)
 		if written {
 			// Letters leave clear about half of where they are.
 			for i := range in {
