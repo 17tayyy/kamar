@@ -391,7 +391,8 @@ again.
 - The pull requests of others, the robots', the pages and the releases have no strip: they are in the list.
 - The bars and the strips come in with `rise` of `look.ts`, and with reduced motion they are there from the start.
 - Up to 728 px wide the bars go sideways, from the last ones or with the one chosen in sight, and up to 640 px so does the
-  drawing, from the hour before its first strip, with the marks of the projects still at its side.
+  drawing, from the hour before its first strip, with the marks of the projects still at its side. When a work opens beside
+  and leaves them less room, the day chosen and the strip of that work stay in sight.
 - A filter is there only with something in it, or while it is on. The figures and the heading of a day count all its work,
   whatever the filter. A kind keeps the day chosen and dims the strips it leaves out; words look in all the days, from today.
 - A row has the look of those of the board in a list: one line 34 px high, with how it ended, whether it went in alone, its

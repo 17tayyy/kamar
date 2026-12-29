@@ -24,8 +24,9 @@ day before the bars that the filter leaves with nothing. «To release» asks wit
   is marked as done.
 - `history-menu`: right click or a long press on a work: open its pull request on GitHub, copy the link, duplicate it and
   delete it, which asks first.
-- `history-moved`: `/tasks/<id>` opens here once it ended and on the board until then; `/pages` is the reports and
-  `/pages/<id>` the page whole; `/releases/<owner>/<name>/<tag>` opens the release here and `/releases/next/…` «To release».
+- `history-moved`: `/tasks/<id>` opens here once it ended, in the inbox while it waits for the user and on the board until
+  then; `/pages` is the reports and `/pages/<id>` the page whole; `/releases/<owner>/<name>/<tag>` opens the release here
+  and `/releases/next/…` «To release».
 
 ## How to get to it (user POV)
 
@@ -70,7 +71,7 @@ open, so it is on the board. There is no page: publish one as a task, with
   "wait=[data-panel=work] iframe"`, and `press=f` opens it whole at `/pages/<id>`.
 - **Delete.** `"rclick=[data-row=\"task:<failed>\"]" "click=[data-does=delete]" "wait=[data-confirm]" "click=[data-deed=sure]"
   "gone=[data-row=\"task:<failed>\"]"`; `$V api GET /tasks/<failed>` answers 404.
-- **The addresses of before.** `"goto=/tasks/<first_pass>"`, `"goto=/tasks/<asks>"`, which goes to the board,
+- **The addresses of before.** `"goto=/tasks/<first_pass>"`, `"goto=/tasks/<asks>"`, which goes to the inbox,
   `"goto=/releases/$R/v0.2.0"` and `"goto=/releases/next/$R"`. `?tab=proofs`, `rounds`, `changes` or `session` after a task
   opens it there.
 - **At all the width.** With a page published by `<minors>`, which is the first row: `"click=[data-row=\"task:<failed>\"]" press=f
@@ -83,6 +84,8 @@ open, so it is on the board. There is no page: publish one as a task, with
 
 ## Gotchas
 
+- On the first visit the browser gives kamar its zone, and the days and the strips move to it: wait 2 s before pressing one.
+- `browse` has no step to only pass over a strip: `[data-over]` is seen with a script of its own, or in the tests.
 - The bars and the numbers of the filters are of the last two weeks; «To release» counts all that waits, whenever it merged.
 - The days are those of the user's zone in kamar's settings, not the browser's.
 - The hours of the drawing are kamar's too, and those of the rows the browser's.
