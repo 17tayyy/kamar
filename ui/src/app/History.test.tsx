@@ -387,6 +387,8 @@ test("the drawing has a line for each project and puts one under the other those
   await click(of("t1"));
   expect([at(), panel()?.dataset.work]).toEqual(["/tasks?work=t1", "t1"]);
   expect(of("t1").getAttribute("aria-current")).toBe("true");
+  // The class shared for the focus puts the outline out: the mark has to turn it on again.
+  expect(of("t1").className).toContain("aria-[current=true]:outline-solid");
   // What comes into sight is its row, and not its strip.
   expect($('[data-history] [data-row][aria-current="true"]')).toBe(rowOf("task:t1"));
   await key("Escape");

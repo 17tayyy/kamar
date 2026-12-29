@@ -221,7 +221,7 @@ export function Drawing({ strips, day, today, frame }: { strips: HistoryStrip[];
                         aria-current={s.task === work || undefined}
                         aria-label={says}
                         className={cn(
-                          "absolute cursor-pointer rounded-[3px] hover:brightness-110 aria-[current=true]:outline-2 aria-[current=true]:outline-app-fg",
+                          "absolute cursor-pointer rounded-[3px] hover:brightness-110 aria-[current=true]:outline-2 aria-[current=true]:outline-app-fg aria-[current=true]:outline-solid",
                           colorOf(s.kind),
                           s.before && "rounded-s-none",
                           s.after && "rounded-e-none",
