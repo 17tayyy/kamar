@@ -14,7 +14,8 @@ and by repository, what slows it down and what it cost. It is drawn from one ans
   point; with nothing, a gap.
 - `perf-slow`: beside the curve, up to four bars of what slows kamar down, each with how many works and why. One pressed shows
   them in a card under the two: eight, «N more», what the row says of each and, under the pull requests, the link to the rule.
-  The row is in the address (`slow`), and so is the one an open work was opened from (`in`), whose list `J` and `K` go through.
+  «Close» there gives the focus back to the bar. In a week with no work the card says «Nothing that week», and the curve is as
+  wide as in the others. The row is in the address (`slow`), and so is the one an open work was opened from (`in`), whose list `J` and `K` go through.
 - `perf-steps`: the minutes each step took on average in the works of the week, and of how many. A work whose report lacks how
   long something of it took does not count.
 - `perf-cost-by`: the cost of the week by project, or by repository with one chosen, in bars; one pressed is chosen.
@@ -49,7 +50,7 @@ start `kamar serve` again, which keeps the measure of those that have none.
   and `[data-of-row=<name>|gone]`; `[data-repo]`, which takes the repository off; `[data-bar=<Monday>]`, `[data-sum]`,
   `[data-part]` and `[data-reads]`; `[data-slow=rounds|user|pulls|failed]` with `[data-n]`, `[data-why]` and `[data-unfold]`,
   pressed `[data-slow-open=<row>]` with `[data-whole]`, `[data-fold]` and `[data-slow-works] [data-row="task:<id>"]` with `[data-own]`, `[data-slow-more]` and `[data-slow-rule]`, and with
-  none `[data-slow-none]`; `[data-top] [data-row="task:<id>"]`; `[data-empty]`; `[data-notes]`.
+  none, or no work that week, `[data-slow-none]`; `[data-top] [data-row="task:<id>"]`; `[data-empty]`; `[data-notes]`.
 - **One request.** `$V browse performance "${ON[@]}" "click=[data-page=performance]" "wait=[data-performance] [data-tile]"`: of
   the page, the server is only asked for `/api/performance`.
 - **Another week and back.** `"click=[data-older]" "wait=[data-this-week]" "click=[data-this-week]" "gone=[data-this-week]"`,

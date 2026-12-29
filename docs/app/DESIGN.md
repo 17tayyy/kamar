@@ -629,7 +629,8 @@ again.
   production, 24 h or less, with the stretch that takes the longest. What a piece of work costs is the median, and has no goal.
   Each says of how many it comes, the week before, and "On target", in `app-green` with a tick, or its goal.
 - At the right of its name, each says what it changed since the week before, `app-green` for the better and `app-red` for the
-  worse: in an issue to production and in the cost, less is better. It says nothing when either week has fewer than five.
+  worse: in an issue to production and in the cost, less is better. It is what goes from one figure to the other as they are
+  seen, rounded, so that "14 h" and "14 h" are the same. It says nothing when either week has fewer than five.
 - The goal goes across each line in dashes of `app-line2`. A week pressed on a line is chosen, and its point is seen; on a phone
   only the large curve and the bars of the cost are pressed, since a week of a small line is too narrow for a finger. The curve is
   flat at each week, so that it never goes over a value that is there.
@@ -642,14 +643,15 @@ again.
 - Pressed, a row shows its works in a card under the two, as wide as both, with the whole of why and "Close". The row stays
   marked with `app-sel`. One is open at a time, and it is in the address. Eight show, and "3 more" brings the rest. Each has its
   icon, its title, what the row says of it, its project and its cost; on a phone, or with a work open beside, what the row says
-  goes under the title, and a phone leaves out the cost.
+  goes under the title, and a phone leaves out the cost. "Close" gives the focus back to the row.
 - A round only the user asked for is not in "another round" but in "you stepped in". What a PR lacked is said in the words of
   the page of the PRs, by the first thing it lacked as it merged. Those of a repository where merging alone is off go
   together, by its name, and those kamar kept nothing of are last, as "it is not known". The end of that row leads to the
   rule. A reason kamar has no words for is "another reason": the whole error is in the work. One that several works share is
   said without what is of each, as "the checks still fail", and each work says its own: "the checks still fail after 3 rounds".
-- With no row it says "Nothing has slowed kamar down this week"; a week with no work has no section. As the week, the project
-  or the repository changes, the row stays unfolded if there still is one, and else it goes from the address.
+- With no row it says "Nothing has slowed kamar down this week", and in a week with no work, "Nothing that week": the card is
+  always there, so that the curve is as wide in every week and its points stay under the mouse. As the week, the project or the
+  repository changes, the row stays unfolded if there still is one, and else it goes from the address.
 - "Where a piece of work goes" has the minutes that preparing, building, checking, trying and reviewing took on average in the
   works of the week, in bars that stand, as high as each is to the longest. They are the minutes each was at it, in all the
   rounds, without what it waited for room or for the plan. One that did not keep them does not count, and it says how many do;

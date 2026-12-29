@@ -429,6 +429,27 @@ test("the addresses of before open here, and that of the notes in the lists of t
   expect(moved("/metrics")).toBe(page);
 });
 
+test("what a figure changed is what goes between the two that are seen, and not between those behind them", async () => {
+  const { changeOf } = await import("~/data/performance");
+  const { changeText } = await import("./performanceWords");
+  const changed = (m: "lead" | "cost", now: number, before: number) => {
+    const of = (value: number) => figureOf(week("2026-12-21", m === "lead" ? { lead: { n: 9, seconds: value * hour } } : { median_usd: value }), m);
+    const c = changeOf(of(now), of(before), m)!;
+    return [changeText(m, c.by), c.better];
+  };
+  // 14 h and 14 h, and 15 h and 21 h.
+  expect(changed("lead", 14.4, 13.6)).toEqual(["", false]);
+  expect(changed("lead", 14.6, 21.4)).toEqual(["−6 h", true]);
+  expect(changed("lead", 15.5, 14.4)).toEqual(["+2 h", false]);
+  // 30 min and 50 min, 50 min and 1 h, and 4.3 days and 3.1 days, which are 28.8 h.
+  expect(changed("lead", 0.5, 0.835)).toEqual(["−20 min", true]);
+  expect(changed("lead", 0.835, 1.4)).toEqual(["−10 min", true]);
+  expect(changed("lead", 103, 74)).toEqual(["+29 h", false]);
+  // $3.31 and $3.30, and $3.30 and $3.30.
+  expect(changed("cost", 3.305, 3.304)).toEqual(["+0.01", false]);
+  expect(changed("cost", 3.304, 3.296)).toEqual(["", false]);
+});
+
 test("a link of an open work stays on the page", async () => {
   history.replaceState(null, "", page + "?week=2026-12-14&repo=acme/shop&work=t1");
   const { workHere } = await import("~/data/prs");

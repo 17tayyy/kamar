@@ -288,7 +288,6 @@ export function PerformancePage({ data, frame }: { data: Performance; frame: Fra
   const now = data.weeks.find((w) => w.week === data.week) ?? data.weeks.at(-1)!;
   useSlowGone(data);
   const empty = data.weeks.every((w) => !w.untouched.of && !w.lead.n && w.cost_usd === undefined);
-  const slow = now.untouched.of > 0 ? data.slow : undefined;
   const costs = !!data.by && data.rows.some((r) => r.cost_usd);
   const agents = data.agents && <Agents data={data} frame={frame} rows={data.agents} />;
   return (
@@ -310,10 +309,10 @@ export function PerformancePage({ data, frame }: { data: Performance; frame: Fra
         ) : (
           <>
             <div className="grid grid-cols-3 gap-3 phone:gap-2 @max-[860px]:grid-cols-1">
-              <div className={cn("min-w-0", slow ? "col-span-2 @max-[860px]:col-span-1" : "col-span-full")}>
+              <div className="col-span-2 min-w-0 @max-[860px]:col-span-1">
                 <Tile data={data} large m="untouched" now={now} />
               </div>
-              {slow && <Slow data={data} frame={frame} rows={slow} />}
+              <Slow data={data} frame={frame} idle={!now.untouched.of} />
             </div>
             <div className="mt-3 grid grid-cols-4 gap-3 phone:mt-2 phone:gap-2 @max-[860px]:grid-cols-2">
               {measures.slice(1).map((m) => (

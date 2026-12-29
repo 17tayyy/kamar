@@ -300,6 +300,29 @@ test("eight works show until the rest are asked for, and those of the pull reque
   expect($("[data-slow-rule]")).toBeNull();
 });
 
+test("a row shows eight though all those of the one before were asked for", async () => {
+  const many: SlowRow = { row: "rounds", works: Array.from({ length: 10 }, (_, i) => work("r" + i, { causes: [{ of: "review", n: 1 }] })) };
+  answers["/performance"] = performance([pulls, many]);
+  await open();
+  await unfold("pulls");
+  await click($("[data-slow-more]"));
+  expect(inRow("pulls")).toHaveLength(11);
+  await unfold("rounds");
+  expect(inRow("rounds")).toHaveLength(8);
+  expect($("[data-slow-more]")!.textContent).toBe("2 more");
+  await unfold("pulls");
+  expect(inRow("pulls")).toHaveLength(8);
+});
+
+test("closed from its card, a row has the focus, which is not lost with the button that had it", async () => {
+  await open(page + "?slow=rounds");
+  $("[data-fold]")!.focus();
+  await click($("[data-fold]"));
+  expect($("[data-slow-open]")).toBeNull();
+  expect(at()).toBe(page);
+  expect(document.activeElement).toBe(row("rounds").querySelector("[data-unfold]"));
+});
+
 test("the unfolded row is in the address: a link opens with it, and going back from a work finds it", async () => {
   await open(page + "?slow=user");
   expect(inRow("user")).toEqual(["t1", "t5", "t6"]);
@@ -408,16 +431,26 @@ test("what this device kept of an answer does not close the row: the next one ma
   expect(at()).toBe(page + "?slow=user");
 });
 
-test("with nothing that slows it down it says so, and a week with no work has no section", async () => {
+test("with nothing that slows it down it says so, and so does a week with no work, with the curve as wide", async () => {
   answers["/performance"] = performance([]);
   await open(page + "?slow=user");
   expect($("[data-slow-none]")!.textContent).toBe("Nothing has slowed kamar down this week");
   expect($("[data-slow]")).toBeNull();
   expect(at()).toBe(page);
+  const wide = $('[data-tile="untouched"]')!.parentElement!.className;
   answers["/performance"] = performance([], { weeks: mondays.map((day, i) => week(day, i === 7 ? 0 : 5)) });
   await open();
-  expect($("[data-tile]")).not.toBeNull();
-  expect($("[data-slows]")).toBeNull();
+  expect($("[data-slows] h2")!.textContent).toBe("What slows it down that week");
+  expect($("[data-slow-none]")!.textContent).toBe("Nothing that week");
+  expect($("[data-slow]")).toBeNull();
+  expect($('[data-tile="untouched"]')!.parentElement!.className).toBe(wide);
+
+  // What this device kept from before kamar gave it does not say that nothing slowed it down.
+  answers["/performance"] = performance(undefined);
+  await open();
+  expect($("[data-slows]")).not.toBeNull();
+  expect($("[data-slow-none]")).toBeNull();
+  expect($('[data-tile="untouched"]')!.parentElement!.className).toBe(wide);
 });
 
 test("with merging alone off in all that is shown the row says so, and one work is said as one", async () => {

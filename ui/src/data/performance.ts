@@ -149,10 +149,22 @@ export function figureOf(w: Week, m: Measure): Figure {
   return { value, ...s, small: s.of > 0 && s.of < few, met: value !== undefined && s.of >= few && value >= goals[m] };
 }
 
-// changeOf is what a measure changed since the week before, and whether for the better: none when either week has few works.
+// rounded is a number as it is written with so many decimals: one in the middle, as 1.005, goes up whatever it is in binary.
+const rounded = (n: number, decimals = 0) => Math.round(+(n * 10 ** decimals).toPrecision(12)) / 10 ** decimals;
+
+// shownOf is a value as the page says it: a cost to the cent, and what an issue takes in minutes, in hours or, from three days
+// on, in tenths of a day. A share comes rounded.
+function shownOf(value: number, m: Measure) {
+  if (m === "cost") return rounded(value, 2);
+  if (m !== "lead") return value;
+  return value < 1 ? rounded(value * 60) / 60 : value < 72 ? rounded(value) : rounded(value / 24, 1) * 24;
+}
+
+// changeOf is what a measure changed since the week before, and whether for the better: none when either week has few works. It
+// goes by what is shown of both, so that it is what the user would take away.
 export function changeOf(now: Figure, was: Figure, m: Measure): { by: number; better: boolean } | undefined {
   if (now.value === undefined || was.value === undefined || now.small || was.small) return undefined;
-  const by = now.value - was.value;
+  const by = shownOf(now.value, m) - shownOf(was.value, m);
   return { by, better: lessIsBetter(m) ? by < 0 : by > 0 };
 }
 

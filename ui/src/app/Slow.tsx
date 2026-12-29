@@ -260,6 +260,12 @@ function whyIn(r: SlowRow, off?: boolean) {
   return why.charAt(0).toUpperCase() + why.slice(1);
 }
 
+// fold folds a row from the card of its works, and leaves the focus in the row, since the button that had it goes.
+function fold(row: SlowName) {
+  press();
+  document.querySelector<HTMLElement>(`[data-slow="${row}"] [data-unfold]`)?.focus();
+}
+
 // Unfolded is the row that was pressed: what it is, the whole of why, and its works, under the cards and as wide as both.
 function Unfolded({ row: r, data, frame }: { row: SlowRow; data: Performance; frame: FrameData }) {
   const name = tn(`perf.slow.${r.row}`, r.works.length);
@@ -272,19 +278,22 @@ function Unfolded({ row: r, data, frame }: { row: SlowRow; data: Performance; fr
             {whyIn(r, data.alone_off)}
           </p>
         </div>
-        <button className={cn(smallButton, focus)} data-fold="" onClick={() => press()} type="button">
+        <button className={cn(smallButton, focus)} data-fold="" onClick={() => fold(r.row)} type="button">
           {t("perf.slow.close")}
         </button>
       </div>
-      <Works data={data} frame={frame} key={`${data.week} ${data.repo ?? ""}`} row={r} />
+      <Works data={data} frame={frame} key={`${r.row} ${data.week} ${data.repo ?? ""}`} row={r} />
     </section>
   );
 }
 
 // Slow is what kept the works of the week from going without the user, a bar for each thing that did, the longest first. One
-// pressed shows its works under it.
-export function Slow({ rows, data, frame }: { rows: SlowRow[]; data: Performance; frame: FrameData }) {
+// pressed shows its works under it. In a week with no work it stays and says so, so that the curve at its side is as wide and
+// its weeks stay where they are pressed. An answer kept from before kamar gave what slows it down says nothing.
+export function Slow({ data, frame, idle }: { data: Performance; frame: FrameData; idle: boolean }) {
   const slow = viewOf(useAddress()).slow;
+  const rows = (!idle && data.slow) || [];
+  const none = idle ? t("perf.nothing") : data.slow && t("perf.slow.none");
   const open = rows.find((r) => r.row === slow);
   const most = Math.max(...rows.map((r) => r.works.length));
   return (
@@ -299,9 +308,11 @@ export function Slow({ rows, data, frame }: { rows: SlowRow[]; data: Performance
             ))}
           </div>
         ) : (
-          <p className="mt-3 rounded-app-row border border-app-line2 border-dashed px-4 py-5 text-center text-app-mut" data-slow-none="">
-            {t("perf.slow.none")}
-          </p>
+          none && (
+            <p className="mt-3 rounded-app-row border border-app-line2 border-dashed px-4 py-5 text-center text-app-mut" data-slow-none="">
+              {none}
+            </p>
+          )
         )}
       </section>
       {open && <Unfolded data={data} frame={frame} row={open} />}
