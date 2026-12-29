@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { BrainCard, BrainDay, BrainPage, BrainRow, NoteWhole } from "~/data/brainPage";
+import type { BrainCard, BrainDay, BrainPage, BrainRow, BrainVault, NoteWhole } from "~/data/brainPage";
 
 type Root = import("react-dom/client").Root;
 
@@ -27,7 +27,6 @@ const row = (name: string, day: string | undefined, more: Partial<BrainRow> = {}
   ...(day ? { day, at: day + "T10:00:00Z" } : { before: true }),
   ...more,
 });
-const day = (rows: BrainRow[], notes = rows.length): BrainDay => ({ day: rows[0].day, before: rows[0].before, notes, rows });
 const kinds = (pitfall: number, decision: number, preference: number, other: number) => ({ pitfall, decision, preference, other });
 const cards: BrainCard[] = [
   { place: "me", notes: 2, kinds: kinds(0, 0, 2, 0), about: ["Texts", "Screens"] },
@@ -50,8 +49,26 @@ const coupons = row("coupons", "2026-12-24", { kind: "decision" });
 const short = row("short", "2026-12-23", { path: "me/short.md", place: "me", project: undefined, shelf: "me", kind: "preference", used: 1 });
 const monday = row("monday", "2026-12-21", { kind: "other" });
 const sunday = row("sunday", "2026-12-20", { path: "projects/gone/sunday.md", place: "others", project: undefined, shelf: "gone" });
-const first = () => page([day([limit, coupons]), day([short]), day([monday]), day([sunday])], { next: "0.5.5.x" });
-const older = () => page([day([row("early", "2026-12-02")]), day([row("november", "2026-11-30")]), day([row("last-year", "2025-12-30")]), day([row("connected", undefined)])]);
+// vault is all the brain, with these notes and the pairs of them that are tied.
+const vault = (notes: BrainRow[], links: [number, number][] = [], more: Partial<BrainVault> = {}): BrainVault => ({
+  vault: true,
+  today: "2026-12-24",
+  learns: true,
+  notes: notes.length,
+  used: 14,
+  since: "2026-12-03",
+  cards: cards,
+  kinds: kinds(4, 2, 2, 1),
+  items: notes.map(({ path, title, short, kind, used, place }) => ({ path, title, short, kind, used, in: [place === "me" ? 0 : place === "project" ? 1 : 2] })),
+  links,
+  ...more,
+});
+// The notes of the brain, the latest first, and what ties them: the limit to the coupons and to the short one.
+const everyNote = [limit, coupons, short, monday, sunday];
+const ties: [number, number][] = [
+  [0, 1],
+  [0, 2],
+];
 
 const note = (r: BrainRow, more: Partial<NoteWhole> = {}): NoteWhole => ({
   ...r,
@@ -83,6 +100,8 @@ let asked: string[] = [];
 let answers: Record<string, unknown> = {};
 let told: ((e: { data: string }) => void)[] = [];
 let phone = false;
+let medium = false;
+let calm = false;
 let root: Root | undefined;
 let box: HTMLElement;
 let act: typeof import("react").act;
@@ -92,13 +111,13 @@ const noteAt = (ref: string) => "/brain/note?ref=" + encodeURIComponent(ref);
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
-  [asked, told, phone] = [[], [], false];
+  localStorage.setItem("kamar.brain.open", "me\nshop\nother");
+  [asked, told, phone, medium, calm] = [[], [], false, false, false];
   answers = {
     "/me": {},
     "/frame": frame,
     "/machines": [],
-    "/brain": first(),
-    "/brain?after=0.5.5.x": older(),
+    "/brain/vault": vault(everyNote, ties),
     [noteAt(limit.path)]: note(limit, {
       origin: { from: "task", task: "t2", title: "Job t2", state: "done", day: "2026-12-24" },
       tasks: usedBy,
@@ -115,7 +134,11 @@ beforeEach(() => {
     },
     "/board": { ideas: [], issues: [], working: [], waiting: [], ended: [], github: { state: "ok" }, linear: { state: "none" } },
   };
-  vi.stubGlobal("matchMedia", (query: string) => ({ matches: phone && query.includes("820"), addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("820") ? phone : query.includes("1279") ? phone || medium : query.includes("reduce") && calm,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
   vi.stubGlobal(
     "EventSource",
     class {
@@ -191,90 +214,154 @@ const type = async (words: string) => {
 };
 const rowOf = (r: BrainRow) => $(`[data-row="${r.path}"]`);
 const rows = () => all("[data-row]").map((r) => r.dataset.row!.replace(/^.*\/|\.md$/g, ""));
-const groups = () => all("[data-group] h2").map((h) => h.textContent);
+const names = () => all("[data-row] [data-title]").map((r) => r.textContent);
+const folder = (key: string) => $(`[data-folder="${key}"] button`);
+const graph = () => $("[data-graph-side]")!.dataset.graphSide;
 
-test("the page comes whole with one request, with its cards, its filter and its notes by day", async () => {
+test("the page comes whole with one request: the folders, folded, the types and the graph on all the rest", async () => {
+  localStorage.removeItem("kamar.brain.open");
   await open();
-  expect(asked.filter((p) => p.startsWith("/brain"))).toEqual(["/brain"]);
+  expect(asked.filter((p) => p.startsWith("/brain"))).toEqual(["/brain/vault"]);
   const count = $("[data-brain-count]")!;
-  expect(count.textContent).toBe("9 notes · used 14 times");
+  expect(count.textContent).toBe("5 notes · used 14 times");
   expect(count.title).toContain("December 3, 2026");
-  expect(all("[data-card]").map((c) => c.dataset.card)).toEqual(["me", "shop", "other"]);
-  const shop = $('[data-card="shop"]')!;
-  expect(shop.textContent).toContain("6Prices, The cart");
-  expect(shop.querySelector<HTMLElement>("[data-kinds]")!.title).toBe("Watch out: 3\nDecisions: 2\nHow it works: 1");
-  expect(shop.querySelectorAll("[data-kinds] i")).toHaveLength(3);
-  expect(all("[data-brain-kind]").map((b) => b.textContent)).toEqual(["All9", "Watch out4", "Decisions2", "How you like it2", "How it works1"]);
-  // The last group shown may have more days to come, so it does not say how many it has.
-  expect(groups()).toEqual(["Today2", "Yesterday1", "This week1", "Last week"]);
-  expect(rowOf(limit)!.textContent).toContain("Watch outAbout limitWhat limit says.");
-  expect(rowOf(limit)!.querySelector<HTMLElement>("[data-used]")!.title).toBe("3 pieces of work had it");
-  // One that no work has had says no 0.
-  expect(rowOf(coupons)!.querySelector("[data-used]")).toBeNull();
-  expect($("[data-brain-changes]")!.getAttribute("aria-pressed")).toBe("false");
+  expect(all("[data-folder]").map((f) => f.textContent)).toEqual(["About you1", "Sshop3", "Other1"]);
+  expect(folder("shop")!.title).toBe("Prices, The cart\nWatch out: 3\nDecisions: 2\nHow it works: 1");
+  expect(all("[data-folder] button").map((b) => b.getAttribute("aria-expanded"))).toEqual(["false", "false", "false"]);
+  expect(rows()).toEqual([]);
+  expect(panel()).toBeNull();
+  expect(graph()).toBe("whole");
+  expect($("[data-graph]")!.dataset.graph).toBe("5");
+  expect($("[data-graph-all]")).toBeNull();
+  expect(all("[data-brain-kind]").map((b) => [b.getAttribute("aria-label"), b.getAttribute("aria-pressed")])).toEqual([
+    ["How it works: 1", "true"],
+    ["Watch out: 4", "true"],
+    ["Decisions: 2", "true"],
+    ["How you like it: 2", "true"],
+  ]);
+  // The types are over the graph, by their names, and the folders have only the search over them.
+  expect(all("[data-graph] [data-brain-kind]").map((b) => b.textContent)).toEqual(["How it works", "Watch out", "Decisions", "How you like it"]);
+  expect(all("[data-graph-zoom] button").map((b) => b.title)).toEqual(["Zoom in", "Zoom out", "Fit the graph"]);
+  expect($("[data-brain-by]")!.getAttribute("aria-label")).toBe("Looked at by: Folders");
   expect($("[data-brain-health]")!.getAttribute("href")).toBe("/brain?view=health");
+  expect($("[data-teach]")).not.toBeNull();
   // The name of a file is not said in the page.
-  expect($("[data-brain]")!.textContent).not.toContain(".md");
+  expect($("[data-vault-side]")!.textContent).not.toContain(".md");
 });
 
-test("more notes come on going down, by months and those of before at the end", async () => {
+test("a folder unfolds with the latest notes first, and this device remembers it", async () => {
+  localStorage.removeItem("kamar.brain.open");
   await open();
-  await click($("[data-older]"));
-  expect(asked).toContain("/brain?after=0.5.5.x");
-  expect(groups()).toEqual(["Today2", "Yesterday1", "This week1", "Last week1", "December1", "November1", "December 20251", "Before1"]);
-  expect($("[data-older]")).toBeNull();
+  await click(folder("shop"));
+  expect(rows()).toEqual(["limit", "coupons", "monday"]);
+  await open();
+  expect(rows()).toEqual(["limit", "coupons", "monday"]);
+  await click(folder("shop"));
+  await open();
+  expect(rows()).toEqual([]);
 });
 
-test("a thousand notes come fifty at a time, each once, and J brings the next ones", async () => {
-  const many = Array.from({ length: 1000 }, (_, i) => row("n" + i, i < 500 ? today : "2026-12-23"));
-  const from = (n: number) => {
-    // The first of each fifty was already in those before, as when one comes in meanwhile.
-    const some = many.slice(Math.max(0, n - 1), n + 50);
-    const days = [today, "2026-12-23"].flatMap((d) => {
-      const of = some.filter((r) => r.day === d);
-      return of.length ? [day(of, 500)] : [];
-    });
-    return page(days, { notes: 1000, next: n + 50 < 1000 ? String(n + 50) : undefined });
-  };
-  answers["/brain"] = from(0);
-  for (let n = 50; n < 1000; n += 50) answers["/brain?after=" + n] = from(n);
-  await open("/brain?work=note:" + many[47].path);
-  expect(rows()).toHaveLength(50);
-  expect(groups()).toEqual(["Today500"]);
-  // Of all there are, not of those brought so far.
-  expect($("[data-panel=work]")!.textContent).toContain("48 of 1000");
+test("one goes in, unfolds a folder, opens a note, follows a link and goes back to the graph", async () => {
+  localStorage.removeItem("kamar.brain.open");
+  answers[noteAt(limit.path)] = note(limit, {
+    around: [
+      { path: coupons.path, title: coupons.title, short: "Adding coupons", kind: "decision", how: "links" },
+      { path: short.path, title: short.title, kind: "preference", how: "mentions" },
+    ],
+  });
+  await open();
+  await click(folder("shop"));
+  await click(rowOf(limit));
+  expect(panel()!.querySelector("h2")!.textContent).toBe("About limit");
+  expect([graph(), $("[data-graph-open]")!.dataset.graphOpen]).toEqual(["beside", limit.path]);
+  // The note goes between the folders and the graph.
+  expect($("[data-vault]")!.contains(panel())).toBe(true);
+  const linked = panel()!.querySelector("[data-linked]")!;
+  expect(linked.textContent).toBe("Linked with2Adding couponsThis one links to itAbout shortIt links to this one");
+  await click(panel()!.querySelector("[data-body] a"));
+  expect(at()).toBe("/brain?work=note:" + short.path);
+  await click($("[data-graph-all]"));
+  expect(at()).toBe("/brain");
+  expect([panel(), graph(), $("[data-graph-open]")]).toEqual([null, "whole", null]);
+});
+
+test("a note goes by its short name, or by how its sentence begins until it has one, and the sentence heads it", async () => {
+  const long = "The shop reads at most one hundred prices an hour, and then it stops";
+  const some = [
+    { ...limit, title: long, short: "Prices an hour" },
+    { ...coupons, title: long },
+    { ...monday, title: "Three words, only" },
+  ];
+  answers["/brain/vault"] = vault(some);
+  answers[noteAt(coupons.path)] = note(some[1]);
+  await open();
+  expect(names()).toEqual(["Prices an hour", "The shop reads at most one…", "Three words, only"]);
+  expect(rowOf(limit)!.title).toBe(long + "\n3 pieces of work had it");
+  expect(rowOf(coupons)!.title).toBe(long);
+  await click(rowOf(coupons));
+  expect(panel()!.querySelector("h2")!.textContent).toBe(long);
+  expect(panel()!.querySelector("[data-tasks]")).not.toBeNull();
+});
+
+test("what stands for a short name has no more than six words", async () => {
+  const { nameOf } = await import("~/data/brainPage");
+  for (const title of ["", "One", "One two three four five six", "One two three, four five: six seven", "a ".repeat(40)]) {
+    expect(nameOf({ title }).split(" ").length).toBeLessThanOrEqual(6);
+  }
+  expect(nameOf({ title: "One two three four five six" })).toBe("One two three four five six");
+  expect(nameOf({ title: "One two three, four five six: seven" })).toBe("One two three, four five six…");
+});
+
+test("a note of several projects is in the folder of each, and J goes through it once", async () => {
+  const both = vault([limit, coupons]);
+  both.cards = [cards[1], { ...cards[1], project: "blog" }];
+  both.items = both.items.map((x, i) => ({ ...x, in: i ? [0] : [0, 1] }));
+  answers["/brain/vault"] = both;
+  localStorage.setItem("kamar.brain.open", "shop\nblog");
+  await open("/brain?work=note:" + limit.path);
+  expect(rows()).toEqual(["limit", "coupons", "limit"]);
+  expect(panel()!.textContent).toContain("1 of 2");
   await key("j");
-  await settle(30);
+  expect(at()).toBe("/brain?work=note:" + coupons.path);
+});
+
+test("a folder of a thousand notes draws them a hundred at a time, and J goes on through all", async () => {
+  const many = Array.from({ length: 1000 }, (_, i) => row("n" + i, today));
+  answers["/brain/vault"] = vault(many);
+  await open("/brain?work=note:" + many[47].path);
   expect(rows()).toHaveLength(100);
+  expect(panel()!.textContent).toContain("48 of 1000");
+  await key("j");
+  expect(at()).toBe("/brain?work=note:" + many[48].path);
   await key("Escape");
-  for (let n = 100; n < 1000; n += 50) await click($("[data-older]"));
-  expect(rows()).toEqual(many.map((_, i) => "n" + i));
-  expect(groups()).toEqual(["Today500", "Yesterday500"]);
-  expect(asked.filter((p) => p.startsWith("/brain?"))).toHaveLength(19);
+  await click($("[data-older]"));
+  expect(rows()).toEqual(many.slice(0, 200).map((_, i) => "n" + i));
+  expect(asked.filter((p) => p.startsWith("/brain/vault"))).toHaveLength(1);
 }, 40_000);
 
-test("a card pressed leaves only its notes, and pressed again all of them", async () => {
-  answers["/brain?card=shop"] = page([day([limit, coupons])], { notes: 6 });
-  answers["/brain?card=others"] = page([day([sunday])], { notes: 1 });
-  await open();
-  await click($('[data-card="shop"]'));
-  expect(at()).toBe("/brain?about=shop");
-  expect(rows()).toEqual(["limit", "coupons"]);
-  expect($('[data-card="shop"]')!.getAttribute("aria-pressed")).toBe("true");
-  await click($('[data-card="other"]'));
+test("an address with a folder has only its notes, and leaves it", async () => {
+  localStorage.removeItem("kamar.brain.open");
+  await open("/brain?about=shop");
+  expect(all("[data-folder]").map((f) => f.dataset.folder)).toEqual(["shop"]);
+  expect(rows()).toEqual(["limit", "coupons", "monday"]);
+  expect($("[data-graph]")!.dataset.graph).toBe("3");
+  await click($("[data-about]"));
+  await click($('[data-about-choice="other"]'));
   expect(at()).toBe("/brain?about=other");
   expect(rows()).toEqual(["sunday"]);
-  await click($('[data-card="other"]'));
+  await click($("[data-about]"));
+  await click($('[data-about-choice="all"]'));
   expect(at()).toBe("/brain");
-  expect(rows()).toHaveLength(5);
+  expect(all("[data-folder]")).toHaveLength(3);
 });
 
-test("with a project in the bar there are no cards, just what it is about, and a card in the address leaves it", async () => {
+test("with a project in the bar there are only its notes and what it is about, and a folder in the address leaves it", async () => {
   localStorage.setItem("kamar.project", "shop");
-  answers["/brain?project=shop"] = page([day([limit])], { cards: [cards[1]] });
+  answers["/brain/vault?project=shop"] = vault([limit], [], { cards: [cards[1]], items: [{ path: limit.path, title: limit.title, kind: "pitfall", in: [0] }] });
   await open("/brain?about=me");
   expect(at()).toBe("/brain");
-  expect(all("[data-card]")).toEqual([]);
+  expect(all("[data-folder]").map((f) => f.dataset.folder)).toEqual(["shop"]);
+  expect($("[data-graph]")!.dataset.graph).toBe("1");
   expect($("[data-own]")!.textContent).toBe("SshopPrices, The cart");
   expect(rows()).toEqual(["limit"]);
 });
@@ -282,33 +369,43 @@ test("with a project in the bar there are no cards, just what it is about, and a
 test("a project nothing says what it is about shows no line of its own", async () => {
   localStorage.setItem("kamar.project", "shop");
   const { about: _, ...bare } = cards[1];
-  answers["/brain?project=shop"] = page([day([limit])], { cards: [bare] });
+  answers["/brain/vault?project=shop"] = vault([limit], [], { cards: [bare], items: [{ path: limit.path, title: limit.title, kind: "pitfall", in: [0] }] });
   await open("/brain");
   expect($("[data-own]")).toBeNull();
   expect(rows()).toEqual(["limit"]);
 });
 
-test("the filter asks for its type, which the address says", async () => {
-  answers["/brain?kind=other"] = page([day([monday])]);
+test("each type is turned on and off, in the folders and in the graph, and the address says which are on", async () => {
   await open();
-  await click($('[data-brain-kind="how"]'));
-  expect(at()).toBe("/brain?kind=how");
-  expect(rows()).toEqual(["monday"]);
-  expect($('[data-brain-kind="how"]')!.getAttribute("aria-pressed")).toBe("true");
-  expect(all("[data-brain-kind]")).toHaveLength(5);
-  await click($('[data-brain-kind="all"]'));
+  await click($('[data-brain-kind="pitfall"]'));
+  expect(at()).toBe("/brain?kind=decision,preference,how");
+  expect(rows()).toEqual(["short", "coupons", "monday"]);
+  expect($("[data-graph]")!.dataset.graph).toBe("3");
+  expect($('[data-brain-kind="pitfall"]')!.getAttribute("aria-pressed")).toBe("false");
+  await click($('[data-brain-kind="pitfall"]'));
   expect(at()).toBe("/brain");
+  // The address of before has one alone.
+  await open("/brain?kind=how");
+  expect(rows()).toEqual(["monday"]);
+  expect(asked).not.toContain("/brain?kind=other");
+  // With none on, all are back.
+  await click($('[data-brain-kind="how"]'));
+  expect(at()).toBe("/brain");
+  expect(rows()).toHaveLength(5);
 });
 
-test("a search has no days, the best first, and the archived ones folded at the end", async () => {
+test("a search takes the place of the folders, the best first and the archived ones at the end, and shows in the graph", async () => {
   const old = row("old-limit", "2026-10-01", { archived: true });
-  answers["/brain?q=limit"] = page([], { days: undefined, rows: [short, limit], archived: { notes: 1, rows: [old] } });
+  answers["/brain?q=limit"] = page([], { days: undefined, rows: [short, limit], matches: [short.path, limit.path, coupons.path], archived: { notes: 1, rows: [old] } });
   answers["/brain?q=nothing"] = page([], { days: undefined, rows: [], archived: { notes: 0, rows: [] } });
   await open();
+  expect($("[data-graph-found]")).toBeNull();
   await type("limit");
   expect(at()).toBe("/brain?q=limit");
-  expect(groups()).toEqual([]);
+  expect(all("[data-folder]")).toEqual([]);
   expect(rows()).toEqual(["short", "limit"]);
+  // Also those that are still to bring.
+  expect($("[data-graph-found]")!.dataset.graphFound).toBe("3");
   const fold = $("[data-archived] button")!;
   expect(fold.textContent).toBe("Archived1");
   expect(fold.getAttribute("aria-expanded")).toBe("false");
@@ -319,16 +416,16 @@ test("a search has no days, the best first, and the archived ones folded at the 
   expect($("[data-archived]")).toBeNull();
   await type("");
   expect(at()).toBe("/brain");
-  expect(groups()).toHaveLength(4);
+  expect(all("[data-folder]")).toHaveLength(3);
 });
 
 test("with no notes it says that it will write them down, or that learning is off", async () => {
   const none = { cards: [], notes: 0, used: 0, since: undefined, kinds: kinds(0, 0, 0, 0) };
-  answers["/brain"] = page([], none);
+  answers["/brain/vault"] = vault([], [], none);
   await open();
   expect($("[data-empty]")!.textContent).toBe("It has no notes yetIt will write down what it learns from each piece of work.");
-  expect(all("[data-brain-kind], [data-card]")).toEqual([]);
-  answers["/brain"] = page([], { ...none, learns: false });
+  expect(all("[data-brain-kind], [data-folder], [data-graph]")).toEqual([]);
+  answers["/brain/vault"] = vault([], [], { ...none, learns: false });
   await open();
   expect($("[data-empty] a")!.getAttribute("href")).toBe("/brain?settings=agents#opt-learn");
 });
@@ -347,7 +444,7 @@ test("a note opens with one request, and J, K, F and Escape do as everywhere", a
   await key("j");
   expect(at()).toBe("/brain?work=note:" + coupons.path);
   await key("j");
-  expect(at()).toBe("/brain?work=note:" + short.path);
+  expect(at()).toBe("/brain?work=note:" + monday.path);
   await key("k");
   expect(at()).toBe("/brain?work=note:" + coupons.path);
   await key("f");
@@ -365,10 +462,11 @@ test("a note says where it comes from: a task, a pull request kamar decided alon
   expect([from().dataset.origin, from().textContent]).toEqual(["task", expect.stringContaining("Learned in a piece of workJob t2")]);
   await key("j");
   expect([from().dataset.origin, from().textContent]).toEqual(["pull", expect.stringContaining("kamar decided it on its own in PR 209Coupons add up")]);
-  await key("j");
+  await key("k");
+  await key("k");
   expect([from().dataset.origin, from().textContent]).toEqual(["computer", expect.stringContaining("Written on desk")]);
   expect(from().querySelector("a")).toBeNull();
-  await key("j");
+  await click(rowOf(monday));
   expect([from().dataset.origin, from().textContent]).toEqual(["none", "Where it comes fromIt is not known"]);
   answers[noteAt(limit.path)] = note(limit, { origin: { from: "task", task: "t9", gone: true } });
   await open("/brain?work=note:" + limit.path);
@@ -507,6 +605,8 @@ test("its changes unfold in it, and its file is only among more details", async 
   await click($("[data-more] button"));
   expect($("[data-more]")!.textContent).toContain(limit.path);
   expect($("[data-more]")!.textContent).toContain("shop, from the start");
+  // Those tied to it are in sight, and those that only look like it among the details.
+  expect(panel()!.querySelector("[data-more] [data-linked]")!.textContent).toBe("Much alike1The cartThey share sources or tags");
   // How the notes around it stand to it, and how the sessions that read it came to it.
   expect(all("[data-around]").map((x) => x.textContent)).toEqual([
     "The limit is 200It replaces this one",
@@ -526,8 +626,8 @@ test("a note asked for by its name or an old path has its path put in the addres
   expect(asked.filter((p) => p.startsWith("/brain/note?") && p.includes("short"))).toEqual([noteAt("short")]);
   expect(panel()!.querySelector("h2")!.textContent).toBe("About short");
   const steps = history.length;
-  await key("k");
   await key("j");
+  await key("k");
   expect(history.length).toBe(steps);
 });
 
@@ -564,13 +664,19 @@ test("the addresses of before open the page, and those of how it stands its view
   }
 });
 
-test("on a phone the search is alone, the menu leads to the page and a note takes the screen", async () => {
+test("on a phone the folders take the screen, the graph has its button and a note opens over all", async () => {
   phone = true;
   await open();
   await click($('[data-pop-opens="more"]'));
   expect($('[data-pop] [data-page="brain"]')!.getAttribute("href")).toBe("/brain");
   await key("Escape");
-  expect($("[data-brain-count]")!.className).toContain("phone:hidden");
+  // The folders take the screen, and the graph has its button at the top.
+  expect([$("[data-teach]")!.textContent, $("[data-teach]")!.getAttribute("aria-label")]).toEqual(["Teach", "Teach it something"]);
+  expect([rows().length, graph()]).toEqual([5, "hidden"]);
+  await click($("[data-graph-button]"));
+  expect([graph(), $("[data-graph]")!.dataset.graph]).toEqual(["whole", "5"]);
+  await click($("[data-graph-button]"));
+  expect(graph()).toBe("hidden");
   await click(rowOf(limit));
   expect(panel()!.className).toContain("fixed inset-0");
   await click($('[data-origin="task"] a'));
@@ -578,6 +684,228 @@ test("on a phone the search is alone, the menu leads to the page and a note take
   expect(at()).toBe("/brain?work=note:" + limit.path);
   await click($('[aria-label="Back"]'));
   expect(at()).toBe("/brain");
+});
+
+// drawn stubs the canvas, which this DOM has not, and says where each note was drawn the last time and with what name.
+function drawn() {
+  const last = { dots: [] as { x: number; y: number; r: number; alpha: number }[], names: [] as string[], shows: 0 };
+  let now = { ...last, dots: [...last.dots] };
+  const ctx: Record<string, unknown> = {
+    globalAlpha: 1,
+    clearRect: () => {
+      now = { dots: [], names: [], shows: 0 };
+      last.shows++;
+    },
+    measureText: (text: string) => ({ width: text.length * 6 }),
+    fillText: (text: string) => last.names.push(text),
+    beginPath: () => (now.dots = []),
+    arc: (x: number, y: number, r: number) => now.dots.push({ x, y, r, alpha: 0 }),
+    fill: () => last.dots.push(...now.dots.map((d) => ({ ...d, alpha: ctx.globalAlpha as number }))),
+  };
+  for (const name of ["setTransform", "moveTo", "lineTo", "stroke", "strokeText"]) ctx[name] = () => {};
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx as never);
+  vi.spyOn(HTMLCanvasElement.prototype, "getBoundingClientRect").mockReturnValue({ left: 100, top: 50, width: 800, height: 600 } as DOMRect);
+  const again = ctx.clearRect as () => void;
+  ctx.clearRect = () => {
+    [last.dots, last.names] = [[], []];
+    again();
+  };
+  return last;
+}
+const pointer = async (kind: string, x: number, y: number) => {
+  const event = new MouseEvent(kind, { clientX: x + 100, clientY: y + 50, bubbles: true, button: 0 });
+  Object.assign(event, { pointerId: 1, pointerType: "mouse" });
+  await act(async () => void $("canvas")!.dispatchEvent(event));
+  await settle(40);
+};
+
+test("the graph draws a point for each note, larger the more links it has, and those with none dimmed and around", async () => {
+  const last = drawn();
+  calm = true;
+  await open();
+  await settle(60);
+  expect($("[data-graph-ready]")).not.toBeNull();
+  expect(last.dots).toHaveLength(5);
+  const linked = last.dots.filter((d) => d.alpha > 0.9);
+  const alone = last.dots.filter((d) => d.alpha < 0.5);
+  expect([linked.length, alone.length]).toEqual([3, 2]);
+  const largest = [...last.dots].sort((a, b) => b.r - a.r)[0];
+  expect(linked).toContain(largest);
+  const far = (d: { x: number; y: number }) => Math.hypot(d.x - largest.x, d.y - largest.y);
+  expect(Math.min(...alone.map(far))).toBeGreaterThan(Math.max(...linked.map(far)));
+  // The most linked say their name, and all fit.
+  expect(last.names).toContain("About limit");
+  expect(last.names).not.toContain("About monday");
+  expect(last.dots.every((d) => d.x > 0 && d.x < 800 && d.y > 0 && d.y < 600)).toBe(true);
+
+  // Pointed at, it lights those linked to it and says its sentence.
+  await pointer("pointermove", largest.x, largest.y);
+  expect(last.dots.filter((d) => d.alpha === 1)).toHaveLength(3);
+  expect(last.dots.filter((d) => d.alpha < 0.2)).toHaveLength(2);
+  expect($("canvas")!.title).toBe("About limit");
+
+  // Dragged, it moves and opens nothing; pressed, it opens the note and looks at it.
+  await pointer("pointerdown", 20, 20);
+  await pointer("pointermove", 80, 50);
+  await pointer("pointerup", 80, 50);
+  expect(at()).toBe("/brain");
+  const moved = [...last.dots].sort((a, b) => b.r - a.r)[0];
+  expect([Math.round(moved.x - largest.x), Math.round(moved.y - largest.y)]).toEqual([60, 30]);
+  await click($('[aria-label="Zoom in"]'));
+  await settle(30);
+  expect([...last.dots].sort((a, b) => b.r - a.r)[0].r).toBeGreaterThan(moved.r);
+  await click($('[aria-label="Fit the graph"]'));
+  await settle(30);
+  await pointer("pointerdown", largest.x, largest.y);
+  await pointer("pointerup", largest.x, largest.y);
+  expect(at()).toBe("/brain?work=note:" + limit.path);
+  await pointer("pointerleave", 0, 0);
+  const open_ = [...last.dots].filter((d) => d.alpha === 1).sort((a, b) => b.r - a.r)[0];
+  expect([Math.round(open_.x), Math.round(open_.y)]).toEqual([400, 300]);
+  vi.restoreAllMocks();
+});
+
+test("with reduced motion the graph goes to a note at once, and without it, it glides", async () => {
+  for (const still of [true, false]) {
+    calm = still;
+    const last = drawn();
+    await open();
+    await settle(60);
+    const before = last.shows;
+    await click(rowOf(limit));
+    await settle(400);
+    // Each picture of the way is drawn; at once, only what changed.
+    if (still) expect(last.shows - before).toBeLessThan(6);
+    else expect(last.shows - before).toBeGreaterThan(8);
+    vi.restoreAllMocks();
+  }
+});
+
+test("coming in by the address of a note, the graph is laid out for all of the room, and fills it once the note closes", async () => {
+  const last = drawn();
+  calm = true;
+  // The folders leave 900 by 600 px, of which a note leaves 324 to the graph.
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1188);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(288);
+  vi.spyOn(HTMLCanvasElement.prototype, "getBoundingClientRect").mockImplementation(() => ({ left: 0, top: 0, width: graph() === "beside" ? 324 : 900, height: 600 }) as DOMRect);
+  // Forty groups of six.
+  const many = Array.from({ length: 240 }, (_, i) => row("n" + i, "2026-12-20"));
+  answers["/brain/vault"] = vault(
+    many,
+    many.flatMap((_, i): [number, number][] => (i % 6 ? [[i, i - (i % 6)]] : [])),
+  );
+  answers[noteAt(many[0].path)] = note(many[0]);
+  // As a browser does, it is told its size once at the beginning, while the graph is still being laid out.
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private hear: () => void) {}
+      observe = () => void setTimeout(this.hear);
+      disconnect() {}
+    },
+  );
+  await open("/brain?work=note:" + many[0].path);
+  await settle(300);
+  expect(graph()).toBe("beside");
+  // It looks at the note, which is in the middle with those linked to it around.
+  const lit = last.dots.filter((d) => d.alpha === 1).sort((a, b) => b.r - a.r);
+  expect([lit.length, Math.round(lit[0].x), Math.round(lit[0].y)]).toEqual([6, 162, 300]);
+  await click($("[data-graph-all]"));
+  await settle(60);
+  expect([graph(), last.dots.length]).toEqual(["whole", 240]);
+  const size = (at: number[]) => Math.max(...at) - Math.min(...at);
+  expect(size(last.dots.map((d) => d.x))).toBeGreaterThan(0.75 * 900);
+  expect(size(last.dots.map((d) => d.y))).toBeGreaterThan(0.6 * 600);
+  vi.restoreAllMocks();
+});
+
+test("a note given the whole page leaves the graph as it was, where the user was looking, for when it is back", async () => {
+  const last = drawn();
+  calm = true;
+  // A wide room, which has no size while the page is hidden.
+  let [hidden, top] = [false, 50];
+  const seen = (size: number) => () => (hidden ? 0 : size);
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(seen(1488));
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(seen(600));
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(seen(288));
+  vi.spyOn(HTMLCanvasElement.prototype, "getBoundingClientRect").mockImplementation(() => ({ left: 100, top, width: seen(400)(), height: seen(600)() }) as DOMRect);
+  let resized = () => {};
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(hear: () => void) {
+        resized = hear;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  await open("/brain?work=note:" + limit.path);
+  await settle(60);
+  await pointer("pointerdown", 20, 20);
+  await pointer("pointermove", 80, 50);
+  await pointer("pointerup", 80, 50);
+  const [was, shows] = [[...last.dots], last.shows];
+  expect(was).toHaveLength(5);
+  // Back, the page is still coming up when the graph is told.
+  for ([hidden, top] of [
+    [true, 0],
+    [false, 57],
+  ] as const) {
+    await act(async () => resized());
+    await settle(60);
+  }
+  expect(last.dots).toEqual(was);
+  expect(last.shows - shows).toBeLessThan(2);
+  vi.restoreAllMocks();
+});
+
+test("on a medium window with the graph hidden, the types are over the folders and turn them on and off", async () => {
+  medium = true;
+  await open();
+  expect($("[data-vault-side] [data-brain-kind]")).toBeNull();
+  await click(rowOf(coupons));
+  expect(graph()).toBe("hidden");
+  await click($('[data-vault-side] [data-brain-kind="pitfall"]'));
+  expect(rowOf(limit)).toBeNull();
+  await click($('[data-vault-side] [data-brain-kind="pitfall"]'));
+  expect(rowOf(limit)).not.toBeNull();
+  // With the graph over the note, they are in the graph.
+  await click($("[data-graph-button]"));
+  expect([$("[data-vault-side] [data-brain-kind]"), $("[data-graph] [data-brain-kind]") !== null]).toEqual([null, true]);
+});
+
+test("on a medium window the graph goes behind a button while a note is open", async () => {
+  medium = true;
+  await open();
+  expect([graph(), $("[data-graph-button]")]).toEqual(["whole", null]);
+  await click(rowOf(limit));
+  expect(graph()).toBe("hidden");
+  await click($("[data-graph-button]"));
+  expect(graph()).toBe("beside");
+  // What is opened is what is seen.
+  await click(rowOf(coupons));
+  expect(graph()).toBe("hidden");
+  await key("Escape");
+  expect(graph()).toBe("whole");
+});
+
+test("what is taught to it takes the place of a note, and the graph makes room for it", async () => {
+  await open();
+  await click($("[data-teach]"));
+  expect([$('[data-panel="teach"]') !== null, graph(), $("[data-graph-side]")!.className.includes("w-[36%]")]).toEqual([true, "beside", true]);
+  await key("Escape");
+  expect([$('[data-panel="teach"]'), graph()]).toEqual([null, "whole"]);
+  medium = true;
+  await open();
+  await click($("[data-teach]"));
+  expect(graph()).toBe("hidden");
+  await click($("[data-graph-button]"));
+  expect(graph()).toBe("beside");
+  await click($("[data-graph-button]"));
+  await key("Escape");
+  expect([graph(), $("[data-graph-button]")]).toEqual(["whole", null]);
 });
 
 test("what comes in while reading does not move the row being read", async () => {
@@ -592,7 +920,7 @@ test("what comes in while reading does not move the row being read", async () =>
     return { top, bottom: top + 40 } as DOMRect;
   });
   await act(async () => void el.dispatchEvent(new Event("scroll", { bubbles: true })));
-  answers["/brain"] = page([day([row("fresh", today), limit, coupons]), day([short]), day([monday]), day([sunday])], { next: "0.5.5.x" });
+  answers["/brain/vault"] = vault([row("fresh", today, { path: "me/fresh.md", place: "me" }), ...everyNote]);
   await act(async () => told.forEach((tell) => tell({ data: JSON.stringify({ type: "changed" }) })));
   await settle(2_300);
   expect(rows()[0]).toBe("fresh");
@@ -714,28 +1042,29 @@ test("a button chooses what the notes are looked at by, which the address says a
   answers["/brain?kind=decision&by=useful"] = listOf("useful", [{ ...coupons, helped: 1 }]);
   answers["/brain?kind=decision&card=shop&by=useful"] = listOf("useful", []);
   await open();
-  expect($("[data-brain-by]")!.textContent).toBe("Latest first");
   await click($("[data-brain-by]"));
   expect(all("[data-by-choice]").map((c) => [c.textContent!.trim(), c.getAttribute("aria-checked")])).toEqual([
-    ["Latest first", "true"],
+    ["Folders", "true"],
     ["The most useful", "false"],
     ["Not used", "false"],
     ["Failing", "false"],
+    ["What has changed", "false"],
   ]);
   await click($('[data-by-choice="useful"]'));
   expect(at()).toBe("/brain?by=useful");
   expect($("[data-list] h2")!.textContent).toBe("The most useful2");
   expect($("[data-counted]")!.textContent).toBe("By how many pieces of work each one helped. Counted since December 3, 2026.");
-  expect(lines("[data-helped]")).toEqual(["12 pieces of work", "1 piece of work"]);
-  expect(groups()).toEqual([]);
-  expect(asked.filter((p) => p.startsWith("/brain"))).toEqual(["/brain", "/brain?by=useful"]);
-  await click($('[data-brain-kind="decision"]'));
+  expect(lines("[data-helped]")).toEqual(["It helped: 12 pieces of work", "It helped: 1 piece of work"]);
+  expect(all("[data-folder]")).toEqual([]);
+  expect(asked.filter((p) => p.startsWith("/brain"))).toEqual(["/brain/vault", "/brain?by=useful"]);
+  for (const off of ["pitfall", "preference", "how"]) await click($(`[data-brain-kind="${off}"]`));
   expect(at()).toBe("/brain?kind=decision&by=useful");
   expect(rows()).toEqual(["coupons"]);
   await click(rowOf(coupons));
   expect(at()).toBe(`/brain?kind=decision&by=useful&work=note:${coupons.path}`);
   await key("Escape");
-  await click($('[data-card="shop"]'));
+  await click($("[data-about]"));
+  await click($('[data-about-choice="shop"]'));
   expect(at()).toBe("/brain?kind=decision&about=shop&by=useful");
   expect($("[data-empty]")!.textContent).toBe("None has helped a piece of work yet");
   await pickList("recent");

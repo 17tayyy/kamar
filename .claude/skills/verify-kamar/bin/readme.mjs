@@ -47,7 +47,7 @@ function answer(path, { board, works }) {
   if (path === "/me") return { name: "Browser" };
   if (path === "/frame") return data.frame(board);
   if (path === "/board") return board;
-  if (path === "/brain") return data.brain;
+  if (path === "/brain/vault") return data.brain;
   if (path === "/issues/take") return { id: data.total };
   if (of === "work") return works[id];
   if (of === "tasks" && path.endsWith("/changes")) return { files: [] };
@@ -116,6 +116,7 @@ async function openApp(look, theme, at, state, size) {
       localStorage.setItem("kamar:theme", theme);
       // An issue is dragged from a column to another. A phone has the list, where it starts from its menu.
       if (!look) localStorage.setItem("kamar.board.view", "columns");
+      localStorage.setItem("kamar.brain.open", "me");
     },
     [theme, look],
   );
@@ -148,6 +149,7 @@ async function still(name, look, theme) {
   const { page, close } = await openApp(look, theme, stills[name].at, name === "work" ? data.story.approved : { board: data.day, works: data.works }, stills[name][look]);
   if (name === "inbox" && !look) await page.locator("[data-panel=work] [data-option]").first().waitFor();
   if (name === "work") await page.locator("[data-panel=work] [data-facts]").waitFor();
+  if (name === "brain" && !look) await page.locator("canvas[data-graph-ready]").waitFor();
   await settled(page);
   save(`${name}${look}-${theme}.webp`, await sharp(await page.screenshot()).webp({ lossless: true, effort: 6 }).toBuffer());
   await close();

@@ -218,40 +218,71 @@ const asked = {
 };
 export const works = { [total]: finished, [asks.task]: asked };
 
-const card = (of, about, notes, pitfall, decision, preference, other) => ({ ...of, about, notes, kinds: { pitfall, decision, preference, other } });
-const mine = { place: "me" };
-const row = (of, name, kind, title, says, used, minutes, helped) => {
-  const shelf = of.place === "me" ? "me" : "projects/" + of.project;
-  return { ...of, path: `${shelf}/${name}.md`, shelf, kind, title, says, used, helped, at: ago(minutes), day: ago(minutes).slice(0, 10) };
+// The brain: the notes of each folder, by their short names, the latest first in each type.
+const folders = [
+  {
+    place: "me",
+    about: ["how you like texts, amounts and pull requests"],
+    preference: ["Amounts with two decimals", "One thing per pull request", "Plain words in every text", "Both themes in screenshots", "Short commit messages", "No pop-ups", "Dates with the month's name", "Buttons say what they do"],
+    decision: ["English in the code"],
+  },
+  {
+    place: "project",
+    project: shop.project,
+    about: ["the cart", "the catalogue", "photos"],
+    pitfall: ["Prices kept in cents", "Delivery only with items", "Vouchers off at payment", "Photos turned by the camera", "Search ignores accents", "Old carts lose their sizes", "Safari drops the session", "Stock read twice", "Filters lost going back", "Fonts late on phones", "Empty cart breaks checkout", "Sale prices end at midnight", "Long names push the price"],
+    decision: ["Pages count from one", "Cart kept on the device", "Photos served as WebP", "No account to buy", "One checkout page", "Sizes come from the API", "Filters go in the address"],
+    preference: ["Cards with one button"],
+    other: ["See an email without sending", "Where the theme lives", "How photos are cut"],
+  },
+  {
+    place: "project",
+    project: api.project,
+    about: ["payments", "orders", "the database"],
+    pitfall: ["The bank pays twice", "Refunds need the first charge", "Orders lock their rows", "Slow report without index", "Tests share one database", "Retries send two emails", "Tax rounds per line", "Old keys still open", "Exports stop at midnight"],
+    decision: ["Every date in UTC", "Money as whole numbers", "Errors carry a code", "Webhooks wait in a queue", "Orders are never deleted", "One migration per change", "Pages by cursor", "Logs without customer data"],
+    other: ["Try a payment locally", "Restore a backup"],
+  },
+];
+// Each of these is linked with those after it.
+const tied = [
+  ["Prices kept in cents", "Money as whole numbers", "Amounts with two decimals", "Tax rounds per line", "Vouchers off at payment", "Delivery only with items", "Sale prices end at midnight", "Long names push the price"],
+  ["The bank pays twice", "Webhooks wait in a queue", "Refunds need the first charge", "Try a payment locally", "Retries send two emails", "Orders are never deleted"],
+  ["Cart kept on the device", "Old carts lose their sizes", "Safari drops the session", "Empty cart breaks checkout", "No account to buy", "Delivery only with items"],
+  ["One checkout page", "No account to buy", "Vouchers off at payment", "Empty cart breaks checkout", "Buttons say what they do"],
+  ["Every date in UTC", "Sale prices end at midnight", "Exports stop at midnight", "Dates with the month's name"],
+  ["Orders lock their rows", "Stock read twice", "Orders are never deleted", "Slow report without index", "The bank pays twice"],
+  ["Pages count from one", "Pages by cursor", "Filters go in the address", "Filters lost going back"],
+  ["Photos served as WebP", "Photos turned by the camera", "How photos are cut"],
+  ["Sizes come from the API", "Old carts lose their sizes", "Stock read twice"],
+  ["Money as whole numbers", "Tax rounds per line", "Refunds need the first charge"],
+  ["Retries send two emails", "See an email without sending"],
+];
+const kinds = ["pitfall", "decision", "preference", "other"];
+const counts = (of) => Object.fromEntries(kinds.map((k) => [k, of.reduce((n, f) => n + (f[k]?.length ?? 0), 0)]));
+// Its types take turns, so that a folder has them mixed.
+const items = folders.flatMap((f, i) =>
+  kinds
+    .flatMap((kind) => (f[kind] ?? []).map((short, at) => ({ kind, short, late: (at + 0.5) / f[kind].length })))
+    .sort((a, b) => a.late - b.late)
+    .map(({ kind, short }) => ({ path: `${f.project ? "projects/" + f.project : "me"}/${short.toLowerCase().replace(/[^a-z]+/g, "-")}.md`, title: short, short, kind, in: [i] })),
+);
+const placeOf = (short) => {
+  const at = items.findIndex((n) => n.short === short);
+  if (at < 0) throw new Error("no note is called " + short);
+  return at;
 };
-const [ofShop, ofApi] = [shop, api].map(({ project }) => ({ place: "project", project }));
-const today = [
-  row(ofShop, "delivery-needs-items", "pitfall", "Delivery is only added when the cart has something in it", "Total.tsx adds it up; an empty cart is 0.00 €", 1, 4),
-  row(ofApi, "webhooks-twice", "pitfall", "The bank may send the same payment twice", "Look for the event's id before saving it", 9, 50),
-  row(ofShop, "pager-from-zero", "decision", "Pages count from one in the address and from zero in the code", "pageOf() is the only place that turns one into the other", 3, 75),
-];
-const yesterday = [
-  row(mine, "amounts", "preference", "Amounts go with two decimals and the currency after", "14.00 €, also in emails and in the CSV", 21, 1300),
-  row(ofShop, "prices-in-cents", "pitfall", "Prices are kept in cents: divide only to show them", "Adding up euros loses a cent in long orders", 17, 1420),
-  row(ofApi, "dates-in-utc", "decision", "The API gives every date in UTC", "Each app shows it in the zone of whoever reads it", 12, 1490),
-  row(mine, "small-pulls", "preference", "One thing in each pull request", "A tidy-up on the way goes in one of its own", 26, 1530),
-  row(ofShop, "try-an-email", "other", "How to see an email without sending it", "npm run mail -- --order 1042 opens it in the browser", 4, 1600),
-];
-const cards = [
-  card(mine, ["how you like texts, amounts and pull requests"], 9, 0, 1, 8, 0),
-  card(ofShop, ["the cart", "the catalogue", "photos"], 24, 13, 7, 1, 3),
-  card(ofApi, ["payments", "orders", "the database"], 19, 9, 8, 0, 2),
-];
-const sum = (kind) => cards.reduce((n, c) => n + c.kinds[kind], 0);
 export const brain = {
+  vault: true,
   today: now.toISOString().slice(0, 10),
   learns: true,
-  notes: cards.reduce((n, c) => n + c.notes, 0),
+  notes: items.length,
   used: 318,
   since: "2026-01-12",
-  cards,
-  kinds: Object.fromEntries(["pitfall", "decision", "preference", "other"].map((k) => [k, sum(k)])),
-  days: [today, yesterday].map((rows) => ({ day: rows[0].day, notes: rows.length, rows })),
+  cards: folders.map((f) => ({ place: f.place, project: f.project, about: f.about, notes: items.filter((n) => folders[n.in[0]] === f).length, kinds: counts([f]) })),
+  kinds: counts(folders),
+  items,
+  links: tied.flatMap(([one, ...others]) => others.map((other) => [placeOf(one), placeOf(other)])),
 };
 
 // The story of the recording: what kamar answers at each step, how far on its clock is and how long the step is shown.

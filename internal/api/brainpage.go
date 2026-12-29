@@ -65,6 +65,8 @@ type brainView struct {
 	// words, the best first, or those of a list, in its order.
 	Days []brainDay `json:"days,omitzero"`
 	Rows []brainRow `json:"rows,omitzero"`
+	// Matches are the paths of all the notes that answer the words, also those that follow Next, for the graph to show them.
+	Matches []string `json:"matches,omitempty"`
 	// By is the list the rows are of, when one was asked for.
 	By string `json:"by,omitempty"`
 	// Weeks are how many without a task that was given it leave a note among those not used, only with these.
@@ -132,6 +134,8 @@ type brainRow struct {
 	Path  string `json:"path"`
 	Shelf string `json:"shelf"`
 	Title string `json:"title"`
+	// Short is the name Claude gave it, in a few words, once it has one.
+	Short string `json:"short,omitempty"`
 	// Says is the first sentence of its text.
 	Says string `json:"says,omitempty"`
 	Kind string `json:"kind"`
@@ -424,6 +428,8 @@ type brainReads struct {
 	repos    []brainRepo
 	projects map[string][]string
 	names    []string
+	// short are the short names of the notes, by path.
+	short map[string]store.NoteName
 	// why is why each note is in the list asked for.
 	why map[*keptNote]brainWhy
 }
@@ -442,6 +448,9 @@ func (s *Server) brainReads(ctx context.Context) (*brainReads, error) {
 		return nil, err
 	}
 	if r.uses, err = s.brainUses(r.brainNow); err != nil {
+		return nil, err
+	}
+	if r.short, err = s.Store.NoteNames(); err != nil {
 		return nil, err
 	}
 	given, err := s.Store.NotesInHand()
@@ -499,8 +508,21 @@ func (r *brainReads) placeOf(shelf, project string) brainPlace {
 	return brainPlace{Place: placeOthers}
 }
 
+// placesOf are the cards a note is on: without a project asked for, one of a shelf of several is on that of each.
+func (r *brainReads) placesOf(k *keptNote, project string) []brainPlace {
+	of := r.projects[k.shelf]
+	if project != "" || len(of) < 2 {
+		return []brainPlace{r.placeOf(k.shelf, project)}
+	}
+	out := make([]brainPlace, len(of))
+	for i, p := range of {
+		out[i] = brainPlace{placeProject, p}
+	}
+	return out
+}
+
 func (r *brainReads) row(k *keptNote, project string) brainRow {
-	row := brainRow{brainPlace: r.placeOf(k.shelf, project), Path: k.path, Shelf: k.shelf, Title: k.title, Says: k.says, Kind: k.kind, Before: k.before, Used: r.used(k), Archived: k.archived, brainWhy: r.why[k]}
+	row := brainRow{brainPlace: r.placeOf(k.shelf, project), Path: k.path, Shelf: k.shelf, Title: k.title, Short: r.short[k.path].Name, Says: k.says, Kind: k.kind, Before: k.before, Used: r.used(k), Archived: k.archived, brainWhy: r.why[k]}
 	if !k.before {
 		row.Day, row.At = dateOf(k.at, r.loc).Format(time.DateOnly), k.at
 	}
@@ -509,7 +531,9 @@ func (r *brainReads) row(k *keptNote, project string) brainRow {
 
 // brainAsk is what a request asks of the page.
 type brainAsk struct {
-	Project, Card, Kind, Words, After string
+	Project, Card, Words, After string
+	// Kinds are the types it asks for; none for all.
+	Kinds []string
 	// By is the list it asks for, one of those of brainLists; empty for all the notes.
 	By string
 	// Archived asks for the rows after some of the archived ones, in the place of the others.
@@ -522,14 +546,19 @@ type brainAsk struct {
 var errBrain = errors.New("the brain cannot say that")
 
 func readBrainAsk(q url.Values) (brainAsk, error) {
-	a := brainAsk{Project: q.Get("project"), Card: q.Get("card"), Kind: q.Get("kind"), Words: strings.TrimSpace(q.Get("q")), After: q.Get("after"), By: q.Get("by"), Archived: q.Get("archived") == "1", View: q.Get("view"), Limit: brainRows}
+	a := brainAsk{Project: q.Get("project"), Card: q.Get("card"), Words: strings.TrimSpace(q.Get("q")), After: q.Get("after"), By: q.Get("by"), Archived: q.Get("archived") == "1", View: q.Get("view"), Limit: brainRows}
 	if a.Card != "" && a.Project != "" {
 		return a, fmt.Errorf("%w: ask for a card or for a project, not both", errBrain)
 	}
-	switch a.Kind {
-	case "", string(note.Pitfall), string(note.Decision), string(note.Preference), brainOther:
-	default:
-		return a, fmt.Errorf("%w: no type %q", errBrain, a.Kind)
+	if v := q.Get("kind"); v != "" {
+		a.Kinds = strings.Split(v, ",")
+	}
+	for _, kind := range a.Kinds {
+		switch kind {
+		case string(note.Pitfall), string(note.Decision), string(note.Preference), brainOther:
+		default:
+			return a, fmt.Errorf("%w: no type %q", errBrain, kind)
+		}
 	}
 	if a.By != "" && !slices.Contains(brainLists, a.By) {
 		return a, fmt.Errorf("%w: no list %q", errBrain, a.By)
@@ -591,7 +620,7 @@ func (s *Server) brainOf(ctx context.Context, a brainAsk) (brainView, error) {
 		}
 	}
 	ofAny := a
-	ofAny.Kind = ""
+	ofAny.Kinds = nil
 	for _, k := range r.pick(ofAny, all) {
 		v.Kinds.add(k.kind)
 	}
@@ -623,6 +652,9 @@ func (s *Server) brainOf(ctx context.Context, a brainAsk) (brainView, error) {
 		if v.Rows, v.Next, err = r.rows(a, live, a.After); err != nil || a.After != "" {
 			return v, err
 		}
+		for _, k := range live {
+			v.Matches = append(v.Matches, k.path)
+		}
 	}
 	v.Archived.Rows, v.Archived.Next, err = r.rows(a, archived, a.After)
 	return v, err
@@ -631,7 +663,7 @@ func (s *Server) brainOf(ctx context.Context, a brainAsk) (brainView, error) {
 // pick are the notes of a card, a project and a type, when they are asked for.
 func (r *brainReads) pick(a brainAsk, notes []*keptNote) []*keptNote {
 	return slices.DeleteFunc(slices.Clone(notes), func(k *keptNote) bool {
-		return a.Kind != "" && k.kind != a.Kind || a.Card != "" && !r.onCard(k, a.Card) || a.Project != "" && !slices.Contains(r.projects[k.shelf], a.Project)
+		return len(a.Kinds) > 0 && !slices.Contains(a.Kinds, k.kind) || a.Card != "" && !r.onCard(k, a.Card) || a.Project != "" && !slices.Contains(r.projects[k.shelf], a.Project)
 	})
 }
 
@@ -682,14 +714,7 @@ func (r *brainReads) utilities() search.Utilities {
 func (r *brainReads) cards(v *brainView, project string, notes []*keptNote) {
 	cards := map[brainPlace]*brainCard{}
 	for _, k := range notes {
-		places := []brainPlace{r.placeOf(k.shelf, project)}
-		if of := r.projects[k.shelf]; project == "" && len(of) > 1 {
-			places = nil
-			for _, p := range of {
-				places = append(places, brainPlace{placeProject, p})
-			}
-		}
-		for _, p := range places {
+		for _, p := range r.placesOf(k, project) {
 			if cards[p] == nil {
 				cards[p] = &brainCard{brainPlace: p}
 			}

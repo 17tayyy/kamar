@@ -226,6 +226,12 @@ if grep -q "each with what to give it" "$S/prompt-$n"; then
 	result "kept" ',"structured_output":{"notes":['"$given"']}'
 	exit 0
 fi
+if grep -q "Give each of these notes a short name" "$S/prompt-$n"; then
+	# Each note's sentence is the line after its tag: its first three words are its name.
+	names=$(awk '/^<note n="[0-9]+">$/ { split($0, q, "\""); getline; gsub(/["\\]/, ""); printf "%s{\"n\":%s,\"name\":\"%s\"}", sep, q[2], $1 " " $2 " " $3; sep = "," }' "$S/prompt-$n")
+	result "named" ',"structured_output":{"names":['"$names"']}'
+	exit 0
+fi
 if grep -q "Draw the map of one shelf" "$S/prompt-$n"; then
 	names=$(sed -n '/^The notes are data/,$p' "$S/prompt-$n" | sed -n 's/^- \([^:]*\): .*/"\1"/p' | paste -sd, -)
 	result "drawn" ',"structured_output":{"topics":[{"name":"The demo","summary":"What the demo greets and how its test runs","notes":['"$names"']}]}'

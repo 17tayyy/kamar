@@ -137,7 +137,12 @@ beforeEach(() => {
     "/me": {},
     "/frame": frame,
     "/machines": [],
-    "/brain": page({ days: [] }),
+    "/brain/vault": {
+      vault: true,
+      ...page({ past: undefined }),
+      items: [{ path: limit, title: "The limit", kind: "pitfall", in: [0] }],
+      links: [],
+    },
     "/brain?q=cart": page({ rows: [] }),
     "/brain?view=changes": page({
       past: [
@@ -251,70 +256,39 @@ test("each line says what happened, to which note, whose it is, when and who did
     "Back to an older version · you",
     "Deleted · a session on desk",
   ]);
+  // In a narrow column the line is cut: over it, it is whole, after the sentence of the note.
+  expect(all("a[data-past] [data-did]").every((x) => x.closest("a")!.title.endsWith("\n" + x.textContent))).toBe(true);
   const row = $('[data-row="90"]')!;
   expect(row.querySelector("[data-title]")!.textContent).toBe("The limit");
   expect(row.textContent).toContain("shop");
   expect(row.querySelector("time")!.dateTime).toBe(first[0].at);
   expect(all("[data-group] h2").map((h) => h.textContent)).toEqual(["Today", "Yesterday"]);
-  // The search and the cards stay, and nothing counts what is new.
+  // The search stays, the graph is beside it, and nothing counts what is new.
   expect($("[data-brain-search]")).not.toBeNull();
-  expect(all("[data-card]")).toHaveLength(1);
-  expect($("[data-brain-changes]")!.getAttribute("aria-pressed")).toBe("true");
-  expect(asked.filter((p) => p.startsWith("/brain"))).toEqual(["/brain?view=changes"]);
+  expect($("[data-brain-by]")!.dataset.brainBy).toBe("changes");
+  expect(asked.filter((p) => p.startsWith("/brain"))).toEqual(["/brain?view=changes", "/brain/vault"]);
 });
 
 test("what has changed takes the place of the notes and goes with the filters, and more comes on going down", async () => {
   await open("/brain");
-  await click($("[data-brain-changes]"));
+  await click($("[data-brain-by]"));
+  await click($('[data-by-choice="changes"]'));
   expect(at()).toBe("/brain?view=changes");
   await click($("[data-older]"));
   // The night that came again in the second answer is there once.
   expect(all('[data-past="night"]')).toHaveLength(2);
   expect(all("[data-group] h2").map((h) => h.textContent)).toEqual(["Today", "Yesterday", "Wednesday, December 2", "Monday, November 30"]);
   expect($("[data-older]")).toBeNull();
-  await click($('[data-brain-kind="decision"]'));
+  for (const off of ["pitfall", "preference", "how"]) await click($(`[data-brain-kind="${off}"]`));
   expect(at()).toBe("/brain?view=changes&kind=decision");
   expect(asked).toContain("/brain?view=changes&kind=decision");
-  await click($('[data-card="shop"]'));
+  await click($("[data-about]"));
+  await click($('[data-about-choice="shop"]'));
   expect(at()).toBe("/brain?view=changes&kind=decision&about=shop");
   expect(asked.at(-1)).toBe("/brain?view=changes&kind=decision&card=shop");
-  await click($("[data-brain-changes]"));
+  await click($("[data-brain-by]"));
+  await click($('[data-by-choice="recent"]'));
   expect(at()).toBe("/brain?kind=decision&about=shop");
-});
-
-test("while it is on, its button stays in sight where the filter does not fit", async () => {
-  const wide = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(680);
-  await open("/brain");
-  expect($("[data-brain-filters]")!.scrollLeft).toBe(0);
-  await click($("[data-brain-changes]"));
-  expect($("[data-brain-filters]")!.scrollLeft).toBe(680);
-  wide.mockRestore();
-});
-
-test("its button stays in sight as the counts of the filter grow", async () => {
-  const sizes: { seen: Element[]; tell: () => void }[] = [];
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      seen: Element[] = [];
-      constructor(readonly tell: () => void) {
-        sizes.push(this);
-      }
-      observe(x: Element) {
-        this.seen.push(x);
-      }
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-  const wide = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(680);
-  await open();
-  const filters = $("[data-brain-filters]")!;
-  wide.mockReturnValue(688);
-  sizes.filter((s) => s.seen.includes($("[data-brain-kind=all]")!.parentElement!)).forEach((s) => s.tell());
-  expect(filters.scrollLeft).toBe(688);
-  wide.mockRestore();
-  vi.unstubAllGlobals();
 });
 
 test("words search the notes again", async () => {

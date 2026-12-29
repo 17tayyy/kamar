@@ -32,6 +32,7 @@ var unversioned = map[string]string{
 	"own_issues":    "ref title text files project source priority labels idea definition after_items machine placed pr_url pr_number done_at created_at",
 	"pages":         "id title chat task version created_at",
 	"note_words":    "id path origin kind said at state tries next_at why before before_sha lead_sha sha op said_seq seq links replaces ended",
+	"note_names":    "path name seq sha tries",
 }
 
 // apart are the tables Version does not look at, written down as they were: whether everything that changes each one

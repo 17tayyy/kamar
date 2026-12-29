@@ -1,24 +1,31 @@
 # The brain
 
-The page at `/brain`: what kamar knows, to search and read. It is drawn from one answer, `GET /api/brain`, and a
-note, which opens beside any page of the app, from another, `GET /api/brain/note`.
+The page at `/brain`: what kamar knows, gone through as a vault, with its folders, the open note and the graph. It is drawn
+from one answer, `GET /api/brain/vault`; a search or a list, from `GET /api/brain` besides; and a note, which opens beside any page of the app, from
+`GET /api/brain/note`.
 
 ## Sub-features
 
-- `brain-page`: how many notes there are and how many times tasks were given them, since which day; a card for the user's
+- `brain-vault`: `GET /api/brain/vault`, whole or with `project=<name>`: every live note in `items`, the latest first, with its `title`,
+  its `short` name once it has one, its `kind` and, in `in`, the places in `cards` of its folders; and `links`, the pairs of items tied.
+- `brain-names`: the short name Claude gives each note, of six words at most, once, and again when the note changes a lot. The
+  note itself does not change: `short` is only in what the server answers.
+- `brain-page`, `GET /api/brain`: how many notes there are and how many times tasks were given them, since which day; a card for the user's
   own, one for each project with notes and `others`, each with its types and what it is about; how many of each type; and the
   rows by day, those that came as a computer was connected at the end, with `before`.
-- `brain-filters`: `project=<name>`, `card=me|others|<project>`, `kind=pitfall|decision|preference|other` and `limit`: `notes` and
+- `brain-filters`: `project=<name>`, `card=me|others|<project>`, `kind=pitfall|decision|preference|other`, or several with commas, and `limit`: `notes` and
   `used` are of what meets them; `kinds`, of what meets the others whatever the type; and `cards`, all those of the project
   asked for, whatever else is. `after=<next>` gives the rows that follow.
-- `brain-search`: `q=<words>`, the rows by how well they answer and how many they are, and the archived ones in `archived`, whose
+- `brain-search`: `q=<words>`, the rows by how well they answer and how many they are, the paths of all of them in `matches`, and the archived ones in `archived`, whose
   following rows are asked for with `archived=1&after=<archived.next>`.
 - `brain-note`: `ref=<path, name, or a path or a name it had>`: what it says, who it is given to, where it comes from, the tasks that had it
   and what they said, how many times sessions read it, its changes and the notes around. One that is gone says `gone`.
 
-- `brain-look`: the page with its search, cards, filter and days; `kind=how` in its address is `other` for the server, and
-  `about` is the card.
-- `brain-panel`: a note beside the page, with `J`, `K`, `F` and `Esc`; from it to its work or its pull request, and back on closing.
+- `brain-look`: the folders, folded the first time, the four types, the search and the menu beside it, and the graph; `kind=how` in its
+  address is `other` for the server, and `about` is the folder.
+- `brain-graph`: all the room with no note open, at the right of one, behind a button up to 1279 px wide with a note open and
+  on a phone; dragged, brought nearer, pointed at and pressed.
+- `brain-panel`: a note in the middle of the page, or at the right of any other, with `J`, `K`, `F` and `Esc`; from it to its work or its pull request, and back on closing.
 - `brain-lists`: `by=useful|unused|failing`, along with the project, the card, the type and the words: `rows` with `helped`, with
   `unused` (`not_given` or `ignored`) and `read`, or with `fails`, the last time each failed; `weeks`, those of `note_use`.
 - `work-notes`: `notes` in `GET /api/work/<id>`: `knew`, with `so_far` while it goes on, and `learned`; in the page, in the summary
@@ -40,8 +47,8 @@ note, which opens beside any page of the app, from another, `GET /api/brain/note
 - «Brain» in the bar, or its tab on a phone.
 - A note in the search, or the line at the foot of the performance.
 - «What it has learned» and «What it already knew», in the summary of a work.
-- «Latest first», at the right of the filter, for the lists.
-- «What has changed», beside it.
+- The button beside the search, for the lists and «What has changed».
+- The button at the top, on a phone, for the graph.
 
 ## Driving it with verify-kamar
 
@@ -78,25 +85,54 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
   ```
 
   No result has an `error`.
-- The handles: `[data-brain]`; `[data-brain-search]`, a field, and `[data-brain-count]`; `[data-card=me|<project>|other]`, or
-  `[data-own]` with a project in the bar that a map says the subjects of, which the seed lacks; `[data-brain-kind=all|pitfall|decision|preference|how]`, `[data-brain-changes]` and
-  `[data-brain-health]`; `[data-group=today|yesterday|week|last|<month as 2026-01>|before]`, or `[data-found]` in a search and
-  `[data-archived]` with its button; `[data-row="<path>"]`; `[data-empty]`; `[data-panel=work][data-work="note:<path>"]`, with
+- The handles: `[data-vault-side]`, the folders with what is over and under them, and `[data-brain]`, what scrolls in it;
+  `[data-brain-search]`, a field, and `[data-brain-count]`; `[data-folder=me|<project>|other]`, with its button, which has `aria-expanded`; `[data-own]` with
+  a project in the bar that a map says the subjects of, which the seed lacks; `[data-brain-kind=pitfall|decision|preference|how]`, each on or off by `aria-pressed`, over the graph
+  or, where it is not seen, under the search;
+  `[data-about=all|<folder>]`, a button in a list or a search, with `[data-about-choice=<the same>]`; `[data-brain-health]`; `[data-graph-side=whole|beside|hidden]`, with
+  `[data-graph=<how many notes it draws>]`, its `canvas[data-graph-ready]`, `[data-graph-open="<path>"]`, `[data-graph-found=<n>]` and `[data-graph-all]`; `[data-graph-button]`; `[data-found]` in a search and
+  `[data-archived]` with its button; in what has changed, `[data-group="<day>"]`; `[data-row="<path>"]`; `[data-empty]`; `[data-panel=work][data-work="note:<path>"]`, with
   `[data-body]`, `[data-files]`, `[data-origin=task|pull|computer|user|none]`, `[data-note-task=<id>]`, `[data-tasks-more]`,
-  `[data-reads]`, `[data-change=<seq>]`, `[data-more]`, `[data-around="<path>"]` and `[data-markdown]` in it; `[data-gone]` and `[data-find]` for one that
+  `[data-reads]`, `[data-change=<seq>]`, `[data-more]`, `[data-linked=<n>]`, `[data-around="<path>"]` and `[data-markdown]` in it; `[data-gone]` and `[data-find]` for one that
   is not there; `[data-learned="<path>"]`, `[data-not-kept]`, a button, `[data-knew="<path>"]`, with
-  `[data-said=helped|confused]`, and `[data-knew-more]` in the summary of a work, the path empty for one that leads nowhere; `[data-brain-by=recent|useful|unused|failing]`, a button, with
+  `[data-said=helped|confused]`, and `[data-knew-more]` in the summary of a work, the path empty for one that leads nowhere; `[data-brain-by=recent|useful|unused|failing|changes]`, a button, with
   `[data-by-choice=<the same>]`; `[data-list=useful|unused|failing]`, with `[data-counted="<day>"]`, `[data-helped=<n>]`, `[data-unused=not_given|ignored]`,
   `[data-fails=confused|repeated]` and `[data-fail-task=<id>]` in it.
-- **One request.** `$V browse brain "${ON[@]}" "click=[data-page=brain]" "wait=[data-brain] [data-row]"`: of the page, the server
-  is only asked for `/api/brain`, and for `/api/brain/note` once a note opens.
+- **One request.** `$V browse brain "${ON[@]}" "click=[data-page=brain]" "wait=canvas[data-graph-ready]"`: of the page, the server
+  is only asked for `/api/brain/vault`, and for `/api/brain/note` once a note opens.
+- **The vault, from end to end.** `"click=[data-page=brain]" "wait=[data-graph-side=whole] canvas[data-graph-ready]" "click=[data-folder=demo] button"
+  "click=[data-row=\"projects/demo/quotes-in-names.md\"]" "wait=[data-graph-side=beside]" "wait=[data-linked]" "click=[data-body] a"
+  "url=/brain?work=note:projects/demo/locale-falls-back.md" "click=[data-graph-all]" "gone=[data-panel=work]" "wait=[data-graph-side=whole]"`. Reloaded, the folder is still unfolded.
+- **The short names.** The agents' double names each note after the first three words of its sentence, a minute after they are pushed at most:
+  until then `[data-row]` begins as its sentence. `$V api GET /brain/vault` has `short` in each item.
+- **The sizes.** `VK_SIZE=1500x900`, the three parts; `1100x800`, `"click=[data-folder=demo] button" "click=[data-row] >> nth=0" "gone=canvas[data-graph-ready]"
+  "click=[data-graph-button]" "wait=[data-graph-side=beside]" press=Escape "click=[data-teach]" "wait=[data-panel=teach]" "gone=canvas[data-graph-ready]"`,
+  where what is taught has the room of a note; and `390x844` with `VK_TOUCH=1`, `"click=[data-graph-button]" "wait=canvas[data-graph-ready]"`.
+- **A large brain.** 1,500 notes and 3,000 links. Pushed, most stay out, for the checks of the brain want sources, links to notes that
+  exist and a subject of its own in each: write them in the `brain_files` and `brain_history` of `$RUN/server/data/kamar.db`, as
+  `internal/api/brainspeed_test.go` does. From the click on `[data-page=brain]` to `canvas[data-graph-ready]` there is less than a
+  second, and so from loading `/brain`, also while the notes are being named; and dragging the canvas with the mouse, with the time
+  of each `requestAnimationFrame` written down meanwhile, goes at 50 frames a second or more. Give them some forty subjects, each
+  a main note with ten to forty that link to it and among themselves, and one link in seven to another subject; then nine large
+  subjects with almost half of the links across; then links at random; and then the links of a real brain. Whole, in light, dark
+  and on a phone, the notes make groups with clear room around each and
+  its main note named, no name is over another or cut by the edge, and those with no links make no ring. The same with
+  `"click=[data-project=demo]"` after seeing it whole, whose groups are near each other and not scattered as among all the others, and
+  with all of them again.
+- **The room of the graph.** At `1440x900`, `"goto=/brain?work=note:<path>" "wait=[data-graph-side=beside] canvas[data-graph-ready]" "click=[data-graph-all]"
+  "wait=[data-graph-side=whole]" sleep=900 shot=whole`: it fills the room as when coming in by `/brain`, and is not a tall column. With the large
+  brain, which takes several turns to lay out, a `shot` before that press has the note in the middle, and so has the first press on
+  `[data-graph-button]` at `1100x800`. The buttons
+  are in `[data-graph-zoom]`, at the top right, over no note once it is all seen and never over a name, and the types over its foot;
+  one whose main notes are off still names its groups. With a note open, `"click=[data-graph-zoom] button >> nth=2"` sees it all, also
+  after `"click=[data-graph] [data-brain-kind=how]"`, and dragged, `press=f` twice leaves it where it was.
 - **How it stands.** `"click=[data-brain-health]" "wait=[data-brain-health-page]"`, with `[data-sound]`, its `[data-value]`,
   `[data-checked]` and `[data-failed]`; `[data-fixed] [data-row="<path>"]`; `[data-librarian]`, its `[data-when]`,
   `[data-run=<when>]` and `[data-undo]`; `[data-skill=<name>]` and `[data-skill-text]`. `"click=[data-check]"`, then leave with
   `"goto=/"` and come back: until it ends the button is off, and `$V api GET /brain/health` has `checking`; after, `at` is
   newer. `"click=[data-run-now]" "wait=[data-run]"`, and `"click=[data-undo]" "wait=[data-undone]"` for a run that wrote.
 - **Search, filter and the keyboard.** `"fill=[data-brain-search]::quotes" "wait=[data-found]" "fill=[data-brain-search]::"
-  "wait=[data-group]" "click=[data-brain-kind=pitfall]" "url=/brain" "click=[data-row] >> nth=0" "wait=[data-panel=work]" press=j press=k
+  "wait=[data-folders]" "click=[data-folder=demo] button" "click=[data-brain-kind=pitfall]" "url=/brain" "click=[data-row] >> nth=0" "wait=[data-panel=work]" press=j press=k
   press=f "wait=[data-wide]" press=f press=Escape "gone=[data-panel=work]"`.
 - **A note, its work and back.** `"goto=/brain?work=note:projects/demo/greeting-comments-say-hola.md" "click=[data-note-task] >> nth=0"
   "wait=[data-work-body]" press=Escape "wait=[data-work^=\"note:\"]" press=Escape "gone=[data-panel=work]"`.
@@ -146,7 +182,7 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
   that unfolds; and in a note, `[data-change=<seq>]`, a button, `[data-unfolded=<seq>]`, `[data-op=added|removed|same]`,
   `[data-fold]`, `[data-turn=undo|back]`, and `[data-recover]` when it is gone. Give the list something first: a note of the push
   edited in another, since more than 20 at once are one row; `/wong/notes/archive`, `rename` and `delete`; and a correction.
-  - Look and unfold: `"goto=/brain" "click=[data-brain-changes]" "wait=[data-brain-past]" "click=[data-past=changed] >> nth=0"
+  - Look and unfold: `"goto=/brain" "click=[data-brain-by]" "click=[data-by-choice=changes]" "wait=[data-brain-past]" "click=[data-past=changed] >> nth=0"
     "wait=[data-unfolded] [data-op=added]" sleep=400 shot=changed`. The address has `view=changes`, `work` and `change`.
   - Undo and undo that: `"click=[data-turn=undo]" "wait=[data-past=undone]"`. The change it makes is the first of the note, and its
     own `[data-turn=undo]` leaves the note as it was.
@@ -177,14 +213,16 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
   `"goto=/settings/brain?view=history" "wait=[data-brain-past]"`, and with `&change=<seq>`, or at `/memory/changes/<seq>`,
   `"wait=[data-unfolded=<seq>]"`.
 - **On a phone.** `VK_SIZE=390x844 VK_TOUCH=1`, with `[aria-label="Back"]` to close a note.
-- **A thousand notes.** Push them as above, in several uploads of the shelf `demo`: they come fifty at a time on going down, and
-  `"glide=[data-brain]::100"` says how it scrolls. All of one minute go under «Before».
-  Each needs words of its own in its name and its description: those that look alike are turned down as the same subject.
+- **A folder of hundreds.** With the large brain above, a folder draws its notes a hundred at a time: `"click=[data-folder=demo] button"
+  "wait=[data-row] >> nth=99" "gone=[data-row] >> nth=100" "glide=[data-brain]::100" "wait=[data-row] >> nth=100"`, where `glide` says how it scrolls.
 - **Beside the mockup.** `VK_LOCALE=es-ES`, at `1440x900` and `390x844`, in `VK_SCHEME=light` and `dark`: the page, with a project,
-  searching, `"fill=[data-brain-search]::zzz"` with nothing found, and a note open. With no notes, `"answer=/brain::<file>"`
-  before the first `goto`, with the JSON of an empty page: `{"today":"2026-01-31","learns":true,"notes":0,"used":0,"cards":[],"kinds":{"pitfall":0,"decision":0,"preference":0,"other":0},"days":[]}`.
-  The seed has no subjects on its cards nor notes of other days: for how those look, `answer=` too, with the JSON of
-  `$V api GET /brain` given an `about` in each card, `["Prices","The cart"]`, and its rows shared out among several `days`.
+  searching, `"fill=[data-brain-search]::zzz"` with nothing found, and a note open. Those in dark go with no other journey at the same
+  time, for the browser is one and another in light may turn them light, with `"wait=html[data-theme=dark]"` before each `shot`.
+  With no notes, `"answer=/brain/vault::<file>"` before the first `goto` and `"wait=[data-empty]"`, with the JSON of an empty brain:
+  `{"vault":true,"today":"2026-01-31","learns":true,"notes":0,"used":0,"cards":[],"kinds":{"pitfall":0,"decision":0,"preference":0,"other":0},"items":[],"links":[]}`.
+  The seed has no subjects on its cards: for how those look, `answer=/brain/vault::<file>` too, with the JSON of
+  `$V api GET "/brain/vault?project=demo"` given an `about` in its card, `["Prices","The cart"]`, and `"click=[data-project=demo]" "wait=[data-own]"`.
+  A phone chooses the project in the board: `goto=/board "click=button[aria-expanded]:has-text(\"Todos\")" "click=button[aria-pressed=false]:has-text(\"demo\")" goto=/brain`.
 - **The page, as the server answers it.** `$V api GET /brain | python3 -m json.tool`: a card `me`, one of the project `demo` and one `others`, with
   `queue-order`; `notes` is what `kinds` adds up to and what the cards do; `since` is the day of the first task that was given one; the rows
   are under today, but the two of the seed of two months ago.

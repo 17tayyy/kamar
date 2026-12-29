@@ -4,7 +4,7 @@ import { seldom } from "~/data/api";
 import type { FrameData } from "~/data/frame";
 import { autoMoved } from "~/data/auto";
 import { isHealth, type BrainHealth } from "~/data/brainHealth";
-import { brainAsks, brainHome, type BrainPage as BrainNotes } from "~/data/brainPage";
+import { askOf, brainAsks, brainHome, type BrainPage as BrainNotes, type BrainVault } from "~/data/brainPage";
 import { historyPath } from "~/data/history";
 import { PageWhole } from "~/pages/PagesPage";
 import { performanceLeft, performanceMoved, performancePath } from "~/data/performance";
@@ -55,6 +55,8 @@ export interface Whole {
   own?: (path: string) => ReactNode;
   // useBeside is what a work open beside the page takes from it; without it, none opens there.
   useBeside?: (data: never, around: Around) => Beside;
+  // middle says that what is open goes between the parts of the page, which draws them on its own, and not at its side.
+  middle?: (address: string) => boolean;
   // first is what a page that is a list with what is open at its side opens by itself, where there is room for both.
   first?: (data: never, project: string) => string | undefined;
 }
@@ -156,10 +158,11 @@ export const appPages: AppPage[] = [
     has: (path) => path === brainHome,
     whole: {
       path: brainAsks,
-      show: (data: BrainNotes | BrainHealth, frame) => (isHealth(data) ? createElement(BrainHealthPage, { data, frame }) : createElement(BrainPage, { data, frame })),
+      show: (data: BrainNotes | BrainVault | BrainHealth, frame) => (isHealth(data) ? createElement(BrainHealthPage, { data, frame }) : createElement(BrainPage, { data, frame })),
       top: () => createElement(BrainTop),
       phoneTop: "words",
       useBeside: useBrainBeside,
+      middle: (address) => askOf(address).view !== "health",
     },
   },
   {

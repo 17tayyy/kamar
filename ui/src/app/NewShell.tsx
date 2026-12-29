@@ -618,6 +618,7 @@ function Shell({ pages = appPages, away }: ShellProps) {
     if (named) setNoting("");
   }, [named]);
   const full = !!work && wide && !phone && !split;
+  const middle = !!whole?.middle?.(address);
   useAround(path, waiting, loaded.fresh ? !!frame.paused : undefined, () => note("idea"));
   useAhead(
     [...new Set([...pages.flatMap((p) => (p.whole && p.whole !== whole ? [pathOf(p.whole, "")] : [])), windowPath])].filter((p) => p !== "/board"),
@@ -702,9 +703,12 @@ function Shell({ pages = appPages, away }: ShellProps) {
           </p>
         )}
         {!phone && !full && parts.title && <PageTop {...parts}>{top}</PageTop>}
-        <div className="relative flex min-h-0 flex-1">
+        <div className="relative flex min-h-0 flex-1" data-vault={(middle && !phone && !full) || undefined}>
           <div
-            className={cn("flex min-w-0 flex-col overflow-y-auto", split && work ? "w-93 shrink-0 border-app-line border-e max-[1180px]:w-77.5" : "flex-1", full && "hidden", rise)}
+            className={cn(
+              middle ? "contents" : cn("flex min-w-0 flex-col overflow-y-auto", split && work ? "w-93 shrink-0 border-app-line border-e max-[1180px]:w-77.5" : "flex-1", rise),
+              full && "hidden",
+            )}
             key={path}
           >
             <PageBoundary at={path}>

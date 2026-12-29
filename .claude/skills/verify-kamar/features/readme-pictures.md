@@ -10,7 +10,7 @@ screen. They are in `docs/assets/`.
   request in the inbox. On a phone, which has no dragging, it starts from the issue's menu.
 - `inbox`: a question with options, open, a pull request that waits, and in the bar two works that run. A phone shows the list.
 - `work`: a pull request to review, with its checks, its photos and what it had to show.
-- `brain`: whose the notes are, and those of today and yesterday.
+- `brain`: the folders, with the user's own unfolded, and the graph at their right. A phone shows the folders.
 
 ## How to get to it (user POV)
 

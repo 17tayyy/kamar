@@ -259,7 +259,7 @@ func (r *brainReads) asked(life *memory.Life, a brainAsk) bool {
 		}
 		k = &keptNote{shelf: shelf, kind: r.goneKinds[life.Versions[len(life.Versions)-1].Seq]}
 	}
-	return len(r.pick(brainAsk{Project: a.Project, Card: a.Card, Kind: a.Kind}, []*keptNote{k})) > 0
+	return len(r.pick(brainAsk{Project: a.Project, Card: a.Card, Kinds: a.Kinds}, []*keptNote{k})) > 0
 }
 
 // mainOf are the changes of an operation that say what it did: not those of the notes that only follow another, as they

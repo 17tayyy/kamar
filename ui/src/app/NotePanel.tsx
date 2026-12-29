@@ -2,7 +2,7 @@ import { ChevronRight, File, FileQuestion, GitPullRequest, LaptopMinimal, Loader
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Markdown } from "~/components/work/Markdown";
 import { again, load, useData } from "~/data/api";
-import { brainAddress, isNote, kindOf, noteAsks, noteRef, noteWork, openOver, renamed, isChange, type NoteGone, type NoteTask, type NoteWhole } from "~/data/brainPage";
+import { brainAddress, isNote, kindOf, nameOf, noteAsks, noteRef, noteWork, openOver, renamed, isChange, type NoteGone, type NoteTask, type NoteWhole } from "~/data/brainPage";
 import { moveDraft, setDraft, useDraft } from "~/data/drafts";
 import type { FrameData } from "~/data/frame";
 import { pullWork } from "~/data/whole";
@@ -145,7 +145,12 @@ export function NotePanel({ id, beside: { page, known, at: place, list, total, a
         wide={wide}
       />
       <div className="min-h-0 flex-1 overflow-y-auto" key={id}>
-        <div className={cn("relative flex min-h-full min-w-0 flex-col px-5 pt-1.5 pb-7 phone:px-4", full && roomyText)}>
+        <div
+          className={cn(
+            "relative flex min-h-full min-w-0 flex-col px-5 pt-1.5 pb-7 phone:px-4 [[data-vault]_&]:mx-auto [[data-vault]_&]:max-w-198 [[data-vault]_&]:px-7",
+            full && roomyText,
+          )}
+        >
           {data?.gone ? (
             <Gone address={address} frame={frame} note={data} teach={() => teachInstead(data, draft)} written={written} />
           ) : data ? (
@@ -427,6 +432,7 @@ function Note({ note: n, address, frame, fix }: { note: NoteWhole; address: stri
       <div data-body="">
         <Markdown className="text-[length:inherit] text-app-fg2 [&_strong]:text-app-fg" text={linked(n.body, (name) => noteHere(name, address))} />
       </div>
+      <Around address={address} has={(how) => how !== "related"} note={n} title={t("knows.linked")} />
       {fix}
       {!!n.given.files?.length && (
         <div data-files="">
@@ -577,6 +583,35 @@ function givenTo({ given: g }: NoteWhole): string {
   return (g.repos ?? []).map((r) => t(r.start ? "knows.given.start" : "knows.given.files", { repo: shortRepo(r.repo) })).join(" · ");
 }
 
+// Around are the notes beside one, by how they are: those tied to it, whichever of the two links to the other, or those that
+// only look like it.
+function Around({ note: n, title, has, address }: { note: NoteWhole; title: string; has: (how: NoteWhole["around"][number]["how"]) => boolean; address: string }) {
+  const all = n.around.filter((x) => has(x.how));
+  if (!all.length) return null;
+  return (
+    <div data-linked={all.length}>
+      <H3 more={all.length}>{title}</H3>
+      <div className={box}>
+        {all.map((x) => {
+          const { icon: Icon, color } = kindLook[kindOf(x.kind)];
+          return (
+            <a className={pressed} data-around={x.path} key={x.path} title={x.title} {...link(noteHere(x.path, address))}>
+              <Icon aria-hidden="true" className={cn("size-3.5 shrink-0", color)} />
+              <span className="min-w-0 flex-1">
+                <span className={cn("block wrap-anywhere", x.archived && "text-app-mut")}>{nameOf(x)}</span>
+                <span className="block text-app-mut text-app-sm">
+                  {t(`knows.around.${x.how}`)}
+                  {x.archived && ` · ${t("knows.isArchived")}`}
+                </span>
+              </span>
+            </a>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 // How a note reached the user's sessions that read it.
 const readVias = ["prompt", "file", "search", "index", "other"] as const;
 
@@ -628,28 +663,7 @@ function More({ note: n, address }: { note: NoteWhole; address: string }) {
               ))}
             </>
           )}
-          {n.around.length > 0 && (
-            <>
-              <H3>{t("knows.f.around")}</H3>
-              <div className={box}>
-                {n.around.map((x) => {
-                  const { icon: Icon, color } = kindLook[kindOf(x.kind)];
-                  return (
-                    <a className={pressed} data-around={x.path} key={x.path} {...link(noteHere(x.path, address))}>
-                      <Icon aria-hidden="true" className={cn("size-3.5 shrink-0", color)} />
-                      <span className="min-w-0 flex-1">
-                        <span className={cn("block wrap-anywhere", x.archived && "text-app-mut")}>{x.title}</span>
-                        <span className="block text-app-mut text-app-sm">
-                          {t(`knows.around.${x.how}`)}
-                          {x.archived && ` · ${t("knows.isArchived")}`}
-                        </span>
-                      </span>
-                    </a>
-                  );
-                })}
-              </div>
-            </>
-          )}
+          <Around address={address} has={(how) => how === "related"} note={n} title={t("knows.f.around")} />
           <button aria-pressed={raw} className={cn(plainButton, "mt-4", focus)} data-markdown="" onClick={() => setRaw(!raw)} type="button">
             {t(raw ? "knows.text" : "knows.markdown")}
           </button>

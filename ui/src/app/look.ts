@@ -16,9 +16,28 @@ export const enters = "animate-app-enter" + still;
 export const leaves = "pointer-events-none animate-app-leave" + still;
 export const glide = "transition-all duration-280 ease-app motion-reduce:transition-none";
 
-// aside is where what is open goes: over all of a phone, in all the room the page leaves it, or beside the page.
+// glideTime and glideEase are those of glide, for what is drawn on a canvas: the curve is --ease-app of index.css.
+export const glideTime = 280;
+export function glideEase(t: number): number {
+  const along = (u: number, a: number, b: number) => 3 * a * u * (1 - u) ** 2 + 3 * b * u * u * (1 - u) + u ** 3;
+  let [low, high] = [0, 1];
+  for (let i = 0; i < 18; i++) {
+    const mid = (low + high) / 2;
+    if (along(mid, 0.22, 0.24) < t) low = mid;
+    else high = mid;
+  }
+  return t >= 1 ? 1 : along((low + high) / 2, 0.9, 1);
+}
+
+// aside is where what is open goes: over all of a phone, in all the room the page leaves it, or beside the page. In the brain
+// it goes in the middle, between the folders and the graph.
 export const aside = (phone: boolean, full: boolean) =>
-  phone ? "fixed inset-0 z-40 text-[15px] animate-app-over" + still : full ? "@container flex-1" : "w-app-aside shrink-0 border-app-line border-s animate-app-side" + still;
+  phone
+    ? "fixed inset-0 z-40 text-[15px] animate-app-over" + still
+    : full
+      ? "@container flex-1"
+      : "w-app-aside shrink-0 border-app-line border-s animate-app-side [[data-vault]_&]:w-auto [[data-vault]_&]:min-w-0 [[data-vault]_&]:flex-1 [[data-vault]_&]:border-s-0" +
+        still;
 
 // Beside a list, a text starts where the top over it does, and ends where its foot does if it has nothing at its side.
 export const splitText = "[[data-split]_&]:mx-0 @max-[860px]:[[data-split]_&]:max-w-none";

@@ -95,6 +95,7 @@ func TestTheBrainAnswersFastWithAThousandNotes(t *testing.T) {
 		before     func(int)
 	}{
 		{"the page", "/api/brain", nil},
+		{"the folders and the graph", "/api/brain/vault", nil},
 		{"the page of a project", "/api/brain?project=Shop&kind=pitfall", nil},
 		{"a search", "/api/brain?q=cache+retry", nil},
 		{"a search as one types", "/api/brain?q=relea", nil},

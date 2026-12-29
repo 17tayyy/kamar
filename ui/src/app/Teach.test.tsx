@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { BrainPage, BrainRow, NoteGone, NoteWhole, NoteWords } from "~/data/brainPage";
+import type { BrainPage, BrainRow, BrainVault, NoteGone, NoteWhole, NoteWords } from "~/data/brainPage";
 
 type Root = import("react-dom/client").Root;
 
@@ -35,6 +35,20 @@ const page = (): BrainPage => ({
   kinds: { pitfall: 2, decision: 0, preference: 0, other: 0 },
   days: [{ day: "2026-12-24", notes: 2, rows: [limit, coupons] }],
   archived: { notes: 1, rows: [old] },
+});
+// vault is all the brain, with these notes and the pairs of them that are tied.
+const vault = (notes: BrainRow[], links: [number, number][] = [], more: Partial<BrainVault> = {}): BrainVault => ({
+  vault: true,
+  today: "2026-12-24",
+  learns: true,
+  notes: notes.length,
+  used: 0,
+  since: "2026-12-03",
+  cards: page().cards,
+  kinds: page().kinds,
+  items: notes.map(({ path, title, short, kind, used }) => ({ path, title, short, kind, used, in: [0] })),
+  links,
+  ...more,
 });
 const note = (r: BrainRow, more: Partial<NoteWhole> = {}): NoteWhole => ({
   ...r,
@@ -83,13 +97,14 @@ const noteAt = (path: string) => "/brain/note?ref=" + encodeURIComponent(path);
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
+  localStorage.setItem("kamar.brain.open", "shop");
   [asked, sent, told, phone, refusal, after, wait] = [[], [], [], false, undefined, undefined, undefined];
   answers = {
     "/me": {},
     "/frame": frame,
     "/machines": [],
-    "/brain": page(),
-    "/brain?project=blog": page(),
+    "/brain/vault": vault([limit, coupons]),
+    "/brain/vault?project=blog": vault([limit, coupons]),
     [noteAt(limit.path)]: note(limit),
     [noteAt(coupons.path)]: note(coupons),
     [noteAt(old.path)]: note(old),
@@ -284,7 +299,7 @@ test("a note deleted while the user writes says so, and offers to teach it", asy
   await write(fixing(), "It is 200 now.");
   refusal = { status: 404, body: { error: "There is no note" } };
   answers[noteAt(limit.path)] = gone(limit);
-  answers["/brain"] = { ...page(), days: [{ day: "2026-12-24", notes: 1, rows: [coupons] }] };
+  answers["/brain/vault"] = vault([coupons]);
   await click($("[data-fix-send]"));
   await settle(2_300);
   expect($(`[data-row="${limit.path}"]`)).toBeNull();
@@ -410,7 +425,7 @@ test("a forgotten note goes without asking, and comes back if the user regrets i
   await click($("[data-forget]"));
   expect(panel()).toBeNull();
   expect($(`[data-row="${limit.path}"]`)).toBeNull();
-  expect($('[data-brain-kind="pitfall"]')!.textContent).toContain("1");
+  expect($('[data-brain-kind="pitfall"]')!.getAttribute("aria-label")).toContain("1");
   expect(document.body.textContent).toContain("Forgotten");
   expect(sent).toEqual([]);
   await click([...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Undo")));
@@ -511,5 +526,5 @@ test("teaching and noting an idea are never open at once, on a phone either", as
 
 test("the page and a note still take one request each", async () => {
   await open(opened(limit));
-  expect(asked.filter((p) => p.startsWith("/brain"))).toEqual(["/brain", noteAt(limit.path), noteAt(coupons.path)]);
+  expect(asked.filter((p) => p.startsWith("/brain"))).toEqual(["/brain/vault", noteAt(limit.path), noteAt(coupons.path)]);
 });

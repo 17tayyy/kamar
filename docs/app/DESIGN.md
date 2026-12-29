@@ -138,6 +138,7 @@ animations of `ui/src/index.css`, all on the curve `ease-app`, which starts fast
 - What opens beside a page comes from its side in 300 ms, and on a phone from the edge, over the page.
 - A row that leaves a list goes to the side as its room closes, in 260 ms, and one that comes back opens its own.
 - The gray under what is chosen, in the bar and in a pair of buttons, glides to the next one, and a group folds, in 280 ms.
+- The graph of the brain, on a canvas, goes from a note to another with `glideTime` and `glideEase`, which are those of `glide`.
 - From the list to the columns of the board and back, each card goes to its place there, in 340 ms, where the browser can.
 - A menu and a window open in 120 ms.
 
@@ -146,7 +147,8 @@ What repeats says that something runs. With reduced motion, nothing moves.
 What is written or read beside the page opens in a panel at its right, `app-aside` wide, and its row in the bar stays
 marked. "Note an idea" goes to the board and opens there, and so does the "+" of Ideas and of Issues, each with its own.
 The panel takes its room from the page, but it covers a page of before, which has a panel of its own there. While it is open the page's own keys do nothing, wherever the focus is. On a
-phone it takes the whole screen, with an arrow to go back.
+phone it takes the whole screen, with an arrow to go back. In the brain it goes in the middle, between the folders and the
+graph: see [The brain](#the-brain).
 
 ## State icons
 
@@ -486,14 +488,27 @@ plan is `timer`.
 
 ## The brain
 
-- It is what kamar knows, to search and read, at `/brain`. It is drawn from one answer, and a note from another; more notes
-  come on going down. Nothing in it waits for the user: no notice, no number in the bar and nothing to approve.
-- The search is first, "What does it know about…?", with how many notes there are and how many times work had them, and
-  since when that is counted under the pointer. A phone has the search alone.
-- The cards are "About you", the projects and "Other": how many notes, what they are about and a bar with how many of each
-  type. One pressed leaves only its notes, and again, all. With a project in the bar there are none, only its mark and what
-  it is about, and neither when nothing says what that is. The cards and the filter always have their own numbers, whichever is
-  chosen.
+- It is what kamar knows, at `/brain`, and is gone through as a vault, in three parts: at the left, 288 px wide, the notes in
+  folders with the search over them; in the middle the note that is open; and at the right the graph. It is drawn from one
+  answer, and a note from another. Nothing in it waits for the user: no notice, no number in the bar and nothing to approve.
+- Nothing is open on coming in, and the graph has all the room the folders leave. Opening a note puts it between the two:
+  the graph steps aside to 36 % of the room, looks at the note, near enough to read those linked to it that are beside it, and lights them all. "See the whole graph", at the right of the title while a note is open, closes
+  the note and goes back to the beginning. What is opened from a note, as its work, takes its place, and closing it goes back
+  to the note. `F` gives a note the whole page, as anywhere.
+- Up to 1279 px wide there is no room for the three: with a note open, the graph is behind a button with `waypoints`, at the
+  right of the title, and takes the place of the note while it is on. Opening a note from it shows the note. On a phone the folders take the screen, a
+  note opens over it all, and that button, at the top, puts the graph over the folders.
+- The folders are "About you", each project and "Other", with how many notes each has. They are folded the first time, and
+  each device remembers how they were left. What a folder is about and how many it has of each type are under the pointer.
+  Inside, the latest notes go first, a hundred at a time as the user goes down. A note of several projects is in the folder of each.
+- With a project in the bar there is only its folder, and in the graph only its notes, with what the project is about under
+  the search when something says it.
+- A note goes by a short name everywhere in the page: two to six words Claude writes once, and again when the note shares
+  less than half of its words with what it said then. The note never has it in its text. Until it has one it goes by the
+  first six words of its sentence, with "…". The whole sentence is under the pointer, in the lists and in the graph, and heads the open note.
+- The search is first, "What does it know about…?". Its results take the place of the folders, the one that answers best
+  first and the archived ones folded at the end, and light up in the graph, also those still to come in the list.
+- At the foot are how many notes there are and how many times work had them, with since when that is counted under the pointer.
 - The types are the same everywhere, each with its icon and its color:
 
 | Type | Icon | Color | English | Spanish |
@@ -503,31 +518,52 @@ plan is `timer`.
 | `preference` | `palette` | `app-blue` | How you like it | Cómo te gusta |
 | `how` | `book-open` | `app-green` | How it works | Cómo funciona |
 
-- The notes go by day: Today, Yesterday, This week, Last week, then by month, and at the end Before, those whose day nobody
-  knows. A week begins on Monday. A heading says how many it has once all of them are known. A search has no days: the one
-  that answers best goes first, and the archived ones are folded at the end.
-- A button at the right of the filter, with `arrow-down-wide-narrow`, chooses what the notes are looked at by: "Latest first",
-  by day; "The most useful", by how many pieces of work each helped, which its row says; "Not used", those no work has had
-  in the weeks of the settings and those many had that helped none; and "Failing", those that confused a piece of work or
-  that its reviewer had to say again. A note may be in both of these. Where the page is narrow, on a phone or beside a panel,
-  it is its icon alone, in sight however far the filter goes.
-- Each of the three lists goes with the project, the card, the type and the words, and says since when it counts, the same
+- The four go over the graph, at the bottom left, each with its icon, its color and its name, and how many there are under the
+  pointer. Pressed, one goes out of the folders, of the lists and of the graph, and is dimmed; pressed again it is back. With
+  all of them out, all are back. While the graph is not seen, on a phone or in a window with no room for the three, they go
+  under the search, each with its number.
+- At the top right of the graph, together and one under another, are nearer, farther and fit, with `plus`, `minus` and `maximize`. Fit sees
+  all of the graph in the room it has, also with a note open, and goes on so until another note opens. The graph steps aside from them only as much as
+  it takes for them to cover no note, and no name goes under them, nor under the types.
+
+- In the graph each note is a point of the color of its type, larger the more links it has. The notes that link most among
+  themselves make a group, and each group has a place of its own with clear room around it: with 1,500 notes it still reads as
+  a map of subjects, never as a ball. The links inside a group are drawn whole and those between groups at 30 %. The graph
+  takes the shape of all the room the folders leave, also when it is first drawn beside a note, and is laid out anew when the
+  window takes another shape or a project is chosen, for its groups are near each other
+  with its notes alone. While a note has the whole page it stays as it was. Those with no links, which are almost half, are smaller and at 34 %,
+  spread evenly around the groups, near those of their folder and with clear room up to each group, never in a ring.
+- The most linked note of each group, of those that show, says its name, under its point or over it, where it hides fewer others. The rest say it
+  where it hides none, more of them the nearer it is looked at and the more room there is. No name is over another nor cut
+  by the edge, and with a note open or pointed at, or a search, none hides another that is lit. One wider than 18 % of the graph, with 165 px at least, keeps its first words, with "…".
+- It is dragged, brought nearer and farther with the wheel, two fingers or its buttons, and stays where the user leaves it. Pointing at a note lights its links and dims the rest, and pressing it opens it.
+- The graph shows once it is laid out, coming up as any page does, and goes to a note with the curve and the time of `glide`. With reduced
+  motion it goes at once. A note that comes in makes room for itself, and the others stay about where they were.
+- The folders say all the graph does, for who does not see it: the canvas has a name that says so, and takes no focus.
+- A button beside the search, with `arrow-down-wide-narrow`, puts a list in the place of the folders, each note with why it is there: "The
+  most useful", by how many pieces of work each helped; "Not used", those no work has had
+  in the weeks of the settings and those many had that helped none; "Failing", those that confused a piece of work or
+  that its reviewer had to say again; and "What has changed". "Folders" goes back. A note may be both in "Not used" and "Failing".
+- In a list or a search, "All the folders" chooses whose notes it has: those of one folder, or of all. An address with
+  `about` has that folder alone, unfolded, and the same button leaves it.
+- Each of the first three goes with the project, the folder, the types and the words, and says since when it counts, the same
   day as "used". It only tells: nothing in it archives or asks.
-- A row of "Not used" says which of the two happens to it and how many times the user's sessions read it, in the place of its
-  first sentence. One of "Failing" has the last time it failed: why, and its work under it, which opens beside the page. A
+- A row of "Not used" says which of the two happens to it and how many times the user's sessions read it, under its
+  name. One of "Failing" has the last time it failed: why, and its work under it, which opens beside the page. A
   note is there once however many times it failed.
 - A note newer than those weeks, or only for the user's sessions, is not among those not used, for either reason. That the
   user's sessions read a note does not take it out: its row says how many times they did. What the works said of a note goes
   with it when it is renamed or moved.
-- A row has the icon of its type, its title, the first sentence of what it says, how many pieces of work had it and whose it
-  is. Up to 480 px wide beside a panel, how many it helped is the number alone. With none, there is no 0. What comes in
-  meanwhile does not move the row being read.
-- A note opens at the right of any page, where a work does, at `work=note:` and its path. It has whose it is, its type, its
-  title, its text, the files it comes out with, where it comes from, the work that used it, five at first and those that have
+- A row has the icon of its type and its name, and in a list or a search also how many pieces of work had it and whose it is.
+  In a folder that number is under the pointer. With none, there is no 0. What comes in meanwhile does not move the row being read.
+- On any other page a note opens at the right, where a work does, at `work=note:` and its path. It has whose it is, its type, its
+  sentence, its text, "Linked with", the files it comes out with, where it comes from, the work that used it, five at first and those that have
   it now before the others, how many times the user's sessions read it, and its changes, each of which unfolds with what it
   did. What else is known of it is folded in "More details", the only place with the name of its file:
-  among it, how the sessions that read it came to it, and the notes around it, each with how it stands to this one, "It
-  replaces this one", and whether it is archived.
+  among it, how the sessions that read it came to it, and the notes that are much alike, as they share
+  sources or tags.
+- "Linked with" has the notes tied to it in both ways, those it links to and those that link to it, each with how it stands to
+  this one, "It replaces this one", and whether it is archived. The links in its text are followed right there.
 - At the foot of a note, always in sight, two buttons: "This is not so", with `pencil`, and "Forget it", with `trash-2`. An
   archived note has them too.
 - "This is not so" opens "What is wrong?" under the text, and the foot becomes "Correct it" and "Cancel". Once pressed, what
@@ -543,8 +579,8 @@ plan is `timer`.
 - A corrected note says under its title "You corrected it on December 3", which unfolds what was said, with "Undo".
 - "Forget it" takes the note out without asking, with "Forgotten" and "Undo" for five seconds, and the panel closes or goes
   back to what was under it. Nothing says that the agents no longer have it: until those seconds pass, they do.
-- "Teach it something", at the right of the title, opens a panel with a field and "What it is about": "About you" or a
-  project, the one of the bar at first. It and the panel of an idea are never open at once. Saved, the note opens in its place,
+- "Teach it something", at the right of the title and only "Teach" on a phone, where the graph has its button beside it,
+  opens a panel with a field and "What it is about": "About you" or a project, the one of the bar at first. It and the panel of an idea are never open at once. Saved, the note opens in its place,
   as it was written, with its first sentence as its title. Until an agent puts it in order it says how that goes, in the words
   of a correction. If kamar already had a note of the same, the panel passes to that one, corrected, which becomes a
   preference if it was of a type no work starts with. About the user, only their preferences take something in: what else
@@ -561,22 +597,22 @@ plan is `timer`.
 - A note leads to its work and a work to the notes it left, in the same place, and closing goes back to the other, also when
   the note was opened from that same work, and to the review when the user was going through what waits. A link to
   another note takes its place. When the path of a note is another by now, the address is put right with no step back.
-- All of the page is in its address: `q`, the words; `kind`, `pitfall`, `decision`, `preference` or `how`; `about`, the card,
+- All of the page is in its address: `q`, the words; `kind`, the types that are on, of `pitfall`, `decision`, `preference` and `how`, with commas; `about`, the folder,
   `me`, a project or `other`; `by`, what the list is looked at by, `useful`, `unused` or `failing`; `view=changes`, what has
   changed, and `view=health`, how it stands; `work`; and `change`, the number of the one unfolded in the note.
   `/settings/performance?tab=notes` opens `by=useful`, `/settings/brain?view=history` and the addresses of the first web open
   `view=changes`, and one with a change opens its note with it unfolded.
-- At the end, a quiet line, "How it stands and how it is kept in order", leads to that view.
+- At the foot of the folders, a quiet line, "How it stands and how it is kept in order", leads to that view.
 
 ### What has changed
 
-- "What has changed", at the right of the filter, puts what happened to the notes in the place of the notes, with the search
-  and the cards as they are, and pressed again takes it away. It goes with the project, the card and the type. Words in the
-  search look for notes, so they leave it. Where the filter does not fit, it goes to its end, so that the button is in
-  sight while it is on.
+- "What has changed", in the menu beside the search, puts what happened to the notes in the place of the folders, with the
+  search, the types and the graph as they are. It goes with the project, the folder and the types. Words in the
+  search look for notes, so they leave it.
 - It goes by day, the last one first: Today, Yesterday and then the date. More comes on going down. It has no notice, no
   number and no mark of what is new, and when there is nothing it says "Nothing has changed yet".
-- A row has the icon of what happened, the title of the note, what happened and who did it, whose the note is and the hour.
+- A row has the icon of what happened, the name of the note, with its sentence under the pointer, what happened and who did
+  it, in two lines if one is not enough, whose the note is and the hour.
   Who is the title of the work, the session with its computer, "the reviewer", "the pass of the night" or "you":
 
 | What happened | Icon | Color | English | Spanish |

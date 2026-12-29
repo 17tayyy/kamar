@@ -101,12 +101,21 @@ test("beside something open, the week goes sideways before what it says goes out
 });
 
 test("beside something open on a small window, a page has the margin of a phone and leaves the rest to its titles", () => {
-  for (const name of ["Auto", "Brain", "Performance"]) {
+  for (const name of ["Auto", "Performance"]) {
     const page = files[`./${name}.tsx`];
     // The margin goes by the width of what the page is in, and what is in the page by that of the page.
     expect(page, name).toContain('className="@container relative flex min-h-0 flex-1 flex-col overflow-y-auto');
     expect(page, name).toContain("@container mx-auto w-full max-w-270 px-8 @max-[544px]:px-4");
   }
+});
+
+test("the curve of what glides on a canvas is that of the page", async () => {
+  expect(css).toContain("--ease-app: cubic-bezier(0.22, 0.9, 0.24, 1);");
+  const { glide, glideEase, glideTime } = await import("./look");
+  expect(glide).toContain(`duration-${glideTime} ease-app`);
+  expect([glideEase(0) < 0.001, glideEase(1)]).toEqual([true, 1]);
+  // At a fifth of the time it is already past half of the way.
+  expect(glideEase(0.2)).toBeGreaterThan(0.55);
 });
 
 test("the history takes all the width, with the margin of the rows of the board", () => {
