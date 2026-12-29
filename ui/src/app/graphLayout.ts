@@ -19,8 +19,9 @@ const golden = Math.PI * (3 - Math.sqrt(5));
 const long = 34;
 const push = 95;
 const theta2 = 0.9;
-// Notes farther than this do not push each other, or a few linked only to each other would end far from all the rest.
-const pushed = 400;
+// Notes push each other less the farther they are, and from here on nothing, or a few linked only to each other would end
+// far from all the rest.
+const pushed = 600;
 const cooling = 0.025;
 const still = 0.012;
 
@@ -138,7 +139,7 @@ export function layoutOf(n: number, links: [number, number][], from?: (i: number
           continue;
         }
         if (d2 > pushed * pushed) continue;
-        const f = (push * m * heat) / Math.max(d2, 30);
+        const f = ((push * m * heat) / Math.max(d2, 30)) * (1 - d2 / (pushed * pushed));
         // Two in the same spot part by their numbers, the same way each time.
         vx[i] -= (d2 ? dx : Math.cos(i)) * f;
         vy[i] -= (d2 ? dy : Math.sin(i)) * f;
