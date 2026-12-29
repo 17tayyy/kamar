@@ -118,7 +118,9 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
   and on a phone, the notes make groups with clear room around each and
   its main note named, no name is over another or cut by the edge, and those with no links make no ring.
 - **The room of the graph.** At `1440x900`, `"goto=/brain?work=note:<path>" "wait=[data-graph-side=beside] canvas[data-graph-ready]" "click=[data-graph-all]"
-  "wait=[data-graph-side=whole]" sleep=900 shot=whole`: it fills the room as when coming in by `/brain`, and is not a tall column. The buttons
+  "wait=[data-graph-side=whole]" sleep=900 shot=whole`: it fills the room as when coming in by `/brain`, and is not a tall column. With the large
+  brain, which takes several turns to lay out, a `shot` before that press has the note in the middle, and so has the first press on
+  `[data-graph-button]` at `1100x800`. The buttons
   are in `[data-graph-zoom]`, at the top right, over no note once it is all seen and never over a name, and the types over its foot;
   one whose main notes are off still names its groups. With a note open, `"click=[data-graph-zoom] button >> nth=2"` sees it all, also
   after `"click=[data-graph] [data-brain-kind=how]"`, and dragged, `press=f` twice leaves it where it was.
