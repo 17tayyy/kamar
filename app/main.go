@@ -386,12 +386,12 @@ func main() {
 		for _, c := range pausemenu.Choices() {
 			here.Add(lang.Say(c.Label)).OnClick(func(*application.Context) {
 				go haveKamar(app, lang, s, func(m string) string { return pausemenu.Pause(m, c) }, words.PauseFailed,
-					func(m string) (string, string) { return pausemenu.Paused(lang, m, c) })
+					func(m, _ string) (string, string) { return pausemenu.Paused(lang, m, c) })
 			})
 		}
 		menu.Add(lang.Say(words.StartHere)).OnClick(func(*application.Context) {
 			go haveKamar(app, lang, s, pausemenu.Resume, words.StartFailed,
-				func(m string) (string, string) { return pausemenu.Resumed(lang, m) })
+				func(m, out string) (string, string) { return pausemenu.Resumed(lang, m, out) })
 		})
 	}
 	menu.AddSeparator()
@@ -459,7 +459,7 @@ func quit(app *application.App, within time.Duration) {
 
 // haveKamar runs in this computer's kamar the line that pauses it or starts it again, by its name, and says it is done in
 // the words of done, or that it failed and why.
-func haveKamar(app *application.App, lang words.Lang, s settings, line func(machine string) string, failed words.Key, done func(machine string) (title, body string)) {
+func haveKamar(app *application.App, lang words.Lang, s settings, line func(machine string) string, failed words.Key, done func(machine, out string) (title, body string)) {
 	if !s.Worker || s.Machine == "" {
 		app.Dialog.Info().SetTitle("Kamar").SetMessage(lang.Say(words.NoWorkHere)).Show()
 		return
@@ -470,7 +470,7 @@ func haveKamar(app *application.App, lang words.Lang, s settings, line func(mach
 		app.Dialog.Error().SetTitle("Kamar").SetMessage(pausemenu.Failed(lang, failed, out, err)).Show()
 		return
 	}
-	title, body := done(s.Machine)
+	title, body := done(s.Machine, out)
 	if err := notices.SendNotification(notifications.NotificationOptions{ID: "pause", Title: title, Body: body}); err != nil {
 		log.Printf("showing a notification: %v", err)
 	}

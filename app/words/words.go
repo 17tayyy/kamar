@@ -71,6 +71,8 @@ const (
 	LetsEnd
 	StopsNow
 	Started
+	StartedNoRoom
+	NoRoomHere
 
 	// The connect page.
 	ConnectTitle
@@ -137,6 +139,8 @@ var texts = [count]text{
 	LetsEnd:        {"Whatever it is doing goes on until it ends", "Lo que esté haciendo sigue hasta que acabe"},
 	StopsNow:       {"Whatever it was doing stops, and later goes on where it was", "Lo que estuviera haciendo se para, y sigue después donde estaba"},
 	Started:        {"{name} takes work again", "{name} vuelve a coger trabajos"},
+	StartedNoRoom:  {"{name} is no longer paused, but still takes no work", "{name} ya no está en pausa, pero sigue sin coger trabajos"},
+	NoRoomHere:     {"Its disk has no room. Free some and it goes on by itself.", "No queda sitio en su disco. Libera sitio y seguirá solo."},
 
 	ConnectTitle: {"Connect to kamar", "Conectar con kamar"},
 	ConnectLead: {"Write the address your kamar is at. If it is not running, start it with {command}.",

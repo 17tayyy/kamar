@@ -66,7 +66,8 @@ func TestTheAppSaysItsOwnWordsOnceItIsPaused(t *testing.T) {
 	for _, c := range Choices() {
 		say(Paused(words.Spanish, "workstation", c))
 	}
-	say(Resumed(words.Spanish, "workstation"))
+	say(Resumed(words.Spanish, "workstation", "workstation takes tasks again\n"))
+	say(Resumed(words.Spanish, "workstation", "workstation is no longer paused, but it still starts no task, as its disk has no room: 5.0 GB left\n"))
 	say(Paused(words.English, "workstation", Choices()[1]))
 	want := []string{
 		"workstation está en pausa / No coge nada hasta que lo pongas en marcha / Lo que esté haciendo sigue hasta que acabe",
@@ -76,6 +77,7 @@ func TestTheAppSaysItsOwnWordsOnceItIsPaused(t *testing.T) {
 		"workstation está en pausa / No coge nada durante 1 hora / Lo que estuviera haciendo se para, y sigue después donde estaba",
 		"workstation está en pausa / No coge nada hasta mañana / Lo que estuviera haciendo se para, y sigue después donde estaba",
 		"workstation vuelve a coger trabajos / ",
+		"workstation ya no está en pausa, pero sigue sin coger trabajos / No queda sitio en su disco. Libera sitio y seguirá solo.",
 		"workstation is paused / Takes nothing for 1 hour / Whatever it is doing goes on until it ends",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {

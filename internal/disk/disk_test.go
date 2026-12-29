@@ -72,7 +72,7 @@ func TestTheDiskOfAFolderIsRead(t *testing.T) {
 	if err := os.WriteFile(file, []byte("147G 12G\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if s, err := Of(dir); err != nil || s != (Space{Total: 147 * gb, Free: 12 * gb}) {
+	if s, err := Of(dir); err != nil || s != (Space{Total: 147 * gb, Free: 12 * gb, ID: s.ID}) {
 		t.Errorf("the disk %s stands for is %+v, %v", FileEnv, s, err)
 	}
 }
