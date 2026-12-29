@@ -27,6 +27,7 @@ import (
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/proc"
+	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/secretproxy"
@@ -149,6 +150,8 @@ type ClaimedTask struct {
 	Secrets map[string]string `json:"secrets,omitempty"`
 	// Hosted are those with hosts, apart so that a computer whose kamar knows of no hosts gives the agent none of them.
 	Hosted []secretproxy.Secret `json:"hosted_secrets,omitempty"`
+	// Pull is the pull request its agent reviews, with all it is given, for a task that does only that.
+	Pull *factory.PullAsk `json:"pull,omitempty"`
 	// GitHubIssues says the issues its report proposes are created in its repository on GitHub.
 	GitHubIssues bool `json:"github_issues,omitempty"`
 	// Address is where the user opens kamar, for the task's pull request to link its page, when kamar knows one.
@@ -172,8 +175,10 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		Checks []int64 `json:"checks"`
 		// Moves says it can go on with a task another computer worked on; an older kamar does not say.
 		Moves bool `json:"moves"`
-		Wait  int  `json:"wait"`
-		Ready bool `json:"ready"`
+		// Reviews says it runs the reviews of pull requests; an older kamar does not say.
+		Reviews bool `json:"reviews"`
+		Wait    int  `json:"wait"`
+		Ready   bool `json:"ready"`
 		// Memory is how it holds its tasks to a memory limit; an older kamar does not say.
 		Memory *MemoryState `json:"memory"`
 		// Disk is the disk its kamar keeps its data on; an older kamar does not say.
@@ -270,8 +275,10 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A kamar of before the checks of pull requests is handed none: the watcher says what waits for it to update. One of
-	// before tasks changed computer is handed none that another computer worked on.
-	for flag, old := range map[string]bool{store.OldWorker(in.Machine): in.Checks == nil, store.StaysWorker(in.Machine): !in.Moves} {
+	// before tasks changed computer is handed none that another computer worked on, and one of before the reviews of pull
+	// requests, none of those.
+	for flag, old := range map[string]bool{store.OldWorker(in.Machine): in.Checks == nil, store.StaysWorker(in.Machine): !in.Moves,
+		store.NoReviewsWorker(in.Machine): !in.Reviews} {
 		version := ""
 		if old {
 			if version = strings.TrimSpace(in.Version); version == "" {
@@ -572,7 +579,7 @@ func (s *Server) ReadyRepos(ctx context.Context, machine string, token bool) ([]
 // claimed is a task as a computer gets it, with what running it or pushing its branch and opening its pull request take
 // alike: what kamar.yaml says of its repository, the GitHub token, and where its page is.
 func (s *Server) claimed(ctx context.Context, t store.Task) ClaimedTask {
-	ct := ClaimedTask{Task: t, GitHub: s.tokenFor(ctx, t.Source), Address: s.Address()}
+	ct := ClaimedTask{Task: t, GitHub: s.tokenFor(ctx, t.Source), Address: s.Address(), Pull: queue.PullAskOf(s.Store, t)}
 	if s.Config != nil {
 		c := s.Config.Get()
 		ct.TaskSettings = c.TaskSettings(t.Source)

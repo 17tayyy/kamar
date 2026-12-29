@@ -58,6 +58,8 @@ type Place struct {
 	AnyToo bool
 	// Stays says its kamar is of before tasks changed computer: it cannot go on with one that another worked on.
 	Stays bool
+	// NoReviews says its kamar is of before the reviews of pull requests: it runs none.
+	NoReviews bool
 }
 
 // StaysWorker is the flag that keeps, by computer, the version of a kamar worker there of before tasks changed computer,
@@ -154,6 +156,11 @@ func (s *Store) Places(now time.Time) ([]Place, error) {
 			return nil, err
 		}
 		p.Stays = stays != ""
+		old, _, err := s.Flag(NoReviewsWorker(m.Name))
+		if err != nil {
+			return nil, err
+		}
+		p.NoReviews = old != ""
 		if _, p.Paused, err = s.MachinePaused(m.Name, now); err != nil {
 			return nil, err
 		}
@@ -299,14 +306,14 @@ func (s *Store) PlaceFor(machine string, chosen bool, source string) (string, er
 func (s *Store) nextFor(machine string, busy []string) (id, queuedOn string, ok bool, err error) {
 	type queued struct {
 		id, source, machine, ranOn string
-		anew                       bool
+		anew, reviews              bool
 	}
 	own := machineOfKey(machine)
-	tasks, err := many(s.read, `SELECT id, source, machine, ran_on, CASE WHEN json_valid(report) THEN json_extract(report, '$.NewAgent') END IS NOT NULL
+	tasks, err := many(s.read, `SELECT id, source, machine, ran_on, CASE WHEN json_valid(report) THEN json_extract(report, '$.NewAgent') END IS NOT NULL, EXISTS (SELECT 1 FROM pull_reviews WHERE task = tasks.id)
 		FROM tasks WHERE state = ? AND machine IN (?, ?)
 		ORDER BY schedule = '' AND guard = '', created_at, rowid`, func(row scanner) (queued, error) {
 		var q queued
-		return q, row.Scan(&q.id, &q.source, &q.machine, &q.ranOn, &q.anew)
+		return q, row.Scan(&q.id, &q.source, &q.machine, &q.ranOn, &q.anew, &q.reviews)
 	}, Queued, own, AnyMachine)
 	if err != nil || len(tasks) == 0 {
 		return "", "", false, err
@@ -323,7 +330,7 @@ func (s *Store) nextFor(machine string, busy []string) (id, queuedOn string, ok 
 		if slices.Contains(busy, q.id) {
 			continue
 		}
-		follows := func(p Place) bool { return p.Follows(q.ranOn, q.anew) }
+		follows := func(p Place) bool { return p.Follows(q.ranOn, q.anew) && !(q.reviews && p.NoReviews) }
 		if at >= 0 && (!places[at].Takes(q.source) || !follows(places[at])) {
 			continue
 		}

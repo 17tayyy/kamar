@@ -127,6 +127,9 @@ type Task struct {
 	OwnIssue    string
 	Captures    []store.Capture
 	OpenCapture func(id string) (io.ReadCloser, error)
+	// Pull, when set, is the pull request someone else opened that the task reviews, and all it does: it ends with
+	// Report.PullReview.
+	Pull *PullAsk
 	// captureDir is where this run has the captures, and captureNames what they are called there.
 	captureDir   string
 	captureNames []string
@@ -448,6 +451,8 @@ type Report struct {
 	ReadSecrets   []string           `json:",omitempty"`
 	HostedSecrets []string           `json:",omitempty"`
 	Leaks         []secretproxy.Leak `json:",omitempty"`
+	// PullReview is what a task that reviews someone else's pull request made of it.
+	PullReview *PullReview `json:",omitempty"`
 }
 
 // Received are the notes of the brain a task's agent was given, by path: those of the block its prompt began with,
@@ -592,6 +597,12 @@ func (r Report) Usage() agent.Usage {
 	if r.NoteReview != nil && r.NoteReview.Usage.Status != "" {
 		u = r.NoteReview.Usage
 	}
+	if v := r.PullReview; v != nil {
+		u = v.Agent.Usage
+		if v.Confirm != nil && v.Confirm.Usage.Status != "" {
+			u = v.Confirm.Usage
+		}
+	}
 	return u
 }
 
@@ -599,6 +610,9 @@ func (r Report) Usage() agent.Usage {
 // evidence map and its work map lacked nothing and the reviewer, when there is one, approved.
 func (r Report) Done() bool {
 	l := r.Last()
+	if r.PullReview != nil {
+		return r.PullReview.Verdict != "" && !r.NeedsHuman
+	}
 	if r.ReportOnly {
 		return len(r.Rounds) > 0 && !r.NeedsHuman && r.Question == "" && !l.Agent.IsError && strings.TrimSpace(r.Written) != "" &&
 			len(l.Unproven) == 0 && (l.Review == nil || l.Review.Approved())
@@ -647,6 +661,9 @@ func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 	defer taskStarts()()
 	if t.ID == "" {
 		t.ID = newID()
+	}
+	if t.Pull != nil {
+		return f.reviewPull(ctx, t)
 	}
 	t, noted, closeProxy, err := f.withProxy(t)
 	if err != nil {

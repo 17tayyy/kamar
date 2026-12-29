@@ -105,7 +105,11 @@ func (s *Server) readied(ctx context.Context, t store.Task, wait time.Duration) 
 	t.Text = ct.Task.Text
 	ct.Task = t
 	// Its secrets as they are now: one given hosts since it was readied goes apart, for no agent to get its value.
-	ct.Secrets, ct.Hosted = s.runSecrets(t.Source)
+	ct.Secrets, ct.Hosted = nil, nil
+	if t.Reviews == "" {
+		// The code of a pull request someone else opened runs with none of them.
+		ct.Secrets, ct.Hosted = s.runSecrets(t.Source)
+	}
 	return ct, true
 }
 

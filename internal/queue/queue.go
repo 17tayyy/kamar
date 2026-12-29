@@ -78,6 +78,8 @@ type Exec struct {
 	// GitHubIssuesFor, when set, says whether the issues of a task's repository come from GitHub, where those its report
 	// proposes are created.
 	GitHubIssuesFor func(source string) bool
+	// PullFor, when set, is what the agent of a task that reviews a pull request is given; without it, what the store has.
+	PullFor func(ctx context.Context, t store.Task) *factory.PullAsk
 	// CaptureFor, when set, reads a capture of a task by its id; without it, it is read from kamar's data here.
 	CaptureFor func(ctx context.Context, task, id string) (io.ReadCloser, error)
 	// Live, when set, is how often a running task's worktree is read for what it changes over its base, which is
@@ -214,10 +216,17 @@ func (e Exec) job(ctx context.Context, t store.Task) job {
 	if e.GatesFor != nil {
 		ft.GatesNow = func() []gates.Gate { return t.GatesNow(e.GatesFor) }
 	}
-	if e.SecretsFor != nil {
+	switch {
+	case e.PullFor != nil:
+		ft.Pull = e.PullFor(ctx, t)
+	case t.Reviews != "":
+		ft.Pull = PullAskOf(e.Store, t)
+	}
+	// The code of a pull request someone else opened runs with none of the project's secrets.
+	if e.SecretsFor != nil && t.Reviews == "" {
 		ft.Secrets = e.SecretsFor(t.Source)
 	}
-	if e.HostedFor != nil {
+	if e.HostedFor != nil && t.Reviews == "" {
 		ft.Hosted = e.HostedFor(t.Source)
 	}
 	if e.NotesFor != nil {
@@ -251,6 +260,22 @@ func (e Exec) job(ctx context.Context, t store.Task) job {
 	}
 	j.task = ft
 	return j
+}
+
+// PullAskOf is what the agent of a task that reviews a pull request is given, as the store has it; nil when it has none.
+func PullAskOf(s *store.Store, t store.Task) *factory.PullAsk {
+	if s == nil || t.Reviews == "" {
+		return nil
+	}
+	r, err := s.PullReviewOfTask(t.ID)
+	if err != nil {
+		return nil
+	}
+	var a factory.PullAsk
+	if json.Unmarshal(r.Ask, &a) != nil {
+		return nil
+	}
+	return &a
 }
 
 func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) (factory.Report, error) {
@@ -311,7 +336,14 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 		l.at(r.Worktree)
 		p.send(r)
 	}
-	r, err := f.Run(ctx, ft)
+	var r factory.Report
+	var err error
+	if t.Reviews != "" && ft.Pull == nil {
+		// Without what to review, it is never run as any other task.
+		r, err = factory.Report{ID: t.ID, ReportOnly: true}, fmt.Errorf("kamar does not have what to review of %s", t.Reviews)
+	} else {
+		r, err = f.Run(ctx, ft)
+	}
 	// A failed push of the round before is behind: this round's branch is pushed anew.
 	r.Unpushed = nil
 	if err == nil && r.Publishable() {

@@ -12,7 +12,7 @@ import (
 // when it starts.
 var staysWithTheTask = []string{"ID", "State", "Report", "PRNumber", "PRURL", "Error", "Created", "Started", "Finished", "StopAsked",
 	"Proposal", "Moving", "RanOn", "Worker", "Lease", "Reply", "Publishing", "FirstStarted", "Worked", "Plan", "IssueRead", "Stopped",
-	"Start", "After", "Position", "Demoted", "Schedule", "Guard", "Chat", "Outline", "Handed"}
+	"Start", "After", "Position", "Demoted", "Schedule", "Guard", "Chat", "Outline", "Handed", "Reviews"}
 
 // Every field of a task reaches the task that asks the same again, and the store keeps it, or is one that stays: a field
 // added to Task has to be put in Again or in staysWithTheTask.

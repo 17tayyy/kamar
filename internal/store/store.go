@@ -122,6 +122,9 @@ type Task struct {
 	OwnIssue string `json:",omitempty"`
 	// Files are the captures its agent gets.
 	Files []Capture `json:",omitempty"`
+	// Reviews is the pull request the task reviews, as owner/name#number, for one that ends with that review: it leaves
+	// the tasks as it ends, and its PullReview keeps what came of it.
+	Reviews string `json:",omitempty"`
 }
 
 // IssueRef is the issue the task comes from, wherever it is kept, as the apps name it.
@@ -460,7 +463,7 @@ func (s *Store) Lapse(after time.Duration) (int, error) {
 			return n, err
 		}
 	}
-	return n, nil
+	return n, settleReviews(s.db)
 }
 
 // cut is cutRun in a transaction of its own.
@@ -583,6 +586,9 @@ func (s *Store) Finish(id string, state State, report json.RawMessage, failure s
 		return err
 	}
 	if err := keepCost(tx, id); err != nil {
+		return err
+	}
+	if err := settleReviews(tx); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -824,7 +830,7 @@ func (s *Store) Cancel(id string, by Stop) (stopping bool, err error) {
 	if n, err := rows(res, err); err != nil {
 		return false, err
 	} else if n > 0 {
-		return false, keepCost(s.db, id)
+		return false, errors.Join(keepCost(s.db, id), settleReviews(s.db))
 	}
 	res, err = s.db.Exec(`UPDATE tasks SET stop_asked = ?, stopped = ?, moving = 0 WHERE id = ? AND state = ?`, now, stop, id, Running)
 	if n, err := rows(res, err); err != nil || n > 0 {
@@ -919,7 +925,7 @@ func (s *Store) Abandon(why string, alive func(pid int) bool) (int, error) {
 			return 0, err
 		}
 	}
-	return len(gone), nil
+	return len(gone), settleReviews(s.db)
 }
 
 // Waited is how long all that asked the database has waited for its one connection since it was opened.
@@ -1213,7 +1219,7 @@ func (s *Store) UsageReads(since time.Time) ([]UsageRead, error) {
 	return out, rows.Err()
 }
 
-const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal, machine, worker, lease, reply, publish, first_started_at, worked, plan, issue_read, stopped, start_mode, after_tasks, position, demoted, schedule, guard, report_only, investigates, chat, placed, next_machine, moving, ran_on, handed != '', own_gates, own_issue, files`
+const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal, machine, worker, lease, reply, publish, first_started_at, worked, plan, issue_read, stopped, start_mode, after_tasks, position, demoted, schedule, guard, report_only, investigates, chat, placed, next_machine, moving, ran_on, handed != '', own_gates, own_issue, files, coalesce((SELECT repo || '#' || number FROM pull_reviews WHERE task = tasks.id), '')`
 
 // lineColumns are columns with what lists show of the report in its place, for a list never to read the reports whole.
 var lineColumns = strings.Replace(columns, " report,", ` coalesce((SELECT outline FROM task_outlines WHERE task = tasks.id), ''),`, 1)
@@ -1233,7 +1239,7 @@ func scan(row scanner) (Task, error) {
 	var secs int64
 	if err := row.Scan(&t.ID, &t.Issue, &t.Source, &t.Base, &t.Text, &g, &t.WantsPR, &t.State, &report, &t.PRNumber, &t.PRURL, &t.Error,
 		&created, &started, &finished, &stop, &t.Proposal, &t.Machine, &t.Worker, &lease, &t.Reply, &publish, &first, &secs, &t.Plan, &t.IssueRead, &stopped,
-		&t.Start, &after, &t.Position, &demoted, &t.Schedule, &t.Guard, &t.ReportOnly, &investigates, &t.Chat, &t.Placed, &t.Next, &t.Moving, &t.RanOn, &t.Handed, &t.OwnGates, &t.OwnIssue, &files); err != nil {
+		&t.Start, &after, &t.Position, &demoted, &t.Schedule, &t.Guard, &t.ReportOnly, &investigates, &t.Chat, &t.Placed, &t.Next, &t.Moving, &t.RanOn, &t.Handed, &t.OwnGates, &t.OwnIssue, &files, &t.Reviews); err != nil {
 		return t, err
 	}
 	if investigates != "" {
