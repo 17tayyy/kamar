@@ -409,6 +409,107 @@ func TestOneThatGoesInOnItsOwnWaitsForNobodyOnTheBoard(t *testing.T) {
 	}
 }
 
+// One that waits for its turn to catch up with its base is kamar's: the board has it under the others, and says behind
+// which one. The one button puts it next, and leaves it to go in on its own.
+func TestOneThatWaitsForItsTurnIsNotTheUsersAndGoesNextOnceAskedFor(t *testing.T) {
+	home := isolatedHome(t)
+	k := setupLists(t)
+	h := oneOnGitHub{state: "open", mergeable: "dirty"}
+	act := k.onGitHubOnly(home, &h)
+	k.addRaw("000000e1", store.Done, `{}`, time.Now().Add(-time.Hour), map[string]any{"pr_number": 4, "pr_url": "https://github.com/acme/api/pull/4"})
+	k.onGitHub(4, "me", "000000e1", nil)
+	before := k.frame()
+	if v := k.prs(""); !slices.Equal(numbers(v.Yours), []int{4}) {
+		t.Fatalf("with no turn to wait for, the user's are %v", numbers(v.Yours))
+	}
+	k.flag(watch.BaseWait("acme/api", 4), `{"base":"","behind":3,"turn":2,"computer":"laptop"}`)
+	seen := func(auto string) {
+		t.Helper()
+		v := k.prs("")
+		if len(v.Yours) != 0 || len(v.Working) != 1 || v.Working[0].WaitsTurn == nil || v.Working[0].WaitsTurn.Behind != 3 || v.Working[0].WaitsTurn.Computer != "laptop" || v.Working[0].Auto != auto {
+			t.Errorf("the page has %v of the user and kamar goes on with %+v", numbers(v.Yours), v.Working)
+		}
+		if f := k.frame(); f.Waiting != before.Waiting-1 || f.Pulls != before.Pulls-1 {
+			t.Errorf("the bar counts %d and %d, and had %d and %d", f.Waiting, f.Pulls, before.Waiting, before.Pulls)
+		}
+		cards := k.board("").Waiting
+		if i := slices.IndexFunc(cards, func(w boardWait) bool { return w.Task == "000000e1" }); i < 0 || cards[i].Pull == nil || cards[i].Pull.WaitsTurn == nil || cards[i].Pull.Auto != auto {
+			t.Errorf("the board has %+v", cards)
+		}
+	}
+	seen("")
+	flags := func() (first bool, method, at string) {
+		raw, _, _ := k.s.Store.Flag(watch.BaseFirst("acme/api", 4))
+		method, _, _ = k.s.Store.Flag(watch.AutoMerge("acme/api", 4))
+		at, _, _ = k.s.Store.Flag(watch.AskedAt("acme/api", 4))
+		return raw != "", method, at
+	}
+	if code, body := act(`{"action":"land","sha":"old"}`); code != http.StatusConflict {
+		t.Errorf("asked for at another commit = %d %s", code, body)
+	}
+	if first, method, _ := flags(); first || method != "" {
+		t.Errorf("refused, it goes next %t, to be merged as %q", first, method)
+	}
+	if code, body := act(`{"action":"land","sha":"abc"}`); code != http.StatusOK || !strings.Contains(body, `"done":"next"`) || len(h.did) != 0 {
+		t.Fatalf("asked for = %d %s, and GitHub was asked to %v", code, body, h.did)
+	}
+	inTurn := func() string {
+		raw, _, _ := k.s.Store.Flag(watch.AskedInTurn("acme/api", 4))
+		return raw
+	}
+	if first, method, at := flags(); !first || method != "squash" || at != "abc" || inTurn() != "abc" {
+		t.Errorf("it goes next %t, to be merged as %q at %q, in its turn at %q", first, method, at, inTurn())
+	}
+	seen(autoUser)
+	// That it cannot go in yet, as it conflicts, does not take it off.
+	k.flag(watch.Stayed("acme/api", 4), "abc "+watch.StayedConflicts)
+	seen(autoUser)
+	if code, body := act(`{"action":"hold"}`); code != http.StatusOK {
+		t.Fatalf("held back = %d %s", code, body)
+	}
+	if first, method, at := flags(); first || method != "" || at != "" || inTurn() != "" {
+		t.Errorf("held back, it goes next %t, to be merged as %q at %q, in its turn at %q", first, method, at, inTurn())
+	}
+	seen("")
+	// With a check in red, once the user says yes, it goes next and waits for them then.
+	h.checks = `{"name":"ci","status":"completed","conclusion":"failure"}`
+	if code, body := act(`{"action":"land","sha":"abc"}`); code != http.StatusConflict || !strings.Contains(body, `"sure"`) {
+		t.Errorf("asked for in red = %d %s", code, body)
+	}
+	if code, body := act(`{"action":"land","sha":"abc","sure":true}`); code != http.StatusOK || !strings.Contains(body, `"done":"first"`) || len(h.did) != 0 {
+		t.Errorf("asked for in red, sure = %d %s, and GitHub was asked to %v", code, body, h.did)
+	}
+	if first, method, at := flags(); !first || method != "" || at != "" {
+		t.Errorf("in red it goes next %t, to be merged as %q at %q", first, method, at)
+	}
+	seen("")
+}
+
+func TestOneBroughtUpToDateInItsTurnStillGoesInAsAskedUntilKamarLooksAtIt(t *testing.T) {
+	isolatedHome(t)
+	k := setupLists(t)
+	k.addRaw("000000e1", store.Done, `{}`, time.Now().Add(-time.Hour), map[string]any{"pr_number": 4, "pr_url": "https://github.com/acme/api/pull/4"})
+	k.onGitHub(4, "me", "000000e1", nil)
+	k.flag(watch.AutoMerge("acme/api", 4), "squash")
+	k.flag(watch.AskedAt("acme/api", 4), "old")
+	row := func() prRow {
+		t.Helper()
+		v := k.prs("")
+		if rows := append(v.Yours, v.Working...); len(rows) == 1 {
+			return rows[0]
+		}
+		t.Fatalf("the page has %+v", v)
+		return prRow{}
+	}
+	if r := row(); r.Auto != "" || r.Stayed != watch.StayedMoved {
+		t.Errorf("with another commit it goes in as %q and stayed for %q", r.Auto, r.Stayed)
+	}
+	k.flag(watch.AskedInTurn("acme/api", 4), "old began")
+	if r := row(); r.Auto != autoUser || r.Stayed != "" {
+		t.Errorf("once its round pushed it goes in as %q and stayed for %q", r.Auto, r.Stayed)
+	}
+}
+
 func TestTheClosedOnesSayHowManyThereAre(t *testing.T) {
 	isolatedHome(t)
 	k := setupLists(t)

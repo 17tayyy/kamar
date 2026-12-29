@@ -104,6 +104,13 @@ func (s *Server) actOnPull(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	c := github.Client{Token: s.tokenFor(ctx, repo.CloneURL()), API: s.GitHubAPI}
 	text, did := strings.TrimSpace(in.Body), in.Action
+	if in.Action == "merge" || in.Action == "automerge" {
+		// One that waits for its turn to catch up with its base goes next: GitHub cannot merge it before.
+		if _, err := watch.GoFirst(s.Store, repo.String(), number); err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
 	switch in.Action {
 	case "land":
 		method := in.Method
@@ -129,6 +136,10 @@ func (s *Server) actOnPull(w http.ResponseWriter, r *http.Request) {
 		if in.Action == "automerge_off" {
 			method = ""
 			if err = watch.DraftAgain(ctx, s.Store, c, repo, number); err != nil {
+				break
+			}
+			// It no longer goes next either.
+			if err = s.Store.SetFlag(watch.BaseFirst(repo.String(), number), ""); err != nil {
 				break
 			}
 		}

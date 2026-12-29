@@ -466,6 +466,25 @@ test("one left to go in on its own is under way on the board, out of the inbox, 
   expect(inbox()).toContain("5");
 });
 
+test("one that waits for its turn is under way on the board, out of the inbox, and says behind which one", async () => {
+  const waits_turn = { base: "main", behind: 7 };
+  answers["/board"] = { ...board, waiting: board.waiting.map((w) => (w.pull ? { ...w, pull: { ...w.pull, counts: undefined, waits_turn } } : w)) };
+  answers["/frame"] = { ...frame, waiting: 3, pulls: 1 };
+  await open();
+  const says = "It conflicts with main: kamar has its agent bring it up to date in its turn, behind PR 7";
+  expect(cards("working")).toEqual(["r1", "w1", "w2", "q1", "p1"]);
+  expect(document.querySelector('[data-page="inbox"]')!.textContent).toContain("4");
+  expect(card("p1").textContent).toContain(says);
+  expect(await menuOf("p1")).toEqual(["open", "merge", "link"]);
+  await click(button("List"));
+  expect(card("p1").querySelector("h3")!.nextElementSibling!.textContent).toBe(says);
+  // Beside the board its panel names the group it is in, and not that it waits for the user.
+  await click(card("p1").querySelector("a"));
+  const panel = document.querySelector('[data-panel="work"] header')!.textContent;
+  expect(panel).toContain("Running");
+  expect(panel).not.toContain("Waits for you");
+});
+
 test("the link of a card covers all of it but what can be pressed by itself", async () => {
   await open();
   for (const el of document.querySelectorAll<HTMLElement>("[data-card]")) {

@@ -7,10 +7,11 @@ import { both, oneLess, type Board, type BoardWait } from "~/data/board";
 import { draftOf, send as sendDraft } from "~/data/drafts";
 import type { Change } from "~/data/live";
 import { pullWork, type Work } from "~/data/whole";
-import { drafted, type Decision, type PullQuestion, type PullQuestions, type TaskView } from "~/data/work";
+import { drafted, type Decision, type PullQuestion, type PullQuestions, type TaskView, type WaitsTurn } from "~/data/work";
 import { t, type Key } from "~/i18n";
 import { checkState, type Activity } from "~/components/work/PullActivity";
 import { plain as unmarked } from "~/work/fold";
+import { turnText } from "~/work/pull";
 import type { Action, Lacking } from "./boardActions";
 import { close, reopen, revert, type Sure, type Target } from "./land";
 
@@ -21,7 +22,7 @@ export const asksOf = (task?: TaskView): Decision | undefined => (task && (task.
 
 // deedsOf are what can be done with a work as it stands, the main one first. One behind another does not start.
 export function deedsOf({ task, pull, auto, marked, own }: Work, behind = false): Deed[] {
-  const merge: Deed[] = pull?.state !== "open" && pull?.state !== "draft" ? [] : auto ? ["hold"] : marked ? ["merge", "hold"] : ["merge"];
+  const merge: Deed[] = pull?.state !== "open" && pull?.state !== "draft" ? [] : auto ? (pull.waits_turn ? ["merge", "hold"] : ["hold"]) : marked ? ["merge", "hold"] : ["merge"];
   const lacks: Deed[] = pull?.state !== "merged" && (task?.unopened || task?.unpushed) ? ["publish"] : [];
   // GitHub takes no review of one's own pull request.
   if (!task) return merge.length && !own ? [...merge, "changes"] : merge;
@@ -52,10 +53,12 @@ export function deedsOf({ task, pull, auto, marked, own }: Work, behind = false)
   }
 }
 
-// goesInOf says whether a pull request goes in on its own, and when, or why it did not; nothing when neither is so.
-export function goesInOf({ auto, stayed, marked }: Pick<Work, "auto" | "stayed" | "marked">): string {
-  if (auto) return t("prs.waits");
-  return stayed ? t(`prs.${marked ? "marked" : "stayed"}.${stayed}` as Key) : "";
+// goesInOf says whether a pull request goes in on its own, and when, or why it did not, and behind which one it waits for
+// its turn to catch up with its base; nothing when none is so.
+export function goesInOf({ auto, stayed, marked, waits_turn }: Pick<Work, "auto" | "stayed" | "marked"> & { waits_turn?: WaitsTurn }): string {
+  const why = !auto && stayed ? t(`prs.${marked ? "marked" : "stayed"}.${stayed}` as Key) : "";
+  if (waits_turn) return [why, turnText(waits_turn), auto && t("prs.turn.then")].filter(Boolean).join(". ");
+  return auto ? t("prs.waits") : why;
 }
 
 // undoneOf says which pull request undoes a merged one, or that kamar is making it.
@@ -214,7 +217,15 @@ export function targetOf(work: Work): Target {
   const pull = work.pull!;
   const activity = peek(`/pulls/${pullWork(pull.pull)}/activity`).data as Activity | undefined;
   const sure = sureOf(work, activity);
-  return { pull: pull.pull, title: pull.title, sha: pull.head_sha, high: sure?.high, red: sure?.red, pending: activity?.checks?.some((c) => checkState(c) === "running") };
+  return {
+    pull: pull.pull,
+    title: pull.title,
+    sha: pull.head_sha,
+    high: sure?.high,
+    red: sure?.red,
+    pending: activity?.checks?.some((c) => checkState(c) === "running"),
+    turn: pull.waits_turn,
+  };
 }
 
 // pullActions are what the menu of a work has for its pull request, besides what can be done from its foot. One that its

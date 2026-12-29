@@ -20,7 +20,7 @@ const (
 	LeftCI       = "ci"       // nothing but wait for its CI to end
 	LeftFix      = "fix"      // to have its agent go on with a failed CI
 	LeftBase     = "base"     // to run its gates on its base as it is now
-	LeftConflict = "conflict" // to see whether the round that brought it up to date did
+	LeftConflict = "conflict" // to bring it up to date with its base, or to see whether the round that did it worked
 )
 
 // checksAppear is how long after a push GitHub may take to list the checks it starts.
@@ -69,6 +69,10 @@ func Left(s *store.Store, cfg config.Config, r config.Repo, p store.Pull, t *sto
 	if !fixes || t.State != store.Done || rep.Worktree.Dir == "" {
 		return LeftNothing
 	}
+	// Before fixing its CI, which runs again once it is up to date.
+	if _, waits := behindOf(s, name, number); waits {
+		return LeftConflict
+	}
 	if read.Failed > 0 {
 		// A CI that could not start is not the agent's to fix.
 		notRun, _, _ := strings.Cut(flag(ciNotRunFlag(t.ID)), " ")
@@ -76,8 +80,7 @@ func Left(s *store.Store, cfg config.Config, r config.Repo, p store.Pull, t *sto
 			return LeftFix
 		}
 	}
-	_, pair, _ := baseFixed(flag(baseFixFlag(t.ID)))
-	if was, _, _ := strings.Cut(pair, " "); was == head && head != "" && now.Sub(t.Finished) < conflictSeen {
+	if was, _, _ := strings.Cut(tryOf(flag(baseFixFlag(t.ID))).pair, " "); was == head && head != "" && now.Sub(t.Finished) < conflictSeen {
 		return LeftConflict
 	}
 	return LeftNothing

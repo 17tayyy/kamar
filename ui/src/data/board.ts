@@ -1,6 +1,6 @@
 import type { Change } from "./live";
 import type { FrameData } from "./frame";
-import type { Part, PullQuestions, TaskLine, TaskState } from "./work";
+import type { Part, PullQuestions, TaskLine, TaskState, WaitsTurn } from "./work";
 
 // The board of the new app, as GET /board answers it whole. internal/api/board.go says what each field is.
 export interface Board {
@@ -131,6 +131,8 @@ export interface BoardPull {
   auto?: "user" | "kamar";
   pending?: boolean;
   red?: boolean;
+  // waits_turn says it waits for its turn to catch up with its base, with nothing for the user to do.
+  waits_turn?: WaitsTurn;
   image?: { round: number; name: string; url: string };
 }
 
@@ -160,9 +162,11 @@ export type Placed =
 
 export type Column = Placed["column"];
 
-// goesIn says whether what waits is a pull request that goes in on its own, which waits for nobody: it is under the others.
-// One whose work asks for something else waits for that.
-export const goesIn = (w: BoardWait) => !!w.pull?.auto && w.kind === "pull" && !w.decisions;
+// forNobody says whether a pull request goes in on its own, or waits for its turn to catch up with its base.
+const forNobody = (p?: BoardPull) => !!p?.auto || !!p?.waits_turn;
+// goesIn says whether what waits is a pull request that waits for nobody: it is under the others. One whose work asks for
+// something else waits for that.
+export const goesIn = (w: BoardWait) => forNobody(w.pull) && w.kind === "pull" && !w.decisions;
 export const waitsFor = (board: Board) => board.waiting.filter((w) => !goesIn(w));
 // cardsOf are the cards of a column of the board's answer, as it came.
 export const cardsOf = (board: Board, column: Column) => board[column].map((card) => ({ column, card }) as Placed);
@@ -173,8 +177,9 @@ export const asks = (w: BoardWait) => !!w.task && (w.kind === "question" || w.ki
 const dayOf = (when?: string) => (when ? new Date(when).toDateString() : "");
 
 // groups are those the board shows, in the order of its list, and shownIn what is in each, in the order it is seen. Under
-// way are what runs, what asks the user, what is in the queue and the pull requests that go in on their own. What waits for
-// the user is in the inbox alone, and so is what did not work out on another day, until its pull request is being opened.
+// way are what runs, what asks the user, what is in the queue and the pull requests that go in on their own or wait for
+// their turn to catch up with their base. What waits for the user is in the inbox alone, and so is what did not work out on
+// another day, until its pull request is being opened.
 export const groups = ["working", "issues", "ideas", "ended"] as const;
 export type Group = (typeof groups)[number];
 
@@ -349,8 +354,8 @@ export const oneLess: Change = (path, data) => {
   return { ...frame, waiting: Math.max(0, frame.waiting - 1) };
 };
 
-// answeredOne is oneLess for a question, whose task may still wait with its pull request, unless that goes in on its own.
-export const answeredOne = (wait?: Pick<BoardWait, "kind" | "pull">): Change => (wait?.pull && !wait.pull.auto && wait.kind !== "pull" ? (_, data) => data : oneLess);
+// answeredOne is oneLess for a question, whose task may still wait with its pull request, unless that waits for nobody.
+export const answeredOne = (wait?: Pick<BoardWait, "kind" | "pull">): Change => (wait?.pull && !forNobody(wait.pull) && wait.kind !== "pull" ? (_, data) => data : oneLess);
 
 // onEnded changes the card of a task that ended, or takes it off when to gives nothing.
 export const onEnded =

@@ -605,6 +605,7 @@ function Foot({ work, deeds, full, reviewing, done }: { work: Work; deeds: Deed[
   const key = changesKey(work);
   const text = useDraft(key);
   const has = (d: Deed) => deeds.includes(d);
+  const goesIn = goesInOf({ ...work, waits_turn: work.pull?.waits_turn });
   const run = async (what: () => Promise<unknown>, then?: () => void) => {
     if (busy) return;
     setBusy(true);
@@ -627,7 +628,7 @@ function Foot({ work, deeds, full, reviewing, done }: { work: Work; deeds: Deed[
         if (typeof out === "object") {
           if (here.current) setSure(out);
           else ask({ on, why: out });
-        }
+        } else if (out !== "refused" && here.current) setSure(undefined);
         return out === "merged" || (out === "waits" && reviewing);
       },
       () => done(true),
@@ -753,7 +754,7 @@ function Foot({ work, deeds, full, reviewing, done }: { work: Work; deeds: Deed[
       merge: () => (
         <button className={look("merge")} data-deed="merge" disabled={busy} onClick={() => void doMerge()} type="button">
           {busy ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <GitMerge />}
-          {t("detail.merge")}
+          {t(work.auto ? "prs.turn.next" : "detail.merge")}
         </button>
       ),
       hold: () => (
@@ -848,9 +849,9 @@ function Foot({ work, deeds, full, reviewing, done }: { work: Work; deeds: Deed[
   }
   return (
     <footer className={cn("shrink-0 border-app-line border-t px-5 py-2.75 phone:px-4 phone:pt-2.5 phone:pb-[calc(12px+env(safe-area-inset-bottom))]", splitFoot)} data-foot="">
-      {!sure && !asking && (has("hold") || has("merge")) && goesInOf(work) && (
+      {!sure && !asking && (has("hold") || has("merge")) && goesIn && (
         <p className={cn("mb-2 text-app-mut text-app-sm", full && "text-end")} role="status">
-          {goesInOf(work)}
+          {goesIn}
         </p>
       )}
       {shown}

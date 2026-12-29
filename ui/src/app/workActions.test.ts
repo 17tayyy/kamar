@@ -14,6 +14,7 @@ const decision: Decision = {
 };
 const task = (state: TaskState, more: Partial<TaskView> = {}) => ({ id: "a1", state, task: "A task", can_go_on: true, ...more }) as TaskView;
 const pull = (state: PullView["state"], more: Partial<PullView> = {}) => ({ pull: "acme/shop#7", state, title: "A pull", ...more }) as PullView;
+const waits_turn = { base: "main", behind: 6 };
 
 const cases: [string, Work, Deed[]][] = [
   ["one of the backlog starts, or is discarded", { task: task("backlog") }, ["start", "drop"]],
@@ -51,6 +52,12 @@ const cases: [string, Work, Deed[]][] = [
   ["one of the user without a task takes no review", { pull: pull("open"), own: true }, ["merge"]],
   ["one that goes in once its checks pass can be held", { task: task("done"), pull: pull("open"), auto: "user" }, ["hold", "changes"]],
   ["one that still goes in on its own is merged now, or held", { task: task("done"), pull: pull("open"), stayed: "review", marked: true }, ["merge", "hold", "changes"]],
+  ["one that waits for its turn is put next", { task: task("done"), pull: { ...pull("open"), waits_turn } }, ["merge", "changes"]],
+  [
+    "one that waits for its turn and goes in on its own is put next, or held",
+    { task: task("done"), pull: { ...pull("open"), waits_turn }, auto: "kamar" },
+    ["merge", "hold", "changes"],
+  ],
   ["someone else's closed has nothing to do", { pull: pull("closed") }, []],
 ];
 

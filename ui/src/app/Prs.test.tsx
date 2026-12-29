@@ -629,6 +629,95 @@ test.each([
   expect($("[data-foot]")?.textContent).not.toContain(says);
 });
 
+test("one that waits for its turn is not the user's, says behind which one, and goes next once asked for", async () => {
+  const waits_turn = { base: "main", behind: 7, turn: 5 };
+  const all = page();
+  const [one] = all.yours.splice(0, 1);
+  all.working.push({ ...one, waits_turn });
+  answers["/prs"] = all;
+  const work = answers["/work/t1"] as { pull: object };
+  answers["/work/t1"] = { ...work, counts: undefined, pull: { ...work.pull, waits_turn } };
+  await open("/pulls?work=t1");
+  still();
+  const says = "It conflicts with main: kamar has its agent bring it up to date in its turn, behind PR 7";
+  expect(inGroup("yours")).not.toContain("t1");
+  expect(inGroup("working")).toContain("t1");
+  expect(line("t1")).toBe("1 · Behind PR 7 to catch up with main");
+  expect($('[data-pr="t1"] [data-line]')?.title).toBe(says);
+  expect($("[data-foot]")?.textContent).toContain(says);
+  expect(deed("merge")?.textContent).toBe("Merge");
+  const before = pullsInBar();
+
+  reply = () => Response.json({ done: "next" });
+  await click(deed("merge"));
+  await settle(20);
+  expect(sent.at(-1)?.body).toEqual({ action: "land", method: "squash", sha: "abc" });
+  expect(document.body.textContent).toContain("It goes next once the round under way ends, and in on its own once it is ready");
+  expect(line("t1")).toBe("1 · Behind PR 7 to catch up with main");
+  expect($("[data-foot]")?.textContent).toContain(says + ". Then it goes in on its own");
+  expect(pullsInBar()).toBe(before);
+  // One that goes in on its own already can still be put next.
+  expect(deed("merge")?.textContent).toBe("Put it next");
+  expect(await menuOf("t1")).toEqual(expect.arrayContaining(["merge", "hold"]));
+  await key("Escape");
+
+  reply = () => Response.json({});
+  await click(deed("hold"));
+  await settle(20);
+  expect(inGroup("working")).toContain("t1");
+  expect($("[data-foot]")?.textContent).not.toContain("on its own");
+  expect(pullsInBar()).toBe(before);
+
+  // With a check that failed it goes next, and not in on its own.
+  reply = () => Response.json({ done: "first" });
+  await click(deed("merge"));
+  await settle(20);
+  expect(document.body.textContent).toContain("It goes next, and then waits for you: a check failed, so it does not go in on its own");
+  expect(inGroup("working")).toContain("t1");
+  expect(deed("merge")?.textContent).toBe("Merge");
+  expect(pullsInBar()).toBe(before);
+});
+
+test("one that waits for its turn says why what the user asked of it is off, and goes next in red once they say yes", async () => {
+  const waits_turn = { base: "main", behind: 7, turn: 5 };
+  const all = page();
+  const [one] = all.yours.splice(0, 1);
+  all.working.push({ ...one, waits_turn, stayed: "checks" });
+  answers["/prs"] = all;
+  const work = answers["/work/t1"] as { pull: object };
+  answers["/work/t1"] = { ...work, counts: undefined, stayed: "checks", pull: { ...work.pull, waits_turn } };
+  await open("/pulls?work=t1");
+  still();
+  const says = "It did not go in: a check failed. It conflicts with main: kamar has its agent bring it up to date in its turn, behind PR 7";
+  expect(line("t1")).toBe("1 · It did not go in: a check failed · Behind PR 7 to catch up with main");
+  expect($('[data-pr="t1"] [data-line]')?.title).toBe(says);
+  expect($("[data-foot]")?.textContent).toContain(says);
+
+  reply = () => Response.json({ error: "sure", code: "sure", red: ["lint"], high: false }, { status: 409 });
+  await click(deed("merge"));
+  await settle(20);
+  expect($("[data-confirm]")?.textContent).toContain("lint");
+  reply = () => Response.json({ done: "first" });
+  await click(deed("sure"));
+  await settle(20);
+  expect(document.body.textContent).toContain("It goes next, and then waits for you: a check failed, so it does not go in on its own");
+  expect($("[data-confirm]")).toBeNull();
+  expect(deed("merge")?.textContent).toBe("Merge");
+  expect($("[data-foot]")?.textContent).toContain(says);
+});
+
+test("one that waits for its turn says that its computer is off", async () => {
+  const { lineOf } = await import("./Prs");
+  const { goesInOf } = await import("./workActions");
+  const { firstText } = await import("~/work/pull");
+  const waits_turn = { base: "main", breaks: true, behind: 7, computer: "laptop" };
+  expect(lineOf(pr(1, { task: "a", waits_turn }))).toBe("Behind PR 7 to catch up with main, with laptop off");
+  expect(goesInOf({ waits_turn })).toBe(
+    "What came into main breaks it: kamar has its agent bring it up to date in its turn, behind PR 7. laptop, where its agent goes on, is off: the others go before it until it is back",
+  );
+  expect(firstText(waits_turn)).toBe("laptop is off: it goes next once it is back, and in on its own once it is ready");
+});
+
 test("one GitHub keeps out that kamar still merges on its own says so, and can be taken off", async () => {
   const says = "Goes in on its own once a review approves it, as GitHub asks";
   const kept = { stayed: "review", marked: true } as const;

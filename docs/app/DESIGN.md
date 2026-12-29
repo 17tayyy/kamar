@@ -256,6 +256,8 @@ again.
   request could not be updated, it does not count.
 - A pull request that goes in on its own waits for nobody: it is in Running, with "Goes in on its own once its checks end", and its menu
   takes it off. With a decision or a question of its work, it waits for that in the inbox.
+- A pull request that waits for its turn to catch up with its base is in Running too, and says why and behind which one: in a card
+  in as many lines as it takes, and in a row cut at its end. Its menu puts it next.
 - A long list draws more as the user goes down it, with no button.
 
 ## A work

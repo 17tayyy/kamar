@@ -444,6 +444,13 @@ func TestAPullRequestTellsOnceKamarHasNothingLeftToDo(t *testing.T) {
 	quiet("one that goes in alone", 72*time.Minute)
 	quiet("one that goes in alone, later", 4*time.Hour)
 
+	// Nor does one that waits for its turn to catch up with its base.
+	k.pullOf("000000d6", 37, now, onePage)
+	k.green(37)
+	k.flag(watch.BaseWait("acme/api", 37), `{"base":"","behind":34,"turn":34}`)
+	quiet("one that waits for its turn", 4*time.Hour)
+	k.exec(`UPDATE pulls SET pull = json_set(pull, '$.state', 'closed') WHERE number = 37`)
+
 	// One that undoes another is the user's to look at.
 	k.onGitHub(35, "me", "", nil)
 	k.briefed(35, onePage)

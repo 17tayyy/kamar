@@ -10,6 +10,7 @@ import { link, navigate, useAddress, useQuery } from "~/router";
 import { plain as unmarked } from "~/work/fold";
 import { whyText } from "~/work/format";
 import { usePhone } from "~/work/phone";
+import { turnText } from "~/work/pull";
 import { Clock, EndedAt, Lines, Risk } from "./BoardBits";
 import { BoardMenu } from "./BoardMenu";
 import { FilterRow, FilterTop, Pick } from "./Filter";
@@ -39,6 +40,8 @@ export function lineOf(r: PrRow, phone = false): string {
   if (r.task_state === "waiting") return t("prs.asks");
   if (r.task_state === "stopping") return t("prs.stopping");
   if (r.task_state) return [t(`board.doing.${r.phase || "setup"}`), r.round && t("prs.round", { n: r.round })].filter(Boolean).join(" · ");
+  // That what the user asked of one is off comes before its turn.
+  if (r.waits_turn) return [goesInOf({ stayed: r.stayed }), turnText(r.waits_turn, true)].filter(Boolean).join(" · ");
   const goesIn = goesInOf(r);
   if (goesIn) return goesIn;
   if (r.stopped === "cancelled") return t("prs.cancelled");
@@ -111,7 +114,7 @@ function Row({ row: r, group, frame, open }: { row: PrRow; group: PrGroup; frame
     </span>
   );
   const says = (
-    <span className="min-w-0 truncate" data-line="">
+    <span className="min-w-0 truncate" data-line="" title={r.waits_turn && goesInOf(r)}>
       {[r.number, lineOf(r, phone)].filter(Boolean).join(" · ")}
     </span>
   );

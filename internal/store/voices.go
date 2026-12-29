@@ -20,13 +20,7 @@ func Voices(told string, byKamar bool) []Voice {
 	if told == "" {
 		return nil
 	}
-	at, back := -1, ""
-	for _, b := range []string{ComputerBack, PausedBack, MovedOn} {
-		if i := startOf(told, b); i >= 0 && (at < 0 || i < at) {
-			at, back = i, b
-		}
-	}
-	if at >= 0 {
+	if at, back := backIn(told); at >= 0 {
 		before := told[:at]
 		rest, again := strings.CutPrefix(told[at+len(back):], toldBefore)
 		// The person may have said it, whoever had the task go on now: only its text tells.
@@ -56,6 +50,31 @@ func Voices(told string, byKamar bool) []Voice {
 		return []Voice{{ByKamar, told}}
 	}
 	return []Voice{{ByUser, told}}
+}
+
+// AskedIn are the parts of told, what a round's agent was told, without what kamar says as a task goes on after a cut, a
+// pause or a move. None when that is all it says: the round goes on with what the one before was told.
+func AskedIn(told string) []string {
+	told = strings.TrimSpace(told)
+	if told == "" {
+		return nil
+	}
+	at, back := backIn(told)
+	if at < 0 {
+		return []string{told}
+	}
+	return append(AskedIn(told[:at]), AskedIn(strings.TrimPrefix(told[at+len(back):], toldBefore))...)
+}
+
+// backIn is where told first says that a task goes on after a cut, a pause or a move, -1 when nowhere, and what it says.
+func backIn(told string) (int, string) {
+	at, back := -1, ""
+	for _, b := range []string{ComputerBack, PausedBack, MovedOn} {
+		if i := startOf(told, b); i >= 0 && (at < 0 || i < at) {
+			at, back = i, b
+		}
+	}
+	return at, back
 }
 
 // startOf is where a paragraph of told starts with text, -1 when none does.

@@ -71,6 +71,8 @@ type Watcher struct {
 	// checking is held while the checks of pull requests on their moved base run, and checks counts them.
 	checking sync.Mutex
 	checks   sync.WaitGroup
+	// turns is held while the turn to catch up with a base is given, and what waits for it is kept.
+	turns sync.Mutex
 }
 
 // Sync reads each configured repository's pull requests updated since it last looked, and its new releases.
