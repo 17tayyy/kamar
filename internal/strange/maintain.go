@@ -313,7 +313,7 @@ func (s *Strange) fixNotes(ctx context.Context, bc *BrainCheck, max int, pick fu
 	byNote := map[string][]check.Finding{}
 	var order []string
 	for _, f := range bc.Findings {
-		if f.Deploy() {
+		if f.Deploy() || !memory.IsNote(f.Note) { // an index is no note to write again
 			continue
 		}
 		if _, ok := byNote[f.Note]; !ok {
