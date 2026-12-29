@@ -34,6 +34,9 @@ const frame = {
   ],
 };
 
+const board = { ideas: [], issues: [], working: [], waiting: [], ended: [], ended_yesterday: 0, github: { state: "ok" }, linear: { state: "none" } };
+const asks = (n: number) => Array.from({ length: n }, (_, i) => ({ key: `ask:w${i}`, kind: "question", task: `w${i}`, title: `Question ${i}`, project: "shop" }));
+
 let asked: string[] = [];
 let sent: { path: string; body: unknown }[] = [];
 let answers: Record<string, unknown> = {};
@@ -53,7 +56,7 @@ beforeEach(() => {
   held = undefined;
   phone = false;
   streams = 0;
-  answers = { "/me": {}, "/frame": frame, "/test": { says: "first" }, "/other": { says: "other" }, "/settings/window": settingsDouble() };
+  answers = { "/me": {}, "/frame": frame, "/test": { says: "first" }, "/other": { says: "other" }, "/board": { ...board, waiting: asks(3) }, "/settings/window": settingsDouble() };
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: phone && query.includes("820"), addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal(
     "EventSource",
@@ -137,15 +140,15 @@ test("a new page asks for one thing besides the frame, and opens the next time w
   await settle();
   expect($('[data-slot="test-page"]')?.textContent).toBe("first");
   expect($('[data-slot="loading"]')).toBeNull();
-  // Behind it, the other page and the settings, once.
-  expect(asked).toEqual(["/frame", "/test", "/other", "/settings/window"]);
+  // Behind it, what the bar has of the board, the other page and the settings, once.
+  expect(asked).toEqual(["/frame", "/test", "/board", "/other", "/settings/window"]);
 
   answers["/test"] = { says: "second" };
   held = new Promise((done) => (answer = done));
   await open();
   expect(asked.toSorted()).toEqual(["/frame", "/test"]);
   expect($('[data-slot="test-page"]')?.textContent).toBe("first");
-  expect($('[data-page="board"]')?.textContent).toContain("3");
+  expect($('[data-page="inbox"]')?.textContent).toContain("3");
   await act(async () => answer());
   await settle();
   expect($('[data-slot="test-page"]')?.textContent).toBe("second");
@@ -181,12 +184,12 @@ test("the frame says why it does not load, with a way to try again, and that it 
   answers["/frame"] = frame;
   await click(button("Try again"));
   await settle();
-  expect($('[data-page="board"]')?.textContent).toContain("3");
+  expect($('[data-page="inbox"]')?.textContent).toContain("3");
   expect($('main [role="status"]')).toBeNull();
   answers["/frame"] = Response.json({ error: "no disk" }, { status: 500 });
   await open();
   await settle();
-  expect($('[data-page="board"]')?.textContent).toContain("3");
+  expect($('[data-page="inbox"]')?.textContent).toContain("3");
   expect($('main [role="status"]')?.textContent).toContain("may be old: no disk");
 });
 
@@ -235,7 +238,7 @@ test("with something kept, the app opens though kamar does not answer, and says 
   history.replaceState(null, "", "/nowhere");
   await open("all");
   await settle();
-  expect($('[data-page="board"]')?.textContent).toContain("3");
+  expect($('[data-page="inbox"]')?.textContent).toContain("3");
   expect($('main [role="status"]')?.textContent).toContain("No connection");
 });
 
@@ -267,13 +270,12 @@ test("an address there is not says so, with a link to the board", async () => {
     await settle();
     expect($("main")?.textContent, at).toContain("There is no such page");
     expect($('main [data-slot="empty"] a')?.textContent).toBe("Go to the Board");
-    expect($('main [data-slot="empty"] a')?.getAttribute("href")).toBe("/");
+    expect($('main [data-slot="empty"] a')?.getAttribute("href")).toBe("/board");
     expect(location.pathname).toBe(at);
   }
 });
 
 test("a page left open at an address of before, which loads again as kamar updates, opens where the table says", async () => {
-  const board = { ideas: [], issues: [], working: [], waiting: [], ended: [], ended_yesterday: 0, github: { state: "ok" }, linear: { state: "none" } };
   Object.assign(answers, { "/history": { days: [] }, "/board": board, "/prs": { yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] } });
   for (const [from, to] of [
     ["/chat/c1", "/"],
@@ -292,10 +294,19 @@ test("a page left open at an address of before, which loads again as kamar updat
   }
 });
 
-test("the bar has the six pages, what waits and the projects with what runs", async () => {
+test("the bar has the seven pages, what waits, what is under way and the projects with what runs", async () => {
   await open();
-  expect([...document.querySelectorAll("[data-page]")].map((p) => p.getAttribute("href"))).toEqual(["/", "/pulls", "/tasks", "/schedules", "/brain", "/settings/performance"]);
-  expect($('[data-page="board"]')?.textContent).toContain("3 things wait for you");
+  expect([...document.querySelectorAll("[data-page]")].map((p) => p.getAttribute("href"))).toEqual([
+    "/",
+    "/board",
+    "/pulls",
+    "/tasks",
+    "/schedules",
+    "/brain",
+    "/settings/performance",
+  ]);
+  expect($('[data-page="inbox"]')?.textContent).toContain("3 things wait for you");
+  expect($('[data-page="board"]')?.textContent).toBe("Board2 running");
   expect($('[data-project="shop"]')?.textContent).toContain("2 running");
   await click($('[data-project="blog"]'));
   expect(localStorage.getItem("kamar.project")).toBe("blog");
@@ -367,7 +378,7 @@ test("C notes an idea, of a project or of none, and keeps what was written until
   const panel = () => $('[data-panel="idea"]');
   await key("c");
   // Its panel is beside the board, with its row marked in the bar.
-  expect(location.pathname).toBe("/");
+  expect(location.pathname).toBe("/board");
   expect($("main")!.contains(panel())).toBe(true);
   expect($('[role="dialog"]')).toBeNull();
   expect(button("Note an idea").getAttribute("aria-pressed")).toBe("true");
@@ -396,7 +407,7 @@ test("C notes an idea, of a project or of none, and keeps what was written until
   // What it says it saved opens as any other work does.
   answers["/ideas/t9"] = { id: "t9", text: "Gift cards", files: [], from: "app", state: "open", created: new Date().toISOString() };
   await click([...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Open"))!);
-  expect(location.pathname + location.search).toBe("/?work=idea:t9");
+  expect(location.pathname + location.search).toBe("/board?work=idea:t9");
   await key("c");
   expect(($("textarea") as HTMLTextAreaElement).value).toBe("");
 });
@@ -423,10 +434,10 @@ test("/ searches tasks, pull requests, notes, what is automatic and settings, an
   const box = () => $('[role="combobox"]') as HTMLInputElement;
   const options = () => [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent);
   await settle(20);
-  expect(options().slice(0, 2)).toEqual(["BoardGo to", "PRsGo to"]);
+  expect(options().slice(0, 2)).toEqual(["InboxGo to", "BoardGo to"]);
   // Each task says its project and its column, by an icon of where it stands.
   const tasks = ["Appearance of the cartshop · Running", "Appearance of the postsblog · Finished"];
-  expect(options().slice(6)).toEqual(tasks);
+  expect(options().slice(7)).toEqual(tasks);
   const icons = () => [...document.querySelectorAll('[role="option"] [role="img"]')].map((i) => i.getAttribute("aria-label"));
   expect(icons()).toEqual(["Check", "Merged"]);
   const type = async (words: string) => {
@@ -451,7 +462,7 @@ test("/ searches tasks, pull requests, notes, what is automatic and settings, an
   expect(icons()).toEqual(["Check", "Merged", "Someone else's PR"]);
   const enter = () => act(async () => void box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
   await enter();
-  expect(location.pathname + location.search).toBe("/?work=t1");
+  expect(location.pathname + location.search).toBe("/board?work=t1");
 
   // What is automatic is asked for once each time the search opens, and opens where it is changed.
   Object.assign(answers, { "/tasks": [], "/pulls": [], "/memory/notes": [] });
@@ -471,10 +482,10 @@ test("on a phone there are five tabs, and all of the frame that is pressed is at
   await open();
   const tabs = $('nav[aria-label="Pages"]')!;
   expect([...tabs.querySelectorAll("a, button")].map((b) => b.querySelector("span:not(.sr-only)")?.textContent || b.textContent)).toEqual([
+    "Inbox",
     "Board",
     "PRs",
     "History",
-    "Brain",
     "More",
   ]);
   const css = readFileSync("src/index.css", "utf8");
@@ -492,8 +503,8 @@ test("on a phone there are five tabs, and all of the frame that is pressed is at
   };
   check(9);
   await click($('[data-pop-opens="more"]'));
-  expect($("[data-pop]")!.textContent).toBe("AutomaticPerformancePlan usageSettings");
-  check(13);
+  expect($("[data-pop]")!.textContent).toBe("AutomaticBrainPerformancePlan usageSettings");
+  check(14);
   await click(button("Plan usage"));
   expect($("[data-pop]")!.querySelectorAll('[role="meter"]')).toHaveLength(4);
   await click($('[data-pop-opens="projects"]'));

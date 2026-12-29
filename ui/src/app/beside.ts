@@ -1,8 +1,8 @@
-import { cardsOf, goesIn, ofProject, type Board, type Column, type Placed } from "~/data/board";
+import { asks, cardsOf, groups, ofProject, shownIn, type Board, type Column, type Group, type Placed } from "~/data/board";
 import type { AutoItem } from "~/data/auto";
 import type { FrameData } from "~/data/frame";
 import type { HistoryRow } from "~/data/history";
-import { workAddress, workOf } from "~/data/whole";
+import { boardHome, workAddress, workOf } from "~/data/whole";
 import { t } from "~/i18n";
 import { standingOf, titleOf } from "./BoardBits";
 import { actionsOf, type Action } from "./boardActions";
@@ -45,6 +45,8 @@ export interface Beside {
   closed: string;
   // seen finds the row or the card of the open work, to bring it into sight.
   seen: string;
+  // split says the page is a list with what is open at its side, which takes all the rest and is always there.
+  split?: boolean;
 }
 
 // Around is what the shell knows of what is open.
@@ -62,26 +64,18 @@ export interface Around {
 export const isPlace = (p: Place, id: string) => p.id === id || p.alias === id;
 
 const order: Column[] = ["waiting", "working", "issues", "ideas", "ended"];
-const opened = (board: Board, column: Column) => cardsOf(board, column).filter(workOf);
-const waits = (board: Board) => opened(board, "waiting").filter((p) => p.column !== "waiting" || !goesIn(p.card));
 
 // cardOf is the card of a work: in the column it was opened from, or else in the one it is now.
-function cardOf(board: Board | undefined, id: string, column?: string): Placed | undefined {
+export function cardOf(board: Board | undefined, id: string, column?: string): Placed | undefined {
   if (!board) return undefined;
   for (const c of [...order].sort((x, y) => Number(y === column) - Number(x === column))) {
-    const found = opened(board, c).find((p) => workOf(p) === id);
+    const found = cardsOf(board, c).find((p) => workOf(p) === id);
     if (found) return found;
   }
   return undefined;
 }
 
-// firstWait is where going through what waits on the board starts; none when nothing of it opens here.
-export function firstWait(board: Board): string | undefined {
-  const first = waits(board)[0];
-  return first && workAddress(workOf(first)!, "waiting", true);
-}
-
-const placeOf = (placed: Placed, all: Board, frame: FrameData): Place => ({
+export const boardPlace = (placed: Placed, all: Board, frame: FrameData): Place => ({
   id: workOf(placed)!,
   title: titleOf(placed),
   project: placed.card.project,
@@ -94,25 +88,28 @@ const placeOf = (placed: Placed, all: Board, frame: FrameData): Place => ({
 // onBoard is a work as the board has it, whatever page it is open beside.
 export function onBoard(all: Board | undefined, id: string, frame: FrameData): Place | undefined {
   const card = cardOf(all, id);
-  return card && placeOf(card, all!, frame);
+  return card && boardPlace(card, all!, frame);
 }
 
-// boardBeside is the board as the page a work opens beside: next to it are those of its column.
+const isGroup = (column?: string): column is Group => groups.includes(column as Group);
+
+// boardBeside is the board as the page a work opens beside: next to it are those of its group.
 export function boardBeside(all: Board | undefined, { id, column, project, frame }: Around): Beside {
   const board = all && ofProject(all, project);
-  const place = (p: Placed) => placeOf(p, all!, frame);
+  const place = (p: Placed) => boardPlace(p, all!, frame);
   const card = cardOf(board, id, column) ?? cardOf(all, id, column);
-  const next = card?.column ?? column;
-  const list = board && next && order.includes(next as Column) ? opened(board, next as Column).map(place) : [];
-  const review = board ? waits(board).map(place) : [];
+  const next = card?.column === "waiting" ? "working" : (card?.column ?? column);
+  // What asks is under way too, but it opens in the inbox.
+  const here = (p: Placed) => !!workOf(p) && !(p.column === "waiting" && asks(p.card));
+  const list = board && isGroup(next) ? shownIn(board, next).filter(here).map(place) : [];
   return {
     page: "board",
     known: !!board,
     at: card && place(card),
     list: list.filter((p, i) => list.findIndex((o) => o.id === p.id) === i),
-    review,
-    address: (p, reviewing) => workAddress(p.id, p.placed!.column, reviewing),
-    closed: "/",
+    review: [],
+    address: (p) => workAddress(p.id, p.placed!.column === "waiting" ? "working" : p.placed!.column),
+    closed: boardHome,
     seen: '[data-board] [aria-current="true"]',
   };
 }

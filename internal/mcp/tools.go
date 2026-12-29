@@ -235,8 +235,9 @@ var tools = []tool{
 		Name:  "follow",
 		Title: "Follow tasks in this session",
 		Description: "Have this session follow a task, the tasks of an issue, of a repository or of a project, " +
-			"or all of them, so that it hears when one ends, waits for the user or stops. A session follows the " +
-			"tasks it queues already. Name exactly one of task, issue, repo, project or all. It returns what the session follows.",
+			"or all of them, so that it hears when one ends, waits for the user or stops: of an issue, a repository, a " +
+			"project or all, only from then on, and not of what had ended by then. A session follows the tasks it queues " +
+			"already. Name exactly one of task, issue, repo, project or all. It returns what the session follows.",
 		InputSchema: object(nil, followProps),
 		Annotations: idempotent,
 		run:         follow,
@@ -546,6 +547,11 @@ type taskLine struct {
 	WhyCode reason.Code `json:"why_code,omitempty"`
 	// BackInQueue says kamar queued it again on its own, as when the computer running it stopped answering.
 	BackInQueue bool `json:"back_in_queue,omitempty"`
+	// QueuedAgain is when kamar did, for a task BackInQueue.
+	QueuedAgain *time.Time `json:"queued_again,omitempty"`
+	// FollowedSince is since when the session follows what takes the task in, in a list of what it follows; none for one
+	// it follows by its id.
+	FollowedSince *time.Time `json:"followed_since,omitempty"`
 	// Stopped is who stopped it or left it short, when and why: the user from a device, a Claude Code session, kamar's
 	// command line on a computer, or kamar on its own, by its part. A task stopped before kamar kept it has none.
 	Stopped *store.Stop `json:"stopped,omitempty"`
@@ -676,6 +682,11 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 		l.Position = t.Position
 	}
 	l.BackInQueue = t.State == store.Queued && strings.HasPrefix(t.Reply, store.ComputerBack) && !t.Moved()
+	if l.BackInQueue {
+		if replies, err := s.Store.RepliesOf(t.ID); err == nil && len(replies) > 0 {
+			l.QueuedAgain = at(replies[len(replies)-1].At)
+		}
+	}
 	if t.State == store.Done {
 		l.Why = t.Error
 	} else if s.waitsForPause(t) {
@@ -1363,8 +1374,12 @@ func listTasks(ctx context.Context, s *Server, args json.RawMessage) (any, error
 		if !(in(t) && (a.Repo == "" || refers(a.Repo, t.Source, s.repoOf(ctx, t.Source))) && s.inScope(ctx, t.Source, s.repoOf(ctx, t.Source))) {
 			continue
 		}
-		if a.Followed && !s.takes(ctx, fs, t) {
-			continue
+		var since time.Time
+		if a.Followed {
+			var ok bool
+			if since, ok = s.followedSince(ctx, fs, t); !ok {
+				continue
+			}
 		}
 		if len(words) > 0 {
 			text := strings.ToLower(t.ID + " " + t.Text + " " + t.IssueRef())
@@ -1376,7 +1391,9 @@ func listTasks(ctx context.Context, s *Server, args json.RawMessage) (any, error
 			skipping = t.ID != a.After
 			continue
 		}
-		out = append(out, s.taskLine(ctx, t))
+		l := s.taskLine(ctx, t)
+		l.FollowedSince = at(since)
+		out = append(out, l)
 	}
 	return out, nil
 }

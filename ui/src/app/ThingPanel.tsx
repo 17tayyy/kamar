@@ -16,7 +16,7 @@ import { librarianWords } from "~/work/notices";
 import { isPlace, type Beside } from "./beside";
 import { eventOf, hourOf } from "./History";
 import { Loading } from "./Loading";
-import { focus, headline, mainButton, plainButton } from "./look";
+import { aside, focus, headline, mainButton, plainButton, roomyText } from "./look";
 import { leaveField, PanelTop, useFocusBack } from "./PanelTop";
 import { box, H3, item, Point, prose } from "./WorkParts";
 
@@ -49,7 +49,7 @@ interface Props {
 }
 
 // ThingPanel is what opens beside the history and is no work: a page, a release, or something that happened.
-export function ThingPanel({ id, failed, beside: { page, known, at: place, list, address: to, closed, seen }, address, phone, wide, setWide }: Props) {
+export function ThingPanel({ id, failed, beside: { page, known, at: place, list, address: to, closed, seen, split }, address, phone, wide, setWide }: Props) {
   const at = list.findIndex((p) => isPlace(p, id));
   const step = (by: number) => {
     const next = at < 0 ? undefined : list[at + by];
@@ -57,13 +57,13 @@ export function ThingPanel({ id, failed, beside: { page, known, at: place, list,
   };
   const close = () => navigate(closed);
   const [, kind, rest] = /^(\w+):(.*)$/.exec(id)!;
-  const full = wide && !phone;
+  const full = (wide || !!split) && !phone;
   // The whole of a page is the page alone, at its own address. One passed to from what had all the width keeps it.
   const widen = kind === "page" && !full ? () => navigate("/pages/" + rest) : setWide;
   useShortcuts([
     { keys: "j", run: () => step(1) },
     { keys: "k", run: () => step(-1) },
-    { keys: "f", run: () => !phone && widen(!wide) },
+    { keys: "f", run: () => !phone && !split && widen(!wide) },
     { keys: "escape", run: close },
   ]);
   useEffect(() => {
@@ -74,11 +74,9 @@ export function ThingPanel({ id, failed, beside: { page, known, at: place, list,
   return (
     <aside
       aria-label={(place?.title && unmarked(place.title)) || t(kind === "release" ? "history.changes" : "history.event")}
-      className={cn(
-        "flex min-w-0 flex-col bg-app-bg text-app text-app-fg",
-        phone ? "fixed inset-0 z-40 text-[15px]" : full ? "flex-1" : "w-app-aside shrink-0 border-app-line border-s",
-      )}
+      className={cn("flex min-w-0 flex-col bg-app-bg text-app text-app-fg", aside(phone, full))}
       data-panel="work"
+      data-split={(split && !phone) || undefined}
       data-wide={full || undefined}
       data-work={id}
       onKeyDown={leaveField}
@@ -92,9 +90,10 @@ export function ThingPanel({ id, failed, beside: { page, known, at: place, list,
         phone={phone}
         setWide={widen}
         standing={place?.standing}
+        split={split && !phone}
         step={step}
         where={place?.where ?? t("frame.history")}
-        wide={full}
+        wide={wide}
       />
       {kind === "page" ? (
         <>
@@ -107,7 +106,7 @@ export function ThingPanel({ id, failed, beside: { page, known, at: place, list,
         </>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className={cn("flex min-h-full min-w-0 flex-col px-5 pt-1.5 pb-7 phone:px-4", full && "mx-auto w-full max-w-198 px-9 pt-7.5")}>
+          <div className={cn("flex min-h-full min-w-0 flex-col px-5 pt-1.5 pb-7 phone:px-4", full && roomyText)}>
             {kind === "release" ? (
               <Release address={address} id={id} />
             ) : row ? (

@@ -272,7 +272,11 @@ function quiet(ui: ElementTable, q: Quiet, size = 16) {
   if ('Svg' in ui && ui.Svg) {
     return <ui.Svg source={quietSvg(q, size)} alt="" />
   }
-  return <ui.Text dimColor>{QUIET_LETTER[q]}</ui.Text>
+  return (
+    <ui.Box flexShrink={0}>
+      <ui.Text dimColor>{QUIET_LETTER[q]}</ui.Text>
+    </ui.Box>
+  )
 }
 
 // section draws a part's title and its count, small and dim.

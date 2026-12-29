@@ -54,11 +54,11 @@ do the same.
 Work that repeats can be scheduled: each week on some days at a time, each month on a day at a time, or every
 so many hours or days, in the time zone of Settings, General. Each time it comes due kamar makes its task
 first in the backlog, and first in the queue once started; it starts on its own as an automatic task does, or
-waits for your OK on the board. While the task it made last has not ended it makes none and its history says
+waits for your OK in the inbox. While the task it made last has not ended it makes none and its history says
 so, and after the server was off it runs once, not once for each time it missed. One of report (`--report`)
 makes tasks that only read: no gates and no pull request, the reviewer judges the report, what the agent
-changed in the repository stays unpublished and the task says so, and the issues the report proposes wait on
-the board, each created only once you approve it: in Linear, in its team or else the repository's
+changed in the repository stays unpublished and the task says so, and the issues the report proposes wait in
+the inbox, each created only once you approve it: in Linear, in its team or else the repository's
 `linear.team`, or on GitHub, in the repository. Scheduled tasks live in kamar's database: the Automatic page,
 in the app; `kamar schedules` and `kamar schedule add|edit|on|off|run|show|rm` at a terminal; and the
 `*_schedule` tools of `kamar mcp`.
@@ -181,10 +181,12 @@ Each Claude Code session hears only of the tasks it queued or chose to follow: `
 session, prints a line when one of them is done, asks you something, stops short or is cancelled, and nothing
 for the rounds in between. `--task`, `--repo`, `--project` and `--all` watch something else, and `--on` picks
 which of those lines to print. It remembers where it was, so that started again it prints what happened
-meanwhile, once. While a session has none running, what `add_task`, `start_task`, `start_issue`, `answer_task`
-and `follow` give back reminds it to start one with Monitor. Without a watch running, the plugin's hooks add
-the same lines to the session's context with your next message, and say how its tasks stand when it starts or
-resumes; neither repeats what the other told. If kamar does not answer within two seconds, they add nothing.
+meanwhile, once. Of a repository, a project, an issue or all, the session hears what changes once it follows
+them, not what had ended before. While a session has none running, what `add_task`, `start_task`,
+`start_issue`, `answer_task` and `follow` give back reminds it to start one with Monitor. Without a watch
+running, the plugin's hooks add the same lines to the session's context with your next message, and say how its
+tasks stand when it starts or resumes; neither repeats what the other told. If kamar does not answer within two
+seconds, they add nothing.
 
 ## What kamar proposes
 

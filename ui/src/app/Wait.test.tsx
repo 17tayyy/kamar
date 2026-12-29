@@ -16,7 +16,7 @@ const board = (): Board => ({
   ],
   working: [{ ...shop, task: "r1", title: "Search with typos", state: "running", phase: "work", additions: 0, deletions: 0 }],
   waiting: [{ ...shop, key: "scheduled:s1", kind: "scheduled", task: "s1", title: "Weekly look" }],
-  ended: [{ ...shop, task: "e1", title: "Stock", kind: "failed", state: "failed", why: "It broke" }],
+  ended: [{ ...shop, task: "e1", title: "Stock", kind: "failed", state: "failed", why: "It broke", ended: new Date().toISOString() }],
   ended_yesterday: 0,
   github: { state: "ok" },
   linear: { state: "none" },
@@ -38,6 +38,7 @@ const task = (id: string, state: string, more = {}) =>
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
+  localStorage.setItem("kamar.board.view", "columns");
   [sent, refuse, took, held] = [[], "", { id: "n1" }, undefined];
   timers = vi.spyOn(window, "setTimeout");
   tasks = {
@@ -86,7 +87,7 @@ afterEach(async () => {
 
 const settle = (ms = 0) => act(() => new Promise<void>((done) => setTimeout(done, ms)));
 
-async function open(address = "/") {
+async function open(address = "/board") {
   history.replaceState(null, "", address);
   vi.resetModules();
   act = (await import("react")).act;
@@ -108,6 +109,8 @@ async function open(address = "/") {
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector);
 const panel = () => $('[data-panel="work"]')!;
 const card = (id: string) => $(`[data-card="${id}"]`);
+// waits says whether one is in the inbox, which what has just left goes out of little by little.
+const waits = (id: string) => !!card(id) && !card(id)!.closest("[data-out]");
 const alerts = () => [...document.querySelectorAll('[role="alert"], [role="status"]')].map((a) => a.textContent).join(" ");
 const click = async (el: Element | null | undefined) => {
   await act(async () => (el as HTMLElement).click());
@@ -152,7 +155,7 @@ const over = async () => {
 };
 
 test("the text of a work that waits is changed in its panel, and its card has it before kamar answers", async () => {
-  await open("/?work=i1");
+  await open("/board?work=i1");
   const answer = hold();
   await save(await write("Coupons that expire\n\nIn two months."));
   expect(sent).toEqual([{ path: "/tasks/i1/edit", body: { text: "Coupons that expire\n\nIn two months." } }]);
@@ -162,7 +165,7 @@ test("the text of a work that waits is changed in its panel, and its card has it
 });
 
 test("how it starts, what it goes behind and its computer are changed in its panel, with an issue or not", async () => {
-  await open("/?work=i2");
+  await open("/board?work=i2");
   await pick("Computer", "desk");
   expect(sent.pop()).toEqual({ path: "/tasks/i2/machine", body: { machine: "desk", stop: false } });
   let answer = hold();
@@ -170,7 +173,7 @@ test("how it starts, what it goes behind and its computer are changed in its pan
   expect(sent.pop()).toEqual({ path: "/tasks/i2/start-mode", body: { after: ["i1", "ABC-3"] } });
   expect([...panel().querySelectorAll<HTMLElement>("[data-after]")].map((a) => a.dataset.after)).toEqual(["i1", "ABC-3"]);
   await answer();
-  await act(async () => (await import("~/router")).navigate("/?work=i1"));
+  await act(async () => (await import("~/router")).navigate("/board?work=i1"));
   await settle(10);
   answer = hold();
   await pick("Starts", "manual");
@@ -191,7 +194,7 @@ test("one the user starts waits for them all the same behind another", async () 
 });
 
 test("what was written of one that started meanwhile is not lost, and it says that it is running", async () => {
-  await open("/?work=i1");
+  await open("/board?work=i1");
   const field = await write("Coupons of a year");
   tasks.i1 = { ...tasks.i1, state: "running" };
   refuse = "the task already started";
@@ -204,7 +207,7 @@ test("what was written of one that started meanwhile is not lost, and it says th
 });
 
 test("its field stays under the user while they write, also once it started", async () => {
-  await open("/?work=i1");
+  await open("/board?work=i1");
   const field = await write("Coupons of a year");
   tasks.i1 = { ...tasks.i1, state: "running" };
   refuse = "the task already started";
@@ -221,7 +224,7 @@ test("its field stays under the user while they write, also once it started", as
 });
 
 test("one that went to the queue meanwhile says so, and not that it runs", async () => {
-  await open("/?work=i1");
+  await open("/board?work=i1");
   // Its computer is changed all the same: it has not started there.
   await pick("Computer", "desk");
   const field = await write("Coupons of a year");
@@ -238,7 +241,7 @@ test("one that went to the queue meanwhile says so, and not that it runs", async
 });
 
 test("changing the computer of one that runs meanwhile says that it goes on where it is", async () => {
-  await open("/?work=i1");
+  await open("/board?work=i1");
   took = { state: "running" };
   await pick("Computer", "desk");
   expect(alerts()).toContain("It goes on where it is");
@@ -246,7 +249,7 @@ test("changing the computer of one that runs meanwhile says that it goes on wher
 
 test("one that went back to waiting says what did not get in", async () => {
   tasks.i2 = { ...tasks.i2, start: "manual", demoted: { after: "i1", state: "failed", at: "" } } as TaskView;
-  await open("/?work=i2");
+  await open("/board?work=i2");
   expect($("[data-demoted]")?.textContent).toContain("Coupons");
 });
 
@@ -267,7 +270,7 @@ test("a work discarded from its card can be undone, and says which one waited fo
 });
 
 test("once its time to undo is over, one discarded from its panel is cancelled", async () => {
-  await open("/?work=i2");
+  await open("/board?work=i2");
   await click($('[data-deed="drop"]'));
   expect(card("i2")).toBeNull();
   expect(sent).toEqual([]);
@@ -276,18 +279,18 @@ test("once its time to undo is over, one discarded from its panel is cancelled",
 });
 
 test("a scheduled one is discarded too, and one that started meanwhile is not stopped for it", async () => {
-  await open();
+  await open("/");
   await choose("s1", "drop");
-  expect(card("s1")).toBeNull();
+  expect(waits("s1")).toBe(false);
   tasks.s1 = { ...tasks.s1, state: "running" };
   await over();
   expect(sent).toEqual([]);
-  expect(card("s1")).toBeTruthy();
+  expect(waits("s1")).toBe(true);
   expect(alerts()).toContain("It is running already: it was not discarded");
 });
 
 test("one that went to the queue meanwhile is not taken out of it by discarding it", async () => {
-  await open();
+  await open("/");
   await choose("s1", "drop");
   tasks.s1 = { ...tasks.s1, state: "queued" };
   await over();
@@ -298,14 +301,11 @@ test("one that went to the queue meanwhile is not taken out of it by discarding 
 test("one that did not work out and cannot go on starts over, from its card and from its panel", async () => {
   await open();
   const answer = hold();
-  await click(
-    card("e1")!.querySelector('[data-quick="anew"], [data-does="anew"]') ??
-      [...card("e1")!.querySelectorAll("button")].find((b) => /Start over/.test(b.textContent + (b.title || b.ariaLabel || ""))),
-  );
+  await choose("e1", "anew");
   expect(sent).toEqual([{ path: "/tasks/e1/duplicate", body: { start: true } }]);
-  expect($('[data-scrolls="working"]')?.textContent).toContain("Stock");
+  expect($('[data-board-column="working"]')?.textContent).toContain("Stock");
   await answer();
-  await act(async () => (await import("~/router")).navigate("/?work=e1"));
+  await act(async () => (await import("~/router")).navigate("/board?work=e1"));
   await settle(10);
   await click($('[data-deed="anew"]'));
   await settle(10);

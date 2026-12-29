@@ -7,8 +7,9 @@ import { Toaster } from "~/components/Toast";
 import { ContextMenuHost } from "~/components/work/ContextMenu";
 import { MoveTask } from "~/components/work/MoveTask";
 import { StopTask } from "~/components/work/StopTask";
-import { again, often, useConnected, useSignedOut } from "~/data/api";
+import { again, often, seldom, useConnected, useSignedOut } from "~/data/api";
 import type { FrameData } from "~/data/frame";
+import { asks as asksUser, ofProject, shownIn, type Board, type Placed } from "~/data/board";
 import { useAhead, useKept } from "~/data/kept";
 import { useAround } from "~/data/useAround";
 import { t, tn } from "~/i18n";
@@ -19,22 +20,30 @@ import { Message, NotFound } from "~/pages/Message";
 import { insideOf, settingsMoved, settingsOver, whole as wholeList, withoutSettings } from "~/data/settingsAt";
 import { askOf, brainAddress, brainHome } from "~/data/brainPage";
 import { windowPath } from "~/data/settingsWindow";
+import { boardHome } from "~/data/whole";
 import { link, moved as movedTo, navigate, query, useAddress, useHash, usePath, useQuery } from "~/router";
 import { page as reloadPage } from "~/version";
+import { plain as unmarked } from "~/work/fold";
 import { usePhone } from "~/work/phone";
 import { Choose } from "./Choose";
 import { Idea } from "./Idea";
 import { KamarNotices, noticesIn } from "./KamarNotices";
 import { Loading } from "./Loading";
-import { badge, focus, iconButton, mainButton, menu, notices, popRow, row, touchButton } from "./look";
+import { useInbox } from "./inboxView";
+import { Lasts, standingOf } from "./BoardBits";
+import { addressOf } from "./boardActions";
+import { keyOf, useIsOpen } from "./BoardCard";
+import { badge, focus, iconButton, mainButton, menu, notices, popRow, rise, row, touchButton } from "./look";
 import { LandSure } from "./LandSure";
 import { appPages, tabs, type AppPage, type Whole } from "./pages";
 import { useNote, type Writing } from "./noting";
 import { accountName, Plan, Ring } from "./Plan";
+import { Pill } from "./Pill";
 import { ProjectMark } from "./ProjectMark";
 import { Search } from "./Search";
 import { openSettings } from "./settingsNav";
 import { SettingsWindow } from "./SettingsWindow";
+import { StateIcon } from "./StateIcon";
 import { Sure } from "./Sure";
 import { Teach } from "./Teach";
 import { usePop } from "./usePop";
@@ -44,7 +53,7 @@ import { tabNamed } from "./WorkParts";
 
 const empty: FrameData = { projects: [], waiting: 0, pulls: 0, computers: [], accounts: [] };
 // homeOf is the page something is written beside, where it goes.
-const homeOf = (what: Writing) => (what === "teach" ? brainHome : "/");
+const homeOf = (what: Writing) => (what === "teach" ? brainHome : boardHome);
 
 type Pop = "" | "plan" | "alerts" | "more" | "projects";
 
@@ -104,8 +113,56 @@ function Running({ n }: { n: number }) {
   );
 }
 
+// live is how many of the works under way the bar has, and more leads to the rest.
+const live = 8;
+
+// Now is what kamar has under way, from any page: how far each work is and for how long, and which of them ask the user.
+function Now({ works }: { works: Placed[] }) {
+  if (!works.length) return null;
+  return (
+    <section aria-label={t("frame.now")} data-under-way="">
+      <h2 className="px-2 pt-4.5 pb-1.25 font-medium text-app-mut text-app-xs">{t("frame.now")}</h2>
+      {works.slice(0, live).map((p) => (
+        <NowRow key={keyOf(p)} placed={p} />
+      ))}
+      {works.length > live && (
+        <a className={cn(row, "text-app-mut text-app-sm", focus)} data-under-way-more="" {...link(boardHome)}>
+          {tn("frame.nowMore", works.length - live)}
+        </a>
+      )}
+    </section>
+  );
+}
+
+function NowRow({ placed }: { placed: Placed }) {
+  const isOpen = useIsOpen(placed);
+  const title = unmarked(placed.card.title);
+  return (
+    <a
+      aria-current={isOpen ? "true" : undefined}
+      className={cn(
+        "flex h-7 min-w-0 shrink-0 items-center gap-2.25 rounded-app-row px-2 text-app-fg2 text-app-sm hover:bg-app-hov aria-[current=true]:bg-app-sel pointer-coarse:min-h-10",
+        rise,
+        focus,
+      )}
+      data-live={placed.card.task}
+      title={title}
+      {...link(addressOf(placed)!)}
+    >
+      <StateIcon standing={standingOf(placed)} />
+      <span className="min-w-0 flex-1 truncate">{title}</span>
+      <span className="shrink-0 text-app-mut text-app-xs">
+        <Lasts since={placed.column === "working" || placed.column === "waiting" ? placed.card.since : undefined} />
+      </span>
+    </a>
+  );
+}
+
 interface Parts {
   frame: FrameData;
+  // waiting is how much there is in the inbox, and works what is under way, which is nothing until the board comes.
+  waiting: number;
+  works: Placed[];
   pages: AppPage[];
   path: string;
   project: string;
@@ -124,7 +181,8 @@ const toggles = (pop: Pop, of: Pop, setPop: (pop: Pop) => void) => ({
   onClick: () => setPop(pop === of ? "" : of),
 });
 
-function Bar({ frame, pages, path, project, pop, setPop, onSearch, onIdea, noting }: Parts) {
+function Bar({ frame, waiting, works, pages, path, project, pop, setPop, onSearch, onIdea, noting }: Parts) {
+  const running = frame.projects.reduce((n, p) => n + p.running, 0);
   return (
     <nav aria-label="kamar" className="flex w-app-side shrink-0 flex-col" id="sidebar">
       <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto py-3 ps-2.5 pe-2 [scrollbar-width:none]">
@@ -143,19 +201,29 @@ function Bar({ frame, pages, path, project, pop, setPop, onSearch, onIdea, notin
           <Key>C</Key>
         </button>
         <div className="h-3 shrink-0" />
-        {pages.map((p) => (
-          <a aria-current={p.has(path) ? "page" : undefined} className={cn(row, "relative", focus)} data-page={p.name} key={p.name} {...link(p.to)}>
-            <p.icon />
-            <span className="min-w-0 flex-1 truncate">{t(`frame.${p.name}`)}</span>
-            {p.name === "board" && <Waits n={frame.waiting} />}
-            {p.name === "auto" && <Stopped className="start-5 top-1.25" n={frame.stopped} />}
-            {p.name === "pulls" && frame.pulls > 0 && (
-              <span className="shrink-0 font-medium text-app-mut text-app-xs tabular-nums" title={tn("frame.pullsWaiting", frame.pulls)}>
-                {frame.pulls}
-              </span>
-            )}
-          </a>
-        ))}
+        <div className="relative isolate flex shrink-0 flex-col gap-px">
+          <Pill at={path} className="-z-1 rounded-app-row bg-app-sel" of="[aria-current=page]" />
+          {pages.map((p) => (
+            <a
+              aria-current={p.has(path) ? "page" : undefined}
+              className={cn(row, "relative aria-[current=page]:bg-transparent", focus)}
+              data-page={p.name}
+              key={p.name}
+              {...link(p.to)}
+            >
+              <p.icon />
+              <span className="min-w-0 flex-1 truncate">{t(`frame.${p.name}`)}</span>
+              {p.name === "inbox" && <Waits n={waiting} />}
+              {p.name === "board" && running > 0 && <span className="shrink-0 font-medium text-app-mut text-app-xs tabular-nums">{t("frame.running", { n: running })}</span>}
+              {p.name === "auto" && <Stopped className="start-5 top-1.25" n={frame.stopped} />}
+              {p.name === "pulls" && frame.pulls > 0 && (
+                <span className="shrink-0 font-medium text-app-mut text-app-xs tabular-nums" title={tn("frame.pullsWaiting", frame.pulls)}>
+                  {frame.pulls}
+                </span>
+              )}
+            </a>
+          ))}
+        </div>
         <h2 className="px-2 pt-4.5 pb-1.25 font-medium text-app-mut text-app-xs">{t("frame.projects")}</h2>
         <button className={cn(row, focus)} onClick={() => store(projectKey, "")} type="button">
           <ProjectMark at={0} name="" />
@@ -168,6 +236,7 @@ function Bar({ frame, pages, path, project, pop, setPop, onSearch, onIdea, notin
             <Running n={p.running} />
           </button>
         ))}
+        <Now works={works} />
       </div>
       <div className="flex shrink-0 flex-col gap-0.5 pt-1.5 pb-2 ps-2.5 pe-2">
         {noticesIn(frame) > 0 && (
@@ -302,7 +371,7 @@ function PhoneTop({ frame, project, pop, setPop, onSearch, onIdea, title, tight,
 const tab =
   "relative flex h-full min-w-0 cursor-pointer flex-col items-center justify-center gap-0.75 font-medium text-2xs text-app-mut aria-[current=page]:text-app-fg aria-expanded:text-app-fg [&>svg]:size-5";
 
-function Tabs({ frame, pages, path, pop, setPop }: Parts) {
+function Tabs({ frame, waiting, pages, path, pop, setPop }: Parts) {
   const under = pages.filter((p) => !tabs.includes(p.name));
   return (
     <nav aria-label={t("frame.pages")} className="shrink-0 border-app-line border-t bg-app-side pb-[env(safe-area-inset-bottom)]">
@@ -313,7 +382,7 @@ function Tabs({ frame, pages, path, pop, setPop }: Parts) {
             <a aria-current={p.has(path) ? "page" : undefined} className={cn(tab, focus)} data-page={p.name} key={p.name} {...link(p.to)}>
               <p.icon />
               <span className="max-w-full truncate">{t(`frame.${p.name}`)}</span>
-              {p.name === "board" && <Waits className="absolute start-[calc(50%+6px)] top-1 h-3.75 min-w-4 px-1 text-app-2xs" n={frame.waiting} />}
+              {p.name === "inbox" && <Waits className="absolute start-[calc(50%+6px)] top-1 h-3.75 min-w-4 px-1 text-app-2xs" n={waiting} />}
             </a>
           ))}
         <button aria-current={under.some((p) => p.has(path)) ? "page" : undefined} className={cn(tab, focus)} type="button" {...toggles(pop, "more", setPop)}>
@@ -471,15 +540,6 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   const over = (to?: string) => (to && settings ? settingsOver(to, settings, hash.replace(/^#(opt-)?/, ""), insideOf(all)) : to);
   const moved = over(went ?? page?.whole?.moved?.(address));
   const whole = page?.to === path && !moved ? page.whole : undefined;
-  // A work opens beside the page, by the address.
-  const work = whole?.useBeside ? query("work") : "";
-  const reviewing = !!work && query("review") === "1";
-  const [wide, setWide] = useState(false);
-  useLayoutEffect(() => setWide(reviewing), [reviewing, !work]);
-  useEffect(() => {
-    if (work) setNoting("");
-  }, [work]);
-  const full = !!work && wide && !phone;
   useLayoutEffect(() => {
     if (moved) navigate(moved, true, history.state);
   }, [moved]);
@@ -499,14 +559,35 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   const had = useRef<{ page?: string; data?: unknown }>({});
   if (answer.data !== undefined) had.current = { page: page?.name, data: answer.data };
   const asked = answer.data === undefined && !answer.error && had.current.page === page?.name ? { ...answer, data: had.current.data } : answer;
-  useAround(path, frame.waiting, loaded.fresh ? !!frame.paused : undefined, () => note("idea"));
-  useAhead([...pages.flatMap((p) => (p.whole && p.whole !== whole ? [pathOf(p.whole, "")] : [])), windowPath], loaded.fresh);
+  // The bar has what waits and what is under way on every page: behind the page that is open, and less often than on its own.
+  const board = useKept<Board>(asks === "/board" || loaded.fresh ? "/board" : null, asks === "/board" ? often : seldom).data;
+  const inbox = useInbox(board).length;
+  const waiting = board ? inbox : frame.waiting;
+  // A work opens beside the page, by the address, and the first of the inbox by itself where there is room.
+  const named = whole?.useBeside ? query("work") : "";
+  const work = named || (!phone && asked.data !== undefined && whole?.first?.(asked.data as never, project)) || "";
+  const split = !!whole?.first && !phone;
+  // The inbox is always gone through; other pages when the address says so, which has all the room.
+  const asksReview = !!named && query("review") === "1";
+  const reviewing = !!work && (!!whole?.first || asksReview);
+  const [wide, setWide] = useState(false);
+  useLayoutEffect(() => setWide(asksReview && !whole?.first), [asksReview, !named, !whole?.first]);
+  useEffect(() => {
+    if (named) setNoting("");
+  }, [named]);
+  const full = !!work && wide && !phone && !split;
+  useAround(path, waiting, loaded.fresh ? !!frame.paused : undefined, () => note("idea"));
+  useAhead(
+    [...new Set([...pages.flatMap((p) => (p.whole && p.whole !== whole ? [pathOf(p.whole, "")] : [])), windowPath])].filter((p) => p !== "/board"),
+    loaded.fresh,
+  );
   usePop(!!pop, () => setPop(""));
   useEffect(() => setPop(""), [path, phone, settings]);
   const calm = !noticesIn(frame);
   useEffect(() => setPop((now) => (calm && now === "alerts" ? "" : now)), [calm]);
   // An idea is noted beside the board, where it goes, and what is taught beside the brain: leaving the page closes its panel.
-  useEffect(() => setNoting((now) => (now && path !== homeOf(now) ? "" : now)), [path]);
+  // One noted as the app opens goes there first, which this path does not say yet.
+  useEffect(() => setNoting((now) => (now && location.pathname !== homeOf(now) ? "" : now)), [path]);
   const search = () => {
     setPop("");
     setSearching(true);
@@ -514,7 +595,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   const note = (what: Writing) => {
     setPop("");
     // The board keeps the view and the filter it has in its address, and so does the brain.
-    if (path !== homeOf(what) || work) navigate(what === "teach" && path === brainHome ? brainAddress(askOf(address)) : homeOf(what));
+    if (path !== homeOf(what) || named) navigate(what === "teach" && path === brainHome ? brainAddress(askOf(address)) : homeOf(what));
     setNoting(what);
   };
   useNote(note);
@@ -543,6 +624,10 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   const top = asked.data !== undefined && whole?.top?.(asked.data as never);
   const parts: Parts = {
     frame,
+    waiting,
+    works: board
+      ? shownIn(ofProject(board, project), "working").filter((p) => (p.column === "working" ? p.card.state !== "queued" : p.column === "waiting" && asksUser(p.card)))
+      : [],
     pages,
     path,
     project,
@@ -576,7 +661,10 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
         )}
         {!phone && !full && parts.title && <PageTop {...parts}>{top}</PageTop>}
         <div className="relative flex min-h-0 flex-1">
-          <div className={cn("flex min-w-0 flex-1 flex-col overflow-y-auto", full && "hidden")}>
+          <div
+            className={cn("flex min-w-0 flex-col overflow-y-auto", split && work ? "w-93 shrink-0 border-app-line border-e max-[1180px]:w-77.5" : "flex-1", full && "hidden", rise)}
+            key={path}
+          >
             <PageBoundary at={path}>
               <Suspense fallback={<Loading />}>
                 {whole ? <WholePage frame={frame} key={path} loaded={asked} path={asks!} whole={whole} /> : !moved && (page?.whole?.own?.(path) ?? <NotFound />)}
@@ -594,7 +682,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
               reviewing={reviewing}
               setWide={setWide}
               use={whole!.useBeside!}
-              wide={wide}
+              wide={wide && !split}
             />
           )}
           <Idea noting={noting === "teach" ? "" : noting} onClose={() => setNoting("")} over={!whole} phone={phone} projects={frame.projects} />

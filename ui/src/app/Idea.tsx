@@ -12,7 +12,7 @@ import { cn } from "~/lib/utils";
 import { navigate } from "~/router";
 import { plain as unmarked } from "~/work/fold";
 import { Captures, take, useFiles } from "./Captures";
-import { focus, iconButton, touchButton } from "./look";
+import { aside, focus, iconButton, touchButton } from "./look";
 import { isFree, note, overPanel, type Noting } from "./noting";
 import { createIssue, ownOf, saveIdea } from "./ownActions";
 import { ProjectMark } from "./ProjectMark";
@@ -147,8 +147,9 @@ export function Idea({ noting, onClose, projects, phone, over }: Props) {
     <aside
       aria-label={title}
       className={cn(
-        "flex flex-col bg-app-bg text-app text-app-fg",
-        phone ? "fixed inset-0 z-40" : "w-app-aside shrink-0 border-app-line border-s",
+        "flex flex-col bg-app-bg text-app-fg",
+        aside(phone, false),
+        "text-app",
         over && !phone && "absolute inset-y-0 end-0 z-30 shadow-app-pop",
         dropping && "outline outline-app-on -outline-offset-2",
       )}

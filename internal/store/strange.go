@@ -694,6 +694,11 @@ func (s *Store) Proposals(conversation string, pendingOnly bool, limit int) ([]P
 		ORDER BY created_at DESC, rowid DESC LIMIT ?`, scanProposal, conversation, conversation, pendingOnly, Pending, limit)
 }
 
+// ProposalsDecidedSince are the proposals settled from since on, the latest first.
+func (s *Store) ProposalsDecidedSince(since time.Time) ([]Proposal, error) {
+	return many(s.read, `SELECT `+proposalColumns+` FROM proposals WHERE decided_at >= ? ORDER BY decided_at DESC, rowid DESC`, scanProposal, fromStamp(since))
+}
+
 // Decide settles a pending proposal as approved or rejected, so that only one decision ever takes it.
 func (s *Store) Decide(id string, state ProposalState) error {
 	res, err := s.db.Exec(`UPDATE proposals SET state = ?, decided_at = ? WHERE id = ? AND state = ?`, state, stamp(time.Now()), id, Pending)

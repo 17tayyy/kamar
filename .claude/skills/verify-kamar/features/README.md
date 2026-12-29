@@ -50,7 +50,7 @@ labeled bullets pairing each action with its exact command and what proves it) a
 - [GitHub](./github.md): with `launch --github`, a task's pull request opened on a local GitHub, its CI followed and fixed, and its
   automerge; and the address of GitHub in kamar.yaml and Settings.
 - [The decisions of a pull request](./pull-decisions.md): a brief's product and design decisions as questions, on the
-  pull request beside the board; the note proposed, the draft comment that waits for the user's OK, and the
+  pull request beside the inbox; the note proposed, the draft comment that waits for the user's OK, and the
   reviewer of a later task told the decision.
 - [Releases](./releases.md): what reached production and a release's notes, from the terminal and Claude Code.
 - [The next release](./next-release.md): what the next release carries and leaves to do on deploying, who holds it,
@@ -74,11 +74,13 @@ labeled bullets pairing each action with its exact command and what proves it) a
   for the secret one names, and its agent calling a tool of a local test server, on the server and on the worker.
 - [The app's frame](./app.md): the app, at `/`: its bar, the plan at its foot,
   its search, noting an idea and its tabs on a phone, to compare with the mockup in `docs/app/`.
-- [The board](./board.md): its five columns and its list, an issue started by dragging it, a question
-  answered, undone and answered again, one that did not work out resumed, its menu, and how fast it opens and scrolls.
+- [The inbox](./inbox.md): what waits for the user, with what is open at its side: a question answered and undone, one left
+  as it is, what was settled today, and what runs right now, in the bar.
+- [The board](./board.md): its list and its columns, an issue started by dragging it, one that did not work out resumed, its
+  menu, and how fast it opens and scrolls.
 - [Ideas and issues of kamar's own](./ideas-and-issues.md): an idea with a capture that becomes an issue, is defined and
   started, on its own or by hand, until its pull request gets in; their one order, dropping them, and Linear's beside.
-- [A work beside the board](./work.md): a task with its pull request, or someone else's, with its tabs, what can be
+- [A work, open beside a page](./work.md): a task with its pull request, or someone else's, with its tabs, what can be
   done with it by its state, and going through what waits one at a time.
 - [The pull requests](./pulls.md): each in one group by what it waits for, the merged ones by day,
   one button to merge, the conversation, and the filter over all kamar keeps.
@@ -101,6 +103,6 @@ labeled bullets pairing each action with its exact command and what proves it) a
   changed and turning it back, and the old addresses that lead there.
 - [A look at every screen](./review.md): each page, panel and window in its sizes, themes and languages,
   empty and with long texts, taken in one go with `verify-kamar shots` to be looked at one by one.
-- [The pictures of the README](./readme-pictures.md): the board, a work, the brain and the recording, made with `verify-kamar readme`.
+- [The pictures of the README](./readme-pictures.md): the inbox, a work, the brain and the recording, made with `verify-kamar readme`.
 - [The Claude account of Remote Control](./chat-account.md): a computer whose sessions opened from the Claude app run
   with another Claude account than its tasks, connected with a button in Settings, and the plan of each at the bar's foot.
