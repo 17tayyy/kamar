@@ -1,5 +1,7 @@
 # Security
 
+What kamar protects and what it does not. To report a vulnerability, see [the security policy](../SECURITY.md).
+
 ## What an agent can reach
 
 Every agent runs as the user who runs kamar. So it reads what that user reads, the task's agent has the whole

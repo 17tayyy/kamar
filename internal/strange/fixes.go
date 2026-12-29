@@ -13,7 +13,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/memory"
-	"github.com/17tayyy/kamar/internal/memory/noteuse"
+	"github.com/17tayyy/kamar/internal/memory/notemarks"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -525,7 +525,7 @@ func (s *Strange) Checks(ctx context.Context, id string) {
 	if err != nil {
 		return
 	}
-	brain := noteuse.NewBrain(files)
+	brain := notemarks.NewBrain(files)
 	proposed, err := s.Store.FixesOf(t.ID)
 	if err != nil {
 		return
@@ -557,10 +557,10 @@ func (s *Strange) Checks(ctx context.Context, id string) {
 	}
 	for _, c := range r.Checks {
 		if c := c.Clean(); c != nil {
-			add("check:"+c.Title, c.Title+"\n\n"+c.Body, noteuse.Named(c.Note, received, brain))
+			add("check:"+c.Title, c.Title+"\n\n"+c.Body, notemarks.Named(c.Note, received, brain))
 		}
 	}
-	for _, m := range noteuse.Warned(t, brain) {
+	for _, m := range notemarks.Warned(t, brain) {
 		f, err := s.Store.BrainFile(m.Path)
 		if err != nil {
 			continue

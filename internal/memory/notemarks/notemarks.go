@@ -1,10 +1,9 @@
-// Package noteuse is what kamar's tasks and the user's sessions did with each note of the brain, and the utility it
-// makes of that: how often a note was given, read, helped, went unused, confused or was repeated by a reviewer's
-// finding, the older the less.
-package noteuse
+// Package notemarks keeps what kamar's tasks did with each note of the brain, from their reports, and gives the utility
+// github.com/17tayyy/wong/memory/noteuse makes of it and of what the user's sessions read. Which note a finding of a
+// reviewer repeats is kamar's own: it scales the score to the shelf and leaves out what a second reading dropped.
+package notemarks
 
 import (
-	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,117 +17,31 @@ import (
 	"time"
 
 	"github.com/17tayyy/wong/memory/note"
+	"github.com/17tayyy/wong/memory/noteuse"
 	"github.com/17tayyy/wong/memory/search"
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
-// The marks a task leaves on a note it was given: Shown when it was, the verdict its agent gave when it ended
-// (Helped, Unused or Confused), and Repeated when a finding of its reviewer said again what the note says.
-const (
-	Shown    = "shown"
-	Helped   = "helped"
-	Unused   = "unused"
-	Confused = "confused"
-	Repeated = "repeated"
-)
-
-// Verdicts are what a task's agent may say of a note it was given.
-var Verdicts = []string{Helped, Unused, Confused}
-
-// Served is what a task's agent said of a note it was given, by path in the brain, and why.
-type Served struct {
-	Path    string `json:"path"`
-	Verdict string `json:"verdict"`
-	Why     string `json:"why,omitempty"`
-}
-
-// Utility is what tasks and sessions did with a note, each mark weighing half every half-life: how many tasks were
-// given it, how many sessions read it, how many tasks it helped, went unused in, confused, or whose reviewer repeated
-// it; Score sums it up, from -1 to 1, and Why is what the latest task it confused said.
-type Utility struct {
-	Shown    float64 `json:"shown"`
-	Read     float64 `json:"read"`
-	Helped   float64 `json:"helped"`
-	Unused   float64 `json:"unused"`
-	Confused float64 `json:"confused"`
-	Repeated float64 `json:"repeated"`
-	Score    float64 `json:"score"`
-	Why      string  `json:"confused_why,omitempty"`
-	Task     string  `json:"confused_task,omitempty"`
-}
-
-// score is how a note serves, from -1 to 1: what helped counts for it, a confusion twice against it, a read and a
-// repetition by a reviewer, which say it holds and has to do with the work, a little for it, and going unused a
-// little against it. Two marks' worth of nothing keep a note with few marks near 0.
-func (u Utility) score() float64 {
-	pos := u.Helped + u.Read/4 + u.Repeated/2
-	neg := 2*u.Confused + u.Unused/4
-	return (pos - neg) / (pos + neg + 2)
-}
-
-// Confuses says whether a task said the note confused it lately: a confusion weighs half or more, so within a
-// half-life.
-func (u Utility) Confuses() bool { return u.Confused >= 0.5 }
-
-// Ignored says whether the note was given at least after times and nobody used it: no session read it, no task said
-// it helped or confused it and no reviewer repeated it.
-func (u Utility) Ignored(after int) bool {
-	return u.Shown >= float64(after)-0.5 && u.Read+u.Helped+u.Confused+u.Repeated < 0.5
-}
-
-// Of is the utility of every note with marks or reads, by path in the brain, as of now: each mark or read weighs
-// half every halfLife weeks before now.
-func Of(marks []store.NoteMark, reads []store.NoteRead, now time.Time, halfLife int) map[string]*Utility {
-	out := map[string]*Utility{}
-	life := float64(max(halfLife, 1)) * 7 * 24
-	weigh := func(at time.Time) float64 {
-		return math.Pow(0.5, max(now.Sub(at).Hours(), 0)/life)
+// Of is the utility of every note with marks or reads, by path in the brain, as of now: each weighs half every halfLife
+// weeks before now.
+func Of(marks []store.NoteMark, reads []store.NoteRead, now time.Time, halfLife int) map[string]*noteuse.Utility {
+	m := make([]noteuse.Mark, len(marks))
+	for i, k := range marks {
+		m[i] = noteuse.Mark{Task: k.Task, At: k.At, Path: k.Path, Kind: k.Kind, Why: k.Why}
 	}
-	of := func(p string) *Utility {
-		if out[p] == nil {
-			out[p] = &Utility{}
-		}
-		return out[p]
+	r := make([]noteuse.Read, len(reads))
+	for i, k := range reads {
+		r[i] = noteuse.Read{At: k.At, Path: k.Path}
 	}
-	confusedAt := map[string]time.Time{}
-	for _, m := range marks {
-		u, w := of(m.Path), weigh(m.At)
-		switch m.Kind {
-		case Shown:
-			u.Shown += w
-		case Helped:
-			u.Helped += w
-		case Unused:
-			u.Unused += w
-		case Confused:
-			u.Confused += w
-			if !m.At.Before(confusedAt[m.Path]) {
-				confusedAt[m.Path], u.Why, u.Task = m.At, m.Why, m.Task
-			}
-		case Repeated:
-			u.Repeated += w
-		}
-	}
-	for _, r := range reads {
-		of(r.Path).Read += weigh(r.At)
-	}
-	for _, u := range out {
-		u.Score = u.score()
-	}
-	return out
-}
-
-// Since is how far back the marks that still weigh go: after ten half-lives a mark weighs less than a thousandth.
-func Since(now time.Time, halfLife int) time.Time {
-	return now.AddDate(0, 0, -70*max(halfLife, 1))
+	return noteuse.Of(m, r, now, halfLife)
 }
 
 // Load is the utility of the notes of the brain kept in st, as of now, once the tasks that ended since it last looked
 // left their marks.
 // What Load gives again is shared: read it, never change it.
-func Load(st *store.Store, use config.NoteUse, now time.Time) (map[string]*Utility, error) {
+func Load(st *store.Store, use config.NoteUse, now time.Time) (map[string]*noteuse.Utility, error) {
 	if err := Refresh(st, use.Score()); err != nil {
 		return nil, err
 	}
@@ -162,11 +75,11 @@ var (
 
 type loadedUtility struct {
 	key string
-	of  map[string]*Utility
+	of  map[string]*noteuse.Utility
 }
 
-func load(st *store.Store, use config.NoteUse, now time.Time) (map[string]*Utility, error) {
-	since := Since(now, use.HalfLife())
+func load(st *store.Store, use config.NoteUse, now time.Time) (map[string]*noteuse.Utility, error) {
+	since := noteuse.Since(now, use.HalfLife())
 	marks, err := st.NoteMarks(since)
 	if err != nil {
 		return nil, err
@@ -179,17 +92,8 @@ func load(st *store.Store, use config.NoteUse, now time.Time) (map[string]*Utili
 }
 
 // Utilities is what a computer keeps of the utilities, for its own search and check.
-func Utilities(of map[string]*Utility, use config.NoteUse) search.Utilities {
-	out := search.Utilities{Weight: use.Weight(), Notes: map[string]float64{}, Confused: map[string]string{}}
-	for p, u := range of {
-		if u.Score != 0 {
-			out.Notes[p] = math.Round(u.Score*1000) / 1000
-		}
-		if u.Confuses() {
-			out.Confused[p] = u.Why
-		}
-	}
-	return out
+func Utilities(of map[string]*noteuse.Utility, use config.NoteUse) search.Utilities {
+	return noteuse.Utilities(of, use.Weight())
 }
 
 // markedFlag keeps up to when the tasks that ended left their marks, and which ended at that second, as seen names them.
@@ -260,7 +164,7 @@ type report struct {
 		Block []string `json:"block"`
 		Files []string `json:"files"`
 	}
-	Served []Served
+	Served []noteuse.Served
 	Rounds []struct {
 		Review *struct {
 			Findings []Finding `json:"findings"`
@@ -288,11 +192,11 @@ func Marks(t store.Task, brain *Brain, score float64) []store.NoteMark {
 	at := endOf(t)
 	var out []store.NoteMark
 	for _, p := range received {
-		out = append(out, store.NoteMark{Task: t.ID, At: at, Path: p, Kind: Shown})
+		out = append(out, store.NoteMark{Task: t.ID, At: at, Path: p, Kind: noteuse.Shown})
 	}
 	said := map[string]bool{}
 	for _, s := range r.Served {
-		if !slices.Contains(received, s.Path) || !slices.Contains(Verdicts, s.Verdict) || said[s.Path] {
+		if !slices.Contains(received, s.Path) || !slices.Contains(noteuse.Verdicts, s.Verdict) || said[s.Path] {
 			continue
 		}
 		said[s.Path] = true
@@ -358,7 +262,7 @@ func repeated(t store.Task, r report, repeats func(Finding) string) []store.Note
 			if p == "" || slices.ContainsFunc(out, func(m store.NoteMark) bool { return m.Path == p }) {
 				continue
 			}
-			out = append(out, store.NoteMark{Task: t.ID, At: endOf(t), Path: p, Kind: Repeated, Why: clip(firstLine(f.Problem))})
+			out = append(out, store.NoteMark{Task: t.ID, At: endOf(t), Path: p, Kind: noteuse.Repeated, Why: clip(firstLine(f.Problem))})
 		}
 	}
 	return out
@@ -499,14 +403,4 @@ func clip(s string) string {
 		return string(r[:300]) + "…"
 	}
 	return s
-}
-
-// Ranked are the notes of of in order, by a key and then by path.
-func Ranked(of map[string]*Utility, key func(*Utility) float64) []string {
-	var out []string
-	for p := range of {
-		out = append(out, p)
-	}
-	slices.SortFunc(out, func(a, b string) int { return cmp.Or(cmp.Compare(key(of[b]), key(of[a])), strings.Compare(a, b)) })
-	return out
 }

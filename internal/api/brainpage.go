@@ -21,7 +21,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/memory"
 	infront "github.com/17tayyy/kamar/internal/memory/lead"
-	"github.com/17tayyy/kamar/internal/memory/noteuse"
+	"github.com/17tayyy/kamar/internal/memory/notemarks"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -380,7 +380,7 @@ func (s *Server) brainUses(now *brainNow) (*brainUses, error) {
 	if s.Config != nil {
 		use = s.Config.Get().NoteUse
 	}
-	if err := noteuse.Refresh(s.Store, use.Score()); err != nil {
+	if err := notemarks.Refresh(s.Store, use.Score()); err != nil {
 		return nil, err
 	}
 	version, err := s.Store.NoteMarksVersion()
@@ -706,7 +706,7 @@ func (r *brainReads) utilities() search.Utilities {
 	if use.Weight() == 0 {
 		return search.Utilities{}
 	}
-	return noteuse.Utilities(r.utility(), use)
+	return notemarks.Utilities(r.utility(), use)
 }
 
 // cards fills the cards of the page with these notes. Of a project, the only card is its own: those notes would be just

@@ -164,8 +164,15 @@ kamar is starting out: expect things to change. It is used every day on Linux an
 - [Security](docs/security.md)
 - [Tasks with other agents, and kamar's core and modules](docs/executor-and-core.md): two plans, not done yet
 
-[The index](docs/README.md) has the rest.
+[The index](docs/README.md) has the rest, and [the changelog](CHANGELOG.md), what each version changes.
+
+## Contributing
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to set kamar up, test it and propose a change, with each commit signed off.
+To tell us that something fails or is missing, [open an issue](https://github.com/17tayyy/kamar/issues/new/choose);
+a vulnerability goes in private, as [SECURITY.md](SECURITY.md) says. Coding agents follow [AGENTS.md](AGENTS.md), which
+[CLAUDE.md](CLAUDE.md) gives to Claude Code, and everybody, the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
-kamar's license is in [LICENSE](LICENSE), and [NOTICE](NOTICE) lists what it adapts from others.
+kamar is under the [Apache-2.0](LICENSE) license, and [NOTICE](NOTICE) lists what it adapts from others.

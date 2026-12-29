@@ -5,8 +5,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/wong/memory/noteuse"
+
 	"github.com/17tayyy/kamar/internal/factory"
-	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )

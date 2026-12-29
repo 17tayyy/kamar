@@ -1,5 +1,7 @@
 # Work on kamar
 
+[Contributing](../CONTRIBUTING.md) has how to set kamar up and propose a change; this page, the checks and the database.
+
 ## Checks
 
 Every pull request to `main` and every push to `main` runs `.github/workflows/ci.yml`: on a pull request it

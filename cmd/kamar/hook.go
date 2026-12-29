@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -21,7 +22,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/17tayyy/kamar/internal/config"
-	"github.com/17tayyy/kamar/internal/memory/noteuse"
+	"github.com/17tayyy/kamar/internal/memory/notemarks"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -154,7 +155,7 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 				env.Reads = localReads{db: db}
 			}
 			if args[0] == "session-start" {
-				text := hook.SessionStart(cmd.Context(), in, env)
+				text := withoutReminders(env.Agent, hook.SessionStart(cmd.Context(), in, env))
 				if tasks != nil {
 					if lines := <-tasks; len(lines) > 0 {
 						if text != "" {
@@ -181,6 +182,41 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 	cmd.Flags().StringArrayVar(&shelves, "shelf", nil, "for task-notes, a shelf of the task's repository")
 	brainFlag(cmd, brain)
 	return cmd
+}
+
+// withoutReminders is what a session of the agent starts with, without the paragraphs of the brain's core on its
+// reminders: they name the command reminder, which kamar does not have. Cursor's come inside a JSON object.
+func withoutReminders(agent hook.Agent, text string) string {
+	if agent != hook.Cursor {
+		return dropReminders(text)
+	}
+	var out map[string]any
+	if err := json.Unmarshal([]byte(text), &out); err != nil {
+		return text
+	}
+	said, ok := out["additional_context"].(string)
+	if !ok {
+		return text
+	}
+	out["additional_context"] = dropReminders(said)
+	data, err := json.Marshal(out)
+	if err != nil {
+		return text
+	}
+	return string(data)
+}
+
+func dropReminders(text string) string {
+	paragraphs := strings.Split(text, "\n\n")
+	kept := slices.DeleteFunc(slices.Clone(paragraphs), func(p string) bool {
+		// A note's line in an index may name the command too: only the core's own paragraphs go.
+		own := strings.HasPrefix(p, "What you leave undone in this project ") || strings.HasPrefix(p, product.Name+": reminders ")
+		return own && strings.Contains(p, "`"+product.Name+" reminder ")
+	})
+	if len(kept) == len(paragraphs) {
+		return text
+	}
+	return strings.TrimRight(strings.Join(kept, "\n\n"), "\n") + "\n"
 }
 
 // hookServer is kamar's server as the hooks and kamar check reach it, with this computer's connection.
@@ -316,11 +352,11 @@ func (l localReads) NoteUtility(_ context.Context) (search.Utilities, error) {
 	if c, err := config.Load(); err == nil {
 		use = c.NoteUse
 	}
-	of, err := noteuse.Load(st, use, time.Now())
+	of, err := notemarks.Load(st, use, time.Now())
 	if err != nil {
 		return search.Utilities{}, err
 	}
-	return noteuse.Utilities(of, use), nil
+	return notemarks.Utilities(of, use), nil
 }
 
 // Findings are what kamar's server found wrong in a project's notes and in me/ when it last checked the brain, or

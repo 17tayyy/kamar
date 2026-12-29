@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/factory"
-	"github.com/17tayyy/kamar/internal/memory/noteuse"
+	"github.com/17tayyy/kamar/internal/memory/notemarks"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -251,7 +251,7 @@ func TestTrustListsTheNotesThatServeConfuseOrNobodyUses(t *testing.T) {
 	mark("projects/shop/cola-vieja.md", "confused", 1)
 	mark("projects/shop/despliegue-con-tags.md", "shown", 4)
 	mark("me/commits-pequenos.md", "shown", 2)
-	of := noteuse.Of(marks, nil, now, 8)
+	of := notemarks.Of(marks, nil, now, 8)
 	shop := shelfNamed(t, BrainUse(nil, BrainIn{Files: shopBrain, Since: monday, Now: now, UnusedWeeks: 4, Utility: of, Marks: left, IgnoredAfter: 3}), "shop")
 	t.Logf("serving %+v\nconfusing %+v\nignored %+v", shop.Serving, shop.Confusing, shop.Ignored)
 	if len(shop.Serving) != 2 || shop.Serving[0].Path != "projects/shop/cobro-redondea.md" || shop.Serving[1].Path != "projects/shop/importes-en-centimos.md" {

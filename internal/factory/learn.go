@@ -9,10 +9,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/17tayyy/wong/memory/noteuse"
+
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/memory"
-	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
