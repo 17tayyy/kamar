@@ -9,6 +9,8 @@ export interface History {
   bars?: HistoryHead[];
   counts?: Record<Exclude<Kind, "merged" | "done">, number>;
   days: HistoryDay[];
+  // drawn are the tasks that ran in each day, by its date: of the last two weeks and of the days that come.
+  drawn?: Record<string, HistoryStrip[]>;
   next?: string;
   releases?: HistoryRelease[];
 }
@@ -19,6 +21,26 @@ export interface HistoryHead {
   alone: number;
   failed: number;
   cost_usd?: number;
+  // unpriced are the tasks whose cost is not known.
+  unpriced?: number;
+}
+
+// HistoryStrip is a task in the drawing of a day. from and to are minutes of it by kamar's clock, and before and after say
+// that it was cut at midnight.
+export interface HistoryStrip {
+  task: string;
+  title: string;
+  project?: string;
+  repo?: string;
+  kind: Kind;
+  from: number;
+  to: number;
+  before?: boolean;
+  after?: boolean;
+  // day is the one it counts in, when it is another.
+  day?: string;
+  // off says the filter leaves it out.
+  off?: boolean;
 }
 
 export interface HistoryDay extends HistoryHead {
@@ -70,7 +92,7 @@ export interface HistoryRelease {
 export const filters = ["production", "to_release", "failed", "report", "cancelled"] as const;
 type Name = (typeof filters)[number];
 
-// Filter lives in the address, with the day the user went to and what is open.
+// Filter lives in the address, with the day chosen and what is open.
 export interface Filter {
   filter?: Name;
   q?: string;
@@ -86,16 +108,19 @@ export function filterOf(address: string): Filter {
 }
 
 export const dayOf = (address: string) => queryOf(address).get("day") || "";
+export const openDayOf = (address: string) => queryOf(address).get("on") || "";
 
 interface More {
   day?: string;
   work?: string;
+  // on is the day of what is open, when only that finds it and it is not the one chosen.
+  on?: string;
   // of is the release something was opened from, where closing it goes back.
   of?: string;
 }
 
-export function historyAddress(filter: Filter = {}, { day, work, of }: More = {}) {
-  const all = new URLSearchParams(Object.entries({ ...filter, day, work, of }).filter(([, v]) => v) as [string, string][]);
+export function historyAddress(filter: Filter = {}, { day, work, on, of }: More = {}) {
+  const all = new URLSearchParams(Object.entries({ ...filter, day, work, on, of }).filter(([, v]) => v) as [string, string][]);
   const text = all.toString().replaceAll("%2F", "/").replaceAll("%3A", ":").replaceAll("%40", "@");
   return "/tasks" + (text && "?" + text);
 }
@@ -105,6 +130,9 @@ export function historyPath(address: string, project: string, before = "") {
   const all = new URLSearchParams({ ...filter, ...(filter.filter === "to_release" && { by: "repo" }), ...(project && { project }), ...(before && { before }) }).toString();
   return "/history" + (all && "?" + all);
 }
+
+// dayPath asks for one day alone, with what the filter leaves of it.
+export const dayPath = (address: string, project: string, day: string) => "/history?" + new URLSearchParams({ ...filterOf(address), ...(project && { project }), day }).toString();
 
 // What opens and is no work goes by its key, such as page:1a2b or release:acme/shop@v1.
 export const isThing = (id: string) => /^(page|release|guard|brain):/.test(id);
@@ -132,5 +160,7 @@ export function withTasks(data: History, ids: string[], to: (id: string) => Task
   const gone = new Set(ids.filter((id) => !inHistory.includes(to(id)!)));
   const left = <T extends { rows: HistoryRow[] }>(all: T[]) =>
     all.map((d) => ({ ...d, rows: d.rows.filter((r) => r.type !== "work" || !gone.has(r.task!)) })).filter((d) => d.rows.length);
-  return gone.size ? { ...data, days: left(data.days), releases: data.releases && left(data.releases) } : data;
+  if (!gone.size) return data;
+  const drawn = data.drawn && Object.fromEntries(Object.entries(data.drawn).map(([day, all]) => [day, all.filter((s) => !gone.has(s.task))]));
+  return { ...data, days: left(data.days), drawn, releases: data.releases && left(data.releases) };
 }
