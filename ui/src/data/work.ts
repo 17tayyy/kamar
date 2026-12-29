@@ -674,6 +674,8 @@ export interface PullQuestions {
   title: string;
   author: string;
   task?: string;
+  // url is where it is on GitHub. A kamar of before does not say it.
+  url?: string;
   public: boolean;
   updated: string;
   questions: PullQuestion[];

@@ -3,7 +3,7 @@ import { again, peek } from "~/data/api";
 import type { Loaded } from "~/data/live";
 import { aliasOf, filterOf, groups, idOf, isRow, ofProject, olderPath, prsAddress, type MergedPage, type PrGroup, type PrRow, type Prs } from "~/data/prs";
 import { t, type Key } from "~/i18n";
-import { copyAddress, type Action } from "./boardActions";
+import { copyAddress, onGitHub, type Action } from "./boardActions";
 import type { Around, Beside, Place } from "./beside";
 import { hold, landFrom } from "./land";
 import { useWatched } from "./useWatched";
@@ -133,7 +133,7 @@ export function actionsOfRow(r: PrRow): Action[] {
         }),
     });
   if (r.pull && r.auto && !r.task_state) out.push({ does: "hold", label: "prs.hold", run: () => hold({ pull: r.pull!, title: r.title }) });
-  if (r.url) out.push({ does: "github", label: "prs.github", run: () => window.open(r.url, "_blank", "noopener") });
+  if (r.url) out.push(onGitHub(r.url));
   out.push({ does: "link", label: "board.menu.link", run: () => copyAddress(prsAddress({}, { work: idOf(r) })) });
   return out;
 }

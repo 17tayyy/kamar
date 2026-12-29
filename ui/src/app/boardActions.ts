@@ -190,6 +190,9 @@ export interface Action {
   run: () => unknown;
 }
 
+// onGitHub is the way to a pull request there, in the menu of all that has one.
+export const onGitHub = (url: string): Action => ({ does: "github", label: "prs.github", run: () => window.open(url, "_blank", "noopener") });
+
 // Around is what a card does not say of itself: the projects and the computers there are, and whether it is the first of
 // its column, whatever project is shown.
 export interface Around {
@@ -236,6 +239,9 @@ export function actionsOf(p: Placed, { frame, first }: Around): Action[] {
     if (auto) out.push({ does: "hold", label: "prs.hold", run: () => hold({ pull, title }) });
   }
   if (line && computers > 1 && movable(line) && line.state !== "done") out.push({ does: "move", label: "board.menu.move", run: () => moveTask(line) });
+  const url = p.column === "waiting" ? p.card.pull?.url || p.card.decisions?.url : p.column === "ended" ? p.card.url : undefined;
+  // One of nothing of kamar's opens there already.
+  if (url && !isAway(to)) out.push(onGitHub(url));
   if (to) out.push({ does: "link", label: "board.menu.link", run: () => copyAddress(to) });
   if (line && (line.state === "running" || line.state === "queued" || line.state === "waiting"))
     out.push({ does: "stop", label: line.state === "queued" ? "board.menu.unqueue" : "board.menu.stop", run: () => stopTask(line) });

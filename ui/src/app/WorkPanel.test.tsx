@@ -788,6 +788,57 @@ test("the box to ask for changes closes once they are sent, and stays with what 
   expect(box()).toBeNull();
 });
 
+test("a pull request says its repository and opens on GitHub with a press, on any page, whoever opened it and once merged too", async () => {
+  const url = (n: number) => `https://github.com/acme/shop/pull/${n}`;
+  const of = (work: object, more: object) => ({ ...work, pull: { ...(work as { pull: object }).pull, ...more } });
+  answers["/work/w3"] = of(works.w3, { url: url(7) });
+  answers["/work/acme/shop/9"] = of(works["acme/shop/9"], { url: url(9), state: "merged" });
+  answers["/prs"] = { yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] };
+  const said = () => {
+    const [head, link] = [panel()!.querySelector("[data-pull-of]")!, panel()!.querySelector<HTMLAnchorElement>("a[data-on-github]")!];
+    const repo = [...panel()!.querySelectorAll<HTMLElement>("[data-repo]")].map((r) => r.title);
+    return [head.textContent, repo, link.textContent, link.href, link.target];
+  };
+  const whole = (n: number) => [`shop · PR ${n}`, ["acme/shop", "acme/shop"], "Open on GitHub", url(n), "_blank"];
+  await open("/?work=w3&in=waiting");
+  expect(said()).toEqual(whole(7));
+  expect($("[data-rail]")!.textContent).toContain("Repositoryshop");
+  for (const address of ["/board?work=acme/shop/9", "/pulls?work=acme/shop/9", "/?work=acme/shop/9&in=waiting"]) {
+    await act(async () => (await import("~/router")).navigate(address));
+    await settle(20);
+    expect(said()).toEqual(whole(9));
+    await click(panel()!.querySelector('header [aria-haspopup="menu"]'));
+    expect([...document.querySelectorAll<HTMLElement>("[data-does]")].filter((b) => b.dataset.does === "github")).toHaveLength(1);
+    await key("Escape");
+  }
+});
+
+test("on a phone a pull request says its repository and has its button to GitHub in sight too", async () => {
+  phone = true;
+  await open("/?work=acme/shop/9&in=waiting");
+  expect(panel()!.querySelector("[data-pull-of]")!.textContent).toBe("shop · PR 9");
+  // Its pull request here has no address, and then there is nowhere to go.
+  expect($("[data-on-github]")).toBeNull();
+  await act(async () => root!.unmount());
+  box.remove();
+  localStorage.clear();
+  answers["/work/acme/shop/9"] = { pull: pullView(9, { url: "https://github.com/acme/shop/pull/9" }) };
+  await open("/?work=acme/shop/9&in=waiting");
+  const link = $("a[data-on-github]") as HTMLAnchorElement;
+  expect([link.getAttribute("aria-label"), link.href]).toEqual(["Open on GitHub", "https://github.com/acme/shop/pull/9"]);
+});
+
+test("one whose pull request kamar has not read yet says it from its task, and one with none has no way to GitHub", async () => {
+  answers["/work/w3"] = { task: { ...works.w3.task, pr: "https://github.com/acme/shop/pull/7" } };
+  await open("/?work=w3");
+  expect(panel()!.querySelector("[data-pull-of]")!.textContent).toBe("shop · PR 7");
+  expect(panel()!.querySelector<HTMLAnchorElement>("[data-on-github]")!.href).toBe("https://github.com/acme/shop/pull/7");
+  await act(async () => (await import("~/router")).navigate("/board?work=r1"));
+  await settle();
+  expect([$("[data-pull-of]"), $("[data-on-github]")]).toEqual([null, null]);
+  expect($("[data-rail]")!.textContent).toContain("Repositoryshop");
+});
+
 test("one that is no longer on the board has its project's name all the same", async () => {
   answers["/frame"] = { ...frame, projects: [{ name: "The shop", repos: ["acme/shop"], running: 0 }] };
   await open("/board?work=c1");

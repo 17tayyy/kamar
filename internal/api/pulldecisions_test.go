@@ -99,6 +99,9 @@ func questionsAt(t *testing.T, k *kit, path string) pullQuestions {
 func TestTheRecommendedAnswerFollowsTheDecisionsOfTheBrain(t *testing.T) {
 	k, _ := decisionsKit(t)
 	pq := questionsAt(t, k, "/api/pulls/acme/web/4/decisions")
+	if pq.URL != "https://github.com/acme/web/pull/4" {
+		t.Errorf("the questions say their pull request is at %q", pq.URL)
+	}
 	if len(pq.Questions) != 2 {
 		t.Fatalf("questions = %+v, want the product and the design decisions, not the technical one", pq.Questions)
 	}

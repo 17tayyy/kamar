@@ -176,6 +176,45 @@ test("a pull request in the inbox says how it stands", async () => {
   expect(await says({ state: "draft" }, { task: undefined })).toBe("PR 214 · draft of ana");
 });
 
+test("a pull request in the inbox says its repository where its project has several, and opens on GitHub from its menu", async () => {
+  const says = () => row("p1").querySelector("p")!.textContent;
+  await open();
+  expect([says(), row("p1").title]).toEqual(["PR 214 · ready to merge", ""]);
+  await act(async () => root!.unmount());
+  box.remove();
+  localStorage.clear();
+  answers["/frame"] = { ...frame, projects: [{ name: "shop", repos: ["acme/shop", "acme/api"], running: 1 }, frame.projects[1]] };
+  await open();
+  expect([says(), row("p1").title]).toEqual(["shop · PR 214 · ready to merge", "acme/shop"]);
+  // A question is of no pull request.
+  expect(row("w1").querySelector("[data-repo]")).toBeNull();
+  const away = vi.spyOn(window, "open").mockReturnValue(null);
+  expect(await menuOf("p1")).toEqual(["merge", "github", "link"]);
+  await click($('[data-does="github"]'));
+  expect(away).toHaveBeenCalledWith(pull.url, "_blank", "noopener");
+  away.mockRestore();
+});
+
+test("one that waits only for its decisions says its repository and opens on GitHub too", async () => {
+  const decisions = {
+    pull: "acme/shop#8",
+    repo: "acme/shop",
+    number: 8,
+    url: "https://github.com/acme/shop/pull/8",
+    title: "Greet",
+    author: "ana",
+    public: false,
+    updated: ago(1),
+    questions: [],
+  };
+  answers["/frame"] = { ...frame, projects: [{ name: "shop", repos: ["acme/shop", "acme/api"], running: 1 }] };
+  answers["/board"] = { ...board, waiting: [{ ...shop, key: "decisions:8", kind: "decisions", title: "Greet", decisions, since: ago(1) }] };
+  await open();
+  const [id] = rows();
+  expect(row(id!).querySelector("p")!.textContent).toMatch(/^shop · .*PR 8/);
+  expect(await menuOf(id!)).toEqual(["github", "link"]);
+});
+
 test("where there is room the first one is open at the side, with no address of its own, and on a phone only what is pressed", async () => {
   await open();
   expect([opened(), at(), row("p1").getAttribute("aria-current")]).toEqual(["p1", "/", "true"]);

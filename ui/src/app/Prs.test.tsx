@@ -191,6 +191,22 @@ test("what a row says when kamar would merge it and something is missing, or it 
   expect(lineOf(pr(1, { stayed: "behind", marked: true, misses: { code: "review" } }))).toBe("Goes in on its own once it is up to date with its base");
 });
 
+test("a row says its repository where its project has several, with its owner where two have the same name", async () => {
+  const repo = (id: string) => $(`[data-pr="${id}"] [data-repo]`);
+  await open();
+  expect(repo("acme/shop/4")).toBeNull();
+  await act(async () => root!.unmount());
+  box.remove();
+  localStorage.clear();
+  answers["/frame"] = { ...frame, projects: [{ name: "shop", repos: ["acme/shop", "acme/api", "studio/api"], running: 1 }] };
+  const all = page();
+  answers["/prs"] = { ...all, others: [...all.others, pr(70, { pull: "acme/api#70", repo: "acme/api" })] };
+  await open();
+  expect([repo("acme/shop/4")?.textContent, repo("acme/shop/4")?.title]).toEqual(["shop", "acme/shop"]);
+  expect(repo("acme/api/70")?.textContent).toBe("acme/api");
+  expect(line("acme/shop/4")).toBe("4 · Opened by ana");
+});
+
 test("J and K go through the whole list as it is seen, and closing goes back to the page", async () => {
   await open();
   await click($('[data-pr="t3"]'));

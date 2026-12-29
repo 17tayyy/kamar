@@ -8,6 +8,7 @@ press.
 
 - `inbox-list`: a row for each question, key, pull request to merge, proposal, work that asks to start and work that did not
   work out, of any day, with its project, its state, what it needs and since when. The project of the bar filters it.
+- `inbox-repo`: a pull request of a project with several repositories says which one it is of, before its number.
 - `inbox-first`: on a computer the first one is open from the start, with `/` as its address; `J` and `K` pass to the others.
 - `inbox-settle`: one that is answered, merged, left or dropped goes out of the list and the next one opens, with 5 s to undo
   it; it comes back with why when kamar could not do it.
@@ -45,6 +46,13 @@ Preconditions:
 
 - **From the menu.** `"rclick=[data-inbox] [data-card=\"$H\"]" shot=menu "click=[data-does=again]" sleep=6000`: `$V api GET /tasks/$H`
   shows the answer reached kamar. The seeded one then fails with `the task's worktree is gone`, and is back in the inbox.
+- **To GitHub.** `"click=[data-inbox] [data-card=\"$D\"] a" "click=[data-on-github]"` opens the pull request in another tab, and so does
+  `"rclick=[data-inbox] [data-card=\"$D\"]" "click=[data-does=github]"`: with `$V launch --github`, `$V github requests` has a
+  `GET /verify-kamar-seed/demo/pull/7` for each. The local GitHub is only an API and answers them 401: the request is the
+  proof.
+- **Several repositories.** The seed's project has one, and its rows do not say it. With `$V api GET /frame` in a file and
+  another repository added to `repos` in it, `"answer=/frame::<file>" goto=/ "expect=[data-inbox] [data-card=\"$D\"] [data-repo]::demo"`.
+  With one of the same name, such as `acme/demo`, it says `verify-kamar-seed/demo`.
 - **One kamar cannot merge.** The seeded pull request is not in the local GitHub: `"click=[data-inbox] [data-card=\"$D\"] a"
   "click=[data-deed=merge]" "wait=[role=alert]" "wait=[data-inbox] [data-card=\"$D\"]"` has it back with why.
 - **What comes in.** With the inbox open, a task added with `[ask]` in its text puts its question first, and what is open stays

@@ -18,6 +18,7 @@ import { focus, reviewLink } from "./look";
 import { Older } from "./Older";
 import { ProjectMark } from "./ProjectMark";
 import { actionsOfRow, loadOlder, showBots, showFilter, useShown, useView } from "./prsView";
+import { WithRepo } from "./WithRepo";
 import { goesInOf, undoneOf } from "./workActions";
 
 export const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
@@ -114,9 +115,11 @@ function Row({ row: r, group, frame, open }: { row: PrRow; group: PrGroup; frame
     </span>
   );
   const says = (
-    <span className="min-w-0 truncate" data-line="" title={r.waits_turn && goesInOf(r)}>
-      {[r.number, lineOf(r, phone)].filter(Boolean).join(" · ")}
-    </span>
+    <WithRepo projects={frame.projects} repo={r.repo}>
+      <span className="truncate" data-line="" title={r.waits_turn && goesInOf(r)}>
+        {[r.number, lineOf(r, phone)].filter(Boolean).join(" · ")}
+      </span>
+    </WithRepo>
   );
   const when = (
     <span className={cn("shrink-0 text-end text-app-mut text-app-sm", r.state === "merged" ? "min-w-16.5" : "min-w-11")}>
