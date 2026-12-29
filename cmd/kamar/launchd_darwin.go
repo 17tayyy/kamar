@@ -4,20 +4,17 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
-	"strings"
 )
 
 // workerService leaves kamar worker running as a service of this computer.
-func workerService(_ context.Context, _ string) (string, error) { return keepWorkerRunning() }
+func workerService(ctx context.Context, _ string) (string, error) { return keepWorkerRunning(ctx) }
 
 // keepWorkerRunning has macOS run kamar worker at login and keep it running, through a launch agent of the user's,
 // as the desktop app does on Windows: Remote Control lives in it.
-func keepWorkerRunning() (string, error) {
+func keepWorkerRunning(ctx context.Context) (string, error) {
 	exe, err := programPath()
 	if err != nil {
 		return "", err
@@ -40,9 +37,8 @@ func keepWorkerRunning() (string, error) {
 		return "", err
 	}
 	domain := "gui/" + strconv.Itoa(os.Getuid())
-	_ = exec.Command("launchctl", "bootout", domain+"/"+launchLabel).Run()
-	if out, err := exec.Command("launchctl", "bootstrap", domain, path).CombinedOutput(); err != nil {
-		return "", fmt.Errorf("launchctl bootstrap: %s", strings.TrimSpace(string(out)))
+	if err := launchAgain(ctx, domain, path); err != nil {
+		return "", err
 	}
 	return "kamar worker runs now and at each login, kept by macOS (" + path + "; its log in " + log + ")", nil
 }

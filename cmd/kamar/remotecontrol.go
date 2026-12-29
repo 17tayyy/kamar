@@ -315,7 +315,7 @@ func newWorkerRemoteControlCmd() *cobra.Command {
 			if claudeCommand() == "" {
 				fmt.Fprintln(cmd.OutOrStdout(), "Claude Code's command is not on this computer, and Remote Control needs it: install it with\n  curl -fsSL https://claude.ai/install.sh | bash")
 			}
-			said, err := keepWorkerRunning()
+			said, err := keepWorkerRunning(cmd.Context())
 			if err != nil {
 				return fmt.Errorf("having kamar worker run at login: %w", err)
 			}

@@ -274,6 +274,37 @@ func launchAgent(exe string, env [][2]string, errs string) string {
 `, launchLabel, xmlEscape(exe), vars.String(), xmlEscape(errs))
 }
 
+// launchWait is how long launchd has to end the kamar worker of before, which it kills 20s after it asks it to stop, and
+// launchPause how long launchAgain waits to look again.
+var launchWait, launchPause = 40 * time.Second, 500 * time.Millisecond
+
+// launchAgain has launchd run the launch agent of path in domain, in place of the one that ran. bootout may return while
+// kamar worker still stops, and until it has, bootstrap fails.
+func launchAgain(ctx context.Context, domain, path string) error {
+	service := domain + "/" + launchLabel
+	_, _ = output(ctx, "launchctl", "bootout", service)
+	tries := 0
+	for end := time.Now().Add(launchWait); ; {
+		err := errors.New("launchd has not ended the kamar worker of before, in " + launchWait.String())
+		if _, gone := output(ctx, "launchctl", "print", service); gone != nil {
+			out, failed := exec.CommandContext(ctx, "launchctl", "bootstrap", domain, path).CombinedOutput()
+			if failed == nil {
+				return nil
+			}
+			tries++
+			err = fmt.Errorf("launchctl bootstrap: %s", cmp.Or(strings.TrimSpace(string(out)), failed.Error()))
+		}
+		if tries == 10 || time.Now().After(end) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(launchPause):
+		}
+	}
+}
+
 func xmlEscape(s string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;").Replace(s)
 }

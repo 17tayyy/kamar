@@ -390,3 +390,53 @@ func TestAComputerJoinsFromAnEmptyHome(t *testing.T) {
 		t.Errorf("a command of the session finds kamar and has the PATH\n%s", found)
 	}
 }
+
+// launchd may still be stopping the kamar worker of before when bootout returns, and takes no other until it has ended.
+func TestJoiningAMacAgainWaitsForTheKamarWorkerOfBefore(t *testing.T) {
+	wait, pause := launchWait, launchPause
+	defer func() { launchWait, launchPause = wait, pause }()
+	launchPause = time.Millisecond
+	for name, c := range map[string]struct {
+		// stops is how many times launchd still finds it, and fails how many times bootstrap fails then.
+		stops, fails int
+		wait         time.Duration
+		want         string
+	}{
+		"none ran":                        {wait: time.Minute},
+		"it stops a while later":          {stops: 3, wait: time.Minute},
+		"launchd does not take it yet":    {stops: 2, fails: 2, wait: time.Minute},
+		"it does not stop":                {stops: 1 << 30, wait: 50 * time.Millisecond, want: "launchd has not ended the kamar worker of before, in 50ms"},
+		"launchd does not take the agent": {fails: 1 << 30, wait: time.Minute, want: "launchctl bootstrap: Bootstrap failed: 5: Input/output error"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			launchWait = c.wait
+			w := newJoinWorld(t)
+			// Each of the two counts down what is left of its file, and fails or not by it.
+			left := func(what string, n int) string {
+				file := filepath.Join(w.home, what)
+				if err := os.WriteFile(file, []byte(fmt.Sprintln(n)), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				return `read n <'` + file + `'; [ "$n" -gt 0 ] && echo $((n-1)) >'` + file + `'`
+			}
+			w.command("launchctl", `case $1 in
+bootout) echo "Boot-out failed: 36: Operation now in progress" >&2; exit 36 ;;
+print) `+left("stops", c.stops)+` ;;
+bootstrap)
+  read n <'`+filepath.Join(w.home, "stops")+`'
+  if [ "$n" -gt 0 ] || { `+left("fails", c.fails)+`; }; then echo "Bootstrap failed: 5: Input/output error" >&2; exit 5; fi ;;
+esac`)
+			err := launchAgain(t.Context(), "gui/501", "/Users/ada/Library/LaunchAgents/dev.kamar.worker.plist")
+			if (err == nil) != (c.want == "") || err != nil && err.Error() != c.want {
+				t.Errorf("launchAgain = %v, want %q", err, c.want)
+			}
+			asked := w.asked()
+			if c.stops > 0 && strings.Count(asked, "launchctl bootstrap") > c.fails+1 {
+				t.Errorf("it asked for the new one before the old one ended:\n%s", asked)
+			}
+			if !strings.HasPrefix(asked, "launchctl bootout gui/501/dev.kamar.worker\n") || err == nil && !strings.HasSuffix(asked, "launchctl bootstrap gui/501 /Users/ada/Library/LaunchAgents/dev.kamar.worker.plist\n") {
+				t.Errorf("launchd was asked:\n%s", asked)
+			}
+		})
+	}
+}

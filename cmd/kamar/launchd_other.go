@@ -9,7 +9,7 @@ import (
 )
 
 // keepWorkerRunning is for macOS: elsewhere the desktop app or a service of the system's keeps kamar worker running.
-func keepWorkerRunning() (string, error) { return "", nil }
+func keepWorkerRunning(context.Context) (string, error) { return "", nil }
 
 // workerService leaves kamar worker running as a service of this computer, of its user's systemd on Linux and WSL.
 func workerService(ctx context.Context, exe string) (string, error) {
