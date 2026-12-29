@@ -38,7 +38,13 @@ export function useThisComputer(): Here | undefined {
   };
   const ask = () =>
     void run(async () => {
-      setState((await askWorker({ action: "status" }, 4000)).state);
+      const { state } = await askWorker({ action: "status" }, 4000);
+      setState(state);
+      // It may have joined from a terminal, with a name the app has to read in WSL, which may have to start.
+      if (!state.enabled) {
+        const joined = await askWorker({ action: "status", joined: true }, 12_000).catch(() => undefined);
+        if (joined) setState(joined.state);
+      }
       return undefined;
     });
   useEffect(() => {
@@ -85,13 +91,22 @@ function doing(state: WorkerState, online: boolean): string {
     if (!state.updateWaits) return t("app.updating");
     return state.updateWaits > 0 ? tn("where.thisUpdating", state.updateWaits) : t("where.thisUpdatingSome");
   }
-  return online ? t("where.thisWorking", { name: state.machine }) : state.problem || t("where.thisStarting", { name: state.machine });
+  if (online) return t("where.thisWorking", { name: state.machine });
+  return state.alone ? t("where.thisAlone") : state.problem || t("where.thisStarting", { name: state.machine });
 }
 
 const Wrong = ({ error }: { error?: string }) =>
   error ? (
     <Says name="wrong">
       <span className="text-app-red">{error}</span>
+    </Says>
+  ) : null;
+
+// GoesOn says that the kamar worker the app did not start still runs once the app no longer uses the computer.
+const GoesOn = ({ state }: { state?: WorkerState }) =>
+  state?.alone && !state.enabled ? (
+    <Says name="goes-on">
+      {t("where.thisGoesOn")} <code className="font-mono wrap-anywhere">systemctl --user disable --now kamar-worker</code>
     </Says>
   ) : null;
 
@@ -176,6 +191,7 @@ export function ThisOn({ here, needsAccess, listed }: { here: Here; needsAccess:
       <button className={cn(mainButton, focus)} data-do="this-on" disabled={busy || !ok} type="submit">
         {t("where.thisOn")}
       </button>
+      <GoesOn state={state} />
       <Wrong error={error} />
     </form>
   );

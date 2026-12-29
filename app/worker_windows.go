@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -80,11 +81,25 @@ func installKamar(server, token, accessID, accessSecret string) error {
 	return nil
 }
 
+// readWorkerYAML prints kamar worker's settings in WSL, or nothing when it has none.
+const readWorkerYAML = `f="${XDG_CONFIG_HOME:-$HOME/.config}/kamar/worker.yaml"; [ ! -e "$f" ] || cat "$f"`
+
+// joinedAs is the name WSL joined server with, or nothing when it did not, or cannot be asked.
+func joinedAs(server string) string {
+	cmd := wslCommand(readWorkerYAML)
+	cmd.Stderr = io.Discard
+	out, err := within(cmd, 10*time.Second)
+	if err != nil {
+		return ""
+	}
+	return workerfile.Machine(out, server)
+}
+
 // writeWorkerConfig writes kamar worker's settings in WSL, readable only by the user: the server, this computer's
 // name, token and tasks at once, and the Access service token, keeping what else worker.yaml had, such as memory, and
 // with keepSlots its tasks at once.
 func writeWorkerConfig(server, token, machine string, slots int, keepSlots bool, accessID, accessSecret string) error {
-	old, err := wslCommand(`f="${XDG_CONFIG_HOME:-$HOME/.config}/kamar/worker.yaml"; [ ! -e "$f" ] || cat "$f"`).Output()
+	old, err := wslCommand(readWorkerYAML).Output()
 	if err != nil {
 		return fmt.Errorf("reading kamar worker's settings in WSL: %v", err)
 	}
@@ -194,7 +209,10 @@ func (tooLong) Timeout() bool   { return true }
 // within runs cmd, and kills it when it takes longer than limit.
 func within(cmd *exec.Cmd, limit time.Duration) ([]byte, error) {
 	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
+	cmd.Stdout = &out
+	if cmd.Stderr == nil {
+		cmd.Stderr = &out
+	}
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}

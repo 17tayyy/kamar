@@ -27,5 +27,6 @@ func workerReady() string                       { return errNotHere.Error() }
 func writeWorkerConfig(string, string, string, int, bool, string, string) error {
 	return errNotHere
 }
+func joinedAs(string) string                            { return "" }
 func installKamar(string, string, string, string) error { return errNotHere }
 func runKamar(string) (string, error)                   { return "", errNotHere }

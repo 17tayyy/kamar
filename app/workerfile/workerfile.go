@@ -1,9 +1,10 @@
-// Package workerfile writes kamar worker's worker.yaml when the app connects this computer.
+// Package workerfile reads and writes kamar worker's worker.yaml when the app connects this computer.
 package workerfile
 
 import (
 	"errors"
 	"slices"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -15,6 +16,16 @@ type Connection struct {
 	// KeepSlots leaves the slots worker.yaml has, when it has them.
 	KeepSlots              bool
 	AccessID, AccessSecret string
+}
+
+// Machine is the name this computer has in the server's list by the worker.yaml data, or nothing when it is of another
+// server, or of none.
+func Machine(data []byte, server string) string {
+	var is struct{ Server, Machine string }
+	if yaml.Unmarshal(data, &is) != nil || !strings.EqualFold(strings.TrimRight(is.Server, "/"), strings.TrimRight(server, "/")) {
+		return ""
+	}
+	return is.Machine
 }
 
 // Merge sets c in the worker.yaml old, empty when there is none, leaving its other keys, such as memory and
