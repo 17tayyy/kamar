@@ -11,8 +11,11 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func square(n int, at func(x, y int) color.Color) image.Image {
@@ -82,6 +85,55 @@ func TestWhatIsTransparentOrOfOneColorGetsAPlateItIsSeenOn(t *testing.T) {
 	}
 }
 
+func TestThePlateOfAnSVGIsForTheColorsItIsPaintedWith(t *testing.T) {
+	const at = ` d="M2 2h20v20z"`
+	for svg, want := range map[string]Plate{
+		`<path fill="rgb(100%,100%,100%)"` + at + `/>`:                                                                               DarkIn,
+		`<path fill="rgb(255 255 255 / 90%)"` + at + `/>`:                                                                            DarkIn,
+		`<path fill="hsl(0, 0%, 100%)"` + at + `/>`:                                                                                  DarkIn,
+		`<path fill="hsl(220deg 60% 15%)"` + at + `/>`:                                                                               LightIn,
+		`<path fill="whitesmoke"` + at + `/>`:                                                                                        DarkIn,
+		`<path fill="midnightblue"` + at + `/>`:                                                                                      LightIn,
+		`<path fill="var(--fill-0, white)"` + at + `/>`:                                                                              DarkIn,
+		`<g fill="#000"><path fill="#fff"` + at + `/></g>`:                                                                           DarkIn,
+		`<g fill="#fff"><path` + at + `/></g>`:                                                                                       DarkIn,
+		`<g fill="#fff" stroke="#000"><path fill="black" stroke="none"` + at + `/></g>`:                                              LightIn,
+		`<g color="#fff"><path fill="currentColor"` + at + `/></g>`:                                                                  DarkIn,
+		`<path fill="none"` + at + `/><path fill="#fff"` + at + `/>`:                                                                 DarkIn,
+		`<path fill="none" stroke="#fff"` + at + `/>`:                                                                                DarkIn,
+		`<path fill="#fff"` + at + `/><path fill="#000" opacity="0"` + at + `/>`:                                                     DarkIn,
+		`<path class="a"` + at + `/><style>/* on dark */ .a { fill: #fff } .b { fill: #000 }</style>`:                                DarkIn,
+		`<style>.a path { fill: #fff } #b { fill: #000 }</style><g class="a"><path` + at + `/></g>`:                                  DarkIn,
+		`<defs><path id="a"` + at + `/></defs><use href="#a" fill="#fff"/>`:                                                          DarkIn,
+		`<symbol id="a"><path fill="#fff"` + at + `/></symbol><use xlink:href="#a"/>`:                                                DarkIn,
+		`<linearGradient id="a"><stop stop-color="#fff"/><stop stop-color="#eee"/></linearGradient><path fill="url(#a)"` + at + `/>`: DarkIn,
+		`<g fill="#fff"><rect width="24" height="24" fill="#123"/><path` + at + `/></g>`:                                             None,
+		`<g fill="#fff"><rect width="24" height="24" rx="5" fill="#123"/><path` + at + `/></g>`:                                      Light,
+	} {
+		if l, err := Read([]byte(`<svg viewBox="0 0 24 24">` + svg + `</svg>`)); err != nil || l.Plate != want {
+			t.Errorf("%s: %q, %v, want %q", svg, l.Plate, err, want)
+		}
+	}
+}
+
+// A small file that draws itself again and again, or whose styles are many, is read all the same, and soon.
+func TestAnSVGThatRepeatsItselfIsReadSoon(t *testing.T) {
+	var svg strings.Builder
+	svg.WriteString(`<svg viewBox="0 0 24 24"><style>` + strings.Repeat(`.a .b .c { fill: #fff }`, 5000) + `</style><path id="u0" d="M2 2h20v20z"/>`)
+	for i := range 40 {
+		one := `<use href="#u` + strconv.Itoa(i) + `"/>`
+		svg.WriteString(`<g id="u` + strconv.Itoa(i+1) + `">` + one + one + one + `</g>`)
+	}
+	svg.WriteString(`<g id="me"><use href="#me"/></g></svg>`)
+	began := time.Now()
+	if l, err := Read([]byte(svg.String())); err != nil || l.Plate != LightIn {
+		t.Errorf("%q, %v", l.Plate, err)
+	}
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("it took %v", took)
+	}
+}
+
 // webpDot is a WebP of a pixel, without loss.
 const webpDot = "UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA=="
 
@@ -141,6 +193,55 @@ func TestTheImagesTaken(t *testing.T) {
 	}
 }
 
+// A photo is wide as the camera keeps it, and tells how it was held: red is the side that was up.
+func TestAPhotoIsKeptUpright(t *testing.T) {
+	red, blue := color.NRGBA{220, 20, 20, 255}, color.NRGBA{20, 20, 220, 255}
+	// For each way to hold it, what is red of the picture as it is kept: whether x or y is under the half.
+	for turn, up := range map[int]func(x, y, w, h int) bool{
+		1: func(_, y, _, h int) bool { return y < h/2 },
+		3: func(_, y, _, h int) bool { return y >= h/2 },
+		6: func(x, _, _, _ int) bool { return x < 300 },
+		8: func(x, _, _, _ int) bool { return x >= 300 },
+	} {
+		img := image.NewNRGBA(image.Rect(0, 0, 600, 400))
+		for y := range 400 {
+			for x := range 600 {
+				img.Set(x, y, blue)
+				if up(x, y, 600, 400) {
+					img.Set(x, y, red)
+				}
+			}
+		}
+		var jpg bytes.Buffer
+		if err := jpeg.Encode(&jpg, img, nil); err != nil {
+			t.Fatal(err)
+		}
+		exif := append([]byte("\xff\xe1\x00\x22Exif\x00\x00MM\x00\x2a\x00\x00\x00\x08\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01\x00"), byte(turn), 0, 0, 0, 0, 0, 0)
+		l, err := Read(slices.Concat(jpg.Bytes()[:2], exif, jpg.Bytes()[2:]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := png.Decode(bytes.NewReader(l.Data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := got.Bounds()
+		if tall := b.Dy() > b.Dx(); tall != (turn >= 5) || tall != (l.Height > l.Width) {
+			t.Errorf("held as %d, it is %v, of %d by %d", turn, b, l.Width, l.Height)
+		}
+		top, _, _, _ := got.At(b.Dx()/2, b.Dy()/8).RGBA()
+		foot, _, _, _ := got.At(b.Dx()/2, b.Dy()*7/8).RGBA()
+		if top < 0xa000 || foot > 0x5000 {
+			t.Errorf("held as %d, its top is not up", turn)
+		}
+	}
+	for name, exif := range map[string]string{"cut": "\xff\xe1\x00\x0aExif\x00\x00MM", "far": "\xff\xe1\x00\x10Exif\x00\x00II\x2a\x00\xff\xff\xff\xff", "none": ""} {
+		if turn := turnOf([]byte("\xff\xd8" + exif + "\xff\xda\x00\x02")); turn != 1 {
+			t.Errorf("%s says %d", name, turn)
+		}
+	}
+}
+
 const evil = `<?xml version="1.0"?>
 <!DOCTYPE svg [<!ENTITY out SYSTEM "https://evil.example/x">]>
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:h="http://www.w3.org/1999/xhtml" viewBox="0 0 10 10" onload="alert(1)">
@@ -196,6 +297,27 @@ func TestAnSVGNeitherRunsNorLoadsAnything(t *testing.T) {
 		if Serve(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/logos/x", nil), dir, id) {
 			t.Errorf("%q is served", id)
 		}
+	}
+}
+
+// What is inside a style is read as one text: a comment does not split it, nor does an element.
+func TestAStyleIsCheckedWhole(t *testing.T) {
+	for _, css := range []string{
+		`@imp<!-- -->ort 'https://evil.example/a.css';`,
+		`<g/>@import 'https://evil.example/a.css';`,
+		`<g>.a { fill: red }</g>.b { background: u<!-- -->rl(https://evil.example/a.png) }`,
+		`@imp/**/ort 'https://evil.example/a.css';`,
+		`@imp@font-face{}ort 'https://evil.example/a.css';`,
+		`@imp<![CDATA[ort 'https://evil.example/a.css';]]>`,
+	} {
+		l, err := Read([]byte(`<svg viewBox="0 0 9 9"><style>` + css + `</style><path d="M0 0h9v9z"/></svg>`))
+		if got := string(l.Data); err != nil || strings.Contains(got, "evil") || strings.Contains(got, "@import") || strings.Contains(got, "<g") {
+			t.Errorf("%s is kept as %s, %v", css, got, err)
+		}
+	}
+	l, err := Read([]byte(`<svg viewBox="0 0 9 9"><style>.a { fi<!-- -->ll: #fff }<g/> .b { fill: #000 }</style><path class="a" d="M0 0h9v9z"/></svg>`))
+	if err != nil || !strings.Contains(string(l.Data), ".a { fill: #fff } .b { fill: #000 }") || l.Plate != DarkIn {
+		t.Errorf("a style that reaches nothing is kept as %s, %q, %v", l.Data, l.Plate, err)
 	}
 }
 

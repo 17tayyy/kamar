@@ -131,6 +131,7 @@ func Serve(w http.ResponseWriter, r *http.Request, dir, id string) bool {
 // Read readies an image as a logo.
 func Read(data []byte) (Logo, error) {
 	var read func([]byte) (image.Image, error)
+	turn := 1
 	switch {
 	case bytes.HasPrefix(data, []byte("\x89PNG\r\n\x1a\n")):
 		read = func(b []byte) (image.Image, error) {
@@ -138,6 +139,7 @@ func Read(data []byte) (Logo, error) {
 				func(b []byte) (image.Image, error) { return png.Decode(bytes.NewReader(b)) })
 		}
 	case bytes.HasPrefix(data, []byte("\xff\xd8\xff")):
+		turn = turnOf(data)
 		read = func(b []byte) (image.Image, error) {
 			return decode(b, func(b []byte) (image.Config, error) { return jpeg.DecodeConfig(bytes.NewReader(b)) },
 				func(b []byte) (image.Image, error) { return jpeg.Decode(bytes.NewReader(b)) })
@@ -168,6 +170,9 @@ func Read(data []byte) (Logo, error) {
 		small := image.NewNRGBA(image.Rect(0, 0, w, h))
 		draw.CatmullRom.Scale(small, small.Bounds(), img, b, draw.Src, nil)
 		img = small
+	}
+	if img = upright(img, turn); turn >= 5 {
+		l.Width, l.Height = l.Height, l.Width
 	}
 	var out bytes.Buffer
 	if err := png.Encode(&out, img); err != nil {
