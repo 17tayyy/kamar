@@ -559,6 +559,9 @@ type taskLine struct {
 	PR        string `json:"pr,omitempty"`
 	// WantsPR says kamar opens a pull request for it once it is done.
 	WantsPR bool `json:"wants_pr,omitempty"`
+	// Reviews is the pull request it reviews, as owner/name#number, for the review of a person's pull request: it changes
+	// nothing and opens none.
+	Reviews string `json:"reviews,omitempty"`
 	// PRState is where its pull request stands, as kamar last read it: open, draft, merged or closed.
 	PRState string     `json:"pr_state,omitempty"`
 	Created *time.Time `json:"created"`
@@ -682,7 +685,7 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	}
 	r, ok := outline(t)
 	l := taskLine{ID: t.ID, State: state, Repo: s.repoOf(ctx, t.Source), Issue: t.IssueRef(), IssueKind: t.IssueKind(), Task: clip(firstLine(t.Text), 120),
-		PR: t.PRURL, WantsPR: t.WantsPR, Created: at(t.Created), Started: at(t.Started), Ended: at(t.Finished), Machine: t.Machine,
+		PR: t.PRURL, WantsPR: t.WantsPR, Reviews: t.Reviews, Created: at(t.Created), Started: at(t.Started), Ended: at(t.Finished), Machine: t.Machine,
 		Placed: t.Placed, NextMachine: t.Next, WorkedOn: workedOn(t), Moving: t.Moving,
 		Publishing: t.Publishing && (t.PRURL == "" || t.State == store.NeedsHuman), Stopped: t.Stopped, Start: string(t.Start), After: t.After, Demoted: t.Demoted,
 		ReportOnly: t.ReportOnly, Chat: t.Chat}

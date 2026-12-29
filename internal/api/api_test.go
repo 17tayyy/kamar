@@ -729,6 +729,34 @@ func TestAskingForABrief(t *testing.T) {
 	}
 }
 
+func TestAskingForAReview(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	woken := 0
+	k.s.WakeWatcher = func() { woken++ }
+	k.s.Tools.WakeWatcher = k.s.WakeWatcher
+	k.s.Config.Update(func(c *config.Config) error {
+		c.Repos = []config.Repo{{Source: "https://github.com/acme/web.git", Project: "Acme"}}
+		return nil
+	})
+	k.s.Store.SavePull(store.Pull{Repo: "acme/web", Pull: github.Pull{Number: 4, Title: "Typo", Author: "bob", State: "open", HeadSHA: "abc123", Base: "main"}})
+	if code, body := k.do("POST", "/api/pulls/acme/web/4/review", "{}"); code != 400 || !strings.Contains(body, "bob") {
+		t.Errorf("the review of someone nobody chose: %d %s", code, body)
+	}
+	if code, body := k.do("POST", "/api/settings/projects", `{"name":"Acme","reviews_of":["bob"]}`); code != 200 {
+		t.Fatalf("choosing them: %d %s", code, body)
+	}
+	if code, body := k.do("POST", "/api/pulls/acme/web/4/review", "{}"); code != 200 || !strings.Contains(body, `"state":"queued"`) || woken != 1 {
+		t.Errorf("asking: %d %s, woken %d", code, body, woken)
+	}
+	if _, body := k.do("GET", "/api/pulls/acme/web/4", ""); !strings.Contains(body, `"asked":true`) {
+		t.Errorf("once asked: %s", body)
+	}
+	if code, _ := k.do("POST", "/api/pulls/acme/web/9/review", "{}"); code == 200 {
+		t.Errorf("a pull request kamar does not follow: %d", code)
+	}
+}
+
 func TestADesktopAppOnlyWhenBuiltWithIt(t *testing.T) {
 	k := setup(t)
 	k.pair()

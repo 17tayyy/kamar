@@ -37,6 +37,11 @@ func endReview(t *testing.T, s *Server, v factory.PullReview) {
 	if err := s.Store.Start(task.ID); err != nil {
 		t.Fatal(err)
 	}
+	var running []taskLine
+	callOK(t, s, "list_tasks", `{"state":"running"}`, &running)
+	if i := slices.IndexFunc(running, func(l taskLine) bool { return l.ID == task.ID }); i < 0 || running[i].Reviews != "acme/api#30" || running[i].WantsPR {
+		t.Errorf("the review does not show among the tasks at work as one: %+v", running)
+	}
 	data, _ := json.Marshal(factory.Report{PullReview: &v})
 	if err := s.Store.Finish(task.ID, store.Done, data, ""); err != nil {
 		t.Fatal(err)
