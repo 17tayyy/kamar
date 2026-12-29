@@ -84,6 +84,17 @@ func TestFeedTellsTheSessionItsNewsAndCountsWhatWaitsAndRuns(t *testing.T) {
 	}
 }
 
+func TestFeedSaysHowManyNewsOfTheSameLookAreLeft(t *testing.T) {
+	st := watchWorld(t)
+	for _, task := range []string{"One", "Two", "Three"} {
+		finish(t, st, addAs(t, "s", "api", task), store.Failed, factory.Report{}, "it broke")
+	}
+	got, _, _ := feedAs(t, "s")
+	if len(got) != 4 || got[0].More != 2 || got[1].More != 1 || got[2].More != 0 || got[3].Kind != "counts" {
+		t.Errorf("lines = %+v", got)
+	}
+}
+
 func TestFeedOfASessionThatFollowsNothingOnlyCounts(t *testing.T) {
 	watchWorld(t)
 	addAs(t, "other", "api", "Fix the pager")
