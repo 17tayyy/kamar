@@ -158,6 +158,30 @@ test("an open note with many links is looked at near enough to read them, and no
   view.end();
 });
 
+test("a few links to far notes do not take the look away from those that are near", () => {
+  vi.useFakeTimers();
+  const canvas = document.createElement("canvas");
+  canvas.getContext = (() => new Proxy({}, { get: () => () => ({ width: 10 }), set: () => true })) as never;
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 446, height: 840 }) as DOMRect;
+  const view = new GraphView(canvas, () => true, { ready: () => {}, touched: () => {} });
+  view.measure();
+  // The open note has five linked beside it and three in other groups.
+  const nine: GraphNote[] = Array.from({ length: 9 }, (_, i) => ({ path: "f" + i, name: "f" + i, title: "", kind: "how" }));
+  const laid = laidOf(
+    nine,
+    nine.slice(1).map((_, i) => [0, i + 1]),
+  );
+  laid.layout.settle();
+  [0, 40, -40, 0, 0, 30, 600, 600, -600].forEach((x, i) => (laid.layout.x[i] = x));
+  [0, 0, 0, 40, -40, 30, 0, 600, 600].forEach((y, i) => (laid.layout.y[i] = y));
+  view.set({ shows: () => true, open: 0 });
+  view.show(laid);
+  vi.runAllTimers();
+  expect(view.under(223, 420, 1)).toBe(0);
+  expect(view.under(223 + 80, 420, 1)).toBe(1);
+  view.end();
+});
+
 test("what a search found says its name wherever there is room, however many are together", () => {
   vi.useFakeTimers();
   const names: string[] = [];

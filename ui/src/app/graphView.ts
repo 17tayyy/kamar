@@ -165,9 +165,9 @@ export class GraphView {
     const open = this.look.open;
     let to: { x: number; y: number; k: number };
     if (open >= 0) {
-      // Most of those linked are in its group. The few of others may be far, and would leave these too small to read.
+      // Those of its group are near. Those of others may be far, and would leave the near ones too small to read.
       const all = laid.beside[open].map((i) => Math.hypot(x[i] - x[open], y[i] - y[open])).sort((a, b) => a - b);
-      const far = all[Math.ceil(0.7 * (all.length - 1))] ?? 0;
+      const far = all[all.length >> 1] ?? 0;
       to = { x: x[open], y: y[open], k: Math.min(2, Math.max(0.8, Math.min(box.w, box.h) / 2 / (far + 46))) };
     } else {
       let [l, t, r, b] = [Infinity, Infinity, -Infinity, -Infinity];

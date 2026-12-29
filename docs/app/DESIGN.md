@@ -446,7 +446,7 @@ again.
   folders with the search over them; in the middle the note that is open; and at the right the graph. It is drawn from one
   answer, and a note from another. Nothing in it waits for the user: no notice, no number in the bar and nothing to approve.
 - Nothing is open on coming in, and the graph has all the room the folders leave. Opening a note puts it between the two:
-  the graph steps aside to 36 % of the room, looks at the note, near enough to read most of those linked to it, and lights them all. "See the whole graph", over it, closes
+  the graph steps aside to 36 % of the room, looks at the note, near enough to read those linked to it that are beside it, and lights them all. "See the whole graph", over it, closes
   the note and goes back to the beginning. What is opened from a note, as its work, takes its place, and closing it goes back
   to the note. `F` gives a note the whole page, as anywhere.
 - Up to 1279 px wide there is no room for the three: with a note open, the graph is behind a button with `waypoints`, at the
