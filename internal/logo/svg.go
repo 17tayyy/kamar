@@ -131,6 +131,9 @@ func readSVG(data []byte) (Logo, error) {
 		case xml.CharData:
 			if at != nil {
 				_ = xml.EscapeText(&out, t)
+				if len(at.text) < mostText && (at.name == "text" || at.name == "tspan") {
+					at.text += string(t[:min(len(t), mostText)])
+				}
 			}
 		}
 	}

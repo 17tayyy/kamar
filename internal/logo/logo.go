@@ -201,7 +201,6 @@ func decode(data []byte, config func([]byte) (image.Config, error), whole func([
 // plateOf says what goes behind an image, by its pixels: whatever is transparent or of one color needs it. One that fills
 // its square but for its corners takes all of it, as the icons of apps do.
 func plateOf(img image.Image) (Plate, error) {
-	const grid = 64
 	b := img.Bounds()
 	nx, ny := min(grid, b.Dx()), min(grid, b.Dy())
 	var solid []color.NRGBA
@@ -220,24 +219,29 @@ func plateOf(img image.Image) (Plate, error) {
 	if len(solid) == 0 {
 		return None, ErrEmpty
 	}
+	return plateFor(solid, 0, clear, nx*ny), nil
+}
+
+// plateFor is the plate for the colors of the points of an image that show, given how many more have one kamar cannot read
+// and how many are clear, of all it has.
+func plateFor(solid []color.NRGBA, unread, clear, all int) Plate {
 	var r, g, bl, lum float64
 	for _, c := range solid {
 		r, g, bl, lum = r+float64(c.R), g+float64(c.G), bl+float64(c.B), lum+luminance(c)
 	}
 	n := float64(len(solid))
 	r, g, bl, lum = r/n, g/n, bl/n, lum/n
-	other := 0
+	other := unread
 	for _, c := range solid {
 		if math.Hypot(math.Hypot(float64(c.R)-r, float64(c.G)-g), float64(c.B)-bl) > 40 {
 			other++
 		}
 	}
-	oneColor := float64(other) < 0.03*n
+	oneColor := float64(other) < 0.03*float64(len(solid)+unread)
 	if clear == 0 && !oneColor {
-		return None, nil
+		return None
 	}
-	full := float64(clear) < 0.24*float64(nx*ny)
-	return behind(lum, full && !oneColor), nil
+	return behind(lum, float64(clear) < 0.24*float64(all) && !oneColor)
 }
 
 func behind(lum float64, full bool) Plate {

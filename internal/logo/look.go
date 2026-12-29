@@ -1,6 +1,8 @@
 package logo
 
 import (
+	"cmp"
+	"image"
 	"image/color"
 	"maps"
 	"math"
@@ -8,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/image/colornames"
 )
@@ -18,22 +21,23 @@ type node struct {
 	attrs map[string]string
 	up    *node
 	in    []*node
+	// text is what a text says, or how it starts.
+	text string
 }
 
-// svgLook is what an SVG looks like, by the colors its shapes are painted with.
+// svgLook is what an SVG looks like, by the points it paints.
 type svgLook struct {
 	x, y, w, h float64
 	ids        map[string]*node
 	rules      []rule
-	steps      int
+	images     map[*node]image.Image
 
+	dots []dot
+	// shapes is how many leave something, and seen the colors they have.
 	shapes int
-	colors []color.NRGBA
-	// mixed says a shape has several colors by itself, as those of a gradient.
-	mixed bool
-	// tile is the color of a first shape that fills the image, and square that it does to its corners.
-	tile   *color.NRGBA
-	square bool
+	seen   []color.NRGBA
+	// steps, work and pixels are how much was read of it, painted, and read of the images inside.
+	steps, work, pixels int
 }
 
 // What is read of an SVG to know its look: a small file may draw the same a great many times.
@@ -41,50 +45,126 @@ const (
 	mostSteps = 5000
 	mostDeep  = 200
 	mostRules = 500
+	mostText  = 100
 )
 
-// paint is what an element has from those it is in.
+// paint is what an element has from those it is in, and where it is.
 type paint struct {
-	fill, stroke, color string
-	// moved says it is moved or seen through, and so that its size does not say what it fills.
-	moved bool
+	fill, stroke, color                     string
+	alpha, fillAlpha, strokeAlpha, wide     float64
+	fillRule, clipRule, cap, anchor, middle string
+	font                                    float64
+	// at is where a text goes on, view how big the room is that a percentage is of, and use the one a use gives.
+	at        point
+	view, use [2]float64
+	m         matrix
+	// clip is how much is seen of each point, all of it when nil, and clips says a clip is what is painted.
+	clip  []float64
+	clips bool
+}
+
+// bare is the paint of what has none of its own, moved by m.
+func bare(m matrix, view [2]float64) paint {
+	return paint{fill: "black", stroke: "none", color: "black", alpha: 1, fillAlpha: 1, strokeAlpha: 1, wide: 1, font: 16, view: view, m: m}
+}
+
+// inherit has in the paint what an element says for itself and for those in it.
+func (p *paint) inherit(own map[string]string) {
+	p.color = heir(own["color"], p.color, p.color)
+	p.fill, p.stroke = heir(own["fill"], p.fill, p.color), heir(own["stroke"], p.stroke, p.color)
+	for key, to := range map[string]*float64{"fill-opacity": &p.fillAlpha, "stroke-opacity": &p.strokeAlpha} {
+		if own[key] != "" {
+			*to = part(own[key])
+		}
+	}
+	for key, to := range map[string]*string{"fill-rule": &p.fillRule, "clip-rule": &p.clipRule, "stroke-linecap": &p.cap, "text-anchor": &p.anchor, "dominant-baseline": &p.middle} {
+		*to = heir(own[key], *to, *to)
+	}
+	if size := p.length(own["font-size"], p.font); size > 0 {
+		p.font = size
+	}
+	if own["stroke-width"] != "" {
+		p.wide = p.length(own["stroke-width"], (p.view[0]+p.view[1])/2)
+	}
+}
+
+// length is a length in the units of the image, whose percentages are of whole, and 0 for one that cannot be read.
+func (p paint) length(s string, whole float64) float64 {
+	s, k := strings.TrimSpace(s), 1.0
+	for unit, of := range map[string]float64{"%": whole / 100, "rem": 16, "em": p.font, "pt": 4.0 / 3} {
+		if cut, ok := strings.CutSuffix(s, unit); ok && !(unit == "em" && strings.HasSuffix(s, "rem")) {
+			s, k = cut, of
+			break
+		}
+	}
+	return length(s) * k
 }
 
 // unseen are the elements whose inside is not drawn where it is.
 var unseen = set("defs symbol clipPath mask pattern marker linearGradient radialGradient filter")
 
 func (l *svgLook) see(root *node) {
-	l.walk(root, paint{fill: "black", stroke: "none", color: "black"}, 0, false)
+	l.dots, l.images = make([]dot, grid*grid), map[*node]image.Image{}
+	l.walk(root, bare(matrix{grid / l.w, 0, 0, grid / l.h, -l.x * grid / l.w, -l.y * grid / l.h}, [2]float64{l.w, l.h}), 0, false)
 }
 
 func (l *svgLook) walk(n *node, p paint, deep int, used bool) {
-	if l.steps++; l.steps > mostSteps || deep > mostDeep {
+	if l.steps++; l.steps > mostSteps || deep > mostDeep || unseen[n.name] && !(used && n.name == "symbol") {
 		return
 	}
 	own := l.own(n)
 	if own["display"] == "none" || own["visibility"] == "hidden" || part(own["opacity"]) < 0.1 {
 		return
 	}
-	p.moved = p.moved || n.up != nil && n.name == "svg" || own["transform"] != "" || part(own["opacity"]) < 1
-	p.color = heir(own["color"], p.color, p.color)
-	p.fill, p.stroke = heir(own["fill"], p.fill, p.color), heir(own["stroke"], p.stroke, p.color)
+	p.m = p.m.then(movedBy(own["transform"]))
+	p.inherit(own)
+	p.alpha *= part(own["opacity"])
+	if to := l.ref(own["clip-path"]); to != nil && to.name == "clipPath" && to.attrs["clipPathUnits"] != "objectBoundingBox" {
+		p.clip = l.stencil(to, p.m.then(movedBy(to.attrs["transform"])), p, deep)
+	}
+	if to := l.ref(own["mask"]); to != nil && to.name == "mask" && to.attrs["maskContentUnits"] != "objectBoundingBox" {
+		p.clip = l.stencil(to, p.m, p, deep)
+	}
+	at := point{p.length(own["x"], p.view[0]), p.length(own["y"], p.view[1])}
+	size := [2]float64{p.length(cmp.Or(own["width"], "100%"), p.view[0]), p.length(cmp.Or(own["height"], "100%"), p.view[1])}
 	switch {
-	case unseen[n.name] && !(used && n.name == "symbol"):
-		return
+	case n.name == "symbol" || n.name == "svg" && n.up != nil:
+		if used && p.use != [2]float64{} {
+			size = p.use
+		}
+		p.m = p.m.then(matrix{1, 0, 0, 1, at.x, at.y})
+		if view := numbersIn(n.attrs["viewBox"]); len(view) == 4 {
+			p.m, p.view = p.m.then(into([4]float64(view), [4]float64{0, 0, size[0], size[1]})), [2]float64{view[2], view[3]}
+		}
 	case n.name == "use":
 		if to := l.ids[strings.TrimPrefix(n.attrs["href"], "#")]; to != nil {
-			p.moved = true
+			p.m, p.use = p.m.then(matrix{1, 0, 0, 1, at.x, at.y}), size
 			l.walk(to, p, deep+1, true)
 		}
 		return
-	case n.name == "text" && len(n.in) > 0:
-		// Its parts are what is written.
+	case n.name == "text" || n.name == "tspan":
+		if own["x"] != "" || n.name == "text" {
+			p.at.x = at.x
+		}
+		if own["y"] != "" || n.name == "text" {
+			p.at.y = at.y
+		}
+		p.at = point{p.at.x + p.length(own["dx"], p.view[0]), p.at.y + p.length(own["dy"], p.view[1])}
+		l.shape(n, own, p, deep)
 	case shapes[n.name]:
-		l.shape(n, own, p)
+		l.shape(n, own, p, deep)
 	}
 	for _, c := range n.in {
 		l.walk(c, p, deep+1, false)
 	}
+}
+
+// ref is the element a url(#id) names.
+func (l *svgLook) ref(s string) *node {
+	if m := urlOf.FindStringSubmatch(s); m != nil {
+		return l.ids[strings.TrimPrefix(strings.TrimSpace(m[1]), "#")]
+	}
+	return nil
 }
 
 // own is what an element says of itself: its attributes, then the rules that are for it, and then its style.
@@ -122,81 +202,128 @@ func part(s string) float64 {
 	return v
 }
 
-func (l *svgLook) shape(n *node, own map[string]string, p paint) {
+func (l *svgLook) shape(n *node, own map[string]string, p paint, deep int) {
+	if n.name == "image" {
+		l.shapes++
+		l.picture(n, own, p)
+		return
+	}
 	fill, filled := l.painted(p.fill)
-	if n.name == "line" || n.name == "image" || part(own["fill-opacity"]) < 0.1 {
-		fill, filled = nil, false
-	}
+	filled = filled && n.name != "line" && p.fillAlpha >= 0.1
 	stroke, stroked := l.painted(p.stroke)
-	if own["stroke-width"] == "0" || part(own["stroke-opacity"]) < 0.1 || n.name == "image" {
-		stroke, stroked = nil, false
-	}
-	if !filled && !stroked && n.name != "image" {
+	stroked = stroked && p.wide > 0 && p.strokeAlpha >= 0.1
+	written := n.name == "text" || n.name == "tspan"
+	if !filled && !stroked || written && strings.TrimSpace(n.text) == "" {
 		return
 	}
 	l.shapes++
-	l.colors = append(l.colors, append(fill, stroke...)...)
-	if l.shapes > 1 || !filled || p.moved || own["mask"] != "" || own["clip-path"] != "" || part(own["fill-opacity"]) < 1 {
+	if filled {
+		l.seen = append(l.seen, fill.colors...)
+	}
+	if stroked {
+		l.seen = append(l.seen, stroke.colors...)
+	}
+	if l.work += len(own["d"]) + len(own["points"]); l.work > mostWork {
 		return
 	}
-	size := func(key string, whole float64) float64 {
-		if own[key] == "100%" {
-			return whole
-		}
-		return length(own[key])
+	lines, points := l.lines(n, own, p), 0
+	for _, one := range lines {
+		points += len(one.at)
 	}
-	solid := !strings.HasPrefix(p.fill, "url(")
-	switch n.name {
-	case "rect":
-		if size("width", l.w) < 0.96*l.w || size("height", l.h) < 0.96*l.h ||
-			math.Abs(length(own["x"])-l.x) > 0.04*l.w || math.Abs(length(own["y"])-l.y) > 0.04*l.h {
-			return
+	if filled || written {
+		rule := p.fillRule
+		if p.clips {
+			rule = p.clipRule
 		}
-		l.square = length(own["rx"]) == 0 && length(own["ry"]) == 0 && size("width", l.w) >= l.w && size("height", l.h) >= l.h && solid
-	case "circle":
-		if length(own["r"]) < 0.47*min(l.w, l.h) {
-			return
+		in := l.cover(lines, p.m, rule == "evenodd", false)
+		if written {
+			// Letters leave clear about half of where they are.
+			for i := range in {
+				in[i] = in[i] && (i+i/grid)%2 == 0
+			}
 		}
-	default:
-		return
+		with, alpha := fill, p.alpha*p.fillAlpha
+		if !filled {
+			with, alpha = stroke, p.alpha*p.strokeAlpha
+		}
+		if with.pattern != nil {
+			l.tile(with.pattern, in, lines, p, alpha, deep)
+		} else {
+			l.put(in, with, p, alpha)
+		}
 	}
-	l.tile = &color.NRGBA{}
-	if len(fill) > 0 {
-		l.tile = &fill[0]
+	if stroked && !written && points < mostStroked {
+		in := l.cover(strokeOf(lines, p.wide, p.cap == "round" || p.cap == "square"), p.m, false, true)
+		l.put(in, stroke, p, p.alpha*p.strokeAlpha)
 	}
 }
 
-// painted is the color a fill or a stroke is seen with, one at most, and whether it paints: a color kamar cannot read does,
-// and is none.
-func (l *svgLook) painted(s string) ([]color.NRGBA, bool) {
+// lines are those of a shape, or of the box a text takes, more or less.
+func (l *svgLook) lines(n *node, own map[string]string, p paint) []line {
+	x := func(key string) float64 { return p.length(own[key], p.view[0]) }
+	y := func(key string) float64 { return p.length(own[key], p.view[1]) }
+	switch n.name {
+	case "path":
+		return linesOf(own["d"])
+	case "rect":
+		rx, ry := x("rx"), y("ry")
+		if own["rx"] == "" {
+			rx = ry
+		} else if own["ry"] == "" {
+			ry = rx
+		}
+		return []line{rounded(x("x"), y("y"), x("width"), y("height"), rx, ry)}
+	case "circle":
+		r := p.length(own["r"], (p.view[0]+p.view[1])/2)
+		return []line{rounded(x("cx")-r, y("cy")-r, 2*r, 2*r, r, r)}
+	case "ellipse":
+		rx, ry := x("rx"), y("ry")
+		return []line{rounded(x("cx")-rx, y("cy")-ry, 2*rx, 2*ry, rx, ry)}
+	case "line":
+		return []line{{at: []point{{x("x1"), y("y1")}, {x("x2"), y("y2")}}}}
+	case "polyline", "polygon":
+		one := line{closed: n.name == "polygon"}
+		for pair := range slices.Chunk(numbersIn(own["points"]), 2) {
+			if len(pair) == 2 {
+				one.at = append(one.at, point{pair[0], pair[1]})
+			}
+		}
+		return []line{one}
+	}
+	wide := 0.6 * p.font * float64(utf8.RuneCountInString(strings.TrimSpace(n.text)))
+	at := p.at
+	switch p.anchor {
+	case "middle":
+		at.x -= wide / 2
+	case "end":
+		at.x -= wide
+	}
+	if p.middle == "middle" || p.middle == "central" {
+		at.y += 0.36 * p.font
+	}
+	return []line{rounded(at.x, at.y-0.72*p.font, wide, 0.72*p.font, 0, 0)}
+}
+
+// painted is what a fill or a stroke is seen with, and whether it paints: a color kamar cannot read does, and has none.
+func (l *svgLook) painted(s string) (ink, bool) {
 	if m := fallback.FindStringSubmatch(s); m != nil {
 		s = m[1]
 	}
-	if m := urlOf.FindStringSubmatch(s); m != nil {
-		stops := l.stops(l.ids[strings.TrimPrefix(strings.TrimSpace(m[1]), "#")], 0)
-		if len(stops) == 0 {
-			return nil, true
+	if urlOf.MatchString(s) {
+		to := l.ref(s)
+		if to != nil && to.name == "pattern" {
+			return ink{pattern: to}, true
 		}
-		var r, g, b int
-		for _, c := range stops {
-			r, g, b = r+int(c.R), g+int(c.G), b+int(c.B)
-			l.mixed = l.mixed || c != stops[0]
-		}
-		k := len(stops)
-		return []color.NRGBA{{uint8(r / k), uint8(g / k), uint8(b / k), 255}}, true
+		return ink{colors: l.stops(to, 0)}, true
 	}
 	if s = strings.ToLower(s); s == "none" || s == "transparent" {
-		return nil, false
+		return ink{}, false
 	}
 	c, ok := colorOf(s)
 	if !ok {
-		return nil, true
+		return ink{}, true
 	}
-	if c.A < 0x20 {
-		return nil, false
-	}
-	c.A = 255
-	return []color.NRGBA{c}, true
+	return ink{colors: []color.NRGBA{c}}, c.A >= 0x20
 }
 
 // stops are the colors of a gradient, which may have them from another.
@@ -209,9 +336,8 @@ func (l *svgLook) stops(n *node, deep int) (out []color.NRGBA) {
 			continue
 		}
 		own := l.own(s)
-		c, ok := colorOf(heir(own["stop-color"], "black", heir(own["color"], "black", "black")))
-		if ok && c.A >= 0x20 && part(own["stop-opacity"]) >= 0.1 {
-			c.A = 255
+		if c, ok := colorOf(heir(own["stop-color"], "black", heir(own["color"], "black", "black"))); ok {
+			c.A = uint8(float64(c.A) * min(max(part(own["stop-opacity"]), 0), 1))
 			out = append(out, c)
 		}
 	}
@@ -219,29 +345,6 @@ func (l *svgLook) stops(n *node, deep int) (out []color.NRGBA) {
 		return l.stops(l.ids[strings.TrimPrefix(n.attrs["href"], "#")], deep+1)
 	}
 	return out
-}
-
-// plate says what goes behind the image. One whose colors kamar cannot read is taken for a black one.
-func (l *svgLook) plate() Plate {
-	if len(l.colors) == 0 {
-		return LightIn
-	}
-	lum, same := 0.0, !l.mixed
-	for _, c := range l.colors {
-		lum += luminance(c)
-		same = same && c == l.colors[0]
-	}
-	lum /= float64(len(l.colors))
-	if l.tile == nil || same {
-		return behind(lum, false)
-	}
-	if l.square {
-		return None
-	}
-	if l.tile.A != 0 {
-		lum = luminance(*l.tile)
-	}
-	return behind(lum, true)
 }
 
 // rule is a rule of a style with one selector: the elements it is for, from the outer one in.

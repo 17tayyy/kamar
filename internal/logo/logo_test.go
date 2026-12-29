@@ -116,6 +116,70 @@ func TestThePlateOfAnSVGIsForTheColorsItIsPaintedWith(t *testing.T) {
 	}
 }
 
+// The plate of an SVG is that of the same drawing as pixels: each color counts for what it takes, and an image inside too.
+func TestThePlateOfAnSVGIsForWhatEachColorTakes(t *testing.T) {
+	inside := func(img image.Image) string {
+		return "data:image/png;base64," + base64.StdEncoding.EncodeToString(pngOf(t, img))
+	}
+	white, black := inside(disc(color.White)), inside(disc(color.Black))
+	const bird = `<path fill="#fff" d="M4 20C2 8 10 2 16 3s8 9 4 17z"/>`
+	const figma = `<rect width="24" height="24" fill="url(#p)"/><defs><pattern id="p" patternContentUnits="objectBoundingBox" width="1" height="1"><use xlink:href="#i" transform="scale(0.015625)"/></pattern><image id="i" width="64" height="64" xlink:href="`
+	for name, c := range map[string]struct {
+		svg  string
+		want Plate
+	}{
+		"white, with two black details":     {bird + `<circle cx="10" cy="9" r="1"/><circle cx="15" cy="9" r="1"/>`, DarkIn},
+		"black, with two white details":     {strings.Replace(bird, "#fff", "#000", 1) + `<g fill="#fff"><circle cx="10" cy="9" r="1"/><circle cx="15" cy="9" r="1"/></g>`, LightIn},
+		"white over a black one it hides":   {strings.Replace(bird, "#fff", "#000", 1) + bird, DarkIn},
+		"white, its details of the page":    {`<path fill="#fff" fill-rule="evenodd" d="M2 2h20v20H2zM8 8h8v8H8z"/><path d="M0 0h2v2H0z"/>`, DarkIn},
+		"a white image inside":              {`<image width="24" height="24" href="` + white + `"/>`, DarkIn},
+		"a black image inside":              {`<image width="24" height="24" href="` + black + `"/>`, LightIn},
+		"a white image as a pattern":        {figma + white + `"/></defs>`, DarkIn},
+		"a black image as a pattern":        {figma + black + `"/></defs>`, LightIn},
+		"an image over a background":        {`<rect width="24" height="24" fill="#123"/><image width="24" height="24" href="` + white + `"/>`, None},
+		"an image that cannot be read":      {`<image width="24" height="24" href="data:image/png;base64,AAAA"/>`, LightIn},
+		"black outside of a white clip":     {`<clipPath id="c"><path d="M0 0h24v6H0z"/></clipPath><g clip-path="url(#c)"><path fill="#fff" d="M4 0h16v6H4z"/><path d="M0 7h24v17H0z"/></g>`, DarkIn},
+		"black that a mask hides":           {`<mask id="m"><path fill="#fff" d="M0 0h24v6H0z"/></mask><g mask="url(#m)"><path fill="#fff" d="M4 0h16v6H4z"/><path d="M0 7h24v17H0z"/></g>`, DarkIn},
+		"moved out of the page":             {`<g transform="translate(100 0) scale(4)"><path d="M0 0h24v24H0z"/></g>` + bird, DarkIn},
+		"small, moved to fill it":           {`<g transform="scale(24)"><path fill="#123" d="M0 0h1v1H0z"/></g>` + bird, None},
+		"written in white":                  {`<text x="2" y="1em" fill="#fff" font-size="20">Ab</text>`, DarkIn},
+		"written over a rounded background": {`<rect width="24" height="24" rx="6" fill="#123"/><text x="50%" y="50%" text-anchor="middle" fill="#fff">K</text>`, Light},
+		"arcs, with nothing between flags":  {`<path fill="#fff" d="M2 12a10 10 0 1120 0 10 10 0 01-20 0z"/><path d="M12 12h1v1z"/>`, DarkIn},
+		"a white stroke over black dots":    {`<path fill="none" stroke="#fff" stroke-width="3" d="M3 12h18M12 3v18"/><circle cx="4" cy="4" r="1"/>`, DarkIn},
+		"a view inside the view":            {`<svg x="0" y="0" width="24" height="24" viewBox="0 0 2 2"><path fill="#fff" d="M0 0h1.8v2H0z"/></svg><path d="M23 0h1v2z"/>`, DarkIn},
+	} {
+		if l, err := Read([]byte(`<svg viewBox="0 0 24 24">` + c.svg + `</svg>`)); err != nil || l.Plate != c.want {
+			t.Errorf("%s: %q, %v, want %q", name, l.Plate, err, c.want)
+		}
+	}
+}
+
+// What an SVG says to paint is as much as it wants, and what kamar does of it is not.
+func TestAnSVGThatPaintsAGreatDealIsReadSoon(t *testing.T) {
+	long := strings.Repeat("M0 0L24 24T9 9A1 2 3 0 1 5 5", 30000)
+	var blank bytes.Buffer
+	if err := png.Encode(&blank, image.NewPaletted(image.Rect(0, 0, mostSide, mostSide), color.Palette{color.White})); err != nil {
+		t.Fatal(err)
+	}
+	big := `<image width="24" height="24" href="data:image/png;base64,` + base64.StdEncoding.EncodeToString(blank.Bytes()) + `"/>`
+	for name, svg := range map[string]string{
+		"a long path, many times": `<path id="a" stroke="red" d="` + long + `"/>` + strings.Repeat(`<use href="#a"/>`, 4000),
+		"many images":             strings.Repeat(big, 20),
+		"masks in masks":          `<mask id="m"><rect width="24" height="24" fill="#fff" mask="url(#m)"/></mask><rect width="24" height="24" mask="url(#m)"/>`,
+		"patterns in patterns":    `<pattern id="p" width="1" height="1"><rect width="24" height="24" fill="url(#p)"/><rect width="24" height="24" fill="url(#p)"/></pattern><rect width="24" height="24" fill="url(#p)"/>`,
+		"far, far away":           strings.Repeat(`<g transform="scale(1e6)">`, 60) + `<path d="M0 0h24v24z"/>` + strings.Repeat(`</g>`, 60) + `<path d="M1e999 0L-5 1e6z"/>`,
+	} {
+		began := time.Now()
+		if _, err := Read([]byte(`<svg viewBox="0 0 24 24">` + svg + `</svg>`)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		took := time.Since(began)
+		if t.Logf("%s: %v", name, took); took > 5*time.Second {
+			t.Errorf("%s took %v", name, took)
+		}
+	}
+}
+
 // A small file that draws itself again and again, or whose styles are many, is read all the same, and soon.
 func TestAnSVGThatRepeatsItselfIsReadSoon(t *testing.T) {
 	var svg strings.Builder
