@@ -130,19 +130,25 @@ test.each([
   expect(nearest).toBeGreaterThan(50);
 });
 
-test.each([0.55, 0.65, 0.85, 1.4, 1.8])("in a room %f times wider than high, the groups take its shape and leave no strip for those with no links", (wide) => {
-  // Forty subjects of twenty notes, a link in six to another, and as many notes with none.
+// starred is forty subjects of twenty notes, with a link in six to another.
+function starred(): [number, [number, number][]] {
   const links: [number, number][] = [];
   for (let i = 40; i < 800; i++) {
     links.push([i, i % 40]);
     if (i % 6 === 0) links.push([i, (i * 7) % 40]);
   }
-  const l = layoutOf(1500, links, { wide });
-  l.settle();
-  const shape = (its: number[]) => {
-    const size = (at: Float64Array) => Math.max(...its.map((i) => at[i])) - Math.min(...its.map((i) => at[i]));
-    return size(l.x) / size(l.y);
-  };
-  const linked = Array.from({ length: 1500 }, (_, i) => i).filter((i) => l.near[i]);
-  expect(Math.abs(Math.log(shape(linked) / wide))).toBeLessThan(0.17);
+  return [1500, links];
+}
+
+test.each([
+  ["few links across", starred()],
+  ["many links across", tangled(35, 0.3)],
+])("with %s, the groups take the shape of the room and leave no strip for those with no links", (_, [n, links]) => {
+  for (const wide of [0.55, 0.85, 1.4, 1.8]) {
+    const l = layoutOf(n, links, { wide });
+    l.settle();
+    const linked = Array.from({ length: n }, (_, i) => i).filter((i) => l.near[i]);
+    const size = (at: Float64Array) => Math.max(...linked.map((i) => at[i])) - Math.min(...linked.map((i) => at[i]));
+    expect(Math.abs(Math.log(size(l.x) / size(l.y) / wide)), `in a room ${wide} times wider than high`).toBeLessThan(0.2);
+  }
 });

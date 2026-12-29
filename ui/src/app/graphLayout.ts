@@ -38,6 +38,8 @@ const gap = 72;
 const fine = 1.6;
 // One of fewer notes than these goes with another it is linked to.
 const few = 5;
+// most is how much more the groups are drawn to the middle one way than the other, at most.
+const most = 4;
 
 // groupsOf finds the groups: each note goes to the one it has most links with for its size, and then each group does the
 // same as if it were a note, until none moves.
@@ -140,8 +142,8 @@ export function layoutOf(n: number, links: [number, number][], { from, about = (
     if (p !== q) between.set(p * groups.length + q, (between.get(p * groups.length + q) ?? 0) + 1);
   }
 
-  // The groups hold each other up, and take the shape of the room only when they are drawn to more than that.
-  const lean = wide ** 2;
+  // lean is how much more the groups are drawn to the middle one way than the other: what gives them the shape of the room.
+  let lean = wide;
   const old = tied.map((i) => from?.(i));
   const placed = old.filter(Boolean).length;
   const again = tied.length > 0 && placed / tied.length > 0.8;
@@ -174,10 +176,19 @@ export function layoutOf(n: number, links: [number, number][], { from, about = (
     );
   }
 
+  // along is how much the groups take along one side.
+  function along(at: Float64Array) {
+    let [from, to] = [Infinity, -Infinity];
+    for (let g = 0; g < groups.length; g++) [from, to] = [Math.min(from, at[g] - cr[g]), Math.max(to, at[g] + cr[g])];
+    return to - from;
+  }
+
   // spread moves the groups: those that share links come nearer, all go to the middle and none is over another.
   function spread(warm: number, move: (g: number, dx: number, dy: number) => void) {
     const m = groups.length;
     const [sx, sy] = [new Float64Array(m), new Float64Array(m)];
+    // The links among them round them off, more the more there are: it leans until their shape is the one asked.
+    if (warm && m > 2) lean = Math.min(most, Math.max(1 / most, lean * (wide / (along(cx) / along(cy))) ** 0.1));
     for (let g = 0; g < m; g++) {
       // Less towards the corners, which fills the room better than a circle.
       const [h, v] = [(cx[g] / lean) ** 2, cy[g] ** 2];
