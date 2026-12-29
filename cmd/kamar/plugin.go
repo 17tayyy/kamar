@@ -144,9 +144,13 @@ func installPlugin(ctx context.Context, out io.Writer, configDir string) error {
 		if configDir != "" {
 			cmd.Env = proc.WithClaudeConfig(os.Environ(), configDir)
 		}
-		// Cut, it may leave a process that keeps its output open, and says nothing.
+		// What it leaves running may keep its output open, and is not waited for: how it ended itself is what counts.
 		cmd.WaitDelay = time.Second
 		b, err := cmd.CombinedOutput()
+		if errors.Is(err, exec.ErrWaitDelay) {
+			err = nil
+		}
+		// Cut, it says nothing.
 		if err != nil && ctx.Err() != nil {
 			return ctx.Err().Error(), ctx.Err()
 		}

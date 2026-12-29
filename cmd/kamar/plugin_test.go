@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -241,6 +243,69 @@ func TestInstallingThePluginSaysWhereKamarIs(t *testing.T) {
 	}
 	if _, err := os.Stat(file); err == nil {
 		t.Error("the kamar a task runs says it is the user's")
+	}
+}
+
+// Claude Code may leave something running with its output open, as it ends: how it ended says whether it did what it was
+// asked.
+func TestThePluginInstallsWhateverClaudeCodeLeavesRunning(t *testing.T) {
+	for name, c := range map[string]struct {
+		// markets are those Claude Code has, install how it ends installing the plugin, and leaves the commands, as a
+		// pattern of the shell, that leave something running.
+		markets, install, leaves string
+		asked                    []string
+		says, fails              string
+	}{
+		"a first time": {
+			markets: "[]", install: "exit 0", leaves: "*",
+			asked: []string{"marketplace list", "marketplace add", "install", "update"},
+			says:  "kamar's plugin is in Claude Code",
+		},
+		"with a marketplace of kamar's in another folder": {
+			markets: `[{"name":"kamar","path":"/opt/kamar"}]`, install: "exit 0", leaves: "*list*",
+			asked: []string{"marketplace list", "marketplace update", "install", "update"},
+			says:  "Claude Code takes kamar's plugin from /opt/kamar already",
+		},
+		"when it fails": {
+			markets: "[]", install: "echo no such plugin; exit 1", leaves: "*install*",
+			asked: []string{"marketplace list", "marketplace add", "install"},
+			fails: "installing kamar's plugin: no such plugin",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newJoinWorld(t)
+			left := filepath.Join(w.home, "left")
+			w.command("claude", `case "$*" in `+c.leaves+`) /bin/sleep 60 & echo $! >>'`+left+`' ;; esac
+case "$*" in *list*) echo '`+c.markets+`' ;; "plugin install"*) `+c.install+` ;; esac`)
+			t.Cleanup(func() {
+				b, _ := os.ReadFile(left)
+				for _, f := range strings.Fields(string(b)) {
+					if pid, err := strconv.Atoi(f); err == nil {
+						_ = endWorker(pid)
+					}
+				}
+			})
+			out, err := execute(t, "plugin", "install")
+			if said := fmt.Sprint(err); c.fails == "" && err != nil || c.fails != "" && said != c.fails {
+				t.Errorf("installing = %v, want %q", err, c.fails)
+			}
+			if !strings.Contains(out, c.says) || strings.Contains(out, "updating kamar's") {
+				t.Errorf("installing says\n%s", out)
+			}
+			var asked []string
+			for line := range strings.Lines(w.asked()) {
+				words := strings.Fields(line)
+				if n := 3; len(words) >= n {
+					if words[2] == "marketplace" {
+						n = 4
+					}
+					asked = append(asked, strings.Join(words[2:n], " "))
+				}
+			}
+			if !slices.Equal(asked, c.asked) {
+				t.Errorf("Claude Code was asked %q, want %q", asked, c.asked)
+			}
+		})
 	}
 }
 
