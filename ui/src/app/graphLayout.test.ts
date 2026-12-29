@@ -32,6 +32,15 @@ test("the linked notes stay together and those with no links go around them", ()
   expect(mean(links.map(gap))).toBeLessThan(0.7 * mean(links.map(([a], i) => gap([a, links[(i + 57) % links.length][1]]))));
 });
 
+test("two linked only to each other stay near the rest", () => {
+  const links = brain(600, 1200);
+  const alone = layoutOf(600, links);
+  const l = layoutOf(602, [...links, [600, 601]]);
+  alone.settle();
+  l.settle();
+  expect(Math.hypot(l.x[600], l.y[600])).toBeLessThan(1.7 * alone.reach());
+});
+
 test("no two linked notes end in the same spot", () => {
   const l = layoutOf(120, brain(120, 150));
   l.settle();
