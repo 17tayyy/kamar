@@ -62,25 +62,27 @@ func Overruled(files []store.BrainFile, shelves []string) map[string]string {
 	return out
 }
 
-// Decisions are the decision notes of these shelves that are not archived, by path, but those of a shared one that a
-// decision of the project's own, the first of shelves, takes the place of.
+// Decisions are the decision notes of these shelves that are not archived, those of the project's own, the first of
+// shelves, before those of the ones it shares, each by path, but the shared ones that one of its own takes the place of.
 func (b Brain) Decisions(shelves []string) []DecisionNote {
 	files, err := b.Store.BrainFiles()
 	if err != nil {
 		return nil
 	}
 	overruled := Overruled(files, shelves)
-	var out []DecisionNote
+	var out, shared []DecisionNote
 	for _, f := range files {
 		shelf, archived := ShelfOf(f.Path)
 		if archived || !IsNote(f.Path) || !slices.Contains(shelves, shelf) || overruled[f.Path] != "" {
 			continue
 		}
-		if d, ok := DecisionOf(f.Path, f.Content); ok {
+		if d, ok := DecisionOf(f.Path, f.Content); ok && shelf == shelves[0] {
 			out = append(out, d)
+		} else if ok {
+			shared = append(shared, d)
 		}
 	}
-	return out
+	return append(out, shared...)
 }
 
 // DecisionOf is the note at path as a decision, when it is one.

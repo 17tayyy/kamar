@@ -451,6 +451,42 @@ func TestLeavingADecisionAgainstTheBrainRewritesTheNoteItCites(t *testing.T) {
 	}
 }
 
+func TestAQuestionCitesTheProjectsDecisionBeforeASharedOneOfItsName(t *testing.T) {
+	const own = "projects/web/greetings-in-lowercase.md"
+	for name, d := range map[string]factory.BriefDecision{
+		"against it": {What: "The greeting is written in uppercase.", Instead: "lowercase", Kind: "product", Against: "greetings-in-lowercase"},
+		"keeping it": {What: "The greeting is written in lowercase.", Instead: "uppercase", Kind: "product", Follows: "greetings-in-lowercase"},
+	} {
+		// The shelf's name is before or after the project's, by path.
+		for _, shelf := range []string{"common", "words"} {
+			t.Run(name+", with "+shelf, func(t *testing.T) {
+				k, _ := decisionsKit(t)
+				shared := "projects/" + shelf + "/greetings-in-lowercase.md"
+				for p, content := range map[string]string{"remotes.yaml": "acme/web:\n  project: web\n  dir: web\n  also: [" + shelf + "]\n",
+					shared: strings.ReplaceAll(lowercaseNote, "project:web", "project:"+shelf)} {
+					if _, err := k.s.Store.PutBrain(p, []byte(content), "", "pc", "push"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				brief, _ := json.Marshal(factory.Brief{SHA: "abc123", Summary: "x", Decisions: []factory.BriefDecision{d}})
+				k.s.Store.SetBrief("acme/web", 4, "abc123", brief)
+				pq := questionsAt(t, k, "/api/pulls/acme/web/4/decisions")
+				if len(pq.Questions) != 1 || pq.Questions[0].Cites == nil || pq.Questions[0].Cites.Path != own {
+					t.Fatalf("the question cites %+v, want the project's own", pq.Questions)
+				}
+				code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+pq.Questions[0].ID, `{"option":1}`)
+				var a store.PullAnswer
+				if code != http.StatusOK || json.Unmarshal([]byte(body), &a) != nil || a.Proposal == "" {
+					t.Fatalf("leaving it proposes nothing = %d %s", code, body)
+				}
+				if p, _ := k.s.Store.GetProposal(a.Proposal); len(p.Items) != 1 || p.Items[0].Path != own {
+					t.Errorf("leaving it proposes %+v, want the project's note written again", p.Items)
+				}
+			})
+		}
+	}
+}
+
 func TestACorrectedDecisionIsCitedToTheUserAsItWasUntilItIsWrittenAgain(t *testing.T) {
 	k, _ := decisionsKit(t)
 	const was, says = "Greetings are written in lowercase, as the rest of the product's texts", "Only in the emails."

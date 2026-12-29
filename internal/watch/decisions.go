@@ -42,11 +42,13 @@ func (q Question) Open() bool {
 
 // Questions are the questions about the decisions of a brief of the kinds asked about, with what the brain's decision
 // notes recommend and what the user answered, by decision id. ours says the pull request is one of kamar's tasks, whose
-// agent changes what the user wants changed.
+// agent changes what the user wants changed. Of two notes of one name, the first is the one cited.
 func Questions(b factory.Brief, kinds []string, notes []memory.DecisionNote, answers map[string]store.PullAnswer, ours bool) []Question {
 	byName := map[string]memory.DecisionNote{}
 	for _, n := range notes {
-		byName[strings.ToLower(n.Name)] = n
+		if name := strings.ToLower(n.Name); byName[name].Path == "" {
+			byName[name] = n
+		}
 	}
 	var out []Question
 	seen := map[string]bool{}
