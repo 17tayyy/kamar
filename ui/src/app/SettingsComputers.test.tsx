@@ -469,7 +469,7 @@ test("a computer with no room for new work says so, also as it is started again"
   for (const name of ["server", "computer-laptop"]) {
     expect(says(name)).toContain("No room");
     expect(words(name)).toContain("No room for new work on its disk: 5.2 GB of 147 GB left");
-    expect(words(name)).toContain("until there are 12 GB free");
+    expect(words(name)).toContain("with 12 GB free it starts work again by itself");
   }
   expect(words("computer-attic")).toContain("the last it said");
   await click(row("computer-desk") + " [data-do=resume]");
