@@ -47,13 +47,19 @@ Their notes reach its tasks and its sessions as those of `project` do: on a file
 block and in its copy to search; a session hears of them when it starts. They are only read: what a task
 learns or you decide on a pull request goes to `project`. When you decide against a shared decision, the
 project's note says so and takes its place there: on a file, the shared one comes marked as superseded. The
-others that read it keep it. The check of the brain reads a shared note against the repositories that read it,
-but does not say that its `pending` is due: the next release of each one lists it.
+others that read it keep it. The check of the brain reads a shared note against the repositories that read it.
+When the note is of no repository's own `project`, the check does not say that its `pending` is due: the next
+release of each repository lists one with `pending: release`, but nothing warns of one with `pending: main`, nor
+lists it.
 
 `also` is a flat list: the `also` of those projects' own repositories adds nothing. A name the brain does not
 have is left out, and so is what is neither a name nor a list, with a line in the log. The end of a session and
 `kamar link` keep each `also` as you wrote it. In a brain that is a git repository, the session's commit leaves
 `remotes.yaml` out, and a commit of its own takes it when it changed.
+
+Update kamar on every computer connected to your server before you write the first `also`. An older kamar does
+not know it: when a session ends there, or on `kamar link`, it writes the file without it and sends it so, and
+the `also` is lost on the server and on the other computers too.
 
 ## The search
 

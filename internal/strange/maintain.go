@@ -120,8 +120,9 @@ func (s *Strange) CheckBrain(ctx context.Context) (BrainCheck, error) {
 	if err != nil {
 		return BrainCheck{}, err
 	}
-	// What a shared note leaves for a release is done once each repository that reads it has released, which no single
-	// release says: the next release of each lists it.
+	// What a note that is only shared leaves for a release is done once each repository that reads it has released, which
+	// no single release says: the next release of each lists it. Nor does one merge say it of a pending: main, which
+	// nothing warns of nor lists.
 	rep.Findings = slices.DeleteFunc(rep.Findings, func(f check.Finding) bool {
 		shelf, _ := memory.ShelfOf(filepath.ToSlash(f.Note))
 		return shared[shelf] && f.Deploy()
