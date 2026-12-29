@@ -68,8 +68,13 @@ func startWorker(ctx context.Context, out io.Writer) {
 	}
 	fmt.Fprintln(out, "kamar:", said)
 	if notifier.InWSL() {
+		as := ""
+		if wc, err := loadWorker(); err == nil {
+			// With another name the app would add a second computer, and leave this one in the list, off.
+			as = ", with the name " + wc.Machine
+		}
 		fmt.Fprintln(out, "kamar: this is WSL, which Windows turns off soon after its last window closes, and kamar worker with it: "+
-			"to keep both on, choose Use this computer for work in Settings, Computers of kamar's app for Windows")
+			"to keep both on, choose Use this computer for work in Settings, Computers of kamar's app for Windows"+as)
 	}
 }
 
