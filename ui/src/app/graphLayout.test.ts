@@ -97,3 +97,35 @@ test("with only a part of the notes left where they were, those with no links go
   expect(Math.hypot(...a)).toBeGreaterThan(200);
   expect(Math.hypot(a[0] - b[0], a[1] - b[1])).toBeLessThan(120);
 });
+
+// tangled is a brain of 1,300 notes with few large subjects and almost half of the links from one to another, or with none.
+function tangled(subjects: number, across: number): [number, [number, number][]] {
+  let seed = 7;
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const linked = 700;
+  const links: [number, number][] = [];
+  for (let i = subjects; i < linked; i++) links.push([i, random() < 0.6 ? i % subjects : (i % subjects) + subjects * Math.floor(random() * Math.floor(i / subjects))]);
+  while (links.length < 2000) {
+    const a = Math.floor(random() * linked);
+    const b = random() < across ? Math.floor(random() * linked) : (a % subjects) + subjects * Math.floor((random() * linked) / subjects);
+    if (a !== b && b < linked) links.push([a, b]);
+  }
+  return [1300, links];
+}
+
+test.each([
+  ["few large subjects with almost half of the links across", 9, 0.45],
+  ["links at random", 1, 1],
+])("with %s, the groups still have room around them and none takes it all", (_, subjects, across) => {
+  const [n, links] = tangled(subjects, across);
+  const l = layoutOf(n, links, { wide: 1.2 });
+  l.settle();
+  const linked = Array.from({ length: n }, (_, i) => i).filter((i) => l.near[i]);
+  const sizes = new Map<number, number>();
+  for (const i of linked) sizes.set(l.group[i], (sizes.get(l.group[i]) ?? 0) + 1);
+  expect(sizes.size).toBeGreaterThan(7);
+  expect(Math.max(...sizes.values())).toBeLessThan(0.25 * linked.length);
+  let nearest = Infinity;
+  for (const i of linked) for (const j of linked) if (l.group[i] !== l.group[j]) nearest = Math.min(nearest, Math.hypot(l.x[i] - l.x[j], l.y[i] - l.y[j]));
+  expect(nearest).toBeGreaterThan(50);
+});

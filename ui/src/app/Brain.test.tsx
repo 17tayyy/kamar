@@ -781,6 +781,44 @@ test("with reduced motion the graph goes to a note at once, and without it, it g
   }
 });
 
+test("coming in by the address of a note, the graph is laid out for all of the room, and fills it once the note closes", async () => {
+  const last = drawn();
+  calm = true;
+  // The folders leave 900 by 600 px, of which a note leaves 324 to the graph.
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1188);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(288);
+  vi.spyOn(HTMLCanvasElement.prototype, "getBoundingClientRect").mockImplementation(() => ({ left: 0, top: 0, width: graph() === "beside" ? 324 : 900, height: 600 }) as DOMRect);
+  // Forty groups of six.
+  const many = Array.from({ length: 240 }, (_, i) => row("n" + i, "2026-12-20"));
+  answers["/brain/vault"] = vault(
+    many,
+    many.flatMap((_, i): [number, number][] => (i % 6 ? [[i, i - (i % 6)]] : [])),
+  );
+  answers[noteAt(many[0].path)] = note(many[0]);
+  await open("/brain?work=note:" + many[0].path);
+  await settle(300);
+  expect(graph()).toBe("beside");
+  await click($("[data-graph-all]"));
+  await settle(60);
+  expect([graph(), last.dots.length]).toEqual(["whole", 240]);
+  const size = (at: number[]) => Math.max(...at) - Math.min(...at);
+  expect(size(last.dots.map((d) => d.x))).toBeGreaterThan(0.75 * 900);
+  expect(size(last.dots.map((d) => d.y))).toBeGreaterThan(0.6 * 600);
+  vi.restoreAllMocks();
+});
+
+test("on a medium window with the graph hidden, a type that is off can be turned on again over the folders", async () => {
+  medium = true;
+  await open();
+  await click($('[data-brain-kind="pitfall"]'));
+  await click(rowOf(coupons));
+  expect(graph()).toBe("hidden");
+  await click($('[data-vault-side] [data-brain-kind="pitfall"]'));
+  expect(rowOf(limit)).not.toBeNull();
+  expect($("[data-brain-kind]")).toBeNull();
+});
+
 test("on a medium window the graph goes behind a button while a note is open", async () => {
   medium = true;
   await open();
