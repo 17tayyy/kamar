@@ -23,3 +23,31 @@ test("a graph that changes while it is laid out still shows once it is", () => {
   expect(ready).toHaveBeenCalledTimes(1);
   view.end();
 });
+
+test("the room changing as a note opens does not cut the way to it short", () => {
+  vi.useFakeTimers();
+  const canvas = document.createElement("canvas");
+  const pen = new Proxy({}, { get: (_, what) => () => (what === "measureText" ? { width: 10 } : undefined), set: () => true });
+  canvas.getContext = (() => pen) as never;
+  let width = 800;
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width, height: 600 }) as DOMRect;
+  const view = new GraphView(canvas, () => false, { ready: () => {}, touched: () => {} });
+  const laid = laidOf(notes, [[0, 1]]);
+  view.measure();
+  view.show(laid);
+  vi.runAllTimers();
+  view.set({ shows: () => true, open: 0 });
+  view.aim();
+  width = 400;
+  view.measure();
+  view.fit();
+  expect(view.under(200, 300, 1)).not.toBe(0);
+  vi.runAllTimers();
+  expect(view.under(200, 300, 1)).toBe(0);
+  // With nothing on its way, a window that changes has it in its place at once.
+  width = 500;
+  view.measure();
+  view.fit();
+  expect(view.under(250, 300, 1)).toBe(0);
+  view.end();
+});

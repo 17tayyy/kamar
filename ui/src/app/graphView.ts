@@ -164,6 +164,11 @@ export class GraphView {
     this.draw();
   }
 
+  // fit looks at the same in the room there is now. On its way to a note that has just opened, it goes on gliding.
+  fit() {
+    if (!this.touched) this.aim(!!this.gliding);
+  }
+
   private moved() {
     this.gliding = undefined;
     if (!this.touched) {

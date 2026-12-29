@@ -50,7 +50,7 @@ export function BrainGraph({ vault, only, about, found, open, openNote, whole, c
         ? undefined
         : new ResizeObserver(() => {
             now.measure();
-            if (!now.touched) now.aim(false);
+            now.fit();
           });
     sizes?.observe(el);
     // The page may not scroll or grow with the wheel over the graph, which React's own listener could not stop.
