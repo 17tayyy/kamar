@@ -478,6 +478,11 @@ test("one that waits for its turn is under way on the board, out of the inbox, a
   expect(await menuOf("p1")).toEqual(["open", "merge", "link"]);
   await click(button("List"));
   expect(card("p1").querySelector("h3")!.nextElementSibling!.textContent).toBe(says);
+  // Beside the board its panel names the group it is in, and not that it waits for the user.
+  await click(card("p1").querySelector("a"));
+  const panel = document.querySelector('[data-panel="work"] header')!.textContent;
+  expect(panel).toContain("Running");
+  expect(panel).not.toContain("Waits for you");
 });
 
 test("the link of a card covers all of it but what can be pressed by itself", async () => {
