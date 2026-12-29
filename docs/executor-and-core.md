@@ -428,7 +428,7 @@ shows nothing.
 | The independent review, and the second reading of what it blocks for | `Factory.review` (`internal/factory/review.go`), `Factory.confirm` (`internal/factory/confirm.go`) | `--no-review`, in `agentFlags.factory` (`cmd/kamar/flags.go`) |
 | The trial and its evidence | `Factory.trial` (`internal/factory/trial.go`), `mapProofs` (`internal/factory/proofs.go`) | `verify` of the repository |
 | The draft pull request | `Exec.Publish` (`internal/queue/queue.go`), with the text of `Factory.describe` (`internal/factory/describe.go`) | `fixes` and `public` of the repository |
-| Following it until it merges | `Watcher.Sync` (`internal/watch/watch.go`); `Watcher.Follow`, `Watcher.fixCI` and `Watcher.fixBase` (`internal/watch/follow.go`); `Watcher.checkBases` (`internal/watch/basemoved.go`) | `ci_fix`, `automerge`, `--watch` |
+| Following it until it merges | `Watcher.Sync` (`internal/watch/watch.go`); `Watcher.Follow` and `Watcher.fixCI` (`internal/watch/follow.go`); `Watcher.catchUp` and `Watcher.giveTurn` (`internal/watch/turn.go`); `Watcher.checkBases` (`internal/watch/basemoved.go`) | `ci_fix`, `automerge`, `--watch` |
 | The figures | `metrics.Weekly` (`internal/metrics/metrics.go`), given by `getMetrics` (`internal/mcp/metrics.go`), with what mended each pull request after it merged, which `Watcher.AfterMerge` (`internal/watch/aftermerge.go`) counts | Nothing |
 | The app and the MCP server | `Server.ServeListener` and `Server.Handler` (`internal/api/api.go`), `Server.Handle` (`internal/mcp/mcp.go`) | `--listen`, `notify` |
 
