@@ -32,7 +32,8 @@ export function BrainGraph({ vault, only, about, found, open, openNote, children
   const foot = useRef<HTMLDivElement>(null);
   // It is laid out for all the room the folders leave, also beside a note, so that it is right once the note closes.
   const wide = () => {
-    const room = canvas.current!.closest("[data-graph-side]")?.parentElement;
+    const side = canvas.current!.closest<HTMLElement>("[data-graph-side]");
+    const room = side?.offsetParent ?? side?.parentElement;
     const folders = phone ? 0 : (room?.querySelector<HTMLElement>("[data-vault-side]")?.offsetWidth ?? 0);
     return shapeOf((room?.clientWidth ?? 0) - folders, (room?.clientHeight ?? 0) - (foot.current?.offsetHeight ?? 0));
   };
