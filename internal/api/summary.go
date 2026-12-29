@@ -157,7 +157,14 @@ func (s *Server) readInbox(ctx context.Context, project string, now time.Time, t
 	for _, p := range proposals {
 		read := proposalRead{ID: p.ID, why: p.Why, at: p.Created}
 		for _, it := range p.Items {
-			read.Items = append(read.Items, itemRead{Kind: it.Kind, repo: it.Repo, task: it.Task})
+			item := itemRead{Kind: it.Kind, repo: it.Repo, says: it.Task}
+			if item.repo == "" && it.Source != "" {
+				item.repo = s.Tools.RepoOf(ctx, it.Source)
+			}
+			if it.Kind == store.ItemIssue && !it.Reported {
+				item.says = it.Title
+			}
+			read.Items = append(read.Items, item)
 		}
 		in.Status.Proposals = append(in.Status.Proposals, read)
 	}

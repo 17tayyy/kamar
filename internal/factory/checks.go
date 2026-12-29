@@ -63,16 +63,25 @@ func isCheckFile(p string) bool {
 			return true
 		}
 	}
-	for _, dir := range []string{"test/", "tests/", "__tests__/", "spec/", "e2e/"} {
-		if strings.HasPrefix(lower, dir) || strings.Contains(lower, "/"+dir) {
-			return true
-		}
+	if inTestFolder(p) {
+		return true
 	}
-	if strings.HasSuffix(base, "_test.go") || strings.HasPrefix(base, "test_") || strings.HasSuffix(base, "_test.py") {
+	if strings.HasSuffix(base, "_test.go") || strings.HasPrefix(base, "test_") || strings.HasSuffix(base, "_test.py") || base == "tests.py" {
 		return true
 	}
 	for _, mid := range []string{".test.", ".spec."} {
 		if strings.Contains(base, mid) {
+			return true
+		}
+	}
+	return false
+}
+
+// inTestFolder says whether a path is in one of the folders where tests go.
+func inTestFolder(p string) bool {
+	p = strings.ToLower(p)
+	for _, dir := range []string{"test/", "tests/", "__tests__/", "spec/", "e2e/"} {
+		if strings.HasPrefix(p, dir) || strings.Contains(p, "/"+dir) {
 			return true
 		}
 	}

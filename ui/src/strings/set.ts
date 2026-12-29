@@ -224,7 +224,7 @@ export const en = {
   "set.p.linesSays": "The larger ones wait for you",
   "set.p.linesUnit": "lines",
   "set.p.always":
-    "It always takes the reviewer's approval of the last commit with no findings, the checks and the CI green, a proof of each point of «Done when» and a brief with no new risks.",
+    "It always takes the reviewer's approval of the last commit with no findings, the checks and the CI green, no test weakened, a proof of each point of «Done when» and a brief with no new risks.",
   "set.p.noChecks": "Without checks nothing will go in alone here: add one below.",
   "set.p.gates": "Checks",
   "set.p.gatesSays": "They must pass for a piece of work to be done",
@@ -636,7 +636,7 @@ export const es: Record<keyof typeof en, string> = {
   "set.p.linesSays": "Los más grandes te esperan",
   "set.p.linesUnit": "líneas",
   "set.p.always":
-    "Siempre exige que el revisor apruebe el último commit sin hallazgos, las comprobaciones y el CI en verde, una prueba de cada punto de «Hecho cuando» y un resumen sin riesgos nuevos.",
+    "Siempre exige que el revisor apruebe el último commit sin hallazgos, las comprobaciones y el CI en verde, ningún test debilitado, una prueba de cada punto de «Hecho cuando» y un resumen sin riesgos nuevos.",
   "set.p.noChecks": "Sin comprobaciones, aquí no entrará nada solo: añade una más abajo.",
   "set.p.gates": "Comprobaciones",
   "set.p.gatesSays": "Tienen que pasar para dar un trabajo por hecho",

@@ -11,6 +11,17 @@ pause the queue: none of it reaches the board, the notices, the daily summary or
 not kept, with the reason `ya-en-cerebro` and the path of the one there is. What goes against a note the user corrected,
 or tells again one they had forgotten, is dropped with that reason ([corrected notes](./corrected-notes.md)).
 
+A fix comes before a note, and always waits for the user on a card, `review_notes` on or off: the task of a check for a
+mistake agents repeat or for a note a finding of the reviewer repeats, and the issue for a defect of the code when the
+repository has a Linear team, with the note that works around it. Approving the issue writes the note with
+`linear:<ID>` in its `sources`; turning it down leaves the note to the reviewer.
+
+A task has one proposal waiting at most, with its notes, issues and checks, those of its report included. The card has
+only what is the user's to decide: the notes that go with no issue are the reviewer's, also after the user decides the
+rest. `get_proposal` marks them `for_reviewer` and `kamar proposals --all` says so. The issue of a report that waits with
+no note goes to the proposal of the task that learns the note of its defect, as the report says it; one approved with no
+note has the note learned later kept until it closes.
+
 ## Sub-features
 
 - The setting: Settings › Agents › What they learn, `[data-row=learn]` and, under it, the one that keeps what tasks learn
@@ -95,6 +106,8 @@ Preconditions: a fresh `$V launch` (its kamar.yaml has `learn: false`) and `$V d
 
 - The double proposes notes only for a task whose text says `[learn]` or `[learn-preference]`, and judges them the same way every time: it
   proves kamar's path from the learn run to the brain, not what a real reviewer would judge.
+- The double proposes no check and no defect. To see one, edit the launch's copy of it, `$RUN/bin/claude`, to add `checks`
+  to the learn answer, or `defect` with a `title` and a `body` to one of its notes.
 - The shelf is the one remotes.yaml ties to the demo's GitHub name, or, when none does, one named after the
   repository's project, `demo`, which kamar then ties in remotes.yaml.
 - `learn: false` in the launch's kamar.yaml leaves every task without notes: turn it on first.

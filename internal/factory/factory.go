@@ -375,6 +375,8 @@ type Report struct {
 	// asked it.
 	Learned []memory.Lesson `json:",omitempty"`
 	Learn   *agent.Result   `json:",omitempty"`
+	// Checks are the tasks the agent proposes, as it learned, to turn mistakes agents repeat into checks.
+	Checks []memory.Fix `json:",omitempty"`
 	// Served is what the agent said, as it learned, of how each note of the brain it received served the task.
 	Served []noteuse.Served `json:",omitempty"`
 	// NoteVerdicts are what the reviewer of the notes made of those of a project, and NoteReview its run.
@@ -423,6 +425,9 @@ type Report struct {
 	// Scan is what kamar found in the branch the last time it checked it before pushing it, for its pull request to
 	// say: see CheckPatch.
 	Scan *PatchScan `json:",omitempty"`
+	// Weakened is what the branch takes away from its tests, as CheckTests found it once its last round ended, for
+	// its pull request, its review and automerge to say.
+	Weakened *Weakened `json:",omitempty"`
 	// Closing is the decision on what kamar does with the error a report investigates, as its agent last gave it,
 	// until the report is approved and it becomes the task's Decision; Closed is what kamar did once the user picked,
 	// and ClosedFailed what of it failed, when part of it went and part did not.
@@ -727,7 +732,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		}
 		received = slices.Concat(r.Received.All(), received)
 		slices.Sort(received)
-		r.Learned, r.Served, r.Learn = f.learn(ctx, t, r.ID, session, lastEvidence, lastInbox, r.Worktree, slices.Compact(received))
+		var out learned
+		out, r.Learn = f.learn(ctx, t, r.ID, session, lastEvidence, lastInbox, r.Worktree, slices.Compact(received))
+		r.Learned, r.Checks, r.Served = out.notes, out.checks, out.served
 		if len(r.Learned) > 0 && f.ReviewNotes != nil && f.ReviewNotes() && ctx.Err() == nil {
 			r.NoteVerdicts, r.NoteReview = f.reviewNotes(ctx, t, r.ID, r.Learned, r.Worktree)
 		}

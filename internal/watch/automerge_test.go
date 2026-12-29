@@ -312,6 +312,11 @@ func TestEachConditionKeepsKamarFromMergingBySelf(t *testing.T) {
 			w.files = `[{"filename":"retry.go","status":"added","additions":300},{"filename":"webhooks.go","status":"modified","additions":50,"deletions":51}]`
 			w.watcher.Sync(context.Background())
 		}},
+		{"it weakens a test", Missing{Code: MissTests, Detail: "skip added: retry_test.go: t.Skip(\"flaky\")"}, func(t *testing.T, w *safeWorld) {
+			w.finish(t, store.Done, func(r *factory.Report) {
+				r.Weakened = &factory.Weakened{Skips: []string{`retry_test.go: t.Skip("flaky")`}}
+			})
+		}},
 		{"its brief read another commit", Missing{Code: MissBrief, Detail: "stale"}, func(t *testing.T, w *safeWorld) {
 			w.brief(t, w.head8, factory.Brief{Summary: "Retries the webhooks."})
 		}},

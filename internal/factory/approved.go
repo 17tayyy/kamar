@@ -277,6 +277,11 @@ func (a approved) rule() string {
 	return rule + ".\n"
 }
 
+// weakened goes after the tests the whole change weakens, for those that were approved so not to block again.
+func (a approved) weakened() string {
+	return "That diff is the whole change's: one of those that was already so at commit " + a.review.Head + " was approved then, and does not block.\n"
+}
+
 // verified tells the reviewer how the approved change was tried, whether that trial stands, and what the agent says of
 // what it tried since.
 func (a approved) verified(stands bool, since string) string {

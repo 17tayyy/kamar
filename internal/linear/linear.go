@@ -552,6 +552,26 @@ func (c Client) Closings(ctx context.Context, ids []string) (map[string]Closing,
 	return out, nil
 }
 
+const titledQuery = `query($team: String!, $title: String!, $since: DateTimeOrDuration!) {
+  issues(first: 50, filter: {team: {key: {eq: $team}}, title: {eq: $title}, createdAt: {gte: $since}}) { nodes { ` + issueFields + ` } }
+}`
+
+// Titled returns the issues of the team with that key created since then with that title.
+func (c Client) Titled(ctx context.Context, team, title string, since time.Time) ([]Issue, error) {
+	var out struct{ Issues struct{ Nodes []issueNode } }
+	vars := map[string]any{"team": team, "title": title, "since": since.UTC().Format(time.RFC3339)}
+	if err := c.query(ctx, titledQuery, vars, &out); err != nil {
+		return nil, err
+	}
+	var issues []Issue
+	for _, n := range out.Issues.Nodes {
+		if n.Title == title && n.Team.Key == team {
+			issues = append(issues, n.issue())
+		}
+	}
+	return issues, nil
+}
+
 const teamLabelsQuery = `query($team: String!) {
   teams(filter: {key: {eq: $team}}) { nodes { id labels(first: 250) { nodes { id name } } } }
   issueLabels(first: 250, filter: {team: {null: true}}) { nodes { id name } }

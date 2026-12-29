@@ -94,6 +94,7 @@ const (
 	MissProtected = "protected" // it touches a protected path; Detail is the first
 	MissSize      = "size"      // it changes too many lines; Detail is how many, and the most it may
 	MissBrief     = "brief"     // Detail: stale when its brief did not read its commit, risks when it marks new ones
+	MissTests     = "tests"     // it weakens tests, or kamar could not read them, as its last round found; Detail is the first
 )
 
 // Verdict is whether kamar merges a pull request of one of its tasks on its own: the repository's setting, and what
@@ -230,6 +231,9 @@ func Lacks(r config.Repo, p store.Pull, t store.Task, checked *Checked, base str
 		miss(MissChecks, "pending")
 	case checked.Passed == 0:
 		miss(MissChecks, "none")
+	}
+	if rep.Weakened.Any() {
+		miss(MissTests, rep.Weakened.Lines()[0])
 	}
 	if path := protectedIn(p.Files, r.Protected()); path != "" {
 		miss(MissProtected, path)

@@ -59,12 +59,13 @@ func approvedOnce(t *testing.T) *cameBack {
 	return approvedDoing(t, "true")
 }
 
-// approvedDoing is one whose change does what script says too, as to old.go, which the base has.
+// approvedDoing is one whose change does what script says too, as to old.go and its test, which the base has.
 func approvedDoing(t *testing.T, script string) *cameBack {
 	t.Helper()
 	fk, src := newFake(t), source(t)
 	onBase(t, src, "list.go", "a\nb\nc\nd\ne\nf\n")
 	onBase(t, src, "old.go", "a\nb\n")
+	onBase(t, src, "old_test.go", "package old\n\nfunc TestOld(t *testing.T) {\n\tt.Fatal()\n}\n")
 	c := &cameBack{fk: fk, f: fk.factory(t, true), src: src}
 	c.works(t, `printf 'a\nb\nsum\nmean\nc\nd\ne\nf\n' > list.go; `+script+`; git add .; git commit --quiet -m sum`)
 	fk.set(t, "says-2", `Tried it.\n\nEVIDENCE MAP\n1: log.md\n\nVerified: summed by hand.`)
@@ -224,6 +225,18 @@ func TestAConflictWithNoMarksIsComparedWithBothSides(t *testing.T) {
 	}
 	if last := c.r.Last(); !last.Tried || last.Review.Since != c.at {
 		t.Errorf("the round = %+v", last)
+	}
+}
+
+func TestATestTheApprovedChangeWeakenedDoesNotBlockWhenItComesBack(t *testing.T) {
+	c := approvedDoing(t, "rm old_test.go")
+	weakens, judged := "- test file deleted: old_test.go\n", "was approved then, and does not block"
+	if prompt := c.fk.get(t, "prompt-3"); !strings.Contains(prompt, weakens) || strings.Contains(prompt, judged) {
+		t.Errorf("its first reviewer was asked as:\n%s", prompt)
+	}
+	c.works(t, "echo fixed > sum.go; git add .; git commit --quiet -m fix")
+	if prompt := c.goOn(t, ciFailed); !strings.Contains(prompt, weakens) || !strings.Contains(prompt, "already so at commit "+c.at+" "+judged) {
+		t.Errorf("the reviewer was asked as:\n%s", prompt)
 	}
 }
 

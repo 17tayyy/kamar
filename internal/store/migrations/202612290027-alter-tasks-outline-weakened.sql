@@ -1,5 +1,5 @@
--- A round that changed nothing that may run since its change was approved is not tried again: the outline keeps which round
--- its trial and its evidence map are of, which merging on its own asks for. No report has any yet to outline anew.
+-- The outline keeps which tests the change weakens, which automerge reads: a pull request that weakens one never merges by
+-- itself. No report of before says it, so the outlines there are stay as they are.
 DROP TRIGGER tasks_outline_changed;
 CREATE TRIGGER tasks_outline_changed AFTER UPDATE OF report ON tasks BEGIN
 	DELETE FROM task_outlines WHERE task = new.id;
@@ -18,6 +18,7 @@ CREATE TRIGGER tasks_outline_changed AFTER UPDATE OF report ON tasks BEGIN
 		'PlanWait', new.report -> '$.PlanWait',
 		'Unpublished', new.report -> '$.Unpublished',
 		'NoteVerdicts', new.report -> '$.NoteVerdicts',
+		'Weakened', new.report -> '$.Weakened',
 		'Size', length(new.report),
 		'Changes', CASE WHEN json_array_length(new.report, '$.Changes') > 0 THEN json_array(json_object(
 			'additions', (SELECT COALESCE(SUM(new.report ->> (c.fullkey || '.additions')), 0) FROM json_each(new.report, '$.Changes') c WHERE c.type = 'object'),
@@ -38,7 +39,6 @@ CREATE TRIGGER tasks_outline_changed AFTER UPDATE OF report ON tasks BEGIN
 			'CommittedBy', new.report -> (r.fullkey || '.CommittedBy'),
 			'Tried', new.report -> (r.fullkey || '.Tried'),
 			'Minors', new.report -> (r.fullkey || '.Minors'),
-			'Kept', new.report -> (r.fullkey || '.Kept'),
 			'Cut', new.report -> (r.fullkey || '.Cut'),
 			'Left', CASE WHEN json_array_length(new.report, r.fullkey || '.Left') > 0 THEN json('[""]') END,
 			'Unproven', CASE WHEN json_array_length(new.report, r.fullkey || '.Unproven') > 0 THEN json('[""]') END,
