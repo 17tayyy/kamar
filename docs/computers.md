@@ -27,6 +27,16 @@ goes on. Settings, Computers changes how many tasks each computer runs at once a
 cannot hold a computer's tasks to the limit, as without `loginctl enable-linger` for its user, they run with
 none, and Settings, Computers says why and how to fix it; kamar tries again every minute.
 
+## The disk
+
+Each computer tells kamar, as it asks for work, how big the disk of kamar's data folder is and how much is left
+on it for its user, and the server looks at its own; Settings, Computers shows both. Little is left under 20 GB or
+15% of the disk, whichever is less. Settings then says so, and kamar there removes from Go's build cache, once an
+hour at most, what no build used for over 24 hours, and says in its log how much that freed. Go alone keeps it
+for five days. The cache is the one `go env GOCACHE` names: with no Go, with the cache `off` or on another disk,
+or when the folder is a link or not a cache of Go, nothing is removed. Nothing else is, neither Docker's, nor
+other tools' caches, nor worktrees.
+
 ## An account of its own
 
 With `claude_config: ~/.claude-agents` in a computer's `worker.yaml`, its agents and Remote Control run with

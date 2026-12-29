@@ -28,6 +28,11 @@ in Settings, Computers, the agents, setups and checks of the server's tasks shar
 slice of the systemd user manager of kamar's user, which `sudo loginctl enable-linger <user>` keeps running
 for a service.
 
+## The disk
+
+The server watches the disk of its data folder as [each computer](computers.md#the-disk) does its own, and with
+little left cleans Go's build cache.
+
 ## It updates itself
 
 With `update: {on: true}` in `kamar.yaml`, `kamar serve` looks every five minutes for a newer kamar and

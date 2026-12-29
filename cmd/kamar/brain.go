@@ -673,7 +673,8 @@ func newBrainCmd() *cobra.Command {
 			"copy, a folder of notes Claude Code reads (~/.wong, or WONG_BRAIN, or --dir). A file that changed on\n" +
 			"both sides stays as it is here and goes up, and kamar's copy is kept aside in kamar's state folder, and\n" +
 			"in kamar's history of the file. But a note you corrected on kamar, or had it forget, that had changed\n" +
-			"here before this computer knew stays as kamar has it, and the copy kept aside is this computer's. It\n" +
+			"here before this computer knew stays as kamar has it, and the copy kept aside is this computer's. A file\n" +
+			"that had text and is empty here, as a full disk leaves one, does not go up: kamar's comes down again. It\n" +
 			"reaches the server as kamar worker does, with this computer's connection.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
