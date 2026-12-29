@@ -3,6 +3,7 @@ package api
 import (
 	gocmp "cmp"
 	"fmt"
+	"maps"
 	"net/http"
 	pathpkg "path"
 	"regexp"
@@ -381,7 +382,7 @@ func (r *brainReads) given(k *keptNote) brainGiven {
 		g.To, g.Start = givenAll, true
 	} else {
 		for _, rp := range r.repos {
-			start := starts && slices.Contains(rp.start, k.shelf)
+			start := starts && slices.Contains(rp.start, k.shelf) && !r.overruled(k, rp)
 			if start || onFiles && slices.Contains(rp.files, k.shelf) {
 				g.To, g.Start = givenRepos, g.Start || start
 				g.Repos = append(g.Repos, brainGivenRepo{rp.name, rp.project, start})
@@ -408,6 +409,15 @@ func (r *brainReads) given(k *keptNote) brainGiven {
 		}
 	}
 	return g
+}
+
+// overruled says whether a note is a shared decision that one of the repository's own project takes the place of: its
+// tasks do not start with it, and get it marked so on its files.
+func (r *brainReads) overruled(k *keptNote, rp brainRepo) bool {
+	if k.note.Kind != note.Decision || len(rp.start) < 2 || k.shelf == rp.start[0] {
+		return false
+	}
+	return memory.Overruled(slices.Collect(maps.Values(r.sn.Files)), rp.start)[k.path] != ""
 }
 
 // tasks fills the tasks a note was given to, with what each said of it.

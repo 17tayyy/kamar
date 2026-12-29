@@ -631,6 +631,31 @@ func TestANoteSaysWhichRepositoriesGetIt(t *testing.T) {
 	}
 }
 
+func TestASharedDecisionStartsNoTaskOfAProjectThatReplacesIt(t *testing.T) {
+	k := setupBrain(t)
+	k.file("remotes.yaml", "acme/api: {project: backend, also: [common]}\nacme/web: {project: frontend, also: [common]}\n", "laptop", "push", historyNow)
+	k.note("projects/common/round-down.md", "decision", "Charges round down.", "applies_to: ['pay/**']\n", 0)
+	k.note("projects/common/quotes.md", "pitfall", "Quote it.", "applies_to: ['pay/**']\n", 0)
+	k.note("projects/backend/round-up.md", "decision", "Charges round up.", "applies_to: ['pay/**']\nsupersedes: [round-down]\n", 0)
+	for ref, want := range map[string]string{
+		"round-down": "{repos [{acme/api Shop false} {acme/web Shop true}] true [pay/**] false}",
+		"quotes":     "{repos [{acme/api Shop true} {acme/web Shop true}] true [pay/**] false}",
+		"round-up":   "{repos [{acme/api Shop true}] true [pay/**] false}",
+	} {
+		g := k.open(ref).Given
+		if got := fmt.Sprint(g); got != want {
+			t.Errorf("%s is given to %s, not %s", ref, got, want)
+		}
+		for _, rp := range g.Repos {
+			task := store.Task{Source: "https://github.com/" + rp.Repo + ".git", Text: "Do it"}
+			paths := k.s.Strange.NotesFor(t.Context(), task).Paths
+			if starts := slices.ContainsFunc(paths, func(p string) bool { return strings.HasSuffix(p, "/"+ref+".md") }); starts != rp.Start {
+				t.Errorf("%s says %+v, and a task of %s starts with %v", ref, g, rp.Repo, paths)
+			}
+		}
+	}
+}
+
 func TestTheNotesRelatedToOne(t *testing.T) {
 	k := setupBrain(t)
 	k.note("projects/backend/one.md", "pitfall", "It reads `internal/store/x.go`, as [[linked]] says.", "tags: [db, limits]\nsources:\n  - file:api/store.go\n", 0)
