@@ -165,7 +165,9 @@ export class GraphView {
     const open = this.look.open;
     let to: { x: number; y: number; k: number };
     if (open >= 0) {
-      const far = laid.beside[open].reduce((d, i) => Math.max(d, Math.hypot(x[i] - x[open], y[i] - y[open])), 0);
+      // Most of those linked are in its group. The few of others may be far, and would leave these too small to read.
+      const all = laid.beside[open].map((i) => Math.hypot(x[i] - x[open], y[i] - y[open])).sort((a, b) => a - b);
+      const far = all[Math.ceil(0.7 * (all.length - 1))] ?? 0;
       to = { x: x[open], y: y[open], k: Math.min(2, Math.max(0.8, Math.min(box.w, box.h) / 2 / (far + 46))) };
     } else {
       let [l, t, r, b] = [Infinity, Infinity, -Infinity, -Infinity];
@@ -325,8 +327,10 @@ export class GraphView {
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
     ctx.lineJoin = "round";
-    const drawn = (lit ? first : laid.ranked).filter((i) => look.shows(i) && seen(i));
-    const [dotX, dotY] = [Float64Array.from(drawn, px), Float64Array.from(drawn, py)];
+    const there = (i: number) => look.shows(i) && seen(i);
+    const drawn = (lit ? first : laid.ranked).filter(there);
+    const points = lit ? [...lit].filter(there) : drawn;
+    const [dotX, dotY] = [Float64Array.from(points, px), Float64Array.from(points, py)];
     const hides = (l: number, t: number, w: number) => {
       let n = 0;
       for (let j = 0; j < dotX.length; j++) if (dotX[j] > l - 3 && dotX[j] < l + w + 3 && dotY[j] > t - 4 && dotY[j] < t + 17) n++;
@@ -340,9 +344,10 @@ export class GraphView {
       const left = x0 - w / 2 - 3;
       const free = (top: number) => i === center || !taken.some(([l, t, r, b]) => left < r && left + w + 6 > l && top < b && top + 14 > t);
       const under = py(i) + this.size(i) + 3;
-      const spots = (lit ? [under] : [under, py(i) - this.size(i) - 16]).filter(free).map((top) => ({ top, hidden: lit ? 0 : hides(left, top, w + 6) }));
+      const spots = [under, py(i) - this.size(i) - 16].filter(free).map((top) => ({ top, hidden: hides(left, top, w + 6) }));
       const best = spots.sort((a, b) => a.hidden - b.hidden)[0];
-      if (!best || (best.hidden && !laid.heads.has(i))) continue;
+      // The open one always says its name, and the first of a group when none is lit.
+      if (!best || (best.hidden && i !== center && (lit || !laid.heads.has(i)))) continue;
       taken.push([left, best.top, left + w + 6, best.top + 14]);
       ctx.globalAlpha = 1;
       ctx.lineWidth = 4;

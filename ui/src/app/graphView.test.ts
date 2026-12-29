@@ -113,3 +113,47 @@ test.each([
   for (const a of names) for (const b of names) if (a !== b) expect(Math.abs(a.x - b.x) >= (a.w + b.w) / 2 || Math.abs(a.y - b.y) >= 11).toBe(true);
   view.end();
 });
+
+test("an open note with many links is looked at near enough to read them, and no name hides one of them", () => {
+  vi.useFakeTimers();
+  const names: { text: string; x: number; y: number; w: number }[] = [];
+  let [path, lit]: [{ x: number; y: number }[], { x: number; y: number }[]] = [[], []];
+  let alpha = 1;
+  const canvas = document.createElement("canvas");
+  const pen: Record<string, unknown> = {
+    clearRect: () => ([names.length, lit] = [0, []]),
+    measureText: (s: string) => ({ width: s.length * 6 }),
+    fillText: (text: string, x: number, y: number) => names.push({ text, x, y, w: text.length * 6 }),
+    beginPath: () => (path = []),
+    arc: (x: number, y: number) => path.push({ x, y }),
+    fill: () => alpha === 1 && lit.push(...path),
+  };
+  canvas.getContext = (() =>
+    new Proxy(pen, {
+      get: (all, what: string) => all[what] ?? (() => {}),
+      set: (_, what, to) => {
+        if (what === "globalAlpha") alpha = to;
+        return true;
+      },
+    })) as never;
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 446, height: 840 }) as DOMRect;
+  const view = new GraphView(canvas, () => true, { ready: () => {}, touched: () => {} });
+  view.measure();
+  const laid = laidOf(many, ties, view.wide());
+  laid.layout.settle();
+  view.set({ shows: () => true, open: 100 });
+  view.show(laid);
+  vi.runAllTimers();
+  view.draw(true);
+  const linked = new Set(laid.beside[100]).size;
+  expect(linked).toBeGreaterThan(15);
+  // Most are in sight, and with room between them.
+  expect(lit.length).toBeGreaterThan(0.6 * linked);
+  const [middle, ...others] = lit.sort((a, b) => Math.hypot(a.x - 223, a.y - 420) - Math.hypot(b.x - 223, b.y - 420));
+  expect(Math.hypot(middle.x - 223, middle.y - 420)).toBeLessThan(1);
+  expect(others.map((d) => Math.hypot(d.x - 223, d.y - 420)).sort((a, b) => a - b)[Math.floor(linked / 2)]).toBeGreaterThan(90);
+  expect(names[0].text).toBe(many[100].name);
+  expect(names.length).toBeGreaterThan(4);
+  for (const n of names.slice(1)) for (const d of lit) expect(Math.abs(d.x - n.x) < n.w / 2 && d.y > n.y && d.y < n.y + 12).toBe(false);
+  view.end();
+});
