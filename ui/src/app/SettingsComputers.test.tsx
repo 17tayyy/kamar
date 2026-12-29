@@ -601,17 +601,22 @@ test("a computer that joined from a terminal is proposed with the name it joined
   expect(posted.at(-1)).toMatchObject({ action: "enable", machine: "desk" });
 });
 
-test("one that works on its own as a service is told of in the language of the page, not as an error", async () => {
+test.each([
+  ["en-US", "It works on its own in WSL, and has not reached kamar yet.", "It still works on its own in WSL. To stop that service there:"],
+  ["es-ES", "Trabaja por su cuenta en WSL, y aún no ha llegado a kamar.", "Sigue trabajando por su cuenta en WSL. Para parar allí ese servicio:"],
+])("one that works on its own as a service is told of in the language of the page, not as an error: %s", async (language, alone, goesOn) => {
+  const reads = vi.spyOn(navigator, "language", "get").mockReturnValue(language);
   const state = { enabled: true, machine: "desk", hostname: "desk-pc", running: false, alone: true };
   let answer: object = { state };
   const posted = inDesktopApp(() => answer);
   now.computers.machines[0] = computerDouble("desk", { online: false });
   await open("/?settings=computers");
+  // While the app uses the computer it knows its name, and has no need to start WSL to read it.
   expect(posted.every((m) => !m.joined)).toBe(true);
-  expect(says("computer-desk")).toContain("It works on its own in WSL, and has not reached kamar yet.");
+  expect(says("computer-desk")).toContain(alone);
   answer = { state: { ...state, enabled: false } };
   await click(row("computer-desk") + " [data-do=this-off]", 30);
-  const note = $(row("computer-desk") + " [data-says=goes-on]");
-  expect(note?.textContent).toBe("It still works on its own in WSL. To stop that service there: systemctl --user disable --now kamar-worker");
+  expect($(row("computer-desk") + " [data-says=goes-on]")?.textContent).toBe(goesOn + " systemctl --user disable --now kamar-worker");
   expect($(row("computer-desk") + " [data-says=wrong]")).toBeNull();
+  reads.mockRestore();
 });
