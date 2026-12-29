@@ -753,6 +753,9 @@ func ReviewOf(s *store.Store, p store.Pull) (*ReviewNow, error) {
 			return nil, nil
 		}
 		v.State = ReviewedNow
+		if !v.Current {
+			v.State, v.Why = NotReviewed, "it changed since its review and kamar does not review it now: it is a draft, or nobody chose its author any more"
+		}
 	case v.Current && !v.Asked:
 		v.State, v.Reason, v.Why, v.Until = ReviewedNow, "", "", nil
 	case v.Asked && v.Reason != NoPlan && v.Reason != NoComputer:

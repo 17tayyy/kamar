@@ -804,6 +804,11 @@ func TestWithNobodyChosenAnyMoreNoReviewIsLeft(t *testing.T) {
 	if v := w.want(8, ReviewedNow, ""); !v.Current {
 		t.Errorf("the review it had is %+v", v)
 	}
+	w.pulls[0].sha, w.pulls[0].updated = w.head7, w.now
+	w.pass(time.Second)
+	if v := w.want(8, NotReviewed, ""); v.Current || v.Review == nil {
+		t.Errorf("with new commits, the review it had is %+v", v)
+	}
 }
 
 func TestTheAgentGetsTheIssueThePullRequestLinksHoweverItNamesIt(t *testing.T) {
