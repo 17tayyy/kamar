@@ -205,7 +205,7 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. `$NEW
   'click=[data-row=place-server] [data-do=up]' sleep=400 shot=order 'click=[data-row=computer-verify-worker] [data-do=remove]' sleep=200
   shot=removing 'click=[data-do=remove-now]' sleep=300 shot=removed sleep=6000`. Before the last step, `$V api GET /settings/window |
   jq '.computers | {machines, places}'` has 2 at once with `own_memory`, and the server first.
-- **The disk, with room and with little.** With the worker, and a made-up disk and cache: `$V disk worker 147G 60G`, `$V disk server
+- **The disk, with room and with little.** With the worker, `EVID` from the run's state file, and a made-up disk and cache: `$V disk worker 147G 60G`, `$V disk server
   500G 300G`, `$V gocache worker fill | tee $EVID/gocache-before.txt` and, 40 seconds later, `VK_SIZE=1440x900 $V browse
   settings-disk-room $NEW 'goto=/pulls?settings=computers' 'expect=[data-row=computer-verify-worker] [data-says=disk]::60 GB of 147 GB'
   'expect=[data-row=server] [data-says=disk]::300 GB of 500 GB' sleep=400 shot=room`. Then `$V disk worker 147G 12G` with the window
@@ -214,7 +214,10 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. `$NEW
   gocache worker | tee $EVID/gocache-after.txt` has lost the three pieces of 25 hours ago, one of them a folder, and keeps those of 23
   hours, `notes.txt` and `fuzz/`; and `grep "little room" $RUN/logs/worker.log` says once that it freed 60.0 MB. `$V gocache worker
   fill` again and a minute more: nothing goes until the hour is over, also after `$V worker restart`. The server does the same with
-  `server` in the place of `worker`, in `$RUN/logs/server.log`. In Spanish, with `VK_LOCALE=es-ES`.
+  `server` in the place of `worker`, in `$RUN/logs/server.log`. In Spanish, with `VK_LOCALE=es-ES`, and with `VK_SIZE=390x844
+  VK_TOUCH=1`: the note takes the whole row, and no figure is parted from its GB. A minute after the worker is stopped, its row says
+  "the last it said". With a worker of a kamar from before, built with `-X main.release=dev` for it not to update itself, its row
+  has neither `[data-says=disk]` nor `[data-problem=disk]`.
 - **A disk that barely moves.** With `curl -sN -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$PORT/api/events"` open in another
   terminal, `$V disk worker 147G 60.4G` and, half a minute later, `60.8G` send no `changed`; `57G` sends one.
 - **Connections.** With `launch --linear`: `'goto=/pulls?settings=connections' 'wait=[data-connection=linear]' shot=connections
