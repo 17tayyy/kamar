@@ -199,6 +199,17 @@ func TestAnSVGNeitherRunsNorLoadsAnything(t *testing.T) {
 	}
 }
 
+func TestAnImageOfOutsideIsNoShape(t *testing.T) {
+	const outside = `<image href="https://evil.example/a.png" width="9" height="9"/>`
+	l, err := Read([]byte(`<svg viewBox="0 0 9 9">` + outside + `<rect width="9" height="9" fill="#0891b2"/><circle cx="4" cy="4" r="2" fill="#fff"/></svg>`))
+	if err != nil || l.Plate != None || strings.Contains(string(l.Data), "<image") {
+		t.Errorf("%s, %q, %v", l.Data, l.Plate, err)
+	}
+	if _, err := Read([]byte(`<svg viewBox="0 0 9 9">` + outside + `</svg>`)); !errors.Is(err, ErrEmpty) {
+		t.Errorf("one with nothing else is taken: %v", err)
+	}
+}
+
 func TestTheDarkVersionOfAnSVGGoes(t *testing.T) {
 	l, err := Read([]byte(`<svg viewBox="0 0 9 9"><style>path { fill: #000 } @media (prefers-color-scheme: dark) { path { fill: #fff } }</style><path d="M0 0h9v9z"/></svg>`))
 	if err != nil || strings.Contains(string(l.Data), "#fff") || !strings.Contains(string(l.Data), "#000") || l.Plate != LightIn {

@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -85,7 +86,7 @@ func readSVG(data []byte) (Logo, error) {
 				look.w, look.h, look.x, look.y = w, h, view[0], view[1]
 				l.Width, l.Height = max(1, int(math.Round(w))), max(1, int(math.Round(h)))
 				out.WriteString(`<svg xmlns="` + svgNS + `" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="` + numbers(view[:]...) + `"`)
-			} else if t.Name.Space != "" && t.Name.Space != "svg" || !drawing[name] {
+			} else if t.Name.Space != "" && t.Name.Space != "svg" || !drawing[name] || name == "image" && !inline(t.Attr) {
 				if err := skip(d); err != nil {
 					return Logo{}, ErrType
 				}
@@ -131,6 +132,13 @@ func readSVG(data []byte) (Logo, error) {
 	}
 	l.Data, l.Plate = out.Bytes(), look.plate()
 	return l, nil
+}
+
+// inline says whether an image has its picture within: one of outside is not loaded, and shows nothing.
+func inline(attrs []xml.Attr) bool {
+	return slices.ContainsFunc(attrs, func(a xml.Attr) bool {
+		return strings.EqualFold(a.Name.Local, "href") && inlineImage.MatchString(a.Value)
+	})
 }
 
 // skip leaves out what is inside the element that just started.
