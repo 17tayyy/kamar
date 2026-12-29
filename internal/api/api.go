@@ -57,6 +57,7 @@ type Server struct {
 	Sources map[string]Source
 	Config  *config.Live
 	Keys    map[string]Key
+	texts   texts
 	// UsageStreak counts the readings of the plan's usage kamar cannot make sense of; store.DefaultStreak unless set.
 	UsageStreak *store.Streak
 	// Autostart, when set, is how the factory works alone, which says where the backlog stands to start.

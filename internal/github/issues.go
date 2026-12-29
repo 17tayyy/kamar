@@ -31,6 +31,7 @@ type Issue struct {
 	Assignees []string  `json:"assignees,omitempty"`
 	URL       string    `json:"url"`
 	Comments  int       `json:"comments"`
+	Created   time.Time `json:"created"`
 	Updated   time.Time `json:"updated"`
 }
 
@@ -50,12 +51,14 @@ type apiIssue struct {
 	Assignees []struct {
 		Login string `json:"login"`
 	} `json:"assignees"`
+	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 	PullRequest *struct{} `json:"pull_request"`
 }
 
 func (a apiIssue) issue() Issue {
-	i := Issue{Number: a.Number, Title: a.Title, Body: a.Body, Author: a.User.Login, State: a.State, URL: a.HTMLURL, Comments: a.Comments, Updated: a.UpdatedAt}
+	i := Issue{Number: a.Number, Title: a.Title, Body: a.Body, Author: a.User.Login, State: a.State, URL: a.HTMLURL, Comments: a.Comments,
+		Created: a.CreatedAt, Updated: a.UpdatedAt}
 	for _, l := range a.Labels {
 		i.Labels = append(i.Labels, l.Name)
 	}

@@ -39,12 +39,15 @@ type issueView struct {
 	URL       string `json:"url"`
 	Where     string `json:"where"`
 	Project   string `json:"project,omitempty"`
+	// Parent is the issue it is a part of.
+	Parent *boardRef `json:"parent,omitempty"`
 	// Creator is who opened the issue: its author on GitHub, its creator in Linear.
 	Creator       string     `json:"creator,omitempty"`
 	Assignee      string     `json:"assignee,omitempty"`
 	Labels        []string   `json:"labels,omitempty"`
 	Priority      int        `json:"priority,omitempty"`
 	PriorityLabel string     `json:"priority_label,omitempty"`
+	Created       *time.Time `json:"created,omitempty"`
 	Updated       time.Time  `json:"updated"`
 	Repo          string     `json:"repo,omitempty"`
 	Task          *issueTask `json:"task,omitempty"`
@@ -165,17 +168,14 @@ type openList struct {
 	repos          []string
 }
 
-// onTheBoard as whole has openIssues leave out what the board has no use for or already has: the bodies and the issues
-// of kamar's own.
+// onTheBoard as whole has openIssues leave out the issues of kamar's own, which the board already has. The bodies are whole:
+// the board gives only a few words of each.
 const onTheBoard = "\x00board"
 
 // openIssues are the issues of issueList, each source read with keep, without the tasks of those of GitHub and Linear.
 func (s *Server) openIssues(ctx context.Context, project, whole string, keep reader) openList {
 	body := func(ref, text string) string {
-		if whole == onTheBoard {
-			return ""
-		}
-		if whole != "" && strings.EqualFold(ref, strings.TrimSpace(whole)) {
+		if whole == onTheBoard || whole != "" && strings.EqualFold(ref, strings.TrimSpace(whole)) {
 			return text
 		}
 		return clip(text, issueBodyMost)
@@ -235,7 +235,7 @@ func (s *Server) openIssues(ctx context.Context, project, whole string, keep rea
 				ref := fmt.Sprintf("%s#%d", gr, i.Number)
 				out = append(out, issueView{Kind: kindGitHub, Ref: ref, Title: i.Title, Body: body(ref, i.Body),
 					State: i.State, URL: i.URL, Where: gr, Creator: i.Author, Assignee: strings.Join(i.Assignees, ", "),
-					Labels: i.Labels, Updated: i.Updated, Repo: names[rd.r.Source]})
+					Labels: i.Labels, Created: moment(i.Created), Updated: i.Updated, Repo: names[rd.r.Source]})
 			}
 		}
 		if failed > 0 && failed == tried {
@@ -318,9 +318,13 @@ func (s *Server) linearRepo(i linear.Issue, repos []config.Repo) *config.Repo {
 
 // linearView is an issue of Linear without its body and its repository.
 func linearView(i linear.Issue, cfg config.Config) issueView {
-	return issueView{Kind: kindLinear, Ref: i.Identifier, Title: i.Title, State: i.State, StateType: i.StateType, URL: i.URL, Where: i.Team, Project: i.Project, Creator: i.Creator,
-		Assignee: i.Assignee, Labels: i.Labels, Priority: i.Priority, PriorityLabel: i.PriorityLabel, Updated: i.Updated,
+	v := issueView{Kind: kindLinear, Ref: i.Identifier, Title: i.Title, State: i.State, StateType: i.StateType, URL: i.URL, Where: i.Team, Project: i.Project, Creator: i.Creator,
+		Assignee: i.Assignee, Labels: i.Labels, Priority: i.Priority, PriorityLabel: i.PriorityLabel, Created: moment(i.Created), Updated: i.Updated,
 		Handed: cfg.Linear.Label != "" && i.HasLabel(cfg.Linear.Label)}
+	if i.Parent != "" {
+		v.Parent = &boardRef{Issue: i.Parent, Title: i.ParentTitle}
+	}
+	return v
 }
 
 // takeIssue makes a task of an issue, on the repository the user picked or the one the issue belongs to: queued when

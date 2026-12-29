@@ -40,6 +40,9 @@ var bullet = regexp.MustCompile(`^(\s*)(?:[-*+•]|\d{1,3}[.)])\s+(.*)$`)
 // None when the task does not say.
 func donePoints(text string) []string { return pointsUnder(text, doneHeading) }
 
+// CountDone is how many points a text says have to be so for it to be done.
+func CountDone(text string) int { return len(donePoints(text)) }
+
 // pointsUnder are the points of the part of a task that heading starts: each item of its list at the outermost
 // level, with the items nested in it, or the whole part when it has no list. None when the task has no such part.
 func pointsUnder(text string, heading *regexp.Regexp) []string {
