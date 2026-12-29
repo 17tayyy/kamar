@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { GraphView, laidOf, type GraphNote } from "./graphView";
+import { GraphView, laidOf, shapeOf, type GraphNote } from "./graphView";
 
 afterEach(() => vi.useRealTimers());
 
@@ -8,7 +8,7 @@ const notes: GraphNote[] = ["a", "b", "c"].map((path) => ({ path, name: path, ti
 test("a graph that changes while it is laid out still shows once it is", () => {
   vi.useFakeTimers();
   const ready = vi.fn();
-  const view = new GraphView(document.createElement("canvas"), () => true, { ready, touched: () => {} });
+  const view = new GraphView(document.createElement("canvas"), () => true, ready);
   const slow = laidOf(notes, [[0, 1]]);
   // Each step takes longer than what is given to a turn, so it needs several.
   const step = slow.layout.step;
@@ -31,7 +31,11 @@ test("the room changing as a note opens does not cut the way to it short", () =>
   canvas.getContext = (() => pen) as never;
   let width = 800;
   canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width, height: 600 }) as DOMRect;
-  const view = new GraphView(canvas, () => false, { ready: () => {}, touched: () => {} });
+  const view = new GraphView(
+    canvas,
+    () => false,
+    () => {},
+  );
   const laid = laidOf(notes, [[0, 1]]);
   view.measure();
   view.show(laid);
@@ -100,14 +104,18 @@ test.each([
   pen.fillText = (s: string, x: number, y: number) => names.push({ x, y, w: s.length * 6 });
   canvas.getContext = (() => new Proxy(pen, { get: (all, what: string) => all[what] ?? (() => {}), set: () => true })) as never;
   canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width, height }) as DOMRect;
-  const view = new GraphView(canvas, () => true, { ready: () => {}, touched: () => {} });
+  const view = new GraphView(
+    canvas,
+    () => true,
+    () => {},
+  );
   view.measure();
-  const laid = laidOf(many, ties, view.wide());
+  const laid = laidOf(many, ties, shapeOf(width, height));
   laid.layout.settle();
   view.show(laid);
   vi.runAllTimers();
   view.draw(true);
-  expect(laid.heads.size).toBeGreaterThan(25);
+  expect(view.heads.size).toBeGreaterThan(25);
   expect(names.length).toBeGreaterThan(least);
   for (const a of names) expect(a.x - a.w / 2 >= 0 && a.x + a.w / 2 <= width).toBe(true);
   for (const a of names) for (const b of names) if (a !== b) expect(Math.abs(a.x - b.x) >= (a.w + b.w) / 2 || Math.abs(a.y - b.y) >= 11).toBe(true);
@@ -137,9 +145,13 @@ test("an open note with many links is looked at near enough to read them, and no
       },
     })) as never;
   canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 446, height: 840 }) as DOMRect;
-  const view = new GraphView(canvas, () => true, { ready: () => {}, touched: () => {} });
+  const view = new GraphView(
+    canvas,
+    () => true,
+    () => {},
+  );
   view.measure();
-  const laid = laidOf(many, ties, view.wide());
+  const laid = laidOf(many, ties, shapeOf(446, 840));
   laid.layout.settle();
   view.set({ shows: () => true, open: 100 });
   view.show(laid);
@@ -163,7 +175,11 @@ test("a few links to far notes do not take the look away from those that are nea
   const canvas = document.createElement("canvas");
   canvas.getContext = (() => new Proxy({}, { get: () => () => ({ width: 10 }), set: () => true })) as never;
   canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 446, height: 840 }) as DOMRect;
-  const view = new GraphView(canvas, () => true, { ready: () => {}, touched: () => {} });
+  const view = new GraphView(
+    canvas,
+    () => true,
+    () => {},
+  );
   view.measure();
   // The open note has five linked beside it and three in other groups.
   const nine: GraphNote[] = Array.from({ length: 9 }, (_, i) => ({ path: "f" + i, name: "f" + i, title: "", kind: "how" }));
@@ -189,9 +205,13 @@ test("what a search found says its name wherever there is room, however many are
   const pen: Record<string, unknown> = { clearRect: () => (names.length = 0), measureText: (s: string) => ({ width: s.length * 6 }), fillText: (s: string) => names.push(s) };
   canvas.getContext = (() => new Proxy(pen, { get: (all, what: string) => all[what] ?? (() => {}), set: () => true })) as never;
   canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 950, height: 840 }) as DOMRect;
-  const view = new GraphView(canvas, () => true, { ready: () => {}, touched: () => {} });
+  const view = new GraphView(
+    canvas,
+    () => true,
+    () => {},
+  );
   view.measure();
-  const laid = laidOf(many, ties, view.wide());
+  const laid = laidOf(many, ties, shapeOf(950, 840));
   laid.layout.settle();
   // Those of a subject answer best, and after them come others with no links.
   const loose = [700, 760, 820, 880, 940, 1000, 1060, 1120, 1180, 1240];
@@ -200,5 +220,85 @@ test("what a search found says its name wherever there is room, however many are
   vi.runAllTimers();
   view.draw(true);
   expect(loose.filter((i) => names.includes(many[i].name)).length).toBeGreaterThan(6);
+  view.end();
+});
+
+// drawing is a canvas of this size that keeps the names it is told to write.
+function drawing(width: number, height: number) {
+  const names: string[] = [];
+  const canvas = document.createElement("canvas");
+  const pen: Record<string, unknown> = { clearRect: () => (names.length = 0), measureText: (s: string) => ({ width: s.length * 6 }), fillText: (s: string) => names.push(s) };
+  canvas.getContext = (() => new Proxy(pen, { get: (all, what: string) => all[what] ?? (() => {}), set: () => true })) as never;
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width, height }) as DOMRect;
+  return { canvas, names };
+}
+
+test("a group whose main note is of a type that is off goes by the main one of those that show", () => {
+  vi.useFakeTimers();
+  const { canvas, names } = drawing(950, 840);
+  const view = new GraphView(
+    canvas,
+    () => true,
+    () => {},
+  );
+  view.measure();
+  const laid = laidOf(many, ties, shapeOf(950, 840));
+  laid.layout.settle();
+  view.show(laid);
+  vi.runAllTimers();
+  const groups = new Set([...view.heads].map((i) => laid.layout.group[i]));
+  // The main note of each subject goes, and with it those that named their group.
+  view.set({ shows: (i) => i % each !== 0, open: -1 });
+  view.draw(true);
+  expect([...view.heads].every((i) => i % each !== 0)).toBe(true);
+  expect(new Set([...view.heads].map((i) => laid.layout.group[i]))).toEqual(groups);
+  const said = new Set(names);
+  expect([...view.heads].filter((i) => said.has(many[i].name)).length).toBeGreaterThan(0.7 * view.heads.size);
+  view.end();
+});
+
+test("the graph takes the shape of the room it has: in one of another shape it is laid out anew, and in one alike it stays", () => {
+  const shape = (l: { x: Float64Array; y: Float64Array; near: Uint32Array }) => {
+    const its = many.flatMap((_, i) => (l.near[i] ? [i] : []));
+    const size = (at: Float64Array) => Math.max(...its.map((i) => at[i])) - Math.min(...its.map((i) => at[i]));
+    return size(l.x) / size(l.y);
+  };
+  const tall = laidOf(many, ties, shapeOf(430, 840));
+  tall.layout.settle();
+  expect(shape(tall.layout)).toBeLessThan(0.85);
+  const whole = laidOf(many, ties, shapeOf(1190, 840));
+  whole.layout.settle();
+  expect(shape(whole.layout)).toBeGreaterThan(1.15);
+  expect(laidOf(many, ties, shapeOf(1100, 840)).layout).toBe(whole.layout);
+});
+
+test("all of the graph is seen with a note open when asked, over what covers its foot", () => {
+  vi.useFakeTimers();
+  const { canvas } = drawing(600, 600);
+  const view = new GraphView(
+    canvas,
+    () => true,
+    () => {},
+  );
+  view.low = 100;
+  view.measure();
+  const laid = laidOf(notes, [
+    [0, 1],
+    [1, 2],
+  ]);
+  laid.layout.settle();
+  [-400, 0, 400].forEach((x, i) => (laid.layout.x[i] = x));
+  [-400, 0, 400].forEach((y, i) => (laid.layout.y[i] = y));
+  view.set({ shows: () => true, open: 0 });
+  view.show(laid);
+  vi.runAllTimers();
+  expect(view.under(300, 300, 1)).toBe(0);
+  view.aim(true, true);
+  // The middle note is in the middle of what is left over the foot.
+  expect(view.under(300, 250, 1)).toBe(1);
+  view.fit();
+  expect(view.under(300, 250, 1)).toBe(1);
+  view.aim();
+  expect(view.under(300, 300, 1)).toBe(0);
   view.end();
 });

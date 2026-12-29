@@ -234,11 +234,14 @@ test("the page comes whole with one request: the folders, folded, the types and 
   expect($("[data-graph]")!.dataset.graph).toBe("5");
   expect($("[data-graph-all]")).toBeNull();
   expect(all("[data-brain-kind]").map((b) => [b.getAttribute("aria-label"), b.getAttribute("aria-pressed")])).toEqual([
+    ["How it works: 1", "true"],
     ["Watch out: 4", "true"],
     ["Decisions: 2", "true"],
     ["How you like it: 2", "true"],
-    ["How it works: 1", "true"],
   ]);
+  // The types are over the graph, by their names, and the folders have only the search over them.
+  expect(all("[data-graph] [data-brain-kind]").map((b) => b.textContent)).toEqual(["How it works", "Watch out", "Decisions", "How you like it"]);
+  expect(all("[data-graph-zoom] button").map((b) => b.title)).toEqual(["Zoom in", "Zoom out", "Fit the graph"]);
   expect($("[data-brain-by]")!.getAttribute("aria-label")).toBe("Looked at by: Folders");
   expect($("[data-brain-health]")!.getAttribute("href")).toBe("/brain?view=health");
   expect($("[data-teach]")).not.toBeNull();
@@ -748,13 +751,11 @@ test("the graph draws a point for each note, larger the more links it has, and t
   expect(at()).toBe("/brain");
   const moved = [...last.dots].sort((a, b) => b.r - a.r)[0];
   expect([Math.round(moved.x - largest.x), Math.round(moved.y - largest.y)]).toEqual([60, 30]);
-  expect($("[data-graph-all]")).not.toBeNull();
   await click($('[aria-label="Zoom in"]'));
   await settle(30);
   expect([...last.dots].sort((a, b) => b.r - a.r)[0].r).toBeGreaterThan(moved.r);
-  await click($("[data-graph-all]"));
+  await click($('[aria-label="Fit the graph"]'));
   await settle(30);
-  expect($("[data-graph-all]")).toBeNull();
   await pointer("pointerdown", largest.x, largest.y);
   await pointer("pointerup", largest.x, largest.y);
   expect(at()).toBe("/brain?work=note:" + limit.path);

@@ -3,8 +3,9 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode
 import { cardAsked, kindOf, nameOf, type BrainVault, type Kind } from "~/data/brainPage";
 import { t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
-import { GraphView, laidOf } from "./graphView";
-import { focus, iconButton, rise, smallButton } from "./look";
+import { usePhone } from "~/work/phone";
+import { GraphView, laidOf, shapeOf } from "./graphView";
+import { focus, iconButton, rise } from "./look";
 
 interface Props {
   vault: BrainVault;
@@ -14,8 +15,7 @@ interface Props {
   found?: string[];
   open?: string;
   openNote: (path: string) => void;
-  // whole goes back to all of the graph, with no note open.
-  whole: () => void;
+  // children go over its foot, at the left.
   children?: ReactNode;
 }
 
@@ -23,12 +23,29 @@ const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // BrainGraph is the brain as a graph, on a canvas: each note a point of the color of its type, larger the more links it
 // has. It is dragged, brought nearer and farther, and a note pressed opens. Who cannot see it has the same in the folders.
-export function BrainGraph({ vault, only, about, found, open, openNote, whole, children }: Props) {
+export function BrainGraph({ vault, only, about, found, open, openNote, children }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const view = useRef<GraphView>(undefined);
   const [ready, setReady] = useState(false);
-  const [touched, setTouched] = useState(false);
   const [over, setOver] = useState(-1);
+  const phone = usePhone();
+  const foot = useRef<HTMLDivElement>(null);
+  // It is laid out for all the room the folders leave, also beside a note, so that it is right once the note closes.
+  const wide = () => {
+    const room = canvas.current!.closest("[data-graph-side]")?.parentElement;
+    const folders = phone ? 0 : (room?.querySelector<HTMLElement>("[data-vault-side]")?.offsetWidth ?? 0);
+    return shapeOf((room?.clientWidth ?? 0) - folders, (room?.clientHeight ?? 0) - (foot.current?.offsetHeight ?? 0));
+  };
+  // turned counts the times the room took another shape.
+  const [turned, setTurned] = useState(0);
+  const resized = useRef(() => {});
+  resized.current = () => {
+    const now = view.current!;
+    now.low = foot.current?.offsetHeight ?? 0;
+    now.measure();
+    now.fit();
+    if (!now.suits(wide())) setTurned((n) => n + 1);
+  };
   const notes = useMemo(() => vault.items.map((x) => ({ path: x.path, name: nameOf(x), title: x.title, kind: kindOf(x.kind), folder: x.in[0] })), [vault]);
   const places = useMemo(() => new Map(notes.map((n, i) => [n.path, i])), [notes]);
   const at = places.get(open ?? "") ?? -1;
@@ -41,17 +58,11 @@ export function BrainGraph({ vault, only, about, found, open, openNote, whole, c
 
   useEffect(() => {
     const el = canvas.current!;
-    const now = new GraphView(el, calm, { ready: () => setReady(true), touched: () => setTouched(true) });
+    const now = new GraphView(el, calm, () => setReady(true));
     view.current = now;
     const theme = new MutationObserver(() => now.paint());
     theme.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-    const sizes =
-      typeof ResizeObserver === "undefined"
-        ? undefined
-        : new ResizeObserver(() => {
-            now.measure();
-            now.fit();
-          });
+    const sizes = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => resized.current());
     sizes?.observe(el);
     // The page may not scroll or grow with the wheel over the graph, which React's own listener could not stop.
     const wheel = (e: WheelEvent) => {
@@ -68,16 +79,17 @@ export function BrainGraph({ vault, only, about, found, open, openNote, whole, c
     };
   }, []);
   useEffect(() => {
-    view.current!.set(look);
-    view.current!.measure();
-    view.current!.show(laidOf(notes, vault.links, view.current!.wide()));
-  }, [look, notes, vault.links]);
+    const now = view.current!;
+    now.low = foot.current?.offsetHeight ?? 0;
+    now.set(look);
+    now.measure();
+    now.show(laidOf(notes, vault.links, wide()));
+  }, [look, notes, vault.links, turned]);
   // Another note, or none, moves what is looked at: from where it was to the note, in the room there is now.
   const aimed = useRef(at);
   useEffect(() => {
     if (aimed.current === at) return;
     aimed.current = at;
-    setTouched(false);
     view.current!.aim();
   }, [at]);
 
@@ -119,12 +131,11 @@ export function BrainGraph({ vault, only, about, found, open, openNote, whole, c
     const i = view.current!.under(...point(e), e.pointerType === "touch" ? 16 : 6);
     if (i >= 0) openNote(notes[i].path);
   };
-  const back = () => {
-    setTouched(false);
-    whole();
-    if (at < 0) view.current!.aim();
-  };
-  const button = cn(iconButton, "border border-app-line bg-app-card phone:size-app-touch", focus);
+  const buttons = [
+    { icon: Plus, name: t("knows.graph.nearer"), press: () => view.current!.zoom(1.35) },
+    { icon: Minus, name: t("knows.graph.farther"), press: () => view.current!.zoom(1 / 1.35) },
+    { icon: Maximize, name: t("knows.graph.fit"), press: () => view.current!.aim(true, true) },
+  ];
   return (
     <section aria-label={t("knows.graph")} className="absolute inset-0 overflow-hidden" data-graph={look.n}>
       <canvas
@@ -142,22 +153,19 @@ export function BrainGraph({ vault, only, about, found, open, openNote, whole, c
         role="img"
         title={notes[over]?.title}
       />
-      {children && <div className="absolute inset-x-4 top-1 rounded-app-row bg-app-bg">{children}</div>}
-      {(at >= 0 || touched) && (
-        <button className={cn(smallButton, "absolute start-3 top-3 phone:top-14", rise, focus)} data-graph-all="" onClick={back} type="button">
-          <Maximize aria-hidden="true" />
-          {t("knows.graph.all")}
-        </button>
-      )}
       {!look.n && <p className="absolute inset-x-6 top-1/2 text-center text-app-mut">{t("knows.graph.none")}</p>}
-      <div className="absolute end-3 bottom-3 flex flex-col gap-1">
-        <button aria-label={t("knows.graph.nearer")} className={button} onClick={() => view.current!.zoom(1.35)} title={t("knows.graph.nearer")} type="button">
-          <Plus />
-        </button>
-        <button aria-label={t("knows.graph.farther")} className={button} onClick={() => view.current!.zoom(1 / 1.35)} title={t("knows.graph.farther")} type="button">
-          <Minus />
-        </button>
+      <div className="absolute end-3 top-3 flex flex-col rounded-app-row border border-app-line bg-app-card" data-graph-zoom="">
+        {buttons.map(({ icon: Icon, name, press }) => (
+          <button aria-label={name} className={cn(iconButton, "phone:size-app-touch", focus)} key={name} onClick={press} title={name} type="button">
+            <Icon aria-hidden="true" />
+          </button>
+        ))}
       </div>
+      {children && (
+        <div className="pointer-events-none absolute start-3.5 end-3.5 bottom-0 pb-3 *:pointer-events-auto" ref={foot}>
+          {children}
+        </div>
+      )}
     </section>
   );
 }

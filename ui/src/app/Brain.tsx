@@ -1,4 +1,4 @@
-import { ArrowDownWideNarrow, Bot, Check, ChevronDown, ChevronRight, Plus, Search, User, Waypoints } from "lucide-react";
+import { ArrowDownWideNarrow, Bot, Check, ChevronDown, ChevronRight, Maximize, Plus, Search, User, Waypoints } from "lucide-react";
 import { closeMenu, openMenu } from "~/components/work/ContextMenu";
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { often } from "~/data/api";
@@ -121,30 +121,36 @@ const kindsSay = (of: BrainCard["kinds"]) =>
     .map((k) => `${t(`knows.${k}`)}: ${countOf(of, k)}`)
     .join("\n");
 
+// The order the types have over the graph.
+const inGraph = ["how", "pitfall", "decision", "preference"] as const satisfies (typeof kinds)[number][];
+
 // Kinds turns on and off the notes of each type, in the folders and in the graph. With all of them off they are all back.
-function Kinds({ ask, of }: { ask: BrainAsk; of: BrainCard["kinds"] }) {
+// Over the graph each has its name, and over the folders, where there is no graph, how many it has.
+function Kinds({ ask, of, named }: { ask: BrainAsk; of: BrainCard["kinds"]; named?: boolean }) {
   const on = ask.only ?? [...kinds];
   const turn = (k: (typeof kinds)[number]) => go({ ...ask, only: kinds.filter((x) => (x === k ? !on.includes(x) : on.includes(x))) });
   return (
-    <div aria-label={t("knows.filters")} className="flex gap-1" role="group">
-      {kinds.map((k) => {
+    <div aria-label={t("knows.filters")} className={cn("flex gap-1", named && "w-fit flex-wrap")} role="group">
+      {(named ? inGraph : kinds).map((k) => {
         const { icon: Icon, color } = kindLook[k];
+        const says = `${t(`knows.${k}`)}: ${countOf(of, k)}`;
         return (
           <button
-            aria-label={`${t(`knows.${k}`)}: ${countOf(of, k)}`}
+            aria-label={says}
             aria-pressed={on.includes(k)}
             className={cn(
-              "flex h-6.5 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.25 rounded-app-badge border border-app-line font-medium text-app-fg2 text-app-xs tabular-nums hover:bg-app-hov aria-[pressed=false]:border-transparent aria-[pressed=false]:opacity-42 phone:h-app-touch phone:text-app-sm",
+              "flex h-6.5 min-w-0 cursor-pointer items-center justify-center gap-1.25 rounded-app-badge border border-app-line bg-app-card font-medium text-app-fg2 text-app-xs tabular-nums hover:bg-app-hov phone:h-app-touch phone:text-app-sm",
+              named ? "px-2 aria-[pressed=false]:*:opacity-42" : "flex-1 aria-[pressed=false]:border-transparent aria-[pressed=false]:opacity-42",
               focus,
             )}
             data-brain-kind={k}
             key={k}
             onClick={() => turn(k)}
-            title={t(`knows.${k}`)}
+            title={says}
             type="button"
           >
             <Icon aria-hidden="true" className={cn("size-3.5 shrink-0", color)} />
-            {countOf(of, k)}
+            <span>{named ? t(`knows.${k}`) : countOf(of, k)}</span>
           </button>
         );
       })}
@@ -437,8 +443,8 @@ const Learns = () => (
   </>
 );
 
-// BrainTop is the button to teach it something, at the right of the title, and where there is no room for the graph, the
-// one that opens it.
+// BrainTop is the button to teach it something, at the right of the title, with a note open the one that goes back to the
+// whole graph, and where there is no room for the graph, the one that opens it.
 export function BrainTop() {
   const phone = usePhone();
   const medium = useMedium();
@@ -448,6 +454,17 @@ export function BrainTop() {
   const hides = askOf(address).view !== "health" && (phone || (medium && (taken || !!query("work"))));
   return (
     <span className="ms-auto flex shrink-0 items-center gap-1">
+      {!phone && !!query("work") && askOf(address).view !== "health" && (
+        <button
+          className={cn(plainButton, "h-7 shrink-0 border-transparent bg-transparent px-2.5 text-app", focus)}
+          data-graph-all=""
+          onClick={() => navigate(brainAddress(askOf(address)))}
+          type="button"
+        >
+          <Maximize aria-hidden="true" />
+          {t("knows.graph.all")}
+        </button>
+      )}
       {hides && (
         <button
           aria-label={t(over ? "knows.graph.hide" : "knows.graph.show")}
@@ -521,7 +538,8 @@ export function BrainPage({ data, frame }: { data: BrainData | BrainVault; frame
             <Words q={ask.q} />
             <LookedAt ask={ask} />
           </div>
-          {!none && says && <Kinds ask={ask} of={says.kinds} />}
+          {/* The graph has them. Where it is not seen, they are here on a phone, and elsewhere once one is off. */}
+          {hidden && !none && says && (phone || ask.only) && <Kinds ask={ask} of={says.kinds} />}
           {!project && (list || !!ask.about) && !!(vault ?? says)?.cards.length && <Where ask={ask} cards={(vault ?? says)!.cards} />}
           {!!own?.about?.length && (
             <p className="flex items-center gap-2 px-1 text-app-mut text-app-sm" data-own="">
@@ -622,11 +640,9 @@ export function BrainPage({ data, frame }: { data: BrainData | BrainVault; frame
               if (!phone) showGraph(false);
               navigate(rowAddress({ path }, address));
             }}
-            // Going back to all of it leaves the note.
-            whole={() => work && navigate(brainAddress(ask))}
             vault={vault}
           >
-            {phone && <Kinds ask={ask} of={vault.kinds} />}
+            <Kinds ask={ask} named of={(says ?? vault).kinds} />
           </BrainGraph>
         )}
       </div>

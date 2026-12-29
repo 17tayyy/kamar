@@ -26,9 +26,9 @@ interface Laid {
   links: [number, number][];
   layout: Layout;
   beside: number[][];
-  // ranked are the linked notes in the order they get their name: the most linked of each group, and then of all.
-  ranked: number[];
-  heads: Set<number>;
+  // most are the linked notes, the most linked first, and wide the shape of the room they were laid out for.
+  most: number[];
+  wide: number;
   done: boolean;
 }
 
@@ -38,14 +38,17 @@ const kindsDrawn = Object.keys(tokens) as Kind[];
 // The last graph laid out: coming back to the page finds it as it was, and a note more only makes room for itself.
 let last: Laid | undefined;
 
-// laidOf lays the notes out for a room this many times wider than high.
+// alike says whether what is laid out for a room of one shape goes well in one of the other.
+const alike = (a: number, b: number) => Math.abs(Math.log(a / b)) < 0.3;
+
+// shapeOf is how many times wider than high a room is, within what a graph can take the shape of.
+export const shapeOf = (w: number, h: number) => (w > 0 && h > 0 ? Math.min(1.8, Math.max(0.55, w / h)) : 1);
+
+// laidOf lays the notes out for a room this many times wider than high, all of them anew in one of another shape.
 export function laidOf(notes: GraphNote[], links: [number, number][], wide = 1): Laid {
   const key = notes.map((n) => n.path).join("\n") + "\n" + links.join(" ");
-  if (last?.key === key) {
-    last = { ...last, notes };
-    return last;
-  }
-  const was = last;
+  const was = last && alike(last.wide, wide) ? last : undefined;
+  if (was?.key === key) return (last = { ...was, notes });
   const at = new Map(was?.notes.map((n, i) => [n.path, i]));
   const layout = layoutOf(notes.length, links, {
     from: (i) => {
@@ -61,11 +64,7 @@ export function laidOf(notes: GraphNote[], links: [number, number][], wide = 1):
     beside[b].push(a);
   }
   const most = notes.flatMap((_, i) => (layout.near[i] ? [i] : [])).sort((a, b) => layout.near[b] - layout.near[a]);
-  const of = new Map<number, number>();
-  for (const i of most) if (!of.has(layout.group[i])) of.set(layout.group[i], i);
-  const heads = new Set([...of].sort(([a], [b]) => a - b).map(([, i]) => i));
-  last = { key, notes, links, layout, beside, ranked: [...new Set([...heads, ...most])], heads, done: false };
-  return last;
+  return (last = { key, notes, links, layout, beside, most, wide, done: false });
 }
 
 const radius = (near: number) => 2.7 + 1.45 * Math.sqrt(near);
@@ -83,6 +82,12 @@ export class GraphView {
   // said is how each name is written in the room there is, and how wide.
   private said = new Map<string, { text: string; w: number }>();
   private timer = 0;
+  // heads are the notes that name their group, the most linked of those that show, and ranked the order names are said in.
+  heads = new Set<number>();
+  private ranked: number[] = [];
+  // all says that it looks at the whole graph, and low how much of the room is covered at its foot.
+  private all = true;
+  low = 0;
   // shown says it has drawn a graph: one that changes while it is laid out is still the first.
   private shown = false;
   // touched says the user moved it, and it stays where they left it.
@@ -91,7 +96,7 @@ export class GraphView {
   constructor(
     private canvas: HTMLCanvasElement,
     private still: () => boolean,
-    private told: { ready: () => void; touched: () => void },
+    private ready: () => void,
   ) {
     this.paint();
   }
@@ -109,7 +114,10 @@ export class GraphView {
   // show has it draw these notes, once they are laid out: a few milliseconds at a time, so that the page never waits.
   show(laid: Laid) {
     if (this.laid === laid) return;
+    // Where the user was looking is nowhere once all is laid out for another shape.
+    if (!this.suits(laid.wide)) this.touched = false;
     this.laid = laid;
+    this.rank();
     this.hover = -1;
     window.clearTimeout(this.timer);
     const go = () => {
@@ -121,7 +129,7 @@ export class GraphView {
       }
       const first = !this.shown;
       this.shown = true;
-      if (first) this.told.ready();
+      if (first) this.ready();
       if (!this.touched) this.aim(!first);
       this.draw();
     };
@@ -130,7 +138,22 @@ export class GraphView {
 
   set(look: GraphLook) {
     this.look = look;
+    this.rank();
     this.draw();
+  }
+
+  private rank() {
+    const { most, layout } = this.laid ?? { most: [] };
+    const shown = most.filter((i) => this.look.shows(i));
+    const of = new Map<number, number>();
+    for (const i of shown) if (!of.has(layout!.group[i])) of.set(layout!.group[i], i);
+    this.heads = new Set([...of].sort(([a], [b]) => a - b).map(([, i]) => i));
+    this.ranked = [...new Set([...this.heads, ...shown])];
+  }
+
+  // suits says whether what it has was laid out for a room of about this shape.
+  suits(wide: number) {
+    return !this.laid || alike(this.laid.wide, wide);
   }
 
   // measure takes the room the canvas has now. What is drawn stays where it was on the screen.
@@ -151,20 +174,16 @@ export class GraphView {
     this.draw(true);
   }
 
-  // wide is how many times wider than high the room is, within what a graph can take the shape of.
-  wide() {
-    return this.box.w ? Math.min(1.8, Math.max(0.55, this.box.w / this.box.h)) : 1;
-  }
-
-  // aim looks at the open note with those linked to it or, with none open, at all of the graph.
-  aim(glides = true) {
+  // aim looks at the open note with those linked to it or, with none open or when asked, at all of the graph.
+  aim(glides = true, all = this.look.open < 0) {
     this.touched = false;
+    this.all = all;
     const { laid, box } = this;
     if (!laid?.done || !box.w) return;
     const { x, y } = laid.layout;
     const open = this.look.open;
     let to: { x: number; y: number; k: number };
-    if (open >= 0) {
+    if (!all) {
       // Those of its group are near. Those of others may be far, and would leave the near ones too small to read.
       const all = laid.beside[open].map((i) => Math.hypot(x[i] - x[open], y[i] - y[open])).sort((a, b) => a - b);
       const far = all[all.length >> 1] ?? 0;
@@ -176,9 +195,9 @@ export class GraphView {
         [l, r, t, b] = [Math.min(l, x[i]), Math.max(r, x[i]), Math.min(t, y[i]), Math.max(b, y[i])];
       }
       if (l > r) return;
-      to = { x: (l + r) / 2, y: (t + b) / 2, k: Math.min(1.7, (box.w - 48) / (r - l + 30), (box.h - 48) / (b - t + 30)) };
+      const k = Math.max(least, Math.min(1.7, (box.w - 48) / (r - l + 30), (box.h - this.low - 48) / (b - t + 30)));
+      to = { x: (l + r) / 2, y: (t + b) / 2 + this.low / 2 / k, k };
     }
-    to.k = Math.max(least, to.k);
     if (glides && !this.still()) this.gliding = { from: { ...this.at }, to, since: performance.now() };
     else [this.at, this.gliding] = [to, undefined];
     this.draw();
@@ -186,15 +205,12 @@ export class GraphView {
 
   // fit looks at the same in the room there is now. On its way to a note that has just opened, it goes on gliding.
   fit() {
-    if (!this.touched) this.aim(!!this.gliding);
+    if (!this.touched) this.aim(!!this.gliding, this.all);
   }
 
   private moved() {
     this.gliding = undefined;
-    if (!this.touched) {
-      this.touched = true;
-      this.told.touched();
-    }
+    this.touched = true;
     this.draw();
   }
 
@@ -326,7 +342,7 @@ export class GraphView {
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
     ctx.lineJoin = "round";
-    const drawn = (lit ? [...lit] : laid.ranked).filter((i) => look.shows(i) && seen(i));
+    const drawn = (lit ? [...lit].filter(look.shows) : this.ranked).filter(seen);
     const [dotX, dotY] = [Float64Array.from(drawn, px), Float64Array.from(drawn, py)];
     const hides = (l: number, t: number, w: number) => {
       let n = 0;
@@ -343,7 +359,7 @@ export class GraphView {
       const under = py(i) + this.size(i) + 3;
       const spots = [under, py(i) - this.size(i) - 16].filter(free).map((top) => ({ top, hidden: hides(left, top, w + 6) }));
       const best = spots.sort((a, b) => a.hidden - b.hidden)[0];
-      if (!best || (best.hidden && i !== center && (lit || !laid.heads.has(i)))) continue;
+      if (!best || (best.hidden && i !== center && (lit || !this.heads.has(i)))) continue;
       taken.push([left, best.top, left + w + 6, best.top + 14]);
       ctx.globalAlpha = 1;
       ctx.lineWidth = 4;
