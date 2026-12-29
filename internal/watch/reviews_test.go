@@ -429,6 +429,9 @@ func TestAReviewAskedByHandSkipsTheWaitAndTheDaysMost(t *testing.T) {
 		if err := ask(); err != nil {
 			t.Fatal(err)
 		}
+		if v := w.want(8, ReviewQueued, ""); !v.Asked || v.Until != nil {
+			t.Errorf("just asked, its review is %+v", v)
+		}
 		w.pass(time.Second)
 		w.want(8, ReviewQueued, "")
 		w.done(factory.PullMerge)

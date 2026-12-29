@@ -591,7 +591,7 @@ func ReviewOf(s *store.Store, p store.Pull) (*ReviewNow, error) {
 		if t, err := s.Glance(v.Task); err == nil && t.State == store.Running {
 			v.State, v.Reason, v.Why, v.Until = ReviewRunning, "", "", nil
 		} else if v.State != NotReviewed {
-			v.State = ReviewQueued
+			v.State, v.Reason, v.Why, v.Until = ReviewQueued, "", "", nil
 		}
 	case !p.Pull.Open():
 		// Nobody reviews it any more: what there is, is how it was.
@@ -602,10 +602,13 @@ func ReviewOf(s *store.Store, p store.Pull) (*ReviewNow, error) {
 		v.Until = nil
 	case v.Current && !v.Asked:
 		v.State, v.Reason, v.Why, v.Until = ReviewedNow, "", "", nil
+	case v.Asked && v.Reason != NoPlan && v.Reason != NoComputer:
+		// Asked by hand it skips every other wait: it starts on the watcher's next pass.
+		v.State, v.Reason, v.Why, v.Until = ReviewQueued, "", "", nil
 	case v.State == "" || v.State == ReviewedNow || kept.SHA != p.Pull.HeadSHA || kept.Base != p.Pull.Base:
 		// It changed since the watcher last looked, which has it wait for its commits to stop.
 		v.State, v.Reason, v.Why, v.Until = ReviewWaitsCommits, "", "", nil
-		if v.Asked || kept.State == ReviewRunning {
+		if kept.State == ReviewRunning {
 			v.State = ReviewQueued
 		}
 	}
