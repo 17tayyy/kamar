@@ -32,10 +32,11 @@ change, says which goes first, and if a task it goes after fails or is cancelled
 kamar tells you. `kamar add --start auto --after <id>` makes one, and `kamar start-mode <id>` changes one
 already in the backlog, and `kamar edit <id> --task` what it asks.
 
-`kamar start <id>` starts one, `kamar add` queues a task at once, `kamar tasks` and `kamar task <id>` show how
-they went, and `kamar cancel <id>` drops one or stops it while it runs, with `--reason` saying why. With
-`kamar add --report`, or `report` in `add_task`, a task ends with its agent's report and not with a change, as
-those of a scheduled task of report do.
+`kamar start <id>` starts one, and `kamar unqueue <id>`, or `unqueue_task` in Claude Code, puts one that is
+queued and has not started back in the backlog, first, to start by hand and with the id it had. `kamar add`
+queues a task at once, `kamar tasks` and `kamar task <id>` show how they went, and `kamar cancel <id>` drops one
+or stops it while it runs, with `--reason` saying why. With `kamar add --report`, or `report` in `add_task`, a
+task ends with its agent's report and not with a change, as those of a scheduled task of report do.
 
 Every stopped task keeps who stopped it, when and why, kamar too when it stops one on its own.
 

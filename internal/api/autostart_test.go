@@ -65,3 +65,20 @@ func TestTheFactorySwitchIsASetting(t *testing.T) {
 		t.Fatalf("a fallback kamar does not know: %d %s", code, body)
 	}
 }
+
+func TestAQueuedTaskIsPutBackInTheBacklog(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Use the pager"})
+	if code, body := k.do("POST", "/api/tasks/"+task.ID+"/unqueue", "{}"); code != 200 || !strings.Contains(body, `"state":"backlog"`) || !strings.Contains(body, `"start":"manual"`) {
+		t.Fatalf("putting it back: %d %s", code, body)
+	}
+	k.s.Store.Begin(task.ID, "")
+	k.s.Store.Start(task.ID)
+	if code, body := k.do("POST", "/api/tasks/"+task.ID+"/unqueue", "{}"); code != 409 || !strings.Contains(body, "has already started: to stop it, cancel it") {
+		t.Fatalf("one that runs: %d %s", code, body)
+	}
+	if code, body := k.do("POST", "/api/tasks/nope/unqueue", "{}"); code != 404 {
+		t.Fatalf("no task: %d %s", code, body)
+	}
+}

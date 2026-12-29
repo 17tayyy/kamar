@@ -43,6 +43,7 @@ const TASK_TOOLS = new Set([
   'cancel_task',
   'edit_task',
   'set_start',
+  'unqueue_task',
   'set_machine',
   'publish_task',
 ])
