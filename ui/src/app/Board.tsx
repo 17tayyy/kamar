@@ -1,45 +1,35 @@
-import { ArrowRight, ListChecks, Plus, SquareKanban, TriangleAlert } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { Board, Column, Placed } from "~/data/board";
-import { cardsOf, goesIn, ofProject, waitsFor } from "~/data/board";
+import { ArrowRight, ChevronDown, ListChecks, Plus, SquareKanban, TriangleAlert } from "lucide-react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
+import { groups, ofProject, shownIn, type Board, type Group, type Placed } from "~/data/board";
 import type { FrameData } from "~/data/frame";
 import { t, tn } from "~/i18n";
-import { boardViewKey, projectKey, store, useStored } from "~/lib/stored";
+import { boardShutKey, boardViewKey, projectKey, store, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
 import { link } from "~/router";
 import { usePhone } from "~/work/phone";
-import { Card, type Drag, type Setting } from "./BoardCard";
-import { BoardRow } from "./BoardRow";
+import { Card, keyOf, type Drag, type Setting } from "./BoardCard";
+import { BoardRow, hasRef } from "./BoardRow";
 import { startIssue } from "./boardActions";
-import { focus, iconButton, reviewLink } from "./look";
+import { focus, glide, iconButton, touchButton } from "./look";
 import { note, type Noting } from "./noting";
 import { ideaToIssue } from "./ownActions";
+import { Pill } from "./Pill";
 import { StateIcon, type Standing } from "./StateIcon";
-import { firstWait } from "./beside";
 
-const columns: Column[] = ["ideas", "issues", "working", "waiting", "ended"];
-const headed: Record<Column, Standing> = {
+// Side by side they go as the work does, from an idea to its end.
+const columns: Group[] = ["ideas", "issues", "working", "ended"];
+const headed: Record<Group, Standing> = {
   ideas: { state: "idea", place: "ideas" },
   issues: { state: "issue", place: "issues" },
   working: { state: "running", place: "running", phase: "gates" },
-  waiting: { state: "review", place: "waiting" },
   ended: { state: "production", place: "done" },
 };
 
-// A task may wait twice, as with a question and with its pull request: what waits has a key of its own.
-const keyOf = ({ card }: Placed) =>
-  ("key" in card && card.key) ||
-  ("from" in card && card.id) ||
-  card.task ||
-  ("issue" in card && card.issue && ("kind" in card ? card.kind + " " : "") + card.issue) ||
-  ("pull" in card && String(card.pull)) ||
-  String(card.title);
-// isUnder says a card goes at the end of its column, under a heading: a task in the queue, and a pull request that goes in on
-// its own, which waits for nobody.
-const isUnder = (p: Placed) => (p.column === "working" && p.card.state === "queued") || (p.column === "waiting" && goesIn(p.card));
+const nameOf = (group: Group) => t(group === "ended" ? "board.today" : `board.${group}`);
 
-// What a long column draws at first, and what each step adds before its end is in sight.
-const step = 40;
+// What a long list draws at first, and what each step adds before its end is in sight.
+const step = 60;
 const near = 900;
 
 // useGrowing says how many of the things of a list to draw: more as the user goes down it.
@@ -65,47 +55,81 @@ function useSetting(frame: FrameData, phone: boolean, { ideas, issues }: Board):
   return useMemo(() => ({ frame, places: frame.projects.map((p) => p.name), phone, next: [ideas[0], issues[0]] }), [frame, phone, ideas, issues]);
 }
 
-function counts(board: Board) {
-  return {
-    ideas: board.ideas.length,
-    issues: board.issues.length,
-    working: board.working.filter((w) => w.state !== "queued").length,
-    waiting: waitsFor(board).length,
-    ended: board.ended.length,
+// The board is a list unless this device has it in columns.
+const inColumns = "columns";
+
+// morph has the board pass from one view to the other with each card in sight going to its place there, where the browser
+// can. They have their names only while they go.
+function morph(change: () => void) {
+  if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return change();
+  const cards = () => [...document.querySelectorAll<HTMLElement>("[data-board] [data-card]")];
+  const name = () => {
+    const taken = new Set<string>();
+    for (const el of cards()) {
+      const { top, bottom } = el.getBoundingClientRect();
+      const its = "card-" + (el.dataset.card || "").replace(/[^\w-]/g, "_");
+      if (bottom < 0 || top > innerHeight || taken.has(its)) continue;
+      taken.add(its);
+      el.style.viewTransitionName = its;
+    }
   };
+  name();
+  const going = document.startViewTransition(() => {
+    flushSync(change);
+    name();
+  });
+  void going.finished.finally(() => cards().forEach((el) => el.style.removeProperty("view-transition-name")));
 }
 
 // BoardTop is what the header says of the board, and how to see it.
 export function BoardTop({ data }: { data: Board }) {
+  const phone = usePhone();
   const project = useStored(projectKey);
-  const list = useStored(boardViewKey) === "list";
-  const { working, waiting } = counts(ofProject(data, project));
-  const waits = waiting ? tn("board.waits", waiting) : t("board.none.waiting");
+  const cols = useStored(boardViewKey) === inColumns;
+  const { working } = ofProject(data, project);
+  const queued = working.filter((w) => w.state === "queued").length;
+  const running = working.length - queued;
   const views = [
-    { on: !list, to: "", label: t("board.columns"), icon: SquareKanban },
-    { on: list, to: "list", label: t("board.list"), icon: ListChecks },
+    { on: !cols, to: "", label: t("board.list"), icon: ListChecks },
+    { on: cols, to: inColumns, label: t("board.columns"), icon: SquareKanban },
   ];
+  if (phone) {
+    const other = views.find((v) => !v.on)!;
+    return (
+      <button
+        aria-label={other.label}
+        className={cn(touchButton, focus)}
+        data-board-view={other.to || "list"}
+        onClick={() => morph(() => store(boardViewKey, other.to))}
+        type="button"
+      >
+        <other.icon />
+      </button>
+    );
+  }
+  const says = [running && t("frame.running", { n: running }), queued && t("board.inQueue", { n: queued })].filter(Boolean).join(" · ");
   return (
     <>
       <span className="min-w-0 truncate text-app-mut text-app-sm" data-slot="board-summary">
-        {working ? t("board.summary", { n: working, waits: waiting ? waits : waits.toLowerCase() }) : waits}
+        {says || t("board.none.working")}
       </span>
       <span className="flex-1" />
-      <span aria-label={t("board.view")} className="flex shrink-0 gap-px rounded-app-row bg-app-soft p-0.5" role="group">
+      <span aria-label={t("board.view")} className="relative isolate flex shrink-0 gap-px rounded-app-row bg-app-soft p-0.5" role="group">
+        <Pill at={cols ? inColumns : ""} className="-z-1 rounded-app-badge bg-app-card shadow-app ring-1 ring-app-line" of="[aria-pressed=true]" />
         {views.map((v) => (
           <button
-            aria-label={v.label}
             aria-pressed={v.on}
             className={cn(
-              "grid h-6 w-7 cursor-pointer place-items-center rounded-app-badge text-app-mut hover:text-app-fg aria-pressed:bg-app-card aria-pressed:text-app-fg aria-pressed:shadow-app [&>svg]:size-3.75",
+              "flex h-6 cursor-pointer items-center gap-1.5 rounded-app-badge px-2.25 font-medium text-app-mut text-app-sm hover:text-app-fg aria-pressed:text-app-fg [&>svg]:size-3.5",
               focus,
             )}
+            data-board-view={v.to || "list"}
             key={v.label}
-            onClick={() => store(boardViewKey, v.to)}
-            title={v.label}
+            onClick={() => v.on || morph(() => store(boardViewKey, v.to))}
             type="button"
           >
             <v.icon />
+            {v.label}
           </button>
         ))}
       </span>
@@ -113,15 +137,14 @@ export function BoardTop({ data }: { data: Board }) {
   );
 }
 
-// BoardPage is the board: its columns side by side, one at a time on a phone, or the same as a list.
+// BoardPage is the board: a line for each work, in its group, or the groups side by side.
 export function BoardPage({ data, frame }: { data: Board; frame: FrameData }) {
   const project = useStored(projectKey);
-  const list = useStored(boardViewKey) === "list";
+  const cols = useStored(boardViewKey) === inColumns;
   const phone = usePhone();
   const board = useMemo(() => ofProject(data, project), [data, project]);
   const setting = useSetting(frame, phone, data);
-  if (phone) return <PhoneColumns board={board} setting={setting} />;
-  return list ? <Listed board={board} setting={setting} /> : <Columns board={board} setting={setting} />;
+  return cols ? <Columns board={board} setting={setting} /> : <Listed board={board} setting={setting} />;
 }
 
 interface Whole {
@@ -139,27 +162,30 @@ function Columns({ board, setting }: Whole) {
       setOver(false);
     },
   };
-  const n = counts(board);
   return (
-    <div className="flex min-h-0 flex-1 gap-0.5 overflow-x-auto overflow-y-hidden px-2 pt-1.5" data-board="columns">
-      {columns.map((column) => {
+    <div
+      className="flex min-h-0 flex-1 gap-1 overflow-x-auto overflow-y-hidden px-2.5 pt-1.5 phone:snap-x phone:snap-mandatory phone:scroll-px-4 phone:px-4 phone:[scrollbar-width:none]"
+      data-board="columns"
+    >
+      {columns.map((group) => {
         // One that goes after another is taken here too, to say why it does not start.
         const drop =
-          dragged?.column === "ideas" && column === "issues"
+          dragged?.column === "ideas" && group === "issues"
             ? () => ideaToIssue(dragged.card, setting.frame.projects)
-            : dragged?.column === "issues" && column === "working"
+            : dragged?.column === "issues" && group === "working"
               ? () => startIssue(dragged.card, setting.frame.projects)
               : undefined;
         const takes = !!drop;
+        const cards = shownIn(board, group);
         return (
           <section
-            aria-label={t(`board.${column}`)}
+            aria-label={nameOf(group)}
             className={cn(
-              "@container flex min-h-0 min-w-57.5 max-w-110 flex-1 flex-col rounded-app-main",
+              "@container flex min-h-0 min-w-59 max-w-110 flex-1 flex-col rounded-app-main transition-colors duration-150 phone:min-w-[84vw] phone:snap-start",
               takes && over && "bg-app-soft outline outline-app-line2 -outline-offset-1",
             )}
-            data-board-column={column}
-            key={column}
+            data-board-column={group}
+            key={group}
             {...(takes && {
               onDragOver: (e: React.DragEvent) => {
                 e.preventDefault();
@@ -173,17 +199,16 @@ function Columns({ board, setting }: Whole) {
               },
             })}
           >
-            <header className="flex h-9 shrink-0 items-center gap-1.75 ps-2.5 pe-1.5">
+            <header className="flex h-8.5 shrink-0 items-center gap-2 ps-2 pe-1">
               <span aria-hidden="true">
-                <StateIcon standing={headed[column]} />
+                <StateIcon standing={headed[group]} />
               </span>
-              <h2 className="whitespace-nowrap font-semibold text-app">{t(`board.${column}`)}</h2>
-              {n[column] > 0 && <span className="text-app-mut text-app-sm tabular-nums">{n[column]}</span>}
+              <h2 className="whitespace-nowrap font-semibold text-app phone:text-app-touch">{nameOf(group)}</h2>
+              {cards.length > 0 && <span className="text-app-mut text-app-sm tabular-nums">{cards.length}</span>}
               <span className="flex-1" />
-              {column === "waiting" && <Review board={board} />}
-              <NoteOne column={column} />
+              <NoteOne group={group} />
             </header>
-            <ColumnBody board={board} column={column} drag={drag} setting={setting} />
+            <ColumnBody board={board} cards={cards} drag={drag} group={group} setting={setting} />
           </section>
         );
       })}
@@ -191,59 +216,38 @@ function Columns({ board, setting }: Whole) {
   );
 }
 
-function ColumnBody({ board, column, setting, drag, children }: Whole & { column: Column; drag?: Drag; children?: ReactNode }) {
-  const all = cardsOf(board, column);
-  const { ref, shown, onScroll } = useGrowing(all.length);
-  const cards = all.slice(0, shown);
-  const queue = cards.filter(isUnder);
-  const draw = (p: Placed) => <Card drag={drag} key={keyOf(p)} placed={p} setting={{ ...setting, first: setting.next.includes(p.card) }} />;
+function ColumnBody({ board, cards, group, setting, drag }: Whole & { cards: Placed[]; group: Group; drag: Drag }) {
+  const { ref, shown, onScroll } = useGrowing(cards.length);
   return (
     <div
-      className="flex min-h-0 flex-1 flex-col gap-1.75 overflow-y-auto overscroll-y-contain px-1.5 pt-0.5 pb-6 text-app [scrollbar-width:none] phone:gap-2.25 phone:px-4 phone:pt-1 phone:pb-10"
-      data-scrolls={column}
+      className="flex min-h-0 flex-1 flex-col gap-1.25 overflow-y-auto overscroll-y-contain px-1 pt-0.5 pb-6 text-app [scrollbar-width:none] phone:gap-2"
+      data-scrolls={group}
       onScroll={onScroll}
       ref={ref}
     >
-      {children}
-      {column === "issues" && <Sources board={board} />}
-      {!all.length && <Nothing>{t(`board.none.${column}`)}</Nothing>}
-      {cards.filter((p) => !isUnder(p)).map(draw)}
-      {queue.length > 0 && (
-        <h3 className="flex shrink-0 items-center gap-1.75 px-1 pt-2.25 pb-px font-medium text-app-mut text-app-xs after:h-px after:flex-1 after:bg-app-line phone:text-app">
-          {t(column === "waiting" ? "prs.working" : "board.queue")}
-          <span className="tabular-nums">{all.filter(isUnder).length}</span>
-        </h3>
-      )}
-      {queue.map(draw)}
-      {column === "ended" && cards.length === all.length && <Yesterday n={board.ended_yesterday} />}
+      {group === "issues" && <Sources board={board} />}
+      {!cards.length && <Nothing>{t(`board.none.${group}`)}</Nothing>}
+      {cards.slice(0, shown).map((p) => (
+        <Card drag={drag} key={keyOf(p)} placed={p} setting={{ ...setting, first: setting.next.includes(p.card) }} />
+      ))}
+      {group === "ended" && shown >= cards.length && <Yesterday n={board.ended_yesterday} />}
     </div>
   );
 }
 
-const notes: Partial<Record<Column, { what: Noting; label: "frame.idea" | "own.newIssue" }>> = {
+const notes: Partial<Record<Group, { what: Noting; label: "frame.idea" | "own.newIssue" }>> = {
   ideas: { what: "idea", label: "frame.idea" },
   issues: { what: "issue", label: "own.newIssue" },
 };
 
-// NoteOne writes one more down in the column it is of.
-function NoteOne({ column }: { column: Column }) {
-  const one = notes[column];
+// NoteOne writes one more down in the group it is of.
+function NoteOne({ group }: { group: Group }) {
+  const one = notes[group];
   if (!one) return null;
   return (
-    <button aria-label={t(one.label)} className={cn(iconButton, focus)} onClick={() => note(one.what)} title={t(one.label)} type="button">
+    <button aria-label={t(one.label)} className={cn(iconButton, "phone:size-app-touch", focus)} onClick={() => note(one.what)} title={t(one.label)} type="button">
       <Plus />
     </button>
-  );
-}
-
-// Review goes through what waits, one at a time.
-function Review({ board, className }: { board: Board; className?: string }) {
-  const first = firstWait(board);
-  if (!first) return null;
-  return (
-    <a className={cn(reviewLink, "phone:h-app-touch phone:border phone:border-app-line phone:px-3", focus, className)} data-slot="review" {...link(first)}>
-      {t("detail.review")}
-    </a>
   );
 }
 
@@ -284,119 +288,56 @@ function Yesterday({ n }: { n: number }) {
   );
 }
 
-// PhoneColumns are the columns one per screen: a swipe or a tab goes to another. It opens on what ended, under what waits.
-function PhoneColumns({ board, setting }: Whole) {
-  const [column, setColumn] = useState<Column>("ended");
-  const scroller = useRef<HTMLDivElement>(null);
-  const tabs = useRef<HTMLDivElement>(null);
-  const settled = useRef<number>(undefined);
-  const n = counts(board);
-  const go = (to: Column, behavior?: ScrollBehavior) => {
-    const el = scroller.current;
-    if (!el) return;
-    const left = columns.indexOf(to) * el.clientWidth;
-    if (behavior && !matchMedia("(prefers-reduced-motion: reduce)").matches) el.scrollTo?.({ left, behavior });
-    else el.scrollLeft = left;
-  };
-  useLayoutEffect(() => go("ended"), []);
-  useEffect(() => () => window.clearTimeout(settled.current), []);
-  useEffect(() => {
-    const el = tabs.current?.querySelector<HTMLElement>('[aria-selected="true"]');
-    if (el && tabs.current) tabs.current.scrollLeft = el.offsetLeft - tabs.current.offsetLeft - 60;
-  }, [column]);
-  const onScroll = () => {
-    window.clearTimeout(settled.current);
-    settled.current = window.setTimeout(() => {
-      const el = scroller.current;
-      if (el?.clientWidth) setColumn(columns[Math.round(el.scrollLeft / el.clientWidth)] || "ended");
-    }, 60);
-  };
-  const waiting = cardsOf(board, "waiting").filter((p) => !isUnder(p));
-  return (
-    <div className="flex min-h-0 flex-1 flex-col" data-board="phone">
-      <div className="-mt-1.25 flex shrink-0 gap-1.5 overflow-x-auto px-4 pb-1.25 [scrollbar-width:none]" ref={tabs} role="tablist">
-        {columns.map((c) => (
-          <button
-            aria-selected={column === c}
-            className={cn(
-              "group grid h-app-touch shrink-0 cursor-pointer items-center rounded-app-card font-medium text-[13.5px] text-app-fg2 aria-selected:text-app-primary-fg",
-              focus,
-            )}
-            data-tab={c}
-            key={c}
-            onClick={() => {
-              setColumn(c);
-              go(c, "smooth");
-            }}
-            role="tab"
-            type="button"
-          >
-            <span className="flex h-8.5 items-center gap-1.5 rounded-app-card bg-app-soft px-3 group-aria-selected:bg-app-primary">
-              {t(`board.${c}`)}
-              {n[c] > 0 && <span className="tabular-nums opacity-80">{n[c]}</span>}
-            </span>
-          </button>
-        ))}
-      </div>
-      <div className="flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden [scrollbar-width:none]" onScroll={onScroll} ref={scroller}>
-        {columns.map((c) => (
-          <section aria-label={t(`board.${c}`)} className="@container flex min-h-0 w-full shrink-0 snap-start snap-always flex-col" data-board-column={c} key={c}>
-            <ColumnBody board={board} column={c} setting={setting}>
-              {c === "ended" && waiting.length > 0 && (
-                <>
-                  <div className="flex shrink-0 items-center justify-between gap-2 px-0.5">
-                    <h2 className="font-semibold text-app-touch">{tn("board.waitsHead", waiting.length)}</h2>
-                    <Review board={board} />
-                  </div>
-                  {waiting.map((p) => (
-                    <Card key={keyOf(p)} placed={p} setting={{ ...setting, first: false }} />
-                  ))}
-                  <h2 className="shrink-0 px-0.5 pt-2.5 font-semibold text-app-touch">{t("board.today")}</h2>
-                </>
-              )}
-            </ColumnBody>
-          </section>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-// Listed is the board as a list, what ended first.
+// Listed is the board as a list: a line for each work, under the group it is in, which folds.
 function Listed({ board, setting }: Whole) {
-  const all = columns.toReversed().map((column) => ({ column, cards: cardsOf(board, column) }));
-  const { ref, shown, onScroll } = useGrowing(all.reduce((n, g) => n + g.cards.length, 0));
+  const shut = useStored(boardShutKey).split(",").filter(Boolean);
+  const all = groups.map((group) => ({ group, cards: shownIn(board, group), open: !shut.includes(group) }));
+  const { ref, shown, onScroll } = useGrowing(all.reduce((n, g) => n + (g.open ? g.cards.length : 0), 0));
+  const refs = all.some((g) => g.cards.some(hasRef));
   let left = shown;
   return (
-    <div className="@container min-h-0 flex-1 overflow-y-auto pb-15 text-app" data-board="list" onScroll={onScroll} ref={ref}>
-      <div className="px-4.5 empty:hidden [&>*]:py-2">
+    <div className="@container min-h-0 flex-1 overflow-y-auto pb-10 text-app phone:text-[15px]" data-board="list" onScroll={onScroll} ref={ref}>
+      <div className="px-4.5 empty:hidden phone:px-4 [&>*]:py-2">
         <Sources board={board} />
       </div>
-      {all.every((g) => !g.cards.length) && (
-        <div className="p-4.5">
-          <Nothing>{t("board.noneAtAll")}</Nothing>
-        </div>
-      )}
-      {all.map(({ column, cards }) => {
-        const drawn = cards.slice(0, Math.max(0, left));
-        left -= cards.length;
-        const yesterday = column === "ended" && drawn.length === cards.length ? board.ended_yesterday : 0;
-        if (!drawn.length && !yesterday) return null;
+      {all.map(({ group, cards, open }) => {
+        // What is folded keeps the first ones drawn, for them to fold out of sight and back.
+        const drawn = open ? cards.slice(0, Math.max(0, left)) : cards.slice(0, step);
+        if (open) left -= cards.length;
+        const yesterday = group === "ended" && open && drawn.length === cards.length ? board.ended_yesterday : 0;
         return (
-          <section aria-label={t(`board.${column}`)} data-board-column={column} key={column}>
-            <h2 className="sticky top-0 z-10 flex h-8.5 items-center gap-2 border-app-line border-b bg-app-soft px-4.5 font-semibold">
-              <span aria-hidden="true">
-                <StateIcon standing={headed[column]} />
-              </span>
-              {t(`board.${column}`)}
-              <span className="flex-1 font-normal text-app-mut text-app-sm tabular-nums">{cards.length - (column === "waiting" ? cards.filter(isUnder).length : 0)}</span>
-              {column === "waiting" && <Review board={board} className="-me-2" />}
-              <NoteOne column={column} />
-            </h2>
-            {drawn.map((p) => (
-              <BoardRow key={keyOf(p)} placed={p} setting={{ ...setting, first: setting.next.includes(p.card) }} />
-            ))}
-            <Yesterday n={yesterday} />
+          <section aria-label={nameOf(group)} data-board-column={group} key={group}>
+            <div className="sticky top-0 z-10 flex h-8.25 items-center border-app-line border-b bg-app-soft pe-2.5 phone:h-app-touch phone:pe-1">
+              <h2 className="flex h-full min-w-0 flex-1">
+                <button
+                  aria-expanded={open}
+                  className={cn(
+                    "group flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 ps-4.5 text-start font-semibold phone:ps-4",
+                    focus,
+                    "focus-visible:-outline-offset-2",
+                  )}
+                  onClick={() => store(boardShutKey, (open ? [...shut, group] : shut.filter((g) => g !== group)).join(","))}
+                  type="button"
+                >
+                  <ChevronDown aria-hidden="true" className={cn("size-3.5 shrink-0 text-app-mut group-aria-[expanded=false]:-rotate-90", glide)} />
+                  <span aria-hidden="true">
+                    <StateIcon standing={headed[group]} />
+                  </span>
+                  {nameOf(group)}
+                  <span className="font-normal text-app-mut text-app-sm tabular-nums">{cards.length}</span>
+                </button>
+              </h2>
+              <NoteOne group={group} />
+            </div>
+            <div className={cn("grid", open ? "grid-rows-[1fr]" : "grid-rows-[0fr]", glide)} data-fold={open ? "open" : "shut"} inert={!open}>
+              <div className="min-h-0 overflow-hidden">
+                {!cards.length && <p className="border-app-line border-b px-4.5 py-2 text-app-mut phone:px-4 phone:py-3">{t(`board.none.${group}`)}</p>}
+                {drawn.map((p) => (
+                  <BoardRow key={keyOf(p)} placed={p} refs={refs} setting={{ ...setting, first: setting.next.includes(p.card) }} />
+                ))}
+                <Yesterday n={yesterday} />
+              </div>
+            </div>
           </section>
         );
       })}

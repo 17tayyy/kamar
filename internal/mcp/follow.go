@@ -7,16 +7,18 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/metrics"
 	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
-// followSet is what an agent's session follows.
+// followSet is what an agent's session follows, and since when what new tasks may join.
 type followSet struct {
-	tasks, skipped, issues, repos, projects map[string]bool
-	all                                     bool
+	tasks, skipped          map[string]bool
+	issues, repos, projects map[string]time.Time
+	all                     *time.Time
 }
 
 func (s *Server) followSetOf(ctx context.Context) (followSet, error) {
@@ -28,7 +30,8 @@ func (s *Server) followSetOf(ctx context.Context) (followSet, error) {
 	if err != nil {
 		return followSet{}, err
 	}
-	fs := followSet{tasks: map[string]bool{}, skipped: map[string]bool{}, issues: map[string]bool{}, repos: map[string]bool{}, projects: map[string]bool{}}
+	fs := followSet{tasks: map[string]bool{}, skipped: map[string]bool{},
+		issues: map[string]time.Time{}, repos: map[string]time.Time{}, projects: map[string]time.Time{}}
 	for _, f := range follows {
 		switch f.Kind {
 		case store.FollowTask:
@@ -36,13 +39,13 @@ func (s *Server) followSetOf(ctx context.Context) (followSet, error) {
 		case store.FollowSkip:
 			fs.skipped[f.Target] = true
 		case store.FollowIssue:
-			fs.issues[strings.ToLower(f.Target)] = true
+			fs.issues[strings.ToLower(f.Target)] = f.Since
 		case store.FollowRepo:
-			fs.repos[strings.ToLower(f.Target)] = true
+			fs.repos[strings.ToLower(f.Target)] = f.Since
 		case store.FollowProject:
-			fs.projects[f.Target] = true
+			fs.projects[f.Target] = f.Since
 		case store.FollowAll:
-			fs.all = true
+			fs.all = &f.Since
 		}
 	}
 	return fs, nil
@@ -52,15 +55,44 @@ var errNoSession = errors.New("this request names no session: pass this session'
 
 // takes says whether a session that follows fs follows the task t.
 func (s *Server) takes(ctx context.Context, fs followSet, t store.Task) bool {
+	_, ok := s.followedSince(ctx, fs, t)
+	return ok
+}
+
+// followedSince says whether a session that follows fs follows the task t, and since when: since it first followed
+// something that takes t in. One it follows by its id has no date, as it hears of it however long ago it ended.
+func (s *Server) followedSince(ctx context.Context, fs followSet, t store.Task) (time.Time, bool) {
 	switch {
 	case fs.skipped[t.ID]:
-		return false
-	case fs.all || fs.tasks[t.ID] || (t.IssueRef() != "" && fs.issues[strings.ToLower(t.IssueRef())]):
-		return true
-	case len(fs.projects) > 0 && fs.projects[s.Config.Get().ProjectOf(t.Source)]:
-		return true
+		return time.Time{}, false
+	case fs.tasks[t.ID]:
+		return time.Time{}, true
 	}
-	return len(fs.repos) > 0 && fs.repos[strings.ToLower(s.repoOf(ctx, t.Source))]
+	var since []time.Time
+	add := func(at time.Time, ok bool) {
+		if ok {
+			since = append(since, at)
+		}
+	}
+	if fs.all != nil {
+		add(*fs.all, true)
+	}
+	if ref := t.IssueRef(); ref != "" {
+		at, ok := fs.issues[strings.ToLower(ref)]
+		add(at, ok)
+	}
+	if len(fs.projects) > 0 {
+		at, ok := fs.projects[s.Config.Get().ProjectOf(t.Source)]
+		add(at, ok)
+	}
+	if len(fs.repos) > 0 {
+		at, ok := fs.repos[strings.ToLower(s.repoOf(ctx, t.Source))]
+		add(at, ok)
+	}
+	if len(since) == 0 {
+		return time.Time{}, false
+	}
+	return slices.MinFunc(since, time.Time.Compare), true
 }
 
 type followArgs struct {

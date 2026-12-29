@@ -565,7 +565,7 @@ test("the addresses of before open here, on the board or whole", async () => {
   expect(at()).toBe("/tasks?work=t1");
   expect(panel()?.dataset.work).toBe("t1");
   await open("/tasks/r1");
-  expect(at()).toBe("/?work=r1");
+  expect(at()).toBe("/board?work=r1");
   await open("/tasks/gone");
   expect(at()).toBe("/tasks?work=gone");
   await open("/pages/p1");
@@ -598,7 +598,7 @@ test("the address of a task keeps the tab it says", async () => {
   await open("/tasks/t1?tab=talk");
   expect(at()).toBe("/tasks?work=t1&tab=talk");
   await open("/tasks/r1?tab=session");
-  expect(at()).toBe("/?work=r1&tab=session");
+  expect(at()).toBe("/board?work=r1&tab=session");
 });
 
 test("the links of before the tabs, which name a part of the page, open the tab that has it", async () => {

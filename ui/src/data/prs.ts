@@ -7,8 +7,8 @@ import type { FrameData } from "./frame";
 import { filterOf as historyFilter, historyAddress } from "./history";
 import type { Change } from "./live";
 import { performanceAddress, viewOf } from "./performance";
-import type { AutoMerge, TaskLine, TaskState } from "./work";
-import { pullWork, workAddress, type Work } from "./whole";
+import type { AutoMerge, TaskLine, TaskState, WaitsTurn } from "./work";
+import { inboxHome, pullWork, workAddress, type Work } from "./whole";
 
 // The page of the pull requests of the new app, as GET /prs answers it whole. internal/api/prs.go says what each field is.
 export interface Prs {
@@ -52,6 +52,8 @@ export interface PrRow {
   // stayed is why one to merge once its checks passed did not go in, and marked says it still does on its own once it can.
   stayed?: Stayed;
   marked?: boolean;
+  // waits_turn says it waits for its turn to catch up with its base, with nothing for the user to do.
+  waits_turn?: WaitsTurn;
   // draft says a closed one was a draft, as it is again once it is reopened.
   draft?: boolean;
   mine?: boolean;
@@ -117,6 +119,7 @@ export const moreClosed = (filter: Filter, work?: string) => prsAddress({ ...fil
 
 // workHere opens a work beside the page the user is at.
 export function workHere(id: string) {
+  if (location.pathname === inboxHome) return workAddress(id, "waiting");
   if (location.pathname === "/tasks") return historyAddress(historyFilter(location.search), { work: id });
   if (location.pathname === "/schedules") return workFrom(id, location.search);
   if (location.pathname === "/settings/performance") return performanceAddress(viewOf(location.search), id);
@@ -138,7 +141,7 @@ export function ofProject(data: Prs, project: string): Prs {
 
 // homeOf is the group of an open pull request that nobody merges on its own.
 function homeOf(r: PrRow): PrGroup {
-  if (r.task_state) return "working";
+  if (r.task_state || r.waits_turn) return "working";
   if (r.task || r.reverts || r.mine) return "yours";
   return r.robot ? "bots" : "others";
 }
@@ -185,6 +188,8 @@ function countOf(pull: string): { now: boolean; back: boolean } {
 
 // unasked is what one nobody is to merge on its own has of it.
 const unasked = { auto: undefined, stayed: undefined, marked: undefined };
+// over is what one that is merged or closed no longer has.
+const over = { ...unasked, waits_turn: undefined };
 
 // undoing marks a merged one that kamar is undoing: it stays where it is, and cannot be undone twice.
 const undoing =
@@ -217,8 +222,8 @@ export function did(pull: string, what: Did): Change {
     const page = path.split("?")[0];
     if (page === "/prs")
       return moved(data as Prs, is, (r) => {
-        if (what === "merged") return { group: "merged", row: { ...r, state, ...unasked, at: new Date().toISOString(), alone: false } };
-        if (what === "closed") return { group: "closed", row: { ...r, state, ...unasked, draft: r.state === "draft" } };
+        if (what === "merged") return { group: "merged", row: { ...r, state, ...over, at: new Date().toISOString(), alone: false } };
+        if (what === "closed") return { group: "closed", row: { ...r, state, ...over, draft: r.state === "draft" } };
         if (what === "waits") return { group: "working", row: { ...r, ...unasked, auto: "user" }, last: true };
         const row: PrRow = { ...r, ...unasked, draft: undefined, state: what !== "reopened" ? r.state : r.draft ? "draft" : "open" };
         return { group: homeOf(row), row };
@@ -227,7 +232,7 @@ export function did(pull: string, what: Did): Change {
       const work = data as Work;
       if (work.pull?.pull !== pull) return data;
       if (what === "waits" || what === "held") return { ...work, ...unasked, auto: what === "waits" ? "user" : undefined };
-      return { ...work, ...unasked, pull: { ...work.pull, state } };
+      return { ...work, ...unasked, pull: { ...work.pull, state, ...(what !== "reopened" && { waits_turn: undefined }) } };
     }
     if (page === "/board" && what !== "reopened") {
       const b = data as Board;

@@ -50,6 +50,23 @@ func serve(t *testing.T, s *Server, lines ...string) []answer {
 	return answers
 }
 
+func TestModernListsSayHowLongTheyCanBeCached(t *testing.T) {
+	s, _ := world(t)
+	for _, method := range []string{"server/discover", "tools/list"} {
+		got := serve(t, s, fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":%q,"params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`, method))
+		var r struct {
+			TTL   *int   `json:"ttlMs"`
+			Scope string `json:"cacheScope"`
+		}
+		if err := json.Unmarshal(got[0].Result, &r); err != nil {
+			t.Fatal(err)
+		}
+		if r.TTL == nil || *r.TTL != 0 || r.Scope != "private" {
+			t.Errorf("%s: ttlMs %v, cacheScope %q", method, r.TTL, r.Scope)
+		}
+	}
+}
+
 // call runs a tool and returns its text and whether it failed.
 func call(t *testing.T, s *Server, name, args string) (string, bool) {
 	t.Helper()
@@ -947,5 +964,53 @@ func TestAnsweringARunningTaskTellsItsAgentWithoutStoppingIt(t *testing.T) {
 	}
 	if text, failed := call(t, s, "answer_task", `{"id":"`+ids["queued"]+`","answer":"Hurry."}`); !failed || !strings.Contains(text, "queued") {
 		t.Errorf("answering a queued task = %s", text)
+	}
+}
+
+func TestAPullRequestThatWaitsForItsTurnSaysBehindWhichOne(t *testing.T) {
+	s, ids := world(t)
+	want := watch.Waiting{Base: "main", Behind: 6, Turn: 5, Computer: "desk"}
+	seven, err := s.Store.GetPull("acme/api", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seven.Pull.Base = "main"
+	s.Store.SavePull(seven)
+	said := func() (task, pull, listed, newest *watch.Waiting, all []turnLine) {
+		var tv taskView
+		var pv pullView
+		var pulls []pullLine
+		var st statusView
+		callOK(t, s, "get_task", `{"id":"`+ids["done"]+`"}`, &tv)
+		callOK(t, s, "get_pull", `{"repo":"acme/api","number":7}`, &pv)
+		callOK(t, s, "list_pulls", `{"repo":"acme/api"}`, &pulls)
+		callOK(t, s, "status", `{}`, &st)
+		for _, p := range pulls {
+			if p.Pull == "acme/api#7" {
+				listed = p.WaitsTurn
+			}
+		}
+		for _, p := range st.Pending.Newest {
+			if p.Pull == "acme/api#7" {
+				newest = p.WaitsTurn
+			}
+		}
+		if len(st.Waiting) != 0 {
+			t.Errorf("the task waits for the user: %+v", st.Waiting)
+		}
+		return tv.WaitsTurn, pv.WaitsTurn, listed, newest, st.Pending.WaitingTurn
+	}
+	if task, pull, listed, newest, all := said(); task != nil || pull != nil || listed != nil || newest != nil || len(all) != 0 {
+		t.Errorf("one that waits for no turn: %v %v %v %v %v", task, pull, listed, newest, all)
+	}
+	s.Store.SetFlag(watch.BaseWait("acme/api", 7), `{"base":"main","behind":6,"turn":5,"computer":"desk","head":"h7","tip":"b"}`)
+	task, pull, listed, newest, all := said()
+	for where, got := range map[string]*watch.Waiting{"get_task": task, "get_pull": pull, "list_pulls": listed, "status": newest} {
+		if got == nil || *got != want {
+			t.Errorf("%s says %+v", where, got)
+		}
+	}
+	if len(all) != 1 || all[0] != (turnLine{Pull: "acme/api#7", Task: ids["done"], Waiting: want}) {
+		t.Errorf("status says of all of them %+v", all)
 	}
 }

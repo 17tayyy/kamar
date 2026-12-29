@@ -56,8 +56,8 @@ deleted, as told above; the first two bullets do both.
   `greetings-stay-lowercase` with `https://github.com/verify-kamar-seed/demo/pull/8` added to its sources, `pending` until
   the reviewer settles it, a couple of minutes after the launch at most: then its item is `kept`, with its `outcome`, and
   `$V api GET /wong/changes` has the change by `reviewer`, to undo with `POST /wong/changes/<seq>/undo`.
-- The board: `$V browse decisions-board goto=/ 'click=[data-board-column=waiting] [data-card*="demo#8"] [data-title]'
-  'expect=[data-panel=work]::Review comment, waiting for your OK' sleep=400 shot=board` shows the draft beside it.
+- The inbox: `$V browse decisions-inbox goto=/ 'click=[data-inbox] [data-card*="demo#8"] [data-title]'
+  'expect=[data-panel=work]::Review comment, waiting for your OK' sleep=400 shot=inbox` shows the draft beside it.
 - Publishing stops at GitHub: "Publish on GitHub" answers `github: connect GitHub in kamar's settings` (the isolated
   kamar has no token), and the answer keeps no `posted`: nothing left the computer.
 - The reviewer of a task: `$V api POST /proposals/<id>/decide '{"keep":[1]}'` keeps the note at once, by hand. A review

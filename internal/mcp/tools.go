@@ -121,7 +121,9 @@ var tools = []tool{
 			"repository and who holds the next one while preparing it (each pull request of one of kamar's tasks says in automerge " +
 			"whether kamar merges it by itself, and what it misses), how much of the Claude plan is used, when each " +
 			"repository was last read from GitHub. A task that runs says in overlaps the other tasks at work and the open pull " +
-			"requests that touch its files. What kamar keeps in the user's brain never waits for them while " +
+			"requests that touch its files. The pull requests of tasks that conflict with their base, or that it breaks, catch up " +
+			"with it one at a time: waits_turn, and waiting_turn of all of them, say behind which one each waits, with the " +
+			"computer its task goes on on when it is off, which leaves it after the others, and nothing of it waits for the user. What kamar keeps in the user's brain never waits for them while " +
 			"review_notes is on, and is not here; with it off, its proposals are, with what the librarian did in the last week. " +
 			"With project, only that project's repositories, pull requests and shelves; with followed, only the tasks this " +
 			"session follows and what waits for the user, without the pull requests, the releases, the repositories or the librarian. " +
@@ -235,8 +237,9 @@ var tools = []tool{
 		Name:  "follow",
 		Title: "Follow tasks in this session",
 		Description: "Have this session follow a task, the tasks of an issue, of a repository or of a project, " +
-			"or all of them, so that it hears when one ends, waits for the user or stops. A session follows the " +
-			"tasks it queues already. Name exactly one of task, issue, repo, project or all. It returns what the session follows.",
+			"or all of them, so that it hears when one ends, waits for the user or stops: of an issue, a repository, a " +
+			"project or all, only from then on, and not of what had ended by then. A session follows the tasks it queues " +
+			"already. Name exactly one of task, issue, repo, project or all. It returns what the session follows.",
 		InputSchema: object(nil, followProps),
 		Annotations: idempotent,
 		run:         follow,
@@ -288,6 +291,16 @@ var tools = []tool{
 		}),
 		Annotations: writes,
 		run:         startTask,
+	},
+	{
+		Name:  "unqueue_task",
+		Title: "Put a queued task back in the backlog",
+		Description: "Take a task that has not started yet out of the queue and put it back in the backlog, first and manual, instead " +
+			"of cancelling it, as when it was queued by mistake. It keeps its id, what it asks, its computer and the tasks it goes " +
+			"after. One that has started already is refused: cancel_task stops it. Only when the user asks.",
+		InputSchema: object([]string{"id"}, map[string]any{"id": str(taskArg)}),
+		Annotations: writes,
+		run:         unqueueTask,
 	},
 	{
 		Name:  "set_start",
@@ -449,7 +462,9 @@ var tools = []tool{
 			"what it does beyond what it was asked and what it mixes in; also the files it touches, the task kamar made it " +
 			"for, and the release that carried it. A brief written after an earlier one, compared_with, says what changed " +
 			"since, marks its new risks and lists the earlier ones resolved. On an open pull request of one of kamar's tasks, " +
-			"automerge says whether kamar merges it by itself, and what it misses when it does not.",
+			"automerge says whether kamar merges it by itself, and what it misses when it does not, and waits_turn that it " +
+			"conflicts with its base, or that its base breaks it, and waits for its turn to catch up, behind another; its " +
+			"computer is the one its task goes on on, when it is off, and until it is back the others go before.",
 		InputSchema: object([]string{"number"}, map[string]any{
 			"repo":   str(repoArg + " It may be left out when kamar follows one repository."),
 			"number": integer("The pull request's number."),
@@ -536,6 +551,11 @@ type taskLine struct {
 	WhyCode reason.Code `json:"why_code,omitempty"`
 	// BackInQueue says kamar queued it again on its own, as when the computer running it stopped answering.
 	BackInQueue bool `json:"back_in_queue,omitempty"`
+	// QueuedAgain is when kamar did, for a task BackInQueue.
+	QueuedAgain *time.Time `json:"queued_again,omitempty"`
+	// FollowedSince is since when the session follows what takes the task in, in a list of what it follows; none for one
+	// it follows by its id.
+	FollowedSince *time.Time `json:"followed_since,omitempty"`
 	// Stopped is who stopped it or left it short, when and why: the user from a device, a Claude Code session, kamar's
 	// command line on a computer, or kamar on its own, by its part. A task stopped before kamar kept it has none.
 	Stopped *store.Stop `json:"stopped,omitempty"`
@@ -591,6 +611,8 @@ type taskLine struct {
 	// Overlaps, for one that runs, in status and get_task, are the other tasks at work and the open pull requests on the
 	// files it touches.
 	Overlaps []factory.Overlap `json:"overlaps,omitempty"`
+	// WaitsTurn, for one that is done, says its pull request has to catch up with its base and waits for its turn.
+	WaitsTurn *watch.Waiting `json:"waits_turn,omitempty"`
 }
 
 // decisionView is a decision as the user reads it: its options numbered from 1, as answer_task takes them.
@@ -666,6 +688,11 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 		l.Position = t.Position
 	}
 	l.BackInQueue = t.State == store.Queued && strings.HasPrefix(t.Reply, store.ComputerBack) && !t.Moved()
+	if l.BackInQueue {
+		if replies, err := s.Store.RepliesOf(t.ID); err == nil && len(replies) > 0 {
+			l.QueuedAgain = at(replies[len(replies)-1].At)
+		}
+	}
 	if t.State == store.Done {
 		l.Why = t.Error
 	} else if s.waitsForPause(t) {
@@ -720,23 +747,33 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	if ok && t.State == store.Running && !r.PlanWait.IsZero() {
 		l.PlanUntil = at(r.PlanWait)
 	}
-	l.PRState = s.prState(t)
+	p, followed := s.pullOf(t)
+	if l.PRState = prStateOf(p, followed); t.State == store.Done && (l.PRState == "open" || l.PRState == "draft") {
+		l.WaitsTurn = watch.WaitsTurn(s.Store, p)
+	}
 	return l
 }
 
 // prState is where a task's pull request stands, as the pull requests kamar follows say; empty when kamar does not
 // follow it.
-func (s *Server) prState(t store.Task) string {
+func (s *Server) prState(t store.Task) string { return prStateOf(s.pullOf(t)) }
+
+// pullOf is a task's pull request, and whether kamar follows it.
+func (s *Server) pullOf(t store.Task) (store.Pull, bool) {
 	if t.PRNumber == 0 {
-		return ""
+		return store.Pull{}, false
 	}
 	gr, ok := github.ParseRemote(strings.SplitN(t.PRURL, "/pull/", 2)[0])
 	if !ok {
-		return ""
+		return store.Pull{}, false
 	}
 	p, err := s.Store.GetPull(gr.String(), t.PRNumber)
+	return p, err == nil
+}
+
+func prStateOf(p store.Pull, followed bool) string {
 	switch {
-	case err != nil:
+	case !followed:
 		return ""
 	case p.Pull.Merged != nil:
 		return "merged"
@@ -958,6 +995,15 @@ type pendingView struct {
 	WithoutFreshBrief int        `json:"without_fresh_brief"`
 	Overlapping       int        `json:"overlapping"`
 	Newest            []pullLine `json:"newest"`
+	// WaitingTurn are those that have to catch up with their base and wait for their turn, among all the open ones.
+	WaitingTurn []turnLine `json:"waiting_turn,omitempty"`
+}
+
+// turnLine is a pull request of a task that waits for its turn to catch up with its base.
+type turnLine struct {
+	Pull string `json:"pull"`
+	Task string `json:"task"`
+	watch.Waiting
 }
 
 type releaseLine struct {
@@ -1196,6 +1242,10 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	overlaps, b := watch.Overlaps(open), s.briefing(ctx)
 	v.Pending.Open = len(open)
 	for i, p := range open {
+		turn := watch.WaitsTurn(s.Store, p)
+		if turn != nil {
+			v.Pending.WaitingTurn = append(v.Pending.WaitingTurn, turnLine{Pull: key(p), Task: p.TaskID, Waiting: *turn})
+		}
 		if b.status(p) != "fresh" {
 			v.Pending.WithoutFreshBrief++
 		}
@@ -1204,7 +1254,7 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 		}
 		if i < 10 {
 			l := pullLineOf(p, overlaps, b)
-			l.AutoMerge = s.verdict(ctx, p)
+			l.AutoMerge, l.WaitsTurn = s.verdict(ctx, p), turn
 			v.Pending.Newest = append(v.Pending.Newest, l)
 		}
 	}
@@ -1353,8 +1403,12 @@ func listTasks(ctx context.Context, s *Server, args json.RawMessage) (any, error
 		if !(in(t) && (a.Repo == "" || refers(a.Repo, t.Source, s.repoOf(ctx, t.Source))) && s.inScope(ctx, t.Source, s.repoOf(ctx, t.Source))) {
 			continue
 		}
-		if a.Followed && !s.takes(ctx, fs, t) {
-			continue
+		var since time.Time
+		if a.Followed {
+			var ok bool
+			if since, ok = s.followedSince(ctx, fs, t); !ok {
+				continue
+			}
 		}
 		if len(words) > 0 {
 			text := strings.ToLower(t.ID + " " + t.Text + " " + t.IssueRef())
@@ -1366,7 +1420,9 @@ func listTasks(ctx context.Context, s *Server, args json.RawMessage) (any, error
 			skipping = t.ID != a.After
 			continue
 		}
-		out = append(out, s.taskLine(ctx, t))
+		l := s.taskLine(ctx, t)
+		l.FollowedSince = at(since)
+		out = append(out, l)
 	}
 	return out, nil
 }
@@ -1895,6 +1951,36 @@ func startTask(ctx context.Context, s *Server, args json.RawMessage) (any, error
 		return nil, err
 	}
 	return s.warned(ctx, t, watch.OverlapsAtStart, map[string]any{"id": t.ID, "state": store.Queued, "machine": machine, "note": "get_task " + t.ID + " says how it goes" + s.updating(machine)}), nil
+}
+
+func unqueueTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
+	var a struct {
+		ID string `json:"id"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	t, err := s.Store.Get(a.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !s.inScope(ctx, t.Source, "") {
+		return nil, fmt.Errorf("%w: %s", store.ErrNotFound, a.ID)
+	}
+	if err := s.Store.BackToBacklog(t.ID); err != nil {
+		return nil, err
+	}
+	if t, err = s.Store.Get(t.ID); err != nil {
+		return nil, err
+	}
+	out := struct {
+		taskLine
+		Note string `json:"note"`
+	}{s.taskLine(ctx, t), "it waits first in the backlog until the user starts it, from the app or with start_task " + t.ID}
+	if out.StartsAlone {
+		out.Note = "it waits first in the backlog, but the factory working alone takes manual tasks too (autostart.manual), so it starts again on its own: tell the user"
+	}
+	return out, nil
 }
 
 func setStart(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
@@ -2651,6 +2737,8 @@ type pullLine struct {
 	// what it misses; MergedAlone, on a merged one, that kamar merged it with nobody asking.
 	AutoMerge   *watch.Verdict `json:"automerge,omitempty"`
 	MergedAlone bool           `json:"merged_alone,omitempty"`
+	// WaitsTurn, on an open one of a task, says it has to catch up with its base and waits for its turn, behind which one.
+	WaitsTurn *watch.Waiting `json:"waits_turn,omitempty"`
 	// RevertedBy, on one kamar merged by itself, is the pull request that undoes it; Reverts, on that one, the one it
 	// undoes.
 	RevertedBy int `json:"reverted_by,omitempty"`
@@ -2794,6 +2882,7 @@ func listPulls(ctx context.Context, s *Server, args json.RawMessage) (any, error
 			continue
 		}
 		l := pullLineOf(p, overlaps, b)
+		l.WaitsTurn = watch.WaitsTurn(s.Store, p)
 		l.undoing(p, byKamar[key(p)], undo)
 		out = append(out, l)
 	}
@@ -2873,7 +2962,7 @@ func getPull(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 			v.Decisions = append(v.Decisions, pullDecisionOf(q))
 		}
 	}
-	v.AutoMerge = s.verdict(ctx, p)
+	v.AutoMerge, v.WaitsTurn = s.verdict(ctx, p), watch.WaitsTurn(s.Store, p)
 	undo, err := s.undoFlags()
 	if err != nil {
 		return nil, err

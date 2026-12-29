@@ -2,9 +2,11 @@ import { dismiss, toast } from "~/components/Toast";
 import { act } from "~/data/act";
 import { api, apply, ApiError } from "~/data/api";
 import { did } from "~/data/prs";
+import type { WaitsTurn } from "~/data/work";
 import { pullWork } from "~/data/whole";
 import { t, type Key } from "~/i18n";
 import { plain as unmarked } from "~/work/fold";
+import { firstText } from "~/work/pull";
 
 // What a pull request can be asked from anywhere of the new app: the one button to merge it, and the rest of its menu.
 
@@ -19,6 +21,8 @@ export interface Target {
   pending?: boolean;
   // unsure says some check is red and not which: kamar is asked before anything is shown.
   unsure?: boolean;
+  // turn says it waits for its turn to catch up with its base: it goes next, and in on its own once it is ready.
+  turn?: WaitsTurn;
 }
 
 // Sure is why a merge asks first: its risk is high, or some checks are red.
@@ -27,7 +31,7 @@ export interface Sure {
   red: string[];
 }
 
-export type Landed = "merged" | "waits" | "refused" | Sure;
+export type Landed = "merged" | "waits" | "first" | "refused" | Sure;
 
 function method() {
   try {
@@ -45,24 +49,32 @@ const whyNot = (e: Error) => {
   return reasons.includes(code) ? t(`prs.not.${code}` as Key) : e.message;
 };
 
-// land merges a pull request, draft or not, or leaves it to be merged once its checks pass. It shows at once, and goes
-// back with the reason when it cannot be. With a high risk or a check in red it changes nothing and says so.
+// land merges a pull request, draft or not, or leaves it to be merged once its checks pass, or once it catches up with its
+// base when it waits for its turn to; one of these with a failed check only goes next. It shows at once, and goes back
+// with the reason when it cannot be. With a high risk or a check in red it changes nothing and says so.
 export async function land(on: Target, sure = false): Promise<Landed> {
   const quiet = !sure && !!on.unsure;
   if (!sure && !quiet && (on.high || on.red?.length)) return { high: !!on.high, red: on.red ?? [] };
-  const guess = on.pending ? "waits" : "merged";
+  const guess = on.pending || on.turn ? "waits" : "merged";
   const pending = quiet ? undefined : apply(did(on.pull, guess));
-  const says = (what: "merged" | "waits") => t(what === "waits" ? "prs.waits" : "detail.merged");
-  const said = quiet ? undefined : toast(says(guess), { sub: unmarked(on.title) });
+  const says = (what: "merged" | "waits", next = false) => (next ? firstText(on.turn) : t(what === "waits" ? "prs.waits" : "detail.merged"));
+  const said = quiet ? undefined : toast(says(guess, !!on.turn), { sub: unmarked(on.title) });
   try {
     const { done } = await api<{ done?: string }>(actPath(on.pull), { action: "land", method: method(), sha: on.sha, ...(sure && { sure }) });
-    const what = done === "waits" ? "waits" : "merged";
-    if (pending && what === guess) pending.done();
+    if (done === "first") {
+      pending?.undo();
+      if (said !== undefined) dismiss(said);
+      toast(t("prs.turn.firstRed"), { sub: unmarked(on.title) });
+      return "first";
+    }
+    const next = done === "next";
+    const what = next || done === "waits" ? "waits" : "merged";
+    if (pending && what === guess && next === !!on.turn) pending.done();
     else {
       pending?.undo();
       apply(did(on.pull, what)).done();
       if (said !== undefined) dismiss(said);
-      toast(says(what), { sub: unmarked(on.title) });
+      toast(says(what, next), { sub: unmarked(on.title) });
     }
     return what;
   } catch (e) {

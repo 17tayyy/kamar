@@ -21,15 +21,16 @@ import (
 
 // After a task's pull request is open, kamar follows it: when its CI fails, the task's agent goes on with what
 // failed, twice at most; when it conflicts with its base, or another merged into its base breaks it without conflicting,
-// the agent brings it up to date, twice at most too; and a pull
-// request the user asked to merge when ready is marked ready once its checks pass and merged as soon as GitHub lets it.
+// the agent brings it up to date, one pull request of each base at a time, and twice at most without settling it; and a
+// pull request the user asked to merge when ready is marked ready once its checks pass and merged as soon as GitHub
+// lets it.
 
 // CIFixes is how many times a task's agent goes on with its pull request's failing CI before kamar leaves it to the
 // user.
 const CIFixes = 2
 
-// BaseFixes is how many times a task's agent brings its pull request up to date with a base it conflicts with before
-// kamar leaves it to the user.
+// BaseFixes is how many times in a row a task's agent goes on to bring its pull request up to date with its base without
+// settling it before kamar leaves it to the user.
 const BaseFixes = 2
 
 // baseSettle is how long after its round ended done kamar waits for what the agent did to reach the pull request
@@ -46,6 +47,15 @@ func AutoMerge(name string, number int) string { return fmt.Sprintf("automerge:%
 // another commit at its head, a check that fails or anything else GitHub does not let it in for, their mark comes off, and
 // it waits for them again. With another commit the flag stays, and says so until they decide again.
 func AskedAt(name string, number int) string { return fmt.Sprintf("automerge-at:%s#%d", name, number) }
+
+// AskedInTurn is the flag that says the user asked to merge a pull request while it waited for its turn to catch up with
+// its base: the commit they saw, which they knew was to change, and then roundBegan once the round that brings it up to
+// date begins. The commit that round pushes takes the place in AskedAt of the one they saw, and no other does.
+func AskedInTurn(name string, number int) string {
+	return fmt.Sprintf("automerge-turn:%s#%d", name, number)
+}
+
+const roundBegan = " began"
 
 // Stayed is the flag that keeps why a pull request to merge when ready did not go in: the commit it was at and one of the
 // codes below. One the user asked to merge keeps it until they decide again, and one kamar marked until it can go in.
@@ -75,7 +85,7 @@ const ReadiedAwaits = "awaits"
 // Unasked takes off what the user asked of a pull request with AutoMerge.
 func Unasked(s *store.Store, name string, number int) error {
 	return errors.Join(s.SetFlag(AutoMerge(name, number), ""), s.SetFlag(AskedAt(name, number), ""), s.SetFlag(Stayed(name, number), ""),
-		s.SetFlag(Readied(name, number), ""))
+		s.SetFlag(Readied(name, number), ""), s.SetFlag(AskedInTurn(name, number), ""))
 }
 
 // Follow looks at the open pull requests of kamar's tasks and the ones to merge when ready.
@@ -109,6 +119,13 @@ func (w *Watcher) Follow(ctx context.Context) error {
 			return err
 		}
 		for _, p := range pulls {
+			// Before catching up again, which may begin another round.
+			if err := w.roundEnded(ctx, client, gr, p); err != nil {
+				errs = append(errs, fmt.Sprintf("%s#%d: %v", name, p.Pull.Number, err))
+			}
+		}
+		errs = append(errs, w.catchUp(ctx, r, client, gr, pulls, fixes)...)
+		for _, p := range pulls {
 			method, _, _ := w.Store.Flag(AutoMerge(name, p.Pull.Number))
 			if method != "" {
 				if method, err = w.stillAsked(ctx, client, gr, p, method); err != nil {
@@ -119,11 +136,6 @@ func (w *Watcher) Follow(ctx context.Context) error {
 			auto := w.automerging(r, name, p)
 			if (p.TaskID == "" || !(fixes || auto)) && method == "" {
 				continue
-			}
-			if fixes && p.TaskID != "" {
-				if err := w.fixBase(ctx, r, client, gr, p); err != nil {
-					errs = append(errs, fmt.Sprintf("%s#%d: %v", name, p.Pull.Number, err))
-				}
 			}
 			checks, err := client.Checks(ctx, gr, p.Pull.HeadSHA)
 			if err != nil {
@@ -164,7 +176,10 @@ func (w *Watcher) Follow(ctx context.Context) error {
 			switch {
 			case pending:
 			case len(failed) > 0:
-				if fixes && p.TaskID != "" {
+				// One that has to catch up with its base does that first, in its turn, and its checks run again on what it
+				// pushes then.
+				_, waits := behindOf(w.Store, name, p.Pull.Number)
+				if fixes && p.TaskID != "" && !waits {
 					if err := w.fixCI(ctx, client, gr, p, failed); err != nil {
 						errs = append(errs, fmt.Sprintf("%s#%d: %v", name, p.Pull.Number, err))
 					}
@@ -195,7 +210,7 @@ func ciTries(flag, head string) (int, bool) {
 }
 
 // fixCI has a done task's agent go on with what failed in its pull request's CI, once for each head and CIFixes times
-// at most.
+// at most. Follow leaves out one that waits for its turn to catch up with its base.
 func (w *Watcher) fixCI(ctx context.Context, client github.Client, gr github.Repo, p store.Pull, failed []github.Check) error {
 	t, err := w.Store.Get(p.TaskID)
 	if err != nil || t.State != store.Done {
@@ -274,56 +289,10 @@ func (w *Watcher) fixCI(ctx context.Context, client github.Client, gr github.Rep
 	return nil
 }
 
-// fixBase has a done task's agent bring its pull request up to date when GitHub says it conflicts with its base: once
-// for each head and base, and BaseFixes times at most, after which the task waits for the user.
-func (w *Watcher) fixBase(ctx context.Context, r config.Repo, client github.Client, gr github.Repo, p store.Pull) error {
-	t, err := w.Store.Get(p.TaskID)
-	if err != nil || t.State != store.Done {
-		return nil
-	}
-	var rep factory.Report
-	if json.Unmarshal(t.Report, &rep) != nil || rep.Worktree.Dir == "" {
-		return nil
-	}
-	st, err := client.PullState(ctx, gr, p.Pull.Number)
-	if err != nil {
-		return err
-	}
-	// GitHub says mergeable false only for conflicts, and leaves it null while it works it out.
-	conflicts := st.MergeableState == "dirty" || st.Mergeable != nil && !*st.Mergeable
-	if st.Merged || st.State != "open" || !conflicts {
-		return nil
-	}
-	key := baseFixFlag(t.ID)
-	last, _, _ := w.Store.Flag(key)
-	n, pair, _ := baseFixed(last)
-	// GitHub's base.sha may be the base's head at the pull request's last push, not now: it only tells pairs apart.
-	at := st.HeadSHA + " " + st.BaseSHA
-	if pair == at {
-		// The task went on for this pair, so done again it ran the round kamar asked for: with no question, and nothing
-		// pushed that settles it once pushing had time.
-		if w.clock().Sub(t.Finished) < baseSettle {
-			return nil
-		}
-		why := reason.ConflictsStill.Text("n", p.Pull.Number, "base", p.Pull.Base)
-		if err := w.Store.Hold(t.ID, why); err != nil {
-			return err
-		}
-		w.say("%s#%d still conflicts with %s after its agent went on: task %s waits for you", repo.Name(t.Source), p.Pull.Number, p.Pull.Base, t.ID)
-		return nil
-	}
-	if n >= BaseFixes {
-		why := reason.Conflicts.Text("n", p.Pull.Number, "base", p.Pull.Base, "times", n)
-		if err := w.Store.Hold(t.ID, why); err != nil {
-			return err
-		}
-		if err := w.Store.SetFlag(key, fmt.Sprintf("%d %s", n, at)); err != nil {
-			return err
-		}
-		w.say("%s#%d conflicts with %s again: task %s waits for you", repo.Name(t.Source), p.Pull.Number, p.Pull.Base, t.ID)
-		return nil
-	}
-	tip, files, came := w.baseNews(ctx, r, gr, client.Token, p, st)
+// conflictReply is what kamar tells a task's agent whose pull request, at head, conflicts with its base, with the base's
+// head when kamar's clone could say it.
+func (w *Watcher) conflictReply(ctx context.Context, r config.Repo, client github.Client, gr github.Repo, p store.Pull, head string) (string, string) {
+	tip, files, came := w.baseNews(ctx, r, gr, client.Token, p, head)
 	base := p.Pull.Base
 	var b strings.Builder
 	moved := ""
@@ -331,7 +300,7 @@ func (w *Watcher) fixBase(ctx context.Context, r config.Repo, client github.Clie
 		moved = " to " + short(tip)
 	}
 	fmt.Fprintf(&b, "%s #%d, %s, moved on%s and the pull request conflicts with it on commit %s: GitHub cannot merge it, and its CI does not run.\n",
-		BaseFix, p.Pull.Number, base, moved, short(st.HeadSHA))
+		BaseFix, p.Pull.Number, base, moved, short(head))
 	if len(came) > 0 {
 		fmt.Fprintf(&b, "\nWhat came into %s since your branch left it:\n", base)
 		for _, c := range came {
@@ -348,33 +317,7 @@ func (w *Watcher) fixBase(ctx context.Context, r config.Repo, client github.Clie
 		"access of your own to fetch it. Then resolve the conflicts keeping what both sides "+
 		"meant, run your gates again, commit the merge and stop; kamar pushes it. Do not rebase: the pull request's commits stay. "+
 		"If you cannot resolve them, say why and ask the user.\n", base, base)
-	if err := w.Store.GoOnForKamar(t.ID, b.String()); err != nil {
-		return err
-	}
-	// Going on empties when the task ended: if its pull request settles before it runs, it gets it back.
-	if err := w.Store.SetFlag(key, fmt.Sprintf("%d %s %s", n+1, at, t.Finished.UTC().Format(time.RFC3339))); err != nil {
-		return err
-	}
-	w.say("%s#%d conflicts with %s: task %s goes on to bring it up to date (%d of %d)", repo.Name(t.Source), p.Pull.Number, base, t.ID, n+1, BaseFixes)
-	return nil
-}
-
-func baseFixFlag(id string) string { return "basefix:" + id }
-
-// baseFixed reads the basefix flag: how many times the task went on to bring its pull request up to date, the head
-// and base it last did for, and when the task had ended before it went on that time.
-func baseFixed(flag string) (n int, pair string, finished time.Time) {
-	f := strings.Fields(flag)
-	if len(f) > 0 {
-		n, _ = strconv.Atoi(f[0])
-	}
-	if len(f) > 2 {
-		pair = f[1] + " " + f[2]
-	}
-	if len(f) > 3 {
-		finished, _ = time.Parse(time.RFC3339, f[3])
-	}
-	return n, pair, finished
+	return b.String(), tip
 }
 
 // Stale says whether a queued task that is to bring its pull request up to date no longer has to, because its pull
@@ -408,7 +351,8 @@ func (w *Watcher) Stale(ctx context.Context, t store.Task) bool {
 	}
 	key := baseFixFlag(t.ID)
 	last, _, _ := w.Store.Flag(key)
-	n, _, finished := baseFixed(last)
+	try := tryOf(last)
+	finished := try.finished
 	if finished.IsZero() {
 		// Queued before kamar kept when it had ended: the time it went on is the closest it knows.
 		finished = t.Created
@@ -425,7 +369,12 @@ func (w *Watcher) Stale(ctx context.Context, t store.Task) bool {
 		return false
 	}
 	// It did not go on, so it keeps its tries, and a conflict that comes again is a new one.
-	_ = w.Store.SetFlag(key, strconv.Itoa(max(n-1, 0)))
+	left := max(try.n-1, 0)
+	if st.State == "open" {
+		// With no conflict left, those before are settled too.
+		left = 0
+	}
+	_ = w.Store.SetFlag(key, strconv.Itoa(left))
 	w.say("%s#%d %s before task %s brought it up to date: the task is done again, as it was", repo.Name(t.Source), t.PRNumber, why, t.ID)
 	return true
 }
@@ -604,7 +553,7 @@ func (w *Watcher) leaveBroken(t store.Task, r factory.Report) {
 // baseNews is what kamar's clone of the repository, fetched now, knows of a pull request that conflicts with its base:
 // the base's head, the files that conflict and the commits that came into the base since its branch left it. Without
 // the clone, it is nothing.
-func (w *Watcher) baseNews(ctx context.Context, r config.Repo, gr github.Repo, token string, p store.Pull, st github.State) (string, []string, []repo.Commit) {
+func (w *Watcher) baseNews(ctx context.Context, r config.Repo, gr github.Repo, token string, p store.Pull, head string) (string, []string, []repo.Commit) {
 	var tip string
 	var files []string
 	var came []repo.Commit
@@ -614,14 +563,14 @@ func (w *Watcher) baseNews(ctx context.Context, r config.Repo, gr github.Repo, t
 		if err != nil {
 			return
 		}
-		if !clone.Has(ctx, st.HeadSHA) {
+		if !clone.Has(ctx, head) {
 			_ = clone.Fetch(ctx, w.fetchURL(gr), token, fmt.Sprintf("+refs/pull/%d/head:refs/kamar/pull/%d", p.Pull.Number, p.Pull.Number))
 		}
-		if tip, err = clone.Resolve(ctx, "origin/"+p.Pull.Base); err != nil || !clone.Has(ctx, st.HeadSHA) {
+		if tip, err = clone.Resolve(ctx, "origin/"+p.Pull.Base); err != nil || !clone.Has(ctx, head) {
 			return
 		}
-		files, _ = clone.Conflicts(ctx, st.HeadSHA, tip)
-		came, _ = clone.Commits(ctx, st.HeadSHA, tip, "", 20)
+		files, _ = clone.Conflicts(ctx, head, tip)
+		came, _ = clone.Commits(ctx, head, tip, "", 20)
 	})
 	if len(files) > 30 {
 		files = append(files[:30], "…")
@@ -661,7 +610,87 @@ func (w *Watcher) stillAsked(ctx context.Context, client github.Client, gr githu
 	if err != nil || at == st.HeadSHA {
 		return "", err
 	}
+	if is, err := w.ofRound(gr.String(), p, st.HeadSHA); err != nil || is {
+		return "", err
+	}
 	return "", w.moved(ctx, client, gr, p.Pull.Number)
+}
+
+// roundEnded looks, for a pull request the user asked to merge while it waited for its turn, whether the round to bring
+// it up to date pushed its commit: what they asked is of that one then.
+func (w *Watcher) roundEnded(ctx context.Context, client github.Client, gr github.Repo, p store.Pull) error {
+	in, _, err := w.Store.Flag(AskedInTurn(gr.String(), p.Pull.Number))
+	if err != nil || !strings.HasSuffix(in, roundBegan) {
+		return err
+	}
+	st, err := client.PullState(ctx, gr, p.Pull.Number)
+	if err != nil {
+		return err
+	}
+	_, err = w.ofRound(gr.String(), p, st.HeadSHA)
+	return err
+}
+
+// ofRound says whether head is the commit that the round to bring a pull request up to date pushed, for one the user
+// asked to merge while it waited for its turn, and has what they asked be of it: the last one of its task's branch, when
+// that round is the last thing its task was told. Kamar pushes once the task is done.
+func (w *Watcher) ofRound(name string, p store.Pull, head string) (bool, error) {
+	number := p.Pull.Number
+	in, _, err := w.Store.Flag(AskedInTurn(name, number))
+	if err != nil || p.TaskID == "" {
+		return false, err
+	}
+	at, began := strings.CutSuffix(in, roundBegan)
+	if asked, _, _ := w.Store.Flag(AskedAt(name, number)); !began || asked != at || head == at {
+		return false, nil
+	}
+	t, err := w.Store.Get(p.TaskID)
+	if err != nil || t.State != store.Done {
+		return false, err
+	}
+	var rep factory.Report
+	if json.Unmarshal(t.Report, &rep) != nil || len(rep.Log) == 0 || rep.Log[len(rep.Log)-1].SHA != head {
+		return false, nil
+	}
+	if !toCatchUp(rep.Rounds) {
+		return false, nil
+	}
+	return true, errors.Join(w.Store.SetFlag(AskedInTurn(name, number), head), w.Store.SetFlag(AskedAt(name, number), head))
+}
+
+// toCatchUp says whether the last thing these rounds were told is to bring the pull request up to date with its base. One
+// that goes on after its computer stopped, was paused or was changed may say only that, and the one before what for.
+func toCatchUp(rounds []factory.Round) bool {
+	for _, rd := range slices.Backward(rounds) {
+		if asked := store.AskedIn(rd.Told); len(asked) > 0 {
+			return !slices.ContainsFunc(asked, func(part string) bool {
+				return !reason.Tells(part, reason.BaseConflicts) && !reason.Tells(part, reason.BaseBroke)
+			})
+		}
+	}
+	return false
+}
+
+// inTurn says whether a pull request the user asked to merge while it waited for its turn still has to catch up with its
+// base at head: it waits for its turn, or the round to bring it up to date runs or has just ended.
+func (w *Watcher) inTurn(name string, p store.Pull, head string) bool {
+	in, _, _ := w.Store.Flag(AskedInTurn(name, p.Pull.Number))
+	at, began := strings.CutSuffix(in, roundBegan)
+	if at != head || p.TaskID == "" {
+		return false
+	}
+	t, err := w.Store.Glance(p.TaskID)
+	if err != nil {
+		return false
+	}
+	if _, waits := behindOf(w.Store, name, p.Pull.Number); waits && t.State == store.Done {
+		return true
+	}
+	last, _, _ := w.Store.Flag(baseFixFlag(p.TaskID))
+	if !began || !strings.HasPrefix(tryOf(last).pair, head+" ") {
+		return false
+	}
+	return t.State == store.Queued || t.State == store.Running || t.State == store.Done && w.clock().Sub(t.Finished) < baseSettle
 }
 
 // moved takes off the mark of a pull request that got another commit since the user asked to merge it.
@@ -670,7 +699,8 @@ func (w *Watcher) moved(ctx context.Context, client github.Client, gr github.Rep
 		return err
 	}
 	w.say("%s#%d is not merged as asked: another commit came since", gr, number)
-	return w.Store.SetFlag(AutoMerge(gr.String(), number), "")
+	return errors.Join(w.Store.SetFlag(AutoMerge(gr.String(), number), ""), w.Store.SetFlag(AskedInTurn(gr.String(), number), ""),
+		w.Store.SetFlag(BaseFirst(gr.String(), number), ""))
 }
 
 // stays takes off the mark of a pull request that cannot go in as the user asked, and keeps why.
@@ -680,7 +710,7 @@ func (w *Watcher) stays(ctx context.Context, client github.Client, gr github.Rep
 	}
 	name := gr.String()
 	w.say("%s#%d is not merged as asked: %s", name, number, detail)
-	return errors.Join(Unasked(w.Store, name, number), w.Store.SetFlag(Stayed(name, number), sha+" "+why))
+	return errors.Join(Unasked(w.Store, name, number), w.Store.SetFlag(BaseFirst(name, number), ""), w.Store.SetFlag(Stayed(name, number), sha+" "+why))
 }
 
 // DraftAgain makes a draft again of a pull request that kamar marked ready to merge it, now that it is not to be merged
@@ -740,7 +770,13 @@ func (w *Watcher) mergeWhenReady(ctx context.Context, client github.Client, gr g
 	}
 	asked, _, _ := w.Store.Flag(AskedAt(gr.String(), p.Pull.Number))
 	if asked != "" && asked != st.HeadSHA {
+		if is, err := w.ofRound(gr.String(), p, st.HeadSHA); err != nil || is {
+			return err
+		}
 		return w.moved(ctx, client, gr, p.Pull.Number)
+	}
+	if asked != "" && w.inTurn(gr.String(), p, st.HeadSHA) {
+		return nil
 	}
 	base := baseState(w.Store, store.Pull{Repo: gr.String(), Pull: github.Pull{Number: p.Pull.Number, HeadSHA: st.HeadSHA}})
 	readied, at, _ := w.Store.Flag(Readied(gr.String(), p.Pull.Number))

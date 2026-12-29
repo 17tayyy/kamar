@@ -85,6 +85,11 @@ func TestATaskHandedToAComputerThatWentQuietRunsOnWhereItIs(t *testing.T) {
 		{"nobody touched it", func(*Store, string) {}, true},
 		{"the user moved it", func(s *Store, id string) { s.ChangeMachine(id, "desk") }, false},
 		{"the user cancelled it", func(s *Store, id string) { s.Cancel(id, Stop{By: StopByUser}) }, false},
+		{"the user put it back in the backlog", func(s *Store, id string) { s.BackToBacklog(id) }, false},
+		{"the user put it back in the backlog and started it again", func(s *Store, id string) {
+			s.BackToBacklog(id)
+			s.Begin(id, AnyMachine)
+		}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _ := open(t)

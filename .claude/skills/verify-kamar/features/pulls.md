@@ -28,7 +28,7 @@ pressing `[data-older]` while the closed ones are shown under them.
 ## Driving it with verify-kamar
 
 Preconditions: `$V launch --github`, as in [the board](./board.md);
-`ON=("goto=/" "wait=[data-board]")` and `R=verify-kamar-seed/demo`. The seed fills the page, but its
+`ON=("goto=/" "wait=[data-inbox]")` and `R=verify-kamar-seed/demo`. The seed fills the page, but its
 pull requests are not on the local GitHub: open there the ones to act on, and they are on the page at once.
 
 ```sh

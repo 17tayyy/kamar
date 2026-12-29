@@ -133,6 +133,7 @@ beforeEach(() => {
   vi.stubGlobal("indexedDB", disk());
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
+  localStorage.setItem("kamar.board.view", "columns");
   sent = [];
   asked = [];
   refuse = "";
@@ -180,7 +181,7 @@ afterEach(async () => {
 
 const settle = (ms = 0) => act(() => new Promise<void>((done) => setTimeout(done, ms)));
 
-async function open(address = "/") {
+async function open(address = "/board") {
   history.replaceState(null, "", address);
   vi.resetModules();
   act = (await import("react")).act;
@@ -241,17 +242,17 @@ const type = (field: Element | null, words: string) =>
 test("the ideas and the issues say what they are, where they live, and what can be done with each", async () => {
   await open();
   expect(cards("ideas")).toEqual(["d1", "d2"]);
-  for (const words of ["Dark mode", "From a session", "2"]) expect(card("d2").textContent).toContain(words);
+  for (const words of ["Dark mode", "2"]) expect(card("d2").textContent).toContain(words);
   expect([...column("issues").querySelectorAll<HTMLElement>("[data-ref]")].map((r) => r.dataset.ref)).toEqual(["kamar", "kamar", "github", "linear"]);
-  expect(card("SHO-4").textContent).toContain("Ready");
   expect(card("BLO-2").textContent).toContain("Not defined");
   expect(await menuOf("d1")).toEqual(["open", "issue", "link", "drop"]);
   expect(await menuOf("d2")).toEqual(["open", "issue", "first", "link", "drop"]);
   expect(await menuOf("SHO-4")).toEqual(["open", "start", "move", "link", "drop"]);
   expect(await menuOf("BLO-2")).toEqual(["open", "start", "first", "move", "link", "drop"]);
   expect(await menuOf("BAN-9")).toEqual(["open", "start", "link"]);
-  // One that waits for its review and for its decisions is one card.
-  expect(cards("waiting")).toEqual(["proposal:x1", "p1"]);
+  // One that waits for its review and for its decisions is one, in the inbox.
+  await click($('[data-page="inbox"]'));
+  expect([...document.querySelectorAll<HTMLElement>("[data-inbox] [data-card]")].map((c) => c.dataset.card)).toEqual(["proposal:x1", "p1"]);
   expect(card("p1").textContent).toContain("2 decisions of PR 7");
 });
 
@@ -417,6 +418,11 @@ for (const [what, id] of [
       await open(`${page}?work=${id}`);
       await settle(30);
       expect(panel()!.querySelector('[role="alert"]')!.textContent).toBe("It no longer waits for you: it is decided, or kamar took it back.");
+      // Beside the inbox something is always open: one that waits is a press away.
+      if (page === "/") {
+        await click(card("proposal:x1").querySelector("a"));
+        return void expect([button("Close", panel()!), panel()!.querySelector('[role="alert"]')]).toEqual([undefined, null]);
+      }
       await click(button("Close", panel()!));
       expect([location.pathname + location.search, panel()]).toEqual([page, null]);
     });
@@ -580,7 +586,7 @@ test("an issue dragged to Running while it is open leaves no way to start it twi
 });
 
 test("a proposal opens too, and is decided there", async () => {
-  await open();
+  await open("/");
   await click(card("proposal:x1").querySelector("a"));
   await settle();
   expect(panel()!.textContent).toContain("Trim the logs");
@@ -665,7 +671,8 @@ test("the search finds the issues of GitHub and Linear too, each as its task whe
   };
   await look("box");
   const hits = [...document.querySelectorAll('[role="option"]')];
-  expect(hits.slice(0, 3).map((o) => o.textContent)).toEqual(["A box takenblog · Running", "A search boxIssue acme/blog#57", "Box the feesIssue BAN-9"]);
+  const works = hits.map((o) => o.textContent).filter((says) => says !== "InboxGo to");
+  expect(works.slice(0, 3)).toEqual(["A box takenblog · Running", "A search boxIssue acme/blog#57", "Box the feesIssue BAN-9"]);
   await click(hits.find((o) => o.textContent === "Box the feesIssue BAN-9"));
   expect(location.search).toBe("?work=issue:linear:BAN-9");
   answers["/tasks"] = [];
@@ -693,13 +700,13 @@ test("the row chosen in the search stays under the Enter when Linear answers lat
   await settle();
   expect(rows()).toEqual([...before, "Files for the feesIssue BAN-9"]);
   await act(async () => void field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
-  expect(location.pathname + location.search + location.hash).toBe("/?settings=general#opt-generated");
+  expect(location.pathname + location.search + location.hash).toBe("/board?settings=general#opt-generated");
 });
 
-test("a phone has the ideas in a tab of their own, whose menu opens with a long press", async () => {
+test("a phone has the four groups side by side too, and the menu of an idea opens with a long press", async () => {
   phone = true;
   await open();
-  expect([...document.querySelectorAll<HTMLElement>("[data-tab]")].map((x) => x.dataset.tab)).toEqual(["ideas", "issues", "working", "waiting", "ended"]);
+  expect([...document.querySelectorAll<HTMLElement>("[data-board-column]")].map((x) => x.dataset.boardColumn)).toEqual(["ideas", "issues", "working", "ended"]);
   vi.useFakeTimers();
   const touch = Object.assign(new Event("touchstart", { bubbles: true }), { touches: [{ clientX: 5, clientY: 5 }] });
   await act(async () => void card("d1").dispatchEvent(touch));
@@ -992,6 +999,7 @@ test("the board comes whole in one request, and so does each idea, each issue an
   // The one beside it is asked for behind it, to pass to it with no wait.
   expect(of(/SHO-4/)).toEqual(["/issues/one?ref=SHO-4&kind=kamar"]);
   expect(asked.every((p) => p.startsWith("/issues/one?ref="))).toBe(true);
+  await click($('[data-page="inbox"]'));
   await click(card("proposal:x1").querySelector("a"));
   await settle();
   expect(of(/x1/)).toEqual(["/proposals/x1"]);
@@ -1119,22 +1127,43 @@ for (const [where, leave] of elsewhere)
       await click($(`[data-note="${what}"]`));
       await leave();
       const at = here();
-      expect(at).not.toBe("/");
+      expect(at).not.toBe("/board");
       await act(async () => ends[0](false));
       await settle(30);
       expect([here(), note()]).toEqual([at, null]);
       expect(alerts()).toContain(says);
       await click(openIn("alert"));
       await settle(30);
-      expect([here(), note()!.getAttribute("aria-label")]).toEqual(["/", what === "issue" ? "New issue" : "Note an idea"]);
+      expect([here(), note()!.getAttribute("aria-label")]).toEqual(["/board", what === "issue" ? "New issue" : "Note an idea"]);
       expect([($("textarea") as HTMLTextAreaElement).value, captures(note()!)]).toEqual(["Loyalty points", ["points.png"]]);
     });
 
 for (const [where, start] of [
   ["searching", async () => (await key("/"), $('[role="combobox"]')!)],
-  ["answering a question", async () => card("w1").querySelector("input")!],
+  [
+    "answering a question",
+    async () => {
+      await click($('[data-page="inbox"]'));
+      await settle(20);
+      return panel()!.querySelector("textarea")!;
+    },
+  ],
 ] as [string, () => Promise<HTMLElement>][])
   test(`an idea kamar does not take opens nothing over who is ${where}`, async () => {
+    answers["/work/w1"] = {
+      task: {
+        id: "w1",
+        state: "waiting",
+        task: "Say goodbye",
+        asked: "",
+        repo: "acme/shop",
+        source: "",
+        created: at,
+        question: "Which word?",
+        can_go_on: true,
+        decision: { options: [], question: "Which word?" },
+      },
+    };
     answers["/board"] = { ...board, waiting: [{ key: "w1", kind: "question", task: "w1", title: "Say goodbye", project: "shop", question: "Which word?" }] };
     await open();
     const ends = slowly();
@@ -1168,7 +1197,7 @@ test("an issue created leaves who writes another idea or is elsewhere there, and
   await type($("textarea"), "Another one");
   await act(async () => ends[0](true));
   await settle(30);
-  expect([here(), ($("textarea") as HTMLTextAreaElement).value]).toEqual(["/", "Another one"]);
+  expect([here(), ($("textarea") as HTMLTextAreaElement).value]).toEqual(["/board", "Another one"]);
   expect(document.body.textContent).toContain("Issue created");
   await type($("textarea"), "");
   await create();
@@ -1178,7 +1207,7 @@ test("an issue created leaves who writes another idea or is elsewhere there, and
   await settle(30);
   expect(here()).toBe(at);
   await click(openIn("status"));
-  expect(here()).toBe("/?work=issue:kamar:SHO-4");
+  expect(here()).toBe("/board?work=issue:kamar:SHO-4");
 });
 
 test("an idea can be opened from what says it was noted, wherever one is, once kamar has it", async () => {
@@ -1196,7 +1225,7 @@ test("an idea can be opened from what says it was noted, wherever one is, once k
   expect(here()).toMatch(/^\/tasks/);
   await click(openIn("status"));
   await settle();
-  expect(here()).toBe("/?work=idea:d1");
+  expect(here()).toBe("/board?work=idea:d1");
   expect(panel()!.textContent).toContain("For a birthday.");
 });
 

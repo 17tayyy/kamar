@@ -176,6 +176,7 @@ func (s *Server) readInbox(ctx context.Context, project string, now time.Time, t
 		if p.Pull.Draft {
 			read.State = "draft"
 		}
+		read.WaitsTurn = watch.WaitsTurn(s.Store, p)
 		for _, f := range p.Files {
 			read.Additions += f.Additions
 			read.Deletions += f.Deletions

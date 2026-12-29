@@ -54,7 +54,7 @@ test("nothing of the app leads to a page of before, but for the table of where t
     .flatMap((file) =>
       readFileSync(file, "utf8")
         .split("\n")
-        .filter((line) => /\/inbox|inboxPath|view=(waits|notices|alone)/.test(line))
+        .filter((line) => /(?<!\.|strings)\/inbox|inboxPath|view=(waits|notices|alone)/.test(line))
         .map((line) => `${file}: ${line.trim()}`),
     );
   expect(leads).toEqual([]);

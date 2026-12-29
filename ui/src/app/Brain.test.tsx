@@ -442,29 +442,33 @@ test("a note opened from the work that learned it goes to that work and back to 
 });
 
 test("a note opened while reviewing leaves the review as it was once it closes", async () => {
-  const waits = ["t1", "t2"].map((id) => ({
-    key: "question:" + id,
-    kind: "question",
-    question: "Which?",
+  const yours = [1, 2].map((n) => ({
+    pull: "acme/shop#" + n,
+    number: n,
+    title: "Job t" + n,
+    url: "",
+    author: "ana",
+    state: "open",
     repo: "acme/shop",
     project: "shop",
-    task: id,
-    title: "Job " + id,
+    task: "t" + n,
+    additions: 1,
+    deletions: 0,
     at: "",
   }));
-  answers["/board"] = { ideas: [], issues: [], working: [], waiting: waits, ended: [] };
+  answers["/prs"] = { yours, others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] };
   answers["/work/t1"] = { ...task("t1"), notes: { learned: [{ title: "The limit", outcome: "kept", path: limit.path }] } };
-  await open("/?work=t1&in=waiting&review=1");
+  await open("/pulls?work=t1&review=1");
   expect(panel()!.hasAttribute("data-wide")).toBe(true);
   await click($("[data-learned]"));
-  expect(at()).toBe(`/?work=note:${limit.path}&in=waiting&review=t1&of=t1`);
+  expect(at()).toBe(`/pulls?work=note:${limit.path}&review=t1&of=t1`);
   expect(panel()!.hasAttribute("data-wide")).toBe(false);
   // Through another note and another work, it is still the first work that was being reviewed.
   await click(panel()!.querySelector("[data-body] a"));
   const { openOver } = await import("~/data/brainPage");
-  expect(openOver("t2", at())).toBe(`/?work=t2&in=waiting&review=t1&of=note:${short.path}&of=t1`);
+  expect(openOver("t2", at())).toBe(`/pulls?work=t2&review=t1&of=note:${short.path}&of=t1`);
   await key("Escape");
-  expect(at()).toBe("/?work=t1&in=waiting&review=1");
+  expect(at()).toBe("/pulls?work=t1&review=1");
   expect(panel()!.hasAttribute("data-wide")).toBe(true);
   expect(panel()!.textContent).toContain("going through them");
 });
@@ -560,10 +564,12 @@ test("the addresses of before open the page, and those of how it stands its view
   }
 });
 
-test("on a phone the search is alone, the tab leads to the page and a note takes the screen", async () => {
+test("on a phone the search is alone, the menu leads to the page and a note takes the screen", async () => {
   phone = true;
   await open();
-  expect($('nav [data-page="brain"]')!.getAttribute("href")).toBe("/brain");
+  await click($('[data-pop-opens="more"]'));
+  expect($('[data-pop] [data-page="brain"]')!.getAttribute("href")).toBe("/brain");
+  await key("Escape");
   expect($("[data-brain-count]")!.className).toContain("phone:hidden");
   await click(rowOf(limit));
   expect(panel()!.className).toContain("fixed inset-0");

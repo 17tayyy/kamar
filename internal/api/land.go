@@ -19,6 +19,10 @@ const (
 	landMerged = "merged"
 	// landWaits says it is merged on its own once its checks pass.
 	landWaits = "waits"
+	// landNext says it goes next to catch up with its base, and is merged on its own once it is ready.
+	landNext = "next"
+	// landFirst says it goes next too, and waits for the user then: a check failed on the commit they saw.
+	landFirst = "first"
 )
 
 // refusal is why a pull request is not merged, by its code for the app to say it: conflicts, review, closed, moved, when
@@ -41,12 +45,19 @@ type landing struct {
 }
 
 // land merges a pull request, a draft too: it marks it ready and merges it in one go. While its checks run it leaves it
-// to be merged once they pass. What cannot be merged stays as it was, with why.
+// to be merged once they pass, and one that waits for its turn to catch up with its base goes next and is left so too,
+// at the commit the round to bring it up to date pushes, unless a check failed.
+// What cannot be merged stays as it was, with why.
 func (s *Server) land(ctx context.Context, c github.Client, repo github.Repo, number int, in landing) (string, error) {
 	st, err := c.PullState(ctx, repo, number)
 	if err != nil {
 		return "", err
 	}
+	p, err := s.Store.GetPull(repo.String(), number)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return "", err
+	}
+	waits := err == nil && watch.WaitsTurn(s.Store, p) != nil
 	switch {
 	case st.Merged:
 		return landMerged, nil
@@ -54,7 +65,7 @@ func (s *Server) land(ctx context.Context, c github.Client, repo github.Repo, nu
 		return "", &refusal{code: "closed", text: "it is closed: reopen it first"}
 	case in.sha != "" && in.sha != st.HeadSHA:
 		return "", &refusal{code: "moved", text: "another commit came since you opened it: look at it again"}
-	case st.Mergeable != nil && !*st.Mergeable || st.MergeableState == "dirty":
+	case !waits && (st.Mergeable != nil && !*st.Mergeable || st.MergeableState == "dirty"):
 		return "", &refusal{code: "conflicts", text: "it conflicts with its base"}
 	}
 	// Without an answer, GitHub says it as it refuses the merge.
@@ -74,6 +85,14 @@ func (s *Server) land(ctx context.Context, c github.Client, repo github.Repo, nu
 	if !in.sure {
 		if why := s.sureOf(repo, number, checks); why != nil {
 			return "", why
+		}
+	}
+	if waits {
+		if next, err := watch.GoFirst(s.Store, repo.String(), number); err != nil || next {
+			if err != nil || read.Failed > 0 {
+				return landFirst, err
+			}
+			return landNext, errors.Join(s.whenReady(repo, number, in.method, st.HeadSHA), s.Store.SetFlag(watch.AskedInTurn(repo.String(), number), st.HeadSHA))
 		}
 	}
 	if read.Pending > 0 && read.Failed == 0 {
@@ -171,5 +190,6 @@ func (s *Server) hold(ctx context.Context, c github.Client, repo github.Repo, nu
 	if err := watch.DraftAgain(ctx, s.Store, c, repo, number); err != nil {
 		return err
 	}
-	return errors.Join(watch.Unasked(s.Store, repo.String(), number), s.Store.SetFlag(watch.ByKamar(repo.String(), number), mark))
+	return errors.Join(watch.Unasked(s.Store, repo.String(), number), s.Store.SetFlag(watch.ByKamar(repo.String(), number), mark),
+		s.Store.SetFlag(watch.BaseFirst(repo.String(), number), ""))
 }

@@ -117,8 +117,9 @@ const kept = (h) => ({
 // --- What there is to take.
 
 const pages = {
-  "board-columns": { at: "/", wait: "[data-board]" },
-  "board-list": { at: "/", wait: "[data-board]", list: true },
+  inbox: { at: "/", wait: "[data-inbox]" },
+  "board-list": { at: "/board", wait: "[data-board]" },
+  "board-columns": { at: "/board", wait: "[data-board]", columns: true },
   prs: { at: "/pulls", wait: "[data-prs]" },
   history: { at: "/tasks", wait: "[data-history]" },
   auto: { at: "/schedules", wait: "[data-auto]" },
@@ -143,19 +144,17 @@ function shotsOf(ids) {
       answers: Object.fromEntries(["/board", "/prs", "/history", "/auto", "/brain", "/brain/health", "/performance", "/frame"].map((p) => [p, (real) => long(p === "/board" ? lively(ids)(real) : (page.answers?.[p]?.(real) ?? real), "", p)])),
     });
   }
-  // On a phone each column of the board is a screen, and it opens on what ended.
-  for (const column of ["ideas", "issues", "working", "waiting"])
-    add("page", "board-" + column, ["phone", "phone-dark"], { ...pages["board-columns"], then: [["click", `[data-tab=${column}]`]], whole: true, answers: board });
   for (const s of sections) add("settings", "settings-" + s, [...every, "phone-en"], { at: "/?settings=" + s, wait: "[data-settings]", unfold: true, whole: true });
 
   const panel = (name, at, more = {}) => add("panel", "panel-" + name, [...every, "phone-en"], { at, wait: "[data-panel=work]", whole: true, answers: board, ...more });
-  const work = (id, rest = "") => `/?work=${id}${rest}`;
+  const work = (id, rest = "") => `/board?work=${id}${rest}`;
+  const waits = (id, rest = "") => `/?work=${id}&in=waiting${rest}`;
   panel("idea", work("idea:" + ids.idea));
   panel("issue", work("issue:kamar:" + ids.issue));
   panel("running", work(ids.backlog), { answers: { ...board, ["/work/" + ids.backlog]: running(ids.backlog) } });
-  panel("asks", work(ids.asks));
-  panel("key", work(ids.asks), { answers: { "/board": keyOnBoard(ids), ["/work/" + ids.asks]: lacksKey } });
-  panel("ready", work(ids.done));
+  panel("asks", waits(ids.asks));
+  panel("key", waits(ids.asks), { answers: { "/board": keyOnBoard(ids), ["/work/" + ids.asks]: lacksKey } });
+  panel("ready", waits(ids.done));
   const talk = {
     state: { state: "open", draft: true, mergeable: true, merge_state: "clean" },
     checks: [{ name: "test", state: "success", url: "" }],
@@ -164,8 +163,8 @@ function shotsOf(ids) {
     line_comments: [],
   };
   for (const tab of ["proofs", "rounds", "changes", "talk", "session"])
-    panel("ready-" + tab, work(ids.done, "&tab=" + tab), { answers: { ...board, [`/pulls/${R}/7/activity`]: () => talk } });
-  panel("failed", work(ids.failed));
+    panel("ready-" + tab, waits(ids.done, "&tab=" + tab), { answers: { ...board, [`/pulls/${R}/7/activity`]: () => talk } });
+  panel("failed", waits(ids.failed));
   panel("merged", "/tasks?work=" + ids.merged);
   panel("theirs", `/pulls?work=${R}/8`);
   panel("note", "/brain?work=note:" + ids.note);
@@ -229,7 +228,7 @@ function shotsOf(ids) {
 
   // What is open can take the whole page, where its title is larger.
   for (const [name, at] of [
-    ["ready", work(ids.done)],
+    ["idea", work("idea:" + ids.idea)],
     ["issue", work("issue:kamar:" + ids.issue)],
     ["note", "/brain?work=note:" + ids.note],
     ["schedule", "/schedules?work=schedule:" + ids.schedule],
@@ -238,10 +237,10 @@ function shotsOf(ids) {
     add("wide", `panel-${name}-wide`, ["light"], { at, wait: "[data-panel=work]", then: [["press", "f"]], open: "[data-wide]", answers: board });
 
   // A row beside a panel is where its title has the least room.
-  for (const name of ["board-list", "prs", "history", "auto", "brain", "performance", "brain-health", "performance-agents"])
+  for (const name of ["board-list", "board-columns", "prs", "history", "auto", "brain", "performance", "brain-health", "performance-agents"])
     add("beside", name + "-beside", ["light", "mid", ...(pages[name].also ? ["dark"] : [])], {
       ...pages[name],
-      at: { "board-list": work(ids.done), prs: `/pulls?work=${R}/8`, history: "/tasks?work=" + ids.merged, auto: "/schedules?work=watch:" + ids.guard, brain: "/brain?work=note:" + ids.note, performance: "/settings/performance?work=" + ids.merged, "brain-health": "/brain?view=health&work=note:" + ids.note, "performance-agents": `/settings/performance?agent=task&work=${ids.merged}&in=task` }[name],
+      at: { "board-list": work("issue:kamar:" + ids.issue), "board-columns": work("issue:kamar:" + ids.issue), prs: `/pulls?work=${R}/8`, history: "/tasks?work=" + ids.merged, auto: "/schedules?work=watch:" + ids.guard, brain: "/brain?work=note:" + ids.note, performance: "/settings/performance?work=" + ids.merged, "brain-health": "/brain?view=health&work=note:" + ids.note, "performance-agents": `/settings/performance?agent=task&work=${ids.merged}&in=task` }[name],
       answers: { ...board, ...pages[name].answers },
     });
   return out.filter((s) => only.test(`${s.name}-${s.look}`));
@@ -396,9 +395,9 @@ async function take(shot) {
     const errors = [];
     page.on("pageerror", (e) => errors.push("page error: " + e.message));
     await page.addInitScript(
-      ([theme, list]) => {
+      ([theme, columns]) => {
         localStorage.setItem("kamar:theme", theme);
-        if (list) localStorage.setItem("kamar.board.view", "list");
+        if (columns) localStorage.setItem("kamar.board.view", "columns");
         window.verifyMoved = 0;
         window.verifyMost = { value: 0 };
         // The one that moved most says what it was and from where to where.
@@ -412,7 +411,7 @@ async function take(shot) {
           }),
         ).observe({ type: "layout-shift", buffered: true });
       },
-      [scheme, !!shot.list],
+      [scheme, !!shot.columns],
     );
     for (const [path, change] of Object.entries(shot.answers ?? {}))
       await page.route(
@@ -454,11 +453,8 @@ async function take(shot) {
       else if (verb === "wait") await on.waitFor();
       else if (verb === "click") await on.click();
       else if (phone) {
-        // On a phone the column of the card is another screen, and its menu opens with a long press.
-        const tab = page.locator("[data-tab=waiting]");
-        await tab.click();
-        await page.waitForTimeout(300);
-        const box = await page.locator(`[data-board-column=waiting] ${sel}`).first().boundingBox();
+        // On a phone a menu opens with a long press.
+        const box = await on.boundingBox();
         const cdp = await context.newCDPSession(page);
         await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: box.x + 40, y: box.y + 20 }] });
         await page.waitForTimeout(700);

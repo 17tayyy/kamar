@@ -24,8 +24,9 @@ func TestAPullShowsWhatChangedSinceItsBriefBefore(t *testing.T) {
 	data, _ := json.Marshal(b)
 	p := store.Pull{Repo: "o/api", Pull: github.Pull{Number: 7, Title: "Retry", State: "open", HeadSHA: "cccccccccc"}, Brief: data, BriefSHA: "cccccccccc"}
 	var out strings.Builder
-	showPull(&out, p, nil)
+	showPull(&out, p, nil, &watch.Waiting{Base: "main", Behind: 6})
 	for _, want := range []string{
+		"conflicts with main, and waits for its turn to catch up, behind #6\n",
 		"the brief of the latest commit failed: the briefer stopped: error_max_turns; this one read bbbbbbb",
 		"since the brief of aaaaaaa: It stops after five tries.",
 		"webhooks: retry (retry.go)",
@@ -41,6 +42,14 @@ func TestAPullShowsWhatChangedSinceItsBriefBefore(t *testing.T) {
 	listPull(&out, p, nil)
 	if !strings.Contains(out.String(), "since the brief of aaaaaaa: 1 new risk, 1 resolved") {
 		t.Errorf("kamar prs says:\n%s", out.String())
+	}
+}
+
+func TestAPullSaysThatTheComputerItsTurnWaitsForIsOff(t *testing.T) {
+	var out strings.Builder
+	showPull(&out, store.Pull{Repo: "o/api", Pull: github.Pull{Number: 7, State: "open"}}, nil, &watch.Waiting{Base: "main", Behind: 6, Computer: "desk"})
+	if want := "conflicts with main, and waits for its turn to catch up, behind #6: desk, where its task goes on, is off\n"; !strings.Contains(out.String(), want) {
+		t.Errorf("it says %q, not %q", out.String(), want)
 	}
 }
 
