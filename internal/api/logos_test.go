@@ -170,8 +170,7 @@ func TestAProjectWithNoLogoGetsOneDrawnOnce(t *testing.T) {
 	if ran.Load() != 1 || !strings.HasPrefix(drawn, "drawn-") || !strings.HasPrefix(k.logos()["site"], "repo-") {
 		t.Fatalf("the agent ran %d times, and the logos are %v", ran.Load(), k.logos())
 	}
-	// It stays though its repository gets one, until the user picks another; and back to that of a repository that has
-	// none, no other is drawn.
+	// It stays though its repository gets one, until the user picks another.
 	commitFiles(t, at["shop"], map[string]string{"icon.svg": aLogo})
 	if got := k.logos()["shop"]; got != drawn {
 		t.Errorf("the logo went from %q to %q", drawn, got)
