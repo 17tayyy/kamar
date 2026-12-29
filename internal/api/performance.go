@@ -69,7 +69,9 @@ type performanceView struct {
 	By   string           `json:"by,omitempty"`
 	Rows []performanceRow `json:"rows"`
 	Cost performanceCost  `json:"cost"`
-	Top  []historyRow     `json:"top"`
+	// Steps is how long each step was at the works of the week. It is missing when kamar kept it of none.
+	Steps *performanceSteps `json:"steps,omitempty"`
+	Top   []historyRow      `json:"top"`
 	// Slow is what kept the works of the week from going without the user, what did so to most of them first.
 	Slow []slowRow `json:"slow"`
 	// Agents are what each of kamar's agents did in the week, in the order a work goes through them.
@@ -98,6 +100,9 @@ type performanceWeek struct {
 	Alone     share    `json:"alone"`
 	Lead      lead     `json:"lead"`
 	Cost      *float64 `json:"cost_usd,omitempty"`
+	// Median is what the one in the middle cost of the Priced works, those kamar knows the cost of.
+	Median *float64 `json:"median_usd,omitempty"`
+	Priced int      `json:"priced,omitempty"`
 }
 
 // lead is what the works that got to production in a week took since they were noted, in the middle one, and the stretch
@@ -130,6 +135,13 @@ type performanceCost struct {
 	// Reads are the times kamar read the plan's usage, which are of no project.
 	Reads    int     `json:"reads,omitempty"`
 	ReadsUSD float64 `json:"reads_usd,omitempty"`
+}
+
+// performanceSteps is how many seconds each step was at a work, on average over the Works kamar kept it of. One a step was
+// not needed in counts in it as none.
+type performanceSteps struct {
+	Works int `json:"works"`
+	store.Took
 }
 
 type costPart struct {
@@ -271,6 +283,7 @@ func (s *Server) performanceOf(r *http.Request, a performanceAsk) (performanceVi
 		v.Rows = h.performanceRows(v.By, at, all, repos)
 	}
 	v.Cost, v.Top = costOfWeek(at, seen)
+	v.Steps = stepsOfWeek(at, seen)
 	if v.Slow, err = h.slowOf(at, seen); err != nil {
 		return v, err
 	}
@@ -487,11 +500,15 @@ func (w performanceWork) counts() bool { return w.row.Kind != historyCancelled }
 func sumWeek(monday time.Time, at int, works []performanceWork) performanceWeek {
 	v := performanceWeek{Week: monday.Format(time.DateOnly)}
 	var took []time.Duration
+	var costs []float64
 	each := map[string][]time.Duration{}
 	for _, w := range works {
 		if w.week == at {
 			addShares(w, &v.Untouched, &v.First, &v.Alone)
 			v.Cost = plus(v.Cost, w.usd)
+			if w.usd > 0 {
+				costs = append(costs, w.usd)
+			}
 		}
 		if w.shipped == at {
 			took = append(took, w.took)
@@ -499,6 +516,10 @@ func sumWeek(monday time.Time, at int, works []performanceWork) performanceWeek 
 				each[name] = append(each[name], d)
 			}
 		}
+	}
+	if v.Priced = len(costs); v.Priced > 0 {
+		median := dollars(middle(costs))
+		v.Median = &median
 	}
 	if v.Lead.N = len(took); v.Lead.N == 0 {
 		return v
@@ -633,4 +654,28 @@ func costOfWeek(at int, works []performanceWork) (performanceCost, []historyRow)
 		return latestRow(x, y)
 	})
 	return c, top[:min(len(top), performanceTop)]
+}
+
+// stepsOfWeek is how long each step was at the works that ended in a week and count.
+func stepsOfWeek(at int, works []performanceWork) *performanceSteps {
+	var s performanceSteps
+	for _, w := range works {
+		took := w.measure.Took
+		if w.week != at || !w.counts() || took == nil {
+			continue
+		}
+		s.Works++
+		s.Prepare += took.Prepare
+		s.Build += took.Build
+		s.Check += took.Check
+		s.Try += took.Try
+		s.Review += took.Review
+	}
+	if s.Works == 0 {
+		return nil
+	}
+	for _, sum := range []*float64{&s.Prepare, &s.Build, &s.Check, &s.Try, &s.Review} {
+		*sum = math.Round(*sum / float64(s.Works))
+	}
+	return &s
 }

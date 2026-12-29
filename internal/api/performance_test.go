@@ -320,13 +320,63 @@ func TestThePageSaysThatMergingAloneIsOffOnlyWhereItIsEverywhere(t *testing.T) {
 	}
 }
 
+func TestEachWeekSaysWhatItsWorkInTheMiddleCost(t *testing.T) {
+	k := setupPerformance(t)
+	at := historyNow.Add(-time.Hour)
+	for i, usd := range []float64{1, 2, 9} {
+		k.endedWork(fmt.Sprintf("0000000%d", i+1), store.Failed, at, goodRound(usd), nil)
+	}
+	k.endedWork("00000004", store.Failed, at, "", nil)
+	k.endedWork("00000005", store.Failed, at.AddDate(0, 0, -7), goodRound(4), nil)
+	v := k.performance("")
+	if w := v.week(thisWeek); w.Median == nil || *w.Median != 2 || *w.Median != *v.Cost.Median || w.Priced != 3 {
+		t.Errorf("this week is %+v", w)
+	}
+	if w := v.week(lastWeek); w.Median == nil || *w.Median != 4 || w.Priced != 1 || *v.Before.Median != 4 {
+		t.Errorf("the week before is %+v", w)
+	}
+	if w := v.week("2026-12-07"); w.Median != nil || w.Priced != 0 {
+		t.Errorf("a week with nothing is %+v", w)
+	}
+}
+
+func TestTheStepsOfAWeekAreTheAverageOfTheWorksKamarKeptThemOf(t *testing.T) {
+	k := setupPerformance(t)
+	timed := func(build, check, try, review time.Duration) string {
+		return fmt.Sprintf(`{"Agent":{"CostUSD":1,"Duration":%d},"Gates":[{"OK":true,"Duration":%d}],"Trial":{"Duration":%d},"Review":{"Agent":{"Duration":%d},"findings":[]}}`,
+			build*time.Minute, check*time.Minute, try*time.Minute, review*time.Minute)
+	}
+	at := historyNow.Add(-time.Hour)
+	// One round, two rounds, one of before kamar kept how long they took, and one cancelled, which does not count.
+	k.endedWork("00000001", store.Failed, at, timed(10, 4, 6, 8), nil)
+	k.endedWork("00000002", store.Failed, at, timed(20, 4, 0, 8)+","+timed(10, 8, 2, 0), nil)
+	k.endedWork("00000003", store.Failed, at, goodRound(1), nil)
+	k.endedWork("00000004", store.Cancelled, at, timed(500, 500, 500, 500), nil)
+	k.endedWork("00000005", store.Failed, at.AddDate(0, 0, -7), timed(3, 1, 0, 1), nil)
+	k.endedWork("00000006", store.Failed, at.AddDate(0, 0, -14), goodRound(1), nil)
+	k.remeasure()
+	want := performanceSteps{Works: 2, Took: store.Took{Build: 20 * 60, Check: 8 * 60, Try: 4 * 60, Review: 8 * 60}}
+	if got := k.performance("").Steps; got == nil || *got != want {
+		t.Errorf("this week took %+v, not %+v", got, want)
+	}
+	if got := k.performance("?week=" + lastWeek).Steps; got == nil || got.Works != 1 || got.Build != 180 {
+		t.Errorf("the week before took %+v", got)
+	}
+	if got := k.performance("?week=2026-12-07").Steps; got != nil {
+		t.Errorf("a week whose works did not keep it took %+v", got)
+	}
+}
+
 // TestThePerformanceReadsNoWholeReport takes the whole reports away: the page is the same without them.
 func TestThePerformanceReadsNoWholeReport(t *testing.T) {
 	k := setupPerformance(t)
 	at := historyNow.Add(-time.Hour)
 	k.endedWork("00000001", store.Done, at, goodRound(1)+`,{"Agent":{"CostUSD":2},"Told":"Make it blue"}`, pr("acme/web", 1))
 	k.closed("acme/web", 1, "00000001", "kamar", "main", at)
-	k.endedWork("00000002", store.Failed, at, goodRound(1), nil)
+	k.endedWork("00000002", store.Failed, at, `{"Agent":{"CostUSD":1,"Duration":60000000000}}`, nil)
+	if v := k.performance(""); v.Steps == nil || v.Steps.Build != 60 {
+		t.Errorf("with the whole reports, the steps are %+v", v.Steps)
+	}
 	_, want := k.do("GET", "/api/performance", "")
 	k.exec(`ALTER TABLE tasks RENAME COLUMN report TO gone`)
 	if code, got := k.do("GET", "/api/performance", ""); code != http.StatusOK || got != want {

@@ -9,11 +9,14 @@ export const touchButton = "grid size-app-touch shrink-0 cursor-pointer place-it
 export const badge = "grid h-4.25 min-w-4.75 shrink-0 place-items-center rounded-app-badge bg-app-primary px-1.25 font-semibold text-2xs text-app-primary-fg tabular-nums";
 
 // What moves in the app moves in one way, by the animations of index.css, and not at all for who asks for less of it. rise
-// is for a page or what is new in the place of something else, and glide for what goes from a place to another.
+// is for a page or what is new in the place of something else, glide for what goes from a place to another, and draws and
+// grows for a chart as its page opens: a line or a bar from its start, and a bar that stands from its foot.
 const still = " motion-reduce:animate-none";
 export const rise = "animate-app-in" + still;
 export const enters = "animate-app-enter" + still;
 export const leaves = "pointer-events-none animate-app-leave" + still;
+export const draws = "animate-app-draw" + still;
+export const grows = "animate-app-grow" + still;
 export const glide = "transition-all duration-280 ease-app motion-reduce:transition-none";
 
 // glideTime and glideEase are those of glide, for what is drawn on a canvas: the curve is --ease-app of index.css.

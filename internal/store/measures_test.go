@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -338,5 +339,53 @@ func TestTheMeasuresFromBeforeAreMadeAgainOnceWithWhatEachAgentDid(t *testing.T)
 	defer last.Close()
 	if m, _ := measureIn(t, last, task.ID); m.First != FirstApproved {
 		t.Errorf("it was measured again: %+v", m)
+	}
+}
+
+func TestHowLongEachStepTookIsMeasuredOnlyWhenAllOfItIsKept(t *testing.T) {
+	const m = 60_000_000_000
+	round := func(agent, gate, trial, review int) string {
+		return fmt.Sprintf(`{"Agent":{"SessionID":"s","Duration":%d},"Gates":[{"OK":true,"Duration":%d},{"OK":true,"Skipped":"not its paths"}],"Trial":{"SessionID":"s","Duration":%d},"Review":{"Agent":{"SessionID":"r","Duration":%d},"Confirm":{"SessionID":"c","Duration":%d}}}`,
+			agent*m, gate*m, trial*m, review*m, m)
+	}
+	for name, c := range map[string]struct {
+		report string
+		want   *Took
+	}{
+		"one round": {`{"Rounds":[` + round(20, 5, 8, 9) + `]}`, &Took{Build: 1200, Check: 300, Try: 480, Review: 600}},
+		"several, with a plan and a setup": {fmt.Sprintf(`{"Plan":{"agent":{"SessionID":"p","Duration":%d}},"Setup":{"OK":true,"Duration":%d},"Rounds":[%s,%s,{"Agent":{"Duration":%d},"Gates":[{"OK":false,"Duration":%d}]}]}`,
+			2*m, m, round(20, 5, 8, 9), round(4, 5, 2, 3), m, m), &Took{Prepare: 180, Build: 1500, Check: 660, Try: 600, Review: 840}},
+		// What each round waited is only in its hours, which are not looked at.
+		"waiting":                        {fmt.Sprintf(`{"Rounds":[{"Started":"2026-12-22T08:00:00Z","Worked":"2026-12-22T11:00:00Z","Ended":"2026-12-22T19:00:00Z","Agent":{"SessionID":"s","Duration":%d}}]}`, 6*m), &Took{Build: 360}},
+		"a gate that never got its turn": {fmt.Sprintf(`{"Rounds":[{"Agent":{"Duration":%d},"Gates":[{"OK":false,"ExitCode":-1}]}]}`, m), &Took{Build: 60}},
+		"an agent without it":            {`{"Rounds":[` + round(20, 5, 8, 9) + `,{"Agent":{"SessionID":"s","CostUSD":2}}]}`, nil},
+		"a gate without it":              {fmt.Sprintf(`{"Rounds":[{"Agent":{"Duration":%d},"Gates":[{"OK":true}]}]}`, m), nil},
+		"a reviewer without it":          {fmt.Sprintf(`{"Rounds":[{"Agent":{"Duration":%d},"Review":{"Agent":{"Turns":3}}}]}`, m), nil},
+		"nothing built":                  {fmt.Sprintf(`{"Plan":{"agent":{"Duration":%d}}}`, m), nil},
+		"no report":                      {``, nil},
+	} {
+		if got, _ := measureOf(c.report); !reflect.DeepEqual(got.Took, c.want) {
+			t.Errorf("%s took %+v, not %+v", name, got.Took, c.want)
+		}
+	}
+}
+
+func TestTheMeasuresFromBeforeAreMadeAgainWithHowLongEachStepTook(t *testing.T) {
+	s, path := open(t)
+	task, err := s.Add(Task{Source: "a", Text: "x"})
+	must(t, err)
+	must(t, s.Start(task.ID))
+	must(t, s.Finish(task.ID, Done, json.RawMessage(`{"Rounds":[{"Agent":{"Duration":60000000000}}]}`), ""))
+	// As the last version left it: the step not taken, and a measure that does not say how long it took.
+	_, err = s.db.Exec(`UPDATE task_measures SET measure = '{"rounds":[{"why":"task"}]}'`)
+	must(t, err)
+	_, err = s.db.Exec(`DELETE FROM schema_migrations WHERE name = '202612291400-update-task-measures-took'`)
+	must(t, err)
+	must(t, s.Close())
+	again, err := Open(path)
+	must(t, err)
+	defer again.Close()
+	if m, _ := measureIn(t, again, task.ID); m.Took == nil || m.Took.Build != 60 {
+		t.Errorf("one from before measures %+v", m)
 	}
 }

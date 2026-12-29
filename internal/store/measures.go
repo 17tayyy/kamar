@@ -23,6 +23,7 @@ type measured struct {
 		Waited    bool         `json:"waited"`
 		Invalid   string       `json:"invalid"`
 	}
+	Setup                       *gates.Outcome
 	Rounds                      []measuredRound
 	Describe, Learn, NoteReview *agent.Result
 	Learned                     []struct{}
@@ -109,6 +110,18 @@ type Measure struct {
 	Described bool `json:"described,omitempty"`
 	Learned   *int `json:"learned,omitempty"`
 	Reviewed  bool `json:"reviewed,omitempty"`
+	// Took is how long each step was at the work, none when its report does not say so of all that ran in it.
+	Took *Took `json:"took,omitempty"`
+}
+
+// Took is how many seconds each step was at a work, in all its rounds and without what it waited: its planner and the
+// setup of its worktree, its agent, its gates, its trials, and its reviewer.
+type Took struct {
+	Prepare float64 `json:"prepare"`
+	Build   float64 `json:"build"`
+	Check   float64 `json:"check"`
+	Try     float64 `json:"try"`
+	Review  float64 `json:"review"`
 }
 
 // RoundMeasure is why a round was needed, with the first line of what the user asked in it, and what its agent, its trial
@@ -170,7 +183,48 @@ func measureOf(report string) (Measure, float64) {
 	if len(r.Rounds) > 0 {
 		m.First = r.Rounds[0].passed(len(r.Rounds) == 1)
 	}
+	m.Took = r.took()
 	return m, millionths(total)
+}
+
+// took is how long each step was at the work. With anything that ran and does not say for how long, as in the reports of
+// before kamar kept it, nothing is said of any: the rest alone would look quicker than it was.
+func (r measured) took() *Took {
+	var t Took
+	kept := true
+	ran := func(step *float64, res *agent.Result) {
+		if res == nil {
+			return
+		}
+		*step += res.Duration.Seconds()
+		kept = kept && (res.Duration > 0 || res.SessionID == "" && res.CostUSD == 0 && res.Turns == 0)
+	}
+	command := func(step *float64, o gates.Outcome) {
+		*step += o.Duration.Seconds()
+		kept = kept && (o.Duration > 0 || !o.OK || o.Skipped != "")
+	}
+	if r.Plan != nil {
+		ran(&t.Prepare, &r.Plan.Agent)
+	}
+	if r.Setup != nil {
+		command(&t.Prepare, *r.Setup)
+	}
+	for i := range r.Rounds {
+		rd := &r.Rounds[i]
+		ran(&t.Build, &rd.Agent)
+		ran(&t.Try, rd.Trial)
+		for _, g := range rd.Gates {
+			command(&t.Check, g)
+		}
+		if rd.Review != nil {
+			ran(&t.Review, &rd.Review.Agent)
+			ran(&t.Review, rd.Review.Confirm)
+		}
+	}
+	if !kept || t.Build == 0 {
+		return nil
+	}
+	return &t
 }
 
 // planned is what the planner made of its issue, as metrics.AgentsOf tells it.

@@ -25,9 +25,19 @@ const week = (day: string, more: Partial<Week> = {}): Week => ({
   alone: { n: 5, of: 8 },
   lead: { n: 6, seconds: 30 * hour, stretch: "queue", stretch_seconds: 12 * hour },
   cost_usd: 40,
+  median_usd: 1.3,
+  priced: 10,
   ...more,
 });
-const nothing: Partial<Week> = { untouched: { n: 0, of: 0 }, first: { n: 0, of: 0 }, alone: { n: 0, of: 0 }, lead: { n: 0 }, cost_usd: undefined };
+const nothing: Partial<Week> = {
+  untouched: { n: 0, of: 0 },
+  first: { n: 0, of: 0 },
+  alone: { n: 0, of: 0 },
+  lead: { n: 0 },
+  cost_usd: undefined,
+  median_usd: undefined,
+  priced: undefined,
+};
 const row = (id: string, cost: number): HistoryRow => ({
   key: "task:" + id,
   type: "work",
@@ -51,7 +61,7 @@ const performance = (more: Partial<Performance> = {}): Performance => ({
       : i === 4
         ? week(day, { untouched: { n: 3, of: 4 }, cost_usd: 90 })
         : i === 7
-          ? week(day, { untouched: { n: 18, of: 20 }, lead: { n: 6, seconds: 14 * hour, stretch: "release", stretch_seconds: 5 * hour } })
+          ? week(day, { untouched: { n: 18, of: 20 }, lead: { n: 6, seconds: 14 * hour, stretch: "release", stretch_seconds: 5 * hour }, median_usd: 1.5, priced: 14 })
           : week(day),
   ),
   before: week("2026-12-14"),
@@ -73,6 +83,7 @@ const performance = (more: Partial<Performance> = {}): Performance => ({
     reads: 3,
     reads_usd: 0.4,
   },
+  steps: { works: 14, prepare: 120, build: 24 * 60, check: 13 * 60, try: 20, review: 75 * 60 },
   top: [row("t1", 12), row("t2", 8)],
   ...more,
 });
@@ -165,7 +176,7 @@ const say = (el: Element | null | undefined, what: string) => el?.querySelector(
 const $button = (selector: string) => $(selector) as HTMLButtonElement;
 const requests = () => asked.filter((p) => !/^\/(me|frame|machines|board|prs|history|auto)(\?|$)/.test(p));
 
-test("the page comes whole with one request: the four figures, the projects and the cost", async () => {
+test("the page comes whole with one request: the figures, the projects and the cost", async () => {
   await open();
   expect(requests()).toEqual(["/performance"]);
   expect($("[data-shown]")!.textContent).toBe("week of December 21, so far");
@@ -194,7 +205,8 @@ test("the page comes whole with one request: the four figures, the projects and 
 test("a week with nothing breaks the line, and one with few works has a hollow point and no goal", async () => {
   await open();
   const line = $('[data-line="untouched"]')!;
-  expect(line.querySelectorAll("polyline")).toHaveLength(2);
+  expect(line.querySelectorAll("[data-run]")).toHaveLength(2);
+  expect(line.querySelectorAll("[data-under]")).toHaveLength(2);
   expect(line.querySelector('[data-week="2026-11-16"] [data-point]')).toBeNull();
   expect(line.querySelector<HTMLElement>('[data-week="2026-11-30"] [data-point]')!.dataset.point).toBe("hollow");
   expect(line.querySelector('[data-week="2026-11-16"]')!.getAttribute("title")).toContain("Nothing that week");
@@ -368,11 +380,27 @@ test("the menu of a costliest work has what its panel can do, and deleting is le
   expect(panel()).toBeNull();
 });
 
-test("on a phone only the cost chooses a week, and the table leaves out the first round and the cost", async () => {
+test("on a phone the large curve and the cost choose a week, not the small lines, and the table leaves out the first round and the cost", async () => {
   phone = true;
   answers["/performance?week=2026-11-30"] = performance({ week: "2026-11-30" });
   await open();
-  expect($('[data-line="untouched"] button')).toBeNull();
+  expect($('[data-line="first"] button')).toBeNull();
+  const title = $("[data-performance] h2")!.parentElement!;
+  expect(title.className).toContain("phone:min-h-app-touch");
+  // What the large one changed goes beside its value and not beside its name, which takes the same lines in every week.
+  expect(tile("untouched").querySelector("h3")!.parentElement!.textContent).toBe("Work that goes out without you stepping in");
+  expect(tile("untouched").querySelector("[data-value]")!.parentElement!.querySelector<HTMLElement>("[data-change]")!.title).toBe("+10 since the week before");
+  expect(tile("untouched").querySelector("[data-change] [aria-hidden]")!.textContent).toBe("+10");
+  await click($('[data-line="untouched"] [data-week="2026-11-30"]'));
+  expect(at()).toBe(page + "?week=2026-11-30");
+  // The dates that hide where there is no room are those beside that of the chosen week, the fifth.
+  expect(all("[data-date]").map((d) => d.className.includes("invisible"))).toEqual(mondays.map((_, i) => i % 2 === 1));
+  // A long week breaks beside the arrows, and does not send them to a line of their own.
+  expect($("[data-shown]")!.className).toContain("phone:w-[calc(100%-6rem)]");
+  // What comes back goes in the line of the title, which was as high without it, and so the curve stays where it was pressed.
+  expect(title.contains($("[data-this-week]"))).toBe(true);
+  await click($('[data-bar="2026-12-21"]'));
+  expect(at()).toBe(page);
   expect($('[data-of-row="shop"]')!.children).toHaveLength(4);
   expect(all("[data-table] th").map((h) => h.textContent)).toEqual(["Project", "Work", "Without you", "Go in alone"]);
   await click($('[data-bar="2026-11-30"]'));
@@ -409,6 +437,27 @@ test("the addresses of before open here, and that of the notes in the lists of t
   expect(moved("/metrics")).toBe(page);
 });
 
+test("what a figure changed is what goes between the two that are seen, and not between those behind them", async () => {
+  const { changeOf } = await import("~/data/performance");
+  const { changeText } = await import("./performanceWords");
+  const changed = (m: "lead" | "cost", now: number, before: number) => {
+    const of = (value: number) => figureOf(week("2026-12-21", m === "lead" ? { lead: { n: 9, seconds: value * hour } } : { median_usd: value }), m);
+    const c = changeOf(of(now), of(before), m)!;
+    return [changeText(m, c.by), c.better];
+  };
+  // 14 h and 14 h, and 15 h and 21 h.
+  expect(changed("lead", 14.4, 13.6)).toEqual(["", false]);
+  expect(changed("lead", 14.6, 21.4)).toEqual(["−6 h", true]);
+  expect(changed("lead", 15.5, 14.4)).toEqual(["+2 h", false]);
+  // 30 min and 50 min, 50 min and 1 h, and 4.3 days and 3.1 days, which are 28.8 h.
+  expect(changed("lead", 0.5, 0.835)).toEqual(["−20 min", true]);
+  expect(changed("lead", 0.835, 1.4)).toEqual(["−10 min", true]);
+  expect(changed("lead", 103, 74)).toEqual(["+29 h", false]);
+  // $3.31 and $3.30, and $3.30 and $3.30.
+  expect(changed("cost", 3.305, 3.304)).toEqual(["+0.01", false]);
+  expect(changed("cost", 3.304, 3.296)).toEqual(["", false]);
+});
+
 test("a link of an open work stays on the page", async () => {
   history.replaceState(null, "", page + "?week=2026-12-14&repo=acme/shop&work=t1");
   const { workHere } = await import("~/data/prs");
@@ -422,4 +471,124 @@ test("a goal is met by what is shown of it, in 24 hours or less for what an issu
   expect(met({ lead: { n: 5, seconds: 24 * hour } }, "lead")).toBe(true);
   expect(met({ lead: { n: 5, seconds: 25 * hour } }, "lead")).toBe(false);
   expect(met({ lead: { n: 4, seconds: hour } }, "lead")).toBe(false);
+});
+
+test("each figure says what it changed since the week before, green for the better, and none of few works", async () => {
+  const changed = (m: string) => {
+    const el = tile(m).querySelector<HTMLElement>("[data-change]");
+    return el && [el.dataset.change, el.title];
+  };
+  await open();
+  expect(changed("untouched")).toEqual(["better", "+10 since the week before"]);
+  expect(changed("first")).toEqual(["same", "As the week before"]);
+  // Less is better in what an issue takes and in what a work costs.
+  expect(changed("lead")).toEqual(["better", "−16 h since the week before"]);
+  expect(changed("cost")).toEqual(["worse", "+0.20 since the week before"]);
+  expect(say(tile("cost"), "value")).toBe("$1.50");
+  expect(say(tile("cost"), "of")).toBe("Median of 14 pieces of work");
+  expect(tile("cost").querySelector("[data-goal]")).toBeNull();
+  expect(all("[data-tile]").map((el) => el.querySelector("[data-goal]") !== null)).toEqual([true, true, true, true, false]);
+
+  answers["/performance"] = performance({ before: week("2026-12-14", { untouched: { n: 3, of: 4 }, median_usd: 9, priced: 2 }) });
+  await open();
+  expect(changed("untouched")).toBeNull();
+  expect(changed("cost")).toBeNull();
+});
+
+test("where a work goes says the minutes of each step, and that nothing was kept is not 0", async () => {
+  const steps = () => all("[data-step]").map((s) => [s.dataset.step, s.querySelector("[data-minutes]")!.textContent]);
+  await open();
+  expect(steps()).toEqual([
+    ["prepare", "2 min"],
+    ["build", "24 min"],
+    ["check", "13 min"],
+    ["try", "<1 min"],
+    ["review", "1 h 15 min"],
+  ]);
+  expect($("[data-steps-of]")!.textContent).toBe("Average of 14 pieces of work, without what they waited");
+  expect($('[data-step="review"] i')!.style.getPropertyValue("--part")).toBe("100%");
+  answers["/performance"] = performance({ steps: undefined });
+  await open();
+  expect($("[data-step]")).toBeNull();
+  expect($("[data-steps-none]")).not.toBeNull();
+});
+
+test("the cost of the week goes by project, the most first, and a press chooses it", async () => {
+  answers["/performance?project=blog"] = performance({ by: undefined, rows: [] });
+  const rows = performance().rows.map((r) => ({ ...r, cost_usd: r.gone ? 90 : r.name === "blog" ? 50 : r.cost_usd }));
+  answers["/performance"] = performance({ rows });
+  await open();
+  expect(all("[data-cost-of]").map((r) => [r.dataset.costOf, Math.round(parseFloat(r.querySelector("i")!.style.width))])).toEqual([
+    ["blog", 56],
+    ["shop", 33],
+    ["gone", 100],
+  ]);
+  expect($('[data-cost-of="gone"] button')).toBeNull();
+  await click($('[data-cost-of="blog"] button'));
+  await settle(20);
+  expect(localStorage.getItem("kamar.project")).toBe("blog");
+  expect($("[data-cost-by]")).toBeNull();
+});
+
+test("another week changes every figure, what slows it down, the steps and the cost", async () => {
+  const slow = (n: number) => [{ row: "rounds" as const, works: Array.from({ length: n }, (_, i) => ({ ...row("s" + i, 1), causes: [{ of: "review" as const, n: 1 }] })) }];
+  answers["/performance"] = performance({ slow: slow(3) });
+  answers["/performance?week=2026-12-07"] = performance({
+    week: "2026-12-07",
+    before: week("2026-11-30"),
+    weeks: mondays.map((day, i) =>
+      i === 5
+        ? week(day, { untouched: { n: 5, of: 10 }, first: { n: 4, of: 10 }, alone: { n: 1, of: 10 }, lead: { n: 6, seconds: 50 * hour }, median_usd: 7, priced: 9 })
+        : week(day),
+    ),
+    slow: slow(1),
+    steps: { works: 9, prepare: 60, build: 60, check: 60, try: 60, review: 60 },
+    rows: [{ ...performance().rows[0], cost_usd: 77 }],
+  });
+  const shown = () => [
+    ...all("[data-tile]").map((el) => el.querySelector("[data-value]")!.textContent),
+    $('[data-slow="rounds"] [data-n]')!.textContent,
+    ...all("[data-minutes]").map((el) => el.textContent),
+    $('[data-cost-of="shop"]')!.textContent,
+  ];
+  await open();
+  const before = shown();
+  await click($('[data-line="untouched"] [data-week="2026-12-07"]'));
+  await settle(20);
+  expect(shown()).toEqual(["50 %", "40 %", "10 %", "50 h", "$7.00", "1 piece of work", "1 min", "1 min", "1 min", "1 min", "1 min", "Sshop$77.00"]);
+  expect(shown().filter((s, i) => s === before[i])).toEqual([]);
+});
+
+test("the curves and the bars draw themselves by the transitions of the app, which do nothing with reduced motion", async () => {
+  const { draws, grows } = await import("./look");
+  for (const look of [draws, grows]) expect(look).toContain("motion-reduce:animate-none");
+  const [failed, user] = [
+    { row: "failed" as const, works: [row("s1", 1), row("s2", 2)] },
+    { row: "user" as const, works: [row("s3", 3)] },
+  ];
+  answers["/performance"] = performance({ slow: [failed, user] });
+  await open();
+  const curves = all("[data-line]").map((l) => l.querySelector("[data-run]")!.closest("svg")!);
+  const lying = () => all("[data-slow] i, [data-cost-of] i, [data-part] i");
+  const bars = lying();
+  expect(curves).toHaveLength(5);
+  expect(bars.length).toBeGreaterThan(1);
+  for (const el of [...curves, ...bars]) expect(el.getAttribute("class")).toContain(draws);
+  for (const el of all("[data-step] i, [data-bar] i")) expect(el.className).toContain(grows);
+  // Another week does not draw them again, not even where it goes in another order: they are the same ones, each in its place.
+  const { rows, cost } = performance();
+  const costs = rows.map((r) => ({ ...r, cost_usd: r.name === "blog" ? 90 : r.cost_usd }));
+  answers["/performance?week=2026-12-14"] = performance({
+    week: "2026-12-14",
+    slow: [{ ...user, works: [row("s3", 3), row("s4", 4), row("s5", 5)] }, failed],
+    rows: costs,
+    cost: { ...cost, parts: [...cost.parts].reverse().map((p, i) => ({ ...p, usd: 50 - i })) },
+  });
+  const order = () => all("[data-slow], [data-cost-of], [data-part]").map((el) => el.dataset.slow ?? el.dataset.costOf ?? el.dataset.part);
+  const before = order();
+  await click($("[data-older]"));
+  await settle(20);
+  expect(all("[data-line]").map((l) => l.querySelector("[data-run]")!.closest("svg")!)).toEqual(curves);
+  expect(order()).not.toEqual(before);
+  expect(lying().map((el, i) => el === bars[i])).toEqual(bars.map(() => true));
 });

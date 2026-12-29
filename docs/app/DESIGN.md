@@ -131,7 +131,7 @@ header of the board.
 A list with nothing says so in a box with a dashed border of `app-line2`, in `app-mut`.
 
 Motion says where a thing comes from and where it goes, and never makes the user wait: what is pressed is done at once, and
-moves meanwhile. It is one for the whole app, in `ui/src/app/look.ts` (`rise`, `enters`, `leaves`, `glide`, `aside`) over the
+moves meanwhile. It is one for the whole app, in `ui/src/app/look.ts` (`rise`, `enters`, `leaves`, `glide`, `draws`, `grows`, `aside`) over the
 animations of `ui/src/index.css`, all on the curve `ease-app`, which starts fast and settles:
 
 - A page, and what takes the place of something else, comes up 7 px as it appears, in 260 ms.
@@ -141,6 +141,8 @@ animations of `ui/src/index.css`, all on the curve `ease-app`, which starts fast
 - The graph of the brain, on a canvas, goes from a note to another with `glideTime` and `glideEase`, which are those of `glide`.
 - From the list to the columns of the board and back, each card goes to its place there, in 340 ms, where the browser can.
 - A menu and a window open in 120 ms.
+- A chart draws itself once, as its page opens, in 700 ms: a line and a bar that lies from their start, with `draws`, and a bar
+  that stands from its foot, with `grows`. What is there does not draw itself again as its numbers change: its bars glide to them.
 
 What repeats says that something runs. With reduced motion, nothing moves.
 
@@ -675,31 +677,51 @@ plan is `timer`.
 
 - It is drawn from one answer, a week at a time: that of today on opening, "so far", with arrows to those before and one
   press to come back. The week is in the address, and the charts have eight, up to today's or up to the chosen one when it
-  is older. While another comes, what there is stays.
+  is older. While another comes, what there is stays. On a phone the press to come back goes beside the title, a long
+  week breaks in two beside the arrows and the repository goes under them: the lines over the curve are as high in every week, so
+  that it stays under the finger that chose one.
 - A piece of work counts in the week it ended, by the same rule as the history. What was cancelled, or closed on purpose,
   only counts in the cost.
-- "How much kamar does without you" has four figures: without you stepping in, 85 %; right the first time, 70 %; PRs that go
-  in alone, 80 %; and from issue to production, 24 h or less, with the stretch that takes the longest. Each says of how many
-  it comes, the week before, and "On target", in `app-green` with a tick, or its goal.
-- Under each, its line in `app-chart` with the goal in dashes of `app-line2`. A week pressed on it is chosen; on a phone only
-  the bars of the cost are pressed, since a week of a line is too narrow for a finger.
+- It goes in cards, 12 px apart, in three columns. First, two of them wide, the one figure that says how kamar does: the work
+  that goes out without you stepping in, 44 px, over its curve of the eight weeks, in `app-chart` with the color fading under it.
+  At its side, what slows it down. Then four smaller figures in a row, and then where a piece of work goes, two wide, beside the
+  cost by project. Up to 860 px the cards go one under another, and the four figures two by two.
+- The goals are: without you stepping in, 85 %; right the first time, 70 %; PRs that go in alone, 80 %; and from issue to
+  production, 24 h or less, with the stretch that takes the longest. What a piece of work costs is the median, and has no goal.
+  Each says of how many it comes, the week before, and "On target", in `app-green` with a tick, or its goal.
+- At the right of its name, each says what it changed since the week before, `app-green` for the better and `app-red` for the
+  worse: in an issue to production and in the cost, less is better. It is what goes from one figure to the other as they are
+  seen, rounded, so that "14 h" and "14 h" are the same. On a phone the large one says only "+17", beside its figure, so that its
+  name takes the same lines in every week. It says nothing when either week has fewer than five.
+- The goal goes across each line in dashes of `app-line2`. A week pressed on a line is chosen, and its point is seen; on a phone
+  only the large curve and the bars of the cost are pressed, since a week of a small line is too narrow for a finger. In less than
+  350 px every other week has its date, and always the chosen one. The curve is
+  flat at each week, so that it never goes over a value that is there.
 - With fewer than five it says "3 of 4" and no goal, and its point is hollow. A week with nothing is a gap, never a 0.
 - "PRs that go in alone" says "Off" only when no repository in sight has it on and none went in alone.
-- "What slows it down", between the figures and the projects, has up to four rows, the one with most works first: those that
-  needed another round, those the user stepped in on, the PRs that did not go in alone and what did not work out. Each says
-  how many, why in words and "See which". The number is of works and is that of those it unfolds; one may be in two rows, or
-  count in two reasons, and nothing says they add up. There are no percentages or goals here.
-- Pressed, a row unfolds its works in its place, on `app-soft`, and says "Close". One is unfolded at a time, and it is in the
-  address. Eight show, and "3 more" brings the rest. Each has its icon, its title, what the row says of it, its project and
-  its cost; on a phone, or with a work open beside, what the row says goes under the title, and a phone leaves out the cost.
+- "What slows it down that week" has up to four rows, the one with most works first: those that needed another round, those the
+  user stepped in on, the PRs that did not go in alone and what did not work out. Each says how many, with a bar of `app-on` as
+  long as that is to the first, and why in words, in one line. The number is of works and is that of those it shows; one may be
+  in two rows, or count in two reasons, and nothing says they add up. There are no percentages or goals here.
+- Pressed, a row shows its works in a card under the two, as wide as both, with the whole of why and "Close". The row stays
+  marked with `app-sel`. One is open at a time, and it is in the address. Eight show, and "3 more" brings the rest. Each has its
+  icon, its title, what the row says of it, its project and its cost; on a phone, or with a work open beside, what the row says
+  goes under the title, and a phone leaves out the cost. "Close" gives the focus back to the row.
 - A round only the user asked for is not in "another round" but in "you stepped in". What a PR lacked is said in the words of
   the page of the PRs, by the first thing it lacked as it merged. Those of a repository where merging alone is off go
   together, by its name, and those kamar kept nothing of are last, as "it is not known". The end of that row leads to the
   rule. A reason kamar has no words for is "another reason": the whole error is in the work. One that several works share is
   said without what is of each, as "the checks still fail", and each work says its own: "the checks still fail after 3 rounds".
-- With no row it says "Nothing has slowed kamar down this week"; a week with no work has no section. As the week, the project
-  or the repository changes, the row stays unfolded if there still is one, and else it goes from the address.
-- "The agents", after "What slows it down", has a row for each: prepare, build, try, review, learn, notes and the summaries of
+- With no row it says "Nothing has slowed kamar down this week", and in a week with no work, "Nothing that week": the card is
+  always there, so that the curve is as wide in every week and its points stay under the mouse. As the week, the project or the
+  repository changes, the row stays unfolded if there still is one, and else it goes from the address.
+- "Where a piece of work goes" has the minutes that preparing, building, checking, trying and reviewing took on average in the
+  works of the week, in bars that stand, as high as each is to the longest. They are the minutes each was at it, in all the
+  rounds, without what it waited for room or for the plan. One that did not keep them does not count, and it says how many do;
+  with none, it says so in words, and never 0. With 600 px or less the bars lie, each beside its name.
+- "Cost by project" has what the works of the week cost, in bars, the most first and those kamar no longer has last. One pressed
+  is chosen, as in the table. With a project chosen it goes by repository, and is not there when it has only one.
+- "The agents", after those cards, has a row for each: prepare, build, try, review, learn, notes and the summaries of
   the PRs, always in that order. Each has its icon, what it did that week in few words and its cost, "–" when there is none.
   One that did nothing is there and says so, and so does one that only worked on what was cancelled, which costs but does
   not count. They are there too when there is nothing to measure yet, under the box that says so.

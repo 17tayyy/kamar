@@ -191,20 +191,24 @@ const key = async (k: string) => {
 const row = (name: string) => $(`[data-slow="${name}"]`)!;
 const says = (name: string, what: string) => row(name).querySelector(`[data-${what}]`)!.textContent;
 const unfold = (name: string) => click(row(name).querySelector("[data-unfold]"));
-const inRow = (name: string) => [...row(name).querySelectorAll<HTMLElement>("[data-row]")].map((r) => r.dataset.row!.slice(5));
-const owns = (name: string) => [...row(name).querySelectorAll("[data-own]")].map((o) => o.textContent);
-const current = () => all('[data-row][aria-current="true"]').map((r) => [r.closest<HTMLElement>("[data-slow]")?.dataset.slow ?? "top", r.dataset.row!.slice(5)]);
+// The works of the row that is unfolded go under the rows, with the whole of why.
+const opened = (name: string) => $(`[data-slow-open="${name}"]`)!;
+const inRow = (name: string) => [...opened(name).querySelectorAll<HTMLElement>("[data-row]")].map((r) => r.dataset.row!.slice(5));
+const owns = (name: string) => [...opened(name).querySelectorAll("[data-own]")].map((o) => o.textContent);
+const current = () => all('[data-row][aria-current="true"]').map((r) => [r.closest<HTMLElement>("[data-slow-open]")?.dataset.slowOpen ?? "top", r.dataset.row!.slice(5)]);
 const requests = () => asked.filter((p) => p.startsWith("/performance"));
 
 test("each row says how many works it has and why in words, in the order kamar gives them and with one request", async () => {
   await open();
   expect(requests()).toEqual(["/performance"]);
-  expect(all("[data-slow]").map((r) => [r.dataset.slow, r.querySelector("[data-n]")!.textContent, r.querySelector("h3")!.textContent])).toEqual([
-    ["pulls", "11", "PRs that did not go in alone"],
-    ["rounds", "4", "Pieces of work that needed another round"],
-    ["failed", "4", "Pieces of work that did not work out"],
-    ["user", "3", "Pieces of work you stepped in on"],
+  expect(all("[data-slow]").map((r) => [r.dataset.slow, r.querySelector("[data-n]")!.textContent, r.querySelector("[data-name]")!.textContent])).toEqual([
+    ["pulls", "11 PRs", "They did not go in alone"],
+    ["rounds", "4 pieces of work", "They needed another round"],
+    ["failed", "4 pieces of work", "They did not work out"],
+    ["user", "3 pieces of work", "You had to step in"],
   ]);
+  // Each has a bar as long as its works are to those of the first.
+  expect(all("[data-slow] i").map((i) => Math.round(parseFloat(i.style.width)))).toEqual([100, 36, 36, 27]);
   expect(says("rounds", "why")).toBe(
     "Median of 2.5 rounds · in 3 because of minor details, in 1 because of the reviewer, in 1 because of changes in its base, in 1 because of a cut",
   );
@@ -220,14 +224,15 @@ test("each row says how many works it has and why in words, in the order kamar g
 
 test("a row unfolds its works in its place, one row at a time, and says of each what is its own", async () => {
   await open();
-  expect(row("rounds").querySelector("[data-unfold]")!.textContent).toBe("See which");
+  expect(row("rounds").querySelector("[data-unfold]")!.getAttribute("aria-expanded")).toBe("false");
   await unfold("rounds");
   expect(at()).toBe(page + "?slow=rounds");
-  expect(row("rounds").querySelector("[data-unfold]")!.textContent).toBe("Close");
+  expect(opened("rounds").querySelector("h3")!.textContent).toBe("4 pieces of work that needed another round");
+  expect(opened("rounds").querySelector("[data-whole]")!.textContent).toBe(says("rounds", "why"));
   expect(row("rounds").querySelector("[data-unfold]")!.getAttribute("aria-expanded")).toBe("true");
   expect(inRow("rounds")).toEqual(["t1", "t2", "t3", "t4"]);
   expect(owns("rounds")).toEqual(["the reviewer 2, minor details 1", "minor details 2", "changes in its base 1", "minor details 1, a cut 1"]);
-  const first = row("rounds").querySelector("[data-row]")!;
+  const first = opened("rounds").querySelector("[data-row]")!;
   expect(first.querySelector("svg")).not.toBeNull();
   expect(first.querySelector("[data-title]")!.textContent).toBe("Job t1");
   expect(first.querySelector('[title="shop"]')).not.toBeNull();
@@ -240,8 +245,8 @@ test("a row unfolds its works in its place, one row at a time, and says of each 
 
   await unfold("failed");
   expect(owns("failed")).toEqual(["another reason", "the checks still fail after 3 rounds: lint", "the checks still fail after 2 rounds", "the agent did not finish"]);
-  expect(row("failed").textContent).not.toContain("exit 1");
-  await unfold("failed");
+  expect(opened("failed").textContent).not.toContain("exit 1");
+  await click(opened("failed").querySelector("[data-fold]"));
   expect(at()).toBe(page);
   expect($("[data-slow-works]")).toBeNull();
   // Unfolding asks for nothing.
@@ -290,16 +295,39 @@ test("eight works show until the rest are asked for, and those of the pull reque
   expect(owns("pulls").at(-1)).toBe("it is not known");
   expect($("[data-slow-more]")).toBeNull();
   expect($("[data-slow-rule]")!.getAttribute("href")).toBe("/?settings=projects");
-  expect(row("pulls").querySelector("[data-slow-works]")!.lastElementChild).toBe($("[data-slow-rule]"));
+  expect(opened("pulls").querySelector("[data-slow-works]")!.lastElementChild).toBe($("[data-slow-rule]"));
   await unfold("rounds");
   expect($("[data-slow-rule]")).toBeNull();
+});
+
+test("a row shows eight though all those of the one before were asked for", async () => {
+  const many: SlowRow = { row: "rounds", works: Array.from({ length: 10 }, (_, i) => work("r" + i, { causes: [{ of: "review", n: 1 }] })) };
+  answers["/performance"] = performance([pulls, many]);
+  await open();
+  await unfold("pulls");
+  await click($("[data-slow-more]"));
+  expect(inRow("pulls")).toHaveLength(11);
+  await unfold("rounds");
+  expect(inRow("rounds")).toHaveLength(8);
+  expect($("[data-slow-more]")!.textContent).toBe("2 more");
+  await unfold("pulls");
+  expect(inRow("pulls")).toHaveLength(8);
+});
+
+test("closed from its card, a row has the focus, which is not lost with the button that had it", async () => {
+  await open(page + "?slow=rounds");
+  $("[data-fold]")!.focus();
+  await click($("[data-fold]"));
+  expect($("[data-slow-open]")).toBeNull();
+  expect(at()).toBe(page);
+  expect(document.activeElement).toBe(row("rounds").querySelector("[data-unfold]"));
 });
 
 test("the unfolded row is in the address: a link opens with it, and going back from a work finds it", async () => {
   await open(page + "?slow=user");
   expect(inRow("user")).toEqual(["t1", "t5", "t6"]);
   expect(requests()).toEqual(["/performance"]);
-  await click(row("user").querySelector('[data-row="task:t5"]'));
+  await click(opened("user").querySelector('[data-row="task:t5"]'));
   expect(at()).toBe(page + "?slow=user&work=t5&in=user");
   expect($('[data-panel="work"]')).not.toBeNull();
   await act(async () => history.back());
@@ -314,7 +342,7 @@ test("the unfolded row is in the address: a link opens with it, and going back f
 
 test("J and K go through the list a work was opened from, also those yet to show, and only there it is marked", async () => {
   await open(page + "?slow=pulls");
-  await click(row("pulls").querySelector('[data-row="task:p8"]'));
+  await click(opened("pulls").querySelector('[data-row="task:p8"]'));
   await key("j");
   expect(at()).toBe(page + "?slow=pulls&work=p9&in=pulls");
   expect(inRow("pulls")).toHaveLength(11);
@@ -327,7 +355,7 @@ test("J and K go through the list a work was opened from, also those yet to show
 
   // t1 is in two rows and among the costliest.
   await unfold("rounds");
-  await click(row("rounds").querySelector('[data-row="task:t1"]'));
+  await click(opened("rounds").querySelector('[data-row="task:t1"]'));
   expect(current()).toEqual([["rounds", "t1"]]);
   await key("j");
   expect(at()).toBe(page + "?slow=rounds&work=t2&in=rounds");
@@ -349,7 +377,7 @@ test("right click on a work of a row has the menu of the page", async () => {
   await open(page + "?slow=user");
   await act(
     async () =>
-      void row("user")
+      void opened("user")
         .querySelector("[data-row]")!
         .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 5 })),
   );
@@ -403,22 +431,33 @@ test("what this device kept of an answer does not close the row: the next one ma
   expect(at()).toBe(page + "?slow=user");
 });
 
-test("with nothing that slows it down it says so, and a week with no work has no section", async () => {
+test("with nothing that slows it down it says so, and so does a week with no work, with the curve as wide", async () => {
   answers["/performance"] = performance([]);
   await open(page + "?slow=user");
   expect($("[data-slow-none]")!.textContent).toBe("Nothing has slowed kamar down this week");
   expect($("[data-slow]")).toBeNull();
   expect(at()).toBe(page);
+  const wide = $('[data-tile="untouched"]')!.parentElement!.className;
   answers["/performance"] = performance([], { weeks: mondays.map((day, i) => week(day, i === 7 ? 0 : 5)) });
   await open();
-  expect($("[data-tile]")).not.toBeNull();
-  expect($("[data-slows]")).toBeNull();
+  expect($("[data-slows] h2")!.textContent).toBe("What slows it down that week");
+  expect($("[data-slow-none]")!.textContent).toBe("Nothing that week");
+  expect($("[data-slow]")).toBeNull();
+  expect($('[data-tile="untouched"]')!.parentElement!.className).toBe(wide);
+
+  // What this device kept from before kamar gave it does not say that nothing slowed it down.
+  answers["/performance"] = performance(undefined);
+  await open();
+  expect($("[data-slows]")).not.toBeNull();
+  expect($("[data-slow-none]")).toBeNull();
+  expect($('[data-tile="untouched"]')!.parentElement!.className).toBe(wide);
 });
 
 test("with merging alone off in all that is shown the row says so, and one work is said as one", async () => {
   answers["/performance"] = performance([{ row: "pulls", works: [work("p3", { lacked: { code: "off" } })] }], { alone_off: true });
   await open(page + "?slow=pulls");
-  expect(row("pulls").querySelector("h3")!.textContent).toBe("PR that did not go in alone");
+  expect(says("pulls", "n")).toBe("1 PR");
+  expect(opened("pulls").querySelector("h3")!.textContent).toBe("1 PR that did not go in alone");
   expect(says("pulls", "why")).toBe("Merging on its own is off in all that is shown");
   expect(owns("pulls")).toEqual(["it is off in shop"]);
 });
@@ -434,7 +473,7 @@ test("the pull requests that weaken tests are one reason, and each says which", 
 test("on a phone what is of each work goes under its title with its project, and the cost is left out", async () => {
   phone = true;
   await open(page + "?slow=user");
-  const first = row("user").querySelector("[data-row]")!;
+  const first = opened("user").querySelector("[data-row]")!;
   expect(first.querySelector("[data-cost]")).toBeNull();
   expect(first.querySelector('[data-own] [title="shop"]')).not.toBeNull();
   expect(first.querySelector("[data-times]")!.textContent).toBe("· 3 times");

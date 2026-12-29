@@ -1,5 +1,5 @@
 import { ChevronRight } from "lucide-react";
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { closeMenu, contextMenu } from "~/components/work/ContextMenu";
 import type { FrameData } from "~/data/frame";
@@ -14,7 +14,8 @@ import { usePhone } from "~/work/phone";
 import { BoardMenu } from "./BoardMenu";
 import { Mark } from "./History";
 import { standingOfKind } from "./historyView";
-import { box, focus, heading } from "./look";
+import { box, draws, focus, glide, rise, smallButton } from "./look";
+import { card, cardTitle } from "./PerformanceCards";
 import { actionsOfTop, unfold } from "./performanceView";
 import { lower, missOf } from "./Prs";
 import { StateIcon } from "./StateIcon";
@@ -214,73 +215,107 @@ function Works({ row: { row, works }, data, frame }: { row: SlowRow; data: Perfo
   );
 }
 
-// press unfolds a row, or folds it, and leaves its button where it was as the one over it folds.
-function press(e: MouseEvent<HTMLElement>, row?: SlowName) {
-  const button = e.currentTarget;
-  const { top } = button.getBoundingClientRect();
+// press unfolds a row, or folds it, and moves the page only when what it unfolds would start out of sight.
+function press(row?: SlowName) {
   flushSync(() => unfold(row));
-  const page = button.closest("[data-performance]");
-  if (page) page.scrollTop += button.getBoundingClientRect().top - top;
+  const works = document.querySelector("[data-slow-open]");
+  if (works && works.getBoundingClientRect().top > innerHeight - 120) works.scrollIntoView?.({ block: "center" });
 }
 
-function Row({ row: r, data, frame }: { row: SlowRow; data: Performance; frame: FrameData }) {
+function Row({ row: r, most, off }: { row: SlowRow; most: number; off?: boolean }) {
   const open = viewOf(useAddress()).slow === r.row;
   const n = r.works.length;
-  const why = whyOf(r, data.alone_off);
   return (
-    <section className="border-app-line border-b last:border-b-0" data-slow={r.row}>
-      <div className="flex min-h-9.5 items-center gap-2.25 px-3.5 py-1.75 phone:px-3.25 phone:py-2.75">
-        <span className="min-w-5.5 shrink-0 font-semibold text-[15px] tabular-nums" data-n="">
-          {n}
+    <section data-slow={r.row}>
+      <button
+        aria-controls={open ? `slow-${r.row}` : undefined}
+        aria-expanded={open}
+        className={cn("-mx-2 block w-[calc(100%+16px)] cursor-pointer rounded-app-row px-2 py-2 text-start hover:bg-app-hov aria-expanded:bg-app-sel", focus)}
+        data-unfold=""
+        onClick={() => press(open ? undefined : r.row)}
+        type="button"
+      >
+        <span className="flex items-baseline gap-3">
+          <span className="min-w-0 flex-1 font-medium phone:text-app-touch" data-name="">
+            {t(`perf.slow.short.${r.row}`)}
+          </span>
+          <span className="shrink-0 text-app-mut tabular-nums" data-n="">
+            {tn(r.row === "pulls" ? "perf.slow.nPulls" : "perf.slow.n", n)}
+          </span>
         </span>
-        <div className="min-w-0 flex-1">
-          <h3 className="font-medium phone:text-app-touch" id={`slow-${r.row}-name`}>
-            {tn(`perf.slow.${r.row}`, n)}
-          </h3>
-          <p className="break-words text-app-mut text-app-xs phone:text-app" data-why="">
-            {why.charAt(0).toUpperCase() + why.slice(1)}
-          </p>
-        </div>
-        <button
-          aria-controls={open ? `slow-${r.row}` : undefined}
-          aria-describedby={`slow-${r.row}-name`}
-          aria-expanded={open}
-          // As wide with either word, or the text beside it would wrap anew as the row unfolds.
-          className={cn(
-            "h-6.75 min-w-20 shrink-0 cursor-pointer whitespace-nowrap rounded-app-row border border-app-line bg-app-card px-2.25 font-medium text-app-sm shadow-app hover:bg-app-hov phone:h-app-touch phone:min-w-22 phone:px-3",
-            focus,
-          )}
-          data-unfold=""
-          onClick={(e) => press(e, open ? undefined : r.row)}
-          type="button"
-        >
-          {t(open ? "perf.slow.close" : "perf.slow.which")}
-        </button>
-      </div>
-      {open && <Works data={data} frame={frame} key={`${data.week} ${data.repo ?? ""}`} row={r} />}
+        <span aria-hidden="true" className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-app-track">
+          <i className={cn("block h-full rounded-full bg-app-on", draws, glide)} style={{ width: `${(n / most) * 100}%` }} />
+        </span>
+        <span className="mt-1.5 block truncate text-app-mut text-app-xs" data-why="">
+          {whyIn(r, off)}
+        </span>
+      </button>
     </section>
   );
 }
 
-// Slow is what kept the works of the week from going without the user, a row for each thing that did, with its works in it.
-export function Slow({ rows, data, frame }: { rows: SlowRow[]; data: Performance; frame: FrameData }) {
+// whyIn is why the works of a row are in it, as a sentence.
+function whyIn(r: SlowRow, off?: boolean) {
+  const why = whyOf(r, off);
+  return why.charAt(0).toUpperCase() + why.slice(1);
+}
+
+// fold folds a row from the card of its works, and leaves the focus in the row, since the button that had it goes.
+function fold(row: SlowName) {
+  press();
+  document.querySelector<HTMLElement>(`[data-slow="${row}"] [data-unfold]`)?.focus();
+}
+
+// Unfolded is the row that was pressed: what it is, the whole of why, and its works, under the cards and as wide as both.
+function Unfolded({ row: r, data, frame }: { row: SlowRow; data: Performance; frame: FrameData }) {
+  const name = tn(`perf.slow.${r.row}`, r.works.length);
   return (
-    <section data-slows="">
-      <h2 className={heading}>
-        {t("perf.slow")}
-        {rows.length > 1 && <span className="font-normal text-app-mut">{t("perf.slow.note")}</span>}
-      </h2>
-      {rows.length ? (
-        <div className={box}>
-          {rows.map((r) => (
-            <Row data={data} frame={frame} key={r.row} row={r} />
-          ))}
+    <section className={cn(box, "col-span-full min-w-0", rise)} data-slow-open={r.row}>
+      <div className="flex items-start gap-3 px-3.5 py-2.5 phone:px-3.25">
+        <div className="min-w-0 flex-1">
+          <h3 className="font-medium phone:text-app-touch">{`${r.works.length} ${r.row === "pulls" ? name : lower(name)}`}</h3>
+          <p className="break-words text-app-mut text-app-xs phone:text-app" data-whole="">
+            {whyIn(r, data.alone_off)}
+          </p>
         </div>
-      ) : (
-        <p className="rounded-app-card border border-app-line2 border-dashed px-4 py-5 text-center text-app-mut" data-slow-none="">
-          {t("perf.slow.none")}
-        </p>
-      )}
+        <button className={cn(smallButton, focus)} data-fold="" onClick={() => fold(r.row)} type="button">
+          {t("perf.slow.close")}
+        </button>
+      </div>
+      <Works data={data} frame={frame} key={`${r.row} ${data.week} ${data.repo ?? ""}`} row={r} />
     </section>
+  );
+}
+
+// Slow is what kept the works of the week from going without the user, a bar for each thing that did, the longest first. One
+// pressed shows its works under it. In a week with no work it stays and says so, so that the curve at its side is as wide and
+// its weeks stay where they are pressed. An answer kept from before kamar gave what slows it down says nothing.
+export function Slow({ data, frame, idle }: { data: Performance; frame: FrameData; idle: boolean }) {
+  const slow = viewOf(useAddress()).slow;
+  const rows = (!idle && data.slow) || [];
+  const none = idle ? t("perf.nothing") : data.slow && t("perf.slow.none");
+  const open = rows.find((r) => r.row === slow);
+  const most = Math.max(...rows.map((r) => r.works.length));
+  return (
+    <>
+      <section className={card} data-slows="">
+        <h2 className={cardTitle}>{t("perf.slow")}</h2>
+        {rows.length ? (
+          <div className="mt-2 flex flex-col gap-1">
+            {rows.map((r, place) => (
+              // By its place, so that its bar glides to another week's and does not draw itself again as the order changes.
+              <Row key={place} most={most} off={data.alone_off} row={r} />
+            ))}
+          </div>
+        ) : (
+          none && (
+            <p className="mt-3 rounded-app-row border border-app-line2 border-dashed px-4 py-5 text-center text-app-mut" data-slow-none="">
+              {none}
+            </p>
+          )
+        )}
+      </section>
+      {open && <Unfolded data={data} frame={frame} row={open} />}
+    </>
   );
 }
