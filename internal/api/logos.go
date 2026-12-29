@@ -161,6 +161,7 @@ func (s *Server) getLogo(w http.ResponseWriter, r *http.Request) {
 		v.From = config.LogoLetter
 	}
 	v.Repo, _ = s.foundLogo(c, name)
+	v.Drawn.Logos = withPicked(v.Drawn.Logos, v.Logo)
 	reply(w, http.StatusOK, v)
 }
 
@@ -248,6 +249,15 @@ func (s *Server) drawnFor(c config.Config, project string) (d drawnLogos) {
 	return d
 }
 
+// withPicked are the drawings to choose from, with the one that is the logo when it is of before them: it is not lost for
+// drawing again, nor for picking another.
+func withPicked(drawn []string, picked string) []string {
+	if logo.From(picked) != logo.Drawn || slices.Contains(drawn, picked) {
+		return drawn
+	}
+	return append(slices.Clone(drawn), picked)
+}
+
 func (s *Server) keepDrawn(key string, d drawnLogos) {
 	value, err := json.Marshal(d)
 	if err == nil {
@@ -311,6 +321,7 @@ func (s *Server) drawLogos(w http.ResponseWriter, r *http.Request) {
 		}
 		was := s.drawnFor(c, in.Project)
 		wish := clip(strings.TrimSpace(in.Wish), 500)
+		source := c.ReposOf(in.Project)[0].Source
 		go func() {
 			defer s.drawingDone(key)
 			ids, err := s.draw(base, c, in.Project, wish, logosAsked)
@@ -319,6 +330,8 @@ func (s *Server) drawLogos(w http.ResponseWriter, r *http.Request) {
 				// The ones of before stay, for the user to have something to choose.
 				d = drawnLogos{State: "failed", Wish: wish, Logos: was.Logos, Error: err.Error(), Why: whyNotDrawn(err)}
 			}
+			now := s.Config.Get()
+			d.Logos = withPicked(d.Logos, now.ProjectNamed(now.ProjectOf(source)).Logo)
 			s.keepDrawn(key, d)
 		}()
 		s.Hub.Publish(Event{Type: "changed"})
@@ -411,18 +424,13 @@ func (s *Server) drawMissing(ctx context.Context) (wait time.Duration) {
 			return 0
 		}
 		found, all := s.foundLogo(c, name)
-		if found != "" || !all || s.Drawer == nil || c.ProjectNamed(name).Logo != "" {
-			continue
-		}
-		source := c.ReposOf(name)[0].Source
-		once := "logo-drawn-alone:" + source
-		if done, _, err := s.Store.Flag(once); done != "" || err != nil {
+		if p := c.ProjectNamed(name); found != "" || !all || s.Drawer == nil || p.Logo != "" || p.LogoDrawn {
 			continue
 		}
 		if paused, _, err := s.Store.Paused(); paused || err != nil || s.OwnHeld() != "" {
 			return 0
 		}
-		key := drawnKey(c, name)
+		key, was := drawnKey(c, name), s.drawnFor(c, name)
 		if !s.claimDrawing(key) {
 			continue
 		}
@@ -434,25 +442,38 @@ func (s *Server) drawMissing(ctx context.Context) (wait time.Duration) {
 		}
 		if err != nil {
 			log.Printf("drawing the logo of %s: %v", name, err)
+		} else {
+			s.keepDrawn(key, drawnLogos{State: "ready", Wish: was.Wish, Logos: withPicked(was.Logos, ids[0])})
 		}
-		if ferr := s.Store.SetFlag(once, "1"); ferr != nil {
-			log.Printf("the logo of %s: %v", name, ferr)
-		}
-		if err == nil {
-			err = s.Config.Update(func(c *config.Config) error {
-				// Its name may have changed meanwhile, and the user may have picked one.
-				p := c.ProjectNamed(c.ProjectOf(source))
-				if p.Name != "" && p.Logo == "" {
-					p.Logo = ids[0]
-					c.SetProject(p)
-				}
+		of := sourcesOf(c, name)
+		if err := s.Config.Update(func(c *config.Config) error {
+			// Its name may have changed meanwhile. With other repositories it is another project, to be looked at anew.
+			p := c.ProjectNamed(c.ProjectOf(of[0]))
+			if !slices.Equal(sourcesOf(*c, p.Name), of) {
 				return nil
-			})
-			if err != nil {
-				log.Printf("the logo of %s: %v", name, err)
 			}
+			// The user may have picked one while it was drawn.
+			if p.LogoDrawn = true; p.Logo == "" && len(ids) > 0 {
+				p.Logo = ids[0]
+			}
+			c.SetProject(p)
+			return nil
+		}); err != nil {
+			// With no way to say it was drawn, it would be drawn at each pass.
+			log.Printf("the logo of %s: %v", name, err)
+			wait = time.Hour
 		}
 		s.drawingDone(key)
+		if wait > 0 {
+			return wait
+		}
 	}
 	return 0
+}
+
+func sourcesOf(c config.Config, project string) (out []string) {
+	for _, r := range c.ReposOf(project) {
+		out = append(out, r.Source)
+	}
+	return out
 }

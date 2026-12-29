@@ -177,6 +177,74 @@ func TestAProjectWithNoLogoGetsOneDrawnOnce(t *testing.T) {
 	}
 }
 
+// What was drawn for a project goes with it: its repository in another project, or back in kamar, is of a new one.
+func TestARepositoryInANewProjectGetsALogoDrawnForIt(t *testing.T) {
+	for name, breaks := range map[string]bool{"drawn": false, "not drawn": true} {
+		k := setup(t)
+		k.pair()
+		at := k.withRepos(map[string]map[string]string{"shop": {"README.md": "# Shop"}})["shop"]
+		ran := k.draws()
+		draws := k.s.Drawer
+		if breaks {
+			k.s.Drawer = func(ctx context.Context, in factory.LogoAsk) ([]string, error) {
+				_, _ = draws(ctx, in)
+				return nil, errors.New("it broke")
+			}
+		}
+		pass := func(project string, runs int32) {
+			t.Helper()
+			waitFor(t, "kamar to look in the repository", func() bool { _, all := k.s.foundLogo(k.s.Config.Get(), project); return all })
+			for range 2 {
+				k.s.drawMissing(t.Context())
+			}
+			if got := k.logos()[project]; ran.Load() != runs || strings.HasPrefix(got, "drawn-") == breaks {
+				t.Errorf("%s: for %s the agent ran %d times, not %d, and the logo is %q", name, project, ran.Load(), runs, got)
+			}
+		}
+		change := func(path, body string) {
+			t.Helper()
+			if code, out := k.do("POST", path, body); code != http.StatusOK {
+				t.Fatalf("%s %s = %d %s", path, body, code, out)
+			}
+		}
+		pass("shop", 1)
+		// With another name it is the same project.
+		change("/api/settings/project", `{"name":"shop","rename":"store"}`)
+		pass("store", 1)
+		change("/api/settings/repo", `{"source":"`+at+`","project":"hats"}`)
+		pass("hats", 2)
+		change("/api/settings/repos/drop", `{"source":"`+at+`"}`)
+		if err := k.s.Config.Update(func(c *config.Config) error {
+			c.Repos = append(c.Repos, config.Repo{Source: at, Project: "hats"})
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		pass("hats", 3)
+	}
+}
+
+func TestALogoDrawnStaysToBePicked(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.withRepos(map[string]map[string]string{"shop": {"README.md": "# Shop"}})
+	waitFor(t, "kamar to look in the repository", func() bool { _, all := k.s.foundLogo(k.s.Config.Get(), "shop"); return all })
+	k.draws()
+	k.s.drawMissing(t.Context())
+	alone := k.logos()["shop"]
+	if got := k.logoWindow("shop").Drawn.Logos; alone == "" || !slices.Equal(got, []string{alone}) {
+		t.Fatalf("the one drawn alone is %q, and the window offers %v", alone, got)
+	}
+	k.do("POST", "/api/settings/logo/draw", `{"project":"shop"}`)
+	waitFor(t, "the drawings", func() bool { d := k.logoWindow("shop").Drawn; return d.State == "ready" && len(d.Logos) > 1 })
+	if code, body := k.do("POST", "/api/settings/logo", `{"project":"shop","pick":"letter"}`); code != http.StatusOK {
+		t.Fatalf("picking the letter = %d %s", code, body)
+	}
+	if got := k.logoWindow("shop").Drawn.Logos; len(got) != 5 || got[4] != alone {
+		t.Errorf("after four more, and the letter, the window offers %v, without %s", got, alone)
+	}
+}
+
 func TestWhenTheAgentCannotDrawTheLetterStays(t *testing.T) {
 	k := setup(t)
 	k.pair()

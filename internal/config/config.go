@@ -771,11 +771,13 @@ func (l Librarian) Idle() int {
 // Project is a group of repositories, such as a product with a backend and a frontend: kamar's apps show one at a
 // time, and Strange keeps to one in a conversation about it. Author, when set, is who the commits of its tasks are
 // by, as "Name <email>". Logo is the one the user picked for it, or an agent drew: LogoRepo, LogoLetter or the id of an
-// image kamar keeps; empty while nobody picked, that of its repositories.
+// image kamar keeps; empty while nobody picked, that of its repositories. LogoDrawn says an agent was already asked for
+// one because its repositories have none, which is done once for each project.
 type Project struct {
-	Name   string `yaml:"name" json:"name"`
-	Author string `yaml:"author,omitempty" json:"author"`
-	Logo   string `yaml:"logo,omitempty" json:"logo,omitempty"`
+	Name      string `yaml:"name" json:"name"`
+	Author    string `yaml:"author,omitempty" json:"author"`
+	Logo      string `yaml:"logo,omitempty" json:"logo,omitempty"`
+	LogoDrawn bool   `yaml:"logo_drawn,omitempty" json:"logo_drawn,omitempty"`
 }
 
 // The logos of a project that are no image kamar keeps: that of its repositories, or its initial.
