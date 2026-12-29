@@ -370,3 +370,34 @@ test.each([
   expect(covered()[1]).toBe(0);
   view.end();
 });
+
+test("a room that is measured while the graph is laid out does not take it from the note that was open on coming in", () => {
+  vi.useFakeTimers();
+  const { canvas } = drawing(600, 600);
+  const view = new GraphView(
+    canvas,
+    () => true,
+    () => {},
+  );
+  const its: GraphNote[] = ["g", "h", "i", "j"].map((path) => ({ path, name: path, title: path, kind: "pitfall" }));
+  const laid = laidOf(its, [
+    [0, 1],
+    [1, 2],
+    [2, 3],
+  ]);
+  // Each step takes longer than what is given to a turn, so it needs several.
+  const step = laid.layout.step;
+  laid.layout.step = () => {
+    vi.advanceTimersByTime(20);
+    return step();
+  };
+  view.set({ shows: () => true, open: 0 });
+  view.measure();
+  view.show(laid);
+  expect(laid.done).toBe(false);
+  view.measure();
+  view.fit();
+  vi.runAllTimers();
+  expect([laid.done, view.under(300, 300, 1)]).toEqual([true, 0]);
+  view.end();
+});

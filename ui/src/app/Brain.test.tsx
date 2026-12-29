@@ -796,9 +796,21 @@ test("coming in by the address of a note, the graph is laid out for all of the r
     many.flatMap((_, i): [number, number][] => (i % 6 ? [[i, i - (i % 6)]] : [])),
   );
   answers[noteAt(many[0].path)] = note(many[0]);
+  // As a browser does, it is told its size once at the beginning, while the graph is still being laid out.
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private hear: () => void) {}
+      observe = () => void setTimeout(this.hear);
+      disconnect() {}
+    },
+  );
   await open("/brain?work=note:" + many[0].path);
   await settle(300);
   expect(graph()).toBe("beside");
+  // It looks at the note, which is in the middle with those linked to it around.
+  const lit = last.dots.filter((d) => d.alpha === 1).sort((a, b) => b.r - a.r);
+  expect([lit.length, Math.round(lit[0].x), Math.round(lit[0].y)]).toEqual([6, 162, 300]);
   await click($("[data-graph-all]"));
   await settle(60);
   expect([graph(), last.dots.length]).toEqual(["whole", 240]);

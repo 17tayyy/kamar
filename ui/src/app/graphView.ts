@@ -215,9 +215,10 @@ export class GraphView {
     this.draw();
   }
 
-  // fit looks at the same in the room there is now. On its way to a note that has just opened, it goes on gliding.
+  // fit looks at the same in the room there is now. On its way to a note that has just opened, it goes on gliding. Until it is
+  // laid out it looks at nothing yet, and show says at what.
   fit() {
-    if (!this.touched) this.aim(!!this.gliding, this.all);
+    if (!this.touched && this.laid?.done) this.aim(!!this.gliding, this.all);
   }
 
   private moved() {
