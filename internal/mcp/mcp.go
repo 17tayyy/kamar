@@ -483,7 +483,7 @@ func (s *Server) Call(ctx context.Context, name string, args json.RawMessage) (a
 func (s *Server) scoped(project string) *Server {
 	return &Server{Store: s.Store, Config: s.Config, Publish: s.Publish, Version: s.Version, Project: project, Issues: s.Issues, Own: s.Own,
 		Session: s.Session, Task: s.Task, Watching: s.Watching, GitHub: s.GitHub, Data: s.Data, Address: s.Address,
-		Decide: s.Decide, PullQuestions: s.PullQuestions, AnswerPull: s.AnswerPull, DecideAllAlone: s.DecideAllAlone, Pause: s.Pause,
+		Decide: s.Decide, PullQuestions: s.PullQuestions, AnswerPull: s.AnswerPull, DecideAllAlone: s.DecideAllAlone, WakeWatcher: s.WakeWatcher, Pause: s.Pause,
 		Update: s.Update, Started: s.Started, Accounts: s.Accounts, Reach: s.Reach, Detect: s.Detect, Errors: s.Errors,
 		PublishWait: s.PublishWait, now: s.now}
 }
