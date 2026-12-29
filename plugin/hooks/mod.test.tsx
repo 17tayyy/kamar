@@ -117,6 +117,9 @@ test('the band says what waits and runs, on every surface, and without the panel
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     const ui = await $.ui.mount({ ...BAND, surface })
     expect((await ui.find({ type: 'Text', text: /2 te esperan/ }))?.text).toContain('3 en marcha')
+    // Its mark is a letter on the terminal, which draws no Svg, and a drawing elsewhere.
+    expect((await ui.find({ type: 'Text', text: '!' }))?.props.color).toBe(surface === 'terminal' ? 'warning' : undefined)
+    expect((await ui.findAll({ type: 'Svg' })).length).toBe(surface === 'terminal' ? 0 : 1)
     await ui.unmount()
   }
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })

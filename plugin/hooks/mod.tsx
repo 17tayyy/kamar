@@ -9,7 +9,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { KamarCounts } from '../types'
-import { cardOf, followCards, short, under } from './cards'
+import { cardOf, drawable, followCards, short, under } from './cards'
 import type { Shown } from './cards'
 import { PANE, drawPanel, followPanel, isOpen, openPanel, pokePanel, rememberProject } from './panel'
 import { chooseWords, lang } from './words'
@@ -166,7 +166,7 @@ export const register: Register = (on, options) => {
     if (!now || now.waiting === 0 || e.props.hasSurvey) {
       return next(e)
     }
-    const ui = $.ui.resolve(e)
+    const ui = drawable($.ui.resolve(e), e.surface)
     const { Box, Text, Button } = ui
     const sign = 'Svg' in ui && ui.Svg ? <ui.Svg source={WAITS} alt="" /> : <Text color="warning">!</Text>
     return (
@@ -196,13 +196,13 @@ export const register: Register = (on, options) => {
     return { text: open ? lang.words.closed : lang.words.opened }
   })
 
-  on('ui.render', { component: 'Pane', requestId: 'kamar' }, async ($, e) => drawPanel($, $.ui.resolve(e), e.props.placement, e.surface))
+  on('ui.render', { component: 'Pane', requestId: 'kamar' }, async ($, e) => drawPanel($, drawable($.ui.resolve(e), e.surface), e.props.placement, e.surface))
 
   on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
     if (!cards) {
       return next(e)
     }
-    const ui = $.ui.resolve(e)
+    const ui = drawable($.ui.resolve(e), e.surface)
     const shown = await cardOf($, e.props, e.props.onScreen !== null, ui, e.surface)
     return shown ? under(ui, e.surface, await next(e), [shown]) : next(e)
   })
@@ -212,7 +212,7 @@ export const register: Register = (on, options) => {
     if (!cards || e.props.isExpanded) {
       return next(e)
     }
-    const ui = $.ui.resolve(e)
+    const ui = drawable($.ui.resolve(e), e.surface)
     const shown: Shown[] = []
     for (const [i, call] of e.props.calls.entries()) {
       const one = await cardOf($, call, e.props.onScreen !== null, ui, e.surface, call.tool_use_id ?? String(i))
