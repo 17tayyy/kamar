@@ -99,7 +99,11 @@ const done = [
   ended(shop, "SHO-35", "Load the photos of the catalogue faster", "production", 154, 2820),
 ];
 
-const board = (more) => ({ ideas, issues, working: [], waiting: [], ended: done, ended_yesterday: 6, github: { state: "" }, linear: { state: "" }, ...more });
+const settled = done
+  .filter((d) => d.kind === "production")
+  .slice(0, 2)
+  .map((d) => ({ title: d.title, project: d.project, task: d.task, how: "merged", at: d.ended }));
+const board = (more) => ({ ideas, issues, working: [], waiting: [], ended: done, resolved: settled, ended_yesterday: 6, github: { state: "" }, linear: { state: "" }, ...more });
 export const day = board({ issues: [totalIssue, ...issues], working: [filters, payment, delivery], waiting: [asks, pagerPull] });
 
 const gates = (passed = true) => [
@@ -188,7 +192,31 @@ const notes = {
   ],
 };
 const finished = { task: { ...task, state: "done", started: ago(24), ended: ago(0), pr: pull.url, pr_state: "open", round: 2, can_go_on: true, rounds: [first, second], cost: { usd: 1.84, parts: [] } }, pull, own: true, counts: true, notes };
-export const works = { [total]: finished };
+// The question of the inbox, which is open from the start.
+const asked = {
+  task: {
+    ...task,
+    id: asks.task,
+    issue: asks.issue,
+    task: asks.title,
+    asked: asks.title,
+    machine: asks.machine,
+    branch: "kamar/" + asks.task,
+    state: "waiting",
+    started: ago(41),
+    ended: asks.since,
+    round: 1,
+    can_go_on: true,
+    rounds: [{ number: 1, machine: asks.machine, turns: 9, agent_said: "The button and the file are done. Only the dates are left." }],
+    question: asks.question,
+    decision: {
+      question: asks.question,
+      recommended: asks.recommended,
+      options: asks.options,
+    },
+  },
+};
+export const works = { [total]: finished, [asks.task]: asked };
 
 const card = (of, about, notes, pitfall, decision, preference, other) => ({ ...of, about, notes, kinds: { pitfall, decision, preference, other } });
 const mine = { place: "me" };
@@ -241,7 +269,7 @@ const step = (minutes, ms, card, rounds = []) => {
   };
 };
 export const story = {
-  before: { time: at(0), ms: 1300, board: board({ issues: [totalIssue, ...issues], working: others, waiting: waits }), works: {} },
+  before: { time: at(0), ms: 1300, board: board({ issues: [totalIssue, ...issues], working: others, waiting: waits }), works },
   queued: step(0, 900, { state: "queued" }),
   made: [
     step(0.4, 900, { phase: "work", round: 1, doing: doing("Read", "src/cart/Cart.tsx") }),
@@ -256,4 +284,4 @@ export const story = {
   pulled: { ms: 3200 },
 };
 const last = { ...finished, task: { ...finished.task, started: now.toISOString(), ended: at(17.7).toISOString() }, pull: { ...pull, created: at(17.7).toISOString() } };
-Object.assign(story.approved, { board: board({ issues, working: others, waiting: [{ ...totalPull, since: at(17.7).toISOString() }, ...waits] }), works: { [total]: last } });
+Object.assign(story.approved, { board: board({ issues, working: others, waiting: [{ ...totalPull, since: at(17.7).toISOString() }, ...waits] }), works: { ...works, [total]: last } });

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { boardHome, inboxHome } from "~/data/whole";
 import { typing } from "~/lib/shortcuts";
 import { path, query } from "~/router";
 
@@ -15,11 +16,11 @@ export const note = (what: Writing) => listeners.forEach((l) => l(what));
 // overPanel is what opens over the panel, as the search and the menus do.
 export const overPanel = '[role="dialog"], [role="menu"], [data-pop]';
 
-// isFree says whether something may open by itself without taking the user from what they do: they are at the board, with
-// nothing open beside it nor over it, and write nowhere but in the panel.
+// isFree says whether something may open by itself without taking the user from what they do: they are at the inbox or the
+// board, with nothing they opened there nor over it, and write nowhere but in the panel.
 export function isFree(): boolean {
   const at = document.activeElement;
-  return path() === "/" && !query("work") && !document.querySelector(overPanel) && (!typing(at) || !!at.closest('[data-panel="idea"]'));
+  return [inboxHome, boardHome].includes(path()) && !query("work") && !document.querySelector(overPanel) && (!typing(at) || !!at.closest('[data-panel="idea"]'));
 }
 
 export function useNote(open: (what: Writing) => void) {

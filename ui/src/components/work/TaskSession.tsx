@@ -19,7 +19,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { field, focus, mainButton, prose, severityChip } from "~/app/look";
+import { field, focus, mainButton, prose, severityChip, splitText } from "~/app/look";
 import { countText, unconfirmed } from "~/components/work/Findings";
 import { Markdown } from "~/components/work/Markdown";
 import { act, onTasks } from "~/data/act";
@@ -109,7 +109,7 @@ function useLog(id: string, running: boolean): LogStep[] | undefined {
 }
 
 // column has the margins of the panel it is in, for what it says to be in line with the rest.
-const column = "mx-auto w-full max-w-198 px-5 phone:px-4 [[data-wide]_&]:px-9";
+const column = "mx-auto w-full max-w-198 px-5 phone:px-4 [[data-wide]_&]:px-9 " + splitText;
 const quietButton = "flex min-h-7 cursor-pointer items-center rounded-app-badge text-app-mut text-app-sm hover:bg-app-hov hover:text-app-fg phone:min-h-app-touch";
 
 // TaskSession is what the agents of a task did and said, round by round, and the box to talk to its agent: while it

@@ -12,7 +12,7 @@
 - **You talk to it from Claude Code.** kamar has no chat of its own: any Claude Code session with kamar's plugin reads
   the tasks, the pull requests, what reached production and the brain, and hands ready work to the factory, which you
   confirm before it runs.
-- **A board of its own.** Tasks show on a board with their state and what their agents do, next to the open issues of
+- **An inbox and a board of its own.** What needs you is in the inbox. Tasks show on a board with their state and what their agents do, next to the open issues of
   GitHub and Linear. A Linear issue hears of its task: its state moves, and the plan goes to it as a comment.
 - **Memory.** Notes that tasks and sessions leave, checked against the code they cite: [the brain](brain.md).
 

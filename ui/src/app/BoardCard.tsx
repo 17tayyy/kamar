@@ -1,43 +1,34 @@
-import { Check, CircleDot, CornerDownLeft, Ellipsis, GitPullRequest, KeyRound, Play, RotateCcw, Square } from "lucide-react";
-import { useState, type DragEvent, type ReactNode } from "react";
+import { CircleDot, Ellipsis, Play, RotateCcw, Square } from "lucide-react";
+import type { DragEvent, ReactNode } from "react";
 import { closeMenu, contextMenu, openMenu } from "~/components/work/ContextMenu";
-import { needsAgent } from "~/components/work/Decision";
-import type { BoardEnded, BoardIdea, BoardIssue, BoardWait, BoardWork, Placed } from "~/data/board";
-import { setDraft, useDraft } from "~/data/drafts";
+import type { BoardIssue, BoardWait, BoardWork, Placed } from "~/data/board";
 import { workOf } from "~/data/whole";
-import { t, tn } from "~/i18n";
+import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link, useQuery } from "~/router";
 import { plain as unmarked } from "~/work/fold";
-import { whyText } from "~/work/format";
 import {
+  Ago,
   Alone,
-  Clock,
+  Asks,
   Doing,
   EndedAs,
   EndedAt,
   Files,
-  From,
   hintOf,
   isUndefined,
   Label,
+  Lasts,
   Lines,
-  MachineOf,
-  NotedAt,
   Priority,
   QueuedFor,
   Ref,
-  Risk,
-  Rounds,
   StartsWhen,
   standingOf,
   Steps,
-  titleOf,
-  Took,
   Undefined,
-  WaitsSince,
 } from "./BoardBits";
-import { actionsOf, addressOf, answerText, answerWith, isAway, publishAgain, publishingSays, startScheduled, type Action, type Around } from "./boardActions";
+import { actionsOf, addressOf, isAway, publishes, type Action, type Around } from "./boardActions";
 import { BoardMenu } from "./BoardMenu";
 import { focus } from "./look";
 import { ProjectMark } from "./ProjectMark";
@@ -54,9 +45,7 @@ export interface Drag {
   onDragEnd: () => void;
 }
 
-const foot = "flex min-h-4.5 min-w-0 items-center gap-2 text-app-mut text-app-xs phone:text-app";
-// over is what can be pressed by itself in a card, over the link that covers all of it.
-const over = "relative z-2";
+const foot = "flex min-h-4.5 min-w-0 items-center gap-1.75 text-app-mut text-app-xs phone:text-app";
 const quick = "grid h-5.5 w-6 cursor-pointer place-items-center rounded-app-badge text-app-mut hover:bg-app-hov hover:text-app-fg [&>svg]:size-3.25";
 
 // The one thing done most with a card has its own button beside that of the menu, under the pointer.
@@ -75,6 +64,15 @@ export function CardLink({ placed, className, children }: { placed: Placed; clas
   );
 }
 
+// A task may wait twice, as with a question and with its pull request: what waits has a key of its own.
+export const keyOf = ({ card }: Placed) =>
+  ("key" in card && card.key) ||
+  ("from" in card && card.id) ||
+  card.task ||
+  ("issue" in card && card.issue && ("kind" in card ? card.kind + " " : "") + card.issue) ||
+  ("pull" in card && String(card.pull)) ||
+  String(card.title);
+
 // nameOf is what the page calls a card by.
 export const nameOf = ({ card }: Placed) => card.task || ("issue" in card && card.issue) || ("id" in card && card.id) || ("key" in card && card.key) || "";
 
@@ -83,6 +81,9 @@ export const useIsOpen = (placed: Placed) => {
   const work = workOf(placed);
   return useQuery("work") === work && !!work;
 };
+
+// workTitle is what a card is of. What a work asks is in the inbox.
+export const workTitle = ({ card }: Placed) => unmarked(card.title);
 
 export function Card({ placed, setting, drag }: { placed: Placed; setting: Setting; drag?: Drag }) {
   const { card } = placed;
@@ -94,17 +95,11 @@ export function Card({ placed, setting, drag }: { placed: Placed; setting: Setti
   const queued = placed.column === "working" && placed.card.state === "queued";
   // A long press on a phone opens the menu, and there a drag would take it.
   const drags = (placed.column === "ideas" || placed.column === "issues") && actions.length > 0 && !!drag && !setting.phone;
-  const mark = card.project && (
-    <span className="shrink-0" title={card.project}>
-      <ProjectMark at={Math.max(0, setting.places.indexOf(card.project))} name={card.project} />
-      <span className="sr-only">{card.project}</span>
-    </span>
-  );
   return (
     <article
       aria-current={isOpen || undefined}
       className={cn(
-        "group relative isolate flex w-full shrink-0 flex-col gap-1.75 rounded-app-card border border-app-line px-2.75 pt-2.25 pb-2.5 hover:border-app-line2 has-[[data-title]:focus-visible]:outline-2 has-[[data-title]:focus-visible]:outline-app-on phone:gap-2.25 phone:rounded-app-main phone:px-3.25 phone:py-3 phone:text-[15px]",
+        "group relative isolate flex w-full shrink-0 flex-col gap-1.25 rounded-app-card border border-app-line px-2.5 py-2 transition-[border-color,box-shadow,transform] duration-150 ease-app hover:-translate-y-px hover:border-app-line2 motion-reduce:transform-none motion-reduce:transition-none has-[[data-title]:focus-visible]:outline-2 has-[[data-title]:focus-visible]:outline-app-on has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-app-on phone:gap-1.75 phone:px-3.25 phone:py-3 phone:text-[15px]",
         !queued && "bg-app-card shadow-app",
         // Open, its edge is that of the one chosen: dashes beside the ring leave it full of holes.
         queued && !isOpen && "border-dashed",
@@ -119,38 +114,45 @@ export function Card({ placed, setting, drag }: { placed: Placed; setting: Setti
         draggable: true,
         onDragStart: (e: DragEvent) => {
           e.dataTransfer.effectAllowed = "move";
-          e.dataTransfer.setData("text/plain", titleOf(placed));
+          e.dataTransfer.setData("text/plain", workTitle(placed));
           drag.onDragStart(placed);
         },
         onDragEnd: drag.onDragEnd,
       })}
     >
-      {placed.column !== "ideas" && (
-        <div className="flex h-4 min-w-0 items-center gap-1.5 text-app-mut text-app-xs phone:h-4.5 phone:text-app">
-          {mark}
-          <Ref card={placed.card} />
-          <span className="flex-1" />
-          {placed.column === "issues" && <Alone issue={placed.card} />}
-          {placed.column === "issues" && <Priority issue={placed.card} />}
-          {queued && <MachineOf machine={placed.card.machine} />}
-          {placed.column === "working" && !queued && <Clock since={placed.card.since} />}
-          {placed.column === "waiting" && <WaitsSince wait={placed.card} />}
-          {placed.column === "ended" && <EndedAt when={placed.card.ended} />}
-        </div>
-      )}
-      <h3 className="wrap-anywhere text-pretty font-medium leading-[1.4]">
+      <div className={foot}>
+        {card.project && (
+          <span className="shrink-0" title={card.project}>
+            <ProjectMark at={Math.max(0, setting.places.indexOf(card.project))} name={card.project} />
+            {placed.column !== "ideas" && <span className="sr-only">{card.project}</span>}
+          </span>
+        )}
+        {placed.column === "ideas" ? <span className="min-w-0 truncate">{card.project}</span> : <Ref card={placed.card} />}
+        <span className="flex-1" />
+        {(placed.column === "ideas" || placed.column === "issues") && <Files n={placed.card.files} />}
+        {placed.column === "issues" && <Alone issue={placed.card} />}
+        {placed.column === "issues" && <Priority issue={placed.card} />}
+        {(placed.column === "ideas" || placed.column === "issues") && <Ago when={placed.card.at} />}
+        {placed.column === "working" && !queued && <Lasts since={placed.card.since} />}
+        {placed.column === "waiting" && <Ago when={placed.card.since} />}
+        {placed.column === "ended" && <EndedAt when={placed.card.ended} />}
+      </div>
+      <h3 className="line-clamp-2 wrap-anywhere text-pretty font-medium leading-[1.38]">
         <CardLink className={cover} placed={placed}>
-          <span data-title="">{titleOf(placed)}</span>
+          <span data-title="">{workTitle(placed)}</span>
         </CardLink>
       </h3>
-      {placed.column === "ideas" && <IdeaFoot idea={placed.card} mark={mark} />}
       {placed.column === "issues" && <IssueFoot issue={placed.card} />}
       {placed.column === "working" && <WorkFoot work={placed.card} />}
       {placed.column === "waiting" && <WaitFoot wait={placed.card} />}
-      {placed.column === "ended" && placed.card.lacks && <Lacks ended={placed.card} setting={setting} />}
-      {placed.column === "ended" && <EndedFoot ended={placed.card} />}
+      {placed.column === "ended" && (
+        <div className={foot}>
+          <StateIcon standing={standingOf(placed)} />
+          <EndedAs doing={publishes(placed.card, setting.frame)} kind={placed.card.kind} />
+        </div>
+      )}
       {!setting.phone && actions.length > 0 && (
-        <span className="absolute end-1.25 top-1.25 z-2 flex gap-px rounded-app-row border border-app-line bg-app-card p-px opacity-0 shadow-app focus-within:opacity-100 group-hover:opacity-100">
+        <span className="absolute end-1.25 top-1.25 z-2 flex gap-px rounded-app-row border border-app-line bg-app-card p-px opacity-0 shadow-app transition-opacity duration-100 focus-within:opacity-100 group-hover:opacity-100">
           {Fast && (
             <button aria-label={t(fast.label)} className={cn(quick, focus)} onClick={() => void fast.run()} title={t(fast.label)} type="button">
               <Fast />
@@ -172,221 +174,52 @@ export function Card({ placed, setting, drag }: { placed: Placed; setting: Setti
   );
 }
 
-function IdeaFoot({ idea, mark }: { idea: BoardIdea; mark: ReactNode }) {
-  return (
-    <div className={foot}>
-      <From idea={idea} />
-      <Files n={idea.files} />
-      <span className="flex-1" />
-      {mark}
-      <NotedAt idea={idea} />
-    </div>
-  );
-}
-
+// IssueFoot is what an issue says of itself, when it says anything: when it starts, that it is not defined, or its labels.
 function IssueFoot({ issue }: { issue: BoardIssue }) {
+  if (issue.starts !== "after" && !isUndefined(issue) && !issue.labels?.length) return null;
   return (
     <div className={foot}>
-      {issue.starts === "after" ? (
-        <StartsWhen issue={issue} />
-      ) : isUndefined(issue) ? (
-        <Undefined issue={issue} />
-      ) : (
-        <span className="flex shrink-0 items-center gap-1 font-medium text-app-green">
-          <Check className="size-3" />
-          {t("board.ready")}
+      <StartsWhen issue={issue} />
+      <Undefined issue={issue} />
+      {issue.labels?.slice(0, 2).map((name) => (
+        <span className="flex min-w-0" key={name}>
+          <Label name={name} />
         </span>
-      )}
-      <span className="flex-1" />
-      <Files n={issue.files} />
-      {issue.labels?.[0] && (
-        <span className="flex min-w-0" title={issue.labels.join(", ")}>
-          <Label name={issue.labels[0]} />
-        </span>
-      )}
+      ))}
     </div>
   );
 }
 
 function WorkFoot({ work }: { work: BoardWork }) {
+  const standing = <StateIcon standing={standingOf({ column: "working", card: work })} />;
   if (work.state === "queued")
     return (
       <div className={cn(foot, "items-start")}>
-        <span className="flex h-lh shrink-0 items-center">
-          <StateIcon standing={standingOf({ column: "working", card: work })} />
-        </span>
+        <span className="flex h-lh shrink-0 items-center">{standing}</span>
         <QueuedFor className="wrap-anywhere" work={work} />
       </div>
     );
   return (
     <>
-      <Doing className="h-6.5 rounded-app-badge bg-app-soft px-2 text-app-fg2 text-app-xs phone:h-8 phone:text-app" work={work} />
       <Steps phase={work.phase} />
-      <div className={cn(foot, "flex-wrap")}>
-        <span className="shrink-0 font-medium text-app-amber">{t(`frame.phase.${work.phase || "setup"}`)}</span>
-        {(work.round || 0) > 1 && <span className="shrink-0">{t("board.round", { n: work.round! })}</span>}
-        <span className="ml-auto flex min-w-0 items-center gap-2">
-          <Lines added={work.additions} taken={work.deletions} />
-          <MachineOf machine={work.machine} />
-        </span>
-      </div>
-    </>
-  );
-}
-
-const option =
-  "flex min-h-7.5 w-full min-w-0 cursor-pointer items-center gap-1.75 rounded-app-row border border-app-line px-2.25 py-1.25 text-start font-medium text-app-sm leading-[1.35] hover:border-app-fg hover:bg-app-soft phone:min-h-app-touch phone:px-3 phone:text-sm disabled:cursor-default disabled:border-app-line disabled:bg-transparent disabled:text-app-mut";
-
-function WaitFoot({ wait }: { wait: BoardWait }) {
-  const { pull } = wait;
-  if (wait.kind === "question") return wait.options?.length ? <Options wait={wait} /> : <Words wait={wait} />;
-  if (wait.kind === "secret")
-    return (
-      <p className={foot}>
-        <KeyRound className="size-3 shrink-0" />
-        <span className="min-w-0 truncate">{unmarked(wait.title)}</span>
-      </p>
-    );
-  if (wait.kind === "scheduled")
-    return (
-      <button className={cn(option, over, focus)} onClick={() => void startScheduled(wait)} type="button">
-        <Play className="size-3 shrink-0" />
-        {t("board.menu.start")}
-      </button>
-    );
-  if (!pull)
-    return (
-      <p className={foot}>
-        {wait.kind === "decisions"
-          ? tn("board.decisions", wait.decisions?.questions.length || 0, { number: wait.decisions?.number || "" })
-          : wait.more
-            ? tn("board.proposalMore", wait.more)
-            : t(wait.setup === "failed" ? "board.setupFailed" : `board.${wait.kind as "proposal" | "setup"}`)}
-      </p>
-    );
-  return (
-    <>
-      {pull.image && <Shot url={pull.image.url} />}
-      {pull.auto && <p className="text-app-mut text-app-xs phone:text-app">{t("prs.waits")}</p>}
       <div className={foot}>
-        {wait.task ? <Rounds n={pull.rounds} /> : <span className="min-w-0 truncate">{pull.author}</span>}
-        {!wait.task && <span className="flex-1" />}
-        <Lines added={pull.additions} taken={pull.deletions} />
-        {pull.risk && <Risk level={pull.risk} />}
+        {standing}
+        <Doing bare className="min-w-0 flex-1" work={work} />
+        <Lines added={work.additions} taken={work.deletions} />
       </div>
-      {wait.decisions && <p className={foot}>{tn("board.decisions", wait.decisions.questions.length, { number: wait.decisions.number })}</p>}
     </>
   );
 }
 
-function Shot({ url }: { url: string }) {
-  const [gone, setGone] = useState(false);
-  if (gone) return null;
-  return (
-    <img
-      alt={t("board.shot")}
-      className="h-22 w-full rounded-app-badge border border-app-line bg-app-soft object-cover object-top phone:h-30"
-      decoding="async"
-      draggable={false}
-      loading="lazy"
-      onError={() => setGone(true)}
-      src={url}
-    />
-  );
-}
-
-function Options({ wait }: { wait: BoardWait }) {
-  return (
-    <div className="flex flex-col gap-1.75">
-      {wait.options!.map((o) => (
-        <button
-          className={cn(option, over, focus)}
-          data-option={o.option}
-          disabled={wait.no_agent && needsAgent(o)}
-          key={o.option}
-          onClick={() => answerWith(wait, o)}
-          title={o.effect && unmarked(o.effect)}
-          type="button"
-        >
-          <span className="min-w-0 flex-1 wrap-anywhere">{unmarked(o.label)}</span>
-          {o.option === wait.recommended && <span className="shrink-0 font-normal text-app-mut text-app-xs">{t("board.recommended")}</span>}
-        </button>
-      ))}
-      {wait.no_agent && <NoAgent />}
-    </div>
-  );
-}
-
-// NoAgent says why a question, or some of its options, takes no answer here.
-function NoAgent() {
-  return <p className="text-app-mut text-app-xs phone:text-app">{t("decision.cannotGoOn")}</p>;
-}
-
-// Words answers a question that gives no options.
-function Words({ wait }: { wait: BoardWait }) {
-  const text = useDraft(wait.task!);
-  if (wait.no_agent) return <NoAgent />;
-  return (
-    <form
-      className={cn(over, "flex items-center gap-1.5")}
-      onSubmit={(e) => {
-        e.preventDefault();
-        answerText(wait);
-      }}
-    >
-      <input
-        aria-label={t("board.answerHint")}
-        className="h-7.5 min-w-0 flex-1 rounded-app-row border border-app-line bg-app-card px-2.25 text-app-sm outline-none placeholder:text-app-mut focus:border-app-mut phone:h-app-touch phone:text-base"
-        onChange={(e) => setDraft(wait.task!, e.target.value)}
-        placeholder={t("board.answerHint")}
-        value={text}
-      />
-      <button
-        aria-label={t("board.send")}
-        className={cn(
-          "grid size-7.5 shrink-0 cursor-pointer place-items-center rounded-app-row bg-app-primary text-app-primary-fg disabled:cursor-default disabled:opacity-40 phone:size-app-touch",
-          focus,
-        )}
-        disabled={!text.trim()}
-        type="submit"
-      >
-        <CornerDownLeft className="size-3.5" />
-      </button>
-    </form>
-  );
-}
-
-// Lacks is why a work has no pull request, and what gives it one.
-function Lacks({ ended, setting }: { ended: BoardEnded; setting: Setting }) {
-  const says = ended.publishing && publishingSays(ended.machine, setting.frame.computers);
-  return (
-    <>
-      <p className="line-clamp-3 wrap-anywhere text-app-fg2 text-app-sm phone:text-app" data-why="">
-        {whyText(ended.why)}
-      </p>
-      {says && (
-        <p className="text-app-mut text-app-sm phone:text-app" data-publishing="">
-          {says}
-        </p>
-      )}
-      {!ended.publishing && (
-        <button className={cn(option, over, focus)} data-does="publish" onClick={() => void publishAgain(ended)} type="button">
-          <GitPullRequest className="size-3 shrink-0" />
-          {t(ended.lacks === "branch" ? "board.menu.push" : "board.menu.publish")}
-        </button>
-      )}
-    </>
-  );
-}
-
-function EndedFoot({ ended }: { ended: BoardEnded }) {
+// WaitFoot is a work that asks the user, or a pull request that goes in on its own.
+function WaitFoot({ wait }: { wait: BoardWait }) {
   return (
     <div className={foot}>
-      <StateIcon standing={standingOf({ column: "ended", card: ended })} />
-      <EndedAs kind={ended.kind} />
+      <StateIcon standing={standingOf({ column: "waiting", card: wait })} />
+      <Asks wait={wait} />
+      {wait.pull?.auto && <span className="min-w-0 truncate">{t("prs.waits")}</span>}
       <span className="flex-1" />
-      <Took seconds={ended.worked} />
-      <MachineOf bare machine={ended.machine} />
+      {wait.pull && <Lines added={wait.pull.additions} taken={wait.pull.deletions} />}
     </div>
   );
 }

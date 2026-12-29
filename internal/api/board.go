@@ -32,6 +32,8 @@ type boardView struct {
 	Working []boardWork  `json:"working"`
 	Waiting []boardWait  `json:"waiting"`
 	Ended   []boardEnded `json:"ended"`
+	// Resolved is what the user settled today of what waited for them.
+	Resolved []boardResolved `json:"resolved"`
 	// EndedYesterday are the works of the day before, as the history counts them.
 	EndedYesterday int `json:"ended_yesterday"`
 	// YesterdayBy is EndedYesterday by project, for an app that filters the board itself.
@@ -92,6 +94,8 @@ type boardIssue struct {
 	// Waits is why a task does not start now, one of queue's Waits, and Until when the plan lets it.
 	Waits string     `json:"waits,omitempty"`
 	Until *time.Time `json:"until,omitempty"`
+	// At is when it was made, or when it last changed for one of GitHub or Linear, whose lists say that.
+	At *time.Time `json:"at,omitempty"`
 }
 
 // boardRef is a task, or an issue of kamar's own by its reference.
@@ -196,8 +200,8 @@ const (
 	endedDone       = "done"
 )
 
-// boardEnded is a task that ended today, or one that did not make it, whenever that was, until the user has it go on or
-// drops it; or someone else's pull request merged today.
+// boardEnded is a task that ended today, or one that did not make it, whenever that was, until the user has it go on,
+// drops it or leaves it so; or someone else's pull request merged today.
 type boardEnded struct {
 	boardCard
 	// Kind is failed for a task that did not make it, report, production or merged for one whose pull request went in,
@@ -324,6 +328,9 @@ func (s *Server) board(ctx context.Context, project string) (boardView, error) {
 	if v.Ended, err = b.ended(today, h); err != nil {
 		return v, err
 	}
+	if v.Resolved, err = b.resolved(today); err != nil {
+		return v, err
+	}
 	v.YesterdayBy, err = h.worksBy(yesterday, today)
 	for _, n := range v.YesterdayBy {
 		v.EndedYesterday += n
@@ -421,7 +428,7 @@ func (b boardReads) issues(look queue.Look, list openList) ([]boardIssue, error)
 		if t.State != store.Backlog || !ok || b.waits[t.ID] {
 			continue
 		}
-		c := boardIssue{boardCard: b.card(t), Kind: t.IssueKind(), Starts: startsPerson, Waits: o.Waits, Until: moment(o.Until), After: b.refs(o.After, own)}
+		c := boardIssue{boardCard: b.card(t), Kind: t.IssueKind(), Starts: startsPerson, Waits: o.Waits, Until: moment(o.Until), After: b.refs(o.After, own), At: moment(t.Created)}
 		c.Machine = store.MachineKey(o.Machine)
 		if o.Waits == queue.WaitsAfter {
 			c.Starts = startsAfter
@@ -440,7 +447,7 @@ func (b boardReads) issues(look queue.Look, list openList) ([]boardIssue, error)
 		}
 		c := boardIssue{boardCard: boardCard{Title: i.Title, Repo: b.repoOf(b.ctx, i.Source), Project: i.Project, Issue: i.Ref, IssueKind: kindOwn, Machine: store.MachineKey(o.Machine)}, Kind: kindOwn,
 			Defined: !i.Definition.Empty(), Files: len(i.Files), Labels: i.Labels, Priority: i.Priority, PriorityLabel: priorityLabel(i.Priority), Starts: startsPerson,
-			Waits: o.Waits, Until: moment(o.Until), After: b.refs(o.After, own)}
+			Waits: o.Waits, Until: moment(o.Until), After: b.refs(o.After, own), At: moment(i.Created)}
 		if o.Waits == queue.WaitsAfter {
 			c.Starts = startsAfter
 		} else if b.autostart().IssueStartsAlone(i) {
@@ -464,7 +471,7 @@ func (b boardReads) issues(look queue.Look, list openList) ([]boardIssue, error)
 		if taken[strings.ToLower(i.Ref)] {
 			continue
 		}
-		c := boardIssue{boardCard: boardCard{Title: i.Title, Repo: i.Repo, Project: b.projects[strings.ToLower(i.Repo)], Issue: i.Ref, IssueKind: i.Kind}, Kind: i.Kind, Starts: startsPerson}
+		c := boardIssue{boardCard: boardCard{Title: i.Title, Repo: i.Repo, Project: b.projects[strings.ToLower(i.Repo)], Issue: i.Ref, IssueKind: i.Kind}, Kind: i.Kind, Starts: startsPerson, At: moment(i.Updated)}
 		c.of(i)
 		out = append(out, c)
 	}
@@ -809,7 +816,7 @@ func (b boardReads) ended(today time.Time, h *historyReads) ([]boardEnded, error
 			c.Lacks, c.Publishing = b.Tools.Lacks(t), t.Publishing
 		}
 		switch {
-		case c.Lacks != "" && left[t.ID] == endOf(t) && !wentIn(t, p):
+		case (c.Lacks != "" || t.State != store.Done) && left[t.ID] == endOf(t) && !wentIn(t, p):
 			continue
 		case c.Lacks != "" && !wentIn(t, p) && b.has(card.Repo):
 			c.Kind, c.CanGoOn = endedFailed, mcp.GoesOn(t)
@@ -847,13 +854,14 @@ func (b boardReads) ended(today time.Time, h *historyReads) ([]boardEnded, error
 	return out, nil
 }
 
-// leftFlag is where the store has the tasks with no pull request that the user left as they are, by their id, with the
-// end they left them at: one that goes on and ends so again is news.
+// leftFlag is where the store has the tasks that did not make it, or have no pull request, that the user left as they are,
+// by their id, with the end they left them at: one that goes on and ends so again is news.
 const leftFlag = "left:"
 
 func endOf(t store.Task) string { return t.Finished.UTC().Format(time.RFC3339) }
 
-// leaveTask takes a task whose pull request could not be opened off the board, and leaves it where the rest are.
+// leaveTask takes a task that did not make it, or whose pull request could not be opened, off the board and the inbox, and
+// leaves it in the history as it is.
 func (s *Server) leaveTask(w http.ResponseWriter, r *http.Request) {
 	t, err := s.Store.Get(r.PathValue("id"))
 	switch {
@@ -863,8 +871,8 @@ func (s *Server) leaveTask(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		fail(w, http.StatusInternalServerError, err)
 		return
-	case s.Tools.Lacks(t) == "":
-		fail(w, http.StatusConflict, fmt.Errorf("task %s lacks no pull request", t.ID))
+	case s.Tools.Lacks(t) == "" && t.State != store.NeedsHuman && t.State != store.NotDone && t.State != store.Failed:
+		fail(w, http.StatusConflict, fmt.Errorf("task %s did make it, and lacks no pull request", t.ID))
 		return
 	}
 	if err := s.Store.SetFlag(leftFlag+t.ID, endOf(t)); err != nil {

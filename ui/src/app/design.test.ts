@@ -121,10 +121,10 @@ test("on a phone, the headings of the sections are as large as the rows under th
   }
 });
 
-test("the five columns of the board fit at 1440 px beside the bar", () => {
-  // 1440 less the bar and the edges of the page leaves 1180 px, and what goes round the columns takes 24 of them.
-  expect(files["./Board.tsx"]).toContain("min-w-57.5 max-w-110");
-  expect(57.5 * 4 * 5 + 24).toBeLessThan(1180);
+test("the four columns of the board fit at 1280 px beside the bar", () => {
+  // 1280 less the bar and the edges of the page leaves 1020 px, and what goes round the columns takes 32 of them.
+  expect(files["./Board.tsx"]).toContain("min-w-59 max-w-110");
+  expect(59 * 4 * 4 + 32).toBeLessThan(1020);
 });
 
 test("a row with no risk keeps the place of it, for the lines of all to be in one column", () => {

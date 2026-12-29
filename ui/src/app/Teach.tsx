@@ -7,7 +7,7 @@ import { useShortcuts } from "~/lib/keyboard";
 import { projectKey, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
 import { Choice, Choices } from "./Idea";
-import { focus, iconButton, mainButton, touchButton } from "./look";
+import { aside, focus, iconButton, mainButton, touchButton } from "./look";
 import { aboutMe, teach, teachKey, teachProject } from "./noteSaid";
 import { leaveField, useFocusBack } from "./PanelTop";
 import { ProjectMark } from "./ProjectMark";
@@ -55,12 +55,7 @@ export function Teach({ onClose, projects, phone }: Props) {
   }
   const title = t("knows.teach");
   return (
-    <aside
-      aria-label={title}
-      className={cn("flex min-w-0 flex-col bg-app-bg text-app text-app-fg", phone ? "fixed inset-0 z-40" : "w-app-aside shrink-0 border-app-line border-s")}
-      data-panel="teach"
-      onKeyDown={leaveField}
-    >
+    <aside aria-label={title} className={cn("flex min-w-0 flex-col bg-app-bg text-app-fg", aside(phone, false), "text-app")} data-panel="teach" onKeyDown={leaveField}>
       <header className={cn("flex shrink-0 items-center", phone ? "h-app-top-phone px-1" : "h-app-top gap-0.5 ps-5 pe-2.5")}>
         {phone && (
           <button aria-label={t("common.back")} className={cn(touchButton, focus)} onClick={onClose} type="button">
