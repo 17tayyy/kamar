@@ -31,7 +31,7 @@ const theta2 = 0.9;
 // Notes push each other less the farther they are, and from here on nothing.
 const pushed = 300;
 const inward = 0.09;
-const cooling = 0.025;
+const cooling = 0.035;
 const still = 0.012;
 // gap is the room between two groups, and fine how small they are: more of it, more groups.
 const gap = 72;

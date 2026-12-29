@@ -482,7 +482,7 @@ again.
   spread evenly around the groups, near those of their folder and with clear room up to each group, never in a ring.
 - The most linked note of each group says its name, under its point or over it, where it hides fewer others. The rest say it
   where it hides none, more of them the nearer it is looked at and the more room there is. No name is over another nor cut
-  by the edge, and one wider than 18 % of the graph, with 140 px at least, keeps its first words, with "…".
+  by the edge, and one wider than 18 % of the graph, with 165 px at least, keeps its first words, with "…".
 - It is dragged, brought nearer and farther with the wheel, two fingers or its two buttons, and stays where the user leaves it. Pointing at a note lights its links and dims the rest, and pressing it opens it.
 - The graph shows once it is laid out, coming up as any page does, and goes to a note with the curve and the time of `glide`. With reduced
   motion it goes at once. A note that comes in makes room for itself, and the others stay about where they were.

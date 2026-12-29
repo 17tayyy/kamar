@@ -111,7 +111,10 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
   exist and a subject of its own in each: write them in the `brain_files` and `brain_history` of `$RUN/server/data/kamar.db`, as
   `internal/api/brainspeed_test.go` does. From the click on `[data-page=brain]` to `canvas[data-graph-ready]` there is less than a
   second, and so from loading `/brain`, also while the notes are being named; and dragging the canvas with the mouse, with the time
-  of each `requestAnimationFrame` written down meanwhile, goes at 50 frames a second or more.
+  of each `requestAnimationFrame` written down meanwhile, goes at 50 frames a second or more. Give them some forty subjects, each
+  a main note with ten to forty that link to it and among themselves, and one link in seven to another subject: with links at
+  random there are no groups to see. Whole, in light, dark and on a phone, each subject is a group with clear room around it and
+  its main note named, no name is over another or cut by the edge, and those with no links make no ring.
 - **How it stands.** `"click=[data-brain-health]" "wait=[data-brain-health-page]"`, with `[data-sound]`, its `[data-value]`,
   `[data-checked]` and `[data-failed]`; `[data-fixed] [data-row="<path>"]`; `[data-librarian]`, its `[data-when]`,
   `[data-run=<when>]` and `[data-undo]`; `[data-skill=<name>]` and `[data-skill-text]`. `"click=[data-check]"`, then leave with

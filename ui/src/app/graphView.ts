@@ -329,7 +329,7 @@ export class GraphView {
     const [dotX, dotY] = [Float64Array.from(drawn, px), Float64Array.from(drawn, py)];
     const hides = (l: number, t: number, w: number) => {
       let n = 0;
-      for (let j = 0; j < dotX.length; j++) if (dotX[j] > l && dotX[j] < l + w && dotY[j] > t - 2 && dotY[j] < t + 15) n++;
+      for (let j = 0; j < dotX.length; j++) if (dotX[j] > l - 3 && dotX[j] < l + w + 3 && dotY[j] > t - 4 && dotY[j] < t + 17) n++;
       return n;
     };
     for (const i of drawn) {
@@ -359,7 +359,7 @@ export class GraphView {
     const key = (whole ? "+" : "-") + name;
     let said = this.said.get(key);
     if (!said) {
-      const most = whole ? this.box.w - 12 : Math.max(140, this.box.w * 0.18);
+      const most = whole ? this.box.w - 12 : Math.max(165, this.box.w * 0.18);
       const words = name.split(" ");
       let text = name;
       while (words.length > 1 && ctx.measureText(text).width > most) {
