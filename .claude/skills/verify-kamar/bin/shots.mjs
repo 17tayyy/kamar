@@ -60,7 +60,7 @@ const empty = {
   "/prs": () => ({ yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] }),
   "/history": (h) => ({ bars: Array.from({ length: 14 }, (_, i) => ({ day: day(13 - i), works: 0, alone: 0, failed: 0 })), counts: zero(h.counts), days: [] }),
   "/auto": (a) => ({ ...a, week: a.week.map((d) => ({ ...d, due: [] })), schedules: [], guards: [] }),
-  "/brain": (b) => ({ today: b.today, learns: b.learns, notes: 0, used: 0, cards: [], kinds: zero(b.kinds), days: [] }),
+  "/brain/vault": (v) => ({ ...v, notes: 0, used: 0, cards: [], kinds: zero(v.kinds), items: [], links: [] }),
   "/performance": (p) => {
     const none = { untouched: { n: 0, of: 0 }, first: { n: 0, of: 0 }, alone: { n: 0, of: 0 }, lead: { n: 0 } };
     return { ...p, first: p.now, weeks: p.weeks.map((w) => ({ week: w.week, ...none })), before: { week: p.before.week, ...none }, rows: [], cost: { works: 0, parts: [] }, top: [], slow: [], agents: p.agents.map(({ cost_usd: _, ...a }) => ({ ...a, works: 0, did: {}, latest: [] })) };
@@ -123,7 +123,7 @@ const pages = {
   prs: { at: "/pulls", wait: "[data-prs]" },
   history: { at: "/tasks", wait: "[data-history]" },
   auto: { at: "/schedules", wait: "[data-auto]" },
-  brain: { at: "/brain", wait: "[data-app=new] main, [data-list], [data-row]" },
+  brain: { at: "/brain", wait: "[data-folder], [data-empty]" },
   performance: { at: "/settings/performance", wait: "[data-performance]" },
   "brain-health": { at: "/brain?view=health", wait: "[data-brain-health-page]", also: ["phone-en"], answers: { "/brain/health": kept } },
   "performance-agents": { at: "/settings/performance?agent=task", wait: "[data-performance]", also: ["phone-en"] },
@@ -141,7 +141,7 @@ function shotsOf(ids) {
     add("long", name + "-long", every, {
       ...page,
       whole: true,
-      answers: Object.fromEntries(["/board", "/prs", "/history", "/auto", "/brain", "/brain/health", "/performance", "/frame"].map((p) => [p, (real) => long(p === "/board" ? lively(ids)(real) : (page.answers?.[p]?.(real) ?? real), "", p)])),
+      answers: Object.fromEntries(["/board", "/prs", "/history", "/auto", "/brain/vault", "/brain/health", "/performance", "/frame"].map((p) => [p, (real) => long(p === "/board" ? lively(ids)(real) : (page.answers?.[p]?.(real) ?? real), "", p)])),
     });
   }
   for (const s of sections) add("settings", "settings-" + s, [...every, "phone-en"], { at: "/?settings=" + s, wait: "[data-settings]", unfold: true, whole: true });

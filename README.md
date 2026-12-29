@@ -57,7 +57,7 @@ hold.
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/brain-phone-dark.webp">
   <source media="(max-width: 600px)" srcset="docs/assets/brain-phone-light.webp">
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brain-dark.webp">
-  <img src="docs/assets/brain-light.webp" alt="The Brain: how many notes there are about you and about each project, and the latest ones, such as that prices are kept in cents">
+  <img src="docs/assets/brain-light.webp" alt="The Brain: the notes in folders, about you and about each project, with yours open, such as that amounts go with two decimals, and beside them a graph of how all of them are linked">
 </picture>
 
 ### You talk to it from Claude Code

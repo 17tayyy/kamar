@@ -104,8 +104,9 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
   "url=/brain?work=note:projects/demo/locale-falls-back.md" "click=[data-graph-all]" "gone=[data-panel=work]" "wait=[data-graph-side=whole]"`. Reloaded, the folder is still unfolded.
 - **The short names.** The agents' double names each note after the first three words of its sentence, a minute after they are pushed at most:
   until then `[data-row]` begins as its sentence. `$V api GET /brain/vault` has `short` in each item.
-- **The sizes.** `VK_SIZE=1500x900`, the three parts; `1100x800`, `"click=[data-row] >> nth=0" "gone=canvas[data-graph-ready]" "click=[data-graph-button]"
-  "wait=[data-graph-side=beside]"`; and `390x844` with `VK_TOUCH=1`, `"click=[data-graph-button]" "wait=canvas[data-graph-ready]"`.
+- **The sizes.** `VK_SIZE=1500x900`, the three parts; `1100x800`, `"click=[data-folder=demo] button" "click=[data-row] >> nth=0" "gone=canvas[data-graph-ready]"
+  "click=[data-graph-button]" "wait=[data-graph-side=beside]" press=Escape "click=[data-teach]" "wait=[data-panel=teach]" "gone=canvas[data-graph-ready]"`,
+  where what is taught has the room of a note; and `390x844` with `VK_TOUCH=1`, `"click=[data-graph-button]" "wait=canvas[data-graph-ready]"`.
 - **A large brain.** 1,500 notes and 3,000 links. Pushed, most stay out, for the checks of the brain want sources, links to notes that
   exist and a subject of its own in each: write them in the `brain_files` and `brain_history` of `$RUN/server/data/kamar.db`, as
   `internal/api/brainspeed_test.go` does. From the click on `[data-page=brain]` to `canvas[data-graph-ready]` there is less than a
