@@ -484,7 +484,8 @@ again.
   themselves make a group, and each group has a place of its own with clear room around it: with 1,500 notes it still reads as
   a map of subjects, never as a ball. The links inside a group are drawn whole and those between groups at 30 %. The graph
   takes the shape of all the room the folders leave, also when it is first drawn beside a note, and is laid out anew when the
-  window takes another shape or a project is chosen, for its groups are near each other with its notes alone. While a note has the whole page it stays as it was. Those with no links, which are almost half, are smaller and at 34 %,
+  window takes another shape or a project is chosen, for its groups are near each other
+  with its notes alone. While a note has the whole page it stays as it was. Those with no links, which are almost half, are smaller and at 34 %,
   spread evenly around the groups, near those of their folder and with clear room up to each group, never in a ring.
 - The most linked note of each group, of those that show, says its name, under its point or over it, where it hides fewer others. The rest say it
   where it hides none, more of them the nearer it is looked at and the more room there is. No name is over another nor cut
