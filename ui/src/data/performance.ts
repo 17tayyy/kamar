@@ -14,6 +14,8 @@ export interface Performance {
   by?: "project" | "repo";
   rows: ShareRow[];
   cost: { usd?: number; works: number; median_usd?: number; parts: { part: CostPart; usd: number }[]; reads?: number; reads_usd?: number };
+  // steps is how many seconds each step was at a work, on average over those kamar kept it of. None when there are none.
+  steps?: { works: number } & Record<Step, number>;
   top: HistoryRow[];
   // slow is what kept works from going without the user, the row with most first, each with all its works. An answer kept
   // from before kamar gave it has none.
@@ -88,11 +90,18 @@ interface Shares {
   cost_usd?: number;
 }
 
+// The steps of a work, in their order.
+export const steps = ["prepare", "build", "check", "try", "review"] as const;
+export type Step = (typeof steps)[number];
+
 export type Stretch = "queue" | "work" | "enter" | "release";
 export type CostPart = "build" | "review" | "try" | "fix" | "checks" | "pull" | "asked" | "learn";
 
 export interface Week extends Shares {
   week: string;
+  // median_usd is what the one in the middle cost of the priced works, those kamar knows the cost of.
+  median_usd?: number;
+  priced?: number;
   lead: { n: number; seconds?: number; stretch?: Stretch; stretch_seconds?: number };
 }
 
@@ -107,11 +116,13 @@ export const few = 5;
 
 export const percent = (s: Share) => Math.round((s.n / s.of) * 100);
 
-export const measures = ["untouched", "first", "alone", "lead"] as const;
+export const measures = ["untouched", "first", "alone", "lead", "cost"] as const;
 export type Measure = (typeof measures)[number];
 
-// The goals, in percent, and in hours for what an issue takes to production, where less is better.
-export const goals: Record<Measure, number> = { untouched: 85, first: 70, alone: 80, lead: 24 };
+// The goals, in percent, and in hours for what an issue takes to production, where less is better, as in what a work costs,
+// which has none.
+export const goals: Partial<Record<Measure, number>> & Record<"untouched" | "first" | "alone" | "lead", number> = { untouched: 85, first: 70, alone: 80, lead: 24 };
+const lessIsBetter = (m: Measure) => m === "lead" || m === "cost";
 
 // Figure is a measure of a week as its tile and its line show it: value is in the unit of its goal, and none when the week
 // has nothing of it.
@@ -124,6 +135,10 @@ export interface Figure {
 }
 
 export function figureOf(w: Week, m: Measure): Figure {
+  if (m === "cost") {
+    const n = w.median_usd === undefined ? 0 : (w.priced ?? 0);
+    return { value: w.median_usd, n, of: n, small: n > 0 && n < few, met: false };
+  }
   if (m === "lead") {
     const { n, seconds = 0 } = w.lead;
     const value = n ? seconds / 3600 : undefined;
@@ -132,6 +147,13 @@ export function figureOf(w: Week, m: Measure): Figure {
   const s = w[m];
   const value = s.of ? percent(s) : undefined;
   return { value, ...s, small: s.of > 0 && s.of < few, met: value !== undefined && s.of >= few && value >= goals[m] };
+}
+
+// changeOf is what a measure changed since the week before, and whether for the better: none when either week has few works.
+export function changeOf(now: Figure, was: Figure, m: Measure): { by: number; better: boolean } | undefined {
+  if (now.value === undefined || was.value === undefined || now.small || was.small) return undefined;
+  const by = now.value - was.value;
+  return { by, better: lessIsBetter(m) ? by < 0 : by > 0 };
 }
 
 const path = "/settings/performance";

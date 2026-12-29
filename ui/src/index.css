@@ -130,6 +130,8 @@
   --animate-app-over: app-over 300ms var(--ease-app);
   --animate-app-enter: app-enter 260ms var(--ease-app);
   --animate-app-leave: app-leave 260ms var(--ease-app) both;
+  --animate-app-draw: app-draw 700ms var(--ease-app);
+  --animate-app-grow: app-grow 700ms var(--ease-app);
 
   @keyframes app-pop {
     from {
@@ -194,6 +196,24 @@
       grid-template-rows: 0fr;
       opacity: 0;
       transform: translateX(28px);
+    }
+  }
+
+  /* The room around is for what a line or a point has out of its box. */
+  @keyframes app-draw {
+    from {
+      clip-path: inset(-12px 100% -12px -12px);
+    }
+    to {
+      clip-path: inset(-12px);
+    }
+  }
+  @keyframes app-grow {
+    from {
+      clip-path: inset(100% 0 0 0);
+    }
+    to {
+      clip-path: inset(0);
     }
   }
 
