@@ -71,6 +71,8 @@ export class GraphView {
   private colors: Record<string, string> = {};
   private widths = new Map<string, number>();
   private timer = 0;
+  // shown says it has drawn a graph: one that changes while it is laid out is still the first.
+  private shown = false;
   // touched says the user moved it, and it stays where they left it.
   touched = false;
 
@@ -95,7 +97,6 @@ export class GraphView {
   // show has it draw these notes, once they are laid out: a few milliseconds at a time, so that the page never waits.
   show(laid: Laid) {
     if (this.laid === laid) return;
-    const first = !this.laid;
     this.laid = laid;
     this.hover = -1;
     window.clearTimeout(this.timer);
@@ -106,6 +107,8 @@ export class GraphView {
         this.timer = window.setTimeout(go);
         return;
       }
+      const first = !this.shown;
+      this.shown = true;
       if (first) this.told.ready();
       if (!this.touched) this.aim(!first);
       this.draw();
