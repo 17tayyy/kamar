@@ -3,6 +3,7 @@ package strange
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -95,6 +96,42 @@ func TestARepositoryThatOnlySharesLearnsOnAShelfOfItsOwn(t *testing.T) {
 	if got := learnShared(t, s, retryBudget, "retry-budget"); got.Path != "projects/api/retry-budget.md" {
 		t.Errorf("without a project, what the task learned = %+v, want it on a shelf named after the repository", got)
 	}
+}
+
+func TestARepositoryKamarAddsGetsNothingSharedAndLeavesTheAlsoOfTheRest(t *testing.T) {
+	s, ctx := sharing(t), context.Background()
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: apiSource}, {Source: webSource}, {Source: errorsSource}}})
+	const own = "projects/errors/deploy.md"
+	if _, err := s.Store.PutBrain(own, []byte(strings.ReplaceAll(deployNote, "project:api", "project:errors")), "", "pc", "push"); err != nil {
+		t.Fatal(err)
+	}
+	got := func(when string) {
+		t.Helper()
+		task, _ := s.Store.Add(store.Task{Source: errorsSource, Text: "Change the fonts"})
+		copied := slices.Sorted(maps.Keys(s.ShelfNotesFor(ctx, task)))
+		block, decided := s.NotesFor(ctx, task).Paths, slices.Sorted(maps.Keys(s.DecisionsFor(ctx, task)))
+		t.Logf("%s, a task of acme/errors starts with %q, has the decisions %q and the copy %q", when, block, decided, copied)
+		if !slices.Contains(copied, own) {
+			t.Errorf("%s, a task does not get the note of its own project", when)
+		}
+		for _, p := range slices.Concat(copied, block, decided) {
+			if strings.HasPrefix(p, "projects/common/") {
+				t.Errorf("%s, a task of a repository with no also gets %s", when, p)
+			}
+		}
+	}
+	before, _ := remotesOf(t, s)
+	got("out of remotes.yaml")
+	learnIn(t, s, errorsSource)
+	after, r := remotesOf(t, s)
+	t.Logf("remotes.yaml once kamar added it:\n%s", after.Content)
+	if !strings.HasPrefix(string(after.Content), string(before.Content)) {
+		t.Errorf("the entries there were did not stay as they were:\n%s", after.Content)
+	}
+	if added := r["acme/errors"]; len(r) != 3 || !added.Equal(memory.Remote{Project: "errors", Dir: "errors"}) || !slices.Equal(r["acme/api"].Shared(), []string{"common", "missing"}) {
+		t.Errorf("remotes.yaml = %+v", r)
+	}
+	got("once kamar added it")
 }
 
 func TestADecisionOfASharedShelfStaysAsItIs(t *testing.T) {
