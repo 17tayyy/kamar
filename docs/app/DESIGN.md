@@ -446,12 +446,12 @@ again.
   folders with the search over them; in the middle the note that is open; and at the right the graph. It is drawn from one
   answer, and a note from another. Nothing in it waits for the user: no notice, no number in the bar and nothing to approve.
 - Nothing is open on coming in, and the graph has all the room the folders leave. Opening a note puts it between the two:
-  the graph steps aside to 36 % of the room, looks at the note, near enough to read those linked to it that are beside it, and lights them all. "See the whole graph", over it, closes
+  the graph steps aside to 36 % of the room, looks at the note, near enough to read those linked to it that are beside it, and lights them all. "See the whole graph", at the right of the title while a note is open, closes
   the note and goes back to the beginning. What is opened from a note, as its work, takes its place, and closing it goes back
   to the note. `F` gives a note the whole page, as anywhere.
 - Up to 1279 px wide there is no room for the three: with a note open, the graph is behind a button with `waypoints`, at the
   right of the title, and takes the place of the note while it is on. Opening a note from it shows the note. On a phone the folders take the screen, a
-  note opens over it all, and that button, at the top, puts the graph over the folders, with the types over it.
+  note opens over it all, and that button, at the top, puts the graph over the folders.
 - The folders are "About you", each project and "Other", with how many notes each has. They are folded the first time, and
   each device remembers how they were left. What a folder is about and how many it has of each type are under the pointer.
   Inside, the latest notes go first, a hundred at a time as the user goes down. A note of several projects is in the folder of each.
@@ -472,18 +472,23 @@ again.
 | `preference` | `palette` | `app-blue` | How you like it | Cómo te gusta |
 | `how` | `book-open` | `app-green` | How it works | Cómo funciona |
 
-- The four go under the search, each with its icon, its color and how many there are. Pressed, one goes out of the folders,
-  of the lists and of the graph, and is dimmed; pressed again it is back. With all of them out, all are back.
+- The four go over the graph, at the bottom left, each with its icon, its color and its name, and how many there are under the
+  pointer. Pressed, one goes out of the folders, of the lists and of the graph, and is dimmed; pressed again it is back. With
+  all of them out, all are back. While the graph is not seen they go under the search, each with its number: always on a
+  phone, and in a window with no room for the three once one is off.
+- At the top right of the graph, together and one under another, are nearer, farther and fit, with `plus`, `minus` and `maximize`. Fit sees
+  all of the graph in the room it has, also with a note open.
 
 - In the graph each note is a point of the color of its type, larger the more links it has. The notes that link most among
   themselves make a group, and each group has a place of its own with clear room around it: with 1,500 notes it still reads as
   a map of subjects, never as a ball. The links inside a group are drawn whole and those between groups at 30 %. The graph
-  takes the shape of the room it is first drawn in. Those with no links, which are almost half, are smaller and at 34 %,
+  takes the shape of all the room the folders leave, also when it is first drawn beside a note, and is laid out anew when the
+  window takes another shape. Those with no links, which are almost half, are smaller and at 34 %,
   spread evenly around the groups, near those of their folder and with clear room up to each group, never in a ring.
-- The most linked note of each group says its name, under its point or over it, where it hides fewer others. The rest say it
+- The most linked note of each group, of those that show, says its name, under its point or over it, where it hides fewer others. The rest say it
   where it hides none, more of them the nearer it is looked at and the more room there is. No name is over another nor cut
   by the edge, and with a note open or pointed at, or a search, none hides another that is lit. One wider than 18 % of the graph, with 165 px at least, keeps its first words, with "…".
-- It is dragged, brought nearer and farther with the wheel, two fingers or its two buttons, and stays where the user leaves it. Pointing at a note lights its links and dims the rest, and pressing it opens it.
+- It is dragged, brought nearer and farther with the wheel, two fingers or its buttons, and stays where the user leaves it. Pointing at a note lights its links and dims the rest, and pressing it opens it.
 - The graph shows once it is laid out, coming up as any page does, and goes to a note with the curve and the time of `glide`. With reduced
   motion it goes at once. A note that comes in makes room for itself, and the others stay about where they were.
 - The folders say all the graph does, for who does not see it: the canvas has a name that says so, and takes no focus.

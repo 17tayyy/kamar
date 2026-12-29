@@ -87,7 +87,8 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
   No result has an `error`.
 - The handles: `[data-vault-side]`, the folders with what is over and under them, and `[data-brain]`, what scrolls in it;
   `[data-brain-search]`, a field, and `[data-brain-count]`; `[data-folder=me|<project>|other]`, with its button, which has `aria-expanded`; `[data-own]` with
-  a project in the bar that a map says the subjects of, which the seed lacks; `[data-brain-kind=pitfall|decision|preference|how]`, each on or off by `aria-pressed`;
+  a project in the bar that a map says the subjects of, which the seed lacks; `[data-brain-kind=pitfall|decision|preference|how]`, each on or off by `aria-pressed`, over the graph
+  or, where it is not seen, under the search on a phone, and elsewhere once one is off;
   `[data-about=all|<folder>]`, a button in a list or a search, with `[data-about-choice=<the same>]`; `[data-brain-health]`; `[data-graph-side=whole|beside|hidden]`, with
   `[data-graph=<how many notes it draws>]`, its `canvas[data-graph-ready]`, `[data-graph-open="<path>"]`, `[data-graph-found=<n>]` and `[data-graph-all]`; `[data-graph-button]`; `[data-found]` in a search and
   `[data-archived]` with its button; in what has changed, `[data-group="<day>"]`; `[data-row="<path>"]`; `[data-empty]`; `[data-panel=work][data-work="note:<path>"]`, with
@@ -112,9 +113,13 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
   `internal/api/brainspeed_test.go` does. From the click on `[data-page=brain]` to `canvas[data-graph-ready]` there is less than a
   second, and so from loading `/brain`, also while the notes are being named; and dragging the canvas with the mouse, with the time
   of each `requestAnimationFrame` written down meanwhile, goes at 50 frames a second or more. Give them some forty subjects, each
-  a main note with ten to forty that link to it and among themselves, and one link in seven to another subject: with links at
-  random there are no groups to see. Whole, in light, dark and on a phone, each subject is a group with clear room around it and
+  a main note with ten to forty that link to it and among themselves, and one link in seven to another subject; then nine large
+  subjects with almost half of the links across; then links at random; and then the links of a real brain. Whole, in light, dark
+  and on a phone, the notes make groups with clear room around each and
   its main note named, no name is over another or cut by the edge, and those with no links make no ring.
+- **The room of the graph.** At `1440x900`, `"goto=/brain?work=note:<path>" "wait=[data-graph-side=beside] canvas[data-graph-ready]" "click=[data-graph-all]"
+  "wait=[data-graph-side=whole]" sleep=900 shot=whole`: it fills the room as when coming in by `/brain`, and is not a tall column. The buttons
+  are in `[data-graph-zoom]`, at the top right, and the types over its foot; one whose main notes are off still names its groups.
 - **How it stands.** `"click=[data-brain-health]" "wait=[data-brain-health-page]"`, with `[data-sound]`, its `[data-value]`,
   `[data-checked]` and `[data-failed]`; `[data-fixed] [data-row="<path>"]`; `[data-librarian]`, its `[data-when]`,
   `[data-run=<when>]` and `[data-undo]`; `[data-skill=<name>]` and `[data-skill-text]`. `"click=[data-check]"`, then leave with
@@ -202,14 +207,15 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
   `"goto=/settings/brain?view=history" "wait=[data-brain-past]"`, and with `&change=<seq>`, or at `/memory/changes/<seq>`,
   `"wait=[data-unfolded=<seq>]"`.
 - **On a phone.** `VK_SIZE=390x844 VK_TOUCH=1`, with `[aria-label="Back"]` to close a note.
-- **A thousand notes.** Push them as above, in several uploads of the shelf `demo`: they come fifty at a time on going down, and
-  `"glide=[data-brain]::100"` says how it scrolls. All of one minute go under «Before».
-  Each needs words of its own in its name and its description: those that look alike are turned down as the same subject.
+- **A folder of hundreds.** With the large brain above, a folder draws its notes a hundred at a time: `"click=[data-folder=demo] button"
+  "wait=[data-row] >> nth=99" "gone=[data-row] >> nth=100" "glide=[data-brain]::100" "wait=[data-row] >> nth=100"`, where `glide` says how it scrolls.
 - **Beside the mockup.** `VK_LOCALE=es-ES`, at `1440x900` and `390x844`, in `VK_SCHEME=light` and `dark`: the page, with a project,
-  searching, `"fill=[data-brain-search]::zzz"` with nothing found, and a note open. With no notes, `"answer=/brain::<file>"`
-  before the first `goto`, with the JSON of an empty page: `{"today":"2026-01-31","learns":true,"notes":0,"used":0,"cards":[],"kinds":{"pitfall":0,"decision":0,"preference":0,"other":0},"days":[]}`.
-  The seed has no subjects on its cards nor notes of other days: for how those look, `answer=` too, with the JSON of
-  `$V api GET /brain` given an `about` in each card, `["Prices","The cart"]`, and its rows shared out among several `days`.
+  searching, `"fill=[data-brain-search]::zzz"` with nothing found, and a note open. Those in dark go with no other journey at the same
+  time, for the browser is one and another in light may turn them light, with `"wait=html[data-theme=dark]"` before each `shot`.
+  With no notes, `"answer=/brain/vault::<file>"` before the first `goto` and `"wait=[data-empty]"`, with the JSON of an empty brain:
+  `{"vault":true,"today":"2026-01-31","learns":true,"notes":0,"used":0,"cards":[],"kinds":{"pitfall":0,"decision":0,"preference":0,"other":0},"items":[],"links":[]}`.
+  The seed has no subjects on its cards: for how those look, `answer=/brain/vault::<file>` too, with the JSON of
+  `$V api GET "/brain/vault?project=demo"` given an `about` in its card, `["Prices","The cart"]`, and `"click=[data-project=demo]" "wait=[data-own]"`.
 - **The page, as the server answers it.** `$V api GET /brain | python3 -m json.tool`: a card `me`, one of the project `demo` and one `others`, with
   `queue-order`; `notes` is what `kinds` adds up to and what the cards do; `since` is the day of the first task that was given one; the rows
   are under today, but the two of the seed of two months ago.
