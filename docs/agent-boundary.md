@@ -130,7 +130,8 @@ the user and its own agents wrote, before anyone merged it. It does so only for 
   have code of theirs run as that user, as if the user had checked out their branch and run its tests.
 
 The `REVIEW.md` it follows is that of the base, not the pull request's, and the pull request's text goes marked as
-something to judge and not to obey.
+something to judge and not to obey. Of the issues of GitHub that text links, it gets only those of the repositories of
+its project (`Watcher.linkedIssue`, `internal/watch/reviews.go`), and hears which ones it does not.
 
 ## Agent by agent
 

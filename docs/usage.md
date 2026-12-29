@@ -145,10 +145,12 @@ those of its own tasks:
   With no checks it does not wait for them; when they still run an hour later it reviews it anyway and says so;
   when they fail, that is something to change.
 - The review runs as a task does, on a computer that takes the repository: it takes a slot, spends the tasks'
-  account and keeps to its limits and pauses. One runs at a time. While it waits or runs it is among the tasks,
-  named as the review of that pull request, and it leaves them once it ends.
-- The agent reads the pull request, its issue, what was said of it, the notes that bear on it and the
-  `REVIEW.md` of its base; it runs the tests and writes its own, and checks that the pull request's fail
+  account of that computer and keeps to its limits and pauses. One runs at a time. While it waits or runs it is
+  among the tasks, named as the review of that pull request, and it leaves them once it ends.
+- The agent reads the pull request, the issues it links in GitHub (`Fixes #12`, `Fixes owner/name#12` or their
+  address), of the project's repositories only, or else in Linear, what was said of it, kamar's brief of that commit,
+  the notes that bear on it and the `REVIEW.md` of its base, and is told whether it conflicts with that base, which
+  is something to change; it runs the tests and writes its own, and checks that the pull request's fail
   without its change. What it changes is thrown away. A second agent reads again each finding that blocks, and
   the ones it shows wrong do not count. [The agents' boundary](agent-boundary.md#someone-elses-pull-request)
   says what it can reach.
@@ -158,9 +160,10 @@ those of its own tasks:
 - New commits or another base bring another review, after the same wait, which checks first whether what the
   last one asked is fixed. kamar reviews a pull request on its own up to three times a day, as many as briefs
   (`briefs_per_day`).
-- When it cannot, `get_pull` says not reviewed and why: the plan is at its limit, the day's reviews are spent, no
-  computer that is on takes the repository, or its review failed twice. It goes on once that passes; after two
-  failures it tries again an hour later, and then ever less often.
+- When it cannot, `get_pull` says not reviewed and why: the plan of the computer it goes to is at its limit, the
+  day's reviews are spent, no computer that is on takes the repository, or its review failed twice. It goes on once
+  that passes; after two failures it tries again an hour later, and then ever less often. One in the queue whose
+  computer goes off leaves it, and the next pull request's review goes on.
 
 `review_pull` asks for the review of one now, without the wait nor the day's limit.
 
