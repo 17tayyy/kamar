@@ -1623,6 +1623,9 @@ type roundView struct {
 	KamarSaid  string `json:"kamar_said,omitempty"`
 	UserSaid   string `json:"user_said,omitempty"`
 	AgentAsked string `json:"agent_asked,omitempty"`
+	// QuestionUnread is why kamar could not take the decision the agent asked for: it sent the agent back to write it
+	// again or, the second time, asked it in AgentAsked as well as it could.
+	QuestionUnread string `json:"question_unread,omitempty"`
 	// Verified is what the agent says it ran to try its change end to end, and what it saw.
 	Verified string `json:"verified,omitempty"`
 	// Tried says the agent had a turn to try its change end to end; Evidence is what it left to show it, and
@@ -1774,7 +1777,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	for i, rd := range r.Rounds {
 		byItself, byUser := said(rd.Told, byKamar[i])
 		rv := roundView{Number: rd.Number, Machine: rd.Machine, AgentSaid: strings.TrimSpace(rd.Agent.Text), Turns: rd.Agent.Turns, CommittedByKamar: rd.CommittedBy,
-			KamarSaid: byItself, UserSaid: byUser, AgentAsked: rd.Asked, Verified: rd.Verified, Tried: rd.Tried, TrialStands: r.TrialStands(i), EvidenceDropped: rd.Dropped, EvidenceFlattened: rd.Flattened,
+			KamarSaid: byItself, UserSaid: byUser, AgentAsked: rd.Asked, QuestionUnread: rd.UnreadWhy, Verified: rd.Verified, Tried: rd.Tried, TrialStands: r.TrialStands(i), EvidenceDropped: rd.Dropped, EvidenceFlattened: rd.Flattened,
 			Cut: rd.Cut && t.State != store.Running, Proofs: rd.Proofs, Unproven: rd.Unproven,
 			Work: rd.Work, Removes: rd.Removes, RemovesNothing: rd.RemovesNothing, Undone: rd.Undone,
 			Started: at(rd.Started), Worked: at(rd.Worked), TriedAt: at(rd.TriedAt), Ended: at(rd.Ended)}
@@ -3454,9 +3457,12 @@ func (s *Server) happened(ctx context.Context, since time.Time, repoRef string, 
 			open = append(open, p)
 		}
 	}
+	open = s.configuredPulls(ctx, open)
 	overlaps, b := watch.Overlaps(open), s.briefing(ctx)
 	for _, p := range rows.pulls {
-		if !ofRepo(p.Repo, p.Repo) {
+		// Kamar no longer follows the pull requests of a repository taken out of its configuration: one it has as open may
+		// be long closed, while those merged or closed are what happened.
+		if !ofRepo(p.Repo, p.Repo) || (p.Pull.Open() && !s.isConfigured(ctx, p.Repo)) {
 			continue
 		}
 		l := pullLineOf(p, overlaps, b)

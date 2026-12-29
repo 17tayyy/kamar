@@ -10,6 +10,7 @@ export interface LogEvent {
   text?: string;
   tool?: string;
   tool_id?: string;
+  block?: string;
   input?: unknown;
   is_error?: boolean;
   permission?: { id: string; tool: string; input?: unknown; description?: string; tool_use_id?: string; blocked_path?: string };
@@ -61,6 +62,7 @@ export interface Turn {
 
 interface Building {
   id: string;
+  at: string;
   parts: Part[];
   turn: Turn;
   last: number;
@@ -76,8 +78,8 @@ const secs = (from: string, to: string) => Math.max(0, (Date.parse(to) - Date.pa
 
 // toMessages turns the events of a session into the messages of its thread: one per thing the user said, and one per
 // turn of Claude's with its text, reasoning and tools, each tool with its result. running says the session is in a turn,
-// which leaves the last one running.
-function toMessages(events: LogEvent[], running: boolean): ThreadMessageLike[] {
+// which leaves the last one running, and draft what Claude is writing in it.
+function toMessages(events: LogEvent[], running: boolean, draft: LogEvent[] = []): ThreadMessageLike[] {
   const out: ThreadMessageLike[] = [];
   let cur: Building | null = null;
   let lastUser = "";
@@ -91,6 +93,7 @@ function toMessages(events: LogEvent[], running: boolean): ThreadMessageLike[] {
     if (cur) return cur;
     cur = {
       id: lastUser ? "t" + lastUser : "a" + (e.seq ?? 0),
+      at: e.at,
       parts: [],
       turn: { sig: "", thought: {}, took: {}, decided: {}, notices: [] },
       last: e.seq ?? 0,
@@ -108,7 +111,7 @@ function toMessages(events: LogEvent[], running: boolean): ThreadMessageLike[] {
       close();
       lastUser = String(e.seq ?? out.length);
       userAt = e.at;
-      out.push({ id: "u" + lastUser, role: "user", content: [{ type: "text", text: e.text || "" }], createdAt: new Date(e.at) });
+      out.push({ id: "u" + lastUser, role: "user", content: [{ type: "text", text: e.text || "" }], createdAt: when(e.at) });
       continue;
     }
     if (e.kind === "delta" || e.kind === "state") continue;
@@ -180,24 +183,38 @@ function toMessages(events: LogEvent[], running: boolean): ThreadMessageLike[] {
     b.prevAt = e.at;
   }
   if (running) {
-    const b = cur ?? open({ kind: "running", at: new Date().toISOString(), seq: 0.5 });
+    const b = cur ?? open({ kind: "running", at: draft[0]?.at || new Date().toISOString(), seq: (events.at(-1)?.seq ?? 0) + 0.5 });
     if (!b.turn.started && userAt) b.turn.started = userAt;
-    out.push(finish(b, true));
+    for (const d of draft) if (d.text) b.parts.push({ type: d.block === "thinking" ? "reasoning" : "text", text: d.text });
+    out.push(
+      finish(
+        b,
+        true,
+        draft.reduce((n, d) => n + (d.text?.length || 0), 0),
+      ),
+    );
     cur = null;
   }
   close();
   return out;
 }
 
-function finish(b: Building, running: boolean): ThreadMessageLike {
+function finish(b: Building, running: boolean, live = 0): ThreadMessageLike {
   let status: ThreadMessageLike["status"];
   if (running) status = { type: "running" };
   else if (b.cancelled) status = { type: "incomplete", reason: "cancelled" };
   else if (b.ended?.complete) status = { type: "complete", reason: "stop" };
   else if (b.ended) status = { type: "incomplete", reason: "error", error: b.ended.error };
   else status = { type: "incomplete", reason: b.turn.notices.length ? "error" : "other" };
-  b.turn.sig = [b.last, b.parts.length, status.type, b.turn.waiting?.request || "", Object.keys(b.turn.decided).length, b.turn.notices.length].join(":");
-  return { id: b.id, role: "assistant", content: b.parts, status, metadata: { custom: { kamar: b.turn } } };
+  b.turn.sig = [b.last, b.parts.length, live, status.type, b.turn.waiting?.request || "", Object.keys(b.turn.decided).length, b.turn.notices.length].join(":");
+  return { id: b.id, role: "assistant", content: b.parts, createdAt: when(b.at), status, metadata: { custom: { kamar: b.turn } } };
+}
+
+// when is the time of an event; none for those that do not say it, and those of the logs of before kamar kept it, which
+// say the year 1.
+function when(at: string): Date | undefined {
+  const d = new Date(at);
+  return d.getTime() > 0 ? d : undefined;
 }
 
 // turnOf is what kamar added to an assistant message.
@@ -345,27 +362,55 @@ export function questionsOf(input: unknown): Question[] {
     }));
 }
 
-// LogStep is a run of an agent of a task, as the events of its session, read up to size of its log.
+// LogStep is a run of an agent of a task, as the events of its session, read up to size of its log. draft is what the
+// agent is writing after them, whole each time, with what the user said since it started before it.
 export interface LogStep {
   name: string;
   size: number;
   events: LogEvent[];
+  draft?: LogEvent[];
 }
 
 // mergeLog adds what /tasks/{id}/log?events gave to the runs read before: a run read from where it was read up to
 // grows, one read from the start again is replaced. Each event gets a seq of its own across the task, which stays.
-export function mergeLog(prev: LogStep[], got: { name: string; from: number; size: number; events: LogEvent[] }[]): LogStep[] {
+export function mergeLog(prev: LogStep[], got: (LogStep & { from: number })[]): LogStep[] {
   let seq = 0;
-  for (const s of prev) for (const e of s.events) seq = Math.max(seq, e.seq || 0);
+  for (const s of prev) for (const e of [...s.events, ...(s.draft || [])]) seq = Math.max(seq, e.seq || 0);
   const before = new Map(prev.map((s) => [s.name, s]));
   const out = got.map((g) => {
     const was = before.get(g.name);
     const grows = !!was && g.from === was.size;
-    if (grows && g.events.length === 0 && g.size === was.size) return was;
-    const added = g.events.map((e) => ({ ...e, seq: ++seq }));
-    return { name: g.name, size: g.size, events: grows ? [...was.events, ...added] : added };
+    if (grows && g.events.length === 0 && g.size === was.size && written(g.draft) === written(was.draft)) return was;
+    // What the user said comes again with the draft until this is whole, and once more then: it keeps its seq.
+    const said = grows ? (was.draft || []).filter((e) => e.kind === "user").map((e) => e.seq) : [];
+    const numbered = (e: LogEvent) => ({ ...e, seq: (e.kind === "user" && said.shift()) || ++seq });
+    const added = g.events.map(numbered);
+    const draft = g.draft?.map((e) => (e.kind === "user" ? numbered(e) : e));
+    return { name: g.name, size: g.size, events: grows ? [...was.events, ...added] : added, draft };
   });
   return out.length === prev.length && out.every((s, i) => s === prev[i]) ? prev : out;
+}
+
+const written = (draft?: LogEvent[]) => (draft || []).map((d) => d.block + ":" + d.text).join("\n");
+
+// unlogged is what was said to a task's agent that its log does not have yet: what has not reached it, and what did
+// since started, its last start, until the log brings it, a little later. The log has what was said in the same order.
+export function unlogged<M extends { text: string; delivered?: string }>(said: M[], steps: LogStep[], started?: string): M[] {
+  const logged = steps.flatMap((s) => [...s.events, ...(s.draft || [])]).filter((e) => e.kind === "user");
+  let next = 0;
+  let last = -1;
+  for (const [i, m] of said.entries()) {
+    const found = logged.findIndex((e, at) => at >= next && saysSame(e.text || "", m.text));
+    if (found >= 0) [next, last] = [found + 1, i];
+  }
+  return said.slice(last + 1).filter((m) => !m.delivered || !started || Date.parse(m.delivered) >= Date.parse(started));
+}
+
+// saysSame says whether a log's text is what was said, which has its secrets by their names there.
+function saysSame(logged: string, said: string): boolean {
+  const parts = logged.split(/\[secret [^\]]+\]/);
+  let at = 0;
+  return logged === said || (parts.length > 1 && parts.every((p) => (at = said.indexOf(p, at) + p.length) >= p.length));
 }
 
 // RoundEnd is how a round of a task ended, or that it runs.
@@ -402,8 +447,8 @@ const handIn = new Set(["StructuredOutput"]);
 // taskMessages turns what the agents of a task did into the messages of a thread, as Session shows them: what the
 // task asks, then, round by round, the line that starts it with how it ended, what kamar and the user said to go on, the
 // agent's turns, what it asked and the checks, and the reviewer's turns with its verdict. running leaves the last run
-// running; pending are what the user said that has not reached the agent yet, on its way or too late for it, and told
-// what kamar itself told it and it has not read yet.
+// running; pending are what the user said that the log does not have yet, queued while it has not reached the agent, on
+// its way or too late for it, and told what kamar itself told it that the log does not have yet.
 export function taskMessages(
   task: { asked: string; rounds?: Round[] },
   steps: LogStep[],
@@ -431,8 +476,10 @@ export function taskMessages(
       if (round?.user_said && n > 1) out.push({ id: "said" + n, role: "user", content: [{ type: "text", text: round.user_said }] });
     } else note({ kind: "step", round: n, step: s.name.endsWith("-confirm") ? "confirm" : what });
     const handed = new Set(s.events.filter((e) => e.kind === "tool_use" && handIn.has(e.tool || "")).map((e) => e.tool_id));
-    const events = s.events.filter((e) => !(e.kind === "tool_use" && handIn.has(e.tool || "")) && !(e.kind === "tool_result" && handed.has(e.tool_id)));
-    out.push(...toMessages(events, live));
+    const said = (s.draft || []).filter((e) => e.kind === "user");
+    const written = (s.draft || []).filter((e) => e.kind !== "user");
+    const events = [...s.events, ...said].filter((e) => !(e.kind === "tool_use" && handIn.has(e.tool || "")) && !(e.kind === "tool_result" && handed.has(e.tool_id)));
+    out.push(...toMessages(events, live, live ? written : []));
     if (what === "implement" && round?.agent_asked) note({ kind: "asked", round: n });
     if (what === "implement" && round?.gates?.length && !live) note({ kind: "checks", round: n });
     // The verdict comes once, after the run that confirms what blocks when the review had one, wherever that run is: the

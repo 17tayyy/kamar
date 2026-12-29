@@ -11,6 +11,7 @@ import (
 	"hash/fnv"
 	"math"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -370,11 +371,42 @@ func NewBrain(files []store.BrainFile) *Brain {
 	return b
 }
 
+// The shelf repeat_score was measured on, and the share of a shelf's other notes that hold a word of one of its notes.
+const (
+	measuredShelf = 170
+	sharedWord    = 0.05
+)
+
+// onMeasured is what a score for the words of a finding on a shelf of n notes is multiplied by to be on the scale of the
+// shelf repeat_score was measured on. BM25 counts a word by how rare it is, and in a small shelf none is: a finding that
+// says a note again scores 30 in a shelf of two and 114 in one of 170. A larger shelf hardly moves it, and stays as it is.
+func onMeasured(n int) float64 {
+	rarity := func(n float64) float64 { return math.Log((n + 1) / (1.5 + sharedWord*(n-1))) }
+	return rarity(measuredShelf) / rarity(float64(min(max(n, 1), measuredShelf)))
+}
+
+// A piece of a text that may name a file or a folder, as the search reads them, and a file's name in it.
+var (
+	pathPiece = regexp.MustCompile(`[\p{L}\p{N}_.\-/*~]+`)
+	fileName  = regexp.MustCompile(`[^.]\.[A-Za-z][A-Za-z0-9]{0,5}[.\-]*$`)
+)
+
+// withoutPaths is text without the files and folders it names.
+func withoutPaths(text string) string {
+	return pathPiece.ReplaceAllStringFunc(text, func(piece string) string {
+		if strings.Contains(piece, "/") || fileName.MatchString(piece) {
+			return " "
+		}
+		return piece
+	})
+}
+
 // Repeats is the note of received a finding repeats, with its score: ranked against the notes of its shelf, by the
-// finding's file and words, it scores at least score, and some of it for the words alone, not only for the file. The
-// best such note, or none.
+// finding's file and words, on the scale of the shelf score was measured on, it scores at least score, and some of it
+// for the words alone, not only for the files it names. The best such note, or none.
 func (b *Brain) Repeats(f Finding, repo string, received []string, score float64) (string, float64) {
-	words := strings.TrimSpace(f.Problem + " " + f.Fix)
+	text := f.Problem + " " + f.Fix
+	words := strings.TrimSpace(withoutPaths(text))
 	if words == "" {
 		return "", 0
 	}
@@ -394,12 +426,15 @@ func (b *Brain) Repeats(f Finding, repo string, received []string, score float64
 		}
 		ix := search.Notes(set)
 		alone := ix.Scores(search.Query{Text: words, Repo: repo})
-		with := ix.Scores(search.Query{Text: f.File + " " + words, Repo: repo})
+		with := ix.Scores(search.Query{Text: f.File + " " + text, Repo: repo})
+		scale := onMeasured(len(paths))
 		for i, p := range paths {
-			if with[i] < score || alone[i] <= 0 || !slices.Contains(received, p) || with[i] <= bestScore {
+			// Only the words' part grows: what the files add is mostly points that no shelf changes.
+			sc := alone[i]*scale + with[i] - alone[i]
+			if sc < score || alone[i] <= 0 || !slices.Contains(received, p) || sc <= bestScore {
 				continue
 			}
-			best, bestScore = p, with[i]
+			best, bestScore = p, sc
 		}
 	}
 	return best, bestScore

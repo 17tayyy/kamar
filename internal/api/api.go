@@ -161,6 +161,10 @@ type Server struct {
 	settledPulls map[string]settledPull
 	// addLogins are how the last signing in of each computer to another account of its own went.
 	addLogins map[string]account.Login
+	// merges are the locks of the repositories the user merges in, by name.
+	merges sync.Map
+	// writes is when the apps were last told that the agent of each task is writing, by task.
+	writes sync.Map
 	// untold is why kamar could not tell each pull request's task to change what it decided alone, by "owner/name#n",
 	// so that trying it again on each pass says it once.
 	untold sync.Map
@@ -765,9 +769,18 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// Agent publishes what a running agent of a task does.
+// Agent publishes what a running agent of a task does. Of what it is writing it only says that it writes, once a second
+// at most: the apps that show it read it from its log, and the rest have no use for it.
 func (s *Server) Agent(task string, e agent.Event) {
 	for _, p := range parts(e) {
+		if p.Kind == "delta" {
+			now := time.Now()
+			if last, ok := s.writes.Load(task); ok && now.Sub(last.(time.Time)) < time.Second {
+				continue
+			}
+			s.writes.Store(task, now)
+			p.Text = ""
+		}
 		p.Task = task
 		s.Hub.Publish(Event{Type: "agent", Data: p})
 	}

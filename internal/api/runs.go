@@ -21,7 +21,8 @@ import (
 )
 
 // part is one step of what an agent or Strange does: what it says, or a tool it uses and on what.
-// A delta is a piece of text as it is written, which the apps show until the whole text comes.
+// A delta is a piece of text as it is written, which the apps show until the whole text comes; that of a task's agent
+// comes without its text, which is in the run's log.
 type part struct {
 	Task         string         `json:"task,omitempty"`
 	Conversation string         `json:"conversation,omitempty"`
@@ -103,12 +104,15 @@ type step struct {
 	Parts []part `json:"parts"`
 }
 
-// sessionStep is a run of an agent of a task as the events of its session, read from From up to Size of its log.
+// sessionStep is a run of an agent of a task as the events of its session, read from From up to Size of its log. Draft is
+// what the agent is writing after them, whole: Size stays before it, for each read to give it whole again. What the user
+// said meanwhile goes first in Draft, not in Events, which only give what a later read does not give again.
 type sessionStep struct {
 	Name   string             `json:"name"`
 	From   int64              `json:"from"`
 	Size   int64              `json:"size"`
 	Events []sessionlog.Event `json:"events"`
+	Draft  []sessionlog.Event `json:"draft,omitempty"`
 }
 
 // taskLog is what the agents of a task did, step by step, as their runs were logged. With events, it is each run as
@@ -270,32 +274,54 @@ func sessionEvents(path string, offset int64) (sessionStep, error) {
 	var rd sessionlog.Reader
 	primeReader(&rd, io.NewSectionReader(f, 0, offset))
 	br := bufio.NewReaderSize(f, 64<<10)
+	var beforeDraft int64
+	// said is what the user said since the draft started.
+	var said []sessionlog.Event
 	for {
 		line, err := br.ReadBytes('\n')
 		if err != nil {
 			break
 		}
+		start := st.Size
 		st.Size += int64(len(line))
 		line = bytes.TrimSpace(line)
 		var head struct {
 			Type string    `json:"type"`
 			Text string    `json:"text"`
 			At   time.Time `json:"at"`
+			// Came is when the line came, zero in the logs of before kamar kept it.
+			Came time.Time `json:"kamar_at"`
 		}
 		if json.Unmarshal(line, &head) != nil {
 			continue
 		}
 		if head.Type == "kamar_user" {
-			st.Events = append(st.Events, sessionlog.Event{Kind: sessionlog.User, Text: head.Text, At: head.At})
+			e := sessionlog.Event{Kind: sessionlog.User, Text: head.Text, At: head.At}
+			if len(st.Draft) > 0 {
+				said = append(said, e)
+			} else {
+				st.Events = append(st.Events, e)
+			}
 			continue
 		}
 		for _, e := range rd.Line(line).Events {
-			if e.Kind != sessionlog.Delta {
-				// A run's log does not say when each line came.
-				e.At = time.Time{}
-				st.Events = append(st.Events, e)
+			e.At = head.Came
+			n := len(st.Draft)
+			switch {
+			case e.Kind != sessionlog.Delta:
+				st.Events, st.Draft, said = append(append(st.Events, said...), e), nil, nil
+			case n > 0 && st.Draft[n-1].Block == e.Block:
+				st.Draft[n-1].Text += e.Text
+			default:
+				if n == 0 {
+					beforeDraft = start
+				}
+				st.Draft = append(st.Draft, e)
 			}
 		}
+	}
+	if len(st.Draft) > 0 {
+		st.Size, st.Draft = beforeDraft, append(said, st.Draft...)
 	}
 	return st, nil
 }

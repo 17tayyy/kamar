@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/17tayyy/kamar/internal/agent"
@@ -212,5 +213,46 @@ func TestASecretReachesTheRunAndNeverItsReport(t *testing.T) {
 	}
 	if r.Rounds[0].Agent.Text != "I need to call Stripe." {
 		t.Errorf("the agent's words = %q", r.Rounds[0].Agent.Text)
+	}
+}
+
+func TestATasksAgentsSayWhatTheyWriteUnlessASecretCouldBeCutInTwo(t *testing.T) {
+	for _, tc := range []struct {
+		secret string
+		live   bool
+	}{{"", true}, {"sk_live_abc123", true}, {"-----BEGIN KEY-----\nabc\n-----END KEY-----", false}} {
+		fk := newFake(t)
+		task := Task{Source: source(t), Text: "Add work.txt", OnEvent: func(agent.Event) {}}
+		if tc.secret != "" {
+			task.Secrets = map[string]string{"KEY": tc.secret}
+		}
+		if _, err := fk.factory(t, false).Run(context.Background(), task); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(fk.get(t, "args-1"), "--include-partial-messages"); got != tc.live {
+			t.Errorf("with the secret %q, the agent says what it writes: %v, want %v", tc.secret, got, tc.live)
+		}
+	}
+}
+
+func TestASecretWithSignsJSONEscapesIsHiddenInWhatTheAgentIsWriting(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "implementer", `cat <<'END'
+{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"It is https://db.test/?user=1&key=<b2> there"}}}
+END
+echo more >> work.txt && git add work.txt && git commit --quiet -m more`)
+	var mu sync.Mutex
+	var given strings.Builder
+	f := fk.factory(t, false)
+	r, err := f.Run(context.Background(), Task{Source: source(t), Text: "Add work.txt", Secrets: map[string]string{"DB": "https://db.test/?user=1&key=<b2>"},
+		OnEvent: func(e agent.Event) { mu.Lock(); defer mu.Unlock(); given.Write(e.Raw) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	log, _ := os.ReadFile(filepath.Join(f.Data, "runs", r.ID, "implement-1.jsonl"))
+	for name, said := range map[string]string{"log": string(log), "events": given.String()} {
+		if !strings.Contains(said, "It is [secret DB] ") || strings.Contains(said, "db.test") {
+			t.Errorf("the run's %s has what the agent was writing as:\n%s", name, said)
+		}
 	}
 }

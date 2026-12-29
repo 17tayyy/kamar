@@ -654,6 +654,43 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","se
 	}
 }
 
+func TestAComputerLogsWhyItCouldNotTakeADecision(t *testing.T) {
+	_, st, url, token := server(t)
+	src, w, _ := slowWorker(t, url, token)
+	bin := filepath.Join(t.TempDir(), "claude")
+	os.WriteFile(bin, []byte(`#!/bin/sh
+case " $* " in *" --input-format stream-json "*) IFS= read -r line ;; *) cat > /dev/null ;; esac
+printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"QUESTION FOR THE USER\n{\"question\": \"Which?\", \"options\": [{\"label\": \"A\"}], \"recommended\": 1}","session_id":"s","num_turns":1}'
+`), 0o755)
+	w.Exec.Factory.Runner.Binary = bin
+	var mu sync.Mutex
+	var said []string
+	w.Say = func(l string) { mu.Lock(); said = append(said, l); mu.Unlock() }
+	task, _ := st.Add(store.Task{Source: src, Text: "Ask", Machine: "desk"})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	got := waitState(t, st, task.ID, func(t store.Task) bool { return t.State == store.Waiting })
+	logged := func() string { mu.Lock(); defer mu.Unlock(); return strings.Join(said, "\n") }
+	for range 200 {
+		if strings.Contains(logged(), task.ID+" ended") {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	if got.State != store.Waiting {
+		t.Fatalf("the task is %s: %s", got.State, got.Error)
+	}
+	for _, n := range []string{"1", "2"} {
+		if want := task.ID + " asked in round " + n + " with a decision kamar could not take: it has 1 options, not 2 to 4"; !strings.Contains(logged(), want) {
+			t.Errorf("the computer's log lacks %q:\n%s", want, logged())
+		}
+	}
+}
+
 func TestEachRoundOnAComputerPassesTheGatesTheServerHasAsItStarts(t *testing.T) {
 	s, st, url, token := server(t)
 	src := t.TempDir()

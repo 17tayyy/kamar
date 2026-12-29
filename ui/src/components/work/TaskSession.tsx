@@ -41,12 +41,12 @@ import {
   toolKind,
   toolSubject,
   turnOf,
-  type LogEvent,
+  unlogged,
   type LogStep,
   type RoundEnd,
   type ToolKind,
 } from "~/work/session";
-import { severitySays } from "~/work/format";
+import { at, severitySays, took } from "~/work/format";
 import type { Part, ThreadMessageLike } from "~/work/thread";
 
 interface TaskMessage {
@@ -62,7 +62,7 @@ interface TaskMessage {
 const page = 60;
 
 interface Log {
-  steps: { name: string; from: number; size: number; events: LogEvent[] }[];
+  steps: (LogStep & { from: number })[];
 }
 
 // useLog follows what the agents of a task did: what the app has of it already, then what came since it read last, when kamar says the agent did something
@@ -125,9 +125,10 @@ export default function TaskSession({ task, quiet }: { task: TaskView; quiet?: b
   // What the user said shows as sent until kamar has it: in the task's messages, or as the round it started.
   useEffect(() => setSent((s) => s.filter((x) => x.rounds === rounds && !(said || []).some((m) => m.text === x.text))), [said, rounds]);
   const all = useMemo(() => {
-    const waiting = (said || []).filter((m) => !m.delivered);
+    // What the agent has read stays until the log has it.
+    const waiting = steps ? unlogged(said || [], steps, task.started) : (said || []).filter((m) => !m.delivered);
     const pending = [
-      ...waiting.filter((m) => m.sender !== "kamar").map((m) => ({ text: m.text, queued: running ? ("way" as const) : ("late" as const) })),
+      ...waiting.filter((m) => m.sender !== "kamar").map((m) => ({ text: m.text, queued: m.delivered ? undefined : running ? ("way" as const) : ("late" as const) })),
       ...sent.map((x) => ({ text: x.text })),
     ];
     return taskMessages(task, steps || [], { running, pending, told: waiting.filter((m) => m.sender === "kamar").map((m) => m.text) });
@@ -247,30 +248,44 @@ const Message = memo(function Message({ message: m, round }: { message: ThreadMe
         <div className="rounded-app-main bg-app-gray-soft px-3.25 py-2">
           <Markdown className={cn(prose, "text-app-fg")} text={m.content.map((p) => (p.type === "text" ? p.text : "")).join("\n")} />
         </div>
-        {queued ? <span className="text-app-mut text-app-sm">{queued === "way" ? t("tc.onItsWay") : t("tc.late")}</span> : null}
+        {queued ? <span className="text-app-mut text-app-sm">{queued === "way" ? t("tc.onItsWay") : t("tc.late")}</span> : <Time of={m.createdAt} />}
       </div>
     );
   }
   const turn = turnOf(m);
+  // A turn with nothing to show, as a reviewer's that only hands its verdict in, has no time either.
+  if (!turn?.error && !m.content.some((p) => p.type !== "text" || p.text.trim())) return null;
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       {m.content.map((p, i) => (
-        <PartOf key={i} part={p} running={m.status?.type === "running"} thought={turn?.thought[i]} />
+        <PartOf key={i} part={p} running={m.status?.type === "running"} seconds={p.type === "tool-call" ? turn?.took[p.toolCallId] : turn?.thought[i]} />
       ))}
+      <Time of={m.createdAt} />
       {turn?.error && <p className="wrap-anywhere text-app-red">{turn.error}</p>}
     </div>
   );
 });
 
-function PartOf({ part: p, running, thought }: { part: Part; running: boolean; thought?: number }) {
+// Time is when a message was said or a turn started, in the logs that keep it.
+function Time({ of }: { of?: Date }) {
+  if (!of) return null;
+  return (
+    <time className="text-app-mut text-app-sm tabular-nums" dateTime={of.toISOString()}>
+      {at(of.toISOString())}
+    </time>
+  );
+}
+
+// PartOf is a part of a turn; seconds is how long the agent thought before it, or its tool took.
+function PartOf({ part: p, running, seconds }: { part: Part; running: boolean; seconds?: number }) {
   if (p.type === "text") return <Markdown className={prose} text={p.text} />;
   if (p.type === "reasoning")
     return (
-      <Fold head={<span className="text-app-mut">{thought ? t("session.thought", { n: thought }) : t("session.thoughtShort")}</span>}>
+      <Fold head={<span className="text-app-mut">{seconds ? t("session.thought", { n: seconds }) : t("session.thoughtShort")}</span>}>
         <Markdown className={cn(prose, "text-app-mut")} text={p.text} />
       </Fold>
     );
-  return <Tool call={p} running={running} />;
+  return <Tool call={p} running={running} seconds={seconds} />;
 }
 
 function Fold({ head, children, open = false }: { head: React.ReactNode; children?: React.ReactNode; open?: boolean }) {
@@ -305,7 +320,7 @@ const icons: Record<ToolKind, LucideIcon> = {
 const output = "max-h-96 overflow-auto rounded-app-row bg-app-soft px-3 py-2 font-mono text-app-fg2 text-app-xs leading-normal whitespace-pre-wrap wrap-anywhere";
 
 // Tool is a call to a tool, folded to its name and what it is about, open to its input and its result.
-function Tool({ call, running }: { call: Extract<Part, { type: "tool-call" }>; running: boolean }) {
+function Tool({ call, running, seconds = 0 }: { call: Extract<Part, { type: "tool-call" }>; running: boolean; seconds?: number }) {
   const { toolName: name, result, isError } = call;
   const args = call.args || {};
   const done = result !== undefined;
@@ -336,6 +351,7 @@ function Tool({ call, running }: { call: Extract<Part, { type: "tool-call" }>; r
               <span className="text-app-red">−{diff.filter((l) => l.sign === "-").length}</span>
             </span>
           )}
+          {seconds >= 1 && <span className="shrink-0 text-app-mut text-app-sm tabular-nums">{took(seconds)}</span>}
           {isError ? (
             <X className="size-3.5 shrink-0 text-app-red" />
           ) : done ? (

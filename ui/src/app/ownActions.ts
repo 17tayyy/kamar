@@ -112,12 +112,14 @@ export function editIdea(id: string, { files, ...edit }: IdeaEdit) {
   });
 }
 
-// dropCapture takes a capture out once there is no undoing it, by those there are then: another may have come since.
+// dropCapture takes a capture out once there is no undoing it, by those there are then: another may have come since. As
+// the page goes away there is no time to ask, and it goes by those the page has.
 export function dropCapture(item: Item, capture: Capture, title: string) {
   if (item.is === "wait") return;
   const work = item.is === "idea" ? ideaWork(item.id) : issueWork("kamar", item.ref);
-  const run = async () => {
-    const now = await api<IdeaView | IssueView>(workPath(work)!);
+  const run = async (leaving: boolean) => {
+    const path = workPath(work)!;
+    const now = ((leaving && peek(path).data) || (await api(path))) as IdeaView | IssueView;
     const files = ("own" in now ? now.own!.files : (now as IdeaView).files).filter((c) => c.id !== capture.id);
     await api(item.is === "idea" ? "/ideas/" + item.id : "/issues/" + item.ref, { keep: files.map((c) => c.id) });
   };

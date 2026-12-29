@@ -69,9 +69,9 @@ none; and "Failing", those that confused a task or that its reviewer had to repe
 `get_metrics`, asked for the brain, has the detail by shelf: those most tasks received, in the block their
 prompt began with or as they touched a file; those no task received in `note_use.unused_weeks` (4) weeks; the
 reviewer's findings that repeat a note their task had received, as the reviewer says or scoring
-`note_use.repeat_score` (100) for the finding's file and words, a sign that a rule should block it; and how
-the notes your sessions read reached them: with your message, on touching a file, searching or from the index.
-A session keeps only which notes it read and how, never what you said. Only [the librarian](#the-librarian)
+`note_use.repeat_score` (100) for the finding's file and words, however few notes the shelf has, a sign that a
+rule should block it; and how the notes your sessions read reached them: with your message, on touching a file,
+searching or from the index. A session keeps only which notes it read and how, never what you said. Only [the librarian](#the-librarian)
 archives on its own.
 
 Each note has a utility, kept by kamar's server: how many tasks were given it, how many times your sessions

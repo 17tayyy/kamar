@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -325,9 +326,11 @@ type Round struct {
 	// for this one.
 	Approved string `json:",omitempty"`
 	Kept     int    `json:",omitempty"`
-	// Unread says kamar could not read the decision the round's report on an error ends with and sent its agent back to
-	// write it again, which does not count for the limit.
-	Unread bool `json:",omitempty"`
+	// Unread says kamar could not take the decision the round ends with, its agent's question or that of its report on an
+	// error, and sent the agent back to write it again, which does not count for the limit. UnreadWhy is why it could not
+	// take the question's, also the second time, when it asked it as well as it could.
+	Unread    bool   `json:",omitempty"`
+	UnreadWhy string `json:",omitempty"`
 	// Proofs is the agent's evidence map, each point of when the task is done with the files of the round's evidence
 	// that show it, when the task says when it is done; Unproven is what kamar found it lacks, which sent the round back
 	// to the agent before any review.
@@ -716,6 +719,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	// closingRetried says the agent of an error's investigation was sent back once to write anew the decision its report
 	// ends with, which kamar could not read: a second one it cannot read gives way to kamar's own.
 	closingRetried := false
+	// reask is what the agent is told to write again a question whose decision kamar could not take, reasked that it was
+	// told so for the question it asks now, and reaskMinors that it asked it in a round at the minor findings.
+	reask, reasked, reaskMinors := "", false, false
 	// owed is what the last round left for the next one to change in the branch, if anything.
 	owed := owesNothing
 	// Whatever way the task ends once its agent has a session, but waiting for an answer or stopped, it says what it
@@ -1040,6 +1046,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	limit, spent, minorsCut := f.rounds(), 0, false
 	if onlyBack(t.Reply) {
 		spent, minorsRun, closingRetried = r.soFar(t.Reply)
+		reasked = closingRetried
 		limit = max(limit-spent, 1)
 		if minorsCut = cut && r.Last().Minors; minorsCut {
 			minors = true
@@ -1059,16 +1066,19 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		if t.GatesNow != nil {
 			t.Gates = t.GatesNow()
 		}
-		round := Round{Number: before + n + extra, Machine: t.Machine, Minors: minors, Started: time.Now().UTC()}
+		round := Round{Number: before + n + extra, Machine: t.Machine, Minors: minors || reaskMinors, Started: time.Now().UTC()}
 		if back != nil {
 			round.Approved = back.Head
 		}
 		minors = false
+		reasking := reask != ""
 		fixing := owed
 		owed = owesNothing
 		var prompt string
 		var perr error
 		switch {
+		case reasking:
+			prompt, reask, reaskMinors = reask, "", false
 		case n+extra == 1 && t.Prior != nil && !startsHere:
 			prompt, perr = replyPrompt(r.Worktree, t.Reply, answered, cut)
 			prompt += hostedNote(newlyHosted(t))
@@ -1133,18 +1143,20 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		if n+extra == 1 && plain {
 			heeded = heard()
 		}
-		if earlier := minorFindings(r.Rounds); len(earlier) > 0 {
+		if earlier := minorFindings(r.Rounds); len(earlier) > 0 && !reasking {
 			// Those of earlier rounds at them too: only what the agent still leaves of them reaches the pull request.
 			prompt += minorsReminder(earlier)
 		}
-		if said := r.Shortcuts(); said != "" && !t.ReportOnly {
+		if said := r.Shortcuts(); said != "" && !t.ReportOnly && !reasking {
 			prompt += shortcutsReminder(said)
 		}
 		evidence, eerr := newEvidenceDir(f.Data, r.ID, round.Number)
 		if eerr != nil {
 			return r, fmt.Errorf("making the folder of its evidence: %w", eerr)
 		}
-		if round.Minors {
+		if reasking {
+			// Its first prompt, in the same session, said what to give once the work is done.
+		} else if round.Minors {
 			// The change was approved with its trial, its evidence and its maps, which stand: this round neither tries
 			// it again nor gives them again.
 			if t.Verify != "" || len(points) > 0 || len(todo) > 0 {
@@ -1263,13 +1275,33 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			}
 		}
 		if says, q := asked(round.Agent.Text); q != "" && !round.Agent.IsError {
-			if d, derr := decisionOf(q); derr == nil {
+			d, derr := decisionOf(q)
+			switch {
+			case derr == nil:
 				q, r.Decision = d.Text(), d
+			case !meantDecision(q):
+				// A question in words, as an agent may ask it.
+			case !reasked:
+				// The agent writes it again, with why, and the round does not count.
+				round.Agent.Text, round.Unread, round.UnreadWhy = says, true, derr.Error()
+				end(round)
+				if !changed {
+					// What it had to change in the branch it still has to, if it no longer asks.
+					owed = fixing
+				}
+				reask, reasked, reaskMinors = questionUnread(derr), true, round.Minors
+				extra++
+				n--
+				continue
+			default:
+				round.UnreadWhy = derr.Error()
+				r.Decision, q = salvaged(q)
 			}
 			round.Agent.Text, round.Asked, r.Question = says, q, q
 			end(round)
 			break
 		}
+		reasked = false
 		var given map[int]Proof
 		if len(points) > 0 {
 			round.Agent.Text, given = proofsOf(round.Agent.Text)
@@ -1945,6 +1977,8 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 	if !s.Trusted {
 		s.Settings = untrustedSettings
 	}
+	// A secret of several words may be cut in two in what the agent is writing, where nothing would hide it.
+	s.Partial = t.OnEvent != nil && !slices.ContainsFunc(slices.Collect(maps.Values(t.Hidden())), func(v string) bool { return strings.ContainsAny(v, " \t\r\n") })
 	ran := f.agentRun(kind.Agent)
 	s.Model, s.Effort = ran.Model, ran.Effort
 	if s.MaxTurns == 0 {
@@ -2118,7 +2152,7 @@ func stillLeft(rounds []Round) []string {
 	had := false
 	for _, rd := range rounds {
 		had = had || rd.Minors
-		if had && !rd.Cut && rd.Asked == "" && !rd.Agent.IsError {
+		if had && !rd.Cut && rd.Asked == "" && !rd.Unread && !rd.Agent.IsError {
 			left = rd.Left
 		}
 	}
@@ -2258,9 +2292,10 @@ func (r Report) soFar(reply string) (spent, minors int, unread bool) {
 		switch {
 		case rd.Cut:
 			continue
+		case rd.Unread:
 		case rd.Minors:
 			minors++
-		case !rd.Unread:
+		default:
 			spent++
 			atMinors = false
 		}

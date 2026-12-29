@@ -7,7 +7,7 @@ const { api, live, said } = vi.hoisted(() => ({
   live: { now: undefined as unknown as import("./live").Live },
   said: [] as { text: string; kind?: string; sub?: string }[],
 }));
-vi.mock("./api", () => ({ api, apply: (c: import("./live").Change) => live.now.apply(c), changed: () => live.now.changed(true) }));
+vi.mock("./api", () => ({ api, apply: (c: import("./live").Change) => live.now.apply(c), changed: () => live.now.changed(true), outlive: (run: () => unknown) => run() }));
 vi.mock("~/components/Toast", () => ({ toast: (text: string, o: { kind?: string; undo?: () => void } = {}) => said.push({ text, ...o }), dismiss: () => {} }));
 const { act, below, duplicateTask, moved, onTasks, sayOverlaps, undoable } = await import("./act");
 
@@ -163,6 +163,35 @@ test("held by two, it goes on only once both let it, and what one drops the othe
   expect(undone.drop()).toBe(false);
   await vi.advanceTimersByTimeAsync(10_000);
   expect(run).toHaveBeenCalledTimes(1);
+});
+
+test("what can be undone is done as the page goes away, and only once", async () => {
+  const run = vi.fn(async (_: boolean) => {});
+  const leave = () => window.dispatchEvent(new Event("pagehide"));
+  undoable("a goes", run, { change: onTasks(["a"], () => undefined) });
+  leave();
+  expect(run).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(6_000);
+  leave();
+  expect(run).toHaveBeenCalledTimes(1);
+
+  // Undone, or done in its time, there is nothing left to do then.
+  undoable("Undone", run);
+  (said.at(-1) as unknown as { undo: () => void }).undo();
+  leave();
+  expect(run).toHaveBeenCalledTimes(1);
+  undoable("Waited", run);
+  await vi.advanceTimersByTimeAsync(6_000);
+  leave();
+  expect(run).toHaveBeenCalledTimes(2);
+
+  // Held, what takes its place is on its way: it goes with the page only once it waits again.
+  const held = undoable("Held", run)()!;
+  leave();
+  expect(run).toHaveBeenCalledTimes(2);
+  held.again();
+  leave();
+  expect(run.mock.calls).toEqual([[true], [false], [true]]);
 });
 
 test("a task of the backlog moves to where the user leaves it", () => {
