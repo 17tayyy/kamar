@@ -352,6 +352,43 @@ func TestPullRequestsThatConflictWithTheirBaseCatchUpOneAtATime(t *testing.T) {
 	t.Logf("kamar said:\n%s", strings.Join(w.said, "\n"))
 }
 
+// One in red that has to catch up works on nothing until its turn, asked to go next or not: what failed is of before.
+func TestOneInRedThatWaitsForItsTurnFixesItsCIOnceItIsUpToDate(t *testing.T) {
+	w := newLineWorld(t, 7, 8, 9)
+	w.red[w.rev("b9")] = true
+	w.wantLook(t, "with #9 in red", 7)
+	w.wantLook(t, "while #7 catches up", 7)
+	w.goFirst(t, 9)
+	w.wantLook(t, "once the user puts #9 next", 7)
+	w.wantLine(t, 7, 9, 8)
+	fixes := func() string { v, _, _ := w.store.Flag(ciFixFlag(w.tasks[9])); return v }
+	if replies, _ := w.store.RepliesOf(w.tasks[9]); len(replies) != 0 || fixes() != "" {
+		t.Errorf("#9 spent a round or a try waiting: %v, %q", replies, fixes())
+	}
+	w.catchUp(t, 7)
+	w.close(t, 7, true)
+	w.wantLook(t, "once #7 merged", 9)
+	if task, _ := w.store.Get(w.tasks[9]); !reason.Tells(task.Reply, reason.BaseConflicts) || fixes() != "" {
+		t.Errorf("in its turn #9 is told %q, with its CI tried %q", task.Reply, fixes())
+	}
+	w.catchUp(t, 9)
+	w.red[w.rev("b9")] = true
+	w.wantLook(t, "with #9 up to date and in red still", 9)
+	if task, _ := w.store.Get(w.tasks[9]); !reason.Tells(task.Reply, reason.CIFailed) || fixes() != "1 "+w.rev("b9") {
+		t.Errorf("up to date #9 is told %q, with its CI tried %q", task.Reply, fixes())
+	}
+	w.wantLine(t, 9, 8)
+}
+
+func TestOneInRedThatItsBaseBreaksWaitsForItsTurnToo(t *testing.T) {
+	w, _ := newBrokenWorld(t)
+	w.red[w.rev("b12")] = true
+	w.wantLook(t, "with #12 in red", 7)
+	if got := w.waits(t, 12); got == nil || !got.Breaks || got.Behind != 7 {
+		t.Errorf("#12 waits %+v", got)
+	}
+}
+
 func TestAPullRequestBroughtUpToDateThatConflictsAgainSpendsNoTries(t *testing.T) {
 	for _, seen := range []bool{true, false} {
 		t.Run(fmt.Sprintf("seen up to date %v", seen), func(t *testing.T) {
@@ -1194,6 +1231,9 @@ func TestOneAskedForInItsTurnWaitsForTheUserAgainAfterAnythingElse(t *testing.T)
 			w.look(t)
 			if !slices.Equal(w.did, c.did) {
 				t.Errorf("later, GitHub was asked to %v", w.did)
+			}
+			if how == "a check that fails as it waits" {
+				w.wantLook(t, "with #9 waiting behind #7, once in red", 7)
 			}
 		})
 	}

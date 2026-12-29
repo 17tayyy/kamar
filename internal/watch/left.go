@@ -69,15 +69,16 @@ func Left(s *store.Store, cfg config.Config, r config.Repo, p store.Pull, t *sto
 	if !fixes || t.State != store.Done || rep.Worktree.Dir == "" {
 		return LeftNothing
 	}
+	// Before fixing its CI, which runs again once it is up to date.
+	if _, waits := behindOf(s, name, number); waits {
+		return LeftConflict
+	}
 	if read.Failed > 0 {
 		// A CI that could not start is not the agent's to fix.
 		notRun, _, _ := strings.Cut(flag(ciNotRunFlag(t.ID)), " ")
 		if _, left := ciTries(flag(ciFixFlag(t.ID)), head); left && notRun != head {
 			return LeftFix
 		}
-	}
-	if _, waits := behindOf(s, name, number); waits {
-		return LeftConflict
 	}
 	if was, _, _ := strings.Cut(tryOf(flag(baseFixFlag(t.ID))).pair, " "); was == head && head != "" && now.Sub(t.Finished) < conflictSeen {
 		return LeftConflict

@@ -176,7 +176,10 @@ func (w *Watcher) Follow(ctx context.Context) error {
 			switch {
 			case pending:
 			case len(failed) > 0:
-				if fixes && p.TaskID != "" {
+				// One that has to catch up with its base does that first, in its turn, and its checks run again on what it
+				// pushes then.
+				_, waits := behindOf(w.Store, name, p.Pull.Number)
+				if fixes && p.TaskID != "" && !waits {
 					if err := w.fixCI(ctx, client, gr, p, failed); err != nil {
 						errs = append(errs, fmt.Sprintf("%s#%d: %v", name, p.Pull.Number, err))
 					}
@@ -207,7 +210,7 @@ func ciTries(flag, head string) (int, bool) {
 }
 
 // fixCI has a done task's agent go on with what failed in its pull request's CI, once for each head and CIFixes times
-// at most.
+// at most. Follow leaves out one that waits for its turn to catch up with its base.
 func (w *Watcher) fixCI(ctx context.Context, client github.Client, gr github.Repo, p store.Pull, failed []github.Check) error {
 	t, err := w.Store.Get(p.TaskID)
 	if err != nil || t.State != store.Done {
