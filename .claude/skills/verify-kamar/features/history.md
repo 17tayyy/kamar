@@ -1,14 +1,21 @@
 # The history
 
-The page at `/tasks`: what ended and what happened, by day, under the bars of the last two weeks. It is
-drawn from one answer, `GET /api/history`; the days before come from `GET /api/history?before=…` on going down, or as a day
-of the bars is pressed. «To release» asks with `filter=to_release&by=repo` and is by repository.
+The page at `/tasks`: the bars of the last two weeks, the day chosen with its figures, its drawing by the hour and its list,
+and under it the days before. It is drawn from one answer, `GET /api/history`; the days before come from
+`GET /api/history?before=…` on going down, or as a day they do not reach is chosen, and `GET /api/history?day=…` is asked for a
+day before the bars that the filter leaves with nothing. «To release» asks with `filter=to_release&by=repo` and is by repository.
 
 ## Sub-features
 
 - `history-days`: each day with its heading and its rows: works, pull requests with no task, pages, and in quieter rows
   the releases, the checks that passed when run again and the brain put in order. The robots' go in one row that unfolds.
-- `history-bars`: a day pressed is gone to, with the filter as it is; one with nothing says so in its place.
+- `history-bars`: a day pressed is chosen, with the filter as it is; one with nothing says so. On coming in, today. The
+  heading of a day before chooses it too, and one from before the bars marks none.
+- `history-figures`: how many works, how many did not work out, what they cost, of how many that is not known, and how many
+  went in alone.
+- `history-drawing`: a line for each project and a strip for each task of kamar's, from its first start to its end. Those at
+  once go one under the other, one past midnight is cut in both days, and a filter dims those it leaves out. «To release»
+  has none.
 - `history-filters`: in production, to release, did not work out, reports and cancelled, each only with something in it.
 - `history-open`: a row opens at the right; `J` and `K` pass by the whole list, bringing the days before near its end. A
   release has its notes, its pull requests and «Write the notes» when it has none; a page has its versions and comments, and
@@ -34,7 +41,10 @@ tasks `first_pass` and `minors`, of yesterday, and `failed` and `needs_human`, o
 open, so it is on the board. There is no page: publish one as a task, with
 `$V mcp page publish_page '{"title":"…","task":"<minors>","files":[{"path":"index.html","text":"…"}]}'`, whose answer has its id.
 
-- The handles: `[data-history]`; `[data-bar=<day>]`, a day as `2026-01-31`; `[data-history-filter=all|production|to_release|failed|report|cancelled]`;
+- The handles: `[data-history]`; `[data-bar=<day>]`, a day as `2026-01-31`, with `[aria-pressed=true]` on the one chosen;
+  `[data-chosen]` for the day chosen, which has its `data-day` too, and in it `[data-figure=works|failed|cost|alone]`,
+  `[data-drawing]`, `[data-drawn=<project>]`, `[data-strip=<id>]` with `[data-off]` when dimmed, and `[data-over]`, which says
+  the one under the pointer; `[data-choose=<day>]`, the heading of a day before; `[data-history-filter=all|production|to_release|failed|report|cancelled]`;
   `[data-day=<day>]`, with `[data-none]` when it has nothing; `[data-row="task:<id>"]`, `[data-row="pull:<owner>/<name>#<n>"]`,
   `[data-row="page:<id>"]`, `[data-row="release:<owner>/<name>@<tag>"]`, `[data-row="guard:<n>"]` and `[data-row="brain:<time>"]`;
   `[data-panel=work]` and `[data-work="<id>"]` for what is open; `[data-release-pull=<n>]`, `[data-notes]` and `[data-deed=write]`
@@ -42,6 +52,10 @@ open, so it is on the board. There is no page: publish one as a task, with
   `[data-unfilter]`; `[data-does=github|link|duplicate|delete]` in a menu, and `[data-confirm]` with `[data-deed=sure]`.
 - **One request.** `$V browse history "${ON[@]}" "click=[data-page=history]" "wait=[data-history] [data-row]"`: of the page,
   the server is only asked for `/api/history`.
+- **A day by the hour.** `"click=[data-bar=\"<yesterday>\"]" "wait=[data-chosen][data-day=\"<yesterday>\"]"
+  "click=[data-strip=\"<first_pass>\"]" "wait=[data-work=\"<first_pass>\"]" press=Escape "click=[data-history-filter=failed]"
+  "wait=[data-strip=\"<first_pass>\"][data-off]"`: the figures, the drawing and the list are those of the day, a strip opens its
+  work, and a filter keeps the day and dims it.
 - **A day, a work and the next.** `"click=[data-bar=\"<yesterday>\"]" "click=[data-row=\"task:<first_pass>\"]"
   "wait=[data-work=\"<first_pass>\"]" press=k "wait=[data-work=\"<minors>\"]" press=j press=Escape "gone=[data-panel=work]"`.
   The header of the page, with its filter, stays in sight after a day is pressed.
@@ -49,7 +63,7 @@ open, so it is on the board. There is no page: publish one as a task, with
   "click=[data-release-pull=\"6\"]" "wait=[data-work=\"$R/6\"]" press=Escape "wait=[data-notes]"`: closing it goes back to the
   release.
 - **What did not work out.** `"click=[data-history-filter=failed]" "wait=[data-row=\"task:<failed>\"]"
-  "gone=[data-row^=release]"`; a bar pressed then keeps the filter.
+  "gone=[data-row^=release]"`; a bar pressed then keeps the filter, and a filter pressed keeps the day.
 - **Something left to do.** `"click=[data-history-filter=to_release]" "wait=[data-release=\"$R\"]" "click=[data-todo] >> nth=0"`:
   it goes at once, and `$V api GET "/history?filter=to_release&by=repo"` has one less. `Undo`, within 5 s, brings it back.
 - **A report.** With a page published, `"click=[data-history-filter=report]" "click=[data-row^=\"page:\"]"
@@ -64,12 +78,15 @@ open, so it is on the board. There is no page: publish one as a task, with
 - **On a phone.** `VK_SIZE=390x844 VK_TOUCH=1`, with
   `"longpress=[data-row=…]"` for the menu, `[data-phone-project]` for the chosen project and `[aria-label="Back"]` to go back.
 - **Beside the mockup.** `VK_LOCALE=es-ES`, at `1440x900` and `390x844`, in `VK_SCHEME=light` and `dark`. To fill the page, to
-  empty it or to have a day of 40 works, `"answer=/history::<file>"` before the first `goto` draws the JSON of a file.
+  empty it, to have a day of 40 works or one with a work past midnight, `"answer=/history::<file>"` before the first `goto`
+  draws the JSON of a file, with the strips of each day under `drawn`.
 
 ## Gotchas
 
 - The bars and the numbers of the filters are of the last two weeks; «To release» counts all that waits, whenever it merged.
 - The days are those of the user's zone in kamar's settings, not the browser's.
+- The hours of the drawing are kamar's too, and those of the rows the browser's.
+- A task that merged on another day has its strip on the day it ran, which says the day it counts in, and its row on that one.
 - The heading of a day counts its works whatever the filter, and neither the pages nor what only happened.
 - `$V api` and the page say a task is gone at once, but a deleted one whose pull request merged leaves that in its place.
 - The seed has a guard's row but none of the brain's: `ui/src/app/History.test.tsx` has it, and what the server answers is in
