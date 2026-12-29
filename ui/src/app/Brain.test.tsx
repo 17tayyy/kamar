@@ -812,12 +812,12 @@ test("a note given the whole page leaves the graph as it was, where the user was
   const last = drawn();
   calm = true;
   // A wide room, which has no size while the page is hidden.
-  let hidden = false;
+  let [hidden, top] = [false, 50];
   const seen = (size: number) => () => (hidden ? 0 : size);
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(seen(1488));
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(seen(600));
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(seen(288));
-  vi.spyOn(HTMLCanvasElement.prototype, "getBoundingClientRect").mockImplementation(() => ({ left: 100, top: 50, width: seen(400)(), height: seen(600)() }) as DOMRect);
+  vi.spyOn(HTMLCanvasElement.prototype, "getBoundingClientRect").mockImplementation(() => ({ left: 100, top, width: seen(400)(), height: seen(600)() }) as DOMRect);
   let resized = () => {};
   vi.stubGlobal(
     "ResizeObserver",
@@ -836,7 +836,11 @@ test("a note given the whole page leaves the graph as it was, where the user was
   await pointer("pointerup", 80, 50);
   const [was, shows] = [[...last.dots], last.shows];
   expect(was).toHaveLength(5);
-  for (hidden of [true, false]) {
+  // Back, the page is still coming up when the graph is told.
+  for ([hidden, top] of [
+    [true, 0],
+    [false, 57],
+  ] as const) {
     await act(async () => resized());
     await settle(60);
   }

@@ -163,12 +163,13 @@ export class GraphView {
     return !this.laid || alike(this.laid.wide, wide);
   }
 
-  // measure takes the room the canvas has now. What is drawn stays where it was on the screen.
+  // measure takes the room the canvas has now. What is drawn stays where it was on the screen. One of the same size has not
+  // moved: the page comes up as it shows, and for a moment it is a little lower.
   measure() {
     const r = this.canvas.getBoundingClientRect();
     const was = this.box;
     if (!r.width || !r.height) return;
-    if (was.w === r.width && was.h === r.height && was.left === r.left && was.top === r.top) return;
+    if (was.w === r.width && was.h === r.height) return;
     if (was.w) {
       this.at.x += (r.left + r.width / 2 - was.left - was.w / 2) / this.at.k;
       this.at.y += (r.top + r.height / 2 - was.top - was.h / 2) / this.at.k;
