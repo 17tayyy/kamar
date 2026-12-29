@@ -196,6 +196,8 @@ const $ = (selector: string) => document.querySelector<HTMLElement>(selector);
 const all = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)];
 const at = () => decodeURIComponent(location.pathname + location.search);
 const panel = () => $('[data-panel="work"]');
+// head is what an open note has at its top: its name and, when it is under it, its sentence.
+const head = () => [panel()!.querySelector("h2")!.textContent, panel()!.querySelector("[data-sentence]")?.textContent];
 const click = async (el: Element | null | undefined) => {
   await act(async () => (el as HTMLElement).click());
   await settle(10);
@@ -285,7 +287,7 @@ test("one goes in, unfolds a folder, opens a note, follows a link and goes back 
   expect([panel(), graph(), $("[data-graph-open]")]).toEqual([null, "whole", null]);
 });
 
-test("a note goes by its short name, or by how its sentence begins until it has one, and the sentence heads it", async () => {
+test("a note goes by its short name, or by how its sentence begins until it has one", async () => {
   const long = "The shop reads at most one hundred prices an hour, and then it stops";
   const some = [
     { ...limit, title: long, short: "Prices an hour" },
@@ -299,8 +301,31 @@ test("a note goes by its short name, or by how its sentence begins until it has 
   expect(rowOf(limit)!.title).toBe(long + "\n3 pieces of work had it");
   expect(rowOf(coupons)!.title).toBe(long);
   await click(rowOf(coupons));
-  expect(panel()!.querySelector("h2")!.textContent).toBe(long);
+  expect(head()).toEqual([long, undefined]);
   expect(panel()!.querySelector("[data-tasks]")).not.toBeNull();
+});
+
+test("an open note has its short name at its top and its sentence under it, once, also when the name comes meanwhile", async () => {
+  const long = "The shop reads at most one hundred prices an hour, and then it stops";
+  // A name that says what the sentence does is not said twice.
+  const same = { ...coupons, title: "Coupons, added up.", short: "Coupons added up" };
+  const named = (short?: string) => {
+    const now = { ...limit, title: long, short };
+    answers["/brain/vault"] = vault([now, same]);
+    answers[noteAt(limit.path)] = note(now);
+  };
+  named();
+  answers[noteAt(coupons.path)] = note(same);
+  await open("/brain?work=note:" + coupons.path);
+  expect(head()).toEqual(["Coupons, added up.", undefined]);
+  await click(rowOf(limit));
+  expect([names()[0], ...head()]).toEqual(["The shop reads at most one…", long, undefined]);
+  (await import("~/data/api")).startLive();
+  named("Prices an hour");
+  await act(async () => told.forEach((tell) => tell({ data: JSON.stringify({ type: "changed" }) })));
+  await settle(2_300);
+  expect([names()[0], ...head()]).toEqual(["Prices an hour", "Prices an hour", long]);
+  expect(panel()!.getAttribute("aria-label")).toBe("Prices an hour");
 });
 
 test("what stands for a short name has no more than six words", async () => {
@@ -635,6 +660,10 @@ test("one that is gone says so, and one that never was offers to search for it",
   answers[noteAt("me/a.md")] = { gone: true, path: "me/a.md", title: "An old one", at: "2026-12-20T10:00:00Z", day: "2026-12-20", by: "desk", changes: [] };
   await open("/brain?work=note:me/a.md");
   expect($("[data-gone]")!.textContent).toContain("An old oneThis note is no longer in the brain");
+  expect(head()).toEqual(["An old one", undefined]);
+  answers[noteAt("me/b.md")] = { ...(answers[noteAt("me/a.md")] as object), path: "me/b.md", short: "Old" };
+  await open("/brain?work=note:me/b.md");
+  expect(head()).toEqual(["Old", "An old one"]);
   await open("/brain?work=note:the-big-box");
   expect($("[data-find]")!.getAttribute("href")).toBe("/brain?q=the+big+box");
 });

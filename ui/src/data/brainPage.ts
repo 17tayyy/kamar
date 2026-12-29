@@ -223,6 +223,8 @@ export interface NoteGone extends BrainPlace {
   gone: true;
   path: string;
   title: string;
+  // short is the name it had, while kamar still has it.
+  short?: string;
   at: string;
   day: string;
   by?: string;
@@ -253,6 +255,18 @@ export function nameOf({ short, title = "" }: { short?: string; title?: string }
         .slice(0, nameWords)
         .join(" ")
         .replace(/[\s,;:.([«"“—-]+$/, "") + "…";
+}
+
+const wordsOf = (text: string) =>
+  text
+    .toLowerCase()
+    .match(/[\p{L}\p{N}]+/gu)
+    ?.join(" ");
+
+// headOf is what an open note has at its top: its short name and, under it, its sentence whole. Until it has a name, or when
+// both say the same, the sentence is the name and nothing goes under it.
+export function headOf({ short, title }: { short?: string; title: string }): { name: string; sentence?: string } {
+  return short && wordsOf(short) !== wordsOf(title) ? { name: short, sentence: title } : { name: title };
 }
 
 // lists are what the notes may be looked at by, besides the latest first.

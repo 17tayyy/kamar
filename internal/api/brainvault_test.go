@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -99,6 +100,26 @@ func TestTheShortNameGoesWithTheNoteEverywhere(t *testing.T) {
 	}
 	if n := k.open("ties"); len(n.Around) == 0 || n.Around[0].Short != "Rows an hour" {
 		t.Fatalf("around it there is %+v", n.Around)
+	}
+	// One that is gone has it for as long as kamar does.
+	if _, err := (memory.Brain{Store: k.s.Store}).DeleteNote("laptop", "limit"); err != nil {
+		t.Fatal(err)
+	}
+	gone := func() (g brainGone) {
+		code, body := k.do("GET", "/api/brain/note?ref=limit", "")
+		if err := json.Unmarshal([]byte(body), &g); code != http.StatusOK || err != nil || !g.Gone || g.Title != "About limit" {
+			t.Fatalf("the note, gone = %d %s", code, body)
+		}
+		return g
+	}
+	if g := gone(); g.Short != "Rows an hour" {
+		t.Fatalf("the note, gone, is %q", g.Short)
+	}
+	if err := k.s.Store.SetNoteNames(nil, "projects/backend/limit.md"); err != nil {
+		t.Fatal(err)
+	}
+	if g := gone(); g.Short != "" {
+		t.Fatalf("the note, gone and with no name, is %q", g.Short)
 	}
 	// Several types at once, as the page leaves some out.
 	if got := k.brain("?q=cache&kind=pitfall,decision"); got.Notes != 2 || got.Kinds.Pitfall != 2 {

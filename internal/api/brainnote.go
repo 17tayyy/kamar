@@ -92,9 +92,11 @@ const (
 // brainGone is what is said of a note that is no longer in the brain, with the place it had.
 type brainGone struct {
 	brainPlace
-	Gone    bool          `json:"gone"`
-	Path    string        `json:"path"`
-	Title   string        `json:"title"`
+	Gone  bool   `json:"gone"`
+	Path  string `json:"path"`
+	Title string `json:"title"`
+	// Short is the short name it had, while kamar still has it.
+	Short   string        `json:"short,omitempty"`
 	At      time.Time     `json:"at"`
 	Day     string        `json:"day"`
 	By      string        `json:"by,omitempty"`
@@ -248,7 +250,7 @@ func (s *Server) getBrainNote(w http.ResponseWriter, req *http.Request) {
 func (r *brainReads) gone(life *memory.Life) (brainGone, error) {
 	last := life.Versions[len(life.Versions)-1]
 	shelf, _ := memory.ShelfOf(life.Path)
-	v := brainGone{Gone: true, brainPlace: r.placeOf(shelf, ""), Path: life.Path, Title: life.Title, At: last.At, Day: r.day(last.At), By: last.Machine, Kind: r.goneKinds[last.Seq]}
+	v := brainGone{Gone: true, brainPlace: r.placeOf(shelf, ""), Path: life.Path, Title: life.Title, Short: r.short[life.Path].Name, At: last.At, Day: r.day(last.At), By: last.Machine, Kind: r.goneKinds[last.Seq]}
 	var err error
 	if v.Changes, err = r.changes(life); err != nil {
 		return v, err

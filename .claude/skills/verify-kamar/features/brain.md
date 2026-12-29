@@ -104,7 +104,9 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
   "click=[data-row=\"projects/demo/quotes-in-names.md\"]" "wait=[data-graph-side=beside]" "wait=[data-linked]" "click=[data-body] a"
   "url=/brain?work=note:projects/demo/locale-falls-back.md" "click=[data-graph-all]" "gone=[data-panel=work]" "wait=[data-graph-side=whole]"`. Reloaded, the folder is still unfolded.
 - **The short names.** The agents' double names each note after the first three words of its sentence, a minute after they are pushed at most:
-  until then `[data-row]` begins as its sentence. `$V api GET /brain/vault` has `short` in each item.
+  until then `[data-row]` begins as its sentence. `$V api GET /brain/vault` has `short` in each item. An open note has the same
+  name in its `h2` and its sentence in `[data-sentence]`, which is not there while the `h2` is the sentence; left open while
+  the name comes, it changes with the folders.
 - **The sizes.** `VK_SIZE=1500x900`, the three parts; `1100x800`, `"click=[data-folder=demo] button" "click=[data-row] >> nth=0" "gone=canvas[data-graph-ready]"
   "click=[data-graph-button]" "wait=[data-graph-side=beside]" press=Escape "click=[data-teach]" "wait=[data-panel=teach]" "gone=canvas[data-graph-ready]"`,
   where what is taught has the room of a note; and `390x844` with `VK_TOUCH=1`, `"click=[data-graph-button]" "wait=canvas[data-graph-ready]"`.
