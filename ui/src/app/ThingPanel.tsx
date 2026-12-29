@@ -3,7 +3,7 @@ import { useEffect, type ReactNode } from "react";
 import { PageView } from "~/components/pages/PageView";
 import { act } from "~/data/act";
 import { again, api, useData } from "~/data/api";
-import { filterOf, historyAddress, releaseOf, type HistoryRow } from "~/data/history";
+import { dayOf, filterOf, historyAddress, releaseOf, type HistoryRow } from "~/data/history";
 import type { Risk } from "~/data/work";
 import { t, type Key } from "~/i18n";
 import { useShortcuts } from "~/lib/keyboard";
@@ -213,7 +213,7 @@ function Release({ id, address }: { id: string; address: string }) {
                 className={cn(item, "hover:bg-app-hov", !notes && p.summary && "items-start", focus, "focus-visible:-outline-offset-2")}
                 data-release-pull={p.number}
                 key={p.number}
-                {...link(historyAddress(filterOf(address), { work: p.task || `${r.repo}/${p.number}`, of: id }))}
+                {...link(historyAddress(filterOf(address), { day: dayOf(address), work: p.task || `${r.repo}/${p.number}`, of: id }))}
               >
                 <span className="min-w-0 flex-1">
                   <span className="block font-medium wrap-anywhere">{(p.title && unmarked(p.title)) || `#${p.number}`}</span>

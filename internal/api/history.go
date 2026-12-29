@@ -62,6 +62,9 @@ type historyView struct {
 	Bars   []historyHead  `json:"bars,omitempty"`
 	Counts *historyCounts `json:"counts,omitempty"`
 	Days   []historyDay   `json:"days"`
+	// Drawn are the works that ran in each day, by its date: of the last two weeks and of the days that come. One with none
+	// is not in it.
+	Drawn map[string][]historyStrip `json:"drawn,omitempty"`
 	// Next is the day to ask for the ones before, when there are any.
 	Next string `json:"next,omitempty"`
 	// Releases take the place of the days when what waits for a release is asked for by repository: none, and not missing,
@@ -80,18 +83,40 @@ type historyCounts struct {
 }
 
 // historyHead is what a day adds up to, whatever filter is on: its works, how many went in alone and how many did not
-// make it, and what they cost, when any says.
+// make it, and what they cost, when any says. Unpriced are the tasks among them whose cost is not known.
 type historyHead struct {
-	Day    string   `json:"day"`
-	Works  int      `json:"works"`
-	Alone  int      `json:"alone"`
-	Failed int      `json:"failed"`
-	Cost   *float64 `json:"cost_usd,omitempty"`
+	Day      string   `json:"day"`
+	Works    int      `json:"works"`
+	Alone    int      `json:"alone"`
+	Failed   int      `json:"failed"`
+	Cost     *float64 `json:"cost_usd,omitempty"`
+	Unpriced int      `json:"unpriced,omitempty"`
 }
 
 type historyDay struct {
 	historyHead
 	Rows []historyRow `json:"rows"`
+}
+
+// historyStrip is a task in the drawing of a day, from when it first started to when it ended, whenever its pull request
+// merged. One that goes past midnight is in each of its days, cut.
+type historyStrip struct {
+	Task    string `json:"task"`
+	Title   string `json:"title"`
+	Project string `json:"project,omitempty"`
+	// Repo is said only with no project.
+	Repo string `json:"repo,omitempty"`
+	Kind string `json:"kind"`
+	// From and To are minutes of the day, by the clock of the user's zone.
+	From int `json:"from"`
+	To   int `json:"to"`
+	// Before says it comes from the day before, and After that it goes on the day after.
+	Before bool `json:"before,omitempty"`
+	After  bool `json:"after,omitempty"`
+	// Day is the one it counts in, when it is another.
+	Day string `json:"day,omitempty"`
+	// Off says that what was asked for leaves it out.
+	Off bool `json:"off,omitempty"`
 }
 
 // historyRow is something that ended, or happened, in a day. Key tells it from any other.
@@ -315,34 +340,123 @@ func (s *Server) historyOf(ctx context.Context, a historyAsk) (historyView, erro
 			d.Rows = a.pick(d.Rows)
 			v.Days = append(v.Days, d)
 		}
-		return v, nil
+		v.Drawn, err = h.drawn(a, a.Day)
+		return v, err
 	}
 	first, err := h.first()
 	if err != nil {
 		return v, err
 	}
-	if !a.Before.IsZero() && a.Before.Before(end) {
+	var draw []time.Time
+	if a.Before.IsZero() {
+		for n := range historyBars {
+			draw = append(draw, end.AddDate(0, 0, n-historyBars))
+		}
+	} else if a.Before.Before(end) {
 		end = a.Before
 	}
+	if v.Days, v.Next, err = h.brought(a, recent, first, end); err != nil {
+		return v, err
+	}
+	for _, d := range v.Days {
+		// It is a date days wrote.
+		at, _ := time.Parse(time.DateOnly, d.Day)
+		if !slices.Contains(draw, at) {
+			draw = append(draw, at)
+		}
+	}
+	v.Drawn, err = h.drawn(a, draw...)
+	return v, err
+}
+
+// brought are the days a request asks for, before the date end and since first, and the one to ask for more from when there
+// are any. recent are those of the last two weeks, when they were read.
+func (h *historyReads) brought(a historyAsk, recent []historyDay, first, end time.Time) (out []historyDay, next string, err error) {
+	out = []historyDay{}
 	for ; startOf(end, h.loc).After(first); end = end.AddDate(0, 0, -historyBars) {
 		days := recent
 		if recent = nil; days == nil {
 			if days, err = h.days(end.AddDate(0, 0, -historyBars), end); err != nil {
-				return v, err
+				return nil, "", err
 			}
 		}
 		for _, d := range days {
 			if d.Rows = a.pick(d.Rows); len(d.Rows) == 0 {
 				continue
 			}
-			if len(v.Days) == a.Days {
-				v.Next = v.Days[a.Days-1].Day
-				return v, nil
+			if len(out) == a.Days {
+				return out, out[a.Days-1].Day, nil
 			}
-			v.Days = append(v.Days, d)
+			out = append(out, d)
 		}
 	}
-	return v, nil
+	return out, "", nil
+}
+
+// drawn are the tasks that ran in each of days, as far as they ended and the history has them. Those cancelled are only in
+// their filter, as in the days.
+func (h *historyReads) drawn(a historyAsk, days ...time.Time) (map[string][]historyStrip, error) {
+	if len(days) == 0 {
+		return nil, nil
+	}
+	from, to := slices.MinFunc(days, time.Time.Compare), slices.MaxFunc(days, time.Time.Compare)
+	tasks, err := h.Store.TasksRan(startOf(from, h.loc), startOf(to.AddDate(0, 0, 1), h.loc))
+	if err != nil {
+		return nil, err
+	}
+	rows, _, err := h.works(tasks, nil)
+	if err != nil {
+		return nil, err
+	}
+	byTask := map[string]historyRow{}
+	for _, r := range rows {
+		byTask[r.Task] = r
+	}
+	out := map[string][]historyStrip{}
+	for _, t := range tasks {
+		r, ends := byTask[t.ID]
+		if !ends || !h.here(r.Project) || r.Kind == historyCancelled && a.Filter != historyCancelled {
+			continue
+		}
+		start := firstStart(t)
+		for _, day := range days {
+			opens, closes := startOf(day, h.loc), startOf(day.AddDate(0, 0, 1), h.loc)
+			if !start.Before(closes) || t.Finished.Before(opens) {
+				continue
+			}
+			s := historyStrip{Task: t.ID, Title: r.Title, Project: r.Project, Kind: r.Kind, To: 24 * 60, Before: start.Before(opens), After: !t.Finished.Before(closes), Off: !a.wants(r)}
+			if s.Project == "" {
+				s.Repo = r.Repo
+			}
+			if !s.Before {
+				s.From = minuteOf(start, h.loc)
+			}
+			if !s.After {
+				// As the clocks go back, it may end at an earlier hour than it started.
+				s.To = max(s.From, minuteOf(t.Finished, h.loc))
+			}
+			if counts := dateOf(r.At, h.loc); !counts.Equal(day) {
+				s.Day = counts.Format(time.DateOnly)
+			}
+			name := day.Format(time.DateOnly)
+			out[name] = append(out[name], s)
+		}
+	}
+	return out, nil
+}
+
+// firstStart is when a task first started, or its last start when kamar did not keep the first.
+func firstStart(t store.Task) time.Time {
+	if t.FirstStarted.IsZero() {
+		return t.Started
+	}
+	return t.FirstStarted
+}
+
+// minuteOf is the minute of its day at is in, by the clock of loc.
+func minuteOf(at time.Time, loc *time.Location) int {
+	at = at.In(loc)
+	return at.Hour()*60 + at.Minute()
 }
 
 // first is when the first thing the history tells ended.
@@ -405,6 +519,9 @@ func (d *historyHead) add(rows []historyRow) {
 		}
 		if r.Kind == historyFailed {
 			d.Failed++
+		}
+		if r.Type == rowWork && r.Cost == nil {
+			d.Unpriced++
 		}
 		if r.Cost != nil {
 			sum := *r.Cost

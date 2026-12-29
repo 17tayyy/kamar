@@ -459,10 +459,7 @@ func (w *performanceWork) count() {
 
 // time says what a work took from when it was noted to production, and each of its stretches.
 func (w *performanceWork) time(t store.Task, noted, merged, shipped time.Time) {
-	start := t.FirstStarted
-	if start.IsZero() {
-		start = t.Started
-	}
+	start := firstStart(t)
 	worked := t.Worked
 	if worked == 0 && !start.IsZero() && t.Finished.After(start) {
 		// One that ended before kamar kept its time at work: its last run is what it knows.
