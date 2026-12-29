@@ -244,15 +244,17 @@ func titled(text string) string {
 }
 
 // whose says whether a text has the whole of one of the names of a project, and whether it names anything else: with only a
-// word of it, as Slack in "Slack notifier", it names something else.
+// word of it, as Slack in "Slack notifier", it names something else. Small words may be missing, also from a name written as
+// one word.
 func whose(text string, names []string) (own, other bool) {
 	bare := func(s string) []string { return words(strings.ToLower(smallWord.ReplaceAllString(s, " "))) }
 	said, of := bare(text), []string{}
 	for _, name := range names {
-		all := bare(name)
+		all, whole := bare(name), namesOf(name)
 		one := strings.Join(all, "")
-		if one != "" && (slices.Contains(said, one) || !slices.ContainsFunc(all, func(w string) bool { return !slices.Contains(said, w) })) {
-			own, of = true, append(append(of, all...), one)
+		if slices.Contains(said, whole[len(whole)-1]) || one != "" &&
+			(slices.Contains(said, one) || !slices.ContainsFunc(all, func(w string) bool { return !slices.Contains(said, w) })) {
+			own, of = true, append(append(of, whole...), one)
 		}
 	}
 	_, _, other = saidBy(strings.Join(said, " "), of)

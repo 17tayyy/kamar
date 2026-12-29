@@ -106,6 +106,7 @@ func TestTheLogoOfARepository(t *testing.T) {
 		"nor under its title":                   {map[string][]byte{"README.md": []byte("# Slack notifier\n\n![Slack](docs/icons/slack.svg)"), "docs/icons/slack.svg": []byte(shape), "public/favicon.ico": icon(t, 48, 48)}, "public/favicon.ico"},
 		"of its whole title":                    {map[string][]byte{"README.md": []byte("# The Slack notifier\n\n## Works with\n\n![Slack notifier](docs/logos/bell.svg)"), "docs/logos/bell.svg": []byte(shape), "public/favicon.ico": icon(t, 48, 48)}, "docs/logos/bell.svg"},
 		"of its title as one word":              {map[string][]byte{"README.md": []byte("# Slack notifier\n\n## Works with\n\n![](docs/logos/slacknotifier-dark.svg)"), "docs/logos/slacknotifier-dark.svg": []byte(shape)}, "docs/logos/slacknotifier-dark.svg"},
+		"with the small words of its title":     {map[string][]byte{"README.md": []byte("# The Shop\n\n<img src=\"assets/logo/theshop.svg\">\n\n## Install"), "assets/logo/theshop.svg": []byte(shape)}, "assets/logo/theshop.svg"},
 		"not that of its tests":                 {map[string][]byte{"testdata/logo.svg": []byte(shape), "node_modules/x/logo.svg": []byte(shape)}, ""},
 		"none":                                  {map[string][]byte{"main.go": []byte("package main")}, ""},
 	} {
@@ -122,6 +123,30 @@ func TestTheNameOfAProjectIsAlsoWrittenAsOneWord(t *testing.T) {
 	for file, want := range map[string]int{"myshop-logo.svg": 1, "my-shop-logo.svg": 1, "logo-shop.svg": 1, "bookshop-logo.svg": 0} {
 		if kind, _ := kindOf(file, of); kind != want {
 			t.Errorf("%s is %d", file, kind)
+		}
+	}
+}
+
+func TestAnImageIsOfTheProjectByItsWholeName(t *testing.T) {
+	for _, c := range []struct {
+		text, name string
+		own, other bool
+	}{
+		{"theshop", "the-shop", true, false},
+		{"the_shop", "the-shop", true, false},
+		{"The Shop's logo", "the-shop", true, false},
+		{"shop-dark", "The Shop", true, false},
+		{"houseofcards", "house-of-cards", true, false},
+		{"house-of-cards", "House of Cards", true, false},
+		{"housecards", "house-of-cards", true, false},
+		{"theproject", "the-project", true, false},
+		{"cards", "house-of-cards", false, true},
+		{"theshop docker", "the-shop", true, true},
+		{"logo", "the-shop", false, false},
+		{"", "", false, false},
+	} {
+		if own, other := whose(c.text, []string{c.name}); own != c.own || other != c.other {
+			t.Errorf("%q in %q: own %v, other %v", c.text, c.name, own, other)
 		}
 	}
 }
