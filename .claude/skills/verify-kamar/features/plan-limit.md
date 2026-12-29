@@ -26,10 +26,10 @@ Preconditions:
 
 - **Queue it.** `$V mcp add-limited add_task '{"repo":"demo","task":"Write double.txt [plan-limit]\n\nThe plan runs out halfway.","start":true}'`
   returns its id, `T` (add `"machine":"verify-worker"` and `--worker` to run it on the worker).
-- **It waits.** `$V browse plan-wait goto=/ "expect=[data-card=\"$T\"]::Waits for the plan until::20" sleep=400 shot=card "goto=/?work=$T" "wait=[data-work=\"$T\"]" sleep=400 shot=panel`;
+- **It waits.** `$V browse plan-wait goto=/board "expect=[data-card=\"$T\"]::Waits for the plan until::20" sleep=400 shot=card "goto=/?work=$T" "wait=[data-work=\"$T\"]" sleep=400 shot=panel`;
   `$V mcp plan-waiting get_task "{\"id\":\"$T\"}"` says `"state":"running"` and `plan_until`, and
   `$V api GET /api/status` (or `kamar status`) has the plan at 100 % of the five-hour window: nothing else starts.
-- **It goes on.** After the wait, `$V browse plan-done goto=/ "expect=[data-board-column=ended] [data-card=\"$T\"]::Done::120" sleep=400 shot=done`;
+- **It goes on.** After the wait, `$V browse plan-done goto=/board "expect=[data-board-column=ended] [data-card=\"$T\"]::Done::120" sleep=400 shot=done`;
   `$V cli plan-task -- kamar task $T` shows one round, approved. In `$RUN/agent/`, the run after the stopped one has
   `--resume` and `double-<worktree>` in its `args-<n>`, and `prompt-<n>.told` says the plan's usage limit stopped it.
 

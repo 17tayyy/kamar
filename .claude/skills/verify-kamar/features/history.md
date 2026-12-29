@@ -28,7 +28,7 @@ of the bars is pressed. «To release» asks with `filter=to_release&by=repo` and
 ## Driving it with verify-kamar
 
 Preconditions: `$V launch`, as in [the board](./board.md);
-`ON=("goto=/" "wait=[data-board]")` and `R=verify-kamar-seed/demo`. The seed has the release `v0.2.0`
+`ON=("goto=/" "wait=[data-inbox]")` and `R=verify-kamar-seed/demo`. The seed has the release `v0.2.0`
 with its notes, #9 and #10 waiting for the next one with four things left to do, a check that passed when run again, and the
 tasks `first_pass` and `minors`, of yesterday, and `failed` and `needs_human`, of today. `done` is not here: its pull request is
 open, so it is on the board. There is no page: publish one as a task, with
