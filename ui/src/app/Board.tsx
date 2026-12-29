@@ -9,7 +9,7 @@ import { cn } from "~/lib/utils";
 import { link } from "~/router";
 import { usePhone } from "~/work/phone";
 import { Card, keyOf, type Drag, type Setting } from "./BoardCard";
-import { BoardRow, hasRef } from "./BoardRow";
+import { BoardRow } from "./BoardRow";
 import { startIssue } from "./boardActions";
 import { focus, glide, iconButton, touchButton } from "./look";
 import { note, type Noting } from "./noting";
@@ -162,12 +162,14 @@ function Columns({ board, setting }: Whole) {
       setOver(false);
     },
   };
+  const all = columns.map((group) => ({ group, cards: shownIn(board, group) }));
+  const none = all.every(({ cards }) => !cards.length);
   return (
     <div
       className="flex min-h-0 flex-1 gap-1 overflow-x-auto overflow-y-hidden px-2.5 pt-1.5 phone:snap-x phone:snap-mandatory phone:scroll-px-4 phone:px-4 phone:[scrollbar-width:none]"
       data-board="columns"
     >
-      {columns.map((group) => {
+      {all.map(({ group, cards }) => {
         // One that goes after another is taken here too, to say why it does not start.
         const drop =
           dragged?.column === "ideas" && group === "issues"
@@ -176,12 +178,13 @@ function Columns({ board, setting }: Whole) {
               ? () => startIssue(dragged.card, setting.frame.projects)
               : undefined;
         const takes = !!drop;
-        const cards = shownIn(board, group);
         return (
           <section
             aria-label={nameOf(group)}
             className={cn(
-              "@container flex min-h-0 min-w-59 max-w-110 flex-1 flex-col rounded-app-main transition-colors duration-150 phone:min-w-[84vw] phone:snap-start",
+              "@container flex min-h-0 flex-col rounded-app-main transition-colors duration-150 phone:snap-start",
+              // An empty one leaves its room to those with cards.
+              cards.length || none ? "min-w-59 max-w-120.5 flex-1 phone:min-w-[84vw]" : "w-43 shrink-0 phone:w-[44vw]",
               takes && over && "bg-app-soft outline outline-app-line2 -outline-offset-1",
             )}
             data-board-column={group}
@@ -220,7 +223,7 @@ function ColumnBody({ board, cards, group, setting, drag }: Whole & { cards: Pla
   const { ref, shown, onScroll } = useGrowing(cards.length);
   return (
     <div
-      className="flex min-h-0 flex-1 flex-col gap-1.25 overflow-y-auto overscroll-y-contain px-1 pt-0.5 pb-6 text-app [scrollbar-width:none] phone:gap-2"
+      className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-y-contain px-1 pt-0.5 pb-6 text-app [scrollbar-width:none] phone:gap-2"
       data-scrolls={group}
       onScroll={onScroll}
       ref={ref}
@@ -293,7 +296,6 @@ function Listed({ board, setting }: Whole) {
   const shut = useStored(boardShutKey).split(",").filter(Boolean);
   const all = groups.map((group) => ({ group, cards: shownIn(board, group), open: !shut.includes(group) }));
   const { ref, shown, onScroll } = useGrowing(all.reduce((n, g) => n + (g.open ? g.cards.length : 0), 0));
-  const refs = all.some((g) => g.cards.some(hasRef));
   let left = shown;
   return (
     <div className="@container min-h-0 flex-1 overflow-y-auto pb-10 text-app phone:text-[15px]" data-board="list" onScroll={onScroll} ref={ref}>
@@ -333,7 +335,7 @@ function Listed({ board, setting }: Whole) {
               <div className="min-h-0 overflow-hidden">
                 {!cards.length && <p className="border-app-line border-b px-4.5 py-2 text-app-mut phone:px-4 phone:py-3">{t(`board.none.${group}`)}</p>}
                 {drawn.map((p) => (
-                  <BoardRow key={keyOf(p)} placed={p} refs={refs} setting={{ ...setting, first: setting.next.includes(p.card) }} />
+                  <BoardRow key={keyOf(p)} placed={p} setting={{ ...setting, first: setting.next.includes(p.card) }} />
                 ))}
                 <Yesterday n={yesterday} />
               </div>

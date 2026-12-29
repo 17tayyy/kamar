@@ -1,30 +1,36 @@
 import {
   BookOpen,
   Bot,
+  CalendarDays,
   Clock as ClockIcon,
   Cog,
   Eye,
   FilePenLine,
   FlaskConical,
   Globe,
+  Hourglass,
   Image as ImageIcon,
+  ListChecks,
+  ListTree,
   LoaderCircle,
   Pencil,
   Search,
   ShieldCheck,
   Terminal,
+  UserRound,
   Zap,
   type LucideIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { PlaceIcon, placeName } from "~/components/work/MachinePicker";
 import { useTick } from "~/lib/useTick";
-import { asks, type BoardCard, type BoardEnded, type BoardIdea, type BoardIssue, type BoardPull, type BoardWait, type BoardWork, type Placed } from "~/data/board";
+import { asks, type After, type BoardCard, type BoardEnded, type BoardIdea, type BoardIssue, type BoardPull, type BoardWait, type BoardWork, type Placed } from "~/data/board";
 import { locale, t, tn, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
+import type { Part } from "~/data/work";
 import { useAgentParts } from "~/work/agents";
 import { plain as unmarked } from "~/work/fold";
-import { at, clock, whyText } from "~/work/format";
+import { ago as agoText, at, clock, took, whyText } from "~/work/format";
 import { behind } from "./boardActions";
 import { toneOf } from "./labels";
 import { SourceMark, sourceOf } from "./SourceMark";
@@ -61,17 +67,40 @@ export function titleOf(p: Placed): string {
   return p.card.kind === "secret" ? t("board.secret", { name: p.card.secret || "" }) : unmarked(p.card.title);
 }
 
-export function Ref({ card }: { card: BoardCard & { pull?: BoardPull | string } }) {
-  const [, github] = /#(\d+)$/.exec(card.issue || "") || [];
-  if (card.issue)
-    return (
-      <span className={cn(bit, "min-w-0 tabular-nums")} data-ref={sourceOf(card.issue, card.issue_kind)}>
-        <SourceMark kind={sourceOf(card.issue, card.issue_kind)} />
-        {github ? "#" + github : card.issue}
-      </span>
-    );
-  const pull = typeof card.pull === "string" ? card.pull.split("#")[1] : card.pull?.number;
-  return pull ? <span className="shrink-0 tabular-nums">PR {pull}</span> : null;
+// Ref is the reference of an issue, never cut, with the mark of where it lives. On the board one of kamar's own goes bare:
+// it is already in kamar.
+export function Ref({ card, bare }: { card: Pick<BoardCard, "issue" | "issue_kind">; bare?: boolean }) {
+  if (!card.issue) return null;
+  const [, github] = /#(\d+)$/.exec(card.issue) || [];
+  const source = sourceOf(card.issue, card.issue_kind);
+  return (
+    <span className={cn(bit, "tabular-nums")} data-ref={source}>
+      {!(bare && source === "kamar") && <SourceMark kind={source} />}
+      {github ? "#" + github : card.issue}
+    </span>
+  );
+}
+
+// pullOf is the number of the pull request of a card.
+export function pullOf({ column, card }: Placed): string {
+  if (column === "ended") return card.pull?.split("#")[1] ?? "";
+  return column === "waiting" && card.pull ? String(card.pull.number) : "";
+}
+
+// Gist is what a card is about, in the lines it has room for.
+export function Gist({ children, className }: { children?: string; className?: string }) {
+  if (!children) return null;
+  return (
+    <p className={cn("line-clamp-3 wrap-anywhere text-app-mut text-app-sm leading-normal phone:text-app", className)} data-gist="">
+      {children}
+    </p>
+  );
+}
+
+// gistOf is what a card says under its title: of one that did not work out, why. kamar goes without a capital, also first.
+export function gistOf({ column, card }: Placed): string | undefined {
+  const why = column === "ended" && card.kind === "failed" ? whyText(card.why) : "";
+  return why && !why.startsWith("kamar") ? why[0].toLocaleUpperCase() + why.slice(1) : why || card.gist;
 }
 
 export const placeOf = (machine?: string) => (machine === "server" ? "" : machine || "");
@@ -106,6 +135,9 @@ export function Clock({ since }: { since?: string }) {
 
 const heights = ["h-1", "h-1.75", "h-2.5"];
 const ranks: Record<number, Key> = { 1: "own.priority.1", 2: "own.priority.2", 3: "own.priority.3", 4: "own.priority.4" };
+
+export const rankOf = ({ priority = 0, priority_label }: Pick<BoardIssue, "priority" | "priority_label">) =>
+  priority in ranks ? t(ranks[priority]) : priority_label || (priority ? String(priority) : "");
 
 export function Risk({ level }: { level: NonNullable<BoardPull["risk"]> }) {
   const n = { low: 1, medium: 2, high: 3 }[level];
@@ -167,7 +199,7 @@ export function Undefined({ issue }: { issue: BoardIssue }) {
 export function Priority({ issue }: { issue: Pick<BoardIssue, "priority" | "priority_label"> }) {
   if (!issue.priority) return null;
   const n = issue.priority <= 2 ? 3 : issue.priority === 3 ? 2 : 1;
-  const says = t("board.priority", { name: issue.priority in ranks ? t(ranks[issue.priority]) : issue.priority_label || String(issue.priority) });
+  const says = t("board.priority", { name: rankOf(issue) });
   return (
     <span aria-label={says} className="inline-flex h-2.75 shrink-0 items-end gap-0.5" role="img" title={says}>
       {heights.map((h, i) => (
@@ -196,15 +228,89 @@ export function Alone({ issue }: { issue: BoardIssue }) {
   );
 }
 
-export function StartsWhen({ issue }: { issue: BoardIssue }) {
-  if (issue.starts !== "after") return null;
+// Fact is one thing a card says of itself, which is cut only when it has a line of its own.
+function Fact({ icon: Icon, children, is }: { icon: LucideIcon; children: ReactNode; is: string }) {
   return (
-    <span className={cn(bit, "min-w-0 shrink")}>
-      <ClockIcon />
-      <span className="min-w-0 truncate">{t("board.after")}</span>
+    <span className={cn(bit, "min-w-0 max-w-full shrink")} data-fact={is}>
+      <Icon />
+      <span className="min-w-0 truncate">{children}</span>
     </span>
   );
 }
+
+// nameOf is what the user knows one of those by: never the id of a task.
+const nameOf = ({ title, issue }: After) => (title && unmarked(title)) || issue || "";
+
+// Behind is what an issue goes after.
+export function Behind({ issue: { after, starts } }: { issue: BoardIssue }) {
+  if (!after?.length && starts !== "after") return null;
+  const [first] = after ?? [];
+  const title = first && nameOf(first);
+  return (
+    <Fact icon={ClockIcon} is="after">
+      {!title ? t("board.after") : after!.length > 1 ? t("board.behindMany", { n: after!.length, title }) : t("board.behindOne", { title })}
+    </Fact>
+  );
+}
+
+// FactsOf is what else there is to know of an issue, each only if it is so.
+export function FactsOf({ issue }: { issue: BoardIssue }) {
+  const { points, parts, part_of, behind: later, files, by, opened, starts } = issue;
+  return (
+    <>
+      <Undefined issue={issue} />
+      {!!points && (
+        <Fact icon={ListChecks} is="points">
+          {tn("board.points", points)}
+        </Fact>
+      )}
+      {!!parts && (
+        <Fact icon={ListTree} is="parts">
+          {tn("board.parts", parts)}
+        </Fact>
+      )}
+      {part_of && (
+        <Fact icon={ListTree} is="part-of">
+          {t("board.partOf", { title: nameOf(part_of) })}
+        </Fact>
+      )}
+      {!!later && (
+        <Fact icon={Hourglass} is="behind">
+          {tn("board.waitFor", later)}
+        </Fact>
+      )}
+      {!!files && (
+        <Fact icon={ImageIcon} is="files">
+          {tn("own.filesOn", files)}
+        </Fact>
+      )}
+      {by && (
+        <Fact icon={UserRound} is="by">
+          {t("board.by", { who: by.split("@")[0] })}
+        </Fact>
+      )}
+      {opened && (
+        <Fact icon={CalendarDays} is="opened">
+          {t("board.opened", { ago: agoText(opened) })}
+        </Fact>
+      )}
+      {starts === "alone" && (
+        <Fact icon={Zap} is="alone">
+          {t("board.alone")}
+        </Fact>
+      )}
+    </>
+  );
+}
+
+// workedOf are what it took: its rounds, how long and how many files it changed. A round that did not work out was not the
+// first time it did.
+export const workedOf = ({ rounds, worked, files, kind }: BoardEnded) =>
+  [
+    rounds && (rounds === 1 && kind !== "failed" && kind !== "closed" ? t("board.firstTime") : tn("board.rounds", rounds)),
+    worked && worked >= 30 && took(worked),
+    files && tn("board.files", files),
+  ].filter((x): x is string => !!x);
 
 // hintOf is why a card is as it is. It goes on the whole card, since its link covers what is in it.
 export function hintOf(p: Placed): string | undefined {
@@ -251,19 +357,34 @@ const tools: Record<string, [LucideIcon, Key]> = {
 };
 const phaseIcons: Record<Phase, LucideIcon> = { setup: LoaderCircle, work: Cog, gates: FlaskConical, try: Terminal, review: ShieldCheck };
 
-// Doing is what a task does now: the last tool its agent used, from the events, or from the board until one comes. While
-// no agent works, as with the checks, it is its phase. With bare it has no icon, as beside that of its state.
-export function Doing({ work, className, bare }: { work: BoardWork; className?: string; bare?: boolean }) {
+const idleOf = (work: BoardWork) => (work.state === "stopping" ? t("board.stopping") : work.until ? t("board.planWait", { at: at(work.until) }) : "");
+
+// phaseText is where a task is, in words.
+export const phaseText = (work: BoardWork) => idleOf(work) || t(`board.doing.${work.phase || "setup"}`);
+
+// useLast is the last tool the agent of a task used, from the events, or from the board until one comes; none while no agent
+// works, as with the checks.
+function useLast(work: BoardWork): Part | undefined {
   const parts = useAgentParts(work.task || "");
+  return work.phase === "gates" ? undefined : (parts.findLast((p) => p.kind === "tool") ?? work.doing);
+}
+
+// LastTool is what its agent does, under where the task is.
+export function LastTool({ work, className }: { work: BoardWork; className?: string }) {
+  return useLast(work) && !idleOf(work) ? <Doing className={className} work={work} /> : null;
+}
+
+// Doing is what a task does now: the last tool its agent used, or else where it is.
+export function Doing({ work, className }: { work: BoardWork; className?: string }) {
+  const last = useLast(work);
   const phase = work.phase || "setup";
-  const last = phase === "gates" ? undefined : (parts.findLast((p) => p.kind === "tool") ?? work.doing);
   const [Icon, verb] = (last?.tool && tools[last.tool]) || [last ? Cog : phaseIcons[phase], undefined];
   const says = verb ? t(verb) : (last?.tool ?? t(`board.doing.${phase}`));
-  const idle = work.state === "stopping" ? t("board.stopping") : work.until ? t("board.planWait", { at: at(work.until) }) : "";
+  const idle = idleOf(work);
   return (
     <span className={cn("flex min-w-0 items-center overflow-hidden", className)} data-doing="">
       <span className="flex min-w-0 animate-app-up items-center gap-1.5 motion-reduce:animate-none" key={idle || says + (last?.detail || "")}>
-        {!bare && <Icon className="size-3 shrink-0 text-app-on" />}
+        <Icon className="size-3 shrink-0 text-app-on" />
         <span className="shrink-0">{idle || says}</span>
         {!idle && last?.detail && <span className="min-w-0 truncate font-mono text-app-mut">{last.detail}</span>}
       </span>
@@ -294,11 +415,22 @@ const colors: Record<BoardEnded["kind"], string> = {
   done: "text-app-green",
 };
 
-// EndedAs is how a work ended, or with doing what is being done about it.
+// EndedAs is how a work ended, in fewer words in a narrow card, or with doing what is being done about it.
 export function EndedAs({ kind, doing }: { kind: BoardEnded["kind"]; doing?: string }) {
-  if (doing) return <span className="min-w-0 truncate">{doing}</span>;
+  if (doing) return <span className="min-w-0 wrap-anywhere">{doing}</span>;
   const says: Key = kind === "closed" || kind === "merged" ? `board.${kind}` : `frame.state.${kind}`;
-  return <span className={cn("min-w-0 truncate font-medium", colors[kind])}>{t(says)}</span>;
+  return (
+    <span className={cn("min-w-0 truncate font-medium", colors[kind])} data-ended={kind}>
+      {kind === "merged" ? (
+        <>
+          <span className="@max-[280px]:hidden">{t(says)}</span>
+          <span className="hidden @max-[280px]:inline">{t("board.mergedShort")}</span>
+        </>
+      ) : (
+        t(says)
+      )}
+    </span>
+  );
 }
 
 const time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" });

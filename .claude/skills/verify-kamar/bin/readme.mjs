@@ -171,7 +171,6 @@ async function record(look, theme) {
   const to = async (state, sees) => {
     await page.clock.setFixedTime(state.time);
     app.tell(state);
-    // The list of a phone has no room for the steps.
     await page.locator(sees).first().waitFor({ state: "attached" });
     await page.waitForTimeout(1100);
     await settled(page);
@@ -193,7 +192,8 @@ async function record(look, theme) {
   await to(story.queued, running);
   await shoot(story.queued.ms);
   for (const step of story.made) {
-    await to(step, running + " [data-steps]");
+    // A row of a phone says what the agent does, and has no steps.
+    await to(step, `${running} ${phone ? "[data-doing]" : "[data-steps]"}`);
     await shoot(step.ms);
   }
   await card.locator("a").first().click();
