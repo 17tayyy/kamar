@@ -94,7 +94,7 @@ func TestATaskWhoseWorkerIsStoppedRoundAfterRoundGoesOnOnceARound(t *testing.T) 
 	}
 	d := cutDecisionOf(t, got)
 	if dos(d) != "go_on look cancel" || d.Recommended != 1 || d.Options[0].Say != CutGoOn || !strings.Contains(d.Options[0].Effect, "laptop") ||
-		!strings.HasPrefix(d.Context, stopped+". ") {
+		!strings.HasPrefix(d.Context, reason.Words(stopped, false, nil)+". ") {
 		t.Errorf("the decision of the task stopped twice in a round: %+v", d)
 	}
 	// The person has it go on there, and the laptop is stopped once more in that round: kamar has it go on again.
@@ -447,7 +447,7 @@ func TestATaskCutTwiceBeforeItsAgentStartedWaitsForAPerson(t *testing.T) {
 			t.Fatalf("%s before its agent started: %s %q %q %s", how, got.State, got.Error, got.Reply, got.Report)
 		}
 		// Its agent did nothing, so it says nothing of a new task: one with a planner goes on with it.
-		if d := cutDecisionOf(t, got); dos(d) != "look cancel" || !strings.HasPrefix(d.Context, why) || strings.Contains(d.Context, "new task") {
+		if d := cutDecisionOf(t, got); dos(d) != "look cancel" || !strings.HasPrefix(d.Context, reason.Words(why, false, nil)) || strings.Contains(d.Context, "new task") {
 			t.Errorf("%s before its agent started, it waits on %+v", how, d)
 		}
 		if by := repliesOf(t, s, task.ID); by != "kamar after running to round 1" {
@@ -610,7 +610,7 @@ func TestWhatACutTaskNeverHeardIsInTheDecisionOfASecondCut(t *testing.T) {
 }
 
 // Why a task was cut starts the context of its question in Spanish as a sentence does, with the names it may start with
-// as they are, and in English as it is kept.
+// as they are, and in English as kamar says it.
 func TestWhyATaskWasCutStartsASentence(t *testing.T) {
 	stopped, gone := reason.WorkerStopped.Text("name", "laptop"), reason.ComputerGoneSince.Text("name", "laptop", "at", "2026-12-27T03:00:00Z")
 	for _, tc := range []struct {
@@ -618,8 +618,8 @@ func TestWhyATaskWasCutStartsASentence(t *testing.T) {
 		es      bool
 		context string
 	}{
-		{stopped, true, "Se paró kamar worker en laptop"},
-		{stopped, false, "kamar worker was stopped on laptop"},
+		{stopped, true, "Se paró kamar en laptop"},
+		{stopped, false, "kamar was stopped on laptop"},
 		{gone, true, "laptop no responde desde 2026-12-27 03:00"},
 		{gone, false, "the computer running it"},
 		{"", true, "."},

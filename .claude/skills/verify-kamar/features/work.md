@@ -16,6 +16,10 @@ answer, `GET /api/work/…`. It opens the same beside [the pull requests](./pull
 - `work-code`: a change of thousands of lines, drawn in blocks as they come near. The seeded `big` has one.
 - `work-waits`: one that waits to start has its text, computer, start and what it goes behind changed in it, and is discarded.
 - `work-anew`: one that did not work out and whose agent cannot go on starts over as another work.
+- `work-why`: one that did not work out says what happened, what kamar recommends and what each button does, with the error
+  folded; [the inbox](./inbox.md) has how to see each kind.
+- `work-apart`: what the user asked after the merge, when its agent can no longer go on, opens written in the panel of an
+  issue, with `[data-deed=apart]`.
 - `work-viewer`: the pictures and videos of a round open over the page, one at a time: arrows, ← and →, «3 / 5» with the
   file's name, «Open the original», Esc or ✕; on a phone, sideways to pass, down to close and two fingers to zoom.
 - `work-terminal`: the same works, listed and one whole, with `kamar tasks` and `kamar task <id>`.

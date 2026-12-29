@@ -17,7 +17,7 @@ export const en = {
   "inbox.how.again": "Goes on",
   "inbox.how.approved": "Approved",
   "inbox.how.dropped": "Dropped",
-  "inbox.how.left": "Left as it is",
+  "inbox.how.left": "Taken off",
 };
 
 export const es: Record<keyof typeof en, string> = {
@@ -38,5 +38,5 @@ export const es: Record<keyof typeof en, string> = {
   "inbox.how.again": "Sigue",
   "inbox.how.approved": "Aprobado",
   "inbox.how.dropped": "Descartado",
-  "inbox.how.left": "Se queda así",
+  "inbox.how.left": "Quitado",
 };

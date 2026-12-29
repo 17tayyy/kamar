@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { draftOf, lasting, setDraft } from "~/data/drafts";
 import { boardHome, inboxHome } from "~/data/whole";
 import { typing } from "~/lib/shortcuts";
 import { path, query } from "~/router";
@@ -12,6 +13,19 @@ const listeners = new Set<(what: Writing) => void>();
 
 // note opens the panel to write one down.
 export const note = (what: Writing) => listeners.forEach((l) => l(what));
+
+// What is written in the panel of an idea stays on this device until kamar has it, also with the panel or the app closed.
+export const ideaText = lasting("note");
+export const ideaProject = lasting("note:project");
+
+// noteWith opens the panel with that already written, after what the user had there: for an issue in a project whose issues
+// kamar has, and for an idea in one of Linear's.
+export function noteWith(text: string, project: string, linear: boolean) {
+  const had = draftOf(ideaText).trim();
+  if (!had.includes(text)) setDraft(ideaText, [had, text].filter(Boolean).join("\n\n"));
+  if (project && !linear && !had) setDraft(ideaProject, project);
+  note(linear ? "idea" : "issue");
+}
 
 // overPanel is what opens over the panel, as the search and the menus do.
 export const overPanel = '[role="dialog"], [role="menu"], [data-pop]';

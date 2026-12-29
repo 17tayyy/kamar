@@ -238,8 +238,25 @@ plan is `timer`.
   "Dropped"... Only what a person settled: what kamar merges alone is in the history. A row opens it to be read again.
 - With nothing left it says "All caught up", over what was settled today.
 - The project chosen in the bar filters the list. The number in the bar is of all.
-- What did not work out has "Leave it as it is", «Dejarlo así», which takes it off the inbox and the board and leaves it in the
-  history. If its agent goes on and it ends so again, it is news.
+- What did not work out has "Take it off the inbox", «Quitar de la Bandeja», which takes it off the inbox and the board and
+  leaves it in the history. If its agent goes on and it ends so again, it is news.
+- The row of one says in a line what happened, and never the error of a program, which is folded in what opens.
+
+### What did not work out
+
+- A work whose pull request merged worked out, though a try of kamar's own after the merge came to nothing: it is in no
+  inbox, and the board, the history, Automatic and Performance count it as merged. Open, it says in one muted line that kamar
+  tried something more and that there is nothing to do. What the user asked after the merge and did not work out waits for
+  them, and says that the first part went in: "It went in, but not what you asked after". So does one whose merge may have
+  broken its base.
+- Open, it says in this order: what happened, in a sentence with none of kamar's own words such as worktree or verdict; "See
+  the error", folded, with what the program said as it came; what kamar recommends, in a sentence that names the main button of
+  the foot; and what each of its buttons does. What the reviewer sees or a point still to do is no error, and is read as it is.
+- Each reason of `internal/reason/reasons.json` has its advice, in `ui/src/app/short.ts`: a new one that is not there is
+  taken as a cut, with nothing to fix first. A disk that is full is known by its error, whatever the reason it comes with.
+- The main button is never to merge what did not work out: that is beside it, for the user to choose.
+- What was asked after the merge, when its agent can no longer go on, has "Ask for it apart", «Pedirlo aparte», which opens the
+  panel of an issue with it already written.
 
 ## The board
 
@@ -274,7 +291,8 @@ plan is `timer`.
   8 s, and that other one starts when the user says. One that started meanwhile is not stopped: it comes back and says so.
 - A work that did not work out has "Try again" where its agent can go on, and "Start over", «Empezar de nuevo», where it
   cannot: another work that asks the same, from scratch. The one before stays where it is. One the user stopped or
-  discarded, which is not on the board, has it in its panel. One whose pull request got in all the same does not.
+  discarded, which is not on the board, has it in its panel. One whose pull request got in does not: what went in is not
+  done again.
 - What is pressed or dropped changes at once. If kamar refuses it, it goes back to its place and a notice says why. An
   answer can be undone for 5 s.
 - A menu has only what can be done with that card. An issue behind another does not start: it stays and says which one.

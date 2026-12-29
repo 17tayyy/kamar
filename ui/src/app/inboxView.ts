@@ -3,8 +3,8 @@ import { inboxOf, ofProject, type Board, type BoardResolved, type Placed } from 
 import { inboxHome, pullWork, workAddress, workOf } from "~/data/whole";
 import { t, tn } from "~/i18n";
 import { plain as unmarked } from "~/work/fold";
-import { whyText } from "~/work/format";
 import { boardPlace, cardOf, type Around, type Beside } from "./beside";
+import { rowOf } from "./short";
 
 // What the user settled and kamar may still have as waiting, as a pull request until it is read again from GitHub. It is
 // out of the inbox at once, for as long as that takes: one that still waits after it is back.
@@ -84,7 +84,7 @@ export function whereOf(p: Placed): string {
 
 // moreOf is the line under the title of one in the inbox: what it is of, or what it needs.
 export function moreOf(p: Placed): string {
-  if (p.column === "ended") return whyText(p.card.why) || t("frame.state.failed");
+  if (p.column === "ended") return rowOf(p.card) || t("frame.state.failed");
   if (p.column !== "waiting") return "";
   const { kind, pull, decisions, more } = p.card;
   switch (kind) {

@@ -14,14 +14,16 @@ import { plain as unmarked } from "~/work/fold";
 import { turnText } from "~/work/pull";
 import { onGitHub, type Action, type Lacking } from "./boardActions";
 import { close, reopen, revert, type Sure, type Target } from "./land";
+import { askedAfter, isAfter } from "./short";
 
-export type Deed = "start" | "tell" | "stop" | "answer" | "secret" | "without" | "merge" | "hold" | "changes" | "publish" | "resume" | "anew" | "leave" | "drop";
+export type Deed = "start" | "tell" | "stop" | "answer" | "secret" | "without" | "merge" | "hold" | "changes" | "publish" | "resume" | "anew" | "apart" | "leave" | "drop";
 
 // asksOf is the question a task waits on: its agent's, or that of one of kamar's own stops.
 export const asksOf = (task?: TaskView): Decision | undefined => (task && (task.state === "waiting" || task.state === "needs_human") ? task.decision : undefined);
 
 // deedsOf are what can be done with a work as it stands, the main one first. One behind another does not start.
-export function deedsOf({ task, pull, auto, marked, own }: Work, behind = false): Deed[] {
+export function deedsOf(work: Work, behind = false): Deed[] {
+  const { task, pull, auto, marked, own, went_in } = work;
   const merge: Deed[] = pull?.state !== "open" && pull?.state !== "draft" ? [] : auto ? (pull.waits_turn ? ["merge", "hold"] : ["hold"]) : marked ? ["merge", "hold"] : ["merge"];
   const lacks: Deed[] = pull?.state !== "merged" && (task?.unopened || task?.unpushed) ? ["publish"] : [];
   // GitHub takes no review of one's own pull request.
@@ -43,11 +45,15 @@ export function deedsOf({ task, pull, auto, marked, own }: Work, behind = false)
     case "needs_human":
     case "not_done":
     case "failed":
-    case "cancelled":
-      if (asksOf(task)) return ["answer", ...lacks, ...merge];
-      if (task.can_go_on) return [...lacks, ...merge, "resume"];
+    case "cancelled": {
       // What got in is not done again, though its task did not end well.
-      return pull?.state === "merged" ? [] : [...lacks, ...merge, "anew"];
+      if (went_in) return [];
+      if (asksOf(task)) return ["answer", ...lacks, ...merge];
+      if (!task.can_go_on && pull?.state === "merged") return isAfter(work) && askedAfter(task) ? ["apart"] : [];
+      // To merge what did not work out is for the user to choose, and not what kamar would do.
+      const again: Deed = task.can_go_on ? "resume" : "anew";
+      return task.state === "cancelled" ? [...lacks, ...merge, again] : [...lacks, again, ...merge];
+    }
     default:
       return [];
   }

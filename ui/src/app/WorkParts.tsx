@@ -43,15 +43,17 @@ import { cn } from "~/lib/utils";
 import { link, useAddress } from "~/router";
 import { useAgentParts } from "~/work/agents";
 import { plain as unmarked } from "~/work/fold";
-import { severitySays, stopText, usd, whyText } from "~/work/format";
+import { severitySays, usd, whyText } from "~/work/format";
 import { reasonName } from "~/work/notes";
 import { pointed, sequence } from "~/work/viewer";
 import { Clock, Doing, Lines, phases, placeOf, Risk, Steps } from "./BoardBits";
 import { publishingSays } from "./boardActions";
 import { kindLook } from "./brainView";
+import { Whole } from "./KamarNotices";
 import { field, focus, prose, severityChip } from "./look";
+import { adviceOf, askedAfter, doesOf, isAfter, whyShort } from "./short";
 import { SourceMark, sourceOf } from "./SourceMark";
-import { choicesOf, chosen, drafting, inWords, nextOf, optionsOf, pending, undoneOf, unsettled, whyKey } from "./workActions";
+import { choicesOf, chosen, drafting, inWords, nextOf, optionsOf, pending, undoneOf, unsettled, whyKey, type Deed } from "./workActions";
 
 const tabNames = ["summary", "proofs", "rounds", "changes", "talk", "session"] as const;
 export type Tab = (typeof tabNames)[number];
@@ -330,15 +332,51 @@ function Now({ work, card, toSession }: { work: Work; card: BoardWork; toSession
   );
 }
 
-function Failed({ task, merged }: { task: TaskView; merged: boolean }) {
+// Short is a work that did not work out, or whose pull request kamar could not open: what happened in plain words, with the
+// error of a program folded, what kamar would do and what each button of the foot does.
+function Short({ work, deeds }: { work: Work; deeds: Deed[] }) {
+  const task = work.task!;
   const text = useDraft(task.id);
+  const why = whyShort(work);
+  const after = isAfter(work) && why.code !== "baseBroken" ? askedAfter(task) : "";
+  const does = task.publishing ? [] : doesOf(work, deeds);
+  const advice = task.publishing ? "" : adviceOf(work, deeds);
   return (
     <>
-      <div className={cn(box, "mb-3 px-3.5 py-3")} data-why="">
-        <div className="font-medium">{t("detail.why")}</div>
-        <Markdown className={cn(prose, "mt-1")} text={stopText(task) || whyText(task.why)} />
+      <div className={cn(box, "mb-3 px-3.5 py-3")} data-why={why.code ?? ""}>
+        <div className="font-medium">{why.title}</div>
+        <Markdown className={cn(prose, "mt-1")} text={why.says} />
+        {why.seen && <Markdown className={cn(prose, "mt-1.5 text-app-fg2")} text={why.seen} />}
+        {after && (
+          <div className="mt-2.5" data-asked="">
+            <div className="text-app-mut text-app-sm">{t("short.after.asked")}</div>
+            <Markdown className={cn(prose, "mt-0.5 border-app-line2 border-s-2 ps-2.5")} text={after} />
+          </div>
+        )}
+        {why.error && <Whole says={t("short.error")} text={why.error} />}
       </div>
-      {task.can_go_on ? (
+      {advice && (
+        <>
+          <H3>{t("short.advice")}</H3>
+          <p className="mb-3.5 wrap-anywhere" data-advice="">
+            {advice}
+          </p>
+        </>
+      )}
+      {does.length > 0 && (
+        <>
+          <H3>{t("short.does")}</H3>
+          <dl className="mb-3.5" data-does="">
+            {does.map((d) => (
+              <div className="mb-1.5" key={d.deed}>
+                <dt className="inline font-medium">{d.label}. </dt>
+                <dd className="inline text-app-fg2">{d.does}</dd>
+              </div>
+            ))}
+          </dl>
+        </>
+      )}
+      {deeds.includes("resume") && (
         <>
           <H3>{t("detail.resumeTitle")}</H3>
           <textarea
@@ -350,8 +388,6 @@ function Failed({ task, merged }: { task: TaskView; merged: boolean }) {
             value={text}
           />
         </>
-      ) : (
-        !merged && <p className="my-3 text-app-mut">{t("detail.cannot")}</p>
       )}
     </>
   );
@@ -559,6 +595,8 @@ function Before({ pull }: { pull: NonNullable<Work["pull"]> }) {
 
 interface SummaryProps {
   work: Work;
+  // deeds are what its foot can do with it.
+  deeds: Deed[];
   card: BoardWork;
   behind?: BoardIssue["after"];
   // todo is what it has to do, where it can be changed.
@@ -722,11 +760,12 @@ const noRoom = (task: { why_code?: string }) => ["computerNoRoom", "serverNoRoom
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1) + ".";
 
 // Summary is what matters of a work where it stands.
-export function Summary({ work, card, behind, todo, go, choose, settled }: SummaryProps) {
+export function Summary({ work, deeds, card, behind, todo, go, choose, settled }: SummaryProps) {
   const { task, pull, decisions } = work;
   const proved = last(task, (r) => r.proofs?.length);
   const seen = last(task, (r) => sequence(r.evidence).length);
   const asked = task && beyond(task);
+  const short = !work.went_in && !!task && (["needs_human", "not_done", "failed", "cancelled"].includes(task.state) || (task.state === "done" && !!task.unopened));
   const ran = task && ["done", "needs_human", "not_done", "failed", "cancelled"].includes(task.state);
   const says = pull?.brief?.summary || (!task && pull?.body) || (ran && !task.report && last(task, (r) => r.agent_said)?.agent_said);
   return (
@@ -737,14 +776,14 @@ export function Summary({ work, card, behind, todo, go, choose, settled }: Summa
           {noRoom(task) ? sentence(whyText(task.why)) : t("detail.queued")}
         </p>
       )}
-      {task?.unopened && task.state === "done" && (
-        <div className={cn(box, "mb-3 px-3.5 py-3")} data-why="">
-          <div className="font-medium">{t("detail.why")}</div>
-          <Markdown className={cn(prose, "mt-1")} text={whyText(task.why)} />
-        </div>
-      )}
       {(task?.unopened || task?.unpushed) && task.publishing && <Publishing machine={task.machine} />}
-      {task && ["needs_human", "not_done", "failed", "cancelled"].includes(task.state) && <Failed merged={pull?.state === "merged"} task={task} />}
+      {short && <Short deeds={deeds} work={work} />}
+      {task && work.went_in && (
+        <p className={cn(box, "mb-3.5 px-3.5 py-3 text-app-mut")} data-went-in="">
+          {t("short.tried")}
+        </p>
+      )}
+      {short && !pull?.brief?.summary && says && <H3>{t("short.said")}</H3>}
       {says && <Markdown className={prose} text={says} />}
       {pull && <Facts go={go} work={work} />}
       {task?.report && (

@@ -153,7 +153,9 @@ test("the inbox is what opens first, with all that waits for the user, the lates
   expect(row("w1").textContent).toContain("Waiting list");
   expect(row("w1").querySelector("time")!.textContent).toBe("24 min");
   expect(row("p1").textContent).toContain("PR 214 · ready to merge");
-  expect(row("e2").textContent).toContain("It reads 100 an hour");
+  // The error as it came is in what opens, and not here.
+  expect(row("e2").textContent).toContain("It stopped on an error");
+  expect(row("e2").textContent + row("e2").title).not.toContain("It reads 100 an hour");
   expect(all("[data-inbox] [data-kind]").map((r) => r.dataset.kind)).toEqual(["pull", "question", "proposal", "failed"]);
   expect(inBar("inbox")).toContain("4 things wait for you");
   expect($('[data-slot="inbox-summary"]')!.textContent).toBe("4 things wait for you");
@@ -352,4 +354,25 @@ test("how something was settled has its words in both languages", async () => {
   const { en, es } = await import("~/strings/inbox");
   const how: BoardResolved["how"][] = ["merged", "answered", "changes", "again", "approved", "dropped", "left"];
   for (const words of [en, es]) expect(how.every((h) => words[`inbox.how.${h}`])).toBe(true);
+});
+
+test("a row says in plain words why a work did not work out, and that the first part went in when it came after the merge", async () => {
+  const failed = (task: string, more: object) => ({ ...board.ended[1], task, title: "Work " + task, machine: "desk", ...more });
+  answers["/board"] = {
+    ...board,
+    waiting: [],
+    ended: [
+      failed("f1", { why: "the worktree is gone: stat /srv/x: no such file or directory", why_code: "worktreeGone", after_merge: true }),
+      failed("f2", { why: "the agent did not finish: write /srv/x: no space left on device", why_code: "agentFailed" }),
+      failed("f3", { why: "the computer running it, desk, stopped answering at 2026-12-20T10:00:00Z", why_code: "computerGoneSince" }),
+    ],
+  };
+  await open();
+  expect(row("f1").title).toBe("It went in, but not what you asked after");
+  expect(row("f2").title).toBe("The disk of desk filled up");
+  expect(row("f3").title).toMatch(/^desk has not answered since/);
+  for (const id of ["f1", "f2", "f3"]) {
+    expect(row(id).textContent).toContain(row(id).title);
+    expect(row(id).textContent).not.toContain("/srv/x");
+  }
 });

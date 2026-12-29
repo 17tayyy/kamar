@@ -16,7 +16,9 @@ export interface Standing {
 const phases = ["setup", "work", "gates", "try", "review"] as const;
 type Phase = (typeof phases)[number];
 
-export function taskStanding(task: Pick<TaskLine, "state" | "start" | "secret" | "phase" | "report_only" | "pr_state"> & { unopened?: boolean }): Standing {
+// taskStanding says how a task stands. went_in says that it went in with its pull request, however it ended.
+export function taskStanding(task: Pick<TaskLine, "state" | "start" | "secret" | "phase" | "report_only" | "pr_state"> & { unopened?: boolean }, went_in?: boolean): Standing {
+  if (went_in) return { state: "merged", place: "done" };
   switch (task.state) {
     case "backlog":
       return task.start === "ask" ? { state: "asks", place: "waiting" } : { state: "issue", place: "issues" };
