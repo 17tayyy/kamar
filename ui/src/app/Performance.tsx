@@ -313,7 +313,7 @@ export function PerformancePage({ data, frame }: { data: Performance; frame: Fra
                 <Tile data={data} key={m} m={m} now={now} />
               ))}
             </div>
-            {now.untouched.of > 0 && (
+            {(now.untouched.of > 0 || costs) && (
               <div className="mt-3 grid grid-cols-3 gap-3 phone:mt-2 phone:gap-2 @max-[860px]:grid-cols-1">
                 <div className={cn("@container min-w-0", costs ? "col-span-2 @max-[860px]:col-span-1" : "col-span-full")}>
                   <Steps data={data} />
