@@ -67,6 +67,14 @@ func (s *Store) TasksEnded(from, to time.Time, ids, urls []string) ([]Task, erro
 		scanLine, fromStamp(from), stamp(to.Add(margin)), jsonList(ids), jsonList(urls))
 }
 
+// TasksRan are the tasks that ended at from or after it and first started before to, the earliest first. One from before
+// kamar kept when each first started goes by its last start.
+func (s *Store) TasksRan(from, to time.Time) ([]Task, error) {
+	const first = `COALESCE(NULLIF(first_started_at, ''), started_at)`
+	return many(s.read, `SELECT `+lineColumns+` FROM tasks WHERE state IN `+endedStates+` AND finished_at >= ? AND started_at != '' AND `+first+` < ?
+		ORDER BY `+first+`, rowid`, scanLine, fromStamp(from), stamp(to))
+}
+
 // TasksNamed are the tasks of ids, as a list gives them.
 func (s *Store) TasksNamed(ids []string) ([]Task, error) {
 	return many(s.read, `SELECT `+lineColumns+` FROM tasks WHERE id IN (SELECT value FROM json_each(?))`, scanLine, jsonList(ids))

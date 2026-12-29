@@ -1044,3 +1044,117 @@ func TestMeasureHistory(t *testing.T) {
 	k.measured("/api/history")
 	k.measured("/api/board")
 }
+
+// drew writes a task that first started at from and ended at to.
+func (k *kit) drew(id string, state store.State, from, to time.Time, more map[string]any) {
+	k.t.Helper()
+	k.ended(id, state, to, more)
+	k.exec(`UPDATE tasks SET first_started_at = ? WHERE id = ?`, from.UTC().Format(time.RFC3339), id)
+}
+
+// strips are those of a day, each as its number, its minutes and what else it says.
+func strips(v historyView, day string) string {
+	var out []string
+	for _, s := range v.Drawn[day] {
+		said := []string{strings.TrimLeft(s.Task, "0"), fmt.Sprintf("%d-%d", s.From, s.To), s.Kind}
+		for _, one := range []struct {
+			name string
+			on   bool
+		}{{"before", s.Before}, {"after", s.After}, {"off", s.Off}, {s.Day, s.Day != ""}} {
+			if one.on {
+				said = append(said, one.name)
+			}
+		}
+		out = append(out, strings.Join(said, " "))
+	}
+	return strings.Join(out, ", ")
+}
+
+func TestADayIsDrawnWithTheTasksThatRanInIt(t *testing.T) {
+	k := setupHistory(t)
+	at := func(day, hour, minute int) time.Time { return time.Date(2026, 12, day, hour, minute, 0, 0, time.UTC) }
+	k.drew("00000001", store.Done, at(20, 9, 0), at(20, 9, 45), nil)
+	k.drew("00000002", store.Failed, at(20, 23, 10), at(21, 1, 30), nil)
+	// It went in two days after it ended, and counts then.
+	k.drew("00000003", store.Done, at(20, 10, 0), at(20, 11, 0), pr("acme/web", 3))
+	k.closed("acme/web", 3, "00000003", "kamar", "main", at(22, 8, 0))
+	// What is no task of kamar's, was cancelled or waits in an open pull request has none.
+	k.drew("00000004", store.Cancelled, at(20, 12, 0), at(20, 13, 0), nil)
+	k.closed("acme/web", 5, "", "ann", "main", at(20, 14, 0))
+	k.closed("acme/web", 6, "", "dependabot[bot]", "main", at(20, 14, 0))
+	k.page("page0001", "00000001", "", 1, at(20, 15, 0))
+	k.release("acme/api", "v1", at(20, 16, 0))
+	v := k.history("")
+	if got, want := strips(v, "2026-12-20"), "1 540-585 done, 3 600-660 production 2026-12-22, 2 1390-1440 failed after 2026-12-21"; got != want {
+		t.Errorf("the 20th is drawn with %q, not %q", got, want)
+	}
+	if got, want := strips(v, "2026-12-21"), "2 0-90 failed before"; got != want {
+		t.Errorf("the 21st is drawn with %q, not %q", got, want)
+	}
+	if _, any := v.Drawn["2026-12-22"]; any || len(v.Drawn) != 2 {
+		t.Errorf("a day none ran in is drawn: %+v", v.Drawn)
+	}
+	// It counts only in its own day.
+	if v.Bars[11].Works != 2 || v.Bars[12].Works != 1 || v.Bars[12].Failed != 1 || v.Bars[13].Works != 1 {
+		t.Errorf("the bars are %+v", v.Bars[11:])
+	}
+	// A filter says which ones it leaves out, and that of the cancelled has them too.
+	if got, want := strips(k.history("?filter=failed"), "2026-12-20"), "1 540-585 done off, 3 600-660 production off 2026-12-22, 2 1390-1440 failed after 2026-12-21"; got != want {
+		t.Errorf("with a filter the 20th is drawn with %q, not %q", got, want)
+	}
+	if got := strips(k.history("?filter=cancelled&q=number+4"), "2026-12-20"); !strings.Contains(got, "4 720-780 cancelled,") {
+		t.Errorf("among those cancelled the 20th is drawn with %q", got)
+	}
+	if got := strips(k.history("?project=web"), "2026-12-20"); got != "" {
+		t.Errorf("another project draws the 20th with %q", got)
+	}
+	if v := k.history("?filter=to_release&by=repo"); v.Drawn != nil {
+		t.Errorf("what waits for a release is drawn: %+v", v.Drawn)
+	}
+}
+
+func TestADayFromBeforeTheTwoWeeksIsDrawnToo(t *testing.T) {
+	k := setupHistory(t)
+	at := historyNow.AddDate(0, 0, -30)
+	k.drew("00000001", store.Done, at, at.Add(time.Hour), nil)
+	k.ended("00000002", store.Done, historyNow, nil)
+	// One from before kamar kept when each first started goes by its last start, a minute before it ended.
+	k.ended("00000003", store.Done, at.Add(3*time.Hour), nil)
+	for query, want := range map[string]string{
+		"":                              "1 720-780 done, 3 899-900 done",
+		"?before=2026-12-22":            "1 720-780 done, 3 899-900 done",
+		"?day=2026-11-22":               "1 720-780 done, 3 899-900 done",
+		"?day=2026-11-22&filter=failed": "1 720-780 done off, 3 899-900 done off",
+	} {
+		if got := strips(k.history(query), "2026-11-22"); got != want {
+			t.Errorf("%s: the day is drawn with %q, not %q", query, got, want)
+		}
+	}
+}
+
+func TestTheDrawingOfADayGoesByTheClockOfTheUser(t *testing.T) {
+	k := setupHistory(t)
+	if err := k.s.Config.Update(func(c *config.Config) error { c.Strange.Zone = "Europe/Madrid"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	k.at(time.Date(2026, 10, 26, 12, 0, 0, 0, time.UTC))
+	// The clocks go back at three on the 25th: the first started at 02:50 and ended at 02:10, twenty minutes later.
+	k.drew("00000001", store.Done, time.Date(2026, 10, 25, 0, 50, 0, 0, time.UTC), time.Date(2026, 10, 25, 1, 10, 0, 0, time.UTC), nil)
+	k.drew("00000002", store.Done, time.Date(2026, 10, 25, 17, 0, 0, 0, time.UTC), time.Date(2026, 10, 25, 23, 30, 0, 0, time.UTC), nil)
+	v := k.history("")
+	if got, want := strips(v, "2026-10-25"), "1 170-170 done, 2 1080-1440 done after 2026-10-26"; got != want {
+		t.Errorf("the 25th is drawn with %q, not %q", got, want)
+	}
+	if got, want := strips(v, "2026-10-26"), "2 0-30 done before"; got != want {
+		t.Errorf("the 26th is drawn with %q, not %q", got, want)
+	}
+}
+
+func TestADaySaysOfHowManyTasksTheCostIsNotKnown(t *testing.T) {
+	k := setupHistory(t)
+	k.busyDay()
+	// Two of the tasks say none, and the pull request of a person never costs kamar anything.
+	if v := k.history(""); v.Days[0].Unpriced != 2 || v.Bars[12].Unpriced != 2 {
+		t.Errorf("the day says %+v", v.Days[0].historyHead)
+	}
+}
