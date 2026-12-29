@@ -4,9 +4,7 @@ import { brainPath, brainMoved, notesMoved, servingMoved } from "~/work/notes";
 import { brainHome } from "./brainPage";
 import { historyAddress, releaseId } from "./history";
 import { settingsMoved } from "./settingsAt";
-import { setupAddress, workAddress } from "./whole";
-
-export const boardHome = "/";
+import { boardHome, inboxHome, itemOf, setupAddress, workAddress } from "./whole";
 
 // The addresses of kamar's first web whose page has another one, as old links still use them.
 const pagesMoved: Record<string, string> = {
@@ -46,14 +44,22 @@ export function waitAt(key: string): string | undefined {
   return repo && `/pulls/${repo}/${number}`;
 }
 
-// The views and the filters the page of before had at /, which the board has not.
+// The views and the filters the page of before had at /, which the inbox has not.
 const views = ["view", "type", "repo", "show", "open"];
 
-// boardMoved is where what the page of before had at / opens: the board has it all, but for what went in while nobody
-// looked, of the summary of the morning, and what an address opened.
-function boardMoved(page: string, search: string, hash: string): string | undefined {
+// ofBoard says whether a work that opened at / when the board was there still opens beside the board: an idea, an issue,
+// and what was in any column but that of what waits, which is the inbox now.
+function ofBoard(q: URLSearchParams): boolean {
+  const [work, column] = [q.get("work"), q.get("in")];
+  return !!work && (column ? column !== "waiting" : ["idea", "issue"].includes(itemOf(work)?.is ?? ""));
+}
+
+// homeMoved is where what other pages had at / opens: the inbox has it all, but for what is the board's, what went in while
+// nobody looked, of the summary of the morning, and what an address opened.
+function homeMoved(page: string, search: string, hash: string): string | undefined {
   const q = new URLSearchParams(search);
-  if (page === boardHome && !views.some((name) => q.has(name))) return undefined;
+  if (ofBoard(q)) return boardHome + "?" + search + hash;
+  if (page === inboxHome && !views.some((name) => q.has(name))) return undefined;
   if (q.get("view") === "alone") return historyAddress({}, { day: "yesterday" });
   const waited = q.get("open") && waitAt(q.get("open")!);
   if (waited) return waited;
@@ -61,7 +67,7 @@ function boardMoved(page: string, search: string, hash: string): string | undefi
     .split("&")
     .filter((p) => p && !views.includes(p.split("=")[0]))
     .join("&");
-  return boardHome + (left && "?" + left) + hash;
+  return inboxHome + (left && "?" + left) + hash;
 }
 
 // releaseMoved is where the page of a release opens, and that of the next one of a repository.
@@ -73,8 +79,8 @@ function releaseMoved(page: string): string {
 
 function step(address: string): string {
   const { page, search, hash } = parts(address);
-  if (["/", "/inbox", "/review"].includes(page)) return boardMoved(page, search, hash) ?? address;
-  if (/^\/chat(\/|$)/.test(page)) return boardHome;
+  if (["/", "/inbox", "/review"].includes(page)) return homeMoved(page, search, hash) ?? address;
+  if (/^\/chat(\/|$)/.test(page)) return inboxHome;
   if (page === "/pages") return historyAddress({ filter: "report" });
   if (page === "/releases" || page.startsWith("/releases/")) return releaseMoved(page);
   if (page === "/memory" || page.startsWith("/memory/")) return brainMoved(page, search);

@@ -14,7 +14,7 @@ import { plain as unmarked } from "~/work/fold";
 import type { Action, Lacking } from "./boardActions";
 import { close, reopen, revert, type Sure, type Target } from "./land";
 
-export type Deed = "start" | "tell" | "stop" | "answer" | "secret" | "without" | "merge" | "hold" | "changes" | "publish" | "resume" | "anew" | "drop";
+export type Deed = "start" | "tell" | "stop" | "answer" | "secret" | "without" | "merge" | "hold" | "changes" | "publish" | "resume" | "anew" | "leave" | "drop";
 
 // asksOf is the question a task waits on: its agent's, or that of one of kamar's own stops.
 export const asksOf = (task?: TaskView): Decision | undefined => (task && (task.state === "waiting" || task.state === "needs_human") ? task.decision : undefined);

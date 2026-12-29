@@ -44,7 +44,7 @@ goes in both places; a test holds the colors below to that file.
 | `app-chart` | `#7c4fe0` | `#8b6be8` | Bars and lines of a chart |
 | `app-chart-red` | `#e5484d` | `#e5484d` | What did not work out, in a chart |
 | `app-chart-green` | `#149a6b` | `#22a878` | What went well, in a chart |
-| `app-primary` | `#18181b` | `#f4f4f5` | The main button |
+| `app-primary` | `#18181b` | `#f4f4f5` | The main button, and the number of the inbox |
 | `app-primary-fg` | `#fff` | `#18181b` | Its text |
 | `app-veil` | `rgb(24 24 27 / 28%)` | `rgb(0 0 0 / 55%)` | Behind a window |
 | `app-mark` | `#e8743b` | `#e8743b` | The quarter of kamar's mark |
@@ -75,9 +75,9 @@ goes in both places; a test holds the colors below to that file.
 | `text-app-title` | 21 px, weight 650 | The title of a page at the top of a phone |
 | `text-app-project` | 20 px, weight 650 | The project at the top of a phone, where the board has it |
 
-The title of what is open beside a page is 18 px, weight 600, and 22 px when it takes the whole page, whatever it is: a
-work, an idea, an issue, a note, a scheduled task, a guard or a release. The heading of a group in a list is 13 px, weight
-600, with its number at 12 px in `app-mut`.
+The title of what is open beside a page is 18 px, weight 600, and 22 px when it takes the whole page, or is
+beside the inbox, whatever it is: a work, an idea, an issue, a note, a scheduled task, a guard or a release. The heading of a
+group in a list is 13 px, weight 600, with its number at 12 px in `app-mut`.
 
 The type is Inter. Names and headings weigh 500 or 600, the rest 400. Numbers that change are `tabular-nums`. A field is
 16 px on a phone, or the browser zooms into it.
@@ -129,11 +129,22 @@ header of the board.
 
 A list with nothing says so in a box with a dashed border of `app-line2`, in `app-mut`.
 
-Motion is short: 120 ms for what opens. What repeats says that something runs. With reduced motion, nothing moves.
+Motion says where a thing comes from and where it goes, and never makes the user wait: what is pressed is done at once, and
+moves meanwhile. It is one for the whole app, in `ui/src/app/look.ts` (`rise`, `enters`, `leaves`, `glide`, `aside`) over the
+animations of `ui/src/index.css`, all on the curve `ease-app`, which starts fast and settles:
+
+- A page, and what takes the place of something else, comes up 7 px as it appears, in 260 ms.
+- What opens beside a page comes from its side in 300 ms, and on a phone from the edge, over the page.
+- A row that leaves a list goes to the side as its room closes, in 260 ms, and one that comes back opens its own.
+- The gray under what is chosen, in the bar and in a pair of buttons, glides to the next one, and a group folds, in 280 ms.
+- From the list to the columns of the board and back, each card goes to its place there, in 340 ms, where the browser can.
+- A menu and a window open in 120 ms.
+
+What repeats says that something runs. With reduced motion, nothing moves.
 
 What is written or read beside the page opens in a panel at its right, `app-aside` wide, and its row in the bar stays
-marked. "Note an idea" goes to the board and opens there, and so does the "+" of Ideas and of Issues, each with its own. The panel takes its room from the page, but it covers a page of
-before, which has a panel of its own there. While it is open the page's own keys do nothing, wherever the focus is. On a
+marked. "Note an idea" goes to the board and opens there, and so does the "+" of Ideas and of Issues, each with its own.
+The panel takes its room from the page, but it covers a page of before, which has a panel of its own there. While it is open the page's own keys do nothing, wherever the focus is. On a
 phone it takes the whole screen, with an arrow to go back.
 
 ## State icons
@@ -165,28 +176,65 @@ A pull request the user opened, or one that undoes another, is to review too, an
 
 The five phases are Prepare, Build, Check, Try and Review: Preparar, Programar, Comprobar, Probar and Revisar.
 
-The other icons are Lucide's, 16 px in the bar and 20 px in the tabs of a phone. A page keeps its icon everywhere: Board
-`square-kanban`, PRs `git-pull-request`, History `history`, Automatic `repeat`, Brain `brain`, Performance `gauge`. The
+The other icons are Lucide's, 16 px in the bar and 20 px in the tabs of a phone. A page keeps its icon everywhere: Inbox
+`inbox`, Board `square-kanban`, PRs `git-pull-request`, History `history`, Automatic `repeat`, Brain `brain`, Performance `gauge`. The
 plan is `timer`. A project is its initial, in the soft color of its place in the list: violet, blue, green, amber and
 again.
 
+## The bar
+
+- The pages go in the order of the day: Inbox, Board, PRs, History, Automatic, Brain and Performance. Only the inbox has its
+  number in a box, `app-primary`: it is the only one that asks for something. The board says what runs, "5 running", and the
+  PRs how many are open, in `app-mut`.
+- Under the projects, "Right now" has what runs and what asks, of the project chosen, on every page: its state, its title and
+  since when. It opens where it is, on the board or in the inbox. With more than eight, the rest are "3 more". With nothing
+  under way it is not there.
+- On a phone the tabs are Inbox, Board, PRs, History and More.
+
+## The inbox
+
+- It is what kamar opens with, at `/`, and has all that waits for the user, whatever its kind and the day it is from: what a
+  work asks, a key it lacks, a pull request to merge, a proposal, a work scheduled to ask first and what did not work out.
+  The latest goes first. Nothing else in the app keeps that number.
+- A row has two lines: the project with the state on its corner, what is asked or the title, and under it what goes with it,
+  such as the work of the question, how the pull request stands, "PR 214 · ready to merge", or why it did not work out.
+  Never the same thing twice.
+- The list is 372 px wide and 310 px on a small window, and what is open takes the rest. Its text, at most 720 px wide,
+  starts where its top does, and with no data at its side it ends where its foot does. The first one is open from the start,
+  and `J` and `K` pass to the others. On a phone the list has the whole screen, and what is pressed comes over it.
+- What is settled leaves at once and the next one opens by itself. It can be undone for 5 s, and comes back with why when
+  kamar could not do it.
+- Under what waits, "Settled today" has what the user did today with it and how, in `app-mut`: "Merged", "Answered",
+  "Dropped"... Only what a person settled: what kamar merges alone is in the history. A row opens it to be read again.
+- With nothing left it says "All caught up", over what was settled today.
+- The project chosen in the bar filters the list. The number in the bar is of all.
+- What did not work out has "Leave it as it is", «Dejarlo así», which takes it off the inbox and the board and leaves it in the
+  history. If its agent goes on and it ends so again, it is news.
+
 ## The board
 
-- Five columns: Ideas, Issues, Running, Waits for you and Finished. Finished has what ended today, and what did not work
-  out until the user resumes it or drops it.
-- Each column is at least 230 px wide, so that the five fit beside the bar at 1440 px. On a smaller window they go sideways.
+- Four groups: Running, Issues, Ideas and Finished today. What waits for the user is in the inbox. A work that asks stays in
+  Running, first, with "Asks you", and leads to the inbox; what did not work out today is in Finished today too.
+- It is a list as it comes, and columns if the user says so at the right of the header: each device keeps its own. On a phone
+  it is one button. In columns they go as the work does: Ideas, Issues, Running and Finished today.
+- A row of the list is one line, 34 px high and 46 px on a phone. The states and the titles go one under the other down the
+  whole list, whatever the group: over 600 px, before them go the priority and the reference, and with no reference in the
+  whole list there is no room left for it. After the title, what its agent does or why it waits; at the right, the steps, the
+  lines, how it ended, the project and when.
+- The heading of a group stays at the top while its rows go by, and folds it with a press, which each device keeps. An empty
+  one says so in a line.
+- Up to 760 px wide a row leaves out what the agent is doing and its steps, and up to 600 px, as with a panel open on a small
+  window, all but its state, its title, "Asks you", its priority, its project and when.
+- Each column is at least 236 px wide, so that the four fit beside the bar at 1280 px. On a smaller window they go sideways,
+  and on a phone each takes most of the screen, with the edge of the next one in sight.
+- A card says no more than it needs: its project, its reference, its priority and when over the title, and under it its state
+  in words, its label or what its agent does with its steps. A row says the same as its card.
 - Ideas has what the user noted and is not work yet. Issues has kamar's own, those of GitHub and Linear with no work, and
   the work that has not started.
-- The cards of the five are the same, and a row of the list says the same as its card.
-- In the list, up to 760 px wide a row leaves out what the agent is doing, its round, its reference, its label and its
-  steps, and up to 600 px, as with a panel open on a small window, all but its icon, its title, its project and when. That a
-  pull request goes in on its own is said beside its title, and leaves with the rest.
-- An idea says where it came from, how long ago, its project if it has one and how many captures it has.
 - An issue has the mark of where it lives: kamar, GitHub or Linear. One of kamar's own that nobody has defined says "Not
-  defined" where the others say "Ready", and can start all the same.
+  defined", and can start all the same.
 - A label is in a border of `app-line`, with a dot whose color comes from its name: the same name has the same color
   everywhere.
-- A work that waits for two things, such as its review and its decisions, is one card that says both, and counts once.
 - An idea dragged to Issues becomes one, and an issue dragged to Running starts. What kamar cannot know, such as the
   project of an idea with none or the repository of a project with several, it asks in a window with the choices, and
   with only one there it does not ask.
@@ -200,25 +248,24 @@ again.
 - What is pressed or dropped changes at once. If kamar refuses it, it goes back to its place and a notice says why. An
   answer can be undone for 5 s.
 - A menu has only what can be done with that card. An issue behind another does not start: it stays and says which one.
-- A work whose pull request could not be opened, or whose branch could not be pushed, is in Finished among what did not work
-  out, whatever day it ended, with why and "Open the PR again" or "Push the branch again". Its menu has "Leave it like this",
-  which takes it off the board and not off the history, and "Go on" when it was the branch: with a key in it, it never goes
-  up. One a person has to look at for something else too keeps its "Try again" or "Start over" beside them. With its computer
-  off, it says that it will do it once that is on; with one that is no longer connected to kamar, once it connects. Only with
-  that computer on does it say that kamar is on it. When only the text of an open pull request could not be updated, it does
-  not count.
-- A pull request that goes in on its own waits for nobody: it is at the end of Waits for you, under "kamar goes on with
-  them", out of its number, and its menu takes it off. With a decision or a question of its work, it waits for that.
-- A long column draws more as the user goes down it, with no button.
-- On a phone each column takes the screen. It opens on Finished, with what waits for the user on top.
+- A work whose pull request could not be opened, or whose branch could not be pushed, is among what did not work out, whatever
+  day it ended, with why and "Open the PR again" or "Push the branch again". Its menu has "Go on" when it was the branch: with
+  a key in it, it never goes up. One a person has to look at for something else too keeps its "Try again" or "Start over"
+  beside them. With its computer off, it says that it will do it once that is on; with one that is no longer connected to
+  kamar, once it connects. Only with that computer on does it say that kamar is on it. When only the text of an open pull
+  request could not be updated, it does not count.
+- A pull request that goes in on its own waits for nobody: it is in Running, with "Goes in on its own once its checks end", and its menu
+  takes it off. With a decision or a question of its work, it waits for that in the inbox.
+- A long list draws more as the user goes down it, with no button.
 
 ## A work
 
 - A task and its pull request are one work, which opens at the right of the page the user is at, `app-aside` wide, with
   `?work=` and its id, or `owner/name/number` for someone else's pull request. The page gives it its list, its name and
-  its address: the board that of its column, and the pull requests all of theirs. `F` gives it the whole page; a phone always does.
+  its address: the inbox all that waits, the board that of its group, and the pull requests all of theirs. `F` gives it the
+  whole page, but in the inbox, where it already has the most of it; a phone always does.
   On the whole page its foot goes across, with its buttons at the end, whatever it is.
-  Its card is outlined in `app-fg` and its column comes into sight.
+  Its row or its card is marked, the card with an outline in `app-fg`, and comes into sight.
 - It is drawn whole from one answer. Its code and its session are asked for behind it, and so are the works beside it in
   its column, so that passing to them shows no wait.
 - Its tabs are Summary, Proofs, Rounds, Changes, Conversation and Session, and only those with something come out.
@@ -253,7 +300,8 @@ again.
   own still goes in once GitHub lets it: its row and its foot say when, and it can be merged now or taken off.
 - Merging asks first only when the risk is high or a check is red, and says which. When it cannot be, for its conflicts or
   a review GitHub asks for, it says why and leaves nothing half done.
-- "Review", over what waits, opens it one at a time on the whole page; what is decided gives way to the next.
+- "Review", over the pull requests that wait for the user's OK, opens them one at a time on the whole page; what is decided
+  gives way to the next, as in the inbox.
 - A line of code wraps. A long change is drawn in blocks as they come near.
 - One that waits to start is changed in its panel, as an issue of kamar's own is: what it has to do where it is read, and
   beside it its computer, how it starts and what it goes behind, works or issues of kamar's own. One that waits for the
@@ -711,7 +759,7 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
   again", "I have seen it" for a key, or "Resume" for the queue.
 - It never goes over the top of the window, whatever the foot holds under it: it scrolls inside. Of a long failure an alert
   says the start, and "See all of it" opens the rest as it came.
-- They are not work: they are neither in Waits for you nor in its number. Those of the guards and the error trackers are in
+- They are not work: they are neither in the inbox nor in its number. Those of the guards and the error trackers are in
   Automatic and in Connections.
 - A new sort of alert needs its words in `alertSays` and its place in `goesTo`: a test reads the sorts from the Go code.
 
@@ -765,8 +813,8 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
 `/` searches, `C` notes an idea and `Esc` closes what is open. `Ctrl K` also searches and `Ctrl ,` opens the settings.
 In the search, what comes later, as the issues of GitHub and Linear do, goes last: the chosen row does not move.
 
-With a work open, `J` and `K` pass to the next and the previous of its column, or of the list of the pull requests, the
-history, what is automatic, the brain or what cost the most, `F` gives it the whole page and back, and `1` to `4` pick an
+With a work open, `J` and `K` pass to the next and the previous of the inbox, of its group of the board, or of the list of the
+pull requests, the history, what is automatic, the brain or what cost the most, `F` gives it the whole page and back, and `1` to `4` pick an
 option of what its Summary asks. In a field, the first `Esc` leaves it.
 
 What is open over something else takes `Esc` for itself: a question or a list over the settings closes, and they stay.

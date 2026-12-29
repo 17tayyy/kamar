@@ -1,6 +1,10 @@
 // The words of the new app's frame.
 export const en = {
+  "frame.inbox": "Inbox",
   "frame.board": "Board",
+  "frame.now": "Right now",
+  "frame.nowMore": "{n} more",
+  "frame.nowMore.one": "1 more",
   "frame.pulls": "PRs",
   "frame.history": "History",
   "frame.auto": "Automatic",
@@ -90,7 +94,11 @@ export const en = {
 };
 
 export const es: Record<keyof typeof en, string> = {
+  "frame.inbox": "Bandeja",
   "frame.board": "Tablero",
+  "frame.now": "Ahora mismo",
+  "frame.nowMore": "{n} más",
+  "frame.nowMore.one": "1 más",
   "frame.pulls": "PRs",
   "frame.history": "Historial",
   "frame.auto": "Automático",

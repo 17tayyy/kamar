@@ -143,7 +143,7 @@ test("the tray notes an idea as the key c does, also from a desktop app of befor
     expect(panel()).toBeNull();
     await act(async () => hooks()[hook]!());
     await settle();
-    expect(location.pathname, hook).toBe("/");
+    expect(location.pathname, hook).toBe("/board");
     expect(panel(), hook).not.toBeNull();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   }

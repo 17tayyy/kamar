@@ -118,11 +118,10 @@ test("the new app calls it work, and in Spanish trabajo: a task is only a schedu
   expect(said("es", /\btareas?\b/i)).toEqual([]);
 });
 
-// The names the app of before gave its pages and its agent. In Spanish the tray of the system is a «bandeja» too, in
-// lower case.
+// The names the app of before gave its pages and its agent. The inbox is a page of this one too.
 const ofBefore = {
-  en: /\bInbox\b|\bthe inbox\b|\bStrange\b|(Trust|Factory) ›|Settings › (Repositories|Agents)|\bold (app|one)\b/,
-  es: /\bBandeja\b|\bla bandeja de kamar\b|\bStrange\b|(Confianza|Fábrica) ›|Ajustes › (Repositorios|Agentes)|\b(app|la) de antes\b/,
+  en: /\bStrange\b|(Trust|Factory) ›|Settings › (Repositories|Agents)|\bold (app|one)\b/,
+  es: /\bStrange\b|(Confianza|Fábrica) ›|Ajustes › (Repositorios|Agentes)|\b(app|la) de antes\b/,
 };
 
 test("nothing the new app shows names a page of the app of before", () => {
