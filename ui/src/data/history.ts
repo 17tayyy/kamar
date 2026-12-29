@@ -113,7 +113,7 @@ export const openDayOf = (address: string) => queryOf(address).get("on") || "";
 interface More {
   day?: string;
   work?: string;
-  // on is the day of what is open, when only that finds it and it is not the one chosen.
+  // on is the day of what is open, when only that finds it and it is not the one the address chooses.
   on?: string;
   // of is the release something was opened from, where closing it goes back.
   of?: string;

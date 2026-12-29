@@ -235,8 +235,8 @@ export function actionsOfRow(r: HistoryRow, day?: string): Action[] {
 // dayOfThing is the day of what only the history has, for its address to find it again.
 const dayOfThing = (r: HistoryRow, day?: string) => (r.type === "flaky" || r.type === "brain" ? (day ?? r.at.slice(0, 10)) : undefined);
 
-// onOf is the day the address of something says apart, when it needs one that is not the chosen.
-const onOf = (day: string | undefined, chosen: string) => (day && day !== chosen ? day : undefined);
+// onOf is the day the address of something says apart, when it needs one and it is not the one the address chooses.
+const onOf = (day: string | undefined, chosen: string) => (day !== chosen ? day : undefined);
 
 // useHistoryBeside is the history as the page something opens beside: J and K go through all the days brought, and one of a
 // day after the chosen, which is not in the page, chooses its own.
@@ -274,15 +274,15 @@ export function useHistoryBeside(data: History | undefined, { id, project, addre
     at: list[at] ?? (strip && { id, title: strip.title, project: strip.project, standing: standingOfKind(strip.kind), where: t(`history.kind.${strip.kind}`) }),
     list,
     review: [],
-    address: (p) => historyAddress(filter, { day: dayWith(p), work: p.id, on: onOf(p.day, dayWith(p) || chosen) }),
+    address: (p) => historyAddress(filter, { day: dayWith(p), work: p.id, on: onOf(p.day, dayWith(p)) }),
     closed: historyAddress(filter, { day, work: of }),
     seen: '[data-history] [data-row][aria-current="true"]',
   };
 }
 
 // openAt is where a row opens, with the filter and the day the page has.
-export const openAt = (address: string, r: HistoryRow, chosen: string, day?: string) =>
-  historyAddress(filterOf(address), { day: dayOf(address), work: idOf(r), on: onOf(dayOfThing(r, day), chosen) });
+export const openAt = (address: string, r: HistoryRow, day?: string) =>
+  historyAddress(filterOf(address), { day: dayOf(address), work: idOf(r), on: onOf(dayOfThing(r, day), dayOf(address)) });
 
 // useHold keeps what is being read where it is when something comes in above it, once the page was scrolled. It gives
 // what to run as it scrolls. of is what is drawn, and another one is not held to where the one before was.

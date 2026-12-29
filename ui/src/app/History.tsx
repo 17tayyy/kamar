@@ -106,8 +106,6 @@ export function eventOf(r: HistoryRow): { icon: LucideIcon; color: string; title
 interface RowProps {
   row: HistoryRow;
   day?: string;
-  // chosen is the day the page shows first.
-  chosen: string;
   frame: FrameData;
   // inside says it is one of the pull requests of a row of robots.
   inside?: boolean;
@@ -119,7 +117,7 @@ const When = ({ at }: { at: string }) => (
   </time>
 );
 
-function Row({ row: r, day, chosen, frame, inside }: RowProps) {
+function Row({ row: r, day, frame, inside }: RowProps) {
   const address = useAddress();
   const work = useQuery("work");
   const { unfolded } = useView();
@@ -140,7 +138,7 @@ function Row({ row: r, day, chosen, frame, inside }: RowProps) {
           <Facts frame={frame} r={r} />
           <When at={r.at} />
         </button>
-        {open && r.pulls!.map((p) => <Row chosen={chosen} day={day} frame={frame} inside key={p.key} row={p} />)}
+        {open && r.pulls!.map((p) => <Row day={day} frame={frame} inside key={p.key} row={p} />)}
       </>
     );
   }
@@ -152,7 +150,7 @@ function Row({ row: r, day, chosen, frame, inside }: RowProps) {
       className={cn(line, event ? "phone:min-h-11.5 phone:items-center" : "phone:min-h-13", inside && "ps-10 phone:ps-8", focus, "focus-visible:-outline-offset-2")}
       data-row={r.key}
       data-type={r.type}
-      {...link(openAt(address, r, chosen, day))}
+      {...link(openAt(address, r, day))}
       {...actions}
     >
       {event ? (
@@ -266,7 +264,7 @@ const None = ({ says }: { says: string }) => (
 );
 
 // Day is one before the one chosen. Its heading chooses it.
-function Day({ day: d, today, chosen, frame }: { day: HistoryDay; today: string; chosen: string; frame: FrameData }) {
+function Day({ day: d, today, frame }: { day: HistoryDay; today: string; frame: FrameData }) {
   return (
     <section data-day={d.day}>
       <h2 className={cn(heading, "p-0 phone:p-0")}>
@@ -286,7 +284,7 @@ function Day({ day: d, today, chosen, frame }: { day: HistoryDay; today: string;
         </button>
       </h2>
       {d.rows.map((r) => (
-        <Row chosen={chosen} day={d.day} frame={frame} key={r.key} row={r} />
+        <Row day={d.day} frame={frame} key={r.key} row={r} />
       ))}
     </section>
   );
@@ -313,7 +311,7 @@ function Chosen({ head: d, rows, strips, today, frame, none }: ChosenProps) {
         {strips.length > 0 && <Drawing day={d.day} frame={frame} strips={strips} today={today} />}
       </div>
       {rows?.map((r) => (
-        <Row chosen={d.day} day={d.day} frame={frame} key={r.key} row={r} />
+        <Row day={d.day} frame={frame} key={r.key} row={r} />
       ))}
       {rows && !rows.length && none && <None says={none} />}
     </section>
@@ -390,7 +388,7 @@ function Release({ release: r, frame }: { release: HistoryRelease; frame: FrameD
         </span>
       </h2>
       {r.rows.map((x) => (
-        <Row chosen="" frame={frame} key={x.key} row={x} />
+        <Row frame={frame} key={x.key} row={x} />
       ))}
       {r.todo.length > 0 && (
         <>
@@ -506,7 +504,7 @@ export function HistoryPage({ data, frame }: { data: History; frame: FrameData }
                 {t("prs.loading")}
               </p>
             )}
-            {reached && days.filter((d) => d.day < chosen).map((d) => <Day chosen={chosen} day={d} frame={frame} key={d.day} today={today} />)}
+            {reached && days.filter((d) => d.day < chosen).map((d) => <Day day={d} frame={frame} key={d.day} today={today} />)}
             {empty && !day && (narrowed || project ? <Nothing>{t("history.none")}</Nothing> : <Nothing hint={t("history.emptyHint")}>{t("history.empty")}</Nothing>)}
             {more && <Older asks={false} bringing={bringing} load={() => loadOlder(data, address, project)} n={days.length} />}
           </>
