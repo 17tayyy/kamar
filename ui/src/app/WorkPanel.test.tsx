@@ -348,6 +348,20 @@ test("a round says how much each finding matters in words, or as it comes when i
   expect(says).toEqual(["Blocker", "Major", "Minor", "nit"]);
 });
 
+test("a round says when its review read only what changed since an approval, and whether the trial of then stands", async () => {
+  const review = { approved: true, summary: "Only a test changed.", since: "1234567890" };
+  const kept = { ...round, number: 2, trial_stands: true, review };
+  answers["/work/w3"] = { task: { ...works.w3.task, rounds: [round, kept, { ...round, number: 3, tried: true, review }] } };
+  await open("/?work=w3");
+  await click($('[data-work-tab="rounds"]'));
+  const [third, second, first] = [...panel()!.querySelectorAll("section")].map((s) => s.textContent!);
+  expect(second).toContain("It read only what changed since 1234567, approved before");
+  expect(second).toContain("Not tried again: nothing that runs changed since 1234567, and its trial stands");
+  expect(third).toContain("It read only what changed since 1234567");
+  expect(third).not.toContain("Not tried again");
+  expect(first).not.toMatch(/It read only|Not tried again/);
+});
+
 test("a session says what kamar told the agent as kamar's, and what the user said as theirs", async () => {
   const told = "Kamar: the CI of your pull request #7 failed.";
   answers["/work/w3"] = { task: { ...works.w3.task, rounds: [round, { ...round, number: 2, kamar_said: told, user_said: "Mind the tests." }] } };

@@ -19,6 +19,7 @@ import (
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 // boardView is the board of kamar's app whole, by its columns, for one request to paint it. Each thing is in one column
@@ -177,11 +178,13 @@ type boardPull struct {
 	Risk string `json:"risk,omitempty"`
 	// Counts says it is one of those the number of the page of the pull requests has, unless it goes in on its own. Auto,
 	// Pending and Red are those of its line there.
-	Counts  bool        `json:"counts,omitempty"`
-	Auto    string      `json:"auto,omitempty"`
-	Pending bool        `json:"pending,omitempty"`
-	Red     bool        `json:"red,omitempty"`
-	Image   *boardImage `json:"image,omitempty"`
+	Counts  bool   `json:"counts,omitempty"`
+	Auto    string `json:"auto,omitempty"`
+	Pending bool   `json:"pending,omitempty"`
+	Red     bool   `json:"red,omitempty"`
+	// WaitsTurn is how it waits for its turn to catch up with its base, which is not for the user to do.
+	WaitsTurn *watch.Waiting `json:"waits_turn,omitempty"`
+	Image     *boardImage    `json:"image,omitempty"`
 }
 
 type boardImage struct {
@@ -638,7 +641,7 @@ func (b boardReads) waiting(all []store.Task) ([]boardWait, error) {
 		return nil, err
 	}
 	out := []boardWait{}
-	mine := slices.DeleteFunc(in.waits(), func(w wait) bool { return w.kind == waitTask })
+	mine := slices.DeleteFunc(append(in.waits(), in.turns()...), func(w wait) bool { return w.kind == waitTask })
 	for _, work := range in.byWork(mine) {
 		// A pull request is what its decisions are of.
 		first := work[0]
@@ -723,7 +726,8 @@ func (b boardReads) pull(c *boardWait, read pullRead) {
 	row, counts := b.prs.waits(p)
 	c.Title, c.Repo, c.Task, c.Since = p.Pull.Title, p.Repo, p.TaskID, moment(p.Pull.Created)
 	c.Pull = &boardPull{Pull: read.Pull, Number: p.Pull.Number, URL: p.Pull.URL, Author: p.Pull.Author, State: read.State, Additions: read.Additions,
-		Deletions: read.Deletions, HeadSHA: p.Pull.HeadSHA, Risk: riskOf(p), Counts: counts, Auto: row.Auto, Pending: row.Pending, Red: row.Red}
+		Deletions: read.Deletions, HeadSHA: p.Pull.HeadSHA, Risk: riskOf(p), Counts: counts, Auto: row.Auto, Pending: row.Pending, Red: row.Red,
+		WaitsTurn: read.WaitsTurn}
 	if t, ok := b.byID[p.TaskID]; ok {
 		c.Issue, c.IssueKind, c.Machine, c.Pull.Rounds = t.IssueRef(), t.IssueKind(), store.MachineKey(t.Machine), len(outlineOf(t).Rounds)
 		c.Pull.Image = b.image(t.ID, c.Pull.Rounds)

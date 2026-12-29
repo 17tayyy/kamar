@@ -706,24 +706,24 @@ test("what cannot be empty has again what it had, and nothing is sent", async ()
   expect(sent).toEqual([]);
 });
 
-test("a number that is not a whole one from 1 is as it was, with why, and nothing is sent", async () => {
-  const goes = (when: AutoSchedule["when"]) => ({ ...auto(), schedules: [{ ...weekly(), when }, hourly(), off()] });
-  const fields = [
-    ["/guards?open=g1", "At most", "3", "It makes from 1 to 20 pieces of work a day in each repository", auto()],
-    ["/guards?open=g3", "Waits", "3", "It waits from 1 to 90 days", auto()],
-    ["/schedules?open=s1", "Day of the month", "4", "The day of the month goes from 1 to 31", goes({ kind: "month", day: 4, at: "09:00" })],
-    ["/schedules?open=s1", "Every", "6", "It takes a whole number of hours or days, from 1", goes({ kind: "every", every: "6h" })],
-  ] as const;
-  for (const [address, label, had, why, page] of fields)
-    for (const bad of ["0", "2.5", "-3"]) {
-      answers["/auto"] = page;
-      await open(address);
-      expect(document.body.textContent).not.toContain(why);
-      await says(label, bad);
-      expect([label, bad, field(label).value]).toEqual([label, bad, had]);
-      expect(document.body.textContent).toContain(why);
-      expect($("[data-unsaved]")).toBeNull();
-    }
+const goes = (when: AutoSchedule["when"]) => ({ ...auto(), schedules: [{ ...weekly(), when }, hourly(), off()] });
+
+// A test for each field: each opens the page three times.
+test.each([
+  ["At most", "/guards?open=g1", "3", "It makes from 1 to 20 pieces of work a day in each repository", auto()],
+  ["Waits", "/guards?open=g3", "3", "It waits from 1 to 90 days", auto()],
+  ["Day of the month", "/schedules?open=s1", "4", "The day of the month goes from 1 to 31", goes({ kind: "month", day: 4, at: "09:00" })],
+  ["Every", "/schedules?open=s1", "6", "It takes a whole number of hours or days, from 1", goes({ kind: "every", every: "6h" })],
+])("a number of «%s» that is not a whole one from 1 is as it was, with why, and nothing is sent", async (label, address, had, why, page) => {
+  for (const bad of ["0", "2.5", "-3"]) {
+    answers["/auto"] = page;
+    await open(address);
+    expect(document.body.textContent).not.toContain(why);
+    await says(label, bad);
+    expect([label, bad, field(label).value]).toEqual([label, bad, had]);
+    expect(document.body.textContent).toContain(why);
+    expect($("[data-unsaved]")).toBeNull();
+  }
   expect(sent).toEqual([]);
 });
 

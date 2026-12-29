@@ -44,3 +44,27 @@ func TestWhatARoundWasToldIsOfWhoeverSaidIt(t *testing.T) {
 		}
 	}
 }
+
+func TestWhatARoundIsAskedLeavesOutThatItGoesOn(t *testing.T) {
+	base := reason.BaseConflicts.Text() + " #7, main, moved on.\n\nMerge it."
+	for name, tc := range map[string]struct {
+		told string
+		want []string
+	}{
+		"nothing":                          {"", nil},
+		"what kamar says":                  {base, []string{base}},
+		"cut":                              {ComputerBack, nil},
+		"paused":                           {PausedBack, nil},
+		"moved":                            {MovedOn, nil},
+		"cut before it heard it":           {ComputerBack + toldBefore + base, []string{base}},
+		"moved as it did it":               {MovedOn + toldBefore + base, []string{base}},
+		"moved after a cut":                {MovedOn + toldBefore + ComputerBack + toldBefore + base, []string{base}},
+		"moved, with more the user said":   {base + "\n\n" + MovedOn + "\n\nUse tabs.", []string{base, "Use tabs."}},
+		"the user, before it heard them":   {PausedBack + toldBefore + "Use tabs.", []string{"Use tabs."}},
+		"the user, who quotes kamar in it": {"It said «" + ComputerBack + "»", []string{"It said «" + ComputerBack + "»"}},
+	} {
+		if got := AskedIn(tc.told); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: got %q, not %q", name, got, tc.want)
+		}
+	}
+}

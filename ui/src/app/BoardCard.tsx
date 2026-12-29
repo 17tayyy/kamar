@@ -33,6 +33,7 @@ import { BoardMenu } from "./BoardMenu";
 import { focus } from "./look";
 import { ProjectMark } from "./ProjectMark";
 import { StateIcon } from "./StateIcon";
+import { goesInOf } from "./workActions";
 
 export interface Setting extends Around {
   // places are the projects in their order, which is their color.
@@ -211,13 +212,18 @@ function WorkFoot({ work }: { work: BoardWork }) {
   );
 }
 
-// WaitFoot is a work that asks the user, or a pull request that goes in on its own.
+// WaitFoot is a work that asks the user, or a pull request that goes in on its own or waits for its turn, which takes the
+// lines it needs to say behind which one.
 function WaitFoot({ wait }: { wait: BoardWait }) {
+  const turn = wait.pull?.waits_turn && goesInOf(wait.pull);
   return (
-    <div className={foot}>
-      <StateIcon standing={standingOf({ column: "waiting", card: wait })} />
+    <div className={cn(foot, turn && "items-start")}>
+      <span className="flex h-lh shrink-0 items-center">
+        <StateIcon standing={standingOf({ column: "waiting", card: wait })} />
+      </span>
       <Asks wait={wait} />
-      {wait.pull?.auto && <span className="min-w-0 truncate">{t("prs.waits")}</span>}
+      {wait.pull?.auto && !turn && <span className="min-w-0 truncate">{t("prs.waits")}</span>}
+      {turn && <span className="min-w-0 wrap-anywhere">{turn}</span>}
       <span className="flex-1" />
       {wait.pull && <Lines added={wait.pull.additions} taken={wait.pull.deletions} />}
     </div>

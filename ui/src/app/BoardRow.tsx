@@ -28,6 +28,7 @@ import { CardLink, cover, nameOf, type Setting, useIsOpen, workTitle } from "./B
 import { BoardMenu } from "./BoardMenu";
 import { ProjectMark } from "./ProjectMark";
 import { StateIcon } from "./StateIcon";
+import { goesInOf } from "./workActions";
 
 // facts are what a row says beside its title, whose room they never take: they leave a list made narrow by what is open beside it.
 const facts = "contents @max-[600px]:hidden";
@@ -42,6 +43,7 @@ export function BoardRow({ placed, setting, refs }: { placed: Placed; setting: S
   const actions = actionsOf(placed, setting);
   const isOpen = useIsOpen(placed);
   const running = placed.column === "working" && placed.card.state !== "queued" ? placed.card : undefined;
+  const turn = placed.column === "waiting" && placed.card.pull?.waits_turn && goesInOf(placed.card.pull);
   return (
     <article
       aria-current={isOpen || undefined}
@@ -76,9 +78,14 @@ export function BoardRow({ placed, setting, refs }: { placed: Placed; setting: S
             <Alone issue={placed.card} />
           </span>
         )}
-        {placed.column === "waiting" && placed.card.pull?.auto && (
+        {placed.column === "waiting" && placed.card.pull?.auto && !turn && (
           <span className="min-w-20 flex-1 truncate text-app-mut text-app-sm @max-[600px]:hidden" title={t("prs.waits")}>
             {t("prs.waits")}
+          </span>
+        )}
+        {turn && (
+          <span className="min-w-20 flex-1 truncate text-app-mut text-app-sm @max-[600px]:hidden" title={turn}>
+            {turn}
           </span>
         )}
       </span>

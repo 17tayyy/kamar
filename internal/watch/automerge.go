@@ -207,7 +207,8 @@ func Lacks(r config.Repo, p store.Pull, t store.Task, checked *Checked, base str
 	if len(last.Gates) == 0 || !gates.Passed(last.Gates) {
 		miss(MissGates, "")
 	}
-	// The round at the minor findings is not tried again: the evidence map of the round the reviewer approved stands.
+	// The round at the minor findings, and one that kept the trial of the approved change, are not tried again: the
+	// evidence map of the round the reviewer approved stands.
 	proven := rep.Proven()
 	if len(proven.Proofs) == 0 || len(proven.Unproven) > 0 || slices.ContainsFunc(proven.Proofs, func(pr factory.Proof) bool {
 		return pr.NotDone == "" && len(pr.Files) == 0

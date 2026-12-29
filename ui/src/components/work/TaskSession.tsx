@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { field, focus, mainButton, prose, severityChip, splitText } from "~/app/look";
-import { countText, unconfirmed } from "~/components/work/Findings";
+import { countText, sinceText, unconfirmed } from "~/components/work/Findings";
 import { Markdown } from "~/components/work/Markdown";
 import { act, onTasks } from "~/data/act";
 import { api, peek, useData, useEvents } from "~/data/api";
@@ -481,6 +481,7 @@ function Verdict({ review: r }: { review: NonNullable<Round["review"]> }) {
         {r.approved ? <ShieldCheck className="size-4 shrink-0 text-app-green" /> : <Undo2 className="size-4 shrink-0 text-app-amber" />}
         {r.approved ? t("tc.approved") : t("tc.changes")}
       </p>
+      {r.since && <p className="mt-0.5 text-app-mut text-app-sm">{sinceText(r)}</p>}
       {r.summary && <Markdown className={cn(prose, "mt-1.5")} text={r.summary} />}
       {!!r.findings?.length && (
         <ul aria-label={countText(r.findings)} className="mt-2.5 flex flex-col gap-2">

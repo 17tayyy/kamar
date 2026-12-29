@@ -7,6 +7,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/repos"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 // inboxReads is what the inbox reads of kamar to know what waits for the user, as its API gives it: the status, the
@@ -59,6 +60,8 @@ type pullRead struct {
 	State     string `json:"state"`
 	Additions int    `json:"additions"`
 	Deletions int    `json:"deletions"`
+	// WaitsTurn is set while kamar has yet to have its task bring it up to date with its base: it is not the user's.
+	WaitsTurn *watch.Waiting `json:"waits_turn"`
 	// task is the one that opened it, only for the board.
 	task string
 }
@@ -174,8 +177,24 @@ func (in inboxReads) waits() []wait {
 		}
 	}
 	for i, p := range in.Open {
-		if name, _, _ := strings.Cut(p.Pull, "#"); kept(name) {
-			add(waitPull, i, fmt.Sprintf("pull:%s:%d:%d:%s", p.Pull, p.Additions, p.Deletions, p.State))
+		if name, _, _ := strings.Cut(p.Pull, "#"); kept(name) && p.WaitsTurn == nil {
+			add(waitPull, i, p.key())
+		}
+	}
+	return out
+}
+
+func (p pullRead) key() string {
+	return fmt.Sprintf("pull:%s:%d:%d:%s", p.Pull, p.Additions, p.Deletions, p.State)
+}
+
+// turns are the pull requests that wait for their turn to catch up with their base, and not for the user: the board has
+// them under way.
+func (in inboxReads) turns() []wait {
+	var out []wait
+	for i, p := range in.Open {
+		if p.WaitsTurn != nil {
+			out = append(out, wait{p.key(), waitPull, i})
 		}
 	}
 	return out

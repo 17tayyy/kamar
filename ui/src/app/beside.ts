@@ -1,4 +1,4 @@
-import { asks, cardsOf, groups, ofProject, shownIn, type Board, type Column, type Group, type Placed } from "~/data/board";
+import { asks, cardsOf, goesIn, groups, ofProject, shownIn, type Board, type Column, type Group, type Placed } from "~/data/board";
 import type { AutoItem } from "~/data/auto";
 import type { FrameData } from "~/data/frame";
 import type { HistoryRow } from "~/data/history";
@@ -75,12 +75,15 @@ export function cardOf(board: Board | undefined, id: string, column?: string): P
   return undefined;
 }
 
+// columnOf is where the user sees a card on the board: a pull request that waits for nobody is under way.
+const columnOf = (p: Placed): Column => (p.column === "waiting" && goesIn(p.card) ? "working" : p.column);
+
 export const boardPlace = (placed: Placed, all: Board, frame: FrameData): Place => ({
   id: workOf(placed)!,
   title: titleOf(placed),
   project: placed.card.project,
   standing: standingOf(placed),
-  where: t(`board.${placed.column}`),
+  where: t(`board.${columnOf(placed)}`),
   actions: () => actionsOf(placed, { frame, first: all.issues[0] === placed.card || all.ideas[0] === placed.card }),
   placed,
 });

@@ -229,10 +229,11 @@ export function actionsOf(p: Placed, { frame, first }: Around): Action[] {
   else if (unfinished?.can_go_on && line) out.push({ does: "again", label: "board.menu.again", run: () => tryAgain(line.id, line.task) });
   if (unfinished && !unfinished.can_go_on && line) out.push({ does: "anew", label: "board.menu.anew", run: () => duplicateTask(line, true) });
   if (p.column === "waiting" && p.card.kind === "pull" && p.card.pull) {
-    const { pull, head_sha: sha, risk, auto, pending, red } = p.card.pull;
+    const { pull, head_sha: sha, risk, auto, pending, red, waits_turn: turn } = p.card.pull;
     const { title } = p.card;
+    if (!auto || turn)
+      out.push({ does: "merge", label: auto ? "prs.turn.next" : "detail.merge", run: () => landFrom({ pull, title, sha, high: risk === "high", unsure: red, pending, turn }) });
     if (auto) out.push({ does: "hold", label: "prs.hold", run: () => hold({ pull, title }) });
-    else out.push({ does: "merge", label: "detail.merge", run: () => landFrom({ pull, title, sha, high: risk === "high", unsure: red, pending }) });
   }
   if (line && computers > 1 && movable(line) && line.state !== "done") out.push({ does: "move", label: "board.menu.move", run: () => moveTask(line) });
   if (to) out.push({ does: "link", label: "board.menu.link", run: () => copyAddress(to) });

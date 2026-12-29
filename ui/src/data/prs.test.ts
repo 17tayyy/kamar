@@ -45,6 +45,19 @@ test("a pull request left to go in on its own waits for nobody, unless its work 
   }
 });
 
+test("a pull request that waits for its turn waits for nobody, whatever the user does with it", async () => {
+  const waits = (w: BoardWait): BoardWait => ({ ...w, pull: { ...w.pull!, waits_turn: { base: "main", behind: 7 } } });
+  expect([alone, decided, auto(alone)].map((w) => goesIn(waits(w)))).toEqual([true, false, true]);
+  for (const [on, what] of [
+    [alone, "waits"],
+    [auto(alone), "held"],
+    [alone, "merged"],
+  ] as const) {
+    vi.resetModules();
+    expect((await after(waits(on), what)).waiting).toBe(4);
+  }
+});
+
 test("a pull request that merges leaves with its decisions, and what its task asks stays", async () => {
   for (const [on, waiting, cards] of [
     [alone, 3, []],
