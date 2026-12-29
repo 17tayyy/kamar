@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/notifier"
@@ -76,6 +77,33 @@ func startWorker(ctx context.Context, out io.Writer) {
 		fmt.Fprintln(out, "kamar: this is WSL, which Windows turns off soon after its last window closes, and kamar worker with it: "+
 			"to keep both on, choose Use this computer for work in Settings, Computers of kamar's app for Windows"+as)
 	}
+}
+
+// stopServiceWorker stops the kamar worker that the service of this computer runs, before this computer joins again: the
+// server drops its connection then, and only until then takes from it that its tasks are cut, to go on here. The service
+// starts it again by itself, as startWorker does sooner.
+func stopServiceWorker(ctx context.Context) {
+	s, running := readWorkerState()
+	if !running || !serviceRuns(ctx, s.PID) {
+		return
+	}
+	if endWorker(s.PID) != nil {
+		return
+	}
+	for end := time.Now().Add(40 * time.Second); time.Now().Before(end) && ctx.Err() == nil; time.Sleep(100 * time.Millisecond) {
+		if now, running := readWorkerState(); !running || now.PID != s.PID {
+			return
+		}
+	}
+}
+
+// endWorker asks the kamar worker of pid to stop, as its service manager does.
+var endWorker = func(pid int) error {
+	p, err := os.FindProcess(pid)
+	if err != nil {
+		return err
+	}
+	return p.Signal(syscall.SIGTERM)
 }
 
 // workerUpWait is how long a kamar worker that just started has to say that it runs.

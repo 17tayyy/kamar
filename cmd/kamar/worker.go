@@ -503,6 +503,7 @@ func newWorkerJoinCmd() *cobra.Command {
 			}
 			out := cmd.OutOrStdout()
 			wc := workerConfig{Server: server, Slots: 1, AccessID: os.Getenv("KAMAR_ACCESS_ID"), AccessSecret: os.Getenv("KAMAR_ACCESS_SECRET")}
+			stopServiceWorker(cmd.Context())
 			ctx, cancel := context.WithTimeout(cmd.Context(), time.Minute)
 			defer cancel()
 			got, err := wc.client().Join(ctx, args[1])

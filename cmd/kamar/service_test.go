@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -41,6 +42,14 @@ func newJoinWorld(t *testing.T) *joinWorld {
 	t.Setenv("KAMAR_DATA", filepath.Join(w.home, "data"))
 	t.Setenv("KAMAR_ACCESS_ID", "")
 	t.Setenv("PATH", w.bin)
+	end := endWorker
+	t.Cleanup(func() { endWorker = end })
+	endWorker = func(pid int) error {
+		if pid == os.Getpid() {
+			return errors.New("the test stands for this kamar worker")
+		}
+		return end(pid)
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/join/code/config" {
 			http.NotFound(rw, r)
@@ -159,6 +168,36 @@ func TestJoiningInWSLSaysThatWindowsTurnsItOff(t *testing.T) {
 		t.Errorf("joining says %q", out)
 	} else if !strings.Contains(out, "choose "+string(button[1])+" in Settings, Computers of kamar's app for Windows, with the name laptop\n") {
 		t.Errorf("the app's button is %q, and joining says %q", button[1], out)
+	}
+}
+
+// The server drops the connection of the kamar worker that runs as this computer joins again: that its tasks are cut, to
+// go on here, it has to say before.
+func TestJoiningAgainStopsTheKamarWorkerOfTheServiceBeforeItsConnectionGoes(t *testing.T) {
+	w := newJoinWorld(t)
+	old := exec.Command("/bin/sleep", "60")
+	if err := old.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan struct{})
+	go func() { _ = old.Wait(); close(ended) }()
+	t.Cleanup(func() { _ = old.Process.Kill() })
+	w.starts(w.unit(), fmt.Sprint(old.Process.Pid), fmt.Sprintf(`printf '{"pid":%d}' >"$HOME/.local/state/kamar/worker.json"`, os.Getpid()))
+	if err := (workerState{PID: old.Process.Pid, Tasks: []string{"a"}}).save(); err != nil {
+		t.Fatal(err)
+	}
+	joins := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+		select {
+		case <-ended:
+		default:
+			t.Error("it runs still as the server drops its connection")
+		}
+		json.NewEncoder(rw).Encode(map[string]string{"machine": "laptop", "token": "kamar_t"})
+	}))
+	defer joins.Close()
+	w.server = joins.URL
+	if out := w.join(); !strings.Contains(out, "kamar worker runs now") {
+		t.Errorf("joining says %q", out)
 	}
 }
 
