@@ -808,15 +808,56 @@ test("coming in by the address of a note, the graph is laid out for all of the r
   vi.restoreAllMocks();
 });
 
-test("on a medium window with the graph hidden, a type that is off can be turned on again over the folders", async () => {
+test("a note given the whole page leaves the graph as it was, where the user was looking, for when it is back", async () => {
+  const last = drawn();
+  calm = true;
+  // A wide room, which has no size while the page is hidden.
+  let hidden = false;
+  const seen = (size: number) => () => (hidden ? 0 : size);
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(seen(1488));
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(seen(600));
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(seen(288));
+  vi.spyOn(HTMLCanvasElement.prototype, "getBoundingClientRect").mockImplementation(() => ({ left: 100, top: 50, width: seen(400)(), height: seen(600)() }) as DOMRect);
+  let resized = () => {};
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(hear: () => void) {
+        resized = hear;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  await open("/brain?work=note:" + limit.path);
+  await settle(60);
+  await pointer("pointerdown", 20, 20);
+  await pointer("pointermove", 80, 50);
+  await pointer("pointerup", 80, 50);
+  const [was, shows] = [[...last.dots], last.shows];
+  expect(was).toHaveLength(5);
+  for (hidden of [true, false]) {
+    await act(async () => resized());
+    await settle(60);
+  }
+  expect(last.dots).toEqual(was);
+  expect(last.shows - shows).toBeLessThan(2);
+  vi.restoreAllMocks();
+});
+
+test("on a medium window with the graph hidden, the types are over the folders and turn them on and off", async () => {
   medium = true;
   await open();
-  await click($('[data-brain-kind="pitfall"]'));
+  expect($("[data-vault-side] [data-brain-kind]")).toBeNull();
   await click(rowOf(coupons));
   expect(graph()).toBe("hidden");
   await click($('[data-vault-side] [data-brain-kind="pitfall"]'));
+  expect(rowOf(limit)).toBeNull();
+  await click($('[data-vault-side] [data-brain-kind="pitfall"]'));
   expect(rowOf(limit)).not.toBeNull();
-  expect($("[data-brain-kind]")).toBeNull();
+  // With the graph over the note, they are in the graph.
+  await click($("[data-graph-button]"));
+  expect([$("[data-vault-side] [data-brain-kind]"), $("[data-graph] [data-brain-kind]") !== null]).toEqual([null, true]);
 });
 
 test("on a medium window the graph goes behind a button while a note is open", async () => {

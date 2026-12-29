@@ -474,16 +474,17 @@ again.
 
 - The four go over the graph, at the bottom left, each with its icon, its color and its name, and how many there are under the
   pointer. Pressed, one goes out of the folders, of the lists and of the graph, and is dimmed; pressed again it is back. With
-  all of them out, all are back. While the graph is not seen they go under the search, each with its number: always on a
-  phone, and in a window with no room for the three once one is off.
+  all of them out, all are back. While the graph is not seen, on a phone or in a window with no room for the three, they go
+  under the search, each with its number.
 - At the top right of the graph, together and one under another, are nearer, farther and fit, with `plus`, `minus` and `maximize`. Fit sees
-  all of the graph in the room it has, also with a note open.
+  all of the graph in the room it has, also with a note open, and goes on so until another note opens. The graph steps aside from them only as much as
+  it takes for them to cover no note, and no name goes under them.
 
 - In the graph each note is a point of the color of its type, larger the more links it has. The notes that link most among
   themselves make a group, and each group has a place of its own with clear room around it: with 1,500 notes it still reads as
   a map of subjects, never as a ball. The links inside a group are drawn whole and those between groups at 30 %. The graph
   takes the shape of all the room the folders leave, also when it is first drawn beside a note, and is laid out anew when the
-  window takes another shape. Those with no links, which are almost half, are smaller and at 34 %,
+  window takes another shape. While a note has the whole page it stays as it was. Those with no links, which are almost half, are smaller and at 34 %,
   spread evenly around the groups, near those of their folder and with clear room up to each group, never in a ring.
 - The most linked note of each group, of those that show, says its name, under its point or over it, where it hides fewer others. The rest say it
   where it hides none, more of them the nearer it is looked at and the more room there is. No name is over another nor cut

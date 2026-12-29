@@ -538,8 +538,8 @@ export function BrainPage({ data, frame }: { data: BrainData | BrainVault; frame
             <Words q={ask.q} />
             <LookedAt ask={ask} />
           </div>
-          {/* The graph has them. Where it is not seen, they are here on a phone, and elsewhere once one is off. */}
-          {hidden && !none && says && (phone || ask.only) && <Kinds ask={ask} of={says.kinds} />}
+          {/* The graph has them. Where it is not seen, they are here. */}
+          {hidden && !none && says && <Kinds ask={ask} of={says.kinds} />}
           {!project && (list || !!ask.about) && !!(vault ?? says)?.cards.length && <Where ask={ask} cards={(vault ?? says)!.cards} />}
           {!!own?.about?.length && (
             <p className="flex items-center gap-2 px-1 text-app-mut text-app-sm" data-own="">

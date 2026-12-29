@@ -30,20 +30,30 @@ export function BrainGraph({ vault, only, about, found, open, openNote, children
   const [over, setOver] = useState(-1);
   const phone = usePhone();
   const foot = useRef<HTMLDivElement>(null);
-  // It is laid out for all the room the folders leave, also beside a note, so that it is right once the note closes.
+  const zoom = useRef<HTMLDivElement>(null);
+  // It is laid out for all the room the folders leave, also beside a note, so that it is right once the note closes. While a
+  // note has the whole page there is no room to read, and it stays as it was.
+  const shape = useRef(1);
   const wide = () => {
     const side = canvas.current!.closest<HTMLElement>("[data-graph-side]");
     const room = side?.offsetParent ?? side?.parentElement;
     const folders = phone ? 0 : (room?.querySelector<HTMLElement>("[data-vault-side]")?.offsetWidth ?? 0);
-    return shapeOf((room?.clientWidth ?? 0) - folders, (room?.clientHeight ?? 0) - (foot.current?.offsetHeight ?? 0));
+    return (shape.current = shapeOf((room?.clientWidth ?? 0) - folders, (room?.clientHeight ?? 0) - (foot.current?.offsetHeight ?? 0), shape.current));
+  };
+  // measure tells the view the room it has and what is over it.
+  const measure = () => {
+    const [now, over] = [view.current!, zoom.current!];
+    now.low = foot.current?.offsetHeight ?? 0;
+    now.corner = { w: canvas.current!.offsetWidth - over.offsetLeft, h: over.offsetTop + over.offsetHeight };
+    now.measure();
   };
   // turned counts the times the room took another shape.
   const [turned, setTurned] = useState(0);
   const resized = useRef(() => {});
   resized.current = () => {
+    if (!canvas.current!.getBoundingClientRect().width) return;
     const now = view.current!;
-    now.low = foot.current?.offsetHeight ?? 0;
-    now.measure();
+    measure();
     now.fit();
     if (!now.suits(wide())) setTurned((n) => n + 1);
   };
@@ -81,18 +91,18 @@ export function BrainGraph({ vault, only, about, found, open, openNote, children
   }, []);
   useEffect(() => {
     const now = view.current!;
-    now.low = foot.current?.offsetHeight ?? 0;
     now.set(look);
-    now.measure();
+    measure();
     now.show(laidOf(notes, vault.links, wide()));
   }, [look, notes, vault.links, turned]);
   // Another note, or none, moves what is looked at: from where it was to the note, in the room there is now.
-  const aimed = useRef(at);
+  const opened = notes[at]?.path;
+  const aimed = useRef(opened);
   useEffect(() => {
-    if (aimed.current === at) return;
-    aimed.current = at;
+    if (aimed.current === opened) return;
+    aimed.current = opened;
     view.current!.aim();
-  }, [at]);
+  }, [opened]);
 
   const held = useRef(new Map<number, { x: number; y: number }>());
   const moved = useRef(0);
@@ -155,7 +165,7 @@ export function BrainGraph({ vault, only, about, found, open, openNote, children
         title={notes[over]?.title}
       />
       {!look.n && <p className="absolute inset-x-6 top-1/2 text-center text-app-mut">{t("knows.graph.none")}</p>}
-      <div className="absolute end-3 top-3 flex flex-col rounded-app-row border border-app-line bg-app-card" data-graph-zoom="">
+      <div className="absolute end-3 top-3 flex flex-col rounded-app-row border border-app-line bg-app-card" data-graph-zoom="" ref={zoom}>
         {buttons.map(({ icon: Icon, name, press }) => (
           <button aria-label={name} className={cn(iconButton, "phone:size-app-touch", focus)} key={name} onClick={press} title={name} type="button">
             <Icon aria-hidden="true" />

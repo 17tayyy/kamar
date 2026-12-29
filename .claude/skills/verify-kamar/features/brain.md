@@ -88,7 +88,7 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
 - The handles: `[data-vault-side]`, the folders with what is over and under them, and `[data-brain]`, what scrolls in it;
   `[data-brain-search]`, a field, and `[data-brain-count]`; `[data-folder=me|<project>|other]`, with its button, which has `aria-expanded`; `[data-own]` with
   a project in the bar that a map says the subjects of, which the seed lacks; `[data-brain-kind=pitfall|decision|preference|how]`, each on or off by `aria-pressed`, over the graph
-  or, where it is not seen, under the search on a phone, and elsewhere once one is off;
+  or, where it is not seen, under the search;
   `[data-about=all|<folder>]`, a button in a list or a search, with `[data-about-choice=<the same>]`; `[data-brain-health]`; `[data-graph-side=whole|beside|hidden]`, with
   `[data-graph=<how many notes it draws>]`, its `canvas[data-graph-ready]`, `[data-graph-open="<path>"]`, `[data-graph-found=<n>]` and `[data-graph-all]`; `[data-graph-button]`; `[data-found]` in a search and
   `[data-archived]` with its button; in what has changed, `[data-group="<day>"]`; `[data-row="<path>"]`; `[data-empty]`; `[data-panel=work][data-work="note:<path>"]`, with
@@ -119,7 +119,9 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
   its main note named, no name is over another or cut by the edge, and those with no links make no ring.
 - **The room of the graph.** At `1440x900`, `"goto=/brain?work=note:<path>" "wait=[data-graph-side=beside] canvas[data-graph-ready]" "click=[data-graph-all]"
   "wait=[data-graph-side=whole]" sleep=900 shot=whole`: it fills the room as when coming in by `/brain`, and is not a tall column. The buttons
-  are in `[data-graph-zoom]`, at the top right, and the types over its foot; one whose main notes are off still names its groups.
+  are in `[data-graph-zoom]`, at the top right, over no note once it is all seen and never over a name, and the types over its foot;
+  one whose main notes are off still names its groups. With a note open, `"click=[data-graph-zoom] button >> nth=2"` sees it all, also
+  after `"click=[data-graph] [data-brain-kind=how]"`, and dragged, `press=f` twice leaves it where it was.
 - **How it stands.** `"click=[data-brain-health]" "wait=[data-brain-health-page]"`, with `[data-sound]`, its `[data-value]`,
   `[data-checked]` and `[data-failed]`; `[data-fixed] [data-row="<path>"]`; `[data-librarian]`, its `[data-when]`,
   `[data-run=<when>]` and `[data-undo]`; `[data-skill=<name>]` and `[data-skill-text]`. `"click=[data-check]"`, then leave with

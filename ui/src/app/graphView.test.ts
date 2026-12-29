@@ -302,3 +302,71 @@ test("all of the graph is seen with a note open when asked, over what covers its
   expect(view.under(300, 300, 1)).toBe(0);
   view.end();
 });
+
+test("a type that goes, with the whole graph looked at and a note open, does not take the look back to the note", () => {
+  vi.useFakeTimers();
+  const { canvas } = drawing(600, 600);
+  const view = new GraphView(
+    canvas,
+    () => true,
+    () => {},
+  );
+  view.measure();
+  const four: GraphNote[] = ["p", "q", "r", "s"].map((path) => ({ path, name: path, title: path, kind: "pitfall" }));
+  const links: [number, number][] = [0, 1, 2].map((i) => [i, i + 1]);
+  const laid = laidOf(four, links);
+  laid.layout.settle();
+  [-400, 0, 400, 800].forEach((at, i) => (laid.layout.x[i] = laid.layout.y[i] = at));
+  const show = (open: number, shows = (_: number) => true) => {
+    view.set({ shows, open });
+    view.show(laidOf(four, links));
+    vi.runAllTimers();
+    return view.under(300, 300, 1);
+  };
+  expect(show(0)).toBe(0);
+  view.aim(true, true);
+  // Of the three that are left, the second is in the middle.
+  expect(show(0, (i) => i !== 3)).toBe(1);
+  // Another note that opens is looked at, and with it a type that goes changes nothing.
+  expect(show(2)).toBe(2);
+  expect(show(2, (i) => i !== 3)).toBe(2);
+  view.end();
+});
+
+test.each([
+  [390, 680, 58, 144],
+  [950, 840, 42, 96],
+])("in %i by %i px the buttons at the corner cover no name and, with all of the graph seen, no note", (width, height, w, h) => {
+  vi.useFakeTimers();
+  const drawnAt: { left: number; right: number; y: number }[] = [];
+  let dots: { x: number; y: number }[] = [];
+  const { canvas } = drawing(width, height);
+  const pen: Record<string, unknown> = {
+    clearRect: () => ([drawnAt.length, dots] = [0, []]),
+    measureText: (s: string) => ({ width: s.length * 6 }),
+    fillText: (s: string, x: number, y: number) => drawnAt.push({ left: x - s.length * 3, right: x + s.length * 3, y }),
+    arc: (x: number, y: number) => dots.push({ x, y }),
+  };
+  canvas.getContext = (() => new Proxy(pen, { get: (all, what: string) => all[what] ?? (() => {}), set: () => true })) as never;
+  const view = new GraphView(
+    canvas,
+    () => true,
+    () => {},
+  );
+  [view.low, view.corner] = [100, { w, h }];
+  view.measure();
+  const laid = laidOf(many, ties, shapeOf(width, height - 100));
+  laid.layout.settle();
+  view.show(laid);
+  vi.runAllTimers();
+  view.draw(true);
+  const covered = () => [dots.filter((d) => d.x > width - w && d.y < h).length, drawnAt.filter((n) => n.right > width - w && n.y < h && n.y > -14).length];
+  expect([dots.length, drawnAt.length > 10]).toEqual([1300, true]);
+  expect(covered()).toEqual([0, 0]);
+  // Dragged, the notes go under them, and the names do not.
+  view.pan(120, -160);
+  view.draw(true);
+  expect(covered()[0]).toBeGreaterThan(0);
+  expect(covered()[1]).toBe(0);
+  view.end();
+});

@@ -41,8 +41,9 @@ let last: Laid | undefined;
 // alike says whether what is laid out for a room of one shape goes well in one of the other.
 const alike = (a: number, b: number) => Math.abs(Math.log(a / b)) < 0.3;
 
-// shapeOf is how many times wider than high a room is, within what a graph can take the shape of.
-export const shapeOf = (w: number, h: number) => (w > 0 && h > 0 ? Math.min(1.8, Math.max(0.55, w / h)) : 1);
+// shapeOf is how many times wider than high a room is, within what a graph can take the shape of. One that is hidden has no
+// size, and keeps the shape it had.
+export const shapeOf = (w: number, h: number, was = 1) => (w > 0 && h > 0 ? Math.min(1.8, Math.max(0.55, w / h)) : was);
 
 // laidOf lays the notes out for a room this many times wider than high, all of them anew in one of another shape.
 export function laidOf(notes: GraphNote[], links: [number, number][], wide = 1): Laid {
@@ -85,9 +86,12 @@ export class GraphView {
   // heads are the notes that name their group, the most linked of those that show, and ranked the order names are said in.
   heads = new Set<number>();
   private ranked: number[] = [];
-  // all says that it looks at the whole graph, and low how much of the room is covered at its foot.
+  // all says that it looks at the whole graph, and of the note that was open then.
   private all = true;
+  private of?: string;
+  // low is how much of the room is covered at its foot, and corner what its buttons cover at the top right.
   low = 0;
+  corner = { w: 0, h: 0 };
   // shown says it has drawn a graph: one that changes while it is laid out is still the first.
   private shown = false;
   // touched says the user moved it, and it stays where they left it.
@@ -130,7 +134,8 @@ export class GraphView {
       const first = !this.shown;
       this.shown = true;
       if (first) this.ready();
-      if (!this.touched) this.aim(!first);
+      // With the same note open it goes on looking at what it did.
+      if (!this.touched) this.aim(!first, this.of === this.opened() ? this.all : undefined);
       this.draw();
     };
     go();
@@ -141,6 +146,8 @@ export class GraphView {
     this.rank();
     this.draw();
   }
+
+  private opened = () => this.laid?.notes[this.look.open]?.path;
 
   private rank() {
     const { most, layout } = this.laid ?? { most: [] };
@@ -177,8 +184,8 @@ export class GraphView {
   // aim looks at the open note with those linked to it or, with none open or when asked, at all of the graph.
   aim(glides = true, all = this.look.open < 0) {
     this.touched = false;
-    this.all = all;
-    const { laid, box } = this;
+    [this.all, this.of] = [all, this.opened()];
+    const { laid, box, corner } = this;
     if (!laid?.done || !box.w) return;
     const { x, y } = laid.layout;
     const open = this.look.open;
@@ -190,13 +197,17 @@ export class GraphView {
       to = { x: x[open], y: y[open], k: Math.min(2, Math.max(0.8, Math.min(box.w, box.h) / 2 / (far + 46))) };
     } else {
       let [l, t, r, b] = [Infinity, Infinity, -Infinity, -Infinity];
-      for (let i = 0; i < laid.notes.length; i++) {
-        if (!this.look.shows(i)) continue;
-        [l, r, t, b] = [Math.min(l, x[i]), Math.max(r, x[i]), Math.min(t, y[i]), Math.max(b, y[i])];
-      }
+      const shown = laid.notes.flatMap((_, i) => (this.look.shows(i) ? [i] : []));
+      for (const i of shown) [l, r, t, b] = [Math.min(l, x[i]), Math.max(r, x[i]), Math.min(t, y[i]), Math.max(b, y[i])];
       if (l > r) return;
-      const k = Math.max(least, Math.min(1.7, (box.w - 48) / (r - l + 30), (box.h - this.low - 48) / (b - t + 30)));
-      to = { x: (l + r) / 2, y: (t + b) / 2 + this.low / 2 / k, k };
+      const within = (right: number, top: number) => {
+        const k = Math.max(least, Math.min(1.7, (box.w - right - 48) / (r - l + 30), (box.h - this.low - top - 48) / (b - t + 30)));
+        return { x: (l + r) / 2 + right / 2 / k, y: (t + b) / 2 + (this.low - top) / 2 / k, k };
+      };
+      const clear = (at: typeof to) => !shown.some((i) => box.w / 2 + (x[i] - at.x) * at.k > box.w - corner.w - 8 && box.h / 2 + (y[i] - at.y) * at.k < corner.h + 8);
+      // It steps aside from its buttons, or down, only as much as it takes for them to cover no note.
+      const ways = Array.from({ length: 11 }, (_, n) => n / 10).flatMap((part) => [within(part * corner.w, 0), within(0, part * corner.h)]);
+      to = ways.filter(clear).sort((a, b) => b.k - a.k)[0] ?? ways[0];
     }
     if (glides && !this.still()) this.gliding = { from: { ...this.at }, to, since: performance.now() };
     else [this.at, this.gliding] = [to, undefined];
@@ -335,9 +346,10 @@ export class GraphView {
     }
 
     // The names: those lit, or those with most links, as many as there is room for, under their point or over it. Only the
-    // open one and, with none lit, the first of a group may hide others.
+    // open one and, with none lit, the first of a group may hide others. The buttons at the corner have their room taken.
     const some = Math.round(Math.min(140, 60 * Math.max(0.6, k) ** 0.8, (box.w * box.h) / 11000));
-    const taken: [number, number, number, number][] = [];
+    const { corner } = this;
+    const taken = [[box.w - corner.w, 0, box.w, corner.h]];
     ctx.font = `500 11px ${getComputedStyle(this.canvas).fontFamily || "sans-serif"}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
@@ -350,14 +362,15 @@ export class GraphView {
       return n;
     };
     for (const i of drawn) {
-      if (taken.length >= some) break;
+      if (taken.length > some) break;
       const { text, w } = this.say(ctx, laid.notes[i].name, i === center);
       // One by the edge goes in whole.
       const x0 = px(i) > 0 && px(i) < box.w ? Math.max(w / 2 + 6, Math.min(box.w - w / 2 - 6, px(i))) : px(i);
       const left = x0 - w / 2 - 3;
-      const free = (top: number) => i === center || !taken.some(([l, t, r, b]) => left < r && left + w + 6 > l && top < b && top + 14 > t);
-      const under = py(i) + this.size(i) + 3;
-      const spots = [under, py(i) - this.size(i) - 16].filter(free).map((top) => ({ top, hidden: hides(left, top, w + 6) }));
+      const over = (top: number, its: number[][]) => its.some(([l, t, r, b]) => left < r && left + w + 6 > l && top < b && top + 14 > t);
+      const spots = [py(i) + this.size(i) + 3, py(i) - this.size(i) - 16]
+        .filter((top) => i === center || !over(top, taken))
+        .map((top) => ({ top, hidden: hides(left, top, w + 6) + (over(top, taken.slice(0, 1)) ? 1e3 : 0) }));
       const best = spots.sort((a, b) => a.hidden - b.hidden)[0];
       if (!best || (best.hidden && i !== center && (lit || !this.heads.has(i)))) continue;
       taken.push([left, best.top, left + w + 6, best.top + 14]);
