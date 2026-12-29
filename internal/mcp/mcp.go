@@ -163,6 +163,9 @@ type Server struct {
 	// wait for the user, as kamar does when the setting starts to say so.
 	DecideAllAlone func(ctx context.Context)
 
+	// WakeWatcher, when set, has kamar look at the pull requests now rather than on its next pass.
+	WakeWatcher func()
+
 	// Pause, when set, is the share of each window of the Claude plan at which kamar starts no new task, for the status
 	// to say.
 	Pause func() plan.Limits

@@ -350,6 +350,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/pulls/{owner}/{name}/{number}/act", s.actOnPull)
 	paired("POST /api/pulls/{owner}/{name}/{number}/revert", s.doing(busy.Revert, s.revertPull))
 	paired("POST /api/pulls/{owner}/{name}/{number}/brief", s.askBrief)
+	paired("POST /api/pulls/{owner}/{name}/{number}/review", s.tool("review_pull", pull))
 	paired("POST /api/pulls/{owner}/{name}/{number}/changes", s.askChanges)
 	paired("GET /api/pulls/{owner}/{name}/{number}/decisions", s.pullDecisions)
 	paired("POST /api/pulls/{owner}/{name}/{number}/decisions/{id}", s.answerPullDecision)

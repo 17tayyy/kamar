@@ -878,6 +878,15 @@ func (s *Server) gitHubCard(ctx context.Context, ref string) (issueCard, error) 
 	return issueCard{}, fmt.Errorf("%s is not one of kamar's repositories", name)
 }
 
+// LinearText is the title and description of an issue of Linear, empty when kamar cannot read it.
+func (s *Server) LinearText(ctx context.Context, ref string) string {
+	c, err := s.linearCard(ctx, ref)
+	if err != nil {
+		return ""
+	}
+	return ref + " " + c.Title + "\n\n" + c.Body
+}
+
 func (s *Server) linearCard(ctx context.Context, ref string) (issueCard, error) {
 	l, ok := s.Sources["linear"].(LinearIssues)
 	if !ok || !l.Ready() {

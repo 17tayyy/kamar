@@ -97,6 +97,9 @@ func watchEvery(ctx context.Context, w *watch.Watcher, every time.Duration, plan
 		if err := doing(busy.Merge, func() error { return w.Follow(ctx) }); err != nil && ctx.Err() == nil {
 			say(err.Error())
 		}
+		if err := w.ReviewNext(ctx); err != nil && ctx.Err() == nil {
+			say("reviewing pull requests: " + err.Error())
+		}
 		if time.Since(counted) >= mendedEvery {
 			more, err := w.AfterMerge(ctx)
 			if err != nil && ctx.Err() == nil {
