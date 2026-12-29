@@ -1,8 +1,11 @@
 package watch
 
 import (
+	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -14,6 +17,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -22,8 +26,10 @@ import (
 type asked struct {
 	number                         int
 	author, head, sha, base, state string
-	draft                          bool
-	updated, merged                time.Time
+	// title and body are what it says, "Pull n" and "Closes #3" when empty.
+	title, body     string
+	draft           bool
+	updated, merged time.Time
 }
 
 // reviewWorld is a world whose GitHub has the pull requests and checks a test gives it, and fails the test on whatever
@@ -34,8 +40,18 @@ type reviewWorld struct {
 	t      *testing.T
 	pulls  []*asked
 	checks string
+	// held is why the plan keeps every computer from starting, heldOn why it keeps one, by its name.
 	held   string
+	heldOn map[string]string
 	now    time.Time
+	// web are the pull requests of acme/web, a second repository of the project once a test adds it, at webSrc; away are
+	// the sources kamar does not reach on GitHub.
+	web    []*asked
+	webSrc string
+	away   map[string]bool
+	people []string
+	// machine is where the settings send the tasks.
+	machine string
 }
 
 func newReviewWorld(t *testing.T) *reviewWorld {
@@ -47,31 +63,39 @@ func newReviewWorld(t *testing.T) *reviewWorld {
 			rw.WriteHeader(http.StatusForbidden)
 			return true
 		}
+		pulls := w.pulls
+		if strings.HasPrefix(r.URL.Path, "/repos/acme/web") {
+			pulls = w.web
+		}
 		switch path := r.URL.Path; {
 		case strings.HasSuffix(path, "/pulls"):
 			var out []string
 			// As GitHub does, the most recently updated first: kamar stops reading at the first older than it asked for.
-			for _, p := range slices.SortedStableFunc(slices.Values(w.pulls), func(a, b *asked) int { return b.updated.Compare(a.updated) }) {
+			for _, p := range slices.SortedStableFunc(slices.Values(pulls), func(a, b *asked) int { return b.updated.Compare(a.updated) }) {
 				merged := "null"
 				if !p.merged.IsZero() {
 					merged = fmt.Sprintf("%q", p.merged.Format(time.RFC3339))
 				}
-				out = append(out, fmt.Sprintf(`{"number":%d,"title":"Pull %d","body":"Closes #3","user":{"login":%q},"state":%q,"draft":%v,`+
-					`"head":{"ref":%q,"sha":%q},"base":{"ref":%q,"sha":%q},"html_url":"u","created_at":%q,"updated_at":%q,"merged_at":%s}`, p.number, p.number, p.author,
+				out = append(out, fmt.Sprintf(`{"number":%d,"title":%q,"body":%q,"user":{"login":%q},"state":%q,"draft":%v,`+
+					`"head":{"ref":%q,"sha":%q},"base":{"ref":%q,"sha":%q},"html_url":"u","created_at":%q,"updated_at":%q,"merged_at":%s}`, p.number, cmp.Or(p.title, fmt.Sprint("Pull ", p.number)), cmp.Or(p.body, "Closes #3"), p.author,
 					p.state, p.draft, p.head, p.sha, p.base, w.base, w.updated.UTC().Add(time.Duration(p.number)*time.Second).Format(time.RFC3339), p.updated.Format(time.RFC3339), merged))
 			}
 			fmt.Fprintf(rw, "[%s]", strings.Join(out, ","))
-		case slices.ContainsFunc(w.pulls, func(p *asked) bool { return strings.HasSuffix(path, fmt.Sprint("/pulls/", p.number)) }):
-			i := slices.IndexFunc(w.pulls, func(p *asked) bool { return strings.HasSuffix(path, fmt.Sprint("/pulls/", p.number)) })
-			fmt.Fprintf(rw, `{"state":%q,"draft":%v,"mergeable":true,"head":{"sha":%q}}`, w.pulls[i].state, w.pulls[i].draft, w.pulls[i].sha)
+		case slices.ContainsFunc(pulls, func(p *asked) bool { return strings.HasSuffix(path, fmt.Sprint("/pulls/", p.number)) }):
+			i := slices.IndexFunc(pulls, func(p *asked) bool { return strings.HasSuffix(path, fmt.Sprint("/pulls/", p.number)) })
+			fmt.Fprintf(rw, `{"state":%q,"draft":%v,"mergeable":null,"head":{"sha":%q}}`, pulls[i].state, pulls[i].draft, pulls[i].sha)
 		case strings.HasSuffix(path, "/check-runs"):
 			fmt.Fprintf(rw, `{"total_count":%d,"check_runs":[%s]}`, strings.Count(w.checks, `"name"`), w.checks)
 		case strings.HasSuffix(path, "/status"):
 			fmt.Fprint(rw, `{"total_count":0,"statuses":[]}`)
+		case path == "/repos/acme/web/issues/3":
+			fmt.Fprint(rw, `{"number":3,"title":"The site is slow","body":"It takes a minute.","state":"open"}`)
 		case strings.HasSuffix(path, "/issues/3"):
 			fmt.Fprint(rw, `{"number":3,"title":"Pages are lost","body":"The last page never comes.","state":"open"}`)
 		case strings.HasSuffix(path, "/issues/8/comments"):
 			fmt.Fprint(rw, `[{"id":1,"user":{"login":"ada"},"body":"Mind the last page.","created_at":"2026-03-01T10:00:00Z"}]`)
+		case strings.Contains(path, "/issues/") && !strings.HasSuffix(path, "/comments"):
+			rw.WriteHeader(http.StatusNotFound)
 		case strings.HasSuffix(path, "/comments"), strings.HasSuffix(path, "/reviews"):
 			fmt.Fprint(rw, `[]`)
 		default:
@@ -81,7 +105,7 @@ func newReviewWorld(t *testing.T) *reviewWorld {
 	}
 	w.choose("bob")
 	w.watcher.now = func() time.Time { return w.now }
-	w.watcher.PlanHeld = func() string { return w.held }
+	w.watcher.PlanHeld = func(machine string) string { return cmp.Or(w.heldOn[machine], w.held) }
 	if err := w.store.SetServerSlots(2); err != nil {
 		t.Fatal(err)
 	}
@@ -89,15 +113,70 @@ func newReviewWorld(t *testing.T) *reviewWorld {
 }
 
 func (w *reviewWorld) choose(people ...string) {
-	w.watcher.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: w.src, Project: "Acme"}},
-		Projects: []config.Project{{Name: "Acme", ReviewsOf: people}}})
+	w.people = people
+	repos := []config.Repo{{Source: w.src, Project: "Acme"}}
+	if w.webSrc != "" {
+		repos = append(repos, config.Repo{Source: w.webSrc, Project: "Acme"})
+	}
+	w.watcher.Config = config.Fixed(config.Config{Repos: repos, Machine: w.machine, Projects: []config.Project{{Name: "Acme", ReviewsOf: people}}})
+}
+
+// addWeb adds acme/web to the project, with a pull request of bob's, #9.
+func (w *reviewWorld) addWeb() {
+	w.t.Helper()
+	w.webSrc = w.t.TempDir()
+	git(w.t, w.webSrc, "clone", "--quiet", w.src, ".")
+	git(w.t, w.webSrc, "remote", "set-url", "origin", "https://github.com/acme/web.git")
+	w.web = []*asked{{number: 9, author: "bob", head: "b9", sha: w.head8, base: "main", state: "open", updated: w.now}}
+	api := w.watcher.GitHub
+	w.away = map[string]bool{}
+	w.watcher.GitHub = func(ctx context.Context, source string) (github.Repo, github.Client, error) {
+		r, c, err := api(ctx, source)
+		if source == w.webSrc {
+			r.Name = "web"
+		}
+		if w.away[source] {
+			return github.Repo{}, github.Client{}, errors.New("GitHub does not let kamar in")
+		}
+		return r, c, err
+	}
+	w.choose(w.people...)
+}
+
+// pair has a computer of that name take the tasks of the repositories at sources, one at a time, and returns its device.
+func (w *reviewWorld) pair(name string, sources ...string) string {
+	w.t.Helper()
+	d, _, err := w.store.AddDevice(name)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if err := errors.Join(w.store.SetMachine(d.ID, name, 1), w.store.SetMachineRepos(name, sources)); err != nil {
+		w.t.Fatal(err)
+	}
+	return d.ID
+}
+
+// turnOff has a computer say nothing since an hour ago, and turnOn say something now.
+func (w *reviewWorld) turnOff(device string) { w.asked(device, time.Now().Add(-time.Hour)) }
+func (w *reviewWorld) turnOn(device string)  { w.asked(device, time.Now()) }
+
+func (w *reviewWorld) asked(device string, at time.Time) {
+	w.t.Helper()
+	db, err := sql.Open("sqlite", w.db)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`UPDATE devices SET asked_at = ? WHERE id = ?`, at.UTC().Format(time.RFC3339Nano), device); err != nil {
+		w.t.Fatal(err)
+	}
 }
 
 // pass is a pass of the watcher after d.
 func (w *reviewWorld) pass(d time.Duration) {
 	w.t.Helper()
 	w.now = w.now.Add(d)
-	if err := w.watcher.Sync(context.Background()); err != nil {
+	if err := w.watcher.Sync(context.Background()); err != nil && len(w.away) == 0 {
 		w.t.Fatal(err)
 	}
 	if err := w.watcher.ReviewNext(context.Background()); err != nil {
@@ -105,9 +184,14 @@ func (w *reviewWorld) pass(d time.Duration) {
 	}
 }
 
+// review is that of a pull request of acme/api, or of acme/web for one of those it has.
 func (w *reviewWorld) review(number int) *ReviewNow {
 	w.t.Helper()
-	p, err := w.store.GetPull("acme/api", number)
+	name := "acme/api"
+	if slices.ContainsFunc(w.web, func(p *asked) bool { return p.number == number }) {
+		name = "acme/web"
+	}
+	p, err := w.store.GetPull(name, number)
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -214,8 +298,7 @@ func TestAPullRequestIsReviewedOnceItsCommitsAndChecksSettle(t *testing.T) {
 			if n != 8 || ask.CI.State != c.says || ask.HeadSHA != w.head8 || ask.Author != "bob" {
 				t.Errorf("the review of #%d is asked with %+v", n, ask)
 			}
-			if !strings.Contains(ask.Issue, "The last page never comes.") || len(ask.Said) != 1 || ask.Said[0].Body != "Mind the last page." ||
-				ask.Conflicts == nil || *ask.Conflicts {
+			if !strings.Contains(ask.Issue, "The last page never comes.") || len(ask.Said) != 1 || ask.Said[0].Body != "Mind the last page." {
 				t.Errorf("its agent does not get what there is of it: %+v", ask)
 			}
 		})
@@ -544,5 +627,245 @@ func TestTheWatcherGoesOnWhileAReviewRuns(t *testing.T) {
 	}
 	if now := git(t, w.src, "for-each-ref"); now != refs {
 		t.Errorf("the review left something in the repository:\n%s\nbefore:\n%s", now, refs)
+	}
+}
+
+func TestAReviewWhoseComputerGoesOffLeavesTheQueueToTheOthers(t *testing.T) {
+	for name, running := range map[string]bool{"before it starts": false, "halfway": true} {
+		for how, byHand := range map[string]bool{"on its own": false, "by hand": true} {
+			t.Run(name+" "+how, func(t *testing.T) {
+				w := newReviewWorld(t)
+				w.machine = "desk"
+				w.addWeb()
+				desk := w.pair("desk", w.src)
+				laptop := w.pair("laptop", w.webSrc)
+				ask := func() {
+					p, _ := w.store.GetPull("acme/api", 8)
+					if err := AskReview(w.store, w.watcher.Config.Get(), w.src, p); err != nil {
+						t.Fatal(err)
+					}
+				}
+				w.pass(0)
+				if byHand {
+					ask()
+				}
+				w.pass(31 * time.Minute)
+				w.want(8, ReviewQueued, "")
+				w.want(9, ReviewQueued, "")
+				if n, _ := w.open(); n != 8 {
+					t.Fatalf("the review in the queue is of #%d", n)
+				}
+				if running {
+					if task, ok, err := w.store.ClaimFor("desk", desk); err != nil || !ok || task.Reviews != "acme/api#8" {
+						t.Fatalf("desk took %+v, %v", task, err)
+					}
+				}
+				w.turnOff(desk)
+				if running {
+					if n, err := w.store.Lapse(-time.Hour); err != nil || n != 1 {
+						t.Fatalf("%d reviews went back to the queue, %v", n, err)
+					}
+				}
+				w.pass(time.Second)
+				if v := w.want(8, NotReviewed, NoComputer); !strings.Contains(v.Why, "desk") || v.Asked != byHand {
+					t.Errorf("with its computer off, its review is %+v", v)
+				}
+				if n, _ := w.open(); n != 9 {
+					t.Fatalf("with desk off kamar reviews #%d, not the one the other computer can", n)
+				}
+				w.pass(time.Second)
+				w.want(8, NotReviewed, NoComputer)
+				w.turnOn(desk)
+				task, ok, err := w.store.ClaimFor("laptop", laptop)
+				if err != nil || !ok || task.Reviews != "acme/web#9" {
+					t.Fatalf("the other computer took %+v, %v", task, err)
+				}
+				w.end(task, store.Done, factory.PullReview{SHA: w.head8, Base: "main", Verdict: factory.PullMerge, Summary: "Fine."}, "")
+				w.pass(time.Second)
+				w.want(8, ReviewQueued, "")
+				if n, _ := w.open(); n != 8 {
+					t.Errorf("with desk on again kamar reviews #%d", n)
+				}
+			})
+		}
+	}
+}
+
+func TestTheReviewGoesByThePlanOfTheComputerItRunsOn(t *testing.T) {
+	const full = "the plan is at 95%"
+	on := func(t *testing.T, w *reviewWorld) string {
+		t.Helper()
+		open, err := w.store.OpenPullReviews()
+		if err != nil || len(open) != 1 {
+			t.Fatalf("the open reviews are %+v, %v", open, err)
+		}
+		task, err := w.store.Glance(open[0].Task)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return task.Machine
+	}
+	t.Run("its own computer's", func(t *testing.T) {
+		w := newReviewWorld(t)
+		w.machine = "desk"
+		w.pair("desk", w.src)
+		w.choose("bob")
+		w.heldOn = map[string]string{"desk": full}
+		w.pass(31 * time.Minute)
+		if v := w.want(8, NotReviewed, NoPlan); v.Why != full {
+			t.Errorf("it says %q", v.Why)
+		}
+		w.heldOn = map[string]string{"": full}
+		w.pass(time.Second)
+		w.want(8, ReviewQueued, "")
+		if m := on(t, w); m != "desk" {
+			t.Errorf("it runs on %q", m)
+		}
+		// In the queue already, it leaves it when the plan of that computer fills up.
+		w.heldOn = map[string]string{"desk": full}
+		w.pass(time.Second)
+		w.want(8, NotReviewed, NoPlan)
+	})
+	t.Run("any computer's", func(t *testing.T) {
+		w := newReviewWorld(t)
+		w.machine = store.AnyMachine
+		w.pair("desk", w.src)
+		laptop := w.pair("laptop", w.src)
+		w.choose("bob")
+		w.pass(31 * time.Minute)
+		if m := on(t, w); m != store.AnyMachine {
+			t.Errorf("it runs on %q", m)
+		}
+		w.heldOn = map[string]string{"desk": full}
+		w.pass(time.Second)
+		w.want(8, ReviewQueued, "")
+		if task, ok, err := w.store.ClaimFor("laptop", laptop); err != nil || !ok || task.Reviews == "" {
+			t.Errorf("with the plan of the first computer full, the second took %+v, %v", task, err)
+		}
+	})
+}
+
+func TestARepositoryKamarDoesNotReachKeepsNoReviewOfTheOthers(t *testing.T) {
+	w := newReviewWorld(t)
+	w.addWeb()
+	w.pass(31 * time.Minute)
+	if n, _ := w.open(); n != 8 {
+		t.Fatalf("kamar reviews #%d", n)
+	}
+	w.away[w.webSrc] = true
+	w.pulls[0].state, w.pulls[0].updated, w.pulls[0].merged = "closed", w.now, w.now
+	w.pass(time.Minute)
+	if n, _ := w.open(); n != 0 {
+		t.Errorf("the review of #%d, merged, goes on", n)
+	}
+	// Nor does it lose the review of its own.
+	w.away[w.webSrc] = false
+	w.pass(time.Minute)
+	if n, _ := w.open(); n != 9 {
+		t.Fatalf("kamar reviews #%d", n)
+	}
+	w.away[w.webSrc] = true
+	w.pass(time.Minute)
+	w.want(9, ReviewQueued, "")
+	if n, _ := w.open(); n != 9 {
+		t.Errorf("without reaching its repository kamar stops the review of #9 and goes on to #%d", n)
+	}
+	// But it does not keep its slot with nowhere to run.
+	w.held = "the plan is at 95%"
+	w.pass(time.Minute)
+	w.want(9, NotReviewed, NoPlan)
+	if n, _ := w.open(); n != 0 {
+		t.Errorf("the review of #%d keeps its slot", n)
+	}
+}
+
+func TestWithNobodyChosenAnyMoreNoReviewIsLeft(t *testing.T) {
+	w := newReviewWorld(t)
+	w.pulls = append(w.pulls, &asked{number: 12, author: "bob", head: "b12", sha: w.head7, base: "main", state: "open", updated: w.now})
+	w.pass(31 * time.Minute)
+	w.done(factory.PullMerge)
+	w.pass(time.Second)
+	w.want(12, ReviewQueued, "")
+	w.pulls = append(w.pulls, &asked{number: 13, author: "bob", head: "b13", sha: w.head7, base: "main", state: "open", updated: w.now})
+	w.pass(time.Second)
+	w.want(13, ReviewWaitsCommits, "")
+	w.choose()
+	if err := w.watcher.StopReviews(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := w.open(); n != 0 {
+		t.Errorf("the review of #%d goes on", n)
+	}
+	for _, n := range []int{12, 13} {
+		if v := w.review(n); v != nil {
+			t.Errorf("the review of #%d is still %+v", n, v)
+		}
+	}
+	if v := w.want(8, ReviewedNow, ""); !v.Current {
+		t.Errorf("the review it had is %+v", v)
+	}
+}
+
+func TestTheAgentGetsTheIssueThePullRequestLinksHoweverItNamesIt(t *testing.T) {
+	const own, others = "The last page never comes.", "It takes a minute."
+	for name, c := range map[string]struct {
+		title, body, has string
+		unread           []string
+		tried            []string
+	}{
+		"by its number":               {body: "Fixes #3", has: own},
+		"by its repository":           {body: "Fixes acme/api#3", has: own},
+		"by its address":              {body: "Fixes https://github.com/acme/api/issues/3.", has: own},
+		"of the project's other one":  {body: "Resolves Acme/Web#3", has: others},
+		"after one that is not there": {body: "Fixes #404 and closes #3", has: own, unread: []string{"acme/api#404"}},
+		"of a repository out of it":   {body: "Fixes eve/secret#3", unread: []string{"eve/secret#3"}},
+		"in Linear": {title: "UTF-8 names in SHA-256 sums", body: "Part of ENG-12.", has: "Names break.",
+			tried: []string{"UTF-8", "SHA-256", "ENG-12"}},
+		"in none": {title: "Tidy up", body: "It tidies."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newReviewWorld(t)
+			w.addWeb()
+			w.web = nil
+			w.pulls[0].title, w.pulls[0].body = c.title, c.body
+			var tried []string
+			w.watcher.LinearIssue = func(_ context.Context, ref string) string {
+				if tried = append(tried, ref); ref == "ENG-12" {
+					return "Names break."
+				}
+				return ""
+			}
+			w.pass(31 * time.Minute)
+			_, ask := w.open()
+			if !strings.Contains(ask.Issue, c.has) || c.has == "" && ask.Issue != "" || !slices.Equal(ask.Unread, c.unread) {
+				t.Errorf("its agent gets the issue %q and hears kamar could not read %q", ask.Issue, ask.Unread)
+			}
+			if c.tried != nil && !slices.Equal(tried[len(tried)-len(c.tried):], c.tried) {
+				t.Errorf("kamar looked in Linear for %q", tried)
+			}
+		})
+	}
+}
+
+func TestTheAgentGetsOnlyTheBriefOfTheCommitItReviews(t *testing.T) {
+	const before = "0123456789abcdef0123456789abcdef01234567"
+	// read is the commit the brief is of, and kept the one kamar tried to brief last, which keeps the one before when it fails.
+	for name, c := range map[string]struct{ read, kept, says string }{
+		"of that commit":                     {says: "It adds pages."},
+		"of an earlier one":                  {read: before, kept: before},
+		"of an earlier one, the last failed": {read: before},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newReviewWorld(t)
+			w.pass(time.Minute)
+			brief, _ := json.Marshal(factory.Brief{SHA: cmp.Or(c.read, w.head8), Summary: "It adds pages.", Why: "Because."})
+			if err := w.store.SetBrief("acme/api", 8, cmp.Or(c.kept, w.head8), brief); err != nil {
+				t.Fatal(err)
+			}
+			w.pass(31 * time.Minute)
+			if n, ask := w.open(); n != 8 || c.says == "" && ask.Brief != "" || !strings.Contains(ask.Brief, c.says) {
+				t.Errorf("the review of #%d gets the brief %q", n, ask.Brief)
+			}
+		})
 	}
 }

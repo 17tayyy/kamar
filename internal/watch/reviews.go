@@ -1,6 +1,7 @@
 package watch
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -56,65 +57,144 @@ func (w *Watcher) chosen(cfg config.Config, r config.Repo, name string) ([]store
 	}), err
 }
 
-// ReviewNext moves on the reviews of the pull requests of the people each project has chosen: it stops those of pull
-// requests that are no longer to review, and queues, one at a time, the next one that has waited what it has to. The
-// review itself is a task, which runs wherever tasks do: this only reads GitHub, and takes no longer than that.
+// reviewedRepo is a repository of kamar's with the open pull requests in it that kamar reviews, as the store has them.
+// Reached says kamar gets to it on GitHub now, with client.
+type reviewedRepo struct {
+	repo    config.Repo
+	name    string
+	gr      github.Repo
+	client  github.Client
+	reached bool
+	pulls   []store.Pull
+}
+
+// reviewed are the repositories kamar reviews pull requests in, or did, with those to review; and which of its
+// repositories it cannot tell the name of on GitHub now, by their sources.
+func (w *Watcher) reviewed(ctx context.Context, cfg config.Config, open []store.PullReview) (out []reviewedRepo, unnamed []string, err error) {
+	states, err := w.Store.PullReviewStates("")
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, r := range cfg.Repos {
+		if len(cfg.ProjectNamed(r.InProject()).ReviewsOf) == 0 && len(open) == 0 && len(states) == 0 {
+			continue
+		}
+		gr, client, gerr := w.GitHub(ctx, r.Source)
+		if gerr != nil {
+			// Sync says so. What kamar has of its pull requests goes by its name alone.
+			if gr, err = github.Upstream(ctx, r.Source); err != nil {
+				unnamed = append(unnamed, r.Source)
+				continue
+			}
+		}
+		rr := reviewedRepo{repo: r, name: gr.String(), gr: gr, client: client, reached: gerr == nil}
+		if rr.pulls, err = w.chosen(cfg, r, rr.name); err != nil {
+			return nil, nil, err
+		}
+		out = append(out, rr)
+	}
+	return out, unnamed, nil
+}
+
+// StopReviews stops the reviews of the pull requests that are no longer to review, as those merged or closed or of
+// someone no longer chosen, for them to leave their slot, and forgets where they stood. It reads no pull request from
+// GitHub, for one repository kamar does not reach to keep none of the others.
+func (w *Watcher) StopReviews(ctx context.Context) error {
+	open, err := w.Store.OpenPullReviews()
+	if err != nil {
+		return err
+	}
+	repos, unnamed, err := w.reviewed(ctx, w.Config.Get(), open)
+	if err != nil {
+		return err
+	}
+	return w.stopReviews(open, repos, unnamed)
+}
+
+func (w *Watcher) stopReviews(open []store.PullReview, repos []reviewedRepo, unnamed []string) error {
+	wanted := func(repo string, number int) bool {
+		return slices.ContainsFunc(repos, func(r reviewedRepo) bool {
+			return r.name == repo && slices.ContainsFunc(r.pulls, func(p store.Pull) bool { return p.Pull.Number == number })
+		})
+	}
+	var errs []error
+	for _, o := range open {
+		if wanted(o.Repo, o.Number) {
+			continue
+		}
+		if t, err := w.Store.Glance(o.Task); err == nil && slices.Contains(unnamed, t.Source) {
+			continue
+		}
+		if _, err := w.Store.Cancel(o.Task, store.Stop{By: store.StopByKamar, Name: store.PartPull, Reason: "the pull request is no longer one to review"}); err != nil && !errors.Is(err, store.ErrNotFound) {
+			errs = append(errs, err)
+			continue
+		}
+		w.say("%s#%d is no longer to review: kamar stops its review", o.Repo, o.Number)
+	}
+	states, err := w.Store.PullReviewStates("")
+	if err != nil {
+		return errors.Join(append(errs, err)...)
+	}
+	for _, v := range states {
+		if !wanted(v.Repo, v.Number) {
+			errs = append(errs, w.Store.DropPullReviewState(v.Repo, v.Number))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// ReviewNext moves on the reviews of the pull requests of the people each project has chosen: it stops those that are no
+// longer to do, and queues, one at a time, the next one that has waited what it has to. One queued for a computer that
+// cannot take it now, as one that is off, leaves the queue for the others to go on. The review itself is a task, which
+// runs wherever tasks do: this only reads GitHub, and takes no longer than that.
 func (w *Watcher) ReviewNext(ctx context.Context) error {
 	cfg := w.Config.Get()
 	open, err := w.Store.OpenPullReviews()
 	if err != nil {
 		return err
 	}
-	busy := len(open)
-	wanted := map[string]bool{}
+	repos, unnamed, err := w.reviewed(ctx, cfg, open)
+	if err != nil {
+		return err
+	}
 	type next struct {
-		repo config.Repo
-		name string
+		in   reviewedRepo
 		pull store.Pull
 		step reviewStep
 	}
 	var ready []next
 	var errs []error
-	read := true
-	for _, r := range cfg.Repos {
-		people := cfg.ProjectNamed(r.InProject()).ReviewsOf
-		if len(people) == 0 && busy == 0 {
-			continue
-		}
-		gr, client, err := w.GitHub(ctx, r.Source)
-		if err != nil {
-			// Sync says so.
-			read = false
-			continue
-		}
-		name := gr.String()
-		if err := w.readOlder(ctx, gr, client, people); err != nil {
-			errs = append(errs, err)
-		}
-		pulls, err := w.chosen(cfg, r, name)
-		if err != nil {
-			return err
-		}
-		if err := w.forgetReviews(name, pulls); err != nil {
-			return err
-		}
-		for _, p := range pulls {
-			key := fmt.Sprintf("%s#%d", name, p.Pull.Number)
-			wanted[key] = true
-			step, err := w.reviewStep(ctx, cfg, r, gr, client, p)
-			if err != nil {
-				errs = append(errs, fmt.Errorf("the review of %s: %w", key, err))
-				continue
-			}
-			if step.drop != "" {
-				if _, err := w.Store.Cancel(step.drop, store.Stop{By: store.StopByKamar, Name: store.PartPull, Reason: "the pull request changed before its review began"}); err != nil {
-					errs = append(errs, err)
-				} else {
-					busy--
+	for i, r := range repos {
+		if !r.reached {
+			// All that can be told of its reviews is whether the one in the queue can run where it is.
+			for _, p := range r.pulls {
+				if !slices.ContainsFunc(open, func(o store.PullReview) bool { return o.Repo == p.Repo && o.Number == p.Pull.Number }) {
+					continue
+				}
+				if step, err := w.reviewStep(ctx, cfg, r, p); err != nil {
+					errs = append(errs, fmt.Errorf("the review of %s#%d: %w", r.name, p.Pull.Number, err))
+				} else if step.state.State != "" {
+					if err := w.keepReview(p, step.state); err != nil {
+						return err
+					}
 				}
 			}
+			continue
+		}
+		if err := w.readOlder(ctx, r.gr, r.client, cfg.ProjectNamed(r.repo.InProject()).ReviewsOf); err != nil {
+			errs = append(errs, err)
+		}
+		if repos[i].pulls, err = w.chosen(cfg, r.repo, r.name); err != nil {
+			return err
+		}
+		for _, p := range repos[i].pulls {
+			step, err := w.reviewStep(ctx, cfg, r, p)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("the review of %s#%d: %w", r.name, p.Pull.Number, err))
+				continue
+			}
 			if step.start {
-				ready = append(ready, next{r, name, p, step})
+				ready = append(ready, next{r, p, step})
 				step.state = store.PullReviewState{State: ReviewQueued}
 			}
 			if step.state.State != "" {
@@ -124,17 +204,11 @@ func (w *Watcher) ReviewNext(ctx context.Context) error {
 			}
 		}
 	}
-	// Those of pull requests merged or closed, or of someone no longer chosen, stop and leave their slot.
-	for _, o := range open {
-		if key := fmt.Sprintf("%s#%d", o.Repo, o.Number); !wanted[key] && read {
-			if _, err := w.Store.Cancel(o.Task, store.Stop{By: store.StopByKamar, Name: store.PartPull, Reason: "the pull request is no longer one to review"}); err != nil && !errors.Is(err, store.ErrNotFound) {
-				errs = append(errs, err)
-			}
-			w.say("%s is no longer to review: kamar stops its review", key)
-		}
+	if err := w.stopReviews(open, repos, unnamed); err != nil {
+		errs = append(errs, err)
 	}
-	if len(ready) == 0 || busy > 0 || ctx.Err() != nil {
-		return errors.Join(errs...)
+	if open, err = w.Store.OpenPullReviews(); err != nil || len(open) > 0 || len(ready) == 0 || ctx.Err() != nil {
+		return errors.Join(append(errs, err)...)
 	}
 	// What the user asked for goes first, then the pull request that has waited longest.
 	slices.SortStableFunc(ready, func(a, b next) int {
@@ -147,23 +221,25 @@ func (w *Watcher) ReviewNext(ctx context.Context) error {
 		return a.pull.Pull.Created.Compare(b.pull.Pull.Created)
 	})
 	n := ready[0]
-	if err := w.startReview(ctx, cfg, n.repo, n.name, n.pull, n.step); err != nil {
-		errs = append(errs, fmt.Errorf("the review of %s#%d: %w", n.name, n.pull.Pull.Number, err))
+	if err := w.startReview(ctx, cfg, n.in, n.pull, n.step); err != nil {
+		errs = append(errs, fmt.Errorf("the review of %s#%d: %w", n.in.name, n.pull.Pull.Number, err))
 	}
 	return errors.Join(errs...)
 }
 
-// reviewStep is what the review of a pull request does next: where it stands, the task to drop, as one queued for a
-// commit that is no longer its head, and whether it can start, by hand or not, with how its checks are.
+// reviewStep is what the review of a pull request does next: where it stands, and whether it can start, on the computer
+// machine names as a task does, by hand or not, with how its checks are.
 type reviewStep struct {
-	state  store.PullReviewState
-	drop   string
-	start  bool
-	byHand bool
-	ci     factory.PullCI
+	state   store.PullReviewState
+	start   bool
+	machine string
+	byHand  bool
+	ci      factory.PullCI
 }
 
-func (w *Watcher) reviewStep(ctx context.Context, cfg config.Config, r config.Repo, gr github.Repo, client github.Client, p store.Pull) (reviewStep, error) {
+// reviewStep takes the task of a review out of the queue when it can no longer run as it is there: its pull request has
+// another head or base, or no computer it may run on can take it now.
+func (w *Watcher) reviewStep(ctx context.Context, cfg config.Config, r reviewedRepo, p store.Pull) (reviewStep, error) {
 	var out reviewStep
 	now := w.clock()
 	reviews, err := w.Store.PullReviews(p.Repo, p.Pull.Number)
@@ -178,10 +254,6 @@ func (w *Watcher) reviewStep(ctx context.Context, cfg config.Config, r config.Re
 		out.state = store.PullReviewState{State: NotReviewed, Reason: reason, Why: why, Until: until}
 		return out, nil
 	}
-	held := ""
-	if w.PlanHeld != nil {
-		held = w.PlanHeld()
-	}
 	ours := func(v store.PullReview) bool { return v.SHA == p.Pull.HeadSHA && v.Base == p.Pull.Base }
 	if len(reviews) > 0 && reviews[0].State == store.ReviewOpen {
 		last := reviews[0]
@@ -189,23 +261,45 @@ func (w *Watcher) reviewStep(ctx context.Context, cfg config.Config, r config.Re
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return out, err
 		}
-		switch {
-		case t.State == store.Running:
+		if t.State == store.Running {
 			out.state.State = ReviewRunning
 			return out, nil
-		case ours(last) && held != "":
-			return not(NoPlan, held, time.Time{})
-		case ours(last) && !w.computerFor(r.Source):
-			return not(NoComputer, noComputerWhy, time.Time{})
-		case ours(last):
-			out.state.State = ReviewQueued
-			return out, nil
 		}
-		// It waits in the queue for a commit or a base that is no longer its own: it starts again from the wait.
-		out.drop, reviews = last.Task, reviews[1:]
+		reason, why := "", "the pull request changed before its review began"
+		if ours(last) {
+			var on string
+			on, reason, why, err = w.reviewOn(t.Machine, t.Source)
+			if err == nil && reason == "" && on != t.Machine {
+				err = w.Store.ChangeMachineOfIdle(t.ID, on)
+			}
+			if err != nil || reason == "" {
+				out.state.State = ReviewQueued
+				return out, err
+			}
+		}
+		stopping, err := w.Store.Cancel(last.Task, store.Stop{By: store.StopByKamar, Name: store.PartPull, Reason: why})
+		if err != nil {
+			return out, err
+		}
 		if last.ByHand {
+			// It is still to do, as the user asked.
+			if err := w.Store.AskPullReview(p.Repo, p.Pull.Number, last.Asked); err != nil {
+				return out, err
+			}
 			kept.Asked = last.Asked
 		}
+		if stopping {
+			// A computer took it in between: the next pass sees how it ended.
+			out.state.State = ReviewRunning
+			return out, nil
+		}
+		if !r.reached {
+			if reason == "" {
+				return out, nil
+			}
+			return not(reason, why, time.Time{})
+		}
+		reviews = reviews[1:]
 	}
 	out.byHand = !kept.Asked.IsZero()
 	if !out.byHand {
@@ -257,24 +351,23 @@ func (w *Watcher) reviewStep(ctx context.Context, cfg config.Config, r config.Re
 			return not(NoMore, fmt.Sprintf("kamar reviewed it %d times today, the most it does on its own in a day", today), midnight.AddDate(0, 0, 1))
 		}
 	}
-	if out.ci, err = readCI(ctx, client, gr, p.Pull.HeadSHA); err != nil && now.Before(quiet.Add(ciPatience)) && !out.byHand {
+	if out.ci, err = readCI(ctx, r.client, r.gr, p.Pull.HeadSHA); err != nil && now.Before(quiet.Add(ciPatience)) && !out.byHand {
 		return out, err
 	}
 	if out.ci.State == factory.CIRunning && !out.byHand && now.Before(quiet.Add(ciPatience)) {
 		out.state = store.PullReviewState{State: ReviewWaitsCI, Until: quiet.Add(ciPatience)}
 		return out, nil
 	}
+	on, reason, why, err := w.reviewOn(queue.MachineOf(w.Store, cfg, "", r.repo.Source), r.repo.Source)
 	switch {
-	case held != "":
-		return not(NoPlan, held, time.Time{})
-	case !w.computerFor(r.Source):
-		return not(NoComputer, noComputerWhy, time.Time{})
+	case err != nil:
+		return out, err
+	case reason != "":
+		return not(reason, why, time.Time{})
 	}
-	out.start = true
+	out.start, out.machine = true, on
 	return out, nil
 }
-
-const noComputerWhy = "no computer that is on takes the tasks of its repository"
 
 // planFull says a review ended for the plan's limit, which counts neither as a failure nor as one of the day's.
 func planFull(v store.PullReview) bool {
@@ -282,22 +375,42 @@ func planFull(v store.PullReview) bool {
 	return v.State == store.ReviewFailed && json.Unmarshal(v.Result, &r) == nil && r.PlanFull
 }
 
-// computerFor says whether a computer that is on may run the reviews of the repository at source, busy or not.
-func (w *Watcher) computerFor(source string) bool {
+// reviewOn is where a review of the repository at source that may run on machine, as a task keeps it, runs now, busy or
+// not; or, when no computer can take it, the reason and why. One for any computer goes to a computer of its own when the
+// plan holds one that goes before it, which would keep the review waiting for it.
+func (w *Watcher) reviewOn(machine, source string) (on, reason, why string, err error) {
 	places, err := w.Store.Places(time.Now())
 	if err != nil {
-		return false
+		return "", "", "", err
 	}
-	machine := store.MachineKey(queue.MachineOf(w.Store, w.Config.Get(), "", source))
-	return slices.ContainsFunc(places, func(p store.Place) bool {
-		if !p.On || p.Slots == 0 || p.NoReviews {
-			return false
+	held := ""
+	for _, p := range places {
+		if machine == store.AnyMachine && !p.TakesAny(source) || machine != store.AnyMachine && (p.Name != store.MachineKey(machine) || !p.Takes(source)) ||
+			!p.On || p.Slots == 0 || p.NoReviews {
+			continue
 		}
-		if machine == store.AnyMachine {
-			return p.TakesAny(source)
+		here := p.Name
+		if here == store.ServerMachine {
+			here = ""
 		}
-		return p.Name == machine && p.Takes(source)
-	})
+		if w.PlanHeld != nil {
+			if why := w.PlanHeld(here); why != "" {
+				held = cmp.Or(held, why)
+				continue
+			}
+		}
+		if held == "" {
+			here = machine
+		}
+		return here, "", "", nil
+	}
+	switch {
+	case held != "":
+		return "", NoPlan, held, nil
+	case machine == store.AnyMachine:
+		return "", NoComputer, "no computer that can take work now takes the tasks of its repository", nil
+	}
+	return "", NoComputer, cmp.Or(machine, "kamar's server") + ", where it goes, cannot take work now: it is off, paused, without room, or does not take the tasks of its repository", nil
 }
 
 // readCI reads how the checks of a commit stand; unread, with the error, when it cannot, and with none when GitHub does
@@ -337,22 +450,6 @@ func (w *Watcher) keepReview(p store.Pull, v store.PullReviewState) error {
 		w.say("%s#%d is not reviewed: %s", p.Repo, p.Pull.Number, v.Why)
 	}
 	return err
-}
-
-// forgetReviews forgets where the reviews stand of the pull requests of a repository that are not among pulls.
-func (w *Watcher) forgetReviews(name string, pulls []store.Pull) error {
-	states, err := w.Store.PullReviewStates(name)
-	if err != nil {
-		return err
-	}
-	for _, v := range states {
-		if !slices.ContainsFunc(pulls, func(p store.Pull) bool { return p.Pull.Number == v.Number }) {
-			if err := w.Store.DropPullReviewState(name, v.Number); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
 }
 
 // readOlder reads, once for each person a project chooses, the pull requests they had open from before kamar looks at
@@ -401,13 +498,12 @@ func (w *Watcher) readOlder(ctx context.Context, gr github.Repo, client github.C
 }
 
 // startReview queues the task that reviews a pull request, with all its agent is given.
-func (w *Watcher) startReview(ctx context.Context, cfg config.Config, r config.Repo, name string, p store.Pull, step reviewStep) error {
-	gr, client, err := w.GitHub(ctx, r.Source)
-	if err != nil {
-		return err
-	}
+func (w *Watcher) startReview(ctx context.Context, cfg config.Config, in reviewedRepo, p store.Pull, step reviewStep) error {
+	r, name, gr, client := in.repo, in.name, in.gr, in.client
+	var err error
 	ask := factory.PullAsk{Repo: name, Number: p.Pull.Number, FetchURL: w.fetchURL(gr), Title: p.Pull.Title, Body: p.Pull.Body, Author: p.Pull.Author,
-		Head: p.Pull.Head, HeadSHA: p.Pull.HeadSHA, Base: p.Pull.Base, CI: step.ci, Issue: w.linkedIssue(ctx, client, gr, r, p)}
+		Head: p.Pull.Head, HeadSHA: p.Pull.HeadSHA, Base: p.Pull.Base, CI: step.ci}
+	ask.Issue, ask.Unread = w.linkedIssue(ctx, cfg, in, p)
 	if ask.Said, err = saidOf(ctx, client, gr, p.Pull.Number); err != nil {
 		return err
 	}
@@ -418,11 +514,8 @@ func (w *Watcher) startReview(ctx context.Context, cfg config.Config, r config.R
 	if st.State != "" && st.State != "open" {
 		return nil
 	}
-	if st.Mergeable != nil {
-		conflicts := !*st.Mergeable
-		ask.Conflicts = &conflicts
-	}
-	if b, ok := readBrief(p); ok && b.Good() {
+	// One of an earlier commit, as what is left when the last one failed, would tell of another change.
+	if b, ok := readBrief(p); ok && b.Good() && b.SHA == p.Pull.HeadSHA {
 		ask.Brief = briefText(b)
 	}
 	open, err := w.Store.OpenPulls(name)
@@ -460,7 +553,7 @@ func (w *Watcher) startReview(ctx context.Context, cfg config.Config, r config.R
 		title = "Revisión del PR %s#%d: %s"
 	}
 	t := store.Task{Source: r.Source, Base: p.Pull.Base, Text: fmt.Sprintf(title, name, p.Pull.Number, p.Pull.Title),
-		Machine: queue.MachineOf(w.Store, cfg, "", r.Source), Placed: true}
+		Machine: step.machine, Placed: true}
 	t.Gates, _ = cfg.GatesOf(r.Source)
 	added, err := w.Store.AddPullReview(t, store.PullReview{Repo: name, Number: p.Pull.Number, SHA: p.Pull.HeadSHA, Base: p.Pull.Base, ByHand: step.byHand, Ask: data}, w.clock())
 	if err != nil {
@@ -523,26 +616,80 @@ func briefText(b factory.Brief) string {
 }
 
 var (
-	closesRE = regexp.MustCompile(`(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|part of|refs?)\b:?\s+#(\d+)\b`)
+	// closesRE and issueURL find an issue as #12, owner/name#12 or its whole address: the first after a word that links
+	// it, as GitHub takes them, the second anywhere.
+	closesRE = regexp.MustCompile(`(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|part of|refs?)\b:?\s+([\w.-]+/[\w.-]+)?#(\d+)\b`)
+	issueURL = regexp.MustCompile(`(https?://[^\s/]+/[\w.-]+/[\w.-]+)/issues/(\d+)\b`)
 	linearRE = regexp.MustCompile(`\b[A-Z][A-Z0-9]{0,9}-[0-9]+\b`)
 )
 
-// linkedIssue is the text of the issue a pull request links: the one of its repository its description closes, or the
-// one of Linear its description, its title or its branch names; empty when it links none kamar can read.
-func (w *Watcher) linkedIssue(ctx context.Context, client github.Client, gr github.Repo, r config.Repo, p store.Pull) string {
-	if m := closesRE.FindStringSubmatch(p.Pull.Body); m != nil {
-		n, _ := strconv.Atoi(m[1])
-		if i, err := client.Issue(ctx, gr, n); err == nil {
-			return fmt.Sprintf("#%d %s\n\n%s", n, i.Title, i.Body)
+// mostRefs is how many issues a pull request seems to name kamar tries to read at most.
+const mostRefs = 8
+
+// linkedIssue is the text of the issues of GitHub a pull request links that kamar can read and, by their references,
+// those it cannot; with none of GitHub, the text of the first of Linear its branch, title or description names, for what
+// looks like one may be anything, such as UTF-8. It reads no issue of a repository out of its project: whoever wrote the
+// pull request chose what it links, and its code runs beside what the agent reads.
+func (w *Watcher) linkedIssue(ctx context.Context, cfg config.Config, in reviewedRepo, p store.Pull) (text string, unread []string) {
+	type link struct {
+		repo   string
+		number int
+	}
+	var links []link
+	add := func(repo, number string) {
+		n, _ := strconv.Atoi(number)
+		if l := (link{strings.ToLower(repo), n}); !slices.Contains(links, l) && len(links) < mostRefs {
+			links = append(links, l)
 		}
 	}
-	if w.LinearIssue == nil {
-		return ""
+	for _, m := range closesRE.FindAllStringSubmatch(p.Pull.Body, -1) {
+		add(cmp.Or(m[1], in.name), m[2])
 	}
-	if ref := linearRE.FindString(p.Pull.Title + "\n" + p.Pull.Body + "\n" + strings.ToUpper(p.Pull.Head)); ref != "" {
-		return w.LinearIssue(ctx, ref)
+	for _, m := range issueURL.FindAllStringSubmatch(p.Pull.Body, -1) {
+		if gr, ok := github.ParseRemote(m[1]); ok {
+			add(gr.String(), m[2])
+		}
 	}
-	return ""
+	project := map[string]config.Repo{strings.ToLower(in.name): in.repo}
+	if slices.ContainsFunc(links, func(l link) bool { return l.repo != strings.ToLower(in.name) }) {
+		for _, r := range cfg.Repos {
+			if gr, err := github.Upstream(ctx, r.Source); err == nil && r.InProject() == in.repo.InProject() {
+				project[strings.ToLower(gr.String())] = r
+			}
+		}
+	}
+	var texts []string
+	for _, l := range links {
+		if r, ok := project[l.repo]; ok {
+			gr, client := in.gr, in.client
+			var err error
+			if r.Source != in.repo.Source {
+				gr, client, err = w.GitHub(ctx, r.Source)
+			}
+			if err == nil {
+				if i, err := client.Issue(ctx, gr, l.number); err == nil {
+					texts = append(texts, fmt.Sprintf("%s#%d %s\n\n%s", gr, l.number, i.Title, i.Body))
+					continue
+				}
+			}
+		}
+		unread = append(unread, fmt.Sprintf("%s#%d", l.repo, l.number))
+	}
+	if len(texts) > 0 || w.LinearIssue == nil {
+		return strings.Join(texts, "\n\n"), unread
+	}
+	var refs []string
+	for _, ref := range linearRE.FindAllString(strings.ToUpper(p.Pull.Head)+"\n"+p.Pull.Title+"\n"+p.Pull.Body, -1) {
+		if !slices.Contains(refs, ref) && len(refs) < mostRefs {
+			refs = append(refs, ref)
+		}
+	}
+	for _, ref := range refs {
+		if text := w.LinearIssue(ctx, ref); text != "" {
+			return text, unread
+		}
+	}
+	return "", unread
 }
 
 // ReviewNow is the review of a pull request as the user reads it: where it stands and why, until when it waits, and the
@@ -600,6 +747,12 @@ func ReviewOf(s *store.Store, p store.Pull) (*ReviewNow, error) {
 			v.State, v.Why = NotReviewed, "it is no longer open"
 		}
 		v.Until = nil
+	case !ok:
+		// Kamar does not review it now, as one of someone no longer chosen or a draft.
+		if v.Review == nil {
+			return nil, nil
+		}
+		v.State = ReviewedNow
 	case v.Current && !v.Asked:
 		v.State, v.Reason, v.Why, v.Until = ReviewedNow, "", "", nil
 	case v.Asked && v.Reason != NoPlan && v.Reason != NoComputer:

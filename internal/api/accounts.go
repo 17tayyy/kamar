@@ -228,11 +228,30 @@ func (s *Server) holdingFor(machine, device string) bool {
 	if p, _, err := s.Store.Paused(); err == nil && p {
 		return true
 	}
+	return s.planHeld(machine, device) != ""
+}
+
+// planHeld says why the plan keeps the computer called machine, which the paired device is, from starting a task now, or
+// "", as holdingFor goes by it.
+func (s *Server) planHeld(machine, device string) string {
 	if u, _, ok := s.tasksUsage(machine, device); ok {
-		until, _ := s.limits().Wait(u, s.now())
-		return !until.IsZero()
+		_, why := s.limits().Wait(u, s.now())
+		return why
 	}
-	return s.Holding != nil && s.Holding()
+	if s.Holding != nil && s.Holding() {
+		return "the plan of the tasks is at the limit kamar stops at"
+	}
+	return ""
+}
+
+// PlanHeldAt says why the plan keeps the computer called machine, kamar's server when empty, from starting a task now, or
+// "": that of the account its own tasks go to, whatever that of the others is.
+func (s *Server) PlanHeldAt(machine string) string {
+	if machine == "" {
+		return s.OwnHeld()
+	}
+	m, _ := s.machineNamed(machine)
+	return s.planHeld(machine, m.Device)
 }
 
 // TasksUsage is the plan's usage the tasks of kamar's server go by, and when it was read: that of the account they go

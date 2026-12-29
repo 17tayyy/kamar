@@ -182,9 +182,8 @@ func TestTheVerdictFollowsFromTheFindingsThatStand(t *testing.T) {
 
 func TestTheReviewerIsToldAllThereIsOfThePullRequest(t *testing.T) {
 	s := newStranger(t, reviewJSON("merge"), `{}`)
-	yes := true
 	a := s.task.Pull
-	a.Issue, a.Brief, a.Conflicts, a.After, a.Public = "#3 Pages are lost", "It adds pages.", &yes, 12, true
+	a.Issue, a.Unread, a.Brief, a.After, a.Public = "#3 Pages are lost", []string{"eve/secret#3"}, "It adds pages.", 12, true
 	a.Said = []PullSaid{{Author: "ada", Body: "Mind the empty list."}}
 	a.Before = &PullReview{SHA: "0123456789abcdef0123456789abcdef01234567", Base: "main", Verdict: PullChange, Comment: "Please test the last page.",
 		Findings: []PullFinding{{Finding: Finding{File: "pager.txt", Severity: "major", Problem: "The last page is never asked for"}}}}
@@ -193,7 +192,7 @@ func TestTheReviewerIsToldAllThereIsOfThePullRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	prompt := s.read(t, "review.prompt")
-	for _, want := range []string{"It pages.", "#3 Pages are lost", "It adds pages.", "Mind the empty list.", "#12", "Mind the last page.",
+	for _, want := range []string{"It pages.", "#3 Pages are lost", "eve/secret#3", "It adds pages.", "Mind the empty list.", "conflicts with main: no.", "#12", "Mind the last page.",
 		"The last page is never asked for", "Pages start at one", "bob"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("the reviewer is not told %q", want)
@@ -208,5 +207,33 @@ func TestTheReviewerIsToldAllThereIsOfThePullRequest(t *testing.T) {
 	var schema any
 	if err := json.Unmarshal([]byte(pullReviewSchema), &schema); err != nil {
 		t.Error(err)
+	}
+}
+
+// GitHub says nothing of the conflicts of a pull request the first time it is asked, so kamar finds them with git.
+func TestAPullRequestThatConflictsWithItsBaseIsSomethingToChange(t *testing.T) {
+	for name, c := range map[string]struct {
+		review string
+		says   string
+	}{
+		"which the reviewer leaves out": {reviewJSON("merge"), "conflicts with main in pager.txt"},
+		"which the reviewer says":       {reviewJSON("change", findingJSON("conflicts", "major", "Bring in main")), "Bring in main"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// A second reading would find the one the reviewer says wrong: git says it, so it gets none.
+			s := newStranger(t, c.review, `{"verdicts":[{"finding":1,"stands":false,"why":"no"}]}`)
+			commitTo(t, s.src, "pager.txt", "other pages\n")
+			r, err := s.f.Run(context.Background(), s.task)
+			if err != nil {
+				t.Fatal(err)
+			}
+			v := r.PullReview
+			if v.Verdict != PullChange || len(v.Findings) != 1 || !slices.Equal(v.Conflicts, []string{"pager.txt"}) || !strings.Contains(v.Comment, c.says) {
+				t.Errorf("the review is %+v", v)
+			}
+			if prompt := s.read(t, "review.prompt"); !strings.Contains(prompt, "conflicts with main: yes, in pager.txt") {
+				t.Errorf("the reviewer is not told of it:\n%s", prompt)
+			}
+		})
 	}
 }

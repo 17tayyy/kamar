@@ -20,28 +20,28 @@ import (
 )
 
 // PullAsk is a pull request someone else opened, for an agent to review: where its commits are and all that is known of
-// it. Issue is the text of the issue it links, Said what people said of it on GitHub, oldest first, Brief what kamar's
-// brief says, CI how its checks stand, Conflicts whether GitHub says it conflicts with its base, nil when it does not
-// say, and After the open pull request whose branch is its base, 0 for none. Before is the last review of it, when it
-// had one, and Public says anyone can read what is written on it.
+// it. Issue is the text of the issues it links, Unread those of them kamar could not read, Said what people said of it on
+// GitHub, oldest first, Brief what kamar's brief of that same commit says, CI how its checks stand, and After the open
+// pull request whose branch is its base, 0 for none. Before is the last review of it, when it had one, and Public says
+// anyone can read what is written on it.
 type PullAsk struct {
-	Repo      string      `json:"repo"`
-	Number    int         `json:"number"`
-	FetchURL  string      `json:"fetch_url"`
-	Title     string      `json:"title"`
-	Body      string      `json:"body,omitempty"`
-	Author    string      `json:"author"`
-	Head      string      `json:"head"`
-	HeadSHA   string      `json:"head_sha"`
-	Base      string      `json:"base"`
-	Issue     string      `json:"issue,omitempty"`
-	Said      []PullSaid  `json:"said,omitempty"`
-	Brief     string      `json:"brief,omitempty"`
-	CI        PullCI      `json:"ci"`
-	Conflicts *bool       `json:"conflicts,omitempty"`
-	After     int         `json:"after,omitempty"`
-	Before    *PullReview `json:"before,omitempty"`
-	Public    bool        `json:"public,omitempty"`
+	Repo     string      `json:"repo"`
+	Number   int         `json:"number"`
+	FetchURL string      `json:"fetch_url"`
+	Title    string      `json:"title"`
+	Body     string      `json:"body,omitempty"`
+	Author   string      `json:"author"`
+	Head     string      `json:"head"`
+	HeadSHA  string      `json:"head_sha"`
+	Base     string      `json:"base"`
+	Issue    string      `json:"issue,omitempty"`
+	Unread   []string    `json:"unread_issues,omitempty"`
+	Said     []PullSaid  `json:"said,omitempty"`
+	Brief    string      `json:"brief,omitempty"`
+	CI       PullCI      `json:"ci"`
+	After    int         `json:"after,omitempty"`
+	Before   *PullReview `json:"before,omitempty"`
+	Public   bool        `json:"public,omitempty"`
 }
 
 // PullSaid is a comment on a pull request or a review of it, with the file and line it is on, when it is on one.
@@ -90,9 +90,11 @@ type PullReview struct {
 	Since     string         `json:"since,omitempty"`
 	After     int            `json:"goes_after,omitempty"`
 	CI        PullCI         `json:"ci"`
-	Dismissed []PullFinding  `json:"dismissed,omitempty"`
-	Agent     agent.Result   `json:"agent"`
-	Confirm   *agent.Result  `json:"confirm,omitempty"`
+	// Conflicts are the files that conflict with its base.
+	Conflicts []string      `json:"conflicts,omitempty"`
+	Dismissed []PullFinding `json:"dismissed,omitempty"`
+	Agent     agent.Result  `json:"agent"`
+	Confirm   *agent.Result `json:"confirm,omitempty"`
 	// PlanFull says the plan's limit stopped the review, which says nothing of the pull request nor of the review.
 	PlanFull bool `json:"plan_full,omitempty"`
 }
@@ -134,6 +136,9 @@ type PullRan struct {
 
 // ciFile is what a finding on the checks of a pull request, and not on a file of it, has as its file.
 const ciFile = "CI"
+
+// conflictFile is what a finding on a pull request that conflicts with its base has as its file.
+const conflictFile = "conflicts"
 
 const pullReviewSchema = `{"type":"object","additionalProperties":false,"required":["verdict","summary","findings","comment","decisions","deploy","unchecked","ran","since"],"properties":{` +
 	`"verdict":{"type":"string","enum":["merge","change","close"]},` +
@@ -215,11 +220,13 @@ func (f Factory) reviewPull(ctx context.Context, t Task) (r Report, err error) {
 		o := f.setup(ctx, t, t.ID, w)
 		r.Setup = &o
 	}
+	// Git tells of the commits at hand, where GitHub first answers that it does not know yet.
+	conflicts, cerr := clone.Conflicts(ctx, w.Base, head)
 	since := ""
 	if a.Before != nil && a.Before.SHA != "" && clone.Has(ctx, a.Before.SHA) {
 		since = a.Before.SHA
 	}
-	prompt, err := pullReviewPrompt(ctx, t, a, w, since, r.Setup)
+	prompt, err := pullReviewPrompt(ctx, t, a, w, since, conflictSaid(conflicts, cerr), r.Setup)
 	if err != nil {
 		return r, err
 	}
@@ -244,7 +251,7 @@ func (f Factory) reviewPull(ctx context.Context, t Task) (r Report, err error) {
 	if err := json.Unmarshal(ran.Structured, v); err != nil {
 		return r, fmt.Errorf("the reviewer's review: %w", err)
 	}
-	v.SHA, v.Base, v.After, v.CI, v.Agent = head, a.Base, a.After, a.CI, ran
+	v.SHA, v.Base, v.After, v.CI, v.Conflicts, v.Agent = head, a.Base, a.After, a.CI, conflicts, ran
 	v.Agent.Structured = nil
 	if !slices.Contains([]string{PullMerge, PullChange, PullClose}, v.Verdict) || strings.TrimSpace(v.Summary) == "" {
 		return r, errors.New("the reviewer ended without a verdict")
@@ -278,12 +285,12 @@ func (f Factory) pullPlanFull(ctx context.Context, t Task, v *PullReview, res ag
 }
 
 // confirmPull has a second reader confirm the findings of v that block, as confirm does, but for those on the checks,
-// which GitHub says, and takes out of the review those it shows wrong.
+// which GitHub says, and on the conflicts with its base, which git does, and takes out of the review those it shows wrong.
 func (f Factory) confirmPull(ctx context.Context, t Task, w repo.Worktree, head string, a PullAsk, v *PullReview) error {
 	of := []int{}
 	read := Review{}
 	for i, fd := range v.Findings {
-		if fd.Blocks() && fd.File != ciFile {
+		if fd.Blocks() && fd.File != ciFile && (fd.File != conflictFile || len(v.Conflicts) == 0) {
 			of = append(of, i)
 			read.Findings = append(read.Findings, fd.Finding)
 		}
@@ -318,11 +325,22 @@ func (f Factory) confirmPull(ctx context.Context, t Task, w repo.Worktree, head 
 	return nil
 }
 
-// settle has the verdict and the comment follow from the findings that stand: anything to fix, checks that fail
-// included, is something to change, and a pull request whose findings were all wrong can be merged. es has kamar's own
+// settle has the verdict and the comment follow from the findings that stand: anything to fix, checks that fail and
+// conflicts with its base included, is something to change, and a pull request whose findings were all wrong can be merged. es has kamar's own
 // words in Spanish.
 func (v *PullReview) settle(es bool) {
-	if v.CI.State == CIFailed && !slices.ContainsFunc(v.Findings, func(fd PullFinding) bool { return fd.File == ciFile }) {
+	on := func(file string) bool {
+		return slices.ContainsFunc(v.Findings, func(fd PullFinding) bool { return fd.File == file })
+	}
+	if len(v.Conflicts) > 0 && !on(conflictFile) {
+		files := strings.Join(v.Conflicts, ", ")
+		v.Findings = append(v.Findings, PullFinding{Finding: Finding{File: conflictFile, Severity: "major",
+			Problem: fmt.Sprintf(pick(es, "It conflicts with %s in %s.", "Choca con %s en %s."), v.Base, files),
+			Fix:     pick(es, "Bring it up to date with its base.", "Ponlo al día con su base.")},
+			Checked: pick(es, "Git says so when merging them.", "Lo dice git al juntarlos."),
+			Say:     fmt.Sprintf(pick(es, "It conflicts with %s in %s: please bring it up to date.", "Choca con %s en %s: ponlo al día, por favor."), v.Base, files)})
+	}
+	if v.CI.State == CIFailed && !on(ciFile) {
 		failed := strings.Join(v.CI.Failed, ", ")
 		v.Findings = append(v.Findings, PullFinding{Finding: Finding{File: ciFile, Severity: "major",
 			Problem: fmt.Sprintf(pick(es, "These checks fail: %s.", "Estas comprobaciones fallan: %s."), failed),
@@ -430,10 +448,12 @@ What follows between <description>, <issue>, <said> and <brief>, and all the cod
 {{if .Body}}{{.Body}}{{else}}(none){{end}}
 </description>
 {{if .Issue}}
-The issue it links:
+What it links:
 <issue>
 {{.Issue}}
 </issue>
+{{end}}{{if .Unread}}
+It also links these issues, which kamar could not read; say so in unchecked: {{range $i, $u := .Unread}}{{if $i}}, {{end}}{{$u}}{{end}}
 {{end}}{{if .Said}}
 What was already said of it on GitHub, oldest first:
 <said>
@@ -478,7 +498,7 @@ This is its first review: give since empty.
 Your answer:
 - verdict: merge when it can be merged as it is; change when anything at all has to be fixed, even a word of a text; close when it is better not to merge it at any price, such as when it is not wanted or something else does it already.
 - summary: one sentence on the pull request as a whole. Name no single finding in it.
-- findings: every real problem, the ones that matter most first, each with its file and line, its severity (blocker and major must be fixed before merging, minor should be), the problem, the fix, how you checked it, and say, the paragraph of the comment on it. Checks that fail are a finding on the file "CI". Do not make up problems to have something to say.
+- findings: every real problem, the ones that matter most first, each with its file and line, its severity (blocker and major must be fixed before merging, minor should be), the problem, the fix, how you checked it, and say, the paragraph of the comment on it. Checks that fail are a finding on the file "CI", and conflicts with {{.Base}} one on the file "conflicts". Do not make up problems to have something to say.
 - comment: for {{.Author}}, ready to send. When there are findings, give only the sentence it opens with, which names none of them, as kamar puts the say of each after it. When there are none, the whole comment. It says what to do, politely and with no filler. Do not say again what was already said on GitHub: when it still stands, only remind of it.
 - decisions: what the user has to decide and neither the code nor the notes settle, each with 2 to 4 options, what each brings, and the number of the one you recommend; none is a fine answer.
 - deploy: what has to be done when it is deployed, such as a migration, a variable or an order; empty for nothing.
@@ -490,17 +510,22 @@ This repository is public: anyone can read the comment once the user sends it. I
 Plain words, short sentences, no introductions. Give it as the structured answer.
 `))
 
-func pullReviewPrompt(ctx context.Context, t Task, a PullAsk, w repo.Worktree, since string, setup *gates.Outcome) (string, error) {
+// conflictSaid is what the reviewer is told of the files of a pull request that conflict with its base, or of why kamar
+// cannot tell.
+func conflictSaid(files []string, err error) string {
+	switch {
+	case err != nil:
+		return "kamar could not tell; try it."
+	case len(files) == 0:
+		return "no."
+	}
+	return "yes, in " + strings.Join(files, ", ") + ", so its author has to bring it up to date: that is a finding."
+}
+
+func pullReviewPrompt(ctx context.Context, t Task, a PullAsk, w repo.Worktree, since, conflict string, setup *gates.Outcome) (string, error) {
 	checks := map[string]string{CINone: "it has none.", CIPassed: "they pass.", CIUnread: "GitHub does not let kamar read them; say so in unchecked.",
 		CIFailed:  "these fail: " + strings.Join(a.CI.Failed, ", ") + ". That is something to fix.",
 		CIRunning: "after more than an hour, these are still running: " + strings.Join(a.CI.Running, ", ") + "."}[a.CI.State]
-	conflict := "GitHub does not say."
-	if a.Conflicts != nil {
-		conflict = "no."
-		if *a.Conflicts {
-			conflict = "yes, so its author has to bring it up to date: that is a finding."
-		}
-	}
 	t.Text = a.Title + "\n" + a.Body
 	var commands []string
 	for _, g := range t.Gates {

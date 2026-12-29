@@ -136,9 +136,9 @@ func (s *Store) DropPullReviewState(repo string, number int) error {
 	return err
 }
 
-// PullReviewStates are where the reviews of the pull requests of a repository stand.
+// PullReviewStates are where the reviews of the pull requests of a repository stand, or of every one when empty.
 func (s *Store) PullReviewStates(repo string) ([]PullReviewState, error) {
-	return many(s.read, `SELECT `+pullReviewStateColumns+` FROM pull_review_states WHERE repo = ? ORDER BY number`, scanPullReviewState, repo)
+	return many(s.read, `SELECT `+pullReviewStateColumns+` FROM pull_review_states WHERE ? IN ('', repo) ORDER BY repo, number`, scanPullReviewState, repo)
 }
 
 // AskPullReview keeps that the user asked at to have a pull request reviewed as it is now.
