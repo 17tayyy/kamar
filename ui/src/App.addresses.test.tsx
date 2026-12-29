@@ -26,6 +26,7 @@ const opens: Record<string, () => boolean> = {
   Yesterday: () => at() === "/tasks?day=yesterday" && has('[data-page="history"][aria-current="page"]'),
   NextRelease: () => at() === "/tasks?filter=to_release" && has('[data-page="history"][aria-current="page"]'),
   Notices: () => settings("notices"),
+  Computers: () => settings("computers"),
   GitHub: () => at() === "/?settings=connections/github" && document.querySelector("[data-settings] h1")?.textContent === "GitHub",
   Keys: () => settings("projects") && at().includes("settings-repo="),
 };

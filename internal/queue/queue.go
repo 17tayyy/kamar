@@ -622,6 +622,8 @@ type Worker struct {
 	// Usage, when set, is the plan's usage the queue holds by, and when it was read: that of the account its tasks go
 	// to. The store's usage of the tasks otherwise.
 	Usage func() (agent.Usage, time.Time, error)
+	// NoRoom, when set, says whether this computer's disk has no room for new work, by what it measures as it is asked.
+	NoRoom func() bool
 	// Stale, when set, says whether the next queued task no longer has to run, after giving it back.
 	Stale func(ctx context.Context, t store.Task) bool
 	// Restarted, when set, is the version kamar stopped to update itself to before it started again: the tasks it left
@@ -641,23 +643,27 @@ func (w *Worker) Run(ctx context.Context) error {
 	if w.Restarted != "" {
 		why = reason.Updated.Text("version", w.Restarted)
 	}
-	if err := w.Exec.Store.SetServerSlots(max(w.Agents, 1)); err != nil {
+	if err := w.onceItFits(ctx, func() error {
+		if err := w.Exec.Store.SetServerSlots(max(w.Agents, 1)); err != nil {
+			return err
+		}
+		if err := KeepLimits(w.Exec.Store, w.Pause); err != nil {
+			return err
+		}
+		n, err := w.Exec.Store.Abandon(why, proc.Alive)
+		if err == nil && n > 0 {
+			w.say("%d tasks left running by a kamar that stopped are marked failed", n)
+		}
 		return err
-	}
-	if err := KeepLimits(w.Exec.Store, w.Pause); err != nil {
+	}); err != nil {
 		return err
-	}
-	if n, err := w.Exec.Store.Abandon(why, proc.Alive); err != nil {
-		return err
-	} else if n > 0 {
-		w.say("%d tasks left running by a kamar that stopped are marked failed", n)
 	}
 	w.Exec.usage = newUsageKeeper(w.clock)
 	slots := make(chan struct{}, max(w.Agents, 1))
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	paused, polled, tried, next := time.Time{}, time.Time{}, time.Time{}, time.Time{}
-	held, kept := false, false
+	held, kept, crammed, unwritten := false, false, false, false
 	// The next reading is only said while the plan holds the queue and this worker will make it.
 	if left, _, err := w.Exec.Store.Flag(plan.NextRead); err == nil && left != "" {
 		_ = w.Exec.Store.SetFlag(plan.NextRead, "")
@@ -700,6 +706,18 @@ func (w *Worker) Run(ctx context.Context) error {
 			w.say("kamar's server starts its tasks again")
 			kept = false
 		}
+		if w.noRoom() {
+			forget()
+			if !crammed {
+				w.say("the disk of kamar's server has no room: it starts no task of its own until it has, while the user's computers go on")
+				crammed = true
+			}
+			w.sleep(ctx, w.holdEvery())
+			continue
+		} else if crammed {
+			w.say("the disk of kamar's server has room again: it starts its tasks")
+			crammed = false
+		}
 		if until, why, read := w.hold(); !until.IsZero() {
 			if !until.Equal(paused) {
 				w.say("paused until %s: %s", until.Local().Format("Mon 15:04"), why)
@@ -733,13 +751,13 @@ func (w *Worker) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		}
-		// A pause of the queue, a hold of the server or the plan's limit that began while the worker waited for a slot
-		// counts before it takes a task: it gives the slot back and the next turn says why it waits.
+		// A pause of the queue, a hold of the server, a full disk or the plan's limit that began while the worker waited for a
+		// slot counts before it takes a task: it gives the slot back and the next turn says why it waits.
 		if p, _, err := w.Exec.Store.Paused(); err == nil && p {
 			<-slots
 			continue
 		}
-		if on, _, _, err := w.Exec.Store.ServerHeld(); err == nil && on {
+		if on, _, _, err := w.Exec.Store.ServerHeld(); err == nil && on || w.noRoom() {
 			<-slots
 			continue
 		}
@@ -756,12 +774,17 @@ func (w *Worker) Run(ctx context.Context) error {
 		t, ok, err := w.Exec.Store.Claim()
 		if err != nil || !ok {
 			<-slots
-			if err != nil {
+			if err != nil && !store.IsFull(err) {
 				return err
 			}
+			if err != nil && !unwritten {
+				w.say("no task starts until kamar's database can be written, as its disk is full: %v", err)
+			}
+			unwritten = err != nil
 			w.sleep(ctx, w.every())
 			continue
 		}
+		unwritten = false
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -770,6 +793,22 @@ func (w *Worker) Run(ctx context.Context) error {
 		}()
 	}
 	return nil
+}
+
+func (w *Worker) noRoom() bool { return w.NoRoom != nil && w.NoRoom() }
+
+// onceItFits does what writes to the database, and again while its disk has no room for it, until ctx ends.
+func (w *Worker) onceItFits(ctx context.Context, do func() error) error {
+	for said := false; ; said = true {
+		err := do()
+		if err == nil || !store.IsFull(err) || ctx.Err() != nil {
+			return err
+		}
+		if !said {
+			w.say("the queue waits for room on the disk of kamar's database: %v", err)
+		}
+		w.sleep(ctx, w.every())
+	}
 }
 
 // Unread is what to log of the decisions the agent of a task asked with since began that kamar could not take, a line

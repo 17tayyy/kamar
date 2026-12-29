@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/disk"
+	"github.com/17tayyy/kamar/internal/store"
 )
 
 // fakeRoom is a diskRoom over a disk of 147 GB with free left on it, a build cache of Go with one old piece and one of
@@ -172,5 +173,50 @@ func TestACleaningHoldsUpNothing(t *testing.T) {
 	f.cleans.Wait()
 	if len(f.said) != 1 {
 		t.Errorf("two cleanings ran at once: %q", f.said)
+	}
+}
+
+// The first measure with too little room says that kamar cleans, or is about to, until the cleaning ended.
+func TestWhatIsMeasuredSaysWhetherKamarStillCleans(t *testing.T) {
+	f := newFakeRoom(t)
+	if f.now().Cleaning {
+		t.Error("with room it cleans")
+	}
+	f.free = 5
+	if !f.now().Cleaning {
+		t.Error("before it looks, with little room, it is not about to clean")
+	}
+	cache, going := f.cache, make(chan struct{})
+	f.cache = func() string { <-going; return cache() }
+	f.check(context.Background())
+	if !f.now().Cleaning {
+		t.Error("as it cleans it does not say so")
+	}
+	close(going)
+	f.cleans.Wait()
+	if f.now().Cleaning {
+		t.Error("once it cleaned it says it still does")
+	}
+}
+
+func TestTheRoomIsJudgedByWhatIsMeasuredAsItIsAsked(t *testing.T) {
+	f := newFakeRoom(t)
+	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	f.judge(st)
+	f.stamp()
+	for _, c := range []struct {
+		free float64
+		none bool
+	}{{60, false}, {5, true}, {11, true}, {12.1, false}, {9, false}, {7.9, true}} {
+		if f.free = c.free; f.none() != c.none {
+			t.Errorf("with %v GB it has no room: %v", c.free, !c.none)
+		}
+	}
+	if r, err := st.NoRoomOn(store.ServerMachine); err != nil || r == nil {
+		t.Errorf("what is kept is %+v, %v", r, err)
 	}
 }

@@ -218,6 +218,9 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. `$NEW
   VK_TOUCH=1`: the note takes the whole row, and no figure is parted from its GB. A minute after the worker is stopped, its row says
   "the last it said". With a worker of a kamar from before, built with `-X main.release=dev` for it not to update itself, its row
   has neither `[data-says=disk]` nor `[data-problem=disk]`.
+- **A disk with no room for new work.** Under 8 GB or 6%, whichever is less, the row says "No room" and `[data-problem=no-room]`, in
+  the place of `[data-problem=disk]`, what is left and with how much it goes on. The walk, with a task that waits, is in
+  [the board](./board.md).
 - **A disk that barely moves.** With `curl -sN -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$PORT/api/events"` open in another
   terminal, `$V disk worker 147G 60.4G` and, half a minute later, `60.8G` send no `changed`; `57G` sends one.
 - **Connections.** With `launch --linear`: `'goto=/pulls?settings=connections' 'wait=[data-connection=linear]' shot=connections

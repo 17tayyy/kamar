@@ -8,5 +8,6 @@
   "NextRelease": "/tasks?filter=to_release",
   "Notices": "/?settings=notices",
   "GitHub": "/?settings=connections/github",
+  "Computers": "/?settings=computers",
   "Keys": "/?settings=projects&settings-repo=https%3A%2F%2Fgithub.com%2Facme%2Fshop#opt-keys"
 }

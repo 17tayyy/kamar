@@ -54,6 +54,14 @@ for five days. The cache is the one `go env GOCACHE` names: with no Go, with the
 or when the folder is a link or not a cache of Go, nothing is removed. Nothing else is, neither Docker's, nor
 other tools' caches, nor worktrees.
 
+When that was not enough and under 8 GB or 6% of the disk is left, whichever is less, the computer gets no new
+tasks and no checks of pull requests, and prepares no worktrees ahead. What it runs goes on to its end and is
+published, and open conversations go on. A task for any computer goes to another with room; one that is that
+computer's waits, and its page says why. An urgent notification tells you once, and a notice in the inbox says how
+much is left. Free some space on that computer, such as from old Docker images: with 12 GB or 9% free, whichever is
+less, it takes work again by itself and the notice goes. This is apart from your own pause: either is enough to stop
+it, and room coming back does not start one you paused.
+
 ## An account of its own
 
 With `claude_config: ~/.claude-agents` in a computer's `worker.yaml`, its agents and Remote Control run with

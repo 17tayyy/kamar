@@ -238,7 +238,9 @@ func newServeCmd() *cobra.Command {
 			}
 			apps.Memory = mem.state
 			room := &diskRoom{data: k.data, say: say, changed: func() { apps.Hub.Publish(api.Event{Type: "changed"}) }}
+			room.judge(k.store)
 			apps.Disk = room.shown
+			w.NoRoom, wt.NoRoom, f.NoRoom = room.none, room.none, room.none
 			auto := &queue.Autostart{Store: k.store, Settings: func() config.Autostart { return cfg.Get().Autostart }, Pause: w.Pause,
 				Agents: max(agents, 1), Say: say, Machine: func() string { return cfg.Get().Machine }, IssueTask: apps.IssueTask, HasRepo: apps.HasRepo,
 				Overlaps: func(id string) []factory.Overlap { return k.overlaps(id, watch.OverlapsAtStart) }}

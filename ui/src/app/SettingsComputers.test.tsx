@@ -455,6 +455,29 @@ test("one that is off, one paused, one with an old kamar and one only for sessio
   expect(all("[data-on]:disabled").map((b) => b.dataset.on)).toEqual(["attic", "old"]);
 });
 
+test("a computer with no room for new work says so, also as it is started again", async () => {
+  const gb = 1024 ** 3;
+  const none = { total: 147 * gb, free: 5.28 * gb, low: true, none: true, enough: 12 * gb };
+  now.computers.server.disk = none;
+  now.computers.machines = [
+    computerDouble("desk", { disk: none, paused: { since: "2030-03-04T09:00:00Z" } }),
+    computerDouble("laptop", { disk: none }),
+    computerDouble("attic", { online: false, disk: none }),
+  ];
+  await open("/?settings=computers");
+  const words = (name: string) => $(row(name) + " [data-problem=no-room]")!.textContent!.replace(/\u00a0/g, " ");
+  for (const name of ["server", "computer-laptop"]) {
+    expect(says(name)).toContain("No room");
+    expect(words(name)).toContain("No room for new work on its disk: 5.2 GB of 147 GB left");
+    expect(words(name)).toContain("with 12 GB free it starts work again by itself");
+  }
+  expect(words("computer-attic")).toContain("the last it said");
+  await click(row("computer-desk") + " [data-do=resume]");
+  expect(said("/machines/resume")).toEqual([{ machine: "desk" }]);
+  expect(document.body.textContent).toContain("desk is no longer paused, but it still starts no work");
+  expect(document.body.textContent!.replace(/\u00a0/g, " ")).toContain("Its disk has no room: 5.2 GB left, and it needs 12 GB");
+});
+
 test("each computer and the server say the room left on their disk, and little of it stands out", async () => {
   const gb = 1024 ** 3;
   now.computers.server.disk = { total: 147 * gb, free: 34.9 * gb };

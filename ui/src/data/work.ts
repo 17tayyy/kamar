@@ -187,7 +187,7 @@ export interface Guard {
 // token, a token the tracker takes, a new GitHub token, a search the tracker takes, change the guard, look at the
 // error and try again, connect again the computer a check waits for, fix the setup of a repository, update Claude Code,
 // renew a GitHub token about to expire, or look at a task that sent a secret elsewhere.
-export type AlertFix = "tracker" | "secret" | "token" | "github" | "search" | "guard" | "retry" | "computer" | "setup" | "claude" | "renew" | "leak";
+export type AlertFix = "tracker" | "secret" | "token" | "github" | "search" | "guard" | "retry" | "computer" | "setup" | "claude" | "renew" | "leak" | "room";
 
 // Alert is something of kamar's that runs on its own, such as a guard, that failed again and again, and that kamar
 // stopped trying until the user sees to it: what to do, the last error, and how many times in a row since when. A
@@ -199,7 +199,7 @@ export type AlertFix = "tracker" | "secret" | "token" | "github" | "search" | "g
 // the secret's kamar cut.
 export interface Alert {
   key: string;
-  kind: "guard" | "merge_check" | "no_computer" | "notes_reviewer" | "setup" | "plan_usage" | "github_token" | "secret_leak";
+  kind: "guard" | "merge_check" | "no_computer" | "notes_reviewer" | "setup" | "plan_usage" | "github_token" | "secret_leak" | "no_room";
   ref?: string;
   name?: string;
   repo?: string;
@@ -211,6 +211,9 @@ export interface Alert {
   times: number;
   since: string;
   at: string;
+  // also are, for a disk with no room, the other computers on it, and disk how much is left.
+  also?: string[];
+  disk?: { total: number; free: number; enough: number };
 }
 
 // GuardNotice is a time a guard went off in the last week, as the Inbox tells it.
@@ -248,7 +251,8 @@ export interface Outlook {
   auto: boolean;
   now: boolean;
   machine: string;
-  waits?: "manual" | "after" | "after_failed" | "off" | "paused" | "plan" | "machine_off" | "machine_updating" | "machine_paused" | "machine_repo" | "slot" | "ok";
+  waits?:
+    "manual" | "after" | "after_failed" | "off" | "paused" | "plan" | "machine_off" | "machine_updating" | "machine_paused" | "machine_no_room" | "machine_repo" | "slot" | "ok";
   after?: string[];
   until?: string;
 }
@@ -309,11 +313,14 @@ export interface Machine {
   accounts?: Accounts;
 }
 
-// DiskNow is a disk's size and the room left on it, in bytes; low says little is left.
+// DiskNow is a disk's size and the room left on it, in bytes; low says little is left, and none that it has no room for new
+// work, which its computer gets again with enough free.
 export interface DiskNow {
   total: number;
   free: number;
   low?: boolean;
+  none?: boolean;
+  enough?: number;
 }
 
 // Accounts are the Claude accounts of a computer, or of kamar's server: tasks is what Settings name for its tasks, a

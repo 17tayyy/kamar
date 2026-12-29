@@ -104,7 +104,15 @@ export function Plan({ accounts, computers, now = Date.now() }: { accounts: Fram
               </span>
             )}
             <span className="min-w-10.5 shrink-0 text-end text-app-mut text-app-sm tabular-nums phone:text-app">
-              {c.paused && !c.running ? t("frame.paused") : !c.online ? t("frame.off") : c.slots ? t("frame.busy", { n: c.running, all: c.slots }) : tn("frame.running", c.running)}
+              {c.paused && !c.running
+                ? t("frame.paused")
+                : !c.online
+                  ? t("frame.off")
+                  : c.no_room && !c.running
+                    ? t("frame.noRoom")
+                    : c.slots
+                      ? t("frame.busy", { n: c.running, all: c.slots })
+                      : tn("frame.running", c.running)}
             </span>
           </li>
         ))}

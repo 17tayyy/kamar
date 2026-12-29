@@ -702,6 +702,8 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 		} else if l.BackInQueue {
 			l.Why = t.Machine + ", which stopped answering while it ran it, is paused: it goes on there, in its session, once it is resumed"
 		}
+	} else if why := s.waitsForRoom(t); why != "" {
+		l.Why = why
 	} else if l.BackInQueue {
 		l.Why = "the computer running it, " + t.Machine + ", stopped answering: it goes on in its session once that computer answers again"
 	} else if v := s.staysWorker(t); v != "" {
@@ -796,6 +798,9 @@ type statusView struct {
 	Demoted []taskLine `json:"demoted,omitempty"`
 	// PausedComputers are the user's computers they paused, which start no task until they are resumed.
 	PausedComputers []pausedLine `json:"paused_computers,omitempty"`
+	// NoRoom are the computers, kamar's server among them, whose disks have no room for new work: they start no task until
+	// they have it, and go on by themselves then.
+	NoRoom []noRoomLine `json:"computers_without_room,omitempty"`
 	// Asking are the tasks scheduled tasks and guards made that wait for the user's OK to start.
 	Asking []taskLine `json:"asking_ok,omitempty"`
 	// Guarded are the times the guards went off in the last week, newest first.
@@ -1152,6 +1157,9 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	}
 	var err error
 	if v.PausedComputers, err = s.pausedComputers(); err != nil {
+		return nil, err
+	}
+	if v.NoRoom, err = s.withoutRoom(); err != nil {
 		return nil, err
 	}
 	if s.Update != nil {
@@ -2088,11 +2096,15 @@ func (s *Server) move(key string, to place) (bool, error) {
 	return true, s.Store.Move(key, *to.Position-1)
 }
 
-// updating is what to say of a task for machine while that computer is paused or updates kamar, when it does: the task waits in its
-// queue until then.
+// updating is what to say of a task for machine while that computer is paused, has no room on its disk or updates kamar, when it
+// does: the task waits in its queue until then.
 func (s *Server) updating(machine string) string {
+	room := ""
+	if r, err := s.Store.NoRoomOn(store.MachineKey(machine)); err == nil && r != nil {
+		room = "; " + placeName(machine) + " has no room on its disk, " + r.Left() + ": this task waits in its queue until then"
+	}
 	if machine == "" {
-		return ""
+		return room
 	}
 	ms, err := s.Store.Machines()
 	if err != nil {
@@ -2106,7 +2118,7 @@ func (s *Server) updating(machine string) string {
 			return "; " + m.Name + " is updating kamar, so it takes no new tasks for now: this one waits in its queue and starts there once it is updated"
 		}
 	}
-	return ""
+	return room
 }
 
 // waitsForPause says whether a queued task waits for its computer, which the user paused.
@@ -2116,6 +2128,37 @@ func (s *Server) waitsForPause(t store.Task) bool {
 	}
 	_, paused, err := s.Store.MachinePaused(t.Machine, s.clock())
 	return err == nil && paused
+}
+
+// waitsForRoom is why a queued task waits for room on the disk of its computer, or of those that could take it when any may
+// run it; empty when it does not.
+func (s *Server) waitsForRoom(t store.Task) string {
+	if t.State != store.Queued {
+		return ""
+	}
+	rooms, err := s.Store.NoRooms()
+	if err != nil || len(rooms) == 0 {
+		return ""
+	}
+	places, err := s.Store.Places(s.clock())
+	if err != nil {
+		return ""
+	}
+	if t.Machine == store.AnyMachine {
+		anew := t.Moved()
+		if !slices.ContainsFunc(places, func(p store.Place) bool { return p.On && p.TakesAny(t.Source) && p.Follows(t.RanOn, anew) }) &&
+			queue.WaitsForAny(places, t.Source, t.RanOn, anew) == queue.WaitsRoom {
+			return reason.AnyNoRoom.Text()
+		}
+		return ""
+	}
+	if !slices.ContainsFunc(places, func(p store.Place) bool { return p.Name == store.MachineKey(t.Machine) && p.NoRoom }) {
+		return ""
+	}
+	if t.Machine == "" {
+		return reason.ServerNoRoom.Text()
+	}
+	return reason.ComputerNoRoom.Text("name", t.Machine)
 }
 
 // staysWorker is the version of kamar on the computer a queued task moved to, when it is of before tasks changed

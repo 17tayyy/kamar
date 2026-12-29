@@ -26,6 +26,7 @@ var written = map[string]string{
 	"NextRelease": NextRelease(),
 	"Notices":     Notices(),
 	"GitHub":      GitHub(),
+	"Computers":   Computers(),
 	"Keys":        Keys("https://github.com/acme/shop"),
 }
 

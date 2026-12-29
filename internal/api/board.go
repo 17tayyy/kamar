@@ -580,7 +580,7 @@ func (b boardReads) queueWaits(look queue.Look, all []store.Task) (map[string]st
 		at[p.Name] = p
 		if p.Name == store.ServerMachine {
 			// It runs one at least, and while it is held it is on, with no room.
-			if p.Slots = max(p.Slots, 1); !p.On {
+			if p.Slots = max(p.Slots, 1); !p.On && !p.NoRoom {
 				p.Slots = 0
 			}
 			p.On = true
@@ -616,12 +616,14 @@ func (b boardReads) queueWaits(look queue.Look, all []store.Task) (map[string]st
 			out[t.ID] = queue.WaitsPlan
 		case on == store.AnyMachine:
 			out[t.ID] = queue.WaitsForAny(places, t.Source, t.RanOn, anew)
-		case !isOn && !updating[on] && !at[on].Paused:
+		case !isOn && !updating[on] && !at[on].Paused && !at[on].NoRoom:
 			out[t.ID] = queue.WaitsMachine
 		case !at[on].Takes(t.Source):
 			out[t.ID] = queue.WaitsRepo
 		case at[on].Paused:
 			out[t.ID] = queue.WaitsResume
+		case at[on].NoRoom:
+			out[t.ID] = queue.WaitsRoom
 		case updating[on] || !at[on].Follows(t.RanOn, anew):
 			out[t.ID] = queue.WaitsUpdate
 		case room == 0:
@@ -930,6 +932,10 @@ func (s *Server) boardMoves(now time.Time) string {
 			phase, round, _ = mcp.Phase(s.Data, id)
 		}
 		fmt.Fprint(&out, " ", id, phase, round, live[id])
+	}
+	rooms, _ := s.Store.NoRooms()
+	for _, name := range slices.Sorted(maps.Keys(rooms)) {
+		fmt.Fprint(&out, " ", name, rooms[name].Key)
 	}
 	machines, _ := s.Store.Machines()
 	for _, m := range machines {

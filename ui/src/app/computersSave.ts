@@ -5,6 +5,7 @@ import type { Change } from "~/data/live";
 import { windowPath, type SettingsData } from "~/data/settingsWindow";
 import type { Accounts, Place } from "~/data/work";
 import { t } from "~/i18n";
+import { diskSize } from "~/work/disk";
 
 const onComputers =
   (to: (c: ComputersNow) => ComputersNow): Change =>
@@ -53,8 +54,13 @@ export const pause = (name: string, until: string | undefined, stop: boolean) =>
     change: onMachine(name, (m) => ({ ...m, paused: { since: new Date().toISOString(), until, stop } })),
   });
 
-export const resume = (name: string) =>
-  act(() => api("/machines/resume", { machine: name }), { says: t("set.m.resumed", { name }), change: onMachine(name, ({ paused: _, ...m }) => m) });
+// resume ends the pause of a computer, and says so when it still gets no work, as its disk has no room.
+export const resume = ({ name, disk }: ComputerNow) =>
+  act(() => api("/machines/resume", { machine: name }), {
+    says: t(disk?.none ? "set.m.resumed.noRoom" : "set.m.resumed", { name }),
+    sub: disk?.none ? t("set.m.resumed.noRoom.why", { free: diskSize(disk.free), enough: diskSize(disk.enough ?? 0) }) : undefined,
+    change: onMachine(name, ({ paused: _, ...m }) => m),
+  });
 
 export const removeComputer = (m: ComputerNow) =>
   undoable(t("set.m.removed", { name: m.name }), () => api(`/devices/${m.device}/remove`, {}), {

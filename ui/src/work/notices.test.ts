@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Alert } from "~/data/work";
-import { alertSays } from "./notices";
+import { alertSays, goesTo } from "./notices";
 
 const alert = (more: Partial<Alert>): Alert => ({
   key: "guard:g1",
@@ -47,6 +47,29 @@ test("a secret the setup of a repository sent elsewhere names the repository and
   expect(said.what).toContain("cut 2 requests");
   expect(said.steps.join(" ")).not.toContain("task");
   expect(said.to).toBe("/settings/repos/%2Fcode%2Fapi/secrets");
+});
+
+test("a disk with no room says how much is left, what to do and that it goes on by itself", () => {
+  const gb = 1024 ** 3;
+  const room = {
+    key: "no_room:desk@1",
+    kind: "no_room",
+    ref: undefined,
+    name: undefined,
+    fix: "room",
+    why: "",
+    times: 0,
+    disk: { total: 147 * gb, free: 5.28 * gb, enough: 12 * gb },
+  } as const;
+  const words = (text: string) => text.replace(/\u00a0/g, " ");
+  const said = alertSays(alert({ ...room, machine: "desk" }));
+  expect(said.title).toBe("No room on the disk of desk");
+  expect(words(said.what)).toContain("5.2 GB of 147 GB left");
+  expect(said.steps).toHaveLength(2);
+  expect(words(said.steps[1])).toContain("With 12 GB free");
+  expect(goesTo(alert({ ...room, machine: "desk" }))?.where?.section).toBe("computers");
+  // One disk, one notice, with everything on it.
+  expect(alertSays(alert({ ...room, also: ["desk", "attic"] })).title).toBe("No room on the disk of kamar's server and desk and attic");
 });
 
 test("a setup that always fails says on which computer, and sends to its repository", () => {

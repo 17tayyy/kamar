@@ -81,6 +81,14 @@ func (s *Server) computersSection(ctx context.Context, seen settingsSeen) (compu
 	if s.Disk != nil {
 		v.Server.Disk = diskViewOf(s.Disk())
 	}
+	if r, err := s.Store.NoRoomOn(store.ServerMachine); err != nil {
+		return v, err
+	} else if r != nil {
+		if v.Server.Disk == nil {
+			v.Server.Disk = &diskView{}
+		}
+		v.Server.Disk.stops(*r)
+	}
 	asks := ctx.Value(deviceKey{}).(store.Device)
 	for _, m := range machines {
 		c := computerView{machineView: s.machineNow(m, asks, now), Device: m.Device, Doing: doing(m.Name)}

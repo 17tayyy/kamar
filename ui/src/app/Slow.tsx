@@ -68,6 +68,7 @@ const particular = [
   "workerStopped",
   "workerStoppedByHand",
   "computerPaused",
+  "computerNoRoom",
   "conflicts",
   "conflictsStill",
   "failsMerged",

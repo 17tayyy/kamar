@@ -171,6 +171,8 @@ type Factory struct {
 	Limits   Limits
 	Identity repo.Identity
 	Review   bool
+	// NoRoom, when set, says whether this computer's disk has no room for new work now: no worktree is made ready then.
+	NoRoom func() bool
 	// Token is the GitHub token to read a repository on GitHub with, by its source, read each time; nil or empty when
 	// there is none.
 	Token func(source string) string

@@ -21,23 +21,45 @@ func of(dir string) (Space, error) {
 	return Space{Total: int64(total), Free: int64(free)}, nil
 }
 
+// volumeOf is where the volume dir is on is mounted.
+func volumeOf(dir string) (string, error) {
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", err
+	}
+	p, err := windows.UTF16PtrFromString(real)
+	if err != nil {
+		return "", err
+	}
+	volume := make([]uint16, windows.MAX_LONG_PATH)
+	if err := windows.GetVolumePathName(p, &volume[0], uint32(len(volume))); err != nil {
+		return "", &os.PathError{Op: "GetVolumePathName", Path: dir, Err: err}
+	}
+	return windows.UTF16ToString(volume), nil
+}
+
+// idOf tells the disk dir is on by the computer's name and the volume; empty when it cannot.
+func idOf(dir string) string {
+	name, err := os.Hostname()
+	if err != nil {
+		return ""
+	}
+	volume, err := volumeOf(dir)
+	if err != nil {
+		return ""
+	}
+	return digest(name, strings.ToLower(volume))
+}
+
 // Same says whether two folders are on the same disk.
 func Same(a, b string) (bool, error) {
 	var in [2]string
 	for i, dir := range []string{a, b} {
-		real, err := filepath.EvalSymlinks(dir)
+		volume, err := volumeOf(dir)
 		if err != nil {
 			return false, err
 		}
-		p, err := windows.UTF16PtrFromString(real)
-		if err != nil {
-			return false, err
-		}
-		volume := make([]uint16, windows.MAX_LONG_PATH)
-		if err := windows.GetVolumePathName(p, &volume[0], uint32(len(volume))); err != nil {
-			return false, &os.PathError{Op: "GetVolumePathName", Path: dir, Err: err}
-		}
-		in[i] = windows.UTF16ToString(volume)
+		in[i] = volume
 	}
 	return strings.EqualFold(in[0], in[1]), nil
 }

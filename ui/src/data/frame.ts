@@ -29,6 +29,8 @@ export interface FrameComputer {
   name: string;
   online: boolean;
   paused?: boolean;
+  // no_room says its disk has no room for new work.
+  no_room?: boolean;
   slots: number;
   running: number;
 }

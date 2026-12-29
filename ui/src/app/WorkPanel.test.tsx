@@ -796,6 +796,17 @@ test("one that is no longer on the board has its project's name all the same", a
   expect(rail).not.toContain("acme/shop");
 });
 
+test("one that waits for room on a disk says why, and any other in the queue what it always did", async () => {
+  answers["/work/q1"] = { task: base("q1", "queued", { why: "the disk of desk has no room for new work: it starts there by itself once it has", why_code: "computerNoRoom" }) };
+  await open("/board?work=q1");
+  expect($("[data-queued-why=room]")!.textContent).toBe("The disk of desk has no room for new work: it starts there by itself once it has.");
+  await act(async () => root!.unmount());
+  root = undefined;
+  answers["/work/q1"] = { task: base("q1", "queued") };
+  await open("/board?work=q1");
+  expect($("[data-queued-why]")).toBeNull();
+});
+
 test("one that ends with a report says so from the queue on, and shows it once done", async () => {
   answers["/work/q1"] = { task: base("q1", "queued", { report_only: true, wants_pr: false }) };
   answers["/work/q2"] = { task: base("q2", "done", { report_only: true, wants_pr: false, report: "Both pagers skip the last row.", rounds: [round] }) };
