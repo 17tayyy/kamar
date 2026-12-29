@@ -465,6 +465,21 @@ test("the panel of a work with no pull request offers to publish it, and to go o
   expect(deedsOf({ task: { ...task, state: "needs_human" } } as never)).toEqual(["resume"]);
 });
 
+test("a disk with no room is told with where it is seen, and with nothing to try again", async () => {
+  const gb = 1024 ** 3;
+  const disk = { total: 147 * gb, free: 5 * gb, enough: 12 * gb };
+  answers["/frame"] = {
+    ...(answers["/frame"] as object),
+    alerts: [{ key: "no_room:desk@1", kind: "no_room", machine: "desk", fix: "room", why: "", since: "2030-03-04T09:00:00Z", times: 0, disk }],
+  };
+  await open("/");
+  await press("button[data-alerts]");
+  const notice = $('[data-notice="no_room:desk@1"]')!;
+  expect(notice.textContent).toContain("No room on the disk of desk");
+  expect(notice.querySelector("[data-does=settle]")).toBeNull();
+  expect(notice.querySelector("[data-goes]")!.getAttribute("href")).toContain("settings=computers");
+});
+
 test.each([false, true])("what kamar stopped and the paused queue are told, and settled there; on a phone: %s", async (onPhone) => {
   phone = onPhone;
   await open("/");

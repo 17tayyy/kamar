@@ -430,7 +430,7 @@ test("one that waits for a paused computer says so", async () => {
 test("one that waits for room on the disk of its computer says so", async () => {
   answers["/board"] = { ...board, working: board.working.map((w) => (w.task === "q1" ? { ...w, waits: "machine_no_room" } : w)) };
   await open();
-  expect(card("q1").textContent).toContain("No room on the disk of desk");
+  expect(card("q1").textContent).toContain("desk has no room on its disk");
 });
 
 test.each([
