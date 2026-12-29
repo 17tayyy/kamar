@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
@@ -198,6 +199,158 @@ func TestJoiningAgainStopsTheKamarWorkerOfTheServiceBeforeItsConnectionGoes(t *t
 	w.server = joins.URL
 	if out := w.join(); !strings.Contains(out, "kamar worker runs now") {
 		t.Errorf("joining says %q", out)
+	}
+}
+
+// launchd makes w a Mac whose launchd keeps a kamar worker running, starting it again as soon as it ends, as it does with
+// one that ran for more than its ThrottleInterval, until it is booted out. It gives what says whether one runs.
+func (w *joinWorld) launchd() (runs func() bool) {
+	w.t.Helper()
+	was, pause := serviceOS, launchPause
+	w.t.Cleanup(func() { serviceOS, launchPause = was, pause })
+	serviceOS, launchPause = "darwin", 5*time.Millisecond
+	_, plist, err := launchTarget()
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(plist), 0o755); err != nil {
+		w.t.Fatal(err)
+	}
+	loaded, pid := filepath.Join(w.home, "loaded"), filepath.Join(w.home, "pid")
+	for _, file := range []string{plist, loaded} {
+		if err := os.WriteFile(file, nil, 0o644); err != nil {
+			w.t.Fatal(err)
+		}
+	}
+	w.command("launchctl", `p=$(/bin/cat '`+pid+`' 2>/dev/null)
+case $1 in
+list) echo "\"PID\" = $p;" ;;
+print) [ -e '`+loaded+`' ] || kill -0 "$p" 2>/dev/null ;;
+bootout) /bin/rm '`+loaded+`' && kill "$p" ;;
+bootstrap) [ ! -e '`+loaded+`' ] && : >'`+loaded+`' ;;
+esac`)
+	runs = func() bool { _, running := readWorkerState(); return running }
+	quit, ended := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(ended)
+		for {
+			select {
+			case <-quit:
+				return
+			case <-time.After(time.Millisecond):
+			}
+			if _, err := os.Stat(loaded); err != nil {
+				continue
+			}
+			worker := exec.Command("/bin/sleep", "60")
+			if err := worker.Start(); err != nil {
+				w.t.Error(err)
+				return
+			}
+			if err := errors.Join(os.WriteFile(pid, fmt.Append(nil, worker.Process.Pid), 0o600), (workerState{PID: worker.Process.Pid}).save()); err != nil {
+				w.t.Error(err)
+			}
+			_ = worker.Wait()
+		}
+	}()
+	w.t.Cleanup(func() {
+		close(quit)
+		for {
+			if s, running := readWorkerState(); running && s.PID != os.Getpid() {
+				_ = endWorker(s.PID)
+			}
+			select {
+			case <-ended:
+				return
+			case <-time.After(5 * time.Millisecond):
+			}
+		}
+	})
+	w.running(runs)
+	return runs
+}
+
+func (w *joinWorld) running(runs func() bool) {
+	w.t.Helper()
+	for end := time.Now().Add(5 * time.Second); !runs(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			w.t.Fatal("launchd runs no kamar worker")
+		}
+	}
+}
+
+// launchd starts at once a kamar worker that ends, still with the connection of before: it would take again the task just
+// cut, and lose it as the server drops that connection.
+func TestJoiningAMacAgainKeepsItsKamarWorkerStoppedUntilItHasTheNewConnection(t *testing.T) {
+	// serves answers the ask to join, once launchd had the time to start kamar worker again.
+	serves := func(t *testing.T, w *joinWorld, answer http.HandlerFunc) (runs func() bool) {
+		runs = w.launchd()
+		joins := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+			for end := time.Now().Add(200 * time.Millisecond); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+				if runs() {
+					t.Error("one runs as the server drops the connection of before")
+					break
+				}
+			}
+			answer(rw, r)
+		}))
+		t.Cleanup(joins.Close)
+		w.server = joins.URL
+		return runs
+	}
+	gives := func(rw http.ResponseWriter, _ *http.Request) {
+		json.NewEncoder(rw).Encode(map[string]string{"machine": "laptop", "token": "kamar_t"})
+	}
+	refuses := func(rw http.ResponseWriter, _ *http.Request) {
+		http.Error(rw, `{"error":"the code is of no use any more"}`, http.StatusNotFound)
+	}
+	t.Run("it joins", func(t *testing.T) {
+		w := newJoinWorld(t)
+		runs := serves(t, w, gives)
+		if out := w.join(); !strings.Contains(out, "kamar worker runs now and at each login, kept by macOS") || !runs() {
+			t.Errorf("joining says %q, and one runs: %v", out, runs())
+		}
+	})
+	t.Run("the server does not take the code", func(t *testing.T) {
+		w := newJoinWorld(t)
+		runs := serves(t, w, refuses)
+		if out, err := execute(t, "worker", "join", w.server, "code"); err == nil || strings.Contains(err.Error(), "does not start again") {
+			t.Errorf("joining = %v %s", err, out)
+		}
+		w.running(runs)
+	})
+	t.Run("nor does launchd take it back", func(t *testing.T) {
+		w := newJoinWorld(t)
+		serves(t, w, func(rw http.ResponseWriter, r *http.Request) {
+			w.command("launchctl", `case $1 in bootstrap) echo "Bootstrap failed: 5: Input/output error" >&2 ;; esac; exit 5`)
+			refuses(rw, r)
+		})
+		if _, err := execute(t, "worker", "join", w.server, "code"); err == nil || !strings.Contains(err.Error(), "does not start again: launchctl bootstrap: Bootstrap failed: 5") {
+			t.Errorf("joining = %v", err)
+		}
+	})
+	t.Run("interrupted", func(t *testing.T) {
+		w := newJoinWorld(t)
+		ctx, interrupt := context.WithCancel(t.Context())
+		runs := serves(t, w, func(_ http.ResponseWriter, r *http.Request) { interrupt(); <-r.Context().Done() })
+		if _, err := executeCtx(t, ctx, "worker", "join", w.server, "code"); !errors.Is(err, context.Canceled) {
+			t.Errorf("joining = %v", err)
+		}
+		w.running(runs)
+	})
+}
+
+// Joining leaves the kamar worker of a terminal running, and says how to have it use the new connection: the service has
+// to stay, to run once that one ends.
+func TestJoiningAMacAgainLeavesItsServiceWhileAnotherKamarWorkerRuns(t *testing.T) {
+	w := newJoinWorld(t)
+	w.launchd()
+	w.command("launchctl", `[ "$1" != list ] || echo '"LastExitStatus" = 256;'`)
+	if out := w.join(); !strings.Contains(out, "kamar worker runs here already, on its own") {
+		t.Errorf("joining says %q", out)
+	}
+	if asked := w.asked(); strings.Contains(asked, "bootout") {
+		t.Errorf("launchd was asked:\n%s", asked)
 	}
 }
 

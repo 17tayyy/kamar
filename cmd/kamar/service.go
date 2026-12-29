@@ -79,22 +79,43 @@ func startWorker(ctx context.Context, out io.Writer) {
 	}
 }
 
-// stopServiceWorker stops the kamar worker that the service of this computer runs, before this computer joins again: the
-// server drops its connection then, and only until then takes from it that its tasks are cut, to go on here. The service
-// starts it again by itself, as startWorker does sooner.
-func stopServiceWorker(ctx context.Context) {
-	s, running := readWorkerState()
-	if !running || !serviceRuns(ctx, s.PID) {
-		return
+// serviceOS is the system whose services run kamar worker: this computer's, but in the tests.
+var serviceOS = runtime.GOOS
+
+// workerService leaves kamar worker running as a service of this computer, of its user's systemd on Linux and WSL.
+func workerService(ctx context.Context, exe string) (string, error) {
+	switch serviceOS {
+	case "linux":
+		return systemdService(ctx, exe)
+	case "darwin":
+		return launchdService(ctx)
 	}
-	if endWorker(s.PID) != nil {
-		return
+	return "", errors.New("kamar makes a service of it on Linux and macOS")
+}
+
+// stopServiceWorker stops the kamar worker that the service of this computer runs, before this computer joins again: the
+// server drops its connection then, and only until then takes from it that its tasks are cut, to go on here. startWorker
+// starts it again, and back does when this computer does not get to join; systemd starts it by itself, a while later.
+func stopServiceWorker(ctx context.Context) (back func() error) {
+	none := func() error { return nil }
+	s, running := readWorkerState()
+	if running && !serviceRuns(ctx, s.PID) {
+		return none
+	}
+	if serviceOS == "darwin" {
+		if back, stopped := stopLaunchAgent(ctx); stopped {
+			return back
+		}
+	}
+	if !running || endWorker(s.PID) != nil {
+		return none
 	}
 	for end := time.Now().Add(40 * time.Second); time.Now().Before(end) && ctx.Err() == nil; time.Sleep(100 * time.Millisecond) {
 		if now, running := readWorkerState(); !running || now.PID != s.PID {
-			return
+			break
 		}
 	}
+	return none
 }
 
 // endWorker asks the kamar worker of pid to stop, as its service manager does.
@@ -303,33 +324,45 @@ func launchAgent(exe string, env [][2]string, errs string) string {
 }
 
 // launchWait is how long launchd has to end the kamar worker of before, which it kills 20s after it asks it to stop, and
-// launchPause how long launchAgain waits to look again.
+// launchPause how long to wait to look again.
 var launchWait, launchPause = 40 * time.Second, 500 * time.Millisecond
 
-// launchAgain has launchd run the launch agent of path in domain, in place of the one that ran. bootout may return while
-// kamar worker still stops, and until it has, bootstrap fails.
-func launchAgain(ctx context.Context, domain, path string) error {
-	service := domain + "/" + launchLabel
+// launchOut has launchd run service no more, and waits for it to end: bootout may return while kamar worker still stops.
+func launchOut(ctx context.Context, service string) error {
 	_, _ = output(ctx, "launchctl", "bootout", service)
-	tries := 0
 	for end := time.Now().Add(launchWait); ; {
-		err := errors.New("launchd has not ended the kamar worker of before, in " + launchWait.String())
-		if _, gone := output(ctx, "launchctl", "print", service); gone != nil {
-			out, failed := exec.CommandContext(ctx, "launchctl", "bootstrap", domain, path).CombinedOutput()
-			if failed == nil {
-				return nil
-			}
-			tries++
-			err = fmt.Errorf("launchctl bootstrap: %s", cmp.Or(strings.TrimSpace(string(out)), failed.Error()))
-		}
-		if tries == 10 || time.Now().After(end) {
-			return err
-		}
-		select {
-		case <-ctx.Done():
+		_, gone := output(ctx, "launchctl", "print", service)
+		if ctx.Err() != nil {
 			return ctx.Err()
-		case <-time.After(launchPause):
 		}
+		if gone != nil {
+			return nil
+		}
+		if time.Now().After(end) {
+			return errors.New("launchd has not ended the kamar worker of before, in " + launchWait.String())
+		}
+		time.Sleep(launchPause)
+	}
+}
+
+// launchAgain has launchd run the launch agent of path in domain, in place of the one that ran. For a while after that
+// one ended, bootstrap may fail.
+func launchAgain(ctx context.Context, domain, path string) error {
+	if err := launchOut(ctx, domain+"/"+launchLabel); err != nil {
+		return err
+	}
+	for tries := 1; ; tries++ {
+		out, err := exec.CommandContext(ctx, "launchctl", "bootstrap", domain, path).CombinedOutput()
+		if err == nil {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if tries == 10 {
+			return fmt.Errorf("launchctl bootstrap: %s", cmp.Or(strings.TrimSpace(string(out)), err.Error()))
+		}
+		time.Sleep(launchPause)
 	}
 }
 
@@ -339,7 +372,7 @@ func xmlEscape(s string) string {
 
 // serviceRuns says whether pid is the kamar worker that the service of this computer runs.
 func serviceRuns(ctx context.Context, pid int) bool {
-	switch runtime.GOOS {
+	switch serviceOS {
 	case "linux":
 		main, err := systemctl(ctx, "show", "--property=MainPID", "--value", unitName)
 		return err == nil && main == fmt.Sprint(pid)

@@ -7,10 +7,12 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -503,21 +505,31 @@ func newWorkerJoinCmd() *cobra.Command {
 			}
 			out := cmd.OutOrStdout()
 			wc := workerConfig{Server: server, Slots: 1, AccessID: os.Getenv("KAMAR_ACCESS_ID"), AccessSecret: os.Getenv("KAMAR_ACCESS_SECRET")}
-			stopServiceWorker(cmd.Context())
-			ctx, cancel := context.WithTimeout(cmd.Context(), time.Minute)
-			defer cancel()
-			got, err := wc.client().Join(ctx, args[1])
-			if err != nil {
+			// Interrupted, it still leaves the service it stopped running.
+			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+			defer stop()
+			back := stopServiceWorker(ctx)
+			failed := func(err error) error {
+				if lost := back(); lost != nil {
+					return fmt.Errorf("%w; and the service that runs kamar worker, stopped to join, does not start again: %v", err, lost)
+				}
 				return err
+			}
+			joining, cancel := context.WithTimeout(ctx, time.Minute)
+			defer cancel()
+			got, err := wc.client().Join(joining, args[1])
+			if err != nil {
+				return failed(err)
 			}
 			wc.Machine, wc.Token = got.Machine, got.Token
 			if err := saveWorker(old, wc); err != nil {
-				return err
+				return failed(err)
 			}
 			fmt.Fprintf(out, "kamar: this computer is %q on kamar at %s\n", wc.Machine, server)
-			if err := installPlugin(cmd.Context(), out, ""); err != nil {
+			if err := installPlugin(ctx, out, ""); err != nil {
 				fmt.Fprintln(out, "kamar:", err)
 			}
+			stop()
 			if exe, err := os.Executable(); err == nil {
 				dir := filepath.Dir(exe)
 				if !slices.Contains(filepath.SplitList(os.Getenv("PATH")), dir) {
