@@ -48,7 +48,7 @@ function Inside({ row: r, title, sub, frame, end }: { row: PastRow; title: strin
     <>
       <Icon aria-hidden="true" className={cn("size-3.5 shrink-0 phone:mt-1", color)} />
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-medium phone:line-clamp-2 phone:whitespace-normal phone:text-app-touch" data-title="">
+        <span className={cn("font-medium phone:line-clamp-2 phone:whitespace-normal phone:text-app-touch", sub ? "block truncate" : "line-clamp-2")} data-title="">
           {title}
         </span>
         {sub && (
@@ -57,7 +57,8 @@ function Inside({ row: r, title, sub, frame, end }: { row: PastRow; title: strin
           </span>
         )}
       </span>
-      <span className="flex shrink-0 items-center gap-2.5 phone:mt-0.5">
+      {/* In the narrow column of the brain the hour goes under the mark, and leaves its room to the words. */}
+      <span className="flex shrink-0 items-center gap-2.5 phone:mt-0.5 [[data-vault]_&]:flex-col [[data-vault]_&]:items-end [[data-vault]_&]:gap-0.5">
         {end}
         {!r.count && <Whose frame={frame} of={r} />}
         <time className="min-w-9.5 text-end text-app-mut text-app-sm tabular-nums" dateTime={r.at}>
@@ -107,7 +108,7 @@ function One({ row: r, frame }: { row: PastRow; frame: FrameData }) {
     .filter(Boolean)
     .join(" · ");
   return (
-    <a className={presses} data-past={r.what} data-row={r.key} title={r.title} {...opens(r)}>
+    <a className={presses} data-past={r.what} data-row={r.key} title={[r.title, sub].filter(Boolean).join("\n")} {...opens(r)}>
       <Inside frame={frame} row={r} sub={sub} title={name(r)} />
     </a>
   );

@@ -256,6 +256,8 @@ test("each line says what happened, to which note, whose it is, when and who did
     "Back to an older version · you",
     "Deleted · a session on desk",
   ]);
+  // In a narrow column the line is cut: over it, it is whole, after the sentence of the note.
+  expect(all("a[data-past] [data-did]").every((x) => x.closest("a")!.title.endsWith("\n" + x.textContent))).toBe(true);
   const row = $('[data-row="90"]')!;
   expect(row.querySelector("[data-title]")!.textContent).toBe("The limit");
   expect(row.textContent).toContain("shop");
