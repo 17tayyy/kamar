@@ -29,15 +29,17 @@ type Reply struct {
 // of its report.
 const toRound = `1 + CASE WHEN json_valid(report) THEN COALESCE(json_array_length(report, '$.Rounds'), 0) ELSE 0 END`
 
+func scanReply(row scanner) (Reply, error) {
+	var r Reply
+	var at string
+	err := row.Scan(&r.Task, &r.After, &r.By, &at, &r.Round)
+	r.At = parse(at)
+	return r, err
+}
+
 // Replies are every time a task went on, by task, in order.
 func (s *Store) Replies() (map[string][]Reply, error) {
-	all, err := many(s.read, `SELECT task, after, by, at, round FROM task_replies ORDER BY seq`, func(row scanner) (Reply, error) {
-		var r Reply
-		var at string
-		err := row.Scan(&r.Task, &r.After, &r.By, &at, &r.Round)
-		r.At = parse(at)
-		return r, err
-	})
+	all, err := many(s.read, `SELECT task, after, by, at, round FROM task_replies ORDER BY seq`, scanReply)
 	out := map[string][]Reply{}
 	for _, r := range all {
 		out[r.Task] = append(out[r.Task], r)
@@ -45,15 +47,14 @@ func (s *Store) Replies() (map[string][]Reply, error) {
 	return out, err
 }
 
+// RepliesSince are the times the user had a task go on from since on, in order.
+func (s *Store) RepliesSince(since time.Time) ([]Reply, error) {
+	return many(s.read, `SELECT task, after, by, at, round FROM task_replies WHERE by = ? AND at >= ? ORDER BY seq`, scanReply, ByUser, fromStamp(since))
+}
+
 // RepliesOf are every time a task went on, in order.
 func (s *Store) RepliesOf(task string) ([]Reply, error) {
-	return many(s.read, `SELECT task, after, by, at, round FROM task_replies WHERE task = ? ORDER BY seq`, func(row scanner) (Reply, error) {
-		var r Reply
-		var at string
-		err := row.Scan(&r.Task, &r.After, &r.By, &at, &r.Round)
-		r.At = parse(at)
-		return r, err
-	}, task)
+	return many(s.read, `SELECT task, after, by, at, round FROM task_replies WHERE task = ? ORDER BY seq`, scanReply, task)
 }
 
 // WentOnByUser is how many times the user had each task go on.
