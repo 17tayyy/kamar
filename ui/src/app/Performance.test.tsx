@@ -387,8 +387,14 @@ test("on a phone the large curve and the cost choose a week, not the small lines
   expect($('[data-line="first"] button')).toBeNull();
   const title = $("[data-performance] h2")!.parentElement!;
   expect(title.className).toContain("phone:min-h-app-touch");
+  // What the large one changed goes beside its value and not beside its name, which takes the same lines in every week.
+  expect(tile("untouched").querySelector("h3")!.parentElement!.textContent).toBe("Work that goes out without you stepping in");
+  expect(tile("untouched").querySelector("[data-value]")!.parentElement!.querySelector<HTMLElement>("[data-change]")!.title).toBe("+10 since the week before");
+  expect(tile("untouched").querySelector("[data-change] [aria-hidden]")!.textContent).toBe("+10");
   await click($('[data-line="untouched"] [data-week="2026-11-30"]'));
   expect(at()).toBe(page + "?week=2026-11-30");
+  // The dates that hide where there is no room are those beside that of the chosen week, the fifth.
+  expect(all("[data-date]").map((d) => d.className.includes("invisible"))).toEqual(mondays.map((_, i) => i % 2 === 1));
   // A long week breaks beside the arrows, and does not send them to a line of their own.
   expect($("[data-shown]")!.className).toContain("phone:w-[calc(100%-6rem)]");
   // What comes back goes in the line of the title, which was as high without it, and so the curve stays where it was pressed.

@@ -151,18 +151,22 @@ function ofText(m: Measure, f: Figure) {
 }
 
 // Tile is a measure of the week: what it is, its goal, of how many it comes, what it was the week before and its line. The
-// large one is that of the works that go out without the user.
+// large one is that of the works that go out without the user: on a phone what it changed is short and beside its value, since
+// beside its name it would take a line more in the weeks that have it, and the curve would go down as one is chosen.
 export function Tile({ data, now, m, large }: { data: Performance; now: Week; m: Measure; large?: boolean }) {
   const f = figureOf(now, m);
   const was = figureOf(data.before, m);
   const off = m === "alone" && !!data.alone_off;
   const { stretch, stretch_seconds: most = 0 } = now.lead;
   const line = "text-app-mut text-app-xs tabular-nums";
+  const beside = usePhone() && large;
+  const change = <Change data={data} large={large && !beside} m={m} now={now} />;
+  const chosen = data.weeks.findIndex((w) => w.week === data.week);
   return (
     <section className={cn(card, large && "h-full")} data-tile={m}>
       <div className="flex items-start gap-2">
         <h3 className={cn(large ? cardTitle : small, "flex-1")}>{nameOf(m)}</h3>
-        <Change data={data} large={large} m={m} now={now} />
+        {!beside && change}
       </div>
       <p className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
         <span
@@ -177,6 +181,7 @@ export function Tile({ data, now, m, large }: { data: Performance; now: Week; m:
             {f.met ? t("perf.met") : goalText(m)}
           </span>
         )}
+        {beside && <span className="ms-auto">{change}</span>}
       </p>
       <div className={cn("mt-0.5", large && "flex flex-wrap gap-x-1.5")}>
         <p className={line} data-of="">
@@ -200,8 +205,17 @@ export function Tile({ data, now, m, large }: { data: Performance; now: Week; m:
       <Curve data={data} large={large} m={m} />
       {large && (
         <div aria-hidden="true" className="mt-2 flex">
-          {data.weeks.map((w) => (
-            <span className={cn("flex-1 whitespace-nowrap text-center text-2xs tabular-nums", w.week === data.week ? "font-semibold text-app-fg" : "text-app-mut")} key={w.week}>
+          {data.weeks.map((w, i) => (
+            <span
+              className={cn(
+                "flex-1 whitespace-nowrap text-center text-2xs tabular-nums",
+                w.week === data.week ? "font-semibold text-app-fg" : "text-app-mut",
+                // Where they would touch, every other one, always with that of the chosen week.
+                (i - chosen) % 2 !== 0 && "@max-[350px]:invisible",
+              )}
+              data-date={w.week}
+              key={w.week}
+            >
               {short.format(dateOf(w.week))}
             </span>
           ))}

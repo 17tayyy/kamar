@@ -631,9 +631,11 @@ again.
   Each says of how many it comes, the week before, and "On target", in `app-green` with a tick, or its goal.
 - At the right of its name, each says what it changed since the week before, `app-green` for the better and `app-red` for the
   worse: in an issue to production and in the cost, less is better. It is what goes from one figure to the other as they are
-  seen, rounded, so that "14 h" and "14 h" are the same. It says nothing when either week has fewer than five.
+  seen, rounded, so that "14 h" and "14 h" are the same. On a phone the large one says only "+17", beside its figure, so that its
+  name takes the same lines in every week. It says nothing when either week has fewer than five.
 - The goal goes across each line in dashes of `app-line2`. A week pressed on a line is chosen, and its point is seen; on a phone
-  only the large curve and the bars of the cost are pressed, since a week of a small line is too narrow for a finger. The curve is
+  only the large curve and the bars of the cost are pressed, since a week of a small line is too narrow for a finger. In less than
+  350 px every other week has its date, and always the chosen one. The curve is
   flat at each week, so that it never goes over a value that is there.
 - With fewer than five it says "3 of 4" and no goal, and its point is hollow. A week with nothing is a gap, never a 0.
 - "PRs that go in alone" says "Off" only when no repository in sight has it on and none went in alone.
