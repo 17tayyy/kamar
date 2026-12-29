@@ -431,6 +431,36 @@ func TestAnImageOfOutsideIsNoShape(t *testing.T) {
 	}
 }
 
+// Illustrator puts all it draws in a switch, after what only it reads, and a drawing may be a link.
+func TestWhatIsInASwitchOrALinkIsKept(t *testing.T) {
+	const mark = `<rect width="9" height="9" fill="#0891b2"/><circle cx="4" cy="4" r="2" fill="#fff"/>`
+	for name, c := range map[string]struct{ in, want string }{
+		"a switch": {`<switch><foreignObject requiredExtensions="&ns_ai;" x="0" y="0" width="1" height="1"><i:aipgfRef xlink:href="#adobe_illustrator_pgf"/></foreignObject><g i:extraneous="self">` + mark + `</g></switch>`,
+			`<switch><g>` + mark + `</g></switch>`},
+		"a link":           {`<a href="https://evil.example" xlink:href="javascript:alert(1)" target="_blank" onclick="alert(2)">` + mark + `</a>`, mark},
+		"a link in a link": {`<a href="https://evil.example"><switch><a href="https://evil.example">` + mark + `</a></switch></a>`, mark},
+		"what a link is painted with": {`<a href="https://evil.example" fill="#0891b2" transform="scale(3)"><path d="M0 0h3v3H0z"/><path fill="#fff" d="M1 1h1v1H1z"/></a>`,
+			`<g fill="#0891b2" transform="scale(3)">`},
+		"a link in a text": {`<rect width="9" height="9" fill="#0891b2"/><text y="8" fill="#fff"><a href="https://evil.example">A</a></text>`, `<tspan>A</tspan>`},
+	} {
+		l, err := Read([]byte(`<svg viewBox="0 0 9 9">` + c.in + `</svg>`))
+		got := strings.NewReplacer("></rect>", "/>", "></circle>", "/>").Replace(string(l.Data))
+		if err != nil || l.Plate != None || !strings.Contains(got, c.want) {
+			t.Errorf("%s: %s, %q, %v", name, got, l.Plate, err)
+		}
+		for _, bad := range []string{"<a", "href=", "evil", "alert", "foreignObject", "aipgf"} {
+			if strings.Contains(got, bad) {
+				t.Errorf("%s keeps %q: %s", name, bad, got)
+			}
+		}
+	}
+	for _, in := range []string{`<switch><foreignObject><p>x</p></foreignObject></switch>`, `<a href="https://evil.example"><script>alert(1)</script></a>`} {
+		if _, err := Read([]byte(`<svg viewBox="0 0 9 9">` + in + `</svg>`)); !errors.Is(err, ErrEmpty) {
+			t.Errorf("%s with nothing that draws is taken: %v", in, err)
+		}
+	}
+}
+
 func TestTheDarkVersionOfAnSVGGoes(t *testing.T) {
 	l, err := Read([]byte(`<svg viewBox="0 0 9 9"><style>path { fill: #000 } @media (prefers-color-scheme: dark) { path { fill: #fff } }</style><path d="M0 0h9v9z"/></svg>`))
 	if err != nil || strings.Contains(string(l.Data), "#fff") || !strings.Contains(string(l.Data), "#000") || l.Plate != LightIn {

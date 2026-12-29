@@ -15,7 +15,7 @@ import (
 const svgNS = "http://www.w3.org/2000/svg"
 
 // drawing are the elements an SVG keeps, which only draw; what is inside any other goes with it.
-var drawing = set("svg g path rect circle ellipse line polyline polygon defs symbol use linearGradient radialGradient stop clipPath mask pattern " +
+var drawing = set("svg g switch path rect circle ellipse line polyline polygon defs symbol use linearGradient radialGradient stop clipPath mask pattern " +
 	"marker image text tspan style filter feBlend feColorMatrix feComponentTransfer feComposite feDropShadow feFlood feFuncA feFuncB feFuncG feFuncR " +
 	"feGaussianBlur feMerge feMergeNode feMorphology feOffset")
 
@@ -73,6 +73,12 @@ func readSVG(data []byte) (Logo, error) {
 		case xml.StartElement:
 			name := t.Name.Local
 			top := at == nil
+			if name == "a" && !top {
+				// What is in a link draws as it does out of it.
+				if name = "g"; at.name == "text" || at.name == "tspan" {
+					name = "tspan"
+				}
+			}
 			if top {
 				if name != "svg" || root != nil {
 					return Logo{}, ErrType
