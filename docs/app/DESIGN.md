@@ -191,13 +191,14 @@ plan is `timer`.
   inside its plate with some room around; the icon of an app, which fills it but for its corners, takes all of it.
 - It comes from the repositories of the project, by itself: the icon of the app, the favicon or the logo of the README, the
   squarest and then the largest of all of them. The icons that come with a template, the long ones and the badges do not
-  count. When none has one, Claude draws one, once, and it stays until the user changes it. When Claude cannot, it is the
-  initial.
+  count. When none has one, Claude draws one, once for each project, and it stays until the user changes it. When Claude
+  cannot, it is the initial.
 - It changes with "Change logo", in the menu of the project in the bar, in that of the list of projects on a phone, with a
   long press, and beside its name in the settings. The window has "From the repository", off and with "It has no icon" when
   there is none, "Upload one" and "The letter", and under them "Have Claude draw it", with a field for what the user wants
   and four drawings. What is pressed is the logo at once, with nothing to save. Drawing again changes the four and not the
-  logo.
+  logo: a drawing that is the logo stays after the new ones, picked, in the same row. The one Claude drew by itself is there
+  too.
 - The window says when the plan of the tasks is stopped, with its button off, and when a drawing failed, with why. The
   drawings of before stay.
 - What Claude draws is flat: a background of one color, one mark of one to four shapes and two or three colors, to be

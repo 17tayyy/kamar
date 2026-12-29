@@ -133,7 +133,7 @@ limit; "Bash" means the whole terminal as the user.
 What the logo drawer answers is text of a stranger too, as a README may say what to draw. kamar takes from it only an SVG of up
 to 16 KB with shapes and nothing else, and writes it again as it does with those of the repositories and of the user
 (`logo.ReadDrawn` and `readSVG`, `internal/logo/svg.go`): without scripts, handlers, pages inside, animations or anything that
-loads from outside. Any other image is written again as a PNG with nothing but its pixels. They go out by `/api/logos/`, to
+loads from outside. The text of a style is checked whole, as it is kept, and goes when any of it loads. Any other image is written again as a PNG with nothing but its pixels. They go out by `/api/logos/`, to
 paired devices alone, with a policy that runs and loads nothing (`logo.Policy`), also when one is opened in a tab. The drawer
 does not start while the plan of the tasks has no room (`Server.OwnHeld`), whoever asks.
 

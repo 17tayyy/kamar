@@ -171,7 +171,8 @@ function Drawn({ project, at, data: { drawn, held, draws, logo } }: { project: s
         {says}
       </p>
       {(drawing || logos.length > 0) && (
-        <div className="mt-3 grid grid-cols-4 gap-2" data-drawings={drawing ? "drawing" : logos.length}>
+        // The one picked of before the last four goes after them, in the same row.
+        <div className={cn("mt-3 grid gap-2", !drawing && logos.length > 4 ? "grid-cols-5" : "grid-cols-4")} data-drawings={drawing ? "drawing" : logos.length}>
           {drawing
             ? [0, 1, 2, 3].map((n) => (
                 <span aria-hidden="true" className="grid h-18 place-items-center rounded-app-card border border-app-line" key={n}>

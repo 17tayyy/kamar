@@ -165,6 +165,20 @@ test("from the menu of the project its logo changes at once: Claude's, the repos
   expect(picked()).toEqual(["letter"]);
 });
 
+test("the drawing it has is picked among the others, also when it is of before the last four", async () => {
+  const before = drawings("a")[2];
+  logo = { ...logo, from: "drawn", logo: before, drawn: { state: "ready", logos: [...drawings("b"), before] } };
+  await open();
+  await openWindow();
+  expect(picked()).toEqual([before]);
+  expect($("[data-drawings]")!.className).toContain("grid-cols-5");
+  await click(from("letter"));
+  expect(picked()).toEqual(["letter"]);
+  await click($(`[data-drawing="${before}"]`));
+  expect(picked()).toEqual([before]);
+  expect(inBar()).toBe(before);
+});
+
 test("without an icon in the repository that one is off, and says so", async () => {
   logo = { ...logo, from: "letter", logo: undefined, repo: undefined };
   await open();
