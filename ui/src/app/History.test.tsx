@@ -456,9 +456,14 @@ test("on a phone each strip has at least 24 px for a finger, that no other share
   // The drawing is 640 px wide at its narrowest, and the room of a strip is said by its own width.
   const rooms = all("[data-strip]").map((s) => {
     const [from, wide] = [parseFloat(s.style.insetInlineStart), parseFloat(/([\d.]+)%/.exec(s.style.width)![1])];
-    const room = s.querySelector<HTMLElement>("[data-touch]")!.style;
-    const start = from + (parseFloat(room.insetInlineStart) * wide) / 100;
-    return { line: s.dataset.line, start, end: start + (parseFloat(room.width) * wide) / 100, from, to: from + wide };
+    // The 1 px a strip leaves free is given back to its room, as many times as that is wider.
+    const { style } = s.querySelector<HTMLElement>("[data-touch]")!;
+    const [starts, takes] = [style.insetInlineStart, style.width].map((x) => {
+      const [, share, sign, px] = /^calc\((\S+)% ([+-]) (\S+)px\)$/.exec(x)!;
+      expect(Number(share) / 100).toBeCloseTo(Number(sign + px), 3);
+      return (Number(share) / 100) * wide;
+    });
+    return { line: s.dataset.line, start: from + starts, end: from + starts + takes, from, to: from + wide };
   });
   expect(rooms).toHaveLength(10);
   for (const a of rooms) {

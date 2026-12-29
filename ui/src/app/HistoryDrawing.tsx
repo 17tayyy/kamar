@@ -216,7 +216,11 @@ export function Drawing({ strips, day, today, frame }: { strips: HistoryStrip[];
                   {p.strips.map(({ strip: s, line: n }) => {
                     const { from, to } = spanOf(s, least);
                     const room = spanOf(s, touch);
-                    const ofStrip = (minutes: number) => `${(minutes / (to - from)) * 100}%`;
+                    // A strip is drawn 1 px narrower than its minutes.
+                    const ofStrip = (minutes: number) => {
+                      const times = minutes / (to - from);
+                      return `calc(${times * 100}% + ${times}px)`;
+                    };
                     const says = `${unmarked(s.title)} · ${p.name} · ${t(`history.kind.${s.kind}`)} · ${whenOf(s, today)}`;
                     return (
                       <a
