@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -53,6 +56,8 @@ type Exec struct {
 	// PreferencesFor, when set, are the user's own notes, by path, which only the learning of a task weighs what it
 	// learned against.
 	PreferencesFor func(ctx context.Context, t store.Task) map[string]string
+	// NoteWordsFor, when set, is what the user said of the notes they corrected among those the learning weighs, by path.
+	NoteWordsFor func(ctx context.Context, t store.Task) map[string]string
 	// DecisionsFor, when set, are the decision notes of a task's project, by path, which reach its agent and its
 	// reviewer.
 	DecisionsFor func(ctx context.Context, t store.Task) map[string]string
@@ -73,6 +78,8 @@ type Exec struct {
 	// GitHubIssuesFor, when set, says whether the issues of a task's repository come from GitHub, where those its report
 	// proposes are created.
 	GitHubIssuesFor func(source string) bool
+	// CaptureFor, when set, reads a capture of a task by its id; without it, it is read from kamar's data here.
+	CaptureFor func(ctx context.Context, task, id string) (io.ReadCloser, error)
 	// Live, when set, is how often a running task's worktree is read for what it changes over its base, which is
 	// recorded when it changed, and the most bytes of diffs that carries; none when every is 0.
 	Live      func() (every time.Duration, limit int)
@@ -131,6 +138,15 @@ func (e Exec) record() Record {
 
 // ErrStopped is how a task ends when someone asks to stop it while it runs; a cause that wraps it says who did.
 var ErrStopped = errors.New(reason.Stopped.Text())
+
+// ErrPaused is how a run ends when the user paused the computer that runs it: its round in flight is left cut, and its
+// task goes on there, in its session, once the computer is resumed.
+var ErrPaused error = paused{}
+
+type paused struct{}
+
+func (paused) Error() string   { return "its computer was paused" }
+func (paused) Unwrap() []error { return []error{ErrStopped, factory.ErrPaused} }
 
 // ErrNotKept is why how a run ended was not recorded: someone did something with its task while kamar's server could not
 // hear of the run, as cancel it or move it to another computer, or the task starts anew.
@@ -220,8 +236,18 @@ func (e Exec) job(ctx context.Context, t store.Task) job {
 	if e.PreferencesFor != nil {
 		ft.Preferences = e.PreferencesFor(ctx, t)
 	}
+	if e.NoteWordsFor != nil {
+		ft.NoteWords = e.NoteWordsFor(ctx, t)
+	}
 	if e.DecisionsFor != nil {
 		ft.Decisions = e.DecisionsFor(ctx, t)
+	}
+	if e.CaptureFor != nil {
+		ft.OpenCapture = func(id string) (io.ReadCloser, error) { return e.CaptureFor(ctx, t.ID, id) }
+	} else if len(t.Files) > 0 {
+		ft.OpenCapture = func(id string) (io.ReadCloser, error) {
+			return os.Open(filepath.Join(store.CapturesDir(e.Factory.Data), filepath.Base(id)))
+		}
 	}
 	j.task = ft
 	return j
@@ -288,6 +314,10 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	r, err := f.Run(ctx, ft)
 	// A failed push of the round before is behind: this round's branch is pushed anew.
 	r.Unpushed = nil
+	if err == nil && r.Publishable() {
+		// Kept with the report, for its pull request and automerge to read: never only in a copy made to publish it.
+		factory.CheckTests(ctx, &r)
+	}
 	l.stop()
 	p.stop()
 	// The plan's usage is read again with the next run; how the task ended is not, so it is recorded all the same.
@@ -417,7 +447,8 @@ func (p *progress) stop() {
 // publishTimeout is the most publishing a finished task, or updating its pull request, may take.
 const publishTimeout = 10 * time.Minute
 
-// watchStop stops the task's run, with ErrStopped, once someone asks the store to stop it.
+// watchStop stops the task's run, with ErrStopped, once someone asks the store to stop it, or with ErrPaused once its
+// computer is paused.
 func (e Exec) watchStop(ctx context.Context, id string, stop context.CancelCauseFunc) {
 	every := e.stopEvery
 	if every <= 0 {
@@ -430,7 +461,12 @@ func (e Exec) watchStop(ctx context.Context, id string, stop context.CancelCause
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			if asked, err := e.record().StopAsked(id); err == nil && asked {
+			asked, err := e.record().StopAsked(id)
+			if errors.Is(err, ErrPaused) {
+				stop(ErrPaused)
+				return
+			}
+			if err == nil && asked {
 				stop(ErrStopped)
 				return
 			}
@@ -513,7 +549,7 @@ func (e Exec) publish(ctx context.Context, t store.Task, r factory.Report) (gith
 func TaskOf(t store.Task, s config.TaskSettings) factory.Task {
 	return factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, Plan: t.Plan,
 		ReportOnly: t.ReportOnly, Investigates: t.ReportOnly && t.Investigates != nil, Machine: store.MachineKey(t.Machine), Moved: t.Moved(),
-		Setup: s.Setup, Verify: s.Verify, MCP: s.MCP, NoFixes: s.NoFixes, MarkedPublic: s.Public}
+		Setup: s.Setup, Verify: s.Verify, MCP: s.MCP, NoFixes: s.NoFixes, MarkedPublic: s.Public, OwnIssue: t.OwnIssue, Captures: t.Files}
 }
 
 func (e Exec) settings(source string) config.TaskSettings {

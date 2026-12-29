@@ -210,6 +210,8 @@ type hookServer struct {
 	beforeWrite func()
 	// beforePush, when set, runs before the brain goes up, and before any wait for it.
 	beforePush func() error
+	// overruled are the notes whose copy here the last pull had give way to what the user said of them.
+	overruled []overruled
 }
 
 // serverOf is kamar's server for a brain folder, or nil when this computer is not connected to one.
@@ -225,10 +227,34 @@ func serverOf(brain string) *hookServer {
 func (h *hookServer) Pull(ctx context.Context) (conflicts []string, aside string, err error) {
 	aside, _ = conflictsDir()
 	err = h.locked(ctx, func(st *brainState) error {
-		_, conflicts, err = h.sync.pull(ctx, st)
+		did, err := h.sync.pull(ctx, st)
+		conflicts, h.overruled = did.conflicts, did.overruled
 		return err
 	})
 	return conflicts, aside, err
+}
+
+// Notices tells a session, after the pull, of the notes the user corrected or had forgotten on kamar while they changed
+// here: it leaves them as kamar has them, unlike those that changed on both sides.
+func (h *hookServer) Notices(context.Context) string {
+	if len(h.overruled) == 0 {
+		return ""
+	}
+	aside, _ := conflictsDir()
+	var b strings.Builder
+	fmt.Fprintf(&b, "kamar: the user corrected these notes of the brain on kamar, or had them forgotten, and this computer had "+
+		"changed them before it knew. What the user said holds: leave them as they are now, do not bring back into them what "+
+		"this computer's version said, and do not write again one that was forgotten. That version is kept in %s, only for the "+
+		"user to look at:\n", aside)
+	for _, o := range h.overruled {
+		said := "corrected"
+		if o.gone {
+			said = "forgotten, or not there any more"
+		}
+		fmt.Fprintf(&b, "- %s (%s)\n", o.path, said)
+	}
+	b.WriteString("\n")
+	return b.String()
 }
 
 func (h *hookServer) Push(ctx context.Context) error {

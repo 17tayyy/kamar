@@ -54,6 +54,16 @@ func TestUsageIsReadFromWhatSlashUsageSays(t *testing.T) {
 	if want := time.Date(2026, 12, 19, 2, 0, 0, 0, madrid); !u.SevenDay.ResetsAt.Equal(want) {
 		t.Errorf("the week resets at %s, not %s", u.SevenDay.ResetsAt, want)
 	}
+	// Around the new year, it says the year of a reset that is not of this one.
+	for _, week := range []string{"Jan 2, 2027, 1am", "Jan 2, 2027, 1:00am"} {
+		text := "Current session: 16% used · 4h 39m of 5h · resets Dec 27, 3:40am (UTC)\n" +
+			"Current week (all models): 6% used · day 2 of 7 · resets " + week + " (UTC)\n" +
+			"Current week (Fable): 0% used · resets " + week + " (UTC)\n"
+		u, ok := parseUsage(text, time.Date(2026, 12, 27, 2, 19, 0, 0, time.UTC))
+		if want := time.Date(2027, 1, 2, 1, 0, 0, 0, time.UTC); !ok || !u.SevenDay.ResetsAt.Equal(want) {
+			t.Errorf("a week that resets %s read as %s, %v", week, u.SevenDay.ResetsAt, ok)
+		}
+	}
 	if _, ok := parseUsage("Current session: 5% used\n", now); ok {
 		t.Error("a text without the week read as the usage")
 	}

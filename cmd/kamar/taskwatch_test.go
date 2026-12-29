@@ -780,6 +780,20 @@ func TestWatchTellsADoneTaskThatWantsNoPullRequestAtOnce(t *testing.T) {
 	}
 }
 
+func TestWatchTellsADoneReportAsAReport(t *testing.T) {
+	st := watchWorld(t)
+	var added struct{ ID string }
+	if err := json.Unmarshal([]byte(tool(t, "session-a", "add_task", `{"repo":"api","task":"Compare the two pagers","start":true,"report":true}`)), &added); err != nil {
+		t.Fatal(err)
+	}
+	finish(t, st, added.ID, store.Done, factory.Report{ReportOnly: true, Written: "Both skip the last row.",
+		Rounds: []factory.Round{{Number: 1, Review: &factory.Review{Summary: "It holds."}}}}, "")
+	out, ended := watchAs(t, "session-a")
+	if want := "kamar task " + added.ID + " done (api): Compare the two pagers. its report is ready; reviewer approved: It holds.\n"; out != want || !ended {
+		t.Errorf("printed %q, ended %v, want %q", out, ended, want)
+	}
+}
+
 func TestWatchStartedAgainWhileWaitingForAPullRequestTellsItOnce(t *testing.T) {
 	p := newPRServer(t, doneTask(true, taskEnded))
 	state := filepath.Join(t.TempDir(), "w.json")

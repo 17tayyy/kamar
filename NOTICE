@@ -11,42 +11,17 @@ T3 Code
 Each file below was adapted from T3 Code and says so on its first line. The primitives keep only the variants kamar
 uses, without T3 Code's runtime; the theme keeps its light and dark tokens, with kamar's black and white main button.
 
-  ui/src/index.css                         the theme's tokens, and the glass surfaces of menus and dialogs
+  ui/src/index.css                         the theme's tokens
   ui/src/lib/utils.ts                      how class names are merged
-  ui/src/lib/shortcuts.ts                  keyboard shortcuts where the last one bound wins, and their labels
-  ui/src/components/CommandPalette.tsx     the command palette
-  ui/src/chat/trigger.ts                   what the word at the caret opens a menu for in the message box, and its tests
-  ui/src/chat/trigger.test.ts
-  ui/src/chat/history.ts                   bringing back what was said before with the arrows, and its tests
-  ui/src/chat/history.test.ts
-  ui/src/chat/commands.ts                  how the commands that match what is written are ranked
-  ui/src/chat/undo.ts                      which changes of the message box are undone together, and its tests
-  ui/src/chat/undo.test.ts
-  ui/src/chat/editor.ts                    the message box's document on tiptap, with its mentions, and its tests
-  ui/src/chat/editor.test.ts
-  ui/src/chat/code.ts                      the language and the file of a block of code, and its tests
-  ui/src/chat/code.test.ts
-  ui/src/components/chat/Composer.tsx      the message box, with its menu, its files and its buttons
-  ui/src/components/chat/Markdown.tsx      markdown and blocks of code
-  ui/src/components/chat/ComposerSurface.tsx  the glass surface of the message box
-  ui/src/components/chat/GitActionsControl.tsx  committing, pushing, opening and merging the pull request, and opening in an editor
-  ui/src/components/chat/MessagesTimeline.tsx  the timeline of a conversation, row by row
-  ui/src/components/chat/TimelineUserMessageRow.tsx  what the user said
-  ui/src/components/chat/TimelineAssistantRows.tsx  what the agent wrote, with its copy and fork
-  ui/src/components/chat/TimelineWorkGroupRows.tsx  the work log: steps, groups, live activity and the fold of a turn
-  ui/src/components/chat/TimelineToolActivityIcon.tsx  the icon of each kind of step
-  ui/src/components/chat/TimelineRowParts.tsx  the timestamps and the shimmer of the timeline
-  ui/src/components/chat/WorkLog.tsx       the rows and blocks of the work log
-  ui/src/components/chat/MessageCopyButton.tsx  the button that copies a message
-  ui/src/chat/timeline.ts                  how a turn becomes the rows of the timeline, with its labels
+  ui/src/lib/shortcuts.ts                  keyboard shortcuts where the last one bound wins
   ui/src/components/ui/button.tsx          and the other primitives of apps/web/src/components/ui:
-  ui/src/components/ui/collapsible.tsx
-  ui/src/components/ui/command.tsx
-  ui/src/components/ui/dialog-styles.ts
-  ui/src/components/ui/empty.tsx
   ui/src/components/ui/kbd.tsx
   ui/src/components/ui/menu.tsx
-  ui/src/components/ui/scroll-area.tsx
-  ui/src/components/ui/sidebar.tsx
-  ui/src/components/ui/skeleton.tsx
   ui/src/components/ui/tooltip.tsx
+
+Inter
+  https://github.com/rsms/inter, as @fontsource-variable/inter 5.3.2 has it
+  Copyright 2016 The Inter Project Authors
+  SIL Open Font License 1.1; see third_party/inter/LICENSE.
+
+  app/connect/inter.woff2                  the letters of the desktop app's connect page

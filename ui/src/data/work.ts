@@ -20,6 +20,8 @@ export interface TaskLine {
   state: TaskState;
   repo: string;
   issue?: string;
+  // issue_kind is the source of issue: kamar, github or linear.
+  issue_kind?: "kamar" | "github" | "linear";
   task: string;
   pr?: string;
   pr_state?: "open" | "draft" | "merged" | "closed";
@@ -73,8 +75,6 @@ export interface TaskLine {
   scheduled?: { id: string; name?: string };
   // guard is the guard that made it, when one did.
   guard?: { id: string; name?: string };
-  // chat is the conversation whose agent made it, if one did.
-  chat?: string;
 }
 
 // StartMode is how a task of the backlog starts; ask is one a scheduled task made that waits for the user's OK.
@@ -120,19 +120,6 @@ export interface Schedule {
   last?: ScheduleRun;
   runs?: ScheduleRun[];
   created: string;
-}
-
-// AnyRun is a run of a scheduled task or of a guard, with which one it was; kind and cap are the guard's.
-export interface AnyRun {
-  cursor: string;
-  at: string;
-  id: string;
-  name: string;
-  zone: string;
-  schedule?: ScheduleRun;
-  guard?: GuardRun;
-  kind?: GuardKind;
-  cap?: number;
 }
 
 // GuardKind is what sets a guard off: the CI of main going red, a new error in an error tracker, or someone else's pull
@@ -223,18 +210,6 @@ export interface GuardNotice extends GuardRun {
   days?: number;
 }
 
-// ErrorTracker is where the guards of new errors read them; token is the name of a secret of the repository.
-export interface ErrorTracker {
-  name: string;
-  kind?: string;
-  url: string;
-  token: string;
-  project?: string;
-  environment?: string;
-  query?: string;
-  every?: string;
-}
-
 // Autostart is whether the factory works alone, which tasks it starts on its own, and where while their computer is off.
 export interface Autostart {
   on: boolean;
@@ -262,7 +237,7 @@ export interface Outlook {
   auto: boolean;
   now: boolean;
   machine: string;
-  waits?: "manual" | "after" | "after_failed" | "off" | "paused" | "plan" | "machine_off" | "machine_updating" | "machine_repo" | "slot" | "ok";
+  waits?: "manual" | "after" | "after_failed" | "off" | "paused" | "plan" | "machine_off" | "machine_updating" | "machine_paused" | "machine_repo" | "slot" | "ok";
   after?: string[];
   until?: string;
 }
@@ -300,6 +275,8 @@ export interface Machine {
   // connected only for Claude Code's sessions.
   updating?: boolean;
   worker?: boolean;
+  // paused is its pause: it starts no task until until, or until it is resumed; stop says its tasks were stopped then.
+  paused?: { since: string; until?: string; stop?: boolean };
   seen?: string;
   running: number;
   waiting: number;
@@ -309,16 +286,19 @@ export interface Machine {
   // memory is how it holds its tasks to a memory limit, as it last said; an older kamar does not say.
   memory?: MemoryState;
   // settings are how many tasks it runs at once and the most memory they take, as Settings say over its worker.yaml.
-  settings?: { slots: number; memory: string };
-  // chats is the Claude account its conversations run with; folder is empty while it is that of its tasks.
+  // own_slots and own_memory say that they say nothing of that one, which goes as its file does.
+  settings?: { slots: number; memory: string; own_slots?: boolean; own_memory?: boolean };
+  // going_back says that what Settings said was forgotten and it has yet to say how it runs by its own file.
+  going_back?: boolean;
+  // chats is the Claude account the sessions the user opens on it from the Claude app run with; folder is empty while it is that of its tasks.
   chats?: { folder?: string; signed_in: boolean; email?: string; problem?: string; takes: boolean };
-  // accounts are the Claude accounts it has signed in to, and which its tasks and conversations run with.
+  // accounts are the Claude accounts it has signed in to, and which its tasks and those sessions run with.
   accounts?: Accounts;
 }
 
 // Accounts are the Claude accounts of a computer, or of kamar's server: tasks is what Settings name for its tasks, a
 // folder or "auto" for the one with the most room, none when they leave them to the computer; chats the folder they
-// name for its conversations, empty while they go with the account of the tasks; next the folder its tasks go to from
+// name for the sessions the user opens there from the Claude app, empty while they go with the account of the tasks; next the folder its tasks go to from
 // their next step, and in_use the one they run with now. takes says kamar there can be told to move them, and login
 // is how signing in to another account goes there.
 export interface Accounts {
@@ -330,6 +310,8 @@ export interface Accounts {
   problem?: string;
   takes: boolean;
   login?: AccountLogin;
+  // signed_in_at is when the last signing in to another account there ended well.
+  signed_in_at?: string;
   told?: string;
 }
 
@@ -398,6 +380,8 @@ export interface Round {
   agent_stopped?: string;
   turns: number;
   committed_by_kamar?: boolean;
+  // kamar_said is what kamar itself told its agent to start it, which goes before what the user did.
+  kamar_said?: string;
   user_said?: string;
   agent_asked?: string;
   verified?: string;
@@ -461,6 +445,8 @@ export interface TaskView extends TaskLine {
   secret_leaks?: { name: string; host: string; at: string }[];
   // unpushed says the task needs a person because kamar could not push its branch: publishing it pushes it again.
   unpushed?: boolean;
+  // unopened says GitHub failed as kamar opened its pull request, which it lacks: publishing it opens it.
+  unopened?: boolean;
 }
 
 export interface IssueDraft {
@@ -522,7 +508,8 @@ export interface Item {
   assumed?: string;
   // archive, on a note, moves it into its shelf's archive instead of writing it.
   archive?: boolean;
-  // title, body, team and labels are an issue of Linear's, which kamar creates at url once approved.
+  // title, body, team and labels are an issue of Linear's, which kamar creates at url once approved; its note, if any,
+  // works around the defect the issue fixes, and is kept only with it.
   title?: string;
   body?: string;
   team?: string;
@@ -573,6 +560,7 @@ export interface PullLine {
   // reverted_by, on one kamar merged by itself, is the number of the pull request that undoes it; reverts, on that
   // one, the number of the one it undoes.
   reverted_by?: number;
+  undoing?: boolean;
   reverts?: number;
 }
 
@@ -668,15 +656,6 @@ export interface AutoMerge {
   declined?: boolean;
 }
 
-export interface Release {
-  repo: string;
-  name: string;
-  at: string;
-  sha: string;
-  pulls: { number: number; title: string; author: string; task?: string; summary?: string; why?: string }[];
-  next_release_held_by?: ReleaseHolder;
-}
-
 export interface Actor {
   session?: string;
   machine?: string;
@@ -754,195 +733,15 @@ export interface Status {
   update?: { version: string; since?: string; here?: Record<string, number>; waits_for: string; holding_since?: string; max_hold?: string };
 }
 
-export interface RepoSetting {
-  source: string;
-  project: string;
-  shown: string;
-  name: string;
-  github?: string;
-  local: boolean;
-  missing?: boolean;
-  branch?: string;
-  suggest?: string[];
-  base: string;
-  gates: string[];
-  setup?: string;
-  // ready, when false, has no computer keep a worktree of the repository ready; deps, when set, are the files whose
-  // change has a ready worktree run the setup again.
-  ready?: boolean;
-  deps?: string[] | null;
-  verify?: string;
-  // fixes, when false, keeps "Fixes <issue>" out of the pull requests of the repository's tasks.
-  fixes?: boolean;
-  // public marks the repository public for what kamar writes on GitHub in it, whatever GitHub says.
-  public?: boolean;
-  suggestion?: import("~/components/work/SetupSuggestion").Suggestion;
-  // issues is where its issues come from; empty, from Linear when it has a team there and from GitHub when it does not.
-  issues?: "" | "github" | "linear";
-  linear: { team: string; project: string; started: string; review: string };
-  // release.notify, when false, keeps kamar from telling about the repository's next release on its own.
-  release: { tags: string; branch: string; sections?: string[] | null; files?: string[] | null; on_merge?: boolean | null; notify?: boolean | null };
-  // ships_on_merge says each merge reaches production on its own, as release.on_merge says or by default.
-  ships_on_merge: boolean;
-  briefs: "" | "auto" | "ask";
-  visibility?: "public" | "private";
-  // automerge is "safe" when kamar merges on its own the pull requests of its tasks that meet every safe condition.
-  automerge: "" | "off" | "safe";
-  automerge_protected?: string[] | null;
-  automerge_lines: number;
-  mcp_servers?: import("~/work/mcp").McpServer[] | null;
-  // last is how each of its checks went, by name, the last time a task of the repository ran it.
-  last?: Record<string, { ok: boolean; flaky?: boolean; at: string; task: string }>;
-}
-
-export interface KeyState {
-  state: "missing" | "saved" | "open" | "broken";
-  who?: string;
-  problem?: string;
-}
-
-export interface ProjectSetting {
-  name: string;
-  author: string;
-  repos: string[];
-}
-
-// AgentRun is the Claude model and effort one of kamar's agents runs with.
-export interface AgentRun {
-  model: string;
-  effort: string;
-}
-
-export interface Settings {
-  file: string;
-  problem?: string;
-  projects: ProjectSetting[];
-  repos: RepoSetting[];
-  // github is where GitHub is, its web, and its API when it is not where the web says; and how kamar takes its issues.
-  github: { web: string; api: string; label: string; every: string; plan: boolean };
-  // linear.plan says whether a planner makes the task of each issue before its first round.
-  linear: { label: string; every: string; plan: boolean };
-  notify: NotifySettings;
-  // strange.zone is the user's time zone, such as Europe/Madrid, the server's when empty, and language the one kamar
-  // writes in; model and effort are what kamar.yaml said of the brain's agents before agents chose them.
-  strange: { zone: string; language: string; model: string; effort: string };
-  // agents are the model and effort each of kamar's agents runs with, by its key, defaults filled in.
-  agents: Record<string, AgentRun>;
-  keys: Record<string, KeyState>;
-  machine: string;
-  learn: boolean;
-  // learn_notes is the most notes a task proposes from what it learned.
-  learn_notes: number;
-  review_notes: boolean;
-  ci_fix: boolean;
-  // rounds is the most rounds of a task before it needs a person.
-  rounds: number;
-  // brief_wait is how many minutes a pull request of someone else's goes without a push before kamar briefs it.
-  brief_wait: number;
-  // briefs_per_day is how many briefs of each pull request of someone else's kamar writes on its own a day.
-  briefs_per_day: number;
-  // github_token_notice is how many days before a GitHub token of kamar's expires kamar says so in Now.
-  github_token_notice: number;
-  // live_changes is how the Changes of a running task follow it: every so many seconds, with so many MB of diffs.
-  live_changes: LiveChanges;
-  // prompt_notes is how many notes of the brain each message of the user brings to a Claude Code session, and from what score.
-  prompt_notes: PromptNotes;
-  // note_use is how Trust measures whether the notes of the brain serve.
-  note_use: NoteUseSettings;
-  autostart: Autostart;
-  error_trackers: ErrorTracker[];
-  tracker_kinds: string[];
-  inbox_review: ReviewSettings;
-  // pull_decisions is what kamar does with the decisions of pull requests, of modes: asks, answers them alone with the
-  // recommended option or nothing; and of which kinds, of all.
-  pull_decisions: { on: boolean; kinds: string[]; all?: string[]; mode?: string; modes?: string[] };
-  // brain is whether kamar keeps the brain true on its own, with how many fixes a day, and how many KB each shelf's
-  // MEMORY.md, which kamar writes from the notes, may take.
-  brain: { on: boolean; fixes_per_day: number; index_kb: number; most_read: number };
-  // librarian is how the librarian keeps the brain each day: at what time, how many notes an agent looks at on each
-  // shelf, and after how many weeks unused it archives a note.
-  librarian: LibrarianSettings;
-  // fold_lines is how many lines a file's diff may have before the Changes tab folds it, 0 for no limit.
-  fold_lines: number;
-  // generated are the globs of the files the Changes tab closes by default.
-  generated: string[];
-  update?: ServerUpdate;
-  // automerge is what a repository's automerge keeps to when it says nothing else.
-  automerge: { protected: string[]; lines: number };
-  // deps are the dependency files a repository's ready worktree runs its setup again for, when it says none.
-  deps: string[];
-  // ready_every is how often, in minutes, a free computer brings up to date the worktrees it keeps ready.
-  ready_every: number;
-  // chat is how the conversations with Claude Code run, defaults filled in.
-  chat: ChatSettings;
-  // oom_score_adj is how soon Linux kills the agents kamar starts when memory runs out, from 0 to 1000.
-  oom_score_adj: number;
-  // memory, such as 4G, is the most memory the tasks kamar's server runs take together; empty for no limit.
-  memory: string;
-}
-
 // SettingText is a setting in one language: its name, what changes when it is touched, its unit, and its default in
 // words where its value alone says little.
 export interface SettingText {
   label: string;
+  // says is the short phrase of one that is not folded in the window of the new app.
+  says?: string;
   desc: string;
   unit?: string;
   default?: string;
-}
-
-// SettingOption is one of kamar's own settings: its path in Settings, such as prompt_notes.max, the page it is on,
-// whether it goes under Advanced, whether its value is a share shown in percent, its texts and its default.
-export interface SettingOption {
-  key: string;
-  page: string;
-  advanced?: boolean;
-  percent?: boolean;
-  en: SettingText;
-  es: SettingText;
-  default: unknown;
-}
-
-export interface ChatSettings {
-  server_slots: number;
-  permission: string;
-  idle: string;
-  attach_mb: number;
-  dictation: boolean;
-  modes: string[];
-}
-
-// ReviewSettings are how the review of the inbox puts alike things together and how much of it it reads.
-export interface ReviewSettings {
-  batch: number;
-  small_lines: number;
-  max: number;
-  notices: number;
-}
-
-// NoteUseSettings are the weeks without a task that received it that leave a note unused, the score from which a
-// finding of the reviewer repeats a note its task had received, the weeks after which a note's marks weigh half, how
-// much of its score the search moves a note by for its utility (none when search_off), and after how many tasks a note
-// nobody used counts as ignored.
-export interface NoteUseSettings {
-  unused_weeks: number;
-  repeat_score: number;
-  half_life_weeks: number;
-  search_weight: number;
-  search_off: boolean;
-  ignored_after: number;
-}
-
-export interface PromptNotes {
-  on: boolean;
-  max: number;
-  min_score: number;
-  best_share: number;
-}
-
-export interface LiveChanges {
-  on: boolean;
-  every: number;
-  max_mb: number;
 }
 
 // ServerUpdate is the version kamar's server runs, and how its updates of itself went.
@@ -968,13 +767,6 @@ export interface ServerUpdate {
   problem?: string;
   problem_at?: string;
   failed?: string[];
-}
-
-export interface LibrarianSettings {
-  on: boolean;
-  at: string;
-  notes_per_day: number;
-  idle_weeks: number;
 }
 
 // ShelfKept is what the librarian did on a shelf: the notes it gave keys, rewrote the description of and archived, by
@@ -1024,25 +816,6 @@ export interface Found {
   github: { state: "ok" | "none" | "error"; problem?: string };
 }
 
-export interface NotifySettings {
-  off: string[];
-  contact: string;
-  // summary is the time of day, such as 09:00, of the daily summary; off when the user turned it off, empty for 09:00.
-  summary: string;
-  // release is when kamar tells about each repository's next release: each week on day (off for never) at at, and
-  // once past pulls pull requests or days days without deploying, never when 0.
-  release: { day: string; at: string; pulls: number; days: number };
-  // webhook and desktop are the channels kamar tells the same things on besides the devices: a URL it posts JSON to,
-  // signed when it has a secret, and the system's notifications on kamar's computer.
-  // secret is always empty, as kamar never sends it back, and saved empty keeps the one there is; signed says whether
-  // there is one, and remove_secret takes it away.
-  webhook: { url: string; secret: string; signed?: boolean; remove_secret?: boolean };
-  desktop: { on: boolean; command: string };
-  kinds: string[];
-  default_contact: string;
-  ready: boolean;
-}
-
 export interface Part {
   task?: string;
   kind: "text" | "tool" | "delta" | "user";
@@ -1053,9 +826,7 @@ export interface Part {
 }
 
 export interface LiveEvent {
-  // chat says the tool a conversation's Claude Code uses now, in data, without anything else changing; inbox-review
-  // that the review of the inbox with the key in data is kept.
-  type: "hello" | "changed" | "agent" | "notify" | "chat" | "inbox-review";
+  type: "hello" | "changed" | "board" | "agent" | "notify";
   data?: any;
 }
 

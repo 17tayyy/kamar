@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/17tayyy/kamar/internal/address"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/repo"
 )
@@ -316,11 +317,12 @@ var blankRuns = regexp.MustCompile(`\n(?:[ \t]*\n){2,}`)
 // kamarHeading says whether a line is the heading of one of the sections of a pull request kamar writes from the
 // task's report, which change from one round to the next: the task, below the agent's description, under a heading no
 // template for pull requests would have, whether it needs a person, what its agent says and verified, what it chose
-// not to fix, the shortcuts it declares, its review, its checks, what kamar found in the branch before pushing it, and the other
-// work on the same files.
+// not to fix, the shortcuts it declares, its review, its checks, what kamar found in the branch before pushing it and in
+// its tests, and the other work on the same files.
 func kamarHeading(line string) bool {
 	for _, w := range []prWords{english, spanish} {
-		for _, h := range []string{w.task, w.needsHuman, w.agentSays, w.verified, w.notFixed, w.review, w.checks, w.lookAt, w.shortcuts, w.overlaps} {
+		for _, h := range []string{w.task, w.needsHuman, w.agentSays, w.verified, w.notFixed, w.review, w.checks, w.lookAt, w.shortcuts,
+			w.weakened, w.overlaps} {
 			if line == "## "+h {
 				return true
 			}
@@ -401,23 +403,15 @@ func publicBody(r Report, t Task, overlaps ...Overlap) string {
 		}
 		b.WriteString("Fixes " + issue + "\n")
 	}
-	if look := lookAt(r.Scan, english); look != "" {
-		if b.Len() == 0 {
-			look = strings.TrimPrefix(look, "\n")
+	for _, part := range []string{lookAt(r.Scan, english), weakenedSection(r.Weakened, english),
+		overlapsSection(overlaps, english, true), shortcutsSection(r, english)} {
+		if part == "" {
+			continue
 		}
-		b.WriteString(look)
-	}
-	if other := overlapsSection(overlaps, english, true); other != "" {
 		if b.Len() == 0 {
-			other = strings.TrimPrefix(other, "\n")
+			part = strings.TrimPrefix(part, "\n")
 		}
-		b.WriteString(other)
-	}
-	if sc := shortcutsSection(r, english); sc != "" {
-		if b.Len() == 0 {
-			sc = strings.TrimPrefix(sc, "\n")
-		}
-		b.WriteString(sc)
+		b.WriteString(part)
 	}
 	if gs := r.Judged().Gates; len(gs) > 0 {
 		if b.Len() > 0 {
@@ -539,6 +533,9 @@ type prWords struct {
 	lookAt, ci, dependencies, urls string
 	// shortcuts heads what the agent says it took as shortcuts.
 	shortcuts string
+	// weakened heads the tests the change weakens, deleted, removed, fewer and skips name each kind, and andMore says
+	// how many of one it leaves out.
+	weakened, deleted, removed, fewer, skips, unread, andMore string
 	// overlaps heads the other work that touches the same files: atWork is a task that runs, by its id and title,
 	// atWorkOn the one that goes on with a pull request, and more how many files it leaves out.
 	overlaps, atWork, atWorkOn, more string
@@ -555,6 +552,8 @@ var english = prWords{"Needs a human", "What the agent says", "Review", "No find
 	"found as %s; %s",
 	"Before merging, look at", "CI it changes", "What it adds to the dependencies", "URLs it adds",
 	"Shortcuts the agent declares",
+	"Tests it weakens", "Test files it deletes", "Tests it removes", "Tests left with fewer assertions",
+	"Skips it adds, or tests it runs alone", "kamar could not read its tests", "and %d more",
 	"Other work on the same files", "kamar task %s, at work (%s)", "#%d, which kamar task %s goes on with", "%d more"}
 
 var spanish = prWords{"Necesita a una persona", "Lo que dice el agente", "Revisión", "Sin hallazgos.", "Comprobaciones", "pasa", "falla",
@@ -568,6 +567,8 @@ var spanish = prWords{"Necesita a una persona", "Lo que dice el agente", "Revisi
 	"era %s; %s",
 	"Antes de mergear, mira", "Lo que cambia del CI", "Lo que añade a las dependencias", "Las URLs que añade",
 	"Atajos que declara el agente",
+	"Tests que debilita", "Ficheros de test que borra", "Tests que quita", "Tests con menos aserciones",
+	"Tests que salta, o que corre solos", "kamar no pudo leer sus tests", "y %d más",
 	"Otro trabajo en los mismos ficheros", "la tarea de kamar %s, en marcha (%s)", "#%d, con el que sigue la tarea de kamar %s", "%d más"}
 
 // wordsFor are the words of a pull request in the user's language, when kamar has them, or else in English.
@@ -599,9 +600,9 @@ var githubIssue = regexp.MustCompile(`^[\w.-]+/[\w.-]+#[0-9]+$`)
 // prBody is the text of a task's pull request: the repository's template for pull requests as its agent filled it, or
 // else the description its agent wrote of the branch as it stands, with the task below it, or the task alone when the
 // agent wrote none, as for a task done before kamar asked for one; and, unless its repository says not to, the line
-// that links its issue, of Linear or GitHub, when it has one. Its evidence stays in kamar, which address links to: the
+// that links its issue, of Linear or GitHub, when it has one. Its evidence stays in kamar, whose address the link to it takes: the
 // pull request carries only what the agent says it verified.
-func prBody(r Report, t Task, language, address string, pages []PageLink, overlaps ...Overlap) string {
+func prBody(r Report, t Task, language, kamar string, pages []PageLink, overlaps ...Overlap) string {
 	w := wordsFor(language)
 	var b strings.Builder
 	task := strings.TrimSpace(t.Text)
@@ -619,10 +620,15 @@ func prBody(r Report, t Task, language, address string, pages []PageLink, overla
 		!(withTask && trailerOf(task) != "") {
 		b.WriteString("\nFixes " + issue + "\n")
 	}
+	if t.OwnIssue != "" {
+		// Nothing outside kamar closes it.
+		b.WriteString("\nIssue: " + t.OwnIssue + "\n")
+	}
 	if withTask {
 		b.WriteString("\n## " + w.task + "\n\n" + nested(task) + "\n")
 	}
 	b.WriteString(lookAt(r.Scan, w))
+	b.WriteString(weakenedSection(r.Weakened, w))
 	b.WriteString(overlapsSection(overlaps, w, false))
 	last := r.Last()
 	if r.NeedsHuman {
@@ -700,8 +706,8 @@ func prBody(r Report, t Task, language, address string, pages []PageLink, overla
 		rounds = fmt.Sprintf(w.rounds, len(r.Rounds))
 	}
 	fmt.Fprintf(&b, "\n"+w.footer+"\n", r.ID, r.Worktree.Branch, strings.TrimPrefix(r.Worktree.Base, "origin/"), rounds)
-	if address != "" {
-		fmt.Fprintf(&b, "\n"+w.page+"\n", address+"/tasks/"+r.ID)
+	if page := address.Of(kamar, address.Task(r.ID)); page != "" {
+		fmt.Fprintf(&b, "\n"+w.page+"\n", page)
 	}
 	if len(pages) > 0 {
 		links := make([]string, len(pages))
@@ -770,8 +776,8 @@ func (f Factory) RevertPR(u Undone, head, base string, public bool) github.PR {
 	}
 	if u.Task != "" {
 		task := fmt.Sprintf(w.task, u.Task)
-		if address := f.address(); address != "" {
-			task += ": " + address + "/tasks/" + u.Task
+		if page := address.Of(f.address(), address.Task(u.Task)); page != "" {
+			task += ": " + page
 		}
 		b.WriteString("\n" + task + "\n")
 	}
@@ -864,6 +870,38 @@ func lookAt(s *PatchScan, w prWords) string {
 		b.WriteString("- " + kind.name + ":\n")
 		for _, item := range kind.items {
 			b.WriteString("  - " + codeSpan(item) + "\n")
+		}
+	}
+	return b.String()
+}
+
+// weakenedSection is the section of a pull request that lists the tests the change weakens, which kamar never merges by
+// itself. It is empty when it weakens none, and starts with a blank line otherwise.
+func weakenedSection(s *Weakened, w prWords) string {
+	if !s.Any() {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\n## " + w.weakened + "\n\n")
+	var unread []string
+	if s.Unread != "" {
+		unread = []string{s.Unread}
+	}
+	for _, kind := range []struct {
+		name  string
+		items []string
+		more  int
+	}{{w.unread, unread, 0}, {w.deleted, s.Deleted, s.More.Deleted}, {w.removed, s.Removed, s.More.Removed},
+		{w.fewer, s.Fewer, s.More.Fewer}, {w.skips, s.Skips, s.More.Skips}} {
+		if len(kind.items) == 0 {
+			continue
+		}
+		b.WriteString("- " + kind.name + ":\n")
+		for _, item := range kind.items {
+			b.WriteString("  - " + codeSpan(item) + "\n")
+		}
+		if kind.more > 0 {
+			b.WriteString("  - " + fmt.Sprintf(w.andMore, kind.more) + "\n")
 		}
 	}
 	return b.String()

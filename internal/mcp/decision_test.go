@@ -111,6 +111,40 @@ func TestAnsweringAnOptionReachesTheAgent(t *testing.T) {
 	}
 }
 
+func TestWhatTheUserPicksIsKeptAsWhatTheyAsked(t *testing.T) {
+	s, _ := world(t)
+	for _, tc := range []struct {
+		state    store.State
+		decision factory.Decision
+		note     string
+		want     string
+	}{
+		{store.Waiting, farewell, "", "adiós"},
+		{store.Waiting, farewell, `Keep it lower case.\nAll of it.`, "Keep it lower case."},
+		{store.NeedsHuman, reviewerStop, "", "Another round with what the reviewer asks"},
+		{store.NeedsHuman, reviewerStop, "Mind the tests.", "Mind the tests."},
+	} {
+		id := waitingOn(t, s, tc.state, tc.decision, "")
+		var out map[string]any
+		callOK(t, s, "answer_task", `{"id":"`+id+`","option":1,"note":"`+tc.note+`"}`, &out)
+		got, _ := s.Store.Get(id)
+		report, _ := json.Marshal(factory.Report{Rounds: []factory.Round{{Number: 1}, {Number: 2, Told: got.Reply}}})
+		if err := s.Store.Start(id); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Store.Finish(id, store.Done, report, ""); err != nil {
+			t.Fatal(err)
+		}
+		m, err := s.Store.Measures([]string{id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rounds := m[id].Rounds; len(rounds) != 2 || rounds[1].Why != store.WhyUser || rounds[1].Said != tc.want {
+			t.Errorf("picking %q with the note %q is kept as %+v, not %q", tc.decision.Options[0].Label, tc.note, rounds, tc.want)
+		}
+	}
+}
+
 func TestAnsweringAnOptionThatDoesNotFit(t *testing.T) {
 	s, ids := world(t)
 	id := waitingOn(t, s, store.Waiting, farewell, "")

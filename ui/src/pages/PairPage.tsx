@@ -1,13 +1,13 @@
-import { CircleCheck, RotateCw, Smartphone } from "lucide-react";
+import { CircleCheck, Copy, RotateCw, Smartphone } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { toast } from "~/components/Toast";
 import { Button } from "~/components/ui/button";
 import { Failure } from "~/components/work/Form";
-import { useTick } from "~/components/work/TaskRow";
+import { useTick } from "~/lib/useTick";
 import { api, ApiError } from "~/data/api";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { query } from "~/router";
-import { Command } from "./settings/Computers";
 
 interface Pairing {
   state?: string;
@@ -32,6 +32,28 @@ export function deviceName(ua = navigator.userAgent): string {
 function left(expires: string): string {
   const s = Math.max(0, Math.floor((Date.parse(expires) - Date.now()) / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+function Command({ text }: { text: string }) {
+  return (
+    <div className="mt-2 flex items-start gap-1 rounded-lg bg-muted py-1.5 ps-3 pe-1.5">
+      <code className="wrap-anywhere min-w-0 flex-1 py-0.5 font-mono text-foreground text-xs leading-5">{text}</code>
+      <Button
+        aria-label={t("common.copy")}
+        onClick={() =>
+          navigator.clipboard?.writeText(text).then(
+            () => toast(t("common.copied")),
+            () => {},
+          )
+        }
+        size="icon-sm"
+        title={t("common.copy")}
+        variant="ghost-muted"
+      >
+        <Copy />
+      </Button>
+    </div>
+  );
 }
 
 // PairPage asks kamar for a code, shows it, and waits for the user to approve it at a terminal. Where kamar already

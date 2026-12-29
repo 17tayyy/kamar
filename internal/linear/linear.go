@@ -6,21 +6,27 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/network"
 )
 
 // Endpoint is Linear's GraphQL API.
 const Endpoint = "https://api.linear.app/graphql"
+
+// ErrNoTeam says Linear has no team of the key given.
+var ErrNoTeam = errors.New("linear: there is no team")
 
 // EndpointEnv, when set in kamar's environment, is the address that stands for Linear's API, such as a local Linear
 // to try kamar against without the user's.
@@ -299,6 +305,15 @@ func (c Client) MoveTo(ctx context.Context, issue string, state State) error {
 }
 
 func (c Client) query(ctx context.Context, query string, vars map[string]any, out any) error {
+	err := c.ask(ctx, query, vars, out)
+	if u := (network.Unsure{}); errors.As(err, &u) {
+		return u.Err
+	}
+	return err
+}
+
+// ask is query for what changes something: its error is network.Unsure when Linear may have done it.
+func (c Client) ask(ctx context.Context, query string, vars map[string]any, out any) error {
 	body, err := json.Marshal(map[string]any{"query": query, "variables": vars})
 	if err != nil {
 		return err
@@ -319,31 +334,50 @@ func (c Client) query(ctx context.Context, query string, vars map[string]any, ou
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
-		return fmt.Errorf("linear: %w", err)
+		if network.Unsent(err) {
+			return fmt.Errorf("linear: %w", err)
+		}
+		return network.Unsure{Err: fmt.Errorf("linear: %w", err)}
 	}
 	defer resp.Body.Close()
+	unsure := func(err error) error {
+		if resp.StatusCode/100 == 4 {
+			return err
+		}
+		return network.Unsure{Err: err}
+	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
-		return fmt.Errorf("linear: %w", err)
+		return unsure(fmt.Errorf("linear: %w", err))
 	}
 	var envelope struct {
 		Data   json.RawMessage
 		Errors []struct{ Message string }
 	}
 	if err := json.Unmarshal(data, &envelope); err != nil {
-		return fmt.Errorf("linear: %s: %s", resp.Status, strings.TrimSpace(string(data)))
+		return unsure(fmt.Errorf("linear: %s: %s", resp.Status, strings.TrimSpace(string(data))))
 	}
 	if len(envelope.Errors) > 0 {
-		return fmt.Errorf("linear: %s", envelope.Errors[0].Message)
+		err := fmt.Errorf("linear: %s", envelope.Errors[0].Message)
+		if resp.StatusCode >= http.StatusInternalServerError {
+			return unsure(err)
+		}
+		return err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("linear: %s", resp.Status)
+		return unsure(fmt.Errorf("linear: %s", resp.Status))
 	}
-	return json.Unmarshal(envelope.Data, out)
+	if err := json.Unmarshal(envelope.Data, out); err != nil {
+		return unsure(err)
+	}
+	return nil
 }
 
+// reference is a word that may name an issue, as ENG-12 does, or its number alone.
+var reference = regexp.MustCompile(`^(?:([A-Za-z][A-Za-z0-9]*)-|#)?([0-9]{1,9})$`)
+
 // Open returns the open issues of the teams, or the ones assigned to the key's owner when no team is given, the
-// most recently updated first; with a term, only those whose title contains it.
+// most recently updated first; with a term, only those with each of its words in their title or as their reference.
 func (c Client) Open(ctx context.Context, teams []string, term string, first int) ([]Issue, error) {
 	filter := []string{`state: {type: {nin: ["completed", "canceled", "duplicate"]}}`}
 	vars := map[string]any{"first": first}
@@ -355,10 +389,31 @@ func (c Client) Open(ctx context.Context, teams []string, term string, first int
 	} else {
 		filter = append(filter, "assignee: {isMe: {eq: true}}")
 	}
-	if term != "" {
-		filter = append(filter, "title: {containsIgnoreCase: $term}")
-		vars["term"] = term
-		params = append(params, "$term: String!")
+	var words []string
+	for i, word := range strings.Fields(term) {
+		n := ""
+		if i > 0 {
+			n = strconv.Itoa(i + 1)
+		}
+		vars["term"+n] = word
+		params = append(params, "$term"+n+": String!")
+		has := "{title: {containsIgnoreCase: $term" + n + "}}"
+		if m := reference.FindStringSubmatch(word); m != nil {
+			number, _ := strconv.Atoi(m[2])
+			vars["number"+n] = number
+			params = append(params, "$number"+n+": Float!")
+			is := "number: {eq: $number" + n + "}"
+			if m[1] != "" {
+				vars["team"+n] = m[1]
+				params = append(params, "$team"+n+": String!")
+				is += ", team: {key: {eqIgnoreCase: $team" + n + "}}"
+			}
+			has = "{or: [" + has + ", {" + is + "}]}"
+		}
+		words = append(words, has)
+	}
+	if len(words) > 0 {
+		filter = append(filter, "and: ["+strings.Join(words, ", ")+"]")
 	}
 	query := "query(" + strings.Join(params, ", ") + ") {\n  issues(first: $first, orderBy: updatedAt, filter: {" + strings.Join(filter, ", ") +
 		"}) {\n    nodes { " + issueFields + " }\n  }\n}"
@@ -497,6 +552,26 @@ func (c Client) Closings(ctx context.Context, ids []string) (map[string]Closing,
 	return out, nil
 }
 
+const titledQuery = `query($team: String!, $title: String!, $since: DateTimeOrDuration!) {
+  issues(first: 50, filter: {team: {key: {eq: $team}}, title: {eq: $title}, createdAt: {gte: $since}}) { nodes { ` + issueFields + ` } }
+}`
+
+// Titled returns the issues of the team with that key created since then with that title.
+func (c Client) Titled(ctx context.Context, team, title string, since time.Time) ([]Issue, error) {
+	var out struct{ Issues struct{ Nodes []issueNode } }
+	vars := map[string]any{"team": team, "title": title, "since": since.UTC().Format(time.RFC3339)}
+	if err := c.query(ctx, titledQuery, vars, &out); err != nil {
+		return nil, err
+	}
+	var issues []Issue
+	for _, n := range out.Issues.Nodes {
+		if n.Title == title && n.Team.Key == team {
+			issues = append(issues, n.issue())
+		}
+	}
+	return issues, nil
+}
+
 const teamLabelsQuery = `query($team: String!) {
   teams(filter: {key: {eq: $team}}) { nodes { id labels(first: 250) { nodes { id name } } } }
   issueLabels(first: 250, filter: {team: {null: true}}) { nodes { id name } }
@@ -524,7 +599,7 @@ func (c Client) Create(ctx context.Context, team, title, body string, labels []s
 		return Issue{}, nil, err
 	}
 	if len(found.Teams.Nodes) == 0 {
-		return Issue{}, nil, fmt.Errorf("linear: there is no team %s", team)
+		return Issue{}, nil, fmt.Errorf("%w %s", ErrNoTeam, team)
 	}
 	known := slices.Concat(found.Teams.Nodes[0].Labels.Nodes, found.IssueLabels.Nodes)
 	ids, missing := []string{}, []string(nil)
@@ -545,7 +620,7 @@ func (c Client) Create(ctx context.Context, team, title, body string, labels []s
 			Issue   *issueNode
 		}
 	}
-	if err := c.query(ctx, createMutation, map[string]any{"input": input}, &out); err != nil {
+	if err := c.ask(ctx, createMutation, map[string]any{"input": input}, &out); err != nil {
 		return Issue{}, missing, err
 	}
 	if !out.IssueCreate.Success || out.IssueCreate.Issue == nil {

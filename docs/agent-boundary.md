@@ -19,7 +19,8 @@ bubblewrap directly where the model would not run the command.
   bubblewrap and socat on the computer, per-task caches for the toolchains, and Write and Edit permission rules with
   paths, because the sandbox only covers the Bash tool.
 - A secret that names its hosts in `kamar.yaml` no longer reaches the task: it gets a marker, and a proxy of kamar's
-  puts the value in. The others still arrive in the environment (the README, "Secrets the agent cannot read").
+  puts the value in. The others still arrive in the environment
+  ([Secrets the agent cannot read](security.md#secrets-the-agent-cannot-read)).
 - The sandbox does not cover the gates and the setup, which kamar runs itself on code the agent wrote, with the
   task's secrets and full network.
 - Docker does not fit in the sandbox. Opening the Docker socket to it gives the agent the whole computer: a folder
@@ -65,7 +66,7 @@ What sits in files that every agent can read today:
   agent on the server reads both.
 - Kamar's data folder (`dataDir`, `cmd/kamar/main.go`, `~/.local/share/kamar` by default): the logs of every run of
   every task (`runs/<id>/`, written by `Factory.run`), the other tasks' worktrees and evidence, and the brain.
-- The Claude Code login in `CLAUDE_CONFIG_DIR` (`.credentials.json`), which `proc.ClaudeEnv` hands on on purpose; a conversation gets its own account's instead when it has one.
+- The Claude Code login in `CLAUDE_CONFIG_DIR` (`.credentials.json`), which `proc.ClaudeEnv` hands on on purpose.
 - Whatever the user keeps: `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.docker/config.json`, `~/.gitconfig`.
 
 On this computer, from this very task's agent (`00-baseline-today.txt`, `02-check-without-sandbox.txt`):
@@ -126,8 +127,7 @@ limit; "Bash" means the whole terminal as the user.
 | Brain fixer | `Strange.fixNote` (`internal/strange/maintain.go`) | no tools | the user's | no | A note, its findings, and the commits and file history they cite (`Strange.evidence`), whose messages anyone with a merged commit wrote |
 | Briefs | `Factory.Brief` (`internal/factory/brief.go`), with `Task{}` | `dontAsk`, the readers' tools, in a worktree at the pull request's head | none | no | Anyone's pull request, forks of public repositories included |
 | Setup detector | `Factory.DetectSetup` (`internal/factory/detect.go`), with `Task{}` | `dontAsk`, the readers' tools | none | no | The repository |
-| Inbox review, release notes | `Factory.ReviewInbox` (`inboxreview.go`), `Factory.ReleaseNotes` (`release.go`) | no tools | none | no | What kamar gives them: proposals, commits and PR titles |
-| Strange (conversations) | `chat.Host.Start` (`internal/chat/host.go`) with `agent.Chat.Args` and `chatEnv` (`internal/agent/conversation.go`) | the user's own Claude Code: `--setting-sources user,project,local`, mode `auto` unless the user picks another, every tool, the user's plugins and MCP servers (kamar's among them) | the user's and the repository's | the user's own: `SSH_AUTH_SOCK` among others | The user, and through kamar's MCP tools issues, briefs and reports, which others wrote |
+| Release notes | `Factory.ReleaseNotes` (`internal/factory/release.go`) | no tools | none | no | What kamar gives them: commits and PR titles |
 
 And two things that are not agents but run the agents' code:
 
@@ -136,8 +136,8 @@ And two things that are not agents but run the agents' code:
 | Gates | `Factory.runGates` (`internal/factory/factory.go`), `gates.RunEnv` and `run` (`internal/gates/gates.go`) | `sh -c` as the user, with `proc.CleanEnv`, `Factory.Env` and the task's secrets, full network: they run the tests the agent wrote |
 | Setup | `Factory.setup` (`factory.go`), `Factory.readySetup` (`ready.go`), `gates.Setup` | Same, before the agent runs |
 
-The README says agents never hold a token that writes to GitHub. That holds for their environment (`pushHelper`),
-not for their files: `~/.config/kamar/github-token` is readable.
+Agents hold no token that writes to GitHub in their environment (`pushHelper`), but they do in their files:
+`~/.config/kamar/github-token` is readable. [Security](security.md#what-an-agent-can-reach) says so to who uses kamar.
 
 ## What can go wrong
 
@@ -586,8 +586,7 @@ without secrets:
 | Briefs | `Factory.Brief` (`internal/factory/brief.go`) | Anyone's pull request | Anyone, on a public repository; already without secrets |
 | GitHub issues | `Server.takeGitHubIssue` (`internal/api/issues.go`), when the user picks one; `GitHub.take`, `GitHub.withComments`, `GitHub.IssueText` (`internal/intake/github.go`), when one has the label | The issue's title and body, and with the label its comments too when a planner makes the task; read again when the task starts only on a private repository | Anyone, on a public repository, until kamar takes it; the label, only who may triage there |
 | Linear issues | `Linear.TakeOn`, `Linear.withComments`, `Linear.IssueText` (`internal/intake/intake.go`) | The issue and its comments | Anyone in the workspace |
-| Scheduled tasks | `queue.Fire` (`internal/queue/schedules.go`) | The user's own text, which runs unattended | The user, or Strange from a conversation (`internal/mcp/schedules.go`) |
-| Strange | `chat.Host.Start` (`internal/chat/host.go`) | Issues, briefs and reports through kamar's MCP tools | As above |
+| Scheduled tasks | `queue.Fire` (`internal/queue/schedules.go`) | The user's own text, which runs unattended | The user, or a Claude Code session of theirs through kamar's MCP tools (`internal/mcp/schedules.go`) |
 
 The task the planner makes from an issue inherits its text, so an issue's words reach the task's agent too.
 

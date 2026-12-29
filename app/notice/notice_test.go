@@ -19,3 +19,23 @@ func TestTheAppHearsTheWorkersNotifications(t *testing.T) {
 		t.Errorf("the log lost the worker's output: %q", log.String())
 	}
 }
+
+func TestANotificationSaysWhereInKamarItIs(t *testing.T) {
+	for line, want := range map[string]string{
+		// As the worker writes it, and as one of before does.
+		`{"body":"","key":"proposal:7","path":"/?work=wait:proposal:7","title":"Kamar proposes"}`: "/?work=wait:proposal:7",
+		`{"body":"","key":"task:3","title":"Did not work out"}`:                                   "",
+		// What is not kamar's opens nothing, and the notification shows all the same.
+		`{"key":"1","title":"x","path":"https://evil.example.org/"}`: "",
+		`{"key":"1","title":"x","path":"//evil.example.org/"}`:       "",
+		`{"key":"1","title":"x","path":"/\\evil.example.org/"}`:      "",
+		`{"key":"1","title":"x","path":"tasks/1"}`:                   "",
+	} {
+		var got []Notice
+		w := &Writer{W: &bytes.Buffer{}, Show: func(n Notice) { got = append(got, n) }}
+		w.Write([]byte(Prefix + line + "\n"))
+		if len(got) != 1 || got[0].Path != want {
+			t.Errorf("%s: the app heard %+v, want the path %q", line, got, want)
+		}
+	}
+}

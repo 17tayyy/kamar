@@ -3,9 +3,9 @@ package main
 import (
 	"context"
 	"path/filepath"
-	"strings"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/address"
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
@@ -25,17 +25,25 @@ import (
 // exec is how every command runs and publishes the tasks of this kamar: with f, as kamar.yaml says now of each
 // repository, and with the secrets and the pages this kamar keeps.
 func (k *kamar) exec(cfg *config.Live, f factory.Factory) queue.Exec {
+	k.store.Writes = func() store.Writing {
+		c := cfg.Get().Strange
+		w := store.Writing{Spanish: factory.Spanish(c.Language), Zone: time.Local}
+		if zone, err := time.LoadLocation(c.Zone); err == nil && c.Zone != "" {
+			w.Zone = zone
+		}
+		return w
+	}
 	f.Data = k.data
 	f.Address = func() string { return api.PublicAddress(cfg, k.data) }
 	f.Pages = func(id string) []factory.PageLink {
-		address := strings.TrimRight(f.Address(), "/")
-		ps, err := k.store.Pages("", id)
-		if err != nil || address == "" {
+		app := f.Address()
+		ps, err := k.store.Pages(id)
+		if err != nil || app == "" {
 			return nil
 		}
 		links := make([]factory.PageLink, len(ps))
 		for i, p := range ps {
-			links[i] = factory.PageLink{Title: p.Title, URL: mcp.PageURL(address, p.ID)}
+			links[i] = factory.PageLink{Title: p.Title, URL: address.Of(app, address.Page(p.ID))}
 		}
 		return links
 	}
@@ -97,7 +105,7 @@ func (k *kamar) apps(cfg *config.Live, e queue.Exec, st *strange.Strange) *api.S
 	s.Tools = &mcp.Server{Store: k.store, Config: cfg, Version: release, Data: k.data, Address: e.Factory.Address,
 		Decide: st.Decide, Publish: e.Publish, GitHub: github.Connected, Errors: k.errorTrackers(cfg),
 		Pause:  func() plan.Limits { return queue.KeptLimits(k.store) },
-		Issues: s.Issues, Reach: s.ReachRepo, Accounts: s.ChooseAccounts,
+		Issues: s.Issues, Own: s, Reach: s.ReachRepo, Accounts: s.ChooseAccounts,
 		PullQuestions: s.PullQuestions, AnswerPull: s.AnswerPull, DecideAllAlone: s.DecideAllAlone}
 	return s
 }
@@ -109,6 +117,5 @@ func (k *kamar) local(cfg *config.Live) (*api.Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	st.GitHub = githubAccess()
 	return k.apps(cfg, k.exec(cfg, factory.Factory{}), st), nil
 }
