@@ -83,7 +83,8 @@ func (w *Watcher) ReviewNext(ctx context.Context) error {
 		}
 		gr, client, err := w.GitHub(ctx, r.Source)
 		if err != nil {
-			errs, read = append(errs, err), false
+			// Sync says so.
+			read = false
 			continue
 		}
 		name := gr.String()
@@ -235,7 +236,7 @@ func (w *Watcher) reviewStep(ctx context.Context, cfg config.Config, r config.Re
 				failed = append(failed, v)
 			}
 		}
-		if len(reviews) > 0 && ours(reviews[0]) && reviews[0].State == store.ReviewStopped {
+		if len(reviews) > 0 && ours(reviews[0]) && reviews[0].State == store.ReviewStopped && !reviews[0].StoppedByKamar() {
 			return not(NoStopped, "someone stopped its review: ask for it again, or it is reviewed with its next commit", time.Time{})
 		}
 		if n := len(failed) - reviewTries; n >= 0 {
@@ -289,7 +290,7 @@ func (w *Watcher) computerFor(source string) bool {
 	}
 	machine := store.MachineKey(queue.MachineOf(w.Store, w.Config.Get(), "", source))
 	return slices.ContainsFunc(places, func(p store.Place) bool {
-		if !p.On || p.NoReviews {
+		if !p.On || p.Slots == 0 || p.NoReviews {
 			return false
 		}
 		if machine == store.AnyMachine {

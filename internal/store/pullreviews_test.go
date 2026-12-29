@@ -35,7 +35,7 @@ func TestATaskThatReviewsAPullRequestLeavesTheTasksWithWhatCameOfIt(t *testing.T
 				return err
 			}
 			return s.Finish(id, Cancelled, json.RawMessage(`{}`), "stopped")
-		}, ReviewStopped, "stopped"},
+		}, ReviewStopped, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, _ := open(t)

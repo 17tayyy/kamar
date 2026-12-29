@@ -148,12 +148,18 @@ func (s *Store) AskPullReview(repo string, number int, at time.Time) error {
 	return err
 }
 
+// StoppedByKamar says kamar stopped the review on its own, as when its pull request changed, and Why says for what; one
+// a person stopped has no Why.
+func (r PullReview) StoppedByKamar() bool { return r.State == ReviewStopped && r.Why != "" }
+
 // settleReviews takes the tasks that review a pull request and ended, however they did, out of the tasks, once their
 // reviews have what came of them: they are work kamar does on a pull request, which keeps it, and no task of the user's
 // to read, decide on or go on with.
 func settleReviews(db execer) error {
 	if _, err := db.Exec(`UPDATE pull_reviews SET ended_at = ?, state = CASE t.state WHEN 'done' THEN 'done' WHEN 'cancelled' THEN 'stopped' ELSE 'failed' END,
-		why = CASE WHEN t.state = 'done' THEN '' WHEN t.error != '' THEN t.error
+		why = CASE WHEN t.state = 'done' THEN ''
+			WHEN t.state = 'cancelled' THEN CASE WHEN json_valid(t.stopped) AND json_extract(t.stopped, '$.by') = 'kamar' THEN coalesce(json_extract(t.stopped, '$.reason'), 'kamar') ELSE '' END
+			WHEN t.error != '' THEN t.error
 			WHEN json_valid(t.report) THEN coalesce(json_extract(t.report, '$.Why'), '') ELSE '' END,
 		result = CASE WHEN json_valid(t.report) THEN coalesce(json_extract(t.report, '$.PullReview'), '') ELSE '' END
 		FROM tasks t WHERE t.id = pull_reviews.task AND pull_reviews.state = 'open' AND t.state IN `+endedStates, stamp(time.Now())); err != nil {
