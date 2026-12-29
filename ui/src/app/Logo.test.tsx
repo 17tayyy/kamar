@@ -141,6 +141,8 @@ test("from the menu of the project its logo changes at once: Claude's, the repos
   await until(() => drawnNow().length > 0);
   expect(sent.at(-1)).toEqual(["/settings/logo/draw", { project: "shop", wish: "" }]);
   expect(drawnNow()).toEqual(drawings("a"));
+  expect(all("[data-drawing]").map((d) => d.textContent)).toEqual(["Option 1", "Option 2", "Option 3", "Option 4"]);
+  expect($("[data-draw-says]")!.textContent).toBe("");
   expect($('[data-deed="draw"]')!.textContent).toBe("Draw again");
   await click(all("[data-drawing]")[2]);
   expect(sent.at(-1)).toEqual(["/settings/logo", { project: "shop", pick: drawings("a")[2] }]);

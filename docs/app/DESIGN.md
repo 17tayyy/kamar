@@ -196,7 +196,8 @@ plan is `timer`.
 - It changes with "Change logo", in the menu of the project in the bar, in that of the list of projects on a phone, with a
   long press, and beside its name in the settings. The window has "From the repository", off and with "It has no icon" when
   there is none, "Upload one" and "The letter", and under them "Have Claude draw it", with a field for what the user wants
-  and four drawings. What is pressed is the logo at once, with nothing to save. Drawing again changes the four and not the
+  and four drawings, "Option 1" to "Option 4". Each is a tile with the logo over its name, and the edge of the one the project
+  has is thicker. What is pressed is the logo at once, with nothing to save. Drawing again changes the four and not the
   logo: a drawing that is the logo stays after the new ones, picked, in the same row. The one Claude drew by itself is there
   too.
 - The window says when the plan of the tasks is stopped, with its button off, and when a drawing failed, with why. The
