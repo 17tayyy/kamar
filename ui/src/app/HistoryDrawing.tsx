@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import type { FrameData } from "~/data/frame";
 import { dayOf, filterOf, historyAddress, type HistoryHead, type HistoryStrip, type Kind } from "~/data/history";
 import { locale, t, tn } from "~/i18n";
@@ -18,6 +18,25 @@ const hourAt = (minute: number) => clock.format(new Date(minute * 60_000));
 
 const sideways = "relative overflow-x-auto [scrollbar-width:none]";
 
+// useInSight brings what is marked into sight in a box that goes sideways: when what it is of changes, and when the box does,
+// such as when a work opens beside.
+function useInSight(box: RefObject<HTMLDivElement | null>, marked: string, of: string) {
+  useLayoutEffect(() => {
+    const el = box.current!;
+    const see = () => {
+      const it = el.querySelector<HTMLElement>(marked);
+      if (!it) return;
+      const from = it.offsetLeft - el.scrollLeft;
+      if (from < 0 || from + it.offsetWidth > el.clientWidth) el.scrollLeft = it.offsetLeft - (el.clientWidth - it.offsetWidth) / 2;
+    };
+    see();
+    if (typeof ResizeObserver === "undefined") return;
+    const sizes = new ResizeObserver(see);
+    sizes.observe(el);
+    return () => sizes.disconnect();
+  }, [box, marked, of]);
+}
+
 const Legend = ({ color, children }: { color: string; children: string }) => (
   <span className="flex items-center gap-1.25">
     <i aria-hidden="true" className={cn("size-2 rounded-[2px]", color)} />
@@ -36,6 +55,7 @@ export function Bars({ bars, day }: { bars: HistoryHead[]; day: string }) {
     const pressed = el.querySelector<HTMLElement>('[aria-pressed="true"]');
     el.scrollLeft = pressed ? pressed.offsetLeft - (el.clientWidth - pressed.offsetWidth) / 2 : el.scrollWidth;
   }, []);
+  useInSight(box, '[aria-pressed="true"]', day);
   return (
     <section className="px-4.5 pt-4 phone:px-4 phone:pt-1" data-bars="">
       <div className="mb-2 flex flex-wrap items-center gap-x-3.5 gap-y-1">
@@ -150,6 +170,7 @@ export function Drawing({ strips, day, today, frame }: { strips: HistoryStrip[];
     // From the hour written before the first strip, for it not to be cut.
     el.scrollLeft = (Math.floor(first / 180) * 180 * el.scrollWidth) / dayMinutes;
   }, [day, first]);
+  useInSight(box, '[aria-current="true"]', `${day} ${first} ${work}`);
   const names = frame.projects.map((p) => p.name);
   const projects = drawnBy(strips, names);
   const line = phone ? 30 : 21;

@@ -461,6 +461,37 @@ test("on a phone the bars come in with the one chosen in sight, and the drawing 
   vi.restoreAllMocks();
 });
 
+test("the day chosen and the strip of what is open stay in sight when it leaves less room", async () => {
+  const sizes: { seen?: Element; tell: () => void }[] = [];
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      seen?: Element;
+      constructor(readonly tell: () => void) {
+        sizes.push(this);
+      }
+      observe(x: Element) {
+        this.seen = x;
+      }
+      disconnect() {}
+    },
+  );
+  const wide = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(728);
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(52);
+  vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) {
+    return this.dataset.bar ? [...this.parentElement!.children].indexOf(this) * 52 : this.dataset.strip === "t2" ? 600 : 0;
+  });
+  await open("/tasks?work=t2");
+  const drawing = $("[data-drawing] .overflow-x-auto")!;
+  const chart = $("[data-bars] .overflow-x-auto")!;
+  expect(drawing.scrollLeft).toBe(0);
+  wide.mockReturnValue(358);
+  sizes.filter((s) => s.seen === drawing || s.seen === chart).forEach((s) => s.tell());
+  expect(drawing.scrollLeft).toBe(600 - 153);
+  expect(chart.scrollLeft).toBe(13 * 52 - 153);
+  vi.restoreAllMocks();
+});
+
 test("a day whose costs are not known says so, and never 0", async () => {
   answers["/history"] = { ...first(), days: [day(0, [work("t1", 0)], { unpriced: 1 })] };
   await open();
