@@ -97,7 +97,7 @@ func watchEvery(ctx context.Context, w *watch.Watcher, every time.Duration, plan
 		if err := doing(busy.Merge, func() error { return w.Follow(ctx) }); err != nil && ctx.Err() == nil {
 			say(err.Error())
 		}
-		if err := w.ReviewNext(ctx); err != nil && ctx.Err() == nil {
+		if err := w.StopReviews(ctx); err != nil && ctx.Err() == nil {
 			say("reviewing pull requests: " + err.Error())
 		}
 		if time.Since(counted) >= mendedEvery {
@@ -115,6 +115,12 @@ func watchEvery(ctx context.Context, w *watch.Watcher, every time.Duration, plan
 			if err := doing(busy.Summary, func() error { _, err := w.BriefNext(ctx, 5); return err }); err != nil && ctx.Err() == nil {
 				say("briefing: " + err.Error())
 			}
+		}
+		// After the briefs, for each review to have that of its pull request.
+		if err := w.ReviewNext(ctx); err != nil && ctx.Err() == nil {
+			say("reviewing pull requests: " + err.Error())
+		}
+		if !held && planHeld() == "" {
 			if err := doing(busy.Notes, func() error { _, err := w.NotesNext(ctx, 2); return err }); err != nil && ctx.Err() == nil {
 				say("writing release notes: " + err.Error())
 			}

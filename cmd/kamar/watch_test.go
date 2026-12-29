@@ -3,11 +3,17 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
@@ -88,6 +94,91 @@ func TestEachPassOfTheWatchAnswersTheDecisionsThatWait(t *testing.T) {
 	pass("next")
 	cancel()
 	<-done
+}
+
+// The review of a pull request starts with kamar's brief of it, which the same pass writes first.
+func TestAPassBriefsAPullRequestBeforeItReviewsIt(t *testing.T) {
+	// A GitHub in a folder: nothing here leaves the computer.
+	hub := t.TempDir()
+	was := config.GitHubNow()
+	config.UseGitHub(config.GitHub{Web: "file://" + hub, API: "http://127.0.0.1:1"})
+	t.Cleanup(func() { config.UseGitHub(was) })
+	src := filepath.Join(hub, "acme", "api.git")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", src, "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "--quiet", "--initial-branch=main")
+	git("commit", "--quiet", "--allow-empty", "-m", "start")
+	git("commit", "--quiet", "--allow-empty", "-m", "pages")
+	head := git("rev-parse", "HEAD")
+	git("update-ref", "refs/pull/8/head", head)
+	git("reset", "--quiet", "--hard", "HEAD~1")
+	at := time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339)
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch path := r.URL.Path; {
+		case path == "/repos/acme/api":
+			fmt.Fprint(w, `{"private":true,"visibility":"private"}`)
+		case path == "/repos/acme/api/pulls":
+			fmt.Fprintf(w, `[{"number":8,"title":"Pages","user":{"login":"bob"},"state":"open","head":{"ref":"b8","sha":%q},"base":{"ref":"main"},"created_at":%q,"updated_at":%q}]`, head, at, at)
+		case path == "/repos/acme/api/pulls/8":
+			fmt.Fprintf(w, `{"state":"open","mergeable":null,"head":{"sha":%q}}`, head)
+		case strings.HasSuffix(path, "/check-runs"):
+			fmt.Fprint(w, `{"total_count":0,"check_runs":[]}`)
+		case strings.HasSuffix(path, "/status"):
+			fmt.Fprint(w, `{"total_count":0,"statuses":[]}`)
+		default:
+			fmt.Fprint(w, `[]`)
+		}
+	}))
+	defer api.Close()
+	bin := filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(bin, []byte(`#!/bin/sh
+cat > /dev/null
+echo '{"type":"result","subtype":"success","is_error":false,"result":"x","session_id":"b","num_turns":1,"structured_output":{"summary":"It adds pages.","why":"Because.","changes":[],"decisions":[],"risks":[],"check":[],"beyond":"","mixed":""}}'
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.SetServerSlots(1); err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	say := func(s string) { said = append(said, s) }
+	w := &watch.Watcher{Store: st, Say: say, Factory: factory.Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: bin}},
+		Config: config.Fixed(config.Config{Repos: []config.Repo{{Source: src, Project: "Acme"}}, Projects: []config.Project{{Name: "Acme", ReviewsOf: []string{"bob"}}}}),
+		GitHub: func(context.Context, string) (github.Repo, github.Client, error) {
+			return github.Repo{Owner: "acme", Name: "api"}, github.Client{Token: "tok", API: api.URL}, nil
+		}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	wake := make(chan struct{}, 1)
+	wake <- struct{}{}
+	passes := 0
+	watchEvery(ctx, w, time.Hour, func() string { return "" }, st, say, wake, nil, func(context.Context) {
+		if passes++; passes == 2 {
+			cancel()
+		}
+	})
+	open, err := st.OpenPullReviews()
+	if err != nil || len(open) != 1 {
+		t.Fatalf("after a pass the reviews are %+v, %v: %q", open, err, said)
+	}
+	var ask factory.PullAsk
+	if err := json.Unmarshal(open[0].Ask, &ask); err != nil || !strings.Contains(ask.Brief, "It adds pages.") {
+		t.Errorf("the review starts with the brief %q, %v: %q", ask.Brief, err, said)
+	}
 }
 
 func TestDecideEveryAnswersUntilItEnds(t *testing.T) {
