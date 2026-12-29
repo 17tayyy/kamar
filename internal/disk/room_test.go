@@ -78,7 +78,9 @@ func TestAFullDiskIsToldFromAnyOtherFailure(t *testing.T) {
 		"cp: error writing 'x': No space left on device": true,
 		"There is not enough space on the disk.":         true,
 		"terraform: not found":                           false,
-		"FAIL: TestSpaceLeft":                            false,
+		"Error: ENOSPC: System limit for number of file watchers reached, watch '/src'\n  errno: -28,\n  code: 'ENOSPC',": false,
+		"ENOSPC: System limit for number of file watchers reached\nENOSPC: no space left on device, write":                true,
+		"FAIL: TestSpaceLeft": false,
 	} {
 		if SaysFull(text) != full {
 			t.Errorf("%q says the disk is full: %v", text, !full)

@@ -203,6 +203,40 @@ func TestAComputerWithNoRoomIsToldOnceEachTime(t *testing.T) {
 	}
 }
 
+// The disk with no room may be that of kamar's own database, which then keeps neither that nor that it was told.
+func TestWhatWasToldOnAFullDatabaseIsKeptOnceItFits(t *testing.T) {
+	k, ps, now := newsKit(t)
+	exec := func(q string) {
+		t.Helper()
+		if _, err := k.s.Store.DB().Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`CREATE TABLE filler (b)`)
+	exec(`CREATE TRIGGER fill BEFORE INSERT ON flags BEGIN INSERT INTO filler VALUES (zeroblob(4000000)); END`)
+	exec(`PRAGMA max_page_count = 1`)
+	none := &disk.Space{Total: 147 << 30, ID: "one"}
+	if _, _, err := k.s.Store.SetRoom(store.ServerMachine, none); !store.IsFull(err) {
+		t.Fatalf("on a full disk it is kept: %v", err)
+	}
+	for i, want := range []int{1, 0} {
+		if got := k.look(ps, now.Add(time.Duration(i+1)*time.Minute)); len(got) != want {
+			t.Fatalf("on look %d the phone got %+v", i+1, got)
+		}
+	}
+	exec(`PRAGMA max_page_count = 1000000`)
+	if _, _, err := k.s.Store.SetRoom(store.ServerMachine, none); err != nil {
+		t.Fatal(err)
+	}
+	if got := k.look(ps, now.Add(3*time.Minute)); len(got) != 0 {
+		t.Errorf("once it fits, the phone got %+v", got)
+	}
+	k.restart()
+	if got := k.look(ps, now.Add(4*time.Minute)); len(got) != 0 {
+		t.Errorf("started again, the phone got %+v", got)
+	}
+}
+
 func TestTheNoticeOfRoomIsUrgentAndGoesWithThoseOfTheTasks(t *testing.T) {
 	h := happening{Kind: hNoRoom, Computers: []string{store.ServerMachine}, Disk: &store.AlertDisk{Total: 50 << 30, Free: 2 << 30, Enough: 9 << 29}}
 	if !h.urgent() || h.group() != "tasks" {

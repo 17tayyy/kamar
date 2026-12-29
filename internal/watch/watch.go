@@ -54,9 +54,9 @@ type Watcher struct {
 	Hosted func(source string) []secretproxy.Secret
 	now    func() time.Time
 	fetch  func(github.Repo) string
-	// checkMerge, when set, stands for Factory.CheckMerged, as in tests.
 	// NoRoom, when set, says whether the disk of kamar's server has no room for new work: it checks no pull request then.
-	NoRoom     func() bool
+	NoRoom func() bool
+	// checkMerge, when set, stands for Factory.CheckMerged, as in tests.
 	checkMerge func(context.Context, factory.MergeCheck) (factory.MergeChecked, error)
 	mu         sync.Mutex
 	// forbidden are the repositories whose checks GitHub would not let kamar read, already said.

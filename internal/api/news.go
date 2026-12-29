@@ -34,6 +34,8 @@ type news struct {
 	yours map[string]time.Time
 	// unread are the tasks whose pull request kamar has yet to read from GitHub, by id, since they ended.
 	unread map[string]time.Time
+	// unkept says that kept could not be written, as on a full disk: the next look tries again, with nothing new too.
+	unkept bool
 }
 
 // newsFlag keeps newsKept. Any flag moves Store.Version, which has the apps read again and kamar look for news again, so
@@ -159,9 +161,9 @@ func (n *newsPass) found(h happening) {
 	}
 }
 
-// keep writes what was told, when there is something new to keep.
+// keep writes what was told, when there is something new to keep or the last could not be written.
 func (n *newsPass) keep() error {
-	if !n.changed {
+	if !n.changed && !n.news.unkept {
 		return nil
 	}
 	if !n.all {
@@ -172,7 +174,9 @@ func (n *newsPass) keep() error {
 	if err != nil {
 		return err
 	}
-	return n.Store.SetFlag(newsFlag, string(data))
+	err = n.Store.SetFlag(newsFlag, string(data))
+	n.news.unkept = err != nil
+	return err
 }
 
 // tasks finds the tasks that stopped. The user hears only of those that need them or left something to read, as the pull request of one that ended well is told on its own.

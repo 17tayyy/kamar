@@ -51,3 +51,25 @@ func TestASetupThatFailsForWantOfRoomCountsForNothing(t *testing.T) {
 		t.Errorf("with room it ran %d times and counts %d", runs()-5, f.setupFailedOf(other).Times)
 	}
 }
+
+// What filled the disk is often the worktree itself, which goes as its setup fails, and the room comes back with it.
+func TestTheRoomOfAFailedSetupIsMeasuredBeforeItsWorktreeGoes(t *testing.T) {
+	f, src := readyRepo(t)
+	f.NoRoom = func() bool {
+		big, _ := filepath.Glob(filepath.Join(f.Data, "worktrees", "*", "big"))
+		return len(big) > 0
+	}
+	rr := ReadyRepo{Source: src, Setup: `touch big && echo "No queda espacio en el dispositivo" && exit 1`}
+	for range 4 {
+		f.KeepReady(context.Background(), []ReadyRepo{rr}, func(_ context.Context, r SetupReport) error {
+			t.Errorf("it told %+v", r)
+			return nil
+		}, func(line string) { t.Log(line) })
+	}
+	if f.NoRoom() {
+		t.Error("the worktree whose setup failed is still there")
+	}
+	if n := f.setupFailedOf(rr).Times; n != 0 {
+		t.Errorf("it counts %d failures of the setup", n)
+	}
+}

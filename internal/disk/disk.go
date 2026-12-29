@@ -114,10 +114,11 @@ func IsFull(err error) bool {
 // SaysFull says whether what a program said is that a disk had no room left.
 func SaysFull(text string) bool {
 	text = strings.ToLower(text)
-	for _, said := range []string{"no space left on device", "enospc", "not enough space on the disk", "disk quota exceeded", "database or disk is full"} {
+	for _, said := range []string{"no space left on device", "not enough space on the disk", "disk quota exceeded", "database or disk is full"} {
 		if strings.Contains(text, said) {
 			return true
 		}
 	}
-	return false
+	// Node gives the same code when the system lets it watch no more files, which has nothing to do with the disk.
+	return strings.Contains(text, "enospc") && !strings.Contains(text, "file watchers")
 }

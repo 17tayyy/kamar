@@ -45,7 +45,7 @@ func (k *kit) look(ps *pushService, at time.Time) []notice {
 func (k *kit) restart() {
 	k.s.news.pass.Lock()
 	defer k.s.news.pass.Unlock()
-	k.s.news.kept, k.s.news.looked, k.s.news.yours, k.s.news.unread = nil, time.Time{}, nil, nil
+	k.s.news.kept, k.s.news.looked, k.s.news.yours, k.s.news.unread, k.s.news.unkept = nil, time.Time{}, nil, nil, false
 }
 
 // green says kamar read the checks of a pull request at its commit, and all passed.
