@@ -795,6 +795,23 @@ test("on a medium window the graph goes behind a button while a note is open", a
   expect(graph()).toBe("whole");
 });
 
+test("what is taught to it takes the place of a note, and the graph makes room for it", async () => {
+  await open();
+  await click($("[data-teach]"));
+  expect([$('[data-panel="teach"]') !== null, graph(), $("[data-graph-side]")!.className.includes("w-[36%]")]).toEqual([true, "beside", true]);
+  await key("Escape");
+  expect([$('[data-panel="teach"]'), graph()]).toEqual([null, "whole"]);
+  medium = true;
+  await open();
+  await click($("[data-teach]"));
+  expect(graph()).toBe("hidden");
+  await click($("[data-graph-button]"));
+  expect(graph()).toBe("beside");
+  await click($("[data-graph-button]"));
+  await key("Escape");
+  expect([graph(), $("[data-graph-button]")]).toEqual(["whole", null]);
+});
+
 test("what comes in while reading does not move the row being read", async () => {
   await open();
   (await import("~/data/api")).startLive();

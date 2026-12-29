@@ -1,11 +1,12 @@
 import { ChevronLeft, User, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { draftOf, setDraft, useDraft } from "~/data/drafts";
 import type { FrameProject } from "~/data/frame";
 import { t } from "~/i18n";
 import { useShortcuts } from "~/lib/keyboard";
 import { projectKey, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
+import { takePlace } from "./brainView";
 import { Choice, Choices } from "./Idea";
 import { aside, focus, iconButton, mainButton, touchButton } from "./look";
 import { aboutMe, teach, teachKey, teachProject } from "./noteSaid";
@@ -19,8 +20,8 @@ interface Props {
   phone: boolean;
 }
 
-// Teach tells kamar something in the user's words, in a panel at the right of the brain's page. Saved, it is a note, which
-// opens in its place.
+// Teach tells kamar something in the user's words, in a panel where the brain opens a note. Saved, it is one, which opens in
+// its place.
 export function Teach({ onClose, projects, phone }: Props) {
   const text = useDraft(teachKey);
   const picked = useDraft(teachProject);
@@ -32,6 +33,7 @@ export function Teach({ onClose, projects, phone }: Props) {
   const box = useRef<HTMLTextAreaElement>(null);
   const here = useRef(true);
   useFocusBack();
+  useLayoutEffect(takePlace, []);
   useEffect(() => {
     // What it is about goes with what is written: with nothing left in the field, the next time is about the bar's project.
     const forget = () => void (draftOf(teachKey).trim() || setDraft(teachProject, ""));

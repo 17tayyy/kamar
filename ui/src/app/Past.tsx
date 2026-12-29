@@ -52,7 +52,7 @@ function Inside({ row: r, title, sub, frame, end }: { row: PastRow; title: strin
           {title}
         </span>
         {sub && (
-          <span className="block truncate text-app-mut text-app-sm phone:line-clamp-2 phone:whitespace-normal" data-did="">
+          <span className="line-clamp-2 text-app-mut text-app-sm" data-did="">
             {sub}
           </span>
         )}

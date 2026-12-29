@@ -553,7 +553,8 @@ again.
   search look for notes, so they leave it.
 - It goes by day, the last one first: Today, Yesterday and then the date. More comes on going down. It has no notice, no
   number and no mark of what is new, and when there is nothing it says "Nothing has changed yet".
-- A row has the icon of what happened, the name of the note, with its sentence under the pointer, what happened and who did it, whose the note is and the hour.
+- A row has the icon of what happened, the name of the note, with its sentence under the pointer, what happened and who did
+  it, in two lines if one is not enough, whose the note is and the hour.
   Who is the title of the work, the session with its computer, "the reviewer", "the pass of the night" or "you":
 
 | What happened | Icon | Color | English | Spanish |

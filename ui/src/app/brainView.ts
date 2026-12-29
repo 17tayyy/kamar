@@ -47,6 +47,18 @@ export function showGraph(on: boolean) {
 }
 export const useGraphOver = () => useSyncExternalStore(watch, graphOver);
 
+// useTaken says the panel to teach it something is open, which takes the place of a note.
+let isTaken = false;
+export function takePlace() {
+  isTaken = true;
+  watchers.forEach((w) => w());
+  return () => {
+    isTaken = false;
+    watchers.forEach((w) => w());
+  };
+}
+export const useTaken = () => useSyncExternalStore(watch, () => isTaken);
+
 export interface Folder {
   key: string;
   card: BrainCard;

@@ -32,7 +32,7 @@ import { cn } from "~/lib/utils";
 import { link, navigate, query, useAddress, useQuery } from "~/router";
 import { useMedium, usePhone } from "~/work/phone";
 import { BrainGraph } from "./BrainGraph";
-import { foldFolder, graphOver, kindLook, loadMore, rowAddress, showGraph, unfoldArchived, useFolders, useGraphOver, useRows, type Folder } from "./brainView";
+import { foldFolder, graphOver, kindLook, loadMore, rowAddress, showGraph, unfoldArchived, useFolders, useGraphOver, useRows, useTaken, type Folder } from "./brainView";
 import { Past } from "./Past";
 import { useHold } from "./historyView";
 import { settingsLink } from "./settingsNav";
@@ -444,7 +444,8 @@ export function BrainTop() {
   const medium = useMedium();
   const over = useGraphOver();
   const address = useAddress();
-  const hides = askOf(address).view !== "health" && (phone || (medium && !!query("work")));
+  const taken = useTaken();
+  const hides = askOf(address).view !== "health" && (phone || (medium && (taken || !!query("work"))));
   return (
     <span className="ms-auto flex shrink-0 items-center gap-1">
       {hides && (
@@ -483,6 +484,7 @@ export function BrainPage({ data, frame }: { data: BrainData | BrainVault; frame
   const address = useAddress();
   const work = useQuery("work");
   const over = useGraphOver();
+  const taken = useTaken();
   const ask = askOf(address);
   const vaultPath = vaultAsks(project);
   const all = useKept<BrainVault>(vaultPath, often).data;
@@ -500,7 +502,7 @@ export function BrainPage({ data, frame }: { data: BrainData | BrainVault; frame
   // Beside a note there is no room for both: what is opened is what is seen.
   useEffect(() => {
     if (!phone && graphOver()) showGraph(false);
-  }, [work, phone]);
+  }, [work, taken, phone]);
   useEffect(() => () => showGraph(false), []);
   const folders = useFolders(vault, ask);
   const list = listsOf(ask);
@@ -509,7 +511,7 @@ export function BrainPage({ data, frame }: { data: BrainData | BrainVault; frame
   const [own] = project && says ? says.cards : [];
   const names = useMemo(() => new Map(vault?.items.map((x) => [x.path, x])), [vault]);
   const matches = useDeferredValue(list && !listed.past ? (page?.matches ?? found?.map((r) => r.path)) : undefined);
-  const beside = !!work && !phone;
+  const beside = (!!work || taken) && !phone;
   const hidden = phone ? !over : medium && beside && !over;
   return (
     <>
