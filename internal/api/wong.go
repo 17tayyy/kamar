@@ -92,7 +92,7 @@ func (s *Server) notesWaiting() int {
 		if !s.waitsForUser(p) {
 			continue
 		}
-		for _, it := range p.Items {
+		for _, it := range s.forUser(p).Items {
 			if it.Kind == store.ItemNote {
 				n++
 			}

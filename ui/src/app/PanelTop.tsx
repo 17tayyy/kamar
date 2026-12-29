@@ -39,14 +39,23 @@ interface Props {
   phone: boolean;
   wide: boolean;
   setWide: (wide: boolean) => void;
+  // split says it is at the side of a list, with all the room there is, and stays that it is what is there with nothing
+  // else open: it does not close.
+  split?: boolean;
+  stays?: boolean;
 }
 
 // PanelTop heads what is open beside a page: where it is, what is next to it and what can be done with it.
-export function PanelTop({ page, where, standing, at, n, step, actions, close, phone, wide, setWide }: Props) {
+export function PanelTop({ page, where, standing, at, n, step, actions, close, phone, wide, setWide, split, stays }: Props) {
   const full = wide && !phone;
   const button = cn(phone ? touchButton : iconButton, "disabled:cursor-default disabled:opacity-35", focus);
   return (
-    <header className={cn("flex shrink-0 items-center", phone ? "h-app-top-phone px-1" : cn("h-app-top gap-0.5 ps-5 pe-2.5", full && "border-app-line border-b"))}>
+    <header
+      className={cn(
+        "flex shrink-0 items-center",
+        phone ? "h-app-top-phone px-1" : cn("h-app-top gap-0.5 ps-5 pe-2.5", split && "ps-9 pe-4 pt-1", full && "border-app-line border-b"),
+      )}
+    >
       {phone && (
         <button aria-label={t("common.back")} className={button} onClick={close} type="button">
           <ChevronLeft />
@@ -89,21 +98,21 @@ export function PanelTop({ page, where, standing, at, n, step, actions, close, p
           <Ellipsis />
         </button>
       )}
-      {!phone && (
-        <>
-          <button
-            aria-label={t(full ? "detail.narrow" : "detail.wide")}
-            className={button}
-            onClick={() => setWide(!wide)}
-            title={t(full ? "detail.narrow" : "detail.wide") + "  F"}
-            type="button"
-          >
-            {full ? <Minimize2 /> : <Maximize2 />}
-          </button>
-          <button aria-label={t("common.close")} className={button} onClick={close} title={t("common.close") + "  Esc"} type="button">
-            <X />
-          </button>
-        </>
+      {!phone && !split && (
+        <button
+          aria-label={t(full ? "detail.narrow" : "detail.wide")}
+          className={button}
+          onClick={() => setWide(!wide)}
+          title={t(full ? "detail.narrow" : "detail.wide") + "  F"}
+          type="button"
+        >
+          {full ? <Minimize2 /> : <Maximize2 />}
+        </button>
+      )}
+      {!phone && !stays && (
+        <button aria-label={t("common.close")} className={button} onClick={close} title={t("common.close") + "  Esc"} type="button">
+          <X />
+        </button>
       )}
     </header>
   );

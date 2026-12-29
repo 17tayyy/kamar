@@ -211,3 +211,26 @@ func TestAConnectedComputerDecidesTheServersProposals(t *testing.T) {
 		t.Errorf("approving here made tasks on the server: %+v", tasks)
 	}
 }
+
+func TestTheNotesOfTheReviewerAreMarkedOnTheirCard(t *testing.T) {
+	server, here := connectedToAServer(t)
+	note := store.Item{Kind: store.ItemNote, Shelf: "api", Task: "retry-budget: Retries share one budget", Note: "Mind it."}
+	mark := "note retry-budget: Retries share one budget\n       for the reviewer of the notes to settle, not for you"
+	for i, st := range []*store.Store{server, here} {
+		task, err := st.Add(store.Task{Source: "/code/api", Text: "Retry the messages"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.ReplacePending(store.Proposal{Task: task.ID, Why: "What the task learned", Items: []store.Item{
+			{Kind: store.ItemIssue, Target: task.ID, Title: "Mark a message sent once it is", Team: "OPS"}, note}}, nil); err != nil {
+			t.Fatal(err)
+		}
+		local := [][]string{nil, {"--local"}}[i]
+		if out, err := execute(t, append([]string{"proposals", "--all"}, local...)...); err != nil || !strings.Contains(out, "  2. "+mark) {
+			t.Errorf("proposals --all %v = %v\n%s", local, err, out)
+		}
+		if out, err := execute(t, append([]string{"proposals"}, local...)...); err != nil || strings.Contains(out, "retry-budget") {
+			t.Errorf("proposals %v = %v\n%s", local, err, out)
+		}
+	}
+}

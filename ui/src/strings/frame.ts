@@ -1,6 +1,10 @@
 // The words of the new app's frame.
 export const en = {
+  "frame.inbox": "Inbox",
   "frame.board": "Board",
+  "frame.now": "Right now",
+  "frame.nowMore": "{n} more",
+  "frame.nowMore.one": "1 more",
   "frame.pulls": "PRs",
   "frame.history": "History",
   "frame.auto": "Automatic",
@@ -78,6 +82,7 @@ export const en = {
   "frame.alerts": "{n} alerts from kamar",
   "frame.alerts.one": "1 alert from kamar",
   "frame.alert.again": "Try it again",
+  "frame.alert.whole": "See all of it",
   "frame.alert.seen": "I have seen it",
   "frame.queue.title": "The queue is paused",
   "frame.queue.what": "No work starts, on any computer, until you resume it. What was already running goes on.",
@@ -89,7 +94,11 @@ export const en = {
 };
 
 export const es: Record<keyof typeof en, string> = {
+  "frame.inbox": "Bandeja",
   "frame.board": "Tablero",
+  "frame.now": "Ahora mismo",
+  "frame.nowMore": "{n} más",
+  "frame.nowMore.one": "1 más",
   "frame.pulls": "PRs",
   "frame.history": "Historial",
   "frame.auto": "Automático",
@@ -167,6 +176,7 @@ export const es: Record<keyof typeof en, string> = {
   "frame.alerts": "{n} avisos de kamar",
   "frame.alerts.one": "1 aviso de kamar",
   "frame.alert.again": "Volver a intentarlo",
+  "frame.alert.whole": "Ver entero",
   "frame.alert.seen": "Ya lo he visto",
   "frame.queue.title": "La cola está en pausa",
   "frame.queue.what": "Ningún trabajo empieza, en ningún ordenador, hasta que la reanudes. Lo que ya estaba en marcha sigue.",

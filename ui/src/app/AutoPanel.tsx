@@ -17,7 +17,7 @@ import { aboutSays, dayText, opens, retry, runNow, runSays, switchOn } from "./a
 import { isPlace, type Beside } from "./beside";
 import { Answered, Editable } from "./Editable";
 import { Loading } from "./Loading";
-import { focus, headline, mainButton, plainButton } from "./look";
+import { aside, focus, headline, mainButton, plainButton, roomyText, splitFoot } from "./look";
 import { leaveField, PanelTop, useFocusBack } from "./PanelTop";
 import { usePressed } from "./pressed";
 import { settingsLink } from "./settingsNav";
@@ -36,18 +36,18 @@ interface Props {
 
 // AutoPanel is a scheduled task or a guard, open beside the page: what it says, what can be done with it and how its last
 // times went.
-export function AutoPanel({ id, data, failed, beside: { page, known, at: place, list, address, closed, seen }, phone, wide, setWide }: Props) {
+export function AutoPanel({ id, data, failed, beside: { page, known, at: place, list, address, closed, seen, split }, phone, wide, setWide }: Props) {
   const at = list.findIndex((p) => isPlace(p, id));
   const step = (by: number) => {
     const next = at < 0 ? undefined : list[at + by];
     if (next) navigate(address(next, false), true);
   };
   const close = () => navigate(closed);
-  const full = wide && !phone;
+  const full = (wide || !!split) && !phone;
   useShortcuts([
     { keys: "j", run: () => step(1) },
     { keys: "k", run: () => step(-1) },
-    { keys: "f", run: () => !phone && setWide(!wide) },
+    { keys: "f", run: () => !phone && !split && setWide(!wide) },
     { keys: "escape", run: close },
   ]);
   useEffect(() => {
@@ -60,11 +60,9 @@ export function AutoPanel({ id, data, failed, beside: { page, known, at: place, 
   return (
     <aside
       aria-label={fresh ? t("auto.new") : place?.title || t("frame.auto")}
-      className={cn(
-        "flex min-w-0 flex-col bg-app-bg text-app text-app-fg",
-        phone ? "fixed inset-0 z-40 text-[15px]" : full ? "flex-1" : "w-app-aside shrink-0 border-app-line border-s",
-      )}
+      className={cn("flex min-w-0 flex-col bg-app-bg text-app text-app-fg", aside(phone, full))}
       data-panel="work"
+      data-split={(split && !phone) || undefined}
       data-wide={full || undefined}
       data-work={id}
       onKeyDown={leaveField}
@@ -77,16 +75,17 @@ export function AutoPanel({ id, data, failed, beside: { page, known, at: place, 
         page={page}
         phone={phone}
         setWide={setWide}
+        split={split && !phone}
         step={step}
         where={fresh ? t("auto.new") : item ? t(item.is === "schedule" ? "auto.schedules" : "auto.guards") : t("frame.auto")}
-        wide={full}
+        wide={wide}
       />
       {fresh && data ? (
         <AutoNew data={data} full={full} is={id === "new" ? undefined : id === "schedule:new" ? "schedule" : "watch"} />
       ) : item && data ? (
         <>
           <div className="min-h-0 flex-1 overflow-y-auto" {...presses}>
-            <div className={cn("relative px-5 pt-1.5 pb-7 phone:px-4", full && "mx-auto w-full max-w-198 px-9 pt-7.5")}>
+            <div className={cn("relative px-5 pt-1.5 pb-7 phone:px-4", full && roomyText)}>
               <Answered value={answers("/auto", data)}>
                 <Shown all={data} item={item} key={id} />
               </Answered>
@@ -286,6 +285,7 @@ function Foot({ schedule: s, full }: { schedule: AutoSchedule; full: boolean }) 
       className={cn(
         "flex shrink-0 items-center gap-2 border-app-line border-t px-5 py-2.75 phone:px-4 phone:pt-2.5 phone:pb-[calc(12px+env(safe-area-inset-bottom))] [&>*]:flex-1",
         full && "justify-end [&>*]:min-w-30 [&>*]:flex-none",
+        splitFoot,
       )}
       data-foot=""
     >

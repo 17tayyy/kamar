@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -31,6 +32,9 @@ func (k *kamar) strange(cfg *config.Live, claude string) (*strange.Strange, erro
 		Data:    data,
 		Runner:  agent.Runner{Binary: claude},
 		Publish: k.exec(cfg, factory.Factory{}).Publish,
+		// An issue the user approves in the terminal or over MCP is created as one they approve in the apps.
+		LinearKey: linearKey,
+		GitHub:    githubAccess(),
 	}, nil
 }
 
@@ -99,6 +103,22 @@ func card(out io.Writer, p store.Proposal) {
 			fmt.Fprintf(out, "  %d. stop task %s on %s: %s\n", i+1, it.Target, it.Repo, it.Task)
 		case store.ItemPublish:
 			fmt.Fprintf(out, "  %d. open the pull request of task %s on %s: %s\n", i+1, it.Target, it.Repo, it.Task)
+		case store.ItemIssue:
+			fmt.Fprintf(out, "  %d. issue in %s: %s\n", i+1, cmp.Or(it.Team, it.Repo, "no team"), it.Title)
+			for _, line := range strings.Split(it.Body, "\n") {
+				fmt.Fprintln(out, strings.TrimRight("       "+line, " "))
+			}
+			if it.Note != "" {
+				name, description := strange.NoteHead(it)
+				fmt.Fprintf(out, "       with the note %s, kept until the issue closes: %s\n", name, description)
+			}
+		case store.ItemNote:
+			name, description := strange.NoteHead(it)
+			fmt.Fprintf(out, "  %d. note %s: %s\n", i+1, name, description)
+			// The kamar.yaml that says who settles it may be that of the server this computer is connected to.
+			if strange.ForReviewer(config.Config{}, p, it) {
+				fmt.Fprintln(out, "       for the reviewer of the notes to settle, not for you, unless kamar.yaml has review_notes: false")
+			}
 		}
 	}
 }
@@ -161,6 +181,9 @@ this computer's own kamar's instead.`,
 					return err
 				}
 				ps = slices.DeleteFunc(ps, func(p store.Proposal) bool { return !strange.WaitsForUser(cfg, p) })
+				for i, p := range ps {
+					ps[i] = strange.ForUser(cfg, p)
+				}
 			}
 			ps = ps[:min(len(ps), limit)]
 			showProposals(cmd.OutOrStdout(), ps)
@@ -181,7 +204,11 @@ func showProposals(out io.Writer, ps []store.Proposal) {
 	for _, p := range ps {
 		card(out, p)
 		if p.State == store.Pending {
-			fmt.Fprintf(out, "from conversation %s; kamar approve %s [items], or kamar reject %s\n", p.Conversation, p.ID, p.ID)
+			from := "conversation " + p.Conversation
+			if p.Conversation == "" {
+				from = "task " + p.Task
+			}
+			fmt.Fprintf(out, "from %s; kamar approve %s [items], or kamar reject %s\n", from, p.ID, p.ID)
 			continue
 		}
 		fmt.Fprintf(out, "%s %s:\n", p.State, p.Decided.Local().Format("Mon 2 Jan 15:04"))

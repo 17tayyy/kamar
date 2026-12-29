@@ -129,6 +129,24 @@ too, to decide by hand; `review_notes: false` in kamar.yaml has everything wait 
 
 ## What a task learns
 
+A note only reminds of a mistake, so a task that ends offers a fix first, and nothing is created before you
+approve it:
+
+- A mistake agents repeat becomes a task that adds a check: a lint, a test, a hook or a rule of `REVIEW.md`.
+  So does, once, a note that a finding of the reviewer repeats. One like another that waits, is under way or
+  you turned down is not proposed again.
+- A defect of the repository's own code becomes an issue in its Linear team, with the note that works around
+  it. Approve the issue and the note is written as the issue is created, also when it takes a second try, with
+  the issue in its `sources` and a line that says what goes once it closes. Turn it down and the reviewer
+  judges the note as any other. When the note is not worth keeping but the defect holds, as when the docs say
+  it, the issue is proposed alone.
+- With no Linear team, or with the issues in GitHub, the reviewer judges that note with the fix in its why. A
+  limit of something outside the repository stays a note.
+
+A task has one proposal waiting at most, with all of it, the issues of its report included: one that comes
+later takes its place and carries what still waits. Its notes that go with no issue are still the reviewer's,
+whatever you decide on the rest. While Linear cannot say whether an issue is open, a note tied to it waits.
+
 A task learns whether it went well or failed, at most `learn_notes` (3) notes. Before kamar keeps one, the
 task's agent weighs it against the 5 notes of the brain the search finds closest to it: a new note, a change
 to one of them, those merged into one, or nothing. Every way a note is written (kept on its own, a computer's

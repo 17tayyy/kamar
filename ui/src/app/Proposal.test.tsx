@@ -59,6 +59,7 @@ beforeEach(() => {
     "/machines": [],
     "/board": board,
     "/proposals/p1": proposal(),
+    "/prs": { yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] },
     "/frame": { projects: [{ name: "shop", repos: ["acme/shop"], running: 0 }], waiting: 2, pulls: 0, computers, accounts: [] },
   };
   vi.stubGlobal("matchMedia", () => ({ matches: phone, addEventListener() {}, removeEventListener() {} }));
@@ -114,10 +115,12 @@ const press = async (selector: string) => {
   await act(async () => $(selector)!.click());
   await settle();
 };
+// beside is a page where a proposal stays open once it is decided: the inbox passes to the next.
+const beside = "/pulls?work=wait:proposal:p1";
 const made = () => all("[data-issue]").map((i) => i.dataset.issue);
 
 test("the issues of a report are decided in the panel, which stays to say what came of each", async () => {
-  await open("/?work=wait:proposal:p1");
+  await open(beside);
   expect($("[data-report]")!.textContent).toBe("Review production");
   expect(all("[data-where]").map((w) => w.textContent)).toEqual(["GitHub · acme/shop", "Linear · OPS", "Linear · OPS"]);
   expect(all("[data-issue] input").every((c) => (c as HTMLInputElement).checked)).toBe(true);
@@ -152,16 +155,28 @@ test("the issues of a report are decided in the panel, which stays to say what c
   expect(sent[1]).toEqual({ path: "/proposals/p1/retry", body: { items: [], soon: true } });
 });
 
+test.each([
+  ["no_linear", "this kamar has no Linear key", "kamar has no key of Linear."],
+  ["unreached", "linear: connection refused", "Linear could not be reached."],
+  ["refused", "linear: HTTP 502", "Linear said: HTTP 502"],
+])("one kamar could not look for says why: %s", async (why, detail, says) => {
+  answers["/proposals/p1"] = proposal({ state: "approved", items: [{ ...items[1], kept: true, made: { state: "unsure", why, detail } }] });
+  await open(beside);
+  expect($('[data-issue="unsure"]')!.textContent).toContain(`It may be there, and kamar could not look for it. ${says}`);
+  expect($('[data-deed="retry-one"]')!.textContent).toBe("Look for it or create it");
+});
+
 test("one whose answer was lost is not tried again with the rest, only by hand", async () => {
   answers["/proposals/p1"] = proposal({ state: "approved", items: [{ ...items[1], kept: true, made: { state: "unsure" } }] });
-  await open("/?work=wait:proposal:p1");
+  await open(beside);
   expect([$('[data-deed="retry"]'), $('[data-issue="unsure"]')!.textContent!.includes("It may be there")]).toEqual([null, true]);
+  expect($('[data-deed="retry-one"]')!.textContent).toBe("Look for it or create it");
   await press('[data-deed="retry-one"]');
   expect(sent).toEqual([{ path: "/proposals/p1/retry", body: { items: [1], soon: true } }]);
 });
 
 test("one decided on another device says so, and one a new round replaced leads to the new one", async () => {
-  await open("/?work=wait:proposal:p1");
+  await open(beside);
   takes["/proposals/p1/decide"] = () => {
     answers["/proposals/p1"] = proposal({ state: "rejected" });
     return Response.json({ error: "proposal p1 is already decided" }, { status: 409 });
@@ -174,34 +189,145 @@ test("one decided on another device says so, and one a new round replaced leads 
   root = undefined;
   answers["/proposals/p1"] = proposal({ state: "superseded", replaced_by: "p2" });
   answers["/proposals/p2"] = proposal({ id: "p2" });
-  await open("/?work=wait:proposal:p1");
+  await open(beside);
   await press('[data-deed="newer"]');
   expect([location.search, !!$('[data-deed="create"]')]).toEqual(["?work=wait:proposal:p2", true]);
 });
 
-test("discarding can be undone before kamar hears of it", async () => {
-  await open("/?work=wait:proposal:p1");
-  await press('[data-deed="discard"]');
-  expect([sent, $("[data-stands]")!.dataset.stands]).toEqual([[], "rejected"]);
+const undo = async () => {
   await act(async () =>
     all("button")
       .find((b) => b.textContent!.trim().startsWith("Undo"))!
       .click(),
   );
   await settle();
+};
+
+test("discarding can be undone before kamar hears of it", async () => {
+  await open(beside);
+  await press('[data-deed="discard"]');
+  expect([sent, $("[data-stands]")!.dataset.stands]).toEqual([[], "rejected"]);
+  await undo();
   expect([sent, !!$('[data-deed="create"]')]).toEqual([[], true]);
 });
 
 test("a proposal of something else is read and can only be discarded", async () => {
   answers["/proposals/p1"] = proposal({ why: "Start this work", items: [{ kind: "task", repo: "acme/shop", task: "Add a cache" }] });
-  await open("/?work=wait:proposal:p1");
+  await open(beside);
   expect(document.body.textContent).toContain("Start this work");
   expect([$('[data-deed="create"]'), !!$('[data-deed="discard"]')]).toEqual([null, true]);
 });
 
+test("what a task learned to fix is accepted item by item, with the note that goes with an issue", async () => {
+  const note = "---\nname: sent-is-queued\n---\n\nSent means **queued**.";
+  const fixes: ProposedItem[] = [
+    { ...base, title: "A message is sent before it is sent", team: "OPS", note },
+    { kind: "task", repo: "acme/shop", task: "Add a lint for loose retries\n\nIts text" },
+    { kind: "task", repo: "acme/shop", task: "Add a test of the queue" },
+  ];
+  answers["/proposals/p1"] = proposal({ task: "t1", why: "What task t1 learned", items: fixes });
+  await open(beside);
+  expect(all("h2").map((h) => h.textContent)).toContain("3 things to fix");
+  expect(all("[data-where]").map((w) => w.textContent)).toEqual(["Linear · OPS", "Work that adds a check", "Work that adds a check"]);
+  expect(all("[data-note]").map((n) => n.textContent)).toEqual(["Your agents get a note that works around it until the issue is closed."]);
+  expect(document.body.textContent).not.toContain("What task t1 learned");
+  expect(all("[data-issue]")[2].querySelector("[data-unfold]")).toBeNull();
+  await press("[data-unfold-note]");
+  expect($("[data-note] strong")!.textContent).toBe("queued");
+  expect($("[data-note]")!.textContent).not.toContain("name:");
+  await act(async () => all("[data-issue] input")[2].click());
+  expect($('[data-deed="create"]')!.textContent).toBe("Accept the 2");
+
+  const done = proposal({
+    task: "t1",
+    state: "approved",
+    items: [{ ...fixes[0], kept: true, made: { state: "created", ref: "OPS-1" } }, { ...fixes[1], kept: true, outcome: "queued", task_id: "t2" }, fixes[2]],
+  });
+  let answer = (_: Response) => {};
+  takes["/proposals/p1/decide"] = () => new Promise((r) => (answer = r));
+  await press('[data-deed="create"]');
+  expect(sent).toEqual([{ path: "/proposals/p1/decide", body: { keep: [1, 2], start: false, soon: true } }]);
+  expect(made()).toEqual(["waits", "left", "left"]);
+  answers["/proposals/p1"] = done;
+  await act(async () => answer(Response.json(done)));
+  await settle(50);
+  expect($("[data-stands]")!.textContent).toBe("1 created · 1 in the backlog");
+  expect($('[data-queued="t2"]')!.textContent).toBe("In the backlog: see the work");
+});
+
+const note = (name: string, says: string): ProposedItem => ({ kind: "note", shelf: "shop", task: `${name}: ${says}`, note: `---\nname: ${name}\n---\n\nThe **${says}**.` });
+const learned = proposal({ task: "t1", why: "What task t1 learned", items: [note("queue", "queue is short"), note("cache", "cache is cold")] });
+const settled = (...outcomes: string[]) => ({ ...learned, state: "approved" as const, items: learned.items.map((i, at) => ({ ...i, kept: true, outcome: outcomes[at] })) });
+
+test("notes alone say that they are for the brain, what each says and which were saved", async () => {
+  answers["/proposals/p1"] = learned;
+  await open(beside);
+  expect(all("h2").map((h) => h.textContent)).toContain("2 notes for your brain");
+  expect(all("[data-where]").map((w) => w.textContent)).toEqual(["A new note", "A new note"]);
+  await press("[data-unfold]");
+  expect($("[data-issue] strong")!.textContent).toBe("queue is short");
+  const done = settled("wrote the note projects/shop/queue.md", "not written: the note changed since this was proposed");
+  takes["/proposals/p1/decide"] = () => {
+    answers["/proposals/p1"] = done;
+    return Response.json(done);
+  };
+  await press('[data-deed="create"]');
+  await settle(50);
+  expect($("[data-stands]")!.textContent).toBe("1 note saved · 1 note not saved");
+});
+
+test("going through what waits, a notice says that the notes were saved", async () => {
+  answers["/proposals/p1"] = learned;
+  takes["/proposals/p1/decide"] = () => Response.json(settled("wrote the note projects/shop/queue.md", "rewrote the note projects/shop/cache.md"));
+  await open("/?work=wait:proposal:p1&in=waiting");
+  await press('[data-deed="create"]');
+  await settle(50);
+  expect(document.body.textContent).toContain("2 notes saved");
+});
+
+test("a note that goes with its approved issue is not said to be left unsaved", async () => {
+  const both = proposal({ task: "t1", why: "What task t1 learned", items: [items[1], note("queue", "queue is short")] });
+  answers["/proposals/p1"] = both;
+  const done = {
+    ...both,
+    state: "approved" as const,
+    items: [
+      { ...both.items[0], kept: true, made: { state: "created" as const, ref: "OPS-1" } },
+      { ...both.items[1], kept: true, outcome: "goes with item 1, which fixes what it works around" },
+    ],
+  };
+  takes["/proposals/p1/decide"] = () => Response.json(done);
+  await open("/?work=wait:proposal:p1&in=waiting");
+  await press('[data-deed="create"]');
+  await settle(50);
+  expect(document.body.textContent).toContain("1 created");
+  expect(document.body.textContent).not.toContain("not saved");
+  expect($('[role="alert"]')).toBeNull();
+});
+
+test("a note says the whole fix of what it works around, besides its text", async () => {
+  const queue = note("queue", "queue is short");
+  answers["/proposals/p1"] = { ...learned, items: [{ ...queue, task: `${queue.task} The fix: Make it longer. Raise its limit.\n\nThen drop the wait in the sender.` }] };
+  await open(beside);
+  await press("[data-unfold]");
+  const said = $("[data-issue]")!.textContent!;
+  expect([said.includes("Then drop the wait in the sender."), said.includes("The queue is short.")]).toEqual([true, true]);
+});
+
+test("an issue turned down no longer says that agents get its note", async () => {
+  answers["/proposals/p1"] = proposal({ task: "t1", items: [{ ...items[1], note: "Look at the provider." }] });
+  await open(beside);
+  expect($("[data-note]")).not.toBeNull();
+  await press('[data-deed="discard"]');
+  expect($("[data-stands]")!.dataset.stands).toBe("rejected");
+  expect([$("[data-note]"), $("[data-unfold-note]")]).toEqual([null, null]);
+  // Left on its way, it would reach kamar in the middle of another test.
+  await undo();
+});
+
 test("going through what waits, deciding passes to the next and a notice says what came of the issues", async () => {
   takes["/proposals/p1/decide"] = () => Response.json(proposal({ state: "approved", items: items.map((i) => ({ ...i, kept: true, made: { state: "created" } })) }));
-  await open("/?work=wait:proposal:p1&in=waiting&review=1");
+  await open("/?work=wait:proposal:p1&in=waiting");
   await press('[data-deed="create"]');
   await settle(50);
   expect(new URLSearchParams(location.search).get("work")).toBe("wait:" + setup);
@@ -227,43 +353,52 @@ test("while the issues are created what waits is counted once less, and the noti
     return soon ? Response.json(answers["/proposals/p1"]) : new Promise((r) => (going = r));
   };
   const count = () => $('[title$="for you"]')?.textContent ?? "";
-  await open("/?work=wait:proposal:p1&in=waiting&review=1");
-  expect(count()).toMatch(/^2/);
+  await open("/?work=wait:proposal:p1&in=waiting");
+  expect(count()).toMatch(/^3/);
   await press('[data-deed="create"]');
   answers["/proposals/p1"] = at("created", "creating", "waits");
   await reread();
-  expect(count()).toMatch(/^1/);
+  expect(count()).toMatch(/^2/);
   expect(document.body.textContent).not.toContain("created");
   answers["/proposals/p1"] = at("created", "created", "created");
   await act(async () => going(Response.json(answers["/proposals/p1"])));
   await reread();
-  expect(count()).toMatch(/^1/);
+  expect(count()).toMatch(/^2/);
   expect(document.body.textContent).toContain("3 created");
 });
 
-test("the setup of a repository opens in the settings of its project, from its card and from its link", async () => {
+test("the setup of a repository opens in the inbox with the others, and from its link in the settings of its project", async () => {
   await open("/");
   const to = "/?settings=projects&settings-repo=" + encodeURIComponent("/src/shop");
-  const card = $(`[data-card="${setup}"]`)!;
-  expect([card.querySelector("a")!.getAttribute("href"), card.textContent!.includes("could not be prepared")]).toEqual([to, true]);
+  expect($(`[data-card="${setup}"]`)!.textContent).toContain("could not be prepared");
+  await press(`[data-card="${setup}"] a`);
+  expect($('[data-deed="setup"]')).not.toBeNull();
+  await press('[data-deed="setup"]');
+  expect(location.search).toContain("settings=projects&settings-repo=" + encodeURIComponent("/src/shop"));
   await act(async () => root!.unmount());
   root = undefined;
   await open("/?work=wait:" + setup);
   expect(location.pathname + location.search).toBe(to);
 });
 
-test("a work whose pull request could not be opened says why, opens it again, and can be left like that", async () => {
+const choose = async (id: string, does: string) => {
+  await act(async () => void $(`[data-card="${id}"]`)!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
+  await press(`[data-does="${does}"]`);
+};
+
+test("a work whose pull request could not be opened waits in the inbox with why, opens it again, and can be left like that", async () => {
   await open("/");
-  const card = () => $('[data-card="e1"]');
-  expect(card()!.querySelector("[data-why]")!.textContent).toContain("could not be opened");
+  expect($('[data-card="e1"]')!.textContent).toContain("could not be opened");
   takes["/tasks/e1/publish"] = () => {
     answers["/board"] = { ...(answers["/board"] as Board), ended: [{ ...stuck, publishing: true }] };
     return Response.json({ publishing: true, machine: "desk" });
   };
-  await act(async () => card()!.querySelector<HTMLElement>('[data-does="publish"]')!.click());
-  await settle(50);
+  await choose("e1", "publish");
+  await settle(300);
   expect(sent).toEqual([{ path: "/tasks/e1/publish", body: {} }]);
-  expect(card()!.querySelector("[data-publishing]")!.textContent).toBe("desk is off: it does it once it is on");
+  expect($('[data-inbox] [data-card="e1"]')).toBeNull();
+  await press('[data-page="board"]');
+  expect($('[data-card="e1"]')!.textContent).toContain("desk is off: it does it once it is on");
   const { actionsOf } = await import("./boardActions");
   const does = (more: Partial<BoardEnded>) =>
     actionsOf({ column: "ended", card: { ...stuck, ...more } }, { frame: { projects: [], computers: [] }, first: false }).map((a) => `${a.does} ${a.label}`);
@@ -306,10 +441,10 @@ test("a pull request its computer still opens says kamar is on it only with that
       return Response.json({ publishing: true, machine: "desk" });
     };
     await open("/");
-    await act(async () => $('[data-card="e1"] [data-does="publish"]')!.click());
+    await choose("e1", "publish");
+    await press('[data-page="board"]');
     await settle(50);
-    expect($('[data-card="e1"] [data-publishing]')!.textContent).toBe(says);
-    expect($('[data-card="e1"] [data-does="publish"]')).toBeNull();
+    expect($('[data-card="e1"]')!.textContent).toContain(says);
     const text = document.body.textContent!;
     // The card says it and so does the notice.
     expect([on, off, away].map((words) => text.split(words).length - 1)).toEqual([on, off, away].map((words) => (words === says ? 2 : 0)));

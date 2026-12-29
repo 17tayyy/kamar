@@ -4,16 +4,19 @@ import { Markdown } from "~/components/work/Markdown";
 import type { Placed } from "~/data/board";
 import { workHere } from "~/data/prs";
 import {
-  createIssues,
+  approve,
   dropProposal,
   failedOf,
   isPublic,
+  ofTask,
   onlyIssues,
+  onlyNotes,
   proposalWork,
   retryIssues,
   summaryOf,
   whereOf,
   whyNot,
+  whyUnsure,
   type ProposalView,
   type ProposedItem,
 } from "~/data/proposals";
@@ -43,11 +46,13 @@ interface Props {
   open: (work: string) => void;
 }
 
-// ProposalPanel is what kamar proposes, for the user to decide it and see what came of it: the issues of a report, or
-// something of before, which can only be read and discarded.
+const titleOf = (p: ProposalView) => (onlyNotes(p) ? "prop.notes" : !onlyIssues(p) ? "prop.fixes" : p.state === "pending" ? "prop.title" : "prop.proposed");
+
+// ProposalPanel is what kamar proposes, for the user to decide it and see what came of it: the issues of a report and what
+// a task learned to fix, or something of before, which can only be read and discarded.
 export function ProposalPanel({ p, full, reviewing, done, open }: Props) {
   const [left, setLeft] = useState<number[]>([]);
-  const issues = onlyIssues(p);
+  const [issues, decides] = [onlyIssues(p), ofTask(p)];
   const pending = p.state === "pending";
   const keep = p.items.flatMap((_, i) => (left.includes(i) ? [] : [i]));
   const anyone = [...new Set(p.items.flatMap((i, at) => (keep.includes(at) && isPublic(p, i) ? [i.repo!] : [])))];
@@ -68,19 +73,19 @@ export function ProposalPanel({ p, full, reviewing, done, open }: Props) {
   );
   let foot: ReactNode;
   if (pending)
-    foot = issues ? (
+    foot = decides ? (
       <>
         <button
           className={main}
           data-deed="create"
           disabled={!keep.length}
           onClick={() => {
-            void createIssues(p, keep, reviewing ? () => navigate(workHere(proposalWork(p.id))) : undefined);
+            void approve(p, keep, reviewing ? () => navigate(workHere(proposalWork(p.id))) : undefined);
             next();
           }}
           type="button"
         >
-          {tn("prop.create", keep.length)}
+          {tn(issues ? "prop.create" : "prop.accept", keep.length)}
         </button>
         {drop}
       </>
@@ -96,11 +101,11 @@ export function ProposalPanel({ p, full, reviewing, done, open }: Props) {
     );
   return (
     <Sheet foot={foot} full={full}>
-      <h2 className={cn("mb-1.75", headline)}>{issues ? tn(pending ? "prop.title" : "prop.proposed", p.items.length) : t("board.proposal")}</h2>
+      <h2 className={cn("mb-1.75", headline)}>{decides ? tn(titleOf(p), p.items.length) : t("board.proposal")}</h2>
       <Meta>
         {p.report && (
           <span className="min-w-0 wrap-anywhere">
-            {t("prop.from")}{" "}
+            {t(p.items.some((i) => i.reported) || !p.task ? "prop.from" : "prop.fromWork")}{" "}
             <a className={cn(under, "text-app-fg2")} data-report={p.report} {...link(workHere(p.report))}>
               {unmarked(p.report_of || p.report)}
             </a>
@@ -109,8 +114,8 @@ export function ProposalPanel({ p, full, reviewing, done, open }: Props) {
         <span>{ago(p.created)}</span>
       </Meta>
       <Stands p={p} open={open} />
-      {!issues && <Markdown className={prose} text={p.why} />}
-      {pending && issues && anyone.length > 0 && (
+      {!decides && <Markdown className={prose} text={p.why} />}
+      {pending && decides && anyone.length > 0 && (
         <p className="mb-3 flex gap-2 rounded-app-card bg-app-amber-soft px-3.5 py-2.5 text-app-amber" data-public={anyone.join(",")} role="note">
           <Globe className="mt-0.5 size-3.5 shrink-0" />
           <span className="min-w-0 wrap-anywhere">{t("prop.public", { repo: anyone.join(", ") })}</span>
@@ -122,7 +127,7 @@ export function ProposalPanel({ p, full, reviewing, done, open }: Props) {
             item={item}
             key={i}
             p={p}
-            pick={pending && issues ? { on: !left.includes(i), set: (on) => setLeft((was) => (on ? was.filter((x) => x !== i) : [...was, i])) } : undefined}
+            pick={pending && decides ? { on: !left.includes(i), set: (on) => setLeft((was) => (on ? was.filter((x) => x !== i) : [...was, i])) } : undefined}
             retry={() => void retryIssues(p, i)}
           />
         ))}
@@ -150,15 +155,20 @@ function Stands({ p, open }: { p: ProposalView; open: (work: string) => void }) 
 interface RowProps {
   p: ProposalView;
   item: ProposedItem;
-  // pick marks it to be created, while it is to decide.
+  // pick marks it to be done, while it is to decide.
   pick?: { on: boolean; set: (on: boolean) => void };
   retry: () => void;
 }
 
 function ItemRow({ p, item, pick, retry }: RowProps) {
   const [unfolded, setUnfolded] = useState(false);
+  const [noted, setNoted] = useState(false);
   const title = unmarked(item.title || item.task?.split("\n")[0] || item.path || item.target || "");
-  const text = item.kind === "issue" ? item.body : item.task || item.note;
+  // The first line of a task is its title, above. In a note, the rest is of the fix of what it works around.
+  const rest = item.task?.split("\n").slice(1).join("\n").trim();
+  const text = item.kind === "issue" ? item.body : item.kind === "note" && item.note ? [rest, noteBody(item.note)].filter(Boolean).join("\n\n") : rest;
+  // Turned down, the issue takes its note with it: whether it is kept is no longer the user's to decide.
+  const withNote = item.kind === "issue" && (p.state === "pending" || item.kept) && item.note;
   return (
     <li className={cn(box, "px-3.5 py-3", pick && !pick.on && "opacity-60")} data-issue={item.made?.state ?? (p.state === "pending" ? "asked" : "left")}>
       <label className={cn("flex gap-2.5", pick && "cursor-pointer")}>
@@ -172,31 +182,53 @@ function ItemRow({ p, item, pick, retry }: RowProps) {
             <span className="min-w-0 wrap-anywhere">{whereOf(item)}</span>
           </span>
         )}
+        {item.kind === "task" && <span data-where="">{t("prop.check")}</span>}
+        {item.kind === "note" && <span data-where="">{t(item.archive ? "prop.noteArchive" : item.path ? "prop.noteChange" : "prop.noteNew")}</span>}
         {item.labels?.map((name) => (
           <Label key={name} name={name} />
         ))}
-        {text && (
-          <button
-            aria-expanded={unfolded}
-            className={cn("flex cursor-pointer items-center gap-0.75 rounded-app-badge font-medium hover:text-app-fg phone:min-h-app-touch [&>svg]:size-3.25", focus)}
-            data-unfold=""
-            onClick={() => setUnfolded(!unfolded)}
-            type="button"
-          >
-            <ChevronRight className={cn(unfolded && "rotate-90")} />
-            {t("prop.text")}
-          </button>
-        )}
+        {text && <Unfold name={t("prop.text")} on={unfolded} set={setUnfolded} />}
+        {withNote && <Unfold data-unfold-note="" name={t("prop.note")} on={noted} set={setNoted} />}
       </div>
       {unfolded && <Markdown className={cn(prose, "mt-2", pick && "ps-6.5")} text={text!} />}
+      {withNote && (
+        <div className={cn("mt-1.5 text-app-mut text-app-sm", pick && "ps-6.5")} data-note="">
+          {t("prop.withNote")}
+          {noted && <Markdown className={cn(prose, "mt-2")} text={noteBody(item.note!)} />}
+        </div>
+      )}
       {p.state === "approved" && <Came item={item} retry={retry} />}
     </li>
   );
 }
 
+// noteBody is what a note says, without its frontmatter.
+const noteBody = (note: string) => note.replace(/^---\n[\s\S]*?\n---\n/, "").trim();
+
+interface UnfoldProps {
+  name: string;
+  on: boolean;
+  set: (on: boolean) => void;
+  "data-unfold-note"?: string;
+}
+
+const Unfold = ({ name, on, set, ...data }: UnfoldProps) => (
+  <button
+    aria-expanded={on}
+    className={cn("flex cursor-pointer items-center gap-0.75 rounded-app-badge font-medium hover:text-app-fg phone:min-h-app-touch [&>svg]:size-3.25", focus)}
+    data-unfold=""
+    onClick={() => set(!on)}
+    type="button"
+    {...data}
+  >
+    <ChevronRight className={cn(on && "rotate-90")} />
+    {name}
+  </button>
+);
+
 const came = "mt-2.5 flex items-start gap-1.75 border-app-line border-t pt-2.5 text-app-sm phone:text-app [&>svg]:mt-0.5 [&>svg]:size-3.5 [&>svg]:shrink-0";
 
-// Came is what came of an issue once the user decided.
+// Came is what came of an item once the user decided.
 function Came({ item, retry }: { item: ProposedItem; retry: () => void }) {
   const { made } = item;
   if (!item.kept)
@@ -204,6 +236,15 @@ function Came({ item, retry }: { item: ProposedItem; retry: () => void }) {
       <p className={cn(came, "text-app-mut")}>
         <X />
         {t("prop.leftOut")}
+      </p>
+    );
+  if (item.task_id)
+    return (
+      <p className={cn(came, "text-app-green")}>
+        <Check />
+        <a className={cn("font-medium", under)} data-queued={item.task_id} {...link(workHere(item.task_id))}>
+          {t("prop.queued")}
+        </a>
       </p>
     );
   if (!made)
@@ -238,10 +279,10 @@ function Came({ item, retry }: { item: ProposedItem; retry: () => void }) {
     <div className={cn(came, "text-app-amber")}>
       <CircleHelp />
       <span className="min-w-0 wrap-anywhere">
-        {t("prop.unsure", { place: item.repo ? "GitHub" : "Linear" })}
+        {whyUnsure(item)}
         <button className={cn(smallButton, "mt-2 text-app-fg", focus)} data-deed="retry-one" onClick={retry} type="button">
           <RotateCcw />
-          {t("prop.retryOne")}
+          {t(item.repo ? "prop.retryOne" : "prop.lookOne")}
         </button>
       </span>
     </div>

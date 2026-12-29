@@ -2,10 +2,13 @@ package queue
 
 import (
 	"context"
+	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -108,5 +111,36 @@ if [ $n -ge 2 ]; then `+writesToken+`; fi`)
 	if got.State != store.NeedsHuman || !strings.Contains(got.Error, "updating its pull request") ||
 		!strings.Contains(got.Error, "config.go:3 (GitHub token)") {
 		t.Errorf("the task = %s, %q", got.State, got.Error)
+	}
+}
+
+func TestATaskThatWeakensATestKeepsItInItsReportAndItsPullRequest(t *testing.T) {
+	s, f := setup(t, `printf 'package app\n\nimport "testing"\n\nfunc TestLater(t *testing.T) {\n\tt.Skip("later")\n}\n' > app_test.go`)
+	p := &fakePublisher{}
+	e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil }}
+	task, _ := s.Add(store.Task{Source: source(t), Text: "Add a test", WantsPR: true})
+	s.Start(task.ID)
+	if _, err := e.Run(context.Background(), task, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Get(task.ID)
+	var r factory.Report
+	if err := json.Unmarshal(got.Report, &r); err != nil || got.State != store.Done || p.opened != 1 {
+		t.Fatalf("the task = %s, opened %d, %v", got.State, p.opened, err)
+	}
+	// What automerge reads is the report as the store keeps it.
+	if want := `app_test.go: t.Skip("later")`; r.Weakened == nil || !slices.Equal(r.Weakened.Skips, []string{want}) {
+		t.Errorf("the report kept = %+v, not the skip it adds", r.Weakened)
+	}
+	if !strings.Contains(p.body, "## Tests it weakens\n\n- Skips it adds, or tests it runs alone:\n  - `app_test.go: t.Skip(\"later\")`") {
+		t.Errorf("the pull request lacks the tests it weakens:\n%s", p.body)
+	}
+}
+
+func TestATaskWhoseTestsKamarCannotReadSaysSo(t *testing.T) {
+	r := factory.Report{Worktree: repo.Worktree{Dir: t.TempDir(), Base: "main"}}
+	factory.CheckTests(context.Background(), &r)
+	if !r.Weakened.Any() || r.Weakened.Unread == "" || !strings.HasPrefix(r.Weakened.Lines()[0], "tests kamar could not read: ") {
+		t.Errorf("a worktree kamar cannot read = %+v", r.Weakened)
 	}
 }

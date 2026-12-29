@@ -15,7 +15,7 @@
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/demo-phone-dark.webp">
   <source media="(max-width: 600px)" srcset="docs/assets/demo-phone-light.webp">
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/demo-dark.webp">
-  <img src="docs/assets/demo-light.webp" alt="A recording of kamar's app: an issue starts from the board, an agent works on it, the reviewer sends it back once and then approves it, and its pull request waits on the board with a screenshot">
+  <img src="docs/assets/demo-light.webp" alt="A recording of kamar's app: an issue starts from the board, an agent works on it, the reviewer sends it back once and then approves it, and its pull request waits in the inbox with a screenshot">
 </picture>
 
 kamar runs Claude Code agents in parallel on your own computers, each in its own copy of the repository. Your checks
@@ -23,16 +23,16 @@ and a reviewer agent judge every change before you see it. It stops you only whe
 
 ## What makes it different
 
-### A board of what waits for you
+### An inbox of what waits for you
 
-The board has one column for what needs you: a question from an agent, a missing key, a pull request to review.
-What is running moves on its own, and your phone can tell you when something lands there.
+What needs you is in one place: a question from an agent, a missing key, a pull request to review. You settle one and
+the next one opens. What is running moves on its own, and your phone can tell you when something new waits.
 
 <picture>
-  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/board-phone-dark.webp">
-  <source media="(max-width: 600px)" srcset="docs/assets/board-phone-light.webp">
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-dark.webp">
-  <img src="docs/assets/board-light.webp" alt="The board, with two tasks running: a question with two answers to pick from and a pull request wait for you, and others finished today">
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/inbox-phone-dark.webp">
+  <source media="(max-width: 600px)" srcset="docs/assets/inbox-phone-light.webp">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/inbox-dark.webp">
+  <img src="docs/assets/inbox-light.webp" alt="The inbox: a question from an agent, open with its two answers to pick from, and a pull request ready to merge under it; in the bar, what is running right now">
 </picture>
 
 ### Every change comes with its proof
@@ -162,6 +162,7 @@ kamar is starting out: expect things to change. It is used every day on Linux an
 - [Your computers](docs/computers.md) and [the server](docs/server.md)
 - [With Codex, OpenCode or Cursor](docs/other-agents.md)
 - [Security](docs/security.md)
+- [Tasks with other agents, and kamar's core and modules](docs/executor-and-core.md): two plans, not done yet
 
 [The index](docs/README.md) has the rest.
 

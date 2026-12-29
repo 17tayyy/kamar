@@ -13,7 +13,7 @@ export function path(): string {
 }
 
 // own are the addresses this app has a page for; the others are of no page of kamar's, such as what its API serves.
-const own = [/^\/$/, /^\/(tasks|pulls|schedules|guards|brain)$/, /^\/(tasks|pages)\/[^/]+$/, /^\/pulls\/[^/]+\/[^/]+\/\d+$/, /^\/settings\/[^/]+$/];
+const own = [/^\/$/, /^\/(board|tasks|pulls|schedules|guards|brain)$/, /^\/(tasks|pages)\/[^/]+$/, /^\/pulls\/[^/]+\/[^/]+\/\d+$/, /^\/settings\/[^/]+$/];
 
 function inApp(to: string): boolean {
   const page = to.split("#")[0].split("?")[0];

@@ -21,4 +21,6 @@ Start with the first steps in [the README](../README.md#get-started). `kamar <co
 - [How it works](how-it-works.md): the pieces, and the steps of a task.
 - [Security](security.md): what an agent can reach, secrets it cannot read, and public repositories.
 - [The agents' boundary](agent-boundary.md): the threat model, agent by agent, and the plan.
+- [The executor and the core](executor-and-core.md): two plans, to run tasks with agents other than Claude Code and to turn
+  off what is not the core.
 - [Work on kamar](development.md): the checks of this repository, and changing its database.

@@ -111,9 +111,16 @@ async function openApp(look, theme, at, state, size) {
   page.setDefaultTimeout(10_000);
   page.on("pageerror", (e) => console.error("page error:", e.message));
   await page.clock.setFixedTime(state.time ?? data.now);
-  await page.addInitScript((theme) => localStorage.setItem("kamar:theme", theme), theme);
+  await page.addInitScript(
+    ([theme, look]) => {
+      localStorage.setItem("kamar:theme", theme);
+      // An issue is dragged from a column to another. A phone has the list, where it starts from its menu.
+      if (!look) localStorage.setItem("kamar.board.view", "columns");
+    },
+    [theme, look],
+  );
   await page.goto(app.base + at);
-  await page.locator("[data-board], [data-brain], [data-facts]").first().waitFor();
+  await page.locator("[data-inbox], [data-board], [data-brain], [data-facts]").first().waitFor();
   await page.evaluate(() => document.fonts.ready);
   return { app, page, close: () => context.close().then(app.close) };
 }
@@ -132,19 +139,15 @@ const save = (name, image, says = "") => {
 // Each one is as tall as what its description says, and ends between two cards: a phone's is taller, with one thing under
 // another. The work is as wide as its tabs need to end after a whole one.
 const stills = {
-  board: { at: "/", "": { height: 590 }, "-phone": { height: 917 } },
+  inbox: { at: "/", "": { width: 1024, height: 640 }, "-phone": { height: 520 } },
   work: { at: `/?work=${data.total}`, "": { width: 1024, height: 730 }, "-phone": { height: 825 } },
   brain: { at: "/brain", "": { width: 1000, height: 640 }, "-phone": { height: 865 } },
 };
 
 async function still(name, look, theme) {
-  const { page, close } = await openApp(look, theme, stills[name].at, { board: data.day, works: data.works }, stills[name][look]);
-  if (name === "work") {
-    await page.locator("[data-facts]").waitFor();
-    if (!look) await page.keyboard.press("f");
-  }
-  // What waits is at the right of the board, past what a window this narrow shows.
-  if (name === "board" && !look) await page.evaluate(() => document.querySelector("[data-board=columns]").scrollTo(9999, 0));
+  const { page, close } = await openApp(look, theme, stills[name].at, name === "work" ? data.story.approved : { board: data.day, works: data.works }, stills[name][look]);
+  if (name === "inbox" && !look) await page.locator("[data-panel=work] [data-option]").first().waitFor();
+  if (name === "work") await page.locator("[data-panel=work] [data-facts]").waitFor();
   await settled(page);
   save(`${name}${look}-${theme}.webp`, await sharp(await page.screenshot()).webp({ lossless: true, effort: 6 }).toBuffer());
   await close();
@@ -155,7 +158,7 @@ async function still(name, look, theme) {
 async function record(look, theme) {
   const { story, total } = data;
   const phone = !!look;
-  const { app, page, close } = await openApp(look, theme, "/", story.before);
+  const { app, page, close } = await openApp(look, theme, "/board", story.before);
   const frames = [];
   const delay = [];
   const shoot = async (ms) => {
@@ -166,16 +169,14 @@ async function record(look, theme) {
   const to = async (state, sees) => {
     await page.clock.setFixedTime(state.time);
     app.tell(state);
-    await page.locator(sees).first().waitFor();
+    // The list of a phone has no room for the steps.
+    await page.locator(sees).first().waitFor({ state: "attached" });
     await page.waitForTimeout(1100);
     await settled(page);
   };
-  const tab = (name) => phone && page.locator(`[data-tab=${name}]`).click();
   const card = page.locator(`[data-card="SHO-42"], [data-card="${total}"]`).first();
   const running = `[data-column=working][data-card="${total}"]`;
 
-  await tab("issues");
-  if (!phone) await page.evaluate(() => document.querySelector("[data-board-column=issues]").scrollIntoView({ inline: "start" }));
   await settled(page);
   await shoot(story.before.ms);
   if (phone) {
@@ -185,7 +186,6 @@ async function record(look, theme) {
     await shoot(1100);
     app.set(story.queued);
     await page.getByText("Start", { exact: true }).last().click();
-    await tab("working");
   } else await drag(page, card, page.locator("[data-board-column=working]"), shoot, () => app.set(story.queued));
   await page.mouse.move(2, 2);
   await to(story.queued, running);
@@ -206,12 +206,13 @@ async function record(look, theme) {
   await to(story.approved, "[data-foot] [data-deed=merge]");
   await shoot(story.approved.ms);
   await page.locator("[data-work-tab=summary]").click();
-  await page.locator("[data-facts]").waitFor();
+  await page.locator("[data-panel=work] [data-facts]").waitFor();
   await page.mouse.move(2, 2);
   await settled(page);
   await shoot(story.proof.ms);
   await page.keyboard.press("Escape");
-  await tab("waiting");
+  await page.locator("[data-page=inbox]").filter({ visible: true }).click();
+  await page.mouse.move(2, 2);
   await settled(page);
   await shoot(story.pulled.ms);
   await close();

@@ -124,6 +124,12 @@
   --animate-app-late: app-late 200ms ease 150ms both;
   --animate-app-run: app-run 1.9s ease-in-out infinite;
   --animate-app-up: app-up 280ms ease;
+  --ease-app: cubic-bezier(0.22, 0.9, 0.24, 1);
+  --animate-app-in: app-in 260ms var(--ease-app);
+  --animate-app-side: app-side 300ms var(--ease-app);
+  --animate-app-over: app-over 300ms var(--ease-app);
+  --animate-app-enter: app-enter 260ms var(--ease-app);
+  --animate-app-leave: app-leave 260ms var(--ease-app) both;
 
   @keyframes app-pop {
     from {
@@ -158,6 +164,36 @@
   @keyframes app-late {
     from {
       opacity: 0;
+    }
+  }
+  @keyframes app-in {
+    from {
+      opacity: 0;
+      transform: translateY(7px);
+    }
+  }
+  @keyframes app-side {
+    from {
+      opacity: 0;
+      transform: translateX(36px);
+    }
+  }
+  @keyframes app-over {
+    from {
+      transform: translateX(100%);
+    }
+  }
+  @keyframes app-enter {
+    from {
+      grid-template-rows: 0fr;
+      opacity: 0;
+    }
+  }
+  @keyframes app-leave {
+    to {
+      grid-template-rows: 0fr;
+      opacity: 0;
+      transform: translateX(28px);
     }
   }
 
@@ -339,6 +375,16 @@
     scrollbar-width: thin;
     scrollbar-color: var(--app-track) transparent;
   }
+}
+
+/* What passes from one view of a page to another goes to its place there. Only while it does has each thing a name. */
+::view-transition-group(*) {
+  animation-duration: 340ms;
+  animation-timing-function: var(--ease-app);
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 180ms;
 }
 
 [data-found] {

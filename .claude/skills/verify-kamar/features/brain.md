@@ -46,7 +46,7 @@ note, which opens beside any page of the app, from another, `GET /api/brain/note
 ## Driving it with verify-kamar
 
 Preconditions: `$V launch`, or `$V launch --no-web` for what the server answers alone, and `$V doctor` with no `FAIL`. For the
-page, as in [the board](./board.md), `ON=("goto=/" "wait=[data-board]")`. The seed has a few notes of the shelf `demo`, those its tasks
+page, as in [the board](./board.md), `ON=("goto=/" "wait=[data-inbox]")`. The seed has a few notes of the shelf `demo`, those its tasks
 were given and what they said of them, but few of each type and no `remotes.yaml`. Until it has one, `demo` is of the project for its
 name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the repository in `given.repos` without `start`.
 

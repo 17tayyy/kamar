@@ -139,12 +139,12 @@ repos:
 
 With `automerge: safe`, or "Merge without waiting for you" in Settings, Projects, kamar merges a pull request
 of its own once the reviewer approved it with no findings, the checks and the CI pass, each point of its task
-has its proof, its brief has no new risks and it changes no more than `automerge_lines` lines, added and
-removed (400 unless set, "Largest size" in the same settings). A larger one waits for you. One merged on its
-own may not touch the files of any repository's CI and deploy: `.github/**`, `.gitlab-ci.yml`, `.circleci/**`
-and `scripts/deploy*`. A repository names its own paths in `automerge_protected`, which replaces those. A
-kamar that works on this repository names, in its `kamar.yaml`, where kamar keeps its secrets and its Access
-and the sums of its published migrations, one file each:
+has its proof, its brief has no new risks, it weakens no test and it changes no more than `automerge_lines`
+lines, added and removed (400 unless set, "Largest size" in the same settings). A larger one waits for you.
+One merged on its own may not touch the files of any repository's CI and deploy: `.github/**`,
+`.gitlab-ci.yml`, `.circleci/**` and `scripts/deploy*`. A repository names its own paths in
+`automerge_protected`, which replaces those. A kamar that works on this repository names, in its `kamar.yaml`,
+where kamar keeps its secrets and its Access and the sums of its published migrations, one file each:
 
 ```yaml
 repos:

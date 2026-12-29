@@ -285,7 +285,7 @@ export const changeAsks = (seq: number) => "/brain/change/" + seq;
 export const changeOf = (address: string) => Number(queryOf(address).get("change")) || undefined;
 
 // The pages something opens beside.
-const besides = ["/", "/pulls", "/tasks", "/schedules", "/settings/performance", brainHome];
+const besides = ["/", "/board", "/pulls", "/tasks", "/schedules", "/settings/performance", brainHome];
 
 const fromsOf = (all: URLSearchParams) => all.getAll("of");
 
