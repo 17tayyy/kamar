@@ -228,8 +228,8 @@ function TopRow({ row: r, data, frame }: { row: HistoryRow; data: Performance; f
 }
 
 // Weeks says which week the page shows, with what takes it to another, and the repository it is of, which a press takes off.
-// On a phone what comes back to today's goes beside the title, in a line as high with it as without it, since beside the
-// arrows there is no room: the curve would go down under the finger that chooses a week.
+// On a phone the curve stays under the finger that chooses a week, since the lines over it are as high in every one: what comes
+// back to today's goes beside the title, a long week breaks beside the arrows, which take 88 px, and the repository goes under.
 function Weeks({ data }: { data: Performance }) {
   const asked = askedWeek(data, useAddress());
   const phone = usePhone();
@@ -250,14 +250,14 @@ function Weeks({ data }: { data: Performance }) {
         <h2 className="font-semibold phone:text-app-touch">{t("perf.title")}</h2>
         {phone && back}
       </div>
-      <span className="text-app-mut" data-shown={data.week} role="status">
+      <span className="text-app-mut phone:w-[calc(100%-6rem)]" data-shown={data.week} role="status">
         {weekName(data.week, data.now)}
       </span>
       {data.repo && (
         <button
           aria-label={t("perf.unrepo", { repo: data.repo })}
           className={cn(
-            "flex h-5 min-w-0 cursor-pointer items-center gap-1 rounded-app-badge border border-app-line px-1.5 font-medium text-app-fg2 text-app-xs hover:bg-app-hov phone:h-app-touch phone:px-3 phone:text-app-sm",
+            "flex h-5 min-w-0 cursor-pointer items-center gap-1 rounded-app-badge border border-app-line px-1.5 font-medium text-app-fg2 text-app-xs hover:bg-app-hov phone:order-1 phone:h-app-touch phone:px-3 phone:text-app-sm",
             focus,
           )}
           data-repo={data.repo}
@@ -268,7 +268,7 @@ function Weeks({ data }: { data: Performance }) {
           <X aria-hidden="true" className="size-2.75 shrink-0" />
         </button>
       )}
-      <span className="flex-1" />
+      {!phone && <span className="flex-1" />}
       {!phone && back}
       <span className="flex">
         <button aria-label={t("perf.older")} className={arrow} data-older="" disabled={asked <= data.first} onClick={() => step(data, -1)} title={t("perf.older")} type="button">

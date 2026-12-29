@@ -389,6 +389,8 @@ test("on a phone the large curve and the cost choose a week, not the small lines
   expect(title.className).toContain("phone:min-h-app-touch");
   await click($('[data-line="untouched"] [data-week="2026-11-30"]'));
   expect(at()).toBe(page + "?week=2026-11-30");
+  // A long week breaks beside the arrows, and does not send them to a line of their own.
+  expect($("[data-shown]")!.className).toContain("phone:w-[calc(100%-6rem)]");
   // What comes back goes in the line of the title, which was as high without it, and so the curve stays where it was pressed.
   expect(title.contains($("[data-this-week]"))).toBe(true);
   await click($('[data-bar="2026-12-21"]'));
