@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/api"
+	"github.com/17tayyy/kamar/internal/disk"
 	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -227,4 +228,28 @@ func TestAComputerForgottenAndSetAgainAtOnceGoesBackInTheRest(t *testing.T) {
 
 func settingsOf(slots int, memory string) store.MachineSettings {
 	return store.MachineSettings{Slots: slots, Memory: memory}
+}
+
+func TestAComputerSaysItsDiskAsItAsksForWork(t *testing.T) {
+	_, _, url, token := server(t)
+	c := Client{Server: url, Token: token}
+	w := &Worker{Client: c, Machine: "desk", Slots: 1, Wait: 50 * time.Millisecond, ReadyEvery: -1, Say: func(string) {},
+		Disk: func() *disk.Space { return &disk.Space{Total: 147 << 30, Free: 12 << 30} }}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	var shown map[string]any
+	waitFor(t, "the computer's disk in Settings", func() bool {
+		if m := machineOf(t, c, "desk"); m != nil {
+			shown, _ = m["disk"].(map[string]any)
+		}
+		return shown != nil
+	})
+	if shown["total"] != float64(147<<30) || shown["free"] != float64(12<<30) || shown["low"] != true {
+		t.Errorf("Settings show the computer's disk as %v", shown)
+	}
 }

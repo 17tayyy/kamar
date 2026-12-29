@@ -313,6 +313,7 @@ func newWorkerCmd() *cobra.Command {
 			if wc.Memory != "" {
 				mem.set(cmd.Context(), wc.Memory)
 			}
+			room := &diskRoom{data: data, say: say}
 			update := selfUpdate(wc.client(), rc.pause, rc.resume)
 			w := &remote.Worker{
 				Client: wc.client(), Machine: wc.Machine, Slots: slots, Say: say,
@@ -322,6 +323,7 @@ func newWorkerCmd() *cobra.Command {
 				Drain:    drainSignal(),
 				Memory:   wc.Memory, MemoryState: mem.state,
 				Limit: func(memory string) { mem.set(cmd.Context(), memory) },
+				Disk:  room.now,
 				Running: func(ids []string, draining bool) {
 					if err := (workerState{PID: os.Getpid(), Tasks: ids, Draining: draining}).save(); err != nil {
 						say("keeping this worker's state for the desktop app: " + err.Error())
@@ -343,6 +345,7 @@ func newWorkerCmd() *cobra.Command {
 			go keepBrain(ctx, wc, say)
 			go showNotices(ctx, wc.client(), say)
 			go mem.keep(ctx, nil)
+			go room.keep(ctx)
 			listener := &remote.Listener{Client: wc.client(), Say: say, Account: accounts}
 			accounts.Moved = rc.moved
 			go accounts.Run(ctx)

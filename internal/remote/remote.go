@@ -26,6 +26,7 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/disk"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/mcp"
@@ -152,6 +153,8 @@ type Ask struct {
 	Ready  bool
 	// Memory, when set, is how this computer holds its tasks to a memory limit, for kamar's Settings to show.
 	Memory *api.MemoryState
+	// Disk, when set, is the disk kamar here keeps its data on.
+	Disk *disk.Space
 }
 
 // Claim asks for work as a says.
@@ -168,6 +171,9 @@ func (c Client) Claim(ctx context.Context, a Ask) (Claimed, error) {
 		"checks": a.Checks, "moves": true, "wait": int(a.Wait.Seconds()), "ready": a.Ready}
 	if a.Memory != nil {
 		ask["memory"] = a.Memory
+	}
+	if a.Disk != nil {
+		ask["disk"] = a.Disk
 	}
 	err := c.post(ctx, "/api/worker/claim", ask, &out)
 	return out, err

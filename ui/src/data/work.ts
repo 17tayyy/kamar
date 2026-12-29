@@ -285,6 +285,8 @@ export interface Machine {
   last?: { id: string; task: string; state: TaskState; ended: string };
   // memory is how it holds its tasks to a memory limit, as it last said; an older kamar does not say.
   memory?: MemoryState;
+  // disk is the disk its kamar keeps its data on, as it last said; an older kamar does not say.
+  disk?: DiskNow;
   // settings are how many tasks it runs at once and the most memory they take, as Settings say over its worker.yaml.
   // own_slots and own_memory say that they say nothing of that one, which goes as its file does.
   settings?: { slots: number; memory: string; own_slots?: boolean; own_memory?: boolean };
@@ -294,6 +296,13 @@ export interface Machine {
   chats?: { folder?: string; signed_in: boolean; email?: string; problem?: string; takes: boolean };
   // accounts are the Claude accounts it has signed in to, and which its tasks and those sessions run with.
   accounts?: Accounts;
+}
+
+// DiskNow is a disk's size and the room left on it, in bytes; low says little is left.
+export interface DiskNow {
+  total: number;
+  free: number;
+  low?: boolean;
 }
 
 // Accounts are the Claude accounts of a computer, or of kamar's server: tasks is what Settings name for its tasks, a

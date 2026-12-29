@@ -26,6 +26,7 @@ import (
 	"github.com/17tayyy/kamar/internal/busy"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/desktop"
+	"github.com/17tayyy/kamar/internal/disk"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/mcp"
@@ -74,6 +75,8 @@ type Server struct {
 	Update func() upgrade.Status
 	// Memory, when set, says how the server holds the processes of its tasks to a memory limit.
 	Memory func() MemoryState
+	// Disk, when set, is the disk the server's kamar keeps its data on, or nil when it cannot tell.
+	Disk func() *disk.Space
 	// Accounts, when set, keeps the tasks of the server itself to the Claude account its settings give them.
 	Accounts *account.Keeper
 	// GitHubAPI is where GitHub's API is, when not where kamar.yaml says, as in tests.

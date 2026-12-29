@@ -19,6 +19,7 @@ import (
 	"github.com/17tayyy/kamar/internal/address"
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/disk"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
@@ -67,8 +68,10 @@ type Worker struct {
 	Memory      string
 	Limit       func(memory string)
 	MemoryState func() api.MemoryState
-	reporting   sync.Mutex
-	now         func() time.Time
+	// Disk, when set, is the disk kamar here keeps its data on, or nil when it cannot tell.
+	Disk      func() *disk.Space
+	reporting sync.Mutex
+	now       func() time.Time
 	// away says the server could not be reached the last time the worker asked it for work, until the worker stops, and
 	// recordWait is the first wait of its Recorder.
 	away       atomic.Bool
@@ -167,9 +170,13 @@ func (w *Worker) Run(ctx context.Context) error {
 			ms := w.MemoryState()
 			memory = &ms
 		}
+		var room *disk.Space
+		if w.Disk != nil {
+			room = w.Disk()
+		}
 		c, err := w.Client.Claim(ctx, Ask{Machine: w.Machine, Version: w.Version, Platform: w.Platform, Slots: slots,
 			Capacity: w.Slots, Draining: draining.Load(), Updates: updates, Running: ids, Checks: checks, Wait: claimWait, Ready: askReady,
-			Memory: memory})
+			Memory: memory, Disk: room})
 		if ctx.Err() != nil {
 			break
 		}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -170,6 +171,8 @@ type brainSync struct {
 	client remote.Client
 	dir    string
 	say    func(string)
+	// write is os.WriteFile, unless a test says otherwise.
+	write func(name string, data []byte, perm os.FileMode) error
 }
 
 // pulled is what a pull did: how many files it brought down, the conflicts, which changed on both sides and stay as they
@@ -235,7 +238,10 @@ func (b brainSync) pull(ctx context.Context, st *brainState) (did pulled, err er
 			case here == c.Sha:
 				st.Files[c.Path] = c.Sha
 			case c.Sha == known:
-			case here == known:
+			case here == known || rerr == nil && emptied(known, local):
+				if here != known {
+					b.say(fmt.Sprintf("%s had text and is empty here: kamar's comes down again", c.Path))
+				}
 				if err := b.take(st, c); err != nil {
 					return did, err
 				}
@@ -368,7 +374,7 @@ func (b brainSync) dropArchived(rel string) error {
 	if text == "" {
 		return os.Remove(index)
 	}
-	return os.WriteFile(index, []byte(text), 0o644)
+	return b.replace(index, []byte(text))
 }
 
 // likeAnother says whether the new file at to is more like another note that went from here than like the one that was
@@ -405,11 +411,83 @@ func (b brainSync) take(st *brainState, c remote.BrainChange) error {
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(full, c.Content, 0o644); err != nil {
+	if err := b.replace(full, c.Content); err != nil {
 		return err
 	}
 	st.Files[c.Path] = c.Sha
 	return nil
+}
+
+// replace writes a file of the brain apart, and puts it in the place of the one there was only once it is whole, so that
+// a full disk leaves that one as it was. What is half written starts with a dot, which no sync takes.
+func (b brainSync) replace(full string, data []byte) error {
+	// A link stays one, and the file it leads to changes.
+	if real, err := filepath.EvalSymlinks(full); err == nil {
+		full = real
+	}
+	mode := os.FileMode(0o644)
+	if info, err := os.Stat(full); err == nil {
+		mode = info.Mode().Perm()
+	}
+	write := b.write
+	if write == nil {
+		write = os.WriteFile
+	}
+	apart := filepath.Join(filepath.Dir(full), "."+filepath.Base(full)+".new")
+	_ = os.Remove(apart)
+	err := write(apart, data, mode)
+	if err == nil {
+		err = os.Rename(apart, full)
+	}
+	if err != nil {
+		_ = os.Remove(apart)
+	}
+	return err
+}
+
+// emptied says whether a file that had text at the version both sides had, known, has none here now, as a disk that
+// filled up while it was written leaves it.
+func emptied(known string, local []byte) bool {
+	return known != "" && known != store.Sha(nil) && len(bytes.TrimSpace(local)) == 0
+}
+
+// refill brings down again kamar's copy of each file that had text and is empty here, for it not to go up empty, and
+// returns those kamar has no copy of to give.
+func (b brainSync) refill(ctx context.Context, st *brainState) (left map[string]bool, err error) {
+	left = map[string]bool{}
+	for _, rel := range slices.Sorted(maps.Keys(st.Files)) {
+		if !syncedFile(rel) {
+			continue
+		}
+		full := filepath.Join(b.dir, filepath.FromSlash(rel))
+		local, err := os.ReadFile(full)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+		known := st.Files[rel]
+		if store.Sha(local) == known || !emptied(known, local) {
+			continue
+		}
+		was, err := b.client.BrainVersion(ctx, rel, known)
+		if err != nil {
+			return nil, fmt.Errorf("%s had text and is empty here, and kamar's does not come down: %w", rel, err)
+		}
+		if store.Sha(was) != known {
+			left[rel] = true
+			b.say(fmt.Sprintf("%s had text and is empty here: it does not go up, and kamar has no copy of it to bring down", rel))
+			continue
+		}
+		if len(bytes.TrimSpace(was)) == 0 {
+			continue
+		}
+		if err := b.replace(full, was); err != nil {
+			return nil, fmt.Errorf("%s had text and is empty here, and kamar's cannot be written: %w", rel, err)
+		}
+		b.say(fmt.Sprintf("%s had text and was empty here: it did not go up, and kamar's came down again", rel))
+	}
+	return left, nil
 }
 
 // keepAside keeps the copy that gave way of a file that changed here and on kamar, next to the state, for the user to
@@ -428,12 +506,16 @@ func (b brainSync) keepAside(rel string, content []byte) error {
 
 // push sends up what changed here since the last sync: new and changed files over the version both last had, and
 // files gone here as removed. Notes kept local, files that look like they hold a secret, and files too large for the
-// server, stay here.
+// server, stay here, and one that lost its text comes down again.
 func (b brainSync) push(ctx context.Context, st *brainState) (sent int, err error) {
 	if st.TooLarge == nil {
 		st.TooLarge = map[string]string{}
 	}
-	if err := b.reindexChanged(st); err != nil {
+	empty, err := b.refill(ctx, st)
+	if err != nil {
+		return 0, err
+	}
+	if err := b.reindexChanged(st, empty); err != nil {
 		return 0, err
 	}
 	var uploads []remote.BrainUpload
@@ -458,6 +540,9 @@ func (b brainSync) push(ctx context.Context, st *brainState) (sent int, err erro
 			return err
 		}
 		seen[rel] = true
+		if empty[rel] {
+			return nil
+		}
 		if local, _ := note.KeptLocal(data); local {
 			return nil
 		}
@@ -524,8 +609,8 @@ func (b brainSync) push(ctx context.Context, st *brainState) (sent int, err erro
 }
 
 // reindexChanged writes again the index of each shelf where a note changed here since the last sync, as one Claude
-// Code's memory wrote, or one deleted or moved by hand, before it goes up.
-func (b brainSync) reindexChanged(st *brainState) error {
+// Code's memory wrote, or one deleted or moved by hand, before it goes up. Those in empty lost their text, and do not count.
+func (b brainSync) reindexChanged(st *brainState, empty map[string]bool) error {
 	folders, err := brain.Folders(b.dir)
 	if err != nil {
 		return err
@@ -547,7 +632,7 @@ func (b brainSync) reindexChanged(st *brainState) error {
 			if err != nil {
 				return err
 			}
-			if store.Sha(data) != st.Files[rel] {
+			if store.Sha(data) != st.Files[rel] && !empty[rel] {
 				shelves[filepath.ToSlash(folder)] = true
 			}
 		}
