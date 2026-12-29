@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/disk"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/repo"
@@ -51,6 +52,13 @@ func TestMain(m *testing.M) {
 	}
 	os.Setenv("HOME", home)
 	os.Unsetenv("CLAUDE_CONFIG_DIR")
+	// A kamar serve of a test on a computer with little room left would clean the user's own build cache.
+	roomy := filepath.Join(home, "disk")
+	if err := os.WriteFile(roomy, []byte("500G 300G\n"), 0o600); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	os.Setenv(disk.FileEnv, roomy)
 	code := m.Run()
 	os.RemoveAll(home)
 	os.Exit(code)
