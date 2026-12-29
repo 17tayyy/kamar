@@ -52,6 +52,20 @@ func Voices(told string, byKamar bool) []Voice {
 	return []Voice{{ByUser, told}}
 }
 
+// SaidByUser is what the user says in what a task was told and no round got. Who had it go on is known only by the text of
+// each.
+func SaidByUser(told []string) string {
+	var said []string
+	for _, one := range told {
+		for _, v := range Voices(one, kamars(one)) {
+			if v.By == ByUser {
+				said = append(said, v.Text)
+			}
+		}
+	}
+	return strings.Join(said, "\n\n")
+}
+
 // AskedIn are the parts of told, what a round's agent was told, without what kamar says as a task goes on after a cut, a
 // pause or a move. None when that is all it says: the round goes on with what the one before was told.
 func AskedIn(told string) []string {
