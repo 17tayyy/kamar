@@ -128,6 +128,7 @@ func TestARoundThatChangesNothingForTheReviewerGoesToTheUserWithRoundsLeft(t *te
 }
 
 func TestAQuestionWrittenWrongDoesNotHideThatTheFixChangedNothing(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		// lines is how many the agent writes in work.txt, one each time it runs.
 		lines  int
@@ -360,6 +361,7 @@ func TestAnotherRoundTheUserGaveThatChangesNothingGoesToTheUser(t *testing.T) {
 // A reason for leaving a finding is for the reviewer to judge, even when nothing else changed; one it does not take sends
 // the task to the user, with rounds left.
 func TestAReasonForLeavingAFindingReachesTheReviewerOnce(t *testing.T) {
+	t.Parallel()
 	for _, held := range []bool{true, false} {
 		fk := newFake(t)
 		fk.set(t, "implementer", firstRoundOnly)

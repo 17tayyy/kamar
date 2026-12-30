@@ -82,6 +82,7 @@ func TestTheRoundAtTheMinorFindingsIsNotTriedAgain(t *testing.T) {
 }
 
 func TestTheRoundAfterAMinorRoundTheReviewerRejectsIsTried(t *testing.T) {
+	t.Parallel()
 	fk := newFake(t)
 	fk.set(t, "implementer", "S=\""+fk.state+"\"\n"+trialImplementer)
 	fk.set(t, "says-2", trialMaps)
@@ -107,6 +108,7 @@ func TestTheRoundAfterAMinorRoundTheReviewerRejectsIsTried(t *testing.T) {
 }
 
 func TestTheRoundAfterAMinorRoundThatBrokeTheGatesIsTried(t *testing.T) {
+	t.Parallel()
 	fk := newFake(t)
 	fk.set(t, "implementer", "S=\""+fk.state+"\"\n"+trialImplementer)
 	fk.set(t, "says-2", trialMaps)
@@ -172,6 +174,7 @@ func TestMinorFindingsGoBackUntilTheReviewerFindsNone(t *testing.T) {
 }
 
 func TestMinorFindingsGoBackAtMostMinorRoundsTimesAndStayInSight(t *testing.T) {
+	t.Parallel()
 	fk := newFake(t)
 	for i := 1; i <= MinorRounds+1; i++ {
 		fk.set(t, fmt.Sprintf("verdict-%d", i), "minor")

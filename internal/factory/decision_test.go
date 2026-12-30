@@ -120,6 +120,7 @@ func TestAnAgentAsksWithADecision(t *testing.T) {
 }
 
 func TestAQuestionInWordsStaysAsItIs(t *testing.T) {
+	t.Parallel()
 	for _, q := range []string{
 		"Should the farewell say adiós or hasta luego? I would pick adiós.",
 		"[1] adiós or [2] hasta luego?",
@@ -200,6 +201,7 @@ func TestADecisionOverItsLimitsIsWrittenAgain(t *testing.T) {
 }
 
 func TestADecisionWrittenWrongTwiceStillReachesTheUserWithoutItsJSON(t *testing.T) {
+	t.Parallel()
 	effect, label := tooLong()
 	for _, tc := range []struct {
 		name, q string

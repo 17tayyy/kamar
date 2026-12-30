@@ -27,6 +27,7 @@ var configured = config.Agents{
 func lines(args string) []string { return strings.Split(strings.TrimSpace(args), "\n") }
 
 func TestEachAgentOfATaskRunsWithItsModelAndEffortAlsoInTheSessionItGoesOn(t *testing.T) {
+	t.Parallel()
 	src := source(t)
 	fk := newFake(t)
 	fk.set(t, "verdict-1", "major")

@@ -155,6 +155,7 @@ func wholeAgain(prompt string) bool {
 const mergeKeeping = `git merge --quiet --no-edit origin/main || true; printf 'a\nb\nsum\nmean\nmax\nc\nd\ne\nf\n' > list.go; git add .; git commit --quiet -m merge`
 
 func TestAnApprovedChangeThatComesBackIsReviewedFromItsApproval(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, told, base, works string
 	}{
@@ -242,6 +243,7 @@ func TestATestTheApprovedChangeWeakenedDoesNotBlockWhenItComesBack(t *testing.T)
 }
 
 func TestAnApprovedChangeIsTriedAgainOnlyWhenWhatMayRunChanged(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, told, base, works string
 		tried                   bool
@@ -288,6 +290,7 @@ func TestAnApprovedChangeIsTriedAgainOnlyWhenWhatMayRunChanged(t *testing.T) {
 }
 
 func TestAChangeThatComesBackIsReviewedWholeWhenItsApprovalIsNoStart(t *testing.T) {
+	t.Parallel()
 	fix := "echo fixed > sum.go; git add .; git commit --quiet -m fix"
 	for _, tc := range []struct {
 		name, told, works string
@@ -342,6 +345,7 @@ func TestAChangeThatComesBackIsReviewedWholeWhenItsApprovalIsNoStart(t *testing.
 }
 
 func TestWhatTheUserAsksWhileItWorksCountsWhenItsRunDies(t *testing.T) {
+	t.Parallel()
 	for name, told := range map[string]string{"its computer is back": ComputerBack + ". Go on.", "its computer is resumed": PausedBack + ". Go on.", "its CI fails": ciFailed} {
 		t.Run(name, func(t *testing.T) {
 			c := approvedOnce(t)
@@ -397,6 +401,7 @@ func TestATrialStandsOnlyWhenThereWasOne(t *testing.T) {
 }
 
 func TestAnApprovedChangeItsAgentDidNotTryIsTriedWhole(t *testing.T) {
+	t.Parallel()
 	c := approvedOnce(t)
 	for name, verified := range map[string]string{"it says so": "not run: the port was taken.", "it does not say": ""} {
 		t.Run(name, func(t *testing.T) {
@@ -431,6 +436,7 @@ func TestANewTaskIsReviewedWhole(t *testing.T) {
 }
 
 func TestARoundThatCameBackAndWasCutGoesOnFromTheApproval(t *testing.T) {
+	t.Parallel()
 	for name, back := range map[string]string{
 		"its computer is back":                       ComputerBack + ". Go on.",
 		"its computer is resumed":                    PausedBack + ". Go on.",
@@ -456,6 +462,7 @@ func TestARoundThatCameBackAndWasCutGoesOnFromTheApproval(t *testing.T) {
 }
 
 func TestWhatIsNotTheUsersLeavesTheApprovalStanding(t *testing.T) {
+	t.Parallel()
 	for name, told := range map[string]string{
 		"its secret is stored":           stored,
 		"it goes on":                     store.UserChose + "Go on where it was\n\n" + store.CutGoOn,
@@ -480,6 +487,7 @@ func TestWhatIsNotTheUsersLeavesTheApprovalStanding(t *testing.T) {
 }
 
 func TestAnotherRoundOfAChangeThatCameBackKeepsToWhatChanged(t *testing.T) {
+	t.Parallel()
 	c := approvedOnce(t)
 	c.f.Limits.Rounds = 1
 	c.works(t, "echo x > sum.go; git add .; git commit --quiet -m fix")
@@ -500,6 +508,7 @@ func TestAnotherRoundOfAChangeThatCameBackKeepsToWhatChanged(t *testing.T) {
 }
 
 func TestALaterRoundOfAChangeThatCameBackIsReviewedWholeOnceItsApprovalIsNoStart(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, verdict, second string
 		says                  bool
@@ -547,6 +556,7 @@ func TestALaterRoundOfAChangeThatCameBackIsReviewedWholeOnceItsApprovalIsNoStart
 }
 
 func TestATrialOfOnlyWhatChangedAddsToTheOneOfTheApprovedChange(t *testing.T) {
+	t.Parallel()
 	c := approvedOnce(t)
 	c.works(t, "echo x > sum.go; git add .; git commit --quiet -m fix")
 	c.goOn(t, ciFailed)
@@ -590,6 +600,7 @@ echo x > sum.go; git add .; git commit --quiet -m fix
 }
 
 func TestAChangeThatComesBackTwiceStandsOnItsLastTrial(t *testing.T) {
+	t.Parallel()
 	c := approvedOnce(t)
 	c.works(t, "echo t > list_test.go; git add .; git commit --quiet -m fix")
 	c.goOn(t, ciFailed)
