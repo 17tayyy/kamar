@@ -67,3 +67,53 @@ test("a service worker of the old address that took no notifications is only unr
   expect(here.pushManager.subscribe).not.toHaveBeenCalled();
   expect(calls.filter((c) => c.url.startsWith("/api/push"))).toEqual([]);
 });
+
+// A browser that takes notifications, before a kamar that knows the subscriptions given.
+function subscribed(known: string[], permission = "granted") {
+  const calls: { url: string; body?: unknown }[] = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    return Response.json(url === "/api/push" ? { ready: true, key: "AQAB", subscriptions: known.map((endpoint) => ({ endpoint })) } : {});
+  });
+  vi.stubGlobal("isSecureContext", true);
+  vi.stubGlobal("PushManager", class {});
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  vi.stubGlobal("Notification", Object.assign(class {}, { permission, requestPermission: async () => permission }));
+  const sub = (endpoint: string) => ({
+    endpoint,
+    options: {},
+    toJSON: () => ({ endpoint, keys: { p256dh: "k", auth: "a" } }),
+    unsubscribe: vi.fn(async () => ((has = null), true)),
+  });
+  const first = sub("https://push.example/first");
+  let has: ReturnType<typeof sub> | null = first;
+  const here = { scope: "https://kamar.example/", pushManager: { getSubscription: async () => has, subscribe: vi.fn(async () => (has = sub("https://push.example/second"))) } };
+  Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: { getRegistrations: async () => [here], register: async () => here, addEventListener() {} } });
+  return { first, here, pushes: () => calls.filter((c) => c.url.startsWith("/api/push")) };
+}
+
+test("a device kamar forgot, removed and paired again, takes notifications again by itself", async () => {
+  vi.resetModules();
+  const { startNotices } = await import("./notifications");
+  const { first, pushes } = subscribed([]);
+  const stop = startNotices();
+  await vi.waitFor(() => expect(pushes().map((c) => c.url)).toContain("/api/push/subscribe"));
+  stop();
+  expect(first.unsubscribe).toHaveBeenCalled();
+  expect(pushes().at(-1)?.body).toMatchObject({ endpoint: "https://push.example/second" });
+});
+
+test.each([
+  ["kamar knows it", ["https://push.example/first"], "granted", ["/api/push"]],
+  ["the user took its permission away", [], "denied", []],
+])("a device's subscription stays as it is when %s", async (_, known, permission, asked) => {
+  vi.resetModules();
+  const { startNotices } = await import("./notifications");
+  const { first, here, pushes } = subscribed(known, permission);
+  const stop = startNotices();
+  await new Promise((r) => setTimeout(r, 50));
+  stop();
+  expect(first.unsubscribe).not.toHaveBeenCalled();
+  expect(here.pushManager.subscribe).not.toHaveBeenCalled();
+  expect(pushes().map((c) => c.url)).toEqual(asked);
+});

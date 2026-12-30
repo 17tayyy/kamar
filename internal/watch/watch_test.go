@@ -53,6 +53,7 @@ type world struct {
 	head6        string
 	head7, head8 string
 	store        *store.Store
+	db           string
 	watcher      *Watcher
 	prompts      string
 	taskID       string
@@ -94,7 +95,8 @@ func newWorld(t *testing.T) *world {
 	git(t, w.src, "switch", "--quiet", "main")
 
 	var err error
-	if w.store, err = store.Open(filepath.Join(t.TempDir(), "kamar.db")); err != nil {
+	w.db = filepath.Join(t.TempDir(), "kamar.db")
+	if w.store, err = store.Open(w.db); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { w.store.Close() })

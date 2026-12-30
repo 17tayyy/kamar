@@ -78,6 +78,57 @@ func TestATaskStartsItsPullRequestFromTheRepositorysTemplate(t *testing.T) {
 	}
 }
 
+// TestThisRepositorysTemplateGoesWithWhatKamarWrites runs a task on a public repository with kamar's own template, twice.
+func TestThisRepositorysTemplateGoesWithWhatKamarWrites(t *testing.T) {
+	own, err := os.ReadFile(filepath.Join("..", "..", ".github", "pull_request_template.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := templateRepo(t)
+	if err := os.WriteFile(filepath.Join(src, ".github", "pull_request_template.md"), own, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, src, "commit", "--quiet", "-am", "kamar's template")
+	var headings []string
+	for _, line := range strings.Split(string(own), "\n") {
+		if strings.HasPrefix(line, "## ") {
+			headings = append(headings, line)
+		}
+	}
+	filled := func(round string) string {
+		return headings[0] + `\n\nAdds work.txt, which the build reads.\n\n` + headings[1] + `\n\n` + round + `\n\n` + headings[2] + `\n\nNothing.`
+	}
+	fk := newFake(t)
+	fk.set(t, "title", "feat: add work.txt")
+	fk.set(t, "description", filled("Ran the build once."))
+	f := fk.factory(t, false)
+	f.Visibility = func(context.Context, string) (bool, error) { return true, nil }
+	task := Task{ID: "c0ffee12", Source: src, Text: "Add work.txt", Gates: []gates.Gate{{Name: "file", Command: "test -f work.txt"}}}
+	r, err := f.Run(context.Background(), task)
+	if err != nil || !r.Done() {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	opened := &fakePublisher{public: true}
+	_, text, err := f.PublishText(context.Background(), r, task, opened)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("%s\n\n%s", opened.pr.Title, opened.pr.Body)
+	want := strings.ReplaceAll(filled("Ran the build once."), `\n`, "\n") + "\n\n## Checks\n\n- file: passed\n"
+	if opened.pr.Body != want || opened.pr.Title != "feat: add work.txt" {
+		t.Errorf("the pull request is %q:\n%s\nwant\n%s", opened.pr.Title, opened.pr.Body, want)
+	}
+
+	r.PRText, r.Description = text, strings.ReplaceAll(filled("Ran the build twice."), `\n`, "\n")
+	p := &editingPublisher{body: opened.pr.Body}
+	if _, err := f.UpdatePR(context.Background(), r, task, 9, true, p); err != nil {
+		t.Fatal(err)
+	}
+	if again := strings.Replace(want, "once", "twice", 1); p.edited.Body != again {
+		t.Errorf("after another round the pull request says:\n%s\nwant\n%s", p.edited.Body, again)
+	}
+}
+
 func TestATemplateTheAgentDidNotFillStillStartsThePullRequest(t *testing.T) {
 	r := doneReport()
 	r.Template, r.Description = true, repoTemplate

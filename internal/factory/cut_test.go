@@ -498,6 +498,8 @@ func TestWhatACutRunHadDoneOfItsRounds(t *testing.T) {
 		{"cut after an answer to a task at them", []Round{whole, minors, told(whole, "Rename the flag"), cut}, back, did{spent: 1}},
 		{"cut at a decision written anew", []Round{whole, unread, cut}, back, did{spent: 1, unread: true}},
 		{"cut after it", []Round{unread, whole, cut}, back, did{spent: 1}},
+		{"cut at a question written anew at the minor findings", []Round{whole, minors, {Minors: true, Unread: true}, {Cut: true, Minors: true}}, back,
+			did{minors: 1, unread: true}},
 	} {
 		var got did
 		if got.spent, got.minors, got.unread = (Report{Rounds: tc.rounds}).soFar(tc.reply); got != tc.want {

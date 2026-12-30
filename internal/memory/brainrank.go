@@ -7,7 +7,7 @@ import (
 	"github.com/17tayyy/wong/memory/note"
 	"github.com/17tayyy/wong/memory/search"
 
-	"github.com/17tayyy/kamar/internal/memory/noteuse"
+	"github.com/17tayyy/kamar/internal/memory/notemarks"
 )
 
 // Rank is the pitfalls, preferences and decisions of these shelves for a text on the repository named repo: those
@@ -37,9 +37,9 @@ func (b Brain) utilities() search.Utilities {
 	if b.Use == nil || b.Store == nil || b.Use.Weight() == 0 {
 		return search.Utilities{}
 	}
-	of, err := noteuse.Load(b.Store, *b.Use, time.Now())
+	of, err := notemarks.Load(b.Store, *b.Use, time.Now())
 	if err != nil {
 		return search.Utilities{}
 	}
-	return noteuse.Utilities(of, *b.Use)
+	return notemarks.Utilities(of, *b.Use)
 }

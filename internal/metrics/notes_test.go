@@ -2,12 +2,13 @@ package metrics
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/factory"
-	"github.com/17tayyy/kamar/internal/memory/noteuse"
+	"github.com/17tayyy/kamar/internal/memory/notemarks"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -186,7 +187,7 @@ func TestTrustShowsAFindingThatRepeatsANoteTheTaskReceived(t *testing.T) {
 		got.Problem != rounding.Problem || got.Round != 1 || got.Score < 6 {
 		t.Errorf("the repeat: %+v", got)
 	}
-	use = BrainUse(ins, BrainIn{Files: shopBrain, Since: monday, Now: monday.Add(48 * time.Hour), UnusedWeeks: 4, RepeatScore: 50})
+	use = BrainUse(ins, BrainIn{Files: shopBrain, Since: monday, Now: monday.Add(48 * time.Hour), UnusedWeeks: 4, RepeatScore: 100})
 	if shop := shelfNamed(t, use, "shop"); len(shop.Repeated) != 0 {
 		t.Errorf("above the score kamar.yaml asks, no repeat: %+v", shop.Repeated)
 	}
@@ -238,9 +239,11 @@ func TestTrustCountsTheNoteTheReviewerNamedAsRepeated(t *testing.T) {
 func TestTrustListsTheNotesThatServeConfuseOrNobodyUses(t *testing.T) {
 	now := monday.Add(48 * time.Hour)
 	var marks []store.NoteMark
+	left := map[string][]store.NoteMark{}
 	mark := func(p, kind string, n int) {
-		for range n {
-			marks = append(marks, store.NoteMark{At: now, Path: p, Kind: kind, Why: "why " + kind})
+		for i := range n {
+			m := store.NoteMark{Task: fmt.Sprint(i), At: now, Path: p, Kind: kind, Why: "why " + kind}
+			marks, left[p] = append(marks, m), append(left[p], m)
 		}
 	}
 	mark("projects/shop/cobro-redondea.md", "helped", 3)
@@ -248,8 +251,8 @@ func TestTrustListsTheNotesThatServeConfuseOrNobodyUses(t *testing.T) {
 	mark("projects/shop/cola-vieja.md", "confused", 1)
 	mark("projects/shop/despliegue-con-tags.md", "shown", 4)
 	mark("me/commits-pequenos.md", "shown", 2)
-	of := noteuse.Of(marks, nil, now, 8)
-	shop := shelfNamed(t, BrainUse(nil, BrainIn{Files: shopBrain, Since: monday, Now: now, UnusedWeeks: 4, Utility: of, IgnoredAfter: 3}), "shop")
+	of := notemarks.Of(marks, nil, now, 8)
+	shop := shelfNamed(t, BrainUse(nil, BrainIn{Files: shopBrain, Since: monday, Now: now, UnusedWeeks: 4, Utility: of, Marks: left, IgnoredAfter: 3}), "shop")
 	t.Logf("serving %+v\nconfusing %+v\nignored %+v", shop.Serving, shop.Confusing, shop.Ignored)
 	if len(shop.Serving) != 2 || shop.Serving[0].Path != "projects/shop/cobro-redondea.md" || shop.Serving[1].Path != "projects/shop/importes-en-centimos.md" {
 		t.Errorf("serving: %+v", shop.Serving)
@@ -260,7 +263,7 @@ func TestTrustListsTheNotesThatServeConfuseOrNobodyUses(t *testing.T) {
 	if len(shop.Ignored) != 1 || shop.Ignored[0].Path != "projects/shop/despliegue-con-tags.md" || shop.IgnoredAfter != 3 {
 		t.Errorf("ignored: %+v", shop.Ignored)
 	}
-	if me := shelfNamed(t, BrainUse(nil, BrainIn{Files: shopBrain, Since: monday, Now: now, Utility: of, IgnoredAfter: 3}), "me"); len(me.Ignored) != 0 {
+	if me := shelfNamed(t, BrainUse(nil, BrainIn{Files: shopBrain, Since: monday, Now: now, Utility: of, Marks: left, IgnoredAfter: 3}), "me"); len(me.Ignored) != 0 {
 		t.Errorf("a note given twice is ignored after 3: %+v", me.Ignored)
 	}
 }

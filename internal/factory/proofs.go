@@ -40,6 +40,9 @@ var bullet = regexp.MustCompile(`^(\s*)(?:[-*+•]|\d{1,3}[.)])\s+(.*)$`)
 // None when the task does not say.
 func donePoints(text string) []string { return pointsUnder(text, doneHeading) }
 
+// CountDone is how many points a text says have to be so for it to be done.
+func CountDone(text string) int { return len(donePoints(text)) }
+
 // pointsUnder are the points of the part of a task that heading starts: each item of its list at the outermost
 // level, with the items nested in it, or the whole part when it has no list. None when the task has no such part.
 func pointsUnder(text string, heading *regexp.Regexp) []string {
@@ -218,8 +221,9 @@ func evidenceNameOf(cited, dir string, flattened map[string]string) string {
 }
 
 // unproven is what a round's evidence map lacks: each point it does not cover, and each file it cites that the
-// round's evidence does not have or has empty. Nothing when the task does not say when it is done.
-func unproven(proofs []Proof, rd Round, dir string) []string {
+// round's evidence does not have or has empty, in Spanish when es says so. Nothing when the task does not say when it is
+// done.
+func unproven(proofs []Proof, rd Round, dir string, es bool) []string {
 	sizes := evidenceSizes(rd)
 	flattened := flattenedNames(rd)
 	var lacks []string
@@ -227,15 +231,16 @@ func unproven(proofs []Proof, rd Round, dir string) []string {
 		switch {
 		case p.NotDone != "":
 		case len(p.Files) == 0:
-			lacks = append(lacks, fmt.Sprintf("point %d, %q: the map cites no file for it, nor says why it could not be shown", i+1, p.Point))
+			lacks = append(lacks, fmt.Sprintf(pick(es, "point %d, %q: the map cites no file for it, nor says why it could not be shown",
+				"punto %d, %q: el mapa no cita ningún archivo que lo enseñe, ni dice por qué no se pudo enseñar"), i+1, p.Point))
 		default:
 			for _, f := range p.Files {
 				size, ok := sizes[evidenceNameOf(f, dir, flattened)]
 				switch {
 				case !ok:
-					lacks = append(lacks, fmt.Sprintf("point %d, %q: %s is not in this round's evidence", i+1, p.Point, f))
+					lacks = append(lacks, fmt.Sprintf(pick(es, "point %d, %q: %s is not in this round's evidence", "punto %d, %q: %s no está entre las pruebas de esta ronda"), i+1, p.Point, f))
 				case size == 0:
-					lacks = append(lacks, fmt.Sprintf("point %d, %q: %s is empty", i+1, p.Point, f))
+					lacks = append(lacks, fmt.Sprintf(pick(es, "point %d, %q: %s is empty", "punto %d, %q: %s está vacío"), i+1, p.Point, f))
 				}
 			}
 		}

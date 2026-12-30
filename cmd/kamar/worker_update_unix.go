@@ -18,19 +18,11 @@ import (
 
 // replaceSelf puts the server's kamar for this platform in place of this program, and says where it is.
 func replaceSelf(ctx context.Context, c remote.Client, version string) (string, error) {
-	exe, err := selfPath()
+	exe, err := programPath()
 	if err != nil {
 		return "", err
 	}
 	return exe, replaceFile(ctx, c, exe, version)
-}
-
-func selfPath() (string, error) {
-	exe, err := os.Executable()
-	if err != nil {
-		return "", err
-	}
-	return filepath.EvalSymlinks(exe)
 }
 
 // replaceFile downloads the server's kamar to a file of its own next to exe and renames it over exe, so that two
@@ -63,7 +55,7 @@ func replaceFile(ctx context.Context, c remote.Client, exe, version string) erro
 // It calls pause just before running the new program, and resume if that fails.
 func selfUpdate(c remote.Client, pause, resume func()) func(ctx context.Context, version string) error {
 	return func(ctx context.Context, version string) error {
-		exe, err := selfPath()
+		exe, err := programPath()
 		if err != nil {
 			return err
 		}

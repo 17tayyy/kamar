@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/wong/memory/note"
 
@@ -98,6 +99,9 @@ func questionsAt(t *testing.T, k *kit, path string) pullQuestions {
 func TestTheRecommendedAnswerFollowsTheDecisionsOfTheBrain(t *testing.T) {
 	k, _ := decisionsKit(t)
 	pq := questionsAt(t, k, "/api/pulls/acme/web/4/decisions")
+	if pq.URL != "https://github.com/acme/web/pull/4" {
+		t.Errorf("the questions say their pull request is at %q", pq.URL)
+	}
 	if len(pq.Questions) != 2 {
 		t.Fatalf("questions = %+v, want the product and the design decisions, not the technical one", pq.Questions)
 	}
@@ -283,6 +287,88 @@ func TestChangingADecisionOfAKamarTaskHasItsAgentChangeIt(t *testing.T) {
 	}
 }
 
+// changedByATask is the kit with its pull request made a task's, which is done, with two decisions to change.
+func changedByATask(t *testing.T) (*kit, store.Task, []string) {
+	k, _ := decisionsKit(t)
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Shout the greeting"})
+	k.s.Store.Start(task.ID)
+	report := `{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1","Text":"Done."}}]}`
+	k.s.Store.Finish(task.ID, store.Done, json.RawMessage(report), "")
+	p, _ := k.s.Store.GetPull("acme/web", 4)
+	p.TaskID = task.ID
+	k.s.Store.SavePull(p)
+	var paths []string
+	for _, q := range questionsAt(t, k, "/api/pulls/acme/web/4/decisions").Questions {
+		paths = append(paths, "/api/pulls/acme/web/4/decisions/"+q.ID)
+	}
+	if len(paths) != 2 {
+		t.Fatalf("%d decisions to ask about, not 2", len(paths))
+	}
+	return k, task, paths
+}
+
+func allChanged(t *testing.T, k *kit, task string) {
+	t.Helper()
+	for _, q := range questionsAt(t, k, "/api/pulls/acme/web/4/decisions").Questions {
+		if q.Answer == nil || q.Answer.Choice != store.AnswerChange || q.Answer.Task != task {
+			t.Errorf("%q was answered %+v", q.Decision.What, q.Answer)
+		}
+	}
+}
+
+func TestTwoDecisionsOfAKamarTaskToChangeGoInOneRound(t *testing.T) {
+	k, task, paths := changedByATask(t)
+	for _, path := range paths {
+		if code, body := k.do("POST", path, `{"option":2}`); code != http.StatusOK {
+			t.Fatalf("changing %s = %d %s", path, code, body)
+		}
+	}
+	got, _ := k.s.Store.Get(task.ID)
+	if got.State != store.Queued || !strings.Contains(got.Reply, "Change it to: lowercase") || !strings.Contains(got.Reply, "Change it to: the same line as the name") {
+		t.Errorf("the task = %s, told %q", got.State, got.Reply)
+	}
+	if rs, err := k.s.Store.RepliesOf(task.ID); err != nil || len(rs) != 1 {
+		t.Errorf("the task went on %d times, %v", len(rs), err)
+	}
+	allChanged(t, k, task.ID)
+}
+
+func TestTwoDecisionsToChangeAtOnceAreBothTaken(t *testing.T) {
+	k, task, paths := changedByATask(t)
+	var wg sync.WaitGroup
+	for _, path := range paths {
+		wg.Go(func() {
+			if code, body := k.do("POST", path, `{"option":2}`); code != http.StatusOK {
+				t.Errorf("changing %s = %d %s", path, code, body)
+			}
+		})
+	}
+	wg.Wait()
+	got, _ := k.s.Store.Get(task.ID)
+	if !strings.Contains(got.Reply, "Change it to: lowercase") || !strings.Contains(got.Reply, "Change it to: the same line as the name") {
+		t.Errorf("the task was told %q", got.Reply)
+	}
+	allChanged(t, k, task.ID)
+}
+
+func TestADecisionToChangeWhileTheTaskChangesAnotherIsToldToItsAgent(t *testing.T) {
+	k, task, paths := changedByATask(t)
+	if code, body := k.do("POST", paths[0], `{"option":2}`); code != http.StatusOK {
+		t.Fatalf("changing the first = %d %s", code, body)
+	}
+	if err := k.s.Store.Start(task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := k.do("POST", paths[1], `{"option":2}`); code != http.StatusOK {
+		t.Fatalf("changing the second = %d %s", code, body)
+	}
+	said, err := k.s.Store.TaskMessages(task.ID)
+	if err != nil || len(said) != 1 || !strings.Contains(said[0].Text, "Change it to: the same line as the name") {
+		t.Errorf("its agent was told %+v, %v", said, err)
+	}
+	allChanged(t, k, task.ID)
+}
+
 func TestADraftNeverLeavesWithoutGitHubConnected(t *testing.T) {
 	k, reviews := decisionsKit(t)
 	k.s.Keys = nil
@@ -365,6 +451,85 @@ func TestLeavingADecisionAgainstTheBrainRewritesTheNoteItCites(t *testing.T) {
 	if pq := questionsAt(t, k, "/api/pulls/acme/web/4/decisions"); len(pq.Questions) != 1 || pq.Questions[0].Cites == nil ||
 		pq.Questions[0].Ask.Recommended != watch.OptionChange || pq.Questions[0].Cites.Description != "The greeting is written in uppercase." {
 		t.Errorf("the next question does not cite the user's criterion as it is now: %+v", pq.Questions)
+	}
+}
+
+func TestACorrectedDecisionIsCitedToTheUserAsItWasUntilItIsWrittenAgain(t *testing.T) {
+	k, _ := decisionsKit(t)
+	const was, says = "Greetings are written in lowercase, as the rest of the product's texts", "Only in the emails."
+	if code, body := k.do("POST", "/api/wong/notes/correct", `{"path":"projects/web/greetings-in-lowercase.md","text":"`+says+`"}`); code != http.StatusOK {
+		t.Fatalf("correcting it = %d %s", code, body)
+	}
+	var inbox []pullQuestions
+	var work struct{ Decisions pullQuestions }
+	if _, body := k.do("GET", "/api/decisions", ""); json.Unmarshal([]byte(body), &inbox) != nil || len(inbox) != 1 {
+		t.Fatalf("the inbox = %s", body)
+	}
+	if _, body := k.do("GET", "/api/work/acme/web/4", ""); json.Unmarshal([]byte(body), &work) != nil || len(work.Decisions.Questions) == 0 {
+		t.Fatalf("the work = %s", body)
+	}
+	pull := questionsAt(t, k, "/api/pulls/acme/web/4/decisions").Questions
+	for where, qs := range map[string][]watch.Question{"the pull request": pull, "the inbox": inbox[0].Questions, "the work": work.Decisions.Questions} {
+		if q := qs[0]; q.Cites == nil || q.Cites.Description != was || !strings.HasSuffix(q.Ask.Context, ": "+was) {
+			t.Errorf("in %s it is cited as %+v, with %q", where, q.Cites, q.Ask.Context)
+		}
+	}
+	comment := func(number int, note string) string {
+		t.Helper()
+		id := questionsAt(t, k, fmt.Sprintf("/api/pulls/acme/web/%d/decisions", number)).Questions[0].ID
+		code, body := k.do("POST", fmt.Sprintf("/api/pulls/acme/web/%d/decisions/%s", number, id), fmt.Sprintf(`{"option":2,"note":%q}`, note))
+		var a store.PullAnswer
+		if code != http.StatusOK || json.Unmarshal([]byte(body), &a) != nil || a.Draft == "" {
+			t.Fatalf("changing it on #%d = %d %s", number, code, body)
+		}
+		return a.Draft
+	}
+	again := func(number int, task string) {
+		p, _ := k.s.Store.GetPull("acme/web", 4)
+		p.Pull.Number, p.TaskID = number, task
+		k.s.Store.SavePull(p)
+		k.s.Store.SetBrief("acme/web", number, "abc123", p.Brief)
+	}
+	for _, number := range []int{5, 6, 7} {
+		again(number, "")
+	}
+	if got := comment(4, ""); !strings.HasSuffix(got, "I'd rather change it to: lowercase.") {
+		t.Errorf("the comment for its author gives as the reason what the user said is not so: %q", got)
+	}
+	if got := comment(5, "It reads as shouting."); !strings.HasSuffix(got, "Why: It reads as shouting.") {
+		t.Errorf("the comment for its author, with the user's reason = %q", got)
+	}
+
+	// The agents read the user's words too.
+	if notes := (memory.Brain{Store: k.s.Store}).Decisions([]string{"web"}); len(notes) != 1 || !strings.Contains(notes[0].Description, says) {
+		t.Errorf("the decisions of the brain = %+v", notes)
+	}
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Shout the greeting"})
+	k.s.Store.Start(task.ID)
+	k.s.Store.Finish(task.ID, store.Done, json.RawMessage(`{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1","Text":"Done."}}]}`), "")
+	again(8, task.ID)
+	k.s.DecideAlone(context.Background(), "acme/web", 8)
+	if got, _ := k.s.Store.Get(task.ID); !strings.Contains(got.Reply, "It goes against: greetings-in-lowercase: ") || !strings.Contains(got.Reply, says) {
+		t.Errorf("the task's agent is told %q", got.Reply)
+	}
+
+	// Written again, the note is the reason as it is now; and as it was, with the correction undone.
+	b := memory.Brain{Store: k.s.Store}
+	w, _ := k.s.Store.WordsOn("projects/web/greetings-in-lowercase.md")
+	k.s.Store.SetRewriting(w.ID, store.WordsRewriting, "", 0, time.Time{})
+	w, _ = k.s.Store.WordsOn(w.Path)
+	f, _ := k.s.Store.BrainFile(w.Path)
+	if err := b.RewriteCorrected("kamar", *w, f.Sha, memory.Rewritten{Description: "Emails greet in lowercase", Body: "Only the emails do.", Kind: "decision"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := comment(6, ""); !strings.HasSuffix(got, "Why: Emails greet in lowercase") {
+		t.Errorf("the comment for its author, once written again = %q", got)
+	}
+	if _, err := b.UndoCorrection("phone", w.Path); err != nil {
+		t.Fatal(err)
+	}
+	if got := comment(7, ""); !strings.HasSuffix(got, "Why: "+was) {
+		t.Errorf("the comment for its author, with the correction undone = %q", got)
 	}
 }
 
@@ -669,8 +834,11 @@ func kamarChangedATask(t *testing.T) (*kit, store.Task, string) {
 	p.TaskID = task.ID
 	k.s.Store.SavePull(p)
 	k.s.DecideAlone(context.Background(), "acme/web", 4)
+	told, _ := k.s.Store.Get(task.ID)
+	heard, _ := json.Marshal(told.Reply)
 	k.s.Store.Start(task.ID)
-	k.s.Store.Finish(task.ID, store.Done, json.RawMessage(report), "")
+	after := strings.Replace(report, "]}", `,{"Number":2,"Agent":{"SessionID":"s1","Text":"Changed."},"Told":`+string(heard)+"}]}", 1)
+	k.s.Store.Finish(task.ID, store.Done, json.RawMessage(after), "")
 	for _, q := range questionsAt(t, k, "/api/pulls/acme/web/4/decisions").Questions {
 		if q.Answer != nil && q.Answer.ByKamar && q.Answer.Choice == store.AnswerChange {
 			return k, task, q.ID
@@ -678,6 +846,113 @@ func kamarChangedATask(t *testing.T) (*kit, store.Task, string) {
 	}
 	t.Fatal("kamar changed no decision")
 	return nil, task, ""
+}
+
+// What kamar wants changed on its own is kamar's, and what the user then answers of it is theirs.
+func TestWhatKamarChangesAloneIsNotTheUserSteppingIn(t *testing.T) {
+	k, task, id := kamarChangedATask(t)
+	spoken := func(want bool) {
+		t.Helper()
+		if got, err := k.s.Store.SpokenTo([]string{task.ID}); err != nil || len(got[task.ID]) > 0 != want {
+			t.Errorf("the user told the task something: %v, %v", got[task.ID], err)
+		}
+	}
+	spoken(false)
+	all, _ := k.s.Store.RepliesOf(task.ID)
+	if len(all) != 1 || all[0].By != store.ByKamar {
+		t.Errorf("the task went on %+v", all)
+	}
+
+	if m, _ := k.s.Store.Measures([]string{task.ID}); len(m[task.ID].Rounds) != 2 || m[task.ID].Rounds[1].Why != store.WhyDecisions || m[task.ID].Rounds[1].Said != "" {
+		t.Errorf("it measures %+v", m[task.ID])
+	}
+
+	if code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+id, `{"option":1}`); code != http.StatusOK {
+		t.Fatalf("leaving it as it was = %d %s", code, body)
+	}
+	spoken(true)
+}
+
+// saidOnGoingOn is what is kept that the user asked of a queued task once it went on with it.
+func saidOnGoingOn(t *testing.T, k *kit, id string) string {
+	t.Helper()
+	task, err := k.s.Store.Get(id)
+	if err != nil || task.State != store.Queued {
+		t.Fatalf("the task is %s, %v: it does not go on", task.State, err)
+	}
+	k.s.Store.Start(id)
+	told, _ := json.Marshal(task.Reply)
+	k.s.Store.Finish(id, store.Done, json.RawMessage(`{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"Rounds":[{"Number":1},{"Number":2,"Agent":{"SessionID":"s1"},"Told":`+string(told)+`}]}`), "")
+	all, err := k.s.Store.Measures([]string{id})
+	if err != nil || len(all[id].Rounds) != 2 || all[id].Rounds[1].Why != store.WhyUser {
+		t.Fatalf("it measures %+v, %v", all[id], err)
+	}
+	return all[id].Rounds[1].Said
+}
+
+func TestWhatTheUserAnswersToADecisionIsKeptAsWhatTheyAsked(t *testing.T) {
+	for note, want := range map[string]string{`"We never shout.\nNot here."`: "We never shout.", `""`: "Change it to: lowercase"} {
+		k, _ := decisionsKit(t)
+		task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Shout the greeting"})
+		k.s.Store.Start(task.ID)
+		k.s.Store.Finish(task.ID, store.Done, json.RawMessage(`{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"}}]}`), "")
+		p, _ := k.s.Store.GetPull("acme/web", 4)
+		p.TaskID = task.ID
+		k.s.Store.SavePull(p)
+		id := questionsAt(t, k, "/api/pulls/acme/web/4/decisions").Questions[0].ID
+		if code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+id, `{"option":2,"note":`+note+`}`); code != http.StatusOK {
+			t.Fatalf("changing it = %d %s", code, body)
+		}
+		if got := saidOnGoingOn(t, k, task.ID); got != want {
+			t.Errorf("changing it with the note %s keeps %q, not %q", note, got, want)
+		}
+	}
+	for note, want := range map[string]string{`"Shouting is fine here."`: "Shouting is fine here.", `""`: "It decided: The greeting is written in uppercase."} {
+		k, task, id := kamarChangedATask(t)
+		if code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+id, `{"option":1,"note":`+note+`}`); code != http.StatusOK {
+			t.Fatalf("leaving it = %d %s", code, body)
+		}
+		if got := saidOnGoingOn(t, k, task.ID); got != want {
+			t.Errorf("leaving it with the note %s keeps %q, not %q", note, got, want)
+		}
+	}
+}
+
+func TestACommentOnThePageOfATaskIsKeptAsWhatTheUserAsked(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	for _, spot := range []string{"", "#total"} {
+		task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Draw the plan"})
+		k.s.Store.Start(task.ID)
+		page, err := k.s.Store.PublishPage("", "The plan: a draft", task.ID, map[string][]byte{"index.html": []byte("x")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		k.s.Store.Finish(task.ID, store.Done, json.RawMessage(`{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"}}]}`), "")
+		if code, body := k.do("POST", "/api/pages/"+page.ID+"/comments", `{"spot":"`+spot+`","text":"Round it\nand up"}`); code != http.StatusCreated || !strings.Contains(body, `"not_told":""`) {
+			t.Fatalf("the comment = %d %s", code, body)
+		}
+		if got := saidOnGoingOn(t, k, task.ID); got != "Round it" {
+			t.Errorf("a comment at %q is kept as %q", spot, got)
+		}
+	}
+}
+
+func TestKamarTellsItsChangesToATaskThatRunsAsItsOwn(t *testing.T) {
+	k, _ := decisionsKit(t)
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Shout the greeting"})
+	k.s.Store.Start(task.ID)
+	p, _ := k.s.Store.GetPull("acme/web", 4)
+	p.TaskID = task.ID
+	k.s.Store.SavePull(p)
+	k.s.DecideAlone(context.Background(), "acme/web", 4)
+	said, _ := k.s.Store.TaskMessages(task.ID)
+	if len(said) != 1 || said[0].Sender != "kamar" || !strings.Contains(said[0].Text, "Change it to: lowercase") {
+		t.Errorf("the task was told %+v", said)
+	}
+	if got, _ := k.s.Store.SpokenTo([]string{task.ID}); len(got[task.ID]) > 0 {
+		t.Error("what kamar told it as it ran counts as the user's")
+	}
 }
 
 func TestLeavingWhatKamarChangedAfterTalkingItOverUndoesIt(t *testing.T) {

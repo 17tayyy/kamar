@@ -21,12 +21,12 @@ import (
 
 	"github.com/17tayyy/kamar/internal/access"
 	"github.com/17tayyy/kamar/internal/agent"
-	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/sessionlog"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
 )
@@ -70,6 +70,7 @@ func setup(t *testing.T) *kit {
 	data := t.TempDir()
 	s := &Server{Store: st, Data: data, Config: cfg, Tools: &mcp.Server{Store: st, Config: cfg},
 		Strange: &strange.Strange{Store: st, Config: cfg, Data: data, Runner: agent.Runner{Binary: bin}}}
+	s.Tools.DecideAllAlone = s.DecideAllAlone
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	s.ctx = ctx
@@ -214,14 +215,14 @@ func TestTasksThroughTheAPI(t *testing.T) {
 {"type":"assistant","message":{"content":[{"type":"text","text":"half a li`)
 	f.Close()
 	var events struct {
-		Steps []chatStep
+		Steps []sessionStep
 	}
 	code, body = k.do("GET", "/api/tasks/"+added.ID+"/log?events=1", "")
 	json.Unmarshal([]byte(body), &events)
 	if code != http.StatusOK || len(events.Steps) != 1 {
 		t.Fatalf("events = %d %s", code, body)
 	}
-	kinds := func(es []chat.Event) string {
+	kinds := func(es []sessionlog.Event) string {
 		var out []string
 		for _, e := range es {
 			out = append(out, e.Kind)
@@ -351,6 +352,39 @@ func TestClientsHearWhenSomethingChanges(t *testing.T) {
 	})
 	if step["task"] != "a1" || step["tool"] != "Read" || step["detail"] != "/x/main.go" {
 		t.Errorf("the agent's event = %+v", step)
+	}
+}
+
+func TestClientsHearThatAnAgentWritesAndNotWhat(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	next := k.openStream("/api/events")
+	started := time.Now()
+	for range 20 {
+		for _, task := range []string{"a1", "b2"} {
+			k.s.Agent(task, agent.Event{Type: "stream_event", Raw: json.RawMessage(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"The greeting "}}}`)})
+		}
+	}
+	k.s.Agent("a1", agent.Event{Type: "assistant", Raw: json.RawMessage(`{"type":"assistant","message":{"content":[{"type":"text","text":"The greeting is done"}]}}`)})
+	most := 1 + int(time.Since(started)/time.Second)
+	writes := map[any]int{}
+	next(func(e Event) bool {
+		if e.Type != "agent" {
+			return false
+		}
+		step := e.Data.(map[string]any)
+		if step["kind"] == "delta" {
+			writes[step["task"]]++
+			if step["text"] != nil {
+				t.Errorf("a client hears what the agent is writing: %+v", step)
+			}
+		}
+		return step["text"] == "The greeting is done"
+	})
+	for _, task := range []string{"a1", "b2"} {
+		if n := writes[task]; n < 1 || n > most {
+			t.Errorf("clients hear %d times that the agent of %s writes, want 1 to %d", n, task, most)
+		}
 	}
 }
 
@@ -695,6 +729,34 @@ func TestAskingForABrief(t *testing.T) {
 	}
 }
 
+func TestAskingForAReview(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	woken := 0
+	k.s.WakeWatcher = func() { woken++ }
+	k.s.Tools.WakeWatcher = k.s.WakeWatcher
+	k.s.Config.Update(func(c *config.Config) error {
+		c.Repos = []config.Repo{{Source: "https://github.com/acme/web.git", Project: "Acme"}}
+		return nil
+	})
+	k.s.Store.SavePull(store.Pull{Repo: "acme/web", Pull: github.Pull{Number: 4, Title: "Typo", Author: "bob", State: "open", HeadSHA: "abc123", Base: "main"}})
+	if code, body := k.do("POST", "/api/pulls/acme/web/4/review", "{}"); code != 400 || !strings.Contains(body, "bob") {
+		t.Errorf("the review of someone nobody chose: %d %s", code, body)
+	}
+	if code, body := k.do("POST", "/api/settings/projects", `{"name":"Acme","reviews_of":["bob"]}`); code != 200 {
+		t.Fatalf("choosing them: %d %s", code, body)
+	}
+	if code, body := k.do("POST", "/api/pulls/acme/web/4/review", "{}"); code != 200 || !strings.Contains(body, `"state":"queued"`) || woken != 1 {
+		t.Errorf("asking: %d %s, woken %d", code, body, woken)
+	}
+	if _, body := k.do("GET", "/api/pulls/acme/web/4", ""); !strings.Contains(body, `"asked":true`) {
+		t.Errorf("once asked: %s", body)
+	}
+	if code, _ := k.do("POST", "/api/pulls/acme/web/9/review", "{}"); code == 200 {
+		t.Errorf("a pull request kamar does not follow: %d", code)
+	}
+}
+
 func TestADesktopAppOnlyWhenBuiltWithIt(t *testing.T) {
 	k := setup(t)
 	k.pair()
@@ -1024,4 +1086,17 @@ func TestClientOfTrustsOnlyAProxyOnThisMachine(t *testing.T) {
 	if c := clientOf(r); c == a {
 		t.Errorf("another /64 counts as the same origin, %s", c)
 	}
+}
+
+// callInto calls one of kamar's tools and reads its answer into out.
+func (s *Server) callInto(ctx context.Context, tool, args string, out any) error {
+	got, err := s.Tools.Call(ctx, tool, json.RawMessage(args))
+	if err != nil {
+		return err
+	}
+	raw, err := json.Marshal(got)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, out)
 }

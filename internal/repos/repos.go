@@ -184,6 +184,8 @@ type Edit struct {
 	Project *string
 	// Public, when set, marks the repository public for what kamar writes on GitHub, or unmarks it.
 	Public *bool
+	// ReviewsOf, when set, are the people whose pull requests kamar reviews, in every repository of its project.
+	ReviewsOf *[]string
 }
 
 // Apply makes the change in c, for Config.Update. An empty project keeps the one the repository is in.
@@ -195,7 +197,9 @@ func (e Edit) Apply(c *config.Config) error {
 	rp := &c.Repos[i]
 	if e.Project != nil {
 		if p := strings.TrimSpace(*e.Project); p != "" {
+			was := rp.InProject()
 			rp.Project = p
+			c.DropEmpty(was)
 		}
 	}
 	if e.Base != nil {
@@ -209,6 +213,15 @@ func (e Edit) Apply(c *config.Config) error {
 	}
 	if e.Public != nil {
 		rp.Public = *e.Public
+	}
+	if e.ReviewsOf != nil {
+		people, err := config.Reviewed(*e.ReviewsOf)
+		if err != nil {
+			return err
+		}
+		p := c.ProjectNamed(rp.InProject())
+		p.Name, p.ReviewsOf = rp.InProject(), people
+		c.SetProject(p)
 	}
 	return nil
 }

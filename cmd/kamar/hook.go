@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -22,7 +23,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
-	"github.com/17tayyy/kamar/internal/memory/noteuse"
+	"github.com/17tayyy/kamar/internal/memory/notemarks"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -114,6 +115,11 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 			if args[0] == "user-prompt-submit" && hook.Agent(agent) != hook.Claude {
 				return nil
 			}
+			if args[0] == "session-start" && hook.Agent(agent) == hook.Claude {
+				if err := givePath(); err != nil {
+					fmt.Fprintln(warn, "kamar hook: putting kamar on the PATH of the session:", err)
+				}
+			}
 			env := hook.Env{Agent: hook.Agent(agent), Brain: *brain, Home: home}
 			if args[0] == "user-prompt-submit" {
 				tasks := make(chan []string, 1)
@@ -157,7 +163,7 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 				env.Reads = localReads{db: db}
 			}
 			if args[0] == "session-start" {
-				text := hook.SessionStart(cmd.Context(), in, env)
+				text := withoutReminders(env.Agent, hook.SessionStart(cmd.Context(), in, env))
 				if tasks != nil {
 					if lines := <-tasks; len(lines) > 0 {
 						if text != "" {
@@ -186,11 +192,48 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 	return cmd
 }
 
+// withoutReminders is what a session of the agent starts with, without the paragraphs of the brain's core on its
+// reminders: they name the command reminder, which kamar does not have. Cursor's come inside a JSON object.
+func withoutReminders(agent hook.Agent, text string) string {
+	if agent != hook.Cursor {
+		return dropReminders(text)
+	}
+	var out map[string]any
+	if err := json.Unmarshal([]byte(text), &out); err != nil {
+		return text
+	}
+	said, ok := out["additional_context"].(string)
+	if !ok {
+		return text
+	}
+	out["additional_context"] = dropReminders(said)
+	data, err := json.Marshal(out)
+	if err != nil {
+		return text
+	}
+	return string(data)
+}
+
+func dropReminders(text string) string {
+	paragraphs := strings.Split(text, "\n\n")
+	kept := slices.DeleteFunc(slices.Clone(paragraphs), func(p string) bool {
+		// A note's line in an index may name the command too: only the core's own paragraphs go.
+		own := strings.HasPrefix(p, "What you leave undone in this project ") || strings.HasPrefix(p, product.Name+": reminders ")
+		return own && strings.Contains(p, "`"+product.Name+" reminder ")
+	})
+	if len(kept) == len(paragraphs) {
+		return text
+	}
+	return strings.TrimRight(strings.Join(kept, "\n\n"), "\n") + "\n"
+}
+
 // hookServer is kamar's server as the hooks and kamar check reach it, with this computer's connection.
 type hookServer struct {
 	sync brainSync
 	// wait is how long a sync waits for another one of the same brain, such as kamar worker's, to finish.
 	wait time.Duration
+	// overruled are the notes whose copy here the last pull had give way to what the user said of them.
+	overruled []overruled
 }
 
 // serverOf is kamar's server for a brain folder, or nil when this computer is not connected to one.
@@ -206,10 +249,34 @@ func serverOf(brain string) *hookServer {
 func (h *hookServer) Pull(ctx context.Context) (conflicts []string, aside string, err error) {
 	aside, _ = conflictsDir()
 	err = h.locked(ctx, func(st *brainState) error {
-		_, conflicts, err = h.sync.pull(ctx, st)
+		did, err := h.sync.pull(ctx, st)
+		conflicts, h.overruled = did.conflicts, did.overruled
 		return err
 	})
 	return conflicts, aside, err
+}
+
+// Notices tells a session, after the pull, of the notes the user corrected or had forgotten on kamar while they changed
+// here: it leaves them as kamar has them, unlike those that changed on both sides.
+func (h *hookServer) Notices(context.Context) string {
+	if len(h.overruled) == 0 {
+		return ""
+	}
+	aside, _ := conflictsDir()
+	var b strings.Builder
+	fmt.Fprintf(&b, "kamar: the user corrected these notes of the brain on kamar, or had them forgotten, and this computer had "+
+		"changed them before it knew. What the user said holds: leave them as they are now, do not bring back into them what "+
+		"this computer's version said, and do not write again one that was forgotten. That version is kept in %s, only for the "+
+		"user to look at:\n", aside)
+	for _, o := range h.overruled {
+		said := "corrected"
+		if o.gone {
+			said = "forgotten, or not there any more"
+		}
+		fmt.Fprintf(&b, "- %s (%s)\n", o.path, said)
+	}
+	b.WriteString("\n")
+	return b.String()
 }
 
 func (h *hookServer) Push(ctx context.Context) error {
@@ -293,11 +360,11 @@ func (l localReads) NoteUtility(_ context.Context) (search.Utilities, error) {
 	if c, err := config.Load(); err == nil {
 		use = c.NoteUse
 	}
-	of, err := noteuse.Load(st, use, time.Now())
+	of, err := notemarks.Load(st, use, time.Now())
 	if err != nil {
 		return search.Utilities{}, err
 	}
-	return noteuse.Utilities(of, use), nil
+	return notemarks.Utilities(of, use), nil
 }
 
 // Findings are what kamar's server found wrong in a project's notes and in me/ when it last checked the brain, or

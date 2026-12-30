@@ -7,17 +7,18 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/term"
 
-	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/proc"
@@ -40,11 +41,11 @@ type workerConfig struct {
 	// RemoteControl is the folder kamar worker keeps Claude Code's Remote Control running in, for the Claude app to
 	// open sessions on this computer; empty when it is off.
 	RemoteControl string `yaml:"remote_control,omitempty"`
-	// ClaudeConfig is the folder of the Claude Code configuration and login that kamar worker's agents, conversations
-	// and Remote Control use, as CLAUDE_CONFIG_DIR; empty for Claude Code's own.
+	// ClaudeConfig is the folder of the Claude Code configuration and login that kamar worker's agents and Remote
+	// Control use, as CLAUDE_CONFIG_DIR; empty for Claude Code's own.
 	ClaudeConfig string `yaml:"claude_config,omitempty"`
-	// ChatClaudeConfig is the folder the conversations and Remote Control use instead, for them to spend another account
-	// than the tasks; empty for ClaudeConfig's. kamar's Settings may name another.
+	// ChatClaudeConfig is the folder Remote Control uses instead, for the sessions the user opens here from the Claude app
+	// to spend another account than the tasks; empty for ClaudeConfig's. kamar's Settings may name another.
 	ChatClaudeConfig string `yaml:"chat_claude_config,omitempty"`
 }
 
@@ -210,7 +211,7 @@ func keepBrain(ctx context.Context, wc workerConfig, say func(string)) {
 		if unlock, err := lockBrain(ctx, dir, 10*time.Second); err == nil {
 			if st, err := loadBrainState(dir); err == nil {
 				sctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-				_, _, perr := b.pull(sctx, &st)
+				_, perr := b.pull(sctx, &st)
 				if perr == nil {
 					_, perr = b.push(sctx, &st)
 				}
@@ -248,6 +249,11 @@ func newWorkerCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			unlock, locked, unlockable, err := onlyWorker()
+			if err != nil {
+				return err
+			}
+			defer unlock()
 			out := &lockedWriter{w: cmd.OutOrStdout()}
 			log, lerr := openWorkerLog()
 			if lerr != nil {
@@ -262,8 +268,17 @@ func newWorkerCmd() *cobra.Command {
 				say("it keeps no log of its own: " + lerr.Error())
 			}
 			log.Say(fmt.Sprintf("kamar worker %s starts, pid %d", release, os.Getpid()))
+			if !locked && runtime.GOOS != "windows" {
+				say("another kamar worker could start here at the same time: " + unlockable)
+			}
+			if err := rememberProgram(); err != nil {
+				say("saying where kamar is, for its plugin for Claude Code: " + err.Error())
+			}
 			if said := endedBadly(); said != "" {
 				say(said)
+			}
+			if locked {
+				dropWorkerState()
 			}
 			why := ""
 			defer func() {
@@ -295,16 +310,16 @@ func newWorkerCmd() *cobra.Command {
 			if claudeConfig != "" {
 				say("Claude Code runs here with the configuration and login in " + claudeConfig)
 			}
-			accounts := chatAccounts(af.claude, data, func() string { return wc.ChatClaudeConfig }, wc.client().TellAccount, say)
+			accounts := claudeAccounts(af.claude, data, func() string { return wc.ChatClaudeConfig }, wc.client().TellAccount, say)
 			accounts.Kept = filepath.Join(data, "chat-folder.json")
 			accounts.Extra = func() []string { return []string{wc.ClaudeConfig, wc.ChatClaudeConfig} }
 			// The tasks go by the account kamar's Settings named for them the last time, until they say it again.
 			accounts.UseTasks()
 			if folder := accounts.Folder(); folder != "" {
-				say("the conversations and Remote Control run here with the Claude account in " + folder)
+				say("Remote Control runs here with the Claude account in " + folder)
 			}
 			rc := &remoteControl{say: say, account: accounts.Dir, heard: accounts.Heard()}
-			// When memory runs out, the kernel kills the agents, gates and conversations before kamar worker.
+			// When memory runs out, the kernel kills the agents and gates before kamar worker.
 			proc.SetOOMScore(func() int { return config.DefaultOOMScore })
 			if wc.Memory != "" {
 				if _, err := proc.ParseSize(wc.Memory); err != nil {
@@ -315,6 +330,8 @@ func newWorkerCmd() *cobra.Command {
 			if wc.Memory != "" {
 				mem.set(cmd.Context(), wc.Memory)
 			}
+			room := &diskRoom{data: data, say: say}
+			f.NoRoom = room.none
 			update := selfUpdate(wc.client(), rc.pause, rc.resume)
 			w := &remote.Worker{
 				Client: wc.client(), Machine: wc.Machine, Slots: slots, Say: say,
@@ -324,8 +341,9 @@ func newWorkerCmd() *cobra.Command {
 				Drain:    drainSignal(),
 				Memory:   wc.Memory, MemoryState: mem.state,
 				Limit: func(memory string) { mem.set(cmd.Context(), memory) },
+				Disk:  room.now,
 				Running: func(ids []string, draining bool) {
-					if err := (workerState{PID: os.Getpid(), Tasks: ids, Draining: draining}).save(); err != nil {
+					if err := (workerState{PID: os.Getpid(), Tasks: ids, Draining: draining, Locked: locked}).save(); err != nil {
 						say("keeping this worker's state for the desktop app: " + err.Error())
 					}
 				},
@@ -345,16 +363,14 @@ func newWorkerCmd() *cobra.Command {
 			go keepBrain(ctx, wc, say)
 			go showNotices(ctx, wc.client(), say)
 			go mem.keep(ctx, nil)
-			talks := &remote.Chats{Client: wc.client(), Host: &chat.Host{Binary: af.claude, Data: data, Account: accounts.Dir, Identity: f.Identity}, Say: say, Account: accounts}
-			accounts.Moved = func(dir string) {
-				talks.Host.Moved(dir)
-				rc.moved(dir)
-			}
+			go room.keep(ctx)
+			listener := &remote.Listener{Client: wc.client(), Say: say, Account: accounts}
+			accounts.Moved = rc.moved
 			go accounts.Run(ctx)
-			talked := make(chan struct{})
+			listened := make(chan struct{})
 			go func() {
-				defer close(talked)
-				_ = talks.Run(ctx)
+				defer close(listened)
+				listener.Run(ctx)
 			}()
 			controlled := make(chan struct{})
 			go func() {
@@ -370,14 +386,14 @@ func newWorkerCmd() *cobra.Command {
 			}
 			stop()
 			<-controlled
-			<-talked
+			<-listened
 			return err
 		},
 	}
 	af.bind(cmd)
 	cmd.Flags().IntVar(&slots, "slots", 0, "the most tasks at once (default: as connected)")
 	cmd.AddCommand(newWorkerConnectCmd(), newWorkerJoinCmd(), newWorkerUpdateCmd(), newWorkerRemoteControlCmd(),
-		newWorkerStateCmd(), newWorkerDrainCmd())
+		newWorkerStateCmd(), newWorkerDrainCmd(), newWorkerWaitCmd())
 	return cmd
 }
 
@@ -447,6 +463,9 @@ func newWorkerConnectCmd() *cobra.Command {
 			if err := saveWorker(old, wc); err != nil {
 				return err
 			}
+			if err := rememberProgram(); err != nil {
+				fmt.Fprintln(cmd.OutOrStdout(), "saying where kamar is, for its plugin for Claude Code:", err)
+			}
 			fmt.Fprintf(cmd.OutOrStdout(), "connected as %q; kamar worker runs the tasks meant for it\n", name)
 			return nil
 		},
@@ -476,7 +495,10 @@ func newWorkerJoinCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "join <server address> <code>",
 		Short: "Connect this computer to kamar's server with the command kamar's app gives, and bring kamar's plugin",
-		Args:  cobra.ExactArgs(2),
+		Long: "Connect this computer to kamar's server with the code of the command kamar's app gives, bring kamar's plugin\n" +
+			"for Claude Code and leave kamar worker running as a service: of your systemd on Linux and WSL, of launchd on\n" +
+			"macOS. Where there is none, it says the command that starts it.",
+		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			server, err := serverAddress(args[0])
 			if err != nil {
@@ -488,26 +510,45 @@ func newWorkerJoinCmd() *cobra.Command {
 			}
 			out := cmd.OutOrStdout()
 			wc := workerConfig{Server: server, Slots: 1, AccessID: os.Getenv("KAMAR_ACCESS_ID"), AccessSecret: os.Getenv("KAMAR_ACCESS_SECRET")}
-			ctx, cancel := context.WithTimeout(cmd.Context(), time.Minute)
-			defer cancel()
-			got, err := wc.client().Join(ctx, args[1])
-			if err != nil {
+			// Interrupted, it still leaves the service it stopped running.
+			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+			defer stop()
+			back := stopServiceWorker(ctx)
+			failed := func(err error) error {
+				if lost := back(); lost != nil {
+					return fmt.Errorf("%w; and the service that runs kamar worker, stopped to join, does not start again: %v", err, lost)
+				}
 				return err
+			}
+			joining, cancel := context.WithTimeout(ctx, time.Minute)
+			defer cancel()
+			got, err := wc.client().Join(joining, args[1])
+			if err != nil {
+				return failed(err)
 			}
 			wc.Machine, wc.Token = got.Machine, got.Token
 			if err := saveWorker(old, wc); err != nil {
-				return err
+				return failed(err)
 			}
 			fmt.Fprintf(out, "kamar: this computer is %q on kamar at %s\n", wc.Machine, server)
-			if err := installPlugin(cmd.Context(), out, ""); err != nil {
+			err = installPlugin(ctx, out, "")
+			if ctx.Err() != nil {
+				exe := shellWord(programOrName())
+				fmt.Fprintf(out, "kamar: what is left is kamar's plugin for Claude Code, with\n  %s plugin install\n"+
+					"kamar: and kamar worker, unless a service of before starts it again within a minute, with\n  %s worker\n", exe, exe)
+				return failed(errors.New("interrupted, with this computer already joined"))
+			}
+			if err != nil {
 				fmt.Fprintln(out, "kamar:", err)
 			}
+			stop()
 			if exe, err := os.Executable(); err == nil {
 				dir := filepath.Dir(exe)
 				if !slices.Contains(filepath.SplitList(os.Getenv("PATH")), dir) {
 					fmt.Fprintf(out, "kamar: %s is not in your PATH; to run kamar yourself, add it, such as with\n  echo 'export PATH=\"%s:$PATH\"' >> ~/.zprofile\n", dir, dir)
 				}
 			}
+			startWorker(cmd.Context(), out)
 			return nil
 		},
 	}

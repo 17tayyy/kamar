@@ -25,8 +25,7 @@ import (
 // the setting as it changes, and stops it as Ctrl-C would, when kamar worker stops or updates itself.
 type remoteControl struct {
 	say func(string)
-	// account, when set, is the folder of the Claude account it runs with, that of the conversations; empty for the one
-	// kamar worker runs with.
+	// account, when set, is the folder of the Claude account it runs with, empty for the one kamar worker runs with.
 	account func() (string, error)
 	// heard, when set, closes once kamar's Settings said which that is: it waits for it a little before it starts, and
 	// then goes by what they said the last time.
@@ -316,7 +315,7 @@ func newWorkerRemoteControlCmd() *cobra.Command {
 			if claudeCommand() == "" {
 				fmt.Fprintln(cmd.OutOrStdout(), "Claude Code's command is not on this computer, and Remote Control needs it: install it with\n  curl -fsSL https://claude.ai/install.sh | bash")
 			}
-			said, err := keepWorkerRunning()
+			said, err := keepWorkerRunning(cmd.Context())
 			if err != nil {
 				return fmt.Errorf("having kamar worker run at login: %w", err)
 			}

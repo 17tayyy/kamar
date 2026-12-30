@@ -16,10 +16,10 @@ import (
 
 // notForTheFactory are the fields of a task the factory does not take from TaskOf: what the queue, the store and the apps
 // do with it, Reply and Report, which Exec's run gives the factory itself as the round it goes on from, and OwnGates, which
-// says in its GatesNow which gates it passes.
+// says in its GatesNow which gates it passes, and Reviews, whose pull request Exec's job gives it.
 var notForTheFactory = []string{"WantsPR", "State", "Report", "PRNumber", "PRURL", "Error", "Created", "Started", "Finished", "StopAsked",
 	"Proposal", "Placed", "Next", "Moving", "Worker", "Lease", "Reply", "Publishing", "FirstStarted", "Worked", "IssueRead", "Stopped",
-	"Start", "After", "Position", "Demoted", "Schedule", "Guard", "Chat", "OwnGates", "Outline", "Handed"}
+	"Start", "After", "Position", "Demoted", "Schedule", "Guard", "Chat", "OwnGates", "Outline", "Handed", "Reviews"}
 
 // A field added to store.Task has to be put in TaskOf or in notForTheFactory.
 func TestEachFieldOfATaskReachesTheFactory(t *testing.T) {

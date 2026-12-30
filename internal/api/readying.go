@@ -105,13 +105,17 @@ func (s *Server) readied(ctx context.Context, t store.Task, wait time.Duration) 
 	t.Text = ct.Task.Text
 	ct.Task = t
 	// Its secrets as they are now: one given hosts since it was readied goes apart, for no agent to get its value.
-	ct.Secrets, ct.Hosted = s.runSecrets(t.Source)
+	ct.Secrets, ct.Hosted = nil, nil
+	if t.Reviews == "" {
+		// The code of a pull request someone else opened runs with none of them.
+		ct.Secrets, ct.Hosted = s.runSecrets(t.Source)
+	}
 	return ct, true
 }
 
 // askedOf is what of a task what its agents read is made from: once it changed, the task is readied anew.
 func askedOf(t store.Task) string {
-	asked, _ := json.Marshal([]any{t.Source, t.Base, t.Text, t.Issue, t.IssueRead, t.Plan, t.Reply, t.Gates, t.ReportOnly, t.Chat})
+	asked, _ := json.Marshal([]any{t.Source, t.Base, t.Text, t.Issue, t.IssueRead, t.Plan, t.Reply, t.Gates, t.ReportOnly, t.Chat, t.OwnIssue, t.Files})
 	return string(asked)
 }
 
@@ -156,6 +160,9 @@ func (s *Server) getReady(ctx context.Context, t store.Task) ClaimedTask {
 	}
 	if s.PreferencesFor != nil && ct.Learn {
 		ct.Preferences = s.PreferencesFor(ctx, t)
+	}
+	if s.NoteWordsFor != nil && ct.Learn {
+		ct.NoteWords = s.NoteWordsFor(ctx, t)
 	}
 	if s.DecisionsFor != nil {
 		ct.Decisions = s.DecisionsFor(ctx, t)

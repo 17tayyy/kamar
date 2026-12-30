@@ -16,16 +16,17 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/disk"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
-// TestMain lets a test's agent run this test binary as kamar, for the hooks kamar gives it, and the test of an update
-// run it as the kamar that watches the new one and as the new one. The tests run with a home folder of their own: kamar
+// TestMain lets a test's agent run this test binary as kamar, for the hooks kamar gives it, the test of an update run it
+// as the kamar that watches the new one and as the new one, and that of a computer that joins as the kamar it gets. The tests run with a home folder of their own: kamar
 // serve looks there for the Claude accounts of the computer, and those of whoever runs the tests are none of theirs.
 func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && slices.Contains([]string{"hook", "note", "watch-update", "serve"}, os.Args[1]) {
+	if len(os.Args) > 1 && slices.Contains([]string{"hook", "note", "watch-update", "serve", "worker"}, os.Args[1]) {
 		release = cmp.Or(os.Getenv("KAMAR_TEST_RELEASE"), release)
 		cmd := newRootCmd()
 		cmd.SetArgs(os.Args[1:])
@@ -53,6 +54,13 @@ func TestMain(m *testing.M) {
 	os.Unsetenv("CLAUDE_CONFIG_DIR")
 	// The agent of a kamar task that works on kamar has it set, and it quiets the hooks the tests run.
 	os.Unsetenv(agent.InFactory)
+	// A kamar serve of a test on a computer with little room left would clean the user's own build cache.
+	roomy := filepath.Join(home, "disk")
+	if err := os.WriteFile(roomy, []byte("500G 300G\n"), 0o600); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	os.Setenv(disk.FileEnv, roomy)
 	code := m.Run()
 	os.RemoveAll(home)
 	os.Exit(code)

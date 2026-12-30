@@ -40,23 +40,12 @@ export function clock(since?: string): string {
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
 }
 
-// lasted says how long something took, in words: 42 s, 6 min, 1 h 20 min.
-export function lasted(from?: string, to?: string): string {
-  if (!from || !to) return "";
-  return took(Math.round((new Date(to).getTime() - new Date(from).getTime()) / 1000));
-}
-
 // took says a number of seconds in words, as lasted does.
 export function took(seconds: number): string {
   const s = Math.max(0, Math.round(seconds));
   if (s < 60) return `${s} s`;
-  if (s < 3600) return `${Math.round(s / 60)} min`;
-  return `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
-}
-
-// hoursSince is how many hours ago a time was.
-export function hoursSince(when?: string): number {
-  return when ? (Date.now() - new Date(when).getTime()) / 3600000 : 0;
+  const m = Math.round(s / 60);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
 // say says a reason by its code, in the apps' language, with what is particular to the task after it.
@@ -69,6 +58,17 @@ function say(code: string, args: Record<string, string>): string {
 export function whyText(why?: string): string {
   return reasonsOf(why)
     .map((r) => (r.code ? say(r.code, r.args) : r.args.what))
+    .join("; ");
+}
+
+// What follows these is the names of the checks, and not the error of a program.
+const named = ["gates", "gatesUnchanged"];
+
+// whyWords is whyText with only what kamar says in the apps' language: neither a reason it did not write nor the error
+// that follows one of its own, which come as they were. Empty when nothing is left.
+export function whyWords(why?: string): string {
+  return reasonsOf(why)
+    .flatMap(({ code, args: { what, ...args } }) => (code ? say(code, named.includes(code) && what ? { ...args, what } : args) : []))
     .join("; ");
 }
 
@@ -122,19 +122,11 @@ export function short(when?: string): string {
 }
 
 const dollars = new Intl.NumberFormat(locale, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const compact = new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 });
 
 // usd says an estimated cost in dollars, or a dash when it is unknown.
 export function usd(n?: number): string {
   return n === undefined ? "–" : dollars.format(n);
 }
 
-// tokenCount says a number of tokens in short, as 1.2M.
-export function tokenCount(n: number): string {
-  return compact.format(n);
-}
-
-// pct says a rate as a percentage, or a dash without one.
-export function pct(r?: number): string {
-  return r === undefined ? "–" : `${Math.round(r * 100)} %`;
-}
+// severitySays is how much a finding of a reviewer matters, in words; one that is not known, as it comes.
+export const severitySays = (severity: string): string => (severity === "blocker" || severity === "major" || severity === "minor" ? t(`severity.${severity}`) : severity);

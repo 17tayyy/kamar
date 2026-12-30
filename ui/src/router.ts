@@ -1,5 +1,7 @@
 import { useSyncExternalStore, type MouseEvent } from "react";
-import { brainMoved, brainPath } from "./work/notes";
+import { moved } from "./data/addresses";
+
+export { moved };
 
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((l) => l());
@@ -11,52 +13,33 @@ export function path(): string {
 }
 
 // own are the addresses this app has a page for; the others are of no page of kamar's, such as what its API serves.
-const own = [
-  /^\/$/,
-  /^\/(tasks|pulls|pages|review|schedules|guards|settings|chat)$/,
-  /^\/(tasks|chat|pages)\/[^/]+$/,
-  /^\/pulls\/[^/]+\/[^/]+\/\d+$/,
-  /^\/settings\/[^/]+$/,
-  /^\/settings\/repos\/[^/]+(\/(general|agents|quality|secrets|deploy))?$/,
-];
-
-// The addresses of kamar's first web whose page has another one here, as links of kamar's server and old ones still use them.
-const pagesMoved: Record<string, string> = {
-  "/metrics": "/settings/performance",
-  "/agents": "/settings/agents",
-  "/settings/keys": "/settings/github",
-  "/settings/review": "/settings/inbox",
-  "/settings/routines": "/schedules",
-};
-
-// moved is where an address opens here.
-export function moved(to: string): string {
-  const [, page, search = "", hash = ""] = /^([^?#]*)(?:\?([^#]*))?(#.*)?$/.exec(to) || ["", to];
-  if (page === "/memory" || page.startsWith("/memory/")) return brainMoved(page, search);
-  if (page === brainPath) return to;
-  if (page === "/releases" || page.startsWith("/releases/")) return "/pulls";
-  const q = new URLSearchParams(search);
-  if (page === "/tasks" && q.get("tab") === "schedules") {
-    const guard = q.get("guard");
-    const schedule = q.get("schedule");
-    return guard ? "/guards?open=" + encodeURIComponent(guard) : "/schedules" + (schedule ? "?open=" + encodeURIComponent(schedule) : "");
-  }
-  return pagesMoved[page] ? pagesMoved[page] + (search && "?" + search) + hash : to;
-}
+const own = [/^\/$/, /^\/(board|tasks|pulls|schedules|guards|brain)$/, /^\/(tasks|pages)\/[^/]+$/, /^\/pulls\/[^/]+\/[^/]+\/\d+$/, /^\/settings\/[^/]+$/];
 
 function inApp(to: string): boolean {
   const page = to.split("#")[0].split("?")[0];
   return own.some((o) => o.test(page));
 }
 
-// navigate opens a page of the app, in the place of the one open when replace says so, for Back not to lead there.
-export function navigate(address: string, replace = false) {
+// navigate opens a page of the app, in the place of the one open when replace says so, for Back not to lead there. The
+// state is what the browser keeps with the page.
+export function navigate(address: string, replace = false, state: unknown = null) {
   const to = moved(address);
   if (!inApp(to)) return location.assign(to);
   if (to === path() + location.search + location.hash) return;
-  if (replace) history.replaceState(null, "", to);
-  else history.pushState(null, "", to);
+  if (replace) history.replaceState(state, "", to);
+  else history.pushState(state, "", to);
   notify();
+}
+
+// ownAddress is a path as an address of this kamar, and nothing when it leads to another site.
+export function ownAddress(to: unknown): string | undefined {
+  if (typeof to !== "string" || !to.startsWith("/")) return undefined;
+  try {
+    const url = new URL(to, location.origin);
+    return url.origin === location.origin ? url.pathname + url.search + url.hash : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function query(name: string): string {
@@ -75,6 +58,11 @@ export function usePath(): string {
 // useAddress is the path with what follows it, such as the tab that is open.
 export function useAddress(): string {
   return useSyncExternalStore(watch, () => path() + location.search);
+}
+
+// useQuery is one of the values of the address's query, and wakes only those it changes for.
+export function useQuery(name: string): string {
+  return useSyncExternalStore(watch, () => query(name));
 }
 
 // useHash is what the address points at within its page.

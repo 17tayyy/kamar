@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -38,4 +39,19 @@ func (c Client) Releases(ctx context.Context, r Repo) ([]Release, error) {
 		return nil, fmt.Errorf("github: listing the releases of %s: %d %s", r, status, strings.TrimSpace(body))
 	}
 	return out, nil
+}
+
+// ReleaseAt is the release of r at tag, published, and whether there is one.
+func (c Client) ReleaseAt(ctx context.Context, r Repo, tag string) (Release, bool, error) {
+	var out Release
+	status, body, err := c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/releases/tags/%s", r, url.PathEscape(tag)), nil, &out)
+	switch {
+	case err != nil:
+		return out, false, err
+	case status == http.StatusNotFound:
+		return out, false, nil
+	case status != http.StatusOK:
+		return out, false, fmt.Errorf("github: reading the release %s of %s: %d %s", tag, r, status, strings.TrimSpace(body))
+	}
+	return out, true, nil
 }

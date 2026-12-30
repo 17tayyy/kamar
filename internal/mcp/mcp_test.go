@@ -50,6 +50,23 @@ func serve(t *testing.T, s *Server, lines ...string) []answer {
 	return answers
 }
 
+func TestModernListsSayHowLongTheyCanBeCached(t *testing.T) {
+	s, _ := world(t)
+	for _, method := range []string{"server/discover", "tools/list"} {
+		got := serve(t, s, fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":%q,"params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`, method))
+		var r struct {
+			TTL   *int   `json:"ttlMs"`
+			Scope string `json:"cacheScope"`
+		}
+		if err := json.Unmarshal(got[0].Result, &r); err != nil {
+			t.Fatal(err)
+		}
+		if r.TTL == nil || *r.TTL != 0 || r.Scope != "private" {
+			t.Errorf("%s: ttlMs %v, cacheScope %q", method, r.TTL, r.Scope)
+		}
+	}
+}
+
 // call runs a tool and returns its text and whether it failed.
 func call(t *testing.T, s *Server, name, args string) (string, bool) {
 	t.Helper()
@@ -283,6 +300,49 @@ func TestQueueingWorkOnlyForKamarsRepositories(t *testing.T) {
 	}
 }
 
+func TestAddTaskOfReportMakesATaskWithNoGatesNorPullRequest(t *testing.T) {
+	s, _ := world(t)
+	for _, c := range []struct{ more, note string }{
+		{`"start":true`, "serve runs it"},
+		{`"start_mode":"auto"`, "starts on its own"},
+		{`"pr":false`, "waits in the backlog"},
+	} {
+		var added struct {
+			ID, Note   string
+			ReportOnly bool `json:"report_only"`
+		}
+		callOK(t, s, "add_task", `{"repo":"api","task":"Compare the two pagers","report":true,`+c.more+`}`, &added)
+		task, err := s.Store.Get(added.ID)
+		if err != nil || !task.ReportOnly || task.WantsPR || len(task.Gates) != 0 || task.Text != "Compare the two pagers" {
+			t.Errorf("with %s the task is %+v, %v", c.more, task, err)
+		}
+		if !added.ReportOnly || !strings.Contains(added.Note, "ends with its agent's report") || !strings.Contains(added.Note, c.note) {
+			t.Errorf("with %s add_task says %+v", c.more, added)
+		}
+	}
+	before, _ := s.Store.List(100)
+	for more, want := range map[string]string{
+		`"pr":true`:            "a report opens no pull request",
+		`"issue":"ENG-1"`:      "name ENG-1 in the task's text",
+		`"issue":"acme/api#7"`: "a report does not carry out an issue",
+	} {
+		if text, failed := call(t, s, "add_task", `{"repo":"api","task":"Compare them","report":true,`+more+`}`); !failed || !strings.Contains(text, want) {
+			t.Errorf("a report with %s: %q, want %q", more, text, want)
+		}
+	}
+	if after, _ := s.Store.List(100); len(after) != len(before) {
+		t.Errorf("a report that was refused left a task: %d, then %d", len(before), len(after))
+	}
+	var plain struct {
+		ID, Note   string
+		ReportOnly bool `json:"report_only"`
+	}
+	callOK(t, s, "add_task", `{"repo":"api","task":"Review this and tell me"}`, &plain)
+	if task, _ := s.Store.Get(plain.ID); task.ReportOnly || !task.WantsPR || len(task.Gates) != 1 || plain.ReportOnly || strings.Contains(plain.Note, "report") {
+		t.Errorf("a task that says nothing of a report = %+v, %+v", task, plain)
+	}
+}
+
 // Without GitHub there is nowhere to open a pull request: a task that does not say wants none, and one that asks for
 // it keeps what it asked.
 func TestATaskWantsNoPullRequestWithoutGitHub(t *testing.T) {
@@ -347,7 +407,7 @@ func TestCancellingATaskThatWaitsForAPerson(t *testing.T) {
 	for _, state := range []store.State{store.NeedsHuman, store.Waiting} {
 		task, _ := s.Store.Add(store.Task{Source: src, Text: "Make it " + string(state)})
 		s.Store.Start(task.ID)
-		d, _ := json.Marshal(factory.ReviewerStop(4, "A reviewer found these problems:\n- [major] a.go:1: x\n"))
+		d, _ := json.Marshal(factory.ReviewerStop(4, "A reviewer found these problems:\n- [major] a.go:1: x\n", false))
 		report := `{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"NeedsHuman":true,"Why":"the reviewer still finds problems after 4 rounds","Decision":` + string(d) + `}`
 		if err := s.Store.Finish(task.ID, state, json.RawMessage(report), ""); err != nil {
 			t.Fatal(err)
@@ -535,6 +595,25 @@ func TestWhatHappenedSinceATime(t *testing.T) {
 	callOK(t, s, "what_happened", `{"since":"7d","repo":"web"}`, &other)
 	if len(other.Ended) != 0 || len(other.Pulls) != 0 || other.Waiting.Open != 0 || len(other.Running) != 0 {
 		t.Errorf("another repository: %+v", other)
+	}
+	// A repository taken out of kamar's configuration keeps what happened in it, but nothing of it waits.
+	gone := time.Now().UTC().Truncate(time.Second)
+	for _, p := range []github.Pull{{Number: 35, Title: "Left open", Author: "ann", State: "open", Created: gone},
+		{Number: 34, Title: "Merged before it left", Author: "ann", State: "closed", Merged: &gone, Created: gone}} {
+		if err := s.Store.SavePull(store.Pull{Repo: "acme/gone", Pull: p, Files: []github.File{{Path: "webhooks.go"}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var without happenedView
+	callOK(t, s, "what_happened", `{"since":"2h","whole":true}`, &without)
+	var listed []string
+	for _, p := range slices.Concat(without.Pulls, without.Waiting.Longest) {
+		if strings.HasPrefix(p.Pull, "acme/gone#") {
+			listed = append(listed, p.Pull)
+		}
+	}
+	if !slices.Equal(listed, []string{"acme/gone#34"}) || without.Waiting.Open != 2 || without.Waiting.Overlapping != 2 {
+		t.Errorf("with a repository out of the configuration: listed %v, waiting %+v", listed, without.Waiting)
 	}
 	if text, failed := call(t, s, "what_happened", `{"since":"yesterday"}`); !failed || !strings.Contains(text, "24h or 7d") {
 		t.Errorf("a time it cannot read: %s", text)
@@ -904,5 +983,53 @@ func TestAnsweringARunningTaskTellsItsAgentWithoutStoppingIt(t *testing.T) {
 	}
 	if text, failed := call(t, s, "answer_task", `{"id":"`+ids["queued"]+`","answer":"Hurry."}`); !failed || !strings.Contains(text, "queued") {
 		t.Errorf("answering a queued task = %s", text)
+	}
+}
+
+func TestAPullRequestThatWaitsForItsTurnSaysBehindWhichOne(t *testing.T) {
+	s, ids := world(t)
+	want := watch.Waiting{Base: "main", Behind: 6, Turn: 5, Computer: "desk"}
+	seven, err := s.Store.GetPull("acme/api", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seven.Pull.Base = "main"
+	s.Store.SavePull(seven)
+	said := func() (task, pull, listed, newest *watch.Waiting, all []turnLine) {
+		var tv taskView
+		var pv pullView
+		var pulls []pullLine
+		var st statusView
+		callOK(t, s, "get_task", `{"id":"`+ids["done"]+`"}`, &tv)
+		callOK(t, s, "get_pull", `{"repo":"acme/api","number":7}`, &pv)
+		callOK(t, s, "list_pulls", `{"repo":"acme/api"}`, &pulls)
+		callOK(t, s, "status", `{}`, &st)
+		for _, p := range pulls {
+			if p.Pull == "acme/api#7" {
+				listed = p.WaitsTurn
+			}
+		}
+		for _, p := range st.Pending.Newest {
+			if p.Pull == "acme/api#7" {
+				newest = p.WaitsTurn
+			}
+		}
+		if len(st.Waiting) != 0 {
+			t.Errorf("the task waits for the user: %+v", st.Waiting)
+		}
+		return tv.WaitsTurn, pv.WaitsTurn, listed, newest, st.Pending.WaitingTurn
+	}
+	if task, pull, listed, newest, all := said(); task != nil || pull != nil || listed != nil || newest != nil || len(all) != 0 {
+		t.Errorf("one that waits for no turn: %v %v %v %v %v", task, pull, listed, newest, all)
+	}
+	s.Store.SetFlag(watch.BaseWait("acme/api", 7), `{"base":"main","behind":6,"turn":5,"computer":"desk","head":"h7","tip":"b"}`)
+	task, pull, listed, newest, all := said()
+	for where, got := range map[string]*watch.Waiting{"get_task": task, "get_pull": pull, "list_pulls": listed, "status": newest} {
+		if got == nil || *got != want {
+			t.Errorf("%s says %+v", where, got)
+		}
+	}
+	if len(all) != 1 || all[0] != (turnLine{Pull: "acme/api#7", Task: ids["done"], Waiting: want}) {
+		t.Errorf("status says of all of them %+v", all)
 	}
 }

@@ -127,6 +127,29 @@ func TestARoundThatChangesNothingForTheReviewerGoesToTheUserWithRoundsLeft(t *te
 	}
 }
 
+func TestAQuestionWrittenWrongDoesNotHideThatTheFixChangedNothing(t *testing.T) {
+	for name, tc := range map[string]struct {
+		// lines is how many the agent writes in work.txt, one each time it runs.
+		lines  int
+		judged bool
+	}{"changed nothing": {1, false}, "changed the code before it asked": {2, true}} {
+		t.Run(name, func(t *testing.T) {
+			fk := newFake(t)
+			fk.set(t, "implementer", `[ "$(cat work.txt 2>/dev/null | wc -l)" -ge `+strconv.Itoa(tc.lines)+` ] || { echo one >> work.txt && git add work.txt && git commit --quiet -m work; }`)
+			fk.set(t, "verdict-1", "major")
+			fk.set(t, "says-3", says("QUESTION FOR THE USER\n"+`{"question": "Which?", "options": [{"label": "A"}], "recommended": 1}`))
+			fk.set(t, "says-4", says("The finding is wrong."))
+			r, err := roundsOf(t, fk, 5).Run(context.Background(), Task{Source: source(t), Text: "Add work.txt"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(r.Rounds) != 3 || !r.Rounds[1].Unread || r.Rounds[2].Unread || (r.Rounds[2].Review != nil) != tc.judged || r.NeedsHuman == tc.judged {
+				t.Errorf("needs a person: %v, %s; rounds %+v", r.NeedsHuman, r.Why, r.Rounds)
+			}
+		})
+	}
+}
+
 func TestARoundThatChangesNothingForTheGatesGoesToTheUserWithRoundsLeft(t *testing.T) {
 	fk := newFake(t)
 	fk.set(t, "implementer", firstRoundOnly)

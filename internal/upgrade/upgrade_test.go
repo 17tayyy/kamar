@@ -91,6 +91,15 @@ func (g *fakeGitHub) serve(w http.ResponseWriter, r *http.Request) {
 			releases = []github.Release{}
 		}
 		json.NewEncoder(w).Encode(releases)
+	case strings.HasPrefix(p, "/repos/17tayyy/kamar/releases/tags/"):
+		i := slices.IndexFunc(g.releases, func(r github.Release) bool {
+			return r.Tag == strings.TrimPrefix(p, "/repos/17tayyy/kamar/releases/tags/")
+		})
+		if i < 0 {
+			http.NotFound(w, r)
+			return
+		}
+		json.NewEncoder(w).Encode(g.releases[i])
 	case strings.HasPrefix(p, "/repos/17tayyy/kamar/releases/assets/"):
 		if r.Header.Get("Accept") != "application/octet-stream" {
 			http.Error(w, "the file of a release comes with Accept: application/octet-stream", http.StatusUnsupportedMediaType)
@@ -949,7 +958,7 @@ func TestHoldsTheServerOnlyUpToItsLongestHold(t *testing.T) {
 	}
 	r.clock.add(time.Millisecond)
 	waitFor(t, "the log to say the server goes on past the longest hold", func() bool {
-		return strings.Contains(r.saidAll(), "kamar's server still runs 1 merge, 1 task after holding it for 150ms: it goes on starting tasks and conversations")
+		return strings.Contains(r.saidAll(), "kamar's server still runs 1 merge, 1 task after holding it for 150ms: it goes on starting tasks")
 	})
 	if _, _, events := r.q.state(); !slices.Contains(events, "released") {
 		t.Fatalf("the server is not let go past the longest hold: %v", events)

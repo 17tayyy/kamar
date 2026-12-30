@@ -29,10 +29,10 @@ var listCalls = []string{
 	"list_tasks {}", `list_tasks {"limit":200}`, `list_tasks {"state":"active"}`, `list_tasks {"state":"ended","limit":200}`,
 	`list_tasks {"q":"number 1"}`, `what_happened {"since":"7d"}`,
 	"/api/status", "/api/tasks", "/api/tasks?limit=200", "/api/tasks?state=active", "/api/tasks?state=ended&limit=200", "/api/tasks?q=number+1",
-	"/api/happened?since=7d", "/api/chats/c1/tasks", "/api/machines", "/api/settings", "/api/autostart", "/api/runs", "/api/schedules",
+	"/api/happened?since=7d", "/api/machines", "/api/settings", "/api/autostart", "/api/runs", "/api/schedules",
 	"/api/schedules/5c4ed01e", "/api/guards", "/api/guards/90a4d001", "/api/proposals", "/api/suggestions", "/api/decisions", "/api/pulls/acme/api/7/decisions",
 	"list_pages {}", "/api/pages", "/api/pages?task=00000006", `list_pulls {"state":"all"}`, "/api/pulls", "/api/pulls/acme/api/8", "/api/releases",
-	"/api/wong/library", "/api/wong/note?path=projects/acme/pager.md", "/api/brain/utility", "/api/chats", "/api/machines/places",
+	"/api/wong/library", "/api/wong/note?path=projects/acme/pager.md", "/api/brain/utility", "/api/machines/places",
 }
 
 // listSource is the repository of the tasks of the lists, which kamar knows by its name on GitHub, acme/api.

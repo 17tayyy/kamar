@@ -39,7 +39,8 @@ func TestATaskBackToManualIsToldAndShown(t *testing.T) {
 	}
 	k.s.lookForNews(context.Background())
 	got := ps.take()
-	if len(got) != 1 || got[0].Title != "Vuelve a manual · Use the pager" || !strings.Contains(got[0].Body, first.ID+", que iba antes, acabó cancelada") || got[0].URL != "/tasks/"+second.ID {
+	if len(got) != 1 || got[0].Title != "Vuelve a manual · api" ||
+		got[0].Body != "Use the pager\n«Rename the pager», que iba antes, acabó cancelado: espera a que lo arranques" || got[0].URL != "/tasks/"+second.ID {
 		t.Fatalf("the task back to manual reached the device as %+v", got)
 	}
 	if code, body := k.do("GET", "/api/status", ""); code != 200 || !strings.Contains(body, `"demoted":[{"id":"`+second.ID+`"`) {
@@ -62,5 +63,22 @@ func TestTheFactorySwitchIsASetting(t *testing.T) {
 	}
 	if code, body := k.do("POST", "/api/settings", `{"autostart":{"on":true,"fallback":"nowhere"}}`); code != 400 {
 		t.Fatalf("a fallback kamar does not know: %d %s", code, body)
+	}
+}
+
+func TestAQueuedTaskIsPutBackInTheBacklog(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Use the pager"})
+	if code, body := k.do("POST", "/api/tasks/"+task.ID+"/unqueue", "{}"); code != 200 || !strings.Contains(body, `"state":"backlog"`) || !strings.Contains(body, `"start":"manual"`) {
+		t.Fatalf("putting it back: %d %s", code, body)
+	}
+	k.s.Store.Begin(task.ID, "")
+	k.s.Store.Start(task.ID)
+	if code, body := k.do("POST", "/api/tasks/"+task.ID+"/unqueue", "{}"); code != 409 || !strings.Contains(body, "has already started: to stop it, cancel it") {
+		t.Fatalf("one that runs: %d %s", code, body)
+	}
+	if code, body := k.do("POST", "/api/tasks/nope/unqueue", "{}"); code != 404 {
+		t.Fatalf("no task: %d %s", code, body)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,7 +23,7 @@ var guardProps = map[string]any{
 	"repos": list("The repositories it looks at, as owner/name; none for every repository of kamar's. An errors guard takes one, " +
 		"the repository the tasks of its errors work on, whose secrets hold the tracker's token."),
 	"start": enum("What it does: auto makes a task that starts as an automatic task of the backlog does; ask makes one that waits for the "+
-		"user's OK in the Inbox; notify only tells, in the Inbox and by push. A ci guard runs the failed jobs again once before it makes a task, "+
+		"user's OK on the board; notify only tells, by push. A ci guard runs the failed jobs again once before it makes a task, "+
 		"unless it only tells. A stale_pulls guard only tells.", "auto", "ask", "notify"),
 	"cap": integer(fmt.Sprintf("The most tasks it makes a day in each repository, from 1 to %d; past it, a ci guard tells with no task, and an errors "+
 		"guard keeps what comes for when the cap allows. Default 1 for ci and 3 for errors.", store.MaxGuardCap)),
@@ -66,7 +67,7 @@ func init() {
 			Description: "Have kamar act on its own when something happens: the CI of main going red (it runs the failed jobs again once, " +
 				"and makes the task to fix it if they fail again), an error in an error tracker that is new, came back after it was resolved, or bursts (a task that investigates it without changing anything and ends with its report and a decision on what kamar does with it; " +
 				"new errors first seen within minutes of each other are one incident, which one task investigates), " +
-				"or someone else's pull request sitting idle (a notice in the Inbox with kamar's brief). Each goes off once for the same thing. Only when the user asks.",
+				"or someone else's pull request sitting idle (a notice with kamar's brief). Each goes off once for the same thing. Only when the user asks.",
 			InputSchema: object([]string{"name", "kind"}, guardProps),
 			Annotations: writes,
 			run:         addGuard,
@@ -319,7 +320,10 @@ func (s *Server) applyGuard(ctx context.Context, g *store.Guard, a guardArgs) er
 		g.Start = start
 	}
 	if a.Cap != nil {
-		g.Cap = *a.Cap
+		// Said as 0 it is no cap, and not the usual one, as one that is not said.
+		if g.Cap = *a.Cap; g.Cap == 0 && g.Kind != store.GuardStale {
+			g.Cap = -1
+		}
 	}
 	if a.Machine != nil {
 		m := strings.TrimSpace(*a.Machine)
@@ -348,7 +352,9 @@ func (s *Server) applyGuard(ctx context.Context, g *store.Guard, a guardArgs) er
 		}
 	}
 	if a.Days != nil {
-		g.Days = *a.Days
+		if g.Days = *a.Days; g.Days == 0 && g.Kind == store.GuardStale {
+			g.Days = -1
+		}
 	}
 	if a.On != nil {
 		g.On = *a.On
@@ -384,17 +390,36 @@ func editGuard(ctx context.Context, s *Server, args json.RawMessage) (any, error
 	if err != nil {
 		return nil, err
 	}
-	if err := s.applyGuard(ctx, &g, a); err != nil {
+	// As in editSchedule, looked up before.
+	seen := g
+	if err := s.applyGuard(ctx, &seen, a); err != nil {
 		return nil, err
 	}
-	if err := s.Store.UpdateGuard(g); err != nil {
+	again := false
+	g, err = s.Store.ChangeGuard(g.ID, func(g *store.Guard) error {
+		was := *g
+		if err := s.applyGuard(ctx, g, a); err != nil {
+			return err
+		}
+		again = g.Source != was.Source || g.On != was.On || !sameRepos(g.Repos, was.Repos)
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
-	// A change may be what the guard needed: it looks again.
-	if _, err := s.Store.ClearAlert(guard.AlertKey(g.ID)); err != nil {
-		return nil, err
+	// Another tracker or other repositories may be what it needed, and one turned on is asked to look: only then it does.
+	if again {
+		if _, err := s.Store.ClearAlert(guard.AlertKey(g.ID)); err != nil {
+			return nil, err
+		}
 	}
 	return s.guardView(ctx, g, 1)
+}
+
+// sameRepos says whether a guard looks at the same repositories, in whatever order they are said.
+func sameRepos(a, b []string) bool {
+	return !slices.ContainsFunc(a, func(r string) bool { return !slices.Contains(b, r) }) &&
+		!slices.ContainsFunc(b, func(r string) bool { return !slices.Contains(a, r) })
 }
 
 func switchGuard(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
@@ -431,7 +456,7 @@ func deleteGuard(ctx context.Context, s *Server, args json.RawMessage) (any, err
 	return map[string]any{"id": g.ID, "removed": true}, nil
 }
 
-// guardNotice is a time a guard went off in the last week, as the Inbox tells it.
+// guardNotice is a time a guard went off in the last week, as the user is told of it.
 type guardNotice struct {
 	guardRunView
 	Guard string `json:"guard"`
@@ -476,6 +501,9 @@ func retryAlert(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 	was, err := s.Store.AlertOf(a.Key)
 	if err != nil {
 		return nil, err
+	}
+	if was == nil && strings.HasPrefix(a.Key, store.AlertNoRoom+":") {
+		return nil, errors.New("nothing to try again: the alert goes on its own once there is room on the disk")
 	}
 	if was == nil {
 		return nil, fmt.Errorf("no alert %q: what it named runs already", a.Key)

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,13 +50,39 @@ func TestASessionGetsItsRepositorysSecretsInItsShellOnly(t *testing.T) {
 	}
 }
 
+func TestOnlyClaudeCodeSessionsGetKamarOnTheirPATH(t *testing.T) {
+	workerHome(t)
+	exe, err := programPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for agent, want := range map[string]string{"claude": filepath.Dir(exe), "codex": ""} {
+		envFile := filepath.Join(t.TempDir(), "hook-0.sh")
+		t.Setenv("CLAUDE_ENV_FILE", envFile)
+		cmd := newRootCmd()
+		cmd.SetArgs([]string{"hook", "session-start", "--agent", agent, "--brain", t.TempDir()})
+		cmd.SetIn(strings.NewReader(`{"hook_event_name":"SessionStart","session_id":"s1","cwd":"/"}`))
+		cmd.SetOut(io.Discard)
+		if err := cmd.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		if line, _ := os.ReadFile(envFile); want == "" && len(line) > 0 || !strings.Contains(string(line), want) {
+			t.Errorf("a session of %s has %q in its environment", agent, line)
+		}
+	}
+}
+
 func TestASessionAboveTheRepositoriesHearsOfEachAndToWorkInAWorktree(t *testing.T) {
 	said := describeRepos("/code", []folderRepo{
 		{Folder: "api", Info: remote.SessionRepo{Repo: "acme/api", Setup: "uv sync", Gates: []string{"test= pytest"},
 			Secrets: map[string]string{"STRIPE_KEY": "sk_live_1"}}},
 		{Folder: "kamar", Info: remote.SessionRepo{Repo: "me/kamar", Gates: []string{"go test ./..."}}},
 	})
-	for _, want := range []string{"- api: acme/api", "- kamar: me/kamar", "worktree add .claude/worktrees/", "api: a new worktree is readied with `uv sync`",
+	exe, err := programPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`eval "$('` + exe + `' secrets env <folder>)"`, "- api: acme/api", "- kamar: me/kamar", "worktree add .claude/worktrees/", "api: a new worktree is readied with `uv sync`",
 		"  - test: `pytest`", "  - `go test ./...`", "(api: STRIPE_KEY)", `secrets env <folder>`} {
 		if !strings.Contains(said, want) {
 			t.Errorf("the session hears %q, without %q", said, want)

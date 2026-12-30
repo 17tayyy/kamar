@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -18,6 +17,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/repos"
 	"github.com/17tayyy/kamar/internal/settings"
@@ -75,6 +75,8 @@ type projectView struct {
 	Name   string   `json:"name"`
 	Author string   `json:"author"`
 	Repos  []string `json:"repos"`
+	// ReviewsOf are the people, by their GitHub logins, whose pull requests kamar reviews in its repositories.
+	ReviewsOf []string `json:"reviews_of"`
 }
 
 type settingsView struct {
@@ -112,7 +114,8 @@ func (s *Server) settingsNow(ctx context.Context) settingsView {
 	v.Notify.Ready = s.PushKeys != nil
 	v.Projects = []projectView{}
 	for _, name := range c.ProjectNames() {
-		pv := projectView{Name: name, Author: c.ProjectNamed(name).Author, Repos: []string{}}
+		p := c.ProjectNamed(name)
+		pv := projectView{Name: name, Author: p.Author, Repos: []string{}, ReviewsOf: append([]string{}, p.ReviewsOf...)}
 		for _, r := range c.ReposOf(name) {
 			pv.Repos = append(pv.Repos, repo.Name(r.Source))
 		}
@@ -249,25 +252,32 @@ func describe(ctx context.Context, r config.Repo, data string) repoSetting {
 // shown writes a path in the home folder from ~/.
 func shown(path string) string { return repos.Shown(path) }
 
-func (s *Server) keyNow(ctx context.Context, name string, k Key) keyView {
+// readKeyFile reads a key from its file, with a stamp that changes when the file does; a view says why it could not.
+func readKeyFile(k Key) (key, stamp string, not *keyView) {
 	path, err := k.File()
 	if err != nil {
-		return keyView{State: "broken", Problem: err.Error()}
+		return "", "", &keyView{State: "broken", Problem: err.Error()}
 	}
 	info, err := os.Stat(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return keyView{State: "missing"}
+		return "", "", &keyView{State: "missing"}
 	case err != nil:
-		return keyView{State: "broken", Problem: err.Error()}
+		return "", "", &keyView{State: "broken", Problem: err.Error()}
 	case info.Mode().Perm()&0o077 != 0:
-		return keyView{State: "open", Problem: fmt.Sprintf("%s can be read by others: chmod 600 %s", shown(path), shown(path))}
+		return "", "", &keyView{State: "open", Problem: fmt.Sprintf("%s can be read by others: chmod 600 %s", shown(path), shown(path))}
 	}
-	key, err := config.ReadSecret(path, "")
-	if err != nil {
-		return keyView{State: "broken", Problem: err.Error()}
+	if key, err = config.ReadSecret(path, ""); err != nil {
+		return "", "", &keyView{State: "broken", Problem: err.Error()}
 	}
-	stamp := info.ModTime().String() + fmt.Sprint(info.Size())
+	return key, info.ModTime().String() + fmt.Sprint(info.Size()), nil
+}
+
+func (s *Server) keyNow(ctx context.Context, name string, k Key) keyView {
+	key, stamp, not := readKeyFile(k)
+	if not != nil {
+		return *not
+	}
 	s.whos.mu.Lock()
 	seen, ok := s.whos.seen[name]
 	s.whos.mu.Unlock()
@@ -311,22 +321,17 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	indexWas, decidedWas := s.Config.Get().Brain.IndexBytes(), s.Config.Get().PullDecisions.Decide()
-	if err := settings.Save(s.Config, in, s.Tools.Machine); err != nil {
+	if err := s.keeper(r).Save(in); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
 	s.Hub.Publish(Event{Type: "changed"})
-	if decidedWas != config.DecideRecommended {
-		// The decisions that waited for the user are kamar's to answer from now on.
-		s.DecideAllAlone(context.WithoutCancel(r.Context()))
-	}
-	if size := s.Config.Get().Brain.IndexBytes(); size != indexWas {
-		if _, err := s.brain().Reindex(writer(r), size); err != nil {
-			log.Printf("writing the shelves' indexes again: %v", err)
-		}
-	}
 	reply(w, http.StatusOK, s.settingsNow(r.Context()))
+}
+
+// keeper saves kamar's own settings as set_setting does, for the device that asks.
+func (s *Server) keeper(r *http.Request) settings.Keeper {
+	return s.Tools.Settings(mcp.WithMachine(r.Context(), writer(r)))
 }
 
 // settingOptions are kamar's own settings, what each changes in each language of the apps, and its default.
@@ -372,10 +377,8 @@ func (s *Server) found(w http.ResponseWriter, r *http.Request) {
 	added, onGitHub := map[string]bool{}, map[string]bool{}
 	for _, rp := range s.Config.Get().Repos {
 		added[rp.Source] = true
-		if gr, ok := github.ParseRemote(rp.Source); ok {
-			onGitHub[gr.String()] = true
-		} else if gr, ok := github.ParseRemote(repo.Origin(rp.Source)); ok {
-			onGitHub[gr.String()] = true
+		if name := originOf(rp); name != "" {
+			onGitHub[strings.ToLower(name)] = true
 		}
 	}
 	out := []foundView{}
@@ -385,6 +388,8 @@ func (s *Server) found(w http.ResponseWriter, r *http.Request) {
 		if gr, ok := github.ParseRemote(f.Origin); ok {
 			v.GitHub = gr.String()
 			checkedOut[v.GitHub] = true
+			// The folder of one kamar has by its address is the same repository.
+			v.Added = v.Added || onGitHub[strings.ToLower(v.GitHub)]
 		}
 		if !f.Last.IsZero() {
 			last := f.Last
@@ -411,7 +416,7 @@ func (s *Server) found(w http.ResponseWriter, r *http.Request) {
 			listedOnce[name] = true
 			pushed := l.Pushed
 			out = append(out, foundView{Source: l.Repo.CloneURL(), Shown: name, Name: l.Repo.Name, Kind: "github", GitHub: name,
-				Private: l.Private, About: l.About, Last: &pushed, Added: onGitHub[name]})
+				Private: l.Private, About: l.About, Last: &pushed, Added: onGitHub[strings.ToLower(name)]})
 		}
 	}
 	if token, err := github.AppToken(ctx); err == nil {
@@ -436,7 +441,7 @@ func (s *Server) found(w http.ResponseWriter, r *http.Request) {
 				listedOnce[name] = true
 				pushed := l.Pushed
 				out = append(out, foundView{Source: l.Repo.CloneURL(), Shown: name, Name: l.Repo.Name, Kind: "github", GitHub: name,
-					Private: l.Private, About: l.About, Last: &pushed, Added: onGitHub[name]})
+					Private: l.Private, About: l.About, Last: &pushed, Added: onGitHub[strings.ToLower(name)]})
 			}
 		}
 	}
@@ -693,68 +698,21 @@ func nonEmpty(lines []string) []string {
 	return out
 }
 
-// saveProject renames a project, moving its repositories, digests and conversations, or sets who its commits are by.
+// saveProject changes a project for the app of before, which gets all the settings back.
 func (s *Server) saveProject(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Name   string  `json:"name"`
-		Rename string  `json:"rename"`
-		Author *string `json:"author"`
-	}
+	var in projectChange
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	rename := strings.TrimSpace(in.Rename)
-	if !slices.Contains(s.Config.Get().ProjectNames(), in.Name) {
-		fail(w, http.StatusNotFound, fmt.Errorf("kamar has no project named %q", in.Name))
+	var not *notTaken
+	if err := s.changeProject(in); errors.As(err, &not) && not.code == "project_gone" {
+		fail(w, http.StatusNotFound, err)
 		return
-	}
-	if rename != "" && rename != in.Name && slices.Contains(s.Config.Get().ProjectNames(), rename) {
-		fail(w, http.StatusBadRequest, fmt.Errorf("there is a project named %q already: move its repositories one by one", rename))
-		return
-	}
-	err := s.Config.Update(func(c *config.Config) error {
-		name := in.Name
-		if rename != "" && rename != name {
-			for i, rp := range c.Repos {
-				if rp.InProject() == name {
-					c.Repos[i].Project = rename
-				}
-			}
-			for i := range c.Projects {
-				if c.Projects[i].Name == name {
-					c.Projects[i].Name = rename
-				}
-			}
-			for i := range c.Digests {
-				if c.Digests[i].Project == name {
-					c.Digests[i].Project = rename
-				}
-			}
-			name = rename
-		}
-		if in.Author != nil {
-			author := strings.TrimSpace(*in.Author)
-			i := slices.IndexFunc(c.Projects, func(p config.Project) bool { return p.Name == name })
-			switch {
-			case i < 0 && author != "":
-				c.Projects = append(c.Projects, config.Project{Name: name, Author: author})
-			case i >= 0 && author == "":
-				c.Projects = slices.Delete(c.Projects, i, i+1)
-			case i >= 0:
-				c.Projects[i].Author = author
-			}
-		}
-		return nil
-	})
-	if err == nil && rename != "" && rename != in.Name {
-		err = s.Store.RenameProject(in.Name, rename)
-	}
-	if err != nil {
+	} else if err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	s.Hub.Publish(Event{Type: "changed"})
 	reply(w, http.StatusOK, s.settingsNow(r.Context()))
 }
 
@@ -766,24 +724,40 @@ func (s *Server) removeRepo(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	// The hosts of its secrets go with it from kamar.yaml, and without them the values would reach its tasks still alive,
-	// or those of the repository added again: they are forgotten first, and come back only when it could not be removed.
-	back, err := s.forgetHosted(in.Source)
-	if err != nil {
-		fail(w, http.StatusInternalServerError, err)
+	if status, err := s.takeOut(in.Source); err != nil {
+		fail(w, status, err)
 		return
 	}
-	s.changeSettings(w, r, func(c *config.Config) error {
-		i := slices.IndexFunc(c.Repos, func(rp config.Repo) bool { return rp.Source == in.Source })
+	reply(w, http.StatusOK, s.settingsNow(r.Context()))
+}
+
+// takeOut takes a repository out of kamar's with its secrets that have hosts, or says why not and the status of it.
+func (s *Server) takeOut(source string) (status int, err error) {
+	// The hosts of its secrets go with it from kamar.yaml, and without them the values would reach its tasks still alive,
+	// or those of the repository added again: they are forgotten first, and come back only when it could not be removed.
+	back, err := s.forgetHosted(source)
+	if err != nil {
+		return http.StatusInternalServerError, err
+	}
+	is := func(rp config.Repo) bool { return rp.Source == source }
+	err = s.Config.Update(func(c *config.Config) error {
+		i := slices.IndexFunc(c.Repos, is)
 		if i < 0 {
-			return fmt.Errorf("%s is not one of kamar's repositories", shown(in.Source))
+			return no("repo_gone", shown(source)+" is not one of kamar's repositories", nil)
 		}
+		project := c.Repos[i].InProject()
 		c.Repos = slices.Delete(c.Repos, i, i+1)
+		c.DropEmpty(project)
 		return nil
 	})
-	if slices.ContainsFunc(s.Config.Get().Repos, func(rp config.Repo) bool { return rp.Source == in.Source }) {
+	if slices.ContainsFunc(s.Config.Get().Repos, is) {
 		back()
 	}
+	if err != nil {
+		return http.StatusBadRequest, err
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	return http.StatusOK, nil
 }
 
 // saveKey keeps a key once it proves to work, or forgets it. kamar never gives a key back.
@@ -824,7 +798,7 @@ func (s *Server) SaveKey(ctx context.Context, name, key string, remove bool) (in
 	} else {
 		key = strings.TrimSpace(key)
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		_, err := k.Who(ctx, key)
+		who, err := k.Who(ctx, key)
 		cancel()
 		if err != nil {
 			return http.StatusBadRequest, fmt.Errorf("the key did not work: %v", err)
@@ -832,6 +806,7 @@ func (s *Server) SaveKey(ctx context.Context, name, key string, remove bool) (in
 		if err := config.WriteSecret(path, key); err != nil {
 			return http.StatusBadRequest, err
 		}
+		s.keepWhose(name, k, who)
 	}
 	// What kamar kept from Linear or GitHub was read with the old key.
 	_ = s.Store.ForgetCached("issues")
@@ -867,16 +842,24 @@ type deviceView struct {
 }
 
 func (s *Server) devices(w http.ResponseWriter, r *http.Request) {
-	me := r.Context().Value(deviceKey{}).(store.Device)
-	ds, err := s.Store.Devices()
+	out, err := s.devicesFor(r)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
+	reply(w, http.StatusOK, out)
+}
+
+// devicesFor are the paired devices, as the one that asks sees them.
+func (s *Server) devicesFor(r *http.Request) ([]deviceView, error) {
+	me := r.Context().Value(deviceKey{}).(store.Device)
+	ds, err := s.Store.Devices()
+	if err != nil {
+		return nil, err
+	}
 	subs, err := s.Store.Subscriptions("")
 	if err != nil {
-		fail(w, http.StatusInternalServerError, err)
-		return
+		return nil, err
 	}
 	notified := map[string]bool{}
 	for _, sub := range subs {
@@ -886,7 +869,7 @@ func (s *Server) devices(w http.ResponseWriter, r *http.Request) {
 	for _, d := range ds {
 		out = append(out, deviceView{ID: d.ID, Name: d.Name, Paired: d.Created, Seen: d.Seen, This: d.ID == me.ID, Notified: notified[d.ID]})
 	}
-	reply(w, http.StatusOK, out)
+	return out, nil
 }
 
 func (s *Server) removeDevice(w http.ResponseWriter, r *http.Request) {

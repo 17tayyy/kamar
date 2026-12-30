@@ -1,0 +1,166 @@
+import type { ShelfKept, TaskState } from "./work";
+import type { BoardCard } from "./board";
+import { pullWork } from "./whole";
+
+// The history as GET /history answers it. internal/api/history.go says what each field is.
+export interface History {
+  // bars are the last two weeks, the oldest first and today the last, and counts the numbers of the filters. The days
+  // before others come without them.
+  bars?: HistoryHead[];
+  counts?: Record<Exclude<Kind, "merged" | "done">, number>;
+  days: HistoryDay[];
+  // drawn are the tasks that ran in each day, by its date: of the last two weeks and of the days that come.
+  drawn?: Record<string, HistoryStrip[]>;
+  next?: string;
+  releases?: HistoryRelease[];
+}
+
+export interface HistoryHead {
+  day: string;
+  works: number;
+  alone: number;
+  failed: number;
+  cost_usd?: number;
+  // unpriced are the tasks whose cost is not known.
+  unpriced?: number;
+}
+
+// HistoryStrip is a task in the drawing of a day. from and to are minutes of it by kamar's clock, and before and after say
+// that it was cut at midnight.
+export interface HistoryStrip {
+  task: string;
+  title: string;
+  project?: string;
+  repo?: string;
+  kind: Kind;
+  from: number;
+  to: number;
+  before?: boolean;
+  after?: boolean;
+  // day is the one it counts in, when it is another.
+  day?: string;
+  // off says the filter leaves it out.
+  off?: boolean;
+}
+
+export interface HistoryDay extends HistoryHead {
+  rows: HistoryRow[];
+}
+
+export type Kind = "production" | "to_release" | "merged" | "failed" | "report" | "cancelled" | "done";
+
+export interface HistoryRow extends BoardCard {
+  key: string;
+  type: "work" | "pull" | "bots" | "page" | "release" | "flaky" | "brain";
+  kind?: Kind;
+  at: string;
+  // day is the one it ended in for kamar, only of what waits for a release: any other row comes under its day.
+  day?: string;
+  state?: TaskState;
+  why?: string;
+  alone?: boolean;
+  rounds?: number;
+  additions?: number;
+  deletions?: number;
+  worked?: number;
+  cost_usd?: number;
+  pull?: string;
+  url?: string;
+  author?: string;
+  bot?: boolean;
+  pulls?: HistoryRow[];
+  page?: string;
+  version?: number;
+  changes?: number;
+  guard?: string;
+  detail?: string;
+  undone?: boolean;
+  shelves?: ShelfKept[];
+  held?: string;
+}
+
+export interface HistoryRelease {
+  repo: string;
+  project: string;
+  after: string;
+  after_at?: string;
+  since?: string;
+  todo: { item: string; what: string }[];
+  rows: HistoryRow[];
+}
+
+export const filters = ["production", "to_release", "failed", "report", "cancelled"] as const;
+type Name = (typeof filters)[number];
+
+// Filter lives in the address, with the day chosen and what is open.
+export interface Filter {
+  filter?: Name;
+  q?: string;
+  repo?: string;
+}
+
+const queryOf = (address: string) => new URLSearchParams(address.split("?")[1] ?? "");
+
+export function filterOf(address: string): Filter {
+  const all = queryOf(address);
+  const [name, q, repo] = [all.get("filter") as Name, all.get("q"), all.get("repo")];
+  return { ...(filters.includes(name) && { filter: name }), ...(q && { q }), ...(repo && { repo }) };
+}
+
+export const dayOf = (address: string) => queryOf(address).get("day") || "";
+export const openDayOf = (address: string) => queryOf(address).get("on") || "";
+
+interface More {
+  day?: string;
+  work?: string;
+  // on is the day of what is open, when only that finds it and it is not the one the address chooses.
+  on?: string;
+  // of is the release something was opened from, where closing it goes back.
+  of?: string;
+}
+
+export function historyAddress(filter: Filter = {}, { day, work, on, of }: More = {}) {
+  const all = new URLSearchParams(Object.entries({ ...filter, day, work, on, of }).filter(([, v]) => v) as [string, string][]);
+  const text = all.toString().replaceAll("%2F", "/").replaceAll("%3A", ":").replaceAll("%40", "@");
+  return "/tasks" + (text && "?" + text);
+}
+
+export function historyPath(address: string, project: string, before = "") {
+  const filter = filterOf(address);
+  const all = new URLSearchParams({ ...filter, ...(filter.filter === "to_release" && { by: "repo" }), ...(project && { project }), ...(before && { before }) }).toString();
+  return "/history" + (all && "?" + all);
+}
+
+// dayPath asks for one day alone, with what the filter leaves of it.
+export const dayPath = (address: string, project: string, day: string) => "/history?" + new URLSearchParams({ ...filterOf(address), ...(project && { project }), day }).toString();
+
+// What opens and is no work goes by its key, such as page:1a2b or release:acme/shop@v1.
+export const isThing = (id: string) => /^(page|release|guard|brain):/.test(id);
+export const releaseId = (repo: string, name: string) => `release:${repo}@${name}`;
+
+export function releaseOf(id: string) {
+  const [, repo = "", name = ""] = /^release:([^@]+)@(.+)$/.exec(id) ?? [];
+  return { repo, name };
+}
+
+// idOf is what a row opens; the one of the robots' pull requests opens none, as it unfolds.
+export function idOf(r: HistoryRow): string | undefined {
+  if (r.type === "bots") return undefined;
+  if (r.type === "work") return r.task;
+  return r.type === "pull" ? pullWork(r.pull!) : r.key;
+}
+
+export const aliasOf = (r: HistoryRow) => (r.type === "work" && r.pull ? pullWork(r.pull) : undefined);
+export const isRow = (r: HistoryRow, id: string) => !!id && (idOf(r) === id || aliasOf(r) === id);
+
+const inHistory: TaskState[] = ["done", "failed", "not_done", "needs_human", "cancelled"];
+
+// withTasks is the history once a change is made to these tasks: one deleted, or that goes on, is no longer in it.
+export function withTasks(data: History, ids: string[], to: (id: string) => TaskState | undefined): History {
+  const gone = new Set(ids.filter((id) => !inHistory.includes(to(id)!)));
+  const left = <T extends { rows: HistoryRow[] }>(all: T[]) =>
+    all.map((d) => ({ ...d, rows: d.rows.filter((r) => r.type !== "work" || !gone.has(r.task!)) })).filter((d) => d.rows.length);
+  if (!gone.size) return data;
+  const drawn = data.drawn && Object.fromEntries(Object.entries(data.drawn).map(([day, all]) => [day, all.filter((s) => !gone.has(s.task))]));
+  return { ...data, days: left(data.days), drawn, releases: data.releases && left(data.releases) };
+}

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -44,14 +45,14 @@ func ParseStart(s string) (Start, error) {
 	return "", fmt.Errorf("start %q: say manual or auto", s)
 }
 
-// Demotion is why an automatic task went back to manual: the task it went after, which ended so, and when.
+// Demotion is why an automatic task went back to manual: the task or the issue of kamar's own it went after, which ended so, and when.
 type Demotion struct {
 	After string    `json:"after"`
 	State State     `json:"state"`
 	At    time.Time `json:"at"`
 }
 
-// MaxAfter is how many tasks one may go after.
+// MaxAfter is how many tasks and issues of kamar's own one may go after.
 const MaxAfter = 20
 
 func idList(ids []string) string {
@@ -62,27 +63,32 @@ func idList(ids []string) string {
 	return string(data)
 }
 
-// checkAfter reads the tasks a task, id, goes after, by their ids or the start of them, as their whole ids: each once,
-// none the task itself, and none that goes after it, however far down.
+// checkAfter reads what a task or an issue of kamar's own, id, goes after, tasks by their ids or the start of them and
+// issues by their references, as their whole names: each once, none id itself, and none that goes after it, however far
+// down.
 func (s *Store) checkAfter(id string, after []string) ([]string, error) {
+	what := "a task"
+	if _, ok := OwnRef(id); ok {
+		what = "an issue"
+	}
 	var out []string
 	for _, a := range after {
 		if a = strings.TrimSpace(a); a == "" {
 			continue
 		}
-		t, err := s.Glance(a)
+		name, _, err := s.afterOf(a)
 		if err != nil {
 			return nil, fmt.Errorf("after %s: %w", a, err)
 		}
-		if t.ID == id {
-			return nil, errors.New("a task cannot go after itself")
+		if name == id {
+			return nil, errors.New(what + " cannot go after itself")
 		}
-		if !slices.Contains(out, t.ID) {
-			out = append(out, t.ID)
+		if !slices.Contains(out, name) {
+			out = append(out, name)
 		}
 	}
 	if len(out) > MaxAfter {
-		return nil, fmt.Errorf("a task goes after %d others at most", MaxAfter)
+		return nil, fmt.Errorf("%s goes after %d others at most", what, MaxAfter)
 	}
 	if id == "" {
 		return out, nil
@@ -96,16 +102,27 @@ func (s *Store) checkAfter(id string, after []string) ([]string, error) {
 			continue
 		}
 		seen[a] = true
-		t, err := s.Glance(a)
+		_, its, err := s.afterOf(a)
 		if err != nil {
 			continue
 		}
-		if slices.Contains(t.After, id) {
+		if slices.Contains(its, id) {
 			return nil, fmt.Errorf("%s goes after %s already, which would have each wait for the other", a, id)
 		}
-		next = append(next, t.After...)
+		next = append(next, its...)
 	}
 	return out, nil
+}
+
+// afterOf is the whole name of a task, given by its id or the start of it, or of an issue of kamar's own, given by its
+// reference, and what it goes after.
+func (s *Store) afterOf(name string) (string, []string, error) {
+	if ref, ok := OwnRef(name); ok {
+		i, err := s.GetOwnIssue(ref)
+		return ref, i.After, err
+	}
+	t, err := s.Glance(name)
+	return t.ID, t.After, err
 }
 
 // SetStart changes how a task of the backlog starts and the tasks it goes after; it is no longer demoted.
@@ -133,46 +150,6 @@ func (s *Store) Backlog() ([]Task, error) {
 	return many(s.read, `SELECT `+lineColumns+` FROM tasks WHERE state = ? ORDER BY position, created_at, rowid`, scanLine, Backlog)
 }
 
-// Move puts a task of the backlog at index of its order, from 0; one past the end puts it last.
-func (s *Store) Move(id string, index int) error {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	rows, err := tx.Query(`SELECT id FROM tasks WHERE state = ? ORDER BY position, created_at, rowid`, Backlog)
-	if err != nil {
-		return err
-	}
-	var ids []string
-	for rows.Next() {
-		var x string
-		if err := rows.Scan(&x); err != nil {
-			rows.Close()
-			return err
-		}
-		ids = append(ids, x)
-	}
-	rows.Close()
-	at := slices.Index(ids, id)
-	if at < 0 {
-		return fmt.Errorf("%w: only a task of the backlog has a place in it", ErrBusy)
-	}
-	ids = slices.Delete(ids, at, at+1)
-	index = min(max(index, 0), len(ids))
-	ids = slices.Insert(ids, index, id)
-	var first int
-	if err := tx.QueryRow(`SELECT coalesce(min(position), 1) FROM tasks WHERE state = ?`, Backlog).Scan(&first); err != nil {
-		return err
-	}
-	for i, x := range ids {
-		if _, err := tx.Exec(`UPDATE tasks SET position = ? WHERE id = ?`, first+i, x); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
-}
-
 // Demote has an automatic task of the backlog wait for the user again, as manual, because a task it goes after ended
 // without getting in, and reports whether it did.
 func (s *Store) Demote(id string, d Demotion) (bool, error) {
@@ -184,6 +161,35 @@ func (s *Store) Demote(id string, d Demotion) (bool, error) {
 	res, err := s.db.Exec(`UPDATE tasks SET start_mode = ?, demoted = ? WHERE id = ? AND state = ? AND start_mode = ?`, Manual, string(data), id, Backlog, Auto)
 	n, err := rows(res, err)
 	return n > 0, err
+}
+
+// ErrStarted marks a task that has started already, too late to take back out of the queue.
+var ErrStarted = errors.New("already started: to stop it, cancel it")
+
+// BackToBacklog undoes Begin on a task that waits in the queue and never started: it waits first in the backlog again,
+// for the user to start it, on the computer it was queued for and with all it had. It fails with ErrStarted once a
+// computer took it. A run of it on a computer that never said it got the task is no longer the task's, and is told to
+// stop.
+func (s *Store) BackToBacklog(id string) error {
+	res, err := s.db.Exec(`UPDATE tasks SET state = ?, start_mode = ?, placed = 1, demoted = '', lease = '', handed = '',
+		position = `+firstPlace+`
+		WHERE id = ? AND state = ? AND started_at = '' AND first_started_at = ''`, Backlog, Manual, id, Queued)
+	if n, err := rows(res, err); err != nil || n > 0 {
+		return err
+	}
+	var state State
+	err = s.read.QueryRow(`SELECT state FROM tasks WHERE id = ?`, id).Scan(&state)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return fmt.Errorf("%w: %s", ErrNotFound, id)
+	case err != nil:
+		return err
+	case state == Backlog:
+		return fmt.Errorf("task %s is in the backlog already", id)
+	case state == Queued || state == Running:
+		return fmt.Errorf("task %s has %w", id, ErrStarted)
+	}
+	return fmt.Errorf("task %s is %s: only a queued task that has not started goes back to the backlog", id, strings.ReplaceAll(string(state), "_", " "))
 }
 
 // DemotedSince returns the tasks of the backlog that went back to manual from since on, newest first.

@@ -61,6 +61,7 @@ func brief(input map[string]any) string {
 	return ""
 }
 
+// report tells how a task went. What the agent said goes in its round, but for a report, which goes once, at the end.
 func report(out io.Writer, r factory.Report) {
 	spent := factory.Spent(&r)
 	fmt.Fprintln(out)
@@ -75,7 +76,8 @@ func report(out io.Writer, r factory.Report) {
 			if a.Denials > 0 {
 				fmt.Fprintf(out, "    %d tool uses were denied\n", a.Denials)
 			}
-			if text := strings.TrimSpace(a.Text); text != "" {
+			asked := rd.Asked != "" || r.Secret != "" && i == len(r.Rounds)-1
+			if text := strings.TrimSpace(a.Text); text != "" && (r.Written == "" || a.IsError || asked) {
 				fmt.Fprintln(out, "    says: "+strings.ReplaceAll(text, "\n", "\n          "))
 			}
 		}
@@ -111,6 +113,12 @@ func report(out io.Writer, r factory.Report) {
 			default:
 				fmt.Fprintln(out, "  review: changes asked. "+v.Summary)
 			}
+			if v.Since != "" {
+				fmt.Fprintf(out, "    it read only what changed since %.7s, which was approved before\n", v.Since)
+				if r.TrialStands(i) {
+					fmt.Fprintf(out, "    nothing that may run changed since: the trial of round %d stands\n", rd.Kept)
+				}
+			}
 			for _, f := range v.Findings {
 				where := f.File
 				if f.Line > 0 {
@@ -123,7 +131,9 @@ func report(out io.Writer, r factory.Report) {
 			}
 		}
 	}
-	if len(r.Commits) > 0 {
+	if r.ReportOnly {
+		written(out, r)
+	} else if len(r.Commits) > 0 {
 		fmt.Fprintln(out, "commits:")
 		for _, c := range r.Commits {
 			fmt.Fprintln(out, "  "+c)
@@ -157,6 +167,19 @@ func report(out io.Writer, r factory.Report) {
 		fmt.Fprintln(out, "needs a human: "+r.Why)
 	default:
 		fmt.Fprintln(out, "not done: "+r.Why)
+	}
+}
+
+// written tells the report a task ended with, the issues it proposes and what its agent changed all the same.
+func written(out io.Writer, r factory.Report) {
+	if r.Written != "" {
+		fmt.Fprintf(out, "report:\n\n%s\n\n", r.Written)
+	}
+	if len(r.Issues) > 0 {
+		fmt.Fprintf(out, "issues it proposes:\n%s\n", factory.ListIssues(r.Issues))
+	}
+	if len(r.Unpublished) > 0 {
+		fmt.Fprintln(out, "changed all the same, which kamar does not publish: "+strings.Join(r.Unpublished, ", "))
 	}
 }
 

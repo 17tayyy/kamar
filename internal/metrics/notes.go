@@ -9,10 +9,11 @@ import (
 	"time"
 
 	"github.com/17tayyy/wong/memory/note"
+	"github.com/17tayyy/wong/memory/noteuse"
 
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/memory"
-	"github.com/17tayyy/kamar/internal/memory/noteuse"
+	"github.com/17tayyy/kamar/internal/memory/notemarks"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -20,8 +21,8 @@ import (
 const mostReceived = 10
 
 // ShelfUse is how the notes of a shelf of the brain served: in the weeks measured, the notes most tasks received and
-// how many tasks received any; the notes no task received in the last UnusedWeeks weeks; the findings of the reviewer
-// that repeat a note their task had received; and how the notes the user's sessions read had reached them.
+// how many tasks received any; the notes no task received in the last UnusedWeeks weeks, as Unused says; the findings of
+// the reviewer that repeat a note their task had received; and how the notes the user's sessions read had reached them.
 type ShelfUse struct {
 	Shelf string `json:"shelf"`
 	// Notes are the notes on it a task can receive: on me, the preferences; on a project's shelf, all.
@@ -95,10 +96,77 @@ type BrainIn struct {
 	Since, Now  time.Time
 	UnusedWeeks int
 	RepeatScore float64
-	// Utility is each note's utility, by path, and IgnoredAfter how many tasks a note is given to, nobody using it, to
-	// count as ignored.
+	// Lives are the notes of the brain through their versions, and Lately those Lately says: without them, a note counts as
+	// unused or ignored however new it is.
+	Lives  *memory.Lives
+	Lately map[*memory.Life]bool
+	// Utility is each note's utility and Marks what the tasks left on it, both by the path where it is now, and
+	// IgnoredAfter how many tasks a note is given to, helping none, to count as ignored.
 	Utility      map[string]*noteuse.Utility
+	Marks        map[string][]store.NoteMark
 	IgnoredAfter int
+}
+
+// Lately are the notes given to a task that goes on now or that ended since a moment, wherever they are by now, once the
+// tasks that ended left their marks.
+func Lately(st *store.Store, lives *memory.Lives, since, now time.Time) (map[*memory.Life]bool, error) {
+	marks, err := st.NoteMarks(since)
+	if err != nil {
+		return nil, err
+	}
+	given, err := st.NotesInHand()
+	if err != nil {
+		return nil, err
+	}
+	out := map[*memory.Life]bool{}
+	for _, m := range marks {
+		if m.Kind == noteuse.Shown {
+			out[lives.At(m.Path, m.At)] = true
+		}
+	}
+	for _, paths := range given {
+		for _, p := range paths {
+			out[lives.At(p, now)] = true
+		}
+	}
+	delete(out, nil)
+	return out, nil
+}
+
+// UnusedSince is the moment from which no task was given a note for it to count as unused, that many weeks before now.
+func UnusedSince(now time.Time, weeks int) time.Time { return now.AddDate(0, 0, -7*max(weeks, 1)) }
+
+// Givable says whether the tasks can have been given a note for long enough to tell if it serves them: it is not only
+// for the user's sessions, and it was there before since.
+func Givable(p string, n *note.Note, life *memory.Life, since time.Time) bool {
+	if n != nil && memory.SessionsOnly(p, n) {
+		return false
+	}
+	if shelf, _ := memory.ShelfOf(p); shelf == "me" && (n == nil || n.Kind != note.Preference) {
+		return false
+	}
+	return life == nil || life.Born.At.Before(since)
+}
+
+// Unused says whether a note counts as unused: no task was given it lately, though it is Givable.
+func Unused(p string, n *note.Note, life *memory.Life, lately map[*memory.Life]bool, since time.Time) bool {
+	return Givable(p, n, life, since) && !lately[life]
+}
+
+// Ignored says whether a Givable note counts as ignored, by the marks the tasks left on it wherever it was: after of them
+// or more were given it and it helped none. That one of them failed for it, or that the user's sessions read it, does not
+// change that.
+func Ignored(marks []store.NoteMark, after int) bool {
+	given := map[string]bool{}
+	for _, m := range marks {
+		switch m.Kind {
+		case noteuse.Shown:
+			given[m.Task] = true
+		case noteuse.Helped:
+			return false
+		}
+	}
+	return len(given) >= max(after, 1)
 }
 
 type brainNote struct {
@@ -142,8 +210,8 @@ func BrainUse(ins []Input, b BrainIn) []ShelfUse {
 	for s := range byShelf {
 		shelfOf(s)
 	}
-	unusedSince := b.Now.AddDate(0, 0, -7*max(b.UnusedWeeks, 1))
-	brain := noteuse.NewBrain(b.Files)
+	unusedSince := UnusedSince(b.Now, b.UnusedWeeks)
+	brain := notemarks.NewBrain(b.Files)
 	got := map[string]*NoteUse{}
 	lately := map[string]bool{}
 	for _, in := range ins {
@@ -200,9 +268,15 @@ func BrainUse(ins []Input, b BrainIn) []ShelfUse {
 		s.Received = append(s.Received, *u)
 		s.ReceivedNotes++
 	}
+	lifeOf := func(bn *brainNote) *memory.Life {
+		if b.Lives == nil {
+			return nil
+		}
+		return b.Lives.Now(bn.ref.Path)
+	}
 	for s, ns := range byShelf {
 		for _, bn := range ns {
-			if !lately[bn.ref.Path] {
+			if !lately[bn.ref.Path] && Unused(bn.ref.Path, bn.n, lifeOf(bn), b.Lately, unusedSince) {
 				use[s].Unused = append(use[s].Unused, bn.ref)
 			}
 		}
@@ -213,12 +287,13 @@ func BrainUse(ins []Input, b BrainIn) []ShelfUse {
 			continue
 		}
 		s, nu := shelfOf(bn.shelf), NoteUtility{NoteRef: bn.ref, Utility: *u}
-		switch {
-		case u.Confuses():
+		if u.Confuses() {
 			s.Confusing = append(s.Confusing, nu)
-		case u.Ignored(b.IgnoredAfter):
+		}
+		switch {
+		case Givable(p, bn.n, lifeOf(bn), unusedSince) && Ignored(b.Marks[p], b.IgnoredAfter):
 			s.Ignored = append(s.Ignored, nu)
-		case u.Score > 0:
+		case !u.Confuses() && u.Score > 0:
 			s.Serving = append(s.Serving, nu)
 		}
 	}
@@ -273,7 +348,7 @@ func BrainUse(ins []Input, b BrainIn) []ShelfUse {
 
 // repeats are the findings of the reviewer of a task that repeat a note it had received: the note the reviewer named,
 // or, when it named none, the one brain finds the finding repeats from score on.
-func repeats(in Input, r factory.Report, received []string, notes map[string]*brainNote, brain *noteuse.Brain, score float64) []Repeat {
+func repeats(in Input, r factory.Report, received []string, notes map[string]*brainNote, brain *notemarks.Brain, score float64) []Repeat {
 	repo := path.Base(in.Repo)
 	var out []Repeat
 	for _, rd := range r.Rounds {
@@ -281,8 +356,8 @@ func repeats(in Input, r factory.Report, received []string, notes map[string]*br
 			continue
 		}
 		for _, f := range rd.Review.Open() {
-			nf := noteuse.Finding{File: f.File, Problem: f.Problem, Fix: f.Fix, Note: f.Note}
-			p, sc, named := noteuse.Named(nf.Note, received, brain), 0.0, true
+			nf := notemarks.Finding{File: f.File, Problem: f.Problem, Fix: f.Fix, Note: f.Note}
+			p, sc, named := notemarks.Named(nf.Note, received, brain), 0.0, true
 			if p == "" && nf.Note == "" {
 				p, sc = brain.Repeats(nf, repo, received, score)
 				named = false

@@ -170,7 +170,6 @@ var oldValues = map[string]any{
 	"ci_fix": false, "pull_decisions.on": true, "pull_decisions.kinds": []any{"technical"}, "pull_decisions.mode": "recommended",
 	"machine": "desk", "ready_every": 15.0, "oom_score_adj": 700.0,
 	"update.max_hold": "20m", "update.machine_hold": "2h",
-	"chat.server_slots": 4.0, "chat.permission": "plan", "chat.idle": "45m", "chat.attach_mb": 10.0, "chat.dictation": false,
 	"learn": false, "learn_notes": 6.0, "review_notes": false,
 	"brain.on": false, "brain.index_kb": 8.0, "brain.most_read": 20.0,
 	"librarian.on": false, "librarian.at": "03:15", "librarian.idle_weeks": 12.0,
@@ -182,12 +181,14 @@ var oldValues = map[string]any{
 	"linear.label": "ship-it", "linear.every": "5m", "linear.plan": false,
 	"error_trackers": []any{map[string]any{"name": "production", "url": "https://errors.example.com", "token": "ERRORS_TOKEN",
 		"project": "web", "environment": "production", "query": "is:unresolved level:error", "every": "10m"}},
-	"notify.off": []any{"chats"}, "notify.summary": "18:00", "notify.release.day": "fri", "notify.release.at": "16:00",
+	"notify.off": []any{}, "notify.summary": "18:00", "notify.release.day": "fri", "notify.release.at": "16:00",
+	"notify.on.serious": true, "notify.on.question": true, "notify.on.secret": true, "notify.on.pull": true, "notify.on.failed": true,
+	"notify.on.report": true, "notify.on.start": true, "notify.on.proposals": true, "notify.on.other_guards": true,
+	"notify.on.releases":   true,
 	"notify.release.pulls": 4.0, "notify.release.days": 3.0, "notify.contact": "mailto:me@example.com",
 	"notify.webhook.url": "https://hooks.example.com/kamar", "notify.webhook.secret": true, "notify.desktop.on": true,
 	"notify.desktop.command": "my-notifier",
-	"inbox_review.batch":     4.0, "inbox_review.small_lines": 300.0, "inbox_review.max": 60.0, "inbox_review.notices": 10.0,
-	"fold_lines": 900.0, "generated": []any{"**/gen/**"},
+	"fold_lines":             900.0, "generated": []any{"**/gen/**"},
 	"live_changes.on": false, "live_changes.every": 10.0, "live_changes.max_mb": 4.0,
 	// A kamar.yaml of before has no agents block: they run as they did, the librarian and fixing notes with strange.model.
 	"agents.plan.model": "claude-opus-5-5", "agents.plan.effort": "medium", "agents.task.model": "claude-opus-5-5", "agents.task.effort": "medium",
@@ -196,7 +197,7 @@ var oldValues = map[string]any{
 	"agents.librarian.model": "sonnet", "agents.librarian.effort": "low", "agents.fix_notes.model": "sonnet", "agents.fix_notes.effort": "medium",
 	"agents.briefs.model": "claude-opus-5-5", "agents.briefs.effort": "medium", "agents.strange.model": "claude-opus-5-5", "agents.strange.effort": "medium",
 	// Nor a harness: the agents of a task deny the push alone, load the user's settings and get none of the user's MCP servers.
-	"agents.harness.user_settings": nil, "agents.harness.user_mcp": nil, "agents.harness.denied": nil,
+	"agents.harness.user_settings": true, "agents.harness.user_mcp": []string{}, "agents.harness.denied": []string{},
 	// Nor has it rounds: its tasks take the 2 they took.
 	"rounds": 2,
 	// Nor the quiet time and the daily cap of the briefs of someone else's pull requests.
@@ -209,8 +210,6 @@ var oldValues = map[string]any{
 	"github.label": "kamar", "github.every": "", "github.plan": true,
 	// Nor an account of the server's tasks: they run with the one kamar serve started with.
 	"claude_config": "",
-	// Nor an account of the server's conversations: they run with that of its tasks.
-	"chat.claude_config": "",
 }
 
 func TestAKamarYAMLOfBeforeReadsAndSavesTheSame(t *testing.T) {
@@ -265,9 +264,9 @@ func TestAKamarYAMLOfBeforeReadsAndSavesTheSame(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &view); err != nil {
 		t.Fatal(err)
 	}
-	for _, block := range []string{"strange", "linear", "github", "notify", "machine", "learn", "learn_notes", "review_notes", "ci_fix", "brain", "chat",
+	for _, block := range []string{"strange", "linear", "github", "notify", "machine", "learn", "learn_notes", "review_notes", "ci_fix", "brain",
 		"oom_score_adj", "memory", "claude_config", "fold_lines", "generated", "live_changes", "prompt_notes", "note_use", "librarian", "ready_every", "pull_decisions",
-		"inbox_review", "autostart", "error_trackers", "agents"} {
+		"autostart", "error_trackers", "agents"} {
 		if view[block] == nil {
 			t.Fatalf("/api/settings has no %s", block)
 		}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/api"
+	"github.com/17tayyy/kamar/internal/disk"
 	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -166,6 +167,89 @@ func TestTheWorkerGoesBackToItsOwnSettingsWhenSettingsSayNothing(t *testing.T) {
 	}
 }
 
+// What Settings say nothing of goes by its own file, whatever the server fills it with: it may be what was forgotten.
+func TestTheWorkerGoesByItsOwnFileInWhatSettingsDoNotSay(t *testing.T) {
+	var limits []string
+	w := &Worker{Slots: 5, Say: func(string) {}, Limit: func(m string) { limits = append(limits, m) }}
+	own, forgotten := settingsOf(1, "10G"), settingsOf(5, "6G")
+	set := w.settle(&store.MachineSettings{Slots: 3, Memory: "6G", OwnMemory: true}, own, forgotten)
+	if w.Slots != 3 || set != settingsOf(3, "10G") || !slices.Equal(limits, []string{"10G"}) {
+		t.Errorf("with only the slots set: %+v, %d slots, limits %q", set, w.Slots, limits)
+	}
+	set = w.settle(&store.MachineSettings{Slots: 3, Memory: "4G", OwnSlots: true}, own, set)
+	if w.Slots != 1 || set != settingsOf(1, "4G") || !slices.Equal(limits, []string{"10G", "4G"}) {
+		t.Errorf("with only the memory set: %+v, %d slots, limits %q", set, w.Slots, limits)
+	}
+}
+
+// Going back to its own file and setting only one of the two at once, before the computer asks again, brings back the
+// other.
+func TestAComputerForgottenAndSetAgainAtOnceGoesBackInTheRest(t *testing.T) {
+	_, st, url, token := server(t)
+	c := Client{Server: url, Token: token}
+	var mu sync.Mutex
+	limit := "10G"
+	w := &Worker{Client: c, Machine: "desk", Slots: 1, Wait: 50 * time.Millisecond, ReadyEvery: -1, Say: func(string) {}, Memory: "10G",
+		Limit:       func(m string) { mu.Lock(); limit = m; mu.Unlock() },
+		MemoryState: func() api.MemoryState { mu.Lock(); defer mu.Unlock(); return api.MemoryState{Limit: limit} }}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	runs := func(slots float64, memory string) func() bool {
+		return func() bool {
+			m := machineOf(t, c, "desk")
+			if m == nil || m["slots"] != slots || m["going_back"] != nil {
+				return false
+			}
+			held, _ := m["memory"].(map[string]any)
+			return held["limit"] == memory
+		}
+	}
+	waitFor(t, "the computer by its own file", runs(1, "10G"))
+	five, six, three := 5, "6G", 3
+	if err := st.ChangeMachineSettings("desk", &five, &six); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the computer as Settings say", runs(5, "6G"))
+	// The worker says its memory as it asks, so that it does not ask while this is held, once the one it was at ends.
+	mu.Lock()
+	time.Sleep(200 * time.Millisecond)
+	forgot, set := st.ForgetMachineSettings("desk"), st.ChangeMachineSettings("desk", &three, nil)
+	mu.Unlock()
+	if forgot != nil || set != nil {
+		t.Fatal(forgot, set)
+	}
+	waitFor(t, "3 at once with the memory of its own file", runs(3, "10G"))
+}
+
 func settingsOf(slots int, memory string) store.MachineSettings {
 	return store.MachineSettings{Slots: slots, Memory: memory}
+}
+
+func TestAComputerSaysItsDiskAsItAsksForWork(t *testing.T) {
+	_, _, url, token := server(t)
+	c := Client{Server: url, Token: token}
+	w := &Worker{Client: c, Machine: "desk", Slots: 1, Wait: 50 * time.Millisecond, ReadyEvery: -1, Say: func(string) {},
+		Disk: func() *disk.Space { return &disk.Space{Total: 147 << 30, Free: 12 << 30} }}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	var shown map[string]any
+	waitFor(t, "the computer's disk in Settings", func() bool {
+		if m := machineOf(t, c, "desk"); m != nil {
+			shown, _ = m["disk"].(map[string]any)
+		}
+		return shown != nil
+	})
+	if shown["total"] != float64(147<<30) || shown["free"] != float64(12<<30) || shown["low"] != true {
+		t.Errorf("Settings show the computer's disk as %v", shown)
+	}
 }

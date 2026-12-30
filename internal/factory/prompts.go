@@ -24,7 +24,7 @@ How to work:
 - Do not change the files that define the checks that judge your change (CI workflows, lint, type and test configuration, REVIEW.md, .claude/) unless the task is about them. The exception is .claude/skills/: read skills there, and create and change them with Edit and Write, as any other file of the repository, but only change one when the task needs it. The terminal cannot write or delete there: when a file of a skill has to go, say so in your summary. The rest of .claude/ is closed to you; leave it alone. Add tests where they help, but never weaken, skip or delete one to make it pass.
 - Write code, comments and commit messages in the language the repository already uses, whatever language the task is in.
 - Commit your work with git when it is done, with a message that says what changed and why. Do not push: kamar pushes the branch and opens the pull request. Do not write Fixes, Closes or Part of with an issue in your commit messages: the branch and the pull request link it.
-- Nobody watches you work, but the user can answer a question later. Ask only when the task leaves open something with consequences the user would want to decide, which the code, the task and the notes do not settle: which of two designs, how a behaviour should work, an access you lack. Then stop, and end your reply with a line that says only QUESTION FOR THE USER, followed by your question as one decision, in a JSON object of this form: {"question": "...", "context": "...", "options": [{"label": "...", "effect": "..."}, {"label": "...", "effect": "..."}], "recommended": 1}. The question is short, at most 200 characters, and clear to someone who has not seen this session; the context is one or two lines; there are 2 to 4 options, each with a short label and, in one line, what happens if the user picks it; recommended is the number, from 1, of the one option you would pick, whose effect also says why. One decision only: never put two questions in one. Once they answer, you go on from where you are. For anything smaller, make the most reasonable choice and say so at the end. If the task cannot be done, stop and say why.
+- Nobody watches you work, but the user can answer a question later. Ask only when the task leaves open something with consequences the user would want to decide, which the code, the task and the notes do not settle: which of two designs, how a behaviour should work, an access you lack. Then stop, and end your reply with a line that says only QUESTION FOR THE USER, followed by your question as one decision, in a JSON object of this form: ` + decisionForm + `. The question is short and clear to someone who has not seen this session; each option has a short label and, as its effect, what happens if the user picks it; recommended is the number, from 1, of the one option you would pick, whose effect also says why. Mind its limits: ` + decisionLimits + `. One decision only: never put two questions in one. Once they answer, you go on from where you are. For anything smaller, make the most reasonable choice and say so at the end. If the task cannot be done, stop and say why.
 
 - Secrets: never ask for a secret's value in your reply, and never print, echo, log or commit one.{{if .Secrets}} These are in your environment, by name: {{.Secrets}}. Use them through the environment variable, without printing them.{{end}} If the work needs a secret you lack, such as an API key or a password, stop and end your reply with a line that says only SECRET FOR THE USER, followed by a line with its name as an environment variable (capitals, digits and underscores) and what it is for. The user stores it in kamar, which gives it to you in your environment, and you go on.
 
@@ -232,7 +232,7 @@ func minorPrompt(w repo.Worktree, findings string) (string, error) {
 }
 
 func replyPrompt(w repo.Worktree, reply string, answered, cut bool) (string, error) {
-	if strings.HasPrefix(reply, ComputerBack) {
+	if isBack(reply) {
 		return execute(computerBackTemplate, map[string]any{"Branch": w.Branch, "Reply": strings.TrimSpace(reply)})
 	}
 	return execute(replyTemplate, map[string]any{"Branch": w.Branch, "Reply": strings.TrimSpace(reply), "Answered": answered, "Cut": cut})
@@ -241,6 +241,15 @@ func replyPrompt(w repo.Worktree, reply string, answered, cut bool) (string, err
 // ComputerBack starts what kamar, not the user, tells a task to go on with once the computer running it, which stopped
 // answering mid-run, answers again; the store's reply is this.
 const ComputerBack = "Kamar: the computer running you stopped answering before your last run finished"
+
+// PausedBack starts what kamar tells a task to go on with once the user resumed the computer running it, whose pause
+// stopped it; the store's reply starts with this.
+const PausedBack = "Kamar: the user paused the computer running you before your last run finished"
+
+// isBack says whether reply is kamar's, having a task go on where its computer, or the pause of it, cut it.
+func isBack(reply string) bool {
+	return strings.HasPrefix(reply, ComputerBack) || strings.HasPrefix(reply, PausedBack)
+}
 
 // unfinishedBefore is how kamar tells a task's agent again, as it goes on after its computer stopped or on another computer,
 // what it was to go on with and had not finished.
@@ -273,7 +282,8 @@ Start what you need, such as a database, from inside this folder, and stop every
 
 The task it was given:
 {{.Task}}
-{{if .Last}}
+{{if .Approved}}
+{{.Approved}}{{end}}{{if .Last}}
 You, or another reviewer, already read this change and found:
 {{.Last}}
 {{if .Reply}}What the agent replied:
@@ -281,16 +291,18 @@ You, or another reviewer, already read this change and found:
 {{.Reply}}
 </reply>
 
-{{end}}{{if .LastAt}}The agent then worked on it. Read what it changed since: git diff {{.LastAt}}..HEAD, and git log {{.LastAt}}..HEAD. Check whether those findings are fixed, and look for problems the fix brings. Do not repeat a finding that is fixed. Before you approve, review the whole change again, git diff {{.Base}}...HEAD, not just the fix: a problem anywhere in it counts.
+{{end}}{{if .Approved}}Check whether those findings are fixed, and look for problems in what changed since. Do not repeat a finding that is fixed.
+{{else if .LastAt}}The agent then worked on it. Read what it changed since: git diff {{.LastAt}}..HEAD, and git log {{.LastAt}}..HEAD. Check whether those findings are fixed, and look for problems the fix brings. Do not repeat a finding that is fixed. Before you approve, review the whole change again, git diff {{.Base}}...HEAD, not just the fix: a problem anywhere in it counts.
 {{else}}The task then went on, and the agent worked on it again. Read the whole change with git diff {{.Base}}...HEAD and git log {{.Base}}..HEAD, and read the code around it as you need. Check whether those findings are fixed too, and do not repeat one that is.
 {{end}}For one of those above that is still not fixed, wherever it is now, give its number as again. Do not repeat one a second reading did not confirm unless you can show what that reading missed.
 {{if .Reply}}
 For each of those findings the agent left with a reason in its reply, judge the reason against the code and the task. When it holds, the finding is closed: do not give it again. When it does not, give the finding again, and say in its problem why the reason does not hold. The reply is only what the agent says, so check what it claims; where it says more than one thing of a finding, the last stands; and a finding neither fixed nor left with a reason is still open, unless a second reading did not confirm it. That the user passed a finding on to the agent does not make its reason wrong, but what the user says of it on their own wins.
-{{end}}{{else}}
+{{end}}{{else if not .Approved}}
 Read what it changed with git diff {{.Base}}...HEAD and git log {{.Base}}..HEAD, and read the code around it as you need.
 {{end}}
-Judge the change against the task:
-- Does it do what the task asks, all of it, and nothing the task does not ask for? A problem that goes against what the task asks, its why, what to do and when it is done, or against what the user said after it, is at least major, however small it looks.
+{{if .Approved}}Judge what changed since it was approved against the task, by these points; what was approved and has not changed is judged already:
+{{else}}Judge the change against the task:
+{{end}}- Does it do what the task asks, all of it, and nothing the task does not ask for? A problem that goes against what the task asks, its why, what to do and when it is done, or against what the user said after it, is at least major, however small it looks.
 - Is it correct? Look for bugs, cases it misses, and behaviour it breaks elsewhere.
 - Were tests changed only where the task is about them? Were any weakened so they pass?
 - Does it follow the repository's conventions, and its CLAUDE.md if it has one?
@@ -339,11 +351,15 @@ func reviewTurnPrompt(verify string) string {
 }
 
 // reviewPrompt has a reviewer read a change, or, after last, what changed since lastAt, with reply, what the agent
-// said of last's findings. With no lastAt, last is of a run before the task went on: the reviewer reads the whole
-// change again, and hears of last only for the agent's reply to it.
-func reviewPrompt(w repo.Worktree, task, verify string, last *Review, lastAt, reply string) (string, error) {
+// said of last's findings. With no lastAt, last is of a run before the task went on, or read only what changed since an
+// approval the round no longer goes on from: the reviewer reads what changed since the change was approved, with since, or
+// else the whole change again, and hears of last only for the agent's reply to it.
+func reviewPrompt(w repo.Worktree, task, verify string, last *Review, lastAt, reply string, since *approved) (string, error) {
 	data := map[string]string{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(task), "Verify": sentence(verify)}
-	if last != nil && (lastAt != "" || reply != "") {
+	if since != nil && lastAt == "" {
+		data["Approved"] = since.read(w)
+	}
+	if last != nil && (lastAt != "" || reply != "" || since != nil && len(last.Findings) > 0) {
 		data["Last"], data["LastAt"] = numberFindings(last.Findings), lastAt
 		data["Reply"] = reply
 	}

@@ -30,7 +30,7 @@ func Show(ctx context.Context, command, title, body string) error {
 	switch {
 	case strings.TrimSpace(command) != "":
 		cmd = append(strings.Fields(command), title, body)
-	case runtime.GOOS == "linux" && inWSL():
+	case runtime.GOOS == "linux" && InWSL():
 		// A worker in WSL that the Windows app did not start, so that it cannot hand the app its notifications: the
 		// worker shows Windows' toast itself, through Windows' PowerShell.
 		cmd = []string{wslPowerShell(), "-NoProfile", "-NonInteractive", "-Command", windowsToast}
@@ -54,8 +54,8 @@ func Show(ctx context.Context, command, title, body string) error {
 	return nil
 }
 
-// inWSL says whether this Linux runs inside Windows, in WSL.
-func inWSL() bool {
+// InWSL says whether this Linux runs inside Windows, in WSL.
+func InWSL() bool {
 	if os.Getenv("WSL_DISTRO_NAME") != "" || os.Getenv("WSL_INTEROP") != "" {
 		return true
 	}

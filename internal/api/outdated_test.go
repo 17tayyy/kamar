@@ -49,8 +49,9 @@ type claimAnswer struct {
 	Tasks []struct {
 		Task store.Task `json:"task"`
 	} `json:"tasks"`
-	Stop     []string `json:"stop"`
-	Updating bool     `json:"updating"`
+	Stop      []string `json:"stop"`
+	Updating  bool     `json:"updating"`
+	Platforms []string `json:"platforms"`
 }
 
 func (k *kit) claim(token, body string) claimAnswer {
@@ -213,9 +214,6 @@ func TestTasksForAComputerThatDrainsWaitInItsQueue(t *testing.T) {
 	if got := k.claim(token, `{"machine":"desk","version":"v1","slots":0,"capacity":3,"draining":true,"running":[]}`); len(got.Tasks) != 0 {
 		t.Errorf("the draining desk got %d tasks", len(got.Tasks))
 	}
-	if _, err := k.s.placeChat("desk"); err == nil || !strings.Contains(err.Error(), "updating kamar") {
-		t.Errorf("a conversation on the draining desk: %v", err)
-	}
 
 	// Back with its slots, it is no longer updating, and its tasks start there, one with each answer.
 	got = k.claim(token, `{"machine":"desk","version":"v1","slots":3,"capacity":3,"running":[]}`)
@@ -258,9 +256,6 @@ func TestAComputerOnlyForSessionsTakesNoTasks(t *testing.T) {
 	json.Unmarshal([]byte(body), &ms)
 	if len(ms) != 1 || ms[0].Worker || ms[0].Updating {
 		t.Errorf("machines = %s", body)
-	}
-	if _, err := k.s.placeChat("laptop"); err == nil || !strings.Contains(err.Error(), "runs no kamar worker") {
-		t.Errorf("a conversation on the laptop: %v", err)
 	}
 }
 

@@ -7,13 +7,19 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/17tayyy/wong/memory/note"
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/memory"
+	infront "github.com/17tayyy/kamar/internal/memory/lead"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
 	"github.com/17tayyy/kamar/internal/watch"
@@ -27,21 +33,48 @@ type pullQuestions struct {
 	Title     string           `json:"title"`
 	Author    string           `json:"author"`
 	Task      string           `json:"task,omitempty"`
+	URL       string           `json:"url,omitempty"`
 	Public    bool             `json:"public"`
 	Updated   time.Time        `json:"updated"`
 	Questions []watch.Question `json:"questions"`
 }
 
-// questionsOf are the questions about the decisions the brief of a pull request found, of the kinds kamar asks about.
+// questionsOf are the questions about the decisions the brief of a pull request found, of the kinds kamar asks about, as
+// the user reads them: a decision they corrected that no agent wrote again yet is cited as it was, as in all the app.
 func (s *Server) questionsOf(ctx context.Context, p store.Pull, answers map[string]store.PullAnswer, public bool) pullQuestions {
+	notes := s.decisionNotes(ctx, p.Repo)
+	for i, d := range notes {
+		if was, corrected := beforeCorrected(d); corrected {
+			notes[i].Description = was
+		}
+	}
+	return s.questionsCiting(notes, p, answers, public)
+}
+
+// beforeCorrected is the description a decision had before the user corrected it, when no agent wrote it again yet: what
+// they said is still in front of its note.
+func beforeCorrected(d memory.DecisionNote) (string, bool) {
+	if !infront.RE.MatchString(d.Content) {
+		return "", false
+	}
+	n, err := note.Parse([]byte(d.Content))
+	if err != nil {
+		return "", false
+	}
+	was := infront.Bare(n).Description
+	return was, was != n.Description
+}
+
+// questionsCiting are those of questionsOf with these notes as the decisions of the brain.
+func (s *Server) questionsCiting(notes []memory.DecisionNote, p store.Pull, answers map[string]store.PullAnswer, public bool) pullQuestions {
 	out := pullQuestions{Pull: fmt.Sprintf("%s#%d", p.Repo, p.Pull.Number), Repo: p.Repo, Number: p.Pull.Number, Title: p.Pull.Title,
-		Author: p.Pull.Author, Task: p.TaskID, Public: public, Questions: []watch.Question{}}
+		Author: p.Pull.Author, Task: p.TaskID, URL: p.Pull.URL, Public: public, Questions: []watch.Question{}}
 	var b factory.Brief
 	kinds := s.Config.Get().PullDecisions.Asked()
 	if len(p.Brief) == 0 || json.Unmarshal(p.Brief, &b) != nil || !b.Good() || len(kinds) == 0 {
 		b = factory.Brief{}
 	}
-	if qs := watch.Questions(b, kinds, s.decisionNotes(ctx, p.Repo), answers, p.TaskID != ""); qs != nil {
+	if qs := watch.Questions(b, kinds, notes, answers, p.TaskID != ""); qs != nil {
 		out.Questions = qs
 	}
 	// When the task can never go on, nobody can have it change a decision: neither kamar nor the user.
@@ -148,9 +181,20 @@ func (s *Server) decisionsWaiting(ctx context.Context) ([]pullQuestions, error) 
 	if err != nil {
 		return nil, err
 	}
+	return s.decisionsOf(ctx, pulls, false)
+}
+
+// decisionsOf are those of decisionsWaiting among pulls and, when more says so, among the closed ones pulls lacks that
+// have a review comment waiting.
+func (s *Server) decisionsOf(ctx context.Context, pulls []store.Pull, more bool) ([]pullQuestions, error) {
 	answers, err := s.Store.PullAnswers("", 0)
 	if err != nil {
 		return nil, err
+	}
+	if more {
+		if pulls, err = s.withDrafts(pulls, answers); err != nil {
+			return nil, err
+		}
 	}
 	public := s.publicFor(ctx)
 	out := []pullQuestions{}
@@ -173,6 +217,32 @@ func (s *Server) decisionsWaiting(ctx context.Context) ([]pullQuestions, error) 
 		pq.Updated = later(pq.Updated, p.Pull.Updated)
 		out = append(out, pq)
 	}
+	return out, nil
+}
+
+// withDrafts are pulls and those they lack with a review comment that waits for the user's OK, the latest updated first.
+func (s *Server) withDrafts(pulls []store.Pull, answers map[string]map[string]store.PullAnswer) ([]store.Pull, error) {
+	has := map[string]bool{}
+	for _, p := range pulls {
+		has[pullKeyOf(p.Repo, p.Pull.Number)] = true
+	}
+	out := slices.Clone(pulls)
+	for key, of := range answers {
+		for _, a := range of {
+			if has[key] || !a.Drafted() {
+				continue
+			}
+			has[key] = true
+			p, err := s.Store.GetPull(a.Repo, a.Number)
+			if errors.Is(err, store.ErrNotFound) {
+				continue
+			} else if err != nil {
+				return nil, err
+			}
+			out = append(out, p)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b store.Pull) int { return b.Pull.Updated.Compare(a.Pull.Updated) })
 	return out, nil
 }
 
@@ -258,7 +328,8 @@ func (s *Server) DecideAlone(ctx context.Context, repo string, number int) {
 		}
 	}
 	var changes []watch.Question
-	for _, q := range s.questionsOf(ctx, p, mine, s.publicFor(ctx)(p.Repo)).Questions {
+	// The task's agent reads the user's words too.
+	for _, q := range s.questionsCiting(s.decisionNotes(ctx, p.Repo), p, mine, s.publicFor(ctx)(p.Repo)).Questions {
 		if q.Answer != nil || q.Ask.Recommended == watch.OptionTalk {
 			continue
 		}
@@ -276,7 +347,7 @@ func (s *Server) DecideAlone(ctx context.Context, repo string, number int) {
 		return
 	}
 	// The decisions of one brief to change go to the task's agent together, in one round.
-	say := "On reviewing the pull request, kamar found decisions it made that go against decisions of the project, and wants them changed."
+	say := store.DecidedAlone
 	for _, q := range changes {
 		d := q.Decision
 		say += "\n\nIt decided: " + d.What + "\nChange it to: " + d.Instead
@@ -288,9 +359,8 @@ func (s *Server) DecideAlone(ctx context.Context, repo string, number int) {
 		}
 	}
 	say += "\n\nChange those, and leave the rest of the change as it is."
-	args, _ := json.Marshal(map[string]string{"id": p.TaskID, "answer": say})
 	key := fmt.Sprintf("%s#%d", p.Repo, number)
-	if _, err := s.Tools.Call(ctx, "answer_task", args); err != nil {
+	if err := s.tellForKamar(ctx, p.TaskID, say); err != nil {
 		// They stay unanswered, for DecideAllAlone to try again, as when the task is queued to fix its CI; when no
 		// waiting fixes it, their questions say why.
 		if last, _ := s.untold.Swap(key, err.Error()); last != err.Error() {
@@ -325,6 +395,30 @@ func (s *Server) DecideAllAlone(ctx context.Context) {
 			s.DecideAlone(ctx, p.Repo, p.Pull.Number)
 		}
 	}
+}
+
+// tellTask has the agent of a task go on with what the user says. Several changes of one pull request go in one round:
+// the first queues the task, and the rest are added to what it was told, or told to its agent if it already runs.
+func (s *Server) tellTask(ctx context.Context, id, say string) error {
+	args, _ := json.Marshal(map[string]string{"id": id, "answer": say})
+	var err error
+	// Twice, as another change may queue the task, or the task may start, between one and the other.
+	for range 2 {
+		if added, aerr := s.Store.AddToAnswer(id, say); aerr != nil || added {
+			return aerr
+		}
+		if _, err = s.Tools.Call(ctx, "answer_task", args); err == nil {
+			return nil
+		}
+	}
+	return err
+}
+
+// tellForKamar tells a task what kamar itself wants of it, which does not count as the user's.
+func (s *Server) tellForKamar(ctx context.Context, id, say string) error {
+	args, _ := json.Marshal(map[string]string{"id": id, "answer": say})
+	_, err := s.Tools.Call(mcp.AsKamar(ctx), "answer_task", args)
+	return err
 }
 
 // answerPull is AnswerPull, by kamar alone when byKamar; told is the task kamar already told to change it, if any.
@@ -387,31 +481,41 @@ func (s *Server) answerPull(ctx context.Context, repo string, number int, id str
 			// The task already had a round to change it.
 			a.Task = prior.Task
 		} else if p.TaskID != "" {
-			say := "On reviewing the pull request, the user wants a decision it made changed.\nIt decided: " + d.What + "\nChange it to: " + d.Instead
+			what := "\n" + store.ItDecided + d.What + "\n" + store.ChangeItTo + d.Instead
+			say := store.WantsChanged + what
 			if byKamar {
-				say = "On reviewing the pull request, kamar found a decision it made goes against a decision of the project, and wants it changed.\nIt decided: " + d.What + "\nChange it to: " + d.Instead
+				say = reason.DecisionsAgainst.Text() + "a decision it made goes against a decision of the project, and wants it changed." + what
 			}
 			if note != "" {
-				say += "\nWhy: " + note
+				say += "\n" + store.Because + note
 			}
 			if len(d.Files) > 0 {
 				say += "\nIt lives in: " + strings.Join(d.Files, ", ")
 			}
 			say += "\nChange that, and leave the rest of the change as it is."
-			args, _ := json.Marshal(map[string]string{"id": p.TaskID, "answer": say})
-			if _, err := s.Tools.Call(ctx, "answer_task", args); err != nil {
+			tell := s.tellTask
+			if byKamar {
+				tell = s.tellForKamar
+			}
+			if err := tell(ctx, p.TaskID, say); err != nil {
 				return store.PullAnswer{}, answerError{http.StatusBadRequest, fmt.Errorf("the task of %s cannot change it: %w", k, err)}
 			}
 			a.Task = p.TaskID
 		} else {
-			a.Draft = watch.DraftComment(d, note, q.Cites, public, s.Strange != nil && s.Strange.SpeaksSpanish())
+			why := q.Cites
+			if why != nil {
+				if _, corrected := beforeCorrected(*why); corrected {
+					// The user said that it is not so: it is no reason to give the author.
+					why = nil
+				}
+			}
+			a.Draft = watch.DraftComment(d, note, why, public, s.Strange != nil && s.Strange.SpeaksSpanish())
 		}
 	}
 	if kamarChanged && a.Choice == store.AnswerKeep {
-		say := "On reviewing the pull request, kamar asked you to change a decision it made, and the user wants it left as it was.\nIt decided: " +
-			d.What + "\nkamar asked to change it to: " + d.Instead
+		say := store.WantsKept + "\n" + store.ItDecided + d.What + "\nkamar asked to change it to: " + d.Instead
 		if note != "" {
-			say += "\nWhy: " + note
+			say += "\n" + store.Because + note
 		}
 		say += "\nLeave it, or put it back, as it was before kamar asked, and leave the rest of the change as it is."
 		args, _ := json.Marshal(map[string]string{"id": prior.Task, "answer": say})

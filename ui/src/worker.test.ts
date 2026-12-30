@@ -43,3 +43,17 @@ test("a notification takes the window of this app to its page", async () => {
   expect(windows[0].postMessage).toHaveBeenCalledWith({ type: "open", path: "/tasks/1a2b" });
   expect(self.clients.openWindow).not.toHaveBeenCalled();
 });
+
+test("a notification leaves a tab with one of kamar's files alone, and goes to the app", async () => {
+  const file = "https://kamar.example/api/tasks/1a2b/evidence/6/page.png";
+  const alone = worker([file]);
+  await alone.send("notificationclick", pressed);
+  expect(alone.self.clients.openWindow).toHaveBeenCalledWith("/tasks/1a2b");
+  expect(alone.windows[0].focus).not.toHaveBeenCalled();
+
+  const beside = worker([file, "https://kamar.example/pulls"]);
+  await beside.send("notificationclick", pressed);
+  expect(beside.windows[1].postMessage).toHaveBeenCalledWith({ type: "open", path: "/tasks/1a2b" });
+  expect(beside.windows[0].postMessage).not.toHaveBeenCalled();
+  expect(beside.self.clients.openWindow).not.toHaveBeenCalled();
+});

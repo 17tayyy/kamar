@@ -22,8 +22,9 @@ func newFeedCmd() *cobra.Command {
 		Short: "Stream what kamar's mod for Claude Code shows: the news of this session's tasks and what waits and runs",
 		Long: `Stream, as one JSON object a line, what kamar's mod for the Claude Code app shows a session: a "news" line each
 time a task the session queued or follows is done, waits for the user, stops short or is cancelled, the same changes
-kamar watch prints and with its words in "line"; and a "counts" line with how many of kamar's tasks wait for the user
-and how many run, at the start and each time either changes.
+kamar watch prints and with its words in "line", and in "more" how many news of the same look come after it; and a
+"counts" line with how many of kamar's tasks wait for the user and how many run, at the start and each time either
+changes.
 
 It runs until it is stopped, new tasks joining as the session queues or follows them. The session is the one
 CLAUDE_CODE_SESSION_ID names. It shares with kamar watch and the hooks of kamar's plugin what the session was told,
@@ -82,6 +83,7 @@ type feedLine struct {
 	Kind    string   `json:"kind"`
 	Line    string   `json:"line,omitempty"`
 	Task    *watched `json:"task,omitempty"`
+	More    int      `json:"more,omitempty"`
 	Waiting *int     `json:"waiting,omitempty"`
 	Running *int     `json:"running,omitempty"`
 }
@@ -102,8 +104,8 @@ func (f *feed) write(l feedLine) {
 	_ = f.enc.Encode(l)
 }
 
-func (f *feed) news(t watched) {
-	f.write(feedLine{Kind: "news", Line: newsLine(t), Task: &t})
+func (f *feed) news(t watched, more int) {
+	f.write(feedLine{Kind: "news", Line: newsLine(t), Task: &t, More: more})
 }
 
 // count reads how many tasks wait for the user and how many run, and writes them when they changed. A count it cannot

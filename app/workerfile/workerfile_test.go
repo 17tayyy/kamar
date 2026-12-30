@@ -67,11 +67,42 @@ func TestConnectingWithoutWorkerYAMLCreatesIt(t *testing.T) {
 	}
 }
 
+func TestConnectingAgainKeepsTheTasksAtOnceOfWorkerYAMLWhenAsked(t *testing.T) {
+	again := Connection{Server: "s", Machine: "m", Token: "new", Slots: 3, KeepSlots: true}
+	for old, want := range map[string]int{"slots: 5\ntoken: old\n": 5, "token: old\n": 3, "": 3} {
+		data, err := Merge([]byte(old), again)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := read(t, data); got["slots"] != want || got["token"] != "new" {
+			t.Errorf("from %q worker.yaml is\n%s", old, data)
+		}
+	}
+}
+
 func TestABrokenWorkerYAMLIsNotWrittenOver(t *testing.T) {
 	if _, err := Merge([]byte("memory: [10G\n"), Connection{Server: "s", Machine: "m", Token: "t", Slots: 1}); err == nil {
 		t.Error("it merged into a worker.yaml it could not read")
 	}
 	if _, err := Merge([]byte("- a\n"), Connection{Server: "s", Machine: "m", Token: "t", Slots: 1}); err == nil {
 		t.Error("it merged into a worker.yaml that is a list")
+	}
+}
+
+// Joined from a terminal, the app does not know its name: proposing another would add a second computer to the list.
+func TestTheNameThisComputerJoinedWithIsThatOfItsServer(t *testing.T) {
+	joined, err := Merge(nil, Connection{Server: "https://kamar.example.com/", Machine: "laptop", Token: "kamar_t", Slots: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct{ data, server, want string }{
+		"its server":                {string(joined), "https://Kamar.example.com", "laptop"},
+		"another server":            {string(joined), "https://other.example.com", ""},
+		"no worker.yaml":            {"", "https://kamar.example.com", ""},
+		"a worker.yaml not to read": {"server: [", "https://kamar.example.com", ""},
+	} {
+		if got := Machine([]byte(c.data), c.server); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
 	}
 }

@@ -39,6 +39,9 @@ type Watcher struct {
 	Say     func(string)
 	// Closed, when set, hears of each pull request of a task's that got merged or closed, by the task's id, once.
 	Closed func(ctx context.Context, task string)
+	// Merged, when set, hears of each pull request kamar merges when ready, by "owner/name" and number, before kamar reads
+	// it again from GitHub.
+	Merged func(repo string, number int)
 	// Decisions, when set, are the decision notes of the user's brain for a repository, by "owner/name", which the
 	// briefer compares a change's decisions with.
 	Decisions func(ctx context.Context, repo string) []memory.DecisionNote
@@ -51,6 +54,14 @@ type Watcher struct {
 	Hosted func(source string) []secretproxy.Secret
 	now    func() time.Time
 	fetch  func(github.Repo) string
+	// PlanHeld, when set, says why the plan of the account the tasks of a computer go to, kamar's server when empty, keeps
+	// them from starting there now, empty when it does not: no review of a pull request goes there then.
+	PlanHeld func(machine string) string
+	// LinearIssue, when set, is the text of an issue of Linear by its reference, empty when there is none, with an error
+	// when there may be one and kamar cannot read it, or it is of another project than that of kamar's called project.
+	LinearIssue func(ctx context.Context, project, ref string) (string, error)
+	// NoRoom, when set, says whether the disk of kamar's server has no room for new work: it checks no pull request then.
+	NoRoom func() bool
 	// checkMerge, when set, stands for Factory.CheckMerged, as in tests.
 	checkMerge func(context.Context, factory.MergeCheck) (factory.MergeChecked, error)
 	mu         sync.Mutex
@@ -68,6 +79,8 @@ type Watcher struct {
 	// checking is held while the checks of pull requests on their moved base run, and checks counts them.
 	checking sync.Mutex
 	checks   sync.WaitGroup
+	// turns is held while the turn to catch up with a base is given, and what waits for it is kept.
+	turns sync.Mutex
 }
 
 // Sync reads each configured repository's pull requests updated since it last looked, and its new releases.
@@ -124,6 +137,12 @@ func (w *Watcher) sync(ctx context.Context, r config.Repo) error {
 		before, berr := w.Store.GetPull(name, p.Number)
 		if err := w.Store.SavePull(store.Pull{Repo: name, Pull: p, Files: files, TaskID: task}); err != nil {
 			return err
+		}
+		// What merged before kamar last looked is not measured by the limits of now.
+		if task != "" && p.Merged != nil && !last.IsZero() && p.Merged.After(since) {
+			if err := w.keepMiss(r, name, p.Number); err != nil {
+				return err
+			}
 		}
 		if w.Closed != nil && task != "" && !p.Open() && (berr != nil || before.Pull.Open()) {
 			w.Closed(ctx, task)
@@ -621,6 +640,8 @@ func (w *Watcher) context(p store.Pull) string {
 		if verified, _ := r.Verified(); last.Minors && verified != "" {
 			// The round at the minor findings does not try the change again: the trial of the approved change stands.
 			b.WriteString("\nHow its agent tried the change the reviewer approved, before its round at the minor findings: " + verified + "\n")
+		} else if last.Kept > 0 && verified != "" {
+			b.WriteString("\nHow its agent tried the change the reviewer had approved, which stands since nothing that runs changed in it: " + verified + "\n")
 		}
 		if v := r.Judged().Review; v != nil && v.Summary != "" {
 			b.WriteString("\nWhat its reviewer said: " + v.Summary + "\n")

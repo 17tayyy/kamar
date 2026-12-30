@@ -27,8 +27,7 @@ const (
 	AgentFixNotes = "fix_notes"
 	// AgentBriefs is the agent that writes the brief of a pull request.
 	AgentBriefs = "briefs"
-	// AgentStrange is Strange's own agents: the review of the inbox, the notes of a release and the reading of a new
-	// repository.
+	// AgentStrange is Strange's own agents: the notes of a release and the reading of a new repository.
 	AgentStrange = "strange"
 )
 
@@ -38,6 +37,9 @@ var AgentNames = []string{AgentPlan, AgentTask, AgentTrial, AgentReviewer, Agent
 // DefaultModel is the model every agent runs with unless kamar.yaml says otherwise: what they all ran with before kamar
 // chose it.
 const DefaultModel = "claude-opus-5-5"
+
+// MaxModel is how long the name of a model may be.
+const MaxModel = 80
 
 // The efforts Claude Code takes, from least to most.
 var Efforts = []string{"low", "medium", "high", "xhigh", "max"}
@@ -87,6 +89,9 @@ type Harness struct {
 	// since a task reads text that others wrote.
 	UserMCP []string `yaml:"user_mcp,omitempty" json:"user_mcp"`
 }
+
+// MaxHarness is how many rules, or MCP servers of the user's, a harness takes.
+const MaxHarness = 100
 
 // Denials are the uses h denies: DefaultDenied, always, and those it adds.
 func (h Harness) Denials() []string {
@@ -173,11 +178,16 @@ func (a Agents) Of(name string) AgentRun {
 func (a Agents) Check() error {
 	for _, name := range AgentNames {
 		r := *a.at(name)
-		if m := r.Model; len(m) > 80 || strings.ContainsFunc(m, func(c rune) bool { return c <= ' ' || c == 0x7f }) {
+		if m := r.Model; len(m) > MaxModel || strings.ContainsFunc(m, func(c rune) bool { return c <= ' ' || c == 0x7f }) {
 			return fmt.Errorf("agents: %s: model %q: say one such as opus, sonnet or %s", name, m, DefaultModel)
 		}
 		if r.Effort != "" && !slices.Contains(Efforts, r.Effort) {
 			return fmt.Errorf("agents: %s: effort %q: say %s", name, r.Effort, strings.Join(Efforts, ", "))
+		}
+	}
+	for key, list := range map[string][]string{"denied": a.Harness.Denied, "user_mcp": a.Harness.UserMCP} {
+		if len(list) > MaxHarness {
+			return fmt.Errorf("agents: harness: %s takes up to %d", key, MaxHarness)
 		}
 	}
 	for _, d := range a.Harness.Denied {
@@ -209,7 +219,10 @@ func (c Config) agentDefaults() Agents {
 // AgentRuns are the model and effort of every agent as kamar runs them, defaults filled in, and their harness.
 func (c Config) AgentRuns() Agents {
 	out := c.agentDefaults()
-	out.Harness = c.Agents.Harness
+	loads := c.Agents.Harness.LoadsUserSettings()
+	out.Harness = Harness{UserSettings: &loads,
+		Denied:  append([]string{}, c.Agents.Harness.Denied...),
+		UserMCP: append([]string{}, c.Agents.Harness.UserMCP...)}
 	for _, name := range AgentNames {
 		r, at := c.Agents.Run(name), out.at(name)
 		if r.Model != "" {
@@ -229,6 +242,12 @@ func (c Config) TrimAgents(a Agents) Agents {
 	out.Harness.Denied = slices.DeleteFunc(slices.Clone(out.Harness.Denied), func(d string) bool { return slices.Contains(DefaultDenied, d) })
 	if len(out.Harness.Denied) == 0 {
 		out.Harness.Denied = nil
+	}
+	if len(out.Harness.UserMCP) == 0 {
+		out.Harness.UserMCP = nil
+	}
+	if out.Harness.LoadsUserSettings() {
+		out.Harness.UserSettings = nil
 	}
 	for _, name := range AgentNames {
 		r, d, at := a.Run(name), def.Run(name), out.at(name)

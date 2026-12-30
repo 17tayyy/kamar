@@ -3,6 +3,7 @@ package linear
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -50,7 +51,7 @@ func fakeLinear(t *testing.T, replies map[string]string) (Client, *[]call) {
 func TestLabeled(t *testing.T) {
 	c, calls := fakeLinear(t, map[string]string{"issues(": `{"data":{"issues":{"nodes":[
 		{"id":"u1","identifier":"ENG-1","title":"Fix the pager","description":"It skips a page.","url":"https://linear.app/acme/issue/ENG-1","team":{"key":"ENG"},"project":{"name":"API"},"state":{"name":"Todo","type":"unstarted"},
-		 "updatedAt":"2026-11-16T10:00:00Z","priority":2,"priorityLabel":"High","assignee":{"name":"Ada"},"labels":{"nodes":[{"name":"Agent"}]}},
+		 "parent":{"identifier":"ENG-9","title":"The pager"},"createdAt":"2026-11-02T10:00:00Z","updatedAt":"2026-11-16T10:00:00Z","priority":2,"priorityLabel":"High","assignee":{"name":"Ada"},"labels":{"nodes":[{"name":"Agent"}]}},
 		{"id":"u2","identifier":"ENG-2","title":"No words","description":null,"url":"u","team":{"key":"ENG"},"project":null,"state":{"name":"Backlog"}}]}}}`})
 	issues, err := c.Labeled(context.Background(), "Agent", []string{"ENG"})
 	if err != nil {
@@ -58,8 +59,9 @@ func TestLabeled(t *testing.T) {
 	}
 	if len(issues) != 2 || !reflect.DeepEqual(issues[0], Issue{ID: "u1", Identifier: "ENG-1", Title: "Fix the pager", Description: "It skips a page.",
 		URL: "https://linear.app/acme/issue/ENG-1", Team: "ENG", Project: "API", State: "Todo", StateType: "unstarted",
+		Parent: "ENG-9", ParentTitle: "The pager", Created: time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC),
 		Updated: time.Date(2026, 11, 16, 10, 0, 0, 0, time.UTC), Priority: 2, PriorityLabel: "High", Assignee: "Ada", Labels: []string{"Agent"}}) ||
-		!issues[0].HasLabel("agent") || issues[1].Project != "" || issues[1].Description != "" || issues[1].Assignee != "" {
+		!issues[0].HasLabel("agent") || issues[1].Project != "" || issues[1].Parent != "" || issues[1].Description != "" || issues[1].Assignee != "" {
 		t.Errorf("issues = %+v", issues)
 	}
 	q := (*calls)[0]
@@ -101,7 +103,14 @@ func TestErrorsSayWhatLinearSaid(t *testing.T) {
 	if err := c.Move(context.Background(), "ENG-1", "ENG", "Shipped"); err == nil || !strings.Contains(err.Error(), `no state named "Shipped"`) {
 		t.Errorf("a missing state: %v", err)
 	}
+	gone, _ := fakeLinear(t, map[string]string{"issue(": `{"errors":[{"message":"Entity not found: Issue"}]}`})
+	if _, err := gone.Issue(context.Background(), "ENG-9"); !errors.Is(err, ErrNotFound) || err.Error() != "linear: Entity not found: Issue" {
+		t.Errorf("an issue there is not: %v", err)
+	}
 	c.Key = "wrong"
+	if _, err := c.Issue(context.Background(), "ENG-1"); err == nil || errors.Is(err, ErrNotFound) {
+		t.Errorf("an issue Linear does not let kamar read: %v", err)
+	}
 	if _, err := c.Viewer(context.Background()); err == nil || !strings.Contains(err.Error(), "Authentication required") {
 		t.Errorf("a wrong key: %v", err)
 	}
@@ -123,6 +132,36 @@ func TestOpenIssues(t *testing.T) {
 	}
 	if q := (*calls)[1]; !strings.Contains(q.Query, "assignee: {isMe: {eq: true}}") || strings.Contains(q.Query, "$term") || strings.Contains(q.Query, "$teams") {
 		t.Errorf("without teams the query was %+v", q)
+	}
+}
+
+func TestOpenIssuesAreFoundByReferenceAndByLooseWords(t *testing.T) {
+	c, calls := fakeLinear(t, map[string]string{"issues(": `{"data":{"issues":{"nodes":[]}}}`})
+	for _, x := range []struct {
+		term, filter string
+		vars         map[string]any
+	}{
+		{"pager night", "and: [{title: {containsIgnoreCase: $term}}, {title: {containsIgnoreCase: $term2}}]", map[string]any{"term": "pager", "term2": "night"}},
+		{"eng-41", "and: [{or: [{title: {containsIgnoreCase: $term}}, {number: {eq: $number}, team: {key: {eqIgnoreCase: $team}}}]}]",
+			map[string]any{"term": "eng-41", "number": 41.0, "team": "eng"}},
+		{"pager 41", "and: [{title: {containsIgnoreCase: $term}}, {or: [{title: {containsIgnoreCase: $term2}}, {number: {eq: $number2}}]}]",
+			map[string]any{"term": "pager", "term2": "41", "number2": 41.0}},
+	} {
+		if _, err := c.Open(context.Background(), []string{"ENG"}, x.term, 20); err != nil {
+			t.Fatal(err)
+		}
+		q := (*calls)[len(*calls)-1]
+		if !strings.Contains(q.Query, x.filter) {
+			t.Errorf("%q asks %s", x.term, q.Query)
+		}
+		for name, want := range x.vars {
+			if q.Variables[name] != want || !strings.Contains(q.Query, "$"+name+": ") {
+				t.Errorf("%q sends %s = %v, not %v", x.term, name, q.Variables[name], want)
+			}
+		}
+	}
+	if _, err := c.Open(context.Background(), nil, "  ", 20); err != nil || strings.Contains((*calls)[3].Query, "and: [") {
+		t.Errorf("with no words it asks %s, %v", (*calls)[3].Query, err)
 	}
 }
 
@@ -170,6 +209,21 @@ func TestCreate(t *testing.T) {
 	if in["teamId"] != "team-1" || in["title"] != "Expire the cache" || in["description"] != "It grows." ||
 		!reflect.DeepEqual(in["labelIds"], []any{"l-bug", "l-prod"}) {
 		t.Errorf("created with %v", in)
+	}
+}
+
+func TestTitled(t *testing.T) {
+	node := `{"id":"u9","identifier":"OPS-9","title":"Expire the cache","url":"https://linear.app/acme/issue/OPS-9","team":{"key":"OPS"},"state":{"name":"Backlog"}}`
+	c, calls := fakeLinear(t, map[string]string{
+		"createdAt": `{"data":{"issues":{"nodes":[` + strings.NewReplacer("OPS-9", "OPS-8", "the cache", "the caches").Replace(node) + `,` + node + `]}}}`,
+	})
+	since := time.Date(2026, 11, 10, 9, 0, 0, 0, time.FixedZone("CET", 3600))
+	found, err := c.Titled(context.Background(), "OPS", "Expire the cache", since)
+	if err != nil || len(found) != 1 || found[0].Identifier != "OPS-9" || found[0].URL == "" {
+		t.Fatalf("found %+v, %v", found, err)
+	}
+	if v := (*calls)[0].Variables; v["team"] != "OPS" || v["title"] != "Expire the cache" || v["since"] != "2026-11-10T08:00:00Z" {
+		t.Errorf("asked with %v", v)
 	}
 }
 

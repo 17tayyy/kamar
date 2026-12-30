@@ -1,0 +1,415 @@
+// Package sessionlog reads what a coding agent did in a session of its own, from the lines its Claude Code wrote in
+// stream-json, as events: what it said and thought, the tools it called with their results, and how each turn ended.
+package sessionlog
+
+import (
+	"encoding/json"
+	"strings"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/agent"
+)
+
+// The kinds of events of a session. A Delta is a fragment of a text or a thinking that has not come whole yet.
+const (
+	User       = "user"
+	Text       = "text"
+	Thinking   = "thinking"
+	ToolUse    = "tool_use"
+	ToolResult = "tool_result"
+	Permission = "permission"
+	Cost       = "cost"
+	TurnEnd    = "turn_end"
+	Notice     = "notice"
+	// SubagentEnd says a subagent that went on in the background, after the call that launched it, ended.
+	SubagentEnd = "subagent_end"
+	// ToolDetail is more of a call to a tool that came apart from its result, such as the instructions of a skill.
+	ToolDetail = "tool_detail"
+	Delta      = "delta"
+)
+
+// NoticeInterrupted is the code of the notice that Claude Code stopped the turn, as the user asked.
+const NoticeInterrupted = "interrupted"
+
+// Why a turn ended, as a turn_end's Stop says it: the stop reasons of the Agent Client Protocol, and StopFailed.
+const (
+	StopEndTurn     = "end_turn"
+	StopMaxTokens   = "max_tokens"
+	StopMaxRequests = "max_turn_requests"
+	StopRefusal     = "refusal"
+	StopCancelled   = "cancelled"
+	StopFailed      = "failed"
+)
+
+// What a tool does, whatever the provider calls it: the kinds of tools of the Agent Client Protocol.
+const (
+	ToolReads    = "read"
+	ToolEdits    = "edit"
+	ToolSearches = "search"
+	ToolExecutes = "execute"
+	ToolFetches  = "fetch"
+	ToolThinks   = "think"
+	ToolModes    = "switch_mode"
+	ToolOther    = "other"
+)
+
+// Event is something that happened in a session.
+type Event struct {
+	Kind string    `json:"kind"`
+	At   time.Time `json:"at"`
+	Text string    `json:"text,omitempty"`
+	// Block is what a delta adds to: text or thinking.
+	Block string `json:"block,omitempty"`
+	// Tool, ToolID and Input are a call to a tool, and ToolKind what the tool does; a result names the call by ToolID.
+	Tool     string          `json:"tool,omitempty"`
+	ToolKind string          `json:"tool_kind,omitempty"`
+	ToolID   string          `json:"tool_id,omitempty"`
+	Input    json.RawMessage `json:"input,omitempty"`
+	IsError  bool            `json:"is_error,omitempty"`
+	// Parent is the call that launched the subagent the event is of, by its ToolID; empty in those of the agent itself.
+	// Subagent is the one a call launches, when it does.
+	Parent   string    `json:"parent,omitempty"`
+	Subagent *Subagent `json:"subagent,omitempty"`
+	// Background says, in a call's result, that the subagent it launched goes on until its SubagentEnd.
+	Background bool `json:"background,omitempty"`
+	// Permission is what the agent asks to do, by its id in Request.
+	Permission *PermissionAsked `json:"permission,omitempty"`
+	Request    string           `json:"request,omitempty"`
+	// CostUSD is what the session cost up to the end of the turn, and Tokens what the turn used.
+	CostUSD float64       `json:"cost_usd,omitempty"`
+	Tokens  *agent.Tokens `json:"tokens,omitempty"`
+	// Stop is why a turn ended, and Subtype how Claude Code says it, such as success or error_during_execution.
+	Stop    string `json:"stop,omitempty"`
+	Subtype string `json:"subtype,omitempty"`
+	// Code names a notice.
+	Code string `json:"code,omitempty"`
+}
+
+// Subagent is an agent the agent launches with a call to a tool, to do a part of the work: its Type, such as Explore,
+// and what it is for, in a few words.
+type Subagent struct {
+	Type  string `json:"type,omitempty"`
+	Title string `json:"title,omitempty"`
+}
+
+// Read is what a line of Claude Code's output says.
+type Read struct {
+	Events []Event
+}
+
+// MaxOutput is the most of a tool's output kamar keeps.
+const MaxOutput = 64 << 10
+
+// Reader reads the lines of one Claude Code's output in order, remembering what a line needs of those before it: a
+// skill's instructions come as a message of Claude Code's right after the result of the call to Skill that loaded it.
+type Reader struct {
+	// skills are the calls to Skill whose result has not come; loaded is, by the Parent of who called it, the one whose
+	// result was the latest message there.
+	skills map[string]bool
+	loaded map[string]string
+	// parents are the calls to tools of subagents whose result has not come, each with its Parent.
+	parents map[string]string
+	// background are the calls that launched a subagent that goes on without them and has not ended, each with its Parent.
+	background map[string]string
+	// stopped says Claude Code said the user interrupted the turn, whose result then comes as an error.
+	stopped bool
+}
+
+// Line reads the next line of Claude Code's output.
+func (rd *Reader) Line(line []byte) Read {
+	var r Read
+	var head struct {
+		Type    string `json:"type"`
+		Subtype string `json:"subtype"`
+		// Synthetic and Meta mark a message Claude Code adds as the user's, not one the user wrote.
+		Synthetic bool `json:"isSynthetic"`
+		Meta      bool `json:"isMeta"`
+		// Parent is the call to Agent whose subagent wrote the line.
+		Parent string `json:"parent_tool_use_id"`
+		// These come in what Claude Code says of a task it runs apart, by the call that started it.
+		ToolUseID    string `json:"tool_use_id"`
+		TaskType     string `json:"task_type"`
+		Backgrounded bool   `json:"is_backgrounded"`
+		Status       string `json:"status"`
+		Summary      string `json:"summary"`
+	}
+	if json.Unmarshal(line, &head) != nil {
+		return r
+	}
+	parent := head.Parent
+	loaded := rd.loaded[parent]
+	if head.Type == "assistant" || head.Type == "user" || head.Type == "result" {
+		delete(rd.loaded, parent)
+	}
+	now := time.Now().UTC()
+	add := func(e Event) {
+		e.At = now
+		if e.Parent == "" {
+			e.Parent = parent
+		}
+		r.Events = append(r.Events, e)
+	}
+	switch head.Type {
+	case "system":
+		switch {
+		case head.Subtype == "task_started" && head.TaskType == "local_agent" && head.Backgrounded:
+			rd.leaves(head.ToolUseID, rd.parents[head.ToolUseID])
+		case head.Subtype == "task_notification":
+			if by, ok := rd.background[head.ToolUseID]; ok {
+				delete(rd.background, head.ToolUseID)
+				add(Event{Kind: SubagentEnd, ToolID: head.ToolUseID, Parent: by, Text: Clip(head.Summary, MaxOutput), IsError: head.Status != "completed"})
+			}
+		}
+	case "stream_event":
+		var e struct {
+			Event struct {
+				Type  string `json:"type"`
+				Delta struct {
+					Type     string `json:"type"`
+					Text     string `json:"text"`
+					Thinking string `json:"thinking"`
+				} `json:"delta"`
+			} `json:"event"`
+		}
+		// What a subagent writes comes whole: its fragments would mix with those of the agent, which wait for its result.
+		if json.Unmarshal(line, &e) != nil || e.Event.Type != "content_block_delta" || parent != "" {
+			break
+		}
+		switch d := e.Event.Delta; d.Type {
+		case "text_delta":
+			add(Event{Kind: Delta, Block: Text, Text: d.Text})
+		case "thinking_delta":
+			add(Event{Kind: Delta, Block: Thinking, Text: d.Thinking})
+		}
+	case "assistant", "user":
+		var e struct {
+			Message struct {
+				Content json.RawMessage `json:"content"`
+			} `json:"message"`
+		}
+		if json.Unmarshal(line, &e) != nil {
+			break
+		}
+		var blocks []struct {
+			Type      string          `json:"type"`
+			Text      string          `json:"text"`
+			Thinking  string          `json:"thinking"`
+			ID        string          `json:"id"`
+			Name      string          `json:"name"`
+			Input     json.RawMessage `json:"input"`
+			ToolUseID string          `json:"tool_use_id"`
+			Content   json.RawMessage `json:"content"`
+			IsError   bool            `json:"is_error"`
+		}
+		if json.Unmarshal(e.Message.Content, &blocks) != nil {
+			var text string
+			if json.Unmarshal(e.Message.Content, &text) == nil && strings.TrimSpace(text) != "" && head.Type == "user" {
+				if head.Synthetic || head.Meta || parent != "" {
+					added(loaded, text, add)
+				} else {
+					add(Event{Kind: Notice, Text: localOutput(text)})
+				}
+			}
+			break
+		}
+		for _, b := range blocks {
+			switch {
+			case b.Type == "text" && strings.TrimSpace(b.Text) != "" && head.Type == "assistant":
+				add(Event{Kind: Text, Text: b.Text})
+			case b.Type == "text" && strings.TrimSpace(b.Text) != "" && (head.Synthetic || head.Meta || parent != ""):
+				// What is said to a subagent is what its call asks it, or the instructions of a skill it loaded.
+				added(loaded, b.Text, add)
+			case b.Type == "text" && strings.TrimSpace(b.Text) != "":
+				if strings.HasPrefix(b.Text, "[Request interrupted") {
+					rd.stopped = true
+					add(Event{Kind: Notice, Code: NoticeInterrupted})
+				} else {
+					add(Event{Kind: Notice, Text: b.Text})
+				}
+			case b.Type == "thinking" && strings.TrimSpace(b.Thinking) != "":
+				add(Event{Kind: Thinking, Text: b.Thinking})
+			case b.Type == "tool_use":
+				if b.Name == SkillTool {
+					if rd.skills == nil {
+						rd.skills = map[string]bool{}
+					}
+					rd.skills[b.ID] = true
+				}
+				if parent != "" {
+					if rd.parents == nil {
+						rd.parents = map[string]string{}
+					}
+					rd.parents[b.ID] = parent
+				}
+				sub, apart := launches(b.Name, b.Input)
+				if apart {
+					rd.leaves(b.ID, parent)
+				}
+				add(Event{Kind: ToolUse, Tool: b.Name, ToolKind: toolKind(b.Name), ToolID: b.ID, Input: b.Input, Subagent: sub})
+			case b.Type == "tool_result":
+				delete(rd.parents, b.ToolUseID)
+				if rd.skills[b.ToolUseID] {
+					delete(rd.skills, b.ToolUseID)
+					if !b.IsError {
+						if rd.loaded == nil {
+							rd.loaded = map[string]string{}
+						}
+						rd.loaded[parent] = b.ToolUseID
+					}
+				}
+				if b.IsError {
+					delete(rd.background, b.ToolUseID)
+				}
+				_, goesOn := rd.background[b.ToolUseID]
+				add(Event{Kind: ToolResult, ToolID: b.ToolUseID, Text: Clip(Output(b.Content), MaxOutput), IsError: b.IsError, Background: goesOn})
+			}
+		}
+	case "control_request":
+		if p, ok := askedPermission(line); ok {
+			add(Event{Kind: Permission, Request: p.ID, Tool: p.Tool, ToolKind: toolKind(p.Tool), ToolID: p.ToolUseID, Parent: rd.parents[p.ToolUseID], Permission: &p})
+		}
+	case "result":
+		var e struct {
+			Subtype    string `json:"subtype"`
+			IsError    bool   `json:"is_error"`
+			Result     string `json:"result"`
+			StopReason string `json:"stop_reason"`
+			// Terminal says why Claude Code left the turn, such as completed or aborted_streaming.
+			Terminal     string  `json:"terminal_reason"`
+			TotalCostUSD float64 `json:"total_cost_usd"`
+			Usage        struct {
+				Input      int64 `json:"input_tokens"`
+				Output     int64 `json:"output_tokens"`
+				CacheWrite int64 `json:"cache_creation_input_tokens"`
+				CacheRead  int64 `json:"cache_read_input_tokens"`
+			} `json:"usage"`
+		}
+		if json.Unmarshal(line, &e) != nil {
+			break
+		}
+		tokens := agent.Tokens{Input: e.Usage.Input, Output: e.Usage.Output, CacheWrite: e.Usage.CacheWrite, CacheRead: e.Usage.CacheRead}
+		add(Event{Kind: Cost, CostUSD: e.TotalCostUSD, Tokens: &tokens})
+		end := Event{Kind: TurnEnd, Stop: stopOf(e.Subtype, e.StopReason, e.IsError, rd.stopped || strings.HasPrefix(e.Terminal, "aborted")), Subtype: e.Subtype, IsError: e.IsError}
+		rd.stopped = false
+		if e.IsError {
+			end.Text = Clip(e.Result, 4000)
+		}
+		add(end)
+	}
+	return r
+}
+
+// stopOf is why a turn ended, from the subtype, the stop reason and the error of Claude Code's result, and whether the
+// user interrupted it.
+func stopOf(subtype, reason string, isError, stopped bool) string {
+	switch {
+	case stopped:
+		return StopCancelled
+	case subtype == "error_max_turns":
+		return StopMaxRequests
+	case isError || (subtype != "" && subtype != "success"):
+		return StopFailed
+	case reason == StopMaxTokens || reason == StopRefusal:
+		return reason
+	}
+	return StopEndTurn
+}
+
+// toolKinds are what Claude Code's own tools do; those of MCP servers and the rest are ToolOther.
+var toolKinds = map[string]string{
+	"Read": ToolReads, "NotebookRead": ToolReads,
+	"Edit": ToolEdits, "MultiEdit": ToolEdits, "Write": ToolEdits, "NotebookEdit": ToolEdits,
+	"Glob": ToolSearches, "Grep": ToolSearches, "LS": ToolSearches, "ToolSearch": ToolSearches,
+	"Bash": ToolExecutes, "BashOutput": ToolExecutes, "KillShell": ToolExecutes, "Monitor": ToolExecutes,
+	"WebFetch": ToolFetches, "WebSearch": ToolFetches,
+	"Agent": ToolThinks, "Task": ToolThinks, "TodoWrite": ToolThinks,
+	"EnterPlanMode": ToolModes, "ExitPlanMode": ToolModes,
+}
+
+func toolKind(name string) string {
+	if k, ok := toolKinds[name]; ok {
+		return k
+	}
+	return ToolOther
+}
+
+// leaves keeps that the subagent launched by the call id, of parent, goes on without it.
+func (rd *Reader) leaves(id, parent string) {
+	if rd.background == nil {
+		rd.background = map[string]string{}
+	}
+	rd.background[id] = parent
+}
+
+// launches is the subagent a call to a tool launches, if it does, and whether it goes on without the call: Claude
+// Code's Agent launches one, which was called Task before.
+func launches(tool string, input json.RawMessage) (sub *Subagent, apart bool) {
+	if tool != "Agent" && tool != "Task" {
+		return nil, false
+	}
+	var in struct {
+		Type        string `json:"subagent_type"`
+		Description string `json:"description"`
+		Background  bool   `json:"run_in_background"`
+	}
+	_ = json.Unmarshal(input, &in)
+	return &Subagent{Type: in.Type, Title: in.Description}, in.Background
+}
+
+// SkillTool is Claude Code's tool that loads a skill.
+const SkillTool = "Skill"
+
+// added takes what Claude Code adds to the conversation as the user's: right after the result of the call to Skill
+// loaded, it is the skill's instructions, which go with the call as its detail; the rest, such as the context of hooks
+// and its reminders, is not shown.
+func added(loaded, text string, add func(Event)) {
+	if loaded != "" {
+		add(Event{Kind: ToolDetail, ToolID: loaded, Text: Clip(text, MaxOutput)})
+	}
+}
+
+// localOutput is the output of one of Claude Code's own commands without the tag it comes in, and any other text as it is.
+func localOutput(text string) string {
+	const open, end = "<local-command-stdout>", "</local-command-stdout>"
+	if in := strings.TrimSpace(text); strings.HasPrefix(in, open) && strings.HasSuffix(in, end) {
+		return strings.TrimSpace(in[len(open) : len(in)-len(end)])
+	}
+	return text
+}
+
+// Output is a tool result's content as text: it comes as a string or as blocks of text and images.
+func Output(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	var blocks []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(raw, &blocks) != nil {
+		return ""
+	}
+	var parts []string
+	for _, b := range blocks {
+		switch b.Type {
+		case "text":
+			parts = append(parts, b.Text)
+		case "image":
+			parts = append(parts, "[image]")
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
+// Clip is s cut to about n bytes, at the start of a character.
+func Clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	cut := n
+	for cut > 0 && (s[cut]&0xC0) == 0x80 {
+		cut--
+	}
+	return s[:cut] + "…"
+}

@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$HOME/.local/bin/kamar\" hook session-start",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/kamar.sh\" hook session-start",
             "timeout": 30
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$HOME/.local/bin/kamar\" hook user-prompt-submit",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/kamar.sh\" hook user-prompt-submit",
             "timeout": 5
           }
         ]
@@ -27,7 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$HOME/.local/bin/kamar\" hook session-end",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/kamar.sh\" hook session-end",
             "timeout": 20
           }
         ]
@@ -39,7 +39,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$HOME/.local/bin/kamar\" hook pre-tool-use",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/kamar.sh\" hook pre-tool-use",
             "timeout": 5
           }
         ]
@@ -51,7 +51,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$HOME/.local/bin/kamar\" hook post-tool-use",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/kamar.sh\" hook post-tool-use",
             "timeout": 5
           }
         ]

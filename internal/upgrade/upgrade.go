@@ -21,11 +21,8 @@ import (
 	"github.com/17tayyy/kamar/internal/github"
 )
 
-// Kinds of what runs on kamar's server itself, besides what busy counts.
-const (
-	Tasks = "tasks"
-	Chats = "chats"
-)
+// Tasks is the kind of the tasks that run on kamar's server itself, besides what busy counts.
+const Tasks = "tasks"
 
 // Queue is kamar's queue, as the updater sees it.
 type Queue interface {
@@ -69,8 +66,13 @@ type Updater struct {
 	// FirstStart is how long the first start of a new version may take to serve before Watch goes back.
 	FirstStart time.Duration
 
-	mu      sync.Mutex
-	said    map[string]bool
+	// programs holds one download of Program's at a time.
+	programs sync.Mutex
+
+	mu   sync.Mutex
+	said map[string]bool
+	// brought is when BringProgram last tried each system.
+	brought map[string]time.Time
 	waiting string
 	since   time.Time
 	here    map[string]int
@@ -203,7 +205,7 @@ func (u *Updater) Check(ctx context.Context) (*Candidate, error) {
 	name, branch := s.From()
 	owner, repoName, _ := strings.Cut(name, "/")
 	r := github.Repo{Owner: owner, Name: repoName}
-	c, err := u.client(ctx, r)
+	c, err := u.client(ctx, r, from == config.UpdateReleases)
 	if err != nil {
 		return nil, err
 	}
@@ -468,7 +470,7 @@ func (u *Updater) Update(ctx context.Context, c *Candidate) (restarted bool, err
 			if _, at, _, err := u.Queue.Held(); err == nil && u.clock().Sub(at) >= s.Hold() {
 				release()
 				gaveUp = true
-				u.say(fmt.Sprintf("kamar's server still runs %s after holding it for %s: it goes on starting tasks and conversations, and kamar updates itself to %s once nothing runs there",
+				u.say(fmt.Sprintf("kamar's server still runs %s after holding it for %s: it goes on starting tasks, and kamar updates itself to %s once nothing runs there",
 					Describe(here), short(s.Hold()), c.Version))
 			}
 		}
@@ -515,7 +517,6 @@ func count(here map[string]int) int {
 // names are what Describe calls each kind, one and many.
 var names = map[string][2]string{
 	Tasks:        {"task", "tasks"},
-	Chats:        {"conversation", "conversations"},
 	busy.Merge:   {"merge", "merges"},
 	busy.Publish: {"publication", "publications"},
 	busy.Summary: {"summary", "summaries"},

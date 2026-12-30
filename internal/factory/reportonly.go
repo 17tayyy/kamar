@@ -39,7 +39,7 @@ How to work:
 - Work only inside this directory, and only read: read the code, its history and whatever the task points you to, and run the commands you need to see how things stand, as long as they change nothing.
 - Do not edit, create or delete files of the repository, do not commit and do not push. kamar publishes nothing of this worktree; whatever you leave changed in it is listed on the task as something you should not have done.
 - Write what you need to keep, such as a long output, outside the repository, in the folder of your evidence.
-- Nobody watches you work, but the user can answer a question later. Ask only when the task leaves open something with consequences the user would want to decide, which the code, the task and the notes do not settle. Then stop, and end your reply with a line that says only QUESTION FOR THE USER, followed by your question as one decision, in a JSON object of this form: {"question": "...", "context": "...", "options": [{"label": "...", "effect": "..."}, {"label": "...", "effect": "..."}], "recommended": 1}. One decision only. For anything smaller, make the most reasonable choice and say so in the report. If the task cannot be done, stop and say why.
+- Nobody watches you work, but the user can answer a question later. Ask only when the task leaves open something with consequences the user would want to decide, which the code, the task and the notes do not settle. Then stop, and end your reply with a line that says only QUESTION FOR THE USER, followed by your question as one decision, in a JSON object of this form: ` + decisionForm + `. Mind its limits: ` + decisionLimits + `. One decision only. For anything smaller, make the most reasonable choice and say so in the report. If the task cannot be done, stop and say why.
 
 - Secrets: never ask for a secret's value in your reply, and never print, echo, log or write one.{{if .Secrets}} These are in your environment, by name: {{.Secrets}}. Use them through the environment variable, without printing them.{{end}} If the work needs a secret you lack, such as an API key or a password, stop and end your reply with a line that says only SECRET FOR THE USER, followed by a line with its name as an environment variable (capitals, digits and underscores) and what it is for.
 
@@ -210,7 +210,8 @@ func leftInRepo(ctx context.Context, w repo.Worktree) ([]string, error) {
 	return paths, nil
 }
 
-func listIssues(drafts []IssueDraft) string {
+// ListIssues writes the issues a report proposes as a numbered list, each with its team, its labels and its text.
+func ListIssues(drafts []IssueDraft) string {
 	var b strings.Builder
 	for i, d := range drafts {
 		fmt.Fprintf(&b, "%d. %s", i+1, d.Title)
@@ -252,7 +253,7 @@ func (f Factory) reviewReport(ctx context.Context, t Task, id string, r Report, 
 		found = numberFindings(last.Findings)
 	}
 	data := map[string]any{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(t.Text),
-		"Report": r.Written, "Issues": listIssues(r.Issues), "Left": left, "Worktree": w.Dir, "Last": found,
+		"Report": r.Written, "Issues": ListIssues(r.Issues), "Left": left, "Worktree": w.Dir, "Last": found,
 		"Investigates": t.Investigates, "Closing": closing, "Dropped": r.closingDropped}
 	prompt, err := execute(reportReviewTemplate, data)
 	if err != nil {
@@ -289,7 +290,7 @@ func (f Factory) reviewReport(ctx context.Context, t Task, id string, r Report, 
 	if len(r.Unpublished) > 0 {
 		reads = append([]string{w.Dir}, dirs...)
 	}
-	v.Agent, v.Log, err = f.runReviewer(ctx, t, id, round.Number, w, head, prompt, reads, false)
+	v.Agent, v.Log, err = f.runReviewer(ctx, t, id, round.Number, w, head, prompt, t.withCaptures(reads), false)
 	tampered := func() (bool, error) {
 		after, serr := w.Snapshot(ctx)
 		now, herr := w.Head(ctx)

@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -53,6 +56,8 @@ type Exec struct {
 	// PreferencesFor, when set, are the user's own notes, by path, which only the learning of a task weighs what it
 	// learned against.
 	PreferencesFor func(ctx context.Context, t store.Task) map[string]string
+	// NoteWordsFor, when set, is what the user said of the notes they corrected among those the learning weighs, by path.
+	NoteWordsFor func(ctx context.Context, t store.Task) map[string]string
 	// DecisionsFor, when set, are the decision notes of a task's project, by path, which reach its agent and its
 	// reviewer.
 	DecisionsFor func(ctx context.Context, t store.Task) map[string]string
@@ -73,6 +78,10 @@ type Exec struct {
 	// GitHubIssuesFor, when set, says whether the issues of a task's repository come from GitHub, where those its report
 	// proposes are created.
 	GitHubIssuesFor func(source string) bool
+	// PullFor, when set, is what the agent of a task that reviews a pull request is given; without it, what the store has.
+	PullFor func(ctx context.Context, t store.Task) *factory.PullAsk
+	// CaptureFor, when set, reads a capture of a task by its id; without it, it is read from kamar's data here.
+	CaptureFor func(ctx context.Context, task, id string) (io.ReadCloser, error)
 	// Live, when set, is how often a running task's worktree is read for what it changes over its base, which is
 	// recorded when it changed, and the most bytes of diffs that carries; none when every is 0.
 	Live      func() (every time.Duration, limit int)
@@ -131,6 +140,15 @@ func (e Exec) record() Record {
 
 // ErrStopped is how a task ends when someone asks to stop it while it runs; a cause that wraps it says who did.
 var ErrStopped = errors.New(reason.Stopped.Text())
+
+// ErrPaused is how a run ends when the user paused the computer that runs it: its round in flight is left cut, and its
+// task goes on there, in its session, once the computer is resumed.
+var ErrPaused error = paused{}
+
+type paused struct{}
+
+func (paused) Error() string   { return "its computer was paused" }
+func (paused) Unwrap() []error { return []error{ErrStopped, factory.ErrPaused} }
 
 // ErrNotKept is why how a run ended was not recorded: someone did something with its task while kamar's server could not
 // hear of the run, as cancel it or move it to another computer, or the task starts anew.
@@ -198,10 +216,17 @@ func (e Exec) job(ctx context.Context, t store.Task) job {
 	if e.GatesFor != nil {
 		ft.GatesNow = func() []gates.Gate { return t.GatesNow(e.GatesFor) }
 	}
-	if e.SecretsFor != nil {
+	switch {
+	case e.PullFor != nil:
+		ft.Pull = e.PullFor(ctx, t)
+	case t.Reviews != "":
+		ft.Pull = PullAskOf(e.Store, t)
+	}
+	// The code of a pull request someone else opened runs with none of the project's secrets.
+	if e.SecretsFor != nil && t.Reviews == "" {
 		ft.Secrets = e.SecretsFor(t.Source)
 	}
-	if e.HostedFor != nil {
+	if e.HostedFor != nil && t.Reviews == "" {
 		ft.Hosted = e.HostedFor(t.Source)
 	}
 	if e.NotesFor != nil {
@@ -220,11 +245,37 @@ func (e Exec) job(ctx context.Context, t store.Task) job {
 	if e.PreferencesFor != nil {
 		ft.Preferences = e.PreferencesFor(ctx, t)
 	}
+	if e.NoteWordsFor != nil {
+		ft.NoteWords = e.NoteWordsFor(ctx, t)
+	}
 	if e.DecisionsFor != nil {
 		ft.Decisions = e.DecisionsFor(ctx, t)
 	}
+	if e.CaptureFor != nil {
+		ft.OpenCapture = func(id string) (io.ReadCloser, error) { return e.CaptureFor(ctx, t.ID, id) }
+	} else if len(t.Files) > 0 {
+		ft.OpenCapture = func(id string) (io.ReadCloser, error) {
+			return os.Open(filepath.Join(store.CapturesDir(e.Factory.Data), filepath.Base(id)))
+		}
+	}
 	j.task = ft
 	return j
+}
+
+// PullAskOf is what the agent of a task that reviews a pull request is given, as the store has it; nil when it has none.
+func PullAskOf(s *store.Store, t store.Task) *factory.PullAsk {
+	if s == nil || t.Reviews == "" {
+		return nil
+	}
+	r, err := s.PullReviewOfTask(t.ID)
+	if err != nil {
+		return nil
+	}
+	var a factory.PullAsk
+	if json.Unmarshal(r.Ask, &a) != nil {
+		return nil
+	}
+	return &a
 }
 
 func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) (factory.Report, error) {
@@ -285,9 +336,20 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 		l.at(r.Worktree)
 		p.send(r)
 	}
-	r, err := f.Run(ctx, ft)
+	var r factory.Report
+	var err error
+	if t.Reviews != "" && ft.Pull == nil {
+		// Without what to review, it is never run as any other task.
+		r, err = factory.Report{ID: t.ID, ReportOnly: true}, fmt.Errorf("kamar does not have what to review of %s", t.Reviews)
+	} else {
+		r, err = f.Run(ctx, ft)
+	}
 	// A failed push of the round before is behind: this round's branch is pushed anew.
 	r.Unpushed = nil
+	if err == nil && r.Publishable() {
+		// Kept with the report, for its pull request and automerge to read: never only in a copy made to publish it.
+		factory.CheckTests(ctx, &r)
+	}
 	l.stop()
 	p.stop()
 	// The plan's usage is read again with the next run; how the task ended is not, so it is recorded all the same.
@@ -417,7 +479,8 @@ func (p *progress) stop() {
 // publishTimeout is the most publishing a finished task, or updating its pull request, may take.
 const publishTimeout = 10 * time.Minute
 
-// watchStop stops the task's run, with ErrStopped, once someone asks the store to stop it.
+// watchStop stops the task's run, with ErrStopped, once someone asks the store to stop it, or with ErrPaused once its
+// computer is paused.
 func (e Exec) watchStop(ctx context.Context, id string, stop context.CancelCauseFunc) {
 	every := e.stopEvery
 	if every <= 0 {
@@ -430,7 +493,12 @@ func (e Exec) watchStop(ctx context.Context, id string, stop context.CancelCause
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			if asked, err := e.record().StopAsked(id); err == nil && asked {
+			asked, err := e.record().StopAsked(id)
+			if errors.Is(err, ErrPaused) {
+				stop(ErrPaused)
+				return
+			}
+			if err == nil && asked {
 				stop(ErrStopped)
 				return
 			}
@@ -513,7 +581,7 @@ func (e Exec) publish(ctx context.Context, t store.Task, r factory.Report) (gith
 func TaskOf(t store.Task, s config.TaskSettings) factory.Task {
 	return factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, Plan: t.Plan,
 		ReportOnly: t.ReportOnly, Investigates: t.ReportOnly && t.Investigates != nil, Machine: store.MachineKey(t.Machine), Moved: t.Moved(),
-		Setup: s.Setup, Verify: s.Verify, MCP: s.MCP, NoFixes: s.NoFixes, MarkedPublic: s.Public}
+		Setup: s.Setup, Verify: s.Verify, MCP: s.MCP, NoFixes: s.NoFixes, MarkedPublic: s.Public, OwnIssue: t.OwnIssue, Captures: t.Files}
 }
 
 func (e Exec) settings(source string) config.TaskSettings {
@@ -586,6 +654,8 @@ type Worker struct {
 	// Usage, when set, is the plan's usage the queue holds by, and when it was read: that of the account its tasks go
 	// to. The store's usage of the tasks otherwise.
 	Usage func() (agent.Usage, time.Time, error)
+	// NoRoom, when set, says whether this computer's disk has no room for new work, by what it measures as it is asked.
+	NoRoom func() bool
 	// Stale, when set, says whether the next queued task no longer has to run, after giving it back.
 	Stale func(ctx context.Context, t store.Task) bool
 	// Restarted, when set, is the version kamar stopped to update itself to before it started again: the tasks it left
@@ -605,23 +675,27 @@ func (w *Worker) Run(ctx context.Context) error {
 	if w.Restarted != "" {
 		why = reason.Updated.Text("version", w.Restarted)
 	}
-	if err := w.Exec.Store.SetServerSlots(max(w.Agents, 1)); err != nil {
+	if err := w.onceItFits(ctx, func() error {
+		if err := w.Exec.Store.SetServerSlots(max(w.Agents, 1)); err != nil {
+			return err
+		}
+		if err := KeepLimits(w.Exec.Store, w.Pause); err != nil {
+			return err
+		}
+		n, err := w.Exec.Store.Abandon(why, proc.Alive)
+		if err == nil && n > 0 {
+			w.say("%d tasks left running by a kamar that stopped are marked failed", n)
+		}
 		return err
-	}
-	if err := KeepLimits(w.Exec.Store, w.Pause); err != nil {
+	}); err != nil {
 		return err
-	}
-	if n, err := w.Exec.Store.Abandon(why, proc.Alive); err != nil {
-		return err
-	} else if n > 0 {
-		w.say("%d tasks left running by a kamar that stopped are marked failed", n)
 	}
 	w.Exec.usage = newUsageKeeper(w.clock)
 	slots := make(chan struct{}, max(w.Agents, 1))
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	paused, polled, tried, next := time.Time{}, time.Time{}, time.Time{}, time.Time{}
-	held, kept := false, false
+	held, kept, crammed, unwritten := false, false, false, false
 	// The next reading is only said while the plan holds the queue and this worker will make it.
 	if left, _, err := w.Exec.Store.Flag(plan.NextRead); err == nil && left != "" {
 		_ = w.Exec.Store.SetFlag(plan.NextRead, "")
@@ -664,6 +738,18 @@ func (w *Worker) Run(ctx context.Context) error {
 			w.say("kamar's server starts its tasks again")
 			kept = false
 		}
+		if w.noRoom() {
+			forget()
+			if !crammed {
+				w.say("the disk of kamar's server has no room: it starts no task of its own until it has, while the user's computers go on")
+				crammed = true
+			}
+			w.sleep(ctx, w.holdEvery())
+			continue
+		} else if crammed {
+			w.say("the disk of kamar's server has room again: it starts its tasks")
+			crammed = false
+		}
 		if until, why, read := w.hold(); !until.IsZero() {
 			if !until.Equal(paused) {
 				w.say("paused until %s: %s", until.Local().Format("Mon 15:04"), why)
@@ -697,13 +783,13 @@ func (w *Worker) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		}
-		// A pause of the queue, a hold of the server or the plan's limit that began while the worker waited for a slot
-		// counts before it takes a task: it gives the slot back and the next turn says why it waits.
+		// A pause of the queue, a hold of the server, a full disk or the plan's limit that began while the worker waited for a
+		// slot counts before it takes a task: it gives the slot back and the next turn says why it waits.
 		if p, _, err := w.Exec.Store.Paused(); err == nil && p {
 			<-slots
 			continue
 		}
-		if on, _, _, err := w.Exec.Store.ServerHeld(); err == nil && on {
+		if on, _, _, err := w.Exec.Store.ServerHeld(); err == nil && on || w.noRoom() {
 			<-slots
 			continue
 		}
@@ -720,12 +806,17 @@ func (w *Worker) Run(ctx context.Context) error {
 		t, ok, err := w.Exec.Store.Claim()
 		if err != nil || !ok {
 			<-slots
-			if err != nil {
+			if err != nil && !store.IsFull(err) {
 				return err
 			}
+			if err != nil && !unwritten {
+				w.say("no task starts until kamar's database can be written, as its disk is full: %v", err)
+			}
+			unwritten = err != nil
 			w.sleep(ctx, w.every())
 			continue
 		}
+		unwritten = false
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -734,6 +825,34 @@ func (w *Worker) Run(ctx context.Context) error {
 		}()
 	}
 	return nil
+}
+
+func (w *Worker) noRoom() bool { return w.NoRoom != nil && w.NoRoom() }
+
+// onceItFits does what writes to the database, and again while its disk has no room for it, until ctx ends.
+func (w *Worker) onceItFits(ctx context.Context, do func() error) error {
+	for said := false; ; said = true {
+		err := do()
+		if err == nil || !store.IsFull(err) || ctx.Err() != nil {
+			return err
+		}
+		if !said {
+			w.say("the queue waits for room on the disk of kamar's database: %v", err)
+		}
+		w.sleep(ctx, w.every())
+	}
+}
+
+// Unread is what to log of the decisions the agent of a task asked with since began that kamar could not take, a line
+// each, with why.
+func Unread(id string, r factory.Report, began time.Time) []string {
+	var out []string
+	for _, rd := range r.Rounds {
+		if rd.UnreadWhy != "" && !rd.Started.Before(began) {
+			out = append(out, fmt.Sprintf("%s asked in round %d with a decision kamar could not take: %s", id, rd.Number, rd.UnreadWhy))
+		}
+	}
+	return out
 }
 
 func (w *Worker) run(ctx context.Context, t store.Task) {
@@ -747,7 +866,11 @@ func (w *Worker) run(ctx context.Context, t store.Task) {
 	if w.OnEvent != nil {
 		onEvent = func(e agent.Event) { w.OnEvent(t.ID, e) }
 	}
+	began := time.Now()
 	r, err := w.Exec.Run(ctx, t, onEvent)
+	for _, l := range Unread(t.ID, r, began) {
+		w.say("%s", l)
+	}
 	switch {
 	case errors.Is(err, ErrStopped):
 		w.say("%s stopped on request", t.ID)

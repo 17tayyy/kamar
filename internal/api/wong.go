@@ -15,9 +15,9 @@ import (
 
 	"github.com/17tayyy/wong/memory/graph"
 	"github.com/17tayyy/wong/memory/note"
+	"github.com/17tayyy/wong/memory/noteuse"
 
 	"github.com/17tayyy/kamar/internal/memory"
-	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -92,7 +92,7 @@ func (s *Server) notesWaiting() int {
 		if !s.waitsForUser(p) {
 			continue
 		}
-		for _, it := range p.Items {
+		for _, it := range s.forUser(p).Items {
 			if it.Kind == store.ItemNote {
 				n++
 			}
@@ -141,7 +141,20 @@ func status(fs []wongFinding, verified time.Time) string {
 }
 
 var opActions = map[string]string{"create": "created", "edit": "edited", "rename": "renamed", "move": "moved", "delete": "deleted",
-	"undo": "undone", "archive": "archived", "unarchive": "unarchived", "verify": "verified", "restore": "restored"}
+	"undo": "undone", "archive": "archived", "unarchive": "unarchived", "verify": "verified", "restore": "restored",
+	memory.OpCorrect: "corrected", memory.OpRewrite: "rewritten", memory.OpForget: "forgotten", memory.OpRecover: "recovered",
+	memory.OpTeach: "taught", memory.OpTeachInto: "corrected"}
+
+// opAction is what an operation did to the file of one of its versions, which c describes: a note forgotten or recovered
+// changes the notes that link to it too, which are only edited.
+func opAction(op string, c changeView) string {
+	kind, _, _ := strings.Cut(op, ":")
+	a, ok := opActions[kind]
+	if !ok || a == "deleted" && !c.Deleted || kind == memory.OpForget && !c.Deleted || kind == memory.OpTeachInto && c.Deleted || kind == memory.OpRecover && c.Action != "created" {
+		return c.Action
+	}
+	return a
+}
 
 // shownChange says whether a version is news on its own: not a shelf's index, nor the map of repositories.
 func shownChange(p string) bool {
@@ -196,8 +209,15 @@ func (s *Server) describeOp(vs []store.BrainChange, names map[string]string) cha
 	if i := slices.IndexFunc(vs, func(v store.BrainChange) bool { return memory.IsNote(v.Path) && v.Sha != "" }); i >= 0 {
 		main = vs[i]
 	}
-	c := s.describe(main, names)
 	kind, _, _ := strings.Cut(main.Op, ":")
+	if i := slices.IndexFunc(vs, func(v store.BrainChange) bool { return memory.IsNote(v.Path) && v.Sha == "" }); i >= 0 && kind == memory.OpForget {
+		main = vs[i]
+	}
+	if kind == memory.OpRecover {
+		// The note itself is the first its operation writes.
+		main = slices.MinFunc(vs, func(a, b store.BrainChange) int { return int(a.Seq - b.Seq) })
+	}
+	c := s.describe(main, names)
 	if a, ok := opActions[kind]; ok {
 		c.Action = a
 	}
@@ -288,10 +308,7 @@ func (s *Server) recent(names map[string]string) map[string]*changeView {
 		}
 		c := s.describe(v, names)
 		if grouped(v.Op) {
-			kind, _, _ := strings.Cut(v.Op, ":")
-			if a, ok := opActions[kind]; ok {
-				c.Action = a
-			}
+			c.Action = opAction(v.Op, c)
 		}
 		c.Count, c.Machines = 1, []string{v.Machine}
 		out[v.Path] = &c
@@ -475,10 +492,7 @@ func (s *Server) wongNote(w http.ResponseWriter, r *http.Request) {
 	for _, v := range versions {
 		c := s.describe(v, names)
 		if grouped(v.Op) {
-			kind, _, _ := strings.Cut(v.Op, ":")
-			if a, ok := opActions[kind]; ok && (a != "deleted" || v.Sha == "") {
-				c.Action = a
-			}
+			c.Action = opAction(v.Op, c)
 			if vs, err := s.Store.BrainOp(v.Op); err == nil {
 				c.Latest = s.brain().Latest(vs)
 			}
@@ -607,7 +621,11 @@ func refused(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(ne, memory.ErrNoNote):
 		fail(w, http.StatusNotFound, ne)
-	case errors.Is(ne, memory.ErrChanged), errors.Is(ne, memory.ErrTaken), errors.Is(ne, memory.ErrNotLatest):
+	case errors.Is(ne, memory.ErrSecret):
+		reply(w, http.StatusUnprocessableEntity, map[string]string{"error": ne.Error(), "code": "secret"})
+	case errors.Is(ne, memory.ErrTaken):
+		reply(w, http.StatusConflict, map[string]string{"error": ne.Error(), "code": "taken"})
+	case errors.Is(ne, memory.ErrChanged), errors.Is(ne, memory.ErrNotLatest):
 		fail(w, http.StatusConflict, ne)
 	default:
 		fail(w, http.StatusUnprocessableEntity, ne)
@@ -616,7 +634,7 @@ func refused(w http.ResponseWriter, err error) {
 
 func (s *Server) undoChange(w http.ResponseWriter, r *http.Request) {
 	seq, _ := strconv.ParseInt(r.PathValue("seq"), 10, 64)
-	op, err := s.brain().Undo(seq, writer(r))
+	op, err := s.Strange.Undo(seq, writer(r))
 	if err != nil {
 		refused(w, err)
 		return
@@ -632,7 +650,7 @@ func (s *Server) undoOp(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, errors.New("no such change"))
 		return
 	}
-	op, err := s.brain().Undo(vs[0].Seq, writer(r))
+	op, err := s.Strange.Undo(vs[0].Seq, writer(r))
 	if err != nil {
 		refused(w, err)
 		return
@@ -662,6 +680,7 @@ func (s *Server) restoreChange(w http.ResponseWriter, r *http.Request) {
 // noteOp is a note operation the app asks for, by what it says to do.
 type noteOp struct {
 	Path        string   `json:"path"`
+	Project     string   `json:"project"`
 	Base        string   `json:"base"`
 	Name        string   `json:"name"`
 	Description string   `json:"description"`
@@ -708,6 +727,22 @@ func (s *Server) noteOp(w http.ResponseWriter, r *http.Request) {
 		out["path"], out["op"], err = b.ArchiveNote(who, in.Path, in.Back)
 	case "delete":
 		out["op"], err = b.DeleteNote(who, in.Path)
+	case "correct":
+		if in.Path, err = s.noteNow(in.Path); err == nil {
+			out["path"], out["op"], err = s.Strange.CorrectNote(who, in.Path, in.Text)
+		}
+	case "teach":
+		out["path"], out["op"], err = s.Strange.TeachNote(r.Context(), who, strings.TrimSpace(in.Project), in.Text)
+	case "undo-correction":
+		out["op"], err = b.UndoCorrection(who, in.Path)
+	case "rewrite":
+		err = s.Strange.RewriteAgain(in.Path)
+	case "forget":
+		if in.Path, err = s.noteNow(in.Path); err == nil {
+			out["path"], out["op"], err = s.Strange.ForgetNote(who, in.Path)
+		}
+	case "recover":
+		out["path"], out["op"], err = b.Recover(who, in.Path)
 	case "new":
 		kind, kerr := note.ParseKind(in.Kind)
 		if kerr != nil {
@@ -733,6 +768,63 @@ func (s *Server) noteOp(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Hub.Publish(Event{Type: "changed"})
 	reply(w, http.StatusOK, out)
+}
+
+// noteNow is the path a note has now, by one it had when the user began to write of it, or what they gave when it is none.
+func (s *Server) noteNow(ref string) (string, error) {
+	now, err := s.brainNow()
+	if err != nil {
+		return "", err
+	}
+	if _, ok := now.sn.Resolve(ref); !ok {
+		if life := now.lives.Last(ref); life != nil && !life.Gone {
+			return life.Path, nil
+		}
+	}
+	return ref, nil
+}
+
+// wordsView is what the user said of a note: that they corrected it, in which words, or had it forgotten, when, and for a
+// correction how writing it into the note goes: waiting for the plan or its next try, rewriting, done or failed.
+type wordsView struct {
+	Path  string    `json:"path"`
+	Kind  string    `json:"kind"`
+	Said  string    `json:"said,omitempty"`
+	At    time.Time `json:"at"`
+	State string    `json:"state,omitempty"`
+	// Held is why the plan keeps a rewriting that waits from starting, Why how its last try failed, and Next when it tries
+	// again.
+	Held  string    `json:"held,omitempty"`
+	Why   string    `json:"why,omitempty"`
+	Tries int       `json:"tries,omitempty"`
+	Next  time.Time `json:"next,omitzero"`
+}
+
+// noteWords says what the user said of the note path names, or of every note without it.
+func (s *Server) noteWords(w http.ResponseWriter, r *http.Request) {
+	var said []store.Words
+	var err error
+	if ref := r.URL.Query().Get("path"); ref != "" {
+		var one *store.Words
+		if one, err = s.brain().SaidOf(ref); one != nil {
+			said = append(said, *one)
+		}
+	} else {
+		said, err = s.Store.NoteWords()
+	}
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	out := []wordsView{}
+	for _, x := range said {
+		v := wordsView{Path: x.Path, Kind: x.Kind, Said: x.Said, At: x.At, State: x.State, Why: x.Why, Tries: x.Tries, Next: x.Next}
+		if x.State == store.WordsWaiting && s.Strange.Held != nil {
+			v.Held = s.Strange.Held()
+		}
+		out = append(out, v)
+	}
+	reply(w, http.StatusOK, map[string]any{"words": out})
 }
 
 func normalTags(tags []string) ([]string, error) {
@@ -830,17 +922,18 @@ type skillView struct {
 
 // wongSkills are the skills the computers have installed, by where they come from, and the copies the brain keeps.
 func (s *Server) wongSkills(w http.ResponseWriter, r *http.Request) {
-	files, err := s.Store.BrainFiles()
+	now, err := s.brainNow()
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
+	reply(w, http.StatusOK, skillsIn(now.sn))
+}
+
+func skillsIn(sn *memory.Snapshot) []skillView {
 	out := []skillView{}
 	seen := map[string]bool{}
-	for _, f := range files {
-		if f.Path != "skills/skills-lock.json" {
-			continue
-		}
+	if f, ok := sn.Files["skills/skills-lock.json"]; ok {
 		var lock struct {
 			Skills map[string]struct {
 				Source     string `json:"source"`
@@ -855,8 +948,9 @@ func (s *Server) wongSkills(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	for _, f := range files {
-		if !strings.HasPrefix(f.Path, "skills/") || pathpkg.Base(f.Path) != "SKILL.md" {
+	for _, path := range slices.Sorted(maps.Keys(sn.Files)) {
+		f := sn.Files[path]
+		if !strings.HasPrefix(path, "skills/") || pathpkg.Base(path) != "SKILL.md" {
 			continue
 		}
 		dir := pathpkg.Dir(f.Path)
@@ -875,7 +969,7 @@ func (s *Server) wongSkills(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, skillView{Name: name, Description: desc, Source: where, Path: f.Path})
 	}
-	reply(w, http.StatusOK, out)
+	return out
 }
 
 func (s *Server) wongSkill(w http.ResponseWriter, r *http.Request) {

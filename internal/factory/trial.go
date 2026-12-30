@@ -56,8 +56,8 @@ func evidenceNote(dir string) string {
 // trial has the task's agent try its change end to end, in its session, once it is this computer's turn, and stops
 // what the trial left running. It says what the agent saw, the session to go on in, and whether the change moved,
 // as when the trial found a problem and the agent fixed it. The agent leaves its evidence in evidence, the round's
-// folder, beside what it left there while working.
-func (f Factory) trial(ctx context.Context, t Task, id string, n int, w repo.Worktree, session, evidence string, points, todo []string) (agent.Result, string, bool, error) {
+// folder, beside what it left there while working. With since, it tries only what changed since its change was approved.
+func (f Factory) trial(ctx context.Context, t Task, id string, n int, w repo.Worktree, session, evidence string, points, todo []string, since *approved) (agent.Result, string, bool, error) {
 	done, err := trialTurn(ctx)
 	if err != nil {
 		return agent.Result{}, "", false, err
@@ -67,6 +67,9 @@ func (f Factory) trial(ctx context.Context, t Task, id string, n int, w repo.Wor
 	prompt, err := trialPrompt(t.Verify, evidence)
 	if err != nil {
 		return agent.Result{}, "", false, err
+	}
+	if since != nil {
+		prompt += since.trialNote()
 	}
 	if len(points) > 0 {
 		prompt += proofsAsk(points)

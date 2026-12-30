@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -27,7 +28,7 @@ func newPluginCmd() *cobra.Command {
 		Use:   "install",
 		Short: "Install kamar's plugin for Claude Code on this computer, or bring it up to date",
 		Long: "Install kamar's plugin for Claude Code on this computer, or bring it up to date: kamar's tools and\n" +
-			"Strange in every session, and the brain as Claude Code's memory. It writes the plugin this kamar carries in\n" +
+			"kamar's skills in every session, and the brain as Claude Code's memory. It writes the plugin this kamar carries in\n" +
 			"kamar's data folder and has Claude Code take it, when Claude Code's command is here.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -86,7 +87,7 @@ func writePlugin(dir string) error {
 		"name":  "kamar",
 		"owner": map[string]string{"name": "kamar"},
 		"plugins": []map[string]string{{"name": "kamar", "source": "./kamar",
-			"description": "kamar in Claude Code: Strange to hand work to kamar's agents and follow it, and wong's brain as Claude Code's memory."}},
+			"description": "kamar in Claude Code: hand work to kamar's agents and follow it, and have wong's brain as Claude Code's memory."}},
 	}
 	data, err := json.MarshalIndent(market, "", "  ")
 	if err != nil {
@@ -127,6 +128,9 @@ func installPlugin(ctx context.Context, out io.Writer, configDir string) error {
 	if err := writePlugin(dir); err != nil {
 		return err
 	}
+	if err := rememberProgram(); err != nil {
+		return fmt.Errorf("saying where kamar is, for its plugin: %w", err)
+	}
 	claude := claudeCommand()
 	if claude == "" {
 		fmt.Fprintf(out, "kamar's plugin is in %s. Claude Code's command is not on this computer: in Claude Code, add it with\n"+
@@ -140,7 +144,16 @@ func installPlugin(ctx context.Context, out io.Writer, configDir string) error {
 		if configDir != "" {
 			cmd.Env = proc.WithClaudeConfig(os.Environ(), configDir)
 		}
+		// What it leaves running may keep its output open, and is not waited for: how it ended itself is what counts.
+		cmd.WaitDelay = time.Second
 		b, err := cmd.CombinedOutput()
+		if errors.Is(err, exec.ErrWaitDelay) {
+			err = nil
+		}
+		// Cut, it says nothing.
+		if err != nil && ctx.Err() != nil {
+			return ctx.Err().Error(), ctx.Err()
+		}
 		return strings.TrimSpace(string(b)), err
 	}
 	var markets []struct {
@@ -172,6 +185,9 @@ func installPlugin(ctx context.Context, out io.Writer, configDir string) error {
 	if msg, err := run("plugin", "update", "kamar@kamar", "--scope", "user"); err != nil && !strings.Contains(msg, "up to date") {
 		fmt.Fprintln(out, "updating kamar's plugin:", msg)
 	}
-	fmt.Fprintln(out, "kamar's plugin is in Claude Code: new sessions have kamar's tools, Strange and the brain.")
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return ctx.Err()
+	}
+	fmt.Fprintln(out, "kamar's plugin is in Claude Code: new sessions have kamar's tools, its skills and the brain.")
 	return nil
 }

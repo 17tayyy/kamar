@@ -57,7 +57,7 @@ func TestTheWorkMapAndWhatItRemovesAreReadFromTheReply(t *testing.T) {
 	if _, said := workOf("Did it.\nWORK MAP\n1: `docs/my notes.md:4`\n2: `web/a b.tsx:3-5`, café.go:2\nREMOVED\n- nothing\nVerified: ran it."); !slices.Equal(said.Map[1].Where, []string{"docs/my notes.md:4"}) ||
 		!slices.Equal(said.Map[2].Where, []string{"web/a b.tsx:3-5", "café.go:2"}) {
 		t.Errorf("paths with spaces = %+v", said.Map)
-	} else if lacks := undone(mapWork([]string{"one", "two"}, said.Map, ""), true, map[string][]repo.Lines{"docs/my notes.md": {{First: 4, Last: 4}}, "web/a b.tsx": {{First: 5, Last: 6}}, "café.go": {{First: 2, Last: 2}}}); lacks != nil {
+	} else if lacks := undone(mapWork([]string{"one", "two"}, said.Map, ""), true, map[string][]repo.Lines{"docs/my notes.md": {{First: 4, Last: 4}}, "web/a b.tsx": {{First: 5, Last: 6}}, "café.go": {{First: 2, Last: 2}}}, false); lacks != nil {
 		t.Errorf("places with spaces and accents in the diff count as not done: %q", lacks)
 	}
 	if _, said := workOf("Did it.\nWORK MAP\n1: a.go:1\nREMOVED\n- nothing\nVerified: ran it."); !said.Nothing || said.Removes != nil {
@@ -79,12 +79,12 @@ func TestAFileLineThatIsNotInTheDiffCountsAsNotDone(t *testing.T) {
 	if work[0].Where[0] != "work.txt:3" {
 		t.Errorf("the path keeps the worktree's: %q", work[0].Where)
 	}
-	lacks := undone(work, true, changed)
+	lacks := undone(work, true, changed, false)
 	if len(lacks) != 2 || !strings.Contains(lacks[0], `point 2, "two": work.txt:9 is not a line the branch's diff adds or changes, so the point counts as not done`) ||
 		!strings.Contains(lacks[1], `point 3, "three": other.go:1 is not a line`) {
 		t.Errorf("undone = %q", lacks)
 	}
-	if lacks := undone(work[:1], false, changed); len(lacks) != 1 || !strings.Contains(lacks[0], "no REMOVED list") {
+	if lacks := undone(work[:1], false, changed, false); len(lacks) != 1 || !strings.Contains(lacks[0], "no REMOVED list") {
 		t.Errorf("a reply without the list = %q", lacks)
 	}
 }

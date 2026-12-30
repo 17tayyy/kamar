@@ -1,7 +1,7 @@
 // kamar's mod for the Claude Code app. It runs kamar feed for the session and, from what it says:
 //   - a notice for each change of a task the session queued or follows that asks something of the user (done, waiting
 //     for them, stopped short, cancelled): a toast for the user and the line kamar watch would print for Claude, which
-//     wakes the session as kamar watch under Monitor does;
+//     wakes the session as kamar watch under Monitor does, once for all that one look at the tasks found;
 //   - a band above the prompt while something of kamar waits for the user: how many wait and how many run.
 // It also draws a card under each call of kamar's tools (cards.tsx), and kamar's panel beside the chat (panel.tsx), which
 // /kamar opens and closes. Each part can be turned off in the plugin's options.
@@ -9,7 +9,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { KamarCounts } from '../types'
-import { cardOf, followCards, short, under } from './cards'
+import { cardOf, drawable, followCards, short, under } from './cards'
 import type { Shown } from './cards'
 import { PANE, drawPanel, followPanel, isOpen, openPanel, pokePanel, rememberProject } from './panel'
 import { chooseWords, lang } from './words'
@@ -32,7 +32,8 @@ type FeedTask = {
   back_in_queue: boolean
 }
 
-type FeedLine = { kind: 'news'; line: string; task: FeedTask } | { kind: 'counts'; waiting: number; running: number }
+// more is how many news of the same look come after this one; a kamar too old to say it leaves it out.
+type FeedLine = { kind: 'news'; line: string; task: FeedTask; more?: number } | { kind: 'counts'; waiting: number; running: number }
 
 // toast is the user's one line for a change of a task: what it asked, cut, and what came of it.
 export function toast(t: FeedTask, w: Words): string {
@@ -62,8 +63,15 @@ export function toast(t: FeedTask, w: Words): string {
 const WAITS =
   '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="#C27C0E"/><path d="M8 4.6v4" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/><circle cx="8" cy="11.3" r="1" fill="#fff"/></svg>'
 
-// take acts on one line of kamar feed.
-async function take($: EngineInterface, raw: string) {
+// tell gives Claude the lines held in news as one message, and leaves none held.
+async function tell($: EngineInterface, news: string[]) {
+  if (news.length > 0) {
+    await $.prompt.submit({ text: news.splice(0).join('\n'), wait: false })
+  }
+}
+
+// take acts on one line of kamar feed, holding in news the lines for Claude until the last one of their look.
+async function take($: EngineInterface, raw: string, news: string[]) {
   let line: FeedLine
   try {
     line = JSON.parse(raw) as FeedLine
@@ -80,18 +88,25 @@ async function take($: EngineInterface, raw: string) {
     return
   }
   $.ui.toast(toast(line.task, lang.words), { timeoutMs: 8000 })
-  await $.prompt.submit({ text: line.line, wait: false })
+  news.push(line.line)
+  if (!line.more) {
+    await tell($, news)
+  }
 }
+
+// KAMAR runs the kamar of this computer, wherever it is, as kamar.sh does for the hooks.
+export const KAMAR =
+  'k=$(cat "${XDG_STATE_HOME:-$HOME/.local/state}/kamar/program" 2>/dev/null); [ -f "$k" ] && [ -x "$k" ] || k=$(command -v kamar) || k=$HOME/.local/bin/kamar; exec "$k" "$@"'
 
 // follow runs kamar feed for the session as long as the mod is loaded, and runs it again when it ends, waiting
 // longer each time it ends at once, as when this computer's kamar is too old to have it.
 async function follow($: EngineInterface, notices: boolean, env: Record<string, string>) {
-  const home = await $.env.get('HOME')
-  const argv = [home ? `${home}/.local/bin/kamar` : 'kamar', 'feed', ...(notices ? [] : ['--counts'])]
+  const argv = ['/bin/sh', '-c', KAMAR, 'kamar', 'feed', ...(notices ? [] : ['--counts'])]
   let wait = 1000
   for (;;) {
     const began = await $.clock.now()
     let rest = ''
+    const news: string[] = []
     try {
       for await (const piece of $.process.spawn({ argv, env })) {
         if (piece.stream === 'stderr') {
@@ -102,9 +117,15 @@ async function follow($: EngineInterface, notices: boolean, env: Record<string, 
         for (let at = rest.indexOf('\n'); at >= 0; at = rest.indexOf('\n')) {
           const raw = rest.slice(0, at)
           rest = rest.slice(at + 1)
-          await take($, raw)
+          await take($, raw, news)
         }
       }
+    } catch (err) {
+      $.ui.log(`kamar feed: ${String(err)}`, { to: 'debug' })
+    }
+    // kamar does not tell again what a feed cut halfway through a look wrote.
+    try {
+      await tell($, news)
     } catch (err) {
       $.ui.log(`kamar feed: ${String(err)}`, { to: 'debug' })
     }
@@ -125,10 +146,9 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
     await chooseWords($)
-    // Only a session a person attends: never the agents kamar runs, nor its own app's conversations, which kamar
-    // tells by itself.
+    // Only a session a person attends: never the agents kamar runs.
     const env = await $.process.hookEnv()
-    const attended = env.CLAUDE_CODE_SESSION_ATTENDED === '1' && !(await $.env.get('KAMAR_CHAT'))
+    const attended = env.CLAUDE_CODE_SESSION_ATTENDED === '1'
     if ((notices || band) && attended) {
       void follow($, notices, env).catch(() => {})
     }
@@ -149,7 +169,7 @@ export const register: Register = (on, options) => {
     if (!now || now.waiting === 0 || e.props.hasSurvey) {
       return next(e)
     }
-    const ui = $.ui.resolve(e)
+    const ui = drawable($.ui.resolve(e), e.surface)
     const { Box, Text, Button } = ui
     const sign = 'Svg' in ui && ui.Svg ? <ui.Svg source={WAITS} alt="" /> : <Text color="warning">!</Text>
     return (
@@ -179,13 +199,13 @@ export const register: Register = (on, options) => {
     return { text: open ? lang.words.closed : lang.words.opened }
   })
 
-  on('ui.render', { component: 'Pane', requestId: 'kamar' }, async ($, e) => drawPanel($, $.ui.resolve(e), e.props.placement, e.surface))
+  on('ui.render', { component: 'Pane', requestId: 'kamar' }, async ($, e) => drawPanel($, drawable($.ui.resolve(e), e.surface), e.props.placement, e.surface))
 
   on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
     if (!cards) {
       return next(e)
     }
-    const ui = $.ui.resolve(e)
+    const ui = drawable($.ui.resolve(e), e.surface)
     const shown = await cardOf($, e.props, e.props.onScreen !== null, ui, e.surface)
     return shown ? under(ui, e.surface, await next(e), [shown]) : next(e)
   })
@@ -195,7 +215,7 @@ export const register: Register = (on, options) => {
     if (!cards || e.props.isExpanded) {
       return next(e)
     }
-    const ui = $.ui.resolve(e)
+    const ui = drawable($.ui.resolve(e), e.surface)
     const shown: Shown[] = []
     for (const [i, call] of e.props.calls.entries()) {
       const one = await cardOf($, call, e.props.onScreen !== null, ui, e.surface, call.tool_use_id ?? String(i))

@@ -11,7 +11,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/store"
@@ -57,6 +60,131 @@ func TestMergingAPullRequestFromTheApp(t *testing.T) {
 	code, body := k.do("POST", "/api/pulls/acme/web/4/act", `{"action":"merge","method":"squash","sha":"abc123"}`)
 	if code != 200 || len(merged) != 1 || merged[0]["merge_method"] != "squash" || woken != 1 {
 		t.Errorf("merging from the inbox: %d %s, GitHub got %+v, watcher woken %d", code, body, merged, woken)
+	}
+}
+
+func TestMergesThatComeTogetherInARepositoryGoOneAtATime(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	var merging, crossed, merged atomic.Int32
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPut {
+			http.NotFound(w, r)
+			return
+		}
+		if merging.Add(1) > 1 {
+			crossed.Add(1)
+		}
+		time.Sleep(30 * time.Millisecond)
+		merging.Add(-1)
+		merged.Add(1)
+		w.Write([]byte(`{"merged":true}`))
+	}))
+	defer gh.Close()
+	k.s.GitHubAPI = gh.URL
+	var wg sync.WaitGroup
+	for n := range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if code, body := k.do("POST", fmt.Sprintf("/api/pulls/acme/web/%d/act", n+1), `{"action":"merge","sha":"abc"}`); code != 200 {
+				t.Errorf("merging #%d: %d %s", n+1, code, body)
+			}
+		}()
+	}
+	wg.Wait()
+	if merged.Load() != 4 || crossed.Load() != 0 {
+		t.Errorf("%d merged, %d while another did", merged.Load(), crossed.Load())
+	}
+}
+
+func TestAMergeThatWaitsItsTurnGoesThoughItsPageIsGone(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	var merged atomic.Int32
+	first, release := make(chan struct{}), make(chan struct{})
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPut {
+			http.NotFound(w, r)
+			return
+		}
+		if strings.Contains(r.URL.Path, "/pulls/1/") {
+			close(first)
+			<-release
+		}
+		merged.Add(1)
+		w.Write([]byte(`{"merged":true}`))
+	}))
+	defer gh.Close()
+	k.s.GitHubAPI = gh.URL
+	arrived, cut, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	app := k.s.Handler()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/web/2/") {
+			defer close(done)
+			context.AfterFunc(r.Context(), func() { close(cut) })
+			close(arrived)
+		}
+		app.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	k.url = srv.URL
+
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		if code, body := k.do("POST", "/api/pulls/acme/web/1/act", `{"action":"merge","sha":"abc"}`); code != 200 {
+			t.Errorf("merging #1: %d %s", code, body)
+		}
+	})
+	<-first
+	ctx, leave := context.WithCancel(context.Background())
+	wg.Go(func() {
+		req, _ := http.NewRequestWithContext(ctx, "POST", k.url+"/api/pulls/acme/web/2/act", strings.NewReader(`{"action":"merge","sha":"abc"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.AddCookie(&http.Cookie{Name: cookie, Value: k.token})
+		if res, err := k.client.Do(req); err == nil {
+			res.Body.Close()
+			t.Errorf("the page heard of its merge: %d", res.StatusCode)
+		}
+	})
+	<-arrived
+	leave()
+	<-cut
+	close(release)
+	<-done
+	wg.Wait()
+	if merged.Load() != 2 {
+		t.Errorf("%d of 2 merged", merged.Load())
+	}
+}
+
+func TestAskingToMergeAPullRequestThatWaitsForItsTurnPutsItNext(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	task, err := k.s.Store.Add(store.Task{Source: "/code/web", Text: "Fix a typo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	k.s.Store.Start(task.ID)
+	k.s.Store.Finish(task.ID, store.Done, []byte(`{}`), "")
+	first := func(n int) string { v, _, _ := k.s.Store.Flag(watch.BaseFirst("acme/web", n)); return v }
+	for _, n := range []int{4, 5} {
+		k.s.Store.SavePull(store.Pull{Repo: "acme/web", TaskID: task.ID, Pull: github.Pull{Number: n, State: "open", Base: "main"}})
+	}
+	k.s.Store.SetFlag(watch.BaseWait("acme/web", 4), `{"base":"main","behind":3,"turn":3}`)
+	for _, n := range []int{4, 5} {
+		if code, body := k.do("POST", fmt.Sprintf("/api/pulls/acme/web/%d/act", n), `{"action":"automerge"}`); code != 200 {
+			t.Fatalf("asking to merge #%d: %d %s", n, code, body)
+		}
+	}
+	if first(4) == "" || first(5) != "" {
+		t.Errorf("#4, which waits for its turn, goes next %q; #5, which does not wait, %q", first(4), first(5))
+	}
+	if auto, _, _ := k.s.Store.Flag(watch.AutoMerge("acme/web", 4)); auto != "squash" {
+		t.Errorf("#4 is not to merge once it is ready: %q", auto)
+	}
+	if code, body := k.do("POST", "/api/pulls/acme/web/4/act", `{"action":"automerge_off"}`); code != 200 || first(4) != "" {
+		t.Errorf("#4 goes next %q once nobody asks to merge it: %d %s", first(4), code, body)
 	}
 }
 

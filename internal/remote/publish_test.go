@@ -22,6 +22,7 @@ import (
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/queue"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/repo/repotest"
 	"github.com/17tayyy/kamar/internal/store"
@@ -35,6 +36,8 @@ type deskPublisher struct {
 	// pushing, when set, hears each push as it starts, which then waits for release.
 	pushing chan struct{}
 	release chan struct{}
+	// notPushed and notOpened, when set, are how GitHub refuses a push and a pull request.
+	notPushed, notOpened error
 }
 
 func (p *deskPublisher) Push(_ context.Context, w repo.Worktree) error {
@@ -44,6 +47,9 @@ func (p *deskPublisher) Push(_ context.Context, w repo.Worktree) error {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.notPushed != nil {
+		return p.notPushed
+	}
 	if _, err := os.Stat(w.Dir); err != nil {
 		return err
 	}
@@ -57,6 +63,9 @@ func (p *deskPublisher) Public(context.Context) (bool, error) { return false, ni
 func (p *deskPublisher) OpenPR(_ context.Context, pr github.PR) (github.Opened, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.notOpened != nil {
+		return github.Opened{}, p.notOpened
+	}
 	p.opened = append(p.opened, pr)
 	return github.Opened{Number: 12, URL: "https://github.com/acme/api/pull/12"}, nil
 }
@@ -160,6 +169,111 @@ func TestPublishingATaskOfAComputerHasThatComputerPushIt(t *testing.T) {
 	}
 	if len(pub.opened) != 1 || pub.opened[0].Title != "Make a file" || !pub.opened[0].Draft || !strings.Contains(pub.opened[0].Body, "Make a file") {
 		t.Errorf("the desk opened %+v", pub.opened)
+	}
+}
+
+// The computer finds out how publishing what a run did goes once kamar's server has the run as over.
+func TestTheServerKeepsHowPublishingOnAComputerWent(t *testing.T) {
+	s, st, _, done, worker, pub := remoteDone(t)
+	run(t, worker())
+	for _, tc := range []struct {
+		name, lacks          string
+		notPushed, notOpened error
+		state                store.State
+	}{
+		{name: "its pull request", lacks: mcp.LacksPull, notOpened: errors.New("github: 403"), state: store.Done},
+		{name: "its branch", lacks: mcp.LacksBranch, notPushed: errors.New("permission to push denied"), state: store.NeedsHuman},
+	} {
+		pub.mu.Lock()
+		pub.notPushed, pub.notOpened = tc.notPushed, tc.notOpened
+		pub.mu.Unlock()
+		task, err := st.Add(store.Task{Source: done.Source, Text: "Make a file", Machine: "desk", WantsPR: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := waitState(t, st, task.ID, func(t store.Task) bool { return t.Error != "" })
+		if got.State != tc.state || got.Publishing || !reason.Is(got.Error, reason.Publishing) {
+			t.Errorf("%s: the server has the task %s, publishing %v, error %q", tc.name, got.State, got.Publishing, got.Error)
+		}
+		if lacks := s.Tools.Lacks(got); lacks != tc.lacks {
+			t.Errorf("%s: the task lacks %q, want %q", tc.name, lacks, tc.lacks)
+		}
+
+		pub.mu.Lock()
+		pub.notPushed, pub.notOpened = nil, nil
+		pub.mu.Unlock()
+		if err := st.AskPublish(task.ID); err != nil {
+			t.Fatal(err)
+		}
+		got = waitState(t, st, task.ID, func(t store.Task) bool { return t.PRURL != "" && t.Error == "" })
+		if got.State != store.Done || got.Publishing {
+			t.Errorf("%s, once GitHub takes it: the task is %s, publishing %v", tc.name, got.State, got.Publishing)
+		}
+	}
+}
+
+// A pull request that is there already does not say that the branch went up: how the push went does.
+func TestPublishingABranchThatDidNotGoUpWaitsForItsPush(t *testing.T) {
+	s, st, c, task, worker, pub := remoteDone(t)
+	if err := st.SetPR(task.ID, 12, "https://github.com/acme/api/pull/12"); err != nil {
+		t.Fatal(err)
+	}
+	var r factory.Report
+	if err := json.Unmarshal(task.Report, &r); err != nil {
+		t.Fatal(err)
+	}
+	r.MarkUnpushed("publishing: pushing kamar/x: refused")
+	data, _ := json.Marshal(r)
+	if _, err := st.DB().Exec(`UPDATE tasks SET state = ?, report = ?, error = ? WHERE id = ?`, store.NeedsHuman, string(data), r.Why, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	pub.pushing, pub.release = make(chan struct{}), make(chan struct{})
+	run(t, worker())
+	type answer struct {
+		Published
+		fail error
+	}
+	publish := func(refused error) answer {
+		t.Helper()
+		pub.mu.Lock()
+		pub.notPushed = refused
+		pub.mu.Unlock()
+		said := make(chan answer, 1)
+		go func() {
+			p, err := c.Publish(context.Background(), task.ID)
+			said <- answer{p, err}
+		}()
+		select {
+		case <-pub.pushing:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the desk was not handed the push")
+		}
+		select {
+		case early := <-said:
+			t.Errorf("publish_task answered with the push under way: %+v", early)
+		case <-time.After(2500 * time.Millisecond):
+		}
+		pub.release <- struct{}{}
+		select {
+		case a := <-said:
+			return a
+		case <-time.After(10 * time.Second):
+			t.Fatal("publish_task never answered")
+			return answer{}
+		}
+	}
+
+	if got := publish(errors.New("permission to push denied")); got.fail == nil || !strings.Contains(got.fail.Error(), "permission to push denied") {
+		t.Errorf("publish_task of a branch refused again = %+v", got)
+	}
+	if got, _ := st.Get(task.ID); s.Tools.Lacks(got) != mcp.LacksBranch || got.Publishing {
+		t.Errorf("the task whose branch was refused again lacks %q, publishing %v", s.Tools.Lacks(got), got.Publishing)
+	}
+	if got := publish(nil); got.fail != nil || got.PR != 12 || got.Publishing {
+		t.Errorf("publish_task of a branch that went up = %+v", got)
+	}
+	if got, _ := st.Get(task.ID); s.Tools.Lacks(got) != "" || got.State != store.Done {
+		t.Errorf("the task whose branch went up lacks %q and is %s", s.Tools.Lacks(got), got.State)
 	}
 }
 

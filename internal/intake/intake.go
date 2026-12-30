@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/address"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
@@ -269,8 +270,8 @@ func (l *Linear) Planned(ctx context.Context, id string) {
 // page is where the user opens a task, as the end of a sentence, or what to run when kamar has no address.
 func (l *Linear) page(id string) string {
 	if l.Address != nil {
-		if a := strings.TrimRight(strings.TrimSpace(l.Address()), "/"); a != "" {
-			return ": " + a + "/tasks/" + id
+		if page := address.Of(l.Address(), address.Task(id)); page != "" {
+			return ": " + page
 		}
 	}
 	return ", as `kamar task " + id + "` shows"
@@ -445,11 +446,17 @@ func (l *Linear) RepoFor(i linear.Issue) *config.Repo { return l.repoFor(i) }
 func (l *Linear) repoFor(i linear.Issue) *config.Repo {
 	repos := l.Config.Get().Repos
 	for k, r := range repos {
-		if strings.EqualFold(r.LinearTeam(), i.Team) && (r.Linear.Project == "" || strings.EqualFold(r.Linear.Project, i.Project)) {
+		if Takes(r, i) {
 			return &repos[k]
 		}
 	}
 	return nil
+}
+
+// Takes says whether an issue is of the team of a repository and, when it names one, of its project. Several
+// repositories may take the same issue, and its task goes to the first of them.
+func Takes(r config.Repo, i linear.Issue) bool {
+	return strings.EqualFold(r.LinearTeam(), i.Team) && (r.Linear.Project == "" || strings.EqualFold(r.Linear.Project, i.Project))
 }
 
 func (l *Linear) repoBySource(source string) *config.Repo {

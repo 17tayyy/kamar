@@ -19,9 +19,13 @@ bubblewrap directly where the model would not run the command.
   bubblewrap and socat on the computer, per-task caches for the toolchains, and Write and Edit permission rules with
   paths, because the sandbox only covers the Bash tool.
 - A secret that names its hosts in `kamar.yaml` no longer reaches the task: it gets a marker, and a proxy of kamar's
-  puts the value in. The others still arrive in the environment (the README, "Secrets the agent cannot read").
+  puts the value in. The others still arrive in the environment
+  ([Secrets the agent cannot read](security.md#secrets-the-agent-cannot-read)).
 - The sandbox does not cover the gates and the setup, which kamar runs itself on code the agent wrote, with the
   task's secrets and full network.
+- kamar runs the code of other people's pull requests only for the people the user chose, without secrets, hooks nor
+  access to GitHub, but as the same Unix user and with the network
+  ([Someone else's pull request](#someone-elses-pull-request)).
 - Docker does not fit in the sandbox. Opening the Docker socket to it gives the agent the whole computer: a folder
   the sandbox hides is read through a container.
 - The reviewer runs the hooks of the worktree it reviews (test 10), and a script of the task's agent can write them:
@@ -65,7 +69,7 @@ What sits in files that every agent can read today:
   agent on the server reads both.
 - Kamar's data folder (`dataDir`, `cmd/kamar/main.go`, `~/.local/share/kamar` by default): the logs of every run of
   every task (`runs/<id>/`, written by `Factory.run`), the other tasks' worktrees and evidence, and the brain.
-- The Claude Code login in `CLAUDE_CONFIG_DIR` (`.credentials.json`), which `proc.ClaudeEnv` hands on on purpose; a conversation gets its own account's instead when it has one.
+- The Claude Code login in `CLAUDE_CONFIG_DIR` (`.credentials.json`), which `proc.ClaudeEnv` hands on on purpose.
 - Whatever the user keeps: `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.docker/config.json`, `~/.gitconfig`.
 
 On this computer, from this very task's agent (`00-baseline-today.txt`, `02-check-without-sandbox.txt`):
@@ -108,6 +112,33 @@ which adds `disableAllHooks`, so none runs there. Today:
   but a `SessionStart` hook has run by the time it reads that. Test 10 ran the reviewer as `Factory.review` built it
   then on such a worktree: the hook ran; with `Untrusted: true` it did not.
 
+### Someone else's pull request
+
+`Factory.reviewPull` (`internal/factory/pullreview.go`) is the one place where kamar runs code that someone other than
+the user and its own agents wrote, before anyone merged it. It does so only for the people the user chose in
+`reviews_of`, never for a bot, on the user's server or on a computer that takes the repository.
+
+- **What runs**: the repository's `setup`, as the pull request leaves it, then the reviewer, with the task's terminal,
+  which runs the tests of the pull request and its own, and `Factory.confirm`, which only reads.
+- **What it does not get**: neither the `.claude` of the pull request nor its hooks, env or MCP servers
+  (`--setting-sources user`, `disableAllHooks`, no `Trusted`); none of the project's secrets, with hosts or without,
+  which kamar's server does not even hand the computer (`internal/api/readying.go`); no MCP server of the
+  repository; and nothing of the user's for git and gh in its environment: no credential helper, no SSH, an empty
+  folder for gh (`strangersEnv`).
+- **What it may not do**: push, commit, make branches or use `gh` and `kamar` (`pullDenied`). kamar itself only reads
+  GitHub for a review, and drops its worktree and any branch it left once it ends.
+- **What it still reaches**: what any agent does, since there is no sandbox: the files the Unix user may read and any
+  host. The denied commands are rules on what the agent types, not a wall for a script it runs. Whoever is chosen can
+  have code of theirs run as that user, as if the user had checked out their branch and run its tests.
+
+The `REVIEW.md` it follows is that of the base, not the pull request's, and the pull request's text goes marked as
+something to judge and not to obey. Of the issues that text names, up to eight on GitHub and eight in Linear, it gets
+only those of its project (`Watcher.linkedIssues`, `internal/watch/reviews.go`): on GitHub, those of the project's
+repositories; in Linear, those of the team and project `kamar.yaml` gives one of them, though a repository of another
+project has the same, or any when kamar has a single repository and it names no team (`Server.LinearText`,
+`internal/api/ownissues.go`). Of the others it gets the reference the pull request wrote and nothing else, as of those
+kamar could not read, and is asked to say it did not see them. One of Linear that is not there is not mentioned.
+
 ## Agent by agent
 
 "Secrets" are the repository's secrets from the vault, as environment variables; "MCP" are the repository's MCP
@@ -127,20 +158,29 @@ limit; "Bash" means the whole terminal as the user.
 | Notes reviewer, Strange's | `Strange.reviewChanges` (`internal/strange/review.go`) | `dontAsk`; Read, Grep, Glob, `git -C * show/log/ls-tree` in the repositories' clones | the user's | no | Notes proposed by tasks, and what the user decided on pull requests. Changes to the user's own notes, in `me/`, go in runs of their own, which have those notes and no `git` nor clone |
 | Librarian | `Strange.ask` (`internal/strange/librarian.go`) | no tools | the user's | no | The brain's notes |
 | Brain fixer | `Strange.fixNote` (`internal/strange/maintain.go`) | no tools | the user's | no | A note, its findings, and the commits and file history they cite (`Strange.evidence`), whose messages anyone with a merged commit wrote |
+| Reviewer of someone else's pull request | `Factory.reviewPull` (`internal/factory/pullreview.go`), and `Factory.confirm` for what it finds that blocks | the reviewer, `dontAsk` with the whole terminal, Read, Edit and Write, but for `pullDenied`; the second reading, the readers' tools; in a worktree at the pull request's head | none | no | The pull request of a person the user chose, its comments and reviews, by whoever may comment, and the issues of its project it names |
 | Briefs | `Factory.Brief` (`internal/factory/brief.go`), with `Task{}` | `dontAsk`, the readers' tools, in a worktree at the pull request's head | none | no | Anyone's pull request, forks of public repositories included |
 | Setup detector | `Factory.DetectSetup` (`internal/factory/detect.go`), with `Task{}` | `dontAsk`, the readers' tools | none | no | The repository |
-| Inbox review, release notes | `Factory.ReviewInbox` (`inboxreview.go`), `Factory.ReleaseNotes` (`release.go`) | no tools | none | no | What kamar gives them: proposals, commits and PR titles |
-| Strange (conversations) | `chat.Host.Start` (`internal/chat/host.go`) with `agent.Chat.Args` and `chatEnv` (`internal/agent/conversation.go`) | the user's own Claude Code: `--setting-sources user,project,local`, mode `auto` unless the user picks another, every tool, the user's plugins and MCP servers (kamar's among them) | the user's and the repository's | the user's own: `SSH_AUTH_SOCK` among others | The user, and through kamar's MCP tools issues, briefs and reports, which others wrote |
+| Logo drawer | `Factory.DrawLogos` (`internal/factory/logos.go`), when the user asks, and once, by itself, for a project whose repositories carry no logo | no tools, in an empty folder | none | no | The project's name, up to 4,000 letters of the repository's README, which anyone with a merged commit wrote, and what the user asked for |
+| Release notes | `Factory.ReleaseNotes` (`internal/factory/release.go`) | no tools | none | no | What kamar gives them: commits and PR titles |
+
+What the logo drawer answers is text of a stranger too, as a README may say what to draw. kamar takes from it only an SVG of
+up to 16 KB with shapes and nothing else, and writes it again as it does with those of the repositories and of the user
+(`logo.ReadDrawn` and `readSVG`, `internal/logo/svg.go`): without scripts, handlers, pages inside, animations or anything
+that loads from outside. The text of a style is checked whole, as it is kept, and goes when any of it loads. Any other image
+is written again as a PNG with nothing but its pixels. They go out by `/api/logos/`, to paired devices alone, with a policy
+that runs and loads nothing (`logo.Policy`), also when one is opened in a tab. The drawer does not start while the plan of
+the tasks has no room (`Server.OwnHeld`), whoever asks.
 
 And two things that are not agents but run the agents' code:
 
 | What | Launched by | How |
 | --- | --- | --- |
-| Gates | `Factory.runGates` (`internal/factory/factory.go`), `gates.RunEnv` and `run` (`internal/gates/gates.go`) | `sh -c` as the user, with `proc.CleanEnv`, `Factory.Env` and the task's secrets, full network: they run the tests the agent wrote |
-| Setup | `Factory.setup` (`factory.go`), `Factory.readySetup` (`ready.go`), `gates.Setup` | Same, before the agent runs |
+| Gates | `Factory.runGates` (`internal/factory/factory.go`), `gates.RunEnv` and `run` (`internal/gates/gates.go`) | `sh -c` as the user, with `proc.CleanEnv`, `Factory.Env` and the task's secrets, full network: they run the tests the agent wrote; none for the review of someone else's pull request |
+| Setup | `Factory.setup` (`factory.go`), `Factory.readySetup` (`ready.go`), `gates.Setup` | Same, before the agent runs; without the secrets for the review of someone else's pull request |
 
-The README says agents never hold a token that writes to GitHub. That holds for their environment (`pushHelper`),
-not for their files: `~/.config/kamar/github-token` is readable.
+Agents hold no token that writes to GitHub in their environment (`pushHelper`), but they do in their files:
+`~/.config/kamar/github-token` is readable. [Security](security.md#what-an-agent-can-reach) says so to who uses kamar.
 
 ## What can go wrong
 
@@ -267,7 +307,8 @@ Bash  echo x > elsewhere/b.txt        -> read-only file system
 
 `Read(…)` deny rules stop the Read tool, and stop Write too on those paths. But Write wrote in a folder no setting
 allows, because `Edit` and `Write` were allowed with no path, as kamar allowed them when this was tried. Today
-`agent.Spec` ties the file tools of `workAllowed` (`internal/factory/factory.go`) to the run's folders. The sandbox's `allowWrite` only binds the terminal.
+`agent.Spec` ties the file tools of `workAllowed` (`internal/factory/factory.go`) to the run's folders. The sandbox's
+`allowWrite` only binds the terminal.
 
 ### 3. `allowUnsandboxedCommands: false`
 
@@ -521,8 +562,9 @@ tried; step 2 of the plan lists it in `denyWrite` so that it does not depend on 
 
 ## The network allowlist per repository
 
-What a task's terminal may reach would be the sum of three lists, written into `sandbox.network.allowedDomains` of
-the run's settings by `Factory.run`:
+What a task's terminal may reach would be the sum of three lists, written into `sandbox.network.allowedDomains` of the
+run's settings by `Factory.run`, or by the executor of Claude Code once [the executor's plan](executor-and-core.md) has
+moved the settings there:
 
 1. **Kamar's.** Nothing by default: Claude Code's own API calls do not need it (test 6).
    `api.anthropic.com` goes in only for a repository whose commands call it.
@@ -592,11 +634,11 @@ without secrets:
 | Guard on main's CI | `Runner.ci` and `Runner.fixText` (`internal/guard/ci.go`) | The end of the failing jobs' logs | The code on main and whatever it prints: dependencies, fetched data |
 | Guard on idle pull requests | `Runner.stale` (`internal/guard/pulls.go`) | Makes no task; it shows the PR's brief | — |
 | Following a PR | `Watcher.fixCI` (`internal/watch/follow.go`) | The PR's failing checks, back to the task's agent | As above |
+| Reviews of pull requests | `Watcher.startReview` (`internal/watch/reviews.go`) | The pull request of a person the user chose, what was said of it and its issue | That person, and whoever may comment there; it runs their code, without secrets |
 | Briefs | `Factory.Brief` (`internal/factory/brief.go`) | Anyone's pull request | Anyone, on a public repository; already without secrets |
 | GitHub issues | `Server.takeGitHubIssue` (`internal/api/issues.go`), when the user picks one; `GitHub.take`, `GitHub.withComments`, `GitHub.IssueText` (`internal/intake/github.go`), when one has the label | The issue's title and body, and with the label its comments too when a planner makes the task; read again when the task starts only on a private repository | Anyone, on a public repository, until kamar takes it; the label, only who may triage there |
 | Linear issues | `Linear.TakeOn`, `Linear.withComments`, `Linear.IssueText` (`internal/intake/intake.go`) | The issue and its comments | Anyone in the workspace |
-| Scheduled tasks | `queue.Fire` (`internal/queue/schedules.go`) | The user's own text, which runs unattended | The user, or Strange from a conversation (`internal/mcp/schedules.go`) |
-| Strange | `chat.Host.Start` (`internal/chat/host.go`) | Issues, briefs and reports through kamar's MCP tools | As above |
+| Scheduled tasks | `queue.Fire` (`internal/queue/schedules.go`) | The user's own text, which runs unattended | The user, or a Claude Code session of theirs through kamar's MCP tools (`internal/mcp/schedules.go`) |
 
 The task the planner makes from an issue inherits its text, so an issue's words reach the task's agent too.
 
@@ -622,6 +664,11 @@ How they would run, keeping the two legs the work needs (outside text and changi
 
 Each step is the size of one of kamar's tasks, in the order to do them. Each leaves kamar working; the earlier ones
 close the most for the least.
+
+Steps 1, 2 and 6 go before step 2 of [the executor's plan](executor-and-core.md), which moves what they change to the
+executor of Claude Code, and step 3 before its step 4, which runs another agent in the same box. Step 4 may go before
+step 2 of that plan or after it, but not at the same time, since both change the settings `Factory.run` builds. When it
+goes after, the factory works out the list of hosts and the executor of Claude Code writes it in the settings.
 
 1. **The file tools stay inside the task.** Replace the bare `Edit` and `Write` the task's agent had with rules on the
    worktree, the evidence folder and `Spec.Dirs`, or have `Spec.answer` decide every write, and deny `Read` of the
