@@ -30,9 +30,10 @@ import { cn } from "~/lib/utils";
 import type { Part } from "~/data/work";
 import { useAgentParts } from "~/work/agents";
 import { plain as unmarked } from "~/work/fold";
-import { ago as agoText, at, clock, took, whyText } from "~/work/format";
+import { ago as agoText, at, clock, took } from "~/work/format";
 import { behind } from "./boardActions";
 import { toneOf } from "./labels";
+import { rowOf } from "./short";
 import { SourceMark, sourceOf } from "./SourceMark";
 import type { Standing } from "./StateIcon";
 
@@ -97,11 +98,10 @@ export function Gist({ children, className }: { children?: string; className?: s
   );
 }
 
-// gistOf is what a card says under its title: of one that did not work out, why. kamar goes without a capital, also first.
-export function gistOf({ column, card }: Placed): string | undefined {
-  const why = column === "ended" && card.kind === "failed" ? whyText(card.why) : "";
-  return why && !why.startsWith("kamar") ? why[0].toLocaleUpperCase() + why.slice(1) : why || card.gist;
-}
+// gistOf is what a card says under its title: of one that did not work out, why, in the words of the inbox.
+export const gistOf = (p: Placed): string | undefined => failedFor(p) || p.card.gist;
+
+const failedFor = ({ column, card }: Placed) => (column === "ended" && card.kind === "failed" && rowOf(card)) || undefined;
 
 export const placeOf = (machine?: string) => (machine === "server" ? "" : machine || "");
 
@@ -315,7 +315,7 @@ export const workedOf = ({ rounds, worked, files, kind }: BoardEnded) =>
 // hintOf is why a card is as it is. It goes on the whole card, since its link covers what is in it.
 export function hintOf(p: Placed): string | undefined {
   if (p.column === "issues" && p.card.starts === "after") return t("board.afterTitle", { title: behind(p.card) });
-  return (p.column === "ended" && p.card.kind === "failed" && whyText(p.card.why)) || undefined;
+  return failedFor(p);
 }
 
 // Asks says that a work halfway waits for the user, who answers it in the inbox.

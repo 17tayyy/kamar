@@ -283,7 +283,8 @@ plan is `timer`.
 - A card tells its work apart with no need to open it, also one with no reference, priority or labels. Over the title go its
   project, its reference, or the name of the project with none, its pull request, its priority and when. Under it goes what it
   is about, in up to three lines, two while it is under way: why it is asked or, once it ended, what it did, and of what did not
-  work out, why. kamar cuts it out of the text of the work, up to 220 letters, without what several cards say alike.
+  work out, why, as the inbox says it. kamar cuts it out of the text of the work, up to 220 letters, without what several cards
+  say alike.
 - Then what is known of it, each only if it is so, and nothing said twice:
   - an issue, what it goes behind by its title, its labels, how many points it has to meet, its open parts or what it is a part
     of, how many wait for it, its captures, who opened it unless it was the user, when, and its computer;

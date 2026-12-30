@@ -85,7 +85,16 @@ const board: Board = {
   ],
   ended: [
     { ...shop, task: "e1", title: "One PDF a quarter", kind: "production", state: "done", ended: new Date().toISOString(), worked: 2280 },
-    { ...blog, task: "e2", title: "Stock from the warehouse", kind: "failed", state: "needs_human", ended: ago(0), why: "It reads 100 an hour", can_go_on: true },
+    {
+      ...blog,
+      task: "e2",
+      title: "Stock from the warehouse",
+      kind: "failed",
+      state: "needs_human",
+      ended: ago(0),
+      why: "the agent did not finish: API Error: 500 overloaded",
+      can_go_on: true,
+    },
   ],
   ended_yesterday: 30,
   yesterday_by: { shop: 21, blog: 9 },
@@ -215,7 +224,7 @@ test("the board shows its columns with all a card says", async () => {
   expect(card("w1").querySelector("a")?.getAttribute("href")).toBe("/?work=w1&in=waiting");
   expect(card("e1").textContent).toContain("In production");
   expect(card("e2").textContent).toContain("Did not work out");
-  expect(card("e2").title).toBe("It reads 100 an hour");
+  expect(card("e2").title).toBe("The agent did not finish");
   expect(card("i2").title).toBe("Starts once this ends: Search with typos");
   expect(card("e2").querySelector("time")?.textContent).toMatch(/^\d+:\d\d/);
   expect(card("w1").querySelector("time")?.textContent).toBe("24 min");
@@ -355,11 +364,12 @@ test("what runs, asks or ended says how far it got, and one that did not work ou
   for (const words of ["Who waits longest", "Asks you", "round 3", "+12", "−5"]) expect(card("w1").textContent).toContain(words);
   expect(card("e1").querySelector("[data-top]")!.textContent).toContain("SHO-3·PR 31");
   for (const words of ["One file for each quarter.", "+90", "−7", "First time·38 min·4 files"]) expect(card("e1").textContent).toContain(words);
-  expect(card("e2").querySelector("[data-gist]")!.textContent).toBe("It reads 100 an hour");
+  // Why is in the words of the inbox, with no error of a program.
+  expect(card("e2").querySelector("[data-gist]")!.textContent).toBe("The agent did not finish");
   expect(card("e2").textContent).toContain("1 round·1 h 0 min");
   await click(button("List"));
   expect(card("e1").textContent).toContain("First time · 38 min · 4 files");
-  expect(card("e2").querySelector("[data-beside]")!.textContent).toBe("It reads 100 an hour");
+  expect(card("e2").querySelector("[data-beside]")!.textContent).toBe("The agent did not finish");
 });
 
 test("a column with nothing in it leaves its room to the others, unless all are empty", async () => {
