@@ -1058,7 +1058,7 @@ function Harness({ runs }: { runs: HarnessRun[] }) {
   const list = (v?: string[]) => (v?.length ? v.join(", ") : t("detail.harness.none"));
   return (
     <details className="group border-app-line border-t first:border-t-0" data-harness="">
-      <summary className={cn(item, focus, "cursor-pointer list-none")}>
+      <summary className={cn(item, "cursor-pointer list-none hover:bg-app-hov", focus)}>
         <Bot className="size-4 shrink-0 text-app-mut" />
         <span className="min-w-0 flex-1 wrap-anywhere">
           {t("detail.harness")}
@@ -1089,7 +1089,7 @@ function Harness({ runs }: { runs: HarnessRun[] }) {
 
 const Missing = ({ names }: { names: string[] }) => <Warned says={`${t("detail.harness.missing")}: ${names.join(", ")}`} />;
 
-const Warned = ({ says }: { says: string }) => <span className="text-app-red"> · {says}</span>;
+const Warned = ({ says }: { says: string }) => <span className="text-app-amber"> · {says}</span>;
 
 // lasted is how long a round took, in seconds; none while it goes on.
 const lasted = ({ started, ended }: Round) => (started && ended ? Math.max(0, (Date.parse(ended) - Date.parse(started)) / 1000) : 0);

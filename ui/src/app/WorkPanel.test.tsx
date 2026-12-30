@@ -434,6 +434,8 @@ test("a round says whose Claude Code settings its agents loaded, and warns when 
   const [agent, reviewer] = [...panel()!.querySelectorAll("[data-harness] li")].map((li) => li.textContent);
   expect(agent).toContain(" · your Claude Code settings: ~/.claude-agents" + warned);
   expect(reviewer).toMatch(/ · your Claude Code settings: ~\/\.claude$/);
+  // It is to be looked at: nothing went wrong.
+  expect([...panel()!.querySelectorAll("[data-harness] .text-app-amber")].map((e) => e.textContent)).toEqual([warned, warned]);
 });
 
 test("a round says what each of its agents worked with, and which MCP server its computer lacks", async () => {
