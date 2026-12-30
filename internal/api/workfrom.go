@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,13 +23,21 @@ type workFrom struct {
 // fromFresh is how long the title and the address of an issue are given before they are read again.
 const fromFresh = time.Hour
 
-// comesFrom fills in the issue a pull request comes from and why it was asked, as far as kamar knows. That of a task is
-// the one it carries out; anyone else's only seems to name it, so it is given once it is known to be one.
+// comesFrom fills in the issue a pull request comes from, why it was asked and what it does, as far as kamar knows. That of
+// a task is the one it carries out; anyone else's only seems to name it, so it is given once it is known to be one.
 func (s *Server) comesFrom(v *workView, p store.Pull) {
 	if p.TaskID != "" {
 		// A task the user deleted leaves its pull request behind.
 		if t, err := s.Store.Glance(p.TaskID); err == nil {
-			v.Why = s.texts.of(t.Text, true).reason()
+			said := s.texts.of(t.Text, true)
+			v.Why = said.reason()
+			// What was asked is what was done only when it worked out.
+			if !slices.Contains([]store.State{store.NeedsHuman, store.NotDone, store.Failed, store.Cancelled}, t.State) {
+				v.Does = said.change()
+			}
+			if v.Does == "" {
+				v.Does = s.texts.openingSays(p.Pull.Body)
+			}
 			if ref := t.IssueRef(); ref != "" {
 				from, _ := s.issueAt(t.IssueKind(), ref)
 				v.From = &from

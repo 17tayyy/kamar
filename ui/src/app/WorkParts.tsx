@@ -21,7 +21,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { closeMenu, openMenu } from "~/components/work/ContextMenu";
 import { Evidence } from "~/components/work/Evidence";
 import { sinceText } from "~/components/work/Findings";
@@ -776,10 +776,23 @@ function sameTitle(over: string, issue: string) {
   return a.includes(b) || (a.endsWith("…") && b.startsWith(a.slice(0, -1).trim()));
 }
 
+// Folded is a text the user may want, under a line that says what it is and unfolds it.
+function Folded({ text, children, ...rest }: { text: string } & ComponentProps<"button">) {
+  const [unfolded, setUnfolded] = useState(false);
+  return (
+    <>
+      <button {...rest} aria-expanded={unfolded} className={cn(quiet, "max-w-full")} onClick={() => setUnfolded(!unfolded)} type="button">
+        {children}
+        <ChevronRight aria-hidden="true" className={cn("size-3.5 shrink-0", unfolded && "rotate-90")} />
+      </button>
+      {unfolded && <Markdown className={cn(prose, "mt-1.5 border-app-line2 border-s-2 ps-3")} text={text} />}
+    </>
+  );
+}
+
 // CameFrom is the line of where a pull request comes from: its issue, which opens where it is, or else what was asked for, which
 // unfolds under it.
 function CameFrom({ work: { task, pull, from } }: { work: Work }) {
-  const [unfolded, setUnfolded] = useState(false);
   const asked = task && beyond(task);
   if (!from && !asked) return null;
   const title = from?.title && !sameTitle(task?.task ?? pull!.title, from.title) ? unmarked(from.title) : undefined;
@@ -811,13 +824,9 @@ function CameFrom({ work: { task, pull, from } }: { work: Work }) {
       </p>
     );
   return (
-    <>
-      <button aria-expanded={unfolded} className={cn(quiet, "max-w-full")} data-from={from?.ref ?? ""} onClick={() => setUnfolded(!unfolded)} type="button">
-        {says}
-        <ChevronRight aria-hidden="true" className={cn("size-3.5 shrink-0", unfolded && "rotate-90")} />
-      </button>
-      {unfolded && <Markdown className={cn(prose, "mt-1.5 border-app-line2 border-s-2 ps-3")} text={asked} />}
-    </>
+    <Folded data-from={from?.ref ?? ""} text={asked}>
+      {says}
+    </Folded>
   );
 }
 
@@ -829,9 +838,12 @@ export function Summary({ work, deeds, card, behind, todo, go, choose, settled }
   const asked = task && beyond(task);
   const short = !work.went_in && !!task && (["needs_human", "not_done", "failed", "cancelled"].includes(task.state) || (task.state === "done" && !!task.unopened));
   const ran = task && ["done", "needs_human", "not_done", "failed", "cancelled"].includes(task.state);
-  const does = pull?.brief?.summary;
-  // What else says it is not as short, and goes after where it comes from.
-  const says = !does && ((!task && pull?.body) || (ran && !task.report && last(task, (r) => r.agent_said)?.agent_said));
+  const brief = pull?.brief?.summary;
+  const does = brief || (pull && work.does);
+  // What its agent said last is of its last round alone, so it is folded where something says what it does.
+  const said = (!brief && ran && !task.report && last(task, (r) => r.agent_said)?.agent_said) || "";
+  const folds = !!said && !!does && !short;
+  const says = folds ? "" : said || (!brief && !task && pull?.body);
   const why = pull && (reasonOf(pull.brief?.why) || work.why);
   return (
     <>
@@ -876,6 +888,11 @@ export function Summary({ work, deeds, card, behind, todo, go, choose, settled }
       )}
       {work.notes && <Notes notes={work.notes} />}
       {pull && (pull.state === "open" || pull.state === "draft") && <Before pull={pull} />}
+      {folds && (
+        <div className="mt-4" data-said="">
+          <Folded text={said}>{t("short.said")}</Folded>
+        </div>
+      )}
       {!!behind?.length && (
         <>
           <H3>{t("detail.after")}</H3>

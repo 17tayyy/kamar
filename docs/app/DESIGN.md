@@ -355,8 +355,10 @@ plan is `timer`.
 - The Conversation is that of the pull request on GitHub: read it, comment, approve and ask for changes. One's own takes
   neither of the last two, and in one of kamar "Request changes" goes to its agent. What is written is kept until sent.
 - The Summary of a pull request starts with a short text and no heading: what happened that made it needed, and then what it
-  does. With no brief, why is what its task or its issue says of it, and what its agent said goes after. When nobody gives
-  the reason, nothing is said of it.
+  does. With no brief both are said in the words of its task: why it is asked, and how each point of what to do starts. A
+  task that does not say what to do, or that did not work out, leaves that to what its description opens with. The last its
+  agent said is folded at the end then, and in sight only where nothing else says what it does or it did not work out. When
+  nobody gives the reason, nothing is said of it.
 - Under that text one line says where it comes from: "From" and its issue, with where it lives, its reference, which opens it
   there, and its title when it is not the one the work already goes by. The text of one of kamar's own unfolds under the
   line, and so does what was asked of a work with no issue. When neither is known there is no line.

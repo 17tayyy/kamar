@@ -1077,12 +1077,30 @@ test("a brief that only says that nobody gives the reason shows none", async () 
   }
 });
 
-test("a pull request with no brief says why it was asked, before what its agent said", async () => {
-  answers["/work/w3"] = { task: asks("Job w3"), pull: pullView(7, { task: "w3", brief: undefined }), why: "Who reloaded the page lost the cart." };
+test("a pull request with no brief says why it was asked and what it does, and folds what its agent said", async () => {
+  const work = { task: asks("Job w3"), pull: pullView(7, { task: "w3", brief: undefined }), why: "Who reloaded the page lost the cart." };
+  answers["/work/w3"] = { ...work, does: "The cart is kept with the user." };
+  await open("/?work=w3");
+  expect(says()).toMatch(/^Who reloaded the page lost the cart\.\s*The cart is kept with the user\.$/);
+  expect(panel()!.textContent).not.toContain("The list is made.");
+  const said = panel()!.querySelector<HTMLElement>("[data-said] button");
+  expect(said!.textContent).toBe("The last its agent said");
+  await click(said);
+  expect(panel()!.querySelector("[data-said]")!.textContent).toContain("The list is made.");
+  // With nothing better, that is what says it.
+  answers["/work/w3"] = work;
   await open("/?work=w3");
   expect(says()).toBe("Who reloaded the page lost the cart.");
-  expect(panel()!.textContent).toMatch(/Who reloaded the page lost the cart\..*The list is made\./s);
-  // Somebody else's says it in its own description, which may be long: where it comes from goes first.
+  expect(panel()!.querySelector("[data-said]")).toBeNull();
+  expect(panel()!.textContent).toContain("The list is made.");
+  // One that did not work out has it in sight too: it says what is missing.
+  answers["/work/w3"] = { ...work, task: { ...asks("Job w3"), state: "needs_human" }, does: "The cart is kept with the user." };
+  await open("/?work=w3");
+  expect(panel()!.querySelector("[data-said]")).toBeNull();
+  expect(panel()!.textContent).toContain("The list is made.");
+});
+
+test("somebody else's pull request with no brief says it in its description, after where it comes from", async () => {
   answers["/work/acme/shop/9"] = {
     pull: pullView(9, { brief: undefined, body: "It was slow, and now it is not." }),
     from: { kind: "github", ref: "acme/shop#4", title: "Slow", url: "https://example.com/4" },

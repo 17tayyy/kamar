@@ -55,6 +55,7 @@ type workRead struct {
 	} `json:"decisions"`
 	From *workFrom `json:"from"`
 	Why  string    `json:"why"`
+	Does string    `json:"does"`
 }
 
 func (k *kit) work(id string) workRead {
@@ -220,6 +221,39 @@ func TestAPullRequestOfATaskSaysItsIssueAndWhyItWasAsked(t *testing.T) {
 		k.s.Settle()
 		if v := k.work(made.ID); !reflect.DeepEqual(v.From, c.then) {
 			t.Errorf("%s, once it is read: %+v", name, v.From)
+		}
+	}
+}
+
+func TestAPullRequestOfATaskSaysWhatItDoesAsItWasAskedOrAsItsDescriptionOpens(t *testing.T) {
+	k := setupBloom(t)
+	const asked, body = "# The cart empties\n\n## What to do\n\n- Keep it with the user. For a month.\n- The page says so.", "The cart is now kept with its user.\n\n## Checks\n\ngo test"
+	number := 100
+	for name, c := range map[string]struct {
+		text, body string
+		state      store.State
+		does       string
+	}{
+		"as it was asked":             {asked, body, store.Done, "Keep it with the user. The page says so."},
+		"as it goes on again":         {asked, body, store.Running, "Keep it with the user. The page says so."},
+		"asked with no part for it":   {"The cart empties", body, store.Done, "The cart is now kept with its user."},
+		"one that did not work out":   {asked, body, store.NeedsHuman, "The cart is now kept with its user."},
+		"with nothing that says what": {"The cart empties", "", store.Done, ""},
+	} {
+		made, err := k.s.Store.Add(store.Task{Source: listSource, Text: c.text})
+		if err != nil {
+			t.Fatal(err)
+		}
+		k.exec("UPDATE tasks SET state = ? WHERE id = ?", c.state, made.ID)
+		number++
+		if err := k.s.Store.SetPR(made.ID, number, fmt.Sprintf("https://github.com/acme/api/pull/%d", number)); err != nil {
+			t.Fatal(err)
+		}
+		if err := k.s.Store.SavePull(store.Pull{Repo: "acme/api", TaskID: made.ID, Pull: github.Pull{Number: number, State: "open", Body: c.body}}); err != nil {
+			t.Fatal(err)
+		}
+		if v := k.work(made.ID); v.Does != c.does {
+			t.Errorf("%s: it does %q, not %q", name, v.Does, c.does)
 		}
 	}
 }

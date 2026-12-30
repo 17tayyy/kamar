@@ -69,11 +69,30 @@ func TestWhyAWorkIsAskedIsWhatItsTextSaysOfIt(t *testing.T) {
 		"Retry\n\nThe queue is new.\n\n## Why\nA webhook that fails is **lost**.\n\n## What to do\nRetry.": "A webhook that fails is lost.",
 		"Reintentar\n\n## Qué pasa\n\n- los avisos se pierden\n- nadie lo sabe":                            "Los avisos se pierden. Nadie lo sabe.",
 		"Retry\n\nRetry three times.": "",
+		// Where its turn goes is not a reason.
+		"Reintentar\n\n**Por qué**\nSe pierde. Va detrás de la cola: parte de main. Nadie se entera.": "Se pierde. Nadie se entera.",
 		// Whole sentences, while there is room.
 		"Retry\n\n## Why\n" + strings.Repeat("It is lost for good. ", 30): strings.TrimSpace(strings.Repeat("It is lost for good. ", reasonMost/21)),
 	} {
 		if got := x.of(text, true).reason(); got != want {
 			t.Errorf("%q says %q, not %q", text, got, want)
+		}
+	}
+}
+
+func TestWhatAWorkChangesIsHowEachPointOfItsTextStarts(t *testing.T) {
+	var x texts
+	for text, want := range map[string]string{
+		"Retry\n\n## Why\nIt is lost.\n\n## What to do\n- Retry `three` times. Wait a minute between them.\n- The queue shows it; in red.\n\n## Out\nThe rest.": "Retry three times. The queue shows it; in red.",
+		// The name a point starts with, and what only heads others, say nothing by themselves.
+		"Reintentar\n\nQué cambiar:\n\n1. **No perder nada.** Sin sitio no arranca nada. Lo demás sigue.\n2. Estados:\n   - En cola;\n   - En marcha.": "Sin sitio no arranca nada.",
+		// After the first point, those about the code are for whoever does it.
+		"Retry\n\n## What to do\n- `Retry` tries it again.\n- It waits for `QuietFor` first.\n- The queue says so.": "Retry tries it again. The queue says so.",
+		"Retry\n\nThe queue is new.": "",
+		"Retry\n\n## What to do\n" + strings.Repeat("- It is tried again.\n", 40): strings.TrimSpace(strings.Repeat("It is tried again. ", changeMost/19)),
+	} {
+		if got := x.of(text, true).change(); got != want {
+			t.Errorf("%q changes %q, not %q", text, got, want)
 		}
 	}
 }

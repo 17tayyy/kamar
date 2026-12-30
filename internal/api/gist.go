@@ -2,6 +2,7 @@ package api
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"unicode"
@@ -27,7 +28,12 @@ type saying struct {
 }
 
 // sentence is one of a text, and same how it is compared with those of others: two that name each its own task are the same.
-type sentence struct{ text, same string }
+type sentence struct {
+	text, same string
+	// opens says it is the first of its paragraph, or of its point of a list, name that it is in bold, before what is said
+	// under it, and code that it names some.
+	opens, name, code bool
+}
 
 // texts keeps what each text says, since the board is asked for each time something changes and its texts seldom do.
 type texts struct {
@@ -62,12 +68,14 @@ const wordEnd = `(?:$|[^\p{L}\p{N}])`
 
 // The parts of a text, by their headings, in the languages tasks are written in.
 var (
-	whyPart   = regexp.MustCompile(`(?i)^(?:por qu[ée]|why|problema?|qu[ée] pasa|what happens|motivo|reason)` + wordEnd)
-	whatPart  = regexp.MustCompile(`(?i)^(?:qu[ée] (?:hacer|hay que hacer|cambia)|what (?:to do|changes))` + wordEnd)
-	latePart  = regexp.MustCompile(`(?i)^(?:hecho cuando|listo cuando|est[áa] acabada cuando|done when|tiene que contestar|it has to answer|prueba|proof|fuera|out|out of scope|decidido|decided|notas|notes|a tener en cuenta)` + wordEnd)
-	heading   = regexp.MustCompile(`^(?:#{1,6}\s+(.+?)|(?:\*\*|__)([^*_]{2,60}?):?\s*(?:\*\*|__)(?:\s*\([^)]*\))?)\s*:?\s*$`)
-	leading   = regexp.MustCompile(`(?i)^(?:\*\*|__)?(por qu[ée]|why|problema?|qu[ée] hacer|what to do|hecho cuando|done when|fuera|decidido|decided)\s*(?:\*\*|__)?\s*(?:\([^)]*\)\s*)?[:.]\s*(?:\*\*|__)?(?:\s+|$)`)
-	listItem  = regexp.MustCompile(`^(?:[-*+•]|\d{1,3}[.)])\s+(?:\[[ xX]\]\s+)?`)
+	whyPart  = regexp.MustCompile(`(?i)^(?:por qu[ée]|why|problema?|qu[ée] pasa|what happens|motivo|reason)` + wordEnd)
+	whatPart = regexp.MustCompile(`(?i)^(?:qu[ée] (?:hacer|hay que hacer|cambiar?)|what (?:to do|to change|changes))` + wordEnd)
+	latePart = regexp.MustCompile(`(?i)^(?:hecho cuando|listo cuando|est[áa] acabada cuando|done when|tiene que contestar|it has to answer|prueba|proof|fuera|out|out of scope|decidido|decided|notas|notes|a tener en cuenta)` + wordEnd)
+	heading  = regexp.MustCompile(`^(?:#{1,6}\s+(.+?)|(?:\*\*|__)([^*_]{2,60}?):?\s*(?:\*\*|__)(?:\s*\([^)]*\))?)\s*:?\s*$`)
+	leading  = regexp.MustCompile(`(?i)^(?:\*\*|__)?(por qu[ée]|why|problema?|qu[ée] (?:hacer|cambiar)|what to (?:do|change)|hecho cuando|done when|fuera|decidido|decided)\s*(?:\*\*|__)?\s*(?:\([^)]*\)\s*)?[:.]\s*(?:\*\*|__)?(?:\s+|$)`)
+	listItem = regexp.MustCompile(`^(?:[-*+•]|\d{1,3}[.)])\s+(?:\[[ xX]\]\s+)?`)
+	// boldName is the name a paragraph starts with, as in "**Stop.** With no room, nothing starts."
+	boldName  = regexp.MustCompile(`^\*\*[^*]+(?:[.!?]\*\*|\*\*\.) `)
 	contextOf = regexp.MustCompile(`(?i)^(?:contexto|context)\s*:\s*`)
 	// aside is a paragraph on where the text comes from or when its turn is, and not on what it asks.
 	aside = regexp.MustCompile(`(?i)^\W*(?:va (?:despu[ée]s|detr[áa]s|antes)|goes (?:after|before|behind)|para despu[ée]s|for later|cada parte es|each part is|sale (?:de|del)|comes from|detectad[oa]|visto en|seen (?:in|while)|encontrad[oa]|found (?:in|while|by))` + wordEnd)
@@ -183,10 +191,12 @@ func readText(text string, titled bool) saying {
 		if whole = contextOf.ReplaceAllString(whole, ""); aside.MatchString(whole) {
 			return
 		}
+		named, raw := boldName.MatchString(whole), sentencesOf(strings.ReplaceAll(whole, "**", ""))
 		if whole = proseOf(whole); utf8.RuneCountInString(whole) >= 12 {
 			size[to] += len(whole)
-			for _, x := range sentencesOf(whole) {
-				*to = append(*to, sentence{text: x, same: taskID.ReplaceAllString(strings.ToLower(x), "#")})
+			for i, x := range sentencesOf(whole) {
+				*to = append(*to, sentence{text: x, same: taskID.ReplaceAllString(strings.ToLower(x), "#"),
+					opens: i == 0, name: i == 0 && named, code: i < len(raw) && strings.Contains(raw[i], "`")})
 			}
 		}
 	}
@@ -292,20 +302,62 @@ func (s *saying) gist(done bool, but map[string]bool) string {
 	return shorten(strings.TrimSpace(own), gistMost)
 }
 
-// reasonMost is how much a text says of why its work is asked: about two sentences.
-const reasonMost = 280
+// reasonMost and changeMost are how much the panel of a pull request says of why it was made, and of what it does: about
+// two sentences of each.
+const (
+	reasonMost = 280
+	changeMost = 340
+)
 
-// reason is why a text says its work is asked, in its own words and as whole sentences while there is room: empty when it
-// does not say.
-func (s *saying) reason() string {
+// whileRoom are the first of some sentences, whole while they fit in most characters.
+func whileRoom(all []sentence, most int) string {
 	var b strings.Builder
-	for i, x := range s.why {
-		if i > 0 && utf8.RuneCountInString(b.String()+x.text) > reasonMost {
+	for _, x := range all {
+		if aside.MatchString(x.text) {
+			continue
+		}
+		if b.Len() > 0 && utf8.RuneCountInString(b.String()+x.text) > most {
 			break
 		}
 		b.WriteString(x.text + " ")
 	}
-	return shorten(strings.TrimSpace(b.String()), reasonMost)
+	return shorten(strings.TrimSpace(b.String()), most)
+}
+
+// reason is why a text says its work is asked, in its own words: empty when it does not say.
+func (s *saying) reason() string { return whileRoom(s.why, reasonMost) }
+
+// change is what a text says to do, by how each of its points starts, which is what they are about: the rest is detail for
+// whoever does it, and so are the points that start with names of the code, after the first. It is empty when it has no
+// part for it.
+func (s *saying) change() string {
+	var points []sentence
+	for i, x := range s.what {
+		if !x.opens {
+			continue
+		}
+		if words := len(strings.Fields(x.text)); words <= 2 || x.name && words <= 5 {
+			// It is only its name, or what heads the points under it.
+			if i+1 == len(s.what) || s.what[i+1].opens {
+				continue
+			}
+			x = s.what[i+1]
+		}
+		if x.code && len(points) > 0 {
+			continue
+		}
+		if point, ok := strings.CutSuffix(x.text, ";"); ok {
+			x.text = point + "."
+		}
+		points = append(points, x)
+	}
+	return whileRoom(points, changeMost)
+}
+
+// openingSays is what the description of a pull request opens with.
+func (x *texts) openingSays(body string) string {
+	s := x.of(openingOf(body), false)
+	return whileRoom(slices.Concat(s.what, s.rest, s.why, s.late), changeMost)
 }
 
 // shorten cuts a text to most characters at the end of a word.
