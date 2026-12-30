@@ -125,6 +125,11 @@ A menu, and the list a field of a few choices opens, is a card with `shadow-app-
 with nothing seen through it. A notice of what was done is a card too, with the corners of one. The pieces out of
 `ui/src/app/` take their look from `ui/src/app/look.ts`.
 
+Text from GitHub and Linear, such as a comment or a description, looks as it does there, with its HTML too: what it folds is
+folded, its comments are hidden and an image is the words it has for one. Only the tags of a closed list come in, with no
+styles, scripts or images of theirs, and a text too tangled to be read shows as it was written. In a card it is plain
+words, without its tags or what it folds.
+
 Text an agent wrote has the size of what is around it. What is 0 is not said where it adds nothing, as what runs in the
 header of the board.
 
