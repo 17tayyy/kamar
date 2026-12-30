@@ -123,7 +123,7 @@ export function Captures({ files, phone, onFiles, onRemove }: Props) {
           <button
             className={cn(
               "flex cursor-pointer items-center gap-1.5 rounded-app-row border border-app-line font-medium hover:bg-app-hov hover:text-app-fg [&>svg]:size-3.5",
-              phone ? "h-app-touch px-3 text-sm" : "h-6.75 px-2.25",
+              phone ? "h-app-touch px-3 text-app" : "h-6.75 px-2.25",
               focus,
             )}
             onClick={() => input.current?.click()}

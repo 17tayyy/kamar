@@ -57,7 +57,7 @@ function MemoryProblem({ memory, who }: { memory?: MemoryState; who: string }) {
   if (!p) return null;
   const command = p.kind === "manager" ? "sudo loginctl enable-linger " + (p.user || "$USER") : p.kind === "systemd" ? "systemctl --user status kamar.slice" : "";
   return (
-    <div className="mt-2.5 flex gap-2 rounded-app-row bg-app-amber-soft px-3 py-2.5 text-app-sm phone:text-app" data-problem="memory" role="note">
+    <div className="mt-2.5 flex gap-2 rounded-app-row bg-app-amber-soft px-3 py-2.5 text-app-sm" data-problem="memory" role="note">
       <TriangleAlert className="mt-0.5 size-4 shrink-0 text-app-amber" />
       <div className="min-w-0 flex-1">
         <p className="wrap-anywhere font-medium text-app-amber">{t(`mem.problem.${p.kind}`, { who, limit: memory.limit || "" })}</p>
@@ -95,7 +95,7 @@ function Disk({ disk, off }: { disk?: DiskNow; off?: boolean }) {
 
 function DiskProblem({ kind, says, children }: { kind: "disk" | "no-room"; says: string; children?: ReactNode }) {
   return (
-    <div className="mt-2.5 flex gap-2 rounded-app-row bg-app-amber-soft px-3 py-2.5 text-app-sm phone:text-app" data-problem={kind} role="note">
+    <div className="mt-2.5 flex gap-2 rounded-app-row bg-app-amber-soft px-3 py-2.5 text-app-sm" data-problem={kind} role="note">
       <TriangleAlert className="mt-0.5 size-4 shrink-0 text-app-amber" />
       <div className="min-w-0 flex-1">
         <p className="wrap-anywhere font-medium text-app-amber">{says}</p>

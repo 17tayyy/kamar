@@ -53,7 +53,7 @@ function Diff({ lines }: { lines: ChangeLines["lines"] }) {
       </div>,
     );
   }
-  return <div className="relative py-1.5 font-mono text-app-xs leading-5">{rows}</div>;
+  return <div className="relative py-1.5 font-mono text-app-sm leading-5">{rows}</div>;
 }
 
 // Unfolded is what a change did, asked for as it unfolds, with the way to turn it back. gone says the note is no longer in

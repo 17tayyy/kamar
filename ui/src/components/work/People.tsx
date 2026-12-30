@@ -1,18 +1,12 @@
 import { Bot } from "lucide-react";
 
-function hue(s: string): number {
-  let h = 0;
-  for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360;
-  return h;
-}
-
-// Avatar draws a person from their login alone, so nothing is loaded from GitHub: their initials on a color of
-// their own. An agent of kamar's gets a bot instead.
+// Avatar draws a person from their login alone, so nothing is loaded from GitHub: their initials. An agent of kamar's
+// gets a bot instead.
 export function Avatar({ name, size = 18, agent }: { name: string; size?: number; agent?: boolean }) {
   if (agent) {
     return (
       <span
-        className="inline-flex items-center justify-center flex-none rounded-full font-medium select-none max-md:hidden bg-app-amber-soft text-app-amber"
+        className="inline-flex items-center justify-center flex-none rounded-full font-medium select-none max-md:hidden bg-app-gray-soft text-app-fg2"
         style={{ width: size, height: size }}
         title={name}
       >
@@ -27,9 +21,9 @@ export function Avatar({ name, size = 18, agent }: { name: string; size?: number
   const initials = (parts.length > 1 ? parts[0][0] + parts[1][0] : name.slice(0, 2)).toUpperCase();
   return (
     <span
-      className="inline-flex items-center justify-center flex-none rounded-full text-[#fff] font-medium select-none max-md:hidden"
+      className="inline-flex items-center justify-center flex-none rounded-full bg-app-gray-soft text-app-fg2 font-medium select-none max-md:hidden"
       title={name}
-      style={{ width: size, height: size, fontSize: size * 0.42, background: `oklch(0.6 0.11 ${hue(name)})` }}
+      style={{ width: size, height: size, fontSize: size * 0.42 }}
     >
       {initials}
     </span>

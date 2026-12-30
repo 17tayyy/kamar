@@ -1,36 +1,36 @@
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { closeMenu, contextMenu } from "~/components/work/ContextMenu";
-import type { FrameData } from "~/data/frame";
-import { idOf, isRow, type HistoryRow } from "~/data/history";
+import { idOf, isRow, type HistoryRow, type Kind } from "~/data/history";
 import { followed, measures, notesAddress, performanceAddress, viewOf, type Performance, type ShareRow } from "~/data/performance";
 import { locale, t, tn } from "~/i18n";
 import { projectKey, store } from "~/lib/stored";
 import { cn } from "~/lib/utils";
 import { link, useAddress, useQuery } from "~/router";
-import { shortRepo, usd } from "~/work/format";
+import { plain as unmarked } from "~/work/fold";
+import { shortRepo, took, usd } from "~/work/format";
 import { usePhone } from "~/work/phone";
 import { Agents } from "./Agents";
 import { Rounds } from "./BoardBits";
 import { BoardMenu } from "./BoardMenu";
-import { Mark, Said } from "./History";
+import { standingOfKind } from "./historyView";
 import { box, draws, focus, glide, grows, heading, iconButton } from "./look";
 import { ProjectCosts, Steps, Tile } from "./PerformanceCards";
 import { actionsOfTop, askedWeek, goTo, pickRepo, step, useSlowGone } from "./performanceView";
 import { dateOf, shareText, short, weekName } from "./performanceWords";
-import { ProjectMark } from "./ProjectMark";
+import { Mark, ProjectMark } from "./ProjectMark";
 import { Slow } from "./Slow";
+import { StateIcon } from "./StateIcon";
 
 const cell = "border-app-line border-b px-3.5 py-2.25 text-end group-last:border-b-0 phone:px-3 phone:py-0 @max-[480px]:px-2";
 // With as little room as a phone has, the same two columns leave the table.
 const spare = "@max-[480px]:hidden";
 
-function TableRow({ row: r, by, chosen, frame }: { row: ShareRow; by: "project" | "repo"; chosen: boolean; frame: FrameData }) {
+function TableRow({ row: r, by, chosen }: { row: ShareRow; by: "project" | "repo"; chosen: boolean }) {
   const phone = usePhone();
   const name = r.gone ? t("perf.gone") : by === "repo" ? shortRepo(r.name!) : r.name!;
-  const at = frame.projects.findIndex((p) => p.name === r.name);
   const shown = (
     <>
-      {by === "project" && !r.gone && <ProjectMark at={Math.max(0, at)} name={name} />}
+      {by === "project" && !r.gone && <ProjectMark name={name} />}
       <span className={cn("min-w-0", !r.gone && "truncate")}>{name}</span>
     </>
   );
@@ -59,7 +59,7 @@ function TableRow({ row: r, by, chosen, frame }: { row: ShareRow; by: "project" 
   );
 }
 
-function Table({ data, frame }: { data: Performance; frame: FrameData }) {
+function Table({ data }: { data: Performance }) {
   const phone = usePhone();
   if (!data.by || !data.rows.length) return null;
   const head = [
@@ -94,7 +94,7 @@ function Table({ data, frame }: { data: Performance; frame: FrameData }) {
           </thead>
           <tbody>
             {data.rows.map((r) => (
-              <TableRow by={data.by!} chosen={!!data.repo && r.name === data.repo} frame={frame} key={r.gone ? "gone" : r.name} row={r} />
+              <TableRow by={data.by!} chosen={!!data.repo && r.name === data.repo} key={r.gone ? "gone" : r.name} row={r} />
             ))}
           </tbody>
         </table>
@@ -127,12 +127,12 @@ function CostBars({ data }: { data: Performance }) {
             <span className="flex w-full flex-1 flex-col items-center justify-end border-app-line border-b">
               {cost !== undefined && (
                 <>
-                  {(chosen || cost === most) && <span className="mb-px whitespace-nowrap font-medium text-2xs text-app-fg2 tabular-nums">{dollars.format(cost)}</span>}
+                  {(chosen || cost === most) && <span className="mb-px whitespace-nowrap font-medium text-app-sm text-app-fg2 tabular-nums">{dollars.format(cost)}</span>}
                   <i aria-hidden="true" className={cn("block w-[min(22px,58%)] rounded-t bg-app-chart", grows, glide)} style={{ height: `max(2px, ${(cost / most) * 78}px)` }} />
                 </>
               )}
             </span>
-            <span className={cn("whitespace-nowrap py-1 text-2xs text-app-mut tabular-nums", i % 2 === 0 && "not-phone:@max-[480px]:invisible")}>
+            <span className={cn("whitespace-nowrap py-1 text-app-sm text-app-mut tabular-nums", i % 2 === 0 && "not-phone:@max-[480px]:invisible")}>
               {short.format(dateOf(w.week))}
             </span>
           </button>
@@ -166,12 +166,12 @@ function Cost({ data }: { data: Performance }) {
               ["median", tn("perf.median", works), usd(median)],
             ].map(([is, name, value]) => (
               <div data-sum={is} key={is}>
-                <dt className="text-app-mut text-app-xs">{name}</dt>
-                <dd className="font-semibold text-[19px] tracking-[-0.02em]">{value}</dd>
+                <dt className="text-app-mut text-app-sm">{name}</dt>
+                <dd className="font-semibold text-app-xl tracking-[-0.02em]">{value}</dd>
               </div>
             ))}
           </dl>
-          <h3 className="mt-5 mb-2 font-semibold text-app-sm phone:text-app-touch">{t("perf.parts")}</h3>
+          <h3 className="mt-5 mb-2 font-semibold text-app-sm">{t("perf.parts")}</h3>
           <ul className={box}>
             {parts.map((p, place) => (
               <li
@@ -199,7 +199,53 @@ function Cost({ data }: { data: Performance }) {
   );
 }
 
-function TopRow({ row: r, data, frame }: { row: HistoryRow; data: Performance; frame: FrameData }) {
+const chips: Record<Kind, string> = {
+  production: "bg-app-gray-soft text-app-done",
+  to_release: "bg-app-gray-soft text-app-done",
+  merged: "bg-app-gray-soft text-app-done",
+  failed: "bg-app-red-soft text-app-red",
+  report: "bg-app-gray-soft text-app-fg2",
+  cancelled: "bg-app-gray-soft text-app-fg2",
+  done: "bg-app-green-soft text-app-green",
+};
+
+// Beside something open its icon alone says it, and the title keeps the room.
+const KindChip = ({ kind }: { kind: Kind }) => (
+  <span className={cn("not-phone:@max-[480px]:hidden inline-flex h-5 shrink-0 items-center rounded-app-badge px-1.5 font-medium text-app-sm phone:h-5.75", chips[kind])}>
+    {t(`history.kind.${kind}`)}
+  </span>
+);
+
+// Said is what ended and how: on a phone under it, with its project and what it took.
+function Said({ r }: { r: HistoryRow }) {
+  const phone = usePhone();
+  const kind = r.kind!;
+  return (
+    <>
+      <span className="grid shrink-0 phone:mt-1">
+        <StateIcon standing={standingOfKind(kind)} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="truncate font-medium phone:line-clamp-2 phone:whitespace-normal" data-title="">
+            {unmarked(r.title)}
+          </span>
+          {!phone && kind !== "production" && <KindChip kind={kind} />}
+          {!phone && r.type === "pull" && r.author && <span className="shrink-0 text-app-mut text-app-sm @max-[480px]:hidden">{r.author}</span>}
+        </span>
+        {phone && (
+          <span className="mt-0.75 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.75 text-app-mut text-app">
+            <Mark name={r.project} />
+            {kind !== "production" && <KindChip kind={kind} />}
+            <span className="tabular-nums">{[kind === "production" && t("history.kind.production"), !!r.worked && took(r.worked)].filter(Boolean).join(" · ")}</span>
+          </span>
+        )}
+      </span>
+    </>
+  );
+}
+
+function TopRow({ row: r, data }: { row: HistoryRow; data: Performance }) {
   const work = useQuery("work");
   const address = useAddress();
   const view = viewOf(address);
@@ -215,12 +261,12 @@ function TopRow({ row: r, data, frame }: { row: HistoryRow; data: Performance; f
       {...link(performanceAddress(view, idOf(r)))}
       {...contextMenu(() => <BoardMenu actions={actionsOfTop(r)} close={closeMenu} />)}
     >
-      <Said frame={frame} r={r} title={r.title} />
+      <Said r={r} />
       <span className="flex shrink-0 text-app-mut text-app-sm tabular-nums phone:hidden @max-[760px]:hidden">
         <Rounds n={r.rounds} />
       </span>
       <span className="phone:hidden">
-        <Mark frame={frame} name={r.project} />
+        <Mark name={r.project} />
       </span>
       <span className="min-w-16 shrink-0 text-end text-app-sm tabular-nums">{usd(r.cost_usd)}</span>
     </a>
@@ -247,7 +293,7 @@ function Weeks({ data }: { data: Performance }) {
   return (
     <div className="mb-2.25 flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1">
       <div className="flex items-center justify-between gap-x-2 phone:min-h-app-touch phone:w-full">
-        <h2 className="font-semibold phone:text-app-touch">{t("perf.title")}</h2>
+        <h2 className="font-semibold">{t("perf.title")}</h2>
         {phone && back}
       </div>
       <span className="text-app-mut phone:w-[calc(100%-6rem)]" data-shown={data.week} role="status">
@@ -257,7 +303,7 @@ function Weeks({ data }: { data: Performance }) {
         <button
           aria-label={t("perf.unrepo", { repo: data.repo })}
           className={cn(
-            "flex h-5 min-w-0 cursor-pointer items-center gap-1 rounded-app-badge border border-app-line px-1.5 font-medium text-app-fg2 text-app-xs hover:bg-app-hov phone:order-1 phone:h-app-touch phone:px-3 phone:text-app-sm",
+            "flex h-5 min-w-0 cursor-pointer items-center gap-1 rounded-app-badge border border-app-line px-1.5 font-medium text-app-fg2 text-app-sm hover:bg-app-hov phone:order-1 phone:h-app-touch phone:px-3",
             focus,
           )}
           data-repo={data.repo}
@@ -284,12 +330,12 @@ function Weeks({ data }: { data: Performance }) {
 
 // PerformancePage is how far kamar's work goes without the user and what it costs, a week at a time, drawn whole from one
 // answer.
-export function PerformancePage({ data, frame }: { data: Performance; frame: FrameData }) {
+export function PerformancePage({ data }: { data: Performance }) {
   const now = data.weeks.find((w) => w.week === data.week) ?? data.weeks.at(-1)!;
   useSlowGone(data);
   const empty = data.weeks.every((w) => !w.untouched.of && !w.lead.n && w.cost_usd === undefined);
   const costs = !!data.by && data.rows.some((r) => r.cost_usd);
-  const agents = data.agents && <Agents data={data} frame={frame} rows={data.agents} />;
+  const agents = data.agents && <Agents data={data} rows={data.agents} />;
   return (
     <div
       // relative: what only a screen reader reads is out of the flow, and would make the frame around scroll too.
@@ -300,7 +346,7 @@ export function PerformancePage({ data, frame }: { data: Performance; frame: Fra
         <Weeks data={data} />
         {empty ? (
           <>
-            <div className="rounded-app-card border border-app-line2 border-dashed px-4 py-8 text-center text-app-mut" data-empty="">
+            <div className="rounded-app-main border border-app-line2 border-dashed px-4 py-8 text-center text-app-mut" data-empty="">
               <p>{t(data.first < data.week ? "perf.emptyWeeks" : "perf.empty")}</p>
               <p className="mt-1 text-app-sm">{t("perf.emptyHint")}</p>
             </div>
@@ -312,7 +358,7 @@ export function PerformancePage({ data, frame }: { data: Performance; frame: Fra
               <div className="col-span-2 min-w-0 @max-[860px]:col-span-1">
                 <Tile data={data} large m="untouched" now={now} />
               </div>
-              <Slow data={data} frame={frame} idle={!now.untouched.of} />
+              <Slow data={data} idle={!now.untouched.of} />
             </div>
             <div className="mt-3 grid grid-cols-4 gap-3 phone:mt-2 phone:gap-2 @max-[860px]:grid-cols-2">
               {measures.slice(1).map((m) => (
@@ -324,18 +370,18 @@ export function PerformancePage({ data, frame }: { data: Performance; frame: Fra
                 <div className={cn("@container min-w-0", costs ? "col-span-2 @max-[860px]:col-span-1" : "col-span-full")}>
                   <Steps data={data} />
                 </div>
-                {costs && <ProjectCosts data={data} frame={frame} />}
+                {costs && <ProjectCosts data={data} />}
               </div>
             )}
             {agents}
-            <Table data={data} frame={frame} />
+            <Table data={data} />
             <Cost data={data} />
             {data.top.length > 0 && (
               <section data-top="">
                 <h2 className={heading}>{t("perf.top")}</h2>
                 <div className={box}>
                   {data.top.map((r) => (
-                    <TopRow data={data} frame={frame} key={r.key} row={r} />
+                    <TopRow data={data} key={r.key} row={r} />
                   ))}
                 </div>
               </section>
@@ -343,10 +389,7 @@ export function PerformancePage({ data, frame }: { data: Performance; frame: Fra
           </>
         )}
         <a
-          className={cn(
-            "mt-7 inline-flex items-center gap-1 rounded-app-badge font-medium text-app-mut hover:text-app-fg phone:min-h-app-touch phone:text-app-touch [&>svg]:size-3.5",
-            focus,
-          )}
+          className={cn("mt-7 inline-flex items-center gap-1 rounded-app-badge font-medium text-app-mut hover:text-app-fg phone:min-h-app-touch [&>svg]:size-3.5", focus)}
           data-notes=""
           {...link(notesAddress)}
         >

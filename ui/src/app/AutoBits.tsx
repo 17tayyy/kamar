@@ -1,7 +1,6 @@
 import { Bell, Hand } from "lucide-react";
 import { barColor, barsSay, shownBars } from "./autoView";
 import type { AutoGuard, AutoRun } from "~/data/auto";
-import type { FrameData } from "~/data/frame";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { shortRepo } from "~/work/format";
@@ -52,19 +51,13 @@ export function Bars({ runs }: { runs: AutoRun[] }) {
 }
 
 // Projects are those one works on. One of a repository with no project has the repository in their place.
-export function Projects({ names, repos, frame }: { names: string[]; repos: string[]; frame: FrameData }) {
+export function Projects({ names, repos }: { names: string[]; repos: string[] }) {
   if (!names.length) return <span className="min-w-0 truncate text-app-mut text-app-sm">{repos.length ? repos.map(shortRepo).join(", ") : t("auto.all")}</span>;
   return (
     <span className="flex shrink-0 gap-0.75">
       {names.map((name) => (
         <span key={name} title={name}>
-          <ProjectMark
-            at={Math.max(
-              0,
-              frame.projects.findIndex((p) => p.name === name),
-            )}
-            name={name}
-          />
+          <ProjectMark name={name} />
           <span className="sr-only">{name}</span>
         </span>
       ))}
@@ -79,8 +72,8 @@ export function StartChip({ start }: { start: AutoGuard["start"] }) {
   return (
     <span
       className={cn(
-        "inline-flex h-5 shrink-0 items-center gap-1 rounded-app-badge px-1.5 font-medium text-app-xs",
-        start === "ask" ? "bg-app-amber-soft text-app-amber" : "bg-app-blue-soft text-app-blue",
+        "inline-flex h-5 shrink-0 items-center gap-1 rounded-app-badge px-1.5 font-medium text-app-sm",
+        start === "ask" ? "bg-app-blue-soft text-app-blue" : "bg-app-gray-soft text-app-fg2",
       )}
       data-start={start}
     >

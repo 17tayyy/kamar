@@ -3,7 +3,6 @@ import { useEffect } from "react";
 import { closeMenu, contextMenu, openMenu } from "~/components/work/ContextMenu";
 import { again } from "~/data/api";
 import { autoAddress, idOf, ofProject, type Auto, type AutoDay, type AutoDue, type AutoItem, type AutoSchedule, type Bar } from "~/data/auto";
-import type { FrameData } from "~/data/frame";
 import { locale, t } from "~/i18n";
 import { projectKey, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
@@ -21,7 +20,7 @@ const marks: Record<Bar, [LucideIcon, string]> = {
   good: [Check, "text-app-green"],
   nothing: [Minus, "text-app-mut"],
   flaky: [Check, "text-app-amber"],
-  going: [LoaderCircle, "text-app-blue"],
+  going: [LoaderCircle, "text-app-on"],
   bad: [CircleX, "text-app-red"],
 };
 
@@ -34,7 +33,7 @@ function Due({ due: d, name, daily }: { due: AutoDue; name: string; daily: boole
     <a
       aria-current={work === id || of === id || undefined}
       className={cn(
-        "flex h-5.75 w-full min-w-0 items-center gap-1.25 rounded-app-badge px-1.5 font-medium text-app-xs hover:bg-app-hov aria-[current=true]:ring-1 aria-[current=true]:ring-app-fg phone:h-9",
+        "flex h-5.75 w-full min-w-0 items-center gap-1.25 rounded-app-badge px-1.5 font-medium text-app-sm hover:bg-app-hov aria-[current=true]:ring-1 aria-[current=true]:ring-app-fg phone:h-9",
         d.run || daily ? "text-app-mut" : "bg-app-gray-soft text-app-fg2",
         focus,
       )}
@@ -68,7 +67,7 @@ function Week({ week, data }: { week: AutoDay[]; data: Auto }) {
           data-day={d.day}
           key={d.day}
         >
-          <h3 className="px-0.75 pb-0.5 text-app-mut text-app-xs">
+          <h3 className="px-0.75 pb-0.5 text-app-mut text-app-sm">
             {i ? weekday.format(dateOf(d.day)) : <b className="font-semibold text-app-fg">{t("auto.today")}</b>} {Number(d.day.slice(8))}
           </h3>
           {d.due.map((e) => {
@@ -81,7 +80,7 @@ function Week({ week, data }: { week: AutoDay[]; data: Auto }) {
   );
 }
 
-function Row({ item, today, frame }: { item: AutoItem; today: string; frame: FrameData }) {
+function Row({ item, today }: { item: AutoItem; today: string }) {
   const [work, from] = [useQuery("work"), useQuery("of")];
   const phone = usePhone();
   const { is, of } = item;
@@ -106,13 +105,13 @@ function Row({ item, today, frame }: { item: AutoItem; today: string; frame: Fra
       <Switch label={of.name} on={of.on} set={(on) => void switchOn(item, on)} />
       <div className={cn("min-w-0", dim)}>
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.75">
-          <a className={cn("min-w-0 font-medium wrap-anywhere phone:text-app-touch", focus)} data-title="" {...link(to)}>
+          <a className={cn("min-w-0 font-medium wrap-anywhere", focus)} data-title="" {...link(to)}>
             {of.name}
           </a>
-          <Projects frame={frame} names={is === "watch" ? of.projects : of.project ? [of.project] : []} repos={is === "watch" ? of.repos : [of.repo]} />
+          <Projects names={is === "watch" ? of.projects : of.project ? [of.project] : []} repos={is === "watch" ? of.repos : [of.repo]} />
           <StartChip start={of.start} />
         </div>
-        <p className={cn("mt-0.5 text-app-sm wrap-anywhere phone:text-app", stopped ? "font-medium text-app-red" : unable ? "text-app-amber" : "text-app-mut")} data-when="">
+        <p className={cn("mt-0.5 text-app-sm wrap-anywhere", stopped ? "font-medium text-app-red" : unable ? "text-app-amber" : "text-app-mut")} data-when="">
           {stopped ? t("auto.stopped.row") : unable ? t("auto.problem.row") : whenSays(item)}
         </p>
       </div>
@@ -151,7 +150,7 @@ function Row({ item, today, frame }: { item: AutoItem; today: string; frame: Fra
   );
 }
 
-function List({ title, sub, items, today, frame }: { title: string; sub: string; items: AutoItem[]; today: string; frame: FrameData }) {
+function List({ title, sub, items, today }: { title: string; sub: string; items: AutoItem[]; today: string }) {
   if (!items.length) return null;
   return (
     // With no week over it, it begins where the first of the other pages does.
@@ -162,7 +161,7 @@ function List({ title, sub, items, today, frame }: { title: string; sub: string;
       </h2>
       <div className={box}>
         {items.map((x) => (
-          <Row frame={frame} item={x} key={idOf(x)} today={today} />
+          <Row item={x} key={idOf(x)} today={today} />
         ))}
       </div>
     </section>
@@ -173,7 +172,7 @@ const late = 30_000;
 
 // AutoPage is what kamar does on its own: what comes due this week, the scheduled tasks and the guards, drawn whole from
 // one answer.
-export function AutoPage({ data: all, frame }: { data: Auto; frame: FrameData }) {
+export function AutoPage({ data: all }: { data: Auto }) {
   const project = useStored(projectKey);
   const data = ofProject(all, project);
   // At midnight today is another day, and nothing of kamar's changes to say so.
@@ -197,10 +196,10 @@ export function AutoPage({ data: all, frame }: { data: Auto; frame: FrameData })
     >
       <div className="@container mx-auto w-full max-w-270 px-8 @max-[544px]:px-4 pt-6.5 pb-17.5 phone:px-4 phone:pt-1 phone:pb-10">
         {data.schedules.some((s) => s.on) && <Week data={data} week={data.week} />}
-        <List frame={frame} items={data.schedules.map((of) => ({ is: "schedule", of }))} sub={t("auto.schedules.sub")} title={t("auto.schedules")} today={all.today} />
-        <List frame={frame} items={data.guards.map((of) => ({ is: "watch", of }))} sub={t("auto.guards.sub")} title={t("auto.guards")} today={all.today} />
+        <List items={data.schedules.map((of) => ({ is: "schedule", of }))} sub={t("auto.schedules.sub")} title={t("auto.schedules")} today={all.today} />
+        <List items={data.guards.map((of) => ({ is: "watch", of }))} sub={t("auto.guards.sub")} title={t("auto.guards")} today={all.today} />
         {none && (
-          <div className="rounded-app-card border border-app-line2 border-dashed px-4 py-8 text-center text-app-mut" data-empty="">
+          <div className="rounded-app-main border border-app-line2 border-dashed px-4 py-8 text-center text-app-mut" data-empty="">
             <p>{t(project ? "auto.emptyProject" : "auto.empty")}</p>
             {!project && <p className="mt-1 text-app-sm">{t("auto.emptyHint")}</p>}
           </div>

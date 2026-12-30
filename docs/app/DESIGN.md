@@ -15,46 +15,59 @@ goes in both places; a test holds the colors below to that file.
 
 | Token | Light | Dark | For |
 | --- | --- | --- | --- |
-| `app-bg` | `#fff` | `#0e0e0f` | The page |
-| `app-card` | `#fff` | `#161617` | Cards, windows and panels |
-| `app-fg` | `#18181b` | `#f1f1f3` | Text |
-| `app-fg2` | `#43434b` | `#cfcfd4` | Text of the bar and of what goes second |
-| `app-mut` | `#64646d` | `#9a9aa3` | Muted text and icons |
-| `app-line` | `#e6e6e9` | `#262629` | Borders and rules |
-| `app-line2` | `#d3d3d8` | `#3a3a3e` | A border under the pointer, or dashed |
-| `app-ring` | `rgb(0 0 0 / 12%)` | `rgb(255 255 255 / 16%)` | The edge of a logo, over it |
-| `app-soft` | `#f5f5f6` | `#1c1c1e` | Quiet surfaces: code, headers of a list |
-| `app-side` | `#f6f6f7` | `#070708` | The bar and what is behind the page |
-| `app-hov` | `rgb(24 24 27 / 4.5%)` | `rgb(255 255 255 / 5.5%)` | Under the pointer |
-| `app-sel` | `rgb(24 24 27 / 8.5%)` | `rgb(255 255 255 / 10%)` | The one chosen |
-| `app-track` | `#e8e8eb` | `#2c2c30` | The empty part of a ring, a bar or a slot |
-| `app-amber` | `#9f4a08` | `#fbbf24` | Waits for an answer or a key |
-| `app-amber-soft` | `#fdf1df` | `#31240c` | Its background |
-| `app-green` | `#047857` | `#34d399` | Waits for a review; what is added |
-| `app-green-soft` | `#e2f6ee` | `#0d2b21` | Its background |
-| `app-violet` | `#6d28d9` | `#b79bfb` | In: merged or in production |
-| `app-violet-soft` | `#f0eafe` | `#251c3f` | Its background |
-| `app-blue` | `#1d4ed8` | `#7fb0fd` | A report |
-| `app-blue-soft` | `#e8f0fe` | `#142345` | Its background |
-| `app-red` | `#b91c1c` | `#f98080` | Did not work out; what is taken out |
-| `app-red-soft` | `#fdeaea` | `#371616` | Its background |
-| `app-gray-soft` | `#f0f0f2` | `#242427` | The background of a neutral chip |
-| `app-on` | `#ee9a34` | `#f0a03c` | Running now, the focus, and a window of the plan from 60 % |
-| `app-on-dim` | `#f6cf9b` | `#7a5316` | The phases already done |
+| `app-bg` | `#fcfcfd` | `#18181a` | The page |
+| `app-card` | `#fff` | `#262629` | Cards, windows and panels |
+| `app-fg` | `#222226` | `#ececef` | Text |
+| `app-fg2` | `#45454c` | `#c6c6cc` | Text that goes second |
+| `app-mut` | `#606069` | `#a6a6af` | Muted text and icons |
+| `app-line` | `rgb(20 20 25 / 7.5%)` | `rgb(255 255 255 / 7.5%)` | Borders and rules |
+| `app-line2` | `rgb(20 20 25 / 18%)` | `rgb(255 255 255 / 18%)` | A border under the pointer, or dashed |
+| `app-ring` | `rgb(20 20 25 / 9%)` | `rgb(255 255 255 / 9%)` | The edge of a logo, over it |
+| `app-soft` | `rgb(20 20 25 / 4.5%)` | `rgb(255 255 255 / 6%)` | Quiet surfaces: code, a field, a pair of buttons |
+| `app-band` | `#f4f4f5` | `#1f1f21` | The heading of a group and a column, which nothing shows through |
+| `app-side` | `#f0f0f1` | `#111113` | The bar and what is behind the page |
+| `app-hov` | `rgb(20 20 25 / 4%)` | `rgb(255 255 255 / 4.5%)` | Under the pointer |
+| `app-sel` | `rgb(20 20 25 / 7%)` | `rgb(255 255 255 / 8.5%)` | The one chosen |
+| `app-track` | `rgb(20 20 25 / 13%)` | `rgb(255 255 255 / 15%)` | The empty part of a ring, a bar or a slot |
+| `app-amber` | `#8f5206` | `#e9b469` | Text of what runs, and what is to be looked at |
+| `app-amber-soft` | `rgb(217 135 28 / 11%)` | `rgb(230 161 68 / 12%)` | Its background |
+| `app-green` | `#226f3a` | `#74c990` | Went well, and a pull request to review; what is added |
+| `app-green-soft` | `rgb(43 128 71 / 10%)` | `rgb(98 185 128 / 13%)` | Its background |
+| `app-done` | `#4b4b54` | `#b9b9c1` | In: merged or in production |
+| `app-blue` | `#265dc6` | `#93b8f8` | Waits for the user; the focus and the number of the inbox |
+| `app-blue-soft` | `rgb(44 102 212 / 9%)` | `rgb(123 167 245 / 14%)` | Its background |
+| `app-red` | `#a83f2b` | `#f2a693` | Did not work out; what is taken out |
+| `app-red-soft` | `rgb(176 67 46 / 8%)` | `rgb(238 149 128 / 11%)` | Its background |
+| `app-gray-soft` | `rgb(20 20 25 / 6%)` | `rgb(255 255 255 / 8%)` | The background of a neutral chip |
+| `app-on` | `#d9871c` | `#e6a144` | Running now, and a window of the plan from 60 % |
+| `app-on-dim` | `rgb(217 135 28 / 45%)` | `rgb(230 161 68 / 45%)` | The phases already done |
 | `app-meter` | `#8d8d97` | `#8d8d97` | The used part of a window of the plan |
-| `app-chart` | `#7c4fe0` | `#8b6be8` | Bars and lines of a chart |
-| `app-chart-red` | `#e5484d` | `#e5484d` | What did not work out, in a chart |
-| `app-chart-green` | `#149a6b` | `#22a878` | What went well, in a chart |
-| `app-primary` | `#18181b` | `#f4f4f5` | The main button, and the number of the inbox |
-| `app-primary-fg` | `#fff` | `#18181b` | Its text |
-| `app-veil` | `rgb(24 24 27 / 28%)` | `rgb(0 0 0 / 55%)` | Behind a window |
+| `app-chart` | `#5c5c66` | `#a9a9b2` | Bars and lines of a chart |
+| `app-chart-red` | `#c4553d` | `#e07f68` | What did not work out, in a chart |
+| `app-chart-green` | `#4b9a66` | `#4fa571` | What went well, in a chart |
+| `app-heat-0` | `rgb(20 20 25 / 3%)` | `rgb(255 255 255 / 3%)` | A day of a calendar in which nothing ended |
+| `app-heat-1` | `rgb(20 20 25 / 7%)` | `rgb(255 255 255 / 8%)` | One with some works, and darker the more there are |
+| `app-heat-2` | `rgb(20 20 25 / 14%)` | `rgb(255 255 255 / 15%)` | With more |
+| `app-heat-3` | `rgb(20 20 25 / 23%)` | `rgb(255 255 255 / 27%)` | With many |
+| `app-heat-4` | `#55555e` | `#b4b4bc` | With the most |
+| `app-heat-on` | `#fff` | `#18181a` | The number of a day with the most |
+| `app-primary` | `#1d1d21` | `#ededf0` | The main button |
+| `app-primary-fg` | `#fff` | `#1a1a1d` | Its text |
+| `app-veil` | `rgb(20 20 25 / 28%)` | `rgb(0 0 0 / 55%)` | Behind a window |
 | `app-mark` | `#e8743b` | `#e8743b` | The quarter of kamar's mark |
 | `app-linear` | `#5e6ad2` | `#5e6ad2` | Linear's mark, beside the reference of its issues |
-| `app-shadow` | `rgb(0 0 0 / 13%)` | `rgb(0 0 0 / 60%)` | The shadow of what floats |
-| `app-shadow-soft` | `rgb(0 0 0 / 4.5%)` | `rgb(0 0 0 / 35%)` | The shadow of a card |
+| `app-shadow` | `rgb(20 20 25 / 16%)` | `rgb(0 0 0 / 60%)` | The shadow of what floats |
+| `app-shadow-soft` | `rgb(20 20 25 / 5%)` | `rgb(0 0 0 / 25%)` | The shadow of a card |
 
-- `app-mut` and `app-amber` have 4.5 or more of contrast in light also on `app-soft` and on `app-sel`.
-- A color says a state, never decorates. What needs nothing from the user is gray.
+- Text has 4.5 or more of contrast, also muted or in the color of a state, on the page, on a card, on its own soft background
+  and in a row that is chosen. A test holds it.
+- The app is ink on paper: black, white and the grays between. A color says a state, never decorates, and goes in something
+  small: an icon, a word, a dot. No row, card, header or number is colored whole.
+- Each color says one thing, and the same everywhere: `app-blue`, that it waits for the user; `app-on` and `app-amber`, that
+  it runs or is to be looked at; `app-green`, that it went well or can go in; `app-red`, that it did not work out. What is
+  over and needs nothing, merged, in production, a report or cancelled, is in gray, whatever good news it was.
+- Blue is also the focus and the number of the inbox, which are of the user too. It is not for links nor for what is chosen.
+- What is not there is not said in a color either: a day with no failure has no green.
 - Text on a soft background takes the color of the same name: `text-app-amber` on `bg-app-amber-soft`.
 - The main button is `app-primary`: black on light, white on dark. Orange is for what runs, not for buttons.
 - No block is marked with a colored strip on its side.
@@ -65,47 +78,60 @@ goes in both places; a test holds the colors below to that file.
 
 ## Sizes
 
-| Token | Size | For |
-| --- | --- | --- |
-| `text-app` | 13 px | The text of the app |
-| `text-app-sm` | 12 px | What goes with it: whose, when, where |
-| `text-app-xs` | 11.5 px | Counts, headings of the bar, chips |
-| `text-2xs` | 11 px | The foot of the bar, the tabs of a phone |
-| `text-app-2xs` | 10.5 px | Keys and a project's initial |
-| `text-app-touch` | 15.5 px | Rows of a menu or a list and the heading of every section, on a phone |
-| `text-app-title` | 21 px, weight 650 | The title of a page at the top of a phone |
-| `text-app-project` | 20 px, weight 650 | The project at the top of a phone, where the board has it |
+There are six sizes and three weights, which a test holds: no component writes one of its own.
 
-The title of what is open beside a page is 18 px, weight 600, and 22 px when it takes the whole page, or is
-beside the inbox, whatever it is: a work, an idea, an issue, a note, a scheduled task, a guard or a release. The heading of a
-group in a list is 13 px, weight 600, with its number at 12 px in `app-mut`.
+| Token | Size | On a phone | For |
+| --- | --- | --- | --- |
+| `text-app-sm` | 12 px | 13 px | What goes with something: whose, when, how many, a reference, a key |
+| `text-app-md` | 13 px | 14 px | What it does or is about, under or after its title; filters, tabs and small buttons |
+| `text-app` | 14 px | 15 px | The text of the app: a title in a list, a field, a button, what is read |
+| `text-app-lg` | 16 px | 16 px | The heading of a day and kamar's name |
+| `text-app-xl` | 20 px | 20 px | What a page is about: what is open beside it, the lead of the history, the title of a page on a phone |
+| `text-app-2xl` | 24 px | 24 px | The title of what is open when it has the whole page |
 
-The type is Inter. Names and headings weigh 500 or 600, the rest 400. Numbers that change are `tabular-nums`. A field is
-16 px on a phone, or the browser zooms into it.
+The three that are read most are one pixel larger on a phone, by themselves: nothing says a size apart for a phone. A field is
+16 px there, or the browser zooms into it, and is the one exception.
+
+The type is Inter. What is read weighs 400; a title in a list, a name and a button, `font-medium`, 500; and a heading,
+`font-semibold`, 600. Nothing is heavier. What goes second is said with `app-mut` and a smaller size, not with a lighter
+weight. Numbers that change are `tabular-nums`. Nothing is in capitals.
 
 ## Spaces and shapes
 
 | Token | Size | For |
 | --- | --- | --- |
-| `app-side` | 252 px | The width of the bar |
-| `app-row` | 30 px | A row of the bar |
-| `app-top` | 46 px | The header of a page: its title and, beside it, the project it is filtered by |
+| `app-side` | 248 px | The width of the bar |
+| `app-row` | 32 px | A row of the bar, of a menu and of what only happened |
+| `app-top` | 52 px | The header of a page and of what is open, on a phone too |
 | `app-panel` | 330 px | The panel of the plan |
-| `app-aside` | 540 px, and at most 48 % of the window | The panel at the right of the page, such as that of an idea |
+| `app-aside` | 560 px, and at most 46 % of the window | What is open at the right of the page |
+| `app-rail` | 312 px | The data at the side of a text or a list |
+| `app-text` | 768 px | A text to be read, with its margins |
 | `app-dialog` | 600 px | A window, such as the search |
 | `app-settings` | 920 px | The window of the settings, 660 px high |
-| `app-top-phone` | 52 px | The top of a phone |
-| `app-tabs` | 54 px | The tabs of a phone |
+| `app-tabs` | 56 px | The tabs of a phone |
 | `app-touch` | 44 px | The least height of what is pressed on a phone |
-| `rounded-app-mark` | 4.5 px | A project's logo or initial, a key and the box of what is marked as done |
-| `rounded-app-badge` | 6 px | Counts, chips, icon buttons and the bar of a day |
-| `rounded-app-row` | 7 px | Rows, buttons and fields |
-| `rounded-app-card` | 9 px | Cards and boxes |
-| `rounded-app-main` | 11 px | The page, what opens over it, a menu too, and a column of the board |
-| `rounded-app-dialog` | 13 px | A window |
-| `rounded-app-sheet` | 16 px | A window on a phone, at its two upper corners |
+| `rounded-app-mark` | 5 px | A project's logo or initial, a key and the box of what is marked as done |
+| `rounded-app-badge` | 6 px | Chips, icon buttons and a day of a calendar |
+| `rounded-app-row` | 8 px | Rows, buttons, fields and the heading of a group |
+| `rounded-app-card` | 8 px | A card that stands alone, and a notice |
+| `rounded-app-main` | 12 px | What holds others: the page, a box with rows, a column of the board, a menu and a window |
 
-A corner is always one of these, which a test holds.
+A corner is always one of these, which a test holds, or `rounded-full` in what is round. What is inside something has a
+smaller corner than it.
+
+Everything goes by steps of 4 px. The margins are few:
+
+- 20 px from the edge of the page to what is in it, on a computer: 8 px of the page and 12 px of the row, so that the gray
+  under a row stands out of its text. On a phone, 16 px in all.
+- 10 px between an icon and what it is of, and 16 px between the facts of a row.
+- 8 px between cards, 28 px over the heading of a section and 8 px under it.
+- A list is not in a box and has no lines between its rows: the room around them parts them. Lines are only for what goes by
+  its own, such as the header, what is open beside the page and the data at its side.
+
+There are two shadows: `shadow-app`, hardly seen, for a card and a button with an edge, and `shadow-app-pop` for what floats
+over the page, a menu, a window or a notice. Nothing else has one, and what is under the pointer changes its background or its
+edge and not its shadow.
 
 On a computer the page is a card 8 px away from the window's edge, with the bar behind it. Up to 820 px wide it is a
 phone (`phone:`, and `usePhone` in code): no bar, no border, the tabs at the foot, and what opens comes from the foot.
@@ -119,9 +145,9 @@ column of the board, with `[scrollbar-width:none]`.
 The title of a row never goes: what goes with it leaves first as the list narrows, and in the board's list the title
 keeps at least 40 % of the row. It goes by the width of the list and not by the window's, since a panel may be open
 beside it. What leaves is in the panel or under the pointer. Each page says below what leaves and when.
-A page in 544 px or less has the margin of a phone, 16 px and not 32, so that its titles have the rest.
+A page of cards in 544 px or less has the margin of a phone, 16 px and not 32, so that its titles have the rest.
 
-A menu, and the list a field of a few choices opens, is a card with `shadow-app-pop` and rows of 30 px, 44 px on a phone,
+A menu, and the list a field of a few choices opens, is a card with `shadow-app-pop` and rows of 32 px, 44 px on a phone,
 with nothing seen through it. A notice of what was done is a card too, with the corners of one. The pieces out of
 `ui/src/app/` take their look from `ui/src/app/look.ts`.
 
@@ -157,10 +183,68 @@ The panel takes its room from the page, but it covers a page of before, which ha
 phone it takes the whole screen, with an arrow to go back. In the brain it goes in the middle, between the folders and the
 graph: see [The brain](#the-brain).
 
+## The pieces
+
+A page is made of these, and each has one look wherever it is. A new page takes them and draws none of its own.
+
+The board, what is open and the history are made of them. The inbox, the pull requests, Automatic, the brain, Performance and
+the settings have the colors, the sizes and the corners of here, and still their rows, headings and boxes of before: what
+their sections say of those holds until each is redrawn.
+
+### A header
+
+- 52 px high, over a line of `app-line`: the title of the page, 14 px and 600, and after it what the page shows, as text
+  buttons 28 px high, `app-mut`, the one that is on in `app-fg` on `app-sel`. How many there are goes after its name in
+  `text-app-sm`, never in a box.
+- At its end, what looks for something in it and one button at most. What is done with a row is not here but in its menu.
+- On a phone its title is 20 px, the buttons are icons of 44 px and what the page shows goes in a row under it that moves
+  sideways, with the one that is on in sight.
+
+### A row
+
+- One line, 40 px high, with no edge: its state, what it is known by where all of them have it, its title in 500, what it
+  does or is about in `app-mut` and, at the end, its facts in `text-app-sm` and `app-mut`, each in its own column, with when
+  the last one.
+- In what the page is about it takes two lines, 10 px over and under: the title, in up to two lines, and what it did under
+  it, in one.
+- The title goes first and never goes out. The facts leave whole, the least useful first, as the list narrows.
+- Only its state has a color. Its lines are `app-mut` in a list, and green and red only in what is open.
+- What only happened, such as a release or a pass of the brain, is a quieter row: 32 px, `text-app-md` and `app-mut`, with an
+  icon with no color.
+- Under the pointer it is on `app-hov` and open on `app-sel`, with the corners of a row and with nothing at its side.
+- On a phone its title takes the lines it needs, up to four, and under it go what it does, in two lines, and its facts in a
+  line, with a dot between each and the next.
+
+### The heading of a group
+
+- 36 px high, on `app-band`, with the corners of a row: whose the group is, in 500, and what it adds up to in `app-mut`. It
+  stays at the top while its rows go by, and nothing shows through it.
+- The heading of a day has no background: its name in 16 px and 600, its date in `app-mut` and, at the end, what it adds up
+  to.
+
+### A card
+
+- For what is seen beside others, as in the columns of the board, never for a list: `app-card` over `app-bg`, an edge of
+  `app-line`, `shadow-app`, 12 px inside. One that is not there yet, as in the queue, has a dashed edge and no background.
+- From top to bottom: what it is known by and, at the end, how it stands; its title, in 500 and up to three lines; what it is
+  about, in two; its facts, in `text-app-sm`; and at the foot, whose it is and when. Each is in its place in all of them, so
+  that a column is read down one line.
+
+### What is open
+
+- It reads as a page, from top to bottom, and not as a form: its title in 20 px, one line in `app-mut` with where it is, and
+  then its text, 14 px, with no boxes around what is only read.
+- Its headings are 14 px and 600, 28 px under what goes before. A box, `app-card` with the corners of what holds others, is
+  only for what is a list to be pressed or to be decided.
+- Its data go in one column, `app-rail` wide, at its right when it has the whole page and under it when it does not: the name
+  of each in `app-mut` and what it says in `app-fg`.
+- What can be done is at its foot, always in sight, with no line over it: the text goes out little by little under it. The
+  main button is the only one that is black.
+
 ## State icons
 
 Drawn on a 14 × 14 box, 14 px in a list: a ring of radius 6 and stroke 1.6, or a full disc of radius 7 with its sign cut
-out in `app-card`. A ring is something to come or halfway; a disc is settled or asks for something. Each has its words
+out in `app-bg`. A ring is something to come or halfway; a disc is settled or asks for something. Each has its words
 as its `aria-label`, since no state is told by color alone.
 
 | State | Drawing | Color | English | Spanish |
@@ -169,16 +253,16 @@ as its `aria-label`, since no state is told by color alone.
 | Issue | Ring | `app-mut` | Issue | Issue |
 | Queued | Ring in dots of 1.2 and 1.9 | `app-on` | Queued | En cola |
 | Running | Ring, with a pie as full as the phases gone of the five | `app-on` | Its phase | Su fase |
-| Asks | Disc with a question mark | `app-amber` | Asks you | Te pregunta |
-| Needs a key | Disc with a key | `app-amber` | A key is missing | Falta una clave |
+| Asks | Disc with a question mark | `app-blue` | Asks you | Te pregunta |
+| Needs a key | Disc with a key | `app-blue` | A key is missing | Falta una clave |
 | To review | Ring with a full pie | `app-green` | PR to review | PR por revisar |
 | Someone else's PR | Ring with a dot of radius 2.6 | `app-green` | Someone else's PR | PR de otra persona |
-| Merged | Ring with a tick | `app-violet` | Merged, not released | Mergeado, sin publicar |
+| Merged | Ring with a tick | `app-done` | Merged, not released | Mergeado, sin publicar |
 | Done, with no PR or one kamar does not follow | Ring with a tick | `app-green` | Done | Hecho |
-| In production | Disc with a tick | `app-violet` | In production | En producción |
+| In production | Disc with a tick | `app-done` | In production | En producción |
 | Did not work out | Disc with a cross | `app-red` | Did not work out | No ha salido |
 | Cancelled | Disc with a line across | `app-mut` | Cancelled | Cancelado |
-| Report | Disc with three lines | `app-blue` | Report | Informe |
+| Report | Disc with three lines | `app-mut` | Report | Informe |
 
 Where kamar does not say whether a merged one is out, as in the search, it is only Merged: Mergeado.
 
@@ -192,8 +276,9 @@ plan is `timer`.
 
 ## The logo of a project
 
-- A project is its logo wherever it is named: `ProjectMark`, 16 px, and 28 px where it heads two lines. One with none is its
-  initial, in the soft color of its place in the list: violet, blue, green, amber and again. All the projects are `layers`.
+- A project is its logo wherever it is named: `ProjectMark`, 18 px, and 28 px where it heads two lines. One with none is its
+  initial, `app-fg2` on `app-gray-soft`, all of them alike: the only colors of the bar are those of the logos. All the
+  projects are `layers`.
 - The logo is whole and centered in its square. One that is transparent or of a single color has a plate behind it, which
   kamar picks once, by what the image shows: `app-plate`, white, or `app-plate-dark` for a light one. The plate does not
   change with the theme, and a hairline of `app-ring` marks its edge in both. A logo that does not fill its square goes
@@ -217,7 +302,7 @@ plan is `timer`.
 ## The bar
 
 - The pages go in the order of the day: Inbox, Board, PRs, History, Automatic, Brain and Performance. Only the inbox has its
-  number in a box, `app-primary`: it is the only one that asks for something. The board says what runs, "5 running", and the
+  number in a box, `app-blue`: it is the only one that asks for something. The board says what runs, "5 running", and the
   PRs how many are open, in `app-mut`.
 - Under the projects, "Right now" has what runs and what asks, of the project chosen, on every page: its state, its title and
   since when. What runs opens on the whole page, and closing it goes back to the page the user was at, also after a reload or
@@ -275,43 +360,44 @@ plan is `timer`.
   Running, first, with "Asks you", and leads to the inbox; what did not work out today is in Finished today too.
 - It is a list as it comes, and columns if the user says so at the right of the header: each device keeps its own. On a phone
   it is one button. In columns they go as the work does: Ideas, Issues, Running and Finished today.
-- A row of the list is one line, 34 px high. The states and the titles go one under the other down the whole list, whatever the
-  group, with nothing before them: what not every row has goes after the title and leaves no gap where it is missing. After
-  the title goes what it is about, where at least 150 px are left for it, or what its agent does or why it waits; at the right,
-  what it goes behind, its labels, its steps, its computer, its lines or how it ended, its priority, its whole reference, its
-  project and when.
-- On a phone a row has its title in up to two lines, with when beside it, and what it is about or does under it, with its
-  reference and its project.
+- A row of the list is one line, 40 px high: its state, its reference, or its pull request with none, and its title. Each goes
+  one under the other down the whole list. After the title goes what it is about, where at least 150 px are left for it, or
+  what its agent does or why it waits; at the right, in columns, what it goes behind, its labels, its rounds, its risk, its
+  computer, its lines, its priority, how it stands or ended, its project, by its mark alone, and when.
+- On a phone a row has its title in up to four lines and, under it, its project, its reference, how it stands and when. What
+  its agent does, or why it did not work out, goes between both.
 - The heading of a group stays at the top while its rows go by, and folds it with a press, which each device keeps. An empty
   one says so in a line. Before its name it has only the arrow, which goes in the column of the states of its rows, and the
   name goes in that of their titles, as does the line of an empty one. The pull requests and the folders of the brain line up
   with their rows in the same way.
 - A title keeps two fifths of its row at least, whatever goes with it: what does not fit beside it leaves whole, from the first.
-- The narrower the list, the less a row says: up to 1300 px, not its rounds; up to 900 px, neither its computer, its second label
-  nor what it goes behind; up to 760 px, neither its steps nor its labels; and up to 600 px, as with a panel open on a small
-  window, only its state, its title, "Asks you", its priority, its project and when.
-- Each column is at least 236 px wide, so that the four fit beside the bar at 1280 px, and at most 482 px. On a smaller window
+- The narrower the list, the less a row says: up to 1010 px, neither its rounds, its computer nor its second label; up to 900
+  px, neither its lines, its risk, its labels nor what it goes behind; and up to 600 px, as with a panel open on a small
+  window, only its state, its reference, its title, "Asks you", its priority, its project and when.
+- Each column is at least 232 px wide, so that the four fit beside the bar at 1280 px, and at most 482 px. On a smaller window
   they go sideways, and on a phone each takes most of the screen, with the edge of the next one in sight. One with nothing in it
   is 172 px wide, and leaves its room to the others.
 - A card tells its work apart with no need to open it, also one with no reference, priority or labels. Over the title go its
-  project, its reference, or the name of the project with none, its pull request, its priority and when. Under it goes what it
-  is about, in up to three lines, two while it is under way: why it is asked or, once it ended, what it did, and of what did not
-  work out, why, as the inbox says it. kamar cuts it out of the text of the work, up to 220 letters, without what several cards
-  say alike.
+  reference and its pull request and, at the end, how it stands or its priority. Under it goes what it is about, in up to two
+  lines: why it is asked or, once it ended, what it did, and of what did not work out, why, as the inbox says it. kamar cuts
+  it out of the text of the work, up to 220 letters, without what several cards say alike. At its foot, its project by its
+  mark and its name, its computer and when.
 - Then what is known of it, each only if it is so, and nothing said twice:
   - an issue, what it goes behind by its title, its labels, how many points it has to meet, its open parts or what it is a part
-    of, how many wait for it, its captures, who opened it unless it was the user, when, and its computer;
-  - a work under way, its steps, where it is in words, its lines, the last thing its agent did, its round and its computer;
+    of, how many wait for it, its captures and who opened it unless it was the user;
+  - a work under way, its steps, its round, its lines and the last thing its agent did;
   - one in the queue, why it waits, whole;
-  - what ended, how, its lines, its rounds, how long it took and how many files it changed.
-- More to read is not more air: these go one after the other, in small letters, and on as many lines as they need.
+  - what ended, its rounds, how long it took, how many files it changed and its lines.
+- More to read is not more air: these go one after the other, in `text-app-sm`, and on as many lines as they need. The lines
+  are always at the end.
+- A title has neither its own reference, which goes beside it, nor what a commit begins by, such as `feat(cart):`: the same in
+  the board, in what is open and in the history.
 - A reference is never cut, in a card or in a row. What a narrow card has no room for goes whole, not cut in half.
 - Ideas has what the user noted and is not work yet. Issues has kamar's own, those of GitHub and Linear with no work, and
   the work that has not started.
 - An issue has the mark of where it lives: GitHub or Linear. One of kamar's own goes with none on the board, which is already
   kamar's. One of those that nobody has defined says "Not defined", and can start all the same.
-- A label is in a border of `app-line`, with a dot whose color comes from its name: the same name has the same color
-  everywhere.
+- A label is its name in `app-mut`, in a border of `app-line`. It has no color of its own: it says no state.
 - An idea dragged to Issues becomes one, and an issue dragged to Running starts. What kamar cannot know, such as the
   project of an idea with none or the repository of a project with several, it asks in a window with the choices, and
   with only one there it does not ask.
@@ -344,11 +430,16 @@ plan is `timer`.
   `?work=` and its id, or `owner/name/number` for someone else's pull request. The page gives it its list, its name and
   its address: the inbox all that waits, the board that of its group, and the pull requests all of theirs. `F` gives it the
   whole page, but in the inbox, where it already has the most of it; a phone always does.
-  On the whole page its foot goes across, with its buttons at the end, whatever it is.
+  Its foot starts where its text does, with each button as wide as its words, whatever it is; on a phone they share its width.
   Its row or its card is marked, the card with an outline in `app-fg`, and comes into sight.
-- Under its title, a pull request says its repository and its number, "api · PR 214", and at the right of that line has its
-  button to it, "Open on GitHub", whoever opened it and once merged too. It is a small button with a border: the main one is
-  that of the foot. On a phone it says only "GitHub", 44 px high. It is also in its menu and in that of its row and its card.
+- Under its title goes a line in `app-mut` with its project, its repository and its number, "api · PR 214", its issue, its
+  computer and when. A pull request has its button, "Open on GitHub", in the header, whoever opened it and once merged too.
+  It is a small button with a border: the main one is that of the foot. On a phone it goes at the right of that line, says
+  only "GitHub" and is 44 px high. It is also in its menu and in that of its row and its card.
+- After what was happening and what was done, its figures go in one row between two lines: its checks, its reviewer, its risk
+  and what it changed, each with its name under it.
+- With all of the page, its data go at its side with its rounds under them, the last one first, each in a line with how it
+  ended and how long it took. A press opens them.
 - A repository goes in short, without its owner, and with it only where another one kamar has shares its name. Whole, it is
   in the title that comes with the pointer. Among the data of a work it has a line of its own, and is never cut there.
 - It is drawn whole from one answer. Its code and its session are asked for behind it, and so are the works beside it in
@@ -467,46 +558,56 @@ plan is `timer`.
 
 ## The history
 
-- It is drawn from one answer: the last two weeks in bars, the filters with their numbers, the day chosen and the days
-  before it with their rows. More days come on going down. It takes all the width, with the margin of the rows of the board.
-- The bars are of the chosen project, when there is one: what worked out in `app-chart` and, over it, what did not in
-  `app-chart-red`, with the total on top. A day pressed is the one chosen, marked with `app-sel`; on coming in, today. One
-  from before the bars is chosen by its address or by its heading in the list, and no bar is marked.
-- The day chosen says in figures how many works it had, how many did not work out, what they cost and how many went in alone.
-  If the cost of some is not known it says of how many, and with none known a dash, never 0. One with nothing says so and has
-  neither figures nor a drawing.
-- Its drawing goes by the hour of kamar's zone, with a line for each project in the order of the bar and a strip for each
-  task of kamar's, from when it first started to when it ended, not to its merge. Those that went at once go one under the
-  other. One that goes past midnight is cut, with no corners on that side, in both days, and counts only in its own.
-- A strip has the color of its part of a bar, and `app-mut` one cancelled, which is there only in its filter. The line over
-  the drawing says which one is under the pointer, when it went and, if it counts in another day, in which. A press opens it.
-  It is 17 px high. On a phone it is 26 px, and a finger has at least 24 by 30 px around it that no other shares: less than
-  the rest there, for a full day to be seen without going down it. One of another day has its row in that day.
-- The pull requests of others, the robots', the pages and the releases have no strip: they are in the list.
-- The bars and the strips come in with `rise` of `look.ts`, and with reduced motion they are there from the start.
-- Up to 728 px wide the bars go sideways, from the last ones or with the one chosen in sight, and up to 640 px so does the
-  drawing, from the hour before its first strip, with the marks of the projects still at its side. When a work opens beside
-  and leaves them less room, the day chosen and the strip of that work stay in sight.
-- A filter is there only with something in it, or while it is on. The figures and the heading of a day count all its work,
-  whatever the filter. A kind, words and a repository keep the day chosen and dim the strips they leave out. When they find
-  something after that day, a line over it says so and goes to the last day with it.
-- A row has the look of those of the board in a list: one line 34 px high, with how it ended, whether it went in alone, its
-  rounds, its lines, what it took, what it cost, its project and the hour. A phone keeps its two lines. The heading of a day
-  before stays at the top while its rows go by, and pressing it chooses that day.
-- A row is what ended: a piece of work, a pull request with no task, or a page. What only happened, a release, a check that
-  passed when run again or the brain put in order, is a quieter row. The robots' go in one that unfolds.
-- A cost is in US$ and says, under the pointer, that it is an estimate: with the plan it is not paid. One kamar does not know
-  is blank, never 0. A phone has the title, the project, how it ended, what it took and the hour. Up to 760 px wide, as beside
-  a panel, a row leaves out its rounds, its lines, what it took and what it cost, and up to 600 px how it ended is only its icon.
+- It opens on what is new to the user: what ended since they were last there, "17 pieces of work since last night", with what
+  it adds up to under it, and then the days before, under a line that says "You had seen it up to here". Who comes back
+  within three hours still has the same as new. Away for more than a week, it is what ended in a week; and the first time, or
+  on another device, what ended today. With nothing new it says so and goes on with the days.
+- It is drawn from one answer, but for the days of the month, which nothing waits for. More days come on going down.
+- What it is about has a heading of 20 px: what is new or the day chosen, never both. Under it, how many of each kind there
+  are, each with the icon of its state, how many did not work out, or "Nothing failed", how many went in alone and what they
+  cost. If the cost of some is not known it says of how many, and never 0.
+- The works go by project, the one with the most first. The heading of each says what it adds up to, and has what did not
+  work out in red. In each, what did not work out goes first and then the latest. A project shows 20 of what the page is
+  about and 8 of any other day, and "See 12 more" brings the rest. With a filter or some words, all of them are there.
+- The versions go before the projects, and what the brain and the guards did after them, in quiet rows. From two in a day
+  they are one that unfolds. The updates of a robot go in one row in each project, which unfolds too.
+- What the page is about gives each work two lines, its title and what it did, and any other day one, with what it did after
+  the title where there is room for some words. What it did is the first of its brief or, with none, of its report or its
+  pull request.
+- What did not work out says why under its title, always, in the words of kamar when it has some, and whether it was done
+  again and when that went in.
+- At the end of a row, in columns: its rounds, its lines, what it took, what it cost, its issue or its pull request and the
+  hour, with the day where the rows of several go together. A cost is in US$ and says, under the pointer, that it is an
+  estimate: with the plan it is not paid. One kamar does not know is blank, never 0. One that went in alone has `bot` after
+  its title.
+- Up to 1000 px wide a row leaves out its rounds; up to 900 px, its lines and its cost; and up to 640 px, as beside something
+  open, all but the hour. A phone has them in a line under the title: how it ended, but for what is in production, which only
+  its icon says, its issue or its pull request, what it took and the hour.
+- At its right, `app-rail` wide, go the days of the month, what waits for a release and what did not work out in two weeks.
+  With something open beside the page, or in less than 960 px, they are not there, and the last seven days go over the list.
+- Each day of the month is darker the more ended in it, from `app-heat-0`, nothing, to `app-heat-4`, beside the one with the
+  most, and has a red dot when something did not work out. How many are under the pointer. The arrows go to the months
+  before, down to the first that has something. A day pressed is the one chosen, with those before it under it, and "Back to
+  the latest" leaves it. Today is what the page opens on. The heading of a day in the list chooses it too.
+- On a phone the last seven days, or those around the one chosen, go over the list, 38 px high, and `calendar-days`, at the
+  top, puts the month in their place.
+- "To release", at the right, says how many wait in each repository, after which version and since when, the one that waits
+  the longest first. One pressed shows only that repository, and pressed again all is back.
+- "Did not work out", under it, has the last five, each with when and why, or that it was done again and went in. Each opens
+  beside the page wherever its day is.
+- A filter is there only with something in it, or while it is on. A kind, words and a repository keep the day chosen. They
+  leave out what is new to the user: the list goes by day.
+- A row is what ended: a piece of work, a pull request with no task, or a page. The work of a day counts by the same rule
+  everywhere: neither the robots' nor what was cancelled counts.
 - Every row opens at the right of the page: a work or a pull request as on the board, a release with its notes and its pull
-  requests, a page with its versions and comments, or what happened. The day chosen stays, also with what is opened from there. `J` and `K` pass by all of them,
-  bringing the days before as the last one comes near; going back past the first of the day chosen chooses the one after. What
-  has all the width gives it to the next one. A pull request opened from a release goes
-  back to it on closing.
+  requests, a page with its versions and comments, or what happened. The day chosen stays, also with what is opened from
+  there. `J` and `K` pass by all of them in the order they are seen, bringing the days before as the last one comes near;
+  going back past the first of the day chosen chooses the one after. What has all the width gives it to the next one. A pull
+  request opened from a release goes back to it on closing.
 - The notes of a release are written only on a press, "Write the notes", since they use the plan.
-- "To release" goes by repository in the place of the days, with no drawing, and a day pressed goes to what merged in it: the latest version, since when the next one waits, its pull
-  requests and what is left to do, marked as done with a press and undone for 5 s.
-- The filter of the header is that of the pull requests, with words and a repository.
+- The filter "To release" goes by repository in the place of the days: after which version, since when they wait, its pull
+  requests and what is left to do, marked as done with a press and undone for 5 s. A day pressed goes to what merged in it.
+- The words and the repository are in the header, and on a phone behind the button of the filter, as in the pull requests.
 - What ends while it is open comes in by itself. Once the user has gone down, the row being read stays where it is, also as
   a new day comes at midnight.
 - Deleting a work asks first, in a window: it cannot be undone.
@@ -584,7 +685,7 @@ plan is `timer`.
 | Type | Icon | Color | English | Spanish |
 | --- | --- | --- | --- | --- |
 | `pitfall` | `triangle-alert` | `app-amber` | Watch out | Ojo con esto |
-| `decision` | `scale` | `app-violet` | Decisions | Decisiones |
+| `decision` | `scale` | `app-done` | Decisions | Decisiones |
 | `preference` | `palette` | `app-blue` | How you like it | Cómo te gusta |
 | `how` | `book-open` | `app-green` | How it works | Cómo funciona |
 
@@ -689,7 +790,7 @@ plan is `timer`.
 | --- | --- | --- | --- | --- |
 | A work, a session or the user brought it | `plus` | `app-green` | Learned, Written down, Taught | Aprendida, Apuntada, Enseñada |
 | The user said it was not so | `pencil` | `app-blue` | Corrected | Corregida |
-| Somebody wrote it again | `layers` | `app-violet` | Changed | Cambiada |
+| Somebody wrote it again | `layers` | `app-done` | Changed | Cambiada |
 | It is out of the brain | `trash-2` | `app-red` | Forgotten, Deleted | Olvidada, Borrada |
 | It is back | `undo-2` | `app-green` | Recovered | Recuperada |
 | A change was turned back | `undo-2` | `app-mut` | Undone, Back to an older version | Deshecha, Vuelta a una versión de antes |

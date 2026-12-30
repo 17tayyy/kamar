@@ -272,7 +272,7 @@ export function Search({ open, onClose, pages, phone, projects }: { open: boolea
           aria-label={t("nav.search")}
           autoComplete="off"
           autoFocus
-          className="h-full min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-app-mut"
+          className="h-full min-w-0 flex-1 bg-transparent text-app-lg outline-none placeholder:text-app-mut"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -290,7 +290,7 @@ export function Search({ open, onClose, pages, phone, projects }: { open: boolea
             <X />
           </button>
         ) : (
-          <kbd className="rounded-app-mark border border-app-line px-1 font-medium font-sans text-app-2xs text-app-mut">Esc</kbd>
+          <kbd className="rounded-app-mark border border-app-line px-1 font-medium font-sans text-app-sm text-app-mut">Esc</kbd>
         )}
       </div>
       {/* On a phone it opens from below: were it as high as what it finds, the field would move as it is written in. */}
@@ -301,7 +301,7 @@ export function Search({ open, onClose, pages, phone, projects }: { open: boolea
               aria-selected={i === hot}
               className={cn(
                 "flex flex-1 min-w-0 cursor-pointer items-center gap-2.5 rounded-app-row px-2.5 text-start aria-selected:bg-app-hov",
-                phone ? "min-h-app-touch text-app-touch" : "min-h-9",
+                phone ? "min-h-app-touch text-app" : "min-h-9",
               )}
               id={"found-" + i}
               onClick={() => go(h)}

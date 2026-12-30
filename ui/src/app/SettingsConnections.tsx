@@ -70,7 +70,7 @@ export function Connections({ now }: { now: Now }) {
           type="button"
         >
           <span className="min-w-0 flex-1">
-            <span className="block font-medium phone:text-app-touch">{connectionName(id)}</span>
+            <span className="block font-medium">{connectionName(id)}</span>
             <Says>{hows[id].says}</Says>
           </span>
           <Mark tone={hows[id].tone}>{hows[id].mark}</Mark>
@@ -356,7 +356,7 @@ function TrackerForm({ was, kinds, close }: { was?: Tracker; kinds: string[]; cl
         <span className="text-app-mut">{t("trackers.f.kind")}</span>
         <Select
           align="right"
-          className="h-8 max-w-80 rounded-app-row border-app-line bg-app-card px-2.25 text-app shadow-none before:hidden hover:bg-app-hov phone:h-app-touch phone:text-sm"
+          className="h-8 max-w-80 rounded-app-row border-app-line bg-app-card px-2.25 text-app shadow-none before:hidden hover:bg-app-hov phone:h-app-touch"
           popup={choices}
           label={t("trackers.f.kind")}
           onChange={(kind) => setNow({ ...now, kind })}

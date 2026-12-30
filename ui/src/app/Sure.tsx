@@ -19,7 +19,7 @@ export function SureWindow({ title, says, yes, icon, run, close }: { title: stri
     <div className="fixed inset-0 z-50 grid place-items-center bg-app-veil px-4 phone:place-items-end phone:pb-4" onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div
         aria-label={title}
-        className="w-full max-w-110 rounded-app-dialog border border-app-line bg-app-card p-4.5 text-app text-app-fg shadow-app-pop"
+        className="w-full max-w-110 rounded-app-main border border-app-line bg-app-card p-4.5 text-app text-app-fg shadow-app-pop"
         data-confirm=""
         role="alertdialog"
       >

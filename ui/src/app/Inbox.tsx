@@ -47,15 +47,14 @@ export function InboxPage({ data, frame }: { data: Board; frame: FrameData }) {
   // Where there is room the first of them is open with no address of its own.
   const open = asked || (phone ? "" : items.map(workOf).find(Boolean));
   const resolved = board.resolved ?? [];
-  const places = frame.projects.map((p) => p.name);
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden p-1.5 text-app phone:pb-8 phone:text-[15px]" data-inbox="">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden p-1.5 text-app phone:pb-8" data-inbox="">
       {rows.length > 0 ? (
         <ul>
           {rows.map(({ key, item, out, fresh }) => (
             <li className={cn("grid grid-rows-[1fr]", out ? leaves : fresh && enters)} data-out={out || undefined} inert={out} key={key}>
               <div className="min-h-0 overflow-hidden">
-                <Row frame={frame} isOpen={!out && !!open && workOf(item) === open} placed={item} places={places} />
+                <Row frame={frame} isOpen={!out && !!open && workOf(item) === open} placed={item} />
               </div>
             </li>
           ))}
@@ -63,15 +62,15 @@ export function InboxPage({ data, frame }: { data: Board; frame: FrameData }) {
       ) : (
         <div className={cn("flex flex-col items-center justify-center gap-1 px-6 py-14 text-balance text-center", !resolved.length && "flex-1", rise)} data-slot="inbox-empty">
           <CheckCheck aria-hidden="true" className="mb-2 size-6 text-app-green" />
-          <p className="font-semibold text-sm">{t("inbox.empty")}</p>
+          <p className="font-semibold text-app">{t("inbox.empty")}</p>
           <p className="max-w-70 text-app-mut">{t("inbox.emptyText")}</p>
         </div>
       )}
       {resolved.length > 0 && (
         <section aria-label={t("inbox.resolved")} className={cn(!rows.length && "mx-auto w-full max-w-93")} data-resolved="">
-          <h2 className="px-2.5 pt-3.5 pb-1 font-medium text-app-mut text-app-xs">{t("inbox.resolved")}</h2>
+          <h2 className="px-2.5 pt-3.5 pb-1 font-medium text-app-mut text-app-sm">{t("inbox.resolved")}</h2>
           {resolved.map((r) => (
-            <Resolved at={places.indexOf(r.project ?? "")} isOpen={!!asked && resolvedAt(r) === workAddress(asked, "waiting")} key={r.at + r.title} of={r} />
+            <Resolved isOpen={!!asked && resolvedAt(r) === workAddress(asked, "waiting")} key={r.at + r.title} of={r} />
           ))}
         </section>
       )}
@@ -82,11 +81,10 @@ export function InboxPage({ data, frame }: { data: Board; frame: FrameData }) {
 interface RowProps {
   placed: Placed;
   isOpen: boolean;
-  places: string[];
   frame: FrameData;
 }
 
-function Row({ placed, isOpen, places, frame }: RowProps) {
+function Row({ placed, isOpen, frame }: RowProps) {
   const { card } = placed;
   const work = workOf(placed);
   const title = titleOf(placed);
@@ -95,18 +93,17 @@ function Row({ placed, isOpen, places, frame }: RowProps) {
   const repo = placed.column === "waiting" && (placed.card.pull || placed.card.decisions) && repoApart(frame.projects, card.repo) ? card.repo : undefined;
   // It is opened by pressing it.
   const actions = actionsOf(placed, { frame, first: false }).filter((a) => a.does !== "open");
-  const at = Math.max(0, places.indexOf(card.project ?? ""));
   return (
     <article
       aria-current={isOpen || undefined}
-      className="relative isolate grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-2.5 rounded-app-row bg-(--app-over) px-2.5 py-2 transition-colors duration-150 [--app-over:transparent] hover:[--app-over:var(--app-hov)] has-[[data-title]:focus-visible]:outline-2 has-[[data-title]:focus-visible]:outline-app-on has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-app-on aria-[current=true]:[--app-over:var(--app-sel)] phone:py-3"
+      className="relative isolate grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-2.5 rounded-app-row bg-(--app-over) px-2.5 py-2 transition-colors duration-150 [--app-over:transparent] hover:[--app-over:var(--app-hov)] has-[[data-title]:focus-visible]:outline-2 has-[[data-title]:focus-visible]:outline-app-blue has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-app-blue aria-[current=true]:[--app-over:var(--app-sel)] phone:py-3"
       data-card={nameOf(placed)}
       data-kind={placed.column === "waiting" ? placed.card.kind : "failed"}
       title={placed.column === "ended" ? more : repo}
       {...contextMenu(actions.length ? () => <BoardMenu actions={actions} close={closeMenu} /> : null)}
     >
       <span className="relative mt-0.5" title={card.project}>
-        <ProjectMark at={at} large name={card.project ?? ""} />
+        <ProjectMark large name={card.project ?? ""} />
         {card.project && <span className="sr-only">{card.project}</span>}
         <span className="absolute -end-1.5 -bottom-1.5 rounded-full bg-[linear-gradient(var(--app-over),var(--app-over))] bg-app-bg p-0.5">
           <StateIcon standing={standingOf(placed)} />
@@ -118,27 +115,27 @@ function Row({ placed, isOpen, places, frame }: RowProps) {
             <span data-title="">{title}</span>
           </a>
         </h3>
-        <p className="text-app-mut text-app-sm phone:text-app">
+        <p className="text-app-mut text-app-sm">
           <WithRepo projects={frame.projects} repo={repo}>
             <span className="truncate">{more === title ? whereOf(placed) : more}</span>
           </WithRepo>
         </p>
       </span>
-      <span className="pt-px text-app-mut text-app-xs phone:text-app-sm">
+      <span className="pt-px text-app-mut text-app-sm">
         <Ago when={placed.column === "waiting" ? placed.card.since : placed.column === "ended" ? placed.card.ended : undefined} />
       </span>
     </article>
   );
 }
 
-function Resolved({ of, at, isOpen }: { of: BoardResolved; at: number; isOpen: boolean }) {
+function Resolved({ of, isOpen }: { of: BoardResolved; isOpen: boolean }) {
   const to = resolvedAt(of);
   const what = (
     <>
-      <ProjectMark at={Math.max(0, at)} name={of.project ?? ""} />
+      <ProjectMark name={of.project ?? ""} />
       <span className="min-w-0 flex-1 truncate">{unmarked(of.title)}</span>
-      <span className="shrink-0 text-app-xs phone:text-app-sm">{t(`inbox.how.${of.how}`)}</span>
-      <span className="flex min-w-9 shrink-0 justify-end text-app-xs phone:text-app-sm">
+      <span className="shrink-0 text-app-sm">{t(`inbox.how.${of.how}`)}</span>
+      <span className="flex min-w-9 shrink-0 justify-end text-app-sm">
         <EndedAt when={of.at} />
       </span>
     </>

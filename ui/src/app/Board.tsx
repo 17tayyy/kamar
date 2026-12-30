@@ -52,7 +52,7 @@ interface BoardSetting extends Omit<Setting, "first"> {
 }
 
 function useSetting(frame: FrameData, phone: boolean, { ideas, issues }: Board): BoardSetting {
-  return useMemo(() => ({ frame, places: frame.projects.map((p) => p.name), phone, next: [ideas[0], issues[0]] }), [frame, phone, ideas, issues]);
+  return useMemo(() => ({ frame, phone, next: [ideas[0], issues[0]] }), [frame, phone, ideas, issues]);
 }
 
 // The board is a list unless this device has it in columns.
@@ -110,17 +110,17 @@ export function BoardTop({ data }: { data: Board }) {
   const says = [running && t("frame.running", { n: running }), queued && t("board.inQueue", { n: queued })].filter(Boolean).join(" · ");
   return (
     <>
-      <span className="min-w-0 truncate text-app-mut text-app-sm" data-slot="board-summary">
+      <span className="ms-0.5 min-w-0 truncate text-app-md text-app-mut" data-slot="board-summary">
         {says || t("board.none.working")}
       </span>
       <span className="flex-1" />
-      <span aria-label={t("board.view")} className="relative isolate flex shrink-0 gap-px rounded-app-row bg-app-soft p-0.5" role="group">
+      <span aria-label={t("board.view")} className="relative isolate flex shrink-0 rounded-app-row bg-app-soft p-0.5" role="group">
         <Pill at={cols ? inColumns : ""} className="-z-1 rounded-app-badge bg-app-card shadow-app ring-1 ring-app-line" of="[aria-pressed=true]" />
         {views.map((v) => (
           <button
             aria-pressed={v.on}
             className={cn(
-              "flex h-6 cursor-pointer items-center gap-1.5 rounded-app-badge px-2.25 font-medium text-app-mut text-app-sm hover:text-app-fg aria-pressed:text-app-fg [&>svg]:size-3.5",
+              "flex h-7 cursor-pointer items-center gap-1.5 rounded-app-badge px-2.5 text-app-md text-app-mut hover:text-app-fg aria-pressed:font-medium aria-pressed:text-app-fg [&>svg]:size-3.5",
               focus,
             )}
             data-board-view={v.to || "list"}
@@ -166,7 +166,7 @@ function Columns({ board, setting }: Whole) {
   const none = all.every(({ cards }) => !cards.length);
   return (
     <div
-      className="flex min-h-0 flex-1 gap-1 overflow-x-auto overflow-y-hidden px-2.5 pt-1.5 phone:snap-x phone:snap-mandatory phone:scroll-px-4 phone:px-4 phone:[scrollbar-width:none]"
+      className="flex min-h-0 flex-1 gap-3 overflow-x-auto overflow-y-hidden p-3 phone:snap-x phone:snap-mandatory phone:scroll-px-4 phone:px-4 phone:[scrollbar-width:none]"
       data-board="columns"
     >
       {all.map(({ group, cards }) => {
@@ -182,10 +182,10 @@ function Columns({ board, setting }: Whole) {
           <section
             aria-label={nameOf(group)}
             className={cn(
-              "@container flex min-h-0 flex-col rounded-app-main transition-colors duration-150 phone:snap-start",
+              "@container flex min-h-0 flex-col overflow-hidden rounded-app-main bg-app-band transition-colors duration-150 phone:snap-start",
               // An empty one leaves its room to those with cards.
-              cards.length || none ? "min-w-59 max-w-120.5 flex-1 phone:min-w-[84vw]" : "w-43 shrink-0 phone:w-[44vw]",
-              takes && over && "bg-app-soft outline outline-app-line2 -outline-offset-1",
+              cards.length || none ? "min-w-58 max-w-120.5 flex-1 phone:min-w-[84vw]" : "w-43 shrink-0 phone:w-[44vw]",
+              takes && over && "bg-app-gray-soft outline outline-app-line2 -outline-offset-1",
             )}
             data-board-column={group}
             key={group}
@@ -202,11 +202,11 @@ function Columns({ board, setting }: Whole) {
               },
             })}
           >
-            <header className="flex h-8.5 shrink-0 items-center gap-2 ps-2 pe-1">
+            <header className="flex h-10 shrink-0 items-center gap-2 ps-3.5 pe-1.5">
               <span aria-hidden="true">
                 <StateIcon standing={headed[group]} />
               </span>
-              <h2 className="whitespace-nowrap font-semibold text-app phone:text-app-touch">{nameOf(group)}</h2>
+              <h2 className="whitespace-nowrap font-semibold text-app-md">{nameOf(group)}</h2>
               {cards.length > 0 && <span className="text-app-mut text-app-sm tabular-nums">{cards.length}</span>}
               <span className="flex-1" />
               <NoteOne group={group} />
@@ -223,7 +223,7 @@ function ColumnBody({ board, cards, group, setting, drag }: Whole & { cards: Pla
   const { ref, shown, onScroll } = useGrowing(cards.length);
   return (
     <div
-      className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-y-contain px-1 pt-0.5 pb-6 text-app [scrollbar-width:none] phone:gap-2"
+      className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-y-contain px-2 pt-px pb-3 text-app [scrollbar-width:none]"
       data-scrolls={group}
       onScroll={onScroll}
       ref={ref}
@@ -255,7 +255,7 @@ function NoteOne({ group }: { group: Group }) {
 }
 
 function Nothing({ children }: { children: ReactNode }) {
-  return <p className="shrink-0 rounded-app-card border border-app-line2 border-dashed px-3.5 py-5 text-center text-app-mut">{children}</p>;
+  return <p className="shrink-0 px-3 py-6 text-center text-app-md text-app-mut">{children}</p>;
 }
 
 // Sources says that the issues are not all here, as when GitHub does not let kamar read them.
@@ -279,7 +279,7 @@ function Yesterday({ n }: { n: number }) {
   return (
     <a
       className={cn(
-        "flex h-8.5 shrink-0 items-center justify-center gap-1.5 rounded-app-row font-medium text-app-mut hover:bg-app-hov hover:text-app-fg phone:h-app-touch [&>svg]:size-3.5",
+        "flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-app-row text-app-md text-app-mut hover:bg-app-hov hover:text-app-fg phone:h-app-touch [&>svg]:size-3.5",
         focus,
       )}
       data-slot="yesterday"
@@ -298,8 +298,8 @@ function Listed({ board, setting }: Whole) {
   const { ref, shown, onScroll } = useGrowing(all.reduce((n, g) => n + (g.open ? g.cards.length : 0), 0));
   let left = shown;
   return (
-    <div className="@container min-h-0 flex-1 overflow-y-auto pb-10 text-app phone:text-[15px]" data-board="list" onScroll={onScroll} ref={ref}>
-      <div className="px-4.5 empty:hidden phone:px-4 [&>*]:py-2">
+    <div className="@container min-h-0 flex-1 overflow-y-auto px-2 pb-8 text-app" data-board="list" onScroll={onScroll} ref={ref}>
+      <div className="px-3 empty:hidden [&>*]:pt-3">
         <Sources board={board} />
       </div>
       {all.map(({ group, cards, open }) => {
@@ -309,28 +309,30 @@ function Listed({ board, setting }: Whole) {
         const yesterday = group === "ended" && open && drawn.length === cards.length ? board.ended_yesterday : 0;
         return (
           <section aria-label={nameOf(group)} data-board-column={group} key={group}>
-            <div className="sticky top-0 z-10 flex h-8.25 items-center border-app-line border-b bg-app-soft pe-2.5 phone:h-app-touch phone:pe-1">
-              <h2 className="flex h-full min-w-0 flex-1">
-                <button
-                  aria-expanded={open}
-                  className={cn(
-                    "group flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2.5 ps-4.5 text-start font-semibold phone:ps-4",
-                    focus,
-                    "focus-visible:-outline-offset-2",
-                  )}
-                  onClick={() => store(boardShutKey, (open ? [...shut, group] : shut.filter((g) => g !== group)).join(","))}
-                  type="button"
-                >
-                  <ChevronDown aria-hidden="true" className={cn("size-3.5 shrink-0 text-app-mut group-aria-[expanded=false]:-rotate-90", glide)} />
-                  {nameOf(group)}
-                  <span className="font-normal text-app-mut text-app-sm tabular-nums">{cards.length}</span>
-                </button>
-              </h2>
-              <NoteOne group={group} />
+            <div className="sticky top-0 z-10 bg-app-bg pt-2">
+              <div className="flex h-9 items-center rounded-app-row bg-app-band pe-1.5 phone:h-app-touch phone:pe-0">
+                <h2 className="flex h-full min-w-0 flex-1">
+                  <button
+                    aria-expanded={open}
+                    className={cn(
+                      "group flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-app-row ps-3 text-start font-medium text-app-md",
+                      focus,
+                      "focus-visible:-outline-offset-2",
+                    )}
+                    onClick={() => store(boardShutKey, (open ? [...shut, group] : shut.filter((g) => g !== group)).join(","))}
+                    type="button"
+                  >
+                    <ChevronDown aria-hidden="true" className={cn("mx-px size-3.5 shrink-0 text-app-mut group-aria-[expanded=false]:-rotate-90", glide)} />
+                    {nameOf(group)}
+                    {cards.length > 0 && <span className="font-normal text-app-mut tabular-nums">{cards.length}</span>}
+                  </button>
+                </h2>
+                <NoteOne group={group} />
+              </div>
             </div>
             <div className={cn("grid", open ? "grid-rows-[1fr]" : "grid-rows-[0fr]", glide)} data-fold={open ? "open" : "shut"} inert={!open}>
-              <div className="min-h-0 overflow-hidden">
-                {!cards.length && <p className="border-app-line border-b py-2 ps-10.5 pe-4.5 text-app-mut phone:py-3 phone:ps-10 phone:pe-4">{t(`board.none.${group}`)}</p>}
+              <div className="min-h-0 overflow-hidden pt-1 pb-1">
+                {!cards.length && <p className="flex h-10 items-center ps-9.5 text-app-md text-app-mut">{t(`board.none.${group}`)}</p>}
                 {drawn.map((p) => (
                   <BoardRow key={keyOf(p)} placed={p} setting={{ ...setting, first: setting.next.includes(p.card) }} />
                 ))}

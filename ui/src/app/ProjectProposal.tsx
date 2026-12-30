@@ -60,7 +60,7 @@ const None = () => <span className="text-app-mut text-app-sm">{t("set.p.pNone")}
 // Both is a part of what there is beside what is proposed for it, or one under the other on a phone.
 const Both = ({ name, title, now, next }: { name: string; title: string; now: ReactNode; next: ReactNode }) => (
   <div className="border-app-line border-t py-3" data-part={name}>
-    <div className="mb-1.5 font-medium phone:text-app-touch">{title}</div>
+    <div className="mb-1.5 font-medium">{title}</div>
     <div className="grid grid-cols-2 gap-x-5 gap-y-3 phone:grid-cols-1">
       <div className="min-w-0" data-side="now">
         <div className="mb-1 text-app-mut text-app-sm">{t("set.p.pNow")}</div>
@@ -104,7 +104,7 @@ function Ready({ r, p }: { r: RepoNow; p: ProposedNow }) {
     <section aria-label={t("suggest.tag")} className="mb-6 rounded-app-card border border-app-line bg-app-soft px-4 pt-3.5 pb-4" data-note="proposal" data-row="proposal">
       <h3 className={h3}>{t("suggest.title", { repo: r.name })}</h3>
       {p.notes && (
-        <div className="mb-2.5 wrap-anywhere text-app-mut text-app-sm phone:text-app">
+        <div className="mb-2.5 wrap-anywhere text-app-mut text-app-sm">
           <Markdown className="text-[length:inherit]" text={p.notes} />
         </div>
       )}
@@ -185,7 +185,7 @@ function Ready({ r, p }: { r: RepoNow; p: ProposedNow }) {
         }
         title={t("set.p.gates")}
       />
-      <p className="border-app-line border-t pt-3 pb-3 wrap-anywhere text-app-fg2 text-app-sm phone:text-app" data-replaces="">
+      <p className="border-app-line border-t pt-3 pb-3 wrap-anywhere text-app-fg2 text-app-sm" data-replaces="">
         {t("set.p.pReplaces")} {lost.length ? <span className="text-app-amber">{t("set.p.pLoses", { names: lost.map((g) => g.name).join(", ") })}</span> : t("set.p.pLosesNone")}
       </p>
       <div className="flex flex-wrap gap-2 phone:[&>button]:flex-[1_0_auto]">

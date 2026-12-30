@@ -89,7 +89,7 @@ export function highlight(text: string, lang?: Lang): ReactNode {
     if (str || num || (word && lang.keywords.has(word))) {
       if (at > last) out.push(code.slice(last, at));
       out.push(
-        <span key={k++} className={str ? "text-app-green" : num ? "text-app-amber" : "text-app-violet"}>
+        <span key={k++} className={str ? "text-app-green" : num ? "text-app-amber" : "text-app-blue"}>
           {whole}
         </span>,
       );

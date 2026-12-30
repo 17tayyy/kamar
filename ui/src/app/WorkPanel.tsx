@@ -1,7 +1,6 @@
-import { CirclePlus, CornerDownLeft, FileQuestion, GitMerge, GitPullRequest, KeyRound, LoaderCircle, PlugZap, RotateCcw, Trash2, Undo2 } from "lucide-react";
+import { ArrowUp, CirclePlus, CornerDownLeft, FileQuestion, GitMerge, GitPullRequest, KeyRound, LoaderCircle, PlugZap, RotateCcw, Trash2, Undo2 } from "lucide-react";
 import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { PageBoundary } from "~/components/PageBoundary";
-import { GitHubMark } from "~/components/work/RepoChooser";
 import { stopTask } from "~/components/work/StopTask";
 import { toast } from "~/components/Toast";
 import { duplicateTask } from "~/data/act";
@@ -22,10 +21,10 @@ import { useShortcuts } from "~/lib/keyboard";
 import { cn } from "~/lib/utils";
 import { navigate, query } from "~/router";
 import { plain as unmarked } from "~/work/fold";
-import { ago } from "~/work/format";
+import { ago, titled } from "~/work/format";
 import { AutoPanel } from "./AutoPanel";
 import { isPlace, onBoard, type Around, type Beside, type Place } from "./beside";
-import { Clock, Lines, MachineOf, Ref } from "./BoardBits";
+import { Clock, MachineOf, Ref } from "./BoardBits";
 import { answerText, answerWith, leaveIt, publishAgain, tryAgain, type Action } from "./boardActions";
 import { Code } from "./Code";
 import { Answered } from "./Editable";
@@ -34,13 +33,13 @@ import { Loading } from "./Loading";
 import { ask, hold, land, surely, type Sure } from "./land";
 import { settle } from "./inboxView";
 import { asLarge, cameFrom } from "./large";
-import { aside, focus, headline, mainButton as main, plainButton as plain, rise, roomyBody, roomySide, roomyText, smallButton, splitFoot } from "./look";
+import { aside, focus, headline, mainButton as main, plainButton as plain, rise, roomyBody, roomySide, roomyText } from "./look";
 import { NotePanel } from "./NotePanel";
 import { ProjectMark } from "./ProjectMark";
 import { dropWait } from "./waitActions";
 import { Demoted, Unsent, WaitRail, WaitText } from "./WaitParts";
 import type { Whole } from "./pages";
-import { leaveField, PanelTop, useFocusBack } from "./PanelTop";
+import { footRow, leaveField, OnGitHubLink, PanelFoot, PanelTop, useFocusBack } from "./PanelTop";
 import { ThingPanel, type Unanswered } from "./ThingPanel";
 import { AskBrief, OnGitHub, Talk } from "./PullParts";
 import { noteWith } from "./noting";
@@ -68,7 +67,7 @@ import {
   waitOf,
   type Deed,
 } from "./workActions";
-import { Ask, field, H3, Notes, Proofs, Rail, Rounds, Secret, Summary, tabsOf, Unread, type Choose, type Tab } from "./WorkParts";
+import { Ask, field, H3, Notes, Proofs, Rail, Rounds, RoundsRail, Secret, Summary, tabsOf, Unread, type Choose, type Tab } from "./WorkParts";
 
 // The session loads apart, so as not to weigh on the rest of the app.
 const session = () => import("~/components/work/TaskSession");
@@ -298,9 +297,14 @@ export function WorkPanel({
   const read = work?.task ? taskStanding(work.task, work.went_in) : work?.pull ? pullStanding({ ...work.pull, own: work.own }) : item && itemStanding[item.is];
   // A card of the board does not know that a pull request with no task is the user's own.
   const standing: Standing | undefined = !place || (place.standing?.state === "other" && read?.state === "review") ? read : place.standing;
-  const column = standing && ({ ideas: "ideas", issues: "issues", running: "working", waiting: "waiting", done: "ended" } as const)[standing.place];
+  const closedPull = !!work && !work.task && work.pull?.state === "closed";
   const own = standing?.state === "review" && place?.standing?.state === "other" ? t("frame.state.review") : undefined;
-  const where = own ?? place?.where ?? (page !== "board" && page !== "inbox" && !item ? t(`frame.${page}`) : column && t(`board.${column}`));
+  // On the board, how it stands says more than its column does, but for a pull request, which is there while it waits for
+  // nobody.
+  const where =
+    own ??
+    (page !== "board" || standing?.state === "review" ? place?.where : undefined) ??
+    (standing ? stateSays(standing, closedPull) : page !== "board" && page !== "inbox" && !item ? t(`frame.${page}`) : undefined);
   const openWork = (to: string) => navigate(workHere(to), true);
   // What an idea or an issue becomes opens in its place, and one dropped leaves it.
   const follows = (a: Action): Action => ({
@@ -318,9 +322,12 @@ export function WorkPanel({
     .filter((a) => a.does !== "open" && a.does !== "merge" && a.does !== "leave")
     .map(follows);
   const full = (wide || split) && !phone;
+  const on = work && pullOf(work);
+  const title = unmarked(work?.task?.task ?? work?.pull?.title ?? placed?.card.title ?? place?.title ?? "");
+  const ref = work?.task?.issue ?? (on && `PR ${on.number}`) ?? (item?.is === "issue" ? item.ref : undefined);
   return (
     <aside
-      aria-label={unmarked(work?.task?.task ?? work?.pull?.title ?? placed?.card.title ?? place?.title ?? "") || t("detail.data")}
+      aria-label={title || t("detail.data")}
       className={cn("flex min-w-0 flex-col bg-app-bg text-app text-app-fg", aside(phone, full))}
       data-panel="work"
       data-split={split || undefined}
@@ -332,36 +339,18 @@ export function WorkPanel({
         actions={actions}
         at={at}
         close={close}
+        github={on?.url}
         n={list.length}
         page={page}
         phone={phone}
         setWide={setWide}
         split={split}
-        standing={split ? undefined : standing}
+        standing={standing}
         stays={stays}
         step={step}
-        where={
-          <>
-            {split && named && (
-              <span className="flex min-w-0 items-center gap-1.75 text-app-fg2">
-                <ProjectMark
-                  at={Math.max(
-                    0,
-                    frame.projects.findIndex((p) => p.name === named),
-                  )}
-                  name={named}
-                />
-                <span className="min-w-0 truncate">{named}</span>
-              </span>
-            )}
-            {split ? (
-              <span className={cn("shrink-0 rounded-app-badge px-1.5 py-px text-app-xs", toneOf(standing))}>{where}</span>
-            ) : (
-              <span className="min-w-0 truncate">{where}</span>
-            )}
-            {reviewing && page !== "inbox" && <span className="truncate font-normal text-app-sm">· {t("detail.reviewing")}</span>}
-          </>
-        }
+        title={{ ref, is: titled(title, ref) }}
+        where={where}
+        with={reviewing && page !== "inbox" && t("detail.reviewing")}
         wide={wide}
       />
       {!data && error ? (
@@ -380,15 +369,16 @@ export function WorkPanel({
       ) : (
         <div className={cn("flex min-h-0 flex-1", now === "session" ? "flex-col" : "overflow-y-auto", full && now !== "session" && roomyBody)} data-work-body="" ref={body}>
           <div className={cn("min-w-0 px-5 pt-1.5 pb-2.5 phone:px-4", now === "session" ? "shrink-0 pb-0" : "flex-1", full && roomyText, rise)} key={id}>
-            <Head phone={phone} projects={frame.projects} title={place?.title} work={work} />
+            <Head phone={phone} project={named} projects={frame.projects} title={place?.title} work={work} />
             {tabs.length > 1 && (
-              <div className="mt-3.5 mb-4 flex gap-4.5 overflow-x-auto border-app-line border-b [scrollbar-width:none]" ref={strip} role="tablist">
+              <div className="-mx-2.5 mt-4 mb-4.5 flex gap-0.5 overflow-x-auto [scrollbar-width:none]" ref={strip} role="tablist">
                 {tabs.map((x) => (
                   <button
                     aria-selected={x.tab === now}
                     className={cn(
-                      "-mb-px flex h-8.5 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap border-transparent border-b-2 font-medium text-app-mut hover:text-app-fg aria-selected:border-app-fg aria-selected:text-app-fg phone:h-app-touch",
+                      "flex h-7 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-app-row px-2.5 text-app-md text-app-mut hover:bg-app-hov hover:text-app-fg aria-selected:bg-app-sel aria-selected:font-medium aria-selected:text-app-fg phone:h-9",
                       focus,
+                      "focus-visible:-outline-offset-2",
                     )}
                     data-work-tab={x.tab}
                     key={x.tab}
@@ -397,7 +387,7 @@ export function WorkPanel({
                     type="button"
                   >
                     {t(`detail.tab.${x.tab}`)}
-                    {!!x.n && <span className="text-app-mut text-app-xs tabular-nums">{x.n}</span>}
+                    {!!x.n && <span className="font-normal text-app-mut text-app-sm tabular-nums">{x.n}</span>}
                   </button>
                 ))}
               </div>
@@ -437,7 +427,7 @@ export function WorkPanel({
                 <Rail
                   project={named}
                   projects={frame.projects}
-                  state={standing && <State closed={!work.task && work.pull?.state === "closed"} standing={standing} />}
+                  state={standing && <State closed={closedPull} standing={standing} />}
                   waits={waits && <WaitRail board={board} frame={frame} task={waits} />}
                   work={work}
                 />
@@ -457,33 +447,31 @@ export function WorkPanel({
               <Rail
                 project={named}
                 projects={frame.projects}
-                state={standing && <State closed={!work.task && work.pull?.state === "closed"} standing={standing} />}
+                state={standing && <State closed={closedPull} standing={standing} />}
                 waits={waits && <WaitRail board={board} frame={frame} task={waits} />}
                 work={work}
               />
+              {work.task && <RoundsRail go={() => turnTo("rounds")} task={work.task} />}
             </div>
           )}
         </div>
       )}
-      {work && deeds.length > 0 && <Foot deeds={deeds} done={done} full={full} key={id} project={frame.projects.find((p) => p.name === named)} reviewing={reviewing} work={work} />}
+      {work && deeds.length > 0 && (
+        <Foot deeds={deeds} done={done} full={full} key={id} project={frame.projects.find((p) => p.name === named)} reviewing={reviewing} side={now !== "session"} work={work} />
+      )}
     </aside>
   );
 }
 
-// toneOf is the color of the words that say how what is open stands.
-function toneOf(standing?: Standing): string {
-  if (standing?.state === "asks" || standing?.state === "key") return "bg-app-amber-soft text-app-amber";
-  if (standing?.state === "review" || standing?.state === "done") return "bg-app-green-soft text-app-green";
-  if (standing?.state === "failed") return "bg-app-red-soft text-app-red";
-  if (standing?.state === "merged" || standing?.state === "production") return "bg-app-violet-soft text-app-violet";
-  return "bg-app-gray-soft text-app-fg2";
-}
+// stateSays is how what is open stands, in words.
+const stateSays = (standing: Standing, closed?: boolean) =>
+  t(closed ? "board.closed" : standing.state === "running" ? `board.now.${standing.phase || "setup"}` : `frame.state.${standing.state}`);
 
 function State({ standing, closed }: { standing: Standing; closed?: boolean }) {
   return (
     <>
       <StateIcon standing={standing} />
-      {t(closed ? "board.closed" : standing.state === "running" ? `frame.phase.${standing.phase || "setup"}` : `frame.state.${standing.state}`)}
+      {stateSays(standing, closed)}
     </>
   );
 }
@@ -510,7 +498,16 @@ function Failed({ path, why }: { path?: string; why: string }) {
   );
 }
 
-function Head({ work, title: named = "", projects, phone }: { work?: Work; title?: string; projects: FrameData["projects"]; phone: boolean }) {
+interface HeadProps {
+  work?: Work;
+  title?: string;
+  project: string;
+  projects: FrameData["projects"];
+  phone: boolean;
+}
+
+// Head is the title, and under it what the data say of it where they are not beside.
+function Head({ work, title: named = "", project, projects, phone }: HeadProps) {
   const { task, pull } = work ?? {};
   const on = work && pullOf(work);
   const asks = task && isAsked({ task });
@@ -518,33 +515,30 @@ function Head({ work, title: named = "", projects, phone }: { work?: Work; title
   const since = task?.ended ?? pull?.created;
   return (
     <>
-      <h2 className={cn("mb-1.75", headline)}>{unmarked(title)}</h2>
-      <div className="mb-3 flex items-center gap-3">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3.25 gap-y-1.5 text-app-mut text-app-sm">
-          {on && (
-            <span className="flex min-w-0 max-w-full items-center gap-1.25" data-pull-of="">
-              <GitPullRequest className="size-3.25 shrink-0" />
-              <span className="flex min-w-0">
-                <span className="min-w-0 truncate" data-repo="" title={on.repo}>
-                  {repoName(projects, on.repo)}
+      <h2 className={headline}>{titled(unmarked(title), task?.issue)}</h2>
+      <div className="mt-2.5 flex items-center gap-3 @min-[860px]:[[data-wide]_&]:hidden">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3.5 gap-y-1.5 text-app-md text-app-mut">
+          {(on || project) && (
+            <span className="flex min-w-0 max-w-full items-center gap-1.5">
+              {project ? <ProjectMark name={project} /> : <GitPullRequest className="size-3.5 shrink-0" />}
+              {on ? (
+                <span className="flex min-w-0" data-pull-of="">
+                  <span className="min-w-0 truncate" data-repo="" title={on.repo}>
+                    {repoName(projects, on.repo)}
+                  </span>
+                  <span className="shrink-0 whitespace-pre"> · PR {on.number}</span>
                 </span>
-                <span className="shrink-0 whitespace-pre"> · PR {on.number}</span>
-              </span>
+              ) : (
+                <span className="min-w-0 truncate">{project}</span>
+              )}
             </span>
           )}
           {task?.issue && <Ref card={{ issue: task.issue, issue_kind: task.issue_kind }} />}
           {!task && pull && <span>{pull.author}</span>}
           {task && <MachineOf always machine={task.machine || "server"} />}
           {task?.state === "running" ? <Clock since={task.started} /> : since && <span>{ago(since)}</span>}
-          {pull && <Lines added={pull.additions} taken={pull.deletions} />}
         </div>
-        {on?.url && (
-          <a aria-label={t("prs.github")} className={cn(smallButton, "shrink-0", focus)} data-on-github="" href={on.url} rel="noreferrer" target="_blank">
-            <GitHubMark />
-            {/* On a phone what is beside it needs the room. */}
-            {phone ? "GitHub" : t("prs.github")}
-          </a>
-        )}
+        {phone && on?.url && <OnGitHubLink short to={on.url} />}
       </div>
     </>
   );
@@ -632,12 +626,14 @@ interface FootProps {
   // project is the one of the work, when kamar knows it.
   project?: FrameProject;
   full: boolean;
+  // side says its data are beside it.
+  side: boolean;
   reviewing: boolean;
   done: (taken?: boolean) => void;
 }
 
 // Foot is what can be done with the work as it stands, always in sight.
-function Foot({ work, deeds, project, full, reviewing, done }: FootProps) {
+function Foot({ work, deeds, project, full, side, reviewing, done }: FootProps) {
   const { task } = work;
   const [asking, setAsking] = useState(false);
   const [sure, setSure] = useState<Sure>();
@@ -673,9 +669,8 @@ function Foot({ work, deeds, project, full, reviewing, done }: FootProps) {
       },
       () => done(true),
     );
-  const row = cn("flex items-center gap-2 [&>button]:flex-1", full && "justify-end [&>button]:min-w-30 [&>button]:flex-none");
   // Buttons whose words do not fit in equal parts of a phone's width take what each needs, in two lines if they must.
-  const uneven = !full && "flex-wrap [&>button]:flex-[1_0_auto]";
+  const uneven = "flex-wrap phone:[&>*]:flex-[1_0_auto]";
   const write = (hint: string, send: () => void) => ({
     "aria-label": hint,
     onChange: (e: { target: { value: string } }) => setDraft(key, e.target.value),
@@ -701,7 +696,7 @@ function Foot({ work, deeds, project, full, reviewing, done }: FootProps) {
     shown = (
       <div data-confirm="" role="alert">
         <p className="mb-2 wrap-anywhere">{surely(sure)}</p>
-        <div className={cn(row, uneven)}>
+        <div className={cn(footRow, uneven)}>
           <button className={cn(main, focus)} data-deed="sure" disabled={busy} onClick={() => void doMerge(true)} type="button">
             <GitMerge />
             {t("detail.mergeAnyway")}
@@ -716,7 +711,7 @@ function Foot({ work, deeds, project, full, reviewing, done }: FootProps) {
     shown = (
       <>
         <textarea autoFocus className={cn(field, "mb-2")} rows={3} {...write(t("detail.changesHint"), () => void sendChanges())} />
-        <div className={row}>
+        <div className={footRow}>
           <button className={cn(main, focus)} data-deed="send" disabled={busy || !text.trim()} onClick={() => void sendChanges()} type="button">
             {t("detail.changesSend")}
           </button>
@@ -728,17 +723,30 @@ function Foot({ work, deeds, project, full, reviewing, done }: FootProps) {
     );
   else if (has("tell"))
     shown = (
-      <div className={cn("flex items-end gap-2", full && "mx-auto max-w-198")}>
+      <div className="flex items-end gap-1 rounded-app-main border border-app-line bg-app-card p-1.5 shadow-app focus-within:border-app-mut">
         <textarea
-          className={cn(field, "field-sizing-content max-h-32 min-h-8 min-w-0 flex-1 py-1.25 phone:min-h-app-touch phone:py-2.25")}
+          className="field-sizing-content block max-h-32 min-h-8 min-w-0 flex-1 resize-none bg-transparent px-2 py-1.25 leading-normal outline-none placeholder:text-app-mut phone:min-h-app-touch phone:py-2.5 phone:text-base"
           rows={1}
           {...write(t("detail.tellHint"), () => void run(() => tell(task!)))}
         />
-        <button className={cn(plain, focus)} data-deed="tell" disabled={busy || !text.trim()} onClick={() => void run(() => tell(task!))} type="button">
-          {t("detail.tell")}
-        </button>
-        <button className={cn(plain, "text-app-red", focus)} data-deed="stop" onClick={() => stopTask(task!)} type="button">
+        <button
+          className={cn(plain, "border-0 bg-transparent px-2.5 font-normal text-app-red shadow-none hover:bg-app-hov", focus)}
+          data-deed="stop"
+          onClick={() => stopTask(task!)}
+          type="button"
+        >
           {t("detail.stop")}
+        </button>
+        <button
+          aria-label={t("detail.tell")}
+          className={cn(main, "size-8 px-0 disabled:bg-app-gray-soft disabled:text-app-mut disabled:opacity-100 phone:w-app-touch [&>svg]:size-4", focus)}
+          data-deed="tell"
+          disabled={busy || !text.trim()}
+          onClick={() => void run(() => tell(task!))}
+          title={t("detail.tell")}
+          type="button"
+        >
+          <ArrowUp />
         </button>
       </div>
     );
@@ -886,7 +894,7 @@ function Foot({ work, deeds, project, full, reviewing, done }: FootProps) {
     if (!drawn.length) return null;
     // Three of them do not fit side by side on a phone, nor the long words of publishing or of leaving it in half of it.
     shown = (
-      <div className={cn(row, (drawn.length > 2 || has("publish") || has("leave")) && uneven)}>
+      <div className={cn(footRow, (drawn.length > 2 || has("publish") || has("leave")) && uneven)}>
         {drawn.map(([d, b]) => (
           <Fragment key={d}>{b}</Fragment>
         ))}
@@ -894,13 +902,13 @@ function Foot({ work, deeds, project, full, reviewing, done }: FootProps) {
     );
   }
   return (
-    <footer className={cn("shrink-0 border-app-line border-t px-5 py-2.75 phone:px-4 phone:pt-2.5 phone:pb-[calc(12px+env(safe-area-inset-bottom))]", splitFoot)} data-foot="">
+    <PanelFoot full={full} side={side}>
       {!sure && !asking && (has("hold") || has("merge")) && goesIn && (
-        <p className={cn("mb-2 text-app-mut text-app-sm", full && "text-end")} role="status">
+        <p className="mb-2 text-app-md text-app-mut" role="status">
           {goesIn}
         </p>
       )}
       {shown}
-    </footer>
+    </PanelFoot>
   );
 }

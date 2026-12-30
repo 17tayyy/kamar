@@ -12,7 +12,14 @@ const box = cn(
   focus,
 );
 
-export function FilterRow({ q = "", go, on, label, children }: { q?: string; go: (q: string) => void; on: boolean; label: string; children: ReactNode }) {
+interface WordsProps {
+  q?: string;
+  go: (q: string) => void;
+  label: string;
+}
+
+// Words is where the words of a filter are written: they are looked for once the user stops.
+export function Words({ q = "", go, label, className, autoFocus }: WordsProps & { className?: string; autoFocus?: boolean }) {
   const [words, setWords] = useState(q);
   const now = useRef({ q, go });
   now.current = { q, go };
@@ -26,24 +33,45 @@ export function FilterRow({ q = "", go, on, label, children }: { q?: string; go:
     if (!q) setWords("");
   }, [q]);
   return (
+    <input
+      aria-label={label}
+      autoFocus={autoFocus}
+      className={className ?? cn(box, "w-60 phone:w-full")}
+      onChange={(e) => setWords(e.target.value)}
+      placeholder={label}
+      type="search"
+      value={words}
+    />
+  );
+}
+
+export function FilterRow({ on, children, ...words }: WordsProps & { on: boolean; children: ReactNode }) {
+  return (
     <div className="flex flex-wrap items-center gap-2 border-app-line border-b px-4.5 py-2 phone:px-4" data-filter="" role="search">
-      <input
-        aria-label={label}
-        autoFocus={!on}
-        className={cn(box, "w-60 phone:w-full")}
-        onChange={(e) => setWords(e.target.value)}
-        placeholder={label}
-        type="search"
-        value={words}
-      />
+      <Words {...words} autoFocus={!on} />
       {children}
     </div>
   );
 }
 
-export function Pick({ label, all, of, value = "", go }: { label: string; all: string; of: string[]; value?: string; go: (value: string) => void }) {
+interface PickProps {
+  label: string;
+  all: string;
+  of: string[];
+  value?: string;
+  go: (value: string) => void;
+  className?: string;
+}
+
+export function Pick({ label, all, of, value = "", go, className }: PickProps) {
   return (
-    <select aria-label={label} className={cn(box, "max-w-55 phone:max-w-none phone:flex-1")} onChange={(e) => go(e.target.value)} value={value}>
+    <select
+      aria-label={label}
+      className={className ? cn(className, focus) : cn(box, "max-w-55 phone:max-w-none phone:flex-1")}
+      data-on={value ? "" : undefined}
+      onChange={(e) => go(e.target.value)}
+      value={value}
+    >
       <option value="">{all}</option>
       {[...new Set([...of, ...(value ? [value] : [])])].map((x) => (
         <option key={x} value={x}>

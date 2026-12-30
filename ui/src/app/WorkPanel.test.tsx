@@ -768,7 +768,7 @@ test("each state has its deeds at the foot, and they go to kamar", async () => {
   await click(deed("start"));
   expect(sent.at(-1)?.path).toBe("/tasks/i1/start");
   await to("r1");
-  expect(deeds()).toEqual(["tell", "stop"]);
+  expect(deeds()).toEqual(["stop", "tell"]);
   await type($("[data-foot] textarea"), "Mind the sizes");
   await click(deed("tell"));
   expect(sent.at(-1)).toEqual({ path: "/tasks/r1/say", body: { text: "Mind the sizes" } });

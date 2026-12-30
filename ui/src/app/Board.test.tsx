@@ -281,7 +281,7 @@ test("a card says what its agent does as the events come, and its phase while no
   const { apply } = await import("~/data/api");
   await act(async () => void apply((path, data) => (path === "/board" ? { ...(data as Board), working: [{ ...board.working[0], phase: "gates" }] } : data)));
   expect(card("r1").querySelector("[data-doing]")).toBeNull();
-  expect(card("r1").querySelector("[data-phase]")?.textContent).toBe("Running the checks");
+  expect(card("r1").querySelector("[data-stands]")?.textContent).toBe("Checking");
 });
 
 test("a task with no reference, priority or labels says what it is about, what it goes behind and what is left of it", async () => {
@@ -290,7 +290,7 @@ test("a task with no reference, priority or labels says what it is about, what i
   answers["/board"] = { ...board, issues: [{ ...one, after: [{ task: "r1", title: "Search with `typos`" }, { issue: "SHO-9" }] }] };
   await open();
   const facts = (id: string) => [...card(id).querySelectorAll<HTMLElement>("[data-fact]")].map((f) => f.textContent);
-  expect(card("k1").querySelector("[data-top]")!.textContent).toMatch(/shop3 days$/);
+  expect(card("k1").querySelector("[data-foot]")!.textContent).toMatch(/shopAny computer3 days$/);
   expect(card("k1").querySelector("[data-gist]")!.textContent).toBe(gist);
   expect(facts("k1")).toEqual(["Behind 2: “Search with typos”", "4 to meet", "2 wait for it"]);
   expect(card("k1").textContent).toContain("Any computer");
@@ -332,20 +332,24 @@ test("a reference is whole, and in the list a title starts where the others do w
   uncut();
   await click(button("List"));
   uncut();
-  // Its state is all that goes before a title.
-  for (const id of ["i1", "i2"]) {
-    const [first, second] = card(id).children;
-    expect([first.querySelector("svg") !== null, first.textContent, second.contains(card(id).querySelector("h3"))]).toEqual([true, "", true]);
+  // How it stands and what it is known by go before a title, and one with no reference keeps the place of it.
+  for (const [id, known] of [
+    ["i1", long],
+    ["i2", ""],
+  ]) {
+    const [first, second, third] = card(id).children;
+    expect([first.querySelector("svg") !== null, second.textContent, third.contains(card(id).querySelector("h3"))]).toEqual([true, known, true]);
+    expect(second.className).toMatch(/\bmin-w-/);
   }
 });
 
-test("a reference of kamar's own has no mark on the board, and one of Linear has it", async () => {
+test("a reference of kamar's own has no mark on a card and one of Linear has it, and in the list they are one under the other with none", async () => {
   answers["/board"] = { ...board, issues: ["kamar", "linear"].map((kind) => ({ ...board.issues[0], task: kind, issue_kind: kind })) };
   await open();
   const marks = () => ["kamar", "linear"].map((id) => card(id).querySelectorAll("[data-ref] svg").length);
   expect(marks()).toEqual([0, 1]);
   await click(button("List"));
-  expect(marks()).toEqual([0, 1]);
+  expect(marks()).toEqual([0, 0]);
 });
 
 test("what runs, asks or ended says how far it got, and one that did not work out why", async () => {
@@ -363,10 +367,10 @@ test("what runs, asks or ended says how far it got, and one that did not work ou
   for (const words of ["People misspell", "Building", "Round 2", "Server"]) expect(card("r1").textContent!.toLowerCase()).toContain(words.toLowerCase());
   for (const words of ["Who waits longest", "Asks you", "round 3", "+12", "−5"]) expect(card("w1").textContent).toContain(words);
   expect(card("e1").querySelector("[data-top]")!.textContent).toContain("SHO-3·PR 31");
-  for (const words of ["One file for each quarter.", "+90", "−7", "First time·38 min·4 files"]) expect(card("e1").textContent).toContain(words);
+  for (const words of ["One file for each quarter.", "+90", "−7", "First time · 38 min · 4 files"]) expect(card("e1").textContent).toContain(words);
   // Why is in the words of the inbox, with no error of a program.
   expect(card("e2").querySelector("[data-gist]")!.textContent).toBe("The agent did not finish");
-  expect(card("e2").textContent).toContain("1 round·1 h 0 min");
+  expect(card("e2").textContent).toContain("1 round · 1 h 0 min");
   await click(button("List"));
   expect(card("e1").textContent).toContain("First time · 38 min · 4 files");
   expect(card("e2").querySelector("[data-beside]")!.textContent).toBe("The agent did not finish");
@@ -386,8 +390,7 @@ test("the list says the same, and the project of the bar filters both", async ()
   await click(button("List"));
   expect($("[data-board]")?.dataset.board).toBe("list");
   expect([...document.querySelectorAll<HTMLElement>("[data-card]")].map((c) => c.dataset.card)).toEqual(["r1", "w1", "w2", "q1", "i1", "i2", "acme/blog#57", "e1", "e2"]);
-  for (const words of ["Search with typos", "Edits", "SHO-2", "+140"]) expect(card("r1").textContent).toContain(words);
-  expect(card("r1").querySelector("[data-steps]")?.getAttribute("aria-label")).toBe("Phase 2 of 5: Build");
+  for (const words of ["Search with typos", "Edits", "SHO-2", "+140", "Building · round 2"]) expect(card("r1").textContent).toContain(words);
   expect(await menuOf("r1")).toEqual(["open", "move", "link", "stop"]);
   await click($('[data-project="shop"]'));
   expect([...document.querySelectorAll<HTMLElement>("[data-card]")].map((c) => c.dataset.card)).toEqual(["r1", "w1", "i1", "e1"]);
@@ -718,6 +721,10 @@ test("a phone has the list too, and one button goes to the columns and back", as
   expect($("[data-board]")?.dataset.board).toBe("columns");
   await click(button("List"));
   expect($("[data-board]")?.dataset.board).toBe("list");
+  // Under its title, what its agent does and why it did not work out; and in a line, what it is of and how it stands.
+  const said = (id: string) => [...card(id).querySelectorAll("[data-doing], p, [data-under]")].map((x) => x.textContent);
+  expect(said("r1")).toEqual(["Editssearch/like.ts", expect.stringMatching(/^SshopSHO-2·Building · round 2/)]);
+  expect(said("e2")).toEqual(["The agent did not finish", expect.stringMatching(/^BblogDid not work out/)]);
 });
 
 test("a group of the list folds, out of reach of the keyboard, and stays so on this device", async () => {

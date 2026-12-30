@@ -194,7 +194,7 @@ function SigningIn({ w, login }: { w: Where; login: NonNullable<Accounts["login"
         <Do name="cancel" run={() => void signIn(w.name, "cancel")}>
           {t(stage === "failed" ? "set.a.shut" : "common.cancel")}
         </Do>
-        {stage !== "failed" && <span className="text-app-mut text-app-sm phone:text-app">{t("set.a.stays")}</span>}
+        {stage !== "failed" && <span className="text-app-mut text-app-sm">{t("set.a.stays")}</span>}
       </div>
     </div>
   );
@@ -238,7 +238,7 @@ function SignIn({ wheres }: { wheres: Where[] }) {
                     >
                       {w.name || t("computers.server")}
                     </button>
-                    {no && <span className="text-app-mut text-app-xs">{no}</span>}
+                    {no && <span className="text-app-mut text-app-sm">{no}</span>}
                   </span>
                 );
               })}

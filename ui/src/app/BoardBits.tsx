@@ -32,10 +32,10 @@ import { useAgentParts } from "~/work/agents";
 import { plain as unmarked } from "~/work/fold";
 import { ago as agoText, at, clock, took } from "~/work/format";
 import { behind } from "./boardActions";
-import { toneOf } from "./labels";
 import { rowOf } from "./short";
 import { SourceMark, sourceOf } from "./SourceMark";
 import type { Standing } from "./StateIcon";
+import { goesInOf } from "./workActions";
 
 // The small things a card says, the same in the columns and in the list.
 
@@ -69,14 +69,14 @@ export function titleOf(p: Placed): string {
 }
 
 // Ref is the reference of an issue, never cut, with the mark of where it lives. On the board one of kamar's own goes bare:
-// it is already in kamar.
-export function Ref({ card, bare }: { card: Pick<BoardCard, "issue" | "issue_kind">; bare?: boolean }) {
+// it is already in kamar. In a row they all go plain, one under the other.
+export function Ref({ card, bare, plain }: { card: Pick<BoardCard, "issue" | "issue_kind">; bare?: boolean; plain?: boolean }) {
   if (!card.issue) return null;
   const [, github] = /#(\d+)$/.exec(card.issue) || [];
   const source = sourceOf(card.issue, card.issue_kind);
   return (
-    <span className={cn(bit, "tabular-nums")} data-ref={source}>
-      {!(bare && source === "kamar") && <SourceMark kind={source} />}
+    <span className={cn(bit, "gap-1.5 tabular-nums")} data-ref={source}>
+      {!plain && !(bare && source === "kamar") && <SourceMark kind={source} />}
       {github ? "#" + github : card.issue}
     </span>
   );
@@ -92,7 +92,7 @@ export function pullOf({ column, card }: Placed): string {
 export function Gist({ children, className }: { children?: string; className?: string }) {
   if (!children) return null;
   return (
-    <p className={cn("line-clamp-3 wrap-anywhere text-app-mut text-app-sm leading-normal phone:text-app", className)} data-gist="">
+    <p className={cn("line-clamp-2 wrap-anywhere text-app-md text-app-mut", className)} data-gist="">
       {children}
     </p>
   );
@@ -102,6 +102,13 @@ export function Gist({ children, className }: { children?: string; className?: s
 export const gistOf = (p: Placed): string | undefined => failedFor(p) || p.card.gist;
 
 const failedFor = ({ column, card }: Placed) => (column === "ended" && card.kind === "failed" && rowOf(card)) || undefined;
+
+// goesOf is why a pull request waits for nobody: it goes in on its own, or after another.
+export function goesOf(placed: Placed): string {
+  if (placed.column !== "waiting" || placed.card.kind !== "pull" || !placed.card.pull) return "";
+  const { pull } = placed.card;
+  return pull.waits_turn ? goesInOf(pull) : pull.auto ? t("prs.waits") : "";
+}
 
 export const placeOf = (machine?: string) => (machine === "server" ? "" : machine || "");
 
@@ -117,12 +124,15 @@ export function MachineOf({ machine, always, bare }: { machine?: string; always?
   );
 }
 
-export function Lines({ added, taken }: { added: number; taken: number }) {
+const many = new Intl.NumberFormat(locale);
+
+// Lines are those of a change, and tinted where the change itself is what is read.
+export function Lines({ added, taken, tinted }: { added: number; taken: number; tinted?: boolean }) {
   if (!added && !taken) return null;
   return (
     <span className={cn(bit, "tabular-nums")} title={t("board.lines")}>
-      <span className="text-app-green">+{added}</span>
-      <span className="text-app-red">−{taken}</span>
+      <span className={tinted ? "text-app-green" : undefined}>+{many.format(added)}</span>
+      <span className={tinted ? "text-app-red" : undefined}>−{many.format(taken)}</span>
     </span>
   );
 }
@@ -141,7 +151,7 @@ export const rankOf = ({ priority = 0, priority_label }: Pick<BoardIssue, "prior
 
 export function Risk({ level }: { level: NonNullable<BoardPull["risk"]> }) {
   const n = { low: 1, medium: 2, high: 3 }[level];
-  const color = { low: "bg-app-chart-green", medium: "bg-app-on", high: "bg-app-chart-red" }[level];
+  const color = level === "high" ? "bg-app-red" : "bg-app-fg2";
   return (
     <span aria-label={t(`board.risk.${level}`)} className="inline-flex h-2.75 shrink-0 items-end gap-0.5" data-risk={level} role="img" title={t(`board.risk.${level}`)}>
       {heights.map((h, i) => (
@@ -151,14 +161,10 @@ export function Risk({ level }: { level: NonNullable<BoardPull["risk"]> }) {
   );
 }
 
-// Label is a label with the color of its name.
+// Label is a label by its name.
 export function Label({ name, children }: { name: string; children?: ReactNode }) {
   return (
-    <span
-      className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-app-badge border border-app-line px-1.5 font-medium text-app-fg2 text-app-xs phone:text-app"
-      data-label={name}
-    >
-      <i aria-hidden="true" className={cn("size-1.75 shrink-0 rounded-full bg-current", toneOf(name))} />
+    <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-app-badge border border-app-line px-1.5 text-app-mut text-app-sm" data-label={name}>
       <span className="min-w-0 truncate">{name}</span>
       {children}
     </span>
@@ -213,7 +219,7 @@ export function Rounds({ n }: { n?: number }) {
   if (!n) return null;
   return (
     <span className={bit} title={t("board.roundsHint")}>
-      <ShieldCheck className={n === 1 ? "text-app-green" : undefined} />
+      <ShieldCheck />
       {n === 1 ? t("board.firstTime") : t("board.rounds", { n })}
     </span>
   );
@@ -322,7 +328,7 @@ export function hintOf(p: Placed): string | undefined {
 export function Asks({ wait }: { wait: BoardWait }) {
   if (!asks(wait)) return null;
   return (
-    <span className="shrink-0 rounded-app-badge bg-app-amber-soft px-1.5 py-px font-medium text-app-amber text-app-xs" data-asks={wait.kind}>
+    <span className="shrink-0 rounded-app-badge bg-app-blue-soft px-1.5 py-px font-medium text-app-blue text-app-sm" data-asks={wait.kind}>
       {t(wait.kind === "secret" ? "frame.state.key" : "frame.state.asks")}
     </span>
   );
@@ -369,9 +375,9 @@ function useLast(work: BoardWork): Part | undefined {
   return work.phase === "gates" ? undefined : (parts.findLast((p) => p.kind === "tool") ?? work.doing);
 }
 
-// LastTool is what its agent does, under where the task is.
-export function LastTool({ work, className }: { work: BoardWork; className?: string }) {
-  return useLast(work) && !idleOf(work) ? <Doing className={className} work={work} /> : null;
+// LastTool is what its agent does, or why it does nothing, and else what the task is about where that is given.
+export function LastTool({ work, className, children }: { work: BoardWork; className?: string; children?: ReactNode }) {
+  return useLast(work) || idleOf(work) ? <Doing className={className} work={work} /> : children;
 }
 
 // Doing is what a task does now: the last tool its agent used, or else where it is.
@@ -384,19 +390,34 @@ export function Doing({ work, className }: { work: BoardWork; className?: string
   return (
     <span className={cn("flex min-w-0 items-center overflow-hidden", className)} data-doing="">
       <span className="flex min-w-0 animate-app-up items-center gap-1.5 motion-reduce:animate-none" key={idle || says + (last?.detail || "")}>
-        <Icon className="size-3 shrink-0 text-app-on" />
+        <Icon className="size-3 shrink-0" />
         <span className="shrink-0">{idle || says}</span>
-        {!idle && last?.detail && <span className="min-w-0 truncate font-mono text-app-mut">{last.detail}</span>}
+        {!idle && last?.detail && <span className="min-w-0 truncate font-mono text-app-sm">{last.detail}</span>}
       </span>
     </span>
   );
 }
 
+// StateWords says how a work goes, in the few words of a row or of the top of a card.
+export function StateWords({ placed }: { placed: Placed }) {
+  if (placed.column === "waiting") return asks(placed.card) ? <Asks wait={placed.card} /> : t(placed.card.task ? "frame.state.review" : "frame.state.other");
+  if (placed.column !== "working") return null;
+  return t(placed.card.state === "queued" ? "frame.state.queued" : `board.now.${placed.card.phase || "setup"}`);
+}
+
+// Spins is what turns beside what runs.
+export const Spins = () => (
+  <svg aria-hidden="true" className="size-3 shrink-0 animate-app-load motion-reduce:animate-none" fill="none" viewBox="0 0 12 12">
+    <circle className="stroke-app-track" cx="6" cy="6" r="4.8" strokeWidth="1.8" />
+    <path className="stroke-app-on" d="M6 1.2A4.8 4.8 0 0 1 10.8 6" strokeLinecap="round" strokeWidth="1.8" />
+  </svg>
+);
+
 export function Steps({ phase = "setup" }: { phase?: Phase }) {
   const now = phases.indexOf(phase);
   const says = t("board.phaseOf", { n: now + 1, phase: t(`frame.phase.${phase}`) });
   return (
-    <span aria-label={says} className="grid grid-cols-5 gap-0.75" data-steps={now + 1} role="img" title={says}>
+    <span aria-label={says} className="grid w-18 shrink-0 grid-cols-5 gap-0.75" data-steps={now + 1} role="img" title={says}>
       {phases.map((p, i) => (
         <i className={cn("block h-0.75 overflow-hidden rounded-full", i <= now ? "bg-app-on-dim" : "bg-app-track")} key={p}>
           {i === now && <i className="block h-full w-[45%] animate-app-run rounded-full bg-app-on motion-reduce:w-full motion-reduce:animate-none" />}
@@ -406,29 +427,13 @@ export function Steps({ phase = "setup" }: { phase?: Phase }) {
   );
 }
 
-const colors: Record<BoardEnded["kind"], string> = {
-  failed: "text-app-red",
-  closed: "text-app-red",
-  report: "text-app-blue",
-  production: "text-app-violet",
-  merged: "text-app-violet",
-  done: "text-app-green",
-};
-
 // EndedAs is how a work ended, in fewer words in a narrow card, or with doing what is being done about it.
 export function EndedAs({ kind, doing }: { kind: BoardEnded["kind"]; doing?: string }) {
   if (doing) return <span className="min-w-0 wrap-anywhere">{doing}</span>;
   const says: Key = kind === "closed" || kind === "merged" ? `board.${kind}` : `frame.state.${kind}`;
   return (
-    <span className={cn("min-w-0 truncate font-medium", colors[kind])} data-ended={kind}>
-      {kind === "merged" ? (
-        <>
-          <span className="@max-[280px]:hidden">{t(says)}</span>
-          <span className="hidden @max-[280px]:inline">{t("board.mergedShort")}</span>
-        </>
-      ) : (
-        t(says)
-      )}
+    <span className={cn("min-w-0 truncate", (kind === "failed" || kind === "closed") && "text-app-red")} data-ended={kind}>
+      {t(says)}
     </span>
   );
 }

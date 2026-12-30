@@ -14,6 +14,70 @@ test("DESIGN.md has the colors of index.css, in light and dark", () => {
   expect(said).toEqual(wanted);
 });
 
+// token is the value of one of index.css, and px that many pixels as it writes them.
+const token = (name: string, from = css) => from.match(new RegExp(`^ +--${name}: ([^;]+);`, "m"))?.[1];
+const px = (value?: string) => (value?.endsWith("rem") ? parseFloat(value) * 16 : parseFloat(/[\d.]+px/.exec(value ?? "")?.[0] ?? ""));
+
+test("over the page, a phone paints its own bar in the color of the page", () => {
+  const html = readFileSync("index.html", "utf8");
+  const over = (scheme: string) => new RegExp(`name="theme-color" content="([^"]+)" media="\\(prefers-color-scheme: ${scheme}\\)"`).exec(html)?.[1];
+  const [light, dark] = [...css.matchAll(/--app-bg: ([^;]+);/g)].map((m) => m[1]);
+  expect([over("light"), over("dark")]).toEqual([light, dark]);
+});
+
+test("text can be read in every color, on what it goes over and in a row that is chosen", () => {
+  type Color = [number, number, number, number];
+  const parse = (value: string): Color => {
+    if (value.startsWith("#")) {
+      const hex = value.length === 4 ? value.replace(/[^#]/g, "$&$&") : value;
+      return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).concat(1) as Color;
+    }
+    const [r, g, b, a] = value.match(/[\d.]+/g)!.map(Number);
+    return [r, g, b, a / 100];
+  };
+  const over = (under: Color, [r, g, b, a]: Color) => [r, g, b].map((c, i) => c * a + under[i] * (1 - a)).concat(1) as Color;
+  const light = (color: Color) => {
+    const [r, g, b] = color.slice(0, 3).map((c) => (c / 255 <= 0.03928 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const between = (a: Color, b: Color) => {
+    const [most, least] = [light(a), light(b)].sort((x, y) => y - x);
+    return (most + 0.05) / (least + 0.05);
+  };
+  const rows = [...design.matchAll(/^\| `app-([a-z0-9-]+)` \| `([^`]+)` \| `([^`]+)` \|/gm)];
+  for (const theme of [2, 3]) {
+    const color = (name: string) => parse(rows.find((r) => r[1] === name)![theme]);
+    for (const page of ["bg", "card"])
+      for (const under of [color(page), over(color(page), color("sel"))]) {
+        for (const name of ["fg", "fg2", "mut", "done"]) expect(between(color(name), under), `${name} on ${page}`).toBeGreaterThanOrEqual(4.5);
+        for (const name of ["amber", "green", "blue", "red"])
+          for (const on of [under, over(under, color(name + "-soft"))]) expect(between(color(name), on), `${name} on ${page}`).toBeGreaterThanOrEqual(4.5);
+      }
+  }
+});
+
+test("DESIGN.md has the sizes of the text of index.css, on a computer and on a phone", () => {
+  const phone = css.slice(css.indexOf("@variant phone {"));
+  const names = [...css.matchAll(/^ +--(text-app(?:-[a-z0-9]+)?): /gm)].map(([, name]) => name);
+  const wanted = names.map((name) => {
+    const [, of] = /^var\(--(.+)\)$/.exec(token(name)!) ?? [];
+    return of ? [name, px(token(of)), px(token(of, phone))] : [name, px(token(name)), px(token(name))];
+  });
+  const said = [...design.matchAll(/^\| `(text-app[a-z0-9-]*)` \| ([\d.]+) px \| ([\d.]+) px \|/gm)].map(([, name, computer, onPhone]) => [
+    name,
+    Number(computer),
+    Number(onPhone),
+  ]);
+  expect(said).toEqual(wanted);
+});
+
+test("DESIGN.md has the measures and the corners of index.css", () => {
+  const wanted = [...css.matchAll(/^ +--(spacing|radius)-(app-[a-z-]+): ([^;]+);/gm)].map(([, of, name, value]) => [of === "radius" ? "rounded-" + name : name, px(value)]);
+  const said = [...design.matchAll(/^\| `((?:rounded-)?app-[a-z-]+)` \| ([\d.]+) px/gm)].map(([, name, value]) => [name, Number(value)]);
+  expect(said.length).toBeGreaterThan(12);
+  expect(said.toSorted()).toEqual(wanted.toSorted());
+});
+
 const files = import.meta.glob("./*.{ts,tsx}", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 
 test("the scrollbar of the new app is said once, where a component can still hide its own", () => {
@@ -77,6 +141,38 @@ test("what the app draws from out of its folder is one of those held to its look
   expect([...new Set(drawn)].filter((file) => !known.includes(file))).toEqual([]);
 });
 
+// drawn are the files of the app with a look of their own: those of its folder and the shared ones.
+const drawn = [...Object.entries(files).filter(([file]) => !file.includes(".test.")), ...shared.map((file) => [file, others[file]] as const)];
+
+test("the text has the sizes of the scale and three weights, and a phone needs none of its own", () => {
+  for (const [file, text] of drawn) {
+    const own = [
+      // A field is 16 px on a phone, or the browser zooms into it.
+      ...text.matchAll(/(?<!phone:)\btext-(?:2xs|xs|sm|base|lg|xl|[2-9]xl)\b/g),
+      ...text.matchAll(/\bphone:text-(?:app\b[\w-]*|2xs|xs|sm|lg|xl|[2-9]xl)/g),
+      ...text.matchAll(/\btext-\[[\d.]+(?:px|r?em)\]/g),
+      ...text.matchAll(/\bfont-(?:thin|extralight|light|bold|extrabold|black|\[[^\]]+\])/g),
+      ...text.matchAll(/(?<![\w:-])uppercase\b/g),
+    ].map(([all]) => all);
+    // The day of a calendar is as large as what is read, since it is pressed.
+    expect(
+      own.filter((c) => !(file === "./HistoryRail.tsx" && c === "phone:text-app")),
+      file,
+    ).toEqual([]);
+  }
+});
+
+test("what is named by a token has it in index.css", () => {
+  const named =
+    /(?<![\w-])(?:bg|text|border|ring|outline|fill|stroke|from|via|to|shadow|rounded|animate|ease|[wh]|size|min-[wh]|max-[wh]|basis|[pm][xytbse]?|gap|inset|start|end|top|bottom)(?:-[setrblxy]{1,2})?-(app(?:-[a-z0-9]+)*)(?![\w-])/g;
+  const has = new Set([...css.matchAll(/^ +--(?:color|text|spacing|radius|shadow|animate|ease)-(app(?:-[a-z0-9]+)*): /gm)].map(([, name]) => name));
+  for (const [file, text] of drawn)
+    expect(
+      [...new Set([...text.matchAll(named)].map(([, name]) => name))].filter((name) => !has.has(name)),
+      file,
+    ).toEqual([]);
+});
+
 test("a component names its corners by the tokens, but for the few pixels of a bar", () => {
   for (const [file, text] of Object.entries(files)) {
     if (file.includes(".test.")) continue;
@@ -90,9 +186,9 @@ test("beside something open, the facts of a row leave before its title does", ()
   // The title has its part of the row whatever goes with it, and what goes with it leaves whole.
   expect(row).toContain("min-w-[40cqw] flex-1 flex-wrap");
   expect(row).toContain("min-w-0 flex-row-reverse flex-wrap");
-  expect(row).toMatch(/const facts = "contents @max-\[600px\]:hidden"/);
+  expect(row).toMatch(/flex-row-reverse [^"]*@max-\[900px\]:hidden" data-facts/);
   // What a work is about or does are the most words: they go by the title, and leave as the rest.
-  expect(row).toContain('<Beside className="min-w-0 flex-[1_1_150px] truncate text-app-mut text-app-sm leading-5 @max-[600px]:hidden"');
+  expect(row).toContain('<Beside className="min-w-0 flex-[1_1_150px] truncate text-app-md text-app-mut leading-5 @max-[600px]:hidden"');
 });
 
 test("beside something open, the week goes sideways before what it says goes out of its day", () => {
@@ -119,13 +215,24 @@ test("the curve of what glides on a canvas is that of the page", async () => {
   expect(glideEase(0.2)).toBeGreaterThan(0.55);
 });
 
-test("the history takes all the width, with the margin of the rows of the board", () => {
-  const [row, page, drawing] = ["BoardRow", "History", "HistoryDrawing"].map((name) => files[`./${name}.tsx`]);
-  expect(page).toContain("@container relative flex min-h-0 flex-1 flex-col overflow-y-auto");
-  expect(page).not.toContain("max-w-270");
-  for (const text of [row, page, drawing]) expect(text).toMatch(/\bpx-4\.5 [^"]*phone:px-4\b/);
-  // What does not fit goes sideways.
-  expect(drawing.match(/min-w-(182|160)\b/g)).toEqual(["min-w-182", "min-w-160"]);
+test("what is on a page starts where its title does, 20 px from the edge, and 16 px on a phone", () => {
+  // A page leaves 8 px and a row 12, so that the gray under it goes out of its text.
+  expect(files["./NewShell.tsx"]).toContain("h-app-top shrink-0 items-center gap-2 border-app-line border-b ps-5 pe-3");
+  expect(files["./History.tsx"]).toContain("overflow-y-auto px-2 pb-10 text-app phone:px-1");
+  for (const name of ["BoardRow", "HistoryRows"]) expect(files[`./${name}.tsx`], name).toMatch(/\bgap-2\.5 (?:rounded-app-row )?px-3\b/);
+});
+
+test("a row of the board and one of the history are as high, and their headings too", () => {
+  for (const name of ["BoardRow", "HistoryRows"]) expect(files[`./${name}.tsx`], name).toContain('"h-10 items-center');
+  for (const name of ["Board", "HistoryRows"]) expect(files[`./${name}.tsx`], name).toMatch(/\b(?:min-)?h-9 [^"]*bg-app-band|bg-app-band [^"]*\b(?:min-)?h-9\b/);
+});
+
+test("beside something open, a row of the history gives its room to its title", () => {
+  const rows = files["./HistoryRows.tsx"];
+  expect(rows).toContain("min-w-[40cqw] flex-1 flex-wrap");
+  const facts = rows.slice(rows.indexOf("function Facts("), rows.indexOf("function Meta("));
+  // All of its columns leave but the hour.
+  expect(facts.match(/cn\(column, "[^"]*"\)/g)?.every((c) => /@max-\[\d+px\]:hidden/.test(c))).toBe(true);
 });
 
 test("on a phone, the headings of the sections are as large as the rows under them", () => {
@@ -141,19 +248,24 @@ test("on a phone, the headings of the sections are as large as the rows under th
 });
 
 test("the four columns of the board fit at 1280 px beside the bar", () => {
-  // 1280 less the bar and the edges of the page leaves 1020 px, and what goes round the columns takes 32 of them.
-  expect(files["./Board.tsx"]).toContain("min-w-59 max-w-120.5");
-  expect(59 * 4 * 4 + 32).toBeLessThan(1020);
+  // 1280 less the bar and the edges of the page leaves 1022 px, and what goes round the columns takes 60 of them.
+  expect(files["./Board.tsx"]).toContain("min-w-58 max-w-120.5");
+  expect(58 * 4 * 4 + 60).toBeLessThan(1022);
 });
 
 test("a row with no risk or no reference keeps the place of it, for the lines of all to be in one column", () => {
   expect(files["./Prs.tsx"]).toMatch(/className=\{?(?:cn\()?"flex min-w-3\.25/);
-  // On the board the risk goes before them.
+  // On the board the reference goes before the title, and the risk before the lines.
   const row = files["./BoardRow.tsx"];
-  expect(row).toContain('isNow(placed) || placed.column === "ended" ? "min-w-18.5"');
-  expect(row).toContain('"flex min-w-22 shrink-0 justify-end"');
+  expect(row).toContain('"min-w-14.5 shrink-0 text-app-mut text-app-sm"');
+  expect(row).toContain('"flex min-w-20.5 shrink-0 justify-end"');
 });
 
-test("on the whole page, the foot of what is open goes across it with its buttons at the end", () => {
-  for (const name of ["AutoPanel", "ItemPanel", "NotePanel"]) expect(files[`./${name}.tsx`], name).toContain('"justify-end [&>*]:min-w-30 [&>*]:flex-none"');
+test("the foot of what is open is the same whatever it is", () => {
+  for (const name of ["AutoPanel", "ItemPanel", "NotePanel", "WorkPanel"]) {
+    const panel = files[`./${name}.tsx`];
+    expect(panel, name).toContain("<PanelFoot");
+    expect(panel, name).toContain("footRow");
+    expect(panel, name).not.toContain("<footer");
+  }
 });

@@ -78,7 +78,7 @@ const File = memo(function File({ file, open, onToggle }: { file: Patch; open: b
     <section className="border-app-line border-t first:border-t-0" data-file={file.path}>
       <button
         aria-expanded={open}
-        className={cn("sticky top-0 z-1 flex min-h-9 w-full cursor-pointer items-center gap-2 bg-app-soft px-3 py-1.5 text-start phone:min-h-app-touch", focus)}
+        className={cn("sticky top-0 z-1 flex min-h-9 w-full cursor-pointer items-center gap-2 bg-app-band px-3 py-1.5 text-start phone:min-h-app-touch", focus)}
         onClick={() => onToggle(file.path)}
         type="button"
       >
@@ -87,8 +87,8 @@ const File = memo(function File({ file, open, onToggle }: { file: Patch; open: b
         <span className="min-w-0 flex-1 truncate text-left font-mono text-app-sm [direction:rtl]" title={file.path}>
           <bdi>{file.path}</bdi>
         </span>
-        <span className="text-app-xs">
-          <Lines added={file.additions} taken={file.deletions} />
+        <span className="text-app-sm">
+          <Lines added={file.additions} taken={file.deletions} tinted />
         </span>
       </button>
       {open && (
@@ -140,7 +140,7 @@ export function Code({ path, running }: { path: string; running: boolean }) {
   const all = files.every((f) => isOpen(f.path));
   return (
     <div data-code="" ref={box}>
-      <div className="mb-2.25 flex items-center justify-between text-app-mut text-app-xs">
+      <div className="mb-2.25 flex items-center justify-between text-app-mut text-app-sm">
         {tn("detail.files", files.length)}
         <button
           className={cn("cursor-pointer font-medium hover:text-app-fg phone:min-h-app-touch", focus)}
@@ -150,7 +150,7 @@ export function Code({ path, running }: { path: string; running: boolean }) {
           {t(all ? "detail.fold" : "detail.unfold")}
         </button>
       </div>
-      <div className="rounded-app-card border border-app-line bg-app-card shadow-app [overflow:clip]">
+      <div className="rounded-app-main border border-app-line bg-app-card shadow-app [overflow:clip]">
         <Drawing value={drawing}>
           {files.map((f) => (
             <File file={f} key={f.path} onToggle={toggle} open={isOpen(f.path)} />

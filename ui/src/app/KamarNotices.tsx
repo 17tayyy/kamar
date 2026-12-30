@@ -62,7 +62,7 @@ export function KamarNotices({ frame }: { frame: FrameData }) {
 // with a press.
 export function Whole({ text, says = t("frame.alert.whole") }: { text: string; says?: string }) {
   return (
-    <details className="group mt-1 text-app-sm phone:text-app" data-whole="">
+    <details className="group mt-1 text-app-sm" data-whole="">
       <summary
         className={cn(
           "flex w-fit cursor-pointer list-none items-center gap-1 rounded-app-badge text-app-mut hover:text-app-fg phone:min-h-app-touch [&::-webkit-details-marker]:hidden",
@@ -72,7 +72,7 @@ export function Whole({ text, says = t("frame.alert.whole") }: { text: string; s
         <ChevronRight className="size-3 shrink-0 group-open:rotate-90" />
         {says}
       </summary>
-      <p className="mt-1 max-h-60 overflow-y-auto overscroll-contain whitespace-pre-wrap wrap-anywhere rounded-app-row bg-app-soft px-2.5 py-2 text-app-fg2 text-app-xs">{text}</p>
+      <p className="mt-1 max-h-60 overflow-y-auto overscroll-contain whitespace-pre-wrap wrap-anywhere rounded-app-row bg-app-soft px-2.5 py-2 text-app-fg2 text-app-sm">{text}</p>
     </details>
   );
 }
@@ -97,14 +97,14 @@ function Notice({ name, title, what, whole, steps, does, children }: NoticeProps
   };
   return (
     <section aria-label={title} className="not-first:border-app-line not-first:border-t not-first:pt-3.5" data-notice={name}>
-      <h2 className="flex gap-1.75 wrap-anywhere font-semibold text-app phone:text-app-touch">
+      <h2 className="flex gap-1.75 wrap-anywhere font-semibold text-app">
         <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-app-amber" />
         <span className="min-w-0">{title}</span>
       </h2>
-      <p className="mt-1.25 wrap-anywhere text-app-fg2 text-app-sm phone:text-app">{what}</p>
+      <p className="mt-1.25 wrap-anywhere text-app-fg2 text-app-sm">{what}</p>
       {whole && <Whole text={whole} />}
       {!!steps?.length && (
-        <ol className="mt-1.5 list-decimal ps-4.5 text-app-fg2 text-app-sm phone:text-app">
+        <ol className="mt-1.5 list-decimal ps-4.5 text-app-fg2 text-app-sm">
           {steps.map((s) => (
             <li className="wrap-anywhere" key={s}>
               {s}
@@ -112,7 +112,7 @@ function Notice({ name, title, what, whole, steps, does, children }: NoticeProps
           ))}
         </ol>
       )}
-      <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-app-sm phone:text-app">
+      <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-app-sm">
         {does && (
           <button className={cn(smallButton, focus)} data-does="settle" disabled={busy} onClick={() => void press()} type="button">
             {does.label}

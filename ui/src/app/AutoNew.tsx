@@ -10,7 +10,8 @@ import { cn } from "~/lib/utils";
 import { navigate, query } from "~/router";
 import { createGuard, createSchedule, lacksGuard, lacksSchedule, mergedSchedule, nameFrom, newGuard, newSchedule, type Edit, type GuardForm, type ScheduleForm } from "./autoEdit";
 import { GuardFields, KindField, NameField, ScheduleFields } from "./AutoFields";
-import { focus, headline, mainButton } from "./look";
+import { focus, headline, mainButton, roomyText } from "./look";
+import { footRow, PanelFoot } from "./PanelTop";
 import { usePressed } from "./pressed";
 
 const sorts = [
@@ -54,7 +55,7 @@ export function AutoNew({ is, data, full }: Props) {
   return (
     <>
       <div className="min-h-0 flex-1 overflow-y-auto" data-new={is ?? ""} {...presses}>
-        <div className={cn("relative px-5 pt-1.5 pb-7 phone:px-4", full && "mx-auto w-full max-w-198 px-9 pt-7.5")}>
+        <div className={cn("relative px-5 pt-1.5 pb-7 phone:px-4", full && roomyText)}>
           <h2 className={cn("mb-3.5", headline)}>{t("auto.new.asks")}</h2>
           {sorts.map(([sort, Icon, label], i) => (
             <button
@@ -149,16 +150,12 @@ function Make({ is, data, full }: Required<Props>) {
     else toast(t("auto.made", { name: made.name }), { ms: 5_000, open: () => navigate(to) });
   };
   return (
-    <footer
-      className={cn(
-        "flex shrink-0 items-center gap-2 border-app-line border-t px-5 py-2.75 phone:px-4 phone:pt-2.5 phone:pb-[calc(12px+env(safe-area-inset-bottom))] [&>*]:flex-1",
-        full && "justify-end [&>*]:min-w-30 [&>*]:flex-none",
-      )}
-      data-foot=""
-    >
-      <button className={cn(mainButton, focus)} data-deed="make" disabled={busy || lacks} onClick={() => void make()} type="button">
-        {t("auto.new.make")}
-      </button>
-    </footer>
+    <PanelFoot full={full}>
+      <div className={footRow}>
+        <button className={cn(mainButton, focus)} data-deed="make" disabled={busy || lacks} onClick={() => void make()} type="button">
+          {t("auto.new.make")}
+        </button>
+      </div>
+    </PanelFoot>
   );
 }

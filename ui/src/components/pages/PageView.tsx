@@ -105,7 +105,7 @@ export function PageView({ id }: { id: string }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-slot="page-view">
       <header className="flex h-12 shrink-0 items-center gap-2 border-app-line border-b px-5 phone:px-4">
-        <h2 className="min-w-0 flex-1 truncate font-semibold text-app phone:text-app-touch">{w.page.title}</h2>
+        <h2 className="min-w-0 flex-1 truncate font-semibold text-app">{w.page.title}</h2>
         <select
           aria-label={t("pages.version", { n: shown.version })}
           className={cn("h-7 rounded-app-badge border border-app-line bg-app-card px-2 text-app-sm phone:h-app-touch", focus)}
@@ -131,7 +131,7 @@ export function PageView({ id }: { id: string }) {
         title={w.page.title}
       />
       <section className="max-h-72 shrink-0 overflow-y-auto border-app-line border-t px-5 py-3 text-app text-app-fg phone:px-4">
-        <h3 className="mb-2 font-semibold text-app-sm phone:text-app-touch">{t("pages.comments")}</h3>
+        <h3 className="mb-2 font-semibold text-app-sm">{t("pages.comments")}</h3>
         {!w.comments.length && <p className="mb-2 text-app-mut">{t("pages.noComments")}</p>}
         <ul className="mb-3 flex flex-col gap-1.5">
           {w.comments.map((c) => (

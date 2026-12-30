@@ -4,13 +4,14 @@ import { pullWork } from "./whole";
 
 // The history as GET /history answers it. internal/api/history.go says what each field is.
 export interface History {
-  // bars are the last two weeks, the oldest first and today the last, and counts the numbers of the filters. The days
-  // before others come without them.
-  bars?: HistoryHead[];
+  // recent are the last two weeks, the oldest first and today the last, and counts the numbers of the filters in them. waits
+  // is what each repository has for its next version, and not_out the latest that did not work out. The days before others
+  // come without them.
+  recent?: HistoryHead[];
   counts?: Record<Exclude<Kind, "merged" | "done">, number>;
+  waits?: HistoryWait[];
+  not_out?: HistoryRow[];
   days: HistoryDay[];
-  // drawn are the tasks that ran in each day, by its date: of the last two weeks and of the days that come.
-  drawn?: Record<string, HistoryStrip[]>;
   next?: string;
   releases?: HistoryRelease[];
 }
@@ -25,22 +26,18 @@ export interface HistoryHead {
   unpriced?: number;
 }
 
-// HistoryStrip is a task in the drawing of a day. from and to are minutes of it by kamar's clock, and before and after say
-// that it was cut at midnight.
-export interface HistoryStrip {
-  task: string;
-  title: string;
-  project?: string;
-  repo?: string;
-  kind: Kind;
-  from: number;
-  to: number;
-  before?: boolean;
-  after?: boolean;
-  // day is the one it counts in, when it is another.
-  day?: string;
-  // off says the filter leaves it out.
-  off?: boolean;
+export interface HistoryWait {
+  repo: string;
+  project: string;
+  after?: string;
+  since: string;
+  n: number;
+}
+
+// HistoryCalendar are the days with something from one to another. first is the day of the first thing in the history.
+export interface HistoryCalendar {
+  first: string;
+  days: HistoryHead[];
 }
 
 export interface HistoryDay extends HistoryHead {
@@ -54,10 +51,13 @@ export interface HistoryRow extends BoardCard {
   type: "work" | "pull" | "bots" | "page" | "release" | "flaky" | "brain";
   kind?: Kind;
   at: string;
-  // day is the one it ended in for kamar, only of what waits for a release: any other row comes under its day.
+  // day is the one it ended in for kamar. It comes only with what waits for a release or goes apart: any other row comes
+  // under its day.
   day?: string;
   state?: TaskState;
   why?: string;
+  // again is when the same work, asked for again, made it.
+  again?: string;
   alone?: boolean;
   rounds?: number;
   additions?: number;
@@ -67,6 +67,8 @@ export interface HistoryRow extends BoardCard {
   pull?: string;
   url?: string;
   author?: string;
+  // mine says the user opened it, or one of kamar's.
+  mine?: boolean;
   bot?: boolean;
   pulls?: HistoryRow[];
   page?: string;
@@ -134,6 +136,8 @@ export function historyPath(address: string, project: string, before = "") {
 // dayPath asks for one day alone, with what the filter leaves of it.
 export const dayPath = (address: string, project: string, day: string) => "/history?" + new URLSearchParams({ ...filterOf(address), ...(project && { project }), day }).toString();
 
+export const calendarPath = (from: string, to: string, project: string) => "/history/calendar?" + new URLSearchParams({ from, to, ...(project && { project }) }).toString();
+
 // What opens and is no work goes by its key, such as page:1a2b or release:acme/shop@v1.
 export const isThing = (id: string) => /^(page|release|guard|brain):/.test(id);
 export const releaseId = (repo: string, name: string) => `release:${repo}@${name}`;
@@ -161,6 +165,5 @@ export function withTasks(data: History, ids: string[], to: (id: string) => Task
   const left = <T extends { rows: HistoryRow[] }>(all: T[]) =>
     all.map((d) => ({ ...d, rows: d.rows.filter((r) => r.type !== "work" || !gone.has(r.task!)) })).filter((d) => d.rows.length);
   if (!gone.size) return data;
-  const drawn = data.drawn && Object.fromEntries(Object.entries(data.drawn).map(([day, all]) => [day, all.filter((s) => !gone.has(s.task))]));
-  return { ...data, days: left(data.days), drawn, releases: data.releases && left(data.releases) };
+  return { ...data, days: left(data.days), not_out: data.not_out?.filter((r) => !gone.has(r.task!)), releases: data.releases && left(data.releases) };
 }

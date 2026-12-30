@@ -1,4 +1,4 @@
-import { Brain, Gauge, GitPullRequest, History, Inbox, Repeat, SquareKanban, type LucideIcon } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { createElement, type ReactNode } from "react";
 import { seldom } from "~/data/api";
 import type { FrameData } from "~/data/frame";
@@ -22,6 +22,7 @@ import { useHistoryBeside } from "./historyView";
 import { InboxPage, InboxTop } from "./Inbox";
 import { firstIn, useInboxBeside } from "./inboxView";
 import { OpenTask } from "./OpenTask";
+import { pageIcons, type PageName } from "./pageIcons";
 import { PerformancePage } from "./Performance";
 import { usePerformanceBeside } from "./performanceView";
 import { PrsPage, PrsTop } from "./Prs";
@@ -29,7 +30,7 @@ import { usePrsBeside } from "./prsView";
 
 // AppPage is a page of the app. whole is the one path it asks kamar for, and how it shows what that answers.
 export interface AppPage {
-  name: "inbox" | "board" | "pulls" | "history" | "auto" | "brain" | "performance";
+  name: PageName;
   to: string;
   icon: LucideIcon;
   // has says which other addresses are of the page.
@@ -44,7 +45,7 @@ export interface Whole {
   pace?: number;
   show: (data: never, frame: FrameData) => ReactNode;
   // top is what the page puts in its header: on a computer, and with phoneTop on a phone too.
-  top?: (data: never) => ReactNode;
+  top?: (data: never, frame: FrameData) => ReactNode;
   // With "words" it takes most of that of a phone, where the chosen project is only its mark.
   phoneTop?: boolean | "words";
   // moved is where an address of the page opens that it no longer shows itself.
@@ -82,7 +83,7 @@ export const appPages: AppPage[] = [
   {
     name: "inbox",
     to: inboxHome,
-    icon: Inbox,
+    icon: pageIcons.inbox,
     has: (path) => path === inboxHome,
     whole: {
       path: "/board",
@@ -96,7 +97,7 @@ export const appPages: AppPage[] = [
   {
     name: "board",
     to: boardHome,
-    icon: SquareKanban,
+    icon: pageIcons.board,
     has: (path) => path === boardHome,
     whole: {
       path: "/board",
@@ -109,7 +110,7 @@ export const appPages: AppPage[] = [
   {
     name: "pulls",
     to: "/pulls",
-    icon: GitPullRequest,
+    icon: pageIcons.pulls,
     has: under("/pulls"),
     whole: {
       path: prsPath,
@@ -123,12 +124,12 @@ export const appPages: AppPage[] = [
   {
     name: "history",
     to: "/tasks",
-    icon: History,
+    icon: pageIcons.history,
     has: (path) => under("/tasks")(path) || under("/pages")(path),
     whole: {
       path: historyPath,
       show: (data, frame) => createElement(HistoryPage, { data, frame }),
-      top: () => createElement(HistoryTop),
+      top: (data, frame) => createElement(HistoryTop, { data, frame }),
       phoneTop: true,
       own: (path) => {
         const [, of, id] = /^\/(tasks|pages)\/([^/]+)$/.exec(path) || [];
@@ -140,11 +141,11 @@ export const appPages: AppPage[] = [
   {
     name: "auto",
     to: "/schedules",
-    icon: Repeat,
+    icon: pageIcons.auto,
     has: (path) => path === "/schedules" || path === "/guards",
     whole: {
       path: "/auto",
-      show: (data, frame) => createElement(AutoPage, { data, frame }),
+      show: (data) => createElement(AutoPage, { data }),
       top: () => createElement(AutoTop),
       phoneTop: "words",
       moved: autoMoved,
@@ -154,11 +155,11 @@ export const appPages: AppPage[] = [
   {
     name: "brain",
     to: brainHome,
-    icon: Brain,
+    icon: pageIcons.brain,
     has: (path) => path === brainHome,
     whole: {
       path: brainAsks,
-      show: (data: BrainNotes | BrainVault | BrainHealth, frame) => (isHealth(data) ? createElement(BrainHealthPage, { data, frame }) : createElement(BrainPage, { data, frame })),
+      show: (data: BrainNotes | BrainVault | BrainHealth) => (isHealth(data) ? createElement(BrainHealthPage, { data }) : createElement(BrainPage, { data })),
       top: () => createElement(BrainTop),
       phoneTop: "words",
       useBeside: useBrainBeside,
@@ -168,12 +169,12 @@ export const appPages: AppPage[] = [
   {
     name: "performance",
     to: "/settings/performance",
-    icon: Gauge,
+    icon: pageIcons.performance,
     has: (path) => path === "/settings/performance",
     whole: {
       path: performancePath,
       pace: seldom,
-      show: (data, frame) => createElement(PerformancePage, { data, frame }),
+      show: (data) => createElement(PerformancePage, { data }),
       moved: performanceMoved,
       left: performanceLeft,
       useBeside: usePerformanceBeside,

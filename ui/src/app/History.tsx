@@ -1,350 +1,176 @@
-import { ArrowUp, Bot, Brain, Check, ChevronRight, Package, ShieldCheck, type LucideIcon } from "lucide-react";
-import { useLayoutEffect, useRef, type ReactNode } from "react";
-import { closeMenu, contextMenu } from "~/components/work/ContextMenu";
+import { ArrowUp, CalendarDays, Check, SearchIcon } from "lucide-react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import { dismiss, toast } from "~/components/Toast";
 import { act } from "~/data/act";
 import { api } from "~/data/api";
 import type { FrameData } from "~/data/frame";
-import {
-  dayOf,
-  filterOf,
-  filters,
-  historyAddress,
-  isRow,
-  type Filter,
-  type History,
-  type HistoryDay,
-  type HistoryHead,
-  type HistoryRelease,
-  type HistoryRow,
-  type HistoryStrip,
-  type Kind,
-} from "~/data/history";
-import { locale, t, tn } from "~/i18n";
+import { dayOf, filterOf, filters, historyAddress, type Filter, type History, type HistoryHead, type HistoryRelease, type HistoryRow } from "~/data/history";
+import { t, tn } from "~/i18n";
 import { projectKey, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
-import { link, navigate, query, useAddress, useQuery } from "~/router";
-import { plain as unmarked } from "~/work/fold";
-import { ago, at as whenIs, shortRepo, took, usd } from "~/work/format";
+import { navigate, query, useAddress, useQuery } from "~/router";
+import { shortRepo, usd } from "~/work/format";
 import { usePhone } from "~/work/phone";
-import { Lines, Rounds } from "./BoardBits";
-import { BoardMenu } from "./BoardMenu";
-import { FilterRow, FilterTop, Pick } from "./Filter";
-import { Bars, Drawing, Figures } from "./HistoryDrawing";
-import { actionsOfRow, chooseDay, dayIn, dayName, loadOlder, openAt, showFilter, standingOfKind, todayOf, unfold, useDays, useHold, useView } from "./historyView";
-import { focus, rise } from "./look";
+import { FilterRow, FilterTop, Pick, Words } from "./Filter";
+import { Days, Rail, waitsFrom } from "./HistoryRail";
+import { Band, Failed, kindsOf, Row, Rows } from "./HistoryRows";
+import {
+  chooseDay,
+  dayIn,
+  dayName,
+  dayWords,
+  isNarrowed,
+  loadOlder,
+  showFilter,
+  showMonth,
+  sinceSays,
+  standingOfKind,
+  sumOf,
+  todayOf,
+  useDays,
+  useHold,
+  useSeen,
+  useSince,
+  useView,
+  type Section,
+  type Sum,
+} from "./historyView";
+import { focus, rise, touchButton } from "./look";
 import { Older } from "./Older";
-import { ProjectMark } from "./ProjectMark";
 import { StateIcon } from "./StateIcon";
 
-// A row has the look of those of the board, and on a phone two lines.
-const line =
-  "flex h-8.5 w-full min-w-0 items-center gap-2.5 border-app-line/60 border-b px-4.5 text-start transition-colors duration-100 hover:bg-app-hov aria-[current=true]:bg-app-sel phone:h-auto phone:items-start phone:px-4 phone:py-2.75";
-
-const hour = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" });
-const dayAndHour = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
-
-const chips: Record<Kind, string> = {
-  production: "bg-app-violet-soft text-app-violet",
-  to_release: "bg-app-violet-soft text-app-violet",
-  merged: "bg-app-violet-soft text-app-violet",
-  failed: "bg-app-red-soft text-app-red",
-  report: "bg-app-blue-soft text-app-blue",
-  cancelled: "bg-app-gray-soft text-app-fg2",
-  done: "bg-app-green-soft text-app-green",
-};
-
-const colors: Record<Kind, string> = {
-  production: "text-app-violet",
-  to_release: "text-app-violet",
-  merged: "text-app-violet",
-  failed: "text-app-red",
-  report: "text-app-blue",
-  cancelled: "text-app-mut",
-  done: "text-app-green",
-};
-
-// Beside something open its icon alone says it, and the title keeps the room.
-const KindChip = ({ kind }: { kind: Kind }) => (
-  <span
-    className={cn("not-phone:@max-[480px]:hidden inline-flex h-5 shrink-0 items-center rounded-app-badge px-1.5 font-medium text-app-xs phone:h-5.75", chips[kind])}
-    data-kind={kind}
-  >
-    {t(`history.kind.${kind}`)}
-  </span>
-);
-
-export function Mark({ name, frame }: { name?: string; frame: FrameData }) {
-  if (!name) return null;
-  return (
-    <span className="shrink-0" title={name}>
-      <ProjectMark
-        at={Math.max(
-          0,
-          frame.projects.findIndex((p) => p.name === name),
-        )}
-        name={name}
-      />
-      <span className="sr-only">{name}</span>
-    </span>
-  );
-}
-
-// eventOf is what a row says of what only happened.
-export function eventOf(r: HistoryRow): { icon: LucideIcon; color: string; title: string; sub: string } {
-  if (r.type === "release")
-    return {
-      icon: Package,
-      color: "text-app-violet",
-      title: t("history.release", { repo: shortRepo(r.repo || ""), name: r.title }),
-      sub: r.changes ? tn("history.release.sub", r.changes) : "",
-    };
-  if (r.type === "flaky")
-    return { icon: ShieldCheck, color: "text-app-amber", title: t("history.flaky"), sub: r.guard ? t("history.flaky.sub", { name: r.guard }) : t("history.flaky.none") };
-  return { icon: Brain, color: "text-app-blue", title: t("history.brain"), sub: r.undone ? t("history.brain.undone") : tn("history.brain.sub", r.changes || 0) };
-}
-
-interface RowProps {
-  row: HistoryRow;
-  day?: string;
-  frame: FrameData;
-  // inside says it is one of the pull requests of a row of robots.
-  inside?: boolean;
-}
-
-const When = ({ at }: { at: string }) => (
-  <time className="min-w-14.5 phone:min-w-9.5 shrink-0 text-end text-app-mut text-app-sm tabular-nums" dateTime={at} title={whenIs(at)}>
-    {hour.format(new Date(at))}
-  </time>
-);
-
-function Row({ row: r, day, frame, inside }: RowProps) {
-  const address = useAddress();
-  const work = useQuery("work");
-  const { unfolded } = useView();
-  if (r.type === "bots") {
-    const open = unfolded.includes(r.key) || r.pulls!.some((p) => isRow(p, work));
-    return (
-      <>
-        <button
-          aria-expanded={open}
-          className={cn(line, "cursor-pointer phone:min-h-13", focus, "focus-visible:-outline-offset-2")}
-          data-row={r.key}
-          onClick={() => unfold(r.key)}
-          type="button"
-        >
-          <Said bare frame={frame} r={r} title={r.pulls!.length === 1 ? t("prs.bots.one") : t("prs.bots", { n: r.pulls!.length })}>
-            <ChevronRight className={cn("size-3.5 shrink-0 text-app-mut", open && "rotate-90")} />
-          </Said>
-          <Facts frame={frame} r={r} />
-          <When at={r.at} />
-        </button>
-        {open && r.pulls!.map((p) => <Row day={day} frame={frame} inside key={p.key} row={p} />)}
-      </>
-    );
-  }
-  const event = r.kind ? undefined : eventOf(r);
-  const actions = r.type === "page" || event ? undefined : contextMenu(() => <BoardMenu actions={actionsOfRow(r)} close={closeMenu} />);
-  return (
-    <a
-      aria-current={isRow(r, work) || undefined}
-      className={cn(line, event ? "phone:min-h-11.5 phone:items-center" : "phone:min-h-13", inside && "ps-10 phone:ps-8", focus, "focus-visible:-outline-offset-2")}
-      data-row={r.key}
-      data-type={r.type}
-      {...link(openAt(address, r, day))}
-      {...actions}
-    >
-      {event ? (
-        <>
-          <event.icon aria-hidden="true" className={cn("size-3.5 shrink-0", event.color)} />
-          <span className="min-w-0 flex-1 truncate text-app-mut">
-            <span className="font-medium text-app-fg2">{event.title}</span>
-            {event.sub && <span className="phone:hidden"> · {event.sub}</span>}
-          </span>
-          <Mark frame={frame} name={r.project} />
-        </>
-      ) : (
-        <>
-          <Said bare frame={frame} r={r} title={r.title} />
-          <Facts frame={frame} r={r} />
-        </>
-      )}
-      <When at={r.at} />
-    </a>
-  );
-}
-
-// Said is what ended and how: on a phone under it, with its project and what it took. bare leaves how to a column of the row.
-export function Said({ r, title, frame, bare, children }: { r: HistoryRow; title: string; frame: FrameData; bare?: boolean; children?: ReactNode }) {
-  const phone = usePhone();
-  const kind = r.kind!;
-  const more = r.type === "page" && (r.version || 0) > 1 ? t("history.version", { n: r.version! }) : r.type === "pull" ? r.author : "";
-  return (
-    <>
-      <span className="grid shrink-0 phone:mt-1">
-        <StateIcon standing={standingOfKind(kind)} />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate font-medium phone:line-clamp-2 phone:whitespace-normal phone:text-app-touch" data-title="">
-            {unmarked(title)}
-          </span>
-          {children}
-          {!phone && !bare && kind !== "production" && <KindChip kind={kind} />}
-          {!phone && more && <span className="shrink-0 text-app-mut text-app-sm @max-[480px]:hidden">{more}</span>}
-        </span>
-        {phone && (
-          <span className="mt-0.75 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.75 text-app-mut text-app">
-            <Mark frame={frame} name={r.project} />
-            {kind !== "production" && <KindChip kind={kind} />}
-            <span className="tabular-nums">{[kind === "production" && t("history.kind.production"), !!r.worked && took(r.worked)].filter(Boolean).join(" · ")}</span>
-          </span>
-        )}
-      </span>
-    </>
-  );
-}
-
-// Facts are the columns of a row. They leave a page made narrow by what is open beside it, and a phone.
-function Facts({ r, frame }: { r: HistoryRow; frame: FrameData }) {
-  if (usePhone()) return null;
-  const column = "flex shrink-0 justify-end whitespace-nowrap text-app-mut text-app-sm tabular-nums @max-[760px]:hidden";
-  return (
-    <span className="flex shrink-0 items-center gap-3.5" data-facts="">
-      <span className={cn("w-30 truncate text-end font-medium text-app-sm @max-[600px]:hidden", colors[r.kind!])} data-kind={r.kind}>
-        {t(`history.kind.${r.kind!}`)}
-      </span>
-      <span className={cn(column, "w-3.75")}>
-        {r.alone && (
-          <span title={t("history.aloneHint")}>
-            <Bot aria-hidden="true" className="size-3.5" />
-            <span className="sr-only">{t("history.aloneHint")}</span>
-          </span>
-        )}
-      </span>
-      <span className={cn(column, "min-w-21")}>
-        <Rounds n={r.rounds} />
-      </span>
-      <span className={cn(column, "min-w-19")}>
-        <Lines added={r.additions || 0} taken={r.deletions || 0} />
-      </span>
-      <span className={cn(column, "min-w-18")}>{!!r.worked && <span title={t("board.took")}>{took(r.worked)}</span>}</span>
-      <span className={cn(column, "min-w-16.5")} data-cost="">
-        {r.cost_usd !== undefined && <span title={t("history.cost")}>{usd(r.cost_usd)}</span>}
-      </span>
-      <span className="grid w-4">
-        <Mark frame={frame} name={r.project} />
-      </span>
-    </span>
-  );
-}
-
-// heading goes over the rows of a day or of a repository, and stays at the top while they go by, as those of the board.
-const heading =
-  "sticky top-0 z-10 flex min-h-8.25 flex-wrap items-center gap-x-2 border-app-line border-b bg-app-soft px-4.5 py-1 font-semibold text-app phone:min-h-app-touch phone:px-4 phone:text-app-touch";
-
-function Head({ head: d }: { head: HistoryHead }) {
-  const says = [d.works && tn("history.works", d.works), d.alone && tn("history.alone", d.alone), d.failed && tn("history.failed", d.failed)].filter(Boolean).join(" · ");
-  return (
-    <span className="font-normal text-app-mut">
-      {says}
-      {d.cost_usd !== undefined && (
-        <>
-          {says && " · "}
-          <span title={t("history.cost")}>{usd(d.cost_usd)}</span>
-        </>
-      )}
-    </span>
-  );
-}
-
 const None = ({ says }: { says: string }) => (
-  <p className="border-app-line border-b px-4.5 py-3 text-app-mut phone:px-4" data-none="" role="status">
+  <p className="px-3 py-3 text-app-mut" data-none="" role="status">
     {says}
   </p>
 );
 
-// Day is one before the one chosen. Its heading chooses it.
-function Day({ day: d, today, frame }: { day: HistoryDay; today: string; frame: FrameData }) {
+const Nothing = ({ children, hint }: { children: string; hint?: string }) => (
+  <div className="mx-3 mt-6 rounded-app-main border border-app-line2 border-dashed px-4 py-8 text-center text-app-mut" data-empty="">
+    <p>{children}</p>
+    {hint && <p className="mt-1 text-app-md">{hint}</p>}
+  </div>
+);
+
+// Cost is an estimate, and says of how many works it is not known.
+function Cost({ of: { cost_usd, unpriced } }: { of: { cost_usd?: number; unpriced: number } }) {
+  if (cost_usd === undefined && !unpriced) return null;
   return (
-    <section data-day={d.day}>
-      <h2 className={cn(heading, "p-0 phone:p-0")}>
-        <button
-          className={cn(
-            "flex min-h-8.25 w-full cursor-pointer flex-wrap items-center gap-x-2 px-4.5 text-start hover:bg-app-hov phone:min-h-app-touch phone:px-4 phone:py-1",
-            focus,
-            "focus-visible:-outline-offset-2",
+    <span data-cost="" title={t("history.cost")}>
+      {cost_usd === undefined ? t("history.sum.unpricedAll") : [usd(cost_usd), !!unpriced && tn("history.sum.unpriced", unpriced)].filter(Boolean).join(", ")}
+    </span>
+  );
+}
+
+// Lead is what the page is about: what is new to the user, or the day they chose, with what it adds up to.
+function Lead({ title, sum, day }: { title: string; sum?: Sum; day?: string }) {
+  return (
+    <header className={cn("px-3 pt-5 pb-1.5 phone:pt-3.5", rise)} data-lead={day ?? "new"} key={day}>
+      <h2 className="font-semibold text-app-xl">{title}</h2>
+      {!!sum?.works && (
+        <p className="mt-1 flex flex-wrap items-center gap-x-4.5 gap-y-1 text-app-md text-app-mut" data-sum="">
+          {kindsOf(sum).map(([kind, says]) => (
+            <span className="inline-flex items-center gap-1.5" key={kind}>
+              <StateIcon standing={standingOfKind(kind)} />
+              {says}
+            </span>
+          ))}
+          {sum.failed > 0 ? (
+            <span className="inline-flex items-center gap-1.5">
+              <StateIcon standing={standingOfKind("failed")} />
+              <Failed n={sum.failed} />
+            </span>
+          ) : (
+            <span>{t("history.sum.fine")}</span>
           )}
-          data-choose={d.day}
-          onClick={() => chooseDay(d.day)}
+          {sum.alone > 0 && <span title={t("history.aloneHint")}>{tn("history.alone", sum.alone)}</span>}
+          <Cost of={sum} />
+        </p>
+      )}
+    </header>
+  );
+}
+
+// headOf is what a day adds up to: whole, as kamar says it, or only what is left of it here.
+function headOf({ day, rows, part }: Section, narrowed: boolean): HistoryHead {
+  if (day && !part && !narrowed) return day;
+  const { works, alone, failed } = sumOf(rows);
+  return { day: day!.day, works, alone, failed };
+}
+
+// Day is one that is not what the page is about. Its heading chooses it.
+function Day({ section, today }: { section: Section; today: string }) {
+  const address = useAddress();
+  const { filter } = filterOf(address);
+  const head = headOf(section, isNarrowed(address));
+  const [name, date] = dayWords(head.day, today);
+  return (
+    <section className="pt-5" data-day={head.day}>
+      <h2>
+        <button
+          className={cn("flex w-full cursor-pointer flex-wrap items-baseline gap-x-2 rounded-app-row px-3 py-1.5 text-start text-app-md text-app-mut hover:bg-app-hov", focus)}
+          data-choose={head.day}
+          onClick={() => chooseDay(head.day)}
           title={t("history.choose")}
           type="button"
         >
-          {dayName(d.day, today)}
-          <Head head={d} />
+          <span className="font-semibold text-app-fg text-app-lg">{name}</span>
+          {date}
+          <span className="ms-auto flex gap-1.5 tabular-nums phone:ms-0 phone:w-full" data-head="">
+            {head.works > 0 && tn("history.works", head.works)}
+            {head.cost_usd !== undefined && (
+              <>
+                {head.works > 0 && <span>·</span>}
+                <span title={t("history.cost")}>{usd(head.cost_usd)}</span>
+              </>
+            )}
+            {head.failed > 0 && !filter && (
+              <>
+                <span>·</span>
+                <Failed n={head.failed} />
+              </>
+            )}
+          </span>
         </button>
       </h2>
-      {d.rows.map((r) => (
-        <Row day={d.day} frame={frame} key={r.key} row={r} />
-      ))}
+      <Rows section={section} today={today} />
     </section>
   );
 }
 
-interface ChosenProps {
-  head: HistoryHead;
-  // rows are what ended that day, or nothing while it comes.
-  rows?: HistoryRow[];
-  strips: HistoryStrip[];
-  today: string;
-  frame: FrameData;
-  // none is what it says when nothing did.
-  none: string;
-}
-
-// Chosen is the day the page shows first: what it adds up to, its drawing and its rows.
-function Chosen({ head: d, rows, strips, today, frame, none }: ChosenProps) {
-  return (
-    <section data-chosen="" data-day={d.day}>
-      <div className={cn("border-app-line border-b px-4.5 pt-4.5 pb-4 phone:px-4", rise)} key={d.day}>
-        <h2 className="text-app-title">{dayName(d.day, today)}</h2>
-        <Figures head={d} />
-        {strips.length > 0 && <Drawing day={d.day} frame={frame} strips={strips} today={today} />}
-      </div>
-      {rows?.map((r) => (
-        <Row day={d.day} frame={frame} key={r.key} row={r} />
-      ))}
-      {rows && !rows.length && none && <None says={none} />}
-    </section>
-  );
-}
-
-// go changes the filter and keeps the day chosen, whose drawing it dims. What waits for a release has none.
+// go changes the filter and keeps the day chosen. What waits for a release is not by day.
 function go(filter: Filter) {
   navigate(historyAddress(filter, { day: filter.filter === "to_release" ? undefined : query("day"), work: query("work"), on: query("on") }), true);
 }
 
-function Filters({ counts, filter }: { counts: NonNullable<History["counts"]>; filter: Filter }) {
+function Filters({ counts, className }: { counts: NonNullable<History["counts"]>; className?: string }) {
+  const filter = filterOf(useAddress());
   const shown = filters.filter((f) => counts[f] > 0 || filter.filter === f);
+  const room = useRef<HTMLDivElement>(null);
+  // The one pressed is in sight where not all fit.
+  useLayoutEffect(() => {
+    const on = room.current?.querySelector("[aria-pressed=true]");
+    if (!on) return;
+    const [all, its] = [room.current!.getBoundingClientRect(), on.getBoundingClientRect()];
+    if (its.left < all.left || its.right > all.right - 24) room.current!.scrollLeft += its.left - all.left - (all.width - its.width) / 2;
+  }, [filter.filter]);
   if (!shown.length) return null;
   return (
-    <div className="mt-3 shrink-0 overflow-x-auto border-app-line first:mt-1.5 border-b px-2.25 pb-1.5 phone:px-1 [scrollbar-width:none]">
-      <div aria-label={t("history.filters")} className="flex w-max gap-px" role="group">
+    <div className={cn("overflow-x-auto [mask-image:linear-gradient(to_right,#000_calc(100%-20px),transparent)] [scrollbar-width:none]", className)} ref={room}>
+      <div aria-label={t("history.filters")} className="flex w-max gap-0.5 pe-5" role="group">
         {([undefined, ...shown] as const).map((f) => (
           <button
             aria-pressed={filter.filter === f}
-            className={cn(
-              "flex h-6.75 cursor-pointer items-center gap-1.75 whitespace-nowrap rounded-app-row px-2.25 font-medium text-app-mut hover:text-app-fg aria-pressed:bg-app-sel aria-pressed:text-app-fg phone:h-app-touch phone:px-3 phone:text-app-touch",
-              focus,
-              "focus-visible:-outline-offset-2",
-            )}
+            className={cn("group flex h-7 cursor-pointer items-center rounded-app-row phone:h-app-touch", focus, "focus-visible:-outline-offset-2")}
             data-history-filter={f || "all"}
             key={f || "all"}
             onClick={() => go({ ...filter, filter: f })}
             type="button"
           >
-            {t(f ? `history.filter.${f}` : "history.all")}
-            {f && <span className="text-app-sm tabular-nums">{counts[f]}</span>}
+            <span className="flex h-7 items-center gap-1.5 whitespace-nowrap rounded-app-row px-2.5 text-app-md text-app-mut group-hover:bg-app-hov group-hover:text-app-fg group-aria-pressed:bg-app-sel group-aria-pressed:font-medium group-aria-pressed:text-app-fg phone:h-9 phone:px-3">
+              {t(f ? `history.filter.${f}` : "history.all")}
+              {f && <span className="font-normal text-app-mut text-app-sm tabular-nums">{counts[f]}</span>}
+            </span>
           </button>
         ))}
       </div>
@@ -370,32 +196,32 @@ function checkTodo(repo: string, { item, what }: HistoryRelease["todo"][number])
   });
 }
 
-// hourOf is the hour of something of today, with its day when it is of another.
-export function hourOf(at: string) {
-  const d = new Date(at);
-  return (d.toDateString() === new Date().toDateString() ? hour : dayAndHour).format(d);
-}
-
 // Release is what waits for the next version of a repository: its pull requests and what is left to do for it.
-function Release({ release: r, frame }: { release: HistoryRelease; frame: FrameData }) {
+function Release({ release: r, today }: { release: HistoryRelease; today: string }) {
+  const n = r.rows.reduce((all, x) => all + (x.pulls?.length ?? 1), 0);
   return (
-    <section data-release={r.repo}>
-      <h2 className={heading}>
-        <Mark frame={frame} name={r.project} />
-        {shortRepo(r.repo)}
-        <span className="font-normal text-app-mut">
-          {[t("history.latest", { name: r.after, when: ago(r.after_at) }), r.since && t("history.waitsSince", { when: hourOf(r.since) })].filter(Boolean).join(" · ")}
-        </span>
-      </h2>
-      {r.rows.map((x) => (
-        <Row frame={frame} key={x.key} row={x} />
-      ))}
+    <section className="pb-2" data-release={r.repo}>
+      <Band
+        end={r.since && waitsFrom(r.since, n, today)}
+        name={shortRepo(r.repo)}
+        project={r.project}
+        says={
+          <time dateTime={r.after_at} title={r.after_at && dayName(r.after_at.slice(0, 10), today)}>
+            {t("history.after", { name: r.after })}
+          </time>
+        }
+      />
+      <div className="pt-1">
+        {r.rows.map((x) => (
+          <Row dated={today} key={x.key} row={x} two />
+        ))}
+      </div>
       {r.todo.length > 0 && (
         <>
-          <h3 className="px-4.5 pt-3.5 pb-1.5 font-semibold text-app-sm phone:px-4 phone:text-app-touch">{t("history.todo")}</h3>
-          <ul className="mb-4 border-app-line/60 border-t">
+          <h3 className="px-3 pt-3 pb-1 font-semibold text-app-md">{t("history.todo")}</h3>
+          <ul>
             {r.todo.map((x) => (
-              <li className="flex min-h-8.5 items-start gap-2.5 border-app-line/60 border-b px-4.5 py-1.75 phone:min-h-app-touch phone:items-center phone:px-4" key={x.item}>
+              <li className="flex min-h-app-row items-start gap-2.5 px-3 py-1.5 phone:min-h-app-touch phone:items-center" key={x.item}>
                 <button
                   aria-label={t("history.todoDone", { what: x.what })}
                   className={cn("group -m-1 grid shrink-0 cursor-pointer place-items-center p-1 phone:-my-2 phone:size-app-touch phone:-ms-3 phone:-me-2.5", focus)}
@@ -417,32 +243,43 @@ function Release({ release: r, frame }: { release: HistoryRelease; frame: FrameD
   );
 }
 
-const Nothing = ({ children, hint }: { children: string; hint?: string }) => (
-  <div className="mx-4.5 mt-6 rounded-app-card border border-app-line2 border-dashed px-4 py-8 text-center text-app-mut phone:mx-4" data-empty="">
-    <p>{children}</p>
-    {hint && <p className="mt-1 text-app-sm">{hint}</p>}
-  </div>
+// Seen parts what is new to the user from what was there the last time.
+const Seen = () => (
+  <p className="flex items-center gap-3 px-3 pt-5.5 text-app-mut text-app-sm before:h-px before:flex-1 before:bg-app-line after:h-px after:flex-1 after:bg-app-line" data-seen="">
+    {t("history.seen")}
+  </p>
 );
 
-// HistoryPage is the bars, the day chosen and those before it, or what waits for a release, by repository: drawn whole from
-// one answer.
+const Loading = () => (
+  <p className="px-3 py-3 text-app-mut" role="status">
+    {t("prs.loading")}
+  </p>
+);
+
+const reposOf = (frame: FrameData, project: string) => frame.projects.filter((p) => !project || p.name === project).flatMap((p) => p.repos);
+
+// HistoryPage is what ended since the user was last here and the days before, the day they chose, or what waits for a
+// release by repository: drawn whole from one answer.
 export function HistoryPage({ data, frame }: { data: History; frame: FrameData }) {
   const project = useStored(projectKey);
   const address = useAddress();
+  const phone = usePhone();
+  const work = useQuery("work");
   const filter = filterOf(address);
   const { filtering, went } = useView();
-  const { of, days, more, bringing, reached, chosen, one, drawn } = useDays(data, address, project);
+  const shown = useDays(data, address, project);
+  const { of, days, more, bringing, reached, chosen } = shown;
+  const since = useSince();
+  useSeen();
   const day = dayIn(data, address);
   // asked is the day as the address says it: the one shown also changes by itself, at midnight, and that moves nothing.
   const asked = dayOf(address);
   const page = useRef<HTMLDivElement>(null);
-  const scrolled = useHold(page, data.releases ?? days, `${of} ${asked}`);
-  const bars = data.bars ?? [];
+  const scrolled = useHold(page, data.releases ?? shown.sections, `${of} ${asked}`);
   const today = todayOf(data);
   // What waits for a release goes by repository: a day pressed is gone to by the first that merged in it.
-  const waited = day && data.releases?.flatMap((r) => r.rows).find((r) => r.day === day);
-  const work = useQuery("work");
-  const narrowed = !!filter.filter || !!filter.q || !!filter.repo;
+  const waited = day && data.releases?.flatMap((r) => r.rows).find((r) => [r, ...(r.pulls ?? [])].some((x) => x.day === day));
+  const narrowed = isNarrowed(address);
 
   // It goes to what waits once it is here, and only once: neither what comes later nor what opens beside it moves the page.
   // Another day chosen is seen from its top, if that had gone by.
@@ -453,90 +290,168 @@ export function HistoryPage({ data, frame }: { data: History; frame: FrameData }
     const el = page.current!;
     if (data.releases) {
       if (waited && (went !== was.went || (asked !== was.asked && !work))) el.querySelector(`[data-row="${waited.key}"]`)?.scrollIntoView?.({ block: "center" });
-    } else if ((asked !== was.asked || went !== was.went) && (el.querySelector("[data-chosen]")?.getBoundingClientRect().top ?? 0) < el.getBoundingClientRect().top)
-      el.scrollTop = 0;
+    } else if (asked !== was.asked || went !== was.went) el.scrollTop = 0;
   }, [asked, went, work, waited, data.releases]);
 
-  const brought = days.find((d) => d.day === chosen) ?? one;
-  const barred = bars.find((b) => b.day === chosen);
-  const strips = drawn[chosen] ?? [];
-  // A day before the bars with nothing among those brought is asked for alone.
-  const here = reached && (brought || barred || !bars.length);
-  const empty = !days.length && !more;
-  const shown = !empty || !!day || !!barred?.works || strips.length > 0;
-  const none = empty && !day ? "" : t(narrowed ? "history.noneDayFilter" : strips.length ? "history.noneEnded" : "history.noneDay");
-  // later is the last day after the one chosen in which the filter finds something: it is not in the page.
-  const later = narrowed && reached ? days.find((d) => d.day > chosen && d.rows.length > 0)?.day : undefined;
-  const repos = frame.projects.filter((p) => !project || p.name === project).flatMap((p) => p.repos);
+  const props = { data, project, chosen: data.releases ? day || today : chosen, today };
+  const repos = reposOf(frame, project);
   return (
-    <div
-      // relative: what only a screen reader reads is out of the flow, and would make the frame around scroll too.
-      className="@container relative flex min-h-0 flex-1 flex-col overflow-y-auto pb-10 text-app [overflow-anchor:none]"
-      data-history=""
-      onScroll={scrolled}
-      ref={page}
-    >
-      {(filtering || filter.q || filter.repo) && (
-        <FilterRow go={(q) => go({ ...filter, q })} label={t("history.words")} on={!!filter.q || !!filter.repo} q={filter.q}>
-          <Pick all={t("prs.allRepos")} go={(repo) => go({ ...filter, repo })} label={t("prs.repo")} of={repos} value={filter.repo} />
-        </FilterRow>
-      )}
-      <div>
-        {bars.some((b) => b.works > 0) && <Bars bars={bars} day={data.releases ? day : chosen} />}
-        {data.counts && <Filters counts={data.counts} filter={filter} />}
-        {data.releases ? (
+    <div className="@container/page flex min-h-0 flex-1">
+      <div
+        // relative: what only a screen reader reads is out of the flow, and would make the frame around scroll too.
+        className="@container relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto px-2 pb-10 text-app phone:px-1 [overflow-anchor:none]"
+        data-history=""
+        onScroll={scrolled}
+        ref={page}
+      >
+        {phone && (
           <>
-            {day && !waited && <None says={t(narrowed ? "history.noneDayFilter" : "history.noneDay")} />}
-            {data.releases.map((r) => (
-              <Release frame={frame} key={r.repo} release={r} />
-            ))}
-            {!data.releases.length && <Nothing>{t(filter.q || filter.repo ? "history.none" : "history.toRelease.none")}</Nothing>}
-          </>
-        ) : (
-          <>
-            {later && (
-              <button
-                className={cn(
-                  "flex min-h-8.25 w-full cursor-pointer items-center gap-1.75 border-app-line border-b px-4.5 text-app-mut hover:text-app-fg phone:min-h-app-touch phone:px-4",
-                  focus,
-                  "focus-visible:-outline-offset-2",
-                )}
-                data-later={later}
-                onClick={() => chooseDay(later)}
-                type="button"
-              >
-                <ArrowUp className="size-3.5" />
-                {t("history.later", { day: dayName(later, today) })}
-              </button>
+            {(filtering || filter.q || filter.repo) && (
+              <div className="-mx-1">
+                <FilterRow go={(q) => go({ ...filter, q })} label={t("history.words")} on={!!filter.q || !!filter.repo} q={filter.q}>
+                  <Pick all={t("prs.allRepos")} go={(repo) => go({ ...filter, repo })} label={t("prs.repo")} of={repos} value={filter.repo} />
+                </FilterRow>
+              </div>
             )}
-            {shown && (
-              <Chosen
-                frame={frame}
-                head={brought ?? barred ?? { day: chosen, works: 0, alone: 0, failed: 0 }}
-                none={none}
-                rows={here ? (brought?.rows ?? []) : undefined}
-                strips={strips}
-                today={today}
-              />
-            )}
-            {reached && !here && (
-              <p className="px-4.5 py-3 text-app-mut phone:px-4" role="status">
-                {t("prs.loading")}
-              </p>
-            )}
-            {reached && days.filter((d) => d.day < chosen).map((d) => <Day day={d} frame={frame} key={d.day} today={today} />)}
-            {empty && !day && (narrowed || project ? <Nothing>{t("history.none")}</Nothing> : <Nothing hint={t("history.emptyHint")}>{t("history.empty")}</Nothing>)}
-            {more && <Older asks={false} bringing={bringing} load={() => loadOlder(data, address, project)} n={days.length} />}
+            {data.counts && <Filters className="shrink-0 px-1" counts={data.counts} />}
           </>
         )}
+        {/* What opens beside takes the room of the days, and where they are over the list it would move it. */}
+        <Days {...props} button={!phone} className={phone ? undefined : cn("shrink-0 @min-[960px]/page:hidden", work && "hidden")} />
+        <div>
+          {data.releases ? (
+            <>
+              {day && !waited && <None says={t("history.noneDayFilter")} />}
+              {data.releases.map((r) => (
+                <Release key={r.repo} release={r} today={today} />
+              ))}
+              {!data.releases.length && <Nothing>{t(filter.q || filter.repo ? "history.none" : "history.toRelease.none")}</Nothing>}
+            </>
+          ) : day ? (
+            <Chosen data={data} day={day} narrowed={narrowed} shown={shown} today={today} />
+          ) : !days.length && !more ? (
+            narrowed || project ? (
+              <Nothing>{t("history.none")}</Nothing>
+            ) : (
+              <Nothing hint={t("history.emptyHint")}>{t("history.empty")}</Nothing>
+            )
+          ) : !reached ? (
+            <Loading />
+          ) : (
+            shown.sections.map((s) =>
+              s.where === "new" ? <News key={s.where} rest={shown.sections.length > 1} section={s} since={since} today={today} /> : <Day key={s.where} section={s} today={today} />,
+            )
+          )}
+          {!data.releases && more && <Older asks={false} bringing={bringing} load={() => loadOlder(data, address, project)} n={days.length} />}
+        </div>
       </div>
+      {!phone && <Rail {...props} className="hidden @min-[960px]/page:block" go={go} />}
     </div>
   );
 }
 
-// HistoryTop is the filter in the header, the same as that of the pull requests.
-export function HistoryTop() {
-  const { filtering } = useView();
+// News is what ended since the user was last at the history.
+function News({ section, since, rest, today }: { section: Section; since: number; rest: boolean; today: string }) {
+  const sum = useMemo(() => sumOf(section.rows), [section.rows]);
+  const says = sinceSays(since);
+  return (
+    <section data-chosen="" data-new="">
+      <Lead sum={sum} title={sum.works ? t("history.new", { what: tn("history.works", sum.works), since: says }) : t("history.new.none", { since: says })} />
+      <Rows first section={section} today={today} />
+      {since > 0 && rest && section.rows.length > 0 && <Seen />}
+    </section>
+  );
+}
+
+interface ChosenProps {
+  data: History;
+  shown: ReturnType<typeof useDays>;
+  day: string;
+  today: string;
+  narrowed: boolean;
+}
+
+// Chosen is the day the user chose, and those before it.
+function Chosen({ data, shown: { days, one, sections, reached }, day, today, narrowed }: ChosenProps) {
+  const own = days.find((d) => d.day === day) ?? one;
+  const recent = data.recent ?? [];
+  const head = own ?? recent.find((d) => d.day === day);
+  // A day before the last two weeks with nothing among those brought is asked for alone.
+  const here = reached && (head || !recent.length);
+  const rows: HistoryRow[] = own?.rows ?? [];
+  const sum = { ...sumOf(rows), ...(!narrowed && head && { cost_usd: head.cost_usd, unpriced: head.unpriced ?? 0 }) };
+  return (
+    <>
+      <button
+        className={cn(
+          "flex h-app-row w-full cursor-pointer items-center gap-2.5 rounded-app-row px-3 text-app-md text-app-mut hover:bg-app-hov hover:text-app-fg not-phone:mt-2 phone:h-app-touch",
+          focus,
+        )}
+        data-latest=""
+        onClick={() => chooseDay("")}
+        type="button"
+      >
+        <ArrowUp className="mx-px size-3.5" />
+        {t("history.back")}
+      </button>
+      <section data-chosen="" data-day={day}>
+        <Lead day={day} sum={sum} title={dayName(day, today)} />
+        {here && <Rows first section={{ where: day, rows }} today={today} />}
+        {here && !rows.length && <None says={t(narrowed ? "history.noneDayFilter" : "history.noneDay")} />}
+        {!here && <Loading />}
+      </section>
+      {reached && sections.filter((s) => s.where < day).map((s) => <Day key={s.where} section={s} today={today} />)}
+    </>
+  );
+}
+
+// HistoryTop is what the history shows, and how to look for something in it. On a phone the header has room for two buttons.
+export function HistoryTop({ data, frame }: { data: History; frame: FrameData }) {
+  const repos = reposOf(frame, useStored(projectKey));
+  const { filtering, month } = useView();
+  const phone = usePhone();
   const filter = filterOf(useAddress());
-  return <FilterTop clear={() => go({ filter: filter.filter })} on={!!filter.q || !!filter.repo} open={filtering} show={showFilter} />;
+  if (phone)
+    return (
+      <>
+        <FilterTop clear={() => go({ filter: filter.filter })} on={!!filter.q || !!filter.repo} open={filtering} show={showFilter} />
+        <button
+          aria-label={t("history.month")}
+          aria-pressed={month}
+          className={cn(touchButton, focus, "aria-pressed:bg-app-sel aria-pressed:text-app-fg")}
+          data-month-button=""
+          onClick={() => showMonth(!month)}
+          type="button"
+        >
+          <CalendarDays />
+        </button>
+      </>
+    );
+  return (
+    <>
+      {data.counts && <Filters className="ms-3 min-w-0" counts={data.counts} />}
+      <span className="flex-1" />
+      <div className="flex min-w-0 shrink-0 items-center gap-1.5" data-filter="" role="search">
+        {(repos.length > 1 || filter.repo) && (
+          <Pick
+            all={t("prs.repo")}
+            className="h-app-row max-w-40 min-w-0 cursor-pointer field-sizing-content rounded-app-row px-2 text-app-md text-app-mut hover:bg-app-hov hover:text-app-fg data-on:bg-app-sel data-on:text-app-fg"
+            go={(repo) => go({ ...filter, repo })}
+            label={t("prs.repo")}
+            of={repos}
+            value={filter.repo}
+          />
+        )}
+        <label className="flex h-app-row w-60 min-w-0 items-center gap-2 max-[1400px]:w-42 rounded-app-row bg-app-soft px-2.5 text-app-mut focus-within:outline-2 focus-within:outline-app-blue">
+          <SearchIcon className="size-3.75 shrink-0" />
+          <Words
+            className="w-full min-w-0 bg-transparent text-app-fg text-app-md outline-none placeholder:text-app-mut"
+            go={(q) => go({ ...filter, q })}
+            label={t("history.words")}
+            q={filter.q}
+          />
+        </label>
+      </div>
+    </>
+  );
 }

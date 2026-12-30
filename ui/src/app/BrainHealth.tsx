@@ -5,7 +5,6 @@ import { act } from "~/data/act";
 import { api, seldom, useData } from "~/data/api";
 import { healthAsks, isHealth, skillAsks, type BrainHealth, type FixedNote } from "~/data/brainHealth";
 import { brainAddress, brainHome, kindOf, noteWork } from "~/data/brainPage";
-import type { FrameData } from "~/data/frame";
 import type { LibrarianRun } from "~/data/work";
 import { t } from "~/i18n";
 import { projectKey, useStored } from "~/lib/stored";
@@ -41,7 +40,7 @@ const small = "h-7 shrink-0 px-2.5 text-app-sm phone:h-app-touch";
 function Texts({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <span className="min-w-0 flex-1">
-      <span className="block truncate font-medium phone:line-clamp-2 phone:whitespace-normal phone:text-app-touch" data-title="">
+      <span className="block truncate font-medium phone:line-clamp-2 phone:whitespace-normal" data-title="">
         {title}
       </span>
       {children && <span className="block wrap-anywhere text-app-mut text-app-sm">{children}</span>}
@@ -50,7 +49,7 @@ function Texts({ title, children }: { title: string; children?: ReactNode }) {
 }
 
 const Nothing = ({ children }: { children: string }) => (
-  <p className="rounded-app-card border border-app-line2 border-dashed px-4 py-5 text-center text-app-mut" data-none="">
+  <p className="rounded-app-main border border-app-line2 border-dashed px-4 py-5 text-center text-app-mut" data-none="">
     {children}
   </p>
 );
@@ -70,7 +69,7 @@ function Sound({ data: h }: { data: BrainHealth }) {
     >
       <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-baseline gap-x-2">
-          <span className="whitespace-nowrap font-semibold text-[25px] leading-[1.2] tracking-[-0.03em] tabular-nums" data-value="">
+          <span className="whitespace-nowrap font-semibold text-app-2xl leading-[1.2] tracking-[-0.03em] tabular-nums" data-value="">
             {h.notes ? t("knows.health.of", { n: h.at ? h.sound : "–", of: h.notes }) : "–"}
           </span>
           <span className="text-app-fg2">{h.notes ? t("knows.health.sound") : t("knows.empty")}</span>
@@ -97,7 +96,7 @@ function Sound({ data: h }: { data: BrainHealth }) {
   );
 }
 
-function Fixed({ note: n, frame }: { note: FixedNote; frame: FrameData }) {
+function Fixed({ note: n }: { note: FixedNote }) {
   const open = useQuery("work") === noteWork(n.path);
   const { icon: Icon, color } = n.kind ? kindLook[kindOf(n.kind)] : { icon: CircleCheck, color: "text-app-mut" };
   return (
@@ -105,7 +104,7 @@ function Fixed({ note: n, frame }: { note: FixedNote; frame: FrameData }) {
       <Icon aria-hidden="true" className={cn("size-3.5 shrink-0 phone:mt-1", color)} />
       <Texts title={n.title}>{n.was.map((w) => `${w.ref}: ${findingText(w.message)}`).join(" · ")}</Texts>
       <span className="flex shrink-0 items-center gap-2.5 phone:mt-0.5">
-        <Whose frame={frame} of={n} />
+        <Whose of={n} />
         <time className="text-app-mut text-app-sm tabular-nums @max-[480px]:hidden" dateTime={n.at}>
           {ago(n.at)}
         </time>
@@ -145,7 +144,7 @@ function Librarian({ data: { librarian: l, idle_weeks: weeks, off } }: { data: B
     <section data-librarian="">
       <div className="mt-7 mb-2.25 flex items-start gap-3 @max-[480px]:flex-col @max-[480px]:items-stretch @max-[480px]:gap-2">
         <div className="min-w-0 flex-1">
-          <h2 className="font-semibold phone:text-app-touch">{t("knows.health.librarian")}</h2>
+          <h2 className="font-semibold">{t("knows.health.librarian")}</h2>
           <p className="text-app-mut text-app-sm">{t("knows.health.librarianDoes", { weeks })}</p>
           <p className="text-app-mut text-app-sm" data-when="" role="status">
             {l.working ? (
@@ -248,7 +247,7 @@ function Skills({ data }: { data: BrainHealth }) {
 
 // BrainHealthPage is how the brain stands and how kamar keeps it in order, drawn whole from one answer. It is of all of the
 // brain, whatever project the bar has.
-export function BrainHealthPage({ data, frame }: { data: BrainHealth; frame: FrameData }) {
+export function BrainHealthPage({ data }: { data: BrainHealth }) {
   const project = useStored(projectKey);
   return (
     <div
@@ -268,7 +267,7 @@ export function BrainHealthPage({ data, frame }: { data: BrainHealth; frame: Fra
           <ChevronLeft aria-hidden="true" />
           {t("knows.health.back")}
         </a>
-        <h2 className="mt-1 mb-2.25 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 font-semibold phone:text-app-touch">
+        <h2 className="mt-1 mb-2.25 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 font-semibold">
           {t("knows.how.link")}
           {project && <span className="font-normal text-app-mut">{t("knows.health.all")}</span>}
         </h2>
@@ -281,7 +280,7 @@ export function BrainHealthPage({ data, frame }: { data: BrainHealth; frame: Fra
           {data.fixed.length ? (
             <div className={box}>
               {data.fixed.map((n) => (
-                <Fixed frame={frame} key={n.path} note={n} />
+                <Fixed key={n.path} note={n} />
               ))}
             </div>
           ) : (

@@ -70,7 +70,7 @@ function When({ row: r }: { row: PrRow }) {
 
 // iconOf is the pull request as it stands: open, a draft kamar or somebody is still at, merged or closed.
 function iconOf(r: PrRow, group: PrGroup): [LucideIcon, string] {
-  if (r.state === "merged") return [GitMerge, "text-app-violet"];
+  if (r.state === "merged") return [GitMerge, "text-app-done"];
   if (r.state === "closed") return [GitPullRequestClosed, "text-app-red"];
   if (group === "working" || (group !== "yours" && r.state === "draft")) return [GitPullRequestDraft, "text-app-mut"];
   return r.stopped ? [GitPullRequest, "text-app-red"] : [GitPullRequest, "text-app-green"];
@@ -82,14 +82,13 @@ const narrow = "not-phone:@max-[600px]:hidden";
 function Row({ row: r, group, frame, open }: { row: PrRow; group: PrGroup; frame: FrameData; open: boolean }) {
   const address = useAddress();
   const phone = usePhone();
-  const at = frame.projects.findIndex((p) => p.name === r.project);
   const red = r.red || (r.checks && r.checks.passed < r.checks.of);
   const Check = red ? CircleX : CircleCheck;
   const [Icon, color] = iconOf(r, group);
   const small = "inline-flex shrink-0 items-center gap-1 tabular-nums [&_svg]:size-3.25";
   const mark = r.project && (
     <span className="shrink-0" title={r.project}>
-      <ProjectMark at={Math.max(0, at)} name={r.project} />
+      <ProjectMark name={r.project} />
       <span className="sr-only">{r.project}</span>
     </span>
   );
@@ -138,11 +137,11 @@ function Row({ row: r, group, frame, open }: { row: PrRow; group: PrGroup; frame
       <Icon aria-hidden="true" className={cn("size-3.5 shrink-0 phone:mt-1", color)} />
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-1.75 phone:items-start">
-          <span className="truncate font-medium phone:line-clamp-2 phone:whitespace-normal phone:text-app-touch" data-title="">
+          <span className="truncate font-medium phone:line-clamp-2 phone:whitespace-normal" data-title="">
             {unmarked(r.title)}
           </span>
           {r.state === "draft" && group === "others" && (
-            <span className="shrink-0 rounded-app-badge border border-app-line px-1.25 text-app-2xs text-app-mut leading-4 phone:mt-0.75">{t("prs.draft")}</span>
+            <span className="shrink-0 rounded-app-badge border border-app-line px-1.25 text-app-sm text-app-mut leading-4 phone:mt-0.75">{t("prs.draft")}</span>
           )}
         </span>
         <span className="flex min-w-0 items-center gap-2 text-app-mut text-app-sm phone:mt-0.5">
@@ -178,7 +177,7 @@ function Row({ row: r, group, frame, open }: { row: PrRow; group: PrGroup; frame
 
 function Header({ icon: Icon, color, title, n, note, children }: { icon?: LucideIcon; color?: string; title: string; n?: number; note?: string; children?: ReactNode }) {
   return (
-    <h2 className="sticky top-0 z-10 flex h-8.5 items-center gap-2.5 border-app-line border-b bg-app-soft px-4.5 font-semibold phone:h-9.5 phone:px-4 phone:text-app-touch">
+    <h2 className="sticky top-0 z-10 flex h-8.5 items-center gap-2.5 border-app-line border-b bg-app-band px-4.5 font-semibold phone:h-9.5 phone:px-4">
       {Icon && <Icon aria-hidden="true" className={cn("size-3.5 shrink-0", color)} />}
       <span className="truncate">{title}</span>
       {!!n && <span className="font-normal text-app-mut text-app-sm tabular-nums">{n}</span>}
@@ -227,7 +226,7 @@ export function PrsPage({ data: all, frame }: { data: Prs; frame: FrameData }) {
     <div className="@container flex min-h-0 flex-1 flex-col overflow-y-auto text-app" data-prs="">
       {(filtering || filtered) && <PrsFilter data={all} filter={filter} />}
       {!data.yours.length && !filtered && (
-        <p className="mx-4.5 my-4 rounded-app-card border border-app-line2 border-dashed px-4 py-8 text-center text-app-mut phone:mx-4" data-empty="">
+        <p className="mx-4.5 my-4 rounded-app-main border border-app-line2 border-dashed px-4 py-8 text-center text-app-mut phone:mx-4" data-empty="">
           {t(some ? "prs.none" : "prs.noneAtAll")}
         </p>
       )}
@@ -274,7 +273,7 @@ export function PrsPage({ data: all, frame }: { data: Prs; frame: FrameData }) {
       )}
       {data.merged.length > 0 && (
         <section data-group="merged">
-          <Header color="text-app-violet" icon={GitMerge} n={together ? data.recent : undefined} note={together ? t("prs.lately") : undefined} title={t("prs.merged")} />
+          <Header color="text-app-done" icon={GitMerge} n={together ? data.recent : undefined} note={together ? t("prs.lately") : undefined} title={t("prs.merged")} />
           {days.map((d) => (
             <div data-day={d.says} key={d.says}>
               {d.says && <Header title={d.says} />}
