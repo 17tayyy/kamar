@@ -177,6 +177,77 @@ func TestOnlyTheIssuesThatWereNotCreatedAreTriedAgain(t *testing.T) {
 	}
 }
 
+func TestAnIssueMadeByHandOnceItFailedIsLinkedAndNotCreatedAgain(t *testing.T) {
+	s, _ := setup(t)
+	byHand := false
+	var asked []string
+	linearThat(t, func(title string, w http.ResponseWriter) bool {
+		asked = append(asked, title)
+		switch {
+		case !byHand:
+			w.Write([]byte(`{"errors":[{"message":"Query too complex"}]}`))
+			return false
+		case title == "look for Made by hand":
+			w.Write([]byte(`{"data":{"issues":{"nodes":[` + issueNamed(7, "Made by hand") + `]}}}`))
+			return false
+		}
+		return true
+	})
+	p := proposed(t, s, "Made by hand", "Not made")
+	got, err := s.Decide(context.Background(), p.ID, []int{1, 2}, false)
+	if err != nil || statesOf(got) != "failed failed" {
+		t.Fatalf("states %q, %v", statesOf(got), err)
+	}
+	byHand, asked = true, nil
+	if got, err = s.WaitAgain(p.ID, nil); err == nil {
+		got, err = s.CreateIssues(context.Background(), got)
+	}
+	if err != nil || statesOf(got) != "created created" {
+		t.Fatalf("after trying again: %q, %v", statesOf(got), err)
+	}
+	if it := got.Items[0]; it.Made.Ref != "OPS-7" || it.URL != "https://linear.example/OPS-7" || it.Outcome != "created OPS-7" {
+		t.Errorf("the one made by hand is kept as %+v, %+v", it, it.Made)
+	}
+	if all := strings.Join(asked, ", "); all != "look for Made by hand, look for Not made, Not made" {
+		t.Errorf("Linear was asked for: %s", all)
+	}
+}
+
+func TestAnIssueThatFailedStaysSoWhenItCannotBeLookedFor(t *testing.T) {
+	s, _ := setup(t)
+	up := false
+	created := linearThat(t, func(title string, w http.ResponseWriter) bool {
+		if !up && strings.HasPrefix(title, "look for ") {
+			cut(w)
+		} else if !up {
+			w.Write([]byte(`{"errors":[{"message":"no room"}]}`))
+		}
+		return up
+	})
+	p := proposed(t, s, "One")
+	again := func() store.Proposal {
+		t.Helper()
+		got, err := s.WaitAgain(p.ID, nil)
+		if err == nil {
+			got, err = s.CreateIssues(context.Background(), got)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if _, err := s.Decide(context.Background(), p.ID, []int{1}, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := again(); statesOf(got) != "failed" || got.Items[0].Made.Why != store.IssueUnreached || !strings.HasPrefix(got.Items[0].Outcome, "not created: ") {
+		t.Errorf("with Linear down it is %q: %+v", got.Items[0].Outcome, got.Items[0].Made)
+	}
+	up = true
+	if got := again(); statesOf(got) != "created" || len(created()) != 1 {
+		t.Errorf("once Linear is back: %q, created %v", statesOf(got), created())
+	}
+}
+
 func TestPressingTwiceCreatesEachIssueOnce(t *testing.T) {
 	s, _ := setup(t)
 	created := linearThat(t, func(string, http.ResponseWriter) bool { return true })

@@ -59,9 +59,10 @@ so, and after the server was off it runs once, not once for each time it missed.
 makes tasks that only read: no gates and no pull request, the reviewer judges the report, what the agent
 changed in the repository stays unpublished and the task says so, and the issues the report proposes wait in
 the inbox, each created only once you approve it: in Linear, in its team or else the repository's
-`linear.team`, or on GitHub, in the repository. Scheduled tasks live in kamar's database: the Automatic page,
-in the app; `kamar schedules` and `kamar schedule add|edit|on|off|run|show|rm` at a terminal; and the
-`*_schedule` tools of `kamar mcp`.
+`linear.team`, or on GitHub, in the repository. When you have kamar try again one it could not create in
+Linear, it looks there first for one of that title made since you approved it, and links it instead of making
+another. Scheduled tasks live in kamar's database: the Automatic page, in the app; `kamar schedules` and
+`kamar schedule add|edit|on|off|run|show|rm` at a terminal; and the `*_schedule` tools of `kamar mcp`.
 
 ## Guards
 

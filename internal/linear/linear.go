@@ -586,8 +586,9 @@ func (c Client) Titled(ctx context.Context, team, title string, since time.Time)
 	return issues, nil
 }
 
+// It asks for one team: Linear counts the labels once for each team asked for, 50 if it does not say, and refuses it.
 const teamLabelsQuery = `query($team: String!) {
-  teams(filter: {key: {eq: $team}}) { nodes { id labels(first: 250) { nodes { id name } } } }
+  teams(first: 1, filter: {key: {eq: $team}}) { nodes { id labels(first: 250) { nodes { id name } } } }
   issueLabels(first: 250, filter: {team: {null: true}}) { nodes { id name } }
 }`
 

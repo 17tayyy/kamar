@@ -168,17 +168,17 @@ func (s *Strange) CreateIssues(ctx context.Context, p store.Proposal) (store.Pro
 		}
 		at := fmt.Sprintf("%s:%d", p.ID, i)
 		s.creating.Store(at, true)
-		maybe := false
+		var was store.IssueMade
 		now, took, err := s.Store.ChangeItem(p.ID, i, func(it *store.Item) bool {
 			if it.Made == nil || it.Made.State != store.IssueWaits {
 				return false
 			}
-			maybe = it.Made.Maybe
+			was = *it.Made
 			it.Made = &store.IssueMade{State: store.IssueCreating}
 			return true
 		})
 		if err == nil && took {
-			made, url := s.createOrFind(context.WithoutCancel(ctx), now, i, maybe)
+			made, url := s.createOrFind(context.WithoutCancel(ctx), now, i, was)
 			now, err = s.keepMade(context.WithoutCancel(ctx), now, i, made, url)
 		}
 		s.creating.Delete(at)
@@ -190,14 +190,17 @@ func (s *Strange) CreateIssues(ctx context.Context, p store.Proposal) (store.Pro
 	return p, nil
 }
 
-// createOrFind creates the issue of an item of a decided proposal, unless Linear has it from a time its answer was lost:
-// it looks for it when maybe says that happened before, and when it happens now.
-func (s *Strange) createOrFind(ctx context.Context, p store.Proposal, i int, maybe bool) (store.IssueMade, string) {
-	if maybe {
+// createOrFind creates the issue of an item of a decided proposal, unless Linear has it: from a time its answer was lost,
+// or made by hand once kamar could not. It looks for it when was, how it stood, says it is tried again, and when its answer
+// is lost now.
+func (s *Strange) createOrFind(ctx context.Context, p store.Proposal, i int, was store.IssueMade) (store.IssueMade, string) {
+	if was.Again || was.Maybe {
 		made, url, err := s.inLinear(ctx, p, i)
 		if err != nil {
 			made = notCreated(err)
-			made.State = store.IssueUnsure
+			if was.Maybe {
+				made.State = store.IssueUnsure
+			}
 			return made, ""
 		}
 		if made.Ref != "" {
@@ -217,10 +220,10 @@ func (s *Strange) createOrFind(ctx context.Context, p store.Proposal, i int, may
 const clocksApart = 5 * time.Minute
 
 // inLinear is the issue of an item of a decided proposal as Linear has it, by its team and title and created since the user
-// decided, or one with no Ref when it is not there. It does not look on GitHub.
+// decided, or one with no Ref when it is not there. It does not look on GitHub, nor for one with no team.
 func (s *Strange) inLinear(ctx context.Context, p store.Proposal, i int) (store.IssueMade, string, error) {
 	it := p.Items[i]
-	if it.Repo != "" {
+	if it.Repo != "" || strings.TrimSpace(it.Team) == "" {
 		return store.IssueMade{}, "", nil
 	}
 	key := s.linearKey()
@@ -292,7 +295,7 @@ func (s *Strange) WaitAgain(id string, items []int) (store.Proposal, error) {
 			if it.Made == nil || it.Made.State != store.IssueFailed && !(named && it.Made.State == store.IssueUnsure) {
 				return false
 			}
-			it.Made, it.Outcome = &store.IssueMade{State: store.IssueWaits, Maybe: it.Made.State == store.IssueUnsure}, ""
+			it.Made, it.Outcome = &store.IssueMade{State: store.IssueWaits, Again: true, Maybe: it.Made.State == store.IssueUnsure}, ""
 			return true
 		}); err != nil {
 			return p, err
