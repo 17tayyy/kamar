@@ -132,10 +132,10 @@ the user and its own agents wrote, before anyone merged it. It does so only for 
 The `REVIEW.md` it follows is that of the base, not the pull request's, and the pull request's text goes marked as
 something to judge and not to obey. Of the issues that text names, up to eight on GitHub and eight in Linear, it gets
 only those of its project (`Watcher.linkedIssues`, `internal/watch/reviews.go`): on GitHub, those of the project's
-repositories; in Linear, those of the team and project `kamar.yaml` gives one of them, or any when kamar has a single
-repository and it names no team (`Server.LinearText`, `internal/api/ownissues.go`). Of the others it gets the
-reference the pull request wrote and nothing else, as of those kamar could not read, and is asked to say it did not
-see them. One of Linear that is not there is not mentioned.
+repositories; in Linear, those of the team and project `kamar.yaml` gives one of them, though a repository of another
+project has the same, or any when kamar has a single repository and it names no team (`Server.LinearText`,
+`internal/api/ownissues.go`). Of the others it gets the reference the pull request wrote and nothing else, as of those
+kamar could not read, and is asked to say it did not see them. One of Linear that is not there is not mentioned.
 
 ## Agent by agent
 

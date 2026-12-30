@@ -230,6 +230,9 @@ func TestTheTextOfAnIssueOfLinearIsGivenOnlyToItsProject(t *testing.T) {
 	shop := config.Repo{Source: listSource, Project: "Shop", Linear: config.LinearRepo{Team: "SHO"}}
 	engine := config.Repo{Source: "https://github.com/acme/engine.git", Project: "Engine", Linear: config.LinearRepo{Team: "PAY"}}
 	loose := config.Repo{Source: "https://github.com/acme/loose.git", Project: "Loose"}
+	// These two share their team with engine, which goes before them, and one is only for a project of that team.
+	till := config.Repo{Source: "https://github.com/acme/till.git", Project: "Till", Linear: config.LinearRepo{Team: "pay"}}
+	mobile := config.Repo{Source: "https://github.com/acme/mobile.git", Project: "Mobile", Linear: config.LinearRepo{Team: "PAY", Project: "Apps"}}
 	down := false
 	lin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		data, _ := io.ReadAll(r.Body)
@@ -238,6 +241,8 @@ func TestTheTextOfAnIssueOfLinearIsGivenOnlyToItsProject(t *testing.T) {
 			w.WriteHeader(http.StatusServiceUnavailable)
 		case strings.Contains(string(data), "PAY-1"):
 			fmt.Fprint(w, `{"data":{"issue":{"identifier":"PAY-1","title":"Pay in two","description":"In two parts.","team":{"key":"PAY"},"state":{"name":"Todo","type":"unstarted"}}}}`)
+		case strings.Contains(string(data), "PAY-2"):
+			fmt.Fprint(w, `{"data":{"issue":{"identifier":"PAY-2","title":"Pay by phone","description":"With a tap.","team":{"key":"PAY"},"project":{"name":"Apps"},"state":{"name":"Todo","type":"unstarted"}}}}`)
 		default:
 			fmt.Fprint(w, `{"errors":[{"message":"Entity not found: Issue"}]}`)
 		}
@@ -254,6 +259,9 @@ func TestTheTextOfAnIssueOfLinearIsGivenOnlyToItsProject(t *testing.T) {
 		"the only repository, of no team":         {project: "Loose", ref: "PAY-1", only: &loose, text: "PAY-1 Pay in two\n\nIn two parts."},
 		"of its project":                          {project: "Engine", ref: "PAY-1", text: "PAY-1 Pay in two\n\nIn two parts."},
 		"of another":                              {project: "Shop", ref: "PAY-1", fails: "not of the project"},
+		"of a team two projects share":            {project: "Till", ref: "PAY-1", text: "PAY-1 Pay in two\n\nIn two parts."},
+		"of a shared team, and its project there": {project: "Mobile", ref: "PAY-2", text: "PAY-2 Pay by phone\n\nWith a tap."},
+		"of a shared team, not of its project":    {project: "Mobile", ref: "PAY-1", fails: "not of the project"},
 		"no issue at all":                         {project: "Engine", ref: "UTF-8"},
 		"with Linear down":                        {project: "Engine", ref: "PAY-1", down: true, fails: "503"},
 		"without Linear, in a project of it":      {project: "Engine", ref: "PAY-1", off: true, fails: "connect Linear"},
@@ -261,7 +269,7 @@ func TestTheTextOfAnIssueOfLinearIsGivenOnlyToItsProject(t *testing.T) {
 	} {
 		down = c.down
 		if err := k.s.Config.Update(func(cfg *config.Config) error {
-			if cfg.Repos = []config.Repo{shop, engine, loose}; c.only != nil {
+			if cfg.Repos = []config.Repo{shop, engine, loose, till, mobile}; c.only != nil {
 				cfg.Repos = []config.Repo{*c.only}
 			}
 			return nil

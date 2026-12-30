@@ -20,6 +20,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/intake"
 	"github.com/17tayyy/kamar/internal/linear"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/repo"
@@ -878,8 +879,8 @@ func (s *Server) gitHubCard(ctx context.Context, ref string) (issueCard, error) 
 	return issueCard{}, fmt.Errorf("%s is not one of kamar's repositories", name)
 }
 
-// LinearText is the title and description of an issue of Linear that goes to a repository of the project of kamar's
-// called project. Both are empty when there is no such issue, and the error says why kamar does not give one there may be:
+// LinearText is the title and description of an issue of Linear that a repository of the project of kamar's called
+// project takes. Both are empty when there is no such issue, and the error says why kamar does not give one there may be:
 // Linear did not answer, or it is of another project.
 func (s *Server) LinearText(ctx context.Context, project, ref string) (string, error) {
 	repos := s.Config.Get().Repos
@@ -896,12 +897,11 @@ func (s *Server) LinearText(ctx context.Context, project, ref string) (string, e
 	case err != nil:
 		return "", err
 	}
-	rp := linearTaker(s.Config).RepoFor(i)
-	if rp == nil && len(repos) == 1 && repos[0].LinearTeam() == "" {
-		// As on the board, but for a repository that says whose issues are its own.
-		rp = &repos[0]
-	}
-	if rp == nil || rp.InProject() != project {
+	// Several projects may share a team: it is of each that has a repository to take it, and not only of the one its task
+	// would go to. The only repository there is takes any, as on the board, unless it says whose issues are its own.
+	if !slices.ContainsFunc(repos, func(rp config.Repo) bool {
+		return rp.InProject() == project && (intake.Takes(rp, i) || len(repos) == 1 && rp.LinearTeam() == "")
+	}) {
 		return "", fmt.Errorf("%s is not of the project %s", ref, project)
 	}
 	return i.Identifier + " " + i.Title + "\n\n" + i.Description, nil
