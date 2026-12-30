@@ -102,12 +102,15 @@ const evidenceURL = (task: string, round: number) => (name: string) => `/api/tas
 
 const kinds: Record<EvidenceFile["kind"], LucideIcon> = { image: Camera, video: Video, log: Terminal };
 
+// roundsOf are the rounds with something to say: their checks, their review or what their agents worked with.
+const roundsOf = (task: TaskView | undefined) => task?.rounds?.filter((r) => r.gates?.length || r.review || r.harness?.length) || [];
+
 // tabsOf are the tabs that have something, with how much.
 export function tabsOf({ task, pull, lines }: Work): { tab: Tab; n?: number }[] {
   const gates = last(task, (r) => r.gates?.length)?.gates?.length || 0;
   const proofs = last(task, (r) => r.proofs?.length)?.proofs?.length || 0;
   const left = proofs || last(task, (r) => r.evidence?.length)?.evidence?.length || 0;
-  const rounds = task?.rounds?.filter((r) => r.gates?.length || r.review).length || 0;
+  const rounds = roundsOf(task).length;
   const files = pull?.files_touched.length || 0;
   const all: { tab: Tab; n?: number; has: unknown }[] = [
     { tab: "summary", has: true },
@@ -931,7 +934,7 @@ function Missing({ names }: { names: string[] }) {
 }
 
 export function Rounds({ task }: { task: TaskView }) {
-  const rounds = (task.rounds || []).filter((r) => r.gates?.length || r.review || r.harness?.length);
+  const rounds = roundsOf(task);
   return (
     <div className="[&>section:first-child>h3]:mt-0">
       {rounds.toReversed().map((r) => {

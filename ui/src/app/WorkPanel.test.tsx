@@ -390,6 +390,17 @@ test("a round says what each of its agents worked with, and which MCP server its
   expect(reviewer).toBe("reviewer · sonnet · maxtools: Read, Bash · denied: none · MCP servers: none");
 });
 
+test("a task stopped in its first round, before its checks, says what its agent worked with", async () => {
+  const harness = [{ agent: "task", model: "opus", effort: "high", tools: ["default"], mcp: ["tracker"] }];
+  const cut = { ...round, gates: undefined, review: undefined, harness };
+  answers["/work/w3"] = { task: { ...works.w3.task, state: "cancelled", rounds: [cut] }, pull: works.w3.pull };
+  await open("/?work=w3");
+  expect($('[data-work-tab="rounds"]')!.textContent).toBe("Rounds1");
+  await click($('[data-work-tab="rounds"]'));
+  expect(panel()!.querySelector("section h3")!.textContent).toBe("Round 1without a review");
+  expect(panel()!.querySelector("[data-harness] summary")!.textContent).toBe("What its agents worked with · agent opus high");
+});
+
 test("a session says what kamar told the agent as kamar's, and what the user said as theirs", async () => {
   const told = "Kamar: the CI of your pull request #7 failed.";
   answers["/work/w3"] = { task: { ...works.w3.task, rounds: [round, { ...round, number: 2, kamar_said: told, user_said: "Mind the tests." }] } };
