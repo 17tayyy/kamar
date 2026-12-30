@@ -490,6 +490,23 @@ func TestAReviewerWorksInACopyOfTheWorktreeThatGoesAway(t *testing.T) {
 	}
 }
 
+// A setup may make a database with the name it is given: a task's reviews share one, instead of leaving one each.
+func TestTheReviewsOfATaskSetTheirCopiesUpWithOneName(t *testing.T) {
+	t.Parallel()
+	fk := newFake(t)
+	fk.set(t, "verdict-1", "major")
+	names := filepath.Join(t.TempDir(), "names")
+	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: source(t), Text: "Add work.txt",
+		Setup: `echo "$KAMAR_TASK" >> "` + names + `"`})
+	if err != nil || len(r.Rounds) != 2 || r.Rounds[1].Review == nil {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	got, _ := os.ReadFile(names)
+	if want := r.ID + "\n" + r.ID + "r\n" + r.ID + "r\n"; string(got) != want {
+		t.Errorf("the setups of the task and of its two reviews were named %q, want %q", got, want)
+	}
+}
+
 func TestAReviewWithoutAVerdictNeedsAHuman(t *testing.T) {
 	fk := newFake(t)
 	fk.set(t, "verdict-1", "none")

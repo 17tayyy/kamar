@@ -459,7 +459,7 @@ func TestTheReviewerTriesTheChangeInItsTurn(t *testing.T) {
 	<-trialSlot
 
 	fk.set(t, "verdict-4", asks)
-	fk.set(t, "verdict-5", `{"summary":"Tried it.","findings":[],"try":true}`)
+	fk.set(t, "verdict-5", `{"summary":"Tried it.","findings":[]}`)
 	v, err := review(t.Context(), 4, "Run the app")
 	if err != nil || !v.Approved() || v.Summary != "Tried it." {
 		t.Errorf("in its turn, the review = %+v, %v", v, err)
@@ -472,6 +472,13 @@ func TestTheReviewerTriesTheChangeInItsTurn(t *testing.T) {
 	}
 	if log, err := os.ReadFile(v.Log); err != nil || strings.Count(string(log), `"type":"result"`) != 2 {
 		t.Errorf("its log lacks one of its two answers: %v\n%s", err, log)
+	}
+
+	// One that asks for the turn it already had has given no verdict, though it found nothing.
+	fk.set(t, "verdict-6", asks)
+	fk.set(t, "verdict-7", `{"summary":"It may not start.","findings":[],"try":true}`)
+	if v, err := review(t.Context(), 5, "Run the app"); err != nil || v.Approved() || v.Invalid == "" {
+		t.Errorf("a reviewer that asks for its turn twice: %+v, %v", v, err)
 	}
 
 	const says = "This repository says how: Run the app."

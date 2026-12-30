@@ -313,11 +313,16 @@ func (f Factory) runReviewer(ctx context.Context, t Task, id string, n int, w re
 	defer done()
 	defer stopLeftovers(context.WithoutCancel(ctx), cp.Dir)
 	// All but the prompt stays the same, the schema too: Claude Code only reuses the session's prompt cache when its
-	// tools do not change. That it asks for the turn again makes no difference: it has it.
+	// tools do not change.
 	s.Prompt, s.Resume = reviewTurnPrompt(t.Verify)+f.writeIn("Write the summary and the findings in %s."), res.SessionID
 	prior := res
 	res, log, err = f.runLogged(ctx, t, id, name, s, cp, os.O_APPEND)
-	return goneOn(res, prior), log, unlessAnswered(ctx, res, err)
+	err = unlessAnswered(ctx, res, err)
+	if asksToTry(res) {
+		// It had the turn and asks for it again: what it answered is no verdict.
+		res.Structured = nil
+	}
+	return goneOn(res, prior), log, err
 }
 
 // unlessAnswered is what a reviewer's run failed with, or nothing when all that happened is that its own time ran out

@@ -1262,7 +1262,7 @@ type Repo struct {
 	Gates   []string `yaml:"gates,omitempty" json:"gates"`
 	// Setup is a shell command that readies each new worktree before its agent starts, such as copying a .env and
 	// installing dependencies; it gets KAMAR_WORKTREE, KAMAR_CLONE, KAMAR_TASK and a free KAMAR_PORT, but no KAMAR_TASK in
-	// a worktree made ready, and one of its own in the copy a reviewer works in.
+	// a worktree made ready, and in the copy a reviewer works in another one, the same in every review of the task.
 	Setup string `yaml:"setup,omitempty" json:"setup"`
 	// Ready, unless false, has each computer that has a clone of a repository with a setup keep a worktree of its base
 	// ready while it is free, with the setup run, for its next task to start on. Deps are the files whose change makes a
