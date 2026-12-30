@@ -78,9 +78,11 @@ type Agents struct {
 // have worktrees of their own, as in a session.
 var DefaultDenied = append([]string{"Bash(git push *)", "EnterWorktree"}, Outward...)
 
-// Outward are the tools of Claude Code's that take something out of the computer, or leave work for when nobody is there:
-// a task reads text that others wrote, and could end up publishing.
-var Outward = []string{"PublishPlugin", "SavePlugin", "ShareOnboardingGuide", "RemoteTrigger", "PushNotification", "CronCreate", "ScheduleWakeup"}
+// Outward are the tools of Claude Code's, or the uses of one, that take something out of the computer, or leave work for
+// when nobody is there: a task reads text that others wrote, and could end up publishing. A subagent with the isolation
+// remote is a session in the cloud, as RemoteTrigger's.
+var Outward = []string{"PublishPlugin", "SavePlugin", "ShareOnboardingGuide", "RemoteTrigger", "Agent(isolation:remote)",
+	"PushNotification", "CronCreate", "ScheduleWakeup"}
 
 // Harness is what the agents of a task work with besides Claude Code's default tools.
 type Harness struct {

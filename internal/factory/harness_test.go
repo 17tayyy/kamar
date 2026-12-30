@@ -20,7 +20,7 @@ import (
 
 // alwaysDenied is what no agent of a task may do, whatever kamar.yaml says, as Claude Code gets it: push, leave its
 // branch, and what takes something out of the computer or leaves work for when nobody is there.
-const alwaysDenied = "Bash(git push *),EnterWorktree,PublishPlugin,SavePlugin,ShareOnboardingGuide,RemoteTrigger,PushNotification,CronCreate,ScheduleWakeup"
+const alwaysDenied = "Bash(git push *),EnterWorktree,PublishPlugin,SavePlugin,ShareOnboardingGuide,RemoteTrigger,Agent(isolation:remote),PushNotification,CronCreate,ScheduleWakeup"
 
 func TestATasksAgentWorksWithClaudeCodesDefaultToolsButPush(t *testing.T) {
 	fk := newFake(t)

@@ -194,7 +194,8 @@ agents:
 - `denied` takes Claude Code's permission rules. `Bash(git push *)` and `EnterWorktree` are always denied, as
   kamar pushes the branch itself and the work has to stay on it, and `.claude/` is closed to them but for its
   skills. So are the tools that take something out of the computer or leave work for later: `PublishPlugin`,
-  `SavePlugin`, `ShareOnboardingGuide`, `RemoteTrigger`, `PushNotification`, `CronCreate` and `ScheduleWakeup`.
+  `SavePlugin`, `ShareOnboardingGuide`, `RemoteTrigger`, `PushNotification`, `CronCreate` and `ScheduleWakeup`, and
+  `Agent(isolation:remote)`, a subagent in a session in the cloud.
 - A tool that a newer Claude Code brings and kamar does not know stays closed until a version of kamar that does. A hook
   of kamar's closes it, so `disableAllHooks` in your settings or in the repository's does not count in a task: their
   hooks run there.
