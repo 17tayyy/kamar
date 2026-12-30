@@ -291,6 +291,23 @@ func (s *Server) OwnHeld() string {
 	return why
 }
 
+// TookOver is told as kamar's server starts, before its first SettleOwnTasks: see account.TookOver.
+func (s *Server) TookOver() error {
+	a, err := s.Store.MachineAccountsOf("")
+	if err != nil {
+		return err
+	}
+	named := s.namedTasks("", a)
+	if named == nil {
+		return nil
+	}
+	if *named == account.MostRoom {
+		// Which one that was is what the server said of itself the last time it ran.
+		named = &a.Accounts.Tasks
+	}
+	return account.TookOver("", *named)
+}
+
 // SettleOwnTasks has the tasks of kamar's server run, from their next step, with the account its Settings name, or with
 // the one kamar serve started with when they name none. While kamar cannot tell which, they stay with the one they have.
 func (s *Server) SettleOwnTasks() {

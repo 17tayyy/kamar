@@ -210,6 +210,9 @@ func newServeCmd() *cobra.Command {
 				return nil
 			}
 			apps.Accounts = accounts
+			if err := apps.TookOver(); err != nil {
+				say("telling your own Claude Code folder from the one of the tasks: " + err.Error())
+			}
 			apps.SettleOwnTasks()
 			w.Usage = apps.TasksUsage
 			w.ReadUsage = func(ctx context.Context) (agent.Usage, agent.Result, error) {

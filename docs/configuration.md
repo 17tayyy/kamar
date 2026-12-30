@@ -176,6 +176,10 @@ agents:
     [ -e ~/.claude/$f ] && ln -s ~/.claude/$f ~/.claude-agents/
   done
   ```
+
+  Your folder is the `CLAUDE_CONFIG_DIR` kamar starts with, unless that is the one the tasks are given and you use
+  Claude Code in `~/.claude` too, or else `~/.claude`. If a round names the wrong one just after an update, restart
+  kamar.
 - `user_mcp` takes the servers `claude mcp add --scope user` keeps, one by one, since a task reads text that
   others wrote: those of your own sessions, whatever account the tasks run with, or else those of that account. One
   that is not on the computer a task runs on is told on its page. The keys in their `env` and `headers` are hidden in

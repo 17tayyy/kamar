@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/proc"
 )
 
 // ReadEvery is how often a computer reads whose each of its accounts is and the plan's usage of each.
@@ -121,10 +122,33 @@ func (k *Keeper) recall() {
 		return
 	}
 	k.recalled = true
-	var was settled
-	if raw, err := os.ReadFile(k.Kept); err == nil && json.Unmarshal(raw, &was) == nil {
+	if was, ok := readSettled(k.Kept); ok {
 		k.set, k.tasks, k.added, k.stored = was.Folder, was.Tasks, was.Added, true
 	}
+}
+
+func readSettled(kept string) (settled, bool) {
+	var was settled
+	raw, err := os.ReadFile(kept)
+	if err != nil || json.Unmarshal(raw, &was) != nil {
+		return settled{}, false
+	}
+	return was, true
+}
+
+// TookOver is told, as kamar starts and before it moves its tasks to any account, the folders its settings name for
+// them, as the user writes them, and the file Keeper.Kept says, if any: see proc.TookOverClaudeConfig.
+func TookOver(kept string, named ...string) error {
+	if was, ok := readSettled(kept); ok && was.Tasks != nil {
+		named = append(named, *was.Tasks)
+	}
+	var dirs []string
+	for _, folder := range named {
+		if dir, err := Dir(folder); err == nil {
+			dirs = append(dirs, dir)
+		}
+	}
+	return proc.TookOverClaudeConfig(dirs...)
 }
 
 // ownTasks is the folder the tasks here ran with before kamar's Settings named any.

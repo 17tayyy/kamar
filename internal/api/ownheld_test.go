@@ -9,7 +9,9 @@ import (
 
 	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/plan"
+	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -199,5 +201,34 @@ func TestThePlanOfAComputerIsThatOfItsOwnAccount(t *testing.T) {
 				t.Errorf("the workstation is held as %q, and its worker held is %v", why, k.s.holdingFor("workstation", device))
 			}
 		})
+	}
+}
+
+// With the account with the most room chosen, the server's folder before an update is the one it said it ran its tasks with.
+func TestTheServerKnowsTheUsersFolderAfterAnUpdateWithTheMostRoomChosen(t *testing.T) {
+	k := setup(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude-work"))
+	t.Setenv("KAMAR_USER_CLAUDE_CONFIG_DIR", "")
+	os.Unsetenv("KAMAR_USER_CLAUDE_CONFIG_DIR")
+	if err := os.WriteFile(filepath.Join(home, ".claude.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	k.serverTells("~/.claude-work", signedIn("~/.claude-work", "work@example.com", used(0.2, 48*time.Hour)))
+	if err := k.s.TookOver(); err != nil {
+		t.Fatal(err)
+	}
+	if got := proc.UserClaudeConfig(); got != filepath.Join(home, ".claude-work") {
+		t.Errorf("with no account chosen for the tasks, the user's folder is %s, not the one kamar started with", got)
+	}
+	if err := k.s.Config.Update(func(c *config.Config) error { c.ClaudeConfig = account.MostRoom; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.s.TookOver(); err != nil {
+		t.Fatal(err)
+	}
+	if got := proc.UserClaudeConfig(); got != filepath.Join(home, ".claude") {
+		t.Errorf("the user's folder is %s, not ~/.claude", got)
 	}
 }

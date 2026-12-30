@@ -98,6 +98,25 @@ func UseClaudeConfig(dir string) error {
 	return os.Setenv("CLAUDE_CONFIG_DIR", dir)
 }
 
+// TookOverClaudeConfig is told, as kamar starts, the folders its settings name for its tasks. A kamar from before
+// userClaudeEnv that updates itself leaves the one after it only the folder its tasks had moved to, as if it were the
+// user's: theirs is then ~/.claude, when Claude Code has been used there.
+func TookOverClaudeConfig(named ...string) error {
+	started := os.Getenv("CLAUDE_CONFIG_DIR")
+	if _, told := os.LookupEnv(userClaudeEnv); told || started == "" {
+		return nil
+	}
+	if _, err := os.Stat(ClaudeJSON(configFolder(""))); err != nil {
+		return nil
+	}
+	for _, dir := range named {
+		if dir != "" && filepath.Clean(dir) == filepath.Clean(started) {
+			return os.Setenv(userClaudeEnv, "")
+		}
+	}
+	return nil
+}
+
 // UserClaudeConfig is the folder of Claude Code's configuration the user's own sessions have on this computer, whatever
 // account kamar's tasks run with: the one kamar started with, or ~/.claude.
 func UserClaudeConfig() string {
