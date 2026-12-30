@@ -26,10 +26,8 @@ func composeName(dir string) string {
 }
 
 // composeSeen is what kamar knows of the Compose projects around a worktree. It is kept with what git has of the
-// worktree, out of its files, and goes and moves with it.
+// worktree, out of its files, and goes with it.
 type composeSeen struct {
-	// Dirs are the folders the worktree has been at, since what its setup started may name the one it was made in.
-	Dirs []string `json:"dirs"`
 	// Others are the projects that were there, running or only with their data, before something ran in the worktree. A
 	// compose file may fix its project's name, and what is started from the worktree then takes one of them over.
 	Others []string `json:"others"`
@@ -80,11 +78,6 @@ func noteCompose(ctx context.Context, dir string) {
 	if _, err := os.Stat(file); err == nil {
 		seen = seenCompose(dir)
 	}
-	for _, d := range []string{dir, subtreesDir(dir)} {
-		if !slices.Contains(seen.Dirs, d) {
-			seen.Dirs = append(seen.Dirs, d)
-		}
-	}
 	projects, err := composeProjects(ctx)
 	names := slices.Sorted(maps.Keys(projects))
 	// A project that is down has its data still, and Compose does not list it.
@@ -94,7 +87,9 @@ func noteCompose(ctx context.Context, dir string) {
 		names = append(names, strings.Fields(string(out))...)
 	}
 	for _, name := range names {
-		if !seen.owns(name) && !seen.startedIn(projects[name], true) && !slices.Contains(seen.Others, name) {
+		foreign := func(file string) bool { return !inWorktree(dir, file) }
+		own := name == composeName(dir) || len(projects[name]) > 0 && !slices.ContainsFunc(projects[name], foreign)
+		if !own && !slices.Contains(seen.Others, name) {
 			seen.Others = append(seen.Others, name)
 		}
 	}
@@ -104,20 +99,9 @@ func noteCompose(ctx context.Context, dir string) {
 	}
 }
 
-// owns says a project has the name Compose gives by itself to one started from the worktree, which nothing else has.
-func (c composeSeen) owns(name string) bool {
-	return slices.ContainsFunc(c.Dirs, func(dir string) bool { return composeName(dir) == name })
-}
-
-// startedIn says some of a project's files, or with all every one, are in the worktree or in those of its subagents.
-func (c composeSeen) startedIn(files []string, all bool) bool {
-	in := func(file string) bool {
-		return slices.ContainsFunc(c.Dirs, func(dir string) bool { return strings.Contains(file, dir+"/") })
-	}
-	if all {
-		return len(files) > 0 && !slices.ContainsFunc(files, func(file string) bool { return !in(file) })
-	}
-	return slices.ContainsFunc(files, in)
+// inWorktree says a file is in the worktree at dir or in those of its subagents.
+func inWorktree(dir, file string) bool {
+	return strings.Contains(file, dir+"/") || strings.Contains(file, subtreesDir(dir)+"/")
 }
 
 // composeProjects are the Compose projects of this computer that have containers, by name, with their files.
@@ -151,9 +135,11 @@ func stopComposeIn(ctx context.Context, dir string) {
 		return
 	}
 	seen := seenCompose(dir)
-	seen.Dirs = append(seen.Dirs, dir, subtreesDir(dir))
+	ours := func(file string) bool { return inWorktree(dir, file) }
 	for _, name := range slices.Sorted(maps.Keys(projects)) {
-		if seen.startedIn(projects[name], false) && (seen.owns(name) || !seen.Unsure && !slices.Contains(seen.Others, name)) {
+		// What has the name Compose gives by itself to one started from the worktree is of nothing else.
+		own := name == composeName(dir) || !seen.Unsure && !slices.Contains(seen.Others, name)
+		if own && slices.ContainsFunc(projects[name], ours) {
 			_ = exec.CommandContext(ctx, "docker", "compose", "-p", name, "down", "--volumes", "--remove-orphans").Run()
 		}
 	}
