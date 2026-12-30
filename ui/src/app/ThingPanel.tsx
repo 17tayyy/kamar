@@ -14,7 +14,7 @@ import { ago, at as whenIs, shortRepo } from "~/work/format";
 import { shelfSays } from "~/work/librarian";
 import { librarianWords } from "~/work/notices";
 import { isPlace, type Beside } from "./beside";
-import { eventOf, hourOf } from "./History";
+import { eventOf, hourOf } from "./HistoryRows";
 import { Loading } from "./Loading";
 import { aside, focus, headline, mainButton, plainButton, roomyText } from "./look";
 import { leaveField, PanelTop, useFocusBack } from "./PanelTop";

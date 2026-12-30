@@ -34,7 +34,7 @@ interface Laid {
   done: boolean;
 }
 
-const tokens: Record<Kind, string> = { pitfall: "--app-amber", decision: "--app-violet", preference: "--app-blue", how: "--app-green" };
+const tokens: Record<Kind, string> = { pitfall: "--app-amber", decision: "--app-done", preference: "--app-blue", how: "--app-green" };
 const kindsDrawn = Object.keys(tokens) as Kind[];
 
 // The last graph laid out: coming back to the page finds it as it was, and a note more only makes room for itself.

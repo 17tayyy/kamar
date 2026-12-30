@@ -28,16 +28,16 @@ export function store(key: string, value: string) {
   listeners.forEach((l) => l());
 }
 
+const listen = (l: () => void) => {
+  listeners.add(l);
+  return () => void listeners.delete(l);
+};
+
 // useStored is a choice of the user's this device remembers, empty until they make it.
-export function useStored(key: string): string {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    () => stored(key),
-  );
-}
+export const useStored = (key: string): string => useStoredOf(() => stored(key));
+
+// useStoredOf is what read makes of what this device remembers, and draws again only as that changes.
+export const useStoredOf = <T extends string | number | boolean>(read: () => T): T => useSyncExternalStore(listen, read);
 
 export const projectKey = "kamar.project";
 
@@ -49,6 +49,9 @@ export const boardShutKey = "kamar.board.shut";
 
 // brainOpenKey are the folders of the brain that are unfolded, one a line.
 export const brainOpenKey = "kamar.brain.open";
+
+// historySeenKey is when the history was last looked at, and until when it had been the time before.
+export const historySeenKey = "kamar.history.seen";
 
 // What this device remembers for the kamar before this one, which had two apps and opens the one this says: "on" for this.
 const newAppKey = "kamar.app.new";

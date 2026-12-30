@@ -598,6 +598,109 @@ func TestAWorkThatWaitsForTwoThingsIsOneCardAndCountsOnce(t *testing.T) {
 	}
 }
 
+// A pull request is to review once its task ends: until then it is under way with it, as often as the task goes on again.
+func TestAPullRequestWaitsForTheUserOnlyOnceItsTaskEnds(t *testing.T) {
+	k := setupLists(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	const id = "00000001"
+	k.addRaw(id, store.Done, reportJSON(t, factory.Report{}), now.Add(-time.Hour), map[string]any{"pr_number": 7, "pr_url": "https://github.com/acme/api/pull/7"})
+	save := func(state string) {
+		t.Helper()
+		if err := k.s.Store.SavePull(store.Pull{Repo: "acme/api", TaskID: id, Pull: github.Pull{Number: 7, Title: "Pull 7", State: "open", Draft: state == "draft", HeadSHA: "sha7",
+			Created: now, Updated: now}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		name, set, pull string
+		waits           bool
+		// under is how the board has its task among what is under way.
+		under string
+	}{
+		{"done", `state = 'done'`, "open", true, ""},
+		{"done, with a draft", `state = 'done'`, "draft", true, ""},
+		{"told to go on", `state = 'queued'`, "open", false, "queued"},
+		{"running", `state = 'running'`, "open", false, "running"},
+		{"running, with a draft", `state = 'running'`, "draft", false, "running"},
+		{"stopping", `state = 'running', stop_asked = '2026-11-20T10:00:00Z'`, "open", false, "stopping"},
+		{"stopped", `state = 'cancelled', stop_asked = ''`, "open", true, ""},
+		{"done again", `state = 'done'`, "open", true, ""},
+	} {
+		save(c.pull)
+		if _, err := k.s.Store.DB().Exec(`UPDATE tasks SET `+c.set+` WHERE id = ?`, id); err != nil {
+			t.Fatal(err)
+		}
+		want, group := []string{}, prsView.working
+		if c.waits {
+			want, group = []string{"pull:acme/api#7"}, prsView.yours
+		}
+		v := k.board("")
+		got := []string{}
+		for _, w := range v.Waiting {
+			got = append(got, w.Kind+":"+w.Pull.Pull)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: the inbox has %q, want %q", c.name, got, want)
+		}
+		if n, daily := k.frame().Waiting, k.s.waitingCount(t.Context()); n != len(want) || daily != len(want) {
+			t.Errorf("%s: its number is %d and that of the daily summary %d, want %d", c.name, n, daily, len(want))
+		}
+		if under := titles(v.Working, func(w boardWork) string { return w.State }); under != c.under {
+			t.Errorf("%s: under way there is %q, want %q", c.name, under, c.under)
+		}
+		if rows := group(k.prs("")); !slices.Equal(numbers(rows), []int{7}) {
+			t.Errorf("%s: its page has %v where it should be", c.name, numbers(rows))
+		}
+	}
+}
+
+func (v prsView) working() []prRow { return v.Working }
+func (v prsView) yours() []prRow   { return v.Yours }
+
+// What a pull request whose task goes on has to decide can be told to its agent already: it is a question, and says nothing
+// of reviewing it.
+func TestTheDecisionsOfAPullRequestWhoseTaskGoesOnAreAQuestion(t *testing.T) {
+	k := setupLists(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	brief, _ := json.Marshal(factory.Brief{SHA: "sha", Summary: "It does.", Decisions: []factory.BriefDecision{{What: "It keeps thirty days", Instead: "a week", Kind: "product"}}})
+	for n, state := range map[int]store.State{7: store.Running, 8: store.Waiting} {
+		id := fmt.Sprintf("%08d", n)
+		k.addRaw(id, state, reportJSON(t, factory.Report{Question: "Which way?"}), now.Add(-time.Hour), map[string]any{"pr_number": n, "pr_url": fmt.Sprint("https://github.com/acme/api/pull/", n)})
+		if err := k.s.Store.SavePull(store.Pull{Repo: "acme/api", TaskID: id, Pull: github.Pull{Number: n, Title: fmt.Sprint("Pull ", n), State: "open", HeadSHA: "sha", Created: now, Updated: now}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := k.s.Store.SetBrief("acme/api", n, "sha", brief); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got []string
+	for _, w := range k.board("").Waiting {
+		if w.Decisions == nil || len(w.Decisions.Questions) != 1 {
+			t.Fatalf("a card lost what there is to decide: %+v", w)
+		}
+		got = append(got, fmt.Sprintf("%s of %s, with its pull request %t", w.Kind, w.Task, w.Pull != nil))
+	}
+	slices.Sort(got)
+	if want := []string{"decisions of 00000007, with its pull request false", "question of 00000008, with its pull request true"}; !slices.Equal(got, want) {
+		t.Errorf("what waits is %q, want %q", got, want)
+	}
+	if n, daily := k.frame().Waiting, k.s.waitingCount(t.Context()); n != 2 || daily != 2 {
+		t.Errorf("two works wait, and the number is %d and that of the daily summary %d", n, daily)
+	}
+	// Its agent hears it as it works.
+	question := k.board("").Waiting
+	at := slices.IndexFunc(question, func(w boardWait) bool { return w.Task == "00000007" })
+	if code, body := k.do("POST", "/api/pulls/acme/api/7/decisions/"+question[at].Decisions.Questions[0].ID, `{"option":2}`); code != http.StatusOK {
+		t.Fatalf("answering it = %d %s", code, body)
+	}
+	if told, err := k.s.Store.TaskMessages("00000007"); err != nil || len(told) != 1 || !strings.Contains(told[0].Text, "a week") {
+		t.Errorf("its agent was told %+v, %v", told, err)
+	}
+	if f := k.frame(); f.Waiting != 1 {
+		t.Errorf("once answered, the number is %d", f.Waiting)
+	}
+}
+
 func TestTheBoardShowsWhatEndedTodayWhereTheUserIs(t *testing.T) {
 	k := setupLists(t)
 	if err := k.s.Config.Update(func(c *config.Config) error { c.Strange.Zone = "Asia/Tokyo"; return nil }); err != nil {

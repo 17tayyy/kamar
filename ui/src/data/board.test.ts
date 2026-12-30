@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import type { Board } from "./board";
+import type { Board, BoardWait } from "./board";
 import { both, lineOf, ofProject, oneLess, taken, withOrder, withTasks } from "./board";
 
 const board: Board = {
@@ -40,9 +40,35 @@ test("a task cancelled leaves, one that stops stays, and a change of none leaves
   expect(withTasks(board, ["zz"], (t) => ({ ...t, state: "queued" }))).toBe(board);
 });
 
-test("a pull request that waits is not moved with the task that opened it", () => {
+test("a pull request that waits is not its task, and only leaves with it once that goes on", () => {
   expect(lineOf({ column: "waiting", card: board.waiting[1] })).toBeUndefined();
-  expect(withTasks(board, ["p"], (t) => ({ ...t, state: "queued" }))).toBe(board);
+  expect(withTasks(board, ["p"], (t) => ({ ...t, machine: "desk" }))).toBe(board);
+  const next = withTasks(board, ["p"], (t) => ({ ...t, state: "queued" }));
+  expect([ids(next.waiting), next.working.at(-1)]).toEqual([["d"], expect.objectContaining({ task: "p", title: "P", state: "queued" })]);
+});
+
+test("one that goes on leaves its pull request to review for later, and what that has to decide waits as such", () => {
+  const pull = { pull: "acme/shop#7", number: 7, url: "", author: "me", state: "draft", additions: 1, deletions: 1 };
+  const decisions = { pull: "acme/shop#7", number: 7, questions: [{ id: "q1" }] } as never;
+  const waits = (more: Partial<BoardWait>) => {
+    const of = {
+      ...board,
+      waiting: [
+        { ...board.waiting[0], pull, ...more },
+        { ...board.waiting[1], pull, ...more },
+      ],
+      ended: [{ ...board.ended[0], task: "p" }],
+    };
+    const next = withTasks(of, ["d", "p"], (t) => ({ ...t, state: "queued" }));
+    // One that did not work out is queued once, though its pull request had a card too.
+    expect([ids(next.working), ids(next.ended)]).toEqual([expect.toSatisfy((all: string[]) => all.toSorted().join() === "c,d,p"), []]);
+    return next.waiting.map((w) => [w.task, w.kind, w.pull]);
+  };
+  expect(waits({})).toEqual([]);
+  expect(waits({ decisions })).toEqual([
+    ["d", "decisions", undefined],
+    ["p", "decisions", undefined],
+  ]);
 });
 
 test("an issue with no task starts under its reference, once", () => {

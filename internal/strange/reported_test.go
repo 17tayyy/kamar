@@ -53,6 +53,14 @@ func fakeLinear(t *testing.T) *[]map[string]any {
 				}
 			}
 			json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"issues": map[string]any{"nodes": nodes}}})
+		case strings.Contains(c.Query, "createdAt: {gte"):
+			mu.Lock()
+			defer mu.Unlock()
+			var titles []string
+			for _, in := range created {
+				titles = append(titles, in["title"].(string))
+			}
+			w.Write([]byte(`{"data":{"issues":{"nodes":[` + named(titles, c.Variables["title"].(string)) + `]}}}`))
 		case strings.Contains(c.Query, "teams("):
 			w.Write([]byte(`{"data":{"teams":{"nodes":[{"id":"team-ops","labels":{"nodes":[{"id":"l-bug","name":"bug"}]}}]},"issueLabels":{"nodes":[]}}}`))
 		default:

@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -62,8 +63,10 @@ type pullRead struct {
 	Deletions int    `json:"deletions"`
 	// WaitsTurn is set while kamar has yet to have its task bring it up to date with its base: it is not the user's.
 	WaitsTurn *watch.Waiting `json:"waits_turn"`
-	// task is the one that opened it, only for the board.
-	task string
+	// task is the one that opened it, and goesOn says it has not ended: until it does, there is nothing for the user to
+	// review. Only for the board.
+	task   string
+	goesOn bool
 }
 
 type setupRead struct {
@@ -100,6 +103,8 @@ func (in inboxReads) workOf(w wait) string {
 	switch w.kind {
 	case waitAsk:
 		task = in.Status.Waiting[w.at].ID
+	case waitTask:
+		task = in.Status.Ended[w.at].ID
 	case waitScheduled:
 		task = in.Status.Asking[w.at].ID
 	case waitDecisions:
@@ -177,7 +182,7 @@ func (in inboxReads) waits() []wait {
 		}
 	}
 	for i, p := range in.Open {
-		if name, _, _ := strings.Cut(p.Pull, "#"); kept(name) && p.WaitsTurn == nil {
+		if name, _, _ := strings.Cut(p.Pull, "#"); kept(name) && p.WaitsTurn == nil && !p.goesOn {
 			add(waitPull, i, p.key())
 		}
 	}
@@ -186,6 +191,15 @@ func (in inboxReads) waits() []wait {
 
 func (p pullRead) key() string {
 	return fmt.Sprintf("pull:%s:%d:%d:%s", p.Pull, p.Additions, p.Deletions, p.State)
+}
+
+// pullOf is the open pull request of a task that goes on.
+func (in inboxReads) pullOf(task string) (pullRead, bool) {
+	i := slices.IndexFunc(in.Open, func(p pullRead) bool { return p.goesOn && p.task == task })
+	if i < 0 {
+		return pullRead{}, false
+	}
+	return in.Open[i], true
 }
 
 // turns are the pull requests that wait for their turn to catch up with their base, and not for the user: the board has

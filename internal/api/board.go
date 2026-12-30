@@ -23,7 +23,8 @@ import (
 )
 
 // boardView is the board of kamar's app whole, by its columns, for one request to paint it. Each thing is in one column
-// alone, but for a task that goes on, or did not make it, with its pull request open, which waits apart.
+// alone, but for a task that did not make it with its pull request open, or one that goes on with decisions of its pull
+// request to settle, which wait apart.
 type boardView struct {
 	// Ideas are the ones that wait to be made an issue or dropped, in their order.
 	Ideas []boardIdea `json:"ideas"`
@@ -759,6 +760,14 @@ func (b boardReads) waiting(all []store.Task) ([]boardWait, error) {
 			// A pull request's decisions wait along with it, or once it closed, when its task ended.
 			if w.kind != waitDecisions && c.Task != "" {
 				b.waits[c.Task] = true
+			}
+		}
+		// What a task asks says which its pull request is, though that does not wait yet.
+		if c.Pull == nil && first.kind == waitAsk {
+			if read, ok := in.pullOf(c.Task); ok {
+				var its boardWait
+				b.pull(&its, read)
+				c.Pull = its.Pull
 			}
 		}
 		c.Project = b.projects[strings.ToLower(c.Repo)]

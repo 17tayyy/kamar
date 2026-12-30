@@ -71,7 +71,7 @@ export function answerWith(wait: BoardWait, o: BoardOption) {
   }
   // Any other that has no agent go on ends the task, one way or another. What was half written is not for the next question.
   undoable(t("board.answered", { label: unmarked(o.label) }), () => send().then(() => setDraft(id, "")), {
-    change: both(needsAgent(o) ? answered(id) : onTasks([id], () => undefined), answeredOne(wait)),
+    change: both(needsAgent(o) ? answered(id) : onTasks([id], () => undefined), answeredOne(wait, !needsAgent(o))),
     sub: unmarked(wait.title),
   });
 }

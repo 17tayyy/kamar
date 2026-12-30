@@ -31,10 +31,10 @@ import type { Beside } from "./beside";
 import { placeName, Whose } from "./Brain";
 import { kindLook, noteActions, noteHere, placeAt } from "./brainView";
 import { Loading } from "./Loading";
-import { aside, focus, headline, mainButton, plainButton, roomyText, splitFoot } from "./look";
+import { aside, focus, headline, mainButton, plainButton, roomyText } from "./look";
 import { Changes } from "./NoteChanges";
 import { backTo, correctNote, fixKey, forgetNote, recoverNote, rewriteAgain, teachInstead, undoCorrection } from "./noteSaid";
-import { leaveField, PanelTop, useFocusBack } from "./PanelTop";
+import { footRow, leaveField, PanelFoot, PanelTop, useFocusBack } from "./PanelTop";
 import { whoDid } from "./Past";
 import { StateIcon, taskStanding } from "./StateIcon";
 import { box, field, H3, item, Point, Unread } from "./WorkParts";
@@ -50,7 +50,7 @@ interface Props {
 }
 
 // NotePanel is a note of the brain, open beside any page: drawn whole from one answer.
-export function NotePanel({ id, beside: { page, known, at: place, list, total, address: to, closed, seen, split }, address, frame, phone, wide, setWide }: Props) {
+export function NotePanel({ id, beside: { page, known, at: place, list, total, address: to, closed, seen, split }, address, phone, wide, setWide }: Props) {
   // asks says whether the user opened or closed the field of each note, which is open too while it has something written.
   const [asks, setAsks] = useState<Record<string, boolean | undefined>>({});
   // held is the note whose field the user went to. One open by itself, for what was left in it, takes no key from them.
@@ -110,10 +110,6 @@ export function NotePanel({ id, beside: { page, known, at: place, list, total, a
   };
 
   const at = placeAt(list, id, address);
-  const foot = cn(
-    "flex shrink-0 gap-2 border-app-line border-t px-5 py-2.75 phone:px-4 phone:pt-2.5 phone:pb-[calc(12px+env(safe-area-inset-bottom))]",
-    (wide || split) && !phone && cn("justify-end [&>*]:min-w-30 [&>*]:flex-none", splitFoot),
-  );
   const step = (by: number) => {
     const next = at < 0 ? undefined : list[at + by];
     if (next) navigate(to(next, false), true);
@@ -162,12 +158,12 @@ export function NotePanel({ id, beside: { page, known, at: place, list, total, a
       <div className="min-h-0 flex-1 overflow-y-auto" key={id}>
         <div
           className={cn(
-            "relative flex min-h-full min-w-0 flex-col px-5 pt-1.5 pb-7 phone:px-4 [[data-vault]_&]:mx-auto [[data-vault]_&]:max-w-198 [[data-vault]_&]:px-7",
+            "relative flex min-h-full min-w-0 flex-col px-5 pt-1.5 pb-7 phone:px-4 [[data-vault]_&]:mx-auto [[data-vault]_&]:max-w-app-text [[data-vault]_&]:px-7",
             full && roomyText,
           )}
         >
           {data?.gone ? (
-            <Gone address={address} frame={frame} note={data} teach={() => teachInstead(data, draft)} written={written} />
+            <Gone address={address} note={data} teach={() => teachInstead(data, draft)} written={written} />
           ) : data ? (
             <Note
               address={address}
@@ -186,7 +182,6 @@ export function NotePanel({ id, beside: { page, known, at: place, list, total, a
                   />
                 )
               }
-              frame={frame}
               note={data}
             />
           ) : error ? (
@@ -197,34 +192,38 @@ export function NotePanel({ id, beside: { page, known, at: place, list, total, a
         </div>
       </div>
       {data?.gone && !!data.recovers && (
-        <footer className={foot}>
-          <Recover address={address} key={data.recovers} note={data} />
-        </footer>
+        <PanelFoot full={full}>
+          <div className={footRow}>
+            <Recover address={address} key={data.recovers} note={data} />
+          </div>
+        </PanelFoot>
       )}
       {path && (
-        <footer className={foot} data-note-foot="">
-          {asking ? (
-            <>
-              <button className={cn(mainButton, "flex-1", focus)} data-fix-send="" disabled={!written.trim()} onClick={() => void correct()} type="button">
-                {t("knows.fix.send")}
-              </button>
-              <button className={cn(plainButton, focus)} onClick={() => ask(false)} type="button">
-                {t("common.cancel")}
-              </button>
-            </>
-          ) : (
-            <>
-              <button className={cn(plainButton, "flex-1", focus)} data-fix="" onClick={() => goToField(path)} type="button">
-                <Pencil aria-hidden="true" />
-                {t("knows.fix")}
-              </button>
-              <button className={cn(plainButton, "flex-1", focus)} data-forget="" onClick={forget} type="button">
-                <Trash2 aria-hidden="true" />
-                {t("knows.forget")}
-              </button>
-            </>
-          )}
-        </footer>
+        <PanelFoot full={full}>
+          <div className={footRow} data-note-foot="">
+            {asking ? (
+              <>
+                <button className={cn(mainButton, focus)} data-fix-send="" disabled={!written.trim()} onClick={() => void correct()} type="button">
+                  {t("knows.fix.send")}
+                </button>
+                <button className={cn(plainButton, focus)} onClick={() => ask(false)} type="button">
+                  {t("common.cancel")}
+                </button>
+              </>
+            ) : (
+              <>
+                <button className={cn(plainButton, focus)} data-fix="" onClick={() => goToField(path)} type="button">
+                  <Pencil aria-hidden="true" />
+                  {t("knows.fix")}
+                </button>
+                <button className={cn(plainButton, focus)} data-forget="" onClick={forget} type="button">
+                  <Trash2 aria-hidden="true" />
+                  {t("knows.forget")}
+                </button>
+              </>
+            )}
+          </div>
+        </PanelFoot>
       )}
     </aside>
   );
@@ -399,11 +398,11 @@ function Recover({ note, address }: { note: NoteGone; address: string }) {
   );
 }
 
-function Gone({ note: n, address, frame, written, teach }: { note: NoteGone; address: string; frame: FrameData; written: string; teach: () => void }) {
+function Gone({ note: n, address, written, teach }: { note: NoteGone; address: string; written: string; teach: () => void }) {
   return (
     <div data-gone="">
       <p className="mb-2 flex items-center gap-1.5 text-app-mut text-app-sm">
-        <Whose frame={frame} named of={n} />
+        <Whose named of={n} />
         {placeName(n)}
       </p>
       <Head of={n} />
@@ -438,7 +437,7 @@ function Gone({ note: n, address, frame, written, teach }: { note: NoteGone; add
   );
 }
 
-function Note({ note: n, address, frame, fix }: { note: NoteWhole; address: string; frame: FrameData; fix: ReactNode }) {
+function Note({ note: n, address, fix }: { note: NoteWhole; address: string; fix: ReactNode }) {
   const kind = kindOf(n.kind);
   const { icon: Icon, color } = kindLook[kind];
   const reads = Object.values(n.reads).reduce((sum, x) => sum + x, 0);
@@ -446,7 +445,7 @@ function Note({ note: n, address, frame, fix }: { note: NoteWhole; address: stri
     <>
       <p className="mb-2 flex flex-wrap items-center gap-x-3.25 gap-y-1 text-app-mut text-app-sm">
         <span className="flex items-center gap-1.5" data-whose="">
-          <Whose frame={frame} named of={n} />
+          <Whose named of={n} />
           {placeName(n)}
         </span>
         <span className="flex items-center gap-1.5" data-note-kind={kind}>
@@ -467,7 +466,7 @@ function Note({ note: n, address, frame, fix }: { note: NoteWhole; address: stri
           <H3>{t("knows.files")}</H3>
           <ul className="flex flex-wrap gap-1.5">
             {n.given.files.map((f) => (
-              <li className="flex min-w-0 items-center gap-1.25 rounded-app-badge bg-app-soft px-1.75 py-0.75 font-mono text-app-xs" key={f}>
+              <li className="flex min-w-0 items-center gap-1.25 rounded-app-badge bg-app-soft px-1.75 py-0.75 font-mono text-app-sm" key={f}>
                 <File aria-hidden="true" className="size-3 shrink-0 text-app-mut" />
                 <span className="min-w-0 wrap-anywhere">{f}</span>
               </li>
@@ -658,7 +657,7 @@ function More({ note: n, address }: { note: NoteWhole; address: string }) {
     <div className="mt-5.5" data-more="">
       <button
         aria-expanded={open}
-        className={cn("flex cursor-pointer items-center gap-1.5 font-semibold text-app-sm phone:min-h-app-touch phone:text-app-touch", focus)}
+        className={cn("flex cursor-pointer items-center gap-1.5 font-semibold text-app-sm phone:min-h-app-touch", focus)}
         onClick={() => setOpen(!open)}
         type="button"
       >
@@ -695,7 +694,7 @@ function More({ note: n, address }: { note: NoteWhole; address: string }) {
           <button aria-pressed={raw} className={cn(plainButton, "mt-4", focus)} data-markdown="" onClick={() => setRaw(!raw)} type="button">
             {t(raw ? "knows.text" : "knows.markdown")}
           </button>
-          {raw && <pre className="mt-3 rounded-app-card bg-app-soft p-3 font-mono text-app-xs leading-5 wrap-anywhere whitespace-pre-wrap">{n.content}</pre>}
+          {raw && <pre className="mt-3 rounded-app-card bg-app-soft p-3 font-mono text-app-sm leading-5 wrap-anywhere whitespace-pre-wrap">{n.content}</pre>}
         </>
       )}
     </div>

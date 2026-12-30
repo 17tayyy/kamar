@@ -1,7 +1,6 @@
 import { Image, Sparkles, Upload, X } from "lucide-react";
 import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { often, useData } from "~/data/api";
-import type { FrameData } from "~/data/frame";
 import { logoPath, type LogoNow } from "~/data/logos";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -14,19 +13,18 @@ import { drawLogos, pickLogo, uploadLogo } from "./projectSave";
 import { field } from "./WorkParts";
 
 // LogoWindow changes the logo of the project askLogo names. What is pressed in it is the logo at once.
-export function LogoWindow({ phone, projects }: { phone: boolean; projects: FrameData["projects"] }) {
+export function LogoWindow({ phone }: { phone: boolean }) {
   const project = useSyncExternalStore(watchLogo, logoAsked);
-  const at = projects.findIndex((p) => p.name === project);
   return (
     <Layer label={t("logo.title", { project })} onClose={() => askLogo()} open={!!project} phone={phone}>
-      {project && <Logo at={at} key={project} project={project} />}
+      {project && <Logo key={project} project={project} />}
     </Layer>
   );
 }
 
 // A tile has a logo over what it is, and a thicker edge when it is the one of the project.
 const tile =
-  "flex min-w-0 cursor-pointer flex-col items-center gap-2 rounded-app-card border border-app-line px-1 pt-3.5 pb-2.5 text-center text-app-sm hover:bg-app-hov aria-pressed:border-app-primary aria-pressed:font-medium aria-pressed:ring-1 aria-pressed:ring-app-primary disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent phone:text-app";
+  "flex min-w-0 cursor-pointer flex-col items-center gap-2 rounded-app-card border border-app-line px-1 pt-3.5 pb-2.5 text-center text-app-sm hover:bg-app-hov aria-pressed:border-app-primary aria-pressed:font-medium aria-pressed:ring-1 aria-pressed:ring-app-primary disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent";
 
 interface TileProps {
   on: boolean;
@@ -45,7 +43,7 @@ function Tile({ on, off, name, label, says, hint, run, children }: TileProps) {
       {children}
       <span className="max-w-full">
         <span className="block">{label}</span>
-        {says && <span className="block text-app-mut text-app-xs phone:text-app-sm">{says}</span>}
+        {says && <span className="block text-app-mut text-app-sm">{says}</span>}
       </span>
     </button>
   );
@@ -53,7 +51,7 @@ function Tile({ on, off, name, label, says, hint, run, children }: TileProps) {
 
 const empty = "grid size-11 place-items-center rounded-app-card bg-app-gray-soft text-app-mut [&>svg]:size-5";
 
-function Logo({ project, at }: { project: string; at: number }) {
+function Logo({ project }: { project: string }) {
   const { data, error } = useData<LogoNow>(logoPath(project), often);
   const file = useRef<HTMLInputElement>(null);
   const [sending, setSending] = useState(false);
@@ -66,7 +64,7 @@ function Logo({ project, at }: { project: string; at: number }) {
   return (
     <>
       <div className="flex shrink-0 items-center gap-2.5 px-4.5 pt-4 pb-3">
-        <h2 className="min-w-0 flex-1 truncate font-semibold phone:text-app-touch">{t("logo.title", { project })}</h2>
+        <h2 className="min-w-0 flex-1 truncate font-semibold">{t("logo.title", { project })}</h2>
         <button aria-label={t("common.close")} className={cn(iconButton, "phone:size-app-touch", focus)} onClick={() => askLogo()} type="button">
           <X />
         </button>
@@ -83,7 +81,7 @@ function Logo({ project, at }: { project: string; at: number }) {
               says={data.repo ? undefined : t("logo.none")}
             >
               {data.repo ? (
-                <LogoMark at={at} logo={data.repo} name={project} size="huge" />
+                <LogoMark logo={data.repo} name={project} size="huge" />
               ) : (
                 <span aria-hidden="true" className={empty}>
                   <Image />
@@ -92,7 +90,7 @@ function Logo({ project, at }: { project: string; at: number }) {
             </Tile>
             <Tile label={t("logo.upload")} name="mine" off={sending} on={data.from === "mine"} run={() => file.current?.click()} hint={t("logo.types")}>
               {data.from === "mine" ? (
-                <LogoMark at={at} logo={data.logo} name={project} size="huge" />
+                <LogoMark logo={data.logo} name={project} size="huge" />
               ) : (
                 <span aria-hidden="true" className={empty}>
                   <Upload />
@@ -100,7 +98,7 @@ function Logo({ project, at }: { project: string; at: number }) {
               )}
             </Tile>
             <Tile label={t("logo.letter")} name="letter" on={data.from === "letter"} run={() => void pickLogo(project, "letter")}>
-              <LogoMark at={at} name={project} size="huge" />
+              <LogoMark name={project} size="huge" />
             </Tile>
             <input
               accept=".png,.jpg,.jpeg,.webp,.svg,.ico"
@@ -115,7 +113,7 @@ function Logo({ project, at }: { project: string; at: number }) {
               type="file"
             />
           </div>
-          <Drawn at={at} data={data} project={project} />
+          <Drawn data={data} project={project} />
         </div>
       ) : error ? (
         <p className="px-4.5 pb-4.5 text-app-mut">{error}</p>
@@ -126,7 +124,7 @@ function Logo({ project, at }: { project: string; at: number }) {
   );
 }
 
-function Drawn({ project, at, data: { drawn, held, draws, logo } }: { project: string; at: number; data: LogoNow }) {
+function Drawn({ project, data: { drawn, held, draws, logo } }: { project: string; data: LogoNow }) {
   const [wish, setWish] = useState(drawn.wish ?? "");
   const drawing = drawn.state === "drawing";
   const logos = drawn.logos ?? [];
@@ -143,7 +141,7 @@ function Drawn({ project, at, data: { drawn, held, draws, logo } }: { project: s
   const warns = held || drawn.state === "failed";
   return (
     <section aria-label={t("logo.draw")} className="mt-5">
-      <h3 className="mb-2 font-semibold phone:text-app-touch">{t("logo.draw")}</h3>
+      <h3 className="mb-2 font-semibold">{t("logo.draw")}</h3>
       <form
         className="flex gap-2 phone:flex-col"
         onSubmit={(e) => {
@@ -165,7 +163,7 @@ function Drawn({ project, at, data: { drawn, held, draws, logo } }: { project: s
           {t(logos.length ? "logo.again" : "logo.go")}
         </button>
       </form>
-      <p className={cn("mt-2 text-app-sm empty:hidden phone:text-app", warns && !drawing ? "text-app-amber" : "text-app-mut")} data-draw-says="" role="status" title={drawn.error}>
+      <p className={cn("mt-2 text-app-sm empty:hidden", warns && !drawing ? "text-app-amber" : "text-app-mut")} data-draw-says="" role="status" title={drawn.error}>
         {says}
       </p>
       {(drawing || logos.length > 0) && (
@@ -180,7 +178,7 @@ function Drawn({ project, at, data: { drawn, held, draws, logo } }: { project: s
               ))
             : logos.map((id, n) => (
                 <button aria-pressed={id === logo} className={cn(tile, focus)} data-drawing={id} key={id} onClick={() => void pickLogo(project, "drawn", id)} type="button">
-                  <LogoMark at={at} logo={id} name={project} size="huge" />
+                  <LogoMark logo={id} name={project} size="huge" />
                   <span className="max-w-full truncate">{t("logo.option", { n: n + 1 })}</span>
                 </button>
               ))}

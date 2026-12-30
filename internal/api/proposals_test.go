@@ -13,7 +13,7 @@ import (
 	"github.com/17tayyy/kamar/internal/store"
 )
 
-// slowLinear creates each issue once the test lets it: asked hears of each as it is asked for.
+// slowLinear creates each issue once the test lets it: asked hears of each as it is asked for. It finds none by its title.
 func slowLinear(t *testing.T, k *kit) (asked chan string, let chan struct{}) {
 	t.Helper()
 	asked, let = make(chan string, 10), make(chan struct{}, 10)
@@ -25,6 +25,10 @@ func slowLinear(t *testing.T, k *kit) (asked chan string, let chan struct{}) {
 		json.NewDecoder(r.Body).Decode(&c)
 		if strings.Contains(c.Query, "teams(") {
 			w.Write([]byte(`{"data":{"teams":{"nodes":[{"id":"team-ops","labels":{"nodes":[]}}]},"issueLabels":{"nodes":[]}}}`))
+			return
+		}
+		if strings.Contains(c.Query, "createdAt: {gte") {
+			w.Write([]byte(`{"data":{"issues":{"nodes":[]}}}`))
 			return
 		}
 		asked <- c.Variables.Input.Title

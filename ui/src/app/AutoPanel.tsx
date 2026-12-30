@@ -17,8 +17,8 @@ import { aboutSays, dayText, opens, retry, runNow, runSays, switchOn } from "./a
 import { isPlace, type Beside } from "./beside";
 import { Answered, Editable } from "./Editable";
 import { Loading } from "./Loading";
-import { aside, focus, headline, mainButton, plainButton, roomyText, splitFoot } from "./look";
-import { leaveField, PanelTop, useFocusBack } from "./PanelTop";
+import { aside, focus, headline, mainButton, plainButton, roomyText } from "./look";
+import { footRow, leaveField, PanelFoot, PanelTop, useFocusBack } from "./PanelTop";
 import { usePressed } from "./pressed";
 import { settingsLink } from "./settingsNav";
 import { Missing, type Unanswered } from "./ThingPanel";
@@ -171,7 +171,7 @@ function Trouble({ guard: g, today }: { guard: AutoGuard; today: string }) {
       <p className="wrap-anywhere">{g.stopped ? t("auto.stopped.why", { n: g.stopped.times, since: dayText(g.stopped.since, today) }) : t("auto.problem.why")}</p>
       {g.stopped && <Step fix={g.stopped.fix} source={g.stopped.source} />}
       <p className="mt-2 text-app-fg2 text-app-sm">{t("auto.stopped.error")}</p>
-      <p className="mt-0.5 font-mono text-app-fg2 text-app-xs wrap-anywhere">{why}</p>
+      <p className="mt-0.5 font-mono text-app-fg2 text-app-sm wrap-anywhere">{why}</p>
       {g.stopped && (
         <button className={cn(plainButton, "mt-3", focus)} data-deed="retry" onClick={() => void retry(g)} type="button">
           <RotateCw />
@@ -281,25 +281,20 @@ function Time({ run: r, today, from }: { run: AutoRun; today: string; from: stri
 
 function Foot({ schedule: s, full }: { schedule: AutoSchedule; full: boolean }) {
   return (
-    <footer
-      className={cn(
-        "flex shrink-0 items-center gap-2 border-app-line border-t px-5 py-2.75 phone:px-4 phone:pt-2.5 phone:pb-[calc(12px+env(safe-area-inset-bottom))] [&>*]:flex-1",
-        full && "justify-end [&>*]:min-w-30 [&>*]:flex-none",
-        splitFoot,
-      )}
-      data-foot=""
-    >
-      {s.busy ? (
-        <a className={cn(plainButton, focus)} data-busy={s.busy.how} {...link(autoAddress({ work: s.busy.task, of: idOf({ is: "schedule", of: s }) }))}>
-          {t(`auto.busy.${s.busy.how}`)}
-          <ChevronRight />
-        </a>
-      ) : (
-        <button className={cn(mainButton, focus)} data-deed="run" onClick={() => void runNow(s)} type="button">
-          <Play />
-          {t("auto.run")}
-        </button>
-      )}
-    </footer>
+    <PanelFoot full={full}>
+      <div className={footRow}>
+        {s.busy ? (
+          <a className={cn(plainButton, focus)} data-busy={s.busy.how} {...link(autoAddress({ work: s.busy.task, of: idOf({ is: "schedule", of: s }) }))}>
+            {t(`auto.busy.${s.busy.how}`)}
+            <ChevronRight />
+          </a>
+        ) : (
+          <button className={cn(mainButton, focus)} data-deed="run" onClick={() => void runNow(s)} type="button">
+            <Play />
+            {t("auto.run")}
+          </button>
+        )}
+      </div>
+    </PanelFoot>
   );
 }

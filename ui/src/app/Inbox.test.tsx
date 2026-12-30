@@ -119,7 +119,15 @@ const all = (selector: string) => [...document.querySelectorAll<HTMLElement>(sel
 // rows are those that wait: one that has just left is on its way out of the list.
 const rows = () => all("[data-inbox] [data-card]").flatMap((c) => (c.closest("[data-out]") ? [] : [c.dataset.card]));
 const row = (id: string) => $(`[data-inbox] [data-card="${id}"]`)!;
-const opened = () => $('[data-panel="work"]')?.dataset.work;
+const panel = () => $('[data-panel="work"]');
+const opened = () => panel()?.dataset.work;
+const key = (k: string) => act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })));
+// reload is the page opened again at an address.
+async function reload(address: string) {
+  await act(async () => root!.unmount());
+  box.remove();
+  await open(address);
+}
 const at = () => location.pathname + location.search;
 const click = async (el: Element | null | undefined) => {
   await act(async () => (el as HTMLElement).click());
@@ -143,6 +151,26 @@ const hold = () => {
   held = new Promise((done) => (answer = done));
   return () => act(async () => answer());
 };
+
+test("what a pull request has to decide while its task goes on is a question, and not one to merge", async () => {
+  const decisions = {
+    pull: "acme/shop#214",
+    repo: "acme/shop",
+    number: 214,
+    title: "The cart stays",
+    author: "me",
+    task: "p1",
+    public: false,
+    updated: "",
+    questions: [{ id: "d1" }],
+  };
+  answers["/board"] = { ...board, waiting: [{ ...shop, key: "decisions:214", kind: "decisions", task: "p1", title: "The cart stays", since: ago(5), decisions }], ended: [] };
+  await open();
+  expect(rows()).toEqual(["p1"]);
+  expect(row("p1").textContent).toContain("1 decision of PR 214");
+  expect(row("p1").textContent).not.toContain("ready");
+  expect(row("p1").querySelector("[data-state]")?.getAttribute("data-state")).toBe("asks");
+});
 
 test("the inbox is what opens first, with all that waits for the user, the latest first, and what each one needs", async () => {
   await open();
@@ -325,13 +353,61 @@ test("what kamar has under way is in the bar on every page, with what asks, and 
   await settle(20);
   const live = () => all("[data-under-way] [data-live]").map((l) => [l.dataset.live, l.getAttribute("href")]);
   expect(live()).toEqual([
-    ["r1", "/board?work=r1&in=working"],
+    ["r1", "/board?work=r1&in=working&from=/pulls"],
     ["w1", "/?work=w1&in=waiting"],
   ]);
   expect($('[data-live="r1"]')!.textContent).toContain("18 min");
   expect(inBar("board")).toBe("Board1 running");
   await click($('[data-project="blog"]'));
   expect($("[data-under-way]")).toBeNull();
+});
+
+test("a work under way opens on the whole page from the bar, and closing it goes back to the page the user was at", async () => {
+  answers["/board"] = { ...board, waiting: [], working: ["r1", "r2", "r3"].map((task) => ({ ...board.working[0], task })) };
+  const wide = () => [opened(), panel()?.dataset.wide];
+  await open("/pulls?closed=1");
+  await settle(20);
+  await click($('[data-live="r1"]'));
+  expect(wide()).toEqual(["r1", "true"]);
+  // It is as it was after a reload, and with another of them open.
+  await reload(at());
+  expect(wide()).toEqual(["r1", "true"]);
+  await click($('[data-live="r2"]'));
+  expect(wide()).toEqual(["r2", "true"]);
+  await key("j");
+  expect(wide()).toEqual(["r3", "true"]);
+  await key("Escape");
+  expect([at(), opened()]).toEqual(["/pulls?closed=1", undefined]);
+  // Made small it is beside the board, as any other, and stays so.
+  await click($('[data-live="r1"]'));
+  await click(panel()!.querySelector('[aria-label="Shrink"]'));
+  expect([at(), ...wide()]).toEqual(["/board?work=r1&in=working", "r1", undefined]);
+  await key("Escape");
+  expect([at(), opened()]).toEqual(["/board", undefined]);
+});
+
+test("from the board with a work beside it, the bar opens that one or another on the whole page", async () => {
+  answers["/board"] = { ...board, waiting: [], working: ["r1", "r2"].map((task) => ({ ...board.working[0], task })) };
+  await open("/board?work=r1&in=working");
+  expect(panel()?.dataset.wide).toBeUndefined();
+  await click($('[data-live="r1"]'));
+  expect([opened(), panel()?.dataset.wide]).toEqual(["r1", "true"]);
+  await key("Escape");
+  expect([at(), opened()]).toEqual(["/board", undefined]);
+  await reload("/board?work=r1&in=working");
+  await click($('[data-live="r2"]'));
+  await key("Escape");
+  expect([at(), opened(), panel()?.dataset.wide]).toEqual(["/board?work=r1&in=working", "r1", undefined]);
+});
+
+test("an address that names a page of another site as where it came from leads to the board", async () => {
+  await open();
+  for (const from of ["https://example.com/", "//example.com/", "/api/frame"]) {
+    await reload("/board?work=r1&in=working&from=" + encodeURIComponent(from));
+    expect(panel()?.dataset.wide).toBeUndefined();
+    await key("Escape");
+    expect(at()).toBe("/board");
+  }
 });
 
 test("a long list under way in the bar has the first ones and how many more there are", async () => {

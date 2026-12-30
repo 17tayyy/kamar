@@ -1,7 +1,6 @@
 import { Archive, ArchiveRestore, ArrowRightLeft, ChevronRight, Layers, Moon, Pencil, Plus, Trash2, Undo2, Upload, type LucideIcon } from "lucide-react";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { askOf, brainAddress, changeOf, nameOf, noteWork, type PastBy, type PastDay, type PastNote, type PastRow, type VaultNote } from "~/data/brainPage";
-import type { FrameData } from "~/data/frame";
 import { historyAddress } from "~/data/history";
 import { locale, t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -21,7 +20,7 @@ const looks: Record<PastRow["what"], { icon: LucideIcon; color: string }> = {
   restored: { icon: Undo2, color: "text-app-mut" },
   undone: { icon: Undo2, color: "text-app-mut" },
   undone_all: { icon: Undo2, color: "text-app-mut" },
-  changed: { icon: Layers, color: "text-app-violet" },
+  changed: { icon: Layers, color: "text-app-done" },
   archived: { icon: Archive, color: "text-app-amber" },
   unarchived: { icon: ArchiveRestore, color: "text-app-amber" },
   moved: { icon: ArrowRightLeft, color: "text-app-mut" },
@@ -42,13 +41,13 @@ export function whoDid({ by, machine, task_title: title }: PastBy): string {
 const line = "flex w-full min-w-0 items-center gap-2.5 px-3.5 py-1.75 text-start phone:min-h-13 phone:items-start phone:px-3.25 phone:py-2.75";
 const presses = cn(line, "cursor-pointer hover:bg-app-hov aria-[current=true]:bg-app-sel", focus, "focus-visible:-outline-offset-2");
 
-function Inside({ row: r, title, sub, frame, end }: { row: PastRow; title: string; sub?: string; frame: FrameData; end?: ReactNode }) {
+function Inside({ row: r, title, sub, end }: { row: PastRow; title: string; sub?: string; end?: ReactNode }) {
   const { icon: Icon, color } = looks[r.what];
   return (
     <>
       <Icon aria-hidden="true" className={cn("size-3.5 shrink-0 phone:mt-1", color)} />
       <span className="min-w-0 flex-1">
-        <span className={cn("font-medium phone:line-clamp-2 phone:whitespace-normal phone:text-app-touch", sub ? "block truncate" : "line-clamp-2")} data-title="">
+        <span className={cn("font-medium phone:line-clamp-2 phone:whitespace-normal", sub ? "block truncate" : "line-clamp-2")} data-title="">
           {title}
         </span>
         {sub && (
@@ -60,7 +59,7 @@ function Inside({ row: r, title, sub, frame, end }: { row: PastRow; title: strin
       {/* In the narrow column of the brain the hour goes under the mark, and leaves its room to the words. */}
       <span className="flex shrink-0 items-center gap-2.5 phone:mt-0.5 [[data-vault]_&]:flex-col [[data-vault]_&]:items-end [[data-vault]_&]:gap-0.5">
         {end}
-        {!r.count && <Whose frame={frame} of={r} />}
+        {!r.count && <Whose of={r} />}
         <time className="min-w-9.5 text-end text-app-mut text-app-sm tabular-nums" dateTime={r.at}>
           {hour.format(new Date(r.at))}
         </time>
@@ -101,7 +100,7 @@ function useOpens() {
 }
 
 // One is a line of a note, which opens it with that change unfolded.
-function One({ row: r, frame }: { row: PastRow; frame: FrameData }) {
+function One({ row: r }: { row: PastRow }) {
   const opens = useOpens();
   const name = useName();
   const sub = [t(`knows.past.${r.what as Exclude<PastRow["what"], "night" | "upload" | "undone_all">}`), whoDid(r), r.into && t("knows.past.into", { title: r.into.title ?? "" })]
@@ -109,14 +108,14 @@ function One({ row: r, frame }: { row: PastRow; frame: FrameData }) {
     .join(" · ");
   return (
     <a className={presses} data-past={r.what} data-row={r.key} title={[r.title, sub].filter(Boolean).join("\n")} {...opens(r)}>
-      <Inside frame={frame} row={r} sub={sub} title={name(r)} />
+      <Inside row={r} sub={sub} title={name(r)} />
     </a>
   );
 }
 
 // Many is a line of several notes at once: a night opens in the history while that has it, and then, as an undoing does,
 // unfolds here with the notes it touched.
-function Many({ row: r, frame }: { row: PastRow; frame: FrameData }) {
+function Many({ row: r }: { row: PastRow }) {
   const [open, setOpen] = useState(false);
   const opens = useOpens();
   const name = useName();
@@ -124,20 +123,20 @@ function Many({ row: r, frame }: { row: PastRow; frame: FrameData }) {
   if (r.what === "upload")
     return (
       <div className={line} data-past="upload" data-row={r.key}>
-        <Inside frame={frame} row={r} title={tn("knows.past.upload", n, { machine: r.machine ?? "" })} />
+        <Inside row={r} title={tn("knows.past.upload", n, { machine: r.machine ?? "" })} />
       </div>
     );
   const title = r.what === "night" ? tn("knows.past.night", n) : tn("knows.past.undoneAll", n);
   if (r.history)
     return (
       <a className={presses} data-past={r.what} data-row={r.key} {...link(historyAddress({}, { day: r.history_day, work: r.history }))}>
-        <Inside end={<Fold open={false} />} frame={frame} row={r} title={title} />
+        <Inside end={<Fold open={false} />} row={r} title={title} />
       </a>
     );
   return (
     <>
       <button aria-expanded={open} className={presses} data-past={r.what} data-row={r.key} onClick={() => setOpen(!open)} type="button">
-        <Inside end={<Fold open={open} />} frame={frame} row={r} title={title} />
+        <Inside end={<Fold open={open} />} row={r} title={title} />
       </button>
       {open && (
         <ul className="border-app-line border-t bg-app-soft py-1" data-past-notes={r.key}>
@@ -149,8 +148,8 @@ function Many({ row: r, frame }: { row: PastRow; frame: FrameData }) {
                 title={x.title}
                 {...opens(x)}
               >
-                <span className="min-w-0 flex-1 truncate phone:text-app-touch">{name(x)}</span>
-                <Whose frame={frame} of={x} />
+                <span className="min-w-0 flex-1 truncate">{name(x)}</span>
+                <Whose of={x} />
               </a>
             </li>
           ))}
@@ -161,7 +160,7 @@ function Many({ row: r, frame }: { row: PastRow; frame: FrameData }) {
 }
 
 // Past is what has changed in the brain, by day, in the place of its notes. What is under the last day goes as children.
-export function Past({ days, today, frame, names, children }: { days: PastDay[]; today: string; frame: FrameData; names: Map<string, VaultNote>; children: ReactNode }) {
+export function Past({ days, today, names, children }: { days: PastDay[]; today: string; names: Map<string, VaultNote>; children: ReactNode }) {
   const open = openIn(days, useAddress(), useQuery("work"));
   return (
     <Open value={open}>
@@ -173,7 +172,7 @@ export function Past({ days, today, frame, names, children }: { days: PastDay[];
               <ul className={box}>
                 {d.rows.map((r) => (
                   <li className="border-app-line border-b last:border-b-0" key={r.key}>
-                    {r.count ? <Many frame={frame} row={r} /> : <One frame={frame} row={r} />}
+                    {r.count ? <Many row={r} /> : <One row={r} />}
                   </li>
                 ))}
               </ul>

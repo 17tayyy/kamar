@@ -32,7 +32,7 @@ import { useWatched } from "./useWatched";
 
 export const kindLook: Record<Kind, { icon: LucideIcon; color: string; bar: string }> = {
   pitfall: { icon: TriangleAlert, color: "text-app-amber", bar: "bg-app-amber" },
-  decision: { icon: Scale, color: "text-app-violet", bar: "bg-app-violet" },
+  decision: { icon: Scale, color: "text-app-done", bar: "bg-app-done" },
   preference: { icon: Palette, color: "text-app-blue", bar: "bg-app-blue" },
   how: { icon: BookOpen, color: "text-app-green", bar: "bg-app-green" },
 };

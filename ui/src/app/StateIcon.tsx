@@ -55,7 +55,7 @@ const ring = (dashes?: string) => <circle cx="7" cy="7" fill="none" r="6" stroke
 const disc = (sign: string) => (
   <>
     <circle cx="7" cy="7" fill="currentColor" r="7" />
-    <path className="stroke-app-card" d={sign} fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.7" />
+    <path className="stroke-app-bg" d={sign} fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.7" />
   </>
 );
 const pie = (share: number) => (
@@ -70,8 +70,8 @@ const drawn: Record<Exclude<State, "running">, [string, ReactNode]> = {
   idea: ["text-app-mut", ring("2.1 1.67")],
   issue: ["text-app-mut", ring()],
   queued: ["text-app-on", ring("1.2 1.9")],
-  asks: ["text-app-amber", disc("M5.1 5.5a1.95 1.95 0 1 1 2.7 1.8c-.6.25-.8.55-.8 1.1M7 10.3v.05")],
-  key: ["text-app-amber", disc("M4 7.9a1.6 1.6 0 1 0 2.6-1.6L10.2 6.3v1.8")],
+  asks: ["text-app-blue", disc("M5.1 5.5a1.95 1.95 0 1 1 2.7 1.8c-.6.25-.8.55-.8 1.1M7 10.3v.05")],
+  key: ["text-app-blue", disc("M4 7.9a1.6 1.6 0 1 0 2.6-1.6L10.2 6.3v1.8")],
   review: ["text-app-green", pie(0.98)],
   other: [
     "text-app-green",
@@ -88,16 +88,16 @@ const drawn: Record<Exclude<State, "running">, [string, ReactNode]> = {
     </>,
   ],
   merged: [
-    "text-app-violet",
+    "text-app-done",
     <>
       {ring()}
       {tick}
     </>,
   ],
-  production: ["text-app-violet", disc("M4.2 7.2 6.2 9.2 9.9 5.2")],
+  production: ["text-app-done", disc("M4.2 7.2 6.2 9.2 9.9 5.2")],
   failed: ["text-app-red", disc("M4.9 4.9l4.2 4.2M9.1 4.9 4.9 9.1")],
   cancelled: ["text-app-mut", disc("M4.4 7h5.2")],
-  report: ["text-app-blue", disc("M4.6 5h4.8M4.6 7.1h4.8M4.6 9.2h2.6")],
+  report: ["text-app-mut", disc("M4.6 5h4.8M4.6 7.1h4.8M4.6 9.2h2.6")],
 };
 
 // StateIcon draws where a piece of work stands, as DESIGN.md has it: a ring for what is to come or halfway, which fills

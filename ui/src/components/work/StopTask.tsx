@@ -81,7 +81,7 @@ function Dialog({ asked: { tasks, done } }: { asked: Asked }) {
   return (
     <Layer label={title} narrow onClose={close} open phone={usePhone()}>
       <div className="min-h-0 overflow-y-auto px-4.5 pt-4 pb-1">
-        <h2 className="font-semibold phone:text-app-touch">{title}</h2>
+        <h2 className="font-semibold">{title}</h2>
         <p className="mt-1 mb-3 line-clamp-2 wrap-anywhere text-app-fg2">{tasks.map((x) => unmarked(x.task)).join(" · ")}</p>
         <textarea
           aria-label={t("stop.why")}

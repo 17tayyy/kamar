@@ -92,7 +92,7 @@ function Dialog({ task: opened }: { task: TaskLine }) {
   return (
     <Layer label={t("move.title")} narrow onClose={close} open phone={usePhone()}>
       <div className="shrink-0 px-4.5 pt-4 pb-2">
-        <h2 className="font-semibold phone:text-app-touch">{t("move.title")}</h2>
+        <h2 className="font-semibold">{t("move.title")}</h2>
         <p className="mt-1 line-clamp-2 wrap-anywhere text-app-fg2">{unmarked(task.task)}</p>
       </div>
       <div aria-label={t("move.title")} className="flex min-h-0 flex-col overflow-y-auto px-2" role="listbox">

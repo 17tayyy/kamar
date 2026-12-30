@@ -100,7 +100,7 @@ function EvidenceLog({ name, url }: { name: string; url: string }) {
       {failed ? (
         <p className="border-app-line border-t px-3 py-2 text-app-mut">{t("evidence.unreadable")}</p>
       ) : text === undefined ? null : plain ? (
-        <pre className="max-h-80 overflow-auto whitespace-pre-wrap wrap-anywhere border-app-line border-t bg-app-soft px-3 py-2 font-mono text-app-fg2 text-app-xs leading-normal">
+        <pre className="max-h-80 overflow-auto whitespace-pre-wrap wrap-anywhere border-app-line border-t bg-app-soft px-3 py-2 font-mono text-app-fg2 text-app-sm leading-normal">
           {text}
         </pre>
       ) : (

@@ -22,7 +22,8 @@ import { behind, startIssue } from "./boardActions";
 import { Captures, take, useFiles } from "./Captures";
 import type { Choice } from "./Choose";
 import { Add, Answered, Editable, EditablePoint, isField, Unsaved, useWritten } from "./Editable";
-import { focus, headline, roomyBody, roomySide, roomyText, splitFoot } from "./look";
+import { focus, headline, mainButton, plainButton, roomyBody, roomySide, roomyText } from "./look";
+import { footRow, PanelFoot } from "./PanelTop";
 import {
   dropCapture,
   dropIdea,
@@ -44,10 +45,8 @@ import { ProposalPanel, SetupWait } from "./ProposalPanel";
 import { StateIcon } from "./StateIcon";
 import { Datum, H3, prose } from "./WorkParts";
 
-const pressed =
-  "flex h-8 min-w-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-app-row px-3 font-medium disabled:cursor-default disabled:opacity-42 phone:h-app-touch phone:text-app-touch [&>svg]:size-3.5";
-const main = cn(pressed, "flex-1 bg-app-primary text-app-primary-fg hover:opacity-88", focus);
-const plain = cn(pressed, "border border-app-line bg-app-card hover:bg-app-hov", focus);
+const main = cn(mainButton, focus);
+const plain = cn(plainButton, focus);
 // A line the user broke stays broken: what they write is no Markdown of theirs.
 const said = cn(prose, "py-0.5 [&_p]:whitespace-pre-line");
 
@@ -78,7 +77,7 @@ export function ItemPanel(props: ItemProps) {
   if (!view)
     return (
       <Sheet full={full}>
-        <h2 className={cn("mb-1.75", headline)}>{placed && unmarked(placed.card.title)}</h2>
+        <h2 className={headline}>{placed && unmarked(placed.card.title)}</h2>
       </Sheet>
     );
   if (item.is === "idea") return <Idea {...props} idea={view as IdeaView} />;
@@ -122,16 +121,16 @@ export function Sheet({ full, rail, foot, onFiles, children }: SheetProps) {
         )}
       </div>
       {foot && (
-        <footer className={cn("shrink-0 border-app-line border-t px-5 py-2.75 phone:px-4 phone:pt-2.5 phone:pb-[calc(12px+env(safe-area-inset-bottom))]", splitFoot)} data-foot="">
-          <div className={cn("flex items-center gap-2", full && "justify-end [&>*]:min-w-30 [&>*]:flex-none")}>{foot}</div>
-        </footer>
+        <PanelFoot full={full} side={!!rail}>
+          <div className={footRow}>{foot}</div>
+        </PanelFoot>
       )}
     </>
   );
 }
 
 export const Meta = ({ children }: { children: ReactNode }) => (
-  <div className="mb-3 flex flex-wrap items-center gap-x-3.25 gap-y-1.5 text-app-mut text-app-sm [&_svg]:size-3.25">{children}</div>
+  <div className="mt-2.5 mb-5 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-app-md text-app-mut [&_svg]:size-3.5">{children}</div>
 );
 
 // Pick is a value that a press changes for one of a few.
@@ -173,20 +172,14 @@ export function Pick({ name, now, choices, pick, children }: { name: string; now
 const Mut = ({ children }: { children: ReactNode }) => <span className="font-normal text-app-mut">{children}</span>;
 
 function Project({ name, frame, pick, none }: { name?: string; frame: FrameData; pick?: (name: string) => void; none?: boolean }) {
-  const choices = projectChoices(frame.projects, ownOf(frame.projects));
-  if (none) choices.unshift({ value: "", label: t("own.noProject"), mark: <ProjectMark at={0} name="" /> });
+  const choices = projectChoices(ownOf(frame.projects));
+  if (none) choices.unshift({ value: "", label: t("own.noProject"), mark: <ProjectMark name="" /> });
   return (
     <Datum label={t("detail.project")}>
       <Pick choices={choices} name={t("detail.project")} now={name ?? ""} pick={pick}>
         {name ? (
           <>
-            <ProjectMark
-              at={Math.max(
-                0,
-                frame.projects.findIndex((p) => p.name === name),
-              )}
-              name={name}
-            />
+            <ProjectMark name={name} />
             <span className="truncate">{name}</span>
           </>
         ) : (
@@ -269,7 +262,7 @@ function Idea({ idea, item, frame, full, phone, open, done }: ItemProps & { idea
         onSave={isOpen ? (text) => editIdea(idea.id, { text }) : undefined}
         value={idea.text}
       >
-        <h2 className={cn("mb-1.75", headline)}>{unmarked(title)}</h2>
+        <h2 className={headline}>{unmarked(title)}</h2>
         <Meta>
           <span className="flex items-center gap-1.25">
             <From />
@@ -470,7 +463,7 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
     if (!some && (by === "agent" || !isOpen)) return null;
     return (
       <div data-decided={by}>
-        {some && <h4 className="mt-2.5 mb-0.5 font-medium text-app-mut text-app-sm phone:text-sm">{name}</h4>}
+        {some && <h4 className="mt-2.5 mb-0.5 font-medium text-app-mut text-app-sm">{name}</h4>}
         {named(all).map(
           ({ x: d, i, name: id }) =>
             d.by === by && (
@@ -535,7 +528,7 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
       }
     >
       <Editable className={headline} draft={draft("title")} line name={t("own.title")} needed onSave={can((title: string) => save({ title }))} value={issue.title}>
-        <h2 className={cn("mb-1.75", headline)}>{unmarked(issue.title)}</h2>
+        <h2 className={headline}>{unmarked(issue.title)}</h2>
       </Editable>
       <Meta>
         <Ref card={{ issue: ref, issue_kind: "kamar" }} />
@@ -578,7 +571,7 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
                   value={p}
                 >
                   <Markdown className={said} text={p.point} />
-                  <Markdown className="wrap-anywhere text-app-mut text-app-sm phone:text-sm" text={t("own.proofOf", { proof: p.proof })} />
+                  <Markdown className="wrap-anywhere text-app-mut text-app-sm" text={t("own.proofOf", { proof: p.proof })} />
                 </EditablePoint>
               </div>
             </div>
@@ -982,7 +975,7 @@ function Theirs({ issue, placed, frame, full, open }: ItemProps & { issue: Issue
         </dl>
       }
     >
-      <h2 className={cn("mb-1.75", headline)}>{unmarked(issue.title)}</h2>
+      <h2 className={headline}>{unmarked(issue.title)}</h2>
       <Meta>
         <Ref card={{ issue: issue.ref, issue_kind: issue.kind }} />
         {issue.url && (

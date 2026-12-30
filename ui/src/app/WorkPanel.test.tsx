@@ -155,6 +155,10 @@ afterEach(async () => {
 const settle = (ms = 0) => act(() => new Promise<void>((done) => setTimeout(done, ms)));
 
 async function open(address = "/") {
+  if (root) {
+    await act(async () => root!.unmount());
+    box.remove();
+  }
   history.replaceState(null, "", address);
   vi.resetModules();
   act = (await import("react")).act;
@@ -327,6 +331,39 @@ test("F gives it the whole page and Escape closes it, and on a phone it takes al
   expect(panel()?.dataset.wide).toBeUndefined();
 });
 
+test("with the whole page, the line of what it is of leaves only where its data go beside it", async () => {
+  await open("/board?work=r1&from=/pulls");
+  expect(panel()?.dataset.wide).toBe("true");
+  // It leaves by how wide the panel is, which only its classes say here.
+  const about = () => [$("[data-about]")!.textContent!.includes("shop"), $("[data-about]")!.className.includes(":hidden"), $("[data-beside]") !== null];
+  expect(about()).toEqual([true, true, true]);
+  await click($('[data-work-tab="session"]'));
+  expect(about()).toEqual([true, false, false]);
+  await click($('[data-work-tab="summary"]'));
+  expect(about()).toEqual([true, true, true]);
+});
+
+test("a round beside a work is pressed only once there is something of the rounds to open", async () => {
+  const bare = { number: 1, turns: 0 };
+  answers["/work/r1"] = { ...works.r1, task: { ...works.r1.task, rounds: [bare] } };
+  await open("/board?work=r1&from=/pulls");
+  expect([tabs().includes("rounds"), $("[data-rounds]")?.textContent]).toEqual([false, expect.stringContaining("Round 1")]);
+  expect($("[data-rounds] button")).toBeNull();
+  answers["/work/r1"] = {
+    ...works.r1,
+    task: {
+      ...works.r1.task,
+      rounds: [
+        { ...round, number: 1 },
+        { ...bare, number: 2 },
+      ],
+    },
+  };
+  await open("/board?work=r1&from=/pulls");
+  await click($("[data-rounds] button"));
+  expect($('[data-work-tab="rounds"]')?.getAttribute("aria-selected")).toBe("true");
+});
+
 test("the open tab comes into sight where they do not all fit", async () => {
   const at = { left: 0, width: 0 };
   const rects = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
@@ -367,6 +404,7 @@ test("a round says its reviewer gave no verdict, and why, and not that it approv
   answers["/work/w3"] = { task: { ...works.w3.task, state: "failed", rounds: [{ ...round, review }] }, pull: works.w3.pull };
   await open("/?work=w3");
   expect(panel()!.querySelector("[data-facts]")!.textContent).toContain("No verdict");
+  expect($("[data-rounds]")!.textContent).toBe("Rounds1Round 1the reviewer gave no verdict");
   await click($('[data-work-tab="rounds"]'));
   const said = panel()!.querySelector("section")!.textContent!;
   expect(said).toContain("the reviewer gave no verdict");
@@ -701,6 +739,28 @@ test("the other choice of what kamar decided stays when it leaves a comment to c
   expect(panel()?.dataset.work).toBe("w1");
 });
 
+test("a pull request sent back to its task waits no more until that ends, and one to change is not to merge", async () => {
+  const pq = { ...questions, pull: "acme/shop#7", number: 7, task: "w3", questions: [decision("d1", 2)] };
+  answers["/board"] = { ...board, waiting: [{ ...board.waiting[2], decisions: pq } as unknown as BoardWait, board.waiting[0]], ended: [] };
+  answers["/work/w3"] = { ...works.w3, decisions: pq };
+  await open("/?work=w3&in=waiting");
+  await key("1");
+  expect(panel()?.dataset.work).toBe("w1");
+  expect($('[data-page="inbox"]')?.textContent).toContain("1 thing waits for you");
+  await act(async () => root!.unmount());
+  box.remove();
+  answers["/board"] = { ...board, waiting: [board.waiting[2], board.waiting[0]], ended: [] };
+  answers["/work/w3"] = works.w3;
+  await open("/?work=w3&in=waiting");
+  await click(deed("changes"));
+  await type($("[data-foot] textarea"), "Fewer colors");
+  await click(deed("send"));
+  await settle(20);
+  expect(sent.at(-1)).toEqual({ path: "/tasks/w3/answer", body: { answer: "Fewer colors" } });
+  expect(panel()?.dataset.work).toBe("w1");
+  expect($('[data-page="inbox"]')?.textContent).toContain("1 thing waits for you");
+});
+
 test("a pull request whose decisions are settled still waits to be merged", async () => {
   asksOf9({ ...questions, questions: [decision("d1", 1)] });
   answers["/board"] = { ...board, waiting: (answers["/board"] as Board).waiting.slice(0, 1), ended: [] };
@@ -805,7 +865,7 @@ test("each state has its deeds at the foot, and they go to kamar", async () => {
   await click(deed("start"));
   expect(sent.at(-1)?.path).toBe("/tasks/i1/start");
   await to("r1");
-  expect(deeds()).toEqual(["tell", "stop"]);
+  expect(deeds()).toEqual(["stop", "tell"]);
   await type($("[data-foot] textarea"), "Mind the sizes");
   await click(deed("tell"));
   expect(sent.at(-1)).toEqual({ path: "/tasks/r1/say", body: { text: "Mind the sizes" } });
@@ -1032,4 +1092,119 @@ test("what is asked for apart goes after what the user was writing, and once", a
   expect(draftOf(ideaText)).toBe("Coupons\n\nAnd show it in blue");
   expect($('[data-panel="idea"] [data-note="issue"]')).toBeTruthy();
   await act(async () => setDraft(ideaText, ""));
+});
+
+// told is what the summary of a pull request says of it, each text by its name, and says the texts alone.
+const told = () => Object.fromEntries([...panel()!.querySelectorAll("[data-tells] dt")].map((name) => [name.textContent, name.nextElementSibling!.textContent!.trim()]));
+const says = () => Object.values(told()).join("\n");
+const from = () => panel()!.querySelector<HTMLElement>("[data-from]");
+const briefed = (why: string) => pullView(7, { task: "w3", brief: { summary: "It keeps the cart.", why, read_commit: "abc" } });
+const asks = (asked: string) => base("w3", "done", { asked, rounds: [round] });
+
+test("a pull request says why it was needed, then what it does, and the issue it comes from", async () => {
+  const issue = { kind: "linear", ref: "ENG-1", title: "The cart empties", url: "https://linear.example.com/ENG-1" };
+  answers["/work/w3"] = { task: asks("Job w3"), pull: briefed("Who reloaded the page lost it."), from: issue };
+  await open("/?work=w3");
+  expect(told()).toEqual({ "What happened": "Who reloaded the page lost it.", "What was done": "It keeps the cart." });
+  expect(says()).toMatch(/^Who reloaded the page lost it\.\s*It keeps the cart\.$/);
+  expect(from()!.textContent).toBe("FromENG-1 · The cart empties");
+  expect(from()!.getAttribute("href")).toBe(issue.url);
+  // The title of its issue is not said twice when the work goes by it, though it comes cut.
+  for (const [task, shown] of [
+    ["# The cart empties (ENG-1)", "FromENG-1"],
+    ["The cart em…", "FromENG-1"],
+    ["The cart", "FromENG-1 · The cart empties"],
+  ]) {
+    answers["/work/w3"] = { task: { ...asks("Job w3"), task }, pull: briefed(""), from: issue };
+    await open("/?work=w3");
+    expect(from()!.textContent).toBe(shown);
+  }
+});
+
+test("the issue of a pull request leads nowhere until kamar knows where it is", async () => {
+  answers["/work/w3"] = { task: asks("Job w3"), pull: briefed(""), from: { kind: "linear", ref: "ENG-1" } };
+  await open("/?work=w3");
+  expect(from()!.textContent).toBe("FromENG-1");
+  expect(from()!.closest("a, button")).toBeNull();
+  // One of kamar's own that somebody else's names opens here.
+  answers["/work/acme/shop/9"] = { pull: pullView(9), from: { kind: "kamar", ref: "SHO-3", title: "The cart forgets" } };
+  await open("/board?work=acme/shop/9");
+  expect(from()!.textContent).toBe("FromSHO-3 · The cart forgets");
+  expect(from()!.getAttribute("href")).toContain("issue:kamar:SHO-3");
+});
+
+test("what was asked for a pull request unfolds when that is where it comes from", async () => {
+  const asked = "Job w3\n\nPeople lose the cart as they reload.";
+  answers["/work/w3"] = { task: asks(asked), pull: briefed("") };
+  await open("/?work=w3");
+  expect(from()!.textContent).toBe("What was asked for");
+  expect(panel()!.textContent).not.toContain("People lose the cart");
+  await click(from());
+  expect(panel()!.textContent).toContain("People lose the cart as they reload.");
+  expect(from()!.getAttribute("aria-expanded")).toBe("true");
+  await click(from());
+  expect(panel()!.textContent).not.toContain("People lose the cart");
+  // An issue of kamar's own has no page outside.
+  answers["/work/w3"] = { task: asks(asked), pull: briefed(""), from: { kind: "kamar", ref: "SHO-3", title: "The cart forgets" } };
+  await open("/?work=w3");
+  expect(from()!.textContent).toBe("FromSHO-3 · The cart forgets");
+  await click(from());
+  expect(panel()!.textContent).toContain("People lose the cart as they reload.");
+  // With no more than its title there is nothing to add.
+  answers["/work/w3"] = { task: asks("Job w3"), pull: briefed("") };
+  await open("/?work=w3");
+  expect(from()).toBeNull();
+});
+
+test("a brief that only says that nobody gives the reason shows none", async () => {
+  const kept = "It is an update of the packages.";
+  for (const [why, shown] of [
+    ["La descripción no lo dice. Solo cuenta que cambia el carrito.", ""],
+    ["La descripción no da ningún motivo: es una subida de versión.", ""],
+    ["Nada dice por qué se hace.", ""],
+    ["The description does not say why.", ""],
+    ["Nothing says why it is needed.", ""],
+    [kept + " The description gives no other reason.", kept],
+    [kept + " La descripción no da otro motivo.", kept],
+    // These are reasons.
+    ["La descripción no se guardaba al editar.", "La descripción no se guardaba al editar."],
+    ["Nobody sees why a payment fails.", "Nobody sees why a payment fails."],
+    ["Nadie avisaba. Se perdía el carrito.", "Nadie avisaba. Se perdía el carrito."],
+  ]) {
+    answers["/work/w3"] = { task: asks("Job w3"), pull: briefed(why) };
+    await open("/?work=w3");
+    expect(says().replace(/\s*It keeps the cart\.$/, "")).toBe(shown);
+  }
+});
+
+test("a pull request with no brief says why it was asked and what it does, and folds what its agent said", async () => {
+  const work = { task: asks("Job w3"), pull: pullView(7, { task: "w3", brief: undefined }), why: "Who reloaded the page lost the cart." };
+  answers["/work/w3"] = { ...work, does: "The cart is kept with the user." };
+  await open("/?work=w3");
+  expect(says()).toMatch(/^Who reloaded the page lost the cart\.\s*The cart is kept with the user\.$/);
+  expect(panel()!.textContent).not.toContain("The list is made.");
+  const said = panel()!.querySelector<HTMLElement>("[data-said] button");
+  expect(said!.textContent).toBe("The last its agent said");
+  await click(said);
+  expect(panel()!.querySelector("[data-said]")!.textContent).toContain("The list is made.");
+  // With nothing better, that is what says it.
+  answers["/work/w3"] = work;
+  await open("/?work=w3");
+  expect(says()).toBe("Who reloaded the page lost the cart.");
+  expect(panel()!.querySelector("[data-said]")).toBeNull();
+  expect(panel()!.textContent).toContain("The list is made.");
+  // One that did not work out has it in sight too: it says what is missing.
+  answers["/work/w3"] = { ...work, task: { ...asks("Job w3"), state: "needs_human" }, does: "The cart is kept with the user." };
+  await open("/?work=w3");
+  expect(panel()!.querySelector("[data-said]")).toBeNull();
+  expect(panel()!.textContent).toContain("The list is made.");
+});
+
+test("somebody else's pull request with no brief says it in its description, after where it comes from", async () => {
+  answers["/work/acme/shop/9"] = {
+    pull: pullView(9, { brief: undefined, body: "It was slow, and now it is not." }),
+    from: { kind: "github", ref: "acme/shop#4", title: "Slow", url: "https://example.com/4" },
+  };
+  await open("/board?work=acme/shop/9");
+  expect(panel()!.textContent).toMatch(/Fromacme\/shop#4 · Slow.*It was slow, and now it is not\./s);
 });

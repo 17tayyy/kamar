@@ -24,9 +24,9 @@ const (
 // Background is app-bg of docs/app/DESIGN.md, which the window has until its page is drawn.
 func Background(dark bool) (r, g, b uint8) {
 	if dark {
-		return 0x0e, 0x0e, 0x0f
+		return 0x18, 0x18, 0x1a
 	}
-	return 0xff, 0xff, 0xff
+	return 0xfc, 0xfc, 0xfd
 }
 
 // Rect is a place on the screens.

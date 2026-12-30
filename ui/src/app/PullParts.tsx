@@ -53,7 +53,7 @@ export function OnGitHub({ pull }: { pull: Pull }) {
               <>
                 <Icon className={cn("size-4 shrink-0", color)} />
                 <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
-                <span className="shrink-0 text-app-mut text-app-xs">{t(`prs.check.${state}`)}</span>
+                <span className="shrink-0 text-app-mut text-app-sm">{t(`prs.check.${state}`)}</span>
               </>
             );
             return c.url ? (
@@ -161,7 +161,7 @@ export function Talk({ pull, own }: { pull: Pull; own: boolean }) {
             <b className="font-medium text-app-fg">{s.author || t("act.you")}</b>
             {s.did && <span>{t(s.did)}</span>}
             <span>{ago(s.at)}</span>
-            {s.where && <span className="min-w-0 truncate font-mono text-app-xs">{s.where}</span>}
+            {s.where && <span className="min-w-0 truncate font-mono text-app-sm">{s.where}</span>}
           </p>
           {s.body && <Markdown className={cn(prose, "mt-1.5")} text={s.body} />}
         </article>

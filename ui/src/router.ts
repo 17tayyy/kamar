@@ -15,7 +15,7 @@ export function path(): string {
 // own are the addresses this app has a page for; the others are of no page of kamar's, such as what its API serves.
 const own = [/^\/$/, /^\/(board|tasks|pulls|schedules|guards|brain)$/, /^\/(tasks|pages)\/[^/]+$/, /^\/pulls\/[^/]+\/[^/]+\/\d+$/, /^\/settings\/[^/]+$/];
 
-function inApp(to: string): boolean {
+export function hasPage(to: string): boolean {
   const page = to.split("#")[0].split("?")[0];
   return own.some((o) => o.test(page));
 }
@@ -24,7 +24,7 @@ function inApp(to: string): boolean {
 // state is what the browser keeps with the page.
 export function navigate(address: string, replace = false, state: unknown = null) {
   const to = moved(address);
-  if (!inApp(to)) return location.assign(to);
+  if (!hasPage(to)) return location.assign(to);
   if (to === path() + location.search + location.hash) return;
   if (replace) history.replaceState(state, "", to);
   else history.pushState(state, "", to);
@@ -73,7 +73,7 @@ export function useHash(): string {
 // link makes an anchor navigate inside the app, and still open in a new tab with a modifier key.
 export function link(address: string) {
   const to = moved(address);
-  if (!inApp(to)) return { href: to };
+  if (!hasPage(to)) return { href: to };
   return {
     href: to,
     onClick: (e: MouseEvent) => {

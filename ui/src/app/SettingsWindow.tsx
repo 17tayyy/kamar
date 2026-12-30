@@ -157,7 +157,7 @@ export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
         ? hits
         : sectionGroups.map((g) => (
             <div className="contents" key={g.group}>
-              <h2 className="px-2 pt-3.25 pb-1.25 font-medium text-app-mut text-app-xs">{t(g.group)}</h2>
+              <h2 className="px-2 pt-3.25 pb-1.25 font-medium text-app-mut text-app-sm">{t(g.group)}</h2>
               {g.sections.map(({ id, icon: Icon }) => (
                 <Nav current={!phone && !finding && section === id} id={id} key={id}>
                   <Icon />
@@ -204,7 +204,7 @@ export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
           "flex min-w-0 flex-col overflow-hidden bg-app-card text-app text-app-fg outline-none",
           phone
             ? "h-full w-full pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
-            : "h-[min(660px,calc(100dvh-48px))] w-app-settings max-w-full animate-app-pop rounded-app-dialog border border-app-line shadow-app-pop motion-reduce:animate-none",
+            : "h-[min(660px,calc(100dvh-48px))] w-app-settings max-w-full animate-app-pop rounded-app-main border border-app-line shadow-app-pop motion-reduce:animate-none",
         )}
         data-settings={section ?? whole}
         ref={box}
@@ -224,8 +224,8 @@ export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
         )}
         {phone && !section ? (
           <>
-            <header className="flex h-app-top-phone shrink-0 items-center ps-4.5 pe-1">
-              <h1 className="flex-1 text-app-title">{t("nav.settings")}</h1>
+            <header className="flex h-app-top shrink-0 items-center ps-4.5 pe-1">
+              <h1 className="flex-1 font-semibold text-app-xl">{t("nav.settings")}</h1>
               {shut}
             </header>
             {list}
@@ -246,8 +246,8 @@ export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
                     <ChevronLeft />
                   </button>
                 )}
-                <h1 className="flex min-w-0 flex-1 items-center gap-2 font-semibold text-base phone:text-lg">
-                  {!finding && one && <ProjectMark at={one.at} name={one.project.name} />}
+                <h1 className="flex min-w-0 flex-1 items-center gap-2 font-semibold text-app-lg">
+                  {!finding && one && <ProjectMark name={one.project.name} />}
                   <span className="truncate">
                     {finding ? t("set.results") : (one?.project.name ?? (connection ? connectionName(connection) : section && sectionName(section)))}
                   </span>
@@ -263,7 +263,7 @@ export function SettingsWindow({ at, phone }: { at: string; phone: boolean }) {
   );
 }
 
-const navRow = cn(barRow, "phone:h-11.5 phone:gap-3 phone:text-app-touch", focus);
+const navRow = cn(barRow, "phone:h-11.5 phone:gap-3", focus);
 
 function Nav({ id, current, children }: { id: Section; current: boolean; children: ReactNode }) {
   return (
@@ -301,8 +301,8 @@ function Found({ hits, pick }: { hits: Hit[]; pick: (hit: Hit) => void }) {
                 type="button"
               >
                 <span className="min-w-0 flex-1">
-                  <span className="block wrap-anywhere font-medium phone:text-app-touch">{h.label}</span>
-                  <span className="line-clamp-2 text-app-mut text-app-sm phone:text-sm">{h.says}</span>
+                  <span className="block wrap-anywhere font-medium">{h.label}</span>
+                  <span className="line-clamp-2 text-app-mut text-app-sm">{h.says}</span>
                 </span>
                 <ChevronRight className="size-4 shrink-0 text-app-mut" />
               </button>

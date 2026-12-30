@@ -29,6 +29,10 @@ func TestACardSaysWhatItsTextIsAbout(t *testing.T) {
 		{"no code, tables, quotes or what follows the mark", "Retry\n\n```go\nfunc Send() {}\n```\n| a | b |\n> Someone said so.\n\nIt is lost for good.\n\n+++\nRead the notes first.", "It is lost for good."},
 		{"a point starts as a sentence does, but for kamar", "Retry\n\n- the queue is new\n- kamar drops it", "The queue is new. kamar drops it."},
 		{"nor when its turn is", "Retry\n\nGoes after 1a2b3c4d, which makes the queue.\n\nIt is lost for good.", "It is lost for good."},
+		{"no HTML, but what it holds", "Retry\n\n<p>It is <a href=\"https://example.com/a\">lost</a> for <b title='x > y'>good</b>.<br>See <https://example.com/b> it</p>", "It is lost for good. See it."},
+		{"nor what is folded", "Retry\n\nIt is lost for now.\n<details>\n<summary>Notes</summary>\n\n<details><summary>More</summary>Inside.</details>\n\nThe log is long.\n</details>\nFor good and all.", "It is lost for now. For good and all."},
+		{"no comments, also over several paragraphs", "Retry\n\n<!-- Say here why.\n\n- [ ] And how it was tried. -->\n\nIt is lost<!-- sure? --> for good.", "It is lost for good."},
+		{"what is code is said as it is", "Retry\n\nThe `<details>` of a note and its `<!-- mark -->` are lost.", "The <details> of a note and its <!-- mark --> are lost."},
 		{"nothing of a title alone", "Retry the webhooks", ""},
 	} {
 		var x texts
@@ -43,6 +47,53 @@ func TestACardSaysWhatItsTextIsAbout(t *testing.T) {
 	}
 	if got := x.of("Retry\n\n**Why**\nIt is lost for good.\n\n**What to do**\n- Retry three times.", true).gist(true, nil); got != "Retry three times. It is lost for good." {
 		t.Errorf("once done it says %q", got)
+	}
+}
+
+func TestACardSaysWhatAPullRequestOpensWith(t *testing.T) {
+	for _, c := range []struct{ name, body, gist string }{
+		{"a bot's", "Bumps [left-pad](https://example.com/left-pad) from 1.0.0 to 1.1.0.\n<details>\n<summary>Release notes</summary>\n<p><em>Sourced from <a href=\"https://example.com/r\">left-pad's releases</a>.</em></p>\n</details>\n\nMore.",
+			"Bumps left-pad from 1.0.0 to 1.1.0."},
+		{"a template's", "<!-- Thanks!\n\nSay first what changes. -->\r\n\r\n## What\r\n\r\nThe search is fast.\r\n\r\n## How\r\n\r\nWith an index.", "The search is fast."},
+	} {
+		var x texts
+		if got := x.of(openingOf(c.body), false).gist(false, nil); got != c.gist {
+			t.Errorf("%s: %q, not %q", c.name, got, c.gist)
+		}
+	}
+}
+
+func TestWhyAWorkIsAskedIsWhatItsTextSaysOfIt(t *testing.T) {
+	var x texts
+	for text, want := range map[string]string{
+		"Retry\n\nThe queue is new.\n\n## Why\nA webhook that fails is **lost**.\n\n## What to do\nRetry.": "A webhook that fails is lost.",
+		"Reintentar\n\n## Qué pasa\n\n- los avisos se pierden\n- nadie lo sabe":                            "Los avisos se pierden. Nadie lo sabe.",
+		"Retry\n\nRetry three times.": "",
+		// Where its turn goes is not a reason.
+		"Reintentar\n\n**Por qué**\nSe pierde. Va detrás de la cola: parte de main. Nadie se entera.": "Se pierde. Nadie se entera.",
+		// Whole sentences, while there is room.
+		"Retry\n\n## Why\n" + strings.Repeat("It is lost for good. ", 30): strings.TrimSpace(strings.Repeat("It is lost for good. ", reasonMost/21)),
+	} {
+		if got := x.of(text, true).reason(); got != want {
+			t.Errorf("%q says %q, not %q", text, got, want)
+		}
+	}
+}
+
+func TestWhatAWorkChangesIsHowEachPointOfItsTextStarts(t *testing.T) {
+	var x texts
+	for text, want := range map[string]string{
+		"Retry\n\n## Why\nIt is lost.\n\n## What to do\n- Retry `three` times. Wait a minute between them.\n- The queue shows it; in red.\n\n## Out\nThe rest.": "Retry three times. The queue shows it; in red.",
+		// The name a point starts with, and what only heads others, say nothing by themselves.
+		"Reintentar\n\nQué cambiar:\n\n1. **No perder nada.** Sin sitio no arranca nada. Lo demás sigue.\n2. Estados:\n   - En cola;\n   - En marcha.": "Sin sitio no arranca nada.",
+		// After the first point, those about the code are for whoever does it.
+		"Retry\n\n## What to do\n- `Retry` tries it again.\n- It waits for `QuietFor` first.\n- The queue says so.": "Retry tries it again. The queue says so.",
+		"Retry\n\nThe queue is new.": "",
+		"Retry\n\n## What to do\n" + strings.Repeat("- It is tried again.\n", 40): strings.TrimSpace(strings.Repeat("It is tried again. ", changeMost/19)),
+	} {
+		if got := x.of(text, true).change(); got != want {
+			t.Errorf("%q changes %q, not %q", text, got, want)
+		}
 	}
 }
 

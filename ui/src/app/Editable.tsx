@@ -195,7 +195,7 @@ export function Add({ name, draft, had, children }: AddProps) {
     <button
       aria-label={t("own.addTo", { name })}
       className={cn(
-        "-ms-1.5 flex h-7 cursor-pointer items-center gap-1 rounded-app-badge px-1.5 text-app-mut text-app-sm hover:bg-app-hov hover:text-app-fg phone:h-app-touch phone:text-sm",
+        "-ms-1.5 flex h-7 cursor-pointer items-center gap-1 rounded-app-badge px-1.5 text-app-mut text-app-sm hover:bg-app-hov hover:text-app-fg phone:h-app-touch",
         focus,
       )}
       onClick={() => {

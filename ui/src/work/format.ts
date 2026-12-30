@@ -130,3 +130,17 @@ export function usd(n?: number): string {
 
 // severitySays is how much a finding of a reviewer matters, in words; one that is not known, as it comes.
 export const severitySays = (severity: string): string => (severity === "blocker" || severity === "major" || severity === "minor" ? t(`severity.${severity}`) : severity);
+
+// withoutRef is a title that ends in its own reference, as those of the pull requests of Linear's issues, without it.
+export function withoutRef(title: string, ref?: string) {
+  const says = title.replace(/\)\.$/, ")");
+  return ref && says.endsWith(` (${ref})`) ? says.slice(0, -ref.length - 3) : title;
+}
+
+// titled is a title as the lists have it: with no reference beside its own, and without what a commit begins by.
+export function titled(title: string, ref?: string) {
+  const says = withoutRef(title, ref);
+  const bare = says.replace(/^(feat|fix|docs|chore|refactor|test|perf|build|ci|style|revert)(\([^)]*\))?!?:\s+/, "");
+  // A name of the code keeps its first letter.
+  return bare === says || !/^\p{Ll}+(?![\p{L}\d_./(-])/u.test(bare) ? bare : bare.charAt(0).toUpperCase() + bare.slice(1);
+}

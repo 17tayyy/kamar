@@ -302,6 +302,7 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/prs", s.getPrs)
 	paired("GET /api/prs/merged", s.getMergedPrs)
 	paired("GET /api/history", s.getHistory)
+	paired("GET /api/history/calendar", s.getHistoryCalendar)
 	paired("GET /api/auto", s.getAuto)
 	paired("GET /api/performance", s.getPerformance)
 	paired("GET /api/history/to-release", s.getHistoryToRelease)

@@ -30,7 +30,7 @@ const time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit
 
 function Window({ label, used, renews, clock }: { label: string; used: number; renews?: string; clock?: number }) {
   return (
-    <div className="mt-2.25 grid grid-cols-[1fr_auto] gap-x-2 gap-y-1.25 text-app-sm phone:text-app">
+    <div className="mt-2.25 grid grid-cols-[1fr_auto] gap-x-2 gap-y-1.25 text-app-sm">
       <span className="min-w-0">
         <span className="font-medium">{label}</span>
         {renews && <span className="text-app-mut"> · {renews}</span>}
@@ -86,14 +86,14 @@ export function Plan({ accounts, computers, now = Date.now() }: { accounts: Fram
             <span className="min-w-0 max-w-full grow truncate font-semibold text-app" title={a.email}>
               {accountName(a)}
             </span>
-            <span className="min-w-0 text-app-mut text-app-sm phone:text-app">{t(a.tasks ? "frame.byTasks" : a.chats ? "frame.byChats" : "frame.bySessions")}</span>
+            <span className="min-w-0 text-app-mut text-app-sm">{t(a.tasks ? "frame.byTasks" : a.chats ? "frame.byChats" : "frame.bySessions")}</span>
           </h2>
           <Usage now={now} usage={a.usage} />
         </section>
       ))}
       <ul aria-label={t("computers.title")} className={cn("px-4", accounts.length > 0 && "mt-4 border-app-line border-t pt-2.5")}>
         {computers.map((c) => (
-          <li className="flex h-app-row items-center gap-2 text-app phone:text-app-touch" data-computer={c.name} key={c.name}>
+          <li className="flex h-app-row items-center gap-2 text-app" data-computer={c.name} key={c.name}>
             {c.name ? <Monitor className="size-4 shrink-0 text-app-mut" /> : <Cloud className="size-4 shrink-0 text-app-mut" />}
             <span className={cn("min-w-0 flex-1 truncate font-medium", !c.online && "text-app-mut")}>{c.name || t("computers.server")}</span>
             {c.online && (
@@ -103,7 +103,7 @@ export function Plan({ accounts, computers, now = Date.now() }: { accounts: Fram
                 ))}
               </span>
             )}
-            <span className="min-w-10.5 shrink-0 text-end text-app-mut text-app-sm tabular-nums phone:text-app">
+            <span className="min-w-10.5 shrink-0 text-end text-app-mut text-app-sm tabular-nums">
               {c.paused && !c.running
                 ? t("frame.paused")
                 : !c.online

@@ -13,7 +13,7 @@ import { cn } from "~/lib/utils";
 import { plain as unmarked } from "~/work/fold";
 
 const second = cn(prose, "text-app-mut");
-const chip = "shrink-0 rounded-app-badge px-1.5 py-0.5 font-medium text-app-xs";
+const chip = "shrink-0 rounded-app-badge px-1.5 py-0.5 font-medium text-app-sm";
 
 type Do = PullQuestion["ask"]["options"][number]["do"];
 
@@ -75,12 +75,12 @@ export function PullDecide({ pq, q, keys = false, settled }: { pq: PullQuestions
     return () => window.removeEventListener("keydown", onKey);
   }, [keys, open]);
 
-  const kind = q.decision.kind && <p className="mt-px text-app-mut text-app-xs">{t(("pd.kind." + q.decision.kind) as Key)}</p>;
+  const kind = q.decision.kind && <p className="mt-px text-app-mut text-app-sm">{t(("pd.kind." + q.decision.kind) as Key)}</p>;
   const cites = q.cites && <div className={second}>{t(q.against ? "pd.against" : "pd.follows", { name: q.cites.name, description: q.cites.description })}</div>;
 
   if (!open && a) {
     return (
-      <div className="flex min-w-0 flex-col gap-1.75 text-app text-app-fg phone:text-[length:inherit]" data-decided={q.id}>
+      <div className="flex min-w-0 flex-col gap-1.75 text-app text-app-fg" data-decided={q.id}>
         <div>
           <p className="font-medium wrap-anywhere">{unmarked(q.decision.what)}</p>
           {kind}
@@ -110,11 +110,11 @@ export function PullDecide({ pq, q, keys = false, settled }: { pq: PullQuestions
   }
 
   return (
-    <div className="flex min-w-0 flex-col gap-2 text-app text-app-fg phone:text-[length:inherit]">
+    <div className="flex min-w-0 flex-col gap-2 text-app text-app-fg">
       <div>
         <div className="flex items-start gap-2">
           <p className="min-w-0 flex-1 font-medium wrap-anywhere">{unmarked(q.decision.what)}</p>
-          {a?.choice === "talk" && <span className={cn(chip, "bg-app-amber-soft text-app-amber")}>{t("pd.talking")}</span>}
+          {a?.choice === "talk" && <span className={cn(chip, "bg-app-blue-soft text-app-blue")}>{t("pd.talking")}</span>}
         </div>
         {kind}
       </div>
@@ -142,7 +142,7 @@ export function PullDecide({ pq, q, keys = false, settled }: { pq: PullQuestions
               <span className="min-w-0 flex-1">
                 <span className="flex gap-2">
                   <span className="min-w-0 flex-1 font-medium wrap-anywhere">{labelOf(o.do, q)}</span>
-                  {rec && <span className="shrink-0 text-app-mut text-app-xs">{t("board.recommended")}</span>}
+                  {rec && <span className="shrink-0 text-app-mut text-app-sm">{t("board.recommended")}</span>}
                 </span>
                 <span className="mt-px block wrap-anywhere text-app-mut text-app-sm">{effectOf(o.do, !!pq.task)}</span>
               </span>

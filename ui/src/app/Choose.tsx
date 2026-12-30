@@ -54,13 +54,13 @@ export function Choose({ phone }: { phone: boolean }) {
   };
   return (
     <Layer label={now?.title ?? ""} onClose={() => now?.done()} open={!!now} phone={phone}>
-      <h2 className="shrink-0 px-4 pt-4 pb-2 font-semibold phone:text-app-touch">{now?.title}</h2>
+      <h2 className="shrink-0 px-4 pt-4 pb-2 font-semibold">{now?.title}</h2>
       <div className="min-h-0 overflow-y-auto p-1.25 pt-0" data-choices="" onKeyDown={move}>
         {now?.choices.map((c, i) => (
           <button
             autoFocus={i === 0}
             className={cn(
-              "flex min-h-9 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-app-row px-2.75 text-start font-medium hover:bg-app-hov focus-visible:bg-app-hov phone:min-h-app-touch phone:text-app-touch [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-app-mut",
+              "flex min-h-9 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-app-row px-2.75 text-start font-medium hover:bg-app-hov focus-visible:bg-app-hov phone:min-h-app-touch [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-app-mut",
               focus,
             )}
             data-choice={c.value}

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { History, HistoryDay, HistoryRow, HistoryStrip } from "~/data/history";
+import type { History, HistoryDay, HistoryRow } from "~/data/history";
 
 type Root = import("react-dom/client").Root;
 
@@ -35,7 +35,7 @@ const work = (id: string, day: number, more: Partial<HistoryRow> = {}) =>
     ...more,
   });
 const day = (n: number, rows: HistoryRow[], more: Partial<HistoryDay> = {}): HistoryDay => ({ day: dayAgo(n), works: rows.length, alone: 0, failed: 0, rows, ...more });
-const bars = () => Array.from({ length: 14 }, (_, i) => ({ day: dayAgo(13 - i), works: i === 5 ? 0 : i + 1, alone: 0, failed: i === 13 ? 1 : 0 }));
+const recent = () => Array.from({ length: 14 }, (_, i) => ({ day: dayAgo(13 - i), works: i === 5 ? 0 : i + 1, alone: 0, failed: i === 13 ? 1 : 0 }));
 const counts = { production: 3, to_release: 2, failed: 1, report: 2, cancelled: 1 };
 
 const today = () => [
@@ -67,30 +67,13 @@ const yesterday = () => [
   }),
   work("t5", 1),
 ];
-const strip = (task: string, from: number, to: number, more: Partial<HistoryStrip> = {}): HistoryStrip => ({
-  task,
-  title: "Job " + task,
-  project: "shop",
-  kind: "production",
-  from,
-  to,
-  ...more,
-});
-// t2 and t1 went at once for a while, t3 after both, and t5 went past midnight.
-const drawn = () => ({
-  [dayAgo(0)]: [
-    strip("t5", 0, 90, { before: true, day: dayAgo(1) }),
-    strip("t2", 540, 700),
-    strip("t1", 600, 660),
-    strip("t3", 720, 760, { kind: "failed" }),
-    strip("t4", 600, 630, { project: "blog", kind: "report" }),
-  ],
-  [dayAgo(1)]: [strip("t5", 1380, 1440, { after: true })],
-});
+const month = {
+  first: dayAgo(60),
+  days: Array.from({ length: 23 }, (_, i) => ({ day: dayAgo(22 - i), works: i === 22 ? 13 : 1, alone: 0, failed: i === 9 ? 1 : 0 })),
+};
 const first = (): History => ({
-  bars: bars(),
+  recent: recent(),
   counts,
-  drawn: drawn(),
   days: [day(0, today(), { works: 5, alone: 1, failed: 1, cost_usd: 4.2 }), day(1, yesterday(), { works: 1 })],
   next: dayAgo(1),
 });
@@ -120,7 +103,7 @@ const release = {
   writing: false,
 };
 const waits = (): History => ({
-  bars: bars(),
+  recent: recent(),
   counts,
   days: [],
   releases: [
@@ -138,6 +121,8 @@ const waits = (): History => ({
     },
   ],
 });
+
+const calendar = (from: string, to: string, of = "") => `/history/calendar?from=${from}&to=${to}${of}`;
 
 let sent: { path: string; body: Record<string, unknown> }[] = [];
 let asked: string[] = [];
@@ -158,13 +143,13 @@ beforeEach(() => {
     "/frame": frame,
     "/machines": [],
     "/history": first(),
+    [calendar("2026-11-30", "2027-01-03")]: month,
     [`/history?before=${dayAgo(1)}`]: older(6),
     [`/history?before=${dayAgo(7)}`]: older(10),
     "/history?filter=failed": {
-      bars: bars(),
+      recent: recent(),
       counts,
       days: [day(0, [today()[2]])],
-      drawn: { [dayAgo(0)]: drawn()[dayAgo(0)].map((s) => ({ ...s, off: s.kind !== "failed" || undefined })) },
     },
     "/history?filter=to_release&by=repo": waits(),
     "/releases/acme/shop/v5.2": release,
@@ -197,6 +182,7 @@ beforeEach(() => {
     }
     asked.push(path);
     const answer = answers[path] ?? (path.startsWith("/history") ? undefined : answers[path.split("?")[0]]);
+    if (answer instanceof Error) return Response.json({ error: answer.message }, { status: 500 });
     if (path.startsWith("/work/") && !answer) return Response.json({ error: "no such task" }, { status: 404 });
     return answer ? Response.json(answer) : new Promise(() => {});
   });
@@ -211,6 +197,7 @@ async function close() {
 afterEach(async () => {
   await close();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 // Each test loads the page anew, and some do a dozen times: seconds, on a busy computer.
@@ -252,35 +239,167 @@ const key = async (k: string) => {
 };
 const rowOf = (k: string) => $(`[data-row="${k}"]`);
 const days = () => all("[data-day]").map((d) => d.dataset.day);
+// The day chosen, and none when the page tells what is new.
 const chosenDay = () => $("[data-chosen]")?.dataset.day;
-const figures = () => Object.fromEntries(all("[data-figure]").map((f) => [f.dataset.figure, f.querySelector("dd")!.textContent + " " + f.querySelector("dt")!.textContent]));
-const strips = () => all("[data-strip]").map((s) => s.dataset.strip);
+const figures = () => all("[data-sum] > span").map((f) => f.textContent);
+const rows = (within = "[data-history]") => all(within + " [data-row]").map((r) => r.dataset.row);
+// The mark of a project is its letter, which goes before its name.
+const bands = () => all("[data-band]").map((b) => b.textContent!.slice(1));
+// The days of the calendar, and those over the list where it has no room.
+const cell = (n: number) => $(`[data-rail] [data-day-cell="${dayAgo(n)}"]`);
+const pressed = () => $('[data-rail] [data-day-cell][aria-pressed="true"]')?.dataset.dayCell;
+const listAsked = () => asked.filter((p) => p.startsWith("/history") && !p.startsWith("/history/calendar"));
+const write = async (field: HTMLInputElement, words: string) => {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, words);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await settle(400);
+};
+const pick = async (repo: string) => {
+  const select = $("[data-filter] select") as HTMLSelectElement;
+  await act(async () => {
+    select.value = repo;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await settle(20);
+};
 const menuOf = async (k: string) => {
   await act(async () => void rowOf(k)!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 5 })));
   await settle();
   return all("[data-does]").map((b) => b.dataset.does);
 };
 
-test("the page comes whole with one request, each day with its heading and its rows", async () => {
+test("the page is drawn from one request, with what ended today by project and the day before", async () => {
+  // Apart from it only the calendar asks, and nothing waits for that.
+  delete answers[calendar("2026-11-30", "2027-01-03")];
   await open();
-  expect(asked.filter((p) => /^\/(history|tasks|pages|releases|work|brain|guards)/.test(p))).toEqual(["/history"]);
-  expect(days()).toEqual([dayAgo(0), dayAgo(1)]);
-  expect($(`[data-day="${dayAgo(0)}"] h2`)?.textContent).toBe("Today");
-  expect(figures()).toEqual({ works: "5 pieces of work", failed: "1 did not work out", cost: "$4.20 estimated cost", alone: "1 went in alone" });
-  expect($(`[data-day="${dayAgo(1)}"] h2`)?.textContent).toBe("Yesterday1 piece of work");
-  expect(all("[data-bar]")).toHaveLength(14);
-  expect($(`[data-bar="${dayAgo(0)}"]`)?.getAttribute("aria-label")).toBe("Today: 13 finished, 1 did not work out");
-  // Under the bars, a date, and the last two as they are said.
-  const under = all("[data-under]").map((e) => e.textContent);
-  expect(under.slice(-2)).toEqual(["Yesterday", "Today"]);
-  expect(under[0]).toMatch(/^[A-Z][a-z]{2} \d+$/);
+  expect(asked.filter((p) => /^\/(history|tasks|pages|releases|work|brain|guards)/.test(p)).sort()).toEqual(["/history", calendar("2026-11-30", "2027-01-03")]);
+  expect($("[data-new] h2")?.textContent).toBe("5 pieces of work today");
+  expect(figures()).toEqual(["1 to release", "2 in production", "1 report", "1 did not work out", "1 went in alone", "$1.50, with 3 not known"]);
+  // What did not work out goes before the rest of its project.
+  expect(rows("[data-new]")).toEqual(["task:t3", "task:t1", "task:t2", "task:t4", "pull:acme/shop#40", "bots:x", "page:p1"]);
+  expect(bands()).toEqual(["shop1 to release · 2 in production · 1 report · 1 did not work out", "shop1 in production"]);
+  expect(days()).toEqual([dayAgo(1)]);
+  expect($(`[data-day="${dayAgo(1)}"] h2`)?.textContent).toBe("YesterdayDecember 211 piece of work");
+  // The versions go first, and what the brain and the guards did, last.
+  expect(rows(`[data-day="${dayAgo(1)}"]`)).toEqual(["release:acme/shop@v5.2", "task:t5", "brain:2026-12-21T12:00:00Z", "guard:7"]);
   // The cost says it is an estimate, and one not known is blank and not 0.
   expect(rowOf("task:t1")!.querySelector("[data-cost]")?.textContent).toBe("$1.50");
   expect(rowOf("task:t1")!.querySelector("[data-cost] [title]")?.getAttribute("title")).toContain("estimate");
   expect(rowOf("task:t2")!.querySelector("[data-cost]")?.textContent).toBe("");
-  expect(rowOf("task:t3")!.querySelector("[data-kind]")?.textContent).toBe("Did not work out");
   expect(rowOf("release:acme/shop@v5.2")!.textContent).toContain("shop v5.2 released · 2 changes in production");
   expect(rowOf("guard:7")!.textContent).toContain("Guard: The CI");
+  // Out of the projects, what happened has the mark of its own. The brain is of all of them.
+  expect(["guard:7", "release:acme/shop@v5.2", "brain:2026-12-21T12:00:00Z"].map((k) => rowOf(k)!.querySelector(".sr-only")?.textContent)).toEqual(["shop", "shop", undefined]);
+});
+
+test("each work says what it did, and one that did not work out why and whether it was done again", async () => {
+  const [t1, t2, t3, t4, pull, bots] = today();
+  const mine = { ...pull, key: "pull:acme/shop#41", pull: "acme/shop#41", author: "me", mine: true, gist: "It is mine." };
+  answers["/history"] = {
+    ...first(),
+    days: [
+      day(0, [
+        { ...t1, title: "feat(cart): keep the cart (ENG-1)", issue: "ENG-1", gist: "The cart is **kept**." },
+        { ...t2, gist: undefined },
+        { ...t3, why: "the disk is full", again: dayAgo(0) + "T14:00:00Z" },
+        { ...t4, kind: "failed", state: "failed", why: "the disk is full" },
+        { ...pull, gist: "It sorts." },
+        mine,
+        { ...bots, author: "dependabot[bot]" },
+      ]),
+    ],
+  };
+  await open();
+  const gist = (k: string) => rowOf(k)!.querySelector("[data-gist]")?.textContent;
+  const why = (k: string) => rowOf(k)!.querySelector("[data-why]")?.textContent;
+  // The title is said without what the row says apart, and what it did without marks.
+  expect(rowOf("task:t1")!.querySelector("[data-title]")?.getAttribute("title")).toBe("Keep the cart");
+  expect(rowOf("task:t1")!.textContent).toContain("ENG-1");
+  expect([gist("task:t1"), gist("task:t2")]).toEqual(["The cart is kept.", undefined]);
+  expect(why("task:t3")).toMatch(/^The disk is full\.Done again, it went in at \d+:00.[AP]M\.$/);
+  expect(why("task:t4")).toBe("The disk is full.");
+  // Who opened it is said only of what is not the user's.
+  expect([gist("pull:acme/shop#40"), gist("pull:acme/shop#41")]).toEqual(["ana · It sorts.", "It is mine."]);
+  expect(rowOf("bots:x")!.textContent).toContain("2 updates of dependencies");
+  expect(gist("bots:x")).toBe("shop, by dependabot");
+});
+
+// seen says when the user was last at the history, and what is new to them then.
+const seen = async (last: string, now = dayAgo(0) + "T18:00:00Z") => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(now) });
+  if (last) localStorage.setItem("kamar.history.seen", JSON.stringify({ since: 0, last: Date.parse(last) }));
+  await open();
+};
+
+test("the page opens on what ended since the user was last there", async () => {
+  const late = work("t6", 1, { at: dayAgo(1) + "T19:00:00Z" });
+  answers["/history"] = { ...first(), days: [day(0, today(), { works: 5 }), day(1, [late, ...yesterday()], { works: 2, cost_usd: 3 })], next: undefined };
+  await seen(dayAgo(1) + "T15:00:00Z");
+  // The day before has the rest, and says what it has left and not the whole of it.
+  expect($("[data-new] h2")?.textContent).toMatch(/^6 pieces of work since (yesterday at|last night)/);
+  expect(rows("[data-new]")).toContain("task:t6");
+  expect($("[data-seen]")?.textContent).toBe("You had seen it up to here");
+  expect($(`[data-day="${dayAgo(1)}"] [data-head]`)?.textContent).toBe("1 piece of work");
+  expect(rows(`[data-day="${dayAgo(1)}"]`)).not.toContain("task:t6");
+  // Who goes away for a moment still has it as new, and who comes back the day after does not.
+  vi.setSystemTime(new Date(dayAgo(0) + "T19:00:00Z"));
+  await open();
+  expect(rows("[data-new]")).toContain("task:t6");
+  vi.setSystemTime(new Date(dayAgo(-1) + "T19:00:00Z"));
+  await open();
+  expect($("[data-new] h2")?.textContent).toMatch(/^Nothing new since (yesterday at|last night)/);
+  expect([figures(), $("[data-seen]"), days()]).toEqual([[], null, [dayAgo(0), dayAgo(1)]]);
+});
+
+test("what is new with no work among it is not said to be nothing", async () => {
+  const [version, guard] = yesterday().map((r) => ({ ...r, at: dayAgo(0) + "T12:00:00Z" }));
+  for (const [rowsNew, title] of [
+    [[version, guard], /^What is new since (yesterday at|last night)/],
+    [[today()[5], today()[6]], /^What is new since (yesterday at|last night)/],
+    [[work("t9", 0, { kind: "cancelled", state: "cancelled" })], /^What is new since (yesterday at|last night)/],
+    [[], /^Nothing new since (yesterday at|last night)/],
+  ] as const) {
+    answers["/history"] = { ...first(), days: [day(0, [...rowsNew], { works: 0 }), day(1, yesterday(), { works: 1 })], next: undefined };
+    await seen(dayAgo(1) + "T15:00:00Z");
+    expect($("[data-new] h2")?.textContent).toMatch(title);
+    expect([rows("[data-new]").length, figures()]).toEqual([rowsNew.length, []]);
+  }
+});
+
+test("what is new to who was away for long is there while the rest of it comes, or cannot, with no number yet", async () => {
+  const more = `/history?before=${dayAgo(1)}`;
+  delete answers[more];
+  await seen(dayAgo(40) + "T15:00:00Z");
+  expect(listAsked()).toEqual(["/history", more]);
+  expect([$("[data-new] h2")?.textContent, figures()]).toEqual(["What is new in the last week", []]);
+  expect(rows("[data-new]")).toEqual(expect.arrayContaining(["task:t1", "task:t5"]));
+  answers[more] = new Error("kamar is restarting");
+  await seen(dayAgo(40) + "T15:00:00Z");
+  await settle(40);
+  expect(rows("[data-new]")).toEqual(expect.arrayContaining(["task:t1", "task:t5"]));
+  expect([$("[data-older]")?.textContent, $('[data-history] [role="status"]')]).toEqual(["Could not bring the ones before. Try again", null]);
+  // The same with a day chosen that is here, while that of what is open is not.
+  await open(`/tasks?day=${dayAgo(1)}&on=${dayAgo(9)}`);
+  expect(rows("[data-chosen]")).toContain("task:t5");
+});
+
+test("what is new to who was away for long is that of a week, and the days it takes are brought", async () => {
+  await seen(dayAgo(40) + "T15:00:00Z");
+  await settle(40);
+  expect($("[data-new] h2")?.textContent).toBe("7 pieces of work in the last week");
+  expect(listAsked()).toEqual(["/history", `/history?before=${dayAgo(1)}`]);
+  expect([rows("[data-new]").at(-3), days()]).toEqual(["task:t6", [dayAgo(7)]]);
+});
+
+test("a filter, some words and a day chosen leave out what is new", async () => {
+  await seen(dayAgo(1) + "T15:00:00Z");
+  expect($("[data-new]")).not.toBeNull();
+  for (const search of ["?filter=failed", "?day=" + dayAgo(0)]) {
+    await open("/tasks" + search);
+    expect([$("[data-new]"), days()[0]]).toEqual([null, dayAgo(0)]);
+  }
 });
 
 test("each filter is there with its number only when it has something, and asks for its own", async () => {
@@ -289,28 +408,18 @@ test("each filter is there with its number only when it has something, and asks 
   const pills = () => all("[data-history-filter]").map((b) => b.dataset.historyFilter + "=" + b.textContent);
   expect(pills()).toEqual(["all=All", "production=In production3", "to_release=To release2", "failed=Did not work out1", "report=Reports2"]);
   for (const filter of ["production", "failed", "report"] as const) {
-    answers["/history?filter=" + filter] = {
-      bars: bars(),
-      counts,
-      days: [
-        day(
-          0,
-          today().filter((r) => r.kind === filter && r.type === "work"),
-        ),
-      ],
-    };
+    const own = today().filter((r) => r.kind === filter && r.type === "work");
+    answers["/history?filter=" + filter] = { recent: recent(), counts, days: [day(0, own)] };
     await click($(`[data-history-filter="${filter}"]`));
     await settle(20);
     expect(at()).toBe("/tasks?filter=" + filter);
     expect(asked).toContain("/history?filter=" + filter);
-    expect(all("[data-row]").map((r) => r.dataset.row)).toEqual(
-      today()
-        .filter((r) => r.kind === filter && r.type === "work")
-        .map((r) => r.key),
-    );
+    expect(rows()).toEqual(own.map((r) => r.key));
+    // The heading of a project does not repeat what all of them say.
+    expect(bands()).toEqual(["shop"]);
   }
   // One that is on stays in sight though it has nothing.
-  answers["/history?filter=cancelled"] = { bars: bars(), counts: { ...counts, cancelled: 0 }, days: [] };
+  answers["/history?filter=cancelled"] = { recent: recent(), counts: { ...counts, cancelled: 0 }, days: [] };
   await open("/tasks?filter=cancelled");
   expect($('[data-history-filter="cancelled"]')?.getAttribute("aria-pressed")).toBe("true");
   expect($("[data-empty]")?.textContent).toBe("Nothing with this filter");
@@ -318,244 +427,229 @@ test("each filter is there with its number only when it has something, and asks 
   expect(at()).toBe("/tasks");
 });
 
-test("a day pressed is chosen, with its figures, its drawing and its list, and those before it under it", async () => {
+test("a day pressed in the calendar is chosen, with what it adds up to and its list, and those before it under it", async () => {
   await open();
-  expect([chosenDay(), $('[data-bar][aria-pressed="true"]')?.dataset.bar]).toEqual([dayAgo(0), dayAgo(0)]);
-  expect(strips()).toEqual(["t5", "t2", "t1", "t3", "t4"]);
-  await click($(`[data-bar="${dayAgo(1)}"]`));
+  expect([chosenDay(), pressed(), $("[data-latest]")]).toEqual([undefined, dayAgo(0), null]);
+  await click(cell(1));
   expect(at()).toBe("/tasks?day=" + dayAgo(1));
-  expect([chosenDay(), $('[data-bar][aria-pressed="true"]')?.dataset.bar]).toEqual([dayAgo(1), dayAgo(1)]);
-  expect(figures()).toEqual({ works: "1 piece of work", failed: "0 did not work out" });
-  expect(strips()).toEqual(["t5"]);
+  expect([chosenDay(), pressed()]).toEqual([dayAgo(1), dayAgo(1)]);
+  expect($("[data-lead] h2")?.textContent).toBe("Yesterday");
+  expect(figures()).toEqual(["1 in production", "Nothing failed"]);
   expect(days()).toEqual([dayAgo(1)]);
-  expect(all("[data-chosen] [data-row]").map((x) => x.dataset.row)).toEqual(yesterday().map((x) => x.key));
+  expect(rows("[data-chosen]")).toEqual(["release:acme/shop@v5.2", "task:t5", "brain:2026-12-21T12:00:00Z", "guard:7"]);
+  // What a filter, some words or a repository leave of the day does not say that nothing else failed.
+  for (const search of ["filter=production", "q=cart", "repo=acme%2Fshop"]) {
+    answers["/history?" + search] = { recent: recent(), counts, days: [day(0, [today()[0]]), day(1, [work("t5", 1)])] };
+    await open(`/tasks?${search}&day=${dayAgo(0)}`);
+    expect(figures(), search).toEqual(["1 in production", "1 went in alone", "$1.50"]);
+  }
+  asked = [];
+  await open("/tasks?day=" + dayAgo(1));
   // One the days brought do not reach brings those there are until it.
-  await click($(`[data-bar="${dayAgo(10)}"]`));
+  await click(cell(10));
   await settle(40);
-  expect(asked.filter((p) => p.startsWith("/history"))).toEqual(["/history", `/history?before=${dayAgo(1)}`, `/history?before=${dayAgo(7)}`]);
+  expect(listAsked()).toEqual(["/history", `/history?before=${dayAgo(1)}`, `/history?before=${dayAgo(7)}`]);
   expect(days()).toEqual([10, 11].map(dayAgo));
   expect(chosenDay()).toBe(dayAgo(10));
+  await click($("[data-latest]"));
+  expect([at(), $("[data-new]") !== null]).toEqual(["/tasks", true]);
+});
+
+test("the calendar says how much ended each day and which had something that did not work out, and goes back a month", async () => {
+  await open();
+  expect($("[data-month] h3")?.textContent).toBe("December");
+  expect(cell(0)?.getAttribute("aria-label")).toBe("Today: 13 finished, 1 did not work out");
+  expect(cell(1)?.getAttribute("aria-label")).toBe("Yesterday: 13 finished");
+  // A day with nothing is not said to have 0, the one with the most is the darkest and one that has not come is not pressed.
+  expect(cell(8)?.getAttribute("aria-label")).toBe("Monday, December 14");
+  expect([cell(8), cell(13), cell(0)].map((c) => c!.dataset.shade)).toEqual(["0", "1", "4"]);
+  expect((cell(-1) as HTMLButtonElement).disabled).toBe(true);
+  const [before, after] = all("[data-month] button").slice(0, 2) as HTMLButtonElement[];
+  expect([before.disabled, after.disabled]).toEqual([false, true]);
+  answers[calendar("2026-10-26", "2026-12-06")] = {
+    first: "2026-11-05",
+    days: [
+      { day: "2026-11-09", works: 3, alone: 0, failed: 0 },
+      { day: "2026-11-10", works: 2, alone: 0, failed: 2 },
+    ],
+  };
+  await click(before);
+  await settle(20);
+  expect($("[data-month] h3")?.textContent).toBe("November");
+  expect($('[data-rail] [data-day-cell="2026-11-09"]')?.getAttribute("aria-label")).toBe("Monday, November 9: 3 finished");
+  expect($('[data-rail] [data-day-cell="2026-11-10"]')?.getAttribute("aria-label")).toBe("Tuesday, November 10: 2 did not work out");
+  // Before the first that ended there is nothing to go to.
+  expect((all("[data-month] button")[0] as HTMLButtonElement).disabled).toBe(true);
+  await click(all("[data-month] button")[1]);
+  expect($("[data-month] h3")?.textContent).toBe("December");
+});
+
+test("beside the list is what waits for a release in each repository, which is also a filter, and what did not work out", async () => {
+  const old = work("t8", 5, { kind: "failed", state: "failed", day: dayAgo(5), pull: undefined, url: undefined, again: dayAgo(4) + "T12:00:00Z" });
+  answers["/history"] = {
+    ...first(),
+    waits: [
+      { repo: "acme/shop", project: "shop", after: "v5.2", since: dayAgo(1) + "T13:00:00Z", n: 3 },
+      { repo: "acme/blog", project: "blog", since: dayAgo(9) + "T13:00:00Z", n: 1 },
+    ],
+    not_out: [old],
+  };
+  answers["/work/t8"] = view(old);
+  answers["/history?filter=to_release&repo=acme%2Fshop&by=repo"] = { ...waits(), waits: [{ repo: "acme/shop", project: "shop", since: dayAgo(1) + "T13:00:00Z", n: 3 }] };
+  await open();
+  expect($("[data-waits] h3")?.textContent).toBe("To release 4");
+  expect(all("[data-wait]").map((w) => w.textContent!.slice(1))).toEqual(["shopafter v5.2 · waiting since yesterday3", "blogwaiting since Dec 131"]);
+  await click($('[data-wait="acme/shop"]'));
+  await settle(20);
+  expect(at()).toBe("/tasks?filter=to_release&repo=acme/shop");
+  expect($('[data-wait="acme/shop"]')?.getAttribute("aria-pressed")).toBe("true");
+  await click($('[data-wait="acme/shop"]'));
+  expect(at()).toBe("/tasks");
+  // One that did not work out opens though its day was not brought.
+  expect($("[data-not-out]")?.textContent).toBe("Did not work out 1 in two weeksJob t8Dec 17 · done again and in");
+  await click($("[data-apart]"));
+  await settle(20);
+  expect([at(), panel()?.querySelector("h2")?.textContent]).toEqual(["/tasks?work=t8", "Job t8"]);
+  expect($("[data-apart]")?.getAttribute("aria-current")).toBe("true");
+  // With nothing of either, neither is there.
+  answers["/history"] = { ...first(), waits: [], not_out: [] };
+  await open();
+  expect([$("[data-waits]"), $("[data-not-out]")]).toEqual([null, null]);
 });
 
 test("the heading of a day before chooses it, seen from its top, and what opens beside the page chooses none", async () => {
   await open();
   await click($(`[data-choose="${dayAgo(1)}"]`));
   expect([at(), chosenDay()]).toEqual(["/tasks?day=" + dayAgo(1), dayAgo(1)]);
-  await click($(`[data-bar="${dayAgo(0)}"]`));
+  await click(cell(0));
+  expect(at()).toBe("/tasks");
   await click(rowOf("guard:7"));
-  expect(at()).toBe(`/tasks?day=${dayAgo(0)}&work=guard:7&on=${dayAgo(1)}`);
-  expect(chosenDay()).toBe(dayAgo(0));
+  expect(at()).toBe(`/tasks?work=guard:7&on=${dayAgo(1)}`);
+  expect(chosenDay()).toBeUndefined();
   await key("Escape");
-  expect(at()).toBe("/tasks?day=" + dayAgo(0));
+  expect(at()).toBe("/tasks");
 });
 
-test("a day before the bars is chosen by its address with no bar marked, and one with nothing is asked for alone", async () => {
-  const old = (n: number): History => ({ days: [day(n, [work("t" + n, n)], { cost_usd: 2 })], drawn: { [dayAgo(n)]: [strip("t" + n, 60, 120)] } });
+test("a day before the last two weeks is chosen by its address, and one with nothing is asked for alone", async () => {
+  const old = (n: number): History => ({ days: [day(n, [work("t" + n, n)], { cost_usd: 2 })] });
   answers[`/history?before=${dayAgo(7)}`] = { ...old(20), next: dayAgo(20) };
   answers[`/history?before=${dayAgo(20)}`] = old(30);
   await open("/tasks?day=" + dayAgo(20));
   await settle(40);
-  expect([chosenDay(), $('[data-bar][aria-pressed="true"]')]).toEqual([dayAgo(20), null]);
-  expect([figures().cost, strips()]).toEqual(["$2.00 estimated cost", ["t20"]]);
+  expect([chosenDay(), pressed()]).toEqual([dayAgo(20), dayAgo(20)]);
+  expect(figures()).toEqual(["1 in production", "Nothing failed", "$2.00"]);
   // The days between two brought have nothing with the filter, but may have work.
-  answers["/history?day=" + dayAgo(25)] = { bars: bars(), counts, days: [day(25, [], { works: 3 })], drawn: { [dayAgo(25)]: [strip("t9", 0, 30, { off: true })] } };
+  answers["/history?day=" + dayAgo(25)] = { recent: recent(), counts, days: [day(25, [work("t9", 25)])] };
   await open("/tasks?day=" + dayAgo(25));
   await settle(60);
   expect(asked).toContain("/history?day=" + dayAgo(25));
-  expect([chosenDay(), figures().works, strips(), days()]).toEqual([dayAgo(25), "3 pieces of work", ["t9"], [dayAgo(25), dayAgo(30)]]);
+  expect([chosenDay(), rows("[data-chosen]"), days()]).toEqual([dayAgo(25), ["task:t9"], [dayAgo(25), dayAgo(30)]]);
 });
 
-test("an address with what is no day, or one that has not come, is today", async () => {
+test("an address with what is no day, or one that has not come, opens on what is new", async () => {
   for (const day of ["soon", "2026-13-40", dayAgo(-3)]) {
     await open("/tasks?day=" + day);
-    expect(chosenDay()).toBe(dayAgo(0));
+    expect([chosenDay(), $("[data-new]") !== null]).toEqual([undefined, true]);
   }
 });
 
-test("the drawing has a line for each project and puts one under the other those that went at once", async () => {
-  await open();
-  expect(all("[data-drawn]").map((p) => [p.dataset.drawn, [...p.querySelectorAll<HTMLElement>("[data-strip]")].map((s) => s.dataset.strip + "/" + s.dataset.line)])).toEqual([
-    ["shop", ["t5/0", "t2/0", "t1/1", "t3/0"]],
-    ["blog", ["t4/0"]],
-  ]);
-  const of = (id: string) => $(`[data-drawn] [data-strip="${id}"]`)!;
-  expect(of("t2").style.insetInlineStart).toBe("37.5%");
-  expect(of("t3").className).toContain("bg-app-chart-red");
-  // Under the pointer it says which one it is, and one cut at midnight, where it goes on and the day it counts in.
-  expect($("[data-over]")?.textContent).toBe("By the hour");
-  await act(async () => void of("t1").dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
-  expect($("[data-over]")?.textContent).toMatch(/^Job t110:00.AM – 11:00.AM$/);
-  expect(of("t5").getAttribute("aria-label")).toMatch(/^Job t5 · shop · In production · From the day before until 1:30.AM · Counts on: Yesterday$/);
-  expect(of("t5").className).toContain("rounded-s-none");
-  await click(of("t1"));
-  expect([at(), panel()?.dataset.work]).toEqual(["/tasks?work=t1", "t1"]);
-  expect(of("t1").getAttribute("aria-current")).toBe("true");
-  // The class shared for the focus puts the outline out: the mark has to turn it on again.
-  expect(of("t1").className).toContain("aria-[current=true]:outline-solid");
-  // What comes into sight is its row, and not its strip.
-  expect($('[data-history] [data-row][aria-current="true"]')).toBe(rowOf("task:t1"));
-  await key("Escape");
-  await click($(`[data-bar="${dayAgo(1)}"]`));
-  expect(of("t5").getAttribute("aria-label")).toMatch(/From 11:00.PM, into the day after$/);
-  expect(of("t5").className).toContain("rounded-e-none");
-});
-
-test("a work opened from the drawing has its state though the day it counts in is not here", async () => {
-  answers["/history"] = { ...first(), drawn: { [dayAgo(1)]: [strip("t9", 60, 120, { day: dayAgo(0) })] } };
-  answers["/work/t9"] = view(work("t9", 0));
-  await open("/tasks?day=" + dayAgo(1));
-  await click($('[data-strip="t9"]'));
-  expect(at()).toBe(`/tasks?day=${dayAgo(1)}&work=t9`);
-  expect(panel()?.textContent).toContain("In production");
-});
-
-test("a filter dims the strips it leaves out, and what waits for a release has no drawing", async () => {
+test("a filter keeps the day chosen, and what waits for a release has none", async () => {
   await open("/tasks?filter=failed");
-  expect(all("[data-strip]:not([data-off])").map((s) => s.dataset.strip)).toEqual(["t3"]);
-  expect(all("[data-strip][data-off]")).toHaveLength(4);
-  expect(all("[data-off]").every((s) => s.className.includes("opacity-20"))).toBe(true);
-  // A kind keeps the day chosen.
-  await click($(`[data-bar="${dayAgo(1)}"]`));
+  await click(cell(1));
   await click($('[data-history-filter="all"]'));
   expect(at()).toBe("/tasks?day=" + dayAgo(1));
   await click($('[data-history-filter="to_release"]'));
   await settle(20);
   expect(at()).toBe("/tasks?filter=to_release");
-  expect([$("[data-drawing]"), $("[data-chosen]")]).toEqual([null, null]);
+  expect($("[data-chosen]")).toBeNull();
 });
 
-test("forty works in a day are each in the drawing with no two over each other, and in the list", async () => {
-  const many = Array.from({ length: 40 }, (_, i) => "w" + (i + 1));
-  const all40 = many.map((id, i) => strip(id, i * 30, i * 30 + (i % 3 ? 50 : 2), { project: i % 2 ? "shop" : "blog" }));
+test("a project with many works shows some and unfolds the rest, which J passes to too, and a filter folds none", async () => {
+  const many = Array.from({ length: 40 }, (_, i) => work("w" + (i + 1), 0));
   answers["/history"] = {
     ...first(),
     days: [
+      day(0, many),
       day(
-        0,
-        many.map((id) => work(id, 0)),
-        { unpriced: 3, cost_usd: 9 },
+        1,
+        many.slice(0, 12).map((r) => ({ ...r, key: r.key + "y", task: r.task + "y" })),
       ),
     ],
-    drawn: { [dayAgo(0)]: all40 },
+    next: undefined,
   };
+  answers["/history?filter=production"] = { ...first(), days: [day(0, many)], next: undefined };
   await open();
-  expect([strips().length, all("[data-chosen] [data-row]").length]).toEqual([40, 40]);
-  expect([figures().works, figures().cost]).toEqual(["40 pieces of work", "$9.00 estimated cost, with 3 not known"]);
-  const { drawnBy, least } = await import("./historyView");
-  for (const { strips, lines } of drawnBy(all40, ["shop", "blog"])) {
-    expect(lines).toBeLessThan(4);
-    for (const a of strips)
-      for (const b of strips)
-        if (a !== b && a.line === b.line)
-          expect(Math.max(a.strip.to, a.strip.from + least) <= b.strip.from || Math.max(b.strip.to, b.strip.from + least) <= a.strip.from).toBe(true);
-  }
+  // What the page is about has more of them in sight than a day before.
+  expect([rows("[data-new]").length, rows(`[data-day="${dayAgo(1)}"]`).length]).toEqual([20, 8]);
+  expect(all("[data-more]").map((m) => m.textContent)).toEqual(["See 20 more", "See 4 more"]);
+  await click($("[data-more]"));
+  expect(rows("[data-new]")).toHaveLength(40);
+  await open("/tasks?work=w20");
+  await key("j");
+  expect([at(), rows("[data-new]").length]).toEqual(["/tasks?work=w21", 40]);
+  await open("/tasks?filter=production");
+  expect([rows().length, $("[data-more]")]).toEqual([40, null]);
 });
 
-test("on a phone each strip has at least 24 px for a finger, that no other shares", async () => {
+test("on a phone the last days are over the list, and the month takes their place when asked for", async () => {
   phone = true;
-  const short = [0, 20, 21, 60, 700, 705, 1400, 1430, 1439].map((from, i) => strip("s" + i, from, from + 1));
-  answers["/history"] = { ...first(), drawn: { [dayAgo(0)]: [...short, strip("long", 100, 400)] } };
   await open();
-  // The drawing is 640 px wide at its narrowest, and the room of a strip is said by its own width.
-  const rooms = all("[data-strip]").map((s) => {
-    const [from, wide] = [parseFloat(s.style.insetInlineStart), parseFloat(/([\d.]+)%/.exec(s.style.width)![1])];
-    // The 1 px a strip leaves free is given back to its room, as many times as that is wider.
-    const { style } = s.querySelector<HTMLElement>("[data-touch]")!;
-    const [starts, takes] = [style.insetInlineStart, style.width].map((x) => {
-      const [, share, sign, px] = /^calc\((\S+)% ([+-]) (\S+)px\)$/.exec(x)!;
-      expect(Number(share) / 100).toBeCloseTo(Number(sign + px), 3);
-      return (Number(share) / 100) * wide;
-    });
-    return { line: s.dataset.line, start: from + starts, end: from + starts + takes, from, to: from + wide };
-  });
-  expect(rooms).toHaveLength(10);
-  for (const a of rooms) {
-    expect(((a.end - a.start) / 100) * 640).toBeGreaterThanOrEqual(23.99);
-    expect([a.start > -0.01, a.start <= a.from + 0.01, a.end >= a.to - 0.01, a.end < 100.01]).toEqual([true, true, true, true]);
-    for (const b of rooms) if (a !== b && a.line === b.line) expect(a.end <= b.start + 0.01 || b.end <= a.start + 0.01).toBe(true);
-  }
-  // With a pointer the strip is enough.
-  phone = false;
+  const cells = () => all("[data-day-cell]").map((c) => c.dataset.dayCell);
+  expect(cells()).toEqual([6, 5, 4, 3, 2, 1, 0].map(dayAgo));
+  // The last two weeks came with the page: only the month is asked for.
+  expect(asked.filter((p) => p.startsWith("/history/calendar"))).toEqual([]);
+  expect($("[data-rail]")).toBeNull();
+  // Far from today, the days are those around the one chosen.
+  await open("/tasks?day=" + dayAgo(9));
+  expect([cells()[0], cells()[6]]).toEqual([dayAgo(12), dayAgo(6)]);
+  expect($('[data-day-cell][aria-pressed="true"]')?.dataset.dayCell).toBe(dayAgo(9));
+  await click($("[data-month-button]"));
+  expect([$("[data-month] h3")?.textContent, cells().length]).toEqual(["December", 35]);
+  await click($(`[data-day-cell="${dayAgo(1)}"]`));
+  expect(at()).toBe("/tasks?day=" + dayAgo(1));
+  await click($("[data-month-button]"));
+  expect(cells()).toHaveLength(7);
+});
+
+test("on a computer with little room the month takes the place of the last days and gives it back, from the same button", async () => {
   await open();
-  expect($("[data-touch]")).toBeNull();
+  const cells = () => all("[data-history] [data-day-cell]").length;
+  const button = $("[data-history] [data-month-button]")!;
+  expect([cells(), button.getAttribute("aria-label"), button.getAttribute("aria-pressed")]).toEqual([7, "See the month", "false"]);
+  button.focus();
+  await click(button);
+  expect([cells(), $("[data-history] [data-month-button]") === button, button.getAttribute("aria-pressed")]).toEqual([35, true, "true"]);
+  expect(document.activeElement).toBe(button);
+  await click(button);
+  expect([cells(), button.getAttribute("aria-pressed"), document.activeElement === button]).toEqual([7, "false", true]);
 });
 
-test("on a phone the bars come in with the one chosen in sight, and the drawing from an hour written", async () => {
-  phone = true;
-  const sizes = { scrollWidth: 728, clientWidth: 358, offsetWidth: 52 };
-  for (const [name, value] of Object.entries(sizes)) vi.spyOn(HTMLElement.prototype, name as "scrollWidth", "get").mockReturnValue(value);
-  vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) {
-    return this.dataset.bar ? [...this.parentElement!.children].indexOf(this) * 52 : 0;
-  });
-  const { [dayAgo(8)]: _, ...rest } = drawn();
-  answers["/history"] = { ...first(), drawn: { ...rest, [dayAgo(8)]: [strip("t9", 400, 460)] } };
-  await open("/tasks?day=" + dayAgo(8));
-  expect($("[data-bars] .overflow-x-auto")!.scrollLeft).toBe(5 * 52 - 153);
-  expect($("[data-drawing] .overflow-x-auto")!.scrollLeft).toBe(182);
-  vi.restoreAllMocks();
-});
-
-test("the day chosen and the strip of what is open stay in sight when it leaves less room", async () => {
-  const sizes: { seen?: Element; tell: () => void }[] = [];
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      seen?: Element;
-      constructor(readonly tell: () => void) {
-        sizes.push(this);
-      }
-      observe(x: Element) {
-        this.seen = x;
-      }
-      disconnect() {}
-    },
-  );
-  const wide = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(728);
-  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(52);
-  vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) {
-    return this.dataset.bar ? [...this.parentElement!.children].indexOf(this) * 52 : this.dataset.strip === "t2" ? 600 : 0;
-  });
-  await open("/tasks?work=t2");
-  const drawing = $("[data-drawing] .overflow-x-auto")!;
-  const chart = $("[data-bars] .overflow-x-auto")!;
-  expect(drawing.scrollLeft).toBe(0);
-  wide.mockReturnValue(358);
-  sizes.filter((s) => s.seen === drawing || s.seen === chart).forEach((s) => s.tell());
-  expect(drawing.scrollLeft).toBe(600 - 153);
-  expect(chart.scrollLeft).toBe(13 * 52 - 153);
-  vi.restoreAllMocks();
-});
-
-test("a day whose costs are not known says so, and never 0", async () => {
+test("what has no cost known says so, and never 0", async () => {
   answers["/history"] = { ...first(), days: [day(0, [work("t1", 0)], { unpriced: 1 })] };
   await open();
-  expect(figures().cost).toBe("– cost not known");
+  expect(figures().at(-1)).toBe("Cost not known");
 });
 
-test("the bars have over them what did not work out, and go in with the shared animation, which stands still for who asks", async () => {
-  answers["/history"] = { ...first(), bars: bars().map((b) => ({ ...b, works: 12345, failed: 5 })) };
+test("what the page is about goes in with the shared animation, which stands still for who asks", async () => {
   await open("/tasks");
-  expect([...$("[data-bar]")!.querySelectorAll<HTMLElement>("[data-out]")].map((x) => x.dataset.out)).toEqual(["no", "yes"]);
-  expect(all("[data-bar] [data-total]").map((x) => x.textContent)).toEqual(Array(14).fill("12345"));
-  expect($("[data-bar]")!.getAttribute("aria-label")).toContain("12340");
   const { rise } = await import("./look");
   expect(rise).toContain("motion-reduce:animate-none");
-  for (const moves of [...all("[data-out]"), ...all("[data-strip]")]) expect(rise.split(" ").every((c) => moves.classList.contains(c))).toBe(true);
+  expect(rise.split(" ").every((c) => $("[data-lead]")!.classList.contains(c))).toBe(true);
 });
 
 test("a day with nothing says so in its place, and the filter stays", async () => {
   await open("/tasks?filter=failed");
-  await click($(`[data-bar="${dayAgo(3)}"]`));
+  await click(cell(3));
   await settle(20);
   expect(at()).toBe(`/tasks?filter=failed&day=${dayAgo(3)}`);
   expect(days()).toEqual([dayAgo(3)]);
   expect($(`[data-day="${dayAgo(3)}"] [data-none]`)?.textContent).toBe("Nothing that day with this filter");
   expect($('[data-history-filter="failed"]')?.getAttribute("aria-pressed")).toBe("true");
-  // One with nothing at all has neither figures nor a drawing.
+  // One with nothing at all adds up to nothing.
   await click($('[data-history-filter="all"]'));
-  await click($(`[data-bar="${dayAgo(8)}"]`));
+  await click(cell(8));
   await settle(40);
-  expect([$("[data-none]")?.textContent, $("[data-figures]"), $("[data-drawing]")]).toEqual(["Nothing that day", null, null]);
+  expect([$("[data-none]")?.textContent, $("[data-sum]")]).toEqual(["Nothing that day", null]);
 });
 
 test("the link of the board to yesterday chooses that day", async () => {
@@ -571,14 +665,16 @@ test("passing back from the first of the day chosen chooses the day after", asyn
   expect([at(), chosenDay()]).toEqual([`/tasks?day=${dayAgo(0)}&work=release:acme/shop@v5.2`, dayAgo(0)]);
 });
 
-test("with a project the page and its bars are of it, and a phone says which one", async () => {
+test("with a project the page and its days are of it, and a phone says which one", async () => {
   localStorage.setItem("kamar.project", "shop");
   phone = true;
-  answers["/history?project=shop"] = { ...first(), bars: bars().map((b) => ({ ...b, works: 2, failed: 0 })) };
+  answers["/history?project=shop"] = { ...first(), recent: recent().map((b) => ({ ...b, works: 2, failed: 0 })) };
   await open();
-  expect(asked.filter((p) => p.startsWith("/history"))).toEqual(["/history?project=shop"]);
-  expect($(`[data-bar="${dayAgo(4)}"]`)?.getAttribute("aria-label")).toContain("2 finished");
+  expect(listAsked()).toEqual(["/history?project=shop"]);
+  expect($(`[data-day-cell="${dayAgo(4)}"]`)?.getAttribute("aria-label")).toContain("2 finished");
   expect($("[data-phone-project]")?.textContent).toContain("shop");
+  await click($("[data-month-button]"));
+  expect(asked).toContain(calendar("2026-11-30", "2027-01-03", "&project=shop"));
 });
 
 test("a work and a pull request open the same panel as on the board, and J and K pass by the list", async () => {
@@ -587,7 +683,8 @@ test("a work and a pull request open the same panel as on the board, and J and K
   expect(at()).toBe("/tasks?work=t1");
   expect(panel()?.dataset.work).toBe("t1");
   expect(panel()?.querySelector("h2")?.textContent).toBe("Job t1");
-  expect($("[data-at]")?.textContent).toBe("1 of 10");
+  // t3, which did not work out, goes before it.
+  expect($("[data-at]")?.textContent).toBe("2 of 10");
   expect(asked.filter((p) => p.startsWith("/work/page"))).toEqual([]);
   await key("j");
   expect(at()).toBe("/tasks?work=t2");
@@ -606,7 +703,7 @@ test("a work and a pull request open the same panel as on the board, and J and K
 
 test("passing on brings the days before as the last one comes near, though the list is not seen", async () => {
   phone = true;
-  await open("/tasks?work=t5");
+  await open(`/tasks?work=guard:7&on=${dayAgo(1)}`);
   await settle(20);
   expect(asked.filter((p) => p.startsWith("/history?"))).toEqual([`/history?before=${dayAgo(1)}`]);
   expect($("[data-at]")?.textContent).toBe("10 of 12");
@@ -701,7 +798,7 @@ test("what a guard and the brain did opens what happened", async () => {
   await click(rowOf("guard:7"));
   expect(at()).toBe(`/tasks?work=guard:7&on=${dayAgo(1)}`);
   expect($('[data-happened="flaky"]')?.textContent).toContain("TestPager");
-  await key("j");
+  await key("k");
   expect($('[data-happened="brain"]')?.textContent).toContain("projects/shop: ");
   // The address of one with its day, as they were and as a link is copied, finds it.
   await open(`/tasks?day=${dayAgo(1)}&work=guard:7`);
@@ -715,19 +812,19 @@ test("what waits for a release goes by repository, and what is left to do is mar
   await open();
   await click($('[data-history-filter="to_release"]'));
   await settle(20);
-  expect(asked.filter((p) => p.startsWith("/history"))).toEqual(["/history", "/history?filter=to_release&by=repo"]);
-  expect(all("[data-bar]")).toHaveLength(14);
-  expect($('[data-release="acme/shop"] h2')?.textContent).toMatch(/shopLatest version: v5\.2, .+ · The next one waits since /);
+  expect(listAsked()).toEqual(["/history", "/history?filter=to_release&by=repo"]);
+  // When that version was is said there, where a phone has it too.
+  expect(bands()).toEqual(["shopafter v5.2, out yesterdaywaiting since yesterday"]);
   expect(rowOf("task:t2")).not.toBeNull();
   // A day pressed goes to what merged in it, and one with nothing says so.
   const went: (string | undefined)[] = [];
   Element.prototype.scrollIntoView = function (this: HTMLElement) {
     went.push(this.dataset.row);
   };
-  await click($(`[data-bar="${dayAgo(0)}"]`));
+  await click(cell(0));
   expect(went).toEqual(["task:t2"]);
   expect($("[data-none]")).toBeNull();
-  await click($(`[data-bar="${dayAgo(4)}"]`));
+  await click(cell(4));
   expect(at()).toBe(`/tasks?filter=to_release&day=${dayAgo(4)}`);
   expect($("[data-none]")?.textContent).toBe("Nothing that day with this filter");
   answers["/history?filter=to_release&by=repo"] = { ...waits(), releases: waits().releases!.map((r) => ({ ...r, todo: r.todo.slice(1) })) };
@@ -753,9 +850,9 @@ test("a day pressed goes to what merged in it as kamar counts the days, whatever
   Element.prototype.scrollIntoView = function (this: HTMLElement) {
     went.push(this.dataset.row);
   };
-  await click($(`[data-bar="${dayAgo(1)}"]`));
+  await click(cell(1));
   expect([went, $("[data-none]")]).toEqual([["task:t2"], null]);
-  await click($(`[data-bar="${dayAgo(0)}"]`));
+  await click(cell(0));
   expect($("[data-none]")?.textContent).toBe("Nothing that day with this filter");
 });
 
@@ -797,54 +894,33 @@ test("deleting or copying a work whose title has marks says it without them", as
 
 test("the filter of the header takes words and a repository, on a phone too, and leaves the kind as it is", async () => {
   phone = true;
-  answers["/history?filter=failed&repo=acme%2Fblog"] = { bars: bars(), counts, days: [] };
+  answers["/history?filter=failed&repo=acme%2Fblog"] = { recent: recent(), counts, days: [] };
   await open("/tasks?filter=failed");
   await click($("[data-filter-button]"));
   expect($("[data-filter] input")?.getAttribute("placeholder")).toBe("Search the history");
-  const select = $("[data-filter] select") as HTMLSelectElement;
-  expect([...select.options].map((o) => o.value)).toEqual(["", "acme/shop", "acme/blog"]);
-  await act(async () => {
-    select.value = "acme/blog";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-  await settle(20);
+  expect([...($("[data-filter] select") as HTMLSelectElement).options].map((o) => o.value)).toEqual(["", "acme/shop", "acme/blog"]);
+  await pick("acme/blog");
   expect(at()).toBe("/tasks?filter=failed&repo=acme/blog");
   expect($("[data-empty]")?.textContent).toBe("Nothing with this filter");
   await click($("[data-unfilter]"));
   expect(at()).toBe("/tasks?filter=failed");
 });
 
-test("words and a repository keep the day chosen, dim its strips and say when there is more after it", async () => {
+test("words and a repository keep the day chosen, and there is always a way back to the latest", async () => {
   const chosen = dayAgo(1);
-  const dimmed = { [chosen]: [strip("t5", 1380, 1440, { after: true, off: true })] };
-  answers["/history?q=cart"] = { bars: bars(), counts, days: [day(0, [today()[0]])], drawn: dimmed };
-  answers["/history?q=cart&repo=acme%2Fshop"] = { bars: bars(), counts, days: [day(2, [work("t7", 2)])], drawn: dimmed };
-  const seen = () => [at(), chosenDay(), all("[data-strip][data-off]").length];
+  answers["/history?q=cart"] = { recent: recent(), counts, days: [day(0, [today()[0]])] };
+  answers["/history?q=cart&repo=acme%2Fshop"] = { recent: recent(), counts, days: [day(2, [work("t7", 2)])] };
   await open("/tasks?day=" + chosen);
-  expect($("[data-later]")).toBeNull();
-  await click($("[data-filter-button]"));
   const field = $("[data-filter] input") as HTMLInputElement;
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "cart");
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  await settle(400);
-  expect(seen()).toEqual([`/tasks?q=cart&day=${chosen}`, chosen, 1]);
-  expect($("[data-later]")?.textContent).toBe("There is more after this day. The latest: Today");
-  const select = $("[data-filter] select") as HTMLSelectElement;
-  await act(async () => {
-    select.value = "acme/shop";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-  await settle(20);
-  expect(seen()).toEqual([`/tasks?q=cart&repo=acme/shop&day=${chosen}`, chosen, 1]);
-  expect($("[data-later]")).toBeNull();
-  await click($("[data-unfilter]"));
-  expect(seen()).toEqual([`/tasks?day=${chosen}`, chosen, 0]);
-  // The line goes to the last day with something.
-  await open(`/tasks?q=cart&day=${chosen}`);
-  await click($("[data-later]"));
-  expect([at(), chosenDay()]).toEqual([`/tasks?q=cart&day=${dayAgo(0)}`, dayAgo(0)]);
+  await write(field, "cart");
+  expect([at(), chosenDay(), $("[data-none]")?.textContent]).toEqual([`/tasks?q=cart&day=${chosen}`, chosen, "Nothing that day with this filter"]);
+  await pick("acme/shop");
+  expect([at(), chosenDay(), days()]).toEqual([`/tasks?q=cart&repo=acme/shop&day=${chosen}`, chosen, [chosen, dayAgo(2)]]);
+  await pick("");
+  await click($("[data-latest]"));
+  expect([at(), days(), rows()]).toEqual(["/tasks?q=cart", [dayAgo(0)], ["task:t1"]]);
+  await write(field, "");
+  expect([at(), $("[data-new]") !== null]).toEqual(["/tasks", true]);
 });
 
 test("the addresses of before open here, on the board or whole", async () => {
@@ -919,36 +995,36 @@ test("the address of a release keeps every sign of its name", async () => {
 });
 
 test("with nothing that waits for a release, its address says so", async () => {
-  answers["/history?filter=to_release&by=repo"] = { bars: bars(), counts: { ...counts, to_release: 0 }, days: [], releases: [] };
+  answers["/history?filter=to_release&by=repo"] = { recent: recent(), counts: { ...counts, to_release: 0 }, days: [], releases: [] };
   await open("/releases/next/acme/shop");
   expect(at()).toBe("/tasks?filter=to_release");
   expect($("[data-empty]")?.textContent).toBe("Nothing waits for a release");
 });
 
-test("a history with nothing says so, with no bars and no filters", async () => {
+test("a history with nothing says so, with no filters", async () => {
   answers["/history"] = {
-    bars: bars().map((b) => ({ ...b, works: 0, failed: 0 })),
+    recent: recent().map((b) => ({ ...b, works: 0, failed: 0 })),
     counts: { production: 0, to_release: 0, failed: 0, report: 0, cancelled: 0 },
     days: [],
   };
   await open();
   expect($("[data-empty]")?.textContent).toContain("Nothing has ended yet");
-  expect($("[data-empty]")?.matches(":first-child")).toBe(true);
-  expect($("[data-bars]")).toBeNull();
   expect(all("[data-history-filter]")).toEqual([]);
 });
 
-test("with nothing in two weeks there are no bars, and the filters are the first of the page", async () => {
-  answers["/history"] = { bars: bars().map((b) => ({ ...b, works: 0, failed: 0 })), counts, days: [] };
+test("with nothing in two weeks the filters are still there, and no day has a shade", async () => {
+  answers["/history"] = { recent: recent().map((b) => ({ ...b, works: 0, failed: 0 })), counts, days: [] };
+  delete answers[calendar("2026-11-30", "2027-01-03")];
   await open();
-  expect($("[data-bars]")).toBeNull();
-  expect($('[data-history-filter="all"]')?.closest(".first\\:mt-1\\.5")?.matches(":first-child")).toBe(true);
+  expect($('[data-history-filter="production"]')).not.toBeNull();
+  expect(new Set(all("[data-rail] [data-shade]").map((c) => c.dataset.shade))).toEqual(new Set(["0"]));
 });
 
 test("a phone shows how each one ended and what it took, and what opens takes all of it", async () => {
   phone = true;
   await open();
-  expect(rowOf("task:t1")!.textContent).toMatch(/Job t1.*shop.*In production.*10 min/);
+  expect(rowOf("task:t1")!.textContent).toMatch(/^In productionJob t1.*PR 1 · 10 min · /);
+  expect(rowOf("task:t2")!.textContent).toMatch(/^Job t2To release · PR 2 · /);
   expect(rowOf("task:t1")!.querySelector("[data-cost]")).toBeNull();
   await click(rowOf("task:t2"));
   expect(panel()?.className).toContain("fixed inset-0");
@@ -1021,10 +1097,10 @@ test("the new day that comes at midnight does not move who reads further down, a
   list.scrollTop = 190;
   await act(async () => void list.dispatchEvent(new Event("scroll")));
   const next = dayAgo(-1);
-  answers["/history"] = { ...first(), bars: [...bars().slice(1), { day: next, works: 0, alone: 0, failed: 0 }] };
+  answers["/history"] = { ...first(), recent: [...recent().slice(1), { day: next, works: 0, alone: 0, failed: 0 }] };
   await act(async () => told.forEach((hear) => hear({ data: JSON.stringify({ type: "changed" }) })));
   await settle(2_300);
-  expect([chosenDay(), days()[1]]).toEqual([next, dayAgo(0)]);
+  expect([$("[data-new] h2")?.textContent, days()]).toEqual(["Nothing new today", [dayAgo(0), dayAgo(1)]]);
   expect(list.scrollTop).toBe(290);
   await click($(`[data-choose="${dayAgo(1)}"]`));
   expect([chosenDay(), list.scrollTop]).toEqual([dayAgo(1), 0]);

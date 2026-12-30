@@ -131,14 +131,11 @@ async function send(key: string, run: (text: string) => Promise<unknown>, said: 
 
 export const tell = (task: TaskView) => send(task.id, (text) => api(`/tasks/${task.id}/say`, { text }), { says: t("detail.told"), sub: unmarked(task.task) });
 
-// left has the frame count a task that goes on out of what waits, unless its pull request still does.
-const left = (task: TaskView) => (task.pr_state === "open" || task.pr_state === "draft" ? (_: string, data: unknown) => data : oneLess);
-
 // giveSecret shows the task going on only once kamar has the key: before, its field would leave with what was written.
 export async function giveSecret(task: TaskView, value: string) {
   const took = await act(() => api(`/tasks/${task.id}/secret`, { name: task.secret, value }));
   if (!took) return false;
-  apply(both(answered(task.id), left(task))).done();
+  apply(both(answered(task.id), oneLess)).done();
   toast(t("secret.saved", { name: task.secret! }), { sub: unmarked(task.task) });
   return true;
 }
@@ -147,7 +144,7 @@ export async function giveSecret(task: TaskView, value: string) {
 export function goWithout(task: TaskView) {
   const name = task.secret!;
   undoable(t("detail.withoutSaid", { name }), () => api(`/tasks/${task.id}/answer`, { answer: t("detail.withoutSays", { name }) }), {
-    change: both(answered(task.id), left(task)),
+    change: both(answered(task.id), oneLess),
     sub: unmarked(task.task),
   });
 }
@@ -158,12 +155,16 @@ export const changesKey = ({ task, pull }: Work) => task?.id ?? "changes:" + pul
 // askChanges has the agent of a task go on with what the user wants changed, and asks someone else for it on GitHub.
 export function askChanges(work: Work) {
   const { task, pull } = work;
-  if (task)
+  if (task) {
+    const goesOn = onTasks([task.id], (x) => ({ ...x, state: "queued" }));
+    // Its pull request waited, unless it went in on its own, and waits no more.
+    const waited = (pull?.state === "open" || pull?.state === "draft") && !work.auto && !pull.waits_turn && !(work.decisions && pending(work.decisions).length);
     return send(task.id, (answer) => api(`/tasks/${task.id}/answer`, { answer }), {
-      change: onTasks([task.id], (x) => ({ ...x, state: "queued" })),
+      change: waited ? both(goesOn, oneLess) : goesOn,
       says: t("detail.changesSent"),
       sub: unmarked(task.task),
     });
+  }
   return send(changesKey(work), (body) => api(`/pulls/${pullWork(pull!.pull)}/act`, { action: "request_changes", body }), {
     says: t("detail.changesOnGitHub"),
     sub: unmarked(pull!.title),
@@ -192,16 +193,27 @@ const settled = (pull: string, id: string, choice: "keep" | "change" | "talk"): 
   };
 };
 
+// sendsBack says whether an option of a decision has the pull request's task go on to change it: until that ends, there is
+// nothing to merge.
+export const sendsBack = (pq: PullQuestions, q: PullQuestion, o: { do?: string }) => o.do === "change" && !!pq.task && !q.answer?.task;
+
 // decide settles a decision of a pull request, and says whether nothing else of them waits but what the user left to
 // talk over. alone says its work waits for nothing but its decisions.
 export function decide(pq: PullQuestions, q: PullQuestion, o: ReturnType<typeof choicesOf>[number], alone = true): boolean {
   const note = draftOf(whyKey(pq, q)).trim();
   const left = pending(chosen(pq, q.id, o.do));
-  const change = settled(pq.pull, q.id, o.do);
+  const back = sendsBack(pq, q, o);
+  const chose = settled(pq.pull, q.id, o.do);
+  const change = back
+    ? both(
+        chose,
+        onTasks([pq.task!], (x) => (["running", "stopping", "queued"].includes(x.state) ? x : { ...x, state: "queued" })),
+      )
+    : chose;
   const settle = sendDraft(whyKey(pq, q), note);
   const run = () => api(`/pulls/${pq.repo}/${pq.number}/decisions/${q.id}`, note ? { option: o.option, note } : { option: o.option });
   undoable(t("pd.chose", { label: unmarked(o.label) }), () => run().then(() => settle(true)), {
-    change: left.length || !alone ? change : both(change, oneLess),
+    change: left.length || !(alone || back) ? change : both(change, oneLess),
     sub: unmarked(pq.title),
     undone: () => settle(false),
   });

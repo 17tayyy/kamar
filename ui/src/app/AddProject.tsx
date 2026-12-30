@@ -72,7 +72,7 @@ export function AddProject({ first, close }: { first?: boolean; close?: () => vo
         </div>
       </form>
       {why && (
-        <p className="mt-2.5 wrap-anywhere rounded-app-row bg-app-red-soft px-3 py-2 text-app-red text-app-sm phone:text-app" data-why="" role="alert">
+        <p className="mt-2.5 wrap-anywhere rounded-app-row bg-app-red-soft px-3 py-2 text-app-red text-app-sm" data-why="" role="alert">
           {why}
         </p>
       )}
@@ -98,7 +98,7 @@ export function AddProject({ first, close }: { first?: boolean; close?: () => vo
       {found && (
         <>
           {github?.state !== "ok" && (
-            <p className="mt-4 wrap-anywhere rounded-app-row bg-app-amber-soft px-3 py-2 text-app-amber text-app-sm phone:text-app" data-github={github?.state}>
+            <p className="mt-4 wrap-anywhere rounded-app-row bg-app-amber-soft px-3 py-2 text-app-amber text-app-sm" data-github={github?.state}>
               {github?.state === "none" ? t("set.p.addNoGitHub") : t("settings.githubFailed", { why: github?.problem ?? "" })}{" "}
               <a className={cn(under, focus)} {...settingsLink("connections/github")}>
                 {t("set.p.addConnect")}
@@ -150,7 +150,7 @@ export function AddProject({ first, close }: { first?: boolean; close?: () => vo
                     {on && <Check />}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block wrap-anywhere font-medium font-mono text-app-sm phone:text-app">{r.shown}</span>
+                    <span className="block wrap-anywhere font-medium font-mono text-app-sm">{r.shown}</span>
                     {r.about && <span className="line-clamp-1 text-app-mut text-app-sm">{r.about}</span>}
                   </span>
                   <span className="shrink-0 text-app-mut text-app-sm">

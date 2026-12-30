@@ -28,7 +28,6 @@ import { block, h3, Note, Read, Says, SetLine, under, useWanted } from "./Settin
 interface Opened {
   project: ProjectNow;
   repo: RepoNow;
-  at: number;
 }
 
 // projectOpen is the project and the repository an address has open: "gone" when kamar has none like that, and nothing for
@@ -38,7 +37,7 @@ export function projectOpen(projects: ProjectNow[], { project: name, repo: ref }
   const project = projects.find((p) => p.name === name);
   const found = ref ? ((project && repoAt([project], ref)) ?? repoAt(projects, ref)) : project && { project, repo: project.repos[0] };
   if (found === "many") return undefined;
-  return found ? { ...found, at: projects.indexOf(found.project) } : "gone";
+  return found ?? "gone";
 }
 
 // Projects is the section of the projects: the list of them, or the one that is open.
@@ -84,7 +83,7 @@ function List({ projects }: { projects: ProjectNow[] }) {
   if (!projects.length) return <AddProject first />;
   return (
     <div data-projects="">
-      {projects.map((p, i) => (
+      {projects.map((p) => (
         <button
           className={cn(
             "-mx-2.5 flex min-h-13 w-[calc(100%+20px)] cursor-pointer items-center gap-3 rounded-app-row px-2.5 py-2.75 text-start hover:bg-app-hov phone:py-3.25",
@@ -97,11 +96,11 @@ function List({ projects }: { projects: ProjectNow[] }) {
           type="button"
         >
           <span className="min-w-0 flex-1">
-            <span className="flex min-w-0 items-center gap-2 font-medium phone:text-app-touch">
-              <ProjectMark at={i} name={p.name} />
+            <span className="flex min-w-0 items-center gap-2 font-medium">
+              <ProjectMark name={p.name} />
               <span className="truncate">{p.name}</span>
             </span>
-            <span className="mt-px block wrap-anywhere text-app-mut text-app-sm phone:text-app">
+            <span className="mt-px block wrap-anywhere text-app-mut text-app-sm">
               <span className="font-mono">{p.repos.map((r) => r.name).join(", ")}</span>
               {" · "}
               {tn(
@@ -111,7 +110,7 @@ function List({ projects }: { projects: ProjectNow[] }) {
             </span>
             {p.repos.map((r) =>
               r.missing || r.proposal === "ready" ? (
-                <span className="mt-px block wrap-anywhere text-app-amber text-app-sm phone:text-app" data-warns={r.name} key={r.source}>
+                <span className="mt-px block wrap-anywhere text-app-amber text-app-sm" data-warns={r.name} key={r.source}>
                   {[r.missing && t("set.p.missing", { repo: r.name }), r.proposal === "ready" && t("set.p.proposal", { repo: r.name })].filter(Boolean).join(" · ")}
                 </span>
               ) : null,
@@ -183,7 +182,7 @@ function Project({ data, project, r, seek }: { data: SettingsData; project: Proj
       <Part title={t("set.p.whole")}>
         <SetLine id="name" label={t("set.p.name")} says={<Says>{t("set.p.nameSays")}</Says>}>
           <button className={cn(plainButton, focus)} data-deed="logo" onClick={() => askLogo(project.name)} type="button">
-            <ProjectMark at={projects.indexOf(project)} name={project.name} />
+            <ProjectMark name={project.name} />
             {t("logo.change")}
           </button>
           <Written
@@ -255,7 +254,7 @@ function Alone({ r }: { r: RepoNow }) {
         <Written className="w-19 text-end tabular-nums" label={t("set.p.lines")} mode="numeric" save={save} value={String(r.lines)} />
         <span className="text-app-mut">{t("set.p.linesUnit")}</span>
       </SetLine>
-      <p className="pt-2.5 text-app-mut text-app-sm phone:text-app" data-always="">
+      <p className="pt-2.5 text-app-mut text-app-sm" data-always="">
         {t("set.p.always")}
       </p>
     </Part>

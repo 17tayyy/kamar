@@ -295,7 +295,8 @@ test("a reload leaves the window as it was over the page, with its filter and it
   expect(at()).toBe("/tasks?filter=report&work=t1&settings=general");
   expect(shown()).toBe("general");
   expect(asked.filter((p) => p.startsWith("/settings"))).toEqual(["/settings/window"]);
-  expect(asked.filter((p) => p.startsWith("/history"))).toEqual([expect.stringContaining("filter=report")]);
+  // Its calendar is asked for apart.
+  expect(asked.filter((p) => p.startsWith("/history?"))).toEqual(["/history?filter=report"]);
   expect(all("[data-row]").map((r) => r.dataset.row)).toEqual(["look", "strange-language", "strange-zone", "version", "windows"]);
 
   // The next time it opens with what the device kept, while kamar answers.
