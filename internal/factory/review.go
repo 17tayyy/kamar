@@ -353,6 +353,9 @@ func reviewSpec(t Task, prompt string, dirs []string) agent.Spec {
 	}
 	s := agent.Spec{Prompt: prompt, Tools: workTools, Allowed: workAllowed, Denied: denied, Schema: reviewSchema, Dirs: dirs,
 		Writable: []string{skillsDir}, AllowRest: true, Trusted: true, UserSettings: t.harness.LoadsUserSettings()}
+	if s.UserSettings {
+		s.AppendSystem = notASession
+	}
 	if t.mcp != "" {
 		s.MCPConfig, s.Allowed = t.mcp, slices.Concat(workAllowed, mcpAllowed(t.MCP, false), userMCPAllowed(t.userMCP))
 	}

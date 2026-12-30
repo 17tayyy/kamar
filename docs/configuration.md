@@ -169,6 +169,9 @@ agents:
 - `user_settings` brings your permission rules too. What they deny stays denied, and so does what they ask
   about, as nobody is there to answer: with `Bash(docker *)` in `ask`, no agent of a task runs Docker. The same
   goes for the rules of the repository.
+- Your own `CLAUDE.md` and skills come with your settings, and they may speak of your sessions. The agents are told
+  that what they say of how to talk to you, how to close a session and where to note what is pending, notes or ideas is
+  not for them, since what they answer goes to the pull request; what they say of the code is.
 - Claude Code keeps its settings, skills and plugins in the folder of the account it runs with. With another account
   for the tasks (`claude_config`, a folder or `auto`), they load what that account's folder has, and each round warns
   that it is not what your sessions have. To have the same, link in it what your folder has:

@@ -655,6 +655,9 @@ func (t Task) denials() []string {
 func workSpec(t Task, session, evidence string) agent.Spec {
 	s := agent.Spec{Tools: workTools, Allowed: workAllowed, Denied: t.denials(), Writable: []string{skillsDir}, AllowRest: true,
 		Resume: session, Trusted: true, UserSettings: t.harness.LoadsUserSettings(), Env: []string{EvidenceEnv + "=" + evidence}, Dirs: t.withCaptures([]string{evidence})}
+	if s.UserSettings {
+		s.AppendSystem = notASession
+	}
 	if t.hook.settings != "" {
 		s.Settings, s.HookEvents, s.Dirs = t.hook.settings, true, append(s.Dirs, t.hook.dir)
 	}
@@ -2027,12 +2030,12 @@ func (f Factory) runLogged(ctx context.Context, t Task, id, name string, s agent
 		if s.Settings, err = withSubtrees(s.Settings, w.Dir); err != nil {
 			return agent.Result{}, "", err
 		}
-		s.Worktrees = subtreesDir(w.Dir)
-		if err := os.MkdirAll(s.Worktrees, 0o700); err != nil {
-			return agent.Result{}, "", err
 		if s.Settings, err = agent.OnlyKnownTools(s.Settings); err != nil {
 			return agent.Result{}, "", err
 		}
+		s.Worktrees = subtreesDir(w.Dir)
+		if err := os.MkdirAll(s.Worktrees, 0o700); err != nil {
+			return agent.Result{}, "", err
 		}
 		defer f.tidySubtrees(context.WithoutCancel(ctx), t.Source, w)
 	}

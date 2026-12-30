@@ -11,6 +11,10 @@ import (
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
+// notASession tells an agent that loads the user's own settings, and with them their CLAUDE.md and their skills, which of
+// their rules are not for it: what it answers goes to the pull request.
+const notASession = `You work on a task of kamar's, not in a session of the user's: nobody talks with you, and your reply goes to the pull request, which others may read. The user's own CLAUDE.md, rules and skills, which come with their settings, may also say how to run their sessions: how to talk to them, how to close or hand over a session and what to end a reply with, and where to note what is pending, notes or ideas. None of that is for you, even where it says it always holds: do not do it, and put nothing in your reply for it. Follow what they say about the code and how to work on it, and what the repository's own files say. What your reply has to hold is only what the messages of this task ask for.`
+
 var implementTemplate = template.Must(template.New("implement").Parse(`You are working on a task in a git worktree of this repository, on the branch {{.Branch}}, made from {{.Base}}.
 
 Task:
