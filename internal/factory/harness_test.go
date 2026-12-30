@@ -11,8 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/internal/reason"
 )
 
@@ -96,6 +98,86 @@ func TestTheHarnessOfATasksAgentsIsWhatKamarYamlSays(t *testing.T) {
 	// The one chosen that the computer does not have is said, not dropped in silence.
 	if got := r.Rounds[0].Agent; !slices.Equal(got.MCP, []string{"docs"}) || !slices.Equal(got.MissingMCP, []string{"missing"}) {
 		t.Errorf("the run says its MCP servers are %v and that it lacks %v", got.MCP, got.MissingMCP)
+	}
+}
+
+// The tasks may run with another Claude account than the user's sessions, with a folder of its own: the user's MCP servers
+// are still those of their sessions, and the run says whose settings, skills and plugins it loaded.
+func TestATaskOfAnotherAccountHasTheUsersMCPServersAndSaysWhoseSettings(t *testing.T) {
+	for _, c := range []struct {
+		name          string
+		linked, other bool
+	}{{"with settings of its own", false, true}, {"with links to the user's", true, false}} {
+		t.Run(c.name, func(t *testing.T) {
+			own, tasks := t.TempDir(), t.TempDir()
+			if err := os.Mkdir(filepath.Join(own, "skills"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for dir, servers := range map[string]string{own: `{"docs":{"command":"docs-mcp"}}`, tasks: `{"docs":{"command":"old-mcp"},"inbox":{"command":"inbox-mcp"}}`} {
+				if err := os.WriteFile(filepath.Join(dir, ".claude.json"), []byte(`{"mcpServers":`+servers+`}`), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.linked {
+				if err := os.Symlink(filepath.Join(own, "skills"), filepath.Join(tasks, "skills")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("CLAUDE_CONFIG_DIR", own)
+			t.Setenv("KAMAR_USER_CLAUDE_CONFIG_DIR", "")
+			os.Unsetenv("KAMAR_USER_CLAUDE_CONFIG_DIR")
+			if _, err := account.UseForTasks(tasks); err != nil {
+				t.Fatal(err)
+			}
+			fk := newFake(t)
+			keepsMCP(t, fk)
+			f := fk.factory(t, false)
+			f.Agents = func() config.Agents {
+				return config.Agents{Harness: config.Harness{UserMCP: []string{"docs", "inbox"}}}
+			}
+			r, err := f.Run(t.Context(), Task{Source: source(t), Text: "Add work.txt"})
+			if err != nil || !r.Done() {
+				t.Fatalf("report = %+v, %v", r, err)
+			}
+			if got := fk.get(t, "mcp-1"); !strings.Contains(got, "docs-mcp") || !strings.Contains(got, "inbox-mcp") || strings.Contains(got, "old-mcp") {
+				t.Errorf("the agent's MCP servers = %s, want the user's own first", got)
+			}
+			if got := r.Rounds[0].Agent; got.UserSettings != proc.Fold(tasks) || got.OtherSettings != c.other || got.MissingMCP != nil {
+				t.Errorf("the run says it loaded the settings of %q, another's: %v, and lacks %v", got.UserSettings, got.OtherSettings, got.MissingMCP)
+			}
+		})
+	}
+}
+
+// The keys the user's MCP servers carry are in no log nor report, and ordinary words beside them stay.
+func TestTheKeysOfTheUsersMCPServersAreHidden(t *testing.T) {
+	cfgDir := t.TempDir()
+	servers := `{"mcpServers":{"docs":{"type":"http","url":"https://docs.example.com/mcp","headers":{"Authorization":"Bearer tok-abc-123","Accept":"application/json"}},
+		"inbox":{"command":"inbox-mcp","env":{"INBOX_PASS":"correcthorse","MODE":"production"}}}}`
+	if err := os.WriteFile(filepath.Join(cfgDir, ".claude.json"), []byte(servers), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", cfgDir)
+	fk := newFake(t)
+	fk.set(t, "says-1", "I sent tok-abc-123 and correcthorse in production as application/json.")
+	f := fk.factory(t, false)
+	f.Agents = func() config.Agents {
+		return config.Agents{Harness: config.Harness{UserMCP: []string{"docs", "inbox"}}}
+	}
+	r, err := f.Run(t.Context(), Task{Source: source(t), Text: "Add work.txt"})
+	if err != nil || !r.Done() {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	said := "I sent [secret docs.Authorization] and [secret inbox.INBOX_PASS] in production as application/json."
+	report, _ := json.Marshal(r)
+	logs := string(report)
+	files, _ := filepath.Glob(filepath.Join(f.Data, "runs", r.ID, "*"))
+	for _, file := range files {
+		data, _ := os.ReadFile(file)
+		logs += string(data)
+	}
+	if strings.Count(logs, said) < 2 || strings.Contains(logs, "tok-abc-123") || strings.Contains(logs, "correcthorse") {
+		t.Errorf("the report and the logs of %v say:\n%s", files, logs)
 	}
 }
 

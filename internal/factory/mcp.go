@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -129,37 +130,61 @@ func mcpAllowed(servers []config.MCPServer, kamar bool) []string {
 }
 
 // userMCPServers are the user's own MCP servers of those names, as their Claude Code config keeps them at the user's
-// scope, in .claude.json of CLAUDE_CONFIG_DIR or of the home; a name it lacks is left out.
+// scope: those of their own sessions, or else those of the account the tasks run with. A name neither has is left out.
 func userMCPServers(names []string) map[string]any {
-	if len(names) == 0 {
-		return nil
-	}
-	path := filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), ".claude.json")
-	if os.Getenv("CLAUDE_CONFIG_DIR") == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return nil
-		}
-		path = filepath.Join(home, ".claude.json")
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil
-	}
-	var cfg struct {
-		Servers map[string]any `json:"mcpServers"`
-	}
-	if json.Unmarshal(data, &cfg) != nil {
-		return nil
-	}
 	out := map[string]any{}
-	for _, n := range names {
-		if s, ok := cfg.Servers[n]; ok && n != kamarMCP {
-			out[n] = s
+	for _, dir := range []string{proc.UserClaudeConfig(), proc.TasksClaudeConfig()} {
+		if len(names) == 0 {
+			break
+		}
+		data, err := os.ReadFile(proc.ClaudeJSON(dir))
+		if err != nil {
+			continue
+		}
+		var cfg struct {
+			Servers map[string]any `json:"mcpServers"`
+		}
+		if json.Unmarshal(data, &cfg) != nil {
+			continue
+		}
+		for _, n := range names {
+			if s, ok := cfg.Servers[n]; ok && out[n] == nil && n != kamarMCP {
+				out[n] = s
+			}
 		}
 	}
 	return out
 }
+
+// userMCPSecrets are the values the user's MCP servers carry in their environment and their headers, each by the name
+// of its server and its own, which nothing a run writes may show.
+func userMCPSecrets(servers map[string]any) map[string]string {
+	out := map[string]string{}
+	for server, s := range servers {
+		fields, _ := s.(map[string]any)
+		for _, field := range []string{"env", "headers"} {
+			values, _ := fields[field].(map[string]any)
+			for name, v := range values {
+				value, _ := v.(string)
+				// The key of a header such as Authorization goes after its scheme, and is written without it too.
+				if scheme, key, ok := strings.Cut(value, " "); ok && field == "headers" && !strings.Contains(key, " ") && scheme != "" {
+					value = key
+				}
+				if keyName.MatchString(name) || !plainValue.MatchString(value) {
+					out[server+"."+name] = value
+				}
+			}
+		}
+	}
+	return out
+}
+
+var (
+	keyName = regexp.MustCompile(`(?i)key|token|secret|pass|auth|cred|cookie`)
+	// plainValue is a word, a path or an address with no digits, such as production or application/json: hiding it would
+	// hide ordinary text of the logs.
+	plainValue = regexp.MustCompile(`^([A-Za-z_.:/-]*|~?/[\w./-]*)$`)
+)
 
 // userMCPAllowed are the rules that let the agent use the tools of the user's MCP servers without asking.
 func userMCPAllowed(servers map[string]any) []string {

@@ -681,6 +681,7 @@ func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 	if t.Pull != nil {
 		return f.reviewPull(ctx, t)
 	}
+	t = f.WithHarness(t)
 	t, noted, closeProxy, err := f.withProxy(t)
 	if err != nil {
 		return Report{ID: t.ID, ReportOnly: t.ReportOnly, Machine: t.Machine}, err
@@ -724,8 +725,6 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		return r, nil
 	}
 	f.SweepMCP()
-	t.harness = f.harness()
-	t.userMCP = userMCPServers(t.harness.UserMCP)
 	if t.Prior != nil {
 		// Whichever way the task goes on, a review that was cut ends first.
 		if err := f.dropReviewCopies(ctx, r.ID); err != nil {
@@ -2110,6 +2109,14 @@ func (t Task) mcpServers(s agent.Spec) []string {
 		out = append(out, strings.TrimPrefix(a, "mcp__"))
 	}
 	return out
+}
+
+// WithHarness is t with what kamar.yaml has its agents work with, and with the user's MCP servers it names, whose keys
+// Hidden then hides.
+func (f Factory) WithHarness(t Task) Task {
+	t.harness = f.harness()
+	t.userMCP = userMCPServers(t.harness.UserMCP)
+	return t
 }
 
 // harness is what the agents of a task work with besides Claude Code's defaults, as Agents says.

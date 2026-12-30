@@ -58,7 +58,7 @@ func useClaudeConfig(folder string) (string, error) {
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return "", fmt.Errorf("claude_config in worker.yaml: %s is not a folder", dir)
 	}
-	return dir, os.Setenv("CLAUDE_CONFIG_DIR", dir)
+	return dir, proc.UseClaudeConfig(dir)
 }
 
 func workerFile() (string, error) {

@@ -167,14 +167,21 @@ agents:
 - `user_settings` brings your permission rules too. What they deny stays denied, and so does what they ask
   about, as nobody is there to answer: with `Bash(docker *)` in `ask`, no agent of a task runs Docker. The same
   goes for the rules of the repository.
+- Claude Code keeps its settings, skills and plugins in the folder of the account it runs with. With another account
+  for the tasks (`claude_config`, a folder or `auto`), they load what that account's folder has, and each round warns
+  that it is not what your sessions have. To have the same, link them in it:
+  `ln -s ~/.claude/settings.json ~/.claude/skills ~/.claude/plugins ~/.claude-agents/`.
 - `user_mcp` takes the servers `claude mcp add --scope user` keeps, one by one, since a task reads text that
-  others wrote. One that is not on the computer a task runs on is told on its page.
+  others wrote: those of your own sessions, whatever account the tasks run with, or else those of that account. One
+  that is not on the computer a task runs on is told on its page. The keys in their `env` and `headers` are hidden in
+  the logs and the reports, as secrets are.
 - `denied` takes Claude Code's permission rules. `Bash(git push *)` and `EnterWorktree` are always denied, as
   kamar pushes the branch itself and the work has to stay on it, and `.claude/` is closed to them but for its
   skills.
 - A subagent isolated in a worktree of its own (`isolation: worktree`) works as in a session. It starts from what
   the agent committed, and the agent brings back what it wants of it: kamar removes the worktree with the task's.
-- Each round of a task says the model, effort, tools and MCP servers of each agent.
+- Each round of a task says the model, effort, tools and MCP servers of each agent, and the folder its settings of
+  yours came from.
 
 ## Pull requests that merge on their own
 

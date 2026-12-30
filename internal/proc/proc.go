@@ -84,6 +84,74 @@ func WithClaudeConfig(env []string, dir string) []string {
 	return append(out, "CLAUDE_CONFIG_DIR="+dir)
 }
 
+// userClaudeEnv keeps the CLAUDE_CONFIG_DIR kamar started with once its tasks run with another account, also for the
+// kamar that takes over from this one as it updates itself.
+const userClaudeEnv = "KAMAR_USER_CLAUDE_CONFIG_DIR"
+
+// UseClaudeConfig has every Claude Code kamar starts from now on run with the configuration and login in dir, and keeps
+// which folder is the user's own.
+func UseClaudeConfig(dir string) error {
+	if _, moved := os.LookupEnv(userClaudeEnv); !moved {
+		if err := os.Setenv(userClaudeEnv, os.Getenv("CLAUDE_CONFIG_DIR")); err != nil {
+			return err
+		}
+	}
+	if OwnClaudeConfig(dir) {
+		return os.Unsetenv("CLAUDE_CONFIG_DIR")
+	}
+	return os.Setenv("CLAUDE_CONFIG_DIR", dir)
+}
+
+// UserClaudeConfig is the folder of Claude Code's configuration the user's own sessions have on this computer, whatever
+// account kamar's tasks run with: the one kamar started with, or ~/.claude.
+func UserClaudeConfig() string {
+	dir, moved := os.LookupEnv(userClaudeEnv)
+	if !moved {
+		dir = os.Getenv("CLAUDE_CONFIG_DIR")
+	}
+	return configFolder(dir)
+}
+
+// TasksClaudeConfig is the folder of Claude Code's configuration kamar's tasks run with now.
+func TasksClaudeConfig() string { return configFolder(os.Getenv("CLAUDE_CONFIG_DIR")) }
+
+func configFolder(dir string) string {
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return ""
+		}
+		dir = filepath.Join(home, ".claude")
+	}
+	return filepath.Clean(dir)
+}
+
+// ClaudeJSON is the file where a Claude Code with its configuration in dir keeps, among others, its MCP servers.
+func ClaudeJSON(dir string) string {
+	if OwnClaudeConfig(dir) {
+		return filepath.Join(filepath.Dir(filepath.Clean(dir)), ".claude.json")
+	}
+	return filepath.Join(dir, ".claude.json")
+}
+
+// SharesClaudeConfig says whether a run with its configuration in dir has the settings, skills and plugins own has: it
+// is the same folder, or links to those own has.
+func SharesClaudeConfig(dir, own string) bool {
+	if filepath.Clean(dir) == filepath.Clean(own) {
+		return true
+	}
+	for _, name := range []string{"settings.json", "skills", "plugins"} {
+		want, err := filepath.EvalSymlinks(filepath.Join(own, name))
+		if err != nil {
+			continue
+		}
+		if got, err := filepath.EvalSymlinks(filepath.Join(dir, name)); err != nil || got != want {
+			return false
+		}
+	}
+	return true
+}
+
 // OwnClaudeConfig says whether dir is the folder Claude Code uses when nobody names another.
 func OwnClaudeConfig(dir string) bool {
 	home, err := os.UserHomeDir()

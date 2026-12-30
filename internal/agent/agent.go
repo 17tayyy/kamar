@@ -124,6 +124,10 @@ type Result struct {
 	MCP    []string `json:",omitempty"`
 	// MissingMCP are the user's MCP servers chosen for it that the computer it ran on does not have.
 	MissingMCP []string `json:",omitempty"`
+	// UserSettings is the folder whose settings, skills and plugins it loaded as the user's, as proc.Fold gives it, and
+	// none when it loaded none; OtherSettings says they are not those of the user's own sessions there.
+	UserSettings  string `json:",omitempty"`
+	OtherSettings bool   `json:",omitempty"`
 	// hitLimit says the result was the 429 of the plan's usage limit, and rejected that a rate limit event of the run
 	// said the plan rejects it.
 	hitLimit, rejected bool
@@ -330,6 +334,13 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	res.Duration = time.Since(start)
 	res.limited(found, time.Now())
 	res.folder = r.folder
+	if s.Trusted && s.UserSettings {
+		dir := r.ConfigDir
+		if dir == "" {
+			dir = proc.TasksClaudeConfig()
+		}
+		res.UserSettings, res.OtherSettings = proc.Fold(dir), !proc.SharesClaudeConfig(dir, proc.UserClaudeConfig())
+	}
 	if res.Usage.Status != "" {
 		res.Usage.Folder = r.folder
 	}

@@ -1703,6 +1703,10 @@ type harnessView struct {
 	MCP    []string `json:"mcp,omitempty"`
 	// MissingMCP are the user's MCP servers chosen for it that its computer does not have.
 	MissingMCP []string `json:"missing_mcp,omitempty"`
+	// UserSettings is the folder whose Claude Code settings, skills and plugins it loaded as the user's, and
+	// OtherSettings says they are not those of the user's own sessions: the tasks run with another account.
+	UserSettings  string `json:"user_settings,omitempty"`
+	OtherSettings bool   `json:"other_settings,omitempty"`
 }
 
 // harnessOf is what the agents of a round ran with, of those kamar kept it of.
@@ -1725,7 +1729,8 @@ func harnessOf(rd factory.Round) []harnessView {
 		if r.Agent == "" || r.Model == "" && len(r.Tools) == 0 {
 			continue
 		}
-		out = append(out, harnessView{Agent: r.Agent, Model: r.Model, Effort: r.Effort, Tools: r.Tools, Denied: r.Denied, MCP: r.MCP, MissingMCP: r.MissingMCP})
+		out = append(out, harnessView{Agent: r.Agent, Model: r.Model, Effort: r.Effort, Tools: r.Tools, Denied: r.Denied, MCP: r.MCP, MissingMCP: r.MissingMCP,
+			UserSettings: r.UserSettings, OtherSettings: r.OtherSettings})
 	}
 	return out
 }

@@ -374,6 +374,30 @@ test("a round says its reviewer gave no verdict, and why, and not that it approv
   expect(said).not.toMatch(/approved|sent back|goes back|Approved/);
 });
 
+test("why a reviewer gave no verdict is said in the app's language", async () => {
+  vi.stubGlobal("navigator", { ...navigator, language: "es-ES" });
+  const review = { approved: false, summary: "", problem: "the reviewer did not finish" };
+  answers["/work/w3"] = { task: { ...works.w3.task, state: "failed", rounds: [{ ...round, review }] }, pull: works.w3.pull };
+  await open("/?work=w3");
+  await click($('[data-work-tab="rounds"]'));
+  expect(panel()!.querySelector("section")!.textContent).toContain("el revisor no terminó");
+});
+
+test("a round says whose Claude Code settings its agents loaded, and warns when they are not those of the user's sessions", async () => {
+  const harness = [
+    { agent: "task", model: "opus", user_settings: "~/.claude-agents", other_settings: true },
+    { agent: "reviewer", model: "opus", user_settings: "~/.claude" },
+  ];
+  answers["/work/w3"] = { task: { ...works.w3.task, rounds: [{ ...round, harness }] } };
+  await open("/?work=w3");
+  await click($('[data-work-tab="rounds"]'));
+  const warned = " · settings, skills and plugins of the tasks' account, not of your sessions";
+  expect(panel()!.querySelector("[data-harness] summary")!.textContent).toBe("What its agents worked with · agent opus, reviewer opus" + warned);
+  const [agent, reviewer] = [...panel()!.querySelectorAll("[data-harness] li")].map((li) => li.textContent);
+  expect(agent).toContain(" · your Claude Code settings: ~/.claude-agents" + warned);
+  expect(reviewer).toMatch(/ · your Claude Code settings: ~\/\.claude$/);
+});
+
 test("a round says what each of its agents worked with, and which MCP server its computer lacks", async () => {
   const harness = [
     { agent: "task", model: "opus", effort: "high", tools: ["default"], denied: ["Bash(git push *)"], mcp: ["tracker"], missing_mcp: ["wiki"] },

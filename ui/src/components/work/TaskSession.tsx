@@ -46,7 +46,7 @@ import {
   type RoundEnd,
   type ToolKind,
 } from "~/work/session";
-import { at, severitySays, took } from "~/work/format";
+import { at, severitySays, took, whyText } from "~/work/format";
 import type { Part, ThreadMessageLike } from "~/work/thread";
 
 interface TaskMessage {
@@ -503,7 +503,7 @@ function Verdict({ review: r }: { review: NonNullable<Round["review"]> }) {
         )}
         {t(r.problem ? "tc.noVerdict" : r.approved ? "tc.approved" : "tc.changes")}
       </p>
-      {r.problem && <p className="mt-1.5 text-app-fg2">{r.problem}</p>}
+      {r.problem && <p className="mt-1.5 text-app-fg2">{whyText(r.problem)}</p>}
       {r.since && <p className="mt-0.5 text-app-mut text-app-sm">{sinceText(r)}</p>}
       {r.summary && <Markdown className={cn(prose, "mt-1.5")} text={r.summary} />}
       {!!r.findings?.length && (

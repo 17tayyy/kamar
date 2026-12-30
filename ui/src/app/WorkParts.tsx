@@ -893,7 +893,7 @@ export function Proofs({ task }: { task: TaskView }) {
 const ranAs = (agent: string) => (agent === "task" || agent === "trial" || agent === "reviewer" || agent === "confirm" ? t(`detail.harness.${agent}`) : agent);
 
 // Harness is what each agent of a round ran with: its model, effort, tools, what was denied it and its MCP servers, with
-// those of the user's chosen for it that its computer does not have.
+// those of the user's chosen for it that its computer does not have, and whose Claude Code settings it loaded.
 function Harness({ runs }: { runs: HarnessRun[] }) {
   const list = (v?: string[]) => (v?.length ? v.join(", ") : t("detail.harness.none"));
   return (
@@ -904,6 +904,7 @@ function Harness({ runs }: { runs: HarnessRun[] }) {
           {t("detail.harness")}
           <span className="text-app-mut"> · {runs.map((h) => [ranAs(h.agent), h.model, h.effort].filter(Boolean).join(" ")).join(", ")}</span>
           {runs.some((h) => h.missing_mcp?.length) && <Missing names={[...new Set(runs.flatMap((h) => h.missing_mcp || []))]} />}
+          {runs.some((h) => h.other_settings) && <Warned says={t("detail.harness.otherSettings")} />}
         </span>
         <ChevronRight className="size-3.5 shrink-0 text-app-mut group-open:rotate-90" />
       </summary>
@@ -916,6 +917,8 @@ function Harness({ runs }: { runs: HarnessRun[] }) {
               {t("detail.harness.tools")}: {list(h.tools?.map((tool) => (tool === "default" ? t("detail.harness.default") : tool)))} · {t("detail.harness.denied")}:{" "}
               {list(h.denied)} · {t("detail.harness.mcp")}: {list(h.mcp)}
               {!!h.missing_mcp?.length && <Missing names={h.missing_mcp} />}
+              {h.user_settings && ` · ${t("detail.harness.settings")}: ${h.user_settings}`}
+              {h.other_settings && <Warned says={t("detail.harness.otherSettings")} />}
             </p>
           </li>
         ))}
@@ -924,14 +927,9 @@ function Harness({ runs }: { runs: HarnessRun[] }) {
   );
 }
 
-function Missing({ names }: { names: string[] }) {
-  return (
-    <span className="text-app-red">
-      {" "}
-      · {t("detail.harness.missing")}: {names.join(", ")}
-    </span>
-  );
-}
+const Missing = ({ names }: { names: string[] }) => <Warned says={`${t("detail.harness.missing")}: ${names.join(", ")}`} />;
+
+const Warned = ({ says }: { says: string }) => <span className="text-app-red"> · {says}</span>;
 
 export function Rounds({ task }: { task: TaskView }) {
   const rounds = roundsOf(task);
@@ -978,7 +976,7 @@ export function Rounds({ task }: { task: TaskView }) {
                     <Undo2 className="mt-0.5 size-4 shrink-0 text-app-amber" />
                   )}
                   <div className="min-w-0 flex-1">
-                    {noVerdict && <p>{noVerdict}</p>}
+                    {noVerdict && <p>{whyText(noVerdict)}</p>}
                     {(r.review.summary || !noVerdict) && (
                       <Markdown className={prose} text={r.review.summary || t(r.review.approved ? "detail.round.fine" : "detail.round.returned")} />
                     )}
