@@ -275,6 +275,33 @@ esac
 	}
 }
 
+// What the subagents of an agent started goes with what it started itself, and what another folder has stays.
+func TestTheComposeProjectsOfAWorktreeAndOfItsSubagentsEndTogether(t *testing.T) {
+	bin, dir := t.TempDir(), filepath.Join(t.TempDir(), "w1")
+	downs := filepath.Join(bin, "downs")
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(`#!/bin/sh
+case "$*" in
+"compose ls "*) printf '[{"Name":"own","ConfigFiles":"%s/compose.yaml"},{"Name":"part","ConfigFiles":"%s.agents/agent-1/compose.yaml"},{"Name":"other","ConfigFiles":"%s0/compose.yaml"}]' '`+dir+`' '`+dir+`' '`+dir+`' ;;
+*) echo "$*" >> '`+downs+`' ;;
+esac
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	const want = "compose -p own down --volumes --remove-orphans\ncompose -p part down --volumes --remove-orphans\n"
+	stopLeftovers(t.Context(), dir)
+	if got, _ := os.ReadFile(downs); string(got) != want {
+		t.Errorf("as a round ends, docker was told %q", got)
+	}
+	os.Remove(downs)
+	if err := stopCutRound(t.Context(), dir); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(downs); string(got) != want {
+		t.Errorf("as a cut one does, docker was told %q", got)
+	}
+}
+
 // execed waits until each command runs its own program: until then its process is a copy of the test's, which
 // stopProcessesIn does not take for what the command is.
 func execed(t *testing.T, cmds ...*exec.Cmd) {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 	"text/template"
 	"time"
@@ -92,14 +93,15 @@ func (f Factory) trial(ctx context.Context, t Task, id string, n int, w repo.Wor
 	return res, log, started != "" && ended != started, nil
 }
 
-// stopLeftovers ends what an agent left running in a task's worktree, or in those of its subagents: the Compose projects started from it, with
-// their containers and volumes, and the processes still working in it.
+// stopLeftovers ends what an agent left running in a task's worktree, or in those of its subagents: the Compose projects
+// started from it, with their containers and volumes, and the processes still working in it.
 func stopLeftovers(ctx context.Context, dir string) {
 	if dir == "" {
 		return
 	}
-	for _, d := range []string{dir, subtreesDir(dir)} {
-		stopComposeIn(ctx, d)
+	dirs := []string{dir, subtreesDir(dir)}
+	stopComposeIn(ctx, dirs...)
+	for _, d := range dirs {
 		stopProcessesIn(d, false)
 	}
 }
@@ -110,8 +112,9 @@ func stopCutRound(ctx context.Context, dir string) error {
 	if dir == "" {
 		return nil
 	}
-	for _, d := range []string{dir, subtreesDir(dir)} {
-		stopComposeIn(ctx, d)
+	dirs := []string{dir, subtreesDir(dir)}
+	stopComposeIn(ctx, dirs...)
+	for _, d := range dirs {
 		if left := stopProcessesIn(d, true); len(left) > 0 {
 			return fmt.Errorf("processes of the round that was cut still run in its worktree and could not be stopped: %v", left)
 		}
@@ -119,7 +122,9 @@ func stopCutRound(ctx context.Context, dir string) error {
 	return nil
 }
 
-func stopComposeIn(ctx context.Context, dir string) {
+// stopComposeIn takes down the Compose projects started from any of the folders, asking Docker once for all of them: it is
+// asked each time a round or a review ends.
+func stopComposeIn(ctx context.Context, dirs ...string) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	if out, err := exec.CommandContext(ctx, "docker", "compose", "ls", "--all", "--format", "json").Output(); err == nil {
@@ -129,7 +134,7 @@ func stopComposeIn(ctx context.Context, dir string) {
 		}
 		if json.Unmarshal(out, &projects) == nil {
 			for _, p := range projects {
-				if strings.Contains(p.ConfigFiles, dir+"/") {
+				if slices.ContainsFunc(dirs, func(dir string) bool { return strings.Contains(p.ConfigFiles, dir+"/") }) {
 					_ = exec.CommandContext(ctx, "docker", "compose", "-p", p.Name, "down", "--volumes", "--remove-orphans").Run()
 				}
 			}
