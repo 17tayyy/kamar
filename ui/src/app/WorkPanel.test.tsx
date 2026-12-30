@@ -391,7 +391,7 @@ test("a round says whose Claude Code settings its agents loaded, and warns when 
   answers["/work/w3"] = { task: { ...works.w3.task, rounds: [{ ...round, harness }] } };
   await open("/?work=w3");
   await click($('[data-work-tab="rounds"]'));
-  const warned = " · settings, skills and plugins of the tasks' account, not of your sessions";
+  const warned = " · settings, skills and plugins of the account the work runs with, not of your sessions";
   expect(panel()!.querySelector("[data-harness] summary")!.textContent).toBe("What its agents worked with · agent opus, reviewer opus" + warned);
   const [agent, reviewer] = [...panel()!.querySelectorAll("[data-harness] li")].map((li) => li.textContent);
   expect(agent).toContain(" · your Claude Code settings: ~/.claude-agents" + warned);
