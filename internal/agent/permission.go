@@ -56,12 +56,12 @@ func (s Spec) answer(line []byte) []byte {
 // the run. One that is not here, such as a new one of Claude Code's, stays closed until kamar knows what it does.
 var opened = []string{"NotebookEdit", "Workflow", "EnterPlanMode", "ExitPlanMode", "ExitWorktree", "LSP",
 	"TaskCreate", "TaskGet", "TaskList", "TaskOutput", "TaskStop", "TaskUpdate", "CronList", "CronDelete",
-	"ListAgents", "McpTaskCheck", "ReportFindings", "ListMcpResourcesTool", "ReadMcpResourceTool"}
+	"ListAgents", "McpTaskCheck", "ReportFindings", "ListMcpResourcesTool", "ReadMcpResourceTool", "ReadMcpResourceDirTool"}
 
 // settled are the tools kamar knows that Claude Code does not ask for, or whose uses the run's rules settle.
 var settled = []string{"Agent", "Task", "Bash", "BashOutput", "KillShell", "PowerShell", "Monitor", "Read", "Edit", "Write",
 	"Glob", "Grep", "Skill", "ToolSearch", "WebSearch", "WebFetch", "TodoWrite", "SendMessage", "WaitForMcpServers",
-	"AskUserQuestion", "StructuredOutput"}
+	"AskUserQuestion", "StructuredOutput", "SubagentHandback"}
 
 // OnlyKnownTools is the settings of a run with a hook that denies the tools of Claude Code's that kamar does not know:
 // with DefaultTools a new one comes by itself, and Claude Code does not ask for all those that take something out or

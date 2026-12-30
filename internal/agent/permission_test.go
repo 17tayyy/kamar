@@ -164,6 +164,7 @@ func TestAllowRestOpensOnlyTheToolsKamarKnows(t *testing.T) {
 		{"a workflow", "Workflow", map[string]any{"script": "x"}, "allow"},
 		{"a file of the worktree", "LSP", map[string]any{"filePath": in("a/b.go")}, "allow"},
 		{"the worktree", "LSP", map[string]any{"filePath": dir}, "allow"},
+		{"what an MCP server given to the run has", "ReadMcpResourceDirTool", map[string]any{"server": "docs", "uri": "docs://guides/"}, "allow"},
 		{"publishing a plugin", "PublishPlugin", map[string]any{"name": "x"}, "deny"},
 		{"saving a plugin", "SavePlugin", map[string]any{"name": "x"}, "deny"},
 		{"a remote agent", "RemoteTrigger", map[string]any{"action": "run"}, "deny"},
@@ -250,7 +251,7 @@ func TestOnlyTheToolsKamarKnowsRun(t *testing.T) {
 	if !ok || !closed {
 		t.Fatalf("the matcher is %q", pre[1].Matcher)
 	}
-	for _, tool := range []string{"Bash", "Read", "Edit", "Write", "Agent", "Skill", "WebFetch", "ToolSearch", "NotebookEdit", "StructuredOutput"} {
+	for _, tool := range []string{"Bash", "Read", "Edit", "Write", "Agent", "Skill", "WebFetch", "ToolSearch", "NotebookEdit", "StructuredOutput", "SubagentHandback", "ReadMcpResourceDirTool"} {
 		if !slices.Contains(known, tool) {
 			t.Errorf("%s is closed", tool)
 		}
