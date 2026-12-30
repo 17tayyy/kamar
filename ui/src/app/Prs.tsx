@@ -178,7 +178,7 @@ function Row({ row: r, group, frame, open }: { row: PrRow; group: PrGroup; frame
 
 function Header({ icon: Icon, color, title, n, note, children }: { icon?: LucideIcon; color?: string; title: string; n?: number; note?: string; children?: ReactNode }) {
   return (
-    <h2 className="sticky top-0 z-10 flex h-8.5 items-center gap-2 border-app-line border-b bg-app-soft px-4.5 font-semibold phone:h-9.5 phone:px-4 phone:text-app-touch">
+    <h2 className="sticky top-0 z-10 flex h-8.5 items-center gap-2.5 border-app-line border-b bg-app-soft px-4.5 font-semibold phone:h-9.5 phone:px-4 phone:text-app-touch">
       {Icon && <Icon aria-hidden="true" className={cn("size-3.5 shrink-0", color)} />}
       <span className="truncate">{title}</span>
       {!!n && <span className="font-normal text-app-mut text-app-sm tabular-nums">{n}</span>}

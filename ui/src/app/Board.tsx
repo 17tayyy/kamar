@@ -314,7 +314,7 @@ function Listed({ board, setting }: Whole) {
                 <button
                   aria-expanded={open}
                   className={cn(
-                    "group flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 ps-4.5 text-start font-semibold phone:ps-4",
+                    "group flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2.5 ps-4.5 text-start font-semibold phone:ps-4",
                     focus,
                     "focus-visible:-outline-offset-2",
                   )}
@@ -322,9 +322,6 @@ function Listed({ board, setting }: Whole) {
                   type="button"
                 >
                   <ChevronDown aria-hidden="true" className={cn("size-3.5 shrink-0 text-app-mut group-aria-[expanded=false]:-rotate-90", glide)} />
-                  <span aria-hidden="true">
-                    <StateIcon standing={headed[group]} />
-                  </span>
                   {nameOf(group)}
                   <span className="font-normal text-app-mut text-app-sm tabular-nums">{cards.length}</span>
                 </button>
@@ -333,7 +330,7 @@ function Listed({ board, setting }: Whole) {
             </div>
             <div className={cn("grid", open ? "grid-rows-[1fr]" : "grid-rows-[0fr]", glide)} data-fold={open ? "open" : "shut"} inert={!open}>
               <div className="min-h-0 overflow-hidden">
-                {!cards.length && <p className="border-app-line border-b px-4.5 py-2 text-app-mut phone:px-4 phone:py-3">{t(`board.none.${group}`)}</p>}
+                {!cards.length && <p className="border-app-line border-b py-2 ps-10.5 pe-4.5 text-app-mut phone:py-3 phone:ps-10 phone:pe-4">{t(`board.none.${group}`)}</p>}
                 {drawn.map((p) => (
                   <BoardRow key={keyOf(p)} placed={p} setting={{ ...setting, first: setting.next.includes(p.card) }} />
                 ))}

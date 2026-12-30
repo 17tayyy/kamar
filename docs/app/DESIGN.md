@@ -283,7 +283,9 @@ plan is `timer`.
 - On a phone a row has its title in up to two lines, with when beside it, and what it is about or does under it, with its
   reference and its project.
 - The heading of a group stays at the top while its rows go by, and folds it with a press, which each device keeps. An empty
-  one says so in a line.
+  one says so in a line. Before its name it has only the arrow, which goes in the column of the states of its rows, and the
+  name goes in that of their titles, as does the line of an empty one. The pull requests and the folders of the brain line up
+  with their rows in the same way.
 - A title keeps two fifths of its row at least, whatever goes with it: what does not fit beside it leaves whole, from the first.
 - The narrower the list, the less a row says: up to 1300 px, not its rounds; up to 900 px, neither its computer, its second label
   nor what it goes behind; up to 760 px, neither its steps nor its labels; and up to 600 px, as with a panel open on a small
