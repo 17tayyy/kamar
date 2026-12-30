@@ -38,7 +38,7 @@ func TestAKamarThatTakesOverKnowsTheUsersFolderFromTheTasks(t *testing.T) {
 			if c.saved != "" {
 				write(t, kept, `{"folder":null,"tasks":"`+c.saved+`"}`)
 			}
-			if err := account.TookOver(kept, c.named); err != nil {
+			if err := account.KeepUserFolder(true, kept, c.named); err != nil {
 				t.Fatal(err)
 			}
 			// The tasks move on, and the user's folder stays the one it was.
@@ -60,10 +60,39 @@ func TestAKamarThatTakesOverGoesByTheUsersFolderItIsTold(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", mine)
 	t.Setenv("KAMAR_USER_CLAUDE_CONFIG_DIR", mine)
 	write(t, filepath.Join(home, ".claude.json"), "{}")
-	if err := account.TookOver("", "~/.claude-mine"); err != nil {
+	if err := account.KeepUserFolder(true, "", "~/.claude-mine"); err != nil {
 		t.Fatal(err)
 	}
 	if got := proc.UserClaudeConfig(); got != mine {
 		t.Errorf("the user's folder is %s, not %s", got, mine)
+	}
+}
+
+// The user may work with the very folder their tasks have: a kamar that starts, and was not just updated, takes the one
+// it starts with as theirs, and the kamar it updates itself to goes by what this one kept.
+func TestAKamarThatStartsTakesItsFolderAsTheUsersThoughTheTasksHaveTheSame(t *testing.T) {
+	home := t.TempDir()
+	work := filepath.Join(home, ".claude-work")
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", work)
+	t.Setenv("KAMAR_USER_CLAUDE_CONFIG_DIR", "")
+	os.Unsetenv("KAMAR_USER_CLAUDE_CONFIG_DIR")
+	write(t, filepath.Join(home, ".claude.json"), "{}")
+	write(t, filepath.Join(home, ".claude", "settings.json"), "{}")
+	kept := filepath.Join(t.TempDir(), "chat-folder.json")
+	write(t, kept, `{"folder":null,"tasks":"~/.claude-work"}`)
+	for _, updated := range []bool{false, true} {
+		if err := account.KeepUserFolder(updated, kept, "~/.claude-work"); err != nil {
+			t.Fatal(err)
+		}
+		if got := proc.UserClaudeConfig(); got != work {
+			t.Errorf("just updated: %v; the user's folder is %s, not %s", updated, got, work)
+		}
+	}
+	if _, err := account.UseForTasks(filepath.Join(home, ".claude")); err != nil {
+		t.Fatal(err)
+	}
+	if got := proc.UserClaudeConfig(); got != work {
+		t.Errorf("once the tasks move to ~/.claude, the user's folder is %s, not %s", got, work)
 	}
 }

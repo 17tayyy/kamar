@@ -210,7 +210,7 @@ func newServeCmd() *cobra.Command {
 				return nil
 			}
 			apps.Accounts = accounts
-			if err := apps.TookOver(); err != nil {
+			if err := apps.KeepUserFolder(up.JustUpdated()); err != nil {
 				say("telling your own Claude Code folder from the one of the tasks: " + err.Error())
 			}
 			apps.SettleOwnTasks()

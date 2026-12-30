@@ -278,6 +278,7 @@ func newWorkerCmd() *cobra.Command {
 			if said := endedBadly(); said != "" {
 				say(said)
 			}
+			updated := tookOver()
 			if locked {
 				dropWorkerState()
 			}
@@ -293,7 +294,7 @@ func newWorkerCmd() *cobra.Command {
 				return err
 			}
 			kept := filepath.Join(data, "chat-folder.json")
-			if err := account.TookOver(kept, wc.ClaudeConfig); err != nil {
+			if err := account.KeepUserFolder(updated, kept, wc.ClaudeConfig); err != nil {
 				return err
 			}
 			var claudeConfig string

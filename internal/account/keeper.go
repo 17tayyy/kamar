@@ -136,9 +136,13 @@ func readSettled(kept string) (settled, bool) {
 	return was, true
 }
 
-// TookOver is told, as kamar starts and before it moves its tasks to any account, the folders its settings name for
-// them, as the user writes them, and the file Keeper.Kept says, if any: see proc.TookOverClaudeConfig.
-func TookOver(kept string, named ...string) error {
+// KeepUserFolder keeps, as kamar starts and before it moves its tasks to any account, which folder of Claude Code is the
+// user's own. updated says kamar was just updated, and so may take over from one that did not keep it: then the folders
+// its settings name for the tasks, as the user writes them, and the file Keeper.Kept says, if any, tell the two apart.
+func KeepUserFolder(updated bool, kept string, named ...string) error {
+	if !updated {
+		return proc.KeepUserClaudeConfig()
+	}
 	if was, ok := readSettled(kept); ok && was.Tasks != nil {
 		named = append(named, *was.Tasks)
 	}

@@ -177,8 +177,8 @@ agents:
   done
   ```
 
-  Your folder is the `CLAUDE_CONFIG_DIR` kamar starts with, unless that is the one the tasks are given and you use
-  Claude Code in `~/.claude` too, or else `~/.claude`. If a round names the wrong one just after an update, restart
+  Your folder is the `CLAUDE_CONFIG_DIR` kamar starts with, or else `~/.claude`. Only as it updates itself from a
+  version that did not keep which one was yours it has to guess: if a round names the wrong one just after, restart
   kamar.
 - `user_mcp` takes the servers `claude mcp add --scope user` keeps, one by one, since a task reads text that
   others wrote: those of your own sessions, whatever account the tasks run with, or else those of that account. One

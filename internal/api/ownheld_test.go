@@ -204,31 +204,39 @@ func TestThePlanOfAComputerIsThatOfItsOwnAccount(t *testing.T) {
 	}
 }
 
-// With the account with the most room chosen, the server's folder before an update is the one it said it ran its tasks with.
-func TestTheServerKnowsTheUsersFolderAfterAnUpdateWithTheMostRoomChosen(t *testing.T) {
-	k := setup(t)
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude-work"))
-	t.Setenv("KAMAR_USER_CLAUDE_CONFIG_DIR", "")
-	os.Unsetenv("KAMAR_USER_CLAUDE_CONFIG_DIR")
-	if err := os.WriteFile(filepath.Join(home, ".claude.json"), []byte("{}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	k.serverTells("~/.claude-work", signedIn("~/.claude-work", "work@example.com", used(0.2, 48*time.Hour)))
-	if err := k.s.TookOver(); err != nil {
-		t.Fatal(err)
-	}
-	if got := proc.UserClaudeConfig(); got != filepath.Join(home, ".claude-work") {
-		t.Errorf("with no account chosen for the tasks, the user's folder is %s, not the one kamar started with", got)
-	}
-	if err := k.s.Config.Update(func(c *config.Config) error { c.ClaudeConfig = account.MostRoom; return nil }); err != nil {
-		t.Fatal(err)
-	}
-	if err := k.s.TookOver(); err != nil {
-		t.Fatal(err)
-	}
-	if got := proc.UserClaudeConfig(); got != filepath.Join(home, ".claude") {
-		t.Errorf("the user's folder is %s, not ~/.claude", got)
+// With the account with the most room chosen, the folder the server had its tasks in is the one it said it ran them with:
+// just updated, it takes that one as theirs, and not the user's; started anew, the one it starts with is the user's.
+func TestTheServerTellsTheUsersFolderFromTheTasksOnlyAsItWasUpdated(t *testing.T) {
+	for _, c := range []struct {
+		name, chosen string
+		updated      bool
+		want         string
+	}{
+		{"just updated, with the most room chosen", account.MostRoom, true, ".claude"},
+		{"just updated, with none chosen", "", true, ".claude-work"},
+		{"started anew, with the most room chosen", account.MostRoom, false, ".claude-work"},
+		{"started anew, with that one chosen", "~/.claude-work", false, ".claude-work"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			k := setup(t)
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude-work"))
+			t.Setenv("KAMAR_USER_CLAUDE_CONFIG_DIR", "")
+			os.Unsetenv("KAMAR_USER_CLAUDE_CONFIG_DIR")
+			if err := os.WriteFile(filepath.Join(home, ".claude.json"), []byte("{}"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			k.serverTells("~/.claude-work", signedIn("~/.claude-work", "work@example.com", used(0.2, 48*time.Hour)))
+			if err := k.s.Config.Update(func(cfg *config.Config) error { cfg.ClaudeConfig = c.chosen; return nil }); err != nil {
+				t.Fatal(err)
+			}
+			if err := k.s.KeepUserFolder(c.updated); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := proc.UserClaudeConfig(), filepath.Join(home, c.want); got != want {
+				t.Errorf("the user's folder is %s, not %s", got, want)
+			}
+		})
 	}
 }
