@@ -89,9 +89,11 @@ what is in scope. What an agent finds by reading the code, such as which files t
 
 Decide at the start: before you add a task, find the decisions of product and design its agent would otherwise take
 alone (how something behaves, what it says, how it looks) and ask the user each one, as one question with 2 to 4
-options, the recommended one first. Put what they answer in the task's **Decided** section, which its agent follows,
-so the work comes out as they want at once and nothing about it waits for them later. Technical choices stay the
-agent's.
+options, the recommended one first. Unless the task is small or a report, have another agent read the draft to find
+them, with the words that step 2 of the skill `kamar:define-issue` gives it, and correct the draft and sort what it
+found as that step says: what a task gets wrong, its agent builds and its reviewer lets through. Put what they answer
+in the task's **Decided** section, which its agent follows, so the work comes out as they want at once and nothing
+about it waits for them later. Technical choices stay the agent's.
 
 When the user wants to choose what to do, list the open issues without a task, weigh which are ready and worth it,
 and propose a few, each with a line on why and what is still open in it. Kamar runs as many at once as the computer

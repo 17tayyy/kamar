@@ -199,6 +199,8 @@ Kamar's plugin for Claude Code (`kamar plugin install`) gives every session the 
 tasks, the pull requests and their briefs, the releases, and work to queue, answer, stop or publish, through
 `kamar mcp`, which on a computer connected with `kamar worker connect` reaches your kamar server. Its
 `strange` skill delegates the way kamar's agents need: ready tasks only, shown to you before they are queued.
+Unless a task is small, another agent reads it first against the code, and you are asked then what the task's own
+agent would have had to decide alone.
 It also keeps Claude Code's memory in the brain. Without the plugin,
 `claude mcp add --scope user kamar -- kamar mcp` adds the tools.
 
