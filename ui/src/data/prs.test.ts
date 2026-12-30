@@ -70,7 +70,9 @@ test("a pull request that merges leaves with its decisions, and what its task as
   }
 });
 
-test("a question answered leaves one thing less when its pull request goes in on its own", () => {
-  const count = (w: BoardWait) => (answeredOne(w)("/frame", { waiting: 4 }) as FrameData).waiting;
-  expect([asks, auto(asks)].map(count)).toEqual([4, 3]);
+test("a question answered leaves one thing less, unless its pull request waits then", () => {
+  const count = (w: BoardWait, ends?: boolean) => (answeredOne(w, ends)("/frame", { waiting: 4 }) as FrameData).waiting;
+  // Its agent goes on, and there is nothing to review until it ends.
+  expect([asks, auto(asks), { ...asks, decisions: decided.decisions }].map((w) => count(w))).toEqual([3, 3, 4]);
+  expect([asks, auto(asks)].map((w) => count(w, true))).toEqual([4, 3]);
 });

@@ -224,6 +224,11 @@ plan is `timer`.
 - It is what kamar opens with, at `/`, and has all that waits for the user, whatever its kind and the day it is from: what a
   work asks, a key it lacks, a pull request to merge, a proposal, a work scheduled to ask first and what did not work out.
   The latest goes first. Nothing else in the app keeps that number.
+- A pull request is there once its task ends. While that runs, stops or waits in the queue there is nothing to review yet: it
+  is in Running on the board, and with those kamar goes on with on the page of the pull requests. The same goes for one
+  whose task goes on again, such as with the changes the user asked for: it leaves, and comes back once that ends.
+- What such a pull request has to decide does wait, as its agent hears it while it works: as a question, "1 decision of PR
+  214", and never as one ready to merge.
 - A row has two lines: the project with the state on its corner, what is asked or the title, and under it what goes with it,
   such as the work of the question, how the pull request stands, "PR 214 · ready to merge", or why it did not work out.
   Never the same thing twice.
