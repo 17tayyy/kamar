@@ -38,7 +38,7 @@ export function Choices({ label, children }: { label: string; children: ReactNod
   const id = useId();
   return (
     <>
-      <h3 className="mt-5.5 mb-2 font-semibold text-app-sm phone:mt-6 phone:text-app-touch" id={id}>
+      <h3 className="mt-5.5 mb-2 font-semibold text-app-sm phone:mt-6" id={id}>
         {label}
       </h3>
       <div aria-labelledby={id} className="flex flex-wrap gap-1.5" role="group">
@@ -129,7 +129,7 @@ export function Idea({ noting, onClose, projects, phone, over }: Props) {
       className={cn(
         "min-w-0 flex-1 cursor-pointer truncate rounded-app-row px-3 font-medium disabled:cursor-default disabled:opacity-42",
         what === noting ? "order-first bg-app-primary text-app-primary-fg hover:opacity-88" : "border border-app-line bg-app-card hover:bg-app-hov",
-        phone ? "h-app-touch text-app-touch" : "h-8",
+        phone ? "h-app-touch text-app" : "h-8",
         focus,
       )}
       data-note={what}
@@ -148,18 +148,18 @@ export function Idea({ noting, onClose, projects, phone, over }: Props) {
         aside(phone, false),
         "text-app",
         over && !phone && "absolute inset-y-0 end-0 z-30 shadow-app-pop",
-        dropping && "outline outline-app-on -outline-offset-2",
+        dropping && "outline outline-app-blue -outline-offset-2",
       )}
       data-panel="idea"
       {...takes}
     >
-      <header className={cn("flex shrink-0 items-center", phone ? "h-app-top-phone px-1" : "h-app-top gap-0.5 ps-5 pe-2.5")}>
+      <header className={cn("flex shrink-0 items-center", phone ? "h-app-top px-1" : "h-app-top gap-0.5 ps-5 pe-2.5")}>
         {phone && (
           <button aria-label={t("common.back")} className={cn(touchButton, focus)} onClick={onClose} type="button">
             <ChevronLeft />
           </button>
         )}
-        <h2 className="min-w-0 flex-1 truncate font-medium text-app-mut phone:text-sm">{title}</h2>
+        <h2 className="min-w-0 flex-1 truncate font-medium text-app-mut">{title}</h2>
         {!phone && (
           <button aria-label={t("common.close")} className={cn(iconButton, focus)} onClick={onClose} title={t("common.close") + "  Esc"} type="button">
             <X />
@@ -171,7 +171,7 @@ export function Idea({ noting, onClose, projects, phone, over }: Props) {
           aria-label={title}
           className={cn(
             "mb-2.5 block w-full resize-none rounded-app-row border border-app-line bg-app-card px-2.75 py-2 outline-none placeholder:text-app-mut focus:border-app-mut",
-            phone && "text-base",
+            phone && "text-app-lg",
           )}
           onChange={(e) => setDraft(ideaText, e.target.value)}
           onKeyDown={(e) => {
@@ -200,7 +200,7 @@ export function Idea({ noting, onClose, projects, phone, over }: Props) {
             </Choice>
             {own.map((p) => (
               <Choice key={p.name} on={p === project} onClick={() => setDraft(ideaProject, p.name)} phone={phone}>
-                <ProjectMark at={projects.indexOf(p)} name={p.name} />
+                <ProjectMark name={p.name} />
                 <span className="truncate">{p.name}</span>
               </Choice>
             ))}

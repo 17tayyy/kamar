@@ -109,7 +109,7 @@ function useLog(id: string, running: boolean): LogStep[] | undefined {
 }
 
 // column has the margins of the panel it is in, for what it says to be in line with the rest.
-const column = "mx-auto w-full max-w-198 px-5 phone:px-4 [[data-wide]_&]:px-9 " + splitText;
+const column = "mx-auto w-full max-w-app-text px-5 phone:px-4 [[data-wide]_&]:px-8 " + splitText;
 const quietButton = "flex min-h-7 cursor-pointer items-center rounded-app-badge text-app-mut text-app-sm hover:bg-app-hov hover:text-app-fg phone:min-h-app-touch";
 
 // TaskSession is what the agents of a task did and said, round by round, and the box to talk to its agent: while it
@@ -169,7 +169,7 @@ export default function TaskSession({ task, quiet }: { task: TaskView; quiet?: b
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col text-app text-app-fg phone:text-[length:inherit]">
+    <div className="flex min-h-0 flex-1 flex-col text-app text-app-fg">
       <div
         className="min-h-0 flex-1 overflow-y-auto"
         onScroll={(e) => {
@@ -317,7 +317,7 @@ const icons: Record<ToolKind, LucideIcon> = {
   other: Wrench,
 };
 
-const output = "max-h-96 overflow-auto rounded-app-row bg-app-soft px-3 py-2 font-mono text-app-fg2 text-app-xs leading-normal whitespace-pre-wrap wrap-anywhere";
+const output = "max-h-96 overflow-auto rounded-app-row bg-app-soft px-3 py-2 font-mono text-app-fg2 text-app-sm leading-normal whitespace-pre-wrap wrap-anywhere";
 
 // Tool is a call to a tool, folded to its name and what it is about, open to its input and its result.
 function Tool({ call, running, seconds = 0 }: { call: Extract<Part, { type: "tool-call" }>; running: boolean; seconds?: number }) {
@@ -454,7 +454,7 @@ function Said({ who, text }: { who: string; text: string }) {
   );
 }
 
-const box = "rounded-app-card border border-app-line bg-app-card shadow-app";
+const box = "rounded-app-main border border-app-line bg-app-card shadow-app";
 
 function Checks({ gates }: { gates: NonNullable<Round["gates"]> }) {
   return (
@@ -506,7 +506,7 @@ function Verdict({ review: r }: { review: NonNullable<Round["review"]> }) {
               <span className={severityChip(f.severity)}>{severitySays(f.severity)}</span>
               <div className="min-w-0 flex-1 wrap-anywhere text-app-fg2">
                 {f.problem}
-                {f.file && <p className="mt-0.5 break-all font-mono text-app-mut text-app-xs">{f.file + (f.line ? ":" + f.line : "")}</p>}
+                {f.file && <p className="mt-0.5 break-all font-mono text-app-mut text-app-sm">{f.file + (f.line ? ":" + f.line : "")}</p>}
                 {f.unconfirmed && <p className="text-app-mut text-app-sm">{unconfirmed(f)}</p>}
               </div>
             </li>

@@ -1,5 +1,4 @@
 import { CircleCheck } from "lucide-react";
-import type { FrameData } from "~/data/frame";
 import { changeOf, figureOf, goals, steps, type Figure, type Measure, type Performance, type Week } from "~/data/performance";
 import { t, tn } from "~/i18n";
 import { projectKey, store } from "~/lib/stored";
@@ -15,7 +14,7 @@ import { ProjectMark } from "./ProjectMark";
 
 export const card = cn(box, "flex min-w-0 flex-col px-4 pt-3.5 pb-4 phone:px-3.5");
 const small = "min-w-0 font-medium text-app-fg2 text-app-sm";
-export const cardTitle = small + " phone:text-app-touch";
+export const cardTitle = small + "";
 
 // runsOf are the weeks with something, by their place, broken where one has nothing.
 function runsOf(figures: Figure[]) {
@@ -78,7 +77,7 @@ function Curve({ data, m, large }: { data: Performance; m: Measure; large?: bool
         ))}
       </svg>
       {large && goal !== undefined && (
-        <span aria-hidden="true" className="absolute start-0 text-2xs text-app-mut" style={{ top: `calc(${y(goal)}% - 17px)` }}>
+        <span aria-hidden="true" className="absolute start-0 text-app-sm text-app-mut" style={{ top: `calc(${y(goal)}% - 17px)` }}>
           {goalText(m)}
         </span>
       )}
@@ -158,7 +157,7 @@ export function Tile({ data, now, m, large }: { data: Performance; now: Week; m:
   const was = figureOf(data.before, m);
   const off = m === "alone" && !!data.alone_off;
   const { stretch, stretch_seconds: most = 0 } = now.lead;
-  const line = "text-app-mut text-app-xs tabular-nums";
+  const line = "text-app-mut text-app-sm tabular-nums";
   const beside = usePhone() && large;
   const change = <Change data={data} large={large && !beside} m={m} now={now} />;
   const chosen = data.weeks.findIndex((w) => w.week === data.week);
@@ -169,14 +168,11 @@ export function Tile({ data, now, m, large }: { data: Performance; now: Week; m:
         {!beside && change}
       </div>
       <p className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
-        <span
-          className={cn("whitespace-nowrap font-semibold tabular-nums leading-[1.2] tracking-[-0.03em]", large ? "text-[44px] phone:text-[38px]" : "text-[26px] phone:text-[24px]")}
-          data-value=""
-        >
+        <span className={cn("whitespace-nowrap font-semibold tabular-nums", large ? "text-app-2xl" : "text-app-xl")} data-value="">
           {off ? t("perf.off") : said(m, f)}
         </span>
         {!off && f.value !== undefined && !f.small && goals[m] !== undefined && (
-          <span className={cn("flex items-center gap-1 whitespace-nowrap font-medium text-app-xs", f.met ? "text-app-green" : "text-app-mut")} data-met={f.met}>
+          <span className={cn("flex items-center gap-1 whitespace-nowrap font-medium text-app-sm", f.met ? "text-app-green" : "text-app-mut")} data-met={f.met}>
             {f.met && <CircleCheck aria-hidden="true" className="size-3.5" />}
             {f.met ? t("perf.met") : goalText(m)}
           </span>
@@ -208,7 +204,7 @@ export function Tile({ data, now, m, large }: { data: Performance; now: Week; m:
           {data.weeks.map((w, i) => (
             <span
               className={cn(
-                "flex-1 whitespace-nowrap text-center text-2xs tabular-nums",
+                "flex-1 whitespace-nowrap text-center text-app-sm tabular-nums",
                 w.week === data.week ? "font-semibold text-app-fg" : "text-app-mut",
                 // Where they would touch, every other one, always with that of the chosen week.
                 (i - chosen) % 2 !== 0 && "@max-[350px]:invisible",
@@ -234,7 +230,7 @@ export function Steps({ data }: { data: Performance }) {
       <div className="flex flex-wrap items-baseline gap-x-2">
         <h3 className={cardTitle}>{t("perf.steps")}</h3>
         {took && (
-          <span className="text-app-mut text-app-xs" data-steps-of="">
+          <span className="text-app-mut text-app-sm" data-steps-of="">
             {tn("perf.steps.of", took.works)}
           </span>
         )}
@@ -245,7 +241,7 @@ export function Steps({ data }: { data: Performance }) {
             <li className="flex min-w-0 flex-1 flex-col tabular-nums @max-[600px]:min-h-7 @max-[600px]:flex-row @max-[600px]:items-center @max-[600px]:gap-3" data-step={s} key={s}>
               <span className="truncate text-app-mut text-app-sm @max-[600px]:w-20 @max-[600px]:shrink-0 @max-[600px]:text-app-fg">{t(`perf.step.${s}`)}</span>
               <span
-                className="whitespace-nowrap font-semibold text-[19px] tracking-[-0.02em] @max-[600px]:order-last @max-[600px]:min-w-18 @max-[600px]:text-end @max-[600px]:text-app @max-[600px]:tracking-normal"
+                className="whitespace-nowrap font-semibold text-app-xl tracking-[-0.02em] @max-[600px]:order-last @max-[600px]:min-w-18 @max-[600px]:text-end @max-[600px]:text-app @max-[600px]:tracking-normal"
                 data-minutes=""
               >
                 {minutes(took[s])}
@@ -273,7 +269,7 @@ export function Steps({ data }: { data: Performance }) {
 
 // ProjectCosts is what the works of the week cost by project, or by repository, the most first. One pressed is chosen. Each
 // line is of its place and not of its project: moved to another, its bar would draw itself again instead of gliding.
-export function ProjectCosts({ data, frame }: { data: Performance; frame: FrameData }) {
+export function ProjectCosts({ data }: { data: Performance }) {
   const rows = data.rows.filter((r) => r.cost_usd).sort((x, y) => Number(!!x.gone) - Number(!!y.gone) || y.cost_usd! - x.cost_usd!);
   if (!data.by || !rows.length) return null;
   const most = Math.max(...rows.map((r) => r.cost_usd!));
@@ -283,12 +279,11 @@ export function ProjectCosts({ data, frame }: { data: Performance; frame: FrameD
       <ul className="mt-2 grid grid-cols-[minmax(0,auto)_minmax(30%,1fr)_auto] gap-x-3">
         {rows.map((r, place) => {
           const name = r.gone ? t("perf.gone") : data.by === "repo" ? shortRepo(r.name!) : r.name!;
-          const at = frame.projects.findIndex((p) => p.name === r.name);
           const chosen = !!data.repo && r.name === data.repo;
           const shown = (
             <>
               <span className="flex min-w-0 items-center gap-2">
-                {data.by === "project" && !r.gone && <ProjectMark at={Math.max(0, at)} name={name} />}
+                {data.by === "project" && !r.gone && <ProjectMark name={name} />}
                 <span className="min-w-0 truncate" title={name}>
                   {name}
                 </span>

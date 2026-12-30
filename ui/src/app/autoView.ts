@@ -93,8 +93,8 @@ export const barColor: Record<Bar, string> = {
   good: "bg-app-chart-green",
   // Darker than app-track, which is not seen over a row that is open.
   nothing: "bg-app-mut/40",
-  flaky: "bg-app-on",
-  going: "bg-app-blue",
+  flaky: "bg-app-on-dim",
+  going: "bg-app-on",
   bad: "bg-app-chart-red",
 };
 

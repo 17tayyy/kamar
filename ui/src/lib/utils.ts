@@ -3,7 +3,7 @@ import { clsx, type ClassValue } from "clsx";
 import { extendTailwindMerge } from "tailwind-merge";
 
 // These are font sizes of this theme, which tailwind-merge would take for colors.
-const sizes = ["text-2xs", "text-app", "text-app-sm", "text-app-xs", "text-app-2xs", "text-app-touch", "text-app-title", "text-app-project"];
+const sizes = ["text-2xs", "text-app-sm", "text-app-md", "text-app", "text-app-lg", "text-app-xl", "text-app-2xl"];
 const merge = extendTailwindMerge({ extend: { classGroups: { "font-size": sizes } } });
 
 export function cn(...inputs: ClassValue[]) {

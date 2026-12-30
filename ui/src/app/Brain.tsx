@@ -24,7 +24,6 @@ import {
   type By,
   type NoteFail,
 } from "~/data/brainPage";
-import type { FrameData } from "~/data/frame";
 import { useKept } from "~/data/kept";
 import { locale, t, tn } from "~/i18n";
 import { projectKey, useStored } from "~/lib/stored";
@@ -42,28 +41,22 @@ import { Older } from "./Older";
 import { ProjectMark } from "./ProjectMark";
 
 export const box = "overflow-hidden rounded-app-card border border-app-line bg-app-card shadow-app";
-export const heading = "mt-7 mb-2.25 flex items-center gap-2 font-semibold text-app phone:text-app-touch";
+export const heading = "mt-7 mb-2.25 flex items-center gap-2 font-semibold text-app";
 const longDay = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
 export const placeName = (of: Pick<BrainRow, "place" | "project">) => of.project ?? t(of.place === "me" ? "knows.me" : "knows.other");
 
 // Whose is the mark of whose a note is: a project, the user or neither.
-export function Whose({ of, frame, named }: { of: Pick<BrainRow, "place" | "project">; frame: FrameData; named?: boolean }) {
+export function Whose({ of, named }: { of: Pick<BrainRow, "place" | "project">; named?: boolean }) {
   const name = placeName(of);
   return (
     <span className="shrink-0" title={named ? undefined : name}>
       {of.place === "me" ? (
-        <span aria-hidden="true" className="grid size-4 place-items-center rounded-app-mark bg-app-gray-soft text-app-fg2">
+        <span aria-hidden="true" className="grid size-4.5 place-items-center rounded-app-mark bg-app-gray-soft text-app-fg2">
           <User className="size-2.75" />
         </span>
       ) : (
-        <ProjectMark
-          at={Math.max(
-            0,
-            frame.projects.findIndex((p) => p.name === of.project),
-          )}
-          name={of.project ?? ""}
-        />
+        <ProjectMark name={of.project ?? ""} />
       )}
       {!named && <span className="sr-only">{name}</span>}
     </span>
@@ -139,7 +132,7 @@ function Kinds({ ask, of, named }: { ask: BrainAsk; of: BrainCard["kinds"]; name
             aria-label={says}
             aria-pressed={on.includes(k)}
             className={cn(
-              "flex h-6.5 min-w-0 cursor-pointer items-center justify-center gap-1.25 rounded-app-badge border border-app-line bg-app-card font-medium text-app-fg2 text-app-xs tabular-nums hover:bg-app-hov phone:h-app-touch phone:text-app-sm",
+              "flex h-6.5 min-w-0 cursor-pointer items-center justify-center gap-1.25 rounded-app-badge border border-app-line bg-app-card font-medium text-app-fg2 text-app-sm tabular-nums hover:bg-app-hov phone:h-app-touch",
               named ? "px-2 aria-[pressed=false]:*:opacity-42" : "flex-1 aria-[pressed=false]:border-transparent aria-[pressed=false]:opacity-42",
               focus,
             )}
@@ -190,7 +183,7 @@ function Item({ note: r, more, why, inside }: { note: Named; more?: ReactNode; w
       <Icon aria-hidden="true" className={cn("size-3.5 shrink-0", why ? "mt-0.5" : "", color)} />
       <span className="sr-only">{t(`knows.${kind}`)}</span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate phone:text-app-touch" data-title="">
+        <span className="block truncate" data-title="">
           {nameOf(r)}
         </span>
         {why}
@@ -201,7 +194,7 @@ function Item({ note: r, more, why, inside }: { note: Named; more?: ReactNode; w
 }
 
 // Row is a note in what a search or a list gives, with whose it is and why it is there.
-function Row({ row: r, frame, data }: { row: BrainRow; frame: FrameData; data?: BrainData }) {
+function Row({ row: r, data }: { row: BrainRow; data?: BrainData }) {
   const why = r.unused && data && (
     <span className="block wrap-anywhere text-app-mut text-app-sm" data-unused={r.unused}>
       {whyUnused(r, data)}
@@ -213,13 +206,13 @@ function Row({ row: r, frame, data }: { row: BrainRow; frame: FrameData; data?: 
       more={
         <>
           {!r.helped && r.used > 0 && (
-            <span className="flex items-center gap-1 text-app-mut text-app-xs tabular-nums" data-used={r.used} title={used}>
+            <span className="flex items-center gap-1 text-app-mut text-app-sm tabular-nums" data-used={r.used} title={used}>
               <Bot aria-hidden="true" className="size-3" />
               <span aria-hidden="true">{r.used}</span>
               <span className="sr-only">{used}</span>
             </span>
           )}
-          <Whose frame={frame} of={r} />
+          <Whose of={r} />
         </>
       }
       note={r}
@@ -253,7 +246,7 @@ function FolderRows({ folder: f }: { folder: Folder }) {
 
 // Folders are the notes by whose they are: the user's own, those of each project and the others, folded until the user
 // unfolds them on this device.
-function Folders({ folders, frame }: { folders: Folder[]; frame: FrameData }) {
+function Folders({ folders }: { folders: Folder[] }) {
   return (
     <div data-folders="">
       {folders.map((f) => (
@@ -261,7 +254,7 @@ function Folders({ folders, frame }: { folders: Folder[]; frame: FrameData }) {
           <button
             aria-expanded={f.open}
             className={cn(
-              "flex h-app-row w-full min-w-0 cursor-pointer items-center gap-2 rounded-app-row px-2 text-start font-medium hover:bg-app-hov phone:h-app-touch phone:text-app-touch",
+              "flex h-app-row w-full min-w-0 cursor-pointer items-center gap-2 rounded-app-row px-2 text-start font-medium hover:bg-app-hov phone:h-app-touch",
               focus,
               "focus-visible:-outline-offset-2",
             )}
@@ -273,9 +266,9 @@ function Folders({ folders, frame }: { folders: Folder[]; frame: FrameData }) {
               aria-hidden="true"
               className={cn("size-3 shrink-0 text-app-mut transition-transform duration-280 ease-app motion-reduce:transition-none", f.open && "rotate-90")}
             />
-            <Whose frame={frame} named of={f.card} />
+            <Whose named of={f.card} />
             <span className="min-w-0 flex-1 truncate">{placeName(f.card)}</span>
-            <span className="shrink-0 font-normal text-app-mut text-app-xs tabular-nums">{f.notes.length}</span>
+            <span className="shrink-0 font-normal text-app-mut text-app-sm tabular-nums">{f.notes.length}</span>
           </button>
           {f.open && (
             <div className={rise}>
@@ -319,7 +312,7 @@ function Fail({ fail: f }: { fail: NoteFail }) {
 }
 
 // Listed are the notes of one of the lists, which says since when it counts.
-function Listed({ by, data, rows, frame }: { by: By; data: BrainData; rows: BrainRow[]; frame: FrameData }) {
+function Listed({ by, data, rows }: { by: By; data: BrainData; rows: BrainRow[] }) {
   return (
     <section data-list={by}>
       <h2 className={cn(heading, "mt-2 mb-0.5 px-2")}>
@@ -333,7 +326,7 @@ function Listed({ by, data, rows, frame }: { by: By; data: BrainData; rows: Brai
         <div>
           {rows.map((r) => (
             <div key={r.path}>
-              <Row data={data} frame={frame} row={r} />
+              <Row data={data} row={r} />
               {r.fails && <Fail fail={r.fails} />}
             </div>
           ))}
@@ -419,16 +412,16 @@ function Where({ ask, cards }: { ask: BrainAsk; cards: BrainCard[] }) {
   );
 }
 
-const Rows = ({ rows, frame }: { rows: BrainRow[]; frame: FrameData }) => (
+const Rows = ({ rows }: { rows: BrainRow[] }) => (
   <div>
     {rows.map((r) => (
-      <Row frame={frame} key={r.path} row={r} />
+      <Row key={r.path} row={r} />
     ))}
   </div>
 );
 
 const Nothing = ({ children, hint }: { children: string; hint?: ReactNode }) => (
-  <div className="mt-7 rounded-app-card border border-app-line2 border-dashed px-4 py-8 text-center text-app-mut" data-empty="" role="status">
+  <div className="mt-7 rounded-app-main border border-app-line2 border-dashed px-4 py-8 text-center text-app-mut" data-empty="" role="status">
     <p>{children}</p>
     {hint && <p className="mt-1 text-app-sm">{hint}</p>}
   </div>
@@ -494,7 +487,7 @@ export function BrainTop() {
 
 // BrainPage is what kamar knows, to go through as a vault: its folders, or what takes their place, and its graph, with
 // the note that is open between them.
-export function BrainPage({ data, frame }: { data: BrainData | BrainVault; frame: FrameData }) {
+export function BrainPage({ data }: { data: BrainData | BrainVault }) {
   const project = useStored(projectKey);
   const phone = usePhone();
   const medium = useMedium();
@@ -543,7 +536,7 @@ export function BrainPage({ data, frame }: { data: BrainData | BrainVault; frame
           {!project && (list || !!ask.about) && !!(vault ?? says)?.cards.length && <Where ask={ask} cards={(vault ?? says)!.cards} />}
           {!!own?.about?.length && (
             <p className="flex items-center gap-2 px-1 text-app-mut text-app-sm" data-own="">
-              <Whose frame={frame} of={own} />
+              <Whose of={own} />
               <span className="min-w-0 truncate">{own.about.join(", ")}</span>
             </p>
           )}
@@ -558,23 +551,23 @@ export function BrainPage({ data, frame }: { data: BrainData | BrainVault; frame
           {none && !listed.past ? (
             <Nothing hint={says?.learns ? t("knows.emptyLearns") : <Learns />}>{t("knows.empty")}</Nothing>
           ) : !list ? (
-            <Folders folders={folders} frame={frame} />
+            <Folders folders={folders} />
           ) : (
             page && (
               <div className={rise} data-list-of={listed.past ? "changes" : (page.by ?? "words")} key={listed.of ? listed.of.split("&")[0] : undefined}>
                 {listed.past ? (
-                  <Past days={listed.past} frame={frame} names={names} today={page.today}>
+                  <Past days={listed.past} names={names} today={page.today}>
                     {!listed.past.length && !listed.more && <Nothing>{t("knows.past.none")}</Nothing>}
                     {listed.more && <Older asks={false} bringing={listed.bringing} load={() => loadMore(page, address, project)} n={listed.past.flatMap((d) => d.rows).length} />}
                   </Past>
                 ) : (
                   <>
                     {page.by ? (
-                      <Listed by={page.by} data={page} frame={frame} rows={found ?? []} />
+                      <Listed by={page.by} data={page} rows={found ?? []} />
                     ) : (
                       !!found?.length && (
                         <div data-found="">
-                          <Rows frame={frame} rows={found} />
+                          <Rows rows={found} />
                         </div>
                       )
                     )}
@@ -585,7 +578,7 @@ export function BrainPage({ data, frame }: { data: BrainData | BrainVault; frame
                         <button
                           aria-expanded={archived.unfolded}
                           className={cn(
-                            "mt-3 mb-1 flex h-app-row w-full cursor-pointer items-center gap-1.5 rounded-app-row px-2 font-semibold hover:bg-app-hov phone:h-app-touch phone:text-app-touch",
+                            "mt-3 mb-1 flex h-app-row w-full cursor-pointer items-center gap-1.5 rounded-app-row px-2 font-semibold hover:bg-app-hov phone:h-app-touch",
                             focus,
                           )}
                           onClick={() => unfoldArchived(listed.of)}
@@ -597,7 +590,7 @@ export function BrainPage({ data, frame }: { data: BrainData | BrainVault; frame
                         </button>
                         {archived.unfolded && (
                           <>
-                            <Rows frame={frame} rows={archived.rows} />
+                            <Rows rows={archived.rows} />
                             {archived.more && <Older asks={false} bringing={archived.bringing} load={() => loadMore(page, address, project, true)} n={archived.rows.length} />}
                           </>
                         )}

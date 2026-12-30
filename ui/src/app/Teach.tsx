@@ -58,13 +58,13 @@ export function Teach({ onClose, projects, phone }: Props) {
   const title = t("knows.teach");
   return (
     <aside aria-label={title} className={cn("flex min-w-0 flex-col bg-app-bg text-app-fg", aside(phone, false), "text-app")} data-panel="teach" onKeyDown={leaveField}>
-      <header className={cn("flex shrink-0 items-center", phone ? "h-app-top-phone px-1" : "h-app-top gap-0.5 ps-5 pe-2.5")}>
+      <header className={cn("flex shrink-0 items-center", phone ? "h-app-top px-1" : "h-app-top gap-0.5 ps-5 pe-2.5")}>
         {phone && (
           <button aria-label={t("common.back")} className={cn(touchButton, focus)} onClick={onClose} type="button">
             <ChevronLeft />
           </button>
         )}
-        <h2 className="min-w-0 flex-1 truncate font-medium text-app-mut phone:text-sm">{title}</h2>
+        <h2 className="min-w-0 flex-1 truncate font-medium text-app-mut">{title}</h2>
         {!phone && (
           <button aria-label={t("common.close")} className={cn(iconButton, focus)} onClick={onClose} title={t("common.close") + "  Esc"} type="button">
             <X />
@@ -72,7 +72,7 @@ export function Teach({ onClose, projects, phone }: Props) {
         )}
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-1.5 pb-2.5 phone:px-4 phone:pb-6.5">
-        <p className="text-app-fg2 leading-[1.55] phone:text-app-touch">{t("knows.teach.how")}</p>
+        <p className="text-app-fg2 leading-[1.55]">{t("knows.teach.how")}</p>
         <textarea
           aria-label={title}
           className={cn(field, "mt-3")}
@@ -104,7 +104,7 @@ export function Teach({ onClose, projects, phone }: Props) {
           </Choice>
           {own.map((p) => (
             <Choice key={p.name} on={p === project} onClick={() => setDraft(teachProject, p.name)} phone={phone}>
-              <ProjectMark at={projects.indexOf(p)} name={p.name} />
+              <ProjectMark name={p.name} />
               <span className="truncate">{p.name}</span>
             </Choice>
           ))}

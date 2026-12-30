@@ -3,7 +3,6 @@ import { useEffect, useRef, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import { modelName } from "~/work/models";
 import { closeMenu, contextMenu } from "~/components/work/ContextMenu";
-import type { FrameData } from "~/data/frame";
 import { idOf, isRow } from "~/data/history";
 import { followed, performanceAddress, viewOf, type AgentName, type AgentRow, type AgentWork, type Did, type DidWhat, type Performance } from "~/data/performance";
 import { t, tn } from "~/i18n";
@@ -13,7 +12,7 @@ import { plain as unmarked } from "~/work/fold";
 import { usd } from "~/work/format";
 import { usePhone } from "~/work/phone";
 import { BoardMenu } from "./BoardMenu";
-import { Mark } from "./History";
+import { Mark } from "./ProjectMark";
 import { box, focus, heading } from "./look";
 import { actionsOfTop, standingOf, unfoldAgent } from "./performanceView";
 import { choiceName } from "./SettingsFields";
@@ -47,11 +46,11 @@ function lineOf({ agent, works, did, cost_usd: cost }: AgentRow): string {
   return [tn("perf.agent.works", works), saysOf(agent, did)].filter(Boolean).join(" · ");
 }
 
-function Latest({ agent, work: w, open, frame }: { agent: AgentName; work: AgentWork; open: boolean; frame: FrameData }) {
+function Latest({ agent, work: w, open }: { agent: AgentName; work: AgentWork; open: boolean }) {
   const phone = usePhone();
   const view = viewOf(useAddress());
   const own = w.brief ? t(`perf.agent.brief.${w.brief}`) : saysOf(agent, w.did);
-  const mark = <Mark frame={frame} name={w.project} />;
+  const mark = <Mark name={w.project} />;
   const standing = standingOf(w);
   return (
     <a
@@ -67,7 +66,7 @@ function Latest({ agent, work: w, open, frame }: { agent: AgentName; work: Agent
     >
       <span className="grid shrink-0 phone:mt-1">{standing && <StateIcon standing={standing} />}</span>
       <span className="flex min-w-0 flex-1 items-center gap-3 @max-[760px]:flex-col @max-[760px]:items-stretch @max-[760px]:gap-0.5">
-        <span className="min-w-0 flex-1 truncate font-medium phone:line-clamp-2 phone:whitespace-normal phone:text-app-touch" data-title="">
+        <span className="min-w-0 flex-1 truncate font-medium phone:line-clamp-2 phone:whitespace-normal" data-title="">
           {unmarked(w.title)}
         </span>
         <span className="flex min-w-0 max-w-[58%] shrink-0 items-center gap-1.5 text-app-mut text-app-sm tabular-nums @max-[760px]:max-w-none" data-own="">
@@ -84,7 +83,7 @@ function Latest({ agent, work: w, open, frame }: { agent: AgentName; work: Agent
 
 const note = "text-app-mut text-app-sm";
 
-function Inside({ row: { agent, works, did, model, effort, latest }, data, frame }: { row: AgentRow; data: Performance; frame: FrameData }) {
+function Inside({ row: { agent, works, did, model, effort, latest }, data }: { row: AgentRow; data: Performance }) {
   const work = useQuery("work");
   const here = followed(data, useAddress()).from === agent;
   const level = effort && choiceName(`agents.${agent}.effort`, effort);
@@ -94,7 +93,7 @@ function Inside({ row: { agent, works, did, model, effort, latest }, data, frame
         {looks[agent].figures.map((what) => (
           <div className="flex min-w-0 flex-col-reverse justify-end" data-figure={what} key={what}>
             <dt className={note}>{t(`perf.agent.figure.${what}`)}</dt>
-            <dd className="font-semibold text-[15px] tabular-nums">{what === "works" ? works : (did[what] ?? 0)}</dd>
+            <dd className="font-semibold text-app tabular-nums">{what === "works" ? works : (did[what] ?? 0)}</dd>
           </div>
         ))}
       </dl>
@@ -116,7 +115,7 @@ function Inside({ row: { agent, works, did, model, effort, latest }, data, frame
         <>
           <h4 className={cn(note, "px-3.5 pt-2.5 pb-1 font-medium phone:px-3.25")}>{t(agent === "briefs" ? "perf.agent.latestPulls" : "perf.agent.latest")}</h4>
           {latest.map((w) => (
-            <Latest agent={agent} frame={frame} key={w.key} open={here && isRow(w, work)} work={w} />
+            <Latest agent={agent} key={w.key} open={here && isRow(w, work)} work={w} />
           ))}
         </>
       ) : (
@@ -137,7 +136,7 @@ function press(e: MouseEvent<HTMLElement>, agent?: AgentName) {
   if (page) page.scrollTop += button.getBoundingClientRect().top - top;
 }
 
-function Row({ row: r, data, frame }: { row: AgentRow; data: Performance; frame: FrameData }) {
+function Row({ row: r, data }: { row: AgentRow; data: Performance }) {
   const open = viewOf(useAddress()).agent === r.agent;
   const Icon = looks[r.agent].icon;
   return (
@@ -145,10 +144,10 @@ function Row({ row: r, data, frame }: { row: AgentRow; data: Performance; frame:
       <div className="flex min-h-9.5 items-center gap-2.25 px-3.5 py-1.75 phone:px-3.25 phone:py-2.75">
         <Icon aria-hidden="true" className="size-3.5 shrink-0 text-app-mut" />
         <div className="min-w-0 flex-1">
-          <h3 className="font-medium phone:text-app-touch" id={`agent-${r.agent}-name`}>
+          <h3 className="font-medium" id={`agent-${r.agent}-name`}>
             {t(`perf.agent.${r.agent}`)}
           </h3>
-          <p className="break-words text-app-mut text-app-xs phone:text-app" data-did="">
+          <p className="break-words text-app-mut text-app-sm" data-did="">
             {lineOf(r)}
           </p>
         </div>
@@ -171,13 +170,13 @@ function Row({ row: r, data, frame }: { row: AgentRow; data: Performance; frame:
           {t(open ? "perf.slow.close" : "perf.agent.see")}
         </button>
       </div>
-      {open && <Inside data={data} frame={frame} row={r} />}
+      {open && <Inside data={data} row={r} />}
     </section>
   );
 }
 
 // Agents is what each of kamar's agents did in the week and what it cost. One that did nothing says so.
-export function Agents({ rows, data, frame }: { rows: AgentRow[]; data: Performance; frame: FrameData }) {
+export function Agents({ rows, data }: { rows: AgentRow[]; data: Performance }) {
   const all = useRef<HTMLElement>(null);
   const { agent } = viewOf(useAddress());
   // An address that opens an agent shows it, as it is under what the page starts with. One unfolded by hand is in sight.
@@ -190,7 +189,7 @@ export function Agents({ rows, data, frame }: { rows: AgentRow[]; data: Performa
       <h2 className={heading}>{t("perf.agents")}</h2>
       <div className={box}>
         {rows.map((r) => (
-          <Row data={data} frame={frame} key={r.agent} row={r} />
+          <Row data={data} key={r.agent} row={r} />
         ))}
       </div>
     </section>

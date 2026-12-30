@@ -226,7 +226,7 @@ const Unfold = ({ name, on, set, ...data }: UnfoldProps) => (
   </button>
 );
 
-const came = "mt-2.5 flex items-start gap-1.75 border-app-line border-t pt-2.5 text-app-sm phone:text-app [&>svg]:mt-0.5 [&>svg]:size-3.5 [&>svg]:shrink-0";
+const came = "mt-2.5 flex items-start gap-1.75 border-app-line border-t pt-2.5 text-app-sm [&>svg]:mt-0.5 [&>svg]:size-3.5 [&>svg]:shrink-0";
 
 // Came is what came of an item once the user decided.
 function Came({ item, retry }: { item: ProposedItem; retry: () => void }) {

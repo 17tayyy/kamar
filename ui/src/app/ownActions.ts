@@ -19,8 +19,7 @@ import { ProjectMark } from "./ProjectMark";
 // ownOf are the projects whose ideas and issues are kept in kamar: those of the others go in Linear.
 export const ownOf = (projects: FrameProject[]) => projects.filter((p) => !p.linear);
 
-export const projectChoices = (projects: FrameProject[], of = projects): Choice[] =>
-  of.map((p) => ({ value: p.name, label: p.name, mark: createElement(ProjectMark, { at: projects.indexOf(p), name: p.name }) }));
+export const projectChoices = (projects: FrameProject[]): Choice[] => projects.map((p) => ({ value: p.name, label: p.name, mark: createElement(ProjectMark, { name: p.name }) }));
 
 export const placeChoices = (computers: FrameData["computers"]): Choice[] =>
   [anyMachine, "server", ...computers.flatMap((c) => c.name || [])].map((value) => ({
@@ -46,7 +45,7 @@ async function whereOf(project: string | undefined, projects: FrameProject[]): P
     toast(t("own.noProjects"), { kind: "error" });
     return undefined;
   }
-  const name = project || (await oneOf(t("own.whichProject"), projectChoices(projects, own)));
+  const name = project || (await oneOf(t("own.whichProject"), projectChoices(own)));
   if (!name) return undefined;
   const repos = projects.find((p) => p.name === name)?.repos ?? [];
   const repo = repos.length ? await oneOf(t("own.whichRepo"), repoChoices(repos)) : undefined;

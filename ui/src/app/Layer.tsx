@@ -23,7 +23,7 @@ export function Layer({ open, onClose, label, phone, narrow, children }: Props) 
             aria-label={label}
             className={cn(
               "pointer-events-auto flex min-w-0 max-w-full animate-app-pop flex-col overflow-hidden border border-app-line bg-app-card text-app text-app-fg shadow-app-pop outline-none motion-reduce:animate-none",
-              phone ? "max-h-[84dvh] w-full rounded-t-app-sheet pb-[env(safe-area-inset-bottom)]" : cn("max-h-[70vh] rounded-app-dialog", narrow ? "w-110" : "w-app-dialog"),
+              phone ? "max-h-[84dvh] w-full rounded-t-app-main pb-[env(safe-area-inset-bottom)]" : cn("max-h-[70vh] rounded-app-main", narrow ? "w-110" : "w-app-dialog"),
             )}
           >
             {children}

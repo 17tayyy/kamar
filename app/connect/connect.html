@@ -8,32 +8,32 @@
   /* The tokens of docs/app/DESIGN.md that this page needs; a test holds them to it. */
   :root {
     color-scheme: light;
-    --app-bg: #fff;
+    --app-bg: #fcfcfd;
     --app-card: #fff;
-    --app-fg: #18181b;
-    --app-mut: #64646d;
-    --app-line: #e6e6e9;
-    --app-soft: #f5f5f6;
-    --app-red: #b91c1c;
-    --app-red-soft: #fdeaea;
-    --app-on: #ee9a34;
-    --app-primary: #18181b;
+    --app-fg: #222226;
+    --app-mut: #606069;
+    --app-line: rgb(20 20 25 / 7.5%);
+    --app-soft: rgb(20 20 25 / 4.5%);
+    --app-red: #a83f2b;
+    --app-red-soft: rgb(176 67 46 / 8%);
+    --app-on: #d9871c;
+    --app-primary: #1d1d21;
     --app-primary-fg: #fff;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       color-scheme: dark;
-      --app-bg: #0e0e0f;
-      --app-card: #161617;
-      --app-fg: #f1f1f3;
-      --app-mut: #9a9aa3;
-      --app-line: #262629;
-      --app-soft: #1c1c1e;
-      --app-red: #f98080;
-      --app-red-soft: #371616;
-      --app-on: #f0a03c;
-      --app-primary: #f4f4f5;
-      --app-primary-fg: #18181b;
+      --app-bg: #18181a;
+      --app-card: #262629;
+      --app-fg: #ececef;
+      --app-mut: #a6a6af;
+      --app-line: rgb(255 255 255 / 7.5%);
+      --app-soft: rgb(255 255 255 / 6%);
+      --app-red: #f2a693;
+      --app-red-soft: rgb(238 149 128 / 11%);
+      --app-on: #e6a144;
+      --app-primary: #ededf0;
+      --app-primary-fg: #1a1a1d;
     }
   }
   @font-face { font-family: "Inter Variable"; font-weight: 100 900; font-display: block; src: url("/inter.woff2") format("woff2-variations"); }
@@ -44,11 +44,11 @@
   }
   main { width: 100%; max-width: 360px; margin: 0 auto; }
   svg { display: block; width: 48px; height: 48px; }
-  h1 { margin: 20px 0 0; font-size: 18px; font-weight: 600; line-height: 1.32; letter-spacing: -.016em; }
+  h1 { margin: 20px 0 0; font-size: 20px; font-weight: 600; line-height: 1.32; letter-spacing: -.016em; }
   p { margin: 6px 0 0; color: var(--app-mut); text-wrap: pretty; }
-  code { padding: 1px 5px; border-radius: 4.5px; background: var(--app-soft); color: var(--app-fg); font: 12px ui-monospace, "Cascadia Code", Consolas, monospace; white-space: nowrap; }
+  code { padding: 1px 5px; border-radius: 5px; background: var(--app-soft); color: var(--app-fg); font: 12px ui-monospace, "Cascadia Code", Consolas, monospace; white-space: nowrap; }
   label { display: block; margin: 24px 0 6px; font-weight: 500; }
-  input, button { width: 100%; height: 32px; border-radius: 7px; font: inherit; }
+  input, button { width: 100%; height: 32px; border-radius: 8px; font: inherit; }
   input { padding: 0 11px; border: 1px solid var(--app-line); background: var(--app-card); color: var(--app-fg); outline: none; }
   input:focus { border-color: var(--app-mut); }
   button {
@@ -63,11 +63,11 @@
   }
   @keyframes turn { to { transform: rotate(1turn); } }
   @media (prefers-reduced-motion: reduce) { [aria-busy="true"] button::before { animation: none; } }
-  #error { margin: 12px 0 0; padding: 8px 12px; border-radius: 7px; background: var(--app-red-soft); color: var(--app-red); font-size: 12px; overflow-wrap: anywhere; }
+  #error { margin: 12px 0 0; padding: 8px 12px; border-radius: 8px; background: var(--app-red-soft); color: var(--app-red); font-size: 12px; overflow-wrap: anywhere; }
   @media (max-width: 820px) {
     input, button { height: 44px; }
     input { font-size: 16px; }
-    button { font-size: 15.5px; }
+    button { font-size: 15px; }
     #error { font-size: 13px; }
   }
 </style>

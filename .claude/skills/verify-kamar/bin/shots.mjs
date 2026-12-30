@@ -58,7 +58,7 @@ const keyOnBoard = (ids) => (board) => ({
 const empty = {
   "/board": (b) => ({ ...b, ideas: [], issues: [], working: [], waiting: [], ended: [], ended_yesterday: 0, yesterday_by: {} }),
   "/prs": () => ({ yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] }),
-  "/history": (h) => ({ bars: Array.from({ length: 14 }, (_, i) => ({ day: day(13 - i), works: 0, alone: 0, failed: 0 })), counts: zero(h.counts), days: [] }),
+  "/history": (h) => ({ recent: Array.from({ length: 14 }, (_, i) => ({ day: day(13 - i), works: 0, alone: 0, failed: 0 })), counts: zero(h.counts), days: [], waits: [], not_out: [] }),
   "/auto": (a) => ({ ...a, week: a.week.map((d) => ({ ...d, due: [] })), schedules: [], guards: [] }),
   "/brain/vault": (v) => ({ ...v, notes: 0, used: 0, cards: [], kinds: zero(v.kinds), items: [], links: [] }),
   "/performance": (p) => {
@@ -219,7 +219,7 @@ function shotsOf(ids) {
   // Pages without what goes first in them, whose next thing takes its place.
   const guardsAlone = (a) => ({ ...a, week: a.week.map((d) => ({ ...d, due: [] })), schedules: [] });
   add("state", "state-auto-guards", ["light", "phone"], { ...pages.auto, answers: { ...board, "/auto": guardsAlone } });
-  const older = (h) => ({ ...h, bars: h.bars.map((b) => ({ ...b, works: 0, alone: 0, failed: 0 })), days: h.days.filter((d) => d.day < day(13)) });
+  const older = (h) => ({ ...h, recent: h.recent.map((b) => ({ ...b, works: 0, alone: 0, failed: 0 })), days: h.days.filter((d) => d.day < day(13)) });
   add("state", "state-history-older", ["light", "phone"], { ...pages.history, answers: { ...board, "/history": older } });
   // One of the queue has an edge of its own, which the one chosen changes.
   const queued = (now) => ({ ...lively(ids)(now), working: lively(ids)(now).working.filter((w) => w.state === "queued").map((w) => ({ ...w, task: ids.backlog })) });

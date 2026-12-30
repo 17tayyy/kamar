@@ -39,12 +39,12 @@ export function Typed({ label, value, set, secret, placeholder, start, lines }: 
 
 export const Named = ({ label, off, says, children }: { label: string; off?: boolean; says?: string; children: ReactNode }) => (
   <div className={cn("min-w-0", off && "opacity-42")} inert={off}>
-    <div aria-hidden="true" className="mb-1 text-app-mut text-app-sm phone:text-app">
+    <div aria-hidden="true" className="mb-1 text-app-mut text-app-sm">
       {label}
     </div>
     {children}
     {says && (
-      <p className="mt-1.5 text-app-mut text-app-sm phone:text-app" data-says="field">
+      <p className="mt-1.5 text-app-mut text-app-sm" data-says="field">
         {says}
       </p>
     )}

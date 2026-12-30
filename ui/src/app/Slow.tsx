@@ -2,7 +2,6 @@ import { ChevronRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { closeMenu, contextMenu } from "~/components/work/ContextMenu";
-import type { FrameData } from "~/data/frame";
 import { idOf, isRow } from "~/data/history";
 import { followed, performanceAddress, viewOf, type Performance, type SlowName, type SlowRow, type SlowWork } from "~/data/performance";
 import { locale, t, tn } from "~/i18n";
@@ -12,7 +11,7 @@ import { plain as unmarked } from "~/work/fold";
 import { shortRepo, usd, whysText, whyWords } from "~/work/format";
 import { usePhone } from "~/work/phone";
 import { BoardMenu } from "./BoardMenu";
-import { Mark } from "./History";
+import { Mark } from "./ProjectMark";
 import { standingOfKind } from "./historyView";
 import { box, draws, focus, glide, rise, smallButton } from "./look";
 import { card, cardTitle } from "./PerformanceCards";
@@ -131,11 +130,11 @@ function ownOf(row: SlowName, w: SlowWork): string {
   return row === "failed" ? failOf(w) : w.said ? t("perf.slow.said", { said: w.said }) : "";
 }
 
-function Work({ row, work: w, open, frame }: { row: SlowName; work: SlowWork; open: boolean; frame: FrameData }) {
+function Work({ row, work: w, open }: { row: SlowName; work: SlowWork; open: boolean }) {
   const phone = usePhone();
   const view = viewOf(useAddress());
   const own = ownOf(row, w);
-  const mark = <Mark frame={frame} name={w.project} />;
+  const mark = <Mark name={w.project} />;
   return (
     <a
       aria-current={open || undefined}
@@ -152,7 +151,7 @@ function Work({ row, work: w, open, frame }: { row: SlowName; work: SlowWork; op
         <StateIcon standing={standingOfKind(w.kind!)} />
       </span>
       <span className="flex min-w-0 flex-1 items-center gap-3 @max-[760px]:flex-col @max-[760px]:items-stretch @max-[760px]:gap-0.5">
-        <span className="min-w-0 flex-1 truncate font-medium phone:line-clamp-2 phone:whitespace-normal phone:text-app-touch" data-title="">
+        <span className="min-w-0 flex-1 truncate font-medium phone:line-clamp-2 phone:whitespace-normal" data-title="">
           {unmarked(w.title)}
         </span>
         <span className="flex min-w-0 max-w-[58%] shrink-0 items-center gap-1.5 text-app-mut text-app-sm tabular-nums @max-[760px]:max-w-none" data-own="">
@@ -186,7 +185,7 @@ const foot =
   "flex min-h-9.5 w-full cursor-pointer items-center gap-1 border-app-line border-b px-3.5 font-medium text-app-mut text-app-sm last:border-b-0 hover:text-app-fg phone:min-h-app-touch phone:px-3.25";
 
 // Works are those of an unfolded row: the first ones, and all of them once asked for or once J reaches one of the rest.
-function Works({ row: { row, works }, data, frame }: { row: SlowRow; data: Performance; frame: FrameData }) {
+function Works({ row: { row, works }, data }: { row: SlowRow; data: Performance }) {
   const work = useQuery("work");
   const here = followed(data, useAddress()).from === row;
   const at = here ? works.findIndex((w) => isRow(w, work)) : -1;
@@ -198,7 +197,7 @@ function Works({ row: { row, works }, data, frame }: { row: SlowRow; data: Perfo
   return (
     <div className="border-app-line border-t bg-app-soft" data-slow-works={row} id={`slow-${row}`}>
       {(all ? works : works.slice(0, most)).map((w, i) => (
-        <Work frame={frame} key={w.key} open={i === at} row={row} work={w} />
+        <Work key={w.key} open={i === at} row={row} work={w} />
       ))}
       {!all && works.length > most && (
         <button className={cn(foot, focus, "focus-visible:-outline-offset-2")} data-slow-more="" onClick={() => setWhole(true)} type="button">
@@ -236,7 +235,7 @@ function Row({ row: r, most, off }: { row: SlowRow; most: number; off?: boolean 
         type="button"
       >
         <span className="flex items-baseline gap-3">
-          <span className="min-w-0 flex-1 font-medium phone:text-app-touch" data-name="">
+          <span className="min-w-0 flex-1 font-medium" data-name="">
             {t(`perf.slow.short.${r.row}`)}
           </span>
           <span className="shrink-0 text-app-mut tabular-nums" data-n="">
@@ -246,7 +245,7 @@ function Row({ row: r, most, off }: { row: SlowRow; most: number; off?: boolean 
         <span aria-hidden="true" className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-app-track">
           <i className={cn("block h-full rounded-full bg-app-on", draws, glide)} style={{ width: `${(n / most) * 100}%` }} />
         </span>
-        <span className="mt-1.5 block truncate text-app-mut text-app-xs" data-why="">
+        <span className="mt-1.5 block truncate text-app-mut text-app-sm" data-why="">
           {whyIn(r, off)}
         </span>
       </button>
@@ -267,14 +266,14 @@ function fold(row: SlowName) {
 }
 
 // Unfolded is the row that was pressed: what it is, the whole of why, and its works, under the cards and as wide as both.
-function Unfolded({ row: r, data, frame }: { row: SlowRow; data: Performance; frame: FrameData }) {
+function Unfolded({ row: r, data }: { row: SlowRow; data: Performance }) {
   const name = tn(`perf.slow.${r.row}`, r.works.length);
   return (
     <section className={cn(box, "col-span-full min-w-0", rise)} data-slow-open={r.row}>
       <div className="flex items-start gap-3 px-3.5 py-2.5 phone:px-3.25">
         <div className="min-w-0 flex-1">
-          <h3 className="font-medium phone:text-app-touch">{`${r.works.length} ${r.row === "pulls" ? name : lower(name)}`}</h3>
-          <p className="break-words text-app-mut text-app-xs phone:text-app" data-whole="">
+          <h3 className="font-medium">{`${r.works.length} ${r.row === "pulls" ? name : lower(name)}`}</h3>
+          <p className="break-words text-app-mut text-app-sm" data-whole="">
             {whyIn(r, data.alone_off)}
           </p>
         </div>
@@ -282,7 +281,7 @@ function Unfolded({ row: r, data, frame }: { row: SlowRow; data: Performance; fr
           {t("perf.slow.close")}
         </button>
       </div>
-      <Works data={data} frame={frame} key={`${r.row} ${data.week} ${data.repo ?? ""}`} row={r} />
+      <Works data={data} key={`${r.row} ${data.week} ${data.repo ?? ""}`} row={r} />
     </section>
   );
 }
@@ -290,7 +289,7 @@ function Unfolded({ row: r, data, frame }: { row: SlowRow; data: Performance; fr
 // Slow is what kept the works of the week from going without the user, a bar for each thing that did, the longest first. One
 // pressed shows its works under it. In a week with no work it stays and says so, so that the curve at its side is as wide and
 // its weeks stay where they are pressed. An answer kept from before kamar gave what slows it down says nothing.
-export function Slow({ data, frame, idle }: { data: Performance; frame: FrameData; idle: boolean }) {
+export function Slow({ data, idle }: { data: Performance; idle: boolean }) {
   const slow = viewOf(useAddress()).slow;
   const rows = (!idle && data.slow) || [];
   const none = idle ? t("perf.nothing") : data.slow && t("perf.slow.none");
@@ -315,7 +314,7 @@ export function Slow({ data, frame, idle }: { data: Performance; frame: FrameDat
           )
         )}
       </section>
-      {open && <Unfolded data={data} frame={frame} row={open} />}
+      {open && <Unfolded data={data} row={open} />}
     </>
   );
 }

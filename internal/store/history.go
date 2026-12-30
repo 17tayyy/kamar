@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"fmt"
 	"time"
 )
 
@@ -67,17 +68,53 @@ func (s *Store) TasksEnded(from, to time.Time, ids, urls []string) ([]Task, erro
 		scanLine, fromStamp(from), stamp(to.Add(margin)), jsonList(ids), jsonList(urls))
 }
 
-// TasksRan are the tasks that ended at from or after it and first started before to, the earliest first. One from before
-// kamar kept when each first started goes by its last start.
-func (s *Store) TasksRan(from, to time.Time) ([]Task, error) {
-	const first = `COALESCE(NULLIF(first_started_at, ''), started_at)`
-	return many(s.read, `SELECT `+lineColumns+` FROM tasks WHERE state IN `+endedStates+` AND finished_at >= ? AND started_at != '' AND `+first+` < ?
-		ORDER BY `+first+`, rowid`, scanLine, fromStamp(from), stamp(to))
-}
-
 // TasksNamed are the tasks of ids, as a list gives them.
 func (s *Store) TasksNamed(ids []string) ([]Task, error) {
 	return many(s.read, `SELECT `+lineColumns+` FROM tasks WHERE id IN (SELECT value FROM json_each(?))`, scanLine, jsonList(ids))
+}
+
+// TasksAgain are, by the id of each of the tasks of ids, those that did the same work and were done after it ended: with
+// its text or for its issue, in its repository. The next time of a scheduled task is not the same work, nor is that of a
+// guard but for its issue. One with none is not in it.
+func (s *Store) TasksAgain(ids []string) (map[string][]string, error) {
+	pairs, err := many(s.read, `SELECT f.id, t.id FROM tasks f JOIN tasks t ON t.state = ? AND t.source = f.source AND t.finished_at > f.finished_at AND t.schedule = ''
+		AND (t.text = f.text AND t.guard = '' OR f.issue != '' AND t.issue = f.issue OR f.own_issue != '' AND t.own_issue = f.own_issue)
+		WHERE f.id IN (SELECT value FROM json_each(?)) ORDER BY t.finished_at`, func(row scanner) ([2]string, error) {
+		var p [2]string
+		return p, row.Scan(&p[0], &p[1])
+	}, Done, jsonList(ids))
+	out := map[string][]string{}
+	for _, p := range pairs {
+		out[p[0]] = append(out[p[0]], p[1])
+	}
+	return out, err
+}
+
+// PullSaid is what a pull request says of itself: the summary of its brief or, with none, its description.
+type PullSaid struct{ Summary, Body string }
+
+// PullsSay is what each of the pull requests of refs kamar follows says, by its repository and its number, as in acme/api#7.
+func (s *Store) PullsSay(refs []PullRef) (map[string]PullSaid, error) {
+	type said struct {
+		of string
+		PullSaid
+	}
+	all, err := many(s.read, `SELECT r.value ->> '$.repo', number, summary, CASE summary WHEN '' THEN body ELSE '' END FROM json_each(?) r CROSS JOIN
+		(SELECT repo, number, COALESCE(CASE WHEN json_valid(brief) THEN json_extract(brief, '$.summary') END, '') summary,
+			COALESCE(json_extract(pull, '$.body'), '') body FROM pulls) p ON p.repo = r.value ->> '$.repo' AND p.number = r.value ->> '$.number'`,
+		func(row scanner) (said, error) {
+			var repo string
+			var number int
+			var one said
+			err := row.Scan(&repo, &number, &one.Summary, &one.Body)
+			one.of = fmt.Sprintf("%s#%d", repo, number)
+			return one, err
+		}, jsonList(refs))
+	out := map[string]PullSaid{}
+	for _, one := range all {
+		out[one.of] = one.PullSaid
+	}
+	return out, err
 }
 
 // AllReleases are the releases of all repositories without their notes, the newest first.

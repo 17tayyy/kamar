@@ -11,7 +11,7 @@ export function Message({ icon: Icon, title, text, children }: { icon: LucideIco
     <div className="flex h-full min-w-0 flex-1 flex-col items-center justify-center gap-5 p-6 text-balance text-center text-app text-app-fg" data-slot="empty">
       <Icon aria-hidden="true" className="size-6 text-app-mut" />
       <div className="max-w-sm">
-        <p className="font-semibold text-lg">{title}</p>
+        <p className="font-semibold text-app-xl">{title}</p>
         <p className="mt-1 wrap-anywhere text-app-mut">{text}</p>
       </div>
       {children && <div className="flex max-w-sm flex-wrap justify-center gap-2">{children}</div>}

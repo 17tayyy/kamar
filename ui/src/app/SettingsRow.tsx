@@ -5,13 +5,13 @@ import { cn } from "~/lib/utils";
 import { useHash } from "~/router";
 import { focus } from "./look";
 
-export const h3 = "pb-1 font-semibold text-app phone:text-app-touch";
+export const h3 = "pb-1 font-semibold text-app";
 // A section that opens the window with its title leaves over it what a row leaves over its name.
 export const block = "not-first:mt-5.5 phone:not-first:mt-6 first:[&>h3:first-child]:pt-2.75 phone:first:[&>h3:first-child]:pt-3.25";
 export const under = "underline underline-offset-3 hover:text-app-fg";
 
 export const Says = ({ children, title, name }: { children: ReactNode; title?: string; name?: string }) => (
-  <div className="mt-px wrap-anywhere text-app-mut text-app-sm phone:text-app" data-says={name} title={title}>
+  <div className="mt-px wrap-anywhere text-app-mut text-app-sm" data-says={name} title={title}>
     {children}
   </div>
 );
@@ -32,7 +32,7 @@ export function SetLine({ id, label, says, wide, off, children }: { id: string; 
       data-row={id}
     >
       <div className={cn("relative min-w-0", !wide && "flex-1 phone:flex-[1_1_180px]", off && "opacity-55")}>
-        <div className="wrap-anywhere font-medium phone:text-app-touch">{label}</div>
+        <div className="wrap-anywhere font-medium">{label}</div>
         {says}
       </div>
       {children && (
@@ -45,10 +45,7 @@ export function SetLine({ id, label, says, wide, off, children }: { id: string; 
 }
 
 export const Note = ({ name, quiet, children }: { name: string; quiet?: boolean; children: ReactNode }) => (
-  <p
-    className={cn("mb-2 wrap-anywhere rounded-app-row px-3 py-2 text-app-sm phone:text-app", quiet ? "bg-app-soft text-app-mut" : "bg-app-amber-soft text-app-amber")}
-    data-note={name}
-  >
+  <p className={cn("mb-2 wrap-anywhere rounded-app-row px-3 py-2 text-app-sm", quiet ? "bg-app-soft text-app-mut" : "bg-app-amber-soft text-app-amber")} data-note={name}>
     {children}
   </p>
 );
@@ -69,7 +66,7 @@ export function Fold({ n, changed, open, setOpen, children }: { n: number; chang
       >
         <ChevronRight className={cn("transition-transform motion-reduce:transition-none", open && "rotate-90")} />
         <span className="min-w-0 flex-1">
-          <span className="font-semibold phone:text-app-touch">{t("set.folded")}</span>
+          <span className="font-semibold">{t("set.folded")}</span>
           <span className="ms-2 text-app-mut text-app-sm">{[tn("set.foldedN", n), changed ? tn("set.changedN", changed) : t("set.unchanged")].join(" · ")}</span>
         </span>
       </button>

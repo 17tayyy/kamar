@@ -242,7 +242,7 @@ export function Viewer({ items, start, url, onClose }: { items: Media[]; start: 
           <span className="flex-none tabular-nums font-medium">
             {i + 1} / {n}
           </span>
-          <span className="overflow-hidden text-[rgb(244_244_245_/_0.62)] text-ellipsis whitespace-nowrap font-mono text-[0.92em]" title={file.name}>
+          <span className="overflow-hidden text-[rgb(244_244_245_/_0.62)] text-ellipsis whitespace-nowrap font-mono text-app-sm" title={file.name}>
             {file.name}
           </span>
         </div>

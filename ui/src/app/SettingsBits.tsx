@@ -9,7 +9,7 @@ export function Line({ id, title, says, end, children }: { id: string; title: Re
     <div className="border-app-line border-b py-2.75 last:border-b-0 phone:py-3.25" data-row={id}>
       <div className="flex min-h-7.5 items-center gap-x-4 gap-y-2 phone:flex-wrap phone:gap-x-3.5">
         <div className="min-w-0 flex-1 phone:flex-[1_1_180px]">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 wrap-anywhere font-medium phone:text-app-touch">{title}</div>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 wrap-anywhere font-medium">{title}</div>
           {says}
         </div>
         {end && <div className="flex shrink-0 items-center gap-2 phone:max-w-full phone:flex-wrap">{end}</div>}
@@ -30,7 +30,7 @@ export function Mark({ tone = "plain", children }: { tone?: "good" | "bad" | "pl
   return (
     <span
       className={cn(
-        "inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-app-badge px-1.5 font-medium text-app-xs [&>svg]:size-3",
+        "inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-app-badge px-1.5 font-medium text-app-sm [&>svg]:size-3",
         tone === "good" ? "bg-app-green-soft text-app-green" : tone === "bad" ? "bg-app-red-soft text-app-red" : "bg-app-gray-soft text-app-fg2",
       )}
       data-mark={tone}

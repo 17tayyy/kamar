@@ -331,6 +331,39 @@ test("F gives it the whole page and Escape closes it, and on a phone it takes al
   expect(panel()?.dataset.wide).toBeUndefined();
 });
 
+test("with the whole page, the line of what it is of leaves only where its data go beside it", async () => {
+  await open("/board?work=r1&from=/pulls");
+  expect(panel()?.dataset.wide).toBe("true");
+  // It leaves by how wide the panel is, which only its classes say here.
+  const about = () => [$("[data-about]")!.textContent!.includes("shop"), $("[data-about]")!.className.includes(":hidden"), $("[data-beside]") !== null];
+  expect(about()).toEqual([true, true, true]);
+  await click($('[data-work-tab="session"]'));
+  expect(about()).toEqual([true, false, false]);
+  await click($('[data-work-tab="summary"]'));
+  expect(about()).toEqual([true, true, true]);
+});
+
+test("a round beside a work is pressed only once there is something of the rounds to open", async () => {
+  const bare = { number: 1, turns: 0 };
+  answers["/work/r1"] = { ...works.r1, task: { ...works.r1.task, rounds: [bare] } };
+  await open("/board?work=r1&from=/pulls");
+  expect([tabs().includes("rounds"), $("[data-rounds]")?.textContent]).toEqual([false, expect.stringContaining("Round 1")]);
+  expect($("[data-rounds] button")).toBeNull();
+  answers["/work/r1"] = {
+    ...works.r1,
+    task: {
+      ...works.r1.task,
+      rounds: [
+        { ...round, number: 1 },
+        { ...bare, number: 2 },
+      ],
+    },
+  };
+  await open("/board?work=r1&from=/pulls");
+  await click($("[data-rounds] button"));
+  expect($('[data-work-tab="rounds"]')?.getAttribute("aria-selected")).toBe("true");
+});
+
 test("the open tab comes into sight where they do not all fit", async () => {
   const at = { left: 0, width: 0 };
   const rects = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
@@ -768,7 +801,7 @@ test("each state has its deeds at the foot, and they go to kamar", async () => {
   await click(deed("start"));
   expect(sent.at(-1)?.path).toBe("/tasks/i1/start");
   await to("r1");
-  expect(deeds()).toEqual(["tell", "stop"]);
+  expect(deeds()).toEqual(["stop", "tell"]);
   await type($("[data-foot] textarea"), "Mind the sizes");
   await click(deed("tell"));
   expect(sent.at(-1)).toEqual({ path: "/tasks/r1/say", body: { text: "Mind the sizes" } });
@@ -997,7 +1030,9 @@ test("what is asked for apart goes after what the user was writing, and once", a
   await act(async () => setDraft(ideaText, ""));
 });
 
-const says = () => panel()!.querySelector("[data-tells]")?.textContent;
+// told is what the summary of a pull request says of it, each text by its name, and says the texts alone.
+const told = () => Object.fromEntries([...panel()!.querySelectorAll("[data-tells] dt")].map((name) => [name.textContent, name.nextElementSibling!.textContent!.trim()]));
+const says = () => Object.values(told()).join("\n");
 const from = () => panel()!.querySelector<HTMLElement>("[data-from]");
 const briefed = (why: string) => pullView(7, { task: "w3", brief: { summary: "It keeps the cart.", why, read_commit: "abc" } });
 const asks = (asked: string) => base("w3", "done", { asked, rounds: [round] });
@@ -1006,6 +1041,7 @@ test("a pull request says why it was needed, then what it does, and the issue it
   const issue = { kind: "linear", ref: "ENG-1", title: "The cart empties", url: "https://linear.example.com/ENG-1" };
   answers["/work/w3"] = { task: asks("Job w3"), pull: briefed("Who reloaded the page lost it."), from: issue };
   await open("/?work=w3");
+  expect(told()).toEqual({ "What happened": "Who reloaded the page lost it.", "What was done": "It keeps the cart." });
   expect(says()).toMatch(/^Who reloaded the page lost it\.\s*It keeps the cart\.$/);
   expect(from()!.textContent).toBe("FromENG-1 · The cart empties");
   expect(from()!.getAttribute("href")).toBe(issue.url);
@@ -1073,7 +1109,7 @@ test("a brief that only says that nobody gives the reason shows none", async () 
   ]) {
     answers["/work/w3"] = { task: asks("Job w3"), pull: briefed(why) };
     await open("/?work=w3");
-    expect(says()!.replace(/\s*It keeps the cart\.$/, "")).toBe(shown);
+    expect(says().replace(/\s*It keeps the cart\.$/, "")).toBe(shown);
   }
 });
 

@@ -42,3 +42,13 @@ test("why a task failed is said in kamar's own words alone, without the error of
   expect(whyWords("writing the config of its MCP servers: permission denied")).toBe("");
   expect(whyWords(undefined)).toBe("");
 });
+
+test("a title says neither its own reference nor what a commit begins by", async () => {
+  const { titled, withoutRef } = await import("./format");
+  expect([withoutRef("Keep the cart (ENG-1)", "ENG-1"), withoutRef("Keep the cart (ENG-1).", "ENG-1")]).toEqual(["Keep the cart", "Keep the cart"]);
+  // That of another issue is not its own, and stays.
+  expect([withoutRef("Keep the cart (ENG-2)", "ENG-1"), withoutRef("Keep the cart (all of it).", "ENG-1")]).toEqual(["Keep the cart (ENG-2)", "Keep the cart (all of it)."]);
+  expect(titled("feat(cart)!: keep the cart (ENG-1)", "ENG-1")).toBe("Keep the cart");
+  expect([titled("fix: useCart loses a line"), titled("docs: internal/api has a page")]).toEqual(["useCart loses a line", "internal/api has a page"]);
+  expect(titled("Fixtures: keep them")).toBe("Fixtures: keep them");
+});

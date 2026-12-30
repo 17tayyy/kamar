@@ -78,10 +78,7 @@ type Pop = "" | "plan" | "alerts" | "more" | "projects";
 
 function Key({ children }: { children: string }) {
   return (
-    <kbd
-      aria-hidden="true"
-      className="grid h-4.25 min-w-4.25 shrink-0 place-items-center rounded-app-mark border border-app-line bg-app-card px-1 font-medium font-sans text-app-2xs text-app-mut"
-    >
+    <kbd aria-hidden="true" className="shrink-0 font-sans text-app-mut text-app-sm">
       {children}
     </kbd>
   );
@@ -124,7 +121,7 @@ function MoreMarks({ frame }: { frame: FrameData }) {
 function Running({ n }: { n: number }) {
   if (!n) return null;
   return (
-    <span className="flex shrink-0 items-center gap-1.5 font-medium text-app-mut text-app-xs tabular-nums" title={t("frame.running", { n })}>
+    <span className="flex shrink-0 items-center gap-1.5 font-normal text-app-mut text-app-sm tabular-nums" title={t("frame.running", { n })}>
       <i aria-hidden="true" className="size-1.5 animate-app-pulse rounded-full bg-app-on motion-reduce:animate-none" />
       <span aria-hidden="true">{n}</span>
       <span className="sr-only">{t("frame.running", { n })}</span>
@@ -140,7 +137,7 @@ function Now({ works }: { works: Placed[] }) {
   if (!works.length) return null;
   return (
     <section aria-label={t("frame.now")} data-under-way="">
-      <h2 className="px-2 pt-4.5 pb-1.25 font-medium text-app-mut text-app-xs">{t("frame.now")}</h2>
+      <h2 className="px-2 pt-5 pb-1.5 font-medium text-app-mut text-app-sm">{t("frame.now")}</h2>
       {works.slice(0, live).map((p) => (
         <NowRow key={keyOf(p)} placed={p} />
       ))}
@@ -163,7 +160,7 @@ function NowRow({ placed }: { placed: Placed }) {
     <a
       aria-current={isOpen ? "true" : undefined}
       className={cn(
-        "flex h-7 min-w-0 shrink-0 items-center gap-2.25 rounded-app-row px-2 text-app-fg2 text-app-sm hover:bg-app-hov aria-[current=true]:bg-app-sel pointer-coarse:min-h-10",
+        "flex h-7 min-w-0 shrink-0 items-center gap-2.5 rounded-app-row px-2.25 text-app-md text-app-mut hover:bg-app-hov hover:text-app-fg aria-[current=true]:bg-app-sel aria-[current=true]:text-app-fg pointer-coarse:min-h-10",
         rise,
         focus,
       )}
@@ -173,7 +170,7 @@ function NowRow({ placed }: { placed: Placed }) {
     >
       <StateIcon standing={standingOf(placed)} />
       <span className="min-w-0 flex-1 truncate">{title}</span>
-      <span className="shrink-0 text-app-mut text-app-xs">
+      <span className="shrink-0 text-app-mut text-app-sm">
         <Lasts since={placed.column === "working" || placed.column === "waiting" ? placed.card.since : undefined} />
       </span>
     </a>
@@ -207,9 +204,9 @@ function Bar({ frame, waiting, works, pages, path, project, pop, setPop, onSearc
   const running = frame.projects.reduce((n, p) => n + p.running, 0);
   return (
     <nav aria-label="kamar" className="flex w-app-side shrink-0 flex-col" id="sidebar">
-      <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto py-3 ps-2.5 pe-2 [scrollbar-width:none]">
-        <div className="mb-2 flex h-app-row shrink-0 items-center gap-2.25 px-2 font-semibold text-sm">
-          <KamarMark className="size-4.5" />
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-2 [scrollbar-width:none]">
+        <div className="mt-1 mb-2.5 flex h-app-row shrink-0 items-center gap-2.5 px-2 font-semibold text-app-lg">
+          <KamarMark className="size-5" />
           kamar
         </div>
         <button className={cn(row, focus)} onClick={onSearch} type="button">
@@ -222,8 +219,8 @@ function Bar({ frame, waiting, works, pages, path, project, pop, setPop, onSearc
           <span className="min-w-0 flex-1 truncate">{t("frame.idea")}</span>
           <Key>C</Key>
         </button>
-        <div className="h-3 shrink-0" />
-        <div className="relative isolate flex shrink-0 flex-col gap-px">
+        <div className="h-4 shrink-0" />
+        <div className="relative isolate flex shrink-0 flex-col">
           <Pill at={path} className="-z-1 rounded-app-row bg-app-sel" of="[aria-current=page]" />
           {pages.map((p) => (
             <a
@@ -236,22 +233,22 @@ function Bar({ frame, waiting, works, pages, path, project, pop, setPop, onSearc
               <p.icon />
               <span className="min-w-0 flex-1 truncate">{t(`frame.${p.name}`)}</span>
               {p.name === "inbox" && <Waits n={waiting} />}
-              {p.name === "board" && running > 0 && <span className="shrink-0 font-medium text-app-mut text-app-xs tabular-nums">{t("frame.running", { n: running })}</span>}
+              {p.name === "board" && running > 0 && <span className="shrink-0 font-normal text-app-mut text-app-sm tabular-nums">{t("frame.running", { n: running })}</span>}
               {p.name === "auto" && <Stopped className="start-5 top-1.25" n={frame.stopped} />}
               {p.name === "pulls" && frame.pulls > 0 && (
-                <span className="shrink-0 font-medium text-app-mut text-app-xs tabular-nums" title={tn("frame.pullsWaiting", frame.pulls)}>
+                <span className="shrink-0 font-normal text-app-mut text-app-sm tabular-nums" title={tn("frame.pullsWaiting", frame.pulls)}>
                   {frame.pulls}
                 </span>
               )}
             </a>
           ))}
         </div>
-        <h2 className="px-2 pt-4.5 pb-1.25 font-medium text-app-mut text-app-xs">{t("frame.projects")}</h2>
+        <h2 className="px-2 pt-5 pb-1.5 font-medium text-app-mut text-app-sm">{t("frame.projects")}</h2>
         <button className={cn(row, focus)} onClick={() => store(projectKey, "")} type="button">
-          <ProjectMark at={0} name="" />
+          <ProjectMark name="" />
           <span className="min-w-0 flex-1 truncate">{t("frame.all")}</span>
         </button>
-        {frame.projects.map((p, i) => (
+        {frame.projects.map((p) => (
           <button
             aria-pressed={project === p.name}
             className={cn(row, focus)}
@@ -261,21 +258,21 @@ function Bar({ frame, waiting, works, pages, path, project, pop, setPop, onSearc
             type="button"
             {...contextMenu(projectMenu(p.name))}
           >
-            <ProjectMark at={i} name={p.name} />
+            <ProjectMark name={p.name} />
             <span className="min-w-0 flex-1 truncate">{p.name}</span>
             <Running n={p.running} />
           </button>
         ))}
         <Now works={works} />
       </div>
-      <div className="flex shrink-0 flex-col gap-0.5 pt-1.5 pb-2 ps-2.5 pe-2">
+      <div className="flex shrink-0 flex-col gap-0.5 px-2 pt-1.5 pb-2">
         {noticesIn(frame) > 0 && (
           <div className="relative">
             {pop === "alerts" && <AlertsPopped frame={frame} />}
             <button className={cn(row, "aria-expanded:bg-app-hov", focus)} data-alerts={noticesIn(frame)} type="button" {...toggles(pop, "alerts", setPop)}>
               <TriangleAlert className="text-app-amber!" />
               <span className="min-w-0 flex-1 truncate">{t("frame.alerts.title")}</span>
-              <span aria-hidden="true" className="shrink-0 font-medium text-app-mut text-app-xs tabular-nums">
+              <span aria-hidden="true" className="shrink-0 font-medium text-app-mut text-app-sm tabular-nums">
                 {noticesIn(frame)}
               </span>
               <span className="sr-only">{tn("frame.alerts", noticesIn(frame))}</span>
@@ -287,7 +284,7 @@ function Bar({ frame, waiting, works, pages, path, project, pop, setPop, onSearc
           <button
             aria-label={t("frame.plan")}
             className={cn(
-              "flex min-h-7 min-w-0 flex-1 cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 rounded-app-row px-1.5 py-1 text-2xs text-app-mut hover:bg-app-hov hover:text-app-fg2 aria-expanded:bg-app-hov",
+              "flex min-h-app-row min-w-0 flex-1 cursor-pointer flex-wrap items-center gap-x-2.5 gap-y-1 rounded-app-row px-2 py-1 text-app-md text-app-mut hover:bg-app-hov hover:text-app-fg2 aria-expanded:bg-app-hov",
               focus,
             )}
             title={t("frame.plan")}
@@ -296,7 +293,7 @@ function Bar({ frame, waiting, works, pages, path, project, pop, setPop, onSearc
           >
             {/* Two names that do not fit in a line take one each. */}
             {frame.accounts.slice(0, 2).map((a, i) => (
-              <span className="flex min-w-0 max-w-full items-center gap-0.75" data-ring={a.email || ""} key={a.email || i}>
+              <span className="flex min-w-0 max-w-full items-center gap-1.5" data-ring={a.email || ""} key={a.email || i}>
                 <Ring percent={a.usage?.week_used_percent} />
                 <span className="min-w-0 truncate">{accountName(a)}</span>
                 <span className="shrink-0 whitespace-nowrap text-app-fg2 tabular-nums">{a.usage ? `${a.usage.week_used_percent} %` : "–"}</span>
@@ -307,7 +304,7 @@ function Bar({ frame, waiting, works, pages, path, project, pop, setPop, onSearc
           <button
             aria-haspopup="dialog"
             aria-label={t("nav.settings")}
-            className={cn(iconButton, focus)}
+            className={cn(iconButton, "size-8 rounded-app-row", focus)}
             data-opens-settings=""
             onClick={() => openSettings("general")}
             title={t("nav.settings")}
@@ -322,22 +319,19 @@ function Bar({ frame, waiting, works, pages, path, project, pop, setPop, onSearc
 }
 
 // PageTop heads a page, with the project it is filtered by.
-function PageTop({ frame, project, title, children }: Pick<Parts, "frame" | "project" | "title"> & { children?: ReactNode }) {
+function PageTop({ project, title, children }: Pick<Parts, "project" | "title"> & { children?: ReactNode }) {
   return (
-    <header className="flex h-app-top shrink-0 items-center gap-2 border-app-line border-b ps-4.5 pe-3">
+    <header className="flex h-app-top shrink-0 items-center gap-2 border-app-line border-b ps-5 pe-3">
       <h1 className="font-semibold text-app">{title}</h1>
       {project && (
         <button
           aria-label={`${project}: ${t("frame.unfilter")}`}
-          className={cn(
-            "flex h-5 min-w-0 cursor-pointer items-center gap-1 rounded-app-badge border border-app-line px-1.5 font-medium text-app-fg2 text-app-xs hover:bg-app-hov",
-            focus,
-          )}
+          className={cn("flex h-6 min-w-0 cursor-pointer items-center gap-1.5 rounded-app-badge bg-app-soft px-1.5 font-medium text-app-fg2 text-app-sm hover:text-app-fg", focus)}
           onClick={() => store(projectKey, "")}
           title={t("frame.unfilter")}
           type="button"
         >
-          <ProjectMark at={frame.projects.findIndex((p) => p.name === project)} name={project} />
+          <ProjectMark name={project} />
           <span className="min-w-0 truncate">{project}</span>
           <X className="size-2.75 shrink-0" />
         </button>
@@ -348,12 +342,11 @@ function PageTop({ frame, project, title, children }: Pick<Parts, "frame" | "pro
 }
 
 function PhoneTop({ frame, project, pop, setPop, onSearch, onIdea, title, tight, children }: Parts & { tight?: boolean; children?: ReactNode }) {
-  const at = frame.projects.findIndex((p) => p.name === project);
   return (
-    <header className="flex h-app-top-phone shrink-0 items-center ps-4 pe-1">
+    <header className="flex h-app-top shrink-0 items-center ps-4 pe-1">
       {title ? (
         <>
-          <h1 className="shrink-0 text-app-title">{title}</h1>
+          <h1 className="shrink-0 font-semibold text-app-xl">{title}</h1>
           {/* What the page is filtered by, which no bar says here. */}
           {project && (
             <button
@@ -363,14 +356,18 @@ function PhoneTop({ frame, project, pop, setPop, onSearch, onIdea, title, tight,
               type="button"
               {...toggles(pop, "projects", setPop)}
             >
-              <ProjectMark at={at} name={project} />
+              <ProjectMark name={project} />
               {!tight && <span className="min-w-0 truncate">{project}</span>}
             </button>
           )}
         </>
       ) : (
-        <button className={cn("flex h-app-touch min-w-0 cursor-pointer items-center gap-1.75 text-app-project", focus)} type="button" {...toggles(pop, "projects", setPop)}>
-          {project ? <ProjectMark at={at} name={project} /> : <KamarMark className="size-5" />}
+        <button
+          className={cn("flex h-app-touch min-w-0 cursor-pointer items-center gap-1.75 font-semibold text-app-xl", focus)}
+          type="button"
+          {...toggles(pop, "projects", setPop)}
+        >
+          {project ? <ProjectMark name={project} /> : <KamarMark className="size-5" />}
           <span className="min-w-0 truncate">{project || t("frame.all")}</span>
           <ChevronDown className="size-4 shrink-0 text-app-mut" />
         </button>
@@ -399,12 +396,12 @@ function PhoneTop({ frame, project, pop, setPop, onSearch, onIdea, title, tight,
 }
 
 const tab =
-  "relative flex h-full min-w-0 cursor-pointer flex-col items-center justify-center gap-0.75 font-medium text-2xs text-app-mut aria-[current=page]:text-app-fg aria-expanded:text-app-fg [&>svg]:size-5";
+  "relative flex h-full min-w-0 cursor-pointer flex-col items-center justify-center gap-0.75 text-app-sm text-app-mut aria-[current=page]:font-medium aria-[current=page]:text-app-fg aria-expanded:text-app-fg [&>svg]:size-5";
 
 function Tabs({ frame, waiting, pages, path, pop, setPop }: Parts) {
   const under = pages.filter((p) => !tabs.includes(p.name));
   return (
-    <nav aria-label={t("frame.pages")} className="shrink-0 border-app-line border-t bg-app-side pb-[env(safe-area-inset-bottom)]">
+    <nav aria-label={t("frame.pages")} className="shrink-0 border-app-line border-t bg-app-bg pb-[env(safe-area-inset-bottom)]">
       <div className="grid h-app-tabs grid-cols-5">
         {pages
           .filter((p) => tabs.includes(p.name))
@@ -412,7 +409,7 @@ function Tabs({ frame, waiting, pages, path, pop, setPop }: Parts) {
             <a aria-current={p.has(path) ? "page" : undefined} className={cn(tab, focus)} data-page={p.name} key={p.name} {...link(p.to)}>
               <p.icon />
               <span className="max-w-full truncate">{t(`frame.${p.name}`)}</span>
-              {p.name === "inbox" && <Waits className="absolute start-[calc(50%+6px)] top-1 h-3.75 min-w-4 px-1 text-app-2xs" n={waiting} />}
+              {p.name === "inbox" && <Waits className="absolute start-[calc(50%+4px)] top-1 h-4 min-w-4 px-1.25" n={waiting} />}
             </a>
           ))}
         <button aria-current={under.some((p) => p.has(path)) ? "page" : undefined} className={cn(tab, focus)} type="button" {...toggles(pop, "more", setPop)}>
@@ -485,7 +482,7 @@ function Projects({ frame, project, setPop }: Pick<Parts, "frame" | "project" | 
           type="button"
           {...contextMenu(name ? projectMenu(name) : null)}
         >
-          <ProjectMark at={i - 1} name={name} />
+          <ProjectMark name={name} />
           <span className="min-w-0 flex-1 truncate">{name || t("frame.all")}</span>
           <Running n={frame.projects[i - 1]?.running || 0} />
         </button>
@@ -673,7 +670,7 @@ function Shell({ pages = appPages, away }: ShellProps) {
     );
   // What is shown is old when kamar answers with an error, and not only when it does not answer.
   const failed = loaded.error || (asked.data !== undefined && asked.error);
-  const top = asked.data !== undefined && whole?.top?.(asked.data as never);
+  const top = asked.data !== undefined && whole?.top?.(asked.data as never, frame);
   const parts: Parts = {
     frame,
     waiting,
@@ -700,7 +697,7 @@ function Shell({ pages = appPages, away }: ShellProps) {
         <Bar {...parts} />
       )}
       <main
-        className={cn("app-main flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-app-bg text-sm", !phone && "my-2 me-2 rounded-app-main border border-app-line shadow-app")}
+        className={cn("app-main flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-app-bg text-app", !phone && "my-2 me-2 rounded-app-main border border-app-line shadow-app")}
       >
         {(!connected || failed) && (
           <p
@@ -760,7 +757,7 @@ function Shell({ pages = appPages, away }: ShellProps) {
       {settings && <SettingsWindow at={settings} phone={phone} />}
       <Search onClose={() => setSearching(false)} open={searching} pages={pages} phone={phone} projects={frame.projects} />
       <Choose phone={phone} />
-      <LogoWindow phone={phone} projects={frame.projects} />
+      <LogoWindow phone={phone} />
       <StopTask />
       <LandSure />
       <Sure />
