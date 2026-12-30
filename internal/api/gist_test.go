@@ -29,6 +29,10 @@ func TestACardSaysWhatItsTextIsAbout(t *testing.T) {
 		{"no code, tables, quotes or what follows the mark", "Retry\n\n```go\nfunc Send() {}\n```\n| a | b |\n> Someone said so.\n\nIt is lost for good.\n\n+++\nRead the notes first.", "It is lost for good."},
 		{"a point starts as a sentence does, but for kamar", "Retry\n\n- the queue is new\n- kamar drops it", "The queue is new. kamar drops it."},
 		{"nor when its turn is", "Retry\n\nGoes after 1a2b3c4d, which makes the queue.\n\nIt is lost for good.", "It is lost for good."},
+		{"no HTML, but what it holds", "Retry\n\n<p>It is <a href=\"https://example.com/a\">lost</a> for <b title='x > y'>good</b>.<br>See <https://example.com/b> it</p>", "It is lost for good. See it."},
+		{"nor what is folded", "Retry\n\nIt is lost for now.\n<details>\n<summary>Notes</summary>\n\n<details><summary>More</summary>Inside.</details>\n\nThe log is long.\n</details>\nFor good and all.", "It is lost for now. For good and all."},
+		{"no comments, also over several paragraphs", "Retry\n\n<!-- Say here why.\n\n- [ ] And how it was tried. -->\n\nIt is lost<!-- sure? --> for good.", "It is lost for good."},
+		{"what is code is said as it is", "Retry\n\nThe `<details>` of a note and its `<!-- mark -->` are lost.", "The <details> of a note and its <!-- mark --> are lost."},
 		{"nothing of a title alone", "Retry the webhooks", ""},
 	} {
 		var x texts
@@ -43,6 +47,19 @@ func TestACardSaysWhatItsTextIsAbout(t *testing.T) {
 	}
 	if got := x.of("Retry\n\n**Why**\nIt is lost for good.\n\n**What to do**\n- Retry three times.", true).gist(true, nil); got != "Retry three times. It is lost for good." {
 		t.Errorf("once done it says %q", got)
+	}
+}
+
+func TestACardSaysWhatAPullRequestOpensWith(t *testing.T) {
+	for _, c := range []struct{ name, body, gist string }{
+		{"a bot's", "Bumps [left-pad](https://example.com/left-pad) from 1.0.0 to 1.1.0.\n<details>\n<summary>Release notes</summary>\n<p><em>Sourced from <a href=\"https://example.com/r\">left-pad's releases</a>.</em></p>\n</details>\n\nMore.",
+			"Bumps left-pad from 1.0.0 to 1.1.0."},
+		{"a template's", "<!-- Thanks!\n\nSay first what changes. -->\r\n\r\n## What\r\n\r\nThe search is fast.\r\n\r\n## How\r\n\r\nWith an index.", "The search is fast."},
+	} {
+		var x texts
+		if got := x.of(openingOf(c.body), false).gist(false, nil); got != c.gist {
+			t.Errorf("%s: %q, not %q", c.name, got, c.gist)
+		}
 	}
 }
 

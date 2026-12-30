@@ -77,17 +77,45 @@ var (
 	picture = regexp.MustCompile(`!\[[^\]]*\]\([^)]*\)`)
 	pathsIn = regexp.MustCompile("\\s*\\((?:[^()]*[\\w-]+/[\\w./-]+[^()]*|`[^`()]*`)\\)")
 	webPage = regexp.MustCompile(`<?https?://[^\s>]+>?`)
-	htmlTag = regexp.MustCompile(`</?[a-zA-Z][^>]*>`)
+	// What is between backticks is code, and stays.
+	htmlTag = regexp.MustCompile("`[^`]*`" + `|</?([a-zA-Z][^\s/>]*)(?:[^"'>]|"[^"]*"|'[^']*')*>`)
+	noteIn  = regexp.MustCompile("(?s)`[^`\n]*`" + `|<!--.*?(?:-->|$)`)
 	taskID  = regexp.MustCompile(`\b[0-9a-f]{8}\b`)
 	opening = regexp.MustCompile(`^\([^)]*\)\s*:?\s*`)
 )
+
+// inLine are the tags that part no words: the text goes on around them.
+const inLine = " a abbr b cite code del em i ins kbd mark q s samp small span strike strong sub sup tt u var "
+
+// untagged is a text without the tags of its HTML, and with what they hold.
+func untagged(s string) string {
+	return htmlTag.ReplaceAllStringFunc(s, func(tag string) string {
+		switch m := htmlTag.FindStringSubmatch(tag); {
+		case tag[0] == '`':
+			return tag
+		case strings.Contains(inLine, " "+strings.ToLower(m[1])+" "):
+			return ""
+		}
+		return " "
+	})
+}
+
+// uncommented is a text without what its writer hid in it, such as what a template asks for.
+func uncommented(s string) string {
+	return noteIn.ReplaceAllStringFunc(s, func(found string) string {
+		if found[0] == '`' {
+			return found
+		}
+		return ""
+	})
+}
 
 // proseOf is a paragraph as a card says it: without its Markdown, its addresses or the files it names in brackets.
 func proseOf(s string) string {
 	s = strings.TrimSpace(s)
 	code := strings.HasPrefix(s, "`")
-	s = mdLink.ReplaceAllString(picture.ReplaceAllString(s, ""), "$1")
-	for _, not := range []*regexp.Regexp{pathsIn, webPage, htmlTag} {
+	s = untagged(mdLink.ReplaceAllString(picture.ReplaceAllString(s, ""), "$1"))
+	for _, not := range []*regexp.Regexp{pathsIn, webPage} {
 		s = not.ReplaceAllString(s, "")
 	}
 	s = opening.ReplaceAllString(strings.Join(strings.Fields(unmarked(s)), " "), "")
@@ -123,16 +151,16 @@ func sentencesOf(s string) []string {
 	return append(out, s[from:])
 }
 
-// readText reads a text of Markdown for what a card says of it. It leaves out code, tables and quotes, and what follows a line
-// of +++, where kamar's sessions put what is only for whoever does it.
+// readText reads a text of Markdown for what a card says of it. It leaves out code, tables, quotes, comments and what is
+// folded, and what follows a line of +++, where kamar's sessions put what is only for whoever does it.
 func readText(text string, titled bool) saying {
 	s := saying{points: factory.CountDone(text)}
-	text = strings.TrimSpace(text)
+	text = strings.TrimSpace(uncommented(text))
 	if titled {
 		_, text, _ = strings.Cut(text, "\n")
 	}
 	into := &s.rest
-	code := false
+	code, folded := false, 0
 	var paragraph []string
 	size := map[*[]sentence]int{}
 	end := func() {
@@ -174,6 +202,11 @@ func readText(text string, titled bool) saying {
 		}
 		if strings.HasPrefix(line, "+++") {
 			break
+		}
+		if folded > 0 || strings.HasPrefix(line, "<details") {
+			end()
+			folded = max(folded+strings.Count(line, "<details")-strings.Count(line, "</details>"), 0)
+			continue
 		}
 		if line == "" || strings.Trim(line, "-*_=") == "" {
 			end()
@@ -284,7 +317,7 @@ const headlineMost = 200
 // openingOf is the first paragraph of the description of a pull request that says something. What follows it is how it was
 // done, or what a bot adds to all of them.
 func openingOf(body string) string {
-	for part := range strings.SplitSeq(strings.ReplaceAll(body, "\r\n", "\n"), "\n\n") {
+	for part := range strings.SplitSeq(uncommented(strings.ReplaceAll(body, "\r\n", "\n")), "\n\n") {
 		if s := readText(part, false); len(s.why)+len(s.what)+len(s.rest)+len(s.late) > 0 {
 			return part
 		}
