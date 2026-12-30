@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"text/template"
@@ -122,22 +124,60 @@ func stopCutRound(ctx context.Context, dir string) error {
 	return nil
 }
 
-// stopComposeIn takes down the Compose projects started from any of the folders, asking Docker once for all of them: it is
-// asked each time a round or a review ends.
+// composeEnv gives what Compose starts from the worktree at dir a project of its own, whatever name the compose file
+// says: with that name it would take the project another folder has running.
+func composeEnv(dir string) string {
+	return "COMPOSE_PROJECT_NAME=" + strings.ToLower(filepath.Base(dir))
+}
+
+// stopComposeIn takes down the Compose projects started from any of the folders, the first of them a worktree, asking
+// Docker once for all of them: it is asked each time a round or a review ends. One that was there before the worktree,
+// whose name what ran in it took, stays, with its data.
 func stopComposeIn(ctx context.Context, dirs ...string) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	if out, err := exec.CommandContext(ctx, "docker", "compose", "ls", "--all", "--format", "json").Output(); err == nil {
-		var projects []struct {
-			Name        string `json:"Name"`
-			ConfigFiles string `json:"ConfigFiles"`
+	out, err := exec.CommandContext(ctx, "docker", "compose", "ls", "--all", "--format", "json").Output()
+	var projects []struct {
+		Name        string `json:"Name"`
+		ConfigFiles string `json:"ConfigFiles"`
+	}
+	if err != nil || json.Unmarshal(out, &projects) != nil {
+		return
+	}
+	for _, p := range projects {
+		if slices.ContainsFunc(dirs, func(dir string) bool { return strings.Contains(p.ConfigFiles, dir+"/") }) && composeSince(ctx, p.Name, dirs[0]) {
+			_ = exec.CommandContext(ctx, "docker", "compose", "-p", p.Name, "down", "--volumes", "--remove-orphans").Run()
 		}
-		if json.Unmarshal(out, &projects) == nil {
-			for _, p := range projects {
-				if slices.ContainsFunc(dirs, func(dir string) bool { return strings.Contains(p.ConfigFiles, dir+"/") }) {
-					_ = exec.CommandContext(ctx, "docker", "compose", "-p", p.Name, "down", "--volumes", "--remove-orphans").Run()
-				}
+	}
+}
+
+// composeSince says every volume and network of a Compose project was made after the worktree at dir, whose .git git
+// writes once, as it makes it. Those outlive the containers, which another folder's start replaces. What it cannot tell
+// counts as there before.
+func composeSince(ctx context.Context, project, dir string) bool {
+	made, err := os.Stat(filepath.Join(dir, ".git"))
+	if err != nil {
+		return false
+	}
+	for kind, field := range map[string]string{"volume": "CreatedAt", "network": "Created"} {
+		ids, err := exec.CommandContext(ctx, "docker", kind, "ls", "--quiet", "--filter", "label=com.docker.compose.project="+project).Output()
+		if err != nil {
+			return false
+		}
+		if len(strings.Fields(string(ids))) == 0 {
+			continue
+		}
+		out, err := exec.CommandContext(ctx, "docker", append([]string{kind, "inspect", "--format", "{{json ." + field + "}}"}, strings.Fields(string(ids))...)...).Output()
+		if err != nil {
+			return false
+		}
+		for _, line := range strings.Fields(string(out)) {
+			var at time.Time
+			// Docker gives the time of a volume in whole seconds.
+			if json.Unmarshal([]byte(line), &at) != nil || at.Before(made.ModTime().Truncate(time.Second)) {
+				return false
 			}
 		}
 	}
+	return true
 }

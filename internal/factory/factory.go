@@ -2286,8 +2286,8 @@ func (f Factory) worktree(ctx context.Context, t Task, id string) (repo.Worktree
 // setup runs the repository's setup command in a new worktree, with where it is, its clone, the task and a free
 // port, for an app the task runs to listen on without clashing with another task's. It runs in this computer's heavy
 // turn.
-func (f Factory) setup(ctx context.Context, t Task, id string, w repo.Worktree) gates.Outcome {
-	env := []string{"KAMAR_WORKTREE=" + w.Dir, "KAMAR_CLONE=" + repo.CloneDir(f.Data, t.Source), "KAMAR_TASK=" + id}
+func (f Factory) setup(ctx context.Context, t Task, id string, w repo.Worktree, extra ...string) gates.Outcome {
+	env := append([]string{"KAMAR_WORKTREE=" + w.Dir, "KAMAR_CLONE=" + repo.CloneDir(f.Data, t.Source), "KAMAR_TASK=" + id}, extra...)
 	if l, err := net.Listen("tcp", "127.0.0.1:0"); err == nil {
 		env = append(env, fmt.Sprintf("KAMAR_PORT=%d", l.Addr().(*net.TCPAddr).Port))
 		l.Close()

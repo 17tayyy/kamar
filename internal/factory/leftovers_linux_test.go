@@ -236,6 +236,7 @@ while true; do sleep 0.05; done
 		"docker": `#!/bin/sh
 case "$*" in
 "compose ls "*) printf '[{"Name":"left","ConfigFiles":"%s/compose.yaml"},{"Name":"other","ConfigFiles":"/elsewhere/compose.yaml"}]' "$(cat '` + seen + `/dir')" ;;
+"volume ls "*|"network ls "*) ;;
 *) echo "$*" >> '` + downs + `' ;;
 esac
 `,
@@ -275,6 +276,66 @@ esac
 	}
 }
 
+// worktreeSince leaves at dir what git makes of a worktree, as made at a time.
+func worktreeSince(t *testing.T, dir string, at time.Time) {
+	t.Helper()
+	git := filepath.Join(dir, ".git")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(git, []byte("gitdir: /elsewhere\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(git, at, at); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A compose file may fix its project's name: started from a worktree, it takes the project another folder had running,
+// and Docker says it is the worktree's. Its data is not.
+func TestAComposeProjectThatWasThereBeforeTheWorktreeStaysWithItsData(t *testing.T) {
+	bin, dir := t.TempDir(), filepath.Join(t.TempDir(), "w1")
+	made := time.Date(2026, 3, 4, 10, 0, 0, 5e8, time.UTC)
+	worktreeSince(t, dir, made)
+	downs, volume, network := filepath.Join(bin, "downs"), filepath.Join(bin, "volume"), filepath.Join(bin, "network")
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(`#!/bin/sh
+case "$*" in
+"compose ls "*) printf '[{"Name":"app","ConfigFiles":"%s/compose.yaml"}]' '`+dir+`' ;;
+"volume ls --quiet --filter label=com.docker.compose.project=app") if [ -s '`+volume+`' ]; then echo app_db; fi ;;
+"network ls --quiet --filter label=com.docker.compose.project=app") if [ -s '`+network+`' ]; then echo 0a1b; fi ;;
+"volume inspect --format {{json .CreatedAt}} app_db") cat '`+volume+`' ;;
+"network inspect --format {{json .Created}} 0a1b") cat '`+network+`' ;;
+"compose -p "*) echo "$*" >> '`+downs+`' ;;
+*) exit 1 ;;
+esac
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	const before, after = `"2026-03-04T10:59:59+01:00"`, `"2026-03-04T11:00:00+01:00"`
+	for _, c := range []struct {
+		name, volume, network string
+		goes                  bool
+	}{
+		{"all of it since", after, `"2026-03-04T10:00:00.7Z"`, true},
+		{"neither volumes nor networks", "", "", true},
+		{"a volume from before", before, `"2026-03-04T10:00:00.7Z"`, false},
+		{"a network from before", "", `"2026-03-04T09:00:00.123456789Z"`, false},
+		{"a volume of who knows when", "n/a", "", false},
+	} {
+		os.Remove(downs)
+		for path, says := range map[string]string{volume: c.volume, network: c.network} {
+			if err := os.WriteFile(path, []byte(says), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		stopLeftovers(t.Context(), dir)
+		if got, _ := os.ReadFile(downs); (string(got) == "compose -p app down --volumes --remove-orphans\n") != c.goes || !c.goes && len(got) > 0 {
+			t.Errorf("%s: docker was told %q", c.name, got)
+		}
+	}
+}
+
 // What the subagents of an agent started goes with what it started itself, and what another folder has stays.
 func TestTheComposeProjectsOfAWorktreeAndOfItsSubagentsEndTogether(t *testing.T) {
 	bin, dir := t.TempDir(), filepath.Join(t.TempDir(), "w1")
@@ -282,11 +343,13 @@ func TestTheComposeProjectsOfAWorktreeAndOfItsSubagentsEndTogether(t *testing.T)
 	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(`#!/bin/sh
 case "$*" in
 "compose ls "*) printf '[{"Name":"own","ConfigFiles":"%s/compose.yaml"},{"Name":"part","ConfigFiles":"%s.agents/agent-1/compose.yaml"},{"Name":"other","ConfigFiles":"%s0/compose.yaml"}]' '`+dir+`' '`+dir+`' '`+dir+`' ;;
+"volume ls "*|"network ls "*) ;;
 *) echo "$*" >> '`+downs+`' ;;
 esac
 `), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	worktreeSince(t, dir, time.Now())
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	const want = "compose -p own down --volumes --remove-orphans\ncompose -p part down --volumes --remove-orphans\n"
 	stopLeftovers(t.Context(), dir)

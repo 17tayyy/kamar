@@ -153,7 +153,9 @@ repos:
 
 The agent of a task, the one that tries its change and its reviewer work as a session of Claude Code does: with
 its default tools, subagents, skills and web search included, and with your own Claude Code settings, so your
-skills, plugins and hooks run in them. The reviewer does it in a copy of the worktree that goes once it ends.
+skills, plugins and hooks run in them. The reviewer does it in a copy of the worktree that goes once it ends, with
+its Docker Compose projects: they have the copy's name there (`COMPOSE_PROJECT_NAME`). kamar takes down the projects an
+agent leaves running, but never one with volumes or networks from before its worktree.
 `agents.harness` in `kamar.yaml` changes that, also in Settings, Agents:
 
 ```yaml

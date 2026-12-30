@@ -102,7 +102,7 @@ case " $* " in
 	approve) out='"structured_output":{"summary":"Looks right.","findings":[]}' ;;
 	major|minor) out='"structured_output":{"summary":"One problem.","findings":[{"file":"work.txt","line":1,"severity":"'$v'","problem":"the '"$v"' problem'"$which"'","fix":"do it right"}]}' ;;
 	tamper) o=${PWD##*/review-}; o=${o%-*-*}; echo x > "../$o/tampered.txt"; out='"structured_output":{"summary":"Fine.","findings":[]}' ;;
-	scratch) echo x > scratch.txt; git add scratch.txt; git commit --quiet -m scratch; pwd > "$S/review-dir"; ls -a > "$S/review-ls"
+	scratch) echo x > scratch.txt; git add scratch.txt; git commit --quiet -m scratch; pwd > "$S/review-dir"; echo "$COMPOSE_PROJECT_NAME" > "$S/review-compose"; ls -a > "$S/review-ls"
 		sleep 300 > /dev/null 2>&1 & echo $! > "$S/review-pid"
 		out='"structured_output":{"summary":"Looks right.","findings":[]}' ;;
 	none) out='"x":0' ;;
@@ -453,7 +453,7 @@ func TestAReviewerWorksInACopyOfTheWorktreeThatGoesAway(t *testing.T) {
 	fk.set(t, "verdict-1", "scratch")
 	databases := t.TempDir()
 	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: src, Text: "Add work.txt",
-		Setup: `touch set-up.txt; mkdir "` + databases + `/$KAMAR_TASK"`})
+		Setup: `touch set-up.txt; mkdir "` + databases + `/$KAMAR_TASK"; echo "$COMPOSE_PROJECT_NAME" > compose.txt; cp compose.txt "` + databases + `/$KAMAR_TASK"`})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -477,6 +477,11 @@ func TestAReviewerWorksInACopyOfTheWorktreeThatGoesAway(t *testing.T) {
 	// What a setup names after its task, such as a database, is not the same in both.
 	if made, _ := os.ReadDir(databases); len(made) != 2 || !slices.ContainsFunc(made, func(d os.DirEntry) bool { return d.Name() == r.ID }) {
 		t.Errorf("the setups of %s and of its reviewer's copy made %v", r.ID, made)
+	}
+	// What it starts with Compose is a project of the copy's own, in its setup too, whatever name the compose file fixes.
+	own := strings.TrimSpace(fk.get(t, "review-compose"))
+	if inSetup, _ := os.ReadFile(filepath.Join(databases, r.ID+"r", "compose.txt")); own != filepath.Base(dir) || strings.TrimSpace(string(inSetup)) != own {
+		t.Errorf("in the copy %s, Compose's project is %q, and %q in its setup", dir, own, inSetup)
 	}
 	// What the reviewer left running in its copy ended with it.
 	pid := strings.TrimSpace(fk.get(t, "review-pid"))
