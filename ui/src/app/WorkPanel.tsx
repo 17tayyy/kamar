@@ -60,6 +60,7 @@ import {
   nextOf,
   optionsOf,
   pullActions,
+  sendsBack,
   start,
   targetOf,
   tell,
@@ -235,10 +236,11 @@ export function WorkPanel({
   const deeds: Deed[] = work ? [...deedsOf(work, !!behind), ...(leaves ? (["leave"] as const) : [])] : [];
   // Once the last decision that waited is settled, what waits next takes its place; opened to look at, it stays.
   // With taken kamar has it already, though the board may say for a while that it waits.
-  const settled = ({ talked = false, taken = false } = {}) => {
+  // One sent back to its task waits no more until that ends.
+  const settled = ({ talked = false, taken = false, back = false } = {}) => {
     const waits = waiting.flatMap(({ placed: p }) => (p?.column === "waiting" && workOf(p) === id ? [p.card] : []));
     if (!waits.some((w) => w.decisions) || shown.current !== id) return;
-    const more = !talked && waits.some((w) => w.kind !== "decisions");
+    const more = !talked && !back && waits.some((w) => w.kind !== "decisions");
     if (talked) decided.current.add(id);
     if (taken && !more && page === "inbox") settle(id);
     pass(more);
@@ -248,7 +250,7 @@ export function WorkPanel({
     // Without its decisions, one that goes in on its own waits for nobody.
     const still = (card: BoardWait) => card.kind !== "decisions" && !goesIn({ ...card, decisions: undefined });
     const alone = !(peek("/board").data as Board | undefined)?.waiting.some((card) => still(card) && workOf({ column: "waiting", card }) === id);
-    if (o && decide(work!.decisions!, q, o, alone)) settled({ talked: o.do === "talk" });
+    if (o && decide(work!.decisions!, q, o, alone)) settled({ talked: o.do === "talk", back: sendsBack(work!.decisions!, q, o) });
   };
   const tabs = work ? tabsOf(work) : [];
   // One the address names changes with it, for coming back from a note to be at the same.

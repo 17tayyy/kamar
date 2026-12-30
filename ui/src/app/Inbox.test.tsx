@@ -144,6 +144,26 @@ const hold = () => {
   return () => act(async () => answer());
 };
 
+test("what a pull request has to decide while its task goes on is a question, and not one to merge", async () => {
+  const decisions = {
+    pull: "acme/shop#214",
+    repo: "acme/shop",
+    number: 214,
+    title: "The cart stays",
+    author: "me",
+    task: "p1",
+    public: false,
+    updated: "",
+    questions: [{ id: "d1" }],
+  };
+  answers["/board"] = { ...board, waiting: [{ ...shop, key: "decisions:214", kind: "decisions", task: "p1", title: "The cart stays", since: ago(5), decisions }], ended: [] };
+  await open();
+  expect(rows()).toEqual(["p1"]);
+  expect(row("p1").textContent).toContain("1 decision of PR 214");
+  expect(row("p1").textContent).not.toContain("ready");
+  expect(row("p1").querySelector("[data-state]")?.getAttribute("data-state")).toBe("asks");
+});
+
 test("the inbox is what opens first, with all that waits for the user, the latest first, and what each one needs", async () => {
   await open();
   expect($("main h1")!.textContent).toBe("Inbox");

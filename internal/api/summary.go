@@ -101,7 +101,7 @@ func (s *Server) waitingCount(ctx context.Context) int {
 		log.Printf("summary: %v", err)
 		return 0
 	}
-	return len(in.waits())
+	return len(in.byWork(in.waits()))
 }
 
 func (s *Server) inboxNow(ctx context.Context, now time.Time) (inboxReads, error) {
@@ -136,7 +136,9 @@ func (s *Server) readInbox(ctx context.Context, project string, now time.Time, t
 			in.Suggestions = append(in.Suggestions, setupRead{Repo: name, Source: rp.Source, State: sg.State, Blocked: sg.Blocked, At: strings.Trim(string(at), `"`)})
 		}
 	}
+	on := map[string]bool{}
 	for _, t := range slices.Backward(tasks) {
+		on[t.ID] = goesOn(t.State)
 		read := taskRead{ID: t.ID, Repo: s.Tools.RepoOf(ctx, t.Source), State: string(t.State)}
 		switch {
 		case t.State == store.Waiting:
@@ -172,7 +174,7 @@ func (s *Server) readInbox(ctx context.Context, project string, now time.Time, t
 		if !p.Pull.Open() || !known[strings.ToLower(p.Repo)] {
 			continue
 		}
-		read := pullRead{Pull: pullKeyOf(p.Repo, p.Pull.Number), State: "open", task: p.TaskID}
+		read := pullRead{Pull: pullKeyOf(p.Repo, p.Pull.Number), State: "open", task: p.TaskID, goesOn: on[p.TaskID]}
 		if p.Pull.Draft {
 			read.State = "draft"
 		}

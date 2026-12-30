@@ -268,10 +268,18 @@ const queued = ({ task, title, repo, project, issue, issue_kind, machine, gist }
   deletions: 0,
 });
 
-// withTasks is the board once a change is made to these tasks: one that goes to the queue goes to its end, and one that
-// is cancelled or taken out leaves.
+// deciding is what still waits of a work that goes on: the decisions of its pull request, which its agent hears as it works.
+// The pull request is to review once that ends.
+const deciding = ({ decisions, ...card }: BoardWait): BoardWait[] =>
+  decisions ? [{ ...card, decisions, kind: "decisions", key: "decisions:" + decisions.pull, question: undefined, options: undefined, pull: undefined }] : [];
+
+// withTasks is the board once a change is made to these tasks: one that goes to the queue goes to its end, with its pull
+// request, and one that is cancelled or taken out leaves.
 export function withTasks(board: Board, ids: string[], to: (t: TaskLine) => TaskLine | undefined): Board {
   const starting: BoardWork[] = [];
+  const starts = (card: BoardCard) => {
+    if (![...board.working, ...starting].some((w) => w.task === card.task)) starting.push(queued(card));
+  };
   let same = true;
   function changed<P extends Placed>(column: P["column"], cards: P["card"][]): P["card"][] {
     return cards.flatMap((card) => {
@@ -285,17 +293,24 @@ export function withTasks(board: Board, ids: string[], to: (t: TaskLine) => Task
       if (now.state === was.state) return [{ ...card, machine }];
       if (column === "working") return [{ ...card, machine, state: now.state }];
       if (now.state !== "queued") return [card];
-      starting.push(queued({ ...card, machine }));
-      // Its pull request still waits.
-      return "pull" in card && typeof card.pull === "object" ? [{ ...card, kind: "pull" as const, key: "pull:" + card.pull.pull }] : [];
+      starts({ ...card, machine });
+      return column === "waiting" ? (deciding(card as BoardWait) as P["card"][]) : [];
     });
   }
+  // The card of a pull request is not where its task stands: all it does with it is leave once that goes on.
+  const ofPull = (card: BoardWait) => {
+    if (card.kind !== "pull" || !card.task || !ids.includes(card.task)) return [card];
+    if (to({ id: card.task, state: "done", repo: card.repo ?? "", task: card.title, created: "" })?.state !== "queued") return [card];
+    same = false;
+    starts(card);
+    return deciding(card);
+  };
   const next = {
     ...board,
     issues: changed<Extract<Placed, { column: "issues" }>>("issues", board.issues),
     working: changed<Extract<Placed, { column: "working" }>>("working", board.working),
-    waiting: changed<Extract<Placed, { column: "waiting" }>>("waiting", board.waiting),
     ended: changed<Extract<Placed, { column: "ended" }>>("ended", board.ended),
+    waiting: changed<Extract<Placed, { column: "waiting" }>>("waiting", board.waiting).flatMap(ofPull),
   };
   return same ? board : { ...next, working: [...next.working, ...starting] };
 }
@@ -375,8 +390,10 @@ export const oneLess: Change = (path, data) => {
   return { ...frame, waiting: Math.max(0, frame.waiting - 1) };
 };
 
-// answeredOne is oneLess for a question, whose task may still wait with its pull request, unless that waits for nobody.
-export const answeredOne = (wait?: Pick<BoardWait, "kind" | "pull">): Change => (wait?.pull && !forNobody(wait.pull) && wait.kind !== "pull" ? (_, data) => data : oneLess);
+// answeredOne is oneLess for a question, unless its pull request still has something to decide. With an answer that ends its
+// task its pull request waits from then on, if it is for the user.
+export const answeredOne = (wait: Pick<BoardWait, "decisions" | "pull">, ends = false): Change =>
+  wait.decisions || (ends && wait.pull && !forNobody(wait.pull)) ? (_, data) => data : oneLess;
 
 // onEnded changes the card of a task that ended, or takes it off when to gives nothing.
 export const onEnded =

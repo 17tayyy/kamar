@@ -638,6 +638,28 @@ test("the other choice of what kamar decided stays when it leaves a comment to c
   expect(panel()?.dataset.work).toBe("w1");
 });
 
+test("a pull request sent back to its task waits no more until that ends, and one to change is not to merge", async () => {
+  const pq = { ...questions, pull: "acme/shop#7", number: 7, task: "w3", questions: [decision("d1", 2)] };
+  answers["/board"] = { ...board, waiting: [{ ...board.waiting[2], decisions: pq } as unknown as BoardWait, board.waiting[0]], ended: [] };
+  answers["/work/w3"] = { ...works.w3, decisions: pq };
+  await open("/?work=w3&in=waiting");
+  await key("1");
+  expect(panel()?.dataset.work).toBe("w1");
+  expect($('[data-page="inbox"]')?.textContent).toContain("1 thing waits for you");
+  await act(async () => root!.unmount());
+  box.remove();
+  answers["/board"] = { ...board, waiting: [board.waiting[2], board.waiting[0]], ended: [] };
+  answers["/work/w3"] = works.w3;
+  await open("/?work=w3&in=waiting");
+  await click(deed("changes"));
+  await type($("[data-foot] textarea"), "Fewer colors");
+  await click(deed("send"));
+  await settle(20);
+  expect(sent.at(-1)).toEqual({ path: "/tasks/w3/answer", body: { answer: "Fewer colors" } });
+  expect(panel()?.dataset.work).toBe("w1");
+  expect($('[data-page="inbox"]')?.textContent).toContain("1 thing waits for you");
+});
+
 test("a pull request whose decisions are settled still waits to be merged", async () => {
   asksOf9({ ...questions, questions: [decision("d1", 1)] });
   answers["/board"] = { ...board, waiting: (answers["/board"] as Board).waiting.slice(0, 1), ended: [] };
