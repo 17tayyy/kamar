@@ -33,6 +33,7 @@ import { ItemPanel } from "./ItemPanel";
 import { Loading } from "./Loading";
 import { ask, hold, land, surely, type Sure } from "./land";
 import { settle } from "./inboxView";
+import { asLarge, cameFrom } from "./large";
 import { aside, focus, headline, mainButton as main, plainButton as plain, rise, roomyBody, roomySide, roomyText, smallButton, splitFoot } from "./look";
 import { NotePanel } from "./NotePanel";
 import { ProjectMark } from "./ProjectMark";
@@ -97,10 +98,14 @@ export function OpenWork({
   ...rest
 }: Omit<Props, "beside" | "id" | "frame"> & { data: unknown; failed?: Unanswered; use: NonNullable<Whole["useBeside"]>; around: Around }) {
   const useBeside = use;
-  const own = useBeside(data as never, around);
+  const { closed, address, ...own } = useBeside(data as never, around);
   // From a note to its work and from a work to a note, closing goes back to the other, on every page.
   const back = backFrom(around.address);
-  const beside = back ? { ...own, closed: back } : own;
+  const beside: Beside = {
+    ...own,
+    closed: back ?? cameFrom(around.address) ?? closed,
+    address: (p, reviewing) => asLarge(address(p, reviewing), around.address),
+  };
   if (isNote(around.id))
     return <NotePanel address={around.address} beside={beside} frame={around.frame} id={around.id} phone={rest.phone} setWide={rest.setWide} wide={rest.wide} />;
   if (isThing(around.id))

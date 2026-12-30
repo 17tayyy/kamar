@@ -220,8 +220,9 @@ plan is `timer`.
   number in a box, `app-primary`: it is the only one that asks for something. The board says what runs, "5 running", and the
   PRs how many are open, in `app-mut`.
 - Under the projects, "Right now" has what runs and what asks, of the project chosen, on every page: its state, its title and
-  since when. It opens where it is, on the board or in the inbox. With more than eight, the rest are "3 more". With nothing
-  under way it is not there.
+  since when. What runs opens on the whole page, and closing it goes back to the page the user was at, also after a reload or
+  after passing to another; made small, it is beside the board. What asks opens in the inbox. With more than eight, the rest
+  are "3 more", on the board. With nothing under way it is not there.
 - On a phone the tabs are Inbox, Board, PRs, History and More.
 
 ## The inbox

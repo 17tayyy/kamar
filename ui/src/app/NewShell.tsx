@@ -31,6 +31,7 @@ import { Idea } from "./Idea";
 import { KamarNotices, noticesIn } from "./KamarNotices";
 import { Loading } from "./Loading";
 import { useInbox } from "./inboxView";
+import { cameFrom, largeFrom, notLarge } from "./large";
 import { Lasts, standingOf } from "./BoardBits";
 import { addressOf } from "./boardActions";
 import { keyOf, useIsOpen } from "./BoardCard";
@@ -152,8 +153,11 @@ function Now({ works }: { works: Placed[] }) {
   );
 }
 
+// NowRow opens its work on the whole page, over the one the user is at, and not beside the board: it is the work they want.
+// One that asks opens in the inbox, which gives it most of the page.
 function NowRow({ placed }: { placed: Placed }) {
   const isOpen = useIsOpen(placed);
+  const address = withoutSettings(useAddress());
   const title = unmarked(placed.card.title);
   return (
     <a
@@ -165,7 +169,7 @@ function NowRow({ placed }: { placed: Placed }) {
       )}
       data-live={placed.card.task}
       title={title}
-      {...link(addressOf(placed)!)}
+      {...link(largeFrom(addressOf(placed)!, address))}
     >
       <StateIcon standing={standingOf(placed)} />
       <span className="min-w-0 flex-1 truncate">{title}</span>
@@ -612,8 +616,13 @@ function Shell({ pages = appPages, away }: ShellProps) {
   // The inbox is always gone through; other pages when the address says so, which has all the room.
   const asksReview = !!named && query("review") === "1";
   const reviewing = !!work && (!!whole?.first || asksReview);
+  const large = !!named && !!cameFrom(address);
   const [wide, setWide] = useState(false);
-  useLayoutEffect(() => setWide(asksReview && !whole?.first), [asksReview, !named, !whole?.first]);
+  useLayoutEffect(() => setWide((asksReview || large) && !whole?.first), [asksReview, large, !named, !whole?.first]);
+  const widen = (to: boolean) => {
+    if (large && !to) navigate(notLarge(all) + hash, true, history.state);
+    setWide(to);
+  };
   useEffect(() => {
     if (named) setNoting("");
   }, [named]);
@@ -726,7 +735,7 @@ function Shell({ pages = appPages, away }: ShellProps) {
               key={page!.name}
               phone={phone}
               reviewing={reviewing}
-              setWide={setWide}
+              setWide={widen}
               use={whole!.useBeside!}
               wide={wide && !split}
             />
