@@ -280,7 +280,7 @@ esac
 
 // dockerWith puts first in the PATH a docker whose Compose projects are the files of a folder, by name, each with its
 // configuration files and, in a second line, its status, whose volumes are those of another, each named as its project,
-// and that keeps what it takes down, and how when its volumes or its containers stay.
+// and that keeps what it is told to take down or stop.
 func dockerWith(t *testing.T) (projects, volumes, downs string) {
 	t.Helper()
 	bin := t.TempDir()
@@ -292,8 +292,11 @@ case "$*" in
 done; echo ']' ;;
 "volume ls "*) [ ! -f '` + bin + `/down' ] || exit 1; ls '` + volumes + `' ;;
 "network ls "*) ;;
-"compose -p "*" down --volumes --remove-orphans") echo "$3" >> '` + downs + `'; rm -f '` + projects + `/'"$3" '` + volumes + `/'"$3" ;;
-"compose -p "*) shift 2; echo "$*" >> '` + downs + `' ;;
+"compose -p "*) name=$3; shift 2; echo "$*" >> '` + downs + `'; case "$*" in
+	*" stop") files=$(sed -n 1p '` + projects + `/'"$name"); printf '%s\nexited(1)' "$files" > '` + projects + `/'"$name" ;;
+	*) rm -f '` + projects + `/'"$name" ;;
+	esac
+	case "$*" in *" --volumes "*) rm -f '` + volumes + `/'"$name" ;; esac ;;
 *) exit 1 ;;
 esac
 `
@@ -326,37 +329,49 @@ func TestAComposeProjectThatWasThereBeforeARunStaysWithItsData(t *testing.T) {
 	if err != nil || !r.Done() {
 		t.Fatalf("report = %+v, %v", r, err)
 	}
-	if got, _ := os.ReadFile(downs); string(got) != "first\nsetup\n" && string(got) != "setup\nfirst\n" {
-		t.Errorf("of what its setup and its agent started, docker took down %q", got)
+	told := func(when string, want ...string) {
+		t.Helper()
+		raw, _ := os.ReadFile(downs)
+		os.Remove(downs)
+		got := strings.Split(strings.TrimSpace(string(raw)), "\n")
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s, docker was told %q, want %q", when, got, want)
+		}
 	}
+	const down = " down --volumes --remove-orphans"
+	told("of what the setup and the agent started", "first"+down, "setup"+down)
 
-	// Now that the worktree is there, the user starts one, and has two that do not run: one with its containers, and one
-	// with no more than its data.
-	os.Remove(downs)
-	const user = "/home/user/app/compose.yaml\n"
-	put(projects, "running", user+"exited(1), running(1)")
-	put(projects, "stopped", user+"exited(2)")
+	// Now that the worktree is there, the user starts one, and has three that do not run: two with their containers, of
+	// which the agent makes anew all or a part, and one with no more than its data.
+	const user = "/home/user/app/compose.yaml"
+	put(projects, "running", user+"\nexited(1), running(1)")
+	put(projects, "stopped", user+"\nexited(2)")
+	put(projects, "part", user+"\nexited(2)")
 	put(volumes, "data", "")
-	fk.set(t, "implementer", starts("running stopped data mine "+r.ID)+commits)
+	again := starts("running stopped data mine "+r.ID) + `; echo "` + user + `,$PWD/compose.yaml" > '` + projects + `/part'`
+	fk.set(t, "implementer", again+commits)
 	task.Prior, task.Reply = &r, "Add more"
 	if r, err = f.Run(t.Context(), task); err != nil || len(r.Rounds) != 2 {
 		t.Fatalf("going on, the report = %+v, %v", r, err)
 	}
-	got, _ := os.ReadFile(downs)
-	down := strings.Split(strings.TrimSpace(string(got)), "\n")
-	slices.Sort(down)
-	want := []string{"data down --remove-orphans", "mine", r.ID, "stopped stop"}
-	slices.Sort(want)
-	if !slices.Equal(slices.Compact(down), want) {
-		t.Errorf("docker was told %q, want what the agent started anew down, and what did not run with its data", down)
+	told("after a round", "data down --remove-orphans", "mine"+down, r.ID+down, "part stop", "stopped stop")
+
+	// The user starts one of them again, which makes its containers anew, and the next round is cut.
+	put(projects, "stopped", user+"\nrunning(2)")
+	noteCompose(t.Context(), r.Worktree.Dir)
+	cmd := exec.Command("sh", "-c", again)
+	cmd.Dir = r.Worktree.Dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
 	}
-	// It is so when a round that comes after is cut too, and the one that ran goes on.
-	os.Remove(downs)
 	if err := stopCutRound(t.Context(), r.Worktree.Dir); err != nil {
 		t.Fatal(err)
 	}
-	if again, _ := os.ReadFile(downs); strings.Contains(string(again), "running") || strings.Contains(string(again), "--volumes") {
-		t.Errorf("after a cut, docker was told %q", again)
+	told("after a cut", "data down --remove-orphans", "mine"+down, r.ID+down, "part stop")
+	if _, err := os.Stat(filepath.Join(volumes, "data")); err != nil {
+		t.Errorf("the user's data went: %v", err)
 	}
 }
 
@@ -377,7 +392,7 @@ func TestWhatKamarCannotTellOfAComposeProjectStays(t *testing.T) {
 		}
 	}
 	stopLeftovers(t.Context(), dir)
-	if got, _ := os.ReadFile(downs); string(got) != "w1\n" {
+	if got, _ := os.ReadFile(downs); string(got) != "w1 down --volumes --remove-orphans\n" {
 		t.Errorf("docker took down %q", got)
 	}
 }

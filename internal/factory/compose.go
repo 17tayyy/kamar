@@ -97,15 +97,18 @@ func noteCompose(ctx context.Context, dir string) {
 	seen := composeSeen{Others: map[string]string{}, Unsure: before.Unsure || err != nil}
 	for _, name := range names {
 		p, listed := projects[name]
-		switch was, taken := before.Others[name]; {
+		was, known := before.Others[name]
+		switch {
 		case name == composeName(dir):
 		case !listed:
 			seen.Others[name] = composeDataOnly
-		case !p.all(dir):
-			seen.Others[name] = p.state
-		case taken:
-			// What ran in the worktree took it over, and has it still.
+		case !known && p.all(dir):
+			// It is the worktree's own.
+		case known && p.any(dir):
+			// What ran in the worktree took it over, or a part of it, and may have it running still.
 			seen.Others[name] = was
+		default:
+			seen.Others[name] = p.state
 		}
 	}
 	if raw, err := json.Marshal(seen); err == nil {
@@ -122,6 +125,11 @@ type composeProject struct {
 // all says every container of the project was started from the worktree at dir or from those of its subagents.
 func (p composeProject) all(dir string) bool {
 	return !slices.ContainsFunc(p.files, func(file string) bool { return !inWorktree(dir, file) })
+}
+
+// any says a container of the project was started from there: Compose makes anew only those that differ.
+func (p composeProject) any(dir string) bool {
+	return slices.ContainsFunc(p.files, func(file string) bool { return inWorktree(dir, file) })
 }
 
 // inWorktree says a file is in the worktree at dir or in those of its subagents.
@@ -170,24 +178,23 @@ func stopComposeIn(ctx context.Context, dir string) {
 	seen := seenCompose(dir)
 	for _, name := range slices.Sorted(maps.Keys(projects)) {
 		p := projects[name]
-		if !slices.ContainsFunc(p.files, func(file string) bool { return inWorktree(dir, file) }) {
+		if !p.any(dir) {
 			continue
 		}
-		end := []string{"down", "--volumes", "--remove-orphans"}
+		was, other := seen.Others[name]
+		var end []string
+		switch {
 		// What has the name Compose gives by itself to one started from the worktree is of nothing else.
-		if was, other := seen.Others[name]; name != composeName(dir) && (seen.Unsure || other) {
-			switch {
-			// Someone else may have started a part of it since.
-			case seen.Unsure || !p.all(dir):
-				continue
-			case was == composeDataOnly:
-				end = []string{"down", "--remove-orphans"}
-			case was == composeStopped:
-				end = []string{"stop"}
-			default:
-				continue
-			}
+		case name == composeName(dir), !other && !seen.Unsure:
+			end = []string{"down", "--volumes", "--remove-orphans"}
+		case seen.Unsure:
+		case was == composeDataOnly && p.all(dir):
+			end = []string{"down", "--remove-orphans"}
+		case was == composeStopped && p.state == composeRunning:
+			end = []string{"stop"}
 		}
-		_ = exec.CommandContext(ctx, "docker", append([]string{"compose", "-p", name}, end...)...).Run()
+		if end != nil {
+			_ = exec.CommandContext(ctx, "docker", append([]string{"compose", "-p", name}, end...)...).Run()
+		}
 	}
 }
