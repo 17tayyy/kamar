@@ -184,7 +184,9 @@ type IssueMade struct {
 	Why     string   `json:"why,omitempty"`
 	Detail  string   `json:"detail,omitempty"`
 	Missing []string `json:"missing,omitempty"`
-	// Maybe says an answer about it was lost, so kamar looks for it before it creates it.
+	// Again says the user had kamar try it again, and Maybe that an answer about it was lost: kamar looks for it before it
+	// creates it.
+	Again bool `json:"again,omitempty"`
 	Maybe bool `json:"maybe,omitempty"`
 }
 
