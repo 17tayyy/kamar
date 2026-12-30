@@ -95,7 +95,7 @@ if grep -q "Kamar keeps on its own the ones you approve" "$S/prompt-$n"; then
 fi
 case " $* " in
 *" --json-schema "*)
-	r=$(( $(cat "$S/reviews" 2>/dev/null || echo 0) + 1 )); echo $r > "$S/reviews"
+	r=$(( $(cat "$S/reviews" 2>/dev/null || echo 0) + 1 )); echo $r > "$S/reviews"; echo "$KAMAR_TASK" >> "$S/review-names"
 	v=$(cat "$S/verdict-$r" 2>/dev/null || echo approve)
 	if [ -s "$S/major-when" ] && grep -qF "$(cat "$S/major-when")" "$S/prompt-$n"; then v=major; which=", the $r-th"; fi
 	case $v in
@@ -490,13 +490,15 @@ func TestAReviewerWorksInACopyOfTheWorktreeThatGoesAway(t *testing.T) {
 	}
 }
 
-// A setup may make a database with the name it is given: a task's reviews share one, instead of leaving one each.
-func TestTheReviewsOfATaskSetTheirCopiesUpWithOneName(t *testing.T) {
+// A setup may make a database with the name it is given, and what the reviewer runs then look for it by that name: a
+// task's reviews share one, instead of leaving one each, also as one goes on in its session once it has its turn.
+func TestTheReviewsOfATaskWorkWithOneName(t *testing.T) {
 	t.Parallel()
 	fk := newFake(t)
-	fk.set(t, "verdict-1", "major")
+	fk.set(t, "verdict-1", `{"summary":"It may not start.","findings":[],"try":true}`)
+	fk.set(t, "verdict-2", "major")
 	names := filepath.Join(t.TempDir(), "names")
-	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: source(t), Text: "Add work.txt",
+	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: source(t), Text: "Add work.txt", Verify: "Run the app",
 		Setup: `echo "$KAMAR_TASK" >> "` + names + `"`})
 	if err != nil || len(r.Rounds) != 2 || r.Rounds[1].Review == nil {
 		t.Fatalf("report = %+v, %v", r, err)
@@ -504,6 +506,9 @@ func TestTheReviewsOfATaskSetTheirCopiesUpWithOneName(t *testing.T) {
 	got, _ := os.ReadFile(names)
 	if want := r.ID + "\n" + r.ID + "r\n" + r.ID + "r\n"; string(got) != want {
 		t.Errorf("the setups of the task and of its two reviews were named %q, want %q", got, want)
+	}
+	if got, want := fk.get(t, "review-names"), strings.Repeat(r.ID+"r\n", 3); got != want {
+		t.Errorf("the reviewers worked as %q, want %q", got, want)
 	}
 }
 

@@ -278,11 +278,13 @@ func (f Factory) runReviewer(ctx context.Context, t Task, id string, n int, w re
 	if err != nil {
 		return agent.Result{}, "", fmt.Errorf("copying the worktree for the reviewer: %w", err)
 	}
+	// What the repository names after the task, such as its database, is the task's: the reviewer has another name, in its
+	// setup and in what it runs, and the same in every review, for them to share one instead of leaving one each.
+	named := id + "r"
 	if t.Setup != "" {
 		// The copy is a new worktree: it gets the repository's setup, as the task's did, for the reviewer to run its
-		// tests and its trial. It has a name of its own there, since what a setup names after the task, such as its
-		// database, is the task's, and the same in every review, for them to share one instead of leaving one each.
-		if o := f.setup(ctx, t, id+"r", cp, composeEnv(cp.Dir)); !o.OK {
+		// tests and its trial.
+		if o := f.setup(ctx, t, named, cp, composeEnv(cp.Dir)); !o.OK {
 			prompt += "\nThe repository's setup, `" + t.Setup + "`, failed in your copy, so set up what you run yourself. It printed:\n```\n" +
 				lastLines(o.Output, 20) + "\n```\n"
 		}
@@ -290,7 +292,7 @@ func (f Factory) runReviewer(ctx context.Context, t Task, id string, n int, w re
 	defer drop()
 	prompt += hostedNote(t.Hosted)
 	name, s := runName(RunReview, n), reviewSpec(t, prompt, dirs)
-	s.Env = append(s.Env, composeEnv(cp.Dir))
+	s.Env = append(s.Env, "KAMAR_TASK="+named, composeEnv(cp.Dir))
 	if !tries {
 		res, log, err := f.run(ctx, t, id, name, s, cp)
 		return res, log, unlessAnswered(ctx, res, err)
