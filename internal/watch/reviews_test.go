@@ -298,7 +298,7 @@ func TestAPullRequestIsReviewedOnceItsCommitsAndChecksSettle(t *testing.T) {
 			if n != 8 || ask.CI.State != c.says || ask.HeadSHA != w.head8 || ask.Author != "bob" {
 				t.Errorf("the review of #%d is asked with %+v", n, ask)
 			}
-			if !strings.Contains(ask.Issue, "The last page never comes.") || len(ask.Said) != 1 || ask.Said[0].Body != "Mind the last page." {
+			if !strings.Contains(strings.Join(ask.Issues, "\n"), "The last page never comes.") || len(ask.Said) != 1 || ask.Said[0].Body != "Mind the last page." {
 				t.Errorf("its agent does not get what there is of it: %+v", ask)
 			}
 		})
@@ -817,22 +817,27 @@ func TestWithNobodyChosenAnyMoreNoReviewIsLeft(t *testing.T) {
 	}
 }
 
-func TestTheAgentGetsTheIssueThePullRequestLinksHoweverItNamesIt(t *testing.T) {
-	const own, others = "The last page never comes.", "It takes a minute."
+func TestTheAgentGetsTheIssuesThePullRequestNamesHoweverItDoes(t *testing.T) {
+	const own, others, inLinear = "The last page never comes.", "It takes a minute.", "Names break."
 	for name, c := range map[string]struct {
-		title, body, has string
-		unread           []string
-		tried            []string
+		title, body string
+		// has are what the issues it gets say, unread those it hears kamar does not give, and tried what kamar asks Linear for.
+		has, unread, tried []string
+		// down has Linear answer nothing.
+		down bool
 	}{
-		"by its number":               {body: "Fixes #3", has: own},
-		"by its repository":           {body: "Fixes acme/api#3", has: own},
-		"by its address":              {body: "Fixes https://github.com/acme/api/issues/3.", has: own},
-		"of the project's other one":  {body: "Resolves Acme/Web#3", has: others},
-		"after one that is not there": {body: "Fixes #404 and closes #3", has: own, unread: []string{"acme/api#404"}},
+		"by its number":               {body: "Fixes #3", has: []string{own}},
+		"by its repository":           {body: "Fixes acme/api#3", has: []string{own}},
+		"by its address":              {body: "Fixes https://github.com/acme/api/issues/3.", has: []string{own}},
+		"of the project's other one":  {body: "Resolves Acme/Web#3", has: []string{others}},
+		"after one that is not there": {body: "Fixes #404 and closes #3", has: []string{own}, unread: []string{"acme/api#404"}},
 		"of a repository out of it":   {body: "Fixes eve/secret#3", unread: []string{"eve/secret#3"}},
-		"in Linear": {title: "UTF-8 names in SHA-256 sums", body: "Part of ENG-12.", has: "Names break.",
+		"in Linear": {title: "UTF-8 names in SHA-256 sums", body: "Part of ENG-12.", has: []string{inLinear},
 			tried: []string{"UTF-8", "SHA-256", "ENG-12"}},
-		"in none": {title: "Tidy up", body: "It tidies."},
+		"on GitHub and in Linear":       {body: "Fixes ENG-12, see https://github.com/acme/web/issues/3", has: []string{others, inLinear}, tried: []string{"ENG-12"}},
+		"in Linear, of another project": {body: "Fixes #3, as PAY-7", has: []string{own}, unread: []string{"PAY-7"}, tried: []string{"PAY-7"}},
+		"in Linear, which is down":      {body: "Fixes ENG-12. Closes #3", has: []string{own}, unread: []string{"ENG-12"}, down: true, tried: []string{"ENG-12"}},
+		"in none":                       {title: "Tidy up", body: "It tidies."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newReviewWorld(t)
@@ -840,19 +845,74 @@ func TestTheAgentGetsTheIssueThePullRequestLinksHoweverItNamesIt(t *testing.T) {
 			w.web = nil
 			w.pulls[0].title, w.pulls[0].body = c.title, c.body
 			var tried []string
-			w.watcher.LinearIssue = func(_ context.Context, ref string) string {
-				if tried = append(tried, ref); ref == "ENG-12" {
-					return "Names break."
+			w.watcher.LinearIssue = func(_ context.Context, project, ref string) (string, error) {
+				tried = append(tried, ref)
+				switch {
+				case c.down:
+					return "", errors.New("linear: 503 Service Unavailable")
+				case ref == "ENG-12" && project == "Acme":
+					return inLinear, nil
+				case ref == "PAY-7":
+					return "", errors.New("PAY-7 is not of the project Acme")
 				}
-				return ""
+				return "", nil
 			}
 			w.pass(31 * time.Minute)
 			_, ask := w.open()
-			if !strings.Contains(ask.Issue, c.has) || c.has == "" && ask.Issue != "" || !slices.Equal(ask.Unread, c.unread) {
-				t.Errorf("its agent gets the issue %q and hears kamar could not read %q", ask.Issue, ask.Unread)
+			if len(ask.Issues) != len(c.has) || !slices.Equal(ask.Unread, c.unread) {
+				t.Fatalf("its agent gets the issues %q and hears kamar does not give %q", ask.Issues, ask.Unread)
 			}
-			if c.tried != nil && !slices.Equal(tried[len(tried)-len(c.tried):], c.tried) {
+			for i, has := range c.has {
+				if !strings.Contains(ask.Issues[i], has) {
+					t.Errorf("its agent gets %q, not %q", ask.Issues[i], has)
+				}
+			}
+			if !slices.Equal(tried, c.tried) {
 				t.Errorf("kamar looked in Linear for %q", tried)
+			}
+		})
+	}
+}
+
+// A repository that is a folder has the name its origin gives, which takes git: cut halfway or without one, kamar cannot
+// tell whose what it keeps is.
+func TestWhatTheUserAskedForByHandOutlivesAPassThatCannotNameItsRepository(t *testing.T) {
+	for name, stops := range map[string]bool{"kamar stops halfway": true, "its folder has no origin": false} {
+		t.Run(name, func(t *testing.T) {
+			w := newReviewWorld(t)
+			w.addWeb()
+			w.held = "the plan is at 95%"
+			w.pass(time.Minute)
+			p, _ := w.store.GetPull("acme/api", 8)
+			if err := AskReview(w.store, w.watcher.Config.Get(), w.src, p); err != nil {
+				t.Fatal(err)
+			}
+			w.pass(time.Second)
+			if v := w.want(8, NotReviewed, NoPlan); !v.Asked {
+				t.Fatalf("asked by hand, its review is %+v", v)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if w.away[w.src] = true; stops {
+				cancel()
+			} else {
+				// What is of a repository kamar names goes all the same.
+				w.web[0].state, w.web[0].updated = "closed", w.now
+				w.pass(time.Second)
+				if _, kept, err := w.store.PullReviewStateOf("acme/web", 9); err != nil || kept {
+					t.Errorf("the state of a closed pull request is kept, %v", err)
+				}
+			}
+			for _, do := range []func(context.Context) error{w.watcher.StopReviews, w.watcher.ReviewNext} {
+				if err := do(ctx); (err != nil) != stops {
+					t.Errorf("the pass ends with %v", err)
+				}
+			}
+			delete(w.away, w.src)
+			w.held = ""
+			w.pass(time.Second)
+			if n, _ := w.open(); n != 8 {
+				t.Errorf("what the user asked for is lost: kamar reviews #%d", n)
 			}
 		})
 	}

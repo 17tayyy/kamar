@@ -147,10 +147,10 @@ those of its own tasks:
 - The review runs as a task does, on a computer that takes the repository: it takes a slot, spends the tasks'
   account of that computer and keeps to its limits and pauses. One runs at a time. While it waits or runs it is
   among the tasks, named as the review of that pull request, and it leaves them once it ends.
-- The agent reads the pull request, the issues it links in GitHub (`Fixes #12`, `Fixes owner/name#12` or their
-  address), of the project's repositories only, or else in Linear, what was said of it, kamar's brief of that commit,
-  the notes that bear on it and the `REVIEW.md` of its base, and is told whether it conflicts with that base, which
-  is something to change; it runs the tests and writes its own, and checks that the pull request's fail
+- The agent reads the pull request, the issues of its project it links on GitHub (`Fixes #12`, `Fixes owner/name#12`
+  or their address) and names in Linear (`ENG-12`), what was said of it, kamar's brief of that commit, the notes that
+  bear on it and the `REVIEW.md` of its base, and is told whether it conflicts with that base, which is something to
+  change, and which issues kamar could not read or are of another project; it runs the tests and writes its own, and checks that the pull request's fail
   without its change. What it changes is thrown away. A second agent reads again each finding that blocks, and
   the ones it shows wrong do not count. [The agents' boundary](agent-boundary.md#someone-elses-pull-request)
   says what it can reach.

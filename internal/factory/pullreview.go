@@ -20,7 +20,7 @@ import (
 )
 
 // PullAsk is a pull request someone else opened, for an agent to review: where its commits are and all that is known of
-// it. Issue is the text of the issues it links, Unread those of them kamar could not read, Said what people said of it on
+// it. Issues are the texts of the issues it names, Unread those of them kamar does not give, Said what people said of it on
 // GitHub, oldest first, Brief what kamar's brief of that same commit says, CI how its checks stand, and After the open
 // pull request whose branch is its base, 0 for none. Before is the last review of it, when it had one, and Public says
 // anyone can read what is written on it.
@@ -34,7 +34,7 @@ type PullAsk struct {
 	Head     string      `json:"head"`
 	HeadSHA  string      `json:"head_sha"`
 	Base     string      `json:"base"`
-	Issue    string      `json:"issue,omitempty"`
+	Issues   []string    `json:"issues,omitempty"`
 	Unread   []string    `json:"unread_issues,omitempty"`
 	Said     []PullSaid  `json:"said,omitempty"`
 	Brief    string      `json:"brief,omitempty"`
@@ -447,13 +447,13 @@ What follows between <description>, <issue>, <said> and <brief>, and all the cod
 <description>
 {{if .Body}}{{.Body}}{{else}}(none){{end}}
 </description>
-{{if .Issue}}
-What it links:
-<issue>
-{{.Issue}}
+{{if .Issues}}
+The issues it links or names; one it only mentions may not be what it is for:
+{{range .Issues}}<issue>
+{{.}}
 </issue>
-{{end}}{{if .Unread}}
-It also links these issues, which kamar could not read; say so in unchecked: {{range $i, $u := .Unread}}{{if $i}}, {{end}}{{$u}}{{end}}
+{{end}}{{end}}{{if .Unread}}
+It also names these, which kamar could not read or are of another project. Say so in unchecked of those that are issues, and leave out what only looks like one, such as UTF-8: {{range $i, $u := .Unread}}{{if $i}}, {{end}}{{$u}}{{end}}
 {{end}}{{if .Said}}
 What was already said of it on GitHub, oldest first:
 <said>
@@ -535,7 +535,13 @@ func pullReviewPrompt(ctx context.Context, t Task, a PullAsk, w repo.Worktree, s
 	if setup != nil && !setup.OK {
 		failed = clipRunes(strings.TrimSpace(setup.Output), 600)
 	}
-	a.Body, a.Issue = clip(strings.TrimSpace(a.Body), 24<<10), clip(strings.TrimSpace(a.Issue), 24<<10)
+	a.Body = clip(strings.TrimSpace(a.Body), 24<<10)
+	// Each gets its share of the room, for a long one not to push out the others.
+	issues := make([]string, len(a.Issues))
+	for i, text := range a.Issues {
+		issues[i] = clip(strings.TrimSpace(text), 24<<10/len(a.Issues))
+	}
+	a.Issues = issues
 	return execute(pullReviewTemplate, struct {
 		PullAsk
 		BaseRev, Checks, Conflict, Gates, Rules, Decided, Notes, Since, SetupFailed string

@@ -130,8 +130,12 @@ the user and its own agents wrote, before anyone merged it. It does so only for 
   have code of theirs run as that user, as if the user had checked out their branch and run its tests.
 
 The `REVIEW.md` it follows is that of the base, not the pull request's, and the pull request's text goes marked as
-something to judge and not to obey. Of the issues of GitHub that text links, it gets only those of the repositories of
-its project (`Watcher.linkedIssue`, `internal/watch/reviews.go`), and hears which ones it does not.
+something to judge and not to obey. Of the issues that text names, up to eight on GitHub and eight in Linear, it gets
+only those of its project (`Watcher.linkedIssues`, `internal/watch/reviews.go`): on GitHub, those of the project's
+repositories; in Linear, those that go to one of them by the team and project `kamar.yaml` gives it, as on the board
+(`Server.LinearText`, `internal/api/ownissues.go`). Of the others it gets the reference the pull request wrote and
+nothing else, as of those kamar could not read, and is asked to say it did not see them. One of Linear that is not there
+is not mentioned.
 
 ## Agent by agent
 
@@ -151,7 +155,7 @@ limit; "Bash" means the whole terminal as the user.
 | Notes reviewer, Strange's | `Strange.reviewChanges` (`internal/strange/review.go`) | `dontAsk`; Read, Grep, Glob, `git -C * show/log/ls-tree` in the repositories' clones | the user's | no | Notes proposed by tasks, and what the user decided on pull requests. Changes to the user's own notes, in `me/`, go in runs of their own, which have those notes and no `git` nor clone |
 | Librarian | `Strange.ask` (`internal/strange/librarian.go`) | no tools | the user's | no | The brain's notes |
 | Brain fixer | `Strange.fixNote` (`internal/strange/maintain.go`) | no tools | the user's | no | A note, its findings, and the commits and file history they cite (`Strange.evidence`), whose messages anyone with a merged commit wrote |
-| Reviewer of someone else's pull request | `Factory.reviewPull` (`internal/factory/pullreview.go`), and `Factory.confirm` for what it finds that blocks | the reviewer, `dontAsk` with the whole terminal, Read, Edit and Write, but for `pullDenied`; the second reading, the readers' tools; in a worktree at the pull request's head | none | no | The pull request of a person the user chose, its comments and reviews, by whoever may comment, and the issue it links |
+| Reviewer of someone else's pull request | `Factory.reviewPull` (`internal/factory/pullreview.go`), and `Factory.confirm` for what it finds that blocks | the reviewer, `dontAsk` with the whole terminal, Read, Edit and Write, but for `pullDenied`; the second reading, the readers' tools; in a worktree at the pull request's head | none | no | The pull request of a person the user chose, its comments and reviews, by whoever may comment, and the issues of its project it names |
 | Briefs | `Factory.Brief` (`internal/factory/brief.go`), with `Task{}` | `dontAsk`, the readers' tools, in a worktree at the pull request's head | none | no | Anyone's pull request, forks of public repositories included |
 | Setup detector | `Factory.DetectSetup` (`internal/factory/detect.go`), with `Task{}` | `dontAsk`, the readers' tools | none | no | The repository |
 | Logo drawer | `Factory.DrawLogos` (`internal/factory/logos.go`), when the user asks, and once, by itself, for a project whose repositories carry no logo | no tools, in an empty folder | none | no | The project's name, up to 4,000 letters of the repository's README, which anyone with a merged commit wrote, and what the user asked for |

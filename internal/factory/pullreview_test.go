@@ -183,7 +183,7 @@ func TestTheVerdictFollowsFromTheFindingsThatStand(t *testing.T) {
 func TestTheReviewerIsToldAllThereIsOfThePullRequest(t *testing.T) {
 	s := newStranger(t, reviewJSON("merge"), `{}`)
 	a := s.task.Pull
-	a.Issue, a.Unread, a.Brief, a.After, a.Public = "#3 Pages are lost", []string{"eve/secret#3"}, "It adds pages.", 12, true
+	a.Issues, a.Unread, a.Brief, a.After, a.Public = []string{"#3 Pages are lost" + strings.Repeat(".", 40<<10), "ENG-12 Pages in Linear"}, []string{"eve/secret#3"}, "It adds pages.", 12, true
 	a.Said = []PullSaid{{Author: "ada", Body: "Mind the empty list."}}
 	a.Before = &PullReview{SHA: "0123456789abcdef0123456789abcdef01234567", Base: "main", Verdict: PullChange, Comment: "Please test the last page.",
 		Findings: []PullFinding{{Finding: Finding{File: "pager.txt", Severity: "major", Problem: "The last page is never asked for"}}}}
@@ -192,7 +192,7 @@ func TestTheReviewerIsToldAllThereIsOfThePullRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	prompt := s.read(t, "review.prompt")
-	for _, want := range []string{"It pages.", "#3 Pages are lost", "eve/secret#3", "It adds pages.", "Mind the empty list.", "conflicts with main: no.", "#12", "Mind the last page.",
+	for _, want := range []string{"It pages.", "#3 Pages are lost", "ENG-12 Pages in Linear", "eve/secret#3", "It adds pages.", "Mind the empty list.", "conflicts with main: no.", "#12", "Mind the last page.",
 		"The last page is never asked for", "Pages start at one", "bob"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("the reviewer is not told %q", want)

@@ -878,30 +878,53 @@ func (s *Server) gitHubCard(ctx context.Context, ref string) (issueCard, error) 
 	return issueCard{}, fmt.Errorf("%s is not one of kamar's repositories", name)
 }
 
-// LinearText is the title and description of an issue of Linear, empty when kamar cannot read it.
-func (s *Server) LinearText(ctx context.Context, ref string) string {
-	c, err := s.linearCard(ctx, ref)
-	if err != nil {
-		return ""
+// LinearText is the title and description of an issue of Linear that is of the project of kamar's called project, as its
+// card says. Both are empty when there is no such issue, and the error says why kamar does not give one there may be:
+// Linear did not answer, or it is of another project.
+func (s *Server) LinearText(ctx context.Context, project, ref string) (string, error) {
+	repos := s.Config.Get().Repos
+	if l, ok := s.Sources["linear"].(LinearIssues); !ok || !l.Ready() {
+		if slices.ContainsFunc(repos, func(rp config.Repo) bool { return rp.InProject() == project && rp.LinearTeam() != "" }) {
+			return "", errNoLinear
+		}
+		return "", nil
 	}
-	return ref + " " + c.Title + "\n\n" + c.Body
+	_, i, err := s.linearIssue(ctx, ref)
+	switch {
+	case errors.Is(err, linear.ErrNotFound):
+		return "", nil
+	case err != nil:
+		return "", err
+	}
+	if rp := s.linearRepo(i, repos); rp == nil || rp.InProject() != project {
+		return "", fmt.Errorf("%s is not of the project %s", ref, project)
+	}
+	return i.Identifier + " " + i.Title + "\n\n" + i.Description, nil
 }
 
-func (s *Server) linearCard(ctx context.Context, ref string) (issueCard, error) {
+var errNoLinear = errors.New("connect Linear in kamar's settings first")
+
+// linearIssue reads an issue of Linear by its reference, and gives the client that reads more of it.
+func (s *Server) linearIssue(ctx context.Context, ref string) (linear.Client, linear.Issue, error) {
 	l, ok := s.Sources["linear"].(LinearIssues)
 	if !ok || !l.Ready() {
-		return issueCard{}, errors.New("connect Linear in kamar's settings first")
+		return linear.Client{}, linear.Issue{}, errNoLinear
 	}
 	c, err := l.client()
 	if err != nil {
-		return issueCard{}, err
+		return c, linear.Issue{}, err
 	}
 	i, err := c.Issue(ctx, ref)
+	if err == nil && !strings.EqualFold(i.Identifier, ref) {
+		err = fmt.Errorf("Linear did not give the issue %s", ref)
+	}
+	return c, i, err
+}
+
+func (s *Server) linearCard(ctx context.Context, ref string) (issueCard, error) {
+	c, i, err := s.linearIssue(ctx, ref)
 	if err != nil {
 		return issueCard{}, err
-	}
-	if !strings.EqualFold(i.Identifier, ref) {
-		return issueCard{}, fmt.Errorf("Linear did not give the issue %s", ref)
 	}
 	cfg := s.Config.Get()
 	v := linearView(i, cfg)

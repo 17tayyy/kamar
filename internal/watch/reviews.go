@@ -93,7 +93,8 @@ func (w *Watcher) reviewed(ctx context.Context, cfg config.Config, open []store.
 		}
 		out = append(out, rr)
 	}
-	return out, unnamed, nil
+	// Cut halfway, as when kamar stops, it may have missed the name of a repository that has one.
+	return out, unnamed, ctx.Err()
 }
 
 // StopReviews stops the reviews of the pull requests that are no longer to review, as those merged or closed or of
@@ -140,6 +141,10 @@ func (w *Watcher) stopReviews(open []store.PullReview, repos []reviewedRepo, unn
 		return errors.Join(append(errs, err)...)
 	}
 	for _, v := range states {
+		if len(unnamed) > 0 && !slices.ContainsFunc(repos, func(r reviewedRepo) bool { return r.name == v.Repo }) {
+			// It may be of one whose name kamar cannot tell now, and hold that the user asked for it.
+			continue
+		}
 		if !wanted(v.Repo, v.Number) {
 			errs = append(errs, w.Store.DropPullReviewState(v.Repo, v.Number))
 		}
@@ -507,7 +512,7 @@ func (w *Watcher) startReview(ctx context.Context, cfg config.Config, in reviewe
 	var err error
 	ask := factory.PullAsk{Repo: name, Number: p.Pull.Number, FetchURL: w.fetchURL(gr), Title: p.Pull.Title, Body: p.Pull.Body, Author: p.Pull.Author,
 		Head: p.Pull.Head, HeadSHA: p.Pull.HeadSHA, Base: p.Pull.Base, CI: step.ci}
-	ask.Issue, ask.Unread = w.linkedIssue(ctx, cfg, in, p)
+	ask.Issues, ask.Unread = w.linkedIssues(ctx, cfg, in, p)
 	if ask.Said, err = saidOf(ctx, client, gr, p.Pull.Number); err != nil {
 		return err
 	}
@@ -630,11 +635,14 @@ var (
 // mostRefs is how many issues a pull request seems to name kamar tries to read at most.
 const mostRefs = 8
 
-// linkedIssue is the text of the issues of GitHub a pull request links that kamar can read and, by their references,
-// those it cannot; with none of GitHub, the text of the first of Linear its branch, title or description names, for what
-// looks like one may be anything, such as UTF-8. It reads no issue of a repository out of its project: whoever wrote the
-// pull request chose what it links, and its code runs beside what the agent reads.
-func (w *Watcher) linkedIssue(ctx context.Context, cfg config.Config, in reviewedRepo, p store.Pull) (text string, unread []string) {
+// linearPatience is how long kamar waits in all for Linear to give the issues a pull request names.
+const linearPatience = 30 * time.Second
+
+// linkedIssues are the texts of the issues a pull request links in its description, on GitHub, or names in it, its title or
+// its branch, in Linear, and, by their references, those there may be and it does not give: what looks like one of Linear
+// may be anything, such as UTF-8, and one that is not there is left out. It gives none of another project: whoever wrote
+// the pull request chose what it names, and its code runs beside what the agent reads.
+func (w *Watcher) linkedIssues(ctx context.Context, cfg config.Config, in reviewedRepo, p store.Pull) (texts, unread []string) {
 	type link struct {
 		repo   string
 		number int
@@ -662,7 +670,6 @@ func (w *Watcher) linkedIssue(ctx context.Context, cfg config.Config, in reviewe
 			}
 		}
 	}
-	var texts []string
 	for _, l := range links {
 		if r, ok := project[l.repo]; ok {
 			gr, client := in.gr, in.client
@@ -679,8 +686,8 @@ func (w *Watcher) linkedIssue(ctx context.Context, cfg config.Config, in reviewe
 		}
 		unread = append(unread, fmt.Sprintf("%s#%d", l.repo, l.number))
 	}
-	if len(texts) > 0 || w.LinearIssue == nil {
-		return strings.Join(texts, "\n\n"), unread
+	if w.LinearIssue == nil {
+		return texts, unread
 	}
 	var refs []string
 	for _, ref := range linearRE.FindAllString(strings.ToUpper(p.Pull.Head)+"\n"+p.Pull.Title+"\n"+p.Pull.Body, -1) {
@@ -688,12 +695,19 @@ func (w *Watcher) linkedIssue(ctx context.Context, cfg config.Config, in reviewe
 			refs = append(refs, ref)
 		}
 	}
+	ctx, cancel := context.WithTimeout(ctx, linearPatience)
+	defer cancel()
 	for _, ref := range refs {
-		if text := w.LinearIssue(ctx, ref); text != "" {
-			return text, unread
+		text, err := w.LinearIssue(ctx, in.repo.InProject(), ref)
+		switch {
+		case err != nil:
+			w.say("the issue %s that %s#%d names: %v", ref, in.name, p.Pull.Number, err)
+			unread = append(unread, ref)
+		case text != "":
+			texts = append(texts, text)
 		}
 	}
-	return "", unread
+	return texts, unread
 }
 
 // ReviewNow is the review of a pull request as the user reads it: where it stands and why, until when it waits, and the

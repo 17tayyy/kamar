@@ -28,6 +28,9 @@ const Endpoint = "https://api.linear.app/graphql"
 // ErrNoTeam says Linear has no team of the key given.
 var ErrNoTeam = errors.New("linear: there is no team")
 
+// ErrNotFound says Linear has nothing by the reference given, or nothing the key reaches.
+var ErrNotFound = errors.New("Entity not found")
+
 // EndpointEnv, when set in kamar's environment, is the address that stands for Linear's API, such as a local Linear
 // to try kamar against without the user's.
 const EndpointEnv = "KAMAR_LINEAR_API"
@@ -359,6 +362,9 @@ func (c Client) ask(ctx context.Context, query string, vars map[string]any, out 
 	}
 	if len(envelope.Errors) > 0 {
 		err := fmt.Errorf("linear: %s", envelope.Errors[0].Message)
+		if rest, ok := strings.CutPrefix(envelope.Errors[0].Message, ErrNotFound.Error()); ok {
+			err = fmt.Errorf("linear: %w%s", ErrNotFound, rest)
+		}
 		if resp.StatusCode >= http.StatusInternalServerError {
 			return unsure(err)
 		}
