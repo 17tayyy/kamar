@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/store"
 )
 
 func TestWhatATrialLeftRunningStopsButTheUsersClaude(t *testing.T) {
@@ -377,6 +378,52 @@ func TestAComposeProjectThatWasThereBeforeARunStaysWithItsData(t *testing.T) {
 	told("after a cut", "data down --remove-orphans", "mine"+down, r.ID+down)
 	if _, err := os.Stat(filepath.Join(volumes, "data")); err != nil {
 		t.Errorf("the user's data went: %v", err)
+	}
+}
+
+// A pause leaves the user's project as it was: when they start it again with the containers made from the worktree, the
+// round that goes on leaves it on, and what its agent starts then is told from it still.
+func TestAComposeProjectItsUserStartsDuringAPauseGoesOn(t *testing.T) {
+	projects, _, downs := dockerWith(t)
+	part := filepath.Join(projects, "part")
+	const user = "/home/user/app/compose.yaml"
+	put := func(says string) {
+		if err := os.WriteFile(part, []byte(says), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(user + "\nexited(2)")
+	fk := newFake(t)
+	takes := `echo "` + user + `,$PWD/compose.yaml" > '` + part + `.new'; mv '` + part + `.new' '` + part + `'`
+	fk.set(t, "implementer", `echo '{"type":"system","subtype":"init","session_id":"impl-1"}'; `+takes+"; while true; do sleep 0.05; done")
+	f, task := fk.factory(t, false), Task{Source: source(t), Text: "Add work.txt"}
+	ctx, pause := context.WithCancelCause(t.Context())
+	defer pause(nil)
+	go func() {
+		for ctx.Err() == nil {
+			if raw, _ := os.ReadFile(part); strings.Contains(string(raw), user+",") {
+				pause(ErrPaused)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+	r, err := f.Run(ctx, task)
+	if !errors.Is(context.Cause(ctx), ErrPaused) || err == nil || len(r.Rounds) != 1 || !r.Rounds[0].Cut {
+		t.Fatalf("paused: %+v, %v", r, err)
+	}
+	if got, _ := os.ReadFile(downs); string(got) != "part stop\n" {
+		t.Errorf("as it was paused, docker was told %q", got)
+	}
+
+	os.Remove(downs)
+	put(user + "," + r.Worktree.Dir + "/compose.yaml\nrunning(2)")
+	fk.set(t, "implementer", takes+"; echo \"$PWD/compose.yaml\" > '"+projects+"/mine'; echo more >> work.txt; git add work.txt; git commit --quiet -m work")
+	task.Prior, task.Reply = &r, store.ComputerBack
+	if r, err = f.Run(t.Context(), task); err != nil || !r.Done() {
+		t.Fatalf("going on, it is not done: %v", err)
+	}
+	if got, _ := os.ReadFile(downs); string(got) != "mine down --volumes --remove-orphans\n" {
+		t.Errorf("as it went on, docker was told %q, want only what the agent started anew down", got)
 	}
 }
 

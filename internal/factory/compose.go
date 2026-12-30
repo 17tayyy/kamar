@@ -184,6 +184,7 @@ func stopComposeIn(ctx context.Context, dir string) {
 		return
 	}
 	seen := seenCompose(dir)
+	ended := seen.Ended
 	seen.Ended = true
 	for _, name := range slices.Sorted(maps.Keys(projects)) {
 		p := projects[name]
@@ -196,7 +197,8 @@ func stopComposeIn(ctx context.Context, dir string) {
 		// What has the name Compose gives by itself to one started from the worktree is of nothing else.
 		case name == composeName(dir), !other && !seen.Unsure:
 			end = []string{"down", "--volumes", "--remove-orphans"}
-		case seen.Unsure:
+		// What runs since they were left as they were is someone else's.
+		case seen.Unsure, ended:
 		case was == composeDataOnly && p.all(dir):
 			end = []string{"down", "--remove-orphans"}
 		case was == composeStopped && p.state == composeRunning:
