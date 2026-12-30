@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -235,7 +236,8 @@ while true; do sleep 0.05; done
 `,
 		"docker": `#!/bin/sh
 case "$*" in
-"compose ls "*) printf '[{"Name":"left","ConfigFiles":"%s/compose.yaml"},{"Name":"other","ConfigFiles":"/elsewhere/compose.yaml"}]' "$(cat '` + seen + `/dir')" ;;
+"compose ls "*) [ ! -f '` + seen + `/dir' ] || left=$(printf '{"Name":"left","ConfigFiles":"%s/compose.yaml"},' "$(cat '` + seen + `/dir')")
+	printf '[%s{"Name":"other","ConfigFiles":"/elsewhere/compose.yaml"}]' "$left" ;;
 "volume ls "*|"network ls "*) ;;
 *) echo "$*" >> '` + downs + `' ;;
 esac
@@ -276,63 +278,97 @@ esac
 	}
 }
 
-// worktreeSince leaves at dir what git makes of a worktree, as made at a time.
-func worktreeSince(t *testing.T, dir string, at time.Time) {
+// dockerWith puts first in the PATH a docker whose Compose projects are the files of a folder, by name, each with its
+// configuration files, whose volumes are those of another, each named as its project, and that keeps what it takes down.
+func dockerWith(t *testing.T) (projects, volumes, downs string) {
 	t.Helper()
-	git := filepath.Join(dir, ".git")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(git, []byte("gitdir: /elsewhere\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(git, at, at); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// A compose file may fix its project's name: started from a worktree, it takes the project another folder had running,
-// and Docker says it is the worktree's. Its data is not.
-func TestAComposeProjectThatWasThereBeforeTheWorktreeStaysWithItsData(t *testing.T) {
-	bin, dir := t.TempDir(), filepath.Join(t.TempDir(), "w1")
-	made := time.Date(2026, 3, 4, 10, 0, 0, 5e8, time.UTC)
-	worktreeSince(t, dir, made)
-	downs, volume, network := filepath.Join(bin, "downs"), filepath.Join(bin, "volume"), filepath.Join(bin, "network")
-	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(`#!/bin/sh
+	bin := t.TempDir()
+	projects, volumes, downs = filepath.Join(bin, "projects"), filepath.Join(bin, "volumes"), filepath.Join(bin, "downs")
+	script := `#!/bin/sh
 case "$*" in
-"compose ls "*) printf '[{"Name":"app","ConfigFiles":"%s/compose.yaml"}]' '`+dir+`' ;;
-"volume ls --quiet --filter label=com.docker.compose.project=app") if [ -s '`+volume+`' ]; then echo app_db; fi ;;
-"network ls --quiet --filter label=com.docker.compose.project=app") if [ -s '`+network+`' ]; then echo 0a1b; fi ;;
-"volume inspect --format {{json .CreatedAt}} app_db") cat '`+volume+`' ;;
-"network inspect --format {{json .Created}} 0a1b") cat '`+network+`' ;;
-"compose -p "*) echo "$*" >> '`+downs+`' ;;
+"compose ls "*) sep=; printf '['; for p in '` + projects + `'/*; do
+	[ -f "$p" ] && printf '%s{"Name":"%s","ConfigFiles":"%s"}' "$sep" "${p##*/}" "$(cat "$p")" && sep=,
+done; echo ']' ;;
+"volume ls "*) [ ! -f '` + bin + `/down' ] || exit 1; ls '` + volumes + `' ;;
+"network ls "*) ;;
+"compose -p "*) echo "$3" >> '` + downs + `'; rm -f '` + projects + `/'"$3" ;;
 *) exit 1 ;;
 esac
-`), 0o755); err != nil {
+`
+	if err := errors.Join(os.Mkdir(projects, 0o755), os.Mkdir(volumes, 0o755), os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0o755)); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	const before, after = `"2026-03-04T10:59:59+01:00"`, `"2026-03-04T11:00:00+01:00"`
-	for _, c := range []struct {
-		name, volume, network string
-		goes                  bool
-	}{
-		{"all of it since", after, `"2026-03-04T10:00:00.7Z"`, true},
-		{"neither volumes nor networks", "", "", true},
-		{"a volume from before", before, `"2026-03-04T10:00:00.7Z"`, false},
-		{"a network from before", "", `"2026-03-04T09:00:00.123456789Z"`, false},
-		{"a volume of who knows when", "n/a", "", false},
-	} {
-		os.Remove(downs)
-		for path, says := range map[string]string{volume: c.volume, network: c.network} {
-			if err := os.WriteFile(path, []byte(says), 0o644); err != nil {
-				t.Fatal(err)
-			}
+	return projects, volumes, downs
+}
+
+// A compose file may fix its project's name: started from a worktree, it takes the project another folder had running, or
+// the data of one that is down, and Docker says it is the worktree's. The user may have started it once the worktree
+// was there, as between two rounds of a task.
+func TestAComposeProjectThatWasThereBeforeARunStaysWithItsData(t *testing.T) {
+	projects, volumes, downs := dockerWith(t)
+	put := func(folder, name, says string) {
+		if err := os.WriteFile(filepath.Join(folder, name), []byte(says), 0o644); err != nil {
+			t.Fatal(err)
 		}
-		stopLeftovers(t.Context(), dir)
-		if got, _ := os.ReadFile(downs); (string(got) == "compose -p app down --volumes --remove-orphans\n") != c.goes || !c.goes && len(got) > 0 {
-			t.Errorf("%s: docker was told %q", c.name, got)
+	}
+	fk := newFake(t)
+	f := fk.factory(t, false)
+	starts := func(names string) string {
+		return `for p in ` + names + `; do echo "$PWD/compose.yaml" > '` + projects + `/'"$p"; done`
+	}
+	const commits = "\necho more >> work.txt; git add work.txt; git commit --quiet -m work"
+	fk.set(t, "implementer", starts("first")+commits)
+	task := Task{Source: source(t), Text: "Add work.txt", Setup: starts("setup")}
+	r, err := f.Run(t.Context(), task)
+	if err != nil || !r.Done() {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	if got, _ := os.ReadFile(downs); string(got) != "first\nsetup\n" && string(got) != "setup\nfirst\n" {
+		t.Errorf("of what its setup and its agent started, docker took down %q", got)
+	}
+
+	// Now that the worktree is there, the user starts one, and has another down with its data.
+	os.Remove(downs)
+	put(projects, "running", "/home/user/app/compose.yaml")
+	put(volumes, "stopped", "")
+	fk.set(t, "implementer", starts("running stopped mine "+r.ID)+commits)
+	task.Prior, task.Reply = &r, "Add more"
+	if r, err = f.Run(t.Context(), task); err != nil || len(r.Rounds) != 2 {
+		t.Fatalf("going on, the report = %+v, %v", r, err)
+	}
+	got, _ := os.ReadFile(downs)
+	if down := strings.Fields(string(got)); len(down) != 2 || !slices.Contains(down, "mine") || !slices.Contains(down, r.ID) {
+		t.Errorf("docker took down %q, want only what the agent started anew", down)
+	}
+	// It is so in the rounds that come after too, and when one is cut.
+	if err := stopCutRound(t.Context(), r.Worktree.Dir); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := os.ReadFile(downs); string(again) != string(got) {
+		t.Errorf("after a cut, docker took down %q", again)
+	}
+}
+
+// When Docker did not answer before a run, only what has the name of the worktree is known to be its own.
+func TestWhatKamarCannotTellOfAComposeProjectStays(t *testing.T) {
+	projects, _, downs := dockerWith(t)
+	broken := filepath.Join(filepath.Dir(projects), "down")
+	dir := filepath.Join(t.TempDir(), "w1")
+	if err := errors.Join(os.MkdirAll(filepath.Join(dir, ".git"), 0o755), os.WriteFile(broken, nil, 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	noteCompose(t.Context(), dir)
+	os.Remove(broken)
+	noteCompose(t.Context(), dir)
+	for _, name := range []string{"w1", "app"} {
+		if err := os.WriteFile(filepath.Join(projects, name), []byte(dir+"/compose.yaml"), 0o644); err != nil {
+			t.Fatal(err)
 		}
+	}
+	stopLeftovers(t.Context(), dir)
+	if got, _ := os.ReadFile(downs); string(got) != "w1\n" {
+		t.Errorf("docker took down %q", got)
 	}
 }
 
@@ -349,7 +385,10 @@ esac
 `), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	worktreeSince(t, dir, time.Now())
+	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	noteCompose(t.Context(), dir)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	const want = "compose -p own down --volumes --remove-orphans\ncompose -p part down --volumes --remove-orphans\n"
 	stopLeftovers(t.Context(), dir)

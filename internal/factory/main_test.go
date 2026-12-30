@@ -27,7 +27,7 @@ func TestMain(m *testing.M) {
 	os.Unsetenv("CLAUDE_CONFIG_DIR")
 	bin := filepath.Join(home, "bin")
 	if err := errors.Join(os.Mkdir(bin, 0o755), os.WriteFile(filepath.Join(bin, "docker"),
-		[]byte("#!/bin/sh\ncase \"$1 $2\" in \"compose ls\") echo '[]' ;; *) exit 1 ;; esac\n"), 0o755)); err != nil {
+		[]byte("#!/bin/sh\ncase \"$1 $2\" in \"compose ls\") echo '[]' ;; \"volume ls\"|\"network ls\") ;; *) exit 1 ;; esac\n"), 0o755)); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

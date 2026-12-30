@@ -1776,6 +1776,7 @@ func (f Factory) runGates(ctx context.Context, w repo.Worktree, t Task) []gates.
 			return out
 		}
 		defer func() { <-heavySlot }()
+		noteCompose(ctx, w.Dir)
 	}
 	ran := gates.RunEnv(ctx, w.Dir, run, limit, env)
 	for _, g := range t.Gates {
@@ -2030,6 +2031,7 @@ func (f Factory) runLogged(ctx context.Context, t Task, id, name string, s agent
 		if s.Settings, err = withSubtrees(s.Settings, w.Dir); err != nil {
 			return agent.Result{}, "", err
 		}
+		noteCompose(ctx, w.Dir)
 		if s.Settings, err = agent.OnlyKnownTools(s.Settings); err != nil {
 			return agent.Result{}, "", err
 		}
@@ -2300,6 +2302,7 @@ func (f Factory) setup(ctx context.Context, t Task, id string, w repo.Worktree, 
 			Output: "stopped while waiting for its turn: " + ctx.Err().Error()}
 	}
 	defer func() { <-heavySlot }()
+	noteCompose(ctx, w.Dir)
 	o := gates.Setup(ctx, w.Dir, t.Setup, f.limit(f.Limits.Gate, 15*time.Minute), slices.Concat(f.Env, env, t.secretEnv()))
 	if o.OK {
 		if err := w.IgnoreUntracked(ctx); err != nil {
