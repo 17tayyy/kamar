@@ -70,6 +70,9 @@ Correct in the draft what does not fit the code. Sort each decision it found:
 - **The code, the brain or the conversation already answers it**: write it down and do not ask.
 - **It has a clear answer**, one that hardly anyone would dispute: decide it yourself, and say so in the summary.
 - **It is technical**, such as which files, libraries or data structures: leave it to the agent, and never ask it.
+- **It is about something else**: a fault that was there before, or a part near it that this change neither touches nor
+  makes wrong. Do not ask it: name it in a line of the summary, for them to have it done apart. What this change would
+  break or make false elsewhere is not something else, even in a part the draft leaves out.
 - **Anything else is the user's**: ask.
 
 ### 3. Ask everything about the product

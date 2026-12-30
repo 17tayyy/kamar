@@ -63,7 +63,7 @@ An idea the user drops in passing: note it with add_idea without asking, say so 
 	`with the user first: look at the code, the brain, list_issues and list_ideas for what there is already; find what its agent would have to decide alone, and unless ` +
 	`it is small have another agent read it as if to build it with nobody to ask; ask every decision of product that the code, the brain and the conversation leave open, ` +
 	`never a technical one, each clear on its own, with 2 to 4 options, what each does and the recommended one first; show a short summary of what they decided and what you did, and create it on their yes, with start if they want it now. ` +
-	`Half defined, it stays an idea. add_task is for an issue of GitHub or Linear and for a loose job: only when the user asks or agrees, once they saw it, ` +
+	`Half defined, it stays an idea. add_task is for an issue of GitHub or Linear and for a loose job, read and asked the same way: only when the user asks or agrees, once they saw it, ` +
 	`with what to change, why, when it is done and what to leave alone. ` +
 	`What asks for an answer and not a change, such as to review, investigate or compare, goes with report: its text has the questions under It has to answer ` +
 	`(Tiene que contestar), and no Done when. What is to change after goes in another task that names the report by its id: answering a report asks for it again.

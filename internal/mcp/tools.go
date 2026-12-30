@@ -201,7 +201,9 @@ var tools = []tool{
 		Title: "Queue a task",
 		Description: "Queue work for kamar's agents on one of its repositories, with that repository's gates; kamar " +
 			"serve takes it when an agent is free. Write the task as you would for a developer who knows the code but " +
-			"not the conversation: what to change, why, and how to tell it is done. Before adding it, ask the user the " +
+			"not the conversation: what to change, why, and how to tell it is done. Before adding it, unless it is small or a " +
+			"report, have another agent read it with the repository in front of it, as if to build it with nobody to ask, and " +
+			"correct what does not fit the code. Ask the user the " +
 			"decisions of product and design its agent would otherwise take alone, one per question, each with 2 to 4 " +
 			"options and the recommended one first, and write what they answer in a Decided section of the task, which " +
 			"its agent follows. For an issue of GitHub or Linear and for a loose job: what is defined with the user in a project whose " +

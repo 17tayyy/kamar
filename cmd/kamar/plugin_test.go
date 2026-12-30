@@ -355,3 +355,45 @@ func TestTheSkillsNameToolsKamarServes(t *testing.T) {
 		t.Error("strange does not send what the user wants defined to create_issue")
 	}
 }
+
+// A task gets the reader an issue gets: strange sends its draft to the words of define-issue's step 2, which are there
+// to give to another agent, and add_task says so to who has no plugin.
+func TestATaskIsReadByAnotherAgentBeforeItIsAdded(t *testing.T) {
+	skill := func(name string) string {
+		data, err := os.ReadFile(filepath.Join("..", "..", "plugin", "skills", name, "SKILL.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(strings.Fields(string(data)), " ")
+	}
+	_, step, _ := strings.Cut(skill("define-issue"), "### 2. ")
+	step, _, _ = strings.Cut(step, "### 3. ")
+	for _, want := range []string{"have another agent read it", "> You are going to build this issue, in this repository, with nobody to ask.",
+		"Correct in the draft what does not fit the code", "Do not ask it: name it in a line of the summary"} {
+		if !strings.Contains(step, want) {
+			t.Errorf("step 2 of define-issue lacks %q", want)
+		}
+	}
+	if got := skill("strange"); !strings.Contains(got, "Unless the task is small or a report, have another agent read the draft") ||
+		!strings.Contains(got, "step 2 of the skill `kamar:define-issue`") {
+		t.Error("strange does not have another agent read a task as step 2 of define-issue says")
+	}
+
+	answer, err := (&mcp.Server{}).Handle(context.Background(), []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var listed struct {
+		Result struct {
+			Tools []struct{ Name, Description string }
+		}
+	}
+	if err := json.Unmarshal(answer, &listed); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range listed.Result.Tools {
+		if tool.Name == "add_task" && !strings.Contains(tool.Description, "unless it is small or a report, have another agent read it") {
+			t.Errorf("add_task does not ask for another agent to read the task: %s", tool.Description)
+		}
+	}
+}
