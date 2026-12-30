@@ -625,3 +625,20 @@ func TestSpanishNamesNoChoiceInEnglish(t *testing.T) {
 		}
 	}
 }
+
+// The app shows only the first sentence of a folded setting: it says there whose settings the work loads, as they are not
+// the user's own when it runs with another account.
+func TestTheUsersSettingsInTheWorkSayInSightWhichFolderTheyComeFrom(t *testing.T) {
+	for _, o := range Options {
+		if o.Key != "agents.harness.user_settings" {
+			continue
+		}
+		for text, says := range map[string]string{o.En.Desc: "the folder of the account the work runs with", o.Es.Desc: "la carpeta de la cuenta con la que corren los trabajos"} {
+			if first, _, _ := strings.Cut(text, ". "); !strings.Contains(first, says) {
+				t.Errorf("its first sentence, %q, does not say %q", first, says)
+			}
+		}
+		return
+	}
+	t.Error("there is no such setting")
+}

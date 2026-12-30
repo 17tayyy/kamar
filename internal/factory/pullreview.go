@@ -156,6 +156,10 @@ const pullReviewSchema = `{"type":"object","additionalProperties":false,"require
 	`"ran":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["command","result"],"properties":{"command":{"type":"string"},"result":{"type":"string"}}}},` +
 	`"since":{"type":"string"}}}`
 
+// pullTools are the only tools of the reviewer of someone else's pull request, which reads and runs code of a stranger's: not
+// the default ones, with which the agents of the user's own tasks work.
+var pullTools = []string{"Read", "Edit", "Write", "Bash"}
+
 // pullDenied keeps the reviewer of someone else's pull request from pushing, from leaving branches or commits in kamar's
 // clone and from reaching GitHub and kamar as the user.
 var pullDenied = slices.Concat(noPush, noSecrets, []string{"Bash(git commit *)", "Bash(git branch *)", "Bash(git switch *)", "Bash(git checkout -b *)",
@@ -234,7 +238,7 @@ func (f Factory) reviewPull(ctx context.Context, t Task) (r Report, err error) {
 	v := &PullReview{SHA: head, Base: a.Base, After: a.After, CI: a.CI}
 	r.PullReview = v
 	v.Agent, _, err = f.run(ctx, t, t.ID, runName(RunReview, 1), agent.Spec{
-		Prompt: prompt, Tools: implementTools, Allowed: implementTools, Denied: pullDenied, Schema: pullReviewSchema,
+		Prompt: prompt, Tools: pullTools, Allowed: pullTools, Denied: pullDenied, Schema: pullReviewSchema,
 	}, w)
 	if err := f.pullPlanFull(ctx, t, v, v.Agent); err != nil {
 		return r, err

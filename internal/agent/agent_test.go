@@ -142,6 +142,26 @@ func TestAnUnmarkedSpecLoadsNoProjectSettings(t *testing.T) {
 	if got := sources(Spec{Prompt: "go", Trusted: true}); got != "project" {
 		t.Errorf("a trusted spec loads the settings of %q", got)
 	}
+	if got := sources(Spec{Prompt: "go", Trusted: true, UserSettings: true}); got != "user,project" {
+		t.Errorf("a trusted spec with the user's settings loads the settings of %q", got)
+	}
+	// The user's settings come with the project's only: an unmarked spec loads the user's alone, as ever.
+	if got := sources(Spec{Prompt: "go", UserSettings: true}); got != "user" {
+		t.Errorf("an unmarked spec with the user's settings loads the settings of %q", got)
+	}
+}
+
+func TestASpecWithTheDefaultToolsHasThemAllAndItsReadsKeptOut(t *testing.T) {
+	work := t.TempDir()
+	s := Spec{Dir: work, Prompt: "go", Tools: []string{DefaultTools}, Trusted: true}
+	a := s.args()
+	if i := slices.Index(a, "--tools"); i < 0 || i+1 >= len(a) || a[i+1] != "default" {
+		t.Errorf("args = %v, want --tools default", a)
+	}
+	// Default tools read files as Read and Bash do, so the user's home stays out of their reach the same.
+	if len(s.readDenied()) == 0 {
+		t.Error("a spec with the default tools denies reading nothing of the user's home")
+	}
 }
 
 func TestToolsCanBeNone(t *testing.T) {
@@ -286,6 +306,73 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","sessi
 	}
 	if !strings.Contains(log.String(), `"type":"kamar_user"`) || !strings.Contains(log.String(), `"text":"Also add BANANA."`) {
 		t.Errorf("the log lacks what the user said:\n%s", log.String())
+	}
+}
+
+func TestTheUsersSkillsAndPluginsStayReadableWithTheDefaultTools(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	config := filepath.Join(home, ".claude")
+	for _, d := range []string{"skills/notes", "plugins/cache/kit", "plugins/data", "projects"} {
+		if err := os.MkdirAll(filepath.Join(config, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	work := t.TempDir()
+	s := Spec{Dir: work, Prompt: "go", Tools: []string{DefaultTools}, Allowed: []string{"Read"}, Trusted: true, UserSettings: true}
+	s.readOnly = ClaudeReadable(config, work)
+	skills, plugins := filepath.Join(config, "skills"), filepath.Join(config, "plugins", "cache")
+	for _, f := range []string{skills, plugins} {
+		if rule := "Read(/" + filepath.ToSlash(f) + "/**)"; !slices.Contains(s.allowed(), rule) {
+			t.Errorf("%s is not allowed: %v", rule, s.allowed())
+		}
+	}
+	for _, r := range s.readDenied() {
+		denied := strings.TrimSuffix(strings.TrimPrefix(r, "Read(/"), "/**)")
+		for _, f := range []string{skills, filepath.Join(skills, "notes"), plugins} {
+			if f = filepath.ToSlash(f); f == denied || strings.HasPrefix(f, denied+"/") {
+				t.Errorf("the rule %s denies reading %s", r, f)
+			}
+		}
+	}
+	// The plugins' data, where they keep their state, stays denied.
+	if !slices.Contains(s.readDenied(), "Read(/"+filepath.ToSlash(filepath.Join(config, "plugins", "data"))+"/**)") {
+		t.Errorf("the plugins' data is readable: %v", s.readDenied())
+	}
+}
+
+// Another account's folder may have the user's skills and plugins by links: they are read where they are, and what the
+// plugins keep there stays denied.
+func TestPluginsLinkedFromTheUsersFolderStayReadable(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	own, config := filepath.Join(home, ".claude"), filepath.Join(home, ".claude-agents")
+	for _, d := range []string{".claude/plugins/cache/kit", ".claude/plugins/marketplaces/shop", ".claude/plugins/data", ".claude-agents/projects"} {
+		if err := os.MkdirAll(filepath.Join(home, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(own, "plugins"), filepath.Join(config, "plugins")); err != nil {
+		t.Fatal(err)
+	}
+	work := t.TempDir()
+	s := Spec{Dir: work, Prompt: "go", Tools: []string{DefaultTools}, Allowed: []string{"Read"}, Trusted: true, UserSettings: true}
+	s.readOnly = ClaudeReadable(config, work)
+	denied := func(f string) bool {
+		return slices.ContainsFunc(s.readDenied(), func(r string) bool {
+			d := strings.TrimSuffix(strings.TrimPrefix(r, "Read(/"), "/**)")
+			return f == d || strings.HasPrefix(f, d+"/")
+		})
+	}
+	for _, dir := range []string{config, own} {
+		for _, f := range []string{"plugins/cache/kit/SKILL.md", "plugins/marketplaces/shop/SKILL.md"} {
+			if f = filepath.ToSlash(filepath.Join(dir, f)); denied(f) {
+				t.Errorf("reading %s is denied: %v", f, s.readDenied())
+			}
+		}
+	}
+	if f := filepath.ToSlash(filepath.Join(own, "plugins", "data", "kit.json")); !denied(f) {
+		t.Errorf("reading the plugins' data is not denied: %v", s.readDenied())
 	}
 }
 

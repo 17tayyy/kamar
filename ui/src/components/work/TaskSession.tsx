@@ -46,7 +46,7 @@ import {
   type RoundEnd,
   type ToolKind,
 } from "~/work/session";
-import { at, severitySays, took } from "~/work/format";
+import { at, severitySays, took, whyText } from "~/work/format";
 import type { Part, ThreadMessageLike } from "~/work/thread";
 
 interface TaskMessage {
@@ -494,9 +494,16 @@ function Verdict({ review: r }: { review: NonNullable<Round["review"]> }) {
   return (
     <div className={cn(box, "px-3.5 py-3")} data-session-verdict="">
       <p className="flex items-center gap-2 font-medium">
-        {r.approved ? <ShieldCheck className="size-4 shrink-0 text-app-green" /> : <Undo2 className="size-4 shrink-0 text-app-amber" />}
-        {r.approved ? t("tc.approved") : t("tc.changes")}
+        {r.problem ? (
+          <X className="size-4 shrink-0 text-app-red" />
+        ) : r.approved ? (
+          <ShieldCheck className="size-4 shrink-0 text-app-green" />
+        ) : (
+          <Undo2 className="size-4 shrink-0 text-app-amber" />
+        )}
+        {t(r.problem ? "tc.noVerdict" : r.approved ? "tc.approved" : "tc.changes")}
       </p>
+      {r.problem && <p className="mt-1.5 text-app-fg2">{whyText(r.problem)}</p>}
       {r.since && <p className="mt-0.5 text-app-mut text-app-sm">{sinceText(r)}</p>}
       {r.summary && <Markdown className={cn(prose, "mt-1.5")} text={r.summary} />}
       {!!r.findings?.length && (

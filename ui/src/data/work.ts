@@ -399,8 +399,25 @@ export interface WorkPoint {
   not_done?: string;
 }
 
+// HarnessRun is what one agent of a round ran with: its model and effort, its tools, the uses denied it, the MCP
+// servers it reached and, in missing_mcp, the user's chosen for it that its computer does not have. user_settings is the folder whose
+// Claude Code settings, skills and plugins it loaded, and other_settings says they are not those of the user's sessions.
+export interface HarnessRun {
+  agent: string;
+  model?: string;
+  effort?: string;
+  tools?: string[];
+  denied?: string[];
+  mcp?: string[];
+  missing_mcp?: string[];
+  user_settings?: string;
+  other_settings?: boolean;
+}
+
 export interface Round {
   number: number;
+  // harness is what each agent of the round ran with; none in the rounds of before kamar kept it.
+  harness?: HarnessRun[];
   // machine is the computer that ran it, "server" for kamar's server; none in the rounds of before kamar kept it.
   machine?: string;
   agent_said?: string;

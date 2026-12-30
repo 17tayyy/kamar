@@ -77,7 +77,7 @@ first and, when its answer cannot be read, makes a real run, the smallest that r
 | Going on in a session | `--resume`, also after turns or time ran out; the session's file is copied when the account changes | `Factory.implement` and `Factory.carry` (`internal/factory/factory.go`), `account.CarrySession` (`internal/account/account.go`) |
 | Out of turns | The subtype `error_max_turns` | `ranOut` (`internal/factory/factory.go`) |
 | What the user says meanwhile | Lines of stream-json on stdin | `inbox.listen` (`internal/agent/agent.go`) |
-| Permissions of a writer | `Read`, `Edit`, `Write`, `Bash`, never `git push`, and `.claude/skills` through a permission request kamar answers | `workSpec` (`internal/factory/factory.go`), `Spec.answer` and `Spec.mayWrite` (`internal/agent/permission.go`) |
+| Permissions of a writer, and of the reviewer of a change in its copy | Claude Code's default tools but those denied, never `git push`, and of `.claude/` only its skills, through a permission request kamar answers | `workSpec` (`internal/factory/factory.go`), `reviewSpec` (`internal/factory/review.go`), `Spec.answer` and `Spec.allowsRest` (`internal/agent/permission.go`) |
 | Permissions of a reader | `Read` and a list of commands such as `Bash(git diff *)`; the rest is denied and the agent goes on | `reviewTools`, `reviewAllowed` and `readDenied` (`internal/factory/review.go`), `dontAsk` in `Spec.args` (`internal/agent/agent.go`) |
 | Folders it may read | Rules for the run's folders and dependency caches, and denials for the rest of the home and kamar's data | `Spec.allowed`, `Spec.readDenied` and `Spec.withReadDenied` (`internal/agent/agent.go`) |
 | Settings | No auto memory, no attribution; no hooks on code nobody vouched for | `agentSettings`, `untrustedSettings` and `Factory.run` (`internal/factory/factory.go`) |
@@ -286,7 +286,8 @@ pointer, nil when the agent does not say it.
 | `MCPConfig` of `Spec`, the file `Factory.writeMCP` (`internal/factory/mcp.go`) writes | `MCP`, which each executor writes as its agent takes it |
 | `Settings` and `HookEvents` of `Spec`, which `workSpec` (`internal/factory/factory.go`) takes from the hook of the notes | `FileNotes` and `Trusted`, from which Claude Code's executor makes its settings |
 | `Writable`, `readOnly`, `System` and `Ephemeral` of `Spec`; `Binary`, `ConfigDir`, `Grace`, `Linger` and `Unread` of `Runner` | Nothing: they stay inside Claude Code's executor. That a writer changes `.claude/skills` and no more of `.claude/`, `skillsDir` (`internal/factory/factory.go`), comes from Claude Code protecting that folder. What another agent changes there is told to the reviewer, by `checkFiles` (`internal/factory/checks.go`), as today |
-| `SessionID`, `AppendSystem`, `Partial` and `Bypass` of `Spec` | Nothing: no run has set them since the conversations left |
+| `AppendSystem` of `Spec`, which `workSpec` (`internal/factory/factory.go`) and `reviewSpec` (`internal/factory/review.go`) set to `notASession` (`internal/factory/prompts.go`) when the run loads the user's settings | A field of `Step` for what the agent is told besides its prompt: without it, it takes the user's rules on their sessions for its own |
+| `SessionID`, `Partial` and `Bypass` of `Spec` | Nothing: no run has set them since the conversations left |
 | `Prompt`, `Dir`, `Dirs`, `Trusted`, `Log`, `Inbox`, `Schema`, `Model`, `Effort`, `MaxTurns` and `Env` of `Spec` | The same |
 
 What the factory asks of `Can`, and what it does without:
@@ -341,7 +342,7 @@ The reviewer comes before the implementer because it needs the least; what takes
 for the writer, step 7.
 
 Steps 1, 2 and 6 of [the agents' boundary](agent-boundary.md) go before step 2 here. They close what is open today, and
-they change `implementTools` (`internal/factory/factory.go`), the settings `Factory.run` (`internal/factory/factory.go`)
+they change `workTools` (`internal/factory/factory.go`), the settings `Factory.run` (`internal/factory/factory.go`)
 builds and the `--setting-sources` of `Spec.args` (`internal/agent/agent.go`), which step 2 moves to Claude Code's
 executor: at the same time, both would rewrite the same lines. Its step 3 goes before step 4 here, since OpenCode runs
 in that box. Its step 4 may go before step 2 here or after, but not at the same time, since it writes the hosts a run

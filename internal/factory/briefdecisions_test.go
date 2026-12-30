@@ -135,6 +135,9 @@ func TestTheAgentHearsOfADecisionOnTheFileItTouches(t *testing.T) {
 	if h.settings == "" {
 		t.Fatal("no hook for a task with a decision and learning off")
 	}
+	if both, err := withSubtrees(h.settings, w); err != nil || !strings.Contains(both, "task-notes") || worktreeHook(t, both) == "" {
+		t.Errorf("the hook of the notes and that of the subagents' worktrees do not go together: %v\n%s", err, both)
+	}
 	if data, err := os.ReadFile(filepath.Join(h.dir, "projects", "demo", "work-file-says-done.md")); err != nil || string(data) != workDecision {
 		t.Errorf("the hook's brain lacks the decision: %v", err)
 	}

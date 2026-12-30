@@ -2,6 +2,7 @@ package settings
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/17tayyy/kamar/internal/config"
 )
@@ -61,7 +62,27 @@ func agentOptions() []Option {
 				Es: Text{Label: "Esfuerzo " + txt.es, Says: says.esEffort, Default: def.Effort,
 					Desc: fmt.Sprintf("El esfuerzo, de bajo a máximo, con el que corre %s. Más esfuerzo gasta más plan en cada ejecución.", txt.esDoes)}})
 	}
-	return out
+	outward := strings.Join(config.Outward, ", ")
+	names := Takes{Kind: KindList, Max: config.MaxHarness}
+	return append(out,
+		Option{Key: "agents.harness.user_settings", Page: PageFactory, Advanced: true,
+			Section: SectionAgents, Folded: true, Takes: yesNo(),
+			En: Text{Label: "Your Claude Code settings in the work", Default: "On",
+				Desc: "The agent of a piece of work, its trial and its reviewer load your own Claude Code settings, skills, plugins and hooks besides the repository's, from the folder of the account the work runs with. Your permission rules count too: what they deny stays denied, and so does what they ask about, such as Bash(git commit *) in ask, since nobody is there to answer. When the work runs with another account than your sessions, that folder has its own, and each round warns of it."},
+			Es: Text{Label: "Tus ajustes de Claude Code en los trabajos", Default: "Encendido",
+				Desc: "El agente de un trabajo, su prueba y su revisor cargan tus propios ajustes, skills, plugins y hooks de Claude Code además de los del repositorio, de la carpeta de la cuenta con la que corren los trabajos. Tus reglas de permisos también cuentan: lo que prohíben sigue prohibido, y también lo que piden confirmar, como Bash(git commit *) en ask, porque no hay nadie para contestar. Si los trabajos corren con otra cuenta que tus sesiones, esa carpeta tiene los suyos, y cada ronda lo avisa."}},
+		Option{Key: "agents.harness.user_mcp", Page: PageFactory, Advanced: true,
+			Section: SectionAgents, Folded: true, Takes: names,
+			En: Text{Label: "Your MCP servers in the work", Default: "None",
+				Desc: "Which of your own MCP servers, by name and one per line, the agents of a piece of work get besides the repository's. Only those of your own Claude Code configuration count, the ones claude mcp add --scope user keeps in .claude.json: not those of your plugins nor the connectors of claude.ai. None by default, since the agents read text that others wrote."},
+			Es: Text{Label: "Tus servidores MCP en los trabajos", Default: "Ninguno",
+				Desc: "Cuáles de tus servidores MCP, por su nombre y uno por línea, tienen los agentes de un trabajo además de los del repositorio. Solo valen los de tu propia configuración de Claude Code, los que claude mcp add --scope user guarda en .claude.json: no los de tus plugins ni los conectores de claude.ai. Ninguno por defecto, porque los agentes leen texto de terceros."}},
+		Option{Key: "agents.harness.denied", Page: PageFactory, Advanced: true,
+			Section: SectionAgents, Folded: true, Takes: names,
+			En: Text{Label: "Tools denied in the work", Default: "None",
+				Desc: "More uses of a tool the agents of a piece of work may never make, as Claude Code's permission rules write them and one per line, such as WebFetch. Bash(git push *) and EnterWorktree are always denied, since kamar pushes the branch itself and the work has to stay on it, and so are the tools that take something out or leave work for later (" + outward + ") and any new one of Claude Code's that kamar does not know yet. .claude/ stays closed to them but for its skills. They have the rest of Claude Code's default tools."},
+			Es: Text{Label: "Herramientas prohibidas en los trabajos", Default: "Ninguna",
+				Desc: "Más usos de una herramienta que los agentes de un trabajo nunca pueden hacer, como los escriben las reglas de permisos de Claude Code y uno por línea, como WebFetch. Bash(git push *) y EnterWorktree están siempre prohibidos, porque kamar empuja la rama él mismo y el trabajo tiene que quedarse en ella, y también las herramientas que sacan algo fuera o dejan trabajo para después (" + outward + ") y cualquier herramienta nueva de Claude Code que kamar aún no conozca. .claude/ les queda cerrada salvo sus skills. Tienen el resto de las herramientas por defecto de Claude Code."}})
 }
 
 func init() {

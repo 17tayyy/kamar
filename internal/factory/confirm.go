@@ -122,6 +122,7 @@ func confirmPrompt(w repo.Worktree, task string, all []Finding, blocking []int, 
 	}
 	b.WriteString("\nFor each, " + look + ". Then say whether it stands:\n" +
 		"- It stands when what you read, or what the task asks, bears it out, or when what you can read does not settle it.\n" +
+		"- The reviewer could run the code and you cannot: what it says it saw on running it stands unless what you read shows it saw wrong.\n" +
 		"- It does not stand only when what you read shows it is wrong: " + wrong + ". Say what shows it, with its file and " +
 		"line.\n\nDo not look for new problems, and do not judge how much a true one matters. Keep it short.\n")
 	if len(j.dirs) > 0 {

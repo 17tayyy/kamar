@@ -142,6 +142,7 @@ func TestWhatTheReviewerRunsIsInItsReviewAndWhatItChangesIsNowhere(t *testing.T)
 }
 
 func TestTheVerdictFollowsFromTheFindingsThatStand(t *testing.T) {
+	t.Parallel()
 	blocker, minor := findingJSON("pager.txt", "blocker", "It loses a page"), findingJSON("pager.txt", "minor", "A typo")
 	for name, c := range map[string]struct {
 		review, confirm, ci, want string

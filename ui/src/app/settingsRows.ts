@@ -100,6 +100,7 @@ const folds: Record<Catalogued, [Key | undefined, string[]][]> = {
     ["set.g.file", ["file"]],
   ],
   agents: [
+    ["set.g.harness", ["agents.harness."]],
     ["set.g.models", ["agents.", "strange.model"]],
     ["set.g.notes", ["learn_notes", "brain.", "librarian.", "prompt_notes.", "note_use."]],
   ],

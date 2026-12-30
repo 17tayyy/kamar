@@ -40,6 +40,13 @@ import (
 	"github.com/17tayyy/kamar/internal/web"
 )
 
+// sweepReviews ends the reviews a kamar that stopped left on this computer, and says when it cannot.
+func sweepReviews(ctx context.Context, f factory.Factory, say func(string)) {
+	if err := f.SweepReviews(ctx); err != nil {
+		say("ending the reviews a kamar that stopped left: " + err.Error())
+	}
+}
+
 func newServeCmd() *cobra.Command {
 	var af agentFlags
 	var agents int
@@ -122,6 +129,7 @@ func newServeCmd() *cobra.Command {
 			if _, err := repos.NoteGitHub(cfg); err != nil {
 				say("noting the repositories on GitHub of kamar's folders: " + err.Error())
 			}
+			go sweepReviews(cmd.Context(), f, say)
 			// When memory runs out, the kernel kills the agents and gates before kamar serve.
 			proc.SetOOMScore(func() int { return cfg.Get().OOMScoreAdj() })
 			e := k.exec(cfg, f)
@@ -202,6 +210,9 @@ func newServeCmd() *cobra.Command {
 				return nil
 			}
 			apps.Accounts = accounts
+			if err := apps.KeepUserFolder(up.JustUpdated()); err != nil {
+				say("telling your own Claude Code folder from the one of the tasks: " + err.Error())
+			}
 			apps.SettleOwnTasks()
 			w.Usage = apps.TasksUsage
 			w.ReadUsage = func(ctx context.Context) (agent.Usage, agent.Result, error) {

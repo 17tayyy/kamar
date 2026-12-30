@@ -277,6 +277,92 @@ func TestStoppedAsItUpdatesItselfKamarLeavesOneThatServedInPlace(t *testing.T) {
 	}
 }
 
+// The watcher of an update starts each version after with the environment of the kamar serve that installed the first,
+// which may be from before kamar kept the user's folder: the next update, and the kamar it goes back to, still know it.
+func TestEachKamarAWatcherStartsKnowsTheUsersClaudeFolder(t *testing.T) {
+	if runtime.GOOS+"/"+runtime.GOARCH != upgrade.Platform {
+		t.Skip("builds of main are for " + upgrade.Platform)
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, then := range map[string]string{
+		"a second update":               "KAMAR_TEST_RELEASE=bbbbbbb exec '" + self + "' \"$@\"",
+		"one that kamar goes back from": "exit 3",
+	} {
+		t.Run(name, func(t *testing.T) {
+			home, data, bin := t.TempDir(), t.TempDir(), t.TempDir()
+			exe, kept, settings := filepath.Join(bin, "kamar"), filepath.Join(data, "user-claude-folder"), filepath.Join(home, ".config", "kamar", "kamar.yaml")
+			// The tasks move to another account before the second version starts, which can no longer tell by theirs. What the
+			// first kept is set aside, to see what the one that runs in the end says.
+			gh := buildOfMain(t, "bbbbbbb222222222222222222222222222222222", `#!/bin/sh
+if [ "$1" = version ]; then echo kamar bbbbbbb; exit; fi
+sed -i 's/claude-work/claude-other/' '`+settings+`'
+mv '`+kept+`' '`+kept+`.first'
+echo "the second version is told ${KAMAR_USER_CLAUDE_CONFIG_DIR-nothing}"
+`+then+"\n")
+			for path, text := range map[string]string{
+				settings:                                              "claude_config: ~/.claude-work\nupdate: {on: true, api: \"" + gh + "\"}\n",
+				filepath.Join(home, ".claude.json"):                   "{}",
+				filepath.Join(data, "update.json"):                    `{"trying": {"version": "aaaaaaa", "previous": "v1.0.0"}}`,
+				filepath.Join(bin, "claude"):                          "#!/bin/sh\nexit 1\n",
+				exe + ".prev":                                         "#!/bin/sh\nexit 1\n",
+				filepath.Join(home, ".claude-work", "settings.json"):  "{}",
+				filepath.Join(home, ".claude-other", "settings.json"): "{}",
+			} {
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			copyProgram(t, self, exe)
+			// Only now: a program still open to write in one test cannot run once another has forked meanwhile.
+			t.Parallel()
+			cmd := exec.Command(self, "watch-update", exe, "--", "serve", "--listen", "127.0.0.1:0", "--watch", "0", "--claude", filepath.Join(bin, "claude"), "--author", "Ada <ada@example.com>")
+			for _, kv := range os.Environ() {
+				if !strings.HasPrefix(kv, "KAMAR_USER_CLAUDE_CONFIG_DIR=") {
+					cmd.Env = append(cmd.Env, kv)
+				}
+			}
+			cmd.Env = append(cmd.Env, "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"), "KAMAR_DATA="+data, "KAMAR_TEST_RELEASE=aaaaaaa",
+				"CLAUDE_CONFIG_DIR="+filepath.Join(home, ".claude-work"))
+			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+			log, err := os.Create(filepath.Join(t.TempDir(), "log"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer log.Close()
+			cmd.Stdout, cmd.Stderr = log, log
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			ended := make(chan struct{})
+			go func() { defer close(ended); _ = cmd.Wait() }()
+			t.Cleanup(func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); <-ended })
+			said := func() string { b, _ := os.ReadFile(log.Name()); return string(b) }
+			want := filepath.Join(home, ".claude")
+			for deadline := time.Now().Add(time.Minute); ; time.Sleep(5 * time.Millisecond) {
+				first, _ := os.ReadFile(kept + ".first")
+				if last, err := os.ReadFile(kept); err == nil && len(first) > 0 {
+					if string(first) != want || string(last) != want {
+						t.Errorf("the first version kept %s as the user's folder, and the one that runs in the end %s; want %s", first, last, want)
+					}
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("no kamar serves after the second version:\n%s", said())
+				}
+			}
+			if !strings.Contains(said(), "the second version is told "+want+"\n") {
+				t.Errorf("the watcher does not tell the second version the user's folder:\n%s", said())
+			}
+		})
+	}
+}
+
 // untilItWatches waits for the kamar serve of pid to become the watcher of the version it installed, or to end.
 func untilItWatches(pid int) {
 	for {

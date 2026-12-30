@@ -117,6 +117,12 @@ func readWorkerState() (workerState, bool) {
 	return s, alive(s.PID) && (!s.Locked || workerLocked())
 }
 
+// tookOver says this kamar worker goes on in the process of the one before, as after an update: that one left its state.
+func tookOver() bool {
+	s, _ := readWorkerState()
+	return s.PID == os.Getpid()
+}
+
 // workerStarting says whether a kamar worker started here and has yet to say its state: it holds the lock already.
 func workerStarting() bool {
 	_, running := readWorkerState()

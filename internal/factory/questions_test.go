@@ -147,6 +147,7 @@ func TestAStopAsksInTheLanguageOfTheFactory(t *testing.T) {
 // The questions of a task its computer cut are in the language kamar writes in, each with its context, and good with
 // the longest texts they may have.
 func TestACutTaskAsksInTheLanguageKamarWritesIn(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("palabras y más palabras\n\n", 60)
 	session := `"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"},"Cut":true}]`
 	for _, tc := range []struct {

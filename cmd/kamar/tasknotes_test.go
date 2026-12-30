@@ -52,6 +52,8 @@ func TestMain(m *testing.M) {
 	}
 	os.Setenv("HOME", home)
 	os.Unsetenv("CLAUDE_CONFIG_DIR")
+	// The agent of a kamar task that works on kamar has it set, and it quiets the hooks the tests run.
+	os.Unsetenv(agent.InFactory)
 	// A kamar serve of a test on a computer with little room left would clean the user's own build cache.
 	roomy := filepath.Join(home, "disk")
 	if err := os.WriteFile(roomy, []byte("500G 300G\n"), 0o600); err != nil {
@@ -82,7 +84,7 @@ esac
 settings=""; prev=""
 for a in "$@"; do if [ "$prev" = "--settings" ]; then settings=$a; fi; prev=$a; done
 if [ -f "$settings" ]; then settings=$(cat "$settings"); fi
-hook=$(printf '%s' "$settings" | sed -n 's/.*"command":"\([^"]*\)".*/\1/p')
+hook=$(printf '%s' "$settings" | sed -n 's/.*"PreToolUse":[^]]*"command":"\([^"]*\)".*/\1/p')
 for k in 1 2; do
 	if [ -n "$hook" ]; then
 		printf '{"session_id":"s-%s","cwd":"%s","hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":"%s/internal/pay/charge.go"}}' "$n" "$PWD" "$PWD" |

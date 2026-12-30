@@ -126,7 +126,8 @@ read](security.md#secrets-the-agent-cannot-read).
 ## MCP servers
 
 The agents of a repository's tasks may use the MCP servers it lists, by HTTP or started as a command, on the
-server and on your computers alike; nothing else reaches them. Their headers and env name the repository's
+server and on your computers alike, and those of your own you name ([what a task's agents work
+with](#what-a-tasks-agents-work-with)); nothing else reaches them. Their headers and env name the repository's
 secrets as `${NAME}`: kamar puts the values in a config only you can read, outside the worktree, for as long
 as the task runs, and a task whose secret is missing waits for it. They go in `kamar.yaml` or in the
 repository's settings, in Settings, Projects:
@@ -147,6 +148,61 @@ repos:
         env:
           API_KEY: ${DOCS_KEY}
 ```
+
+## What a task's agents work with
+
+The agent of a task, the one that tries its change and its reviewer work as a session of Claude Code does: with
+its default tools, subagents, skills and web search included, and with your own Claude Code settings, so your
+skills, plugins and hooks run in them. The reviewer does it in a copy of the worktree that goes once it ends, with
+its Docker Compose projects: they have the copy's name there (`COMPOSE_PROJECT_NAME`). kamar takes down the projects an
+agent or your checks leave running. One that was there before, which a compose file that fixes its project's name takes
+over, keeps its data, and goes back to how it was: it goes on if it ran, and is stopped if it did not. When you start the
+same project while they work, it goes on, with its data. One that several tasks share ends with the last of them.
+`agents.harness` in `kamar.yaml` changes that, also in Settings, Agents:
+
+```yaml
+agents:
+  harness:
+    user_settings: false      # default true: load your Claude Code settings besides the repository's
+    user_mcp: [tracker]       # default none: your own MCP servers they get, by name
+    denied: [WebFetch]        # default none: more uses of a tool they may never make
+```
+
+- `user_settings` brings your permission rules too. What they deny stays denied, and so does what they ask
+  about, as nobody is there to answer: with `Bash(docker *)` in `ask`, no agent of a task runs Docker. The same
+  goes for the rules of the repository.
+- Your own `CLAUDE.md` and skills come with your settings, and they may speak of your sessions. The agents are told
+  that what they say of how to talk to you, how to close a session and where to note what is pending, notes or ideas is
+  not for them, since what they answer goes to the pull request; what they say of the code is.
+- Claude Code keeps its settings, skills and plugins in the folder of the account it runs with. With another account
+  for the tasks (`claude_config`, a folder or `auto`), they load what that account's folder has, and each round warns
+  that it is not what your sessions have. To have the same, link in it what your folder has:
+
+  ```sh
+  for f in settings.json CLAUDE.md rules agents commands output-styles skills plugins; do
+    [ -e ~/.claude/$f ] && ln -s ~/.claude/$f ~/.claude-agents/
+  done
+  ```
+
+  Your folder is the `CLAUDE_CONFIG_DIR` kamar starts with, or else `~/.claude`. Only as it updates itself from a
+  version that did not keep which one was yours it has to guess: if a round names the wrong one just after, restart
+  kamar.
+- `user_mcp` takes the servers `claude mcp add --scope user` keeps, one by one, since a task reads text that
+  others wrote: those of your own sessions, whatever account the tasks run with, or else those of that account. One
+  that is not on the computer a task runs on is told on its page. The keys in their `env` and `headers` are hidden in
+  the logs and the reports, as secrets are.
+- `denied` takes Claude Code's permission rules. `Bash(git push *)` and `EnterWorktree` are always denied, as
+  kamar pushes the branch itself and the work has to stay on it, and `.claude/` is closed to them but for its
+  skills. So are the tools that take something out of the computer or leave work for later: `PublishPlugin`,
+  `SavePlugin`, `ShareOnboardingGuide`, `RemoteTrigger`, `PushNotification`, `CronCreate` and `ScheduleWakeup`, and
+  `Agent(isolation:remote)`, a subagent in a session in the cloud.
+- A tool that a newer Claude Code brings and kamar does not know stays closed until a version of kamar that does. A hook
+  of kamar's closes it, so `disableAllHooks` in your settings or in the repository's does not count in a task: their
+  hooks run there.
+- A subagent isolated in a worktree of its own (`isolation: worktree`) works as in a session. It starts from what
+  the agent committed, and the agent brings back what it wants of it: kamar removes the worktree with the task's.
+- Each round of a task says the model, effort, tools and MCP servers of each agent, and the folder its settings of
+  yours came from.
 
 ## Pull requests that merge on their own
 

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/factory"
 )
 
@@ -45,7 +46,8 @@ func Phase(data, id string) (phase string, round int, log string) {
 	return phase, round, log
 }
 
-// ended says whether a run's log ends with the agent's result.
+// ended says whether a run's log ends with the agent's result, or with kamar's line that no more comes of it: one that
+// waits for a subagent has a line after its result that says so.
 func ended(path string) bool {
 	f, err := os.Open(path)
 	if err != nil {
@@ -59,5 +61,5 @@ func ended(path string) bool {
 	b, _ := io.ReadAll(f)
 	b = bytes.TrimSpace(b)
 	last := b[bytes.LastIndexByte(b, '\n')+1:]
-	return bytes.Contains(last, []byte(`"type":"result"`))
+	return bytes.Contains(last, []byte(`"type":"result"`)) || string(last) == agent.Over
 }

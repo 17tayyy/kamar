@@ -95,17 +95,22 @@ if grep -q "Kamar keeps on its own the ones you approve" "$S/prompt-$n"; then
 fi
 case " $* " in
 *" --json-schema "*)
-	r=$(( $(cat "$S/reviews" 2>/dev/null || echo 0) + 1 )); echo $r > "$S/reviews"
+	r=$(( $(cat "$S/reviews" 2>/dev/null || echo 0) + 1 )); echo $r > "$S/reviews"; echo "$KAMAR_TASK" >> "$S/review-names"
 	v=$(cat "$S/verdict-$r" 2>/dev/null || echo approve)
 	if [ -s "$S/major-when" ] && grep -qF "$(cat "$S/major-when")" "$S/prompt-$n"; then v=major; which=", the $r-th"; fi
 	case $v in
 	approve) out='"structured_output":{"summary":"Looks right.","findings":[]}' ;;
 	major|minor) out='"structured_output":{"summary":"One problem.","findings":[{"file":"work.txt","line":1,"severity":"'$v'","problem":"the '"$v"' problem'"$which"'","fix":"do it right"}]}' ;;
-	tamper) echo x > tampered.txt; out='"structured_output":{"summary":"Fine.","findings":[]}' ;;
+	tamper) o=${PWD##*/review-}; o=${o%-*-*}; echo x > "../$o/tampered.txt"; out='"structured_output":{"summary":"Fine.","findings":[]}' ;;
+	scratch) echo x > scratch.txt; git add scratch.txt; git commit --quiet -m scratch; pwd > "$S/review-dir"; echo "$COMPOSE_PROJECT_NAME" > "$S/review-compose"; ls -a > "$S/review-ls"
+		sleep 300 > /dev/null 2>&1 & echo $! > "$S/review-pid"
+		out='"structured_output":{"summary":"Looks right.","findings":[]}' ;;
 	none) out='"x":0' ;;
 	"{"*) out='"structured_output":'"$v" ;;
 	esac
-	echo '{"type":"result","subtype":"success","is_error":false,"result":"reviewed","session_id":"rev-'$n'",'"$out"'}' ;;
+	if [ -f "$S/hangs-$r" ]; then echo '{"type":"system","subtype":"task_started","task_id":"t1","task_type":"local_agent","is_backgrounded":true}'; fi
+	echo '{"type":"result","subtype":"success","is_error":false,"result":"reviewed","session_id":"rev-'$n'",'"$out"'}'
+	if [ -f "$S/hangs-$r" ]; then sleep 60; fi ;;
 *)
 	if [ -f "$S/implementer" ]; then sh "$S/implementer"; else echo "change $n" >> work.txt && git add work.txt && git commit --quiet -m "work $n"; fi
 	res=$(cat "$S/says-$n" 2>/dev/null || echo "Did it.")
@@ -187,11 +192,13 @@ func TestADoneTaskWasCheckedAndReviewed(t *testing.T) {
 	if !strings.Contains(impl, "Add work.txt\nwith more detail.") || !strings.Contains(impl, "Do not push") {
 		t.Errorf("the implementer was told:\n%s", impl)
 	}
-	if !strings.Contains(rev, "you change nothing") || !strings.Contains(rev, "git diff origin/main...HEAD") || !strings.Contains(rev, "Add work.txt") {
+	if !strings.Contains(rev, "thrown away when you end") || !strings.Contains(rev, "git diff origin/main...HEAD") || !strings.Contains(rev, "Add work.txt") ||
+		!strings.Contains(rev, "would you merge it?") || !strings.Contains(rev, "from inside this folder") {
 		t.Errorf("the reviewer was told:\n%s", rev)
 	}
 	args := fk.get(t, "args-2")
-	if !strings.Contains(args, "--json-schema") || !strings.Contains(args, "Bash(git diff *)") || strings.Contains(args, "Edit") || strings.Contains(args, "--resume") {
+	if !strings.Contains(args, "--json-schema") || !strings.Contains(args, "--tools\ndefault\n") || !strings.Contains(args, workRules) ||
+		strings.Contains(args, "Edit(/"+r.Worktree.Dir+"/**)") || strings.Contains(args, "--resume") {
 		t.Errorf("the reviewer ran with:\n%s", args)
 	}
 	if !strings.Contains(fk.get(t, "args-1"), `"autoMemoryEnabled":false`) {
@@ -244,6 +251,7 @@ func TestTheAgentFixesWhatTheReviewerFound(t *testing.T) {
 }
 
 func TestATaskTheReviewerKeepsRejectingNeedsAHuman(t *testing.T) {
+	t.Parallel()
 	src := source(t)
 	fk := newFake(t)
 	fk.set(t, "verdict-1", "major")
@@ -261,6 +269,7 @@ func TestATaskTheReviewerKeepsRejectingNeedsAHuman(t *testing.T) {
 }
 
 func TestAMajorFindingAfterTheMinorRoundGoesBackAsBefore(t *testing.T) {
+	t.Parallel()
 	fk := newFake(t)
 	fk.set(t, "verdict-1", "minor")
 	fk.set(t, "verdict-2", "major")
@@ -337,6 +346,7 @@ func TestAnAgentThatStopsInTheMinorRoundGetsARoundToFinish(t *testing.T) {
 }
 
 func TestTheFixOfWhatTheMinorRoundBrokeDoesNotCount(t *testing.T) {
+	t.Parallel()
 	fk := newFake(t)
 	fk.set(t, "verdict-1", "minor")
 	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: source(t), Text: "Add work.txt",
@@ -347,6 +357,7 @@ func TestTheFixOfWhatTheMinorRoundBrokeDoesNotCount(t *testing.T) {
 }
 
 func TestThePullRequestListsOnlyWhatIsStillNotFixed(t *testing.T) {
+	t.Parallel()
 	fk := newFake(t)
 	fk.set(t, "verdict-1", "minor")
 	fk.set(t, "verdict-2", "major")
@@ -388,7 +399,7 @@ func TestThePullRequestListsOnlyWhatIsStillNotFixed(t *testing.T) {
 }
 
 func TestTheReviewerJudgesAgainstTheTask(t *testing.T) {
-	p, err := reviewPrompt(repo.Worktree{Branch: "kamar/x", Base: "origin/main"}, "Add work.txt", nil, "", "", nil)
+	p, err := reviewPrompt(repo.Worktree{Branch: "kamar/x", Base: "origin/main"}, "Add work.txt", "", nil, "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,6 +443,72 @@ func TestAReviewerThatChangesFilesIsUndone(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(r.Worktree.Dir, "tampered.txt")); err == nil {
 		t.Error("the reviewer's file is still there")
+	}
+}
+
+func TestAReviewerWorksInACopyOfTheWorktreeThatGoesAway(t *testing.T) {
+	t.Parallel()
+	src := source(t)
+	fk := newFake(t)
+	fk.set(t, "verdict-1", "scratch")
+	databases := t.TempDir()
+	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: src, Text: "Add work.txt",
+		Setup: `touch set-up.txt; mkdir "` + databases + `/$KAMAR_TASK"; echo "$COMPOSE_PROJECT_NAME" > compose.txt; cp compose.txt "` + databases + `/$KAMAR_TASK"`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Done() || r.Rounds[0].Review.Tampered || len(r.Commits) != 1 {
+		t.Errorf("report = %+v", r)
+	}
+	if _, err := os.Stat(filepath.Join(r.Worktree.Dir, "scratch.txt")); err == nil {
+		t.Error("what the reviewer wrote in its copy reached the task's worktree")
+	}
+	dir := strings.TrimSpace(fk.get(t, "review-dir"))
+	if dir == r.Worktree.Dir {
+		t.Errorf("the reviewer worked in the task's worktree %s", dir)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("the reviewer's copy %s is still there: %v", dir, err)
+	}
+	// The copy got the repository's setup, as the task's worktree did.
+	if ls := fk.get(t, "review-ls"); !strings.Contains(ls, "set-up.txt") {
+		t.Errorf("the reviewer's copy was not set up; it held:\n%s", ls)
+	}
+	// What a setup names after its task, such as a database, is not the same in both.
+	if made, _ := os.ReadDir(databases); len(made) != 2 || !slices.ContainsFunc(made, func(d os.DirEntry) bool { return d.Name() == r.ID }) {
+		t.Errorf("the setups of %s and of its reviewer's copy made %v", r.ID, made)
+	}
+	// What it starts with Compose is a project of the copy's own, in its setup too, whatever name the compose file fixes.
+	own := strings.TrimSpace(fk.get(t, "review-compose"))
+	if inSetup, _ := os.ReadFile(filepath.Join(databases, r.ID+"r", "compose.txt")); own != filepath.Base(dir) || strings.TrimSpace(string(inSetup)) != own {
+		t.Errorf("in the copy %s, Compose's project is %q, and %q in its setup", dir, own, inSetup)
+	}
+	// What the reviewer left running in its copy ended with it.
+	pid := strings.TrimSpace(fk.get(t, "review-pid"))
+	if stat, err := os.ReadFile("/proc/" + pid + "/stat"); err == nil && !strings.Contains(string(stat), ") Z ") {
+		t.Errorf("what the reviewer started in its copy, pid %s, still runs: %s", pid, stat)
+	}
+}
+
+// A setup may make a database with the name it is given, and what the reviewer runs then look for it by that name: a
+// task's reviews share one, instead of leaving one each, also as one goes on in its session once it has its turn.
+func TestTheReviewsOfATaskWorkWithOneName(t *testing.T) {
+	t.Parallel()
+	fk := newFake(t)
+	fk.set(t, "verdict-1", `{"summary":"It may not start.","findings":[],"try":true}`)
+	fk.set(t, "verdict-2", "major")
+	names := filepath.Join(t.TempDir(), "names")
+	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: source(t), Text: "Add work.txt", Verify: "Run the app",
+		Setup: `echo "$KAMAR_TASK" >> "` + names + `"`})
+	if err != nil || len(r.Rounds) != 2 || r.Rounds[1].Review == nil {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	got, _ := os.ReadFile(names)
+	if want := r.ID + "\n" + r.ID + "r\n" + r.ID + "r\n"; string(got) != want {
+		t.Errorf("the setups of the task and of its two reviews were named %q, want %q", got, want)
+	}
+	if got, want := fk.get(t, "review-names"), strings.Repeat(r.ID+"r\n", 3); got != want {
+		t.Errorf("the reviewers worked as %q, want %q", got, want)
 	}
 }
 

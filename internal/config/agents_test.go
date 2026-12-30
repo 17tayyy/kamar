@@ -1,6 +1,7 @@
 package config
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -56,7 +57,7 @@ agents:
 		}
 	}
 	// Saved, the block keeps only what is not the default.
-	if got := c.TrimAgents(runs); got != c.Agents {
+	if got := c.TrimAgents(runs); !reflect.DeepEqual(got, c.Agents) {
 		t.Errorf("trimmed %+v, want %+v", got, c.Agents)
 	}
 	for yaml, want := range map[string]string{

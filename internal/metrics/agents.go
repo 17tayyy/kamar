@@ -243,12 +243,10 @@ func trialVerdict(rd factory.Round) (verdict, said string) {
 // reviewVerdict is what a review said of its change, approved, minors, sent_back or no_verdict, and its summary.
 func reviewVerdict(v *factory.Review) (verdict, said string) {
 	switch {
-	case v.Invalid != "" || v.Tampered:
-		said = v.Summary
-		if v.Invalid != "" {
-			said = v.Invalid
-		}
-		return "no_verdict", said
+	case v.Tampered:
+		return "no_verdict", v.Summary
+	case v.Problem() != "":
+		return "no_verdict", v.Problem()
 	case !v.Approved():
 		return "sent_back", v.Summary
 	case len(v.Open()) > 0:

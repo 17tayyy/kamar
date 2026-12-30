@@ -751,7 +751,7 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 			passed := !slices.ContainsFunc(last.Gates, func(g gates.Outcome) bool { return !g.OK })
 			l.GatesPassed = &passed
 		}
-		if last.Review != nil {
+		if last.Review != nil && !last.Review.Unfinished() {
 			l.Review = &verdictLine{Approved: last.Review.Approved(), Summary: clip(last.Review.Summary, 300)}
 		}
 	}
@@ -1687,6 +1687,52 @@ type roundView struct {
 	Worked  *time.Time `json:"worked,omitempty"`
 	TriedAt *time.Time `json:"tried_at,omitempty"`
 	Ended   *time.Time `json:"ended,omitempty"`
+	// Harness is what each agent of the round ran with: the task's, its trial's, its reviewer's and, as confirm,
+	// that of the second reading of what the reviewer found.
+	Harness []harnessView `json:"harness,omitempty"`
+}
+
+// harnessView is what one agent of a round ran with: its model and effort, its tools, the uses denied it and the MCP
+// servers it reached.
+type harnessView struct {
+	Agent  string   `json:"agent"`
+	Model  string   `json:"model,omitempty"`
+	Effort string   `json:"effort,omitempty"`
+	Tools  []string `json:"tools,omitempty"`
+	Denied []string `json:"denied,omitempty"`
+	MCP    []string `json:"mcp,omitempty"`
+	// MissingMCP are the user's MCP servers chosen for it that its computer does not have.
+	MissingMCP []string `json:"missing_mcp,omitempty"`
+	// UserSettings is the folder whose Claude Code settings, skills and plugins it loaded as the user's, and
+	// OtherSettings says they are not those of the user's own sessions: the tasks run with another account.
+	UserSettings  string `json:"user_settings,omitempty"`
+	OtherSettings bool   `json:"other_settings,omitempty"`
+}
+
+// harnessOf is what the agents of a round ran with, of those kamar kept it of.
+func harnessOf(rd factory.Round) []harnessView {
+	runs := []agent.Result{rd.Agent}
+	if rd.Trial != nil {
+		runs = append(runs, *rd.Trial)
+	}
+	if rd.Review != nil {
+		runs = append(runs, rd.Review.Agent)
+		if rd.Review.Confirm != nil {
+			// It runs as the reviewer, but with only what reads and none of the user's MCP servers.
+			second := *rd.Review.Confirm
+			second.Agent, second.MissingMCP = "confirm", nil
+			runs = append(runs, second)
+		}
+	}
+	var out []harnessView
+	for _, r := range runs {
+		if r.Agent == "" || r.Model == "" && len(r.Tools) == 0 {
+			continue
+		}
+		out = append(out, harnessView{Agent: r.Agent, Model: r.Model, Effort: r.Effort, Tools: r.Tools, Denied: r.Denied, MCP: r.MCP, MissingMCP: r.MissingMCP,
+			UserSettings: r.UserSettings, OtherSettings: r.OtherSettings})
+	}
+	return out
 }
 
 // evidenceView is a file of a round's evidence, with where a paired device reads it.
@@ -1812,7 +1858,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 			KamarSaid: byItself, UserSaid: byUser, AgentAsked: rd.Asked, QuestionUnread: rd.UnreadWhy, Verified: rd.Verified, Tried: rd.Tried, TrialStands: r.TrialStands(i), EvidenceDropped: rd.Dropped, EvidenceFlattened: rd.Flattened,
 			Cut: rd.Cut && t.State != store.Running, Proofs: rd.Proofs, Unproven: rd.Unproven,
 			Work: rd.Work, Removes: rd.Removes, RemovesNothing: rd.RemovesNothing, Undone: rd.Undone,
-			Started: at(rd.Started), Worked: at(rd.Worked), TriedAt: at(rd.TriedAt), Ended: at(rd.Ended)}
+			Started: at(rd.Started), Worked: at(rd.Worked), TriedAt: at(rd.TriedAt), Ended: at(rd.Ended), Harness: harnessOf(rd)}
 		if rd.Tried || len(rd.Evidence) > 0 {
 			rv.Evidence = s.evidence(t.ID, rd.Number)
 		}
@@ -1827,10 +1873,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 			rv.Gates = append(rv.Gates, gv)
 		}
 		if rev := rd.Review; rev != nil {
-			rv.Review = &reviewView{Approved: rev.Approved(), Summary: rev.Summary, Findings: rev.Findings, Problem: rev.Invalid, At: at(rev.At), Decisions: rev.Decisions, Since: rev.Since}
-			if rev.Tampered {
-				rv.Review.Problem = reason.ReviewerChanged.Text()
-			}
+			rv.Review = &reviewView{Approved: rev.Approved() && !rev.Unfinished(), Summary: rev.Summary, Findings: rev.Findings, Problem: rev.Problem(), At: at(rev.At), Decisions: rev.Decisions, Since: rev.Since}
 		}
 		v.Rounds = append(v.Rounds, rv)
 	}

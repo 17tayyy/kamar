@@ -36,6 +36,7 @@ func newMajor(i int) string {
 }
 
 func TestTheRoundsSettingIsHowManyRoundsTheReviewerGetsBeforeAPerson(t *testing.T) {
+	t.Parallel()
 	fk := newFake(t)
 	for i := 1; i <= 4; i++ {
 		fk.set(t, "verdict-"+strconv.Itoa(i), newMajor(i))
@@ -50,6 +51,7 @@ func TestTheRoundsSettingIsHowManyRoundsTheReviewerGetsBeforeAPerson(t *testing.
 }
 
 func TestWithTheRoundsSettingATaskStillFixesWhatTheReviewerFindsPastTheSecondRound(t *testing.T) {
+	t.Parallel()
 	fk := newFake(t)
 	for i := 1; i <= 3; i++ {
 		fk.set(t, "verdict-"+strconv.Itoa(i), newMajor(i))

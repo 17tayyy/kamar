@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Round } from "~/data/work";
-import { mergeLog, noteOf, taskMessages, turnOf, unlogged, type LogEvent, type LogStep } from "./session";
+import { mergeLog, noteOf, roundEnd, taskMessages, turnOf, unlogged, type LogEvent, type LogStep } from "./session";
 
 const at = (s: number) => new Date(Date.UTC(2026, 11, 22, 9, 0, s)).toISOString();
 const event = (kind: string, s: number, more: Partial<LogEvent> = {}): LogEvent => ({ kind, at: at(s), ...more });
@@ -132,4 +132,11 @@ test("what was said to an agent waits for its log, one by one", () => {
   expect(left([says("Use s3cr3t, now")], log("Use [secret KEY], later"))).toEqual(["Use s3cr3t, now"]);
   // What an agent read before its last start is not waited for: that log may be gone.
   expect(left([says("Before", 1), says("After", 4)], log())).toEqual(["After"]);
+});
+
+test("a round whose reviewer gave no verdict ended, neither approved nor sent back", () => {
+  const ended = (review: object) => roundEnd({ number: 1, review: { summary: "", ...review } } as unknown as Round, false);
+  expect(ended({ approved: false, problem: "the reviewer did not finish" })).toBe("ended");
+  expect(ended({ approved: false })).toBe("changes");
+  expect(ended({ approved: true })).toBe("approved");
 });

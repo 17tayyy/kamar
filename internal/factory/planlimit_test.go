@@ -182,6 +182,7 @@ func TestAnAgentThePlansLimitStopsWaitsAndGoesOnInItsRound(t *testing.T) {
 }
 
 func TestTheMinorRoundThePlansLimitStopsIsNotFollowedByAnotherAtOnce(t *testing.T) {
+	t.Parallel()
 	lf := newLimitFake(t)
 	at := frees()
 	lf.at(t, at)

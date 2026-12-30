@@ -5,8 +5,9 @@
 - **The factory is code, not a model.** Each task moves through fixed steps, below. Code decides what runs, in what
   order and within which limits: agents at once, time per step, and how many rounds before a person takes over.
 - **Agents are Claude Code.** Each step is `claude -p` in the task's worktree, with stream-json output and a session
-  id. The planner and the reviewer only read; the agent that implements has the whole terminal. Lint, types and
-  tests run outside it. It commits locally, and kamar pushes the branch and opens the pull request.
+  id. The planner only reads; the agent that implements and the reviewer, this one in a copy of the worktree,
+  [work as a session of Claude Code does](configuration.md#what-a-tasks-agents-work-with). Lint, types and tests run
+  outside them. The agent commits locally, and kamar pushes the branch and opens the pull request.
 - **What agents can reach.** They run as your user: [Security](security.md) says what that means, and
   [the agents' boundary](agent-boundary.md) goes agent by agent.
 - **You talk to it from Claude Code.** kamar has no chat of its own: any Claude Code session with kamar's plugin reads

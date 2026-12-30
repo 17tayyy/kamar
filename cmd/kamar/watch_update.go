@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/upgrade"
 )
 
@@ -109,6 +110,11 @@ func newWatchUpdateCmd() *cobra.Command {
 			out := cmd.OutOrStdout()
 			up := &upgrade.Updater{Data: data, Exe: args[0], Version: release,
 				Say: func(line string) { fmt.Fprintf(out, "%s %s\n", time.Now().Format("15:04:05"), line) }}
+			// Its environment is that of the kamar serve that installed the first of the versions it watches, not of the
+			// last one.
+			if err := account.RecallUserFolder(data); err != nil {
+				up.Say("telling the new version which Claude Code folder is yours: " + err.Error())
+			}
 			run := append([]string{os.Args[0]}, args[1:]...)
 			code, next := up.Watch(run, told)
 			if next {

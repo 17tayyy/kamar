@@ -142,6 +142,10 @@ type Task struct {
 	// mcp is the --mcp-config of the task's agent, written for this run of the task, and kamarMCP says it has kamar's.
 	mcp      string
 	kamarMCP bool
+	// harness is what the agents in its worktree work with besides Claude Code's defaults, and userMCP the user's own
+	// MCP servers its --mcp-config has, as harness chose them.
+	harness config.Harness
+	userMCP map[string]any
 	// proxy is what puts the secrets with hosts in the requests of this run; nil when there are none.
 	proxy *secretproxy.Proxy
 }
@@ -622,28 +626,43 @@ func (r Report) Done() bool {
 }
 
 var (
-	implementTools = []string{"Read", "Edit", "Write", "Bash"}
-	noPush         = []string{"Bash(git push *)"}
-	// noSecrets keeps the agent of a task with secrets with hosts from asking kamar for them as a session of the user's does.
+	// workTools are Claude Code's default tools, which the agents in a task's worktree work with as a session does,
+	// and workAllowed those they use without asking: the file tools only in the run's folders, as agent.Spec.allowed
+	// makes them. Of the rest, kamar allows those agent.Spec.AllowRest opens.
+	workTools   = []string{agent.DefaultTools}
+	workAllowed = []string{"Read", "Edit", "Write", "Glob", "Grep", "Bash", "Agent", "Task", "Skill", "WebSearch", "WebFetch",
+		"ToolSearch", "TodoWrite", "BashOutput", "KillShell", "Monitor"}
+	noPush = []string{"Bash(git push *)"}
+	// noSecrets keeps the agents of a task with secrets with hosts from asking kamar for them as a session of the user's does.
 	noSecrets = []string{"Bash(kamar secrets *)", "Bash(*/kamar secrets *)"}
 	// skillsDir is the only folder of .claude/ the task's agent may write in.
 	skillsDir = filepath.Join(".claude", "skills")
 )
 
+// denials are the uses of a tool the agents in the task's worktree may not make: those its harness denies and, when it
+// has secrets with hosts, those that ask kamar for their values.
+func (t Task) denials() []string {
+	denied := t.harness.Denials()
+	if len(t.Hosted) > 0 {
+		denied = append(denied, noSecrets...)
+	}
+	return denied
+}
+
 // workSpec is what every run in the task's agent's session shares: what it works with, the round's evidence folder
 // and the hook that tells it the notes on the files it touches. Claude Code only reuses the session's prompt cache
 // when they stay the same from run to run.
 func workSpec(t Task, session, evidence string) agent.Spec {
-	s := agent.Spec{Tools: implementTools, Allowed: implementTools, Denied: noPush, Writable: []string{skillsDir}, Resume: session,
-		Trusted: true, Env: []string{EvidenceEnv + "=" + evidence}, Dirs: t.withCaptures([]string{evidence})}
-	if len(t.Hosted) > 0 {
-		s.Denied = slices.Concat(noPush, noSecrets)
+	s := agent.Spec{Tools: workTools, Allowed: workAllowed, Denied: t.denials(), Writable: []string{skillsDir}, AllowRest: true,
+		Resume: session, Trusted: true, UserSettings: t.harness.LoadsUserSettings(), Env: []string{EvidenceEnv + "=" + evidence}, Dirs: t.withCaptures([]string{evidence})}
+	if s.UserSettings {
+		s.AppendSystem = notASession
 	}
 	if t.hook.settings != "" {
 		s.Settings, s.HookEvents, s.Dirs = t.hook.settings, true, append(s.Dirs, t.hook.dir)
 	}
 	if t.mcp != "" {
-		s.MCPConfig, s.Allowed = t.mcp, slices.Concat(implementTools, mcpAllowed(t.MCP, t.kamarMCP))
+		s.MCPConfig, s.Allowed = t.mcp, slices.Concat(workAllowed, mcpAllowed(t.MCP, t.kamarMCP), userMCPAllowed(t.userMCP))
 	}
 	return s
 }
@@ -665,6 +684,7 @@ func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 	if t.Pull != nil {
 		return f.reviewPull(ctx, t)
 	}
+	t = f.WithHarness(t)
 	t, noted, closeProxy, err := f.withProxy(t)
 	if err != nil {
 		return Report{ID: t.ID, ReportOnly: t.ReportOnly, Machine: t.Machine}, err
@@ -693,6 +713,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		if errors.Is(context.Cause(ctx), ErrPaused) {
 			// What still runs then is tried again as the round goes on, which says so.
 			_ = stopCutRound(context.WithoutCancel(ctx), r.Worktree.Dir)
+		} else if ctx.Err() == nil && len(r.Rounds) > 0 && r.Worktree.Dir != "" {
+			// What the setup started waits for the first round.
+			stopComposeIn(ctx, r.Worktree.Dir)
 		}
 	}()
 	if p := t.Prior; p != nil && p.Secret != "" && len(p.Rounds) == 0 && p.Worktree.Dir == "" && p.Plan == nil {
@@ -708,6 +731,12 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		return r, nil
 	}
 	f.SweepMCP()
+	if t.Prior != nil {
+		// Whichever way the task goes on, a review that was cut ends first.
+		if err := f.dropReviewCopies(ctx, r.ID); err != nil {
+			return *t.Prior, err
+		}
+	}
 	if path, err := f.writeMCP(r.ID, t); err != nil {
 		return r, fmt.Errorf("writing the config of its MCP servers: %w", err)
 	} else if path != "" {
@@ -1750,6 +1779,8 @@ func (f Factory) runGates(ctx context.Context, w repo.Worktree, t Task) []gates.
 			return out
 		}
 		defer func() { <-heavySlot }()
+		noteCompose(ctx, w.Dir)
+		defer stopComposeIn(context.WithoutCancel(ctx), w.Dir)
 	}
 	ran := gates.RunEnv(ctx, w.Dir, run, limit, env)
 	for _, g := range t.Gates {
@@ -1931,12 +1962,7 @@ func (f Factory) implement(ctx context.Context, t Task, id, name string, s agent
 		s.Prompt, s.Resume = prompt+f.writeIn(summaryIn), res.SessionID
 		prior := res
 		res, log, err = f.run(ctx, t, id, runName(name, n), s, w)
-		res.Turns, res.CostUSD, res.Denials = res.Turns+prior.Turns, sessionCost(res, prior), res.Denials+prior.Denials
-		res.Tokens = res.Tokens.Add(prior.Tokens)
-		res.Duration += prior.Duration
-		if res.SessionID == "" {
-			res.SessionID = prior.SessionID
-		}
+		res = goneOn(res, prior)
 		if res.Usage.Status == "" {
 			res.Usage = prior.Usage
 		}
@@ -1960,6 +1986,12 @@ func ranOut(ctx context.Context, res agent.Result, err error) string {
 
 // run runs one agent in the worktree with the factory's settings, its events logged in runs/<id>/<name>.jsonl.
 func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec, w repo.Worktree) (agent.Result, string, error) {
+	return f.runLogged(ctx, t, id, name, s, w, os.O_TRUNC)
+}
+
+// runLogged is run with its log opened in mode: os.O_TRUNC starts it anew, and os.O_APPEND goes on in that of the run
+// before of the same name.
+func (f Factory) runLogged(ctx context.Context, t Task, id, name string, s agent.Spec, w repo.Worktree, mode int) (agent.Result, string, error) {
 	phase, kind, round, ok := RunOf(name)
 	if !ok {
 		return agent.Result{}, "", fmt.Errorf("the factory has no run %s: see RunKinds", name)
@@ -1968,7 +2000,7 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return agent.Result{}, "", err
 	}
-	log, err := os.Create(path)
+	log, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|mode, 0o666)
 	if err != nil {
 		return agent.Result{}, "", err
 	}
@@ -1989,7 +2021,7 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 			}
 		}
 	}
-	s.Dir, s.Log, s.Env = w.Dir, out, slices.Concat(f.Env, f.Identity.Env(), t.secretEnv(), s.Env)
+	s.Dir, s.Log, s.Env = w.Dir, out, slices.Concat(f.Env, f.Identity.Env(), t.secretEnv(), s.Env, []string{agent.InFactory + "=1"})
 	if s.Settings == "" {
 		s.Settings = agentSettings
 	}
@@ -1998,6 +2030,21 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 	}
 	// A secret of several words may be cut in two in what the agent is writing, where nothing would hide it.
 	s.Partial = t.OnEvent != nil && !slices.ContainsFunc(slices.Collect(maps.Values(t.Hidden())), func(v string) bool { return strings.ContainsAny(v, " \t\r\n") })
+	if s.Trusted && slices.Contains(s.Tools, agent.DefaultTools) && w.Dir != "" {
+		// Its subagents may ask for a worktree of their own.
+		if s.Settings, err = withSubtrees(s.Settings, w.Dir); err != nil {
+			return agent.Result{}, "", err
+		}
+		noteCompose(ctx, w.Dir)
+		if s.Settings, err = agent.OnlyKnownTools(s.Settings); err != nil {
+			return agent.Result{}, "", err
+		}
+		s.Worktrees = subtreesDir(w.Dir)
+		if err := os.MkdirAll(s.Worktrees, 0o700); err != nil {
+			return agent.Result{}, "", err
+		}
+		defer f.tidySubtrees(context.WithoutCancel(ctx), t.Source, w)
+	}
 	ran := f.agentRun(kind.Agent)
 	s.Model, s.Effort = ran.Model, ran.Effort
 	if s.MaxTurns == 0 {
@@ -2037,16 +2084,59 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 		moved = f.carry(runner, s.Resume)
 		res, err = runner.Run(actx, s)
 		cancel()
-		res.Turns, res.CostUSD, res.Denials = res.Turns+prior.Turns, sessionCost(res, prior), res.Denials+prior.Denials
-		res.Tokens = res.Tokens.Add(prior.Tokens)
-		res.Duration += prior.Duration
 		// The stopped run's usage is not carried on: the plan took the run that went on.
-		if res.SessionID == "" {
-			res.SessionID = prior.SessionID
-		}
+		res = goneOn(res, prior)
 	}
 	res.Agent, res.Phase, res.Round, res.Model, res.Effort = kind.Agent, phase, round, s.Model, s.Effort
+	res.Tools, res.Denied, res.MCP, res.MissingMCP = s.Tools, s.Denied, t.mcpServers(s), t.missingMCP()
 	return res, path, err
+}
+
+// missingMCP are the user's MCP servers chosen for the task's agents that this computer's Claude Code does not have,
+// such as one whose name was mistyped.
+func (t Task) missingMCP() []string {
+	var out []string
+	for _, name := range t.harness.UserMCP {
+		if _, ok := t.userMCP[name]; !ok && name != kamarMCP {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// mcpServers are the names of the MCP servers a run of the task reaches: those of its --mcp-config, kamar's only when
+// the run may use its tools.
+func (t Task) mcpServers(s agent.Spec) []string {
+	if s.MCPConfig == "" || s.MCPConfig != t.mcp {
+		return nil
+	}
+	var out []string
+	if t.kamarMCP && slices.ContainsFunc(s.Allowed, func(a string) bool { return strings.HasPrefix(a, "mcp__"+kamarMCP+"__") }) {
+		out = append(out, kamarMCP)
+	}
+	for _, m := range t.MCP {
+		out = append(out, m.Name)
+	}
+	for _, a := range userMCPAllowed(t.userMCP) {
+		out = append(out, strings.TrimPrefix(a, "mcp__"))
+	}
+	return out
+}
+
+// WithHarness is t with what kamar.yaml has its agents work with, and with the user's MCP servers it names, whose keys
+// Hidden then hides.
+func (f Factory) WithHarness(t Task) Task {
+	t.harness = f.harness()
+	t.userMCP = userMCPServers(t.harness.UserMCP)
+	return t
+}
+
+// harness is what the agents of a task work with besides Claude Code's defaults, as Agents says.
+func (f Factory) harness() config.Harness {
+	if f.Agents == nil {
+		return config.Harness{}
+	}
+	return f.Agents().Harness
 }
 
 // agentRun is the model and effort the agent of a name runs with: the factory's own when it has them, or what
@@ -2205,8 +2295,8 @@ func (f Factory) worktree(ctx context.Context, t Task, id string) (repo.Worktree
 // setup runs the repository's setup command in a new worktree, with where it is, its clone, the task and a free
 // port, for an app the task runs to listen on without clashing with another task's. It runs in this computer's heavy
 // turn.
-func (f Factory) setup(ctx context.Context, t Task, id string, w repo.Worktree) gates.Outcome {
-	env := []string{"KAMAR_WORKTREE=" + w.Dir, "KAMAR_CLONE=" + repo.CloneDir(f.Data, t.Source), "KAMAR_TASK=" + id}
+func (f Factory) setup(ctx context.Context, t Task, id string, w repo.Worktree, extra ...string) gates.Outcome {
+	env := append([]string{"KAMAR_WORKTREE=" + w.Dir, "KAMAR_CLONE=" + repo.CloneDir(f.Data, t.Source), "KAMAR_TASK=" + id}, extra...)
 	if l, err := net.Listen("tcp", "127.0.0.1:0"); err == nil {
 		env = append(env, fmt.Sprintf("KAMAR_PORT=%d", l.Addr().(*net.TCPAddr).Port))
 		l.Close()
@@ -2216,6 +2306,7 @@ func (f Factory) setup(ctx context.Context, t Task, id string, w repo.Worktree) 
 			Output: "stopped while waiting for its turn: " + ctx.Err().Error()}
 	}
 	defer func() { <-heavySlot }()
+	noteCompose(ctx, w.Dir)
 	o := gates.Setup(ctx, w.Dir, t.Setup, f.limit(f.Limits.Gate, 15*time.Minute), slices.Concat(f.Env, env, t.secretEnv()))
 	if o.OK {
 		if err := w.IgnoreUntracked(ctx); err != nil {

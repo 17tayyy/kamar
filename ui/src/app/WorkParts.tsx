@@ -1,4 +1,5 @@
 import {
+  Bot,
   Brain,
   Camera,
   ChevronRight,
@@ -37,7 +38,7 @@ import { repoName, type FrameData } from "~/data/frame";
 import { kindOf, noteWork, openOver } from "~/data/brainPage";
 import { workHere } from "~/data/prs";
 import { issueWork, pullOf, type Work, type WorkNote, type WorkNotes, type WroteNote } from "~/data/whole";
-import { type EvidenceFile, type PullQuestion, type PullQuestions, type PullView, type Risk as BriefRisk, type Round, type TaskView } from "~/data/work";
+import { type EvidenceFile, type HarnessRun, type PullQuestion, type PullQuestions, type PullView, type Risk as BriefRisk, type Round, type TaskView } from "~/data/work";
 import { t, tn, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link, useAddress } from "~/router";
@@ -100,12 +101,15 @@ const evidenceURL = (task: string, round: number) => (name: string) => `/api/tas
 
 const kinds: Record<EvidenceFile["kind"], LucideIcon> = { image: Camera, video: Video, log: Terminal };
 
+// roundsOf are the rounds with something to say: their checks, their review or what their agents worked with.
+const roundsOf = (task: TaskView | undefined) => task?.rounds?.filter((r) => r.gates?.length || r.review || r.harness?.length) || [];
+
 // tabsOf are the tabs that have something, with how much.
 export function tabsOf({ task, pull, lines }: Work): { tab: Tab; n?: number }[] {
   const gates = last(task, (r) => r.gates?.length)?.gates?.length || 0;
   const proofs = last(task, (r) => r.proofs?.length)?.proofs?.length || 0;
   const left = proofs || last(task, (r) => r.evidence?.length)?.evidence?.length || 0;
-  const rounds = task?.rounds?.filter((r) => r.gates?.length || r.review).length || 0;
+  const rounds = roundsOf(task).length;
   const files = pull?.files_touched.length || 0;
   const all: { tab: Tab; n?: number; has: unknown }[] = [
     { tab: "summary", has: true },
@@ -461,7 +465,7 @@ function Facts({ work: { task, pull, own }, go }: { work: Work; go: (tab: Tab) =
         ) : (
           <>
             <Undo2 className="text-app-amber" />
-            {t("detail.reviewer.not")}
+            {t(reviewed.review!.problem ? "detail.reviewer.noVerdict" : "detail.reviewer.not")}
           </>
         )}
       </Fact>
@@ -1046,6 +1050,47 @@ export function Proofs({ task }: { task: TaskView }) {
   );
 }
 
+const ranAs = (agent: string) => (agent === "task" || agent === "trial" || agent === "reviewer" || agent === "confirm" ? t(`detail.harness.${agent}`) : agent);
+
+// Harness is what each agent of a round ran with: its model, effort, tools, what was denied it and its MCP servers, with
+// those of the user's chosen for it that its computer does not have, and whose Claude Code settings it loaded.
+function Harness({ runs }: { runs: HarnessRun[] }) {
+  const list = (v?: string[]) => (v?.length ? v.join(", ") : t("detail.harness.none"));
+  return (
+    <details className="group border-app-line border-t first:border-t-0" data-harness="">
+      <summary className={cn(item, "cursor-pointer list-none hover:bg-app-hov", focus)}>
+        <Bot className="size-4 shrink-0 text-app-mut" />
+        <span className="min-w-0 flex-1 wrap-anywhere">
+          {t("detail.harness")}
+          <span className="text-app-mut"> · {runs.map((h) => [ranAs(h.agent), h.model, h.effort].filter(Boolean).join(" ")).join(", ")}</span>
+          {runs.some((h) => h.missing_mcp?.length) && <Missing names={[...new Set(runs.flatMap((h) => h.missing_mcp || []))]} />}
+          {runs.some((h) => h.other_settings) && <Warned says={t("detail.harness.otherSettings")} />}
+        </span>
+        <ChevronRight className="size-3.5 shrink-0 text-app-mut group-open:rotate-90" />
+      </summary>
+      <ul className="flex flex-col gap-2 px-4 pt-0.5 pb-3">
+        {runs.map((h, i) => (
+          <li key={h.agent + i}>
+            {ranAs(h.agent)}
+            <span className="text-app-mut"> · {[h.model, h.effort].filter(Boolean).join(" · ")}</span>
+            <p className="mt-0.5 text-app-mut text-app-sm wrap-anywhere">
+              {t("detail.harness.tools")}: {list(h.tools?.map((tool) => (tool === "default" ? t("detail.harness.default") : tool)))} · {t("detail.harness.denied")}:{" "}
+              {list(h.denied)} · {t("detail.harness.mcp")}: {list(h.mcp)}
+              {!!h.missing_mcp?.length && <Missing names={h.missing_mcp} />}
+              {h.user_settings && ` · ${t("detail.harness.settings")}: ${h.user_settings}`}
+              {h.other_settings && <Warned says={t("detail.harness.otherSettings")} />}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+const Missing = ({ names }: { names: string[] }) => <Warned says={`${t("detail.harness.missing")}: ${names.join(", ")}`} />;
+
+const Warned = ({ says }: { says: string }) => <span className="text-app-amber"> · {says}</span>;
+
 // lasted is how long a round took, in seconds; none while it goes on.
 const lasted = ({ started, ended }: Round) => (started && ended ? Math.max(0, (Date.parse(ended) - Date.parse(started)) / 1000) : 0);
 
@@ -1054,6 +1099,7 @@ const ends = {
   approved: [CircleCheck, "text-app-green"],
   back: [CircleMinus, "text-app-mut"],
   red: [CircleX, "text-app-red"],
+  none: [X, "text-app-red"],
   short: [CircleMinus, "text-app-mut"],
 } as const;
 
@@ -1061,6 +1107,7 @@ const ends = {
 function endOf(r: Round, under: boolean): [keyof typeof ends, string] {
   const red = (r.gates || []).filter((g) => !g.passed && !g.skipped);
   const found = r.review?.findings?.length ?? 0;
+  if (r.review?.problem) return ["none", t("detail.round.noVerdict")];
   if (r.review?.approved) return ["approved", found ? tn("detail.round.minor", found) : t("detail.round.approved")];
   if (r.review) return ["back", found ? tn("detail.round.found", found) : t("detail.round.back")];
   if (red.length) return ["red", red.length > 1 ? t("detail.round.fails", { n: red.length }) : t("detail.round.failsOne", { name: red[0].name })];
@@ -1105,13 +1152,14 @@ export function RoundsRail({ task, go }: { task: TaskView; go?: () => void }) {
 }
 
 export function Rounds({ task }: { task: TaskView }) {
-  const rounds = (task.rounds || []).filter((r) => r.gates?.length || r.review);
+  const rounds = roundsOf(task);
   return (
     <div className="[&>section:first-child>h3]:mt-0">
       {rounds.toReversed().map((r) => {
         const green = (r.gates || []).every((g) => g.passed || g.skipped);
         const under = !r.review && task.state === "running" && r === rounds.at(-1);
-        const how = r.review ? (r.review.approved ? "approved" : "back") : under ? "under" : "short";
+        const noVerdict = r.review?.problem;
+        const how = noVerdict ? "noVerdict" : r.review ? (r.review.approved ? "approved" : "back") : under ? "under" : "short";
         return (
           <section key={r.number}>
             <H3 more={t(`detail.round.${how}`)}>{t("detail.round", { n: r.number })}</H3>
@@ -1140,13 +1188,23 @@ export function Rounds({ task }: { task: TaskView }) {
               ))}
               {r.review && (
                 <div className={cn(item, "items-start")}>
-                  {r.review.approved ? <ShieldCheck className="mt-0.5 size-4 shrink-0 text-app-green" /> : <Undo2 className="mt-0.5 size-4 shrink-0 text-app-amber" />}
+                  {noVerdict ? (
+                    <X className="mt-0.5 size-4 shrink-0 text-app-red" />
+                  ) : r.review.approved ? (
+                    <ShieldCheck className="mt-0.5 size-4 shrink-0 text-app-green" />
+                  ) : (
+                    <Undo2 className="mt-0.5 size-4 shrink-0 text-app-amber" />
+                  )}
                   <div className="min-w-0 flex-1">
-                    <Markdown className={prose} text={r.review.summary || t(r.review.approved ? "detail.round.fine" : "detail.round.returned")} />
+                    {noVerdict && <p>{whyText(noVerdict)}</p>}
+                    {(r.review.summary || !noVerdict) && (
+                      <Markdown className={prose} text={r.review.summary || t(r.review.approved ? "detail.round.fine" : "detail.round.returned")} />
+                    )}
                     {r.review.since && <p className="mt-0.5 text-app-mut text-app-sm">{sinceText(r.review)}</p>}
                   </div>
                 </div>
               )}
+              {!!r.harness?.length && <Harness runs={r.harness} />}
             </div>
           </section>
         );

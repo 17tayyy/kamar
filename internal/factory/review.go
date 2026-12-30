@@ -5,11 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
@@ -104,6 +107,26 @@ func (v Review) Approved() bool {
 	return !v.Tampered && v.Invalid == "" && !slices.ContainsFunc(v.Findings, Finding.Blocks)
 }
 
+// Unfinished says the reviewer did not finish, which stops the task too and leaves the review empty: one that blocks
+// nothing, so Approved alone would have it read as approved.
+func (v Review) Unfinished() bool {
+	return !v.Tampered && v.Invalid == "" && v.Summary == "" && len(v.Findings) == 0
+}
+
+// Problem is why the review has no verdict to go by, or nothing when it has one: its reviewer changed files, gave none
+// kamar could read or did not finish.
+func (v Review) Problem() string {
+	switch {
+	case v.Tampered:
+		return reason.ReviewerChanged.Text()
+	case v.Invalid != "":
+		return v.Invalid
+	case v.Unfinished():
+		return reason.ReviewerFailed.Text()
+	}
+	return ""
+}
+
 const reviewSchema = `{"type":"object","additionalProperties":false,"required":["summary","findings"],"properties":{` +
 	`"summary":{"type":"string","description":"One or two sentences on the change as a whole."},` +
 	`"findings":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["file","severity","problem"],"properties":{` +
@@ -112,6 +135,10 @@ const reviewSchema = `{"type":"object","additionalProperties":false,"required":[
 	`"problem":{"type":"string"},"fix":{"type":"string"},` +
 	`"again":{"type":"integer","description":"The number, in the list of what was already found, of the finding this one says again because it is still not fixed, even when it is now in another file. Leave it out for any other."},` +
 	`"note":{"type":"string","description":"The name of a note of the user's brain you were given that already said this, if one did."}}}}}}`
+
+// reviewTrySchema is reviewSchema for a reviewer that may ask for the turn to try the change.
+var reviewTrySchema = strings.Replace(reviewSchema, `"properties":{`, `"properties":{"try":{"type":"boolean","description":`+
+	`"True to ask for the turn to try the change end to end: kamar goes on with you once you have it, and your verdict is the one you give then."},`, 1)
 
 var (
 	reviewTools = []string{"Read", "Bash"}
@@ -141,7 +168,7 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 		// The reviewer hears nothing of the last review, so what it finds says none of it again.
 		last = nil
 	}
-	prompt, err := reviewPrompt(w, t.Text, last, lastAt, reply, since)
+	prompt, err := reviewPrompt(w, t.Text, t.Verify, last, lastAt, reply, since)
 	if err != nil {
 		return Review{}, err
 	}
@@ -213,10 +240,7 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 	for _, d := range decided {
 		v.Decisions = append(v.Decisions, d.Name)
 	}
-	v.Agent, v.Log, err = f.run(ctx, t, id, runName(RunReview, n), agent.Spec{
-		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: reviewSchema, Dirs: t.withCaptures(dirs),
-		Trusted: true,
-	}, w)
+	v.Agent, v.Log, err = f.runReviewer(ctx, t, id, n, w, head, prompt, t.withCaptures(dirs), t.Verify != "")
 	tampered, rerr := undoChanges(ctx, w, head)
 	if v.Tampered = tampered; rerr != nil {
 		return v, rerr
@@ -244,6 +268,126 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 	}
 	err = f.confirm(ctx, t, id, w, &v, n, subject{given: given, dirs: dirs, tampered: func() (bool, error) { return undoChanges(ctx, w, head) }})
 	return v, err
+}
+
+// runReviewer runs round n's reviewer in a copy of the task's worktree at head, which goes once it ends. One that tries
+// may ask, in its answer, to try the change end to end: it goes on in its session once it is this computer's turn to do
+// it, which it holds only for that.
+func (f Factory) runReviewer(ctx context.Context, t Task, id string, n int, w repo.Worktree, head, prompt string, dirs []string, tries bool) (agent.Result, string, error) {
+	cp, drop, err := f.reviewCopy(ctx, t, id, n, w, head)
+	if err != nil {
+		return agent.Result{}, "", fmt.Errorf("copying the worktree for the reviewer: %w", err)
+	}
+	// What the repository names after the task, such as its database, is the task's: the reviewer has another name, in its
+	// setup and in what it runs, and the same in every review, for them to share one instead of leaving one each.
+	named := id + "r"
+	if t.Setup != "" {
+		// The copy is a new worktree: it gets the repository's setup, as the task's did, for the reviewer to run its
+		// tests and its trial.
+		if o := f.setup(ctx, t, named, cp, composeEnv(cp.Dir)); !o.OK {
+			prompt += "\nThe repository's setup, `" + t.Setup + "`, failed in your copy, so set up what you run yourself. It printed:\n```\n" +
+				lastLines(o.Output, 20) + "\n```\n"
+		}
+	}
+	defer drop()
+	prompt += hostedNote(t.Hosted)
+	name, s := runName(RunReview, n), reviewSpec(t, prompt, dirs)
+	s.Env = append(s.Env, "KAMAR_TASK="+named, composeEnv(cp.Dir))
+	if !tries {
+		res, log, err := f.run(ctx, t, id, name, s, cp)
+		return res, log, unlessAnswered(ctx, res, err)
+	}
+	s.Schema = reviewTrySchema
+	res, log, err := f.run(ctx, t, id, name, s, cp)
+	if err = unlessAnswered(ctx, res, err); err != nil || !asksToTry(res) {
+		return res, log, err
+	}
+	if res.SessionID == "" {
+		// There is no session to go on in, and what it answered is not a verdict.
+		res.Structured = nil
+		return res, log, nil
+	}
+	done, err := trialTurn(ctx)
+	if err != nil {
+		return res, log, err
+	}
+	// What it started ends with the copy, and only then may another task try its change.
+	defer done()
+	defer stopLeftovers(context.WithoutCancel(ctx), cp.Dir)
+	// All but the prompt stays the same, the schema too: Claude Code only reuses the session's prompt cache when its
+	// tools do not change.
+	s.Prompt, s.Resume = reviewTurnPrompt(t.Verify)+f.writeIn("Write the summary and the findings in %s."), res.SessionID
+	prior := res
+	res, log, err = f.runLogged(ctx, t, id, name, s, cp, os.O_APPEND)
+	err = unlessAnswered(ctx, res, err)
+	if asksToTry(res) {
+		// It had the turn and asks for it again: what it answered is no verdict.
+		res.Structured = nil
+	}
+	return goneOn(res, prior), log, err
+}
+
+// unlessAnswered is what a reviewer's run failed with, or nothing when all that happened is that its own time ran out
+// once it had answered, as while kamar waits for a subagent it left in the background and that never ends: its answer
+// stands.
+func unlessAnswered(ctx context.Context, res agent.Result, err error) error {
+	if ranOut(ctx, res, err) == "time" && !res.IsError && len(res.Structured) > 0 {
+		return nil
+	}
+	return err
+}
+
+// asksToTry says whether a reviewer's answer asks for the turn to try the change, instead of giving its verdict.
+func asksToTry(res agent.Result) bool {
+	var answer struct {
+		Try bool `json:"try"`
+	}
+	return !res.IsError && json.Unmarshal(res.Structured, &answer) == nil && answer.Try
+}
+
+// reviewSpec is the run of a task's reviewer: the tools of the task's agent, Claude Code's defaults but what the harness
+// denies, on a copy of its worktree. The folders it reads besides, as the evidence, it may not change, and of the MCP
+// servers it uses the repository's and the user's, not kamar's, whose tools publish the task's pages.
+func reviewSpec(t Task, prompt string, dirs []string) agent.Spec {
+	denied := t.denials()
+	for _, d := range dirs {
+		denied = append(denied, "Edit(/"+filepath.ToSlash(d)+"/**)")
+	}
+	s := agent.Spec{Prompt: prompt, Tools: workTools, Allowed: workAllowed, Denied: denied, Schema: reviewSchema, Dirs: dirs,
+		Writable: []string{skillsDir}, AllowRest: true, Trusted: true, UserSettings: t.harness.LoadsUserSettings()}
+	if s.UserSettings {
+		s.AppendSystem = notASession
+	}
+	if t.mcp != "" {
+		s.MCPConfig, s.Allowed = t.mcp, slices.Concat(workAllowed, mcpAllowed(t.MCP, false), userMCPAllowed(t.userMCP))
+	}
+	return s
+}
+
+// reviewCopy is a worktree of kamar's clone at head, the task's branch's commit, for its reviewer to work in, and what
+// stops what was left running in it and removes it. It has no branch, so nothing the reviewer commits there reaches
+// the task's.
+func (f Factory) reviewCopy(ctx context.Context, t Task, id string, n int, w repo.Worktree, head string) (repo.Worktree, func(), error) {
+	dir := repo.CloneDir(f.Data, t.Source)
+	at := f.reviewCopyDir(id, n)
+	clone := repo.Clone{Dir: dir, Source: t.Source}
+	var cp repo.Worktree
+	var err error
+	repo.Locked(dir, func() {
+		_ = os.RemoveAll(at)
+		_ = clone.PruneWorktrees(ctx)
+		cp, err = clone.AddDetached(ctx, at, head)
+	})
+	if err != nil {
+		return repo.Worktree{}, nil, err
+	}
+	cp.Branch, cp.Base = w.Branch, w.Base
+	return cp, func() {
+		// What the reviewer left running there, such as the repository's trial, ends with the copy, but for the
+		// containers it started by themselves, which it is told to stop.
+		stopLeftovers(context.WithoutCancel(ctx), cp.Dir)
+		_ = f.removeWorktree(context.WithoutCancel(ctx), t.Source, cp.Dir)
+	}, nil
 }
 
 // weakenedPrompt is the part of a reviewer's prompt on the tests the change weakens, as kamar finds them in its diff

@@ -14,6 +14,9 @@ terminal, and its commands reach any host:
 - **It is only asked not to weaken the tests and the checks that judge it.** The reviewer looks for that: it is told
   which files that define the checks changed, and asks whether a test was weakened. And `automerge: safe` leaves for
   you a pull request that touches [the paths you protect](configuration.md#pull-requests-that-merge-on-their-own).
+- **A task's agents load your own Claude Code settings**, with your skills, plugins and hooks, unless you say
+  otherwise, and of your MCP servers only those you name: see [what a task's agents work
+  with](configuration.md#what-a-tasks-agents-work-with).
 
 [The agents' boundary](agent-boundary.md) says it agent by agent, with the code that does each thing, what the
 Claude Code sandbox closes when tried, and the steps to close the rest.

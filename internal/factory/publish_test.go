@@ -82,6 +82,7 @@ func TestATaskThatNeedsAHumanGetsAMarkedDraft(t *testing.T) {
 }
 
 func TestAPullRequestIsTitledAsItsFirstCommitWhole(t *testing.T) {
+	t.Parallel()
 	fk := newFake(t)
 	subject := "feat(factory): " + strings.TrimSpace(strings.Repeat("a subject longer than a pull request title used to be ", 2))
 	fk.set(t, "implementer", `n=$(cat "`+fk.state+`/count"); echo "change $n" >> work.txt && git add work.txt && `+

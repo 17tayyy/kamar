@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/17tayyy/kamar/internal/proc"
 )
 
 func TestTheDesktopAppAsksKamarWorkerToDrain(t *testing.T) {
@@ -206,5 +208,54 @@ func TestAKamarWorkerThatStartsRunsAlready(t *testing.T) {
 	}
 	if out, _ := execute(t, "worker", "state"); strings.TrimSpace(out) != `{"running":false,"tasks":0,"draining":false}` {
 		t.Errorf("once it ended, state = %q", out)
+	}
+}
+
+// The user may work with the folder the tasks have: kamar worker takes the one it starts with as theirs, and only as it
+// goes on in the process of the one before, as after an update, may that folder be the tasks' alone.
+func TestKamarWorkerTellsTheUsersClaudeFolderFromTheTasksOnlyAsItWasUpdated(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		pid  int
+		want string
+	}{
+		{"started anew", 0, ".claude-work"},
+		{"after another that was killed", 1 << 30, ".claude-work"},
+		{"just updated", os.Getpid(), ".claude"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			config := workerHome(t)
+			home := os.Getenv("HOME")
+			t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
+			t.Setenv("KAMAR_DATA", filepath.Join(home, "data"))
+			t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude-work"))
+			t.Setenv("KAMAR_USER_CLAUDE_CONFIG_DIR", "")
+			os.Unsetenv("KAMAR_USER_CLAUDE_CONFIG_DIR")
+			claude := filepath.Join(home, "claude")
+			for file, text := range map[string]string{
+				config:                              "server: http://127.0.0.1:1\ntoken: t\nmachine: desk\nclaude_config: ~/.claude-work\n",
+				claude:                              "#!/bin/sh\necho '{\"loggedIn\": false}'\nexit 1\n",
+				filepath.Join(home, ".claude.json"): "{}",
+				filepath.Join(home, ".claude-work", ".claude.json"): "{}",
+			} {
+				if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(file, []byte(text), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.pid != 0 {
+				if err := (workerState{PID: c.pid, Locked: true}).save(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if out, err := executeUntil(t, "running here, as", "worker", "--claude", claude, "--author", "Ada <ada@example.com>"); err != nil {
+				t.Fatalf("kamar worker = %v\n%s", err, out)
+			}
+			if got, want := proc.UserClaudeConfig(), filepath.Join(home, c.want); got != want {
+				t.Errorf("the user's folder is %s, not %s", got, want)
+			}
+		})
 	}
 }

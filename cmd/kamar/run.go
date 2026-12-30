@@ -22,9 +22,11 @@ func newRunCmd() *cobra.Command {
 		Short: "Run one task now: an agent makes the change on a branch and the gates judge it, or writes a report",
 		Long: "Run one task now: an agent makes the change on a branch of its own and the gates judge it.\n\n" +
 			"kamar keeps its own clone of the repository, which cannot push, and works in a worktree of\n" +
-			"it, so your checkout is never touched. The agent is Claude Code, apart from your own\n" +
-			"settings, plugins and MCP servers; what it leaves uncommitted, kamar commits. Each --gate\n" +
-			"is a shell command run in the worktree after the agent, as NAME=COMMAND or COMMAND.\n\n" +
+			"it, so your checkout is never touched. The agent is Claude Code with its default tools and\n" +
+			"your own settings, skills, plugins and hooks among them, but not your MCP servers;\n" +
+			"agents.harness in kamar.yaml denies it tools, leaves your settings out or gives it those\n" +
+			"MCP servers you name. What it leaves uncommitted, kamar commits. Each --gate is a shell\n" +
+			"command run in the worktree after the agent, as NAME=COMMAND or COMMAND.\n\n" +
 			"The task is kept with the others (kamar tasks), and the worktree, the branch and every\n" +
 			"event of the run stay under kamar's data folder (KAMAR_DATA, or ~/.local/share/kamar).\n" +
 			"On a repository kamar.yaml has, it runs as kamar serve would: with its setup, MCP servers,\n" +

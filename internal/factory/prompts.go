@@ -11,13 +11,17 @@ import (
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
+// notASession tells an agent that loads the user's own settings, and with them their CLAUDE.md and their skills, which of
+// their rules are not for it: what it answers goes to the pull request.
+const notASession = `You work on a task of kamar's, not in a session of the user's: nobody talks with you, and your reply goes to the pull request, which others may read. The user's own CLAUDE.md, rules and skills, which come with their settings, may also say how to run their sessions: how to talk to them, how to close or hand over a session and what to end a reply with, and where to note what is pending, notes or ideas. None of that is for you, even where it says it always holds: do not do it, and put nothing in your reply for it. Follow what they say about the code and how to work on it, and what the repository's own files say. What your reply has to hold is only what the messages of this task ask for.`
+
 var implementTemplate = template.Must(template.New("implement").Parse(`You are working on a task in a git worktree of this repository, on the branch {{.Branch}}, made from {{.Base}}.
 
 Task:
 {{.Task}}
 
 How to work:
-- Work only inside this directory.
+- Work only inside this directory, and leave your work on this branch: a subagent may have a worktree of its own, but kamar takes nothing of what it does there unless you bring it here.
 - Make the change the task asks for, following the repository's own conventions, and its CLAUDE.md if it has one.
 - Run the lint, the type checks and the tests of what you changed, not the whole test suite: kamar runs every check after you, one task at a time on this computer. Fix what your change breaks.
 {{if .Verify}}- Do not start the whole application now: once your change passes its checks, kamar gives you a turn to try it end to end, as it does one task at a time on this computer.{{else}}- Beyond the tests, try what your change touches when that is quick and needs no services, such as a command or a script; do not start the whole application, since other tasks run on this computer too. If the repository has a verify skill, use it. Say what you could not try.{{end}}
@@ -274,7 +278,11 @@ func ranOutPrompt(w repo.Worktree, what string) (string, error) {
 	return execute(ranOutTemplate, map[string]string{"Branch": w.Branch, "What": what})
 }
 
-var reviewTemplate = template.Must(template.New("review").Parse(`You are reviewing a change another agent made in this git worktree, on the branch {{.Branch}}, made from {{.Base}}. You did not write it, and you change nothing: you only read.
+var reviewTemplate = template.Must(template.New("review").Parse(`You are reviewing a change another agent made on the branch {{.Branch}}, made from {{.Base}}. You did not write it. This git worktree is a copy of the agent's at its last commit, made for you and thrown away when you end: run its tests, write a test or a script that reproduces what you suspect and launch subagents to do so, as a reviewer in a session would. What you change here reaches nobody, so put what must change in your findings.
+{{if .Verify}}
+You may try the change end to end too. This repository says how: {{.Verify}} Kamar gives this turn to one task at a time on this computer, and you do not have it yet, so do not start the application now. Review the change first. When only trying it would settle something, answer with try set to true and what you found so far: kamar goes on with you here once it is your turn, and takes the verdict you give then. Other tasks wait for that turn, so ask for it only when you need it.
+{{end}}
+Start what you need, such as a database, from inside this folder, and stop everything you started before you finish, containers included: a container you started with docker run stays unless you stop it. Do not stop or touch anything you did not start, such as the user's own copy of the application. If a port or a container name you need is taken, use another, or say you could not try it and why.
 
 The task it was given:
 {{.Task}}
@@ -288,7 +296,7 @@ You, or another reviewer, already read this change and found:
 </reply>
 
 {{end}}{{if .Approved}}Check whether those findings are fixed, and look for problems in what changed since. Do not repeat a finding that is fixed.
-{{else if .LastAt}}The agent then worked on it. Read what it changed since: git diff {{.LastAt}}..HEAD, and git log {{.LastAt}}..HEAD. Check whether those findings are fixed, and look for problems the fix brings. Do not repeat a finding that is fixed, and do not raise new points about code the fix did not touch.
+{{else if .LastAt}}The agent then worked on it. Read what it changed since: git diff {{.LastAt}}..HEAD, and git log {{.LastAt}}..HEAD. Check whether those findings are fixed, and look for problems the fix brings. Do not repeat a finding that is fixed. Before you approve, review the whole change again, git diff {{.Base}}...HEAD, not just the fix: a problem anywhere in it counts.
 {{else}}The task then went on, and the agent worked on it again. Read the whole change with git diff {{.Base}}...HEAD and git log {{.Base}}..HEAD, and read the code around it as you need. Check whether those findings are fixed too, and do not repeat one that is.
 {{end}}For one of those above that is still not fixed, wherever it is now, give its number as again. Do not repeat one a second reading did not confirm unless you can show what that reading missed.
 {{if .Reply}}
@@ -303,20 +311,31 @@ Read what it changed with git diff {{.Base}}...HEAD and git log {{.Base}}..HEAD,
 - Were tests changed only where the task is about them? Were any weakened so they pass?
 - Does it follow the repository's conventions, and its CLAUDE.md if it has one?
 
-The checks (build, lint, tests) already passed: do not run them again. What was already wrong before this change is not part of this review.
+Then answer: would you merge it? Look at it as it would go out:
+- Does it live with the version before it while it deploys, such as an old process reading what the new one writes, or a queue retrying a job the new code half did?
+- Does it work with the data and the indexes that already exist, not only on an empty database? An index or a schema that changes its options over one already there, or a migration that never runs, is a blocker.
+- Can it be rolled back without losing or breaking data?
+When you suspect one of these, reproduce it if you can, such as against a database that already holds the old state, and say what you saw.
+
+The checks (build, lint, tests) already passed: run them again only to try something they do not cover. What was already wrong before this change is not part of this review.
 
 Report only real problems, each with its file and line, what is wrong and what would fix it. A blocker or major finding is something that must change before this merges; a minor one is worth fixing, and the agent gets one round to fix it or say why not. No findings is a fine answer: do not make up problems to have something to say.
 
 How to write it: the summary in one or two sentences on the change as a whole. At most six findings, the ones that matter most first, folding together those that share a cause; each problem in one or two sentences that say what is wrong and what it breaks, and each fix in one sentence. Plain words, no introductions. Give your verdict as the structured answer.
 `))
 
-func implementPrompt(w repo.Worktree, task, notes, verify string, secrets []string) (string, error) {
+// sentence is what a repository says of how to try a change, trimmed and ending with a full stop.
+func sentence(verify string) string {
 	verify = strings.TrimSpace(verify)
 	if verify != "" && !strings.HasSuffix(verify, ".") {
 		verify += "."
 	}
+	return verify
+}
+
+func implementPrompt(w repo.Worktree, task, notes, verify string, secrets []string) (string, error) {
 	p, err := execute(implementTemplate, map[string]string{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(task),
-		"Secrets": strings.Join(secrets, ", "), "Verify": verify})
+		"Secrets": strings.Join(secrets, ", "), "Verify": sentence(verify)})
 	if err != nil || notes == "" {
 		return p, err
 	}
@@ -327,12 +346,20 @@ func fixPrompt(w repo.Worktree, feedback string) (string, error) {
 	return execute(fixTemplate, map[string]string{"Branch": w.Branch, "Feedback": feedback})
 }
 
+// reviewTurnPrompt is what a reviewer that asked to try the change is told once it has the turn.
+func reviewTurnPrompt(verify string) string {
+	return "It is your turn to try the change end to end, in the same copy as before. This repository says how: " + sentence(verify) +
+		" Other tasks wait for the turn: be quick, start only what the change needs, and stop everything you started before you " +
+		"finish, containers included. The same rules as before hold. Then give your verdict, whole and with try left out: it takes the place of your " +
+		"last answer, so give again every finding of it that stands, and say in the summary what you tried and saw.\n"
+}
+
 // reviewPrompt has a reviewer read a change, or, after last, what changed since lastAt, with reply, what the agent
 // said of last's findings. With no lastAt, last is of a run before the task went on, or read only what changed since an
 // approval the round no longer goes on from: the reviewer reads what changed since the change was approved, with since, or
 // else the whole change again, and hears of last only for the agent's reply to it.
-func reviewPrompt(w repo.Worktree, task string, last *Review, lastAt, reply string, since *approved) (string, error) {
-	data := map[string]string{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(task)}
+func reviewPrompt(w repo.Worktree, task, verify string, last *Review, lastAt, reply string, since *approved) (string, error) {
+	data := map[string]string{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(task), "Verify": sentence(verify)}
 	if since != nil && lastAt == "" {
 		data["Approved"] = since.read(w)
 	}

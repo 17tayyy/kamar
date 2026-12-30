@@ -58,6 +58,8 @@ type Spec struct {
 	// marked so reads code kamar did not write nor the user chose, such as someone's pull request: those settings are
 	// not loaded, so its hooks and env never run. Leaving it out is the safe choice: only mark a run that needs them.
 	Trusted bool
+	// UserSettings loads the user's own Claude Code settings too, their skills and plugins with them, on a Trusted run.
+	UserSettings bool
 	// Partial has Claude Code send what it writes as it writes it, besides each whole message. The run gives it as stream
 	// events of its own, joined to one each pieceEvery at most and cut between words, so that a secret of one word is
 	// never in two of them.
@@ -69,13 +71,25 @@ type Spec struct {
 	Bypass bool
 	// Writable are folders of Dir, given relative to it, where Edit and Write may also create and change files that
 	// Claude Code protects, such as .claude/skills. The run then asks kamar for each permission Claude Code would ask
-	// for, and kamar denies all but those, as dontAsk would.
+	// for, and kamar denies all but those and what AllowRest opens, as dontAsk would.
 	Writable []string
+	// AllowRest has kamar allow the uses Claude Code asks for of the tools it knows to do nothing out of the run, instead
+	// of denying them: see allowsRest. Without it, only what Allowed and Writable say goes ahead.
+	AllowRest bool
+	// Worktrees is a folder where the run's subagents have worktrees of their own, each as open to it as Dir.
+	Worktrees string
 	// HookEvents puts what the hooks of the run do, and what they answer, in its stream and so in its log.
 	HookEvents bool
 	// Ephemeral keeps no session of the run on disk, so it cannot be resumed.
 	Ephemeral bool
 }
+
+// DefaultTools, as the whole of a Spec's Tools, gives the agent every tool Claude Code gives a session by default.
+const DefaultTools = "default"
+
+// InFactory is set in the environment of the agents of kamar's tasks: the hooks of kamar's plugin, which come with the
+// user's settings, are for the user's sessions and do nothing there.
+const InFactory = "KAMAR_FACTORY"
 
 // Result is how a run ended, as its last event says. CostUSD is its total_cost_usd, what the run's whole session cost
 // up to its end, which counts the runs before it in the session too.
@@ -103,6 +117,17 @@ type Result struct {
 	Round  int    `json:",omitempty"`
 	Model  string `json:",omitempty"`
 	Effort string `json:",omitempty"`
+	// Tools, Denied and MCP are the rest of the harness it ran with: the tools it had, as --tools named them, the
+	// uses denied it and the MCP servers it reached, by name.
+	Tools  []string `json:",omitempty"`
+	Denied []string `json:",omitempty"`
+	MCP    []string `json:",omitempty"`
+	// MissingMCP are the user's MCP servers chosen for it that the computer it ran on does not have.
+	MissingMCP []string `json:",omitempty"`
+	// UserSettings is the folder whose settings, skills and plugins it loaded as the user's, as proc.Fold gives it, and
+	// none when it loaded none; OtherSettings says they are not those of the user's own sessions there.
+	UserSettings  string `json:",omitempty"`
+	OtherSettings bool   `json:",omitempty"`
 	// hitLimit says the result was the 429 of the plan's usage limit, and rejected that a rate limit event of the run
 	// said the plan rejects it.
 	hitLimit, rejected bool
@@ -224,7 +249,16 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	if bin == "" {
 		bin = "claude"
 	}
-	s.readOnly = append(s.readOnly, ClaudeReadable(r.ConfigDir, s.Dir)...)
+	// All of the run goes by the folder it starts with: the tasks may move to another account while it works.
+	env := append(proc.ClaudeEnvIn(r.ConfigDir), proc.WithoutClaudeAccount(s.Env)...)
+	config := proc.ClaudeConfigIn(env)
+	r.folder = proc.Fold(config)
+	var settings string
+	var otherSettings bool
+	if s.Trusted && s.UserSettings {
+		settings, otherSettings = r.folder, !proc.SharesClaudeConfig(config, proc.UserClaudeConfig())
+	}
+	s.readOnly = append(s.readOnly, ClaudeReadable(config, s.Dir)...)
 	s, removeSettings, err := s.withReadDenied()
 	if err != nil {
 		return Result{}, err
@@ -232,8 +266,7 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	defer removeSettings()
 	cmd := proc.Command(bin, s.args()...)
 	cmd.Dir = s.Dir
-	cmd.Env = append(proc.ClaudeEnvIn(r.ConfigDir), proc.WithoutClaudeAccount(s.Env)...)
-	r.folder = proc.ClaudeFolder(cmd.Env)
+	cmd.Env = env
 	var stdin io.WriteCloser
 	if s.Inbox == nil && !s.asks() {
 		cmd.Stdin = strings.NewReader(s.Prompt)
@@ -308,7 +341,7 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	close(stopped)
 	res.Duration = time.Since(start)
 	res.limited(found, time.Now())
-	res.folder = r.folder
+	res.folder, res.UserSettings, res.OtherSettings = r.folder, settings, otherSettings
 	if res.Usage.Status != "" {
 		res.Usage.Folder = r.folder
 	}
@@ -347,7 +380,10 @@ func (r Runner) grace() time.Duration {
 
 func (s Spec) args() []string {
 	sources := "user"
-	if s.Trusted {
+	switch {
+	case s.Trusted && s.UserSettings:
+		sources = "user,project"
+	case s.Trusted:
 		sources = "project"
 	}
 	mode := "dontAsk"
@@ -391,6 +427,9 @@ func (s Spec) args() []string {
 	}
 	for _, d := range s.Dirs {
 		a = append(a, "--add-dir", d)
+	}
+	if s.Worktrees != "" {
+		a = append(a, "--add-dir", s.Worktrees)
 	}
 	if s.MaxTurns > 0 {
 		a = append(a, "--max-turns", strconv.Itoa(s.MaxTurns))
@@ -447,10 +486,10 @@ func (s Spec) readable() []string {
 	})
 }
 
-// folders are the folders the run works in, Dir and Dirs, by their absolute paths, once each.
+// folders are the folders the run works in, Dir, Dirs and Worktrees, by their absolute paths, once each.
 func (s Spec) folders() []string {
 	var folders []string
-	for _, d := range append([]string{s.Dir}, s.Dirs...) {
+	for _, d := range append([]string{s.Dir, s.Worktrees}, s.Dirs...) {
 		if d == "" {
 			continue
 		}
@@ -471,7 +510,7 @@ func (s Spec) folders() []string {
 // do. A run with bypass permissions is the user's own, and has none.
 func (s Spec) readDenied() []string {
 	var out []string
-	if s.Bypass || !slices.ContainsFunc(s.Tools, func(t string) bool { return slices.Contains([]string{"Read", "Grep", "Glob", "Bash"}, t) }) {
+	if s.Bypass || !slices.ContainsFunc(s.Tools, func(t string) bool { return slices.Contains([]string{"Read", "Grep", "Glob", "Bash", DefaultTools}, t) }) {
 		return out
 	}
 	folders, roots := slices.Concat(s.folders(), s.readable()), privateFolders()
@@ -620,9 +659,13 @@ func ClaudeReadable(configDir, dir string) []string {
 			add(real)
 		}
 	}
-	// The plugins' code, and not their data, where they keep their state.
+	// The plugins' code, and not their data, where they keep their state; where a link leads to it too, as the skills.
 	for _, d := range []string{"cache", "marketplaces"} {
-		add(filepath.Join(claudeConfig(configDir), "plugins", d))
+		code := filepath.Join(claudeConfig(configDir), "plugins", d)
+		add(code)
+		if real, err := filepath.EvalSymlinks(code); err == nil {
+			add(real)
+		}
 	}
 	return out
 }
@@ -927,11 +970,20 @@ func (p *pieces) join(line []byte, now time.Time) []byte {
 	return out.Bytes()
 }
 
-// read takes the run's events until its output ends, calling resulted once when the result arrives and answer, when
-// set, with each control request.
+// read takes the run's events until its output ends, calling resulted once when the run is over, as ending tells, and
+// answer, when set, with each control request.
 func (r Runner) read(stdout io.Reader, log io.Writer, resulted func(), answer func([]byte)) (Result, bool, error) {
 	var res Result
 	found := false
+	if resulted == nil {
+		resulted = func() {}
+	}
+	end := ending{wait: r.linger(), over: sync.OnceFunc(resulted), log: func(line string) {
+		if log != nil {
+			io.WriteString(log, line+"\n")
+		}
+	}}
+	defer end.stop()
 	br := bufio.NewReaderSize(stdout, 1<<16)
 	var writing pieces
 	for {
@@ -943,11 +995,8 @@ func (r Runner) read(stdout io.Reader, log io.Writer, resulted func(), answer fu
 					return res, found, werr
 				}
 			}
-			had := found
-			r.handle(bytes.TrimSpace(line), &res, &found)
-			if found && !had && resulted != nil {
-				resulted()
-			}
+			result := r.handle(bytes.TrimSpace(line), &res, &found)
+			end.saw(line, result, res.IsError)
 			if answer != nil && bytes.Contains(line, []byte(`"control_request"`)) {
 				answer(bytes.TrimSpace(line))
 			}
@@ -961,13 +1010,14 @@ func (r Runner) read(stdout io.Reader, log io.Writer, resulted func(), answer fu
 	}
 }
 
-func (r Runner) handle(line []byte, res *Result, found *bool) {
+// handle takes one event into res, and says whether it is a result.
+func (r Runner) handle(line []byte, res *Result, found *bool) bool {
 	var head struct {
 		Type    string `json:"type"`
 		Subtype string `json:"subtype"`
 	}
 	if json.Unmarshal(line, &head) != nil {
-		return
+		return false
 	}
 	if r.OnEvent != nil {
 		r.OnEvent(Event{Type: head.Type, Subtype: head.Subtype, Raw: append(json.RawMessage(nil), line...), Folder: r.folder})
@@ -994,13 +1044,22 @@ func (r Runner) handle(line []byte, res *Result, found *bool) {
 			*found = true
 			res.SessionID, res.Subtype, res.IsError, res.Text = e.SessionID, e.Subtype, e.IsError, e.Result
 			res.hitLimit = e.APIErrorStatus == 429 && e.APIError == "usage_limit_reached"
-			res.Turns, res.CostUSD, res.Denials = e.NumTurns, e.TotalCostUSD, len(e.PermissionDenials)
-			res.Tokens = Tokens{Input: e.Usage.Input, Output: e.Usage.Output, CacheWrite: e.Usage.CacheWrite, CacheRead: e.Usage.CacheRead}
+			// A run that left something in the background gives a result for each turn: each counts its own, and the
+			// cost of the whole session.
+			res.CostUSD = e.TotalCostUSD
+			res.Turns += e.NumTurns
+			res.Denials += len(e.PermissionDenials)
+			res.Tokens.Input += e.Usage.Input
+			res.Tokens.Output += e.Usage.Output
+			res.Tokens.CacheWrite += e.Usage.CacheWrite
+			res.Tokens.CacheRead += e.Usage.CacheRead
 			if len(e.Structured) > 0 && string(e.Structured) != "null" {
 				res.Structured = e.Structured
 			}
+			return true
 		}
 	}
+	return false
 }
 
 type resultEvent struct {

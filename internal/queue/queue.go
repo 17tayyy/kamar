@@ -331,7 +331,7 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	// The queue hears at once that the plan is full, for nothing else to start meanwhile.
 	ft.OnLimit = func(u agent.Usage) { _ = e.record().SetUsage(u) }
 	p := startProgress(e.record(), t.ID)
-	l := startLive(ctx, e.record(), t.ID, j.liveEvery, j.liveLimit, ft.Hidden())
+	l := startLive(ctx, e.record(), t.ID, j.liveEvery, j.liveLimit, f.WithHarness(ft).Hidden())
 	ft.Progress = func(r factory.Report) {
 		l.at(r.Worktree)
 		p.send(r)

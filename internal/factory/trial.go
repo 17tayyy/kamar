@@ -2,12 +2,8 @@ package factory
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"os/exec"
-	"strings"
 	"text/template"
-	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/repo"
@@ -16,6 +12,16 @@ import (
 // trialSlot lets one task at a time on this computer try its change end to end: each trial may start the whole
 // application, and a few at once would take more memory than the computer has, and fight over its ports.
 var trialSlot = make(chan struct{}, 1)
+
+// trialTurn waits for this computer's turn to try a change end to end, and gives what ends it.
+func trialTurn(ctx context.Context) (done func(), err error) {
+	select {
+	case trialSlot <- struct{}{}:
+		return func() { <-trialSlot }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
 
 var trialTemplate = template.Must(template.New("trial").Parse(`Your change passes its checks. Now try it end to end, as a person would. This repository says how: {{.Verify}}
 
@@ -29,11 +35,7 @@ End your reply with a line that starts with "Verified:" and says what you ran an
 `))
 
 func trialPrompt(verify, evidence string) (string, error) {
-	verify = strings.TrimSpace(verify)
-	if verify != "" && !strings.HasSuffix(verify, ".") {
-		verify += "."
-	}
-	return execute(trialTemplate, map[string]string{"Verify": verify, "Evidence": evidence,
+	return execute(trialTemplate, map[string]string{"Verify": sentence(verify), "Evidence": evidence,
 		"FileMax": size(EvidenceFileMax), "TaskMax": size(EvidenceTaskMax)})
 }
 
@@ -52,12 +54,11 @@ func evidenceNote(dir string) string {
 // as when the trial found a problem and the agent fixed it. The agent leaves its evidence in evidence, the round's
 // folder, beside what it left there while working. With since, it tries only what changed since its change was approved.
 func (f Factory) trial(ctx context.Context, t Task, id string, n int, w repo.Worktree, session, evidence string, points, todo []string, since *approved) (agent.Result, string, bool, error) {
-	select {
-	case trialSlot <- struct{}{}:
-	case <-ctx.Done():
-		return agent.Result{}, "", false, ctx.Err()
+	done, err := trialTurn(ctx)
+	if err != nil {
+		return agent.Result{}, "", false, err
 	}
-	defer func() { <-trialSlot }()
+	defer done()
 	defer stopLeftovers(context.WithoutCancel(ctx), w.Dir)
 	prompt, err := trialPrompt(t.Verify, evidence)
 	if err != nil {
@@ -87,14 +88,17 @@ func (f Factory) trial(ctx context.Context, t Task, id string, n int, w repo.Wor
 	return res, log, started != "" && ended != started, nil
 }
 
-// stopLeftovers ends what an agent left running in a task's worktree: the Compose projects started from it, with
-// their containers and volumes, and the processes still working in it.
+// stopLeftovers ends what an agent left running in a task's worktree, or in those of its subagents: the Compose projects
+// started from it, with their containers and volumes, and the processes still working in it.
 func stopLeftovers(ctx context.Context, dir string) {
 	if dir == "" {
 		return
 	}
+	dirs := []string{dir, subtreesDir(dir)}
 	stopComposeIn(ctx, dir)
-	stopProcessesIn(dir, false)
+	for _, d := range dirs {
+		stopProcessesIn(d, false)
+	}
 }
 
 // stopCutRound ends what a round that was cut left working in a task's worktree, its agent among them, as when the
@@ -103,27 +107,12 @@ func stopCutRound(ctx context.Context, dir string) error {
 	if dir == "" {
 		return nil
 	}
+	dirs := []string{dir, subtreesDir(dir)}
 	stopComposeIn(ctx, dir)
-	if left := stopProcessesIn(dir, true); len(left) > 0 {
-		return fmt.Errorf("processes of the round that was cut still run in its worktree and could not be stopped: %v", left)
+	for _, d := range dirs {
+		if left := stopProcessesIn(d, true); len(left) > 0 {
+			return fmt.Errorf("processes of the round that was cut still run in its worktree and could not be stopped: %v", left)
+		}
 	}
 	return nil
-}
-
-func stopComposeIn(ctx context.Context, dir string) {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	if out, err := exec.CommandContext(ctx, "docker", "compose", "ls", "--all", "--format", "json").Output(); err == nil {
-		var projects []struct {
-			Name        string `json:"Name"`
-			ConfigFiles string `json:"ConfigFiles"`
-		}
-		if json.Unmarshal(out, &projects) == nil {
-			for _, p := range projects {
-				if strings.Contains(p.ConfigFiles, dir+"/") {
-					_ = exec.CommandContext(ctx, "docker", "compose", "-p", p.Name, "down", "--volumes", "--remove-orphans").Run()
-				}
-			}
-		}
-	}
 }

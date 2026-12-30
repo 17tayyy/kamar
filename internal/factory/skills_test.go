@@ -52,6 +52,11 @@ func TestTheTasksAgentMayWriteSkillsAndNothingElseOfClaude(t *testing.T) {
 		"bash-settings":    "deny\tBash\t{\"command\":\"echo {} > .claude/settings.json\"}",
 		"bash-push":        "deny\tBash\t{\"command\":\"git push origin HEAD\"}",
 		"unknown-tool":     "deny\tNotebookEdit\t{\"notebook_path\":\"WT/.claude/skills/verify/SKILL.md\",\"new_source\":\"y\"}",
+		"other-tool":       "allow\tWorkflow\t{\"script\":\"x\"}",
+		"work-for-later":   "deny\tCronCreate\t{\"schedule\":\"1h\"}",
+		"notebook":         "allow\tNotebookEdit\t{\"notebook_path\":\"WT/study.ipynb\",\"new_source\":\"y\"}",
+		"notebook-out":     "deny\tNotebookEdit\t{\"notebook_path\":\"OUT/study.ipynb\",\"new_source\":\"y\"}",
+		"mcp-not-given":    "deny\tmcp__inbox__send\t{}",
 		"relative-path":    "deny\tWrite\t{\"file_path\":\".claude/skills/verify/SKILL.md\",\"content\":\"y\"}",
 		"path-not-string":  "deny\tWrite\t{\"file_path\":7,\"content\":\"y\"}",
 		"input-not-object": "deny\tWrite\t\"write it\"",
@@ -95,7 +100,7 @@ func TestTheTasksAgentMayWriteSkillsAndNothingElseOfClaude(t *testing.T) {
 		}
 	}
 	impl := fk.get(t, "args-1")
-	for _, want := range []string{"--permission-mode\ndefault\n", "--permission-prompt-tool\nstdio\n", "--disallowedTools\nBash(git push *)\n",
+	for _, want := range []string{"--permission-mode\ndefault\n", "--permission-prompt-tool\nstdio\n", "--disallowedTools\n" + alwaysDenied + "\n",
 		`"permissions":{"deny":["Read(/`} {
 		if !strings.Contains(impl, want) {
 			t.Errorf("the task's agent ran without %q:\n%s", want, impl)
@@ -109,6 +114,9 @@ func TestTheTasksAgentMayWriteSkillsAndNothingElseOfClaude(t *testing.T) {
 			break
 		}
 		args := fk.get(t, "args-"+strconv.Itoa(n))
+		if strings.Contains(args, "--tools\ndefault\n") {
+			continue // The task's agent, or its reviewer, which works as it does on a copy.
+		}
 		if strings.Contains(args, "--json-schema") && (!strings.Contains(args, "--permission-mode\ndontAsk\n") || strings.Contains(args, "--permission-prompt-tool")) {
 			t.Errorf("a reading agent, run %d, may be asked for permissions:\n%s", n, args)
 		}

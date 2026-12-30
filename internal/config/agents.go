@@ -68,7 +68,50 @@ type Agents struct {
 	FixNotes  AgentRun `yaml:"fix_notes,omitempty" json:"fix_notes"`
 	Briefs    AgentRun `yaml:"briefs,omitempty" json:"briefs"`
 	Strange   AgentRun `yaml:"strange,omitempty" json:"strange"`
+	// Harness is what the agents that work in a task's worktree, the task's, the trial's and the reviewer's, work
+	// with besides Claude Code's own default tools.
+	Harness Harness `yaml:"harness,omitempty" json:"harness"`
 }
+
+// DefaultDenied are the uses of a tool the agents of a task may never make, whatever kamar.yaml adds to them: kamar
+// pushes the branch itself, and what an agent did in a worktree it moved to would be on another branch. Its subagents may
+// have worktrees of their own, as in a session.
+var DefaultDenied = append([]string{"Bash(git push *)", "EnterWorktree"}, Outward...)
+
+// Outward are the tools of Claude Code's, or the uses of one, that take something out of the computer, or leave work for
+// when nobody is there: a task reads text that others wrote, and could end up publishing. A subagent with the isolation
+// remote is a session in the cloud, as RemoteTrigger's.
+var Outward = []string{"PublishPlugin", "SavePlugin", "ShareOnboardingGuide", "RemoteTrigger", "Agent(isolation:remote)",
+	"PushNotification", "CronCreate", "ScheduleWakeup"}
+
+// Harness is what the agents of a task work with besides Claude Code's default tools.
+type Harness struct {
+	// Denied are the uses of a tool they may never make besides DefaultDenied, as Claude Code's permission rules
+	// write them, such as "WebFetch".
+	Denied []string `yaml:"denied,omitempty" json:"denied"`
+	// UserSettings loads the user's own Claude Code settings, their skills and plugins with them; nil, on.
+	UserSettings *bool `yaml:"user_settings,omitempty" json:"user_settings"`
+	// UserMCP are the user's own MCP servers, by name, that they get besides the repository's: none unless chosen,
+	// since a task reads text that others wrote.
+	UserMCP []string `yaml:"user_mcp,omitempty" json:"user_mcp"`
+}
+
+// MaxHarness is how many rules, or MCP servers of the user's, a harness takes.
+const MaxHarness = 100
+
+// Denials are the uses h denies: DefaultDenied, always, and those it adds.
+func (h Harness) Denials() []string {
+	out := slices.Clone(DefaultDenied)
+	for _, d := range h.Denied {
+		if d = strings.TrimSpace(d); d != "" && !slices.Contains(out, d) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// LoadsUserSettings says the agents load the user's own Claude Code settings.
+func (h Harness) LoadsUserSettings() bool { return h.UserSettings == nil || *h.UserSettings }
 
 // at is where the agent of a name keeps its run in a, nil for a name that is no agent's.
 func (a *Agents) at(name string) *AgentRun {
@@ -148,6 +191,21 @@ func (a Agents) Check() error {
 			return fmt.Errorf("agents: %s: effort %q: say %s", name, r.Effort, strings.Join(Efforts, ", "))
 		}
 	}
+	for key, list := range map[string][]string{"denied": a.Harness.Denied, "user_mcp": a.Harness.UserMCP} {
+		if len(list) > MaxHarness {
+			return fmt.Errorf("agents: harness: %s takes up to %d", key, MaxHarness)
+		}
+	}
+	for _, d := range a.Harness.Denied {
+		if strings.TrimSpace(d) == "" || strings.Contains(d, ",") {
+			return fmt.Errorf("agents: harness: denied %q: say one rule, such as Bash(git push *)", d)
+		}
+	}
+	for _, m := range a.Harness.UserMCP {
+		if strings.TrimSpace(m) == "" || strings.ContainsFunc(m, func(c rune) bool { return c <= ' ' || c == ',' }) {
+			return fmt.Errorf("agents: harness: user_mcp %q: say the name of one of your MCP servers", m)
+		}
+	}
 	return nil
 }
 
@@ -164,9 +222,13 @@ func (c Config) agentDefaults() Agents {
 	return a
 }
 
-// AgentRuns are the model and effort of every agent as kamar runs them, defaults filled in.
+// AgentRuns are the model and effort of every agent as kamar runs them, defaults filled in, and their harness.
 func (c Config) AgentRuns() Agents {
 	out := c.agentDefaults()
+	loads := c.Agents.Harness.LoadsUserSettings()
+	out.Harness = Harness{UserSettings: &loads,
+		Denied:  append([]string{}, c.Agents.Harness.Denied...),
+		UserMCP: append([]string{}, c.Agents.Harness.UserMCP...)}
 	for _, name := range AgentNames {
 		r, at := c.Agents.Run(name), out.at(name)
 		if r.Model != "" {
@@ -182,7 +244,17 @@ func (c Config) AgentRuns() Agents {
 // TrimAgents is a as kamar.yaml keeps it: without what each agent would run with anyway.
 func (c Config) TrimAgents(a Agents) Agents {
 	def := c.agentDefaults()
-	var out Agents
+	out := Agents{Harness: a.Harness}
+	out.Harness.Denied = slices.DeleteFunc(slices.Clone(out.Harness.Denied), func(d string) bool { return slices.Contains(DefaultDenied, d) })
+	if len(out.Harness.Denied) == 0 {
+		out.Harness.Denied = nil
+	}
+	if len(out.Harness.UserMCP) == 0 {
+		out.Harness.UserMCP = nil
+	}
+	if out.Harness.LoadsUserSettings() {
+		out.Harness.UserSettings = nil
+	}
 	for _, name := range AgentNames {
 		r, d, at := a.Run(name), def.Run(name), out.at(name)
 		if r.Model != "" && r.Model != d.Model {

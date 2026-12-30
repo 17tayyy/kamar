@@ -112,13 +112,7 @@ func UseForTasks(dir string) (bool, error) {
 	if dir == tasksDir() {
 		return false, nil
 	}
-	var err error
-	if proc.OwnClaudeConfig(dir) {
-		err = os.Unsetenv("CLAUDE_CONFIG_DIR")
-	} else {
-		err = os.Setenv("CLAUDE_CONFIG_DIR", dir)
-	}
-	if err != nil {
+	if err := proc.UseClaudeConfig(dir); err != nil {
 		return false, err
 	}
 	close(moved)

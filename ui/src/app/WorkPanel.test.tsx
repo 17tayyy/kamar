@@ -399,6 +399,72 @@ test("a round says when its review read only what changed since an approval, and
   expect(first).not.toMatch(/It read only|Not tried again/);
 });
 
+test("a round says its reviewer gave no verdict, and why, and not that it approved the change nor sent it back", async () => {
+  const review = { approved: false, summary: "", problem: "the reviewer did not finish" };
+  answers["/work/w3"] = { task: { ...works.w3.task, state: "failed", rounds: [{ ...round, review }] }, pull: works.w3.pull };
+  await open("/?work=w3");
+  expect(panel()!.querySelector("[data-facts]")!.textContent).toContain("No verdict");
+  expect($("[data-rounds]")!.textContent).toBe("Rounds1Round 1the reviewer gave no verdict");
+  await click($('[data-work-tab="rounds"]'));
+  const said = panel()!.querySelector("section")!.textContent!;
+  expect(said).toContain("the reviewer gave no verdict");
+  expect(said).toContain("the reviewer did not finish");
+  expect(said).not.toMatch(/approved|sent back|goes back|Approved/);
+});
+
+test("why a reviewer gave no verdict is said in the app's language", async () => {
+  vi.stubGlobal("navigator", { ...navigator, language: "es-ES" });
+  const review = { approved: false, summary: "", problem: "the reviewer did not finish" };
+  answers["/work/w3"] = { task: { ...works.w3.task, state: "failed", rounds: [{ ...round, review }] }, pull: works.w3.pull };
+  await open("/?work=w3");
+  await click($('[data-work-tab="rounds"]'));
+  expect(panel()!.querySelector("section")!.textContent).toContain("el revisor no terminó");
+});
+
+test("a round says whose Claude Code settings its agents loaded, and warns when they are not those of the user's sessions", async () => {
+  const harness = [
+    { agent: "task", model: "opus", user_settings: "~/.claude-agents", other_settings: true },
+    { agent: "reviewer", model: "opus", user_settings: "~/.claude" },
+  ];
+  answers["/work/w3"] = { task: { ...works.w3.task, rounds: [{ ...round, harness }] } };
+  await open("/?work=w3");
+  await click($('[data-work-tab="rounds"]'));
+  const warned = " · settings, skills and plugins of the account the work runs with, not of your sessions";
+  expect(panel()!.querySelector("[data-harness] summary")!.textContent).toBe("What its agents worked with · agent opus, reviewer opus" + warned);
+  const [agent, reviewer] = [...panel()!.querySelectorAll("[data-harness] li")].map((li) => li.textContent);
+  expect(agent).toContain(" · your Claude Code settings: ~/.claude-agents" + warned);
+  expect(reviewer).toMatch(/ · your Claude Code settings: ~\/\.claude$/);
+  // It is to be looked at: nothing went wrong.
+  expect([...panel()!.querySelectorAll("[data-harness] .text-app-amber")].map((e) => e.textContent)).toEqual([warned, warned]);
+});
+
+test("a round says what each of its agents worked with, and which MCP server its computer lacks", async () => {
+  const harness = [
+    { agent: "task", model: "opus", effort: "high", tools: ["default"], denied: ["Bash(git push *)"], mcp: ["tracker"], missing_mcp: ["wiki"] },
+    { agent: "reviewer", model: "sonnet", effort: "max", tools: ["Read", "Bash"] },
+  ];
+  answers["/work/w3"] = { task: { ...works.w3.task, rounds: [round, { ...round, number: 2, harness }] } };
+  await open("/?work=w3");
+  await click($('[data-work-tab="rounds"]'));
+  const [second, first] = panel()!.querySelectorAll("section");
+  expect(first.querySelector("[data-harness]")).toBeNull();
+  const [agent, reviewer] = [...second.querySelectorAll("[data-harness] li")].map((li) => li.textContent);
+  expect(second.querySelector("[data-harness] summary")!.textContent).toBe("What its agents worked with · agent opus high, reviewer sonnet max · not on that computer: wiki");
+  expect(agent).toBe("agent · opus · hightools: Claude Code's defaults · denied: Bash(git push *) · MCP servers: tracker · not on that computer: wiki");
+  expect(reviewer).toBe("reviewer · sonnet · maxtools: Read, Bash · denied: none · MCP servers: none");
+});
+
+test("a task stopped in its first round, before its checks, says what its agent worked with", async () => {
+  const harness = [{ agent: "task", model: "opus", effort: "high", tools: ["default"], mcp: ["tracker"] }];
+  const cut = { ...round, gates: undefined, review: undefined, harness };
+  answers["/work/w3"] = { task: { ...works.w3.task, state: "cancelled", rounds: [cut] }, pull: works.w3.pull };
+  await open("/?work=w3");
+  expect($('[data-work-tab="rounds"]')!.textContent).toBe("Rounds1");
+  await click($('[data-work-tab="rounds"]'));
+  expect(panel()!.querySelector("section h3")!.textContent).toBe("Round 1without a review");
+  expect(panel()!.querySelector("[data-harness] summary")!.textContent).toBe("What its agents worked with · agent opus high");
+});
+
 test("a session says what kamar told the agent as kamar's, and what the user said as theirs", async () => {
   const told = "Kamar: the CI of your pull request #7 failed.";
   answers["/work/w3"] = { task: { ...works.w3.task, rounds: [round, { ...round, number: 2, kamar_said: told, user_said: "Mind the tests." }] } };

@@ -469,6 +469,19 @@ test("a setting of each type is saved alone: a press at once, and what is writte
   ]);
 });
 
+test("what the agents work with goes in a group of its own, folded, and its lists are written one per line", async () => {
+  const said = { en: { label: "Tools denied in the work", desc: "More uses of a tool." }, es: { label: "Herramientas", desc: "Más usos." } };
+  const now = answers["/settings/window"] as ReturnType<typeof settingsDouble>;
+  const denied = { key: "agents.harness.denied", type: "list" as const, value: [], default: [], changed: false, folded: true, ...said };
+  answers["/settings/window"] = { ...now, agents: { ...now.agents, settings: [...now.agents.settings, denied] } };
+  await open("/?settings=agents");
+  await click($("[data-fold]"));
+  expect($('[data-row="agents-harness-denied"]')!.closest("section")!.textContent).toContain("What the agents work with");
+  await type(field("agents-harness-denied"), "WebFetch\n\n Bash(docker *) ");
+  await leave();
+  expect(sent).toEqual([["agents.harness.denied", ["WebFetch", "Bash(docker *)"]]]);
+});
+
 test("a setting in sight says its short phrase, and a folded one the first sentence of all kamar says of it", async () => {
   await open("/?settings=agents");
   const says = (row: string) => $(`[data-row="${row}"] [data-says], [data-row="${row}"] [title]`)!;

@@ -19,6 +19,7 @@ import (
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/term"
 
+	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/proc"
@@ -58,7 +59,7 @@ func useClaudeConfig(folder string) (string, error) {
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return "", fmt.Errorf("claude_config in worker.yaml: %s is not a folder", dir)
 	}
-	return dir, os.Setenv("CLAUDE_CONFIG_DIR", dir)
+	return dir, proc.UseClaudeConfig(dir)
 }
 
 func workerFile() (string, error) {
@@ -277,6 +278,7 @@ func newWorkerCmd() *cobra.Command {
 			if said := endedBadly(); said != "" {
 				say(said)
 			}
+			updated := tookOver()
 			if locked {
 				dropWorkerState()
 			}
@@ -287,15 +289,19 @@ func newWorkerCmd() *cobra.Command {
 				}
 				log.Say(fmt.Sprintf("kamar worker stops, pid %d%s", os.Getpid(), why))
 			}()
+			data, err := dataDir()
+			if err != nil {
+				return err
+			}
+			kept := filepath.Join(data, "chat-folder.json")
+			if err := account.KeepUserFolder(updated, kept, wc.ClaudeConfig); err != nil {
+				return err
+			}
 			var claudeConfig string
 			if wc.ClaudeConfig != "" {
 				if claudeConfig, err = useClaudeConfig(wc.ClaudeConfig); err != nil {
 					return err
 				}
-			}
-			data, err := dataDir()
-			if err != nil {
-				return err
 			}
 			f, err := af.factory(data, nil)
 			if err != nil {
@@ -306,11 +312,12 @@ func newWorkerCmd() *cobra.Command {
 				slots = max(wc.Slots, 1)
 			}
 			f.Env = append(f.Env, factory.PytestWorkers(runtime.NumCPU(), slots))
+			go sweepReviews(cmd.Context(), f, say)
 			if claudeConfig != "" {
 				say("Claude Code runs here with the configuration and login in " + claudeConfig)
 			}
 			accounts := claudeAccounts(af.claude, data, func() string { return wc.ChatClaudeConfig }, wc.client().TellAccount, say)
-			accounts.Kept = filepath.Join(data, "chat-folder.json")
+			accounts.Kept = kept
 			accounts.Extra = func() []string { return []string{wc.ClaudeConfig, wc.ChatClaudeConfig} }
 			// The tasks go by the account kamar's Settings named for them the last time, until they say it again.
 			accounts.UseTasks()

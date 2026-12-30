@@ -355,6 +355,7 @@ func TestATemplateNobodyEditedIsWrittenAnewWithEachRound(t *testing.T) {
 }
 
 func TestARoundWhoseAgentWritesNoDescriptionKeepsTheOneBefore(t *testing.T) {
+	t.Parallel()
 	src := source(t)
 	if err := os.MkdirAll(filepath.Join(src, ".github"), 0o755); err != nil {
 		t.Fatal(err)

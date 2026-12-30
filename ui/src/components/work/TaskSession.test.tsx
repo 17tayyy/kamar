@@ -99,3 +99,29 @@ test("the session says how long the agent thought, in seconds, and only that it 
   await settle();
   expect([...thread().querySelectorAll("summary")].map((s) => s.textContent)).toEqual(expect.arrayContaining(["Thought for 12 s", "Thought"]));
 });
+
+test("the session says a reviewer gave no verdict, and why, and not that it asks for changes", async () => {
+  said = [];
+  steps = [{ name: "review-1", from: 0, size: 1, events: [] }];
+  const review = { approved: false, summary: "", problem: "the reviewer did not finish" };
+  const task = { id: "n1", task: "A job", state: "failed", ended: "2026-01-01T11:00:00Z", rounds: [{ number: 1, turns: 9, ended: "2026-01-01T10:02:00Z", review }] };
+  await act(async () => root.render(<TaskSession key="n1" task={task as unknown as TaskView} />));
+  await settle();
+  expect(thread().querySelector("[data-session-verdict]")!.textContent).toBe("The reviewer gave no verdictthe reviewer did not finish");
+});
+
+test("why a reviewer gave no verdict is said in the app's language", async () => {
+  vi.stubGlobal("navigator", { ...navigator, language: "es-ES" });
+  vi.resetModules();
+  const react = await import("react");
+  const other = (await import("react-dom/client")).createRoot(box.appendChild(document.createElement("div")));
+  const { default: Session } = await import("./TaskSession");
+  said = [];
+  steps = [{ name: "review-1", from: 0, size: 1, events: [] }];
+  const review = { approved: false, summary: "", problem: "the reviewer did not finish" };
+  const task = { id: "n2", task: "A job", state: "failed", ended: "2026-01-01T11:00:00Z", rounds: [{ number: 1, turns: 9, ended: "2026-01-01T10:02:00Z", review }] };
+  await react.act(async () => other.render(<Session task={task as unknown as TaskView} />));
+  await react.act(() => new Promise<void>((done) => setTimeout(done, 20)));
+  expect(box.querySelector("[data-session-verdict]")!.textContent).toBe("El revisor no dio veredictoel revisor no terminó");
+  await react.act(async () => other.unmount());
+});

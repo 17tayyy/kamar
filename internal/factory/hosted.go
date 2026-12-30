@@ -86,13 +86,15 @@ func (t Task) given() map[string]string {
 	return out
 }
 
-// Hidden are the values of all the task's secrets, which its logs and reports hide.
+// Hidden are the values of all the task's secrets and of what the user's MCP servers it has carry, which its logs and
+// reports hide.
 func (t Task) Hidden() map[string]string {
 	out := map[string]string{}
 	maps.Copy(out, t.Secrets)
 	for _, s := range t.Hosted {
 		out[s.Name] = s.Value
 	}
+	maps.Copy(out, userMCPSecrets(t.userMCP))
 	return out
 }
 

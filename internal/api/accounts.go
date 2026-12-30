@@ -291,6 +291,31 @@ func (s *Server) OwnHeld() string {
 	return why
 }
 
+// KeepUserFolder is account.KeepUserFolder for kamar's server, before its first SettleOwnTasks. It keeps the folder in the
+// server's data too, for the next update, and one just updated goes by what the server before kept there.
+func (s *Server) KeepUserFolder(updated bool) error {
+	if updated {
+		if err := account.RecallUserFolder(s.Data); err != nil {
+			return err
+		}
+	}
+	a, err := s.Store.MachineAccountsOf("")
+	if err != nil {
+		return err
+	}
+	var folders []string
+	if named := s.namedTasks("", a); named != nil && *named == account.MostRoom {
+		// Which one that was is what the server said of itself the last time it ran.
+		folders = append(folders, a.Accounts.Tasks)
+	} else if named != nil {
+		folders = append(folders, *named)
+	}
+	if err := account.KeepUserFolder(updated, "", folders...); err != nil {
+		return err
+	}
+	return account.SaveUserFolder(s.Data)
+}
+
 // SettleOwnTasks has the tasks of kamar's server run, from their next step, with the account its Settings name, or with
 // the one kamar serve started with when they name none. While kamar cannot tell which, they stay with the one they have.
 func (s *Server) SettleOwnTasks() {

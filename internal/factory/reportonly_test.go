@@ -68,6 +68,7 @@ func TestATaskOfReportDoesNotPublishWhatItsAgentChanged(t *testing.T) {
 }
 
 func TestTheReviewerOfAReportHearsWhatTheAgentChanged(t *testing.T) {
+	t.Parallel()
 	fk := newFake(t)
 	fk.set(t, "implementer", `if grep -q changed README.md; then git checkout -- README.md; else echo changed >> README.md; fi`)
 	fk.set(t, "says-1", "All is well.")
@@ -303,6 +304,7 @@ func TestAnInvestigationDoesNotKeepTheDecisionOfAnEarlierRound(t *testing.T) {
 }
 
 func TestTheIssuesOfAReportAreWrittenForAnyoneOnlyWhenAnyoneReadsThem(t *testing.T) {
+	t.Parallel()
 	const told, held = "Name nothing internal in them", "Anything internal in the title or the body of one is a blocker"
 	for name, c := range map[string]struct {
 		public, marked, onGitHub bool

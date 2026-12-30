@@ -113,7 +113,7 @@ func (l *workerLog) Close() {
 // kills does; empty when it stopped, or this one goes on in its process, as after an update.
 func endedBadly() string {
 	s, running := readWorkerState()
-	if running || s.PID <= 0 || s.PID == os.Getpid() {
+	if running || s.PID <= 0 || tookOver() {
 		return ""
 	}
 	said := fmt.Sprintf("the kamar worker that ran here before, pid %d, ended without stopping", s.PID)

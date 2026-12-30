@@ -9,7 +9,9 @@ import (
 
 	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/plan"
+	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -197,6 +199,54 @@ func TestThePlanOfAComputerIsThatOfItsOwnAccount(t *testing.T) {
 			}
 			if why := k.s.PlanHeldAt("workstation"); c.deskHeld != strings.Contains(why, "95% of the week") || c.deskHeld != k.s.holdingFor("workstation", device) {
 				t.Errorf("the workstation is held as %q, and its worker held is %v", why, k.s.holdingFor("workstation", device))
+			}
+		})
+	}
+}
+
+// With the account with the most room chosen, the folder the server had its tasks in is the one it said it ran them with:
+// just updated, it takes that one as theirs, and not the user's; started anew, the one it starts with is the user's.
+func TestTheServerTellsTheUsersFolderFromTheTasksOnlyAsItWasUpdated(t *testing.T) {
+	for _, c := range []struct {
+		name, chosen string
+		updated      bool
+		kept, want   string
+	}{
+		{"just updated, with the most room chosen", account.MostRoom, true, "", ".claude"},
+		{"just updated, with none chosen", "", true, "", ".claude-work"},
+		{"just updated from one that kept it", account.MostRoom, true, ".claude-mine", ".claude-mine"},
+		{"started anew, with the most room chosen", account.MostRoom, false, "", ".claude-work"},
+		{"started anew, with that one chosen", "~/.claude-work", false, ".claude", ".claude-work"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			k := setup(t)
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude-work"))
+			t.Setenv("KAMAR_USER_CLAUDE_CONFIG_DIR", "")
+			os.Unsetenv("KAMAR_USER_CLAUDE_CONFIG_DIR")
+			if err := os.WriteFile(filepath.Join(home, ".claude.json"), []byte("{}"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			k.serverTells("~/.claude-work", signedIn("~/.claude-work", "work@example.com", used(0.2, 48*time.Hour)))
+			if err := k.s.Config.Update(func(cfg *config.Config) error { cfg.ClaudeConfig = c.chosen; return nil }); err != nil {
+				t.Fatal(err)
+			}
+			kept := filepath.Join(k.s.Data, "user-claude-folder")
+			if c.kept != "" {
+				if err := os.WriteFile(kept, []byte(filepath.Join(home, c.kept)), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := k.s.KeepUserFolder(c.updated); err != nil {
+				t.Fatal(err)
+			}
+			want := filepath.Join(home, c.want)
+			if got := proc.UserClaudeConfig(); got != want {
+				t.Errorf("the user's folder is %s, not %s", got, want)
+			}
+			if got, err := os.ReadFile(kept); err != nil || string(got) != want {
+				t.Errorf("the server keeps %s for its next update (%v), not %s", got, err, want)
 			}
 		})
 	}

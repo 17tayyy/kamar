@@ -85,30 +85,32 @@ $ curl -s -o /dev/null -w "%{http_code}\n" https://example.com
 
 ### The repository's hooks
 
-`agent.Spec.args` (`internal/agent/agent.go`) launches every agent with `--setting-sources project`, unless
-`Spec.Untrusted`, which makes it `--setting-sources user`. Under `-p` Claude Code asks no one whether to trust a
-folder, so the project's `.claude/settings.json` of the worktree loads: its hooks run as kamar's user before the
-agent reads anything, and its `env` reaches Claude Code. `Factory.run` (`internal/factory/factory.go`) gives an
-untrusted run `untrustedSettings`, which adds `disableAllHooks`, so not even the user's own hooks run. Today:
+`agent.Spec.args` (`internal/agent/agent.go`) launches a `Spec.Trusted` run, one of the task's agent or of its
+reviewer, with `--setting-sources user,project`, or `project` alone when `agents.harness.user_settings` of kamar.yaml
+is off (`Spec.UserSettings`), and any other, `Untrusted` below, with `--setting-sources user`. Under `-p` Claude Code
+asks no one whether to trust a folder, so with `project` among them the worktree's `.claude/settings.json` loads: its
+hooks run as kamar's user before the agent reads anything, and its `env` reaches Claude Code. With `user`, the user's
+own hooks run too, but `Factory.run` (`internal/factory/factory.go`) gives an untrusted run `untrustedSettings`,
+which adds `disableAllHooks`, so none runs there. Today:
 
 - The task's agent, its trial, learn, describe and consolidate (`workSpec`) are not `Untrusted`: the hooks in the
-  worktree run. They come from the base, which is the user's code, but any change merged into the base, including
-  one an agent wrote, can add a hook that runs in every later task. Within the task, a command that names
-  `.claude/settings.json` is a permission Claude Code asks for, and `Spec.answer` (`internal/agent/permission.go`)
-  denies it; but a script of the worktree that writes the same file runs without asking (test 10), and the task's
-  next run loads it.
+  worktree run, and the user's own unless `agents.harness.user_settings` is off. Those in the worktree come from the
+  base, which is the user's code, but any change merged into the base, including one an agent wrote, can add a hook
+  that runs in every later task. Within the task, a command that names `.claude/settings.json` is a permission Claude
+  Code asks for, and `Spec.answer` (`internal/agent/permission.go`) denies it; but a script of the worktree that
+  writes the same file runs without asking (test 10), and the task's next run loads it.
 - Strange's own agents (`Strange.ask` in `internal/strange/librarian.go`, `Strange.fixNote` in
   `internal/strange/maintain.go`, `Strange.reviewChanges` in `internal/strange/review.go`) are `Untrusted`, so no
   project hooks, but their `settings` (`internal/strange/strange.go`) has no `disableAllHooks`: the user's own hooks
   run. They run in folders of kamar's data, not in a repository.
 - The reviewer (`Factory.review` in `internal/factory/review.go`, `Factory.reviewReport` in
-  `internal/factory/reportonly.go`) is not `Untrusted` either, so it runs with `--setting-sources project` and
-  `agentSettings`: the hooks of the worktree it reviews run, and that worktree holds what the task's agent just
-  wrote: a `.claude/settings.json` the task's agent left there through a script (test 10) has its hook run in the
-  reviewer, which is the one meant to judge that change. Kamar tells the reviewer of changes under `.claude/`
-  (`checkFiles` and `isCheckFile` in `internal/factory/checks.go`), but a `SessionStart` hook has run by the time it
-  reads that. Test 10 ran the reviewer as `Factory.review` builds it on such a worktree: the hook ran; with
-  `Untrusted: true` it did not.
+  `internal/factory/reportonly.go`) is not `Untrusted` either, so it runs with the same `--setting-sources` as the
+  task's agent and `agentSettings`: the user's hooks run, unless that setting is off, and so do those of the worktree
+  it reviews, a copy with what the task's agent just wrote: a `.claude/settings.json` the task's agent left there
+  through a script (test 10) has its hook run in the reviewer, which is the one meant to judge that change. Kamar
+  tells the reviewer of changes under `.claude/` (`checkFiles` and `isCheckFile` in `internal/factory/checks.go`),
+  but a `SessionStart` hook has run by the time it reads that. Test 10 ran the reviewer as `Factory.review` built it
+  then on such a worktree: the hook ran; with `Untrusted: true` it did not.
 
 ### Someone else's pull request
 
@@ -147,10 +149,11 @@ limit; "Bash" means the whole terminal as the user.
 | Agent | Launched by | Mode and tools | Hooks | Secrets | Text it reads, and who writes it |
 | --- | --- | --- | --- | --- | --- |
 | Plan | `Factory.plan` (`internal/factory/plan.go`) | `dontAsk`; Read anywhere and Bash limited to `git diff/log/show/status/blame/ls-files`, `ls`, `cat`, `head`, `tail`, `grep`, `wc` (`reviewAllowed`, `readDenied` in `internal/factory/review.go`) | none (`Untrusted`) | yes, through `Factory.run` | The task's text, and for an issue its body and, from Linear, its comments (`Linear.IssueText`, `Linear.withComments` in `internal/intake/intake.go`): whoever may write in the issue |
-| Task (implement, fix) | `Factory.runTask` with `workSpec`, through `Factory.implement` (`internal/factory/factory.go`) | `default` with kamar answering permissions (`agent.Spec.asks`, `Spec.answer`, `Spec.mayWrite` in `internal/agent/permission.go`); Read, Edit, Write, Bash allowed with no path; `git push` denied | the repository's, plus kamar's notes hook | yes, and MCP | The task's text (the user's, a guard's, an issue's), the code, CI logs when kamar follows its PR (`Watcher.fixCI`, `internal/watch/follow.go`) |
-| Trial (the end-to-end try) | `Factory.trial` (`internal/factory/trial.go`), same `workSpec` | same as the task | same | yes, and MCP | The repository's `verify` and the code; it starts the app, which may be Docker |
-| Reviewer | `Factory.review` (`internal/factory/review.go`), `Factory.confirm`, which reads the code again for what the review finds that blocks (`internal/factory/confirm.go`), `Factory.reviewReport` (`internal/factory/reportonly.go`) | `dontAsk`, the readers' Read and Bash | the worktree's, with the agent's change in it: not `Untrusted`, and `agentSettings` has no `disableAllHooks` | yes | The diff the agent wrote and the task's text |
-| Learn (learn, describe, consolidate) | `Factory.learn` (`internal/factory/learn.go`), `Factory.describe` (`describe.go`), `Factory.consolidate` (`consolidate.go`), all with `learnSpec`, which is `workSpec` | same as the task | the repository's | yes, and MCP | Its own session |
+| Task (implement, fix) | `Factory.runTask` with `workSpec`, through `Factory.implement` (`internal/factory/factory.go`) | `default` with kamar answering permissions (`agent.Spec.asks`, `Spec.answer` in `internal/agent/permission.go`), so what an `ask` rule of the settings that load catches is denied; Claude Code's default tools (`workTools`): the file tools in the run's folders, Bash whole, and the other tools kamar knows (`opened` and `settled`; a hook denies any other, `agent.OnlyKnownTools`) but those that take something out or leave work for later (`config.Outward`) and those `agents.harness.denied` of kamar.yaml names; `git push`, `.claude/` but its skills and the MCP servers not given are denied (`Spec.mayWrite`, `Spec.allowsRest`), and so is moving to another worktree (`config.DefaultDenied`). A subagent that asks for a worktree of its own gets it beside the task's, where the file tools reach too (`withSubtrees`, `internal/factory/subtrees.go`; `Spec.Worktrees`) | the repository's and the user's, whose settings load unless `agents.harness.user_settings` is off, plus kamar's notes hook; the other hooks of kamar's plugin do nothing in a task (`agent.InFactory`) | yes, and MCP: the repository's and those of the user's that `agents.harness.user_mcp` names | The task's text (the user's, a guard's, an issue's), the code, CI logs when kamar follows its PR (`Watcher.fixCI`, `internal/watch/follow.go`) |
+| Trial (the end-to-end try) | `Factory.trial` (`internal/factory/trial.go`), same `workSpec` | same as the task | same | yes, and MCP: the repository's and those of the user's that `agents.harness.user_mcp` names | The repository's `verify` and the code; it starts the app, which may be Docker |
+| Reviewer | `Factory.review` (`internal/factory/review.go`), `Factory.reviewReport` (`internal/factory/reportonly.go`) | same as the task (`reviewSpec`) but unable to edit the evidence, in a copy of the worktree that is thrown away (`Factory.runReviewer`, `Factory.reviewCopy`), of a change and of a report alike | the worktree's, with the agent's change in it: not `Untrusted`, and `agentSettings` has no `disableAllHooks`; the user's too, as in the task | yes, and MCP, as the task but for kamar's own server | The diff or the report the agent wrote and the task's text |
+| Second reading of a review | `Factory.confirm`, which reads the code again for what a review finds that blocks (`internal/factory/confirm.go`) | `dontAsk`, the readers' Read and Bash, in the task's own worktree | the worktree's, with the agent's change in it: not `Untrusted`; the user's do not load | yes | The review's findings, the diff or the report the agent wrote and the task's text |
+| Learn (learn, describe, consolidate) | `Factory.learn` (`internal/factory/learn.go`), `Factory.describe` (`describe.go`), `Factory.consolidate` (`consolidate.go`), all with `learnSpec`, which is `workSpec` | same as the task | same as the task: the repository's, the user's unless `agents.harness.user_settings` is off, and kamar's notes hook | yes, and MCP, as the task | Its own session |
 | Notes reviewer, of a task | `Factory.reviewNotes` (`internal/factory/notereview.go`) | `dontAsk`, the readers' tools, plus the brain folder | none | yes | The notes the task's agent proposed |
 | Notes reviewer, Strange's | `Strange.reviewChanges` (`internal/strange/review.go`) | `dontAsk`; Read, Grep, Glob, `git -C * show/log/ls-tree` in the repositories' clones | the user's | no | Notes proposed by tasks, and what the user decided on pull requests. Changes to the user's own notes, in `me/`, go in runs of their own, which have those notes and no `git` nor clone |
 | Librarian | `Strange.ask` (`internal/strange/librarian.go`) | no tools | the user's | no | The brain's notes |
@@ -303,8 +306,9 @@ Bash  echo x > elsewhere/b.txt        -> read-only file system
 ```
 
 `Read(…)` deny rules stop the Read tool, and stop Write too on those paths. But Write wrote in a folder no setting
-allows, because `Edit` and `Write` are allowed with no path, as kamar allows them (`implementTools`,
-`internal/factory/factory.go`). The sandbox's `allowWrite` only binds the terminal.
+allows, because `Edit` and `Write` were allowed with no path, as kamar allowed them when this was tried. Today
+`agent.Spec` ties the file tools of `workAllowed` (`internal/factory/factory.go`) to the run's folders. The sandbox's
+`allowWrite` only binds the terminal.
 
 ### 3. `allowUnsandboxedCommands: false`
 
@@ -517,8 +521,10 @@ allowUnsandboxedCommands: true, the same
 ```
 
 The same as in `dontAsk`, with one thing more: in `default` mode a host outside `allowedDomains` becomes a permission
-request, `SandboxNetworkAccess`, and kamar denies it because `Spec.mayWrite` only allows Edit and Write. Whatever
-answers that request decides the network; the allowlist has to stay in the settings, not in an answer.
+request, `SandboxNetworkAccess`, and kamar denies it: `Spec.mayWrite` only allows Edit and Write, and
+`Spec.allowsRest` only the tools kamar knows to do nothing out of the run (`opened`,
+`internal/agent/permission.go`). Whatever answers that request decides the network; the allowlist has to
+stay in the settings, the repository's or the user's, not in an answer.
 
 ### 10. The worktree's hooks in the reviewer, and `.claude/settings.json` from the task's terminal
 
@@ -526,13 +532,17 @@ The same temporary test, on a worktree whose `.claude/settings.json` has a `Sess
 (second round: `03-reviewer-runs-worktree-hooks.txt`):
 
 ```text
-reviewer as Factory.review builds it today (reviewTools, reviewAllowed, readDenied; no Untrusted; agentSettings)
+reviewer as Factory.review built it then (reviewTools, reviewAllowed, readDenied; no Untrusted; agentSettings)
 arguments: --setting-sources project  settings: {"autoMemoryEnabled":false,"attribution":{…}}
 HOOK RAN: …/hook-ran.txt written
 the same reviewer with Untrusted: true (untrustedSettings)
 arguments: --setting-sources user  settings: {"autoMemoryEnabled":false,"disableAllHooks":true,"attribution":{…}}
 hook did not run: no …/hook-ran.txt
 ```
+
+Today the reviewer of a change or a report is `reviewSpec` (`internal/factory/review.go`): the default tools, in a copy
+of the worktree, with the repository's settings and the user's, so hooks run in it as in the task's agent. Only the
+second reading of its findings (`Factory.confirm`) still has the arguments of the first run above.
 
 And the task's agent, as `workSpec` builds it today with no sandbox, writing that file
 (second round: `04-task-terminal-writes-claude-settings.txt`):
@@ -660,7 +670,7 @@ executor of Claude Code, and step 3 before its step 4, which runs another agent 
 step 2 of that plan or after it, but not at the same time, since both change the settings `Factory.run` builds. When it
 goes after, the factory works out the list of hosts and the executor of Claude Code writes it in the settings.
 
-1. **The file tools stay inside the task.** Replace the bare `Edit` and `Write` of `implementTools` with rules on the
+1. **The file tools stay inside the task.** Replace the bare `Edit` and `Write` the task's agent had with rules on the
    worktree, the evidence folder and `Spec.Dirs`, or have `Spec.answer` decide every write, and deny `Read` of the
    home folder and of kamar's data folder, allowing back the worktree, the evidence folder and `Spec.Dirs`, for
    every agent with Read.

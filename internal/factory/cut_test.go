@@ -20,6 +20,7 @@ import (
 // on only to finish: no round of its agent runs again, and nothing it did is judged anew. One cut while its reviewer
 // judged goes on with a round.
 func TestATaskCutOnceItsReviewerApprovedGoesOnOnlyToFinish(t *testing.T) {
+	t.Parallel()
 	src := source(t)
 	fk := newFake(t)
 	f := fk.factory(t, true)
@@ -199,6 +200,7 @@ func cutIn(t *testing.T, f Factory, task Task, round int) Report {
 // A task cut in its last round goes on with that round, not with as many as a new run has, and whatever stops it then
 // counts the rounds before the cut too.
 func TestATaskCutInItsLastRoundHasOnlyThatOneLeft(t *testing.T) {
+	t.Parallel()
 	const text = "Add work.txt"
 	for _, tc := range []struct {
 		name, text string
@@ -234,6 +236,7 @@ func TestATaskCutInItsLastRoundHasOnlyThatOneLeft(t *testing.T) {
 // A task whose computer stops in one round after another, as a spot machine the cloud keeps taking back, and that kamar
 // has go on each time, still reaches its limit and waits for a person.
 func TestATaskCutRoundAfterRoundStillReachesItsLimit(t *testing.T) {
+	t.Parallel()
 	fk := newFake(t)
 	fk.set(t, "major-when", "Add work.txt")
 	f := roundsOf(t, fk, 3)
@@ -291,6 +294,7 @@ func TestATaskCutRoundAfterRoundStillReachesItsLimit(t *testing.T) {
 // What a person answers once the rounds ran out gives the task all its rounds again, and a cut after that goes on with
 // what is left of those, without counting the ones before the answer.
 func TestAnAnswerAfterTheLimitGivesATaskAllItsRoundsAgain(t *testing.T) {
+	t.Parallel()
 	fk := newFake(t)
 	fk.set(t, "major-when", "Add work.txt")
 	f := roundsOf(t, fk, 3)
@@ -322,6 +326,7 @@ func TestAnAnswerAfterTheLimitGivesATaskAllItsRoundsAgain(t *testing.T) {
 // A cut changes nothing of how far a task goes: cut at the minor findings, at the fix of what they broke or at a report
 // written anew, it has the same rounds, whole, and ends the same as without the cut.
 func TestACutLeavesATaskWithTheRoundsItHad(t *testing.T) {
+	t.Parallel()
 	unreadable := `Verdict: unknown\n\nNo logs.\nQUESTION FOR THE USER\n` +
 		`{\"question\": \"Which logs?\", \"options\": [{\"label\": \"prod\"}, {\"label\": \"staging\"}], \"recommended\": 1}`
 	// outcome is what the task's whole rounds were and how it ended.
@@ -361,6 +366,7 @@ func TestACutLeavesATaskWithTheRoundsItHad(t *testing.T) {
 			ends: "the reviewer still finds problems after 2 rounds"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			run := func(cut int) string {
 				fk := newFake(t)
 				for i, v := range tc.verdicts {
@@ -405,6 +411,7 @@ func TestACutLeavesATaskWithTheRoundsItHad(t *testing.T) {
 // what changed since the review that found them, told of them and of the trial that stands, and what it still finds goes
 // back only when the round before the cut changed something, as without the cut.
 func TestARoundAtTheMinorFindingsThatWasCutIsReviewedFromTheReviewThatFoundThem(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		// fixes says the round changed something before it was cut, and before that the report is of before kamar kept
