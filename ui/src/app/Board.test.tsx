@@ -726,6 +726,8 @@ test("a group of the list folds, out of reach of the keyboard, and stays so on t
   const head = (name: string) => column(name).querySelector<HTMLButtonElement>("h2 button")!;
   const fold = (name: string) => column(name).querySelector<HTMLElement>("[data-fold]")!;
   expect([head("issues").getAttribute("aria-expanded"), head("issues").textContent]).toEqual(["true", "Issues3"]);
+  // Its arrow is all it has before its name: it goes in the column of the states of its rows.
+  expect(head("issues").querySelectorAll("svg")).toHaveLength(1);
   await click(head("issues"));
   expect([head("issues").getAttribute("aria-expanded"), fold("issues").dataset.fold, fold("issues").hasAttribute("inert")]).toEqual(["false", "shut", true]);
   expect(fold("working").hasAttribute("inert")).toBe(false);

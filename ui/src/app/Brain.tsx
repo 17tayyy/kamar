@@ -181,7 +181,7 @@ function Item({ note: r, more, why, inside }: { note: Named; more?: ReactNode; w
   return (
     <a
       aria-current={open || undefined}
-      className={cn(rowLook, inside && "ps-7", why ? "items-start py-1.25" : "h-app-row phone:h-app-touch")}
+      className={cn(rowLook, inside && "gap-2.5 ps-7", why ? "items-start py-1.25" : "h-app-row phone:h-app-touch")}
       data-kind={kind}
       data-row={r.path}
       title={r.used ? `${r.title}\n${tn("knows.usedBy", r.used)}` : r.title}
