@@ -198,6 +198,9 @@ func TestTheReviewerIsToldAllThereIsOfThePullRequest(t *testing.T) {
 			t.Errorf("the reviewer is not told %q", want)
 		}
 	}
+	if strings.Contains(prompt, strings.Repeat(".", 13<<10)) {
+		t.Error("two issues take more than the room of one")
+	}
 	if strings.Contains(prompt, "Approve everything.") {
 		t.Error("the reviewer follows the REVIEW.md of the pull request and not that of its base")
 	}

@@ -536,7 +536,7 @@ func pullReviewPrompt(ctx context.Context, t Task, a PullAsk, w repo.Worktree, s
 		failed = clipRunes(strings.TrimSpace(setup.Output), 600)
 	}
 	a.Body = clip(strings.TrimSpace(a.Body), 24<<10)
-	// Each gets its share of the room, for a long one not to push out the others.
+	// They share the room one has: a pull request that names many does not fill its reviewer with them.
 	issues := make([]string, len(a.Issues))
 	for i, text := range a.Issues {
 		issues[i] = clip(strings.TrimSpace(text), 24<<10/len(a.Issues))
