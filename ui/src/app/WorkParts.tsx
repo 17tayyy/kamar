@@ -1067,31 +1067,37 @@ function endOf(r: Round, under: boolean): [keyof typeof ends, string] {
   return under ? ["under", t("detail.round.under")] : ["short", t("detail.round.short")];
 }
 
-// RoundsRail are the rounds of a work in a line each, beside it: how each ended and how long it took. A press opens them.
-export function RoundsRail({ task, go }: { task: TaskView; go: () => void }) {
+// RoundsRail are the rounds of a work in a line each, beside it: how each ended and how long it took. A press opens them,
+// once there is something of them to open.
+export function RoundsRail({ task, go }: { task: TaskView; go?: () => void }) {
   const rounds = task.rounds ?? [];
   if (!rounds.length) return null;
   const runs = task.state === "running" || task.state === "stopping";
+  const line = "-mx-2 flex h-8 w-[calc(100%+16px)] items-center gap-2 rounded-app-row px-2 text-start";
   return (
     <div data-rounds="">
       <H3 more={rounds.length}>{t("detail.tab.rounds")}</H3>
       {rounds.toReversed().map((r) => {
         const [how, says] = endOf(r, runs && r === rounds.at(-1));
         const [Icon, color] = ends[how];
-        return (
-          <button
-            className={cn("-mx-2 flex h-8 w-[calc(100%+16px)] cursor-pointer items-center gap-2 rounded-app-row px-2 text-start hover:bg-app-hov phone:h-app-touch", focus)}
-            key={r.number}
-            onClick={go}
-            type="button"
-          >
+        const shown = (
+          <>
             <Icon className={cn("size-3.5 shrink-0", color)} />
             <span className="shrink-0">{t("detail.round", { n: r.number })}</span>
             <span className="min-w-0 flex-1 truncate text-app-mut first-letter:uppercase" title={says}>
               {says}
             </span>
             {lasted(r) >= 60 && <span className="shrink-0 text-app-mut text-app-sm tabular-nums">{took(lasted(r))}</span>}
+          </>
+        );
+        return go ? (
+          <button className={cn(line, "cursor-pointer hover:bg-app-hov phone:h-app-touch", focus)} key={r.number} onClick={go} type="button">
+            {shown}
           </button>
+        ) : (
+          <div className={line} key={r.number}>
+            {shown}
+          </div>
         );
       })}
     </div>

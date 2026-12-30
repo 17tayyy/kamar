@@ -74,10 +74,11 @@ func (s *Store) TasksNamed(ids []string) ([]Task, error) {
 }
 
 // TasksAgain are, by the id of each of the tasks of ids, those that did the same work and were done after it ended: with
-// its text or for its issue, in its repository. One with none is not in it.
+// its text or for its issue, in its repository. The next time of a scheduled task is not the same work, nor is that of a
+// guard but for its issue. One with none is not in it.
 func (s *Store) TasksAgain(ids []string) (map[string][]string, error) {
-	pairs, err := many(s.read, `SELECT f.id, t.id FROM tasks f JOIN tasks t ON t.state = ? AND t.source = f.source AND t.finished_at > f.finished_at
-		AND (t.text = f.text OR f.issue != '' AND t.issue = f.issue OR f.own_issue != '' AND t.own_issue = f.own_issue)
+	pairs, err := many(s.read, `SELECT f.id, t.id FROM tasks f JOIN tasks t ON t.state = ? AND t.source = f.source AND t.finished_at > f.finished_at AND t.schedule = ''
+		AND (t.text = f.text AND t.guard = '' OR f.issue != '' AND t.issue = f.issue OR f.own_issue != '' AND t.own_issue = f.own_issue)
 		WHERE f.id IN (SELECT value FROM json_each(?)) ORDER BY t.finished_at`, func(row scanner) ([2]string, error) {
 		var p [2]string
 		return p, row.Scan(&p[0], &p[1])

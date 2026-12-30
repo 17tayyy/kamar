@@ -56,7 +56,7 @@ export interface HistoryRow extends BoardCard {
   day?: string;
   state?: TaskState;
   why?: string;
-  // again is when the same work, asked for again, made it.
+  // again is when the pull request of the same work, asked for again, went in.
   again?: string;
   alone?: boolean;
   rounds?: number;

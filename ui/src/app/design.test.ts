@@ -235,6 +235,22 @@ test("beside something open, a row of the history gives its room to its title", 
   expect(facts.match(/cn\(column, "[^"]*"\)/g)?.every((c) => /@max-\[\d+px\]:hidden/.test(c))).toBe(true);
 });
 
+test("at 1440 px, with the days beside, a row of the history has its lines and its cost", () => {
+  // 1440 less the bar, the edges of the page, the days and the sides of the list.
+  const list = 1440 - 248 - 9 - 312 - 16;
+  const rows = files["./HistoryRows.tsx"];
+  const facts = rows.slice(rows.indexOf("function Facts("), rows.indexOf("function Meta("));
+  for (const what of ["<Lines ", "usd(r.cost_usd)"]) {
+    const column = facts.slice(0, facts.indexOf(what)).split("cn(column,").at(-1)!;
+    expect(Number(column.match(/@max-\[(\d+)px\]:hidden/)![1]), what).toBeLessThan(list);
+  }
+});
+
+test("on a phone, what a work is gone through by and the last days are as high as a finger needs", () => {
+  expect(files["./WorkPanel.tsx"]).toMatch(/"group flex [^"]*phone:h-app-touch"[^>]*data-work-tab/s);
+  expect(files["./HistoryRail.tsx"]).toMatch(/tall \? "h-9\.5 [^"]*phone:h-app-touch"/);
+});
+
 test("on a phone, the headings of the sections are as large as the rows under them", () => {
   for (const [file, text] of Object.entries(files)) {
     if (file.includes(".test.")) continue;

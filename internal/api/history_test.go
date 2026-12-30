@@ -1170,6 +1170,47 @@ func TestWhatDidNotWorkOutSaysWhenItWasDoneAgain(t *testing.T) {
 	}
 }
 
+func TestOnlyTheSameWorkThatWentInLaterIsDoneAgain(t *testing.T) {
+	k := setupHistory(t)
+	day := func(n int) time.Time { return historyNow.AddDate(0, 0, -n) }
+	with := func(of map[string]any, more ...string) map[string]any {
+		for i := 0; i < len(more); i += 2 {
+			of[more[i]] = more[i+1]
+		}
+		return of
+	}
+	in := func(id string, number int, at time.Time, more ...string) {
+		k.ended(id, store.Done, at, with(pr("acme/web", number), more...))
+		k.closed("acme/web", number, id, "kamar", "main", at)
+	}
+	// The next time of a scheduled task, or of a guard, does the same another time.
+	k.ended("00000001", store.Failed, day(8), map[string]any{"text": "Look at the errors", "schedule": "s1"})
+	in("00000002", 2, day(7), "text", "Look at the errors", "schedule", "s1")
+	k.ended("00000003", store.Failed, day(8), map[string]any{"text": "Mend the main branch", "guard": "g1"})
+	in("00000004", 4, day(7), "text", "Mend the main branch", "guard", "g1")
+	// One that ended with no pull request went nowhere.
+	k.ended("00000005", store.Failed, day(8), map[string]any{"text": "Compare the shops"})
+	k.ended("00000006", store.Done, day(7), map[string]any{"text": "Compare the shops", "report_only": true})
+	k.ended("00000007", store.Failed, day(8), map[string]any{"text": "Tidy up"})
+	k.ended("00000008", store.Done, day(7), map[string]any{"text": "Tidy up"})
+	// The user asked for that of a scheduled task again, and a guard for that of an issue.
+	k.ended("00000009", store.Failed, day(8), map[string]any{"text": "Bump the tools", "schedule": "s2"})
+	in("00000010", 10, day(6), "text", "Bump the tools")
+	k.ended("00000011", store.Failed, day(8), map[string]any{"text": "The list", "issue": "ENG-1"})
+	in("00000012", 12, day(5), "text", "Take ENG-1", "issue", "ENG-1", "guard", "g2")
+	got := map[string]string{}
+	for _, d := range k.history("?days=14").Days {
+		for _, r := range d.Rows {
+			if r.Again != nil {
+				got[r.Task] = r.Again.Format(time.DateOnly)
+			}
+		}
+	}
+	if want := map[string]string{"00000009": "2026-12-16", "00000011": "2026-12-17"}; !maps.Equal(got, want) {
+		t.Errorf("done again: %v, not %v", got, want)
+	}
+}
+
 func TestTheHistorySaysApartTheLatestThatDidNotWorkOut(t *testing.T) {
 	k := setupHistory(t)
 	for i := range historyNotOut + 1 {

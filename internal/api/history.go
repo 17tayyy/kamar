@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -121,7 +122,7 @@ type historyRow struct {
 	By      *store.Stop `json:"by,omitempty"`
 	// AfterMerge says that its pull request went in, and what did not make it came after.
 	AfterMerge bool `json:"after_merge,omitempty"`
-	// Again is when the same work, asked for again, made it.
+	// Again is when the pull request of the same work, asked for again, went in.
 	Again *time.Time `json:"again,omitempty"`
 	// Alone says kamar merged it with nobody asking.
 	Alone     bool     `json:"alone,omitempty"`
@@ -383,7 +384,7 @@ func (h *historyReads) tellDays(days []historyDay) error {
 // the user: it reads what their pull requests say.
 func (h *historyReads) tell(lists ...[]historyRow) error {
 	var refs []store.PullRef
-	var short []string
+	short := map[string]time.Time{}
 	for _, rows := range lists {
 		for _, r := range rows {
 			if repo, n, ok := strings.Cut(r.Pull, "#"); ok {
@@ -391,7 +392,7 @@ func (h *historyReads) tell(lists ...[]historyRow) error {
 				refs = append(refs, store.PullRef{Repo: repo, Number: number})
 			}
 			if r.Kind == historyFailed && r.Task != "" {
-				short = append(short, r.Task)
+				short[r.Task] = r.At
 			}
 		}
 	}
@@ -433,13 +434,13 @@ func (h *historyReads) tell(lists ...[]historyRow) error {
 	return nil
 }
 
-// again is when the work of each of the tasks of ids that did not make it did, asked for again; one that never did is not
-// in it.
-func (h *historyReads) again(ids []string) (map[string]time.Time, error) {
-	if len(ids) == 0 {
+// again is when the work of each of the tasks of short, by when they did not make it, went in, asked for again; one that
+// never did is not in it.
+func (h *historyReads) again(short map[string]time.Time) (map[string]time.Time, error) {
+	if len(short) == 0 {
 		return nil, nil
 	}
-	after, err := h.Store.TasksAgain(ids)
+	after, err := h.Store.TasksAgain(slices.Collect(maps.Keys(short)))
 	if err != nil {
 		return nil, err
 	}
@@ -455,16 +456,17 @@ func (h *historyReads) again(ids []string) (map[string]time.Time, error) {
 	if err != nil {
 		return nil, err
 	}
-	made := map[string]time.Time{}
+	in := map[string]time.Time{}
 	for _, r := range rows {
-		if r.Kind != historyFailed && r.Kind != historyCancelled {
-			made[r.Task] = r.At
+		switch r.Kind {
+		case historyProduction, historyToRelease, historyMerged:
+			in[r.Task] = r.At
 		}
 	}
 	out := map[string]time.Time{}
 	for id, of := range after {
 		for _, l := range of {
-			if at, ok := made[l]; ok && (out[id].IsZero() || at.Before(out[id])) {
+			if at, ok := in[l]; ok && at.After(short[id]) && (out[id].IsZero() || at.Before(out[id])) {
 				out[id] = at
 			}
 		}

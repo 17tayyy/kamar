@@ -83,7 +83,7 @@ func (k *kit) addRaw(id string, state store.State, report string, created time.T
 		text = own
 	}
 	args := []any{id, listSource, text, state, report, stamp(created), started, finished}
-	for _, c := range []string{"error", "chat", "report_only", "plan", "machine", "ran_on", "next_machine", "reply", "stopped", "pr_number", "pr_url", "issue"} {
+	for _, c := range []string{"error", "chat", "report_only", "plan", "machine", "ran_on", "next_machine", "reply", "stopped", "pr_number", "pr_url", "issue", "schedule", "guard"} {
 		if v, ok := more[c]; ok {
 			cols, marks, args = cols+", "+c, marks+", ?", append(args, v)
 		}

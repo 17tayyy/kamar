@@ -9,10 +9,10 @@ import { t, tn } from "~/i18n";
 import { projectKey, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
 import { navigate, query, useAddress, useQuery } from "~/router";
-import { shortRepo, usd } from "~/work/format";
+import { at as whenIs, shortRepo, usd } from "~/work/format";
 import { usePhone } from "~/work/phone";
 import { FilterRow, FilterTop, Pick, Words } from "./Filter";
-import { Days, Rail, waitsFrom } from "./HistoryRail";
+import { Days, Rail, waitsFrom, whenOf } from "./HistoryRail";
 import { Band, Failed, kindsOf, Row, Rows } from "./HistoryRows";
 import {
   chooseDay,
@@ -62,8 +62,9 @@ function Cost({ of: { cost_usd, unpriced } }: { of: { cost_usd?: number; unprice
   );
 }
 
-// Lead is what the page is about: what is new to the user, or the day they chose, with what it adds up to.
-function Lead({ title, sum, day }: { title: string; sum?: Sum; day?: string }) {
+// Lead is what the page is about: what is new to the user, or the day they chose, with what it adds up to. whole says that
+// is all there was, and not what a filter leaves of it: only then can it say that nothing failed.
+function Lead({ title, sum, day, whole }: { title: string; sum?: Sum; day?: string; whole: boolean }) {
   return (
     <header className={cn("px-3 pt-5 pb-1.5 phone:pt-3.5", rise)} data-lead={day ?? "new"} key={day}>
       <h2 className="font-semibold text-app-xl">{title}</h2>
@@ -81,7 +82,7 @@ function Lead({ title, sum, day }: { title: string; sum?: Sum; day?: string }) {
               <Failed n={sum.failed} />
             </span>
           ) : (
-            <span>{t("history.sum.fine")}</span>
+            whole && <span>{t("history.sum.fine")}</span>
           )}
           {sum.alone > 0 && <span title={t("history.aloneHint")}>{tn("history.alone", sum.alone)}</span>}
           <Cost of={sum} />
@@ -206,8 +207,8 @@ function Release({ release: r, today }: { release: HistoryRelease; today: string
         name={shortRepo(r.repo)}
         project={r.project}
         says={
-          <time dateTime={r.after_at} title={r.after_at && dayName(r.after_at.slice(0, 10), today)}>
-            {t("history.after", { name: r.after })}
+          <time dateTime={r.after_at} title={whenIs(r.after_at)}>
+            {r.after_at ? t("history.after.out", { name: r.after, when: whenOf(r.after_at, today) }) : t("history.after", { name: r.after })}
           </time>
         }
       />
@@ -279,7 +280,8 @@ export function HistoryPage({ data, frame }: { data: History; frame: FrameData }
   const today = todayOf(data);
   // What waits for a release goes by repository: a day pressed is gone to by the first that merged in it.
   const waited = day && data.releases?.flatMap((r) => r.rows).find((r) => [r, ...(r.pulls ?? [])].some((x) => x.day === day));
-  const narrowed = isNarrowed(address);
+  // While the answer to another filter comes, what is here is what the one before left.
+  const narrowed = isNarrowed(address) || !of;
 
   // It goes to what waits once it is here, and only once: neither what comes later nor what opens beside it moves the page.
   // Another day chosen is seen from its top, if that had gone by.
@@ -335,11 +337,13 @@ export function HistoryPage({ data, frame }: { data: History; frame: FrameData }
             ) : (
               <Nothing hint={t("history.emptyHint")}>{t("history.empty")}</Nothing>
             )
-          ) : !reached ? (
-            <Loading />
           ) : (
             shown.sections.map((s) =>
-              s.where === "new" ? <News key={s.where} rest={shown.sections.length > 1} section={s} since={since} today={today} /> : <Day key={s.where} section={s} today={today} />,
+              s.where === "new" ? (
+                <News key={s.where} rest={shown.sections.length > 1} section={s} since={since} today={today} whole={reached && !narrowed} />
+              ) : (
+                <Day key={s.where} section={s} today={today} />
+              ),
             )
           )}
           {!data.releases && more && <Older asks={false} bringing={bringing} load={() => loadOlder(data, address, project)} n={days.length} />}
@@ -350,13 +354,24 @@ export function HistoryPage({ data, frame }: { data: History; frame: FrameData }
   );
 }
 
+interface NewsProps {
+  section: Section;
+  since: number;
+  rest: boolean;
+  today: string;
+  // whole says all of it is here: until then it does not say how much it is.
+  whole: boolean;
+}
+
 // News is what ended since the user was last at the history.
-function News({ section, since, rest, today }: { section: Section; since: number; rest: boolean; today: string }) {
+function News({ section, since, rest, today, whole }: NewsProps) {
   const sum = useMemo(() => sumOf(section.rows), [section.rows]);
-  const says = sinceSays(since);
+  const says = { since: sinceSays(since) };
+  const none = whole && !section.rows.length;
+  const title = whole && sum.works ? t("history.new", { ...says, what: tn("history.works", sum.works) }) : t(none ? "history.new.none" : "history.new.things", says);
   return (
     <section data-chosen="" data-new="">
-      <Lead sum={sum} title={sum.works ? t("history.new", { what: tn("history.works", sum.works), since: says }) : t("history.new.none", { since: says })} />
+      <Lead sum={whole ? sum : undefined} title={title} whole={whole} />
       <Rows first section={section} today={today} />
       {since > 0 && rest && section.rows.length > 0 && <Seen />}
     </section>
@@ -372,12 +387,12 @@ interface ChosenProps {
 }
 
 // Chosen is the day the user chose, and those before it.
-function Chosen({ data, shown: { days, one, sections, reached }, day, today, narrowed }: ChosenProps) {
+function Chosen({ data, shown: { days, one, sections, reached, bringing }, day, today, narrowed }: ChosenProps) {
   const own = days.find((d) => d.day === day) ?? one;
   const recent = data.recent ?? [];
   const head = own ?? recent.find((d) => d.day === day);
   // A day before the last two weeks with nothing among those brought is asked for alone.
-  const here = reached && (head || !recent.length);
+  const here = !!own || (reached && (!!head || !recent.length));
   const rows: HistoryRow[] = own?.rows ?? [];
   const sum = { ...sumOf(rows), ...(!narrowed && head && { cost_usd: head.cost_usd, unpriced: head.unpriced ?? 0 }) };
   return (
@@ -395,12 +410,16 @@ function Chosen({ data, shown: { days, one, sections, reached }, day, today, nar
         {t("history.back")}
       </button>
       <section data-chosen="" data-day={day}>
-        <Lead day={day} sum={sum} title={dayName(day, today)} />
+        <Lead day={day} sum={sum} title={dayName(day, today)} whole={!narrowed} />
         {here && <Rows first section={{ where: day, rows }} today={today} />}
         {here && !rows.length && <None says={t(narrowed ? "history.noneDayFilter" : "history.noneDay")} />}
-        {!here && <Loading />}
+        {!here && bringing !== "failed" && <Loading />}
       </section>
-      {reached && sections.filter((s) => s.where < day).map((s) => <Day key={s.where} section={s} today={today} />)}
+      {sections
+        .filter((s) => s.where < day)
+        .map((s) => (
+          <Day key={s.where} section={s} today={today} />
+        ))}
     </>
   );
 }

@@ -369,25 +369,23 @@ export function WorkPanel({
       ) : (
         <div className={cn("flex min-h-0 flex-1", now === "session" ? "flex-col" : "overflow-y-auto", full && now !== "session" && roomyBody)} data-work-body="" ref={body}>
           <div className={cn("min-w-0 px-5 pt-1.5 pb-2.5 phone:px-4", now === "session" ? "shrink-0 pb-0" : "flex-1", full && roomyText, rise)} key={id}>
-            <Head phone={phone} project={named} projects={frame.projects} title={place?.title} work={work} />
+            <Head beside={full && now !== "session"} phone={phone} project={named} projects={frame.projects} title={place?.title} work={work} />
             {tabs.length > 1 && (
-              <div className="-mx-2.5 mt-4 mb-4.5 flex gap-0.5 overflow-x-auto [scrollbar-width:none]" ref={strip} role="tablist">
+              <div className="-mx-2.5 mt-4 mb-4.5 flex gap-0.5 overflow-x-auto phone:mt-3 phone:mb-3.5 [scrollbar-width:none]" ref={strip} role="tablist">
                 {tabs.map((x) => (
                   <button
                     aria-selected={x.tab === now}
-                    className={cn(
-                      "flex h-7 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-app-row px-2.5 text-app-md text-app-mut hover:bg-app-hov hover:text-app-fg aria-selected:bg-app-sel aria-selected:font-medium aria-selected:text-app-fg phone:h-9",
-                      focus,
-                      "focus-visible:-outline-offset-2",
-                    )}
+                    className={cn("group flex shrink-0 cursor-pointer items-center rounded-app-row phone:h-app-touch", focus, "focus-visible:-outline-offset-2")}
                     data-work-tab={x.tab}
                     key={x.tab}
                     onClick={() => turnTo(x.tab)}
                     role="tab"
                     type="button"
                   >
-                    {t(`detail.tab.${x.tab}`)}
-                    {!!x.n && <span className="font-normal text-app-mut text-app-sm tabular-nums">{x.n}</span>}
+                    <span className="flex h-7 items-center gap-1.5 whitespace-nowrap rounded-app-row px-2.5 text-app-md text-app-mut group-hover:bg-app-hov group-hover:text-app-fg group-aria-selected:bg-app-sel group-aria-selected:font-medium group-aria-selected:text-app-fg phone:h-9">
+                      {t(`detail.tab.${x.tab}`)}
+                      {!!x.n && <span className="font-normal text-app-mut text-app-sm tabular-nums">{x.n}</span>}
+                    </span>
                   </button>
                 ))}
               </div>
@@ -442,7 +440,7 @@ export function WorkPanel({
             </PageBoundary>
           )}
           {work && full && now !== "session" && (
-            <div className={roomySide}>
+            <div className={roomySide} data-beside="">
               <H3>{t("detail.data")}</H3>
               <Rail
                 project={named}
@@ -451,7 +449,7 @@ export function WorkPanel({
                 waits={waits && <WaitRail board={board} frame={frame} task={waits} />}
                 work={work}
               />
-              {work.task && <RoundsRail go={() => turnTo("rounds")} task={work.task} />}
+              {work.task && <RoundsRail go={tabs.some((x) => x.tab === "rounds") ? () => turnTo("rounds") : undefined} task={work.task} />}
             </div>
           )}
         </div>
@@ -504,10 +502,12 @@ interface HeadProps {
   project: string;
   projects: FrameData["projects"];
   phone: boolean;
+  // beside says the data go beside it where there is room.
+  beside: boolean;
 }
 
 // Head is the title, and under it what the data say of it where they are not beside.
-function Head({ work, title: named = "", project, projects, phone }: HeadProps) {
+function Head({ work, title: named = "", project, projects, phone, beside }: HeadProps) {
   const { task, pull } = work ?? {};
   const on = work && pullOf(work);
   const asks = task && isAsked({ task });
@@ -516,7 +516,7 @@ function Head({ work, title: named = "", project, projects, phone }: HeadProps) 
   return (
     <>
       <h2 className={headline}>{titled(unmarked(title), task?.issue)}</h2>
-      <div className="mt-2.5 flex items-center gap-3 @min-[860px]:[[data-wide]_&]:hidden">
+      <div className={cn("mt-2.5 flex items-center gap-3", beside && "@min-[860px]:hidden")} data-about="">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3.5 gap-y-1.5 text-app-md text-app-mut">
           {(on || project) && (
             <span className="flex min-w-0 max-w-full items-center gap-1.5">

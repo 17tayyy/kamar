@@ -28,7 +28,7 @@ import {
   type Sum,
 } from "./historyView";
 import { focus } from "./look";
-import { ProjectMark } from "./ProjectMark";
+import { Mark, ProjectMark } from "./ProjectMark";
 import { StateIcon } from "./StateIcon";
 
 // The rows of the history: the works by project, each with what it did, and in a quiet line what only happened.
@@ -111,14 +111,14 @@ function Facts({ r, dated }: { r: HistoryRow; dated?: string }) {
   const column = "flex shrink-0 justify-end whitespace-nowrap";
   return (
     <span className="ms-auto flex h-5 shrink-0 items-center gap-3.5 ps-2 text-app-mut text-app-sm tabular-nums" data-facts="">
-      <span className={cn(column, "w-17 @max-[1000px]:hidden")}>
+      <span className={cn(column, "w-17 @max-[960px]:hidden")}>
         {!!r.rounds && <span title={t("board.roundsHint")}>{r.rounds === 1 ? t("board.firstTime") : t("board.rounds", { n: r.rounds })}</span>}
       </span>
-      <span className={cn(column, "min-w-20 @max-[900px]:hidden")}>
+      <span className={cn(column, "min-w-20 @max-[760px]:hidden")}>
         <Lines added={r.additions || 0} taken={r.deletions || 0} />
       </span>
       <span className={cn(column, "min-w-16.5 @max-[640px]:hidden")}>{!!r.worked && <span title={t("board.took")}>{took(r.worked)}</span>}</span>
-      <span className={cn(column, "min-w-16 @max-[900px]:hidden")} data-cost="">
+      <span className={cn(column, "min-w-13 @max-[760px]:hidden")} data-cost="">
         {r.cost_usd !== undefined && <span title={t("history.cost")}>{usd(r.cost_usd)}</span>}
       </span>
       <span className={cn(column, "min-w-13 @max-[640px]:hidden")}>{r.issue ? <Ref card={r} plain /> : pullOf(r)}</span>
@@ -167,24 +167,24 @@ export function Row({ row: r, two, dated, inside }: RowProps) {
   // Why something did not work out always has its line.
   const tall = two || r.kind === "failed";
   const looks = cn(line, tall ? "py-2.5" : "h-10 items-center phone:h-auto", "phone:min-h-app-touch", inside && "ps-9.5 phone:ps-9.5");
+  const says = titleOf(r);
+  // A word too long for a line breaks before its end.
+  const end = Math.max(says.lastIndexOf(" ") + 1, says.length - 12);
   const title = (
     // What is only said aloud stays in it, or the page would go sideways as far as an uncut title goes.
-    <span className={cn("relative min-w-0 font-medium", tall || phone ? "line-clamp-2 wrap-anywhere phone:line-clamp-3" : "max-w-full truncate")} data-title="" title={titleOf(r)}>
-      {titleOf(r)}
-      {/* The space before each keeps it on the line of the last word. */}
-      {robots && (
-        <>
-          {"\u00a0"}
-          <ChevronRight className={cn("inline size-3.5 align-[-2px] text-app-mut", open && "rotate-90")} />
-        </>
-      )}
-      {r.alone && (
-        <span className="text-app-mut" title={t("history.aloneHint")}>
-          {"\u00a0"}
-          <Bot aria-hidden="true" className="inline size-3.5 align-[-2px]" />
-          <span className="sr-only">{t("history.aloneHint")}</span>
-        </span>
-      )}
+    <span className={cn("relative min-w-0 font-medium", tall || phone ? "line-clamp-2 wrap-anywhere phone:line-clamp-3" : "max-w-full truncate")} data-title="" title={says}>
+      {says.slice(0, end)}
+      {/* What goes after the last word stays on its line, and never on one of its own. */}
+      <span className="whitespace-nowrap">
+        {says.slice(end)}
+        {robots && <ChevronRight className={cn("ms-1 inline size-3.5 align-[-2px] text-app-mut", open && "rotate-90")} />}
+        {r.alone && (
+          <span className="text-app-mut" title={t("history.aloneHint")}>
+            <Bot aria-hidden="true" className="ms-1 inline size-3.5 align-[-2px]" />
+            <span className="sr-only">{t("history.aloneHint")}</span>
+          </span>
+        )}
+      </span>
     </span>
   );
   const shown = (
@@ -246,7 +246,8 @@ function Event({ row: r, inside, dated }: { row: HistoryRow; inside?: boolean; d
         <span className={r.type === "release" ? "font-medium text-app-fg2" : undefined}>{title}</span>
         {sub && <span className="phone:hidden"> · {sub}</span>}
       </span>
-      <span className="ms-auto shrink-0 ps-2 text-app-sm tabular-nums">
+      <span className="ms-auto flex shrink-0 items-center gap-2 ps-2 text-app-sm tabular-nums">
+        <Mark name={r.project} />
         <When dated={dated} r={r} />
       </span>
     </a>
@@ -262,12 +263,16 @@ function Events({ where, type, rows, dated }: { where: string; type: "brain" | "
   const open = unfolded.includes(fold) || opensIn(rows, work);
   const { icon: Icon } = eventOf(rows[0]);
   const changes = rows.reduce((n, r) => n + (r.changes || 0), 0);
+  const projects = [...new Set(rows.map((r) => r.project))];
   const says = [t(`history.${type}.times`, { n: rows.length }), type === "brain" && changes > 0 && tn("history.brain.sub", changes)].filter(Boolean).join(" · ");
   return (
     <>
-      <button aria-expanded={open} className={cn(quiet, "cursor-pointer")} data-fold={fold} onClick={() => unfold(fold)} type="button">
+      <button aria-expanded={open} className={cn(quiet, "cursor-pointer phone:py-2")} data-fold={fold} onClick={() => unfold(fold)} type="button">
         <Icon aria-hidden="true" />
-        <span className="min-w-0 truncate">{says}</span>
+        <span className="min-w-0 truncate phone:whitespace-normal">{says}</span>
+        {projects.map((name) => (
+          <Mark key={name} name={name} />
+        ))}
         <ChevronRight className={cn(open && "rotate-90")} />
       </button>
       {open && rows.map((r) => <Event dated={dated} inside key={r.key} row={r} />)}

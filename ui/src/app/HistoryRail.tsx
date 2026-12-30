@@ -46,17 +46,17 @@ function useHeads({ data, project }: DaysProps, from: string, to: string, always
 
 function DayCell({ day, head, most, chosen, today, tall }: { day: string; head?: HistoryHead; most: number; chosen: string; today: string; tall?: boolean }) {
   const { filter } = filterOf(useAddress());
-  const works = head?.works ?? 0;
+  const { works = 0, failed = 0 } = head ?? {};
   const future = day > today;
-  const says = { day: dayName(day, today), n: works, failed: head?.failed ?? 0 };
-  const label = !works ? says.day : t(says.failed ? "history.bar.failed" : "history.bar", says);
+  const says = [works > failed && tn("history.bar", works - failed), failed > 0 && tn("history.failed", failed)].filter(Boolean).join(", ");
+  const label = [dayName(day, today), says].filter(Boolean).join(": ");
   return (
     <button
       aria-label={label}
       aria-pressed={day === chosen}
       className={cn(
         "relative grid cursor-pointer place-items-center rounded-app-badge tabular-nums disabled:cursor-default",
-        tall ? "h-9.5 rounded-app-row text-app" : "h-7.5 text-app-sm phone:h-app-touch phone:text-app",
+        tall ? "h-9.5 rounded-app-row text-app phone:h-app-touch" : "h-7.5 text-app-sm phone:h-app-touch phone:text-app",
         future ? "text-app-mut opacity-60" : cn(shades[shadeOf(works, most)], "hover:shadow-[0_0_0_1.5px_var(--app-mut)]"),
         "aria-pressed:shadow-[0_0_0_2px_var(--app-bg),0_0_0_3.5px_var(--app-fg)]",
         focus,
@@ -71,7 +71,7 @@ function DayCell({ day, head, most, chosen, today, tall }: { day: string; head?:
       type="button"
     >
       {Number(day.slice(8))}
-      {!!head?.failed && <i aria-hidden="true" className="absolute end-0.75 top-0.75 size-1.5 rounded-full bg-app-chart-red ring-[1.5px] ring-app-bg" />}
+      {failed > 0 && <i aria-hidden="true" className="absolute end-0.75 top-0.75 size-1.5 rounded-full bg-app-chart-red ring-[1.5px] ring-app-bg" />}
     </button>
   );
 }
@@ -120,32 +120,40 @@ function Month(props: DaysProps) {
 }
 
 // Days are the last ones, or those around the one chosen, where the page has no room for the month: it takes their place
-// when asked for.
+// when asked for, and gives it back to the same button.
 export function Days({ className, button, ...props }: DaysProps & { className?: string; button?: boolean }) {
   const { chosen, today } = props;
   const { month: whole } = useView();
   const last = chosen > daysAfter(today, -7) ? today : [daysAfter(chosen, 3), today].sort()[0];
   const { heads, most } = useHeads(props, daysAfter(last, -6), last);
-  if (whole)
-    return (
-      <div className={cn("px-3 pt-2 pb-1 not-phone:max-w-90", className)}>
-        <Month {...props} />
-      </div>
-    );
   return (
-    <div className={cn("flex items-end gap-2 px-3 pt-1 pb-1.5 not-phone:max-w-110 not-phone:pt-3", className)}>
-      <div aria-label={t("history.week")} className="grid flex-1 grid-cols-7 gap-1.25" role="group">
-        {range(daysAfter(last, -6), 7).map((d) => (
-          <span className="flex min-w-0 flex-col items-stretch gap-0.75 text-center" key={d}>
-            <span aria-hidden="true" className="text-app-mut text-app-sm">
-              {letter.format(dateOf(d))}
+    <div className={cn("flex gap-2 px-3", whole ? "items-start pt-2 pb-1 not-phone:max-w-99" : "items-end pt-1 pb-1.5 not-phone:max-w-110 not-phone:pt-3", className)}>
+      {whole ? (
+        <div className="min-w-0 flex-1">
+          <Month {...props} />
+        </div>
+      ) : (
+        <div aria-label={t("history.week")} className="grid flex-1 grid-cols-7 gap-1.25" role="group">
+          {range(daysAfter(last, -6), 7).map((d) => (
+            <span className="flex min-w-0 flex-col items-stretch gap-0.75 text-center" key={d}>
+              <span aria-hidden="true" className="text-app-mut text-app-sm">
+                {letter.format(dateOf(d))}
+              </span>
+              <DayCell chosen={chosen} day={d} head={heads.get(d)} most={most} tall today={today} />
             </span>
-            <DayCell chosen={chosen} day={d} head={heads.get(d)} most={most} tall today={today} />
-          </span>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
       {button && (
-        <button aria-label={t("history.month")} className={cn(iconButton, focus, "mb-1.25")} onClick={() => showMonth(true)} title={t("history.month")} type="button">
+        <button
+          aria-label={t("history.month")}
+          aria-pressed={whole}
+          className={cn(iconButton, focus, "aria-pressed:bg-app-sel aria-pressed:text-app-fg", whole ? "-mt-1" : "mb-1.25")}
+          data-month-button=""
+          onClick={() => showMonth(!whole)}
+          title={t(whole ? "history.month.less" : "history.month")}
+          type="button"
+        >
           <CalendarDays />
         </button>
       )}
@@ -153,13 +161,15 @@ export function Days({ className, button, ...props }: DaysProps & { className?: 
   );
 }
 
-// waitsFrom is since when something waits: today, yesterday or its date.
-export function waitsFrom(since: string, n: number, today: string) {
-  const at = new Date(since);
+// whenOf is the day of something in a sentence: today, yesterday or its date.
+export function whenOf(iso: string, today: string) {
+  const at = new Date(iso);
   const day = new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
-  const when = day >= daysAfter(today, -1) ? dayName(day > today ? today : day, today).toLowerCase() : t("history.waits.on", { day: short.format(dateOf(day)) });
-  return tn("history.waits", n, { when });
+  return day >= daysAfter(today, -1) ? dayName(day > today ? today : day, today).toLowerCase() : t("history.waits.on", { day: short.format(dateOf(day)) });
 }
+
+// waitsFrom is since when something waits.
+export const waitsFrom = (since: string, n: number, today: string) => tn("history.waits", n, { when: whenOf(since, today) });
 
 const entry = cn("-mx-2 flex w-[calc(100%+16px)] cursor-pointer items-start gap-2.5 rounded-app-row px-2 py-1.5 text-start text-app-md hover:bg-app-hov", focus);
 

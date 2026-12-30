@@ -1,8 +1,8 @@
 // The words of the history of the new app.
 
 export const en = {
-  "history.bar": "{day}: {n} finished",
-  "history.bar.failed": "{day}: {n} finished, {failed} did not work out",
+  "history.bar": "{n} finished",
+  "history.bar.one": "1 finished",
   "history.since.today": "today",
   "history.since.night": "since last night",
   "history.since.hour": "since {clock}",
@@ -13,6 +13,7 @@ export const en = {
   "history.clock.one": "{hour}",
   "history.new": "{what} {since}",
   "history.new.none": "Nothing new {since}",
+  "history.new.things": "What is new {since}",
   "history.seen": "You had seen it up to here",
   "history.back": "Back to the latest",
   "history.sum.to_release": "{n} to release",
@@ -37,6 +38,7 @@ export const en = {
   "history.brain.times": "The brain put its notes in order {n} times",
   "history.flaky.times": "{n} checks failed and passed when run again",
   "history.after": "after {name}",
+  "history.after.out": "after {name}, out {when}",
   "history.after.short": "after {name}",
   "history.waits": "waiting since {when}",
   "history.waits.one": "waiting since {when}",
@@ -45,6 +47,7 @@ export const en = {
   "history.calendar": "The days of the month",
   "history.week": "The last days",
   "history.month": "See the month",
+  "history.month.less": "See the last days",
   "history.month.before": "The month before",
   "history.month.after": "The month after",
   "history.filters": "What to show",
@@ -115,8 +118,8 @@ export const en = {
 };
 
 export const es: typeof en = {
-  "history.bar": "{day}: {n} terminados",
-  "history.bar.failed": "{day}: {n} terminados, {failed} no han salido",
+  "history.bar": "{n} terminados",
+  "history.bar.one": "1 terminado",
   "history.since.today": "hoy",
   "history.since.night": "desde anoche",
   "history.since.hour": "desde {clock}",
@@ -127,6 +130,7 @@ export const es: typeof en = {
   "history.clock.one": "la {hour}",
   "history.new": "{what} {since}",
   "history.new.none": "Nada nuevo {since}",
+  "history.new.things": "Lo nuevo {since}",
   "history.seen": "Hasta aquí lo habías visto",
   "history.back": "Volver a lo último",
   "history.sum.to_release": "{n} por publicar",
@@ -151,6 +155,7 @@ export const es: typeof en = {
   "history.brain.times": "El cerebro ordenó sus notas {n} veces",
   "history.flaky.times": "{n} pruebas fallaron y pasaron al repetirlas",
   "history.after": "después de {name}",
+  "history.after.out": "después de {name}, que salió {when}",
   "history.after.short": "tras {name}",
   "history.waits": "esperan desde {when}",
   "history.waits.one": "espera desde {when}",
@@ -159,6 +164,7 @@ export const es: typeof en = {
   "history.calendar": "Los días del mes",
   "history.week": "Los últimos días",
   "history.month": "Ver el mes",
+  "history.month.less": "Ver los últimos días",
   "history.month.before": "El mes anterior",
   "history.month.after": "El mes siguiente",
   "history.filters": "Qué enseñar",

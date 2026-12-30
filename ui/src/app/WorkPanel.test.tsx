@@ -331,6 +331,39 @@ test("F gives it the whole page and Escape closes it, and on a phone it takes al
   expect(panel()?.dataset.wide).toBeUndefined();
 });
 
+test("with the whole page, the line of what it is of leaves only where its data go beside it", async () => {
+  await open("/board?work=r1&from=/pulls");
+  expect(panel()?.dataset.wide).toBe("true");
+  // It leaves by how wide the panel is, which only its classes say here.
+  const about = () => [$("[data-about]")!.textContent!.includes("shop"), $("[data-about]")!.className.includes(":hidden"), $("[data-beside]") !== null];
+  expect(about()).toEqual([true, true, true]);
+  await click($('[data-work-tab="session"]'));
+  expect(about()).toEqual([true, false, false]);
+  await click($('[data-work-tab="summary"]'));
+  expect(about()).toEqual([true, true, true]);
+});
+
+test("a round beside a work is pressed only once there is something of the rounds to open", async () => {
+  const bare = { number: 1, turns: 0 };
+  answers["/work/r1"] = { ...works.r1, task: { ...works.r1.task, rounds: [bare] } };
+  await open("/board?work=r1&from=/pulls");
+  expect([tabs().includes("rounds"), $("[data-rounds]")?.textContent]).toEqual([false, expect.stringContaining("Round 1")]);
+  expect($("[data-rounds] button")).toBeNull();
+  answers["/work/r1"] = {
+    ...works.r1,
+    task: {
+      ...works.r1.task,
+      rounds: [
+        { ...round, number: 1 },
+        { ...bare, number: 2 },
+      ],
+    },
+  };
+  await open("/board?work=r1&from=/pulls");
+  await click($("[data-rounds] button"));
+  expect($('[data-work-tab="rounds"]')?.getAttribute("aria-selected")).toBe("true");
+});
+
 test("the open tab comes into sight where they do not all fit", async () => {
   const at = { left: 0, width: 0 };
   const rects = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {

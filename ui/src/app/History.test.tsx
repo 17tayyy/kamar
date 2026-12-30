@@ -182,6 +182,7 @@ beforeEach(() => {
     }
     asked.push(path);
     const answer = answers[path] ?? (path.startsWith("/history") ? undefined : answers[path.split("?")[0]]);
+    if (answer instanceof Error) return Response.json({ error: answer.message }, { status: 500 });
     if (path.startsWith("/work/") && !answer) return Response.json({ error: "no such task" }, { status: 404 });
     return answer ? Response.json(answer) : new Promise(() => {});
   });
@@ -289,6 +290,8 @@ test("the page is drawn from one request, with what ended today by project and t
   expect(rowOf("task:t2")!.querySelector("[data-cost]")?.textContent).toBe("");
   expect(rowOf("release:acme/shop@v5.2")!.textContent).toContain("shop v5.2 released · 2 changes in production");
   expect(rowOf("guard:7")!.textContent).toContain("Guard: The CI");
+  // Out of the projects, what happened has the mark of its own. The brain is of all of them.
+  expect(["guard:7", "release:acme/shop@v5.2", "brain:2026-12-21T12:00:00Z"].map((k) => rowOf(k)!.querySelector(".sr-only")?.textContent)).toEqual(["shop", "shop", undefined]);
 });
 
 test("each work says what it did, and one that did not work out why and whether it was done again", async () => {
@@ -350,6 +353,38 @@ test("the page opens on what ended since the user was last there", async () => {
   expect([figures(), $("[data-seen]"), days()]).toEqual([[], null, [dayAgo(0), dayAgo(1)]]);
 });
 
+test("what is new with no work among it is not said to be nothing", async () => {
+  const [version, guard] = yesterday().map((r) => ({ ...r, at: dayAgo(0) + "T12:00:00Z" }));
+  for (const [rowsNew, title] of [
+    [[version, guard], /^What is new since (yesterday at|last night)/],
+    [[today()[5], today()[6]], /^What is new since (yesterday at|last night)/],
+    [[work("t9", 0, { kind: "cancelled", state: "cancelled" })], /^What is new since (yesterday at|last night)/],
+    [[], /^Nothing new since (yesterday at|last night)/],
+  ] as const) {
+    answers["/history"] = { ...first(), days: [day(0, [...rowsNew], { works: 0 }), day(1, yesterday(), { works: 1 })], next: undefined };
+    await seen(dayAgo(1) + "T15:00:00Z");
+    expect($("[data-new] h2")?.textContent).toMatch(title);
+    expect([rows("[data-new]").length, figures()]).toEqual([rowsNew.length, []]);
+  }
+});
+
+test("what is new to who was away for long is there while the rest of it comes, or cannot, with no number yet", async () => {
+  const more = `/history?before=${dayAgo(1)}`;
+  delete answers[more];
+  await seen(dayAgo(40) + "T15:00:00Z");
+  expect(listAsked()).toEqual(["/history", more]);
+  expect([$("[data-new] h2")?.textContent, figures()]).toEqual(["What is new in the last week", []]);
+  expect(rows("[data-new]")).toEqual(expect.arrayContaining(["task:t1", "task:t5"]));
+  answers[more] = new Error("kamar is restarting");
+  await seen(dayAgo(40) + "T15:00:00Z");
+  await settle(40);
+  expect(rows("[data-new]")).toEqual(expect.arrayContaining(["task:t1", "task:t5"]));
+  expect([$("[data-older]")?.textContent, $('[data-history] [role="status"]')]).toEqual(["Could not bring the ones before. Try again", null]);
+  // The same with a day chosen that is here, while that of what is open is not.
+  await open(`/tasks?day=${dayAgo(1)}&on=${dayAgo(9)}`);
+  expect(rows("[data-chosen]")).toContain("task:t5");
+});
+
 test("what is new to who was away for long is that of a week, and the days it takes are brought", async () => {
   await seen(dayAgo(40) + "T15:00:00Z");
   await settle(40);
@@ -402,6 +437,14 @@ test("a day pressed in the calendar is chosen, with what it adds up to and its l
   expect(figures()).toEqual(["1 in production", "Nothing failed"]);
   expect(days()).toEqual([dayAgo(1)]);
   expect(rows("[data-chosen]")).toEqual(["release:acme/shop@v5.2", "task:t5", "brain:2026-12-21T12:00:00Z", "guard:7"]);
+  // What a filter, some words or a repository leave of the day does not say that nothing else failed.
+  for (const search of ["filter=production", "q=cart", "repo=acme%2Fshop"]) {
+    answers["/history?" + search] = { recent: recent(), counts, days: [day(0, [today()[0]]), day(1, [work("t5", 1)])] };
+    await open(`/tasks?${search}&day=${dayAgo(0)}`);
+    expect(figures(), search).toEqual(["1 in production", "1 went in alone", "$1.50"]);
+  }
+  asked = [];
+  await open("/tasks?day=" + dayAgo(1));
   // One the days brought do not reach brings those there are until it.
   await click(cell(10));
   await settle(40);
@@ -415,7 +458,7 @@ test("a day pressed in the calendar is chosen, with what it adds up to and its l
 test("the calendar says how much ended each day and which had something that did not work out, and goes back a month", async () => {
   await open();
   expect($("[data-month] h3")?.textContent).toBe("December");
-  expect(cell(0)?.getAttribute("aria-label")).toBe("Today: 14 finished, 1 did not work out");
+  expect(cell(0)?.getAttribute("aria-label")).toBe("Today: 13 finished, 1 did not work out");
   expect(cell(1)?.getAttribute("aria-label")).toBe("Yesterday: 13 finished");
   // A day with nothing is not said to have 0, the one with the most is the darkest and one that has not come is not pressed.
   expect(cell(8)?.getAttribute("aria-label")).toBe("Monday, December 14");
@@ -423,11 +466,18 @@ test("the calendar says how much ended each day and which had something that did
   expect((cell(-1) as HTMLButtonElement).disabled).toBe(true);
   const [before, after] = all("[data-month] button").slice(0, 2) as HTMLButtonElement[];
   expect([before.disabled, after.disabled]).toEqual([false, true]);
-  answers[calendar("2026-10-26", "2026-12-06")] = { first: "2026-11-05", days: [{ day: "2026-11-09", works: 3, alone: 0, failed: 0 }] };
+  answers[calendar("2026-10-26", "2026-12-06")] = {
+    first: "2026-11-05",
+    days: [
+      { day: "2026-11-09", works: 3, alone: 0, failed: 0 },
+      { day: "2026-11-10", works: 2, alone: 0, failed: 2 },
+    ],
+  };
   await click(before);
   await settle(20);
   expect($("[data-month] h3")?.textContent).toBe("November");
   expect($('[data-rail] [data-day-cell="2026-11-09"]')?.getAttribute("aria-label")).toBe("Monday, November 9: 3 finished");
+  expect($('[data-rail] [data-day-cell="2026-11-10"]')?.getAttribute("aria-label")).toBe("Tuesday, November 10: 2 did not work out");
   // Before the first that ended there is nothing to go to.
   expect((all("[data-month] button")[0] as HTMLButtonElement).disabled).toBe(true);
   await click(all("[data-month] button")[1]);
@@ -559,6 +609,19 @@ test("on a phone the last days are over the list, and the month takes their plac
   expect(at()).toBe("/tasks?day=" + dayAgo(1));
   await click($("[data-month-button]"));
   expect(cells()).toHaveLength(7);
+});
+
+test("on a computer with little room the month takes the place of the last days and gives it back, from the same button", async () => {
+  await open();
+  const cells = () => all("[data-history] [data-day-cell]").length;
+  const button = $("[data-history] [data-month-button]")!;
+  expect([cells(), button.getAttribute("aria-label"), button.getAttribute("aria-pressed")]).toEqual([7, "See the month", "false"]);
+  button.focus();
+  await click(button);
+  expect([cells(), $("[data-history] [data-month-button]") === button, button.getAttribute("aria-pressed")]).toEqual([35, true, "true"]);
+  expect(document.activeElement).toBe(button);
+  await click(button);
+  expect([cells(), button.getAttribute("aria-pressed"), document.activeElement === button]).toEqual([7, "false", true]);
 });
 
 test("what has no cost known says so, and never 0", async () => {
@@ -750,9 +813,8 @@ test("what waits for a release goes by repository, and what is left to do is mar
   await click($('[data-history-filter="to_release"]'));
   await settle(20);
   expect(listAsked()).toEqual(["/history", "/history?filter=to_release&by=repo"]);
-  expect(bands()).toEqual(["shopafter v5.2waiting since yesterday"]);
-  // When that version was is under the pointer.
-  expect($('[data-release="acme/shop"] time')?.title).toBe("Yesterday");
+  // When that version was is said there, where a phone has it too.
+  expect(bands()).toEqual(["shopafter v5.2, out yesterdaywaiting since yesterday"]);
   expect(rowOf("task:t2")).not.toBeNull();
   // A day pressed goes to what merged in it, and one with nothing says so.
   const went: (string | undefined)[] = [];
