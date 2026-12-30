@@ -125,6 +125,10 @@ func (w *Watcher) stopReviews(open []store.PullReview, repos []reviewedRepo, unn
 		if t, err := w.Store.Glance(o.Task); err == nil && slices.Contains(unnamed, t.Source) {
 			continue
 		}
+		if asked, err := w.Store.StopAsked(o.Task); err == nil && asked {
+			// It stops already, once its computer hears of it.
+			continue
+		}
 		if _, err := w.Store.Cancel(o.Task, store.Stop{By: store.StopByKamar, Name: store.PartPull, Reason: "the pull request is no longer one to review"}); err != nil && !errors.Is(err, store.ErrNotFound) {
 			errs = append(errs, err)
 			continue

@@ -541,8 +541,14 @@ func TestAReviewStopsOnceItsPullRequestIsClosed(t *testing.T) {
 	w := newReviewWorld(t)
 	w.pass(31 * time.Minute)
 	task := w.start()
+	said := 0
+	w.watcher.Say = func(s string) { said += strings.Count(s, "stops its review") }
 	w.pulls[0].state, w.pulls[0].updated = "closed", w.now
 	w.pass(time.Minute)
+	w.pass(time.Minute)
+	if said != 1 {
+		t.Errorf("kamar said %d times that it stops the review", said)
+	}
 	if asked, err := w.store.StopAsked(task.ID); err != nil || !asked {
 		t.Errorf("the review of a closed pull request goes on: %v", err)
 	}
