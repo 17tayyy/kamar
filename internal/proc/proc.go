@@ -30,11 +30,8 @@ func ClaudeEnv() []string {
 	return env
 }
 
-// ClaudeFolder is the folder of the configuration and login a Claude Code started with env runs with, as Fold gives
-// it: CLAUDE_CONFIG_DIR's, or Claude Code's own ~/.claude without it.
-func ClaudeFolder(env []string) string { return Fold(ClaudeConfigIn(env)) }
-
-// ClaudeConfigIn is the folder of Claude Code's configuration that a Claude Code run with env has.
+// ClaudeConfigIn is the folder of the configuration and login a Claude Code started with env runs with:
+// CLAUDE_CONFIG_DIR's, or Claude Code's own ~/.claude without it.
 func ClaudeConfigIn(env []string) string {
 	dir := ""
 	for _, kv := range env {
