@@ -228,7 +228,7 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 		return got, err
 	}
 	// #8, someone else's, made two choices nobody asked for, the first against a decision the brain keeps.
-	eight, err := json.Marshal(factory.Brief{SHA: "h8", Summary: "Shouts the greeting: HELLO instead of hello.", Why: "Nothing says why.",
+	eight, err := json.Marshal(factory.Brief{SHA: "h8", Summary: "Shouts the greeting: HELLO instead of hello.",
 		Changes: []factory.BriefChange{{Area: "greeting", What: "the greeting goes through tr to uppercase", Files: []string{"greet.sh"}}},
 		Decisions: []factory.BriefDecision{
 			{What: "The greeting is written in uppercase.", Instead: "lowercase, as now", Kind: factory.DecisionProduct, Files: []string{"greet.sh"}, Against: "greetings-stay-lowercase"},

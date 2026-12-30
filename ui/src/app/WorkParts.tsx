@@ -21,7 +21,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { closeMenu, openMenu } from "~/components/work/ContextMenu";
 import { Evidence } from "~/components/work/Evidence";
 import { sinceText } from "~/components/work/Findings";
@@ -759,6 +759,77 @@ function Publishing({ machine }: { machine?: string }) {
 const noRoom = (task: { why_code?: string }) => ["computerNoRoom", "serverNoRoom", "anyNoRoom"].includes(task.why_code || "");
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1) + ".";
 
+// unsaid is how a brief says that nobody explains its change, from when it could not leave the reason out.
+const unsaid =
+  /^(?:la descripción no (?:lo (?:dice|explica|aclara)|(?:da|dice|explica|aclara|indica) .*(?:motivo|razón|por ?qué))|(?:nada|nadie|no se) (?:dice|explica|aclara|indica) .*(?:motivo|razón|por ?qué)|(?:the (?:description|pull request)|nothing|nobody) (?:(?:does not|doesn't) (?:say|give|explain)|says|gives|explains) .*(?:why|reason))/i;
+
+// reasonOf is why a change was made, as its brief says it: nothing when all it says is that nobody explains it.
+function reasonOf(why = "") {
+  const said = why.split(/(?<=[.!?…])\s+(?=[\p{Lu}«"¿¡`])/u);
+  if (unsaid.test(said[0])) return "";
+  return said.filter((x) => !unsaid.test(x)).join(" ");
+}
+
+// sameTitle says whether the title over a work, which may come cut, is that of its issue.
+function sameTitle(over: string, issue: string) {
+  const [a, b] = [over, issue].map((x) => unmarked(x).toLowerCase().trim());
+  return a.includes(b) || (a.endsWith("…") && b.startsWith(a.slice(0, -1).trim()));
+}
+
+// Folded is a text the user may want, under a line that says what it is and unfolds it.
+function Folded({ text, children, ...rest }: { text: string } & ComponentProps<"button">) {
+  const [unfolded, setUnfolded] = useState(false);
+  return (
+    <>
+      <button {...rest} aria-expanded={unfolded} className={cn(quiet, "max-w-full")} onClick={() => setUnfolded(!unfolded)} type="button">
+        {children}
+        <ChevronRight aria-hidden="true" className={cn("size-3.5 shrink-0", unfolded && "rotate-90")} />
+      </button>
+      {unfolded && <Markdown className={cn(prose, "mt-1.5 border-app-line2 border-s-2 ps-3")} text={text} />}
+    </>
+  );
+}
+
+// CameFrom is the line of where a pull request comes from: its issue, which opens where it is, or else what was asked for, which
+// unfolds under it.
+function CameFrom({ work: { task, pull, from } }: { work: Work }) {
+  const asked = task && beyond(task);
+  if (!from && !asked) return null;
+  const title = from?.title && !sameTitle(task?.task ?? pull!.title, from.title) ? unmarked(from.title) : undefined;
+  const says = from ? (
+    <>
+      <span className="shrink-0">{t("detail.from")}</span>
+      <span className="flex shrink-0 [&_svg]:size-3.5">
+        <SourceMark kind={from.kind} />
+      </span>
+      <span className={cn("min-w-0 truncate", from.url && "underline decoration-app-line2 underline-offset-3")}>
+        {from.ref}
+        {title && ` · ${title}`}
+      </span>
+    </>
+  ) : (
+    t("detail.asked")
+  );
+  const at = from?.url ? { href: from.url, rel: "noreferrer", target: "_blank" } : from?.kind === "kamar" && !task ? link(workHere(issueWork("kamar", from.ref))) : undefined;
+  if (at)
+    return (
+      <a className={quiet} data-from={from!.ref} title={from!.title} {...at}>
+        {says}
+      </a>
+    );
+  if (!asked)
+    return (
+      <p className="mt-2 flex items-center gap-1.5 text-app-mut text-app-sm" data-from={from!.ref}>
+        {says}
+      </p>
+    );
+  return (
+    <Folded data-from={from?.ref ?? ""} text={asked}>
+      {says}
+    </Folded>
+  );
+}
+
 // Summary is what matters of a work where it stands.
 export function Summary({ work, deeds, card, behind, todo, go, choose, settled }: SummaryProps) {
   const { task, pull, decisions } = work;
@@ -767,7 +838,13 @@ export function Summary({ work, deeds, card, behind, todo, go, choose, settled }
   const asked = task && beyond(task);
   const short = !work.went_in && !!task && (["needs_human", "not_done", "failed", "cancelled"].includes(task.state) || (task.state === "done" && !!task.unopened));
   const ran = task && ["done", "needs_human", "not_done", "failed", "cancelled"].includes(task.state);
-  const says = pull?.brief?.summary || (!task && pull?.body) || (ran && !task.report && last(task, (r) => r.agent_said)?.agent_said);
+  const brief = pull?.brief?.summary;
+  const does = brief || (pull && work.does);
+  // What its agent said last is of its last round alone, so it is folded where something says what it does.
+  const said = (!brief && ran && !task.report && last(task, (r) => r.agent_said)?.agent_said) || "";
+  const folds = !!said && !!does && !short;
+  const says = folds ? "" : said || (!brief && !task && pull?.body);
+  const why = pull && (reasonOf(pull.brief?.why) || work.why);
   return (
     <>
       {(task?.state === "running" || task?.state === "stopping") && <Now card={card} toSession={() => go("session")} work={work} />}
@@ -783,8 +860,14 @@ export function Summary({ work, deeds, card, behind, todo, go, choose, settled }
           {t("short.tried")}
         </p>
       )}
-      {short && !pull?.brief?.summary && says && <H3>{t("short.said")}</H3>}
-      {says && <Markdown className={prose} text={says} />}
+      {(why || does) && (
+        <div data-tells="">
+          <Markdown className={prose} text={[why, does].filter(Boolean).join("\n\n")} />
+        </div>
+      )}
+      {pull && <CameFrom work={work} />}
+      {short && says && <H3>{t("short.said")}</H3>}
+      {says && <Markdown className={cn(prose, "[[data-from]~&]:mt-3 [[data-tells]~&]:mt-3")} text={says} />}
       {pull && <Facts go={go} work={work} />}
       {task?.report && (
         <>
@@ -805,6 +888,11 @@ export function Summary({ work, deeds, card, behind, todo, go, choose, settled }
       )}
       {work.notes && <Notes notes={work.notes} />}
       {pull && (pull.state === "open" || pull.state === "draft") && <Before pull={pull} />}
+      {folds && (
+        <div className="mt-4" data-said="">
+          <Folded text={said}>{t("short.said")}</Folded>
+        </div>
+      )}
       {!!behind?.length && (
         <>
           <H3>{t("detail.after")}</H3>

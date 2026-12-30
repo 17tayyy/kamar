@@ -333,7 +333,9 @@ func showPull(out io.Writer, p store.Pull, overlap []int, turn *watch.Waiting) {
 		fmt.Fprintf(out, "\nthe brief of the latest commit failed: %s; this one read %s\n", b.Error, short(b.SHA))
 	}
 	fmt.Fprintln(out, "\n"+b.Summary)
-	fmt.Fprintln(out, "\nwhy: "+b.Why)
+	if b.Why != "" {
+		fmt.Fprintln(out, "\nwhy: "+b.Why)
+	}
 	if b.Before != "" {
 		fmt.Fprintf(out, "\nsince the brief of %s: %s\n", short(b.Before), b.Since)
 	}

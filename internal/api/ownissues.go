@@ -20,6 +20,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/intake"
 	"github.com/17tayyy/kamar/internal/linear"
 	"github.com/17tayyy/kamar/internal/mcp"
@@ -847,12 +848,21 @@ func (s *Server) oneIssue(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, c)
 }
 
-func (s *Server) gitHubCard(ctx context.Context, ref string) (issueCard, error) {
+// gitHubIssue is an issue of a repository of kamar's on GitHub, with the client that reads more of it.
+type gitHubIssue struct {
+	of     config.Repo
+	repo   github.Repo
+	client github.Client
+	issue  github.Issue
+}
+
+// gitHubIssue reads an issue of GitHub by its reference.
+func (s *Server) gitHubIssue(ctx context.Context, ref string) (gitHubIssue, error) {
 	name, num, _ := strings.Cut(ref, "#")
 	n, err := strconv.Atoi(num)
 	g, ok := s.Sources["issue"].(*GitHubIssues)
 	if err != nil || !ok {
-		return issueCard{}, errors.New("an issue on GitHub is owner/name#123, and kamar needs GitHub connected to read it")
+		return gitHubIssue{}, errors.New("an issue on GitHub is owner/name#123, and kamar needs GitHub connected to read it")
 	}
 	for _, rp := range s.Config.Get().Repos {
 		gr, c, err := g.Access(ctx, rp.Source)
@@ -860,23 +870,29 @@ func (s *Server) gitHubCard(ctx context.Context, ref string) (issueCard, error) 
 			continue
 		}
 		i, err := c.Issue(ctx, gr, n)
-		if err != nil {
-			return issueCard{}, err
-		}
-		out := issueCard{issueView: issueView{Kind: kindGitHub, Ref: fmt.Sprintf("%s#%d", gr, i.Number), Title: i.Title, Body: i.Body, State: i.State, URL: i.URL, Where: gr.String(),
-			Project: rp.InProject(), Creator: i.Author, Assignee: strings.Join(i.Assignees, ", "), Labels: i.Labels, Updated: i.Updated, Repo: gr.String()}}
-		if i.Comments > 0 {
-			said, err := c.IssueComments(ctx, gr, n, 100)
-			if err != nil {
-				return out, err
-			}
-			for _, x := range said {
-				out.Comments = append(out.Comments, issueComment{x.Author, x.Body, x.At})
-			}
-		}
-		return out, nil
+		return gitHubIssue{of: rp, repo: gr, client: c, issue: i}, err
 	}
-	return issueCard{}, fmt.Errorf("%s is not one of kamar's repositories", name)
+	return gitHubIssue{}, fmt.Errorf("%s is not one of kamar's repositories", name)
+}
+
+func (s *Server) gitHubCard(ctx context.Context, ref string) (issueCard, error) {
+	on, err := s.gitHubIssue(ctx, ref)
+	if err != nil {
+		return issueCard{}, err
+	}
+	i, gr := on.issue, on.repo
+	out := issueCard{issueView: issueView{Kind: kindGitHub, Ref: fmt.Sprintf("%s#%d", gr, i.Number), Title: i.Title, Body: i.Body, State: i.State, URL: i.URL, Where: gr.String(),
+		Project: on.of.InProject(), Creator: i.Author, Assignee: strings.Join(i.Assignees, ", "), Labels: i.Labels, Updated: i.Updated, Repo: gr.String()}}
+	if i.Comments > 0 {
+		said, err := on.client.IssueComments(ctx, gr, i.Number, 100)
+		if err != nil {
+			return out, err
+		}
+		for _, x := range said {
+			out.Comments = append(out.Comments, issueComment{x.Author, x.Body, x.At})
+		}
+	}
+	return out, nil
 }
 
 // LinearText is the title and description of an issue of Linear that a repository of the project of kamar's called

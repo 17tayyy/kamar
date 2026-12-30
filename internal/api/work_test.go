@@ -1,10 +1,16 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -47,6 +53,9 @@ type workRead struct {
 			ID string `json:"id"`
 		} `json:"questions"`
 	} `json:"decisions"`
+	From *workFrom `json:"from"`
+	Why  string    `json:"why"`
+	Does string    `json:"does"`
 }
 
 func (k *kit) work(id string) workRead {
@@ -143,6 +152,140 @@ func TestAWorkWithNoPullRequestHasOnlyItsTask(t *testing.T) {
 	for _, id := range []string{"none", "acme/api/99"} {
 		if code, body := k.do("GET", "/api/work/"+id, ""); code != http.StatusNotFound {
 			t.Errorf("%s = %d %s", id, code, body)
+		}
+	}
+}
+
+// issuesOutside has kamar read issues of doubles of Linear and GitHub: ENG-1 and acme/api#4, and no other.
+func (k *kit) issuesOutside() {
+	k.t.Helper()
+	lin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if data, _ := io.ReadAll(r.Body); !strings.Contains(string(data), "ENG-1") {
+			fmt.Fprint(w, `{"errors":[{"message":"Entity not found: Issue"}]}`)
+			return
+		}
+		fmt.Fprint(w, `{"data":{"issue":{"identifier":"ENG-1","title":"The cart empties","url":"https://linear.example.com/ENG-1","team":{"key":"ENG"},"state":{"name":"Todo","type":"unstarted"}}}}`)
+	}))
+	k.t.Cleanup(lin.Close)
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/acme/api/issues/4" {
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprint(w, `{"number":4,"title":"The cart is slow","html_url":"https://github.example.com/acme/api/issues/4","state":"open"}`)
+	}))
+	k.t.Cleanup(hub.Close)
+	k.t.Cleanup(k.s.Settle)
+	k.s.Sources = map[string]Source{
+		"linear": LinearIssues{Config: k.s.Config, Key: func() (string, error) { return "lin", nil }, URL: lin.URL},
+		"issue": &GitHubIssues{Config: k.s.Config, Access: func(context.Context, string) (github.Repo, github.Client, error) {
+			return github.Repo{Owner: "acme", Name: "api"}, github.Client{Token: "t", API: hub.URL}, nil
+		}},
+	}
+}
+
+func TestAPullRequestOfATaskSaysItsIssueAndWhyItWasAsked(t *testing.T) {
+	k := setupBloom(t)
+	k.issuesOutside()
+	own := ask[issueCard](k, 200, "POST", "/api/issues", fields{"title": "The cart forgets", "project": "Bloom"}).Ref
+	why := "# The cart empties\n\n## Why\n\nWho reloads the page loses the cart, and `buys` nothing.\n\n## What to do\n\nKeep it."
+	number := 100
+	for name, c := range map[string]struct {
+		task store.Task
+		// at once is what it says before kamar reads the issue where it is.
+		atOnce, then *workFrom
+		why          string
+	}{
+		"of Linear": {store.Task{Issue: "ENG-1", Text: why}, &workFrom{Kind: "linear", Ref: "ENG-1"},
+			&workFrom{"linear", "ENG-1", "The cart empties", "https://linear.example.com/ENG-1"}, "Who reloads the page loses the cart, and buys nothing."},
+		"of GitHub": {store.Task{Issue: "acme/api#4", Text: "Make it fast"}, &workFrom{Kind: "github", Ref: "acme/api#4"},
+			&workFrom{"github", "acme/api#4", "The cart is slow", "https://github.example.com/acme/api/issues/4"}, ""},
+		"of kamar's own": {store.Task{OwnIssue: own, Text: "Remember it"}, &workFrom{Kind: "kamar", Ref: own, Title: "The cart forgets"},
+			&workFrom{Kind: "kamar", Ref: own, Title: "The cart forgets"}, ""},
+		"of one that is gone": {store.Task{Issue: "ENG-9", Text: "Tidy it"}, &workFrom{Kind: "linear", Ref: "ENG-9"}, &workFrom{Kind: "linear", Ref: "ENG-9"}, ""},
+		"of none":             {store.Task{Text: why}, nil, nil, "Who reloads the page loses the cart, and buys nothing."},
+	} {
+		c.task.Source, c.task.State = listSource, store.Done
+		made, err := k.s.Store.Add(c.task)
+		if err != nil {
+			t.Fatal(err)
+		}
+		number++
+		if err := k.s.Store.SetPR(made.ID, number, fmt.Sprintf("https://github.com/acme/api/pull/%d", number)); err != nil {
+			t.Fatal(err)
+		}
+		k.pull(number, made.ID, "abc")
+		if v := k.work(made.ID); !reflect.DeepEqual(v.From, c.atOnce) || v.Why != c.why {
+			t.Errorf("%s, at once: %+v, %q", name, v.From, v.Why)
+		}
+		k.s.Settle()
+		if v := k.work(made.ID); !reflect.DeepEqual(v.From, c.then) {
+			t.Errorf("%s, once it is read: %+v", name, v.From)
+		}
+	}
+}
+
+func TestAPullRequestOfATaskSaysWhatItDoesAsItWasAskedOrAsItsDescriptionOpens(t *testing.T) {
+	k := setupBloom(t)
+	const asked, body = "# The cart empties\n\n## What to do\n\n- Keep it with the user. For a month.\n- The page says so.", "The cart is now kept with its user.\n\n## Checks\n\ngo test"
+	number := 100
+	for name, c := range map[string]struct {
+		text, body string
+		state      store.State
+		does       string
+	}{
+		"as it was asked":             {asked, body, store.Done, "Keep it with the user. The page says so."},
+		"as it goes on again":         {asked, body, store.Running, "Keep it with the user. The page says so."},
+		"asked with no part for it":   {"The cart empties", body, store.Done, "The cart is now kept with its user."},
+		"one that did not work out":   {asked, body, store.NeedsHuman, "The cart is now kept with its user."},
+		"with nothing that says what": {"The cart empties", "", store.Done, ""},
+	} {
+		made, err := k.s.Store.Add(store.Task{Source: listSource, Text: c.text})
+		if err != nil {
+			t.Fatal(err)
+		}
+		k.exec("UPDATE tasks SET state = ? WHERE id = ?", c.state, made.ID)
+		number++
+		if err := k.s.Store.SetPR(made.ID, number, fmt.Sprintf("https://github.com/acme/api/pull/%d", number)); err != nil {
+			t.Fatal(err)
+		}
+		if err := k.s.Store.SavePull(store.Pull{Repo: "acme/api", TaskID: made.ID, Pull: github.Pull{Number: number, State: "open", Body: c.body}}); err != nil {
+			t.Fatal(err)
+		}
+		if v := k.work(made.ID); v.Does != c.does {
+			t.Errorf("%s: it does %q, not %q", name, v.Does, c.does)
+		}
+	}
+}
+
+func TestAnyoneElsesPullRequestSaysTheIssueItNamesOnceItIsKnownToBeOne(t *testing.T) {
+	k := setupBloom(t)
+	k.issuesOutside()
+	own := ask[issueCard](k, 200, "POST", "/api/issues", fields{"title": "The cart forgets", "project": "Bloom"}).Ref
+	number := 100
+	for name, c := range map[string]struct {
+		pull github.Pull
+		ref  string
+	}{
+		"in its branch":                 {github.Pull{Head: "eng-1-keep-the-cart"}, "ENG-1"},
+		"in its title":                  {github.Pull{Title: "Keep the cart (ENG-1)"}, "ENG-1"},
+		"one of kamar's own":            {github.Pull{Head: strings.ToLower(own) + "-cart"}, own},
+		"in what it closes":             {github.Pull{Body: "It keeps it.\n\nFixes #4"}, "acme/api#4"},
+		"after what is no issue":        {github.Pull{Title: "Read UTF-8", Body: "Closes acme/api#4"}, "acme/api#4"},
+		"only what is no issue":         {github.Pull{Title: "Read UTF-8"}, ""},
+		"in the example of a template":  {github.Pull{Body: "<!-- such as Closes #4 -->\nIt keeps it."}, ""},
+		"in what a bot tells of others": {github.Pull{Author: "updates[bot]", Body: "Fixes #4"}, ""},
+	} {
+		number++
+		c.pull.Number, c.pull.State = number, "open"
+		if err := k.s.Store.SavePull(store.Pull{Repo: "acme/api", Pull: c.pull}); err != nil {
+			t.Fatal(err)
+		}
+		id := fmt.Sprintf("acme/api/%d", number)
+		k.work(id)
+		k.s.Settle()
+		if from := k.work(id).From; c.ref == "" && from != nil || c.ref != "" && (from == nil || from.Ref != c.ref || from.Title == "") {
+			t.Errorf("%s: %+v", name, from)
 		}
 	}
 }
