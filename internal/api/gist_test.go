@@ -63,6 +63,21 @@ func TestACardSaysWhatAPullRequestOpensWith(t *testing.T) {
 	}
 }
 
+func TestWhyAWorkIsAskedIsWhatItsTextSaysOfIt(t *testing.T) {
+	var x texts
+	for text, want := range map[string]string{
+		"Retry\n\nThe queue is new.\n\n## Why\nA webhook that fails is **lost**.\n\n## What to do\nRetry.": "A webhook that fails is lost.",
+		"Reintentar\n\n## Qué pasa\n\n- los avisos se pierden\n- nadie lo sabe":                            "Los avisos se pierden. Nadie lo sabe.",
+		"Retry\n\nRetry three times.": "",
+		// Whole sentences, while there is room.
+		"Retry\n\n## Why\n" + strings.Repeat("It is lost for good. ", 30): strings.TrimSpace(strings.Repeat("It is lost for good. ", reasonMost/21)),
+	} {
+		if got := x.of(text, true).reason(); got != want {
+			t.Errorf("%q says %q, not %q", text, got, want)
+		}
+	}
+}
+
 func TestTheBoardSaysWhatEachIssueIsAbout(t *testing.T) {
 	k := setupLists(t)
 	k.issueSources(func(w http.ResponseWriter, _ *http.Request) {

@@ -44,6 +44,12 @@ func TestAPullShowsWhatChangedSinceItsBriefBefore(t *testing.T) {
 			t.Errorf("kamar pr lacks %q:\n%s", want, out.String())
 		}
 	}
+	b.Why = ""
+	p.Brief, _ = json.Marshal(b)
+	out.Reset()
+	if showPull(&out, p, nil, nil); strings.Contains(out.String(), "why:") {
+		t.Errorf("with a brief that gives no reason, kamar pr says:\n%s", out.String())
+	}
 	out.Reset()
 	listPull(&out, p, nil)
 	if !strings.Contains(out.String(), "since the brief of aaaaaaa: 1 new risk, 1 resolved") {

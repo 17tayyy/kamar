@@ -10,6 +10,9 @@ export interface Work {
   task?: TaskView;
   pull?: PullView;
   decisions?: PullQuestions;
+  // from is the issue its pull request comes from, and why why its task was asked, in the words of its text.
+  from?: { kind: IssueKind; ref: string; title?: string; url?: string };
+  why?: string;
   notes?: WorkNotes;
   doing?: Part;
   lines?: { additions: number; deletions: number };

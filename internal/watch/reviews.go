@@ -632,6 +632,29 @@ var (
 	linearRE = regexp.MustCompile(`\b[A-Z][A-Z0-9]{0,9}-[0-9]+\b`)
 )
 
+// hidden is what a description has out of sight, such as the "Closes #1" of an example in its template.
+var hidden = regexp.MustCompile(`(?s)<!--.*?-->`)
+
+// MayBeFor are the references of the issues somebody's pull request may be for, the likeliest first: those its branch or
+// its title name, as in Linear, and those its description links on GitHub. They only look like it: UTF-8 does too. A bot's
+// has none, as what it names is of the packages it updates.
+func MayBeFor(p store.Pull) []string {
+	if strings.HasSuffix(p.Pull.Author, "[bot]") {
+		return nil
+	}
+	refs := linearRE.FindAllString(strings.ToUpper(p.Pull.Head)+"\n"+p.Pull.Title, -1)
+	for _, m := range closesRE.FindAllStringSubmatch(hidden.ReplaceAllString(p.Pull.Body, ""), -1) {
+		refs = append(refs, cmp.Or(m[1], p.Repo)+"#"+m[2])
+	}
+	var out []string
+	for _, ref := range refs {
+		if !slices.Contains(out, ref) && len(out) < mostRefs {
+			out = append(out, ref)
+		}
+	}
+	return out
+}
+
 // mostRefs is how many issues a pull request seems to name kamar tries to read at most.
 const mostRefs = 8
 

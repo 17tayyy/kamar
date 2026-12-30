@@ -292,6 +292,22 @@ func (s *saying) gist(done bool, but map[string]bool) string {
 	return shorten(strings.TrimSpace(own), gistMost)
 }
 
+// reasonMost is how much a text says of why its work is asked: about two sentences.
+const reasonMost = 280
+
+// reason is why a text says its work is asked, in its own words and as whole sentences while there is room: empty when it
+// does not say.
+func (s *saying) reason() string {
+	var b strings.Builder
+	for i, x := range s.why {
+		if i > 0 && utf8.RuneCountInString(b.String()+x.text) > reasonMost {
+			break
+		}
+		b.WriteString(x.text + " ")
+	}
+	return shorten(strings.TrimSpace(b.String()), reasonMost)
+}
+
 // shorten cuts a text to most characters at the end of a word.
 func shorten(s string, most int) string {
 	r := []rune(s)

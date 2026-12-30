@@ -22,6 +22,9 @@ type workView struct {
 	Task      any            `json:"task,omitempty"`
 	Pull      any            `json:"pull,omitempty"`
 	Decisions *pullQuestions `json:"decisions,omitempty"`
+	// From is the issue its pull request comes from, and Why why its task was asked, in the words of its text.
+	From *workFrom `json:"from,omitempty"`
+	Why  string    `json:"why,omitempty"`
 	// Notes are those of the brain its agent was given and those it wrote; none for a pull request with no task.
 	Notes *workNotes `json:"notes,omitempty"`
 	// Doing is the last tool the agent of a running task used, as on the board.
@@ -174,6 +177,7 @@ func (s *Server) addPull(ctx context.Context, v *workView, p store.Pull) error {
 	row.Auto = ""
 	home := groupOf(row, nil)
 	v.Counts = home == groupYours || home == groupOthers && !p.Pull.Draft
+	s.comesFrom(v, p)
 	return nil
 }
 
