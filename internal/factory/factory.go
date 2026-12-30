@@ -628,7 +628,7 @@ func (r Report) Done() bool {
 var (
 	// workTools are Claude Code's default tools, which the agents in a task's worktree work with as a session does,
 	// and workAllowed those they use without asking: the file tools only in the run's folders, as agent.Spec.allowed
-	// makes them. kamar allows the rest when they ask, but for what agent.Spec.AllowRest keeps closed.
+	// makes them. Of the rest, kamar allows those agent.Spec.AllowRest opens.
 	workTools   = []string{agent.DefaultTools}
 	workAllowed = []string{"Read", "Edit", "Write", "Glob", "Grep", "Bash", "Agent", "Task", "Skill", "WebSearch", "WebFetch",
 		"ToolSearch", "TodoWrite", "BashOutput", "KillShell", "Monitor"}
@@ -2030,6 +2030,9 @@ func (f Factory) runLogged(ctx context.Context, t Task, id, name string, s agent
 		s.Worktrees = subtreesDir(w.Dir)
 		if err := os.MkdirAll(s.Worktrees, 0o700); err != nil {
 			return agent.Result{}, "", err
+		if s.Settings, err = agent.OnlyKnownTools(s.Settings); err != nil {
+			return agent.Result{}, "", err
+		}
 		}
 		defer f.tidySubtrees(context.WithoutCancel(ctx), t.Source, w)
 	}

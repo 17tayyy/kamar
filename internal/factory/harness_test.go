@@ -18,6 +18,10 @@ import (
 	"github.com/17tayyy/kamar/internal/reason"
 )
 
+// alwaysDenied is what no agent of a task may do, whatever kamar.yaml says, as Claude Code gets it: push, leave its
+// branch, and what takes something out of the computer or leaves work for when nobody is there.
+const alwaysDenied = "Bash(git push *),EnterWorktree,PublishPlugin,SavePlugin,ShareOnboardingGuide,RemoteTrigger,PushNotification,CronCreate,ScheduleWakeup"
+
 func TestATasksAgentWorksWithClaudeCodesDefaultToolsButPush(t *testing.T) {
 	fk := newFake(t)
 	f := fk.factory(t, false)
@@ -27,7 +31,7 @@ func TestATasksAgentWorksWithClaudeCodesDefaultToolsButPush(t *testing.T) {
 	}
 	args := argsOf(t, fk, "1")
 	for flagName, want := range map[string]string{
-		"--tools": "default", "--setting-sources": "user,project", "--disallowedTools": "Bash(git push *),EnterWorktree",
+		"--tools": "default", "--setting-sources": "user,project", "--disallowedTools": alwaysDenied,
 		"--permission-mode": "default", "--permission-prompt-tool": "stdio",
 	} {
 		if got := flag(args, flagName); got != want {
@@ -77,7 +81,10 @@ func TestTheHarnessOfATasksAgentsIsWhatKamarYamlSays(t *testing.T) {
 	if got := flag(args, "--setting-sources"); got != "project" {
 		t.Errorf("--setting-sources = %q with the user's settings off", got)
 	}
-	if got := flag(args, "--disallowedTools"); got != "Bash(git push *),EnterWorktree,WebFetch" {
+	if got := flag(args, "--append-system-prompt"); got != "" {
+		t.Errorf("without the user's settings, it is told of their rules: %q", got)
+	}
+	if got := flag(args, "--disallowedTools"); got != alwaysDenied+",WebFetch" {
 		t.Errorf("--disallowedTools = %q", got)
 	}
 	if got := flag(args, "--allowedTools"); !strings.HasSuffix(got, workRules+",mcp__docs") {
@@ -218,11 +225,11 @@ func TestTheKeysOfTheUsersMCPServersAreHidden(t *testing.T) {
 }
 
 func TestAHarnessWithoutDenialsDeniesThePush(t *testing.T) {
-	if got := (config.Harness{}).Denials(); !slices.Equal(got, []string{"Bash(git push *)", "EnterWorktree"}) {
+	if got := (config.Harness{}).Denials(); !slices.Equal(got, strings.Split(alwaysDenied, ",")) {
 		t.Errorf("the default denials = %v", got)
 	}
 	// A list without the push adds to it: the push stays denied whatever the list says.
-	if got := (config.Harness{Denied: []string{"WebFetch"}}).Denials(); !slices.Equal(got, []string{"Bash(git push *)", "EnterWorktree", "WebFetch"}) {
+	if got := (config.Harness{Denied: []string{"WebFetch"}}).Denials(); !slices.Equal(got, strings.Split(alwaysDenied+",WebFetch", ",")) {
 		t.Errorf("the denials of a list without the push = %v", got)
 	}
 	if !(config.Harness{}).LoadsUserSettings() {
@@ -260,9 +267,9 @@ func TestTheTrialAndTheReviewerWorkWithTheHarnessOfTheTasksAgent(t *testing.T) {
 	}
 	evidence := "Edit(/" + EvidenceDir(f.Data, r.ID, 1) + "/**)"
 	for name, want := range map[string]struct{ denied, mode string }{
-		"task":     {"Bash(git push *),EnterWorktree,WebFetch", "default"},
-		"trial":    {"Bash(git push *),EnterWorktree,WebFetch", "default"},
-		"reviewer": {"Bash(git push *),EnterWorktree,WebFetch," + evidence, "default"},
+		"task":     {alwaysDenied + ",WebFetch", "default"},
+		"trial":    {alwaysDenied + ",WebFetch", "default"},
+		"reviewer": {alwaysDenied + ",WebFetch," + evidence, "default"},
 	} {
 		args := runs[name]
 		if args == nil {
@@ -274,6 +281,17 @@ func TestTheTrialAndTheReviewerWorkWithTheHarnessOfTheTasksAgent(t *testing.T) {
 			if got := flag(args, flagName); got != v {
 				t.Errorf("the %s: %s = %q, want %q", name, flagName, got, v)
 			}
+		}
+		// The user's CLAUDE.md and skills come with their settings: what they say of the user's sessions is not for it.
+		told := flag(args, "--append-system-prompt")
+		for _, want := range []string{"not in a session of the user's", "how to talk to them", "what to end a reply with", "what is pending, notes or ideas", "None of that is for you"} {
+			if !strings.Contains(told, want) {
+				t.Errorf("the %s is not told %q of the user's own rules: %q", name, want, told)
+			}
+		}
+		// A tool of a newer Claude Code's stays closed to it.
+		if hook := flag(args, "--settings"); !strings.Contains(hook, "kamar denies this tool") {
+			t.Errorf("the %s: nothing closes the tools kamar does not know: %s", name, hook)
 		}
 		allowed := flag(args, "--allowedTools")
 		if !strings.HasSuffix(allowed, workRules+",mcp__errors,mcp__docs") {
@@ -379,7 +397,7 @@ func TestTheReviewerOfAReportWorksInACopyWithTheHarnessOfTheTasksAgent(t *testin
 			t.Errorf("the reviewer: %s = %q, the task's agent: %q", name, got, want)
 		}
 	}
-	if got, want := flag(args, "--disallowedTools"), "Bash(git push *),EnterWorktree,WebFetch,Edit(/"+r.Worktree.Dir+"/**)"; got != want {
+	if got, want := flag(args, "--disallowedTools"), alwaysDenied+",WebFetch,Edit(/"+r.Worktree.Dir+"/**)"; got != want {
 		t.Errorf("the reviewer: --disallowedTools = %q, want %q", got, want)
 	}
 	dir := strings.TrimSpace(fk.get(t, "review-dir"))

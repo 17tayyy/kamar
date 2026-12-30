@@ -73,8 +73,8 @@ type Spec struct {
 	// Claude Code protects, such as .claude/skills. The run then asks kamar for each permission Claude Code would ask
 	// for, and kamar denies all but those and what AllowRest opens, as dontAsk would.
 	Writable []string
-	// AllowRest has kamar allow the uses Claude Code asks for of the tools that are in no list, instead of denying
-	// them: see allowsRest for those that stay closed. Without it, only what Allowed and Writable say goes ahead.
+	// AllowRest has kamar allow the uses Claude Code asks for of the tools it knows to do nothing out of the run, instead
+	// of denying them: see allowsRest. Without it, only what Allowed and Writable say goes ahead.
 	AllowRest bool
 	// Worktrees is a folder where the run's subagents have worktrees of their own, each as open to it as Dir.
 	Worktrees string

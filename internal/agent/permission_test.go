@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -137,23 +138,41 @@ func TestOnlyEditAndWriteInsideTheWritableFoldersAreAllowed(t *testing.T) {
 	}
 }
 
-// TestAllowRestOpensTheToolsInNoList has a run with AllowRest use a tool kamar has never heard of, while the denied ones,
-// those the rules settle, those of MCP servers and any file out of the worktree or in its hidden folders stay closed.
-func TestAllowRestOpensTheToolsInNoList(t *testing.T) {
+// askedByRule is canUse when a rule of the settings has Claude Code ask.
+func askedByRule(id, tool string, input any) string {
+	line, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": id, "request": map[string]any{"subtype": "can_use_tool",
+		"tool_name": tool, "input": input, "matched_ask_rule": map[string]any{"source": "userSettings", "tool_name": tool}}})
+	return string(line)
+}
+
+// TestAllowRestOpensOnlyTheToolsKamarKnows has a run with AllowRest use the tools kamar knows to stay in the run, while
+// one it has never heard of, those that take something out, the denied ones, those the rules settle, those of MCP servers
+// and any file out of the worktree or in its hidden folders stay closed.
+func TestAllowRestOpensOnlyTheToolsKamarKnows(t *testing.T) {
 	dir, outside := skillsTree(t)
-	s := Spec{Dir: dir, Writable: []string{".claude/skills"}, AllowRest: true, Denied: []string{"Bash(git push *)", "PushNotification"}}
+	s := Spec{Dir: dir, Writable: []string{".claude/skills"}, AllowRest: true, Denied: []string{"Bash(git push *)", "CronDelete"}}
 	in := func(p string) string { return filepath.Join(dir, p) }
 	for _, c := range []struct {
 		name, tool string
 		input      any
 		want       string
 	}{
-		{"a tool in no list", "BrandNewTool", map[string]any{"what": "x"}, "allow"},
-		{"a tool in no list on a file of the worktree", "BrandNewTool", map[string]any{"path": in("a/b.txt")}, "allow"},
-		{"a tool in no list on the worktree", "BrandNewTool", map[string]any{"path": dir}, "allow"},
+		{"a tool kamar does not know", "BrandNewTool", map[string]any{"what": "x"}, "deny"},
+		{"a workflow", "Workflow", map[string]any{"script": "x"}, "allow"},
+		{"a file of the worktree", "LSP", map[string]any{"filePath": in("a/b.go")}, "allow"},
+		{"the worktree", "LSP", map[string]any{"filePath": dir}, "allow"},
+		{"publishing a plugin", "PublishPlugin", map[string]any{"name": "x"}, "deny"},
+		{"saving a plugin", "SavePlugin", map[string]any{"name": "x"}, "deny"},
+		{"a remote agent", "RemoteTrigger", map[string]any{"action": "run"}, "deny"},
+		{"work for later", "CronCreate", map[string]any{"cron": "* * * * *"}, "deny"},
+		{"a wake-up", "ScheduleWakeup", map[string]any{"delaySeconds": 60}, "deny"},
+		{"a page a rule asks for", "WebFetch", map[string]any{"url": "https://example.com"}, "deny"},
+		{"a skill a rule asks for", "Skill", map[string]any{"skill": "x"}, "deny"},
+		{"a subagent a rule asks for", "Agent", map[string]any{"prompt": "x"}, "deny"},
 		{"a notebook", "NotebookEdit", map[string]any{"notebook_path": in("study.ipynb"), "new_source": "y"}, "allow"},
 		{"Write of a skill", "Write", map[string]any{"file_path": in(".claude/skills/new/SKILL.md"), "content": "y"}, "allow"},
-		{"a denied tool", "PushNotification", map[string]any{"message": "x"}, "deny"},
+		{"a denied tool", "CronDelete", map[string]any{"id": "x"}, "deny"},
+		{"a notification", "PushNotification", map[string]any{"message": "x"}, "deny"},
 		{"a question to the user", "AskUserQuestion", map[string]any{"questions": []any{}}, "deny"},
 		{"a host the sandbox does not allow", "SandboxNetworkAccess", map[string]any{"host": "example.com"}, "deny"},
 		{"an MCP server not given", "mcp__inbox__send", map[string]any{}, "deny"},
@@ -161,20 +180,72 @@ func TestAllowRestOpensTheToolsInNoList(t *testing.T) {
 		{"a notebook in .claude", "NotebookEdit", map[string]any{"notebook_path": in(".claude/x.ipynb")}, "deny"},
 		{"a notebook in .git", "NotebookEdit", map[string]any{"notebook_path": in(".git/x.ipynb")}, "deny"},
 		{"a notebook through a link out", "NotebookEdit", map[string]any{"notebook_path": in(".claude/skills/out/x.ipynb")}, "deny"},
-		{"a relative path", "BrandNewTool", map[string]any{"path": "a/b.txt"}, "deny"},
-		{"a path that is no string", "BrandNewTool", map[string]any{"filePath": 7}, "deny"},
+		{"a relative path", "LSP", map[string]any{"filePath": "a/b.go"}, "deny"},
+		{"a path that is no string", "LSP", map[string]any{"filePath": 7}, "deny"},
 		{"Write of the settings", "Write", map[string]any{"file_path": in(".claude/settings.json"), "content": "{}"}, "deny"},
 		{"Read out of the worktree", "Read", map[string]any{"file_path": filepath.Join(outside, "x")}, "deny"},
 		{"Bash on the settings", "Bash", map[string]any{"command": "echo {} > .claude/settings.json"}, "deny"},
 		{"a tool without a name", "", map[string]any{}, "deny"},
-		{"an input that is no object", "BrandNewTool", "x", "deny"},
+		{"an input that is no object", "Workflow", "x", "deny"},
 	} {
 		if got := behavior(t, s.answer([]byte(canUse("r-1", c.tool, c.input)))); got != c.want {
 			t.Errorf("%s: %s, want %s", c.name, got, c.want)
 		}
 	}
+	// A rule that wants a person's answer closes what would be open: nobody is there to give it.
+	for tool, input := range map[string]map[string]any{"Workflow": {"script": "x"}, "Write": {"file_path": in(".claude/skills/new/SKILL.md"), "content": "y"}} {
+		if got := behavior(t, s.answer([]byte(askedByRule("r-2", tool, input)))); got != "deny" {
+			t.Errorf("%s, which a rule asks for: %s, want deny", tool, got)
+		}
+	}
 	if a := (Spec{AllowRest: true}).args(); !slices.Contains(a, "--permission-prompt-tool") {
 		t.Errorf("a run with AllowRest does not ask kamar: %q", a)
+	}
+}
+
+// Claude Code does not ask for every tool that takes something out: the hook closes those kamar does not know, beside the
+// hooks the run had, and leaves those of MCP servers to the rules.
+func TestOnlyTheToolsKamarKnowsRun(t *testing.T) {
+	settings, err := OnlyKnownTools(`{"autoMemoryEnabled":false,"hooks":{"PreToolUse":[{"matcher":"Edit","hooks":[]}],"PostToolUse":[]}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		Memory *bool `json:"autoMemoryEnabled"`
+		Hooks  map[string][]struct {
+			Matcher string
+			Hooks   []struct{ Type, Command string }
+		}
+	}
+	if err := json.Unmarshal([]byte(settings), &s); err != nil {
+		t.Fatal(err)
+	}
+	pre := s.Hooks["PreToolUse"]
+	if _, post := s.Hooks["PostToolUse"]; s.Memory == nil || !post || len(pre) != 2 || pre[0].Matcher != "Edit" || len(pre[1].Hooks) != 1 {
+		t.Fatalf("the settings are now %s", settings)
+	}
+	// The matcher is a JavaScript expression that takes any name but these.
+	names, ok := strings.CutPrefix(pre[1].Matcher, "^(?!(?:")
+	names, closed := strings.CutSuffix(names, ")$|mcp__)")
+	known := strings.Split(names, "|")
+	if !ok || !closed {
+		t.Fatalf("the matcher is %q", pre[1].Matcher)
+	}
+	for _, tool := range []string{"Bash", "Read", "Edit", "Write", "Agent", "Skill", "WebFetch", "ToolSearch", "NotebookEdit", "StructuredOutput"} {
+		if !slices.Contains(known, tool) {
+			t.Errorf("%s is closed", tool)
+		}
+	}
+	for _, tool := range []string{"BrandNewTool", "PublishPlugin", "SavePlugin", "RemoteTrigger", "PushNotification", "CronCreate", "ScheduleWakeup"} {
+		if slices.Contains(known, tool) {
+			t.Errorf("%s is open", tool)
+		}
+	}
+	// Claude Code denies the use when the hook ends with 2, and tells the agent what it printed as its error.
+	out, err := exec.Command("sh", "-c", pre[1].Hooks[0].Command).CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 2 || !strings.Contains(string(out), "kamar denies this tool") {
+		t.Errorf("the hook ended with %v and said %q", err, out)
 	}
 }
 

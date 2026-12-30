@@ -186,7 +186,9 @@ agents:
   the logs and the reports, as secrets are.
 - `denied` takes Claude Code's permission rules. `Bash(git push *)` and `EnterWorktree` are always denied, as
   kamar pushes the branch itself and the work has to stay on it, and `.claude/` is closed to them but for its
-  skills.
+  skills. So are the tools that take something out of the computer or leave work for later: `PublishPlugin`,
+  `SavePlugin`, `ShareOnboardingGuide`, `RemoteTrigger`, `PushNotification`, `CronCreate` and `ScheduleWakeup`.
+- A tool that a newer Claude Code brings and kamar does not know stays closed until a version of kamar that does.
 - A subagent isolated in a worktree of its own (`isolation: worktree`) works as in a session. It starts from what
   the agent committed, and the agent brings back what it wants of it: kamar removes the worktree with the task's.
 - Each round of a task says the model, effort, tools and MCP servers of each agent, and the folder its settings of

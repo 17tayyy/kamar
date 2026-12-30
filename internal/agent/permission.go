@@ -3,6 +3,7 @@ package agent
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -14,7 +15,8 @@ import (
 func (s Spec) asks() bool { return (len(s.Writable) > 0 || s.AllowRest) && !s.Bypass }
 
 // answer is kamar's reply to a control request in line, or nil when the line is no request with an id to reply to.
-// A request for a tool's permission that kamar cannot read is denied.
+// A request for a tool's permission that kamar cannot read is denied, and so is one a rule has Claude Code ask for: the
+// rule wants a person's answer.
 func (s Spec) answer(line []byte) []byte {
 	var head struct {
 		Type string `json:"type"`
@@ -28,6 +30,8 @@ func (s Spec) answer(line []byte) []byte {
 			Subtype string          `json:"subtype"`
 			Tool    string          `json:"tool_name"`
 			Input   json.RawMessage `json:"input"`
+			// AskRule is the rule of the user's or of the repository's that has Claude Code ask, when one does.
+			AskRule any `json:"matched_ask_rule"`
 		} `json:"request"`
 	}
 	readable := json.Unmarshal(line, &req) == nil
@@ -35,7 +39,7 @@ func (s Spec) answer(line []byte) []byte {
 	switch {
 	case readable && req.Request.Subtype != "can_use_tool":
 		resp = map[string]any{"subtype": "error", "request_id": head.ID, "error": "kamar does not answer " + req.Request.Subtype}
-	case readable && (s.mayWrite(req.Request.Tool, req.Request.Input) || s.allowsRest(req.Request.Tool, req.Request.Input)):
+	case readable && req.Request.AskRule == nil && (s.mayWrite(req.Request.Tool, req.Request.Input) || s.allowsRest(req.Request.Tool, req.Request.Input)):
 		resp = map[string]any{"subtype": "success", "request_id": head.ID,
 			"response": map[string]any{"behavior": "allow", "updatedInput": req.Request.Input}}
 	default:
@@ -46,23 +50,48 @@ func (s Spec) answer(line []byte) []byte {
 	return out
 }
 
-// ruled are the tools whose uses Allowed settles, those of files by folder and those of a terminal whole: what Claude
-// Code still asks for of them is a file out of the run's folders or one it protects, such as .claude/settings.json.
-var ruled = []string{"Read", "Edit", "Write", "Glob", "Grep", "Bash", "PowerShell"}
+// opened are the tools AllowRest opens when Claude Code asks for them: all they do stays on this computer and ends with
+// the run. One that is not here, such as a new one of Claude Code's, stays closed until kamar knows what it does.
+var opened = []string{"NotebookEdit", "Workflow", "EnterPlanMode", "ExitPlanMode", "ExitWorktree", "LSP",
+	"TaskCreate", "TaskGet", "TaskList", "TaskOutput", "TaskStop", "TaskUpdate", "CronList", "CronDelete",
+	"ListAgents", "McpTaskCheck", "ReportFindings", "ListMcpResourcesTool", "ReadMcpResourceTool"}
+
+// settled are the tools kamar knows that Claude Code does not ask for, or whose uses the run's rules settle.
+var settled = []string{"Agent", "Task", "Bash", "BashOutput", "KillShell", "PowerShell", "Monitor", "Read", "Edit", "Write",
+	"Glob", "Grep", "Skill", "ToolSearch", "WebSearch", "WebFetch", "TodoWrite", "SendMessage", "WaitForMcpServers",
+	"AskUserQuestion", "StructuredOutput"}
+
+// OnlyKnownTools is the settings of a run with a hook that denies the tools of Claude Code's that kamar does not know:
+// with DefaultTools a new one comes by itself, and Claude Code does not ask for all those that take something out or
+// leave work behind. Those of MCP servers are not Claude Code's, and the run's rules settle them.
+func OnlyKnownTools(settings string) (string, error) {
+	var s map[string]any
+	if err := json.Unmarshal([]byte(settings), &s); err != nil {
+		return "", fmt.Errorf("the run's settings: %w", err)
+	}
+	hooks, _ := s["hooks"].(map[string]any)
+	if hooks == nil {
+		hooks = map[string]any{}
+	}
+	before, _ := hooks["PreToolUse"].([]any)
+	hooks["PreToolUse"] = append(before, map[string]any{
+		"matcher": "^(?!(?:" + strings.Join(slices.Concat(settled, opened), "|") + ")$|mcp__)",
+		"hooks": []any{map[string]any{"type": "command",
+			"command": "echo 'kamar denies this tool: it does not know what it does' >&2; exit 2"}}})
+	s["hooks"] = hooks
+	raw, err := json.Marshal(s)
+	return string(raw), err
+}
 
 // pathFields are the inputs in which Claude Code's tools name a file.
 var pathFields = []string{"file_path", "notebook_path", "filePath", "path"}
 
-// unanswered are what Claude Code asks for as a tool and nobody is there to settle: a question to the user, and the way
-// out to a host that the sandbox's settings, the repository's or the user's, do not allow.
-var unanswered = []string{"AskUserQuestion", "SandboxNetworkAccess"}
-
-// allowsRest says AllowRest opens the use of a tool that is in no list. The ruled tools stay closed, and so do the
-// denied ones, those of MCP servers, which only Allowed opens, and the unanswered. A use that names a file is allowed
-// only for one works takes.
+// allowsRest says AllowRest opens the use of a tool Claude Code asks for: one of opened that is not denied. Any other
+// stays closed: those Allowed settles, which it asks for only out of the run's folders or by a rule of the user's or of
+// the repository's, and those nobody is there to settle, as a question to the user or, by the name of
+// SandboxNetworkAccess, a host the sandbox does not allow. A use that names a file is allowed only for one works takes.
 func (s Spec) allowsRest(tool string, input json.RawMessage) bool {
-	if !s.AllowRest || tool == "" || strings.HasPrefix(tool, "mcp__") ||
-		slices.Contains(unanswered, tool) || slices.Contains(ruled, tool) || slices.Contains(s.Denied, tool) {
+	if !s.AllowRest || !slices.Contains(opened, tool) || slices.Contains(s.Denied, tool) {
 		return false
 	}
 	var in map[string]json.RawMessage

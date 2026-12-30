@@ -76,7 +76,11 @@ type Agents struct {
 // DefaultDenied are the uses of a tool the agents of a task may never make, whatever kamar.yaml adds to them: kamar
 // pushes the branch itself, and what an agent did in a worktree it moved to would be on another branch. Its subagents may
 // have worktrees of their own, as in a session.
-var DefaultDenied = []string{"Bash(git push *)", "EnterWorktree"}
+var DefaultDenied = append([]string{"Bash(git push *)", "EnterWorktree"}, Outward...)
+
+// Outward are the tools of Claude Code's that take something out of the computer, or leave work for when nobody is there:
+// a task reads text that others wrote, and could end up publishing.
+var Outward = []string{"PublishPlugin", "SavePlugin", "ShareOnboardingGuide", "RemoteTrigger", "PushNotification", "CronCreate", "ScheduleWakeup"}
 
 // Harness is what the agents of a task work with besides Claude Code's default tools.
 type Harness struct {

@@ -62,7 +62,7 @@ func agentOptions() []Option {
 				Es: Text{Label: "Esfuerzo " + txt.es, Says: says.esEffort, Default: def.Effort,
 					Desc: fmt.Sprintf("El esfuerzo, de bajo a máximo, con el que corre %s. Más esfuerzo gasta más plan en cada ejecución.", txt.esDoes)}})
 	}
-	denied := func(and string) string { return strings.Join(config.DefaultDenied, and) }
+	outward := strings.Join(config.Outward, ", ")
 	names := Takes{Kind: KindList, Max: config.MaxHarness}
 	return append(out,
 		Option{Key: "agents.harness.user_settings", Page: PageFactory, Advanced: true,
@@ -80,9 +80,9 @@ func agentOptions() []Option {
 		Option{Key: "agents.harness.denied", Page: PageFactory, Advanced: true,
 			Section: SectionAgents, Folded: true, Takes: names,
 			En: Text{Label: "Tools denied in the work", Default: "None",
-				Desc: "More uses of a tool the agents of a piece of work may never make, as Claude Code's permission rules write them and one per line, such as WebFetch. " + denied(" and ") + " are always denied, since kamar pushes the branch itself and the work has to stay on it, and .claude/ stays closed to them but for its skills; they have every other tool of Claude Code."},
+				Desc: "More uses of a tool the agents of a piece of work may never make, as Claude Code's permission rules write them and one per line, such as WebFetch. Bash(git push *) and EnterWorktree are always denied, since kamar pushes the branch itself and the work has to stay on it, and so are the tools that take something out or leave work for later (" + outward + ") and any new one of Claude Code's that kamar does not know yet. .claude/ stays closed to them but for its skills. They have the rest of Claude Code's default tools."},
 			Es: Text{Label: "Herramientas prohibidas en los trabajos", Default: "Ninguna",
-				Desc: "Más usos de una herramienta que los agentes de un trabajo nunca pueden hacer, como los escriben las reglas de permisos de Claude Code y uno por línea, como WebFetch. " + denied(" y ") + " están siempre prohibidos, porque kamar empuja la rama él mismo y el trabajo tiene que quedarse en ella, y .claude/ les queda cerrada salvo sus skills; tienen todas las demás herramientas de Claude Code."}})
+				Desc: "Más usos de una herramienta que los agentes de un trabajo nunca pueden hacer, como los escriben las reglas de permisos de Claude Code y uno por línea, como WebFetch. Bash(git push *) y EnterWorktree están siempre prohibidos, porque kamar empuja la rama él mismo y el trabajo tiene que quedarse en ella, y también las herramientas que sacan algo fuera o dejan trabajo para después (" + outward + ") y cualquier herramienta nueva de Claude Code que kamar aún no conozca. .claude/ les queda cerrada salvo sus skills. Tienen el resto de las herramientas por defecto de Claude Code."}})
 }
 
 func init() {
