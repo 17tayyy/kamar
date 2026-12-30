@@ -286,7 +286,8 @@ pointer, nil when the agent does not say it.
 | `MCPConfig` of `Spec`, the file `Factory.writeMCP` (`internal/factory/mcp.go`) writes | `MCP`, which each executor writes as its agent takes it |
 | `Settings` and `HookEvents` of `Spec`, which `workSpec` (`internal/factory/factory.go`) takes from the hook of the notes | `FileNotes` and `Trusted`, from which Claude Code's executor makes its settings |
 | `Writable`, `readOnly`, `System` and `Ephemeral` of `Spec`; `Binary`, `ConfigDir`, `Grace`, `Linger` and `Unread` of `Runner` | Nothing: they stay inside Claude Code's executor. That a writer changes `.claude/skills` and no more of `.claude/`, `skillsDir` (`internal/factory/factory.go`), comes from Claude Code protecting that folder. What another agent changes there is told to the reviewer, by `checkFiles` (`internal/factory/checks.go`), as today |
-| `SessionID`, `AppendSystem`, `Partial` and `Bypass` of `Spec` | Nothing: no run has set them since the conversations left |
+| `AppendSystem` of `Spec`, which `workSpec` (`internal/factory/factory.go`) and `reviewSpec` (`internal/factory/review.go`) set to `notASession` (`internal/factory/prompts.go`) when the run loads the user's settings | A field of `Step` for what the agent is told besides its prompt: without it, it takes the user's rules on their sessions for its own |
+| `SessionID`, `Partial` and `Bypass` of `Spec` | Nothing: no run has set them since the conversations left |
 | `Prompt`, `Dir`, `Dirs`, `Trusted`, `Log`, `Inbox`, `Schema`, `Model`, `Effort`, `MaxTurns` and `Env` of `Spec` | The same |
 
 What the factory asks of `Can`, and what it does without:

@@ -30,8 +30,10 @@ func (s Spec) answer(line []byte) []byte {
 			Subtype string          `json:"subtype"`
 			Tool    string          `json:"tool_name"`
 			Input   json.RawMessage `json:"input"`
-			// AskRule is the rule of the user's or of the repository's that has Claude Code ask, when one does.
-			AskRule any `json:"matched_ask_rule"`
+			// AskRule, or a Reason of "rule", says that a rule of the user's or of the repository's has Claude Code ask.
+			// It says one or the other by the tool: AskRule for WebFetch, Reason for the files.
+			AskRule any    `json:"matched_ask_rule"`
+			Reason  string `json:"decision_reason_type"`
 		} `json:"request"`
 	}
 	readable := json.Unmarshal(line, &req) == nil
@@ -39,7 +41,7 @@ func (s Spec) answer(line []byte) []byte {
 	switch {
 	case readable && req.Request.Subtype != "can_use_tool":
 		resp = map[string]any{"subtype": "error", "request_id": head.ID, "error": "kamar does not answer " + req.Request.Subtype}
-	case readable && req.Request.AskRule == nil && (s.mayWrite(req.Request.Tool, req.Request.Input) || s.allowsRest(req.Request.Tool, req.Request.Input)):
+	case readable && req.Request.AskRule == nil && req.Request.Reason != "rule" && (s.mayWrite(req.Request.Tool, req.Request.Input) || s.allowsRest(req.Request.Tool, req.Request.Input)):
 		resp = map[string]any{"subtype": "success", "request_id": head.ID,
 			"response": map[string]any{"behavior": "allow", "updatedInput": req.Request.Input}}
 	default:
@@ -63,7 +65,8 @@ var settled = []string{"Agent", "Task", "Bash", "BashOutput", "KillShell", "Powe
 
 // OnlyKnownTools is the settings of a run with a hook that denies the tools of Claude Code's that kamar does not know:
 // with DefaultTools a new one comes by itself, and Claude Code does not ask for all those that take something out or
-// leave work behind. Those of MCP servers are not Claude Code's, and the run's rules settle them.
+// leave work behind. Those of MCP servers are not Claude Code's, and the run's rules settle them. disableAllHooks in the
+// user's settings or in the repository's would turn off this hook and kamar's others, so the run's say otherwise.
 func OnlyKnownTools(settings string) (string, error) {
 	var s map[string]any
 	if err := json.Unmarshal([]byte(settings), &s); err != nil {
@@ -78,7 +81,7 @@ func OnlyKnownTools(settings string) (string, error) {
 		"matcher": "^(?!(?:" + strings.Join(slices.Concat(settled, opened), "|") + ")$|mcp__)",
 		"hooks": []any{map[string]any{"type": "command",
 			"command": "echo 'kamar denies this tool: it does not know what it does' >&2; exit 2"}}})
-	s["hooks"] = hooks
+	s["hooks"], s["disableAllHooks"] = hooks, false
 	raw, err := json.Marshal(s)
 	return string(raw), err
 }

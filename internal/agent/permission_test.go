@@ -138,10 +138,13 @@ func TestOnlyEditAndWriteInsideTheWritableFoldersAreAllowed(t *testing.T) {
 	}
 }
 
-// askedByRule is canUse when a rule of the settings has Claude Code ask.
-func askedByRule(id, tool string, input any) string {
-	line, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": id, "request": map[string]any{"subtype": "can_use_tool",
-		"tool_name": tool, "input": input, "matched_ask_rule": map[string]any{"source": "userSettings", "tool_name": tool}}})
+// askedBy is canUse with what else Claude Code says of why it asks.
+func askedBy(why map[string]any, tool string, input any) string {
+	req := map[string]any{"subtype": "can_use_tool", "tool_name": tool, "input": input}
+	for k, v := range why {
+		req[k] = v
+	}
+	line, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": "r-2", "request": req})
 	return string(line)
 }
 
@@ -192,10 +195,21 @@ func TestAllowRestOpensOnlyTheToolsKamarKnows(t *testing.T) {
 			t.Errorf("%s: %s, want %s", c.name, got, c.want)
 		}
 	}
-	// A rule that wants a person's answer closes what would be open: nobody is there to give it.
-	for tool, input := range map[string]map[string]any{"Workflow": {"script": "x"}, "Write": {"file_path": in(".claude/skills/new/SKILL.md"), "content": "y"}} {
-		if got := behavior(t, s.answer([]byte(askedByRule("r-2", tool, input)))); got != "deny" {
-			t.Errorf("%s, which a rule asks for: %s, want deny", tool, got)
+	// A rule that wants a person's answer closes what would be open: nobody is there to give it. Claude Code 2.1.354 says
+	// so in one of two ways, and asks for a skill by itself with a reason of its own.
+	for tool, input := range map[string]map[string]any{"NotebookEdit": {"notebook_path": in("study.ipynb"), "new_source": "y"},
+		"Workflow": {"script": "x"}, "Write": {"file_path": in(".claude/skills/new/SKILL.md"), "content": "y"}} {
+		for _, c := range []struct {
+			why  map[string]any
+			want string
+		}{
+			{map[string]any{"matched_ask_rule": map[string]any{"source": "userSettings", "tool_name": tool}}, "deny"},
+			{map[string]any{"decision_reason_type": "rule", "decision_reason_rule_source": "projectSettings"}, "deny"},
+			{map[string]any{"decision_reason_type": "safetyCheck", "decision_reason": "you haven't granted it yet"}, "allow"},
+		} {
+			if got := behavior(t, s.answer([]byte(askedBy(c.why, tool, input)))); got != c.want {
+				t.Errorf("%s, asked for by %v: %s, want %s", tool, c.why, got, c.want)
+			}
 		}
 	}
 	if a := (Spec{AllowRest: true}).args(); !slices.Contains(a, "--permission-prompt-tool") {
@@ -206,12 +220,13 @@ func TestAllowRestOpensOnlyTheToolsKamarKnows(t *testing.T) {
 // Claude Code does not ask for every tool that takes something out: the hook closes those kamar does not know, beside the
 // hooks the run had, and leaves those of MCP servers to the rules.
 func TestOnlyTheToolsKamarKnowsRun(t *testing.T) {
-	settings, err := OnlyKnownTools(`{"autoMemoryEnabled":false,"hooks":{"PreToolUse":[{"matcher":"Edit","hooks":[]}],"PostToolUse":[]}}`)
+	settings, err := OnlyKnownTools(`{"autoMemoryEnabled":false,"disableAllHooks":true,"hooks":{"PreToolUse":[{"matcher":"Edit","hooks":[]}],"PostToolUse":[]}}`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var s struct {
 		Memory *bool `json:"autoMemoryEnabled"`
+		Off    *bool `json:"disableAllHooks"`
 		Hooks  map[string][]struct {
 			Matcher string
 			Hooks   []struct{ Type, Command string }
@@ -223,6 +238,10 @@ func TestOnlyTheToolsKamarKnowsRun(t *testing.T) {
 	pre := s.Hooks["PreToolUse"]
 	if _, post := s.Hooks["PostToolUse"]; s.Memory == nil || !post || len(pre) != 2 || pre[0].Matcher != "Edit" || len(pre[1].Hooks) != 1 {
 		t.Fatalf("the settings are now %s", settings)
+	}
+	// Said here, it goes before what the user's settings or the repository's say.
+	if s.Off == nil || *s.Off {
+		t.Errorf("the run's hooks can be turned off: %s", settings)
 	}
 	// The matcher is a JavaScript expression that takes any name but these.
 	names, ok := strings.CutPrefix(pre[1].Matcher, "^(?!(?:")
