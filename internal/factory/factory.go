@@ -713,6 +713,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		if errors.Is(context.Cause(ctx), ErrPaused) {
 			// What still runs then is tried again as the round goes on, which says so.
 			_ = stopCutRound(context.WithoutCancel(ctx), r.Worktree.Dir)
+		} else if ctx.Err() == nil && len(r.Rounds) > 0 && r.Worktree.Dir != "" {
+			// What the setup started waits for the first round.
+			stopComposeIn(ctx, r.Worktree.Dir)
 		}
 	}()
 	if p := t.Prior; p != nil && p.Secret != "" && len(p.Rounds) == 0 && p.Worktree.Dir == "" && p.Plan == nil {
@@ -1777,6 +1780,7 @@ func (f Factory) runGates(ctx context.Context, w repo.Worktree, t Task) []gates.
 		}
 		defer func() { <-heavySlot }()
 		noteCompose(ctx, w.Dir)
+		defer stopComposeIn(context.WithoutCancel(ctx), w.Dir)
 	}
 	ran := gates.RunEnv(ctx, w.Dir, run, limit, env)
 	for _, g := range t.Gates {

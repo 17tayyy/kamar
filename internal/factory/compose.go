@@ -31,6 +31,9 @@ type composeSeen struct {
 	// Others says how each project that was there was before what last ran in the worktree. A compose file may fix its
 	// project's name, and what is started from the worktree then takes one of them over.
 	Others map[string]string `json:"others"`
+	// Ended says stopComposeIn left them so and nothing ran in the worktree since: what runs of them now, someone else
+	// started, even with containers made from the worktree.
+	Ended bool `json:"ended,omitempty"`
 	// Unsure says Docker did not answer before something ran, so there may be others.
 	Unsure bool `json:"unsure,omitempty"`
 }
@@ -70,6 +73,13 @@ func seenCompose(dir string) composeSeen {
 	return seen
 }
 
+// keep writes it for the worktree whose composeFile is file.
+func (s composeSeen) keep(file string) {
+	if raw, err := json.Marshal(s); err == nil {
+		_ = os.WriteFile(file, raw, 0o600)
+	}
+}
+
 // noteCompose keeps how the Compose projects that are not the worktree's own are, for stopComposeIn to leave them so. It
 // goes before each thing that may start one there: its setup, an agent and its gates.
 func noteCompose(ctx context.Context, dir string) {
@@ -104,16 +114,14 @@ func noteCompose(ctx context.Context, dir string) {
 			seen.Others[name] = composeDataOnly
 		case !known && p.all(dir):
 			// It is the worktree's own.
-		case known && p.any(dir):
+		case known && p.any(dir) && !before.Ended:
 			// What ran in the worktree took it over, or a part of it, and may have it running still.
 			seen.Others[name] = was
 		default:
 			seen.Others[name] = p.state
 		}
 	}
-	if raw, err := json.Marshal(seen); err == nil {
-		_ = os.WriteFile(file, raw, 0o600)
-	}
+	seen.keep(file)
 }
 
 // composeProject is a Compose project with containers: the compose files they come from, and whether one runs.
@@ -166,7 +174,7 @@ func composeProjects(ctx context.Context) (map[string]composeProject, error) {
 }
 
 // stopComposeIn takes down the Compose projects started from the worktree at dir or from those of its subagents, asking
-// Docker once for all of them: it is asked each time a round or a review ends. One that was there before what ran in the
+// Docker once for all of them: it is asked each time an agent, the gates, a review or a task ends. One that was there before what ran in the
 // worktree took it over is left as it was, and never loses its data. One kamar cannot tell of stays.
 func stopComposeIn(ctx context.Context, dir string) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
@@ -176,6 +184,7 @@ func stopComposeIn(ctx context.Context, dir string) {
 		return
 	}
 	seen := seenCompose(dir)
+	seen.Ended = true
 	for _, name := range slices.Sorted(maps.Keys(projects)) {
 		p := projects[name]
 		if !p.any(dir) {
@@ -193,8 +202,11 @@ func stopComposeIn(ctx context.Context, dir string) {
 		case was == composeStopped && p.state == composeRunning:
 			end = []string{"stop"}
 		}
-		if end != nil {
-			_ = exec.CommandContext(ctx, "docker", append([]string{"compose", "-p", name}, end...)...).Run()
+		if end != nil && exec.CommandContext(ctx, "docker", append([]string{"compose", "-p", name}, end...)...).Run() != nil {
+			seen.Ended = false
 		}
+	}
+	if len(seen.Others) > 0 {
+		seen.keep(composeFile(dir))
 	}
 }

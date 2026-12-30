@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/17tayyy/kamar/internal/gates"
 )
 
 func TestWhatATrialLeftRunningStopsButTheUsersClaude(t *testing.T) {
@@ -352,14 +354,17 @@ func TestAComposeProjectThatWasThereBeforeARunStaysWithItsData(t *testing.T) {
 	put(volumes, "data", "")
 	again := starts("running stopped data mine "+r.ID) + `; echo "` + user + `,$PWD/compose.yaml" > '` + projects + `/part'`
 	fk.set(t, "implementer", again+commits)
+	// Its gates start them all again.
+	task.Gates = []gates.Gate{{Name: "app", Command: again}}
 	task.Prior, task.Reply = &r, "Add more"
 	if r, err = f.Run(t.Context(), task); err != nil || len(r.Rounds) != 2 {
 		t.Fatalf("going on, the report = %+v, %v", r, err)
 	}
-	told("after a round", "data down --remove-orphans", "mine"+down, r.ID+down, "part stop", "stopped stop")
+	told("after a round", slices.Repeat([]string{"data down --remove-orphans", "mine" + down, r.ID + down, "part stop", "stopped stop"}, 2)...)
 
-	// The user starts one of them again, which makes its containers anew, and the next round is cut.
-	put(projects, "stopped", user+"\nrunning(2)")
+	// The user starts two of them again, with the containers made from the worktree, and the next round is cut.
+	put(projects, "part", user+","+r.Worktree.Dir+"/compose.yaml\nrunning(2)")
+	put(projects, "stopped", r.Worktree.Dir+"/compose.yaml\nrunning(1)")
 	noteCompose(t.Context(), r.Worktree.Dir)
 	cmd := exec.Command("sh", "-c", again)
 	cmd.Dir = r.Worktree.Dir
@@ -369,7 +374,7 @@ func TestAComposeProjectThatWasThereBeforeARunStaysWithItsData(t *testing.T) {
 	if err := stopCutRound(t.Context(), r.Worktree.Dir); err != nil {
 		t.Fatal(err)
 	}
-	told("after a cut", "data down --remove-orphans", "mine"+down, r.ID+down, "part stop")
+	told("after a cut", "data down --remove-orphans", "mine"+down, r.ID+down)
 	if _, err := os.Stat(filepath.Join(volumes, "data")); err != nil {
 		t.Errorf("the user's data went: %v", err)
 	}
