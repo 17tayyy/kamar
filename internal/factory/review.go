@@ -280,8 +280,9 @@ func (f Factory) runReviewer(ctx context.Context, t Task, id string, n int, w re
 	}
 	if t.Setup != "" {
 		// The copy is a new worktree: it gets the repository's setup, as the task's did, for the reviewer to run its
-		// tests and its trial.
-		if o := f.setup(ctx, t, id, cp); !o.OK {
+		// tests and its trial. It has a name of its own there: what a setup names after the task, such as its
+		// database or its Compose project, is the task's.
+		if o := f.setup(ctx, t, id+"r"+newID(), cp); !o.OK {
 			prompt += "\nThe repository's setup, `" + t.Setup + "`, failed in your copy, so set up what you run yourself. It printed:\n```\n" +
 				lastLines(o.Output, 20) + "\n```\n"
 		}

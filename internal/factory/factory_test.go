@@ -451,7 +451,9 @@ func TestAReviewerWorksInACopyOfTheWorktreeThatGoesAway(t *testing.T) {
 	src := source(t)
 	fk := newFake(t)
 	fk.set(t, "verdict-1", "scratch")
-	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: src, Text: "Add work.txt", Setup: "touch set-up.txt"})
+	databases := t.TempDir()
+	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: src, Text: "Add work.txt",
+		Setup: `touch set-up.txt; mkdir "` + databases + `/$KAMAR_TASK"`})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -471,6 +473,10 @@ func TestAReviewerWorksInACopyOfTheWorktreeThatGoesAway(t *testing.T) {
 	// The copy got the repository's setup, as the task's worktree did.
 	if ls := fk.get(t, "review-ls"); !strings.Contains(ls, "set-up.txt") {
 		t.Errorf("the reviewer's copy was not set up; it held:\n%s", ls)
+	}
+	// What a setup names after its task, such as a database, is not the same in both.
+	if made, _ := os.ReadDir(databases); len(made) != 2 || !slices.ContainsFunc(made, func(d os.DirEntry) bool { return d.Name() == r.ID }) {
+		t.Errorf("the setups of %s and of its reviewer's copy made %v", r.ID, made)
 	}
 	// What the reviewer left running in its copy ended with it.
 	pid := strings.TrimSpace(fk.get(t, "review-pid"))
