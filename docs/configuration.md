@@ -156,7 +156,8 @@ its default tools, subagents, skills and web search included, and with your own 
 skills, plugins and hooks run in them. The reviewer does it in a copy of the worktree that goes once it ends, with
 its Docker Compose projects: they have the copy's name there (`COMPOSE_PROJECT_NAME`). kamar takes down the projects an
 agent or your checks leave running. One that was there before, which a compose file that fixes its project's name takes
-over, keeps its data, and goes back to how it was: it goes on if it ran, and is stopped if it did not.
+over, keeps its data, and goes back to how it was: it goes on if it ran, and is stopped if it did not. When you start the
+same project while they work, it goes on, with its data. One that several tasks share ends with the last of them.
 `agents.harness` in `kamar.yaml` changes that, also in Settings, Agents:
 
 ```yaml

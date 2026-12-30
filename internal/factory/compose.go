@@ -1,6 +1,7 @@
 package factory
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -34,6 +35,8 @@ type composeSeen struct {
 	// Ended says stopComposeIn left them so and nothing ran in the worktree since: what runs of them now, someone else
 	// started, even with containers made from the worktree.
 	Ended bool `json:"ended,omitempty"`
+	// Idle says nothing of kamar's runs in the worktree, so what it shares with another one may go when that one ends.
+	Idle bool `json:"idle,omitempty"`
 	// Unsure says Docker did not answer before something ran, so there may be others.
 	Unsure bool `json:"unsure,omitempty"`
 }
@@ -64,13 +67,13 @@ func composeFile(dir string) string {
 	return filepath.Join(git, "kamar-compose.json")
 }
 
-// seenCompose is what noteCompose kept of the worktree at dir: unsure when it kept nothing.
-func seenCompose(dir string) composeSeen {
-	var seen composeSeen
-	if raw, err := os.ReadFile(composeFile(dir)); err != nil || json.Unmarshal(raw, &seen) != nil {
-		return composeSeen{Unsure: true}
+// seenCompose is what noteCompose kept of the worktree at dir, if it did: unsure when it cannot be read.
+func seenCompose(dir string) (seen composeSeen, kept bool) {
+	raw, err := os.ReadFile(composeFile(dir))
+	if err != nil || json.Unmarshal(raw, &seen) != nil {
+		seen = composeSeen{Unsure: true}
 	}
-	return seen
+	return seen, err == nil
 }
 
 // keep writes it for the worktree whose composeFile is file.
@@ -92,9 +95,9 @@ func noteCompose(ctx context.Context, dir string) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	var before composeSeen
-	if _, err := os.Stat(file); err == nil {
-		before = seenCompose(dir)
+	before, kept := seenCompose(dir)
+	if !kept {
+		before.Unsure = false
 	}
 	projects, err := composeProjects(ctx)
 	names := slices.Sorted(maps.Keys(projects))
@@ -112,13 +115,17 @@ func noteCompose(ctx context.Context, dir string) {
 		case name == composeName(dir):
 		case !listed:
 			seen.Others[name] = composeDataOnly
-		case !known && p.all(dir):
-			// It is the worktree's own.
 		case known && p.any(dir) && !before.Ended:
 			// What ran in the worktree took it over, or a part of it, and may have it running still.
 			seen.Others[name] = was
 		default:
-			seen.Others[name] = p.state
+			// One that is only kamar's, the worktree's own or that of another task, is not noted: it goes with the last of
+			// them to end.
+			others, all := p.beside(dir)
+			first, taken := takenOver(others, name)
+			if known || taken || !all {
+				seen.Others[name] = cmp.Or(first, p.state)
+			}
 		}
 	}
 	seen.keep(file)
@@ -130,12 +137,43 @@ type composeProject struct {
 	state string
 }
 
-// all says every container of the project was started from the worktree at dir or from those of its subagents.
-func (p composeProject) all(dir string) bool {
-	return !slices.ContainsFunc(p.files, func(file string) bool { return !inWorktree(dir, file) })
+// beside is what kamar knows of the other worktrees that containers of the project were started from, which are those
+// of other tasks beside the one at dir. all says every container was started from dir or from one of them.
+func (p composeProject) beside(dir string) (others []composeSeen, all bool) {
+	at := filepath.Dir(dir)
+	all = true
+	for _, file := range p.files {
+		if inWorktree(dir, file) {
+			continue
+		}
+		_, in, _ := strings.Cut(file, at+"/")
+		name, _, _ := strings.Cut(in, "/")
+		// Only a worktree of kamar's has what noteCompose keeps.
+		seen, kept := seenCompose(filepath.Join(at, strings.TrimSuffix(name, subtreesDir(""))))
+		if kept {
+			others = append(others, seen)
+		}
+		all = all && kept && !seen.Unsure
+	}
+	return others, all
 }
 
-// any says a container of the project was started from there: Compose makes anew only those that differ.
+// takenOver says whether what ran in one of those worktrees took the project over from someone else, and how it was
+// before, or nothing when it was left so since.
+func takenOver(others []composeSeen, name string) (was string, taken bool) {
+	for _, o := range others {
+		if state, ok := o.Others[name]; ok {
+			taken = true
+			if !o.Ended {
+				was = state
+			}
+		}
+	}
+	return was, taken
+}
+
+// any says a container of the project was started from the worktree at dir or from those of its subagents: Compose makes
+// anew only those that differ.
 func (p composeProject) any(dir string) bool {
 	return slices.ContainsFunc(p.files, func(file string) bool { return inWorktree(dir, file) })
 }
@@ -174,16 +212,23 @@ func composeProjects(ctx context.Context) (map[string]composeProject, error) {
 }
 
 // stopComposeIn takes down the Compose projects started from the worktree at dir or from those of its subagents, asking
-// Docker once for all of them: it is asked each time an agent, the gates, a review or a task ends. One that was there before what ran in the
-// worktree took it over is left as it was, and never loses its data. One kamar cannot tell of stays.
+// Docker once for all of them: it is asked each time an agent, the gates, a review or a task ends. One that was there
+// before what ran in the worktree took it over is left as it was, and never loses its data. One with containers of
+// someone else's too, who started it meanwhile, stays, and so does one kamar cannot tell of. One that another task
+// works with waits for that task to end.
 func stopComposeIn(ctx context.Context, dir string) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
+	seen, kept := seenCompose(dir)
+	if kept {
+		// Said before it looks at the others: of two that end at once, the last to say it sees both are idle.
+		seen.Idle = true
+		seen.keep(composeFile(dir))
+	}
 	projects, err := composeProjects(ctx)
 	if err != nil {
 		return
 	}
-	seen := seenCompose(dir)
 	ended := seen.Ended
 	seen.Ended = true
 	for _, name := range slices.Sorted(maps.Keys(projects)) {
@@ -192,14 +237,21 @@ func stopComposeIn(ctx context.Context, dir string) {
 			continue
 		}
 		was, other := seen.Others[name]
+		others, all := p.beside(dir)
+		if !other {
+			was, other = takenOver(others, name)
+		}
+		busy := slices.ContainsFunc(others, func(o composeSeen) bool { return !o.Idle })
 		var end []string
 		switch {
 		// What has the name Compose gives by itself to one started from the worktree is of nothing else.
-		case name == composeName(dir), !other && !seen.Unsure:
+		case name == composeName(dir), !other && !seen.Unsure && all && !busy:
 			end = []string{"down", "--volumes", "--remove-orphans"}
 		// What runs since they were left as they were is someone else's.
 		case seen.Unsure, ended:
-		case was == composeDataOnly && p.all(dir):
+		case other && busy:
+			seen.Ended = false
+		case was == composeDataOnly && all:
 			end = []string{"down", "--remove-orphans"}
 		case was == composeStopped && p.state == composeRunning:
 			end = []string{"stop"}

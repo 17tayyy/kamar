@@ -427,6 +427,110 @@ func TestAComposeProjectItsUserStartsDuringAPauseGoesOn(t *testing.T) {
 	}
 }
 
+// The user may start from their folder, while a round runs, the project its agent started first: Compose keeps the
+// containers that do not differ, such as the database's, and the project is theirs from then on, with its data.
+func TestAComposeProjectItsUserJoinsDuringARoundStaysWithItsData(t *testing.T) {
+	projects, volumes, downs := dockerWith(t)
+	app := filepath.Join(projects, "app")
+	fk := newFake(t)
+	fk.set(t, "implementer", `echo "$PWD/compose.yaml" > '`+projects+`/mine'; echo "$PWD/compose.yaml" > '`+app+`'; touch '`+volumes+`/app'
+echo "/home/user/app/compose.yaml,$PWD/compose.yaml" > '`+app+`'
+echo more >> work.txt; git add work.txt; git commit --quiet -m work`)
+	f, task := fk.factory(t, false), Task{Source: source(t), Text: "Add work.txt"}
+	r, err := f.Run(t.Context(), task)
+	if err != nil || !r.Done() {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	// It goes on in a second round, once kamar left it.
+	fk.set(t, "implementer", "echo more >> work.txt; git add work.txt; git commit --quiet -m work")
+	task.Prior, task.Reply = &r, "Add more"
+	if r, err = f.Run(t.Context(), task); err != nil || len(r.Rounds) != 2 {
+		t.Fatalf("going on, the report = %+v, %v", r, err)
+	}
+	if got, _ := os.ReadFile(downs); string(got) != "mine down --volumes --remove-orphans\n" {
+		t.Errorf("docker was told %q, want only what is the agent's alone down", got)
+	}
+	for _, path := range []string{app, filepath.Join(volumes, "app")} {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("the user's project lost something: %v", err)
+		}
+	}
+}
+
+// With a compose file that fixes its project's name, two tasks of a repository share the project: what each starts takes
+// over all of the other's containers or a part of them. It goes on while one of them works, ends with the last, and what
+// was there before them is as it was.
+func TestAComposeProjectTwoTasksShareEndsWithTheLast(t *testing.T) {
+	const gone, kept, stop = "app down --volumes --remove-orphans\n", "app down --remove-orphans\n", "app stop\n"
+	const user = "/home/user/app/compose.yaml"
+	for _, c := range []struct {
+		name string
+		// before is the user's project, as dockerWith has them, and data that its volume is there.
+		before string
+		data   bool
+		// part says the second task takes over only a part of the first's containers.
+		part bool
+		// firstEnds says the first task ends before the second, and then what docker is told as one ends, and the other.
+		firstEnds bool
+		one, last string
+	}{
+		{name: "taken over whole", one: gone},
+		{name: "taken over whole and the first ends first", firstEnds: true, last: gone},
+		{name: "taken over in part", part: true, last: gone},
+		{name: "taken over in part and the first ends first", part: true, firstEnds: true, last: gone},
+		{name: "whole with the data of the user", data: true, one: kept},
+		{name: "in part with the data of the user", data: true, part: true, last: kept},
+		{name: "in part with the data of the user and the first ends first", data: true, part: true, firstEnds: true, last: kept},
+		{name: "whole and stopped before", before: user + "\nexited(2)", one: stop},
+		{name: "in part and stopped before", before: user + "\nexited(2)", part: true, last: stop},
+		{name: "whole and running before", before: user + "\nrunning(2)"},
+		{name: "in part and running before", before: user + "\nrunning(2)", part: true, firstEnds: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			projects, volumes, downs := dockerWith(t)
+			app, trees := filepath.Join(projects, "app"), t.TempDir()
+			put := func(path, says string) {
+				t.Helper()
+				if err := os.WriteFile(path, []byte(says), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			a, b := filepath.Join(trees, "t1"), filepath.Join(trees, "t2")
+			if err := errors.Join(os.MkdirAll(filepath.Join(a, ".git"), 0o755), os.MkdirAll(filepath.Join(b, ".git"), 0o755)); err != nil {
+				t.Fatal(err)
+			}
+			if c.before != "" {
+				put(app, c.before)
+			}
+			if c.data {
+				put(filepath.Join(volumes, "app"), "")
+			}
+			noteCompose(t.Context(), a)
+			put(app, a+"/compose.yaml\nrunning(2)")
+			noteCompose(t.Context(), b)
+			if c.part {
+				put(app, a+"/compose.yaml,"+b+"/compose.yaml\nrunning(2)")
+			} else {
+				put(app, b+"/compose.yaml\nrunning(2)")
+			}
+			ends := []string{b, a}
+			if c.firstEnds {
+				ends = []string{a, b}
+			}
+			for i, want := range []string{c.one, c.last} {
+				stopLeftovers(t.Context(), ends[i])
+				if got, _ := os.ReadFile(downs); string(got) != want {
+					t.Errorf("as %s ends, docker was told %q, want %q", filepath.Base(ends[i]), got, want)
+				}
+				os.Remove(downs)
+			}
+			if _, err := os.Stat(filepath.Join(volumes, "app")); c.data && err != nil {
+				t.Errorf("the user's data went: %v", err)
+			}
+		})
+	}
+}
+
 // When Docker did not answer before a run, only what has the name of the worktree is known to be its own.
 func TestWhatKamarCannotTellOfAComposeProjectStays(t *testing.T) {
 	projects, _, downs := dockerWith(t)
