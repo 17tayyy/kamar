@@ -83,11 +83,15 @@ const userClaudeEnv = "KAMAR_USER_CLAUDE_CONFIG_DIR"
 
 // KeepUserClaudeConfig keeps which folder of Claude Code's configuration is the user's own, as kamar starts and before it
 // moves its tasks to any other: the one it starts with, unless the kamar it takes over from said it already.
-func KeepUserClaudeConfig() error {
+func KeepUserClaudeConfig() error { return TellUserClaudeConfig(os.Getenv("CLAUDE_CONFIG_DIR")) }
+
+// TellUserClaudeConfig has dir be the user's own folder, for this kamar and those it starts, unless the one before said
+// which it is.
+func TellUserClaudeConfig(dir string) error {
 	if _, told := os.LookupEnv(userClaudeEnv); told {
 		return nil
 	}
-	return os.Setenv(userClaudeEnv, os.Getenv("CLAUDE_CONFIG_DIR"))
+	return os.Setenv(userClaudeEnv, dir)
 }
 
 // UseClaudeConfig has every Claude Code kamar starts from now on run with the configuration and login in dir, and keeps

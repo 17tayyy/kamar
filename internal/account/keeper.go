@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -153,6 +154,32 @@ func KeepUserFolder(updated bool, kept string, named ...string) error {
 		}
 	}
 	return proc.TookOverClaudeConfig(dirs...)
+}
+
+// userFolderFile keeps, in the data folder of kamar's server, the user's own folder of Claude Code: what a kamar tells
+// the next in its environment does not reach one that another process starts, as the watcher of an update does.
+const userFolderFile = "user-claude-folder"
+
+// SaveUserFolder keeps the user's own folder of Claude Code in data, for RecallUserFolder.
+func SaveUserFolder(data string) error {
+	path := filepath.Join(data, userFolderFile)
+	if err := os.WriteFile(path+".new", []byte(proc.UserClaudeConfig()), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(path+".new", path)
+}
+
+// RecallUserFolder has the user's own folder of Claude Code be the one that the last kamar's server with its data in data
+// kept, for this kamar and those it starts, unless its environment says which it is.
+func RecallUserFolder(data string) error {
+	dir, err := os.ReadFile(filepath.Join(data, userFolderFile))
+	if errors.Is(err, fs.ErrNotExist) || err == nil && len(dir) == 0 {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return proc.TellUserClaudeConfig(string(dir))
 }
 
 // ownTasks is the folder the tasks here ran with before kamar's Settings named any.

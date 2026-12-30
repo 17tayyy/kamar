@@ -210,12 +210,13 @@ func TestTheServerTellsTheUsersFolderFromTheTasksOnlyAsItWasUpdated(t *testing.T
 	for _, c := range []struct {
 		name, chosen string
 		updated      bool
-		want         string
+		kept, want   string
 	}{
-		{"just updated, with the most room chosen", account.MostRoom, true, ".claude"},
-		{"just updated, with none chosen", "", true, ".claude-work"},
-		{"started anew, with the most room chosen", account.MostRoom, false, ".claude-work"},
-		{"started anew, with that one chosen", "~/.claude-work", false, ".claude-work"},
+		{"just updated, with the most room chosen", account.MostRoom, true, "", ".claude"},
+		{"just updated, with none chosen", "", true, "", ".claude-work"},
+		{"just updated from one that kept it", account.MostRoom, true, ".claude-mine", ".claude-mine"},
+		{"started anew, with the most room chosen", account.MostRoom, false, "", ".claude-work"},
+		{"started anew, with that one chosen", "~/.claude-work", false, ".claude", ".claude-work"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			k := setup(t)
@@ -231,11 +232,21 @@ func TestTheServerTellsTheUsersFolderFromTheTasksOnlyAsItWasUpdated(t *testing.T
 			if err := k.s.Config.Update(func(cfg *config.Config) error { cfg.ClaudeConfig = c.chosen; return nil }); err != nil {
 				t.Fatal(err)
 			}
+			kept := filepath.Join(k.s.Data, "user-claude-folder")
+			if c.kept != "" {
+				if err := os.WriteFile(kept, []byte(filepath.Join(home, c.kept)), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if err := k.s.KeepUserFolder(c.updated); err != nil {
 				t.Fatal(err)
 			}
-			if got, want := proc.UserClaudeConfig(), filepath.Join(home, c.want); got != want {
+			want := filepath.Join(home, c.want)
+			if got := proc.UserClaudeConfig(); got != want {
 				t.Errorf("the user's folder is %s, not %s", got, want)
+			}
+			if got, err := os.ReadFile(kept); err != nil || string(got) != want {
+				t.Errorf("the server keeps %s for its next update (%v), not %s", got, err, want)
 			}
 		})
 	}
