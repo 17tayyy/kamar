@@ -1,32 +1,37 @@
 import { CircleDot, Ellipsis, Play, RotateCcw, Square } from "lucide-react";
 import type { DragEvent, ReactNode } from "react";
 import { closeMenu, contextMenu, openMenu } from "~/components/work/ContextMenu";
-import type { BoardIssue, BoardWait, BoardWork, Placed } from "~/data/board";
+import { asks, type BoardEnded, type BoardIssue, type BoardWait, type BoardWork, type Placed } from "~/data/board";
 import { workOf } from "~/data/whole";
-import { t } from "~/i18n";
+import { t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link, useQuery } from "~/router";
 import { plain as unmarked } from "~/work/fold";
 import {
   Ago,
-  Alone,
   Asks,
-  Doing,
+  Behind,
   EndedAs,
   EndedAt,
-  Files,
+  FactsOf,
+  From,
+  Gist,
+  gistOf,
   hintOf,
-  isUndefined,
   Label,
   Lasts,
+  LastTool,
   Lines,
+  MachineOf,
+  phaseText,
   Priority,
+  pullOf,
   QueuedFor,
+  rankOf,
   Ref,
-  StartsWhen,
   standingOf,
   Steps,
-  Undefined,
+  workedOf,
 } from "./BoardBits";
 import { actionsOf, addressOf, isAway, publishes, type Action, type Around } from "./boardActions";
 import { BoardMenu } from "./BoardMenu";
@@ -46,7 +51,8 @@ export interface Drag {
   onDragEnd: () => void;
 }
 
-const foot = "flex min-h-4.5 min-w-0 items-center gap-1.75 text-app-mut text-app-xs phone:text-app";
+const line = "flex min-h-4.5 min-w-0 items-center gap-1.75 text-app-mut text-app-xs phone:text-app";
+const foot = "mt-2.25";
 const quick = "grid h-5.5 w-6 cursor-pointer place-items-center rounded-app-badge text-app-mut hover:bg-app-hov hover:text-app-fg [&>svg]:size-3.25";
 
 // The one thing done most with a card has its own button beside that of the menu, under the pointer.
@@ -87,7 +93,6 @@ export const useIsOpen = (placed: Placed) => {
 export const workTitle = ({ card }: Placed) => unmarked(card.title);
 
 export function Card({ placed, setting, drag }: { placed: Placed; setting: Setting; drag?: Drag }) {
-  const { card } = placed;
   const isOpen = useIsOpen(placed);
   const actions = actionsOf(placed, setting);
   const menu = () => <BoardMenu actions={actions} close={closeMenu} />;
@@ -100,7 +105,7 @@ export function Card({ placed, setting, drag }: { placed: Placed; setting: Setti
     <article
       aria-current={isOpen || undefined}
       className={cn(
-        "group relative isolate flex w-full shrink-0 flex-col gap-1.25 rounded-app-card border border-app-line px-2.5 py-2 transition-[border-color,box-shadow,transform] duration-150 ease-app hover:-translate-y-px hover:border-app-line2 motion-reduce:transform-none motion-reduce:transition-none has-[[data-title]:focus-visible]:outline-2 has-[[data-title]:focus-visible]:outline-app-on has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-app-on phone:gap-1.75 phone:px-3.25 phone:py-3 phone:text-[15px]",
+        "group relative isolate flex w-full shrink-0 flex-col rounded-app-card border border-app-line px-3 pt-2.5 pb-2.75 transition-[border-color,box-shadow,transform] duration-150 ease-app hover:-translate-y-px hover:border-app-line2 motion-reduce:transform-none motion-reduce:transition-none has-[[data-title]:focus-visible]:outline-2 has-[[data-title]:focus-visible]:outline-app-on has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-app-on phone:px-3.5 phone:pt-3 phone:pb-3.25 phone:text-[15px]",
         !queued && "bg-app-card shadow-app",
         // Open, its edge is that of the one chosen: dashes beside the ring leave it full of holes.
         queued && !isOpen && "border-dashed",
@@ -121,37 +126,24 @@ export function Card({ placed, setting, drag }: { placed: Placed; setting: Setti
         onDragEnd: drag.onDragEnd,
       })}
     >
-      <div className={foot}>
-        {card.project && (
-          <span className="shrink-0" title={card.project}>
-            <ProjectMark at={Math.max(0, setting.places.indexOf(card.project))} name={card.project} />
-            {placed.column !== "ideas" && <span className="sr-only">{card.project}</span>}
-          </span>
-        )}
-        {placed.column === "ideas" ? <span className="min-w-0 truncate">{card.project}</span> : <Ref card={placed.card} />}
-        <span className="flex-1" />
-        {(placed.column === "ideas" || placed.column === "issues") && <Files n={placed.card.files} />}
-        {placed.column === "issues" && <Alone issue={placed.card} />}
-        {placed.column === "issues" && <Priority issue={placed.card} />}
-        {(placed.column === "ideas" || placed.column === "issues") && <Ago when={placed.card.at} />}
-        {placed.column === "working" && !queued && <Lasts since={placed.card.since} />}
-        {placed.column === "waiting" && <Ago when={placed.card.since} />}
-        {placed.column === "ended" && <EndedAt when={placed.card.ended} />}
-      </div>
-      <h3 className="line-clamp-2 wrap-anywhere text-pretty font-medium leading-[1.38]">
+      <CardTop placed={placed} places={setting.places} />
+      <h3 className="mt-1.5 line-clamp-2 shrink-0 wrap-anywhere text-pretty font-[550] leading-[1.4]">
         <CardLink className={cover} placed={placed}>
           <span data-title="">{workTitle(placed)}</span>
         </CardLink>
       </h3>
+      {/* What is under way has more to say under it. */}
+      <Gist className={cn("mt-1", (placed.column === "waiting" || (placed.column === "working" && !queued)) && "line-clamp-2")}>{gistOf(placed)}</Gist>
+      {placed.column === "ideas" && (
+        <div className={cn(line, foot, "gap-x-2.5")}>
+          <From idea={placed.card} />
+          {!!placed.card.files && <span className="shrink-0">{tn("own.filesOn", placed.card.files)}</span>}
+        </div>
+      )}
       {placed.column === "issues" && <IssueFoot issue={placed.card} />}
       {placed.column === "working" && <WorkFoot work={placed.card} />}
       {placed.column === "waiting" && <WaitFoot wait={placed.card} />}
-      {placed.column === "ended" && (
-        <div className={foot}>
-          <StateIcon standing={standingOf(placed)} />
-          <EndedAs doing={publishes(placed.card, setting.frame)} kind={placed.card.kind} />
-        </div>
-      )}
+      {placed.column === "ended" && <EndedFoot doing={publishes(placed.card, setting.frame)} ended={placed.card} />}
       {!setting.phone && actions.length > 0 && (
         <span className="absolute end-1.25 top-1.25 z-2 flex gap-px rounded-app-row border border-app-line bg-app-card p-px opacity-0 shadow-app transition-opacity duration-100 focus-within:opacity-100 group-hover:opacity-100">
           {Fast && (
@@ -175,18 +167,79 @@ export function Card({ placed, setting, drag }: { placed: Placed; setting: Setti
   );
 }
 
-// IssueFoot is what an issue says of itself, when it says anything: when it starts, that it is not defined, or its labels.
-function IssueFoot({ issue }: { issue: BoardIssue }) {
-  if (issue.starts !== "after" && !isUndefined(issue) && !issue.labels?.length) return null;
+// CardTop is whose a card is, over its title: its project, its reference and its pull request, or the name of the project
+// with neither, and at its end how much it matters and when.
+function CardTop({ placed, places }: { placed: Placed; places: string[] }) {
+  const { card, column } = placed;
+  const issue = column === "ideas" ? undefined : card.issue;
+  const pull = pullOf(placed);
+  const named = !issue && !pull;
   return (
-    <div className={foot}>
-      <StartsWhen issue={issue} />
-      <Undefined issue={issue} />
-      {issue.labels?.slice(0, 2).map((name) => (
-        <span className="flex min-w-0" key={name}>
-          <Label name={name} />
+    <div className={cn(line, "shrink-0")} data-top="">
+      {card.project && (
+        <span className="shrink-0" title={card.project}>
+          <ProjectMark at={Math.max(0, places.indexOf(card.project))} name={card.project} />
+        </span>
+      )}
+      {card.project && <span className={named ? "min-w-0 truncate" : "sr-only"}>{card.project}</span>}
+      {issue && <Ref bare card={card} />}
+      {issue && pull && <Dot />}
+      {pull && <span className="min-w-0 truncate tabular-nums">PR {pull}</span>}
+      {/* Beside a long reference what goes out of sight is how much it matters, and neither of them is cut. */}
+      <span className="flex h-4.5 min-w-min flex-1 flex-row-reverse flex-wrap items-center gap-x-1.75 overflow-hidden phone:h-5">
+        {(column === "ideas" || column === "issues") && <Ago when={card.at} />}
+        {column === "working" && <Lasts since={card.since} />}
+        {column === "waiting" && <Ago when={card.since} />}
+        {column === "ended" && <EndedAt when={card.ended} />}
+        {column === "issues" && !!card.priority && (
+          <span className="flex h-full items-center gap-1">
+            <Priority issue={card} />
+            <span aria-hidden="true" className="@max-[300px]:hidden" data-rank="">
+              {rankOf(card)}
+            </span>
+          </span>
+        )}
+      </span>
+    </div>
+  );
+}
+
+const Dot = () => <span aria-hidden="true">·</span>;
+
+// Said are things a card says one after the other, with a dot between them. What a narrow card has no room for drops out of
+// sight whole, from the last one.
+function Said({ children }: { children: ReactNode[] }) {
+  const said = children.filter(Boolean);
+  if (!said.length) return null;
+  return (
+    <div className="flex h-4.5 min-w-0 shrink-0 flex-wrap items-center gap-x-1.25 overflow-hidden text-app-mut text-app-xs phone:h-5 phone:text-app">
+      {said.map((what, i) => (
+        <span className="flex h-full min-w-0 max-w-full items-center gap-1.25" key={i}>
+          {i > 0 && <Dot />}
+          {what}
         </span>
       ))}
+    </div>
+  );
+}
+
+const roundOf = (n?: number) => !!n && <span className="inline-block shrink-0 first-letter:uppercase">{t("board.round", { n })}</span>;
+
+// IssueFoot is what else there is to know of an issue: what it goes after, its labels, what it takes, who opened it and where
+// it is to run.
+function IssueFoot({ issue }: { issue: BoardIssue }) {
+  return (
+    <div className="mt-2.25 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-app-mut text-app-xs empty:hidden phone:text-app" data-facts="">
+      <Behind issue={issue} />
+      {!!issue.labels?.length && (
+        <span className="flex min-w-0 max-w-full gap-1.25">
+          {issue.labels.slice(0, 2).map((name) => (
+            <Label key={name} name={name} />
+          ))}
+        </span>
+      )}
+      <FactsOf issue={issue} />
+      <MachineOf always machine={issue.machine} />
     </div>
   );
 }
@@ -195,19 +248,26 @@ function WorkFoot({ work }: { work: BoardWork }) {
   const standing = <StateIcon standing={standingOf({ column: "working", card: work })} />;
   if (work.state === "queued")
     return (
-      <div className={cn(foot, "items-start")}>
+      <div className={cn(line, foot, "items-start")}>
         <span className="flex h-lh shrink-0 items-center">{standing}</span>
         <QueuedFor className="wrap-anywhere" work={work} />
       </div>
     );
   return (
     <>
-      <Steps phase={work.phase} />
-      <div className={foot}>
-        {standing}
-        <Doing bare className="min-w-0 flex-1" work={work} />
+      <span className="mt-2.5 mb-1.75 block">
+        <Steps phase={work.phase} />
+      </span>
+      <div className={cn(line, "items-start")}>
+        <span className="flex h-lh shrink-0 items-center">{standing}</span>
+        <span className="min-w-0 wrap-anywhere font-medium text-app-fg2" data-phase="">
+          {phaseText(work)}
+        </span>
+        <span className="flex-1" />
         <Lines added={work.additions} taken={work.deletions} />
       </div>
+      <LastTool className="min-h-4.5 text-app-mut text-app-xs phone:text-app" work={work} />
+      <Said>{[roundOf(work.round), work.machine && <MachineOf always machine={work.machine} />]}</Said>
     </>
   );
 }
@@ -215,17 +275,50 @@ function WorkFoot({ work }: { work: BoardWork }) {
 // WaitFoot is a work that asks the user, or a pull request that goes in on its own or waits for its turn, which takes the
 // lines it needs to say behind which one.
 function WaitFoot({ wait }: { wait: BoardWait }) {
-  const turn = wait.pull?.waits_turn && goesInOf(wait.pull);
+  const { pull, machine } = wait;
+  const goes = pull && !asks(wait) && ((pull.waits_turn && goesInOf(pull)) || (pull.auto && t("prs.waits")));
+  const lines = asks(wait)
+    ? { added: wait.additions || pull?.additions || 0, taken: wait.deletions || pull?.deletions || 0 }
+    : { added: pull?.additions || 0, taken: pull?.deletions || 0 };
   return (
-    <div className={cn(foot, turn && "items-start")}>
-      <span className="flex h-lh shrink-0 items-center">
-        <StateIcon standing={standingOf({ column: "waiting", card: wait })} />
-      </span>
-      <Asks wait={wait} />
-      {wait.pull?.auto && !turn && <span className="min-w-0 truncate">{t("prs.waits")}</span>}
-      {turn && <span className="min-w-0 wrap-anywhere">{turn}</span>}
-      <span className="flex-1" />
-      {wait.pull && <Lines added={wait.pull.additions} taken={wait.pull.deletions} />}
-    </div>
+    <>
+      <div className={cn(line, foot, "items-start")}>
+        <span className="flex h-lh shrink-0 items-center">
+          <StateIcon standing={standingOf({ column: "waiting", card: wait })} />
+        </span>
+        <Asks wait={wait} />
+        {goes && <span className="min-w-0 wrap-anywhere">{goes}</span>}
+        <span className="flex-1" />
+        <Lines {...lines} />
+      </div>
+      <Said>
+        {[
+          asks(wait) ? roundOf(wait.round) : !!pull?.rounds && <span className="shrink-0">{tn("board.rounds", pull.rounds)}</span>,
+          machine && <MachineOf always machine={machine} />,
+        ]}
+      </Said>
+    </>
+  );
+}
+
+function EndedFoot({ ended, doing }: { ended: BoardEnded; doing?: string }) {
+  return (
+    <>
+      <div className={cn(line, foot, "items-start")}>
+        <span className="flex h-lh shrink-0 items-center">
+          <StateIcon standing={standingOf({ column: "ended", card: ended })} />
+        </span>
+        <EndedAs doing={doing} kind={ended.kind} />
+        <span className="flex-1" />
+        <Lines added={ended.additions || 0} taken={ended.deletions || 0} />
+      </div>
+      <Said>
+        {workedOf(ended).map((what) => (
+          <span className="shrink-0 whitespace-nowrap tabular-nums" key={what}>
+            {what}
+          </span>
+        ))}
+      </Said>
+    </>
   );
 }

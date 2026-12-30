@@ -525,7 +525,7 @@ function Head({ work, title: named = "", projects, phone }: { work?: Work; title
               </span>
             </span>
           )}
-          {task?.issue && <Ref card={{ title: "", issue: task.issue, issue_kind: task.issue_kind }} />}
+          {task?.issue && <Ref card={{ issue: task.issue, issue_kind: task.issue_kind }} />}
           {!task && pull && <span>{pull.author}</span>}
           {task && <MachineOf always machine={task.machine || "server"} />}
           {task?.state === "running" ? <Clock since={task.started} /> : since && <span>{ago(since)}</span>}

@@ -7,6 +7,8 @@ user is in [the inbox](./inbox.md). It comes whole from `GET /api/board`, opens 
 
 - `board-list`: how it comes: a line for each work under its group, which folds, and stays folded on that device.
 - `board-cards`: the same in columns, with «Columns» at the top; each card goes to its place. The project of the bar filters both.
+- `board-gist`: what each work is about, under its title in a card and after it in a row, out of its own text; and what is known of
+  it: points, parts, what it goes behind, how many wait for it, who opened it, rounds, computer, lines, files and how long it took.
 - `board-asks`: a work that asks is the first of Running, with «Asks you», and leads to the inbox.
 - `board-start`: an issue dragged to Running, or «Start it» in its menu, starts; one behind another stays and says why.
 - `board-again`: one that did not work out today goes on from its menu, and leaves Finished today.
@@ -35,7 +37,8 @@ Preconditions:
 - `A`, `H` and `B` are the ids of the seeded `asks`, `needs_human` and `backlog` (`$V seed`).
 - The handles: `[data-board=columns|list]`, `[data-board-view=columns|list]`, `[data-board-column=ideas|issues|working|ended]`,
   `[data-card=<task id>]` (its reference while it has no task), `[data-asks]` in one that asks, `[data-fold=open|shut]`,
-  `[data-does=<action>]` in the menu.
+  `[data-does=<action>]` in the menu. In a card, `[data-top]` over the title, `[data-gist]` under it and
+  `[data-fact=after|points|parts|part-of|behind|files|by|opened|alone]`; in a row, `[data-beside]` after the title; `[data-ref]` in both.
 
 - **The whole walk.** One journey: it folds a group, passes to the columns, starts an issue by dragging it, resumes one that
   did not work out and goes to the one that asks.
@@ -51,6 +54,25 @@ Preconditions:
   Then `$V api GET /tasks/$H` shows the answer reached kamar, and `$B` that it started. The seeded `needs_human` then fails with
   `the task's worktree is gone` and comes back to Finished today as «Did not work out», with no «Try again» in its menu:
   `"rclick=[data-card=\"$H\"]" "wait=[data-does=open]" "gone=[data-does=again]"`.
+- **What a card is about.** With `--linear`, write three issues in `$RUN/linear/issues.json`, two of them with the `parent` of the
+  other, a `priority` from 1 to 4, a `creator` who is not `Verify` and a `description` with `**Why**` and `**Done when**`. Then add a
+  task with no reference and one behind it:
+
+  ```sh
+  cat > $RUN/linear/issues.json <<'JSON'
+  [{"identifier": "DEMO-1", "title": "Greet in the language of whoever reads", "priority": 1, "creator": "Ann", "assignee": "Verify", "labels": ["Languages"],
+    "description": "**Why**\nHalf of those who read it do not speak English.\n\n**Done when**\n- It greets in three languages."},
+   {"identifier": "DEMO-2", "title": "Greet in Spanish", "parent": "DEMO-1", "assignee": "Verify", "creator": "Verify", "description": "The one asked for most."},
+   {"identifier": "DEMO-3", "title": "Greet in French", "parent": "DEMO-1", "creator": "Bob", "description": "Three people asked for it in a week."}]
+  JSON
+  F=$($V api POST /tasks '{"repo":"demo","task":"Greet by name\n\nEverybody is greeted alike.\n\n**Done when**\n- It takes a name."}' | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+  $V api POST /tasks "{\"repo\":\"demo\",\"task\":\"Say goodbye too\",\"after\":[\"$F\"],\"machine\":\"any\"}"
+  $V browse gist $ON "expect=[data-card=\"$F\"] [data-beside]::Everybody is greeted alike" sleep=400 shot=list $COLS \
+    "expect=[data-card=\"$F\"] [data-fact=points]::1 to meet" "expect=[data-card=\"$F\"] [data-fact=behind]::1 waits for it" \
+    "expect=[data-card=DEMO-1] [data-fact=parts]::2 parts::60" "expect=[data-card=DEMO-2] [data-fact=part-of]::Greet in the language" shot=columns
+  ```
+
+  kamar reads Linear again half a minute later. The ended ones of the seed say what their brief does and what they changed.
 - **One that goes on for real.** `$V mcp gate-fails edit_repo '{"repo":"demo","gates":["test=false"]}'` and a task added with
   `"start":true` leave one in Finished today whose checks still fail, `F`, with its worktree. Put the gate back with
   `"gates":["test=sh test.sh"]`, then `"rclick=[data-card=\"$F\"]" "click=[data-does=again]"

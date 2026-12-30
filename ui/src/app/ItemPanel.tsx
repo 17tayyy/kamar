@@ -538,7 +538,7 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
         <h2 className={cn("mb-1.75", headline)}>{unmarked(issue.title)}</h2>
       </Editable>
       <Meta>
-        <Ref card={{ title: "", issue: ref, issue_kind: "kamar" }} />
+        <Ref card={{ issue: ref, issue_kind: "kamar" }} />
         {card.starts === "after" && !!card.after?.length && (
           <span className="flex min-w-0 items-center gap-1.25">
             <ClockIcon className="shrink-0" />
@@ -984,7 +984,7 @@ function Theirs({ issue, placed, frame, full, open }: ItemProps & { issue: Issue
     >
       <h2 className={cn("mb-1.75", headline)}>{unmarked(issue.title)}</h2>
       <Meta>
-        <Ref card={{ title: "", issue: issue.ref, issue_kind: issue.kind }} />
+        <Ref card={{ issue: issue.ref, issue_kind: issue.kind }} />
         {issue.url && (
           <a
             className={cn("flex items-center gap-1 underline decoration-app-line2 underline-offset-3 hover:text-app-fg", focus)}

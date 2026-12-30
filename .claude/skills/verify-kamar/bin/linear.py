@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 DIR, PORT = sys.argv[1], int(sys.argv[2])
 VIEWER = "Verify"
+PRIORITIES = ["No priority", "Urgent", "High", "Medium", "Low"]
 STATES = [("Backlog", "backlog"), ("Todo", "unstarted"), ("In Progress", "started"), ("In Review", "started"), ("Done", "completed")]
 
 
@@ -27,7 +28,9 @@ def save(all_issues):
 
 def node(i):
     return {"id": "u-" + i["identifier"], "identifier": i["identifier"], "title": i["title"], "description": i.get("description", ""),
-            "url": "https://linear.invalid/" + i["identifier"], "updatedAt": "2026-11-23T10:00:00Z", "priority": 0, "priorityLabel": "No priority",
+            "url": "https://linear.invalid/" + i["identifier"], "createdAt": i.get("created", "2026-11-20T10:00:00Z"), "updatedAt": "2026-11-23T10:00:00Z",
+            "priority": i.get("priority", 0), "priorityLabel": PRIORITIES[i.get("priority", 0)],
+            "parent": next(({"identifier": p["identifier"], "title": p["title"]} for p in issues() if p["identifier"] == i.get("parent")), None),
             "team": {"key": i["identifier"].split("-")[0]}, "project": None, "state": {"name": i.get("state", "Todo"), "type": i.get("type", "unstarted")},
             "assignee": {"name": i["assignee"]} if i.get("assignee") else None, "creator": {"name": i["creator"]} if i.get("creator") else None,
             "labels": {"nodes": [{"name": n} for n in i.get("labels", [])]}}

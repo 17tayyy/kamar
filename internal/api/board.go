@@ -55,6 +55,10 @@ type boardCard struct {
 	// IssueKind is the source of its issue: kamar, github or linear.
 	IssueKind string `json:"issue_kind,omitempty"`
 	Machine   string `json:"machine,omitempty"`
+	// Gist is what it is about, in as many words as a card has room for: why it is asked or, of one that ended, what it did.
+	Gist string `json:"gist,omitempty"`
+	// says is what its text says, which its Gist comes from.
+	says *saying
 }
 
 // How an issue of the board starts.
@@ -75,6 +79,8 @@ type boardIdea struct {
 	From    string    `json:"from"`
 	Session string    `json:"session,omitempty"`
 	At      time.Time `json:"at"`
+	// Gist is what it says after its title, in as many words as a card has room for.
+	Gist string `json:"gist,omitempty"`
 }
 
 // boardIssue is a task of the backlog, or an open issue with no task yet.
@@ -89,6 +95,16 @@ type boardIssue struct {
 	Labels        []string `json:"labels,omitempty"`
 	Priority      int      `json:"priority,omitempty"`
 	PriorityLabel string   `json:"priority_label,omitempty"`
+	// Points is how many things its text says have to be so for it to be done.
+	Points int `json:"points,omitempty"`
+	// Parts is how many open issues are a part of it, PartOf the one it is a part of, and Behind how many of the board go
+	// after it.
+	Parts  int       `json:"parts,omitempty"`
+	PartOf *boardRef `json:"part_of,omitempty"`
+	Behind int       `json:"behind,omitempty"`
+	// By is who opened one of GitHub or Linear, unless it was the user, and Opened when.
+	By     string     `json:"by,omitempty"`
+	Opened *time.Time `json:"opened,omitempty"`
 	// Starts is alone, person, when only a person starts it, or after, when it starts once those of After are in.
 	Starts string     `json:"starts"`
 	After  []boardRef `json:"after,omitempty"`
@@ -145,6 +161,10 @@ type boardWait struct {
 	Context     string        `json:"context,omitempty"`
 	Options     []boardOption `json:"options,omitempty"`
 	Recommended int           `json:"recommended,omitempty"`
+	// Round, Additions and Deletions are how far a task that asks got: its last round, and the lines its rounds changed.
+	Round     int `json:"round,omitempty"`
+	Additions int `json:"additions,omitempty"`
+	Deletions int `json:"deletions,omitempty"`
 	// NoAgent says the agent of a question's task cannot go on, so only the options that do not reach it can be picked.
 	NoAgent   bool           `json:"no_agent,omitempty"`
 	Secret    string         `json:"secret,omitempty"`
@@ -224,9 +244,13 @@ type boardEnded struct {
 	Publishing bool   `json:"publishing,omitempty"`
 	Rounds     int    `json:"rounds,omitempty"`
 	// Worked is how many seconds it worked.
-	Worked int64  `json:"worked,omitempty"`
-	Pull   string `json:"pull,omitempty"`
-	URL    string `json:"url,omitempty"`
+	Worked int64 `json:"worked,omitempty"`
+	// Additions, Deletions and Files are what it changed: its lines, and how many files they are in.
+	Additions int    `json:"additions,omitempty"`
+	Deletions int    `json:"deletions,omitempty"`
+	Files     int    `json:"files,omitempty"`
+	Pull      string `json:"pull,omitempty"`
+	URL       string `json:"url,omitempty"`
 }
 
 func (s *Server) getBoard(w http.ResponseWriter, r *http.Request) {
@@ -336,6 +360,7 @@ func (s *Server) board(ctx context.Context, project string) (boardView, error) {
 	if v.Resolved, err = b.resolved(today); err != nil {
 		return v, err
 	}
+	b.gists(&v)
 	v.YesterdayBy, err = h.worksBy(yesterday, today)
 	for _, n := range v.YesterdayBy {
 		v.EndedYesterday += n
@@ -376,8 +401,41 @@ func (b boardReads) has(name string) bool {
 
 func (b boardReads) card(t store.Task) boardCard {
 	name := b.Tools.RepoOf(b.ctx, t.Source)
-	return boardCard{Task: t.ID, Title: firstLine(t.Text, 120), Repo: name, Project: b.projects[strings.ToLower(name)], Issue: t.IssueRef(), IssueKind: t.IssueKind(),
-		Machine: store.MachineKey(t.Machine)}
+	return boardCard{Task: t.ID, Title: headline(t.Text), Repo: name, Project: b.projects[strings.ToLower(name)], Issue: t.IssueRef(), IssueKind: t.IssueKind(),
+		Machine: store.MachineKey(t.Machine), says: b.texts.of(t.Text, true)}
+}
+
+// gists have each card say what it is about, once all are there: what several say alike tells none of them apart.
+func (b boardReads) gists(v *boardView) {
+	all := map[*saying]bool{}
+	each := func(to func(c *boardCard, done bool)) {
+		for i := range v.Issues {
+			to(&v.Issues[i].boardCard, false)
+		}
+		for i := range v.Working {
+			to(&v.Working[i].boardCard, false)
+		}
+		for i := range v.Waiting {
+			to(&v.Waiting[i].boardCard, false)
+		}
+		for i := range v.Ended {
+			// Of one that did not make it, why is what matters.
+			if e := &v.Ended[i]; e.Kind != endedFailed || e.Why == "" {
+				to(&e.boardCard, true)
+			}
+		}
+	}
+	each(func(c *boardCard, _ bool) {
+		if c.says != nil {
+			all[c.says] = true
+		}
+	})
+	but := shared(all)
+	each(func(c *boardCard, done bool) {
+		if c.says != nil && c.Gist == "" {
+			c.Gist = c.says.gist(done, but)
+		}
+	})
 }
 
 // ideas are the open ideas of the board's project.
@@ -389,7 +447,8 @@ func (b boardReads) ideas() ([]boardIdea, error) {
 	out := []boardIdea{}
 	for _, i := range all {
 		if b.project == "" || i.Project == b.project {
-			out = append(out, boardIdea{ID: i.ID, Title: firstLine(i.Text, 120), Text: clip(i.Text, ideaTextMost), Project: i.Project, Files: len(i.Files), From: i.Origin, Session: i.Session, At: i.Created})
+			out = append(out, boardIdea{ID: i.ID, Title: headline(i.Text), Text: clip(i.Text, ideaTextMost), Project: i.Project, Files: len(i.Files), From: i.Origin, Session: i.Session, At: i.Created,
+				Gist: b.texts.of(i.Text, true).gist(false, nil)})
 		}
 	}
 	return out, nil
@@ -423,6 +482,17 @@ func (b boardReads) issues(look queue.Look, list openList) ([]boardIssue, error)
 	for _, i := range open {
 		refs[strings.ToLower(i.Ref)] = i
 	}
+	// me is the user where each is kept. Linear gives those of the user and those of nobody, so whoever one is assigned to is
+	// the user.
+	parts, me := map[string]int{}, map[string]string{kindGitHub: b.prs.me}
+	for _, i := range open {
+		if i.Parent != nil {
+			parts[i.Parent.Issue]++
+		}
+		if i.Kind == kindLinear && i.Assignee != "" {
+			me[kindLinear] = i.Assignee
+		}
+	}
 	inProjects(b.cfg, look.Own)
 	own := make(map[string]store.OwnIssue, len(look.Own))
 	for _, i := range look.Own {
@@ -441,7 +511,7 @@ func (b boardReads) issues(look queue.Look, list openList) ([]boardIssue, error)
 			c.Starts = startsAlone
 		}
 		if i, ok := refs[strings.ToLower(t.Issue)]; ok && t.Issue != "" {
-			c.of(i)
+			c.of(i, parts[i.Ref], me[i.Kind])
 		}
 		out = append(out, c)
 	}
@@ -450,7 +520,8 @@ func (b boardReads) issues(look queue.Look, list openList) ([]boardIssue, error)
 		if !ok || b.project != "" && i.Project != b.project {
 			continue
 		}
-		c := boardIssue{boardCard: boardCard{Title: i.Title, Repo: b.repoOf(b.ctx, i.Source), Project: i.Project, Issue: i.Ref, IssueKind: kindOwn, Machine: store.MachineKey(o.Machine)}, Kind: kindOwn,
+		c := boardIssue{boardCard: boardCard{Title: i.Title, Repo: b.repoOf(b.ctx, i.Source), Project: i.Project, Issue: i.Ref, IssueKind: kindOwn, Machine: store.MachineKey(o.Machine),
+			says: b.texts.of(factory.IssueText(i, b.cfg.Strange.Language), false)}, Kind: kindOwn,
 			Defined: !i.Definition.Empty(), Files: len(i.Files), Labels: i.Labels, Priority: i.Priority, PriorityLabel: priorityLabel(i.Priority), Starts: startsPerson,
 			Waits: o.Waits, Until: moment(o.Until), After: b.refs(o.After, own), At: moment(i.Created)}
 		if o.Waits == queue.WaitsAfter {
@@ -476,16 +547,38 @@ func (b boardReads) issues(look queue.Look, list openList) ([]boardIssue, error)
 		if taken[strings.ToLower(i.Ref)] {
 			continue
 		}
-		c := boardIssue{boardCard: boardCard{Title: i.Title, Repo: i.Repo, Project: b.projects[strings.ToLower(i.Repo)], Issue: i.Ref, IssueKind: i.Kind}, Kind: i.Kind, Starts: startsPerson, At: moment(i.Updated)}
-		c.of(i)
+		c := boardIssue{boardCard: boardCard{Title: i.Title, Repo: i.Repo, Project: b.projects[strings.ToLower(i.Repo)], Issue: i.Ref, IssueKind: i.Kind, says: b.texts.of(i.Body, false)}, Kind: i.Kind, Starts: startsPerson, At: moment(i.Updated)}
+		c.of(i, parts[i.Ref], me[i.Kind])
 		out = append(out, c)
+	}
+	behind := map[boardRef]int{}
+	for _, c := range out {
+		for _, a := range c.After {
+			behind[boardRef{Task: a.Task, Issue: a.Issue}]++
+		}
+	}
+	for i := range out {
+		c := &out[i]
+		if c.says != nil {
+			c.Points = c.says.points
+		}
+		if c.Task != "" {
+			c.Behind = behind[boardRef{Task: c.Task}]
+		}
+		if c.Kind == kindOwn {
+			c.Behind += behind[boardRef{Issue: c.Issue}]
+		}
 	}
 	return out, nil
 }
 
 // of has a card say what only its issue does.
-func (c *boardIssue) of(i issueView) {
+func (c *boardIssue) of(i issueView, parts int, me string) {
 	c.URL, c.Labels, c.Priority, c.PriorityLabel = i.URL, i.Labels, i.Priority, i.PriorityLabel
+	c.Parts, c.PartOf, c.Opened = parts, i.Parent, i.Created
+	if !strings.EqualFold(i.Creator, me) {
+		c.By = i.Creator
+	}
 }
 
 func (b boardReads) titleOf(id string) string {
@@ -496,7 +589,7 @@ func (b boardReads) titleOf(id string) string {
 			return ""
 		}
 	}
-	return firstLine(t.Text, 120)
+	return headline(t.Text)
 }
 
 func (b boardReads) working(look queue.Look, all []store.Task) ([]boardWork, error) {
@@ -714,6 +807,8 @@ func (b boardReads) ask(c *boardWait, id string) {
 	r := outlineOf(t)
 	c.boardCard, c.Since, c.Kind, c.Question = b.card(t), moment(t.Finished), boardQuestion, r.Question
 	c.NoAgent = !mcp.GoesOn(t)
+	n := changedBy(nil, t, r)
+	c.Round, c.Additions, c.Deletions = len(r.Rounds), n.Additions, n.Deletions
 	if r.Secret != "" {
 		c.Kind, c.Secret = boardSecret, r.Secret
 	}
@@ -734,7 +829,10 @@ func (b boardReads) pull(c *boardWait, read pullRead) {
 		WaitsTurn: read.WaitsTurn}
 	if t, ok := b.byID[p.TaskID]; ok {
 		c.Issue, c.IssueKind, c.Machine, c.Pull.Rounds = t.IssueRef(), t.IssueKind(), store.MachineKey(t.Machine), len(outlineOf(t).Rounds)
+		c.says = b.texts.of(t.Text, true)
 		c.Pull.Image = b.image(t.ID, c.Pull.Rounds)
+	} else if c.Gist = b.summaryOf(p); c.Gist == "" {
+		c.says = b.texts.of(openingOf(p.Pull.Body), false)
 	}
 }
 
@@ -818,8 +916,9 @@ func (b boardReads) ended(today time.Time, h *historyReads) ([]boardEnded, error
 			c.Pull, c.URL = pullKeyOf(name.String(), t.PRNumber), t.PRURL
 		}
 		if of.followed {
-			c.Pull, c.URL = pullKeyOf(p.Repo, p.Pull.Number), p.Pull.URL
+			c.Pull, c.URL, c.Gist = pullKeyOf(p.Repo, p.Pull.Number), p.Pull.URL, b.summaryOf(p)
 		}
+		c.changed(p, r)
 		if !of.followed || t.State != store.Done {
 			c.Lacks, c.Publishing = b.Tools.Lacks(t), t.Publishing
 		}
@@ -851,8 +950,9 @@ func (b boardReads) ended(today time.Time, h *historyReads) ([]boardEnded, error
 		if p.Pull.Merged == nil || p.TaskID != "" || !b.has(p.Repo) {
 			continue
 		}
-		c := boardEnded{boardCard: boardCard{Title: p.Pull.Title, Repo: p.Repo, Project: b.projects[strings.ToLower(p.Repo)]}, Kind: endedMerged,
-			Pull: pullKeyOf(p.Repo, p.Pull.Number), URL: p.Pull.URL}
+		c := boardEnded{boardCard: boardCard{Title: p.Pull.Title, Repo: p.Repo, Project: b.projects[strings.ToLower(p.Repo)], Gist: b.summaryOf(p),
+			says: b.texts.of(openingOf(p.Pull.Body), false)}, Kind: endedMerged, Pull: pullKeyOf(p.Repo, p.Pull.Number), URL: p.Pull.URL}
+		c.changed(p, factory.Report{})
 		if shipped(p) {
 			c.Kind = endedProduction
 		}
@@ -860,6 +960,28 @@ func (b boardReads) ended(today time.Time, h *historyReads) ([]boardEnded, error
 	}
 	slices.SortStableFunc(out, func(x, y boardEnded) int { return moments(y.Ended).Compare(moments(x.Ended)) })
 	return out, nil
+}
+
+// summaryOf is what the brief of a pull request says it does, as a card has room for; none without a brief.
+func (b boardReads) summaryOf(p store.Pull) string {
+	var br factory.Brief
+	if len(p.Brief) == 0 || json.Unmarshal(p.Brief, &br) != nil {
+		return ""
+	}
+	return b.texts.of(br.Summary, false).gist(true, nil)
+}
+
+// changed has the card say what it changed: the files of its pull request, or else what the task's rounds left.
+func (c *boardEnded) changed(p store.Pull, r factory.Report) {
+	for _, f := range p.Files {
+		c.Files, c.Additions, c.Deletions = c.Files+1, c.Additions+f.Additions, c.Deletions+f.Deletions
+	}
+	if c.Files > 0 {
+		return
+	}
+	for _, f := range r.Changes {
+		c.Files, c.Additions, c.Deletions = c.Files+1, c.Additions+f.Additions, c.Deletions+f.Deletions
+	}
 }
 
 // leftFlag is where the store has the tasks that did not make it, or have no pull request, that the user left as they are,

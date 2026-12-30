@@ -51,7 +51,11 @@ type Issue struct {
 	State       string
 	// StateType is the kind of state: backlog, unstarted, started, completed or canceled.
 	StateType string
+	Created   time.Time
 	Updated   time.Time
+	// Parent is the reference of the issue it is a part of, and ParentTitle its title.
+	Parent      string
+	ParentTitle string
 	// Priority goes from 1, urgent, to 4, low; 0 is none.
 	Priority      int
 	PriorityLabel string
@@ -97,8 +101,8 @@ func (c Client) Viewer(ctx context.Context) (string, error) {
 }
 
 // issueFields are what kamar reads of each issue.
-const issueFields = "id identifier title description url updatedAt priority priorityLabel " +
-	"team { key } project { name } state { name type } assignee { name } creator { name } labels(first: 20) { nodes { name } }"
+const issueFields = "id identifier title description url createdAt updatedAt priority priorityLabel " +
+	"parent { identifier title } team { key } project { name } state { name type } assignee { name } creator { name } labels(first: 20) { nodes { name } }"
 
 const issueQuery = `query($id: String!) {
   issue(id: $id) { ` + issueFields + ` }
@@ -107,10 +111,11 @@ const issueQuery = `query($id: String!) {
 type issueNode struct {
 	ID, Identifier, Title, URL string
 	Description                *string
-	UpdatedAt                  time.Time
+	CreatedAt, UpdatedAt       time.Time
 	Priority                   float64
 	PriorityLabel              string
 	Team                       struct{ Key string }
+	Parent                     *struct{ Identifier, Title string }
 	Project                    *struct{ Name string }
 	State                      struct{ Name, Type string }
 	Assignee                   *struct{ Name string }
@@ -120,9 +125,12 @@ type issueNode struct {
 
 func (n issueNode) issue() Issue {
 	i := Issue{ID: n.ID, Identifier: n.Identifier, Title: n.Title, URL: n.URL, Team: n.Team.Key, State: n.State.Name, StateType: n.State.Type,
-		Updated: n.UpdatedAt, Priority: int(n.Priority), PriorityLabel: n.PriorityLabel}
+		Created: n.CreatedAt, Updated: n.UpdatedAt, Priority: int(n.Priority), PriorityLabel: n.PriorityLabel}
 	if n.Description != nil {
 		i.Description = *n.Description
+	}
+	if n.Parent != nil {
+		i.Parent, i.ParentTitle = n.Parent.Identifier, n.Parent.Title
 	}
 	if n.Project != nil {
 		i.Project = n.Project.Name

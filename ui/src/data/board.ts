@@ -27,6 +27,8 @@ export interface BoardCard {
   issue_kind?: "kamar" | "github" | "linear";
   // machine is "server" for kamar's server and "any" for the first that can.
   machine?: string;
+  // gist is what it is about, or what it did once ended, already cut to what a card has room for.
+  gist?: string;
 }
 
 export interface BoardIdea extends BoardCard {
@@ -64,6 +66,15 @@ export interface BoardIssue extends BoardCard {
   waits?: string;
   until?: string;
   at?: string;
+  // points is how many things have to be so for it to be done; parts how many open issues are a part of it, and part_of the
+  // one it is a part of; behind how many go after it.
+  points?: number;
+  parts?: number;
+  part_of?: After;
+  behind?: number;
+  // by is who opened it, unless it was the user, and opened when.
+  by?: string;
+  opened?: string;
 }
 
 // BoardResolved is something that waited for the user and was settled today.
@@ -104,6 +115,10 @@ export interface BoardWait extends BoardCard {
   context?: string;
   options?: BoardOption[];
   recommended?: number;
+  // round, additions and deletions are how far a task that asks got.
+  round?: number;
+  additions?: number;
+  deletions?: number;
   no_agent?: boolean;
   secret?: string;
   pull?: BoardPull;
@@ -150,6 +165,9 @@ export interface BoardEnded extends BoardCard {
   publishing?: boolean;
   rounds?: number;
   worked?: number;
+  additions?: number;
+  deletions?: number;
+  files?: number;
   pull?: string;
   url?: string;
 }
@@ -236,7 +254,7 @@ export function lineOf(p: Placed): TaskLine | undefined {
   return { id: task, state: stateOf(p), repo, issue, task: title, created: "", machine: machine === "server" ? undefined : machine };
 }
 
-const queued = ({ task, title, repo, project, issue, issue_kind, machine }: BoardCard): BoardWork => ({
+const queued = ({ task, title, repo, project, issue, issue_kind, machine, gist }: BoardCard): BoardWork => ({
   task,
   title,
   repo,
@@ -244,6 +262,7 @@ const queued = ({ task, title, repo, project, issue, issue_kind, machine }: Boar
   issue,
   issue_kind,
   machine,
+  gist,
   state: "queued",
   additions: 0,
   deletions: 0,

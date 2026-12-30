@@ -85,7 +85,16 @@ const board: Board = {
   ],
   ended: [
     { ...shop, task: "e1", title: "One PDF a quarter", kind: "production", state: "done", ended: new Date().toISOString(), worked: 2280 },
-    { ...blog, task: "e2", title: "Stock from the warehouse", kind: "failed", state: "needs_human", ended: ago(0), why: "It reads 100 an hour", can_go_on: true },
+    {
+      ...blog,
+      task: "e2",
+      title: "Stock from the warehouse",
+      kind: "failed",
+      state: "needs_human",
+      ended: ago(0),
+      why: "the agent did not finish: API Error: 500 overloaded",
+      can_go_on: true,
+    },
   ],
   ended_yesterday: 30,
   yesterday_by: { shop: 21, blog: 9 },
@@ -206,7 +215,7 @@ test("the board shows its columns with all a card says", async () => {
   expect(cards("ended")).toEqual(["e1", "e2"]);
   expect($('[data-slot="board-summary"]')?.textContent).toBe("1 running · 1 queued");
   for (const words of ["SHO-4", "Coupons that expire", "prices"]) expect(card("i1").textContent).toContain(words);
-  expect(card("i2").textContent).toContain("Behind another");
+  expect(card("i2").textContent).toContain("Behind “Search with typos”");
   expect(card("acme/blog#57").textContent).toContain("#57");
   for (const words of ["shop", "SHO-2", "18 min", "Edits", "search/like.ts", "+140", "−9"]) expect(card("r1").textContent).toContain(words);
   expect(card("r1").querySelector("[data-steps]")?.getAttribute("aria-label")).toBe("Phase 2 of 5: Build");
@@ -215,7 +224,7 @@ test("the board shows its columns with all a card says", async () => {
   expect(card("w1").querySelector("a")?.getAttribute("href")).toBe("/?work=w1&in=waiting");
   expect(card("e1").textContent).toContain("In production");
   expect(card("e2").textContent).toContain("Did not work out");
-  expect(card("e2").title).toBe("It reads 100 an hour");
+  expect(card("e2").title).toBe("The agent did not finish");
   expect(card("i2").title).toBe("Starts once this ends: Search with typos");
   expect(card("e2").querySelector("time")?.textContent).toMatch(/^\d+:\d\d/);
   expect(card("w1").querySelector("time")?.textContent).toBe("24 min");
@@ -271,7 +280,105 @@ test("a card says what its agent does as the events come, and its phase while no
   expect(card("r1").querySelector("[data-doing]")?.textContent).toBe("Runspnpm test");
   const { apply } = await import("~/data/api");
   await act(async () => void apply((path, data) => (path === "/board" ? { ...(data as Board), working: [{ ...board.working[0], phase: "gates" }] } : data)));
-  expect(card("r1").querySelector("[data-doing]")?.textContent).toBe("Running the checks");
+  expect(card("r1").querySelector("[data-doing]")).toBeNull();
+  expect(card("r1").querySelector("[data-phase]")?.textContent).toBe("Running the checks");
+});
+
+test("a task with no reference, priority or labels says what it is about, what it goes behind and what is left of it", async () => {
+  const gist = "Two people at once get the same number. The second one loses what they wrote.";
+  const one = { ...shop, task: "k1", title: "Each order has its own number", gist, points: 4, behind: 2, starts: "after" as const, at: ago(3 * 1440), machine: "any" };
+  answers["/board"] = { ...board, issues: [{ ...one, after: [{ task: "r1", title: "Search with `typos`" }, { issue: "SHO-9" }] }] };
+  await open();
+  const facts = (id: string) => [...card(id).querySelectorAll<HTMLElement>("[data-fact]")].map((f) => f.textContent);
+  expect(card("k1").querySelector("[data-top]")!.textContent).toMatch(/shop3 days$/);
+  expect(card("k1").querySelector("[data-gist]")!.textContent).toBe(gist);
+  expect(facts("k1")).toEqual(["Behind 2: “Search with typos”", "4 to meet", "2 wait for it"]);
+  expect(card("k1").textContent).toContain("Any computer");
+  await click(button("List"));
+  expect(card("k1").querySelector("[data-beside]")!.textContent).toBe(gist);
+  expect(card("k1").textContent).toContain("Behind 2: “Search with typos”");
+});
+
+test("an issue says what it is a part of, who opened it and when, and how much it matters in a word", async () => {
+  const of = { ...shop, title: "Pay in parts", kind: "linear" as const, issue_kind: "linear" as const, starts: "person" as const };
+  answers["/board"] = {
+    ...board,
+    issues: [
+      { ...of, issue: "SHO-7", parts: 3, priority: 1, opened: ago(2 * 1440) },
+      { ...of, issue: "SHO-8", part_of: { issue: "SHO-7", title: "Pay in parts" }, by: "ann@example.com", files: 1 },
+    ],
+  };
+  await open();
+  const facts = (id: string) => [...card(id).querySelectorAll<HTMLElement>("[data-fact]")].map((f) => f.textContent);
+  expect(facts("SHO-7")).toEqual(["3 parts", "Opened 2 days ago"]);
+  expect(card("SHO-7").querySelector("[data-rank]")!.textContent).toBe("Urgent");
+  expect(facts("SHO-8")).toEqual(["Part of “Pay in parts”", "1 capture", "By ann"]);
+  expect(card("SHO-8").querySelector("[data-rank]")).toBeNull();
+});
+
+test("a reference is whole, and in the list a title starts where the others do with one or without", async () => {
+  const long = "STOREFRONT-12345";
+  answers["/board"] = { ...board, issues: [{ ...board.issues[0], issue: long, issue_kind: "linear" }, board.issues[1]] };
+  await open();
+  const ref = () => card("i1").querySelector<HTMLElement>("[data-ref]")!;
+  const uncut = () => {
+    expect(ref().textContent).toBe(long);
+    // What hides what does not fit wraps it, so that it leaves whole.
+    for (let el = ref(); !el.matches("[data-top], article"); el = el.parentElement!) {
+      expect(el.className).not.toMatch(/truncate|(^| )w-\d/);
+      if (el.className.includes("overflow-hidden")) expect(el.className).toContain("flex-wrap");
+    }
+  };
+  uncut();
+  await click(button("List"));
+  uncut();
+  // Its state is all that goes before a title.
+  for (const id of ["i1", "i2"]) {
+    const [first, second] = card(id).children;
+    expect([first.querySelector("svg") !== null, first.textContent, second.contains(card(id).querySelector("h3"))]).toEqual([true, "", true]);
+  }
+});
+
+test("a reference of kamar's own has no mark on the board, and one of Linear has it", async () => {
+  answers["/board"] = { ...board, issues: ["kamar", "linear"].map((kind) => ({ ...board.issues[0], task: kind, issue_kind: kind })) };
+  await open();
+  const marks = () => ["kamar", "linear"].map((id) => card(id).querySelectorAll("[data-ref] svg").length);
+  expect(marks()).toEqual([0, 1]);
+  await click(button("List"));
+  expect(marks()).toEqual([0, 1]);
+});
+
+test("what runs, asks or ended says how far it got, and one that did not work out why", async () => {
+  const [run] = board.working;
+  answers["/board"] = {
+    ...board,
+    working: [{ ...run, gist: "People misspell what they look for." }],
+    waiting: [{ ...board.waiting[0], round: 3, additions: 12, deletions: 5, gist: "Who waits longest loses their place." }],
+    ended: [
+      { ...board.ended[0], issue: "SHO-3", pull: "acme/shop#31", kind: "merged", rounds: 1, additions: 90, deletions: 7, files: 4, gist: "One file for each quarter." },
+      { ...board.ended[1], rounds: 1, worked: 3600, gist: "Read the stock each night." },
+    ],
+  };
+  await open();
+  for (const words of ["People misspell", "Building", "Round 2", "Server"]) expect(card("r1").textContent!.toLowerCase()).toContain(words.toLowerCase());
+  for (const words of ["Who waits longest", "Asks you", "round 3", "+12", "−5"]) expect(card("w1").textContent).toContain(words);
+  expect(card("e1").querySelector("[data-top]")!.textContent).toContain("SHO-3·PR 31");
+  for (const words of ["One file for each quarter.", "+90", "−7", "First time·38 min·4 files"]) expect(card("e1").textContent).toContain(words);
+  // Why is in the words of the inbox, with no error of a program.
+  expect(card("e2").querySelector("[data-gist]")!.textContent).toBe("The agent did not finish");
+  expect(card("e2").textContent).toContain("1 round·1 h 0 min");
+  await click(button("List"));
+  expect(card("e1").textContent).toContain("First time · 38 min · 4 files");
+  expect(card("e2").querySelector("[data-beside]")!.textContent).toBe("The agent did not finish");
+});
+
+test("a column with nothing in it leaves its room to the others, unless all are empty", async () => {
+  await open();
+  const narrow = () => [...document.querySelectorAll<HTMLElement>("[data-board-column]")].filter((c) => /(^| )shrink-0/.test(c.className)).map((c) => c.dataset.boardColumn);
+  expect(narrow()).toEqual(["ideas"]);
+  const { apply } = await import("~/data/api");
+  await act(async () => void apply((path, data) => (path === "/board" ? { ...(data as Board), issues: [], working: [], waiting: [], ended: [] } : data)));
+  expect(narrow()).toEqual([]);
 });
 
 test("the list says the same, and the project of the bar filters both", async () => {

@@ -43,6 +43,10 @@ const asks = {
   issue: "SHO-39",
   machine: "server",
   title: "Export the orders as CSV",
+  gist: "The accountant copies them by hand at the end of each month.",
+  round: 1,
+  additions: 58,
+  deletions: 3,
   since: ago(18),
   question: "Should the dates in the CSV go in UTC or in the user's time zone?",
   options: [
@@ -76,27 +80,28 @@ const totalPull = {
   pull: { pull: "acme/shop#142", number: 142, url: "https://github.com/acme/shop/pull/142", author: "kamar", state: "open", additions: 96, deletions: 14, rounds: 2, risk: "low", counts: true, image: { round: 2, name: "cart-total.png", url: evidence(total, 2, "cart-total.png") } },
 };
 
-const issue = (of, ref, title, label, priority) => ({ ...of, ...kamar, kind: "kamar", issue: ref, title, labels: [label], priority, defined: true, starts: "person" });
-const totalIssue = issue(shop, "SHO-42", "Show the total before checkout", "checkout", 2);
+const issue = (of, ref, title, label, priority, points, days, gist) => ({ ...of, ...kamar, kind: "kamar", issue: ref, title, gist, labels: [label], priority, points, defined: true, starts: "person", at: ago(days * 1440) });
+const totalGist = "Two in five leave at the last step, when they first see what the delivery adds.";
+const totalIssue = issue(shop, "SHO-42", "Show the total before checkout", "checkout", 2, 3, 2, totalGist);
 const issues = [
-  issue(shop, "SHO-44", "Remember the size a customer picked last", "catalogue", 3),
-  issue(api, "API-26", "Limit how often a voucher can be tried", "payments", 2),
-  issue(shop, "SHO-45", "Open an order from its email", "orders", 3),
+  issue(shop, "SHO-44", "Remember the size a customer picked last", "catalogue", 3, 2, 4, "Whoever comes back picks the same size again, and one in ten picks the wrong one."),
+  issue(api, "API-26", "Limit how often a voucher can be tried", "payments", 2, 4, 5, "Someone tried nine thousand codes in a night until one worked."),
+  issue(shop, "SHO-45", "Open an order from its email", "orders", 3, 2, 8, "The email says an order is on its way, and to see it one has to look for it by hand."),
 ];
 const ideas = [
-  { id: "i1", ...shop, title: "Gift wrapping as an extra at checkout", text: "Gift wrapping as an extra at checkout", from: "app", at: ago(95) },
-  { id: "i2", ...shop, title: "Scan a receipt to return something", text: "Scan a receipt to return something", from: "session", at: ago(1500) },
+  { id: "i1", ...shop, title: "Gift wrapping as an extra at checkout", text: "Gift wrapping as an extra at checkout", gist: "Asked for each December, and by phone.", from: "app", at: ago(95) },
+  { id: "i2", ...shop, title: "Scan a receipt to return something", text: "Scan a receipt to return something", gist: "The number of an order is long, and most mistype it.", from: "session", at: ago(1500) },
 ];
-const work = (of, task, ref, title, more) => ({ ...of, ...kamar, task, issue: ref, title, state: "running", machine: "studio", additions: 0, deletions: 0, ...more });
-const filters = work(shop, "f1c0a911", "SHO-40", "Filter products by size and colour", { phase: "work", round: 1, since: ago(11.4), additions: 86, deletions: 12, doing: { kind: "tool", tool: "Edit", detail: "src/catalogue/Filters.tsx" } });
-const payment = work(api, "d7720e3b", "API-21", "Try a payment again when the bank does not answer", { phase: "gates", round: 2, since: ago(26.1), additions: 54, deletions: 9, machine: "server" });
-const delivery = work(shop, "e05b7d66", "SHO-41", "Say the delivery day of each order", { state: "queued", waits: "slot" });
-const ended = (of, ref, title, kind, minutes, worked) => ({ ...of, ...kamar, task: ref.toLowerCase(), issue: ref, title, kind, state: "done", ended: ago(minutes), rounds: 1, worked, machine: "studio" });
+const work = (of, task, ref, title, gist, more) => ({ ...of, ...kamar, task, issue: ref, title, gist, state: "running", machine: "studio", additions: 0, deletions: 0, ...more });
+const filters = work(shop, "f1c0a911", "SHO-40", "Filter products by size and colour", "Most look for one size, and see all of them.", { phase: "work", round: 1, since: ago(11.4), additions: 86, deletions: 12, doing: { kind: "tool", tool: "Edit", detail: "src/catalogue/Filters.tsx" } });
+const payment = work(api, "d7720e3b", "API-21", "Try a payment again when the bank does not answer", "A payment the bank does not answer in time is lost, and with it the order.", { phase: "gates", round: 2, since: ago(26.1), additions: 54, deletions: 9, machine: "server" });
+const delivery = work(shop, "e05b7d66", "SHO-41", "Say the delivery day of each order", "Half of what support is asked is when an order comes.", { state: "queued", waits: "slot" });
+const ended = (of, ref, title, kind, minutes, worked, gist, more) => ({ ...of, ...kamar, task: ref.toLowerCase(), issue: ref, title, gist, ...more, kind, state: "done", ended: ago(minutes), rounds: 1, worked, machine: "studio" });
 const done = [
-  ended(shop, "SHO-36", "Keep the cart after signing in", "production", 66, 1500),
-  ended(api, "API-20", "Send the receipt again from an order", "production", 98, 2160),
-  ended(api, "API-19", "Which requests are the slowest", "report", 131, 840),
-  ended(shop, "SHO-35", "Load the photos of the catalogue faster", "production", 154, 2820),
+  ended(shop, "SHO-36", "Keep the cart after signing in", "production", 66, 1500, "What is in the cart before signing in is still there after.", { pull: "acme/shop#140", additions: 74, deletions: 21, files: 5 }),
+  ended(api, "API-20", "Send the receipt again from an order", "production", 98, 2160, "An order has a button that sends its receipt again.", { pull: "acme/api#87", additions: 112, deletions: 8, files: 6 }),
+  ended(api, "API-19", "Which requests are the slowest", "report", 131, 840, "Three requests take most of the time, all of them of the catalogue."),
+  ended(shop, "SHO-35", "Load the photos of the catalogue faster", "production", 154, 2820, "Each photo comes at the size it is shown, and not whole.", { pull: "acme/shop#139", additions: 203, deletions: 67, files: 9 }),
 ];
 
 const settled = done
@@ -291,7 +296,7 @@ const others = [filters];
 const at = (minutes) => new Date(now.getTime() + minutes * 60_000);
 const doing = (tool, detail) => ({ kind: "tool", tool, detail });
 const step = (minutes, ms, card, rounds = []) => {
-  const running = work(shop, total, "SHO-42", task.task, { since: now.toISOString(), ...card });
+  const running = work(shop, total, "SHO-42", task.task, totalGist, { since: now.toISOString(), ...card });
   return {
     time: at(minutes),
     ms,

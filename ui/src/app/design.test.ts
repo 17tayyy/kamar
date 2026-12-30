@@ -87,11 +87,12 @@ test("a component names its corners by the tokens, but for the few pixels of a b
 
 test("beside something open, the facts of a row leave before its title does", () => {
   const row = files["./BoardRow.tsx"];
-  // The title has its part of the row whatever goes with it, and what goes with it may be cut or leave.
-  expect(row).toContain("grid-cols-[auto_minmax(40%,1fr)_auto]");
+  // The title has its part of the row whatever goes with it, and what goes with it leaves whole.
+  expect(row).toContain("min-w-[40cqw] flex-1 flex-wrap");
+  expect(row).toContain("min-w-0 flex-row-reverse flex-wrap");
   expect(row).toMatch(/const facts = "contents @max-\[600px\]:hidden"/);
-  // The words of a pull request that goes in on its own are the longest: they go by the title, and leave as the rest.
-  expect(row).toContain('<span className="min-w-20 flex-1 truncate text-app-mut text-app-sm @max-[600px]:hidden" title={t("prs.waits")}>');
+  // What a work is about or does are the most words: they go by the title, and leave as the rest.
+  expect(row).toContain('<Beside className="min-w-0 flex-[1_1_150px] truncate text-app-mut text-app-sm leading-5 @max-[600px]:hidden"');
 });
 
 test("beside something open, the week goes sideways before what it says goes out of its day", () => {
@@ -141,12 +142,16 @@ test("on a phone, the headings of the sections are as large as the rows under th
 
 test("the four columns of the board fit at 1280 px beside the bar", () => {
   // 1280 less the bar and the edges of the page leaves 1020 px, and what goes round the columns takes 32 of them.
-  expect(files["./Board.tsx"]).toContain("min-w-59 max-w-110");
+  expect(files["./Board.tsx"]).toContain("min-w-59 max-w-120.5");
   expect(59 * 4 * 4 + 32).toBeLessThan(1020);
 });
 
-test("a row with no risk keeps the place of it, for the lines of all to be in one column", () => {
-  for (const name of ["Prs", "BoardRow"]) expect(files[`./${name}.tsx`], name).toMatch(/className=\{?(?:cn\()?"flex min-w-3\.25/);
+test("a row with no risk or no reference keeps the place of it, for the lines of all to be in one column", () => {
+  expect(files["./Prs.tsx"]).toMatch(/className=\{?(?:cn\()?"flex min-w-3\.25/);
+  // On the board the risk goes before them.
+  const row = files["./BoardRow.tsx"];
+  expect(row).toContain('isNow(placed) || placed.column === "ended" ? "min-w-18.5"');
+  expect(row).toContain('"flex min-w-22 shrink-0 justify-end"');
 });
 
 test("on the whole page, the foot of what is open goes across it with its buttons at the end", () => {

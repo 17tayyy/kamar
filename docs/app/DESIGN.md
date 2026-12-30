@@ -264,22 +264,39 @@ plan is `timer`.
   Running, first, with "Asks you", and leads to the inbox; what did not work out today is in Finished today too.
 - It is a list as it comes, and columns if the user says so at the right of the header: each device keeps its own. On a phone
   it is one button. In columns they go as the work does: Ideas, Issues, Running and Finished today.
-- A row of the list is one line, 34 px high and 46 px on a phone. The states and the titles go one under the other down the
-  whole list, whatever the group: over 600 px, before them go the priority and the reference, and with no reference in the
-  whole list there is no room left for it. After the title, what its agent does or why it waits; at the right, the steps, the
-  lines, how it ended, the project and when.
+- A row of the list is one line, 34 px high. The states and the titles go one under the other down the whole list, whatever the
+  group, with nothing before them: what not every row has goes after the title and leaves no gap where it is missing. After
+  the title goes what it is about, where at least 150 px are left for it, or what its agent does or why it waits; at the right,
+  what it goes behind, its labels, its steps, its computer, its lines or how it ended, its priority, its whole reference, its
+  project and when.
+- On a phone a row has its title in up to two lines, with when beside it, and what it is about or does under it, with its
+  reference and its project.
 - The heading of a group stays at the top while its rows go by, and folds it with a press, which each device keeps. An empty
   one says so in a line.
-- Up to 760 px wide a row leaves out what the agent is doing and its steps, and up to 600 px, as with a panel open on a small
-  window, all but its state, its title, "Asks you", its priority, its project and when.
-- Each column is at least 236 px wide, so that the four fit beside the bar at 1280 px. On a smaller window they go sideways,
-  and on a phone each takes most of the screen, with the edge of the next one in sight.
-- A card says no more than it needs: its project, its reference, its priority and when over the title, and under it its state
-  in words, its label or what its agent does with its steps. A row says the same as its card.
+- A title keeps two fifths of its row at least, whatever goes with it: what does not fit beside it leaves whole, from the first.
+- The narrower the list, the less a row says: up to 1300 px, not its rounds; up to 900 px, neither its computer, its second label
+  nor what it goes behind; up to 760 px, neither its steps nor its labels; and up to 600 px, as with a panel open on a small
+  window, only its state, its title, "Asks you", its priority, its project and when.
+- Each column is at least 236 px wide, so that the four fit beside the bar at 1280 px, and at most 482 px. On a smaller window
+  they go sideways, and on a phone each takes most of the screen, with the edge of the next one in sight. One with nothing in it
+  is 172 px wide, and leaves its room to the others.
+- A card tells its work apart with no need to open it, also one with no reference, priority or labels. Over the title go its
+  project, its reference, or the name of the project with none, its pull request, its priority and when. Under it goes what it
+  is about, in up to three lines, two while it is under way: why it is asked or, once it ended, what it did, and of what did not
+  work out, why, as the inbox says it. kamar cuts it out of the text of the work, up to 220 letters, without what several cards
+  say alike.
+- Then what is known of it, each only if it is so, and nothing said twice:
+  - an issue, what it goes behind by its title, its labels, how many points it has to meet, its open parts or what it is a part
+    of, how many wait for it, its captures, who opened it unless it was the user, when, and its computer;
+  - a work under way, its steps, where it is in words, its lines, the last thing its agent did, its round and its computer;
+  - one in the queue, why it waits, whole;
+  - what ended, how, its lines, its rounds, how long it took and how many files it changed.
+- More to read is not more air: these go one after the other, in small letters, and on as many lines as they need.
+- A reference is never cut, in a card or in a row. What a narrow card has no room for goes whole, not cut in half.
 - Ideas has what the user noted and is not work yet. Issues has kamar's own, those of GitHub and Linear with no work, and
   the work that has not started.
-- An issue has the mark of where it lives: kamar, GitHub or Linear. One of kamar's own that nobody has defined says "Not
-  defined", and can start all the same.
+- An issue has the mark of where it lives: GitHub or Linear. One of kamar's own goes with none on the board, which is already
+  kamar's. One of those that nobody has defined says "Not defined", and can start all the same.
 - A label is in a border of `app-line`, with a dot whose color comes from its name: the same name has the same color
   everywhere.
 - An idea dragged to Issues becomes one, and an issue dragged to Running starts. What kamar cannot know, such as the
