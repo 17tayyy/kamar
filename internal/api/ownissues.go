@@ -878,8 +878,8 @@ func (s *Server) gitHubCard(ctx context.Context, ref string) (issueCard, error) 
 	return issueCard{}, fmt.Errorf("%s is not one of kamar's repositories", name)
 }
 
-// LinearText is the title and description of an issue of Linear that is of the project of kamar's called project, as its
-// card says. Both are empty when there is no such issue, and the error says why kamar does not give one there may be:
+// LinearText is the title and description of an issue of Linear that goes to a repository of the project of kamar's
+// called project. Both are empty when there is no such issue, and the error says why kamar does not give one there may be:
 // Linear did not answer, or it is of another project.
 func (s *Server) LinearText(ctx context.Context, project, ref string) (string, error) {
 	repos := s.Config.Get().Repos
@@ -896,7 +896,12 @@ func (s *Server) LinearText(ctx context.Context, project, ref string) (string, e
 	case err != nil:
 		return "", err
 	}
-	if rp := s.linearRepo(i, repos); rp == nil || rp.InProject() != project {
+	rp := linearTaker(s.Config).RepoFor(i)
+	if rp == nil && len(repos) == 1 && repos[0].LinearTeam() == "" {
+		// As on the board, but for a repository that says whose issues are its own.
+		rp = &repos[0]
+	}
+	if rp == nil || rp.InProject() != project {
 		return "", fmt.Errorf("%s is not of the project %s", ref, project)
 	}
 	return i.Identifier + " " + i.Title + "\n\n" + i.Description, nil

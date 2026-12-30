@@ -230,12 +230,6 @@ func TestTheTextOfAnIssueOfLinearIsGivenOnlyToItsProject(t *testing.T) {
 	shop := config.Repo{Source: listSource, Project: "Shop", Linear: config.LinearRepo{Team: "SHO"}}
 	engine := config.Repo{Source: "https://github.com/acme/engine.git", Project: "Engine", Linear: config.LinearRepo{Team: "PAY"}}
 	loose := config.Repo{Source: "https://github.com/acme/loose.git", Project: "Loose"}
-	if err := k.s.Config.Update(func(cfg *config.Config) error {
-		cfg.Repos = []config.Repo{shop, engine, loose}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
 	down := false
 	lin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		data, _ := io.ReadAll(r.Body)
@@ -253,7 +247,11 @@ func TestTheTextOfAnIssueOfLinearIsGivenOnlyToItsProject(t *testing.T) {
 	for name, c := range map[string]struct {
 		project, ref, text, fails string
 		off, down                 bool
+		// only leaves kamar one repository.
+		only *config.Repo
 	}{
+		"the only repository, of another team":    {project: "Shop", ref: "PAY-1", only: &shop, fails: "not of the project"},
+		"the only repository, of no team":         {project: "Loose", ref: "PAY-1", only: &loose, text: "PAY-1 Pay in two\n\nIn two parts."},
 		"of its project":                          {project: "Engine", ref: "PAY-1", text: "PAY-1 Pay in two\n\nIn two parts."},
 		"of another":                              {project: "Shop", ref: "PAY-1", fails: "not of the project"},
 		"no issue at all":                         {project: "Engine", ref: "UTF-8"},
@@ -262,6 +260,14 @@ func TestTheTextOfAnIssueOfLinearIsGivenOnlyToItsProject(t *testing.T) {
 		"without Linear, in one that has no team": {project: "Loose", ref: "PAY-1", off: true},
 	} {
 		down = c.down
+		if err := k.s.Config.Update(func(cfg *config.Config) error {
+			if cfg.Repos = []config.Repo{shop, engine, loose}; c.only != nil {
+				cfg.Repos = []config.Repo{*c.only}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
 		k.s.Sources = map[string]Source{"linear": LinearIssues{Config: k.s.Config, Key: key, URL: lin.URL}}
 		if c.off {
 			k.s.Sources = map[string]Source{}
