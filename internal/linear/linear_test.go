@@ -3,6 +3,7 @@ package linear
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -102,7 +103,14 @@ func TestErrorsSayWhatLinearSaid(t *testing.T) {
 	if err := c.Move(context.Background(), "ENG-1", "ENG", "Shipped"); err == nil || !strings.Contains(err.Error(), `no state named "Shipped"`) {
 		t.Errorf("a missing state: %v", err)
 	}
+	gone, _ := fakeLinear(t, map[string]string{"issue(": `{"errors":[{"message":"Entity not found: Issue"}]}`})
+	if _, err := gone.Issue(context.Background(), "ENG-9"); !errors.Is(err, ErrNotFound) || err.Error() != "linear: Entity not found: Issue" {
+		t.Errorf("an issue there is not: %v", err)
+	}
 	c.Key = "wrong"
+	if _, err := c.Issue(context.Background(), "ENG-1"); err == nil || errors.Is(err, ErrNotFound) {
+		t.Errorf("an issue Linear does not let kamar read: %v", err)
+	}
 	if _, err := c.Viewer(context.Background()); err == nil || !strings.Contains(err.Error(), "Authentication required") {
 		t.Errorf("a wrong key: %v", err)
 	}

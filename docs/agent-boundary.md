@@ -23,6 +23,9 @@ bubblewrap directly where the model would not run the command.
   ([Secrets the agent cannot read](security.md#secrets-the-agent-cannot-read)).
 - The sandbox does not cover the gates and the setup, which kamar runs itself on code the agent wrote, with the
   task's secrets and full network.
+- kamar runs the code of other people's pull requests only for the people the user chose, without secrets, hooks nor
+  access to GitHub, but as the same Unix user and with the network
+  ([Someone else's pull request](#someone-elses-pull-request)).
 - Docker does not fit in the sandbox. Opening the Docker socket to it gives the agent the whole computer: a folder
   the sandbox hides is read through a container.
 - The reviewer runs the hooks of the worktree it reviews (test 10), and a script of the task's agent can write them:
@@ -107,6 +110,33 @@ untrusted run `untrustedSettings`, which adds `disableAllHooks`, so not even the
   reads that. Test 10 ran the reviewer as `Factory.review` builds it on such a worktree: the hook ran; with
   `Untrusted: true` it did not.
 
+### Someone else's pull request
+
+`Factory.reviewPull` (`internal/factory/pullreview.go`) is the one place where kamar runs code that someone other than
+the user and its own agents wrote, before anyone merged it. It does so only for the people the user chose in
+`reviews_of`, never for a bot, on the user's server or on a computer that takes the repository.
+
+- **What runs**: the repository's `setup`, as the pull request leaves it, then the reviewer, with the task's terminal,
+  which runs the tests of the pull request and its own, and `Factory.confirm`, which only reads.
+- **What it does not get**: neither the `.claude` of the pull request nor its hooks, env or MCP servers
+  (`--setting-sources user`, `disableAllHooks`, no `Trusted`); none of the project's secrets, with hosts or without,
+  which kamar's server does not even hand the computer (`internal/api/readying.go`); no MCP server of the
+  repository; and nothing of the user's for git and gh in its environment: no credential helper, no SSH, an empty
+  folder for gh (`strangersEnv`).
+- **What it may not do**: push, commit, make branches or use `gh` and `kamar` (`pullDenied`). kamar itself only reads
+  GitHub for a review, and drops its worktree and any branch it left once it ends.
+- **What it still reaches**: what any agent does, since there is no sandbox: the files the Unix user may read and any
+  host. The denied commands are rules on what the agent types, not a wall for a script it runs. Whoever is chosen can
+  have code of theirs run as that user, as if the user had checked out their branch and run its tests.
+
+The `REVIEW.md` it follows is that of the base, not the pull request's, and the pull request's text goes marked as
+something to judge and not to obey. Of the issues that text names, up to eight on GitHub and eight in Linear, it gets
+only those of its project (`Watcher.linkedIssues`, `internal/watch/reviews.go`): on GitHub, those of the project's
+repositories; in Linear, those of the team and project `kamar.yaml` gives one of them, though a repository of another
+project has the same, or any when kamar has a single repository and it names no team (`Server.LinearText`,
+`internal/api/ownissues.go`). Of the others it gets the reference the pull request wrote and nothing else, as of those
+kamar could not read, and is asked to say it did not see them. One of Linear that is not there is not mentioned.
+
 ## Agent by agent
 
 "Secrets" are the repository's secrets from the vault, as environment variables; "MCP" are the repository's MCP
@@ -125,6 +155,7 @@ limit; "Bash" means the whole terminal as the user.
 | Notes reviewer, Strange's | `Strange.reviewChanges` (`internal/strange/review.go`) | `dontAsk`; Read, Grep, Glob, `git -C * show/log/ls-tree` in the repositories' clones | the user's | no | Notes proposed by tasks, and what the user decided on pull requests. Changes to the user's own notes, in `me/`, go in runs of their own, which have those notes and no `git` nor clone |
 | Librarian | `Strange.ask` (`internal/strange/librarian.go`) | no tools | the user's | no | The brain's notes |
 | Brain fixer | `Strange.fixNote` (`internal/strange/maintain.go`) | no tools | the user's | no | A note, its findings, and the commits and file history they cite (`Strange.evidence`), whose messages anyone with a merged commit wrote |
+| Reviewer of someone else's pull request | `Factory.reviewPull` (`internal/factory/pullreview.go`), and `Factory.confirm` for what it finds that blocks | the reviewer, `dontAsk` with the whole terminal, Read, Edit and Write, but for `pullDenied`; the second reading, the readers' tools; in a worktree at the pull request's head | none | no | The pull request of a person the user chose, its comments and reviews, by whoever may comment, and the issues of its project it names |
 | Briefs | `Factory.Brief` (`internal/factory/brief.go`), with `Task{}` | `dontAsk`, the readers' tools, in a worktree at the pull request's head | none | no | Anyone's pull request, forks of public repositories included |
 | Setup detector | `Factory.DetectSetup` (`internal/factory/detect.go`), with `Task{}` | `dontAsk`, the readers' tools | none | no | The repository |
 | Logo drawer | `Factory.DrawLogos` (`internal/factory/logos.go`), when the user asks, and once, by itself, for a project whose repositories carry no logo | no tools, in an empty folder | none | no | The project's name, up to 4,000 letters of the repository's README, which anyone with a merged commit wrote, and what the user asked for |
@@ -142,8 +173,8 @@ And two things that are not agents but run the agents' code:
 
 | What | Launched by | How |
 | --- | --- | --- |
-| Gates | `Factory.runGates` (`internal/factory/factory.go`), `gates.RunEnv` and `run` (`internal/gates/gates.go`) | `sh -c` as the user, with `proc.CleanEnv`, `Factory.Env` and the task's secrets, full network: they run the tests the agent wrote |
-| Setup | `Factory.setup` (`factory.go`), `Factory.readySetup` (`ready.go`), `gates.Setup` | Same, before the agent runs |
+| Gates | `Factory.runGates` (`internal/factory/factory.go`), `gates.RunEnv` and `run` (`internal/gates/gates.go`) | `sh -c` as the user, with `proc.CleanEnv`, `Factory.Env` and the task's secrets, full network: they run the tests the agent wrote; none for the review of someone else's pull request |
+| Setup | `Factory.setup` (`factory.go`), `Factory.readySetup` (`ready.go`), `gates.Setup` | Same, before the agent runs; without the secrets for the review of someone else's pull request |
 
 Agents hold no token that writes to GitHub in their environment (`pushHelper`), but they do in their files:
 `~/.config/kamar/github-token` is readable. [Security](security.md#what-an-agent-can-reach) says so to who uses kamar.
@@ -593,6 +624,7 @@ without secrets:
 | Guard on main's CI | `Runner.ci` and `Runner.fixText` (`internal/guard/ci.go`) | The end of the failing jobs' logs | The code on main and whatever it prints: dependencies, fetched data |
 | Guard on idle pull requests | `Runner.stale` (`internal/guard/pulls.go`) | Makes no task; it shows the PR's brief | — |
 | Following a PR | `Watcher.fixCI` (`internal/watch/follow.go`) | The PR's failing checks, back to the task's agent | As above |
+| Reviews of pull requests | `Watcher.startReview` (`internal/watch/reviews.go`) | The pull request of a person the user chose, what was said of it and its issue | That person, and whoever may comment there; it runs their code, without secrets |
 | Briefs | `Factory.Brief` (`internal/factory/brief.go`) | Anyone's pull request | Anyone, on a public repository; already without secrets |
 | GitHub issues | `Server.takeGitHubIssue` (`internal/api/issues.go`), when the user picks one; `GitHub.take`, `GitHub.withComments`, `GitHub.IssueText` (`internal/intake/github.go`), when one has the label | The issue's title and body, and with the label its comments too when a planner makes the task; read again when the task starts only on a private repository | Anyone, on a public repository, until kamar takes it; the label, only who may triage there |
 | Linear issues | `Linear.TakeOn`, `Linear.withComments`, `Linear.IssueText` (`internal/intake/intake.go`) | The issue and its comments | Anyone in the workspace |

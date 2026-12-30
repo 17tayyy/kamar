@@ -133,6 +133,40 @@ whole, and `kamar releases` shows what reached production and why. `kamar sync` 
 releases and briefs them at once, as `kamar serve` does every few minutes; it was called `kamar watch` before,
 a name that now follows tasks.
 
+### Reviews of your teammates' pull requests
+
+Choose the people of a project whose pull requests kamar reviews, by their GitHub logins, with `edit_repo`'s
+`reviews_of` or in `kamar.yaml` ([Projects](configuration.md#projects)); nobody is chosen at first, and a bot
+cannot be. kamar then reviews each open one of theirs, in every repository of the project, but for drafts and
+those of its own tasks:
+
+- It waits until 30 minutes have passed without a new commit, as briefs do (`brief_wait` in `kamar.yaml`), and
+  until its checks on GitHub end.
+  With no checks it does not wait for them; when they still run an hour later it reviews it anyway and says so;
+  when they fail, that is something to change.
+- The review runs as a task does, on a computer that takes the repository: it takes a slot, spends the tasks'
+  account of that computer and keeps to its limits and pauses. One runs at a time. While it waits or runs it is
+  among the tasks, named as the review of that pull request, and it leaves them once it ends.
+- The agent reads the pull request, the issues of its project it links on GitHub (`Fixes #12`, `Fixes owner/name#12`
+  or their address) and names in Linear (`ENG-12`), what was said of it, kamar's brief of that commit, the notes that
+  bear on it and the `REVIEW.md` of its base, and is told whether it conflicts with that base, which is something to
+  change, and which issues kamar could not read or are of another project; it runs the tests and writes its own, and checks that the pull request's fail
+  without its change. What it changes is thrown away. A second agent reads again each finding that blocks, and
+  the ones it shows wrong do not count. [The agents' boundary](agent-boundary.md#someone-elses-pull-request)
+  says what it can reach.
+- `get_pull` gives the review whole: merge it, change something or close it, what it found, a comment ready to
+  send to its author, what is yours to decide, what to do when deploying it and what it could not check. kamar
+  writes nothing on GitHub: it does not send the comment, approve, close nor merge.
+- New commits or another base bring another review, after the same wait, which checks first whether what the
+  last one asked is fixed. kamar reviews a pull request on its own up to three times a day, as many as briefs
+  (`briefs_per_day`).
+- When it cannot, `get_pull` says not reviewed and why: the plan of the computer it goes to is at its limit, the
+  day's reviews are spent, no computer that is on takes the repository, or its review failed twice. It goes on once
+  that passes; after two failures it tries again an hour later, and then ever less often. One in the queue whose
+  computer goes off leaves it, and the next pull request's review goes on.
+
+`review_pull` asks for the review of one now, without the wait nor the day's limit.
+
 `get_metrics` also counts, 14 and 30 days after a task's pull request merged, the fixes that changed lines it
 wrote and its reverts, by the titles of the commits that came after it: each in the week its days ended,
 whenever the task was created. One whose base is gone counts in none.

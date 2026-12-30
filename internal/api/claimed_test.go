@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/everyfield"
@@ -66,7 +69,49 @@ func TestTheServerHandsAComputerEveryFieldOfATask(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &c); err != nil || len(c.Tasks) != 1 {
 		t.Fatalf("the computer got %s", body)
 	}
-	if missing := everyfield.Empty(c.Tasks[0]); len(missing) > 0 {
+	// Pull is only of the task that reviews a pull request: see the test below.
+	missing := slices.DeleteFunc(everyfield.Empty(c.Tasks[0]), func(f string) bool { return f == "Pull" })
+	if len(missing) > 0 {
 		t.Errorf("the server hands a task without its %v", missing)
+	}
+}
+
+// The review of a pull request of someone else runs their code: the computer gets what to review, and no secret.
+func TestTheServerHandsAComputerAReviewWithItsPullRequestAndNoSecret(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	src := "https://github.com/acme/api.git"
+	k.s.Config.Update(func(c *config.Config) error {
+		c.Repos = []config.Repo{{Source: src, Secrets: []secretproxy.Use{{Name: "PAYMENTS_KEY", Hosts: []string{"api.example.com"}}}}}
+		return nil
+	})
+	k.s.Vault = &vault.Vault{DB: k.s.Store.DB(), KeyFile: filepath.Join(t.TempDir(), "vault.key")}
+	for _, name := range []string{"API_KEY", "PAYMENTS_KEY"} {
+		if err := k.s.Vault.Set(src, name, "a secret value"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	added, err := k.s.Store.AddPullReview(store.Task{Source: src, Text: "Review", Machine: "desk"},
+		store.PullReview{Repo: "acme/api", Number: 8, SHA: "abc", Base: "main", Ask: json.RawMessage(`{"repo":"acme/api","number":8,"head_sha":"abc"}`)}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, body := k.do("POST", "/api/machines/connect", `{"name":"desk"}`)
+	var got struct{ Token string }
+	json.Unmarshal([]byte(body), &got)
+	k.token = got.Token
+	if _, body = k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":1}`); strings.Contains(body, added.ID) {
+		t.Fatalf("a computer whose kamar cannot review got the review: %s", body)
+	}
+	_, body = k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":1,"reviews":true}`)
+	var c Claimed
+	if err := json.Unmarshal([]byte(body), &c); err != nil || len(c.Tasks) != 1 {
+		t.Fatalf("the computer got %s", body)
+	}
+	if p := c.Tasks[0].Pull; p == nil || p.Number != 8 || p.HeadSHA != "abc" {
+		t.Errorf("the review came without its pull request: %+v", p)
+	}
+	if strings.Contains(body, "a secret value") || strings.Contains(body, "API_KEY") || strings.Contains(body, "PAYMENTS_KEY") {
+		t.Errorf("the review came with a secret of its project: %s", body)
 	}
 }

@@ -291,6 +291,21 @@ fi
 case " $* " in
 *" --json-schema "*)
 	case "$*" in
+	*'"unchecked"'*)
+		# As the reviewer of somebody else's pull request it runs test.sh, leaves a file, a change and a branch behind, keeps the
+		# names of its environment in agent/env-<n>, and waits while agent/hold exists. It finds a typo, minor, or a
+		# blocker when the pull request says [blocker], or nothing when it says [fine]; told [no-verdict] it gives none.
+		env | cut -d= -f1 | sort > "$S/env-$n"
+		if sh test.sh > "$S/ran-$n" 2>&1; then ran="passes"; else ran="fails"; fi
+		echo "left by the agent double" > tried-by-the-reviewer.txt; echo "changed by the agent double" >> greet.sh; git branch "double-$n"
+		while [ -f "$S/hold" ]; do sleep 0.2; done
+		file=$(git diff --name-only HEAD~1 HEAD | head -n 1); since=
+		grep -q "It was reviewed before" "$S/prompt-$n" && since="The agent double was told what the last review asked for."
+		found='{"file":"'"$file"'","line":1,"severity":"minor","problem":"A typo in the first line.","fix":"Correct it.","checked":"read '"$file"'","say":"There is a typo in the first line: please correct it."}' verdict=change
+		grep -q '\[blocker\]' "$S/prompt-$n" && found='{"file":"'"$file"'","line":1,"severity":"blocker","problem":"It greets nobody.","fix":"Greet somebody.","checked":"sh test.sh '"$ran"'","say":"It greets nobody: please have it greet somebody."}'
+		grep -q '\[fine\]' "$S/prompt-$n" && found= verdict=merge
+		grep -q '\[no-verdict\]' "$S/prompt-$n" && { result "nothing to say" ',"structured_output":{}'; exit 0; }
+		result "reviewed" ',"structured_output":{"verdict":"'$verdict'","summary":"The agent double read it whole.","findings":['"$found"'],"comment":"Thanks for this.","decisions":[{"question":"Should the demo greet in the evening too?","options":[{"label":"Yes","effect":"It says one more thing."},{"label":"No","effect":"It stays short."}],"recommended":1}],"deploy":"Nothing to do.","unchecked":["How it looks to a person: the double reads no screen."],"ran":[{"command":"sh test.sh","result":"it '"$ran"'"}],"since":"'"$since"'"}' ;;
 	*'"beyond"'*)
 		# As the briefer of a pull request it finds nothing risky.
 		result "briefed" ',"structured_output":{"summary":"double.txt gains a line.","why":"The demo needs something to show.","changes":[{"area":"demo","what":"A line more in double.txt.","files":["double.txt"]}],"decisions":[],"risks":[],"check":[],"beyond":"","mixed":"","since":"","gone":[]}' ;;

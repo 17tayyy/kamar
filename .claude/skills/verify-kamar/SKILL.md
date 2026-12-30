@@ -226,6 +226,9 @@ keeps each call's prompt and arguments in `$RUN/agent/`:
   its first reading asks `Which name should greet.sh greet…`, so the task waits, and the answer, in its session, has it
   make the task;
 - as the briefer of a pull request it writes a brief with no risks;
+- as the reviewer of somebody else's pull request it runs `sh test.sh`, leaves a file, a change and a branch behind, and
+  finds a typo; `[blocker]`, `[fine]` and `[no-verdict]` in the pull request change that, and it waits while
+  `$RUN/agent/hold` is there (features/pull-reviews.md);
 - as the reviewer it approves; asked what it learned, nothing, unless the task's text says `[learn]`: then two notes
   for the project, `greet-says-hello-twice` and `test-runs-greet`, in the JSON block `learn` reads; as the reviewer of
   those notes it keeps the first and drops the second as `ya-en-docs`. If the task's text says `[notes-used]`, it also

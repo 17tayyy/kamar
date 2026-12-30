@@ -54,6 +54,12 @@ type Watcher struct {
 	Hosted func(source string) []secretproxy.Secret
 	now    func() time.Time
 	fetch  func(github.Repo) string
+	// PlanHeld, when set, says why the plan of the account the tasks of a computer go to, kamar's server when empty, keeps
+	// them from starting there now, empty when it does not: no review of a pull request goes there then.
+	PlanHeld func(machine string) string
+	// LinearIssue, when set, is the text of an issue of Linear by its reference, empty when there is none, with an error
+	// when there may be one and kamar cannot read it, or it is of another project than that of kamar's called project.
+	LinearIssue func(ctx context.Context, project, ref string) (string, error)
 	// NoRoom, when set, says whether the disk of kamar's server has no room for new work: it checks no pull request then.
 	NoRoom func() bool
 	// checkMerge, when set, stands for Factory.CheckMerged, as in tests.

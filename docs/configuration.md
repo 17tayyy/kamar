@@ -76,6 +76,19 @@ Repositories group into projects, such as a product with its backend and its fro
 project named after the folder it lives in. Pick a project in the sidebar to see only its work. Each project
 can sign its commits with an author of its own.
 
+A project can also name the people whose pull requests kamar reviews in all its repositories
+([how](usage.md#reviews-of-your-teammates-pull-requests)):
+
+```yaml
+projects:
+  - name: Acme
+    reviews_of: [ada, bob]        # their GitHub logins; nobody by default, and never a bot
+```
+
+Reviewing a pull request runs its code on your computers, without the project's secrets: choose only people you
+would let do that. How long kamar waits after the last commit and how many times a day it reviews one are those
+of the briefs, `brief_wait` and `briefs_per_day`.
+
 ## Where issues come from
 
 A repository's issues come from GitHub, or from Linear when it names a team under `linear:`; `issues: github`

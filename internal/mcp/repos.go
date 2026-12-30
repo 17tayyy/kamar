@@ -25,7 +25,8 @@ func init() {
 			Title: "List kamar's repositories",
 			Description: "kamar's repositories and their settings: each with its source as kamar.yaml has it, its project, the branch " +
 				"its tasks start from (empty for its default one), its setup, the command that readies a new worktree, and " +
-				"its gates, the checks each change must pass, with the paths each runs for (none for every change); and the " +
+				"its gates, the checks each change must pass, with the paths each runs for (none for every change); the people " +
+				"of its project whose pull requests kamar reviews, reviews_of; and the " +
 				"setup and gates kamar's agent proposed when it was added, while the user has not decided them.",
 			InputSchema: object(nil, map[string]any{
 				"repo": str("Only this one. " + repoArg),
@@ -52,7 +53,7 @@ func init() {
 		tool{
 			Name:  "edit_repo",
 			Title: "Change a repository's settings",
-			Description: "Change a repository's gates, setup, base branch, project or whether it is marked public, as Settings › Projects in kamar's app does " +
+			Description: "Change a repository's gates, setup, base branch, project, whether it is marked public or whose pull requests kamar reviews, as Settings › Projects in kamar's app does " +
 				"and with the same checks, or accept or dismiss the setup and gates kamar's agent proposed for it. Only what " +
 				"you pass changes: the rest of its settings stay as they are. Before calling it, show the user the repository, " +
 				"each setting as it is now and as it will be, and change it only once they agree; never on your own. It " +
@@ -68,6 +69,9 @@ func init() {
 					"whatever GitHub says, as it does on a public repository: its tasks' branches named change/..., a neutral " +
 					"description in English with nothing of the task nor a link to kamar, and commits without the task. Mark it " +
 					"before opening a private repository. false goes back to GitHub saying whether it is public."),
+				"reviews_of": list("The GitHub logins of the people whose open pull requests kamar reviews by itself, in every " +
+					"repository of its project; the whole list, empty for nobody. Reviewing one runs its code on the user's " +
+					"computers, without secrets, so choose only people the user trusts to; a bot cannot be one."),
 				"proposal": enum("accept applies the setup and gates kamar's agent proposed, as list_repos shows them; dismiss "+
 					"drops them. What else you pass changes on top of an accepted proposal.", "accept", "dismiss"),
 			}),
@@ -106,13 +110,15 @@ type repoSettings struct {
 	Gates   []repoGate `json:"gates"`
 	// Public says kamar.yaml marks it public, so that kamar writes on GitHub in it for anyone to read.
 	Public bool `json:"public"`
+	// ReviewsOf are the people whose pull requests kamar reviews in every repository of its project.
+	ReviewsOf []string `json:"reviews_of"`
 	// Proposal is what kamar's agent proposed for its setup and gates, while it is not decided.
 	Proposal *repoProposal `json:"proposal,omitempty"`
 }
 
 func (s *Server) settingsOf(ctx context.Context, rp config.Repo) repoSettings {
 	v := repoSettings{Repo: s.repoOf(ctx, rp.Source), Source: rp.Source, Project: rp.InProject(), Base: rp.Base, Setup: rp.Setup, Gates: []repoGate{},
-		Public: rp.Public}
+		Public: rp.Public, ReviewsOf: append([]string{}, s.Config.Get().ProjectNamed(rp.InProject()).ReviewsOf...)}
 	for i, g := range gates.Parse(rp.Gates) {
 		v.Gates = append(v.Gates, repoGate{Name: g.Name, Command: strings.TrimSpace(g.Command), Paths: g.Paths, Spec: rp.Gates[i]})
 	}
@@ -198,6 +204,7 @@ func editRepo(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 		Base     *string   `json:"base"`
 		Project  *string   `json:"project"`
 		Public   *bool     `json:"public"`
+		Reviews  *[]string `json:"reviews_of"`
 		Proposal string    `json:"proposal"`
 	}
 	if err := decode(args, &a); err != nil {
@@ -207,9 +214,9 @@ func editRepo(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 	if err != nil {
 		return nil, err
 	}
-	edit := repos.Edit{Source: rp.Source, Gates: a.Gates, Setup: a.Setup, Base: a.Base, Project: a.Project, Public: a.Public}
+	edit := repos.Edit{Source: rp.Source, Gates: a.Gates, Setup: a.Setup, Base: a.Base, Project: a.Project, Public: a.Public, ReviewsOf: a.Reviews}
 	if a.Proposal == "" && edit == (repos.Edit{Source: rp.Source}) {
-		return nil, errors.New("say what to change: gates, setup, base, project, public or proposal")
+		return nil, errors.New("say what to change: gates, setup, base, project, public, reviews_of or proposal")
 	}
 	before := s.settingsOf(ctx, rp)
 	if a.Proposal != "" {

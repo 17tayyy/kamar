@@ -106,7 +106,12 @@ func (k *kamar) apps(cfg *config.Live, e queue.Exec, st *strange.Strange) *api.S
 		Decide: st.Decide, Publish: e.Publish, GitHub: github.Connected, Errors: k.errorTrackers(cfg),
 		Pause:  func() plan.Limits { return queue.KeptLimits(k.store) },
 		Issues: s.Issues, Own: s, Reach: s.ReachRepo, Accounts: s.ChooseAccounts,
-		PullQuestions: s.PullQuestions, AnswerPull: s.AnswerPull, DecideAllAlone: s.DecideAllAlone}
+		PullQuestions: s.PullQuestions, AnswerPull: s.AnswerPull, DecideAllAlone: s.DecideAllAlone,
+		WakeWatcher: func() {
+			if s.WakeWatcher != nil {
+				s.WakeWatcher()
+			}
+		}}
 	return s
 }
 

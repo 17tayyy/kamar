@@ -20,6 +20,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/intake"
 	"github.com/17tayyy/kamar/internal/linear"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/repo"
@@ -878,21 +879,57 @@ func (s *Server) gitHubCard(ctx context.Context, ref string) (issueCard, error) 
 	return issueCard{}, fmt.Errorf("%s is not one of kamar's repositories", name)
 }
 
-func (s *Server) linearCard(ctx context.Context, ref string) (issueCard, error) {
+// LinearText is the title and description of an issue of Linear that a repository of the project of kamar's called
+// project takes. Both are empty when there is no such issue, and the error says why kamar does not give one there may be:
+// Linear did not answer, or it is of another project.
+func (s *Server) LinearText(ctx context.Context, project, ref string) (string, error) {
+	repos := s.Config.Get().Repos
+	if l, ok := s.Sources["linear"].(LinearIssues); !ok || !l.Ready() {
+		if slices.ContainsFunc(repos, func(rp config.Repo) bool { return rp.InProject() == project && rp.LinearTeam() != "" }) {
+			return "", errNoLinear
+		}
+		return "", nil
+	}
+	_, i, err := s.linearIssue(ctx, ref)
+	switch {
+	case errors.Is(err, linear.ErrNotFound):
+		return "", nil
+	case err != nil:
+		return "", err
+	}
+	// Several projects may share a team: it is of each that has a repository to take it, and not only of the one its task
+	// would go to. The only repository there is takes any, as on the board, unless it says whose issues are its own.
+	if !slices.ContainsFunc(repos, func(rp config.Repo) bool {
+		return rp.InProject() == project && (intake.Takes(rp, i) || len(repos) == 1 && rp.LinearTeam() == "")
+	}) {
+		return "", fmt.Errorf("%s is not of the project %s", ref, project)
+	}
+	return i.Identifier + " " + i.Title + "\n\n" + i.Description, nil
+}
+
+var errNoLinear = errors.New("connect Linear in kamar's settings first")
+
+// linearIssue reads an issue of Linear by its reference, and gives the client that reads more of it.
+func (s *Server) linearIssue(ctx context.Context, ref string) (linear.Client, linear.Issue, error) {
 	l, ok := s.Sources["linear"].(LinearIssues)
 	if !ok || !l.Ready() {
-		return issueCard{}, errors.New("connect Linear in kamar's settings first")
+		return linear.Client{}, linear.Issue{}, errNoLinear
 	}
 	c, err := l.client()
 	if err != nil {
-		return issueCard{}, err
+		return c, linear.Issue{}, err
 	}
 	i, err := c.Issue(ctx, ref)
+	if err == nil && !strings.EqualFold(i.Identifier, ref) {
+		err = fmt.Errorf("Linear did not give the issue %s", ref)
+	}
+	return c, i, err
+}
+
+func (s *Server) linearCard(ctx context.Context, ref string) (issueCard, error) {
+	c, i, err := s.linearIssue(ctx, ref)
 	if err != nil {
 		return issueCard{}, err
-	}
-	if !strings.EqualFold(i.Identifier, ref) {
-		return issueCard{}, fmt.Errorf("Linear did not give the issue %s", ref)
 	}
 	cfg := s.Config.Get()
 	v := linearView(i, cfg)

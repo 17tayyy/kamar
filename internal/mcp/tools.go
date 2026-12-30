@@ -455,6 +455,20 @@ var tools = []tool{
 		run:         listPulls,
 	},
 	{
+		Name:  "review_pull",
+		Title: "Review a pull request now",
+		Description: "Have kamar review an open pull request of a person whose pull requests it reviews, reviews_of in list_repos, " +
+			"as it is now, without waiting for its commits to stop nor its checks to end, and past the most it reviews in a " +
+			"day. It runs as a task does, on one of the user's computers, and spends their plan; it writes nothing on " +
+			"GitHub. get_pull has the review once it is done. Only when the user asks.",
+		InputSchema: object([]string{"number"}, map[string]any{
+			"repo":   str(repoArg + " It may be left out when kamar follows one repository."),
+			"number": integer("The pull request's number."),
+		}),
+		Annotations: writes,
+		run:         reviewPull,
+	},
+	{
 		Name:  "get_pull",
 		Title: "Read a pull request and its brief",
 		Description: "A pull request whole with its brief: what it does and why, its changes by area with their files, the " +
@@ -464,7 +478,11 @@ var tools = []tool{
 			"since, marks its new risks and lists the earlier ones resolved. On an open pull request of one of kamar's tasks, " +
 			"automerge says whether kamar merges it by itself, and what it misses when it does not, and waits_turn that it " +
 			"conflicts with its base, or that its base breaks it, and waits for its turn to catch up, behind another; its " +
-			"computer is the one its task goes on on, when it is off, and until it is back the others go before.",
+			"computer is the one its task goes on on, when it is off, and until it is back the others go before. On one of a " +
+			"person whose pull requests kamar reviews, review has where its review stands, waiting_for_commits, " +
+			"waiting_for_ci, queued, reviewing, reviewed or not_reviewed with why, and the last review whole: its verdict, " +
+			"merge, change or close, its findings, the comment written for its author, which kamar does not send, and what " +
+			"it could not check. When its current is false, it is of an earlier commit or another base.",
 		InputSchema: object([]string{"number"}, map[string]any{
 			"repo":   str(repoArg + " It may be left out when kamar follows one repository."),
 			"number": integer("The pull request's number."),
@@ -541,6 +559,9 @@ type taskLine struct {
 	PR        string `json:"pr,omitempty"`
 	// WantsPR says kamar opens a pull request for it once it is done.
 	WantsPR bool `json:"wants_pr,omitempty"`
+	// Reviews is the pull request it reviews, as owner/name#number, for the review of a person's pull request: it changes
+	// nothing and opens none.
+	Reviews string `json:"reviews,omitempty"`
 	// PRState is where its pull request stands, as kamar last read it: open, draft, merged or closed.
 	PRState string     `json:"pr_state,omitempty"`
 	Created *time.Time `json:"created"`
@@ -664,7 +685,7 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	}
 	r, ok := outline(t)
 	l := taskLine{ID: t.ID, State: state, Repo: s.repoOf(ctx, t.Source), Issue: t.IssueRef(), IssueKind: t.IssueKind(), Task: clip(firstLine(t.Text), 120),
-		PR: t.PRURL, WantsPR: t.WantsPR, Created: at(t.Created), Started: at(t.Started), Ended: at(t.Finished), Machine: t.Machine,
+		PR: t.PRURL, WantsPR: t.WantsPR, Reviews: t.Reviews, Created: at(t.Created), Started: at(t.Started), Ended: at(t.Finished), Machine: t.Machine,
 		Placed: t.Placed, NextMachine: t.Next, WorkedOn: workedOn(t), Moving: t.Moving,
 		Publishing: t.Publishing && (t.PRURL == "" || t.State == store.NeedsHuman), Stopped: t.Stopped, Start: string(t.Start), After: t.After, Demoted: t.Demoted,
 		ReportOnly: t.ReportOnly, Chat: t.Chat}
@@ -2946,9 +2967,11 @@ type pullView struct {
 	Touched []github.File `json:"files_touched"`
 	Brief   *briefView    `json:"brief,omitempty"`
 	// Decisions are the decisions of the brief kamar asks the user about, for answer_pull_decision.
-	Decisions  []pullDecisionView `json:"decisions,omitempty"`
-	ReleasedIn string             `json:"released_in,omitempty"`
-	ReleasedAt *time.Time         `json:"released_at,omitempty"`
+	Decisions []pullDecisionView `json:"decisions,omitempty"`
+	// Review is kamar's review of a pull request of a person it reviews those of: where it stands, and the last one whole.
+	Review     *watch.ReviewNow `json:"review,omitempty"`
+	ReleasedIn string           `json:"released_in,omitempty"`
+	ReleasedAt *time.Time       `json:"released_at,omitempty"`
 }
 
 type briefView struct {
@@ -2967,6 +2990,60 @@ type briefView struct {
 	Error     string                  `json:"error,omitempty"`
 }
 
+// onePull is the pull request a tool names, with all those kamar follows.
+func (s *Server) onePull(repo string, number int) (store.Pull, []store.Pull, error) {
+	all, err := s.Store.Pulls("", false, 5000)
+	if err != nil {
+		return store.Pull{}, nil, err
+	}
+	var found []store.Pull
+	repos := map[string]bool{}
+	for _, p := range all {
+		if repo == "" || refers(repo, p.Repo, p.Repo) {
+			repos[p.Repo] = true
+			if p.Pull.Number == number {
+				found = append(found, p)
+			}
+		}
+	}
+	switch {
+	case len(found) == 0:
+		return store.Pull{}, nil, fmt.Errorf("kamar follows no pull request #%d%s", number, in(repo))
+	case len(found) > 1:
+		return store.Pull{}, nil, fmt.Errorf("more than one repository has a pull request #%d: say which in repo", number)
+	}
+	return found[0], all, nil
+}
+
+// reviewPull has kamar review an open pull request of a person it reviews those of, without the wait nor the day's most.
+func reviewPull(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
+	var a struct {
+		Repo   string `json:"repo"`
+		Number int    `json:"number"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	p, _, err := s.onePull(a.Repo, a.Number)
+	if err != nil {
+		return nil, err
+	}
+	source := ""
+	for _, rp := range s.repos() {
+		if strings.EqualFold(s.repoOf(ctx, rp.Source), p.Repo) {
+			source = rp.Source
+		}
+	}
+	if err := watch.AskReview(s.Store, s.Config.Get(), source, p); err != nil {
+		return nil, err
+	}
+	if s.WakeWatcher != nil {
+		s.WakeWatcher()
+	}
+	v, err := watch.ReviewOf(s.Store, p)
+	return map[string]any{"repo": p.Repo, "number": p.Pull.Number, "review": v}, err
+}
+
 func getPull(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	var a struct {
 		Repo   string `json:"repo"`
@@ -2975,27 +3052,10 @@ func getPull(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	if err := decode(args, &a); err != nil {
 		return nil, err
 	}
-	all, err := s.Store.Pulls("", false, 5000)
+	p, all, err := s.onePull(a.Repo, a.Number)
 	if err != nil {
 		return nil, err
 	}
-	var found []store.Pull
-	repos := map[string]bool{}
-	for _, p := range all {
-		if a.Repo == "" || refers(a.Repo, p.Repo, p.Repo) {
-			repos[p.Repo] = true
-			if p.Pull.Number == a.Number {
-				found = append(found, p)
-			}
-		}
-	}
-	switch {
-	case len(found) == 0:
-		return nil, fmt.Errorf("kamar follows no pull request #%d%s", a.Number, in(a.Repo))
-	case len(found) > 1:
-		return nil, fmt.Errorf("more than one repository has a pull request #%d: say which in repo", a.Number)
-	}
-	p := found[0]
 	v := pullView{pullLine: pullLineOf(p, watch.Overlaps(all), s.briefing(ctx)), Body: p.Pull.Body, Head: p.Pull.Head, Base: p.Pull.Base,
 		Touched: p.Files}
 	if b, ok := brief(p); ok {
@@ -3012,6 +3072,9 @@ func getPull(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		}
 	}
 	v.AutoMerge, v.WaitsTurn = s.verdict(ctx, p), watch.WaitsTurn(s.Store, p)
+	if v.Review, err = watch.ReviewOf(s.Store, p); err != nil {
+		return nil, err
+	}
 	undo, err := s.undoFlags()
 	if err != nil {
 		return nil, err

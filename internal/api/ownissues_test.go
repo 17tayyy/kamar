@@ -224,6 +224,69 @@ func TestAnIssueOfLinearSaysTheRepositoryAndTheProjectOfItsCard(t *testing.T) {
 	}
 }
 
+// What a pull request of somebody else names in Linear reaches who reviews it only when it is of its project.
+func TestTheTextOfAnIssueOfLinearIsGivenOnlyToItsProject(t *testing.T) {
+	k := setupLists(t)
+	shop := config.Repo{Source: listSource, Project: "Shop", Linear: config.LinearRepo{Team: "SHO"}}
+	engine := config.Repo{Source: "https://github.com/acme/engine.git", Project: "Engine", Linear: config.LinearRepo{Team: "PAY"}}
+	loose := config.Repo{Source: "https://github.com/acme/loose.git", Project: "Loose"}
+	// These two share their team with engine, which goes before them, and one is only for a project of that team.
+	till := config.Repo{Source: "https://github.com/acme/till.git", Project: "Till", Linear: config.LinearRepo{Team: "pay"}}
+	mobile := config.Repo{Source: "https://github.com/acme/mobile.git", Project: "Mobile", Linear: config.LinearRepo{Team: "PAY", Project: "Apps"}}
+	down := false
+	lin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		switch {
+		case down:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case strings.Contains(string(data), "PAY-1"):
+			fmt.Fprint(w, `{"data":{"issue":{"identifier":"PAY-1","title":"Pay in two","description":"In two parts.","team":{"key":"PAY"},"state":{"name":"Todo","type":"unstarted"}}}}`)
+		case strings.Contains(string(data), "PAY-2"):
+			fmt.Fprint(w, `{"data":{"issue":{"identifier":"PAY-2","title":"Pay by phone","description":"With a tap.","team":{"key":"PAY"},"project":{"name":"Apps"},"state":{"name":"Todo","type":"unstarted"}}}}`)
+		default:
+			fmt.Fprint(w, `{"errors":[{"message":"Entity not found: Issue"}]}`)
+		}
+	}))
+	t.Cleanup(lin.Close)
+	key := func() (string, error) { return "lin", nil }
+	for name, c := range map[string]struct {
+		project, ref, text, fails string
+		off, down                 bool
+		// only leaves kamar one repository.
+		only *config.Repo
+	}{
+		"the only repository, of another team":    {project: "Shop", ref: "PAY-1", only: &shop, fails: "not of the project"},
+		"the only repository, of no team":         {project: "Loose", ref: "PAY-1", only: &loose, text: "PAY-1 Pay in two\n\nIn two parts."},
+		"of its project":                          {project: "Engine", ref: "PAY-1", text: "PAY-1 Pay in two\n\nIn two parts."},
+		"of another":                              {project: "Shop", ref: "PAY-1", fails: "not of the project"},
+		"of a team two projects share":            {project: "Till", ref: "PAY-1", text: "PAY-1 Pay in two\n\nIn two parts."},
+		"of a shared team, and its project there": {project: "Mobile", ref: "PAY-2", text: "PAY-2 Pay by phone\n\nWith a tap."},
+		"of a shared team, not of its project":    {project: "Mobile", ref: "PAY-1", fails: "not of the project"},
+		"no issue at all":                         {project: "Engine", ref: "UTF-8"},
+		"with Linear down":                        {project: "Engine", ref: "PAY-1", down: true, fails: "503"},
+		"without Linear, in a project of it":      {project: "Engine", ref: "PAY-1", off: true, fails: "connect Linear"},
+		"without Linear, in one that has no team": {project: "Loose", ref: "PAY-1", off: true},
+	} {
+		down = c.down
+		if err := k.s.Config.Update(func(cfg *config.Config) error {
+			if cfg.Repos = []config.Repo{shop, engine, loose, till, mobile}; c.only != nil {
+				cfg.Repos = []config.Repo{*c.only}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		k.s.Sources = map[string]Source{"linear": LinearIssues{Config: k.s.Config, Key: key, URL: lin.URL}}
+		if c.off {
+			k.s.Sources = map[string]Source{}
+		}
+		text, err := k.s.LinearText(t.Context(), c.project, c.ref)
+		if text != c.text || (err != nil) != (c.fails != "") || err != nil && !strings.Contains(err.Error(), c.fails) {
+			t.Errorf("%s: %q, %v", name, text, err)
+		}
+	}
+}
+
 func TestAReferenceOfKamarsOwnIsNotTakenForOneOfLinear(t *testing.T) {
 	k := setupBloom(t)
 	var asked []string

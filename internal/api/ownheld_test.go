@@ -165,3 +165,39 @@ func TestTheServersTasksStayWithTheirAccountWhileKamarCannotTellWhichHasTheMostR
 		}
 	}
 }
+
+// TestThePlanOfAComputerIsThatOfItsOwnAccount: what keeps a review from a computer is the plan of the account its tasks go
+// to, the same its worker waits for, and never that of the server's.
+func TestThePlanOfAComputerIsThatOfItsOwnAccount(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.s.Tools.Pause = func() plan.Limits { return plan.Limits{FiveHour: 0.9, SevenDay: 0.9} }
+	desk := k.worker("workstation", 1)
+	desk.pollAccounts()
+	var device string
+	if m, ok := k.s.machineNamed("workstation"); ok {
+		device = m.Device
+	}
+	for name, c := range map[string]struct {
+		server, desk         float64
+		serverHeld, deskHeld bool
+	}{
+		"the server's is full":      {server: 0.95, desk: 0.20, serverHeld: true},
+		"the workstation's is full": {server: 0.20, desk: 0.95, deskHeld: true},
+		"none is":                   {server: 0.20, desk: 0.30},
+	} {
+		t.Run(name, func(t *testing.T) {
+			k.serverTells("~/.claude", signedIn("~/.claude", "server@example.com", used(c.server, 48*time.Hour)))
+			desk.tell("~/.claude", signedIn("~/.claude", "me@example.com", used(c.desk, 48*time.Hour)))
+			if err := k.s.Store.SetUsageOf("workstation", *used(c.desk, 48*time.Hour), time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			if why := k.s.PlanHeldAt(""); c.serverHeld != strings.Contains(why, "95% of the week") {
+				t.Errorf("the server is held as %q", why)
+			}
+			if why := k.s.PlanHeldAt("workstation"); c.deskHeld != strings.Contains(why, "95% of the week") || c.deskHeld != k.s.holdingFor("workstation", device) {
+				t.Errorf("the workstation is held as %q, and its worker held is %v", why, k.s.holdingFor("workstation", device))
+			}
+		})
+	}
+}
