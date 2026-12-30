@@ -341,6 +341,41 @@ func TestTheUsersSkillsAndPluginsStayReadableWithTheDefaultTools(t *testing.T) {
 	}
 }
 
+// Another account's folder may have the user's skills and plugins by links: they are read where they are, and what the
+// plugins keep there stays denied.
+func TestPluginsLinkedFromTheUsersFolderStayReadable(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	own, config := filepath.Join(home, ".claude"), filepath.Join(home, ".claude-agents")
+	for _, d := range []string{".claude/plugins/cache/kit", ".claude/plugins/marketplaces/shop", ".claude/plugins/data", ".claude-agents/projects"} {
+		if err := os.MkdirAll(filepath.Join(home, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(own, "plugins"), filepath.Join(config, "plugins")); err != nil {
+		t.Fatal(err)
+	}
+	work := t.TempDir()
+	s := Spec{Dir: work, Prompt: "go", Tools: []string{DefaultTools}, Allowed: []string{"Read"}, Trusted: true, UserSettings: true}
+	s.readOnly = ClaudeReadable(config, work)
+	denied := func(f string) bool {
+		return slices.ContainsFunc(s.readDenied(), func(r string) bool {
+			d := strings.TrimSuffix(strings.TrimPrefix(r, "Read(/"), "/**)")
+			return f == d || strings.HasPrefix(f, d+"/")
+		})
+	}
+	for _, dir := range []string{config, own} {
+		for _, f := range []string{"plugins/cache/kit/SKILL.md", "plugins/marketplaces/shop/SKILL.md"} {
+			if f = filepath.ToSlash(filepath.Join(dir, f)); denied(f) {
+				t.Errorf("reading %s is denied: %v", f, s.readDenied())
+			}
+		}
+	}
+	if f := filepath.ToSlash(filepath.Join(own, "plugins", "data", "kit.json")); !denied(f) {
+		t.Errorf("reading the plugins' data is not denied: %v", s.readDenied())
+	}
+}
+
 func TestWhatTheAgentIsWritingComesInAFewPiecesCutBetweenWords(t *testing.T) {
 	now := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
 	delta := func(kind, text, parent string) []byte {

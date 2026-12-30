@@ -169,8 +169,13 @@ agents:
   goes for the rules of the repository.
 - Claude Code keeps its settings, skills and plugins in the folder of the account it runs with. With another account
   for the tasks (`claude_config`, a folder or `auto`), they load what that account's folder has, and each round warns
-  that it is not what your sessions have. To have the same, link them in it:
-  `ln -s ~/.claude/settings.json ~/.claude/skills ~/.claude/plugins ~/.claude-agents/`.
+  that it is not what your sessions have. To have the same, link in it what your folder has:
+
+  ```sh
+  for f in settings.json CLAUDE.md rules agents commands output-styles skills plugins; do
+    [ -e ~/.claude/$f ] && ln -s ~/.claude/$f ~/.claude-agents/
+  done
+  ```
 - `user_mcp` takes the servers `claude mcp add --scope user` keeps, one by one, since a task reads text that
   others wrote: those of your own sessions, whatever account the tasks run with, or else those of that account. One
   that is not on the computer a task runs on is told on its page. The keys in their `env` and `headers` are hidden in

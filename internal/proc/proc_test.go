@@ -2,6 +2,7 @@ package proc
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -53,6 +54,27 @@ func TestClaudeEnvNeverCarriesKamarsOwnAccountVariables(t *testing.T) {
 	for _, kv := range ClaudeEnv() {
 		if name, _, _ := strings.Cut(kv, "="); ClaudeAccountVar(name) && name != "CLAUDE_CONFIG_DIR" {
 			t.Errorf("ClaudeEnv() carries %s", kv)
+		}
+	}
+}
+
+func TestAnotherAccountsFolderIsTheUsersOnlyWithAllASessionLoadsOfTheirs(t *testing.T) {
+	names := []string{"settings.json", "CLAUDE.md", "rules", "agents", "commands", "output-styles", "skills", "plugins"}
+	for _, missing := range append([]string{""}, names...) {
+		own, dir := t.TempDir(), t.TempDir()
+		for _, name := range names {
+			if err := os.WriteFile(filepath.Join(own, name), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if name == missing {
+				continue
+			}
+			if err := os.Symlink(filepath.Join(own, name), filepath.Join(dir, name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := SharesClaudeConfig(dir, own); got != (missing == "") {
+			t.Errorf("without a link to %q the folder has what the user's sessions load: %v", missing, got)
 		}
 	}
 }

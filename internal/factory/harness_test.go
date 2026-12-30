@@ -149,6 +149,42 @@ func TestATaskOfAnotherAccountHasTheUsersMCPServersAndSaysWhoseSettings(t *testi
 	}
 }
 
+// The tasks may move to another account while an agent works: its run still says whose settings it started with, and the
+// next one those of the account it moved to.
+func TestARunSaysTheSettingsItStartedWithThoughTheTasksMoveMeanwhile(t *testing.T) {
+	own, other := t.TempDir(), t.TempDir()
+	if err := os.Mkdir(filepath.Join(own, "skills"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ name, first, second string }{
+		{"from the user's folder to another", own, other}, {"from another to the user's", other, own}} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("CLAUDE_CONFIG_DIR", c.first)
+			t.Setenv("KAMAR_USER_CLAUDE_CONFIG_DIR", own)
+			fk := newFake(t)
+			moved := false
+			r, err := fk.factory(t, true).Run(t.Context(), Task{Source: source(t), Text: "Add work.txt",
+				OnEvent: func(agent.Event) {
+					if !moved {
+						moved = true
+						if _, err := account.UseForTasks(c.second); err != nil {
+							t.Error(err)
+						}
+					}
+				}})
+			if err != nil || !r.Done() || !moved {
+				t.Fatalf("report = %+v, %v; moved: %v", r, err, moved)
+			}
+			if got := r.Rounds[0].Agent; got.UserSettings != proc.Fold(c.first) || got.OtherSettings != (c.first != own) {
+				t.Errorf("the agent's run says the settings of %q, another's: %v; it started with those of %s", got.UserSettings, got.OtherSettings, c.first)
+			}
+			if got := r.Rounds[0].Review.Agent; got.UserSettings != proc.Fold(c.second) || got.OtherSettings != (c.second != own) {
+				t.Errorf("the reviewer's run says the settings of %q, another's: %v; it started with those of %s", got.UserSettings, got.OtherSettings, c.second)
+			}
+		})
+	}
+}
+
 // The keys the user's MCP servers carry are in no log nor report, and ordinary words beside them stay.
 func TestTheKeysOfTheUsersMCPServersAreHidden(t *testing.T) {
 	cfgDir := t.TempDir()

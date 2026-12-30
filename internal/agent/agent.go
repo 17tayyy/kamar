@@ -249,7 +249,16 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	if bin == "" {
 		bin = "claude"
 	}
-	s.readOnly = append(s.readOnly, ClaudeReadable(r.ConfigDir, s.Dir)...)
+	// All of the run goes by the folder it starts with: the tasks may move to another account while it works.
+	env := append(proc.ClaudeEnvIn(r.ConfigDir), proc.WithoutClaudeAccount(s.Env)...)
+	config := proc.ClaudeConfigIn(env)
+	r.folder = proc.Fold(config)
+	var settings string
+	var otherSettings bool
+	if s.Trusted && s.UserSettings {
+		settings, otherSettings = r.folder, !proc.SharesClaudeConfig(config, proc.UserClaudeConfig())
+	}
+	s.readOnly = append(s.readOnly, ClaudeReadable(config, s.Dir)...)
 	s, removeSettings, err := s.withReadDenied()
 	if err != nil {
 		return Result{}, err
@@ -257,8 +266,7 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	defer removeSettings()
 	cmd := proc.Command(bin, s.args()...)
 	cmd.Dir = s.Dir
-	cmd.Env = append(proc.ClaudeEnvIn(r.ConfigDir), proc.WithoutClaudeAccount(s.Env)...)
-	r.folder = proc.ClaudeFolder(cmd.Env)
+	cmd.Env = env
 	var stdin io.WriteCloser
 	if s.Inbox == nil && !s.asks() {
 		cmd.Stdin = strings.NewReader(s.Prompt)
@@ -333,14 +341,7 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	close(stopped)
 	res.Duration = time.Since(start)
 	res.limited(found, time.Now())
-	res.folder = r.folder
-	if s.Trusted && s.UserSettings {
-		dir := r.ConfigDir
-		if dir == "" {
-			dir = proc.TasksClaudeConfig()
-		}
-		res.UserSettings, res.OtherSettings = proc.Fold(dir), !proc.SharesClaudeConfig(dir, proc.UserClaudeConfig())
-	}
+	res.folder, res.UserSettings, res.OtherSettings = r.folder, settings, otherSettings
 	if res.Usage.Status != "" {
 		res.Usage.Folder = r.folder
 	}
@@ -658,9 +659,13 @@ func ClaudeReadable(configDir, dir string) []string {
 			add(real)
 		}
 	}
-	// The plugins' code, and not their data, where they keep their state.
+	// The plugins' code, and not their data, where they keep their state; where a link leads to it too, as the skills.
 	for _, d := range []string{"cache", "marketplaces"} {
-		add(filepath.Join(claudeConfig(configDir), "plugins", d))
+		code := filepath.Join(claudeConfig(configDir), "plugins", d)
+		add(code)
+		if real, err := filepath.EvalSymlinks(code); err == nil {
+			add(real)
+		}
 	}
 	return out
 }

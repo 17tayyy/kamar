@@ -32,21 +32,17 @@ func ClaudeEnv() []string {
 
 // ClaudeFolder is the folder of the configuration and login a Claude Code started with env runs with, as Fold gives
 // it: CLAUDE_CONFIG_DIR's, or Claude Code's own ~/.claude without it.
-func ClaudeFolder(env []string) string {
+func ClaudeFolder(env []string) string { return Fold(ClaudeConfigIn(env)) }
+
+// ClaudeConfigIn is the folder of Claude Code's configuration that a Claude Code run with env has.
+func ClaudeConfigIn(env []string) string {
 	dir := ""
 	for _, kv := range env {
 		if v, ok := strings.CutPrefix(kv, "CLAUDE_CONFIG_DIR="); ok {
 			dir = v
 		}
 	}
-	if dir == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return ""
-		}
-		dir = filepath.Join(home, ".claude")
-	}
-	return Fold(filepath.Clean(dir))
+	return configFolder(dir)
 }
 
 // Fold is dir as ~/… when it is in the home folder, as kamar names the folders of Claude Code's configuration.
@@ -134,13 +130,16 @@ func ClaudeJSON(dir string) string {
 	return filepath.Join(dir, ".claude.json")
 }
 
-// SharesClaudeConfig says whether a run with its configuration in dir has the settings, skills and plugins own has: it
-// is the same folder, or links to those own has.
+// shared is what a session loads of the user from the folder of Claude Code's configuration.
+var shared = []string{"settings.json", "CLAUDE.md", "rules", "agents", "commands", "output-styles", "skills", "plugins"}
+
+// SharesClaudeConfig says whether a run with its configuration in dir loads of the user what one in own does: it is the
+// same folder, or links to what own has.
 func SharesClaudeConfig(dir, own string) bool {
 	if filepath.Clean(dir) == filepath.Clean(own) {
 		return true
 	}
-	for _, name := range []string{"settings.json", "skills", "plugins"} {
+	for _, name := range shared {
 		want, err := filepath.EvalSymlinks(filepath.Join(own, name))
 		if err != nil {
 			continue
