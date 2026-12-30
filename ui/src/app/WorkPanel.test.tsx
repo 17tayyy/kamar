@@ -997,7 +997,9 @@ test("what is asked for apart goes after what the user was writing, and once", a
   await act(async () => setDraft(ideaText, ""));
 });
 
-const says = () => panel()!.querySelector("[data-tells]")?.textContent;
+// told is what the summary of a pull request says of it, each text by its name, and says the texts alone.
+const told = () => Object.fromEntries([...panel()!.querySelectorAll("[data-tells] dt")].map((name) => [name.textContent, name.nextElementSibling!.textContent!.trim()]));
+const says = () => Object.values(told()).join("\n");
 const from = () => panel()!.querySelector<HTMLElement>("[data-from]");
 const briefed = (why: string) => pullView(7, { task: "w3", brief: { summary: "It keeps the cart.", why, read_commit: "abc" } });
 const asks = (asked: string) => base("w3", "done", { asked, rounds: [round] });
@@ -1006,6 +1008,7 @@ test("a pull request says why it was needed, then what it does, and the issue it
   const issue = { kind: "linear", ref: "ENG-1", title: "The cart empties", url: "https://linear.example.com/ENG-1" };
   answers["/work/w3"] = { task: asks("Job w3"), pull: briefed("Who reloaded the page lost it."), from: issue };
   await open("/?work=w3");
+  expect(told()).toEqual({ "What happened": "Who reloaded the page lost it.", "What was done": "It keeps the cart." });
   expect(says()).toMatch(/^Who reloaded the page lost it\.\s*It keeps the cart\.$/);
   expect(from()!.textContent).toBe("FromENG-1 · The cart empties");
   expect(from()!.getAttribute("href")).toBe(issue.url);
@@ -1073,7 +1076,7 @@ test("a brief that only says that nobody gives the reason shows none", async () 
   ]) {
     answers["/work/w3"] = { task: asks("Job w3"), pull: briefed(why) };
     await open("/?work=w3");
-    expect(says()!.replace(/\s*It keeps the cart\.$/, "")).toBe(shown);
+    expect(says().replace(/\s*It keeps the cart\.$/, "")).toBe(shown);
   }
 });
 

@@ -827,11 +827,11 @@ function sameTitle(over: string, issue: string) {
 }
 
 // Folded is a text the user may want, under a line that says what it is and unfolds it.
-function Folded({ text, children, ...rest }: { text: string } & ComponentProps<"button">) {
+function Folded({ text, children, className, ...rest }: { text: string } & ComponentProps<"button">) {
   const [unfolded, setUnfolded] = useState(false);
   return (
     <>
-      <button {...rest} aria-expanded={unfolded} className={cn(quiet, "max-w-full")} onClick={() => setUnfolded(!unfolded)} type="button">
+      <button {...rest} aria-expanded={unfolded} className={cn(quiet, "max-w-full", className)} onClick={() => setUnfolded(!unfolded)} type="button">
         {children}
         <ChevronRight aria-hidden="true" className={cn("size-3.5 shrink-0", unfolded && "rotate-90")} />
       </button>
@@ -839,6 +839,32 @@ function Folded({ text, children, ...rest }: { text: string } & ComponentProps<"
     </>
   );
 }
+
+// Tells is what a pull request is about: what happened that made it needed and what was done of it, each under its name, or
+// beside it with all of the page.
+function Tells({ why, does }: { why?: string; does?: string }) {
+  const rows = [
+    [t("detail.was"), why],
+    [t("detail.did"), does],
+  ];
+  return (
+    <dl className="flex flex-col gap-3.5" data-tells="">
+      {rows.map(
+        ([name, text]) =>
+          text && (
+            <div className="[[data-wide]_&]:grid [[data-wide]_&]:grid-cols-[120px_minmax(0,1fr)]" key={name}>
+              <dt className="mb-0.5 text-app-mut leading-[1.6]">{name}</dt>
+              <dd className="min-w-0">
+                <Markdown className={words} text={text} />
+              </dd>
+            </div>
+          ),
+      )}
+    </dl>
+  );
+}
+
+const fromLine = "mt-3.5 text-app-md";
 
 // CameFrom is the line of where a pull request comes from: its issue, which opens where it is, or else what was asked for, which
 // unfolds under it.
@@ -848,11 +874,11 @@ function CameFrom({ work: { task, pull, from } }: { work: Work }) {
   const title = from?.title && !sameTitle(task?.task ?? pull!.title, from.title) ? unmarked(from.title) : undefined;
   const says = from ? (
     <>
-      <span className="shrink-0">{t("detail.from")}</span>
+      <span className="shrink-0 [[data-wide]_&]:w-28.5">{t("detail.from")}</span>
       <span className="flex shrink-0 [&_svg]:size-3.5">
         <SourceMark kind={from.kind} />
       </span>
-      <span className={cn("min-w-0 truncate", from.url && "underline decoration-app-line2 underline-offset-3")}>
+      <span className={cn("min-w-0 truncate text-app-fg", from.url && "underline decoration-app-line2 underline-offset-3")}>
         {from.ref}
         {title && ` · ${title}`}
       </span>
@@ -863,18 +889,18 @@ function CameFrom({ work: { task, pull, from } }: { work: Work }) {
   const at = from?.url ? { href: from.url, rel: "noreferrer", target: "_blank" } : from?.kind === "kamar" && !task ? link(workHere(issueWork("kamar", from.ref))) : undefined;
   if (at)
     return (
-      <a className={quiet} data-from={from!.ref} title={from!.title} {...at}>
+      <a className={cn(quiet, fromLine)} data-from={from!.ref} title={from!.title} {...at}>
         {says}
       </a>
     );
   if (!asked)
     return (
-      <p className="mt-2 flex items-center gap-1.5 text-app-mut text-app-sm" data-from={from!.ref}>
+      <p className={cn("flex items-center gap-1.5 text-app-mut", fromLine)} data-from={from!.ref}>
         {says}
       </p>
     );
   return (
-    <Folded data-from={from?.ref ?? ""} text={asked}>
+    <Folded className={fromLine} data-from={from?.ref ?? ""} text={asked}>
       {says}
     </Folded>
   );
@@ -911,11 +937,7 @@ export function Summary({ work, deeds, card, behind, todo, go, choose, settled }
           {t("short.tried")}
         </p>
       )}
-      {(why || does) && (
-        <div data-tells="">
-          <Markdown className={words} text={[why, does].filter(Boolean).join("\n\n")} />
-        </div>
-      )}
+      {(why || does) && <Tells does={does || undefined} why={why || undefined} />}
       {pull && <CameFrom work={work} />}
       {short && says && <H3>{t("short.said")}</H3>}
       {says && <Markdown className={cn(words, "[[data-from]~&]:mt-3 [[data-tells]~&]:mt-3")} text={says} />}
