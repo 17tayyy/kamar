@@ -1068,7 +1068,7 @@ function Harness({ runs }: { runs: HarnessRun[] }) {
         </span>
         <ChevronRight className="size-3.5 shrink-0 text-app-mut group-open:rotate-90" />
       </summary>
-      <ul className="flex flex-col gap-2 px-3 pt-0.5 pb-2.5">
+      <ul className="flex flex-col gap-2 px-4 pt-0.5 pb-3">
         {runs.map((h, i) => (
           <li key={h.agent + i}>
             {ranAs(h.agent)}
