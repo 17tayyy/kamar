@@ -1,7 +1,7 @@
 import { ChevronLeft, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { toast } from "~/components/Toast";
-import { lasting, send as sendDraft, setDraft, useCameBack, useDraft } from "~/data/drafts";
+import { send as sendDraft, setDraft, useCameBack, useDraft } from "~/data/drafts";
 import { addFiles, removeFiles, sendFiles, useKeptFiles } from "~/data/fileDrafts";
 import type { FrameData } from "~/data/frame";
 import { firstLine } from "~/data/own";
@@ -13,7 +13,7 @@ import { navigate } from "~/router";
 import { plain as unmarked } from "~/work/fold";
 import { Captures, take, useFiles } from "./Captures";
 import { aside, focus, iconButton, touchButton } from "./look";
-import { isFree, note, overPanel, type Noting } from "./noting";
+import { ideaProject, ideaText, isFree, note, overPanel, type Noting } from "./noting";
 import { createIssue, ownOf, saveIdea } from "./ownActions";
 import { ProjectMark } from "./ProjectMark";
 
@@ -58,9 +58,6 @@ interface Props {
   over: boolean;
 }
 
-// What is written stays on this device until kamar has it, also with the panel or the app closed.
-const textKey = lasting("note");
-const projectDraft = lasting("note:project");
 const filesKey = "note";
 // none is that the user chose no project, which is not the same as not having chosen.
 const none = "-";
@@ -69,8 +66,8 @@ const none = "-";
 export function Idea({ noting, onClose, projects, phone, over }: Props) {
   const open = !!noting;
   const shown = useStored(projectKey);
-  const text = useDraft(textKey);
-  const picked = useDraft(projectDraft);
+  const text = useDraft(ideaText);
+  const picked = useDraft(ideaProject);
   const [repoPicked, setRepo] = useState("");
   const files = useKeptFiles(filesKey);
   // lacks says what an issue needs and an idea does not.
@@ -87,7 +84,7 @@ export function Idea({ noting, onClose, projects, phone, over }: Props) {
   const add = (given: File[]) => void take(given, files, (added) => void addFiles(filesKey, added));
   const { over: dropping, takes } = useFiles(add);
 
-  useCameBack(textKey, () => toast(t("own.cameBack"), { kind: "info", ms: 10_000, open: () => note("idea") }));
+  useCameBack(ideaText, () => toast(t("own.cameBack"), { kind: "info", ms: 10_000, open: () => note("idea") }));
   useEffect(() => {
     if (!open) return;
     const from = document.activeElement;
@@ -113,7 +110,7 @@ export function Idea({ noting, onClose, projects, phone, over }: Props) {
     if (what === "issue" ? !text.trim() : !text.trim() && !files.length) return;
     if (what === "issue" && (!project || (project.repos.length > 1 && !repo))) return setLacks(project ? "own.needsRepo" : "own.needsProject");
     const written = { text: text.trim(), project: project?.name ?? "", repo, files };
-    const sent = [sendDraft(textKey, written.text, "apart"), sendDraft(projectDraft, picked, "with")];
+    const sent = [sendDraft(ideaText, written.text, "apart"), sendDraft(ideaProject, picked, "with")];
     onClose();
     const took = await sendFiles<boolean | string | undefined>(filesKey, files, () => (what === "idea" ? saveIdea(written) : createIssue(written)));
     sent.forEach((settle) => settle(!!took));
@@ -176,7 +173,7 @@ export function Idea({ noting, onClose, projects, phone, over }: Props) {
             "mb-2.5 block w-full resize-none rounded-app-row border border-app-line bg-app-card px-2.75 py-2 outline-none placeholder:text-app-mut focus:border-app-mut",
             phone && "text-base",
           )}
-          onChange={(e) => setDraft(textKey, e.target.value)}
+          onChange={(e) => setDraft(ideaText, e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void send(noting || "idea");
           }}
@@ -198,11 +195,11 @@ export function Idea({ noting, onClose, projects, phone, over }: Props) {
         />
         {own.length > 0 && (
           <Choices label={t("frame.ideaWhere")}>
-            <Choice on={!project} onClick={() => setDraft(projectDraft, none)} phone={phone}>
+            <Choice on={!project} onClick={() => setDraft(ideaProject, none)} phone={phone}>
               {t("own.noProject")}
             </Choice>
             {own.map((p) => (
-              <Choice key={p.name} on={p === project} onClick={() => setDraft(projectDraft, p.name)} phone={phone}>
+              <Choice key={p.name} on={p === project} onClick={() => setDraft(ideaProject, p.name)} phone={phone}>
                 <ProjectMark at={projects.indexOf(p)} name={p.name} />
                 <span className="truncate">{p.name}</span>
               </Choice>

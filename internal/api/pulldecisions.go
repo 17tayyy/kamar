@@ -33,6 +33,7 @@ type pullQuestions struct {
 	Title     string           `json:"title"`
 	Author    string           `json:"author"`
 	Task      string           `json:"task,omitempty"`
+	URL       string           `json:"url,omitempty"`
 	Public    bool             `json:"public"`
 	Updated   time.Time        `json:"updated"`
 	Questions []watch.Question `json:"questions"`
@@ -67,7 +68,7 @@ func beforeCorrected(d memory.DecisionNote) (string, bool) {
 // questionsCiting are those of questionsOf with these notes as the decisions of the brain.
 func (s *Server) questionsCiting(notes []memory.DecisionNote, p store.Pull, answers map[string]store.PullAnswer, public bool) pullQuestions {
 	out := pullQuestions{Pull: fmt.Sprintf("%s#%d", p.Repo, p.Pull.Number), Repo: p.Repo, Number: p.Pull.Number, Title: p.Pull.Title,
-		Author: p.Pull.Author, Task: p.TaskID, Public: public, Questions: []watch.Question{}}
+		Author: p.Pull.Author, Task: p.TaskID, URL: p.Pull.URL, Public: public, Questions: []watch.Question{}}
 	var b factory.Brief
 	kinds := s.Config.Get().PullDecisions.Asked()
 	if len(p.Brief) == 0 || json.Unmarshal(p.Brief, &b) != nil || !b.Good() || len(kinds) == 0 {

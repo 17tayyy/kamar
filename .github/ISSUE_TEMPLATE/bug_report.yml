@@ -1,0 +1,50 @@
+name: Something fails
+description: kamar does something wrong, or does not do what its docs say
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A vulnerability does not go here: [report it in private](https://github.com/17tayyy/kamar/security/advisories/new).
+        Issues are public. Take out secrets, private code and names before you paste a log.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: What you did, what you expected and what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to see it
+      description: The steps, or the smallest example. If `kamar demo` shows it, say so.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: What `kamar --version` prints, or the commit.
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Linux
+        - WSL
+        - macOS
+        - The desktop app on Windows
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: What `kamar doctor` prints
+      render: text
+  - type: textarea
+    id: more
+    attributes:
+      label: Logs or screenshots

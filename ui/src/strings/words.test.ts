@@ -17,9 +17,10 @@ import * as prs from "./prs";
 import * as schedules from "./schedules";
 import * as set from "./set";
 import * as settings from "./settings";
+import * as short from "./short";
 import * as work from "./work";
 
-const files = [auto, board, brain, computers, connections, detail, frame, history, knows, own, pages, perf, performance, prs, schedules, set, settings, work];
+const files = [auto, board, brain, computers, connections, detail, frame, history, knows, own, pages, perf, performance, prs, schedules, set, settings, short, work];
 
 test("no word is in two files, where the last would change the other's pages", () => {
   for (const lang of ["en", "es"] as const) {
@@ -29,7 +30,7 @@ test("no word is in two files, where the last would change the other's pages", (
 });
 
 // What the new app shows of its own, by the start of its keys.
-const ofNewApp = /^(auto|board|detail|frame|history|knows|notify|own|perf|prs|set)\.|^inbox\.am\.no\./;
+const ofNewApp = /^(auto|board|detail|frame|history|knows|notify|own|perf|prs|set|short)\.|^inbox\.am\.no\./;
 
 const wordsOf = (lang: "en" | "es") => files.flatMap((of) => Object.entries(of[lang] as Record<string, string>)).filter(([key]) => ofNewApp.test(key));
 

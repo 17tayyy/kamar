@@ -232,6 +232,7 @@ type autoTask struct {
 	store.Task
 	pull     store.Pull
 	followed bool
+	in       bool
 	said     string
 }
 
@@ -358,9 +359,16 @@ func (a *autoReads) readTasks(ids []string, refs []store.PullRef) error {
 	if err != nil {
 		return err
 	}
-	for _, t := range tasks {
+	pairs := make([]paired, len(tasks))
+	for i, t := range tasks {
 		p, ok := pullOfTask(byKey, own[t.ID], byTask[t.ID])
-		a.tasks[t.ID] = autoTask{Task: t, pull: p, followed: ok, said: said[t.ID]}
+		pairs[i] = paired{task: t, pull: p, followed: ok}
+	}
+	if err := a.markIn(pairs); err != nil {
+		return err
+	}
+	for _, p := range pairs {
+		a.tasks[p.task.ID] = autoTask{Task: p.task, pull: p.pull, followed: p.followed, in: p.in, said: said[p.task.ID]}
 	}
 	return nil
 }
@@ -508,7 +516,7 @@ func (a *autoReads) wentBy(t autoTask) (how, says, why string) {
 		return howCancelled, "", ""
 	case store.Failed, store.NotDone, store.NeedsHuman:
 		switch {
-		case t.followed && wentIn(t.Task, t.pull):
+		case t.in:
 			return howPull, title, ""
 		case t.State == store.NeedsHuman && out.Decision != nil:
 			return howQuestion, "", ""

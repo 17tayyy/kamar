@@ -20,6 +20,7 @@ import (
 	wongmemory "github.com/17tayyy/wong/memory"
 	"github.com/17tayyy/wong/memory/brain"
 	"github.com/17tayyy/wong/memory/note"
+	"github.com/17tayyy/wong/memory/reminder"
 	"github.com/17tayyy/wong/memory/secrets"
 	"github.com/spf13/cobra"
 
@@ -154,7 +155,11 @@ func (st brainState) save(brain string) error {
 	return os.Rename(tmp, p)
 }
 
-func syncedFile(rel string) bool { return wongmemory.Synced(rel) }
+// syncedFile says whether a file of the brain's folder travels to kamar's server. The reminders of the brain's core, in
+// a folder another program may share with kamar, do not: kamar has none.
+func syncedFile(rel string) bool {
+	return wongmemory.Synced(rel) && !strings.HasPrefix(rel, reminder.Dir+"/")
+}
 
 func brainDir() (string, error) {
 	if dir := os.Getenv("WONG_BRAIN"); dir != "" {

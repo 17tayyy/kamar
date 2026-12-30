@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/17tayyy/kamar/internal/memory"
-	"github.com/17tayyy/kamar/internal/memory/noteuse"
+	"github.com/17tayyy/kamar/internal/memory/notemarks"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -134,7 +134,7 @@ func readNote(_ context.Context, s *Server, args json.RawMessage) (any, error) {
 	if d.Archived {
 		out["archived"] = true
 	}
-	if of, err := noteuse.Load(s.Store, s.Config.Get().NoteUse, s.clock()); err == nil && of[p] != nil {
+	if of, err := notemarks.Load(s.Store, s.Config.Get().NoteUse, s.clock()); err == nil && of[p] != nil {
 		out["utility"] = of[p]
 	}
 	return out, nil

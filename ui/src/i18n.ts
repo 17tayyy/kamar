@@ -17,6 +17,7 @@ import { en as prsEn, es as prsEs } from "./strings/prs";
 import { en as schedulesEn, es as schedulesEs } from "./strings/schedules";
 import { en as setEn, es as setEs } from "./strings/set";
 import { en as settingsEn, es as settingsEs } from "./strings/settings";
+import { en as shortEn, es as shortEs } from "./strings/short";
 import { en as workEn, es as workEs } from "./strings/work";
 
 const en = {
@@ -32,6 +33,7 @@ const en = {
   ...autoEn,
   ...historyEn,
   ...inboxEn,
+  ...shortEn,
   ...knowsEn,
   ...performanceEn,
   ...perfEn,
@@ -94,6 +96,7 @@ const es: Record<Key, string> = {
   ...autoEs,
   ...historyEs,
   ...inboxEs,
+  ...shortEs,
   ...knowsEs,
   ...performanceEs,
   ...perfEs,

@@ -15,12 +15,13 @@ import (
 
 	wongmemory "github.com/17tayyy/wong/memory"
 	"github.com/17tayyy/wong/memory/note"
+	"github.com/17tayyy/wong/memory/noteuse"
 	"github.com/17tayyy/wong/memory/secrets"
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/memory"
 	infront "github.com/17tayyy/kamar/internal/memory/lead"
-	"github.com/17tayyy/kamar/internal/memory/noteuse"
+	"github.com/17tayyy/kamar/internal/memory/notemarks"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -42,7 +43,7 @@ func (s *Server) utility() map[string]*noteuse.Utility {
 	if s.Config != nil {
 		use = s.Config.Get().NoteUse
 	}
-	of, err := noteuse.Load(s.Store, use, time.Now())
+	of, err := notemarks.Load(s.Store, use, time.Now())
 	if err != nil {
 		return nil
 	}

@@ -21,6 +21,8 @@ export interface Work {
   stayed?: Stayed;
   marked?: boolean;
   counts?: boolean;
+  // went_in says that the task went in with its pull request, though it ended without making it.
+  went_in?: boolean;
 }
 
 // WorkNotes are the notes of the brain in a task: those its agent was given, the ones that helped it first, and those it
@@ -64,6 +66,13 @@ export function itemOf(work: string): Item | undefined {
 }
 
 export const pullWork = (pull: string) => pull.replace("#", "/");
+
+// pullOf is where the pull request of a work is, also while kamar has not read from GitHub the one its task opened.
+export function pullOf({ task, pull }: Work): { repo: string; number: string; url: string } | undefined {
+  if (pull) return { repo: pull.pull.split("#")[0], number: pull.pull.split("#")[1], url: pull.url };
+  const number = task?.pr?.split("/pull/")[1];
+  return number ? { repo: task!.repo, number, url: task!.pr! } : undefined;
+}
 
 // workOf is what a card opens: a task's id, a pull request as owner/name/number, or the id of an Item; none for an idea or
 // an issue kamar has not taken yet.

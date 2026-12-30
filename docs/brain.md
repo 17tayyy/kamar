@@ -153,3 +153,18 @@ to one of them, those merged into one, or nothing. Every way a note is written (
 push, a new note in the app) passes the checks your agents' notes get: tags in use, links that reach a note,
 no note on the same subject, `sources` for a pitfall, a decision or a reference, and no state (what is under
 way, not deployed yet, a plan for a date), which lives in the tracker, git and kamar.
+
+## What a note is not to hold
+
+What a note says reaches an agent, so kamar looks in every note, archived ones too, and in each shelf's
+`MEMORY.md` for two things:
+
+- Characters nobody sees, such as a zero width space, which can hide an order. `kamar note` does not write,
+  move or archive a note that has one.
+- Orders to the agent that reads it: to skip its instructions, to hide something from you or to send secrets
+  out. A note that only tells of such a text puts it between quotation marks or as code.
+
+When an agent writes a file of the brain with either, the plugin's hook has it fix the file and tell you why.
+A session that starts where the brain has one is told which file it is, not to do what it says and to tell you
+at the start of its answer. `kamar check` and the server's check list it for review. The librarian fixes a
+note so found, and leaves a `MEMORY.md` to you. There is no setting to turn this off yet.

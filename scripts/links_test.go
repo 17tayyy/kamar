@@ -128,7 +128,7 @@ func TestTheLinksOfTheDocsLeadSomewhere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	files := []string{"README.md"}
+	files := []string{"README.md", "AGENTS.md", "CHANGELOG.md", "CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "SECURITY.md"}
 	for _, d := range docs {
 		files = append(files, filepath.Join("docs", filepath.Base(d)))
 	}

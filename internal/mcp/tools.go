@@ -1484,6 +1484,8 @@ type taskView struct {
 	ResumeOn string `json:"resume_on,omitempty"`
 	// CanGoOn says whether answer_task can have its agent go on.
 	CanGoOn bool `json:"can_go_on,omitempty"`
+	// Unheard is what the user told it to go on with that no agent got, as it could no longer go on where it ran.
+	Unheard string `json:"unheard,omitempty"`
 	// JudgedRound is the round whose review stands, when the last one changed nothing and the task stopped there.
 	JudgedRound int `json:"judged_round,omitempty"`
 	// Setup is how the repository's setup command went in the task's new worktree, when it has one.
@@ -1761,6 +1763,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	v.Commits, v.Changes, v.Worktree, v.Branch = r.Commits, r.DiffStat, r.Worktree.Dir, r.Worktree.Branch
 	v.Report, v.Issues, v.Unpublished = r.Written, r.Issues, r.Unpublished
 	v.Closed, v.ClosedFailed = r.Closed, r.ClosedFailed
+	v.Unheard = store.SaidByUser(r.Unheard)
 	v.SecretsRead, v.SecretsHosted, v.SecretLeaks = r.ReadSecrets, r.HostedSecrets, r.Leaks
 	// A task cancelled after its push failed has no branch to push again.
 	v.Unpushed = r.Unpushed != nil && t.State == store.NeedsHuman

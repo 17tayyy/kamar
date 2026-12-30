@@ -157,6 +157,8 @@ export interface BoardEnded extends BoardCard {
   ended?: string;
   why?: string;
   why_code?: string;
+  // after_merge says that its pull request went in, and what did not work out came after.
+  after_merge?: boolean;
   can_go_on?: boolean;
   // lacks is what kamar could not publish of it: its pull request or its branch. publishing says its computer does it.
   lacks?: "pull" | "branch";

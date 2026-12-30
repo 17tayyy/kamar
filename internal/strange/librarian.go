@@ -20,12 +20,13 @@ import (
 	"github.com/17tayyy/wong/memory/check"
 	"github.com/17tayyy/wong/memory/graph"
 	"github.com/17tayyy/wong/memory/note"
+	"github.com/17tayyy/wong/memory/noteuse"
 	"github.com/17tayyy/wong/memory/secrets"
 	"github.com/17tayyy/wong/memory/shelfindex"
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/memory"
-	"github.com/17tayyy/kamar/internal/memory/noteuse"
+	"github.com/17tayyy/kamar/internal/memory/notemarks"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -244,7 +245,7 @@ func (s *Strange) Librarian(ctx context.Context, by string) (LibrarianRun, error
 			run.Held = "the brain could not be checked first: " + err.Error()
 		}
 	}
-	use, _ := noteuse.Load(s.Store, cfg.NoteUse, now)
+	use, _ := notemarks.Load(s.Store, cfg.NoteUse, now)
 	idle := s.idleNotes(now, time.Duration(cfg.Librarian.Idle())*7*24*time.Hour)
 	var agents *stint
 	if run.Held == "" {

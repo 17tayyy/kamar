@@ -134,6 +134,8 @@ type historyRow struct {
 	Why     string      `json:"why,omitempty"`
 	WhyCode reason.Code `json:"why_code,omitempty"`
 	By      *store.Stop `json:"by,omitempty"`
+	// AfterMerge says that its pull request went in, and what did not make it came after.
+	AfterMerge bool `json:"after_merge,omitempty"`
 	// Alone says kamar merged it with nobody asking.
 	Alone     bool     `json:"alone,omitempty"`
 	Rounds    int      `json:"rounds,omitempty"`
@@ -693,7 +695,7 @@ func (h *historyReads) works(tasks []store.Task, pulls []store.Pull) (works, oth
 		if p.followed {
 			taken[pullKeyOf(p.pull.Repo, p.pull.Pull.Number)] = true
 		}
-		if r, ends := h.work(p.task, p.pull, p.followed); ends {
+		if r, ends := h.work(p); ends {
 			if usd, ok := costs[p.task.ID]; ok {
 				r.Cost = &usd
 			}
@@ -712,12 +714,16 @@ func (h *historyReads) works(tasks []store.Task, pulls []store.Pull) (works, oth
 	return works, other, nil
 }
 
-// paired is a task with the pull request it goes by, when kamar follows it.
+// paired is a task with the pull request it goes by, when kamar follows it, and whether it went in with that.
 type paired struct {
 	task     store.Task
 	pull     store.Pull
 	followed bool
+	in       bool
 }
+
+// endedAfter says whether what did not work out came after its pull request went in: its row says so.
+func (p paired) endedAfter() bool { return p.followed && !p.in && p.pull.Pull.Merged != nil }
 
 // pairs are tasks with their pull requests, as the user left those kamar has not read since from GitHub. known are some
 // read already, by pullKeyOf: a task that goes by one of them is not looked for again.
@@ -756,7 +762,29 @@ func (h *historyReads) pairs(tasks []store.Task, known map[string]store.Pull) ([
 		p, ok := pullOfTask(byKey, own[t.ID], byTask[t.ID])
 		out[i] = paired{task: t, pull: p, followed: ok}
 	}
-	return out, nil
+	return out, h.markIn(out)
+}
+
+// markIn says of each task whether it went in with its pull request.
+func (s *Server) markIn(tasks []paired) error {
+	var ids []string
+	for _, p := range tasks {
+		if watch.ShortAfter(p.task, p.pull) {
+			ids = append(ids, p.task.ID)
+		}
+	}
+	asked, err := s.Store.AskedLast(ids)
+	for i, p := range tasks {
+		tasks[i].in = watch.WentIn(p.task, p.pull, asked[p.task.ID])
+	}
+	return err
+}
+
+// pairOf is a task with p, the pull request it goes by.
+func (s *Server) pairOf(t store.Task, p store.Pull) (paired, error) {
+	of := []paired{{task: t, pull: p, followed: true}}
+	err := s.markIn(of)
+	return of[0], err
 }
 
 // inOrOpen says whether a pull request went in or may still.
@@ -780,7 +808,8 @@ func pullOfTask(byKey map[string]store.Pull, own string, came []store.Pull) (sto
 }
 
 // work is the row of a task, by its pull request when kamar follows it, and whether it ended.
-func (h *historyReads) work(t store.Task, p store.Pull, followed bool) (historyRow, bool) {
+func (h *historyReads) work(of paired) (historyRow, bool) {
+	t, p, followed := of.task, of.pull, of.followed
 	name := h.Tools.RepoOf(h.ctx, t.Source)
 	project, ours := h.projects[strings.ToLower(name)]
 	out := outlineOf(t)
@@ -803,12 +832,12 @@ func (h *historyReads) work(t store.Task, p store.Pull, followed bool) (historyR
 	byKamar := t.Stopped != nil && t.Stopped.By == store.StopByKamar
 	switch t.State {
 	case store.Failed, store.NotDone, store.NeedsHuman:
-		if wentIn(t, p) {
+		if of.in {
 			r.Kind = h.shipping.Of(p)
 			return r, true
 		}
-		// One that went on after its pull request merged is told by that last end.
-		r.Kind, r.At, r.Alone = historyFailed, t.Finished, false
+		// One the user asked more of after its pull request merged is told by that last end.
+		r.Kind, r.At, r.Alone, r.AfterMerge = historyFailed, t.Finished, false, of.endedAfter()
 	case store.Cancelled:
 		switch {
 		case merged:
@@ -846,12 +875,6 @@ func (h *historyReads) work(t store.Task, p store.Pull, followed bool) (historyR
 	}
 	r.WhyCode = reason.CodeOf(r.Why)
 	return r, true
-}
-
-// wentIn says whether a task that ended went in with p, its pull request, also when it did not make it and that merged
-// after: one that went on after the merge and did not make it is told by that last end.
-func wentIn(t store.Task, p store.Pull) bool {
-	return p.Pull.Merged != nil && (t.State == store.Done || t.State == store.Cancelled || !t.Finished.After(*p.Pull.Merged))
 }
 
 // machineOf is the computer a task ran on, or the one it was for when it never ran.

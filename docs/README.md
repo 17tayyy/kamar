@@ -24,3 +24,4 @@ Start with the first steps in [the README](../README.md#get-started). `kamar <co
 - [The executor and the core](executor-and-core.md): two plans, to run tasks with agents other than Claude Code and to turn
   off what is not the core.
 - [Work on kamar](development.md): the checks of this repository, and changing its database.
+  [Contributing](../CONTRIBUTING.md) says how to propose a change.

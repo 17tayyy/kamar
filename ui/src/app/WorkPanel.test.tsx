@@ -788,6 +788,57 @@ test("the box to ask for changes closes once they are sent, and stays with what 
   expect(box()).toBeNull();
 });
 
+test("a pull request says its repository and opens on GitHub with a press, on any page, whoever opened it and once merged too", async () => {
+  const url = (n: number) => `https://github.com/acme/shop/pull/${n}`;
+  const of = (work: object, more: object) => ({ ...work, pull: { ...(work as { pull: object }).pull, ...more } });
+  answers["/work/w3"] = of(works.w3, { url: url(7) });
+  answers["/work/acme/shop/9"] = of(works["acme/shop/9"], { url: url(9), state: "merged" });
+  answers["/prs"] = { yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] };
+  const said = () => {
+    const [head, link] = [panel()!.querySelector("[data-pull-of]")!, panel()!.querySelector<HTMLAnchorElement>("a[data-on-github]")!];
+    const repo = [...panel()!.querySelectorAll<HTMLElement>("[data-repo]")].map((r) => r.title);
+    return [head.textContent, repo, link.textContent, link.href, link.target];
+  };
+  const whole = (n: number) => [`shop · PR ${n}`, ["acme/shop", "acme/shop"], "Open on GitHub", url(n), "_blank"];
+  await open("/?work=w3&in=waiting");
+  expect(said()).toEqual(whole(7));
+  expect($("[data-rail]")!.textContent).toContain("Repositoryshop");
+  for (const address of ["/board?work=acme/shop/9", "/pulls?work=acme/shop/9", "/?work=acme/shop/9&in=waiting"]) {
+    await act(async () => (await import("~/router")).navigate(address));
+    await settle(20);
+    expect(said()).toEqual(whole(9));
+    await click(panel()!.querySelector('header [aria-haspopup="menu"]'));
+    expect([...document.querySelectorAll<HTMLElement>("[data-does]")].filter((b) => b.dataset.does === "github")).toHaveLength(1);
+    await key("Escape");
+  }
+});
+
+test("on a phone a pull request says its repository and has its button to GitHub in sight too", async () => {
+  phone = true;
+  await open("/?work=acme/shop/9&in=waiting");
+  expect(panel()!.querySelector("[data-pull-of]")!.textContent).toBe("shop · PR 9");
+  // Its pull request here has no address, and then there is nowhere to go.
+  expect($("[data-on-github]")).toBeNull();
+  await act(async () => root!.unmount());
+  box.remove();
+  localStorage.clear();
+  answers["/work/acme/shop/9"] = { pull: pullView(9, { url: "https://github.com/acme/shop/pull/9" }) };
+  await open("/?work=acme/shop/9&in=waiting");
+  const link = $("a[data-on-github]") as HTMLAnchorElement;
+  expect([link.getAttribute("aria-label"), link.href]).toEqual(["Open on GitHub", "https://github.com/acme/shop/pull/9"]);
+});
+
+test("one whose pull request kamar has not read yet says it from its task, and one with none has no way to GitHub", async () => {
+  answers["/work/w3"] = { task: { ...works.w3.task, pr: "https://github.com/acme/shop/pull/7" } };
+  await open("/?work=w3");
+  expect(panel()!.querySelector("[data-pull-of]")!.textContent).toBe("shop · PR 7");
+  expect(panel()!.querySelector<HTMLAnchorElement>("[data-on-github]")!.href).toBe("https://github.com/acme/shop/pull/7");
+  await act(async () => (await import("~/router")).navigate("/board?work=r1"));
+  await settle();
+  expect([$("[data-pull-of]"), $("[data-on-github]")]).toEqual([null, null]);
+  expect($("[data-rail]")!.textContent).toContain("Repositoryshop");
+});
+
 test("one that is no longer on the board has its project's name all the same", async () => {
   answers["/frame"] = { ...frame, projects: [{ name: "The shop", repos: ["acme/shop"], running: 0 }] };
   await open("/board?work=c1");
@@ -859,4 +910,63 @@ test("a long change draws only what is near, and the rest as it comes into sight
   await act(async () => seen[0].show([{ isIntersecting: true, target: seen[0].el }]));
   await settle(20);
   expect(document.querySelectorAll("[data-op]")).toHaveLength(39);
+});
+
+const goneWhy = "the worktree is gone: stat /srv/kamar/worktrees/e1: no such file or directory";
+const said = () => panel()!.textContent!;
+
+test("a work that did not work out says what happened, what kamar recommends and what each button does, with the error folded", async () => {
+  answers["/work/e1"] = { task: base("e1", "failed", { why: "the agent did not finish: exit status 137", machine: "desk", rounds: [round] }) };
+  await open("/board?work=e1");
+  expect($("[data-why]")?.textContent).toContain("The agent did not finish.");
+  const error = $("[data-whole]") as HTMLDetailsElement;
+  expect([error.open, error.querySelector("summary")?.textContent, error.querySelector("p")?.textContent]).toEqual([false, "See the error", "exit status 137"]);
+  expect($("[data-advice]")?.textContent).toBe("There is nothing to fix first: press “Try again”.");
+  // Each button of the foot says what it does, the main one first.
+  expect(deeds()).toEqual(["resume", "leave"]);
+  expect([...$("[data-does]")!.querySelectorAll("dt")].map((d) => d.textContent)).toEqual(["Try again. ", "Take it off the inbox. "]);
+  expect(deed("leave")?.textContent).toBe("Take it off the inbox");
+  expect($("[data-does]")?.textContent).toContain("It leaves the inbox and the board, and stays in the history. Nothing is deleted.");
+  // What its agent said last is said to be so.
+  expect(said()).toContain("The last its agent said");
+});
+
+test("a work whose pull request merged says so and no more, when only what kamar tried after came to nothing", async () => {
+  answers["/work/g1"] = { task: base("g1", "failed", { why: goneWhy, can_go_on: false, pr_state: "merged" }), pull: pullView(7, { task: "g1", state: "merged" }), went_in: true };
+  await open("/board?work=g1");
+  expect($("[data-why]")).toBeNull();
+  expect($("[data-went-in]")?.textContent).toContain("There is nothing for you to do");
+  expect(deeds()).toEqual([]);
+  expect(said()).not.toContain("did not work out");
+  expect(said()).not.toContain("worktrees/e1");
+});
+
+test("what the user asked after the merge that did not work out says that the first part went in, and can be asked for apart", async () => {
+  answers["/work/e1"] = {
+    task: base("e1", "failed", { why: goneWhy, can_go_on: false, pr_state: "merged", unheard: "And show it in blue" }),
+    pull: pullView(7, { task: "e1", state: "merged" }),
+  };
+  await open("/board?work=e1");
+  expect($("[data-why]")?.textContent).toContain("The first part went in; what you asked for after it did not");
+  expect($("[data-why]")?.textContent).toContain("PR 7 is merged, with all it had.");
+  expect($("[data-asked]")?.textContent).toContain("And show it in blue");
+  expect(deeds()).toEqual(["apart", "leave"]);
+  await click(deed("apart"));
+  await settle(20);
+  const idea = $('[data-panel="idea"]')!;
+  expect(idea.querySelector("textarea")?.value).toBe("And show it in blue");
+  expect(idea.querySelector("[data-note]")?.getAttribute("data-note")).toBe("idea");
+  expect(sent).toEqual([]);
+});
+
+test("what is asked for apart goes after what the user was writing, and once", async () => {
+  await open("/board");
+  const { ideaText, noteWith } = await import("./noting");
+  const { draftOf, setDraft } = await import("~/data/drafts");
+  setDraft(ideaText, "Coupons");
+  await act(async () => noteWith("And show it in blue", "shop", false));
+  await act(async () => noteWith("And show it in blue", "shop", false));
+  expect(draftOf(ideaText)).toBe("Coupons\n\nAnd show it in blue");
+  expect($('[data-panel="idea"] [data-note="issue"]')).toBeTruthy();
+  await act(async () => setDraft(ideaText, ""));
 });

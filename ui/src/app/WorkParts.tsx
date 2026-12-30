@@ -33,25 +33,27 @@ import { autoAddress } from "~/data/auto";
 import type { BoardIssue, BoardPull, BoardWork } from "~/data/board";
 import { useData } from "~/data/api";
 import { setDraft, useDraft } from "~/data/drafts";
-import type { FrameData } from "~/data/frame";
+import { repoName, type FrameData } from "~/data/frame";
 import { kindOf, noteWork, openOver } from "~/data/brainPage";
 import { workHere } from "~/data/prs";
-import { issueWork, type Work, type WorkNote, type WorkNotes, type WroteNote } from "~/data/whole";
+import { issueWork, pullOf, type Work, type WorkNote, type WorkNotes, type WroteNote } from "~/data/whole";
 import { type EvidenceFile, type PullQuestion, type PullQuestions, type Risk as BriefRisk, type Round, type TaskView } from "~/data/work";
 import { t, tn, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link, useAddress } from "~/router";
 import { useAgentParts } from "~/work/agents";
 import { plain as unmarked } from "~/work/fold";
-import { severitySays, stopText, usd, whyText } from "~/work/format";
+import { severitySays, usd, whyText } from "~/work/format";
 import { reasonName } from "~/work/notes";
 import { pointed, sequence } from "~/work/viewer";
 import { Clock, Doing, Lines, phases, placeOf, Risk, Steps } from "./BoardBits";
 import { publishingSays } from "./boardActions";
 import { kindLook } from "./brainView";
+import { Whole } from "./KamarNotices";
 import { field, focus, prose, severityChip } from "./look";
+import { adviceOf, askedAfter, doesOf, isAfter, whyShort } from "./short";
 import { SourceMark, sourceOf } from "./SourceMark";
-import { choicesOf, chosen, drafting, inWords, nextOf, optionsOf, pending, undoneOf, unsettled, whyKey } from "./workActions";
+import { choicesOf, chosen, drafting, inWords, nextOf, optionsOf, pending, undoneOf, unsettled, whyKey, type Deed } from "./workActions";
 
 const tabNames = ["summary", "proofs", "rounds", "changes", "talk", "session"] as const;
 export type Tab = (typeof tabNames)[number];
@@ -330,15 +332,51 @@ function Now({ work, card, toSession }: { work: Work; card: BoardWork; toSession
   );
 }
 
-function Failed({ task, merged }: { task: TaskView; merged: boolean }) {
+// Short is a work that did not work out, or whose pull request kamar could not open: what happened in plain words, with the
+// error of a program folded, what kamar would do and what each button of the foot does.
+function Short({ work, deeds }: { work: Work; deeds: Deed[] }) {
+  const task = work.task!;
   const text = useDraft(task.id);
+  const why = whyShort(work);
+  const after = isAfter(work) && why.code !== "baseBroken" ? askedAfter(task) : "";
+  const does = task.publishing ? [] : doesOf(work, deeds);
+  const advice = task.publishing ? "" : adviceOf(work, deeds);
   return (
     <>
-      <div className={cn(box, "mb-3 px-3.5 py-3")} data-why="">
-        <div className="font-medium">{t("detail.why")}</div>
-        <Markdown className={cn(prose, "mt-1")} text={stopText(task) || whyText(task.why)} />
+      <div className={cn(box, "mb-3 px-3.5 py-3")} data-why={why.code ?? ""}>
+        <div className="font-medium">{why.title}</div>
+        <Markdown className={cn(prose, "mt-1")} text={why.says} />
+        {why.seen && <Markdown className={cn(prose, "mt-1.5 text-app-fg2")} text={why.seen} />}
+        {after && (
+          <div className="mt-2.5" data-asked="">
+            <div className="text-app-mut text-app-sm">{t("short.after.asked")}</div>
+            <Markdown className={cn(prose, "mt-0.5 border-app-line2 border-s-2 ps-2.5")} text={after} />
+          </div>
+        )}
+        {why.error && <Whole says={t("short.error")} text={why.error} />}
       </div>
-      {task.can_go_on ? (
+      {advice && (
+        <>
+          <H3>{t("short.advice")}</H3>
+          <p className="mb-3.5 wrap-anywhere" data-advice="">
+            {advice}
+          </p>
+        </>
+      )}
+      {does.length > 0 && (
+        <>
+          <H3>{t("short.does")}</H3>
+          <dl className="mb-3.5" data-does="">
+            {does.map((d) => (
+              <div className="mb-1.5" key={d.deed}>
+                <dt className="inline font-medium">{d.label}. </dt>
+                <dd className="inline text-app-fg2">{d.does}</dd>
+              </div>
+            ))}
+          </dl>
+        </>
+      )}
+      {deeds.includes("resume") && (
         <>
           <H3>{t("detail.resumeTitle")}</H3>
           <textarea
@@ -350,8 +388,6 @@ function Failed({ task, merged }: { task: TaskView; merged: boolean }) {
             value={text}
           />
         </>
-      ) : (
-        !merged && <p className="my-3 text-app-mut">{t("detail.cannot")}</p>
       )}
     </>
   );
@@ -559,6 +595,8 @@ function Before({ pull }: { pull: NonNullable<Work["pull"]> }) {
 
 interface SummaryProps {
   work: Work;
+  // deeds are what its foot can do with it.
+  deeds: Deed[];
   card: BoardWork;
   behind?: BoardIssue["after"];
   // todo is what it has to do, where it can be changed.
@@ -722,11 +760,12 @@ const noRoom = (task: { why_code?: string }) => ["computerNoRoom", "serverNoRoom
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1) + ".";
 
 // Summary is what matters of a work where it stands.
-export function Summary({ work, card, behind, todo, go, choose, settled }: SummaryProps) {
+export function Summary({ work, deeds, card, behind, todo, go, choose, settled }: SummaryProps) {
   const { task, pull, decisions } = work;
   const proved = last(task, (r) => r.proofs?.length);
   const seen = last(task, (r) => sequence(r.evidence).length);
   const asked = task && beyond(task);
+  const short = !work.went_in && !!task && (["needs_human", "not_done", "failed", "cancelled"].includes(task.state) || (task.state === "done" && !!task.unopened));
   const ran = task && ["done", "needs_human", "not_done", "failed", "cancelled"].includes(task.state);
   const says = pull?.brief?.summary || (!task && pull?.body) || (ran && !task.report && last(task, (r) => r.agent_said)?.agent_said);
   return (
@@ -737,14 +776,14 @@ export function Summary({ work, card, behind, todo, go, choose, settled }: Summa
           {noRoom(task) ? sentence(whyText(task.why)) : t("detail.queued")}
         </p>
       )}
-      {task?.unopened && task.state === "done" && (
-        <div className={cn(box, "mb-3 px-3.5 py-3")} data-why="">
-          <div className="font-medium">{t("detail.why")}</div>
-          <Markdown className={cn(prose, "mt-1")} text={whyText(task.why)} />
-        </div>
-      )}
       {(task?.unopened || task?.unpushed) && task.publishing && <Publishing machine={task.machine} />}
-      {task && ["needs_human", "not_done", "failed", "cancelled"].includes(task.state) && <Failed merged={pull?.state === "merged"} task={task} />}
+      {short && <Short deeds={deeds} work={work} />}
+      {task && work.went_in && (
+        <p className={cn(box, "mb-3.5 px-3.5 py-3 text-app-mut")} data-went-in="">
+          {t("short.tried")}
+        </p>
+      )}
+      {short && !pull?.brief?.summary && says && <H3>{t("short.said")}</H3>}
       {says && <Markdown className={prose} text={says} />}
       {pull && <Facts go={go} work={work} />}
       {task?.report && (
@@ -927,7 +966,10 @@ function From({ is, of }: { is: "schedule" | "watch"; of: { id: string; name?: s
 
 // Rail is what a work is: under the rest, or at its right on the whole screen.
 // waits is what is changed of one that waits to start, in the place of where it runs.
-export function Rail({ work: { task, pull }, project, state, waits }: { work: Work; project: string; state: ReactNode; waits?: ReactNode }) {
+export function Rail({ work, projects, project, state, waits }: { work: Work; projects: FrameData["projects"]; project: string; state: ReactNode; waits?: ReactNode }) {
+  const { task, pull } = work;
+  const on = pullOf(work);
+  const repo = task?.repo || on?.repo;
   const branch = pull?.head || task?.branch;
   const issue = task?.issue;
   return (
@@ -943,17 +985,24 @@ export function Rail({ work: { task, pull }, project, state, waits }: { work: Wo
       <Datum label={t("detail.project")}>
         <span className="truncate">{project}</span>
       </Datum>
+      {repo && (
+        <Datum label={t("prs.repo")}>
+          <span className="min-w-0 py-1 wrap-anywhere" data-repo="" title={repo}>
+            {repoName(projects, repo)}
+          </span>
+        </Datum>
+      )}
       {issue && (
         <Datum label={t("detail.issue")}>
           <SourceMark kind={sourceOf(issue, task.issue_kind)} />
           <span className="truncate">{issue}</span>
         </Datum>
       )}
-      {pull && (
+      {on && (
         <Datum label="PR">
           <GitPullRequest />
-          <a className={cn("underline decoration-app-line2 underline-offset-3", focus)} href={pull.url} rel="noreferrer" target="_blank">
-            {pull.pull.split("#")[1]}
+          <a className={cn("underline decoration-app-line2 underline-offset-3", focus)} href={on.url} rel="noreferrer" target="_blank">
+            {on.number}
           </a>
         </Datum>
       )}

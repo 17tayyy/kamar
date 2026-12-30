@@ -8,7 +8,10 @@ press.
 
 - `inbox-list`: a row for each question, key, pull request to merge, proposal, work that asks to start and work that did not
   work out, of any day, with its project, its state, what it needs and since when. The project of the bar filters it.
+- `inbox-repo`: a pull request of a project with several repositories says which one it is of, before its number.
 - `inbox-first`: on a computer the first one is open from the start, with `/` as its address; `J` and `K` pass to the others.
+- `inbox-why`: one that did not work out says why in a line, with no error of a program, and that it went in when what failed
+  is what the user asked after its merge. One that only kamar tried again after the merge is not here.
 - `inbox-settle`: one that is answered, merged, left or dropped goes out of the list and the next one opens, with 5 s to undo
   it; it comes back with why when kamar could not do it.
 - `inbox-resolved`: under what waits, «Settled today» has what a person settled and how, and opens it.
@@ -43,8 +46,22 @@ Preconditions:
     "gone=[data-inbox] [data-card=\"$F\"]" sleep=6500 "wait=[data-resolved] [data-how=left]" shot=left
   ```
 
+- **Why it did not work out.** `"expect=[data-inbox] [data-card=\"$F\"]::stopped answering"` is the row; open, `"click=[data-inbox]
+  [data-card=\"$F\"] a" "wait=[data-why]" "wait=[data-advice]" "wait=[data-does]"` has what happened, what kamar recommends and
+  what each button of the foot does, and `[data-whole]` the error, folded. The seed has two kinds only: for others, change
+  `error` in `tasks` of the run's `server/data/kamar.db` for a text of `internal/reason/reasons.json` with its error after it,
+  such as `the agent did not finish: write /x: no space left on device`. For what came after a merge, give a seeded merged task
+  `state` `failed`, `finished_at` after the merge, `Unheard` in its `report` and a row in `task_replies` by `user`; by `kamar`,
+  it is out of the inbox and in the history as merged. Do it only in the store of the isolated kamar.
 - **From the menu.** `"rclick=[data-inbox] [data-card=\"$H\"]" shot=menu "click=[data-does=again]" sleep=6000`: `$V api GET /tasks/$H`
   shows the answer reached kamar. The seeded one then fails with `the task's worktree is gone`, and is back in the inbox.
+- **To GitHub.** `"click=[data-inbox] [data-card=\"$D\"] a" "click=[data-on-github]"` opens the pull request in another tab, and so does
+  `"rclick=[data-inbox] [data-card=\"$D\"]" "click=[data-does=github]"`: with `$V launch --github`, `$V github requests` has a
+  `GET /verify-kamar-seed/demo/pull/7` for each. The local GitHub is only an API and answers them 401: the request is the
+  proof.
+- **Several repositories.** The seed's project has one, and its rows do not say it. With `$V api GET /frame` in a file and
+  another repository added to `repos` in it, `"answer=/frame::<file>" goto=/ "expect=[data-inbox] [data-card=\"$D\"] [data-repo]::demo"`.
+  With one of the same name, such as `acme/demo`, it says `verify-kamar-seed/demo`.
 - **One kamar cannot merge.** The seeded pull request is not in the local GitHub: `"click=[data-inbox] [data-card=\"$D\"] a"
   "click=[data-deed=merge]" "wait=[role=alert]" "wait=[data-inbox] [data-card=\"$D\"]"` has it back with why.
 - **What comes in.** With the inbox open, a task added with `[ask]` in its text puts its question first, and what is open stays

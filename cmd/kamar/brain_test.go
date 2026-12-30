@@ -428,6 +428,34 @@ func TestTheBrainSyncKnowsWhatItDidNotKnowOverManyPages(t *testing.T) {
 	}
 }
 
+func TestTheBrainSyncLeavesTheRemindersOfAnotherProgramHere(t *testing.T) {
+	cfg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	srv := httptest.NewServer((&api.Server{Store: st, Data: t.TempDir()}).Handler())
+	defer srv.Close()
+	_, token, _ := st.AddDevice("desk (worker)")
+	os.MkdirAll(filepath.Join(cfg, "kamar"), 0o700)
+	os.WriteFile(filepath.Join(cfg, "kamar", "worker.yaml"), []byte("server: "+srv.URL+"\nmachine: desk\nslots: 1\ntoken: "+token+"\n"), 0o600)
+	brain := t.TempDir()
+	for rel, content := range map[string]string{
+		"reminders/abc123.yaml": "text: Ask for the certificate\nproject: acme\nfor: agent\nby: user\ncreated: 2026-11-01T09:00:00Z\n",
+		"skills/k/SKILL.md":     "first\n",
+	} {
+		os.MkdirAll(filepath.Dir(filepath.Join(brain, rel)), 0o755)
+		os.WriteFile(filepath.Join(brain, rel), []byte(content), 0o644)
+	}
+	out, err := execute(t, "brain", "sync", "--dir", brain)
+	if err != nil || !strings.Contains(out, "0 down, 1 up") || strings.Contains(out, "reminders") {
+		t.Errorf("the sync: %v\n%s", err, out)
+	}
+}
+
 func TestTheBrainSyncLeavesFilesTooLargeHereAndSaysSoOnce(t *testing.T) {
 	cfg, state := t.TempDir(), t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", cfg)

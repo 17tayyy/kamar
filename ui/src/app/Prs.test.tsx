@@ -181,7 +181,10 @@ test("what a row says when kamar would merge it and something is missing, or it 
   expect(lineOf(pr(1, { task: "a", misses: { code: "tests", detail: "test removed: cart_test.go: TestAdd" } }))).toBe(
     "Not merged on its own: it weakens tests: test removed: cart_test.go: TestAdd",
   );
-  expect(lineOf(pr(1, { task: "a", stopped: "failed", why: "It ran out of rounds" }))).toBe("Did not work out: it ran out of rounds");
+  expect(lineOf(pr(1, { task: "a", stopped: "failed", why: "the gates still fail after 3 rounds: lint" }))).toBe("Did not work out: the checks still fail after 3 rounds: lint");
+  // The error of a program is in what opens, and not in a row.
+  expect(lineOf(pr(1, { task: "a", stopped: "failed", why: "the agent did not finish: exit status 137" }))).toBe("Did not work out: the agent did not finish");
+  expect(lineOf(pr(1, { task: "a", stopped: "failed", why: "fork/exec /srv/x: permission denied" }))).toBe("Did not work out: it stopped on an error");
   expect(lineOf(pr(1, { task: "a", task_state: "queued" }))).toBe("In the queue, to go on");
   expect(lineOf(pr(1, { reverts: 9 }))).toBe("Undoes PR 9");
   // One at work again says so, though it was left to go in on its own.
@@ -189,6 +192,22 @@ test("what a row says when kamar would merge it and something is missing, or it 
   expect(lineOf(pr(1, { stayed: "moved", summary: "Never this" }))).toBe("Another commit came since you asked to merge it");
   expect(lineOf(pr(1, { stayed: "conflicts", misses: { code: "review" } }))).toBe("It did not go in: it had conflicts with its base");
   expect(lineOf(pr(1, { stayed: "behind", marked: true, misses: { code: "review" } }))).toBe("Goes in on its own once it is up to date with its base");
+});
+
+test("a row says its repository where its project has several, with its owner where two have the same name", async () => {
+  const repo = (id: string) => $(`[data-pr="${id}"] [data-repo]`);
+  await open();
+  expect(repo("acme/shop/4")).toBeNull();
+  await act(async () => root!.unmount());
+  box.remove();
+  localStorage.clear();
+  answers["/frame"] = { ...frame, projects: [{ name: "shop", repos: ["acme/shop", "acme/api", "studio/api"], running: 1 }] };
+  const all = page();
+  answers["/prs"] = { ...all, others: [...all.others, pr(70, { pull: "acme/api#70", repo: "acme/api" })] };
+  await open();
+  expect([repo("acme/shop/4")?.textContent, repo("acme/shop/4")?.title]).toEqual(["shop", "acme/shop"]);
+  expect(repo("acme/api/70")?.textContent).toBe("acme/api");
+  expect(line("acme/shop/4")).toBe("4 · Opened by ana");
 });
 
 test("J and K go through the whole list as it is seen, and closing goes back to the page", async () => {

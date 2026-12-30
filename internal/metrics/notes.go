@@ -9,10 +9,11 @@ import (
 	"time"
 
 	"github.com/17tayyy/wong/memory/note"
+	"github.com/17tayyy/wong/memory/noteuse"
 
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/memory"
-	"github.com/17tayyy/kamar/internal/memory/noteuse"
+	"github.com/17tayyy/kamar/internal/memory/notemarks"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -210,7 +211,7 @@ func BrainUse(ins []Input, b BrainIn) []ShelfUse {
 		shelfOf(s)
 	}
 	unusedSince := UnusedSince(b.Now, b.UnusedWeeks)
-	brain := noteuse.NewBrain(b.Files)
+	brain := notemarks.NewBrain(b.Files)
 	got := map[string]*NoteUse{}
 	lately := map[string]bool{}
 	for _, in := range ins {
@@ -347,7 +348,7 @@ func BrainUse(ins []Input, b BrainIn) []ShelfUse {
 
 // repeats are the findings of the reviewer of a task that repeat a note it had received: the note the reviewer named,
 // or, when it named none, the one brain finds the finding repeats from score on.
-func repeats(in Input, r factory.Report, received []string, notes map[string]*brainNote, brain *noteuse.Brain, score float64) []Repeat {
+func repeats(in Input, r factory.Report, received []string, notes map[string]*brainNote, brain *notemarks.Brain, score float64) []Repeat {
 	repo := path.Base(in.Repo)
 	var out []Repeat
 	for _, rd := range r.Rounds {
@@ -355,8 +356,8 @@ func repeats(in Input, r factory.Report, received []string, notes map[string]*br
 			continue
 		}
 		for _, f := range rd.Review.Open() {
-			nf := noteuse.Finding{File: f.File, Problem: f.Problem, Fix: f.Fix, Note: f.Note}
-			p, sc, named := noteuse.Named(nf.Note, received, brain), 0.0, true
+			nf := notemarks.Finding{File: f.File, Problem: f.Problem, Fix: f.Fix, Note: f.Note}
+			p, sc, named := notemarks.Named(nf.Note, received, brain), 0.0, true
 			if p == "" && nf.Note == "" {
 				p, sc = brain.Repeats(nf, repo, received, score)
 				named = false

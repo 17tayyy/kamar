@@ -74,3 +74,36 @@ func TestATaskSaysWhoToldEachRoundWhat(t *testing.T) {
 		})
 	}
 }
+
+func TestATaskSaysWhatTheUserAskedThatNoAgentHeard(t *testing.T) {
+	s, _ := world(t)
+	for name, tc := range map[string]struct {
+		unheard []string
+		want    string
+	}{
+		"nothing":         {},
+		"the user's":      {[]string{"Use tabs.", "And two lines."}, "Use tabs.\n\nAnd two lines."},
+		"kamar's":         {[]string{reason.CIFailed.Text() + " #7 failed on commit abc.\n\n- test (failure)"}, ""},
+		"of both":         {[]string{reason.BaseBroke.Text() + ".", "Use tabs."}, "Use tabs."},
+		"after it is cut": {[]string{store.ComputerBack + "\n\nUse tabs."}, "Use tabs."},
+	} {
+		task, err := s.Store.Add(store.Task{Source: src, Text: "Greet twice"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Store.Start(task.ID); err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(factory.Report{Unheard: tc.unheard})
+		if err := s.Store.Finish(task.ID, store.Failed, raw, "the worktree is gone"); err != nil {
+			t.Fatal(err)
+		}
+		var v struct {
+			Unheard string `json:"unheard"`
+		}
+		callOK(t, s, "get_task", fmt.Sprintf(`{"id":%q}`, task.ID), &v)
+		if v.Unheard != tc.want {
+			t.Errorf("%s: no agent heard %q, not %q", name, v.Unheard, tc.want)
+		}
+	}
+}

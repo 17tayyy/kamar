@@ -451,6 +451,8 @@ export interface TaskView extends TaskLine {
   resume?: string;
   resume_on?: string;
   can_go_on?: boolean;
+  // unheard is what the user told it to go on with that no agent got, as it could no longer go on where it ran.
+  unheard?: string;
   // judged_round is the round whose review stands, when the last one changed nothing and the task stopped there.
   judged_round?: number;
   setup?: { name: string; passed: boolean; timed_out?: boolean; output?: string };
@@ -674,6 +676,8 @@ export interface PullQuestions {
   title: string;
   author: string;
   task?: string;
+  // url is where it is on GitHub. A kamar of before does not say it.
+  url?: string;
   public: boolean;
   updated: string;
   questions: PullQuestion[];

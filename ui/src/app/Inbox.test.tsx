@@ -153,7 +153,9 @@ test("the inbox is what opens first, with all that waits for the user, the lates
   expect(row("w1").textContent).toContain("Waiting list");
   expect(row("w1").querySelector("time")!.textContent).toBe("24 min");
   expect(row("p1").textContent).toContain("PR 214 · ready to merge");
-  expect(row("e2").textContent).toContain("It reads 100 an hour");
+  // The error as it came is in what opens, and not here.
+  expect(row("e2").textContent).toContain("It stopped on an error");
+  expect(row("e2").textContent + row("e2").title).not.toContain("It reads 100 an hour");
   expect(all("[data-inbox] [data-kind]").map((r) => r.dataset.kind)).toEqual(["pull", "question", "proposal", "failed"]);
   expect(inBar("inbox")).toContain("4 things wait for you");
   expect($('[data-slot="inbox-summary"]')!.textContent).toBe("4 things wait for you");
@@ -174,6 +176,45 @@ test("a pull request in the inbox says how it stands", async () => {
   expect(await says({ red: true })).toBe("PR 214 · a check fails");
   expect(await says({}, { task: undefined })).toBe("PR 214 · from ana");
   expect(await says({ state: "draft" }, { task: undefined })).toBe("PR 214 · draft of ana");
+});
+
+test("a pull request in the inbox says its repository where its project has several, and opens on GitHub from its menu", async () => {
+  const says = () => row("p1").querySelector("p")!.textContent;
+  await open();
+  expect([says(), row("p1").title]).toEqual(["PR 214 · ready to merge", ""]);
+  await act(async () => root!.unmount());
+  box.remove();
+  localStorage.clear();
+  answers["/frame"] = { ...frame, projects: [{ name: "shop", repos: ["acme/shop", "acme/api"], running: 1 }, frame.projects[1]] };
+  await open();
+  expect([says(), row("p1").title]).toEqual(["shop · PR 214 · ready to merge", "acme/shop"]);
+  // A question is of no pull request.
+  expect(row("w1").querySelector("[data-repo]")).toBeNull();
+  const away = vi.spyOn(window, "open").mockReturnValue(null);
+  expect(await menuOf("p1")).toEqual(["merge", "github", "link"]);
+  await click($('[data-does="github"]'));
+  expect(away).toHaveBeenCalledWith(pull.url, "_blank", "noopener");
+  away.mockRestore();
+});
+
+test("one that waits only for its decisions says its repository and opens on GitHub too", async () => {
+  const decisions = {
+    pull: "acme/shop#8",
+    repo: "acme/shop",
+    number: 8,
+    url: "https://github.com/acme/shop/pull/8",
+    title: "Greet",
+    author: "ana",
+    public: false,
+    updated: ago(1),
+    questions: [],
+  };
+  answers["/frame"] = { ...frame, projects: [{ name: "shop", repos: ["acme/shop", "acme/api"], running: 1 }] };
+  answers["/board"] = { ...board, waiting: [{ ...shop, key: "decisions:8", kind: "decisions", title: "Greet", decisions, since: ago(1) }] };
+  await open();
+  const [id] = rows();
+  expect(row(id!).querySelector("p")!.textContent).toMatch(/^shop · .*PR 8/);
+  expect(await menuOf(id!)).toEqual(["github", "link"]);
 });
 
 test("where there is room the first one is open at the side, with no address of its own, and on a phone only what is pressed", async () => {
@@ -313,4 +354,25 @@ test("how something was settled has its words in both languages", async () => {
   const { en, es } = await import("~/strings/inbox");
   const how: BoardResolved["how"][] = ["merged", "answered", "changes", "again", "approved", "dropped", "left"];
   for (const words of [en, es]) expect(how.every((h) => words[`inbox.how.${h}`])).toBe(true);
+});
+
+test("a row says in plain words why a work did not work out, and that the first part went in when it came after the merge", async () => {
+  const failed = (task: string, more: object) => ({ ...board.ended[1], task, title: "Work " + task, machine: "desk", ...more });
+  answers["/board"] = {
+    ...board,
+    waiting: [],
+    ended: [
+      failed("f1", { why: "the worktree is gone: stat /srv/x: no such file or directory", why_code: "worktreeGone", after_merge: true }),
+      failed("f2", { why: "the agent did not finish: write /srv/x: no space left on device", why_code: "agentFailed" }),
+      failed("f3", { why: "the computer running it, desk, stopped answering at 2026-12-20T10:00:00Z", why_code: "computerGoneSince" }),
+    ],
+  };
+  await open();
+  expect(row("f1").title).toBe("It went in, but not what you asked after");
+  expect(row("f2").title).toBe("The disk of desk filled up");
+  expect(row("f3").title).toMatch(/^desk has not answered since/);
+  for (const id of ["f1", "f2", "f3"]) {
+    expect(row(id).textContent).toContain(row(id).title);
+    expect(row(id).textContent).not.toContain("/srv/x");
+  }
 });

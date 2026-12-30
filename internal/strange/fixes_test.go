@@ -12,7 +12,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/memory"
-	"github.com/17tayyy/kamar/internal/memory/noteuse"
+	"github.com/17tayyy/kamar/internal/memory/notemarks"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -174,7 +174,7 @@ func TestOnlyANoteThatWarnedOfTheMistakeHasItsCheckProposed(t *testing.T) {
 				t.Errorf("what waits for the user = %+v, want its check: %v", ps, c.proposed)
 			}
 			// How the notes are used counts the same: it also takes what only the words say.
-			if of, err := noteuse.Load(s.Store, cfg.NoteUse, time.Now()); err != nil || of[path] == nil || of[path].Repeated == 0 {
+			if of, err := notemarks.Load(s.Store, cfg.NoteUse, time.Now()); err != nil || of[path] == nil || of[path].Repeated == 0 {
 				t.Errorf("the use of the note = %+v, %v, want it repeated", of[path], err)
 			}
 		})

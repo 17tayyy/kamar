@@ -7,6 +7,8 @@ answer, `GET /api/work/…`. It opens the same beside [the pull requests](./pull
 ## Sub-features
 
 - `work-open`: a card opens it; `F` gives it the whole page, but in the inbox, `J` and `K` pass along its list, `Esc` closes it.
+- `work-github`: a pull request says its repository and its number under its title, with a button that opens it on GitHub, on
+  every page and on a phone.
 - `work-tabs`: Summary, Proofs, Rounds, Changes, Conversation and Session, only those with something.
 - `work-foot`: what can be done with it, by its state.
 - `work-review`: «Review», over the pull requests that wait, opens them one at a time; what is decided gives way to the next.
@@ -14,6 +16,10 @@ answer, `GET /api/work/…`. It opens the same beside [the pull requests](./pull
 - `work-code`: a change of thousands of lines, drawn in blocks as they come near. The seeded `big` has one.
 - `work-waits`: one that waits to start has its text, computer, start and what it goes behind changed in it, and is discarded.
 - `work-anew`: one that did not work out and whose agent cannot go on starts over as another work.
+- `work-why`: one that did not work out says what happened, what kamar recommends and what each button does, with the error
+  folded; [the inbox](./inbox.md) has how to see each kind.
+- `work-apart`: what the user asked after the merge, when its agent can no longer go on, opens written in the panel of an
+  issue, with `[data-deed=apart]`.
 - `work-viewer`: the pictures and videos of a round open over the page, one at a time: arrows, ← and →, «3 / 5» with the
   file's name, «Open the original», Esc or ✕; on a phone, sideways to pass, down to close and two fingers to zoom.
 - `work-terminal`: the same works, listed and one whole, with `kamar tasks` and `kamar task <id>`.
@@ -24,7 +30,7 @@ answer, `GET /api/work/…`. It opens the same beside [the pull requests](./pull
 - It opens as the inbox and the board do: see [the inbox](./inbox.md).
 - The handles: `[data-panel=work]`, with `data-work` and `data-wide`; `[data-work-tab=summary|proofs|rounds|changes|talk|session]`;
   `[data-option=<n>]`; `[data-deed=start|tell|stop|answer|secret|without|merge|sure|hold|changes|send|resume|anew|drop]`; `[data-decision=<id>]`; `[data-confirm]`;
-  `[data-file="<path>"]`; `[data-review]`. In its windows, `[data-deed=stop-sure]` and `[data-deed=move-sure]`. In one
+  `[data-file="<path>"]`; `[data-review]`; `[data-pull-of]`, its repository and number, and `[data-on-github]`, the button. In its windows, `[data-deed=stop-sure]` and `[data-deed=move-sure]`. In one
   that waits to start, `[data-shown="<name>"]` opens a text as its field, `[data-picks="<name>"]` a list and
   `[data-pick="<value>"]` takes one of it; `[data-demoted]` and `[data-unsent-text]` are what it says above.
 - Merging needs a GitHub: `$V launch --github`, or the tests of `ui/src/app/WorkPanel.test.tsx`.

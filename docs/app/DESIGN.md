@@ -227,6 +227,8 @@ plan is `timer`.
 - A row has two lines: the project with the state on its corner, what is asked or the title, and under it what goes with it,
   such as the work of the question, how the pull request stands, "PR 214 · ready to merge", or why it did not work out.
   Never the same thing twice.
+- Where its project has several repositories, a pull request starts that line with its own, "api · PR 214 · ready to merge".
+  With only one, the project already says it and the row does not: what is open has it always.
 - The list is 372 px wide and 310 px on a small window, and what is open takes the rest. Its text, at most 720 px wide,
   starts where its top does, and with no data at its side it ends where its foot does. The first one is open from the start,
   and `J` and `K` pass to the others. On a phone the list has the whole screen, and what is pressed comes over it.
@@ -236,8 +238,25 @@ plan is `timer`.
   "Dropped"... Only what a person settled: what kamar merges alone is in the history. A row opens it to be read again.
 - With nothing left it says "All caught up", over what was settled today.
 - The project chosen in the bar filters the list. The number in the bar is of all.
-- What did not work out has "Leave it as it is", «Dejarlo así», which takes it off the inbox and the board and leaves it in the
-  history. If its agent goes on and it ends so again, it is news.
+- What did not work out has "Take it off the inbox", «Quitar de la Bandeja», which takes it off the inbox and the board and
+  leaves it in the history. If its agent goes on and it ends so again, it is news.
+- The row of one says in a line what happened, and never the error of a program, which is folded in what opens.
+
+### What did not work out
+
+- A work whose pull request merged worked out, though a try of kamar's own after the merge came to nothing: it is in no
+  inbox, and the board, the history, Automatic and Performance count it as merged. Open, it says in one muted line that kamar
+  tried something more and that there is nothing to do. What the user asked after the merge and did not work out waits for
+  them, and says that the first part went in: "It went in, but not what you asked after". So does one whose merge may have
+  broken its base.
+- Open, it says in this order: what happened, in a sentence with none of kamar's own words such as worktree or verdict; "See
+  the error", folded, with what the program said as it came; what kamar recommends, in a sentence that names the main button of
+  the foot; and what each of its buttons does. What the reviewer sees or a point still to do is no error, and is read as it is.
+- Each reason of `internal/reason/reasons.json` has its advice, in `ui/src/app/short.ts`: a new one that is not there is
+  taken as a cut, with nothing to fix first. A disk that is full is known by its error, whatever the reason it comes with.
+- The main button is never to merge what did not work out: that is beside it, for the user to choose.
+- What was asked after the merge, when its agent can no longer go on, has "Ask for it apart", «Pedirlo aparte», which opens the
+  panel of an issue with it already written.
 
 ## The board
 
@@ -288,7 +307,8 @@ plan is `timer`.
   8 s, and that other one starts when the user says. One that started meanwhile is not stopped: it comes back and says so.
 - A work that did not work out has "Try again" where its agent can go on, and "Start over", «Empezar de nuevo», where it
   cannot: another work that asks the same, from scratch. The one before stays where it is. One the user stopped or
-  discarded, which is not on the board, has it in its panel. One whose pull request got in all the same does not.
+  discarded, which is not on the board, has it in its panel. One whose pull request got in does not: what went in is not
+  done again.
 - What is pressed or dropped changes at once. If kamar refuses it, it goes back to its place and a notice says why. An
   answer can be undone for 5 s.
 - A menu has only what can be done with that card. An issue behind another does not start: it stays and says which one.
@@ -312,6 +332,11 @@ plan is `timer`.
   whole page, but in the inbox, where it already has the most of it; a phone always does.
   On the whole page its foot goes across, with its buttons at the end, whatever it is.
   Its row or its card is marked, the card with an outline in `app-fg`, and comes into sight.
+- Under its title, a pull request says its repository and its number, "api · PR 214", and at the right of that line has its
+  button to it, "Open on GitHub", whoever opened it and once merged too. It is a small button with a border: the main one is
+  that of the foot. On a phone it says only "GitHub", 44 px high. It is also in its menu and in that of its row and its card.
+- A repository goes in short, without its owner, and with it only where another one kamar has shares its name. Whole, it is
+  in the title that comes with the pointer. Among the data of a work it has a line of its own, and is never cut there.
 - It is drawn whole from one answer. Its code and its session are asked for behind it, and so are the works beside it in
   its column, so that passing to them shows no wait.
 - Its tabs are Summary, Proofs, Rounds, Changes, Conversation and Session, and only those with something come out.
@@ -405,6 +430,8 @@ plan is `timer`.
   people's, those kamar goes on with and the merged ones. The drafts of other people go last, and the robots' in one line.
 - A row says one thing: what it lacks to go in on its own, or else the first sentence of its brief, or else who opened it.
   On a phone it takes one line and is cut, so a merged one says first whether it is out and then how it went in.
+- Its second line starts with the repository, as in the inbox, where the project has several. A long name is cut before it
+  takes the room of what the row says, and never takes any from the title.
 - Up to 600 px wide, as with one open, a row leaves out its lines, its risk, what it overlaps with and the checks that pass.
   Those that do not pass stay, as their icon.
 - The merged ones of today and yesterday go together, with how many they are. The days before come on going down, under

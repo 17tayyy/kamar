@@ -261,7 +261,7 @@ func TestATaskWhoseWorkCannotBePublishedTellsOncePerStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	k.exec(`UPDATE tasks SET finished_at = ? WHERE id = ?`, now.Add(41*time.Minute).UTC().Format(time.RFC3339), task.ID)
-	if got := k.look(ps, now.Add(41*time.Minute+time.Second)); len(got) != 1 || !strings.Contains(got[0].Body, "#7") {
+	if got := k.look(ps, now.Add(41*time.Minute+time.Second)); len(got) != 1 || !strings.Contains(got[0].Body, "PR 7") {
 		t.Errorf("held for its pull request, it told %+v", got)
 	}
 }

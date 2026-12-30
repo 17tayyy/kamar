@@ -58,8 +58,9 @@ export function KamarNotices({ frame }: { frame: FrameData }) {
   );
 }
 
-// Whole is all of what failed as it came, of which the alert says only the start: it opens with a press.
-export function Whole({ text }: { text: string }) {
+// Whole is all of what failed as it came, of which what is over it says only the start, or says it in plain words: it opens
+// with a press.
+export function Whole({ text, says = t("frame.alert.whole") }: { text: string; says?: string }) {
   return (
     <details className="group mt-1 text-app-sm phone:text-app" data-whole="">
       <summary
@@ -69,7 +70,7 @@ export function Whole({ text }: { text: string }) {
         )}
       >
         <ChevronRight className="size-3 shrink-0 group-open:rotate-90" />
-        {t("frame.alert.whole")}
+        {says}
       </summary>
       <p className="mt-1 max-h-60 overflow-y-auto overscroll-contain whitespace-pre-wrap wrap-anywhere rounded-app-row bg-app-soft px-2.5 py-2 text-app-fg2 text-app-xs">{text}</p>
     </details>

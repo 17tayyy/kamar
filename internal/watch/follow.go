@@ -474,7 +474,8 @@ func (w *Watcher) settle(ctx context.Context, t store.Task, ask bool) bool {
 		return false
 	}
 	merged := false
-	if p, err := w.Store.GetPull(gr.String(), t.PRNumber); err == nil && p.Pull.Merged != nil {
+	p, err := w.Store.GetPull(gr.String(), t.PRNumber)
+	if err == nil && p.Pull.Merged != nil {
 		merged = true
 	} else if ask && base {
 		if gr, client, err := w.GitHub(ctx, t.Source); err == nil {
@@ -487,6 +488,13 @@ func (w *Watcher) settle(ctx context.Context, t store.Task, ask bool) bool {
 	}
 	if !merged {
 		return false
+	}
+	if !base {
+		// What the user asked for as it merged, or after, is in nothing that merged: the task still waits for them.
+		asked, err := w.Store.AskedLast([]string{t.ID})
+		if err != nil || !WentIn(t, p, asked[t.ID]) {
+			return false
+		}
 	}
 	if reason.Tells(told, reason.BaseBroke) {
 		w.leaveBroken(t, r)
