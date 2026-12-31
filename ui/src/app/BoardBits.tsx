@@ -2,11 +2,14 @@ import {
   BookOpen,
   Bot,
   CalendarDays,
+  CircleCheck,
+  CircleX,
   Clock as ClockIcon,
   Cog,
   Eye,
   FilePenLine,
   FlaskConical,
+  GitPullRequestDraft,
   Globe,
   Hourglass,
   Image as ImageIcon,
@@ -24,7 +27,19 @@ import {
 import type { ReactNode } from "react";
 import { PlaceIcon, placeName } from "~/components/work/MachinePicker";
 import { useTick } from "~/lib/useTick";
-import { asks, type After, type BoardCard, type BoardEnded, type BoardIdea, type BoardIssue, type BoardPull, type BoardWait, type BoardWork, type Placed } from "~/data/board";
+import {
+  asks,
+  goesIn,
+  type After,
+  type BoardCard,
+  type BoardEnded,
+  type BoardIdea,
+  type BoardIssue,
+  type BoardPull,
+  type BoardWait,
+  type BoardWork,
+  type Placed,
+} from "~/data/board";
 import { locale, t, tn, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
 import type { Part } from "~/data/work";
@@ -34,7 +49,7 @@ import { ago as agoText, at, clock, took } from "~/work/format";
 import { behind } from "./boardActions";
 import { rowOf } from "./short";
 import { SourceMark, sourceOf } from "./SourceMark";
-import type { Standing } from "./StateIcon";
+import { StateIcon, type Standing } from "./StateIcon";
 import { goesInOf } from "./workActions";
 
 // The small things a card says, the same in the columns and in the list.
@@ -112,14 +127,23 @@ export function goesOf(placed: Placed): string {
 
 export const placeOf = (machine?: string) => (machine === "server" ? "" : machine || "");
 
-// MachineOf is a computer: with its name in a row, only as its icon where bare says so, and in a card if it fits.
-export function MachineOf({ machine, always, bare }: { machine?: string; always?: boolean; bare?: boolean }) {
+// whole is where an icon stays and the words after it are there whole or out of sight, in a second line, but never cut.
+export const whole = "flex h-4.5 flex-1 flex-wrap overflow-hidden whitespace-nowrap *:flex *:h-full *:items-center phone:h-5";
+
+// MachineOf is a computer: with its name in a row, and in a card if all of it fits.
+export function MachineOf({ machine, always }: { machine?: string; always?: boolean }) {
   if (!machine) return null;
   const name = placeName(placeOf(machine));
-  return (
+  const icon = <PlaceIcon machine={placeOf(machine)} size={12} />;
+  return always ? (
     <span className={cn(bit, "min-w-0 shrink")} title={t("board.runsOn", { name })}>
-      <PlaceIcon machine={placeOf(machine)} size={12} />
-      <span className={cn("min-w-0 truncate", bare ? "sr-only" : !always && "@max-[268px]:sr-only")}>{name}</span>
+      {icon}
+      <span className="min-w-0 truncate">{name}</span>
+    </span>
+  ) : (
+    <span className={cn(whole, "min-w-3 gap-x-1")} title={t("board.runsOn", { name })}>
+      <span>{icon}</span>
+      <span>{name}</span>
     </span>
   );
 }
@@ -234,6 +258,28 @@ export function Alone({ issue }: { issue: BoardIssue }) {
   );
 }
 
+// PullFacts are what a card says of a pull request to review: its risk, its rounds and who opened it, unless a work did.
+export function PullFacts({ pull, task }: { pull: BoardPull; task?: string }) {
+  return (
+    <>
+      {pull.risk && (
+        <span className={cn(bit, "gap-1.5")} data-fact="risk">
+          <Risk level={pull.risk} />
+          <span aria-hidden="true" className="@max-[290px]:hidden">
+            {t(`board.risk.${pull.risk}`)}
+          </span>
+        </span>
+      )}
+      {!!pull.rounds && <span>{tn("board.rounds", pull.rounds)}</span>}
+      {!task && pull.author && (
+        <Fact icon={UserRound} is="by">
+          {t("board.by", { who: pull.author.split("@")[0] })}
+        </Fact>
+      )}
+    </>
+  );
+}
+
 // Fact is one thing a card says of itself, which is cut only when it has a line of its own.
 function Fact({ icon: Icon, children, is }: { icon: LucideIcon; children: ReactNode; is: string }) {
   return (
@@ -321,6 +367,7 @@ export const workedOf = ({ rounds, worked, files, kind }: BoardEnded) =>
 // hintOf is why a card is as it is. It goes on the whole card, since its link covers what is in it.
 export function hintOf(p: Placed): string | undefined {
   if (p.column === "issues" && p.card.starts === "after") return t("board.afterTitle", { title: behind(p.card) });
+  if (p.column === "waiting") return pullStands(p.card)?.more;
   return failedFor(p);
 }
 
@@ -398,9 +445,28 @@ export function Doing({ work, className }: { work: BoardWork; className?: string
   );
 }
 
+// pullStands is how an open pull request stands, in the fewest words, with its icon: what it goes behind, or else what holds
+// it, or that it can be merged. The words of the inbox say it whole under the pointer.
+export function pullStands(wait: BoardWait): { icon: ReactNode; says: string; more?: string; red?: boolean } | undefined {
+  const { pull, decisions, task, kind } = wait;
+  if (kind !== "pull" || !pull) return undefined;
+  const more = (as: "red" | "pending" | "ready") => t(`inbox.pull.${as}`, { n: pull.number });
+  if (goesIn(wait))
+    return { icon: <StateIcon standing={{ state: task ? "review" : "other", place: "running" }} />, says: t(pull.waits_turn ? "board.pull.turn" : "board.pull.alone") };
+  if (decisions?.questions.length) return { icon: <StateIcon standing={{ state: "asks", place: "waiting" }} />, says: tn("board.pull.decisions", decisions.questions.length) };
+  if (pull.red) return { icon: <CircleX className="size-3.5 shrink-0 text-app-red" />, says: t("board.pull.red"), more: more("red"), red: true };
+  if (pull.pending) return { icon: <Spins />, says: t("board.pull.pending"), more: more("pending") };
+  // kamar opens those of its works as drafts: only that of a person says that it is not finished.
+  if (pull.state === "draft" && !task) return { icon: <GitPullRequestDraft className="size-3.5 shrink-0" />, says: t("prs.draft") };
+  return { icon: <CircleCheck className="size-3.5 shrink-0 text-app-green" />, says: t("board.pull.ready"), more: more("ready") };
+}
+
 // StateWords says how a work goes, in the few words of a row or of the top of a card.
 export function StateWords({ placed }: { placed: Placed }) {
-  if (placed.column === "waiting") return asks(placed.card) ? <Asks wait={placed.card} /> : t(placed.card.task ? "frame.state.review" : "frame.state.other");
+  if (placed.column === "waiting") {
+    const pull = pullStands(placed.card);
+    return pull ? <span className={pull.red ? "text-app-red" : undefined}>{pull.says}</span> : <Asks wait={placed.card} />;
+  }
   if (placed.column !== "working") return null;
   return t(placed.card.state === "queued" ? "frame.state.queued" : `board.now.${placed.card.phase || "setup"}`);
 }
@@ -417,7 +483,7 @@ export function Steps({ phase = "setup" }: { phase?: Phase }) {
   const now = phases.indexOf(phase);
   const says = t("board.phaseOf", { n: now + 1, phase: t(`frame.phase.${phase}`) });
   return (
-    <span aria-label={says} className="grid w-18 shrink-0 grid-cols-5 gap-0.75" data-steps={now + 1} role="img" title={says}>
+    <span aria-label={says} className="grid w-18 shrink-0 grid-cols-5 gap-0.75 @max-[250px]:w-10" data-steps={now + 1} role="img" title={says}>
       {phases.map((p, i) => (
         <i className={cn("block h-0.75 overflow-hidden rounded-full", i <= now ? "bg-app-on-dim" : "bg-app-track")} key={p}>
           {i === now && <i className="block h-full w-[45%] animate-app-run rounded-full bg-app-on motion-reduce:w-full motion-reduce:animate-none" />}

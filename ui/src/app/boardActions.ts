@@ -5,7 +5,7 @@ import { stopTask } from "~/components/work/StopTask";
 import { toast } from "~/components/Toast";
 import { act, answered, begin, duplicateTask, moved, onTasks, sayOverlaps, undoable, type Overlap } from "~/data/act";
 import { api, peek } from "~/data/api";
-import { answeredOne, both, goesIn, lineOf, onEnded, taken, type BoardEnded, type BoardIssue, type BoardOption, type BoardWait, type Placed } from "~/data/board";
+import { answeredOne, asks, both, goesIn, lineOf, onEnded, taken, type BoardEnded, type BoardIssue, type BoardOption, type BoardWait, type Group, type Placed } from "~/data/board";
 import { draftOf, send as sendDraft, setDraft } from "~/data/drafts";
 import type { FrameComputer, FrameData, FrameProject } from "~/data/frame";
 import { workHere } from "~/data/prs";
@@ -17,19 +17,20 @@ import { hold, landFrom } from "./land";
 import { dropIdea, dropIssue, ideaToIssue, moveOwn, putIdeaFirst, putOwnFirst, repoFor, started } from "./ownActions";
 import { dropWait } from "./waitActions";
 
-// addressOf is where a card opens: beside the board, in the inbox when it waits for the user, or the pull request itself
-// where nothing of kamar's has it.
-export function addressOf(p: Placed): string | undefined {
+// addressOf is where a card opens: beside the board in the group that shows it, in the inbox when it asks the user or no
+// group does, or the pull request itself where nothing of kamar's has it.
+export function addressOf(p: Placed, group?: Group): string | undefined {
   const id = workOf(p);
-  if (id) return setupAddress(id) ?? workAddress(id, p.column === "waiting" && goesIn(p.card) ? "working" : p.column);
+  if (id) {
+    const its = p.column === "waiting" && goesIn(p.card) ? "working" : p.column;
+    return setupAddress(id) ?? workAddress(id, p.column === "waiting" && asks(p.card) ? its : (group ?? its));
+  }
   return p.column === "ended" ? p.card.url : undefined;
 }
 
 export const isAway = (address?: string) => !!address && /^https?:/.test(address);
 
-function openCard(p: Placed) {
-  const to = addressOf(p);
-  if (!to) return;
+function openAt(to: string) {
   if (isAway(to)) window.open(to, "_blank", "noopener");
   else navigate(to);
 }
@@ -193,22 +194,23 @@ export interface Action {
 // onGitHub is the way to a pull request there, in the menu of all that has one.
 export const onGitHub = (url: string): Action => ({ does: "github", label: "prs.github", run: () => window.open(url, "_blank", "noopener") });
 
-// Around is what a card does not say of itself: the projects and the computers there are, and whether it is the first of
-// its column, whatever project is shown.
+// Around is what a card does not say of itself: the projects and the computers there are, whether it is the first of its
+// column, whatever project is shown, and the group of the board it is in, on the board.
 export interface Around {
   frame: Pick<FrameData, "projects" | "computers">;
   first: boolean;
+  group?: Group;
 }
 
 // actionsOf are what can be done now with a card, in the order of its menu.
-export function actionsOf(p: Placed, { frame, first }: Around): Action[] {
+export function actionsOf(p: Placed, { frame, first, group }: Around): Action[] {
   if ((p.column === "ideas" || p.column === "issues") && !workOf(p) && !p.card.task) return [];
   const computers = frame.computers.length;
   const line = lineOf(p);
   const own = p.column === "issues" && p.card.kind === "kamar" && !p.card.task ? p.card : undefined;
-  const to = addressOf(p);
+  const to = addressOf(p, group);
   const out: Action[] = [];
-  if (to) out.push({ does: "open", label: "board.menu.open", run: () => openCard(p) });
+  if (to) out.push({ does: "open", label: "board.menu.open", run: () => openAt(to) });
   if (p.column === "ideas") {
     const make = async () => {
       const ref = await ideaToIssue(p.card, frame.projects);

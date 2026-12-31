@@ -196,17 +196,37 @@ export const asks = (w: BoardWait) => !!w.task && (w.kind === "question" || w.ki
 
 const dayOf = (when?: string) => (when ? new Date(when).toDateString() : "");
 
-// groups are those the board shows, in the order of its list, and shownIn what is in each, in the order it is seen. Under
-// way are what runs, what asks the user, what is in the queue and the pull requests that go in on their own or wait for
-// their turn to catch up with their base. What waits for the user is in the inbox alone, and so is what did not work out on
-// another day, until its pull request is being opened.
-export const groups = ["working", "issues", "ideas", "ended"] as const;
+// isReview says whether what waits is an open pull request for the user to review.
+export const isReview = (w: BoardWait) => w.kind === "pull" && !!w.pull && !goesIn(w);
+
+// since is when a card started to wait for the user, or did not work out.
+const since = (p: Placed) => Date.parse((p.column === "waiting" ? p.card.since : p.column === "ended" ? p.card.ended : undefined) ?? "") || 0;
+const latestFirst = (x: Placed, y: Placed) => since(y) - since(x);
+
+// groups are those the board shows, in the order of its list, and shownIn what is in each, in the order it is seen: a work
+// is in one alone. Under way are what runs, what asks the user, what is in the queue and the pull requests that go in on
+// their own or wait for their turn to catch up with their base. To review are the rest of the pull requests the inbox has.
+// What else waits for the user is in the inbox alone, and so is what did not work out on another day with no pull request
+// to review, until one is being opened.
+export const groups = ["working", "review", "issues", "ideas", "ended"] as const;
 export type Group = (typeof groups)[number];
 
 export function shownIn(board: Board, group: Group): Placed[] {
   if (group === "ended") {
     const today = dayOf(new Date().toISOString());
-    return cardsOf(board, "ended").filter((p) => p.column === "ended" && (p.card.kind !== "failed" || p.card.publishing || dayOf(p.card.ended) === today));
+    const going = new Set(board.waiting.filter(goesIn).map((w) => w.task));
+    return cardsOf(board, "ended").filter(
+      (p) => p.column === "ended" && (p.card.kind !== "failed" || p.card.publishing || (dayOf(p.card.ended) === today && !going.has(p.card.task))),
+    );
+  }
+  if (group === "review") {
+    // One whose work did not make it says so and why, as it did the day it ended, and that day it is with what ended.
+    const failed = new Map(cardsOf(board, "ended").flatMap((p) => (p.column === "ended" && p.card.kind === "failed" && p.card.task ? [[p.card.task, p] as const] : [])));
+    const ended = new Set(shownIn(board, "ended").map((p) => p.card.task));
+    return cardsOf(board, "waiting")
+      .filter((p) => p.column === "waiting" && isReview(p.card) && !(p.card.task && ended.has(p.card.task)))
+      .map((p) => (p.card.task && failed.get(p.card.task)) || p)
+      .sort(latestFirst);
   }
   if (group !== "working") return cardsOf(board, group);
   const [work, wait] = [cardsOf(board, "working"), cardsOf(board, "waiting")];
@@ -225,8 +245,7 @@ export function inboxOf(board: Board): Placed[] {
   const waits: Placed[] = waitsFor(board).map((card) => ({ column: "waiting", card }));
   const works = new Set(waits.map((p) => p.card.task).filter(Boolean));
   const failed: Placed[] = board.ended.filter((c) => c.kind === "failed" && !c.publishing && !works.has(c.task)).map((card) => ({ column: "ended", card }));
-  const at = (p: Placed) => Date.parse((p.column === "waiting" ? p.card.since : p.column === "ended" ? p.card.ended : undefined) ?? "") || 0;
-  return [...waits, ...failed].sort((x, y) => at(y) - at(x));
+  return [...waits, ...failed].sort(latestFirst);
 }
 
 // ofTask says whether a card is where its task stands: a pull request that waits only names the task that opened it.

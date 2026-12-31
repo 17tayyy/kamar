@@ -1,7 +1,8 @@
 # The board
 
-The page of the work, at `/board`: Running, Issues, Ideas and Finished today, as a list or side by side. What waits for the
-user is in [the inbox](./inbox.md). It comes whole from `GET /api/board`, opens with what the device kept and changes on press.
+The page of the work, at `/board`: Running, To review, Issues, Ideas and Finished today, as a list or side by side. What else
+waits for the user is in [the inbox](./inbox.md). It comes whole from `GET /api/board`, opens with what the device kept and
+changes on press.
 
 ## Sub-features
 
@@ -9,6 +10,8 @@ user is in [the inbox](./inbox.md). It comes whole from `GET /api/board`, opens 
 - `board-cards`: the same in columns, with «Columns» at the top; each card goes to its place. The project of the bar filters both.
 - `board-gist`: what each work is about, under its title in a card and after it in a row, out of its own text; and what is known of
   it: points, parts, what it goes behind, how many wait for it, who opened it, rounds, computer, lines, files and how long it took.
+- `board-review`: the pull requests the inbox has are in To review, with how each stands, and open beside the board to be merged;
+  one that goes in on its own is in Running, and one that did not work out today, in Finished today.
 - `board-asks`: a work that asks is the first of Running, with «Asks you», and leads to the inbox.
 - `board-start`: an issue dragged to Running, or «Start it» in its menu, starts; one behind another stays and says why.
 - `board-again`: one that did not work out today goes on from its menu, and leaves Finished today.
@@ -35,7 +38,7 @@ Preconditions:
 - A fresh launch with `$V doctor` all `ok` and `$V worker` running. Each journey is a new browser: it starts with
   `ON="goto=/board wait=[data-board]"`, and `COLS="click=[data-board-view=columns] wait=[data-board=columns] sleep=400"` for one in columns.
 - `A`, `H` and `B` are the ids of the seeded `asks`, `needs_human` and `backlog` (`$V seed`).
-- The handles: `[data-board=columns|list]`, `[data-board-view=columns|list]`, `[data-board-column=ideas|issues|working|ended]`,
+- The handles: `[data-board=columns|list]`, `[data-board-view=columns|list]`, `[data-board-column=ideas|issues|working|review|ended]`,
   `[data-card=<task id>]` (its reference while it has no task), `[data-asks]` in one that asks, `[data-fold=open|shut]`,
   `[data-does=<action>]` in the menu. In a card, `[data-top]` over the title, `[data-gist]` under it and
   `[data-fact=after|points|parts|part-of|behind|files|by|opened|alone]`; in a row, `[data-beside]` after the title; `[data-ref]` in both.

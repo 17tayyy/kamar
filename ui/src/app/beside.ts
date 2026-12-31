@@ -1,4 +1,4 @@
-import { asks, cardsOf, goesIn, groups, ofProject, shownIn, type Board, type Column, type Group, type Placed } from "~/data/board";
+import { asks, cardsOf, groups, ofProject, shownIn, type Board, type Column, type Group, type Placed } from "~/data/board";
 import type { AutoItem } from "~/data/auto";
 import type { FrameData } from "~/data/frame";
 import type { HistoryRow } from "~/data/history";
@@ -75,16 +75,14 @@ export function cardOf(board: Board | undefined, id: string, column?: string): P
   return undefined;
 }
 
-// columnOf is where the user sees a card on the board: a pull request that waits for nobody is under way.
-const columnOf = (p: Placed): Column => (p.column === "waiting" && goesIn(p.card) ? "working" : p.column);
-
-export const boardPlace = (placed: Placed, all: Board, frame: FrameData): Place => ({
+// boardPlace is a card as a place, with the group of the board it is in when it is opened there.
+export const boardPlace = (placed: Placed, all: Board, frame: FrameData, group?: Group): Place => ({
   id: workOf(placed)!,
   title: titleOf(placed),
   project: placed.card.project,
   standing: standingOf(placed),
-  where: t(`board.${columnOf(placed)}`),
-  actions: () => actionsOf(placed, { frame, first: all.issues[0] === placed.card || all.ideas[0] === placed.card }),
+  where: t(`board.${group ?? placed.column}`),
+  actions: () => actionsOf(placed, { frame, group, first: all.issues[0] === placed.card || all.ideas[0] === placed.card }),
   placed,
 });
 
@@ -94,24 +92,36 @@ export function onBoard(all: Board | undefined, id: string, frame: FrameData): P
   return card && boardPlace(card, all!, frame);
 }
 
+// shownAs is a work as the board shows it, with its group: the one it was opened from while it is still there.
+function shownAs(board: Board | undefined, id: string, column?: string) {
+  if (!board) return undefined;
+  for (const group of [...groups].sort((x, y) => Number(y === column) - Number(x === column))) {
+    const card = shownIn(board, group).find((p) => workOf(p) === id);
+    if (card) return { card, group };
+  }
+  return undefined;
+}
+
 const isGroup = (column?: string): column is Group => groups.includes(column as Group);
 
 // boardBeside is the board as the page a work opens beside: next to it are those of its group.
 export function boardBeside(all: Board | undefined, { id, column, project, frame }: Around): Beside {
   const board = all && ofProject(all, project);
-  const place = (p: Placed) => boardPlace(p, all!, frame);
-  const card = cardOf(board, id, column) ?? cardOf(all, id, column);
-  const next = card?.column === "waiting" ? "working" : (card?.column ?? column);
+  const shown = shownAs(board, id, column) ?? shownAs(all, id, column);
+  const card = shown?.card ?? cardOf(all, id, column);
+  const its = shown?.group ?? (card?.column === "waiting" ? "working" : (card?.column ?? column));
+  const group = isGroup(its) ? its : undefined;
+  const place = (p: Placed) => boardPlace(p, all!, frame, group);
   // What asks is under way too, but it opens in the inbox.
   const here = (p: Placed) => !!workOf(p) && !(p.column === "waiting" && asks(p.card));
-  const list = board && isGroup(next) ? shownIn(board, next).filter(here).map(place) : [];
+  const list = board && group ? shownIn(board, group).filter(here).map(place) : [];
   return {
     page: "board",
     known: !!board,
     at: card && place(card),
     list: list.filter((p, i) => list.findIndex((o) => o.id === p.id) === i),
     review: [],
-    address: (p) => workAddress(p.id, p.placed!.column === "waiting" ? "working" : p.placed!.column),
+    address: (p) => workAddress(p.id, group),
     closed: boardHome,
     seen: '[data-board] [aria-current="true"]',
   };

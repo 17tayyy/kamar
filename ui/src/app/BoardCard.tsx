@@ -1,7 +1,8 @@
 import { CircleDot, Ellipsis, GitPullRequest, Play, RotateCcw, Square } from "lucide-react";
 import type { DragEvent, ReactNode } from "react";
 import { closeMenu, contextMenu, openMenu } from "~/components/work/ContextMenu";
-import { asks, type Placed } from "~/data/board";
+import { asks, isReview, type Group, type Placed } from "~/data/board";
+import { repoApart } from "~/data/frame";
 import { workOf } from "~/data/whole";
 import { t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -25,7 +26,9 @@ import {
   Lines,
   MachineOf,
   Priority,
+  PullFacts,
   pullOf,
+  pullStands,
   QueuedFor,
   rankOf,
   Ref,
@@ -33,6 +36,7 @@ import {
   standingOf,
   StateWords,
   Steps,
+  whole,
   workedOf,
 } from "./BoardBits";
 import { actionsOf, addressOf, isAway, publishes, type Action, type Around } from "./boardActions";
@@ -59,8 +63,8 @@ const quickly: Partial<Record<Action["does"], typeof Play>> = { issue: CircleDot
 // cover has the link of a card or a row take all of it, over what it says and under what can be pressed by itself.
 export const cover = "outline-none after:absolute after:inset-0 after:z-1";
 
-export function CardLink({ placed, className, children }: { placed: Placed; className?: string; children: ReactNode }) {
-  const to = addressOf(placed);
+export function CardLink({ placed, group, className, children }: { placed: Placed; group?: Group; className?: string; children: ReactNode }) {
+  const to = addressOf(placed, group);
   if (!to) return <span className={className}>{children}</span>;
   return (
     <a className={className} draggable={false} {...(isAway(to) ? { href: to, target: "_blank", rel: "noreferrer" } : link(to))}>
@@ -125,14 +129,14 @@ export function Card({ placed, setting, drag }: { placed: Placed; setting: Setti
       })}
     >
       <CardTop doing={placed.column === "ended" ? publishes(placed.card, setting.frame) : undefined} placed={placed} />
-      <h3 className="mt-1.5 line-clamp-3 first:mt-0 shrink-0 wrap-anywhere text-pretty font-medium">
-        <CardLink className={cover} placed={placed}>
+      <h3 className="mt-1.5 line-clamp-5 first:mt-0 shrink-0 wrap-anywhere text-pretty font-medium">
+        <CardLink className={cover} group={setting.group} placed={placed}>
           <span data-title="">{workTitle(placed)}</span>
         </CardLink>
       </h3>
       <Gist className="mt-1">{gistOf(placed)}</Gist>
       <CardFacts placed={placed} />
-      <CardFoot placed={placed} />
+      <CardFoot placed={placed} setting={setting} />
       {!setting.phone && actions.length > 0 && (
         <span className="absolute end-1.5 top-1.5 z-2 flex gap-px rounded-app-row border border-app-line bg-app-card p-px opacity-0 shadow-app transition-opacity duration-100 focus-within:opacity-100 group-hover:opacity-100">
           {Fast && (
@@ -167,36 +171,45 @@ function CardTop({ placed, doing }: { placed: Placed; doing?: string }) {
   return (
     <div className={cn(line, "min-h-4.5 shrink-0")} data-top="">
       {column === "ideas" && <From idea={card} />}
-      {issue && <Ref bare card={card} />}
-      {issue && pull && <Dot />}
-      {pull && (
-        <span className="flex min-w-0 items-center gap-1.5 tabular-nums">
-          {!issue && <GitPullRequest className="size-3.5 shrink-0" />}
-          <span className="min-w-0 truncate">PR {pull}</span>
+      {(issue || pull) && (
+        <span className="flex shrink-0 items-center">
+          {issue && <Ref bare card={card} />}
+          {issue && pull && <Dot />}
+          {pull && (
+            <span className="flex items-center gap-1.5 whitespace-nowrap tabular-nums">
+              {!issue && <GitPullRequest className="size-3.5 shrink-0" />}
+              PR {pull}
+            </span>
+          )}
         </span>
       )}
-      {/* Beside a long reference how it stands goes to a second line, out of sight, and neither of them is cut. */}
-      <span className="flex h-4.5 min-w-0 flex-1 flex-row-reverse flex-wrap items-center overflow-hidden whitespace-nowrap text-app-fg2 before:h-full before:content-[''] phone:h-5">
+      <span className={cn(whole, "min-w-3.5 justify-end gap-x-1.5 text-app-fg2")} data-stands={column}>
         {column === "issues" && !!card.priority && (
-          <span className="flex h-full items-center gap-1.5">
-            <Priority issue={card} />
-            <span aria-hidden="true" className="@max-[300px]:hidden" data-rank="">
+          <>
+            <span>
+              <Priority issue={card} />
+            </span>
+            <span aria-hidden="true" data-rank="">
               {rankOf(card)}
             </span>
-          </span>
+          </>
         )}
         {column !== "ideas" && column !== "issues" && (
-          <span className="flex h-full items-center gap-1.5" data-stands={column}>
-            {runs ? <Spins /> : <StateIcon standing={standingOf(placed)} />}
-            {column === "ended" ? <EndedAs doing={doing} kind={card.kind} /> : <StateWords placed={placed} />}
-          </span>
+          <>
+            <span>{runs ? <Spins /> : ((column === "waiting" ? pullStands(card)?.icon : undefined) ?? <StateIcon standing={standingOf(placed)} />)}</span>
+            <span>{column === "ended" ? <EndedAs doing={doing} kind={card.kind} /> : <StateWords placed={placed} />}</span>
+          </>
         )}
       </span>
     </div>
   );
 }
 
-const Dot = () => <span aria-hidden="true">·</span>;
+const Dot = () => (
+  <span aria-hidden="true" className="mx-0.75">
+    ·
+  </span>
+);
 
 const facts = "mt-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-app-mut text-app-sm empty:hidden";
 
@@ -215,7 +228,7 @@ function CardFacts({ placed }: { placed: Placed }) {
           <Behind issue={placed.card} />
           <FactsOf issue={placed.card} />
           {!!placed.card.labels?.length && (
-            <span className="flex min-w-0 max-w-full gap-1.25">
+            <span className="flex min-w-0 max-w-full flex-wrap gap-1.25">
               {placed.card.labels.slice(0, 2).map((name) => (
                 <Label key={name} name={name} />
               ))}
@@ -250,7 +263,7 @@ function CardFacts({ placed }: { placed: Placed }) {
       return (
         <div className={facts} data-facts="">
           {goes && <span className="min-w-0 wrap-anywhere">{goes}</span>}
-          {asks(placed.card) ? !!wait.round && <span>{t("board.round", { n: wait.round })}</span> : !!pull?.rounds && <span>{tn("board.rounds", pull.rounds)}</span>}
+          {asks(placed.card) ? !!wait.round && <span>{t("board.round", { n: wait.round })}</span> : pull && <PullFacts pull={pull} task={wait.task} />}
           <span className="ms-auto flex">
             <Lines added={(asks(placed.card) && wait.additions) || pull?.additions || 0} taken={(asks(placed.card) && wait.deletions) || pull?.deletions || 0} />
           </span>
@@ -260,7 +273,14 @@ function CardFacts({ placed }: { placed: Placed }) {
     case "ended":
       return (
         <div className={facts} data-facts="">
-          <span className="min-w-0 empty:hidden">{workedOf(placed.card).join(" · ")}</span>
+          {/* Each of them whole, and on the line of the changed ones where it fits. */}
+          <span className="contents">
+            {workedOf(placed.card).map((it, i, all) => (
+              <span className="-me-3 whitespace-pre last:me-0" key={it}>
+                {it + (i < all.length - 1 ? " · " : "")}
+              </span>
+            ))}
+          </span>
           <span className="ms-auto flex">
             <Lines added={placed.card.additions || 0} taken={placed.card.deletions || 0} />
           </span>
@@ -269,9 +289,12 @@ function CardFacts({ placed }: { placed: Placed }) {
   }
 }
 
-// CardFoot is whose a card is, where it runs and when.
-function CardFoot({ placed }: { placed: Placed }) {
+// CardFoot is whose a card is, where it runs and when. A pull request to review runs nowhere: it says its repository where
+// its project has several.
+function CardFoot({ placed, setting }: { placed: Placed; setting: Setting }) {
   const { card, column } = placed;
+  const reviewed = column === "waiting" && isReview(card);
+  const repo = reviewed ? repoApart(setting.frame.projects, card.repo) : "";
   return (
     <div className={cn(line, "mt-2.5")} data-foot="">
       {card.project && (
@@ -280,7 +303,13 @@ function CardFoot({ placed }: { placed: Placed }) {
           <span className="min-w-0 truncate text-app-fg2">{card.project}</span>
         </>
       )}
-      {column !== "ideas" && column !== "ended" && <MachineOf always machine={card.machine} />}
+      {repo && (
+        <span className="-ms-2 flex min-w-0" data-repo="" title={card.repo}>
+          <Dot />
+          <span className="min-w-0 truncate">{repo}</span>
+        </span>
+      )}
+      {column !== "ideas" && column !== "ended" && !reviewed && <MachineOf machine={card.machine} />}
       <span className="ms-auto shrink-0">
         {(column === "ideas" || column === "issues") && <Ago when={card.at} />}
         {column === "working" && <Lasts since={card.since} />}

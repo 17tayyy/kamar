@@ -703,10 +703,10 @@ test("the row chosen in the search stays under the Enter when Linear answers lat
   expect(location.pathname + location.search + location.hash).toBe("/board?settings=general#opt-generated");
 });
 
-test("a phone has the four groups side by side too, and the menu of an idea opens with a long press", async () => {
+test("a phone has the groups side by side too, and the menu of an idea opens with a long press", async () => {
   phone = true;
   await open();
-  expect([...document.querySelectorAll<HTMLElement>("[data-board-column]")].map((x) => x.dataset.boardColumn)).toEqual(["ideas", "issues", "working", "ended"]);
+  expect([...document.querySelectorAll<HTMLElement>("[data-board-column]")].map((x) => x.dataset.boardColumn)).toEqual(["ideas", "issues", "working", "review", "ended"]);
   vi.useFakeTimers();
   const touch = Object.assign(new Event("touchstart", { bubbles: true }), { touches: [{ clientX: 5, clientY: 5 }] });
   await act(async () => void card("d1").dispatchEvent(touch));
