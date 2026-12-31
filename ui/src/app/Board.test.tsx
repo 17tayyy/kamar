@@ -380,9 +380,12 @@ test("what runs, asks or ended says how far it got, and one that did not work ou
 test("every column is as wide as the others, with nothing in it too", async () => {
   await open();
   expect(cards("ideas")).toEqual([]);
-  const widths = [...document.querySelectorAll<HTMLElement>("[data-board-column]")].map((c) => c.className.split(" ").filter((k) => /(^|:)((min-|max-)?w-|flex-1|shrink)/.test(k)));
+  const widths = [...document.querySelectorAll<HTMLElement>("[data-board-column]")].map((c) => c.className.split(" ").filter((k) => /^((min-|max-)?w-|flex-1|shrink)/.test(k)));
   expect(widths[0]).toContain("flex-1");
   for (const one of widths) expect(one).toEqual(widths[0]);
+  // On a phone, where a column is most of the page, an empty one leaves room to see the next.
+  const onPhone = (group: string) => $(`[data-board-column="${group}"]`)!.className.match(/phone:min-w-\[\d+vw\]/)?.[0];
+  expect([onPhone("ideas"), onPhone("issues")]).toEqual(["phone:min-w-[44vw]", "phone:min-w-[84vw]"]);
 });
 
 const pulled = (n: number, more: Partial<BoardPull> = {}, of: Partial<BoardWait> = {}): BoardWait => ({

@@ -226,7 +226,7 @@ their sections say of those holds until each is redrawn.
 
 - For what is seen beside others, as in the columns of the board, never for a list: `app-card` over `app-bg`, an edge of
   `app-line`, `shadow-app`, 12 px inside. One that is not there yet, as in the queue, has a dashed edge and no background.
-- From top to bottom: what it is known by and, at the end, how it stands; its title, in 500 and up to four lines; what it is
+- From top to bottom: what it is known by and, at the end, how it stands; its title, in 500 and up to five lines; what it is
   about, in two; its facts, in `text-app-sm`; and at the foot, whose it is and when. Each is in its place in all of them, so
   that a column is read down one line.
 
@@ -385,7 +385,8 @@ plan is `timer`.
   window, only its state, its reference, its title, "Asks you", its priority, its project and when.
 - The columns are all as wide, one with nothing in it too: 220 px at least, so that the five fit beside the bar at 1440 px, and
   340 px at most, which leaves the rest of a larger window empty. On a smaller one they go sideways, with the edge of the last
-  one in sight at 1280 px, and on a phone each takes most of the screen, with that of the next one.
+  one in sight at 1280 px, and on a phone each takes most of the screen, with that of the next one: only there one with
+  nothing in it is half as wide, for the next to be seen and not an empty page.
 - A card tells its work apart with no need to open it, also one with no reference, priority or labels. Over the title go its
   reference and its pull request, whole, and, at the end, how it stands or its priority: its icon always, and its words where
   all of them fit. Under it goes what it is about, in up to two lines: why it is asked or, once it ended, what it did, and of

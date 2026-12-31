@@ -182,7 +182,9 @@ function Columns({ board, setting }: Whole) {
           <section
             aria-label={nameOf(group)}
             className={cn(
-              "@container flex min-h-0 min-w-55 max-w-85 flex-1 flex-col overflow-hidden rounded-app-main bg-app-band transition-colors duration-150 phone:min-w-[84vw] phone:snap-start",
+              "@container flex min-h-0 min-w-55 max-w-85 flex-1 flex-col overflow-hidden rounded-app-main bg-app-band transition-colors duration-150 phone:snap-start",
+              // On a phone, where one takes the whole page, an empty one lets the next be seen.
+              cards.length ? "phone:min-w-[84vw]" : "phone:min-w-[44vw] phone:flex-none",
               takes && over && "bg-app-gray-soft outline outline-app-line2 -outline-offset-1",
             )}
             data-board-column={group}

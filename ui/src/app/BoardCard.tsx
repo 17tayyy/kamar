@@ -129,7 +129,7 @@ export function Card({ placed, setting, drag }: { placed: Placed; setting: Setti
       })}
     >
       <CardTop doing={placed.column === "ended" ? publishes(placed.card, setting.frame) : undefined} placed={placed} />
-      <h3 className="mt-1.5 line-clamp-4 first:mt-0 shrink-0 wrap-anywhere text-pretty font-medium">
+      <h3 className="mt-1.5 line-clamp-5 first:mt-0 shrink-0 wrap-anywhere text-pretty font-medium">
         <CardLink className={cover} group={setting.group} placed={placed}>
           <span data-title="">{workTitle(placed)}</span>
         </CardLink>
