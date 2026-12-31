@@ -518,6 +518,7 @@ func (k *kit) busyDay() historyHead {
 		k.t.Fatal(err)
 	}
 	k.closed("acme/api", 1, alone, "kamar", "main", at)
+	k.exec(`UPDATE tasks SET worked = 120 WHERE id = ?`, alone)
 	finish(store.Failed, 0.25)
 	finish(store.Done, 0)
 	finish(store.Cancelled, 8)
@@ -528,7 +529,7 @@ func (k *kit) busyDay() historyHead {
 	k.page("page0001", "00000004", "", 1, at)
 	k.release("acme/api", "v1", at)
 	cost := 1.75
-	return historyHead{Day: "2026-12-21", Works: 5, Alone: 1, Failed: 1, Cost: &cost, Merged: 2, Reports: 2, Versions: []string{"v1"}, Things: 8, Worked: 270,
+	return historyHead{Day: "2026-12-21", Works: 5, Alone: 1, Failed: 1, Cost: &cost, Merged: 2, Reports: 2, Versions: []string{"v1"}, Things: 8, Worked: 300,
 		Additions: 100, Deletions: 14, Projects: []string{"api", "web"}, Top: "Costs 1.5"}
 }
 
@@ -562,7 +563,7 @@ func TestTheHeaderOfADayCountsItsWorksWhateverFilterIsOn(t *testing.T) {
 		if r.Cost != nil {
 			costs[r.Title] = fmt.Sprint(*r.Cost)
 		}
-		if r.Title == "Costs 1.5" && (!r.Alone || r.Rounds != 2 || r.Additions != 31 || r.Deletions != 4 || r.Worked != 90 || r.Machine != "desk" || r.Pull != "acme/api#1" || r.Project != "api" || r.Repo != "acme/api") {
+		if r.Title == "Costs 1.5" && (!r.Alone || r.Rounds != 2 || r.Additions != 31 || r.Deletions != 4 || r.Worked != 120 || r.Machine != "desk" || r.Pull != "acme/api#1" || r.Project != "api" || r.Repo != "acme/api") {
 			t.Errorf("the row of a task says %+v", r)
 		}
 	}
