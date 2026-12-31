@@ -15,19 +15,20 @@ What a day was about is written by an agent, once the day is over or with `POST 
   an agent wrote of it and by project when not, and after that the reviews of other people's pull requests, the versions and what was
   automatic. The arrows go to the days with something beside it.
 - `history-text`: «Write the summary» has an agent write of a day that is over; while it writes it says so, and if it cannot, why.
+  Paused, kamar writes none by itself.
 - `history-new`: on coming back after three hours or more, «While you were away»: what waits for the user first, and what
   ended, by how it did. After more than a week, it is what ended in a week.
 - `history-calendar`: the button of the header puts the month over the list. Each day is darker the more ended in it, with a
   red dot when something did not work out. One pressed opens.
 - `history-rows`: each work says what it did, and one that did not work out why, and whether it was done again and went in. A
-  heading folds its rows.
+  heading folds its rows, and says how many ended in each way when it was in more than one.
 - `history-filters`: the button beside the words opens all by days: in production, to release, did not work out, reports and
   cancelled, each only with something in it, with the repository at their right. Words open it too. Taken off, it goes back to
   the day that was open.
 - `history-open`: a row opens at the right; `J` and `K` pass by the whole list. A release has its notes, its pull requests and
   «Write the notes» when it has none; a page has its versions and comments, and opens whole. `F` gives a work all the
   width, and what `J` and `K` pass to keeps it.
-- `history-to-release`: after which version, since when they wait, its pull requests and what is left to do, which
+- `history-to-release`: after which version, how many wait and since when, its pull requests and what is left to do, which
   is marked as done.
 - `history-menu`: right click or a long press on a work: open its pull request on GitHub, copy the link, duplicate it and
   delete it, which asks first.
@@ -52,14 +53,14 @@ open, so it is on the board. There is no page: publish one as a task, with
 - The handles: `[data-history]`; `[data-look=day|new|found|waits]`, what is beside the days, with its `data-day` when it is a day;
   `[data-listed=<day>]`, a day of the list as `2026-01-31`, with `[aria-current]` on the one open; `[data-place=new|to_release]`,
   over them; `[data-month-button]`, `[data-month=<month>]` and `[data-day-cell=<day>]`; in a day, `[data-told]`, what it was about,
-  `[data-deed=day-text]`, `[data-stat=<what>]`, `[data-shot=<row>]`, `[data-band=<topic or project>]` and `[data-fold]`; in a row,
+  `[data-text-failed]`, `[data-deed=day-text]`, `[data-stat=<what>]`, `[data-shot=<row>]`, `[data-band=<topic or project>]` and `[data-fold]`; in a row,
   `[data-gist]`, `[data-why]`, `[data-facts]` and `[data-verdict]`; `[data-waits]`, what waits for the user;
   `[data-history-filter=all|production|to_release|failed|report|cancelled]`; `[data-choose=<day>]`, the heading of a day among
   what was found; `[data-row="task:<id>"]`, `[data-row="pull:<owner>/<name>#<n>"]`, `[data-row="review:<n>"]`,
   `[data-row="page:<id>"]`, `[data-row="release:<owner>/<name>@<tag>"]`, `[data-row="guard:<n>"]` and `[data-row="brain:<time>"]`;
   `[data-panel=work]` and `[data-work="<id>"]` for what is open; `[data-release-pull=<n>]`, `[data-notes]` and `[data-deed=write]`
   in a release; `[data-release="<owner>/<name>"]` and `[data-todo]` in «To release»; `[data-filter]`, `[data-filter-button]` and
-  `[data-unfilter]` in the header; `[data-does=github|link|duplicate|delete]` in a menu, and `[data-confirm]` with `[data-deed=sure]`.
+  `[data-unfilter]` in the header; `[data-does=page|github|link|duplicate|delete]` in a menu, and `[data-confirm]` with `[data-deed=sure]`.
 - **One request.** `$V browse history "${ON[@]}" "click=[data-page=history]" "wait=[data-history] [data-row]"`: of the page,
   the server is only asked for `/api/history`.
 - **While the user was away.** The device keeps when they were last there in `kamar.history.seen`, `{"since":0,"last":<ms>}`: with a
@@ -82,6 +83,8 @@ open, so it is on the board. There is no page: publish one as a task, with
   it goes at once, and `$V api GET "/history?filter=to_release&by=repo"` has one less. `Undo`, within 5 s, brings it back.
 - **A report.** With a page published, `"click=[data-filter-button]" "click=[data-history-filter=report]" "click=[data-row^=\"page:\"]"
   "wait=[data-panel=work] iframe"`, and `press=f` opens it whole at `/pages/<id>`.
+- **A report with a page.** The page of a task that reported the same day goes with it: `[data-row="task:<id>"] [data-page]`, on
+  its card, and `[data-does=page]` in its menu.
 - **Delete.** `"rclick=[data-row=\"task:<failed>\"]" "click=[data-does=delete]" "wait=[data-confirm]" "click=[data-deed=sure]"
   "gone=[data-row=\"task:<failed>\"]"`; `$V api GET /tasks/<failed>` answers 404.
 - **The addresses of before.** `"goto=/tasks/<first_pass>"`, `"goto=/tasks/<asks>"`, which goes to the inbox,

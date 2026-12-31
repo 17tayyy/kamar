@@ -162,6 +162,7 @@ export function copyAddress(to: string) {
 
 export type Does =
   | "open"
+  | "page"
   | "issue"
   | "start"
   | "first"

@@ -98,16 +98,20 @@ function whenOf(iso: string, today: string) {
 // Release is what waits for the next version of a repository: its pull requests and what is left to do for it.
 function Release({ release: r, today }: { release: HistoryRelease; today: string }) {
   const n = r.rows.reduce((all, x) => all + (x.pulls?.length ?? 1), 0);
+  const waits = r.since && tn("history.waits", n, { when: whenOf(r.since, today) });
   return (
     <section className="pb-2" data-release={r.repo}>
       <Heading
-        end={r.since && <span className="phone:hidden">{tn("history.waits", n, { when: whenOf(r.since, today) })}</span>}
+        end={r.since && <span className="phone:hidden">{waits}</span>}
         icon={<ProjectMark name={r.project} />}
         name={shortRepo(r.repo)}
         says={
-          <time dateTime={r.after_at} title={whenIs(r.after_at)}>
-            {r.after_at ? t("history.after.out", { name: r.after, when: whenOf(r.after_at, today) }) : t("history.after", { name: r.after })}
-          </time>
+          <>
+            <time dateTime={r.after_at} title={whenIs(r.after_at)}>
+              {r.after_at ? t("history.after.out", { name: r.after, when: whenOf(r.after_at, today) }) : t("history.after", { name: r.after })}
+            </time>
+            {r.since && <span className="not-phone:hidden"> · {waits}</span>}
+          </>
         }
       />
       <div className="pt-1">
@@ -144,14 +148,15 @@ function Release({ release: r, today }: { release: HistoryRelease; today: string
 
 // Day is one of those with something that was found. Its heading opens it whole.
 function Day({ day: d, today }: { day: HistoryDay; today: string }) {
-  const { works, cost_usd } = sumOf(d.rows);
+  const { works, cost_usd, failed } = sumOf(d.rows);
+  const { filter } = filterOf(useAddress());
   const [name, date] = dayWords(d.day, today);
   return (
     <section className="pt-4" data-day={d.day}>
       <h3>
         <button
           className={cn(
-            "flex w-full cursor-pointer flex-wrap items-baseline gap-x-2 rounded-app-row px-3 py-1.5 text-start text-app-md text-app-mut hover:bg-app-hov phone:px-2",
+            "flex w-full cursor-pointer flex-wrap items-baseline gap-x-2 rounded-app-row px-3 py-1.5 text-start text-app-md text-app-mut hover:bg-app-hov phone:min-h-app-touch phone:px-2 phone:py-2",
             focus,
           )}
           data-choose={d.day}
@@ -161,13 +166,19 @@ function Day({ day: d, today }: { day: HistoryDay; today: string }) {
         >
           <span className="font-semibold text-app-fg text-app-lg">{name}</span>
           {date}
-          <span className="ms-auto flex gap-1.5 tabular-nums" data-head="">
+          <span className="ms-auto tabular-nums phone:basis-full" data-head="">
             {works > 0 && tn("history.works", works)}
             {cost_usd !== undefined && (
               <span title={t("history.cost")}>
-                {works > 0 && "· "}
+                {works > 0 && " · "}
                 {usd(cost_usd)}
               </span>
+            )}
+            {failed > 0 && filter !== "failed" && (
+              <>
+                {" · "}
+                <span className="text-app-red">{tn("history.failed", failed)}</span>
+              </>
             )}
           </span>
         </button>

@@ -5,6 +5,7 @@ import {
   CircleSlash,
   Copy,
   ExternalLink,
+  FileText,
   GitMerge,
   GitPullRequest,
   GitPullRequestClosed,
@@ -25,6 +26,7 @@ import type { Action, Does } from "./boardActions";
 
 const icons: Record<Does, LucideIcon> = {
   open: ExternalLink,
+  page: FileText,
   issue: CircleDot,
   start: Play,
   first: ArrowUpToLine,

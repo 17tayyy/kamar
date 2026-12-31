@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, Clock, FileText, GitMerge, LoaderCircle, PencilLine, ShieldCheck, Tag } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { useContext, useMemo, useState, type ReactNode } from "react";
 import { act } from "~/data/act";
 import { api } from "~/data/api";
 import type { Placed } from "~/data/board";
@@ -7,14 +7,14 @@ import { historyAddress, type DayText, type History, type HistoryDay, type Histo
 import { inboxHome, workAddress, workOf } from "~/data/whole";
 import { t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
-import { link, useAddress, useQuery } from "~/router";
-import { took, usd } from "~/work/format";
+import { link, useAddress } from "~/router";
+import { took, usd, whyWords } from "~/work/format";
 import { usePhone } from "~/work/phone";
 import { gistOf, Lines, titleOf as askedBy } from "./BoardBits";
 import { CardFacts, CardTop, cover, keyOf, workTitle } from "./BoardCard";
 import { awaySays } from "./historyAway";
 import { plainText, shotsOf, sumOf } from "./historyBands";
-import { awayDay, dateName, isAside, openAt, standingOfKind, unfold, useListed, useView, waitsShut, type Look } from "./historyView";
+import { awayDay, dateName, isAside, Marked, openAt, standingOfKind, unfold, useListed, useView, waitKey, waitsShut, type Look } from "./historyView";
 import { Bands, Heading, titleOf } from "./HistoryRows";
 import { moreOf } from "./inboxView";
 import { focus, iconButton, plainButton, reviewLink, rise } from "./look";
@@ -37,7 +37,12 @@ function Stat({ is, icon, children, says, hint, to }: { is: string; icon?: React
     </>
   );
   return to ? (
-    <a className={cn(looks, "rounded-app-badge hover:[&>span:last-child]:text-app-fg", focus)} data-stat={is} title={hint} {...link(to)}>
+    <a
+      className={cn(looks, "content-center rounded-app-badge phone:-my-0.75 phone:min-h-app-touch hover:[&>span:last-child]:text-app-fg", focus)}
+      data-stat={is}
+      title={hint}
+      {...link(to)}
+    >
       {all}
     </a>
   ) : (
@@ -153,7 +158,7 @@ const ask = (day: string) =>
 
 // Told is what an agent wrote of a day, or else what its works say in a sentence and how to have it written.
 function Told({ of: d }: { of: HistoryDay }) {
-  const { summary, writing, error }: DayText = d.text ?? {};
+  const { summary, writing, error, why }: DayText = d.text ?? {};
   const says = summary || plainText(d.rows);
   return (
     <div className="mt-1.5 max-w-190" data-told={summary ? "written" : "plain"}>
@@ -164,7 +169,11 @@ function Told({ of: d }: { of: HistoryDay }) {
           {t("history.text.writing")}
         </p>
       )}
-      {!writing && error && <p className="mt-2 text-app-md text-app-mut wrap-anywhere">{t("history.text.failed", { why: error })}</p>}
+      {!writing && error && (
+        <p className="mt-2 text-app-md text-app-mut wrap-anywhere" data-text-failed="" title={error}>
+          {why ? t(`history.text.failed.${why}`) : whyWords(error) ? t("history.text.failedFor", { why: whyWords(error) }) : t("history.text.failed")}
+        </p>
+      )}
       {d.asks && (
         <button className={cn(plainButton, "mt-2.5", focus)} data-deed="day-text" onClick={() => void ask(d.day)} title={t("history.text.hint")} type="button">
           <PencilLine />
@@ -259,7 +268,7 @@ export function DayPage({ data, project, look, today, phone }: Props) {
 function WaitCard({ placed: p }: { placed: Placed }) {
   const [broken, setBroken] = useState(false);
   const id = workOf(p);
-  const on = useQuery("work") === id && !!id;
+  const on = useContext(Marked) === waitKey(p);
   const image = p.column === "waiting" ? p.card.pull?.image : undefined;
   const pulls = p.column !== "waiting" || p.card.kind === "pull";
   const gist = pulls ? gistOf(p) : moreOf(p);
@@ -267,7 +276,7 @@ function WaitCard({ placed: p }: { placed: Placed }) {
     <article
       aria-current={on || undefined}
       className="relative flex min-w-0 flex-col overflow-hidden rounded-app-card border border-app-line bg-app-card shadow-app hover:border-app-line2 aria-[current=true]:border-app-fg aria-[current=true]:ring-1 aria-[current=true]:ring-app-fg has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-app-blue"
-      data-row={"wait:" + keyOf(p)}
+      data-row={waitKey(p)}
     >
       {image && !broken && (
         <img

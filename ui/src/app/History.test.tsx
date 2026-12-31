@@ -319,7 +319,7 @@ test("the page opens on the last day with something, whole, beside the days", as
   ]);
   // The reports go first and what was automatic last. What did not work out goes before the rest of its project.
   expect(rows()).toEqual(["task:t4", "page:p1", "task:t3", "task:t1", "task:t2", "pull:acme/shop#40", "bots:x"]);
-  expect(bands()).toEqual(["Reports2", "shop410 min of agents", "Automatic1"]);
+  expect(bands()).toEqual(["Reports2", "shop4 · 2 in production · 1 to release · 1 did not work out10 min of agents", "Automatic1"]);
   // Each has what it took, and what it cost as an estimate.
   expect(rowOf("task:t1")!.querySelector("[data-facts]")?.textContent).toMatch(/^1 round · 10 min\+5−2\d+:00.[AP]M$/);
   expect(rowOf("task:t1")!.querySelector("[data-cost]")?.getAttribute("title")).toMatch(/^\$1\.50\. An estimate/);
@@ -423,7 +423,8 @@ test("a day an agent wrote of is told in its words, by topics, and the rest goes
   };
   await open();
   expect($("[data-told]")?.textContent).toBe("The cart got better, and search too.");
-  expect(bands()).toEqual(["Reports2", "The cart110 min of agents", "shop3", "blog1", "Automatic1"]);
+  // How they ended goes in a heading only when it was in several ways.
+  expect(bands()).toEqual(["Reports2", "The cart110 min of agents", "shop3 · 1 in production · 1 to release · 1 did not work out", "blog1", "Automatic1"]);
   // It has the short title there, with its own at hand.
   const title = rowOf("task:t1")!.querySelector("[data-title]");
   expect([title?.textContent, title?.getAttribute("title")]).toEqual(["The cart is keptWent in on its own, with nobody looking", "Job t1"]);
@@ -442,10 +443,18 @@ test("a day nobody wrote of says what there is, and is written when asked for", 
   expect($('[data-told] [role="status"]')?.textContent).toBe("Claude is writing the summary");
   expect($('[data-deed="day-text"]')).toBeNull();
   // One that could not be written says why, and can be asked for again.
-  answers["/history"] = { ...first(), days: [day(1, yesterday(), { asks: true, text: { error: "no plan left" } })] };
-  await open("/tasks?day=" + dayAgo(1));
-  expect($("[data-told]")?.textContent).toContain("The summary could not be written: no plan left");
-  expect($('[data-deed="day-text"]')?.textContent).toBe("Write it again");
+  for (const [text, says] of [
+    [{ error: "the Claude plan ran out", why: "plan" }, "The plan ran out before Claude wrote the summary"],
+    [{ error: "claude: not found", why: "claude" }, "Claude Code is not installed on kamar's server, or is signed out"],
+    [{ error: "the agent stopped: error_max_turns" }, "The summary could not be written: the agent stopped"],
+    // What kamar has no words for is not read to the user in another language.
+    [{ error: "context deadline exceeded" }, "The summary could not be written"],
+  ] as const) {
+    answers["/history"] = { ...first(), days: [day(1, yesterday(), { asks: true, text })] };
+    await open("/tasks?day=" + dayAgo(1));
+    expect($("[data-text-failed]")?.textContent).toBe(says);
+    expect($('[data-deed="day-text"]')?.textContent).toBe("Write it again");
+  }
 });
 
 test("a report says in its card what it answers, and a day shows how some of its works look", async () => {
@@ -496,6 +505,26 @@ test("what the same guard did several times is a line that unfolds, and what it 
   expect($('[data-happened="guard"]')?.textContent).toContain("GitHub ran none of it");
 });
 
+test("two projects with a topic of the same name fold each on its own", async () => {
+  answers["/history"] = {
+    ...first(),
+    days: [
+      day(0, [work("t1", 0), work("b1", 0, { repo: "acme/blog", project: "blog" })], {
+        text: {
+          summary: "Both have it.",
+          topics: [
+            { name: "Search", rows: ["task:t1"] },
+            { name: "Search", rows: ["task:b1"] },
+          ],
+        },
+      }),
+    ],
+  };
+  await open();
+  await click(all('[data-band="Search"] button')[0]);
+  expect(rows()).toEqual(["task:b1"]);
+});
+
 test("the heading of some rows folds them, and J passes over what is folded", async () => {
   await open();
   const heading = () => $('[data-band="shop"] button')!;
@@ -527,7 +556,7 @@ test("who comes back finds first what ended while they were away, with what wait
   expect($("[data-told]")?.textContent).toBe("4 pull requests went in at shop. “Job t3” did not work out.");
   expect(stats().slice(0, 3)).toEqual(["2 Waiting for you", "4 PRs Merged, 1 on its own", "1 piece of work Did not work out"]);
   // It goes by how it ended, and what the user had seen of the day before is not there.
-  expect(bands()).toEqual(["Waiting for you2Go through the 2", "Did not work out1", "Merged4", "Reports2", "Automatic1"]);
+  expect(bands()).toEqual(["Waiting for you2Go through the 2", "Did not work out1", "Merged4 · 3 in production · 1 to release", "Reports2", "Automatic1"]);
   expect(rows()).toEqual(["wait:pull:7", "wait:pull:8", "task:t3", "task:t6", "task:t1", "task:t2", "pull:acme/shop#40", "task:t4", "page:p1", "bots:x"]);
   expect(rowOf("task:t6")!.querySelector("time")?.textContent).toMatch(/^Dec 21, /);
   // It is a place of the list, and so says today of what waits.
@@ -537,6 +566,58 @@ test("who comes back finds first what ended while they were away, with what wait
   expect([look(), place("new")?.getAttribute("aria-current")]).toEqual(["day", null]);
   await click(place("new"));
   expect([at(), look()]).toEqual(["/tasks?day=new", "new"]);
+});
+
+test("a pull request reviewed and merged the same day is passed over once, and only the row pressed says it is open", async () => {
+  const review = row("review:1", 0, { type: "review", title: "By a person", pull: "acme/shop#40", author: "ana", verdict: "merge" });
+  const merged = today()[4]!;
+  answers["/history"] = { ...first(), days: [day(0, [work("t1", 0), merged, work("t2", 0), review])] };
+  await open("/tasks?day=" + dayAgo(0));
+  const marked = () => all('[data-row][aria-current="true"]').map((r) => r.dataset.row);
+  expect(rows()).toEqual(["task:t1", "pull:acme/shop#40", "task:t2", "review:1"]);
+  await click(rowOf("task:t1"));
+  const went = [];
+  for (let i = 0; i < 4; i++) {
+    await key("j");
+    went.push(marked().join());
+  }
+  expect(went).toEqual(["pull:acme/shop#40", "task:t2", "task:t2", "task:t2"]);
+  // Its review is what was pressed: it goes on from there.
+  await click(rowOf("review:1"));
+  expect([panel()?.dataset.work, marked(), $("[data-at]")?.textContent]).toEqual(["acme/shop/40", ["review:1"], expect.stringMatching(/^3 of 3/)]);
+  await key("k");
+  expect(marked()).toEqual(["task:t2"]);
+  await key("k");
+  expect(marked()).toEqual(["pull:acme/shop#40"]);
+});
+
+test("a pull request that waits, reviewed while the user was away, is passed over once too", async () => {
+  answers["/board"] = board([pullOf(8, { task: undefined })]);
+  answers["/history"] = {
+    ...first(),
+    days: [day(0, [work("t1", 0), row("review:1", 0, { type: "review", title: "Wait 8", pull: "acme/shop#8", author: "ana", verdict: "merge" })])],
+  };
+  await seen(dayAgo(0) + "T09:00:00Z");
+  expect(rows()).toEqual(["wait:pull:8", "task:t1", "review:1"]);
+  await click(rowOf("wait:pull:8")!.querySelector("h4 a"));
+  expect(all('[data-row][aria-current="true"]').map((r) => r.dataset.row)).toEqual(["wait:pull:8"]);
+  await key("j");
+  await key("j");
+  expect(at()).toBe("/tasks?day=new&work=t1");
+});
+
+test("who opens one thing from a notification has not been at the history until they leave it", async () => {
+  await seen(dayAgo(1) + "T15:00:00Z", undefined, "/tasks?work=t1");
+  expect(panel()?.dataset.work).toBe("t1");
+  vi.setSystemTime(new Date(dayAgo(0) + "T23:00:00Z"));
+  await open("/tasks?work=t1");
+  // What ended before that is still new.
+  expect([look(), rows().includes("task:t3")]).toEqual(["new", true]);
+  await key("Escape");
+  expect([panel(), look()]).toEqual([null, "new"]);
+  vi.setSystemTime(new Date(dayAgo(-1) + "T23:00:00Z"));
+  await open();
+  expect(look()).toBe("day");
 });
 
 test("what was new stays while the user is there, and is gone once they left and came back with nothing", async () => {
@@ -616,7 +697,7 @@ test("the filters are asked for with their numbers, each finds its own by days, 
   const pills = () => all("[data-history-filter]").map((b) => b.dataset.historyFilter + "=" + b.textContent);
   expect(pills()).toEqual(["all=All", "production=In production3", "to_release=To release2", "failed=Did not work out1", "report=Reports2", "cancelled=Cancelled1"]);
   expect(foundDays()).toEqual([dayAgo(0), dayAgo(1)]);
-  expect($(`[data-day="${dayAgo(0)}"] [data-choose]`)?.textContent).toBe("TodayDecember 225 pieces of work· $1.50");
+  expect($(`[data-day="${dayAgo(0)}"] [data-choose]`)?.textContent).toBe("TodayDecember 225 pieces of work · $1.50 · 1 did not work out");
   for (const filter of ["production", "failed", "report"] as const) {
     const own = today().filter((r) => r.kind === filter && r.type === "work");
     answers["/history?filter=" + filter] = { recent: recent(), counts, days: [day(0, own)] };
@@ -774,8 +855,9 @@ test("on a phone the days are a page and each day another, with the way back and
 test("a phone shows how each one ended and what it took, and what opens takes all of it", async () => {
   phone = true;
   await open("/tasks?day=" + dayAgo(0));
-  expect(rowOf("task:t1")!.textContent).toMatch(/^In productionJob t1.*PR 1 · 1 round · \+5−2/);
-  expect(rowOf("task:t2")!.textContent).toMatch(/^To releaseJob t2PR 2/);
+  expect(rowOf("task:t1")!.textContent).toMatch(/^In productionJob t1.*PR 1 · 1 round · 10 min · \+5−2/);
+  // What is not out yet says so in words, once.
+  expect(rowOf("task:t2")!.textContent).toMatch(/^Job t2To release · PR 2/);
   await click(rowOf("task:t2"));
   expect(panel()?.className).toContain("fixed inset-0");
 });
@@ -914,6 +996,23 @@ test("a release with its notes shows them, and one that could not be written say
   expect($('[data-deed="write"]')).not.toBeNull();
 });
 
+test("what happened as the day changed opens by the day it is of for kamar", async () => {
+  const guard = { ...yesterday()[1]!, at: dayAgo(1) + "T23:30:00Z" };
+  answers["/history"] = { ...first(), days: [day(0, [guard]), day(1, [work("t5", 1)])] };
+  await open();
+  await click(rowOf("guard:7"));
+  expect(at()).toBe(`/tasks?work=guard:7&on=${dayAgo(0)}`);
+});
+
+test("a report says in its card that it has a page, which opens from there and from its menu", async () => {
+  answers["/history"] = { ...first(), days: [day(0, [{ ...today()[3]!, page: "p1" }, work("t1", 0)])] };
+  await open("/tasks?day=" + dayAgo(0));
+  expect(await menuOf("task:t1")).not.toContain("page");
+  expect(rowOf("task:t4")!.querySelector("[data-page]")?.textContent).toBe("Open its page");
+  await click(rowOf("task:t4")!.querySelector("[data-page]"));
+  expect([at(), panel()?.dataset.work]).toEqual([`/tasks?day=${dayAgo(0)}&work=page:p1`, "page:p1"]);
+});
+
 test("what a guard and the brain did opens what happened", async () => {
   await open("/tasks?day=" + dayAgo(1));
   await click(rowOf("guard:7"));
@@ -940,7 +1039,8 @@ test("what waits for a release goes by repository, and what is left to do is mar
   await settle(20);
   expect([at(), place("to_release")?.getAttribute("aria-current")]).toEqual(["/tasks?filter=to_release", "true"]);
   expect(asked.filter((p) => p.startsWith("/history"))).toEqual(["/history", "/history?filter=to_release&by=repo"]);
-  expect(bands()).toEqual(["shopafter v5.2, out yesterdaywaiting since yesterday"]);
+  const waiting = "1 PR waiting since yesterday";
+  expect(bands()).toEqual(["shopafter v5.2, out yesterday · " + waiting + waiting]);
   expect(rowOf("task:t2")).not.toBeNull();
   answers["/history?filter=to_release&by=repo"] = { ...waits(), releases: waits().releases!.map((r) => ({ ...r, todo: r.todo.slice(1) })) };
   await click($('[data-todo="deploy:2:1"]'));

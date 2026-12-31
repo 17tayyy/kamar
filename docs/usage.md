@@ -199,8 +199,8 @@ and `what_happened` carries the same in `next_releases`.
 The history is a diary: each day says what it was about, which projects it was of and how many pull requests,
 reports, reviews and failures it had. Open one to see all that ended in it, by topic. When you come back after
 some hours, "While you were away" says what ended meanwhile, with what waits for you first. An agent writes the
-summary of each day once it is over; [turn it off](configuration.md#the-summary-of-each-day) if you do not want
-it.
+summary of yesterday, which is one run of Claude a day on your plan, once the plan lets agents start and kamar is not
+paused. That of any other day is written when you ask for it.
 
 ## From Claude Code
 

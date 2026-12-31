@@ -91,7 +91,7 @@ export function FilterTop({ on, open, show, clear }: { on: boolean; open: boolea
       {on && (
         <button
           aria-label={t("prs.unfilter")}
-          className={cn(plainButton, "h-6.5 px-2 text-app-sm phone:px-2.5", focus)}
+          className={cn(plainButton, "h-6.5 px-2 text-app-sm phone:w-app-touch phone:px-0", focus)}
           data-unfilter=""
           onClick={() => {
             show(false);
