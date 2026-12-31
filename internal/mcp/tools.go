@@ -1845,7 +1845,12 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	if err != nil {
 		return nil, err
 	}
+	// A change that will not go in is never deployed: its pull request closed, or its task was cancelled with none open.
+	dropped := v.PRState == "closed" || t.State == store.Cancelled && v.PRState != "open" && v.PRState != "draft"
 	for _, d := range left {
+		if dropped && d.Repo == "" {
+			continue
+		}
 		one := taskAfterDeploy{What: d.What, Why: d.Why, Repo: d.Repo}
 		if d.Repo != "" {
 			one.Item = leftOf(d).Item

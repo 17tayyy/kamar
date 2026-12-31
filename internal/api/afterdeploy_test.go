@@ -15,11 +15,16 @@ const leavesTheCharge = `{"Rounds":[{"Number":1,"Review":{"summary":"Fine.","fin
 
 const realCharge = "Pay with a real card and see the charge."
 
-// finished writes a task that ended with a report, as its run does.
+// finished writes a task that is done with a report and its pull request, as its run does.
 func (k *kit) finished(id, report, repo string, number int) {
 	k.t.Helper()
-	k.addRaw(id, store.Running, "", historyNow, pr(repo, number))
-	if err := k.s.Store.Finish(id, store.Done, json.RawMessage(report), ""); err != nil {
+	k.endedAs(id, store.Done, report, pr(repo, number))
+}
+
+func (k *kit) endedAs(id string, state store.State, report string, more map[string]any) {
+	k.t.Helper()
+	k.addRaw(id, store.Running, "", historyNow, more)
+	if err := k.s.Store.Finish(id, state, json.RawMessage(report), ""); err != nil {
 		k.t.Fatal(err)
 	}
 }
@@ -140,6 +145,37 @@ func TestWhatNeedsProductionStaysAfterTheReleaseUntilItIsMarked(t *testing.T) {
 			gone("done again")
 			if code, _ := k.do("POST", "/api/next/"+repo+"/check", `{"item":"deploy:999"}`); code != http.StatusBadRequest {
 				t.Errorf("marking what is not there = %d", code)
+			}
+		})
+	}
+}
+
+// What will not go in leaves nothing to do once deployed, unless it may still merge or did.
+func TestTheWorkSaysWhatIsLeftToDoOnlyOfAChangeThatMayBeDeployed(t *testing.T) {
+	const id, repo = "00000007", "acme/api"
+	day := historyNow.AddDate(0, 0, -1)
+	for name, c := range map[string]struct {
+		state store.State
+		more  map[string]any
+		// pull has kamar follow its pull request, when it has one.
+		pull func(*kit)
+		want string
+	}{
+		"cancelled with no pull request":         {store.Cancelled, nil, nil, ""},
+		"cancelled with its pull request open":   {store.Cancelled, pr(repo, 7), func(k *kit) { k.pull(7, id, "abc") }, realCharge},
+		"cancelled with its pull request merged": {store.Cancelled, pr(repo, 7), func(k *kit) { k.closed(repo, 7, id, "kamar", "main", day) }, realCharge + " acme/api deploy:1"},
+		"cancelled with its pull request closed": {store.Cancelled, pr(repo, 7), func(k *kit) { k.closed(repo, 7, id, "kamar", "", day) }, ""},
+		"done with its pull request closed":      {store.Done, pr(repo, 7), func(k *kit) { k.closed(repo, 7, id, "kamar", "", day) }, ""},
+		"done with its pull request open again":  {store.Done, pr(repo, 7), func(k *kit) { k.closed(repo, 7, id, "kamar", "", day); k.pull(7, id, "abc") }, realCharge},
+	} {
+		t.Run(name, func(t *testing.T) {
+			k := setupHistory(t)
+			k.endedAs(id, c.state, leavesTheCharge, c.more)
+			if c.pull != nil {
+				c.pull(k)
+			}
+			if got := k.ofTask(id); got != c.want {
+				t.Errorf("its work says %q, not %q", got, c.want)
 			}
 		})
 	}

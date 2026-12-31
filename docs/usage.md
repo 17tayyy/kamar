@@ -190,7 +190,9 @@ and since when.
 What only the deployed change can show, such as a payment with a real card, the reviewer of a task sets aside
 for then. From when its pull request merges it is in `after_deploy` of `get_next_release` and under Left to do in
 the History, by its repository, whether that has releases, ships on each merge or has none. A new release does not
-take it away: it stays there, and in the task, until you or a session mark it as done, with no release taken.
+take it away: it stays there, and in the task, until you or a session mark it as done, with no release taken. A task
+whose change will not go in says nothing of it: one cancelled with no pull request open, or whose pull request closed
+without merging.
 
 Kamar tells you on its own, with a notification, what the next release of each repository with releases
 carries: how many pull requests since its latest tag and since when, their medium and high risks, and what is
