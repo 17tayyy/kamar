@@ -1,0 +1,146 @@
+[
+  {
+    "name": "in bold, with nested items",
+    "text": "feat: the pager pages\n\n**Why**\nIt does not.\n\n**Hecho cuando**\n- The pager shows page 2.\n- There are tests that:\n  - the first page is 1;\n  - the last one stops.\n- `go test ./...` passes.\n\n**Fuera**\n- The footer.",
+    "points": [
+      "The pager shows page 2.",
+      "There are tests that: the first page is 1; the last one stops.",
+      "`go test ./...` passes."
+    ]
+  },
+  {
+    "name": "as a heading in English",
+    "text": "Do it\n\n## Done when\n1. one\n2. two\n   wrapped\n\n## Out of scope\n- three",
+    "points": [
+      "one",
+      "two wrapped"
+    ]
+  },
+  {
+    "name": "in its other name",
+    "text": "Listo cuando:\n- one\n- two",
+    "points": [
+      "one",
+      "two"
+    ]
+  },
+  {
+    "name": "in one line",
+    "text": "Do it.\n\nDone when: the build passes.\n",
+    "points": [
+      "the build passes."
+    ]
+  },
+  {
+    "name": "as a paragraph",
+    "text": "Do it.\n\n**Done when**\nThe build passes\nand the page loads.\n\n**Out**\nnothing",
+    "points": [
+      "The build passes and the page loads."
+    ]
+  },
+  {
+    "name": "ended by a paragraph of its own",
+    "text": "**Done when**\n- one\n\nThanks.",
+    "points": [
+      "one"
+    ]
+  },
+  {
+    "name": "in bold with its colon inside",
+    "text": "Do it.\n\n**Done when:** it builds.",
+    "points": [
+      "it builds."
+    ]
+  },
+  {
+    "name": "with the line ends of Windows",
+    "text": "Do it.\r\n\r\n**Done when**\r\n- one\r\n- two\r\n\r\n**Out**\r\n- three",
+    "points": [
+      "one",
+      "two"
+    ]
+  },
+  {
+    "name": "not said",
+    "text": "Fix the pager.\n\n- it breaks on page 2",
+    "points": []
+  },
+  {
+    "name": "said in passing",
+    "text": "Done when you can, fix the pager.\n- it breaks on page 2",
+    "points": []
+  },
+  {
+    "name": "its heading goes on with a comma and a colon",
+    "text": "**Hecho cuando**, con un test por caso:\n- one\n- two\n\n**Fuera**\n- three",
+    "points": [
+      "one",
+      "two"
+    ]
+  },
+  {
+    "name": "its heading goes on with a comma alone",
+    "text": "**Done when**, with a test each\n\n- one\n- two",
+    "points": [
+      "one",
+      "two"
+    ]
+  },
+  {
+    "name": "its heading ends with a colon",
+    "text": "**Done when:** there are tests that:\n1. one\n2. two",
+    "points": [
+      "one",
+      "two"
+    ]
+  },
+  {
+    "name": "its heading ends with a colon in italics",
+    "text": "**Done when** *with a test each:*\n- one\n- two",
+    "points": [
+      "one",
+      "two"
+    ]
+  },
+  {
+    "name": "its heading ends halfway",
+    "text": "Hecho cuando: hay tests de que\n1. one\n2. two\n\nThanks.",
+    "points": [
+      "one",
+      "two"
+    ]
+  },
+  {
+    "name": "its heading has an aside in brackets",
+    "text": "**Done when** (in the app)\n- one\n- two",
+    "points": [
+      "one",
+      "two"
+    ]
+  },
+  {
+    "name": "a point on the line of the heading, with a list under it",
+    "text": "Done when: the test passes.\n- one\n- two",
+    "points": [
+      "the test passes.",
+      "one",
+      "two"
+    ]
+  },
+  {
+    "name": "that point with a paragraph after the list",
+    "text": "**Done when:** the test passes (in the CI)\n- one\n- two\n\nThanks.",
+    "points": [
+      "the test passes (in the CI)",
+      "one",
+      "two"
+    ]
+  },
+  {
+    "name": "what presents a paragraph goes with it",
+    "text": "**Done when**, with a test each: the build passes\nand the page loads.",
+    "points": [
+      ", with a test each: the build passes and the page loads."
+    ]
+  }
+]

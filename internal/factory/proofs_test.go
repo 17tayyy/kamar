@@ -2,6 +2,7 @@ package factory
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -27,25 +28,43 @@ It does not.
 - The footer.`
 
 func TestThePointsOfWhenATaskIsDoneAreItsDoneWhenList(t *testing.T) {
-	cases := []struct {
-		name, text string
-		want       []string
-	}{
-		{"in bold, with nested items", doneTask, []string{"The pager shows page 2.", "There are tests that: the first page is 1; the last one stops.", "`go test ./...` passes."}},
-		{"as a heading in English", "Do it\n\n## Done when\n1. one\n2. two\n   wrapped\n\n## Out of scope\n- three", []string{"one", "two wrapped"}},
-		{"in one line", "Do it.\n\nDone when: the build passes.\n", []string{"the build passes."}},
-		{"as a paragraph", "Do it.\n\n**Done when**\nThe build passes\nand the page loads.\n\n**Out**\nnothing", []string{"The build passes and the page loads."}},
-		{"ended by a paragraph of its own", "**Done when**\n- one\n\nThanks.", []string{"one"}},
-		{"in bold with its colon inside", "Do it.\n\n**Done when:** it builds.", []string{"it builds."}},
-		{"not said", "Fix the pager.\n\n- it breaks on page 2", nil},
-		{"said in passing", "Done when you can, fix the pager.\n- it breaks on page 2", nil},
+	raw, err := os.ReadFile("testdata/points.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Name, Text string
+		Points     []string
+	}
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
 	}
 	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			if got := donePoints(c.text); !slices.Equal(got, c.want) {
-				t.Errorf("donePoints = %q, want %q", got, c.want)
+		t.Run(c.Name, func(t *testing.T) {
+			if got := donePoints(c.Text); !slices.Equal(got, c.Points) {
+				t.Errorf("donePoints = %q, want %q", got, c.Points)
 			}
 		})
+	}
+}
+
+func TestWhatPresentsThePointsReachesTheAgentAndIsNotOneToProve(t *testing.T) {
+	t.Parallel()
+	fk := newFake(t)
+	fk.set(t, "implementer", proofsImplementer)
+	fk.set(t, "says-1", fullMap)
+	task := proofsTask(t)
+	task.Text = strings.Replace(doneTask, "**Hecho cuando**", "**Hecho cuando**, con un test por caso:", 1)
+	r, err := fk.factory(t, true).Run(context.Background(), task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Done() || len(r.Rounds) != 1 || len(r.Rounds[0].Proofs) != 3 || r.Rounds[0].Proofs[0].Point != "The pager shows page 2." {
+		t.Fatalf("report = %+v", r)
+	}
+	p := fk.get(t, "prompt-1")
+	if !strings.Contains(p, "**Hecho cuando**, con un test por caso:\n") || !strings.Contains(p, "done when:\n1. The pager shows page 2.\n") {
+		t.Errorf("the agent was asked:\n%s", p)
 	}
 }
 
