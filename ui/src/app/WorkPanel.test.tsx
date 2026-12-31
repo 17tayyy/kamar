@@ -380,6 +380,15 @@ test("a round beside a work is pressed only once there is something of the round
   expect($('[data-work-tab="rounds"]')?.getAttribute("aria-selected")).toBe("true");
 });
 
+test("the first tab starts where the title does", async () => {
+  await open("/board?work=w3");
+  // What the row goes out of the text by each side it has inside, so that only what goes by reaches the edges of the panel.
+  const row = $('[role="tablist"]')!.className;
+  const out = [...row.matchAll(/(?:^| )((?:phone:)?)-m([xs])-([\d.]+)/g)].map(([, on, side, by]) => `${on}p${side}-${by}`);
+  expect(out).not.toEqual([]);
+  expect(row.split(" ")).toEqual(expect.arrayContaining(out));
+});
+
 test("the open tab comes into sight where they do not all fit", async () => {
   const at = { left: 0, width: 0 };
   const rects = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {

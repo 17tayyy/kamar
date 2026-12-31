@@ -458,7 +458,9 @@ plan is `timer`.
   in the title that comes with the pointer. Among the data of a work it has a line of its own, and is never cut there.
 - It is drawn whole from one answer. Its code and its session are asked for behind it, and so are the works beside it in
   its column, so that passing to them shows no wait.
-- Its tabs are Summary, Proofs, Rounds, Changes, Conversation and Session, and only those with something come out.
+- Its tabs are Summary, Proofs, Rounds, Changes, Conversation and Session, and only those with something come out. The first
+  one starts where the title does, with its gray when it is the open one. All of them fit in the panel, and on a phone those
+  that do not go out by its edges.
   Where they do not all fit, the open one is in the middle of its row.
 - The Conversation is that of the pull request on GitHub: read it, comment, approve and ask for changes. One's own takes
   neither of the last two, and in one of kamar "Request changes" goes to its agent. What is written is kept until sent.
