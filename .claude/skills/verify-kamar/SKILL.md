@@ -198,7 +198,7 @@ With `launch --github`, what a CI and people do on GitHub goes through the local
 $V github check 101 tests pending                  # a check on the head of #101: success, failure or pending
 $V github check 101 tests failure "what failed"    # with a summary, also as an annotation
 $V github review 101 APPROVE "Good."               # a review by somebody else: APPROVE, REQUEST_CHANGES or COMMENT
-$V github run main ci failure "the log"            # a run of Actions on a branch
+$V github run main ci failure "the log"            # a run of Actions on a branch: success, failure, cancelled or pending
 $V github pull ana "Say good evening" draft=1      # a pull request by somebody else, also with needs_review=1
 $V github pulls                                    # the pull requests it has, and how each one stands
 $V github refuse issues pulls pushes               # answers 403 to new issues, pull requests or pushes; alone, to none

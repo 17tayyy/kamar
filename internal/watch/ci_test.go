@@ -28,6 +28,18 @@ func TestCIOfTheMainBranch(t *testing.T) {
 				run("deploy", "completed", "success", 17)}, "failing", 18, "deploy"},
 		{"a run in progress does not hide a failure", []github.Run{run("deploy", "in_progress", "", 23), run("deploy", "completed", "failure", 21)}, "failing", 21, "deploy"},
 		{"none completed yet", []github.Run{run("deploy", "queued", "", 23)}, "running", 23, "deploy"},
+		{"a cancelled run with a newer one going leaves it as it was, green",
+			[]github.Run{run("test", "in_progress", "", 23), run("test", "completed", "cancelled", 22), run("test", "completed", "success", 21)}, "passing", 21, "test"},
+		{"or failing",
+			[]github.Run{run("test", "queued", "", 23), run("test", "completed", "cancelled", 22), run("test", "completed", "failure", 21)}, "failing", 21, "test"},
+		{"or with nothing said yet", []github.Run{run("test", "queued", "", 23), run("test", "completed", "cancelled", 22)}, "running", 23, "test"},
+		{"failing since the run that failed, with cancelled ones before, between and after",
+			[]github.Run{run("test", "in_progress", "", 26), run("test", "completed", "cancelled", 25), run("test", "completed", "failure", 24),
+				run("test", "completed", "cancelled", 23), run("test", "completed", "failure", 22), run("test", "completed", "cancelled", 21),
+				run("test", "completed", "success", 20)}, "failing", 22, "test"},
+		{"a cancelled run with no newer one counts, whatever another workflow did",
+			[]github.Run{run("lint", "completed", "success", 23), run("test", "completed", "cancelled", 22), run("test", "completed", "cancelled", 21),
+				run("test", "completed", "success", 20)}, "failing", 22, "test"},
 		{"the oldest failure of two workflows", []github.Run{run("a", "completed", "failure", 21), run("b", "completed", "timed_out", 19)}, "failing", 19, "b"},
 	} {
 		ci, ok := CIOf(c.runs, "main")
@@ -49,6 +61,8 @@ func TestLastGreenCommitOfTheMainBranch(t *testing.T) {
 	}
 	runs := []github.Run{
 		run("c3", "test", "in_progress", "", 12),
+		run("cancelled", "test", "completed", "cancelled", 12),
+		run("cancelled", "build", "completed", "success", 12),
 		run("c2", "test", "completed", "failure", 11),
 		run("c2", "build", "completed", "success", 11),
 		run("c1", "test", "completed", "success", 9),
@@ -58,7 +72,7 @@ func TestLastGreenCommitOfTheMainBranch(t *testing.T) {
 	if sha, ended := LastGreen(runs, "main"); sha != "c1" || !ended.Equal(at(10)) {
 		t.Errorf("last green = %s at %v, want c1 at %v", sha, ended, at(10))
 	}
-	if sha, _ := LastGreen(runs[:3], "main"); sha != "" {
+	if sha, _ := LastGreen(runs[:5], "main"); sha != "" {
 		t.Errorf("last green with none green = %q", sha)
 	}
 }
