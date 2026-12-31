@@ -148,7 +148,7 @@ export function MachineOf({ machine, always }: { machine?: string; always?: bool
   );
 }
 
-const many = new Intl.NumberFormat(locale);
+const many = new Intl.NumberFormat(locale, { useGrouping: "always" });
 
 // Lines are those of a change, and tinted where the change itself is what is read.
 export function Lines({ added, taken, tinted }: { added: number; taken: number; tinted?: boolean }) {

@@ -5,12 +5,9 @@ import { pullWork } from "./whole";
 // The history as GET /history answers it. internal/api/history.go says what each field is.
 export interface History {
   // recent are the last two weeks, the oldest first and today the last, and counts the numbers of the filters in them, with
-  // how much is left to do once deployed. waits is what each repository has for its next version, or left to do, and not_out
-  // the latest that did not work out. The days before others come without them.
+  // how much is left to do once deployed where nothing waits for a release. The days before others come without them.
   recent?: HistoryHead[];
   counts?: Record<Exclude<Kind, "merged" | "done">, number> & { after_deploy?: number };
-  waits?: HistoryWait[];
-  not_out?: HistoryRow[];
   days: HistoryDay[];
   next?: string;
   releases?: HistoryRelease[];
@@ -24,16 +21,20 @@ export interface HistoryHead {
   cost_usd?: number;
   // unpriced are the tasks whose cost is not known.
   unpriced?: number;
-}
-
-export interface HistoryWait {
-  repo: string;
-  project: string;
-  after?: string;
-  // since is missing, and left there, when nothing waits and there is only something left to do once deployed.
-  since?: string;
-  n: number;
-  left?: number;
+  // merged are its pull requests that went in, reviews those of others kamar reviewed, versions what was released, the last
+  // first, and things all that happened in it.
+  merged?: number;
+  reports?: number;
+  reviews?: number;
+  versions?: string[];
+  things?: number;
+  worked?: number;
+  additions?: number;
+  deletions?: number;
+  projects?: string[];
+  // about is what an agent wrote the day was about, and top the title of what took the most.
+  about?: string;
+  top?: string;
 }
 
 // HistoryCalendar are the days with something from one to another. first is the day of the first thing in the history.
@@ -42,19 +43,32 @@ export interface HistoryCalendar {
   days: HistoryHead[];
 }
 
+// HistoryDay is a day with its rows. text is what an agent wrote of it, and asks says that the user can ask for it.
 export interface HistoryDay extends HistoryHead {
   rows: HistoryRow[];
+  text?: DayText;
+  asks?: boolean;
+}
+
+// DayText is a day in some sentences, with its works by what they were about: the rows of each topic go by their keys.
+export interface DayText {
+  summary?: string;
+  topics?: { name: string; rows: string[] }[];
+  writing?: boolean;
+  // error is why it could not be written, and why what kept every agent from running, when it was that.
+  error?: string;
+  why?: "plan" | "claude";
 }
 
 export type Kind = "production" | "to_release" | "merged" | "failed" | "report" | "cancelled" | "done";
 
 export interface HistoryRow extends BoardCard {
   key: string;
-  type: "work" | "pull" | "bots" | "page" | "release" | "flaky" | "brain";
+  type: "work" | "pull" | "bots" | "page" | "release" | "review" | "flaky" | "guard" | "brain";
   kind?: Kind;
   at: string;
-  // day is the one it ended in for kamar. It comes only with what waits for a release or goes apart: any other row comes
-  // under its day.
+  // day is the one it ended in for kamar. It comes only with what waits for a release: any other row comes under its day,
+  // which the page gives it.
   day?: string;
   state?: TaskState;
   why?: string;
@@ -73,11 +87,21 @@ export interface HistoryRow extends BoardCard {
   mine?: boolean;
   bot?: boolean;
   pulls?: HistoryRow[];
+  // page is the one it is, or the one a report published.
   page?: string;
   version?: number;
   changes?: number;
+  // guard is the one that went off, outcome what it did and detail what failed.
   guard?: string;
+  outcome?: string;
   detail?: string;
+  // verdict and findings are what the review of a pull request said of it.
+  verdict?: "merge" | "change" | "close";
+  findings?: number;
+  // short is the title an agent gave it as it wrote of its day, and schedule the scheduled task it is of.
+  short?: string;
+  schedule?: string;
+  image?: { url: string };
   undone?: boolean;
   shelves?: ShelfKept[];
   held?: string;
@@ -97,9 +121,9 @@ export interface HistoryRelease {
 export const filters = ["production", "to_release", "failed", "report", "cancelled"] as const;
 type Name = (typeof filters)[number];
 
-// Filter lives in the address, with the day chosen and what is open.
+// Filter lives in the address, with the day chosen and what is open. "all" looks through the days with nothing left out.
 export interface Filter {
-  filter?: Name;
+  filter?: Name | "all";
   q?: string;
   repo?: string;
 }
@@ -109,7 +133,7 @@ const queryOf = (address: string) => new URLSearchParams(address.split("?")[1] ?
 export function filterOf(address: string): Filter {
   const all = queryOf(address);
   const [name, q, repo] = [all.get("filter") as Name, all.get("q"), all.get("repo")];
-  return { ...(filters.includes(name) && { filter: name }), ...(q && { q }), ...(repo && { repo }) };
+  return { ...((filters.includes(name) || all.get("filter") === "all") && { filter: name }), ...(q && { q }), ...(repo && { repo }) };
 }
 
 export const dayOf = (address: string) => queryOf(address).get("day") || "";
@@ -136,8 +160,8 @@ export function historyPath(address: string, project: string, before = "") {
   return "/history" + (all && "?" + all);
 }
 
-// dayPath asks for one day alone, with what the filter leaves of it.
-export const dayPath = (address: string, project: string, day: string) => "/history?" + new URLSearchParams({ ...filterOf(address), ...(project && { project }), day }).toString();
+// dayPath asks for one day alone, whole.
+export const dayPath = (project: string, day: string) => "/history?" + new URLSearchParams({ ...(project && { project }), day }).toString();
 
 export const calendarPath = (from: string, to: string, project: string) => "/history/calendar?" + new URLSearchParams({ from, to, ...(project && { project }) }).toString();
 
@@ -154,11 +178,14 @@ export function releaseOf(id: string) {
 export function idOf(r: HistoryRow): string | undefined {
   if (r.type === "bots") return undefined;
   if (r.type === "work") return r.task;
-  return r.type === "pull" ? pullWork(r.pull!) : r.key;
+  return r.type === "pull" || r.type === "review" ? pullWork(r.pull!) : r.key;
 }
 
 export const aliasOf = (r: HistoryRow) => (r.type === "work" && r.pull ? pullWork(r.pull) : undefined);
 export const isRow = (r: HistoryRow, id: string) => !!id && (idOf(r) === id || aliasOf(r) === id);
+
+// nameOf is what a row goes by: the title an agent gave it, that of its scheduled task or its own.
+export const nameOf = (r: HistoryRow) => r.short || r.schedule || r.title;
 
 const inHistory: TaskState[] = ["done", "failed", "not_done", "needs_human", "cancelled"];
 
@@ -168,5 +195,5 @@ export function withTasks(data: History, ids: string[], to: (id: string) => Task
   const left = <T extends { rows: HistoryRow[]; todo?: unknown[] }>(all: T[]) =>
     all.map((d) => ({ ...d, rows: d.rows.filter((r) => r.type !== "work" || !gone.has(r.task!)) })).filter((d) => d.rows.length || d.todo?.length);
   if (!gone.size) return data;
-  return { ...data, days: left(data.days), not_out: data.not_out?.filter((r) => !gone.has(r.task!)), releases: data.releases && left(data.releases) };
+  return { ...data, days: left(data.days), releases: data.releases && left(data.releases) };
 }

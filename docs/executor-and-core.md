@@ -623,7 +623,7 @@ published have no place of their own there: the history opens each one, and that
 - **What already happened keeps its name, whatever is on.** Where a task came from, in `From`
   (`ui/src/app/WorkParts.tsx`); the runs of its session, in `TaskSession` (`ui/src/components/work/TaskSession.tsx`);
   the releases, the failures a guard ran again and the times the brain was gone through that the history has, in
-  `eventOf` (`ui/src/app/History.tsx`); and what each part cost, in `Cost` (`ui/src/app/Performance.tsx`), where
+  `eventOf` (`ui/src/app/HistoryRows.tsx`); and what each part cost, in `Cost` (`ui/src/app/Performance.tsx`), where
   `costOfWeek` (`internal/api/performance.go`) adds what `learn` and `notes` spent in one part, so that the parts add up
   to the total.
 - **Nothing changes with everything on.** An installation in use updates and has the same agents, notices, answers and
@@ -705,7 +705,7 @@ the module's shows, but for what already happened, as the rule above says. With 
    (`ui/src/strings/prs.ts`) for ever.
    - With the module off, `Shipping.Of` says of every merged pull request that it merged, and no more. So the lines of
      `lineOf` (`ui/src/app/Prs.tsx`) and the cards of `EndedAs` (`ui/src/app/BoardBits.tsx`) say neither that one is in
-     production nor that it is to be released, and `Filters` (`ui/src/app/History.tsx`) offers neither. Nor does a card
+     production nor that it is to be released, and `Filters` (`ui/src/app/HistoryFound.tsx`) offers neither. Nor does a card
      say «Merged, not released» (`ui/src/strings/board.ts`), as it does today of all that merged and is not in
      production, but that it merged.
    - The figures count to the merge and not to production. Whether a piece of work counts is up to

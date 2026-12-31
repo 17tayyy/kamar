@@ -64,7 +64,7 @@ export const item = "flex min-h-10 w-full items-center gap-2.5 border-app-line b
 export const heading = "mt-7 mb-2.25 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold";
 
 // reviewLink goes through what waits, over the list that has it.
-export const reviewLink = "flex h-6 shrink-0 items-center rounded-app-badge px-2 font-medium text-app-fg2 text-app-sm hover:bg-app-hov hover:text-app-fg";
+export const reviewLink = "flex h-6 phone:h-app-touch shrink-0 items-center rounded-app-badge px-2 font-medium text-app-fg2 text-app-sm hover:bg-app-hov hover:text-app-fg";
 
 // headline is the title of what is open beside a page, larger where that takes all of it.
 export const headline = "text-pretty font-semibold text-app-xl wrap-anywhere [[data-wide]_&]:text-app-2xl";

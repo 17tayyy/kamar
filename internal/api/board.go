@@ -860,12 +860,12 @@ func riskOf(p store.Pull) string {
 }
 
 // image is the first image of the evidence of a task, of its latest round that left one.
-func (b boardReads) image(id string, rounds int) *boardImage {
-	if b.Data == "" {
+func (s *Server) image(id string, rounds int) *boardImage {
+	if s.Data == "" {
 		return nil
 	}
 	for n := rounds; n > 0; n-- {
-		for _, f := range factory.KeptEvidence(factory.EvidenceDir(b.Data, id, n)) {
+		for _, f := range factory.KeptEvidence(factory.EvidenceDir(s.Data, id, n)) {
 			if f.Kind == "image" {
 				return &boardImage{Round: n, Name: f.Name, URL: fmt.Sprintf("/api/tasks/%s/evidence/%d/%s", id, n, f.Name)}
 			}

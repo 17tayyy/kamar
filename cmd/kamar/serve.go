@@ -245,7 +245,7 @@ func newServeCmd() *cobra.Command {
 			}
 			w.Exec.OnFinish, apps.OnFinish = settled, settled
 			apps.Revert = wt.Revert
-			apps.Notes = f.ReleaseNotes
+			apps.Notes, apps.DayWriter = f.ReleaseNotes, f.WriteDay
 			guards := &guard.Runner{Store: k.store, Config: cfg.Get, GitHub: guard.GitHub(wt.GitHub), Pause: w.Pause, Say: say,
 				Secrets: k.secretsFor, Linear: commentOnLinear}
 			apps.Tools.Errors = guards
@@ -398,6 +398,7 @@ func newServeCmd() *cobra.Command {
 				apps.DetectMissing(ctx)
 			}()
 			go apps.KeepLogos(ctx, time.Minute)
+			go apps.KeepDays(ctx, time.Minute)
 			alone := make(chan struct{})
 			go func() {
 				defer close(alone)

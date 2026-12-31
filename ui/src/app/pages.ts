@@ -17,7 +17,7 @@ import { BoardPage, BoardTop } from "./Board";
 import { BrainPage, BrainTop } from "./Brain";
 import { BrainHealthPage } from "./BrainHealth";
 import { useBrainBeside } from "./brainView";
-import { HistoryPage, HistoryTop } from "./History";
+import { HistoryHead, HistoryPage, HistoryTop, ofDay } from "./History";
 import { useHistoryBeside } from "./historyView";
 import { InboxPage, InboxTop } from "./Inbox";
 import { firstIn, useInboxBeside } from "./inboxView";
@@ -48,6 +48,8 @@ export interface Whole {
   top?: (data: never, frame: FrameData) => ReactNode;
   // With "words" it takes most of that of a phone, where the chosen project is only its mark.
   phoneTop?: boolean | "words";
+  // phoneHead takes the place of the whole header of a phone, where an address of the page is one inside it.
+  phoneHead?: (data: never, address: string) => ReactNode;
   // moved is where an address of the page opens that it no longer shows itself.
   moved?: (address: string) => string | undefined;
   // left is its address without what only goes with the project of the bar, once another is chosen.
@@ -129,8 +131,9 @@ export const appPages: AppPage[] = [
     whole: {
       path: historyPath,
       show: (data, frame) => createElement(HistoryPage, { data, frame }),
-      top: (data, frame) => createElement(HistoryTop, { data, frame }),
+      top: () => createElement(HistoryTop),
       phoneTop: true,
+      phoneHead: (data, address) => ofDay(address) && createElement(HistoryHead, { data, address }),
       own: (path) => {
         const [, of, id] = /^\/(tasks|pages)\/([^/]+)$/.exec(path) || [];
         return id && createElement(of === "pages" ? PageWhole : OpenTask, { id, key: id });

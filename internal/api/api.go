@@ -132,6 +132,8 @@ type Server struct {
 	OnPlanned func(ctx context.Context, id string)
 	// Notes, when set, writes the notes of a release, as the factory does.
 	Notes func(ctx context.Context, in factory.ReleaseInput) (factory.ReleaseNotes, error)
+	// DayWriter, when set, writes what a day of the history was about, as the factory does.
+	DayWriter func(ctx context.Context, in factory.DayInput) (factory.DayText, error)
 	// Now, when set, is the time, as in tests.
 	Now func() time.Time
 	// ReadyWait, when set, is how long a request for work waits for its task to be readied, instead of answerWait.
@@ -155,6 +157,7 @@ type Server struct {
 	detecting    map[string]bool
 	drawing      map[string]bool
 	writingNotes writing
+	writingDays  writing
 	joining      joins
 	address      string
 	workerWake   map[string]chan struct{}
@@ -303,6 +306,7 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/prs/merged", s.getMergedPrs)
 	paired("GET /api/history", s.getHistory)
 	paired("GET /api/history/calendar", s.getHistoryCalendar)
+	paired("POST /api/history/text", s.askDay)
 	paired("GET /api/auto", s.getAuto)
 	paired("GET /api/performance", s.getPerformance)
 	paired("GET /api/history/to-release", s.getHistoryToRelease)

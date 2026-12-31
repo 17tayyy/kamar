@@ -33,6 +33,7 @@ var unversioned = map[string]string{
 	"pages":         "id title chat task version created_at",
 	"note_words":    "id path origin kind said at state tries next_at why before before_sha lead_sha sha op said_seq seq links replaces ended",
 	"note_names":    "path name seq sha tries",
+	"day_texts":     "day text",
 }
 
 // apart are the tables Version does not look at, written down as they were: whether everything that changes each one

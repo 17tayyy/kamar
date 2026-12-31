@@ -156,7 +156,7 @@ test("the text has the sizes of the scale and three weights, and a phone needs n
     ].map(([all]) => all);
     // The day of a calendar is as large as what is read, since it is pressed.
     expect(
-      own.filter((c) => !(file === "./HistoryRail.tsx" && c === "phone:text-app")),
+      own.filter((c) => !(file === "./HistoryDays.tsx" && c === "phone:text-app")),
       file,
     ).toEqual([]);
   }
@@ -218,7 +218,8 @@ test("the curve of what glides on a canvas is that of the page", async () => {
 test("what is on a page starts where its title does, 20 px from the edge, and 16 px on a phone", () => {
   // A page leaves 8 px and a row 12, so that the gray under it goes out of its text.
   expect(files["./NewShell.tsx"]).toContain("h-app-top shrink-0 items-center gap-2 border-app-line border-b ps-5 pe-3");
-  expect(files["./History.tsx"]).toContain("overflow-y-auto px-2 pb-10 text-app phone:px-1");
+  expect(files["./History.tsx"]).toContain("overflow-y-auto px-2 pb-10 text-app phone:pb-6");
+  expect(files["./HistoryRows.tsx"]).toMatch(/const line = cn\("[^"]*\bphone:px-2\b/);
   for (const name of ["BoardRow", "HistoryRows"]) expect(files[`./${name}.tsx`], name).toMatch(/\bgap-2\.5 (?:rounded-app-row )?px-3\b/);
 });
 
@@ -235,20 +236,22 @@ test("beside something open, a row of the history gives its room to its title", 
   expect(facts.match(/cn\(column, "[^"]*"\)/g)?.every((c) => /@max-\[\d+px\]:hidden/.test(c))).toBe(true);
 });
 
-test("at 1440 px, with the days beside, a row of the history has its lines and its cost", () => {
+test("at 1440 px, with the days beside, a row of the history has its lines and what it took, with its cost", () => {
   // 1440 less the bar, the edges of the page, the days and the sides of the list.
-  const list = 1440 - 248 - 9 - 312 - 16;
+  const list = 1440 - 248 - 9 - 304 - 16;
+  expect(files["./HistoryDays.tsx"]).toContain("not-phone:w-76");
   const rows = files["./HistoryRows.tsx"];
   const facts = rows.slice(rows.indexOf("function Facts("), rows.indexOf("function Meta("));
-  for (const what of ["<Lines ", "usd(r.cost_usd)"]) {
+  for (const what of ["<Lines ", "data-cost="]) {
     const column = facts.slice(0, facts.indexOf(what)).split("cn(column,").at(-1)!;
     expect(Number(column.match(/@max-\[(\d+)px\]:hidden/)![1]), what).toBeLessThan(list);
   }
 });
 
-test("on a phone, what a work is gone through by and the last days are as high as a finger needs", () => {
+test("on a phone, what a work is gone through by and the days of the month are as high as a finger needs", () => {
   expect(files["./WorkPanel.tsx"]).toMatch(/"group flex [^"]*phone:h-app-touch"[^>]*data-work-tab/s);
-  expect(files["./HistoryRail.tsx"]).toMatch(/tall \? "h-9\.5 [^"]*phone:h-app-touch"/);
+  expect(files["./HistoryDays.tsx"]).toMatch(/"relative grid h-7\.5 [^"]*phone:h-app-touch /);
+  expect(files["./HistoryDays.tsx"]).toMatch(/"flex h-9 [^"]*phone:h-app-touch [^"]*", entry\)\} data-place/);
 });
 
 test("on a phone, the headings of the sections are as large as the rows under them", () => {

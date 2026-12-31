@@ -201,6 +201,14 @@ passes its pull requests or its days without deploying, and as soon as a pull re
 into main; each of those once until the next release. `release.notify: false` turns it off for a repository,
 and `what_happened` carries the same in `next_releases`.
 
+## The history
+
+The history is a diary: each day says what it was about, which projects it was of and how many pull requests,
+reports, reviews and failures it had. Open one to see all that ended in it, by topic. When you come back after
+some hours, "While you were away" says what ended meanwhile, with what waits for you first. An agent writes the
+summary of yesterday, which is one run of Claude a day on your plan, once the plan lets agents start and kamar is not
+paused. That of any other day is written when you ask for it.
+
 ## From Claude Code
 
 Kamar's plugin for Claude Code (`kamar plugin install`) gives every session the same: what is going on, the

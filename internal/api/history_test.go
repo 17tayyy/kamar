@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -169,7 +170,9 @@ func TestTheHistoryTellsHowEachThingEndedAndInWhichFilterItIs(t *testing.T) {
 	k.closed("acme/docs", 32, "", "ann", "main", next())
 	k.closed("acme/api", 33, "", "ann", "", next())
 	k.closed("acme/gone", 34, "", "ann", "main", next())
-	k.page("page0001", "00000014", "", 3, next())
+	k.page("page0001", "", "c1", 3, next())
+	// That of a report goes with it.
+	k.page("page0002", "00000014", "", 1, next())
 	// Those released went in before the ones that wait.
 	merged("00000001", "acme/api", 1, "main", store.Done)
 	merged("00000007", "acme/shop", 7, "live", store.Done)
@@ -476,11 +479,11 @@ func TestADayWithNothingIsOnlyInTheLastTwoWeeks(t *testing.T) {
 	if len(v.Days) != 2 || v.Days[1].Day != "2026-12-20" {
 		t.Errorf("the days are %+v", v.Days)
 	}
-	if len(v.Recent) != historyRecent || v.Recent[0].Day != "2026-12-09" || v.Recent[12] != (historyHead{Day: "2026-12-21"}) || v.Recent[13].Works != 1 {
+	if len(v.Recent) != historyRecent || v.Recent[0].Day != "2026-12-09" || !reflect.DeepEqual(v.Recent[12], historyHead{Day: "2026-12-21"}) || v.Recent[13].Works != 1 {
 		t.Errorf("the last two weeks are %+v", v.Recent)
 	}
 	one := k.history("?day=2026-12-21")
-	if len(one.Days) != 1 || one.Days[0].historyHead != (historyHead{Day: "2026-12-21"}) || one.Days[0].Rows == nil || len(one.Days[0].Rows) != 0 {
+	if len(one.Days) != 1 || !reflect.DeepEqual(one.Days[0].historyHead, historyHead{Day: "2026-12-21"}) || one.Days[0].Rows == nil || len(one.Days[0].Rows) != 0 {
 		t.Errorf("the day with nothing = %+v", one.Days)
 	}
 }
@@ -517,6 +520,7 @@ func (k *kit) busyDay() historyHead {
 		k.t.Fatal(err)
 	}
 	k.closed("acme/api", 1, alone, "kamar", "main", at)
+	k.exec(`UPDATE tasks SET worked = 120 WHERE id = ?`, alone)
 	finish(store.Failed, 0.25)
 	finish(store.Done, 0)
 	finish(store.Cancelled, 8)
@@ -527,11 +531,14 @@ func (k *kit) busyDay() historyHead {
 	k.page("page0001", "00000004", "", 1, at)
 	k.release("acme/api", "v1", at)
 	cost := 1.75
-	return historyHead{Day: "2026-12-21", Works: 5, Alone: 1, Failed: 1, Cost: &cost}
+	return historyHead{Day: "2026-12-21", Works: 5, Alone: 1, Failed: 1, Cost: &cost, Merged: 2, Reports: 1, Versions: []string{"v1"}, Things: 7, Worked: 300,
+		Additions: 100, Deletions: 14, Projects: []string{"api", "web"}, Top: "Costs 1.5"}
 }
 
 func sameHead(a, b historyHead) bool {
-	return a.Day == b.Day && a.Works == b.Works && a.Alone == b.Alone && a.Failed == b.Failed && (a.Cost == nil) == (b.Cost == nil) && (a.Cost == nil || *a.Cost == *b.Cost)
+	// Which of them have no cost is of another test.
+	a.Unpriced, b.Unpriced = 0, 0
+	return reflect.DeepEqual(a, b)
 }
 
 func TestTheHeaderOfADayCountsItsWorksWhateverFilterIsOn(t *testing.T) {
@@ -558,7 +565,7 @@ func TestTheHeaderOfADayCountsItsWorksWhateverFilterIsOn(t *testing.T) {
 		if r.Cost != nil {
 			costs[r.Title] = fmt.Sprint(*r.Cost)
 		}
-		if r.Title == "Costs 1.5" && (!r.Alone || r.Rounds != 2 || r.Additions != 31 || r.Deletions != 4 || r.Worked != 90 || r.Machine != "desk" || r.Pull != "acme/api#1" || r.Project != "api" || r.Repo != "acme/api") {
+		if r.Title == "Costs 1.5" && (!r.Alone || r.Rounds != 2 || r.Additions != 31 || r.Deletions != 4 || r.Worked != 120 || r.Machine != "desk" || r.Pull != "acme/api#1" || r.Project != "api" || r.Repo != "acme/api") {
 			t.Errorf("the row of a task says %+v", r)
 		}
 	}
@@ -866,9 +873,9 @@ func TestTheHistoryTellsWhatHappenedThatIsNoWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i, outcome := range []string{store.GuardFlaky, "told"} {
+	for i, outcome := range []string{store.GuardFlaky, store.GuardTold, store.GuardAdded, store.GuardWaiting} {
 		k.exec(`INSERT INTO guard_runs (guard, at, repo, key, outcome, subject, detail, url) VALUES (?, ?, 'acme/api', ?, ?, 'CI', 'TestPager', 'u')`,
-			g.ID, at.Add(-time.Minute).Format(time.RFC3339), fmt.Sprint(i), outcome)
+			g.ID, at.Add(-time.Minute-time.Duration(i)*time.Second).Format(time.RFC3339), fmt.Sprint(i), outcome)
 	}
 	runs, _ := json.Marshal(map[string]any{"runs": []strange.LibrarianRun{
 		{At: at.Add(-2 * time.Minute), Shelves: []strange.ShelfKept{{Shelf: "projects/api", Keys: []string{"a.md", "b.md"}, Described: []string{"a.md"}}, {Shelf: "me", Topics: 3}}},
@@ -885,18 +892,19 @@ func TestTheHistoryTellsWhatHappenedThatIsNoWork(t *testing.T) {
 	for _, r := range v.Days[0].Rows {
 		got = append(got, fmt.Sprintf("%s %q %s %d v%d %s", r.Type, r.Title, r.Project, r.Changes, r.Version, r.Guard+r.Detail))
 	}
-	want := []string{`release "v2" api 3 v0 `, `flaky "CI" api 0 v0 The CITestPager`, `brain ""  2 v0 `, `page "The page" api 0 v4 `, `page "The page"  0 v1 `}
+	// What joined another, or waits for its turn, is told by that one.
+	want := []string{`release "v2" api 3 v0 `, `flaky "CI" api 0 v0 The CITestPager`, `guard "CI" api 0 v0 The CITestPager`, `brain ""  2 v0 `, `page "The page" api 0 v4 `, `page "The page"  0 v1 `}
 	if !slices.Equal(got, want) {
 		t.Errorf("what happened is\n%s\nnot\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	if v.Days[0].Works != 0 || v.Counts.Report != 2 {
 		t.Errorf("it counts as %d works, and %d reports", v.Days[0].Works, v.Counts.Report)
 	}
-	if b := v.Days[0].Rows[2]; len(b.Shelves) != 2 || b.Shelves[0].Shelf != "projects/api" {
+	if b := v.Days[0].Rows[3]; len(b.Shelves) != 2 || b.Shelves[0].Shelf != "projects/api" {
 		t.Errorf("going through the brain says it did %+v", b.Shelves)
 	}
 	// With a project, neither the brain nor what has none.
-	if got, want := keysOf(k.history("?project=api").Days), "release:acme/api@v2= guard:1= page:page0001=report"; got != want {
+	if got, want := keysOf(k.history("?project=api").Days), "release:acme/api@v2= guard:1= guard:2= page:page0001=report"; got != want {
 		t.Errorf("a project has %s, not %s", got, want)
 	}
 }
@@ -1145,17 +1153,12 @@ func TestWhatDidNotWorkOutSaysWhenItWasDoneAgain(t *testing.T) {
 	k.ended("00000005", store.Done, day(9), map[string]any{"text": "The menu"})
 	k.ended("00000006", store.Failed, day(8), map[string]any{"text": "The menu"})
 	again := func() map[string]string {
-		v, out := k.history(""), map[string]string{}
-		for _, r := range v.NotOut {
-			out[r.Task] = ""
-			if r.Again != nil {
-				out[r.Task] = r.Again.Format(time.DateOnly)
-			}
-		}
-		for _, d := range v.Days {
+		out := map[string]string{}
+		for _, d := range k.history("?filter=failed").Days {
 			for _, r := range d.Rows {
-				if (r.Again != nil) != (out[r.Task] != "") {
-					t.Errorf("the row of %s says %v, and apart %q", r.Task, r.Again, out[r.Task])
+				out[r.Task] = ""
+				if r.Again != nil {
+					out[r.Task] = r.Again.Format(time.DateOnly)
 				}
 			}
 		}
@@ -1208,44 +1211,6 @@ func TestOnlyTheSameWorkThatWentInLaterIsDoneAgain(t *testing.T) {
 	}
 	if want := map[string]string{"00000009": "2026-12-16", "00000011": "2026-12-17"}; !maps.Equal(got, want) {
 		t.Errorf("done again: %v, not %v", got, want)
-	}
-}
-
-func TestTheHistorySaysApartTheLatestThatDidNotWorkOut(t *testing.T) {
-	k := setupHistory(t)
-	for i := range historyNotOut + 1 {
-		k.ended(fmt.Sprintf("0000000%d", i+1), store.Failed, historyNow.AddDate(0, 0, -i), nil)
-	}
-	k.ended("00000009", store.Failed, historyNow.AddDate(0, 0, -historyRecent), nil)
-	v := k.history("?filter=production")
-	var got []string
-	for _, r := range v.NotOut {
-		got = append(got, r.Task)
-	}
-	if want := []string{"00000001", "00000002", "00000003", "00000004", "00000005"}; !slices.Equal(got, want) || v.Counts.Failed != historyNotOut+1 {
-		t.Errorf("of %d, %v go apart, not %v", v.Counts.Failed, got, want)
-	}
-	if v := k.history("?project=web"); len(v.NotOut) > 0 {
-		t.Errorf("another project has %+v", v.NotOut)
-	}
-}
-
-func TestTheHistorySaysHowMuchWaitsForAReleaseInEachRepository(t *testing.T) {
-	k := setupHistory(t)
-	k.release("acme/api", "v1", historyNow.AddDate(0, 0, -20))
-	k.release("acme/api", "v2", historyNow.AddDate(0, 0, -9))
-	k.closed("acme/api", 3, "", "ann", "main", historyNow.AddDate(0, 0, -2))
-	k.closed("acme/api", 4, "", "ann", "main", historyNow.AddDate(0, 0, -1))
-	k.closed("acme/web", 5, "", "ann", "main", historyNow)
-	v := k.history("")
-	if len(v.Waits) != 1 {
-		t.Fatalf("what waits is %+v", v.Waits)
-	}
-	if w := v.Waits[0]; w.Repo != "acme/api" || w.Project != "api" || w.After != "v2" || w.N != 2 || !w.Since.Equal(historyNow.AddDate(0, 0, -2)) {
-		t.Errorf("what waits is %+v", w)
-	}
-	if v := k.history("?project=web"); len(v.Waits) > 0 {
-		t.Errorf("another project has %+v waiting", v.Waits)
 	}
 }
 

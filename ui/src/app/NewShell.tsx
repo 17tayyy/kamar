@@ -671,6 +671,7 @@ function Shell({ pages = appPages, away }: ShellProps) {
   // What is shown is old when kamar answers with an error, and not only when it does not answer.
   const failed = loaded.error || (asked.data !== undefined && asked.error);
   const top = asked.data !== undefined && whole?.top?.(asked.data as never, frame);
+  const head = phone && asked.data !== undefined && whole?.phoneHead?.(asked.data as never, address);
   const parts: Parts = {
     frame,
     waiting,
@@ -689,13 +690,14 @@ function Shell({ pages = appPages, away }: ShellProps) {
   };
   return (
     <div className={cn("flex h-full overflow-hidden text-app text-app-fg", phone ? "flex-col bg-app-bg" : "bg-app-side")} data-frame="new">
-      {phone ? (
-        <PhoneTop {...parts} tight={whole?.phoneTop === "words"}>
-          {whole?.phoneTop && top}
-        </PhoneTop>
-      ) : (
-        <Bar {...parts} />
-      )}
+      {head ||
+        (phone ? (
+          <PhoneTop {...parts} tight={whole?.phoneTop === "words"}>
+            {whole?.phoneTop && top}
+          </PhoneTop>
+        ) : (
+          <Bar {...parts} />
+        ))}
       <main
         className={cn("app-main flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-app-bg text-app", !phone && "my-2 me-2 rounded-app-main border border-app-line shadow-app")}
       >

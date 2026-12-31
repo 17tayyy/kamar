@@ -161,7 +161,7 @@ export function Card({ placed, setting, drag }: { placed: Placed; setting: Setti
 }
 
 // CardTop is what a card is known by, over its title, and at its end how it stands or how much it matters.
-function CardTop({ placed, doing }: { placed: Placed; doing?: string }) {
+export function CardTop({ placed, doing }: { placed: Placed; doing?: string }) {
   const { card, column } = placed;
   const issue = column === "ideas" ? undefined : card.issue;
   const pull = pullOf(placed);
@@ -214,7 +214,7 @@ const Dot = () => (
 const facts = "mt-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-app-mut text-app-sm empty:hidden";
 
 // CardFacts are what else there is to know of a card: how far a work is, what it took, and what an issue goes after.
-function CardFacts({ placed }: { placed: Placed }) {
+export function CardFacts({ placed }: { placed: Placed }) {
   switch (placed.column) {
     case "ideas":
       return (

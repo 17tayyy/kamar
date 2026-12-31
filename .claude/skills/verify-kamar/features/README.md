@@ -86,8 +86,8 @@ labeled bullets pairing each action with its exact command and what proves it) a
   one button to merge, the conversation, and the filter over all kamar keeps.
 - [The reviews of other people's pull requests](./pull-reviews.md): a person chosen in a project, whose open pull requests
   kamar reviews on the server or the worker, when each waits or cannot be, asked by hand, and what `get_pull` says of it.
-- [The history](./history.md): what ended since the user was last there and the days before, by project, its calendar, its filters, what each
-  row opens, what waits for a release with what is left to do, and the old addresses that lead there.
+- [The history](./history.md): the days and one of them whole, what ended while the user was away, the summary an agent writes of each day, the
+  month, the filters, what each row opens, what waits for a release with what is left to do, and the old addresses that lead there.
 - [What is automatic](./auto.md): the week ahead, the scheduled tasks and the guards with how their
   last times went, one done now and its work opened, each changed where it is read, a new one of each made or left
   halfway, a stopped guard tried again, and the old addresses that lead there.
