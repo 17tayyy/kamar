@@ -17,6 +17,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
@@ -1255,9 +1256,7 @@ case $p in
 esac
 echo '{"type":"result","subtype":"success","is_error":false,"session_id":"a","num_turns":1,'"$said"'}'
 `, told, n)
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, script)
 	f := w.watcher.Factory
 	f.Runner, f.Review, f.Identity = agent.Runner{Binary: bin}, true, repo.Identity{Name: "Ada", Email: "ada@example.com"}
 	return f, told

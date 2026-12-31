@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/remote"
 )
 
@@ -29,7 +30,7 @@ func TestTheWorkerShowsEachSystemNotificationOnce(t *testing.T) {
 	dir := t.TempDir()
 	logf := filepath.Join(dir, "shown")
 	bin := filepath.Join(dir, "notifier")
-	os.WriteFile(bin, []byte("#!/bin/sh\nprintf '%s|%s\\n' \"$1\" \"$2\" >> "+logf+"\n"), 0o755)
+	exetest.Write(t, bin, "#!/bin/sh\nprintf '%s|%s\\n' \"$1\" \"$2\" >> "+logf+"\n")
 	t.Setenv("KAMAR_NOTIFIER", bin)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -53,7 +54,7 @@ func TestTheWorkerUsesTheNotifierOfSettings(t *testing.T) {
 	dir := t.TempDir()
 	logf := filepath.Join(dir, "shown")
 	bin := filepath.Join(dir, "notifier")
-	os.WriteFile(bin, []byte("#!/bin/sh\nprintf '%s|%s|%s\\n' \"$1\" \"$2\" \"$3\" >> "+logf+"\n"), 0o755)
+	exetest.Write(t, bin, "#!/bin/sh\nprintf '%s|%s|%s\\n' \"$1\" \"$2\" \"$3\" >> "+logf+"\n")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "data: {\"type\":\"desktop\",\"data\":{\"title\":\"Task done · api\",\"body\":\"Fix\",\"key\":\"task:2\",\"command\":%q}}\n\n", bin+" --quiet")
 		w.(http.Flusher).Flush()

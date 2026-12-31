@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/17tayyy/kamar/internal/exetest"
 )
 
 // The lines are those of a real Claude Code whose agent left a subagent in the background, cut to what kamar reads.
@@ -91,9 +92,7 @@ func TestARunCutWhileItWaitsIsNotDone(t *testing.T) {
 func TestARunThatWaitsStillListens(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "claude")
 	script := "#!/bin/sh\nread -r first; " + turn + launched + pending + `read -r said || exit 3; ` + ended + turn + finished + "cat >/dev/null\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, script)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	told := false

@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/17tayyy/kamar/internal/api"
+	"github.com/17tayyy/kamar/internal/exetest"
 )
 
 // doctorWorld is a computer where every check of kamar doctor passes: programs that answer as the real ones do on
@@ -62,9 +63,7 @@ esac`)
 
 func (w *doctorWorld) program(t *testing.T, name, body string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(w.bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, filepath.Join(w.bin, name), "#!/bin/sh\n"+body+"\n")
 }
 
 func (w *doctorWorld) token(t *testing.T, token string, perm os.FileMode) {

@@ -3,7 +3,6 @@ package factory
 import (
 	"bytes"
 	"context"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/gates"
 )
 
@@ -68,9 +68,7 @@ done
 case " $* " in *" --json-schema "*) ;; *) mkdir -p "$CLAUDE_CONFIG_DIR/projects/p" && echo "{}" >> "$CLAUDE_CONFIG_DIR/projects/p/impl-1.jsonl" ;; esac
 exit $code
 `
-	if err := os.WriteFile(fk.bin, []byte(wrapper), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, fk.bin, wrapper)
 	moved := false
 	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: source(t), Text: "Add work.txt",
 		OnEvent: func(e agent.Event) {

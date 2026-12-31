@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/17tayyy/kamar/internal/exetest"
 )
 
 const stream = `{"type":"system","subtype":"init","session_id":"s-1","tools":["Read"]}
@@ -31,9 +33,7 @@ func fakeClaude(t *testing.T, body string) (bin, dir string) {
 		"cat > \"" + dir + "/stdin\"\n" +
 		"env > \"" + dir + "/env\"\n" +
 		"pwd > \"" + dir + "/pwd\"\n" + body + "\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, script)
 	if err := os.WriteFile(filepath.Join(dir, "stream"), []byte(stream), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -280,9 +280,7 @@ read -r second
 printf '%s\n%s\n' "$first" "$second" > "` + dir + `/stdin"
 echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s-1","num_turns":1}'
 `
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, script)
 	var log bytes.Buffer
 	asked := 0
 	inbox := func() []string {

@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/network"
@@ -129,9 +129,7 @@ func TestATaskTheNetworkKeepsFromPublishingSaysHowManyTimesItTried(t *testing.T)
 
 func TestATaskWhosePushIsRejectedIsNotPushedAgain(t *testing.T) {
 	g, p := newFakeGitHub(t)
-	if err := os.WriteFile(filepath.Join(g.bare, "hooks", "pre-receive"), []byte("#!/bin/sh\necho 'the branch is protected' >&2\nexit 1\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, filepath.Join(g.bare, "hooks", "pre-receive"), "#!/bin/sh\necho 'the branch is protected' >&2\nexit 1\n")
 	got, r, err := publishing(t, p)
 	if err == nil || got.State != store.NeedsHuman || got.PRURL != "" || g.pushes != 1 || g.opens != 0 || !r.NeedsHuman || r.Why != got.Error ||
 		!strings.HasPrefix(got.Error, "publishing: pushing kamar/"+got.ID+": git push to https://github.com/acme/api.git: exit status 1: ") ||

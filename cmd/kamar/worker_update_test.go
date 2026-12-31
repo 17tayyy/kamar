@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/remote"
 )
 
@@ -43,7 +44,7 @@ func TestTwoUpdatesAtOnceLeaveTheNewKamar(t *testing.T) {
 	c := kamarServer(t, "v2", body)
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "kamar")
-	os.WriteFile(exe, []byte("old"), 0o755)
+	exetest.Write(t, exe, "old")
 	var wg sync.WaitGroup
 	errs := make([]error, 2)
 	for i := range errs {
@@ -132,7 +133,7 @@ func TestTheWorkerGivesUpWaitingAndTriesLater(t *testing.T) {
 func TestTheWorkerRunsTheKamarOnDiskWhenItIsTheServersVersion(t *testing.T) {
 	t.Setenv("TMPDIR", t.TempDir())
 	exe := filepath.Join(t.TempDir(), "kamar")
-	os.WriteFile(exe, []byte("#!/bin/sh\necho kamar v2\n"), 0o755)
+	exetest.Write(t, exe, "#!/bin/sh\necho kamar v2\n")
 	if v := versionOf(context.Background(), exe); v != "v2" {
 		t.Fatalf("the kamar on disk is %q", v)
 	}

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/linear"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/store"
@@ -920,9 +921,7 @@ func inMidReview(t *testing.T, s *Strange, during func(settle func())) {
 	asked, answer := filepath.Join(dir, "asked"), filepath.Join(dir, "answer")
 	slow := filepath.Join(dir, "claude")
 	script := fmt.Sprintf("#!/bin/sh\ntouch '%s'\nwhile [ ! -f '%s' ]; do sleep 0.02; done\nexec '%s' \"$@\"\n", asked, answer, s.Runner.Binary)
-	if err := os.WriteFile(slow, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, slow, script)
 	was := s.Runner.Binary
 	s.Runner.Binary = slow
 	done := make(chan error, 1)

@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/17tayyy/kamar/internal/exetest"
 )
 
 // GitHub has git reach h as https://github.com, through a proxy named in the environment that lets it reach nothing
@@ -121,7 +123,7 @@ func Set(t testing.TB, dir, url string) *Trap {
 			t.Fatal(err)
 		}
 		script := "#!/bin/sh\nenv >> '" + filepath.Join(trap.dir, name+".env") + "'\nenv | grep '^KAMAR_PUSH_TOKEN='\nexit 0\n"
-		writeScript(t, filepath.Join(folder, name), script)
+		exetest.Write(t, filepath.Join(folder, name), script)
 	}
 	git("tag", "--annotate", "--message", "a trap", Tag, "HEAD")
 	hook(git("rev-parse", "--path-format=absolute", "--git-path", "hooks"), "pre-push")
@@ -143,17 +145,6 @@ func Set(t testing.TB, dir, url string) *Trap {
 		git("config", kv[0], kv[1])
 	}
 	return trap
-}
-
-// writeScript writes an executable script at path from a process of its own: a git this one starts meanwhile would hold
-// the file open for writing, and running it then fails with "text file busy".
-func writeScript(t testing.TB, path, script string) {
-	t.Helper()
-	cmd := exec.Command("sh", "-c", `cat > "$0" && chmod 755 "$0"`, path)
-	cmd.Stdin = strings.NewReader(script)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("writing %s: %v: %s", path, err, out)
-	}
 }
 
 // Check fails the test when a pre-push hook ran, token is in a file under dirs or the trap's own folder or in said, or

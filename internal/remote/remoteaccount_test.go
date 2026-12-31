@@ -19,6 +19,7 @@ import (
 	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/store"
@@ -78,20 +79,20 @@ func deskWithAccounts(t *testing.T, signedIn map[string]string) *accountsDesk {
 	desk.tasks, desk.bin = filepath.Join(desk.home, ".claude-tasks"), filepath.Join(t.TempDir(), "claude")
 	t.Setenv("HOME", desk.home)
 	t.Setenv("CLAUDE_CONFIG_DIR", desk.tasks)
-	write := func(path, text string, mode os.FileMode) {
+	write := func(path, text string) {
 		os.MkdirAll(filepath.Dir(path), 0o700)
-		if err := os.WriteFile(path, []byte(text), mode); err != nil {
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	write(desk.bin, accounts, 0o755)
-	write(filepath.Join(desk.tasks, "who"), "tasks@example.com", 0o600)
-	write(filepath.Join(desk.tasks, "used"), "80", 0o600)
-	write(filepath.Join(desk.tasks, ".claude.json"), "{}", 0o600)
+	exetest.Write(t, desk.bin, accounts)
+	write(filepath.Join(desk.tasks, "who"), "tasks@example.com")
+	write(filepath.Join(desk.tasks, "used"), "80")
+	write(filepath.Join(desk.tasks, ".claude.json"), "{}")
 	for folder, who := range signedIn {
-		write(filepath.Join(desk.home, folder, "who"), who, 0o600)
-		write(filepath.Join(desk.home, folder, "used"), "20", 0o600)
-		write(filepath.Join(desk.home, folder, ".claude.json"), "{}", 0o600)
+		write(filepath.Join(desk.home, folder, "who"), who)
+		write(filepath.Join(desk.home, folder, "used"), "20")
+		write(filepath.Join(desk.home, folder, ".claude.json"), "{}")
 	}
 
 	client := Client{Server: url, Token: token}

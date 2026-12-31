@@ -17,6 +17,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/disk"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/repo"
@@ -175,9 +176,7 @@ func runTaskOn(t *testing.T, set func(*factory.Task)) (string, factory.Report) {
 	}
 	state := t.TempDir()
 	bin := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(bin, []byte(strings.ReplaceAll(hookAgent, "{{state}}", state)), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, strings.ReplaceAll(hookAgent, "{{state}}", state))
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

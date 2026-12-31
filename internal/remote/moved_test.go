@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/store"
@@ -27,13 +28,13 @@ func threeComputers(t *testing.T) (st *store.Store, tools *mcp.Server, src strin
 	git(t, src, "commit", "--quiet", "--allow-empty", "-m", "init")
 	freed := t.TempDir()
 	bin := filepath.Join(t.TempDir(), "claude")
-	os.WriteFile(bin, []byte(`#!/bin/sh
+	exetest.Write(t, bin, `#!/bin/sh
 case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > /dev/null ;; *) cat > /dev/null ;; esac
 echo '{"type":"system","subtype":"init","session_id":"s-'$$'"}'
 while [ ! -e "`+freed+`/$(basename "$PWD")" ]; do sleep 0.05; done
 echo "$$" >> work.txt
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Did it.","session_id":"s-'$$'","num_turns":1}'
-`), 0o755)
+`)
 	data = map[string]string{"desk": t.TempDir(), "laptop": t.TempDir(), "shelf": t.TempDir()}
 	tokens := map[string]string{"desk": token}
 	for _, name := range []string{"laptop", "shelf"} {

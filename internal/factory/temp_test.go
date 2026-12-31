@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/gates"
 )
 
@@ -31,9 +32,7 @@ func TestAllThatATaskRunsHasItsTemporaryFolderWhichGoesAsItStops(t *testing.T) {
 		t.Fatal(err)
 	}
 	double := strings.Replace(string(real), "#!/bin/sh\n", "#!/bin/sh\n"+useTemp(seen, "agent")+"\n", 1)
-	if err := os.WriteFile(fk.bin, []byte(double), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, fk.bin, double)
 	f := fk.factory(t, true)
 	task := Task{Source: src, Text: "Add work.txt", Verify: "Run the app", Setup: useTemp(seen, "setup"),
 		Gates: []gates.Gate{{Name: "temp", Command: useTemp(seen, "gate") + ` && test -f "$TMPDIR/setup" && test -f "$TMPDIR/agent"`}}}

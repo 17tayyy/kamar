@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/17tayyy/kamar/internal/exetest"
 )
 
 // installed puts a new version in place that runs body, a script of sh, and is the watcher of its first start: the
@@ -19,9 +21,7 @@ func installed(t *testing.T, body string) (*rig, *Updater) {
 	t.Helper()
 	r := newRig(t)
 	r.install()
-	if err := os.WriteFile(r.exe, []byte(body), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, r.exe, body)
 	u := r.updater(oldSHA[:7])
 	if got := u.Previous(); got != r.exe+".prev" {
 		t.Fatalf("the first start of a new version is watched by %q, want %q", got, r.exe+".prev")
@@ -75,9 +75,7 @@ func served(t *testing.T, r *rig, rest string) {
 		t.Fatal(err)
 	}
 	body := fmt.Sprintf("#!/bin/sh\necho \"$@\" > %s/args\ncp %s %s\n%s\n", other, statePath(other), statePath(r.data), rest)
-	if err := os.WriteFile(r.exe, []byte(body), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, r.exe, body)
 	t.Cleanup(func() {
 		if b, _ := os.ReadFile(filepath.Join(other, "args")); strings.TrimSpace(string(b)) != "serve --agents 2" {
 			t.Errorf("it ran with %q", b)
@@ -152,7 +150,7 @@ func TestAKamarDeployedDuringTheFirstStartStays(t *testing.T) {
 	r, u := installed(t, ready(file))
 	if _, next := watchUntil(t, u, file, func() {
 		os.Remove(r.exe)
-		os.WriteFile(r.exe, script("deployed"), 0o755)
+		exetest.Write(t, r.exe, script("deployed"))
 	}); next {
 		t.Error("the watcher runs another kamar though it was told to stop")
 	}
@@ -230,9 +228,7 @@ func TestTakingBackLeavesAKamarDeployedMeanwhile(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Beside the one installed and then in its place, so that it is another file for sure.
-	if err := os.WriteFile(r.exe+".deploy", script("deployed"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, r.exe+".deploy", script("deployed"))
 	if err := os.Rename(r.exe+".deploy", r.exe); err != nil {
 		t.Fatal(err)
 	}
@@ -346,9 +342,7 @@ func TestAKamarDeployedWhileTheNewOneIsSetAsideStays(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, closing := setAside(t)
-			if err := os.WriteFile(r.exe+".deploy", script(c.version), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			exetest.Write(t, r.exe+".deploy", script(c.version))
 			if err := os.Rename(r.exe+".deploy", r.exe); err != nil {
 				t.Fatal(err)
 			}
@@ -356,9 +350,7 @@ func TestAKamarDeployedWhileTheNewOneIsSetAsideStays(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(filepath.Join(r.data, "dist", "kamar-darwin-arm64"), []byte("darwin deployed"), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			exetest.Write(t, filepath.Join(r.data, "dist", "kamar-darwin-arm64"), "darwin deployed")
 			c.then(t, r, closing)
 			if now, err := os.Stat(r.exe); err != nil || !os.SameFile(deployed, now) {
 				t.Errorf("the program in place is kamar %q (%v), not the one deployed", r.exeSays(), err)

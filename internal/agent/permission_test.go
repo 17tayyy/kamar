@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/17tayyy/kamar/internal/exetest"
 )
 
 // skillsTree is a worktree with a skill, Claude Code's settings and a link out of .claude/skills, and a folder out
@@ -326,9 +328,7 @@ read -r two
 printf '%s\n%s\n' "$one" "$two" > "` + state + `/answers"
 echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s-1","num_turns":1}'
 `
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, script)
 	var log strings.Builder
 	res, err := Runner{Binary: bin}.Run(context.Background(), Spec{Dir: dir, Prompt: "Fix the skill.", Tools: []string{"Edit"},
 		Allowed: []string{"Edit"}, Writable: []string{".claude/skills"}, Log: &log})
@@ -708,9 +708,7 @@ func TestTheDependencyCachesStayReadable(t *testing.T) {
 	shim := func(says string) {
 		t.Helper()
 		script := "#!/bin/sh\n[ \"$1 $2\" = \"env GOROOT\" ] && echo '" + says + "'\n"
-		if err := os.WriteFile(filepath.Join(bin, "manager"), []byte(script), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		exetest.Write(t, filepath.Join(bin, "manager"), script)
 	}
 	if err := os.Symlink(filepath.Join(bin, "manager"), filepath.Join(bin, "go")); err != nil {
 		t.Fatal(err)
@@ -728,9 +726,7 @@ func TestTheDependencyCachesStayReadable(t *testing.T) {
 	// It answers only when it may not fetch another toolchain, as go would otherwise for a go.mod that asks for one.
 	script := "#!/bin/sh\n[ \"$1 $2\" = \"env GOROOT\" ] && [ \"$GOTOOLCHAIN\" = local ] || exit 1\n" +
 		"if [ -f .go-version ]; then echo '" + pinned + "'; else echo '" + installed + "'; fi\n"
-	if err := os.WriteFile(filepath.Join(bin, "manager"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, filepath.Join(bin, "manager"), script)
 	if err := os.WriteFile(filepath.Join(work, ".go-version"), []byte("1.26\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

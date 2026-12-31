@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/exetest"
 )
 
 func TestAnAgentDrawsLogosWithNoToolsNorTheRepository(t *testing.T) {
@@ -19,9 +20,7 @@ printf '%s\n' "$@" > '` + dir + `/args'
 pwd > '` + dir + `/cwd'
 echo '{"type":"result","subtype":"success","is_error":false,"result":"","structured_output":{"logos":["<svg a/>","<svg b/>","<svg c/>"]}}'
 `
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, script)
 	f := Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: bin}}
 	got, err := f.DrawLogos(t.Context(), LogoAsk{Project: "shop", Readme: "It sells hats." + strings.Repeat("x", 9000), Wish: "a top hat", N: 2})
 	if err != nil || len(got) != 2 {
@@ -45,9 +44,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"","structu
 	}
 
 	limited := strings.Replace(script, `"is_error":false`, `"is_error":true`, 1)
-	if err := os.WriteFile(bin, []byte(limited), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, limited)
 	if _, err := f.DrawLogos(t.Context(), LogoAsk{Project: "shop"}); err == nil || errors.Is(err, ErrPlanSpent) {
 		t.Errorf("a run that failed gives %v", err)
 	}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/queue"
@@ -28,7 +29,7 @@ func TestATaskItsPausedComputerStoppedGoesOnInItsSession(t *testing.T) {
 	git(t, src, "commit", "--quiet", "--allow-empty", "-m", "init")
 	seen := t.TempDir()
 	bin := filepath.Join(t.TempDir(), "claude")
-	os.WriteFile(bin, []byte(`#!/bin/sh
+	exetest.Write(t, bin, `#!/bin/sh
 case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > /dev/null ;; *) cat > /dev/null ;; esac
 case " $* " in
 *" --resume s-paused "*)
@@ -42,7 +43,7 @@ echo first > first.txt
 git add first.txt && git commit --quiet -m "First half"
 echo '{"type":"system","subtype":"init","session_id":"s-paused"}'
 while true; do sleep 0.05; done
-`), 0o755)
+`)
 	task, _ := st.Add(store.Task{Source: src, Text: "Make two files", Machine: "desk"})
 	data := t.TempDir()
 	start := func() (stop func()) {
@@ -84,12 +85,12 @@ while true; do sleep 0.05; done
 		t.Fatal(err)
 	}
 	quick := filepath.Join(t.TempDir(), "claude")
-	os.WriteFile(quick, []byte(`#!/bin/sh
+	exetest.Write(t, quick, `#!/bin/sh
 case " $* " in *" --input-format stream-json "*) IFS= read -r line ;; *) cat > /dev/null ;; esac
 echo done > done.txt
 echo '{"type":"system","subtype":"init","session_id":"s-other"}'
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Made it.","session_id":"s-other","num_turns":1}'
-`), 0o755)
+`)
 	laptop := deskWorker(url, other, t.TempDir(), quick)
 	laptop.Machine = "laptop"
 	lctx, lstop := context.WithCancel(context.Background())
@@ -124,7 +125,7 @@ func TestATaskPausedBeforeItsAgentLeftASessionStartsAgain(t *testing.T) {
 	git(t, src, "init", "--quiet", "--initial-branch=main")
 	git(t, src, "commit", "--quiet", "--allow-empty", "-m", "init")
 	bin := filepath.Join(t.TempDir(), "claude")
-	os.WriteFile(bin, []byte(`#!/bin/sh
+	exetest.Write(t, bin, `#!/bin/sh
 case " $* " in *" --input-format stream-json "*) IFS= read -r line ;; *) cat > /dev/null ;; esac
 if [ ! -f '`+seen+`/started' ]; then
 	touch '`+seen+`/started'
@@ -133,7 +134,7 @@ fi
 echo done > done.txt
 echo '{"type":"system","subtype":"init","session_id":"s-new"}'
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Made it.","session_id":"s-new","num_turns":1}'
-`), 0o755)
+`)
 	task, _ := st.Add(store.Task{Source: src, Text: "Make a file", Machine: "desk"})
 	w := deskWorker(url, token, t.TempDir(), bin)
 	ctx, cancel := context.WithCancel(context.Background())

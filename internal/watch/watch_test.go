@@ -17,6 +17,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/reason"
@@ -164,9 +165,7 @@ if [ -f "` + w.prompts + `/fail" ]; then
 fi
 echo '{"type":"result","subtype":"success","is_error":false,"result":"x","session_id":"b","num_turns":2,"structured_output":{"summary":"It does a thing.","why":"Because.","changes":[],"decisions":[],"risks":[],"check":[],"beyond":"","mixed":""}}'
 `
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, script)
 	w.watcher = &Watcher{
 		Store:   w.store,
 		Factory: factory.Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: bin}},

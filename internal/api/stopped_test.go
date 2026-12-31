@@ -12,6 +12,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -23,14 +24,12 @@ func TestTheServerThatCannotReadItsPlanRaisesItsAlertAndSpendsNoMore(t *testing.
 	t.Setenv("HOME", home)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	bin := filepath.Join(home, "claude")
-	if err := os.WriteFile(bin, []byte(`#!/bin/sh
+	exetest.Write(t, bin, `#!/bin/sh
 read -r prompt
 echo "$prompt" >> "$(dirname "$0")/asked"
 [ "$prompt" = /usage ] || echo '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","rateLimitType":"five_hour","utilization":0.5}}'
 echo '{"type":"result","subtype":"success","result":"You have used a little of your plan.","total_cost_usd":0.01}'
-`), 0o700); err != nil {
-		t.Fatal(err)
-	}
+`)
 	spent := func() int {
 		data, _ := os.ReadFile(filepath.Join(home, "asked"))
 		return strings.Count(string(data), "ok\n")

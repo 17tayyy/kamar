@@ -2,12 +2,12 @@ package main
 
 import (
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/exetest"
 )
 
 // kamar run says what Claude Code lacks, and how to fix it, and fails, when it is not installed or not signed in.
@@ -20,9 +20,7 @@ func TestRunSaysWhatClaudeCodeLacks(t *testing.T) {
 case " $* " in *" --input-format stream-json "*) IFS= read -r line ;; *) cat > /dev/null ;; esac
 echo '{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login","session_id":"s-1","num_turns":1}'
 `
-	if err := os.WriteFile(signedOut, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, signedOut, script)
 	for _, c := range []struct {
 		name, bin string
 		want      error

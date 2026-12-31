@@ -15,6 +15,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/store"
@@ -146,12 +147,10 @@ func TestAPassBriefsAPullRequestBeforeItReviewsIt(t *testing.T) {
 	}))
 	defer api.Close()
 	bin := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(bin, []byte(`#!/bin/sh
+	exetest.Write(t, bin, `#!/bin/sh
 cat > /dev/null
 echo '{"type":"result","subtype":"success","is_error":false,"result":"x","session_id":"b","num_turns":1,"structured_output":{"summary":"It adds pages.","why":"Because.","changes":[],"decisions":[],"risks":[],"check":[],"beyond":"","mixed":""}}'
-`), 0o755); err != nil {
-		t.Fatal(err)
-	}
+`)
 	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
