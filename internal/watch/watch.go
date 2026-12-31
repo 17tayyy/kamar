@@ -319,6 +319,9 @@ func Automatic(briefs, visibility string) bool {
 // earlier one tells what changed since. A brief that fails is kept with its error, so the same commit is not tried
 // again, along with the earlier brief, which still tells what the pull request was.
 func (w *Watcher) BriefNext(ctx context.Context, n int) (int, error) {
+	if err := w.settleBriefs(); err != nil {
+		return 0, err
+	}
 	pulls, err := w.Wanting()
 	if err != nil {
 		return 0, err
@@ -368,7 +371,7 @@ func (w *Watcher) BriefNext(ctx context.Context, n int) (int, error) {
 		b, err := w.Factory.Brief(ctx, factory.PullRequest{
 			Source: r.Source, FetchURL: w.fetchURL(gr), Token: token, Number: p.Pull.Number,
 			Title: p.Pull.Title, Body: p.Pull.Body, Author: p.Pull.Author, Head: p.Pull.Head, HeadSHA: p.Pull.HeadSHA,
-			Base: p.Pull.Base, BaseSHA: p.Pull.BaseSHA, Context: w.context(p), Before: before, Decisions: w.decisions(ctx, p.Repo),
+			Base: p.Pull.Base, BaseSHA: p.Pull.BaseSHA, Context: w.context(p), Before: before, Review: w.reviewOf(p), Decisions: w.decisions(ctx, p.Repo),
 		})
 		if ctx.Err() != nil {
 			return done, nil
@@ -400,6 +403,58 @@ func (w *Watcher) BriefNext(ctx context.Context, n int) (int, error) {
 		done++
 	}
 	return done, nil
+}
+
+// reviewOf is how the reviewer of the task that made a pull request left its head, for its brief; empty without a task.
+func (w *Watcher) reviewOf(p store.Pull) string {
+	switch {
+	case p.TaskID == "":
+		return ""
+	case ApprovedHead(w.Store, p):
+		return factory.BriefApproved
+	}
+	return factory.BriefUnapproved
+}
+
+// ApprovedHead says the reviewer of the task that made a pull request approved the very commit it is at.
+func ApprovedHead(s *store.Store, p store.Pull) bool {
+	if p.TaskID == "" {
+		return false
+	}
+	t, err := s.Get(p.TaskID)
+	if err != nil {
+		return false
+	}
+	var r factory.Report
+	return json.Unmarshal(t.Report, &r) == nil && r.ApprovedAt(p.Pull.HeadSHA)
+}
+
+// settleBriefs takes the risks off the briefs written before the reviewer approved the commit their pull request is at,
+// as when the user has a stopped task go on: no other brief is written of a commit that has one.
+func (w *Watcher) settleBriefs() error {
+	pulls, err := w.Store.Pulls("", false, 1000)
+	if err != nil {
+		return err
+	}
+	oldest := w.clock().Add(-w.since())
+	for _, p := range pulls {
+		if p.TaskID == "" || !p.Pull.Open() && (p.Pull.Merged == nil || p.Pull.Merged.Before(oldest)) {
+			continue
+		}
+		b, ok := readBrief(p)
+		if !ok || b.Review != factory.BriefUnapproved || !ApprovedHead(w.Store, p) {
+			continue
+		}
+		b.Settle()
+		data, err := json.Marshal(b)
+		if err != nil {
+			return err
+		}
+		if err := w.Store.SetBrief(p.Repo, p.Pull.Number, p.BriefSHA, data); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // BriefsOnDay is the flag that keeps how many briefs kamar wrote on its own of a pull request no task of kamar's made,

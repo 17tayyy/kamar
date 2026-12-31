@@ -104,6 +104,9 @@ type Review struct {
 	// come with those of the approved one.
 	Accepted    []Settled `json:"accepted,omitempty"`
 	AfterDeploy []Settled `json:"after_deploy,omitempty"`
+	// AcceptedSince is what of Accepted the reviewer accepted once the change, approved and gone out, had changed: see
+	// acceptedSince. A pull request with some does not merge by itself.
+	AcceptedSince []Settled `json:"accepted_since,omitempty"`
 }
 
 // Settled is something a change leaves unproven, and why the reviewer accepts it or leaves it for after deploying.
@@ -354,6 +357,7 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 		v.Summary, v.Findings = verdict.Summary, againOf(verdict.Findings, last)
 		v.Accepted = tidySettled(slices.Concat(kept.Accepted, verdict.Accepted))
 		v.AfterDeploy = tidySettled(slices.Concat(kept.AfterDeploy, verdict.AfterDeploy))
+		v.AcceptedSince = r.acceptedSince(round, v.Accepted)
 	}
 	if v.Tampered || v.Invalid != "" {
 		return v, nil

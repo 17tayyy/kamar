@@ -629,6 +629,8 @@ export interface PullView extends Omit<PullLine, "brief"> {
   head: string;
   base: string;
   files_touched: { path: string; status: string; additions: number; deletions: number }[];
+  // no_risks says nobody looks for risks in it, as kamar's reviewer approved its latest commit.
+  no_risks?: boolean;
   brief?: {
     summary: string;
     why: string;
@@ -642,6 +644,8 @@ export interface PullView extends Omit<PullLine, "brief"> {
     since?: string;
     resolved?: (Risk & { how?: string })[];
     read_commit: string;
+    // approved says kamar's reviewer had approved the commit it read, so it looked for no risks.
+    approved?: boolean;
     error?: string;
   };
   released_in?: string;

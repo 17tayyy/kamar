@@ -470,10 +470,12 @@ function Facts({ work: { task, pull, own }, go }: { work: Work; go: (tab: Tab) =
           </>
         )}
       </Fact>
-      <Fact label={t("detail.risk")}>
-        {risk && <Risk level={risk} />}
-        {t(`detail.risk.${risk || (pull?.brief && !pull.brief.error ? "none" : "unread")}`)}
-      </Fact>
+      {!pull?.no_risks && (
+        <Fact label={t("detail.risk")}>
+          {risk && <Risk level={risk} />}
+          {t(`detail.risk.${risk || (pull?.brief && !pull.brief.error && !pull.brief.approved ? "none" : "unread")}`)}
+        </Fact>
+      )}
       {pull && (
         <Fact label={tn("detail.files", files.length)} to={files.length ? () => go("changes") : undefined}>
           <Lines added={files.reduce((n, f) => n + f.additions, 0)} taken={files.reduce((n, f) => n + f.deletions, 0)} tinted />
@@ -620,7 +622,7 @@ function Before({ pull }: { pull: NonNullable<Work["pull"]> }) {
   const repo = pull.pull.split("#")[0];
   return (
     <>
-      <H3>{t("detail.before")}</H3>
+      <H3>{t(pull.no_risks ? "detail.beside" : "detail.before")}</H3>
       {check.map((c, i) => (
         <Point icon={Eye} key={i}>
           <Markdown className={prose} text={c} />

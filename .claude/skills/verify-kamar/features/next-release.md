@@ -1,7 +1,7 @@
 # The next release
 
 A repository's next release is what Claude Code prepares with kamar's tools: the pull requests merged into its main branch since its latest
-release, with their briefs and risks, the sections of their descriptions and the files they touch that the
+release, with their briefs, the risks of those kamar's reviewer did not approve, the sections of their descriptions and the files they touch that the
 repository's `release.sections` and `release.files` in `kamar.yaml` pick, the brain's notes with `pending: release`,
 and a checklist that records who checked each item and when. One Claude Code session holds
 the release while preparing it; another that tries gets told who holds it and since when.
@@ -9,7 +9,7 @@ the release while preparing it; another that tries gets told who holds it and si
 ## Sub-features
 
 - `next-release-mcp`: `get_next_release` says what the next release carries (the pull requests merged since the latest
-  release, with their briefs and risks, the sections and files picked, the notes with `pending: release` and the
+  release, with their briefs, the risks of those kamar's reviewer did not approve, the sections and files picked, the notes with `pending: release` and the
   checklist); `take_release`, `drop_release` and `check_release_item` are refused with the holder for a session that
   does not hold it; `status` (`releases_held`) and `list_releases` (`next_release_held_by`) name the holder.
 - `next-release-on-merge`: a repository with `release.on_merge` (Settings › Projects › the project,

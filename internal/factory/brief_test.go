@@ -125,3 +125,63 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"x","sessio
 		t.Errorf("a first brief was asked as:\n%s", prompt)
 	}
 }
+
+// risky is a briefer that answers with risks and things to look at whatever it is asked, and keeps its prompt and arguments
+// in state.
+func risky(t *testing.T, state string) Factory {
+	return Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: writeScript(t, `cat > "`+state+`/prompt"; printf '%s\n' "$@" > "`+state+`/args"
+echo '{"type":"result","subtype":"success","is_error":false,"result":"x","session_id":"b","num_turns":3,"structured_output":{"summary":"Retries webhooks.","why":"ENG-1.","changes":[{"area":"webhooks","what":"retry"}],"decisions":[{"what":"Three tries.","instead":"five","kind":"product"}],"risks":[{"level":"high","area":"webhooks","what":"Duplicates.","before":0}],"check":["the backoff"],"beyond":"","mixed":"","since":"Adds a test.","gone":[{"risk":1,"how":"It stops."}]}}'`)}}
+}
+
+func TestABriefOfAnApprovedCommitHasNoRisks(t *testing.T) {
+	src, head, base := pullSource(t)
+	state := t.TempDir()
+	f := risky(t, state)
+	pr := PullRequest{Source: src, FetchURL: src, Number: 7, Title: "Retry webhooks", HeadSHA: head, Base: "main", BaseSHA: base, Review: BriefApproved}
+	asked := func() string {
+		prompt, _ := os.ReadFile(filepath.Join(state, "prompt"))
+		args, _ := os.ReadFile(filepath.Join(state, "args"))
+		return string(prompt) + string(args)
+	}
+	looks := []string{"- risks:", "- check:", `"risks":{`, `"check":{`, "- gone:"}
+
+	// The one before is of a pull request that was open already, with the risks its brief found then.
+	for name, before := range map[string]*Brief{
+		"the first": nil,
+		"one after another": {Summary: "Retries webhooks.", SHA: base, Risks: []BriefRisk{{Level: "high", Area: "webhooks", What: "It may retry forever."}},
+			Check: []string{"the loop"}},
+	} {
+		pr.Before = before
+		b, err := f.Brief(context.Background(), pr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !b.Approved() || len(b.Risks) != 0 || len(b.Check) != 0 || len(b.Resolved) != 0 {
+			t.Errorf("%s: risks %+v, to look at %q, resolved %+v", name, b.Risks, b.Check, b.Resolved)
+		}
+		if b.Summary == "" || b.Why == "" || len(b.Changes) != 1 || len(b.Decisions) != 1 || (before != nil) != (b.Since == "Adds a test.") {
+			t.Errorf("%s: brief = %+v", name, b)
+		}
+		for _, not := range append(looks, "retry forever") {
+			if strings.Contains(asked(), not) {
+				t.Errorf("%s: it is asked for %q:\n%s", name, not, asked())
+			}
+		}
+	}
+
+	// Somebody else's commit came in after: its risks are looked for again, none of them new to the brief before, which
+	// did not look.
+	pr.Review, pr.Before = BriefUnapproved, &Brief{Summary: "Retries webhooks.", SHA: base, Review: BriefApproved}
+	b, err := f.Brief(context.Background(), pr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Approved() || len(b.Risks) != 1 || b.Risks[0].New || len(b.Check) != 1 || len(b.Resolved) != 0 {
+		t.Errorf("after an approved one, brief = %+v", b)
+	}
+	for _, want := range append(looks, "It did not look for risks.") {
+		if !strings.Contains(asked(), want) {
+			t.Errorf("after an approved one, it is not asked for %q:\n%s", want, asked())
+		}
+	}
+}

@@ -800,6 +800,7 @@ func TestTheOneButtonToMerge(t *testing.T) {
 		"with a check in red":           {hub: oneOnGitHub{checks: failed}, code: 409, says: `"red":["ci"]`},
 		"in red, and the user is sure":  {hub: oneOnGitHub{checks: failed}, body: `,"sure":true`, code: 200, did: []string{"merge"}, says: `"done":"merged"`},
 		"with a high risk":              {hub: oneOnGitHub{checks: passed}, risk: "high", code: 409, says: `"high":true`},
+		"with one the review settled":   {hub: oneOnGitHub{checks: passed}, risk: "settled", code: 200, did: []string{"merge"}, says: `"done":"merged"`},
 		"with conflicts":                {hub: oneOnGitHub{checks: passed, draft: true, mergeable: "dirty"}, code: 409, says: `"code":"conflicts"`},
 		"when it needs a review":        {hub: oneOnGitHub{checks: runs, draft: true, review: "REVIEW_REQUIRED"}, code: 409, says: `"code":"review"`},
 		"closed":                        {hub: oneOnGitHub{checks: passed, state: "closed"}, code: 409, says: `"code":"closed"`},
@@ -819,7 +820,11 @@ func TestTheOneButtonToMerge(t *testing.T) {
 			act := k.onGitHubOnly(home, &h)
 			k.onGitHub(4, "ana", "", nil)
 			if c.risk != "" {
-				brief, _ := json.Marshal(factory.Brief{Summary: "x", Risks: []factory.BriefRisk{{Level: c.risk}}})
+				b := factory.Brief{Summary: "x", Risks: []factory.BriefRisk{{Level: "high"}}}
+				if c.risk == "settled" {
+					b.Settle()
+				}
+				brief, _ := json.Marshal(b)
 				if err := k.s.Store.SetBrief("acme/api", 4, "abc", brief); err != nil {
 					t.Fatal(err)
 				}

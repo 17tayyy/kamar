@@ -28,7 +28,7 @@ interface ReleaseView {
   previous?: string;
   pulls: { number: number; title: string; author: string; summary?: string; task?: string }[];
   commits?: { sha: string; subject: string; author: string }[];
-  notes?: { headline: string; summary: string; groups?: { title: string; items: string[] }[]; risks?: Risk[]; error?: string };
+  notes?: { headline: string; summary: string; groups?: { title: string; items: string[] }[]; risks?: (Risk & { pull?: number })[]; error?: string };
   writing: boolean;
 }
 
@@ -185,6 +185,7 @@ function Release({ id, address }: { id: string; address: string }) {
               {notes.risks.map((x) => (
                 <Point color={x.level === "high" ? "text-app-red" : "text-app-amber"} icon={TriangleAlert} key={x.what}>
                   {x.what}
+                  {!!x.pull && <span className="ml-1.5 text-app-mut text-app-sm tabular-nums">#{x.pull}</span>}
                 </Point>
               ))}
             </>

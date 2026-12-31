@@ -376,8 +376,8 @@ plan is `timer`.
   it is one button. In columns they go as the work does: Ideas, Issues, Running, To review and Finished today.
 - A row of the list is one line, 40 px high: its state, its reference, or its pull request with none, and its title. Each goes
   one under the other down the whole list. After the title goes what it is about, where at least 150 px are left for it, or
-  what its agent does or why it waits; at the right, in columns, what it goes behind, its labels, its rounds, its risk, its
-  computer, its lines, its priority, how it stands or ended, its project, by its mark alone, and when. One to review runs
+  what its agent does or why it waits; at the right, in columns, what it goes behind, its labels, its rounds, its risk
+  unless kamar's reviewer approved it, its computer, its lines, its priority, how it stands or ended, its project, by its mark alone, and when. One to review runs
   nowhere: instead of its computer it says its repository, where its project has several, and who opened it if no work did, and
   the number of its pull request goes with how it stands, "PR 214 · Ready".
 - On a phone a row has its title in up to four lines and, under it, its project, its reference, how it stands and when. What
@@ -404,7 +404,7 @@ plan is `timer`.
     of, how many wait for it, its captures and who opened it unless it was the user;
   - a work under way, its steps, its round, its lines and the last thing its agent did;
   - one in the queue, why it waits, whole;
-  - one to review, its risk, its rounds, its lines, who opened it if no work did and, at its foot, its repository where its
+  - one to review, its risk unless kamar's reviewer approved it, its rounds, its lines, who opened it if no work did and, at its foot, its repository where its
     project has several;
   - what ended, its rounds, how long it took, how many files it changed and its lines.
 - More to read is not more air: these go one after the other, in `text-app-sm`, and on as many lines as they need. The lines
@@ -456,7 +456,9 @@ plan is `timer`.
   It is a small button with a border: the main one is that of the foot. On a phone it goes at the right of that line, says
   only "GitHub" and is 44 px high. It is also in its menu and in that of its row and its card.
 - After what was happening and what was done, its figures go in one row between two lines: its checks, its reviewer, its risk
-  and what it changed, each with its name under it.
+  and what it changed, each with its name under it. One whose last commit kamar's reviewer approved has no risk among them,
+  not even "None seen", and no "Before merging": the other pull requests that touch its files go under "In other pull
+  requests".
 - With all of the page, its data go at its side with its rounds under them, the last one first, each in a line with how it
   ended and how long it took. A press opens them.
 - A repository goes in short, without its owner, and with it only where another one kamar has shares its name. Whole, it is
@@ -504,7 +506,7 @@ plan is `timer`.
   they pass, for its conflicts, a review or its base, it goes back to its group with "Merge" again and says why it did not
   go in. A draft kamar marked ready for it is a draft again, also when the user takes it off. One kamar is to merge on its
   own still goes in once GitHub lets it: its row and its foot say when, and it can be merged now or taken off.
-- Merging asks first only when the risk is high or a check is red, and says which. When it cannot be, for its conflicts or
+- Merging asks first only when the risk is high, which one kamar's reviewer approved does not have, or a check is red, and says which. When it cannot be, for its conflicts or
   a review GitHub asks for, it says why and leaves nothing half done.
 - A line of code wraps. A long change is drawn in blocks as they come near.
 - One that waits to start is changed in its panel, as an issue of kamar's own is: what it has to do where it is read, and
@@ -673,7 +675,8 @@ requests, or what they look for.
   pull requests, a page with its versions and comments, or what happened. `J` and `K` pass by all of them in the order
   they are seen, bringing the days before as the last one of a filter comes near. What has all the width gives it to the
   next one. A pull request opened from a release goes back to it on closing.
-- The notes of a release are written only on a press, "Write the notes", since they use the plan.
+- The notes of a release are written only on a press, "Write the notes", since they use the plan. Each thing they say to
+  watch has the number of its pull request, and none is of one kamar's reviewer approved.
 - What ends while it is open comes in by itself. Once the user has gone down, the row being read stays where it is.
 - Deleting a work asks first, in a window: it cannot be undone.
 

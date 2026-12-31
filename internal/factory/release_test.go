@@ -20,7 +20,7 @@ func TestAReleaseIsWrittenAsAWhole(t *testing.T) {
 	exetest.Write(t, bin, `#!/bin/sh
 cat > `+got+`
 echo "$@" > `+got+`.args
-echo '{"type":"result","subtype":"success","is_error":false,"result":"x","session_id":"r","num_turns":1,"structured_output":{"headline":"Un widget más seguro","summary":"s","groups":[{"title":"Seguridad","items":["#7 firma la identidad"]}],"risks":[{"level":"high","what":"widgets viejos"}]}}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"x","session_id":"r","num_turns":1,"structured_output":{"headline":"Un widget más seguro","summary":"s","groups":[{"title":"Seguridad","items":["#7 firma la identidad"]}],"risks":[{"level":"high","what":"widgets viejos","pull":7},{"level":"medium","what":"el CSV","pull":8},{"level":"low","what":"algo"}]}}'
 `)
 	f := Factory{Runner: agent.Runner{Binary: bin}, Language: func() string { return "español" }}
 	n, err := f.ReleaseNotes(context.Background(), ReleaseInput{Repo: "acme/api", Name: "v1.1.0", Previous: "v1.0.0", At: time.Date(2026, 11, 16, 0, 0, 0, 0, time.UTC),
@@ -28,6 +28,10 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"x","sessio
 			{Number: 8, Title: "feat(reports): CSV", Author: "bo", Body: "Adds an export."}}})
 	if err != nil || n.Headline != "Un widget más seguro" || len(n.Groups) != 1 || n.Language != "español" || n.Written.IsZero() {
 		t.Fatalf("notes = %+v, %v", n, err)
+	}
+	// #8 has no risks, as one kamar's reviewer approved: the notes give none of it, nor any of no pull request.
+	if len(n.Risks) != 1 || n.Risks[0] != (ReleaseRisk{Level: "high", What: "widgets viejos", Pull: 7}) {
+		t.Errorf("risks = %+v", n.Risks)
 	}
 	prompt, _ := os.ReadFile(got)
 	args, _ := os.ReadFile(got + ".args")

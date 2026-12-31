@@ -600,3 +600,30 @@ func TestWhatMergedBeforeKamarLookedIsNotMeasured(t *testing.T) {
 		t.Errorf("one merged before the first look lacked %+v", m)
 	}
 }
+
+// A pull request that came back once approved waits for a person when its reviewer accepted something new, and only then.
+func TestAPullRequestThatChangedOnceApprovedWaitsWhenItsReviewerAcceptsSomethingNew(t *testing.T) {
+	old := factory.Settled{What: "It was not timed.", Why: "It is short."}
+	fresh := factory.Settled{What: "The fix has no log.", Why: "It cannot fail."}
+	cameBack := func(accepted, since []factory.Settled) *safeWorld {
+		w := newSafeWorld(t, config.AutoMergeSafe)
+		w.finish(t, store.Done, func(r *factory.Report) {
+			first := r.Rounds[0]
+			first.Review.Accepted = []factory.Settled{old}
+			r.Rounds = append(r.Rounds, factory.Round{Number: 2, Told: "Its CI failed.", Gates: first.Gates, Proofs: first.Proofs,
+				Review: &factory.Review{Summary: "The fix is right.", Since: "abc", Accepted: accepted, AcceptedSince: since,
+					AfterDeploy: []factory.Settled{{What: "Look at the first nightly run."}}}})
+		})
+		w.follow(t)
+		return w
+	}
+
+	w := cameBack([]factory.Settled{old, fresh}, []factory.Settled{fresh})
+	if v := w.verdict(t); len(w.merged) != 0 || v.Ready || len(v.Missing) != 1 || v.Missing[0] != (Missing{Code: MissReview, Detail: "accepted"}) {
+		t.Errorf("with something new accepted: merged = %v, verdict = %+v", w.merged, v)
+	}
+	w = cameBack([]factory.Settled{old}, nil)
+	if len(w.merged) != 1 || w.merged[0] != "squash "+w.head7 {
+		t.Errorf("with nothing new: merged = %v, verdict = %+v", w.merged, w.verdict(t))
+	}
+}

@@ -25,7 +25,8 @@ wants is an answer. kamar's tools (`mcp__kamar__*`, or `mcp__plugin_kamar_kamar_
   `query` set to its reference and `full_body`. Those kamar keeps itself have `kind` kamar: `get_issue` reads one whole.
 - `list_ideas` for the ideas the user noted and nobody defined yet.
 - `what_happened` for a period, `get_task` and `get_pull` for the detail, `list_releases` for what reached production;
-  its `next_releases` say in short what main has not deployed of each repository, with its risks and what is pending.
+  its `next_releases` say in short what main has not deployed of each repository, with the risks of what
+  kamar's reviewer did not approve and what is pending.
   It is short: each task ended in a line with its review, each pull request once with its state, the latest 40 tasks
   and 50 pull requests with how many there were in all, the notes learned that wait for the user whole and the rest
   counted, and the proposals by the names of their items. Read the rest with `get_task`, `get_pull` or

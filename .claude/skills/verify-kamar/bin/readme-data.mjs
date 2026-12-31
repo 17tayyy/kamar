@@ -65,7 +65,7 @@ const pagerPull = {
   machine: "studio",
   title: "Fix the pager on the last page",
   since: ago(42),
-  pull: { pull: "acme/shop#141", number: 141, url: "https://github.com/acme/shop/pull/141", author: "kamar", state: "open", additions: 31, deletions: 9, rounds: 1, risk: "low", counts: true, image: { round: 1, name: "last-page.png", url: evidence(pager, 1, "last-page.png") } },
+  pull: { pull: "acme/shop#141", number: 141, url: "https://github.com/acme/shop/pull/141", author: "kamar", state: "open", additions: 31, deletions: 9, rounds: 1, counts: true, image: { round: 1, name: "last-page.png", url: evidence(pager, 1, "last-page.png") } },
 };
 const totalPull = {
   key: "pull:acme/shop#142",
@@ -77,7 +77,7 @@ const totalPull = {
   machine: "studio",
   title: "Show the total before checkout",
   since: ago(0),
-  pull: { pull: "acme/shop#142", number: 142, url: "https://github.com/acme/shop/pull/142", author: "kamar", state: "open", additions: 96, deletions: 14, rounds: 2, risk: "low", counts: true, image: { round: 2, name: "cart-total.png", url: evidence(total, 2, "cart-total.png") } },
+  pull: { pull: "acme/shop#142", number: 142, url: "https://github.com/acme/shop/pull/142", author: "kamar", state: "open", additions: 96, deletions: 14, rounds: 2, counts: true, image: { round: 2, name: "cart-total.png", url: evidence(total, 2, "cart-total.png") } },
 };
 
 const issue = (of, ref, title, label, priority, points, days, gist) => ({ ...of, ...kamar, kind: "kamar", issue: ref, title, gist, labels: [label], priority, points, defined: true, starts: "person", at: ago(days * 1440) });
@@ -182,12 +182,12 @@ const pull = {
     { path: "src/cart/cart.css", status: "modified", additions: 8, deletions: 5 },
   ],
   brief_status: "fresh",
+  no_risks: true,
   brief: {
     summary: "The cart adds up its items and delivery, and shows the total above the checkout button.",
     why: "People reached the payment without knowing what they would pay.",
-    risks: [{ level: "low", area: "cart", what: "Vouchers are still taken off at the payment, so the total does not count them" }],
-    check: ["The total of a cart with two of the same item"],
     read_commit: "5d1f0c7",
+    approved: true,
   },
 };
 const notes = {

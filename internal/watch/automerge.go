@@ -86,7 +86,7 @@ func (m Missing) String() string {
 // The conditions a pull request may miss.
 const (
 	MissTask      = "task"      // its task did not end done; Detail is its state
-	MissReview    = "review"    // its reviewer did not approve it, or left findings unfixed
+	MissReview    = "review"    // its reviewer did not approve it, or left findings unfixed; Detail is accepted when it approved it again and accepted something new since
 	MissGates     = "gates"     // the gates of its last round did not pass
 	MissProofs    = "proofs"    // the evidence map of its last round is missing or incomplete
 	MissHead      = "head"      // its commit is not the one its reviewer read
@@ -203,6 +203,8 @@ func Lacks(r config.Repo, p store.Pull, t store.Task, checked *Checked, base str
 	}
 	if v := last.Review; v == nil || !v.Approved() || len(v.Open()) > 0 || len(last.Left) > 0 {
 		miss(MissReview, "")
+	} else if len(v.AcceptedSince) > 0 {
+		miss(MissReview, "accepted")
 	}
 	if len(last.Gates) == 0 || !gates.Passed(last.Gates) {
 		miss(MissGates, "")

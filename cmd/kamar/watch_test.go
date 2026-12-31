@@ -198,3 +198,34 @@ func TestDecideEveryAnswersUntilItEnds(t *testing.T) {
 		t.Errorf("it decided %d times", n)
 	}
 }
+
+// A pull request kamar's reviewer approved has nothing to say of risks in the terminal, and still who touches its files.
+func TestTheTerminalTellsNoRisksOfWhatKamarsReviewerApproved(t *testing.T) {
+	b := factory.Brief{Summary: "Retries webhooks.", Before: "aaaaaaaaaa", Since: "It stops after five tries.", SHA: "bbbbbbbbbb",
+		Risks: []factory.BriefRisk{{Level: "high", What: "Duplicates.", New: true}}, Check: []string{"the backoff"},
+		Resolved: []factory.BriefResolved{{BriefRisk: factory.BriefRisk{Level: "high", What: "It retries forever."}}}}
+	told := func() string {
+		data, _ := json.Marshal(b)
+		p := store.Pull{Repo: "o/api", Pull: github.Pull{Number: 7, Title: "Retry", State: "open", HeadSHA: "bbbbbbbbbb"}, Brief: data, BriefSHA: "bbbbbbbbbb"}
+		var out strings.Builder
+		listPull(&out, p, []int{8})
+		showPull(&out, p, []int{8}, nil)
+		return out.String()
+	}
+	says := []string{"high risk: Duplicates.", "1 new risk, 1 resolved", "\nrisks:", "look closely at", "It retries forever."}
+	for _, want := range says {
+		if got := told(); !strings.Contains(got, want) {
+			t.Errorf("one nobody approved lacks %q:\n%s", want, got)
+		}
+	}
+	b.Settle()
+	got := told()
+	for _, not := range append(says, "risk", "resolved") {
+		if strings.Contains(got, not) {
+			t.Errorf("one approved says %q:\n%s", not, got)
+		}
+	}
+	if !strings.Contains(got, "touches the same files as #8") || !strings.Contains(got, "Retries webhooks.") {
+		t.Errorf("one approved says:\n%s", got)
+	}
+}

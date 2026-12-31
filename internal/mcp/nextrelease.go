@@ -34,7 +34,7 @@ func init() {
 			Name:  "get_next_release",
 			Title: "Read what the next release carries",
 			Description: "The next release of a repository: the pull requests merged into its main branch since its latest release, " +
-				"each with its brief, its risks, the sections of its description and the files it touches that the repository " +
+				"each with its brief, the risks of those kamar's reviewer did not approve, the sections of its description and the files it touches that the repository " +
 				"says matter on deploying (such as steps to deploy or scripts to run); the notes of the user's brain left for " +
 				"the release (pending: release); a checklist of each of those with who checked it as done and when; and who " +
 				"holds the release; and how GitHub Actions last went on the main branch (ci), as kamar last read it. Prepare a release only after taking it with take_release. " +

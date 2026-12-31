@@ -985,12 +985,17 @@ test("what opens from a release or from another work keeps the day chosen, and s
 test("a release with its notes shows them, and one that could not be written says why", async () => {
   answers["/releases/acme/shop/v5.2"] = {
     ...release,
-    notes: { headline: "The cart stays", summary: "It is kept.", groups: [{ title: "Cart", items: ["Kept between devices"] }], risks: [{ level: "high", what: "Old carts" }] },
+    notes: {
+      headline: "The cart stays",
+      summary: "It is kept.",
+      groups: [{ title: "Cart", items: ["Kept between devices"] }],
+      risks: [{ level: "high", what: "Old carts", pull: 5 }],
+    },
   };
   await open("/tasks?work=release:acme/shop@v5.2");
   expect(panel()?.querySelector("h2")?.textContent).toBe("The cart stays");
   expect($("[data-notes]")?.textContent).toContain("Kept between devices");
-  expect($("[data-notes]")?.textContent).toContain("Old carts");
+  expect($("[data-notes]")?.textContent).toContain("Old carts#5");
   expect($('[data-deed="write"]')).toBeNull();
   answers["/releases/acme/shop/v5.2"] = { ...release, notes: { error: "no plan left" } };
   await open("/tasks?work=release:acme/shop@v5.2");

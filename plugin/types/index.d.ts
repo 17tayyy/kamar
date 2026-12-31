@@ -41,7 +41,7 @@ export type KamarPull = {
   pull: string
   title: string
   url: string
-  // summary is the first line of its brief, and risks its high risks.
+  // summary is the first line of its brief, and risks its high risks, none on one kamar's reviewer approved.
   summary: string
   risks: string[]
   state: string

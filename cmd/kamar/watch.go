@@ -236,7 +236,7 @@ func listPull(out io.Writer, p store.Pull, overlap []int) {
 func newPRCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "pr <owner/name#number>",
-		Short: "Show a pull request's brief: what it does, why, its risks and what to look at",
+		Short: "Show a pull request's brief: what it does, why, and, unless kamar's reviewer approved it, its risks and what to look at",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			k, err := open()
