@@ -16,14 +16,12 @@ var passed = map[string]bool{"success": true, "skipped": true, "neutral": true}
 
 // CIOf says how the runs of GitHub Actions on pushes to branch went, from the newest first: failing when the latest
 // completed run of any workflow failed, since the first of its failures in a row; passing when every workflow's
-// latest completed run passed; running when none completed yet. It is false when there are no runs.
+// latest completed run passed; running when none completed yet. A cancelled run that a newer one follows does not count.
+// It is false when there are no runs.
 func CIOf(runs []github.Run, branch string) (store.BranchCI, bool) {
 	byWorkflow := map[string][]github.Run{}
 	var order []string
-	for _, r := range runs {
-		if r.Branch != branch || r.Event != "push" {
-			continue
-		}
+	for _, r := range github.Counted(runs, branch) {
 		if _, ok := byWorkflow[r.Workflow]; !ok {
 			order = append(order, r.Workflow)
 		}

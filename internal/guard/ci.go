@@ -163,9 +163,12 @@ func (r *Runner) keep(flag string, inc incident) error {
 	return r.Store.SetFlag(flag, string(data))
 }
 
-// afterRerun looks at the runs a guard ran again: flaky when they all passed, a task to fix when one failed again.
+// afterRerun looks at the runs a guard ran again: flaky when they all passed, a task to fix when one failed again. One
+// that another push cancelled says nothing: how main goes is up to the newer runs, once one of them ends.
 func (r *Runner) afterRerun(ctx context.Context, g store.Guard, source, name string, gr github.Repo, client github.Client, inc *incident, fixed bool, now time.Time) error {
+	flag := incidentFlag(g.ID, name)
 	var again []github.Run
+	replaced := 0
 	for _, id := range inc.Runs {
 		run, err := client.Run(ctx, gr, id)
 		if err != nil {
@@ -178,11 +181,30 @@ func (r *Runner) afterRerun(ctx context.Context, g store.Guard, source, name str
 			again = append(again, run)
 			continue
 		}
+		if run.Conclusion == "cancelled" {
+			runs, err := client.Runs(ctx, gr, run.Branch)
+			if err != nil {
+				return err
+			}
+			newer := slices.DeleteFunc(github.Counted(runs, run.Branch), func(r github.Run) bool {
+				return r.Workflow != run.Workflow || !r.Created.After(run.Created)
+			})
+			if slices.ContainsFunc(newer, func(r github.Run) bool { return r.Status == "completed" }) {
+				replaced++
+				continue
+			}
+			if len(newer) > 0 && now.Sub(inc.At) < rerunWait {
+				return nil
+			}
+		}
 		if !run.Green() && run.Conclusion != "skipped" && run.Conclusion != "neutral" {
 			again = append(again, run)
 		}
 	}
-	flag := incidentFlag(g.ID, name)
+	if replaced == len(inc.Runs) {
+		r.say("guard %s: another push cancelled what it ran again on %s: how main goes is up to the newer runs", g.Name, name)
+		return r.Store.SetFlag(flag, "")
+	}
 	if len(again) == 0 {
 		inc.Done = true
 		_, _, err := r.fire(g, store.GuardRun{Repo: name, Key: inc.Key, Outcome: store.GuardFlaky, Subject: strings.Join(inc.Workflows, ", "),
@@ -262,8 +284,8 @@ func notStarted(ctx context.Context, client github.Client, gr github.Repo, jobs 
 func latestFailed(runs []github.Run, branch string) []github.Run {
 	seen := map[string]bool{}
 	var out []github.Run
-	for _, r := range runs {
-		if r.Branch != branch || r.Event != "push" || r.Status != "completed" || seen[r.Workflow] {
+	for _, r := range github.Counted(runs, branch) {
+		if r.Status != "completed" || seen[r.Workflow] {
 			continue
 		}
 		seen[r.Workflow] = true
@@ -279,10 +301,7 @@ func latestFailed(runs []github.Run, branch string) []github.Run {
 func firstRed(runs []github.Run, branch, green string) github.Run {
 	var first github.Run
 	stopped := map[string]bool{}
-	for _, r := range runs {
-		if r.Branch != branch || r.Event != "push" {
-			continue
-		}
+	for _, r := range github.Counted(runs, branch) {
 		if green != "" && r.SHA == green {
 			break
 		}

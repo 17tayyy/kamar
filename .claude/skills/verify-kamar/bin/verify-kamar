@@ -306,7 +306,7 @@ cmd_github() { # github check N NAME ENDS [SUMMARY] | run BRANCH NAME ENDS [LOG]
 	case "$what:${4:-}" in
 	check:success | check:failure | check:pending)
 		on_github POST /_verify/check "$(json_of repo="$DEMO" number="$2" name="$3" conclusion="$4" summary="${5:-}")"; echo ;;
-	run:success | run:failure | run:pending)
+	run:success | run:failure | run:cancelled | run:pending)
 		on_github POST /_verify/run "$(json_of repo="$DEMO" branch="$2" name="$3" conclusion="$4" log="${5:-}")"; echo ;;
 	review:*)
 		[ $# -ge 3 ] || die "verify-kamar github review N APPROVE|REQUEST_CHANGES|COMMENT [BODY]"
@@ -321,7 +321,7 @@ for p in json.load(open(sys.argv[1]))["pulls"]:
     how = "merged (%s) as %s" % (p["merge_method"], p["merge_commit"][:7]) if p["merged_at"] else p["state"] + (", a draft" if p["draft"] else "")
     print("#%d %s  %s -> %s at %s: %s" % (p["number"], p["title"], p["head"], p["base"], p["head_sha"][:7], how))' "$RUN/github/state.json" ;;
 	requests:*) cat "$RUN/github/requests.log" ;;
-	*) die "verify-kamar github check N NAME success|failure|pending [SUMMARY], github run BRANCH NAME success|failure|pending [LOG], github review N APPROVE|REQUEST_CHANGES|COMMENT [BODY], github pull USER TITLE [NAME=VALUE…], github refuse [issues] [pulls] [pushes], github pulls, or github requests" ;;
+	*) die "verify-kamar github check N NAME success|failure|pending [SUMMARY], github run BRANCH NAME success|failure|cancelled|pending [LOG], github review N APPROVE|REQUEST_CHANGES|COMMENT [BODY], github pull USER TITLE [NAME=VALUE…], github refuse [issues] [pulls] [pushes], github pulls, or github requests" ;;
 	esac
 }
 

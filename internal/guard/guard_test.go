@@ -17,6 +17,7 @@ import (
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 // fakeGitHub is GitHub's Actions for one repository, o/r: its runs on main, the jobs of each, their logs and the
@@ -186,6 +187,37 @@ func (w *world) redMain() {
 	}
 }
 
+// watched has the watcher read main, whose runs are these, the newest first.
+func (w *world) watched(runs ...map[string]any) {
+	w.t.Helper()
+	w.gh.mu.Lock()
+	w.gh.runs = runs
+	w.gh.mu.Unlock()
+	w.look()
+}
+
+// look has the watcher read main as it is now.
+func (w *world) look() {
+	w.t.Helper()
+	gr, client, _ := w.runner.GitHub(context.Background(), "/src/r")
+	runs, err := client.Runs(context.Background(), gr, "main")
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	ci, _ := watch.CIOf(runs, "main")
+	ci.Green, ci.GreenAt = watch.LastGreen(runs, "main")
+	if err := w.store.SetBranchCI("o/r", &ci); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// going is a run of a push to main that has not ended.
+func going(id int64, sha string, created time.Time) map[string]any {
+	run := pushRun(id, sha, "", created)
+	run["status"] = "in_progress"
+	return run
+}
+
 func ciGuard() store.Guard {
 	g := store.NewGuard(store.GuardCI)
 	g.Name = "Red main"
@@ -269,6 +301,101 @@ func TestRedMainThatStaysRedMakesATaskWithTheLogAndTheCommitThatBrokeIt(t *testi
 	w.pass(time.Minute)
 	if w.gh.reruns[5] != 1 {
 		t.Fatalf("a new red main was not run again: %v", w.gh.reruns)
+	}
+}
+
+func TestRunsAnotherPushCancelledNeitherSetTheGuardOffNorBrokeMain(t *testing.T) {
+	w := newWorld(t)
+	g := w.guard(ciGuard())
+	at := func(m int) time.Time { return start.Add(time.Duration(m) * time.Minute) }
+	c1, c2 := pushRun(1, "c1c1c1c1c1", "success", at(1)), pushRun(2, "c2c2c2c2c2", "cancelled", at(2))
+	quiet := func(when string) {
+		t.Helper()
+		w.pass(time.Minute)
+		if len(w.gh.reruns) != 0 || len(w.runs(g.ID)) != 0 || len(w.tasks()) != 0 {
+			t.Fatalf("%s: ran again %v, told %+v", when, w.gh.reruns, w.runs(g.ID))
+		}
+	}
+	w.watched(going(3, "c3c3c3c3c3", at(3)), c2, c1)
+	quiet("while the newer run goes")
+	c3 := pushRun(3, "c3c3c3c3c3", "success", at(3))
+	w.watched(c3, c2, c1)
+	quiet("once it passed")
+
+	c4, c5, c6 := pushRun(4, "c4c4c4c4c4", "cancelled", at(4)), pushRun(5, "c5c5c5c5c5", "failure", at(5)), pushRun(6, "c6c6c6c6c6", "cancelled", at(6))
+	w.gh.jobs[5] = []map[string]any{{"id": 51, "name": "go test", "status": "completed", "conclusion": "failure"}}
+	w.watched(going(7, "c7c7c7c7c7", at(7)), c6, c5, c4, c3, c2, c1)
+	w.pass(time.Minute)
+	if len(w.gh.reruns) != 1 || w.gh.reruns[5] != 1 {
+		t.Fatalf("ran again %v, want the run that failed alone", w.gh.reruns)
+	}
+	w.gh.after[5] = "failure"
+	w.gh.finish(5)
+	w.look()
+	w.pass(time.Minute)
+	runs := w.runs(g.ID)
+	if len(runs) != 1 || runs[0].Outcome != store.GuardTask {
+		t.Fatalf("runs = %+v, want one that made a task", runs)
+	}
+	task, err := w.store.Get(runs[0].Task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(task.Text, "since commit c5c5c5c (commit c5c5c5c5c5)") || !strings.Contains(task.Text, "(c3c3c3c)") {
+		t.Errorf("the task blames another commit than the one that failed:\n%s", task.Text)
+	}
+}
+
+func TestAFailureWhoseRunAgainAPushCancelsIsUpToTheNewerRun(t *testing.T) {
+	for _, ends := range []string{"success", "failure"} {
+		t.Run(ends, func(t *testing.T) {
+			w := newWorld(t)
+			g := w.guard(ciGuard())
+			w.redMain()
+			w.pass(time.Minute)
+			w.gh.after[3] = "cancelled"
+			w.gh.finish(3)
+			c4 := going(4, "c4c4c4c4c4", w.now)
+			w.gh.jobs[4] = w.gh.jobs[3]
+			w.watched(append([]map[string]any{c4}, w.gh.runs...)...)
+			for range 3 {
+				w.pass(time.Minute)
+			}
+			if len(w.gh.reruns) != 1 || w.gh.reruns[3] != 1 || len(w.runs(g.ID)) != 0 || len(w.tasks()) != 0 {
+				t.Fatalf("while the newer run goes: ran again %v, told %+v", w.gh.reruns, w.runs(g.ID))
+			}
+			w.gh.after[4] = ends
+			w.gh.finish(4)
+			w.look()
+			w.pass(time.Minute)
+			w.pass(time.Minute)
+			if ends == "success" {
+				if len(w.gh.reruns) != 1 || len(w.runs(g.ID)) != 0 || len(w.tasks()) != 0 {
+					t.Fatalf("main green again ran again %v, told %+v", w.gh.reruns, w.runs(g.ID))
+				}
+				return
+			}
+			if len(w.gh.reruns) != 2 || w.gh.reruns[4] != 1 {
+				t.Fatalf("the newer run failed and was not run again: %v", w.gh.reruns)
+			}
+			w.gh.finish(4)
+			w.look()
+			w.pass(time.Minute)
+			if runs := w.runs(g.ID); len(runs) != 1 || runs[0].Outcome != store.GuardTask {
+				t.Fatalf("runs = %+v, want one that made a task", runs)
+			}
+		})
+	}
+}
+
+// Nobody tries the commits of a run cancelled with no newer one, as by hand: main is taken for red until one does.
+func TestARunCancelledWithNoNewerOneIsRunAgain(t *testing.T) {
+	w := newWorld(t)
+	w.guard(ciGuard())
+	w.watched(pushRun(2, "c2c2c2c2c2", "cancelled", start.Add(-time.Hour)), pushRun(1, "c1c1c1c1c1", "success", start.Add(-2*time.Hour)))
+	w.pass(time.Minute)
+	if w.gh.reruns[2] != 1 {
+		t.Errorf("ran again %v, want the cancelled run", w.gh.reruns)
 	}
 }
 

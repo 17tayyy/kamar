@@ -68,8 +68,9 @@ another. Scheduled tasks live in kamar's database: the Automatic page, in the ap
 
 Guards have kamar act when something happens. When the CI of a main branch goes red it runs the failed jobs
 again once: green again, its history keeps it as flaky, with the test the log names; still red, it makes the
-task to fix it, with the log and the commit that broke it, the first red one after the last green. When GitHub
-did not start the CI for billing, it only tells.
+task to fix it, with the log and the commit that broke it, the first red one after the last green. A run that
+GitHub cancelled as another push came does not count: the newer run says how the branch goes. When GitHub did
+not start the CI for billing, it only tells.
 
 A new error in an error tracker makes a task that investigates it and changes nothing, following the skill
 `investigate-error` of kamar's plugin, waiting for your OK by default: its report opens with its verdict, and

@@ -51,6 +51,22 @@ func (c Client) Runs(ctx context.Context, r Repo, branch string) ([]Run, error) 
 	return out.Runs, nil
 }
 
+// Counted are the runs that say how branch goes, from those of its pushes in runs, the newest first: all but the
+// cancelled ones with a newer run of their workflow. GitHub cancels those that wait in a concurrency group as another
+// push comes, and the newer run tries their commits too.
+func Counted(runs []Run, branch string) []Run {
+	newer := map[string]bool{}
+	var out []Run
+	for _, r := range runs {
+		if r.Branch != branch || r.Event != "push" || r.Conclusion == "cancelled" && newer[r.Workflow] {
+			continue
+		}
+		newer[r.Workflow] = true
+		out = append(out, r)
+	}
+	return out
+}
+
 // Run reads a run of r's workflows as it is now, with its latest attempt.
 func (c Client) Run(ctx context.Context, r Repo, id int64) (Run, error) {
 	var out Run
