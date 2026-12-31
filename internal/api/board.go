@@ -197,8 +197,8 @@ type boardPull struct {
 	Rounds    int    `json:"rounds,omitempty"`
 	// Risk is the highest level of the risks its brief found: high, medium or low; none without a brief or risks.
 	Risk string `json:"risk,omitempty"`
-	// Counts says it is one of those the number of the page of the pull requests has, unless it goes in on its own. Auto,
-	// Pending and Red are those of its line there.
+	// Counts says it is one that waits for the user, unless it goes in on its own. Auto, Pending and Red are those of its
+	// line in the history.
 	Counts  bool   `json:"counts,omitempty"`
 	Auto    string `json:"auto,omitempty"`
 	Pending bool   `json:"pending,omitempty"`
@@ -284,7 +284,7 @@ type boardReads struct {
 	byKey map[string]store.Pull
 	// waits are the tasks and pull requests in the column of what waits.
 	waits map[string]bool
-	// prs says of a pull request what its page does.
+	// prs says of a pull request what the list of them does.
 	prs *prReads
 }
 

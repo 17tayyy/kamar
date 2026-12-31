@@ -3,6 +3,7 @@
 import { brainPath, brainMoved, notesMoved, servingMoved } from "~/work/notes";
 import { brainHome } from "./brainPage";
 import { historyAddress, releaseId } from "./history";
+import { prsAddress } from "./prs";
 import { settingsMoved } from "./settingsAt";
 import { boardHome, inboxHome, itemOf, setupAddress, workAddress } from "./whole";
 
@@ -41,7 +42,22 @@ export function waitAt(key: string): string | undefined {
   const task = /^(?:ask|task|scheduled):([^:@]+)/.exec(key)?.[1];
   if (task) return "/tasks/" + encodeURIComponent(task);
   const [, repo, number] = /^(?:pull|decisions):([^/:#]+\/[^/:#]+)#(\d+)/.exec(key) || [];
-  return repo && `/pulls/${repo}/${number}`;
+  return repo && prsAddress({}, { work: `${repo}/${number}` });
+}
+
+const pullPage = /^\/pulls\/([^/]+\/[^/]+\/\d+)$/;
+
+// pullsMoved is where the page of the pull requests opens, and that of each of them: all are in the history. Going through
+// those that waited is of the inbox.
+function pullsMoved(page: string, search: string, hash: string): string {
+  const q = new URLSearchParams(search);
+  const [, own] = pullPage.exec(page) || [];
+  // The page each one had named its parts another way.
+  if (own) return prsAddress({}, { work: own, tab: q.get("tab") === "changes" ? "changes" : undefined });
+  const work = q.get("work");
+  if (work && q.get("review")) return workAddress(work, "waiting");
+  const left = search.split("&").filter((p) => p && !["closed", "review"].includes(p.split("=")[0]));
+  return [prsAddress(), ...left].join("&") + hash;
 }
 
 // The views and the filters the page of before had at /, which the inbox has not.
@@ -83,6 +99,7 @@ function step(address: string): string {
   if (/^\/chat(\/|$)/.test(page)) return inboxHome;
   if (page === "/pages") return historyAddress({ filter: "report" });
   if (page === "/releases" || page.startsWith("/releases/")) return releaseMoved(page);
+  if (page === "/pulls" || pullPage.test(page)) return pullsMoved(page, search, hash);
   if (page === "/memory" || page.startsWith("/memory/")) return brainMoved(page, search);
   if (page === brainPath || page === brainHome) return notesMoved(address);
   const q = new URLSearchParams(search);

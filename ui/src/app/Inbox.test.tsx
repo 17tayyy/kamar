@@ -13,7 +13,7 @@ const frame = {
     { name: "blog", repos: ["acme/blog"], running: 0 },
   ],
   waiting: 5,
-  pulls: 1,
+
   computers: [{ name: "", online: true, slots: 2, running: 1 }],
   accounts: [],
 };
@@ -307,11 +307,11 @@ test("a pull request merged from the menu of its row leaves at once, and comes b
   expect(sent).toEqual([{ path: "/pulls/acme/shop/214/act", body: { action: "land", method: "squash", sha: "abc" } }]);
   // What is open gives way to the next one.
   expect([rows(), opened()]).toEqual([["w1", "proposal:x1", "e2"], "w1"]);
-  expect($('[data-page="pulls"] [title]')).toBeNull();
+  expect(inBar("inbox")).toContain("3");
   await answer();
   await settle();
   expect(rows()).toContain("p1");
-  expect($('[data-page="pulls"] [title]')?.textContent).toBe("1");
+  expect(inBar("inbox")).toContain("4");
   expect(alerts()).toContain("GitHub is down");
 });
 
@@ -349,11 +349,11 @@ test("a task with two things that wait has a row for each, and with its pull req
 });
 
 test("what kamar has under way is in the bar on every page, with what asks, and opens where it is", async () => {
-  await open("/pulls");
+  await open("/tasks");
   await settle(20);
   const live = () => all("[data-under-way] [data-live]").map((l) => [l.dataset.live, l.getAttribute("href")]);
   expect(live()).toEqual([
-    ["r1", "/board?work=r1&in=working&from=/pulls"],
+    ["r1", "/board?work=r1&in=working&from=/tasks"],
     ["w1", "/?work=w1&in=waiting"],
   ]);
   expect($('[data-live="r1"]')!.textContent).toContain("18 min");
@@ -365,7 +365,7 @@ test("what kamar has under way is in the bar on every page, with what asks, and 
 test("a work under way opens on the whole page from the bar, and closing it goes back to the page the user was at", async () => {
   answers["/board"] = { ...board, waiting: [], working: ["r1", "r2", "r3"].map((task) => ({ ...board.working[0], task })) };
   const wide = () => [opened(), panel()?.dataset.wide];
-  await open("/pulls?closed=1");
+  await open("/tasks?pulls=closed");
   await settle(20);
   await click($('[data-live="r1"]'));
   expect(wide()).toEqual(["r1", "true"]);
@@ -377,7 +377,7 @@ test("a work under way opens on the whole page from the bar, and closing it goes
   await key("j");
   expect(wide()).toEqual(["r3", "true"]);
   await key("Escape");
-  expect([at(), opened()]).toEqual(["/pulls?closed=1", undefined]);
+  expect([at(), opened()]).toEqual(["/tasks?pulls=closed", undefined]);
   // Made small it is beside the board, as any other, and stays so.
   await click($('[data-live="r1"]'));
   await click(panel()!.querySelector('[aria-label="Shrink"]'));

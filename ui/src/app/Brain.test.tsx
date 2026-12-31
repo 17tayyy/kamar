@@ -9,7 +9,7 @@ const frame = {
     { name: "blog", repos: ["acme/blog"], running: 0 },
   ],
   waiting: 0,
-  pulls: 0,
+
   computers: [],
   accounts: [],
 };
@@ -562,38 +562,6 @@ test("a note opened from the work that learned it goes to that work and back to 
   expect(panel()!.querySelector("h2")!.textContent).toBe("About limit");
   await key("Escape");
   expect(at()).toBe("/");
-});
-
-test("a note opened while reviewing leaves the review as it was once it closes", async () => {
-  const yours = [1, 2].map((n) => ({
-    pull: "acme/shop#" + n,
-    number: n,
-    title: "Job t" + n,
-    url: "",
-    author: "ana",
-    state: "open",
-    repo: "acme/shop",
-    project: "shop",
-    task: "t" + n,
-    additions: 1,
-    deletions: 0,
-    at: "",
-  }));
-  answers["/prs"] = { yours, others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] };
-  answers["/work/t1"] = { ...task("t1"), notes: { learned: [{ title: "The limit", outcome: "kept", path: limit.path }] } };
-  await open("/pulls?work=t1&review=1");
-  expect(panel()!.hasAttribute("data-wide")).toBe(true);
-  await click($("[data-learned]"));
-  expect(at()).toBe(`/pulls?work=note:${limit.path}&review=t1&of=t1`);
-  expect(panel()!.hasAttribute("data-wide")).toBe(false);
-  // Through another note and another work, it is still the first work that was being reviewed.
-  await click(panel()!.querySelector("[data-body] a"));
-  const { openOver } = await import("~/data/brainPage");
-  expect(openOver("t2", at())).toBe(`/pulls?work=t2&review=t1&of=note:${short.path}&of=t1`);
-  await key("Escape");
-  expect(at()).toBe("/pulls?work=t1&review=1");
-  expect(panel()!.hasAttribute("data-wide")).toBe(true);
-  expect(panel()!.textContent).toContain("going through them");
 });
 
 test("the work that used it: five, those that have it now first, with what each said, and the rest on a press", async () => {

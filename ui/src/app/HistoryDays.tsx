@@ -1,17 +1,19 @@
-import { ChevronLeft, ChevronRight, FileText, GitMerge, Moon, Package, ShieldCheck, Tag, type LucideIcon } from "lucide-react";
+import { ChevronLeft, ChevronRight, FileText, GitMerge, GitPullRequest, Moon, Package, ShieldCheck, Tag, type LucideIcon } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useData } from "~/data/api";
 import { calendarPath, filterOf, historyAddress, type History, type HistoryCalendar, type HistoryHead } from "~/data/history";
+import { prsAddress } from "~/data/prs";
 import { locale, t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link, useAddress } from "~/router";
 import { plain as unmarked } from "~/work/fold";
 import { usePhone } from "~/work/phone";
-import { awayDay, capital, chooseDay, dateOf, dayName, daysAfter, dayWords, standingOfKind, useListed, useView, type Look } from "./historyView";
+import { count } from "./HistoryFound";
+import { awayDay, capital, chooseDay, dateOf, dayName, daysAfter, dayWords, useListed, useView, type Look } from "./historyView";
 import { focus, iconButton } from "./look";
 import { Older } from "./Older";
 import { Mark } from "./ProjectMark";
-import { StateIcon } from "./StateIcon";
+import { StateIcon, standingOfKind } from "./StateIcon";
 
 // The days of the history, each with what it was about, to enter any of them, and the month to go to one further back.
 
@@ -236,6 +238,9 @@ export function HistoryDays({ data, project, look, today, className }: Props & {
       {(toRelease > 0 || filter === "to_release") && (
         <Place icon={Package} is="to_release" name={t("history.filter.to_release")} on={on === "waits"} says={String(toRelease)} to={historyAddress({ filter: "to_release" })} />
       )}
+      {(!!data.pulls || on === "pulls") && (
+        <Place icon={GitPullRequest} is="pulls" name={t("prs.all")} on={on === "pulls"} says={count.format(data.pulls ?? 0)} to={prsAddress()} />
+      )}
       {heads.map((d, i) => {
         const group = groupOf(d.day);
         return (
@@ -245,7 +250,7 @@ export function HistoryDays({ data, project, look, today, className }: Props & {
           </div>
         );
       })}
-      {more && <Older asks={false} bringing={bringing} load={load} n={heads.length} />}
+      {more && <Older bringing={bringing} load={load} n={heads.length} />}
     </nav>
   );
 }

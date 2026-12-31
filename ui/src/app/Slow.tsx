@@ -12,12 +12,11 @@ import { shortRepo, usd, whysText, whyWords } from "~/work/format";
 import { usePhone } from "~/work/phone";
 import { BoardMenu } from "./BoardMenu";
 import { Mark } from "./ProjectMark";
-import { standingOfKind } from "./historyView";
 import { box, draws, focus, glide, rise, smallButton } from "./look";
 import { card, cardTitle } from "./PerformanceCards";
 import { actionsOfTop, unfold } from "./performanceView";
-import { lower, missOf } from "./Prs";
-import { StateIcon } from "./StateIcon";
+import { lower, missOf } from "./prsView";
+import { StateIcon, standingOfKind } from "./StateIcon";
 
 // How many works a row shows until the rest are asked for.
 const most = 8;

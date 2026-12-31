@@ -57,7 +57,7 @@ const keyOnBoard = (ids) => (board) => ({
 
 const empty = {
   "/board": (b) => ({ ...b, ideas: [], issues: [], working: [], waiting: [], ended: [], ended_yesterday: 0, yesterday_by: {} }),
-  "/prs": () => ({ yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] }),
+  "/prs": (p) => ({ ...p, counts: { open: 0, merged: 0, closed: 0 }, open: [], days: [], repos: [], authors: [], more: undefined }),
   "/history": (h) => ({ recent: Array.from({ length: 14 }, (_, i) => ({ day: day(13 - i), works: 0, alone: 0, failed: 0 })), counts: zero(h.counts), days: [], waits: [], not_out: [] }),
   "/auto": (a) => ({ ...a, week: a.week.map((d) => ({ ...d, due: [] })), schedules: [], guards: [] }),
   "/brain/vault": (v) => ({ ...v, notes: 0, used: 0, cards: [], kinds: zero(v.kinds), items: [], links: [] }),
@@ -120,7 +120,7 @@ const pages = {
   inbox: { at: "/", wait: "[data-inbox]" },
   "board-list": { at: "/board", wait: "[data-board]" },
   "board-columns": { at: "/board", wait: "[data-board]", columns: true },
-  prs: { at: "/pulls", wait: "[data-prs]" },
+  prs: { at: "/tasks?pulls=all", wait: "[data-look=pulls]" },
   history: { at: "/tasks", wait: "[data-history]" },
   auto: { at: "/schedules", wait: "[data-auto]" },
   brain: { at: "/brain", wait: "[data-folder], [data-empty]" },
@@ -166,7 +166,7 @@ function shotsOf(ids) {
     panel("ready-" + tab, waits(ids.done, "&tab=" + tab), { answers: { ...board, [`/pulls/${R}/7/activity`]: () => talk } });
   panel("failed", waits(ids.failed));
   panel("merged", "/tasks?work=" + ids.merged);
-  panel("theirs", `/pulls?work=${R}/8`);
+  panel("theirs", `/tasks?pulls=all&work=${R}/8`);
   panel("note", "/brain?work=note:" + ids.note);
   panel("schedule", "/schedules?work=schedule:" + ids.schedule);
   panel("guard", "/schedules?work=watch:" + ids.guard);
@@ -215,7 +215,7 @@ function shotsOf(ids) {
   const idle = (a) => (a.agent === "briefs" ? a : { ...a, works: 0, did: {}, cost_usd: undefined, latest: [] });
   const nothing = (p) => ({ ...p, weeks: p.weeks.map(({ week }) => ({ week, untouched: { n: 0, of: 0 }, first: { n: 0, of: 0 }, alone: { n: 0, of: 0 }, lead: { n: 0 } })), agents: p.agents.map(idle), rows: [], top: [], slow: undefined });
   state("performance-nothing", "/settings/performance?agent=briefs", { "/performance": nothing }, { wait: "[data-agent-inside=briefs]" });
-  state("older-failed", "/pulls", { "/prs": (now) => ({ ...now, more: true, others: [] }), "/prs/merged": () => undefined }, { wait: "[data-older]" });
+  state("older-failed", "/tasks?pulls=all", { "/prs": (now, url) => (url.searchParams.has("rows") ? undefined : { ...now, more: true }) }, { wait: "[data-look=pulls] [data-older]" });
   // Pages without what goes first in them, whose next thing takes its place.
   const guardsAlone = (a) => ({ ...a, week: a.week.map((d) => ({ ...d, due: [] })), schedules: [] });
   add("state", "state-auto-guards", ["light", "phone"], { ...pages.auto, answers: { ...board, "/auto": guardsAlone } });
@@ -240,7 +240,7 @@ function shotsOf(ids) {
   for (const name of ["board-list", "board-columns", "prs", "history", "auto", "brain", "performance", "brain-health", "performance-agents"])
     add("beside", name + "-beside", ["light", "mid", ...(pages[name].also ? ["dark"] : [])], {
       ...pages[name],
-      at: { "board-list": work("issue:kamar:" + ids.issue), "board-columns": work("issue:kamar:" + ids.issue), prs: `/pulls?work=${R}/8`, history: "/tasks?work=" + ids.merged, auto: "/schedules?work=watch:" + ids.guard, brain: "/brain?work=note:" + ids.note, performance: "/settings/performance?work=" + ids.merged, "brain-health": "/brain?view=health&work=note:" + ids.note, "performance-agents": `/settings/performance?agent=task&work=${ids.merged}&in=task` }[name],
+      at: { "board-list": work("issue:kamar:" + ids.issue), "board-columns": work("issue:kamar:" + ids.issue), prs: `/tasks?pulls=all&work=${R}/8`, history: "/tasks?work=" + ids.merged, auto: "/schedules?work=watch:" + ids.guard, brain: "/brain?work=note:" + ids.note, performance: "/settings/performance?work=" + ids.merged, "brain-health": "/brain?view=health&work=note:" + ids.note, "performance-agents": `/settings/performance?agent=task&work=${ids.merged}&in=task` }[name],
       answers: { ...board, ...pages[name].answers },
     });
   return out.filter((s) => only.test(`${s.name}-${s.look}`));

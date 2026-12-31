@@ -1,6 +1,6 @@
 {
   "Task": "/tasks/t1",
-  "Pull": "/pulls/acme/shop/7",
+  "Pull": "/tasks?pulls=all&work=acme/shop/7",
   "Page": "/pages/p1",
   "Guard": "/guards?open=g1",
   "Proposal": "/?work=wait:proposal:7",

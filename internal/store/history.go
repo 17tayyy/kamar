@@ -54,6 +54,12 @@ func (s *Store) PullsNamed(refs []PullRef) ([]Pull, error) {
 		scanPull, jsonList(refs))
 }
 
+// PullsWhole are the pull requests of refs kamar follows, with their texts.
+func (s *Store) PullsWhole(refs []PullRef) ([]Pull, error) {
+	return many(s.read, `SELECT `+pullColumns+` FROM json_each(?) r CROSS JOIN pulls ON repo = r.value ->> '$.repo' AND number = r.value ->> '$.number'`,
+		scanPull, jsonList(refs))
+}
+
 // PullsOfTasks are the pull requests that came from the tasks of ids, without their texts.
 func (s *Store) PullsOfTasks(ids []string) ([]Pull, error) {
 	return many(s.read, `SELECT `+lightPull+` FROM pulls WHERE task_id != '' AND task_id IN (SELECT value FROM json_each(?)) ORDER BY repo, number`,

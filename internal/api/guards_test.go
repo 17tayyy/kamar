@@ -43,7 +43,7 @@ func TestAGuardThatWentOffReachesTheInboxAndThePhone(t *testing.T) {
 	}
 	k.s.lookForNews(context.Background())
 	got := ps.take()
-	if len(got) != 1 || got[0].Title != "PR sin actividad · api" || got[0].Body != "#7 Moves the exports · de someone · Moves the exports to a queue" || got[0].URL != "/pulls/o/api/7" {
+	if len(got) != 1 || got[0].Title != "PR sin actividad · api" || got[0].Body != "#7 Moves the exports · de someone · Moves the exports to a queue" || got[0].URL != "/tasks?pulls=all&work=o/api/7" {
 		t.Fatalf("the phone got %+v", got)
 	}
 	k.s.lookForNews(context.Background())

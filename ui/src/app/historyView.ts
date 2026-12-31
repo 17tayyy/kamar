@@ -19,9 +19,9 @@ import {
   type HistoryDay,
   type HistoryHead,
   type HistoryRow,
-  type Kind,
 } from "~/data/history";
 import type { Loaded } from "~/data/live";
+import { prsAddress, type Prs } from "~/data/prs";
 import { workOf } from "~/data/whole";
 import { locale, t } from "~/i18n";
 import { navigate, query } from "~/router";
@@ -32,7 +32,8 @@ import { copyAddress, onGitHub, type Action } from "./boardActions";
 import { useAway, type Away } from "./historyAway";
 import { awayBandsOf, bandsOf, inOrder, type Band } from "./historyBands";
 import { useInbox } from "./inboxView";
-import type { Standing } from "./StateIcon";
+import { inList, placeOfPull, useAllPulls, type AllPulls } from "./prsView";
+import { standingOfKind } from "./StateIcon";
 import { useWatched } from "./useWatched";
 
 // What the page has besides its answer: how many pages of the days before were asked for, of which filter, and of the list
@@ -149,7 +150,6 @@ function useFound(data: History | undefined, address: string, project: string): 
   const pages = own && of === key ? asked : 0;
   const [turn, redraw] = useReducer((n: number) => n + 1, 0);
   // turn says one of the pages has another answer.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   const older = useMemo(() => olderOf(data?.next, pages, address, project), [data?.next, pages, address, project, turn]);
   // As a new day comes, those before are asked for from another one: what was shown stays until they are here.
   const had = useRef<{ key: string; days: HistoryDay[] }>({ key: "", days: [] });
@@ -184,8 +184,9 @@ export function loadOlder(data: History, address: string, project: string) {
 
 // Look is what the history shows beside its days.
 export interface Look {
-  // is says whether it is a day, what ended while the user was away, what a filter finds or what waits for a release.
-  is: "day" | "new" | "found" | "waits";
+  // is says whether it is a day, what ended while the user was away, what a filter finds, what waits for a release or all the
+  // pull requests.
+  is: "day" | "new" | "found" | "waits" | "pulls";
   // day is the one it shows, with what it adds up to as soon as that is known, whole once its rows are here, and why
   // they are not.
   day: string;
@@ -199,12 +200,14 @@ export interface Look {
   news: boolean;
   waits: Placed[];
   found: Found;
+  pulls?: AllPulls;
 }
 
 const nothing: HistoryRow[] = [];
 
 export function useLook(data: History | undefined, address: string, project: string): Look {
   const found = useFound(data, address, project);
+  const pulls = useAllPulls(address, project);
   const away = useAway();
   const board = useData<Board>("/board", seldom).data;
   const waits = useInbox(useMemo(() => board && ofProject(board, project), [board, project]));
@@ -218,7 +221,7 @@ export function useLook(data: History | undefined, address: string, project: str
   );
   const news = since > 0 && (ended.length > 0 || waits.some((p) => waitedSince(p) > since));
   const asks = dayIn(data, address);
-  const is = data?.releases ? "waits" : isNarrowed(address) ? "found" : !asks && (news || dayOf(address) === awayDay) ? "new" : "day";
+  const is = pulls ? "pulls" : data?.releases ? "waits" : isNarrowed(address) ? "found" : !asks && (news || dayOf(address) === awayDay) ? "new" : "day";
   // With no day in the address it is the last one with something.
   const day = asks || all?.days[0]?.day || todayOf(data);
   const here = is === "day" ? all?.days.find((d) => d.day === day) : undefined;
@@ -241,6 +244,7 @@ export function useLook(data: History | undefined, address: string, project: str
     news,
     waits,
     found,
+    pulls,
   };
 }
 
@@ -278,20 +282,8 @@ export function useListed(data: History, project: string, day: string): Listed {
       load: () => (last?.error && !last.data ? again(paths.at(-1)!) : (!last || last.data) && set({ listed: paths.length + 1 })),
     };
     // turn says one of the pages has another answer.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, paths, oldest, turn]);
 }
-
-const standings: Record<Kind, Standing["state"]> = {
-  production: "production",
-  to_release: "merged",
-  merged: "merged",
-  failed: "failed",
-  report: "report",
-  cancelled: "cancelled",
-  done: "done",
-};
-export const standingOfKind = (kind: Kind): Standing => ({ state: standings[kind], place: "done" });
 
 function deleteWork(r: HistoryRow) {
   askSure({
@@ -332,13 +324,15 @@ export const waitsShut = "shut:new:waits";
 // isAside says that what waits is neither a work nor a pull request, as with a repository to set up: only the inbox has it.
 export const isAside = (p: Placed) => !!workOf(p)?.startsWith("wait:");
 
+const noPulls: Prs = { today: "", counts: { open: 0, merged: 0, closed: 0 }, open: [], days: [], repos: [], authors: [] };
+
 // useHistoryBeside is the history as the page something opens beside: J and K go through what it shows, in the order it is
 // drawn.
 export function useHistoryBeside(data: History | undefined, { id, project, address, frame }: Around): Beside {
   const look = useLook(data, address, project);
   const board = useData<Board>("/board", seldom).data;
   const { unfolded } = useView();
-  const { found } = look;
+  const { found, pulls } = look;
   const [filter, day, of] = [filterOf(address), dayOf(address), query("of")];
   const rows =
     look.is === "waits"
@@ -358,18 +352,33 @@ export function useHistoryBeside(data: History | undefined, { id, project, addre
     day: dayOfThing(r),
   });
   const waits = look.is === "new" && board && !unfolded.includes(waitsShut) ? look.waits.filter((p) => workOf(p) && !isAside(p)).map((p) => boardPlace(p, board, frame)) : [];
-  const list = [...waits, ...rows.map(placeOf)];
+  const list = pulls ? inList(pulls.data ?? noPulls, unfolded, id).map(placeOfPull) : [...waits, ...rows.map(placeOf)];
   // The days before come as the user nears the last one: where the list is not seen, going down it does not bring them.
   const at = list.findIndex((p) => isPlace(p, id));
-  const near = look.is === "found" && found.more && !found.bringing && at >= 0 && at >= list.length - 2;
+  const near = at >= 0 && at >= list.length - 2 && (pulls ? !!pulls.data?.more && !pulls.bringing : look.is === "found" && found.more && !found.bringing);
+  const loadPulls = pulls?.load;
   useEffect(() => {
-    if (near && data) loadOlder(data, address, project);
-  }, [near, data, address, project, found.days]);
+    if (!near) return;
+    if (loadPulls) loadPulls();
+    else if (data) loadOlder(data, address, project);
+    // Asked for once for each answer, and not as the page is drawn again.
+  }, [near, data, address, project, found.days, pulls?.data]);
   // What only the history has, in a day that is not the one shown.
   const on = openDayOf(address);
   const brought = on && at < 0 ? data?.days.find((d) => d.day === on) : undefined;
   const apart = useData<History>(on && at < 0 && data && !brought ? dayPath(project, on) : null, seldom);
   const row = at < 0 ? (brought ? [brought] : (apart.data?.days ?? [])).flatMap((d) => d.rows.map((r) => ({ ...r, day: d.day }))).find((r) => isRow(r, id)) : undefined;
+  if (pulls)
+    return {
+      page: "history",
+      known: !!pulls.data || !!pulls.failed,
+      at: list[at],
+      list,
+      review: [],
+      address: (p) => prsAddress(pulls.filter, { work: p.id }),
+      closed: prsAddress(pulls.filter),
+      seen: '[data-history] [data-row][aria-current="true"]',
+    };
   const known = look.is === "found" ? found.reached : look.is !== "day" || !!look.whole || !!look.failed;
   return {
     page: "history",

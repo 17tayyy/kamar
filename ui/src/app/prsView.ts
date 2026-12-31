@@ -1,25 +1,28 @@
-import { useMemo, useReducer, useSyncExternalStore } from "react";
-import { again, peek } from "~/data/api";
-import type { Loaded } from "~/data/live";
-import { aliasOf, filterOf, groups, idOf, isRow, ofProject, olderPath, prsAddress, type MergedPage, type PrGroup, type PrRow, type Prs } from "~/data/prs";
+import { useRef, useSyncExternalStore } from "react";
+import { again, useData } from "~/data/api";
+import type { HistoryRow, Kind } from "~/data/history";
+import { aliasOf, idOf, isRow, prsAddress, prsOf, prsPath, type PrFilter, type PrRow, type Prs } from "~/data/prs";
 import { t, type Key } from "~/i18n";
+import { turnText } from "~/work/pull";
+import type { Place } from "./beside";
 import { copyAddress, onGitHub, type Action } from "./boardActions";
-import type { Around, Beside, Place } from "./beside";
 import { hold, landFrom } from "./land";
-import { useWatched } from "./useWatched";
-import { pullStanding, type Standing } from "./StateIcon";
+import { shortOf } from "./short";
+import { pullStanding, standingOfKind, type Standing } from "./StateIcon";
+import { goesInOf, undoneOf } from "./workActions";
 
-// What the page of the pull requests has besides its answer: how far the days before were opened, and what is unfolded.
+// The list of all the pull requests has more of those that ended as the user goes down it: how many were asked for, twice as
+// many each time, and of which filter. filtering says that a phone shows how to narrow it.
 interface View {
-  // from is the address of the first page of the older ones, after the last merged one of the page; those that come after
-  // another are not of this list. pages is how many were asked for.
-  from: string;
-  pages: number;
-  bots: boolean;
+  of: string;
+  rows: number;
   filtering: boolean;
 }
 
-let view: View = { from: "", pages: 0, bots: false, filtering: false };
+// first is how many the server gives unless it is asked for more.
+const first = 60;
+
+let view: View = { of: "", rows: first, filtering: false };
 const watchers = new Set<() => void>();
 function set(next: Partial<View>) {
   view = { ...view, ...next };
@@ -29,101 +32,131 @@ const watch = (w: () => void) => {
   watchers.add(w);
   return () => void watchers.delete(w);
 };
-export const useView = () => useSyncExternalStore(watch, () => view);
-export const showBots = (bots: boolean) => set({ bots });
-export const showFilter = (filtering: boolean) => set({ filtering });
+const useView = () => useSyncExternalStore(watch, () => view);
+export const useFiltering = () => useView().filtering;
+export const showFiltering = (filtering: boolean) => set({ filtering });
 
-const keyOf = (data: Prs, address: string, project: string) => {
-  const last = data.merged.at(-1)?.pull;
-  return last ? olderPath(address, project, last) : "";
+export interface AllPulls {
+  filter: PrFilter;
+  data?: Prs;
+  // failed is why what was asked for did not come, and bringing how the ones before are.
+  failed?: { why: string; retry: () => void };
+  bringing: "" | "loading" | "failed";
+  load: () => void;
+}
+
+// useAllPulls are the pull requests an address asks for, if it does. While others come, those there were stay.
+export function useAllPulls(address: string, project: string): AllPulls | undefined {
+  const { of, rows } = useView();
+  const filter = prsOf(address);
+  const key = filter ? prsPath(filter, project) : "";
+  const path = filter ? (of === key && rows > first ? prsPath(filter, project, rows) : key) : null;
+  const { data, error } = useData<Prs>(path);
+  const last = useRef<{ key: string; data?: Prs }>({ key: "" });
+  if (data) last.current = { key, data };
+  if (!filter) return undefined;
+  const more = !data && last.current.key === key;
+  const retry = () => again(path!);
+  return {
+    filter,
+    data: data ?? (error && !more ? undefined : last.current.data),
+    failed: error && !data && !more ? { why: error, retry } : undefined,
+    bringing: !more ? "" : error ? "failed" : "loading",
+    load: () => (more ? error && retry() : data && set({ of: key, rows: (of === key ? rows : first) * 2 })),
+  };
+}
+
+export const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
+// missOf is what a pull request lacks to be merged on its own, in words.
+export function missOf({ code, detail = "" }: { code: string; detail?: string }): string {
+  if (code === "checks" || code === "brief") return t(`inbox.am.no.${code}.${detail}` as Key);
+  const [lines, max = ""] = detail.split("/");
+  return code === "size" ? t("inbox.am.no.size", { lines, max }) : t(`inbox.am.no.${code}` as Key, { path: detail, state: detail });
+}
+
+// lineOf is what is always said under a title: where one that is open is, or that one that merged is undone. A phone has no
+// room for what it does, as in the rest of the history.
+export function lineOf(r: PrRow, phone = false): string {
+  if (r.state === "merged") return undoneOf(r);
+  if (r.state === "closed") return "";
+  if (r.task_state === "queued") return t("prs.queued");
+  if (r.task_state === "waiting") return t("prs.asks");
+  if (r.task_state === "stopping") return t("prs.stopping");
+  if (r.task_state) return [t(`board.doing.${r.phase || "setup"}`), r.round && t("prs.round", { n: r.round })].filter(Boolean).join(" · ");
+  // That what the user asked of one is off comes before its turn.
+  if (r.waits_turn) return [goesInOf({ stayed: r.stayed }), turnText(r.waits_turn, true)].filter(Boolean).join(" · ");
+  // What went wrong is said before it, and once.
+  const said = !!failsOf(r) && (r.stopped || ["checks", "gates"].includes(r.misses?.code ?? ""));
+  const misses = r.misses && t("prs.notAlone", { why: lower(missOf(r.misses)) });
+  const says = goesInOf(r) || (said ? "" : misses || (!phone && r.summary) || (r.reverts && t("prs.undoes", { n: r.reverts })));
+  // Those of kamar are drafts until they go in.
+  return [r.state === "draft" && !r.task && !r.mine && t("prs.draft"), says].filter(Boolean).join(" · ");
+}
+
+// failsOf is what went wrong with an open one, when something did.
+export function failsOf(r: PrRow): string {
+  if (r.state === "merged" || r.state === "closed" || r.task_state) return "";
+  if (r.stopped === "cancelled") return t("prs.cancelled");
+  if (r.stopped) return r.why ? t("prs.failed", { why: lower(shortOf(r.why, null).says) }) : t("prs.failedOnly");
+  if (r.red) return t("prs.red");
+  return r.checks && r.checks.passed < r.checks.of ? t("prs.checksOf", { n: r.checks.passed, of: r.checks.of }) : "";
+}
+
+const kindOf = (r: PrRow): Kind | undefined => {
+  if (r.state === "merged") return r.ships === "production" ? "production" : r.ships === "pending" ? "to_release" : "merged";
+  return r.state === "closed" ? "cancelled" : undefined;
 };
 
-interface Older {
-  // paths are the pages there are and the one that comes, and more says there are others after them.
-  paths: string[];
-  rows: PrRow[];
-  more?: boolean;
-  state: "" | "loading" | "failed";
-}
+// historyRowOf is a pull request as a row of the history has it.
+export const historyRowOf = (r: PrRow): HistoryRow => ({
+  key: "pull:" + r.pull,
+  type: r.task ? "work" : "pull",
+  task: r.task,
+  title: r.title,
+  short: r.short,
+  repo: r.repo,
+  project: r.project,
+  kind: kindOf(r),
+  at: r.at ?? "",
+  alone: r.alone,
+  rounds: r.rounds,
+  worked: r.worked,
+  cost_usd: r.cost_usd,
+  additions: r.additions,
+  deletions: r.deletions,
+  pull: r.pull,
+  url: r.url,
+  author: r.author,
+  mine: r.mine || !!r.task,
+  bot: r.robot,
+  gist: r.state === "merged" || r.state === "closed" ? r.summary || (r.reverts && t("prs.undoes", { n: r.reverts })) || "" : undefined,
+});
 
-// olderOf are the merged ones of the days before, up to so many pages, each after the last one of the page before it.
-function olderOf(from: string, pages: number, address: string, project: string): Older {
-  const out: Older = { paths: [], rows: [], state: "" };
-  let next = from;
-  while (next && out.paths.length < pages) {
-    out.paths.push(next);
-    const { data, error } = peek(next) as Loaded<MergedPage>;
-    if (!data) return { ...out, more: true, state: error ? "failed" : "loading" };
-    out.rows.push(...data.merged);
-    out.more = !!data.more;
-    const last = data.merged.at(-1)?.pull;
-    next = data.more && last ? olderPath(address, project, last) : "";
-  }
-  return out;
-}
-
-// useOlder keeps them up to date as the rest of the page, so that what the user does to one shows in it too.
-function useOlder(from: string, pages: number, address: string, project: string): Older {
-  const [turn, redraw] = useReducer((n: number) => n + 1, 0);
-  // turn says one of the pages has another answer.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const older = useMemo(() => olderOf(from, pages, address, project), [from, pages, address, project, turn]);
-  useWatched(older.paths, redraw);
-  return older;
-}
-
-// loadOlder brings the page of merged ones before the last there is, or asks again for the one that failed.
-export function loadOlder(data: Prs, address: string, project: string) {
-  const from = keyOf(data, address, project);
-  const pages = view.from === from ? view.pages : 0;
-  const { paths, more, state } = olderOf(from, pages, address, project);
-  if (state === "failed") again(paths.at(-1)!);
-  else if (from && !state && more !== false) set({ from, pages: pages + 1 });
-}
-
-export interface Shown extends Prs {
-  // older says there are merged ones before those shown.
-  before: boolean;
-  bringing: Older["state"];
-  unfolded: boolean;
-}
-
-// useShown is the page as it is seen: of the project of the bar, with the days before it brought. id is the open work.
-export function useShown(all: Prs | undefined, address: string, project: string, id: string): Shown | undefined {
-  const { from, pages, bots } = useView();
-  const first = all ? keyOf(all, address, project) : "";
-  const older = useOlder(first, from === first ? pages : 0, address, project);
-  return useMemo(() => {
-    if (!all) return undefined;
-    const data = ofProject(all, project);
-    const has = new Set(data.merged.map((r) => r.pull));
-    return {
-      ...data,
-      merged: [...data.merged, ...older.rows.filter((r) => !has.has(r.pull))],
-      before: older.more ?? !!all.more,
-      bringing: older.state,
-      unfolded: bots || data.bots.some((r) => isRow(r, id)),
-    };
-  }, [all, project, id, older, bots]);
+// stateName is how a pull request stands, in a word.
+export function stateName(r: PrRow): string {
+  const kind = kindOf(r);
+  return kind ? t(`history.kind.${kind}`) : t(r.state === "draft" ? "prs.draft" : "prs.isOpen");
 }
 
 export function standingOfRow(r: PrRow): Standing {
   if (r.task_state === "queued") return { state: "queued", place: "running" };
   if (r.task_state === "waiting") return { state: "asks", place: "waiting" };
   if (r.task_state) return { state: "running", place: "running", phase: r.phase || "setup" };
-  return pullStanding({ state: r.state ?? "open", task: r.task, reverts: r.reverts, own: r.mine });
+  if (r.state === "merged") return standingOfKind(kindOf(r)!);
+  return r.state === "closed" ? { state: "cancelled", place: "done" } : pullStanding({ state: r.state ?? "open", task: r.task, reverts: r.reverts, own: r.mine });
 }
 
 // actionsOfRow are what the menu of a row has: only what can be done.
 export function actionsOfRow(r: PrRow): Action[] {
   const out: Action[] = [];
-  if (r.pull && (r.state === "open" || r.state === "draft") && !r.task_state && (!r.auto || r.waits_turn))
+  if ((r.state === "open" || r.state === "draft") && !r.task_state && (!r.auto || r.waits_turn))
     out.push({
       does: "merge",
       label: r.auto ? "prs.turn.next" : "detail.merge",
       run: () =>
         landFrom({
-          pull: r.pull!,
+          pull: r.pull,
           title: r.title,
           sha: r.head_sha,
           high: r.risk === "high",
@@ -132,46 +165,38 @@ export function actionsOfRow(r: PrRow): Action[] {
           turn: r.waits_turn,
         }),
     });
-  if (r.pull && r.auto && !r.task_state) out.push({ does: "hold", label: "prs.hold", run: () => hold({ pull: r.pull!, title: r.title }) });
+  if (r.auto && !r.task_state) out.push({ does: "hold", label: "prs.hold", run: () => hold({ pull: r.pull, title: r.title }) });
   if (r.url) out.push(onGitHub(r.url));
   out.push({ does: "link", label: "board.menu.link", run: () => copyAddress(prsAddress({}, { work: idOf(r) })) });
   return out;
 }
 
-const names: Record<PrGroup, Key> = {
-  yours: "prs.yours",
-  others: "prs.others",
-  bots: "prs.others",
-  working: "prs.working",
-  merged: "prs.merged",
-  closed: "prs.closed",
-};
+// robotsFold is noted while the open ones of robots are unfolded.
+export const robotsFold = "pulls:robots";
 
-// usePrsBeside is the page of the pull requests as the one a work opens beside: J and K go through all of it as it is
-// seen, or only through those that wait for the user while they go through them.
-export function usePrsBeside(all: Prs | undefined, { id, reviewing, project, address }: Around): Beside {
-  const data = useShown(all, address, project, id);
-  const filter = filterOf(address);
-  const placeOf = (r: PrRow, group: PrGroup): Place => ({
-    id: idOf(r),
-    alias: aliasOf(r),
-    title: r.title,
-    project: r.project,
-    standing: standingOfRow(r),
-    where: t(names[group]),
-    actions: () => actionsOfRow(r),
-  });
-  const of = (group: PrGroup) => (data?.[group] ?? []).map((r) => placeOf(r, group));
-  const list = groups.flatMap((g) => (g === "bots" && !data?.unfolded ? [] : of(g)));
-  const review = of("yours");
-  return {
-    page: "pulls",
-    known: !!data,
-    at: list.find((p) => p.id === id || p.alias === id),
-    list: reviewing ? review : list,
-    review,
-    address: (p, reviewing) => prsAddress(filter, { work: p.id, review: reviewing }),
-    closed: prsAddress(filter),
-    seen: '[data-prs] [aria-current="true"]',
-  };
+// openOf are the open ones, those of robots apart, which go in one line when they are several.
+export function openOf(data: Prs): { own: PrRow[]; robots: PrRow[] } {
+  const robots = data.open.filter((r) => r.robot && !r.task && !r.reverts);
+  return robots.length > 1 ? { own: data.open.filter((r) => !robots.includes(r)), robots } : { own: data.open, robots: [] };
 }
+
+export const shutOfDay = (day: string) => "shut:pulls:" + day;
+
+// inList are the pull requests in the order they are seen, but for those folded.
+export function inList(data: Prs, unfolded: string[], id: string): PrRow[] {
+  const { own, robots } = openOf(data);
+  const some = (rows: PrRow[]) => rows.some((r) => isRow(r, id));
+  const open = [...own, ...(unfolded.includes(robotsFold) || some(robots) ? robots : [])];
+  const groups = [{ day: "open", rows: open }, ...data.days];
+  return groups.flatMap((g) => (unfolded.includes(shutOfDay(g.day)) && !some(g.rows) ? [] : g.rows));
+}
+
+export const placeOfPull = (r: PrRow): Place => ({
+  id: idOf(r),
+  alias: aliasOf(r),
+  title: r.short || r.title,
+  project: r.project,
+  standing: standingOfRow(r),
+  where: stateName(r),
+  actions: () => actionsOfRow(r),
+});

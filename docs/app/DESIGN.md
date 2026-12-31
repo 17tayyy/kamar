@@ -187,15 +187,14 @@ go back. Where it goes depends on the page:
   floats, 8 px away from the edges of the page, with an edge of `app-line2` and `shadow-app-over`. What is under it neither
   narrows nor moves as it opens, passes to another or closes, and what is in sight is pressed as ever. Only a column, or the
   list, goes up or down by itself, to one that the user passed to from the panel or that was out of sight.
-- Beside the inbox, the pull requests, the history, Automatic and Performance, it takes its room from them.
+- Beside the inbox, the history, Automatic and Performance, it takes its room from them.
 - In the brain it goes in the middle, between the folders and the graph: see [The brain](#the-brain).
 
 ## The pieces
 
 A page is made of these, and each has one look wherever it is. A new page takes them and draws none of its own.
 
-The board, what is open and the history are made of them. The inbox, the pull requests, Automatic, the brain, Performance and
-the settings have the colors, the sizes and the corners of here, and still their rows, headings and boxes of before: what
+The board, what is open and the history are made of them. The inbox, Automatic, the brain, Performance and the settings have the colors, the sizes and the corners of here, and still their rows, headings and boxes of before: what
 their sections say of those holds until each is redrawn.
 
 ### A header
@@ -281,7 +280,7 @@ A pull request the user opened, or one that undoes another, is to review too, an
 The five phases are Prepare, Build, Check, Try and Review: Preparar, Programar, Comprobar, Probar and Revisar.
 
 The other icons are Lucide's, 16 px in the bar and 20 px in the tabs of a phone. A page keeps its icon everywhere: Inbox
-`inbox`, Board `square-kanban`, PRs `git-pull-request`, History `history`, Automatic `repeat`, Brain `brain`, Performance `gauge`. The
+`inbox`, Board `square-kanban`, History `history`, Automatic `repeat`, Brain `brain`, Performance `gauge`. The
 plan is `timer`.
 
 ## The logo of a project
@@ -311,14 +310,14 @@ plan is `timer`.
 
 ## The bar
 
-- The pages go in the order of the day: Inbox, Board, PRs, History, Automatic, Brain and Performance. Only the inbox has its
-  number in a box, `app-blue`: it is the only one that asks for something. The board says what runs, "5 running", and the
-  PRs how many are open, in `app-mut`.
+- The pages go in the order of the day: Inbox, Board, History, Automatic, Brain and Performance. Only the inbox has its
+  number in a box, `app-blue`: it is the only one that asks for something. The board says what runs, "5 running", in
+  `app-mut`.
 - Under the projects, "Right now" has what runs and what asks, of the project chosen, on every page: its state, its title and
   since when. What runs opens on the whole page, and closing it goes back to the page the user was at, also after a reload or
   after passing to another; made small, it is over the board. What asks opens in the inbox. With more than eight, the rest
   are "3 more", on the board. With nothing under way it is not there.
-- On a phone the tabs are Inbox, Board, PRs, History and More.
+- On a phone the tabs are Inbox, Board, History and More.
 
 ## The inbox
 
@@ -326,7 +325,7 @@ plan is `timer`.
   work asks, a key it lacks, a pull request to merge, a proposal, a work scheduled to ask first and what did not work out.
   The latest goes first. Nothing else in the app keeps that number.
 - A pull request is there once its task ends. While that runs, stops or waits in the queue there is nothing to review yet: it
-  is in Running on the board, and with those kamar goes on with on the page of the pull requests. The same goes for one
+  is in Running on the board, and says what kamar does with it in the history. The same goes for one
   whose task goes on again, such as with the changes the user asked for: it leaves, and comes back once that ends.
 - What such a pull request has to decide does wait, as its agent hears it while it works: as a question, "1 decision of PR
   214", and never as one ready to merge.
@@ -448,7 +447,7 @@ plan is `timer`.
 
 - A task and its pull request are one work, which opens at the right of the page the user is at, `app-aside` wide, with
   `?work=` and its id, or `owner/name/number` for someone else's pull request. The page gives it its list, its name and
-  its address: the inbox all that waits, the board that of its group, and the pull requests all of theirs. `F` gives it the
+  its address: the inbox all that waits, the board that of its group, and the history what it shows. `F` gives it the
   whole page, but in the inbox, where it already has the most of it; a phone always does.
   Its foot starts where its text does, with each button as wide as its words, whatever it is; on a phone they share its width.
   Its row or its card is marked, the card with an outline in `app-fg`, and comes into sight.
@@ -507,8 +506,6 @@ plan is `timer`.
   own still goes in once GitHub lets it: its row and its foot say when, and it can be merged now or taken off.
 - Merging asks first only when the risk is high or a check is red, and says which. When it cannot be, for its conflicts or
   a review GitHub asks for, it says why and leaves nothing half done.
-- "Review", over the pull requests that wait for the user's OK, opens them one at a time on the whole page; what is decided
-  gives way to the next, as in the inbox.
 - A line of code wraps. A long change is drawn in blocks as they come near.
 - One that waits to start is changed in its panel, as an issue of kamar's own is: what it has to do where it is read, and
   beside it its computer, how it starts and what it goes behind, works or issues of kamar's own. One that waits for the
@@ -562,29 +559,10 @@ plan is `timer`.
   through them" it has a panel, which leads there.
 - A capture is pasted, dropped, chosen or, on a phone, taken with the camera.
 
-## The pull requests
-
-- Each one is in one group, in this order, and a group with nothing is not there: those that wait for the user's OK, other
-  people's, those kamar goes on with and the merged ones. The drafts of other people go last, and the robots' in one line.
-- A row says one thing: what it lacks to go in on its own, or else the first sentence of its brief, or else who opened it.
-  On a phone it takes one line and is cut, so a merged one says first whether it is out and then how it went in.
-- Its second line starts with the repository, as in the inbox, where the project has several. A long name is cut before it
-  takes the room of what the row says, and never takes any from the title.
-- Up to 600 px wide, as with one open, a row leaves out its lines, its risk, what it overlaps with and the checks that pass.
-  Those that do not pass stay, as their icon.
-- The merged ones of today and yesterday go together, with how many they are. The days before come on going down, under
-  the name of the day, or on a press while the closed ones are under them, and are kept up to date as the rest. It never
-  says that the user merged one, only that a person did.
-- The filter is a button at the right of the header, on a phone too. It looks in all that kamar keeps, lives in the
-  address, shows a dot while it is on and is taken off with one press. The closed ones say how many there are, and more of
-  them come on a press.
-- Undoing one shows on its row and beside it while kamar makes the pull request that undoes it, and goes back if it cannot.
-- "Review" passes only by the first group, and `J` and `K` by the whole list as it is seen.
-
 ## The history
 
-It is a diary: the days at the left, and beside them one of them whole, what ended while the user was away, or what they
-look for.
+It is a diary: the days at the left, and beside them one of them whole, what ended while the user was away, all the pull
+requests, or what they look for.
 
 ### The days
 
@@ -597,8 +575,8 @@ look for.
   are two logos and "+2". With a project chosen there are none.
 - A day with nothing is not in the list, but for today. It comes with the last two weeks, and more days, six weeks at a
   time, on going down.
-- Before the days go "While you were away", when something ended or started to wait then, and "To release", with how
-  many wait. Today says in `app-blue` how many wait for the user, the same as the inbox.
+- Before the days go "While you were away", when something ended or started to wait then, "To release", with how many
+  wait, and "All pull requests", with how many there are. Today says in `app-blue` how many wait for the user, the same as the inbox.
 - `calendar-days`, in the header, puts the month over the list. Each of its days is darker the more ended in it, from
   `app-heat-0`, nothing, to `app-heat-4`, beside the one with the most, and has a red dot when something did not work
   out. How many finished, and apart how many did not work out, are under the pointer. The arrows go to the months
@@ -648,6 +626,24 @@ look for.
 - Then what ended goes by how it did, what did not work out first, and not by project: they have not seen it. The hour
   of what is not of the last of those days has its day.
 - What it was about is said by kamar's rules and not by an agent: it has to be there at once.
+
+### All the pull requests
+
+- Every one kamar keeps, of anybody: the open ones first and then, by days, those that merged or closed, with how many
+  there are in each. What a pull request asks of the user is in the inbox, and here it is only read, though the menu of
+  a row merges it.
+- Over them, all, open, merged and closed, each with its number of those that pass the rest of the filter, and at their
+  right the project, or its repository, and whose they are. Where the page is narrow these go beside the title. Nobody
+  who has none is among them. The words of the header look here for pull requests.
+- The open ones go by when they were opened, the latest first, and those of robots last, in one line when they are
+  several. A day has the merged and the closed as they came, the latest first.
+- A row is that of the history, with its hour, or how long kamar has been at it, or, of an open one, its day. Where a
+  project has several repositories it says which.
+- An open one has a second line, always, with where it is: what kamar does with it, what it lacks to go in on its own,
+  what the user asked of it, or what it does. What went wrong goes before, in `app-red`. A phone leaves out what it does,
+  and says the rest. One that merged has that line only when it is undone.
+- The filter lives in the address, and so does what is open. More days come on going down.
+- An address of the page there was for them opens here, with its filter and what was open.
 
 ### Looking for something
 
@@ -943,7 +939,7 @@ look for.
   icon, its title, what the row says of it, its project and its cost; on a phone, or with a work open beside, what the row says
   goes under the title, and a phone leaves out the cost. "Close" gives the focus back to the row.
 - A round only the user asked for is not in "another round" but in "you stepped in". What a PR lacked is said in the words of
-  the page of the PRs, by the first thing it lacked as it merged. Those of a repository where merging alone is off go
+  the list of the PRs, by the first thing it lacked as it merged. Those of a repository where merging alone is off go
   together, by its name, and those kamar kept nothing of are last, as "it is not known". The end of that row leads to the
   rule. A reason kamar has no words for is "another reason": the whole error is in the work. One that several works share is
   said without what is of each, as "the checks still fail", and each work says its own: "the checks still fail after 3 rounds".
@@ -1155,7 +1151,7 @@ with `settings=<section>`. The X, a press outside, `Esc` and Back close it.
 In the search, what comes later, as the issues of GitHub and Linear do, goes last: the chosen row does not move.
 
 With a work open, `J` and `K` pass to the next and the previous of the inbox, of its group of the board, or of the list of the
-pull requests, the history, what is automatic, the brain or what cost the most, `F` gives it the whole page and back, and `1` to `4` pick an
+history, what is automatic, the brain or what cost the most, `F` gives it the whole page and back, and `1` to `4` pick an
 option of what its Summary asks. In a field, the first `Esc` leaves it.
 
 What is open over something else takes `Esc` for itself: a question or a list over the settings closes, and they stay.

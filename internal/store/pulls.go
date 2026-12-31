@@ -137,28 +137,24 @@ func (s *Store) EveryOpenPull() ([]Pull, error) {
 	return many(s.read, `SELECT `+pullColumns+` FROM pulls WHERE json_extract(pull, '$.state') = 'open' ORDER BY updated_at DESC`, scanPull)
 }
 
-// ClosedPulls returns the pull requests closed without merging, the most recently updated first.
-func (s *Store) ClosedPulls() ([]Pull, error) {
-	return many(s.read, `SELECT `+pullColumns+` FROM pulls WHERE json_extract(pull, '$.state') != 'open' AND json_extract(pull, '$.merged') IS NULL
-		ORDER BY updated_at DESC`, scanPull)
+// EveryPull are all the pull requests kamar keeps, without their texts nor their files.
+func (s *Store) EveryPull() ([]Pull, error) {
+	return many(s.read, `SELECT repo, json_remove(pull, '$.body'), '[]', task_id, '', '', '' FROM pulls`, scanPull)
 }
 
-// MergedAt is a merged pull request in the order they went in.
-type MergedAt struct {
-	At     time.Time
-	Repo   string
-	Number int
+// PullCount is how many pull requests of a repository are open, and how many are not.
+type PullCount struct {
+	Repo        string
+	Open, Ended int
 }
 
-// MergedPulls returns up to limit of the pull requests merged before one, or of all without it, the last to go in first.
-func (s *Store) MergedPulls(before MergedAt, limit int) ([]Pull, error) {
-	const at = `julianday(json_extract(pull, '$.merged'))`
-	where, args := `json_extract(pull, '$.merged') IS NOT NULL`, []any{}
-	if !before.At.IsZero() {
-		where += ` AND (` + at + `, repo, number) < (julianday(?), ?, ?)`
-		args = append(args, before.At.UTC().Format(time.RFC3339Nano), before.Repo, before.Number)
-	}
-	return many(s.read, `SELECT `+pullColumns+` FROM pulls WHERE `+where+` ORDER BY `+at+` DESC, repo DESC, number DESC LIMIT ?`, scanPull, append(args, limit)...)
+func (s *Store) PullCounts() ([]PullCount, error) {
+	return many(s.read, `SELECT repo, SUM(json_extract(pull, '$.state') = 'open'), SUM(json_extract(pull, '$.state') != 'open') FROM pulls GROUP BY repo`,
+		func(row scanner) (PullCount, error) {
+			var c PullCount
+			err := row.Scan(&c.Repo, &c.Open, &c.Ended)
+			return c, err
+		})
 }
 
 // PullNames returns the repositories and the authors of the pull requests kamar keeps, in order.

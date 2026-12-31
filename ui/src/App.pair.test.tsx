@@ -10,7 +10,7 @@ let sent: [string, unknown][];
 let root: Root;
 
 const answers: Record<string, unknown> = {
-  "/frame": { projects: [], waiting: 0, pulls: 0, computers: [], accounts: [] },
+  "/frame": { projects: [], waiting: 0, computers: [], accounts: [] },
   "/board": { ideas: [], issues: [], working: [], waiting: [], ended: [], ended_yesterday: 0, github: { state: "ok" }, linear: { state: "none" } },
 };
 

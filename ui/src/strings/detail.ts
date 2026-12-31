@@ -1,6 +1,5 @@
 // The words of a piece of work, open beside the board of the new app.
 export const en = {
-  "detail.review": "Review",
   "detail.reviewing": "going through them",
   "detail.reviewed": "Nothing else waits for you",
   "detail.at": "{n} of {of}",
@@ -162,7 +161,6 @@ export const en = {
 };
 
 export const es: Record<keyof typeof en, string> = {
-  "detail.review": "Repasar",
   "detail.reviewing": "repasando",
   "detail.reviewed": "Nada más te espera",
   "detail.at": "{n} de {of}",

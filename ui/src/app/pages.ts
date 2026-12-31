@@ -8,7 +8,6 @@ import { askOf, brainAsks, brainHome, type BrainPage as BrainNotes, type BrainVa
 import { historyPath } from "~/data/history";
 import { PageWhole } from "~/pages/PagesPage";
 import { performanceLeft, performanceMoved, performancePath } from "~/data/performance";
-import { prsPath } from "~/data/prs";
 import { boardHome, inboxHome, setupAddress } from "~/data/whole";
 import { AutoPage, AutoTop } from "./Auto";
 import { useAutoBeside } from "./autoView";
@@ -17,7 +16,7 @@ import { BoardPage, BoardTop } from "./Board";
 import { BrainPage, BrainTop } from "./Brain";
 import { BrainHealthPage } from "./BrainHealth";
 import { useBrainBeside } from "./brainView";
-import { HistoryHead, HistoryPage, HistoryTop, ofDay } from "./History";
+import { HistoryHead, HistoryPage, HistoryTop, isApart } from "./History";
 import { useHistoryBeside } from "./historyView";
 import { InboxPage, InboxTop } from "./Inbox";
 import { firstIn, useInboxBeside } from "./inboxView";
@@ -25,8 +24,6 @@ import { OpenTask } from "./OpenTask";
 import { pageIcons, type PageName } from "./pageIcons";
 import { PerformancePage } from "./Performance";
 import { usePerformanceBeside } from "./performanceView";
-import { PrsPage, PrsTop } from "./Prs";
-import { usePrsBeside } from "./prsView";
 
 // AppPage is a page of the app. whole is the one path it asks kamar for, and how it shows what that answers.
 export interface AppPage {
@@ -73,13 +70,6 @@ function setupLink(address: string) {
   return q.get("in") || q.get("review") ? undefined : setupAddress(q.get("work") ?? "");
 }
 
-// pullOf is where the address of a pull request opens, which had a page of its own.
-function pullOf(address: string) {
-  const [, id, rest = ""] = /^\/pulls\/([^/?]+\/[^/?]+\/\d+)\/?(\?.*)?$/.exec(address) || [];
-  if (!id) return undefined;
-  return `/pulls?work=${id}` + (new URLSearchParams(rest).get("tab") === "changes" ? "&tab=changes" : "");
-}
-
 // The pages, in the bar's order. ~/data/addresses says where the other addresses kamar had open.
 export const appPages: AppPage[] = [
   {
@@ -110,20 +100,6 @@ export const appPages: AppPage[] = [
     },
   },
   {
-    name: "pulls",
-    to: "/pulls",
-    icon: pageIcons.pulls,
-    has: under("/pulls"),
-    whole: {
-      path: prsPath,
-      show: (data, frame) => createElement(PrsPage, { data, frame }),
-      top: () => createElement(PrsTop),
-      phoneTop: true,
-      moved: pullOf,
-      useBeside: usePrsBeside,
-    },
-  },
-  {
     name: "history",
     to: "/tasks",
     icon: pageIcons.history,
@@ -133,7 +109,7 @@ export const appPages: AppPage[] = [
       show: (data, frame) => createElement(HistoryPage, { data, frame }),
       top: () => createElement(HistoryTop),
       phoneTop: true,
-      phoneHead: (data, address) => ofDay(address) && createElement(HistoryHead, { data, address }),
+      phoneHead: (data, address) => isApart(address) && createElement(HistoryHead, { data, address }),
       own: (path) => {
         const [, of, id] = /^\/(tasks|pages)\/([^/]+)$/.exec(path) || [];
         return id && createElement(of === "pages" ? PageWhole : OpenTask, { id, key: id });
@@ -186,4 +162,4 @@ export const appPages: AppPage[] = [
 ];
 
 // On a phone these have a tab at the foot, and the others are under More.
-export const tabs: AppPage["name"][] = ["inbox", "board", "pulls", "history"];
+export const tabs: AppPage["name"][] = ["inbox", "board", "history"];

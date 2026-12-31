@@ -30,7 +30,7 @@ switching alone leaves the seeded ones answered.
 
 ## How to get to it (user POV)
 
-Open the board, press the card of #8, or open `/pulls/verify-kamar-seed/demo/8`; answer a question; read
+Open the board, press the card of #8, or open `/tasks?pulls=all&work=verify-kamar-seed/demo/8`; answer a question; read
 the draft, edit it if needed and publish it; find the note in the brain's history; queue a task that touches the file
 the note applies to and read its review.
 

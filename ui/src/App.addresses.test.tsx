@@ -18,7 +18,7 @@ const settings = (section: string) => document.querySelector<HTMLElement>("[data
 // What each one opens. One that is not here has no place in the app until somebody says which.
 const opens: Record<string, () => boolean> = {
   Task: () => work("t1"),
-  Pull: () => work("acme/shop/7"),
+  Pull: () => work("acme/shop/7") && has('[data-look="pulls"]'),
   Page: () => has('main iframe[src^="/p/p1/"]'),
   Guard: () => work("watch:g1"),
   Proposal: () => has('[data-deed="create"]'),
@@ -33,10 +33,10 @@ const opens: Record<string, () => boolean> = {
 
 const answers: Record<string, unknown> = {
   "/me": {},
-  "/frame": { projects: [{ name: "shop", repos: ["acme/shop"], running: 0 }], waiting: 0, pulls: 0, computers: [], accounts: [] },
+  "/frame": { projects: [{ name: "shop", repos: ["acme/shop"], running: 0 }], waiting: 0, computers: [], accounts: [] },
   "/board": { ideas: [], issues: [], working: [], waiting: [], ended: [], ended_yesterday: 0, github: { state: "ok" }, linear: { state: "none" } },
-  "/prs": { yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] },
-  "/history": { days: [] },
+  "/prs": { today: "2026-12-22", counts: { open: 0, merged: 0, closed: 0 }, open: [], days: [], repos: [], authors: [] },
+  "/history": { days: [], pulls: 0 },
   "/settings/window": settingsDouble(),
   "/work/t1": {
     task: { id: "t1", state: "running", task: "A job", asked: "A job", repo: "acme/shop", source: "", created: "2026-01-01T00:00:00Z", started: "2026-01-01T00:00:00Z" },

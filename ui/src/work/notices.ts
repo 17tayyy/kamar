@@ -6,6 +6,7 @@ import { healthPath } from "~/work/notes";
 import { act } from "~/data/act";
 import { type Words } from "~/work/librarian";
 import type { Change } from "~/data/live";
+import { prsAddress } from "~/data/prs";
 import type { Inside } from "~/data/settingsAt";
 
 // Where is a place of the settings that a step names: its section, and the row and what is inside it.
@@ -84,7 +85,7 @@ export function alertSays(a: Alert): Said {
 
 function saysOf(a: Alert): Said {
   const [repo, number] = (a.name || "").split("#");
-  const pull = repo && number ? `/pulls/${repo}/${number}` : "/pulls";
+  const pull = prsAddress({}, { work: repo && number && `${repo}/${number}` });
   if (a.kind === "merge_check") {
     return {
       title: t("alert.mergeCheck.title", { name: a.name || "" }),
@@ -177,7 +178,7 @@ export function goesTo(a: Alert): { says: string; where?: Where; to?: string } |
   switch (a.kind) {
     case "merge_check": {
       const [repo, number] = (a.name || "").split("#");
-      return { says: t("alert.goes.pull"), to: "/pulls" + (repo && number ? `?work=${repo}/${number}` : "") };
+      return { says: t("alert.goes.pull"), to: prsAddress({}, { work: repo && number && `${repo}/${number}` }) };
     }
     case "no_computer":
     case "no_room":

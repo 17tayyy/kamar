@@ -6,7 +6,7 @@ import { settingsDouble } from "./settingsDouble";
 
 type Root = import("react-dom/client").Root;
 
-const frame = { projects: [], waiting: 0, pulls: 0, computers: [], accounts: [] };
+const frame = { projects: [], waiting: 0, computers: [], accounts: [] };
 const board = { ideas: [], issues: [], working: [], waiting: [], ended: [], projects: [] };
 const web = "https://git.example.com";
 
@@ -423,43 +423,43 @@ test("a window kamar does not answer says why in each of the three", async () =>
 });
 
 test("a connection opens inside, and its arrow and Back go to all of them", async () => {
-  await open("/pulls?settings=connections");
+  await open("/tasks?settings=connections");
   for (const back of [() => click("[data-back]"), () => act(async () => history.back())]) {
     await click("[data-connection=github]");
-    expect([at(), $("[data-settings] h1")!.textContent]).toEqual(["/pulls?settings=connections/github", "GitHub"]);
+    expect([at(), $("[data-settings] h1")!.textContent]).toEqual(["/tasks?settings=connections/github", "GitHub"]);
     await back();
     await settle(30);
-    expect([at(), $("[data-settings] h1")!.textContent]).toEqual(["/pulls?settings=connections", "Connections"]);
+    expect([at(), $("[data-settings] h1")!.textContent]).toEqual(["/tasks?settings=connections", "Connections"]);
   }
   await click("[data-connection=linear]");
   await click("[data-close]");
   await settle(30);
-  expect(at()).toBe("/pulls");
+  expect(at()).toBe("/tasks");
   // Opened by its address there is nothing to go back to: the arrow leads there too.
-  await open("/pulls?settings=connections/linear");
+  await open("/tasks?settings=connections/linear");
   await click("[data-back]");
-  expect(at()).toBe("/pulls?settings=connections");
+  expect(at()).toBe("/tasks?settings=connections");
   expect(asked.filter((p) => p.startsWith("/settings") || p.startsWith("/devices") || p.startsWith("/push") || p === "/github").every((p) => p === "/settings/window")).toBe(true);
 });
 
 test("a project leads to its connection over the page, whose arrow goes to the connections and not to the projects", async () => {
   now.projects.projects[0].repos[0].issues = "linear";
-  await open("/pulls?settings=projects");
+  await open("/tasks?settings=projects");
   await click('[data-open-project="shop"]');
   await click('[data-says="missing"] a');
-  expect([at(), $("[data-settings] h1")!.textContent]).toEqual(["/pulls?settings=connections/linear", "Linear"]);
+  expect([at(), $("[data-settings] h1")!.textContent]).toEqual(["/tasks?settings=connections/linear", "Linear"]);
   await click("[data-back]");
   await settle(30);
-  expect([at(), $("[data-settings] h1")!.textContent]).toEqual(["/pulls?settings=connections", "Connections"]);
+  expect([at(), $("[data-settings] h1")!.textContent]).toEqual(["/tasks?settings=connections", "Connections"]);
   await click("[data-connection=errors]");
   await click('[data-section="projects"]');
   await click('[data-open-project="shop"]');
   await click("[data-back]");
   await settle(30);
-  expect(at()).toBe("/pulls?settings=projects");
+  expect(at()).toBe("/tasks?settings=projects");
   await click("[data-close]");
   await settle(30);
-  expect(at()).toBe("/pulls");
+  expect(at()).toBe("/tasks");
 });
 
 test("GitHub says how it is, whose each key is and why its address is held", async () => {
@@ -772,7 +772,7 @@ test("a tracker whose guard stopped shows its alert, with what to do and a way t
     [{ ...alert, fix: "github" }, "/?settings=connections/github"],
     [{ ...alert, kind: "github_token", ref: "2026-10-09T10:00:00Z", fix: "renew" }, "/?settings=connections/github"],
   ] as [Alert, string][]) {
-    await act(async () => navigate("/pulls"));
+    await act(async () => navigate("/tasks"));
     await act(async () => navigate(alertSays(a).to));
     expect(at()).toBe(to);
   }

@@ -177,7 +177,7 @@ func TestNotifyingTheUser(t *testing.T) {
 	k.at(time.Now().Add(pullLimit + time.Minute))
 	k.s.lookForNews(ctx)
 	k.at(time.Now())
-	if got := ps.take(); len(got) != 1 || got[0].Title != "Un PR espera tu visto bueno · api" || got[0].URL != "/pulls/o/api/7" {
+	if got := ps.take(); len(got) != 1 || got[0].Title != "Un PR espera tu visto bueno · api" || got[0].URL != "/tasks?pulls=all&work=o/api/7" {
 		t.Fatalf("a pull request reached the device as %+v", got)
 	}
 

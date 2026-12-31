@@ -230,8 +230,22 @@ test("a row of the board and one of the history are as high, and their headings 
 
 test("beside something open, a row of the history gives its room to its title", () => {
   const rows = files["./HistoryRows.tsx"];
-  expect(rows).toContain("min-w-[40cqw] flex-1 flex-wrap");
+  const least = Number(/min-w-\[(\d+)cqw\] flex-1 flex-wrap/.exec(rows)?.[1]) / 100;
+  expect(least).toBeGreaterThan(0.25);
   const facts = rows.slice(rows.indexOf("function Facts("), rows.indexOf("function Meta("));
+  // With all that shows at a width, and an hour of twelve, a row does not go out of the page by its right.
+  // The repository is the one that is cut when there is no more room.
+  const columns = [...facts.matchAll(/min-w-(\d+) (?:max-w-(\d+) )?(shrink )?[^"]*@max-\[(\d+)px\]:hidden/g)].map(([, min, max, cut, from]) => ({
+    wide: 4 * Number(cut ? min : (max ?? min)),
+    from: Number(from),
+  }));
+  expect(columns).toHaveLength(3);
+  for (const { from } of columns) {
+    const shown = columns.filter((c) => c.from <= from);
+    // The edges, the icon, the reference and the gaps; then the logo and the hour.
+    const fixed = 24 + 16 + 60 + 30 + 8 + 18 + 14 + 56;
+    expect(fixed + shown.reduce((sum, c) => sum + c.wide + 14, 0) + least * from, `${from} px`).toBeLessThanOrEqual(from);
+  }
   // All of its columns leave but the hour.
   expect(facts.match(/cn\(column, "[^"]*"\)/g)?.every((c) => /@max-\[\d+px\]:hidden/.test(c))).toBe(true);
 });
@@ -275,7 +289,8 @@ test("the five columns of the board fit at 1440 px beside the bar, and at 1280 p
 });
 
 test("a row with no risk or no reference keeps the place of it, for the lines of all to be in one column", () => {
-  expect(files["./Prs.tsx"]).toMatch(/className=\{?(?:cn\()?"flex min-w-3\.25/);
+  // In the history, the rounds, the lines and the repository of those that say it.
+  for (const least of ["min-w-34", "min-w-25", "min-w-12"]) expect(files["./HistoryRows.tsx"]).toContain(least);
   // On the board the reference goes before the title, and the risk before the lines.
   const row = files["./BoardRow.tsx"];
   expect(row).toContain('"min-w-14.5 shrink-0 text-app-mut text-app-sm"');

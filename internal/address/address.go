@@ -22,8 +22,10 @@ func Of(kamar, path string) string {
 // Task is a task's work, with how it stands.
 func Task(id string) string { return "/tasks/" + id }
 
-// Pull is a pull request, by its repository's owner/name.
-func Pull(repo string, number int) string { return "/pulls/" + repo + "/" + strconv.Itoa(number) }
+// Pull is a pull request, by its repository's owner/name, beside all of them.
+func Pull(repo string, number int) string {
+	return "/tasks?pulls=all&work=" + repo + "/" + strconv.Itoa(number)
+}
 
 // Page is a page an agent published, on its own.
 func Page(id string) string { return "/pages/" + id }

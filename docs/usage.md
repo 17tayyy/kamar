@@ -202,6 +202,10 @@ some hours, "While you were away" says what ended meanwhile, with what waits for
 summary of each day once it is over; [turn it off](configuration.md#the-summary-of-each-day) if you do not want
 it.
 
+"All pull requests", over the days, has every one of your repositories, of anybody: the open ones first, with where
+each is, and then by days those that merged or closed. Search them, or choose the open, the merged or the closed, a
+project, a repository or a person. What asks something of you is in the inbox.
+
 ## From Claude Code
 
 Kamar's plugin for Claude Code (`kamar plugin install`) gives every session the same: what is going on, the

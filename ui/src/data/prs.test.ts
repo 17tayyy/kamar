@@ -13,7 +13,7 @@ let card: BoardWait;
 beforeEach(() => {
   vi.resetModules();
   vi.stubGlobal("fetch", async (url: string) =>
-    Response.json(url.endsWith("/frame") ? { waiting: 4, pulls: 2 } : { ideas: [], issues: [], working: [], waiting: [card], ended: [], ended_yesterday: 0 }),
+    Response.json(url.endsWith("/frame") ? { waiting: 4 } : { ideas: [], issues: [], working: [], waiting: [card], ended: [], ended_yesterday: 0 }),
   );
 });
 afterEach(() => vi.unstubAllGlobals());

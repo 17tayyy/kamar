@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { Kind } from "~/data/history";
 import type { PullLine, TaskLine } from "~/data/work";
 import { t, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -50,6 +51,18 @@ export function pullStanding(pull: Pick<PullLine, "state" | "task" | "reverts"> 
   if (pull.state === "closed") return { state: "failed", place: "done" };
   return { state: pull.task || pull.own || pull.reverts ? "review" : "other", place: "waiting" };
 }
+
+// standingOfKind is how what ended stands, by how the history says it did.
+const standings: Record<Kind, State> = {
+  production: "production",
+  to_release: "merged",
+  merged: "merged",
+  failed: "failed",
+  report: "report",
+  cancelled: "cancelled",
+  done: "done",
+};
+export const standingOfKind = (kind: Kind): Standing => ({ state: standings[kind], place: "done" });
 
 const ring = (dashes?: string) => <circle cx="7" cy="7" fill="none" r="6" stroke="currentColor" strokeDasharray={dashes} strokeWidth="1.6" />;
 const disc = (sign: string) => (

@@ -17,7 +17,7 @@ kamar works with a GitHub at another address, as a company's GitHub Enterprise i
 ## How to get to it (user POV)
 
 - A task with a pull request, on a repository with `automerge: safe`: the task beside the
-  board, `/?work=<id>`, and the panel of the pull request, `/pulls/<owner>/<name>/<n>`.
+  board, `/?work=<id>`, and the panel of the pull request, `/tasks?pulls=all&work=<owner>/<name>/<n>`.
 - Settings › Connections › GitHub, for the address.
 - «Automatic», in the bar, for a guard of the CI.
 
@@ -32,7 +32,7 @@ Preconditions:
   GitHub, starts a check, sees kamar leave the draft alone for two passes, has the check pass, and waits for kamar to
   merge it. It keeps `terminal-automerge.md`: every line is `ok`, `$V github pulls` says `merged (squash)`, main is one
   commit ahead, and kamar serve says `merged verify-kamar-seed/demo#<n> by itself`.
-- **In the web.** With `N` the number `$V github pulls` gives, `$V browse automerge "goto=/pulls/verify-kamar-seed/demo/$N"
+- **In the web.** With `N` the number `$V github pulls` gives, `$V browse automerge "goto=/tasks?pulls=all&work=verify-kamar-seed/demo/$N"
   "expect=[data-panel=work] h2::double" sleep=400 shot=merged`.
 - **A CI that fails.** Queue another task with `$V mcp fix-ci add_task '{"repo":"demo","task":"Write double.txt again\n\nDone when:\n1. It has a line more.","pr":true,"start":true}'`,
   then `$V github check <n> tests failure "double.txt is wrong"`: `$RUN/logs/server.log` says `demo's CI failed: task T goes on

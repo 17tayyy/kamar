@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -55,6 +54,27 @@ func (k *kit) flag(name, value string) {
 	}
 }
 
+// waiting are the open ones that wait for the user, and others the rest of those open.
+func (v prsView) waiting() []prRow {
+	return slices.DeleteFunc(slices.Clone(v.Open), func(r prRow) bool { return !r.Counts || r.Auto != "" })
+}
+
+func (v prsView) others() []prRow {
+	return slices.DeleteFunc(slices.Clone(v.Open), func(r prRow) bool { return r.Counts && r.Auto == "" })
+}
+
+// over are those that merged, or closed, of all the days.
+func (v prsView) over(state string) (out []prRow) {
+	for _, d := range v.Days {
+		for _, r := range d.Rows {
+			if r.State == state {
+				out = append(out, r)
+			}
+		}
+	}
+	return out
+}
+
 func numbers(rows []prRow) (out []int) {
 	for _, r := range rows {
 		out = append(out, r.Number)
@@ -76,7 +96,7 @@ func isolatedHome(t *testing.T) string {
 	return home
 }
 
-func TestEachPullRequestIsInOneGroupOfThePage(t *testing.T) {
+func TestTheOpenPullRequestsSayWhoTheyWaitFor(t *testing.T) {
 	isolatedHome(t)
 	k := setupLists(t)
 	now := time.Now()
@@ -123,38 +143,39 @@ func TestEachPullRequestIsInOneGroupOfThePage(t *testing.T) {
 
 	v := k.prs("")
 	for what, c := range map[string]struct{ got, want []int }{
-		"yours, those that did not make it last": {numbers(v.Yours), []int{14, 10, 1, 4, 3}},
-		"others, the drafts last":                {numbers(v.Others), []int{20, 19, 18, 17, 11, 12}},
-		"robots":                                 {numbers(v.Bots), []int{13}},
-		"merged":                                 {numbers(v.Merged), []int{15}},
-		"closed with no filter":                  {numbers(v.Closed), nil},
-		"closed":                                 {numbers(k.prs("?closed=1").Closed), []int{16}},
+		"open, those of robots last": {numbers(v.Open), []int{20, 19, 18, 17, 14, 12, 11, 10, 6, 5, 4, 3, 2, 1, 13}},
+		"those that wait":            {numbers(v.waiting()), []int{20, 19, 18, 17, 14, 11, 10, 4, 3, 1}},
+		"merged":                     {numbers(v.over("merged")), []int{15}},
+		"closed":                     {numbers(v.over("closed")), []int{16}},
 	} {
 		if !slices.Equal(c.got, c.want) {
 			t.Errorf("%s = %v, want %v", what, c.got, c.want)
 		}
 	}
-	working := map[string]prRow{}
-	for _, r := range v.Working {
-		working[r.Task] = r
+	if v.Counts != (prCounts{Open: 15, Merged: 1, Closed: 1}) {
+		t.Errorf("they count %+v", v.Counts)
 	}
-	// The one with no pull request that changed nothing is not there.
-	if len(v.Working) != 4 || v.Working[3].Number != 5 || v.Working[3].Auto != autoUser {
-		t.Errorf("working = %+v", v.Working)
+	of := map[int]prRow{}
+	for _, r := range v.Open {
+		of[r.Number] = r
 	}
-	if r := working["00000007"]; r.Pull != "" || r.Additions != 3 || r.TaskState != "running" || r.Round != 2 {
-		t.Errorf("a task with no pull request yet = %+v", r)
+	if r := of[2]; r.TaskState != "running" || r.Round != 2 {
+		t.Errorf("one kamar is at = %+v", r)
 	}
-	if r := working["00000006"]; r.Number != 6 || r.TaskState != "queued" {
-		t.Errorf("one that goes on = %+v", r)
+	if of[6].TaskState != "queued" || of[5].Auto != autoUser {
+		t.Errorf("one that goes on = %+v, and one that goes in on its own = %+v", of[6], of[5])
 	}
-	if n, c := v.Yours[4], v.Yours[3]; n.Stopped != stoppedFailed || n.Why != "the gates fail" || c.Stopped != stoppedCancelled {
+	// A task with none yet has only its card on the board.
+	if slices.ContainsFunc(v.Open, func(r prRow) bool { return r.Task == "00000007" }) {
+		t.Error("a task with no pull request is among them")
+	}
+	if n, c := of[3], of[4]; n.Stopped != stoppedFailed || n.Why != "the gates fail" || c.Stopped != stoppedCancelled {
 		t.Errorf("those that did not make it = %+v and %+v", n, c)
 	}
-	if moved, red := v.Others[2], v.Others[3]; moved.Stayed != watch.StayedMoved || moved.Auto != "" || red.Stayed != "" || red.Auto != "" || !red.Red {
+	if moved, red := of[18], of[17]; moved.Stayed != watch.StayedMoved || moved.Auto != "" || red.Stayed != "" || red.Auto != "" || !red.Red {
 		t.Errorf("one with another commit and one in red = %+v and %+v", moved, red)
 	}
-	if out, again := v.Others[1], v.Others[0]; out.Stayed != watch.StayedConflicts || again.Stayed != "" {
+	if out, again := of[19], of[20]; out.Stayed != watch.StayedConflicts || again.Stayed != "" {
 		t.Errorf("one that stayed out and one with another commit since = %+v and %+v", out, again)
 	}
 	var work struct{ Stayed string }
@@ -168,10 +189,7 @@ func TestEachPullRequestIsInOneGroupOfThePage(t *testing.T) {
 		}
 	}
 	if counted != 10 {
-		t.Errorf("the board has %d of those the bar counts", counted)
-	}
-	if f := k.frame(); f.Pulls != 10 {
-		t.Errorf("the frame counts %d, want yours and the others that are ready", f.Pulls)
+		t.Errorf("the board has %d of those that wait", counted)
 	}
 }
 
@@ -214,20 +232,23 @@ func TestOneWhoseBaseMovedGoesInOnItsOwnOnlyIfItsChecksDo(t *testing.T) {
 				}
 				k.flag(watch.Stayed("acme/api", 1), "abc "+c.stayed)
 			}
-			v, counted := k.prs(""), k.frame().Pulls
+			v, counted := k.prs(""), k.frame().Waiting
+			if len(v.Open) != 1 {
+				t.Fatalf("the open ones are %+v", v.Open)
+			}
 			if c.lacks+c.stayed == "" {
-				if len(v.Yours) != 0 || len(v.Working) != 1 || v.Working[0].Auto != autoKamar || counted != 0 {
-					t.Errorf("it waits for the user, counted %d: %+v", counted, v.Yours)
+				if len(v.waiting()) != 0 || v.Open[0].Auto != autoKamar || counted != 0 {
+					t.Errorf("it waits for the user, counted %d: %+v", counted, v.Open)
 				}
 				return
 			}
-			if len(v.Working) != 0 || len(v.Yours) != 1 || counted != 1 {
-				t.Fatalf("it is left to go in, counted %d: %+v", counted, v.Working)
+			if len(v.waiting()) != 1 || counted != 1 {
+				t.Fatalf("it is left to go in, counted %d: %+v", counted, v.Open)
 			}
 			if c.stayed != "" {
 				// It says why it waits, and that it goes in on its own once it can, until the user takes it off.
 				says := `"stayed":"` + c.stayed + `","marked":true`
-				if r := v.Yours[0]; r.Auto != "" || r.Stayed != c.stayed || !r.Marked {
+				if r := v.Open[0]; r.Auto != "" || r.Stayed != c.stayed || !r.Marked {
 					t.Errorf("its line = %+v", r)
 				}
 				if _, body := k.do("GET", "/api/work/00000001", ""); !strings.Contains(body, says) {
@@ -236,15 +257,15 @@ func TestOneWhoseBaseMovedGoesInOnItsOwnOnlyIfItsChecksDo(t *testing.T) {
 				if code, body := k.do("POST", "/api/pulls/acme/api/1/act", `{"action":"hold"}`); code != http.StatusOK {
 					t.Fatalf("taking it off = %d %s", code, body)
 				}
-				if v := k.prs(""); len(v.Yours) != 1 || v.Yours[0].Marked || v.Yours[0].Stayed != "" || v.Yours[0].Auto != "" {
-					t.Errorf("once taken off = %+v, and it goes in alone: %+v", v.Yours, v.Working)
+				if v := k.prs(""); len(v.waiting()) != 1 || v.Open[0].Marked || v.Open[0].Stayed != "" {
+					t.Errorf("once taken off = %+v", v.Open)
 				}
 				if _, body := k.do("GET", "/api/work/00000001", ""); strings.Contains(body, `"marked"`) || strings.Contains(body, `"stayed"`) {
 					t.Errorf("its work, once taken off = %s", body)
 				}
 				return
 			}
-			if m := v.Yours[0].Misses; v.Yours[0].Auto != "" || m == nil || *m != (watch.Missing{Code: watch.MissChecks, Detail: c.lacks}) {
+			if m := v.Open[0].Misses; m == nil || *m != (watch.Missing{Code: watch.MissChecks, Detail: c.lacks}) {
 				t.Errorf("it lacks %+v", m)
 			}
 		})
@@ -263,10 +284,10 @@ func TestOneKeptOutWithItsMarkOnStillGoesIn(t *testing.T) {
 	k.flag(watch.AutoMerge("acme/api", 2), "squash")
 	k.flag(watch.AskedAt("acme/api", 2), "older")
 	v := k.prs("")
-	if len(v.Others) != 3 || k.frame().Pulls != 3 {
+	if len(v.waiting()) != 3 || k.frame().Waiting != 3 {
 		t.Fatalf("they do not wait for the user: %+v", v)
 	}
-	for _, r := range v.Others {
+	for _, r := range v.Open {
 		want := map[int]prRow{1: {Stayed: watch.StayedReview, Marked: true}, 2: {Stayed: watch.StayedMoved}, 3: {Stayed: watch.StayedReview}}[r.Number]
 		if r.Auto != "" || r.Stayed != want.Stayed || r.Marked != want.Marked {
 			t.Errorf("#%d stayed out for %q, marked %t, auto %q", r.Number, r.Stayed, r.Marked, r.Auto)
@@ -280,17 +301,25 @@ func TestTheLineOfAPullRequest(t *testing.T) {
 	report := reportJSON(t, factory.Report{Rounds: []factory.Round{{Number: 1, Gates: []gates.Outcome{{Gate: gates.Gate{Name: "test"}, OK: true},
 		{Gate: gates.Gate{Name: "lint"}, Skipped: "no change of its paths"}, {Gate: gates.Gate{Name: "build"}}}}}})
 	k.addRaw("00000001", store.Done, report, time.Now(), nil)
-	same := func(p *store.Pull) { p.Files = []github.File{{Path: "a.go", Additions: 3}} }
-	k.onGitHub(1, "me", "00000001", same)
-	k.onGitHub(2, "ana", "", same)
+	if _, err := k.s.Store.DB().Exec(`UPDATE tasks SET worked = 90`); err != nil {
+		t.Fatal(err)
+	}
+	files := func(p *store.Pull) { p.Files = []github.File{{Path: "a.go", Additions: 3}} }
+	k.onGitHub(1, "me", "00000001", files)
+	k.onGitHub(2, "ana", "", files)
 	brief, _ := json.Marshal(factory.Brief{SHA: "abc", Summary: "It keeps v1.2 of the cart. And more.", Risks: []factory.BriefRisk{{Level: "low"}, {Level: "high"}}})
 	if err := k.s.Store.SetBrief("acme/api", 1, "abc", brief); err != nil {
 		t.Fatal(err)
 	}
 	k.flag(watch.ChecksRead("acme/api", 1), `{"sha":"abc","total":2,"failed":1,"pending":1}`)
 	k.flag(watch.ChecksRead("acme/api", 2), `{"sha":"of before","total":1,"failed":1}`)
-	r := k.prs("").Yours[0]
-	if r.Summary != "It keeps v1.2 of the cart." || r.Risk != "high" || !slices.Equal(r.Overlaps, []int{2}) || r.Additions != 3 || r.Project != "api" {
+	line := func(number int) prRow {
+		t.Helper()
+		v := k.prs("")
+		return v.Open[slices.IndexFunc(v.Open, func(r prRow) bool { return r.Number == number })]
+	}
+	r := line(1)
+	if r.Summary != "It keeps v1.2 of the cart. And more." || r.Risk != "high" || r.Additions != 3 || r.Project != "api" || r.Rounds != 1 || r.Worked != 90 {
 		t.Errorf("its line = %+v", r)
 	}
 	if r.Checks == nil || *r.Checks != (prChecks{Passed: 2, Of: 3}) || !r.Red || !r.Pending {
@@ -299,16 +328,16 @@ func TestTheLineOfAPullRequest(t *testing.T) {
 	if r.Misses == nil || r.Misses.Code != watch.MissReview {
 		t.Errorf("it misses %+v first", r.Misses)
 	}
-	if o := k.prs("").Others[0]; o.Red || o.Misses != nil || o.Checks != nil {
+	if o := line(2); o.Red || o.Misses != nil || o.Checks != nil {
 		t.Errorf("one kamar knows nothing of its commit = %+v", o)
 	}
 	k.s.Config.Update(func(c *config.Config) error { c.Repos[0].AutoMerge = config.AutoMergeOff; return nil })
-	if r := k.prs("").Yours[0]; r.Misses != nil {
+	if r := line(1); r.Misses != nil {
 		t.Errorf("where nothing is merged alone it misses %+v", r.Misses)
 	}
 }
 
-func TestTheMergedOnesComeByDays(t *testing.T) {
+func TestTheOnesThatEndedComeByWholeDays(t *testing.T) {
 	isolatedHome(t)
 	k := setupLists(t)
 	noon := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
@@ -317,70 +346,95 @@ func TestTheMergedOnesComeByDays(t *testing.T) {
 	k.onGitHub(1, "me", "00000001", merged(noon.Add(-time.Hour)))
 	k.flag(watch.MergedAlone+"00000001", "acme/api#1")
 	k.onGitHub(2, "ana", "", merged(noon.AddDate(0, 0, -1)))
-	for i := range 50 {
+	// It closed the day before, whatever was said on it since.
+	k.onGitHub(3, "ana", "", func(p *store.Pull) {
+		p.Pull.State, p.Pull.Closed, p.Pull.Updated = "closed", new(noon.AddDate(0, 0, -1)), noon
+	})
+	for i := range 80 {
 		k.onGitHub(100+i, "ana", "", merged(noon.AddDate(0, 0, -3).Add(-time.Duration(i)*time.Minute)))
 	}
+	k.onGitHub(200, "ana", "", merged(noon.AddDate(0, 0, -9)))
 	if err := k.s.Store.SaveRelease(store.Release{Repo: "acme/api", Name: "v1", At: noon.AddDate(0, 0, -1), Pulls: []int{2}}); err != nil {
 		t.Fatal(err)
 	}
-	v := k.prs("")
-	if !slices.Equal(numbers(v.Merged), []int{1, 2}) || v.Recent != 2 || !v.More {
-		t.Fatalf("today and yesterday = %v, %d, more %t", numbers(v.Merged), v.Recent, v.More)
+	days := func(v prsView) (out []string) {
+		for _, d := range v.Days {
+			out = append(out, fmt.Sprintf("%s %d", d.Day, len(d.Rows)))
+		}
+		return out
 	}
-	if a, b := v.Merged[0], v.Merged[1]; !a.Alone || a.Ships != shipsPending || b.Alone || b.Ships != shipsProduction {
+	v := k.prs("")
+	if got := days(v); !slices.Equal(got, []string{"2026-12-20 1", "2026-12-19 2", "2026-12-17 80"}) || !v.More || v.Today != "2026-12-20" {
+		t.Fatalf("the days = %q, more %t, today %s", got, v.More, v.Today)
+	}
+	if a, b := v.Days[0].Rows[0], v.over("merged")[1]; !a.Alone || a.Ships != shipsPending || b.Alone || b.Ships != shipsProduction {
 		t.Errorf("their lines = %+v and %+v", a, b)
 	}
-	var got []int
-	for before := "acme/api#2"; before != ""; {
-		code, body := k.do("GET", "/api/prs/merged?before="+url.QueryEscape(before), "")
-		var page prsView
-		if err := json.Unmarshal([]byte(body), &page); code != http.StatusOK || err != nil {
-			t.Fatalf("the ones before %s = %d %s", before, code, body)
-		}
-		got = append(got, numbers(page.Merged)...)
-		before = ""
-		if page.More {
-			before = page.Merged[len(page.Merged)-1].Pull
-		}
+	if v.Counts != (prCounts{Merged: 83, Closed: 1}) {
+		t.Errorf("they count %+v", v.Counts)
 	}
-	if len(got) != 50 || got[0] != 100 || got[49] != 149 {
-		t.Errorf("the days before = %v", got)
+	if v := k.prs("?rows=84"); len(v.Days) != 4 || v.More {
+		t.Errorf("with all asked for = %q, more %t", days(v), v.More)
 	}
-	if code, _ := k.do("GET", "/api/prs/merged?before=acme/api%23999", ""); code != http.StatusNotFound {
-		t.Errorf("before one kamar has not = %d", code)
+	if v := k.prs("?rows=2"); !slices.Equal(days(v), []string{"2026-12-20 1", "2026-12-19 2"}) || !v.More {
+		t.Errorf("with two asked for = %q, more %t", days(v), v.More)
 	}
-	// With none in two days, the last ones there are.
-	k.s.Now = func() time.Time { return noon.AddDate(0, 0, 10) }
-	if v := k.prs(""); len(v.Merged) != mergedPage || v.Recent != 0 || !v.More || v.Merged[0].Number != 1 {
-		t.Errorf("with none lately = %d of %d, more %t", len(v.Merged), v.Recent, v.More)
+	// Of one state the numbers are still those of all.
+	if v := k.prs("?state=closed"); !slices.Equal(days(v), []string{"2026-12-19 1"}) || v.More || v.Counts.Merged != 83 {
+		t.Errorf("those closed = %q, more %t, %+v", days(v), v.More, v.Counts)
 	}
 }
 
-// One merged with the button when there was none in two days is the only one of the page, and the ones before it are asked
-// for before kamar reads it again from GitHub.
-func TestTheOnesBeforeOneJustMergedCome(t *testing.T) {
+// What an agent wrote of a day names its pull requests in the list of them too, by their task when they are of one.
+func TestAPullRequestGoesByWhatWasWrittenOfItsDay(t *testing.T) {
 	isolatedHome(t)
 	k := setupLists(t)
-	for n := range 3 {
-		k.onGitHub(n+1, "ana", "", merged(time.Now().AddDate(0, 0, -5-n)))
+	noon := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	k.s.Now = func() time.Time { return noon }
+	k.addRaw("00000001", store.Done, "", noon, nil)
+	yesterday := noon.AddDate(0, 0, -1)
+	k.onGitHub(1, "me", "00000001", merged(yesterday))
+	k.onGitHub(2, "ana", "", merged(yesterday))
+	k.onGitHub(3, "ana", "", func(p *store.Pull) { merged(yesterday)(p); p.Pull.Body = "The cart keeps what it had." })
+	text, _ := json.Marshal(factory.DayText{Summary: "A day.", Works: []factory.DaySaid{{Key: "task:00000001", Title: "The cart lives", Says: "It is kept."},
+		{Key: "pull:acme/api#2", Title: "The login lives"}}})
+	if err := k.s.Store.SetDayText("2026-12-19", text, noon); err != nil {
+		t.Fatal(err)
 	}
-	k.onGitHub(9, "ana", "", nil)
-	if v := k.prs(""); !slices.Equal(numbers(v.Merged), []int{1, 2, 3}) {
-		t.Fatalf("before it = %v", numbers(v.Merged))
+	of := map[int]prRow{}
+	for _, r := range k.prs("").over("merged") {
+		of[r.Number] = r
 	}
-	k.s.settle("acme/api#9", "merged")
-	v := k.prs("")
-	if !slices.Equal(numbers(v.Merged), []int{9}) || !v.More {
-		t.Fatalf("once merged = %v, more %t", numbers(v.Merged), v.More)
-	}
-	code, body := k.do("GET", "/api/prs/merged?before="+url.QueryEscape(v.Merged[0].Pull), "")
-	var page prsView
-	if err := json.Unmarshal([]byte(body), &page); code != http.StatusOK || err != nil || !slices.Equal(numbers(page.Merged), []int{1, 2, 3}) {
-		t.Errorf("the ones before it = %d %s", code, body)
+	if of[1].Short != "The cart lives" || of[1].Summary != "It is kept." || of[2].Short != "The login lives" || of[3].Short != "" || of[3].Summary != "The cart keeps what it had." {
+		t.Errorf("they go by %+v", of)
 	}
 }
 
-// One that goes in on its own waits for nobody: neither the board nor the bar counts it, and it can be taken off there.
+// The history says how many there are in its list, whichever project is asked for.
+func TestTheHistorySaysHowManyPullRequestsThereAre(t *testing.T) {
+	isolatedHome(t)
+	k := setupLists(t)
+	k.onGitHub(1, "ana", "", nil)
+	k.onGitHub(2, "ana", "", merged(time.Now()))
+	k.onGitHub(3, "ana", "", func(p *store.Pull) { p.Pull.State = "closed" })
+	for n, state := range map[int]string{4: "open", 5: "closed"} {
+		if err := k.s.Store.SavePull(store.Pull{Repo: "acme/gone", Pull: github.Pull{Number: n, State: state, Updated: time.Now()}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for query, want := range map[string]int{"": 4, "?project=api": 3} {
+		v := k.prs(query)
+		var h historyView
+		if code, body := k.do("GET", "/api/history"+query, ""); code != http.StatusOK || json.Unmarshal([]byte(body), &h) != nil {
+			t.Fatalf("the history%s = %d %s", query, code, body)
+		}
+		if n := v.Counts.Open + v.Counts.Merged + v.Counts.Closed; n != want || h.Pulls != want || len(v.Open)+len(v.over("merged"))+len(v.over("closed")) != want {
+			t.Errorf("%q: the history says %d and the list %+v, want %d", query, h.Pulls, v.Counts, want)
+		}
+	}
+}
+
+// One that goes in on its own waits for nobody: the bar does not count it, and it can be taken off there.
 func TestOneThatGoesInOnItsOwnWaitsForNobodyOnTheBoard(t *testing.T) {
 	isolatedHome(t)
 	k := setupLists(t)
@@ -400,12 +454,12 @@ func TestOneThatGoesInOnItsOwnWaitsForNobodyOnTheBoard(t *testing.T) {
 	if got := cards(); !slices.Equal(got, []string{"1user true", "2 true"}) {
 		t.Errorf("the board has %q", got)
 	}
-	if f := k.frame(); f.Waiting != waiting-1 || f.Pulls != 1 {
-		t.Errorf("the bar counts %d and %d, and had %d", f.Waiting, f.Pulls, waiting)
+	if f := k.frame(); f.Waiting != waiting-1 {
+		t.Errorf("the bar counts %d, and had %d", f.Waiting, waiting)
 	}
 	k.flag(watch.AutoMerge("acme/api", 1), "")
-	if f := k.frame(); f.Waiting != waiting || f.Pulls != 2 {
-		t.Errorf("taken off, the bar counts %d and %d, want %d", f.Waiting, f.Pulls, waiting)
+	if f := k.frame(); f.Waiting != waiting {
+		t.Errorf("taken off, the bar counts %d, want %d", f.Waiting, waiting)
 	}
 }
 
@@ -419,18 +473,18 @@ func TestOneThatWaitsForItsTurnIsNotTheUsersAndGoesNextOnceAskedFor(t *testing.T
 	k.addRaw("000000e1", store.Done, `{}`, time.Now().Add(-time.Hour), map[string]any{"pr_number": 4, "pr_url": "https://github.com/acme/api/pull/4"})
 	k.onGitHub(4, "me", "000000e1", nil)
 	before := k.frame()
-	if v := k.prs(""); !slices.Equal(numbers(v.Yours), []int{4}) {
-		t.Fatalf("with no turn to wait for, the user's are %v", numbers(v.Yours))
+	if v := k.prs(""); !slices.Equal(numbers(v.waiting()), []int{4}) {
+		t.Fatalf("with no turn to wait for, the user's are %v", numbers(v.waiting()))
 	}
 	k.flag(watch.BaseWait("acme/api", 4), `{"base":"","behind":3,"turn":2,"computer":"laptop"}`)
 	seen := func(auto string) {
 		t.Helper()
 		v := k.prs("")
-		if len(v.Yours) != 0 || len(v.Working) != 1 || v.Working[0].WaitsTurn == nil || v.Working[0].WaitsTurn.Behind != 3 || v.Working[0].WaitsTurn.Computer != "laptop" || v.Working[0].Auto != auto {
-			t.Errorf("the page has %v of the user and kamar goes on with %+v", numbers(v.Yours), v.Working)
+		if len(v.waiting()) != 0 || len(v.Open) != 1 || v.Open[0].WaitsTurn == nil || v.Open[0].WaitsTurn.Behind != 3 || v.Open[0].WaitsTurn.Computer != "laptop" || v.Open[0].Auto != auto {
+			t.Errorf("the open ones are %+v", v.Open)
 		}
-		if f := k.frame(); f.Waiting != before.Waiting-1 || f.Pulls != before.Pulls-1 {
-			t.Errorf("the bar counts %d and %d, and had %d and %d", f.Waiting, f.Pulls, before.Waiting, before.Pulls)
+		if f := k.frame(); f.Waiting != before.Waiting-1 {
+			t.Errorf("the bar counts %d, and had %d", f.Waiting, before.Waiting)
 		}
 		cards := k.board("").Waiting
 		if i := slices.IndexFunc(cards, func(w boardWait) bool { return w.Task == "000000e1" }); i < 0 || cards[i].Pull == nil || cards[i].Pull.WaitsTurn == nil || cards[i].Pull.Auto != auto {
@@ -495,8 +549,8 @@ func TestOneBroughtUpToDateInItsTurnStillGoesInAsAskedUntilKamarLooksAtIt(t *tes
 	row := func() prRow {
 		t.Helper()
 		v := k.prs("")
-		if rows := append(v.Yours, v.Working...); len(rows) == 1 {
-			return rows[0]
+		if len(v.Open) == 1 {
+			return v.Open[0]
 		}
 		t.Fatalf("the page has %+v", v)
 		return prRow{}
@@ -510,22 +564,6 @@ func TestOneBroughtUpToDateInItsTurnStillGoesInAsAskedUntilKamarLooksAtIt(t *tes
 	}
 }
 
-func TestTheClosedOnesSayHowManyThereAre(t *testing.T) {
-	isolatedHome(t)
-	k := setupLists(t)
-	for n := range closedPage + 5 {
-		k.onGitHub(n+1, "ana", "", func(p *store.Pull) { p.Pull.State = "closed" })
-	}
-	for closed, want := range map[string]int{"1": closedPage, "2": closedPage + 5, "9999999999999999999": closedPage + 5} {
-		if v := k.prs("?closed=" + closed); len(v.Closed) != want || v.ClosedAll != closedPage+5 {
-			t.Errorf("closed=%s gives %d of %d, want %d", closed, len(v.Closed), v.ClosedAll, want)
-		}
-	}
-	if v := k.prs("?closed=1&q=number+20"); len(v.Closed) != v.ClosedAll || v.ClosedAll == 0 {
-		t.Errorf("with a filter it gives %d of %d", len(v.Closed), v.ClosedAll)
-	}
-}
-
 func TestOneIsUndoneOnlyWhileWhatUndoesItStands(t *testing.T) {
 	isolatedHome(t)
 	k := setupLists(t)
@@ -534,10 +572,10 @@ func TestOneIsUndoneOnlyWhileWhatUndoesItStands(t *testing.T) {
 	k.flag(watch.RevertedBy("acme/api", 1), "2")
 	by := func(what string, want int) {
 		t.Helper()
-		v := k.prs("")
-		i := slices.IndexFunc(v.Merged, func(r prRow) bool { return r.Number == 1 })
-		if i < 0 || v.Merged[i].RevertedBy != want {
-			t.Errorf("%s: undone by %+v, want %d", what, v.Merged, want)
+		in := k.prs("").over("merged")
+		i := slices.IndexFunc(in, func(r prRow) bool { return r.Number == 1 })
+		if i < 0 || in[i].RevertedBy != want {
+			t.Errorf("%s: undone by %+v, want %d", what, in, want)
 		}
 	}
 	by("not known", 0)
@@ -560,18 +598,23 @@ func TestTheFilterLooksInAllKamarKeeps(t *testing.T) {
 	k.onGitHub(2, "leo", "", func(p *store.Pull) { p.Pull.Title = "The cart lives a month"; merged(time.Now().AddDate(0, -2, 0))(p) })
 	k.onGitHub(3, "leo", "", func(p *store.Pull) { p.Pull.Title, p.Pull.State = "Another cart", "closed" })
 	k.onGitHub(4, "leo", "", nil)
-	v := k.prs("?q=CART")
-	if !slices.Equal(numbers(v.Others), []int{1}) || !slices.Equal(numbers(v.Merged), []int{2}) || v.Closed != nil {
-		t.Errorf("by words = %v and %v", numbers(v.Others), numbers(v.Merged))
+	for query, want := range map[string]struct{ open, merged, closed []int }{
+		"?q=CART":              {open: []int{1}, merged: []int{2}, closed: []int{3}},
+		"?q=cart&author=leo":   {merged: []int{2}, closed: []int{3}},
+		"?q=cart&state=merged": {merged: []int{2}},
+		"?state=open":          {open: []int{4, 1}},
+		"?repo=acme/other":     {},
+	} {
+		v := k.prs(query)
+		if !slices.Equal(numbers(v.Open), want.open) || !slices.Equal(numbers(v.over("merged")), want.merged) || !slices.Equal(numbers(v.over("closed")), want.closed) {
+			t.Errorf("%s = %v, %v and %v", query, numbers(v.Open), numbers(v.over("merged")), numbers(v.over("closed")))
+		}
+		if !slices.Equal(v.Authors, []string{"ana", "leo"}) || !slices.Equal(v.Repos, []string{"acme/api"}) {
+			t.Errorf("%s can be narrowed to %v and %v", query, v.Authors, v.Repos)
+		}
 	}
-	if v := k.prs("?q=cart&author=leo&closed=1"); len(v.Others) != 0 || !slices.Equal(numbers(v.Closed), []int{3}) || !slices.Equal(numbers(v.Merged), []int{2}) {
-		t.Errorf("by author = %+v", v)
-	}
-	if v := k.prs("?repo=acme/other"); len(v.Others)+len(v.Merged) != 0 || !slices.Equal(v.Authors, []string{"ana", "leo"}) || !slices.Equal(v.Repos, []string{"acme/api"}) {
-		t.Errorf("by repository = %+v", v)
-	}
-	// With nothing in a group it is an empty list: the app goes through each of them.
-	if _, body := k.do("GET", "/api/prs?q=nothing&closed=1", ""); strings.Contains(body, "null") {
+	// With nothing it is an empty list: the app goes through each of them.
+	if _, body := k.do("GET", "/api/prs?q=nothing", ""); strings.Contains(body, "null") {
 		t.Errorf("a filter that finds nothing = %s", body)
 	}
 	if code, _ := k.do("GET", "/api/prs?project=none", ""); code != http.StatusBadRequest {
@@ -656,11 +699,11 @@ func TestWhatTheUserDidStandsBeforeGitHubIsReadAgain(t *testing.T) {
 	act := k.onGitHubOnly(home, &h)
 	k.onGitHub(4, "ana", "", asDraft)
 	k.flag(watch.AutoMerge("acme/api", 4), "squash")
-	stands := func(what, state string, others, merged, closed, counted int) {
+	stands := func(what, state string, open, merged, closed, counted int) {
 		t.Helper()
-		v := k.prs("?closed=1")
-		if len(v.Others) != others || len(v.Merged) != merged || len(v.Closed) != closed || len(v.Working) != 0 {
-			t.Errorf("%s: others %v, merged %v, closed %v, working %v", what, numbers(v.Others), numbers(v.Merged), numbers(v.Closed), numbers(v.Working))
+		v := k.prs("")
+		if v.Counts != (prCounts{Open: open, Merged: merged, Closed: closed}) || len(v.Open) != open || len(v.over("merged")) != merged || len(v.over("closed")) != closed {
+			t.Errorf("%s: %+v, open %v, merged %v, closed %v", what, v.Counts, numbers(v.Open), numbers(v.over("merged")), numbers(v.over("closed")))
 		}
 		var work struct {
 			Auto string
@@ -670,8 +713,8 @@ func TestWhatTheUserDidStandsBeforeGitHubIsReadAgain(t *testing.T) {
 		if err := json.Unmarshal([]byte(body), &work); err != nil || work.Pull.State != state || work.Auto != "" {
 			t.Errorf("%s: its work says %q and auto %q, not %q: %v", what, work.Pull.State, work.Auto, state, err)
 		}
-		if f := k.frame(); f.Pulls != counted {
-			t.Errorf("%s: the bar counts %d, want %d", what, f.Pulls, counted)
+		if len(v.waiting()) != counted {
+			t.Errorf("%s: %v wait for the user, want %d", what, numbers(v.waiting()), counted)
 		}
 	}
 	do := func(action string) {
@@ -684,8 +727,8 @@ func TestWhatTheUserDidStandsBeforeGitHubIsReadAgain(t *testing.T) {
 	if code, body := act(`{"action":"close"}`); code != http.StatusBadGateway || !strings.Contains(body, "Not now") {
 		t.Errorf("a close GitHub refuses = %d %s", code, body)
 	}
-	if v := k.prs(""); !slices.Equal(numbers(v.Working), []int{4}) {
-		t.Errorf("after it the page has %+v", v)
+	if v := k.prs(""); len(v.Open) != 1 || v.Open[0].Auto != autoUser {
+		t.Errorf("after it the list has %+v", v)
 	}
 	h.refuses = ""
 	do("close")
@@ -720,10 +763,10 @@ func TestWhatKamarMergedDoesNotWaitForTheUserAgain(t *testing.T) {
 		k.s.PullMerged("acme/api", n)
 	}
 	v := k.prs("")
-	if len(v.Yours)+len(v.Others)+len(v.Working) != 0 || len(v.Merged) != 2 || v.Recent != 2 {
-		t.Fatalf("the page has %v yours, %v of others and %v merged", numbers(v.Yours), numbers(v.Others), numbers(v.Merged))
+	if len(v.Open) != 0 || len(v.over("merged")) != 2 {
+		t.Fatalf("the list has %v open and %v merged", numbers(v.Open), numbers(v.over("merged")))
 	}
-	for _, r := range v.Merged {
+	for _, r := range v.over("merged") {
 		if r.Alone != (r.Number == 1) {
 			t.Errorf("#%d went in on its own: %t", r.Number, r.Alone)
 		}
@@ -732,8 +775,8 @@ func TestWhatKamarMergedDoesNotWaitForTheUserAgain(t *testing.T) {
 			t.Errorf("#%d ships as %q", r.Number, r.Ships)
 		}
 	}
-	if f, b := k.frame(), k.board(""); f.Pulls != 0 || slices.ContainsFunc(b.Waiting, func(c boardWait) bool { return c.Pull != nil }) {
-		t.Errorf("the bar counts %d, and the board has %+v", f.Pulls, b.Waiting)
+	if f, b := k.frame(), k.board(""); f.Waiting != 0 || slices.ContainsFunc(b.Waiting, func(c boardWait) bool { return c.Pull != nil }) {
+		t.Errorf("the bar counts %d, and the board has %+v", f.Waiting, b.Waiting)
 	} else if len(b.Ended) != 2 || slices.ContainsFunc(b.Ended, func(c boardEnded) bool { return c.Kind != endedMerged }) {
 		t.Errorf("the board has them ended as %+v", b.Ended)
 	}
@@ -793,16 +836,16 @@ func TestTheOneButtonToMerge(t *testing.T) {
 			}
 			// What was merged is so at once, before kamar reads it again; the rest stays where it was.
 			v := k.prs("")
-			if in := len(v.Merged) == 1 && len(v.Others) == 0; in != strings.Contains(c.says, "merged") {
-				t.Errorf("then the page has %v merged and %v of others", numbers(v.Merged), numbers(v.Others))
+			if in := v.Counts.Merged == 1 && len(v.Open) == 0; in != strings.Contains(c.says, "merged") {
+				t.Errorf("then the list has %v open, and counts %+v", numbers(v.Open), v.Counts)
 			}
 			if c.auto == "" {
 				return
 			}
-			if len(v.Working) != 1 || !v.Working[0].Pending {
-				t.Errorf("left to be merged, the page has %+v", v.Working)
+			if len(v.Open) != 1 || v.Open[0].Auto != autoUser || !v.Open[0].Pending {
+				t.Errorf("left to be merged, the list has %+v", v.Open)
 			}
-			if code, body := act(`{"action":"hold"}`); code != http.StatusOK || len(k.prs("").Others) != 1 {
+			if code, body := act(`{"action":"hold"}`); code != http.StatusOK || len(k.prs("").waiting()) != 1 {
 				t.Errorf("held back = %d %s", code, body)
 			}
 		})
@@ -922,7 +965,7 @@ func TestMeasurePrs(t *testing.T) {
 		}
 	}
 	v := k.prs("")
-	t.Logf("300 pull requests with briefs of %d KB: %d yours, %d merged", len(brief)>>10, len(v.Yours), len(v.Merged))
+	t.Logf("300 pull requests with briefs of %d KB: %d open, %d merged", len(brief)>>10, len(v.Open), v.Counts.Merged)
 	for _, path := range []string{"/api/prs", "/api/frame"} {
 		var took []time.Duration
 		for range 30 {

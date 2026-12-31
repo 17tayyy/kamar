@@ -4,35 +4,37 @@ import { loaded, peek } from "./api";
 import { workFrom } from "./auto";
 import { goesIn, type Board, type BoardWait } from "./board";
 import type { FrameData } from "./frame";
-import { dayOf, filterOf as historyFilter, historyAddress } from "./history";
+import { dayOf, filterOf, historyAddress } from "./history";
 import type { Change } from "./live";
 import { performanceAddress, viewOf } from "./performance";
 import type { AutoMerge, TaskLine, TaskState, WaitsTurn } from "./work";
 import { inboxHome, pullWork, workAddress, type Work } from "./whole";
 
-// The page of the pull requests of the new app, as GET /prs answers it whole. internal/api/prs.go says what each field is.
+// All the pull requests kamar keeps, as GET /prs answers them. internal/api/prs.go says what each field is.
 export interface Prs {
-  yours: PrRow[];
-  others: PrRow[];
-  bots: PrRow[];
-  working: PrRow[];
-  merged: PrRow[];
-  recent: number;
+  today: string;
+  // counts are how many of each state pass the filter, whatever state is asked for.
+  counts: Record<PrState, number>;
+  open: PrRow[];
+  // days are whole, the latest first, and more says there are others before them.
+  days: { day: string; rows: PrRow[] }[];
   more?: boolean;
-  // closed are the last ones closed without merging, and closed_all how many there are.
-  closed?: PrRow[];
-  closed_all?: number;
   repos: string[];
   authors: string[];
 }
 
+export const prStates = ["open", "merged", "closed"] as const;
+export type PrState = (typeof prStates)[number];
+
 export type Stayed = "moved" | "checks" | "stale" | "conflicts" | "review" | "behind" | "blocked";
 
 export interface PrRow {
-  pull?: string;
-  number?: number;
+  pull: string;
+  number: number;
   task?: string;
   title: string;
+  // short is the title an agent gave it as it wrote of its day.
+  short?: string;
   repo: string;
   project?: string;
   author?: string;
@@ -42,7 +44,9 @@ export interface PrRow {
   additions: number;
   deletions: number;
   risk?: "high" | "medium" | "low";
-  overlaps?: number[];
+  rounds?: number;
+  worked?: number;
+  cost_usd?: number;
   summary?: string;
   misses?: AutoMerge["missing"][number];
   checks?: { passed: number; of: number };
@@ -54,6 +58,8 @@ export interface PrRow {
   marked?: boolean;
   // waits_turn says it waits for its turn to catch up with its base, with nothing for the user to do.
   waits_turn?: WaitsTurn;
+  // counts says it waits for the user, unless it goes in on its own.
+  counts?: boolean;
   // draft says a closed one was a draft, as it is again once it is reopened.
   draft?: boolean;
   mine?: boolean;
@@ -72,115 +78,100 @@ export interface PrRow {
   at?: string;
 }
 
-// The groups in the order they are seen.
-export const groups = ["yours", "others", "bots", "working", "merged", "closed"] as const;
-export type PrGroup = (typeof groups)[number];
-
 // idOf is the work a row opens, its task's or the pull request as owner/name/number, and aliasOf the other name it has.
-export const idOf = (r: PrRow) => r.task || pullWork(r.pull!);
-export const aliasOf = (r: PrRow) => (r.task && r.pull ? pullWork(r.pull) : undefined);
+export const idOf = (r: PrRow) => r.task || pullWork(r.pull);
+export const aliasOf = (r: PrRow) => (r.task ? pullWork(r.pull) : undefined);
 export const isRow = (r: PrRow, id: string) => !!id && (idOf(r) === id || aliasOf(r) === id);
 
-// The filter lives in the address, so that Back and a link keep it.
-export const filterKeys = ["q", "repo", "author", "closed"] as const;
-export type Filter = Partial<Record<(typeof filterKeys)[number], string>>;
+// PrFilter lives in the address, with what is open. With no state it has them all.
+export interface PrFilter {
+  state?: PrState;
+  q?: string;
+  project?: string;
+  repo?: string;
+  author?: string;
+}
 
-export function filterOf(address: string): Filter {
+const kinds = ["q", "project", "repo", "author"] as const;
+export const isPrsNarrowed = (filter: PrFilter) => kinds.some((k) => filter[k]);
+
+// prsOf is the filter of an address that shows all the pull requests, and nothing for any other.
+export function prsOf(address: string): PrFilter | undefined {
   const all = new URLSearchParams(address.split("?")[1] ?? "");
-  return Object.fromEntries(filterKeys.flatMap((k) => (all.get(k) ? [[k, all.get(k)!]] : [])));
+  const shows = all.get("pulls");
+  if (!shows) return undefined;
+  const state = prStates.find((x) => x === shows);
+  return { ...(state && { state }), ...Object.fromEntries(kinds.flatMap((k) => (all.get(k) ? [[k, all.get(k)!]] : []))) };
 }
 
-const asked = (filter: Filter, project: string, more: Record<string, string> = {}) => {
-  const all = new URLSearchParams({ ...filter, ...(project && { project }), ...more }).toString();
-  return all && "?" + all;
-};
-
-// MergedPage are merged ones of the days before those of the page.
-export type MergedPage = Pick<Prs, "merged" | "more">;
-
-export const prsPath = (address: string, project: string) => "/prs" + asked(filterOf(address), project);
-export function olderPath(address: string, project: string, before: string) {
-  const { closed: _, ...filter } = filterOf(address);
-  return "/prs/merged" + asked(filter, project, { before });
+// prsPath asks for them, with at least so many of those that merged or closed.
+export function prsPath({ project: of, ...filter }: PrFilter, project: string, rows?: number) {
+  const all = new URLSearchParams({ ...filter, ...((project || of) && { project: project || of }), ...(rows && { rows: String(rows) }) }).toString();
+  return "/prs" + (all && "?" + all);
 }
 
-// prsAddress is the page with a filter, or with a work open beside it.
-export function prsAddress(filter: Filter, more: { work?: string; review?: boolean; tab?: string } = {}) {
-  const all = new URLSearchParams(Object.entries(filter).filter(([, v]) => v) as [string, string][]);
-  if (more.work) all.set("work", more.work);
-  if (more.review) all.set("review", "1");
-  if (more.tab) all.set("tab", more.tab);
-  const text = all.toString().replaceAll("%2F", "/").replaceAll("%3A", ":");
-  return "/pulls" + (text && "?" + text);
+// prsAddress is the list with a filter, or with a work open beside it.
+export function prsAddress({ state, ...filter }: PrFilter = {}, { work, tab }: { work?: string; tab?: string } = {}) {
+  const all = new URLSearchParams({ pulls: state ?? "all" });
+  for (const [k, v] of Object.entries({ ...filter, work, tab })) if (v) all.set(k, v);
+  return "/tasks?" + all.toString().replaceAll("%2F", "/").replaceAll("%3A", ":");
 }
-
-// moreClosed is the page with one more page of the closed ones.
-export const moreClosed = (filter: Filter, work?: string) => prsAddress({ ...filter, closed: String(Number(filter.closed) + 1) }, { work });
 
 // workHere opens a work beside the page the user is at.
 export function workHere(id: string) {
   if (location.pathname === inboxHome) return workAddress(id, "waiting");
-  if (location.pathname === "/tasks") return historyAddress(historyFilter(location.search), { day: dayOf(location.search), work: id });
+  const pulls = location.pathname === "/tasks" && prsOf(location.search);
+  if (pulls) return prsAddress(pulls, { work: id });
+  if (location.pathname === "/tasks") return historyAddress(filterOf(location.search), { day: dayOf(location.search), work: id });
   if (location.pathname === "/schedules") return workFrom(id, location.search);
   if (location.pathname === "/settings/performance") return performanceAddress(viewOf(location.search), id);
   if (location.pathname === brainHome) return brainAddress(askOf(location.search), { work: id, of: new URLSearchParams(location.search).getAll("of") });
-  return location.pathname === "/pulls" ? prsAddress(filterOf(location.search), { work: id }) : workAddress(id);
+  return workAddress(id);
 }
 
-// ofProject is the page with only what is of a project, or all of it without one.
-export function ofProject(data: Prs, project: string): Prs {
-  if (!project) return data;
-  const next = { ...data };
-  for (const g of groups) if (next[g]) next[g] = next[g]!.filter((r) => r.project === project);
-  return {
-    ...next,
-    recent: next.merged === data.merged ? data.recent : Math.min(data.recent, next.merged.length),
-    closed_all: next.closed?.length === data.closed?.length ? data.closed_all : next.closed?.length,
+// changed is the list with one of its rows as it is now. One that opens, merges or closes goes where it is then, as long as
+// the list has those.
+function changed(path: string, data: Prs, is: (r: PrRow) => boolean, to: (r: PrRow) => PrRow): Prs {
+  const was = data.open.find(is) ?? data.days.flatMap((d) => d.rows).find(is);
+  if (!was) return data;
+  const row = to(was);
+  const [from, now] = [stateOf(was), stateOf(row)];
+  const put = (rows: PrRow[]) => rows.map((r) => (is(r) ? row : r));
+  if (from === now) return { ...data, open: put(data.open), days: data.days.map((d) => (d.rows.some(is) ? { ...d, rows: put(d.rows) } : d)) };
+  const without = (rows: PrRow[]) => rows.filter((r) => !is(r));
+  const next: Prs = {
+    ...data,
+    counts: { ...data.counts, [from]: Math.max(0, data.counts[from] - 1), [now]: data.counts[now] + 1 },
+    open: without(data.open),
+    days: data.days.map((d) => ({ ...d, rows: without(d.rows) })).filter((d) => d.rows.length),
   };
+  const asked = new URLSearchParams(path.split("?")[1] ?? "").get("state");
+  if (asked && asked !== now) return next;
+  if (now === "open") return { ...next, open: [row, ...next.open] };
+  const [first, ...rest] = next.days;
+  return { ...next, days: first?.day === data.today ? [{ ...first, rows: [row, ...first.rows] }, ...rest] : [{ day: data.today, rows: [row] }, ...next.days] };
 }
 
-// homeOf is the group of an open pull request that nobody merges on its own.
-function homeOf(r: PrRow): PrGroup {
-  if (r.task_state || r.waits_turn) return "working";
-  if (r.task || r.reverts || r.mine) return "yours";
-  return r.robot ? "bots" : "others";
-}
-
-const without = (rows: PrRow[] | undefined, is: (r: PrRow) => boolean) => (rows?.some(is) ? rows.filter((r) => !is(r)) : rows);
-
-// moved puts a row in another group, first or last, as what changed of it says; with no group it leaves.
-function moved(data: Prs, is: (r: PrRow) => boolean, to: (r: PrRow) => { group?: PrGroup; row: PrRow; last?: boolean }): Prs {
-  const from = groups.find((g) => data[g]?.some(is));
-  if (!from) return data;
-  const { group, row, last } = to(data[from]!.find(is)!);
-  if (group === from) return { ...data, [from]: data[from]!.map((r) => (is(r) ? row : r)) };
-  const next = { ...data } as Prs;
-  for (const g of groups) if (next[g]) next[g] = without(next[g], is)!;
-  if (from === "merged") next.recent = Math.max(0, next.recent - 1);
-  if (group === "merged") next.recent++;
-  if (next.closed_all !== undefined) next.closed_all += Number(group === "closed") - Number(from === "closed");
-  if (!group || !next[group]) return next;
-  return { ...next, [group]: last ? [...next[group]!, row] : [row, ...next[group]!] };
-}
+const stateOf = (r: PrRow): PrState => (r.state === "merged" || r.state === "closed" ? r.state : "open");
 
 // What the user does to a pull request, as it is seen before GitHub has it.
 export type Did = "merged" | "waits" | "held" | "closed" | "reopened" | "undoing";
 
-const inBar = (r: PrRow, group?: PrGroup) => group === "yours" || (group === "others" && r.state !== "draft" && !r.draft);
+const goesOn = (state?: TaskState | "stopping") => !!state && ["running", "stopping", "queued", "waiting"].includes(state);
 
-// countOf says whether the bar counts a pull request now, and whether it would once it is open and nobody merges it on its
-// own, by whatever the app has of it: its line, itself open or its card.
+// countOf says whether a pull request waits for the user now, and whether it would once it is open and nobody merges it on
+// its own, by whatever the app has of it: its line, itself open or its card.
 function countOf(pull: string): { now: boolean; back: boolean } {
-  const is = (r: PrRow) => r.pull === pull;
   for (const data of loaded<Prs>("/prs")) {
-    const group = groups.find((g) => data[g]?.some(is));
-    const row = group && data[group]!.find(is)!;
-    if (row) return { now: inBar(row, group), back: inBar(row, homeOf(row)) };
+    const row = [...data.open, ...data.days.flatMap((d) => d.rows)].find((r) => r.pull === pull);
+    // One that is over does not say whether it waited.
+    if (row && stateOf(row) === "open") return { now: !!row.counts && !row.auto && !goesOn(row.task_state), back: !!row.counts };
+    if (row) return { now: false, back: !!(row.task || row.mine || row.reverts) || !(row.robot || row.draft) };
   }
   const work = loaded<Work>("/work/").find((w) => w.pull?.pull === pull);
   if (work) {
-    const goesOn = !!work.task && ["running", "stopping", "queued", "waiting"].includes(work.task.state);
-    return { now: !!work.counts && !work.auto && !goesOn && (work.pull!.state === "open" || work.pull!.state === "draft"), back: !!work.counts && !goesOn };
+    const at = goesOn(work.task?.state);
+    return { now: !!work.counts && !work.auto && !at && (work.pull!.state === "open" || work.pull!.state === "draft"), back: !!work.counts && !at };
   }
   const card = loaded<Board>("/board").flatMap((b) => b.waiting.filter((w) => w.kind === "pull" && w.pull?.pull === pull))[0];
   return { now: !!card?.pull?.counts && !card.pull.auto, back: !!card?.pull?.counts };
@@ -195,17 +186,16 @@ const over = { ...unasked, waits_turn: undefined };
 const undoing =
   (pull: string, is: (r: PrRow) => boolean): Change =>
   (path, data) => {
-    if (["/prs", "/prs/merged"].includes(path.split("?")[0])) return moved(data as Prs, is, (r) => ({ group: "merged", row: { ...r, undoing: true } }));
+    if (path.split("?")[0] === "/prs") return changed(path, data as Prs, is, (r) => ({ ...r, undoing: true }));
     const work = path.startsWith("/work/") ? (data as Work) : undefined;
     return work?.pull?.pull === pull ? { ...work, pull: { ...work.pull, undoing: true } } : data;
   };
 
-// did changes a pull request wherever it is seen: its page, the board, what is open of it and the numbers of the bar.
+// did changes a pull request wherever it is seen: its list, the board, what is open of it and the number of the inbox.
 export function did(pull: string, what: Did): Change {
   const is = (r: PrRow) => r.pull === pull;
   if (what === "undoing") return undoing(pull, is);
   const { now, back } = countOf(pull);
-  const counted = Number((what === "held" || what === "reopened") && back) - Number(now);
   const board = peek("/board").data as Board | undefined;
   const card = board?.waiting.find((w) => w.pull?.pull === pull);
   const auto = what === "waits" ? ("user" as const) : undefined;
@@ -216,17 +206,17 @@ export function did(pull: string, what: Did): Change {
   };
   // waited and waits say whether the board counts it among what waits for the user, before and after.
   const waited = board ? !!card && !goesIn(card) : now;
-  const waits = what === "reopened" ? waited : board ? !!card && left(card).some((w) => !goesIn(w)) : what === "held" && back;
+  const waits = what === "reopened" ? (board ? waited : back) : board ? !!card && left(card).some((w) => !goesIn(w)) : what === "held" && back;
   const state = what === "merged" ? "merged" : what === "closed" ? "closed" : "open";
   return (path, data) => {
     const page = path.split("?")[0];
     if (page === "/prs")
-      return moved(data as Prs, is, (r) => {
-        if (what === "merged") return { group: "merged", row: { ...r, state, ...over, at: new Date().toISOString(), alone: false } };
-        if (what === "closed") return { group: "closed", row: { ...r, state, ...over, draft: r.state === "draft" } };
-        if (what === "waits") return { group: "working", row: { ...r, ...unasked, auto: "user" }, last: true };
-        const row: PrRow = { ...r, ...unasked, draft: undefined, state: what !== "reopened" ? r.state : r.draft ? "draft" : "open" };
-        return { group: homeOf(row), row };
+      return changed(path, data as Prs, is, (r) => {
+        const at = new Date().toISOString();
+        if (what === "merged") return { ...r, state, ...over, at, alone: false };
+        if (what === "closed") return { ...r, state, ...over, at, draft: r.state === "draft" };
+        if (what === "waits") return { ...r, ...unasked, auto: "user" };
+        return { ...r, ...unasked, draft: undefined, counts: back, state: what !== "reopened" ? r.state : r.draft ? "draft" : "open" };
       });
     if (page.startsWith("/work/")) {
       const work = data as Work;
@@ -240,7 +230,7 @@ export function did(pull: string, what: Did): Change {
     }
     if (page === "/frame") {
       const frame = data as FrameData;
-      return { ...frame, waiting: Math.max(0, frame.waiting + Number(waits) - Number(waited)), pulls: Math.max(0, frame.pulls + counted) };
+      return { ...frame, waiting: Math.max(0, frame.waiting + Number(waits) - Number(waited)) };
     }
     if (page.endsWith("/activity") && page === `/pulls/${pullWork(pull)}/activity`) {
       const a = data as Activity;
@@ -250,22 +240,20 @@ export function did(pull: string, what: Did): Change {
   };
 }
 
-// withTasks is the page once a change is made to these tasks: one that goes on is among those kamar goes on with.
-export function withTasks(data: Prs, ids: string[], to: (t: TaskLine) => TaskLine | undefined): Prs {
+// withTasks is the list once a change is made to these tasks.
+export function withTasks(path: string, data: Prs, ids: string[], to: (t: TaskLine) => TaskLine | undefined): Prs {
   let next = data;
   for (const id of ids)
-    next = moved(
+    next = changed(
+      path,
       next,
       (r) => r.task === id,
       (r) => {
         const state: TaskState = r.task_state ?? (r.stopped === "cancelled" ? "cancelled" : r.stopped ? "needs_human" : "done");
         const now = to({ id, state, repo: r.repo, task: r.title, created: "" });
-        if (!now) return { row: r };
-        if (now.state === "queued" || now.state === "stopping" || now.state === "running")
-          return { group: "working", row: { ...r, task_state: now.state, stopped: undefined, auto: undefined } };
-        if (now.state === "cancelled" && state !== "cancelled")
-          return r.pull ? { group: "yours", row: { ...r, stopped: "cancelled", task_state: undefined }, last: true } : { row: r };
-        return { group: groups.find((g) => next[g]?.includes(r)), row: r };
+        if (stateOf(r) !== "open" || !now) return r;
+        if (now.state === "queued" || now.state === "stopping" || now.state === "running") return { ...r, task_state: now.state, stopped: undefined, auto: undefined };
+        return now.state === "cancelled" && state !== "cancelled" ? { ...r, stopped: "cancelled", task_state: undefined } : r;
       },
     );
   return next;

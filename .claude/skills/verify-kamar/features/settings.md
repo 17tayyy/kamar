@@ -85,11 +85,11 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. `$NEW
 `goto=/ 'wait=[data-frame=new]'`. `[data-section=<id>]` are the sections, `[data-row=<key>]` the rows, with
 `-` for each `.` of the key, `[data-fold]` the fold and `[data-hit="<key>"]` what the search finds.
 
-- **Over two pages.** `VK_SIZE=1440x900 $V browse settings $NEW goto=/pulls 'click=[data-opens-settings]' 'wait=[data-row=look]'
-  'url=/pulls?settings=general' sleep=400 shot=general 'click=[data-section=agents]' 'wait=[data-row=rounds]' sleep=200
-  shot=agents press=Escape 'gone=[data-settings]' url=/pulls goto=/tasks press=Control+, 'url=/tasks?settings=general'
+- **Over two pages.** `VK_SIZE=1440x900 $V browse settings $NEW goto=/schedules 'click=[data-opens-settings]' 'wait=[data-row=look]'
+  'url=/schedules?settings=general' sleep=400 shot=general 'click=[data-section=agents]' 'wait=[data-row=rounds]' sleep=200
+  shot=agents press=Escape 'gone=[data-settings]' url=/schedules goto=/tasks press=Control+, 'url=/tasks?settings=general'
   'click=[data-section=auto]' 'wait=[data-row=pauses]' sleep=200 shot=auto 'click=[data-close]' url=/tasks`.
-- **A folded one, and one of each type.** `$V browse settings-save $NEW 'goto=/pulls?settings=general' 'fill=[aria-label="Find a
+- **A folded one, and one of each type.** `$V browse settings-save $NEW 'goto=/tasks?settings=general' 'fill=[aria-label="Find a
   setting"]::how closely' sleep=200 shot=found 'click=[data-hit="prompt_notes.min_score"]' 'wait=[data-row=prompt_notes-min_score]'
   sleep=300 shot=marked 'fill=[data-row=prompt_notes-min_score] input::7.5' press=Enter 'click=[data-row=learn] [role=switch]'
   'fill=[data-row=librarian-at] input::05:30' press=Enter 'click=[data-row=agents-task-effort] button' press=ArrowDown press=Enter
@@ -97,13 +97,13 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. `$NEW
   'fill=[data-row=agents-task-model] input::claude-opus-9' press=Enter 'click=[data-row=pull_decisions-kinds] button >> nth=2'
   'click=[data-section=general]' 'fill=[data-row=strange-zone] input::Europe/Lisbon' press=Enter 'click=[data-fold]'
   'fill=[data-row=update-machine_hold] input::45m' press=Enter 'fill=[data-row=generated] textarea::**/a.lock' 'click=[data-settings] header
-  h1' sleep=600 shot=duration 'goto=/pulls?settings=agents' 'wait=[data-row=rounds]' shot=after`. Then `$V api GET
+  h1' sleep=600 shot=duration 'goto=/tasks?settings=agents' 'wait=[data-row=rounds]' shot=after`. Then `$V api GET
   /settings/window | jq '[.general, .agents, .auto | .settings[] | select(.changed) | {key, value}]'` has them.
 - **The nine sections.** For each of `general notices devices projects agents auto accounts computers connections`, `"goto=/?settings=$S"
   'wait=[data-settings]' sleep=400 "shot=$S"`, with `VK_SIZE=1440x900` and `390x844`, and `VK_LOCALE=en-US` and `es-ES`: put them side by
   side, and the first words of each are at one height.
 - **A project.** `VK_SIZE=1440x900 $V browse settings-project $NEW
-  'goto=/pulls?settings=projects' 'wait=[data-open-project=demo]' sleep=400 shot=list 'click=[data-open-project=demo]'
+  'goto=/tasks?settings=projects' 'wait=[data-open-project=demo]' sleep=400 shot=list 'click=[data-open-project=demo]'
   'wait=[data-row=automerge]' sleep=400 shot=project 'click=[data-row=automerge] [role=switch]' 'wait=[data-row=lines] [inert]'
   sleep=200 shot=off 'click=[data-row=automerge] [role=switch]' 'fill=[aria-label="Add a folder"]::pay/**'
   press=Enter 'wait=[data-path="pay/**"]' 'click=[data-deed=new-gate]' 'fill=[data-new] [aria-label="Name of the check"]::lint'
@@ -126,24 +126,24 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. `$NEW
   with `/general`, `/agents`, `/quality`, `/secrets` and `/deploy`, `goto=/settings/repos?open=<source>` and
   `goto=/settings/secrets?repo=<source>` open that project in the window, and `goto=/settings/repos` the list.
 - **A proposal, asked for and accepted.** The double answers one with `sh setup.sh`, how to try it and two checks. `VK_SIZE=1440x900 $V
-  browse settings-proposal $NEW 'goto=/pulls?settings=projects&settings-project=demo' 'click=[data-fold]' 'wait=[data-row=propose]'
+  browse settings-proposal $NEW 'goto=/tasks?settings=projects&settings-project=demo' 'click=[data-fold]' 'wait=[data-row=propose]'
   sleep=300 shot=fold 'click=[data-deed=propose]' 'expect=[data-row=propose] [role=status]::Preparing it' sleep=300 shot=asking
   'click=[data-deed=see-proposal]' 'wait=[data-part=gates]' sleep=600 shot=proposal 'click=[data-deed=edit-proposal]'
   'fill=[data-part=setup] textarea::sh setup.sh --quiet' sleep=200 shot=changed 'click=[data-deed=accept]'
   'gone=[data-note=proposal]' sleep=600 shot=accepted`. In `kamar.yaml` the setup, the verify and the gates of `demo` are those.
-- **An MCP server with a key.** `$V browse settings-mcp $NEW 'goto=/pulls?settings=projects&settings-project=demo#opt-mcp'
+- **An MCP server with a key.** `$V browse settings-mcp $NEW 'goto=/tasks?settings=projects&settings-project=demo#opt-mcp'
   'click=[data-deed=new-mcp]' 'fill=[data-new] [aria-label="Name of the server"]::errors' 'fill=[data-new]
   [aria-label="Address"]::https://errors.example.com/mcp' 'fill=[data-new] [aria-label="Headers"]::Authorization: Bearer
   ${ERRORS_TOKEN}' sleep=200 shot=new 'click=[data-new] [data-deed=add]' 'wait=[data-mcp=errors] [data-says=missing]'
   'click=[data-mcp=errors] [data-deed=change]' 'fill=[data-mcp=errors] [aria-label="Address"]::https://eu.example.com/mcp'
   press=Enter sleep=600 shot=changed`. `kamar.yaml` has the new address and the header as it was, and `$V api GET /settings/window |
   jq '.projects.projects[].repos[].mcp'` its name and not its value.
-- **How it reaches production.** `$V browse settings-ships $NEW 'goto=/pulls?settings=projects&settings-project=demo#opt-on-merge'
+- **How it reaches production.** `$V browse settings-ships $NEW 'goto=/tasks?settings=projects&settings-project=demo#opt-on-merge'
   'fill=[data-row=sections] textarea::Steps to deploy' 'click=[data-row=on-merge] [role=switch]' 'gone=[data-row=notify]'
   'wait=[data-row=sections] [inert]' sleep=600 shot=ships`: `kamar.yaml` has `on_merge: true` and the section, and the sections
   and the files are dimmed; pressed again, `on_merge` is not in it.
 - **One more repository, and taking it out.** With a clone of `$RUN/src/demo` in `<folder>`: `$V browse settings-add $NEW
-  'goto=/pulls?settings=projects' 'click=[data-deed=add-project]' 'wait=[data-github=none]' sleep=300 shot=add 'fill=[aria-label="Its
+  'goto=/tasks?settings=projects' 'click=[data-deed=add-project]' 'wait=[data-github=none]' sleep=300 shot=add 'fill=[aria-label="Its
   address"]::<folder>-not' 'click=[data-deed=add-typed]' 'wait=[data-why]' shot=refused 'fill=[aria-label="Its address"]::<folder>'
   'click=[data-deed=add-typed]' 'wait=[data-repo-open]' sleep=400 shot=added 'click=[data-deed=remove-repo]' sleep=500 shot=removing
   sleep=7000`: it is only gone from `kamar.yaml` once the time to undo it is over. With `launch --github` the list has those of
@@ -173,7 +173,7 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. `$NEW
 - **From what was found to a section.** `'fill=[aria-label="Find a setting"]::diff' 'wait=[data-hit]' 'click=[data-section=general]'
   'expect=[data-settings] h1::General'`; and with something found, `press=Control+k 'fill=[role=combobox]::how closely a note'
   sleep=500 press=Enter 'expect=[data-settings] h1::Agents'`. "Guards" and "Scheduled" lead to `/schedules`, and "GitHub" to its connection.
-- **Notifications.** `$V browse settings-notices $NEW 'goto=/pulls?settings=notices' 'wait=[data-row=device]' sleep=400 shot=notices
+- **Notifications.** `$V browse settings-notices $NEW 'goto=/tasks?settings=notices' 'wait=[data-row=device]' sleep=400 shot=notices
   'click=[data-row=notify-on-report] [role=switch]' 'click=[data-row=notify-summary] [role=switch]'
   'fill=[data-row=notify-summary] input::08:15' press=Enter 'click=[data-fold]' sleep=300 shot=folded
   'click=[data-row=notify-webhook-url] [data-do=write]' 'fill=[data-row=notify-webhook-url] input::https://hooks.example.com/a/b'
@@ -184,20 +184,20 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. `$NEW
   browser of a run has no push service: the other states need a script over its CDP that gives `Notification.permission`,
   `navigator.serviceWorker.register` and the `push` of the answer, and `[data-do=try]` works in `open`.
 - **Devices.** The run has one, and `kamar pair` does not run under an agent: add another to the run's store with
-  `store.AddDevice` from a small program of your own, then `'goto=/pulls?settings=devices'
+  `store.AddDevice` from a small program of your own, then `'goto=/tasks?settings=devices'
   'wait=[data-add]' shot=devices 'click=[data-row^=device-] [data-do=remove]' shot=removed 'click=[aria-live=polite]
   button:has-text("Undo")' shot=back`. Without Undo it goes 5 seconds later: end with `sleep=6000`.
 - **Claude accounts.** Two accounts on the worker before it starts: `for n in tasks spare; do C=$RUN/worker/home/.claude-$n; mkdir -p $C;
   echo $n@example.com > $C/double-account; echo 34 > $C/double-used; echo '{}' > $C/.claude.json; done` (a folder without
   `.claude.json` is not seen), then `$V worker`, `claude_config: ~/.claude-tasks` in its
-  `worker.yaml` and `$V worker restart`. `VK_SIZE=1440x900 $V browse settings-accounts $NEW 'goto=/pulls?settings=accounts'
+  `worker.yaml` and `$V worker restart`. `VK_SIZE=1440x900 $V browse settings-accounts $NEW 'goto=/tasks?settings=accounts'
   'wait=[data-row="account-tasks@example.com"]' sleep=400 shot=accounts 'click=[data-row=tasks-verify-worker] button' sleep=300
   shot=choose 'click=[role=menuitemradio]:has-text("spare@example.com")' sleep=600 shot=chosen 'click=[data-do=sign-in]' sleep=200
   shot=where 'click=[data-on=verify-worker]' 'wait=[data-login][data-stage=code]' sleep=300 shot=code 'click=[data-close]'
-  'gone=[data-settings]' 'goto=/pulls?settings=accounts' 'wait=[data-login][data-stage=code]' shot=back 'click=[data-login]
+  'gone=[data-settings]' 'goto=/tasks?settings=accounts' 'wait=[data-login][data-stage=code]' shot=back 'click=[data-login]
   [data-do=cancel]' 'gone=[data-login]' shot=cancelled`. Then `$V api GET /settings/window | jq '.computers.machines[].accounts'`.
   Started again, the code `bad` ends in `[data-stage=failed]` with why and "Try again", and any other signs in.
-- **Computers.** With the worker: `VK_SIZE=1440x900 $V browse settings-computers $NEW 'goto=/pulls?settings=computers'
+- **Computers.** With the worker: `VK_SIZE=1440x900 $V browse settings-computers $NEW 'goto=/tasks?settings=computers'
   'wait=[data-row=computer-verify-worker]' sleep=400 shot=computers 'fill=[aria-label="Pieces of work at once on verify-worker"]::2' press=Enter
   'expect=[data-row=computer-verify-worker] [data-says=own]::How many at once is set here' 'click=[data-row=computer-verify-worker]
   [data-do=pause]' sleep=200 shot=pausing 'click=[data-do=pause-now]' 'wait=[data-row=computer-verify-worker] [data-says=paused]' sleep=300
@@ -207,9 +207,9 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. `$NEW
   jq '.computers | {machines, places}'` has 2 at once with `own_memory`, and the server first.
 - **The disk, with room and with little.** With the worker, `EVID` from the run's state file, and a made-up disk and cache: `$V disk worker 147G 60G`, `$V disk server
   500G 300G`, `$V gocache worker fill | tee $EVID/gocache-before.txt` and, 40 seconds later, `VK_SIZE=1440x900 $V browse
-  settings-disk-room $NEW 'goto=/pulls?settings=computers' 'expect=[data-row=computer-verify-worker] [data-says=disk]::60 GB of 147 GB'
+  settings-disk-room $NEW 'goto=/tasks?settings=computers' 'expect=[data-row=computer-verify-worker] [data-says=disk]::60 GB of 147 GB'
   'expect=[data-row=server] [data-says=disk]::300 GB of 500 GB' sleep=400 shot=room`. Then `$V disk worker 147G 12G` with the window
-  open: `VK_SIZE=1440x900 $V browse settings-disk-low $NEW 'goto=/pulls?settings=computers' 'wait=[data-row=computer-verify-worker]
+  open: `VK_SIZE=1440x900 $V browse settings-disk-low $NEW 'goto=/tasks?settings=computers' 'wait=[data-row=computer-verify-worker]
   [data-problem=disk]' 'expect=[data-row=computer-verify-worker] [data-problem=disk]::12 GB of 147 GB' sleep=400 shot=low`. `$V
   gocache worker | tee $EVID/gocache-after.txt` has lost the three pieces of 25 hours ago, one of them a folder, and keeps those of 23
   hours, `notes.txt` and `fuzz/`; and `grep "little room" $RUN/logs/worker.log` says once that it freed 60.0 MB. `$V gocache worker
@@ -223,7 +223,7 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. `$NEW
   [the board](./board.md).
 - **A disk that barely moves.** With `curl -sN -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$PORT/api/events"` open in another
   terminal, `$V disk worker 147G 60.4G` and, half a minute later, `60.8G` send no `changed`; `57G` sends one.
-- **Connections.** With `launch --linear`: `'goto=/pulls?settings=connections' 'wait=[data-connection=linear]' shot=connections
+- **Connections.** With `launch --linear`: `'goto=/tasks?settings=connections' 'wait=[data-connection=linear]' shot=connections
   'click=[data-connection=linear]' 'click=[data-row=key-linear] [data-do=write]' 'fill=[data-row=key-linear] input::<the key of the
   local Linear>' 'click=[data-row=key-linear] [data-save]' sleep=800 shot=linear 'click=[data-row=key-linear] [data-do=remove]'
   sleep=6000 'click=[data-back]' 'click=[data-connection=errors]' 'click=[data-do=add-tracker]' 'fill=[name=name]::production'
@@ -232,7 +232,7 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. `$NEW
   local Linear takes any key: one that is refused is tried with `launch --github`, adding a key at `[data-row=key-new]`. The
   run has the user's own there, so without an owner, or with one that has a key, `[data-says=there]` says so and nothing is saved.
   Remove that one and, before its 5 seconds, save there one that is refused: the notice that it goes comes back, and it goes.
-- **Back from GitHub.** `'goto=/pulls?settings=connections/github&github=connected'`: the address loses `github=`, and a notice says
+- **Back from GitHub.** `'goto=/tasks?settings=connections/github&github=connected'`: the address loses `github=`, and a notice says
   whether GitHub is connected, which without an account it is not. With `launch --github`, `[data-row=github] [data-do=connect]` goes to
   `/api/github/start?state=<state>`; `/api/github/created?state=<state>&code=x` then fails, and its link leads back to the window.
 - **Refused.** `'fill=[data-row=rounds] input::11' press=Enter 'expect=[aria-live=polite]::between 1 and 10' sleep=300 shot=refused`: the
@@ -240,7 +240,7 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer. `$NEW
 - **Half written.** `'fill=[data-row=strange-language] input::Port' 'click=[data-close]' 'gone=[data-settings]'` saves it; with `press=Escape`
   in the place of the click it is not saved and the window stays.
 - **Nothing found.** `'fill=[aria-label="Find a setting"]::zzz' 'wait=[data-none]' shot=none`.
-- **One request.** `'within=[data-row=rounds]::1000'` at `/pulls?settings=agents` draws it with what the device kept; in the log of the
+- **One request.** `'within=[data-row=rounds]::1000'` at `/tasks?settings=agents` draws it with what the device kept; in the log of the
   browser the only path of `/api/settings` is `/api/settings/window`.
 - **The phone.** The same with `VK_SIZE=390x844 VK_TOUCH=1`, after `$NEW`:
   `'click=[data-pop-opens=more]' 'click=[data-pop] [data-opens-settings]' 'wait=[data-settings=all]' shot=list

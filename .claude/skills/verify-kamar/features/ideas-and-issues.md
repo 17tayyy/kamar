@@ -71,7 +71,7 @@ Preconditions:
   - The search finds an issue of Linear by its reference, such as `demo-41`, and by words of its title in any order.
   - A point added while its answer never comes, with the app opened again, is in the issue once and is not marked as not
     saved. In a second tab it is not marked either while the first one, still open, has it on its way.
-  - `/pulls?work=issue:kamar:DEM-1` and `/pulls?work=idea:<I>` open them beside the pull requests, and what is pressed in them
+  - `/tasks?pulls=all&work=issue:kamar:DEM-1` and `/tasks?pulls=all&work=idea:<I>` open them beside the pull requests, and what is pressed in them
     opens there too.
 - **From a session.** `$V mcp` calls the tools as a session of the server and `$V mcp --worker` as one of another computer, whose
   `kamar mcp` sends the captures. Put a PNG in `$RUN/tmp/card.png`, and then, each answer giving what the next one needs:

@@ -66,7 +66,7 @@ Preconditions:
   "click=[data-deed=merge]" "wait=[role=alert]" "wait=[data-inbox] [data-card=\"$D\"]"` has it back with why.
 - **What comes in.** With the inbox open, a task added with `[ask]` in its text puts its question first, and what is open stays
   open.
-- **One left to go in.** With a pull request of [the page of them](./pulls.md) whose check is `pending`, `N` its card:
+- **One left to go in.** With a pull request of [the list of them](./pulls.md) whose check is `pending`, `N` its card:
   `"rclick=[data-inbox] [data-card*=\"$N\"]" "click=[data-does=merge]"`. It leaves the inbox and is in Running on
   [the board](./board.md), with `Goes in on its own once its checks end`. Its menu there has `[data-does=hold]`, which puts it back.
 - **The addresses of before.** `"goto=/?view=notices" "wait=[data-inbox]" "url=/"` is what an old notification opens,
