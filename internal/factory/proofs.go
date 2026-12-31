@@ -35,16 +35,21 @@ var sectionHeading = regexp.MustCompile(`^\s*(?:#{1,6}\s+\S|(?:\*\*|__)[^*_]+(?:
 
 var bullet = regexp.MustCompile(`^(\s*)(?:[-*+•]|\d{1,3}[.)])\s+(.*)$`)
 
+// presents is what follows a heading on its line and only introduces the list under it: it goes on from the heading with
+// a comma, ends with a colon or halfway, as in "there are tests that", or is all in brackets.
+var presents = regexp.MustCompile(`(?i)^[\s*_]*,|(?::|\b(?:que|that))[\s*_]*$|^[\s*_]*\([^()]*\)[\s*_]*$`)
+
 // donePoints are the points of when a task is done, from the part of its text under «Hecho cuando» or "Done when":
 // each item of its list at the outermost level, with the items nested in it, or the whole part when it has no list.
-// None when the task does not say.
+// None when the task does not say. ui/src/work/done.ts reads them for the app, and testdata/points.json tests both.
 func donePoints(text string) []string { return pointsUnder(text, doneHeading) }
 
 // CountDone is how many points a text says have to be so for it to be done.
 func CountDone(text string) int { return len(donePoints(text)) }
 
 // pointsUnder are the points of the part of a task that heading starts: each item of its list at the outermost
-// level, with the items nested in it, or the whole part when it has no list. None when the task has no such part.
+// level, with the items nested in it, after what the line of the heading says unless it only presents them, or the
+// whole part when it has no list. None when the task has no such part.
 func pointsUnder(text string, heading *regexp.Regexp) []string {
 	lines := strings.Split(text, "\n")
 	start := -1
@@ -60,6 +65,7 @@ func pointsUnder(text string, heading *regexp.Regexp) []string {
 	}
 	var points, paragraph []string
 	outer := -1
+part:
 	for _, line := range lines[start:] {
 		if sectionHeading.MatchString(line) {
 			break
@@ -83,7 +89,7 @@ func pointsUnder(text string, heading *regexp.Regexp) []string {
 		case line[0] == ' ' || line[0] == '\t':
 			points[len(points)-1] += " " + strings.TrimSpace(line)
 		default:
-			return points
+			break part
 		}
 	}
 	if len(points) == 0 {
@@ -93,7 +99,7 @@ func pointsUnder(text string, heading *regexp.Regexp) []string {
 		if len(paragraph) > 0 {
 			points = []string{strings.Join(paragraph, " ")}
 		}
-	} else if inline != "" {
+	} else if inline != "" && !presents.MatchString(inline) {
 		points = append([]string{inline}, points...)
 	}
 	return points
