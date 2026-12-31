@@ -27,12 +27,14 @@ const (
 	dayTime  = 10 * time.Minute
 )
 
-// historyText is what an agent wrote of a day. Writing says it is at it now, and Error why it could not.
+// historyText is what an agent wrote of a day. Writing says it is at it now, Error why it could not, and Why, as in
+// drawnLogos, what kept every agent from running.
 type historyText struct {
 	Summary string         `json:"summary,omitempty"`
 	Topics  []historyTopic `json:"topics,omitempty"`
 	Writing bool           `json:"writing,omitempty"`
 	Error   string         `json:"error,omitempty"`
+	Why     string         `json:"why,omitempty"`
 }
 
 // historyTopic is what some rows of a day have in common, by their keys.
@@ -77,7 +79,7 @@ func (h *historyReads) written(d *historyDay, t factory.DayText) {
 		}
 	}
 	d.About = head
-	text := &historyText{Summary: summary, Error: t.Error, Writing: h.writingDays.is(d.Day)}
+	text := &historyText{Summary: summary, Error: t.Error, Why: t.Why, Writing: h.writingDays.is(d.Day)}
 	here := map[string]bool{}
 	for _, r := range d.Rows {
 		here[r.Key] = true
@@ -162,8 +164,8 @@ func (s *Server) writeDay(ctx context.Context, date time.Time, tried int) error 
 			// kamar is stopping: the next start takes it up.
 			return ctx.Err()
 		} else if err != nil {
-			t = factory.DayText{Error: err.Error(), Tries: tried + 1}
-			if errors.Is(err, factory.ErrPlanSpent) {
+			t = factory.DayText{Error: err.Error(), Why: whyNoAgent(err), Tries: tried + 1}
+			if t.Why != "" {
 				t.Tries = tried
 			}
 		}
@@ -190,14 +192,12 @@ func (s *Server) KeepDays(ctx context.Context, every time.Duration) {
 	}
 }
 
-// writeDue writes the text of the latest day that is over and has none, if any and unless the user turned it off.
+// writeDue writes the text of the latest day that is over and has none, if any and unless kamar is paused.
 func (s *Server) writeDue(ctx context.Context) error {
-	cfg := s.Config.Get()
-	if s.DayWriter == nil || cfg.DaySummary.Off {
+	if s.DayWriter == nil {
 		return nil
 	}
-	loc := zoneOf(cfg)
-	over := dateOf(s.now().Add(-daySettles), loc)
+	over := dateOf(s.now().Add(-daySettles), zoneOf(s.Config.Get()))
 	texts, err := s.dayTexts(over.AddDate(0, 0, -dayBack), over)
 	if err != nil {
 		return err
@@ -209,8 +209,8 @@ func (s *Server) writeDue(ctx context.Context) error {
 		if ok && (t.Error == "" || t.Tries >= dayTries || s.now().Sub(t.Written) < dayRest) {
 			continue
 		}
-		if s.OwnHeld() != "" || !s.writingDays.start(day) {
-			return nil
+		if paused, _, err := s.Store.Paused(); paused || err != nil || s.OwnHeld() != "" || !s.writingDays.start(day) {
+			return err
 		}
 		defer s.Work.Start(busy.Summary)()
 		s.Hub.Publish(Event{Type: "changed"})

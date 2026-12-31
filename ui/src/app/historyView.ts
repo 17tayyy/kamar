@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useSyncExternalStore } from "react";
+import { createContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useSyncExternalStore } from "react";
 import { act, duplicateTask, onTasks } from "~/data/act";
 import { again, api, often, peek, seldom, useData } from "~/data/api";
 import { ofProject, waitedSince, type Board, type Placed } from "~/data/board";
@@ -21,7 +21,7 @@ import {
   type HistoryRow,
 } from "~/data/history";
 import type { Loaded } from "~/data/live";
-import { prsAddress, type Prs } from "~/data/prs";
+import { aliasOf as aliasOfPull, idOf as idOfPull, prsAddress, type PrRow, type Prs } from "~/data/prs";
 import { workOf } from "~/data/whole";
 import { locale, t } from "~/i18n";
 import { navigate, query } from "~/router";
@@ -29,15 +29,17 @@ import { plain as unmarked } from "~/work/fold";
 import { askSure } from "./askSure";
 import { boardPlace, isPlace, type Around, type Beside, type Place } from "./beside";
 import { copyAddress, onGitHub, type Action } from "./boardActions";
+import { keyOf } from "./BoardCard";
 import { useAway, type Away } from "./historyAway";
 import { awayBandsOf, bandsOf, inOrder, type Band } from "./historyBands";
 import { useInbox } from "./inboxView";
-import { inList, placeOfPull, useAllPulls, type AllPulls } from "./prsView";
+import { historyRowOf, inList, placeOfPull, useAllPulls, type AllPulls } from "./prsView";
 import { standingOfKind } from "./StateIcon";
 import { useWatched } from "./useWatched";
 
 // What the page has besides its answer: how many pages of the days before were asked for, of which filter, and of the list
-// of the days, what is folded or unfolded, and whether the filter and the month are open.
+// of the days, what is folded or unfolded, whether the filter and the month are open, and the row last pressed, with what
+// it opened.
 interface View {
   of: string;
   pages: number;
@@ -45,9 +47,10 @@ interface View {
   unfolded: string[];
   filtering: boolean;
   month: boolean;
+  pressed: { key: string; work: string };
 }
 
-let view: View = { of: "", pages: 0, listed: 0, unfolded: [], filtering: false, month: false };
+let view: View = { of: "", pages: 0, listed: 0, unfolded: [], filtering: false, month: false, pressed: { key: "", work: "" } };
 const watchers = new Set<() => void>();
 function set(next: Partial<View>) {
   view = { ...view, ...next };
@@ -60,6 +63,7 @@ const watch = (w: () => void) => {
 export const useView = () => useSyncExternalStore(watch, () => view);
 export const showFilter = (filtering: boolean) => set({ filtering });
 export const showMonth = (month: boolean) => set({ month });
+export const pressRow = (key = "", work = "") => set({ pressed: { key, work } });
 export const unfold = (key: string) => set({ unfolded: view.unfolded.includes(key) ? view.unfolded.filter((k) => k !== key) : [...view.unfolded, key] });
 
 // awayDay is the day of an address that asks for what ended while the user was away.
@@ -227,7 +231,8 @@ export function useLook(data: History | undefined, address: string, project: str
   const here = is === "day" ? all?.days.find((d) => d.day === day) : undefined;
   const path = is === "day" && data && !here ? dayPath(project, day) : null;
   const asked = useData<History>(path, seldom);
-  const whole = here ?? asked.data?.days.find((d) => d.day === day);
+  const its = here ?? asked.data?.days.find((d) => d.day === day);
+  const whole = useMemo(() => its && { ...its, rows: its.rows.map((r) => ({ ...r, day: its.day })) }, [its]);
   // Its text comes in a few seconds, with the user looking.
   useData<History>(whole?.text?.writing ? path : null, often);
   const rows = is === "new" ? ended : (whole?.rows ?? nothing);
@@ -297,6 +302,9 @@ function deleteWork(r: HistoryRow) {
   });
 }
 
+// pageOf is where the page of a report opens, with the filter and the day the page has.
+export const pageOf = (address: string, r: HistoryRow) => historyAddress(filterOf(address), { day: dayOf(address), work: "page:" + r.page });
+
 // actionsOfRow are what the menu of a row has: only what can be done.
 export function actionsOfRow(r: HistoryRow): Action[] {
   const out: Action[] = [];
@@ -304,13 +312,14 @@ export function actionsOfRow(r: HistoryRow): Action[] {
   if (r.url && (r.type === "work" || r.type === "pull")) out.push(onGitHub(r.url));
   if (id) out.push({ does: "link", label: "board.menu.link", run: () => copyAddress(historyAddress({}, { work: id, day: dayOfThing(r) })) });
   if (r.type !== "work") return out;
+  if (r.page) out.unshift({ does: "page", label: "history.menu.page", run: () => navigate(pageOf(location.pathname + location.search, r)) });
   out.push({ does: "duplicate", label: "history.menu.duplicate", run: () => duplicateTask({ id: r.task!, task: r.title }, false) });
   out.push({ does: "delete", label: "history.menu.delete", run: () => deleteWork(r) });
   return out;
 }
 
 // dayOfThing is the day of what only the history has, for its address to find it again.
-const dayOfThing = (r: HistoryRow) => (r.type === "flaky" || r.type === "guard" || r.type === "brain" ? (r.day ?? r.at.slice(0, 10)) : undefined);
+const dayOfThing = (r: HistoryRow) => (r.type === "flaky" || r.type === "guard" || r.type === "brain" ? r.day : undefined);
 
 // onOf is the day the address of something says apart, when it needs one and it is not the one the address chooses.
 const onOf = (day: string | undefined, chosen: string) => (day !== chosen ? day : undefined);
@@ -326,20 +335,69 @@ export const isAside = (p: Placed) => !!workOf(p)?.startsWith("wait:");
 
 const noPulls: Prs = { today: "", counts: { open: 0, merged: 0, closed: 0 }, open: [], days: [], repos: [], authors: [] };
 
+// Drawn is a row or a card of the page, by its key and what it opens.
+interface Drawn {
+  key: string;
+  id: string;
+  alias?: string;
+  row?: HistoryRow;
+  placed?: Placed;
+  pull?: PrRow;
+}
+
+export const waitKey = (p: Placed) => "wait:" + keyOf(p);
+
+// drawnOf are those of the page that open, in their order. Of several that open the same, such as the review of a pull
+// request and the pull request, there is only the one pressed, or else the first.
+function drawnOf(look: Look, data: History | undefined, { unfolded, pressed }: View, id: string): Drawn[] {
+  const rows =
+    look.is === "waits"
+      ? data!.releases!.flatMap((r) => robotsOut(r.rows, unfolded, id))
+      : look.is === "found"
+        ? look.found.days.flatMap((d) => inOrder(d.day, bandsOf(d.rows), unfolded, id))
+        : look.is === "pulls"
+          ? []
+          : inOrder(look.is === "day" ? look.day : "new", look.bands, unfolded, id);
+  const waits = look.is === "new" && !unfolded.includes(waitsShut) ? look.waits.filter((p) => workOf(p) && !isAside(p)) : [];
+  const pulls = look.pulls ? inList(look.pulls.data ?? noPulls, unfolded, id) : [];
+  const all: Drawn[] = [
+    ...pulls.map((p) => ({ key: historyRowOf(p).key, id: idOfPull(p), alias: aliasOfPull(p), pull: p })),
+    ...waits.map((p) => ({ key: waitKey(p), id: workOf(p)!, placed: p })),
+    ...rows.map((r) => ({ key: r.key, id: idOf(r)!, alias: aliasOf(r), row: r })),
+  ];
+  const ids = (d: Drawn) => [d.id, ...(d.alias ? [d.alias] : [])];
+  const first = new Map<string, Drawn>();
+  const note = (d: Drawn) => ids(d).forEach((is) => first.set(is, d));
+  const last = pressed.work === id && all.find((d) => d.key === pressed.key);
+  if (last) note(last);
+  return all.filter((d) => {
+    const same = ids(d).flatMap((is) => first.get(is) ?? [])[0];
+    if (!same) note(d);
+    return !same || same === d;
+  });
+}
+
+// Marked is the key of the row that is open, for one alone to say so.
+export const Marked = createContext("");
+
+export function useMarked(look: Look, data: History | undefined, id: string) {
+  const view = useView();
+  useEffect(() => {
+    // What was pressed counts until something else opens.
+    if (view.pressed.key && view.pressed.work !== id) pressRow();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+  return useMemo(() => (id && drawnOf(look, data, view, id).find((d) => d.id === id || d.alias === id)?.key) || "", [look, data, view, id]);
+}
+
 // useHistoryBeside is the history as the page something opens beside: J and K go through what it shows, in the order it is
 // drawn.
 export function useHistoryBeside(data: History | undefined, { id, project, address, frame }: Around): Beside {
   const look = useLook(data, address, project);
   const board = useData<Board>("/board", seldom).data;
-  const { unfolded } = useView();
+  const view = useView();
   const { found, pulls } = look;
   const [filter, day, of] = [filterOf(address), dayOf(address), query("of")];
-  const rows =
-    look.is === "waits"
-      ? data!.releases!.flatMap((r) => robotsOut(r.rows, unfolded, id))
-      : look.is === "found"
-        ? found.days.flatMap((d) => inOrder(d.day, bandsOf(d.rows), unfolded, id))
-        : inOrder(look.is === "day" ? look.day : "new", look.bands, unfolded, id);
   const placeOf = (r: HistoryRow): Place => ({
     id: idOf(r)!,
     alias: aliasOf(r),
@@ -351,8 +409,7 @@ export function useHistoryBeside(data: History | undefined, { id, project, addre
     row: r,
     day: dayOfThing(r),
   });
-  const waits = look.is === "new" && board && !unfolded.includes(waitsShut) ? look.waits.filter((p) => workOf(p) && !isAside(p)).map((p) => boardPlace(p, board, frame)) : [];
-  const list = pulls ? inList(pulls.data ?? noPulls, unfolded, id).map(placeOfPull) : [...waits, ...rows.map(placeOf)];
+  const list = drawnOf(look, data, view, id).map((d) => (d.pull ? placeOfPull(d.pull) : d.row ? placeOf(d.row) : boardPlace(d.placed!, board!, frame)));
   // The days before come as the user nears the last one: where the list is not seen, going down it does not bring them.
   const at = list.findIndex((p) => isPlace(p, id));
   const near = at >= 0 && at >= list.length - 2 && (pulls ? !!pulls.data?.more && !pulls.bringing : look.is === "found" && found.more && !found.bringing);

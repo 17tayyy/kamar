@@ -4,13 +4,10 @@ import { pullWork } from "./whole";
 
 // The history as GET /history answers it. internal/api/history.go says what each field is.
 export interface History {
-  // recent are the last two weeks, the oldest first and today the last, and counts the numbers of the filters in them. waits
-  // is what each repository has for its next version, and not_out the latest that did not work out. The days before others
-  // come without them.
+  // recent are the last two weeks, the oldest first and today the last, and counts the numbers of the filters in them. The
+  // days before others come without them.
   recent?: HistoryHead[];
   counts?: Record<Exclude<Kind, "merged" | "done">, number>;
-  waits?: HistoryWait[];
-  not_out?: HistoryRow[];
   // pulls is how many pull requests kamar keeps, of any day and those open.
   pulls?: number;
   days: HistoryDay[];
@@ -42,14 +39,6 @@ export interface HistoryHead {
   top?: string;
 }
 
-export interface HistoryWait {
-  repo: string;
-  project: string;
-  after?: string;
-  since: string;
-  n: number;
-}
-
 // HistoryCalendar are the days with something from one to another. first is the day of the first thing in the history.
 export interface HistoryCalendar {
   first: string;
@@ -68,7 +57,9 @@ export interface DayText {
   summary?: string;
   topics?: { name: string; rows: string[] }[];
   writing?: boolean;
+  // error is why it could not be written, and why what kept every agent from running, when it was that.
   error?: string;
+  why?: "plan" | "claude";
 }
 
 export type Kind = "production" | "to_release" | "merged" | "failed" | "report" | "cancelled" | "done";
@@ -78,8 +69,8 @@ export interface HistoryRow extends BoardCard {
   type: "work" | "pull" | "bots" | "page" | "release" | "review" | "flaky" | "guard" | "brain";
   kind?: Kind;
   at: string;
-  // day is the one it ended in for kamar. It comes only with what waits for a release or goes apart: any other row comes
-  // under its day.
+  // day is the one it ended in for kamar. It comes only with what waits for a release: any other row comes under its day,
+  // which the page gives it.
   day?: string;
   state?: TaskState;
   why?: string;
@@ -98,6 +89,7 @@ export interface HistoryRow extends BoardCard {
   mine?: boolean;
   bot?: boolean;
   pulls?: HistoryRow[];
+  // page is the one it is, or the one a report published.
   page?: string;
   version?: number;
   changes?: number;
@@ -206,5 +198,5 @@ export function withTasks(data: History, ids: string[], to: (id: string) => Task
   const left = <T extends { rows: HistoryRow[] }>(all: T[]) =>
     all.map((d) => ({ ...d, rows: d.rows.filter((r) => r.type !== "work" || !gone.has(r.task!)) })).filter((d) => d.rows.length);
   if (!gone.size) return data;
-  return { ...data, days: left(data.days), not_out: data.not_out?.filter((r) => !gone.has(r.task!)), releases: data.releases && left(data.releases) };
+  return { ...data, days: left(data.days), releases: data.releases && left(data.releases) };
 }

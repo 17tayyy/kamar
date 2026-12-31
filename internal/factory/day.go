@@ -35,7 +35,8 @@ type DayWork struct {
 	Says    string
 }
 
-// DayText is what an agent wrote of a day. Error says why it could not, and Tries how many times it was tried.
+// DayText is what an agent wrote of a day. Error says why it could not, Why is what kept every agent from running, if that
+// was it, and Tries how many times it was tried.
 type DayText struct {
 	Headline string `json:"headline,omitempty"`
 	Summary  string `json:"summary,omitempty"`
@@ -46,6 +47,7 @@ type DayText struct {
 	Language string       `json:"language,omitempty"`
 	Written  time.Time    `json:"written"`
 	Error    string       `json:"error,omitempty"`
+	Why      string       `json:"why,omitempty"`
 	Tries    int          `json:"tries,omitempty"`
 }
 

@@ -170,7 +170,9 @@ func TestTheHistoryTellsHowEachThingEndedAndInWhichFilterItIs(t *testing.T) {
 	k.closed("acme/docs", 32, "", "ann", "main", next())
 	k.closed("acme/api", 33, "", "ann", "", next())
 	k.closed("acme/gone", 34, "", "ann", "main", next())
-	k.page("page0001", "00000014", "", 3, next())
+	k.page("page0001", "", "c1", 3, next())
+	// That of a report goes with it.
+	k.page("page0002", "00000014", "", 1, next())
 	// Those released went in before the ones that wait.
 	merged("00000001", "acme/api", 1, "main", store.Done)
 	merged("00000007", "acme/shop", 7, "live", store.Done)
@@ -529,7 +531,7 @@ func (k *kit) busyDay() historyHead {
 	k.page("page0001", "00000004", "", 1, at)
 	k.release("acme/api", "v1", at)
 	cost := 1.75
-	return historyHead{Day: "2026-12-21", Works: 5, Alone: 1, Failed: 1, Cost: &cost, Merged: 2, Reports: 2, Versions: []string{"v1"}, Things: 8, Worked: 300,
+	return historyHead{Day: "2026-12-21", Works: 5, Alone: 1, Failed: 1, Cost: &cost, Merged: 2, Reports: 1, Versions: []string{"v1"}, Things: 7, Worked: 300,
 		Additions: 100, Deletions: 14, Projects: []string{"api", "web"}, Top: "Costs 1.5"}
 }
 
@@ -1151,17 +1153,12 @@ func TestWhatDidNotWorkOutSaysWhenItWasDoneAgain(t *testing.T) {
 	k.ended("00000005", store.Done, day(9), map[string]any{"text": "The menu"})
 	k.ended("00000006", store.Failed, day(8), map[string]any{"text": "The menu"})
 	again := func() map[string]string {
-		v, out := k.history(""), map[string]string{}
-		for _, r := range v.NotOut {
-			out[r.Task] = ""
-			if r.Again != nil {
-				out[r.Task] = r.Again.Format(time.DateOnly)
-			}
-		}
-		for _, d := range v.Days {
+		out := map[string]string{}
+		for _, d := range k.history("?filter=failed").Days {
 			for _, r := range d.Rows {
-				if (r.Again != nil) != (out[r.Task] != "") {
-					t.Errorf("the row of %s says %v, and apart %q", r.Task, r.Again, out[r.Task])
+				out[r.Task] = ""
+				if r.Again != nil {
+					out[r.Task] = r.Again.Format(time.DateOnly)
 				}
 			}
 		}
@@ -1214,44 +1211,6 @@ func TestOnlyTheSameWorkThatWentInLaterIsDoneAgain(t *testing.T) {
 	}
 	if want := map[string]string{"00000009": "2026-12-16", "00000011": "2026-12-17"}; !maps.Equal(got, want) {
 		t.Errorf("done again: %v, not %v", got, want)
-	}
-}
-
-func TestTheHistorySaysApartTheLatestThatDidNotWorkOut(t *testing.T) {
-	k := setupHistory(t)
-	for i := range historyNotOut + 1 {
-		k.ended(fmt.Sprintf("0000000%d", i+1), store.Failed, historyNow.AddDate(0, 0, -i), nil)
-	}
-	k.ended("00000009", store.Failed, historyNow.AddDate(0, 0, -historyRecent), nil)
-	v := k.history("?filter=production")
-	var got []string
-	for _, r := range v.NotOut {
-		got = append(got, r.Task)
-	}
-	if want := []string{"00000001", "00000002", "00000003", "00000004", "00000005"}; !slices.Equal(got, want) || v.Counts.Failed != historyNotOut+1 {
-		t.Errorf("of %d, %v go apart, not %v", v.Counts.Failed, got, want)
-	}
-	if v := k.history("?project=web"); len(v.NotOut) > 0 {
-		t.Errorf("another project has %+v", v.NotOut)
-	}
-}
-
-func TestTheHistorySaysHowMuchWaitsForAReleaseInEachRepository(t *testing.T) {
-	k := setupHistory(t)
-	k.release("acme/api", "v1", historyNow.AddDate(0, 0, -20))
-	k.release("acme/api", "v2", historyNow.AddDate(0, 0, -9))
-	k.closed("acme/api", 3, "", "ann", "main", historyNow.AddDate(0, 0, -2))
-	k.closed("acme/api", 4, "", "ann", "main", historyNow.AddDate(0, 0, -1))
-	k.closed("acme/web", 5, "", "ann", "main", historyNow)
-	v := k.history("")
-	if len(v.Waits) != 1 {
-		t.Fatalf("what waits is %+v", v.Waits)
-	}
-	if w := v.Waits[0]; w.Repo != "acme/api" || w.Project != "api" || w.After != "v2" || w.N != 2 || !w.Since.Equal(historyNow.AddDate(0, 0, -2)) {
-		t.Errorf("what waits is %+v", w)
-	}
-	if v := k.history("?project=web"); len(v.Waits) > 0 {
-		t.Errorf("another project has %+v waiting", v.Waits)
 	}
 }
 

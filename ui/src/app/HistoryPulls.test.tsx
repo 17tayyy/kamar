@@ -124,16 +124,21 @@ beforeEach(() => {
   });
 });
 
-afterEach(async () => {
+async function close() {
   if (root) await act(async () => root!.unmount());
   root = undefined;
   box?.remove();
+}
+
+afterEach(async () => {
+  await close();
   vi.unstubAllGlobals();
 });
 
 const settle = (ms = 0) => act(() => new Promise<void>((done) => setTimeout(done, ms)));
 
 async function open(address = all) {
+  await close();
   history.replaceState(null, "", address);
   vi.resetModules();
   act = (await import("react")).act;
@@ -254,6 +259,17 @@ test("a row says its repository where its project has several, with its owner wh
   await open();
   expect([repo("acme/shop#4")?.textContent, repo("acme/shop#4")?.title]).toEqual(["shop", "acme/shop"]);
   expect(repo("acme/api#70")?.textContent).toBe("acme/api");
+});
+
+test("the list of pull requests, and one opened in it, are no visit to the days", async () => {
+  await open();
+  await click(row(4));
+  await key("j");
+  expect(localStorage.getItem("kamar.history.seen")).toBeNull();
+  await key("Escape");
+  await click($('[data-page="history"]'));
+  expect($('[data-look="pulls"]')).toBeNull();
+  expect(localStorage.getItem("kamar.history.seen")).not.toBeNull();
 });
 
 test("J and K go through the whole list as it is seen, and closing goes back to it", async () => {
@@ -592,7 +608,8 @@ test("a phone has them in a page of their own, with the way back and the filter 
   expect($("[data-place]")).toBeNull();
   // Where one is stays, and what it does is in what opens.
   expect([line(1), line(3)]).toEqual([undefined, "You cancelled its work"]);
-  expect(row(10)?.querySelector("[data-meta]")?.textContent).toContain("PR 10 · 3 rounds");
+  // One that merged and is not out yet says so in words, with what it took.
+  expect(row(10)?.querySelector("[data-meta]")?.textContent).toMatch(/^To release · PR 10 · 3 rounds · 1 h 30 min · /);
   await click($("header [data-filter-button]"));
   await type($("[data-filter] input"), "cart");
   await settle(600);

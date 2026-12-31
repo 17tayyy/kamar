@@ -73,7 +73,6 @@ const groups: Record<Catalogued, [Key | undefined, string[]][]> = {
     ["set.g.insist", ["rounds"]],
     ["set.g.asks", ["linear.plan", "github.plan", "pull_decisions."]],
     ["set.g.learns", ["learn", "review_notes", "brain.", "librarian."]],
-    ["set.g.history", ["day_summary."]],
   ],
   auto: [
     ["set.g.start", ["autostart."]],

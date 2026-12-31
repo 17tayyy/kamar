@@ -1,5 +1,5 @@
 import { ArrowLeft, CalendarDays, ListFilter, SearchIcon } from "lucide-react";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import type { FrameData } from "~/data/frame";
 import { dayOf, filterOf, historyAddress, type History } from "~/data/history";
 import { isPrsNarrowed, prsOf } from "~/data/prs";
@@ -14,9 +14,16 @@ import { AwayPage, DayArrows, DayPage } from "./HistoryDay";
 import { HistoryDays } from "./HistoryDays";
 import { FoundPage, go, Nothing } from "./HistoryFound";
 import { goPulls, PullsPage } from "./HistoryPulls";
-import { awayDay, dayIn, dayName, isNarrowed, showFilter, showMonth, todayOf, useHold, useLook, useView } from "./historyView";
+import { awayDay, dayIn, dayName, isNarrowed, Marked, pressRow, showFilter, showMonth, todayOf, useHold, useLook, useMarked, useView } from "./historyView";
 import { focus, iconButton, touchButton } from "./look";
 import { showFiltering, useFiltering } from "./prsView";
+
+// press notes which row was pressed, as another may open the same.
+function press(e: MouseEvent) {
+  const at = e.target as Element;
+  const [row, to] = [at.closest<HTMLElement>("[data-row]"), at.closest("a")];
+  if (row && to) pressRow(row.dataset.row, new URL(to.href).searchParams.get("work") ?? "");
+}
 
 // HistoryPage is a diary of what kamar did: its days, and beside them the one chosen, whole, what ended while the user was
 // away, or what they look for. On a phone the days are a page, and each of them another.
@@ -27,7 +34,11 @@ export function HistoryPage({ data, frame }: { data: History; frame: FrameData }
   const work = useQuery("work");
   const look = useLook(data, address, project);
   const { filtering } = useView();
-  useSeen();
+  // Who comes for one thing, such as from a notification, has not been at the history until they leave it, nor who looks for
+  // a pull request.
+  const [came] = useState(work);
+  useSeen(!look.pulls && (!work || work !== came));
+  const marked = useMarked(look, data, work);
   const today = todayOf(data);
   const page = useRef<HTMLDivElement>(null);
   const shown = look.is + (look.is === "day" ? look.day : "") + JSON.stringify(look.pulls?.filter ?? (look.is === "found" || look.is === "waits" ? filterOf(address) : ""));
@@ -56,18 +67,21 @@ export function HistoryPage({ data, frame }: { data: History; frame: FrameData }
         // relative: what only a screen reader reads is out of the flow, and would make the frame around scroll too.
         className="@container relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto px-2 pb-10 text-app phone:pb-6 [overflow-anchor:none]"
         data-history=""
+        onClickCapture={press}
         onScroll={scrolled}
         ref={page}
       >
-        {look.pulls ? (
-          <PullsPage frame={frame} project={project} pulls={look.pulls} />
-        ) : look.is === "found" || look.is === "waits" || (phone && filtering) ? (
-          <FoundPage {...props} frame={frame} />
-        ) : look.is === "new" ? (
-          <AwayPage look={look} />
-        ) : (
-          <DayPage {...props} phone={phone} />
-        )}
+        <Marked value={marked}>
+          {look.pulls ? (
+            <PullsPage frame={frame} project={project} pulls={look.pulls} />
+          ) : look.is === "found" || look.is === "waits" || (phone && filtering) ? (
+            <FoundPage {...props} frame={frame} />
+          ) : look.is === "new" ? (
+            <AwayPage look={look} />
+          ) : (
+            <DayPage {...props} phone={phone} />
+          )}
+        </Marked>
       </div>
     </div>
   );

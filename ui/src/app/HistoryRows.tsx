@@ -1,7 +1,7 @@
 import { Bot, Brain, ChevronDown, ChevronRight, FileText, Repeat, ShieldCheck, Tag, TriangleAlert, UserRound, type LucideIcon } from "lucide-react";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useContext, type ReactNode } from "react";
 import { closeMenu, contextMenu } from "~/components/work/ContextMenu";
-import { idOf, isRow, nameOf, type HistoryRow } from "~/data/history";
+import { filterOf, idOf, nameOf, type HistoryRow } from "~/data/history";
 import { locale, t, tn, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link, useAddress, useQuery } from "~/router";
@@ -13,9 +13,9 @@ import type { Action } from "./boardActions";
 import { cover } from "./BoardCard";
 import { BoardMenu } from "./BoardMenu";
 import { clockOf } from "./historyAway";
-import { foldOf, isShut, opensIn, projectOf, quietOf, shutOf, sumOf, type Band, type Quiet } from "./historyBands";
-import { actionsOfRow, againSays, capital, dateOf, openAt, unfold, useView } from "./historyView";
-import { focus } from "./look";
+import { foldOf, isShut, kindsOf, opensIn, projectOf, quietOf, shutOf, sumOf, type Band, type Quiet } from "./historyBands";
+import { actionsOfRow, againSays, capital, dateOf, Marked, openAt, pageOf, unfold, useView } from "./historyView";
+import { focus, plainButton } from "./look";
 import { Mark, ProjectMark } from "./ProjectMark";
 import { StateIcon, standingOfKind, type Standing } from "./StateIcon";
 
@@ -149,12 +149,24 @@ function Facts({ r, dated, mixed, as, who }: { r: HistoryRow; dated?: string; mi
   );
 }
 
+// useSaysKind says whether a row has how it ended in words, on a phone: not what is as it should, nor what all of a filter are.
+function useSaysKind(r: HistoryRow) {
+  const { filter } = filterOf(useAddress());
+  return usePhone() && !!r.kind && r.type !== "review" && r.type !== "bots" && r.kind !== "production" && r.kind !== "failed" && r.kind !== filter;
+}
+
 // Meta says on a phone, under a work, what the columns do.
-function Meta({ r, who, repo }: { r: HistoryRow; who: boolean; repo?: string }) {
+function Meta({ r, who, repo, says: state }: { r: HistoryRow; who: boolean; repo?: string; says?: string }) {
   const lines = !!(r.additions || r.deletions);
-  const says = [repo, refOf(r), r.type === "review" ? verdictOf(r) : roundsOf(r), who && authorOf(r), lines && <Lines added={r.additions || 0} taken={r.deletions || 0} />].filter(
-    Boolean,
-  );
+  const says = [
+    state,
+    repo,
+    refOf(r),
+    r.type === "review" ? verdictOf(r) : roundsOf(r),
+    !!r.worked && took(r.worked),
+    who && authorOf(r),
+    lines && <Lines added={r.additions || 0} taken={r.deletions || 0} />,
+  ].filter(Boolean);
   return says.length ? (
     <span className="mt-0.5 block text-app-md text-app-mut tabular-nums [&>span]:inline-flex" data-meta="">
       {says.map((x, i) => (
@@ -199,6 +211,7 @@ export function Row({ row: r, dated, mixed, bare, inside, as }: RowProps) {
   const work = useQuery("work");
   const phone = usePhone();
   const { unfolded } = useView();
+  const [marked, saysKind] = [useContext(Marked), useSaysKind(r)];
   const robots = r.type === "bots";
   const open = robots && (unfolded.includes(r.key) || opensIn(r.pulls!, work));
   // Why something did not work out always has its line, as what is to come of one that is open.
@@ -232,6 +245,8 @@ export function Row({ row: r, dated, mixed, bare, inside, as }: RowProps) {
   const who = isOthers(r) || (!!as && !!r.bot);
   const icon = "mx-px flex shrink-0 items-center";
   const state = as?.says ?? (r.kind && t(`history.kind.${r.kind}`));
+  // What is always said of an open one has how it stands.
+  const said = saysKind && !as?.line ? state : undefined;
   const shown = (
     <>
       {r.type === "review" || robots ? (
@@ -239,7 +254,7 @@ export function Row({ row: r, dated, mixed, bare, inside, as }: RowProps) {
       ) : (
         <span className={cn(icon, tall ? "h-5 phone:h-lh" : "phone:h-lh")} data-kind={r.kind} title={state}>
           <StateIcon standing={as?.standing ?? standingOfKind(r.kind!)} />
-          <span className="sr-only">{state}</span>
+          {!said && <span className="sr-only">{state}</span>}
         </span>
       )}
       {!phone && !robots && !bare && <span className={cn("w-15 shrink-0 text-app-md text-app-mut tabular-nums", tall && "h-5 leading-5")}>{refOf(r)}</span>}
@@ -256,7 +271,7 @@ export function Row({ row: r, dated, mixed, bare, inside, as }: RowProps) {
               )}
             </Under>
           )}
-          {phone && <Meta r={r} repo={as?.repo} who={who} />}
+          {phone && <Meta r={r} repo={as?.repo} says={said} who={who} />}
         </span>
       ) : (
         // What it did goes after its title where there is room for some words of it.
@@ -287,7 +302,7 @@ export function Row({ row: r, dated, mixed, bare, inside, as }: RowProps) {
     );
   const actions = r.type === "page" || r.type === "review" ? undefined : contextMenu(() => <BoardMenu actions={as ? as.actions() : actionsOfRow(r)} close={closeMenu} />);
   return (
-    <a aria-current={isRow(r, work) || undefined} className={looks} data-row={r.key} data-type={r.type} {...link(as?.to ?? openAt(address, r))} {...actions}>
+    <a aria-current={marked === r.key || undefined} className={looks} data-row={r.key} data-type={r.type} {...link(as?.to ?? openAt(address, r))} {...actions}>
       {shown}
     </a>
   );
@@ -312,10 +327,10 @@ const Says = ({ title, sub }: { title: string; sub?: string }) => (
 // Event is what only happened, in a line that asks for nothing.
 function Event({ row: r, inside, dated }: { row: HistoryRow; inside?: boolean; dated?: string }) {
   const address = useAddress();
-  const work = useQuery("work");
+  const marked = useContext(Marked);
   const { icon: Icon, title, sub } = eventOf(r);
   return (
-    <a aria-current={isRow(r, work) || undefined} className={cn(quiet, inside && "ps-9.5 phone:ps-9.5")} data-row={r.key} data-type={r.type} {...link(openAt(address, r))}>
+    <a aria-current={marked === r.key || undefined} className={cn(quiet, inside && "ps-9.5 phone:ps-9.5")} data-row={r.key} data-type={r.type} {...link(openAt(address, r))}>
       <Icon aria-hidden="true" />
       <Says sub={sub} title={title} />
       <span className="ms-auto flex shrink-0 items-center gap-3.5 ps-2 text-app-mut text-app-sm tabular-nums">
@@ -370,7 +385,8 @@ function Events({ where, of, dated }: { where: string; of: Quiet; dated?: string
   );
 }
 
-const band = "flex min-h-9 w-full items-center gap-x-2.5 gap-y-0.5 rounded-app-row bg-app-band px-3 text-start text-app-md phone:min-h-10 phone:flex-wrap phone:px-2 phone:py-1.5";
+const band =
+  "flex min-h-9 w-full items-center gap-x-2.5 gap-y-0.5 rounded-app-row bg-app-band px-3 text-start text-app-md phone:min-h-app-touch phone:flex-wrap phone:px-2 phone:py-1.5";
 
 // Heading heads some rows, and stays at the top while they go by. With press it folds them.
 export function Heading({ icon, name, says, end, open, press }: { icon?: ReactNode; name: string; says?: ReactNode; end?: ReactNode; open?: boolean; press?: () => void }) {
@@ -410,12 +426,12 @@ const icons: Partial<Record<Band["is"], ReactNode>> = {
 // Reports are what was reported, each with what it answers.
 function Reports({ rows }: { rows: HistoryRow[] }) {
   const address = useAddress();
-  const work = useQuery("work");
+  const marked = useContext(Marked);
   return (
     <div className="grid grid-cols-3 gap-3 px-3 pt-2.5 pb-1 @max-[760px]:grid-cols-2 @max-[480px]:grid-cols-1 phone:grid-cols-1 phone:px-2">
       {rows.map((r) => (
         <article
-          aria-current={isRow(r, work) || undefined}
+          aria-current={marked === r.key || undefined}
           className="relative flex min-w-0 flex-col rounded-app-card border border-app-line bg-app-card px-3 py-2.5 shadow-app hover:border-app-line2 aria-[current=true]:border-app-fg aria-[current=true]:ring-1 aria-[current=true]:ring-app-fg has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-app-blue"
           data-row={r.key}
           key={r.key}
@@ -438,11 +454,30 @@ function Reports({ rows }: { rows: HistoryRow[] }) {
               {aboutOf(r)}
             </p>
           )}
+          {r.type === "work" && r.page && (
+            <a className={cn(plainButton, "relative mt-2.5 self-start", focus)} data-page={r.page} {...link(pageOf(address, r))}>
+              <FileText />
+              {t("history.menu.page")}
+            </a>
+          )}
         </article>
       ))}
     </div>
   );
 }
+
+// Ended is how many rows a heading has, and how they ended when it is not all in the same way.
+const Ended = ({ rows }: { rows: HistoryRow[] }) => (
+  <>
+    {rows.length}
+    {kindsOf(rows).map(([kind, n]) => (
+      <Fragment key={kind}>
+        {" · "}
+        {kind === "failed" ? <span className="text-app-red">{tn("history.failed", n)}</span> : tn(`history.sum.${kind}`, n)}
+      </Fragment>
+    ))}
+  </>
+);
 
 // Bands are the rows of a day, or of what is new. cards has the reports in cards, with what each answers.
 export function Bands({ where, bands, dated, cards }: { where: string; bands: Band[]; dated?: string; cards?: boolean }) {
@@ -460,7 +495,7 @@ export function Bands({ where, bands, dated, cards }: { where: string; bands: Ba
           name={b.name}
           open={open}
           press={() => unfold(shutOf(where, b))}
-          says={b.is === "auto" ? quietOf(b.rows).length : b.rows.length}
+          says={b.is === "auto" ? quietOf(b.rows).length : b.is === "works" || b.is === "merged" ? <Ended rows={b.rows} /> : b.rows.length}
         />
         {open &&
           (b.is === "auto" ? (

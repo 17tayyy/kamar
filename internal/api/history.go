@@ -26,8 +26,6 @@ import (
 const (
 	// historyRecent is how many days the numbers of the filters count, today with them.
 	historyRecent = 14
-	// historyNotOut is the most of what did not work out in them that goes apart.
-	historyNotOut = 5
 	// historyMostHeads is the most days a calendar may ask for: the six weeks a month is in.
 	historyMostHeads = 42
 	// historyDays is how many days with something a request gives unless it says, and historyMostDays the most it may ask.
@@ -70,10 +68,6 @@ type historyView struct {
 	// Recent are the days of the last two weeks, the oldest first, and Counts the numbers of the filters in them.
 	Recent []historyHead  `json:"recent,omitempty"`
 	Counts *historyCounts `json:"counts,omitempty"`
-	// Waits are the repositories with something that waits for a release, the one that waits the longest first.
-	Waits []historyWait `json:"waits,omitempty"`
-	// NotOut are the latest of the last two weeks that did not work out.
-	NotOut []historyRow `json:"not_out,omitempty"`
 	// Pulls is how many pull requests kamar keeps, of any day and those open too, which have a list of their own.
 	Pulls int          `json:"pulls,omitempty"`
 	Days  []historyDay `json:"days"`
@@ -137,7 +131,7 @@ type historyRow struct {
 	// Kind is how it ended; none for what only happened.
 	Kind string    `json:"kind,omitempty"`
 	At   time.Time `json:"at"`
-	// Day is the one it ended in, only of what does not come under its day: what waits for a release, and what goes apart.
+	// Day is the one it ended in, only of what does not come under its day: what waits for a release.
 	Day   string      `json:"day,omitempty"`
 	State store.State `json:"state,omitempty"`
 	// Why is why it did not make it, or was cancelled, and By who cancelled it, when known.
@@ -164,8 +158,8 @@ type historyRow struct {
 	Bot bool `json:"bot,omitempty"`
 	// Pulls are those of a row of robots.
 	Pulls []historyRow `json:"pulls,omitempty"`
-	// Page is the page an agent published, with its latest version, and Chat the conversation of kamar's app it is of, from
-	// when the app had them.
+	// Page is the page an agent published, with its latest version, or the one that goes with a report, and Chat the
+	// conversation of kamar's app it is of, from when the app had them.
 	Page    string `json:"page,omitempty"`
 	Version int    `json:"version,omitempty"`
 	Chat    string `json:"chat,omitempty"`
@@ -188,9 +182,9 @@ type historyRow struct {
 	Schedule string `json:"schedule,omitempty"`
 	// Image is the first of its captures.
 	Image *boardImage `json:"image,omitempty"`
-	// text is that of its task, which its Gist comes from when its pull request has no summary, and says what an agent wrote
-	// of it.
-	text, says string
+	// text is that of its task, which its Gist comes from when its pull request has no summary, says what an agent wrote of
+	// it, and paged the title of the page that goes with it.
+	text, says, paged string
 }
 
 // historyAsk is what a request asks of the history: only the rows depend on Filter, Words and Repo.
@@ -368,11 +362,7 @@ func (s *Server) historyOf(ctx context.Context, a historyAsk) (historyView, erro
 		for _, d := range slices.Backward(recent) {
 			v.Recent = append(v.Recent, d.historyHead)
 		}
-		v.Waits, v.NotOut = h.waits(), notOut(recent)
 		if v.Pulls, err = h.pulls(); err != nil {
-			return v, err
-		}
-		if err := h.tell(v.NotOut); err != nil {
 			return v, err
 		}
 	}
@@ -418,20 +408,6 @@ func (h *historyReads) pulls() (n int, err error) {
 		}
 	}
 	return n, err
-}
-
-// notOut are the latest rows of days that did not work out.
-func notOut(days []historyDay) []historyRow {
-	var out []historyRow
-	for _, d := range days {
-		for _, r := range d.Rows {
-			if r.Kind == historyFailed && len(out) < historyNotOut {
-				r.Day = d.Day
-				out = append(out, r)
-			}
-		}
-	}
-	return out
 }
 
 func (h *historyReads) tellDays(days []historyDay) error {
@@ -624,7 +600,7 @@ func (h *historyReads) days(from, to time.Time) ([]historyDay, error) {
 	for i := range out {
 		d := &out[i]
 		h.say(d.Rows, texts[d.Day])
-		d.Rows = h.together(d.Day, d.Rows)
+		d.Rows = h.together(d.Day, withPages(d.Rows))
 		slices.SortStableFunc(d.Rows, latestRow)
 		d.add(d.Rows)
 		h.written(d, texts[d.Day])
@@ -705,6 +681,24 @@ func (r historyRow) isWork() bool {
 	return (r.Type == rowWork || r.Type == rowPull && !r.Bot) && r.Kind != historyCancelled
 }
 
+// withPages has each report of rows carry the page its task published, for one that has both to be one thing. Any other
+// page of it goes on its own.
+func withPages(rows []historyRow) []historyRow {
+	pages := map[string]historyRow{}
+	for _, r := range rows {
+		if _, ok := pages[r.Task]; r.Type == rowPage && r.Task != "" && !ok {
+			pages[r.Task] = r
+		}
+	}
+	taken := map[string]bool{}
+	for i := range rows {
+		if p, ok := pages[rows[i].Task]; ok && rows[i].Type == rowWork && rows[i].Kind == historyReport {
+			rows[i].Page, rows[i].paged, taken[p.Key] = p.Page, p.Title, true
+		}
+	}
+	return slices.DeleteFunc(rows, func(r historyRow) bool { return taken[r.Key] })
+}
+
 // together puts the pull requests of robots of each project in one row, apart from those closed with no merge. of is what
 // the rows are of, such as their day, for its key.
 func (h *historyReads) together(of string, rows []historyRow) []historyRow {
@@ -770,7 +764,7 @@ func (a historyAsk) wants(r historyRow) bool {
 	if a.Filter == "" && r.Kind == historyCancelled || a.Filter != "" && r.Kind != a.Filter || a.Repo != "" && !strings.EqualFold(r.Repo, a.Repo) {
 		return false
 	}
-	said := strings.ToLower(strings.Join([]string{r.Title, r.Short, r.Schedule, r.Repo, r.Project, r.Issue, r.Pull, r.Author, r.Task, r.Why, r.Guard, r.Detail}, "\n"))
+	said := strings.ToLower(strings.Join([]string{r.Title, r.Short, r.Schedule, r.paged, r.Repo, r.Project, r.Issue, r.Pull, r.Author, r.Task, r.Why, r.Guard, r.Detail}, "\n"))
 	return !slices.ContainsFunc(a.Words, func(w string) bool { return !strings.Contains(said, w) })
 }
 
@@ -1182,34 +1176,6 @@ type historyRelease struct {
 	// Todo is what is left to do on deploying it.
 	Todo []mcp.LeftToDo `json:"todo"`
 	Rows []historyRow   `json:"rows"`
-}
-
-// historyWait is how much waits for the next release of a repository, and since when.
-type historyWait struct {
-	Repo    string     `json:"repo"`
-	Project string     `json:"project"`
-	After   string     `json:"after,omitempty"`
-	Since   *time.Time `json:"since"`
-	N       int        `json:"n"`
-}
-
-// waits are the repositories with something that waits for a release, the one that waits the longest first.
-func (h *historyReads) waits() []historyWait {
-	var out []historyWait
-	for _, rp := range h.cfg.Repos {
-		name := h.Tools.RepoOf(h.ctx, rp.Source)
-		next := h.shipping.Next(name)
-		if len(next) == 0 || !h.here(rp.InProject()) {
-			continue
-		}
-		w := historyWait{Repo: name, Project: rp.InProject(), Since: next[len(next)-1].Pull.Merged, N: len(next)}
-		if i := slices.IndexFunc(h.shipping.Releases, func(r store.Release) bool { return strings.EqualFold(r.Repo, name) }); i >= 0 {
-			w.After = h.shipping.Releases[i].Name
-		}
-		out = append(out, w)
-	}
-	slices.SortStableFunc(out, func(x, y historyWait) int { return x.Since.Compare(*y.Since) })
-	return out
 }
 
 // historyCalendar is what the days of a calendar add up to, those with something, the oldest first. First is the day of the

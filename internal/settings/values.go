@@ -50,8 +50,6 @@ type Values struct {
 	Generated []string `json:"generated"`
 	// Live is how the Changes of a running task follow its worktree.
 	Live LiveView `json:"live_changes"`
-	// DaySummary is whether an agent writes what each day of the history was about.
-	DaySummary DaySummaryView `json:"day_summary"`
 	// PromptNotes is how many notes each message of the user brings to a Claude Code session.
 	PromptNotes PromptNotesView `json:"prompt_notes"`
 	// NoteUse is how Trust measures whether the notes of the brain serve.
@@ -100,11 +98,6 @@ type LiveView struct {
 	On    bool `json:"on"`
 	Every int  `json:"every"`
 	MaxMB int  `json:"max_mb"`
-}
-
-// DaySummaryView is whether an agent writes what each day was about once it is over.
-type DaySummaryView struct {
-	On bool `json:"on"`
 }
 
 // PromptNotesView is how many notes of the brain a message of the user brings at most, and from what score; none
@@ -194,7 +187,6 @@ func Of(c config.Config) Values {
 		Notify: NotifyView{Notify: c.Notify, On: c.Notify.Types(), Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact,
 			Release: releaseNotifyOf(c.Notify.Release), Webhook: WebhookView{URL: c.Notify.Webhook.URL, Signed: c.Notify.Webhook.Secret != ""}},
 		OOMScore: c.OOMScoreAdj(), Memory: c.Memory, ClaudeConfig: c.ClaudeConfig, FoldLines: c.Diff.Folds(), Generated: c.Diff.Closed(),
-		DaySummary: DaySummaryView{On: !c.DaySummary.Off},
 		PromptNotes: PromptNotesView{On: !c.PromptNotes.Off, Max: config.PromptNotes{Max: c.PromptNotes.Max}.Most(), MinScore: c.PromptNotes.Score(),
 			BestShare: c.PromptNotes.Share()},
 		NoteUse: NoteUseView{UnusedWeeks: c.NoteUse.Weeks(), RepeatScore: c.NoteUse.Score(), HalfLifeWeeks: c.NoteUse.HalfLife(),

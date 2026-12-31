@@ -1,4 +1,4 @@
-import { isRow, nameOf, type DayText, type HistoryHead, type HistoryRow } from "~/data/history";
+import { isRow, nameOf, type DayText, type HistoryHead, type HistoryRow, type Kind } from "~/data/history";
 import { locale, t, tn } from "~/i18n";
 import { plain as unmarked } from "~/work/fold";
 import { shortRepo } from "~/work/format";
@@ -54,6 +54,14 @@ export interface Band {
   rows: HistoryRow[];
 }
 
+const kinds: Kind[] = ["production", "to_release", "merged", "done", "report", "cancelled", "failed"];
+
+// kindsOf is how many of some rows ended in each way, when it is in more than one.
+export function kindsOf(rows: HistoryRow[]): [Kind, number][] {
+  const all = kinds.map((kind): [Kind, number] => [kind, rows.filter((r) => r.kind === kind).length]).filter(([, n]) => n > 0);
+  return all.length > 1 ? all : [];
+}
+
 const byProject = (rows: HistoryRow[]): Band[] => {
   const all = new Map<string, HistoryRow[]>();
   for (const r of rows) all.set(projectOf(r), [...(all.get(projectOf(r)) ?? []), r]);
@@ -80,7 +88,9 @@ export function bandsOf(rows: HistoryRow[], topics: DayText["topics"] = []): Ban
   const told = topics.map((topic): Band => {
     const its = topic.rows.flatMap((key) => works.get(key) ?? []);
     its.forEach((r) => works.delete(r.key));
-    return { key: "topic:" + topic.name, is: "works", name: topic.name, project: its[0] && projectOf(its[0]), rows: its };
+    const project = its[0] && projectOf(its[0]);
+    // Two projects may have a topic of the same name.
+    return { key: `topic:${project}:${topic.name}`, is: "works", name: topic.name, project, rows: its };
   });
   return drawn([reports(rows), ...told, ...byProject([...works.values()]), ...other(rows)]);
 }

@@ -42,11 +42,12 @@ export function useAway(): Away {
   return { since: since && Math.max(since, came - week), came };
 }
 
-// useSeen notes that the user is at the history: as it opens, and then as they do something, since a window can be left
-// open with nobody there.
-export function useSeen() {
+// useSeen notes that the user is at the history while at says so: as it opens, and then as they do something, since a window
+// can be left open with nobody there.
+export function useSeen(at: boolean) {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
+    if (!at) return;
     let noted = 0;
     const note = () => {
       const now = Date.now();
@@ -63,7 +64,7 @@ export function useSeen() {
       does.forEach((what) => window.removeEventListener(what, note));
       window.clearInterval(timer);
     };
-  }, []);
+  }, [at]);
 }
 
 const hour = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" });

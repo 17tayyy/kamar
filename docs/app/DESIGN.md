@@ -592,15 +592,20 @@ requests, or what they look for.
 - What it was about is written by an agent once the day is over, in the language of the agents, with its topics and a
   title and a sentence for each work. It is told as it is written, and if it cannot be, why. A day with none says in a
   sentence how many pull requests went in and what did not work out, and "Write the summary" has it written, since it
-  uses the plan. Today has none until it is over. The full title of a work is under the pointer.
+  uses the plan. Today has none until it is over, and none is written by itself while kamar is paused. The full title of
+  a work is under the pointer.
 - The figures are of what there is: the pull requests, with how many went in alone, what did not work out, the reviews,
   the reports, the versions, the time of the agents, the lines and what it cost. If the cost of some is not known it
   says of how many, and never 0. That of each work is under the pointer, on what it took. A cost is in US$ and says that
   it is an estimate: with the plan it is not paid.
-- A report is a card with what it answers. A capture opens its work, and one whose file is gone is not there.
+- A report is a card with what it answers. The page it published goes with it, behind "Open its page", and the two count
+  once. A capture opens its work, and one whose file is gone is not there.
 - The works go by topic, and those in none, or in a day nobody wrote of, by project, the one with the most first. After
   them go the reviews of other people's pull requests, the versions and what was automatic: the updates of a robot, the
-  guards and the brain. A heading folds its rows, and `J` and `K` pass over what is folded.
+  guards and the brain. A heading folds its rows, and `J` and `K` pass over what is folded. It says how many there are and,
+  when they ended in more than one way, how many in each, what did not work out in `app-red`.
+- A pull request reviewed and merged the same day has a row in each group. `J` and `K` stop at it once, and only the row
+  that was pressed is marked as open.
 - In each group what did not work out goes first and then they go as the day went, the earliest first.
 - A row is one line: the icon of how it ended, its issue or its pull request, its title, what it did where there is room
   for some words, its rounds and what it took, its lines and the hour. A pull request with no task says who opened it,
@@ -619,7 +624,8 @@ requests, or what they look for.
 
 - It is what ended from when they left the history until they came back to it, "today, from 4:20 to 9:15", in any day.
   Who comes back within three hours had not left, and still has it as it was. Away for more than a week, it is what
-  ended in a week. The first time, or on another device, there is none.
+  ended in a week. The first time, or on another device, there is none. Who opens one thing from a notification has not
+  been at the history until they leave it, nor who only looks at the list of all the pull requests.
 - First goes what waits for the user, as in the inbox and with the same number, in cards: up to eight, and four on a
   phone. "Go through the 12" opens the inbox. What is neither a work nor a pull request, as a repository to set up,
   opens there too.
@@ -653,8 +659,8 @@ requests, or what they look for.
   repository too.
 - It looks in all the days. The heading of each opens it whole. A filter keeps in the address the day that was open, and
   taking it off goes back to it. Choosing a day leaves the filter.
-- "To release" goes by repository in the place of the days: after which version and when that was out, since when they
-  wait, its pull requests and what is left to do, marked as done with a press and undone for 5 s.
+- "To release" goes by repository in the place of the days: after which version and when that was out, how many wait and
+  since when, its pull requests and what is left to do, marked as done with a press and undone for 5 s.
 
 ### What opens
 
@@ -670,8 +676,9 @@ requests, or what they look for.
 
 - The days are a page, and each day another, with the way back, how it is called and the arrows in its header. Going
   back leaves the list where it was.
-- A row has its title, in the lines it needs, and under it its issue or its pull request, its rounds, who opened it and
-  its lines, with a dot between each and the next. What it did is in what opens.
+- A row has its title, in the lines it needs, and under it how it ended, unless it is out or the filter says it, its issue
+  or its pull request, its rounds, what it took, who opened it and its lines, with a dot between each and the next. What
+  it did is in what opens.
 - The captures go in one line that moves sideways.
 - A page with its title at the top has the chosen project beside it, which opens the list of projects.
 

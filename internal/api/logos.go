@@ -357,7 +357,7 @@ func (s *Server) drawLogos(w http.ResponseWriter, r *http.Request) {
 			d := drawnLogos{State: "ready", Wish: wish, Logos: ids}
 			if err != nil {
 				// The ones of before stay, for the user to have something to choose.
-				d = drawnLogos{State: "failed", Wish: wish, Logos: was.Logos, Error: err.Error(), Why: whyNotDrawn(err)}
+				d = drawnLogos{State: "failed", Wish: wish, Logos: was.Logos, Error: err.Error(), Why: whyNoAgent(err)}
 			}
 			if p, ok := drawnIn(s.Config.Get(), key); ok {
 				d.Logos = withPicked(d.Logos, p.Logo)
@@ -369,7 +369,8 @@ func (s *Server) drawLogos(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusAccepted, map[string]any{"state": "drawing"})
 }
 
-func whyNotDrawn(err error) string {
+// whyNoAgent is what kept every agent from running, when err says so.
+func whyNoAgent(err error) string {
 	switch {
 	case errors.Is(err, factory.ErrPlanSpent):
 		return "plan"
@@ -475,7 +476,7 @@ func (s *Server) drawMissing(ctx context.Context) (wait time.Duration) {
 		}
 		was := s.drawnFor(s.Config.Get(), name)
 		ids, err := s.draw(ctx, c, name, "", 1)
-		if ctx.Err() != nil || whyNotDrawn(err) != "" {
+		if ctx.Err() != nil || whyNoAgent(err) != "" {
 			// It was not for the agent to say: it is tried again once one can run.
 			s.drawingDone(key)
 			return time.Hour
