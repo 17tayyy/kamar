@@ -397,7 +397,7 @@ function Reports({ rows }: { rows: HistoryRow[] }) {
           <p className="flex items-center gap-1.75 text-app-mut text-app-sm">
             <FileText aria-hidden="true" className="size-3.5" />
             <time className="tabular-nums" dateTime={r.at} title={whenIs(r.at)}>
-              {clockOf(new Date(r.at))}
+              {hour.format(new Date(r.at))}
             </time>
             <Mark name={r.project} />
             {!!r.worked && <span className="ms-auto tabular-nums">{took(r.worked)}</span>}

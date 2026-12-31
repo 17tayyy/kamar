@@ -582,8 +582,10 @@ test("a pull request reviewed and merged the same day is passed over once, and o
     went.push(marked().join());
   }
   expect(went).toEqual(["pull:acme/shop#40", "task:t2", "task:t2", "task:t2"]);
-  // Its review is what was pressed: it goes on from there.
+  // Its review is what was pressed: it goes on from there, and what opens says how the pull request stands.
   await click(rowOf("review:1"));
+  await settle(20);
+  expect(panel()?.textContent).toContain("Merged");
   expect([panel()?.dataset.work, marked(), $("[data-at]")?.textContent]).toEqual(["acme/shop/40", ["review:1"], expect.stringMatching(/^3 of 3/)]);
   await key("k");
   expect(marked()).toEqual(["task:t2"]);

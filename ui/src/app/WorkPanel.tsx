@@ -304,8 +304,8 @@ export function WorkPanel({
   const repo = work?.task?.repo ?? work?.pull?.pull.split("#")[0];
   const named = place?.project || (repo ? projectOf(frame.projects, repo) : "");
   const read = work?.task ? taskStanding(work.task, work.went_in) : work?.pull ? pullStanding({ ...work.pull, own: work.own }) : item && itemStanding[item.is];
-  // A card of the board does not know that a pull request with no task is the user's own.
-  const standing: Standing | undefined = !place || (place.standing?.state === "other" && read?.state === "review") ? read : place.standing;
+  // A card of the board does not know that a pull request with no task is the user's own, nor the review of one how it stands.
+  const standing: Standing | undefined = !place?.standing || (place.standing.state === "other" && read?.state === "review") ? read : place.standing;
   const closedPull = !!work && !work.task && work.pull?.state === "closed";
   const own = standing?.state === "review" && place?.standing?.state === "other" ? t("frame.state.review") : undefined;
   // On the board, how it stands says more than its column does, but for a pull request, which is there while it waits for
