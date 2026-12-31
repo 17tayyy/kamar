@@ -114,7 +114,7 @@ function Release({ release: r, today }: { release: HistoryRelease; today: string
           <ul>
             {r.todo.map((x) => (
               <li className="flex min-h-app-row items-start gap-2.5 px-3 py-1.5 phone:min-h-app-touch phone:px-2 phone:items-center" key={x.item}>
-                <CheckTodo className="phone:-ms-2" repo={r.repo} todo={x} />
+                <CheckTodo className="not-phone:-mt-0.5 phone:-ms-2" repo={r.repo} todo={x} />
                 <span className="min-w-0 flex-1 wrap-anywhere">{x.what}</span>
               </li>
             ))}
