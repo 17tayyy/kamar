@@ -11,7 +11,7 @@ const frame = {
     { name: "blog", repos: ["acme/blog"], running: 0 },
   ],
   waiting: 4,
-  pulls: 1,
+
   computers: [
     { name: "", online: true, slots: 2, running: 1 },
     { name: "desk", online: true, slots: 3, running: 0 },
@@ -696,7 +696,7 @@ test("one left to go in on its own is under way on the board, out of the inbox, 
 test("one that waits for its turn is under way on the board, out of the inbox, and says behind which one", async () => {
   const waits_turn = { base: "main", behind: 7 };
   answers["/board"] = { ...board, waiting: board.waiting.map((w) => (w.pull ? { ...w, pull: { ...w.pull, counts: undefined, waits_turn } } : w)) };
-  answers["/frame"] = { ...frame, waiting: 3, pulls: 1 };
+  answers["/frame"] = { ...frame, waiting: 3 };
   await open();
   const says = "It conflicts with main: kamar has its agent bring it up to date in its turn, behind PR 7";
   expect(cards("working")).toEqual(["r1", "w1", "w2", "q1", "p1"]);

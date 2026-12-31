@@ -21,8 +21,8 @@ import { projectKey, useStored } from "~/lib/stored";
 import { navigate, query, useAddress } from "~/router";
 import type { Around, Beside, Place } from "./beside";
 import { isPlace } from "./beside";
-import { actionsOfRow, standingOfKind } from "./historyView";
-import { pullStanding } from "./StateIcon";
+import { actionsOfRow } from "./historyView";
+import { pullStanding, standingOfKind } from "./StateIcon";
 
 // go changes some of what the address says of the page, and leaves open what is.
 const go = (view: View, replace?: boolean) => navigate(performanceAddress({ ...viewOf(location.search), ...view }, query("work"), fromOf(location.search)), replace);

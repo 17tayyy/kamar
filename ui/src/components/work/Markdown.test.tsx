@@ -147,7 +147,9 @@ test("a link only goes to a page, to a mail or to a place of the app", () => {
   for (const bad of ["javascript:alert(1)", "data:text/html,hi", "#there"]) expect([bad, goes(`[press](${bad})`), words()]).toEqual([bad, undefined, "press"]);
   expect(goes('<a href="https://example.com/a?b=1">press</a>')).toBe("https://example.com/a?b=1");
   expect(goes("[press](mailto:ada@example.com)")).toBe("mailto:ada@example.com");
-  expect(goes("[press](/pulls)")).toBe("/pulls");
+  expect(goes("[press](/tasks)")).toBe("/tasks");
+  // One of a page there was goes where it is now.
+  expect(goes("[press](/pulls/acme/shop/7)")).toBe("/tasks?pulls=all&work=acme/shop/7");
   expect(box.querySelector("a")!.hasAttribute("target")).toBe(false);
   goes('<a href="//example.com/x">press</a>');
   expect(box.querySelector("a")!.getAttribute("target")).toBe("_blank");

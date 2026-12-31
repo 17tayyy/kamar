@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 // The login in front of kamar ends while the app is open, and nothing is asked for then: only kamar's events stop.
-const frame = { projects: [], waiting: 0, pulls: 0, computers: [], accounts: [] };
-const prs = { yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] };
+const frame = { projects: [], waiting: 0, computers: [], accounts: [] };
 
 class Stream {
   static readonly CLOSED = 2;
@@ -37,7 +36,6 @@ const board = {
 };
 const answers: Record<string, unknown> = {
   "/frame": frame,
-  "/prs": prs,
   "/board": board,
   "/history": { days: [] },
   "/work/w1": { task: asks },
@@ -79,7 +77,7 @@ afterEach(async () => {
 });
 
 // open loads the app afresh, as the browser does with a page.
-async function open(at = "/pulls") {
+async function open(at = "/tasks") {
   vi.resetModules();
   history.replaceState(null, "", at);
   const [{ act }, { createRoot }, { App }, { page }, { t }] = await Promise.all([

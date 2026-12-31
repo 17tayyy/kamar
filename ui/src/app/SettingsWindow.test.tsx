@@ -5,7 +5,7 @@ import { settingsDouble } from "./settingsDouble";
 
 type Root = import("react-dom/client").Root;
 
-const frame = { projects: [{ name: "shop", repos: ["acme/shop"], running: 0 }], waiting: 0, pulls: 0, computers: [], accounts: [] };
+const frame = { projects: [{ name: "shop", repos: ["acme/shop"], running: 0 }], waiting: 0, computers: [], accounts: [] };
 const board = { ideas: [], issues: [], working: [], waiting: [], ended: [], projects: [] };
 
 let asked: string[] = [];
@@ -147,17 +147,17 @@ test.each(ways)("the gear opens the settings over the page, and %s closes them",
 });
 
 test("Ctrl , opens them on a computer, and More on a phone, with the list first and each section over it", async () => {
-  await open("/pulls");
+  await open("/tasks");
   await key(",", document.body, { ctrlKey: true });
-  expect(at()).toBe("/pulls?settings=general");
+  expect(at()).toBe("/tasks?settings=general");
 
   phone = true;
-  await open("/pulls");
+  await open("/tasks");
   await click(all("[data-pop-opens=more]")[0]);
   await click($("[data-pop] [data-opens-settings]"));
-  expect([at(), shown(), all("[data-row]").length]).toEqual(["/pulls?settings=all", "all", 0]);
+  expect([at(), shown(), all("[data-row]").length]).toEqual(["/tasks?settings=all", "all", 0]);
   await click($('[data-section="auto"]'));
-  expect([at(), shown(), all("[data-section]").length]).toEqual(["/pulls?settings=auto", "auto", 0]);
+  expect([at(), shown(), all("[data-section]").length]).toEqual(["/tasks?settings=auto", "auto", 0]);
   await click($("[data-back]"));
   await settle(30);
   expect(shown()).toBe("all");
@@ -168,7 +168,7 @@ test("Ctrl , opens them on a computer, and More on a phone, with the list first 
   await click($('[data-section="agents"]'));
   await click($("[data-close]"));
   await settle(30);
-  expect([at(), shown()]).toEqual(["/pulls", undefined]);
+  expect([at(), shown()]).toEqual(["/tasks", undefined]);
 });
 
 test.each([
@@ -204,7 +204,7 @@ test.each([
   ["/settings/errors", "/?settings=connections/errors"],
   ["/settings/errors#opt-error_trackers", "/?settings=connections/errors#opt-error_trackers"],
 ])("%s opens the window over the board, at %s", async (from, to) => {
-  await open("/pulls");
+  await open("/tasks");
   const { navigate } = await import("~/router");
   await act(async () => navigate(from));
   expect(at()).toBe(to);
@@ -232,7 +232,7 @@ test.each(["/", "/brain", "/schedules", "/settings/performance", "/brain?view=he
 
 test("what is not in the window keeps its address", async () => {
   const { settingsMoved } = await import("~/data/settingsAt");
-  for (const same of ["/settings/performance?week=2026-10-05", "/settings/brain", "/settings/brain?view=health", "/pulls"]) expect(settingsMoved(same), same).toBeUndefined();
+  for (const same of ["/settings/performance?week=2026-10-05", "/settings/brain", "/settings/brain?view=health", "/tasks"]) expect(settingsMoved(same), same).toBeUndefined();
 });
 
 test.each([
@@ -310,7 +310,7 @@ test("a reload leaves the window as it was over the page, with its filter and it
 });
 
 test("the search finds each setting by its name or its phrase, the folded ones too, and projects and keys by their name", async () => {
-  await open("/pulls?settings=auto");
+  await open("/tasks?settings=auto");
   await find("waits for its work to end");
   expect(hits()).toEqual(["update.machine_hold"]);
   await find("whose diff");
@@ -332,28 +332,28 @@ test("the search finds each setting by its name or its phrase, the folded ones t
   await find("fit");
   await click($('[data-hit="prompt_notes.min_score"]'));
   await settle(20);
-  expect(at()).toBe("/pulls?settings=agents#opt-prompt_notes-min_score");
+  expect(at()).toBe("/tasks?settings=agents#opt-prompt_notes-min_score");
   expect($("[data-fold]")!.getAttribute("aria-expanded")).toBe("true");
   expect($('[data-row="prompt_notes-min_score"]')!.dataset.marked).toBe("");
   await find("off meanwhile");
   await find("computer is off");
   await click($('[data-hit="autostart.fallback"]'));
-  expect(at()).toBe("/pulls?settings=computers#opt-autostart-fallback");
+  expect(at()).toBe("/tasks?settings=computers#opt-autostart-fallback");
 });
 
 test("the search of the app finds them too, and opens them over the page", async () => {
-  await open("/pulls");
+  await open("/tasks");
   await key("/");
   await type($<HTMLInputElement>('[role="combobox"]')!, "waits for its work to end");
   await settle(220);
   await click(all('[role="option"]').find((o) => o.textContent!.includes("Waits for its work"))!);
   await settle(20);
-  expect(at()).toBe("/pulls?settings=general#opt-update-machine_hold");
+  expect(at()).toBe("/tasks?settings=general#opt-update-machine_hold");
   expect($('[data-row="update-machine_hold"]')!.dataset.marked).toBe("");
 });
 
 test("a section that is pressed, or a setting the search of the app opens, takes the place of what was found", async () => {
-  await open("/pulls?settings=agents");
+  await open("/tasks?settings=agents");
   const heading = () => $("[data-settings] h1")!.textContent;
   await find("theme");
   expect([heading(), hits().length > 0]).toEqual(["Results", true]);
@@ -372,7 +372,7 @@ test("a section that is pressed, or a setting the search of the app opens, takes
     await settle(220);
     await click(all('[role="option"]').find((o) => o.textContent!.includes("Waits for its work"))!);
     await settle(20);
-    expect([heading(), hits(), at()]).toEqual(["General", [], "/pulls?settings=general#opt-update-machine_hold"]);
+    expect([heading(), hits(), at()]).toEqual(["General", [], "/tasks?settings=general#opt-update-machine_hold"]);
     expect($('[data-row="update-machine_hold"]')!.dataset.marked).toBe("");
   };
   await fromTheApp();
@@ -594,18 +594,18 @@ test("what is no number is not sent", async () => {
 });
 
 test("Escape drops what is half written and leaves its field, and the next one closes the window", async () => {
-  await open("/pulls");
+  await open("/tasks");
   await click($("[data-opens-settings]"));
   await type(field("strange-language"), "Port");
   await key("Escape", document.activeElement!);
   expect([shown(), field("strange-language").value, document.activeElement === field("strange-language")]).toEqual(["general", "", false]);
   await key("Escape");
   await settle(30);
-  expect([at(), sent]).toEqual(["/pulls", []]);
+  expect([at(), sent]).toEqual(["/tasks", []]);
 });
 
 test.each(ways.filter(([name]) => name !== "Escape"))("a field half written is saved when %s closes the window", async (_, shut) => {
-  await open("/pulls");
+  await open("/tasks");
   await click($("[data-opens-settings]"));
   await type(field("strange-language"), "português");
   await shut();

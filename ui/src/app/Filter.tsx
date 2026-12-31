@@ -60,10 +60,12 @@ interface PickProps {
   of: string[];
   value?: string;
   go: (value: string) => void;
+  // name is how one of them is said, when it is not as it is.
+  name?: (value: string) => string;
   className?: string;
 }
 
-export function Pick({ label, all, of, value = "", go, className }: PickProps) {
+export function Pick({ label, all, of, value = "", go, name, className }: PickProps) {
   return (
     <select
       aria-label={label}
@@ -75,7 +77,7 @@ export function Pick({ label, all, of, value = "", go, className }: PickProps) {
       <option value="">{all}</option>
       {[...new Set([...of, ...(value ? [value] : [])])].map((x) => (
         <option key={x} value={x}>
-          {x}
+          {name?.(x) ?? x}
         </option>
       ))}
     </select>

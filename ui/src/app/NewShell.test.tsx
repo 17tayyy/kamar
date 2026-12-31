@@ -13,7 +13,7 @@ const frame = {
     { name: "blog", repos: ["acme/blog", "acme/theme"], running: 0 },
   ],
   waiting: 3,
-  pulls: 1,
+
   computers: [
     { name: "", online: true, slots: 2, running: 1 },
     { name: "desk", online: false, slots: 3, running: 0 },
@@ -78,7 +78,7 @@ beforeEach(() => {
     const found = answers[path] ?? answers[path.split("?")[0]];
     return found instanceof Response ? found.clone() : Response.json(found ?? []);
   });
-  history.replaceState(null, "", "/pulls");
+  history.replaceState(null, "", "/schedules");
 });
 
 afterEach(async () => {
@@ -106,7 +106,7 @@ async function open(app: "frame" | "all" = "frame") {
   const { TooltipProvider } = await import("~/components/ui/tooltip");
   const { App } = await import("~/App");
   const show = (data: { says: string }) => <p data-slot="test-page">{data.says}</p>;
-  const made: Record<string, AppPage["whole"]> = { pulls: { path: "/test", show }, history: { path: "/other", show } };
+  const made: Record<string, AppPage["whole"]> = { auto: { path: "/test", show }, history: { path: "/other", show } };
   const pages = appPages.map((p) => ({ ...p, whole: made[p.name] }));
   box = document.body.appendChild(document.createElement("div"));
   root = createRoot(box);
@@ -276,13 +276,14 @@ test("an address there is not says so, with a link to the board", async () => {
 });
 
 test("a page left open at an address of before, which loads again as kamar updates, opens where the table says", async () => {
-  Object.assign(answers, { "/history": { days: [] }, "/board": board, "/prs": { yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] } });
+  Object.assign(answers, { "/history": { days: [] }, "/board": board });
   for (const [from, to] of [
     ["/chat/c1", "/"],
     ["/inbox?view=notices", "/"],
     ["/review", "/"],
     ["/?view=alone", "/tasks?day=yesterday"],
     ["/pages", "/tasks?filter=report"],
+    ["/pulls", "/tasks?pulls=all"],
     ["/settings/github", "/?settings=connections/github"],
   ]) {
     // As typed in the browser, which goes by no link of the app.
@@ -294,24 +295,16 @@ test("a page left open at an address of before, which loads again as kamar updat
   }
 });
 
-test("the bar has the seven pages, what waits, what is under way and the projects with what runs", async () => {
+test("the bar has the six pages, what waits, what is under way and the projects with what runs", async () => {
   await open();
-  expect([...document.querySelectorAll("[data-page]")].map((p) => p.getAttribute("href"))).toEqual([
-    "/",
-    "/board",
-    "/pulls",
-    "/tasks",
-    "/schedules",
-    "/brain",
-    "/settings/performance",
-  ]);
+  expect([...document.querySelectorAll("[data-page]")].map((p) => p.getAttribute("href"))).toEqual(["/", "/board", "/tasks", "/schedules", "/brain", "/settings/performance"]);
   expect($('[data-page="inbox"]')?.textContent).toContain("3 things wait for you");
   expect($('[data-page="board"]')?.textContent).toBe("Board2 running");
   expect($('[data-project="shop"]')?.textContent).toContain("2 running");
   await click($('[data-project="blog"]'));
   expect(localStorage.getItem("kamar.project")).toBe("blog");
   expect($('[data-project="blog"]')?.getAttribute("aria-pressed")).toBe("true");
-  expect($("main h1")?.textContent).toBe("PRs");
+  expect($("main h1")?.textContent).toBe("Automatic");
   await click(button("Take the filter off"));
   expect(localStorage.getItem("kamar.project")).toBeNull();
 });
@@ -437,7 +430,7 @@ test("/ searches tasks, pull requests, notes, what is automatic and settings, an
   expect(options().slice(0, 2)).toEqual(["InboxGo to", "BoardGo to"]);
   // Each task says its project and its column, by an icon of where it stands.
   const tasks = ["Appearance of the cartshop · Running", "Appearance of the postsblog · Finished"];
-  expect(options().slice(7)).toEqual(tasks);
+  expect(options().slice(6)).toEqual(tasks);
   const icons = () => [...document.querySelectorAll('[role="option"] [role="img"]')].map((i) => i.getAttribute("aria-label"));
   expect(icons()).toEqual(["Check", "Merged"]);
   const type = async (words: string) => {
@@ -476,18 +469,12 @@ test("/ searches tasks, pull requests, notes, what is automatic and settings, an
   expect(location.pathname + location.search).toBe("/guards?open=g1");
 });
 
-test("on a phone there are five tabs, and all of the frame that is pressed is at least 40 px high", async () => {
+test("on a phone there are four tabs, and all of the frame that is pressed is at least 40 px high", async () => {
   phone = true;
   history.replaceState(null, "", "/nowhere");
   await open();
   const tabs = $('nav[aria-label="Pages"]')!;
-  expect([...tabs.querySelectorAll("a, button")].map((b) => b.querySelector("span:not(.sr-only)")?.textContent || b.textContent)).toEqual([
-    "Inbox",
-    "Board",
-    "PRs",
-    "History",
-    "More",
-  ]);
+  expect([...tabs.querySelectorAll("a, button")].map((b) => b.querySelector("span:not(.sr-only)")?.textContent || b.textContent)).toEqual(["Inbox", "Board", "History", "More"]);
   const css = readFileSync("src/index.css", "utf8");
   const px = (name: string) => Number(new RegExp(`--spacing-${name}: (\\d+)px`).exec(css)?.[1]);
   const high = (el: Element) => {
@@ -501,17 +488,17 @@ test("on a phone there are five tabs, and all of the frame that is pressed is at
     expect(all().length).toBeGreaterThanOrEqual(least);
     for (const el of all()) expect(high(el), el.textContent || el.getAttribute("aria-label") || "").toBeGreaterThanOrEqual(40);
   };
-  check(9);
+  check(8);
   await click($('[data-pop-opens="more"]'));
   expect($("[data-pop]")!.textContent).toBe("AutomaticBrainPerformancePlan usageSettings");
-  check(14);
+  check(13);
   await click(button("Plan usage"));
   expect($("[data-pop]")!.querySelectorAll('[role="meter"]')).toHaveLength(4);
   await click($('[data-pop-opens="projects"]'));
-  check(12);
+  check(11);
   await click(button("Note an idea"));
-  check(12);
+  check(11);
   await key("Escape");
   await click(document.querySelector('[data-frame] > header [aria-label="Search"]'));
-  check(12);
+  check(11);
 });

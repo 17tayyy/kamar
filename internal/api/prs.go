@@ -21,35 +21,41 @@ import (
 	"github.com/17tayyy/kamar/internal/watch"
 )
 
-// prsView is the page of the pull requests of kamar's app whole, by its groups, for one request to paint it. Each pull
-// request is in one group alone.
+// prsView are all the pull requests kamar keeps, for the history of kamar's app: the open ones, and the others by the day
+// they merged or closed.
 type prsView struct {
-	// Yours wait for the user's OK, those whose task did not make it last; Others are of other people, the drafts last,
-	// and Bots of robots.
-	Yours  []prRow `json:"yours"`
-	Others []prRow `json:"others"`
-	Bots   []prRow `json:"bots"`
-	// Working are the ones kamar goes on with, or merges on its own, and the tasks that changed code and have none yet.
-	Working []prRow `json:"working"`
-	// Merged are those of today and yesterday, or the last ones when there is none, and with a filter the last that pass
-	// it; Recent counts those of today and yesterday, and More says there are others before them.
-	Merged []prRow `json:"merged"`
-	Recent int     `json:"recent"`
-	More   bool    `json:"more,omitempty"`
-	// Closed are the last ones closed without merging, only when asked for, and ClosedAll how many there are.
-	Closed    []prRow `json:"closed,omitempty"`
-	ClosedAll int     `json:"closed_all,omitempty"`
+	Today string `json:"today"`
+	// Counts are how many pass the filter, whatever state is asked for.
+	Counts prCounts `json:"counts"`
+	// Open are those opened last first, and those of robots at the end.
+	Open []prRow `json:"open"`
+	// Days are whole, the latest first, and More says there are others before them.
+	Days []prDay `json:"days"`
+	More bool    `json:"more,omitempty"`
 	// Repos and Authors are those of every pull request kamar keeps, to filter by.
 	Repos   []string `json:"repos"`
 	Authors []string `json:"authors"`
 }
 
-// prRow is what a pull request says in a line, or a task that has none yet.
+type prCounts struct {
+	Open   int `json:"open"`
+	Merged int `json:"merged"`
+	Closed int `json:"closed"`
+}
+
+type prDay struct {
+	Day  string  `json:"day"`
+	Rows []prRow `json:"rows"`
+}
+
+// prRow is what a pull request says in a line.
 type prRow struct {
-	Pull      string `json:"pull,omitempty"`
-	Number    int    `json:"number,omitempty"`
-	Task      string `json:"task,omitempty"`
-	Title     string `json:"title"`
+	Pull   string `json:"pull"`
+	Number int    `json:"number"`
+	Task   string `json:"task,omitempty"`
+	Title  string `json:"title"`
+	// Short is the title an agent gave it as it wrote of its day.
+	Short     string `json:"short,omitempty"`
 	Repo      string `json:"repo"`
 	Project   string `json:"project,omitempty"`
 	Author    string `json:"author,omitempty"`
@@ -59,9 +65,11 @@ type prRow struct {
 	Additions int    `json:"additions"`
 	Deletions int    `json:"deletions"`
 	Risk      string `json:"risk,omitempty"`
-	Overlaps  []int  `json:"overlaps,omitempty"`
-	// Summary is the first sentence of its brief, and Misses the first thing it lacks to be merged on its own, where its
-	// repository merges so.
+	// Rounds, Worked, the seconds its agents were at it, and Cost are those of its task.
+	Rounds int      `json:"rounds,omitempty"`
+	Worked int64    `json:"worked,omitempty"`
+	Cost   *float64 `json:"cost_usd,omitempty"`
+	// Summary is what it does, and Misses the first thing it lacks to be merged on its own, where its repository merges so.
 	Summary string         `json:"summary,omitempty"`
 	Misses  *watch.Missing `json:"misses,omitempty"`
 	// Checks are kamar's own of the last round; Red says kamar knows that some of GitHub's fail, and Pending that some run.
@@ -76,6 +84,8 @@ type prRow struct {
 	Marked bool `json:"marked,omitempty"`
 	// WaitsTurn is how it waits for its turn to catch up with its base, with nothing for the user to do.
 	WaitsTurn *watch.Waiting `json:"waits_turn,omitempty"`
+	// Counts says it is one that waits for the user, unless it goes in on its own.
+	Counts bool `json:"counts,omitempty"`
 	// Draft says one that is closed was a draft, as it is again once it is reopened.
 	Draft bool `json:"draft,omitempty"`
 	// Mine says the user opened it, and Robot that a robot did.
@@ -113,9 +123,13 @@ const (
 
 	stoppedFailed    = "failed"
 	stoppedCancelled = "cancelled"
+
+	prOpen   = "open"
+	prMerged = "merged"
+	prClosed = "closed"
 )
 
-// prGroup is a group of the page that has open pull requests.
+// prGroup is who an open pull request waits for.
 type prGroup int
 
 const (
@@ -125,10 +139,10 @@ const (
 	groupWorking
 )
 
-// mergedPage and closedPage are how many merged and closed pull requests come at a time.
+// prsRows is how many of the merged and closed ones come at least unless the request says, and prsMostRows the most it may.
 const (
-	mergedPage = 40
-	closedPage = 200
+	prsRows     = 60
+	prsMostRows = 100_000
 )
 
 // groupOf is the group of an open pull request: r is what its line says already, and t its task when kamar has it.
@@ -161,16 +175,25 @@ func isRobot(author string) bool {
 type prFilter struct {
 	words        []string
 	repo, author string
-	// closed is how many pages of the closed ones come, none when they are not asked for.
-	closed int
+	// state is open, merged or closed, and none for all.
+	state string
+	// rows is how many of the merged and closed ones are asked for.
+	rows int
 }
 
 func filterOf(q url.Values) prFilter {
-	closed, _ := strconv.Atoi(q.Get("closed"))
-	return prFilter{words: strings.Fields(strings.ToLower(q.Get("q"))), repo: q.Get("repo"), author: q.Get("author"), closed: min(max(0, closed), 1000)}
+	f := prFilter{words: strings.Fields(strings.ToLower(q.Get("q"))), repo: q.Get("repo"), author: q.Get("author"), rows: prsRows}
+	if state := q.Get("state"); state == prOpen || state == prMerged || state == prClosed {
+		f.state = state
+	}
+	if n, err := strconv.Atoi(q.Get("rows")); err == nil && n > 0 {
+		f.rows = min(n, prsMostRows)
+	}
+	return f
 }
 
-func (f prFilter) on() bool { return len(f.words) > 0 || f.repo != "" || f.author != "" }
+// wants says whether those of a state are asked for.
+func (f prFilter) wants(state string) bool { return f.state == "" || f.state == state }
 
 func (f prFilter) passes(title, repo, author string, more ...string) bool {
 	if f.repo != "" && !strings.EqualFold(f.repo, repo) || f.author != "" && !strings.EqualFold(f.author, author) {
@@ -190,46 +213,10 @@ func (s *Server) getPrs(w http.ResponseWriter, r *http.Request) {
 	replyPrs(w, v, err)
 }
 
-// getMergedPrs answers the pull requests merged before one of them, a page at a time.
-func (s *Server) getMergedPrs(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	b, err := s.prReads(r.Context(), q.Get("project"), filterOf(q))
-	if err == nil {
-		b.shipping, err = s.Tools.Shipping(r.Context())
-	}
-	if err != nil {
-		replyPrs(w, nil, err)
-		return
-	}
-	repo, number, _ := strings.Cut(q.Get("before"), "#")
-	var n int
-	if _, err := fmt.Sscan(number, &n); err != nil {
-		fail(w, http.StatusBadRequest, errors.New("before is a pull request, as owner/name#number"))
-		return
-	}
-	last, err := s.Store.GetPull(repo, n)
-	// It may be one just merged, which the page has before it is read again from GitHub.
-	if last = s.settled(last); err == nil && last.Pull.Merged == nil {
-		err = fmt.Errorf("%w: %s is not merged", store.ErrNotFound, q.Get("before"))
-	}
-	if err != nil {
-		replyPrs(w, nil, err)
-		return
-	}
-	var v struct {
-		Merged []prRow `json:"merged"`
-		More   bool    `json:"more,omitempty"`
-	}
-	v.Merged, v.More, err = b.merged(store.MergedAt{At: *last.Pull.Merged, Repo: repo, Number: n}, time.Time{})
-	replyPrs(w, v, err)
-}
-
 func replyPrs(w http.ResponseWriter, v any, err error) {
 	switch {
 	case errors.Is(err, errNoProject):
 		fail(w, http.StatusBadRequest, err)
-	case errors.Is(err, store.ErrNotFound):
-		fail(w, http.StatusNotFound, err)
 	case err != nil:
 		fail(w, http.StatusInternalServerError, err)
 	default:
@@ -237,7 +224,7 @@ func replyPrs(w http.ResponseWriter, v any, err error) {
 	}
 }
 
-// prReads is what the groups of the page are made of.
+// prReads is what the lines of the pull requests are made of.
 type prReads struct {
 	boardReads
 	filter prFilter
@@ -256,10 +243,9 @@ type prReads struct {
 	// are now.
 	justDone     []store.Pull
 	undo, undone map[string]string
-	overlaps     map[string][]int
 	// shipping says how far the merged ones got; nil where no line of theirs is drawn.
 	shipping *mcp.Shipping
-	// counting says only how many go in each group is asked for, so their lines say no more than that takes.
+	// counting says only who each waits for is asked, so their lines say no more than that takes.
 	counting bool
 }
 
@@ -297,7 +283,7 @@ func (s *Server) prReads(ctx context.Context, project string, f prFilter) (*prRe
 }
 
 func (s *Server) prs(ctx context.Context, project string, f prFilter) (prsView, error) {
-	v := prsView{Merged: []prRow{}}
+	v := prsView{Open: []prRow{}, Days: []prDay{}}
 	b, err := s.prReads(ctx, project, f)
 	if err != nil {
 		return v, err
@@ -311,142 +297,201 @@ func (s *Server) prs(ctx context.Context, project string, f prFilter) (prsView, 
 	if v.Repos == nil {
 		v.Repos, v.Authors = []string{}, []string{}
 	}
-	done, err := b.open(&v)
+	v.Today = dateOf(b.now, zoneOf(b.cfg)).Format(time.DateOnly)
+	all, err := s.Store.EveryPull()
 	if err != nil {
 		return v, err
 	}
-	_, yesterday := b.days()
-	since := yesterday
-	if f.on() {
-		since = time.Time{}
+	var ended []store.Pull
+	for _, p := range append(b.left(all), b.justDone...) {
+		if !b.lists(p) {
+			continue
+		}
+		state, n := prClosed, &v.Counts.Closed
+		if p.Pull.Open() {
+			state, n = prOpen, &v.Counts.Open
+		} else if p.Pull.Merged != nil {
+			state, n = prMerged, &v.Counts.Merged
+		}
+		if *n++; state != prOpen && f.wants(state) {
+			ended = append(ended, p)
+		}
 	}
-	rows, more, err := b.merged(store.MergedAt{}, since)
-	if err != nil {
-		return v, err
-	}
-	if len(rows)+len(done) == 0 && !f.on() {
-		if rows, more, err = b.merged(store.MergedAt{}, time.Time{}); err != nil {
+	if f.wants(prOpen) {
+		if v.Open, err = b.open(); err != nil {
 			return v, err
 		}
 	}
-	v.Merged, v.More = append(append([]prRow{}, done...), rows...), more
-	for _, r := range v.Merged {
-		if !moments(r.At).Before(yesterday) {
-			v.Recent++
-		}
-	}
-	if f.closed > 0 {
-		closed, err := s.Store.ClosedPulls()
-		closed = append(b.did(func(p store.Pull) bool { return !p.Pull.Open() && p.Pull.Merged == nil }), b.left(closed)...)
-		if err == nil {
-			err = b.know(closed)
-		}
-		if err != nil {
-			return v, err
-		}
-		v.Closed = []prRow{}
-		for _, p := range closed {
-			if !b.here(p.Repo) || !f.pull(p) {
-				continue
-			}
-			if v.ClosedAll++; len(v.Closed) < f.closed*closedPage {
-				row, _ := b.row(p)
-				row.At = moment(p.Pull.Updated)
-				v.Closed = append(v.Closed, row)
-			}
-		}
-	}
-	return v, nil
+	v.Days, v.More, err = b.ended(ended)
+	return v, err
 }
 
-// open puts the open pull requests, and the tasks that changed code and have none yet, in their groups. It gives those
-// that kamar just merged and has not read again from GitHub.
-func (b *prReads) open(v *prsView) ([]prRow, error) {
-	v.Yours, v.Others, v.Bots, v.Working = []prRow{}, []prRow{}, []prRow{}, []prRow{}
+// lists says whether a pull request passes the filter. One still open in a repository taken out of the configuration waits
+// for nobody, and is not in the list.
+func (b *prReads) lists(p store.Pull) bool {
+	if p.Pull.Open() && !b.has(p.Repo) {
+		return false
+	}
+	return b.here(p.Repo) && b.filter.pull(p)
+}
+
+// open are the lines of the open pull requests.
+func (b *prReads) open() ([]prRow, error) {
 	pulls, err := b.Store.EveryOpenPull()
 	if err != nil {
 		return nil, err
 	}
-	pulls = append(b.left(pulls), b.did(func(p store.Pull) bool { return p.Pull.Open() })...)
-	landed := b.did(func(p store.Pull) bool { return p.Pull.Merged != nil })
-	if !b.counting {
-		b.overlaps = watch.Overlaps(pulls)
-	}
-	tasks, err := b.Store.OnBoard(b.now.Add(time.Hour))
+	pulls = append(b.left(pulls), slices.DeleteFunc(slices.Clone(b.justDone), func(p store.Pull) bool { return !p.Pull.Open() })...)
+	pulls = slices.DeleteFunc(pulls, func(p store.Pull) bool { return !b.lists(p) })
+	slices.SortStableFunc(pulls, func(x, y store.Pull) int { return y.Pull.Created.Compare(x.Pull.Created) })
+	rows, err := b.rows(pulls)
 	if err != nil {
-		return nil, err
-	}
-	for _, t := range tasks {
-		b.byID[t.ID] = t
-	}
-	if err := b.know(append(slices.Clone(pulls), landed...)); err != nil {
 		return nil, err
 	}
 	live, err := b.Store.LiveLines()
 	if err != nil {
 		return nil, err
 	}
-	has := map[string]bool{}
-	var stopped, drafts, waiting []prRow
-	for _, p := range pulls {
-		has[p.TaskID] = true
-		// One still open in a repository taken out of the configuration waits for nobody.
-		if !b.has(p.Repo) || !b.filter.pull(p) {
-			continue
-		}
-		row, t := b.row(p)
-		switch groupOf(row, t) {
-		case groupWorking:
-			if t != nil && goesOn(t.State) {
-				b.goingOn(&row, *t, live)
-				v.Working = append(v.Working, row)
-			} else {
-				waiting = append(waiting, row)
-			}
-		case groupBots:
-			v.Bots = append(v.Bots, row)
-		case groupYours:
-			if row.Stopped != "" {
-				stopped = append(stopped, row)
-			} else {
-				v.Yours = append(v.Yours, row)
-			}
-		case groupOthers:
-			if row.State == "draft" {
-				drafts = append(drafts, row)
-			} else {
-				v.Others = append(v.Others, row)
-			}
+	for i := range rows {
+		if t, ok := b.byID[rows[i].Task]; ok && goesOn(t.State) {
+			b.goingOn(&rows[i], t, live)
 		}
 	}
-	for _, t := range tasks {
-		name := b.Tools.RepoOf(b.ctx, t.Source)
-		if t.State != store.Running || has[t.ID] || !b.has(name) || !b.filter.passes(firstLine(t.Text, 120), name, "") {
-			continue
-		}
-		row := prRow{Task: t.ID, Title: firstLine(t.Text, 120), Repo: name, Project: b.projects[strings.ToLower(name)]}
-		if b.goingOn(&row, t, live); row.Additions+row.Deletions > 0 {
-			v.Working = append(v.Working, row)
-		}
-	}
-	for _, rows := range [][]prRow{v.Yours, stopped, v.Others, drafts, v.Bots, waiting} {
-		newestFirst(rows)
-	}
-	newestFirst(v.Working)
-	v.Yours, v.Others, v.Working = append(v.Yours, stopped...), append(v.Others, drafts...), append(v.Working, waiting...)
-	var done []prRow
-	for _, p := range landed {
-		if b.has(p.Repo) && b.filter.pull(p) {
-			row, _ := b.row(p)
-			done = append(done, row)
-		}
-	}
-	newestFirst(done)
-	return done, nil
+	slices.SortStableFunc(rows, func(x, y prRow) int { return ofRobot(x) - ofRobot(y) })
+	return rows, nil
 }
 
-func newestFirst(rows []prRow) {
-	slices.SortStableFunc(rows, func(x, y prRow) int { return moments(y.At).Compare(moments(x.At)) })
+// ofRobot is 1 for a line that only a robot answers for, and 0 for any other.
+func ofRobot(r prRow) int {
+	if r.Robot && r.Task == "" && r.Reverts == 0 {
+		return 1
+	}
+	return 0
+}
+
+// overAt is when one that is not open merged or, when it did not, closed.
+func overAt(p store.Pull) time.Time {
+	switch {
+	case p.Pull.Merged != nil:
+		return *p.Pull.Merged
+	case p.Pull.Closed != nil:
+		return *p.Pull.Closed
+	}
+	return p.Pull.Updated
+}
+
+// ended are the last days of those that merged or closed, whole, with as many of them as the filter asks for or some more,
+// and whether there are others before.
+func (b *prReads) ended(pulls []store.Pull) (days []prDay, more bool, err error) {
+	loc := zoneOf(b.cfg)
+	dayOf := func(p store.Pull) time.Time { return dateOf(overAt(p), loc) }
+	slices.SortFunc(pulls, func(x, y store.Pull) int {
+		if n := overAt(y).Compare(overAt(x)); n != 0 {
+			return n
+		}
+		if n := strings.Compare(x.Repo, y.Repo); n != 0 {
+			return n
+		}
+		return y.Pull.Number - x.Pull.Number
+	})
+	n := min(len(pulls), b.filter.rows)
+	for n > 0 && n < len(pulls) && dayOf(pulls[n]).Equal(dayOf(pulls[n-1])) {
+		n++
+	}
+	days, more = []prDay{}, n < len(pulls)
+	if n == 0 {
+		return days, more, nil
+	}
+	var refs []store.PullRef
+	for _, p := range pulls[:n] {
+		refs = append(refs, store.PullRef{Repo: p.Repo, Number: p.Pull.Number})
+	}
+	whole, err := b.Store.PullsWhole(refs)
+	if err != nil {
+		return nil, false, err
+	}
+	byKey := map[string]store.Pull{}
+	for _, p := range b.allSettled(whole) {
+		byKey[pullKeyOf(p.Repo, p.Pull.Number)] = p
+	}
+	// One read from GitHub in between stays as it was found.
+	shown := slices.Clone(pulls[:n])
+	for i, p := range shown {
+		if w, ok := byKey[pullKeyOf(p.Repo, p.Pull.Number)]; ok && !w.Pull.Open() {
+			w.Pull.Merged, w.Pull.Closed, w.Pull.Updated = p.Pull.Merged, p.Pull.Closed, p.Pull.Updated
+			shown[i] = w
+		}
+	}
+	rows, err := b.rows(shown)
+	if err != nil {
+		return nil, false, err
+	}
+	texts, err := b.dayTexts(dayOf(shown[n-1]), dayOf(shown[0]).AddDate(0, 0, 1))
+	if err != nil {
+		return nil, false, err
+	}
+	for i, r := range rows {
+		day := dayOf(shown[i]).Format(time.DateOnly)
+		r.At = moment(overAt(shown[i]))
+		for _, w := range texts[day].Works {
+			// The history has it by its task, when it is of one.
+			if w.Key == "pull:"+r.Pull || r.Task != "" && w.Key == "task:"+r.Task {
+				if r.Short = w.Title; w.Says != "" {
+					r.Summary = w.Says
+				}
+			}
+		}
+		if len(days) == 0 || days[len(days)-1].Day != day {
+			days = append(days, prDay{Day: day})
+		}
+		d := &days[len(days)-1]
+		d.Rows = append(d.Rows, r)
+	}
+	return days, more, nil
+}
+
+// rows are the lines of some pull requests whole: what each does, and what its task took.
+func (b *prReads) rows(pulls []store.Pull) ([]prRow, error) {
+	out := make([]prRow, len(pulls))
+	if err := b.know(pulls); err != nil {
+		return nil, err
+	}
+	var tasks []string
+	for _, p := range pulls {
+		if p.TaskID != "" {
+			tasks = append(tasks, p.TaskID)
+		}
+	}
+	costs, err := b.Store.Costs(tasks)
+	if err != nil {
+		return nil, err
+	}
+	says, all := map[int]*saying{}, map[*saying]bool{}
+	for i, p := range pulls {
+		row, counts := b.waits(p)
+		row.Counts = counts
+		if t, ok := b.byID[p.TaskID]; ok {
+			row.Rounds, row.Worked = len(outlineOf(t).Rounds), int64(t.Worked/time.Second)
+			if usd, ok := costs[t.ID]; ok {
+				row.Cost = &usd
+			}
+			if row.Summary == "" && t.Text != "" {
+				says[i] = b.texts.of(t.Text, true)
+			}
+		}
+		if row.Summary == "" && says[i] == nil {
+			says[i] = b.texts.of(openingOf(p.Pull.Body), false)
+		}
+		if s := says[i]; s != nil {
+			all[s] = true
+		}
+		out[i] = row
+	}
+	but := shared(all)
+	for i, s := range says {
+		out[i].Summary = s.gist(!pulls[i].Pull.Open(), but)
+	}
+	return out, nil
 }
 
 // goingOn has a line say where its task is.
@@ -488,10 +533,10 @@ func (b *prReads) know(pulls []store.Pull) error {
 func (b *prReads) row(p store.Pull) (prRow, *store.Task) {
 	key := pullKeyOf(p.Repo, p.Pull.Number)
 	r := prRow{Pull: key, Number: p.Pull.Number, Task: p.TaskID, Title: p.Pull.Title, Repo: p.Repo, Project: b.projects[strings.ToLower(p.Repo)],
-		Author: p.Pull.Author, URL: p.Pull.URL, State: p.Pull.State, HeadSHA: p.Pull.HeadSHA, Overlaps: b.overlaps[key],
+		Author: p.Pull.Author, URL: p.Pull.URL, State: p.Pull.State, HeadSHA: p.Pull.HeadSHA,
 		Mine: b.me != "" && strings.EqualFold(p.Pull.Author, b.me), Robot: isRobot(p.Pull.Author), At: moment(p.Pull.Created)}
 	if !b.counting {
-		r.Risk, r.Summary = briefed(p)
+		r.Risk, r.Summary = b.briefed(p)
 	}
 	for _, f := range p.Files {
 		r.Additions += f.Additions
@@ -616,8 +661,8 @@ func checksOf(t store.Task) *prChecks {
 	return nil
 }
 
-// briefed is what the brief of a pull request says in its line: the highest level of its risks and its first sentence.
-func briefed(p store.Pull) (risk, summary string) {
+// briefed is what the brief of a pull request says in its line: the highest level of its risks and what it does.
+func (b *prReads) briefed(p store.Pull) (risk, summary string) {
 	var br struct {
 		Summary, Error string
 		Risks          []struct{ Level string }
@@ -631,44 +676,7 @@ func briefed(p store.Pull) (risk, summary string) {
 			break
 		}
 	}
-	line := firstLine(br.Summary, 400)
-	for i := range line {
-		if i > 0 && strings.ContainsRune(".!?", rune(line[i-1])) && line[i] == ' ' {
-			return risk, line[:i]
-		}
-	}
-	return risk, line
-}
-
-// merged are the pull requests merged before one, the last first: all of them from since on, or a page of them without
-// it. It says whether there are others before those.
-func (b *prReads) merged(before store.MergedAt, since time.Time) ([]prRow, bool, error) {
-	out := []prRow{}
-	const batch = 200
-	for {
-		pulls, err := b.Store.MergedPulls(before, batch)
-		if err == nil {
-			err = b.know(pulls)
-		}
-		if err != nil {
-			return nil, false, err
-		}
-		for _, p := range pulls {
-			if !b.here(p.Repo) || !b.filter.pull(p) {
-				continue
-			}
-			if since.IsZero() && len(out) == mergedPage || p.Pull.Merged.Before(since) {
-				return out, true, nil
-			}
-			row, _ := b.row(p)
-			out = append(out, row)
-		}
-		if len(pulls) < batch {
-			return out, false, nil
-		}
-		last := pulls[len(pulls)-1]
-		before = store.MergedAt{At: *last.Pull.Merged, Repo: last.Repo, Number: last.Pull.Number}
-	}
+	return risk, b.texts.of(br.Summary, false).gist(true, nil)
 }
 
 // userLogin is the user on GitHub: the one they connected or, without it, who signs kamar's pull requests, unless that
@@ -684,42 +692,41 @@ func (s *Server) userLogin() (string, error) {
 	return signs, nil
 }
 
-// pullsWaiting counts the pull requests that wait for the user, as the page has them: theirs, and those of other people
-// that are ready. goIn are those that go in on their own, by pullKeyOf.
-func (s *Server) pullsWaiting(ctx context.Context) (n int, goIn map[string]bool, err error) {
+// goInAlone are the open pull requests that go in on their own, by pullKeyOf.
+func (s *Server) goInAlone(ctx context.Context) (map[string]bool, error) {
 	if s.Config == nil || s.Tools == nil {
-		return 0, nil, nil
+		return nil, nil
 	}
 	b, err := s.prReads(ctx, "", prFilter{})
 	if err != nil {
-		return 0, nil, err
+		return nil, err
 	}
 	b.counting = true
-	var v prsView
-	if _, err := b.open(&v); err != nil {
-		return 0, nil, err
+	pulls, err := b.Store.EveryOpenPull()
+	if err != nil {
+		return nil, err
 	}
-	goIn = map[string]bool{}
-	for _, r := range v.Working {
-		goIn[r.Pull] = r.Auto != ""
+	pulls = append(b.left(pulls), b.justDone...)
+	if err := b.know(pulls); err != nil {
+		return nil, err
 	}
-	n = len(v.Yours)
-	for _, r := range v.Others {
-		if r.State != "draft" {
-			n++
+	alone := map[string]bool{}
+	for _, p := range pulls {
+		if row, _ := b.row(p); p.Pull.Open() && b.has(p.Repo) && row.Auto != "" {
+			alone[row.Pull] = true
 		}
 	}
-	return n, goIn, nil
+	return alone, nil
 }
 
-// waits is what the line of an open pull request says, and whether it is one of those pullsWaiting has, but for going in
-// on its own.
+// waits is what the line of a pull request says, and whether it is one that waits for the user, but for going in on its own:
+// one of theirs, or one of someone else that is ready.
 func (b *prReads) waits(p store.Pull) (prRow, bool) {
 	row, t := b.row(p)
 	still := row
 	still.Auto = ""
 	g := groupOf(still, t)
-	return row, g == groupYours || g == groupOthers && row.State != "draft"
+	return row, p.Pull.Open() && (g == groupYours || g == groupOthers && row.State != "draft")
 }
 
 // settledFor is how long what the user, or kamar as they asked, did on a pull request stands before kamar reads it again from GitHub.
@@ -805,11 +812,7 @@ func (s *Server) justDone() ([]store.Pull, error) {
 	return out, nil
 }
 
-// did are those of justDone that are so, and left the pull requests that are not in it.
-func (b *prReads) did(so func(store.Pull) bool) []store.Pull {
-	return slices.DeleteFunc(slices.Clone(b.justDone), func(p store.Pull) bool { return !so(p) })
-}
-
+// left are the pull requests that are not in justDone.
 func (b *prReads) left(pulls []store.Pull) []store.Pull {
 	return slices.DeleteFunc(pulls, func(p store.Pull) bool {
 		return slices.ContainsFunc(b.justDone, func(d store.Pull) bool { return d.Repo == p.Repo && d.Pull.Number == p.Pull.Number })

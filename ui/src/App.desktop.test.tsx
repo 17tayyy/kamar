@@ -2,10 +2,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { endTimers } from "./app/endTimers";
 
 // The page inside the desktop app, which reaches it by the hooks it leaves in window.kamar and hears what it posts.
-const frame = { projects: [], waiting: 0, pulls: 0, computers: [], accounts: [], paused: true };
+const frame = { projects: [], waiting: 0, computers: [], accounts: [], paused: true };
 const status = { running: [], waiting_for_user: [], ended_last_day: [], repos: [], queue_paused_since: "2026-01-01T00:00:00Z" };
 const board = { ideas: [], issues: [], working: [], waiting: [], ended: [], ended_yesterday: 0, github: { state: "ok" }, linear: { state: "none" } };
-const prs = { yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] };
 const proposal = { id: "7", state: "pending", why: "Issues", items: [{ kind: "issue", title: "Trim the logs" }], created: "2026-01-01T00:00:00Z" };
 const query = "app=Kamar+desktop&v=dev";
 
@@ -72,7 +71,6 @@ beforeEach(() => {
     "/frame": frame,
     "/status": status,
     "/board": board,
-    "/prs": prs,
     "/history": { days: [] },
     "/proposals/7": proposal,
   };
@@ -97,7 +95,7 @@ afterEach(async () => {
 
 const settle = (ms = 0) => act(() => new Promise<void>((done) => setTimeout(done, ms)));
 
-async function open(at = "/pulls?" + query) {
+async function open(at = "/tasks?" + query) {
   await shut();
   history.replaceState(null, "", at);
   vi.resetModules();

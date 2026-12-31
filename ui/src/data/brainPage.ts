@@ -358,19 +358,15 @@ export const changeAsks = (seq: number) => "/brain/change/" + seq;
 export const changeOf = (address: string) => Number(queryOf(address).get("change")) || undefined;
 
 // The pages something opens beside.
-const besides = ["/", "/board", "/pulls", "/tasks", "/schedules", "/settings/performance", brainHome];
+const besides = ["/", "/board", "/tasks", "/schedules", "/settings/performance", brainHome];
 
 const fromsOf = (all: URLSearchParams) => all.getAll("of");
 
-// placed is an address with a work open and, behind it, what closing goes back to. While something is over the work the
-// user was reviewing, review has its id in place of 1, so that going back to it goes on with the review.
+// placed is an address with a work open and, behind it, what closing goes back to.
 function placed(address: string, id: string, behind: string[]): string {
   const all = queryOf(address);
-  const reviewed = all.get("review") === "1" ? all.get("work") : all.get("review");
   for (const k of ["of", "review", "tab", "change"]) all.delete(k);
   all.set("work", id);
-  if (reviewed === id) all.set("review", "1");
-  else if (reviewed && behind.includes(reviewed)) all.set("review", reviewed);
   for (const f of behind) all.append("of", f);
   return address.split("?")[0] + "?" + written(all);
 }

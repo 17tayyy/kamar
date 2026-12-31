@@ -14,9 +14,8 @@ export interface FrameProject {
 // What the frame of the new app draws, as GET /frame answers it.
 export interface FrameData {
   projects: FrameProject[];
-  // waiting is how many works wait for the user, and pulls how many of them with a pull request.
+  // waiting is how many works wait for the user.
   waiting: number;
-  pulls: number;
   // stopped is how many guards kamar stopped, of any project.
   stopped?: number;
   computers: FrameComputer[];

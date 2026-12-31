@@ -2,6 +2,7 @@ import { ArrowLeft, CalendarDays, ListFilter, SearchIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import type { FrameData } from "~/data/frame";
 import { dayOf, filterOf, historyAddress, type History } from "~/data/history";
+import { isPrsNarrowed, prsOf } from "~/data/prs";
 import { t } from "~/i18n";
 import { projectKey, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
@@ -12,8 +13,10 @@ import { useSeen } from "./historyAway";
 import { AwayPage, DayArrows, DayPage } from "./HistoryDay";
 import { HistoryDays } from "./HistoryDays";
 import { FoundPage, go, Nothing } from "./HistoryFound";
+import { goPulls, PullsPage } from "./HistoryPulls";
 import { awayDay, dayIn, dayName, isNarrowed, Marked, pressRow, showFilter, showMonth, todayOf, useHold, useLook, useMarked, useView } from "./historyView";
 import { focus, iconButton, touchButton } from "./look";
+import { showFiltering, useFiltering } from "./prsView";
 
 // press notes which row was pressed, as another may open the same.
 function press(e: MouseEvent) {
@@ -31,23 +34,24 @@ export function HistoryPage({ data, frame }: { data: History; frame: FrameData }
   const work = useQuery("work");
   const look = useLook(data, address, project);
   const { filtering } = useView();
-  // Who comes for one thing, such as from a notification, has not been at the history until they leave it.
+  // Who comes for one thing, such as from a notification, has not been at the history until they leave it, nor who looks for
+  // a pull request.
   const [came] = useState(work);
-  useSeen(!work || work !== came);
+  useSeen(!look.pulls && (!work || work !== came));
   const marked = useMarked(look, data, work);
   const today = todayOf(data);
   const page = useRef<HTMLDivElement>(null);
-  const shown = look.is + (look.is === "day" ? look.day : "") + (look.is === "found" || look.is === "waits" ? JSON.stringify(filterOf(address)) : "");
-  const scrolled = useHold(page, look.is === "found" ? look.found.days : (data.releases ?? look.bands), shown);
+  const shown = look.is + (look.is === "day" ? look.day : "") + JSON.stringify(look.pulls?.filter ?? (look.is === "found" || look.is === "waits" ? filterOf(address) : ""));
+  const scrolled = useHold(page, look.pulls ? look.pulls.data : look.is === "found" ? look.found.days : (data.releases ?? look.bands), shown);
   // Another day, or another filter, is seen from its top.
   useLayoutEffect(() => {
     page.current?.scrollTo?.({ top: 0 });
   }, [shown]);
 
   const narrowed = isNarrowed(address);
-  if (!narrowed && !project && !data.days.length && !data.next && !look.waits.length && !data.recent?.some((d) => d.things))
+  if (!narrowed && !project && !data.pulls && !look.pulls && !data.days.length && !data.next && !look.waits.length && !data.recent?.some((d) => d.things))
     return <Nothing hint={t("history.emptyHint")}>{t("history.empty")}</Nothing>;
-  const listed = phone && !narrowed && !filtering && !dayOf(address);
+  const listed = phone && !narrowed && !filtering && !dayOf(address) && !look.pulls;
   const days = <HistoryDays className={cn(!!work && !phone && "@max-[760px]/page:hidden")} data={data} look={look} project={project} today={today} />;
   if (listed)
     return (
@@ -68,7 +72,9 @@ export function HistoryPage({ data, frame }: { data: History; frame: FrameData }
         ref={page}
       >
         <Marked value={marked}>
-          {look.is === "found" || look.is === "waits" || (phone && filtering) ? (
+          {look.pulls ? (
+            <PullsPage frame={frame} project={project} pulls={look.pulls} />
+          ) : look.is === "found" || look.is === "waits" || (phone && filtering) ? (
             <FoundPage {...props} frame={frame} />
           ) : look.is === "new" ? (
             <AwayPage look={look} />
@@ -108,6 +114,7 @@ export function HistoryTop() {
   const address = useAddress();
   const filter = filterOf(address);
   const narrowed = isNarrowed(address);
+  const pulls = prsOf(address);
   if (phone)
     return (
       <>
@@ -132,43 +139,58 @@ export function HistoryTop() {
           <SearchIcon className="size-3.75 shrink-0" />
           <Words
             className="w-full min-w-0 bg-transparent text-app-fg text-app-md outline-none placeholder:text-app-mut"
-            go={(q) => (q || filter.filter || filter.repo ? go({ ...filter, q }) : off())}
-            label={t("history.words")}
-            q={filter.q}
+            go={(q) => (pulls ? goPulls({ ...pulls, q }) : q || filter.filter || filter.repo ? go({ ...filter, q }) : off())}
+            key={pulls ? "pulls" : "history"}
+            label={t(pulls ? "prs.words" : "history.words")}
+            q={(pulls ?? filter).q}
           />
         </label>
-        <button
-          aria-label={t(narrowed ? "prs.unfilter" : "prs.filter")}
-          aria-pressed={narrowed}
-          className={cn(iconButton, focus, "aria-pressed:bg-app-sel aria-pressed:text-app-fg")}
-          data-filter-button=""
-          onClick={() => (narrowed ? off() : go({ filter: "all" }))}
-          title={t(narrowed ? "prs.unfilter" : "prs.filter")}
-          type="button"
-        >
-          <ListFilter />
-        </button>
+        {/* All the pull requests have their filters in sight. */}
+        {!pulls && (
+          <button
+            aria-label={t(narrowed ? "prs.unfilter" : "prs.filter")}
+            aria-pressed={narrowed}
+            className={cn(iconButton, focus, "aria-pressed:bg-app-sel aria-pressed:text-app-fg")}
+            data-filter-button=""
+            onClick={() => (narrowed ? off() : go({ filter: "all" }))}
+            title={t(narrowed ? "prs.unfilter" : "prs.filter")}
+            type="button"
+          >
+            <ListFilter />
+          </button>
+        )}
         <MonthButton className={iconButton} />
       </div>
     </>
   );
 }
 
-// HistoryHead is the header of a phone in a day, which is a page of its own: the way back to the days, and to those beside.
+// HistoryHead is the header of a phone in a day, or in all the pull requests, which are pages of their own: the way back to
+// the days, and to those beside or to how to look for one.
 export function HistoryHead({ data, address }: { data: History; address: string }) {
   const project = useStored(projectKey);
   const day = dayIn(data, address);
   const today = todayOf(data);
+  const pulls = prsOf(address);
+  const filtering = useFiltering();
+  const narrowed = !!pulls && isPrsNarrowed(pulls);
   return (
     <header className="flex h-app-top shrink-0 items-center gap-0.5 ps-1 pe-1" data-day-head="">
       <a aria-label={t("history.back")} className={cn(touchButton, focus)} {...link("/tasks")}>
         <ArrowLeft />
       </a>
-      <h1 className="min-w-0 truncate font-semibold text-app-xl">{dayOf(address) === awayDay ? t("history.away") : dayName(day || today, today)}</h1>
-      {day && <DayArrows className="ms-auto" data={data} day={day} project={project} />}
+      <h1 className="min-w-0 truncate font-semibold text-app-xl">{pulls ? t("prs.all") : dayOf(address) === awayDay ? t("history.away") : dayName(day || today, today)}</h1>
+      {pulls ? (
+        <span className="ms-auto flex items-center">
+          <FilterTop clear={() => goPulls({ state: pulls.state })} on={narrowed} open={filtering} show={showFiltering} />
+        </span>
+      ) : (
+        day && <DayArrows className="ms-auto" data={data} day={day} project={project} />
+      )}
     </header>
   );
 }
 
-// ofDay says whether an address of the history is that of a day, or of what is new, and not of the days.
-export const ofDay = (address: string) => !!dayOf(address) && !isNarrowed(address);
+// isApart says whether an address of the history is that of a day, of what is new or of all the pull requests, and not of
+// the days.
+export const isApart = (address: string) => !!prsOf(address) || (!!dayOf(address) && !isNarrowed(address));

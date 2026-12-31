@@ -239,7 +239,7 @@ function FolderRows({ folder: f }: { folder: Folder }) {
       {f.notes.slice(0, n).map((x) => (
         <Item inside key={x.path} note={x} />
       ))}
-      {f.notes.length > n && <Older asks={false} bringing="" load={() => setN(n + inFolder)} n={n} />}
+      {f.notes.length > n && <Older bringing="" load={() => setN(n + inFolder)} n={n} />}
     </>
   );
 }
@@ -558,7 +558,7 @@ export function BrainPage({ data }: { data: BrainData | BrainVault }) {
                 {listed.past ? (
                   <Past days={listed.past} names={names} today={page.today}>
                     {!listed.past.length && !listed.more && <Nothing>{t("knows.past.none")}</Nothing>}
-                    {listed.more && <Older asks={false} bringing={listed.bringing} load={() => loadMore(page, address, project)} n={listed.past.flatMap((d) => d.rows).length} />}
+                    {listed.more && <Older bringing={listed.bringing} load={() => loadMore(page, address, project)} n={listed.past.flatMap((d) => d.rows).length} />}
                   </Past>
                 ) : (
                   <>
@@ -572,7 +572,7 @@ export function BrainPage({ data }: { data: BrainData | BrainVault }) {
                       )
                     )}
                     {!page.by && !found?.length && !listed.more && <Nothing>{t("knows.none")}</Nothing>}
-                    {listed.more && <Older asks={false} bringing={listed.bringing} load={() => loadMore(page, address, project)} n={found?.length ?? 0} />}
+                    {listed.more && <Older bringing={listed.bringing} load={() => loadMore(page, address, project)} n={found?.length ?? 0} />}
                     {!!archived?.notes && !listed.more && (
                       <section data-archived="">
                         <button
@@ -591,7 +591,7 @@ export function BrainPage({ data }: { data: BrainData | BrainVault }) {
                         {archived.unfolded && (
                           <>
                             <Rows rows={archived.rows} />
-                            {archived.more && <Older asks={false} bringing={archived.bringing} load={() => loadMore(page, address, project, true)} n={archived.rows.length} />}
+                            {archived.more && <Older bringing={archived.bringing} load={() => loadMore(page, address, project, true)} n={archived.rows.length} />}
                           </>
                         )}
                       </section>

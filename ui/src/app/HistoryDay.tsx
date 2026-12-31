@@ -14,12 +14,12 @@ import { gistOf, Lines, titleOf as askedBy } from "./BoardBits";
 import { CardFacts, CardTop, cover, keyOf, workTitle } from "./BoardCard";
 import { awaySays } from "./historyAway";
 import { plainText, shotsOf, sumOf } from "./historyBands";
-import { awayDay, dateName, isAside, Marked, openAt, standingOfKind, unfold, useListed, useView, waitKey, waitsShut, type Look } from "./historyView";
+import { awayDay, dateName, isAside, Marked, openAt, unfold, useListed, useView, waitKey, waitsShut, type Look } from "./historyView";
 import { Bands, Heading, titleOf } from "./HistoryRows";
 import { moreOf } from "./inboxView";
 import { focus, iconButton, plainButton, reviewLink, rise } from "./look";
 import { Mark } from "./ProjectMark";
-import { StateIcon } from "./StateIcon";
+import { StateIcon, standingOfKind } from "./StateIcon";
 
 // A day of the history: what it was about, what it adds up to, its captures and all that ended in it. What ended while the
 // user was away goes the same way, with what waits for them first.
@@ -184,7 +184,7 @@ function Told({ of: d }: { of: HistoryDay }) {
   );
 }
 
-const None = ({ says }: { says: string }) => (
+export const None = ({ says }: { says: string }) => (
   <p className="px-3 py-3 text-app-mut phone:px-2" data-none="" role="status">
     {says}
   </p>
@@ -214,7 +214,17 @@ export function DayArrows({ data, project, day, className }: { data: History; pr
   );
 }
 
-const Top = ({ title, beside, end, children }: { title: string; beside?: string; end?: ReactNode; children?: ReactNode }) => (
+// Failed is why what was asked for did not come, and how to ask again.
+export const Failed = ({ why, retry }: { why: string; retry: () => void }) => (
+  <div className="flex flex-wrap items-center gap-3 px-3 py-4 text-app-mut phone:px-2" role="alert">
+    <span className="wrap-anywhere">{why}</span>
+    <button className={cn(plainButton, focus)} onClick={retry} type="button">
+      {t("gate.retry")}
+    </button>
+  </div>
+);
+
+export const Top = ({ title, beside, end, children }: { title: string; beside?: string; end?: ReactNode; children?: ReactNode }) => (
   <header className="px-3 pt-6 phone:px-2 phone:pt-3.5">
     <h2 className="flex items-center gap-2.5 font-semibold text-app-xl phone:flex-wrap">
       {title}
@@ -251,14 +261,9 @@ export function DayPage({ data, project, look, today, phone }: Props) {
           {!whole.rows.length && <None says={t("history.noneDay")} />}
         </>
       ) : failed ? (
-        <div className="flex flex-wrap items-center gap-3 px-3 py-4 text-app-mut phone:px-2" role="alert">
-          <span className="wrap-anywhere">{failed.why}</span>
-          <button className={cn(plainButton, focus)} onClick={failed.retry} type="button">
-            {t("gate.retry")}
-          </button>
-        </div>
+        <Failed {...failed} />
       ) : (
-        <None says={t("prs.loading")} />
+        <None says={t("frame.loading")} />
       )}
     </section>
   );

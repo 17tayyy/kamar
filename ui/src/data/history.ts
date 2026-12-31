@@ -8,6 +8,8 @@ export interface History {
   // how much is left to do once deployed where nothing waits for a release. The days before others come without them.
   recent?: HistoryHead[];
   counts?: Record<Exclude<Kind, "merged" | "done">, number> & { after_deploy?: number };
+  // pulls is how many pull requests kamar keeps, of any day and those open.
+  pulls?: number;
   days: HistoryDay[];
   next?: string;
   releases?: HistoryRelease[];
@@ -132,6 +134,8 @@ const queryOf = (address: string) => new URLSearchParams(address.split("?")[1] ?
 
 export function filterOf(address: string): Filter {
   const all = queryOf(address);
+  // All the pull requests have a filter of their own.
+  if (all.has("pulls")) return {};
   const [name, q, repo] = [all.get("filter") as Name, all.get("q"), all.get("repo")];
   return { ...((filters.includes(name) || all.get("filter") === "all") && { filter: name }), ...(q && { q }), ...(repo && { repo }) };
 }

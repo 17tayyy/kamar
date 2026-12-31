@@ -16,12 +16,12 @@ vi.mock("./components/work/TaskSession", () => ({
 
 const answers: Record<string, unknown> = {
   "/me": {},
-  "/frame": { projects: [], waiting: 0, pulls: 0, computers: [], accounts: [] },
+  "/frame": { projects: [], waiting: 0, computers: [], accounts: [] },
   "/board": { ideas: [], issues: [], working: [], waiting: [], ended: [], ended_yesterday: 0, github: { state: "ok" }, linear: { state: "none" } },
   "/work/a1": {
     task: { id: "a1", state: "running", task: "A job", asked: "A job", repo: "acme/shop", source: "", created: "2026-01-01T00:00:00Z", started: "2026-01-01T00:00:00Z" },
   },
-  "/prs": { yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] },
+  "/history": { days: [] },
 };
 
 test("a part whose file does not load says so and offers to load the app again, and the rest of the app stays", async () => {
@@ -50,7 +50,7 @@ test("a part whose file does not load says so and offers to load the app again, 
   expect(reload).toHaveBeenCalledTimes(1);
 
   // Another page draws again.
-  await act(async () => navigate("/pulls"));
+  await act(async () => navigate("/tasks"));
   expect(box.textContent).not.toContain(t("broken.title"));
   await act(async () => root.unmount());
 });

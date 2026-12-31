@@ -1,7 +1,7 @@
 # The history
 
 The page at `/tasks`, a diary: the days at the left, and beside them one of them whole, what ended while the user was away,
-or what they look for. It is drawn from one answer, `GET /api/history`, which has the last two weeks in `recent`, the last seven
+[all the pull requests](./pulls.md), or what they look for. It is drawn from one answer, `GET /api/history`, which has the last two weeks in `recent`, the last seven
 days with something in `days` and what waits for the user. A day it does not have comes from `GET /api/history?day=…`, the days
 before in the list from `GET /api/history/calendar?from=…&to=…`, as those of the month, and what a filter finds from
 `GET /api/history?filter=…&before=…` on going down. «To release» asks with `filter=to_release&by=repo` and is by repository.
@@ -51,9 +51,9 @@ tasks `first_pass` and `minors`, of yesterday, and `failed` and `needs_human`, o
 open, so it is on the board. There is no page: publish one as a task, with
 `$V mcp page publish_page '{"title":"…","task":"<minors>","files":[{"path":"index.html","text":"…"}]}'`, whose answer has its id.
 
-- The handles: `[data-history]`; `[data-look=day|new|found|waits]`, what is beside the days, with its `data-day` when it is a day;
+- The handles: `[data-history]`; `[data-look=day|new|found|waits|pulls]`, what is beside the days, with its `data-day` when it is a day;
   `[data-listed=<day>]`, a day of the list as `2026-01-31`, with `[aria-current]` on the one open; `[data-place=new|to_release]`,
-  over them; `[data-month-button]`, `[data-month=<month>]` and `[data-day-cell=<day>]`; in a day, `[data-told]`, what it was about,
+  and `[data-place=pulls]`, over them; `[data-month-button]`, `[data-month=<month>]` and `[data-day-cell=<day>]`; in a day, `[data-told]`, what it was about,
   `[data-text-failed]`, `[data-deed=day-text]`, `[data-stat=<what>]`, `[data-shot=<row>]`, `[data-band=<topic or project>]` and `[data-fold]`; in a row,
   `[data-gist]`, `[data-why]`, `[data-facts]` and `[data-verdict]`; `[data-waits]`, what waits for the user;
   `[data-history-filter=all|production|to_release|failed|report|cancelled]`; `[data-choose=<day>]`, the heading of a day among

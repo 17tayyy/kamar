@@ -41,7 +41,7 @@ func TestTheAddressOfGitHubChangesInSettingsWhileNotConnected(t *testing.T) {
 	if got := config.GitHubNow().API; got != "https://github.example.com/api/v3" {
 		t.Errorf("kamar asks %s from then on", got)
 	}
-	if got := pullPath("https://github.example.com/acme/api/pull/7"); got != "/pulls/acme/api/7" {
+	if got := pullPath("https://github.example.com/acme/api/pull/7"); got != "/tasks?pulls=all&work=acme/api/7" {
 		t.Errorf("a pull request there opens at %q", got)
 	}
 	if got := pullPath("https://github.com/acme/api/pull/7"); got != "" {

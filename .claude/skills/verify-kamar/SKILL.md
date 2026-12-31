@@ -134,8 +134,8 @@ Steps run in order and stop at the first that fails, which leaves `<journey>-fai
 | `sleep=<ms>` | waits; only before a screenshot of something animated |
 
 Selectors are Playwright's: CSS, `text=…`, `role=button[name="Start"]`. Use the stable handles: routes (`/`, the inbox, `/board`,
-`/tasks`, `/tasks/<id>`, `/tasks/<id>?tab=proofs|rounds|changes|session`, `/pulls`,
-`/pulls/<owner>/<name>/<n>`, `/schedules`, `/guards`, `/pages/<id>`, `/brain`, `/settings/performance`, `/?settings=<section>`),
+`/tasks`, `/tasks/<id>`, `/tasks/<id>?tab=proofs|rounds|changes|session`, `/tasks?pulls=all`,
+`/tasks?pulls=all&work=<owner>/<name>/<n>`, `/schedules`, `/guards`, `/pages/<id>`, `/brain`, `/settings/performance`, `/?settings=<section>`),
 `h1`, `main`, roles with their names, visible text and the `data-*` attributes each file of [features/](features/README.md)
 says, such as `[data-work="<id>"]` for a work and `[data-work-tab=proofs]` for its tab.
 The classes are Tailwind's and say nothing. Assert text in English: the interface follows the browser's language.

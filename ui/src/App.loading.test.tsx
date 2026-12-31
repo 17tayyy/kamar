@@ -9,7 +9,7 @@ import { navigate } from "./router";
 // Apart from the other tests of the app without kamar, as what the app was answered stays for the whole file.
 test("without kamar, no page nor what opens beside it goes on loading for ever", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  keep("/frame", { projects: [], waiting: 0, pulls: 0, computers: [], accounts: [] });
+  keep("/frame", { projects: [], waiting: 0, computers: [], accounts: [] });
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal("fetch", async () => new Response("", { status: 502, statusText: "" }));
   const works = ["/pulls?work=a1", "/tasks?work=release:acme/shop@v1", "/tasks?work=event:1", "/schedules?work=schedule:s1", "/tasks/a1"];

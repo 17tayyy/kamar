@@ -12,14 +12,13 @@ import { usePhone } from "~/work/phone";
 import { Agents } from "./Agents";
 import { Rounds } from "./BoardBits";
 import { BoardMenu } from "./BoardMenu";
-import { standingOfKind } from "./historyView";
 import { box, draws, focus, glide, grows, heading, iconButton } from "./look";
 import { ProjectCosts, Steps, Tile } from "./PerformanceCards";
 import { actionsOfTop, askedWeek, goTo, pickRepo, step, useSlowGone } from "./performanceView";
 import { dateOf, shareText, short, weekName } from "./performanceWords";
 import { Mark, ProjectMark } from "./ProjectMark";
 import { Slow } from "./Slow";
-import { StateIcon } from "./StateIcon";
+import { StateIcon, standingOfKind } from "./StateIcon";
 
 const cell = "border-app-line border-b px-3.5 py-2.25 text-end group-last:border-b-0 phone:px-3 phone:py-0 @max-[480px]:px-2";
 // With as little room as a phone has, the same two columns leave the table.

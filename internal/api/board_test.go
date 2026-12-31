@@ -587,14 +587,14 @@ func TestAWorkThatWaitsForTwoThingsIsOneCardAndCountsOnce(t *testing.T) {
 			t.Errorf("the pull request %s with a decision = %+v", name, c)
 		}
 	}
-	// On the page of the pull requests, the one whose task asks something is with those kamar goes on with.
-	if f := k.frame(); f.Waiting != 3 || f.Pulls != 2 {
-		t.Errorf("the frame counts %d, with %d pull requests", f.Waiting, f.Pulls)
+	// In the list of the pull requests, the one whose task asks something is with those kamar goes on with.
+	if n, rows := k.frame().Waiting, k.prs("").waiting(); n != 3 || len(rows) != 2 {
+		t.Errorf("the frame counts %d, with the pull requests %v", n, numbers(rows))
 	}
 	// One that goes in on its own still waits while it has something to decide.
 	k.flag(watch.AutoMerge("acme/api", 9), "squash")
-	if f := k.frame(); f.Waiting != 3 || f.Pulls != 1 {
-		t.Errorf("with one that goes in on its own, the frame counts %d, with %d pull requests", f.Waiting, f.Pulls)
+	if n, rows := k.frame().Waiting, k.prs("").waiting(); n != 3 || len(rows) != 1 {
+		t.Errorf("with one that goes in on its own, the frame counts %d, with the pull requests %v", n, numbers(rows))
 	}
 }
 
@@ -630,9 +630,9 @@ func TestAPullRequestWaitsForTheUserOnlyOnceItsTaskEnds(t *testing.T) {
 		if _, err := k.s.Store.DB().Exec(`UPDATE tasks SET `+c.set+` WHERE id = ?`, id); err != nil {
 			t.Fatal(err)
 		}
-		want, group := []string{}, prsView.working
+		want, group := []string{}, prsView.others
 		if c.waits {
-			want, group = []string{"pull:acme/api#7"}, prsView.yours
+			want, group = []string{"pull:acme/api#7"}, prsView.waiting
 		}
 		v := k.board("")
 		got := []string{}
@@ -649,13 +649,10 @@ func TestAPullRequestWaitsForTheUserOnlyOnceItsTaskEnds(t *testing.T) {
 			t.Errorf("%s: under way there is %q, want %q", c.name, under, c.under)
 		}
 		if rows := group(k.prs("")); !slices.Equal(numbers(rows), []int{7}) {
-			t.Errorf("%s: its page has %v where it should be", c.name, numbers(rows))
+			t.Errorf("%s: the list of the pull requests has %v where it should be", c.name, numbers(rows))
 		}
 	}
 }
-
-func (v prsView) working() []prRow { return v.Working }
-func (v prsView) yours() []prRow   { return v.Yours }
 
 // What a pull request whose task goes on has to decide can be told to its agent already: it is a question, and says nothing
 // of reviewing it.

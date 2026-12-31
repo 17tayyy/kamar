@@ -24,6 +24,9 @@ export const Nothing = ({ children, hint }: { children: string; hint?: string })
   </div>
 );
 
+// count writes a number as those of a list go: 704, or 1.204.
+export const count = new Intl.NumberFormat(locale, { useGrouping: "always" });
+
 export const reposOf = (frame: FrameData, project: string) => frame.projects.filter((p) => !project || p.name === project).flatMap((p) => p.repos);
 
 // go changes the filter and keeps the day the page had, for it to be there once the filter is off.
@@ -31,39 +34,63 @@ export function go(filter: Filter) {
   navigate(historyAddress(filter, { day: query("day"), work: query("work"), on: query("on") }), true);
 }
 
-function Filters({ counts, className }: { counts: History["counts"]; className?: string }) {
-  const filter = filterOf(useAddress());
-  // What waits for a release has what is left to do once deployed too, and says so when that is all there is.
-  const numberOf = (f: (typeof filters)[number]) => (f === "to_release" && leftOnly(counts)) || (counts?.[f] ?? 0);
-  const shown = filters.filter((f) => numberOf(f) > 0 || filter.filter === f);
+interface PillsProps<T extends string> {
+  label: string;
+  of: { is: T; name: string; n?: number }[];
+  on: T;
+  go: (is: T) => void;
+  className?: string;
+}
+
+// Pills are the kinds a list can be narrowed to, one of them pressed.
+export function Pills<T extends string>({ label, of, on, go, className }: PillsProps<T>) {
   const room = useRef<HTMLDivElement>(null);
   // The one pressed is in sight where not all fit.
   useLayoutEffect(() => {
-    const on = room.current?.querySelector("[aria-pressed=true]");
-    if (!on) return;
-    const [all, its] = [room.current!.getBoundingClientRect(), on.getBoundingClientRect()];
+    const pressed = room.current?.querySelector("[aria-pressed=true]");
+    if (!pressed) return;
+    const [all, its] = [room.current!.getBoundingClientRect(), pressed.getBoundingClientRect()];
     if (its.left < all.left || its.right > all.right - 24) room.current!.scrollLeft += its.left - all.left - (all.width - its.width) / 2;
-  }, [filter.filter]);
+  }, [on]);
   return (
     <div className={cn("overflow-x-auto [mask-image:linear-gradient(to_right,#000_calc(100%-20px),transparent)] [scrollbar-width:none]", className)} ref={room}>
-      <div aria-label={t("history.filters")} className="flex w-max gap-0.5 pe-5" role="group">
-        {(["all", ...shown] as const).map((f) => (
+      <div aria-label={label} className="flex w-max gap-0.5 pe-5" role="group">
+        {of.map(({ is, name, n }) => (
           <button
-            aria-pressed={(filter.filter ?? "all") === f}
+            aria-pressed={on === is}
             className={cn("group flex h-7 cursor-pointer items-center rounded-app-row phone:h-app-touch", focus, "focus-visible:-outline-offset-2")}
-            data-history-filter={f}
-            key={f}
-            onClick={() => go({ ...filter, filter: f })}
+            data-history-filter={is}
+            key={is}
+            onClick={() => go(is)}
             type="button"
           >
             <span className="flex h-7 items-center gap-1.5 whitespace-nowrap rounded-app-row px-2.5 text-app-md text-app-mut group-hover:bg-app-hov group-hover:text-app-fg group-aria-pressed:bg-app-sel group-aria-pressed:font-medium group-aria-pressed:text-app-fg phone:h-9 phone:px-3">
-              {f === "to_release" ? toReleaseName(counts) : t(f === "all" ? "history.all" : `history.filter.${f}`)}
-              {f !== "all" && <span className="font-normal text-app-mut text-app-sm tabular-nums">{numberOf(f)}</span>}
+              {name}
+              {n !== undefined && <span className="font-normal text-app-mut text-app-sm tabular-nums">{count.format(n)}</span>}
             </span>
           </button>
         ))}
       </div>
     </div>
+  );
+}
+
+function Filters({ counts, className }: { counts: History["counts"]; className?: string }) {
+  const filter = filterOf(useAddress());
+  // What waits for a release has what is left to do once deployed too, and says so when that is all there is.
+  const numberOf = (f: (typeof filters)[number]) => (f === "to_release" && leftOnly(counts)) || (counts?.[f] ?? 0);
+  const shown = filters.filter((f) => numberOf(f) > 0 || filter.filter === f);
+  return (
+    <Pills
+      className={className}
+      go={(f) => go({ ...filter, filter: f })}
+      label={t("history.filters")}
+      of={[
+        { is: "all" as const, name: t("history.all") },
+        ...shown.map((f) => ({ is: f, name: f === "to_release" ? toReleaseName(counts) : t(`history.filter.${f}`), n: numberOf(f) })),
+      ]}
+      on={filter.filter ?? "all"}
+    />
   );
 }
 
@@ -175,6 +202,10 @@ interface Props {
   today: string;
 }
 
+// quietPick is a choice beside the pills, which shows once something is chosen.
+export const quietPick =
+  "h-app-row max-w-55 min-w-0 cursor-pointer field-sizing-content rounded-app-row px-2 text-app-md text-app-mut hover:bg-app-hov hover:text-app-fg data-on:bg-app-sel data-on:text-app-fg";
+
 export function FoundPage({ data, frame, project, look, today }: Props) {
   const address = useAddress();
   const phone = usePhone();
@@ -185,11 +216,7 @@ export function FoundPage({ data, frame, project, look, today }: Props) {
   const pick = (repos.length > 1 || filter.repo) && (
     <Pick
       all={t("prs.allRepos")}
-      className={
-        phone
-          ? undefined
-          : "h-app-row max-w-55 min-w-0 cursor-pointer field-sizing-content rounded-app-row px-2 text-app-md text-app-mut hover:bg-app-hov hover:text-app-fg data-on:bg-app-sel data-on:text-app-fg"
-      }
+      className={phone ? undefined : quietPick}
       go={(repo) => go({ ...filter, filter: filter.filter ?? "all", repo })}
       label={t("prs.repo")}
       of={repos}
@@ -220,7 +247,7 @@ export function FoundPage({ data, frame, project, look, today }: Props) {
             <Day day={d} key={d.day} today={today} />
           ))}
           {!days.length && !more && <Nothing>{t("history.none")}</Nothing>}
-          {more && <Older asks={false} bringing={bringing} load={() => loadOlder(data, address, project)} n={days.length} />}
+          {more && <Older bringing={bringing} load={() => loadOlder(data, address, project)} n={days.length} />}
         </>
       )}
     </section>

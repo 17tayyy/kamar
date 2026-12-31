@@ -209,6 +209,10 @@ some hours, "While you were away" says what ended meanwhile, with what waits for
 summary of yesterday, which is one run of Claude a day on your plan, once the plan lets agents start and kamar is not
 paused. That of any other day is written when you ask for it.
 
+"All pull requests", over the days, has every one of your repositories, of anybody: the open ones first, with where
+each is, and then by days those that merged or closed. Search them, or choose the open, the merged or the closed, a
+project, a repository or a person. What asks something of you is in the inbox.
+
 ## From Claude Code
 
 Kamar's plugin for Claude Code (`kamar plugin install`) gives every session the same: what is going on, the

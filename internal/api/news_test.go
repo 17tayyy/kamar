@@ -387,7 +387,7 @@ func TestAPullRequestTellsOnceKamarHasNothingLeftToDo(t *testing.T) {
 	tell := func(what string, number int, at time.Duration, body string) {
 		t.Helper()
 		t.Log(what)
-		only(t, k.look(ps, now.Add(at)), config.NoticePull, title, body, fmt.Sprintf("/pulls/acme/api/%d", number))
+		only(t, k.look(ps, now.Add(at)), config.NoticePull, title, body, fmt.Sprintf("/tasks?pulls=all&work=acme/api/%d", number))
 	}
 	quiet := func(what string, at time.Duration) {
 		t.Helper()
@@ -480,7 +480,7 @@ func TestAPullRequestToldAlreadySaysNothingOfADecisionKamarChangesAlone(t *testi
 			t.Fatal(err)
 		}
 	}
-	const url = "/pulls/acme/api/42"
+	const url = "/tasks?pulls=all&work=acme/api/42"
 	if got := k.look(ps, now.Add(30*time.Second)); len(got) != 0 {
 		t.Errorf("with no brief it told %+v", got)
 	}
@@ -580,7 +580,7 @@ func TestAPullRequestSaysItsOpenDecisions(t *testing.T) {
 	k.pullOf("000000e1", 41, now, `{"summary":"One page.","decisions":[{"what":"The old key works for a week.","instead":"none","kind":"product"}]}`)
 	k.green(41)
 	only(t, k.look(ps, now.Add(time.Minute)), config.NoticePull, "Un PR espera tu visto bueno · api",
-		"#41 Number 41\nUna decisión abierta: The old key works for a week.\nRecomendada: Dejarlo así", "/pulls/acme/api/41")
+		"#41 Number 41\nUna decisión abierta: The old key works for a week.\nRecomendada: Dejarlo así", "/tasks?pulls=all&work=acme/api/41")
 }
 
 func TestNothingIsToldTwiceAcrossRestarts(t *testing.T) {
@@ -643,7 +643,7 @@ func TestNoMoreMergingAloneTellsNothingOfWhatThereWas(t *testing.T) {
 	}
 	k.pullOf("00000102", 52, now, onePage)
 	k.green(52)
-	if got := k.look(ps, now.Add(3*time.Minute)); len(got) != 1 || got[0].URL != "/pulls/acme/api/52" {
+	if got := k.look(ps, now.Add(3*time.Minute)); len(got) != 1 || got[0].URL != "/tasks?pulls=all&work=acme/api/52" {
 		t.Errorf("of the next one, told %+v", got)
 	}
 }

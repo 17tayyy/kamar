@@ -7,7 +7,7 @@ const frame = {
     { name: "blog", repos: ["acme/blog"], running: 0 },
   ],
   waiting: 0,
-  pulls: 0,
+
   computers: [],
   accounts: [],
 };

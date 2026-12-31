@@ -9,7 +9,7 @@ const frame = {
     { name: "blog", repos: ["acme/blog"], running: 0 },
   ],
   waiting: 0,
-  pulls: 0,
+
   stopped: 1,
   computers: [],
   accounts: [],
@@ -254,7 +254,8 @@ const silent = () => delete answers["/auto"];
 
 test("the page comes whole with one request: the week and the two lists", async () => {
   await open();
-  expect(asked.filter((p) => /^\/(auto|schedules|guards|tasks|work|history)/.test(p))).toEqual(["/auto"]);
+  // Behind it comes the history, as every page of the bar does.
+  expect(asked.filter((p) => /^\/(auto|schedules|guards|tasks|work|history)/.test(p))).toEqual(["/auto", "/history"]);
   expect(all("[data-day]")).toHaveLength(7);
   expect(all('[data-day="2026-12-22"] [data-due]').map((d) => d.dataset.due)).toEqual(["s1", "s2"]);
   // What already went says how, and what comes round within a day is there once.

@@ -14,7 +14,7 @@ const frame = {
     { name: "bank", repos: ["acme/bank"], running: 0, linear: true },
   ],
   waiting: 2,
-  pulls: 1,
+
   computers: [
     { name: "", online: true, slots: 2, running: 0 },
     { name: "desk", online: true, slots: 3, running: 0 },
@@ -359,34 +359,36 @@ test("an idea opens beside the board, whole, and becomes an issue there", async 
   expect(panel()!.textContent).toContain("Coupons that expire");
 });
 
+const past = { bars: [], counts: { production: 0, to_release: 0, failed: 0, report: 0, cancelled: 0 }, days: [] };
+const noPulls = { today: "2026-12-22", counts: { open: 0, merged: 0, closed: 0 }, open: [], days: [], repos: [], authors: [] };
+
 test("an idea, an issue and a proposal open beside the pull requests as a work does, and what they lead to opens there", async () => {
-  answers["/prs"] = { yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] };
+  answers["/history"] = past;
+  answers["/prs"] = noPulls;
   answers["POST /ideas/d1/issue"] = issue;
-  await open("/pulls?q=cart&work=issue:kamar:SHO-4");
+  await open("/tasks?pulls=all&q=cart&work=issue:kamar:SHO-4");
   await settle(30);
   // What the board knows of it is there too: the column it is in and what its menu does.
-  expect($("[data-prs]")).not.toBeNull();
+  expect($('[data-look="pulls"]')).not.toBeNull();
   expect(panel()!.querySelector("header")!.textContent).toContain("Issues");
   await click(button("More actions", panel()!));
   expect([...document.querySelectorAll<HTMLElement>("[data-does]")].map((d) => d.dataset.does)).toEqual(["start", "move", "link", "drop"]);
   await act(async () => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
   await click(panel()!.querySelector("[data-idea]"));
   await settle(30);
-  expect(location.pathname + location.search).toBe("/pulls?q=cart&work=idea:d1");
+  expect(location.pathname + location.search).toBe("/tasks?pulls=all&q=cart&work=idea:d1");
   expect(panel()!.textContent).toContain("For a birthday.");
   await click(panel()!.querySelector('[data-deed="issue"]'));
   await settle(30);
-  expect(location.pathname + location.search).toBe("/pulls?q=cart&work=issue:kamar:SHO-4");
+  expect(location.pathname + location.search).toBe("/tasks?pulls=all&q=cart&work=issue:kamar:SHO-4");
   expect(panel()!.textContent).toContain("Old coupons still work.");
   await click(button("Close", panel()!));
-  expect([location.pathname + location.search, panel()]).toEqual(["/pulls?q=cart", null]);
+  expect([location.pathname + location.search, panel()]).toEqual(["/tasks?pulls=all&q=cart", null]);
   await close();
-  await open("/pulls?work=wait:proposal:x1");
+  await open("/tasks?pulls=all&work=wait:proposal:x1");
   await settle(30);
   expect(panel()!.textContent).toContain("Trim the logs");
 });
-
-const past = { bars: [], counts: { production: 0, to_release: 0, failed: 0, report: 0, cancelled: 0 }, days: [] };
 
 test("an idea and what it leads to open beside the history too, with its filter", async () => {
   answers["/history"] = answers["/history?q=cart"] = past;
@@ -407,15 +409,15 @@ for (const [what, id] of [
   ["proposal", "wait:proposal:gone"],
   ["setup", "wait:setup:acme/shop"],
 ])
-  for (const page of ["/", "/pulls", "/tasks"])
+  for (const page of ["/", "/tasks?pulls=all", "/tasks"])
     test(`a ${what} that waits no more says so at ${page}, and does not load for ever`, async () => {
       answers["/history"] = past;
-      answers["/prs"] = { yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] };
+      answers["/prs"] = noPulls;
       const now = fetch;
       vi.stubGlobal("fetch", async (url: string, init?: RequestInit) =>
         url.endsWith("/proposals/gone") ? Response.json({ error: "no such proposal: gone" }, { status: 404 }) : now(url, init),
       );
-      await open(`${page}?work=${id}`);
+      await open(page + (page.includes("?") ? "&" : "?") + "work=" + id);
       await settle(30);
       expect(panel()!.querySelector('[role="alert"]')!.textContent).toBe("It no longer waits for you: it is decided, or kamar took it back.");
       // Beside the inbox something is always open: one that waits is a press away.
@@ -428,11 +430,12 @@ for (const [what, id] of [
     });
 
 test("a proposal says why it does not open while kamar cannot be reached, and opens once it can", async () => {
-  answers["/prs"] = { yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] };
+  answers["/history"] = past;
+  answers["/prs"] = noPulls;
   const now = fetch;
   let down = true;
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => (down && /\/(board|proposals\/x1)$/.test(url) ? Promise.reject(new Error("the network is down")) : now(url, init)));
-  await open("/pulls?work=wait:proposal:x1");
+  await open("/tasks?pulls=all&work=wait:proposal:x1");
   await settle(30);
   expect(panel()!.querySelector('[role="alert"]')!.textContent).toContain("This needs kamar to answer");
   down = false;
@@ -442,11 +445,12 @@ test("a proposal says why it does not open while kamar cannot be reached, and op
 });
 
 test("an issue open beside the pull requests gives way to its work there once it has one", async () => {
-  answers["/prs"] = { yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] };
+  answers["/history"] = past;
+  answers["/prs"] = noPulls;
   answers["/issues/one?ref=SHO-4&kind=kamar"] = { ...issue, state: "running", task: { id: "t9", state: "running" } };
-  await open("/pulls?work=issue:kamar:SHO-4");
+  await open("/tasks?pulls=all&work=issue:kamar:SHO-4");
   await settle(30);
-  expect(location.pathname + location.search).toBe("/pulls?work=t9");
+  expect(location.pathname + location.search).toBe("/tasks?pulls=all&work=t9");
 });
 
 test("an issue of kamar's own reads in one go, with who decided what", async () => {

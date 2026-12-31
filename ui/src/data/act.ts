@@ -131,7 +131,7 @@ export function onTasks(ids: string[], to: (t: TaskLine) => TaskLine | undefined
     if (page === "/tasks" && Array.isArray(data)) return list(data as TaskLine[]);
     if (ids.some((id) => page === "/tasks/" + id)) return to(data as TaskLine) ?? data;
     if (page === "/board") return withTasks(data as Board, ids, to);
-    if (page === "/prs") return withRows(data as Prs, ids, to);
+    if (page === "/prs") return withRows(path, data as Prs, ids, to);
     if (page === "/history") return withoutRows(data as History, ids, (id) => to({ id, state: "done", repo: "", task: "", created: "" })?.state);
     if (page.startsWith("/work/")) return onWork(data as Work, ids, to);
     if (page !== "/status") return data;

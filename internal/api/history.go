@@ -68,7 +68,9 @@ type historyView struct {
 	// Recent are the days of the last two weeks, the oldest first, and Counts the numbers of the filters in them.
 	Recent []historyHead  `json:"recent,omitempty"`
 	Counts *historyCounts `json:"counts,omitempty"`
-	Days   []historyDay   `json:"days"`
+	// Pulls is how many pull requests kamar keeps, of any day and those open too, which have a list of their own.
+	Pulls int          `json:"pulls,omitempty"`
+	Days  []historyDay `json:"days"`
 	// Next is the day to ask for the ones before, when there are any.
 	Next string `json:"next,omitempty"`
 	// Releases take the place of the days when what waits for a release is asked for by repository: none, and not missing,
@@ -366,6 +368,9 @@ func (s *Server) historyOf(ctx context.Context, a historyAsk) (historyView, erro
 		for _, d := range slices.Backward(recent) {
 			v.Recent = append(v.Recent, d.historyHead)
 		}
+		if v.Pulls, err = h.pulls(); err != nil {
+			return v, err
+		}
 	}
 	if a.ByRepo {
 		waits, err := s.historyToRelease(ctx, a)
@@ -394,6 +399,21 @@ func (s *Server) historyOf(ctx context.Context, a historyAsk) (historyView, erro
 		return v, err
 	}
 	return v, h.tellDays(v.Days)
+}
+
+// pulls is how many pull requests the list of them has with no filter: an open one only if its repository is still kamar's.
+func (h *historyReads) pulls() (n int, err error) {
+	counts, err := h.Store.PullCounts()
+	for _, c := range counts {
+		project, ours := h.projects[strings.ToLower(c.Repo)]
+		if h.project != "" && (!ours || !h.here(project)) {
+			continue
+		}
+		if n += c.Ended; ours {
+			n += c.Open
+		}
+	}
+	return n, err
 }
 
 func (h *historyReads) tellDays(days []historyDay) error {

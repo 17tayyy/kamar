@@ -54,7 +54,7 @@ import { WholePage } from "./WholePage";
 import { OpenWork } from "./WorkPanel";
 import { tabNamed } from "./WorkParts";
 
-const empty: FrameData = { projects: [], waiting: 0, pulls: 0, computers: [], accounts: [] };
+const empty: FrameData = { projects: [], waiting: 0, computers: [], accounts: [] };
 // homeOf is the page something is written beside, where it goes.
 const homeOf = (what: Writing) => (what === "teach" ? brainHome : boardHome);
 
@@ -235,11 +235,6 @@ function Bar({ frame, waiting, works, pages, path, project, pop, setPop, onSearc
               {p.name === "inbox" && <Waits n={waiting} />}
               {p.name === "board" && running > 0 && <span className="shrink-0 font-normal text-app-mut text-app-sm tabular-nums">{t("frame.running", { n: running })}</span>}
               {p.name === "auto" && <Stopped className="start-5 top-1.25" n={frame.stopped} />}
-              {p.name === "pulls" && frame.pulls > 0 && (
-                <span className="shrink-0 font-normal text-app-mut text-app-sm tabular-nums" title={tn("frame.pullsWaiting", frame.pulls)}>
-                  {frame.pulls}
-                </span>
-              )}
             </a>
           ))}
         </div>
@@ -402,7 +397,7 @@ function Tabs({ frame, waiting, pages, path, pop, setPop }: Parts) {
   const under = pages.filter((p) => !tabs.includes(p.name));
   return (
     <nav aria-label={t("frame.pages")} className="shrink-0 border-app-line border-t bg-app-bg pb-[env(safe-area-inset-bottom)]">
-      <div className="grid h-app-tabs grid-cols-5">
+      <div className="grid h-app-tabs auto-cols-fr grid-flow-col">
         {pages
           .filter((p) => tabs.includes(p.name))
           .map((p) => (
@@ -610,12 +605,11 @@ function Shell({ pages = appPages, away }: ShellProps) {
   const named = whole?.useBeside ? query("work") : "";
   const work = named || (!phone && asked.data !== undefined && whole?.first?.(asked.data as never, project)) || "";
   const split = !!whole?.first && !phone;
-  // The inbox is always gone through; other pages when the address says so, which has all the room.
-  const asksReview = !!named && query("review") === "1";
-  const reviewing = !!work && (!!whole?.first || asksReview);
+  // The inbox is always gone through.
+  const reviewing = !!work && !!whole?.first;
   const large = !!named && !!cameFrom(address);
   const [wide, setWide] = useState(false);
-  useLayoutEffect(() => setWide((asksReview || large) && !whole?.first), [asksReview, large, !named, !whole?.first]);
+  useLayoutEffect(() => setWide(large && !whole?.first), [large, !named, !whole?.first]);
   const widen = (to: boolean) => {
     if (large && !to) navigate(notLarge(all) + hash, true, history.state);
     setWide(to);

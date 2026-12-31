@@ -8,7 +8,7 @@ const page = "/brain?view=health";
 const frame = {
   projects: [{ name: "shop", repos: ["acme/shop"], running: 0 }],
   waiting: 0,
-  pulls: 0,
+
   computers: [],
   accounts: [],
 };

@@ -82,8 +82,8 @@ labeled bullets pairing each action with its exact command and what proves it) a
   started, on its own or by hand, until its pull request gets in; their one order, dropping them, and Linear's beside.
 - [A work, open beside a page](./work.md): a task with its pull request, or someone else's, with its tabs, what can be
   done with it by its state, and going through what waits one at a time.
-- [The pull requests](./pulls.md): each in one group by what it waits for, the merged ones by day,
-  one button to merge, the conversation, and the filter over all kamar keeps.
+- [All the pull requests](./pulls.md): in the history, the open ones with where each is and the merged and closed ones by
+  day, the filter over all kamar keeps, one button to merge, the conversation, and the old addresses that lead there.
 - [The reviews of other people's pull requests](./pull-reviews.md): a person chosen in a project, whose open pull requests
   kamar reviews on the server or the worker, when each waits or cannot be, asked by hand, and what `get_pull` says of it.
 - [The history](./history.md): the days and one of them whole, what ended while the user was away, the summary an agent writes of each day, the

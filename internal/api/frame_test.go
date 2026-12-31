@@ -58,8 +58,8 @@ func TestTheFrameCountsWhatWaitsOnTheBoard(t *testing.T) {
 	}
 
 	v := k.frame()
-	if v.Waiting != 4 || v.Pulls != 1 {
-		t.Errorf("waiting = %d with %d pull requests, want the question, the OK, the proposal of work and the pull request", v.Waiting, v.Pulls)
+	if v.Waiting != 4 {
+		t.Errorf("waiting = %d, want the question, the OK, the proposal of work and the pull request", v.Waiting)
 	}
 	// The daily summary counts the same, and the task that did not work out.
 	if n := k.s.waitingCount(context.Background()); n != v.Waiting+1 {

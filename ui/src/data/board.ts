@@ -140,8 +140,8 @@ export interface BoardPull {
   head_sha?: string;
   rounds?: number;
   risk?: "high" | "medium" | "low";
-  // counts says the number beside the page of the pull requests has it, unless it goes in on its own; auto, pending and red
-  // are those of its line there.
+  // counts says it is one that waits for the user, unless it goes in on its own; auto, pending and red are those of its line
+  // in the history.
   counts?: boolean;
   auto?: "user" | "kamar";
   pending?: boolean;

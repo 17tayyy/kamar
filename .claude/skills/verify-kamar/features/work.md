@@ -2,7 +2,7 @@
 
 A task with its pull request, or someone else's pull request, open at the right of [the inbox](./inbox.md), at
 `/?work=<task id>` or `/?work=<owner>/<name>/<number>`, or of [the board](./board.md), at `/board?work=…`. It is drawn from one
-answer, `GET /api/work/…`. It opens the same beside [the pull requests](./pulls.md), at `/pulls?work=…`, where `J` and `K` pass along that list.
+answer, `GET /api/work/…`. It opens the same beside [all the pull requests](./pulls.md), at `/tasks?pulls=all&work=…`, where `J` and `K` pass along that list.
 
 ## Sub-features
 
@@ -59,8 +59,7 @@ answer, `GET /api/work/…`. It opens the same beside [the pull requests](./pull
 - **From a session.** `$V mcp list-tasks list_tasks '{"state":"needs_human"}'` gives the seeded `needs_human` alone, and
   `$V mcp get-task get_task "{\"id\":\"$P\"}"` has `"state":"done"`, two rounds and two files of evidence with their `url`.
 - **Going through what waits.** `$V browse review $ON "wait=[data-work=\"$A\"]" press=1 "gone=[data-work=\"$A\"]"`: the next
-  opens by itself. A number answers at once, and the toast undoes it for 5 seconds. For the pull requests alone, `goto=/pulls
-  "click=[data-review]"`.
+  opens by itself. A number answers at once, and the toast undoes it for 5 seconds.
 - **A key.** The agent double never lacks one: after launch, have the run's own copy, `$RUN/bin/claude`, answer
   `SECRET FOR THE USER` and a name to a task that says `[secret]`, beside its branch for `[ask]`. Then
   `"fill=input[name=secret]::demo-value" "click=[data-deed=secret]"`, and the value is in nothing under `$RUN/agent` or

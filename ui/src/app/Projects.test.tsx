@@ -94,8 +94,7 @@ beforeEach(() => {
     asked.push(path);
     if (path === "/settings/window") return Response.json(now);
     if (path === "/settings/found") return found === "failed" ? Response.json({ error: "no home" }, { status: 500 }) : Response.json(found);
-    if (path === "/frame")
-      return Response.json({ projects: now.projects.projects.map((p) => ({ name: p.name, repos: [], running: 0 })), waiting: 0, pulls: 0, computers: [], accounts: [] });
+    if (path === "/frame") return Response.json({ projects: now.projects.projects.map((p) => ({ name: p.name, repos: [], running: 0 })), waiting: 0, computers: [], accounts: [] });
     return Response.json(path === "/board" ? board : path === "/me" ? {} : []);
   });
 });
@@ -146,10 +145,10 @@ const write = async (label: string, words: string) => {
   await leave();
 };
 const toasts = () => $('[aria-live="polite"]')?.textContent ?? "";
-const inShop = "/pulls?settings=projects&settings-project=shop&settings-repo=acme%2Fshop";
+const inShop = "/tasks?settings=projects&settings-project=shop&settings-repo=acme%2Fshop";
 
 test("the list has a project in each row, with its checks, what goes in alone and what is wrong", async () => {
-  await open("/pulls?settings=projects");
+  await open("/tasks?settings=projects");
   const rows = all("[data-open-project]");
   expect(rows.map((r) => r.dataset.openProject)).toEqual(["shop", "blog"]);
   expect(rows[0].textContent).toContain("acme/shop · 2 checks");
@@ -162,7 +161,7 @@ test("the list has a project in each row, with its checks, what goes in alone an
 });
 
 test("a project opens inside the window, and the arrow goes back to the list", async () => {
-  await open("/pulls?settings=projects");
+  await open("/tasks?settings=projects");
   $('[data-open-project="shop"]')!.focus();
   await click($('[data-open-project="shop"]'));
   expect(at()).toBe(inShop);
@@ -173,22 +172,22 @@ test("a project opens inside the window, and the arrow goes back to the list", a
   expect($("[data-always]")!.textContent).toContain("the reviewer's approval");
   await click($("[data-back]"));
   await settle(30);
-  expect([at(), all("[data-open-project]").length]).toEqual(["/pulls?settings=projects", 2]);
+  expect([at(), all("[data-open-project]").length]).toEqual(["/tasks?settings=projects", 2]);
   await click($('[data-open-project="shop"]'));
   await click($("[data-close]"));
   await settle(30);
-  expect(at()).toBe("/pulls");
+  expect(at()).toBe("/tasks");
 });
 
 test("one with several repositories says which is open, and what is of all of it once", async () => {
-  await open("/pulls?settings=projects&settings-project=blog");
-  expect(at()).toBe("/pulls?settings=projects&settings-project=blog&settings-repo=acme%2Fblog");
+  await open("/tasks?settings=projects&settings-project=blog");
+  expect(at()).toBe("/tasks?settings=projects&settings-project=blog&settings-repo=acme%2Fblog");
   expect(all("[data-repo]").map((r) => [r.dataset.repo, r.getAttribute("aria-pressed")])).toEqual([
     ["acme/blog", "true"],
     ["acme/theme", "false"],
   ]);
   await click($('[data-repo="acme/theme"]'));
-  expect(at()).toBe("/pulls?settings=projects&settings-project=blog&settings-repo=acme%2Ftheme");
+  expect(at()).toBe("/tasks?settings=projects&settings-project=blog&settings-repo=acme%2Ftheme");
   expect($('[data-note="no-checks"]')!.textContent).toContain("nothing will go in alone");
   expect([all('[data-row="name"]').length, named("Who signs the commits").value]).toEqual([1, "Ada <ada@example.com>"]);
   expect([$('[data-row="rest"]'), all('[data-settings] a[href*="/settings/repos"]')]).toEqual([null, []]);
@@ -207,7 +206,7 @@ test.each([
 ] as const)("a proposal that is %s says so, and only one that is ready waits in the list", async (proposal, warns, note, deeds, folded, inFold) => {
   const proposed = proposal === "failed" ? { ...proposedDouble, error: "no CI" } : proposal === "ready" ? proposedDouble : undefined;
   now.projects.projects[1].repos = [repoDouble("https://github.com/acme/theme", { proposal, proposed })];
-  await open("/pulls?settings=projects");
+  await open("/tasks?settings=projects");
   expect(all("[data-warns]").map((w) => w.textContent)).toEqual(warns);
   await click($('[data-open-project="blog"]'));
   const said = $('[data-note="proposal"]');
@@ -408,7 +407,7 @@ test("the window stays in a project whose name changes, and one that is taken is
   await open(inShop);
   await write("Name of the project", "Shop / Web");
   await settle(30);
-  expect(at()).toBe("/pulls?settings=projects&settings-project=Shop%20%2F%20Web&settings-repo=acme%2Fshop");
+  expect(at()).toBe("/tasks?settings=projects&settings-project=Shop%20%2F%20Web&settings-repo=acme%2Fshop");
   expect($("[data-settings] h1")!.textContent).toContain("Shop / Web");
   expect(localStorage.getItem("kamar.project")).toBe("Shop / Web");
   refuses = { code: "project_there", data: { name: "blog" }, error: "there" };
@@ -437,7 +436,7 @@ test.each([
 ])("%s opens the window at %s", async (from, to) => {
   await open(from);
   expect(at()).toBe(to);
-  await open("/pulls");
+  await open("/tasks");
   const { navigate } = await import("~/router");
   await act(async () => navigate(from));
   await settle(10);
@@ -471,7 +470,7 @@ test("two repositories with one name are told by their owner", async () => {
 });
 
 test("the search finds a setting of a project by its name and that of the project, and a key by its own", async () => {
-  await open("/pulls?settings=general");
+  await open("/tasks?settings=general");
   const find = (words: string) => type(named("Find a setting"), words);
   await find("branch starts shop");
   expect(all("[data-hit]").map((h) => h.dataset.hit)).toEqual([shop + ":base"]);
@@ -492,16 +491,16 @@ test("the search finds a setting of a project by its name and that of the projec
 
 test("on a phone the list, a project and Back are a step each", async () => {
   phone = true;
-  await open("/pulls?settings=all");
+  await open("/tasks?settings=all");
   await click($('[data-section="projects"]'));
   await click($('[data-open-project="blog"]'));
   expect($("[data-project-open]")).not.toBeNull();
   await click($("[data-back]"));
   await settle(30);
-  expect(at()).toBe("/pulls?settings=projects");
+  expect(at()).toBe("/tasks?settings=projects");
   await click($("[data-back]"));
   await settle(30);
-  expect(at()).toBe("/pulls?settings=all");
+  expect(at()).toBe("/tasks?settings=all");
 });
 
 test("a change of a check is shown as kamar writes it", () => {
@@ -577,14 +576,14 @@ test("the files that make the copy again come back to the usual ones when emptie
 });
 
 test("a repository goes to another project, and the window stays in it", async () => {
-  await open("/pulls?settings=projects&settings-project=blog&settings-repo=acme%2Ftheme");
+  await open("/tasks?settings=projects&settings-project=blog&settings-repo=acme%2Ftheme");
   await openFold();
   await write("Project it belongs to", " ");
   expect([sent, toasts().includes("A project needs a name")]).toEqual([[], true]);
   await write("Project it belongs to", "shop");
   await settle(30);
   expect(parts()).toEqual([{ project: "shop" }]);
-  expect([at(), $("[data-settings] h1")!.textContent]).toEqual(["/pulls?settings=projects&settings-project=shop&settings-repo=acme%2Ftheme", expect.stringContaining("shop")]);
+  expect([at(), $("[data-settings] h1")!.textContent]).toEqual(["/tasks?settings=projects&settings-project=shop&settings-repo=acme%2Ftheme", expect.stringContaining("shop")]);
 });
 
 test("an MCP server is added, changed and taken out, and only the names of its headers are known", async () => {
@@ -720,7 +719,7 @@ const github = (name: string, more = {}) => ({ source: "https://github.com/acme/
 
 test("one repository is added and opens, and several are and the list has them", async () => {
   found = { root: "~", repos: [github("shop", { added: true }), github("api"), github("docs", { about: "The manual" })], github: { state: "ok" } };
-  await open("/pulls?settings=projects");
+  await open("/tasks?settings=projects");
   expect(asked).not.toContain("/settings/found");
   await click($('[data-deed="add-project"]'));
   await settle(20);
@@ -747,14 +746,14 @@ test("one repository is added and opens, and several are and the list has them",
   await type(named("Its address"), "https://github.com/acme/web");
   await click($('[data-deed="add-typed"]'));
   await settle(30);
-  expect(at()).toBe("/pulls?settings=projects&settings-project=web&settings-repo=acme%2Fweb");
+  expect(at()).toBe("/tasks?settings=projects&settings-project=web&settings-repo=acme%2Fweb");
   expect($('[data-note="proposal"]')!.textContent).toContain("is reading acme/web");
 });
 
 test("without GitHub it says so and leads to Connections, and with nothing yet it is how to add the first", async () => {
   now.projects.projects = [];
   found = { root: "~", repos: [], github: { state: "none" } };
-  await open("/pulls?settings=projects");
+  await open("/tasks?settings=projects");
   expect($("[data-add-project] h3")!.textContent).toBe("Add the first one");
   // It opens the section, so it leaves over its title what any other that does.
   expect($("[data-add-project]")!.className).toBe(block);
@@ -762,17 +761,17 @@ test("without GitHub it says so and leads to Connections, and with nothing yet i
   await click($('[data-deed="look"]'));
   await settle(20);
   const connect = $<HTMLAnchorElement>('[data-github="none"] a')!;
-  expect(connect.getAttribute("href")).toBe("/pulls?settings=connections/github");
+  expect(connect.getAttribute("href")).toBe("/tasks?settings=connections/github");
   await click(connect);
   await settle(20);
-  expect([at(), $("[data-settings]")!.dataset.settings]).toEqual(["/pulls?settings=connections/github", "connections"]);
-  await open("/pulls?settings=projects");
+  expect([at(), $("[data-settings]")!.dataset.settings]).toEqual(["/tasks?settings=connections/github", "connections"]);
+  await open("/tasks?settings=projects");
   await click($('[data-deed="look"]'));
   await settle(20);
   await type(named("Its address"), "~/code/api");
   expect($<HTMLButtonElement>('[data-deed="add-typed"]')!.disabled).toBe(false);
   found = "failed";
-  await open("/pulls?settings=projects");
+  await open("/tasks?settings=projects");
   await click($('[data-deed="look"]'));
   await settle(20);
   expect($("[data-failed]")!.textContent).toContain("no home");
@@ -787,13 +786,13 @@ test("a repository is taken out saying what goes with it, and it can be undone",
   expect(says).toContain("It is the only one of shop, which goes too.");
   await click($('[data-deed="remove-repo"]'));
   await settle(20);
-  expect([at(), all("[data-open-project]").map((p) => p.dataset.openProject), sent]).toEqual(["/pulls?settings=projects", ["blog"], []]);
+  expect([at(), all("[data-open-project]").map((p) => p.dataset.openProject), sent]).toEqual(["/tasks?settings=projects", ["blog"], []]);
   await click(all("button").find((b) => b.textContent!.includes("Undo"))!);
   await settle(20);
   expect([all("[data-open-project]").length, sent]).toEqual([2, []]);
 
   // One of several takes only itself.
-  await open("/pulls?settings=projects&settings-project=blog&settings-repo=acme%2Ftheme");
+  await open("/tasks?settings=projects&settings-project=blog&settings-repo=acme%2Ftheme");
   expect($('[data-says="remove"]')!.textContent).not.toContain("the only one");
   await click($('[data-deed="remove-repo"]'));
   await settle(5_200);
@@ -814,12 +813,12 @@ test("who signs in a project is said to go before its only repository is moved o
   await open(inShop + "#opt-project");
   expect(says().join()).not.toContain("who signs");
   expect(says()[1]).toContain("It is the only one of shop, which goes too.");
-  await open("/pulls?settings=projects&settings-project=blog&settings-repo=acme%2Ftheme#opt-project");
+  await open("/tasks?settings=projects&settings-project=blog&settings-repo=acme%2Ftheme#opt-project");
   expect(says().join()).not.toMatch(/who signs|the only one/);
 });
 
 test("the search finds what is folded by its name and that of the project, and unfolds it", async () => {
-  await open("/pulls?settings=general");
+  await open("/tasks?settings=general");
   await type(named("Find a setting"), "each merge ships shop");
   expect(all("[data-hit]").map((h) => h.dataset.hit)).toEqual([shop + ":on-merge"]);
   await click($("[data-hit]"));

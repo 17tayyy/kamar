@@ -5,7 +5,7 @@ import type { TaskView } from "~/data/work";
 type Root = import("react-dom/client").Root;
 
 const computers = [{ name: "desk", slots: 3, running: 0, online: true }];
-const frame = { projects: [{ name: "shop", repos: ["acme/shop"], running: 1 }], waiting: 1, pulls: 0, computers, accounts: [] };
+const frame = { projects: [{ name: "shop", repos: ["acme/shop"], running: 1 }], waiting: 1, computers, accounts: [] };
 const shop = { repo: "acme/shop", project: "shop", machine: "server" };
 const board = (): Board => ({
   ideas: [],

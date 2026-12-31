@@ -4,7 +4,7 @@ import type { Work } from "~/data/whole";
 
 type Root = import("react-dom/client").Root;
 
-const frame = { projects: [{ name: "shop", repos: ["acme/shop"], running: 1 }], waiting: 4, pulls: 1, computers: [], accounts: [] };
+const frame = { projects: [{ name: "shop", repos: ["acme/shop"], running: 1 }], waiting: 4, computers: [], accounts: [] };
 const shop = { repo: "acme/shop", project: "shop", machine: "server" };
 const wait = (task: string, kind: BoardWait["kind"], more: Partial<BoardWait> = {}): BoardWait => ({ ...shop, key: kind + ":" + task, kind, task, title: "Job " + task, ...more });
 const pullOf = (number: number) => ({ pull: "acme/shop#" + number, number, url: "", author: "ana", state: "open", additions: 3, deletions: 1 });
@@ -358,7 +358,7 @@ test("what opens on the board goes over it, and the other pages make room for it
   await open("/board");
   await key("c");
   expect(over("idea")).toBe(true);
-  await open("/pulls?work=w3");
+  await open("/tasks?work=w3");
   expect(over()).toBe(false);
   await open("/?work=w3");
   expect(over()).toBe(false);
@@ -401,7 +401,7 @@ test("nothing of the board moves for the card that is pressed, and its column go
 
 test("with the whole page, its data and its rounds stay beside it in every tab, its session too", async () => {
   answers["/work/r1"] = { ...works.r1, task: { ...works.r1.task, rounds: [round] } };
-  await open("/board?work=r1&from=/pulls");
+  await open("/board?work=r1&from=/tasks");
   expect(panel()?.dataset.wide).toBe("true");
   const beside = $("[data-beside]")!;
   expect(beside.textContent).toContain("shop");
@@ -430,7 +430,7 @@ test("beside a page, its session has no data at its side, and the line under its
 test("a round beside a work is pressed only once there is something of the rounds to open", async () => {
   const bare = { number: 1, turns: 0 };
   answers["/work/r1"] = { ...works.r1, task: { ...works.r1.task, rounds: [bare] } };
-  await open("/board?work=r1&from=/pulls");
+  await open("/board?work=r1&from=/tasks");
   expect([tabs().includes("rounds"), $("[data-rounds]")?.textContent]).toEqual([false, expect.stringContaining("Round 1")]);
   expect($("[data-rounds] button")).toBeNull();
   answers["/work/r1"] = {
@@ -443,7 +443,7 @@ test("a round beside a work is pressed only once there is something of the round
       ],
     },
   };
-  await open("/board?work=r1&from=/pulls");
+  await open("/board?work=r1&from=/tasks");
   await click($("[data-rounds] button"));
   expect($('[data-work-tab="rounds"]')?.getAttribute("aria-selected")).toBe("true");
 });
@@ -1011,7 +1011,7 @@ test("a pull request says its repository and opens on GitHub with a press, on an
   const of = (work: object, more: object) => ({ ...work, pull: { ...(work as { pull: object }).pull, ...more } });
   answers["/work/w3"] = of(works.w3, { url: url(7) });
   answers["/work/acme/shop/9"] = of(works["acme/shop/9"], { url: url(9), state: "merged" });
-  answers["/prs"] = { yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] };
+  answers["/prs"] = { today: "2026-12-22", counts: { open: 0, merged: 0, closed: 0 }, open: [], days: [], repos: [], authors: [] };
   const said = () => {
     const [head, link] = [panel()!.querySelector("[data-pull-of]")!, panel()!.querySelector<HTMLAnchorElement>("a[data-on-github]")!];
     const repo = [...panel()!.querySelectorAll<HTMLElement>("[data-repo]")].map((r) => r.title);
@@ -1021,7 +1021,7 @@ test("a pull request says its repository and opens on GitHub with a press, on an
   await open("/?work=w3&in=waiting");
   expect(said()).toEqual(whole(7));
   expect($("[data-rail]")!.textContent).toContain("Repositoryshop");
-  for (const address of ["/board?work=acme/shop/9", "/pulls?work=acme/shop/9", "/?work=acme/shop/9&in=waiting"]) {
+  for (const address of ["/board?work=acme/shop/9", "/tasks?pulls=all&work=acme/shop/9", "/?work=acme/shop/9&in=waiting"]) {
     await act(async () => (await import("~/router")).navigate(address));
     await settle(20);
     expect(said()).toEqual(whole(9));

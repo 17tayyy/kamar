@@ -701,10 +701,10 @@ the module's shows, but for what already happened, as the rule above says. With 
 
 4. **Take `releases` out of the core's pages.** `Shipping.Of` (`internal/mcp/shipping.go`), which the board, the pull
    requests, the history and the figures go by, says that what merged after the last release kamar has waits for the
-   next one. With the module off none is recorded, so as the code is today all of it would read «To be released»
-   (`ui/src/strings/prs.ts`) for ever.
-   - With the module off, `Shipping.Of` says of every merged pull request that it merged, and no more. So the lines of
-     `lineOf` (`ui/src/app/Prs.tsx`) and the cards of `EndedAs` (`ui/src/app/BoardBits.tsx`) say neither that one is in
+   next one. With the module off none is recorded, so as the code is today all of it would read «To release»
+   (`ui/src/strings/history.ts`) for ever.
+   - With the module off, `Shipping.Of` says of every merged pull request that it merged, and no more. So the rows of
+     `historyRowOf` (`ui/src/app/prsView.ts`) and the cards of `EndedAs` (`ui/src/app/BoardBits.tsx`) say neither that one is in
      production nor that it is to be released, and `Filters` (`ui/src/app/HistoryFound.tsx`) offers neither. Nor does a card
      say «Merged, not released» (`ui/src/strings/board.ts`), as it does today of all that merged and is not in
      production, but that it merged.
@@ -728,8 +728,8 @@ the module's shows, but for what already happened, as the rule above says. With 
      (`ui/src/app/WorkParts.tsx`) does today with none, and that of a task what its agent said. `Facts`, in the same
      file, has no risk, `Before` only the pull requests that touch the same files, and `Decisions` nothing; and
      `AskBrief` (`ui/src/app/PullParts.tsx`) does not offer one.
-   - `lineOf` (`ui/src/app/Prs.tsx`) has no sentence of it, and no card has a `Risk` (`ui/src/app/BoardBits.tsx`). What
-     a pull request lacks to merge by itself, which `missOf` (`ui/src/app/Prs.tsx`) puts in words in the list and in the
+   - `lineOf` (`ui/src/app/prsView.ts`) has no sentence of it, and no card has a `Risk` (`ui/src/app/BoardBits.tsx`). What
+     a pull request lacks to merge by itself, which `missOf` (`ui/src/app/prsView.ts`) puts in words in the list and in the
      figures, is the module and not its brief. `inboxReads.waits` (`internal/api/waits.go`) puts no decision of a pull
      request among what waits for the user.
    - In the settings of a repository, `Alone` (`ui/src/app/Projects.tsx`) does not list a brief with no new risks among

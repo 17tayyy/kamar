@@ -21,8 +21,8 @@ export interface Work {
   // own says the pull request is of kamar or the user's, and auto who had it go in once its checks pass.
   own?: boolean;
   auto?: "user" | "kamar";
-  // stayed and marked are those of its line in the page of the pull requests, and counts says that the bar has it while it
-  // is open and does not only wait for its checks.
+  // stayed and marked are those of its line in the history, and counts says that it waits for the user while it is open and
+  // does not only wait for its checks.
   stayed?: Stayed;
   marked?: boolean;
   counts?: boolean;

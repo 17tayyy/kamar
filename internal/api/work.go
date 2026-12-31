@@ -37,8 +37,8 @@ type workView struct {
 	// is merged once its checks pass, asked by the user or by kamar.
 	Own  bool   `json:"own,omitempty"`
 	Auto string `json:"auto,omitempty"`
-	// Stayed and Marked are those of its line in the page of the pull requests, and Counts says the number of that page has
-	// it while it is open and it does not only wait for its checks.
+	// Stayed and Marked are those of its line in the history, and Counts says it waits for the user while it is open and it
+	// does not only wait for its checks.
 	Stayed string `json:"stayed,omitempty"`
 	Marked bool   `json:"marked,omitempty"`
 	Counts bool   `json:"counts,omitempty"`

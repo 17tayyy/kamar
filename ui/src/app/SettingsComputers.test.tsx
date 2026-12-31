@@ -7,7 +7,7 @@ import { adaAccount, computerDouble, settingsDouble, teamAccount } from "./setti
 
 type Root = import("react-dom/client").Root;
 
-const frame = { projects: [], waiting: 0, pulls: 0, computers: [], accounts: [] };
+const frame = { projects: [], waiting: 0, computers: [], accounts: [] };
 const board = { ideas: [], issues: [], working: [], waiting: [], ended: [], projects: [] };
 
 let asked: string[] = [];

@@ -59,8 +59,9 @@ beforeEach(() => {
     "/machines": [],
     "/board": board,
     "/proposals/p1": proposal(),
-    "/prs": { yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] },
-    "/frame": { projects: [{ name: "shop", repos: ["acme/shop"], running: 0 }], waiting: 2, pulls: 0, computers, accounts: [] },
+    "/prs": { today: "2026-12-22", counts: { open: 0, merged: 0, closed: 0 }, open: [], days: [], repos: [], authors: [] },
+    "/history": { days: [] },
+    "/frame": { projects: [{ name: "shop", repos: ["acme/shop"], running: 0 }], waiting: 2, computers, accounts: [] },
   };
   vi.stubGlobal("matchMedia", () => ({ matches: phone, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal(
@@ -116,7 +117,7 @@ const press = async (selector: string) => {
   await settle();
 };
 // beside is a page where a proposal stays open once it is decided: the inbox passes to the next.
-const beside = "/pulls?work=wait:proposal:p1";
+const beside = "/tasks?pulls=all&work=wait:proposal:p1";
 const made = () => all("[data-issue]").map((i) => i.dataset.issue);
 
 test("the issues of a report are decided in the panel, which stays to say what came of each", async () => {
@@ -191,7 +192,7 @@ test("one decided on another device says so, and one a new round replaced leads 
   answers["/proposals/p2"] = proposal({ id: "p2" });
   await open(beside);
   await press('[data-deed="newer"]');
-  expect([location.search, !!$('[data-deed="create"]')]).toEqual(["?work=wait:proposal:p2", true]);
+  expect([location.search, !!$('[data-deed="create"]')]).toEqual(["?pulls=all&work=wait:proposal:p2", true]);
 });
 
 const undo = async () => {
