@@ -374,7 +374,12 @@ export function WorkPanel({
             <div className={cn("px-5 pt-1.5 pb-2.5 phone:px-4", inSession && "shrink-0 pb-0", full && roomyText, rise)} key={id}>
               <Head beside={full} phone={phone} project={named} projects={frame.projects} title={place?.title} work={work} />
               {tabs.length > 1 && (
-                <div className="-mx-2.5 mt-4 mb-4.5 flex gap-0.5 overflow-x-auto phone:mt-3 phone:mb-3.5 [scrollbar-width:none]" ref={strip} role="tablist">
+                // The first one starts where the title does. Those that do not fit go out by the edges of the panel.
+                <div
+                  className="-mx-5 mt-4 mb-4.5 flex gap-0.5 overflow-x-auto px-5 phone:-mx-4 phone:mt-3 phone:mb-3.5 phone:px-4 [scrollbar-width:none]"
+                  ref={strip}
+                  role="tablist"
+                >
                   {tabs.map((x) => (
                     <button
                       aria-selected={x.tab === now}
@@ -385,7 +390,7 @@ export function WorkPanel({
                       role="tab"
                       type="button"
                     >
-                      <span className="flex h-7 items-center gap-1.5 whitespace-nowrap rounded-app-row px-2.5 text-app-md text-app-mut group-hover:bg-app-hov group-hover:text-app-fg group-aria-selected:bg-app-sel group-aria-selected:font-medium group-aria-selected:text-app-fg phone:h-9">
+                      <span className="flex h-7 items-center gap-1.5 whitespace-nowrap rounded-app-row px-2 text-app-md text-app-mut group-hover:bg-app-hov group-hover:text-app-fg group-aria-selected:bg-app-sel group-aria-selected:font-medium group-aria-selected:text-app-fg phone:h-9">
                         {t(`detail.tab.${x.tab}`)}
                         {!!x.n && <span className="font-normal text-app-mut text-app-sm tabular-nums">{x.n}</span>}
                       </span>
