@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -37,7 +38,9 @@ func init() {
 				"says matter on deploying (such as steps to deploy or scripts to run); the notes of the user's brain left for " +
 				"the release (pending: release); a checklist of each of those with who checked it as done and when; and who " +
 				"holds the release; and how GitHub Actions last went on the main branch (ci), as kamar last read it. Prepare a release only after taking it with take_release. " +
-				"A repository that ships on each merge (on_merge) has no next release: it lists no pull requests and says what runs in production instead (running, says).",
+				"after_deploy is what the reviewer of a merged pull request left to do once it is deployed, whatever carried it: each stays, release after release, until it is checked, " +
+				"and is in the checklist too. " +
+				"A repository that ships on each merge (on_merge) has no next release: it lists no pull requests and says what runs in production instead (running, says), with its after_deploy.",
 			InputSchema: object(nil, repoProp),
 			Annotations: readOnly,
 			run:         getNextRelease,
@@ -66,7 +69,8 @@ func init() {
 			Title: "Check a thing to do on deploying",
 			Description: "Mark one item of the next release's checklist, as get_next_release lists it, as done, or as not done " +
 				"with done false; kamar records who and when. Check only what was really done. Only the session that holds the " +
-				"release may check its items: take it first; when another holds it, this fails and says who.",
+				"release may check its items: take it first; when another holds it, this fails and says who. Those of after_deploy " +
+				"are of no release: any session checks them, once done in production, without taking one, and they leave the list.",
 			InputSchema: object([]string{"item"}, map[string]any{
 				"repo": repoProp["repo"],
 				"item": str("The item, as the checklist of get_next_release names it."),
@@ -188,6 +192,36 @@ type noteView struct {
 	Done        *store.ReleaseCheck `json:"done,omitempty"`
 }
 
+// afterDeployView is something left to do once a merged pull request is deployed.
+type afterDeployView struct {
+	Item   string     `json:"item"`
+	What   string     `json:"what"`
+	Why    string     `json:"why,omitempty"`
+	Pull   int        `json:"pull"`
+	Title  string     `json:"title"`
+	URL    string     `json:"url,omitempty"`
+	Task   string     `json:"task"`
+	Merged *time.Time `json:"merged"`
+}
+
+// afterDeployItem starts the item of something left to do after deploying, before its number.
+const afterDeployItem = "deploy:"
+
+// LeftAfterDeploy is what is left to do after deploying the merged pull requests of the repository called name, each with
+// the item check_release_item takes for it, the latest merged first.
+func (s *Server) LeftAfterDeploy(name string) ([]LeftToDo, error) {
+	all, err := s.Store.AfterDeploys(name)
+	out := make([]LeftToDo, 0, len(all))
+	for _, d := range all {
+		out = append(out, leftOf(d))
+	}
+	return out, err
+}
+
+func leftOf(d store.AfterDeploy) LeftToDo {
+	return LeftToDo{Item: fmt.Sprintf("%s%d", afterDeployItem, d.ID), What: fmt.Sprintf("#%d %s", d.Pull.Number, d.What)}
+}
+
 type nextReleaseView struct {
 	Repo    string     `json:"repo"`
 	After   string     `json:"after,omitempty"`
@@ -200,10 +234,12 @@ type nextReleaseView struct {
 	Pulls   []nextPull      `json:"pulls"`
 	Notes   []noteView      `json:"notes"`
 	// Sections and Files are what the repository's release settings pick from each pull request.
-	Sections  []string    `json:"sections,omitempty"`
-	Files     []string    `json:"files,omitempty"`
-	Checklist []checkView `json:"checklist"`
-	Left      int         `json:"left_to_do"`
+	Sections []string `json:"sections,omitempty"`
+	Files    []string `json:"files,omitempty"`
+	// AfterDeploy is what is left to do once what merged is deployed, whatever release carried it.
+	AfterDeploy []afterDeployView `json:"after_deploy,omitempty"`
+	Checklist   []checkView       `json:"checklist"`
+	Left        int               `json:"left_to_do"`
 	// OnMerge says each merge reaches production on its own: the repository has no next release, and Running says
 	// what runs instead.
 	OnMerge bool         `json:"on_merge,omitempty"`
@@ -509,6 +545,16 @@ func (s *Server) nextRelease(ctx context.Context, ref string) (nextReleaseView, 
 	} else if ok {
 		v.CI = &ci
 	}
+	left, err := s.Store.AfterDeploys(name)
+	if err != nil {
+		return v, err
+	}
+	for _, d := range left {
+		l := leftOf(d)
+		v.AfterDeploy = append(v.AfterDeploy, afterDeployView{Item: l.Item, What: d.What, Why: d.Why, Pull: d.Pull.Number, Title: d.Pull.Title, URL: d.Pull.URL, Task: d.Task, Merged: at(d.Merged)})
+		v.Checklist = append(v.Checklist, checkView{Item: l.Item, What: l.What})
+		v.Left++
+	}
 	if s.Config.Get().ShipsOnMerge(r, name) {
 		return s.shipsOnMerge(v)
 	}
@@ -747,6 +793,22 @@ func checkReleaseItem(ctx context.Context, s *Server, args json.RawMessage) (any
 	if err != nil {
 		return nil, err
 	}
+	done := a.Done == nil || *a.Done
+	if n, ok := strings.CutPrefix(a.Item, afterDeployItem); ok {
+		_, name, err := s.releaseRepo(ctx, a.Repo)
+		if err != nil {
+			return nil, err
+		}
+		id, _ := strconv.ParseInt(n, 10, 64)
+		c, there, err := s.Store.CheckAfterDeploy(name, id, by, done)
+		if err != nil {
+			return nil, err
+		}
+		if !there {
+			return nil, fmt.Errorf("%s has nothing left to do after deploying with the item %q: get_next_release lists it in after_deploy", name, a.Item)
+		}
+		return checkedView(name, a.Item, done, c), nil
+	}
 	v, err := s.nextRelease(ctx, a.Repo)
 	if err != nil {
 		return nil, err
@@ -765,14 +827,17 @@ func checkReleaseItem(ctx context.Context, s *Server, args json.RawMessage) (any
 			return nil, store.HeldError{Hold: h}
 		}
 	}
-	done := a.Done == nil || *a.Done
 	c, err := s.Store.CheckRelease(v.Repo, a.Item, by, done)
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]any{"repo": v.Repo, "item": a.Item, "done": done}
+	return checkedView(v.Repo, a.Item, done, c), nil
+}
+
+func checkedView(repo, item string, done bool, c store.ReleaseCheck) map[string]any {
+	out := map[string]any{"repo": repo, "item": item, "done": done}
 	if done {
 		out["by"], out["at"] = c.By, c.At
 	}
-	return out, nil
+	return out
 }

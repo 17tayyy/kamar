@@ -841,6 +841,21 @@ test("what waits for a release goes by repository, and what is left to do is mar
   expect(document.body.textContent).not.toContain("Marked as done");
 });
 
+test("what needs production stays by its repository with nothing waiting for a release, until it is marked as done", async () => {
+  const left = { item: "deploy:9", what: "#7 Pay with a real card" };
+  // One has versions and none of its pull requests waits; the other has none.
+  const shop = { ...waits().releases![0], since: undefined, todo: [left], rows: [] };
+  const docs = { repo: "acme/docs", project: "docs", after: "", todo: [{ item: "deploy:10", what: "#3 See the page" }], rows: [] };
+  answers["/history?filter=to_release&by=repo"] = { ...waits(), releases: [shop, docs] };
+  await open("/tasks?filter=to_release");
+  expect(bands()).toEqual(["shopafter v5.2, out yesterday", "docs"]);
+  expect(all("[data-todo]").map((x) => x.dataset.todo)).toEqual(["deploy:9", "deploy:10"]);
+  answers["/history?filter=to_release&by=repo"] = { ...waits(), releases: [docs] };
+  await click($('[data-todo="deploy:9"]'));
+  expect(sent).toEqual([{ path: "/next/acme/shop/check", body: { item: "deploy:9", done: true } }]);
+  expect(bands()).toEqual(["docs"]);
+});
+
 test("a day pressed goes to what merged in it as kamar counts the days, whatever the browser's zone", async () => {
   const late = waits();
   late.releases![0].rows[0].day = dayAgo(1);

@@ -84,6 +84,7 @@ export interface HistoryRow extends BoardCard {
 export interface HistoryRelease {
   repo: string;
   project: string;
+  // after is empty in a repository without releases, and since missing when nothing waits and there is only something to do.
   after: string;
   after_at?: string;
   since?: string;
@@ -162,8 +163,8 @@ const inHistory: TaskState[] = ["done", "failed", "not_done", "needs_human", "ca
 // withTasks is the history once a change is made to these tasks: one deleted, or that goes on, is no longer in it.
 export function withTasks(data: History, ids: string[], to: (id: string) => TaskState | undefined): History {
   const gone = new Set(ids.filter((id) => !inHistory.includes(to(id)!)));
-  const left = <T extends { rows: HistoryRow[] }>(all: T[]) =>
-    all.map((d) => ({ ...d, rows: d.rows.filter((r) => r.type !== "work" || !gone.has(r.task!)) })).filter((d) => d.rows.length);
+  const left = <T extends { rows: HistoryRow[]; todo?: unknown[] }>(all: T[]) =>
+    all.map((d) => ({ ...d, rows: d.rows.filter((r) => r.type !== "work" || !gone.has(r.task!)) })).filter((d) => d.rows.length || d.todo?.length);
   if (!gone.size) return data;
   return { ...data, days: left(data.days), not_out: data.not_out?.filter((r) => !gone.has(r.task!)), releases: data.releases && left(data.releases) };
 }

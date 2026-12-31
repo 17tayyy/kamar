@@ -641,8 +641,9 @@ plan is `timer`.
   request opened from a release goes back to it on closing.
 - The notes of a release are written only on a press, "Write the notes", since they use the plan.
 - The filter "To release" goes by repository in the place of the days: after which version and when that was out, since when
-  they wait, its pull requests and what is left to do, marked as done with a press and undone for 5 s. A day pressed goes to
-  what merged in it.
+  they wait, its pull requests and what is left to do, marked as done with a press and undone for 5 s. What only
+  production can show stays there after the release, by its repository, which may have nothing else there, nor versions;
+  the work says it too, under "Once it is deployed", and marks it from when it merged. A day pressed goes to what merged in it.
 - The words and the repository are in the header, and on a phone behind the button of the filter, as in the pull requests.
 - What ends while it is open comes in by itself. Once the user has gone down, the row being read stays where it is, also as
   a new day comes at midnight.

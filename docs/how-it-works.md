@@ -30,6 +30,8 @@ Everything goes through an API, so the desktop app is one more client.
    changed and keeps what shows it. If that has it change something, the checks run again.
 5. **Review.** Another agent reads the change against what the task asked. A second one reads the code again for each
    finding that blocks: one it shows to be wrong becomes minor and costs no round. The others go back to the agent.
+   Before it approves, it settles what the agent says it did not try or left open: it checks it, sends it back, accepts
+   it, or sets it aside for once it is [deployed](usage.md#releases) when only production can show it.
 6. **Publish.** kamar pushes the branch and opens a draft pull request.
 7. **Follow.** kamar follows the pull request until it is merged: its agent goes on when the CI fails, twice at most,
    and when the base moves under it, one pull request of each base at a time, until two tries in a row do not settle it.

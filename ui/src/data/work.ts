@@ -465,6 +465,9 @@ export interface TaskView extends TaskLine {
   changes?: string;
   worktree?: string;
   branch?: string;
+  // after_deploy is what its reviewer left to do once it is deployed, until it is marked as done. repo and item, which mark
+  // it, come once its pull request merged.
+  after_deploy?: { what: string; why?: string; repo?: string; item?: string }[];
   resume?: string;
   resume_on?: string;
   can_go_on?: boolean;

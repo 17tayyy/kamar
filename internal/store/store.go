@@ -1397,6 +1397,9 @@ func (s *Store) Delete(id string) error {
 			return err
 		}
 	}
+	if err := leaveAfterDeploy(tx, id); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(`DELETE FROM follows WHERE kind IN (?, ?) AND target = ?`, FollowTask, FollowSkip, id); err != nil {
 		return err
 	}
