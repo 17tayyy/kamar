@@ -46,13 +46,14 @@ export const aside = (phone: boolean, full: boolean) =>
 export const splitText = "[[data-split]_&]:mx-0 @max-[860px]:[[data-split]_&]:max-w-none";
 
 // With all the room, what is open is a page: its text in a column to be read, over what can be done with it, and its data at
-// its side, or under it where they do not fit beside.
-export const roomyBody = "items-start @max-[860px]:flex-col";
+// its side, or under it where they do not fit beside. At its side they stay while the text goes by, and go by on their own
+// where they are taller than the page. The room of the bar of the scroll is kept, for them not to move with what the text has.
+export const roomyBody = "items-start [scrollbar-gutter:stable] @max-[860px]:flex-col";
 const column = "mx-auto w-full max-w-app-text px-8 ";
 export const roomyText = column + "pt-9 @max-[860px]:flex-none [[data-split]_&]:pt-3 " + splitText;
 export const roomyFoot = column + splitText;
 export const roomySide =
-  "sticky top-0 min-h-full w-app-rail shrink-0 border-app-line border-s px-5 py-5 [&>h3:first-child]:mt-0 @max-[860px]:static @max-[860px]:mx-auto @max-[860px]:min-h-0 @max-[860px]:w-full @max-[860px]:max-w-app-text @max-[860px]:border-0 @max-[860px]:px-8 " +
+  "sticky top-0 h-full w-app-rail shrink-0 overflow-y-auto border-app-line border-s px-5 py-5 [&>h3:first-child]:mt-0 @max-[860px]:static @max-[860px]:mx-auto @max-[860px]:h-auto @max-[860px]:w-full @max-[860px]:max-w-app-text @max-[860px]:border-0 @max-[860px]:px-8 " +
   splitText;
 
 // box holds the rows of a list, item is one of them, and heading goes over it.
