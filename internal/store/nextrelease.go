@@ -10,6 +10,8 @@ import (
 // The next release of a repository is what its main branch has since its latest release. One Claude Code session,
 // or the user from kamar's app, holds it while preparing it, and each thing it leaves to do on deploying gets checked
 // as done. Both belong to the latest release they came after: a new one lets the hold go and starts a clean list.
+// What is left for once it is deployed, in afterdeploy.go, is apart: a session checks it with no hold, and a new release
+// takes none of it away.
 
 // Actor is who does something to a release: a Claude Code session, by its id, or the user from kamar's app; Machine
 // is the computer it was on, when known.
