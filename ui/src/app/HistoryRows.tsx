@@ -413,7 +413,7 @@ function Reports({ rows }: { rows: HistoryRow[] }) {
             </p>
           )}
           {r.type === "work" && r.page && (
-            <a className={cn(plainButton, "relative mt-2.5 self-start", focus)} data-page={r.page} {...link(pageOf(address, r))}>
+            <a className={cn(plainButton, "relative z-2 mt-2.5 self-start", focus)} data-page={r.page} {...link(pageOf(address, r))}>
               <FileText />
               {t("history.menu.page")}
             </a>
