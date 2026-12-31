@@ -137,7 +137,8 @@ func (s *Store) HistoryFrom() (time.Time, error) {
 		UNION ALL SELECT COALESCE(strftime('%Y-%m-%dT%H:%M:%SZ', MIN(`+endedAt+`)), '') FROM pulls WHERE `+endedAt+` > julianday('2000-01-01')
 		UNION ALL SELECT COALESCE(MIN(at), '') FROM releases WHERE at > '2000'
 		UNION ALL SELECT COALESCE(MIN(updated_at), '') FROM pages WHERE updated_at > '2000'
-		UNION ALL SELECT COALESCE(MIN(at), '') FROM guard_runs WHERE at > '2000'`, func(row scanner) (time.Time, error) {
+		UNION ALL SELECT COALESCE(MIN(at), '') FROM guard_runs WHERE at > '2000'
+		UNION ALL SELECT COALESCE(MIN(ended_at), '') FROM pull_reviews WHERE state = 'done' AND ended_at > '2000'`, func(row scanner) (time.Time, error) {
 		var at string
 		err := row.Scan(&at)
 		return parseNano(at), err

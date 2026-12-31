@@ -95,6 +95,13 @@ func (s *Store) OpenPullReviews() ([]PullReview, error) {
 	return many(s.read, `SELECT `+pullReviewColumns+` FROM pull_reviews WHERE state = ? ORDER BY id`, scanPullReview, ReviewOpen)
 }
 
+// PullReviewsDone are the reviews that ended with a verdict from from until to, the oldest first. It may also give a few of
+// a moment before or after.
+func (s *Store) PullReviewsDone(from, to time.Time) ([]PullReview, error) {
+	return many(s.read, `SELECT `+pullReviewColumns+` FROM pull_reviews WHERE state = ? AND ended_at >= ? AND ended_at <= ? ORDER BY ended_at, id`, scanPullReview,
+		ReviewDone, fromStamp(from), stamp(to.Add(margin)))
+}
+
 const pullReviewStateColumns = `repo, number, sha, base, state, reason, why, until, asked`
 
 func scanPullReviewState(row scanner) (PullReviewState, error) {

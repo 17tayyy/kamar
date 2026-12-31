@@ -162,6 +162,7 @@ limit; "Bash" means the whole terminal as the user.
 | Briefs | `Factory.Brief` (`internal/factory/brief.go`), with `Task{}` | `dontAsk`, the readers' tools, in a worktree at the pull request's head | none | no | Anyone's pull request, forks of public repositories included |
 | Setup detector | `Factory.DetectSetup` (`internal/factory/detect.go`), with `Task{}` | `dontAsk`, the readers' tools | none | no | The repository |
 | Logo drawer | `Factory.DrawLogos` (`internal/factory/logos.go`), when the user asks, and once, by itself, for a project whose repositories carry no logo | no tools, in an empty folder | none | no | The project's name, up to 4,000 letters of the repository's README, which anyone with a merged commit wrote, and what the user asked for |
+| Summary of a day | `Factory.WriteDay` (`internal/factory/day.go`), once a day by itself, and when the user asks | no tools, in an empty folder | none | no | What kamar gives them: the titles of the works of the day and what each did, as its brief, its report or its pull request says, which anyone with a merged commit wrote |
 | Release notes | `Factory.ReleaseNotes` (`internal/factory/release.go`) | no tools | none | no | What kamar gives them: commits and PR titles |
 
 What the logo drawer answers is text of a stranger too, as a README may say what to draw. kamar takes from it only an SVG of

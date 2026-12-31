@@ -243,7 +243,7 @@ function Release({ id, address }: { id: string; address: string }) {
   );
 }
 
-// Happened is what a guard ran again and passed, or what was done as the brain was gone through.
+// Happened is what a guard did, or what was done as the brain was gone through.
 function Happened({ row: r }: { row: HistoryRow }) {
   const { icon: Icon, color, title, sub } = eventOf(r);
   return (
@@ -254,7 +254,7 @@ function Happened({ row: r }: { row: HistoryRow }) {
         <time dateTime={r.at}>{hourOf(r.at)}</time>
         <span>{sub}</span>
       </Under>
-      {r.type === "flaky" ? (
+      {r.type === "flaky" || r.type === "guard" ? (
         <>
           {r.detail && (
             <>

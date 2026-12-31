@@ -1,31 +1,52 @@
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useSyncExternalStore } from "react";
-import { again, api, peek } from "~/data/api";
 import { act, duplicateTask, onTasks } from "~/data/act";
+import { again, api, often, peek, seldom, useData } from "~/data/api";
+import { ofProject, waitedSince, type Board, type Placed } from "~/data/board";
+import {
+  aliasOf,
+  calendarPath,
+  dayOf,
+  dayPath,
+  filterOf,
+  historyAddress,
+  historyPath,
+  idOf,
+  isRow,
+  nameOf,
+  openDayOf,
+  type History,
+  type HistoryCalendar,
+  type HistoryDay,
+  type HistoryHead,
+  type HistoryRow,
+  type Kind,
+} from "~/data/history";
 import type { Loaded } from "~/data/live";
-import { aliasOf, dayOf, dayPath, filterOf, historyAddress, historyPath, idOf, isRow, openDayOf, type History, type HistoryDay, type HistoryRow, type Kind } from "~/data/history";
+import { workOf } from "~/data/whole";
 import { locale, t } from "~/i18n";
-import { historySeenKey, store, stored, useStoredOf } from "~/lib/stored";
 import { navigate, query } from "~/router";
 import { plain as unmarked } from "~/work/fold";
-import { shortRepo } from "~/work/format";
-import { copyAddress, onGitHub, type Action } from "./boardActions";
-import { isPlace, type Around, type Beside, type Place } from "./beside";
-import { useWatched } from "./useWatched";
-import type { Standing } from "./StateIcon";
 import { askSure } from "./askSure";
+import { boardPlace, isPlace, type Around, type Beside, type Place } from "./beside";
+import { copyAddress, onGitHub, type Action } from "./boardActions";
+import { useAway, type Away } from "./historyAway";
+import { awayBandsOf, bandsOf, inOrder, type Band } from "./historyBands";
+import { useInbox } from "./inboxView";
+import type { Standing } from "./StateIcon";
+import { useWatched } from "./useWatched";
 
-// What the page has besides its answer: how many pages of the days before were asked for, of which filter, what is unfolded,
-// whether the filter and the month are open and how many times a day was chosen.
+// What the page has besides its answer: how many pages of the days before were asked for, of which filter, and of the list
+// of the days, what is folded or unfolded, and whether the filter and the month are open.
 interface View {
   of: string;
   pages: number;
+  listed: number;
   unfolded: string[];
   filtering: boolean;
   month: boolean;
-  went: number;
 }
 
-let view: View = { of: "", pages: 0, unfolded: [], filtering: false, month: false, went: 0 };
+let view: View = { of: "", pages: 0, listed: 0, unfolded: [], filtering: false, month: false };
 const watchers = new Set<() => void>();
 function set(next: Partial<View>) {
   view = { ...view, ...next };
@@ -40,20 +61,21 @@ export const showFilter = (filtering: boolean) => set({ filtering });
 export const showMonth = (month: boolean) => set({ month });
 export const unfold = (key: string) => set({ unfolded: view.unfolded.includes(key) ? view.unfolded.filter((k) => k !== key) : [...view.unfolded, key] });
 
-// chooseDay chooses a day with the filter as it is. What waits for a release is not by day, and goes to it again.
-export function chooseDay(day: string) {
-  set({ went: view.went + 1 });
-  navigate(historyAddress(filterOf(location.search), { day, work: query("work") }), true);
-}
+// awayDay is the day of an address that asks for what ended while the user was away.
+export const awayDay = "new";
+
+// chooseDay shows a day whole, out of any filter.
+export const chooseDay = (day: string) => navigate(historyAddress({}, { day }));
 
 // A day comes as a date alone, which is the same one wherever it is read.
 export const dateOf = (day: string) => new Date(day + "T00:00:00Z");
-const long = new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+export const daysAfter = (day: string, n: number) => new Date(dateOf(day).getTime() + n * 86_400_000).toISOString().slice(0, 10);
 
-const [weekday, dayMonth, dayMonthYear] = [
+const [weekday, dayMonth, long, longWithYear] = [
   { weekday: "long" } as const,
   { day: "numeric", month: "long" } as const,
-  { day: "numeric", month: "long", year: "numeric" } as const,
+  { weekday: "long", day: "numeric", month: "long" } as const,
+  { weekday: "long", day: "numeric", month: "long", year: "numeric" } as const,
 ].map((how) => new Intl.DateTimeFormat(locale, { ...how, timeZone: "UTC" }));
 export const capital = (says: string) => says.charAt(0).toUpperCase() + says.slice(1);
 
@@ -62,88 +84,31 @@ const nearName = (day: string, today: string) => {
   return before === 0 || before === 1 ? t(before ? "prs.yesterday" : "prs.today") : "";
 };
 
-// dayName is a day in one go, by which one is today for kamar.
-export const dayName = (day: string, today: string) => nearName(day, today) || capital(long.format(dateOf(day)));
+// dateName is the date of a day in full, and dayName how it is called, by which one is today for kamar.
+export const dateName = (day: string, today: string) => capital((day.slice(0, 4) === today.slice(0, 4) ? long : longWithYear).format(dateOf(day)));
+export const dayName = (day: string, today: string) => nearName(day, today) || dateName(day, today);
 
-// dayWords are a day as its heading has it: how it is called, and its date.
-export function dayWords(day: string, today: string): [string, string] {
-  const date = (day.slice(0, 4) === today.slice(0, 4) ? dayMonth : dayMonthYear).format(dateOf(day));
-  return [nearName(day, today) || capital(weekday.format(dateOf(day))), date];
-}
+// dayWords are a day as a list has it: how it is called, and its date.
+export const dayWords = (day: string, today: string): [string, string] => [nearName(day, today) || capital(weekday.format(dateOf(day))), dayMonth.format(dateOf(day))];
 
-const hour = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" });
-const [ownWeekday, ownDate] = [new Intl.DateTimeFormat(locale, { weekday: "long" }), new Intl.DateTimeFormat(locale, { day: "numeric", month: "long" })];
-
-// clockOf is an hour with what goes before it in a sentence.
-export const clockOf = (at: Date) => t(at.getHours() === 1 ? "history.clock.one" : "history.clock", { hour: hour.format(at) });
+const ownDate = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long" });
 
 // againSays is when what did not work out did, asked for again.
-export function againSays(r: HistoryRow) {
+export function againSays(r: HistoryRow, clock: string) {
   const [was, at] = [new Date(r.at), new Date(r.again!)];
-  if (was.toDateString() === at.toDateString()) return t("history.again.at", { clock: clockOf(at) });
-  return t("history.again.on", { day: ownDate.format(at) });
+  return was.toDateString() === at.toDateString() ? t("history.again.at", { clock }) : t("history.again.on", { day: ownDate.format(at) });
 }
 
-// The history opens on what ended since the user was last at it, up to a week. Who comes back before three hours is still
-// at it, for what was new not to go as they read something else.
-const stays = 3 * 3_600_000;
-const week = 7 * 86_400_000;
+export const todayOf = (data: History | undefined) => data?.recent?.at(-1)?.day ?? new Date().toISOString().slice(0, 10);
 
-interface Seen {
-  since: number;
-  last: number;
+// dayIn is the day an address chooses, if any: the board says yesterday, which the history knows the day of.
+export function dayIn(data: History | undefined, address: string) {
+  const day = dayOf(address);
+  if (day === "yesterday") return data?.recent?.at(-2)?.day || "";
+  return /^\d{4}-\d\d-\d\d$/.test(day) && !Number.isNaN(dateOf(day).getTime()) && day <= todayOf(data) ? day : "";
 }
 
-function seenBy(now: number): Seen {
-  let seen: Partial<Seen> | undefined;
-  try {
-    seen = JSON.parse(stored(historySeenKey) || "{}") as Partial<Seen>;
-  } catch {
-    // What is kept is not of this.
-  }
-  if (!seen?.last) return { since: 0, last: now };
-  return now - seen.last > stays ? { since: seen.last, last: seen.last } : { since: seen.since || 0, last: seen.last };
-}
-
-// useSince is since when what ended is new to the user, or 0 for one who had not been at the history.
-export const useSince = () => useStoredOf(() => seenBy(Date.now()).since);
-
-// useSeen notes that the user is at the history: as it opens, and then as they do something, since a window can be left
-// open with nobody there.
-export function useSeen() {
-  const [, redraw] = useReducer((n: number) => n + 1, 0);
-  useEffect(() => {
-    let noted = 0;
-    const note = () => {
-      const now = Date.now();
-      if (now - noted < 30_000) return;
-      noted = now;
-      store(historySeenKey, JSON.stringify({ ...seenBy(now), last: now }));
-    };
-    note();
-    const does = ["pointermove", "pointerdown", "keydown", "wheel", "focus"];
-    does.forEach((what) => window.addEventListener(what, note, { passive: true }));
-    // Left alone for long, what was new is no longer.
-    const timer = window.setInterval(redraw, 60_000);
-    return () => {
-      does.forEach((what) => window.removeEventListener(what, note));
-      window.clearInterval(timer);
-    };
-  }, []);
-}
-
-// sinceFrom is from when the page tells what is new, and sinceSays how it says it.
-export const sinceFrom = (since: number, now = Date.now()) => since && Math.max(since, now - week);
-
-export function sinceSays(since: number, now = new Date()) {
-  if (!since) return t("history.since.today");
-  const at = new Date(since);
-  const days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(since).setHours(0, 0, 0, 0)) / 86_400_000);
-  if (days >= 7) return t("history.since.week");
-  if ((days === 0 && at.getHours() < 5) || (days === 1 && at.getHours() >= 20)) return t("history.since.night");
-  if (days === 0) return t("history.since.hour", { clock: clockOf(at) });
-  return days === 1 ? t("history.since.yesterday", { clock: clockOf(at) }) : t("history.since.day", { day: ownWeekday.format(at) });
-}
+export const isNarrowed = (address: string) => Object.keys(filterOf(address)).length > 0;
 
 interface Older {
   paths: string[];
@@ -165,98 +130,22 @@ function olderOf(next: string | undefined, pages: number, address: string, proje
   return { ...out, more: !!next };
 }
 
-export interface Shown {
-  // of is what the days are of: the page with its filter and its project, or nothing while that comes.
-  of: string;
+// Found is what a filter leaves of the days, with those before that were brought.
+export interface Found {
   days: HistoryDay[];
   more: boolean;
   bringing: Older["state"];
-  // reached says the days in the address are among those brought, or there are no more to bring.
+  // reached says the day of what is open is among those brought, or there are no more to bring.
   reached: boolean;
-  // chosen is the day the page shows first, and one is that day alone, asked for when the days brought pass over it.
-  chosen: string;
-  one?: HistoryDay;
-  // sections are the days as they are drawn, with what is new to the user first unless they chose what to see.
-  sections: Section[];
 }
 
-export const todayOf = (data: History | undefined) => data?.recent?.at(-1)?.day ?? new Date().toISOString().slice(0, 10);
-
-// dayIn is the day an address chooses, if any: the board says yesterday, which the history knows the day of.
-export function dayIn(data: History | undefined, address: string) {
-  const day = dayOf(address);
-  if (day === "yesterday") return data?.recent?.at(-2)?.day || "";
-  return /^\d{4}-\d\d-\d\d$/.test(day) && !Number.isNaN(dateOf(day).getTime()) && day <= todayOf(data) ? day : "";
-}
-
-// Section is what is new to the user, or what ended in a day. part says that some of the day is in what is new.
-export interface Section {
-  where: string;
-  day?: HistoryDay;
-  rows: HistoryRow[];
-  part?: boolean;
-}
-
-export const isNarrowed = (address: string) => Object.keys(filterOf(address)).length > 0;
-
-function sectionsOf(days: HistoryDay[], news: ((r: HistoryRow) => boolean) | undefined): Section[] {
-  if (!news) return days.map((day) => ({ where: day.day, day, rows: day.rows }));
-  const left = days.map((day) => ({ where: day.day, day, rows: day.rows.filter((r) => !news(r)) }));
-  return [{ where: "new", rows: days.flatMap((d) => d.rows.filter(news)) }, ...left.filter((s) => s.rows.length).map((s) => ({ ...s, part: s.rows.length < s.day.rows.length }))];
-}
-
-// Arranged is how the rows of a section go: the versions, the works by project, the one with the most first, and what
-// only happened. In each project what did not work out goes first.
-export interface Arranged {
-  releases: HistoryRow[];
-  bands: { project: string; rows: HistoryRow[] }[];
-  brain: HistoryRow[];
-  flaky: HistoryRow[];
-}
-
-export function arranged(rows: HistoryRow[]): Arranged {
-  const of = (type: HistoryRow["type"]) => rows.filter((r) => r.type === type);
-  const bands = new Map<string, HistoryRow[]>();
-  for (const r of rows.filter((x) => x.kind)) {
-    const project = r.project || shortRepo(r.repo || "");
-    bands.set(project, [...(bands.get(project) ?? []), r]);
-  }
-  const late = (r: HistoryRow) => (r.kind === "failed" ? 0 : 1);
-  const all = [...bands].map(([project, its]) => ({ project, rows: its.sort((x, y) => late(x) - late(y) || Date.parse(y.at) - Date.parse(x.at)) }));
-  return { releases: of("release"), bands: all.sort((x, y) => y.rows.length - x.rows.length), brain: of("brain"), flaky: of("flaky") };
-}
-
-// Sum is what some rows add up to, counted as kamar counts a day.
-export interface Sum {
-  works: number;
-  alone: number;
-  failed: number;
-  kinds: Partial<Record<Kind, number>>;
-  cost_usd?: number;
-  unpriced: number;
-}
-
-export function sumOf(rows: HistoryRow[]): Sum {
-  const sum: Sum = { works: 0, alone: 0, failed: 0, kinds: {}, unpriced: 0 };
-  for (const r of rows) {
-    if ((r.type !== "work" && r.type !== "pull") || r.bot || r.kind === "cancelled") continue;
-    sum.works++;
-    sum.kinds[r.kind!] = (sum.kinds[r.kind!] ?? 0) + 1;
-    if (r.alone) sum.alone++;
-    if (r.kind === "failed") sum.failed++;
-    if (r.cost_usd !== undefined) sum.cost_usd = (sum.cost_usd ?? 0) + r.cost_usd;
-    else if (r.type === "work") sum.unpriced++;
-  }
-  return sum;
-}
-
-// useDays are the days of the page and those before that were brought, and goes on bringing them up to the day in the
-// address.
-export function useDays(data: History | undefined, address: string, project: string): Shown {
+// useFound goes on bringing the days before up to that of what is open.
+function useFound(data: History | undefined, address: string, project: string): Found {
   const { of, pages: asked } = useView();
   const key = historyPath(address, project);
+  const narrowed = isNarrowed(address);
   // While the answer of a filter comes, the page still has that of the one before, which has other days before it.
-  const own = !!data && peek(key).data === data;
+  const own = narrowed && !!data && peek(key).data === data;
   const pages = own && of === key ? asked : 0;
   const [turn, redraw] = useReducer((n: number) => n + 1, 0);
   // turn says one of the pages has another answer.
@@ -273,28 +162,15 @@ export function useDays(data: History | undefined, address: string, project: str
   useEffect(() => {
     if (own && !older.state) had.current = { key, days };
   }, [own, key, days, older.state]);
-  const asks = dayIn(data, address);
-  const chosen = asks || todayOf(data);
-  const since = sinceFrom(useSince());
-  const news = !asks && !isNarrowed(address);
-  // What is new may go back some days, by a clock that is not the browser's, and what is open may be of a day before the one
-  // chosen.
-  const from = news && since ? new Date(since - 43_200_000).toISOString().slice(0, 10) : "";
-  const day = [asks, openDayOf(address), from].filter(Boolean).sort()[0];
+  const day = openDayOf(address);
   const more = pages ? older.more : !!data?.next;
   const reached = !day || (own && (!more || (days.at(-1)?.day ?? "9") <= day));
-  // The answer says what the last two weeks add up to. A day before them that the filter leaves with nothing says it itself.
-  const alone = own && reached && !data.releases && chosen < (data.recent?.[0]?.day ?? "") && !days.some((d) => d.day === chosen) ? dayPath(address, project, chosen) : "";
-  const paths = useMemo(() => (alone ? [...older.paths, alone] : older.paths), [older.paths, alone]);
-  useWatched(paths, redraw);
-  const said = alone ? (peek(alone) as Loaded<History>).data : undefined;
-  const today = todayOf(data);
-  const sections = useMemo(() => sectionsOf(days, news ? (r) => (since ? Date.parse(r.at) > since : r.day === today) : undefined), [days, news, since, today]);
+  useWatched(older.paths, redraw);
   const on = own && !reached;
   useEffect(() => {
     if (on && !older.state) set({ of: key, pages: pages + 1 });
   }, [on, older.state, key, pages]);
-  return { of: own ? key : "", days, more, bringing: older.state, reached, chosen, one: said?.days.find((d) => d.day === chosen), sections };
+  return { days, more, bringing: older.state, reached };
 }
 
 // loadOlder brings more days, or asks again for those that did not come.
@@ -304,6 +180,106 @@ export function loadOlder(data: History, address: string, project: string) {
   const { paths, state } = olderOf(data.next, pages, address, project);
   if (state === "failed") again(paths.at(-1)!);
   else if (!state) set({ of: key, pages: pages + 1 });
+}
+
+// Look is what the history shows beside its days.
+export interface Look {
+  // is says whether it is a day, what ended while the user was away, what a filter finds or what waits for a release.
+  is: "day" | "new" | "found" | "waits";
+  // day is the one it shows, with what it adds up to as soon as that is known, whole once its rows are here, and why
+  // they are not.
+  day: string;
+  head?: HistoryHead;
+  whole?: HistoryDay;
+  failed?: { why: string; retry: () => void };
+  // rows are those shown, and bands how they go; news is what ended while the user was away, when something did.
+  rows: HistoryRow[];
+  bands: Band[];
+  away: Away;
+  news: boolean;
+  waits: Placed[];
+  found: Found;
+}
+
+const nothing: HistoryRow[] = [];
+
+export function useLook(data: History | undefined, address: string, project: string): Look {
+  const found = useFound(data, address, project);
+  const away = useAway();
+  const board = useData<Board>("/board", seldom).data;
+  const waits = useInbox(useMemo(() => board && ofProject(board, project), [board, project]));
+  const plain = historyPath("", project);
+  // With a filter on, or while the answer without it comes, what there is is what kamar last said of it all.
+  const all = !isNarrowed(address) && data && peek(historyPath(address, project)).data === data ? data : (peek(plain).data as History | undefined);
+  const { since, came } = away;
+  const ended = useMemo(
+    () => (since && all ? all.days.flatMap((d) => d.rows.filter((r) => Date.parse(r.at) > since && Date.parse(r.at) <= came).map((r) => ({ ...r, day: d.day }))) : nothing),
+    [all, since, came],
+  );
+  const news = since > 0 && (ended.length > 0 || waits.some((p) => waitedSince(p) > since));
+  const asks = dayIn(data, address);
+  const is = data?.releases ? "waits" : isNarrowed(address) ? "found" : !asks && (news || dayOf(address) === awayDay) ? "new" : "day";
+  // With no day in the address it is the last one with something.
+  const day = asks || all?.days[0]?.day || todayOf(data);
+  const here = is === "day" ? all?.days.find((d) => d.day === day) : undefined;
+  const path = is === "day" && data && !here ? dayPath(project, day) : null;
+  const asked = useData<History>(path, seldom);
+  const whole = here ?? asked.data?.days.find((d) => d.day === day);
+  // Its text comes in a few seconds, with the user looking.
+  useData<History>(whole?.text?.writing ? path : null, often);
+  const rows = is === "new" ? ended : (whole?.rows ?? nothing);
+  const bands = useMemo(() => (is === "new" ? awayBandsOf(rows) : bandsOf(rows, whole?.text?.topics)), [is, rows, whole?.text]);
+  return {
+    is,
+    day,
+    head: whole ?? data?.recent?.find((d) => d.day === day),
+    whole,
+    failed: path && asked.error && !whole ? { why: asked.error, retry: () => again(path) } : undefined,
+    rows,
+    bands,
+    away,
+    news,
+    waits,
+    found,
+  };
+}
+
+// The list has the last two weeks, which came with the page, and the days before in pages of six weeks.
+const page = 42;
+
+export interface Listed {
+  // heads are the days with something, the latest first, and today.
+  heads: HistoryHead[];
+  more: boolean;
+  bringing: Older["state"];
+  load: () => void;
+}
+
+// useListed are the days of the list, down to the one shown.
+export function useListed(data: History, project: string, day: string): Listed {
+  const { listed } = useView();
+  const [turn, redraw] = useReducer((n: number) => n + 1, 0);
+  const oldest = data.recent?.[0]?.day ?? todayOf(data);
+  const pages = Math.max(listed, day < oldest ? Math.ceil((dateOf(oldest).getTime() - dateOf(day).getTime()) / 86_400_000 / page) : 0);
+  const paths = useMemo(
+    () => Array.from({ length: pages }, (_, i) => calendarPath(daysAfter(oldest, -page * (i + 1)), daysAfter(oldest, -page * i - 1), project)),
+    [pages, oldest, project],
+  );
+  useWatched(paths, redraw);
+  return useMemo(() => {
+    const got = paths.map((p) => peek(p) as Loaded<HistoryCalendar>);
+    const today = todayOf(data);
+    const recent = (data.recent ?? []).filter((d) => d.things || d.works || d.day === today).reverse();
+    const last = got.at(-1);
+    return {
+      heads: [...recent, ...got.flatMap((g) => [...(g.data?.days ?? [])].reverse())],
+      more: !last?.data || last.data.first < daysAfter(oldest, -page * paths.length),
+      bringing: !last || last.data ? "" : last.error ? "failed" : "loading",
+      load: () => (last?.error && !last.data ? again(paths.at(-1)!) : (!last || last.data) && set({ listed: paths.length + 1 })),
+    };
+    // turn says one of the pages has another answer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, paths, oldest, turn]);
 }
 
 const standings: Record<Kind, Standing["state"]> = {
@@ -342,39 +318,38 @@ export function actionsOfRow(r: HistoryRow): Action[] {
 }
 
 // dayOfThing is the day of what only the history has, for its address to find it again.
-const dayOfThing = (r: HistoryRow) => (r.type === "flaky" || r.type === "brain" ? (r.day ?? r.at.slice(0, 10)) : undefined);
+const dayOfThing = (r: HistoryRow) => (r.type === "flaky" || r.type === "guard" || r.type === "brain" ? (r.day ?? r.at.slice(0, 10)) : undefined);
 
 // onOf is the day the address of something says apart, when it needs one and it is not the one the address chooses.
 const onOf = (day: string | undefined, chosen: string) => (day !== chosen ? day : undefined);
 
-// foldOf is what folds the several times the brain or a guard did something, in a section.
-export const foldOf = (where: string, type: "brain" | "flaky") => `${type}:${where}`;
-
-// opensIn says whether what is open is among these rows, which are unfolded for it.
-export const opensIn = (rows: HistoryRow[], id: string) => rows.some((r) => isRow(r, id));
-
-// inOrder are the rows of a section one after another, as they are drawn. What is folded is passed over.
-function inOrder({ where, rows }: Section, unfolded: string[], id: string): HistoryRow[] {
-  const { releases, bands, brain, flaky } = arranged(rows);
-  const quiet = (type: "brain" | "flaky", all: HistoryRow[]) => (all.length === 1 || unfolded.includes(foldOf(where, type)) || opensIn(all, id) ? all : []);
-  return [...releases, ...bands.flatMap((b) => robotsOut(b.rows, unfolded, id)), ...quiet("brain", brain), ...quiet("flaky", flaky)];
-}
-
 const robotsOut = (rows: HistoryRow[], unfolded: string[], id: string) =>
-  rows.flatMap((r) => (r.type !== "bots" ? [r] : unfolded.includes(r.key) || opensIn(r.pulls!, id) ? r.pulls! : []));
+  rows.flatMap((r) => (r.type !== "bots" ? [r] : unfolded.includes(r.key) || r.pulls!.some((p) => isRow(p, id)) ? r.pulls! : []));
 
-// useHistoryBeside is the history as the page something opens beside: J and K go through all the days brought, in the order
-// they are drawn, and one of a day after the chosen, which is not in the page, chooses its own.
-export function useHistoryBeside(data: History | undefined, { id, project, address }: Around): Beside {
-  const { days, reached, more, bringing, chosen, sections } = useDays(data, address, project);
+// waitsShut is noted while what waits for the user is folded.
+export const waitsShut = "shut:new:waits";
+
+// isAside says that what waits is neither a work nor a pull request, as with a repository to set up: only the inbox has it.
+export const isAside = (p: Placed) => !!workOf(p)?.startsWith("wait:");
+
+// useHistoryBeside is the history as the page something opens beside: J and K go through what it shows, in the order it is
+// drawn.
+export function useHistoryBeside(data: History | undefined, { id, project, address, frame }: Around): Beside {
+  const look = useLook(data, address, project);
+  const board = useData<Board>("/board", seldom).data;
   const { unfolded } = useView();
-  const filter = filterOf(address);
-  const [day, of] = [dayOf(address), query("of")];
-  const rows = data?.releases ? data.releases.flatMap((r) => robotsOut(r.rows, unfolded, id)) : sections.flatMap((s) => inOrder(s, unfolded, id));
+  const { found } = look;
+  const [filter, day, of] = [filterOf(address), dayOf(address), query("of")];
+  const rows =
+    look.is === "waits"
+      ? data!.releases!.flatMap((r) => robotsOut(r.rows, unfolded, id))
+      : look.is === "found"
+        ? found.days.flatMap((d) => inOrder(d.day, bandsOf(d.rows), unfolded, id))
+        : inOrder(look.is === "day" ? look.day : "new", look.bands, unfolded, id);
   const placeOf = (r: HistoryRow): Place => ({
     id: idOf(r)!,
     alias: aliasOf(r),
-    title: r.title,
+    title: nameOf(r),
     project: r.project,
     standing: r.kind && standingOfKind(r.kind),
     where: r.kind ? t(`history.kind.${r.kind}`) : undefined,
@@ -382,25 +357,27 @@ export function useHistoryBeside(data: History | undefined, { id, project, addre
     row: r,
     day: dayOfThing(r),
   });
-  const after = data?.releases ? [] : days.filter((d) => d.day > chosen);
-  const later = new Map(after.flatMap((d) => d.rows.flatMap((r) => r.pulls ?? [r]).map((r) => [idOf(r), d.day] as const)));
-  const dayWith = (p: Place) => later.get(p.id) ?? day;
-  const list = rows.map(placeOf);
+  const waits = look.is === "new" && board && !unfolded.includes(waitsShut) ? look.waits.filter((p) => workOf(p) && !isAside(p)).map((p) => boardPlace(p, board, frame)) : [];
+  const list = [...waits, ...rows.map(placeOf)];
   // The days before come as the user nears the last one: where the list is not seen, going down it does not bring them.
   const at = list.findIndex((p) => isPlace(p, id));
-  const near = !data?.releases && more && !bringing && at >= 0 && at >= list.length - 2;
+  const near = look.is === "found" && found.more && !found.bringing && at >= 0 && at >= list.length - 2;
   useEffect(() => {
     if (near && data) loadOlder(data, address, project);
-  }, [near, data, address, project, days]);
-  // One that goes apart may be of a day that is not here.
-  const apart = at < 0 ? data?.not_out?.find((r) => isRow(r, id)) : undefined;
+  }, [near, data, address, project, found.days]);
+  // What only the history has, in a day that is not the one shown.
+  const on = openDayOf(address);
+  const brought = on && at < 0 ? data?.days.find((d) => d.day === on) : undefined;
+  const apart = useData<History>(on && at < 0 && data && !brought ? dayPath(project, on) : null, seldom);
+  const row = at < 0 ? (brought ? [brought] : (apart.data?.days ?? [])).flatMap((d) => d.rows.map((r) => ({ ...r, day: d.day }))).find((r) => isRow(r, id)) : undefined;
+  const known = look.is === "found" ? found.reached : look.is !== "day" || !!look.whole || !!look.failed;
   return {
     page: "history",
-    known: !!data && reached,
-    at: list[at] ?? (apart && placeOf(apart)),
+    known: !!data && known && (!on || at >= 0 || !!brought || !!apart.data || !!apart.error),
+    at: list[at] ?? (row && placeOf(row)),
     list,
     review: [],
-    address: (p) => historyAddress(filter, { day: dayWith(p), work: p.id, on: onOf(p.day, dayWith(p)) }),
+    address: (p) => historyAddress(filter, { day, work: p.id, on: onOf(p.day, day) }),
     closed: historyAddress(filter, { day, work: of }),
     seen: '[data-history] [data-row][aria-current="true"]',
   };

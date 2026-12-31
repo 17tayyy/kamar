@@ -55,9 +55,12 @@ const (
 	// rowBots are the pull requests of robots of a day, together, each a rowPull in Pulls.
 	rowBots = "bots"
 	rowPage = "page"
-	// These happened, and are no work: a release, a failure a guard ran again and passed, and the brain gone through.
+	// These happened, and are no work: a release, a review of someone else's pull request, a failure a guard ran again and
+	// passed, any other time a guard went off and the brain gone through.
 	rowRelease = "release"
+	rowReview  = "review"
 	rowFlaky   = "flaky"
+	rowGuard   = "guard"
 	rowBrain   = "brain"
 )
 
@@ -98,10 +101,29 @@ type historyHead struct {
 	Failed   int      `json:"failed"`
 	Cost     *float64 `json:"cost_usd,omitempty"`
 	Unpriced int      `json:"unpriced,omitempty"`
+	// Merged are its pull requests that went in, robots' apart, Reports what was reported, Reviews the pull requests of others
+	// kamar reviewed and Versions the names of what was released, the last first. Things are all its rows.
+	Merged   int      `json:"merged,omitempty"`
+	Reports  int      `json:"reports,omitempty"`
+	Reviews  int      `json:"reviews,omitempty"`
+	Versions []string `json:"versions,omitempty"`
+	Things   int      `json:"things,omitempty"`
+	// Worked is how many seconds its agents worked, and Additions and Deletions the lines its works changed.
+	Worked    int64 `json:"worked,omitempty"`
+	Additions int   `json:"additions,omitempty"`
+	Deletions int   `json:"deletions,omitempty"`
+	// Projects are those of its works, the one with the most first.
+	Projects []string `json:"projects,omitempty"`
+	// About is what an agent wrote it was about, and Top the title of the work that took the most.
+	About string `json:"about,omitempty"`
+	Top   string `json:"top,omitempty"`
 }
 
+// historyDay is a day with its rows. Text is what an agent wrote of it, and Asks says the user can ask for it.
 type historyDay struct {
 	historyHead
+	Text *historyText `json:"text,omitempty"`
+	Asks bool         `json:"asks,omitempty"`
 	Rows []historyRow `json:"rows"`
 }
 
@@ -147,16 +169,26 @@ type historyRow struct {
 	Chat    string `json:"chat,omitempty"`
 	// Changes are how many pull requests a release carried, or how many notes changed as the brain was gone through.
 	Changes int `json:"changes,omitempty"`
-	// Guard is the one that ran a failure again, and Detail what failed.
-	Guard  string `json:"guard,omitempty"`
-	Detail string `json:"detail,omitempty"`
+	// Guard is the one that ran a failure again or went off, Outcome what it did then and Detail what failed.
+	Guard   string `json:"guard,omitempty"`
+	Outcome string `json:"outcome,omitempty"`
+	Detail  string `json:"detail,omitempty"`
+	// Verdict is what the review of a pull request said of it, and Findings how many things it found.
+	Verdict  string `json:"verdict,omitempty"`
+	Findings int    `json:"findings,omitempty"`
 	// Undone says the user undid what changed as the brain was gone through.
 	Undone bool `json:"undone,omitempty"`
 	// Shelves are what was done on each shelf of the brain, and Held why it did not go through all of it.
 	Shelves []strange.ShelfKept `json:"shelves,omitempty"`
 	Held    string              `json:"held,omitempty"`
-	// text is that of its task, which its Gist comes from when its pull request has no summary.
-	text string
+	// Short is the title an agent gave it as it wrote of its day, and Schedule the name of the scheduled task it is of.
+	Short    string `json:"short,omitempty"`
+	Schedule string `json:"schedule,omitempty"`
+	// Image is the first of its captures.
+	Image *boardImage `json:"image,omitempty"`
+	// text is that of its task, which its Gist comes from when its pull request has no summary, and says what an agent wrote
+	// of it.
+	text, says string
 }
 
 // historyAsk is what a request asks of the history: only the rows depend on Filter, Words and Repo.
@@ -246,11 +278,14 @@ type historyReads struct {
 	// These are read by more, for what is no work.
 	pages  []store.Page
 	guards map[string]string
-	brain  []strange.LibrarianRun
+	// schedules are the names of the scheduled tasks, by their ids.
+	schedules map[string]string
+	brain     []strange.LibrarianRun
 }
 
 func (s *Server) historyReads(ctx context.Context, project string, shipping *mcp.Shipping) (*historyReads, error) {
-	h := &historyReads{Server: s, ctx: ctx, project: project, cfg: s.Config.Get(), now: s.now(), projects: map[string]string{}, shipping: shipping, guards: map[string]string{}}
+	h := &historyReads{Server: s, ctx: ctx, project: project, cfg: s.Config.Get(), now: s.now(), projects: map[string]string{}, shipping: shipping, guards: map[string]string{},
+		schedules: map[string]string{}}
 	h.loc = zoneOf(h.cfg)
 	if project != "" && !slices.Contains(h.cfg.ProjectNames(), project) {
 		return nil, fmt.Errorf("%w: %q", errNoProject, project)
@@ -280,6 +315,13 @@ func (h *historyReads) more() error {
 	}
 	for _, g := range guards {
 		h.guards[g.ID] = g.Name
+	}
+	schedules, err := h.Store.Schedules()
+	if err != nil {
+		return err
+	}
+	for _, sc := range schedules {
+		h.schedules[sc.ID] = sc.Name
 	}
 	h.brain = strange.LibrarianRuns(h.Store, time.Time{})
 	return nil
@@ -384,9 +426,13 @@ func (h *historyReads) tellDays(days []historyDay) error {
 // the user: it reads what their pull requests say.
 func (h *historyReads) tell(lists ...[]historyRow) error {
 	var refs []store.PullRef
+	var reports []store.Task
 	short := map[string]time.Time{}
 	for _, rows := range lists {
 		for _, r := range rows {
+			if r.Type == rowWork && r.Kind == historyReport {
+				reports = append(reports, store.Task{ID: r.Task, State: store.Done, ReportOnly: true, Finished: r.At})
+			}
 			if repo, n, ok := strings.Cut(r.Pull, "#"); ok {
 				number, _ := strconv.Atoi(n)
 				refs = append(refs, store.PullRef{Repo: repo, Number: number})
@@ -404,6 +450,10 @@ func (h *historyReads) tell(lists ...[]historyRow) error {
 	if err != nil {
 		return err
 	}
+	reported, err := h.saidIn(reports)
+	if err != nil {
+		return err
+	}
 	says, all := map[*historyRow]*saying{}, map[*saying]bool{}
 	for _, rows := range lists {
 		for i := range rows {
@@ -411,10 +461,19 @@ func (h *historyReads) tell(lists ...[]historyRow) error {
 			if at, ok := again[r.Task]; ok && r.Kind == historyFailed {
 				r.Again = &at
 			}
+			if r.Type == rowWork {
+				r.Image = h.image(r.Task, r.Rounds)
+			}
 			of := said[r.Pull]
 			switch {
+			case r.Type == rowReview:
+				// It says what its review did.
 			case r.Kind == historyFailed && r.Why != "":
 				// Why is what matters.
+			case r.says != "":
+				r.Gist = r.says
+			case r.Kind == historyReport && reported[r.Task] != "":
+				r.Gist = shorten(reported[r.Task], gistMost)
 			case of.Summary != "":
 				r.Gist = h.texts.of(of.Summary, false).gist(true, nil)
 			case r.text != "":
@@ -527,6 +586,10 @@ func (h *historyReads) days(from, to time.Time) ([]historyDay, error) {
 	if err != nil {
 		return nil, err
 	}
+	texts, err := h.dayTexts(from, to)
+	if err != nil {
+		return nil, err
+	}
 	var out []historyDay
 	at := map[string]int{}
 	for d := to.AddDate(0, 0, -1); !d.Before(from); d = d.AddDate(0, 0, -1) {
@@ -540,9 +603,11 @@ func (h *historyReads) days(from, to time.Time) ([]historyDay, error) {
 	}
 	for i := range out {
 		d := &out[i]
+		h.say(d.Rows, texts[d.Day])
 		d.Rows = h.together(d.Day, d.Rows)
 		slices.SortStableFunc(d.Rows, latestRow)
 		d.add(d.Rows)
+		h.written(d, texts[d.Day])
 	}
 	return out, nil
 }
@@ -554,13 +619,39 @@ func latestRow(x, y historyRow) int {
 	return strings.Compare(x.Key, y.Key)
 }
 
-// add counts the works of rows in the header of their day.
+// add counts the rows of a day in its header.
 func (d *historyHead) add(rows []historyRow) {
+	works, most := map[string]int{}, int64(-1)
 	for _, r := range rows {
+		if r.Kind != historyCancelled {
+			d.Things++
+		}
+		switch r.Type {
+		case rowRelease:
+			d.Versions = append(d.Versions, r.Title)
+		case rowReview:
+			d.Reviews++
+		case rowPage:
+			d.Reports++
+		}
 		if !r.isWork() {
 			continue
 		}
 		d.Works++
+		d.Worked, d.Additions, d.Deletions = d.Worked+r.Worked, d.Additions+r.Additions, d.Deletions+r.Deletions
+		switch r.Kind {
+		case historyProduction, historyToRelease, historyMerged:
+			d.Merged++
+		case historyReport:
+			d.Reports++
+		}
+		if works[r.Project]++; works[r.Project] == 1 {
+			d.Projects = append(d.Projects, r.Project)
+		}
+		// What took no agent is weighed by its lines, under all that did.
+		if took := r.Worked << 24; max(took, int64(r.Additions+r.Deletions)) > most {
+			most, d.Top = max(took, int64(r.Additions+r.Deletions)), r.titled()
+		}
 		if r.Alone {
 			d.Alone++
 		}
@@ -578,6 +669,15 @@ func (d *historyHead) add(rows []historyRow) {
 			d.Cost = &sum
 		}
 	}
+	slices.SortStableFunc(d.Projects, func(x, y string) int { return works[y] - works[x] })
+}
+
+// titled is the title of a row: the one an agent gave it, or else the one it has.
+func (r historyRow) titled() string {
+	if r.Short != "" {
+		return r.Short
+	}
+	return r.name()
 }
 
 // isWork says whether a row counts as a work: a task, or a pull request of a person with none, that nobody cancelled.
@@ -650,7 +750,7 @@ func (a historyAsk) wants(r historyRow) bool {
 	if a.Filter == "" && r.Kind == historyCancelled || a.Filter != "" && r.Kind != a.Filter || a.Repo != "" && !strings.EqualFold(r.Repo, a.Repo) {
 		return false
 	}
-	said := strings.ToLower(strings.Join([]string{r.Title, r.Repo, r.Project, r.Issue, r.Pull, r.Author, r.Task, r.Why, r.Guard, r.Detail}, "\n"))
+	said := strings.ToLower(strings.Join([]string{r.Title, r.Short, r.Schedule, r.Repo, r.Project, r.Issue, r.Pull, r.Author, r.Task, r.Why, r.Guard, r.Detail}, "\n"))
 	return !slices.ContainsFunc(a.Words, func(w string) bool { return !strings.Contains(said, w) })
 }
 
@@ -682,11 +782,15 @@ func (h *historyReads) rows(from, to time.Time) ([]historyRow, error) {
 	if err != nil {
 		return nil, err
 	}
+	reviews, err := h.reviewed(from, to)
+	if err != nil {
+		return nil, err
+	}
 	happened, err := h.happened(from, to)
 	if err != nil {
 		return nil, err
 	}
-	return h.within(from, to, slices.Concat(ended, pages, happened)), nil
+	return h.within(from, to, slices.Concat(ended, pages, reviews, happened)), nil
 }
 
 // within are the rows from from until to of the project asked for.
@@ -858,7 +962,7 @@ func (h *historyReads) work(of paired) (historyRow, bool) {
 	project, ours := h.projects[strings.ToLower(name)]
 	out := outlineOf(t)
 	r := historyRow{Key: "task:" + t.ID, Type: rowWork, State: t.State, At: t.Finished, Rounds: len(out.Rounds), Worked: int64(t.Worked / time.Second),
-		boardCard: boardCard{Task: t.ID, Title: firstLine(t.Text, 120), Repo: name, Project: project, Issue: t.IssueRef(), Machine: machineOf(t)}, text: t.Text}
+		boardCard: boardCard{Task: t.ID, Title: firstLine(t.Text, 120), Repo: name, Project: project, Issue: t.IssueRef(), Machine: machineOf(t)}, Schedule: h.schedules[t.Schedule], text: t.Text}
 	r.Additions, r.Deletions = linesOf(out, p)
 	if t.PRNumber != 0 {
 		r.URL = t.PRURL
@@ -1020,10 +1124,15 @@ func (h *historyReads) happened(from, to time.Time) ([]historyRow, error) {
 	}
 	for _, g := range runs {
 		project, ours := h.projects[strings.ToLower(g.Repo)]
-		if g.Outcome != store.GuardFlaky || !ours {
+		kind := rowGuard
+		if g.Outcome == store.GuardFlaky {
+			kind = rowFlaky
+		}
+		// One that joined another, or waits for its turn, is told by that one.
+		if !ours || g.Outcome == store.GuardAdded || g.Outcome == store.GuardWaiting {
 			continue
 		}
-		out = append(out, historyRow{Key: fmt.Sprintf("guard:%d", g.Seq), Type: rowFlaky, At: g.At, Guard: h.guards[g.Guard], Detail: g.Detail, URL: g.URL,
+		out = append(out, historyRow{Key: fmt.Sprintf("guard:%d", g.Seq), Type: kind, At: g.At, Guard: h.guards[g.Guard], Outcome: g.Outcome, Detail: g.Detail, URL: g.URL,
 			boardCard: boardCard{Title: g.Subject, Repo: g.Repo, Project: project}})
 	}
 	for _, b := range h.brain {
@@ -1134,7 +1243,7 @@ func (s *Server) historyCalendar(ctx context.Context, q url.Values) (historyCale
 		return v, err
 	}
 	for _, d := range slices.Backward(days) {
-		if d.Works > 0 {
+		if d.Things > 0 {
 			v.Days = append(v.Days, d.historyHead)
 		}
 	}

@@ -44,6 +44,7 @@ type Change struct {
 	Fold    *int                   `json:"fold_lines"`
 	Gen     *[]string              `json:"generated"`
 	Live    *LiveView              `json:"live_changes"`
+	Day     *DaySummaryView        `json:"day_summary"`
 	Prompt  *PromptNotesView       `json:"prompt_notes"`
 	Use     *config.NoteUse        `json:"note_use"`
 	Library *LibrarianView         `json:"librarian"`
@@ -404,6 +405,9 @@ func (in Change) apply(c *config.Config) {
 		if l.MaxMB != config.DefaultLiveMB {
 			c.Live.MaxMB = l.MaxMB
 		}
+	}
+	if d := in.Day; d != nil {
+		c.DaySummary = config.DaySummary{Off: !d.On}
 	}
 	if p := in.Prompt; p != nil {
 		c.PromptNotes = config.PromptNotes{Off: !p.On}

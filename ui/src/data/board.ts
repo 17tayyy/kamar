@@ -199,9 +199,9 @@ const dayOf = (when?: string) => (when ? new Date(when).toDateString() : "");
 // isReview says whether what waits is an open pull request for the user to review.
 export const isReview = (w: BoardWait) => w.kind === "pull" && !!w.pull && !goesIn(w);
 
-// since is when a card started to wait for the user, or did not work out.
-const since = (p: Placed) => Date.parse((p.column === "waiting" ? p.card.since : p.column === "ended" ? p.card.ended : undefined) ?? "") || 0;
-const latestFirst = (x: Placed, y: Placed) => since(y) - since(x);
+// waitedSince is when a card started to wait for the user, or did not work out.
+export const waitedSince = (p: Placed) => Date.parse((p.column === "waiting" ? p.card.since : p.column === "ended" ? p.card.ended : undefined) ?? "") || 0;
+const latestFirst = (x: Placed, y: Placed) => waitedSince(y) - waitedSince(x);
 
 // groups are those the board shows, in the order of its list, and shownIn what is in each, in the order it is seen: a work
 // is in one alone. Under way are what runs, what asks the user, what is in the queue and the pull requests that go in on

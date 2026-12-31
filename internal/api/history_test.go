@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -476,11 +477,11 @@ func TestADayWithNothingIsOnlyInTheLastTwoWeeks(t *testing.T) {
 	if len(v.Days) != 2 || v.Days[1].Day != "2026-12-20" {
 		t.Errorf("the days are %+v", v.Days)
 	}
-	if len(v.Recent) != historyRecent || v.Recent[0].Day != "2026-12-09" || v.Recent[12] != (historyHead{Day: "2026-12-21"}) || v.Recent[13].Works != 1 {
+	if len(v.Recent) != historyRecent || v.Recent[0].Day != "2026-12-09" || !reflect.DeepEqual(v.Recent[12], historyHead{Day: "2026-12-21"}) || v.Recent[13].Works != 1 {
 		t.Errorf("the last two weeks are %+v", v.Recent)
 	}
 	one := k.history("?day=2026-12-21")
-	if len(one.Days) != 1 || one.Days[0].historyHead != (historyHead{Day: "2026-12-21"}) || one.Days[0].Rows == nil || len(one.Days[0].Rows) != 0 {
+	if len(one.Days) != 1 || !reflect.DeepEqual(one.Days[0].historyHead, historyHead{Day: "2026-12-21"}) || one.Days[0].Rows == nil || len(one.Days[0].Rows) != 0 {
 		t.Errorf("the day with nothing = %+v", one.Days)
 	}
 }
@@ -527,11 +528,14 @@ func (k *kit) busyDay() historyHead {
 	k.page("page0001", "00000004", "", 1, at)
 	k.release("acme/api", "v1", at)
 	cost := 1.75
-	return historyHead{Day: "2026-12-21", Works: 5, Alone: 1, Failed: 1, Cost: &cost}
+	return historyHead{Day: "2026-12-21", Works: 5, Alone: 1, Failed: 1, Cost: &cost, Merged: 2, Reports: 2, Versions: []string{"v1"}, Things: 8, Worked: 270,
+		Additions: 100, Deletions: 14, Projects: []string{"api", "web"}, Top: "Costs 1.5"}
 }
 
 func sameHead(a, b historyHead) bool {
-	return a.Day == b.Day && a.Works == b.Works && a.Alone == b.Alone && a.Failed == b.Failed && (a.Cost == nil) == (b.Cost == nil) && (a.Cost == nil || *a.Cost == *b.Cost)
+	// Which of them have no cost is of another test.
+	a.Unpriced, b.Unpriced = 0, 0
+	return reflect.DeepEqual(a, b)
 }
 
 func TestTheHeaderOfADayCountsItsWorksWhateverFilterIsOn(t *testing.T) {
@@ -866,9 +870,9 @@ func TestTheHistoryTellsWhatHappenedThatIsNoWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i, outcome := range []string{store.GuardFlaky, "told"} {
+	for i, outcome := range []string{store.GuardFlaky, store.GuardTold, store.GuardAdded, store.GuardWaiting} {
 		k.exec(`INSERT INTO guard_runs (guard, at, repo, key, outcome, subject, detail, url) VALUES (?, ?, 'acme/api', ?, ?, 'CI', 'TestPager', 'u')`,
-			g.ID, at.Add(-time.Minute).Format(time.RFC3339), fmt.Sprint(i), outcome)
+			g.ID, at.Add(-time.Minute-time.Duration(i)*time.Second).Format(time.RFC3339), fmt.Sprint(i), outcome)
 	}
 	runs, _ := json.Marshal(map[string]any{"runs": []strange.LibrarianRun{
 		{At: at.Add(-2 * time.Minute), Shelves: []strange.ShelfKept{{Shelf: "projects/api", Keys: []string{"a.md", "b.md"}, Described: []string{"a.md"}}, {Shelf: "me", Topics: 3}}},
@@ -885,18 +889,19 @@ func TestTheHistoryTellsWhatHappenedThatIsNoWork(t *testing.T) {
 	for _, r := range v.Days[0].Rows {
 		got = append(got, fmt.Sprintf("%s %q %s %d v%d %s", r.Type, r.Title, r.Project, r.Changes, r.Version, r.Guard+r.Detail))
 	}
-	want := []string{`release "v2" api 3 v0 `, `flaky "CI" api 0 v0 The CITestPager`, `brain ""  2 v0 `, `page "The page" api 0 v4 `, `page "The page"  0 v1 `}
+	// What joined another, or waits for its turn, is told by that one.
+	want := []string{`release "v2" api 3 v0 `, `flaky "CI" api 0 v0 The CITestPager`, `guard "CI" api 0 v0 The CITestPager`, `brain ""  2 v0 `, `page "The page" api 0 v4 `, `page "The page"  0 v1 `}
 	if !slices.Equal(got, want) {
 		t.Errorf("what happened is\n%s\nnot\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	if v.Days[0].Works != 0 || v.Counts.Report != 2 {
 		t.Errorf("it counts as %d works, and %d reports", v.Days[0].Works, v.Counts.Report)
 	}
-	if b := v.Days[0].Rows[2]; len(b.Shelves) != 2 || b.Shelves[0].Shelf != "projects/api" {
+	if b := v.Days[0].Rows[3]; len(b.Shelves) != 2 || b.Shelves[0].Shelf != "projects/api" {
 		t.Errorf("going through the brain says it did %+v", b.Shelves)
 	}
 	// With a project, neither the brain nor what has none.
-	if got, want := keysOf(k.history("?project=api").Days), "release:acme/api@v2= guard:1= page:page0001=report"; got != want {
+	if got, want := keysOf(k.history("?project=api").Days), "release:acme/api@v2= guard:1= guard:2= page:page0001=report"; got != want {
 		t.Errorf("a project has %s, not %s", got, want)
 	}
 }

@@ -86,7 +86,7 @@ There are six sizes and three weights, which a test holds: no component writes o
 | `text-app-md` | 13 px | 14 px | What it does or is about, under or after its title; filters, tabs and small buttons |
 | `text-app` | 14 px | 15 px | The text of the app: a title in a list, a field, a button, what is read |
 | `text-app-lg` | 16 px | 16 px | The heading of a day and kamar's name |
-| `text-app-xl` | 20 px | 20 px | What a page is about: what is open beside it, the lead of the history, the title of a page on a phone |
+| `text-app-xl` | 20 px | 20 px | What a page is about: what is open beside it, the day of the history, the title of a page on a phone |
 | `text-app-2xl` | 24 px | 24 px | The title of what is open when it has the whole page |
 
 The three that are read most are one pixel larger on a phone, by themselves: nothing says a size apart for a phone. A field is
@@ -212,15 +212,14 @@ their sections say of those holds until each is redrawn.
 - One line, 40 px high, with no edge: its state, what it is known by where all of them have it, its title in 500, what it
   does or is about in `app-mut` and, at the end, its facts in `text-app-sm` and `app-mut`, each in its own column, with when
   the last one.
-- In what the page is about it takes two lines, 10 px over and under: the title, in up to two lines, and what it did under
-  it, in one.
+- What did not work out takes two lines, 8 px over and under: why goes under its title, in `app-red`.
 - The title goes first and never goes out. The facts leave whole, the least useful first, as the list narrows.
 - Only its state has a color. Its lines are `app-mut` in a list, and green and red only in what is open.
 - What only happened, such as a release or a pass of the brain, is a quieter row: 32 px, `text-app-md` and `app-mut`, with an
   icon with no color.
 - Under the pointer it is on `app-hov` and open on `app-sel`, with the corners of a row and with nothing at its side.
-- On a phone its title takes the lines it needs, up to four, and under it go what it does, in two lines, and its facts in a
-  line, with a dot between each and the next.
+- On a phone its title takes the lines it needs, up to three, and under it go its facts in a line, with a dot between each
+  and the next.
 
 ### The heading of a group
 
@@ -584,70 +583,101 @@ plan is `timer`.
 
 ## The history
 
-- It opens on what is new to the user: what ended since they were last there, "17 pieces of work since last night", with what
-  it adds up to under it, and then the days before, under a line that says "You had seen it up to here". Who comes back
-  within three hours still has the same as new. Away for more than a week, it is what ended in a week; and the first time, or
-  on another device, what ended today. With nothing new it says so and goes on with the days. With a version, a page or what
-  a robot did, but no work, it says "What is new since last night".
-- It is drawn from one answer, but for the days of the month, which nothing waits for. More days come on going down. Who was
-  away for long needs more than one answer: the days that are here are there while the rest comes, or cannot, under "What is
-  new in the last week", and how much it is is said once all of it is.
-- What it is about has a heading of 20 px: what is new or the day chosen, never both. Under it, how many of each kind there
-  are, each with the icon of its state, how many did not work out, or "Nothing failed", how many went in alone and what they
-  cost. If the cost of some is not known it says of how many, and never 0. What a filter, some words or a repository leave of
-  a day does not say that nothing failed.
-- The works go by project, the one with the most first. The heading of each says what it adds up to, and has what did not
-  work out in red. In each, what did not work out goes first and then the latest. A project shows 20 of what the page is
-  about and 8 of any other day, and "See 12 more" brings the rest. With a filter or some words, all of them are there.
-- The versions go before the projects, and what the brain and the guards did after them, in quiet rows, with the mark of
-  their project before the hour; the brain is of all of them, and has none. From two in a day they are one that unfolds, with
-  the marks of all. The updates of a robot go in one row in each project, which unfolds too.
-- What the page is about gives each work two lines, its title and what it did, and any other day one, with what it did after
-  the title where there is room for some words. What it did is the first of its brief or, with none, of its report or its
-  pull request.
-- What did not work out says why under its title, always, in the words of kamar when it has some, and whether it was done
-  again and when that went in. That is the pull request of the same work, asked for again, merged after it: neither the next
-  time of a scheduled task or a guard, nor one with no pull request.
-- At the end of a row, in columns: its rounds, its lines, what it took, what it cost, its issue or its pull request and the
-  hour, with the day where the rows of several go together. A cost is in US$ and says, under the pointer, that it is an
-  estimate: with the plan it is not paid. One kamar does not know is blank, never 0. One that went in alone has `bot` after
-  its title.
-- Up to 960 px wide the list leaves out the rounds of a row; up to 760 px, its lines and its cost; and up to 640 px, as
-  beside something open on a laptop, all but the hour. At 1440 px, with the days beside, a row has its lines and its cost. A
-  phone has them in a line under the title: how it ended, but for what is in production, which only its icon says, its issue
-  or its pull request, what it took and the hour.
-- At its right, `app-rail` wide, go the days of the month, what waits for a release and what did not work out in two weeks.
-  In less than 960 px, as on a laptop with something open beside the page, they are not there. With nothing open, the last
-  seven days are then over the list, and `calendar-days`, beside them, puts the month in their place and gives them back.
-- Each day of the month is darker the more ended in it, from `app-heat-0`, nothing, to `app-heat-4`, beside the one with the
-  most, and has a red dot when something did not work out. How many finished, and apart how many did not work out, are under
-  the pointer. The arrows go to the months before, down to the first that has something. A day pressed is the one chosen,
-  with those before it under it, and "Back to the latest" leaves it. Today is what the page opens on. The heading of a day in
-  the list chooses it too.
-- On a phone the last seven days, or those around the one chosen, go over the list, `app-touch` high, and `calendar-days`, at
-  the top, puts the month in their place.
-- "To release", at the right, says how many wait in each repository, after which version and since when, the one that waits
-  the longest first. One pressed shows only that repository, and pressed again all is back.
-- "Did not work out", under it, has the last five, each with when and why, or that it was done again and went in. Each opens
-  beside the page wherever its day is.
-- A filter is there only with something in it, or while it is on. A kind, words and a repository keep the day chosen. They
-  leave out what is new to the user: the list goes by day.
-- A row is what ended: a piece of work, a pull request with no task, or a page. The work of a day counts by the same rule
-  everywhere: neither the robots' nor what was cancelled counts.
-- Every row opens at the right of the page: a work or a pull request as on the board, a release with its notes and its pull
-  requests, a page with its versions and comments, or what happened. The day chosen stays, also with what is opened from
-  there. `J` and `K` pass by all of them in the order they are seen, bringing the days before as the last one comes near;
-  going back past the first of the day chosen chooses the one after. What has all the width gives it to the next one. A pull
-  request opened from a release goes back to it on closing.
+It is a diary: the days at the left, and beside them one of them whole, what ended while the user was away, or what they
+look for.
+
+### The days
+
+- The list is `w-76`, over a line of `app-line`, by weeks and then by months: this one, the last one and the name of
+  each month. A day has its number, in 16 px and 600, and beside it how it is called, today, yesterday or its weekday,
+  what it was about in one line, and under that the logos of its projects and, at the end, what it adds up to: the pull
+  requests that went in, the reviews, the reports, the version and, in red, what did not work out. Each is an icon with
+  its number, with its words under the pointer. A number that is 0 is not there.
+- What a day was about is what its text says, or else the title of the work with the most changes. Four projects or more
+  are two logos and "+2". With a project chosen there are none.
+- A day with nothing is not in the list, but for today. It comes with the last two weeks, and more days, six weeks at a
+  time, on going down.
+- Before the days go "While you were away", when something ended or started to wait then, and "To release", with how
+  many wait. Today says in `app-blue` how many wait for the user, the same as the inbox.
+- `calendar-days`, in the header, puts the month over the list. Each of its days is darker the more ended in it, from
+  `app-heat-0`, nothing, to `app-heat-4`, beside the one with the most, and has a red dot when something did not work
+  out. How many finished, and apart how many did not work out, are under the pointer. The arrows go to the months
+  before, down to the first that has something. A day pressed opens.
+- With something open beside the page, up to 760 px, the list leaves its room to the day.
+
+### A day
+
+- It opens on what is new to the user, and otherwise on the last day with something. The address of a day is its own,
+  and the arrows at its top go to the days with something before and after it.
+- From top to bottom: its date, in 20 px; what it was about, in some sentences; its figures, between two lines of
+  `app-line`; what its reports say, in cards; up to five captures of what was made; and all that ended, in groups.
+- What it was about is written by an agent once the day is over, in the language of the agents, with its topics and a
+  title and a sentence for each work. It is told as it is written, and if it cannot be, why. A day with none says in a
+  sentence how many pull requests went in and what did not work out, and "Write the summary" has it written, since it
+  uses the plan. Today has none until it is over. The full title of a work is under the pointer.
+- The figures are of what there is: the pull requests, with how many went in alone, what did not work out, the reviews,
+  the reports, the versions, the time of the agents, the lines and what it cost. If the cost of some is not known it
+  says of how many, and never 0. That of each work is under the pointer, on what it took. A cost is in US$ and says that
+  it is an estimate: with the plan it is not paid.
+- A report is a card with what it answers. A capture opens its work, and one whose file is gone is not there.
+- The works go by topic, and those in none, or in a day nobody wrote of, by project, the one with the most first. After
+  them go the reviews of other people's pull requests, the versions and what was automatic: the updates of a robot, the
+  guards and the brain. A heading folds its rows, and `J` and `K` pass over what is folded.
+- In each group what did not work out goes first and then they go as the day went, the earliest first.
+- A row is one line: the icon of how it ended, its issue or its pull request, its title, what it did where there is room
+  for some words, its rounds and what it took, its lines and the hour. A pull request with no task says who opened it,
+  unless it is the user's, and a review what it asks for. Where works of several projects go together, each has its logo
+  before the hour. One that went in alone has `bot` after its title.
+- What did not work out has a second line, which says why, always, in the words of kamar when it has some, and whether
+  it was done again and when that went in. That is the pull request of the same work, asked for again, merged after it:
+  neither the next time of a scheduled task or a guard, nor one with no pull request.
+- Up to 860 px wide a row leaves out its rounds; up to 640 px, as beside something open on a laptop, all but the hour.
+- What only happened goes in quiet rows, with the mark of its project before the hour; the brain is of all of them, and
+  has none. What the same guard did several times is one, with its hours, which unfolds. The updates of a robot go in
+  one row in each project, which unfolds too.
+- What counts as a work of a day goes by the same rule everywhere: neither the robots' nor what was cancelled counts.
+
+### While the user was away
+
+- It is what ended from when they left the history until they came back to it, "today, from 4:20 to 9:15", in any day.
+  Who comes back within three hours had not left, and still has it as it was. Away for more than a week, it is what
+  ended in a week. The first time, or on another device, there is none.
+- First goes what waits for the user, as in the inbox and with the same number, in cards: up to eight, and four on a
+  phone. "Go through the 12" opens the inbox. What is neither a work nor a pull request, as a repository to set up,
+  opens there too.
+- Then what ended goes by how it did, what did not work out first, and not by project: they have not seen it. The hour
+  of what is not of the last of those days has its day.
+- What it was about is said by kamar's rules and not by an agent: it has to be there at once.
+
+### Looking for something
+
+- The words are in the header, and the button of the filter beside them opens all that there is by days, with its kinds:
+  in production, to release, did not work out, reports and cancelled, each with its number and only with something in
+  it, or while it is on. The repository goes at their right. On a phone the button of the header opens the words and the
+  repository too.
+- It looks in all the days. The heading of each opens it whole. A filter keeps in the address the day that was open, and
+  taking it off goes back to it. Choosing a day leaves the filter.
+- "To release" goes by repository in the place of the days: after which version and when that was out, since when they
+  wait, its pull requests and what is left to do, marked as done with a press and undone for 5 s.
+
+### What opens
+
+- Every row opens at the right of the page: a work or a pull request as on the board, a release with its notes and its
+  pull requests, a page with its versions and comments, or what happened. `J` and `K` pass by all of them in the order
+  they are seen, bringing the days before as the last one of a filter comes near. What has all the width gives it to the
+  next one. A pull request opened from a release goes back to it on closing.
 - The notes of a release are written only on a press, "Write the notes", since they use the plan.
-- The filter "To release" goes by repository in the place of the days: after which version and when that was out, since when
-  they wait, its pull requests and what is left to do, marked as done with a press and undone for 5 s. A day pressed goes to
-  what merged in it.
-- The words and the repository are in the header, and on a phone behind the button of the filter, as in the pull requests.
-- What ends while it is open comes in by itself. Once the user has gone down, the row being read stays where it is, also as
-  a new day comes at midnight.
+- What ends while it is open comes in by itself. Once the user has gone down, the row being read stays where it is.
 - Deleting a work asks first, in a window: it cannot be undone.
-- On a phone, a page with its title at the top has the chosen project beside it, which opens the list of projects.
+
+### On a phone
+
+- The days are a page, and each day another, with the way back, how it is called and the arrows in its header. Going
+  back leaves the list where it was.
+- A row has its title, in the lines it needs, and under it its issue or its pull request, its rounds, who opened it and
+  its lines, with a dot between each and the next. What it did is in what opens.
+- The captures go in one line that moves sideways.
+- A page with its title at the top has the chosen project beside it, which opens the list of projects.
 
 ## What is automatic
 

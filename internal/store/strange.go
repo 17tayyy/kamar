@@ -846,6 +846,7 @@ var versioned = []struct {
 	{table: "pages", latest: []string{"updated_at"}},
 	{table: "note_words", sums: []string{"rev"}},
 	{table: "note_names", latest: []string{"at"}},
+	{table: "day_texts", latest: []string{"at"}},
 }
 
 var versionQuery = func() string {
@@ -873,7 +874,7 @@ var versionQuery = func() string {
 // Version changes whenever anything a client shows changes: tasks, conversations, proposals, pull requests,
 // releases, the plan's usage, the scheduled tasks, the guards, who had a task go on, what its agent was told while it ran
 // and has read, the ideas, the issues of kamar's own, the pages published, what the user said of the notes and their short
-// names, whoever wrote them.
+// names and what was written of each day, whoever wrote them.
 func (s *Store) Version() (string, error) {
 	var v string
 	err := s.read.QueryRow(versionQuery).Scan(&v)

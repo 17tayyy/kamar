@@ -24,6 +24,20 @@ export interface HistoryHead {
   cost_usd?: number;
   // unpriced are the tasks whose cost is not known.
   unpriced?: number;
+  // merged are its pull requests that went in, reviews those of others kamar reviewed, versions what was released, the last
+  // first, and things all that happened in it.
+  merged?: number;
+  reports?: number;
+  reviews?: number;
+  versions?: string[];
+  things?: number;
+  worked?: number;
+  additions?: number;
+  deletions?: number;
+  projects?: string[];
+  // about is what an agent wrote the day was about, and top the title of what took the most.
+  about?: string;
+  top?: string;
 }
 
 export interface HistoryWait {
@@ -40,15 +54,26 @@ export interface HistoryCalendar {
   days: HistoryHead[];
 }
 
+// HistoryDay is a day with its rows. text is what an agent wrote of it, and asks says that the user can ask for it.
 export interface HistoryDay extends HistoryHead {
   rows: HistoryRow[];
+  text?: DayText;
+  asks?: boolean;
+}
+
+// DayText is a day in some sentences, with its works by what they were about: the rows of each topic go by their keys.
+export interface DayText {
+  summary?: string;
+  topics?: { name: string; rows: string[] }[];
+  writing?: boolean;
+  error?: string;
 }
 
 export type Kind = "production" | "to_release" | "merged" | "failed" | "report" | "cancelled" | "done";
 
 export interface HistoryRow extends BoardCard {
   key: string;
-  type: "work" | "pull" | "bots" | "page" | "release" | "flaky" | "brain";
+  type: "work" | "pull" | "bots" | "page" | "release" | "review" | "flaky" | "guard" | "brain";
   kind?: Kind;
   at: string;
   // day is the one it ended in for kamar. It comes only with what waits for a release or goes apart: any other row comes
@@ -74,8 +99,17 @@ export interface HistoryRow extends BoardCard {
   page?: string;
   version?: number;
   changes?: number;
+  // guard is the one that went off, outcome what it did and detail what failed.
   guard?: string;
+  outcome?: string;
   detail?: string;
+  // verdict and findings are what the review of a pull request said of it.
+  verdict?: "merge" | "change" | "close";
+  findings?: number;
+  // short is the title an agent gave it as it wrote of its day, and schedule the scheduled task it is of.
+  short?: string;
+  schedule?: string;
+  image?: { url: string };
   undone?: boolean;
   shelves?: ShelfKept[];
   held?: string;
@@ -94,9 +128,9 @@ export interface HistoryRelease {
 export const filters = ["production", "to_release", "failed", "report", "cancelled"] as const;
 type Name = (typeof filters)[number];
 
-// Filter lives in the address, with the day chosen and what is open.
+// Filter lives in the address, with the day chosen and what is open. "all" looks through the days with nothing left out.
 export interface Filter {
-  filter?: Name;
+  filter?: Name | "all";
   q?: string;
   repo?: string;
 }
@@ -106,7 +140,7 @@ const queryOf = (address: string) => new URLSearchParams(address.split("?")[1] ?
 export function filterOf(address: string): Filter {
   const all = queryOf(address);
   const [name, q, repo] = [all.get("filter") as Name, all.get("q"), all.get("repo")];
-  return { ...(filters.includes(name) && { filter: name }), ...(q && { q }), ...(repo && { repo }) };
+  return { ...((filters.includes(name) || all.get("filter") === "all") && { filter: name }), ...(q && { q }), ...(repo && { repo }) };
 }
 
 export const dayOf = (address: string) => queryOf(address).get("day") || "";
@@ -133,8 +167,8 @@ export function historyPath(address: string, project: string, before = "") {
   return "/history" + (all && "?" + all);
 }
 
-// dayPath asks for one day alone, with what the filter leaves of it.
-export const dayPath = (address: string, project: string, day: string) => "/history?" + new URLSearchParams({ ...filterOf(address), ...(project && { project }), day }).toString();
+// dayPath asks for one day alone, whole.
+export const dayPath = (project: string, day: string) => "/history?" + new URLSearchParams({ ...(project && { project }), day }).toString();
 
 export const calendarPath = (from: string, to: string, project: string) => "/history/calendar?" + new URLSearchParams({ from, to, ...(project && { project }) }).toString();
 
@@ -151,11 +185,14 @@ export function releaseOf(id: string) {
 export function idOf(r: HistoryRow): string | undefined {
   if (r.type === "bots") return undefined;
   if (r.type === "work") return r.task;
-  return r.type === "pull" ? pullWork(r.pull!) : r.key;
+  return r.type === "pull" || r.type === "review" ? pullWork(r.pull!) : r.key;
 }
 
 export const aliasOf = (r: HistoryRow) => (r.type === "work" && r.pull ? pullWork(r.pull) : undefined);
 export const isRow = (r: HistoryRow, id: string) => !!id && (idOf(r) === id || aliasOf(r) === id);
+
+// nameOf is what a row goes by: the title an agent gave it, that of its scheduled task or its own.
+export const nameOf = (r: HistoryRow) => r.short || r.schedule || r.title;
 
 const inHistory: TaskState[] = ["done", "failed", "not_done", "needs_human", "cancelled"];
 

@@ -1,56 +1,49 @@
-import { Bot, Brain, ChevronRight, Package, ShieldCheck, type LucideIcon } from "lucide-react";
+import { Bot, Brain, ChevronDown, ChevronRight, FileText, Repeat, ShieldCheck, Tag, TriangleAlert, UserRound, type LucideIcon } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import { closeMenu, contextMenu } from "~/components/work/ContextMenu";
-import { filterOf, isRow, type HistoryRow, type Kind } from "~/data/history";
-import { locale, t, tn } from "~/i18n";
+import { idOf, isRow, nameOf, type HistoryRow } from "~/data/history";
+import { locale, t, tn, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link, useAddress, useQuery } from "~/router";
 import { plain as unmarked } from "~/work/fold";
 import { at as whenIs, shortRepo, titled, took, usd, whyText, whyWords } from "~/work/format";
 import { usePhone } from "~/work/phone";
 import { Lines, Ref } from "./BoardBits";
+import { cover } from "./BoardCard";
 import { BoardMenu } from "./BoardMenu";
-import {
-  actionsOfRow,
-  againSays,
-  arranged,
-  capital,
-  dateOf,
-  foldOf,
-  isNarrowed,
-  openAt,
-  opensIn,
-  standingOfKind,
-  sumOf,
-  unfold,
-  useView,
-  type Section,
-  type Sum,
-} from "./historyView";
+import { clockOf } from "./historyAway";
+import { foldOf, isShut, opensIn, projectOf, quietOf, shutOf, sumOf, type Band, type Quiet } from "./historyBands";
+import { actionsOfRow, againSays, capital, dateOf, openAt, standingOfKind, unfold, useView } from "./historyView";
 import { focus } from "./look";
 import { Mark, ProjectMark } from "./ProjectMark";
 import { StateIcon } from "./StateIcon";
 
-// The rows of the history: the works by project, each with what it did, and in a quiet line what only happened.
+// The rows of the history: the works by what they were about, each with what it did, and what else happened.
 
 const hour = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" });
 const dayAndHour = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
 const shortDay = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone: "UTC" });
+const list = new Intl.ListFormat(locale, { type: "conjunction" });
 
-const under = "rounded-app-row text-start transition-colors duration-100 hover:bg-app-hov aria-[current=true]:bg-app-sel";
-const line = cn("flex w-full min-w-0 gap-2.5 px-3 phone:items-start phone:py-2.75", under, focus, "focus-visible:-outline-offset-2");
+const under = cn("rounded-app-row text-start transition-colors duration-100 hover:bg-app-hov aria-[current=true]:bg-app-sel", focus, "focus-visible:-outline-offset-2");
+const line = cn("flex w-full min-w-0 gap-2.5 px-3 phone:min-h-app-touch phone:items-start phone:px-2 phone:py-2.25", under);
+
+const did: Record<string, Key> = { task: "history.guard.task", billing: "history.guard.billing", capped: "history.guard.capped" };
 
 // eventOf is what a row says of what only happened.
 export function eventOf(r: HistoryRow): { icon: LucideIcon; color: string; title: string; sub: string } {
+  const repo = shortRepo(r.repo || "");
   if (r.type === "release")
-    return {
-      icon: Package,
-      color: "text-app-done",
-      title: t("history.release", { repo: shortRepo(r.repo || ""), name: r.title }),
-      sub: r.changes ? tn("history.release.sub", r.changes) : "",
-    };
+    return { icon: Tag, color: "text-app-done", title: t("history.release", { repo, name: r.title }), sub: r.changes ? tn("history.release.sub", r.changes) : "" };
   if (r.type === "flaky")
     return { icon: ShieldCheck, color: "text-app-amber", title: t("history.flaky"), sub: r.guard ? t("history.flaky.sub", { name: r.guard }) : t("history.flaky.none") };
+  if (r.type === "guard")
+    return {
+      icon: TriangleAlert,
+      color: "text-app-amber",
+      title: t("history.guard", { name: r.guard || t("history.guard.none"), repo }),
+      sub: t(did[r.outcome || ""] ?? "history.guard.told"),
+    };
   return { icon: Brain, color: "text-app-mut", title: t("history.brain"), sub: r.undone ? t("history.brain.undone") : tn("history.brain.sub", r.changes || 0) };
 }
 
@@ -63,7 +56,10 @@ export function hourOf(at: string) {
 const authorOf = (r: HistoryRow) => (r.author || "").replace(/\[bot\]$/, "");
 const updates = (r: HistoryRow) => r.pulls!.every((p) => /^(dependabot|renovate)$/.test(authorOf(p)));
 
-export const titleOf = (r: HistoryRow) => (r.type === "bots" ? tn(updates(r) ? "history.updates" : "prs.bots", r.pulls!.length) : titled(unmarked(r.title), r.issue));
+export const titleOf = (r: HistoryRow) => (r.type === "bots" ? tn(updates(r) ? "history.updates" : "prs.bots", r.pulls!.length) : titled(unmarked(nameOf(r)), r.issue));
+
+// fullTitle is the title a work has where the one a row shows was given to it as its day was written.
+const fullTitle = (r: HistoryRow) => (r.type === "bots" ? titleOf(r) : titled(unmarked(r.title), r.issue));
 
 // aboutOf is what a work did, and of the robots' pull requests where they are and who made them.
 function aboutOf(r: HistoryRow) {
@@ -72,72 +68,83 @@ function aboutOf(r: HistoryRow) {
     return authorOf(r) ? t("history.by", { repos, who: authorOf(r) }) : repos;
   }
   const version = r.type === "page" && (r.version || 0) > 1 && t("history.version", { n: r.version! });
-  return [r.type === "pull" && !r.bot && !r.mine && r.author, version, r.gist && unmarked(r.gist)].filter(Boolean).join(" · ");
+  return [version, r.gist && unmarked(r.gist)].filter(Boolean).join(" · ");
 }
 
 // What did not work out says why, in kamar's words when it has some, and whether it was done again.
 const failsFor = (r: HistoryRow) => capital((whyWords(r.why) || whyText(r.why) || t("history.kind.failed")).replace(/[.:\s]+$/, ""));
 
-function About({ r, className }: { r: HistoryRow; className?: string }) {
-  if (r.kind === "failed")
-    return (
-      <span className="mt-0.5 flex min-w-0 gap-x-1.5 text-app-md text-app-mut phone:flex-col" data-why="">
-        <span className="min-w-0 truncate text-app-red phone:line-clamp-2 phone:whitespace-normal phone:wrap-anywhere">{failsFor(r)}.</span>
-        {r.again && <span className="shrink-0">{againSays(r)}.</span>}
-      </span>
-    );
-  const says = aboutOf(r);
-  return says ? (
-    <span className={className} data-gist="">
-      {says}
-    </span>
-  ) : null;
-}
+const Why = ({ r }: { r: HistoryRow }) => (
+  <span className="mt-0.5 flex min-w-0 gap-x-1.5 text-app-md text-app-mut phone:flex-col" data-why="">
+    <span className="min-w-0 truncate text-app-red phone:line-clamp-2 phone:whitespace-normal phone:wrap-anywhere">{failsFor(r)}.</span>
+    {r.again && <span className="shrink-0">{againSays(r, clockOf(new Date(r.again)))}.</span>}
+  </span>
+);
 
-const pullOf = (r: HistoryRow) => (r.pull ? t("history.pull", { n: r.pull.split("#")[1] }) : "");
+// refOf is what a work is known by: its issue, or its pull request.
+const hasRef = (r: HistoryRow) => !!(r.issue || r.pull);
+const refOf = (r: HistoryRow) => (r.issue && r.type !== "review" ? <Ref card={r} plain /> : r.pull ? t("history.pull", { n: r.pull.split("#")[1] }) : null);
+
+const roundsOf = (r: HistoryRow) => !!r.rounds && tn("board.rounds", r.rounds);
+// verdictOf is what the review of a pull request said of it.
+const verdictOf = (r: HistoryRow) =>
+  r.verdict === "merge"
+    ? t("history.review.merge")
+    : r.verdict === "close"
+      ? t("history.review.close")
+      : r.findings
+        ? tn("history.review.changes", r.findings)
+        : t("history.review.change");
 
 // When is the hour of a row. Where the rows of several days go together, dated is today and any other day goes with it.
 function When({ r, dated }: { r: HistoryRow; dated?: string }) {
   return (
-    <time className={cn("shrink-0 text-end", dated ? "not-phone:min-w-22" : "not-phone:min-w-9.5")} dateTime={r.at} title={whenIs(r.at)}>
+    <time className={cn("shrink-0 text-end tabular-nums", dated ? "not-phone:min-w-22" : "not-phone:min-w-10")} dateTime={r.at} title={whenIs(r.at)}>
       {dated && r.day && r.day !== dated && shortDay.format(dateOf(r.day)) + ", "}
       {hour.format(new Date(r.at))}
     </time>
   );
 }
 
-// Facts are the columns of a row. The less room the list has, the fewer: what is open beside it takes most of them.
-function Facts({ r, dated }: { r: HistoryRow; dated?: string }) {
+const By = ({ r }: { r: HistoryRow }) => (
+  <span className="inline-flex min-w-0 items-center gap-1" data-by="">
+    <UserRound aria-hidden="true" className="size-3.25 shrink-0" />
+    <span className="truncate">{authorOf(r)}</span>
+  </span>
+);
+const isOthers = (r: HistoryRow) => !!r.author && !r.bot && !r.mine && r.type !== "bots";
+
+// Facts are the columns of a row. The less room the list has, the fewer: what is open beside it takes most of them. mixed
+// says that rows of several projects go together, and each says its own.
+function Facts({ r, dated, mixed }: { r: HistoryRow; dated?: string; mixed?: boolean }) {
   const column = "flex shrink-0 justify-end whitespace-nowrap";
+  const works = [roundsOf(r), !!r.worked && took(r.worked)].filter(Boolean).join(" · ");
+  const cost = r.cost_usd !== undefined ? `${usd(r.cost_usd)}. ${t("history.cost")}` : undefined;
   return (
     <span className="ms-auto flex h-5 shrink-0 items-center gap-3.5 ps-2 text-app-mut text-app-sm tabular-nums" data-facts="">
-      <span className={cn(column, "w-17 @max-[960px]:hidden")}>
-        {!!r.rounds && <span title={t("board.roundsHint")}>{r.rounds === 1 ? t("board.firstTime") : t("board.rounds", { n: r.rounds })}</span>}
+      <span className={cn(column, "min-w-34 max-w-48 @max-[860px]:hidden")} data-cost={r.cost_usd} title={cost}>
+        {isOthers(r) ? <By r={r} /> : works}
       </span>
-      <span className={cn(column, "min-w-20 @max-[760px]:hidden")}>
-        <Lines added={r.additions || 0} taken={r.deletions || 0} />
+      <span className={cn(column, "min-w-25 @max-[640px]:hidden")}>
+        {r.type === "review" ? <span data-verdict="">{verdictOf(r)}</span> : <Lines added={r.additions || 0} taken={r.deletions || 0} />}
       </span>
-      <span className={cn(column, "min-w-16.5 @max-[640px]:hidden")}>{!!r.worked && <span title={t("board.took")}>{took(r.worked)}</span>}</span>
-      <span className={cn(column, "min-w-13 @max-[760px]:hidden")} data-cost="">
-        {r.cost_usd !== undefined && <span title={t("history.cost")}>{usd(r.cost_usd)}</span>}
-      </span>
-      <span className={cn(column, "min-w-13 @max-[640px]:hidden")}>{r.issue ? <Ref card={r} plain /> : pullOf(r)}</span>
+      {mixed && <Mark name={projectOf(r)} />}
       <When dated={dated} r={r} />
     </span>
   );
 }
 
 // Meta says on a phone, under a work, what the columns do.
-function Meta({ r, dated }: { r: HistoryRow; dated?: string }) {
-  const { filter } = filterOf(useAddress());
+function Meta({ r }: { r: HistoryRow }) {
+  const lines = !!(r.additions || r.deletions);
   const says = [
-    r.kind !== "production" && r.kind !== filter && r.kind !== "failed" && t(`history.kind.${r.kind!}`),
-    r.issue ? <Ref card={r} plain /> : pullOf(r),
-    !!r.worked && took(r.worked),
-    <When dated={dated} r={r} />,
+    refOf(r),
+    r.type === "review" ? verdictOf(r) : roundsOf(r),
+    isOthers(r) && authorOf(r),
+    lines && <Lines added={r.additions || 0} taken={r.deletions || 0} />,
   ].filter(Boolean);
-  return (
-    <span className="mt-1 block text-app-md text-app-mut tabular-nums" data-meta="">
+  return says.length ? (
+    <span className="mt-0.5 block text-app-md text-app-mut tabular-nums [&>span]:inline-flex" data-meta="">
       {says.map((x, i) => (
         <Fragment key={i}>
           {i > 0 && " · "}
@@ -145,19 +152,21 @@ function Meta({ r, dated }: { r: HistoryRow; dated?: string }) {
         </Fragment>
       ))}
     </span>
-  );
+  ) : null;
 }
 
 interface RowProps {
   row: HistoryRow;
-  // two gives it a line for what it did, and dated is as in When.
-  two?: boolean;
+  // dated is as in When, and mixed as in Facts.
   dated?: string;
+  mixed?: boolean;
+  // bare says that none of those it goes with has a reference, and leaves no room for it.
+  bare?: boolean;
   // inside says it is one of the pull requests of a row of robots.
   inside?: boolean;
 }
 
-export function Row({ row: r, two, dated, inside }: RowProps) {
+export function Row({ row: r, dated, mixed, bare, inside }: RowProps) {
   const address = useAddress();
   const work = useQuery("work");
   const phone = usePhone();
@@ -165,14 +174,18 @@ export function Row({ row: r, two, dated, inside }: RowProps) {
   const robots = r.type === "bots";
   const open = robots && (unfolded.includes(r.key) || opensIn(r.pulls!, work));
   // Why something did not work out always has its line.
-  const tall = two || r.kind === "failed";
-  const looks = cn(line, tall ? "py-2.5" : "h-10 items-center phone:h-auto", "phone:min-h-app-touch", inside && "ps-9.5 phone:ps-9.5");
+  const tall = r.kind === "failed";
+  const looks = cn(line, tall ? "py-2" : "h-10 items-center phone:h-auto", inside && "ps-9.5 phone:ps-9.5");
   const says = titleOf(r);
   // A word too long for a line breaks before its end.
   const end = Math.max(says.lastIndexOf(" ") + 1, says.length - 12);
   const title = (
     // What is only said aloud stays in it, or the page would go sideways as far as an uncut title goes.
-    <span className={cn("relative min-w-0 font-medium", tall || phone ? "line-clamp-2 wrap-anywhere phone:line-clamp-3" : "max-w-full truncate")} data-title="" title={says}>
+    <span
+      className={cn("relative min-w-0 font-medium", phone ? "line-clamp-3 wrap-anywhere" : tall ? "block truncate" : "max-w-full truncate @max-[640px]:flex-1")}
+      data-title=""
+      title={fullTitle(r)}
+    >
       {says.slice(0, end)}
       {/* What goes after the last word stays on its line, and never on one of its own. */}
       <span className="whitespace-nowrap">
@@ -187,27 +200,43 @@ export function Row({ row: r, two, dated, inside }: RowProps) {
       </span>
     </span>
   );
+  const about = !tall && aboutOf(r);
+  const icon = "mx-px flex shrink-0 items-center";
   const shown = (
     <>
-      <span className={cn("mx-px flex shrink-0 items-center", tall ? "h-5 phone:h-lh" : "phone:h-lh")} data-kind={r.kind} title={t(`history.kind.${r.kind!}`)}>
-        <StateIcon standing={standingOfKind(r.kind!)} />
-        {/* On a phone the rest are said under the title. */}
-        {(!phone || r.kind === "production") && <span className="sr-only">{t(`history.kind.${r.kind!}`)}</span>}
-      </span>
+      {r.type === "review" || robots ? (
+        <span className={cn(icon, "text-app-mut phone:h-lh [&>svg]:size-3.5")}>{robots ? <Bot aria-hidden="true" /> : <ShieldCheck aria-hidden="true" />}</span>
+      ) : (
+        <span className={cn(icon, tall ? "h-5 phone:h-lh" : "phone:h-lh")} data-kind={r.kind} title={t(`history.kind.${r.kind!}`)}>
+          <StateIcon standing={standingOfKind(r.kind!)} />
+          <span className="sr-only">{t(`history.kind.${r.kind!}`)}</span>
+        </span>
+      )}
+      {!phone && !robots && !bare && <span className={cn("w-15 shrink-0 text-app-md text-app-mut tabular-nums", tall && "h-5 leading-5")}>{refOf(r)}</span>}
       {tall || phone ? (
         <span className="min-w-0 flex-1">
           {title}
-          {tall && <About className="mt-0.5 line-clamp-1 wrap-anywhere text-app-md text-app-mut phone:line-clamp-2" r={r} />}
-          {phone && <Meta dated={dated} r={r} />}
+          {tall && <Why r={r} />}
+          {phone && <Meta r={r} />}
         </span>
       ) : (
         // What it did goes after its title where there is room for some words of it.
         <span className="flex h-5 min-w-[40cqw] flex-1 flex-wrap items-center gap-x-2.5 overflow-hidden">
           {title}
-          <About className="min-w-0 flex-[1_1_150px] truncate text-app-md text-app-mut leading-5 @max-[640px]:hidden" r={r} />
+          {about && (
+            <span className="min-w-0 flex-[1_1_150px] truncate text-app-md text-app-mut leading-5 @max-[640px]:hidden" data-gist="">
+              {about}
+            </span>
+          )}
         </span>
       )}
-      {!phone && <Facts dated={dated} r={r} />}
+      {phone ? (
+        <span className="h-lh shrink-0 text-app-mut text-app-sm">
+          <When dated={dated} r={r} />
+        </span>
+      ) : (
+        <Facts dated={dated} mixed={mixed} r={r} />
+      )}
     </>
   );
   if (robots)
@@ -219,7 +248,7 @@ export function Row({ row: r, two, dated, inside }: RowProps) {
         {open && r.pulls!.map((p) => <Row dated={dated} inside key={p.key} row={p} />)}
       </>
     );
-  const actions = r.type === "page" ? undefined : contextMenu(() => <BoardMenu actions={actionsOfRow(r)} close={closeMenu} />);
+  const actions = r.type === "page" || r.type === "review" ? undefined : contextMenu(() => <BoardMenu actions={actionsOfRow(r)} close={closeMenu} />);
   return (
     <a aria-current={isRow(r, work) || undefined} className={looks} data-row={r.key} data-type={r.type} {...link(openAt(address, r))} {...actions}>
       {shown}
@@ -228,10 +257,19 @@ export function Row({ row: r, two, dated, inside }: RowProps) {
 }
 
 const quiet = cn(
-  "flex min-h-app-row w-full min-w-0 items-center gap-2.5 px-3.25 text-app-md text-app-mut phone:min-h-app-touch [&>svg]:size-3.5 [&>svg]:shrink-0",
+  "flex min-h-10 w-full min-w-0 items-center gap-2.5 px-3 phone:min-h-app-touch phone:px-2 [&>svg]:mx-px [&>svg]:size-3.5 [&>svg]:shrink-0 [&>svg]:text-app-mut",
   under,
-  focus,
-  "focus-visible:-outline-offset-2",
+);
+const words = "min-w-0 truncate phone:whitespace-normal phone:py-2.25";
+const Says = ({ title, sub }: { title: string; sub?: string }) => (
+  <span className={words}>
+    <span className="font-medium">{title}</span>
+    {sub && (
+      <span className="ms-2.5 text-app-md text-app-mut phone:ms-0 phone:block" data-gist="">
+        {sub}
+      </span>
+    )}
+  </span>
 );
 
 // Event is what only happened, in a line that asks for nothing.
@@ -240,13 +278,10 @@ function Event({ row: r, inside, dated }: { row: HistoryRow; inside?: boolean; d
   const work = useQuery("work");
   const { icon: Icon, title, sub } = eventOf(r);
   return (
-    <a aria-current={isRow(r, work) || undefined} className={cn(quiet, inside && "ps-9.5")} data-row={r.key} data-type={r.type} {...link(openAt(address, r))}>
+    <a aria-current={isRow(r, work) || undefined} className={cn(quiet, inside && "ps-9.5 phone:ps-9.5")} data-row={r.key} data-type={r.type} {...link(openAt(address, r))}>
       <Icon aria-hidden="true" />
-      <span className="min-w-0 truncate">
-        <span className={r.type === "release" ? "font-medium text-app-fg2" : undefined}>{title}</span>
-        {sub && <span className="phone:hidden"> · {sub}</span>}
-      </span>
-      <span className="ms-auto flex shrink-0 items-center gap-2 ps-2 text-app-sm tabular-nums">
+      <Says sub={sub} title={title} />
+      <span className="ms-auto flex shrink-0 items-center gap-3.5 ps-2 text-app-mut text-app-sm tabular-nums">
         <Mark name={r.project} />
         <When dated={dated} r={r} />
       </span>
@@ -254,124 +289,153 @@ function Event({ row: r, inside, dated }: { row: HistoryRow; inside?: boolean; d
   );
 }
 
-// Events are the times the brain or a guard did something in a section: from two of them, in a line that unfolds.
-function Events({ where, type, rows, dated }: { where: string; type: "brain" | "flaky"; rows: HistoryRow[]; dated?: string }) {
+// timesOf is what the same did several times, in one line.
+function timesOf(rows: HistoryRow[]): [string, string] {
+  const [first] = rows;
+  if (first.type === "guard") {
+    const at = [...rows].sort((x, y) => Date.parse(x.at) - Date.parse(y.at)).map((r) => hour.format(new Date(r.at)));
+    return [
+      eventOf(first).title,
+      t("history.guard.times", { n: rows.length, hours: at.length > 5 ? list.format([...at.slice(0, 4), t("history.guard.others", { n: at.length - 4 })]) : list.format(at) }),
+    ];
+  }
+  const changes = rows.reduce((n, r) => n + (r.changes || 0), 0);
+  return [t(`history.${first.type as "brain" | "flaky"}.times`, { n: rows.length }), changes > 0 ? tn("history.brain.sub", changes) : ""];
+}
+
+// Events are the times the brain or a guard did something: from two of them, in a line that unfolds.
+function Events({ where, of, dated }: { where: string; of: Quiet; dated?: string }) {
   const work = useQuery("work");
   const { unfolded } = useView();
-  if (rows.length < 2) return rows.map((r) => <Event dated={dated} key={r.key} row={r} />);
-  const fold = foldOf(where, type);
+  const { rows } = of;
+  if (rows[0].type === "bots") return <Row dated={dated} row={rows[0]} />;
+  if (rows.length < 2) return <Event dated={dated} row={rows[0]} />;
+  const fold = foldOf(where, of);
   const open = unfolded.includes(fold) || opensIn(rows, work);
   const { icon: Icon } = eventOf(rows[0]);
-  const changes = rows.reduce((n, r) => n + (r.changes || 0), 0);
+  const [title, sub] = timesOf(rows);
   const projects = [...new Set(rows.map((r) => r.project))];
-  const says = [t(`history.${type}.times`, { n: rows.length }), type === "brain" && changes > 0 && tn("history.brain.sub", changes)].filter(Boolean).join(" · ");
   return (
     <>
-      <button aria-expanded={open} className={cn(quiet, "cursor-pointer phone:py-2")} data-fold={fold} onClick={() => unfold(fold)} type="button">
+      <button aria-expanded={open} className={cn(quiet, "cursor-pointer")} data-fold={fold} onClick={() => unfold(fold)} type="button">
         <Icon aria-hidden="true" />
-        <span className="min-w-0 truncate phone:whitespace-normal">{says}</span>
-        {projects.map((name) => (
-          <Mark key={name} name={name} />
-        ))}
+        <Says sub={sub} title={title} />
         <ChevronRight className={cn(open && "rotate-90")} />
+        <span className="ms-auto flex shrink-0 items-center gap-3.5 text-app-mut text-app-sm">
+          {projects.map((name) => (
+            <Mark key={name} name={name} />
+          ))}
+          <When dated={dated} r={rows.at(-1)!} />
+        </span>
       </button>
       {open && rows.map((r) => <Event dated={dated} inside key={r.key} row={r} />)}
     </>
   );
 }
 
-// Band heads the works of a project, or what waits in a repository, and stays at the top while they go by.
-export function Band({ project, name, says, end }: { project?: string; name: string; says?: ReactNode; end?: ReactNode }) {
+const band = "flex min-h-9 w-full items-center gap-x-2.5 gap-y-0.5 rounded-app-row bg-app-band px-3 text-start text-app-md phone:min-h-10 phone:flex-wrap phone:px-2 phone:py-1.5";
+
+// Heading heads some rows, and stays at the top while they go by. With press it folds them.
+export function Heading({ icon, name, says, end, open, press }: { icon?: ReactNode; name: string; says?: ReactNode; end?: ReactNode; open?: boolean; press?: () => void }) {
+  const all = (
+    <>
+      {press && <ChevronDown aria-hidden="true" className={cn("size-3.5 shrink-0 text-app-mut", !open && "-rotate-90")} />}
+      {icon && <span className="-mx-px flex shrink-0 text-app-mut [&>svg]:size-3.5">{icon}</span>}
+      <span className="font-medium">{name}</span>
+      <span className="min-w-0 truncate text-app-mut tabular-nums phone:whitespace-normal">{says}</span>
+    </>
+  );
   return (
-    <h3 className="sticky top-0 z-10 bg-app-bg pt-2 font-normal" data-band={name}>
-      <span className="flex min-h-9 items-center gap-x-2.5 gap-y-0.5 rounded-app-row bg-app-band px-3 text-app-md phone:min-h-10 phone:flex-wrap phone:py-1.5">
-        {project && (
-          <span className="-mx-px flex shrink-0">
-            <ProjectMark name={project} />
-          </span>
+    <h3 className="sticky top-0 z-10 bg-app-bg pt-3 font-normal" data-band={name}>
+      <span className="relative flex">
+        {press ? (
+          <button aria-expanded={open} className={cn(band, "cursor-pointer hover:text-app-fg", focus)} onClick={press} type="button">
+            {all}
+          </button>
+        ) : (
+          <span className={band}>{all}</span>
         )}
-        <span className="font-medium">{name}</span>
-        <span className="min-w-0 truncate text-app-mut phone:whitespace-normal">{says}</span>
-        {end && <span className="ms-auto shrink-0 text-app-mut text-app-sm phone:w-full phone:ps-6.5">{end}</span>}
+        {end && <span className="absolute inset-y-0 end-3 flex items-center text-app-mut text-app-sm tabular-nums phone:end-2">{end}</span>}
       </span>
     </h3>
   );
 }
 
-const inKinds: Kind[] = ["to_release", "production", "merged", "done", "report", "cancelled"];
-export const kindsOf = ({ kinds }: Sum): [Kind, string][] => inKinds.flatMap((k) => (kinds[k] ? [[k, tn(`history.sum.${k as Exclude<Kind, "failed">}`, kinds[k])]] : []));
+const icons: Partial<Record<Band["is"], ReactNode>> = {
+  reports: <FileText />,
+  reviews: <ShieldCheck />,
+  versions: <Tag />,
+  auto: <Repeat />,
+  failed: <StateIcon standing={standingOfKind("failed")} />,
+  merged: <StateIcon standing={standingOfKind("merged")} />,
+};
 
-export const Failed = ({ n }: { n: number }) => (n ? <span className="font-medium text-app-red">{tn("history.failed", n)}</span> : null);
-
-function More({ n, fold }: { n: number; fold: string }) {
+// Reports are what was reported, each with what it answers.
+function Reports({ rows }: { rows: HistoryRow[] }) {
+  const address = useAddress();
+  const work = useQuery("work");
   return (
-    <button
-      className={cn(
-        "flex h-app-row w-full cursor-pointer items-center rounded-app-row ps-9.5 pe-3 text-app-md text-app-mut hover:bg-app-hov hover:text-app-fg phone:h-app-touch",
-        focus,
-      )}
-      data-more={fold}
-      onClick={() => unfold(fold)}
-      type="button"
-    >
-      {t("history.more", { n })}
-    </button>
+    <div className="grid grid-cols-3 gap-3 px-3 pt-2.5 pb-1 @max-[760px]:grid-cols-2 @max-[480px]:grid-cols-1 phone:grid-cols-1 phone:px-2">
+      {rows.map((r) => (
+        <article
+          aria-current={isRow(r, work) || undefined}
+          className="relative flex min-w-0 flex-col rounded-app-card border border-app-line bg-app-card px-3 py-2.5 shadow-app hover:border-app-line2 aria-[current=true]:border-app-fg aria-[current=true]:ring-1 aria-[current=true]:ring-app-fg has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-app-blue"
+          data-row={r.key}
+          key={r.key}
+        >
+          <p className="flex items-center gap-1.75 text-app-mut text-app-sm">
+            <FileText aria-hidden="true" className="size-3.5" />
+            <time className="tabular-nums" dateTime={r.at} title={whenIs(r.at)}>
+              {clockOf(new Date(r.at))}
+            </time>
+            <Mark name={r.project} />
+            {!!r.worked && <span className="ms-auto tabular-nums">{took(r.worked)}</span>}
+          </p>
+          <h4 className="mt-1.5 text-pretty font-medium wrap-anywhere">
+            <a className={cover} title={fullTitle(r)} {...link(openAt(address, r))}>
+              {titleOf(r)}
+            </a>
+          </h4>
+          {aboutOf(r) && (
+            <p className="mt-1 line-clamp-5 text-app-fg2 text-app-md wrap-anywhere" data-gist="">
+              {aboutOf(r)}
+            </p>
+          )}
+        </article>
+      ))}
+    </div>
   );
 }
 
-// Rows are those of a section. first says the page is about it, and gives each work two lines and more of them before the
-// rest is folded; with a filter or some words nothing is, as it is what the user looks for.
-export function Rows({ section: { where, rows }, first, today }: { section: Section; first?: boolean; today: string }) {
+// Bands are the rows of a day, or of what is new. cards has the reports in cards, with what each answers.
+export function Bands({ where, bands, dated, cards }: { where: string; bands: Band[]; dated?: string; cards?: boolean }) {
   const work = useQuery("work");
-  const address = useAddress();
-  const whole = isNarrowed(address);
-  // With a filter by how they ended, all of them say the same.
-  const counted = !filterOf(address).filter;
-  const dated = rows.some((r) => r.day !== rows[0].day) ? today : undefined;
   const { unfolded } = useView();
-  const { releases, bands, brain, flaky } = arranged(rows);
-  const most = first ? 20 : 8;
-  return (
-    <>
-      {releases.map((r) => (
-        <Event dated={dated} key={r.key} row={r} />
-      ))}
-      {bands.map(({ project, rows: its }) => {
-        const sum = sumOf(its);
-        const fold = `more:${where}:${project}`;
-        const cut = whole || its.length <= most + 2 || unfolded.includes(fold) || opensIn(its.slice(most), work) ? its.length : most;
-        return (
-          <section key={project}>
-            <Band
-              name={project}
-              project={project}
-              says={
-                counted && (
-                  <>
-                    {kindsOf(sum)
-                      .map(([, says]) => says)
-                      .join(" · ")}
-                    {sum.failed > 0 && kindsOf(sum).length > 0 && " · "}
-                    <Failed n={sum.failed} />
-                  </>
-                )
-              }
-            />
-            <div className="pt-1">
-              {its.slice(0, cut).map((r) => (
-                <Row dated={dated} key={r.key} row={r} two={first} />
-              ))}
-            </div>
-            {cut < its.length && <More fold={fold} n={its.length - cut} />}
-          </section>
-        );
-      })}
-      {(brain.length > 0 || flaky.length > 0) && (
-        <div className="pt-1.5">
-          <Events dated={dated} rows={brain} type="brain" where={where} />
-          <Events dated={dated} rows={flaky} type="flaky" where={where} />
-        </div>
-      )}
-    </>
-  );
+  return bands.map((b) => {
+    const open = !isShut(unfolded, where, b) || opensIn(b.rows, work);
+    const { worked } = sumOf(b.rows);
+    const mixed = b.is !== "works" && new Set(b.rows.map(projectOf)).size > 1;
+    return (
+      <section data-is={b.is} key={b.key}>
+        <Heading
+          end={b.is === "works" && worked > 0 && <span className="@max-[480px]:hidden">{t("history.worked", { time: took(worked) })}</span>}
+          icon={b.project ? <ProjectMark name={b.project} /> : icons[b.is]}
+          name={b.name}
+          open={open}
+          press={() => unfold(shutOf(where, b))}
+          says={b.is === "auto" ? quietOf(b.rows).length : b.rows.length}
+        />
+        {open &&
+          (b.is === "auto" ? (
+            quietOf(b.rows).map((q) => <Events dated={dated} key={q.key} of={q} where={where} />)
+          ) : b.is === "versions" ? (
+            b.rows.map((r) => <Event dated={dated} key={r.key} row={r} />)
+          ) : b.is === "reports" && cards ? (
+            <Reports rows={b.rows} />
+          ) : (
+            b.rows.map((r) => (idOf(r) || r.pulls ? <Row bare={!b.rows.some(hasRef)} dated={dated} key={r.key} mixed={mixed} row={r} /> : null))
+          ))}
+      </section>
+    );
+  });
 }

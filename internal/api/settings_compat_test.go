@@ -173,6 +173,7 @@ var oldValues = map[string]any{
 	"learn": false, "learn_notes": 6.0, "review_notes": false,
 	"brain.on": false, "brain.index_kb": 8.0, "brain.most_read": 20.0,
 	"librarian.on": false, "librarian.at": "03:15", "librarian.idle_weeks": 12.0,
+	"day_summary.on":  true,
 	"prompt_notes.on": true, "prompt_notes.max": 3.0, "prompt_notes.min_score": 8.5, "prompt_notes.best_share": 0.6,
 	"note_use.search_off": true, "note_use.search_weight": 0.3, "note_use.unused_weeks": 6.0, "note_use.repeat_score": 150.0,
 	"note_use.half_life_weeks": 12.0, "note_use.ignored_after": 5.0,
@@ -265,7 +266,7 @@ func TestAKamarYAMLOfBeforeReadsAndSavesTheSame(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, block := range []string{"strange", "linear", "github", "notify", "machine", "learn", "learn_notes", "review_notes", "ci_fix", "brain",
-		"oom_score_adj", "memory", "claude_config", "fold_lines", "generated", "live_changes", "prompt_notes", "note_use", "librarian", "ready_every", "pull_decisions",
+		"oom_score_adj", "memory", "claude_config", "fold_lines", "generated", "live_changes", "day_summary", "prompt_notes", "note_use", "librarian", "ready_every", "pull_decisions",
 		"autostart", "error_trackers", "agents"} {
 		if view[block] == nil {
 			t.Fatalf("/api/settings has no %s", block)

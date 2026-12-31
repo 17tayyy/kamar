@@ -134,6 +134,14 @@ if grep -q "usage limit stopped your last run" "$S/prompt-$n" && [ -f "$S/limite
 	cp "$S/prompt-$(cat "$S/limited-$wt")" "$S/prompt-$n"
 fi
 result() { printf '{"type":"result","subtype":"success","is_error":false,"result":"%s","session_id":"double-%s","num_turns":1%s}\n' "$1" "$(basename "$PWD")" "$2"; }
+# Writing what a day was about, which only its schema tells apart, it takes a moment, names a topic for each project and gives every work a title and a sentence.
+if grep -q '"required":\["headline","summary","projects","topics","works"\]' "$S/args-$n"; then
+	sleep 2
+	works=$(sed -n 's/^\([0-9]*\)\. \[.*/{"n":\1,"title":"Work \1, as the day double names it","says":"What work \1 does, in a sentence."}/p' "$S/prompt-$n" | paste -sd, -)
+	topics=$(sed -n 's/^\([0-9]*\)\. \[\([^]]*\)\].*/\2 \1/p' "$S/prompt-$n" | awk '{ of[$1] = of[$1] (of[$1] ? "," : "") $2 } END { for (p in of) { printf "%s{\"name\":\"Topic of %s\",\"works\":[%s]}", sep, p, of[p]; sep = "," } }')
+	result "written" ',"structured_output":{"headline":"The demo greets twice","summary":"The day double sums the day up: the demo greets twice and its test runs.","projects":[],"topics":['"$topics"'],"works":['"$works"']}'
+	exit 0
+fi
 # Reading a repository to propose how to set it up, which only its schema tells apart, it takes a moment and proposes the demo's.
 if grep -q '"required":\["setup","gates","verify","notes"\]' "$S/args-$n"; then
 	sleep 2

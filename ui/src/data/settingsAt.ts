@@ -53,7 +53,10 @@ const pages: Record<string, string> = {
 // Which section of the window a setting is in, by its row: kamar's catalog says it too, and a test holds them together.
 const rows: [Section, RegExp][] = [
   ["general", /^(strange-(language|zone)|update-.+|fold_lines|generated|live_changes-.+)$/],
-  ["agents", /^(rounds|pull_decisions-.+|learn|learn_notes|review_notes|brain-.+|librarian-.+|prompt_notes-.+|note_use-.+|strange-model|(linear|github)-plan|agents-.+)$/],
+  [
+    "agents",
+    /^(rounds|pull_decisions-.+|learn|learn_notes|review_notes|day_summary-on|brain-.+|librarian-.+|prompt_notes-.+|note_use-.+|strange-model|(linear|github)-plan|agents-.+)$/,
+  ],
   ["auto", /^(autostart-(on|manual|linear|github)|ci_fix|brief_wait|briefs_per_day)$/],
   ["notices", /^notify-.+$/],
   ["accounts", /^claude_config$/],

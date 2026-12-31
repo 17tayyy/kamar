@@ -100,6 +100,8 @@ type Config struct {
 	Autostart Autostart `yaml:"autostart,omitempty" json:"autostart"`
 	// Errors are the error trackers the guards of new errors read.
 	Errors []ErrorTracker `yaml:"error_trackers,omitempty" json:"error_trackers"`
+	// DaySummary is whether an agent writes, once a day, what the day before was about.
+	DaySummary DaySummary `yaml:"day_summary,omitempty" json:"day_summary"`
 	// PromptNotes is how many notes of the brain each message of the user brings to a Claude Code session.
 	PromptNotes PromptNotes `yaml:"prompt_notes,omitempty" json:"prompt_notes"`
 	// NoteUse is how Trust measures whether the notes of the brain serve.
@@ -212,6 +214,12 @@ func (c Config) Tracker(name string) (ErrorTracker, bool) {
 		}
 	}
 	return ErrorTracker{}, false
+}
+
+// DaySummary is whether an agent writes, once each day is over, its summary for the history: what it was about, its works
+// by topic and each in a sentence. It does unless Off, and then only of the days the user asks for.
+type DaySummary struct {
+	Off bool `yaml:"off,omitempty" json:"off,omitempty"`
 }
 
 // PromptNotes is how many notes of its project's shelf a message of the user brings to a Claude Code session, Max
