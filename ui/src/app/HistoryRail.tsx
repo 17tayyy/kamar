@@ -176,10 +176,11 @@ const entry = cn("-mx-2 flex w-[calc(100%+16px)] cursor-pointer items-start gap-
 function Waits({ data, today, go }: { data: History; today: string; go: (filter: Filter) => void }) {
   const filter = filterOf(useAddress());
   if (!data.waits?.length) return null;
+  const n = data.waits.reduce((all, w) => all + w.n, 0);
   return (
     <section data-waits="">
       <h3 className={cn(railHead, "mt-7")}>
-        {t("history.filter.to_release")} <span className="font-normal text-app-mut">{data.waits.reduce((n, w) => n + w.n, 0)}</span>
+        {t("history.filter.to_release")} {n > 0 && <span className="font-normal text-app-mut">{n}</span>}
       </h3>
       {data.waits.map((w) => {
         const on = filter.filter === "to_release" && filter.repo === w.repo;
@@ -198,10 +199,10 @@ function Waits({ data, today, go }: { data: History; today: string; go: (filter:
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">{shortRepo(w.repo)}</span>
               <span className="block truncate text-app-mut text-app-sm">
-                {[w.after && t("history.after.short", { name: w.after }), waitsFrom(w.since, w.n, today)].filter(Boolean).join(" · ")}
+                {[w.after && t("history.after.short", { name: w.after }), w.since ? waitsFrom(w.since, w.n, today) : tn("history.left", w.left ?? 0)].filter(Boolean).join(" · ")}
               </span>
             </span>
-            <span className="text-app-mut tabular-nums">{w.n}</span>
+            {w.n > 0 && <span className="text-app-mut tabular-nums">{w.n}</span>}
           </button>
         );
       })}

@@ -4,11 +4,11 @@ import { pullWork } from "./whole";
 
 // The history as GET /history answers it. internal/api/history.go says what each field is.
 export interface History {
-  // recent are the last two weeks, the oldest first and today the last, and counts the numbers of the filters in them. waits
-  // is what each repository has for its next version, and not_out the latest that did not work out. The days before others
-  // come without them.
+  // recent are the last two weeks, the oldest first and today the last, and counts the numbers of the filters in them, with
+  // how much is left to do once deployed. waits is what each repository has for its next version, or left to do, and not_out
+  // the latest that did not work out. The days before others come without them.
   recent?: HistoryHead[];
-  counts?: Record<Exclude<Kind, "merged" | "done">, number>;
+  counts?: Record<Exclude<Kind, "merged" | "done">, number> & { after_deploy?: number };
   waits?: HistoryWait[];
   not_out?: HistoryRow[];
   days: HistoryDay[];
@@ -30,8 +30,10 @@ export interface HistoryWait {
   repo: string;
   project: string;
   after?: string;
-  since: string;
+  // since is missing, and left there, when nothing waits and there is only something left to do once deployed.
+  since?: string;
   n: number;
+  left?: number;
 }
 
 // HistoryCalendar are the days with something from one to another. first is the day of the first thing in the history.

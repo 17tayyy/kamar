@@ -107,6 +107,47 @@ func TestWhatADeployLeavesWaitsUntilItIsMarkedAsDone(t *testing.T) {
 	}
 }
 
+func TestDeletingATaskKeepsWhatItsOpenPullRequestLeavesToDoAfterDeploying(t *testing.T) {
+	merged, closed := time.Now().UTC(), time.Now().UTC()
+	for name, c := range map[string]struct {
+		// known is the pull request as kamar has it when the task is deleted, if it read it yet.
+		known *github.Pull
+		want  string
+	}{
+		"open":                   {&github.Pull{Number: 7, State: "open"}, "acme/api#7 Pay with a real card"},
+		"open and not read yet":  {nil, "acme/api#7 Pay with a real card"},
+		"closed without merging": {&github.Pull{Number: 7, State: "closed", Closed: &closed}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := open(t)
+			task, err := s.Add(Task{Source: "https://github.com/acme/api", Text: "Take payments"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.db.Exec(`UPDATE tasks SET state = 'done', pr_url = 'https://github.com/acme/api/pull/7', pr_number = 7 WHERE id = ?`, task.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := keepAfterDeploy(s.db, task.ID, leaving([]string{"Pay with a real card"})); err != nil {
+				t.Fatal(err)
+			}
+			if c.known != nil {
+				s.SavePull(Pull{Repo: "acme/api", TaskID: task.ID, Pull: *c.known})
+			}
+			if err := s.Delete(task.ID); err != nil {
+				t.Fatal(err)
+			}
+			if got := leftIn(t, s, ""); got != "" {
+				t.Errorf("before it merges there is %q", got)
+			}
+			// Its pull request is read again once it merged, with no task.
+			s.SavePull(Pull{Repo: "acme/api", Pull: github.Pull{Number: 7, State: "closed", Merged: &merged}})
+			if got := leftIn(t, s, "acme/api"); got != c.want {
+				t.Errorf("once merged there is %q, not %q", got, c.want)
+			}
+		})
+	}
+}
+
 func TestATaskThatNeverMergedLeavesNothingToDoAfterDeploying(t *testing.T) {
 	s, _ := open(t)
 	task, _ := s.Add(Task{Source: "https://github.com/acme/api", Text: "Take payments"})

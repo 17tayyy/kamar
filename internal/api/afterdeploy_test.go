@@ -145,6 +145,41 @@ func TestWhatNeedsProductionStaysAfterTheReleaseUntilItIsMarked(t *testing.T) {
 	}
 }
 
+// The history offers what is left to do from its own page, which has no filter in its address: the number of the filter and
+// the repositories beside the list say there is something, though no pull request waits for a release.
+func TestTheHistorySaysThatSomethingIsLeftToDoOnceDeployed(t *testing.T) {
+	others := map[string]string{"acme/api": "docs", "acme/web": "docs", "acme/docs": "api"}
+	for name, repo := range map[string]string{"once released": "acme/api", "that ships on each merge": "acme/web", "without releases": "acme/docs"} {
+		t.Run(name, func(t *testing.T) {
+			k := setupHistory(t)
+			k.finished("00000007", leavesTheCharge, repo, 7)
+			k.closed(repo, 7, "00000007", "kamar", "main", historyNow.AddDate(0, 0, -1))
+			after := ""
+			if repo == "acme/api" {
+				after = "v2"
+				k.release(repo, after, historyNow, 7)
+			}
+			_, items := k.todo()
+			v := k.history("")
+			if v.Counts.ToRelease != 0 || v.Counts.AfterDeploy != 1 {
+				t.Errorf("the numbers of the filters are %+v", v.Counts)
+			}
+			if len(v.Waits) != 1 || v.Waits[0].Repo != repo || v.Waits[0].After != after || v.Waits[0].N != 0 || v.Waits[0].Left != 1 || v.Waits[0].Since != nil {
+				t.Errorf("beside the list there is %+v", v.Waits)
+			}
+			if v := k.history("?project=" + others[repo]); v.Counts.AfterDeploy != 0 || len(v.Waits) != 0 {
+				t.Errorf("another project has %+v and %+v", v.Counts, v.Waits)
+			}
+			if code, got := k.do("POST", "/api/next/"+repo+"/check", `{"item":"`+items[0]+`"}`); code != http.StatusOK {
+				t.Fatalf("marking it as done = %d %s", code, got)
+			}
+			if v := k.history(""); v.Counts.AfterDeploy != 0 || len(v.Waits) != 0 {
+				t.Errorf("once marked there is %+v and %+v", v.Counts, v.Waits)
+			}
+		})
+	}
+}
+
 func TestSearchingWhatIsLeftToDo(t *testing.T) {
 	k := setupHistory(t)
 	k.finished("00000007", leavesTheCharge, "acme/docs", 7)

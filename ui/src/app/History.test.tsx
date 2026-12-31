@@ -856,6 +856,28 @@ test("what needs production stays by its repository with nothing waiting for a r
   expect(bands()).toEqual(["docs"]);
 });
 
+test("what is left to do once deployed is found from the history with nothing waiting for a release", async () => {
+  const left = { item: "deploy:9", what: "#7 Pay with a real card" };
+  const some = { counts: { ...counts, to_release: 0, after_deploy: 1 }, waits: [{ repo: "acme/shop", project: "shop", after: "v5.2", n: 0, left: 1 }] };
+  const shop = { ...waits().releases![0], since: undefined, todo: [left], rows: [] };
+  for (const by of ['[data-history-filter="to_release"]', '[data-wait="acme/shop"]']) {
+    answers["/history"] = { ...first(), ...some };
+    answers["/history?filter=to_release&by=repo"] = answers["/history?filter=to_release&repo=acme%2Fshop&by=repo"] = { ...waits(), ...some, releases: [shop] };
+    await open("/tasks");
+    // Nothing waits, so no number says that something does.
+    expect($('[data-history-filter="to_release"]')?.textContent).toBe("To release");
+    expect($("[data-waits]")?.textContent).toBe("To release Sshopafter v5.2 · 1 left to do");
+    await click($(by));
+    await settle(20);
+    expect($('[data-history-filter="to_release"]')?.getAttribute("aria-pressed")).toBe("true");
+    expect(all("[data-todo]").map((x) => x.dataset.todo)).toEqual(["deploy:9"]);
+  }
+  // With nothing left either, neither offers it.
+  answers["/history"] = { ...first(), counts: { ...counts, to_release: 0 } };
+  await open("/tasks");
+  expect([$('[data-history-filter="to_release"]'), $("[data-waits]")]).toEqual([null, null]);
+});
+
 test("a day pressed goes to what merged in it as kamar counts the days, whatever the browser's zone", async () => {
   const late = waits();
   late.releases![0].rows[0].day = dayAgo(1);

@@ -1388,6 +1388,9 @@ func (s *Store) Delete(id string) error {
 	if err := leaveIssue(tx, id); err != nil {
 		return err
 	}
+	if err := leaveAfterDeploy(tx, id); err != nil {
+		return err
+	}
 	res, err := tx.Exec(`DELETE FROM tasks WHERE id = ? AND state NOT IN (?, ?, ?)`, id, Queued, Running, Waiting)
 	if err := affected(res, err, fmt.Errorf("%w: stop it before removing it", ErrBusy)); err != nil {
 		return err
@@ -1396,9 +1399,6 @@ func (s *Store) Delete(id string) error {
 		if _, err := tx.Exec(`DELETE FROM `+table+` WHERE task = ?`, id); err != nil {
 			return err
 		}
-	}
-	if err := leaveAfterDeploy(tx, id); err != nil {
-		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM follows WHERE kind IN (?, ?) AND target = ?`, FollowTask, FollowSkip, id); err != nil {
 		return err

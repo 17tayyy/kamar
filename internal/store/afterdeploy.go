@@ -68,13 +68,29 @@ func keepAfterDeploy(db execer, id, report string) error {
 const mergedOf = `SELECT rowid FROM pulls WHERE (task_id = a.task OR repo = a.repo AND number = a.number) AND json_extract(pull, '$.merged') IS NOT NULL
 	ORDER BY julianday(json_extract(pull, '$.merged')), number LIMIT 1`
 
-// leaveAfterDeploy leaves what a task that is deleted has to be done in production with its pull request, which is no
-// longer known by the task, and drops it when none merged.
-func leaveAfterDeploy(db execer, id string) error {
-	if _, err := db.Exec(`DELETE FROM after_deploy AS a WHERE task = ? AND NOT EXISTS (`+mergedOf+`)`, id); err != nil {
+// leaveAfterDeploy leaves what a task about to be deleted has to be done in production with its pull request, which is no
+// longer known by the task: the one that merged, or else the one still open, which may merge later. With neither, it goes.
+func leaveAfterDeploy(tx *sql.Tx, id string) error {
+	var repo, url string
+	var number int
+	err := tx.QueryRow(`SELECT repo, number FROM pulls WHERE task_id = ? AND (json_extract(pull, '$.merged') IS NOT NULL OR json_extract(pull, '$.state') = 'open')
+		ORDER BY json_extract(pull, '$.merged') IS NULL, julianday(json_extract(pull, '$.merged')), number LIMIT 1`, id).Scan(&repo, &number)
+	if errors.Is(err, sql.ErrNoRows) {
+		// One just opened is known by its task alone, until kamar reads it.
+		err = tx.QueryRow(`SELECT coalesce(pr_url, ''), coalesce(pr_number, 0) FROM tasks WHERE id = ? AND NOT EXISTS (SELECT 1 FROM pulls WHERE task_id = tasks.id)`, id).
+			Scan(&url, &number)
+		if gr, ok := github.ParseRemote(strings.SplitN(url, "/pull/", 2)[0]); ok && number != 0 {
+			repo = gr.String()
+		}
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	_, err := db.Exec(`UPDATE after_deploy AS a SET (repo, number) = (SELECT repo, number FROM pulls WHERE rowid = (`+mergedOf+`)) WHERE task = ?`, id)
+	if repo == "" {
+		_, err = tx.Exec(`DELETE FROM after_deploy WHERE task = ?`, id)
+	} else {
+		_, err = tx.Exec(`UPDATE after_deploy SET repo = ?, number = ? WHERE task = ?`, repo, number, id)
+	}
 	return err
 }
 

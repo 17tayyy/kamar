@@ -141,6 +141,27 @@ func TestAWholeReviewSettlesTheChangeAnew(t *testing.T) {
 	}
 }
 
+// A review that ended without a verdict settled nothing: the one after it hears what the one before it set aside.
+func TestAReviewWithoutAVerdictHidesNothingOfTheOneBefore(t *testing.T) {
+	t.Parallel()
+	c := approvedOnce(t)
+	v := c.r.Last().Review
+	v.Accepted, v.AfterDeploy = []Settled{untimed}, []Settled{realPay}
+	c.works(t, `echo more >> list.go; git add .; git commit --quiet -m more`)
+	c.fk.set(t, "verdict-2", "none")
+	c.goOn(t, "Sum the mean too.")
+	if last := c.r.Last().Review; last == nil || last.Invalid == "" {
+		t.Fatalf("the second review = %+v", last)
+	}
+	c.calls = c.count(t)
+	prompt := c.goOn(t, "Go on.")
+	for _, want := range []string{"give again in accepted each that still holds:\n- " + untimed.What, "give again in after_deploy each that still has to wait for it:\n- " + realPay.What} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("the third review is not told %q:\n%s", want, prompt)
+		}
+	}
+}
+
 func TestTheReviewOfAReportSettlesNothing(t *testing.T) {
 	t.Parallel()
 	args := func(report bool) string {

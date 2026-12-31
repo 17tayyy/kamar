@@ -144,7 +144,9 @@ function go(filter: Filter) {
 
 function Filters({ counts, className }: { counts: NonNullable<History["counts"]>; className?: string }) {
   const filter = filterOf(useAddress());
-  const shown = filters.filter((f) => counts[f] > 0 || filter.filter === f);
+  // What waits for a release has what is left to do once deployed too, which has no number: it waits for none.
+  const left = (f?: Filter["filter"]) => f === "to_release" && !counts[f] && !!counts.after_deploy;
+  const shown = filters.filter((f) => counts[f] > 0 || left(f) || filter.filter === f);
   const room = useRef<HTMLDivElement>(null);
   // The one pressed is in sight where not all fit.
   useLayoutEffect(() => {
@@ -168,7 +170,7 @@ function Filters({ counts, className }: { counts: NonNullable<History["counts"]>
           >
             <span className="flex h-7 items-center gap-1.5 whitespace-nowrap rounded-app-row px-2.5 text-app-md text-app-mut group-hover:bg-app-hov group-hover:text-app-fg group-aria-pressed:bg-app-sel group-aria-pressed:font-medium group-aria-pressed:text-app-fg phone:h-9 phone:px-3">
               {t(f ? `history.filter.${f}` : "history.all")}
-              {f && <span className="font-normal text-app-mut text-app-sm tabular-nums">{counts[f]}</span>}
+              {f && !left(f) && <span className="font-normal text-app-mut text-app-sm tabular-nums">{counts[f]}</span>}
             </span>
           </button>
         ))}

@@ -128,19 +128,22 @@ func tidySettled(all []Settled) []Settled {
 // this one settles adds to, when it only reads what changed since; and the last review that settled something else, whose
 // reviewer may say again what still holds.
 func (r Report) settledBefore(round Round, since *approved) (kept, last Review) {
-	last = r.lastReview()
+	// One that ended without a verdict settled nothing, and hides nothing of the one before it.
+	latest := func(is func(Review) bool) Review {
+		for _, rd := range slices.Backward(r.Rounds) {
+			if v := rd.Review; v != nil && !rd.Cut && v.verdict() && is(*v) {
+				return *v
+			}
+		}
+		return Review{}
+	}
 	switch {
 	case since != nil:
 		kept = since.review
 	case round.Minors:
-		for _, rd := range slices.Backward(r.Rounds) {
-			if v := rd.Review; v != nil && !rd.Cut && v.verdict() && v.Approved() {
-				kept = *v
-				break
-			}
-		}
+		kept = latest(Review.Approved)
 	}
-	return kept, last
+	return kept, latest(func(Review) bool { return true })
 }
 
 // settledPrompt tells a reviewer what the reviews before it settled: what stays, and what goes unless it says it again.
