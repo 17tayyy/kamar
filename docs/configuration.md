@@ -89,19 +89,6 @@ Reviewing a pull request runs its code on your computers, without the project's 
 would let do that. How long kamar waits after the last commit and how many times a day it reviews one are those
 of the briefs, `brief_wait` and `briefs_per_day`.
 
-## The summary of each day
-
-Once each day is over, an agent writes in the history what it was about, with its works by topic and each of them in a
-sentence. That is one run of Claude a day on your plan, with the model of `agents.briefs`, once the plan lets agents start.
-It is written only of yesterday, or of the day before when the plan had no room for it; of any other day you ask for it in
-the history. To have none written by itself:
-
-```yaml
-day_summary: {off: true}
-```
-
-It is also in Settings, Agents, "Sum up each day". Without it the history has the same works by project.
-
 ## Where issues come from
 
 A repository's issues come from GitHub, or from Linear when it names a team under `linear:`; `issues: github`

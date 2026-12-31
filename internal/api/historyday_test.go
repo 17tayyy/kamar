@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
@@ -107,11 +108,11 @@ func TestTheTextOfADayWaitsForThePlanAndForTheUser(t *testing.T) {
 		t.Errorf("with the plan full it was written")
 	}
 	k.s.Tools.Pause = func() plan.Limits { return plan.Limits{} }
-	if err := k.s.Config.Update(func(c *config.Config) error { c.DaySummary.Off = true; return nil }); err != nil {
+	if err := k.s.Store.SetPaused(true); err != nil {
 		t.Fatal(err)
 	}
 	if k.due(); len(*asked) != 0 {
-		t.Errorf("turned off, it was written")
+		t.Errorf("with kamar paused it was written")
 	}
 	// The user may still ask for it, of any day before today.
 	if d := k.history("").Days[0]; !d.Asks {
@@ -139,6 +140,49 @@ func TestTheTextOfADayThatFailsIsTriedAgainALittle(t *testing.T) {
 	}
 	if d := k.history("").Days[0]; !d.Asks || d.Text == nil || d.Text.Error != "it broke" || d.Top != "Pull 5" {
 		t.Errorf("the day says %+v, %+v", d.historyHead, d.Text)
+	}
+}
+
+func TestTheTextOfADayNoAgentCouldRunForSaysWhyAndIsTriedOnceOneCan(t *testing.T) {
+	for want, err := range map[string]error{
+		"plan":   factory.ErrPlanSpent,
+		"claude": agent.ErrSignedOut,
+	} {
+		k := setupHistory(t)
+		k.aDay()
+		asked := k.dayWriter(func(factory.DayInput) (factory.DayText, error) { return factory.DayText{}, err })
+		for hour := range dayTries + 2 {
+			k.at(historyNow.Add(time.Duration(hour) * 61 * time.Minute))
+			k.due()
+		}
+		if d := k.history("").Days[0]; d.Text == nil || d.Text.Why != want || !d.Asks {
+			t.Errorf("after %v the day says %+v", err, d.Text)
+		}
+		if len(*asked) != dayTries+2 {
+			t.Errorf("after %v it was tried %d times", err, len(*asked))
+		}
+	}
+}
+
+func TestAReportAndThePageItPublishedAreOneThing(t *testing.T) {
+	k := setupHistory(t)
+	k.ended("00000001", store.Done, historyNow.Add(-2*time.Hour), map[string]any{"text": "Compare the shops", "report_only": true})
+	page := func(id, title string, at time.Time) {
+		k.page(id, "00000001", "", 1, at)
+		k.exec(`UPDATE pages SET title = ? WHERE id = ?`, title, id)
+	}
+	page("p1", "The shops in numbers", historyNow.Add(-time.Hour))
+	page("p2", "The shops, a day later", historyNow.AddDate(0, 0, -1))
+	v := k.history("")
+	d := v.Days[0]
+	if len(d.Rows) != 1 || d.Rows[0].Key != "task:00000001" || d.Rows[0].Page != "p1" || d.Reports != 1 || d.Things != 1 {
+		t.Errorf("the day has %d reports in %+v", d.Reports, d.Rows)
+	}
+	if v.Days[1].Reports != 1 || v.Counts.Report != 2 {
+		t.Errorf("the day it has a page alone has %d reports, and the two weeks %d", v.Days[1].Reports, v.Counts.Report)
+	}
+	if got := keysOf(k.history("?q=in+numbers").Days); got != "task:00000001=report" {
+		t.Errorf("by the title of its page it finds %q", got)
 	}
 }
 
