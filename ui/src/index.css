@@ -122,6 +122,8 @@
   --radius-app-main: 12px;
   --shadow-app: 0 1px 2px var(--app-shadow-soft);
   --shadow-app-pop: 0 12px 32px -8px var(--app-shadow), 0 3px 8px -3px var(--app-shadow);
+  /* The page's own background fills the 8 px left around it, for no half letters to be seen there. */
+  --shadow-app-over: 8px 8px var(--app-bg), 8px -8px var(--app-bg), 0 12px 32px -8px var(--app-shadow), 0 3px 8px -3px var(--app-shadow);
   --animate-app-pop: app-pop 120ms ease;
   --animate-app-pulse: app-pulse 1.8s infinite;
   --animate-app-load: app-load 1.2s cubic-bezier(0.6, 0, 0.4, 1) infinite;

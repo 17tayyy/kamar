@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import type { Board, BoardWait } from "~/data/board";
 import type { Work } from "~/data/whole";
 
@@ -329,6 +329,57 @@ test("F gives it the whole page and Escape closes it, and on a phone it takes al
   expect(panel()?.className).toContain("fixed inset-0");
   await key("f");
   expect(panel()?.dataset.wide).toBeUndefined();
+});
+
+test("what opens on the board goes over it, and the other pages make room for it", async () => {
+  // How a panel is laid out only its place says here.
+  const over = (of = "work") => !!$(`[data-panel="${of}"]`)!.closest("[data-over]");
+  await open("/board?work=r1");
+  expect(over()).toBe(true);
+  await key("f");
+  expect([panel()?.dataset.wide, over()]).toEqual(["true", false]);
+  await open("/board");
+  await key("c");
+  expect(over("idea")).toBe(true);
+  await open("/pulls?work=w3");
+  expect(over()).toBe(false);
+  await open("/?work=w3");
+  expect(over()).toBe(false);
+  phone = true;
+  await open("/board?work=r1");
+  expect(over()).toBe(false);
+});
+
+test("nothing of the board moves for the card that is pressed, and its column goes to the one passed to from the panel", async () => {
+  localStorage.setItem("kamar.board.view", "columns");
+  const tops: Record<string, number> = { i1: 280, i2: 900 };
+  const rects = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const top = tops[this.dataset.card ?? ""] ?? 0;
+    return { top, bottom: top + (this.dataset.card ? 100 : 300) } as DOMRect;
+  });
+  const came: (string | undefined)[] = [];
+  onTestFinished(() => {
+    rects.mockRestore();
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
+  Element.prototype.scrollIntoView = function (this: HTMLElement) {
+    came.push(this.dataset.card);
+    // As the browser does, it brings its column into sight too.
+    this.closest("[data-board]")!.scrollLeft = 500;
+  };
+  await open("/board");
+  $("[data-board]")!.scrollLeft = 40;
+  await click($('[data-card="i1"] a'));
+  expect([panel()?.dataset.work, came]).toEqual(["i1", []]);
+  await key("j");
+  expect([panel()?.dataset.work, came, $("[data-board]")!.scrollLeft]).toEqual(["i2", ["i2"], 40]);
+  // Closed, the focus goes back to the first one with no jump to it.
+  const focused = vi.spyOn(HTMLElement.prototype, "focus");
+  onTestFinished(() => focused.mockRestore());
+  const from = $('[data-card="i1"] a')!;
+  await key("Escape");
+  expect([panel(), came]).toEqual([null, ["i2"]]);
+  for (const [i, el] of focused.mock.contexts.entries()) if (el === from) expect(focused.mock.calls[i]).toEqual([{ preventScroll: true }]);
 });
 
 test("with the whole page, its data and its rounds stay beside it in every tab, its session too", async () => {

@@ -709,7 +709,12 @@ function Shell({ pages = appPages, away }: ShellProps) {
           </p>
         )}
         {!phone && !full && parts.title && <PageTop {...parts}>{top}</PageTop>}
-        <div className="relative flex min-h-0 flex-1" data-vault={(middle && !phone && !full) || undefined}>
+        <div
+          className="relative flex min-h-0 flex-1"
+          // What opens covers the right of the board, and that of a page of before, which has a panel of its own there.
+          data-over={((!whole || page?.name === "board") && !phone && !full) || undefined}
+          data-vault={(middle && !phone && !full) || undefined}
+        >
           <div
             className={cn(
               middle ? "contents" : cn("flex min-w-0 flex-col overflow-y-auto", split && work ? "w-93 shrink-0 border-app-line border-e max-[1180px]:w-77.5" : "flex-1", rise),
@@ -737,7 +742,7 @@ function Shell({ pages = appPages, away }: ShellProps) {
               wide={wide && !split}
             />
           )}
-          <Idea noting={noting === "teach" ? "" : noting} onClose={() => setNoting("")} over={!whole} phone={phone} projects={frame.projects} />
+          <Idea noting={noting === "teach" ? "" : noting} onClose={() => setNoting("")} phone={phone} projects={frame.projects} />
           {noting === "teach" && <Teach onClose={() => setNoting("")} phone={phone} projects={frame.projects} />}
         </div>
       </main>

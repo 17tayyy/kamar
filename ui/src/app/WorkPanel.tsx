@@ -150,9 +150,12 @@ export function WorkPanel({
 
   const at = list.findIndex((p) => isPlace(p, id));
   const open = (p: Place) => navigate(address(p, reviewing), true);
+  const stepped = useRef(false);
   const step = (by: number) => {
     const to = at < 0 ? undefined : list[at + by];
-    if (to) open(to);
+    if (!to) return;
+    stepped.current = true;
+    open(to);
   };
   const close = () => navigate(closed);
   const split = !!beside && !phone;
@@ -205,12 +208,17 @@ export function WorkPanel({
   useEffect(() => {
     body.current?.scrollTo?.(0, 0);
   }, [id, tab]);
-  // The page makes room for the panel: what is open comes back into sight.
+  // A page that makes room for the panel has what is open come back into sight. The board is covered and does not move: only
+  // its column goes to one that is out of it, or that the user passed to from the panel.
   useEffect(() => {
     if (wide || phone || !known) return;
     const card = document.querySelector(seen);
-    card?.closest("[data-board-column]")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    const all = card?.closest("[data-board]");
+    if (all && !stepped.current && isInSight(card!)) return;
+    stepped.current = false;
+    const left = all?.scrollLeft;
     card?.scrollIntoView?.({ block: "nearest" });
+    if (all && left !== undefined) all.scrollLeft = left;
   }, [id, wide, phone, known, seen]);
   const near = [list[at - 1], list[at + 1]].map((p) => (p && at >= 0 && !isThing(p.id) && !isNote(p.id) && workPath(p.id)) || "").join(" ");
   const code = work && tabsOf(work).some((x) => x.tab === "changes") ? codePath(work) : undefined;
@@ -461,6 +469,12 @@ export function WorkPanel({
       {work && deeds.length > 0 && <Foot deeds={deeds} done={done} full={full} key={id} project={frame.projects.find((p) => p.name === named)} reviewing={reviewing} work={work} />}
     </aside>
   );
+}
+
+// isInSight says that some of a card is seen in what scrolls it.
+function isInSight(card: Element) {
+  const [its, all] = [card, card.closest("[data-scrolls], [data-board]")!].map((e) => e.getBoundingClientRect());
+  return its.bottom > all.top && its.top < all.bottom;
 }
 
 // stateSays is how what is open stands, in words.

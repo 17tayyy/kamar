@@ -10,12 +10,12 @@ import { focus, iconButton, roomyFoot, smallButton, touchButton } from "./look";
 import { pageIcons, type PageName } from "./pageIcons";
 import { StateIcon, type Standing } from "./StateIcon";
 
-// useFocusBack gives the focus back to what had it, once what is open closes.
+// useFocusBack gives the focus back to what had it, once what is open closes. What was only covered does not move for it.
 export function useFocusBack() {
   useEffect(() => {
     const from = document.activeElement;
     return () => {
-      if (from instanceof HTMLElement && document.activeElement === document.body) from.focus();
+      if (from instanceof HTMLElement && document.activeElement === document.body) from.focus({ preventScroll: !!from.closest("[data-over]") });
     };
   }, []);
 }

@@ -10,7 +10,7 @@ changes on press.
 - `board-cards`: the same in columns, with «Columns» at the top; each card goes to its place. The project of the bar filters both.
 - `board-gist`: what each work is about, under its title in a card and after it in a row, out of its own text; and what is known of
   it: points, parts, what it goes behind, how many wait for it, who opened it, rounds, computer, lines, files and how long it took.
-- `board-review`: the pull requests the inbox has are in To review, with how each stands, and open beside the board to be merged;
+- `board-review`: the pull requests the inbox has are in To review, with how each stands, and open over the board to be merged;
   one that goes in on its own is in Running, and one that did not work out today, in Finished today.
 - `board-asks`: a work that asks is the first of Running, with «Asks you», and leads to the inbox.
 - `board-start`: an issue dragged to Running, or «Start it» in its menu, starts; one behind another stays and says why.
@@ -29,7 +29,7 @@ changes on press.
 ## How to get to it (user POV)
 
 - «Board» in the bar, or in the tabs of a phone.
-- Pressing a card opens its [work](./work.md) beside the board.
+- Pressing a card opens its [work](./work.md) over the right of the board, where nothing moves for it.
 
 ## Driving it with verify-kamar
 

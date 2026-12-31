@@ -54,8 +54,6 @@ interface Props {
   onClose: () => void;
   projects: FrameData["projects"];
   phone: boolean;
-  // over has it cover the right of the page, and not take that room from it.
-  over: boolean;
 }
 
 const filesKey = "note";
@@ -63,7 +61,7 @@ const filesKey = "note";
 const none = "-";
 
 // Idea writes down an idea, or an issue at once, in a panel at the right of the page.
-export function Idea({ noting, onClose, projects, phone, over }: Props) {
+export function Idea({ noting, onClose, projects, phone }: Props) {
   const open = !!noting;
   const shown = useStored(projectKey);
   const text = useDraft(ideaText);
@@ -143,13 +141,7 @@ export function Idea({ noting, onClose, projects, phone, over }: Props) {
   return (
     <aside
       aria-label={title}
-      className={cn(
-        "flex flex-col bg-app-bg text-app-fg",
-        aside(phone, false),
-        "text-app",
-        over && !phone && "absolute inset-y-0 end-0 z-30 shadow-app-pop",
-        dropping && "outline outline-app-blue -outline-offset-2",
-      )}
+      className={cn("flex flex-col bg-app-bg text-app-fg", aside(phone, false), "text-app", dropping && "outline outline-app-blue -outline-offset-2")}
       data-panel="idea"
       {...takes}
     >
