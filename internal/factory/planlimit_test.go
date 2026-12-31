@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/repo"
 )
@@ -56,9 +57,7 @@ if [ "$(cat "$W/cut-$kind" 2>/dev/null)" = "$k" ]; then
 fi
 exec "` + inner.bin + `" "$@" < "$W/prompt-$n"
 `
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, script)
 	lf := limitFake{fake: fake{bin: bin, state: inner.state}, state: state}
 	lf.at(t, time.Now().Add(2*time.Hour))
 	return lf

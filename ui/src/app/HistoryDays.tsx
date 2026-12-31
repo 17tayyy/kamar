@@ -9,7 +9,7 @@ import { link, useAddress } from "~/router";
 import { plain as unmarked } from "~/work/fold";
 import { usePhone } from "~/work/phone";
 import { count } from "./HistoryFound";
-import { awayDay, capital, chooseDay, dateOf, dayName, daysAfter, dayWords, useListed, useView, type Look } from "./historyView";
+import { awayDay, capital, chooseDay, dateOf, dayName, daysAfter, dayWords, leftOnly, toReleaseName, useListed, useView, type Look } from "./historyView";
 import { focus, iconButton } from "./look";
 import { Older } from "./Older";
 import { Mark } from "./ProjectMark";
@@ -214,7 +214,7 @@ export function HistoryDays({ data, project, look, today, className }: Props & {
   }, [chosen, heads.length]);
   const week = mondayOf(today);
   const groupOf = (day: string) => (day >= week ? t("history.week.this") : day >= daysAfter(week, -7) ? t("history.week.last") : monthOf(day, today));
-  const toRelease = data.counts?.to_release ?? 0;
+  const { to_release: toRelease = 0, after_deploy: left = 0 } = data.counts ?? {};
   return (
     <nav
       aria-label={t("history.days")}
@@ -235,8 +235,15 @@ export function HistoryDays({ data, project, look, today, className }: Props & {
           to={historyAddress({}, { day: awayDay })}
         />
       )}
-      {(toRelease > 0 || filter === "to_release") && (
-        <Place icon={Package} is="to_release" name={t("history.filter.to_release")} on={on === "waits"} says={String(toRelease)} to={historyAddress({ filter: "to_release" })} />
+      {(toRelease > 0 || left > 0 || filter === "to_release") && (
+        <Place
+          icon={Package}
+          is="to_release"
+          name={toReleaseName(data.counts)}
+          on={on === "waits"}
+          says={leftOnly(data.counts) ? count.format(left) : [count.format(toRelease), left > 0 && tn("history.left", left)].filter(Boolean).join(" · ")}
+          to={historyAddress({ filter: "to_release" })}
+        />
       )}
       {(!!data.pulls || on === "pulls") && (
         <Place icon={GitPullRequest} is="pulls" name={t("prs.all")} on={on === "pulls"} says={count.format(data.pulls ?? 0)} to={prsAddress()} />

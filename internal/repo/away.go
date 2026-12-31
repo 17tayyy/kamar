@@ -1,13 +1,11 @@
 package repo
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"maps"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -201,18 +199,6 @@ func refsOf(ctx context.Context, dir string, env []string) (map[string]string, e
 		}
 	}
 	return refs, nil
-}
-
-// gitWith runs git in dir with env, all of its environment, and in as its input.
-func gitWith(ctx context.Context, dir string, env []string, in string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir, cmd.Env, cmd.Stdin = dir, env, strings.NewReader(in)
-	var out, errOut bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errOut
-	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(errOut.String()))
-	}
-	return strings.TrimSpace(out.String()), nil
 }
 
 // lfsPointer starts what git has of a file of Git LFS, whose content is elsewhere.

@@ -12,6 +12,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -44,9 +45,7 @@ n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
 cat > "$S/prompt-$n"; for a in "$@"; do if [ "$kamar_prev" = --settings ] && [ -f "$a" ]; then cat "$a"; echo; else printf '%s\n' "$a"; fi; kamar_prev=$a; done > "$S/args-$n"
 printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"k","structured_output":'"$(cat "$S/answer")"'}'
 `
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, script)
 	s := &Strange{Store: st, Data: t.TempDir(), Runner: agent.Runner{Binary: bin},
 		Config: config.Fixed(config.Config{Repos: []config.Repo{{Source: "https://github.com/acme/api.git"}}, Strange: config.Strange{Language: "español"}})}
 

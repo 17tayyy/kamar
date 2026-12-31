@@ -290,6 +290,23 @@ test("a point has a button only for the files it has, with nothing in the place 
   ]);
 });
 
+test("what is left for once it is deployed is in the work, and is marked as done from when it merged", async () => {
+  const left = { what: "Pay with a real card", why: "Only production has real cards." };
+  const of = (after_deploy?: object[]) => ({ ...works.w3, task: { ...works.w3.task, after_deploy } });
+  answers["/work/w3"] = of([left]);
+  await open("/?work=w3");
+  expect($("[data-after-deploy]")?.textContent).toBe("Pay with a real cardOnly production has real cards.");
+  expect($("[data-after-deploy] button")).toBeNull();
+
+  answers["/work/w3"] = of([{ ...left, repo: "acme/shop", item: "deploy:9" }]);
+  await open("/?work=w3");
+  expect($("[data-after-deploy]")?.textContent).toContain("Pay with a real card");
+  answers["/work/w3"] = of();
+  await click($('[data-todo="deploy:9"]'));
+  expect(sent).toEqual([{ path: "/next/acme/shop/check", body: { item: "deploy:9", done: true } }]);
+  expect($("[data-after-deploy]")).toBeNull();
+});
+
 test("a point with many files keeps its text, with one button for its pictures and one for its texts", async () => {
   const pictures = Array.from({ length: 14 }, (_, i) => `cart-${i + 1}.png`);
   const texts = ["one.txt", "two.txt"];

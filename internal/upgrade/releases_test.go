@@ -25,6 +25,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/github"
 )
 
@@ -132,9 +133,7 @@ func (g *fakeGitHub) publish(id int64, tag string, prerelease bool, files map[st
 // newReleaseRig is kamar serve at the release v1.0.0, with updates on and no channel said.
 func newReleaseRig(t *testing.T) (*rig, signer, *Updater) {
 	r, s := newRig(t), newSigner(t)
-	if err := os.WriteFile(r.exe, script("v1.0.0"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, r.exe, script("v1.0.0"))
 	u := r.updater("v1.0.0")
 	u.trusted = s.trusted
 	return r, s, u

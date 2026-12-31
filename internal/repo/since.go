@@ -99,8 +99,7 @@ func (w Worktree) leftBase(ctx context.Context, at string) (string, error) {
 // mergedAlone is the tree git makes of merging theirs into ours with nobody's help, and the files that conflict, which
 // have both sides in it between marks where git can tell them apart.
 func (w Worktree) mergedAlone(ctx context.Context, ours, theirs string) (string, []string, error) {
-	cmd := exec.CommandContext(ctx, "git", "-c", "merge.conflictStyle=merge", "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ours, theirs)
-	cmd.Dir = w.Dir
+	cmd := gitCommand(ctx, w.Dir, "-c", "merge.conflictStyle=merge", "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ours, theirs)
 	out, err := cmd.Output()
 	var exit *exec.ExitError
 	if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1 || len(out) == 0) {

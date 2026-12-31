@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
@@ -37,9 +38,7 @@ slow) echo "stretch $n" >> work.txt; sleep 30 ;;
 	echo '{"type":"result","subtype":"success","is_error":false,"result":"Did it.","session_id":"impl-'$n'","num_turns":2,"total_cost_usd":0.25,"usage":{"input_tokens":5,"output_tokens":50,"cache_creation_input_tokens":500,"cache_read_input_tokens":10000}}' ;;
 esac
 `
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, script)
 	return fake{bin: bin, state: state}
 }
 

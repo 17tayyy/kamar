@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/17tayyy/kamar/internal/exetest"
 )
 
 // run runs kamar with args, moving a leading --brain <dir>, as wong's tests write it, to the end, where the brain's
@@ -384,9 +386,7 @@ func TestPrecheckWarnsOfPitfallsInTheCommit(t *testing.T) {
 	if out := mustRun(t, "precheck", "--install"); !strings.Contains(out, "already runs kamar precheck") {
 		t.Errorf("a second install: %s", out)
 	}
-	if err := os.WriteFile(hook, []byte("#!/bin/sh\nmake lint\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, hook, "#!/bin/sh\nmake lint\n")
 	if out := mustRun(t, "precheck", "--install"); !strings.Contains(out, "add this line to it") {
 		t.Errorf("install over another hook: %s", out)
 	}

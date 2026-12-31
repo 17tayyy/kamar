@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/repo"
 )
@@ -725,9 +726,7 @@ func TestATaskThatStartsAsNewKeepsWhatItsAgentHadNotCommittedWhateverIsThere(t *
 			if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(hook, []byte("#!/bin/sh\n! git diff --cached --name-only | grep -q half.txt\n"), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			exetest.Write(t, hook, "#!/bin/sh\n! git diff --cached --name-only | grep -q half.txt\n")
 		}, 1},
 		"an index locked": {func(t *testing.T, w repo.Worktree) {
 			if err := os.WriteFile(git(t, w.Dir, "rev-parse", "--path-format=absolute", "--git-path", "index.lock"), nil, 0o644); err != nil {

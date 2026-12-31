@@ -13,13 +13,17 @@ func millionths(usd float64) float64 { return math.Round(usd*1e6) / 1e6 }
 // endedStates are the states of a task that ended, whatever came of it.
 const endedStates = `('done', 'not_done', 'needs_human', 'failed', 'cancelled')`
 
-// keepCost keeps what a task that ended cost and what else its report, as it is now, says of its work.
+// keepCost keeps what a task that ended cost and what else its report, as it is now, says of its work, what is left to do
+// after deploying it too.
 func keepCost(db execer, id string) error {
 	var report string
 	err := db.QueryRow(`SELECT report FROM tasks WHERE id = ? AND state IN `+endedStates, id).Scan(&report)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	} else if err != nil {
+		return err
+	}
+	if err := keepAfterDeploy(db, id, report); err != nil {
 		return err
 	}
 	m, usd := measureOf(report)

@@ -24,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/upgrade"
 )
 
@@ -34,9 +35,7 @@ func firstStart(t *testing.T, newKamar func(path string), args ...string) (said,
 	data, bin := t.TempDir(), t.TempDir()
 	exe := filepath.Join(bin, "kamar")
 	newKamar(exe)
-	if err := os.WriteFile(exe+".prev", []byte("#!/bin/sh\necho \"the kamar before runs: $*\"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, exe+".prev", "#!/bin/sh\necho \"the kamar before runs: $*\"\n")
 	trying := fmt.Sprintf(`{"trying": {"version": %q, "previous": "v1.0.0"}}`, release)
 	if err := os.WriteFile(filepath.Join(data, "update.json"), []byte(trying), 0o600); err != nil {
 		t.Fatal(err)
@@ -65,9 +64,7 @@ func firstStart(t *testing.T, newKamar func(path string), args ...string) (said,
 
 func TestTheKamarBeforeServesWhenTheNewOneDiesAsItStarts(t *testing.T) {
 	crash := func(path string) {
-		if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 3\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		exetest.Write(t, path, "#!/bin/sh\nexit 3\n")
 	}
 	said, state := firstStart(t, crash, "serve", "--agents", "2")
 	if !strings.Contains(said, "the kamar before runs: serve --agents 2") || !strings.Contains(state, "exit status 3") {
@@ -90,21 +87,11 @@ func TestAWatchedServeThatFailsLeavesTheKamarBeforeToItsWatcher(t *testing.T) {
 
 func copyProgram(t *testing.T, from, to string) {
 	t.Helper()
-	in, err := os.Open(from)
+	program, err := os.ReadFile(from)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer in.Close()
-	out, err := os.OpenFile(to, os.O_CREATE|os.O_WRONLY, 0o755)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		t.Fatal(err)
-	}
-	if err := out.Close(); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, to, program)
 }
 
 // untried is an updater whose kamar installed another that has not started yet, and the paths of both.
@@ -114,9 +101,7 @@ func untried(t *testing.T) (up *upgrade.Updater, exe string) {
 	exe = filepath.Join(t.TempDir(), "kamar")
 	for path, text := range map[string]string{exe: "new", exe + ".prev": "before",
 		filepath.Join(data, "update.json"): `{"trying": {"version": "v1.1.0", "previous": "v1.0.0"}}`} {
-		if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		exetest.Write(t, path, text)
 	}
 	return &upgrade.Updater{Data: data, Exe: exe, Version: "v1.0.0", Say: func(line string) { t.Log(line) }}, exe
 }
@@ -206,9 +191,7 @@ func TestStoppedAsItUpdatesItselfKamarLeavesOneThatServedInPlace(t *testing.T) {
 				t.Fatal(err)
 			}
 			claude := filepath.Join(bin, "claude")
-			if err := os.WriteFile(claude, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			exetest.Write(t, claude, "#!/bin/sh\nexit 1\n")
 			// Only now: a program still open to write in one test cannot run once another has forked meanwhile.
 			t.Parallel()
 			cmd := exec.Command(exe, "serve", "--listen", "127.0.0.1:0", "--watch", "0", "--claude", claude, "--author", "Ada <ada@example.com>")
@@ -314,9 +297,7 @@ echo "the second version is told ${KAMAR_USER_CLAUDE_CONFIG_DIR-nothing}"
 				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
-					t.Fatal(err)
-				}
+				exetest.Write(t, path, text)
 			}
 			copyProgram(t, self, exe)
 			// Only now: a program still open to write in one test cannot run once another has forked meanwhile.

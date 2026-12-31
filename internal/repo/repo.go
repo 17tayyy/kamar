@@ -61,7 +61,14 @@ func Sync(ctx context.Context, source, dir, token string) (Clone, error) {
 	} else if err := reach(ctx, dir, env, "fetch", "--quiet", "--prune", "origin"); err != nil {
 		return c, err
 	}
-	_, err := git(ctx, dir, "remote", "set-url", "--push", "origin", noPush)
+	// Written only when it is not so yet: the git of an agent, in a worktree of the clone, may have its configuration
+	// locked.
+	if url, err := git(ctx, dir, "config", "--local", "--get-all", "remote.origin.pushurl"); err == nil && url == noPush {
+		return c, nil
+	}
+	// It takes a moment, and is not cut: a git stopped just as it makes .git/config.lock leaves it there, and from then on
+	// nothing can write the configuration.
+	_, err := git(context.WithoutCancel(ctx), dir, "remote", "set-url", "--push", "origin", noPush)
 	return c, err
 }
 
@@ -246,8 +253,7 @@ func (c Clone) Resolve(ctx context.Context, rev string) (string, error) {
 // Conflicts lists the files that conflict when theirs is merged into ours, none when they merge clean. It merges in
 // memory, leaving the clone as it was.
 func (c Clone) Conflicts(ctx context.Context, ours, theirs string) ([]string, error) {
-	cmd := exec.CommandContext(ctx, "git", "merge-tree", "--write-tree", "--name-only", "--no-messages", ours, theirs)
-	cmd.Dir = c.Dir
+	cmd := gitCommand(ctx, c.Dir, "merge-tree", "--write-tree", "--name-only", "--no-messages", ours, theirs)
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	err := cmd.Run()
@@ -655,13 +661,8 @@ func remoteGit(ctx context.Context, dir string, env []string, args ...string) (s
 	var out []byte
 	var err error
 	tries := network.Retry(ctx, func() bool {
-		cmd := exec.CommandContext(ctx, "git", args...)
-		cmd.Dir = dir
+		cmd := gitCommand(ctx, dir, args...)
 		cmd.Env = env
-		// When ctx ends, the process git reaches the network with ends too, and a clone takes its folder away.
-		proc.OwnGroup(cmd)
-		cmd.Cancel = func() error { proc.Terminate(cmd); return nil }
-		cmd.WaitDelay = time.Second
 		out, err = cmd.CombinedOutput()
 		return err != nil && network.FailedGit(string(out))
 	})
@@ -698,15 +699,32 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 }
 
 func gitEnv(ctx context.Context, dir string, env []string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = dir
-	cmd.Env = append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0"), env...)
+	return gitWith(ctx, dir, append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0"), env...), "", args...)
+}
+
+// gitWith runs git in dir with env, all of its environment, and in as its input.
+func gitWith(ctx context.Context, dir string, env []string, in string, args ...string) (string, error) {
+	cmd := gitCommand(ctx, dir, args...)
+	cmd.Env, cmd.Stdin = env, strings.NewReader(in)
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
-	if err := cmd.Run(); err != nil {
+	// ErrWaitDelay is of a git that went well and left something running, such as what a hook starts.
+	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		return "", fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(errOut.String()))
 	}
 	return strings.TrimSpace(out.String()), nil
+}
+
+// gitCommand is git with args in dir. When ctx ends, it is told to stop, with what it started, such as the process it
+// reaches the network with, and has a second for it: killed at once, git leaves behind its locks, such as the index.lock
+// of a worktree, and a clone its folder.
+func gitCommand(ctx context.Context, dir string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	proc.OwnGroup(cmd)
+	cmd.Cancel = func() error { proc.Terminate(cmd); return nil }
+	cmd.WaitDelay = time.Second
+	return cmd
 }
 
 // Branch is a branch of a repository with when its last commit was made and what it says.
@@ -1019,9 +1037,7 @@ func (w Worktree) WorkingChanges(ctx context.Context, limit int) ([]Change, erro
 			break
 		}
 		// git diff --no-index says it found a difference with exit status 1.
-		cmd := exec.CommandContext(ctx, "git", "diff", "--no-color", "--no-ext-diff", "--no-index", "--", "/dev/null", f)
-		cmd.Dir = w.Dir
-		d, _ := cmd.Output()
+		d, _ := gitCommand(ctx, w.Dir, "diff", "--no-color", "--no-ext-diff", "--no-index", "--", "/dev/null", f).Output()
 		if len(d) > 0 {
 			out += "\n" + strings.TrimSpace(string(d))
 		}

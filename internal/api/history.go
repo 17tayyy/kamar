@@ -79,13 +79,15 @@ type historyView struct {
 }
 
 // historyCounts are how many rows each filter has in the last two weeks, and how many pull requests wait for a release,
-// whenever they merged.
+// whenever they merged. AfterDeploy is how much is left to do once deployed in the repositories with nothing that waits, which
+// that filter has too.
 type historyCounts struct {
-	Production int `json:"production"`
-	ToRelease  int `json:"to_release"`
-	Failed     int `json:"failed"`
-	Report     int `json:"report"`
-	Cancelled  int `json:"cancelled"`
+	Production  int `json:"production"`
+	ToRelease   int `json:"to_release"`
+	Failed      int `json:"failed"`
+	Report      int `json:"report"`
+	Cancelled   int `json:"cancelled"`
+	AfterDeploy int `json:"after_deploy,omitempty"`
 }
 
 // historyHead is what a day adds up to, whatever filter is on: its works, how many went in alone and how many did not
@@ -358,7 +360,11 @@ func (s *Server) historyOf(ctx context.Context, a historyAsk) (historyView, erro
 		if recent, err = h.days(end.AddDate(0, 0, -historyRecent), end); err != nil {
 			return v, err
 		}
-		v.Counts = h.counts(recent)
+		left, err := h.afterDeploy()
+		if err != nil {
+			return v, err
+		}
+		v.Counts = h.counts(recent, left)
 		for _, d := range slices.Backward(recent) {
 			v.Recent = append(v.Recent, d.historyHead)
 		}
@@ -764,11 +770,26 @@ func (a historyAsk) wants(r historyRow) bool {
 	if a.Filter == "" && r.Kind == historyCancelled || a.Filter != "" && r.Kind != a.Filter || a.Repo != "" && !strings.EqualFold(r.Repo, a.Repo) {
 		return false
 	}
-	said := strings.ToLower(strings.Join([]string{r.Title, r.Short, r.Schedule, r.paged, r.Repo, r.Project, r.Issue, r.Pull, r.Author, r.Task, r.Why, r.Guard, r.Detail}, "\n"))
+	return a.said(r.Title, r.Short, r.Schedule, r.paged, r.Repo, r.Project, r.Issue, r.Pull, r.Author, r.Task, r.Why, r.Guard, r.Detail)
+}
+
+// said says whether every word asked for is in one of texts.
+func (a historyAsk) said(texts ...string) bool {
+	said := strings.ToLower(strings.Join(texts, "\n"))
 	return !slices.ContainsFunc(a.Words, func(w string) bool { return !strings.Contains(said, w) })
 }
 
-func (h *historyReads) counts(days []historyDay) *historyCounts {
+// afterDeploy is how much is left to do once deployed of what merged in each repository, by its name in lower case.
+func (h *historyReads) afterDeploy() (map[string]int, error) {
+	all, err := h.Store.AfterDeploys("")
+	left := map[string]int{}
+	for _, d := range all {
+		left[strings.ToLower(d.Repo)]++
+	}
+	return left, err
+}
+
+func (h *historyReads) counts(days []historyDay, left map[string]int) *historyCounts {
 	c := &historyCounts{}
 	for filter, n := range map[string]*int{historyProduction: &c.Production, historyFailed: &c.Failed, historyReport: &c.Report, historyCancelled: &c.Cancelled} {
 		for _, d := range days {
@@ -777,7 +798,11 @@ func (h *historyReads) counts(days []historyDay) *historyCounts {
 	}
 	for name, project := range h.projects {
 		if h.project == "" || project == h.project {
-			c.ToRelease += len(h.shipping.Next(name))
+			if n := len(h.shipping.Next(name)); n > 0 {
+				c.ToRelease += n
+			} else {
+				c.AfterDeploy += left[name]
+			}
 		}
 	}
 	return c
@@ -1169,13 +1194,27 @@ func (h *historyReads) happened(from, to time.Time) ([]historyRow, error) {
 type historyRelease struct {
 	Repo    string `json:"repo"`
 	Project string `json:"project"`
-	// After is its latest release, and Since when the first of its pull requests merged.
+	// After is its latest release, if it has any, and Since when the first of its pull requests that wait merged, none when
+	// what it has is only left to do.
 	After   string     `json:"after"`
 	AfterAt *time.Time `json:"after_at"`
 	Since   *time.Time `json:"since"`
-	// Todo is what is left to do on deploying it.
+	// Todo is what is left to do on deploying it, and once deployed, of what went in before it too.
 	Todo []mcp.LeftToDo `json:"todo"`
 	Rows []historyRow   `json:"rows"`
+}
+
+// longestFirst puts what waits since x before what waits since y when it waits longer, and what does not wait last.
+func longestFirst(x, y *time.Time) int {
+	switch {
+	case x != nil && y != nil:
+		return x.Compare(*y)
+	case x != nil:
+		return -1
+	case y != nil:
+		return 1
+	}
+	return 0
 }
 
 // historyCalendar is what the days of a calendar add up to, those with something, the oldest first. First is the day of the
@@ -1236,8 +1275,9 @@ func (s *Server) historyCalendar(ctx context.Context, q url.Values) (historyCale
 	return v, nil
 }
 
-// historyToReleaseView is what waits for a release, by repository, the one that waits the longest first. Count is how
-// many pull requests wait, the number the history gives of the filter.
+// historyToReleaseView is what waits for a release, by repository, the one that waits the longest first, and after them
+// those with only something left to do of what is out already. Count is how many pull requests wait, the number the
+// history gives of the filter.
 type historyToReleaseView struct {
 	Count int              `json:"count"`
 	Repos []historyRelease `json:"repos"`
@@ -1265,11 +1305,32 @@ func (s *Server) historyToRelease(ctx context.Context, a historyAsk) (historyToR
 	for _, rp := range h.cfg.Repos {
 		name := s.Tools.RepoOf(ctx, rp.Source)
 		next := shipping.Next(name)
-		if len(next) == 0 || !h.here(rp.InProject()) {
+		if !h.here(rp.InProject()) {
 			continue
 		}
 		v.Count += len(next)
 		if a.Repo != "" && !strings.EqualFold(a.Repo, name) {
+			continue
+		}
+		left, err := s.Tools.LeftAfterDeploy(name)
+		if err != nil {
+			return v, err
+		}
+		left = slices.DeleteFunc(left, func(l mcp.LeftToDo) bool {
+			return !a.said(l.What, name, rp.InProject())
+		})
+		alone := func() {
+			// Nothing of it waits for a release, or it has none: what is left to do of what went in stays all the same.
+			if len(left) > 0 {
+				one := historyRelease{Repo: name, Project: rp.InProject(), Todo: left, Rows: []historyRow{}}
+				if i := slices.IndexFunc(shipping.Releases, func(r store.Release) bool { return strings.EqualFold(r.Repo, name) }); i >= 0 {
+					one.After, one.AfterAt = shipping.Releases[i].Name, &shipping.Releases[i].At
+				}
+				v.Repos = append(v.Repos, one)
+			}
+		}
+		if len(next) == 0 {
+			alone()
 			continue
 		}
 		digests, err := s.Tools.ReleaseDigests(ctx, rp.Source)
@@ -1292,9 +1353,11 @@ func (s *Server) historyToRelease(ctx context.Context, a historyAsk) (historyToR
 			}
 			one.Rows = h.together(name, one.Rows)
 			v.Repos = append(v.Repos, one)
+		} else {
+			alone()
 		}
 	}
-	slices.SortStableFunc(v.Repos, func(x, y historyRelease) int { return x.Since.Compare(*y.Since) })
+	slices.SortStableFunc(v.Repos, func(x, y historyRelease) int { return longestFirst(x.Since, y.Since) })
 	return v, nil
 }
 

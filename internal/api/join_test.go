@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/upgrade"
 )
 
@@ -43,7 +44,7 @@ func TestAnotherComputerJoinsWithOneCommand(t *testing.T) {
 		t.Fatalf("the script = %d %s", status, script)
 	}
 	os.MkdirAll(filepath.Join(k.s.Data, "dist"), 0o755)
-	os.WriteFile(filepath.Join(k.s.Data, "dist", "kamar-darwin-arm64"), []byte("mac kamar"), 0o755)
+	exetest.Write(t, filepath.Join(k.s.Data, "dist", "kamar-darwin-arm64"), "mac kamar")
 	status, bin, h := get("/api/join/" + code + "/kamar?platform=darwin/arm64")
 	if status != http.StatusOK || bin != "mac kamar" || h.Get("X-Kamar-Version") != "abc1234" || h.Get("X-Kamar-Sha256") == "" {
 		t.Errorf("kamar for a Mac = %d %q %v", status, bin, h)
@@ -125,9 +126,7 @@ func TestTheJoinScriptInstallsKamarWhereItIsAsked(t *testing.T) {
 	k := setup(t)
 	k.pair()
 	theirs := filepath.Join(t.TempDir(), "kamar")
-	if err := os.WriteFile(theirs, []byte("#!/bin/sh\necho \"$0 $1 $2\"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, theirs, "#!/bin/sh\necho \"$0 $1 $2\"\n")
 	k.s.Program = func(context.Context, string) (string, error) { return theirs, nil }
 	script := joinScriptOf(t, k)
 	out, home, err := runJoin(t, script, nil)
@@ -198,9 +197,7 @@ func runJoin(t *testing.T, script string, env []string) (string, string, error) 
 		system = "Linux"
 	}
 	uname := "#!/bin/sh\ncase $1 in -s) echo " + system + " ;; -m) echo " + processor + " ;; esac\n"
-	if err := os.WriteFile(filepath.Join(bin, "uname"), []byte(uname), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, filepath.Join(bin, "uname"), uname)
 	cmd := exec.Command("sh")
 	cmd.Stdin = strings.NewReader(script)
 	cmd.Env = append([]string{"HOME=" + home, "PATH=" + bin + ":" + os.Getenv("PATH")}, env...)

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
 )
@@ -116,9 +117,7 @@ fi
 echo "change $n" >> work.txt && git add work.txt && git commit --quiet -m "work $n"
 printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"Did it.","session_id":"impl-1","num_turns":1}'
 `
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, script)
 	f := Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: bin}, Kamar: "/opt/kamar/kamar",
 		Identity: repo.Identity{Name: "Ada", Email: "ada@example.com"}}
 	var heard string

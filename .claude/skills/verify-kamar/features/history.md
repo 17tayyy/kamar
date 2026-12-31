@@ -29,7 +29,8 @@ What a day was about is written by an agent, once the day is over or with `POST 
   «Write the notes» when it has none; a page has its versions and comments, and opens whole. `F` gives a work all the
   width, and what `J` and `K` pass to keeps it.
 - `history-to-release`: after which version, how many wait and since when, its pull requests and what is left to do, which
-  is marked as done.
+  is marked as done. What is left once deployed is there too in a repository where nothing waits or with no versions; with
+  only that, the place and the filter are called «Left to do».
 - `history-menu`: right click or a long press on a work: open its pull request on GitHub, copy the link, duplicate it and
   delete it, which asks first.
 - `history-moved`: `/tasks/<id>` opens here once it ended, in the inbox while it waits for the user and on the board until

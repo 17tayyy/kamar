@@ -52,6 +52,7 @@ import { Clock, LastTool, Lines, placeOf, Risk, Steps } from "./BoardBits";
 import { publishingSays } from "./boardActions";
 import { kindLook } from "./brainView";
 import { Whole } from "./KamarNotices";
+import { CheckTodo } from "./LeftToDo";
 import { ProjectMark } from "./ProjectMark";
 import { box, field, focus, item, prose, severityChip } from "./look";
 import { adviceOf, askedAfter, doesOf, isAfter, whyShort } from "./short";
@@ -644,6 +645,27 @@ function Before({ pull }: { pull: NonNullable<Work["pull"]> }) {
   );
 }
 
+// AfterDeploy is what is left to do once it is deployed: what nothing before could show. It is marked as done from when it
+// went in.
+function AfterDeploy({ left }: { left: NonNullable<TaskView["after_deploy"]> }) {
+  return (
+    <>
+      <H3 more={left.length > 1 && left.length}>{t("detail.afterDeploy")}</H3>
+      <ul data-after-deploy="">
+        {left.map(({ what, why, repo, item }) => (
+          <li className="flex items-start gap-2.5 py-1.5 leading-normal" key={item ?? what}>
+            {repo && item ? <CheckTodo className="mt-0.75" repo={repo} todo={{ item, what }} /> : <Circle aria-hidden="true" className="mt-0.75 size-4 shrink-0 text-app-mut" />}
+            <div className="min-w-0 flex-1 wrap-anywhere">
+              {what}
+              {why && <span className="block text-app-mut text-app-sm">{why}</span>}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 interface SummaryProps {
   work: Work;
   // deeds are what its foot can do with it.
@@ -964,6 +986,7 @@ export function Summary({ work, deeds, card, behind, todo, go, choose, settled }
       {!!pull?.brief?.changes?.length && <Parts changes={pull.brief.changes} />}
       {work.notes && <Notes notes={work.notes} />}
       {pull && (pull.state === "open" || pull.state === "draft") && <Before pull={pull} />}
+      {!!task?.after_deploy?.length && <AfterDeploy left={task.after_deploy} />}
       {folds && (
         <div className="mt-4" data-said="">
           <Folded text={said}>{t("short.said")}</Folded>

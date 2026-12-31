@@ -1612,7 +1612,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 				// reads the change whole, and hears of those findings.
 				lastAt, reply = "", cmp.Or(reply, "It said nothing of them.")
 			}
-			review, rerr = f.review(ctx, t, r.ID, r.Worktree, last, lastAt, reply, told, round, approved, scope)
+			review, rerr = f.review(ctx, t, r.ID, r.Worktree, last, lastAt, reply, told, round, approved, scope, r)
 			switch {
 			case scope != nil:
 				review.Since = scope.review.Head

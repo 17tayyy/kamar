@@ -4,10 +4,10 @@ import { pullWork } from "./whole";
 
 // The history as GET /history answers it. internal/api/history.go says what each field is.
 export interface History {
-  // recent are the last two weeks, the oldest first and today the last, and counts the numbers of the filters in them. The
-  // days before others come without them.
+  // recent are the last two weeks, the oldest first and today the last, and counts the numbers of the filters in them, with
+  // how much is left to do once deployed where nothing waits for a release. The days before others come without them.
   recent?: HistoryHead[];
-  counts?: Record<Exclude<Kind, "merged" | "done">, number>;
+  counts?: Record<Exclude<Kind, "merged" | "done">, number> & { after_deploy?: number };
   // pulls is how many pull requests kamar keeps, of any day and those open.
   pulls?: number;
   days: HistoryDay[];
@@ -112,6 +112,7 @@ export interface HistoryRow extends BoardCard {
 export interface HistoryRelease {
   repo: string;
   project: string;
+  // after is empty in a repository without releases, and since missing when nothing waits and there is only something to do.
   after: string;
   after_at?: string;
   since?: string;
@@ -195,8 +196,8 @@ const inHistory: TaskState[] = ["done", "failed", "not_done", "needs_human", "ca
 // withTasks is the history once a change is made to these tasks: one deleted, or that goes on, is no longer in it.
 export function withTasks(data: History, ids: string[], to: (id: string) => TaskState | undefined): History {
   const gone = new Set(ids.filter((id) => !inHistory.includes(to(id)!)));
-  const left = <T extends { rows: HistoryRow[] }>(all: T[]) =>
-    all.map((d) => ({ ...d, rows: d.rows.filter((r) => r.type !== "work" || !gone.has(r.task!)) })).filter((d) => d.rows.length);
+  const left = <T extends { rows: HistoryRow[]; todo?: unknown[] }>(all: T[]) =>
+    all.map((d) => ({ ...d, rows: d.rows.filter((r) => r.type !== "work" || !gone.has(r.task!)) })).filter((d) => d.rows.length || d.todo?.length);
   if (!gone.size) return data;
   return { ...data, days: left(data.days), releases: data.releases && left(data.releases) };
 }

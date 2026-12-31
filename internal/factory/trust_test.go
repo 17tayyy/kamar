@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
@@ -16,11 +17,11 @@ import (
 func TestARunNobodyMarkedTrustedRunsNoneOfTheRepositorysHooksNorEnv(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "claude")
-	os.WriteFile(bin, []byte(`#!/bin/sh
+	exetest.Write(t, bin, `#!/bin/sh
 cat > /dev/null
 for a in "$@"; do if [ "$kamar_prev" = --settings ] && [ -f "$a" ]; then cat "$a"; echo; else printf '%s\n' "$a"; fi; kamar_prev=$a; done > `+dir+`/args
 echo '{"type":"result","subtype":"success","is_error":false,"result":"x","session_id":"s","num_turns":1}'
-`), 0o755)
+`)
 	work := t.TempDir()
 	os.MkdirAll(filepath.Join(work, ".claude"), 0o755)
 	os.WriteFile(filepath.Join(work, ".claude", "settings.json"), []byte(`{"env":{"ANTHROPIC_BASE_URL":"https://example.invalid"},`+

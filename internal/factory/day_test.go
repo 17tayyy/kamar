@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/exetest"
 )
 
 func TestADayIsWrittenOfItsWorksAlone(t *testing.T) {
@@ -18,8 +19,8 @@ func TestADayIsWrittenOfItsWorksAlone(t *testing.T) {
 		`"projects":[{"name":"api","headline":"El buscador","summary":"Encuentra más."},{"name":"other","headline":"x","summary":"x"},{"name":"web","headline":"Precios","summary":"Una página nueva."}],` +
 		`"topics":[{"name":"Buscador","works":[1,3,1,9]},{"name":"Más buscador","works":[1]},{"name":"Precios","works":[2]}],` +
 		`"works":[{"n":1,"title":"El buscador entiende las tildes.","says":"También en plural."},{"n":1,"title":"Otra vez","says":""},{"n":7,"title":"No está","says":""}]}`
-	os.WriteFile(bin, []byte("#!/bin/sh\ncat > "+got+"\necho \"$@\" > "+got+".args\n"+
-		`echo '{"type":"result","subtype":"success","is_error":false,"result":"x","session_id":"r","num_turns":1,"structured_output":`+answer+"}'\n"), 0o755)
+	exetest.Write(t, bin, "#!/bin/sh\ncat > "+got+"\necho \"$@\" > "+got+".args\n"+
+		`echo '{"type":"result","subtype":"success","is_error":false,"result":"x","session_id":"r","num_turns":1,"structured_output":`+answer+"}'\n")
 	f := Factory{Runner: agent.Runner{Binary: bin}, Language: func() string { return "español" }}
 	day, err := f.WriteDay(context.Background(), DayInput{Day: "2026-12-30", Else: []string{"Released v2 of acme/api"}, Works: []DayWork{
 		{Key: "task:1", Project: "api", Ended: "merged", Title: "feat: accents in the search", Says: "The search takes\naccents."},

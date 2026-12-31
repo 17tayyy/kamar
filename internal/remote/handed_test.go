@@ -19,6 +19,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/queue"
@@ -45,14 +46,14 @@ func newDesk(t *testing.T, url, token string, slots int, patience time.Duration)
 	git(t, d.src, "add", ".")
 	git(t, d.src, "commit", "--quiet", "-m", "init")
 	bin := filepath.Join(t.TempDir(), "claude")
-	os.WriteFile(bin, []byte(`#!/bin/sh
+	exetest.Write(t, bin, `#!/bin/sh
 IFS= read -r line
 n=0
 while [ ! -e "`+d.open+`" ] && [ $n -lt 400 ]; do sleep 0.05; n=$((n+1)); done
 echo made > made.txt
 echo '{"type":"system","subtype":"init","session_id":"s1"}'
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","session_id":"s1","num_turns":1}'
-`), 0o755)
+`)
 	d.Worker = &Worker{
 		Client:  Client{Server: url, Token: token, HTTP: &http.Client{Timeout: patience}},
 		Machine: "desk",
@@ -224,10 +225,10 @@ func TestATaskWhoseReadyingHangsIsHandedAtItsLimit(t *testing.T) {
 	bin, hangs := t.TempDir(), filepath.Join(t.TempDir(), "hangs")
 	os.WriteFile(hangs, nil, 0o644)
 	t.Cleanup(func() { os.Remove(hangs) })
-	os.WriteFile(filepath.Join(bin, "git"), []byte(`#!/bin/sh
+	exetest.Write(t, filepath.Join(bin, "git"), `#!/bin/sh
 case "$*" in *"`+clone+`"*" log "*) echo asked >> "`+hangs+`.asked"; while [ -e "`+hangs+`" ]; do sleep 0.05; done;; esac
 exec "`+real+`" "$@"
-`), 0o755)
+`)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	task, _ := st.Add(store.Task{Source: d.src, Text: "Make it", Machine: "desk"})
 	d.runs(t, st, task)

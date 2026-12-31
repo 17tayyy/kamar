@@ -1501,6 +1501,9 @@ type taskView struct {
 	Worktree string      `json:"worktree,omitempty"`
 	// Branch is the branch its agent works on.
 	Branch string `json:"branch,omitempty"`
+	// AfterDeploy is what its reviewer left to do once it is deployed, until each is checked, which takes its pull request
+	// to have merged.
+	AfterDeploy []taskAfterDeploy `json:"after_deploy,omitempty"`
 	// Resume is the command that goes on with the task's agent in Claude Code, in its worktree, on ResumeOn: the
 	// computer that ran it, or kamar's server.
 	Resume   string `json:"resume,omitempty"`
@@ -1777,6 +1780,15 @@ type gateView struct {
 	Paths   []string `json:"paths,omitempty"`
 }
 
+// taskAfterDeploy is something left to do once a task's change is deployed, with the repository and the item that
+// check_release_item takes for it once it merged.
+type taskAfterDeploy struct {
+	What string `json:"what"`
+	Why  string `json:"why,omitempty"`
+	Repo string `json:"repo,omitempty"`
+	Item string `json:"item,omitempty"`
+}
+
 type reviewView struct {
 	Approved bool              `json:"approved"`
 	Summary  string            `json:"summary"`
@@ -1828,6 +1840,22 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	v.CanGoOn = goesOn(t, r, ok, s.prState(t))
 	if !ok {
 		return v, nil
+	}
+	left, err := s.Store.AfterDeployOf(t.ID)
+	if err != nil {
+		return nil, err
+	}
+	// A change that will not go in is never deployed: its pull request closed, or its task was cancelled with none open.
+	dropped := v.PRState == "closed" || t.State == store.Cancelled && v.PRState != "open" && v.PRState != "draft"
+	for _, d := range left {
+		if dropped && d.Repo == "" {
+			continue
+		}
+		one := taskAfterDeploy{What: d.What, Why: d.Why, Repo: d.Repo}
+		if d.Repo != "" {
+			one.Item = leftOf(d).Item
+		}
+		v.AfterDeploy = append(v.AfterDeploy, one)
 	}
 	v.Commits, v.Changes, v.Worktree, v.Branch = r.Commits, r.DiffStat, r.Worktree.Dir, r.Worktree.Branch
 	v.Report, v.Issues, v.Unpublished = r.Written, r.Issues, r.Unpublished

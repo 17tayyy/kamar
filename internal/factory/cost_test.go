@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"math"
-	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/exetest"
 )
 
 func round6(usd float64) float64 { return math.Round(usd*1e6) / 1e6 }
@@ -129,9 +129,7 @@ else echo "done" >> work.txt && git add work.txt && git commit --quiet -m work
 	echo '{"type":"result","subtype":"success","is_error":false,"result":"Did it.","session_id":"same","num_turns":2,"total_cost_usd":0.75,"usage":{"input_tokens":5,"output_tokens":50,"cache_creation_input_tokens":500,"cache_read_input_tokens":10000}}'
 fi
 `
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, script)
 	return fake{bin: bin, state: state}
 }
 
