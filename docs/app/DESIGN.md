@@ -130,8 +130,9 @@ Everything goes by steps of 4 px. The margins are few:
   its own, such as the header, what is open beside the page and the data at its side.
 
 There are two shadows: `shadow-app`, hardly seen, for a card and a button with an edge, and `shadow-app-pop` for what floats
-over the page, a menu, a window or a notice. Nothing else has one, and what is under the pointer changes its background or its
-edge and not its shadow.
+over the page, a menu, a window or a notice. What opens over the board has the second as `shadow-app-over`, which fills with
+the page's background the 8 px around it, for no half letters to be seen there. Nothing else has one, and what is under the
+pointer changes its background or its edge and not its shadow.
 
 On a computer the page is a card 8 px away from the window's edge, with the bar behind it. Up to 820 px wide it is a
 phone (`phone:`, and `usePhone` in code): no bar, no border, the tabs at the foot, and what opens comes from the foot.
@@ -179,9 +180,15 @@ What repeats says that something runs. With reduced motion, nothing moves.
 
 What is written or read beside the page opens in a panel at its right, `app-aside` wide, and its row in the bar stays
 marked. "Note an idea" goes to the board and opens there, and so does the "+" of Ideas and of Issues, each with its own.
-The panel takes its room from the page, but it covers a page of before, which has a panel of its own there. While it is open the page's own keys do nothing, wherever the focus is. On a
-phone it takes the whole screen, with an arrow to go back. In the brain it goes in the middle, between the folders and the
-graph: see [The brain](#the-brain).
+While it is open the page's own keys do nothing, wherever the focus is. On a phone it takes the whole screen, with an arrow to
+go back. Where it goes depends on the page:
+
+- Over the board, in columns and as a list, and over a page of before, which has a panel of its own there. It is a card that
+  floats, 8 px away from the edges of the page, with an edge of `app-line2` and `shadow-app-over`. What is under it neither
+  narrows nor moves as it opens, passes to another or closes, and what is in sight is pressed as ever. Only a column, or the
+  list, goes up or down by itself, to one that the user passed to from the panel or that was out of sight.
+- Beside the inbox, the pull requests, the history, Automatic and Performance, it takes its room from them.
+- In the brain it goes in the middle, between the folders and the graph: see [The brain](#the-brain).
 
 ## The pieces
 
@@ -310,7 +317,7 @@ plan is `timer`.
   PRs how many are open, in `app-mut`.
 - Under the projects, "Right now" has what runs and what asks, of the project chosen, on every page: its state, its title and
   since when. What runs opens on the whole page, and closing it goes back to the page the user was at, also after a reload or
-  after passing to another; made small, it is beside the board. What asks opens in the inbox. With more than eight, the rest
+  after passing to another; made small, it is over the board. What asks opens in the inbox. With more than eight, the rest
   are "3 more", on the board. With nothing under way it is not there.
 - On a phone the tabs are Inbox, Board, PRs, History and More.
 
@@ -366,7 +373,7 @@ plan is `timer`.
 - To review, «Por revisar», has the pull requests the inbox has, of a work or of a person, the latest first. One that goes in
   on its own, or waits for its turn to catch up with its base, waits for nobody: it is in Running. One whose work did not work
   out on another day says so, and why. They are cards and rows as the others, with no blue but that of a decision to take, and
-  open beside the board, to be read and merged there.
+  open over the board, to be read and merged there.
 - It is a list as it comes, and columns if the user says so at the right of the header: each device keeps its own. On a phone
   it is one button. In columns they go as the work does: Ideas, Issues, Running, To review and Finished today.
 - A row of the list is one line, 40 px high: its state, its reference, or its pull request with none, and its title. Each goes
@@ -383,8 +390,8 @@ plan is `timer`.
   with their rows in the same way.
 - A title keeps two fifths of its row at least, whatever goes with it: what does not fit beside it leaves whole, from the first.
 - The narrower the list, the less a row says: up to 1010 px, neither its rounds, its computer nor its second label; up to 900
-  px, neither its lines, its risk, its labels nor what it goes behind; and up to 600 px, as with a panel open on a small
-  window, only its state, its reference, its title, "Asks you", its priority, its project and when.
+  px, neither its lines, its risk, its labels nor what it goes behind; and up to 600 px, only its state, its
+  reference, its title, "Asks you", its priority, its project and when.
 - The columns are all as wide, one with nothing in it too: 220 px at least, so that the five fit beside the bar at 1440 px, and
   340 px at most, which leaves the rest of a larger window empty. On a smaller one they go sideways, with the edge of the last
   one in sight at 1280 px, and on a phone each takes most of the screen, with that of the next one: only there one with

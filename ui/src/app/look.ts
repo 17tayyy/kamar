@@ -33,14 +33,16 @@ export function glideEase(t: number): number {
 }
 
 // aside is where what is open goes: over all of a phone, in all the room the page leaves it, or beside the page. In the brain
-// it goes in the middle, between the folders and the graph.
+// it goes in the middle, between the folders and the graph. Over the board, which moves nothing for it, it is a card that floats.
+const inVault = "[[data-vault]_&]:w-auto [[data-vault]_&]:min-w-0 [[data-vault]_&]:flex-1 [[data-vault]_&]:border-s-0 ";
+const floats =
+  "[[data-over]_&]:absolute [[data-over]_&]:inset-y-2 [[data-over]_&]:end-2 [[data-over]_&]:z-30 [[data-over]_&]:overflow-hidden [[data-over]_&]:rounded-app-main [[data-over]_&]:border [[data-over]_&]:border-app-line2 [[data-over]_&]:shadow-app-over";
 export const aside = (phone: boolean, full: boolean) =>
   phone
     ? "fixed inset-0 z-40 text-app animate-app-over" + still
     : full
       ? "@container flex-1"
-      : "w-app-aside shrink-0 border-app-line border-s animate-app-side [[data-vault]_&]:w-auto [[data-vault]_&]:min-w-0 [[data-vault]_&]:flex-1 [[data-vault]_&]:border-s-0" +
-        still;
+      : "w-app-aside shrink-0 border-app-line border-s animate-app-side " + inVault + floats + still;
 
 // Beside a list, a text starts where the top over it does, and ends where its foot does if it has nothing at its side.
 export const splitText = "[[data-split]_&]:mx-0 @max-[860px]:[[data-split]_&]:max-w-none";
