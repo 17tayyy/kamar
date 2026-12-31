@@ -50,6 +50,8 @@ type Spec struct {
 	Env          []string
 	// Dirs are folders outside Dir the agent's tools may reach too.
 	Dirs []string
+	// Temp is the temporary folder of the run, its TMPDIR, which its tools read and change without working in it.
+	Temp string
 	// readOnly are folders the agent's file tools may read but not change, as Run finds them: see ClaudeProject.
 	readOnly []string
 	Log      io.Writer
@@ -486,10 +488,10 @@ func (s Spec) readable() []string {
 	})
 }
 
-// folders are the folders the run works in, Dir, Dirs and Worktrees, by their absolute paths, once each.
+// folders are the folders the run works in, Dir, Dirs and Worktrees, and its Temp, by their absolute paths, once each.
 func (s Spec) folders() []string {
 	var folders []string
-	for _, d := range append([]string{s.Dir, s.Worktrees}, s.Dirs...) {
+	for _, d := range append([]string{s.Dir, s.Worktrees, s.Temp}, s.Dirs...) {
 		if d == "" {
 			continue
 		}

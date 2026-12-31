@@ -37,8 +37,9 @@ Launch, from nothing:
 1. Builds the interface (`pnpm install --frozen-lockfile && pnpm run build` in `ui/`) and then
    `go build -tags webui -ldflags "-X main.release=verify-<sha>[-dirty]"` of `./cmd/kamar` and `./cmd/kamar-seed`
    into the run's `bin/`, with the agent double beside them.
-2. Makes the run's folder, `/tmp/verify-kamar-<uid>/<hash of this checkout>/` (`$RUN`), one per checkout, with a
-   `server/` and a `worker/` computer, each with its own home, data folder, brain and temporary folder.
+2. Makes the run's folder, `verify-kamar-<uid>/<hash of this checkout>/` in `$TMPDIR`, or in `/tmp` without one
+   (`$RUN`), one per checkout, with a `server/` and a `worker/` computer, each with its own home, data folder, brain and
+   temporary folder.
 3. Makes the demo repository kamar works on, `$RUN/src/demo` (`greet.sh`, `test.sh`, branch `main`, origin
    `https://github.com/verify-kamar-seed/demo.git`, which is never fetched or pushed), and the server's `kamar.yaml`:
    that repository with the gate `test=sh test.sh`, `automerge: safe`, the release sections `Tested in the app` and `Steps to deploy`

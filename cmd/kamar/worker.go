@@ -312,7 +312,7 @@ func newWorkerCmd() *cobra.Command {
 				slots = max(wc.Slots, 1)
 			}
 			f.Env = append(f.Env, factory.PytestWorkers(runtime.NumCPU(), slots))
-			go sweepReviews(cmd.Context(), f, say)
+			go sweep(cmd.Context(), f, say)
 			if claudeConfig != "" {
 				say("Claude Code runs here with the configuration and login in " + claudeConfig)
 			}

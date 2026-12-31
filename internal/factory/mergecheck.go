@@ -111,6 +111,11 @@ func (f Factory) CheckMerged(ctx context.Context, c MergeCheck) (MergeChecked, e
 		return out, err
 	}
 	defer closeProxy()
+	f, dropTemp, err := f.withTemp(newID())
+	if err != nil {
+		return out, err
+	}
+	defer dropTemp(ctx)
 	if c.Setup != "" {
 		o := f.setup(ctx, t, fmt.Sprintf("pull-%d", c.Number), w)
 		out.Setup, out.Leaks = &o, t.proxy.Leaks()

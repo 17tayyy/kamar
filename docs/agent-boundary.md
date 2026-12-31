@@ -39,7 +39,7 @@ bubblewrap directly where the model would not run the command.
 | --- | --- | --- |
 | Unix user | The user who runs `kamar serve` or `kamar worker` | `agent.Runner.Run` (`internal/agent/agent.go`) starts `claude` with `proc.Command`, with no other user |
 | Environment | `HOME`, `PATH`, `LANG`, `TMPDIR`, `USER`, and `CLAUDE_CONFIG_DIR` | `proc.CleanEnv` and `proc.ClaudeEnvIn` (`internal/proc/proc.go`), used by `agent.Runner.Run` |
-| Environment of a task's runs | The above, plus `Factory.Env`, the commit identity and the task's secrets | `Factory.run` (`internal/factory/factory.go`): `slices.Concat(f.Env, f.Identity.Env(), secretEnv(t.Secrets), s.Env)` |
+| Environment of a task's runs | The above, with a `TMPDIR` of the task's own, `tmp/<id>` in kamar's data folder, plus `Factory.Env`, the commit identity and the task's secrets | `Factory.withTemp` (`internal/factory/temp.go`) and `Factory.run` (`internal/factory/factory.go`): `slices.Concat(f.Env, f.Identity.Env(), secretEnv(t.Secrets), s.Env)` |
 | Files | Everything the user may read and write | No sandbox nor path rules: `agentSettings` and `untrustedSettings` (`internal/factory/factory.go`) carry no `sandbox` key |
 | Network | Any host | Same: no `sandbox.network` anywhere |
 | Processes | Its own process group, inside `kamar.slice` with a memory limit when the worker or the server set it up | `proc.OwnGroup` (`internal/proc/proc_unix.go`), `proc.Command` and `proc.Start` (`internal/proc/confine.go`) |

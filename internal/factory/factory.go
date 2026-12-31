@@ -221,6 +221,8 @@ type Factory struct {
 	// OnReadyCut, when set, hears of the requests kamar cut while a worktree of a repository was made ready, which no
 	// task may ever tell: each carried a secret to a host that is not the secret's.
 	OnReadyCut func(source string, leaks []secretproxy.Leak)
+	// temp is the temporary folder of what this Factory runs, once withTemp gives it one.
+	temp string
 	// proxyOptions are what the proxies of the secrets with hosts start with, for the tests.
 	proxyOptions secretproxy.Options
 }
@@ -681,6 +683,11 @@ func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 	if t.ID == "" {
 		t.ID = newID()
 	}
+	f, dropTemp, err := f.withTemp(t.ID)
+	if err != nil {
+		return Report{ID: t.ID, ReportOnly: t.ReportOnly || t.Pull != nil, Machine: t.Machine}, fmt.Errorf("making its temporary folder: %w", err)
+	}
+	defer dropTemp(ctx)
 	if t.Pull != nil {
 		return f.reviewPull(ctx, t)
 	}
@@ -1779,6 +1786,7 @@ func (f Factory) runGates(ctx context.Context, w repo.Worktree, t Task) []gates.
 			return out
 		}
 		defer func() { <-heavySlot }()
+		f.keepTemp()
 		noteCompose(ctx, w.Dir)
 		defer stopComposeIn(context.WithoutCancel(ctx), w.Dir)
 	}
@@ -2007,6 +2015,7 @@ func (f Factory) runLogged(ctx context.Context, t Task, id, name string, s agent
 	defer log.Close()
 	limit := f.limit(f.Limits.Agent, 30*time.Minute)
 	actx, cancel := context.WithTimeout(ctx, limit)
+	f.keepTemp()
 	runner := f.Runner
 	if t.OnEvent != nil {
 		runner.OnEvent = t.OnEvent
@@ -2021,7 +2030,7 @@ func (f Factory) runLogged(ctx context.Context, t Task, id, name string, s agent
 			}
 		}
 	}
-	s.Dir, s.Log, s.Env = w.Dir, out, slices.Concat(f.Env, f.Identity.Env(), t.secretEnv(), s.Env, []string{agent.InFactory + "=1"})
+	s.Dir, s.Temp, s.Log, s.Env = w.Dir, f.temp, out, slices.Concat(f.Env, f.Identity.Env(), t.secretEnv(), s.Env, []string{agent.InFactory + "=1"})
 	if s.Settings == "" {
 		s.Settings = agentSettings
 	}
@@ -2306,6 +2315,7 @@ func (f Factory) setup(ctx context.Context, t Task, id string, w repo.Worktree, 
 			Output: "stopped while waiting for its turn: " + ctx.Err().Error()}
 	}
 	defer func() { <-heavySlot }()
+	f.keepTemp()
 	noteCompose(ctx, w.Dir)
 	o := gates.Setup(ctx, w.Dir, t.Setup, f.limit(f.Limits.Gate, 15*time.Minute), slices.Concat(f.Env, env, t.secretEnv()))
 	if o.OK {

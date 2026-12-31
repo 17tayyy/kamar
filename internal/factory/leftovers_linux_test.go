@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -221,6 +222,73 @@ func TestACutReviewLeavesNoCopyNorReviewer(t *testing.T) {
 	}
 	if _, err := os.Stat(otherDir); err != nil {
 		t.Errorf("the copy of another task's review is gone: %v", err)
+	}
+}
+
+// What a task leaves running out of its worktree, as a server that went to the root, keeps the task's temporary folder,
+// which goes with another task once it ends; what works in the folder itself ends with the task.
+func TestATemporaryFolderWaitsForWhatTheTaskLeftRunning(t *testing.T) {
+	for name, c := range map[string]struct{ env, files string }{
+		"by its environment":  {"env", "< /dev/null > /dev/null"},
+		"by a file it writes": {"env -u TMPDIR", `< /dev/null > "$TMPDIR/server.log"`},
+	} {
+		t.Run(name, func(t *testing.T) { temporaryFolderWaits(t, c.env, c.files) })
+	}
+}
+
+func temporaryFolderWaits(t *testing.T, env, files string) {
+	src, fk := source(t), newFake(t)
+	left, inside := filepath.Join(fk.state, "left"), filepath.Join(fk.state, "inside")
+	run := func(dir, pid string) string {
+		return `(cd "` + dir + `" && ` + env + ` setsid sh -c 'echo $$ > "` + pid + `"; exec sleep 60' ` + files + ` 2>&1 &)
+while [ ! -s "` + pid + `" ]; do sleep 0.01; done
+`
+	}
+	fk.set(t, "implementer", run("/", left)+run("$TMPDIR", inside)+"echo x > work.txt; git add work.txt; git commit --quiet -m work")
+	f := fk.factory(t, false)
+	pidOf := func(file string) int {
+		raw, _ := os.ReadFile(file)
+		pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pid
+	}
+	first, err := f.Run(t.Context(), Task{Source: src, Text: "Add work.txt"})
+	if err != nil || !first.Done() {
+		t.Fatalf("report = %+v, %v", first, err)
+	}
+	server := pidOf(left)
+	t.Cleanup(func() { _ = syscall.Kill(server, syscall.SIGKILL) })
+	if proc.Alive(pidOf(inside)) {
+		t.Error("what worked in the task's temporary folder still runs")
+	}
+	dir := filepath.Join(f.Data, "tmp", first.ID)
+	if !proc.Alive(server) {
+		t.Fatal("what the task left running was stopped")
+	}
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatalf("its temporary folder went while it ran: %v", err)
+	}
+	if err := f.SweepTemp(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); err != nil {
+		t.Errorf("its temporary folder went while it ran, as kamar started: %v", err)
+	}
+	_ = syscall.Kill(server, syscall.SIGKILL)
+	for range 500 {
+		if _, err := os.Readlink(filepath.Join("/proc", strconv.Itoa(server), "cwd")); err != nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	fk.set(t, "implementer", "echo y > work.txt; git add work.txt; git commit --quiet -m work")
+	if _, err := f.Run(t.Context(), Task{Source: src, Text: "Add work.txt"}); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(f.Data, "tmp", "*")); len(left) > 0 {
+		t.Errorf("%q is still there once it ended", left)
 	}
 }
 

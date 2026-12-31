@@ -139,3 +139,29 @@ func TestTheChecksOnAMovedBaseRunWithTheTasksOOMScore(t *testing.T) {
 	own, _ := os.ReadFile("/proc/self/oom_score_adj")
 	t.Logf("the setup and the gate ran with oom_score_adj 777; kamar keeps its own, %s", strings.TrimSpace(string(own)))
 }
+
+// What kamar runs apart from any task, as the checks of a pull request on its moved base, would fill /tmp the same.
+func TestTheSetupsAndGatesOfNoTaskHaveATemporaryFolderTooWhichGoesWithThem(t *testing.T) {
+	seen := filepath.Join(t.TempDir(), "seen")
+	pull, head := pullSeven(t)
+	checks := Factory{Data: t.TempDir()}
+	if res, err := checks.CheckMerged(t.Context(), MergeCheck{Source: pull, FetchURL: pull, Number: 7, Base: "main", Head: head, Setup: useTemp(seen, "setup"),
+		Gates: []gates.Gate{{Name: "temp", Command: useTemp(seen, "gate") + ` && test -f "$TMPDIR/setup"`}}}); err != nil || !res.Passed() {
+		t.Fatalf("checks = %+v, %v", res, err)
+	}
+	ready, src := readyRepo(t)
+	prepare(t, ready, ReadyRepo{Source: src, Setup: useTemp(seen, "ready")})
+	raw, _ := os.ReadFile(seen)
+	dirs := strings.Fields(string(raw))
+	if len(dirs) != 3 {
+		t.Fatalf("the temporary folders were %q", dirs)
+	}
+	for i, f := range []Factory{checks, checks, ready} {
+		if filepath.Dir(dirs[i]) != filepath.Join(f.Data, "tmp") {
+			t.Errorf("the temporary folder %s is not in %s", dirs[i], f.Data)
+		}
+		if left := tempsLeft(f); len(left) > 0 {
+			t.Errorf("%q is still there", left)
+		}
+	}
+}

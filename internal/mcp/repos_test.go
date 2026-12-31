@@ -40,6 +40,8 @@ func reposWorld(t *testing.T) *Server {
 
 func checkout(t *testing.T) string {
 	t.Helper()
+	// One in the home, as where a task of kamar's has its temporary folder, is of the project its path there says.
+	t.Setenv("HOME", t.TempDir())
 	dir := t.TempDir()
 	if out, err := exec.Command("git", "init", "-q", dir).CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v %s", err, out)

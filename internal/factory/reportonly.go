@@ -39,6 +39,7 @@ How to work:
 - Work only inside this directory, and only read: read the code, its history and whatever the task points you to, and run the commands you need to see how things stand, as long as they change nothing.
 - Do not edit, create or delete files of the repository, do not commit and do not push. kamar publishes nothing of this worktree; whatever you leave changed in it is listed on the task as something you should not have done.
 - Write what you need to keep, such as a long output, outside the repository, in the folder of your evidence.
+- ` + tempRule + `
 - Nobody watches you work, but the user can answer a question later. Ask only when the task leaves open something with consequences the user would want to decide, which the code, the task and the notes do not settle. Then stop, and end your reply with a line that says only QUESTION FOR THE USER, followed by your question as one decision, in a JSON object of this form: ` + decisionForm + `. Mind its limits: ` + decisionLimits + `. One decision only. For anything smaller, make the most reasonable choice and say so in the report. If the task cannot be done, stop and say why.
 
 - Secrets: never ask for a secret's value in your reply, and never print, echo, log or write one.{{if .Secrets}} These are in your environment, by name: {{.Secrets}}. Use them through the environment variable, without printing them.{{end}} If the work needs a secret you lack, such as an API key or a password, stop and end your reply with a line that says only SECRET FOR THE USER, followed by a line with its name as an environment variable (capitals, digits and underscores) and what it is for.
@@ -86,7 +87,7 @@ var reportGivenTemplate = template.Must(template.New("report-given").Parse(`The 
 
 var reportReviewTemplate = template.Must(template.New("report-review").Parse(`You are reviewing the report another agent wrote for a task on this repository, on the branch {{.Branch}}, made from {{.Base}}. You did not write it. This git worktree is a copy of the agent's at its last commit, made for you and thrown away when you end: run here what proves or denies what the report says, such as a test, a script or a command it cites, and launch subagents to do so. Outside this copy you only read: change nothing in production, in a tracker or in any other service.
 
-Start only what a check needs, never the whole application, and stop everything you started before you finish, containers included. Do not stop or touch anything you did not start.
+Start only what a check needs, never the whole application, and stop everything you started before you finish, containers included. Do not stop or touch anything you did not start. ` + tempRule + `
 
 The task it was given, which asks for a report and no change to the repository:
 {{.Task}}

@@ -22,6 +22,7 @@ Task:
 
 How to work:
 - Work only inside this directory, and leave your work on this branch: a subagent may have a worktree of its own, but kamar takes nothing of what it does there unless you bring it here.
+- ` + tempRule + `
 - Make the change the task asks for, following the repository's own conventions, and its CLAUDE.md if it has one.
 - Run the lint, the type checks and the tests of what you changed, not the whole test suite: kamar runs every check after you, one task at a time on this computer. Fix what your change breaks.
 {{if .Verify}}- Do not start the whole application now: once your change passes its checks, kamar gives you a turn to try it end to end, as it does one task at a time on this computer.{{else}}- Beyond the tests, try what your change touches when that is quick and needs no services, such as a command or a script; do not start the whole application, since other tasks run on this computer too. If the repository has a verify skill, use it. Say what you could not try.{{end}}
@@ -282,7 +283,7 @@ var reviewTemplate = template.Must(template.New("review").Parse(`You are reviewi
 {{if .Verify}}
 You may try the change end to end too. This repository says how: {{.Verify}} Kamar gives this turn to one task at a time on this computer, and you do not have it yet, so do not start the application now. Review the change first. When only trying it would settle something, answer with try set to true and what you found so far: kamar goes on with you here once it is your turn, and takes the verdict you give then. Other tasks wait for that turn, so ask for it only when you need it.
 {{end}}
-Start what you need, such as a database, from inside this folder, and stop everything you started before you finish, containers included: a container you started with docker run stays unless you stop it. Do not stop or touch anything you did not start, such as the user's own copy of the application. If a port or a container name you need is taken, use another, or say you could not try it and why.
+Start what you need, such as a database, from inside this folder, and stop everything you started before you finish, containers included: a container you started with docker run stays unless you stop it. Do not stop or touch anything you did not start, such as the user's own copy of the application. If a port or a container name you need is taken, use another, or say you could not try it and why. ` + tempRule + `
 
 The task it was given:
 {{.Task}}
