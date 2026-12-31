@@ -1,8 +1,5 @@
-import { ArrowUp, CalendarDays, Check, SearchIcon } from "lucide-react";
+import { ArrowUp, CalendarDays, SearchIcon } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef } from "react";
-import { dismiss, toast } from "~/components/Toast";
-import { act } from "~/data/act";
-import { api } from "~/data/api";
 import type { FrameData } from "~/data/frame";
 import { dayOf, filterOf, filters, historyAddress, type Filter, type History, type HistoryHead, type HistoryRelease, type HistoryRow } from "~/data/history";
 import { t, tn } from "~/i18n";
@@ -35,6 +32,7 @@ import {
   type Section,
   type Sum,
 } from "./historyView";
+import { CheckTodo } from "./LeftToDo";
 import { focus, rise, touchButton } from "./look";
 import { Older } from "./Older";
 import { StateIcon } from "./StateIcon";
@@ -146,7 +144,9 @@ function go(filter: Filter) {
 
 function Filters({ counts, className }: { counts: NonNullable<History["counts"]>; className?: string }) {
   const filter = filterOf(useAddress());
-  const shown = filters.filter((f) => counts[f] > 0 || filter.filter === f);
+  // What waits for a release has what is left to do once deployed too, which has no number: it waits for none.
+  const left = (f?: Filter["filter"]) => f === "to_release" && !counts[f] && !!counts.after_deploy;
+  const shown = filters.filter((f) => counts[f] > 0 || left(f) || filter.filter === f);
   const room = useRef<HTMLDivElement>(null);
   // The one pressed is in sight where not all fit.
   useLayoutEffect(() => {
@@ -170,7 +170,7 @@ function Filters({ counts, className }: { counts: NonNullable<History["counts"]>
           >
             <span className="flex h-7 items-center gap-1.5 whitespace-nowrap rounded-app-row px-2.5 text-app-md text-app-mut group-hover:bg-app-hov group-hover:text-app-fg group-aria-pressed:bg-app-sel group-aria-pressed:font-medium group-aria-pressed:text-app-fg phone:h-9 phone:px-3">
               {t(f ? `history.filter.${f}` : "history.all")}
-              {f && <span className="font-normal text-app-mut text-app-sm tabular-nums">{counts[f]}</span>}
+              {f && !left(f) && <span className="font-normal text-app-mut text-app-sm tabular-nums">{counts[f]}</span>}
             </span>
           </button>
         ))}
@@ -179,25 +179,8 @@ function Filters({ counts, className }: { counts: NonNullable<History["counts"]>
   );
 }
 
-function checkTodo(repo: string, { item, what }: HistoryRelease["todo"][number]) {
-  const check = (done: boolean) => api(`/next/${repo}/check`, { item, done });
-  void act(() => check(true), {
-    change: (path, data) => {
-      if (path.split("?")[0] !== "/history") return data;
-      const all = data as History;
-      return { ...all, releases: all.releases?.map((r) => (r.repo === repo ? { ...r, todo: r.todo.filter((x) => x.item !== item) } : r)) };
-    },
-  }).then((took) => {
-    if (!took) return;
-    const undo = () => {
-      dismiss(id);
-      void act(() => check(false));
-    };
-    const id = toast(t("history.todoSaid"), { sub: what, ms: 5000, undo });
-  });
-}
-
-// Release is what waits for the next version of a repository: its pull requests and what is left to do for it.
+// Release is what waits for the next version of a repository: its pull requests and what is left to do for it. One with
+// nothing that waits may still have something left to do of what went in before.
 function Release({ release: r, today }: { release: HistoryRelease; today: string }) {
   const n = r.rows.reduce((all, x) => all + (x.pulls?.length ?? 1), 0);
   return (
@@ -207,9 +190,11 @@ function Release({ release: r, today }: { release: HistoryRelease; today: string
         name={shortRepo(r.repo)}
         project={r.project}
         says={
-          <time dateTime={r.after_at} title={whenIs(r.after_at)}>
-            {r.after_at ? t("history.after.out", { name: r.after, when: whenOf(r.after_at, today) }) : t("history.after", { name: r.after })}
-          </time>
+          r.after && (
+            <time dateTime={r.after_at} title={whenIs(r.after_at)}>
+              {r.after_at ? t("history.after.out", { name: r.after, when: whenOf(r.after_at, today) }) : t("history.after", { name: r.after })}
+            </time>
+          )
         }
       />
       <div className="pt-1">
@@ -223,17 +208,7 @@ function Release({ release: r, today }: { release: HistoryRelease; today: string
           <ul>
             {r.todo.map((x) => (
               <li className="flex min-h-app-row items-start gap-2.5 px-3 py-1.5 phone:min-h-app-touch phone:items-center" key={x.item}>
-                <button
-                  aria-label={t("history.todoDone", { what: x.what })}
-                  className={cn("group -m-1 grid shrink-0 cursor-pointer place-items-center p-1 phone:-my-2 phone:size-app-touch phone:-ms-3 phone:-me-2.5", focus)}
-                  data-todo={x.item}
-                  onClick={() => checkTodo(r.repo, x)}
-                  type="button"
-                >
-                  <span className="grid size-4 place-items-center rounded-app-mark border border-app-line2 text-transparent group-hover:border-app-mut group-hover:text-app-mut">
-                    <Check className="size-3" />
-                  </span>
-                </button>
+                <CheckTodo repo={r.repo} todo={x} />
                 <span className="min-w-0 flex-1 wrap-anywhere">{x.what}</span>
               </li>
             ))}

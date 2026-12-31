@@ -627,10 +627,12 @@ plan is `timer`.
 - On a phone the last seven days, or those around the one chosen, go over the list, `app-touch` high, and `calendar-days`, at
   the top, puts the month in their place.
 - "To release", at the right, says how many wait in each repository, after which version and since when, the one that waits
-  the longest first. One pressed shows only that repository, and pressed again all is back.
+  the longest first, and after them those with only something left to do once deployed, with how much. One pressed shows only
+  that repository, and pressed again all is back.
 - "Did not work out", under it, has the last five, each with when and why, or that it was done again and went in. Each opens
   beside the page wherever its day is.
-- A filter is there only with something in it, or while it is on. A kind, words and a repository keep the day chosen. They
+- A filter is there only with something in it, or while it is on: "To release" too, with no number, when no pull request
+  waits and something is left to do once deployed. A kind, words and a repository keep the day chosen. They
   leave out what is new to the user: the list goes by day.
 - A row is what ended: a piece of work, a pull request with no task, or a page. The work of a day counts by the same rule
   everywhere: neither the robots' nor what was cancelled counts.
@@ -641,8 +643,9 @@ plan is `timer`.
   request opened from a release goes back to it on closing.
 - The notes of a release are written only on a press, "Write the notes", since they use the plan.
 - The filter "To release" goes by repository in the place of the days: after which version and when that was out, since when
-  they wait, its pull requests and what is left to do, marked as done with a press and undone for 5 s. A day pressed goes to
-  what merged in it.
+  they wait, its pull requests and what is left to do, marked as done with a press and undone for 5 s. What only
+  production can show stays there after the release, by its repository, which may have nothing else there, nor versions;
+  the work says it too, under "Once it is deployed", and marks it from when it merged. A day pressed goes to what merged in it.
 - The words and the repository are in the header, and on a phone behind the button of the filter, as in the pull requests.
 - What ends while it is open comes in by itself. Once the user has gone down, the row being read stays where it is, also as
   a new day comes at midnight.

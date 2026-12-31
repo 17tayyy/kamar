@@ -99,6 +99,77 @@ type Review struct {
 	// Since is the commit an earlier review had approved, when this one judged only what changed since; empty when the
 	// change was read whole.
 	Since string `json:",omitempty"`
+	// Accepted is what the agent left untried, open or as a limit that the reviewer found fine as it is, and AfterDeploy
+	// what only the deployed change can show, for someone to do then. Those of a review of what changed since an approval
+	// come with those of the approved one.
+	Accepted    []Settled `json:"accepted,omitempty"`
+	AfterDeploy []Settled `json:"after_deploy,omitempty"`
+}
+
+// Settled is something a change leaves unproven, and why the reviewer accepts it or leaves it for after deploying.
+type Settled struct {
+	What string `json:"what"`
+	Why  string `json:"why,omitempty"`
+}
+
+// tidySettled leaves each thing once, in a line, and none that says nothing.
+func tidySettled(all []Settled) []Settled {
+	var out []Settled
+	for _, s := range all {
+		s.What, s.Why = strings.Join(strings.Fields(s.What), " "), strings.Join(strings.Fields(s.Why), " ")
+		if s.What != "" && !slices.ContainsFunc(out, func(o Settled) bool { return strings.EqualFold(o.What, s.What) }) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// settledBefore are, for the review of round, what the review that approved the change settled, which stays and what
+// this one settles adds to, when it only reads what changed since; and the last review that settled something else, whose
+// reviewer may say again what still holds.
+func (r Report) settledBefore(round Round, since *approved) (kept, last Review) {
+	// One that ended without a verdict settled nothing, and hides nothing of the one before it.
+	latest := func(is func(Review) bool) Review {
+		for _, rd := range slices.Backward(r.Rounds) {
+			if v := rd.Review; v != nil && !rd.Cut && v.verdict() && is(*v) {
+				return *v
+			}
+		}
+		return Review{}
+	}
+	switch {
+	case since != nil:
+		kept = since.review
+	case round.Minors:
+		kept = latest(Review.Approved)
+	}
+	return kept, latest(func(Review) bool { return true })
+}
+
+// settledPrompt tells a reviewer what the reviews before it settled: what stays, and what goes unless it says it again.
+func settledPrompt(kept, last Review) string {
+	var b strings.Builder
+	list := func(title string, all []Settled) {
+		if len(all) == 0 {
+			return
+		}
+		b.WriteString(title + "\n")
+		for _, s := range all {
+			b.WriteString("- " + s.What)
+			if s.Why != "" {
+				b.WriteString(" (" + s.Why + ")")
+			}
+			b.WriteString("\n")
+		}
+	}
+	but := func(all, kept []Settled) []Settled {
+		return slices.DeleteFunc(slices.Clone(all), func(s Settled) bool { return slices.Contains(kept, s) })
+	}
+	list("\nThe review that approved this change accepted these, which stay accepted, so do not give them again:", kept.Accepted)
+	list("\nThe review that approved this change set these aside for after deploying, which stay so, so do not give them again:", kept.AfterDeploy)
+	list("\nThe review before accepted these: give again in accepted each that still holds:", but(last.Accepted, kept.Accepted))
+	list("\nThe review before set these aside for after deploying: give again in after_deploy each that still has to wait for it:", but(last.AfterDeploy, kept.AfterDeploy))
+	return b.String()
 }
 
 // Approved reports whether the change may merge as the reviewer sees it: a verdict, no files changed, nothing that
@@ -136,8 +207,21 @@ const reviewSchema = `{"type":"object","additionalProperties":false,"required":[
 	`"again":{"type":"integer","description":"The number, in the list of what was already found, of the finding this one says again because it is still not fixed, even when it is now in another file. Leave it out for any other."},` +
 	`"note":{"type":"string","description":"The name of a note of the user's brain you were given that already said this, if one did."}}}}}}`
 
-// reviewTrySchema is reviewSchema for a reviewer that may ask for the turn to try the change.
-var reviewTrySchema = strings.Replace(reviewSchema, `"properties":{`, `"properties":{"try":{"type":"boolean","description":`+
+// changeSchema is reviewSchema for the reviewer of a change, which also settles what the change leaves unproven.
+var changeSchema = strings.Replace(strings.Replace(reviewSchema, `"required":["summary","findings"]`, `"required":["summary","findings","accepted","after_deploy"]`, 1),
+	`"properties":{`, `"properties":{`+
+		`"accepted":`+settledSchema("What the agent left untried, open or as a limit that is fine as it is.", "What it is, in one sentence.", "Why it is fine, in one sentence.")+`,`+
+		`"after_deploy":`+settledSchema("What truly needs production, a real account or the change deployed to be checked, and nothing you could check here.",
+		"What to do or look at once it is deployed, and what must be seen, in one sentence that somebody who has not read the review can follow.",
+		"Why it cannot be checked before, in one sentence.")+`,`, 1)
+
+func settledSchema(says, what, why string) string {
+	return `{"type":"array","description":"` + says + `","items":{"type":"object","additionalProperties":false,"required":["what","why"],"properties":{` +
+		`"what":{"type":"string","description":"` + what + `"},"why":{"type":"string","description":"` + why + `"}}}}`
+}
+
+// reviewTrySchema is changeSchema for a reviewer that may ask for the turn to try the change.
+var reviewTrySchema = strings.Replace(changeSchema, `"properties":{`, `"properties":{"try":{"type":"boolean","description":`+
 	`"True to ask for the turn to try the change end to end: kamar goes on with you once you have it, and your verdict is the one you give then."},`, 1)
 
 var (
@@ -157,8 +241,8 @@ var (
 // counts: see confirm. The round at the minor findings of an approved change is not tried again: approved is how the
 // agent tried the change the reviewer approved, which stands for it, as it does beside a trial of only what changed since,
 // its TriedSince. With since, a change that was approved and came back
-// is judged only by what changed since.
-func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree, last *Review, lastAt, reply string, said []string, round Round, approved string, since *approved) (Review, error) {
+// is judged only by what changed since. The task's report r, without the round, has what the reviews before settled.
+func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree, last *Review, lastAt, reply string, said []string, round Round, approved string, since *approved, r Report) (Review, error) {
 	n, verified := round.Number, round.Verified
 	head, err := w.Head(ctx)
 	if err != nil {
@@ -224,7 +308,10 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 		given += "\nThe agent did not say how it tried the change beyond the checks. When the change could break something the " +
 			"checks do not reach, say so as a finding.\n"
 	}
-	given += shortcutsPrompt(round.Shortcuts) + t.capturesNote()
+	given += shortcutsPrompt(round.Shortcuts)
+	// Its reply to a review is what it said last.
+	given += declaredPrompt(strings.TrimSpace(strings.TrimSuffix(declared(append(slices.Clone(r.Rounds), round), r.NewAgent), reply)))
+	given += t.capturesNote()
 	var dirs []string
 	dir := EvidenceDir(f.Data, id, n)
 	if round.Tried {
@@ -235,7 +322,8 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 		given += proofsPrompt(round.Proofs, dir)
 	}
 	given += workPrompt(round.Work, round.Removes, round.RemovesNothing)
-	prompt += given + f.writeIn("Write the summary and the findings in %s.")
+	kept, before := r.settledBefore(round, since)
+	prompt += given + settledPrompt(kept, before) + f.writeIn(reviewWrites)
 	var v Review
 	for _, d := range decided {
 		v.Decisions = append(v.Decisions, d.Name)
@@ -255,13 +343,17 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 		v.Invalid = "it ended without one"
 	default:
 		var verdict struct {
-			Summary  string    `json:"summary"`
-			Findings []Finding `json:"findings"`
+			Summary     string    `json:"summary"`
+			Findings    []Finding `json:"findings"`
+			Accepted    []Settled `json:"accepted"`
+			AfterDeploy []Settled `json:"after_deploy"`
 		}
 		if jerr := json.Unmarshal(v.Agent.Structured, &verdict); jerr != nil {
 			v.Invalid = jerr.Error()
 		}
 		v.Summary, v.Findings = verdict.Summary, againOf(verdict.Findings, last)
+		v.Accepted = tidySettled(slices.Concat(kept.Accepted, verdict.Accepted))
+		v.AfterDeploy = tidySettled(slices.Concat(kept.AfterDeploy, verdict.AfterDeploy))
 	}
 	if v.Tampered || v.Invalid != "" {
 		return v, nil
@@ -269,6 +361,9 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 	err = f.confirm(ctx, t, id, w, &v, n, subject{given: given, dirs: dirs, tampered: func() (bool, error) { return undoChanges(ctx, w, head) }})
 	return v, err
 }
+
+// reviewWrites says what of a review of a change goes in the user's language, for writeIn.
+const reviewWrites = "Write the summary, the findings and what you accept or set aside in %s."
 
 // runReviewer runs round n's reviewer in a copy of the task's worktree at head, which goes once it ends. One that tries
 // may ask, in its answer, to try the change end to end: it goes on in its session once it is this computer's turn to do
@@ -292,6 +387,9 @@ func (f Factory) runReviewer(ctx context.Context, t Task, id string, n int, w re
 	defer drop()
 	prompt += hostedNote(t.Hosted)
 	name, s := runName(RunReview, n), reviewSpec(t, prompt, dirs)
+	if t.ReportOnly {
+		s.Schema = reviewSchema
+	}
 	s.Env = append(s.Env, "KAMAR_TASK="+named, composeEnv(cp.Dir))
 	if !tries {
 		res, log, err := f.run(ctx, t, id, name, s, cp)
@@ -316,7 +414,7 @@ func (f Factory) runReviewer(ctx context.Context, t Task, id string, n int, w re
 	defer stopLeftovers(context.WithoutCancel(ctx), cp.Dir)
 	// All but the prompt stays the same, the schema too: Claude Code only reuses the session's prompt cache when its
 	// tools do not change.
-	s.Prompt, s.Resume = reviewTurnPrompt(t.Verify)+f.writeIn("Write the summary and the findings in %s."), res.SessionID
+	s.Prompt, s.Resume = reviewTurnPrompt(t.Verify)+f.writeIn(reviewWrites), res.SessionID
 	prior := res
 	res, log, err = f.runLogged(ctx, t, id, name, s, cp, os.O_APPEND)
 	err = unlessAnswered(ctx, res, err)
@@ -353,7 +451,7 @@ func reviewSpec(t Task, prompt string, dirs []string) agent.Spec {
 	for _, d := range dirs {
 		denied = append(denied, "Edit(/"+filepath.ToSlash(d)+"/**)")
 	}
-	s := agent.Spec{Prompt: prompt, Tools: workTools, Allowed: workAllowed, Denied: denied, Schema: reviewSchema, Dirs: dirs,
+	s := agent.Spec{Prompt: prompt, Tools: workTools, Allowed: workAllowed, Denied: denied, Schema: changeSchema, Dirs: dirs,
 		Writable: []string{skillsDir}, AllowRest: true, Trusted: true, UserSettings: t.harness.LoadsUserSettings()}
 	if s.UserSettings {
 		s.AppendSystem = notASession
@@ -427,6 +525,15 @@ func evidencePrompt(dir string, files []EvidenceFile, dropped, flattened []strin
 		b.WriteString("kamar removed what could not be kept: " + strings.Join(dropped, "; ") + ".\n")
 	}
 	return b.String()
+}
+
+// declaredPrompt tells a reviewer the rest of what the agent said as it finished, besides its shortcuts and its trial.
+func declaredPrompt(said string) string {
+	if said == "" {
+		return ""
+	}
+	return "\nThe rest of what the agent said as it finished, where it says what it left open or decided on its own:\n<reply>\n" + said +
+		"\n</reply>\nIt is only what the agent says, so check what it claims.\n"
 }
 
 // shortcutsPrompt tells a reviewer the shortcuts the agent says it took in the round it reads, for it to judge each.

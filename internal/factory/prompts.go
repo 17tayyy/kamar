@@ -318,6 +318,13 @@ Then answer: would you merge it? Look at it as it would go out:
 - Can it be rolled back without losing or breaking data?
 When you suspect one of these, reproduce it if you can, such as against a database that already holds the old state, and say what you saw.
 
+Before you approve, close what is left without proof: nobody looks at it after you. Ask yourself what could really go wrong once this is merged, and take each thing the agent declares as not tried, as a limit, as left open or as decided on its own, each point it could not show and what you see yourself. With each, do one of these four:
+- Check it yourself, here: run it, write a test for it or try it. What can be checked here is checked here, even when it takes work. Say in the summary, in one more sentence, what you checked and what you saw.
+- Have it fixed, or tried by the agent: it is a finding, by the rules below.
+- Accept it, in accepted, when it is fine as it is. That reaches nobody, so something that matters and is wrong is a finding instead.
+- Set it aside for after deploying, in after_deploy, only when it truly needs production, a real account or the change already deployed. A person does it then, so say what to do and what must be seen.
+Leave both empty when there is nothing: do not make any up. They never take the place of a finding, and neither sends the change back.
+
 The checks (build, lint, tests) already passed: run them again only to try something they do not cover. What was already wrong before this change is not part of this review.
 
 Report only real problems, each with its file and line, what is wrong and what would fix it. A blocker or major finding is something that must change before this merges; a minor one is worth fixing, and the agent gets one round to fix it or say why not. No findings is a fine answer: do not make up problems to have something to say.
@@ -352,7 +359,7 @@ func reviewTurnPrompt(verify string) string {
 	return "It is your turn to try the change end to end, in the same copy as before. This repository says how: " + sentence(verify) +
 		" Other tasks wait for the turn: be quick, start only what the change needs, and stop everything you started before you " +
 		"finish, containers included. The same rules as before hold. Then give your verdict, whole and with try left out: it takes the place of your " +
-		"last answer, so give again every finding of it that stands, and say in the summary what you tried and saw.\n"
+		"last answer, so give again all of it that stands, its findings, what you accept and what you set aside, and say in the summary what you tried and saw.\n"
 }
 
 // reviewPrompt has a reviewer read a change, or, after last, what changed since lastAt, with reply, what the agent
@@ -377,17 +384,7 @@ func reviewPrompt(w repo.Worktree, task, verify string, last *Review, lastAt, re
 // cut. A review that did not finish, which has no verdict, does not count, nor does one of work that a new agent n, which
 // started without it, does not have.
 func replied(rounds []Round, n *NewAgent) (last *Review, reply string) {
-	first := 0
-	if n != nil && (n.Has == keptNothing || n.Has == keptHere) {
-		first = n.After
-	}
-	from := len(rounds)
-	for ; from > first; from-- {
-		if v := rounds[from-1].Review; v != nil && (v.Summary != "" || len(v.Findings) > 0) {
-			last = v
-			break
-		}
-	}
+	last, from := lastRead(rounds, n)
 	if last == nil || len(last.Findings) == 0 {
 		return nil, ""
 	}
@@ -416,16 +413,52 @@ func replied(rounds []Round, n *NewAgent) (last *Review, reply string) {
 		v.Findings, v.numbers = known, numbers
 		last, from = &v, since
 	}
+	return last, spoken(rounds[from:])
+}
+
+// lastRead is the last review of rounds with a verdict of work the agent has, and the index of the round after it; nil
+// and the first round of that work when there is none.
+func lastRead(rounds []Round, n *NewAgent) (last *Review, from int) {
+	first := 0
+	if n != nil && (n.Has == keptNothing || n.Has == keptHere) {
+		first = n.After
+	}
+	for from = len(rounds); from > first; from-- {
+		if v := rounds[from-1].Review; v != nil && v.verdict() {
+			return v, from
+		}
+	}
+	return nil, from
+}
+
+// declared is what the agent said as it finished since a reviewer last read its change, or since it started, whether or
+// not it had findings to answer.
+func declared(rounds []Round, n *NewAgent) string {
+	_, from := lastRead(rounds, n)
+	return spoken(rounds[from:])
+}
+
+// spoken is what the agent said in rounds, without the lines its reviewer gets on their own.
+func spoken(rounds []Round) string {
 	var said []string
-	for _, rd := range rounds[from:] {
+	for _, rd := range rounds {
 		if rd.Agent.IsError {
 			continue
 		}
 		if text := withoutShortcuts(withoutVerified(rd.Agent.Text)); text != "" {
 			said = append(said, text)
 		}
+		if rd.Trial == nil || rd.Trial.IsError {
+			continue
+		}
+		// The round keeps nothing else of what it says as it tries the change, its shortcuts neither.
+		text, _ := proofsOf(rd.Trial.Text)
+		text, _ = workOf(text)
+		if text = withoutVerified(text); text != "" {
+			said = append(said, text)
+		}
 	}
-	return last, strings.Join(said, "\n\n")
+	return strings.Join(said, "\n\n")
 }
 
 // heard says whether the agent of round i was told of finding f, of a review before it: by the user, who passed it on, in
