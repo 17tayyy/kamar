@@ -38,7 +38,7 @@ a note of state rewritten as a decision that cites `file:demo/greet.sh`, and tha
   into the server's store, as history, with `python3 -I` (there is no sqlite3), while the server runs:
 
   ```sh
-  RUN=/tmp/verify-kamar-$(id -u)/$(printf %s "$(git rev-parse --show-toplevel)" | sha1sum | cut -c1-10)   # this checkout's run
+  RUN=${TMPDIR:-/tmp}/verify-kamar-$(id -u)/$(printf %s "$(git rev-parse --show-toplevel)" | sha1sum | cut -c1-10)   # this checkout's run
   python3 -I - "$RUN/server/data/kamar.db" <<'PY'
   import hashlib, sqlite3, sys, datetime as dt
   db = sqlite3.connect(sys.argv[1])

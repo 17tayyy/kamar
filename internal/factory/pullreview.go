@@ -481,6 +481,7 @@ How to review it:
 - Run the tests it needs{{if .Gates}}; the repository's own checks are: {{.Gates}}{{end}}. Write tests of your own to reproduce each problem you suspect, and check that the tests the pull request adds fail without its change, by putting the files of its change back as they are in {{.BaseRev}} for a moment.
 - You may change any file here to try things: nothing of it is kept. Do not commit, do not make branches, do not push, and write nothing on GitHub, in an issue tracker or in any service: the user decides what to send. You have none of the project's secrets; what needs one, or a service you cannot reach, goes in unchecked.
 - Work only inside this directory.
+- ` + tempRule + `
 {{if .SetupFailed}}- The repository's setup command failed here, so its tests may lack something: {{.SetupFailed}}
 {{end}}{{if .Rules}}
 The repository's own rules for reviews, from REVIEW.md on {{.Base}}, not from this change; follow them:

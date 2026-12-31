@@ -179,6 +179,8 @@ func gitFolder(t *testing.T) string {
 }
 
 func TestRepositoriesAreAddedAsTheWindowHasThemAndRemovedOneByOne(t *testing.T) {
+	// The repositories are out of the home, also where the temporary folder is in it, as a task of kamar's has it.
+	t.Setenv("HOME", t.TempDir())
 	k := setup(t)
 	k.pair()
 	k.s.Vault = &vault.Vault{DB: k.s.Store.DB(), KeyFile: filepath.Join(t.TempDir(), "vault.key")}

@@ -35,18 +35,18 @@ func flag(args []string, name string) string {
 }
 
 // taskFileRules are the rules a task's agent of its first round gets for its file tools: Read and Edit in its worktree,
-// those of its subagents and its evidence folder, with Read in what it reads of Claude Code's folder and in the dependency caches too.
+// those of its subagents, its temporary folder and its evidence folder, with Read in what it reads of Claude Code's folder and in the dependency caches too.
 func taskFileRules(f Factory, r Report) string {
-	evidence := filepath.Join(f.Data, "evidence", r.ID, "1")
+	evidence, temp := filepath.Join(f.Data, "evidence", r.ID, "1"), filepath.Join(f.Data, "tmp", r.ID)
 	subtrees := subtreesDir(r.Worktree.Dir)
-	read := "Read(/" + r.Worktree.Dir + "/**),Read(/" + subtrees + "/**),Read(/" + evidence + "/**)"
+	read := "Read(/" + r.Worktree.Dir + "/**),Read(/" + subtrees + "/**),Read(/" + temp + "/**),Read(/" + evidence + "/**)"
 	for _, c := range agent.ClaudeReadable("", r.Worktree.Dir) {
 		read += ",Read(/" + c + "/**)"
 	}
 	for _, c := range agent.DependencyCaches(r.Worktree.Dir) {
 		read += ",Read(/" + c + "/**)"
 	}
-	return read + ",Edit(/" + r.Worktree.Dir + "/**),Edit(/" + subtrees + "/**),Edit(/" + evidence + "/**)"
+	return read + ",Edit(/" + r.Worktree.Dir + "/**),Edit(/" + subtrees + "/**),Edit(/" + temp + "/**),Edit(/" + evidence + "/**)"
 }
 
 // workRules are the rules of workAllowed after the file tools', which agent.Spec turns into rules on folders.

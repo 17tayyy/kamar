@@ -55,6 +55,43 @@ func stopProcessesIn(dir string, agents bool) []int {
 	return left
 }
 
+// usedAsTemp says whether a process still has the folder at dir, or one in it, as its TMPDIR, as all that a task starts
+// does, works in it, runs a program from it or has a file of it open, as Chromium, whose environment /proc does not say.
+func usedAsTemp(dir string) bool {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return false
+	}
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		real = dir
+	}
+	in := func(path, dir string) bool { return path == dir || strings.HasPrefix(path, dir+"/") }
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil || pid == os.Getpid() {
+			continue
+		}
+		links := []string{"cwd", "exe"}
+		open, _ := os.ReadDir(filepath.Join("/proc", e.Name(), "fd"))
+		for _, fd := range open {
+			links = append(links, filepath.Join("fd", fd.Name()))
+		}
+		for _, link := range links {
+			if to, err := os.Readlink(filepath.Join("/proc", e.Name(), link)); err == nil && in(to, real) {
+				return true
+			}
+		}
+		env, _ := os.ReadFile(filepath.Join("/proc", e.Name(), "environ"))
+		for _, kv := range strings.Split(string(env), "\x00") {
+			if tmp, ok := strings.CutPrefix(kv, "TMPDIR="); ok && in(tmp, dir) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // procs reads what /proc says of the processes, once each for a look at dir.
 type procs struct {
 	dir     string

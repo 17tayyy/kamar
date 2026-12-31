@@ -6,7 +6,7 @@ set -euo pipefail
 SKILL="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO="$(git -C "$SKILL" rev-parse --show-toplevel)"
 REAL_HOME="$HOME"
-RUN="${VERIFY_KAMAR_RUN:-/tmp/verify-kamar-$(id -u)/$(printf %s "$REPO" | sha1sum | cut -c1-10)}"
+RUN="${VERIFY_KAMAR_RUN:-${TMPDIR:-/tmp}/verify-kamar-$(id -u)/$(printf %s "$REPO" | sha1sum | cut -c1-10)}"
 STATE="$RUN/state.env"
 # SLICE is the systemd user slice a memory limit given to this run's kamar goes on, apart from the user's kamar.slice.
 SLICE="kamar_verify_$(basename "$RUN").slice"

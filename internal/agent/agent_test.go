@@ -341,6 +341,33 @@ func TestTheUsersSkillsAndPluginsStayReadableWithTheDefaultTools(t *testing.T) {
 	}
 }
 
+func TestARunReadsAndChangesItsTemporaryFolderAndNoOtherTasks(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	data := t.TempDir()
+	t.Setenv("KAMAR_DATA", data)
+	own, other, work := filepath.Join(data, "tmp", "1a2b3c4d"), filepath.Join(data, "tmp", "5e6f7a8b"), filepath.Join(data, "worktrees", "1a2b3c4d")
+	for _, d := range []string{own, other, work} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := Spec{Dir: work, Temp: own, Prompt: "go", Tools: []string{DefaultTools}, Allowed: []string{"Read", "Edit"}}
+	for _, tool := range []string{"Read", "Edit"} {
+		if rule := tool + "(/" + filepath.ToSlash(own) + "/**)"; !slices.Contains(s.allowed(), rule) {
+			t.Errorf("%s is not allowed: %v", rule, s.allowed())
+		}
+	}
+	denies := func(f string) bool {
+		return slices.ContainsFunc(s.readDenied(), func(r string) bool {
+			d := strings.TrimSuffix(strings.TrimPrefix(r, "Read(/"), "/**)")
+			return f == d || strings.HasPrefix(f, d+"/")
+		})
+	}
+	if denies(filepath.ToSlash(own)) || !denies(filepath.ToSlash(other)) {
+		t.Errorf("denied %v, want another task's temporary folder and not the run's own", s.readDenied())
+	}
+}
+
 // Another account's folder may have the user's skills and plugins by links: they are read where they are, and what the
 // plugins keep there stays denied.
 func TestPluginsLinkedFromTheUsersFolderStayReadable(t *testing.T) {

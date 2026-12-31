@@ -407,6 +407,11 @@ func (f Factory) readySetup(ctx context.Context, rr ReadyRepo, clone repo.Clone,
 		return gates.Outcome{Gate: gates.Gate{Name: "setup", Command: rr.Setup}, ExitCode: -1, Output: err.Error()}, nil
 	}
 	defer closeProxy()
+	f, dropTemp, err := f.withTemp(newID())
+	if err != nil {
+		return gates.Outcome{Gate: gates.Gate{Name: "setup", Command: rr.Setup}, ExitCode: -1, Output: err.Error()}, nil
+	}
+	defer dropTemp(ctx)
 	noteCompose(ctx, w.Dir)
 	o := gates.Setup(ctx, w.Dir, rr.Setup, f.limit(f.Limits.Gate, 15*time.Minute), slices.Concat(f.Env, env, t.secretEnv()))
 	o.Output = vault.Redact(o.Output, t.Hidden())

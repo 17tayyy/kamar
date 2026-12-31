@@ -97,6 +97,9 @@ func TestTheReviewOfSomeoneElsesPullRequestRunsNoneOfItsHooksNorEnvAndHasNoSecre
 				t.Errorf("%s has %s", env, no)
 			}
 		}
+		if !strings.Contains(s.read(t, env), "TMPDIR="+filepath.Join(s.f.Data, "tmp")+"/") {
+			t.Errorf("%s has not the review's temporary folder", env)
+		}
 		if !strings.Contains(s.read(t, env), "GIT_SSH_COMMAND=false") || !strings.Contains(s.read(t, env), "GH_CONFIG_DIR=") {
 			t.Errorf("%s leaves git or gh the user's access", env)
 		}
