@@ -96,6 +96,8 @@ const noteAt = (path: string) => "/brain/note?ref=" + encodeURIComponent(path);
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  // It is the day its pages say: a date of another year is written with it.
+  vi.setSystemTime(new Date(page().today + "T12:00:00Z"));
   localStorage.clear();
   localStorage.setItem("kamar.brain.open", "shop");
   [asked, sent, told, phone, refusal, after, wait] = [[], [], [], false, undefined, undefined, undefined];
@@ -143,6 +145,7 @@ async function close() {
 
 afterEach(async () => {
   await close();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   localStorage.clear();
 });
