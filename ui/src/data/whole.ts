@@ -1,5 +1,5 @@
 import { settingsOver } from "./settingsAt";
-import type { BoardIssue, Column, Placed } from "./board";
+import type { BoardIssue, Column, Group, Placed } from "./board";
 import type { Stayed } from "./prs";
 import type { ApiKind } from "./brainPage";
 import type { LearnedNote, Part, PullQuestions, PullView, TaskView } from "./work";
@@ -113,8 +113,8 @@ export function workPath(id: string): string | null {
 const inAddress = (id: string) => id.replace(/[^\w./:-]/g, encodeURIComponent);
 
 // workAddress opens a work beside the board, or in the inbox when it waits for the user, which is all that wait: names. The
-// column says which others are next to it.
-export const workAddress = (id: string, column?: Column) =>
+// group of the board says which others are next to it.
+export const workAddress = (id: string, column?: Column | Group) =>
   `${column === "waiting" || id.startsWith("wait:") ? inboxHome : boardHome}?work=${inAddress(id)}${column ? "&in=" + column : ""}`;
 
 export const logPath = (task: string) => `/tasks/${task}/log?events=1`;

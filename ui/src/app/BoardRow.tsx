@@ -1,5 +1,6 @@
 import { closeMenu, contextMenu } from "~/components/work/ContextMenu";
-import { asks, type Placed } from "~/data/board";
+import { asks, isReview, type BoardPull, type Placed } from "~/data/board";
+import { repoApart } from "~/data/frame";
 import { t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
 import {
@@ -43,7 +44,7 @@ export function BoardRow({ placed, setting }: { placed: Placed; setting: Setting
   const ranked = placed.column === "issues" && !!placed.card.priority;
   const title = (
     <h3 className={cn("min-w-0 font-medium", phone ? "line-clamp-4 wrap-anywhere" : "max-w-full truncate")}>
-      <CardLink className={cover} placed={placed}>
+      <CardLink className={cover} group={setting.group} placed={placed}>
         <span data-title="">{workTitle(placed)}</span>
       </CardLink>
     </h3>
@@ -101,7 +102,7 @@ export function BoardRow({ placed, setting }: { placed: Placed; setting: Setting
           </div>
           <span className="flex min-w-0 items-center gap-4 text-app-mut text-app-sm">
             <span className="flex h-5 min-w-0 flex-row-reverse flex-wrap items-center gap-x-4 overflow-hidden empty:hidden @max-[900px]:hidden" data-facts="">
-              <Facts placed={placed} />
+              <Facts placed={placed} setting={setting} />
             </span>
             {ranked && <Priority issue={placed.card} />}
             <Words className={cn("shrink-0 whitespace-nowrap", !asksUser(placed) && "@max-[600px]:hidden")} placed={placed} setting={setting} />
@@ -122,7 +123,8 @@ const asksUser = (p: Placed) => p.column === "waiting" && asks(p.card);
 function Words({ placed, setting, className }: { placed: Placed; setting: Setting; className: string }) {
   if (placed.column === "ended")
     return (
-      <span className={cn("flex min-w-19.5 justify-end phone:min-w-0", className)}>
+      <span className={cn("flex min-w-19.5 justify-end whitespace-pre phone:min-w-0", className)}>
+        {setting.group === "review" && <span className="text-app-fg2">{`PR ${pullOf(placed)} · `}</span>}
         <EndedAs doing={publishes(placed.card, setting.frame)} kind={placed.card.kind} />
       </span>
     );
@@ -131,6 +133,8 @@ function Words({ placed, setting, className }: { placed: Placed; setting: Settin
   if (placed.column === "working" && placed.card.state === "queued") return setting.phone ? <QueuedFor className={className} work={placed.card} /> : null;
   return (
     <span className={cn("text-end text-app-fg2 @min-[900px]:min-w-35.5", className)}>
+      {/* The reference of a row is that of its issue: its pull request goes with how it stands. */}
+      {placed.column === "waiting" && placed.card.kind === "pull" && placed.card.issue && `PR ${pullOf(placed)} · `}
       <StateWords placed={placed} />
       {(placed.column === "working" || asksUser(placed)) && !!placed.card.round && (
         <span className="@max-[600px]:hidden">{" · " + t("board.round", { n: placed.card.round })}</span>
@@ -181,7 +185,7 @@ function When({ placed }: { placed: Placed }) {
 }
 
 // Facts go from the end of the row to its start: those that leave first where they do not fit are the last.
-function Facts({ placed }: { placed: Placed }) {
+function Facts({ placed, setting }: { placed: Placed; setting: Setting }) {
   switch (placed.column) {
     case "ideas":
       return <Files n={placed.card.files} />;
@@ -218,7 +222,7 @@ function Facts({ placed }: { placed: Placed }) {
         <>
           <Changed added={pull?.additions || additions || 0} taken={pull?.deletions || deletions || 0} />
           {pull?.risk && <Risk level={pull.risk} />}
-          <Computer machine={machine} />
+          {isReview(placed.card) ? <From pull={pull!} repo={placed.card.repo} setting={setting} task={placed.card.task} /> : <Computer machine={machine} />}
           {!!pull?.rounds && <span className={wide}>{tn("board.rounds", pull.rounds)}</span>}
         </>
       );
@@ -235,6 +239,14 @@ function Facts({ placed }: { placed: Placed }) {
 
 // wide is what only a wide list has room for beside the rest.
 const wide = "shrink-0 whitespace-nowrap tabular-nums @max-[1010px]:hidden";
+
+// From is whose a pull request to review is: its repository, where its project has several, and who opened it, unless a work
+// did.
+const From = ({ pull, repo, task, setting }: { pull: BoardPull; repo?: string; task?: string; setting: Setting }) => (
+  <span className="max-w-50 truncate empty:hidden @max-[1010px]:hidden" data-repo="" title={repo}>
+    {[repoApart(setting.frame.projects, repo), !task && t("board.by", { who: pull.author.split("@")[0] })].filter(Boolean).join(" · ")}
+  </span>
+);
 
 const Computer = ({ machine }: { machine?: string }) => (
   <span className="flex min-w-0 max-w-40 empty:hidden @max-[1010px]:hidden">

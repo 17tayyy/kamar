@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Board } from "~/data/board";
+import type { Board, BoardEnded, BoardPull, BoardWait } from "~/data/board";
 import { endTimers } from "./endTimers";
 
 type Root = import("react-dom/client").Root;
@@ -208,10 +208,11 @@ function hold() {
 
 test("the board shows its columns with all a card says", async () => {
   await open();
-  expect([...document.querySelectorAll("[data-board-column]")].map((c) => (c as HTMLElement).dataset.boardColumn)).toEqual(["ideas", "issues", "working", "ended"]);
+  expect([...document.querySelectorAll("[data-board-column]")].map((c) => (c as HTMLElement).dataset.boardColumn)).toEqual(["ideas", "issues", "working", "review", "ended"]);
   expect(cards("issues")).toEqual(["i1", "i2", "acme/blog#57"]);
-  // What asks is under way too, and the rest of what waits is in the inbox, as is what did not work out before today.
+  // What asks is under way too, and what else waits but a pull request is in the inbox alone.
   expect(cards("working")).toEqual(["r1", "w1", "w2", "q1"]);
+  expect(cards("review")).toEqual(["p1"]);
   expect(cards("ended")).toEqual(["e1", "e2"]);
   expect($('[data-slot="board-summary"]')?.textContent).toBe("1 running · 1 queued");
   for (const words of ["SHO-4", "Coupons that expire", "prices"]) expect(card("i1").textContent).toContain(words);
@@ -376,24 +377,130 @@ test("what runs, asks or ended says how far it got, and one that did not work ou
   expect(card("e2").querySelector("[data-beside]")!.textContent).toBe("The agent did not finish");
 });
 
-test("a column with nothing in it leaves its room to the others, unless all are empty", async () => {
+test("every column is as wide as the others, with nothing in it too", async () => {
   await open();
-  const narrow = () => [...document.querySelectorAll<HTMLElement>("[data-board-column]")].filter((c) => /(^| )shrink-0/.test(c.className)).map((c) => c.dataset.boardColumn);
-  expect(narrow()).toEqual(["ideas"]);
-  const { apply } = await import("~/data/api");
-  await act(async () => void apply((path, data) => (path === "/board" ? { ...(data as Board), issues: [], working: [], waiting: [], ended: [] } : data)));
-  expect(narrow()).toEqual([]);
+  expect(cards("ideas")).toEqual([]);
+  const widths = [...document.querySelectorAll<HTMLElement>("[data-board-column]")].map((c) => c.className.split(" ").filter((k) => /(^|:)((min-|max-)?w-|flex-1|shrink)/.test(k)));
+  expect(widths[0]).toContain("flex-1");
+  for (const one of widths) expect(one).toEqual(widths[0]);
+});
+
+const pulled = (n: number, more: Partial<BoardPull> = {}, of: Partial<BoardWait> = {}): BoardWait => ({
+  ...shop,
+  key: `pull:acme/shop#${n}`,
+  kind: "pull",
+  task: `t${n}`,
+  title: `Change ${n}`,
+  since: ago(n),
+  pull: { pull: `acme/shop#${n}`, number: n, url: `https://github.com/acme/shop/pull/${n}`, author: "ana", state: "open", additions: 0, deletions: 0, head_sha: "abc", ...more },
+  ...of,
+});
+const failedOn = (task: string, ended: string, n?: number): BoardEnded => ({
+  ...shop,
+  task,
+  title: `Change ${n}`,
+  kind: "failed",
+  state: "needs_human",
+  ended,
+  pull: n ? `acme/shop#${n}` : undefined,
+  why: "the agent did not finish: API Error: 500 overloaded",
+});
+const stands = (id: string) => card(id).querySelector("[data-stands]")!.textContent;
+
+test("to review are the pull requests the inbox has, the latest first, of a work or of a person, and each says how it stands", async () => {
+  const decisions = {
+    pull: "acme/shop#5",
+    repo: "acme/shop",
+    number: 5,
+    title: "Change 5",
+    author: "ana",
+    public: false,
+    updated: ago(5),
+    questions: [{ id: "q1", decision: { what: "Signed in" }, ask: { question: "Signed in?", options: [], recommended: 0 } }],
+  };
+  answers["/board"] = {
+    ...board,
+    waiting: [
+      ...board.waiting.filter((w) => !w.pull),
+      pulled(6, {}, { task: undefined }),
+      pulled(3, { pending: true, risk: "high", rounds: 2, additions: 1278, deletions: 136 }, { issue: "SHO-9", repo: "acme/tools" }),
+      pulled(1),
+      pulled(2, { red: true }),
+      pulled(5, {}, { decisions }),
+      pulled(4, { state: "draft" }, { task: undefined }),
+    ],
+  } satisfies Board;
+  answers["/frame"] = { ...frame, projects: [{ name: "shop", repos: ["acme/shop", "acme/tools"], running: 1 }, frame.projects[1]] };
+  await open();
+  const ids = ["t1", "t2", "t3", "pull:acme/shop#4", "t5", "pull:acme/shop#6"];
+  expect(cards("review")).toEqual(ids);
+  expect(ids.map(stands)).toEqual(["Ready", "CI fails", "CI running", "Draft", "1 decision", "Ready"]);
+  for (const words of ["SHO-9·PR 3", "High risk", "2 rounds", "+1,278", "−136", "shop·tools", "3 min"]) expect(card("t3").textContent).toContain(words);
+  expect(card("t3").textContent).not.toContain("Server");
+  expect(card(ids[5]).textContent).toContain("By ana");
+  expect(await menuOf("t1")).toContain("merge");
+  await click(button("List"));
+  for (const words of ["SHO-9", "PR 3 · CI running", "tools", "+1,278"]) expect(card("t3").textContent).toContain(words);
+  for (const words of ["PR 6", "Ready", "shop · By ana"]) expect(card(ids[5]).textContent).toContain(words);
+});
+
+test("a work whose pull request is open is in one group alone, whatever became of it", async () => {
+  answers["/board"] = {
+    ...board,
+    working: [board.working[0]],
+    waiting: [
+      pulled(1),
+      pulled(2, { auto: "user" }),
+      pulled(3, { waits_turn: { base: "main", behind: 1 } }),
+      pulled(4),
+      pulled(5),
+      pulled(6, { auto: "user" }),
+      { ...pulled(7), kind: "decisions" },
+      board.waiting[0],
+    ],
+    ended: [failedOn("t4", ago(0), 4), failedOn("t5", ago(3 * 1440), 5), failedOn("t6", ago(0), 6), failedOn("t8", ago(3 * 1440))],
+  } satisfies Board;
+  await open();
+  const groups = () => Object.fromEntries(["issues", "working", "review", "ended"].map((group) => [group, cards(group)]));
+  const all = { issues: ["i1", "i2", "acme/blog#57"], working: ["r1", "w1", "t2", "t3", "t6"], review: ["t1", "t5"], ended: ["t4"] };
+  expect(groups()).toEqual(all);
+  // One that did not work out on another day still says so, and why.
+  expect([stands("t4"), stands("t5"), stands("t2"), stands("t3")]).toEqual(["Did not work out", "Did not work out", "Goes in alone", "Waits its turn"]);
+  expect(card("t5").textContent).toContain("The agent did not finish");
+  await click(button("List"));
+  expect(groups()).toEqual(all);
+  expect(card("t5").textContent).toContain("PR 5 · Did not work out");
+});
+
+test("one to review opens beside the board among those of its group, and leaves it when it is merged", async () => {
+  answers["/board"] = { ...board, waiting: [pulled(1), pulled(2), pulled(3)] };
+  await open();
+  await click(card("t2").querySelector("a"));
+  const at = () => location.pathname + location.search;
+  expect(at()).toBe("/board?work=t2&in=review");
+  expect($('[data-panel="work"] header')!.textContent).toContain("To review");
+  const press = (key: string) => act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })));
+  await press("j");
+  expect(at()).toBe("/board?work=t3&in=review");
+  await press("k");
+  await press("k");
+  expect(at()).toBe("/board?work=t1&in=review");
+  delete answers["/board"];
+  await choose("t3", "merge");
+  await settle();
+  expect(sent.at(-1)!.path).toBe("/pulls/acme/shop/3/act");
+  expect(cards("review")).toEqual(["t1", "t2"]);
 });
 
 test("the list says the same, and the project of the bar filters both", async () => {
   await open();
   await click(button("List"));
   expect($("[data-board]")?.dataset.board).toBe("list");
-  expect([...document.querySelectorAll<HTMLElement>("[data-card]")].map((c) => c.dataset.card)).toEqual(["r1", "w1", "w2", "q1", "i1", "i2", "acme/blog#57", "e1", "e2"]);
+  expect([...document.querySelectorAll<HTMLElement>("[data-card]")].map((c) => c.dataset.card)).toEqual(["r1", "w1", "w2", "q1", "p1", "i1", "i2", "acme/blog#57", "e1", "e2"]);
   for (const words of ["Search with typos", "Edits", "SHO-2", "+140", "Building · round 2"]) expect(card("r1").textContent).toContain(words);
   expect(await menuOf("r1")).toEqual(["open", "move", "link", "stop"]);
   await click($('[data-project="shop"]'));
-  expect([...document.querySelectorAll<HTMLElement>("[data-card]")].map((c) => c.dataset.card)).toEqual(["r1", "w1", "i1", "e1"]);
+  expect([...document.querySelectorAll<HTMLElement>("[data-card]")].map((c) => c.dataset.card)).toEqual(["r1", "w1", "p1", "i1", "e1"]);
   await click(button("Columns"));
   expect(cards("issues")).toEqual(["i1"]);
   expect($('[data-slot="yesterday"]')?.textContent).toBe("21 finished yesterday");
@@ -810,6 +917,7 @@ test("an empty board says so in each column, and why the issues could not be rea
     ideas: "No ideas",
     issues: "No issues",
     working: "Nothing running",
+    review: "No PR to review",
     ended: "Nothing has finished today",
   }))
     expect(column(name).textContent).toContain(words);

@@ -18,11 +18,12 @@ import { Pill } from "./Pill";
 import { StateIcon, type Standing } from "./StateIcon";
 
 // Side by side they go as the work does, from an idea to its end.
-const columns: Group[] = ["ideas", "issues", "working", "ended"];
+const columns: Group[] = ["ideas", "issues", "working", "review", "ended"];
 const headed: Record<Group, Standing> = {
   ideas: { state: "idea", place: "ideas" },
   issues: { state: "issue", place: "issues" },
   working: { state: "running", place: "running", phase: "gates" },
+  review: { state: "review", place: "waiting" },
   ended: { state: "production", place: "done" },
 };
 
@@ -47,7 +48,7 @@ function useGrowing(total: number) {
 
 // BoardSetting is what the cards need to know of the rest. next are the first of all the ideas and of all the issues,
 // whatever project is shown.
-interface BoardSetting extends Omit<Setting, "first"> {
+interface BoardSetting extends Omit<Setting, "first" | "group"> {
   next: unknown[];
 }
 
@@ -163,7 +164,6 @@ function Columns({ board, setting }: Whole) {
     },
   };
   const all = columns.map((group) => ({ group, cards: shownIn(board, group) }));
-  const none = all.every(({ cards }) => !cards.length);
   return (
     <div
       className="flex min-h-0 flex-1 gap-3 overflow-x-auto overflow-y-hidden p-3 phone:snap-x phone:snap-mandatory phone:scroll-px-4 phone:px-4 phone:[scrollbar-width:none]"
@@ -182,9 +182,7 @@ function Columns({ board, setting }: Whole) {
           <section
             aria-label={nameOf(group)}
             className={cn(
-              "@container flex min-h-0 flex-col overflow-hidden rounded-app-main bg-app-band transition-colors duration-150 phone:snap-start",
-              // An empty one leaves its room to those with cards.
-              cards.length || none ? "min-w-58 max-w-120.5 flex-1 phone:min-w-[84vw]" : "w-43 shrink-0 phone:w-[44vw]",
+              "@container flex min-h-0 min-w-55 max-w-85 flex-1 flex-col overflow-hidden rounded-app-main bg-app-band transition-colors duration-150 phone:min-w-[84vw] phone:snap-start",
               takes && over && "bg-app-gray-soft outline outline-app-line2 -outline-offset-1",
             )}
             data-board-column={group}
@@ -231,7 +229,7 @@ function ColumnBody({ board, cards, group, setting, drag }: Whole & { cards: Pla
       {group === "issues" && <Sources board={board} />}
       {!cards.length && <Nothing>{t(`board.none.${group}`)}</Nothing>}
       {cards.slice(0, shown).map((p) => (
-        <Card drag={drag} key={keyOf(p)} placed={p} setting={{ ...setting, first: setting.next.includes(p.card) }} />
+        <Card drag={drag} key={keyOf(p)} placed={p} setting={{ ...setting, group, first: setting.next.includes(p.card) }} />
       ))}
       {group === "ended" && shown >= cards.length && <Yesterday n={board.ended_yesterday} />}
     </div>
@@ -334,7 +332,7 @@ function Listed({ board, setting }: Whole) {
               <div className="min-h-0 overflow-hidden pt-1 pb-1">
                 {!cards.length && <p className="flex h-10 items-center ps-9.5 text-app-md text-app-mut">{t(`board.none.${group}`)}</p>}
                 {drawn.map((p) => (
-                  <BoardRow key={keyOf(p)} placed={p} setting={{ ...setting, first: setting.next.includes(p.card) }} />
+                  <BoardRow key={keyOf(p)} placed={p} setting={{ ...setting, group, first: setting.next.includes(p.card) }} />
                 ))}
                 <Yesterday n={yesterday} />
               </div>

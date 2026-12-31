@@ -263,10 +263,12 @@ test("on a phone, the headings of the sections are as large as the rows under th
   }
 });
 
-test("the four columns of the board fit at 1280 px beside the bar", () => {
-  // 1280 less the bar and the edges of the page leaves 1022 px, and what goes round the columns takes 60 of them.
-  expect(files["./Board.tsx"]).toContain("min-w-58 max-w-120.5");
-  expect(58 * 4 * 4 + 60).toBeLessThan(1022);
+test("the five columns of the board fit at 1440 px beside the bar, and at 1280 px the last one is in sight", () => {
+  // The window less the bar and the edges of the page, and what goes before and between the columns.
+  const [least, page, edge] = [55 * 4, (window: number) => window - 258, 12];
+  expect(files["./Board.tsx"]).toContain("min-w-55 max-w-85");
+  expect(least * 5 + edge * 6).toBeLessThanOrEqual(page(1440));
+  expect(page(1280) - (least * 4 + edge * 5)).toBeGreaterThan(60);
 });
 
 test("a row with no risk or no reference keeps the place of it, for the lines of all to be in one column", () => {

@@ -226,7 +226,7 @@ their sections say of those holds until each is redrawn.
 
 - For what is seen beside others, as in the columns of the board, never for a list: `app-card` over `app-bg`, an edge of
   `app-line`, `shadow-app`, 12 px inside. One that is not there yet, as in the queue, has a dashed edge and no background.
-- From top to bottom: what it is known by and, at the end, how it stands; its title, in 500 and up to three lines; what it is
+- From top to bottom: what it is known by and, at the end, how it stands; its title, in 500 and up to four lines; what it is
   about, in two; its facts, in `text-app-sm`; and at the foot, whose it is and when. Each is in its place in all of them, so
   that a column is read down one line.
 
@@ -358,14 +358,21 @@ plan is `timer`.
 
 ## The board
 
-- Four groups: Running, Issues, Ideas and Finished today. What waits for the user is in the inbox. A work that asks stays in
-  Running, first, with "Asks you", and leads to the inbox; what did not work out today is in Finished today too.
+- Five groups: Running, To review, Issues, Ideas and Finished today. A work is in one alone. A work that asks stays in Running,
+  first, with "Asks you", and leads to the inbox; what did not work out today is in Finished today, with its pull request open
+  or not. What else waits for the user is in the inbox alone.
+- To review, «Por revisar», has the pull requests the inbox has, of a work or of a person, the latest first. One that goes in
+  on its own, or waits for its turn to catch up with its base, waits for nobody: it is in Running. One whose work did not work
+  out on another day says so, and why. They are cards and rows as the others, with no blue but that of a decision to take, and
+  open beside the board, to be read and merged there.
 - It is a list as it comes, and columns if the user says so at the right of the header: each device keeps its own. On a phone
-  it is one button. In columns they go as the work does: Ideas, Issues, Running and Finished today.
+  it is one button. In columns they go as the work does: Ideas, Issues, Running, To review and Finished today.
 - A row of the list is one line, 40 px high: its state, its reference, or its pull request with none, and its title. Each goes
   one under the other down the whole list. After the title goes what it is about, where at least 150 px are left for it, or
   what its agent does or why it waits; at the right, in columns, what it goes behind, its labels, its rounds, its risk, its
-  computer, its lines, its priority, how it stands or ended, its project, by its mark alone, and when.
+  computer, its lines, its priority, how it stands or ended, its project, by its mark alone, and when. One to review runs
+  nowhere: instead of its computer it says its repository, where its project has several, and who opened it if no work did, and
+  the number of its pull request goes with how it stands, "PR 214 · Ready".
 - On a phone a row has its title in up to four lines and, under it, its project, its reference, how it stands and when. What
   its agent does, or why it did not work out, goes between both.
 - The heading of a group stays at the top while its rows go by, and folds it with a press, which each device keeps. An empty
@@ -376,19 +383,21 @@ plan is `timer`.
 - The narrower the list, the less a row says: up to 1010 px, neither its rounds, its computer nor its second label; up to 900
   px, neither its lines, its risk, its labels nor what it goes behind; and up to 600 px, as with a panel open on a small
   window, only its state, its reference, its title, "Asks you", its priority, its project and when.
-- Each column is at least 232 px wide, so that the four fit beside the bar at 1280 px, and at most 482 px. On a smaller window
-  they go sideways, and on a phone each takes most of the screen, with the edge of the next one in sight. One with nothing in it
-  is 172 px wide, and leaves its room to the others.
+- The columns are all as wide, one with nothing in it too: 220 px at least, so that the five fit beside the bar at 1440 px, and
+  340 px at most, which leaves the rest of a larger window empty. On a smaller one they go sideways, with the edge of the last
+  one in sight at 1280 px, and on a phone each takes most of the screen, with that of the next one.
 - A card tells its work apart with no need to open it, also one with no reference, priority or labels. Over the title go its
-  reference and its pull request and, at the end, how it stands or its priority. Under it goes what it is about, in up to two
-  lines: why it is asked or, once it ended, what it did, and of what did not work out, why, as the inbox says it. kamar cuts
-  it out of the text of the work, up to 220 letters, without what several cards say alike. At its foot, its project by its
-  mark and its name, its computer and when.
+  reference and its pull request, whole, and, at the end, how it stands or its priority: its icon always, and its words where
+  all of them fit. Under it goes what it is about, in up to two lines: why it is asked or, once it ended, what it did, and of
+  what did not work out, why, as the inbox says it. kamar cuts it out of the text of the work, up to 220 letters, without
+  what several cards say alike. At its foot, its project by its mark and its name, its computer and when.
 - Then what is known of it, each only if it is so, and nothing said twice:
   - an issue, what it goes behind by its title, its labels, how many points it has to meet, its open parts or what it is a part
     of, how many wait for it, its captures and who opened it unless it was the user;
   - a work under way, its steps, its round, its lines and the last thing its agent did;
   - one in the queue, why it waits, whole;
+  - one to review, its risk, its rounds, its lines, who opened it if no work did and, at its foot, its repository where its
+    project has several;
   - what ended, its rounds, how long it took, how many files it changed and its lines.
 - More to read is not more air: these go one after the other, in `text-app-sm`, and on as many lines as they need. The lines
   are always at the end.
