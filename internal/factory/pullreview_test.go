@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/exetest"
 )
 
 // stranger is a pull request, #8, of a repository whose head carries a hook, an env and a REVIEW.md of its author's,
@@ -39,7 +40,7 @@ func newStranger(t *testing.T, review, confirm string) stranger {
 	os.WriteFile(filepath.Join(s.state, "review.json"), []byte(review), 0o644)
 	os.WriteFile(filepath.Join(s.state, "confirm.json"), []byte(confirm), 0o644)
 	bin := filepath.Join(s.state, "claude")
-	os.WriteFile(bin, []byte(`#!/bin/sh
+	exetest.Write(t, bin, `#!/bin/sh
 run=review; case "$*" in *'"verdicts"'*) run=confirm ;; esac
 cat > "`+s.state+`/$run.prompt"; env > "`+s.state+`/$run.env"
 for a in "$@"; do if [ "$kamar_prev" = --settings ] && [ -f "$a" ]; then cat "$a"; echo; else printf '%s\n' "$a"; fi; kamar_prev=$a; done > "`+s.state+`/$run.args"
@@ -49,7 +50,7 @@ if [ $run = review ]; then
 else cat pager.txt > "`+s.state+`/confirm.saw"; ls > "`+s.state+`/confirm.files"
 fi
 printf '{"type":"result","subtype":"success","is_error":false,"result":"x","session_id":"s","num_turns":1,"structured_output":%s}\n' "$(cat "`+s.state+`/$run.json")"
-`), 0o755)
+`)
 	s.f = Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: bin}}
 	s.task = Task{ID: "r1", Source: s.src, Setup: "env > " + s.state + "/setup.env", Secrets: map[string]string{"API_KEY": "s3cr3t"},
 		Pull: &PullAsk{Repo: "acme/api", Number: 8, FetchURL: s.src, Title: "Pages", Body: "It pages.", Author: "bob", Head: "b8", HeadSHA: s.head, Base: "main",

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/account"
+	"github.com/17tayyy/kamar/internal/exetest"
 )
 
 // fakeClaude is a claude whose accounts are the file who of each folder of configuration, and whose claude auth login
@@ -40,10 +41,7 @@ func setup(t *testing.T) (home, bin string) {
 	t.Setenv("HOME", home)
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude-tasks"))
 	bin = filepath.Join(home, "claude")
-	write(t, bin, fakeClaude)
-	if err := os.Chmod(bin, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, fakeClaude)
 	write(t, filepath.Join(home, ".claude-tasks", "who"), "tasks@example.com")
 	write(t, filepath.Join(home, ".claude-tasks", "used"), "80")
 	return home, bin

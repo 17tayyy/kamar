@@ -15,6 +15,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -62,9 +63,7 @@ func (c *clock) add(d time.Duration) {
 func cutReviewer(t *testing.T, n int) (*Strange, string, *clock, []string) {
 	t.Helper()
 	s, state := librarianFixture(t, config.Config{})
-	if err := os.WriteFile(s.Runner.Binary, []byte(strings.ReplaceAll(cutDouble, "{{state}}", state)), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, s.Runner.Binary, strings.ReplaceAll(cutDouble, "{{state}}", state))
 	c := &clock{at: s.clock()}
 	s.now = c.now
 	var paths []string
@@ -275,9 +274,7 @@ func cutsAt(t *testing.T, s *Strange, state, names string) {
 		`elif grep -q "<change n=" "$S/prompt-$n" && ! grep -qE '`+names+`' "$S/prompt-$n"; then
   printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s1","structured_output":'"$(cat "$S/answer-review")"'}'
 elif grep -q "Your run was cut"`, 1)
-	if err := os.WriteFile(s.Runner.Binary, []byte(double), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, s.Runner.Binary, double)
 }
 
 func TestAChangeTheReviewerCannotFinishKeepsNoOtherFromItsVerdict(t *testing.T) {

@@ -3,13 +3,13 @@ package main
 import (
 	"context"
 	"net"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/busy"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/upgrade"
 )
@@ -116,9 +116,7 @@ func TestServeStartsWithNothingSetUp(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("KAMAR_DATA", filepath.Join(home, "data"))
 	bin := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, "#!/bin/sh\nexit 1\n")
 	out, err := executeUntil(t, "pair one with kamar pair", "serve", "--claude", bin, "--author", "Ada <ada@example.com>", "--listen", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("kamar serve with nothing set up: %v\n%s", err, out)

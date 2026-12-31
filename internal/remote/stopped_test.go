@@ -11,6 +11,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/repo"
@@ -102,9 +103,7 @@ func TestAComputerThatCannotReadItsPlanRaisesItsAlertAndStopsAsking(t *testing.T
 	bin := filepath.Join(home, "claude")
 	write := func(name, text string) {
 		t.Helper()
-		if err := os.WriteFile(filepath.Join(home, name), []byte(text), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		exetest.Write(t, filepath.Join(home, name), text)
 	}
 	write("version", "2.1.400 (Claude Code)")
 	write("says", "You have used a little of your plan.")

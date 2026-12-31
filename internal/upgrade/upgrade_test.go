@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/github"
 )
 
@@ -372,15 +373,11 @@ func newRig(t *testing.T) *rig {
 	r := &rig{t: t, clock: clock, gh: newGitHub(t), q: &fakeQueue{clock: clock}, data: t.TempDir()}
 	r.settings = config.Update{On: true, API: r.gh.srv.URL, Wait: "1h"}
 	r.exe = filepath.Join(t.TempDir(), "kamar")
-	if err := os.WriteFile(r.exe, script(oldSHA[:7]), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, r.exe, script(oldSHA[:7]))
 	if err := os.MkdirAll(filepath.Join(r.data, "dist"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(r.data, "dist", "kamar-darwin-arm64"), []byte("darwin "+oldSHA[:7]), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, filepath.Join(r.data, "dist", "kamar-darwin-arm64"), "darwin "+oldSHA[:7])
 	r.gh.build(1, "main", oldSHA, true, oldSHA[:7], buildZip(t, oldSHA[:7], nil))
 	return r
 }

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/repo"
 )
@@ -119,9 +120,7 @@ case " $* " in
 	printf '%s\n' '{"type":"result","subtype":"'"$sub"'","is_error":'"$err"',"result":"'"$res"'","session_id":"impl-1","num_turns":2}' ;;
 esac
 `
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, script)
 	return fake{bin: bin, state: state}
 }
 
@@ -572,9 +571,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","sessi
 func writeScript(t *testing.T, body string) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, "#!/bin/sh\n"+body+"\n")
 	return bin
 }
 

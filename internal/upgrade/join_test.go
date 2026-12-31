@@ -14,6 +14,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/upgrade"
@@ -120,9 +121,7 @@ func (s server) join(name string) (string, string, error) {
 		s.t.Fatalf("asking for the command = %d %s", res.StatusCode, body)
 	}
 	home, bin := s.t.TempDir(), s.t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "uname"), []byte("#!/bin/sh\ncase $1 in -s) echo Darwin ;; -m) echo arm64 ;; esac\n"), 0o755); err != nil {
-		s.t.Fatal(err)
-	}
+	exetest.Write(s.t, filepath.Join(bin, "uname"), "#!/bin/sh\ncase $1 in -s) echo Darwin ;; -m) echo arm64 ;; esac\n")
 	cmd := exec.Command("sh", "-c", given.Command)
 	cmd.Env = []string{"HOME=" + home, "PATH=" + bin + ":" + os.Getenv("PATH")}
 	out, err := cmd.CombinedOutput()

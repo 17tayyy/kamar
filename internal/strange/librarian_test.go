@@ -16,6 +16,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -59,9 +60,7 @@ func librarianFixture(t *testing.T, cfg config.Config) (*Strange, string) {
 	t.Cleanup(func() { st.Close() })
 	state := t.TempDir()
 	bin := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(bin, []byte(strings.ReplaceAll(librarianDouble, "{{state}}", state)), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, strings.ReplaceAll(librarianDouble, "{{state}}", state))
 	if cfg.NoteUse.HalfLifeWeeks == 0 {
 		cfg.NoteUse.HalfLifeWeeks = 104
 	}

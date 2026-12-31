@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/push"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -27,9 +27,7 @@ func TestWhatTheUserPrefersAndDecidesIsKeptWithoutAskingThem(t *testing.T) {
 	k, _ := decisionsKit(t)
 	ctx := t.Context()
 	bin := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(bin, []byte(approvesNotes), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, approvesNotes)
 	k.s.Strange.Runner = agent.Runner{Binary: bin}
 	keys, err := push.LoadKeys(filepath.Join(t.TempDir(), "push.key"))
 	if err != nil {

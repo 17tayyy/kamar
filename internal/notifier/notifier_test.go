@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/17tayyy/kamar/internal/exetest"
 )
 
 func TestShowHandsTitleAndBodyToTheCommand(t *testing.T) {
@@ -17,9 +19,7 @@ func TestShowHandsTitleAndBodyToTheCommand(t *testing.T) {
 	dir := t.TempDir()
 	logf := filepath.Join(dir, "shown")
 	bin := filepath.Join(dir, "notifier")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\nprintf '%s|%s|%s' \"$1\" \"$2\" \"$3\" > "+logf+"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, "#!/bin/sh\nprintf '%s|%s|%s' \"$1\" \"$2\" \"$3\" > "+logf+"\n")
 	if err := Show(context.Background(), bin+" --urgent", "A title", "a body; $(rm -rf x)"); err != nil {
 		t.Fatal(err)
 	}
@@ -46,9 +46,7 @@ func TestTheNoticeTravelsToWindowsAsBase64OfItsUTF8(t *testing.T) {
 	dir := t.TempDir()
 	logf := filepath.Join(dir, "env")
 	bin := filepath.Join(dir, "notifier")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\nprintf '%s|%s' \"$KAMAR_NOTICE_TITLE\" \"$KAMAR_NOTICE_BODY\" > "+logf+"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, "#!/bin/sh\nprintf '%s|%s' \"$KAMAR_NOTICE_TITLE\" \"$KAMAR_NOTICE_BODY\" > "+logf+"\n")
 	if err := Show(context.Background(), bin, "Un trabajo te pregunta · demo", "¿Sí o no?"); err != nil {
 		t.Fatal(err)
 	}

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/17tayyy/kamar/internal/exetest"
 )
 
 func TestKamarWorkerKeepsItsLogAndDoctorSaysWhere(t *testing.T) {
@@ -19,16 +21,16 @@ func TestKamarWorkerKeepsItsLogAndDoctorSaysWhere(t *testing.T) {
 		t.Errorf("before it ran, doctor says %+v", f)
 	}
 	claude := filepath.Join(home, "claude")
+	exetest.Write(t, claude, "#!/bin/sh\necho '{\"loggedIn\": false}'\nexit 1\n")
 	for file, text := range map[string]string{
 		config: "server: http://127.0.0.1:1\ntoken: t\nmachine: desk\n",
-		claude: "#!/bin/sh\necho '{\"loggedIn\": false}'\nexit 1\n",
 		// A kamar worker that was killed leaves its state behind: no process has this pid.
 		filepath.Join(filepath.Dir(path), "worker.json"): `{"pid":2147483646,"tasks":["a1b2","c3d4"]}`,
 	} {
 		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(file, []byte(text), 0o700); err != nil {
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}

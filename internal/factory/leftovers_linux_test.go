@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/internal/store"
@@ -29,9 +30,7 @@ func TestWhatATrialLeftRunningStopsButTheUsersClaude(t *testing.T) {
 	// A script, not a link to sleep: where sleep is a multicall coreutils, as in Ubuntu 26.04, a link named claude
 	// refuses to run.
 	claude := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(claude, []byte("#!/bin/sh\nwhile true; do sleep 0.05; done\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, claude, "#!/bin/sh\nwhile true; do sleep 0.05; done\n")
 	start := func(bin string) (*exec.Cmd, chan struct{}) {
 		cmd := exec.Command(bin, "30")
 		cmd.Dir = filepath.Join(dir)
@@ -63,9 +62,7 @@ func TestWhatATrialLeftRunningStopsButTheUsersClaude(t *testing.T) {
 func TestWhatACutRoundLeftStopsWithItsAgentButTheUsersClaude(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\nwhile true; do sleep 0.05; done\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, "#!/bin/sh\nwhile true; do sleep 0.05; done\n")
 	start := func(args ...string) (*exec.Cmd, chan struct{}) {
 		cmd := exec.Command(bin, args...)
 		cmd.Dir = dir
@@ -109,9 +106,7 @@ func TestWhatACutRoundLeftStopsWithItsAgentButTheUsersClaude(t *testing.T) {
 func TestWhatTheUsersClaudeRunsGoesOnWhenACutRoundStops(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\nsleep 30\nexit 0\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, "#!/bin/sh\nsleep 30\nexit 0\n")
 	start := func(args ...string) (*exec.Cmd, chan struct{}) {
 		cmd := exec.Command(bin, args...)
 		cmd.Dir = dir
@@ -157,9 +152,7 @@ func TestACutReviewLeavesNoCopyNorReviewer(t *testing.T) {
 		t.Fatal(err)
 	}
 	bin := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\nwhile true; do sleep 0.05; done\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, "#!/bin/sh\nwhile true; do sleep 0.05; done\n")
 	ended := exec.Command("true")
 	if err := ended.Run(); err != nil {
 		t.Fatal(err)
@@ -314,9 +307,7 @@ case "$*" in
 esac
 `,
 	} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		exetest.Write(t, filepath.Join(bin, name), script)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	fk := fake{bin: filepath.Join(bin, "claude"), state: seen}
@@ -371,7 +362,7 @@ done; echo ']' ;;
 *) exit 1 ;;
 esac
 `
-	if err := errors.Join(os.Mkdir(projects, 0o755), os.Mkdir(volumes, 0o755), os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0o755)); err != nil {
+	if err := errors.Join(os.Mkdir(projects, 0o755), os.Mkdir(volumes, 0o755), exetest.File(filepath.Join(bin, "docker"), script)); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -625,15 +616,13 @@ func TestWhatKamarCannotTellOfAComposeProjectStays(t *testing.T) {
 func TestTheComposeProjectsOfAWorktreeAndOfItsSubagentsEndTogether(t *testing.T) {
 	bin, dir := t.TempDir(), filepath.Join(t.TempDir(), "w1")
 	downs := filepath.Join(bin, "downs")
-	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(`#!/bin/sh
+	exetest.Write(t, filepath.Join(bin, "docker"), `#!/bin/sh
 case "$*" in
 "compose ls "*) printf '[{"Name":"own","ConfigFiles":"%s/compose.yaml"},{"Name":"part","ConfigFiles":"%s.agents/agent-1/compose.yaml"},{"Name":"other","ConfigFiles":"%s0/compose.yaml"}]' '`+dir+`' '`+dir+`' '`+dir+`' ;;
 "volume ls "*|"network ls "*) ;;
 *) echo "$*" >> '`+downs+`' ;;
 esac
-`), 0o755); err != nil {
-		t.Fatal(err)
-	}
+`)
 	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}

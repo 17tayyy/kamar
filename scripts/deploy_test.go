@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/17tayyy/kamar/internal/exetest"
 )
 
 // fakes stand in for the tools make deploy calls: ssh and scp run on this computer, in place of the server; sudo
@@ -103,9 +105,7 @@ func setup(t *testing.T) deploy {
 		if name == "kamar-tasks" {
 			path = filepath.Join(d.fake, name)
 		}
-		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		exetest.Write(t, path, "#!/bin/sh\n"+body+"\n")
 	}
 	d.oldKamar(t, filepath.Join(d.fake, "kamar"))
 	d.execStart(t, filepath.Join(d.fake, "kamar"))
@@ -132,9 +132,7 @@ func (d deploy) oldKamar(t *testing.T, path string) {
 	t.Helper()
 	server := "#!/bin/sh\ncase $1 in version) echo kamar old ;; *) exec \"$FAKE/kamar-tasks\" \"$@\" ;; esac\n"
 	os.MkdirAll(filepath.Dir(path), 0o755)
-	if err := os.WriteFile(path, []byte(server), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, path, server)
 }
 
 // execStart makes the service start kamar from path, as systemctl show -p ExecStart says it.

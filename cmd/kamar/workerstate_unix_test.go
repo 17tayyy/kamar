@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/proc"
 )
 
@@ -53,14 +54,14 @@ func TestOnlyOneKamarWorkerRunsHere(t *testing.T) {
 	t.Setenv("KAMAR_DATA", filepath.Join(home, "data"))
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	claude := filepath.Join(home, "claude")
+	exetest.Write(t, claude, "#!/bin/sh\necho '{\"loggedIn\": false}'\nexit 1\n")
 	for file, text := range map[string]string{
 		config: "server: http://127.0.0.1:1\ntoken: t\nmachine: desk\n",
-		claude: "#!/bin/sh\necho '{\"loggedIn\": false}'\nexit 1\n",
 	} {
 		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(file, []byte(text), 0o700); err != nil {
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -232,16 +233,16 @@ func TestKamarWorkerTellsTheUsersClaudeFolderFromTheTasksOnlyAsItWasUpdated(t *t
 			t.Setenv("KAMAR_USER_CLAUDE_CONFIG_DIR", "")
 			os.Unsetenv("KAMAR_USER_CLAUDE_CONFIG_DIR")
 			claude := filepath.Join(home, "claude")
+			exetest.Write(t, claude, "#!/bin/sh\necho '{\"loggedIn\": false}'\nexit 1\n")
 			for file, text := range map[string]string{
 				config:                              "server: http://127.0.0.1:1\ntoken: t\nmachine: desk\nclaude_config: ~/.claude-work\n",
-				claude:                              "#!/bin/sh\necho '{\"loggedIn\": false}'\nexit 1\n",
 				filepath.Join(home, ".claude.json"): "{}",
 				filepath.Join(home, ".claude-work", ".claude.json"): "{}",
 			} {
 				if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(file, []byte(text), 0o700); err != nil {
+				if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}

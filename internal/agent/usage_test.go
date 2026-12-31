@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/17tayyy/kamar/internal/exetest"
 )
 
 // What Claude Code 2.1.327 says to /usage under -p, cut short.
@@ -86,9 +88,7 @@ if [ "$in" = "/usage" ]; then cat "$here/usage.json"; exit 0; fi
 echo '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","unifiedWindows":{"five_hour":{"utilization":0.3,"resetsAt":4102444800},"seven_day":{"utilization":0.4,"resetsAt":4102444800}}}}'
 echo '{"type":"result","subtype":"success","result":"ok","total_cost_usd":0.0012,"usage":{"input_tokens":9,"output_tokens":1}}'
 `
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, script)
 	if err := os.WriteFile(filepath.Join(dir, "usage.json"), []byte(usage+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestReadUsageFallsBackToARateLimitEvent(t *testing.T) {
 func TestReadUsageWithoutAnyUsageFails(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "claude")
-	os.WriteFile(bin, []byte("#!/bin/sh\ncat >/dev/null\necho '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"no\"}'\n"), 0o755)
+	exetest.Write(t, bin, "#!/bin/sh\ncat >/dev/null\necho '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"no\"}'\n")
 	if _, _, err := (Runner{Binary: bin}).ReadUsage(context.Background(), filepath.Join(dir, "usage")); !errors.Is(err, ErrNoUsage) {
 		t.Errorf("err = %v", err)
 	}

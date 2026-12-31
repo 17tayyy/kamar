@@ -22,6 +22,7 @@ import (
 	"github.com/17tayyy/kamar/internal/access"
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/mcp"
@@ -56,9 +57,7 @@ func setup(t *testing.T) *kit {
 	}
 	t.Cleanup(func() { st.Close() })
 	bin := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(bin, []byte(fake), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, fake)
 	cfg, err := config.Open(filepath.Join(t.TempDir(), "kamar", "kamar.yaml"))
 	if err != nil {
 		t.Fatal(err)
