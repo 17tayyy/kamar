@@ -18,6 +18,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/queue"
@@ -72,7 +73,7 @@ func cutAndGoOn(t *testing.T, how string) {
 	// on in that session, it says whether the first is still alive, where it runs and with what.
 	seen := t.TempDir()
 	bin := filepath.Join(t.TempDir(), "claude")
-	os.WriteFile(bin, []byte(`#!/bin/sh
+	exetest.Write(t, bin, `#!/bin/sh
 case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > /dev/null ;; *) cat > /dev/null ;; esac
 case " $* " in
 *" --resume s-cut "*)
@@ -89,7 +90,7 @@ echo first > first.txt
 git add first.txt && git commit --quiet -m "First half"
 echo '{"type":"system","subtype":"init","session_id":"s-cut"}'
 while true; do sleep 0.05; done
-`), 0o755)
+`)
 	t.Cleanup(func() {
 		if raw, err := os.ReadFile(filepath.Join(seen, "first")); err == nil {
 			if pid, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil {
@@ -200,12 +201,12 @@ func TestATaskCutAsItsWorktreeIsSetUpStartsAnewOnThatComputerOnce(t *testing.T) 
 		`while [ -f '` + hang + `' ]; do sleep 0.05; done; rm half.txt`
 	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: src, Setup: setup, Ready: new(false)}}})
 	bin := filepath.Join(t.TempDir(), "claude")
-	os.WriteFile(bin, []byte(`#!/bin/sh
+	exetest.Write(t, bin, `#!/bin/sh
 case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > /dev/null ;; *) cat > /dev/null ;; esac
 echo '{"type":"system","subtype":"init","session_id":"s-new"}'
 echo work > work.txt
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Worked.","session_id":"s-new","num_turns":1}'
-`), 0o755)
+`)
 	setups := func() int {
 		raw, _ := os.ReadFile(filepath.Join(seen, "setups"))
 		return strings.Count(string(raw), "run")
@@ -488,12 +489,12 @@ func TestARunGoesOnOnceItsComputerAnswersAgain(t *testing.T) {
 	setup := `pwd >> '` + seen + `/setups'; while [ ! -f '` + seen + `/go' ]; do sleep 0.05; done`
 	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: src, Setup: setup, Ready: new(false)}}})
 	bin := filepath.Join(t.TempDir(), "claude")
-	os.WriteFile(bin, []byte(`#!/bin/sh
+	exetest.Write(t, bin, `#!/bin/sh
 case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > /dev/null ;; *) cat > /dev/null ;; esac
 echo '{"type":"system","subtype":"init","session_id":"s-on"}'
 echo work > work.txt
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Worked.","session_id":"s-on","num_turns":1}'
-`), 0o755)
+`)
 	setups := func() string {
 		raw, _ := os.ReadFile(filepath.Join(seen, "setups"))
 		return string(raw)
@@ -651,13 +652,13 @@ func offline(t *testing.T) *offlineRun {
 	setup := `echo once >> '` + o.seen + `/setups'; while [ ! -f '` + o.seen + `/go' ]; do sleep 0.05; done`
 	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: src, Setup: setup, Ready: new(false)}}})
 	bin := filepath.Join(t.TempDir(), "claude")
-	os.WriteFile(bin, []byte(`#!/bin/sh
+	exetest.Write(t, bin, `#!/bin/sh
 case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" >> '`+o.seen+`/told' ;; *) cat >> '`+o.seen+`/told' ;; esac
 echo '{"type":"system","subtype":"init","session_id":"s-off"}'
 echo '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","unifiedWindows":{"five_hour":{"utilization":0.2,"resetsAt":4102444800,"status":"allowed"}}},"session_id":"s-off"}'
 [ -f work.txt ] || echo "work $(wc -l < '`+o.seen+`/setups' | tr -d ' ')" > work.txt
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Worked.","session_id":"s-off","num_turns":1}'
-`), 0o755)
+`)
 	task, _ := st.Add(store.Task{Source: src, Text: "Make work.txt", Machine: "desk", WantsPR: true, Guard: "errors"})
 	o.task = task.ID
 	var w *Worker

@@ -1,8 +1,4 @@
-import { Check } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
-import { dismiss, toast } from "~/components/Toast";
-import { act } from "~/data/act";
-import { api } from "~/data/api";
 import type { FrameData } from "~/data/frame";
 import { filterOf, filters, historyAddress, type Filter, type History, type HistoryDay, type HistoryRelease } from "~/data/history";
 import { locale, t, tn } from "~/i18n";
@@ -12,8 +8,9 @@ import { at as whenIs, shortRepo, usd } from "~/work/format";
 import { usePhone } from "~/work/phone";
 import { FilterRow, Pick } from "./Filter";
 import { bandsOf, sumOf } from "./historyBands";
-import { chooseDay, dateOf, dayName, daysAfter, dayWords, loadOlder, useView, type Look } from "./historyView";
+import { chooseDay, dateOf, dayName, daysAfter, dayWords, leftOnly, loadOlder, toReleaseName, useView, type Look } from "./historyView";
 import { Bands, Heading, Row } from "./HistoryRows";
+import { CheckTodo } from "./LeftToDo";
 import { focus, rise } from "./look";
 import { Older } from "./Older";
 import { ProjectMark } from "./ProjectMark";
@@ -36,7 +33,9 @@ export function go(filter: Filter) {
 
 function Filters({ counts, className }: { counts: History["counts"]; className?: string }) {
   const filter = filterOf(useAddress());
-  const shown = filters.filter((f) => (counts?.[f] ?? 0) > 0 || filter.filter === f);
+  // What waits for a release has what is left to do once deployed too, and says so when that is all there is.
+  const numberOf = (f: (typeof filters)[number]) => (f === "to_release" && leftOnly(counts)) || (counts?.[f] ?? 0);
+  const shown = filters.filter((f) => numberOf(f) > 0 || filter.filter === f);
   const room = useRef<HTMLDivElement>(null);
   // The one pressed is in sight where not all fit.
   useLayoutEffect(() => {
@@ -58,32 +57,14 @@ function Filters({ counts, className }: { counts: History["counts"]; className?:
             type="button"
           >
             <span className="flex h-7 items-center gap-1.5 whitespace-nowrap rounded-app-row px-2.5 text-app-md text-app-mut group-hover:bg-app-hov group-hover:text-app-fg group-aria-pressed:bg-app-sel group-aria-pressed:font-medium group-aria-pressed:text-app-fg phone:h-9 phone:px-3">
-              {t(f === "all" ? "history.all" : `history.filter.${f}`)}
-              {f !== "all" && <span className="font-normal text-app-mut text-app-sm tabular-nums">{counts?.[f] ?? 0}</span>}
+              {f === "to_release" ? toReleaseName(counts) : t(f === "all" ? "history.all" : `history.filter.${f}`)}
+              {f !== "all" && <span className="font-normal text-app-mut text-app-sm tabular-nums">{numberOf(f)}</span>}
             </span>
           </button>
         ))}
       </div>
     </div>
   );
-}
-
-function checkTodo(repo: string, { item, what }: HistoryRelease["todo"][number]) {
-  const check = (done: boolean) => api(`/next/${repo}/check`, { item, done });
-  void act(() => check(true), {
-    change: (path, data) => {
-      if (path.split("?")[0] !== "/history") return data;
-      const all = data as History;
-      return { ...all, releases: all.releases?.map((r) => (r.repo === repo ? { ...r, todo: r.todo.filter((x) => x.item !== item) } : r)) };
-    },
-  }).then((took) => {
-    if (!took) return;
-    const undo = () => {
-      dismiss(id);
-      void act(() => check(false));
-    };
-    const id = toast(t("history.todoSaid"), { sub: what, ms: 5000, undo });
-  });
 }
 
 const short = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone: "UTC" });
@@ -95,7 +76,8 @@ function whenOf(iso: string, today: string) {
   return day >= daysAfter(today, -1) ? dayName(day > today ? today : day, today).toLowerCase() : t("history.waits.on", { day: short.format(dateOf(day)) });
 }
 
-// Release is what waits for the next version of a repository: its pull requests and what is left to do for it.
+// Release is what waits for the next version of a repository: its pull requests and what is left to do for it. One with
+// nothing that waits, or with no versions, may still have something left to do of what went in before.
 function Release({ release: r, today }: { release: HistoryRelease; today: string }) {
   const n = r.rows.reduce((all, x) => all + (x.pulls?.length ?? 1), 0);
   const waits = r.since && tn("history.waits", n, { when: whenOf(r.since, today) });
@@ -107,10 +89,17 @@ function Release({ release: r, today }: { release: HistoryRelease; today: string
         name={shortRepo(r.repo)}
         says={
           <>
-            <time dateTime={r.after_at} title={whenIs(r.after_at)}>
-              {r.after_at ? t("history.after.out", { name: r.after, when: whenOf(r.after_at, today) }) : t("history.after", { name: r.after })}
-            </time>
-            {r.since && <span className="not-phone:hidden"> · {waits}</span>}
+            {r.after && (
+              <time dateTime={r.after_at} title={whenIs(r.after_at)}>
+                {r.after_at ? t("history.after.out", { name: r.after, when: whenOf(r.after_at, today) }) : t("history.after", { name: r.after })}
+              </time>
+            )}
+            {r.since && (
+              <span className="not-phone:hidden">
+                {r.after && " · "}
+                {waits}
+              </span>
+            )}
           </>
         }
       />
@@ -125,17 +114,7 @@ function Release({ release: r, today }: { release: HistoryRelease; today: string
           <ul>
             {r.todo.map((x) => (
               <li className="flex min-h-app-row items-start gap-2.5 px-3 py-1.5 phone:min-h-app-touch phone:px-2 phone:items-center" key={x.item}>
-                <button
-                  aria-label={t("history.todoDone", { what: x.what })}
-                  className={cn("group -m-1 grid shrink-0 cursor-pointer place-items-center p-1 phone:-my-2 phone:size-app-touch phone:-ms-2 phone:-me-2.5", focus)}
-                  data-todo={x.item}
-                  onClick={() => checkTodo(r.repo, x)}
-                  type="button"
-                >
-                  <span className="grid size-4 place-items-center rounded-app-mark border border-app-line2 text-transparent group-hover:border-app-mut group-hover:text-app-mut">
-                    <Check className="size-3" />
-                  </span>
-                </button>
+                <CheckTodo className="phone:-ms-2" repo={r.repo} todo={x} />
                 <span className="min-w-0 flex-1 wrap-anywhere">{x.what}</span>
               </li>
             ))}

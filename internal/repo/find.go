@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -201,8 +200,7 @@ func Files(ctx context.Context, dir, commit string) ([]File, error) {
 
 // Content is what a file of a commit has, by its hash. What a partial clone lacks is not asked of its origin.
 func Content(ctx context.Context, dir, hash string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "git", "cat-file", "blob", hash)
-	cmd.Dir = dir
+	cmd := gitCommand(ctx, dir, "cat-file", "blob", hash)
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1")
 	return cmd.Output()
 }

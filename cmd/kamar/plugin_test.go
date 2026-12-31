@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/mcp"
 )
 
@@ -154,9 +155,7 @@ func TestThePluginFindsKamarWhereverItIs(t *testing.T) {
 			t.Fatal(err)
 		}
 		path := filepath.Join(dir, "kamar")
-		if err := os.WriteFile(path, []byte("#!/bin/sh\necho \"$0:$*\"\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		exetest.Write(t, path, "#!/bin/sh\necho \"$0:$*\"\n")
 		return path
 	}
 	for name, run := range map[string][]string{

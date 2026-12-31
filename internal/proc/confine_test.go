@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/17tayyy/kamar/internal/exetest"
 )
 
 func TestCommandIsHeldOnceConfined(t *testing.T) {
@@ -222,9 +224,7 @@ func TestASystemctlThatReachesNoBusIsNoManager(t *testing.T) {
 	was := runtimeDirs
 	runtimeDirs = func() []string { return []string{dir} }
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "systemctl"), []byte("#!/bin/sh\necho 'Failed to connect to bus: No medium found' >&2\nexit 1\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, filepath.Join(bin, "systemctl"), "#!/bin/sh\necho 'Failed to connect to bus: No medium found' >&2\nexit 1\n")
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	t.Cleanup(func() { runtimeDirs = was; Unconfine(context.Background()) })
 	var p *Problem

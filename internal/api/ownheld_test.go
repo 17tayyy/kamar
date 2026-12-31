@@ -10,6 +10,7 @@ import (
 	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/internal/store"
@@ -31,9 +32,7 @@ func TestTheServersAgentsWaitForThePlanOfTheirOwnAccount(t *testing.T) {
 	k.s.Tools.Pause = func() plan.Limits { return plan.Limits{FiveHour: 0.9, SevenDay: 0.9} }
 	runs := filepath.Join(t.TempDir(), "runs")
 	bin := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(bin, []byte(strings.Replace(approvesNotes, "cat > /dev/null", "cat > /dev/null; echo ran >> '"+runs+"'", 1)), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, strings.Replace(approvesNotes, "cat > /dev/null", "cat > /dev/null; echo ran >> '"+runs+"'", 1))
 	k.s.Strange.Runner, k.s.Strange.Held = agent.Runner{Binary: bin}, k.s.OwnHeld
 	ran := func() int { data, _ := os.ReadFile(runs); return strings.Count(string(data), "ran") }
 

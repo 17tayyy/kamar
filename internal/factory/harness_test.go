@@ -331,7 +331,7 @@ func TestTheAnswerOfAReviewerStandsWhenItsTimeRunsOutAfterIt(t *testing.T) {
 		}
 		f.Limits.Agent = limit
 		return fk, func(ctx context.Context, verify string) (Review, error) {
-			return f.review(ctx, Task{Source: src, Text: "Add work.txt", Verify: verify}, r.ID, r.Worktree, nil, "", "", nil, Round{Number: 1}, "", nil)
+			return f.review(ctx, Task{Source: src, Text: "Add work.txt", Verify: verify}, r.ID, r.Worktree, nil, "", "", nil, Round{Number: 1}, "", nil, Report{})
 		}
 	}
 
@@ -433,7 +433,7 @@ func TestTheReviewerTriesTheChangeInItsTurn(t *testing.T) {
 				turns = append(turns, len(trialSlot))
 			}
 		}
-		return f.review(ctx, Task{Source: src, Text: "Add work.txt", Verify: verify, OnEvent: onEvent}, r.ID, r.Worktree, nil, "", "", nil, Round{Number: n}, "", nil)
+		return f.review(ctx, Task{Source: src, Text: "Add work.txt", Verify: verify, OnEvent: onEvent}, r.ID, r.Worktree, nil, "", "", nil, Round{Number: n}, "", nil, Report{})
 	}
 	reviews := func() string {
 		b, _ := os.ReadFile(filepath.Join(fk.state, "reviews"))

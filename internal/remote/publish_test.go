@@ -18,6 +18,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/api"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/mcp"
@@ -88,12 +89,12 @@ func remoteDone(t *testing.T) (*api.Server, *store.Store, Client, store.Task, fu
 	git(t, src, "init", "--quiet", "--initial-branch=main")
 	git(t, src, "commit", "--quiet", "--allow-empty", "-m", "init")
 	bin := filepath.Join(t.TempDir(), "claude")
-	os.WriteFile(bin, []byte(`#!/bin/sh
+	exetest.Write(t, bin, `#!/bin/sh
 case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > /dev/null ;; *) cat > /dev/null ;; esac
 echo made here > made.txt
 echo '{"type":"system","subtype":"init","session_id":"s1"}'
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","session_id":"s1","num_turns":1}'
-`), 0o755)
+`)
 	task, _ := st.Add(store.Task{Source: src, Text: "Make a file", Machine: "desk"})
 
 	pub := &deskPublisher{}

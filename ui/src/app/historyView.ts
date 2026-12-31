@@ -249,6 +249,11 @@ export function useLook(data: History | undefined, address: string, project: str
   };
 }
 
+// leftOnly is how much is left to do once deployed when no pull request waits for a release, and toReleaseName how that list
+// is called: by what waits, or else by what is left to do.
+export const leftOnly = (counts: History["counts"]) => (counts?.to_release ? 0 : (counts?.after_deploy ?? 0));
+export const toReleaseName = (counts: History["counts"]) => t(leftOnly(counts) ? "history.todo" : "history.filter.to_release");
+
 // The list has the last two weeks, which came with the page, and the days before in pages of six weeks.
 const page = 42;
 

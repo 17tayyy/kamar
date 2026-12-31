@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/store"
@@ -44,9 +44,7 @@ func setup(t *testing.T) (*Strange, string) {
 	t.Cleanup(func() { st.Close() })
 	runs := t.TempDir()
 	bin := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(bin, []byte(fmt.Sprintf(fake, runs)), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, fmt.Sprintf(fake, runs))
 	s := &Strange{Store: st, Data: t.TempDir(), Runner: agent.Runner{Binary: bin},
 		Config: config.Fixed(config.Config{Repos: []config.Repo{{Source: "/code/api", Base: "main", Gates: []string{"test=go test ./..."}}}})}
 	return s, runs

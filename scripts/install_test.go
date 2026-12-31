@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/17tayyy/kamar/internal/exetest"
 )
 
 // fakeCosign stands in for cosign verify-blob. Its bundles are two lines, the identity that signed and the sha256 of
@@ -57,9 +59,7 @@ func newRelease(t *testing.T) *release {
 	download := filepath.Join(r.dir, "owner", "kamar", "releases", "download", tag)
 	os.MkdirAll(download, 0o755)
 	os.MkdirAll(filepath.Join(r.fake, "bin"), 0o755)
-	if err := os.WriteFile(filepath.Join(r.fake, "bin", "cosign"), []byte(fakeCosign+"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, filepath.Join(r.fake, "bin", "cosign"), fakeCosign+"\n")
 	var sums strings.Builder
 	sums.WriteString("# kamar " + tag + "\n")
 	for _, p := range []string{"linux-amd64", "linux-arm64", "darwin-amd64", "darwin-arm64"} {
@@ -143,9 +143,7 @@ func (r *release) installed(t *testing.T) string {
 func (r *release) old(t *testing.T) {
 	t.Helper()
 	os.MkdirAll(r.install, 0o755)
-	if err := os.WriteFile(filepath.Join(r.install, "kamar"), []byte("#!/bin/sh\necho kamar old\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, filepath.Join(r.install, "kamar"), "#!/bin/sh\necho kamar old\n")
 }
 
 func TestInstallChecksTheSignatureAndTheChecksum(t *testing.T) {
@@ -304,9 +302,7 @@ func (r *release) withWget(t *testing.T, handler http.Handler) (out, log string,
 	wget := "#!/bin/sh\necho \"wget $*\" >> \"$FAKE/wget.log\"\n" +
 		"case \" $* \" in *\" --https-only \"*) echo \"wget: unrecognized option: https-only\" >&2; exit 1 ;; esac\n" +
 		"exec " + real + " --no-check-certificate \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(tools, "wget"), []byte(wget), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, filepath.Join(tools, "wget"), wget)
 	out, err = r.run(t, "PATH="+filepath.Join(r.fake, "bin")+":"+tools, "KAMAR_GITHUB="+tls.URL)
 	b, _ := os.ReadFile(filepath.Join(r.fake, "wget.log"))
 	return out, strings.TrimSpace(string(b)), err

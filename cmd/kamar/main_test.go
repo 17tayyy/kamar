@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/linear"
@@ -108,9 +109,7 @@ printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"
 echo hello > done.txt
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Added done.txt.","session_id":"s-1","num_turns":2,"total_cost_usd":0.12}'
 `
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, script)
 	out, err := execute(t, "run", "--repo", src, "--task", "Add done.txt", "--claude", bin, "--author", "Ada <ada@example.com>",
 		"--gate", "file=grep -q hello done.txt", "--gate", "true")
 	if err != nil {
@@ -153,9 +152,7 @@ case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n
 case " $* " in *" --json-schema "*) echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"r","structured_output":{"summary":"It holds.","findings":[` + findings + `]}}'; exit 0;; esac
 printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","num_turns":2,"result":"# The pagers\n\nBoth skip the last row.\n\nISSUES FOR LINEAR\n[{\"title\":\"Read the last row\",\"body\":\"Both stop one short.\",\"team\":\"ENG\",\"labels\":[\"bug\"]}]"}'
 `
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, script)
 	return bin
 }
 
@@ -301,9 +298,7 @@ func TestRunWithPRChecksTheTokenBeforeTheAgent(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	ran := filepath.Join(t.TempDir(), "ran")
 	bin := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\ntouch "+ran+"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, "#!/bin/sh\ntouch "+ran+"\n")
 	_, err := execute(t, "run", "--repo", src, "--task", "x", "--claude", bin, "--author", "Ada <ada@example.com>", "--pr")
 	if err == nil || !strings.Contains(err.Error(), "connect GitHub") {
 		t.Errorf("a run with --pr and no token: %v", err)
@@ -331,9 +326,7 @@ func TestTheQueueFromTheCommandLine(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "claude")
 	script := "#!/bin/sh\n" + `[ "$1" = auth ] && { echo '{"loggedIn": false}'; exit 1; }` + "\n" + `case " $* " in *" stream-json "*" stream-json "*) read -r _ ;; *) cat > /dev/null ;; esac` + "\n" + `case " $* " in *" --json-schema "*) echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"r","structured_output":{"summary":"Looks right.","findings":[]}}'; exit 0;; esac` + "\necho hi > done.txt\n" +
 		`echo '{"type":"result","subtype":"success","is_error":false,"result":"Added it.","session_id":"s","num_turns":2}'` + "\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, script)
 	ids := make([]string, 2)
 	for i, text := range []string{"Add done.txt", "Something else"} {
 		out, err := execute(t, "add", "--repo", src, "--task", text, "--gate", "grep -q hi done.txt")
@@ -395,9 +388,7 @@ func TestATaskAddedWithGatesKeepsThemAndOneWithoutTakesItsRepositorys(t *testing
 	bin := filepath.Join(t.TempDir(), "claude")
 	script := "#!/bin/sh\n" + `[ "$1" = auth ] && { echo '{"loggedIn": false}'; exit 1; }` + "\n" + `case " $* " in *" stream-json "*" stream-json "*) read -r _ ;; *) cat > /dev/null ;; esac` + "\n" + `case " $* " in *" --json-schema "*) echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"r","structured_output":{"summary":"Looks right.","findings":[]}}'; exit 0;; esac` + "\necho hi > done.txt\n" +
 		`echo '{"type":"result","subtype":"success","is_error":false,"result":"Added it.","session_id":"s","num_turns":2}'` + "\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, script)
 	settings("old= false")
 	add := func(args ...string) string {
 		t.Helper()
@@ -623,9 +614,7 @@ case " $* " in *" --json-schema "*) echo '{"type":"result","subtype":"success","
 echo hello > done.txt
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Added done.txt.","session_id":"s-1","num_turns":1}'
 `
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, script)
 	if out, err := execute(t, "run", "--repo", src, "--task", "Add done.txt", "--claude", bin, "--author", "Ada <ada@example.com>"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}

@@ -598,7 +598,7 @@ look for.
 - A day with nothing is not in the list, but for today. It comes with the last two weeks, and more days, six weeks at a
   time, on going down.
 - Before the days go "While you were away", when something ended or started to wait then, and "To release", with how
-  many wait. Today says in `app-blue` how many wait for the user, the same as the inbox.
+  many wait and, where nothing waits, how much is left to do once deployed. With only that it is "Left to do". Today says in `app-blue` how many wait for the user, the same as the inbox.
 - `calendar-days`, in the header, puts the month over the list. Each of its days is darker the more ended in it, from
   `app-heat-0`, nothing, to `app-heat-4`, beside the one with the most, and has a red dot when something did not work
   out. How many finished, and apart how many did not work out, are under the pointer. The arrows go to the months
@@ -664,7 +664,10 @@ look for.
 - It looks in all the days. The heading of each opens it whole. A filter keeps in the address the day that was open, and
   taking it off goes back to it. Choosing a day leaves the filter.
 - "To release" goes by repository in the place of the days: after which version and when that was out, how many wait and
-  since when, its pull requests and what is left to do, marked as done with a press and undone for 5 s.
+  since when, its pull requests and what is left to do, marked as done with a press and undone for 5 s. What only
+  production can show stays there after the release until it is marked, by its repository, which goes after those with
+  something that waits and may have no versions. With only that in it, the filter is called "Left to do" too, with how
+  much. The work says it as well, under "Once it is deployed", and marks it from when it merged.
 
 ### What opens
 

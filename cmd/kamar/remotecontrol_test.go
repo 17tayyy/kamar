@@ -17,6 +17,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/17tayyy/kamar/internal/account"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/remote"
 )
 
@@ -165,7 +166,7 @@ func TestRemoteControlRunsWithItsOwnAccount(t *testing.T) {
 	os.Mkdir(chats, 0o700)
 	bin := filepath.Join(home, "bin")
 	os.Mkdir(bin, 0o700)
-	os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\necho \"${CLAUDE_CONFIG_DIR-none}\" > \"$(dirname \"$0\")/ran.tmp\"; mv \"$(dirname \"$0\")/ran.tmp\" \"$(dirname \"$0\")/ran\"\n"), 0o700)
+	exetest.Write(t, filepath.Join(bin, "claude"), "#!/bin/sh\necho \"${CLAUDE_CONFIG_DIR-none}\" > \"$(dirname \"$0\")/ran.tmp\"; mv \"$(dirname \"$0\")/ran.tmp\" \"$(dirname \"$0\")/ran\"\n")
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	for config, want := range map[string]string{chats: chats, filepath.Join(home, ".claude"): "none", "": filepath.Join(home, ".claude-tasks")} {
 		os.Remove(filepath.Join(bin, "ran"))
@@ -208,7 +209,7 @@ func TestRemoteControlStartsOnceSettingsSaidItsAccount(t *testing.T) {
 	os.Mkdir(chats, 0o700)
 	bin := filepath.Join(home, "bin")
 	os.Mkdir(bin, 0o700)
-	os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\necho \"${CLAUDE_CONFIG_DIR-none}\" >> \"$(dirname \"$0\")/ran\"\nexec sleep 60\n"), 0o700)
+	exetest.Write(t, filepath.Join(bin, "claude"), "#!/bin/sh\necho \"${CLAUDE_CONFIG_DIR-none}\" >> \"$(dirname \"$0\")/ran\"\nexec sleep 60\n")
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	accounts := &account.Keeper{Tell: func(context.Context, account.Report) error { return nil }, Say: func(line string) { t.Log(line) }}
 	rc := &remoteControl{say: func(line string) { t.Log(line) }, account: accounts.Dir, heard: accounts.Heard()}
@@ -258,7 +259,7 @@ func TestRemoteControlNeverRunsWithAnotherAccountWhileItsOwnIsMissing(t *testing
 	os.WriteFile(path, []byte("server: https://kamar.example.com\ntoken: t\nremote_control: "+home+"\n"), 0o600)
 	bin := filepath.Join(home, "bin")
 	os.Mkdir(bin, 0o700)
-	os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\nexec sleep 60\n"), 0o700)
+	exetest.Write(t, filepath.Join(bin, "claude"), "#!/bin/sh\nexec sleep 60\n")
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	missing := "~/missing"
 	accounts := &account.Keeper{}

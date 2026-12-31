@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/17tayyy/kamar/internal/exetest"
 )
 
 // TestMain runs the tests with a home folder of their own: each round looks for its session in the folders of Claude
@@ -26,8 +28,8 @@ func TestMain(m *testing.M) {
 	os.Setenv("HOME", home)
 	os.Unsetenv("CLAUDE_CONFIG_DIR")
 	bin := filepath.Join(home, "bin")
-	if err := errors.Join(os.Mkdir(bin, 0o755), os.WriteFile(filepath.Join(bin, "docker"),
-		[]byte("#!/bin/sh\ncase \"$1 $2\" in \"compose ls\") echo '[]' ;; \"volume ls\"|\"network ls\") ;; *) exit 1 ;; esac\n"), 0o755)); err != nil {
+	if err := errors.Join(os.Mkdir(bin, 0o755), exetest.File(filepath.Join(bin, "docker"),
+		"#!/bin/sh\ncase \"$1 $2\" in \"compose ls\") echo '[]' ;; \"volume ls\"|\"network ls\") ;; *) exit 1 ;; esac\n")); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

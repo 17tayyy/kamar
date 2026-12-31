@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
@@ -118,7 +119,7 @@ func TestTheNotesOfTheNextTaskAskGitNothingOfTheirFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	bin, asked := t.TempDir(), filepath.Join(t.TempDir(), "asked")
-	os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\necho \"$*\" >> '"+asked+"'\nexec '"+real+"' \"$@\"\n"), 0o755)
+	exetest.Write(t, filepath.Join(bin, "git"), "#!/bin/sh\necho \"$*\" >> '"+asked+"'\nexec '"+real+"' \"$@\"\n")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	const retry, budget = "api/retry.go changed on 2026-10-20", "api/budget.go changed on 2026-10-20"
 	read := func(files bool, want ...string) {
@@ -175,8 +176,8 @@ func TestNotesGoWithoutMarksWhileGitHangs(t *testing.T) {
 			}
 			bin, hangs := t.TempDir(), filepath.Join(t.TempDir(), "hangs")
 			t.Cleanup(func() { os.Remove(hangs) })
-			os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\necho \" $* \" >> '"+hangs+".asked'\ncase \" $* \" in *' "+tc.hangs+
-				" '*) while [ -e '"+hangs+"' ]; do sleep 0.05; done;; esac\nexec '"+real+"' \"$@\"\n"), 0o755)
+			exetest.Write(t, filepath.Join(bin, "git"), "#!/bin/sh\necho \" $* \" >> '"+hangs+".asked'\ncase \" $* \" in *' "+tc.hangs+
+				" '*) while [ -e '"+hangs+"' ]; do sleep 0.05; done;; esac\nexec '"+real+"' \"$@\"\n")
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 			asked := func(what string) int {
 				said, _ := os.ReadFile(hangs + ".asked")

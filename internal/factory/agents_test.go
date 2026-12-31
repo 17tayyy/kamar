@@ -10,6 +10,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/repo"
 )
@@ -120,11 +121,11 @@ func TestWithoutAConfigurationTheAgentsRunAsBefore(t *testing.T) {
 func TestEveryRunOfTheFactoryTakesItsAgentsModelAndEffort(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "claude")
-	os.WriteFile(bin, []byte(`#!/bin/sh
+	exetest.Write(t, bin, `#!/bin/sh
 cat > /dev/null
 for a in "$@"; do if [ "$kamar_prev" = --settings ] && [ -f "$a" ]; then cat "$a"; echo; else printf '%s\n' "$a"; fi; kamar_prev=$a; done > `+dir+`/args
 echo '{"type":"result","subtype":"success","is_error":false,"result":"x","session_id":"s","num_turns":1,"structured_output":{"headline":"h","summary":"s","groups":[],"risks":[],"decisions":[],"notices":[]}}'
-`), 0o755)
+`)
 	f := Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: bin}, Agents: func() config.Agents { return configured }}
 	ran := func() (string, string) {
 		data, _ := os.ReadFile(filepath.Join(dir, "args"))

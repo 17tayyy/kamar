@@ -21,6 +21,7 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/memory"
@@ -74,7 +75,7 @@ func TestAComputerRunsTheTasksMeantForIt(t *testing.T) {
 
 	bin := filepath.Join(t.TempDir(), "claude")
 	prompts := t.TempDir()
-	os.WriteFile(bin, []byte(`#!/bin/sh
+	exetest.Write(t, bin, `#!/bin/sh
 case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > "`+prompts+`/$$" ;; *) cat > "`+prompts+`/$$" ;; esac
 if grep -q "The work is over" "`+prompts+`/$$"; then
 	echo '{"type":"result","subtype":"success","is_error":false,"result":"{\"notes\":[{\"name\":\"made\",\"description\":\"made.txt is made here\",\"kind\":\"pitfall\",\"body\":\"Keep it.\"}]}","session_id":"s1"}'
@@ -91,7 +92,7 @@ echo made here > made.txt
 echo '{"type":"system","subtype":"init","session_id":"s1"}'
 echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Writing made.txt"}]},"session_id":"s1"}'
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","session_id":"s1","num_turns":1}'
-`), 0o755)
+`)
 	s.Config = config.Fixed(config.Config{})
 	s.NotesFor = func(context.Context, store.Task) memory.Work {
 		return memory.Work{Text: "BRAIN NOTES for the desk", Paths: []string{"projects/desk/a.md"}}
@@ -182,7 +183,7 @@ func TestAComputerStopsWhatItIsAskedTo(t *testing.T) {
 	git(t, src, "init", "--quiet", "--initial-branch=main")
 	git(t, src, "commit", "--quiet", "--allow-empty", "-m", "init")
 	bin := filepath.Join(t.TempDir(), "claude")
-	os.WriteFile(bin, []byte("#!/bin/sh\ncase \" $* \" in *\" --input-format stream-json \"*) read -r _ ;; *) cat > /dev/null ;; esac\necho '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s\"}'\nexec sleep 30\n"), 0o755)
+	exetest.Write(t, bin, "#!/bin/sh\ncase \" $* \" in *\" --input-format stream-json \"*) read -r _ ;; *) cat > /dev/null ;; esac\necho '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s\"}'\nexec sleep 30\n")
 	task, _ := st.Add(store.Task{Source: src, Text: "Take long", Machine: "desk"})
 	w := &Worker{Client: Client{Server: url, Token: token}, Machine: "desk", Slots: 1,
 		Exec: queue.Exec{Factory: factory.Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: bin, Grace: 200 * time.Millisecond},
@@ -360,12 +361,12 @@ func slowWorker(t *testing.T, url, token string) (string, *Worker, string) {
 	git(t, src, "commit", "--quiet", "--allow-empty", "-m", "init")
 	release := filepath.Join(t.TempDir(), "release")
 	bin := filepath.Join(t.TempDir(), "claude")
-	os.WriteFile(bin, []byte(`#!/bin/sh
+	exetest.Write(t, bin, `#!/bin/sh
 case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > /dev/null ;; *) cat > /dev/null ;; esac
 echo '{"type":"system","subtype":"init","session_id":"s"}'
 while [ ! -e "`+release+`" ]; do sleep 0.05; done
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Nothing to do.","session_id":"s","num_turns":1}'
-`), 0o755)
+`)
 	w := &Worker{Client: Client{Server: url, Token: token}, Machine: "desk", Slots: 1,
 		Exec: queue.Exec{Factory: factory.Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: bin, Grace: 200 * time.Millisecond},
 			Identity: repo.Identity{Name: "Kamar", Email: "kamar@example.com"}}},
@@ -554,12 +555,12 @@ func TestAComputerGivesATaskThatDoesNotLearnTheNotesOfItsShelf(t *testing.T) {
 	git(t, src, "commit", "--quiet", "--allow-empty", "-m", "init")
 	bin := filepath.Join(t.TempDir(), "claude")
 	said := t.TempDir()
-	os.WriteFile(bin, []byte(`#!/bin/sh
+	exetest.Write(t, bin, `#!/bin/sh
 case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > "`+said+`/prompt-$$" ;; *) cat > /dev/null ;; esac
 for a in "$@"; do if [ "$kamar_prev" = --settings ] && [ -f "$a" ]; then cat "$a"; echo; else printf '%s\n' "$a"; fi; kamar_prev=$a; done > "`+said+`/args-$$"
 echo made > made.txt
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","session_id":"s1","num_turns":1}'
-`), 0o755)
+`)
 	no := false
 	s.Config = config.Fixed(config.Config{Learn: &no})
 	s.NotesFor = func(context.Context, store.Task) memory.Work {
@@ -613,12 +614,12 @@ func TestAComputerRunsATasksAgentsWithTheModelAndEffortOfTheServer(t *testing.T)
 	git(t, src, "commit", "--quiet", "--allow-empty", "-m", "init")
 	bin := filepath.Join(t.TempDir(), "claude")
 	said := t.TempDir()
-	os.WriteFile(bin, []byte(`#!/bin/sh
+	exetest.Write(t, bin, `#!/bin/sh
 case " $* " in *" --input-format stream-json "*) IFS= read -r line ;; *) cat > /dev/null ;; esac
 for a in "$@"; do if [ "$kamar_prev" = --settings ] && [ -f "$a" ]; then cat "$a"; echo; else printf '%s\n' "$a"; fi; kamar_prev=$a; done > "`+said+`/args-$$"
 echo made > made.txt
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","session_id":"s1","num_turns":1}'
-`), 0o755)
+`)
 	no := false
 	s.Config = config.Fixed(config.Config{Learn: &no, Agents: config.Agents{Task: config.AgentRun{Model: "m-desk", Effort: "high"}}})
 	task, _ := st.Add(store.Task{Source: src, Text: "Make a file", Machine: "desk"})
@@ -658,10 +659,10 @@ func TestAComputerLogsWhyItCouldNotTakeADecision(t *testing.T) {
 	_, st, url, token := server(t)
 	src, w, _ := slowWorker(t, url, token)
 	bin := filepath.Join(t.TempDir(), "claude")
-	os.WriteFile(bin, []byte(`#!/bin/sh
+	exetest.Write(t, bin, `#!/bin/sh
 case " $* " in *" --input-format stream-json "*) IFS= read -r line ;; *) cat > /dev/null ;; esac
 printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"QUESTION FOR THE USER\n{\"question\": \"Which?\", \"options\": [{\"label\": \"A\"}], \"recommended\": 1}","session_id":"s","num_turns":1}'
-`), 0o755)
+`)
 	w.Exec.Factory.Runner.Binary = bin
 	var mu sync.Mutex
 	var said []string
@@ -697,11 +698,11 @@ func TestEachRoundOnAComputerPassesTheGatesTheServerHasAsItStarts(t *testing.T) 
 	git(t, src, "init", "--quiet", "--initial-branch=main")
 	git(t, src, "commit", "--quiet", "--allow-empty", "-m", "init")
 	bin := filepath.Join(t.TempDir(), "claude")
-	os.WriteFile(bin, []byte(`#!/bin/sh
+	exetest.Write(t, bin, `#!/bin/sh
 case " $* " in *" --input-format stream-json "*) IFS= read -r line ;; *) cat > /dev/null ;; esac
 echo more >> made.txt
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","session_id":"s1","num_turns":1}'
-`), 0o755)
+`)
 	// The first round's gate changes kamar.yaml, as someone does in Settings while the task works, and fails.
 	dir := t.TempDir()
 	file, next := filepath.Join(dir, "kamar.yaml"), filepath.Join(dir, "next.yaml")
@@ -779,11 +780,11 @@ func TestARoundAsksAgainForItsGatesAndSaysWhenItPassesThoseItLastHad(t *testing.
 			git(t, src, "init", "--quiet", "--initial-branch=main")
 			git(t, src, "commit", "--quiet", "--allow-empty", "-m", "init")
 			bin := filepath.Join(t.TempDir(), "claude")
-			os.WriteFile(bin, []byte(`#!/bin/sh
+			exetest.Write(t, bin, `#!/bin/sh
 case " $* " in *" --input-format stream-json "*) IFS= read -r line ;; *) cat > /dev/null ;; esac
 echo made > made.txt
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","session_id":"s1","num_turns":1}'
-`), 0o755)
+`)
 			file := filepath.Join(t.TempDir(), "kamar.yaml")
 			write := func(gate string) {
 				if err := os.WriteFile(file, []byte("learn: false\nrepos:\n  - source: "+src+"\n    gates: [\""+gate+"= true\"]\n"), 0o600); err != nil {

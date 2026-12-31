@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/queue"
@@ -580,9 +581,7 @@ func TestTheWatcherGoesOnWhileAReviewRuns(t *testing.T) {
 			"deploy": "", "unchecked": []any{}, "ran": []any{map[string]any{"command": "sh check.sh", "result": "all passed"}}}})
 	script := "#!/bin/sh\ncat > /dev/null\necho changed > pager.go; echo x > tried.txt; pwd > " + gate + ".started\n" +
 		"while [ ! -e " + gate + " ]; do sleep 0.02; done\ncat <<'END'\n" + string(answer) + "\nEND\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, script)
 	f := w.watcher.Factory
 	f.Runner.Binary = bin
 	refs := git(t, w.src, "for-each-ref")

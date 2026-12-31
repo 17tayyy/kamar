@@ -12,6 +12,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/repo"
@@ -30,7 +31,7 @@ func TestAComputerTellsTheServerOfThePlansLimitAtOnceAndWaitsForThePlan(t *testi
 	at := strconv.FormatInt(frees.Unix(), 10)
 	state := t.TempDir()
 	bin := filepath.Join(t.TempDir(), "claude")
-	os.WriteFile(bin, []byte(`#!/bin/sh
+	exetest.Write(t, bin, `#!/bin/sh
 case " $* " in *" --input-format stream-json "*) IFS= read -r _ ;; *) cat > /dev/null ;; esac
 if [ ! -f "`+state+`/cut" ]; then
 	touch "`+state+`/cut"
@@ -42,7 +43,7 @@ fi
 for a in "$@"; do if [ "$kamar_prev" = --settings ] && [ -f "$a" ]; then cat "$a"; echo; else printf '%s\n' "$a"; fi; kamar_prev=$a; done > "`+state+`/resumed"
 echo made > made.txt
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","session_id":"s1","num_turns":1}'
-`), 0o755)
+`)
 	desk, _ := st.Add(store.Task{Source: src, Text: "Make a file", Machine: "desk"})
 
 	type seen struct {

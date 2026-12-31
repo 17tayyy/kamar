@@ -20,6 +20,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -69,9 +70,7 @@ func (w *joinWorld) unit() string {
 
 func (w *joinWorld) command(name, body string) {
 	w.t.Helper()
-	if err := os.WriteFile(filepath.Join(w.bin, name), []byte("#!/bin/sh\necho \""+name+" $*\" >>'"+filepath.Join(w.home, "asked")+"'\n"+body+"\n"), 0o755); err != nil {
-		w.t.Fatal(err)
-	}
+	exetest.Write(w.t, filepath.Join(w.bin, name), "#!/bin/sh\necho \""+name+" $*\" >>'"+filepath.Join(w.home, "asked")+"'\n"+body+"\n")
 }
 
 // systemd puts the double of systemctl, which finds kamar worker's unit at fragment, says its process is main and, to
@@ -521,9 +520,7 @@ func TestTheUnitTakesAnyFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	exe := filepath.Join(dir, "kamar")
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, exe, "#!/bin/sh\n")
 	path := filepath.Join(t.TempDir(), unitName)
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	t.Setenv("PATH", "/mnt/c/Program Files/Git:"+os.Getenv("PATH"))

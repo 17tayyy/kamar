@@ -13,6 +13,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/queue"
@@ -60,9 +61,7 @@ case " $* " in
 	printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"Did it.\n\nEVIDENCE MAP'"$m"'\nVerified: ran it","session_id":"impl-1","num_turns":2}' ;;
 esac
 `
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, script)
 	return planClaude{bin: bin, state: state}
 }
 

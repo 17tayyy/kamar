@@ -1388,6 +1388,9 @@ func (s *Store) Delete(id string) error {
 	if err := leaveIssue(tx, id); err != nil {
 		return err
 	}
+	if err := leaveAfterDeploy(tx, id); err != nil {
+		return err
+	}
 	res, err := tx.Exec(`DELETE FROM tasks WHERE id = ? AND state NOT IN (?, ?, ?)`, id, Queued, Running, Waiting)
 	if err := affected(res, err, fmt.Errorf("%w: stop it before removing it", ErrBusy)); err != nil {
 		return err

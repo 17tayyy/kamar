@@ -18,6 +18,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/exetest"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
@@ -64,9 +65,7 @@ func reporting(t *testing.T, body, usage string) (*store.Store, factory.Factory)
 	script := "#!/bin/sh\ncase \" $* \" in *\" --input-format stream-json \"*) read -r prompt ;; *) prompt=$(cat) ;; esac\n" +
 		"case $prompt in *\"write the pull request's description\"*) echo '" + usage + "'; echo '" + result + "'; exit 0 ;; esac\n" +
 		body + "\necho '" + usage + "'\necho '" + result + "'\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, script)
 	return s, factory.Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: bin},
 		Identity: repo.Identity{Name: "Ada", Email: "ada@example.com"}}
 }
@@ -989,9 +988,7 @@ echo hi > done.txt
 echo '` + usage + `'
 echo '` + result + `'
 `
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exetest.Write(t, bin, script)
 	if err := os.WriteFile(filepath.Join(dir, "usage.json"), []byte(answer+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
