@@ -263,6 +263,7 @@ export function WorkPanel({
     setTab(to);
   };
   const now = tabs.some((x) => x.tab === tab) ? tab : "summary";
+  const inSession = now === "session";
   // Where they do not all fit, as on a phone, the open one is in the middle, so that those beside it are seen.
   useEffect(() => {
     const open = strip.current?.querySelector('[aria-selected="true"]')?.getBoundingClientRect();
@@ -367,80 +368,83 @@ export function WorkPanel({
       ) : !work && !place ? (
         <Loading />
       ) : (
-        <div className={cn("flex min-h-0 flex-1", now === "session" ? "flex-col" : "overflow-y-auto", full && now !== "session" && roomyBody)} data-work-body="" ref={body}>
-          <div className={cn("min-w-0 px-5 pt-1.5 pb-2.5 phone:px-4", now === "session" ? "shrink-0 pb-0" : "flex-1", full && roomyText, rise)} key={id}>
-            <Head beside={full && now !== "session"} phone={phone} project={named} projects={frame.projects} title={place?.title} work={work} />
-            {tabs.length > 1 && (
-              <div className="-mx-2.5 mt-4 mb-4.5 flex gap-0.5 overflow-x-auto phone:mt-3 phone:mb-3.5 [scrollbar-width:none]" ref={strip} role="tablist">
-                {tabs.map((x) => (
-                  <button
-                    aria-selected={x.tab === now}
-                    className={cn("group flex shrink-0 cursor-pointer items-center rounded-app-row phone:h-app-touch", focus, "focus-visible:-outline-offset-2")}
-                    data-work-tab={x.tab}
-                    key={x.tab}
-                    onClick={() => turnTo(x.tab)}
-                    role="tab"
-                    type="button"
-                  >
-                    <span className="flex h-7 items-center gap-1.5 whitespace-nowrap rounded-app-row px-2.5 text-app-md text-app-mut group-hover:bg-app-hov group-hover:text-app-fg group-aria-selected:bg-app-sel group-aria-selected:font-medium group-aria-selected:text-app-fg phone:h-9">
-                      {t(`detail.tab.${x.tab}`)}
-                      {!!x.n && <span className="font-normal text-app-mut text-app-sm tabular-nums">{x.n}</span>}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-            {work?.task && now !== "session" && (
-              <>
-                {!words && <Unsent task={work.task} />}
-                {waits && <Demoted board={board} task={waits} />}
-              </>
-            )}
-            {work && now !== "session" && (
-              <Body
-                github={behindIn === id}
-                behind={behind}
-                card={cardOf(work, placed)}
-                choose={choose}
-                deeds={deeds}
-                done={done}
-                go={turnTo}
-                id={id}
-                pick={pick}
-                settled={(taken) => settled({ taken })}
-                tab={now}
-                todo={
-                  words && (
-                    <Answered.Provider value={answers(path, data)}>
-                      <WaitText key={words.id} task={words} writes={(now) => setWrites(now ? words.id : undefined)} />
-                    </Answered.Provider>
-                  )
-                }
-                work={work}
-              />
-            )}
-            {work && !full && now === "summary" && (
-              <div className="pb-5">
-                <H3>{t("detail.data")}</H3>
-                <Rail
-                  project={named}
-                  projects={frame.projects}
-                  state={standing && <State closed={closedPull} standing={standing} />}
-                  waits={waits && <WaitRail board={board} frame={frame} task={waits} />}
+        // The session goes by under its tabs, and its data stay where they are with the others.
+        <div className={cn("flex min-h-0 flex-1", inSession ? "overflow-hidden" : "overflow-y-auto", full && roomyBody)} data-work-body="" ref={body}>
+          <div className={cn("min-w-0 flex-1", inSession ? "flex min-h-0 flex-col self-stretch" : full && "@max-[860px]:w-full @max-[860px]:flex-none")}>
+            <div className={cn("px-5 pt-1.5 pb-2.5 phone:px-4", inSession && "shrink-0 pb-0", full && roomyText, rise)} key={id}>
+              <Head beside={full} phone={phone} project={named} projects={frame.projects} title={place?.title} work={work} />
+              {tabs.length > 1 && (
+                <div className="-mx-2.5 mt-4 mb-4.5 flex gap-0.5 overflow-x-auto phone:mt-3 phone:mb-3.5 [scrollbar-width:none]" ref={strip} role="tablist">
+                  {tabs.map((x) => (
+                    <button
+                      aria-selected={x.tab === now}
+                      className={cn("group flex shrink-0 cursor-pointer items-center rounded-app-row phone:h-app-touch", focus, "focus-visible:-outline-offset-2")}
+                      data-work-tab={x.tab}
+                      key={x.tab}
+                      onClick={() => turnTo(x.tab)}
+                      role="tab"
+                      type="button"
+                    >
+                      <span className="flex h-7 items-center gap-1.5 whitespace-nowrap rounded-app-row px-2.5 text-app-md text-app-mut group-hover:bg-app-hov group-hover:text-app-fg group-aria-selected:bg-app-sel group-aria-selected:font-medium group-aria-selected:text-app-fg phone:h-9">
+                        {t(`detail.tab.${x.tab}`)}
+                        {!!x.n && <span className="font-normal text-app-mut text-app-sm tabular-nums">{x.n}</span>}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {work?.task && !inSession && (
+                <>
+                  {!words && <Unsent task={work.task} />}
+                  {waits && <Demoted board={board} task={waits} />}
+                </>
+              )}
+              {work && !inSession && (
+                <Body
+                  github={behindIn === id}
+                  behind={behind}
+                  card={cardOf(work, placed)}
+                  choose={choose}
+                  deeds={deeds}
+                  done={done}
+                  go={turnTo}
+                  id={id}
+                  pick={pick}
+                  settled={(taken) => settled({ taken })}
+                  tab={now}
+                  todo={
+                    words && (
+                      <Answered.Provider value={answers(path, data)}>
+                        <WaitText key={words.id} task={words} writes={(now) => setWrites(now ? words.id : undefined)} />
+                      </Answered.Provider>
+                    )
+                  }
                   work={work}
                 />
-              </div>
+              )}
+              {work && !full && now === "summary" && (
+                <div className="pb-5">
+                  <H3>{t("detail.data")}</H3>
+                  <Rail
+                    project={named}
+                    projects={frame.projects}
+                    state={standing && <State closed={closedPull} standing={standing} />}
+                    waits={waits && <WaitRail board={board} frame={frame} task={waits} />}
+                    work={work}
+                  />
+                </div>
+              )}
+            </div>
+            {work?.task && inSession && (
+              <PageBoundary at={id}>
+                <Suspense fallback={<Loading />}>
+                  <TaskSession quiet task={work.task} />
+                </Suspense>
+              </PageBoundary>
             )}
           </div>
-          {work?.task && now === "session" && (
-            <PageBoundary at={id}>
-              <Suspense fallback={<Loading />}>
-                <TaskSession quiet task={work.task} />
-              </Suspense>
-            </PageBoundary>
-          )}
-          {work && full && now !== "session" && (
-            <div className={roomySide} data-beside="">
+          {work && full && (
+            <div className={cn(roomySide, inSession && "@max-[860px]:hidden")} data-beside="">
               <H3>{t("detail.data")}</H3>
               <Rail
                 project={named}
@@ -454,9 +458,7 @@ export function WorkPanel({
           )}
         </div>
       )}
-      {work && deeds.length > 0 && (
-        <Foot deeds={deeds} done={done} full={full} key={id} project={frame.projects.find((p) => p.name === named)} reviewing={reviewing} side={now !== "session"} work={work} />
-      )}
+      {work && deeds.length > 0 && <Foot deeds={deeds} done={done} full={full} key={id} project={frame.projects.find((p) => p.name === named)} reviewing={reviewing} work={work} />}
     </aside>
   );
 }
@@ -626,14 +628,12 @@ interface FootProps {
   // project is the one of the work, when kamar knows it.
   project?: FrameProject;
   full: boolean;
-  // side says its data are beside it.
-  side: boolean;
   reviewing: boolean;
   done: (taken?: boolean) => void;
 }
 
 // Foot is what can be done with the work as it stands, always in sight.
-function Foot({ work, deeds, project, full, side, reviewing, done }: FootProps) {
+function Foot({ work, deeds, project, full, reviewing, done }: FootProps) {
   const { task } = work;
   const [asking, setAsking] = useState(false);
   const [sure, setSure] = useState<Sure>();
@@ -902,7 +902,7 @@ function Foot({ work, deeds, project, full, side, reviewing, done }: FootProps) 
     );
   }
   return (
-    <PanelFoot full={full} side={side}>
+    <PanelFoot full={full} side>
       {!sure && !asking && (has("hold") || has("merge")) && goesIn && (
         <p className="mb-2 text-app-md text-app-mut" role="status">
           {goesIn}

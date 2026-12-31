@@ -331,16 +331,32 @@ test("F gives it the whole page and Escape closes it, and on a phone it takes al
   expect(panel()?.dataset.wide).toBeUndefined();
 });
 
-test("with the whole page, the line of what it is of leaves only where its data go beside it", async () => {
+test("with the whole page, its data and its rounds stay beside it in every tab, its session too", async () => {
+  answers["/work/r1"] = { ...works.r1, task: { ...works.r1.task, rounds: [round] } };
   await open("/board?work=r1&from=/pulls");
   expect(panel()?.dataset.wide).toBe("true");
-  // It leaves by how wide the panel is, which only its classes say here.
-  const about = () => [$("[data-about]")!.textContent!.includes("shop"), $("[data-about]")!.className.includes(":hidden"), $("[data-beside]") !== null];
-  expect(about()).toEqual([true, true, true]);
+  const beside = $("[data-beside]")!;
+  expect(beside.textContent).toContain("shop");
+  for (const tab of [...tabs(), "summary"]) {
+    await click($(`[data-work-tab="${tab}"]`));
+    expect($(`[data-work-tab="${tab}"]`)?.getAttribute("aria-selected")).toBe("true");
+    // The same column, which is not drawn again, with the line that says it in short out of the way: it leaves by how wide
+    // the panel is, which only its classes say here.
+    expect($("[data-beside]")).toBe(beside);
+    expect(beside.querySelector("[data-rail]")).toBeTruthy();
+    expect(beside.querySelector("[data-rounds]")?.textContent).toContain("Round 1");
+    expect($("[data-about]")!.className).toContain(":hidden");
+    expect($("[data-session]") !== null).toBe(tab === "session");
+  }
+});
+
+test("beside a page, its session has no data at its side, and the line under its title says them in short", async () => {
+  await open("/board?work=r1");
   await click($('[data-work-tab="session"]'));
-  expect(about()).toEqual([true, false, false]);
-  await click($('[data-work-tab="summary"]'));
-  expect(about()).toEqual([true, true, true]);
+  expect($("[data-session]")).toBeTruthy();
+  expect([$("[data-beside]"), $("[data-rail]")]).toEqual([null, null]);
+  expect($("[data-about]")!.textContent).toContain("shop");
+  expect($("[data-about]")!.className).not.toContain(":hidden");
 });
 
 test("a round beside a work is pressed only once there is something of the rounds to open", async () => {

@@ -238,7 +238,9 @@ their sections say of those holds until each is redrawn.
   only for what is a list to be pressed or to be decided.
 - Its data go in one column, `app-rail` wide, at its right when it has the whole page and under it when it does not: the name
   of each in `app-mut` and what it says in `app-fg`. The line under its title says the same in short, and leaves only where
-  that column is: with the session, which has none, it stays.
+  that column is.
+- That column is at the same place in all its tabs, its Session too: the text goes by beside it, it goes by on its own when
+  it is taller than the page, and passing from one tab to another neither moves it nor draws it again.
 - Under them go its rounds, a line each. One is pressed only once there is a tab with what was checked in them.
 - What can be done is at its foot, always in sight, with no line over it: the text goes out little by little under it. The
   main button is the only one that is black.
@@ -510,8 +512,10 @@ plan is `timer`.
   written to stop it is kept until it stops, also when the window closes.
 - Each point of "Done when" has at its right one button for its captures and one for its texts, with how many when there is
   more than one: a point may have dozens. The captures open in the viewer, and the texts in a list.
-- Its Session has the edges of the rest of the panel. While it runs, what comes does not move what is being read: it
-  follows the end only when the user is there. A step, with what it changed, and what a check printed open with a press.
+- Its Session has the edges of the rest of the panel, and goes by between its tabs and its foot. Where its data do not fit
+  at its side they are in the other tabs, and the line under its title says them in short. While it runs, what comes does
+  not move what is being read: it follows the end only when the user is there. A step, with what it changed, and what a
+  check printed open with a press.
 - Its windows, its Session, its files and the questions of its pull request take the look from `look.ts`, and
   `design.test.ts` fails if one of them draws itself another way.
 

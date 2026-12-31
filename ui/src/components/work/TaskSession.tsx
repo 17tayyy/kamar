@@ -171,7 +171,8 @@ export default function TaskSession({ task, quiet }: { task: TaskView; quiet?: b
   return (
     <div className="flex min-h-0 flex-1 flex-col text-app text-app-fg">
       <div
-        className="min-h-0 flex-1 overflow-y-auto"
+        // In the middle of a page, the bar of the scroll has as much room at both sides: what is said is under its title.
+        className="min-h-0 flex-1 overflow-y-auto @min-[1110px]:[scrollbar-gutter:stable_both-edges] [[data-split]_&]:[scrollbar-gutter:auto]"
         onScroll={(e) => {
           const el = e.currentTarget;
           atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;

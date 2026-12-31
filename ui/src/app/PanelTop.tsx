@@ -161,6 +161,8 @@ export function PanelFoot({ full, side, children }: { full: boolean; side?: bool
         </div>
       </div>
       {full && side && <div className="w-app-rail shrink-0 border-app-line border-s @max-[860px]:hidden" />}
+      {/* As much room as the bar of the scroll takes over it. */}
+      {full && side && <div aria-hidden="true" className="h-0 shrink-0 overflow-hidden [scrollbar-gutter:stable]" />}
     </footer>
   );
 }
