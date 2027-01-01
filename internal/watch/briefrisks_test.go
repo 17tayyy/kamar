@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -272,9 +273,24 @@ func TestTheNotesOfAReleaseKnowWhichOfItsPullRequestsAreApproved(t *testing.T) {
 	if err := removed.store.Delete(removed.taskID); err != nil {
 		t.Fatal(err)
 	}
-	in := ReleaseInput(context.Background(), removed.store, "", "", store.Release{Repo: "acme/api", Name: "v2", Pulls: []int{7}}, "v1")
-	if seven := in.Pulls[0]; !seven.Approved || len(seven.Risks) != 0 {
-		t.Errorf("with its task removed, #7 = %+v", seven)
+	stillApproved := func(when string) {
+		t.Helper()
+		in := ReleaseInput(context.Background(), removed.store, "", "", store.Release{Repo: "acme/api", Name: "v2", Pulls: []int{7}}, "v1")
+		if seven := in.Pulls[0]; !seven.Approved || len(seven.Risks) != 0 {
+			t.Errorf("with its task removed, %s, #7 = %+v", when, seven)
+		}
+	}
+	stillApproved("before the next sync")
+	// The next sync finds no task for it.
+	for _, merged := range []bool{false, true} {
+		removed.closed7 = merged
+		if err := removed.watcher.Sync(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if p, err := removed.store.GetPull("acme/api", 7); err != nil || p.TaskID != "" || (p.Pull.Merged != nil) != merged {
+			t.Fatalf("once synced, #7 = %+v, %v", p, err)
+		}
+		stillApproved(fmt.Sprintf("synced, merged %v", merged))
 	}
 	w.finish(t, store.NeedsHuman, func(r *factory.Report) {
 		r.Rounds[0].Review = &factory.Review{Summary: "It loops.", Findings: []factory.Finding{{Severity: "major", Problem: "It loops."}}}

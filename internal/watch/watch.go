@@ -419,17 +419,16 @@ func (w *Watcher) reviewOf(p store.Pull) (string, []factory.Settled) {
 }
 
 // ApprovedHead says the reviewer of the task that made a pull request approved the very commit it is at. Once the user
-// removed the task, the brief of that commit still says so, unless it waited to be written again or could not be.
+// removed the task, which the next sync takes off the pull request too, the brief of that commit still says so, unless it
+// waited to be written again or could not be: only one of a task's is ever approved.
 func ApprovedHead(s *store.Store, p store.Pull) bool {
-	if p.TaskID == "" {
-		return false
+	if p.TaskID != "" {
+		if t, err := s.Get(p.TaskID); !errors.Is(err, store.ErrNotFound) {
+			return err == nil && reportOf(t).ApprovedAt(p.Pull.HeadSHA)
+		}
 	}
-	t, err := s.Get(p.TaskID)
-	if errors.Is(err, store.ErrNotFound) {
-		b, ok := readBrief(p)
-		return ok && b.Approved() && b.Error == "" && b.SHA == p.Pull.HeadSHA && p.BriefSHA == b.SHA
-	}
-	return err == nil && reportOf(t).ApprovedAt(p.Pull.HeadSHA)
+	b, ok := readBrief(p)
+	return ok && b.Approved() && b.Error == "" && b.SHA == p.Pull.HeadSHA && p.BriefSHA == b.SHA
 }
 
 // reportOf is the whole report of a task, empty when it has none to read.

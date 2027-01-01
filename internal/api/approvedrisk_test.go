@@ -139,9 +139,17 @@ func TestWhatKamarsReviewerApprovedHasNoRisksOnceItsTaskIsRemoved(t *testing.T) 
 	if tells(1) || !tells(2) {
 		t.Errorf("with their tasks removed, the approved one tells its risk: %v; the one that was not: %v", tells(1), tells(2))
 	}
+	// The next sync finds no task for them.
 	p, err := k.s.Store.GetPull("acme/api", 1)
 	if err != nil {
 		t.Fatal(err)
+	}
+	p.TaskID = ""
+	if err := k.s.Store.SavePull(p); err != nil {
+		t.Fatal(err)
+	}
+	if tells(1) {
+		t.Error("once synced, the approved one tells its risk")
 	}
 	p.Pull.HeadSHA = "def"
 	if err := k.s.Store.SavePull(p); err != nil {
