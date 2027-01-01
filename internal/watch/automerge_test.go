@@ -643,3 +643,37 @@ func TestAPullRequestThatChangedOnceApprovedWaitsWhenItsReviewerAcceptsSomething
 		t.Errorf("accepted before it first went out: merged = %v, verdict = %+v", w.merged, w.verdict(t))
 	}
 }
+
+// The round may end while kamar reads GitHub, once the pass brought the briefs up to date.
+func TestWhatTheReviewerAcceptsDuringAPassKeepsItFromMerging(t *testing.T) {
+	old := factory.Settled{What: "It was not timed.", Why: "It is short."}
+	fresh := factory.Settled{What: "The test fails at times.", Why: "It is not of this change."}
+	for name, c := range map[string]struct {
+		accepted []factory.Settled
+		merges   bool
+	}{"something new": {[]factory.Settled{old, fresh}, false}, "nothing new": {[]factory.Settled{old}, true}} {
+		t.Run(name, func(t *testing.T) {
+			w := newSafeWorld(t, config.AutoMergeSafe)
+			w.brief(t, w.head7, factory.Brief{Summary: "Retries the webhooks.", Review: factory.BriefApproved})
+			approved := func(r *factory.Report) { r.Rounds[0].Review.Accepted = []factory.Settled{old} }
+			w.finish(t, store.Done, approved)
+			github, ended := w.extra, false
+			w.extra = func(rw http.ResponseWriter, r *http.Request) bool {
+				if strings.HasSuffix(r.URL.Path, "/commits/"+w.head7+"/check-runs") && !ended {
+					ended = true
+					w.finish(t, store.Done, func(r *factory.Report) {
+						approved(r)
+						first := r.Rounds[0]
+						r.Rounds = append(r.Rounds, factory.Round{Number: 2, Told: "Kamar: the CI of your pull request #7 failed on commit abc",
+							Gates: first.Gates, Proofs: first.Proofs, Review: &factory.Review{Summary: "It failed by chance.", Accepted: c.accepted}})
+					})
+				}
+				return github(rw, r)
+			}
+			w.follow(t)
+			if !ended || len(w.merged) == 1 != c.merges {
+				t.Errorf("ended %v, merged = %v, said %q", ended, w.merged, w.said)
+			}
+		})
+	}
+}
