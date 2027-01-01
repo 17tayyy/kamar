@@ -410,34 +410,30 @@ func (w *Watcher) reviewOf(p store.Pull) (string, []factory.Settled) {
 	if p.TaskID == "" {
 		return "", nil
 	}
-	r, ok := approvedHead(w.Store, p)
-	if !ok {
+	t, err := w.Store.Get(p.TaskID)
+	r := reportOf(t)
+	if err != nil || !r.ApprovedAt(p.Pull.HeadSHA) {
 		return factory.BriefUnapproved, nil
 	}
 	return factory.BriefApproved, r.AcceptedSince()
 }
 
-// ApprovedHead says the reviewer of the task that made a pull request approved the very commit it is at.
+// ApprovedHead says the reviewer of the task that made a pull request approved the very commit it is at. Once the user
+// removed the task, the brief of that commit still says so, unless it waited to be written again or could not be.
 func ApprovedHead(s *store.Store, p store.Pull) bool {
-	_, ok := approvedHead(s, p)
-	return ok
-}
-
-// approvedHead is ApprovedHead with the report that says it.
-func approvedHead(s *store.Store, p store.Pull) (factory.Report, bool) {
-	r := reportOf(s, p)
-	return r, r.ApprovedAt(p.Pull.HeadSHA)
-}
-
-// reportOf is the whole report of the task that made a pull request, empty when there is none to read.
-func reportOf(s *store.Store, p store.Pull) factory.Report {
 	if p.TaskID == "" {
-		return factory.Report{}
+		return false
 	}
 	t, err := s.Get(p.TaskID)
-	if err != nil {
-		return factory.Report{}
+	if errors.Is(err, store.ErrNotFound) {
+		b, ok := readBrief(p)
+		return ok && b.Approved() && b.Error == "" && b.SHA == p.Pull.HeadSHA && p.BriefSHA == b.SHA
 	}
+	return err == nil && reportOf(t).ApprovedAt(p.Pull.HeadSHA)
+}
+
+// reportOf is the whole report of a task, empty when it has none to read.
+func reportOf(t store.Task) factory.Report {
 	var r factory.Report
 	if json.Unmarshal(t.Report, &r) != nil {
 		return factory.Report{}
@@ -445,12 +441,19 @@ func reportOf(s *store.Store, p store.Pull) factory.Report {
 	return r
 }
 
+// refused says the reviewer of the task that made a pull request read its head once more and did not approve it, once the
+// task no longer runs nor is queued: until then, its next round may well bring another commit.
+func (w *Watcher) refused(p store.Pull) bool {
+	t, err := w.Store.Get(p.TaskID)
+	return err == nil && t.State != store.Queued && t.State != store.Running && reportOf(t).RefusedAt(p.Pull.HeadSHA)
+}
+
 // SettleBriefs brings the briefs up to date with what the reviewer said of the commit their pull request is at, in every
 // pass, since no other brief is written of a commit that has one. One written before it was approved, as when the user has a
-// stopped task go on, loses its risks; one of an open pull request whose reviewer read the same commit again and no longer
-// approves it is as one of an older commit, for BriefNext to write it again with its risks; and an open one keeps what was
-// accepted once the change had gone out, for the lists, which read no whole report. It runs no agent, so it does not wait
-// for the plan.
+// stopped task go on, loses its risks; one of an open pull request whose task stopped with its reviewer no longer
+// approving the same commit is as one of an older commit, for BriefNext to write it again with its risks; and an open one
+// keeps what was accepted once the change had gone out, for the lists, which read no whole report. It runs no agent, so it
+// does not wait for the plan.
 func (w *Watcher) SettleBriefs() error {
 	pulls, err := w.Store.Pulls("", false, 1000)
 	if err != nil {
@@ -475,7 +478,7 @@ func (w *Watcher) SettleBriefs() error {
 			if b.AcceptedSince = since; ofHead {
 				sha = b.SHA
 			}
-		case b.Approved() && ofHead && sha == b.SHA && b.Error == "" && reportOf(w.Store, p).RefusedAt(b.SHA):
+		case b.Approved() && ofHead && sha == b.SHA && b.Error == "" && w.refused(p):
 			// With an error, it is one that could not be written again, which is not tried twice at the same commit.
 			sha = ""
 		default:

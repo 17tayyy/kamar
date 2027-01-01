@@ -115,6 +115,43 @@ func TestWhatKamarsReviewerApprovedHasNoRisksForASession(t *testing.T) {
 	}
 }
 
+// A task removed from the history takes nothing off what its reviewer had settled, but does not settle another commit.
+func TestWhatKamarsReviewerApprovedHasNoRisksOnceItsTaskIsRemoved(t *testing.T) {
+	k := ofTheirRisks(t)
+	tells := func(n int) bool {
+		t.Helper()
+		var v struct {
+			Pull struct {
+				NoRisks bool `json:"no_risks"`
+			}
+		}
+		code, body := k.do("GET", fmt.Sprintf("/api/work/acme/api/%d", n), "")
+		if err := json.Unmarshal([]byte(body), &v); code != http.StatusOK || err != nil {
+			t.Fatalf("the work of #%d = %d %s", n, code, body)
+		}
+		return !v.Pull.NoRisks
+	}
+	for _, id := range []string{"task1", "task2"} {
+		if err := k.s.Store.Delete(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if tells(1) || !tells(2) {
+		t.Errorf("with their tasks removed, the approved one tells its risk: %v; the one that was not: %v", tells(1), tells(2))
+	}
+	p, err := k.s.Store.GetPull("acme/api", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Pull.HeadSHA = "def"
+	if err := k.s.Store.SavePull(p); err != nil {
+		t.Fatal(err)
+	}
+	if !tells(1) {
+		t.Error("with another commit since, it still passes for approved")
+	}
+}
+
 func TestTheNextReleaseTellsNoRiskOfWhatKamarsReviewerApproved(t *testing.T) {
 	k, ps := releaseKit(t, nil)
 	merge(t, k, 2, inMadrid(18, 9, 0), "", []factory.BriefRisk{{Level: "medium", What: "Slower search"}})

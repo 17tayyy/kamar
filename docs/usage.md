@@ -131,8 +131,8 @@ brief: what it does, why, its risks by area of the code and what it does beyond 
 request gets new commits, its next brief says what they changed, which risks are new and which went away. One whose
 last commit kamar's reviewer approved has no risks nor things to look at before merging, there or anywhere else: the
 review settled them. Any other keeps them: a teammate's or a bot's, a task's with no reviewer or that stopped without
-its approval, and one with somebody's commits after it. When the reviewer reads the same commit again and no longer
-approves it, the brief is written again, with its risks.
+its approval, and one with somebody's commits after it. When the reviewer reads the same commit again and the
+task stops without its approval, the brief is written again, with its risks.
 Kamar briefs a private repository's pull requests on its own, and a public one's, where anyone can open one,
 only when you ask on its page; each repository's settings change that. `kamar pr owner/name#7` shows a brief
 whole, and `kamar releases` shows what reached production and why. `kamar sync` reads the pull requests and

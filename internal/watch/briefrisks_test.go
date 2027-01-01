@@ -3,6 +3,7 @@ package watch
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -176,6 +177,31 @@ func TestABriefIsWrittenAgainWithItsRisksOnceItsCommitIsNoLongerApproved(t *test
 		}
 		quiet(t, w)
 	})
+	t.Run("only once its task stops", func(t *testing.T) {
+		w, _ := world(t)
+		task, err := w.store.Get(w.taskID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := w.store.Answer(w.taskID, "Look again."); err != nil {
+			t.Fatal(err)
+		}
+		quiet(t, w)
+		// The reviewer asked for changes on the same commit, and the next round is at them.
+		if err := errors.Join(w.store.Start(w.taskID), w.store.Progress(w.taskID, task.Report)); err != nil {
+			t.Fatal(err)
+		}
+		quiet(t, w)
+		if p := settled(t, w); p.Stale() {
+			t.Errorf("while its task goes on, its brief is to be written again: %s", p.Brief)
+		}
+		if err := w.store.Finish(w.taskID, store.NeedsHuman, task.Report, ""); err != nil {
+			t.Fatal(err)
+		}
+		if b, asked := w.briefed(t, 7); !asked || b.Approved() || len(b.Risks) != 1 {
+			t.Errorf("once it stopped, asked for its risks %v, brief = %+v", asked, b)
+		}
+	})
 	t.Run("the briefer fails", func(t *testing.T) {
 		w, _ := world(t)
 		w.watcher.Factory.Runner = agent.Runner{Binary: filepath.Join(t.TempDir(), "none")}
@@ -239,6 +265,16 @@ func TestTheNotesOfAReleaseKnowWhichOfItsPullRequestsAreApproved(t *testing.T) {
 	w.briefed(t, 7)
 	if seven, eight := pulls(); !seven.Approved || len(seven.Risks) != 0 || eight.Approved || len(eight.Risks) != 1 {
 		t.Errorf("once briefed, #7 = %+v, #8 = %+v", seven, eight)
+	}
+	removed := riskyWorld(t)
+	removed.unbriefed(t)
+	removed.briefed(t, 7)
+	if err := removed.store.Delete(removed.taskID); err != nil {
+		t.Fatal(err)
+	}
+	in := ReleaseInput(context.Background(), removed.store, "", "", store.Release{Repo: "acme/api", Name: "v2", Pulls: []int{7}}, "v1")
+	if seven := in.Pulls[0]; !seven.Approved || len(seven.Risks) != 0 {
+		t.Errorf("with its task removed, #7 = %+v", seven)
 	}
 	w.finish(t, store.NeedsHuman, func(r *factory.Report) {
 		r.Rounds[0].Review = &factory.Review{Summary: "It loops.", Findings: []factory.Finding{{Severity: "major", Problem: "It loops."}}}
