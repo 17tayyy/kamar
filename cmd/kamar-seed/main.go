@@ -215,7 +215,7 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 	got.Tasks["backlog"] = backlog.ID
 
 	merged := now.Add(-26 * time.Hour)
-	brief, err := json.Marshal(factory.Brief{SHA: "h7",
+	brief, err := json.Marshal(factory.Brief{SHA: "h7", Review: factory.BriefUnapproved,
 		Summary: "Greets in Spanish: both greetings say hola.", Why: "The users speak Spanish.",
 		Changes: []factory.BriefChange{{Area: "greeting", What: "hello becomes hola, twice", Files: []string{"greet.sh"}}},
 		Risks:   []factory.BriefRisk{{Level: "medium", Area: "greeting", What: "scripts that read the greeting expect hello"}, {Level: "low", What: "a comment still says hello"}},
@@ -383,7 +383,7 @@ Done when:
 // seedAlone adds #17, the pull request of a done task that meets every condition for kamar to merge it by itself
 // in a repository with automerge: safe: approved with nothing left, its evidence map complete, its gates passed at the
 // commit it is at, a green check there that stands for what kamar read of GitHub, a small change outside the
-// protected paths and a brief of that commit with no new risk. #7 lacks several. It also has #11 merged by kamar by
+// protected paths and a brief of that commit, with no risks. #7 lacks several. It also has #11 merged by kamar by
 // itself, for the page of trust to count.
 func seedAlone(s *store.Store, got *Seeded, data, source string, now time.Time) error {
 	name := got.Repo
@@ -432,9 +432,8 @@ func seedAlone(s *store.Store, got *Seeded, data, source string, now time.Time) 
 		return err
 	}
 	got.Pulls = append(got.Pulls, 17)
-	brief, err := json.Marshal(factory.Brief{SHA: "h17", Summary: "Greets in Galician with --gl.", Why: "Some users speak Galician.",
-		Changes: []factory.BriefChange{{Area: "greeting", What: "a --gl flag that says bos días", Files: []string{"greet.sh", "test.sh"}}},
-		Risks:   []factory.BriefRisk{{Level: "low", Area: "greeting", What: "an unknown flag still says hello"}}})
+	brief, err := json.Marshal(factory.Brief{SHA: "h17", Review: factory.BriefApproved, Summary: "Greets in Galician with --gl.", Why: "Some users speak Galician.",
+		Changes: []factory.BriefChange{{Area: "greeting", What: "a --gl flag that says bos días", Files: []string{"greet.sh", "test.sh"}}}})
 	if err != nil {
 		return err
 	}

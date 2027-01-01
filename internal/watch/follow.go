@@ -90,6 +90,10 @@ func Unasked(s *store.Store, name string, number int) error {
 
 // Follow looks at the open pull requests of kamar's tasks and the ones to merge when ready.
 func (w *Watcher) Follow(ctx context.Context) error {
+	// First, for what follows to know what each reviewer approved and accepted.
+	if err := w.SettleBriefs(); err != nil {
+		return err
+	}
 	var errs []string
 	if err := w.staleBaseFixes(ctx); err != nil {
 		errs = append(errs, err.Error())

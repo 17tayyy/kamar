@@ -128,7 +128,11 @@ in the queue.
 
 `kamar prs` lists the pull requests waiting for a merge, yours, your teammates' and kamar's, each with a
 brief: what it does, why, its risks by area of the code and what it does beyond what it was asked. When a pull
-request gets new commits, its next brief says what they changed, which risks are new and which went away.
+request gets new commits, its next brief says what they changed, which risks are new and which went away. One whose
+last commit kamar's reviewer approved has no risks nor things to look at before merging, there or anywhere else: the
+review settled them. Any other keeps them: a teammate's or a bot's, a task's with no reviewer or that stopped without
+its approval, and one with somebody's commits after it. When the reviewer reads the same commit again and the
+task stops without its approval, the brief is written again, with its risks.
 Kamar briefs a private repository's pull requests on its own, and a public one's, where anyone can open one,
 only when you ask on its page; each repository's settings change that. `kamar pr owner/name#7` shows a brief
 whole, and `kamar releases` shows what reached production and why. `kamar sync` reads the pull requests and
@@ -177,11 +181,11 @@ whenever the task was created. One whose base is gone counts in none.
 
 Each repository's next release is prepared from Claude Code with kamar's tools (`get_next_release`,
 `take_release`, `check_release_item`, `drop_release`): the pull requests merged since its latest release with
-their briefs and risks, the sections of their descriptions and the files that `release.sections` and
-`release.files` pick, the brain's notes with `pending: release`, and a checklist that records who checked each
-thing and when. One Claude Code session holds the release while preparing it; another that tries gets told who
-holds it and since when. It is let go by hand, or on its own when the new tag appears. Kamar never tags nor
-deploys.
+their briefs, the risks of those kamar's reviewer did not approve, the sections of their descriptions and the
+files that `release.sections` and `release.files` pick, the brain's notes with `pending: release`, and a
+checklist that records who checked each thing and when. One Claude Code session holds the release while
+preparing it; another that tries gets told who holds it and since when. It is let go by hand, or on its own when
+the new tag appears. Kamar never tags nor deploys.
 
 A repository with `release.on_merge`, on by default for the one kamar updates itself from unless it takes its
 releases, ships on each merge and has no next release: `get_next_release` says the commit that runs instead,
@@ -194,12 +198,12 @@ take it away: it stays there, and in the task, until you or a session mark it as
 whose change will not go in says nothing of it: one cancelled with no pull request open, or whose pull request closed
 without merging.
 
-Kamar tells you on its own, with a notification, what the next release of each repository with releases
-carries: how many pull requests since its latest tag and since when, their medium and high risks, and what is
-left to do on deploying. It does each week on the day and time of `notify.release`, once when the release
-passes its pull requests or its days without deploying, and as soon as a pull request with a high risk comes
-into main; each of those once until the next release. `release.notify: false` turns it off for a repository,
-and `what_happened` carries the same in `next_releases`.
+Kamar tells you on its own, with a notification, what the next release of each repository with releases carries:
+how many pull requests since its latest tag and since when, the medium and high risks of those kamar's reviewer
+did not approve, each with its pull request, and what is left to do on deploying. It does each week on the day
+and time of `notify.release`, once when the release passes its pull requests or its days without deploying, and
+as soon as a pull request with a high risk comes into main; each of those once until the next release.
+`release.notify: false` turns it off for a repository, and `what_happened` carries the same in `next_releases`.
 
 ## The history
 

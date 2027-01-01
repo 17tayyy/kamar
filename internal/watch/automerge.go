@@ -86,7 +86,7 @@ func (m Missing) String() string {
 // The conditions a pull request may miss.
 const (
 	MissTask      = "task"      // its task did not end done; Detail is its state
-	MissReview    = "review"    // its reviewer did not approve it, or left findings unfixed
+	MissReview    = "review"    // its reviewer did not approve it, or left findings unfixed; Detail is accepted when it approved it again and accepted something new since
 	MissGates     = "gates"     // the gates of its last round did not pass
 	MissProofs    = "proofs"    // the evidence map of its last round is missing or incomplete
 	MissHead      = "head"      // its commit is not the one its reviewer read
@@ -109,8 +109,26 @@ type Verdict struct {
 }
 
 // Assess says whether kamar merges an open pull request of one of its tasks on its own, from what the store knows of
-// it: its task, its brief and its checks as kamar last read them.
+// it: its task, its brief and its checks as kamar last read them. It is for showing it: it reads no whole report.
 func Assess(s *store.Store, r config.Repo, p store.Pull) Verdict {
+	t, err := s.Glance(p.TaskID)
+	if err != nil {
+		t = store.Task{}
+	}
+	return assess(s, r, p, t)
+}
+
+// judge is Assess for kamar to go by: from the whole report of the task as it is at that moment, since a round may have
+// ended after the pass began and brought the briefs up to date.
+func judge(s *store.Store, r config.Repo, p store.Pull) Verdict {
+	t, err := s.Get(p.TaskID)
+	if err != nil {
+		t = store.Task{}
+	}
+	return assess(s, r, p, t)
+}
+
+func assess(s *store.Store, r config.Repo, p store.Pull, t store.Task) Verdict {
 	v := Verdict{Mode: config.AutoMergeOff, Missing: []Missing{}}
 	if r.MergesSafe() {
 		v.Mode = config.AutoMergeSafe
@@ -121,10 +139,6 @@ func Assess(s *store.Store, r config.Repo, p store.Pull) Verdict {
 		if json.Unmarshal([]byte(raw), &c) == nil {
 			checked = &c
 		}
-	}
-	t, err := s.Glance(p.TaskID)
-	if err != nil {
-		t = store.Task{}
 	}
 	v.Missing = append(v.Missing, Lacks(r, p, t, checked, baseState(s, p))...)
 	v.Ready = v.Mode == config.AutoMergeSafe && len(v.Missing) == 0 && p.Pull.Open()
@@ -151,7 +165,7 @@ func (w *Watcher) keepMiss(r config.Repo, name string, number int) error {
 		return err
 	}
 	if alone != name+"#"+strconv.Itoa(number) {
-		v := Assess(w.Store, r, p)
+		v := judge(w.Store, r, p)
 		switch {
 		case v.Mode == config.AutoMergeOff:
 			m.Code = store.MissOff
@@ -197,12 +211,21 @@ func Lacks(r config.Repo, p store.Pull, t store.Task, checked *Checked, base str
 		_ = json.Unmarshal(report, &rep)
 	}
 	last := rep.Last()
+	var b factory.Brief
+	briefed := json.Unmarshal(p.Brief, &b) == nil
+	// A list's task has no whole report: the brief keeps for it what was accepted since.
+	accepted := b.AcceptedSince
+	if len(t.Report) > 0 {
+		accepted = rep.AcceptedSince()
+	}
 
 	if t.ID == "" || t.State != store.Done {
 		miss(MissTask, string(t.State))
 	}
 	if v := last.Review; v == nil || !v.Approved() || len(v.Open()) > 0 || len(last.Left) > 0 {
 		miss(MissReview, "")
+	} else if len(accepted) > 0 {
+		miss(MissReview, "accepted")
 	}
 	if len(last.Gates) == 0 || !gates.Passed(last.Gates) {
 		miss(MissGates, "")
@@ -245,9 +268,8 @@ func Lacks(r config.Repo, p store.Pull, t store.Task, checked *Checked, base str
 	if lines > r.MaxLines() {
 		miss(MissSize, fmt.Sprintf("%d/%d", lines, r.MaxLines()))
 	}
-	var b factory.Brief
 	switch {
-	case p.BriefSHA != p.Pull.HeadSHA || json.Unmarshal(p.Brief, &b) != nil || !b.Good() || b.Error != "" || b.Tampered ||
+	case p.BriefSHA != p.Pull.HeadSHA || !briefed || !b.Good() || b.Error != "" || b.Tampered ||
 		(b.SHA != "" && b.SHA != p.Pull.HeadSHA):
 		miss(MissBrief, "stale")
 	case slices.ContainsFunc(b.Risks, func(k factory.BriefRisk) bool { return k.New }):
@@ -334,7 +356,7 @@ func (w *Watcher) automerge(r config.Repo, name string, p store.Pull, method str
 	if method != "" && !mine {
 		return method, nil
 	}
-	v := Assess(w.Store, r, p)
+	v := judge(w.Store, r, p)
 	if !read {
 		// Without the checks of now, kamar puts no mark, and keeps its own unless something else says to take it off.
 		if !mine || method == "" {

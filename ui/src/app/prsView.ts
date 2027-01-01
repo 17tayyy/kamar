@@ -70,7 +70,7 @@ export const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 // missOf is what a pull request lacks to be merged on its own, in words.
 export function missOf({ code, detail = "" }: { code: string; detail?: string }): string {
-  if (code === "checks" || code === "brief") return t(`inbox.am.no.${code}.${detail}` as Key);
+  if (code === "checks" || code === "brief" || (code === "review" && detail)) return t(`inbox.am.no.${code}.${detail}` as Key);
   const [lines, max = ""] = detail.split("/");
   return code === "size" ? t("inbox.am.no.size", { lines, max }) : t(`inbox.am.no.${code}` as Key, { path: detail, state: detail });
 }

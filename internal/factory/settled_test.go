@@ -178,3 +178,42 @@ func TestTheReviewOfAReportSettlesNothing(t *testing.T) {
 		t.Errorf("the reviewer of a change is run with:\n%s", got)
 	}
 }
+
+// What automerge waits for a person on: what the reviewer accepts once the change it approved went out and changed.
+func TestWhatIsAcceptedOnceApprovedIsToldApart(t *testing.T) {
+	t.Parallel()
+	const nothingNew = `{"summary":"The fix is right.","findings":[],"accepted":[],"after_deploy":[{"what":"Look at the first nightly run.","why":"It only runs in production."}]}`
+	const another = `{"summary":"The fix is right.","findings":[],"accepted":[{"what":"The fix has no log.","why":"It cannot fail."}],"after_deploy":[]}`
+	c := approvedOnce(t)
+	c.r.Last().Review.Accepted = []Settled{untimed}
+	since := func(verdict, file string) []Settled {
+		c.works(t, `echo more >> `+file+`; git add .; git commit --quiet -m `+file)
+		c.fk.set(t, "verdict-"+strconv.Itoa(len(c.r.Rounds)+1), verdict)
+		c.goOn(t, ciFailed)
+		if v := c.r.Last().Review; v == nil || !v.Approved() || len(v.Accepted) == 0 {
+			t.Fatalf("the review = %+v", v)
+		}
+		c.calls = c.count(t)
+		return c.r.AcceptedSince()
+	}
+	if got := since(nothingNew, "one.txt"); len(got) != 0 {
+		t.Errorf("with nothing new but for after deploying, it accepted since %+v", got)
+	}
+	want := []Settled{{What: "The fix has no log.", Why: "It cannot fail."}}
+	if got := since(another, "two.txt"); !reflect.DeepEqual(got, want) {
+		t.Errorf("it accepted since %+v", got)
+	}
+	// kamar has it go on again: nobody has seen it yet.
+	if got := since(nothingNew, "three.txt"); !reflect.DeepEqual(got, want) {
+		t.Errorf("once more, it accepted since %+v", got)
+	}
+
+	// The round at its minor findings is of the run that made the change, before it went out.
+	fk := newFake(t)
+	fk.set(t, "verdict-1", strings.Replace(settling, `"findings":[]`, `"findings":[{"file":"work.txt","severity":"minor","problem":"A typo."}]`, 1))
+	fk.set(t, "verdict-2", another)
+	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: source(t), Text: "Take payments"})
+	if err != nil || len(r.Rounds) != 2 || len(r.Last().Review.Accepted) != 2 || len(r.AcceptedSince()) != 0 {
+		t.Errorf("after its minor findings, review = %+v, %v", r.Last().Review, err)
+	}
+}

@@ -105,6 +105,64 @@ func approvedIn(rounds []Round, commit string) int {
 	return -1
 }
 
+// ApprovedAt says the reviewer of the task approved the change as it is at a commit: that very one, by the last verdict it
+// gave of it.
+func (r Report) ApprovedAt(commit string) bool {
+	v := r.verdictAt(commit)
+	return v != nil && v.Approved()
+}
+
+// RefusedAt says the last verdict the reviewer of the task gave of the change as it is at a commit does not approve it.
+func (r Report) RefusedAt(commit string) bool {
+	v := r.verdictAt(commit)
+	return v != nil && !v.Approved()
+}
+
+// verdictAt is the last review that said something of the change as it is at a commit, nil when there is none.
+func (r Report) verdictAt(commit string) *Review {
+	if commit == "" {
+		return nil
+	}
+	for i, rd := range slices.Backward(r.Rounds) {
+		v := rd.Review
+		if v == nil || rd.Cut || !v.verdict() {
+			continue
+		}
+		if v.Head == commit {
+			return v
+		}
+		// A report of before kamar kept what each review read says it by the commit the task left.
+		if v.Head == "" && i == r.judgedAt() && len(r.Log) > 0 && r.Log[len(r.Log)-1].SHA == commit {
+			return v
+		}
+	}
+	return nil
+}
+
+// AcceptedSince is what the last review accepts that the reviewer had not when it first approved the change that went out,
+// nothing when it has not gone out approved: what the change got after somebody could count on it. The rounds of the run
+// that made the change, those at its minor findings too, are before that. It adds to that first approval for good, so
+// what kamar makes of the pull request later, as bringing it up to date, does not hide it. It is worked out here, from
+// the rounds, since the report may come from a computer with an older kamar.
+func (r Report) AcceptedSince() []Settled {
+	last := r.Last().Review
+	if last == nil {
+		return nil
+	}
+	var first *Review
+	for _, rd := range r.Rounds {
+		if back, users := comesBack(rd.Told); first != nil && (back || users) {
+			return slices.DeleteFunc(slices.Clone(last.Accepted), func(s Settled) bool {
+				return slices.ContainsFunc(first.Accepted, func(f Settled) bool { return strings.EqualFold(f.What, s.What) })
+			})
+		}
+		if v := rd.Review; v != nil && !rd.Cut && v.verdict() && v.Approved() {
+			first = v
+		}
+	}
+	return nil
+}
+
 // verdict says the reviewer finished and said something of the change: a review that failed is empty.
 func (v Review) verdict() bool { return v.Summary != "" || len(v.Findings) > 0 }
 

@@ -307,6 +307,39 @@ test("what is left for once it is deployed is in the work, and is marked as done
   expect($("[data-after-deploy]")).toBeNull();
 });
 
+test("one kamar's reviewer approved has no risk nor anything to look at before merging, and still says who touches its files", async () => {
+  const of = (pull: object) => ({ ...works.w3, pull: { ...works.w3.pull, overlaps_with: [9], ...pull } });
+  const facts = () => $("[data-facts]")!.textContent;
+  const brief = { summary: "It keeps the cart.", why: "", read_commit: "abc" };
+  for (const pull of [
+    { no_risks: true, brief: { ...brief, approved: true } },
+    // Its brief is still to be written.
+    { no_risks: true, brief_status: "none", brief: undefined },
+  ]) {
+    answers["/work/w3"] = of(pull);
+    await open("/?work=w3");
+    expect(facts()).toContain("Reviewer");
+    expect(facts()).not.toMatch(/Risk|None seen|Not read yet/);
+    expect(panel()!.textContent).not.toContain("Before merging");
+    expect(panel()!.textContent).toContain("In other pull requestsTouches the same files as PR 9");
+  }
+
+  // Any other has them, also while its brief is of a commit from before somebody else's, which had been approved.
+  const risks = [{ level: "high", what: "It may lose carts" }];
+  for (const [pull, risk] of [
+    [{ brief: { ...brief, risks, check: ["The old carts"] } }, "High"],
+    [{ brief }, "None seen"],
+    [{ brief: { ...brief, approved: true } }, "Not read yet"],
+    [{ brief_status: "none", brief: undefined }, "Not read yet"],
+  ] as const) {
+    answers["/work/w3"] = of(pull);
+    await open("/?work=w3");
+    expect(facts()).toContain(risk + "Risk");
+    expect(panel()!.textContent).toContain("Before merging");
+    expect(panel()!.textContent!.includes("The old carts")).toBe(risk === "High");
+  }
+});
+
 test("a point with many files keeps its text, with one button for its pictures and one for its texts", async () => {
   const pictures = Array.from({ length: 14 }, (_, i) => `cart-${i + 1}.png`);
   const texts = ["one.txt", "two.txt"];

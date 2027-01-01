@@ -46,6 +46,9 @@ func newSyncCmd() *cobra.Command {
 			if err := w.Sync(cmd.Context()); err != nil {
 				return err
 			}
+			if err := w.SettleBriefs(); err != nil {
+				return err
+			}
 			n, err := w.BriefNext(cmd.Context(), briefs)
 			if err != nil {
 				return err
@@ -224,7 +227,10 @@ func listPull(out io.Writer, p store.Pull, overlap []int) {
 		if b.Mixed != "" {
 			fmt.Fprintln(out, "    mixes: "+b.Mixed)
 		}
-		if p.Stale() {
+		switch {
+		case unsettled(p, b):
+			fmt.Fprintln(out, "    (kamar's reviewer no longer approves it: its brief is to be written again)")
+		case p.Stale():
 			fmt.Fprintln(out, "    (the brief read an older commit)")
 		}
 	}
@@ -236,7 +242,7 @@ func listPull(out io.Writer, p store.Pull, overlap []int) {
 func newPRCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "pr <owner/name#number>",
-		Short: "Show a pull request's brief: what it does, why, its risks and what to look at",
+		Short: "Show a pull request's brief: what it does, why, and, unless kamar's reviewer approved it, its risks and what to look at",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			k, err := open()
@@ -377,10 +383,18 @@ func showPull(out io.Writer, p store.Pull, overlap []int, turn *watch.Waiting) {
 		fmt.Fprintln(out, "\nmixes: "+b.Mixed)
 	}
 	note := "the current commit"
-	if p.Stale() {
+	switch {
+	case unsettled(p, b):
+		note = "the current commit, which kamar's reviewer no longer approves: it is to be written again, with its risks"
+	case p.Stale():
 		note = "an older commit than its head"
 	}
 	fmt.Fprintf(out, "\n(brief of %s, %s)\n", short(b.SHA), note)
+}
+
+// unsettled says the brief is to be written again though it read the head, as its reviewer no longer approves it.
+func unsettled(p store.Pull, b factory.Brief) bool {
+	return p.Stale() && p.BriefSHA == "" && b.SHA == p.Pull.HeadSHA
 }
 
 func riskLine(r factory.BriefRisk) string {

@@ -547,7 +547,7 @@ published have no place of their own there: the history opens each one, and that
 - **Turning a module off deletes nothing.** Its notes, pages and schedules are there when it comes back.
 - **The old switches stay**, to adjust a module that is on. One that turned something off still does.
 - **What needs a module that is off says so.** `librarian` needs `brain`. `automerge: safe` needs `briefs`, because
-  `Lacks` (`internal/watch/automerge.go`) asks for a brief with no new risks. Settings refuses a change that leaves such
+  `Lacks` (`internal/watch/automerge.go`) asks for a brief of its last commit. Settings refuses a change that leaves such
   a pair, and kamar says so as it starts with one written by hand, rather than never merging in silence.
 - **`briefs` works without `brain`, and then neither reads nor proposes notes.** Today both happen whatever `brain.off`
   says. The decision notes of the project, `Strange.DecisionNotes` (`internal/strange/decisions.go`), reach the brief's
@@ -732,7 +732,7 @@ the module's shows, but for what already happened, as the rule above says. With 
      a pull request lacks to merge by itself, which `missOf` (`ui/src/app/prsView.ts`) puts in words in the list and in the
      figures, is the module and not its brief. `inboxReads.waits` (`internal/api/waits.go`) puts no decision of a pull
      request among what waits for the user.
-   - In the settings of a repository, `Alone` (`ui/src/app/Projects.tsx`) does not list a brief with no new risks among
+   - In the settings of a repository, `Alone` (`ui/src/app/Projects.tsx`) does not list a brief of the last commit among
      the conditions: it says that merging by itself needs the module, as the rule above does; and `Rest`
      (`ui/src/app/ProjectRest.tsx`) keeps the `briefs` setting only with `releases` on, for the notes.
    - In the figures, the row of `briefs` is gone, in every week. Today `historyReads.agentsOf`

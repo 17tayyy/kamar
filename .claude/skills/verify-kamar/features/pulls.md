@@ -104,6 +104,8 @@ $V mcp add-draft add_task '{"repo":"demo","task":"Say good night","pr":true,"sta
   it, the icon of the merged rows says `In production`. That of one merged after it says `To release`, as the board and `GET /api/history` do.
 - **The brief.** The seeded #7 has one: `"goto=/tasks?pulls=all&work=$R/7" "expect=[data-work-body]::Greets in Spanish"
   "expect=[data-work-body]::Touches the same files as PR 8"`. One kamar has not read says `Not read yet` under Risk.
+  #7 has its risks, as the commit it is at is not the one its reviewer read. #17, whose commit was approved, has none: no Risk in
+  `[data-facts]` of `work=$R/17`, no `Before merging`, no `[data-risk]` in its row and its card, and `no_risks` in `get_pull`.
 - **In the terminal and from a session.** `$V cli prs -- kamar prs` lists #7 with its summary and `touches the same files as #8`;
   `$V cli pr-7 -- kamar pr $R#7` has its brief whole, with why, the changes, the risks and what to look at; and
   `$V mcp get-pull get_pull '{"repo":"demo","number":7}'` the same with the id of its task, as `list_pulls` has it among the open ones.

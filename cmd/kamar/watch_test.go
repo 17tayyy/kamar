@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -196,5 +197,101 @@ func TestDecideEveryAnswersUntilItEnds(t *testing.T) {
 	})
 	if n != 3 {
 		t.Errorf("it decided %d times", n)
+	}
+}
+
+// A brief loses its risks once its commit is approved, also while the plan or an update keeps kamar's agents from starting.
+func TestAPassTakesTheRisksOffWhatWasApprovedWhileNoAgentCanStart(t *testing.T) {
+	for name, held := range map[string]struct {
+		plan   string
+		update bool
+	}{"the plan is held": {plan: "the plan has 2 % left"}, "kamar updates itself": {update: true}} {
+		t.Run(name, func(t *testing.T) {
+			st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer st.Close()
+			task, err := st.Add(store.Task{Source: "/src/api", Text: "Retry", WantsPR: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			report, _ := json.Marshal(factory.Report{ID: task.ID, Rounds: []factory.Round{{Number: 1, Review: &factory.Review{Summary: "Right.", Head: "abc"}}}})
+			if err := errors.Join(st.Start(task.ID), st.Finish(task.ID, store.Done, report, "")); err != nil {
+				t.Fatal(err)
+			}
+			brief, _ := json.Marshal(factory.Brief{SHA: "abc", Summary: "Retries webhooks.", Review: factory.BriefUnapproved,
+				Risks: []factory.BriefRisk{{Level: "high", What: "Duplicates."}}, Check: []string{"the backoff"}})
+			p := store.Pull{Repo: "acme/api", TaskID: task.ID, Pull: github.Pull{Number: 7, Title: "Retry", State: "open", HeadSHA: "abc"}}
+			if err := errors.Join(st.SavePull(p), st.SetBrief("acme/api", 7, "abc", brief)); err != nil {
+				t.Fatal(err)
+			}
+			if held.update {
+				if err := st.HoldServer("an update"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			wake := make(chan struct{}, 1)
+			wake <- struct{}{}
+			passes := 0
+			watchEvery(ctx, &watch.Watcher{Store: st, Config: config.Fixed(config.Config{}), Say: func(string) {}}, time.Hour,
+				func() string { return held.plan }, st, func(string) {}, wake, nil, func(context.Context) {
+					if passes++; passes == 2 {
+						cancel()
+					}
+				})
+			got, err := st.GetPull("acme/api", 7)
+			var b factory.Brief
+			if err != nil || json.Unmarshal(got.Brief, &b) != nil || !b.Approved() || len(b.Risks) != 0 || len(b.Check) != 0 || b.Summary == "" {
+				t.Errorf("after a pass the brief is %s, %v", got.Brief, err)
+			}
+		})
+	}
+}
+
+// A pull request kamar's reviewer approved has nothing to say of risks in the terminal, and still who touches its files.
+func TestTheTerminalTellsNoRisksOfWhatKamarsReviewerApproved(t *testing.T) {
+	b := factory.Brief{Summary: "Retries webhooks.", Before: "aaaaaaaaaa", Since: "It stops after five tries.", SHA: "bbbbbbbbbb",
+		Risks: []factory.BriefRisk{{Level: "high", What: "Duplicates.", New: true}}, Check: []string{"the backoff"},
+		Resolved: []factory.BriefResolved{{BriefRisk: factory.BriefRisk{Level: "high", What: "It retries forever."}}}}
+	told := func() string {
+		data, _ := json.Marshal(b)
+		p := store.Pull{Repo: "o/api", Pull: github.Pull{Number: 7, Title: "Retry", State: "open", HeadSHA: "bbbbbbbbbb"}, Brief: data, BriefSHA: "bbbbbbbbbb"}
+		var out strings.Builder
+		listPull(&out, p, []int{8})
+		showPull(&out, p, []int{8}, nil)
+		return out.String()
+	}
+	says := []string{"high risk: Duplicates.", "1 new risk, 1 resolved", "\nrisks:", "look closely at", "It retries forever."}
+	for _, want := range says {
+		if got := told(); !strings.Contains(got, want) {
+			t.Errorf("one nobody approved lacks %q:\n%s", want, got)
+		}
+	}
+	b.Settle()
+	got := told()
+	for _, not := range append(says, "risk", "resolved") {
+		if strings.Contains(got, not) {
+			t.Errorf("one approved says %q:\n%s", not, got)
+		}
+	}
+	if !strings.Contains(got, "touches the same files as #8") || !strings.Contains(got, "Retries webhooks.") {
+		t.Errorf("one approved says:\n%s", got)
+	}
+}
+
+// Until it is written again, the brief of a commit its reviewer no longer approves does not pass for one of an older commit.
+func TestTheTerminalSaysWhenABriefIsToBeWrittenAgain(t *testing.T) {
+	data, _ := json.Marshal(factory.Brief{Summary: "Retries webhooks.", SHA: "bbbbbbbbbb", Review: factory.BriefApproved})
+	p := store.Pull{Repo: "o/api", Pull: github.Pull{Number: 7, Title: "Retry", State: "open", HeadSHA: "bbbbbbbbbb"}, Brief: data}
+	var list, show strings.Builder
+	listPull(&list, p, nil)
+	showPull(&show, p, nil, nil)
+	for _, got := range []string{list.String(), show.String()} {
+		if !strings.Contains(got, "no longer approves") || strings.Contains(got, "older commit") {
+			t.Errorf("it says:\n%s", got)
+		}
 	}
 }

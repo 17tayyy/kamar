@@ -149,7 +149,7 @@ var tools = []tool{
 			"requests waiting for a merge, the longest waiting first, and the plan; the notes the tasks that ended learned: how " +
 			"many kamar kept on its own, how many the reviewer of the notes dropped and how many wait for it, or, with " +
 			"review_notes off, whole those waiting for the user; and, in next_releases, what main has that is not deployed of each repository with releases: how many pull " +
-			"requests since its latest release and since when, their medium and high risks, what is left to do on deploying and " +
+			"requests since its latest release and since when, the medium and high risks of those kamar's reviewer did not approve, each with its pull request, what is left to do on deploying and " +
 			"the page of the next release. It is short, to fit a busy week: get_task gives a task whole, with its review and its " +
 			"notes, get_pull a pull request with its brief, and get_proposal a proposal with its items.",
 		InputSchema: object([]string{"since"}, map[string]any{
@@ -439,9 +439,9 @@ var tools = []tool{
 		Title: "List pull requests",
 		Description: "The pull requests kamar follows, everyone's and not only kamar's, the most recently updated first, each with its brief " +
 			"in short: what it does, why, its high risks, how many risks are new since its brief before, and what it does beyond " +
-			"what it was asked. The open ones are those waiting for a merge, as status counts them: none of a repository " +
+			"what it was asked. One whose latest commit kamar's reviewer approved has no risks: the review settled them. The open ones are those waiting for a merge, as status counts them: none of a repository " +
 			"kamar no longer has, whose merged and closed ones stay. overlaps_with names the open ones of the same " +
-			"repository that touch a file it touches. brief_status says whether the brief read its latest commit. " +
+			"repository that touch a file it touches. brief_status says whether the brief read its latest commit, stale too when its task stopped with kamar's reviewer no longer approving it. " +
 			"merged_alone marks the merged ones kamar merged by itself, with nobody asking.",
 		InputSchema: object(nil, map[string]any{
 			"project": str(projArg),
@@ -474,7 +474,8 @@ var tools = []tool{
 		Name:  "get_pull",
 		Title: "Read a pull request and its brief",
 		Description: "A pull request whole with its brief: what it does and why, its changes by area with their files, the " +
-			"choices it made that nobody asked for, its risks with the area each falls in, what to look at before merging, " +
+			"choices it made that nobody asked for, its risks with the area each falls in and what to look at before merging, " +
+			"but on one whose latest commit kamar's reviewer approved (no_risks), whose review settled them, " +
 			"what it does beyond what it was asked and what it mixes in; also the files it touches, the task kamar made it " +
 			"for, and the release that carried it. A brief written after an earlier one, compared_with, says what changed " +
 			"since, marks its new risks and lists the earlier ones resolved. On an open pull request of one of kamar's tasks, " +
@@ -3041,6 +3042,8 @@ type pullView struct {
 	Brief   *briefView    `json:"brief,omitempty"`
 	// Decisions are the decisions of the brief kamar asks the user about, for answer_pull_decision.
 	Decisions []pullDecisionView `json:"decisions,omitempty"`
+	// NoRisks says nobody looks for risks in it, as kamar's reviewer approved its latest commit.
+	NoRisks bool `json:"no_risks,omitempty"`
 	// Review is kamar's review of a pull request of a person it reviews those of: where it stands, and the last one whole.
 	Review     *watch.ReviewNow `json:"review,omitempty"`
 	ReleasedIn string           `json:"released_in,omitempty"`
@@ -3060,7 +3063,9 @@ type briefView struct {
 	Since     string                  `json:"since,omitempty"`
 	Resolved  []factory.BriefResolved `json:"resolved,omitempty"`
 	Read      string                  `json:"read_commit"`
-	Error     string                  `json:"error,omitempty"`
+	// Approved says kamar's reviewer had approved the commit it read, so it looked for no risks.
+	Approved bool   `json:"approved,omitempty"`
+	Error    string `json:"error,omitempty"`
 }
 
 // onePull is the pull request a tool names, with all those kamar follows.
@@ -3131,9 +3136,12 @@ func getPull(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	}
 	v := pullView{pullLine: pullLineOf(p, watch.Overlaps(all), s.briefing(ctx)), Body: p.Pull.Body, Head: p.Pull.Head, Base: p.Pull.Base,
 		Touched: p.Files}
-	if b, ok := brief(p); ok {
+	b, ok := brief(p)
+	// A brief of before, with the risks it found, stays as it is until it is written again.
+	v.NoRisks = (!ok || b.Error != "" && len(b.Risks) == 0 || b.Approved()) && watch.ApprovedHead(s.Store, p)
+	if ok {
 		v.Brief = &briefView{Summary: b.Summary, Why: b.Why, Changes: b.Changes, Decisions: b.Decisions, Risks: b.Risks,
-			Check: b.Check, Beyond: b.Beyond, Mixed: b.Mixed, Before: b.Before, Since: b.Since, Resolved: b.Resolved, Read: b.SHA, Error: b.Error}
+			Check: b.Check, Beyond: b.Beyond, Mixed: b.Mixed, Before: b.Before, Since: b.Since, Resolved: b.Resolved, Read: b.SHA, Approved: b.Approved(), Error: b.Error}
 	}
 	if s.PullQuestions != nil {
 		qs, err := s.PullQuestions(ctx, p)

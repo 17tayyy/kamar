@@ -213,8 +213,10 @@ agents:
 
 With `automerge: safe`, or "Merge without waiting for you" in Settings, Projects, kamar merges a pull request
 of its own once the reviewer approved it with no findings, the checks and the CI pass, each point of its task
-has its proof, its brief has no new risks, it weakens no test and it changes no more than `automerge_lines`
-lines, added and removed (400 unless set, "Largest size" in the same settings). A larger one waits for you.
+has its proof, its brief is of its last commit, it weakens no test and it changes no more than `automerge_lines`
+lines, added and removed (400 unless set, "Largest size" in the same settings). A larger one waits for you. So does
+one that changed once approved, as when its CI failed, if the reviewer accepted something new in it that the agent
+left untried, open or as a limit. What it leaves for once it is deployed does not hold it.
 One merged on its own may not touch the files of any repository's CI and deploy: `.github/**`,
 `.gitlab-ci.yml`, `.circleci/**` and `scripts/deploy*`. A repository names its own paths in
 `automerge_protected`, which replaces those. A kamar that works on this repository names, in its `kamar.yaml`,

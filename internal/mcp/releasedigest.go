@@ -11,7 +11,7 @@ import (
 )
 
 // ReleaseDigest is the next release of a repository in short: how many pull requests wait for it since its latest
-// release, its medium and high risks, what is left to do on deploying, and where its page is.
+// release, the medium and high risks of those kamar's reviewer did not approve, what is left to do on deploying, and where its page is.
 type ReleaseDigest struct {
 	Repo    string     `json:"repo"`
 	After   string     `json:"after"`

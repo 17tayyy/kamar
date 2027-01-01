@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"text/template"
 	"time"
@@ -31,16 +32,18 @@ type ReleaseInput struct {
 	Commits []repo.Commit
 }
 
-// ReleasePull is a pull request of a release, with what its brief says, when it has one.
+// ReleasePull is a pull request of a release, with what its brief says, when it has one. Approved says kamar's reviewer
+// approved it, so there is nothing of it to watch.
 type ReleasePull struct {
-	Number  int
-	Title   string
-	Author  string
-	Body    string
-	Summary string
-	Why     string
-	Areas   []string
-	Risks   []string
+	Number   int
+	Title    string
+	Author   string
+	Body     string
+	Summary  string
+	Why      string
+	Areas    []string
+	Risks    []string
+	Approved bool
 }
 
 // ReleaseNotes are the notes of a release: a headline, what it changes, its changes by theme and what to watch now
@@ -49,10 +52,17 @@ type ReleaseNotes struct {
 	Headline string         `json:"headline"`
 	Summary  string         `json:"summary"`
 	Groups   []ReleaseGroup `json:"groups"`
-	Risks    []BriefRisk    `json:"risks"`
+	Risks    []ReleaseRisk  `json:"risks"`
 	Language string         `json:"language,omitempty"`
 	Written  time.Time      `json:"written"`
 	Error    string         `json:"error,omitempty"`
+}
+
+// ReleaseRisk is something to watch in a release, of the pull request with the number Pull; without one, of its commits.
+type ReleaseRisk struct {
+	Level string `json:"level"`
+	What  string `json:"what"`
+	Pull  int    `json:"pull,omitempty"`
 }
 
 // ReleaseGroup is a theme of a release's changes, such as security, with what changed in it.
@@ -65,8 +75,8 @@ const releaseSchema = `{"type":"object","additionalProperties":false,"required":
 	`"headline":{"type":"string"},"summary":{"type":"string"},` +
 	`"groups":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["title","items"],"properties":{` +
 	`"title":{"type":"string"},"items":{"type":"array","items":{"type":"string"}}}}},` +
-	`"risks":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["level","what"],"properties":{` +
-	`"level":{"type":"string","enum":["high","medium","low"]},"what":{"type":"string"}}}}}}`
+	`"risks":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["level","what","pull"],"properties":{` +
+	`"level":{"type":"string","enum":["high","medium","low"]},"what":{"type":"string"},"pull":{"type":"integer"}}}}}}`
 
 var releaseTemplate = template.Must(template.New("release").Parse(`{{if .Pulls}}These pull requests went out together{{else}}These commits went out together, with no pull requests,{{end}} in release {{.Name}} of {{.Repo}}{{if .Previous}}, the one after {{.Previous}}{{end}}, on {{.At.Format "2006-01-02"}}.{{if .Pulls}} For each, what it is and what kamar's brief of it says:
 {{range .Pulls}}
@@ -75,6 +85,7 @@ var releaseTemplate = template.Must(template.New("release").Parse(`{{if .Pulls}}
 {{if .Why}}Why: {{.Why}}
 {{end}}{{if .Areas}}Areas: {{range $i, $a := .Areas}}{{if $i}}; {{end}}{{$a}}{{end}}
 {{end}}{{if .Risks}}Risks: {{range $i, $r := .Risks}}{{if $i}}; {{end}}{{$r}}{{end}}
+{{end}}{{if .Approved}}Risks: settled, its reviewer approved it.
 {{end}}{{end}}{{else}} Newest first, each with its message:
 {{range .Commits}}
 {{.SHA}} {{.Subject}} ({{.Author}}){{if .Body}}
@@ -84,7 +95,7 @@ Write notes on the release as a whole, for someone who wants to know in a minute
 - headline: what this release is about, in at most 12 words.
 - summary: what changes for the product's users and for the team, in two or three sentences and at most 60 words.
 - groups: the changes by theme, as whoever uses the product would see them, such as security, the panel or the AI agent, never one group per {{if .Pulls}}pull request{{else}}commit{{end}}: two to five groups, each with a title of one to three words and one to four items. Each item is one sentence of at most 20 words{{if .Pulls}} that names its pull requests as #123{{else}}, with no commit ids{{end}}. Fold dependency bumps and chores into one item, or leave them out when they change nothing for anyone.
-- risks: what is worth watching in production now, at most three, each one sentence, high, medium or low. None is a fine answer.
+- risks: what is worth watching in production now, at most three, each one sentence, high, medium or low{{if .Pulls}}, each with the number of its pull request in pull: from its risks above or, when it has none there, from what is written of it, as its description. One whose risks are settled gives none{{else}}, with pull 0{{end}}. None is a fine answer.
 How to write it: plain words and short sentences, the shortest text that says it. Say what changes for people, not how the code does it. Do not repeat the headline in the summary, nor the same change in two groups; no introductions and no closing remarks. Use only what is written above: do not guess what is not there. Give it as the structured answer.
 `))
 
@@ -126,6 +137,10 @@ func (f Factory) ReleaseNotes(ctx context.Context, in ReleaseInput) (ReleaseNote
 	if err := json.Unmarshal(res.Structured, &n); err != nil {
 		return ReleaseNotes{}, fmt.Errorf("the notes run gave notes kamar cannot read: %w", err)
 	}
+	// Each risk is of a pull request of the release, and one kamar's reviewer approved gives none.
+	n.Risks = slices.DeleteFunc(n.Risks, func(k ReleaseRisk) bool {
+		return len(in.Pulls) > 0 && !slices.ContainsFunc(in.Pulls, func(p ReleasePull) bool { return p.Number == k.Pull && !p.Approved })
+	})
 	n.Language, n.Written = f.language(), time.Now().UTC()
 	return n, nil
 }
