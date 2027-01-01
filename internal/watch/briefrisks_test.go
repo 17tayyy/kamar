@@ -124,6 +124,88 @@ func TestABriefLosesItsRisksOnceItsCommitIsApproved(t *testing.T) {
 	}
 }
 
+func TestABriefIsWrittenAgainWithItsRisksOnceItsCommitIsNoLongerApproved(t *testing.T) {
+	fine := func(w *safeWorld) *factory.Review { return &factory.Review{Summary: "Fine.", Head: w.head7} }
+	// again has the reviewer read the commit it approved once more.
+	again := func(t *testing.T, w *safeWorld, state store.State, reviews ...*factory.Review) {
+		w.finish(t, state, func(r *factory.Report) {
+			r.Rounds[0].Review = fine(w)
+			for i, v := range reviews {
+				r.Rounds = append(r.Rounds, factory.Round{Number: i + 2, Told: "Kamar: the CI of your pull request #7 failed on commit abc", Review: v})
+			}
+		})
+	}
+	world := func(t *testing.T) (*safeWorld, *factory.Review) {
+		w := riskyWorld(t)
+		w.unbriefed(t)
+		again(t, w, store.Done)
+		if b, _ := w.briefed(t, 7); !b.Approved() || len(b.Risks) != 0 {
+			t.Fatalf("approved, brief = %+v", b)
+		}
+		blocked := &factory.Review{Summary: "It loops.", Head: w.head7, Findings: []factory.Finding{{Severity: "major", Problem: "It loops."}}}
+		again(t, w, store.NeedsHuman, blocked)
+		return w, blocked
+	}
+	settled := func(t *testing.T, w *safeWorld) store.Pull {
+		if err := w.watcher.SettleBriefs(); err != nil {
+			t.Fatal(err)
+		}
+		p, err := w.store.GetPull("acme/api", 7)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	quiet := func(t *testing.T, w *safeWorld) {
+		if err := w.watcher.SettleBriefs(); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := w.watcher.BriefNext(context.Background(), 10); err != nil || n != 0 {
+			t.Errorf("the next pass briefed %d more, %v", n, err)
+		}
+	}
+
+	t.Run("written again", func(t *testing.T) {
+		w, _ := world(t)
+		if p := settled(t, w); !p.Stale() {
+			t.Errorf("until then, its brief passes for one of its commit as it is now: %s", p.Brief)
+		}
+		b, asked := w.briefed(t, 7)
+		if !asked || b.Approved() || len(b.Risks) != 1 || b.Risks[0].New || len(b.Check) != 1 || b.Before != "" {
+			t.Errorf("asked for its risks %v, brief = %+v", asked, b)
+		}
+		quiet(t, w)
+	})
+	t.Run("the briefer fails", func(t *testing.T) {
+		w, _ := world(t)
+		w.watcher.Factory.Runner = agent.Runner{Binary: filepath.Join(t.TempDir(), "none")}
+		if b, _ := w.briefed(t, 7); b.Error == "" || b.Summary == "" {
+			t.Errorf("brief = %+v", b)
+		}
+		quiet(t, w)
+	})
+	t.Run("its task is removed", func(t *testing.T) {
+		w := riskyWorld(t)
+		w.unbriefed(t)
+		again(t, w, store.Done)
+		w.briefed(t, 7)
+		if err := w.store.Delete(w.taskID); err != nil {
+			t.Fatal(err)
+		}
+		if p := settled(t, w); p.Stale() {
+			t.Errorf("with nobody taking the approval back, its brief is to be written again: %s", p.Brief)
+		}
+	})
+	t.Run("approved once more before", func(t *testing.T) {
+		w, blocked := world(t)
+		settled(t, w)
+		again(t, w, store.Done, blocked, fine(w))
+		if p := settled(t, w); p.Stale() {
+			t.Errorf("its brief still waits to be written again: %s", p.Brief)
+		}
+	})
+}
+
 func TestAPullRequestOpenFromBeforeKeepsItsRisksUntilItsBriefIsWrittenAgain(t *testing.T) {
 	w := riskyWorld(t)
 	w.brief(t, w.head7, factory.Brief{Summary: "Retries the webhooks.", Risks: []factory.BriefRisk{{Level: "high", What: "It may retry forever."}}, Check: []string{"the loop"}})

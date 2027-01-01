@@ -227,7 +227,10 @@ func listPull(out io.Writer, p store.Pull, overlap []int) {
 		if b.Mixed != "" {
 			fmt.Fprintln(out, "    mixes: "+b.Mixed)
 		}
-		if p.Stale() {
+		switch {
+		case unsettled(p, b):
+			fmt.Fprintln(out, "    (kamar's reviewer no longer approves it: its brief is to be written again)")
+		case p.Stale():
 			fmt.Fprintln(out, "    (the brief read an older commit)")
 		}
 	}
@@ -380,10 +383,18 @@ func showPull(out io.Writer, p store.Pull, overlap []int, turn *watch.Waiting) {
 		fmt.Fprintln(out, "\nmixes: "+b.Mixed)
 	}
 	note := "the current commit"
-	if p.Stale() {
+	switch {
+	case unsettled(p, b):
+		note = "the current commit, which kamar's reviewer no longer approves: it is to be written again, with its risks"
+	case p.Stale():
 		note = "an older commit than its head"
 	}
 	fmt.Fprintf(out, "\n(brief of %s, %s)\n", short(b.SHA), note)
+}
+
+// unsettled says the brief is to be written again though it read the head, as its reviewer no longer approves it.
+func unsettled(p store.Pull, b factory.Brief) bool {
+	return p.Stale() && p.BriefSHA == "" && b.SHA == p.Pull.HeadSHA
 }
 
 func riskLine(r factory.BriefRisk) string {

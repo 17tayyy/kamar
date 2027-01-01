@@ -108,8 +108,20 @@ func approvedIn(rounds []Round, commit string) int {
 // ApprovedAt says the reviewer of the task approved the change as it is at a commit: that very one, by the last verdict it
 // gave of it.
 func (r Report) ApprovedAt(commit string) bool {
+	v := r.verdictAt(commit)
+	return v != nil && v.Approved()
+}
+
+// RefusedAt says the last verdict the reviewer of the task gave of the change as it is at a commit does not approve it.
+func (r Report) RefusedAt(commit string) bool {
+	v := r.verdictAt(commit)
+	return v != nil && !v.Approved()
+}
+
+// verdictAt is the last review that said something of the change as it is at a commit, nil when there is none.
+func (r Report) verdictAt(commit string) *Review {
 	if commit == "" {
-		return false
+		return nil
 	}
 	for i, rd := range slices.Backward(r.Rounds) {
 		v := rd.Review
@@ -117,14 +129,14 @@ func (r Report) ApprovedAt(commit string) bool {
 			continue
 		}
 		if v.Head == commit {
-			return v.Approved()
+			return v
 		}
 		// A report of before kamar kept what each review read says it by the commit the task left.
 		if v.Head == "" && i == r.judgedAt() && len(r.Log) > 0 && r.Log[len(r.Log)-1].SHA == commit {
-			return v.Approved()
+			return v
 		}
 	}
-	return false
+	return nil
 }
 
 // AcceptedSince is what the last review accepts that the reviewer had not when it first approved the change that went out,

@@ -441,7 +441,7 @@ var tools = []tool{
 			"in short: what it does, why, its high risks, how many risks are new since its brief before, and what it does beyond " +
 			"what it was asked. One whose latest commit kamar's reviewer approved has no risks: the review settled them. The open ones are those waiting for a merge, as status counts them: none of a repository " +
 			"kamar no longer has, whose merged and closed ones stay. overlaps_with names the open ones of the same " +
-			"repository that touch a file it touches. brief_status says whether the brief read its latest commit. " +
+			"repository that touch a file it touches. brief_status says whether the brief read its latest commit, stale too when kamar's reviewer no longer approves it. " +
 			"merged_alone marks the merged ones kamar merged by itself, with nobody asking.",
 		InputSchema: object(nil, map[string]any{
 			"project": str(projArg),

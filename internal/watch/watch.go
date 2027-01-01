@@ -425,21 +425,32 @@ func ApprovedHead(s *store.Store, p store.Pull) bool {
 
 // approvedHead is ApprovedHead with the report that says it.
 func approvedHead(s *store.Store, p store.Pull) (factory.Report, bool) {
-	var r factory.Report
+	r := reportOf(s, p)
+	return r, r.ApprovedAt(p.Pull.HeadSHA)
+}
+
+// reportOf is the whole report of the task that made a pull request, empty when there is none to read.
+func reportOf(s *store.Store, p store.Pull) factory.Report {
 	if p.TaskID == "" {
-		return r, false
+		return factory.Report{}
 	}
 	t, err := s.Get(p.TaskID)
 	if err != nil {
-		return r, false
+		return factory.Report{}
 	}
-	return r, json.Unmarshal(t.Report, &r) == nil && r.ApprovedAt(p.Pull.HeadSHA)
+	var r factory.Report
+	if json.Unmarshal(t.Report, &r) != nil {
+		return factory.Report{}
+	}
+	return r
 }
 
 // SettleBriefs brings the briefs up to date with what the reviewer said of the commit their pull request is at, in every
 // pass, since no other brief is written of a commit that has one. One written before it was approved, as when the user has a
-// stopped task go on, loses its risks; and an open one keeps what was accepted once the change had gone out, for the lists,
-// which read no whole report. It runs no agent, so it does not wait for the plan.
+// stopped task go on, loses its risks; one of an open pull request whose reviewer read the same commit again and no longer
+// approves it is as one of an older commit, for BriefNext to write it again with its risks; and an open one keeps what was
+// accepted once the change had gone out, for the lists, which read no whole report. It runs no agent, so it does not wait
+// for the plan.
 func (w *Watcher) SettleBriefs() error {
 	pulls, err := w.Store.Pulls("", false, 1000)
 	if err != nil {
@@ -455,18 +466,26 @@ func (w *Watcher) SettleBriefs() error {
 			continue
 		}
 		review, since := w.reviewOf(p)
-		if review != factory.BriefApproved || b.Review != factory.BriefUnapproved && slices.Equal(b.AcceptedSince, since) {
+		sha, ofHead := p.BriefSHA, b.SHA == p.Pull.HeadSHA
+		switch {
+		case review == factory.BriefApproved && (b.Review == factory.BriefUnapproved || sha == "" && ofHead || !slices.Equal(b.AcceptedSince, since)):
+			if b.Review == factory.BriefUnapproved {
+				b.Settle()
+			}
+			if b.AcceptedSince = since; ofHead {
+				sha = b.SHA
+			}
+		case b.Approved() && ofHead && sha == b.SHA && b.Error == "" && reportOf(w.Store, p).RefusedAt(b.SHA):
+			// With an error, it is one that could not be written again, which is not tried twice at the same commit.
+			sha = ""
+		default:
 			continue
 		}
-		if b.Review == factory.BriefUnapproved {
-			b.Settle()
-		}
-		b.AcceptedSince = since
 		data, err := json.Marshal(b)
 		if err != nil {
 			return err
 		}
-		if err := w.Store.SetBrief(p.Repo, p.Pull.Number, p.BriefSHA, data); err != nil {
+		if err := w.Store.SetBrief(p.Repo, p.Pull.Number, sha, data); err != nil {
 			return err
 		}
 	}

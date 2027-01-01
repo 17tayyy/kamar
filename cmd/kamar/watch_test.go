@@ -281,3 +281,17 @@ func TestTheTerminalTellsNoRisksOfWhatKamarsReviewerApproved(t *testing.T) {
 		t.Errorf("one approved says:\n%s", got)
 	}
 }
+
+// Until it is written again, the brief of a commit its reviewer no longer approves does not pass for one of an older commit.
+func TestTheTerminalSaysWhenABriefIsToBeWrittenAgain(t *testing.T) {
+	data, _ := json.Marshal(factory.Brief{Summary: "Retries webhooks.", SHA: "bbbbbbbbbb", Review: factory.BriefApproved})
+	p := store.Pull{Repo: "o/api", Pull: github.Pull{Number: 7, Title: "Retry", State: "open", HeadSHA: "bbbbbbbbbb"}, Brief: data}
+	var list, show strings.Builder
+	listPull(&list, p, nil)
+	showPull(&show, p, nil, nil)
+	for _, got := range []string{list.String(), show.String()} {
+		if !strings.Contains(got, "no longer approves") || strings.Contains(got, "older commit") {
+			t.Errorf("it says:\n%s", got)
+		}
+	}
+}

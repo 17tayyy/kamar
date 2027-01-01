@@ -193,7 +193,8 @@ func (f Factory) Brief(ctx context.Context, pr PullRequest) (Brief, error) {
 		return Brief{}, err
 	}
 	defer repo.Locked(dir, func() { _ = clone.RemoveWorktree(context.WithoutCancel(ctx), w) })
-	if pr.Before != nil && !pr.Before.Good() {
+	// One of this very commit, which its reviewer approved then, tells nothing of an earlier one.
+	if pr.Before != nil && (!pr.Before.Good() || pr.Before.SHA == pr.HeadSHA) {
 		pr.Before = nil
 	}
 	since := ""
